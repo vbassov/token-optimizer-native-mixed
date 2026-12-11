@@ -1,5 +1,10 @@
 package main
 
+import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
+
 // pf_cold.go: the cold-cache branch of continuity.compact_capture. With no
 // per-session quality cache (a session whose first tool call is an Agent), the
 // capture scores the transcript itself:
@@ -16,7 +21,7 @@ package main
 // PostToolUse tick still hand a cold cache to Python.
 
 // coldQualitySummary is the quality_summary of a cold cache, nil for none.
-func coldQualitySummary(e *ptQEnv, file string) jsonObj {
+func coldQualitySummary(e *platform.Env, file string) pyx.JsonObj {
 	qd, _ := parseJSONLForQualityRaw(e, file, nil)
 	if qd == nil {
 		return nil

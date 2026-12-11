@@ -13,6 +13,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // avInject writes the block of command. `--uninstall` is the caller's (only
@@ -74,20 +77,20 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 	block := open + "\n" + content + "\n<!-- updated " + time.Now().Format("2006-01-02T15:04") + " -->\n" + close
 	if !ptQExists(path) {
 		if !dry && os.WriteFile(path, []byte(ptQCRLF(block+"\n")), 0o666) != nil {
-			ptQFail("instruction file that does not write")
+			pyx.PtQFail("instruction file that does not write")
 		}
 		return "inserted", "+++ " + block
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
-		ptQFail("instruction file that does not read")
+		pyx.PtQFail("instruction file that does not read")
 	}
 	original := ssPyText(data)
 	var fresh string
 	re := regexp.MustCompile(`(?s)` + regexp.QuoteMeta(open) + `.*?` + regexp.QuoteMeta(close))
 	if m := re.FindStringIndex(original); m != nil {
 		old := original[m[0]:m[1]]
-		if stripSpace(old) == stripSpace(block) {
+		if pyx.StripSpace(old) == pyx.StripSpace(block) {
 			return "unchanged", ""
 		}
 		fresh = original[:m[0]] + block + original[m[1]:]
@@ -99,8 +102,8 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 	if dry {
 		return action, diff
 	}
-	if writeStringAtomic(path, ptQCRLF(fresh), 0o666) != nil {
-		ptQFail("instruction file that does not write")
+	if platform.WriteStringAtomic(path, ptQCRLF(fresh), 0o666) != nil {
+		pyx.PtQFail("instruction file that does not write")
 	}
 	return action, diff
 }
@@ -109,7 +112,7 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 func avRoutingBlock(x *avCtx) string {
 	trends := dbCoachRecollectTrends(x.db)
 	if trends == nil {
-		return ssRoutingText(ptPluginRoot)
+		return ssRoutingText(platform.PtPluginRoot)
 	}
 	return dbPricingRoutingBlock(trends)
 }
@@ -118,38 +121,38 @@ func avRoutingBlock(x *avCtx) string {
 func avCoachBlock(x *avCtx) string {
 	trends := dbCoachRecollectTrends(x.db)
 	lines := []string{"## Session Coaching (by Token Optimizer)"}
-	if ptQTruthy(trends) {
-		t, ok := trends.(jsonObj)
+	if pyx.PtQTruthy(trends) {
+		t, ok := trends.(pyx.JsonObj)
 		if !ok {
-			ptQFail("trends that are not a dict")
+			pyx.PtQFail("trends that are not a dict")
 		}
-		if d := dbCoachGetNum(t, "avg_duration_minutes"); pyGT(d, pyI(20)) {
+		if d := dbCoachGetNum(t, "avg_duration_minutes"); pyx.GT(d, pyx.I(20)) {
 			lines = append(lines, "- Sessions average "+dbCoachFixed(d, 0)+" min. Use /compact proactively around the midpoint.")
 		}
-		if never := dbCoachList(ptQGet(dbCoachDict(t, "skills"), "never_used", []any{}), "never_used"); len(never) > 5 {
+		if never := dbCoachList(pyx.PtQGet(dbCoachDict(t, "skills"), "never_used", []any{}), "never_used"); len(never) > 5 {
 			lines = append(lines, "- "+dbPlanItoa(int64(len(never)))+
 				" skills not invoked (Skill call or slash command) in 30 days. Review for archiving.")
 		}
-		if v := ptQGet(t, "daily", []any{}); ptQTruthy(v) {
-			var rates []pyNum
+		if v := pyx.PtQGet(t, "daily", []any{}); pyx.PtQTruthy(v) {
+			var rates []pyx.Num
 			daily := dbCoachList(v, "daily")
 			for _, dv := range daily[:min(7, len(daily))] {
-				day, ok := dv.(jsonObj)
+				day, ok := dv.(pyx.JsonObj)
 				if !ok {
-					ptQFail("trends day that is not a dict")
+					pyx.PtQFail("trends day that is not a dict")
 				}
-				for _, sv := range dbCoachList(ptQGet(day, "session_details", []any{}), "session_details") {
-					s, ok := sv.(jsonObj)
+				for _, sv := range dbCoachList(pyx.PtQGet(day, "session_details", []any{}), "session_details") {
+					s, ok := sv.(pyx.JsonObj)
 					if !ok {
-						ptQFail("session detail that is not a dict")
+						pyx.PtQFail("session detail that is not a dict")
 					}
-					if !ptQTruthy(ptQGet(s, "continuation", nil)) {
+					if !pyx.PtQTruthy(pyx.PtQGet(s, "continuation", nil)) {
 						rates = append(rates, dbCoachGetNum(s, "cache_hit_rate"))
 					}
 				}
 			}
 			if len(rates) > 0 {
-				if pct := pyRound0(pyMulN(dbCoachAvg(rates), pyI(100))); pct < 60 {
+				if pct := pyx.Round0(pyx.MulN(dbCoachAvg(rates), pyx.I(100))); pct < 60 {
 					lines = append(lines, "- Cache hit rate: "+dbPlanItoa(pct)+
 						"%. Keep CLAUDE.md and enabled plugins stable during a session for better cache reuse.")
 				}

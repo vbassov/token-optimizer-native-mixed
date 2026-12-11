@@ -2,7 +2,11 @@ package main
 
 // Port of sessions.parse_session_turns (Claude transcripts), line for line.
 
-import "math"
+import (
+	"math"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 type turn struct {
 	index                              int64
@@ -51,82 +55,82 @@ func (t *turn) opt64(k string) int64 {
 }
 
 func (t *turn) encode() []byte {
-	o := obj{
-		{"turn_index", jsonInt(t.index)},
-		{"role", jsonStr("assistant")},
-		{"input_tokens", jsonInt(t.inp)},
-		{"output_tokens", jsonInt(t.out)},
-		{"cache_read", jsonInt(t.cr)},
-		{"cache_creation", jsonInt(t.cc)},
-		{"cache_creation_1h", jsonInt(t.cc1h)},
-		{"cache_creation_5m", jsonInt(t.cc5m)},
-		{"model", jsonStr(t.model)},
-		{"timestamp", t.ts},
+	o := pyx.Obj{
+		{K: "turn_index", V: pyx.JsonInt(t.index)},
+		{K: "role", V: pyx.JsonStr("assistant")},
+		{K: "input_tokens", V: pyx.JsonInt(t.inp)},
+		{K: "output_tokens", V: pyx.JsonInt(t.out)},
+		{K: "cache_read", V: pyx.JsonInt(t.cr)},
+		{K: "cache_creation", V: pyx.JsonInt(t.cc)},
+		{K: "cache_creation_1h", V: pyx.JsonInt(t.cc1h)},
+		{K: "cache_creation_5m", V: pyx.JsonInt(t.cc5m)},
+		{K: "model", V: pyx.JsonStr(t.model)},
+		{K: "timestamp", V: t.ts},
 	}
 	if t.gap == nil {
-		o = append(o, kv{"gap_since_prev_seconds", jsonNull})
+		o = append(o, pyx.Kv{K: "gap_since_prev_seconds", V: pyx.JsonNull})
 	} else {
-		o = append(o, kv{"gap_since_prev_seconds", jsonInt(*t.gap)})
+		o = append(o, pyx.Kv{K: "gap_since_prev_seconds", V: pyx.JsonInt(*t.gap)})
 	}
 	tools := make([][]byte, len(t.tools))
 	for i, n := range t.tools {
-		tools[i] = jsonStr(n)
+		tools[i] = pyx.JsonStr(n)
 	}
-	o = append(o, kv{"tools_used", encodeArr(tools)}, kv{"cost_usd", jsonFloat(t.cost)})
+	o = append(o, pyx.Kv{K: "tools_used", V: pyx.EncodeArr(tools)}, pyx.Kv{K: "cost_usd", V: pyx.JsonFloat(t.cost)})
 	if t.reqKey == "" {
-		o = append(o, kv{"request_id", jsonNull})
+		o = append(o, pyx.Kv{K: "request_id", V: pyx.JsonNull})
 	} else {
-		o = append(o, kv{"request_id", jsonStr(t.reqKey)})
+		o = append(o, pyx.Kv{K: "request_id", V: pyx.JsonStr(t.reqKey)})
 	}
 	for _, k := range t.opt {
-		o = append(o, kv{k, jsonInt(t.opt64(k))})
+		o = append(o, pyx.Kv{K: k, V: pyx.JsonInt(t.opt64(k))})
 	}
-	return o.encode()
+	return o.Encode()
 }
 
-func computeTurns(j *jobState, lines func(func(val) bool)) []byte {
+func computeTurns(j *jobState, lines func(func(pyx.Val) bool)) []byte {
 	var turns []*turn
 	byKey := map[string]*turn{}
 	partsByKey := map[string][]part{}
 	var turnIndex int64
-	var prevCall *pyDT
+	var prevCall *pyx.DT
 
 	for rec := range lines {
-		if !strEq(get(rec, "type"), "assistant") {
+		if !pyx.StrEq(pyx.Get(rec, "type"), "assistant") {
 			continue
 		}
-		msg := get(rec, "message")
-		if !isObj(msg) {
+		msg := pyx.Get(rec, "message")
+		if !pyx.IsObj(msg) {
 			continue
 		}
-		usage := get(msg, "usage")
-		if !truthy(usage) || !isObj(usage) {
+		usage := pyx.Get(msg, "usage")
+		if !pyx.Truthy(usage) || !pyx.IsObj(usage) {
 			continue
 		}
-		inp := safeInt(get(usage, "input_tokens"))
-		out := safeInt(get(usage, "output_tokens"))
-		cr := safeInt(get(usage, "cache_read_input_tokens"))
-		var nested val
-		if c := get(usage, "cache_creation"); isObj(c) {
+		inp := pyx.SafeInt(pyx.Get(usage, "input_tokens"))
+		out := pyx.SafeInt(pyx.Get(usage, "output_tokens"))
+		cr := pyx.SafeInt(pyx.Get(usage, "cache_read_input_tokens"))
+		var nested pyx.Val
+		if c := pyx.Get(usage, "cache_creation"); pyx.IsObj(c) {
 			nested = c
 		}
-		cc1h := safeInt(orVal(get(nested, "ephemeral_1h_input_tokens"), get(usage, "ephemeral_1h_input_tokens")))
-		cc5m := safeInt(orVal(get(nested, "ephemeral_5m_input_tokens"), get(usage, "ephemeral_5m_input_tokens")))
-		cc := safeInt(get(usage, "cache_creation_input_tokens"))
+		cc1h := pyx.SafeInt(pyx.OrVal(pyx.Get(nested, "ephemeral_1h_input_tokens"), pyx.Get(usage, "ephemeral_1h_input_tokens")))
+		cc5m := pyx.SafeInt(pyx.OrVal(pyx.Get(nested, "ephemeral_5m_input_tokens"), pyx.Get(usage, "ephemeral_5m_input_tokens")))
+		cc := pyx.SafeInt(pyx.Get(usage, "cache_creation_input_tokens"))
 		if cc == 0 {
 			cc = cc1h + cc5m
 		}
 		model := recordModel(msg)
 
 		var tools []string
-		for _, b := range items(get(msg, "content")) {
-			if !isObj(b) || !strEq(get(b, "type"), "tool_use") {
+		for _, b := range pyx.Items(pyx.Get(msg, "content")) {
+			if !pyx.IsObj(b) || !pyx.StrEq(pyx.Get(b, "type"), "tool_use") {
 				continue
 			}
-			if name := get(b, "name"); name == nil {
+			if name := pyx.Get(b, "name"); name == nil {
 				tools = append(tools, "")
 			} else {
-				tools = append(tools, pyStrKey(name))
+				tools = append(tools, pyx.StrKey(name))
 			}
 		}
 
@@ -136,12 +140,12 @@ func computeTurns(j *jobState, lines func(func(val) bool)) []byte {
 			prior = byKey[reqKey]
 		}
 
-		tsV := get(rec, "timestamp")
+		tsV := pyx.Get(rec, "timestamp")
 		var gap *int64
-		if prior == nil && truthy(tsV) && isStr(tsV) {
-			t := isoTS(tsV)
+		if prior == nil && pyx.Truthy(tsV) && pyx.IsStr(tsV) {
+			t := pyx.IsoTS(tsV)
 			if prevCall != nil {
-				d := secondsBetween(t, *prevCall)
+				d := pyx.SecondsBetween(t, *prevCall)
 				var g int64
 				if d > 0 {
 					g = int64(math.RoundToEven(d))
@@ -154,14 +158,14 @@ func computeTurns(j *jobState, lines func(func(val) bool)) []byte {
 		cost := j.priceParts(parts, true)
 
 		t := &turn{index: turnIndex, inp: inp, out: out, cr: cr, cc: cc, cc1h: cc1h, cc5m: cc5m,
-			model: model, gap: gap, tools: tools, cost: pyRound6(cost), reqKey: reqKey}
+			model: model, gap: gap, tools: tools, cost: pyx.Round6(cost), reqKey: reqKey}
 		if it := executorUsage(usage, true); it != nil {
-			t.setOpt("ctx_cache", contextTokenCount(it)-safeInt(get(it, "input_tokens")))
+			t.setOpt("ctx_cache", contextTokenCount(it)-pyx.SafeInt(pyx.Get(it, "input_tokens")))
 		}
 		if it := executorUsage(usage, false); it != nil {
-			read := safeInt(get(it, "cache_read_input_tokens"))
+			read := pyx.SafeInt(pyx.Get(it, "cache_read_input_tokens"))
 			t.setOpt("resume_cache_read", read)
-			t.setOpt("resume_cache_creation", contextTokenCount(it)-read-safeInt(get(it, "input_tokens")))
+			t.setOpt("resume_cache_creation", contextTokenCount(it)-read-pyx.SafeInt(pyx.Get(it, "input_tokens")))
 		}
 
 		if prior != nil {
@@ -205,10 +209,10 @@ func computeTurns(j *jobState, lines func(func(val) bool)) []byte {
 				}
 			}
 			partsByKey[reqKey] = merged
-			prior.cost = pyRound6(j.priceParts(merged, true))
+			prior.cost = pyx.Round6(j.priceParts(merged, true))
 			continue
 		}
-		t.ts = rawOrNullV(tsV) // copy: the parser reuses its memory
+		t.ts = pyx.RawOrNullV(tsV) // copy: the parser reuses its memory
 		turns = append(turns, t)
 		if reqKey != "" {
 			byKey[reqKey] = t
@@ -220,5 +224,5 @@ func computeTurns(j *jobState, lines func(func(val) bool)) []byte {
 	for i, t := range turns {
 		out[i] = t.encode()
 	}
-	return encodeArr(out)
+	return pyx.EncodeArr(out)
 }

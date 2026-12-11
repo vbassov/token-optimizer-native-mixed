@@ -8,6 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssConfigLockTimeout is _CONFIG_LOCK_TIMEOUT_S (the same 75 ms as the quality
@@ -26,12 +29,12 @@ var ssHookProcess bool
 // 75 ms and keeps other hooks out for the reuse window. A command was asked for
 // by the user, so it waits and takes over a released lease: giving up would
 // drop the setting without a word.
-func ssConfigLease(path string) *ptLease {
+func ssConfigLease(path string) *platform.PtLease {
 	if ssHookProcess {
-		return newPtLeaseOS(path, ssConfigLockTimeout, true)
+		return platform.NewPtLeaseOS(path, ssConfigLockTimeout, true)
 	}
-	l := newPtLeaseOS(path, 2.0, false)
-	l.reclaimReleased = true
+	l := platform.NewPtLeaseOS(path, 2.0, false)
+	l.ReclaimReleased = true
 	return l
 }
 
@@ -48,23 +51,23 @@ func (c *ssCtx) writeConfigFlag(key string, value any) bool {
 	}
 	l := ssConfigLease(filepath.Join(dir, ".config.lease"))
 	if c.dl != nil {
-		l.deadline = ptLeaseDeadline(c.dl.remaining)
+		l.Deadline = platform.PtLeaseDeadline(c.dl.remaining)
 	}
-	if !l.acquire() {
+	if !l.Acquire() {
 		return false
 	}
-	defer l.release()
-	cfg := jsonObj{}
-	f := ptQReadJSON(cfgPath, false)
-	if f.state == jsonFileOK {
-		if o, ok := f.v.(jsonObj); ok {
+	defer l.Release()
+	cfg := pyx.JsonObj{}
+	f := platform.PtQReadJSON(cfgPath, false)
+	if f.State == platform.JsonFileOK {
+		if o, ok := f.V.(pyx.JsonObj); ok {
 			cfg = o
 		}
-	} else if f.state == jsonFileBadUTF8 {
+	} else if f.State == platform.JsonFileBadUTF8 {
 		// UnicodeDecodeError is not caught there: it unwinds into the caller's except, which a silent return
 		// cannot reproduce (a caller that stamps after the write would stamp here and not in Python).
-		ptQFail("config_not_utf8")
+		pyx.PtQFail("config_not_utf8")
 	}
 	cfg = jsonObjSet(cfg, key, value)
-	return writeStringAtomic(cfgPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600) == nil
+	return platform.WriteStringAtomic(cfgPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600) == nil
 }

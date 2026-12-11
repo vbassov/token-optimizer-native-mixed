@@ -18,7 +18,7 @@ package main
 //
 // Design: the steps are Go functions wired into ssSteps (one file each,
 // ss_<step>.go); a step that meets something it cannot reproduce exactly
-// panics ptQFail("why"). That step (or ensure-health block) is skipped, its
+// panics pyx.PtQFail("why"). That step (or ensure-health block) is skipped, its
 // stdout dropped, and the reason logged in sessionstart-handoffs-<day>.log and
 // the diagnostics log; the rest of the run goes on (isolate). Only what fails
 // before the first step abandons the run.
@@ -30,6 +30,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -55,7 +58,7 @@ func runSessionStart(plan hookPlan, _ []string) int {
 	if in == nil {
 		return rgSkip("sessionstart", "no_stdin", now)
 	}
-	ptWhy = ""
+	platform.PtWhy = ""
 	if !in.eof {
 		return rgSkip("sessionstart", "stdin", now)
 	}
@@ -63,14 +66,14 @@ func runSessionStart(plan hookPlan, _ []string) int {
 		hookTrace("sessionstart-native")
 		return 0
 	}
-	return rgSkip("sessionstart", ptHandOffReason("plan"), now)
+	return rgSkip("sessionstart", platform.PtHandOffReason("plan"), now)
 }
 
 // ssNativeTo runs one payload; false = skip (nothing was printed).
 func ssNativeTo(data []byte, plan hookPlan, now time.Time, stdout, stderr io.Writer) bool {
-	in, ok := ptParsePayload(data)
+	in, ok := platform.PtParsePayload(data)
 	if !ok {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return false
 	}
 	var answer *ptAnswer
@@ -98,7 +101,7 @@ type ssCtx struct {
 	plan    hookPlan
 	home    string // measure.CLAUDE_DIR
 	snap    string // measure.SNAPSHOT_DIR
-	env     *ptQEnv
+	env     *platform.Env
 	dl      *ptDeadline
 	stderr  io.Writer // the process's real stderr (only the deadline notice goes there)
 	pending int       // _SUBCOMMANDS_PENDING
@@ -151,19 +154,19 @@ func ssSourceWord(v any) string {
 		if s == "" {
 			return ""
 		}
-		s = stripSpace(s)
-		if !ptASCII(s) {
-			ptQFail("non-ASCII source")
+		s = pyx.StripSpace(s)
+		if !pyx.PtASCII(s) {
+			pyx.PtQFail("non-ASCII source")
 		}
 		return strings.ToLower(s)
 	}
-	ptQFail("source of an unusual type")
+	pyx.PtQFail("source of an unusual type")
 	return ""
 }
 
 // isCompactStart is _is_compact_start.
 func isCompactStart(c *ssCtx) bool {
-	if v, has := c.in["is_compact"]; has && pyTruthy(v) {
+	if v, has := c.in["is_compact"]; has && pyx.PyTruthy(v) {
 		return true
 	}
 	v, _ := source(c)
@@ -180,7 +183,7 @@ func isContextReset(c *ssCtx) bool {
 }
 
 // ssStep is one subcommand: it prints to c.out and writes diagnostics to c.err.
-// A step it cannot reproduce exactly calls ptQFail (the step is skipped).
+// A step it cannot reproduce exactly calls pyx.PtQFail (the step is skipped).
 type ssStep func(c *ssCtx)
 
 // isolate is _run_safely / a block's own try-except: a panic out of fn drops
@@ -197,8 +200,8 @@ func isolate(c *ssCtx, name string, fn ssStep) {
 			return
 		}
 		why := fmt.Sprint(r)
-		if u, ok := r.(ptQUnsure); ok {
-			why = u.why
+		if u, ok := r.(pyx.PtQUnsure); ok {
+			why = u.Why
 		}
 		c.out.Reset()
 		c.out.WriteString(printed)
@@ -206,8 +209,8 @@ func isolate(c *ssCtx, name string, fn ssStep) {
 			drop(c.answer, booked) // what fn booked goes with what it printed
 		}
 		c.Warn("[Token Optimizer] skipped " + name + ": " + why + "\n")
-		rgRecordHandOff("sessionstart", "skip_"+ptQWhyCode(name)+":"+ptQWhyCode(why), c.now)
-		ptWhy = ""
+		platform.RgRecordHandOff("sessionstart", "skip_"+ptQWhyCode(name)+":"+ptQWhyCode(why), c.now)
+		platform.PtWhy = ""
 	}()
 	fn(c)
 }
@@ -236,8 +239,8 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 		}
 	}()
 	defer func() { ptHeld = nil }()
-	if err := catchSkip(func() { answer, dl, ok = ssRunBody(in, plan, now, stdout, stderr, &dl) }); err != nil {
-		ptHandOff(ptQWhyCode(skipWhy(err)))
+	if err := platform.CatchSkip(func() { answer, dl, ok = ssRunBody(in, plan, now, stdout, stderr, &dl) }); err != nil {
+		platform.PtHandOff(ptQWhyCode(platform.SkipWhy(err)))
 		return nil, dl, false
 	}
 	return answer, dl, ok
@@ -247,29 +250,29 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 // deadline is armed, so a skip after that still cancels it.
 func ssRunBody(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer, dlOut **ptDeadline) (*ptAnswer, *ptDeadline, bool) {
 	if !ssEnabled() {
-		ptHandOff("not_ready")
+		platform.PtHandOff("not_ready")
 		return nil, nil, false
 	}
 	allowed, sure := checkConsent()
 	if !sure {
-		ptHandOff("consent")
+		platform.PtHandOff("consent")
 		return nil, nil, false
 	}
-	if !ptLocalHost() {
-		ptHandOff("not_local") // Cowork, cloud: other homes and paths
+	if !platform.PtLocalHost() {
+		platform.PtHandOff("not_local") // Cowork, cloud: other homes and paths
 		return nil, nil, false
 	}
 	e, live := ptQualityEnvLive(now)
 	if !live {
-		ptHandOff("env")
+		platform.PtHandOff("env")
 		return nil, nil, false
 	}
-	snap, found := ptSnapshotDir()
+	snap, found := platform.PtSnapshotDir()
 	if !found {
-		ptHandOff("snap_dir")
+		platform.PtHandOff("snap_dir")
 		return nil, nil, false
 	}
-	c := &ssCtx{in: in, now: now, plan: plan, home: e.claudeDir, snap: snap, env: e, stderr: stderr}
+	c := &ssCtx{in: in, now: now, plan: plan, home: e.ClaudeDir, snap: snap, env: e, stderr: stderr}
 	isCompact, isReset := isCompactStart(c), isContextReset(c)
 	rdCustomReset() // one process = one run in Python
 
@@ -319,7 +322,7 @@ func ssRequire(name string, fn ssStep) ssStep {
 	if fn != nil {
 		return fn
 	}
-	return func(*ssCtx) { ptQFail("step_unported_" + strings.NewReplacer(" ", "_", "-", "_").Replace(name)) }
+	return func(*ssCtx) { pyx.PtQFail("step_unported_" + strings.NewReplacer(" ", "_", "-", "_").Replace(name)) }
 }
 
 // The steps. Each ss_<step>.go assigns its own in an init() (or here, once
@@ -352,7 +355,7 @@ func ssWriteDiagnostics(snap, text string) {
 		text += "\n"
 	}
 	// Rotated to .1 at the cap (pt_logrotate.go), no longer cut in place.
-	_ = ptAppendLog(filepath.Join(snap, ssDiagName), []byte(ptQCRLF(text)), 0o666, ssDiagCap)
+	_ = platform.PtAppendLog(filepath.Join(snap, ssDiagName), []byte(ptQCRLF(text)), 0o666, ssDiagCap)
 }
 
 // ---- once-per-session markers -----------------------------------------------------------
@@ -368,7 +371,7 @@ func markRan(c *ssCtx, tag string, sid any) {
 	case string:
 		s = v
 	default:
-		ptQFail("session_id of an unusual type")
+		pyx.PtQFail("session_id of an unusual type")
 	}
 	p, ok := onceMarker(c.env, tag, s)
 	if !ok {
@@ -377,5 +380,5 @@ func markRan(c *ssCtx, tag string, sid any) {
 	if os.MkdirAll(filepath.Dir(p), 0o777) != nil {
 		return
 	}
-	_ = os.WriteFile(p, []byte(`{"ts": `+itoa64(time.Now().UnixMilli())+`}`), 0o666)
+	_ = os.WriteFile(p, []byte(`{"ts": `+pyx.Itoa64(time.Now().UnixMilli())+`}`), 0o666)
 }

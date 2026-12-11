@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -22,11 +25,11 @@ func dbLoadDays(c *dbCtx) int {
 	if st, err := os.Lstat(path); err != nil || st.Mode()&os.ModeSymlink != 0 || st.Size() > 1024 {
 		return dbDefaultDays
 	}
-	f := ptQReadJSON(path, false)
-	if f.state != jsonFileOK {
+	f := platform.PtQReadJSON(path, false)
+	if f.State != platform.JsonFileOK {
 		return dbDefaultDays
 	}
-	v, _ := dbGet(f.v, "days")
+	v, _ := dbGet(f.V, "days")
 	switch x := v.(type) {
 	case string:
 		if x == "all" {
@@ -54,12 +57,12 @@ func dbAllDays(c *dbCtx) int {
 			}
 		}
 		if len(s) >= 7 && (s[4] == 'W' || s[4] == '-' && s[5] == 'W') {
-			ptQFail("db_history_iso_week_date")
+			pyx.PtQFail("db_history_iso_week_date")
 		}
 		return false
 	}
-	if db, ok := sqlConnectRO(c.TrendsDB, 5*time.Second); ok {
-		defer db.close()
+	if db, ok := platform.SqlConnectRO(c.TrendsDB, 5*time.Second); ok {
+		defer db.Close()
 		dbScanActivityDays(db, note)
 	}
 	if earliest.IsZero() {
@@ -70,8 +73,8 @@ func dbAllDays(c *dbCtx) int {
 }
 
 // dbScanActivityDays stops at the first error Python's outer except would catch.
-func dbScanActivityDays(db *sqlDB, note func(string) bool) {
-	info, err := db.query("PRAGMA table_info(session_log)")
+func dbScanActivityDays(db *platform.SqlDB, note func(string) bool) {
+	info, err := db.Query("PRAGMA table_info(session_log)")
 	if err != nil {
 		return
 	}
@@ -85,7 +88,7 @@ func dbScanActivityDays(db *sqlDB, note func(string) bool) {
 		if !columns[column] {
 			continue
 		}
-		row, err := db.queryRow("SELECT MIN(" + column + ") FROM session_log")
+		row, err := db.QueryRow("SELECT MIN(" + column + ") FROM session_log")
 		if err != nil || row == nil {
 			return
 		}
@@ -93,7 +96,7 @@ func dbScanActivityDays(db *sqlDB, note func(string) bool) {
 			continue
 		}
 		s, ok := row[0].(string)
-		if !ok || !note(runeHead(s, 10)) {
+		if !ok || !note(pyx.RuneHead(s, 10)) {
 			return
 		}
 	}
@@ -105,7 +108,7 @@ func dbScanActivityDays(db *sqlDB, note func(string) bool) {
 		if columns["first_activity_day"] {
 			condition = " WHERE first_activity_day IS NULL"
 		}
-		rows, err := db.query("SELECT " + column + " FROM session_log" + condition)
+		rows, err := db.Query("SELECT " + column + " FROM session_log" + condition)
 		if err != nil {
 			return
 		}
@@ -113,21 +116,21 @@ func dbScanActivityDays(db *sqlDB, note func(string) bool) {
 			raw, ok := row[0].(string)
 			if !ok {
 				if dbTruthyCell(row[0]) {
-					ptQFail("db_history_non_text_day_map")
+					pyx.PtQFail("db_history_non_text_day_map")
 				}
 				continue
 			}
 			if raw == "" {
 				continue
 			}
-			v, err := jsonLoads(raw)
+			v, err := pyx.JsonLoads(raw)
 			if err != nil {
 				continue
 			}
 			switch m := v.(type) {
-			case jsonObj:
+			case pyx.JsonObj:
 				for _, kv := range m {
-					if !note(kv.k) {
+					if !note(kv.K) {
 						break
 					}
 				}

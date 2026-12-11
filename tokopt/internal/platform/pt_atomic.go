@@ -1,4 +1,4 @@
-package main
+package platform
 
 // pt_atomic.go: the one atomic file write. Data goes to a temp sibling of the
 // target, named .<base>.<pid>.<8 hex>.tmp (the leftover sweep knows the
@@ -7,9 +7,9 @@ package main
 // On Windows a rename over a file fails while another process has the target
 // open without FILE_SHARE_DELETE (Go's os.Open and os.ReadFile, most other
 // programs, scanners). The rename is retried on sharing and access errors for
-// at most ptAtomicReplaceWait, so a reader that holds the file for a moment no
+// at most PtAtomicReplaceWait, so a reader that holds the file for a moment no
 // longer drops the write. Readers of files written here should open them with
-// openFileShared / readFileShared (pt_atomic_windows.go), which never blocks
+// OpenFileShared / ReadFileShared (pt_atomic_windows.go), which never blocks
 // the rename. The temp file is removed on every failure path.
 
 import (
@@ -21,41 +21,43 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
-	ptAtomicReplaceWait = 150 * time.Millisecond // total wait for a busy target
+	PtAtomicReplaceWait = 150 * time.Millisecond // total wait for a busy target
 	ptAtomicReplaceStep = 5 * time.Millisecond
 )
 
-// ptAtomicTempName is the temp sibling of path for this process.
-func ptAtomicTempName(path string) string {
-	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+strconv.Itoa(os.Getpid())+"."+ptTokenHex(4)+".tmp")
+// PtAtomicTempName is the temp sibling of path for this process.
+func PtAtomicTempName(path string) string {
+	return filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+strconv.Itoa(os.Getpid())+"."+PtTokenHex(4)+".tmp")
 }
 
-// writeFileAtomic writes data to path through a temp sibling (created with
+// WriteFileAtomic writes data to path through a temp sibling (created with
 // perm) and a retried rename. No fsync: the caller's crash window is the same
 // as a plain write's, and a hook does not pay for a flush.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	return ptAtomicWrite(path, data, perm, ptSyncNone)
+func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
+	return ptAtomicWrite(path, data, perm, PtSyncNone)
 }
 
-// writeFileAtomicSync is writeFileAtomic with an fsync of the temp file before
+// WriteFileAtomicSync is WriteFileAtomic with an fsync of the temp file before
 // the rename, for the sites that synced before; a failed fsync fails the write.
-func writeFileAtomicSync(path string, data []byte, perm os.FileMode) error {
-	return ptAtomicWrite(path, data, perm, ptSyncStrict)
+func WriteFileAtomicSync(path string, data []byte, perm os.FileMode) error {
+	return ptAtomicWrite(path, data, perm, PtSyncStrict)
 }
 
-// writeFileAtomicSyncLoose is writeFileAtomicSync for the sites that ignored a
+// WriteFileAtomicSyncLoose is WriteFileAtomicSync for the sites that ignored a
 // failed fsync (`_ = tmp.Sync()`): some virtual and network file systems
 // refuse FlushFileBuffers, and the write must still land there.
-func writeFileAtomicSyncLoose(path string, data []byte, perm os.FileMode) error {
-	return ptAtomicWrite(path, data, perm, ptSyncLoose)
+func WriteFileAtomicSyncLoose(path string, data []byte, perm os.FileMode) error {
+	return ptAtomicWrite(path, data, perm, PtSyncLoose)
 }
 
-// writeStringAtomic is writeFileAtomic for text (no newline conversion).
-func writeStringAtomic(path, text string, perm os.FileMode) error {
-	return ptAtomicWrite(path, []byte(text), perm, ptSyncNone)
+// WriteStringAtomic is WriteFileAtomic for text (no newline conversion).
+func WriteStringAtomic(path, text string, perm os.FileMode) error {
+	return ptAtomicWrite(path, []byte(text), perm, PtSyncNone)
 }
 
 // ptSyncMode is whether ptAtomicWrite fsyncs the temp file, and whether a
@@ -63,22 +65,22 @@ func writeStringAtomic(path, text string, perm os.FileMode) error {
 type ptSyncMode int
 
 const (
-	ptSyncNone ptSyncMode = iota
-	ptSyncStrict
-	ptSyncLoose
+	PtSyncNone ptSyncMode = iota
+	PtSyncStrict
+	PtSyncLoose
 )
 
 func ptAtomicWrite(path string, data []byte, perm os.FileMode, sync ptSyncMode) error {
-	return writeFileAtomicVia(path, func() string { return ptAtomicTempName(path) }, data, perm, sync)
+	return WriteFileAtomicVia(path, func() string { return PtAtomicTempName(path) }, data, perm, sync)
 }
 
-// writeFileAtomicVia is the atomic write with the temp file named by tmpName
+// WriteFileAtomicVia is the atomic write with the temp file named by tmpName
 // (called again on a name clash), for the sites whose temp name a sweeper
 // knows (.checkpoint-*.md, .context-reset-*.tmp, ...) or whose temp must stay
 // outside the target's folder (a queue folder its reader lists). The temp is
 // created exclusively with perm, written, synced per sync, closed and
-// replaced over path with replaceFile's retry; it is removed on every failure.
-func writeFileAtomicVia(path string, tmpName func() string, data []byte, perm os.FileMode, sync ptSyncMode) error {
+// replaced over path with ReplaceFile's retry; it is removed on every failure.
+func WriteFileAtomicVia(path string, tmpName func() string, data []byte, perm os.FileMode, sync ptSyncMode) error {
 	var (
 		f   *os.File
 		tmp string
@@ -94,8 +96,8 @@ func writeFileAtomicVia(path string, tmpName func() string, data []byte, perm os
 		return err
 	}
 	_, werr := f.Write(data)
-	if werr == nil && sync != ptSyncNone {
-		if serr := f.Sync(); sync == ptSyncStrict {
+	if werr == nil && sync != PtSyncNone {
+		if serr := f.Sync(); sync == PtSyncStrict {
 			werr = serr
 		}
 	}
@@ -104,7 +106,7 @@ func writeFileAtomicVia(path string, tmpName func() string, data []byte, perm os
 		werr = cerr
 	}
 	if werr == nil {
-		werr = replaceFile(tmp, path)
+		werr = ReplaceFile(tmp, path)
 	}
 	if werr != nil {
 		_ = os.Remove(tmp)
@@ -112,9 +114,9 @@ func writeFileAtomicVia(path string, tmpName func() string, data []byte, perm os
 	return werr
 }
 
-// tempNameLike is os.CreateTemp's naming for dir and pattern: the last "*"
+// TempNameLike is os.CreateTemp's naming for dir and pattern: the last "*"
 // (or the end) replaced by a random decimal number.
-func tempNameLike(dir, pattern string) func() string {
+func TempNameLike(dir, pattern string) func() string {
 	prefix, suffix := pattern, ""
 	if i := strings.LastIndexByte(pattern, '*'); i >= 0 {
 		prefix, suffix = pattern[:i], pattern[i+1:]
@@ -124,27 +126,27 @@ func tempNameLike(dir, pattern string) func() string {
 	}
 }
 
-// replaceFile renames src over dst (ptRenameReplace: POSIX semantics on
+// ReplaceFile renames src over dst (ptRenameReplace: POSIX semantics on
 // Windows), retried while dst (or src) is held by another process: sharing,
-// lock and access-denied errors, for at most ptAtomicReplaceWait. Any other
+// lock and access-denied errors, for at most PtAtomicReplaceWait. Any other
 // error returns at once.
-func replaceFile(src, dst string) error {
-	return replaceFileIf(src, dst, nil)
+func ReplaceFile(src, dst string) error {
+	return ReplaceFileIf(src, dst, nil)
 }
 
-// errReplaceTargetChanged: replaceFileIf's check failed, dst was left alone.
-var errReplaceTargetChanged = errors.New("replace target changed")
+// ErrReplaceTargetChanged: ReplaceFileIf's check failed, dst was left alone.
+var ErrReplaceTargetChanged = errors.New("replace target changed")
 
-// replaceFileIf is replaceFile for a target another program may write (the
+// ReplaceFileIf is ReplaceFile for a target another program may write (the
 // user's settings.json): check runs before every attempt, the first one
 // included, and when it reports false the replace stops with
-// errReplaceTargetChanged, so a retry never lands stale content on top of a
+// ErrReplaceTargetChanged, so a retry never lands stale content on top of a
 // concurrent write. A nil check always passes.
-func replaceFileIf(src, dst string, check func() bool) error {
-	stop := time.Now().Add(ptAtomicReplaceWait)
+func ReplaceFileIf(src, dst string, check func() bool) error {
+	stop := time.Now().Add(PtAtomicReplaceWait)
 	for {
 		if check != nil && !check() {
-			return errReplaceTargetChanged
+			return ErrReplaceTargetChanged
 		}
 		err := ptRenameReplace(src, dst)
 		if err == nil || !ptPermissionError(err) || !time.Now().Before(stop) {
@@ -154,10 +156,10 @@ func replaceFileIf(src, dst string, check func() bool) error {
 	}
 }
 
-// ptAtomicTempRe matches the temp names ptAtomicTempName makes.
-var ptAtomicTempRe = lazyRe(`^\..+\.[0-9]+\.[0-9a-f]{8}\.tmp$`)
+// ptAtomicTempRe matches the temp names PtAtomicTempName makes.
+var ptAtomicTempRe = pyx.LazyRe(`^\..+\.[0-9]+\.[0-9a-f]{8}\.tmp$`)
 
-// isAtomicTempName reports whether name is a writeFileAtomic temp file.
-func isAtomicTempName(name string) bool {
+// IsAtomicTempName reports whether name is a WriteFileAtomic temp file.
+func IsAtomicTempName(name string) bool {
 	return strings.HasSuffix(name, ".tmp") && ptAtomicTempRe().MatchString(name)
 }

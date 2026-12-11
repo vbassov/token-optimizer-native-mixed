@@ -5,7 +5,7 @@ package main
 // compress_generic_exact, enforce_visibility_and_exact_hidden,
 // enforce_baseline_safe), preserved_reinject, bash_compress._unicode_safe_head
 // and archive_result.build_archive_pointer. Callers have checked the texts
-// with pyUnicodeRisky (the patterns use Unicode \b, \w, \s and
+// with pyx.UnicodeRisky (the patterns use Unicode \b, \w, \s and
 // re.I on non-ASCII words).
 
 import (
@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
 )
@@ -33,7 +35,7 @@ func ptVisRegex() *ptVisRegexps {
 	ptVisOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -78,7 +80,7 @@ func ptVisRegex() *ptVisRegexps {
 				"\u062e\u0637\u0627"+
 				`)`, 0),
 			benignZero: c(`\b(?:0|no|zero|without)\s+(?:errors?|failures?|failed)\b|`+
-				`\b(?:error_count|errors|failures|failed)\s*[:=]\s*0\b`, reI),
+				`\b(?:error_count|errors|failures|failed)\s*[:=]\s*0\b`, pyx.ReI),
 			nonErrorFailure: c(`(?:`+
 				`(?i:\bcommand\s+not\s+found\b)|`+
 				`(?i:\bno\s+such\s+file\s+or\s+directory\b)|`+
@@ -92,10 +94,10 @@ func ptVisRegex() *ptVisRegexps {
 				`(?i:\bcannot\s+(?:access|open|create|remove)\b)|`+
 				`(?i:\b(?:could|unable)\s+to\s+resolve\b)`+
 				`)`, 0),
-			strictPanic: c(`\b(?:fatal|panic|panicked|segfault|segmentation fault|core dumped|out of memory)\b`, reI),
+			strictPanic: c(`\b(?:fatal|panic|panicked|segfault|segmentation fault|core dumped|out of memory)\b`, pyx.ReI),
 			fastStrict: c(`traceback|file \"|at \S+\s*\(|caused by:|goroutine \d+|##\[error\]|`+
 				`panicked|panic|fatal|segfault|segmentation fault|core dumped|out of memory|`+
-				"--- fail:|fail\\t|\\.\\.\\. failed|not ok \\d+|exit|return", reI),
+				"--- fail:|fail\\t|\\.\\.\\. failed|not ok \\d+|exit|return", pyx.ReI),
 			genericOmit: c(`(?m)^\.\.\.\s+(\d+)\s+lines?\s+omitted(?:\s*\([^)]*\))?\s*\.\.\.$`, 0),
 			diffMore:    c(`(?m)^\.\.\.\s+\((\d+)\s+more\s+lines,\s+([^)]+)\)$`, 0),
 			anyDeclaredHide: c(`(?i)(?:`+
@@ -115,14 +117,14 @@ func ptVisRegex() *ptVisRegexps {
 	return ptVisRe
 }
 
-func ptBlank(s string) bool { return stripSpace(s) == "" }
+func ptBlank(s string) bool { return pyx.StripSpace(s) == "" }
 
 // ptIsStrictCriticalLine is visibility_rule.is_strict_critical_line.
 func ptIsStrictCriticalLine(re *ptVisRegexps, line string) bool {
 	if ptBlank(line) {
 		return false
 	}
-	return reSearch(re.strictError, line) != nil || reSearch(re.nonzeroExit, line) != nil || reSearch(re.strictPanic, line) != nil
+	return pyx.ReSearch(re.strictError, line) != nil || pyx.ReSearch(re.nonzeroExit, line) != nil || pyx.ReSearch(re.strictPanic, line) != nil
 }
 
 // ptIsErrorOrFailureLine is visibility_rule.is_error_or_failure_line.
@@ -130,17 +132,17 @@ func ptIsErrorOrFailureLine(re *ptVisRegexps, line string, strictOnly, includeFr
 	if ptBlank(line) {
 		return false
 	}
-	if !includeFrames && reMatch(re.pyFrame, line) != nil {
+	if !includeFrames && pyx.ReMatch(re.pyFrame, line) != nil {
 		return false
 	}
-	if reSearch(re.exceptionName, line) != nil || reSearch(re.nonzeroExit, line) != nil ||
-		reSearch(re.strictError, line) != nil || reSearch(re.nonErrorFailure, line) != nil {
+	if pyx.ReSearch(re.exceptionName, line) != nil || pyx.ReSearch(re.nonzeroExit, line) != nil ||
+		pyx.ReSearch(re.strictError, line) != nil || pyx.ReSearch(re.nonErrorFailure, line) != nil {
 		return true
 	}
-	if strictOnly || reSearch(re.benignZero, line) != nil {
+	if strictOnly || pyx.ReSearch(re.benignZero, line) != nil {
 		return false
 	}
-	return reSearch(re.generalError, line) != nil
+	return pyx.ReSearch(re.generalError, line) != nil
 }
 
 // ptFormatLineRange is format_line_range.
@@ -195,9 +197,9 @@ func ptFormatLineRanges(nums []int) string {
 
 func ptLineSet(text string) map[string]bool {
 	set := map[string]bool{}
-	for _, l := range splitLines(text) {
+	for _, l := range pyx.SplitLines(text) {
 		set[l] = true
-		set[stripSpace(l)] = true
+		set[pyx.StripSpace(l)] = true
 	}
 	return set
 }
@@ -212,11 +214,11 @@ func ptFindMissingCritical(re *ptVisRegexps, raw, compressed string, isSearch, s
 	if raw == "" {
 		return nil
 	}
-	hasStrict := reSearch(re.fastStrict, raw) != nil
+	hasStrict := pyx.ReSearch(re.fastStrict, raw) != nil
 	set := ptLineSet(compressed)
 	var missing []ptNumLine
-	for i, line := range splitLines(raw) {
-		st := stripSpace(line)
+	for i, line := range pyx.SplitLines(raw) {
+		st := pyx.StripSpace(line)
 		if st == "" {
 			continue
 		}
@@ -239,7 +241,7 @@ func ptFindMissingCritical(re *ptVisRegexps, raw, compressed string, isSearch, s
 
 // ptCompressGenericExact is compress_generic_exact(text, head_n, tail_n).
 func ptCompressGenericExact(re *ptVisRegexps, text string, headN, tailN int) string {
-	lines := splitLines(text)
+	lines := pyx.SplitLines(text)
 	type item struct {
 		rendered   string
 		start, end int
@@ -277,7 +279,7 @@ func ptCompressGenericExact(re *ptVisRegexps, text string, headN, tailN int) str
 	var kept []string
 	var omitted []int
 	for _, it := range middle {
-		if ptIsErrorOrFailureLine(re, it.rendered, false, true) || reSearch(re.warnWord, it.rendered) != nil {
+		if ptIsErrorOrFailureLine(re, it.rendered, false, true) || pyx.ReSearch(re.warnWord, it.rendered) != nil {
 			kept = append(kept, it.rendered)
 		} else {
 			for n := it.start; n <= it.end; n++ {
@@ -310,7 +312,7 @@ func ptHiddenNos(rawLines []string, shown string) []int {
 	set := ptLineSet(shown)
 	var hidden []int
 	for i, ln := range rawLines {
-		st := stripSpace(ln)
+		st := pyx.StripSpace(ln)
 		if st != "" && !set[ln] && !set[st] {
 			hidden = append(hidden, i+1)
 		}
@@ -340,14 +342,14 @@ func ptEnforceVisibility(re *ptVisRegexps, raw, compressed string, isSearch, ski
 	if skipHidden {
 		return result
 	}
-	hidden := ptHiddenNos(splitLines(raw), result)
+	hidden := ptHiddenNos(pyx.SplitLines(raw), result)
 	if len(hidden) == 0 {
 		return result
 	}
 	exact := len(hidden)
 	ranges := ptFormatLineRanges(hidden)
-	if m := reSearch(re.genericOmit, result); m != nil {
-		g, _, _, _ := pyreGroup(m, 1)
+	if m := pyx.ReSearch(re.genericOmit, result); m != nil {
+		g, _, _, _ := pyx.PyreGroup(m, 1)
 		declared, _ := strconv.Atoi(g)
 		whole := m.String()
 		after := whole
@@ -359,16 +361,16 @@ func ptEnforceVisibility(re *ptVisRegexps, raw, compressed string, isSearch, ski
 		}
 		return result
 	}
-	if m := reSearch(re.diffMore, result); m != nil {
-		g, _, _, _ := pyreGroup(m, 1)
+	if m := pyx.ReSearch(re.diffMore, result); m != nil {
+		g, _, _, _ := pyx.PyreGroup(m, 1)
 		declared, _ := strconv.Atoi(g)
-		stats, _, _, _ := pyreGroup(m, 2)
+		stats, _, _, _ := pyx.PyreGroup(m, 2)
 		if declared != exact || !strings.Contains(stats, "lines ") {
 			result = ptReplaceMatch(result, m, fmt.Sprintf("... (%d more lines, %s, %s)", exact, ranges, stats))
 		}
 		return result
 	}
-	if reSearch(re.anyDeclaredHide, result) == nil {
+	if pyx.ReSearch(re.anyDeclaredHide, result) == nil {
 		result += fmt.Sprintf("\n... %d lines omitted (%s) ...", exact, ranges)
 	}
 	return result
@@ -392,28 +394,10 @@ func ptUnicodeSafeHead(text string, limit int) string {
 	return string(rs[:safe])
 }
 
-// ptThousands is format(n, ",").
-func ptThousands(n int) string {
-	s := strconv.Itoa(n)
-	neg := strings.HasPrefix(s, "-")
-	s = strings.TrimPrefix(s, "-")
-	var b strings.Builder
-	for i, c := range s {
-		if i > 0 && (len(s)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(c)
-	}
-	if neg {
-		return "-" + b.String()
-	}
-	return b.String()
-}
-
 // ptBuildArchivePointer is archive_result.build_archive_pointer with the
 // expand command already rendered (refetch_fingerprint.expand_command).
 func ptBuildArchivePointer(preview string, originalChars int, expandCmd string) string {
-	return preview + "\n\n[Full result archived (" + ptThousands(originalChars) + " chars) — saved to disk, not lost.\n" +
+	return preview + "\n\n[Full result archived (" + pyx.PtThousands(originalChars) + " chars) — saved to disk, not lost.\n" +
 		"Do NOT re-run the original tool to get this data — read the saved copy by running this in Bash:\n" +
 		"    " + expandCmd + "\n]"
 }
@@ -423,7 +407,7 @@ func ptBuildArchivePointer(preview string, originalChars int, expandCmd string) 
 // build_archive_pointer("", len(raw), key) ("" when there is no key).
 func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, pointer string, isSearch bool, stub int) string {
 	const threshold = 30_000 // bash_compress passes CC_PERSISTED_OUTPUT_STUB_CHARS (2206) as stub
-	rawLen, textLen := runeLen(raw), runeLen(text)
+	rawLen, textLen := pyx.RuneLen(raw), pyx.RuneLen(text)
 	capChars := stub
 	if rawLen <= threshold {
 		capChars = rawLen
@@ -434,7 +418,7 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 	if rawLen <= threshold {
 		return raw
 	}
-	rawLines := splitLines(raw)
+	rawLines := pyx.SplitLines(raw)
 	var crit []string
 	for _, ln := range rawLines {
 		if ptBlank(ln) {
@@ -456,29 +440,29 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 		}
 		return ptUnicodeSafeHead(text, capChars)
 	}
-	if pointer == "" || runeLen(pointer) >= capChars {
+	if pointer == "" || pyx.RuneLen(pointer) >= capChars {
 		return raw
 	}
 	body := text
 	if i := strings.Index(body, "\n\n[Full result archived ("); i >= 0 {
 		body = body[:i]
 	}
-	budget := capChars - runeLen(pointer)
+	budget := capChars - pyx.RuneLen(pointer)
 	if !strings.Contains(body, "\n") && len(crit) == 0 {
 		return ptUnicodeSafeHead(body, budget) + pointer
 	}
 	critBlock := strings.Join(crit, "\n")
 	headBudget := budget - 96
 	if critBlock != "" {
-		headBudget -= runeLen(critBlock) + 1
+		headBudget -= pyx.RuneLen(critBlock) + 1
 	}
 	if headBudget < 80 {
 		return raw
 	}
 	var kept []string
 	used := 0
-	for _, ln := range splitLines(body) {
-		add := runeLen(ln)
+	for _, ln := range pyx.SplitLines(body) {
+		add := pyx.RuneLen(ln)
 		if len(kept) > 0 {
 			add++
 		}
@@ -495,7 +479,7 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 	if len(crit) > 0 {
 		var missing []string
 		for _, ln := range crit {
-			if !strings.Contains(preview, ln) && !strings.Contains(preview, stripSpace(ln)) {
+			if !strings.Contains(preview, ln) && !strings.Contains(preview, pyx.StripSpace(ln)) {
 				missing = append(missing, ln)
 			}
 		}
@@ -513,7 +497,7 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 		preview += fmt.Sprintf("... %d lines omitted (%s) ...", len(hidden), ptFormatLineRange(hidden))
 	}
 	cand := preview + pointer
-	if runeLen(cand) > capChars {
+	if pyx.RuneLen(cand) > capChars {
 		return raw
 	}
 	return cand
@@ -523,16 +507,16 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 // bash_compress._ERROR_STDERR_PATTERNS + _FOREIGN_ERROR_PATTERNS.
 func ptFindPriorityLines(re *ptVisRegexps, text string, errPats []*regexp2.Regexp, isSearch bool) map[int]bool {
 	out := map[int]bool{}
-	for i, line := range splitLines(text) {
+	for i, line := range pyx.SplitLines(text) {
 		if isSearch && ptIsSearchMatchLine(line) {
 			continue
 		}
-		hit := reSearch(re.warningLine, line) != nil
+		hit := pyx.ReSearch(re.warningLine, line) != nil
 		for _, p := range errPats {
 			if hit {
 				break
 			}
-			hit = reSearch(p, line) != nil
+			hit = pyx.ReSearch(p, line) != nil
 		}
 		if hit || ptIsErrorOrFailureLine(re, line, false, true) {
 			out[i] = true
@@ -552,10 +536,10 @@ func ptSortedKeys(m map[int]bool) []int {
 
 // ptReinject is preserved_reinject.reinject.
 func ptReinject(compressed, cleaned string, preserved, priority map[int]bool, summarizer bool) string {
-	capN := max(1, min(20, len(splitLines(compressed))/5))
-	orig := splitLines(cleaned)
+	capN := max(1, min(20, len(pyx.SplitLines(compressed))/5))
+	orig := pyx.SplitLines(cleaned)
 	present := map[string]bool{}
-	for _, l := range splitLines(compressed) {
+	for _, l := range pyx.SplitLines(compressed) {
 		present[l] = true
 	}
 	order := ptSortedKeys(priority)
@@ -577,7 +561,7 @@ func ptReinject(compressed, cleaned string, preserved, priority map[int]bool, su
 			continue
 		}
 		if !priority[idx] {
-			if summarizer && strings.Contains(compressed, stripSpace(line)) {
+			if summarizer && strings.Contains(compressed, pyx.StripSpace(line)) {
 				continue
 			}
 			if injected >= capN {

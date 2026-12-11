@@ -8,18 +8,17 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // avWhyRemoteHost is the reason every command gives on a cloud or Cowork host
-// (ptLocalHost false): avNoPort(avWhyRemoteHost), which avExit prints.
+// (platform.PtLocalHost false): avNoPort(avWhyRemoteHost), which avExit prints.
 const avWhyRemoteHost = "not supported on a cloud or Cowork host"
-
-// avWhy is the reason of the latest hand-off (ptQFail, colFail, avNoPort).
-var avWhy string
 
 // avNoPort is the exit code of a case this binary does not handle.
 func avNoPort(why string) int {
-	avWhy = why
+	pyx.AvWhy = why
 	return dmExitHandoff
 }
 
@@ -27,7 +26,7 @@ func avNoPort(why string) int {
 // still decides what to do with the code.
 func avExit(command string, code int) {
 	if code == dmExitHandoff && command != "hook" {
-		why := avWhy
+		why := pyx.AvWhy
 		if why == "" {
 			why = "input or state this version does not support"
 		}
@@ -51,10 +50,10 @@ func avGlobalArgs(argv []string) []string {
 			continue
 		}
 		i++
-		v, valid, sure := pyIntStr(argv[i])
+		v, valid, sure := pyx.IntStr(argv[i])
 		switch {
 		case !sure:
-			avWhy = "a --context-size value int() may read differently"
+			pyx.AvWhy = "a --context-size value int() may read differently"
 			avExit("--context-size", dmExitHandoff)
 		case !valid:
 			_, _ = io.WriteString(ptTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+argv[i]+"\n")

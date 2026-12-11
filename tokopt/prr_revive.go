@@ -22,6 +22,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const prrReviveReason = "large-file first read served as a code outline; use expand or a ranged Read for the full file."
@@ -40,14 +43,14 @@ type prrRevive struct {
 // prrPyNum is a JSON number as json.loads makes it: an exact rational, or a
 // non-finite float (inf=true).
 func prrPyNum(n json.Number) (r *big.Rat, isInt, inf bool) {
-	if pyNumberIsInt(n) {
-		z, ok := new(big.Int).SetString(pyIntRepr(n), 10)
+	if pyx.NumberIsInt(n) {
+		z, ok := new(big.Int).SetString(pyx.IntRepr(n), 10)
 		if !ok {
 			return nil, true, true
 		}
 		return new(big.Rat).SetInt(z), true, false
 	}
-	f := pyFloatOf(n)
+	f := pyx.FloatOf(n)
 	if math.IsInf(f, 0) || math.IsNaN(f) {
 		return nil, false, true
 	}
@@ -64,35 +67,35 @@ func prrReviveEnabled(snap, language, band string) (enabled, ok bool) {
 	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
 		return false, true // ValueError
 	}
-	v, err := jsonLoads(string(raw))
+	v, err := pyx.JsonLoads(string(raw))
 	if err != nil {
-		if err == errPyJSONUnsure {
+		if err == pyx.ErrPyJSONUnsure {
 			return false, false
 		}
 		return false, true
 	}
-	d, isDict := v.(jsonObj)
+	d, isDict := v.(pyx.JsonObj)
 	if !isDict {
 		return false, true // TypeError
 	}
-	pv, has := jsonObjGet(d, "promoted_at")
+	pv, has := pyx.JsonObjGet(d, "promoted_at")
 	if !has {
 		return false, true
 	}
-	demoted, has := jsonObjGet(d, "demoted")
+	demoted, has := pyx.JsonObjGet(d, "demoted")
 	if !has {
 		return false, true
 	}
-	promoted, isDict := pv.(jsonObj)
+	promoted, isDict := pv.(pyx.JsonObj)
 	if !isDict {
 		return false, true
 	}
 	key := language + "|" + band
-	stamp, has := jsonObjGet(promoted, key)
+	stamp, has := pyx.JsonObjGet(promoted, key)
 	if !has {
 		return false, true
 	}
-	marker, _ := jsonObjGet(promoted, "target_skeleton_v1|"+key)
+	marker, _ := pyx.JsonObjGet(promoted, "target_skeleton_v1|"+key)
 	list, isList := demoted.([]any)
 	if !isList {
 		return false, true
@@ -110,7 +113,7 @@ func prrReviveEnabled(snap, language, band string) (enabled, ok bool) {
 	if sInf {
 		return false, true // not finite (OverflowError for a huge int)
 	}
-	if sInt && math.IsInf(pyFloatOf(sn), 0) {
+	if sInt && math.IsInf(pyx.FloatOf(sn), 0) {
 		return false, true // math.isfinite(int) raises OverflowError
 	}
 	if sr.Sign() <= 0 {
@@ -141,9 +144,9 @@ func prrPlanRevive(job *prrJob, result *prrSummary, filePath, language, band, co
 	}
 	orig := result.fileTokens
 	if orig == 0 {
-		orig = ptEstimateTokens(content)
+		orig = pyx.PtEstimateTokens(content)
 	}
-	orig = min(orig, ptEstimateTokens(fc))
+	orig = min(orig, pyx.PtEstimateTokens(fc))
 	if !prrNeedRedaction(job) || !ptCompressionLogSure() {
 		prrHandOff("first_read_revive_redact")
 		return false
@@ -160,15 +163,15 @@ func prrPlanRevive(job *prrJob, result *prrSummary, filePath, language, band, co
 		prrHandOff("first_read_revive_expand")
 		return false
 	}
-	r := &prrRevive{key: key, safeContent: safe, safePath: safePath, language: language, band: band, origChars: runeLen(fc),
+	r := &prrRevive{key: key, safeContent: safe, safePath: safePath, language: language, band: band, origChars: pyx.RuneLen(fc),
 		mtimeNS: e.mtimeNS, size: e.sizeBytes, origTokens: orig, toolUseID: toolUseID, parentSID: job.parentSID}
-	context := "[Token Optimizer] First-read code outline.\n" + ptBuildArchivePointer(result.text, runeLen(fc), expand)
+	context := "[Token Optimizer] First-read code outline.\n" + ptBuildArchivePointer(result.text, pyx.RuneLen(fc), expand)
 	limit := prrMaxAddlContext
 	if prrHookContextSaved() {
 		limit = prrStrictAddlContext
 	}
-	if runeLen(context) <= limit {
-		r.replTokens = ptEstimateTokens(prrReviveReason) + ptEstimateTokens(context)
+	if pyx.RuneLen(context) <= limit {
+		r.replTokens = pyx.PtEstimateTokens(prrReviveReason) + pyx.PtEstimateTokens(context)
 		r.serve = r.replTokens > 0 && r.replTokens < orig
 	}
 	if r.serve {
@@ -196,29 +199,29 @@ func prrReviveRun(r *prrRevive, j *prrJob, stdout io.Writer) bool {
 	compact := func(items ...string) string {
 		parts := make([]string, len(items))
 		for i, it := range items {
-			parts[i] = jsonDumps(it, true, false)
+			parts[i] = pyx.JsonDumps(it, true, false)
 		}
 		return "[" + strings.Join(parts, ",") + "]"
 	}
-	str := func(s string) string { return jsonDumps(s, true, false) }
+	str := func(s string) string { return pyx.JsonDumps(s, true, false) }
 	row := `{"exposure_id":` + str(prrHexSHA(compact(j.sid, r.toolUseID, j.filePath, "legacy_skeleton"))) +
 		`,"session_id":` + str(prrHexSHA(j.sid)) +
 		`,"tool_use_id":` + str(prrHexSHA(r.toolUseID)) +
 		`,"path_id":` + str(prrHexSHA(compact(j.sid, j.filePath))) +
 		`,"language":` + str(r.language) + `,"band":` + str(r.band) +
-		`,"timestamp":` + pyRepr(ptNow()) + `,"arm":"legacy_skeleton","read_confirmed":false`
+		`,"timestamp":` + pyx.Repr(platform.PtNow()) + `,"arm":"legacy_skeleton","read_confirmed":false`
 	dir := filepath.Join(j.snap, "diagnostics")
 	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return true
 	}
-	if err := prrAppendLineCapped(filepath.Join(dir, "periphery_exposures.jsonl"), row+"}", ptLogCapPeriphery); err != nil {
+	if err := prrAppendLineCapped(filepath.Join(dir, "periphery_exposures.jsonl"), row+"}", platform.PtLogCapPeriphery); err != nil {
 		return true
 	}
 	parent := r.parentSID
 	if parent == "" {
 		parent = j.sid
 	}
-	pending := row + `,"timestamp_local":` + str(ptPyNowISO(time.Now())) +
+	pending := row + `,"timestamp_local":` + str(pyx.PtPyNowISO(time.Now())) +
 		`,"original_tokens":` + strconv.FormatInt(r.origTokens, 10) +
 		`,"compressed_tokens":` + strconv.FormatInt(r.replTokens, 10) +
 		`,"parent_session_id":` + str(prrHexSHA(parent)) + "}"

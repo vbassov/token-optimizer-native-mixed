@@ -10,7 +10,11 @@ package main
 // is created on first use, and a column added after the table first shipped
 // is added when it is missing (once per database, usually by collect first).
 
-import "errors"
+import (
+	"errors"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+)
 
 // trendsSavingsEventsSQL is the savings_events table as measure._SCHEMA made it.
 const trendsSavingsEventsSQL = `
@@ -101,12 +105,12 @@ var errTrendsUnknownTable = errors.New("trends: not a hook-written table")
 // no late columns (nothing was read). An ALTER that fails stops there: cols
 // then holds what the table has and err says why (a locked database, say), so
 // a fail-open caller can still write the columns that exist.
-func trendsEnsureTable(db *sqlDB, table string) (cols map[string]bool, err error) {
+func trendsEnsureTable(db *platform.SqlDB, table string) (cols map[string]bool, err error) {
 	t, ok := trendsTables[table]
 	if !ok {
 		return nil, errTrendsUnknownTable
 	}
-	if err := db.script(t.create); err != nil {
+	if err := db.Script(t.create); err != nil {
 		return nil, err
 	}
 	if len(t.late) == 0 {
@@ -121,12 +125,12 @@ func trendsEnsureTable(db *sqlDB, table string) (cols map[string]bool, err error
 
 // trendsAddLateColumns adds each missing column of late to table, recording it
 // in cols.
-func trendsAddLateColumns(db *sqlDB, table string, late [][2]string, cols map[string]bool) error {
+func trendsAddLateColumns(db *platform.SqlDB, table string, late [][2]string, cols map[string]bool) error {
 	for _, c := range late {
 		if cols[c[0]] {
 			continue
 		}
-		if _, err := db.exec("ALTER TABLE " + table + " ADD COLUMN " + c[0] + " " + c[1]); err != nil {
+		if _, err := db.Exec("ALTER TABLE " + table + " ADD COLUMN " + c[0] + " " + c[1]); err != nil {
 			return err
 		}
 		cols[c[0]] = true

@@ -14,7 +14,7 @@ import (
 func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 	e := fxEnv(t)
 	// The built-in price cards: no plugin root (prices.json) in a test.
-	e.lookup = func(k string) (string, bool) {
+	e.Lookup = func(k string) (string, bool) {
 		if k == "TOKEN_OPTIMIZER_PRICING_AS_OF" {
 			return "2026-01-01", true
 		}
@@ -32,10 +32,10 @@ func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 	if err := os.WriteFile(path, []byte(transcript), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.exec("INSERT INTO session_log (jsonl_path, date, session_uuid) VALUES (?, '2026-12-10', ?)", path, fxUUID1); err != nil {
+	if _, err := db.Exec("INSERT INTO session_log (jsonl_path, date, session_uuid) VALUES (?, '2026-12-10', ?)", path, fxUUID1); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -71,16 +71,16 @@ func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 	}
 
 	// With no hook row at all, the backfill still writes its substitute row.
-	if _, err := db.exec("DELETE FROM savings_events"); err != nil {
+	if _, err := db.Exec("DELETE FROM savings_events"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.exec("DELETE FROM transcript_backfill_progress"); err != nil {
+	if _, err := db.Exec("DELETE FROM transcript_backfill_progress"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.exec("DELETE FROM token_optimizer_meta WHERE key = ?", colTBMetaCursor); err != nil {
+	if _, err := db.Exec("DELETE FROM token_optimizer_meta WHERE key = ?", colTBMetaCursor); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	pass("backfill with nothing queued")

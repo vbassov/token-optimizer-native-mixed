@@ -21,7 +21,7 @@ package main
 // (the anchor write, which comes first, stays); those paths are modelled with
 // errPcFallback. Hand-offs, each a branch this port does not carry: a session id the
 // store would sanitize into another name, a host that is not local, and the
-// shapes ptQFail names (non-ASCII special casing in str.lower, unusual path
+// shapes pyx.PtQFail names (non-ASCII special casing in str.lower, unusual path
 // forms, JSON of unexpected types in the anchor or the checkpoint sidecar).
 
 import (
@@ -39,6 +39,9 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -65,7 +68,7 @@ var errPcFallback = errors.New("dynamic compact instructions: static fallback")
 
 type pcDynamicJob struct {
 	store  *ptStore
-	e      *ptQEnv
+	e      *platform.Env
 	sid    string
 	text   string
 	anchor string // compact_anchor JSON to persist ("" = none)
@@ -111,17 +114,17 @@ func (j *pcDynamicJob) writeAnchor() {
 	if err != nil {
 		return
 	}
-	if _, err = db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_anchor", j.anchor); err == nil {
-		err = db.commit()
+	if _, err = db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_anchor", j.anchor); err == nil {
+		err = db.Commit()
 	}
 	if err != nil {
-		_ = db.rollback()
+		_ = db.Rollback()
 	}
 }
 
 func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 	var sid string
-	if v := in["session_id"]; pyTruthy(v) {
+	if v := in["session_id"]; pyx.PyTruthy(v) {
 		s, isStr := v.(string)
 		if !isStr {
 			j.text = pcStaticFallback // re.match(pattern, 5) raises TypeError in SessionStore()
@@ -136,21 +139,21 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 		return true
 	}
 	if !ptSessionIDOK(sid) {
-		ptHandOff("session_id") // SessionStore would sanitize it into another name
+		platform.PtHandOff("session_id") // SessionStore would sanitize it into another name
 		return false
 	}
-	if !ptLocalHost() {
-		ptHandOff("not_local")
+	if !platform.PtLocalHost() {
+		platform.PtHandOff("not_local")
 		return false
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		ptHandOff("snap_dir")
+		platform.PtHandOff("snap_dir")
 		return false
 	}
 	e, live := ptQualityEnvLive(now)
 	if !live {
-		ptHandOff("env")
+		platform.PtHandOff("env")
 		return false
 	}
 	j.e, j.sid = e, sid
@@ -169,8 +172,8 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 
 // ---- store reads -----------------------------------------------------------------------
 
-func (j *pcDynamicJob) rows(db *sqlDB, sql string, args ...any) ([][]any, error) {
-	rows, err := db.query(sql, args...)
+func (j *pcDynamicJob) rows(db *platform.SqlDB, sql string, args ...any) ([][]any, error) {
+	rows, err := db.Query(sql, args...)
 	if err != nil {
 		return nil, errPcFallback
 	}
@@ -185,7 +188,7 @@ func (j *pcDynamicJob) metaErr(key string) (string, bool, error) {
 	}
 	s, isStr := v.(string)
 	if !isStr {
-		ptQFail("session_meta value that is not text")
+		pyx.PtQFail("session_meta value that is not text")
 	}
 	return s, true, nil
 }
@@ -210,7 +213,7 @@ func (j *pcDynamicJob) wasFileEdited(fp string) (bool, error) {
 func pcText(v any) string {
 	s, ok := v.(string)
 	if !ok {
-		ptQFail("column value that is not text")
+		pyx.PtQFail("column value that is not text")
 	}
 	return s
 }
@@ -225,9 +228,9 @@ func pcPyStr(v any) string {
 	case int64:
 		return strconv.FormatInt(x, 10)
 	case float64:
-		return pyFloatStr(x)
+		return pyx.FloatStr(x)
 	}
-	ptQFail("column value of an unexpected type")
+	pyx.PtQFail("column value of an unexpected type")
 	return ""
 }
 
@@ -249,49 +252,49 @@ func pcIntOr(v any, def int64) (int64, error) {
 			return 0, errPcFallback
 		}
 		if x > 9.2e18 || x < -9.2e18 {
-			ptQFail("int() of a huge float")
+			pyx.PtQFail("int() of a huge float")
 		}
 		return int64(x), nil
 	case string:
 		if x == "" {
 			return def, nil
 		}
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			ptQFail("int() of an unusual string")
+			pyx.PtQFail("int() of an unusual string")
 		}
 		if !valid {
 			return 0, errPcFallback
 		}
 		return n, nil
 	}
-	ptQFail("int() of an unexpected type")
+	pyx.PtQFail("int() of an unexpected type")
 	return 0, nil
 }
 
-func pcGet(o jsonObj, k string) any {
-	v, _ := jsonObjGet(o, k)
+func pcGet(o pyx.JsonObj, k string) any {
+	v, _ := pyx.JsonObjGet(o, k)
 	return v
 }
 
 // pcList is `v or []` iterated: a truthy value that is not a list is refused.
 func pcList(v any) []any {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return nil
 	}
 	l, ok := v.([]any)
 	if !ok {
-		ptQFail("iterating a JSON value that is not a list")
+		pyx.PtQFail("iterating a JSON value that is not a list")
 	}
 	return l
 }
 
 // pcStrOr is str(v or "").
 func pcStrOr(v any) string {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return ""
 	}
-	return ptQStr(v)
+	return pyx.PtQStr(v)
 }
 
 // pcStrList is a JSON list of str (absent = empty).
@@ -301,13 +304,13 @@ func pcStrList(v any, present bool) []string {
 	}
 	l, ok := v.([]any)
 	if !ok {
-		ptQFail("anchor field that is not a list")
+		pyx.PtQFail("anchor field that is not a list")
 	}
 	out := make([]string, len(l))
 	for i, x := range l {
 		s, isStr := x.(string)
 		if !isStr {
-			ptQFail("anchor entry that is not text")
+			pyx.PtQFail("anchor entry that is not text")
 		}
 		out[i] = s
 	}
@@ -339,13 +342,13 @@ func pcAnys(l []string) []any {
 }
 
 // pcLower is str.lower() (hook_text.go).
-func pcLower(s string) string { return hookLower(s) }
+func pcLower(s string) string { return pyx.HookLower(s) }
 
 // pcNormpath is os.path.normpath on Windows. Its results are only compared
 // with each other, so UNC and drive-relative paths need no exact ntpath form.
 func pcNormpath(p string) string {
 	if strings.ContainsRune(p, 0) {
-		ptQFail("unusual path")
+		pyx.PtQFail("unusual path")
 	}
 	return filepath.Clean(p)
 }
@@ -355,31 +358,31 @@ func pcNormpath(p string) string {
 // buildAnchor is _build_anchor_state(store, intel_events, active_files); it
 // records the JSON to persist and returns the decisions and errors.
 func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string, err error) {
-	anchor := jsonObj{}
+	anchor := pyx.JsonObj{}
 	raw, has, err := j.meta("compact_anchor")
 	if err != nil {
 		return nil, nil, err
 	}
 	if has && raw != "" {
-		v, err := jsonLoads(raw)
+		v, err := pyx.JsonLoads(raw)
 		switch {
 		case err == nil:
-			o, isObj := v.(jsonObj)
+			o, isObj := v.(pyx.JsonObj)
 			if !isObj {
 				return nil, nil, errPcFallback // AttributeError: .get on a non-dict
 			}
 			anchor = o
-		case errors.Is(err, errPyJSONDecode):
+		case errors.Is(err, pyx.ErrPyJSONDecode):
 		default:
-			ptQFail("compact_anchor JSON this port cannot judge")
+			pyx.PtQFail("compact_anchor JSON this port cannot judge")
 		}
 	}
-	ev, evHas := jsonObjGet(anchor, "errors")
+	ev, evHas := pyx.JsonObjGet(anchor, "errors")
 	errs = pcStrList(ev, evHas)
 	for _, summary := range intel {
 		for _, line := range strings.Split(summary, "\n") {
 			if strings.HasPrefix(line, "ERR:") {
-				if e := runeHead(line, 100); !pcHas(errs, e) {
+				if e := pyx.RuneHead(line, 100); !pcHas(errs, e) {
 					errs = append(errs, e)
 				}
 			}
@@ -388,12 +391,12 @@ func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string, er
 	errs = append([]string(nil), pcLast(errs, 5)...)
 	anchor = jsonObjSet(anchor, "errors", pcAnys(errs))
 
-	dv, dHas := jsonObjGet(anchor, "decisions")
+	dv, dHas := pyx.JsonObjGet(anchor, "decisions")
 	decisions = pcStrList(dv, dHas)
 	decisions = append(decisions, j.sessionDecisions(decisions, true)...)
 	decisions = append([]string(nil), pcLast(decisions, 5)...)
 	anchor = jsonObjSet(anchor, "decisions", pcAnys(decisions))
-	j.anchor = jsonDumps(anchor, false, false)
+	j.anchor = pyx.JsonDumps(anchor, false, false)
 	return decisions, errs, nil
 }
 
@@ -404,10 +407,10 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 	if err != nil || !has || raw == "" {
 		return nil
 	}
-	v, err := jsonLoads(raw)
+	v, err := pyx.JsonLoads(raw)
 	if err != nil {
-		if !errors.Is(err, errPyJSONDecode) {
-			ptQFail("session_decisions JSON this port cannot judge")
+		if !errors.Is(err, pyx.ErrPyJSONDecode) {
+			pyx.PtQFail("session_decisions JSON this port cannot judge")
 		}
 		return nil
 	}
@@ -415,7 +418,7 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 	case []any:
 		var out []string
 		for _, d := range x {
-			s := ptQStr(d)
+			s := pyx.PtQStr(d)
 			if !dedup || !pcHas(existing, s) && !pcHas(out, s) {
 				out = append(out, s)
 			}
@@ -424,20 +427,20 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 	case nil, bool, json.Number, float64:
 		return nil // not iterable: TypeError, swallowed
 	}
-	ptQFail("session_decisions that is a string or an object")
+	pyx.PtQFail("session_decisions that is a string or an object")
 	return nil
 }
 
 // ---- open work -----------------------------------------------------------------------------
 
 // bestCheckpoint is _best_checkpoint_for_session(sid, within_retention=True).
-func bestCheckpoint(e *ptQEnv, sid string) *ptQCheckpoint {
+func bestCheckpoint(e *platform.Env, sid string) *ptQCheckpoint {
 	safe := sid
-	if runeLen(safe) < 6 {
+	if pyx.RuneLen(safe) < 6 {
 		safe = "unknown"
 	}
 	days := intEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)
-	cutoff := localNaive(e, e.now).AddDate(0, 0, -int(max(-700000, min(700000, days))))
+	cutoff := localNaive(e, e.Now).AddDate(0, 0, -int(max(-700000, min(700000, days))))
 	for _, cp := range listCheckpoints(e) {
 		if ptQCheckpointSession(cp.filename) != safe || cp.created.Before(cutoff) {
 			continue
@@ -453,22 +456,22 @@ func bestCheckpoint(e *ptQEnv, sid string) *ptQCheckpoint {
 // openWork is _open_work_signals(session_id).
 func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, closed []string) {
 	protected = map[string]bool{}
-	var side jsonObj
+	var side pyx.JsonObj
 	if cp := bestCheckpoint(j.e, j.sid); cp != nil {
 		side = readCheckpointSidecar(j.e, cp.path)
 	}
-	ts2, _ := pcGet(side, "task_state").(jsonObj)
+	ts2, _ := pcGet(side, "task_state").(pyx.JsonObj)
 	if len(ts2) > 0 {
-		if obj, ok := pcGet(ts2, "objective").(jsonObj); ok && ptQTruthy(pcGet(obj, "text")) {
-			texts = append(texts, ptQStr(pcGet(obj, "text")))
+		if obj, ok := pcGet(ts2, "objective").(pyx.JsonObj); ok && pyx.PtQTruthy(pcGet(obj, "text")) {
+			texts = append(texts, pyx.PtQStr(pcGet(obj, "text")))
 		}
 		for _, c := range pcList(pcGet(ts2, "user_constraints")) {
-			if o, ok := c.(jsonObj); ok && ptQTruthy(pcGet(o, "text")) {
-				texts = append(texts, ptQStr(pcGet(o, "text")))
+			if o, ok := c.(pyx.JsonObj); ok && pyx.PtQTruthy(pcGet(o, "text")) {
+				texts = append(texts, pyx.PtQStr(pcGet(o, "text")))
 			}
 		}
 		for _, r := range pcList(pcGet(ts2, "requirements")) {
-			o, ok := r.(jsonObj)
+			o, ok := r.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
@@ -480,41 +483,41 @@ func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, cl
 			}
 		}
 		for _, d := range pcList(pcGet(ts2, "dead_ends")) {
-			if o, ok := d.(jsonObj); ok {
+			if o, ok := d.(pyx.JsonObj); ok {
 				t := pcGet(o, "target")
-				if !ptQTruthy(t) {
+				if !pyx.PtQTruthy(t) {
 					t = pcGet(o, "text")
 				}
 				closed = append(closed, pcStrOr(t))
 			}
 		}
-		if na, ok := pcGet(ts2, "next_action").(jsonObj); ok && ptQTruthy(pcGet(na, "text")) {
-			texts = append(texts, ptQStr(pcGet(na, "text")))
+		if na, ok := pcGet(ts2, "next_action").(pyx.JsonObj); ok && pyx.PtQTruthy(pcGet(na, "text")) {
+			texts = append(texts, pyx.PtQStr(pcGet(na, "text")))
 		}
 	} else {
 		for _, k := range []string{"active_task", "continuation"} {
-			if v := pcGet(side, k); ptQTruthy(v) {
-				texts = append(texts, ptQStr(v))
+			if v := pcGet(side, k); pyx.PtQTruthy(v) {
+				texts = append(texts, pyx.PtQStr(v))
 			}
 		}
 	}
 	for _, q := range pcList(pcGet(side, "open_questions")) {
-		texts = append(texts, ptQStr(q))
+		texts = append(texts, pyx.PtQStr(q))
 	}
 	for _, d := range pcList(pcGet(side, "decisions")) {
-		texts = append(texts, ptQStr(d))
+		texts = append(texts, pyx.PtQStr(d))
 	}
 	for _, mf := range pcList(pcGet(side, "modified_files")) {
 		p := mf
-		if o, ok := mf.(jsonObj); ok {
+		if o, ok := mf.(pyx.JsonObj); ok {
 			p = pcGet(o, "path")
 		}
-		if ptQTruthy(p) {
-			protected[ptQStr(p)] = true
+		if pyx.PtQTruthy(p) {
+			protected[pyx.PtQStr(p)] = true
 		}
 	}
-	if v := pcGet(side, "active_plan"); ptQTruthy(v) {
-		protected[ptQStr(v)] = true
+	if v := pcGet(side, "active_plan"); pyx.PtQTruthy(v) {
+		protected[pyx.PtQStr(v)] = true
 	}
 	return texts, protected, closed
 }
@@ -557,7 +560,7 @@ func pcMentions(fp, text string) bool {
 	if norm != "" && strings.Contains(text, norm) {
 		return true
 	}
-	return runeLen(base) >= 4 && pcFindWord(text, base)
+	return pyx.RuneLen(base) >= 4 && pcFindWord(text, base)
 }
 
 // isProtected is _file_is_protected(fp, entry) for an entry with this read_count.
@@ -579,12 +582,12 @@ func (j *pcDynamicJob) isProtected(fp string, readCount any, corpus, closedCorpu
 	return n >= 2, err
 }
 
-var pcFloatRe = lazyRe(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
+var pcFloatRe = pyx.LazyRe(`^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$`)
 
 // pcPyFloat is float(s): valid=false where Python raises ValueError.
 func pcPyFloat(s string) (f float64, valid bool) {
 	// float() takes any Unicode decimal digit, and "_" only between digits.
-	rs := []rune(stripSpace(s))
+	rs := []rune(pyx.StripSpace(s))
 	plain := make([]rune, 0, len(rs))
 	for i, r := range rs {
 		switch {
@@ -639,7 +642,7 @@ type pcActive struct {
 
 // build composes the guidance into j.text; an error is the static fallback
 // (the anchor buildAnchor recorded stays).
-func (j *pcDynamicJob) build(db *sqlDB) error {
+func (j *pcDynamicJob) build(db *platform.SqlDB) error {
 	var active []pcActive
 	reads, err := j.rows(db, "SELECT file_path, read_count, last_access FROM file_reads WHERE read_count >= ? ORDER BY last_access DESC LIMIT ?", int64(2), int64(8))
 	if err != nil {
@@ -684,7 +687,7 @@ func (j *pcDynamicJob) build(db *sqlDB) error {
 	if len(decisions) > 0 {
 		parts = append(parts, "", "CRITICAL DECISIONS (preserve verbatim, never summarize away):")
 		for _, d := range decisions {
-			parts = append(parts, "  - "+runeHead(d, 120))
+			parts = append(parts, "  - "+pyx.RuneHead(d, 120))
 		}
 	}
 	if len(errs) > 0 {
@@ -711,9 +714,9 @@ func (j *pcDynamicJob) build(db *sqlDB) error {
 		j.protNorm[pcNormpath(p)] = true
 	}
 	home := func() string {
-		h, ok := userHome()
+		h, ok := platform.UserHome()
 		if !ok {
-			ptQFail("Path.home()")
+			pyx.PtQFail("Path.home()")
 		}
 		return h
 	}
@@ -743,15 +746,15 @@ func (j *pcDynamicJob) build(db *sqlDB) error {
 				break
 			}
 			first, _, _ := strings.Cut(s, "\n")
-			parts = append(parts, "  - "+runeHead(first, 100))
+			parts = append(parts, "  - "+pyx.RuneHead(first, 100))
 		}
 	}
 	if len(high) > 0 {
 		parts = append(parts, "", "PRESERVE - High-value tool outputs:")
 		for _, h := range high {
 			cmd := pcPyStr(h[1])
-			if s, isStr := h[1].(string); isStr && s != "" && runeLen(s) > 60 {
-				cmd = runeHead(s, 57) + "..."
+			if s, isStr := h[1].(string); isStr && s != "" && pyx.RuneLen(s) > 60 {
+				cmd = pyx.RuneHead(s, 57) + "..."
 			}
 			parts = append(parts, "  - "+cmd+" ("+pcPyStr(h[2])+" tokens)")
 		}
@@ -762,7 +765,7 @@ func (j *pcDynamicJob) build(db *sqlDB) error {
 		line string
 	}
 	var drops []dropCand
-	if all, err := db.query("SELECT file_path, tokens_est, read_count FROM file_reads"); err == nil { // swallowed on error
+	if all, err := db.Query("SELECT file_path, tokens_est, read_count FROM file_reads"); err == nil { // swallowed on error
 		for _, r := range all {
 			fp := pcText(r[0])
 			tok, err := pcIntOr(r[1], 0)
@@ -817,8 +820,8 @@ func (j *pcDynamicJob) build(db *sqlDB) error {
 	if !ok || text == "" {
 		text = pcStaticFallback
 	}
-	if runeLen(text) > pcDynamicCap {
-		text = runeHead(text, pcDynamicCap-3) + "..."
+	if pyx.RuneLen(text) > pcDynamicCap {
+		text = pyx.RuneHead(text, pcDynamicCap-3) + "..."
 	}
 	j.text = text
 	return nil

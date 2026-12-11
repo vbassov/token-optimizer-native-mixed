@@ -15,12 +15,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // orphans: without TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA Python deletes nothing
 // and only prints to stderr (NUL for this detached worker).
 func (c *flCtx) orphans() {
-	switch strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA"))) {
+	switch strings.ToLower(pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA"))) {
 	case "1", "true", "yes", "on":
 		flSwallow(flReclaimOrphans)
 	}
@@ -31,7 +34,7 @@ func (c *flCtx) orphans() {
 func flReclaimOrphans() {
 	days := int64(30)
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_ORPHAN_RETENTION_DAYS"); set {
-		n, valid, sure := pyIntStr(stripSpace(v))
+		n, valid, sure := pyx.IntStr(pyx.StripSpace(v))
 		if !sure {
 			return
 		}
@@ -43,36 +46,36 @@ func flReclaimOrphans() {
 	if days > 100_000 {
 		return
 	}
-	cutoff := ptNow() - float64(days)*86400
-	home, ok := claudeHome()
+	cutoff := platform.PtNow() - float64(days)*86400
+	home, ok := platform.ClaudeHome()
 	if !ok {
 		return
 	}
 	base := filepath.Join(home, "plugins", "data")
-	registered, ok := ptRegisteredPluginDataDirs(home)
+	registered, ok := platform.PtRegisteredPluginDataDirs(home)
 	if !ok || len(registered) == 0 {
 		return
 	}
-	active, ok := ptPluginDataDir()
+	active, ok := platform.PtPluginDataDir()
 	if !ok {
 		return
 	}
 	// protected is re-read on every call: a reinstall can register a name again.
 	protected := func(path string) bool {
-		reg, ok1 := ptRegisteredPluginDataDirs(home)
-		act, ok2 := ptPluginDataDir()
+		reg, ok1 := platform.PtRegisteredPluginDataDirs(home)
+		act, ok2 := platform.PtPluginDataDir()
 		if !ok1 || !ok2 {
 			return true
 		}
-		target := resolveLoose(path)
+		target := platform.ResolveLoose(path)
 		st, serr := os.Stat(path)
-		// Python's resolve() follows junctions and resolveLoose does not, so
+		// Python's resolve() follows junctions and platform.ResolveLoose does not, so
 		// the directories themselves are compared too.
 		same := func(other string) bool {
 			if other == "" {
 				return false
 			}
-			if samePath(resolveLoose(other), target) {
+			if platform.SamePath(platform.ResolveLoose(other), target) {
 				return true
 			}
 			o, err := os.Stat(other)
@@ -98,7 +101,7 @@ func flReclaimOrphans() {
 			continue
 		}
 		path := filepath.Join(base, name)
-		if !isSafeSubdir(path, base) || protected(path) || !old(path) {
+		if !platform.IsSafeSubdir(path, base) || protected(path) || !old(path) {
 			continue
 		}
 		// Claim the tree by rename, then check it again before deleting.
@@ -147,8 +150,8 @@ func flAnnounceReclaim(msg, active string) {
 	if mkdirLeafMode(dir, 0o700) != nil {
 		return
 	}
-	_ = ptAppendLog(filepath.Join(dir, "orphan-reclamation.log"),
-		[]byte(fmt.Sprintf("%d %s\r\n", time.Now().Unix(), msg)), 0o600, ptLogCapDiagnostic)
+	_ = platform.PtAppendLog(filepath.Join(dir, "orphan-reclamation.log"),
+		[]byte(fmt.Sprintf("%d %s\r\n", time.Now().Unix(), msg)), 0o600, platform.PtLogCapDiagnostic)
 }
 
 // trends is _prune_trends_db(): a no-op unless
@@ -156,13 +159,13 @@ func flAnnounceReclaim(msg, active string) {
 func (c *flCtx) trends() {
 	const key = "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS"
 	v, set := os.LookupEnv(key)
-	if !set || stripSpace(v) == "" {
+	if !set || pyx.StripSpace(v) == "" {
 		return
 	}
 	// _int_env: a value int() rejects warns (on the worker's NUL stderr) and
 	// is 0, so nothing is pruned. A value this port cannot read (non-ASCII
 	// digits, past int64) prunes nothing either: never delete on a guess.
-	if _, valid, sure := pyIntStr(stripSpace(v)); !valid || !sure {
+	if _, valid, sure := pyx.IntStr(pyx.StripSpace(v)); !valid || !sure {
 		return
 	}
 	var cutoff time.Time
@@ -170,8 +173,8 @@ func (c *flCtx) trends() {
 		e := flEnv()
 		// A window past year 1 raises in Python and deletes nothing.
 		if days := intEnv(e, key, 0); days > 0 && days <= 700_000 {
-			tz, set := e.env("TZ")
-			cutoff = time.Unix(mtWall(time.Now().Unix(), tz, set), 0).UTC().AddDate(0, 0, -int(days))
+			tz, set := e.Getenv("TZ")
+			cutoff = time.Unix(platform.MtWall(time.Now().Unix(), tz, set), 0).UTC().AddDate(0, 0, -int(days))
 		}
 	}) || cutoff.IsZero() {
 		return
@@ -190,11 +193,11 @@ func (c *flCtx) trends() {
 // flPruneTrends deletes source rows older than the cutoff; daily closes and
 // corrections stay. Any failure leaves the transaction uncommitted.
 func flPruneTrends(path, iso string) {
-	db, err := sqlConnect(path, 5*time.Second, false)
+	db, err := platform.SqlConnect(path, 5*time.Second, false)
 	if err != nil {
 		return
 	}
-	defer db.close()
+	defer db.Close()
 	for _, q := range []struct {
 		sql  string
 		args []any
@@ -210,5 +213,5 @@ func flPruneTrends(path, iso string) {
 			return
 		}
 	}
-	_ = db.commit()
+	_ = db.Commit()
 }

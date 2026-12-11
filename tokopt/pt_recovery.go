@@ -4,7 +4,11 @@ package main
 // is a Bash/PowerShell command this installation's own `tokopt expand`?
 // (false, false) = "not sure": the call is skipped.
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 var ptExpandValueFlags = map[string]bool{"--session": true, "--lines": true, "--start": true, "--chars": true,
 	"--match": true, "--context": true, "--skip": true}
@@ -56,7 +60,7 @@ func ptExpandTailOK(tokens []string) bool {
 
 // ptIsExpandCommand is recovery_output.is_expand_command(command).
 func ptIsExpandCommand(command string) (isExpand, sure bool) {
-	if runeLen(command) > 16_384 {
+	if pyx.RuneLen(command) > 16_384 {
 		return false, true
 	}
 	return exIsBinExpand(command) // ex_pointer.go

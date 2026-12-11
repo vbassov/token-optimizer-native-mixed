@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // pricingTier is cached per config file (path, size, mtime); a change made
@@ -15,7 +17,7 @@ func TestPricingTierCacheSeesConfigChanges(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(cfg), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e := &ptQEnv{lookup: func(k string) (string, bool) {
+	e := &platform.Env{Lookup: func(k string) (string, bool) {
 		if k == "TOKEN_OPTIMIZER_SNAPSHOT_DIR" {
 			return dir, true
 		}

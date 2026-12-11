@@ -25,6 +25,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -33,38 +36,38 @@ const (
 )
 
 type upsTick struct {
-	e     *ptQEnv
+	e     *platform.Env
 	pulse *ptQPulse
 	plan  *ptQCachePlan // nil: quality_cache returns before writing anything
 	msgs  ptQTickMessages
 
 	warnFired   bool
-	warnResult  jsonObj // the result after _maybe_quality_warn (the third write)
+	warnResult  pyx.JsonObj // the result after _maybe_quality_warn (the third write)
 	warnStdout  string
 	warnStderr  string
 	warnRows    []ptQNudgeRow
-	finalResult jsonObj // what the checkpoints see as `result`
-	finalWrite  jsonObj // the cache file's content when they run
+	finalResult pyx.JsonObj // what the checkpoints see as `result`
+	finalWrite  pyx.JsonObj // the cache file's content when they run
 
 	selfHeal  bool     // a script install: the run phase runs _quality_cache_self_heal
 	bootstrap bool     // no cache file yet (ups_boot.go)
 	retry     *upsBoot // the runner's recovery run, if the cache is still missing afterwards
 }
 
-// upsPlanTick plans the subcommand; it hands off (ptQFail) wherever the
+// upsPlanTick plans the subcommand; it hands off (pyx.PtQFail) wherever the
 // native tick is not certain.
 // steerCache is the quality cache the verbosity steer rewrites just before
 // this call ("" = none): its fresh mtime throttles the tick.
-func upsPlanTick(e *ptQEnv, in map[string]any, steerCache string) *upsTick {
+func upsPlanTick(e *platform.Env, in map[string]any, steerCache string) *upsTick {
 	t := &upsTick{e: e}
-	t.pulse = planDaemonPulse(e, ptPluginRoot)
-	t.selfHeal = upsSelfHealNoop(e, ptPluginRoot)
+	t.pulse = planDaemonPulse(e, platform.PtPluginRoot)
+	t.selfHeal = upsSelfHealNoop(e, platform.PtPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
 	byID, forced := false, false
 	if !isStr || sj == "" {
-		if !isStr && pyTruthy(in["transcript_path"]) {
-			ptQFail("transcript_path of an unusual type")
+		if !isStr && pyx.PyTruthy(in["transcript_path"]) {
+			pyx.PtQFail("transcript_path of an unusual type")
 		}
 		// session_jsonl falsy: quality_cache resolves the transcript by identity
 		// (_current_jsonl_for_hook). The runner's recovery check then reads
@@ -76,15 +79,15 @@ func upsPlanTick(e *ptQEnv, in map[string]any, steerCache string) *upsTick {
 			sid = v
 		case nil:
 		default:
-			if pyTruthy(v) {
-				ptQFail("session_id of an unusual type")
+			if pyx.PyTruthy(v) {
+				pyx.PtQFail("session_id of an unusual type")
 			}
 		}
 		found, ok := pfCurrentTranscript(e, sid)
 		if !ok {
 			return t // filepath None: both calls return None before writing anything
 		}
-		forced = !ptQExists(filepath.Join(e.cacheDir, "quality-cache.json"))
+		forced = !ptQExists(filepath.Join(e.CacheDir, "quality-cache.json"))
 		sj, byID = found, true
 	}
 	tst, err := os.Stat(sj)
@@ -100,18 +103,18 @@ func upsPlanTick(e *ptQEnv, in map[string]any, steerCache string) *upsTick {
 	cst, err := os.Stat(cachePath)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			ptQFail("quality cache stat error")
+			pyx.PtQFail("quality cache stat error")
 		}
 		t.bootstrap = true // no cache yet: the 2 s bootstrap lease, then the recovery run
-	} else if steerCache != "" && samePath(steerCache, cachePath) {
+	} else if steerCache != "" && platform.SamePath(steerCache, cachePath) {
 		// The steer's write leaves the cache seconds old and newer than the
 		// transcript: quality_cache returns None.
-		if tst.ModTime().After(e.now) {
-			ptQFail("transcript written while the hook runs: the throttle after the steer's write is a race")
+		if tst.ModTime().After(e.Now) {
+			pyx.PtQFail("transcript written while the hook runs: the throttle after the steer's write is a race")
 		}
 		return t
 	} else {
-		age := e.now.Sub(cst.ModTime()).Seconds()
+		age := e.Now.Sub(cst.ModTime()).Seconds()
 		unchanged := float64(tst.ModTime().UnixNano())/1e9 <= float64(cst.ModTime().UnixNano())/1e9
 		if age < ptQThrottleSeconds && unchanged {
 			return t // throttled: quality_cache returns None
@@ -133,10 +136,10 @@ func upsPlanTick(e *ptQEnv, in map[string]any, steerCache string) *upsTick {
 // not judge here: whenever settings.json exists it answers true and the run
 // phase runs the self-heal (upsRunSelfHeal; the quality-cache gate's version
 // of the self-heal differs, so selfHealIsNoop is not used).
-func upsSelfHealNoop(e *ptQEnv, pluginRoot string) (run bool) {
+func upsSelfHealNoop(e *platform.Env, pluginRoot string) (run bool) {
 	resolved, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
-		ptQFail("measure.py path that Path.resolve may spell differently")
+		pyx.PtQFail("measure.py path that Path.resolve may spell differently")
 	}
 	if abs, err := filepath.Abs(resolved); err == nil {
 		resolved = abs
@@ -144,17 +147,17 @@ func upsSelfHealNoop(e *ptQEnv, pluginRoot string) (run bool) {
 	if strings.Contains(strings.ReplaceAll(resolved, `\`, "/"), "/plugins/cache/") {
 		return false
 	}
-	reg := ptQReadJSON(filepath.Join(e.claudeDir, "plugins", "installed_plugins.json"), false)
-	switch reg.state {
-	case jsonFileOK:
-		d, ok := reg.v.(jsonObj)
+	reg := platform.PtQReadJSON(filepath.Join(e.ClaudeDir, "plugins", "installed_plugins.json"), false)
+	switch reg.State {
+	case platform.JsonFileOK:
+		d, ok := reg.V.(pyx.JsonObj)
 		if !ok {
 			return false // an AttributeError the runner's try swallows
 		}
-		switch p := ptQGet(d, "plugins", jsonObj{}).(type) {
-		case jsonObj:
+		switch p := pyx.PtQGet(d, "plugins", pyx.JsonObj{}).(type) {
+		case pyx.JsonObj:
 			for _, kv := range p {
-				if strings.Contains(ptQLower(kv.k), "token-optimizer") {
+				if strings.Contains(pyx.PtQLower(kv.K), "token-optimizer") {
 					return false
 				}
 			}
@@ -164,7 +167,7 @@ func upsSelfHealNoop(e *ptQEnv, pluginRoot string) (run bool) {
 				if !ok {
 					return false
 				}
-				if strings.Contains(ptQLower(s), "token-optimizer") {
+				if strings.Contains(pyx.PtQLower(s), "token-optimizer") {
 					return false
 				}
 			}
@@ -173,15 +176,15 @@ func upsSelfHealNoop(e *ptQEnv, pluginRoot string) (run bool) {
 		default:
 			return false
 		}
-	case jsonFileBadUTF8:
+	case platform.JsonFileBadUTF8:
 		return false // UnicodeDecodeError escapes _is_plugin_installed into the runner's try
 	}
-	if ptQExists(filepath.Join(e.claudeDir, "settings.json")) {
+	if ptQExists(filepath.Join(e.ClaudeDir, "settings.json")) {
 		// A script install: the run phase repeats the whole self-heal
 		// (ssQualitySelfHeal, the same code as sessionstart_runner's) and may run
 		// setup_quality_bar there. Its port limit is checked now.
-		if strings.ContainsAny(e.claudeDir, "*?[") {
-			ptQFail("qbar_glob_magic_in_claude_dir")
+		if strings.ContainsAny(e.ClaudeDir, "*?[") {
+			pyx.PtQFail("qbar_glob_magic_in_claude_dir")
 		}
 		return true
 	}
@@ -197,8 +200,8 @@ func (t *upsTick) upsRunSelfHeal(snap string) {
 	}
 	defer func() { _ = recover() }()
 	e := t.e
-	sc := &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: ptPluginRoot},
-		home: e.claudeDir, snap: snap, env: e, stderr: io.Discard}
+	sc := &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: platform.PtPluginRoot},
+		home: e.ClaudeDir, snap: snap, env: e, stderr: io.Discard}
 	ssQualitySelfHeal(sc)
 }
 
@@ -206,51 +209,51 @@ func (t *upsTick) upsRunSelfHeal(snap string) {
 // branch and the state the checkpoints then run on.
 func (t *upsTick) planWarn() {
 	e, p := t.e, t.plan
-	res := ptQDeepCopy(t.msgs.result).(jsonObj)
+	res := ptQDeepCopy(t.msgs.result).(pyx.JsonObj)
 	written := p.result
 	if t.msgs.secondWrite {
 		written = t.msgs.result
 	}
 	t.finalResult, t.finalWrite = t.msgs.result, written
-	if ptQGet(res, "measured", nil) != true {
+	if pyx.PtQGet(res, "measured", nil) != true {
 		return
 	}
 	// _maybe_quality_warn(result, 70)
-	score := ptQGet(res, "score", nil)
+	score := pyx.PtQGet(res, "score", nil)
 	if score == nil {
 		return
 	}
-	sn := ptQMustNum(score)
-	if pyGE(sn, pyI(upsWarnThreshold)) {
+	sn := pyx.PtQMustNum(score)
+	if pyx.GE(sn, pyx.I(upsWarnThreshold)) {
 		return
 	}
-	warnCount := ptQMustNum(ptQGet(res, "_warn_count", int64(0)))
-	lastEpoch := ptQMustNum(ptQGet(res, "_warn_last_epoch", int64(0)))
-	lastBand := ptQGet(res, "_warn_last_band", nil)
+	warnCount := pyx.PtQMustNum(pyx.PtQGet(res, "_warn_count", int64(0)))
+	lastEpoch := pyx.PtQMustNum(pyx.PtQGet(res, "_warn_last_epoch", int64(0)))
+	lastBand := pyx.PtQGet(res, "_warn_last_band", nil)
 	var band int64
-	if sn.isF {
-		f := math.Floor(sn.f / 10)
+	if sn.IsF {
+		f := math.Floor(sn.F / 10)
 		if f != f || f-f != 0 {
-			ptQFail("band of a non-finite score")
+			pyx.PtQFail("band of a non-finite score")
 		}
 		band = int64(f)
 	} else {
-		band = sn.i / 10
-		if sn.i%10 != 0 && sn.i < 0 {
+		band = sn.I / 10
+		if sn.I%10 != 0 && sn.I < 0 {
 			band--
 		}
 	}
-	if pyGE(warnCount, pyI(ptQNudgeSessionCap)) {
+	if pyx.GE(warnCount, pyx.I(ptQNudgeSessionCap)) {
 		return
 	}
-	nowF := ptQEpoch(e.now)
-	if pyLT(pySubN(pyFl(nowF), lastEpoch), pyI(ptQNudgeCooldownS)) {
+	nowF := ptQEpoch(e.Now)
+	if pyx.LT(pyx.SubN(pyx.Fl(nowF), lastEpoch), pyx.I(ptQNudgeCooldownS)) {
 		return
 	}
-	if lastBand != nil && pyGE(pyI(band), ptQMustNum(lastBand)) {
+	if lastBand != nil && pyx.GE(pyx.I(band), pyx.PtQMustNum(lastBand)) {
 		return
 	}
-	res = jsonObjSet(res, "_warn_count", pyAddN(warnCount, pyI(1)).value())
+	res = jsonObjSet(res, "_warn_count", pyx.AddN(warnCount, pyx.I(1)).Value())
 	res = jsonObjSet(res, "_warn_last_epoch", nowF)
 	res = jsonObjSet(res, "_warn_last_band", band)
 	t.warnFired = true
@@ -260,12 +263,12 @@ func (t *upsTick) planWarn() {
 	stem := ptQStemOf(p.filepath)
 	for _, r := range stem {
 		if !(r < 0x80 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')) {
-			ptQFail("context_pressure would read another cache file (isalnum sanitizer)")
+			pyx.PtQFail("context_pressure would read another cache file (isalnum sanitizer)")
 		}
 	}
-	fill, st := pyFloatAny(ptQOr(ptQGet(res, "fill_pct", int64(0)), int64(0)))
+	fill, st := pyx.FloatAny(ptQOr(pyx.PtQGet(res, "fill_pct", int64(0)), int64(0)))
 	pressure := "normal"
-	if st == pyFloatOK {
+	if st == pyx.FloatOK {
 		switch {
 		case fill >= 90:
 			pressure = "critical"
@@ -278,12 +281,12 @@ func (t *upsTick) planWarn() {
 	} else {
 		tel := absoluteContextTokens(e, p.qd, p.sessionID)
 		sizeOK := tel != nil && tel.tokens >= ptQSizeNudgeMinTokens
-		scoreText := jsonDumps(res0(res, "score"), true, false)
+		scoreText := pyx.JsonDumps(res0(res, "score"), true, false)
 		switch {
-		case pyLT(sn, pyI(50)) && sizeOK:
+		case pyx.LT(sn, pyx.I(50)) && sizeOK:
 			t.warnStdout = "[Token Optimizer] Quality " + scoreText + "/100 (critical). /clear with checkpoint.\n"
 			t.warnRows = upsNudgeRows(e, p, tel, "fresh_session")
-		case pyLT(sn, pyI(50)):
+		case pyx.LT(sn, pyx.I(50)):
 			t.warnStdout = "[Token Optimizer] Quality " + scoreText + "/100 (critical).\n"
 		case sizeOK:
 			t.warnStdout = "[Token Optimizer] Quality " + scoreText + "/100. /compact.\n"
@@ -295,11 +298,11 @@ func (t *upsTick) planWarn() {
 	t.finalResult, t.finalWrite = res, res
 }
 
-func res0(o jsonObj, key string) any { return ptQGet(o, key, nil) }
+func res0(o pyx.JsonObj, key string) any { return pyx.PtQGet(o, key, nil) }
 
 // upsNudgeRows is nudge_followthrough.record_emitted for one kind (the model
 // lookup and _init_trends_db run even when no row follows).
-func upsNudgeRows(e *ptQEnv, p *ptQCachePlan, tel *ptQAbsTokens, kind string) []ptQNudgeRow {
+func upsNudgeRows(e *platform.Env, p *ptQCachePlan, tel *ptQAbsTokens, kind string) []ptQNudgeRow {
 	model := resolveSessionModel(e, p.sessionID) // its trends tier has its own except
 	var tokens any
 	if tel != nil {
@@ -318,7 +321,7 @@ func (t *upsTick) run(r *ptRun, stderr *strings.Builder) string {
 // runWarn is the `quality-cache --warn` call itself.
 func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 	e := t.e
-	e.redactStatus = r.redactStatus
+	e.RedactStatus = r.redactStatus
 	remaining := r.dl.remaining
 	if t.pulse != nil {
 		runDaemonPulse(e, t.pulse, remaining)
@@ -332,11 +335,11 @@ func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 	if lease == nil {
 		return ""
 	}
-	defer lease.release()
+	defer lease.Release()
 	if t.bootstrap && t.cacheWrittenByOther() {
 		return "" // double-checked locking: another process bootstrapped it while this one waited
 	}
-	if !ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, p.result) {
+	if !ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, p.result) {
 		return ""
 	}
 	for _, m := range t.msgs.markers {
@@ -349,7 +352,7 @@ func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 		runCompressionEvent(e, ev)
 	}
 	if t.msgs.secondWrite {
-		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.msgs.result)
+		ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, t.msgs.result)
 	}
 	recordNudges(e, p.sessionID, t.msgs.nudges)
 	stderr.WriteString(t.msgs.stderr)
@@ -358,7 +361,7 @@ func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 		stderr.WriteString(t.warnStderr)
 		out += t.warnStdout
 		recordNudges(e, p.sessionID, t.warnRows)
-		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.warnResult)
+		ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, t.warnResult)
 	}
 	// Progressive and milestone checkpoints, after the prints, before the
 	// lease is released.
@@ -389,5 +392,5 @@ func upsWriteDiagnostics(snap, text string) {
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	_ = ptAppendLog(path, []byte(ptQCRLF(text)), 0o666, upsDiagCap)
+	_ = platform.PtAppendLog(path, []byte(ptQCRLF(text)), 0o666, upsDiagCap)
 }

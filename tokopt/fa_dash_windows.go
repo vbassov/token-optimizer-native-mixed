@@ -22,6 +22,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -39,10 +42,10 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
 		}
 	}
 	if !ssStructExists(e.dbPath) {
-		return &faResult{stdout: mcCmdText(ptPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
+		return &faResult{stdout: mcCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	tz, tzSet := os.LookupEnv("TZ")
-	now := mtLocalNaive(time.Now(), tz, tzSet) // datetime.now(), as the CRT reads TZ
+	now := platform.MtLocalNaive(time.Now(), tz, tzSet) // datetime.now(), as the CRT reads TZ
 	var allowed map[string]bool
 	if serve {
 		allowed = map[string]bool{"127.0.0.1": true, "localhost": true, "[::1]": true, mtLower(host): true}
@@ -83,14 +86,14 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
     `)
 	ro.close()
 
-	unpriced := jsonObj{} // model -> sessions; GROUP BY model keeps the keys distinct
+	unpriced := pyx.JsonObj{} // model -> sessions; GROUP BY model keeps the keys distinct
 	for _, r := range unpricedRows {
 		model, ok := faColStr(r[0])
 		if !ok {
 			continue
 		}
-		if pyGT(faOr0(r[2]), pyI(0)) && !e.loadPricing().isPriced(model) {
-			unpriced = append(unpriced, jsonKV{model, faColInt(r[1])})
+		if pyx.GT(faOr0(r[2]), pyx.I(0)) && !e.loadPricing().isPriced(model) {
+			unpriced = append(unpriced, pyx.JsonKV{K: model, V: faColInt(r[1])})
 		}
 	}
 
@@ -123,7 +126,7 @@ func faWriteAtomic(path, text string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}
-	return writeStringAtomic(path, strings.ReplaceAll(text, "\n", "\r\n"), 0o666)
+	return platform.WriteStringAtomic(path, strings.ReplaceAll(text, "\n", "\r\n"), 0o666)
 }
 
 // ---- the page --------------------------------------------------------------------------
@@ -132,7 +135,7 @@ func faWriteAtomic(path, text string) error {
 var faHTMLEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#x27;")
 
 // faEsc is the page's esc(s): html.escape(str(s)).
-func faEsc(v any) string { return faHTMLEscaper.Replace(ptQStr(v)) }
+func faEsc(v any) string { return faHTMLEscaper.Replace(pyx.PtQStr(v)) }
 
 // faSysName is sys_names.get(system, system).
 func faSysName(v any) any {
@@ -143,24 +146,24 @@ func faSysName(v any) any {
 }
 
 // faFmtTokens is fmt_tokens(n).
-func faFmtTokens(n pyNum) string {
+func faFmtTokens(n pyx.Num) string {
 	switch {
-	case pyGE(n, pyI(1_000_000_000)):
-		return faF(pyDivN(n, pyFl(1e9)).float(), 1) + "B"
-	case pyGE(n, pyI(1_000_000)):
-		return faF(pyDivN(n, pyFl(1e6)).float(), 1) + "M"
-	case pyGE(n, pyI(1_000)):
-		return faF(pyDivN(n, pyFl(1e3)).float(), 1) + "K"
+	case pyx.GE(n, pyx.I(1_000_000_000)):
+		return faF(pyx.DivN(n, pyx.Fl(1e9)).Float(), 1) + "B"
+	case pyx.GE(n, pyx.I(1_000_000)):
+		return faF(pyx.DivN(n, pyx.Fl(1e6)).Float(), 1) + "M"
+	case pyx.GE(n, pyx.I(1_000)):
+		return faF(pyx.DivN(n, pyx.Fl(1e3)).Float(), 1) + "K"
 	}
-	return n.str()
+	return n.Str()
 }
 
 // faFmtCost is fmt_cost(n).
-func faFmtCost(n pyNum) string {
-	if pyGE(n, pyI(1000)) {
-		return "$" + faCommaF0(n.float())
+func faFmtCost(n pyx.Num) string {
+	if pyx.GE(n, pyx.I(1000)) {
+		return "$" + faCommaF0(n.Float())
 	}
-	return "$" + faF(n.float(), 2)
+	return "$" + faF(n.Float(), 2)
 }
 
 var faSeverityColors = map[string]string{
@@ -170,43 +173,43 @@ var faSeverityColors = map[string]string{
 
 // faDashboardHTML is _generate_dashboard_html(...); unpriced is the
 // unpriced_models dict (model -> sessions).
-func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRows [][]any, unpriced jsonObj, now time.Time) string {
+func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRows [][]any, unpriced pyx.JsonObj, now time.Time) string {
 	daily := make([]any, 0, len(dailyRows))
 	for _, r := range dailyRows {
-		daily = append(daily, jsonObj{
-			{"date", faColAny(r[0])},
-			{"system", faColAny(r[1])},
-			{"runs", faColAny(r[2])},
-			{"input", faOr0(r[3]).value()},
-			{"output", faOr0(r[4]).value()},
-			{"cost", faOr0(r[5]).value()},
-			{"empty_hb", faOr0(r[6]).value()},
+		daily = append(daily, pyx.JsonObj{
+			{K: "date", V: faColAny(r[0])},
+			{K: "system", V: faColAny(r[1])},
+			{K: "runs", V: faColAny(r[2])},
+			{K: "input", V: faOr0(r[3]).Value()},
+			{K: "output", V: faOr0(r[4]).Value()},
+			{K: "cost", V: faOr0(r[5]).Value()},
+			{K: "empty_hb", V: faOr0(r[6]).Value()},
 		})
 	}
 
 	// Waste cards and the severity tally.
-	sevCounts := jsonObj{{"critical", int64(0)}, {"high", int64(0)}, {"medium", int64(0)}, {"low", int64(0)}}
-	usds := make([]pyNum, 0, len(wasteRows))
+	sevCounts := pyx.JsonObj{{K: "critical", V: int64(0)}, {K: "high", V: int64(0)}, {K: "medium", V: int64(0)}, {K: "low", V: int64(0)}}
+	usds := make([]pyx.Num, 0, len(wasteRows))
 	var wasteHTML strings.Builder
 	for _, r := range wasteRows {
 		sev, ok := faColAny(r[3]).(string)
 		if !ok {
-			ptQFail("fleet_waste severity that is not text")
+			pyx.PtQFail("fleet_waste severity that is not text")
 		}
 		usd := faOr0(r[6])
 		fix := faColAny(r[9])
-		if !ptQTruthy(fix) {
+		if !pyx.PtQTruthy(fix) {
 			fix = ""
 		}
 		sevCounts = mtInc(sevCounts, sev, 1)
 		usds = append(usds, usd)
 
 		savings := ""
-		if pyGT(usd, pyFl(0.01)) {
+		if pyx.GT(usd, pyx.Fl(0.01)) {
 			savings = `<span class="waste-savings">` + faFmtCost(usd) + `/mo</span>`
 		}
 		fixHTML := ""
-		if ptQTruthy(fix) {
+		if pyx.PtQTruthy(fix) {
 			fixHTML = `<div class="waste-fix">` + faEsc(fix) + `</div>`
 		}
 		es := faEsc(sev)
@@ -227,9 +230,9 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 
 	// System cards and the totals.
 	var sysHTML strings.Builder
-	costs := make([]pyNum, 0, len(statRows))
-	runs := make([]pyNum, 0, len(statRows))
-	activeDays := pyI(0)
+	costs := make([]pyx.Num, 0, len(statRows))
+	runs := make([]pyx.Num, 0, len(statRows))
+	activeDays := pyx.I(0)
 	for i, r := range statRows {
 		system := faColAny(r[0])
 		n := faColInt(r[1])
@@ -239,46 +242,46 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 		empty := faOr0(r[7])
 		abandoned := faOr0(r[8])
 		costs = append(costs, cost)
-		runs = append(runs, pyI(n))
+		runs = append(runs, pyx.I(n))
 		if i == 0 {
 			activeDays = days
 		} else {
-			activeDays = pyMaxN(activeDays, days)
+			activeDays = pyx.MaxN(activeDays, days)
 		}
 
-		pctEmpty := pyI(0)
+		pctEmpty := pyx.I(0)
 		if n > 0 {
-			pctEmpty = pyMulN(pyDivN(empty, pyI(n)), pyI(100))
+			pctEmpty = pyx.MulN(pyx.DivN(empty, pyx.I(n)), pyx.I(100))
 		}
 		sysHTML.WriteString(`
       <div class="card">
         <div class="card-header"><span>` + faEsc(faSysName(system)) + `</span><span class="label">` + faEsc(system) + `</span></div>
         <div class="metric-large">` + faFmtCost(cost) + `</div>
-        <div class="metric-sub">` + mtComma(n) + ` runs over ` + days.str() + ` days</div>
+        <div class="metric-sub">` + mtComma(n) + ` runs over ` + days.Str() + ` days</div>
         <div class="mini-stats">
-          <div class="mini-stat-item"><span class="mini-val">` + faF(pyDivN(avgDur, pyI(60)).float(), 0) + `m</span><span class="mini-label">avg duration</span></div>
-          <div class="mini-stat-item"><span class="mini-val">` + faF(pctEmpty.float(), 0) + `%</span><span class="mini-label">empty runs</span></div>
-          <div class="mini-stat-item"><span class="mini-val">` + abandoned.str() + `</span><span class="mini-label">abandoned</span></div>
+          <div class="mini-stat-item"><span class="mini-val">` + faF(pyx.DivN(avgDur, pyx.I(60)).Float(), 0) + `m</span><span class="mini-label">avg duration</span></div>
+          <div class="mini-stat-item"><span class="mini-val">` + faF(pctEmpty.Float(), 0) + `%</span><span class="mini-label">empty runs</span></div>
+          <div class="mini-stat-item"><span class="mini-val">` + abandoned.Str() + `</span><span class="mini-label">abandoned</span></div>
         </div>
       </div>`)
 	}
 
 	// Model mix grouped by system, in first-seen order.
-	models := jsonObj{}
+	models := pyx.JsonObj{}
 	at := map[string]int{}
 	for _, r := range mixRows {
 		system, ok := faColAny(r[0]).(string)
 		if !ok {
-			ptQFail("fleet_runs system that is not text")
+			pyx.PtQFail("fleet_runs system that is not text")
 		}
-		entry := jsonObj{{"model", faColAny(r[1])}, {"runs", faColAny(r[2])}, {"cost", faOr0(r[3]).value()}}
+		entry := pyx.JsonObj{{K: "model", V: faColAny(r[1])}, {K: "runs", V: faColAny(r[2])}, {K: "cost", V: faOr0(r[3]).Value()}}
 		i, seen := at[system]
 		if !seen {
 			i = len(models)
 			at[system] = i
-			models = append(models, jsonKV{system, []any{}})
+			models = append(models, pyx.JsonKV{K: system, V: []any{}})
 		}
-		models[i].v = append(models[i].v.([]any), entry)
+		models[i].V = append(models[i].V.([]any), entry)
 	}
 
 	// Project rows (the first 8 of up to 10).
@@ -300,9 +303,9 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
         </div>`)
 	}
 
-	totalCost := pySumN(costs...)
-	totalWaste := pySumN(usds...)
-	totalRuns := pySumN(runs...)
+	totalCost := pyx.SumN(costs...)
+	totalWaste := pyx.SumN(usds...)
+	totalRuns := pyx.SumN(runs...)
 
 	// Unpriced banner and the Total Cost asterisk.
 	banner, asterisk, understated := "", "", ""
@@ -329,15 +332,15 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 
 	var sevHTML strings.Builder
 	for _, kv := range sevCounts {
-		n := kv.v.(int64)
+		n := kv.V.(int64)
 		if n <= 0 {
 			continue
 		}
-		color, ok := faSeverityColors[kv.k]
+		color, ok := faSeverityColors[kv.K]
 		if !ok {
 			color = "var(--c-text-dim)"
 		}
-		sevHTML.WriteString(`<div style="margin-bottom:4px;"><span style="color:` + color + `">` + mtItoa(n) + `</span> ` + kv.k + `</div>`)
+		sevHTML.WriteString(`<div style="margin-bottom:4px;"><span style="color:` + color + `">` + mtItoa(n) + `</span> ` + kv.K + `</div>`)
 	}
 
 	or := func(s, empty string) string {
@@ -358,15 +361,15 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 		"@@COST_UNDERSTATED@@", understated,
 		"@@SYSTEM_COUNT@@", strconv.Itoa(len(statRows)),
 		"@@TOTAL_WASTE@@", faFmtCost(totalWaste),
-		"@@SYS_OVERVIEW@@", or(sys, mcCmdText(ptPluginRoot, `<div class="empty-state">No systems scanned yet.<br>Run: python3 fleet.py scan</div>`)),
-		"@@WASTE_HTML@@", or(wasteHTML.String(), mcCmdText(ptPluginRoot, `<div class="empty-state">No waste patterns detected.<br>Run: python3 fleet.py audit</div>`)),
+		"@@SYS_OVERVIEW@@", or(sys, mcCmdText(platform.PtPluginRoot, `<div class="empty-state">No systems scanned yet.<br>Run: python3 fleet.py scan</div>`)),
+		"@@WASTE_HTML@@", or(wasteHTML.String(), mcCmdText(platform.PtPluginRoot, `<div class="empty-state">No waste patterns detected.<br>Run: python3 fleet.py audit</div>`)),
 		"@@SYS_SYSTEMS@@", or(sys, `<div class="empty-state">No data yet.</div>`),
 		"@@PROJ_HTML@@", or(projHTML.String(), `<div class="empty-state" style="padding: var(--s-3);">No project data.</div>`),
-		"@@ACTIVE_DAYS@@", activeDays.str(),
+		"@@ACTIVE_DAYS@@", activeDays.Str(),
 		"@@SEV_BREAKDOWN@@", or(sevHTML.String(), `<span style="color:var(--c-success)">Clean fleet</span>`),
-		"@@DAILY_JSON@@", jsonDumps(daily, true, false),
-		"@@MODEL_JSON@@", jsonDumps(models, true, false),
-	).Replace(mcCmdText(ptPluginRoot, faDashTpl)) // its Quick Commands
+		"@@DAILY_JSON@@", pyx.JsonDumps(daily, true, false),
+		"@@MODEL_JSON@@", pyx.JsonDumps(models, true, false),
+	).Replace(mcCmdText(platform.PtPluginRoot, faDashTpl)) // its Quick Commands
 }
 
 // ---- opening the page --------------------------------------------------------------------
@@ -481,7 +484,7 @@ func faSendError(w http.ResponseWriter, code int, message, explain string) {
 
 func (h faDashHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "GET" {
-		faSendError(w, http.StatusNotImplemented, "Unsupported method ("+pyReprStr(r.Method)+")",
+		faSendError(w, http.StatusNotImplemented, "Unsupported method ("+pyx.ReprStr(r.Method)+")",
 			"Server does not support this operation")
 		return
 	}

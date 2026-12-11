@@ -3,13 +3,15 @@ package main
 // sm_js.go: structure_map.summarize_js_ts_source and its line scanner
 // (_collect_js_ts_structure, _strip_js_ts_comments_and_strings and the regex
 // matchers), the pieces codemap_index reuses for JS/TS. The regexes are CPython
-// `re` patterns compiled through reCompile (pyre.go), so the semantics are the
+// `re` patterns compiled through pyx.ReCompile (pyre.go), so the semantics are the
 // same engine rules, not a translation by hand.
 
 import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
 )
@@ -30,28 +32,28 @@ var (
 func smJS() *smJSRegexps {
 	smJSReOnce.Do(func() {
 		smJSRe = &smJSRegexps{
-			imp:      mustPy(`^(?:import\b.*|export\s+\{[^}]+\}\s+from\b.*|export\s+\*\s+from\b.*)$`, 0),
-			class:    mustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?(?:abstract\s+)?)class\s+(?P<name>[A-Za-z_$][\w$]*)`, 0),
-			iface:    mustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)interface\s+(?P<name>[A-Za-z_$][\w$]*)`, 0),
-			typ:      mustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)type\s+(?P<name>[A-Za-z_$][\w$]*)\b`, 0),
-			enum:     mustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)enum\s+(?P<name>[A-Za-z_$][\w$]*)\b`, 0),
-			function: mustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)(?P<async>async\s+)?function\s+(?P<name>[A-Za-z_$][\w$]*)\s*\(`, 0),
-			varFunction: mustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)`+
+			imp:      pyx.MustPy(`^(?:import\b.*|export\s+\{[^}]+\}\s+from\b.*|export\s+\*\s+from\b.*)$`, 0),
+			class:    pyx.MustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?(?:abstract\s+)?)class\s+(?P<name>[A-Za-z_$][\w$]*)`, 0),
+			iface:    pyx.MustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)interface\s+(?P<name>[A-Za-z_$][\w$]*)`, 0),
+			typ:      pyx.MustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)type\s+(?P<name>[A-Za-z_$][\w$]*)\b`, 0),
+			enum:     pyx.MustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)enum\s+(?P<name>[A-Za-z_$][\w$]*)\b`, 0),
+			function: pyx.MustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)(?P<async>async\s+)?function\s+(?P<name>[A-Za-z_$][\w$]*)\s*\(`, 0),
+			varFunction: pyx.MustPy(`^(?P<prefix>(?:export\s+)?(?:default\s+)?)`+
 				`(?P<kind>const|let|var)\s+`+
 				`(?P<name>[A-Za-z_$][\w$]*)`+
 				`(?P<type>\s*:\s*[^=]+)?\s*=\s*`+
 				`(?:(?P<async>async)\s+)?(?:(?:function\b)|(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>)`, 0),
-			exportDefault: mustPy(`^export\s+default\s+(?P<name>[A-Za-z_$][\w$]*)\s*;?$`, 0),
-			exportList:    mustPy(`^export\s+\{(?P<body>[^}]+)\}(?:\s+from\b.*)?$`, 0),
-			method: mustPy(`^(?:(?:public|private|protected|static|readonly|async|abstract|override|get|set)\s+)*`+
+			exportDefault: pyx.MustPy(`^export\s+default\s+(?P<name>[A-Za-z_$][\w$]*)\s*;?$`, 0),
+			exportList:    pyx.MustPy(`^export\s+\{(?P<body>[^}]+)\}(?:\s+from\b.*)?$`, 0),
+			method: pyx.MustPy(`^(?:(?:public|private|protected|static|readonly|async|abstract|override|get|set)\s+)*`+
 				`(?P<name>[A-Za-z_$][\w$]*)\s*\(`, 0),
-			propArrow: mustPy(`^(?:(?:public|private|protected|static|readonly|async|override)\s+)*`+
+			propArrow: pyx.MustPy(`^(?:(?:public|private|protected|static|readonly|async|override)\s+)*`+
 				`(?P<name>[A-Za-z_$][\w$]*)`+
 				`(?:\??\s*:\s*[^=]+)?\s*=\s*(?:async\s+)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>`, 0),
-			importBrace:    mustPy(`import\s+\{(?P<body>[^}]+)\}`, 0),
-			importModule:   mustPy(`\sfrom\s+(['"][^'"]+['"])`, 0),
-			fromSpec:       mustPy(`from\s+['"]([^'"]+)['"]`, 0),
-			sideEffectSpec: mustPy(`import\s+['"]([^'"]+)['"]`, 0),
+			importBrace:    pyx.MustPy(`import\s+\{(?P<body>[^}]+)\}`, 0),
+			importModule:   pyx.MustPy(`\sfrom\s+(['"][^'"]+['"])`, 0),
+			fromSpec:       pyx.MustPy(`from\s+['"]([^'"]+)['"]`, 0),
+			sideEffectSpec: pyx.MustPy(`import\s+['"]([^'"]+)['"]`, 0),
 		}
 	})
 	return smJSRe
@@ -68,7 +70,7 @@ func smGroupByName(m *regexp2.Match, name string) (string, bool) {
 
 // smGroupN is m.group(n) for an unnamed group.
 func smGroupN(m *regexp2.Match, n int) (string, bool) {
-	s, _, _, ok := pyreGroup(m, n)
+	s, _, _, ok := pyx.PyreGroup(m, n)
 	return s, ok
 }
 
@@ -172,10 +174,10 @@ func smStripJS(source string) string {
 
 // smNormalizeJSSignature is _normalize_js_ts_signature; fallback "" means None.
 func smNormalizeJSSignature(raw, fallback string) string {
-	s := stripSpace(raw)
+	s := pyx.StripSpace(raw)
 	s = strings.TrimRight(s, "{")
 	s = strings.TrimRight(s, ";")
-	compact := strings.Join(splitSpace(s), " ")
+	compact := strings.Join(pyx.SplitSpace(s), " ")
 	if compact == "" {
 		if fallback != "" {
 			return fallback
@@ -187,7 +189,7 @@ func smNormalizeJSSignature(raw, fallback string) string {
 	} else if strings.HasPrefix(compact, "export {") {
 		compact = smCompressJSExportList(compact)
 	}
-	if runeLen(compact) <= 120 {
+	if pyx.RuneLen(compact) <= 120 {
 		return compact
 	}
 	return rdCutText(compact, 119, "…") // path_privacy.cut_text: redacted before the cut
@@ -196,7 +198,7 @@ func smNormalizeJSSignature(raw, fallback string) string {
 func smSplitNames(body string) []string {
 	var names []string
 	for _, part := range strings.Split(body, ",") {
-		if p := stripSpace(part); p != "" {
+		if p := pyx.StripSpace(part); p != "" {
 			names = append(names, p)
 		}
 	}
@@ -207,7 +209,7 @@ func smSplitNames(body string) []string {
 func smCompressJSImport(compact string) string {
 	re := smJS()
 	module := ""
-	if m := reSearch(re.importModule, compact); m != nil {
+	if m := pyx.ReSearch(re.importModule, compact); m != nil {
 		if g, ok := smGroupN(m, 1); ok {
 			module = " from " + g
 		}
@@ -219,7 +221,7 @@ func smCompressJSImport(compact string) string {
 		}
 		return left + module
 	}
-	if m := reMatch(re.importBrace, compact); m != nil {
+	if m := pyx.ReMatch(re.importBrace, compact); m != nil {
 		body, _ := smGroupByName(m, "body")
 		names := smSplitNames(body)
 		preview := strings.Join(names[:min(3, len(names))], ", ")
@@ -233,7 +235,7 @@ func smCompressJSImport(compact string) string {
 
 // smCompressJSExportList is _compress_js_ts_export_list.
 func smCompressJSExportList(compact string) string {
-	m := reMatch(smJS().exportList, compact)
+	m := pyx.ReMatch(smJS().exportList, compact)
 	if m == nil {
 		return compact
 	}
@@ -251,7 +253,7 @@ func smCompressJSExportList(compact string) string {
 }
 
 func smMatchJSClass(clean, raw string, lineno int) (smClassSum, bool) {
-	m := reMatch(smJS().class, clean)
+	m := pyx.ReMatch(smJS().class, clean)
 	if m == nil {
 		return smClassSum{}, false
 	}
@@ -266,18 +268,18 @@ func smMatchJSClass(clean, raw string, lineno int) (smClassSum, bool) {
 
 func smMatchJSFunction(clean, raw string, lineno int) (smFnSum, bool) {
 	re := smJS()
-	if m := reMatch(re.function, clean); m != nil {
+	if m := pyx.ReMatch(re.function, clean); m != nil {
 		prefix, _ := smGroupByName(m, "prefix")
 		name, _ := smGroupByName(m, "name")
 		_, isAsync := smGroupByName(m, "async")
-		exported := stripSpace(prefix) != ""
+		exported := pyx.StripSpace(prefix) != ""
 		sig := smNormalizeJSSignature(raw, "function "+name+"(...)")
 		if exported && !strings.HasPrefix(sig, "export ") {
 			sig = "export " + sig
 		}
 		return smFnSum{name: name, signature: sig, lineno: lineno, isAsync: isAsync}, true
 	}
-	m := reMatch(re.varFunction, clean)
+	m := pyx.ReMatch(re.varFunction, clean)
 	if m == nil {
 		return smFnSum{}, false
 	}
@@ -286,12 +288,12 @@ func smMatchJSFunction(clean, raw string, lineno int) (smFnSum, bool) {
 	name, _ := smGroupByName(m, "name")
 	typ, hasType := smGroupByName(m, "type")
 	_, isAsync := smGroupByName(m, "async")
-	exported := stripSpace(prefixG) != ""
+	exported := pyx.StripSpace(prefixG) != ""
 	prefix := kind + " " + name
 	if hasType && typ != "" {
-		t := strings.Join(splitSpace(typ), " ")
+		t := strings.Join(pyx.SplitSpace(typ), " ")
 		t = strings.TrimLeft(t, ":")
-		prefix += ": " + stripSpace(t)
+		prefix += ": " + pyx.StripSpace(t)
 	}
 	if strings.Contains(clean, "=>") {
 		prefix += " = (...) =>"
@@ -310,10 +312,10 @@ func smMatchJSSymbol(clean, raw string, lineno int) (smSymSum, bool) {
 		re   *regexp2.Regexp
 		kind string
 	}{{re.iface, "interface"}, {re.typ, "type"}, {re.enum, "enum"}} {
-		if m := reMatch(k.re, clean); m != nil {
+		if m := pyx.ReMatch(k.re, clean); m != nil {
 			prefix, _ := smGroupByName(m, "prefix")
 			name, _ := smGroupByName(m, "name")
-			exported := stripSpace(prefix) != ""
+			exported := pyx.StripSpace(prefix) != ""
 			sig := smNormalizeJSSignature(raw, k.kind+" "+name)
 			if exported && !strings.HasPrefix(sig, "export ") {
 				sig = "export " + sig
@@ -321,11 +323,11 @@ func smMatchJSSymbol(clean, raw string, lineno int) (smSymSum, bool) {
 			return smSymSum{kind: k.kind, name: name, signature: sig, lineno: lineno, exported: exported}, true
 		}
 	}
-	if m := reMatch(re.exportDefault, clean); m != nil {
+	if m := pyx.ReMatch(re.exportDefault, clean); m != nil {
 		name, _ := smGroupByName(m, "name")
 		return smSymSum{kind: "export", name: name, signature: "export default " + name, lineno: lineno, exported: true}, true
 	}
-	if m := reMatch(re.exportList, clean); m != nil {
+	if m := pyx.ReMatch(re.exportList, clean); m != nil {
 		bodyRaw, _ := smGroupByName(m, "body")
 		names := smSplitNames(bodyRaw)
 		body := strings.Join(names, ", ")
@@ -339,14 +341,14 @@ func smMatchJSSymbol(clean, raw string, lineno int) (smSymSum, bool) {
 
 func smMatchJSMethod(clean, raw string, lineno int, owner string) (smFnSum, bool) {
 	re := smJS()
-	if m := reMatch(re.method, clean); m != nil {
+	if m := pyx.ReMatch(re.method, clean); m != nil {
 		name, _ := smGroupByName(m, "name")
 		if !smJSMethodSkip[name] {
 			return smFnSum{name: name, signature: owner + "." + smNormalizeJSSignature(raw, name+"(...)"), lineno: lineno,
 				isAsync: strings.Contains(clean, "async ")}, true
 		}
 	}
-	if m := reMatch(re.propArrow, clean); m != nil {
+	if m := pyx.ReMatch(re.propArrow, clean); m != nil {
 		name, _ := smGroupByName(m, "name")
 		if !smJSMethodSkip[name] {
 			return smFnSum{name: name, signature: owner + "." + name + " = (...) =>", lineno: lineno,
@@ -366,8 +368,8 @@ type smJSStructure struct {
 
 // smCollectJS is _collect_js_ts_structure.
 func smCollectJS(source string) smJSStructure {
-	rawLines := splitLines(source)
-	cleanLines := splitLines(smStripJS(source))
+	rawLines := pyx.SplitLines(source)
+	cleanLines := pyx.SplitLines(smStripJS(source))
 	re := smJS()
 	var imports []string
 	var classes []smClassSum
@@ -387,7 +389,7 @@ func smCollectJS(source string) smJSStructure {
 	for i := 0; i < n; i++ {
 		lineno := i + 1
 		rawLine, cleanLine := rawLines[i], cleanLines[i]
-		clean, raw := stripSpace(cleanLine), stripSpace(rawLine)
+		clean, raw := pyx.StripSpace(cleanLine), pyx.StripSpace(rawLine)
 		delta := strings.Count(cleanLine, "{") - strings.Count(cleanLine, "}")
 		if clean == "" {
 			depth = max(0, depth+delta)
@@ -397,7 +399,7 @@ func smCollectJS(source string) smJSStructure {
 			continue
 		}
 		if depth == 0 {
-			if reMatch(re.imp, clean) != nil {
+			if pyx.ReMatch(re.imp, clean) != nil {
 				imports = append(imports, smNormalizeJSSignature(raw, ""))
 			} else if c, ok := smMatchJSClass(clean, raw, lineno); ok {
 				classes = append(classes, c)
@@ -615,7 +617,7 @@ func smScoreJSConfidence(replType string, lineCount int, fileTokens int64, class
 	if b < 0.05 {
 		b = 0.05
 	}
-	return pyRoundN(pyFl(b), 3).float()
+	return pyx.RoundN(pyx.Fl(b), 3).Float()
 }
 
 // smLooksGeneratedJS is looks_generated_js_ts (false when the port cannot judge).
@@ -631,7 +633,7 @@ func smSummarizeJS(source, path string, offset, limit, fileTokens, size int64) *
 	switch {
 	case offset != 0 || limit != 0:
 		return fb("partial_range_not_supported", 0.12, false)
-	case stripSpace(source) == "":
+	case pyx.StripSpace(source) == "":
 		return fb("empty_file", 0.05, false)
 	case fileTokens < smMinTokensForStructure:
 		return fb("below_min_tokens", 0.20, false)
@@ -656,11 +658,11 @@ func smSummarizeJS(source, path string, offset, limit, fileTokens, size int64) *
 	}
 	replType := smChooseJSType(fileTokens, lineCount, len(st.classes), len(st.functions), len(st.symbols), methods)
 	rendered := smRenderJSCandidate(language, replType, lineCount, st)
-	if runeLen(rendered) > smMaxReplacementChars[replType] {
+	if pyx.RuneLen(rendered) > smMaxReplacementChars[replType] {
 		done := false
 		for _, t := range smShrinkOrder(replType) {
 			r := smRenderJSCandidate(language, t, lineCount, st)
-			if runeLen(r) <= smMaxReplacementChars[t] {
+			if pyx.RuneLen(r) <= smMaxReplacementChars[t] {
 				rendered, replType, done = r, t, true
 				break
 			}
@@ -669,17 +671,17 @@ func smSummarizeJS(source, path string, offset, limit, fileTokens, size int64) *
 			rendered, replType = strings.Join(smDigestLines("memory", lineCount), "\n"), "digest"
 		}
 	}
-	if runeLen(rendered) > smMaxReplacementChars[replType] {
+	if pyx.RuneLen(rendered) > smMaxReplacementChars[replType] {
 		return fb("structure_over_cap", 0.24, false)
 	}
-	conf := smScoreJSConfidence(replType, lineCount, fileTokens, len(st.classes), len(st.functions), len(st.symbols), methods, runeLen(rendered))
+	conf := smScoreJSConfidence(replType, lineCount, fileTokens, len(st.classes), len(st.functions), len(st.symbols), methods, pyx.RuneLen(rendered))
 	eligible := replType != "digest"
 	reason := "ok"
 	if !eligible {
 		reason = "fallback_digest"
 	}
 	return &smResult{
-		filePath: path, language: language, replType: replType, text: rendered, tokens: ptEstimateTokens(rendered),
+		filePath: path, language: language, replType: replType, text: rendered, tokens: pyx.PtEstimateTokens(rendered),
 		confidence: conf, fingerprint: prrFingerprint(path, replType, rendered, lineCount, size), eligible: eligible, reason: reason,
 		lineCount: lineCount, fileTokens: fileTokens, fileSize: size,
 	}

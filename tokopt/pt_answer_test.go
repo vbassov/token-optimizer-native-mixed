@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func paJoin(parts []string) string { return strings.Join(parts, "|") }
@@ -128,7 +130,7 @@ func TestAnswerLateBookingPanicIsContained(t *testing.T) {
 	l := &paLedger{}
 	a := newPtAnswer(paJoin)
 	start(a)
-	ptBook(func() { ptQFail("booking refused") })
+	ptBook(func() { pyx.PtQFail("booking refused") })
 	ptBook(l.book("after-panic"))
 	ptAnswerFinish(a, "A")
 	// The overrunning handler keeps working on the main goroutine meanwhile.

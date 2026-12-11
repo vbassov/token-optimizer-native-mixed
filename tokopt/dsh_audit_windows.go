@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dshAuditFiles are the audit/*.md files, in the order of the audit dict.
@@ -91,7 +93,7 @@ func dshCoordGenerate(c *dbCtx, coord string) (string, int, string) {
 	}
 	dshPrint("  Dashboard written to: " + outPath)
 
-	meta := jsonDumps(jsonObj{{"version", version}, {"shape", dbShapeMarker}}, true, false)
+	meta := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: version}, {K: "shape", V: dbShapeMarker}}, true, false)
 	wrote, skippedAll := false, true
 	for _, mirror := range dbWritePaths(c) {
 		if dbOnDiskIsNewer(mirror, version) {
@@ -128,20 +130,20 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 	need := func(k string) any {
 		v, ok := dbGet(built.Data, k)
 		if !ok {
-			ptQFail("dsh_coord_missing_" + k)
+			pyx.PtQFail("dsh_coord_missing_" + k)
 		}
 		return v
 	}
 
-	audit, found := jsonObj{}, 0
+	audit, found := pyx.JsonObj{}, 0
 	for _, f := range dshAuditFiles {
 		if text, ok := dshReadText(filepath.Join(coord, "audit", f[1])); ok {
-			audit = append(audit, jsonKV{f[0], text})
+			audit = append(audit, pyx.JsonKV{K: f[0], V: text})
 			if text != "" {
 				found++
 			}
 		} else {
-			audit = append(audit, jsonKV{f[0], nil})
+			audit = append(audit, pyx.JsonKV{K: f[0], V: nil})
 		}
 	}
 	lines = []string{"  Measuring current token overhead...", fmt.Sprintf("  Loaded %d/%d audit files", found, len(dshAuditFiles))}
@@ -152,23 +154,23 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 	lines = append(lines, "  Collecting usage trends...", "  Checking session health...",
 		"  Generating coach data...", "  Analyzing context quality...", "  Collecting savings data...")
 
-	sv, _ := need("savings").(jsonObj)
+	sv, _ := need("savings").(pyx.JsonObj)
 	if sv == nil {
-		ptQFail("dsh_coord_savings_shape")
+		pyx.PtQFail("dsh_coord_savings_shape")
 	}
 	lean := dshLeanCarry(c)
-	savings, placed := jsonObj{}, false
+	savings, placed := pyx.JsonObj{}, false
 	for _, kv := range sv {
-		if kv.k == "billing_mode" { // include_billing_mode is the standalone build's
+		if kv.K == "billing_mode" { // include_billing_mode is the standalone build's
 			continue
 		}
-		if kv.k == "capacity_gain" && !placed {
-			savings, placed = append(savings, jsonKV{"lean_resume_carry", lean}), true
+		if kv.K == "capacity_gain" && !placed {
+			savings, placed = append(savings, pyx.JsonKV{K: "lean_resume_carry", V: lean}), true
 		}
 		savings = append(savings, kv)
 	}
 	if !placed {
-		savings = append(savings, jsonKV{"lean_resume_carry", lean})
+		savings = append(savings, pyx.JsonKV{K: "lean_resume_carry", V: lean})
 	}
 	coverage := dshSet(rpCompressionCoverage(c, 30), "cohort_tripwire", rpCohortTripwireState(c.SnapshotDir))
 
@@ -186,14 +188,14 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 		}
 	}
 
-	data := jsonObj{
-		{"runway", need("runway")}, {"snapshot", need("snapshot")}, {"audit", audit}, {"plan", planV},
-		{"trends", need("trends")}, {"health", need("health")}, {"coach", need("coach")},
-		{"quality", need("quality")}, {"manage", need("manage")}, {"hooks", need("hooks")},
-		{"savings", savings}, {"compression_coverage", coverage}, {"cache_health", need("cache_health")},
-		{"feature_health", need("feature_health")}, {"coverage_funnel", need("coverage_funnel")},
-		{"holdout", need("holdout")}, {"auto_plan", autoPlan}, {"generated_at", dbISOFormat(c.Now(), c.Loc)},
-		{"version", version}, {"runtime", "claude"}, {"runtime_label", "Claude Code"},
+	data := pyx.JsonObj{
+		{K: "runway", V: need("runway")}, {K: "snapshot", V: need("snapshot")}, {K: "audit", V: audit}, {K: "plan", V: planV},
+		{K: "trends", V: need("trends")}, {K: "health", V: need("health")}, {K: "coach", V: need("coach")},
+		{K: "quality", V: need("quality")}, {K: "manage", V: need("manage")}, {K: "hooks", V: need("hooks")},
+		{K: "savings", V: savings}, {K: "compression_coverage", V: coverage}, {K: "cache_health", V: need("cache_health")},
+		{K: "feature_health", V: need("feature_health")}, {K: "coverage_funnel", V: need("coverage_funnel")},
+		{K: "holdout", V: need("holdout")}, {K: "auto_plan", V: autoPlan}, {K: "generated_at", V: dbISOFormat(c.Now(), c.Loc)},
+		{K: "version", V: version}, {K: "runtime", V: "claude"}, {K: "runtime_label", V: "Claude Code"},
 	}
 	dbSanitize(c, data) // the unit values are already sanitized: a no-op kept for the contract
 	html, err = dbRender(dbAssets(), data)
@@ -229,14 +231,14 @@ func dshReadText(p string) (string, bool) {
 }
 
 // dshSet is o[k] = v on a dict.
-func dshSet(o jsonObj, k string, v any) jsonObj {
+func dshSet(o pyx.JsonObj, k string, v any) pyx.JsonObj {
 	for i := range o {
-		if o[i].k == k {
-			o[i].v = v
+		if o[i].K == k {
+			o[i].V = v
 			return o
 		}
 	}
-	return append(o, jsonKV{k, v})
+	return append(o, pyx.JsonKV{K: k, V: v})
 }
 
 // dshPathlib is str(PureWindowsPath(p)): "/" becomes "\", empty and "."
@@ -264,16 +266,16 @@ func dshPathlib(p string) string {
 
 // dshLeanCarry is lean_resume_carry.summary(days=30); the events are scored in
 // dsh_lean_carry_windows.go.
-func dshLeanCarry(c *dbCtx) jsonObj {
-	out := jsonObj{
-		{"available", false}, {"evidence", "shadow"}, {"included_in_totals", false}, {"days", 30},
-		{"events", 0}, {"events_with_transcript", 0}, {"events_priced", 0}, {"missing_transcript", 0},
-		{"no_post_event_turns", 0}, {"carry_tokens", 0}, {"carry_cost_usd", 0.0},
-		{"threshold_source_counts", jsonObj{{"observed_auto", 0}, {"fallback", 0}}},
-		{"method", "avoided context x real parent API turns to first compact_boundary, capped when context " +
+func dshLeanCarry(c *dbCtx) pyx.JsonObj {
+	out := pyx.JsonObj{
+		{K: "available", V: false}, {K: "evidence", V: "shadow"}, {K: "included_in_totals", V: false}, {K: "days", V: 30},
+		{K: "events", V: 0}, {K: "events_with_transcript", V: 0}, {K: "events_priced", V: 0}, {K: "missing_transcript", V: 0},
+		{K: "no_post_event_turns", V: 0}, {K: "carry_tokens", V: 0}, {K: "carry_cost_usd", V: 0.0},
+		{K: "threshold_source_counts", V: pyx.JsonObj{{K: "observed_auto", V: 0}, {K: "fallback", V: 0}}},
+		{K: "method", V: "avoided context x real parent API turns to first compact_boundary, capped when context " +
 			"growth exceeds the avoided size or counterfactual context reaches the session's auto-compaction " +
 			"threshold; priced per turn at that turn's exact cache-read card"},
-		{"weaknesses", []any{
+		{K: "weaknesses", V: []any{
 			"resume_lean rows name the target session, not the session that received the lean block; the target transcript is the resumed-session proxy",
 			"the resume trigger is counterfactual, so the carry is shadow evidence only",
 			"turns are deduped on requestId/message.id and stop at the first compact_boundary; a request split across the event boundary can be missed",
@@ -286,7 +288,7 @@ func dshLeanCarry(c *dbCtx) jsonObj {
 	if err != nil {
 		return out // `except Exception: return empty`
 	}
-	rows, err := db.query("SELECT id, timestamp, tokens_saved, cost_saved_usd, session_id, session_uuid, model, detail "+
+	rows, err := db.Query("SELECT id, timestamp, tokens_saved, cost_saved_usd, session_id, session_uuid, model, detail "+
 		"FROM savings_events WHERE event_type = ? AND timestamp >= ? ORDER BY timestamp",
 		"resume_lean", dbSvCoreCutoffISO(c, 30))
 	if err != nil {

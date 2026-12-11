@@ -17,14 +17,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // selfHealIsNoop reports whether _quality_cache_self_heal does nothing;
-// it hands off (ptQFail) where setup_quality_bar would run.
-func selfHealIsNoop(e *ptQEnv, pluginRoot string) {
+// it hands off (pyx.PtQFail) where setup_quality_bar would run.
+func selfHealIsNoop(e *platform.Env, pluginRoot string) {
 	resolved, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
-		ptQFail("measure.py path that Path.resolve may spell differently")
+		pyx.PtQFail("measure.py path that Path.resolve may spell differently")
 	}
 	if abs, err := filepath.Abs(resolved); err == nil {
 		resolved = abs
@@ -33,19 +36,19 @@ func selfHealIsNoop(e *ptQEnv, pluginRoot string) {
 	if strings.Contains(slashed, "/plugins/cache/") {
 		return
 	}
-	reg := ptQReadJSON(filepath.Join(e.claudeDir, "plugins", "installed_plugins.json"), false)
-	switch reg.state {
-	case jsonFileOK:
+	reg := platform.PtQReadJSON(filepath.Join(e.ClaudeDir, "plugins", "installed_plugins.json"), false)
+	switch reg.State {
+	case platform.JsonFileOK:
 		// An AttributeError/TypeError here escapes _is_plugin_installed and
 		// the gate swallows it: the self-heal does nothing.
-		d, ok := reg.v.(jsonObj)
+		d, ok := reg.V.(pyx.JsonObj)
 		if !ok {
 			return
 		}
-		switch p := ptQGet(d, "plugins", jsonObj{}).(type) {
-		case jsonObj:
+		switch p := pyx.PtQGet(d, "plugins", pyx.JsonObj{}).(type) {
+		case pyx.JsonObj:
 			for _, kv := range p {
-				if strings.Contains(ptQLower(kv.k), "token-optimizer") {
+				if strings.Contains(pyx.PtQLower(kv.K), "token-optimizer") {
 					return
 				}
 			}
@@ -55,7 +58,7 @@ func selfHealIsNoop(e *ptQEnv, pluginRoot string) {
 				if !ok {
 					return
 				}
-				if strings.Contains(ptQLower(s), "token-optimizer") {
+				if strings.Contains(pyx.PtQLower(s), "token-optimizer") {
 					return
 				}
 			}
@@ -64,7 +67,7 @@ func selfHealIsNoop(e *ptQEnv, pluginRoot string) {
 		default:
 			return
 		}
-	case jsonFileBadUTF8:
+	case platform.JsonFileBadUTF8:
 		return // UnicodeDecodeError is not caught there: swallowed by the gate
 	}
 	if strings.Contains(slashed, "/plugins/synced/") {
@@ -74,23 +77,23 @@ func selfHealIsNoop(e *ptQEnv, pluginRoot string) {
 	if !ptQExists(cfgPath) {
 		return
 	}
-	cfg := ptQReadJSON(cfgPath, false)
-	if cfg.state == jsonFileOK {
-		d, ok := cfg.v.(jsonObj)
+	cfg := platform.PtQReadJSON(cfgPath, false)
+	if cfg.State == platform.JsonFileOK {
+		d, ok := cfg.V.(pyx.JsonObj)
 		if !ok {
 			return // .get on a non-dict raises; the gate swallows it
 		}
-		if ptQTruthy(ptQGet(d, "quality_bar_disabled", nil)) {
+		if pyx.PtQTruthy(pyx.PtQGet(d, "quality_bar_disabled", nil)) {
 			return
 		}
 	}
-	settings := filepath.Join(e.claudeDir, "settings.json")
+	settings := filepath.Join(e.ClaudeDir, "settings.json")
 	if st, err := os.Stat(settings); err != nil || !st.Mode().IsRegular() {
 		return
 	}
-	s := ptQReadJSON(settings, false)
-	if s.state != jsonFileOK {
+	s := platform.PtQReadJSON(settings, false)
+	if s.State != platform.JsonFileOK {
 		return
 	}
-	ptQFail("setup_quality_bar would rewrite settings.json (script install self-heal)")
+	pyx.PtQFail("setup_quality_bar would rewrite settings.json (script install self-heal)")
 }

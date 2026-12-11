@@ -21,23 +21,25 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
 	dbRegister(dbUnit{ID: "session-turns", Keys: []string{"session_turns"}, Deps: []string{"trends"}, Build: dbTurnsBuild})
 }
 
-func dbTurnsBuild(c *dbCtx) (jsonObj, error) {
+func dbTurnsBuild(c *dbCtx) (pyx.JsonObj, error) {
 	r, err := c.Result("trends")
 	if err != nil {
 		return nil, err
 	}
 	trends, _ := dbGet(r, "trends")
-	td, _ := trends.(jsonObj) // (trends or {})
-	daily, _ := jsonObjGet(td, "daily")
+	td, _ := trends.(pyx.JsonObj) // (trends or {})
+	daily, _ := pyx.JsonObjGet(td, "daily")
 
 	budgetDefault := int64(40)
-	if stripSpace(c.Getenv("TOKEN_OPTIMIZER_TURN_PRELOAD_MAX")) == "" && ptQTruthy(daily) {
+	if pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_TURN_PRELOAD_MAX")) == "" && pyx.PtQTruthy(daily) {
 		if dbTurnsDaemonRunning() {
 			budgetDefault = 0
 		}
@@ -45,12 +47,12 @@ func dbTurnsBuild(c *dbCtx) (jsonObj, error) {
 	budget := dbTurnsIntEnv(c, "TOKEN_OPTIMIZER_TURN_PRELOAD_MAX", budgetDefault)
 	maxBytes := dbTurnsIntEnv(c, "TOKEN_OPTIMIZER_TURN_PRELOAD_MAX_BYTES", 8_000_000)
 
-	out := jsonObj{}
+	out := pyx.JsonObj{}
 	// try: ... except Exception: pass -- whatever raises ends the loop, keeping what was loaded.
 	dbTrendsTry(func() {
 		days, ok := daily.([]any)
 		if daily != nil && !ok {
-			ptQFail("db_turns_daily_not_list")
+			pyx.PtQFail("db_turns_daily_not_list")
 		}
 		if len(days) > 7 {
 			days = days[:7]
@@ -60,10 +62,10 @@ func dbTurnsBuild(c *dbCtx) (jsonObj, error) {
 			if int64(len(out)) >= budget {
 				break
 			}
-			details, has := jsonObjGet(dbTrendsDict(day), "session_details")
+			details, has := pyx.JsonObjGet(dbTrendsDict(day), "session_details")
 			list, ok := details.([]any)
 			if has && !ok {
-				ptQFail("db_turns_details_not_list")
+				pyx.PtQFail("db_turns_details_not_list")
 			}
 			for _, s := range list {
 				if int64(len(out)) >= budget {
@@ -72,14 +74,14 @@ func dbTurnsBuild(c *dbCtx) (jsonObj, error) {
 				session := dbTrendsDict(s)
 				key := ssStructObjVal(session, "session_key")
 				path := ssStructObjVal(session, "jsonl_path")
-				if !ptQTruthy(key) || !ptQTruthy(path) {
+				if !pyx.PtQTruthy(key) || !pyx.PtQTruthy(path) {
 					continue
 				}
 				ks, ok := key.(string)
 				if !ok {
-					ptQFail("db_turns_session_key_not_str")
+					pyx.PtQFail("db_turns_session_key_not_str")
 				}
-				if _, seen := jsonObjGet(out, ks); seen {
+				if _, seen := pyx.JsonObjGet(out, ks); seen {
 					continue
 				}
 				p, ok := path.(string)
@@ -87,43 +89,43 @@ func dbTurnsBuild(c *dbCtx) (jsonObj, error) {
 					dbTrendsThrow("AttributeError") // jsonl_path.startswith
 				}
 				if p[0] == '~' {
-					ptQFail("db_turns_tilde_path")
+					pyx.PtQFail("db_turns_tilde_path")
 				}
 				st, err := os.Stat(p)
 				if err != nil {
 					continue // os.path.exists
 				}
 				if st.IsDir() {
-					ptQFail("db_turns_path_is_dir") // getsize of a directory, then a parse that raises
+					pyx.PtQFail("db_turns_path_is_dir") // getsize of a directory, then a parse that raises
 				}
 				if st.Size() > maxBytes {
 					continue
 				}
 				turns, ok := colTurns(e, p)
 				if !ok {
-					ptQFail("db_turns_turns_unavailable") // Python parses the transcript itself
+					pyx.PtQFail("db_turns_turns_unavailable") // Python parses the transcript itself
 				}
-				if ptQTruthy(turns) {
+				if pyx.PtQTruthy(turns) {
 					out = jsonObjSet(out, ks, turns)
 				}
 			}
 		}
 	})
-	return jsonObj{{"session_turns", out}}, nil
+	return pyx.JsonObj{{K: "session_turns", V: out}}, nil
 }
 
 // dbTurnsIntEnv is quality_archive._int_env(key, default).
 func dbTurnsIntEnv(c *dbCtx, key string, def int64) int64 {
-	raw := stripSpace(c.Getenv(key))
+	raw := pyx.StripSpace(c.Getenv(key))
 	if raw == "" {
 		return def
 	}
-	n, valid, sure := pyIntStr(raw)
+	n, valid, sure := pyx.IntStr(raw)
 	if !sure {
-		ptQFail("db_turns_int_env_unsure")
+		pyx.PtQFail("db_turns_int_env_unsure")
 	}
 	if !valid {
-		c.Warn("[Token Optimizer] Warning: invalid " + key + "=" + pyReprStr(raw) + ", using default " + strconv.FormatInt(def, 10))
+		c.Warn("[Token Optimizer] Warning: invalid " + key + "=" + pyx.ReprStr(raw) + ", using default " + strconv.FormatInt(def, 10))
 		return def
 	}
 	return n

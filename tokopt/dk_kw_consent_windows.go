@@ -12,12 +12,14 @@ package main
 //	keepwarm-consent-asked   unasked -> asked; the state unless --quiet
 //
 // args are the words after the command. Exit 75 before anything is printed
-// or written for the value shapes named at the ptQFail calls.
+// or written for the value shapes named at the pyx.PtQFail calls.
 
 import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func runKeepwarmConsent(cmd string, args []string) (code int) {
@@ -38,16 +40,16 @@ func runKeepwarmConsent(cmd string, args []string) (code int) {
 		c := &dkModCtx{e: e, snap: e.SnapDir}
 		switch cmd {
 		case "keepwarm-disable":
-			(&ssCtx{env: e.ptQEnv}).writeConfigFlag("v5_keepwarm", false)
+			(&ssCtx{env: e.Env}).writeConfigFlag("v5_keepwarm", false)
 			out = "[Token Optimizer] Keep-warm disabled. No pings will fire and you won't be asked again. " +
 				"Re-run keepwarm-enable any time to opt back in.\n"
 		case "keepwarm-consent-status":
 			mode := c.kwBillingMode()
-			out = jsonDumps(jsonObj{{"billing_mode", mode}, {"consent", c.kwConsent()}, {"should_ask", false}}, true, false) + "\n"
+			out = pyx.JsonDumps(pyx.JsonObj{{K: "billing_mode", V: mode}, {K: "consent", V: c.kwConsent()}, {K: "should_ask", V: false}}, true, false) + "\n"
 		default:
 			state := c.kwConsent()
 			if state == "unasked" {
-				(&ssCtx{env: e.ptQEnv}).writeConfigFlag("keepwarm_consent", "asked")
+				(&ssCtx{env: e.Env}).writeConfigFlag("keepwarm_consent", "asked")
 				state = "asked"
 			}
 			if !containsStr(args, "--quiet") {

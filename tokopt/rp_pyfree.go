@@ -11,6 +11,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // rpScriptsDirRel is the plugin's Python scripts directory below the root.
@@ -39,13 +41,13 @@ func rpPluginScript(root, name string) (path string, present, ok bool) {
 		return "", false, false
 	}
 	p := filepath.Join(root, rpScriptsDirRel, name)
-	if real, ok := resolveExisting(p); ok {
+	if real, ok := platform.ResolveExisting(p); ok {
 		return real, true, true
 	}
 	if !rpGone(p) {
 		return "", false, false
 	}
-	if dir, ok := resolveExisting(filepath.Dir(p)); ok {
+	if dir, ok := platform.ResolveExisting(filepath.Dir(p)); ok {
 		return filepath.Join(dir, name), false, true
 	}
 	if !filepath.IsAbs(p) {
@@ -72,12 +74,12 @@ func rpEvalPluginScript(root, name string) (string, error) {
 func rpBinPath(root string) string {
 	name := "tokopt.exe"
 	if root != "" {
-		if real, ok := resolveExisting(pluginExe(root)); ok && isFileFollow(real) {
+		if real, ok := platform.ResolveExisting(platform.PluginExe(root)); ok && platform.IsFileFollow(real) {
 			return real
 		}
 	}
 	if exe, err := os.Executable(); err == nil {
-		if real, ok := resolveExisting(exe); ok {
+		if real, ok := platform.ResolveExisting(exe); ok {
 			return real
 		}
 		return exe
@@ -106,9 +108,9 @@ func rpMeasureCLI(root string) (string, bool) {
 // joined with its name. ok=false: nothing to dispatch.
 func rpHookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool) {
 	candidate := filepath.Join(root, scriptRel)
-	if isFileFollow(candidate) {
-		p, err := resolveStrict(candidate)
-		if err != nil || !isRelativeTo(p, root) {
+	if platform.IsFileFollow(candidate) {
+		p, err := platform.ResolveStrict(candidate)
+		if err != nil || !platform.IsRelativeTo(p, root) {
 			return "", false
 		}
 		return p, true
@@ -116,12 +118,12 @@ func rpHookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool
 	if !rpGone(candidate) || !rpServedNatively(scriptRel, scriptArgs) {
 		return "", false
 	}
-	dir, err := resolveStrict(filepath.Dir(candidate))
+	dir, err := platform.ResolveStrict(filepath.Dir(candidate))
 	if err != nil {
 		return "", false
 	}
 	p := filepath.Join(dir, filepath.Base(candidate))
-	if !isRelativeTo(p, root) {
+	if !platform.IsRelativeTo(p, root) {
 		return "", false
 	}
 	return p, true

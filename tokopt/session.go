@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const topicCandidates = 16
@@ -31,11 +33,11 @@ func (o *ordInt) add(k string, d int64) {
 }
 
 func (o *ordInt) encode() []byte {
-	out := make(obj, len(o.keys))
+	out := make(pyx.Obj, len(o.keys))
 	for i, k := range o.keys {
-		out[i] = kv{k, jsonInt(o.vals[k])}
+		out[i] = pyx.Kv{K: k, V: pyx.JsonInt(o.vals[k])}
 	}
-	return out.encode()
+	return out.Encode()
 }
 
 type modelBuckets struct{ fresh, cr, cc, cc1h, cc5m, out int64 }
@@ -50,8 +52,8 @@ func (m *modelBuckets) addReq(b buckets) {
 }
 
 func (m *modelBuckets) encode() []byte {
-	return obj{{"fresh_input", jsonInt(m.fresh)}, {"cache_read", jsonInt(m.cr)}, {"cache_create", jsonInt(m.cc)},
-		{"cache_create_1h", jsonInt(m.cc1h)}, {"cache_create_5m", jsonInt(m.cc5m)}, {"output", jsonInt(m.out)}}.encode()
+	return pyx.Obj{{K: "fresh_input", V: pyx.JsonInt(m.fresh)}, {K: "cache_read", V: pyx.JsonInt(m.cr)}, {K: "cache_create", V: pyx.JsonInt(m.cc)},
+		{K: "cache_create_1h", V: pyx.JsonInt(m.cc1h)}, {K: "cache_create_5m", V: pyx.JsonInt(m.cc5m)}, {K: "output", V: pyx.JsonInt(m.out)}}.Encode()
 }
 
 // ordBuckets is a str->modelBuckets dict with insertion order.
@@ -73,11 +75,11 @@ func (o *ordBuckets) get(k string) *modelBuckets {
 }
 
 func (o *ordBuckets) encode() []byte {
-	out := make(obj, len(o.keys))
+	out := make(pyx.Obj, len(o.keys))
 	for i, k := range o.keys {
-		out[i] = kv{k, o.vals[k].encode()}
+		out[i] = pyx.Kv{K: k, V: o.vals[k].encode()}
 	}
-	return out.encode()
+	return out.Encode()
 }
 
 // tsInfo keeps what the parser needs from a record timestamp after the line
@@ -85,13 +87,13 @@ func (o *ordBuckets) encode() []byte {
 type tsInfo struct {
 	raw    []byte
 	truthy bool
-	parsed *pyDT // set for a truthy str (else Python skips the parse)
+	parsed *pyx.DT // set for a truthy str (else Python skips the parse)
 }
 
-func newTsInfo(v val) tsInfo {
-	t := tsInfo{raw: rawOrNullV(v), truthy: truthy(v)}
-	if t.truthy && isStr(v) {
-		p := isoTS(v)
+func newTsInfo(v pyx.Val) tsInfo {
+	t := tsInfo{raw: pyx.RawOrNullV(v), truthy: pyx.Truthy(v)}
+	if t.truthy && pyx.IsStr(v) {
+		p := pyx.IsoTS(v)
 		t.parsed = &p
 	}
 	return t
@@ -116,44 +118,44 @@ type dayMetric struct {
 const pyWS = `[\t\n\v\f\r\x1c-\x20\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]`
 
 // slashCommandRE is measure._SLASH_COMMAND_RE.
-var slashCommandRE = lazyRe(
+var slashCommandRE = pyx.LazyRe(
 	`<command-name>` + pyWS + `*/?` + pyWS + `*([A-Za-z0-9:_+.-]+)` + pyWS + `*</command-name>`)
 
 // textOf is `block.get("text") or ""` for a text block; a truthy non-str
 // would make Python raise, so that falls back.
-func textOf(block val) string {
-	t := get(block, "text")
-	if !truthy(t) {
+func textOf(block pyx.Val) string {
+	t := pyx.Get(block, "text")
+	if !pyx.Truthy(t) {
 		return ""
 	}
-	if !isStr(t) {
-		fb("non-string text block")
+	if !pyx.IsStr(t) {
+		pyx.Fb("non-string text block")
 	}
-	return strVal(t)
+	return pyx.StrVal(t)
 }
 
 // osrcPromptText is sessions._osrc_prompt_text for a user record.
-func osrcPromptText(rec val) string {
-	message := get(rec, "message")
-	if !truthy(message) {
+func osrcPromptText(rec pyx.Val) string {
+	message := pyx.Get(rec, "message")
+	if !pyx.Truthy(message) {
 		return "" // `or {}`: content None
 	}
 	content := message
-	if isObj(message) {
-		content = get(message, "content")
+	if pyx.IsObj(message) {
+		content = pyx.Get(message, "content")
 	}
 	switch {
-	case isStr(content):
-		return strVal(content)
-	case isArr(content):
-		its := items(content)
+	case pyx.IsStr(content):
+		return pyx.StrVal(content)
+	case pyx.IsArr(content):
+		its := pyx.Items(content)
 		parts := make([]string, len(its))
 		for i, b := range its {
 			switch {
-			case isObj(b) && strEq(get(b, "type"), "text"):
+			case pyx.IsObj(b) && pyx.StrEq(pyx.Get(b, "type"), "text"):
 				parts[i] = textOf(b)
-			case isStr(b):
-				parts[i] = strVal(b)
+			case pyx.IsStr(b):
+				parts[i] = pyx.StrVal(b)
 			}
 		}
 		return strings.Join(parts, "\n")
@@ -163,26 +165,26 @@ func osrcPromptText(rec val) string {
 
 // userContent is `message.get("content") if isinstance(message, dict) else message`
 // for record.get("message", {}); present reports whether message was present.
-func userContent(rec val) (content val, present bool) {
-	message := get(rec, "message")
+func userContent(rec pyx.Val) (content pyx.Val, present bool) {
+	message := pyx.Get(rec, "message")
 	if message == nil {
 		return nil, false
 	}
-	if isObj(message) {
-		return get(message, "content"), true
+	if pyx.IsObj(message) {
+		return pyx.Get(message, "content"), true
 	}
 	return message, true
 }
 
 // leadingUserText is sessions._leading_user_text(record.get("message", {})).
-func leadingUserText(rec val) string {
+func leadingUserText(rec pyx.Val) string {
 	content, _ := userContent(rec)
 	switch {
-	case isStr(content):
-		return strVal(content)
-	case isArr(content):
-		its := items(content)
-		if len(its) == 0 || !isObj(its[0]) || !strEq(get(its[0], "type"), "text") {
+	case pyx.IsStr(content):
+		return pyx.StrVal(content)
+	case pyx.IsArr(content):
+		its := pyx.Items(content)
+		if len(its) == 0 || !pyx.IsObj(its[0]) || !pyx.StrEq(pyx.Get(its[0], "type"), "text") {
 			return ""
 		}
 		return textOf(its[0])
@@ -191,41 +193,41 @@ func leadingUserText(rec val) string {
 }
 
 // taskTextCertainlyEmpty: _task_user_text(record) returns "" for sure.
-func taskTextCertainlyEmpty(rec val) bool {
-	if truthy(get(rec, "isMeta")) || truthy(get(rec, "isCompactSummary")) {
+func taskTextCertainlyEmpty(rec pyx.Val) bool {
+	if pyx.Truthy(pyx.Get(rec, "isMeta")) || pyx.Truthy(pyx.Get(rec, "isCompactSummary")) {
 		return true
 	}
 	content, present := userContent(rec)
 	if !present {
 		return true // {} -> content None
 	}
-	if isStr(content) {
+	if pyx.IsStr(content) {
 		return false
 	}
-	if !isArr(content) {
+	if !pyx.IsArr(content) {
 		return true
 	}
-	for _, b := range items(content) {
-		if isStr(b) || (isObj(b) && strEq(get(b, "type"), "text")) {
+	for _, b := range pyx.Items(content) {
+		if pyx.IsStr(b) || (pyx.IsObj(b) && pyx.StrEq(pyx.Get(b, "type"), "text")) {
 			return false
 		}
 	}
 	return true
 }
 
-func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []byte {
-	var ws, we *pyDT
+func computeSession(j *jobState, lines func(func(pyx.Val) bool), job computeJob) []byte {
+	var ws, we *pyx.DT
 	if job.ws != "" {
-		t, ok := parseISO(job.ws)
+		t, ok := pyx.ParseISO(job.ws)
 		if !ok {
-			fb("window start")
+			pyx.Fb("window start")
 		}
 		ws = &t
 	}
 	if job.we != "" {
-		t, ok := parseISO(job.we)
+		t, ok := pyx.ParseISO(job.we)
 		if !ok {
-			fb("window end")
+			pyx.Fb("window end")
 		}
 		we = &t
 	}
@@ -237,7 +239,7 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 	var version, slug []byte
 	var candidates [][]byte
 	moreCandidates := false
-	var firstTs, lastTs *pyDT
+	var firstTs, lastTs *pyx.DT
 	var messageCount int64
 	counted := map[string]bool{}
 	var convRecords int64
@@ -251,13 +253,13 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 	delta := map[string]map[string]int64{"skills": {}, "subagents": {}, "tool_calls": {}}
 
 	for rec := range lines {
-		if jkind(get(rec, "isSidechain")) == 't' {
+		if pyx.Jkind(pyx.Get(rec, "isSidechain")) == 't' {
 			isSidechain = true
 			sidechainReason = "isSidechain"
 		}
-		typ := get(rec, "type")
-		recUser := strEq(typ, "user")
-		recAssistant := strEq(typ, "assistant")
+		typ := pyx.Get(rec, "type")
+		recUser := pyx.StrEq(typ, "user")
+		recAssistant := pyx.StrEq(typ, "assistant")
 
 		if recUser && !firstUserSeen {
 			if prompt := osrcPromptText(rec); prompt != "" {
@@ -269,40 +271,40 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 			}
 		}
 		if version == nil {
-			if v := get(rec, "version"); truthy(v) {
-				version = rawOrNullV(v)
+			if v := pyx.Get(rec, "version"); pyx.Truthy(v) {
+				version = pyx.RawOrNullV(v)
 			}
 		}
 		if slug == nil {
-			if v := get(rec, "slug"); truthy(v) {
-				slug = rawOrNullV(v)
+			if v := pyx.Get(rec, "slug"); pyx.Truthy(v) {
+				slug = pyx.RawOrNullV(v)
 			}
 		}
 
-		tsV := get(rec, "timestamp")
+		tsV := pyx.Get(rec, "timestamp")
 		if windowed {
-			switch jkind(tsV) {
+			switch pyx.Jkind(tsV) {
 			case 0, 'n':
 				continue // str(None) does not parse: record skipped
 			case '"':
-				t, ok := parseISO(strVal(tsV))
+				t, ok := pyx.ParseISO(pyx.StrVal(tsV))
 				if !ok {
-					fb("window timestamp shape")
+					pyx.Fb("window timestamp shape")
 				}
-				if ws != nil && t.us < ws.us {
+				if ws != nil && t.Us < ws.Us {
 					continue
 				}
-				if we != nil && t.us >= we.us {
+				if we != nil && t.Us >= we.Us {
 					continue
 				}
 			default:
-				fb("non-string timestamp in window")
+				pyx.Fb("non-string timestamp in window")
 			}
 		}
 
-		var ts *pyDT
-		if truthy(tsV) && isStr(tsV) {
-			t := isoTS(tsV)
+		var ts *pyx.DT
+		if pyx.Truthy(tsV) && pyx.IsStr(tsV) {
+			t := pyx.IsoTS(tsV)
 			ts = &t
 			if firstTs == nil {
 				firstTs = ts
@@ -321,9 +323,9 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 		if recUser && !taskTextCertainlyEmpty(rec) {
 			// `if rec_type == "user" and topic is None`: Python takes the first hit.
 			if len(candidates) < topicCandidates {
-				c := rawJSON(nil, rec)
-				if j.sm.masked {
-					c = unmaskJSON(c) // json.loads gives the reader the surrogate back
+				c := pyx.RawJSON(nil, rec)
+				if j.sm.Masked {
+					c = pyx.UnmaskJSON(c) // json.loads gives the reader the surrogate back
 				}
 				candidates = append(candidates, c)
 			} else {
@@ -335,36 +337,36 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 		}
 
 		if recAssistant {
-			var mid val
-			if m := get(rec, "message"); isObj(m) {
-				mid = orVal(get(m, "id"), get(rec, "requestId"))
+			var mid pyx.Val
+			if m := pyx.Get(rec, "message"); pyx.IsObj(m) {
+				mid = pyx.OrVal(pyx.Get(m, "id"), pyx.Get(rec, "requestId"))
 			}
-			mid = orVal(mid, get(rec, "requestId"))
-			if isNone(mid) {
+			mid = pyx.OrVal(mid, pyx.Get(rec, "requestId"))
+			if pyx.IsNone(mid) {
 				messageCount++
-			} else if k := pyStrKey(mid); !counted[k] {
+			} else if k := pyx.StrKey(mid); !counted[k] {
 				counted[k] = true
 				messageCount++
 			}
 		} else if recUser {
 			c, _ := userContent(rec)
 			allToolResults := false
-			if its := items(c); len(its) > 0 {
+			if its := pyx.Items(c); len(its) > 0 {
 				allToolResults = true
 				for _, b := range its {
-					if !isObj(b) || !strEq(get(b, "type"), "tool_result") {
+					if !pyx.IsObj(b) || !pyx.StrEq(pyx.Get(b, "type"), "tool_result") {
 						allToolResults = false
 						break
 					}
 				}
 			}
-			if !allToolResults && !truthy(get(rec, "isMeta")) && !truthy(get(rec, "isCompactSummary")) {
+			if !allToolResults && !pyx.Truthy(pyx.Get(rec, "isMeta")) && !pyx.Truthy(pyx.Get(rec, "isCompactSummary")) {
 				messageCount++
 			}
 		}
 
 		if recUser {
-			lead := stripSpaceLeft(leadingUserText(rec))
+			lead := pyx.StripSpaceLeft(leadingUserText(rec))
 			if strings.HasPrefix(lead, "<command-name>") && strings.Contains(lead, "<command-args>") {
 				for _, m := range slashCommandRE().FindAllStringSubmatch(lead, -1) {
 					if sk, ok := j.ctx.resolveSkill(m[1]); ok {
@@ -376,35 +378,35 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 		}
 
 		if recAssistant {
-			msg := get(rec, "message")
-			if !isObj(msg) {
+			msg := pyx.Get(rec, "message")
+			if !pyx.IsObj(msg) {
 				msg = nil // record.get("message", {}) that is not a dict -> {}
 			}
-			for _, b := range items(get(msg, "content")) {
-				if !isObj(b) || !strEq(get(b, "type"), "tool_use") {
+			for _, b := range pyx.Items(pyx.Get(msg, "content")) {
+				if !pyx.IsObj(b) || !pyx.StrEq(pyx.Get(b, "type"), "tool_use") {
 					continue
 				}
 				name := ""
-				if v := get(b, "name"); v != nil {
-					name = pyStrKey(v)
+				if v := pyx.Get(b, "name"); v != nil {
+					name = pyx.StrKey(v)
 				}
 				toolCalls.add(name, 1)
 				delta["tool_calls"][name]++
-				inp := get(b, "input")
-				if !isObj(inp) {
+				inp := pyx.Get(b, "input")
+				if !pyx.IsObj(inp) {
 					inp = nil
 				}
 				if name == "Skill" {
 					sk := "unknown"
-					if v := get(inp, "skill"); v != nil {
-						sk = pyStrKey(v)
+					if v := pyx.Get(inp, "skill"); v != nil {
+						sk = pyx.StrKey(v)
 					}
 					skills.add(sk, 1)
 					delta["skills"][sk]++
 				} else if name == "Task" || name == "Agent" {
 					at := "unknown"
-					if v := get(inp, "subagent_type"); v != nil {
-						at = pyStrKey(v)
+					if v := pyx.Get(inp, "subagent_type"); v != nil {
+						at = pyx.StrKey(v)
 					}
 					subagents.add(at, 1)
 					delta["subagents"][at]++
@@ -412,9 +414,9 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 			}
 
 			reqID := usageRequestKey(rec, msg)
-			if usage := get(msg, "usage"); truthy(usage) && isObj(usage) {
-				inTok := safeInt(get(usage, "input_tokens"))
-				outTok := safeInt(get(usage, "output_tokens"))
+			if usage := pyx.Get(msg, "usage"); pyx.Truthy(usage) && pyx.IsObj(usage) {
+				inTok := pyx.SafeInt(pyx.Get(usage, "input_tokens"))
+				outTok := pyx.SafeInt(pyx.Get(usage, "output_tokens"))
 				model := recordModel(msg)
 				reportedIn += inTok
 				reportedOut += outTok
@@ -473,7 +475,7 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 					}
 				}
 			}
-			epoch := ts.timestamp()
+			epoch := ts.Timestamp()
 			if !dm.seen {
 				dm.first, dm.last, dm.seen = epoch, epoch, true
 			} else {
@@ -485,12 +487,12 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 	}
 
 	if convRecords == 0 {
-		return jsonNull
+		return pyx.JsonNull
 	}
 
 	// _aggregate_request_usage + _daily_usage_from_merged
 	var totIn, totOut, totCR, totCC, totCC1h, totCC5m, apiCalls int64
-	var callTimes []pyDT
+	var callTimes []pyx.DT
 	modelUsage := newOrdInt()
 	breakdown := newOrdBuckets()
 	daily := map[string]*ordBuckets{}
@@ -532,10 +534,10 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 	}
 
 	// duration: max(0, delta / 60) keeps an int 0 unless positive
-	duration := jsonInt(0)
+	duration := pyx.JsonInt(0)
 	if firstTs != nil && lastTs != nil {
-		if d := float64(secondsBetween(*lastTs, *firstTs) / 60); d > 0 {
-			duration = jsonFloat(d)
+		if d := float64(pyx.SecondsBetween(*lastTs, *firstTs) / 60); d > 0 {
+			duration = pyx.JsonFloat(d)
 		}
 	}
 	fullInput := totIn + totCR + totCC
@@ -545,128 +547,110 @@ func computeSession(j *jobState, lines func(func(val) bool), job computeJob) []b
 	}
 	avg, mx, p95 := gapStats(callTimes)
 
-	dailyUsage := make(obj, len(dailyKeys))
+	dailyUsage := make(pyx.Obj, len(dailyKeys))
 	for i, d := range dailyKeys {
-		dailyUsage[i] = kv{d, daily[d].encode()}
+		dailyUsage[i] = pyx.Kv{K: d, V: daily[d].encode()}
 	}
-	dailyMetrics := make(obj, len(dayKeys))
+	dailyMetrics := make(pyx.Obj, len(dayKeys))
 	for i, d := range dayKeys {
 		m := days[d]
-		dailyMetrics[i] = kv{d, obj{
-			{"message_count", jsonInt(m.messages)},
-			{"skills", m.skills.encode()},
-			{"subagents", m.subagents.encode()},
-			{"tool_calls", m.tools.encode()},
-			{"duration_minutes", jsonFloat(m.durationMins)},
-			{"first", jsonFloat(m.first)},
-			{"last", jsonFloat(m.last)},
-		}.encode()}
+		dailyMetrics[i] = pyx.Kv{K: d, V: pyx.Obj{
+			{K: "message_count", V: pyx.JsonInt(m.messages)},
+			{K: "skills", V: m.skills.encode()},
+			{K: "subagents", V: m.subagents.encode()},
+			{K: "tool_calls", V: m.tools.encode()},
+			{K: "duration_minutes", V: pyx.JsonFloat(m.durationMins)},
+			{K: "first", V: pyx.JsonFloat(m.first)},
+			{K: "last", V: pyx.JsonFloat(m.last)},
+		}.Encode()}
 	}
-	requestUsage := make(obj, len(reqKeys))
+	requestUsage := make(pyx.Obj, len(reqKeys))
 	for i, k := range reqKeys {
 		u := reqs[k]
-		e := obj{{"inp", jsonInt(u.b.inp)}, {"out", jsonInt(u.b.out)}, {"cr", jsonInt(u.b.cr)},
-			{"cc", jsonInt(u.b.cc)}, {"cc_1h", jsonInt(u.b.cc1h)}, {"cc_5m", jsonInt(u.b.cc5m)},
-			{"model", jsonStr(u.model)}, {"ts", u.ts.raw}}
+		e := pyx.Obj{{K: "inp", V: pyx.JsonInt(u.b.inp)}, {K: "out", V: pyx.JsonInt(u.b.out)}, {K: "cr", V: pyx.JsonInt(u.b.cr)},
+			{K: "cc", V: pyx.JsonInt(u.b.cc)}, {K: "cc_1h", V: pyx.JsonInt(u.b.cc1h)}, {K: "cc_5m", V: pyx.JsonInt(u.b.cc5m)},
+			{K: "model", V: pyx.JsonStr(u.model)}, {K: "ts", V: u.ts.raw}}
 		if u.advisor {
-			e = append(e, kv{"advisor", jsonBool(true)})
+			e = append(e, pyx.Kv{K: "advisor", V: pyx.JsonBool(true)})
 		}
 		if u.day == "" {
-			e = append(e, kv{"day", jsonNull})
+			e = append(e, pyx.Kv{K: "day", V: pyx.JsonNull})
 		} else {
-			e = append(e, kv{"day", jsonStr(u.day)})
+			e = append(e, pyx.Kv{K: "day", V: pyx.JsonStr(u.day)})
 		}
-		requestUsage[i] = kv{k, e.encode()}
+		requestUsage[i] = pyx.Kv{K: k, V: e.Encode()}
 	}
 	orNull := func(b []byte) []byte {
 		if b == nil {
-			return jsonNull
+			return pyx.JsonNull
 		}
 		return b
 	}
-	firstISO := jsonNull
+	firstISO := pyx.JsonNull
 	if firstTs != nil {
-		firstISO = jsonStr(firstTs.isoformat())
+		firstISO = pyx.JsonStr(firstTs.Isoformat())
 	}
-	reason := jsonNull
+	reason := pyx.JsonNull
 	if sidechainReason != "" {
-		reason = jsonStr(sidechainReason)
+		reason = pyx.JsonStr(sidechainReason)
 	}
-	res := obj{
-		{"version", orNull(version)},
-		{"slug", orNull(slug)},
-		{"topic", jsonNull}, // filled in by Python from __topic_candidates
-		{"duration_minutes", duration},
-		{"total_input_tokens", jsonInt(fullInput)},
-		{"total_output_tokens", jsonInt(totOut)},
-		{"total_cache_read", jsonInt(totCR)},
-		{"total_cache_create", jsonInt(totCC)},
-		{"total_cache_create_1h", jsonInt(totCC1h)},
-		{"total_cache_create_5m", jsonInt(totCC5m)},
-		{"cache_hit_rate", jsonFloat(hitRate)},
-		{"avg_call_gap_seconds", avg},
-		{"max_call_gap_seconds", mx},
-		{"p95_call_gap_seconds", p95},
-		{"model_usage", modelUsage.encode()},
-		{"model_usage_breakdown", breakdown.encode()},
-		{"daily_usage", dailyUsage.encode()},
-		{"daily_metrics", dailyMetrics.encode()},
-		{"request_usage", requestUsage.encode()},
-		{"reported_input_tokens", jsonInt(reportedIn)},
-		{"reported_output_tokens", jsonInt(reportedOut)},
-		{"reported_model_usage", reportedModel.encode()},
-		{"skills_used", skills.encode()},
-		{"subagents_used", subagents.encode()},
-		{"tool_calls", toolCalls.encode()},
-		{"message_count", jsonInt(messageCount)},
-		{"api_calls", jsonInt(apiCalls)},
-		{"first_ts", firstISO},
-		{"is_sidechain", jsonBool(isSidechain)},
-		{"sidechain_reason", reason},
-		{"__topic_candidates", encodeArr(candidates)},
-		{"__topic_more", jsonBool(moreCandidates)},
+	res := pyx.Obj{
+		{K: "version", V: orNull(version)},
+		{K: "slug", V: orNull(slug)},
+		{K: "topic", V: pyx.JsonNull}, // filled in by Python from __topic_candidates
+		{K: "duration_minutes", V: duration},
+		{K: "total_input_tokens", V: pyx.JsonInt(fullInput)},
+		{K: "total_output_tokens", V: pyx.JsonInt(totOut)},
+		{K: "total_cache_read", V: pyx.JsonInt(totCR)},
+		{K: "total_cache_create", V: pyx.JsonInt(totCC)},
+		{K: "total_cache_create_1h", V: pyx.JsonInt(totCC1h)},
+		{K: "total_cache_create_5m", V: pyx.JsonInt(totCC5m)},
+		{K: "cache_hit_rate", V: pyx.JsonFloat(hitRate)},
+		{K: "avg_call_gap_seconds", V: avg},
+		{K: "max_call_gap_seconds", V: mx},
+		{K: "p95_call_gap_seconds", V: p95},
+		{K: "model_usage", V: modelUsage.encode()},
+		{K: "model_usage_breakdown", V: breakdown.encode()},
+		{K: "daily_usage", V: dailyUsage.Encode()},
+		{K: "daily_metrics", V: dailyMetrics.Encode()},
+		{K: "request_usage", V: requestUsage.Encode()},
+		{K: "reported_input_tokens", V: pyx.JsonInt(reportedIn)},
+		{K: "reported_output_tokens", V: pyx.JsonInt(reportedOut)},
+		{K: "reported_model_usage", V: reportedModel.encode()},
+		{K: "skills_used", V: skills.encode()},
+		{K: "subagents_used", V: subagents.encode()},
+		{K: "tool_calls", V: toolCalls.encode()},
+		{K: "message_count", V: pyx.JsonInt(messageCount)},
+		{K: "api_calls", V: pyx.JsonInt(apiCalls)},
+		{K: "first_ts", V: firstISO},
+		{K: "is_sidechain", V: pyx.JsonBool(isSidechain)},
+		{K: "sidechain_reason", V: reason},
+		{K: "__topic_candidates", V: pyx.EncodeArr(candidates)},
+		{K: "__topic_more", V: pyx.JsonBool(moreCandidates)},
 	}
 	// A stand-in outside the candidates (which carry the escapes again) is a
 	// lone surrogate in a name, id or version that Python carries on.
 	for _, p := range res {
-		if p.k != "__topic_candidates" && j.sm.leakedBytes(p.v) {
-			fb("surrogate escape")
+		if p.K != "__topic_candidates" && j.sm.LeakedBytes(p.V) {
+			pyx.Fb("surrogate escape")
 		}
 	}
-	return res.encode()
-}
-
-// pySum is CPython 3.12+ sum() of floats from start 0 (Neumaier compensation).
-func pySum(xs []float64) float64 {
-	f, c := 0.0, 0.0
-	for _, x := range xs {
-		t := float64(f + x)
-		if math.Abs(f) >= math.Abs(x) {
-			c = float64(c + float64(float64(f-t)+x))
-		} else {
-			c = float64(c + float64(float64(x-t)+f))
-		}
-		f = t
-	}
-	if c != 0 && !math.IsInf(c, 0) && !math.IsNaN(c) {
-		f = float64(f + c)
-	}
-	return f
+	return res.Encode()
 }
 
 // gapStats is trends._compute_call_gap_stats.
-func gapStats(times []pyDT) (avg, mx, p95 []byte) {
+func gapStats(times []pyx.DT) (avg, mx, p95 []byte) {
 	if len(times) < 2 {
-		return jsonNull, jsonNull, jsonNull
+		return pyx.JsonNull, pyx.JsonNull, pyx.JsonNull
 	}
 	var gaps []float64
 	for i := 1; i < len(times); i++ {
-		if d := secondsBetween(times[i], times[i-1]); d >= 0 {
+		if d := pyx.SecondsBetween(times[i], times[i-1]); d >= 0 {
 			gaps = append(gaps, d)
 		}
 	}
 	if len(gaps) == 0 {
-		return jsonNull, jsonNull, jsonNull
+		return pyx.JsonNull, pyx.JsonNull, pyx.JsonNull
 	}
 	sorted := append([]float64(nil), gaps...)
 	sort.Float64s(sorted)
@@ -679,5 +663,5 @@ func gapStats(times []pyDT) (avg, mx, p95 []byte) {
 			m = g
 		}
 	}
-	return jsonFloat(float64(pySum(gaps) / float64(len(gaps)))), jsonFloat(m), jsonFloat(sorted[idx])
+	return pyx.JsonFloat(float64(pyx.Sum(gaps) / float64(len(gaps)))), pyx.JsonFloat(m), pyx.JsonFloat(sorted[idx])
 }

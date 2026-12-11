@@ -30,6 +30,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // upsBoot is the planned recovery run.
@@ -49,8 +52,8 @@ func (t *upsTick) bootMarker(in map[string]any) (marker string, done bool) {
 		}
 	case nil:
 	default:
-		if pyTruthy(v) {
-			ptQFail("session_id of an unusual type")
+		if pyx.PyTruthy(v) {
+			pyx.PtQFail("session_id of an unusual type")
 		}
 	}
 	return marker, marker != "" && ptQExists(marker)
@@ -82,7 +85,7 @@ func (t *upsTick) planBootByIdentity(in map[string]any, sj, cachePath string) {
 }
 
 // planForced plans one `quality-cache --force` of sj against the current state.
-func planForced(e *ptQEnv, sj, cachePath string) *pcPost {
+func planForced(e *platform.Env, sj, cachePath string) *pcPost {
 	f := &pcPost{e: e, bootstrap: !ptQExists(cachePath)}
 	f.plan = planQualityCacheBody(e, sj, cachePath)
 	f.msgs = planTickMessages(e, f.plan)
@@ -93,7 +96,7 @@ func planForced(e *ptQEnv, sj, cachePath string) *pcPost {
 
 // lockLease takes the lease of the --warn call: the 2 s bootstrap lease when
 // the cache is missing, the short refresh lease otherwise.
-func (t *upsTick) lockLease(remaining func() float64, stderr *strings.Builder) *ptLease {
+func (t *upsTick) lockLease(remaining func() float64, stderr *strings.Builder) *platform.PtLease {
 	if !t.bootstrap {
 		return t.plan.lock(t.e, remaining, func(s string) { stderr.WriteString(s) })
 	}
@@ -119,7 +122,7 @@ func (t *upsTick) runBootRetry(r *ptRun, stderr *strings.Builder) string {
 	case b.sj != "":
 		func() {
 			defer func() { _ = recover() }() // past the plan nothing can be handed off
-			t.e.now = time.Now()             // the second call stamps its own timestamp
+			t.e.Now = time.Now()             // the second call stamps its own timestamp
 			run = planForced(t.e, b.sj, cachePathFor(t.e, b.sj))
 		}()
 	case t.plan == nil || ptQExists(t.plan.cachePath):
@@ -136,10 +139,10 @@ func (t *upsTick) runBootRetry(r *ptRun, stderr *strings.Builder) string {
 	}
 	// `score is not None`: this run wrote the cache (its timestamp is in it).
 	if b.marker != "" && ptQExists(p.cachePath) {
-		got := ptQGet(ptQReadQualityCache(p.cachePath), "timestamp", nil)
-		if got != nil && got == ptQGet(p.result, "timestamp", nil) {
+		got := pyx.PtQGet(ptQReadQualityCache(p.cachePath), "timestamp", nil)
+		if got != nil && got == pyx.PtQGet(p.result, "timestamp", nil) {
 			if os.MkdirAll(filepath.Dir(b.marker), 0o777) == nil {
-				_ = os.WriteFile(b.marker, []byte(`{"ts": `+itoa64(time.Now().UnixMilli())+`}`), 0o666)
+				_ = os.WriteFile(b.marker, []byte(`{"ts": `+pyx.Itoa64(time.Now().UnixMilli())+`}`), 0o666)
 			}
 		}
 	}

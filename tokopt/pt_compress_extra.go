@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -29,7 +31,7 @@ func ptExtraRegex() *ptExtraRegexps {
 	ptExtraOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -46,10 +48,10 @@ func ptExtraRegex() *ptExtraRegexps {
 				`Checking out the ref|Post job cleanup|Cleaning up orphan processes|`+
 				`Cache restored from key|Restoring cache|Saving cache|Post Cache|`+
 				`Set up job|Run actions/checkout|Run actions/setup-|Run actions/cache|`+
-				`Post Run actions/|Complete job\b)`, reI),
+				`Post Run actions/|Complete job\b)`, pyx.ReI),
 			ghTS:       c(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z\s+`, 0),
 			ghFailBody: c(`^\s*(?:E\s+|>\s+|FAILED\s+|___+\s+.+?\s+___+|===+\s+(?:FAILURES|ERRORS)\s+===+)`, 0),
-			ghAlert:    c(`\b(?:failure|failed|cancelled|timed_out|action_required|error|changes_requested)\b`, reI),
+			ghAlert:    c(`\b(?:failure|failed|cancelled|timed_out|action_required|error|changes_requested)\b`, pyx.ReI),
 			tfDetect: c(`(?:Terraform will perform|OpenTofu will perform|Plan:\s+\d+\s+to add|`+
 				`No changes\.|Refreshing state\.\.\.|Terraform used the selected providers|`+
 				`OpenTofu used the selected providers)`, 0),
@@ -62,8 +64,8 @@ func ptExtraRegex() *ptExtraRegexps {
 				`Apply complete!|Destroy complete!)`, 0),
 			tfDiag:           c(`^[│╷╵]|\b(?:Warning|Error):|^\s*on\s+\S+\s+line\s+\d+`, 0),
 			mypyNote:         c(`^.+?:\d+(?::\d+)?:\s+note: (.*)$`, 0),
-			mypyOverloadHdr:  c(`^\s*Possible overload variants:\s*$`, reI),
-			mypyOverloadItem: c(`^\s*Overload candidate\b`, reI),
+			mypyOverloadHdr:  c(`^\s*Possible overload variants:\s*$`, pyx.ReI),
+			mypyOverloadItem: c(`^\s*Overload candidate\b`, pyx.ReI),
 		}
 		if firstErr == nil {
 			ptExtraRe = r
@@ -74,7 +76,7 @@ func ptExtraRegex() *ptExtraRegexps {
 
 // ptCompressGhRunLog is compress_gh_run_log ("" = None).
 func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 25 {
 		return ""
 	}
@@ -86,9 +88,9 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 		var key, body string
 		if parts := strings.SplitN(ln, "\t", 3); len(parts) == 3 {
 			key = "s\x00" + parts[0] + "\t" + parts[1]
-			body = reSub(re.ghTS, parts[2], empty, 0)
+			body = pyx.ReSub(re.ghTS, parts[2], empty, 0)
 		} else {
-			body = reSub(re.ghTS, ln, empty, 0)
+			body = pyx.ReSub(re.ghTS, ln, empty, 0)
 			switch {
 			case strings.Contains(ln, "##[group]"):
 				group++
@@ -104,7 +106,7 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 			}
 		}
 		keys[idx] = key
-		if ptIsImportantLine(vis, gre, ln) || reSearch(re.ghFailBody, body) != nil {
+		if ptIsImportantLine(vis, gre, ln) || pyx.ReSearch(re.ghFailBody, body) != nil {
 			failing[key] = true
 		}
 	}
@@ -122,7 +124,7 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 		case failing[keys[i]]:
 			flush()
 			out = append(out, ln)
-		case reSearch(re.ghNoise, ln) != nil:
+		case pyx.ReSearch(re.ghNoise, ln) != nil:
 			if omitted == 0 {
 				oStart = idx
 			}
@@ -139,7 +141,7 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 		return ""
 	}
 	result := strings.Join(out, "\n")
-	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
+	if float64(pyx.RuneLen(result)) < float64(pyx.RuneLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -148,8 +150,8 @@ func ptCompressGhRunLog(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps
 // ptCompressGhList is compress_gh_list ("" = None).
 func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
 	var lines []string
-	for _, ln := range splitLines(output) {
-		if stripSpace(ln) != "" {
+	for _, ln := range pyx.SplitLines(output) {
+		if pyx.StripSpace(ln) != "" {
 			lines = append(lines, ln)
 		}
 	}
@@ -163,7 +165,7 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 	var alerts []string
 	var others []row
 	for i, ln := range lines[12:] {
-		if ptIsErrorOrFailureLine(vis, ln, false, true) || reSearch(re.ghAlert, ln) != nil || reSearch(gre.ghFailRow, ln) != nil {
+		if ptIsErrorOrFailureLine(vis, ln, false, true) || pyx.ReSearch(re.ghAlert, ln) != nil || pyx.ReSearch(gre.ghFailRow, ln) != nil {
 			alerts = append(alerts, ln)
 		} else {
 			others = append(others, row{i + 13, ln})
@@ -181,10 +183,10 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 			if strings.Contains(r.ln, "\t") {
 				cols = strings.Split(r.ln, "\t")
 			} else {
-				cols = splitSpace(r.ln)
+				cols = pyx.SplitSpace(r.ln)
 			}
 			if len(cols) > 0 {
-				ids = append(ids, stripSpace(cols[0]))
+				ids = append(ids, pyx.StripSpace(cols[0]))
 			}
 		}
 		sample := strings.Join(ids[:min(20, len(ids))], ", ")
@@ -200,7 +202,7 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 		out = append(out, fmt.Sprintf("... plus %d more rows (%s of %d total): %s%s", len(others), loc, len(lines), sample, suffix))
 	}
 	result := strings.Join(out, "\n")
-	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
+	if float64(pyx.RuneLen(result)) < float64(pyx.RuneLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -208,8 +210,8 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 
 // ptCompressTerraformPlan is compress_terraform_plan ("" = None).
 func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := splitLines(output)
-	if len(lines) < 20 || reSearch(re.tfDetect, output) == nil {
+	lines := pyx.SplitLines(output)
+	if len(lines) < 20 || pyx.ReSearch(re.tfDetect, output) == nil {
 		return ""
 	}
 	var out []string
@@ -242,7 +244,7 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 	}
 	for i, ln := range lines {
 		idx := i + 1
-		if reMatch(re.tfNoise, ln) != nil {
+		if pyx.ReMatch(re.tfNoise, ln) != nil {
 			if noise == 0 {
 				nFirst = idx
 			}
@@ -250,13 +252,13 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 			noise++
 			continue
 		}
-		if reSearch(re.tfDiag, ln) != nil || ptIsImportantLine(vis, gre, ln) {
+		if pyx.ReSearch(re.tfDiag, ln) != nil || ptIsImportantLine(vis, gre, ln) {
 			flush()
 			out = append(out, ln)
 			continue
 		}
-		st := stripSpace(ln)
-		if reMatch(re.tfSummary, st) != nil {
+		st := pyx.StripSpace(ln)
+		if pyx.ReMatch(re.tfSummary, st) != nil {
 			flush()
 			inRes = false
 			if strings.HasPrefix(st, "Changes to Outputs:") {
@@ -269,13 +271,13 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 			out = append(out, ln)
 			continue
 		}
-		if reMatch(re.tfHdr, ln) != nil {
+		if pyx.ReMatch(re.tfHdr, ln) != nil {
 			flush()
 			inRes, resIndent, kept = true, ptLeadingSpaces(ln), 0
 			out = append(out, ln)
 			continue
 		}
-		if reMatch(re.tfBlock, ln) != nil {
+		if pyx.ReMatch(re.tfBlock, ln) != nil {
 			inRes, resIndent, kept = true, ptLeadingSpaces(ln), 0
 			out = append(out, ln)
 			continue
@@ -320,7 +322,7 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 		out = append([]string{fmt.Sprintf("[terraform plan: %d state-refresh/unchanged lines collapsed (lines %d-%d)]", noise, nFirst, nLast)}, out...)
 	}
 	result := strings.Join(out, "\n")
-	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
+	if float64(pyx.RuneLen(result)) < float64(pyx.RuneLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -328,16 +330,16 @@ func ptCompressTerraformPlan(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRe
 
 // ptCompressMypy is compress_mypy ("" = None).
 func ptCompressMypy(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 15 {
 		return ""
 	}
 	noteBody := func(ln string) (string, bool) {
-		m := reMatch(re.mypyNote, ln)
+		m := pyx.ReMatch(re.mypyNote, ln)
 		if m == nil {
 			return "", false
 		}
-		g, _, _, _ := pyreGroup(m, 1)
+		g, _, _, _ := pyx.PyreGroup(m, 1)
 		return g, true
 	}
 	var out []string
@@ -363,13 +365,13 @@ func ptCompressMypy(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, ou
 				}
 				return false
 			}
-			if reMatch(re.mypyOverloadHdr, body) != nil && collapse(func(b, ln string) bool {
+			if pyx.ReMatch(re.mypyOverloadHdr, body) != nil && collapse(func(b, ln string) bool {
 				return (strings.HasPrefix(b, " ") || strings.HasPrefix(b, "\t")) && !ptIsImportantLine(vis, gre, ln)
 			}) {
 				continue
 			}
-			if reMatch(re.mypyOverloadItem, body) != nil && collapse(func(b, ln string) bool {
-				return reMatch(re.mypyOverloadItem, b) != nil && !ptIsImportantLine(vis, gre, ln)
+			if pyx.ReMatch(re.mypyOverloadItem, body) != nil && collapse(func(b, ln string) bool {
+				return pyx.ReMatch(re.mypyOverloadItem, b) != nil && !ptIsImportantLine(vis, gre, ln)
 			}) {
 				continue
 			}
@@ -381,7 +383,7 @@ func ptCompressMypy(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, ou
 		return ""
 	}
 	result := strings.Join(out, "\n")
-	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
+	if float64(pyx.RuneLen(result)) < float64(pyx.RuneLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -398,8 +400,8 @@ func ptCompressNpmInstall(output string) (string, bool) {
 		return res, true
 	}
 	var kept []string
-	for _, ln := range splitLines(stripSpace(output)) {
-		if st := stripSpace(ln); st != "" && ptContainsAny(pyLower(ln), "added", "removed", "audited", "packages",
+	for _, ln := range pyx.SplitLines(pyx.StripSpace(output)) {
+		if st := pyx.StripSpace(ln); st != "" && ptContainsAny(pyx.Lower(ln), "added", "removed", "audited", "packages",
 			"vulnerabilit", "up to date", "successfully installed", "warn", "error", "fatal") {
 			kept = append(kept, st)
 		}

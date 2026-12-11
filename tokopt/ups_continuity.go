@@ -26,6 +26,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -40,13 +43,13 @@ const (
 // at import: an empty or unset value is the default, a value float() rejects
 // is the default too (Python's warning goes to the runner's stderr, which the
 // host does not show). Non-ASCII digits and underscores hand off.
-func upsFloatEnv(e *ptQEnv, key string, def float64) float64 {
-	raw, _ := e.env(key)
-	raw = stripSpace(raw)
+func upsFloatEnv(e *platform.Env, key string, def float64) float64 {
+	raw, _ := e.Getenv(key)
+	raw = pyx.StripSpace(raw)
 	if raw == "" {
 		return def
 	}
-	f, valid, sure := pyParseFloatStr(raw)
+	f, valid, sure := pyx.ParseFloatStr(raw)
 	if !valid || !sure {
 		return def
 	}
@@ -85,7 +88,7 @@ var upsPromptFunctionWords = upsSet(
 var upsContinuationPhrases = []string{"continue where", "pick up", "carry on", "resume where", "left off", "where we left"}
 
 var (
-	upsCPSessionRe = lazyRe(`^([0-9a-fA-F-]{8,})-[0-9]{8}-[0-9]{6}-`)
+	upsCPSessionRe = pyx.LazyRe(`^([0-9a-fA-F-]{8,})-[0-9]{8}-[0-9]{6}-`)
 
 	upsRegexOnce      sync.Once
 	upsResumeIntentRe *regexp2.Regexp
@@ -99,7 +102,7 @@ const upsUUIDSrc = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 // failure hands off).
 func upsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 	upsRegexOnce.Do(func() {
-		upsResumeIntentRe, _ = reCompile(
+		upsResumeIntentRe, _ = pyx.ReCompile(
 			`(?:continue\s+[\\/~.])|`+
 				`\b(last session|previous session|prior session|earlier session|last time|`+
 				`where we left off|pick(?:ing)? up where|`+
@@ -107,8 +110,8 @@ func upsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 				`carry on (?:with|where)|what we (?:discussed|talked about|were (?:doing|working))|`+
 				`resume (?:our|that|this|work|the (?:work|session|project|task|conversation|thread|discussion))|`+
 				`recap (?:of )?(?:our|the|last)|`+
-				`yesterday we|earlier we|we were working on)\b`, reI)
-		upsPTResumeRe, _ = reCompile(
+				`yesterday we|earlier we|we were working on)\b`, pyx.ReI)
+		upsPTResumeRe, _ = pyx.ReCompile(
 			`(?<!\w)(?:`+
 				`[úu]ltima sess[ãa]o|sess[ãa]o anterior|da [úu]ltima vez|`+
 				`onde paramos|onde parei|`+
@@ -124,12 +127,12 @@ func upsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 				`ontem a gente|a gente estava (?:`+
 				`trabalhando|fazendo|vendo|mexendo|no meio d[oa]|`+
 				`n[oa] (?:sess[ãa]o|conversa|tarefa|trabalho|projeto|discuss[ãa]o))`+
-				`)(?!\w)`, reI)
-		upsSessionIDRe2, _ = reCompile(
-			`\bsession(?:[\s_-]*id)?[\s:#]+(`+upsUUIDSrc+`|[0-9a-f]{8,40})\b|\b(`+upsUUIDSrc+`)\b`, reI)
+				`)(?!\w)`, pyx.ReI)
+		upsSessionIDRe2, _ = pyx.ReCompile(
+			`\bsession(?:[\s_-]*id)?[\s:#]+(`+upsUUIDSrc+`|[0-9a-f]{8,40})\b|\b(`+upsUUIDSrc+`)\b`, pyx.ReI)
 	})
 	if upsResumeIntentRe == nil || upsPTResumeRe == nil || upsSessionIDRe2 == nil {
-		ptQFail("resume-cue regex this port cannot translate")
+		pyx.PtQFail("resume-cue regex this port cannot translate")
 	}
 	return upsResumeIntentRe, upsPTResumeRe, upsSessionIDRe2
 }
@@ -141,55 +144,55 @@ type upsContJob struct {
 	markerPath string         // the once-per-(prior session, form) marker the run claims
 	serve      *upsServe      // record_hint_serve of the files the block named
 	credit     *upsResumeBook // the resume_lean savings row booked while the block was built (ups_resume_book.go)
-	env        *ptQEnv
+	env        *platform.Env
 }
 
 type upsCand struct {
 	composite, score float64
 	cp               ptQCheckpoint
-	sidecar          jsonObj
+	sidecar          pyx.JsonObj
 	sid              string
 	density          int
 }
 
 // upsPlanContinuity plans the subcommand: nil for "no hint" (or after a
 // hand-off panic).
-func upsPlanContinuity(e *ptQEnv, in map[string]any) *upsContJob {
+func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	var prompt, sid, cwd string
 	switch v := upsPyOr(in["prompt"], in["current_prompt"], in["user_prompt"]).(type) {
 	case string:
 		prompt = v
 	default:
-		if pyTruthy(v) {
-			ptQFail("prompt of an unusual type")
+		if pyx.PyTruthy(v) {
+			pyx.PtQFail("prompt of an unusual type")
 		}
 	}
 	switch v := in["session_id"].(type) {
 	case string:
 		sid = v
 	default:
-		if pyTruthy(v) {
-			ptQFail("session_id of an unusual type")
+		if pyx.PyTruthy(v) {
+			pyx.PtQFail("session_id of an unusual type")
 		}
 	}
 	switch v := in["cwd"].(type) {
 	case string:
 		cwd = v
 	default:
-		if pyTruthy(v) {
-			ptQFail("cwd of an unusual type")
+		if pyx.PyTruthy(v) {
+			pyx.PtQFail("cwd of an unusual type")
 		}
 	}
 	if cwd == "" {
 		if tp, isStr := in["transcript_path"].(string); isStr && tp != "" {
 			if !isAbsClean(tp) {
-				ptQFail("transcript_path whose parent pathlib may spell differently")
+				pyx.PtQFail("transcript_path whose parent pathlib may spell differently")
 			}
 			cwd = filepath.Dir(tp)
 		}
 	}
 
-	text := stripSpace(prompt)
+	text := pyx.StripSpace(prompt)
 	if text == "" {
 		return nil
 	}
@@ -198,7 +201,7 @@ func upsPlanContinuity(e *ptQEnv, in map[string]any) *upsContJob {
 		if end < 0 {
 			text = ""
 		} else {
-			text = stripSpace(text[end+len("</system-reminder>"):])
+			text = pyx.StripSpace(text[end+len("</system-reminder>"):])
 		}
 	}
 	if text == "" {
@@ -215,7 +218,7 @@ func upsPlanContinuity(e *ptQEnv, in map[string]any) *upsContJob {
 	}
 	sidSafe := ""
 	if sid != "" {
-		sidSafe = ptSanitizeSessionID(sid)
+		sidSafe = pyx.PtSanitizeSessionID(sid)
 	}
 	if cues := upsResumeCuesOf(text); cues.requested() && cwd != "" {
 		// Deliberate "continue prior work": the lean block of a same-project
@@ -239,7 +242,7 @@ func upsPlanContinuity(e *ptQEnv, in map[string]any) *upsContJob {
 	var cands []*upsCand
 	for _, id := range order {
 		cps := perSession[id]
-		if sidSafe != "" && ptSanitizeSessionID(id) == sidSafe {
+		if sidSafe != "" && pyx.PtSanitizeSessionID(id) == sidSafe {
 			continue
 		}
 		density := len(cps)
@@ -313,11 +316,11 @@ func upsPlanContinuity(e *ptQEnv, in map[string]any) *upsContJob {
 		}
 		topic := ""
 		if top.sidecar != nil {
-			task := ptQGet(top.sidecar, "active_task", nil)
-			if !ptQTruthy(task) {
-				task = ptQGet(top.sidecar, "topic", nil)
+			task := pyx.PtQGet(top.sidecar, "active_task", nil)
+			if !pyx.PtQTruthy(task) {
+				task = pyx.PtQGet(top.sidecar, "topic", nil)
 			}
-			if ptQTruthy(task) {
+			if pyx.PtQTruthy(task) {
 				if short := upsSafeRecovered(task, 60); short != "" {
 					topic = ", topic: " + upsRepr(short)
 				}
@@ -331,11 +334,11 @@ func upsPlanContinuity(e *ptQEnv, in map[string]any) *upsContJob {
 }
 
 // upsRecentCheckpoints is list_checkpoints(max_age_minutes=10080).
-func upsRecentCheckpoints(e *ptQEnv) []ptQCheckpoint {
+func upsRecentCheckpoints(e *platform.Env) []ptQCheckpoint {
 	all := listCheckpoints(e)
 	var out []ptQCheckpoint
 	for _, cp := range all {
-		if e.now.Sub(cp.mtime).Seconds()/60 > upsHintMaxAgeMin {
+		if e.Now.Sub(cp.mtime).Seconds()/60 > upsHintMaxAgeMin {
 			continue
 		}
 		out = append(out, cp)
@@ -350,8 +353,8 @@ func upsSHA1Hex(s string) string {
 
 // upsCheckpointSessionID is _checkpoint_session_id(checkpoint) without a sidecar.
 func upsCheckpointSessionID(filename string) string {
-	if !ptQASCII(filename) {
-		ptQFail("checkpoint file name with non-ASCII characters")
+	if !pyx.PtQASCII(filename) {
+		pyx.PtQFail("checkpoint file name with non-ASCII characters")
 	}
 	if m := upsCPSessionRe().FindStringSubmatch(filename); m != nil {
 		return m[1]
@@ -363,20 +366,20 @@ func upsCheckpointSessionID(filename string) string {
 }
 
 // upsExternalMemory is _external_memory_present().
-func upsExternalMemory(e *ptQEnv) bool {
-	if raw, set := e.env("TO_EXTERNAL_MEMORY"); set {
-		switch strings.ToLower(stripSpace(raw)) {
+func upsExternalMemory(e *platform.Env) bool {
+	if raw, set := e.Getenv("TO_EXTERNAL_MEMORY"); set {
+		switch strings.ToLower(pyx.StripSpace(raw)) {
 		case "0", "false", "no", "off":
 			return false
 		case "1", "true", "yes", "on":
 			return true
 		}
 	}
-	marker := filepath.Join(e.claudeDir, "durable-memory.json")
-	if raw, set := e.env("TO_EXTERNAL_MEMORY_MARKER"); set && stripSpace(raw) != "" {
-		p, ok := ptPathOverride(stripSpace(raw))
+	marker := filepath.Join(e.ClaudeDir, "durable-memory.json")
+	if raw, set := e.Getenv("TO_EXTERNAL_MEMORY_MARKER"); set && pyx.StripSpace(raw) != "" {
+		p, ok := platform.PtPathOverride(pyx.StripSpace(raw))
 		if !ok {
-			ptQFail("TO_EXTERNAL_MEMORY_MARKER that pathlib may expand differently")
+			pyx.PtQFail("TO_EXTERNAL_MEMORY_MARKER that pathlib may expand differently")
 		}
 		marker = p
 	}
@@ -389,9 +392,9 @@ func upsExternalMemory(e *ptQEnv) bool {
 // keeps a checkpoint only when the score reaches floor, and only then reads its
 // sidecar: when even the sidecar's cwd bonus could not lift the score to floor,
 // the sidecar is not read (nil) and the score is the same.
-func upsTopicScore(e *ptQEnv, text string, cp ptQCheckpoint, cwd string, floor float64) (float64, jsonObj) {
+func upsTopicScore(e *platform.Env, text string, cp ptQCheckpoint, cwd string, floor float64) (float64, pyx.JsonObj) {
 	score := upsKeywordRelevance(e, text, cp.path)
-	recent := e.now.Sub(cp.mtime).Seconds()/60 < upsHintRecencyMinutes
+	recent := e.Now.Sub(cp.mtime).Seconds()/60 < upsHintRecencyMinutes
 	if cwd != "" {
 		best := score + 0.12
 		if recent {
@@ -407,24 +410,24 @@ func upsTopicScore(e *ptQEnv, text string, cp ptQCheckpoint, cwd string, floor f
 	sidecar := readCheckpointSidecarSlim(e, cp.path) // "quality" is read for the top candidate only (upsFullHint)
 	if cwd != "" && len(sidecar) > 0 {
 		var active []string
-		if v, has := jsonObjGet(sidecar, "modified_files"); has {
+		if v, has := pyx.JsonObjGet(sidecar, "modified_files"); has {
 			list, isList := v.([]any)
 			if !isList {
-				ptQFail("modified_files that is not a list")
+				pyx.PtQFail("modified_files that is not a list")
 			}
 			for _, item := range list {
-				if o, isObj := item.(jsonObj); isObj {
-					active = append(active, upsScalarText(ptQGet(o, "path", nil)))
+				if o, isObj := item.(pyx.JsonObj); isObj {
+					active = append(active, upsScalarText(pyx.PtQGet(o, "path", nil)))
 				}
 			}
 		}
-		if v, has := jsonObjGet(sidecar, "recent_reads"); has {
+		if v, has := pyx.JsonObjGet(sidecar, "recent_reads"); has {
 			list, isList := v.([]any)
 			if !isList {
-				ptQFail("recent_reads that is not a list")
+				pyx.PtQFail("recent_reads that is not a list")
 			}
 			for _, p := range list {
-				if ptQTruthy(p) {
+				if pyx.PtQTruthy(p) {
 					active = append(active, upsScalarText(p))
 				}
 			}
@@ -446,7 +449,7 @@ func upsTopicScore(e *ptQEnv, text string, cp ptQCheckpoint, cwd string, floor f
 }
 
 // upsKeywordRelevance is keyword_relevance_score(text, checkpoint_path).
-func upsKeywordRelevance(e *ptQEnv, text, path string) float64 {
+func upsKeywordRelevance(e *platform.Env, text, path string) float64 {
 	lower := upsLower(text)
 	textTokens := map[string]bool{}
 	for w := range upsTopicTokens(text, nil) {
@@ -460,7 +463,7 @@ func upsKeywordRelevance(e *ptQEnv, text, path string) float64 {
 			has = true
 		}
 	}
-	for _, w := range splitSpace(lower) {
+	for _, w := range pyx.SplitSpace(lower) {
 		if w == "continue" || w == "resume" {
 			has = true
 		}
@@ -488,7 +491,7 @@ func upsKeywordRelevance(e *ptQEnv, text, path string) float64 {
 	if err != nil {
 		return 0.0
 	}
-	cpTokens := upsTopicTokens(cmDecodeUTF8Replace(data), nil) // errors="replace"
+	cpTokens := upsTopicTokens(pyx.CmDecodeUTF8Replace(data), nil) // errors="replace"
 	if len(cpTokens) == 0 {
 		return 0.0
 	}
@@ -547,22 +550,22 @@ func upsPathUnder(p string, roots []string) bool {
 }
 
 // upsSidecarPaths is the modified_files paths then the recent_reads of a sidecar.
-func upsSidecarPaths(sidecar jsonObj, strictList bool) []string {
+func upsSidecarPaths(sidecar pyx.JsonObj, strictList bool) []string {
 	var paths []string
-	if mod, isList := ptQGet(sidecar, "modified_files", nil).([]any); isList {
+	if mod, isList := pyx.PtQGet(sidecar, "modified_files", nil).([]any); isList {
 		for _, item := range mod {
 			var p any = item
-			if o, isObj := item.(jsonObj); isObj {
-				p = ptQGet(o, "path", nil)
+			if o, isObj := item.(pyx.JsonObj); isObj {
+				p = pyx.PtQGet(o, "path", nil)
 			}
-			if ptQTruthy(p) {
+			if pyx.PtQTruthy(p) {
 				paths = append(paths, upsScalarText(p))
 			}
 		}
 	}
-	if reads, isList := ptQGet(sidecar, "recent_reads", nil).([]any); isList {
+	if reads, isList := pyx.PtQGet(sidecar, "recent_reads", nil).([]any); isList {
 		for _, p := range reads {
-			if ptQTruthy(p) {
+			if pyx.PtQTruthy(p) {
 				paths = append(paths, upsScalarText(p))
 			}
 		}
@@ -571,7 +574,7 @@ func upsSidecarPaths(sidecar jsonObj, strictList bool) []string {
 }
 
 // upsInProject is _checkpoint_in_project(sidecar, cwd).
-func upsInProject(sidecar jsonObj, cwd string) bool {
+func upsInProject(sidecar pyx.JsonObj, cwd string) bool {
 	if cwd == "" || sidecar == nil {
 		return false
 	}
@@ -590,11 +593,11 @@ func upsInProject(sidecar jsonObj, cwd string) bool {
 	return false
 }
 
-var upsDriveRe = lazyRe(`^[A-Za-z]:/`)
+var upsDriveRe = pyx.LazyRe(`^[A-Za-z]:/`)
 
 // upsIsAbsolute is _is_absolute_path(p).
 func upsIsAbsolute(p string) bool {
-	s := stripSpace(strings.ReplaceAll(p, `\`, "/"))
+	s := pyx.StripSpace(strings.ReplaceAll(p, `\`, "/"))
 	if s == "" {
 		return false
 	}
@@ -625,37 +628,37 @@ func upsKeepItem(item any, keep map[string]bool) bool {
 
 // ---- the full block ---------------------------------------------------------------------------
 
-func upsFullHint(e *ptQEnv, top *upsCand, ranked []*upsCand, text, cwd, sidSafe string) (string, *upsServe) {
+func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, sidSafe string) (string, *upsServe) {
 	sidecar := top.sidecar
 	path := top.cp.path
 	var quality, activeTask any
 	var decisions, modified []any
 	if sidecar != nil {
-		quality = ptQGet(readCheckpointSidecar(e, path), "quality", nil) // the scorers' copy leaves it out
-		activeTask = ptQGet(sidecar, "active_task", nil)
-		if v, ok := ptQGet(sidecar, "decisions", []any{}).([]any); ok {
+		quality = pyx.PtQGet(readCheckpointSidecar(e, path), "quality", nil) // the scorers' copy leaves it out
+		activeTask = pyx.PtQGet(sidecar, "active_task", nil)
+		if v, ok := pyx.PtQGet(sidecar, "decisions", []any{}).([]any); ok {
 			decisions = v
-		} else if ptQTruthy(ptQGet(sidecar, "decisions", nil)) {
-			ptQFail("decisions that is not a list")
+		} else if pyx.PtQTruthy(pyx.PtQGet(sidecar, "decisions", nil)) {
+			pyx.PtQFail("decisions that is not a list")
 		}
-		if v, ok := ptQGet(sidecar, "modified_files", []any{}).([]any); ok {
+		if v, ok := pyx.PtQGet(sidecar, "modified_files", []any{}).([]any); ok {
 			modified = v
-		} else if ptQTruthy(ptQGet(sidecar, "modified_files", nil)) {
-			ptQFail("modified_files that is not a list")
+		} else if pyx.PtQTruthy(pyx.PtQGet(sidecar, "modified_files", nil)) {
+			pyx.PtQFail("modified_files that is not a list")
 		}
 	}
-	var archives []jsonObj
+	var archives []pyx.JsonObj
 	if sidecar != nil {
-		if sid := ptQGet(sidecar, "session_id", nil); ptQTruthy(sid) {
+		if sid := pyx.PtQGet(sidecar, "session_id", nil); pyx.PtQTruthy(sid) {
 			s, isStr := sid.(string)
 			if !isStr {
-				ptQFail("sidecar session_id that is not a str")
+				pyx.PtQFail("sidecar session_id that is not a str")
 			}
-			snap, ok := ptSnapshotDir()
+			snap, ok := platform.PtSnapshotDir()
 			if !ok {
-				ptQFail("snapshot dir this port cannot resolve")
+				pyx.PtQFail("snapshot dir this port cannot resolve")
 			}
-			archives = upsManifestTail(filepath.Join(snap, "tool-archive", ptSanitizeSessionID(s), "manifest.jsonl"), 3)
+			archives = upsManifestTail(filepath.Join(snap, "tool-archive", pyx.PtSanitizeSessionID(s), "manifest.jsonl"), 3)
 		}
 	}
 
@@ -665,31 +668,31 @@ func upsFullHint(e *ptQEnv, top *upsCand, ranked []*upsCand, text, cwd, sidSafe 
 		"- Checkpoint: " + path,
 		"- Relevance: " + strconv.FormatFloat(top.score, 'f', 2, 64),
 	}
-	if ptQTruthy(activeTask) {
+	if pyx.PtQTruthy(activeTask) {
 		lines = append(lines, "- Prior active task: "+upsRepr(upsSafeRecovered(activeTask, 180)))
 	}
-	if ptQTruthy(quality) {
-		q, isObj := quality.(jsonObj)
+	if pyx.PtQTruthy(quality) {
+		q, isObj := quality.(pyx.JsonObj)
 		if !isObj {
-			ptQFail("quality that is not a dict")
+			pyx.PtQFail("quality that is not a dict")
 		}
 		var fill any
-		var cfd any = jsonObj{}
-		if bd := ptQGet(q, "breakdown", jsonObj{}); true {
-			bdo, isObj := bd.(jsonObj)
+		var cfd any = pyx.JsonObj{}
+		if bd := pyx.PtQGet(q, "breakdown", pyx.JsonObj{}); true {
+			bdo, isObj := bd.(pyx.JsonObj)
 			if !isObj {
-				ptQFail("breakdown that is not a dict")
+				pyx.PtQFail("breakdown that is not a dict")
 			}
-			c := ptQGet(bdo, "context_fill_degradation", jsonObj{})
-			co, isObj := c.(jsonObj)
+			c := pyx.PtQGet(bdo, "context_fill_degradation", pyx.JsonObj{})
+			co, isObj := c.(pyx.JsonObj)
 			if !isObj {
-				ptQFail("context_fill_degradation that is not a dict")
+				pyx.PtQFail("context_fill_degradation that is not a dict")
 			}
 			cfd = co
-			fill = ptQGet(co, "fill_pct", nil)
+			fill = pyx.PtQGet(co, "fill_pct", nil)
 		}
-		grade := upsFmtAny(ptQGet(q, "grade", "?"))
-		score := upsFmtAny(ptQGet(q, "score", "?"))
+		grade := upsFmtAny(pyx.PtQGet(q, "grade", "?"))
+		score := upsFmtAny(pyx.PtQGet(q, "score", "?"))
 		lines = append(lines, "- Prior context quality: "+grade+" ("+score+"/100), fill "+ptQFormatContextFill(fill, cfd))
 	}
 
@@ -705,7 +708,7 @@ func upsFullHint(e *ptQEnv, top *upsCand, ranked []*upsCand, text, cwd, sidSafe 
 				continue
 			}
 			name := ptQPathName(p)
-			stem := pathStem(name)
+			stem := platform.PathStem(name)
 			for w := range upsRecoverTokens(name) {
 				keep[w] = true
 			}
@@ -753,11 +756,11 @@ func upsFullHint(e *ptQEnv, top *upsCand, ranked []*upsCand, text, cwd, sidSafe 
 	if len(modified) > 0 {
 		var keptPaths []string
 		for _, item := range modified {
-			o, isObj := item.(jsonObj)
+			o, isObj := item.(pyx.JsonObj)
 			if !isObj {
 				continue
 			}
-			p := upsScalarText(ptQGet(o, "path", nil))
+			p := upsScalarText(pyx.PtQGet(o, "path", nil))
 			if p != "" && upsCrossProjectDrop(p, cwd) {
 				droppedFiles++
 				continue
@@ -795,13 +798,13 @@ func upsFullHint(e *ptQEnv, top *upsCand, ranked []*upsCand, text, cwd, sidSafe 
 	if len(archives) > 0 {
 		var summary []string
 		for _, entry := range archives[max(0, len(archives)-3):] {
-			tool := upsSafeRecovered(ptQGet(entry, "tool_name", "?"), 40)
-			ptr := ptQGet(entry, "path", nil)
-			if !ptQTruthy(ptr) {
-				ptr = ptQGet(entry, "tool_use_id", nil)
+			tool := upsSafeRecovered(pyx.PtQGet(entry, "tool_name", "?"), 40)
+			ptr := pyx.PtQGet(entry, "path", nil)
+			if !pyx.PtQTruthy(ptr) {
+				ptr = pyx.PtQGet(entry, "tool_use_id", nil)
 			}
 			pointer := upsSafeRecovered(ptr, 180)
-			chars := upsFmtAny(ptQGet(entry, "chars", "?"))
+			chars := upsFmtAny(pyx.PtQGet(entry, "chars", "?"))
 			summary = append(summary, tool+" ("+chars+" chars) -> "+upsRepr(pointer))
 		}
 		if len(summary) > 0 {
@@ -819,10 +822,10 @@ func upsFullHint(e *ptQEnv, top *upsCand, ranked []*upsCand, text, cwd, sidSafe 
 			if label == "" {
 				label = "session"
 			}
-			oSid := runeHead(ptSanitizeSessionID(c.sid), 8)
+			oSid := pyx.RuneHead(pyx.PtSanitizeSessionID(c.sid), 8)
 			oTask := ""
-			if c.sidecar != nil && ptQTruthy(ptQGet(c.sidecar, "active_task", nil)) {
-				oTask = " — " + upsSafeRecovered(ptQGet(c.sidecar, "active_task", nil), 80)
+			if c.sidecar != nil && pyx.PtQTruthy(pyx.PtQGet(c.sidecar, "active_task", nil)) {
+				oTask = " — " + upsSafeRecovered(pyx.PtQGet(c.sidecar, "active_task", nil), 80)
 			}
 			lines = append(lines, "  * "+label+" ["+oSid+"] — rel "+strconv.FormatFloat(c.score, 'f', 2, 64)+", "+
 				strconv.Itoa(c.density)+" checkpoint(s)"+oTask+"\n    "+c.cp.path)
@@ -834,9 +837,9 @@ func upsFullHint(e *ptQEnv, top *upsCand, ranked []*upsCand, text, cwd, sidSafe 
 	lines = append(lines, "Use only if it matches the current request. If used, tell the user (mention topic/date).")
 	var serve *upsServe
 	if sidSafe != "" && len(hinted) > 0 {
-		snap, ok := ptSnapshotDir()
+		snap, ok := platform.PtSnapshotDir()
 		if !ok {
-			ptQFail("snapshot dir this port cannot resolve")
+			pyx.PtQFail("snapshot dir this port cannot resolve")
 		}
 		serve = upsPlanServe(snap, sidSafe, hinted)
 	}
@@ -857,12 +860,12 @@ func upsFmtAny(v any) string {
 	if v == nil {
 		return "None"
 	}
-	return ptQStr(v)
+	return pyx.PtQStr(v)
 }
 
 // upsManifestTail is _manifest_tail(path, limit): the last entries of the
 // archive manifest that are JSON objects.
-func upsManifestTail(path string, limit int) []jsonObj {
+func upsManifestTail(path string, limit int) []pyx.JsonObj {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -873,22 +876,22 @@ func upsManifestTail(path string, limit int) []jsonObj {
 		return nil
 	}
 	if !utf8Valid(data) {
-		ptQFail("manifest that is not UTF-8")
+		pyx.PtQFail("manifest that is not UTF-8")
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
-	var entries []jsonObj
+	var entries []pyx.JsonObj
 	for _, line := range strings.SplitAfter(text, "\n") {
 		if line == "" {
 			continue
 		}
-		v, err := jsonLoads(line)
-		if err == errPyJSONUnsure {
-			ptQFail("manifest JSON this port cannot judge")
+		v, err := pyx.JsonLoads(line)
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("manifest JSON this port cannot judge")
 		}
 		if err != nil {
 			continue
 		}
-		if o, isObj := v.(jsonObj); isObj {
+		if o, isObj := v.(pyx.JsonObj); isObj {
 			entries = append(entries, o)
 			if len(entries) > limit {
 				entries = entries[1:]
@@ -899,19 +902,19 @@ func upsManifestTail(path string, limit int) []jsonObj {
 }
 
 // upsDescriptor is _checkpoint_descriptor(path).
-func upsDescriptor(e *ptQEnv, path string) string {
+func upsDescriptor(e *platform.Env, path string) string {
 	sc := readCheckpointSidecarSlim(e, path)
 	paths := upsSidecarPaths(sc, true)
-	home, ok := userHome()
+	home, ok := platform.UserHome()
 	if !ok {
-		ptQFail("home dir this port cannot resolve")
+		pyx.PtQFail("home dir this port cannot resolve")
 	}
 	generic := upsSet("Users", "home", ".claude", "projects", "src", "tests", "test", "scripts", "memory",
 		"assets", "skills", "commands", "docs", "node_modules", "dist", "lib", ptQPathName(home))
-	if e.cwd == "" {
-		ptQFail("current directory unknown")
+	if e.Cwd == "" {
+		pyx.PtQFail("current directory unknown")
 	}
-	generic[strings.TrimLeft(upsEncodeProjectDir(ssStructUnvirtualize(e.cwd)), "-")] = true
+	generic[strings.TrimLeft(upsEncodeProjectDir(ssStructUnvirtualize(e.Cwd)), "-")] = true
 	proj := ""
 	if len(paths) > 0 {
 		counts := map[string]int{}
@@ -927,19 +930,19 @@ func upsDescriptor(e *ptQEnv, path string) string {
 			}
 		}
 		for _, k := range order {
-			if proj == "" || counts[k] > counts[proj] || (counts[k] == counts[proj] && runeLen(k) > runeLen(proj)) {
+			if proj == "" || counts[k] > counts[proj] || (counts[k] == counts[proj] && pyx.RuneLen(k) > pyx.RuneLen(proj)) {
 				proj = k
 			}
 		}
 	}
 	branch, topic := "", ""
 	if sc != nil {
-		if g, isObj := ptQGet(sc, "git", nil).(jsonObj); isObj {
-			branch = stripSpace(upsScalarText(ptQGet(g, "branch", nil)))
-		} else if ptQTruthy(ptQGet(sc, "git", nil)) {
-			ptQFail("git that is not a dict")
+		if g, isObj := pyx.PtQGet(sc, "git", nil).(pyx.JsonObj); isObj {
+			branch = pyx.StripSpace(upsScalarText(pyx.PtQGet(g, "branch", nil)))
+		} else if pyx.PtQTruthy(pyx.PtQGet(sc, "git", nil)) {
+			pyx.PtQFail("git that is not a dict")
 		}
-		topic = stripSpace(upsScalarText(ptQGet(sc, "topic", nil)))
+		topic = pyx.StripSpace(upsScalarText(pyx.PtQGet(sc, "topic", nil)))
 	}
 	var bits []string
 	seen := map[string]bool{}
@@ -963,7 +966,7 @@ func upsWinParts(p string) []string {
 	// PureWindowsPath only splits on the two separators, so non-ASCII
 	// components pass through unchanged; invalid UTF-8 is Python's.
 	if !utf8.ValidString(p) {
-		ptQFail("path that is not valid UTF-8 in a descriptor")
+		pyx.PtQFail("path that is not valid UTF-8 in a descriptor")
 	}
 	s := strings.ReplaceAll(p, "/", `\`)
 	var parts []string
@@ -979,7 +982,7 @@ func upsWinParts(p string) []string {
 			parts = append(parts, drive)
 		}
 	case strings.HasPrefix(s, `\\`):
-		ptQFail("UNC path in a descriptor")
+		pyx.PtQFail("UNC path in a descriptor")
 	case strings.HasPrefix(s, `\`):
 		parts = append(parts, `\`)
 		rest = strings.TrimLeft(s, `\`)
@@ -992,7 +995,7 @@ func upsWinParts(p string) []string {
 	return parts
 }
 
-var upsEncodeRe = lazyRe(`[^A-Za-z0-9]`)
+var upsEncodeRe = pyx.LazyRe(`[^A-Za-z0-9]`)
 
 // upsEncodeProjectDir is _encode_project_dir_name(path) for plain paths.
 func upsEncodeProjectDir(p string) string {
@@ -1011,15 +1014,15 @@ func (j *upsContJob) run(r *ptRun) string {
 		return "" // another prompt claimed it first
 	}
 	j.serve.run(r.snap)
-	hint := stripSpace(j.hint)
+	hint := pyx.StripSpace(j.hint)
 	if hint == "" {
 		return ""
 	}
-	payload := jsonObj{
-		{"continue", true},
-		{"hookSpecificOutput", jsonObj{{"hookEventName", "UserPromptSubmit"}, {"additionalContext", hint}}},
+	payload := pyx.JsonObj{
+		{K: "continue", V: true},
+		{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "UserPromptSubmit"}, {K: "additionalContext", V: hint}}},
 	}
-	return jsonDumps(payload, true, false) + "\n"
+	return pyx.JsonDumps(payload, true, false) + "\n"
 }
 
 // upsClaimMarker is the O_EXCL half of continuity._ran_once_this_session:

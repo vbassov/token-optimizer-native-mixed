@@ -36,6 +36,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/ncruces/go-sqlite3"
 	"golang.org/x/sys/windows"
 )
@@ -46,13 +49,13 @@ const (
 	ptStorePruneMaxEntries  = 5000
 )
 
-var ptStoreRetentionRe = lazyRe(`^[+-]?[0-9]{1,18}$`)
+var ptStoreRetentionRe = pyx.LazyRe(`^[+-]?[0-9]{1,18}$`)
 
 // ptStoreRetentionHours is session_store_guard.retention_hours():
 // TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS clamped to 1..720, 48 when it is not
 // a whole number of ASCII digits.
 func ptStoreRetentionHours() int64 {
-	raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS"))
+	raw := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS"))
 	if !ptStoreRetentionRe().MatchString(raw) {
 		return ptStoreRetentionDefault
 	}
@@ -76,7 +79,7 @@ func ptCleanupOldStores(snap, skipSID string, stop time.Time) int {
 
 // ptPruneOldStores is prune_old_stores(dir, cutoff).
 func ptPruneOldStores(dir, skipSID string, now, cutoff, stop time.Time) int {
-	if !pgIsRealDir(dir) {
+	if !platform.PgIsRealDir(dir) {
 		return 0
 	}
 	d, err := os.Open(dir)
@@ -157,7 +160,7 @@ func ptSpoolPrunable(spool string, cutoff, hard time.Time) bool {
 	if err != nil {
 		return false
 	}
-	if !pgIsRealDir(spool) {
+	if !platform.PgIsRealDir(spool) {
 		return true
 	}
 	if !st.ModTime().Before(cutoff) {
@@ -314,7 +317,7 @@ func ptStoreRemovePlain(path string) {
 // or one still being written) stays, and so does the folder holding it. A
 // link or junction is never entered.
 func ptStoreRemoveSpool(spool string, cutoff time.Time) {
-	if !pgIsRealDir(spool) {
+	if !platform.PgIsRealDir(spool) {
 		return
 	}
 	d, err := os.Open(spool)

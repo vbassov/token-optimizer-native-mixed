@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -26,7 +28,7 @@ var prrNonCodeCap = map[string]int{"outline": 800, "key_tree": 800, "section_lis
 // redacted before the cut.
 func prrCut(rendered, kind string) string {
 	cap := prrNonCodeCap[kind]
-	if runeLen(rendered) > cap {
+	if pyx.RuneLen(rendered) > cap {
 		return rdCutText(rendered, cap-3, "...")
 	}
 	return rendered
@@ -56,10 +58,10 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 	switch suffix {
 	case ".md":
 		var headings []string
-		for _, line := range splitLines(source) {
-			stripped := stripSpace(line)
+		for _, line := range pyx.SplitLines(source) {
+			stripped := pyx.StripSpace(line)
 			if strings.HasPrefix(stripped, "#") {
-				title := stripSpace(strings.TrimLeft(stripped, "#"))
+				title := pyx.StripSpace(strings.TrimLeft(stripped, "#"))
 				level := len(stripped) - len(strings.TrimLeft(stripped, "#"))
 				if level >= 1 && level <= 4 && title != "" {
 					headings = append(headings, strings.Repeat("  ", level-1)+rdCutText(title, prrMaxMDHeadingChars, ""))
@@ -82,7 +84,7 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 			return fb("too_large_to_parse", 0.10)
 		}
 		// JSON this port cannot judge exactly takes the same plain digest.
-		data, err := jsonLoads(source)
+		data, err := pyx.JsonLoads(source)
 		if err != nil {
 			return fb("parse_error", 0.10)
 		}
@@ -98,11 +100,11 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 		rendered := "JSON structure for " + name + ":\n" + strings.Join(keys, "\n")
 		return prrOkResult(filePath, "key_tree", prrCut(rendered, "key_tree"), 0.92, lineCount, tokensEst, sizeBytes), true
 	case ".yaml", ".yml":
-		lines := splitLines(source)
+		lines := pyx.SplitLines(source)
 		indentUnit := 2
 		for _, ln := range lines {
 			if strings.HasPrefix(ln, " ") {
-				if spaces := runeLen(ln) - runeLen(stripSpaceLeft(ln)); spaces > 0 {
+				if spaces := pyx.RuneLen(ln) - pyx.RuneLen(pyx.StripSpaceLeft(ln)); spaces > 0 {
 					indentUnit = spaces
 					break
 				}
@@ -111,13 +113,13 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 		var keys []string
 		for _, line := range lines {
 			stripped := prrPyRstrip(line)
-			if stripped == "" || strings.HasPrefix(stripSpaceLeft(stripped), "#") {
+			if stripped == "" || strings.HasPrefix(pyx.StripSpaceLeft(stripped), "#") {
 				continue
 			}
-			indent := runeLen(line) - runeLen(stripSpaceLeft(line))
+			indent := pyx.RuneLen(line) - pyx.RuneLen(pyx.StripSpaceLeft(line))
 			depth := indent / max(indentUnit, 1)
 			if depth <= 2 && strings.Contains(stripped, ":") {
-				keyPart := strings.TrimLeft(stripSpace(strings.SplitN(stripped, ":", 2)[0]), "- ")
+				keyPart := strings.TrimLeft(pyx.StripSpace(strings.SplitN(stripped, ":", 2)[0]), "- ")
 				if keyPart != "" && !strings.HasPrefix(keyPart, "#") {
 					keys = append(keys, strings.Repeat("  ", depth)+keyPart)
 				}
@@ -133,13 +135,13 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 		return prrOkResult(filePath, "key_tree", prrCut(rendered, "key_tree"), 0.85, lineCount, tokensEst, sizeBytes), true
 	case ".toml":
 		var sections, topKeys []string
-		for _, line := range splitLines(source) {
-			stripped := stripSpace(line)
+		for _, line := range pyx.SplitLines(source) {
+			stripped := pyx.StripSpace(line)
 			switch {
 			case strings.HasPrefix(stripped, "[") && strings.HasSuffix(stripped, "]"):
 				sections = append(sections, stripped)
 			case strings.Contains(stripped, "=") && !strings.HasPrefix(stripped, "#"):
-				key := stripSpace(strings.SplitN(stripped, "=", 2)[0])
+				key := pyx.StripSpace(strings.SplitN(stripped, "=", 2)[0])
 				if key != "" && len(topKeys) < 15 {
 					topKeys = append(topKeys, key)
 				}
@@ -173,12 +175,12 @@ func prrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 // does not build.
 func prrJSONHint(v any) (string, bool) {
 	switch x := v.(type) {
-	case jsonObj:
+	case pyx.JsonObj:
 		return "object(" + strconv.Itoa(len(x)) + " keys)", true
 	case []any:
 		return "array(" + strconv.Itoa(len(x)) + ")", true
 	case string:
-		if n := runeLen(x); n > 40 {
+		if n := pyx.RuneLen(x); n > 40 {
 			return "string(" + strconv.Itoa(n) + "ch)", true
 		}
 		return `"` + x + `"`, true
@@ -188,12 +190,12 @@ func prrJSONHint(v any) (string, bool) {
 		}
 		return "false", true
 	case json.Number:
-		if pyNumberIsInt(x) {
-			return pyIntRepr(x), true
+		if pyx.NumberIsInt(x) {
+			return pyx.IntRepr(x), true
 		}
-		return pyFloatStr(pyFloatOf(x)), true
+		return pyx.FloatStr(pyx.FloatOf(x)), true
 	case float64:
-		return pyFloatStr(x), true // NaN, Infinity
+		return pyx.FloatStr(x), true // NaN, Infinity
 	case nil:
 		return "null", true
 	}
@@ -207,18 +209,18 @@ func prrJSONKeys(data any, depth, maxDepth, maxKeys int) ([]string, bool) {
 		return result, true
 	}
 	switch x := data.(type) {
-	case jsonObj:
+	case pyx.JsonObj:
 		n := maxKeys - len(result)
 		if n < 0 {
 			return nil, false // a negative slice: not reachable, not followed
 		}
 		for _, kv := range x[:min(n, len(x))] {
-			hint, ok := prrJSONHint(kv.v)
+			hint, ok := prrJSONHint(kv.V)
 			if !ok {
 				return nil, false
 			}
-			result = append(result, strings.Repeat("  ", depth)+kv.k+": "+hint)
-			if sub, isObj := kv.v.(jsonObj); isObj && depth < maxDepth {
+			result = append(result, strings.Repeat("  ", depth)+kv.K+": "+hint)
+			if sub, isObj := kv.V.(pyx.JsonObj); isObj && depth < maxDepth {
 				inner, ok := prrJSONKeys(sub, depth+1, maxDepth, maxKeys-len(result))
 				if !ok {
 					return nil, false

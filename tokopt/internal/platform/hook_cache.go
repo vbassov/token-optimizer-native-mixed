@@ -1,6 +1,6 @@
-package main
+package platform
 
-// hook_cache.go: a stat-keyed cache of the sourceDigest a release copy is
+// hook_cache.go: a stat-keyed cache of the SourceDigest a release copy is
 // matched against on every hook call. An entry is used only when every hashed
 // file's name, size and modification time match what was hashed; anything else
 // recomputes. Files modified in the last two seconds are never cached (a
@@ -35,7 +35,7 @@ var (
 )
 
 func hookCachePath() (string, bool) {
-	dir, ok := hookStateDir()
+	dir, ok := HookStateDir()
 	if !ok {
 		return "", false
 	}
@@ -68,8 +68,8 @@ func hookCacheLoad() *hookHashCache {
 	return c
 }
 
-// hookCacheSave writes the cache back when an entry changed (best effort).
-func hookCacheSave() {
+// HookCacheSave writes the cache back when an entry changed (best effort).
+func HookCacheSave() {
 	hookCacheMu.Lock()
 	defer hookCacheMu.Unlock()
 	if !hookCacheDirty || hookCacheData == nil {
@@ -84,16 +84,16 @@ func hookCacheSave() {
 	if err != nil || os.MkdirAll(filepath.Dir(p), 0o700) != nil {
 		return
 	}
-	_ = writeFileAtomic(p, data, 0o600)
+	_ = WriteFileAtomic(p, data, 0o600)
 }
 
 func hookCacheable(st os.FileInfo) bool {
 	return time.Since(st.ModTime()) > 2*time.Second
 }
 
-// cachedSourceDigest is sourceDigest(dir) through the cache: the fingerprint
+// CachedSourceDigest is SourceDigest(dir) through the cache: the fingerprint
 // is every hashed file's name, size and modification time.
-func cachedSourceDigest(dir string) (string, bool) {
+func CachedSourceDigest(dir string) (string, bool) {
 	names, ok := sourceDigestInputs(dir)
 	if !ok {
 		return "", false
@@ -103,7 +103,7 @@ func cachedSourceDigest(dir string) (string, bool) {
 	for _, n := range names {
 		st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(n)))
 		if err != nil {
-			return sourceDigest(dir)
+			return SourceDigest(dir)
 		}
 		cacheable = cacheable && hookCacheable(st)
 		h.Write([]byte(n + "\x00" + strconv.FormatInt(st.Size(), 10) + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10) + "\x00"))
@@ -117,7 +117,7 @@ func cachedSourceDigest(dir string) (string, bool) {
 	if hit && e.Fingerprint == fp {
 		return e.Digest, true
 	}
-	d, ok := sourceDigest(dir)
+	d, ok := SourceDigest(dir)
 	if ok && cacheable {
 		hookCacheMu.Lock()
 		c.Digests[key] = hookCachedDigest{Fingerprint: fp, Digest: d}

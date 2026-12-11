@@ -21,9 +21,12 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-var rpLabelRe = lazyRe(`^[a-zA-Z0-9_-]+$`)
+var rpLabelRe = pyx.LazyRe(`^[a-zA-Z0-9_-]+$`)
 
 func runKeepwarmArm(args []string) int {
 	_, exit := rpGlobalArgs(args)
@@ -38,20 +41,20 @@ func runReport(args []string) int {
 		sc := rpSSCtx()
 		m := newSSStructM(sc)
 		if m == nil {
-			ptQFail("measure_components: no cwd")
+			pyx.PtQFail("measure_components: no cwd")
 		}
-		var comps jsonObj
+		var comps pyx.JsonObj
 		var baselines []any
 		if ssStructCatch(func() {
 			comps = m.measure()
 			baselines = ssStructSessionBaselines(m, 10)
 		}) {
-			ptQFail("measure_components raised")
+			pyx.PtQFail("measure_components raised")
 		}
 		totals := ssStructTotals(comps)
 		calibration := ssStructCalibration(totals, baselines)
-		snap := jsonObj{{"label", "current"}, {"timestamp", ptPyNowISO(time.Now())}, {"components", comps},
-			{"session_baselines", baselines}, {"totals", totals}, {"calibration", calibration}}
+		snap := pyx.JsonObj{{K: "label", V: "current"}, {K: "timestamp", V: pyx.PtPyNowISO(time.Now())}, {K: "components", V: comps},
+			{K: "session_baselines", V: baselines}, {K: "totals", V: totals}, {K: "calibration", V: calibration}}
 		rpForwardSS(o, sc)
 		o.P("\n" + strings.Repeat("=", 55))
 		o.P("  TOKEN OVERHEAD REPORT")
@@ -60,7 +63,7 @@ func runReport(args []string) int {
 		if len(baselines) > 0 {
 			o.P("\n  --- Recent Session Baselines (from JSONL logs) ---")
 			for _, b := range baselines {
-				dt := runeHead(rpStr(rpIdx(b, "date")), 16)
+				dt := pyx.RuneHead(rpStr(rpIdx(b, "date")), 16)
 				o.P("    " + dt + "  " + rpF(rpIdx(b, "baseline_tokens"), ">7,") + " tokens")
 			}
 		}
@@ -72,12 +75,12 @@ func runReport(args []string) int {
 func runSnapshot(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		if len(args) < 1 {
-			o.out.WriteString(mcCmdText(ptPluginRoot, rpUsageText)) // cli.main's final else
+			o.out.WriteString(mcCmdText(platform.PtPluginRoot, rpUsageText)) // cli.main's final else
 			return 0
 		}
 		label := args[0]
 		if strings.HasSuffix(label, "\n") && rpLabelRe().MatchString(label[:len(label)-1]) {
-			ptQFail("label with a trailing newline") // Python's "$" accepts it
+			pyx.PtQFail("label with a trailing newline") // Python's "$" accepts it
 		}
 		if !rpLabelRe().MatchString(label) {
 			o.P("[Error] Snapshot label must contain only letters, numbers, hyphens, underscores.")
@@ -85,14 +88,14 @@ func runSnapshot(args []string) int {
 		}
 		sc := rpSSCtx()
 		if err := os.MkdirAll(sc.snap, 0o777); err != nil {
-			ptQFail("snapshot directory cannot be created")
+			pyx.PtQFail("snapshot directory cannot be created")
 		}
 		if st, err := os.Stat(sc.snap); err != nil || !st.IsDir() || os.Chmod(sc.snap, 0o700) != nil {
-			ptQFail("snapshot directory cannot be created")
+			pyx.PtQFail("snapshot directory cannot be created")
 		}
-		var snap jsonObj
+		var snap pyx.JsonObj
 		if ssStructCatch(func() { snap = ssStructBuildSnapshot(sc, label) }) {
-			ptQFail("_build_snapshot raised")
+			pyx.PtQFail("_build_snapshot raised")
 		}
 		rpForwardSS(o, sc)
 		path := filepath.Join(sc.snap, "snapshot_"+label+".json")
@@ -106,7 +109,7 @@ func runSnapshot(args []string) int {
 		// The write comes last: everything above can still hand off.
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 		if err != nil {
-			ptQFail("snapshot file cannot be opened") // Python: a traceback
+			pyx.PtQFail("snapshot file cannot be opened") // Python: a traceback
 		}
 		_, werr := f.WriteString(body)
 		if cerr := f.Close(); werr == nil {
@@ -114,7 +117,7 @@ func runSnapshot(args []string) int {
 		}
 		if werr != nil {
 			o.out.Reset() // the file is half written; Python would raise mid-write
-			ptQFail("snapshot write failed")
+			pyx.PtQFail("snapshot write failed")
 		}
 		return 0
 	})
@@ -136,46 +139,46 @@ func rpFmtContextWindow(size int64) string {
 }
 
 // rpSnapshotSummary is audit.print_snapshot_summary(snapshot) off Cowork.
-func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
+func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 	c := rpIdx(snapshot, "components")
 	t := rpIdx(snapshot, "totals")
 	o.P("\n" + strings.Repeat("=", 55))
-	o.P("  Snapshot: " + rpStr(rpIdx(snapshot, "label")) + " (" + runeHead(rpStr(rpIdx(snapshot, "timestamp")), 16) + ")")
+	o.P("  Snapshot: " + rpStr(rpIdx(snapshot, "label")) + " (" + pyx.RuneHead(rpStr(rpIdx(snapshot, "timestamp")), 16) + ")")
 	o.P(strings.Repeat("=", 55))
 
-	comps, ok := c.(jsonObj)
+	comps, ok := c.(pyx.JsonObj)
 	if !ok {
-		ptQFail("components that are not a dict")
+		pyx.PtQFail("components that are not a dict")
 	}
-	instructionTotal := pyI(0)
+	instructionTotal := pyx.I(0)
 	for _, kv := range comps {
-		if !strings.HasPrefix(kv.k, "claude_md") {
+		if !strings.HasPrefix(kv.K, "claude_md") {
 			continue
 		}
-		tokens := rpGet(kv.v, "tokens", int64(0))
-		if pyGT(rpNum(tokens), pyI(0)) {
-			instructionTotal = pyAddN(instructionTotal, rpNum(tokens))
-			lines := rpGet(kv.v, "lines", int64(0))
-			o.P("  " + rpF(kv.k, "<35s") + " " + rpF(tokens, ">6,") + " tokens  [" + rpStr(lines) + " lines]")
+		tokens := rpGet(kv.V, "tokens", int64(0))
+		if pyx.GT(rpNum(tokens), pyx.I(0)) {
+			instructionTotal = pyx.AddN(instructionTotal, rpNum(tokens))
+			lines := rpGet(kv.V, "lines", int64(0))
+			o.P("  " + rpF(kv.K, "<35s") + " " + rpF(tokens, ">6,") + " tokens  [" + rpStr(lines) + " lines]")
 		}
 	}
-	if !instructionTotal.truthy() {
+	if !instructionTotal.Truthy() {
 		o.P("  " + rpF("CLAUDE.md", "<35s") + "     0 tokens  [not found]")
 	}
 
-	if mem, has := jsonObjGet(comps, "memory_md"); has {
+	if mem, has := pyx.JsonObjGet(comps, "memory_md"); has {
 		unit := rpStr(rpGet(mem, "lines", int64(0))) + " lines"
 		o.P("  " + rpF("MEMORY.md", "<35s") + " " + rpF(rpGet(mem, "tokens", int64(0)), ">6,") + " tokens  [" + unit + "]")
 	}
 
-	s := rpGet(comps, "skills", jsonObj{})
+	s := rpGet(comps, "skills", pyx.JsonObj{})
 	o.P("  " + rpF("Skills (frontmatter)", "<35s") + " " + rpF(rpGet(s, "tokens", int64(0)), ">6,") +
 		" tokens  [" + rpStr(rpGet(s, "count", int64(0))) + " skills]")
-	ps := rpGet(comps, "plugin_skills", jsonObj{})
-	if pyGT(rpNum(rpGet(ps, "count", int64(0))), pyI(0)) {
+	ps := rpGet(comps, "plugin_skills", pyx.JsonObj{})
+	if pyx.GT(rpNum(rpGet(ps, "count", int64(0))), pyx.I(0)) {
 		disabled := rpGet(ps, "disabled_plugins", []any{})
 		suffix := ""
-		if ptQTruthy(disabled) {
+		if pyx.PtQTruthy(disabled) {
 			suffix = ", " + rpStr(int64(rpLen(disabled))) + " disabled"
 		}
 		var plugins []string
@@ -183,8 +186,8 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 			switch x := p.(type) {
 			case string:
 				plugins = append(plugins, x)
-			case jsonObj:
-				if name := rpGet(x, "name", nil); ptQTruthy(name) {
+			case pyx.JsonObj:
+				if name := rpGet(x, "name", nil); pyx.PtQTruthy(name) {
 					plugins = append(plugins, rpStr(name))
 				}
 			}
@@ -193,11 +196,11 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 		head := "    " + rpF("+ Plugin skills", "<33s") + " " + rpF(rpGet(ps, "tokens", int64(0)), ">6,") + " tokens  ["
 		count := rpStr(rpGet(ps, "count", int64(0)))
 		if len(perPlugin) > 0 {
-			items := append(jsonObj{}, perPlugin...)
-			sort.SliceStable(items, func(i, j int) bool { return items[i].k < items[j].k })
+			items := append(pyx.JsonObj{}, perPlugin...)
+			sort.SliceStable(items, func(i, j int) bool { return items[i].K < items[j].K })
 			parts := make([]string, len(items))
 			for i, kv := range items {
-				parts[i] = rpStr(kv.v) + " " + kv.k
+				parts[i] = rpStr(kv.V) + " " + kv.K
 			}
 			o.P(head + count + ": " + strings.Join(parts, ", ") + suffix + "]")
 		} else {
@@ -207,20 +210,20 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 			}
 			o.P(head + count + " from " + label + suffix + "]")
 		}
-		if dupes := rpGet(ps, "duplicate_skills", jsonObj{}); ptQTruthy(dupes) {
-			n := pyI(0)
+		if dupes := rpGet(ps, "duplicate_skills", pyx.JsonObj{}); pyx.PtQTruthy(dupes) {
+			n := pyx.I(0)
 			for _, kv := range rpDict(dupes) {
-				n = pyAddN(n, pyI(int64(rpLen(kv.v)-1)))
+				n = pyx.AddN(n, pyx.I(int64(rpLen(kv.V)-1)))
 			}
-			o.P("    " + rpF("  ⚠ Duplicate skills", "<33s") + "          [" + n.str() + " extra copies from worktrees/stale installs]")
+			o.P("    " + rpF("  ⚠ Duplicate skills", "<33s") + "          [" + n.Str() + " extra copies from worktrees/stale installs]")
 		}
-		if sus := rpGet(ps, "suspicious_paths", []any{}); ptQTruthy(sus) {
+		if sus := rpGet(ps, "suspicious_paths", []any{}); pyx.PtQTruthy(sus) {
 			seen := map[string]bool{}
 			var reasons []string
 			for _, x := range rpListAny(sus) {
 				r, isStr := rpIdx(x, "reason").(string)
 				if !isStr {
-					ptQFail("suspicious path reason that is not a str")
+					pyx.PtQFail("suspicious path reason that is not a str")
 				}
 				if !seen[r] {
 					seen[r] = true
@@ -234,16 +237,16 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 		}
 	}
 
-	cmd := rpGet(comps, "commands", jsonObj{})
+	cmd := rpGet(comps, "commands", pyx.JsonObj{})
 	o.P("  " + rpF("Commands (frontmatter)", "<35s") + " " + rpF(rpGet(cmd, "tokens", int64(0)), ">6,") +
 		" tokens  [" + rpStr(rpGet(cmd, "count", int64(0))) + " commands]")
-	pc := rpGet(comps, "plugin_commands", jsonObj{})
-	if pyGT(rpNum(rpGet(pc, "count", int64(0))), pyI(0)) {
+	pc := rpGet(comps, "plugin_commands", pyx.JsonObj{})
+	if pyx.GT(rpNum(rpGet(pc, "count", int64(0))), pyx.I(0)) {
 		o.P("    " + rpF("+ Plugin commands", "<33s") + " " + rpF(rpGet(pc, "tokens", int64(0)), ">6,") +
 			" tokens  [" + rpStr(rpGet(pc, "count", int64(0))) + " from plugins]")
 	}
 
-	mcp := rpGet(comps, "mcp_tools", jsonObj{})
+	mcp := rpGet(comps, "mcp_tools", pyx.JsonObj{})
 	srvCount := rpGet(mcp, "server_count", int64(0))
 	mcpLabel := "MCP tools (" + rpStr(rpGet(mcp, "loading_mode", "deferred")) + ", tool surface)"
 	disabledSuffix, pendingSuffix := "", ""
@@ -259,26 +262,26 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 	if rpEq(rpGet(rpDict(rpGet(mcp, "account_connectors", nil)), "status", nil), "NOT MEASURED") {
 		o.P("    " + rpF("+ Account connectors", "<33s") + " " + rpF("NOT MEASURED", ">12s") + "  [server-side at claude.ai, no local config]")
 	}
-	if rpEq(rpGet(rpDict(rpGet(mcp, "server_instructions", nil)), "status", nil), "NOT MEASURED") && pyGT(rpNum(srvCount), pyI(0)) {
+	if rpEq(rpGet(rpDict(rpGet(mcp, "server_instructions", nil)), "status", nil), "NOT MEASURED") && pyx.GT(rpNum(srvCount), pyx.I(0)) {
 		o.P("    " + rpF("+ Server instructions", "<33s") + " " + rpF("NOT MEASURED", ">12s") + "  [runtime-provided, capped 2 KB each, no local copy]")
 	}
 
-	rules := rpGet(comps, "rules", jsonObj{})
-	if pyGT(rpNum(rpGet(rules, "count", int64(0))), pyI(0)) {
+	rules := rpGet(comps, "rules", pyx.JsonObj{})
+	if pyx.GT(rpNum(rpGet(rules, "count", int64(0))), pyx.I(0)) {
 		o.P("  " + rpF("Rules (.claude/rules/)", "<35s") + " " + rpF(rpGet(rules, "tokens", int64(0)), ">6,") + " tokens  [" +
 			rpStr(rpGet(rules, "count", int64(0))) + " files, " + rpStr(rpGet(rules, "always_loaded", int64(0))) + " always-loaded]")
 	}
-	imports := rpGet(comps, "imports", jsonObj{})
-	if pyGT(rpNum(rpGet(imports, "count", int64(0))), pyI(0)) {
+	imports := rpGet(comps, "imports", pyx.JsonObj{})
+	if pyx.GT(rpNum(rpGet(imports, "count", int64(0))), pyx.I(0)) {
 		o.P("  " + rpF("@imports in CLAUDE.md", "<35s") + " " + rpF(rpGet(imports, "tokens", int64(0)), ">6,") + " tokens  [" +
 			rpStr(rpGet(imports, "count", int64(0))) + " imports]")
 	}
-	cl := rpGet(comps, "claude_local_md", jsonObj{})
-	if ptQTruthy(rpGet(cl, "exists", nil)) {
+	cl := rpGet(comps, "claude_local_md", pyx.JsonObj{})
+	if pyx.PtQTruthy(rpGet(cl, "exists", nil)) {
 		o.P("  " + rpF("CLAUDE.local.md", "<35s") + " " + rpF(rpGet(cl, "tokens", int64(0)), ">6,") + " tokens  [" +
 			rpStr(rpGet(cl, "lines", int64(0))) + " lines]")
 	}
-	core := rpGet(comps, "core_system", jsonObj{})
+	core := rpGet(comps, "core_system", pyx.JsonObj{})
 	o.P("  " + rpF("Core system (fixed)", "<35s") + " " + rpF(rpGet(core, "tokens", int64(0)), ">6,") + " tokens")
 
 	o.P("  " + strings.Repeat("=", 53))
@@ -287,22 +290,22 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 	window, _ := detectContextWindow(e)
 	var pct any = int64(0)
 	if window != 0 {
-		pct = pyMulN(pyDivN(rpNum(est), pyI(window)), pyI(100)).value()
+		pct = pyx.MulN(pyx.DivN(rpNum(est), pyx.I(window)), pyx.I(100)).Value()
 	}
 	o.P("  " + rpF("Context used before typing", "<35s") + " " + rpF(pct, ">5.1f") + "% of " + rpFmtContextWindow(window) + " window")
 
 	if baselines := rpListAny(rpGet(snapshot, "session_baselines", []any{})); len(baselines) > 0 {
-		sum := make([]pyNum, len(baselines))
+		sum := make([]pyx.Num, len(baselines))
 		for i, b := range baselines {
 			sum[i] = rpNum(rpIdx(b, "baseline_tokens"))
 		}
-		avg := pyDivN(pySumN(sum...), pyI(int64(len(baselines))))
-		o.P("\n  Real session baseline (avg of " + rpStr(int64(len(baselines))) + "): " + rpF(avg.value(), ",.0f") + " tokens")
+		avg := pyx.DivN(pyx.SumN(sum...), pyx.I(int64(len(baselines))))
+		o.P("\n  Real session baseline (avg of " + rpStr(int64(len(baselines))) + "): " + rpF(avg.Value(), ",.0f") + " tokens")
 		o.P("  (includes system reminders, conversation history, etc.)")
 	}
 
-	exclusion := rpGet(comps, "file_exclusion", jsonObj{})
-	hooks := rpGet(comps, "hooks", jsonObj{})
+	exclusion := rpGet(comps, "file_exclusion", pyx.JsonObj{})
+	hooks := rpGet(comps, "hooks", pyx.JsonObj{})
 	g := rpLen(rpGet(exclusion, "global_deny_rules", []any{}))
 	p := rpLen(rpGet(exclusion, "project_deny_rules", []any{}))
 	excl := "NONE"
@@ -318,7 +321,7 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 	}
 	o.P("\n  File exclusion rules: " + excl)
 	hookNames := "NONE"
-	if ptQTruthy(rpGet(hooks, "configured", nil)) {
+	if pyx.PtQTruthy(rpGet(hooks, "configured", nil)) {
 		hookNames = rpJoinStr(rpGet(hooks, "names", []any{}), ", ")
 	}
 	o.P("  Hooks: " + hookNames)
@@ -326,22 +329,22 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 		o.P("    WARNING: " + rpStr(hw))
 	}
 
-	if found := rpGet(rpGet(comps, "settings_env", jsonObj{}), "found", jsonObj{}); ptQTruthy(found) {
+	if found := rpGet(rpGet(comps, "settings_env", pyx.JsonObj{}), "found", pyx.JsonObj{}); pyx.PtQTruthy(found) {
 		var parts []string
 		for _, kv := range rpDict(found) {
-			parts = append(parts, kv.k+"="+rpStr(kv.v))
+			parts = append(parts, kv.K+"="+rpStr(kv.V))
 		}
 		o.P("  Settings env vars: " + strings.Join(parts, ", "))
 	}
-	if ptQTruthy(rpGet(rpGet(comps, "settings_local", jsonObj{}), "exists", nil)) {
+	if pyx.PtQTruthy(rpGet(rpGet(comps, "settings_local", pyx.JsonObj{}), "exists", nil)) {
 		o.P("  settings.local.json: Found")
 	}
 
-	verbose := rpListAny(rpGet(rpGet(comps, "skill_frontmatter_quality", jsonObj{}), "verbose_skills", []any{}))
+	verbose := rpListAny(rpGet(rpGet(comps, "skill_frontmatter_quality", pyx.JsonObj{}), "verbose_skills", []any{}))
 	var truncated, long []string
 	for _, sk := range verbose {
 		name := colStripANSI(rpStr(rpIdx(sk, "name")))
-		if ptQTruthy(rpGet(sk, "truncated", nil)) {
+		if pyx.PtQTruthy(rpGet(sk, "truncated", nil)) {
 			truncated = append(truncated, name)
 		} else {
 			long = append(long, name)
@@ -365,8 +368,8 @@ func rpSnapshotSummary(o *rpOut, e *ptQEnv, snapshot jsonObj) {
 		o.P("  Verbose skill descriptions (>200 chars): " + rpStr(int64(len(long))) + " (" + more(long) + ")")
 	}
 
-	cal := rpGet(snapshot, "calibration", jsonObj{})
-	if ptQTruthy(rpGet(cal, "significant", nil)) {
+	cal := rpGet(snapshot, "calibration", pyx.JsonObj{})
+	if pyx.PtQTruthy(rpGet(cal, "significant", nil)) {
 		o.P("\n  Calibration gap: estimated " + rpF(rpIdx(t, "estimated_total"), ",") + " vs real " +
 			rpF(rpIdx(cal, "avg_real_baseline"), ",") + " (" + rpF(rpIdx(cal, "gap_pct"), "+.0f") + "%)")
 		o.P("  (Based on " + rpStr(rpIdx(cal, "sessions_sampled")) + " recent sessions. Gap likely from unmeasured system overhead.)")
@@ -381,9 +384,9 @@ func rpListAny(v any) []any {
 	case []string:
 		return rpList(x)
 	case nil:
-		ptQFail("iteration over None")
+		pyx.PtQFail("iteration over None")
 	}
-	ptQFail("iteration over a value that is not a list")
+	pyx.PtQFail("iteration over a value that is not a list")
 	return nil
 }
 
@@ -394,7 +397,7 @@ func rpJoinStr(v any, sep string) string {
 	for i, x := range items {
 		s, ok := x.(string)
 		if !ok {
-			ptQFail("join of a non-str")
+			pyx.PtQFail("join of a non-str")
 		}
 		parts[i] = s
 	}
@@ -409,14 +412,14 @@ func rpEq(v any, s string) bool {
 
 // ---- compare ---------------------------------------------------------------------------------
 
-var rpNaiveISORe = lazyRe(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{6})?$`)
+var rpNaiveISORe = pyx.LazyRe(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{6})?$`)
 
 func runCompare(args []string) int {
 	return rpMain(args, func(o *rpOut, _ []string) int {
 		e := rpQEnv()
-		snap, ok := ptSnapshotDir()
+		snap, ok := platform.PtSnapshotDir()
 		if !ok {
-			ptQFail("snapshot dir")
+			pyx.PtQFail("snapshot dir")
 		}
 		beforePath := filepath.Join(snap, "snapshot_before.json")
 		afterPath := filepath.Join(snap, "snapshot_after.json")
@@ -428,52 +431,52 @@ func runCompare(args []string) int {
 			o.P(mtMeasureHint("\n[Error] No 'after' snapshot found. Run: python3 measure.py snapshot after"))
 			return 0
 		}
-		load := func(path string) jsonObj {
-			f := ptQReadJSON(path, false)
-			if f.state != jsonFileOK {
-				ptQFail("snapshot file that does not load") // the exception text is Python's
+		load := func(path string) pyx.JsonObj {
+			f := platform.PtQReadJSON(path, false)
+			if f.State != platform.JsonFileOK {
+				pyx.PtQFail("snapshot file that does not load") // the exception text is Python's
 			}
-			d, ok := f.v.(jsonObj)
+			d, ok := f.V.(pyx.JsonObj)
 			if !ok {
-				ptQFail("snapshot that is not a dict")
+				pyx.PtQFail("snapshot that is not a dict")
 			}
 			return d
 		}
 		before, after := load(beforePath), load(afterPath)
 
-		if ts, has := jsonObjGet(before, "timestamp"); has {
+		if ts, has := pyx.JsonObjGet(before, "timestamp"); has {
 			s, isStr := ts.(string)
 			if !isStr {
-				ptQFail("snapshot timestamp that is not a str")
+				pyx.PtQFail("snapshot timestamp that is not a str")
 			}
 			m := rpNaiveISORe().FindStringSubmatch(s)
 			if m == nil {
-				ptQFail("snapshot timestamp this port does not parse")
+				pyx.PtQFail("snapshot timestamp this port does not parse")
 			}
 			at, err := time.Parse("2006-01-02T15:04:05.999999", s)
 			if err != nil {
-				ptQFail("snapshot timestamp this port does not parse")
+				pyx.PtQFail("snapshot timestamp this port does not parse")
 			}
 			now := time.Now()
 			wall := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), now.Minute(), now.Second(),
 				now.Nanosecond()/1000*1000, time.UTC)
 			age := wall.Sub(at).Seconds()
 			if age > 86400 {
-				o.P("\n  [Warning] 'before' snapshot is " + rpStr(pyTruncInt(age/86400)) + "d old. Consider re-taking it.")
+				o.P("\n  [Warning] 'before' snapshot is " + rpStr(pyx.TruncInt(age/86400)) + "d old. Consider re-taking it.")
 			}
 		}
 		bc := rpIdx(before, "components")
 		ac := rpIdx(after, "components")
-		if _, ok := bc.(jsonObj); !ok {
-			ptQFail("components that are not a dict")
+		if _, ok := bc.(pyx.JsonObj); !ok {
+			pyx.PtQFail("components that are not a dict")
 		}
-		if _, ok := ac.(jsonObj); !ok {
-			ptQFail("components that are not a dict")
+		if _, ok := ac.(pyx.JsonObj); !ok {
+			pyx.PtQFail("components that are not a dict")
 		}
 		o.P("\n" + strings.Repeat("=", 65))
 		o.P("  TOKEN OPTIMIZER - BEFORE vs AFTER")
-		o.P("  Before: " + runeHead(rpStrIdx(before, "timestamp"), 16))
-		o.P("  After:  " + runeHead(rpStrIdx(after, "timestamp"), 16))
+		o.P("  Before: " + pyx.RuneHead(rpStrIdx(before, "timestamp"), 16))
+		o.P("  After:  " + pyx.RuneHead(rpStrIdx(after, "timestamp"), 16))
 		o.P(strings.Repeat("=", 65))
 		o.P("\n  " + rpF("Component", "<25s") + " " + rpF("Before", ">8s") + " " + rpF("After", ">8s") + " " +
 			rpF("Saved", ">8s") + " " + rpF("%", ">6s"))
@@ -481,69 +484,69 @@ func runCompare(args []string) int {
 
 		type row struct {
 			name   string
-			bv, av pyNum
+			bv, av pyx.Num
 		}
-		tok := func(comps any, key string) pyNum {
-			return rpNum(rpGet(rpGet(comps, key, jsonObj{}), "tokens", int64(0)))
+		tok := func(comps any, key string) pyx.Num {
+			return rpNum(rpGet(rpGet(comps, key, pyx.JsonObj{}), "tokens", int64(0)))
 		}
-		claude := func(comps any) pyNum {
-			var items []pyNum
-			for _, kv := range comps.(jsonObj) {
-				if strings.HasPrefix(kv.k, "claude_md") {
-					items = append(items, rpNum(rpGet(kv.v, "tokens", int64(0))))
+		claude := func(comps any) pyx.Num {
+			var items []pyx.Num
+			for _, kv := range comps.(pyx.JsonObj) {
+				if strings.HasPrefix(kv.K, "claude_md") {
+					items = append(items, rpNum(rpGet(kv.V, "tokens", int64(0))))
 				}
 			}
-			return pySumN(items...)
+			return pyx.SumN(items...)
 		}
 		memRow := "MEMORY.md"
-		if ptQTruthy(rpGet(rpGet(bc, "memory_md", jsonObj{}), "truncated", nil)) ||
-			ptQTruthy(rpGet(rpGet(ac, "memory_md", jsonObj{}), "truncated", nil)) {
+		if pyx.PtQTruthy(rpGet(rpGet(bc, "memory_md", pyx.JsonObj{}), "truncated", nil)) ||
+			pyx.PtQTruthy(rpGet(rpGet(ac, "memory_md", pyx.JsonObj{}), "truncated", nil)) {
 			memRow = "MEMORY.md (partial)"
 		}
-		mcpTok := func(comps any) pyNum {
-			return rpNum(rpGet(rpGet(comps, "mcp_tools", rpGet(comps, "mcp_servers", jsonObj{})), "tokens", int64(0)))
+		mcpTok := func(comps any) pyx.Num {
+			return rpNum(rpGet(rpGet(comps, "mcp_tools", rpGet(comps, "mcp_servers", pyx.JsonObj{})), "tokens", int64(0)))
 		}
 		rows := []row{
 			{"CLAUDE.md (all)", claude(bc), claude(ac)},
 			{memRow, tok(bc, "memory_md"), tok(ac, "memory_md")},
-			{"Skills", pyAddN(tok(bc, "skills"), tok(bc, "plugin_skills")), pyAddN(tok(ac, "skills"), tok(ac, "plugin_skills"))},
-			{"Commands", pyAddN(tok(bc, "commands"), tok(bc, "plugin_commands")), pyAddN(tok(ac, "commands"), tok(ac, "plugin_commands"))},
+			{"Skills", pyx.AddN(tok(bc, "skills"), tok(bc, "plugin_skills")), pyx.AddN(tok(ac, "skills"), tok(ac, "plugin_skills"))},
+			{"Commands", pyx.AddN(tok(bc, "commands"), tok(bc, "plugin_commands")), pyx.AddN(tok(ac, "commands"), tok(ac, "plugin_commands"))},
 			{"MCP tools", mcpTok(bc), mcpTok(ac)},
 			{"Rules (.claude/rules/)", tok(bc, "rules"), tok(ac, "rules")},
 			{"@imports", tok(bc, "imports"), tok(ac, "imports")},
 			{"CLAUDE.local.md", tok(bc, "claude_local_md"), tok(ac, "claude_local_md")},
 		}
-		totalBefore, totalAfter, totalSaved := pyI(0), pyI(0), pyI(0)
-		pctOf := func(saved, base pyNum) string {
-			if pyGT(base, pyI(0)) {
-				return rpF(pyMulN(pyDivN(saved, base), pyI(100)).value(), ".0f") + "%"
+		totalBefore, totalAfter, totalSaved := pyx.I(0), pyx.I(0), pyx.I(0)
+		pctOf := func(saved, base pyx.Num) string {
+			if pyx.GT(base, pyx.I(0)) {
+				return rpF(pyx.MulN(pyx.DivN(saved, base), pyx.I(100)).Value(), ".0f") + "%"
 			}
 			return "-"
 		}
 		for _, r := range rows {
-			saved := pySubN(r.bv, r.av)
-			totalBefore = pyAddN(totalBefore, r.bv)
-			totalAfter = pyAddN(totalAfter, r.av)
-			totalSaved = pyAddN(totalSaved, saved)
-			o.P("  " + rpF(r.name, "<25s") + " " + rpF(r.bv.value(), ">7,") + " " + rpF(r.av.value(), ">7,") + " " +
-				rpF(saved.value(), ">+7,") + " " + rpF(pctOf(saved, r.bv), ">6s"))
+			saved := pyx.SubN(r.bv, r.av)
+			totalBefore = pyx.AddN(totalBefore, r.bv)
+			totalAfter = pyx.AddN(totalAfter, r.av)
+			totalSaved = pyx.AddN(totalSaved, saved)
+			o.P("  " + rpF(r.name, "<25s") + " " + rpF(r.bv.Value(), ">7,") + " " + rpF(r.av.Value(), ">7,") + " " +
+				rpF(saved.Value(), ">+7,") + " " + rpF(pctOf(saved, r.bv), ">6s"))
 		}
 		o.P("  " + strings.Repeat("-", 57))
-		o.P("  " + rpF("CONTROLLABLE TOTAL", "<25s") + " " + rpF(totalBefore.value(), ">7,") + " " + rpF(totalAfter.value(), ">7,") + " " +
-			rpF(totalSaved.value(), ">+7,") + " " + rpF(pctOf(totalSaved, totalBefore), ">6s"))
+		o.P("  " + rpF("CONTROLLABLE TOTAL", "<25s") + " " + rpF(totalBefore.Value(), ">7,") + " " + rpF(totalAfter.Value(), ">7,") + " " +
+			rpF(totalSaved.Value(), ">+7,") + " " + rpF(pctOf(totalSaved, totalBefore), ">6s"))
 
 		var credit *rpSavingsCredit
-		if pyGT(totalSaved, pyI(0)) {
+		if pyx.GT(totalSaved, pyx.I(0)) {
 			window, _ := detectContextWindow(e)
-			bp := pyMulN(pyDivN(pyAddN(totalBefore, pyI(15000)), pyI(window)), pyI(100))
-			ap := pyMulN(pyDivN(pyAddN(totalAfter, pyI(15000)), pyI(window)), pyI(100))
-			o.P("\n  Context budget: " + rpF(bp.value(), ".1f") + "% -> " + rpF(ap.value(), ".1f") + "% of " + rpFmtContextWindow(window) + " window")
-			o.P("  That's " + rpF(totalSaved.value(), ",") + " more tokens for actual work per message.")
-			credit = rpPlanSavingsEvent(e, "setup_optimization", totalSaved, "compare: "+totalSaved.str()+" tokens reduced")
+			bp := pyx.MulN(pyx.DivN(pyx.AddN(totalBefore, pyx.I(15000)), pyx.I(window)), pyx.I(100))
+			ap := pyx.MulN(pyx.DivN(pyx.AddN(totalAfter, pyx.I(15000)), pyx.I(window)), pyx.I(100))
+			o.P("\n  Context budget: " + rpF(bp.Value(), ".1f") + "% -> " + rpF(ap.Value(), ".1f") + "% of " + rpFmtContextWindow(window) + " window")
+			o.P("  That's " + rpF(totalSaved.Value(), ",") + " more tokens for actual work per message.")
+			credit = rpPlanSavingsEvent(e, "setup_optimization", totalSaved, "compare: "+totalSaved.Str()+" tokens reduced")
 		}
 
 		deny := func(comps any) int {
-			ex := rpGet(comps, "file_exclusion", jsonObj{})
+			ex := rpGet(comps, "file_exclusion", pyx.JsonObj{})
 			return rpLen(rpGet(ex, "global_deny_rules", []any{})) + rpLen(rpGet(ex, "project_deny_rules", []any{}))
 		}
 		orNo := func(n int) string {
@@ -554,8 +557,8 @@ func runCompare(args []string) int {
 		}
 		o.P("\n  File exclusion: " + orNo(deny(bc)) + " deny rules -> " + orNo(deny(ac)) + " deny rules")
 		hookStr := func(comps any) string {
-			h := rpGet(comps, "hooks", jsonObj{})
-			if !ptQTruthy(rpGet(h, "configured", nil)) {
+			h := rpGet(comps, "hooks", pyx.JsonObj{})
+			if !pyx.PtQTruthy(rpGet(h, "configured", nil)) {
 				return "None"
 			}
 			return rpJoinStr(rpGet(h, "names", []any{}), ", ")
@@ -566,10 +569,10 @@ func runCompare(args []string) int {
 		archived := func(key string) []string {
 			names := func(comps any) map[string]bool {
 				out := map[string]bool{}
-				for _, n := range rpListAny(rpGet(rpGet(comps, key, jsonObj{}), "names", []any{})) {
+				for _, n := range rpListAny(rpGet(rpGet(comps, key, pyx.JsonObj{}), "names", []any{})) {
 					s, ok := n.(string)
 					if !ok {
-						ptQFail("a name that is not a str")
+						pyx.PtQFail("a name that is not a str")
 					}
 					out[s] = true
 				}
@@ -595,20 +598,20 @@ func runCompare(args []string) int {
 		bb := rpListAny(rpGet(before, "session_baselines", []any{}))
 		ab := rpListAny(rpGet(after, "session_baselines", []any{}))
 		if len(bb) > 0 && len(ab) > 0 {
-			avg := func(list []any) pyNum {
-				items := make([]pyNum, len(list))
+			avg := func(list []any) pyx.Num {
+				items := make([]pyx.Num, len(list))
 				for i, b := range list {
 					items[i] = rpNum(rpIdx(b, "baseline_tokens"))
 				}
-				return pyDivN(pySumN(items...), pyI(int64(len(list))))
+				return pyx.DivN(pyx.SumN(items...), pyx.I(int64(len(list))))
 			}
 			ba, aa := avg(bb), avg(ab)
-			if pyLT(pyAbsN(pySubN(ba, aa)), pyI(100)) {
-				o.P("\n  Session baselines: " + rpF(ba.value(), ",.0f") + " -> " + rpF(aa.value(), ",.0f") + " tokens")
+			if pyx.LT(pyx.AbsN(pyx.SubN(ba, aa)), pyx.I(100)) {
+				o.P("\n  Session baselines: " + rpF(ba.Value(), ",.0f") + " -> " + rpF(aa.Value(), ",.0f") + " tokens")
 				o.P("  [Note] These are from the same recent sessions. Start new sessions")
 				o.P("         after optimizing to see real baseline changes.")
 			} else {
-				o.P("\n  Real session baseline: " + rpF(ba.value(), ",.0f") + " -> " + rpF(aa.value(), ",.0f") + " tokens")
+				o.P("\n  Real session baseline: " + rpF(ba.Value(), ",.0f") + " -> " + rpF(aa.Value(), ",.0f") + " tokens")
 			}
 		}
 		o.P("\n" + strings.Repeat("=", 65))
@@ -619,10 +622,10 @@ func runCompare(args []string) int {
 	})
 }
 
-func rpStrIdx(d jsonObj, key string) string {
+func rpStrIdx(d pyx.JsonObj, key string) string {
 	s, ok := rpIdx(d, key).(string)
 	if !ok {
-		ptQFail("subscript of a value that is not a str")
+		pyx.PtQFail("subscript of a value that is not a str")
 	}
 	return s
 }
@@ -632,45 +635,45 @@ func rpStrIdx(d jsonObj, key string) string {
 // rpSavingsCredit is one planned _log_savings_event row with session_id=None and model=None.
 type rpSavingsCredit struct {
 	event, detail, model string
-	tokens               pyNum
-	cost                 pyNum
+	tokens               pyx.Num
+	cost                 pyx.Num
 }
 
 // rpPlanSavingsEvent resolves what _log_savings_event computes before its INSERT
 // (read-only). The model is _resolve_session_model(None); the rate the input
 // rate of its card. nil: _init_trends_db raises, which _log_savings_event's
 // own `except Exception: pass` swallows (no row).
-func rpPlanSavingsEvent(e *ptQEnv, event string, tokens pyNum, detail string) *rpSavingsCredit {
+func rpPlanSavingsEvent(e *platform.Env, event string, tokens pyx.Num, detail string) *rpSavingsCredit {
 	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsAnyErr) {
 		return nil
 	}
 	model := resolveSessionModel(e, "")
 	rate := ptQEnvPriceCard(e, model, pricingTier(e)).in
-	cost := pyDivN(pyMulN(tokens, pyFl(rate)), pyFl(1e6))
+	cost := pyx.DivN(pyx.MulN(tokens, pyx.Fl(rate)), pyx.Fl(1e6))
 	return &rpSavingsCredit{event: event, detail: detail, model: model, tokens: tokens, cost: cost}
 }
 
 // write is the INSERT; every error is swallowed, as in Python.
-func (cr *rpSavingsCredit) write(e *ptQEnv) {
+func (cr *rpSavingsCredit) write(e *platform.Env) {
 	defer func() { _ = recover() }()
-	path, ok := e.trendsDB()
+	path, ok := e.TrendsDB()
 	if !ok {
 		return
 	}
-	db, err := sqlConnect(path, 5*time.Second, false)
+	db, err := platform.SqlConnect(path, 5*time.Second, false)
 	if err != nil {
 		return
 	}
-	defer db.close()
-	_, _ = db.exec("PRAGMA busy_timeout=5000")
-	_, err = db.exec("INSERT INTO savings_events "+
+	defer db.Close()
+	_, _ = db.Exec("PRAGMA busy_timeout=5000")
+	_, err = db.Exec("INSERT INTO savings_events "+
 		"(timestamp, event_type, tokens_saved, cost_saved_usd, session_id, session_uuid, detail, model, unjoinable, origin) "+
 		"SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?",
-		ptPyNowISO(time.Now()), cr.event, cr.tokens.value(), cr.cost.value(), nil, nil, cr.detail,
-		cr.model, int64(0), ptRunOrigin())
+		pyx.PtPyNowISO(time.Now()), cr.event, cr.tokens.Value(), cr.cost.Value(), nil, nil, cr.detail,
+		cr.model, int64(0), platform.PtRunOrigin())
 	if err != nil {
-		_ = db.rollback()
+		_ = db.Rollback()
 		return
 	}
-	_ = db.commit()
+	_ = db.Commit()
 }

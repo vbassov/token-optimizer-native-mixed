@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -28,7 +31,7 @@ type cmOut struct {
 }
 
 func (o *cmOut) add(line string) bool {
-	n := runeLen(line)
+	n := pyx.RuneLen(line)
 	if o.size+n+1 > cmMaxOutChars {
 		o.dropped++
 		return false
@@ -145,7 +148,7 @@ func cmShow(idx *cmIndex, symbol, within string, maxLines int, out *cmOut) ([]st
 		out.add(d.path + " is no longer readable.")
 		return nil, nil
 	}
-	src := splitLines(text)
+	src := pyx.SplitLines(text)
 	end := max(d.line, d.end)
 	last := min(end, d.line+int64(maxLines)-1, int64(len(src)))
 	out.add(d.path + ":" + cmSpan(d.line, end) + "  " + d.kind + " " + d.qual + "  (lines " + cmI(d.line) + "-" + cmI(last) +
@@ -250,7 +253,7 @@ func cmResolveFile(idx *cmIndex, arg string) (string, error) {
 		}
 	}
 	tail := strings.TrimLeft(strings.ReplaceAll(arg, `\`, "/"), "./")
-	row, err := idx.db.queryRow("SELECT path FROM files WHERE path=? OR path LIKE ? ORDER BY length(path) LIMIT 1", tail, "%/"+tail)
+	row, err := idx.db.QueryRow("SELECT path FROM files WHERE path=? OR path LIKE ? ORDER BY length(path) LIMIT 1", tail, "%/"+tail)
 	if err != nil || row == nil {
 		return "", err
 	}
@@ -409,13 +412,13 @@ func cmParseArgs(argv []string) (*cmArgs, error) {
 			case "--in":
 				a.within = value
 			case "--max-lines":
-				n, ok := pyParseIntStr(stripSpace(value))
+				n, ok := platform.PyParseIntStr(pyx.StripSpace(value))
 				if !ok {
 					return nil, errors.New("argument --max-lines: invalid int value: '" + value + "'")
 				}
 				a.maxLines = n
 			case "--budget":
-				f, err := strconv.ParseFloat(stripSpace(value), 64)
+				f, err := strconv.ParseFloat(pyx.StripSpace(value), 64)
 				if err != nil {
 					return nil, errors.New("argument --budget: invalid float value: '" + value + "'")
 				}
@@ -456,7 +459,7 @@ func cmRun(a *cmArgs) (int, string, error) {
 	}
 	switch a.command {
 	case "find", "show", "callers", "outline", "deps":
-		if stripSpace(a.arg) == "" {
+		if pyx.StripSpace(a.arg) == "" {
 			what := "symbol"
 			if a.command == "outline" || a.command == "deps" {
 				what = "file"
@@ -510,7 +513,7 @@ func cmRun(a *cmArgs) (int, string, error) {
 		maxLines = cmMaxShowLines
 	}
 	n := int(max(5, min(maxLines, 400)))
-	symbol := stripSpace(a.arg)
+	symbol := pyx.StripSpace(a.arg)
 	var covered []string
 	switch a.command {
 	case "find":
@@ -557,7 +560,7 @@ func cmPyBool(b bool) string {
 // cmLog is codemap._log: best-effort.
 func cmLog(idx *cmIndex, command, text string, covered []string) {
 	defer func() { _ = recover() }()
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return
 	}
@@ -565,7 +568,7 @@ func cmLog(idx *cmIndex, command, text string, covered []string) {
 	for _, rel := range covered {
 		cov = append(cov, cmCovered{filepath.Join(idx.root, filepath.FromSlash(rel)), idx.fileTokens(rel)})
 	}
-	cmLogLookup(snap, command, ptEstimateTokens(text), cov, cmRootHash(idx.root))
+	cmLogLookup(snap, command, pyx.PtEstimateTokens(text), cov, cmRootHash(idx.root))
 	cmResolvePending(snap)
 }
 

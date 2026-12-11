@@ -28,6 +28,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/ncruces/go-sqlite3"
 )
 
@@ -64,37 +67,37 @@ func colCtdRaise() { panic(colCtdAbort{}) }
 // colCtdGuard runs body as Python's try/except Exception: an abort or a
 // sqlite3.Error ends it quietly; a hand-off still hands off.
 func colCtdGuard(body func()) {
-	exc, _ := catchWhere(body, func(p any) bool {
+	exc, _ := platform.CatchWhere(body, func(p any) bool {
 		switch x := p.(type) {
-		case colCtdAbort, colDBError, fallbackErr:
+		case colCtdAbort, colDBError, pyx.FallbackErr:
 			return true
 		case error:
 			return colDBErr(x) != nil
 		}
 		return false
 	})
-	if x, isFallback := exc.(fallbackErr); isFallback {
-		panic(colHandoff{"counted_" + colReasonSlug(x.reason)})
+	if x, isFallback := exc.(pyx.FallbackErr); isFallback {
+		panic(colHandoff{"counted_" + colReasonSlug(x.Reason)})
 	}
 }
 
 // colCtdExec is conn.execute(...) whose sqlite3.Error ends the pass.
-func colCtdExec(db *sqlDB, sql string, args ...any) {
-	if _, err := db.exec(sql, args...); err != nil {
+func colCtdExec(db *platform.SqlDB, sql string, args ...any) {
+	if _, err := db.Exec(sql, args...); err != nil {
 		colCtdRaise()
 	}
 }
 
-func colCtdQueryRow(db *sqlDB, sql string, args ...any) []any {
-	row, err := db.queryRow(sql, args...)
+func colCtdQueryRow(db *platform.SqlDB, sql string, args ...any) []any {
+	row, err := db.QueryRow(sql, args...)
 	if err != nil {
 		colCtdRaise()
 	}
 	return row
 }
 
-func colCtdCommit(db *sqlDB) {
-	if err := db.commit(); err != nil {
+func colCtdCommit(db *platform.SqlDB) {
+	if err := db.Commit(); err != nil {
 		colCtdRaise()
 	}
 }
@@ -142,11 +145,11 @@ func colCtdEqDB(a, b any) bool {
 func colCtdJSONEqInt(v any, n int64) bool {
 	switch x := v.(type) {
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			m, err := strconv.ParseInt(string(x), 10, 64)
 			return err == nil && m == n
 		}
-		return colCtdIntEqFloat(n, pyFloatOf(x))
+		return colCtdIntEqFloat(n, pyx.FloatOf(x))
 	case float64:
 		return colCtdIntEqFloat(n, x)
 	case bool:
@@ -191,16 +194,16 @@ func colCtdIntConv(v any) (int64, int) {
 		}
 		return int64(x), ctdIntOK
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
 				colFail("counted_int_beyond_int64")
 			}
 			return n, ctdIntOK
 		}
-		return colCtdIntConv(pyFloatOf(x))
+		return colCtdIntConv(pyx.FloatOf(x))
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
 			colFail("counted_int_of_text")
 		}
@@ -208,7 +211,7 @@ func colCtdIntConv(v any) (int64, int) {
 			return 0, ctdIntRaises
 		}
 		return n, ctdIntOK
-	case nil, jsonObj, []any:
+	case nil, pyx.JsonObj, []any:
 		return 0, ctdIntRaises
 	}
 	colFail("counted_int_of_unexpected_type")
@@ -252,8 +255,8 @@ func colCtdFloatOr0(v any) float64 {
 type colCtdRow map[string]any
 
 // colCtdStoredRows is _counted_stored_rows(conn): rows in table order, by key.
-func colCtdStoredRows(db *sqlDB) ([]colCtdRow, map[string]colCtdRow) {
-	st, _, err := db.c.Prepare("SELECT * FROM counted_reread")
+func colCtdStoredRows(db *platform.SqlDB) ([]colCtdRow, map[string]colCtdRow) {
+	st, _, err := db.C.Prepare("SELECT * FROM counted_reread")
 	if err != nil {
 		colCtdRaise()
 	}
@@ -294,64 +297,64 @@ func colCtdStoredRows(db *sqlDB) ([]colCtdRow, map[string]colCtdRow) {
 }
 
 // colCtdDetail is _counted_pricing_detail(raw).
-func colCtdDetail(raw any) jsonObj {
+func colCtdDetail(raw any) pyx.JsonObj {
 	switch x := raw.(type) {
 	case nil:
-		return jsonObj{}
+		return pyx.JsonObj{}
 	case string:
 		if x == "" {
-			return jsonObj{}
+			return pyx.JsonObj{}
 		}
-		v, err := jsonLoads(x)
-		if errors.Is(err, errPyJSONUnsure) {
+		v, err := pyx.JsonLoads(x)
+		if errors.Is(err, pyx.ErrPyJSONUnsure) {
 			colFail("counted_pricing_detail_json")
 		}
-		if o, ok := v.(jsonObj); ok && err == nil {
+		if o, ok := v.(pyx.JsonObj); ok && err == nil {
 			return o
 		}
-		return jsonObj{}
+		return pyx.JsonObj{}
 	case int64, float64:
-		return jsonObj{} // json.loads(0 or "{}") / TypeError
+		return pyx.JsonObj{} // json.loads(0 or "{}") / TypeError
 	}
 	if b, ok := raw.([]byte); ok && len(b) == 0 {
-		return jsonObj{}
+		return pyx.JsonObj{}
 	}
 	colFail("counted_pricing_detail_blob")
 	return nil
 }
 
-func colCtdRowDetail(r colCtdRow) jsonObj { return colCtdDetail(r["pricing_detail"]) }
+func colCtdRowDetail(r colCtdRow) pyx.JsonObj { return colCtdDetail(r["pricing_detail"]) }
 
-func colCtdGet(o jsonObj, k string) any {
-	v, _ := jsonObjGet(o, k)
+func colCtdGet(o pyx.JsonObj, k string) any {
+	v, _ := pyx.JsonObjGet(o, k)
 	return v
 }
 
 // colCtdGetDef is d.get(k, def).
-func colCtdGetDef(o jsonObj, k string, def any) any {
-	if v, ok := jsonObjGet(o, k); ok {
+func colCtdGetDef(o pyx.JsonObj, k string, def any) any {
+	if v, ok := pyx.JsonObjGet(o, k); ok {
 		return v
 	}
 	return def
 }
 
 // colCtdSet is dict(o, k=v) for one key: a key already there keeps its place.
-func colCtdSet(o jsonObj, k string, v any) jsonObj {
+func colCtdSet(o pyx.JsonObj, k string, v any) pyx.JsonObj {
 	for i := range o {
-		if o[i].k == k {
-			o[i].v = v
+		if o[i].K == k {
+			o[i].V = v
 			return o
 		}
 	}
-	return append(o, jsonKV{k, v})
+	return append(o, pyx.JsonKV{K: k, V: v})
 }
 
 // ---- schema / meta ----------------------------------------------------------------
 
 // colCtdReprice is _reprice_counted_rows_once(conn) (sqlite3.Error -> False).
-func colCtdReprice(db *sqlDB) {
+func colCtdReprice(db *platform.SqlDB) {
 	run := func() error {
-		cols, err := db.query("PRAGMA table_info(counted_reread)")
+		cols, err := db.Query("PRAGMA table_info(counted_reread)")
 		if err != nil {
 			return err
 		}
@@ -362,27 +365,27 @@ func colCtdReprice(db *sqlDB) {
 			}
 		}
 		if !has {
-			if _, err := db.exec("ALTER TABLE counted_reread ADD COLUMN pricing_detail TEXT"); err != nil {
+			if _, err := db.Exec("ALTER TABLE counted_reread ADD COLUMN pricing_detail TEXT"); err != nil {
 				return err
 			}
 		}
-		if _, err := db.exec("CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEXT PRIMARY KEY, value TEXT)"); err != nil {
+		if _, err := db.Exec("CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEXT PRIMARY KEY, value TEXT)"); err != nil {
 			return err
 		}
-		row, err := db.queryRow("SELECT value FROM token_optimizer_meta WHERE key = ?", colCtdMetaPricing)
+		row, err := db.QueryRow("SELECT value FROM token_optimizer_meta WHERE key = ?", colCtdMetaPricing)
 		if err != nil {
 			return err
 		}
 		if row != nil && row[0] == colCtdPricingVersion {
 			return nil
 		}
-		if _, err := db.exec("DELETE FROM token_optimizer_meta WHERE key IN (?, ?)", colCtdMetaMarkerDone, colCtdMetaMarkerCursor); err != nil {
+		if _, err := db.Exec("DELETE FROM token_optimizer_meta WHERE key IN (?, ?)", colCtdMetaMarkerDone, colCtdMetaMarkerCursor); err != nil {
 			return err
 		}
-		if _, err := db.exec("INSERT OR REPLACE INTO token_optimizer_meta (key, value) VALUES (?, ?)", colCtdMetaPricing, colCtdPricingVersion); err != nil {
+		if _, err := db.Exec("INSERT OR REPLACE INTO token_optimizer_meta (key, value) VALUES (?, ?)", colCtdMetaPricing, colCtdPricingVersion); err != nil {
 			return err
 		}
-		return db.commit()
+		return db.Commit()
 	}
 	if err := run(); err != nil && colDBErr(err) == nil {
 		panic(err)
@@ -390,7 +393,7 @@ func colCtdReprice(db *sqlDB) {
 }
 
 // colCtdCandidates is _counted_candidate_events(conn).
-func colCtdCandidates(db *sqlDB) []colCtdEvent {
+func colCtdCandidates(db *platform.SqlDB) []colCtdEvent {
 	seT := colCountedTable(db, "savings_events")
 	ceT := colCountedTable(db, "compression_events")
 	sql := "SELECT 'se:'||id, session_uuid, timestamp, " +
@@ -406,12 +409,12 @@ func colCtdCandidates(db *sqlDB) []colCtdEvent {
 		"  AND original_tokens > compressed_tokens " +
 		"  AND feature NOT IN (" + colCtdInClause(len(colCtdCEExcluded)) + ") AND timestamp >= ?"
 	args := append(append(append(append([]any{}, colCtdSETypes...), colCtdEraStart), colCtdCEExcluded...), colCtdEraStart)
-	rows, err := db.query(sql, args...)
+	rows, err := db.Query(sql, args...)
 	if err != nil {
 		colCtdRaise()
 	}
 	if colCountedTable(db, "savings_events") == "counted_savings_events" {
-		if more, err := db.query(colCountedMediaCandidateSQL, colCtdEraStart); err == nil {
+		if more, err := db.Query(colCountedMediaCandidateSQL, colCtdEraStart); err == nil {
 			rows = append(rows, more...)
 		} else if colDBErr(err) == nil {
 			panic(err)
@@ -434,8 +437,8 @@ func colCtdCandidates(db *sqlDB) []colCtdEvent {
 }
 
 // colCtdSessionPath is _counted_session_path(conn, session_uuid): ok=false is None.
-func colCtdSessionPath(e *colEnv, db *sqlDB, uuid any) (string, bool) {
-	row, err := db.queryRow("SELECT jsonl_path FROM session_log WHERE session_uuid = ? ORDER BY id DESC LIMIT 1", colBind(uuid))
+func colCtdSessionPath(e *colEnv, db *platform.SqlDB, uuid any) (string, bool) {
+	row, err := db.QueryRow("SELECT jsonl_path FROM session_log WHERE session_uuid = ? ORDER BY id DESC LIMIT 1", colBind(uuid))
 	if err != nil && colDBErr(err) == nil {
 		panic(err)
 	}
@@ -466,7 +469,7 @@ func colCtdSessionPath(e *colEnv, db *sqlDB, uuid any) (string, bool) {
 	if hit, ok := e.ctdGlobMemo[name]; ok {
 		return hit, hit != ""
 	}
-	base := filepath.Join(e.claudeDir, "projects")
+	base := filepath.Join(e.ClaudeDir, "projects")
 	if !colCtdExists(base) {
 		return "", false
 	}
@@ -577,14 +580,14 @@ func colCtdPrefix(p *colCtdProof, size any) (string, bool) {
 	var k int64
 	switch x := size.(type) {
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
 				return "", false
 			}
 			k = n
 		} else {
-			f := pyFloatOf(x)
+			f := pyx.FloatOf(x)
 			if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) || math.Abs(f) >= 9.2e18 {
 				return "", false
 			}
@@ -619,7 +622,7 @@ func colCtdPrefixMatches(p *colCtdProof, size, sha any) bool {
 }
 
 // colCtdMarkIncomplete is _counted_mark_incomplete(conn, key, detail, proof).
-func colCtdMarkIncomplete(db *sqlDB, key string, detail jsonObj, proof *colCtdProof) {
+func colCtdMarkIncomplete(db *platform.SqlDB, key string, detail pyx.JsonObj, proof *colCtdProof) {
 	d := colCopyObj(detail)
 	d = colCtdSet(d, "refresh_incomplete", true)
 	d = colCtdSet(d, "attempted_version", colCtdPricingVersion)
@@ -641,10 +644,10 @@ func colCtdCanRelocate(old colCtdRow, key, source string, ts any, tokens int64, 
 }
 
 // colCtdStoreScore is _counted_store_score(...).
-func colCtdStoreScore(db *sqlDB, key, source string, uuid, ts any, tokens int64, score colCtdScore, mtime float64,
+func colCtdStoreScore(db *platform.SqlDB, key, source string, uuid, ts any, tokens int64, score colCtdScore, mtime float64,
 	proof *colCtdProof, old colCtdRow, basis string, allowUnobserved bool, appendCheck func(colCtdRow) bool,
 	identityVerified bool) bool {
-	detail := jsonObj{}
+	detail := pyx.JsonObj{}
 	if old != nil {
 		detail = colCtdRowDetail(old)
 	}
@@ -680,9 +683,9 @@ func colCtdStoreScore(db *sqlDB, key, source string, uuid, ts any, tokens int64,
 	if !score.observed && !allowUnobserved {
 		return false
 	}
-	nd := jsonObj{}
+	nd := pyx.JsonObj{}
 	for i, k := range colCtdCoverage {
-		nd = append(nd, jsonKV{k, score.cov[i]})
+		nd = append(nd, pyx.JsonKV{K: k, V: score.cov[i]})
 	}
 	scope := score.scope
 	if scope == "" {
@@ -697,27 +700,27 @@ func colCtdStoreScore(db *sqlDB, key, source string, uuid, ts any, tokens int64,
 		mb = basis
 	}
 	nd = append(nd,
-		jsonKV{"oneshot_class_premium_usd", colCtdRound6(score.classPremium)},
-		jsonKV{"reread_miss_turns", score.missTurns},
-		jsonKV{"reread_miss_premium_usd", colCtdRound6(score.missPremium)},
-		jsonKV{"version", colCtdPricingVersion},
-		jsonKV{"refresh_incomplete", false},
-		jsonKV{"scope", scope},
-		jsonKV{"resolved_agent", agent},
-		jsonKV{"magnitude_basis", mb},
-		jsonKV{"file_size", proof.size},
-		jsonKV{"file_sha256", proof.sha})
+		pyx.JsonKV{K: "oneshot_class_premium_usd", V: colCtdRound6(score.classPremium)},
+		pyx.JsonKV{K: "reread_miss_turns", V: score.missTurns},
+		pyx.JsonKV{K: "reread_miss_premium_usd", V: colCtdRound6(score.missPremium)},
+		pyx.JsonKV{K: "version", V: colCtdPricingVersion},
+		pyx.JsonKV{K: "refresh_incomplete", V: false},
+		pyx.JsonKV{K: "scope", V: scope},
+		pyx.JsonKV{K: "resolved_agent", V: agent},
+		pyx.JsonKV{K: "magnitude_basis", V: mb},
+		pyx.JsonKV{K: "file_size", V: proof.size},
+		pyx.JsonKV{K: "file_sha256", V: proof.sha})
 	colCtdExec(db, "INSERT OR REPLACE INTO counted_reread (event_key,source,session_uuid,event_ts,"+
 		"event_month,tokens,oneshot_usd,reread_tokens,reread_usd,turns_counted,"+
 		"transcript_mtime,computed_at,pricing_detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
-		key, source, colBind(uuid), colBind(ts), runeHead(colCtdStrTS(ts), 7), tokens, colCtdRound6(score.oneshotUSD),
+		key, source, colBind(uuid), colBind(ts), pyx.RuneHead(colCtdStrTS(ts), 7), tokens, colCtdRound6(score.oneshotUSD),
 		score.rereadTokens, colCtdRound6(score.rereadUSD), score.turnsCounted, mtime,
-		ptPyNowISO(time.Now()), colDumps(nd))
+		pyx.PtPyNowISO(time.Now()), colDumps(nd))
 	return true
 }
 
 // colCtdRound6 is round(x, 6) for a float.
-func colCtdRound6(x float64) float64 { return pyRoundN(pyFl(x), 6).float() }
+func colCtdRound6(x float64) float64 { return pyx.RoundN(pyx.Fl(x), 6).Float() }
 
 // colCtdTables is PRICING_TIERS.get(_load_pricing_tier(), PRICING_TIERS["anthropic"]).
 func colCtdTables(e *colEnv) upsPriceTables {
@@ -753,7 +756,7 @@ func colCountedUpdate(e *colEnv, maxSessions int, deadlineSeconds float64) (pend
 	return st.pending
 }
 
-func colCtdUpdate(e *colEnv, db *sqlDB, maxSessions int, deadline float64, st *colCtdUpdStats) {
+func colCtdUpdate(e *colEnv, db *platform.SqlDB, maxSessions int, deadline float64, st *colCtdUpdStats) {
 	started := monotonic(e)
 	colCtdReprice(db)
 	colCtdCommit(db) // the event grouping below reads transcripts' paths: not under the write lock
@@ -852,7 +855,7 @@ func colCtdFreshEvent(stored map[string]colCtdRow, direct map[string]string, key
 }
 
 // colCtdSession is one session of the todo loop.
-func colCtdSession(e *colEnv, db *sqlDB, t colCtdTodo, stored map[string]colCtdRow, direct map[string]string,
+func colCtdSession(e *colEnv, db *platform.SqlDB, t colCtdTodo, stored map[string]colCtdRow, direct map[string]string,
 	mod map[string]colCtdModFeature, tables upsPriceTables, st *colCtdUpdStats) {
 	path, evs := t.path, t.grp.evs
 	var proof *colCtdProof
@@ -906,7 +909,7 @@ func colCtdSession(e *colEnv, db *sqlDB, t colCtdTodo, stored map[string]colCtdR
 		media = colCtdMediaResults(path)
 		for c := 0; c < len(ids); c += 500 {
 			part := ids[c:min(c+500, len(ids))]
-			rows, err := db.query("SELECT id, detail FROM savings_events WHERE id IN ("+colCtdInClause(len(part))+")", part...)
+			rows, err := db.Query("SELECT id, detail FROM savings_events WHERE id IN ("+colCtdInClause(len(part))+")", part...)
 			if err != nil {
 				colCtdRaise()
 			}
@@ -978,7 +981,7 @@ func colCtdSession(e *colEnv, db *sqlDB, t colCtdTodo, stored map[string]colCtdR
 				oldSize = v
 			}
 		}
-		pk := strings.ToLower(evPath) + "|" + jsonDumps(oldSize, true, false) + "|" +
+		pk := strings.ToLower(evPath) + "|" + pyx.JsonDumps(oldSize, true, false) + "|" +
 			strconv.FormatInt(before.ModTime().UnixNano(), 10) + "|" + strconv.FormatInt(before.Size(), 10)
 		evProof, have := proofs[pk]
 		if !have {

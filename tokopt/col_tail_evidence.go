@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ---- archive_void_evidence ------------------------------------------------------------
@@ -24,7 +27,7 @@ import (
 const colAVScans = "archive_void_scans_v3"
 
 // _ROW with Python's Unicode \S and \d.
-var colAVRowRX = lazyRe(`^replaced ([^` + colTBPyWS + `]+) \(([\p{Nd},]+) chars -> [\p{Nd},]+ chars\)`)
+var colAVRowRX = pyx.LazyRe(`^replaced ([^` + colTBPyWS + `]+) \(([\p{Nd},]+) chars -> [\p{Nd},]+ chars\)`)
 
 type colAVExpect struct {
 	id    int64
@@ -42,7 +45,7 @@ type colAVResult struct {
 
 // colTBArchiveVoid is archive_void_evidence.collect(conn, max_sessions,
 // deadline_seconds) (-1 = None).
-func colTBArchiveVoid(e *colEnv, db *sqlDB, maxSessions int, deadline float64) jsonObj {
+func colTBArchiveVoid(e *colEnv, db *platform.SqlDB, maxSessions int, deadline float64) pyx.JsonObj {
 	started := monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS archive_void_evidence_v2 (event_id INTEGER, path TEXT, size INTEGER, mtime_ns INTEGER, parent TEXT, fingerprint TEXT, PRIMARY KEY(event_id,path,size,mtime_ns,fingerprint))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS "+colAVScans+" (session_id TEXT, parent TEXT, fingerprint TEXT, PRIMARY KEY(session_id,parent,fingerprint))")
@@ -128,7 +131,7 @@ func colTBArchiveVoid(e *colEnv, db *sqlDB, maxSessions int, deadline float64) j
 		colTBCommitDrainSession(e, db)
 	}
 	colTBCommit(db)
-	return jsonObj{{"scanned", scanned}, {"proven", proven}, {"pending", pending}}
+	return pyx.JsonObj{{K: "scanned", V: scanned}, {K: "proven", V: proven}, {K: "pending", V: pending}}
 }
 
 // colAVFingerprint is session_fingerprint(parent): "" is None; its ValueError
@@ -229,17 +232,17 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 	}
 	uses := map[string]any{}
 	var results []colAVResult
-	var sm surMasker // results are only counted; a tool name is compared with stored text
+	var sm pyx.SurMasker // results are only counted; a tool name is compared with stored text
 	for _, lb := range colRevLines(raw) {
-		v, jerr := sm.loads(string(lb))
-		if errors.Is(jerr, errPyJSONUnsure) {
+		v, jerr := sm.Loads(string(lb))
+		if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
 			colFail("archive_void_json")
 		}
-		obj, isDict := v.(jsonObj)
+		obj, isDict := v.(pyx.JsonObj)
 		if jerr != nil || !isDict {
 			continue
 		}
-		tsv, has := jsonObjGet(obj, "timestamp")
+		tsv, has := pyx.JsonObjGet(obj, "timestamp")
 		if !has {
 			continue
 		}
@@ -270,7 +273,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 		}
 		typ := colGet(obj, "type")
 		for _, b := range content {
-			bo, ok := b.(jsonObj)
+			bo, ok := b.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
@@ -285,11 +288,11 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 			if l, isList := value.([]any); isList {
 				var parts []string
 				for _, x := range l {
-					xo, ok := x.(jsonObj)
+					xo, ok := x.(pyx.JsonObj)
 					if !ok || !colCtdJSONEqStr(colGet(xo, "type"), "text") {
 						continue
 					}
-					t, has := jsonObjGet(xo, "text")
+					t, has := pyx.JsonObjGet(xo, "text")
 					if !has {
 						parts = append(parts, "")
 						continue
@@ -312,7 +315,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 	hits := map[int]int{}
 	for k, ex := range expected {
 		for i, r := range results {
-			if !colCtdJSONEqStr(r.name, ex.tool) || r.chars != ex.size || sm.leakedValue(r.name) {
+			if !colCtdJSONEqStr(r.name, ex.tool) || r.chars != ex.size || sm.LeakedValue(r.name) {
 				continue
 			}
 			if ex.aware {
@@ -441,7 +444,7 @@ type colLRPending struct {
 
 // colTBLeanReceivers is lean_resume_receivers.collect(conn, _counted_event_utc,
 // max_files, deadline_seconds) (-1 = None).
-func colTBLeanReceivers(e *colEnv, db *sqlDB, maxFiles int, deadline float64) jsonObj {
+func colTBLeanReceivers(e *colEnv, db *platform.SqlDB, maxFiles int, deadline float64) pyx.JsonObj {
 	started := monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_candidates (event_id INTEGER, receiver TEXT, path TEXT, size INTEGER, mtime_ns INTEGER, PRIMARY KEY(event_id,receiver,path,size,mtime_ns))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_scans (path TEXT, size INTEGER, mtime_ns INTEGER, generation TEXT, PRIMARY KEY(path,size,mtime_ns,generation))")
@@ -495,7 +498,7 @@ func colTBLeanReceivers(e *colEnv, db *sqlDB, maxFiles int, deadline float64) js
 	if len(targets) == 0 {
 		colTBExec(db, "INSERT OR REPLACE INTO lean_receiver_state VALUES (1, 1, ?)", generation)
 		colTBCommit(db)
-		return jsonObj{{"scanned", 0}, {"matches", 0}, {"pending", 0}, {"unavailable", 0}}
+		return pyx.JsonObj{{K: "scanned", V: 0}, {K: "matches", V: 0}, {K: "pending", V: 0}, {K: "unavailable", V: 0}}
 	}
 	paths, receivers, starts := colLRSessionRows(db)
 	scanned, matches, pend, unavailable := 0, 0, 0, 0
@@ -587,7 +590,7 @@ func colTBLeanReceivers(e *colEnv, db *sqlDB, maxFiles int, deadline float64) js
 	}
 	colTBExec(db, "INSERT OR REPLACE INTO lean_receiver_state VALUES (1, ?, ?)", complete, generation)
 	colTBCommit(db)
-	return jsonObj{{"scanned", scanned}, {"matches", matches}, {"pending", pend}, {"unavailable", unavailable}}
+	return pyx.JsonObj{{K: "scanned", V: scanned}, {K: "matches", V: matches}, {K: "pending", V: pend}, {K: "unavailable", V: unavailable}}
 }
 
 // colLRScan reads one transcript for delivered markers: the event ids of
@@ -600,23 +603,23 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 	}
 	var found []int64
 	seen := map[int64]bool{}
-	var sm surMasker
+	var sm pyx.SurMasker
 	for _, lb := range colRevLines(raw) {
 		if !bytes.Contains(lb, []byte(colLRMark)) {
 			continue
 		}
-		v, jerr := sm.loads(cmDecodeUTF8Replace(lb))
-		if errors.Is(jerr, errPyJSONUnsure) {
+		v, jerr := sm.Loads(pyx.CmDecodeUTF8Replace(lb))
+		if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
 			colFail("lean_receivers_json")
 		}
 		if jerr != nil {
 			continue
 		}
-		obj, isDict := v.(jsonObj)
+		obj, isDict := v.(pyx.JsonObj)
 		if !isDict {
 			colTBRaise("AttributeError") // obj.get on a non-dict
 		}
-		tsv, has := jsonObjGet(obj, "timestamp")
+		tsv, has := pyx.JsonObjGet(obj, "timestamp")
 		if !has {
 			continue // fromisoformat('') -> ValueError
 		}
@@ -642,7 +645,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 		if !colCtdJSONEqStr(colGet(att, "type"), "hook_additional_context") {
 			continue
 		}
-		text := jsonDumps(att, true, false)
+		text := pyx.JsonDumps(att, true, false)
 		for i := 0; ; {
 			j := strings.Index(text[i:], colLRMark)
 			if j < 0 {
@@ -709,7 +712,7 @@ func colLREpoch(stamp any) (float64, bool) {
 
 // colLRSessionRows is _session_rows(conn) folded into `sessions, starts`
 // dicts keyed by path (first-seen order, last row's values).
-func colLRSessionRows(db *sqlDB) (order []string, receivers map[string]any, starts map[string]any) {
+func colLRSessionRows(db *platform.SqlDB) (order []string, receivers map[string]any, starts map[string]any) {
 	cols := colTBColumns(db, "session_log")
 	var days []string
 	for _, c := range []string{"first_activity_day", "date"} {
@@ -756,7 +759,7 @@ func colLRSessionRows(db *sqlDB) (order []string, receivers map[string]any, star
 }
 
 // colLRGeneration is _generation(conn, include_sessions): sha256 of the repr.
-func colLRGeneration(db *sqlDB, includeSessions bool) string {
+func colLRGeneration(db *platform.SqlDB, includeSessions bool) string {
 	events := colTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean' ORDER BY id")
 	sessions := colTBQuery(db, "SELECT session_uuid,jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id")
 	if !includeSessions {
@@ -805,7 +808,7 @@ func colLRRepr(v any) string {
 		if x != x || x > 1.7976931348623157e308 || x < -1.7976931348623157e308 {
 			colFail("lean_receivers_repr_float")
 		}
-		return pyRepr(x)
+		return pyx.Repr(x)
 	case string:
 		s, ok := colPyReprStr(x)
 		if !ok {

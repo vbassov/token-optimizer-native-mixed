@@ -11,12 +11,15 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ptSettingsEnvValue is runtime_env.settings_env_value: "" when unset or
 // unreadable.
 func ptSettingsEnvValue(name string) string {
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
 		return ""
 	}
@@ -29,35 +32,35 @@ func ptSettingsEnvValue(name string) string {
 	if err != nil || !utf8.Valid(data) {
 		return ""
 	}
-	v, err := jsonLoads(string(data))
+	v, err := pyx.JsonLoads(string(data))
 	if err != nil {
 		return ""
 	}
-	obj, ok := v.(jsonObj)
+	obj, ok := v.(pyx.JsonObj)
 	if !ok {
 		return ""
 	}
-	ev, _ := jsonObjGet(obj, "env")
-	env, ok := ev.(jsonObj)
+	ev, _ := pyx.JsonObjGet(obj, "env")
+	env, ok := ev.(pyx.JsonObj)
 	if !ok {
 		return ""
 	}
-	nv, present := jsonObjGet(env, name)
-	if !present || !pyTruthyAny(nv) {
+	nv, present := pyx.JsonObjGet(env, name)
+	if !present || !pyx.TruthyAny(nv) {
 		return ""
 	}
 	switch s := nv.(type) {
 	case string:
-		return stripSpace(s)
-	case jsonObj, []any:
+		return pyx.StripSpace(s)
+	case pyx.JsonObj, []any:
 		return ""
 	}
-	return jsonDumps(nv, true, false) // str() of a number
+	return pyx.JsonDumps(nv, true, false) // str() of a number
 }
 
 // ptKnob is the stripped environment value, else the settings.json one.
 func ptKnob(name string) string {
-	if v := stripSpace(os.Getenv(name)); v != "" {
+	if v := pyx.StripSpace(os.Getenv(name)); v != "" {
 		return v
 	}
 	return ptSettingsEnvValue(name)
@@ -67,7 +70,7 @@ func ptKnob(name string) string {
 func ptKnobList(raw string) []string {
 	var out []string
 	for _, p := range strings.Split(raw, ",") {
-		if p = stripSpace(p); p != "" {
+		if p = pyx.StripSpace(p); p != "" {
 			out = append(out, p)
 		}
 	}
@@ -98,10 +101,10 @@ func ptLiveStateUserPatterns() []string {
 // ptMCPCapTokens is archive_result._resolve_mcp_cap_tokens (0 = no cap).
 func ptMCPCapTokens() int64 {
 	const name = "MAX_MCP_OUTPUT_TOKENS"
-	if n, ok := pyParseIntStr(stripSpace(os.Getenv(name))); ok && n > 0 {
+	if n, ok := platform.PyParseIntStr(pyx.StripSpace(os.Getenv(name))); ok && n > 0 {
 		return n
 	}
-	if n, ok := pyParseIntStr(ptSettingsEnvValue(name)); ok && n > 0 {
+	if n, ok := platform.PyParseIntStr(ptSettingsEnvValue(name)); ok && n > 0 {
 		return n
 	}
 	return 0
@@ -140,5 +143,5 @@ func ptPlanMCPCap(in map[string]any, tool string, chars int) (*ptCapEvent, bool)
 	}
 	return &ptCapEvent{sid: sid, tokens: saved, costPerMtok: cost, detail: fmt.Sprintf(
 		"estimated: %s result at cap (%s chars >= %s threshold, cap=%s tok, assumed saved ~%s tok [estimated])",
-		tool, ptThousands(chars), ptThousands(int(threshold)), ptThousands(int(capTokens)), ptThousands(int(saved)))}, true
+		tool, pyx.PtThousands(chars), pyx.PtThousands(int(threshold)), pyx.PtThousands(int(capTokens)), pyx.PtThousands(int(saved)))}, true
 }

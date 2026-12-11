@@ -24,9 +24,9 @@ package main
 //	                             naming the launcher is re-registered by the self-heal).
 //	Python tempfiles, config     tmp + 8 of [a-z0-9_] + .json, a day old.
 //	tokopt tempfiles, both       an hour old: tmp<digits>.json (os.CreateTemp before
-//	                             writeFileAtomic), <name>.json.<pid>.tmp (the old
+//	                             platform.WriteFileAtomic), <name>.json.<pid>.tmp (the old
 //	                             hook-status writer), .<name>.<pid>.<8 hex>.tmp
-//	                             (writeFileAtomic). They live milliseconds; one left
+//	                             (platform.WriteFileAtomic). They live milliseconds; one left
 //	                             is a writer killed between create and rename.
 //	per-session state, config    once-<tag>-<uuid>.json, quality-cache-<uuid>.json,
 //	                             resumable-<uuid>.json, not modified for 7 days (or the
@@ -49,6 +49,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -70,12 +73,12 @@ const (
 const flLeftoverUUID = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 
 var (
-	flLeaseDebrisRe  = lazyRe(`^\.(.+\.q?lease)\.(candidate|reclaim|stale)-([0-9a-f]+)$`)
-	flPyTempRe       = lazyRe(`^tmp[a-z0-9_]{8}\.json$`)
-	flGoTempRe       = lazyRe(`^(?:tmp[0-9]+\.json|.+\.json\.[0-9]+\.tmp)$`)
-	flSessionStateRe = lazyRe(`^(?:once-[A-Za-z0-9_-]+-` + flLeftoverUUID + `\.json|quality-cache-` +
+	flLeaseDebrisRe  = pyx.LazyRe(`^\.(.+\.q?lease)\.(candidate|reclaim|stale)-([0-9a-f]+)$`)
+	flPyTempRe       = pyx.LazyRe(`^tmp[a-z0-9_]{8}\.json$`)
+	flGoTempRe       = pyx.LazyRe(`^(?:tmp[0-9]+\.json|.+\.json\.[0-9]+\.tmp)$`)
+	flSessionStateRe = pyx.LazyRe(`^(?:once-[A-Za-z0-9_-]+-` + flLeftoverUUID + `\.json|quality-cache-` +
 		flLeftoverUUID + `\.json|resumable-` + flLeftoverUUID + `\.json)$`)
-	flSessionMarkerRe = lazyRe(`^(?:quality-cache-` + flLeftoverUUID + `\.qlease|\.quality-cache-throttle-` +
+	flSessionMarkerRe = pyx.LazyRe(`^(?:quality-cache-` + flLeftoverUUID + `\.qlease|\.quality-cache-throttle-` +
 		flLeftoverUUID + `)$`)
 )
 
@@ -109,11 +112,11 @@ func (c *flCtx) leftovers() {
 // flSweepLeftovers sweeps snap (data rules) and cfg (config rules) when the
 // daily marker in snap is due, until stop. It returns the files removed.
 func flSweepLeftovers(snap, cfg string, now, stop time.Time) int {
-	if snap == "" || !pgIsRealDir(snap) || !flLeftoversDue(filepath.Join(snap, flLeftoverMarker), now) {
+	if snap == "" || !platform.PgIsRealDir(snap) || !flLeftoversDue(filepath.Join(snap, flLeftoverMarker), now) {
 		return 0
 	}
 	removed := 0
-	if cfg != "" && samePath(cfg, snap) {
+	if cfg != "" && platform.SamePath(cfg, snap) {
 		return flSweepLeftoverDir(snap, flLeftoverData|flLeftoverConfig, now, stop)
 	}
 	removed += flSweepLeftoverDir(snap, flLeftoverData, now, stop)
@@ -127,8 +130,8 @@ func flSweepLeftovers(snap, cfg string, now, stop time.Time) int {
 // is stamped with now first, so a sweep that dies waits a day too. A marker
 // that is not a plain file stops the sweep.
 func flLeftoversDue(marker string, now time.Time) bool {
-	if a, err := pgAttrs(marker); err == nil {
-		if a&(pgAttrDirectory|pgAttrReparse) != 0 {
+	if a, err := platform.PgAttrs(marker); err == nil {
+		if a&(platform.PgAttrDirectory|platform.PgAttrReparse) != 0 {
 			return false
 		}
 		st, err := os.Stat(marker)
@@ -151,7 +154,7 @@ func flLeftoversDue(marker string, now time.Time) bool {
 
 // flSweepLeftoverDir applies rules to the files directly in dir.
 func flSweepLeftoverDir(dir string, rules int, now, stop time.Time) int {
-	if !pgIsRealDir(dir) {
+	if !platform.PgIsRealDir(dir) {
 		return 0
 	}
 	d, err := os.Open(dir)
@@ -197,7 +200,7 @@ func flLeftoverRule(dir, name string, rules int) *flLeftoverJudge {
 		}
 		return nil
 	}
-	if flGoTempRe().MatchString(name) || isAtomicTempName(name) {
+	if flGoTempRe().MatchString(name) || platform.IsAtomicTempName(name) {
 		return &flLeftoverJudge{minAge: flLeftoverTempAge}
 	}
 	if rules&flLeftoverData != 0 && (name == ssDmnScriptName || name == ssDmnLauncherName) {

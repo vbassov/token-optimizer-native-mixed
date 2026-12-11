@@ -1,5 +1,9 @@
 package main
 
+import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
+
 // ss_misc2_routing.go: routing_default._trims_recorded(f) for a trims ledger
 // that holds records: bool(structural_ledger.load_trims(data_dir)), True when
 // it raises. load_trims_from either raises or keeps a trim as soon as one
@@ -19,35 +23,35 @@ package main
 // share a hash: not reproduced).
 func ssMisc2Hashable(v any) (string, bool) {
 	switch x := v.(type) {
-	case []any, jsonObj, map[string]any:
+	case []any, pyx.JsonObj, map[string]any:
 		return "", false
 	case nil:
 		return "n", true
 	case string:
 		return "s" + x, true
 	}
-	ptQFail("trims ledger id or batch that is a number")
+	pyx.PtQFail("trims ledger id or batch that is a number")
 	return "", false
 }
 
 // ssMisc2TrimsAny is bool(load_trims_from(rows)) with an exception counted True.
 func ssMisc2TrimsAny(rows []any) bool {
-	objs := make([]jsonObj, 0, len(rows))
+	objs := make([]pyx.JsonObj, 0, len(rows))
 	for _, r := range rows {
-		o, ok := r.(jsonObj)
+		o, ok := r.(pyx.JsonObj)
 		if !ok {
 			return true
 		}
 		objs = append(objs, o)
 	}
-	kind := func(o jsonObj) string {
-		k, _ := jsonObjGet(o, "kind")
+	kind := func(o pyx.JsonObj) string {
+		k, _ := pyx.JsonObjGet(o, "kind")
 		s, _ := k.(string)
 		return s
 	}
 	voided := map[string]bool{}
 	for _, o := range objs {
-		if b, _ := jsonObjGet(o, "batch"); kind(o) == "void" && ptQTruthy(b) {
+		if b, _ := pyx.JsonObjGet(o, "batch"); kind(o) == "void" && pyx.PtQTruthy(b) {
 			key, ok := ssMisc2Hashable(b)
 			if !ok {
 				return true
@@ -56,8 +60,8 @@ func ssMisc2TrimsAny(rows []any) bool {
 		}
 	}
 	for _, o := range objs {
-		if tid, _ := jsonObjGet(o, "trim_id"); kind(o) == "close" && ptQTruthy(tid) {
-			ts, _ := jsonObjGet(o, "ts")
+		if tid, _ := pyx.JsonObjGet(o, "trim_id"); kind(o) == "close" && pyx.PtQTruthy(tid) {
+			ts, _ := pyx.JsonObjGet(o, "ts")
 			if _, has, _ := ssStructuralToEpoch(ts); has {
 				if _, ok := ssMisc2Hashable(tid); !ok {
 					return true
@@ -70,7 +74,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 		if kind(o) != "trim" {
 			continue
 		}
-		id, _ := jsonObjGet(o, "id")
+		id, _ := pyx.JsonObjGet(o, "id")
 		key, ok := ssMisc2Hashable(id)
 		if !ok {
 			return true
@@ -79,7 +83,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 			continue
 		}
 		seen[key] = true
-		if b, _ := jsonObjGet(o, "batch"); ptQTruthy(b) {
+		if b, _ := pyx.JsonObjGet(o, "batch"); pyx.PtQTruthy(b) {
 			bk, ok := ssMisc2Hashable(b)
 			if !ok {
 				return true
@@ -88,7 +92,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 				continue
 			}
 		}
-		ts, _ := jsonObjGet(o, "ts")
+		ts, _ := pyx.JsonObjGet(o, "ts")
 		if _, has, _ := ssStructuralToEpoch(ts); has {
 			return true
 		}

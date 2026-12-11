@@ -12,7 +12,7 @@ package main
 // generation keys ("opus-5-5") and a pricing.json override next to fleet.db,
 // not measure.py's PRICING_TIERS (col_ctx_price.go).
 //
-// What this port does not reproduce hands off (ptQFail) before any write: a
+// What this port does not reproduce hands off (pyx.PtQFail) before any write: a
 // pricing.json that is not UTF-8 (UnicodeDecodeError escapes the except), a
 // user rate that is not a finite number (Python's arithmetic on it raises or
 // is not reproduced), model ids whose lowercase this port does not judge.
@@ -24,6 +24,9 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // faLongContextThreshold is ANTHROPIC_LONG_CONTEXT_INPUT_THRESHOLD.
@@ -78,18 +81,18 @@ func (e *faEnv) loadPricing() *faPricing {
 	}
 	override := filepath.Join(e.dbDir, "pricing.json")
 	if ssStructExists(override) {
-		f := ptQReadJSON(override, false)
-		switch f.state {
-		case jsonFileBadUTF8:
-			ptQFail("pricing.json that is not UTF-8 (UnicodeDecodeError is not caught)")
-		case jsonFileOK:
-			if obj, ok := f.v.(jsonObj); ok {
+		f := platform.PtQReadJSON(override, false)
+		switch f.State {
+		case platform.JsonFileBadUTF8:
+			pyx.PtQFail("pricing.json that is not UTF-8 (UnicodeDecodeError is not caught)")
+		case platform.JsonFileOK:
+			if obj, ok := f.V.(pyx.JsonObj); ok {
 				for _, kv := range obj {
-					rates, ok := kv.v.(jsonObj)
+					rates, ok := kv.V.(pyx.JsonObj)
 					if !ok {
 						continue
 					}
-					p.applyOverride(kv.k, rates)
+					p.applyOverride(kv.K, rates)
 				}
 			}
 		}
@@ -103,10 +106,10 @@ func (e *faEnv) loadPricing() *faPricing {
 // bundledPricesPath is _BUNDLED_PRICES_PATH (the token-optimizer skill's
 // pricing/prices.json next to the fleet-auditor skill).
 func (e *faEnv) bundledPricesPath() string {
-	if ptPluginRoot == "" {
-		ptQFail("no plugin root to find pricing/prices.json")
+	if platform.PtPluginRoot == "" {
+		pyx.PtQFail("no plugin root to find pricing/prices.json")
 	}
-	return filepath.Join(ptPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
+	return filepath.Join(platform.PtPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
 }
 
 // faUserRate is a user rate as calculate_cost multiplies it: a finite number
@@ -115,21 +118,21 @@ func faUserRate(v any) float64 {
 	switch v.(type) {
 	case json.Number, float64:
 	default:
-		ptQFail("pricing.json rate that is not a number")
+		pyx.PtQFail("pricing.json rate that is not a number")
 	}
-	n, _ := ptQNumOf(v)
-	f := n.float()
+	n, _ := pyx.PtQNumOf(v)
+	f := n.Float()
 	if math.IsNaN(f) || math.IsInf(f, 0) {
-		ptQFail("pricing.json rate that is not finite")
+		pyx.PtQFail("pricing.json rate that is not finite")
 	}
 	return f
 }
 
 // applyOverride is one `for model, rates in user_pricing.items()` step.
-func (p *faPricing) applyOverride(rawKey string, rates jsonObj) {
+func (p *faPricing) applyOverride(rawKey string, rates pyx.JsonObj) {
 	user := faCard{}
 	for _, f := range faRateFields {
-		if v, ok := jsonObjGet(rates, f); ok {
+		if v, ok := pyx.JsonObjGet(rates, f); ok {
 			user[f] = faUserRate(v)
 		}
 	}
@@ -167,26 +170,26 @@ func faBundledCards(path, section string) map[string]faCard {
 	if err != nil || !utf8.Valid(raw) {
 		return out // OSError, or a UnicodeDecodeError (a ValueError): {}
 	}
-	doc, err := jsonLoads(ssDmnUniversalNewlines(string(raw)))
-	if err == errPyJSONUnsure {
-		ptQFail("prices.json this port cannot judge")
+	doc, err := pyx.JsonLoads(ssDmnUniversalNewlines(string(raw)))
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("prices.json this port cannot judge")
 	}
-	root, ok := doc.(jsonObj)
-	if err != nil || !ok || !colEqualsOne(ptQGet(root, "schema", nil)) {
+	root, ok := doc.(pyx.JsonObj)
+	if err != nil || !ok || !colEqualsOne(pyx.PtQGet(root, "schema", nil)) {
 		return out
 	}
-	cards, ok := ptQGet(root, section, nil).(jsonObj)
+	cards, ok := pyx.PtQGet(root, section, nil).(pyx.JsonObj)
 	if !ok {
 		return out
 	}
 	for _, kv := range cards {
-		card, ok := kv.v.(jsonObj)
-		if !ok || reMatch(colPriceKeyRe(), kv.k) == nil {
+		card, ok := kv.V.(pyx.JsonObj)
+		if !ok || pyx.ReMatch(colPriceKeyRe(), kv.K) == nil {
 			continue
 		}
 		rates := faCard{}
 		for _, f := range faRateFields {
-			v := ptQGet(card, f, nil)
+			v := pyx.PtQGet(card, f, nil)
 			if v == nil {
 				continue
 			}
@@ -194,7 +197,7 @@ func faBundledCards(path, section string) map[string]faCard {
 			var x float64
 			switch v.(type) {
 			case json.Number, float64:
-				x, _ = pyFloatAny(v) // an int too large for a float raises in math.isfinite: hands off
+				x, _ = pyx.FloatAny(v) // an int too large for a float raises in math.isfinite: hands off
 				bad = math.IsNaN(x) || math.IsInf(x, 0) || x < 0 || x > 1000
 			}
 			if bad {
@@ -216,7 +219,7 @@ func faBundledCards(path, section string) map[string]faCard {
 		if _, has := rates["cache_write_1h"]; !has {
 			rates["cache_write_1h"] = float64(in * 2)
 		}
-		out[strings.ReplaceAll(kv.k, "_", "-")] = rates
+		out[strings.ReplaceAll(kv.K, "_", "-")] = rates
 	}
 	return out
 }
@@ -282,14 +285,14 @@ var faKnownProviderPrefixes = map[string]bool{
 // faLower is str.lower() for model ids (mtLower refuses what it cannot judge).
 func faLower(s string) string {
 	if !utf8.ValidString(s) {
-		ptQFail("model id that is not valid UTF-8")
+		pyx.PtQFail("model id that is not valid UTF-8")
 	}
 	return mtLower(s)
 }
 
 // faStripProviderPrefixes is shared._strip_provider_prefixes.
 func faStripProviderPrefixes(id string) string {
-	value := faLower(stripSpace(id))
+	value := faLower(pyx.StripSpace(id))
 	for {
 		slash := strings.Index(value, "/")
 		colon := strings.Index(value, ":")
@@ -330,7 +333,7 @@ func faNormalizeModelName(id string) (string, bool) {
 	var b strings.Builder
 	run := false
 	for _, r := range s {
-		if isPySpace(r) || r == '_' {
+		if pyx.IsPySpace(r) || r == '_' {
 			if !run {
 				b.WriteByte('-')
 			}
@@ -365,19 +368,19 @@ func faNormOr(id string) string {
 // faGenGroups runs the legacy and generation patterns over the lowered id:
 // legacy (major, minor, family) first, then (family, major, minor).
 func faGenGroups(m string) (legacy bool, family, major, minor string, found bool) {
-	if pyUnicodeRisky(m) {
-		ptQFail("model id with characters newer than the Unicode tables")
+	if pyx.UnicodeRisky(m) {
+		pyx.PtQFail("model id with characters newer than the Unicode tables")
 	}
-	if g := reSearch(colLegacyIDRe(), m); g != nil {
-		major, _ = ptQGroup(g, 1)
-		minor, _ = ptQGroup(g, 2)
-		family, _ = ptQGroup(g, 3)
+	if g := pyx.ReSearch(colLegacyIDRe(), m); g != nil {
+		major, _ = pyx.PtQGroup(g, 1)
+		minor, _ = pyx.PtQGroup(g, 2)
+		family, _ = pyx.PtQGroup(g, 3)
 		return true, family, major, minor, true
 	}
-	if g := reSearch(colGenerationRe(), m); g != nil {
-		family, _ = ptQGroup(g, 1)
-		major, _ = ptQGroup(g, 2)
-		minor, _ = ptQGroup(g, 3)
+	if g := pyx.ReSearch(colGenerationRe(), m); g != nil {
+		family, _ = pyx.PtQGroup(g, 1)
+		major, _ = pyx.PtQGroup(g, 2)
+		minor, _ = pyx.PtQGroup(g, 3)
 		return false, family, major, minor, true
 	}
 	return false, "", "", "", false
@@ -446,13 +449,13 @@ func (p *faPricing) pricingKey(id string) string {
 
 // faUnpriced is unpriced_summary(runs): model -> session count, in the order
 // the models first appear.
-func (e *faEnv) unpricedSummary(runs []*faRun) jsonObj {
-	out := jsonObj{}
+func (e *faEnv) unpricedSummary(runs []*faRun) pyx.JsonObj {
+	out := pyx.JsonObj{}
 	for _, r := range runs {
 		if r.model == "" {
 			continue
 		}
-		if r.cost.float() == 0 && r.tokens.total() > 0 && !e.loadPricing().isPriced(r.model) {
+		if r.cost.Float() == 0 && r.tokens.total() > 0 && !e.loadPricing().isPriced(r.model) {
 			out = mtInc(out, r.model, 1)
 		}
 	}

@@ -14,6 +14,9 @@ package main
 import (
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const dbSvRouteSettledSlack = 86400.0 // weekly_activity._SETTLED_SLACK_SECONDS
@@ -31,88 +34,88 @@ func dbSvRouteSettledBefore(paths []string, startUS int64) bool {
 }
 
 // dbSvRouteMergeUsage is weekly_activity._merge_model_usage(into, extra).
-func dbSvRouteMergeUsage(into jsonObj, extra any) jsonObj {
-	if !ptQTruthy(extra) {
+func dbSvRouteMergeUsage(into pyx.JsonObj, extra any) pyx.JsonObj {
+	if !pyx.PtQTruthy(extra) {
 		return into
 	}
-	d, isDict := extra.(jsonObj)
+	d, isDict := extra.(pyx.JsonObj)
 	if !isDict {
 		dbSvRouteThrow("attribute")
 	}
 	for _, kv := range d {
 		value := 0.0
-		if ptQTruthy(kv.v) {
-			f, st := pyFloatAny(kv.v)
-			if st != pyFloatOK {
+		if pyx.PtQTruthy(kv.V) {
+			f, st := pyx.FloatAny(kv.V)
+			if st != pyx.FloatOK {
 				continue
 			}
 			value = f
 		}
 		if value > 0 {
 			cur := 0.0
-			if v, has := jsonObjGet(into, kv.k); has {
+			if v, has := pyx.JsonObjGet(into, kv.K); has {
 				cur = v.(float64)
 			}
-			into = jsonObjSet(into, kv.k, float64(cur+value))
+			into = jsonObjSet(into, kv.K, float64(cur+value))
 		}
 	}
 	return into
 }
 
 // dbSvRouteMergeBreakdown is weekly_activity._merge_breakdown(into, extra).
-func dbSvRouteMergeBreakdown(into jsonObj, extra any) jsonObj {
-	if !ptQTruthy(extra) {
+func dbSvRouteMergeBreakdown(into pyx.JsonObj, extra any) pyx.JsonObj {
+	if !pyx.PtQTruthy(extra) {
 		return into
 	}
-	d, isDict := extra.(jsonObj)
+	d, isDict := extra.(pyx.JsonObj)
 	if !isDict {
 		dbSvRouteThrow("attribute")
 	}
 	for _, kv := range d {
-		parts, isDict := kv.v.(jsonObj)
+		parts, isDict := kv.V.(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
-		target := jsonObj{}
-		if v, has := jsonObjGet(into, kv.k); has {
-			target = v.(jsonObj)
+		target := pyx.JsonObj{}
+		if v, has := pyx.JsonObjGet(into, kv.K); has {
+			target = v.(pyx.JsonObj)
 		}
 		for _, p := range parts {
-			_, isBool := p.v.(bool)
-			n, isNum := ptQNumOf(p.v)
-			cur, has := jsonObjGet(target, p.k)
+			_, isBool := p.V.(bool)
+			n, isNum := pyx.PtQNumOf(p.V)
+			cur, has := pyx.JsonObjGet(target, p.K)
 			switch {
 			case isNum && !isBool:
-				base := pyI(0)
+				base := pyx.I(0)
 				if has {
-					b, ok := ptQNumOf(cur)
+					b, ok := pyx.PtQNumOf(cur)
 					if _, curBool := cur.(bool); !ok && !curBool {
-						ptQFail("db_sv_route_merge_breakdown_add") // <non-number> + number: TypeError
+						pyx.PtQFail("db_sv_route_merge_breakdown_add") // <non-number> + number: TypeError
 					}
 					base = b
 				}
-				target = jsonObjSet(target, p.k, pyAddN(base, n).value())
-			case p.k == "requests":
-				if l, isList := p.v.([]any); isList {
+				target = jsonObjSet(target, p.K, pyx.AddN(base, n).Value())
+			case p.K == "requests":
+				if l, isList := p.V.([]any); isList {
 					var merged []any
-					if has && ptQTruthy(cur) {
+					if has && pyx.PtQTruthy(cur) {
 						prev, isList := cur.([]any)
 						if !isList {
-							ptQFail("db_sv_route_merge_breakdown_list") // list(<non-list>)
+							pyx.PtQFail("db_sv_route_merge_breakdown_list") // list(<non-list>)
 						}
 						merged = append(merged, prev...)
 					}
-					target = jsonObjSet(target, p.k, append(append([]any{}, merged...), l...))
+					target = jsonObjSet(target, p.K, append(append([]any{}, merged...), l...))
 					continue
 				}
 				if !has {
-					target = jsonObjSet(target, p.k, p.v)
+					target = jsonObjSet(target, p.K, p.V)
 				}
 			case !has:
-				target = jsonObjSet(target, p.k, p.v)
+				target = jsonObjSet(target, p.K, p.V)
 			}
 		}
-		into = jsonObjSet(into, kv.k, target)
+		into = jsonObjSet(into, kv.K, target)
 	}
 	return into
 }
@@ -130,7 +133,7 @@ func dbSvRouteWindowEnd(path, we string, endUS int64) string {
 }
 
 // dbSvRouteActivityPrice is weekly_activity.price(facade, conn, start, end, tier) (nil = None).
-func dbSvRouteActivityPrice(c *dbCtx, db *sqlDB, w *dbSvRouteActWin) jsonObj {
+func dbSvRouteActivityPrice(c *dbCtx, db *platform.SqlDB, w *dbSvRouteActWin) pyx.JsonObj {
 	env := dbDetectColEnv(c)
 	type entry struct{ name, date, last, cost any }
 	var paths []entry
@@ -138,10 +141,10 @@ func dbSvRouteActivityPrice(c *dbCtx, db *sqlDB, w *dbSvRouteActWin) jsonObj {
 	for _, r := range dbSvRouteQuery(db, "SELECT jsonl_path, date, last_activity_day, cost_usd FROM session_log "+
 		"WHERE input_tokens IS NOT NULL AND COALESCE(is_sidechain,0)=0") {
 		paths = append(paths, entry{r[0], r[1], r[2], r[3]})
-		known[resolveLoose(dbSvRouteStr(r[0], "db_sv_route_activity_path_type"))] = true
+		known[platform.ResolveLoose(dbSvRouteStr(r[0], "db_sv_route_activity_path_type"))] = true
 	}
 	for _, f := range colFindAllJSONL(env) {
-		if real := resolveLoose(f.Path); !known[real] {
+		if real := platform.ResolveLoose(f.Path); !known[real] {
 			paths = append(paths, entry{f.Path, "", nil, nil})
 			known[real] = true
 		}
@@ -151,13 +154,13 @@ func dbSvRouteActivityPrice(c *dbCtx, db *sqlDB, w *dbSvRouteActWin) jsonObj {
 	ws, we := dbCountedISOUTC(w.startUS), dbCountedISOUTC(w.endUS)
 	floatOf := func(v any) float64 {
 		if _, isBlob := v.([]byte); isBlob {
-			ptQFail("db_sv_route_activity_cost_blob")
+			pyx.PtQFail("db_sv_route_activity_cost_blob")
 		}
-		f, st := pyFloatAny(v)
+		f, st := pyx.FloatAny(v)
 		switch st {
-		case pyFloatTypeError:
+		case pyx.FloatTypeError:
 			dbSvRouteThrow("type")
-		case pyFloatValueError:
+		case pyx.FloatValueError:
 			dbSvRouteThrow("value")
 		}
 		return f
@@ -173,18 +176,18 @@ func dbSvRouteActivityPrice(c *dbCtx, db *sqlDB, w *dbSvRouteActWin) jsonObj {
 		}
 		if _, err := os.Stat(name); err != nil {
 			day := p.last
-			if !ptQTruthy(day) {
+			if !pyx.PtQTruthy(day) {
 				day = p.date
 			}
-			if (ptQTruthy(day) && dbSvRouteStr(day, "db_sv_route_activity_day_type") < startDay) ||
-				(ptQTruthy(p.date) && dbSvRouteStr(p.date, "db_sv_route_activity_day_type") > endDay) {
+			if (pyx.PtQTruthy(day) && dbSvRouteStr(day, "db_sv_route_activity_day_type") < startDay) ||
+				(pyx.PtQTruthy(p.date) && dbSvRouteStr(p.date, "db_sv_route_activity_day_type") > endDay) {
 				continue
 			}
 			missing++
 			if p.cost == nil {
 				costComplete = false
 			} else {
-				missingCost = float64(missingCost + pyMaxN(pyFl(0.0), pyFl(floatOf(p.cost))).f)
+				missingCost = float64(missingCost + pyx.MaxN(pyx.Fl(0.0), pyx.Fl(floatOf(p.cost))).F)
 			}
 			continue
 		}
@@ -193,7 +196,7 @@ func dbSvRouteActivityPrice(c *dbCtx, db *sqlDB, w *dbSvRouteActWin) jsonObj {
 			continue
 		}
 		parsed := colParseSessionWindow(env, name, ws, dbSvRouteWindowEnd(name, we, w.endUS))
-		if len(parsed) > 0 && ptQTruthy(colGet(parsed, "is_sidechain")) {
+		if len(parsed) > 0 && pyx.PtQTruthy(colGet(parsed, "is_sidechain")) {
 			continue
 		}
 		if len(parsed) > 0 {
@@ -210,67 +213,67 @@ func dbSvRouteActivityPrice(c *dbCtx, db *sqlDB, w *dbSvRouteActWin) jsonObj {
 			}
 		}
 		if len(parsed) == 0 {
-			parsed = jsonObj{{"total_input_tokens", int64(0)}, {"total_output_tokens", int64(0)},
-				{"total_cache_create_1h", int64(0)}, {"total_cache_create_5m", int64(0)},
-				{"cache_hit_rate", int64(0)}, {"model_usage", jsonObj{}}, {"api_calls", int64(0)},
-				{"message_count", int64(0)}}
+			parsed = pyx.JsonObj{{K: "total_input_tokens", V: int64(0)}, {K: "total_output_tokens", V: int64(0)},
+				{K: "total_cache_create_1h", V: int64(0)}, {K: "total_cache_create_5m", V: int64(0)},
+				{K: "cache_hit_rate", V: int64(0)}, {K: "model_usage", V: pyx.JsonObj{}}, {K: "api_calls", V: int64(0)},
+				{K: "message_count", V: int64(0)}}
 		}
 		inp, out := dbSvRouteKeyNum(parsed, "total_input_tokens"), dbSvRouteKeyNum(parsed, "total_output_tokens")
 		cw1, cw5 := dbSvRouteKeyNum(parsed, "total_cache_create_1h"), dbSvRouteKeyNum(parsed, "total_cache_create_5m")
-		childRead := pyI(0)
-		apiCalls, has := jsonObjGet(parsed, "api_calls")
+		childRead := pyx.I(0)
+		apiCalls, has := pyx.JsonObjGet(parsed, "api_calls")
 		if !has {
 			dbSvRouteThrow("key")
 		}
 		// Billed child requests count as API calls, as in the baseline; messages
 		// stay the parent's own.
-		calls := pyI(0)
-		if ptQTruthy(apiCalls) {
+		calls := pyx.I(0)
+		if pyx.PtQTruthy(apiCalls) {
 			calls = dbSvRouteNum(apiCalls)
 		}
-		usage := dbSvRouteMergeUsage(jsonObj{}, colGet(parsed, "model_usage"))
-		breakdown := dbSvRouteMergeBreakdown(jsonObj{}, colGet(parsed, "model_usage_breakdown"))
+		usage := dbSvRouteMergeUsage(pyx.JsonObj{}, colGet(parsed, "model_usage"))
+		breakdown := dbSvRouteMergeBreakdown(pyx.JsonObj{}, colGet(parsed, "model_usage_breakdown"))
 		for _, child := range children {
 			cp := colParseSessionWindow(env, child, ws, dbSvRouteWindowEnd(child, we, w.endUS))
 			if len(cp) == 0 {
 				continue
 			}
 			cp = colParsedNetOfLedger(cp, ledger)
-			inp = pyAddN(inp, dbSvRouteKeyNum(cp, "total_input_tokens"))
-			out = pyAddN(out, dbSvRouteKeyNum(cp, "total_output_tokens"))
-			cw1 = pyAddN(cw1, dbSvRouteKeyNum(cp, "total_cache_create_1h"))
-			cw5 = pyAddN(cw5, dbSvRouteKeyNum(cp, "total_cache_create_5m"))
-			childRead = pyAddN(childRead, dbSvRouteKeyNum(cp, "total_cache_read"))
-			if v := colGet(cp, "api_calls"); ptQTruthy(v) {
-				calls = pyAddN(calls, dbSvRouteNum(v))
+			inp = pyx.AddN(inp, dbSvRouteKeyNum(cp, "total_input_tokens"))
+			out = pyx.AddN(out, dbSvRouteKeyNum(cp, "total_output_tokens"))
+			cw1 = pyx.AddN(cw1, dbSvRouteKeyNum(cp, "total_cache_create_1h"))
+			cw5 = pyx.AddN(cw5, dbSvRouteKeyNum(cp, "total_cache_create_5m"))
+			childRead = pyx.AddN(childRead, dbSvRouteKeyNum(cp, "total_cache_read"))
+			if v := colGet(cp, "api_calls"); pyx.PtQTruthy(v) {
+				calls = pyx.AddN(calls, dbSvRouteNum(v))
 			}
 			usage = dbSvRouteMergeUsage(usage, colGet(cp, "model_usage"))
 			breakdown = dbSvRouteMergeBreakdown(breakdown, colGet(cp, "model_usage_breakdown"))
 		}
-		if !calls.truthy() && !pyAddN(inp, out).truthy() {
+		if !calls.Truthy() && !pyx.AddN(inp, out).Truthy() {
 			continue
 		}
 		if p.cost == nil {
 			costComplete = false
 		} else {
-			costs = float64(costs + pyMaxN(pyFl(0.0), pyFl(floatOf(p.cost))).f)
+			costs = float64(costs + pyx.MaxN(pyx.Fl(0.0), pyx.Fl(floatOf(p.cost))).F)
 		}
-		mu, has := jsonObjGet(parsed, "model_usage")
+		mu, has := pyx.JsonObjGet(parsed, "model_usage")
 		if !has {
 			dbSvRouteThrow("key")
 		}
-		msgs, has := jsonObjGet(parsed, "message_count")
+		msgs, has := pyx.JsonObjGet(parsed, "message_count")
 		if !has {
 			dbSvRouteThrow("key")
 		}
-		read := pyAddN(pyFl(dbSvRouteFloat(colGet(parsed, "total_cache_read"))), childRead)
+		read := pyx.AddN(pyx.Fl(dbSvRouteFloat(colGet(parsed, "total_cache_read"))), childRead)
 		var hit any = int64(0)
-		if inp.truthy() {
-			hit = dbSvRouteDiv(read, inp).f
+		if inp.Truthy() {
+			hit = dbSvRouteDiv(read, inp).F
 		}
-		rows = append(rows, []any{inp.value(), out.value(), cw5.value(), cw1.value(), hit,
-			jsonDumps(mu, true, false), jsonDumps(usage, true, false),
-			calls.value(), dbSvRouteNum(msgs).value(), jsonDumps(breakdown, true, false)})
+		rows = append(rows, []any{inp.Value(), out.Value(), cw5.Value(), cw1.Value(), hit,
+			pyx.JsonDumps(mu, true, false), pyx.JsonDumps(usage, true, false),
+			calls.Value(), dbSvRouteNum(msgs).Value(), pyx.JsonDumps(breakdown, true, false)})
 	}
 	total := int64(len(rows)) + missing
 	var costShare any
@@ -282,8 +285,8 @@ func dbSvRouteActivityPrice(c *dbCtx, db *sqlDB, w *dbSvRouteActWin) jsonObj {
 	}
 	result := colTailPriceRows(c, rows, 0)
 	if result != nil {
-		result = jsonObjSet(result, "coverage", jsonObj{{"priced_sessions", int64(len(rows))},
-			{"total_sessions", total}, {"missing_recorded_cost_share", costShare}})
+		result = jsonObjSet(result, "coverage", pyx.JsonObj{{K: "priced_sessions", V: int64(len(rows))},
+			{K: "total_sessions", V: total}, {K: "missing_recorded_cost_share", V: costShare}})
 	}
 	return result
 }

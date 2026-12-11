@@ -31,6 +31,8 @@ import (
 	"sort"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 var computeDB *computeStore // nil = cache off
@@ -90,7 +92,7 @@ func closeComputeCache() {
 func projectionOf(p profile, src string, size, mtime int64) (data []byte, changed bool, err error) {
 	// The format version is part of the key: a tokopt that projects differently
 	// bumps formatVersion and never reads an older projection.
-	key := p.name + "|v" + itoa64(int64(formatVersion)) + "|" + src
+	key := p.name + "|v" + pyx.Itoa64(int64(formatVersion)) + "|" + src
 	if _, b, ok := computeDB.lookup("projections", key, size, mtime); ok {
 		return b, false, nil
 	}
@@ -271,7 +273,7 @@ func cachedResult(c *computeCtx, j computeJob, size, mtime int64) ([]byte, bool)
 		return nil, false
 	}
 	deps, result, ok := computeDB.lookup("results", computeCacheKey(c, j), size, mtime)
-	if !ok || !depsHold(c, deps) || !validJSON(result) {
+	if !ok || !depsHold(c, deps) || !pyx.ValidJSON(result) {
 		return nil, false
 	}
 	return result, true
@@ -280,7 +282,7 @@ func cachedResult(c *computeCtx, j computeJob, size, mtime int64) ([]byte, bool)
 // storeResult keeps an ok result; d is what the job read from the context
 // (nil for kinds that read none of it).
 func storeResult(c *computeCtx, j computeJob, d *computeDeps, size, mtime int64, result []byte) {
-	if computeDB == nil || !validJSON(result) {
+	if computeDB == nil || !pyx.ValidJSON(result) {
 		return
 	}
 	deps, ok := encodeDeps(c, d)

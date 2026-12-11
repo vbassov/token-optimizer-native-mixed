@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -27,7 +30,7 @@ const (
 	ssSweepCandReadCap = 4096
 )
 
-var ssSweepCandidateRe = lazyRe(`^\.\.(?:archive-cleanup\.lease|cohort_tripwire\.lock\.lease)\.candidate-[0-9a-f]{32}$`)
+var ssSweepCandidateRe = pyx.LazyRe(`^\.\.(?:archive-cleanup\.lease|cohort_tripwire\.lock\.lease)\.candidate-[0-9a-f]{32}$`)
 
 // ssMiscOwnerIsGone is lease_candidate_cleanup.owner_is_gone (tests replace it).
 var ssMiscOwnerIsGone = ssWinOwnerIsGone
@@ -36,11 +39,11 @@ var ssMiscOwnerIsGone = ssWinOwnerIsGone
 // the quality-cache dir's dead lease artifacts and the data dir's orphaned
 // lease candidates, then stamp the throttle marker.
 func ssEHSweepLeases(c *ssCtx) {
-	marker := filepath.Join(c.env.cacheDir, ssSweepMarkerName)
+	marker := filepath.Join(c.env.CacheDir, ssSweepMarkerName)
 	if st, err := os.Stat(marker); err == nil && ssMiscNowS()-ssMiscMtime(st) < ssSweepThrottleS {
 		return
 	}
-	ssSweepStaleLeases(c.env.cacheDir, ssMiscNowS())
+	ssSweepStaleLeases(c.env.CacheDir, ssMiscNowS())
 	ssSweepLeaseCandidates(c.snap, ssMiscNowS())
 	if os.MkdirAll(filepath.Dir(marker), 0o777) == nil {
 		_ = ssMiscTouch(marker)
@@ -50,7 +53,7 @@ func ssEHSweepLeases(c *ssCtx) {
 // ssSweepStaleLeases is hook_runtime._sweep_stale_leases(directory, now).
 func ssSweepStaleLeases(dir string, now float64) int {
 	removed := 0
-	if !isDirFollow(dir) {
+	if !platform.IsDirFollow(dir) {
 		return 0
 	}
 	leaseCutoff := now - ssSweepLeaseGrace
@@ -99,38 +102,38 @@ func ssSweepQleaseIsStale(path string, leaseCutoff float64, mtimeStale func() bo
 	}
 	raw = bytes3TrimBOM(raw)
 	if len(raw) >= 4 && (raw[0] == 0 || raw[1] == 0 || raw[2] == 0 || raw[3] == 0) {
-		ptQFail("qlease in a UTF-16/32 encoding")
+		pyx.PtQFail("qlease in a UTF-16/32 encoding")
 	}
 	if !utf8.Valid(raw) {
 		if bytes.IndexByte(raw, 0xED) >= 0 {
-			ptQFail("qlease that may hold surrogatepass bytes")
+			pyx.PtQFail("qlease that may hold surrogatepass bytes")
 		}
 		return mtimeStale(), false // UnicodeDecodeError is a ValueError: mtime gate
 	}
-	v, err := jsonLoads(string(raw))
-	if err == errPyJSONUnsure {
-		ptQFail("qlease JSON this port cannot judge")
+	v, err := pyx.JsonLoads(string(raw))
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("qlease JSON this port cannot judge")
 	}
 	if err != nil {
 		return mtimeStale(), false
 	}
-	owner, ok := v.(jsonObj)
+	owner, ok := v.(pyx.JsonObj)
 	if !ok {
 		return false, true // owner.get: AttributeError
 	}
-	expires, _ := jsonObjGet(owner, "expires_wall")
-	if n, isNum := ptQNumOf(expires); isNum && ssNumPositive(n) {
-		return n.float() < leaseCutoff, false
+	expires, _ := pyx.JsonObjGet(owner, "expires_wall")
+	if n, isNum := pyx.PtQNumOf(expires); isNum && ssNumPositive(n) {
+		return n.Float() < leaseCutoff, false
 	}
 	return mtimeStale(), false
 }
 
 // ssNumPositive is `x > 0` for an int / float.
-func ssNumPositive(n pyNum) bool {
-	if n.isF {
-		return n.f > 0
+func ssNumPositive(n pyx.Num) bool {
+	if n.IsF {
+		return n.F > 0
 	}
-	return n.i > 0
+	return n.I > 0
 }
 
 func bytes3TrimBOM(b []byte) []byte {
@@ -185,7 +188,7 @@ func ssSweepCandidatePid(path string) (int64, bool) {
 	}
 	if !utf8.Valid(raw) {
 		if len(raw) > ssSweepCandReadCap {
-			ptQFail("lease candidate with bad UTF-8 past its 4096-char read")
+			pyx.PtQFail("lease candidate with bad UTF-8 past its 4096-char read")
 		}
 		return 0, true // UnicodeDecodeError (ValueError): reaped
 	}
@@ -201,18 +204,18 @@ func ssSweepCandidatePid(path string) (int64, bool) {
 			n++
 		}
 	}
-	v, err := jsonLoads(text)
-	if err == errPyJSONUnsure {
-		ptQFail("lease candidate JSON this port cannot judge")
+	v, err := pyx.JsonLoads(text)
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("lease candidate JSON this port cannot judge")
 	}
 	if err != nil {
 		return 0, true
 	}
-	owner, ok := v.(jsonObj)
+	owner, ok := v.(pyx.JsonObj)
 	if !ok {
 		return 0, true
 	}
-	p, has := jsonObjGet(owner, "pid")
+	p, has := pyx.JsonObjGet(owner, "pid")
 	if !has {
 		return 0, true
 	}
@@ -223,20 +226,20 @@ func ssSweepCandidatePid(path string) (int64, bool) {
 		}
 		return 0, true
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				ptQFail("lease candidate pid outside int64")
+				pyx.PtQFail("lease candidate pid outside int64")
 			}
 			return n, true
 		}
-		return ssSweepIntOfFloat(pyFloatOf(x)), true
+		return ssSweepIntOfFloat(pyx.FloatOf(x)), true
 	case float64:
 		return ssSweepIntOfFloat(x), true
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			ptQFail("int() of an unusual pid str")
+			pyx.PtQFail("int() of an unusual pid str")
 		}
 		if !valid {
 			return 0, true
@@ -251,7 +254,7 @@ func ssSweepIntOfFloat(f float64) int64 {
 		return 0 // ValueError: reaped
 	}
 	if math.IsInf(f, 0) {
-		ptQFail("int() of an infinite pid") // OverflowError escapes the sweep
+		pyx.PtQFail("int() of an infinite pid") // OverflowError escapes the sweep
 	}
-	return pyTruncInt(f)
+	return pyx.TruncInt(f)
 }

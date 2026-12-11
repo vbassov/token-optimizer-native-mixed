@@ -1,7 +1,7 @@
 package main
 
 // db_assets.go: the page template, its renderer modules and fonts, embedded.
-// The source digest (sourceDigest in hook.go, tokopt/source-digest.sh) covers
+// The source digest (platform.SourceDigest in hook.go, tokopt/source-digest.sh) covers
 // dbassets/**, so an asset-only change gives a new release binary.
 
 import (

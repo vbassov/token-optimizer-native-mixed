@@ -15,6 +15,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -35,7 +38,7 @@ func ptGateRegex() *ptGateRegexps {
 	ptGateOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -343,7 +346,7 @@ func ptStageHasExplicitLimit(re *ptGateRegexps, tokens []string) bool {
 			if a == "-n" || (strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a[1:], "n")) {
 				return true
 			}
-			if reSearch(re.sedRange, a) != nil {
+			if pyx.ReSearch(re.sedRange, a) != nil {
 				return true
 			}
 		}
@@ -358,7 +361,7 @@ func ptHasExplicitOutputLimit(re *ptGateRegexps, command string) bool {
 	}
 	toks := ptTokenizeShell(command)
 	if toks == nil {
-		return reSearch(re.sedFallback, command) != nil || reSearch(re.headTailFallback, command) != nil
+		return pyx.ReSearch(re.sedFallback, command) != nil || pyx.ReSearch(re.headTailFallback, command) != nil
 	}
 	var stage []ptShTok
 	check := func() bool {
@@ -383,12 +386,12 @@ func ptIsDeliberateContentRead(re *ptGateRegexps, command string) bool {
 	if command == "" {
 		return false
 	}
-	if reSearch(re.jq, command) != nil || reSearch(re.inlineScript, command) != nil {
+	if pyx.ReSearch(re.jq, command) != nil || pyx.ReSearch(re.inlineScript, command) != nil {
 		return true
 	}
 	var segs []string
-	for _, s := range reSplit(re.chainSplit, stripSpace(command)) {
-		if t := stripSpace(s); t != "" {
+	for _, s := range pyx.ReSplit(re.chainSplit, pyx.StripSpace(command)) {
+		if t := pyx.StripSpace(s); t != "" {
 			segs = append(segs, t)
 		}
 	}
@@ -397,7 +400,7 @@ func ptIsDeliberateContentRead(re *ptGateRegexps, command string) bool {
 	}
 	anyCat := false
 	for _, s := range segs {
-		if reMatch(re.catMatch, s) != nil {
+		if pyx.ReMatch(re.catMatch, s) != nil {
 			anyCat = true
 			break
 		}
@@ -406,7 +409,7 @@ func ptIsDeliberateContentRead(re *ptGateRegexps, command string) bool {
 		return false
 	}
 	for _, s := range segs {
-		if reMatch(re.catSeg, s) == nil || strings.Contains(s, "|") {
+		if pyx.ReMatch(re.catSeg, s) == nil || strings.Contains(s, "|") {
 			return false
 		}
 	}
@@ -420,8 +423,8 @@ func ptBashGateFull(command, stdout, stderr string, exitCode *int64, exitNonZero
 		return "already_compressed", "marker", true
 	}
 	re := ptGateRegex()
-	if re == nil || hookTextUnsure(command) {
-		ptHandOff("bash_unicode")
+	if re == nil || pyx.HookTextUnsure(command) {
+		platform.PtHandOff("bash_unicode")
 		return "", "", false
 	}
 	if ptHasExplicitOutputLimit(re, command) {

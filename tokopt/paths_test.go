@@ -5,9 +5,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
-// expandUserEnv against ntpath.expanduser (CPython 3.12; the expected values
+// platform.ExpandUserEnv against ntpath.expanduser (CPython 3.12; the expected values
 // were produced by it). ok=false is where ntpath returns the path unchanged.
 func TestExpandUserMatchesNtpath(t *testing.T) {
 	bob := map[string]string{"USERPROFILE": `C:\Users\bob`}
@@ -44,7 +46,7 @@ func TestExpandUserMatchesNtpath(t *testing.T) {
 	}
 	for _, c := range cases {
 		getenv := func(k string) (string, bool) { v, ok := c.env[k]; return v, ok }
-		got, ok := expandUserEnv(c.p, getenv)
+		got, ok := platform.ExpandUserEnv(c.p, getenv)
 		if (c.want == "") != !ok || got != c.want {
 			t.Errorf("expandUser(%q) env %v = %q, %v; want %q", c.p, c.env, got, ok, c.want)
 		}
@@ -55,7 +57,7 @@ func TestExpandUserMatchesNtpath(t *testing.T) {
 // variables the rules read.
 func pathsIsolate(t *testing.T) string {
 	t.Helper()
-	home := resolveLoose(t.TempDir()) // CI temp paths use 8.3 names
+	home := platform.ResolveLoose(t.TempDir()) // CI temp paths use 8.3 names
 	t.Setenv("USERPROFILE", home)
 	t.Setenv("HOMEDRIVE", "")
 	t.Setenv("HOMEPATH", "")
@@ -85,18 +87,18 @@ func TestClaudeConfigDirRule(t *testing.T) {
 		{`~\cfg`, cfg, nil},
 		{`~/cfg`, cfg, nil},
 		{`~`, home, nil},
-		{`~\missing`, "", errConfigDirRejected},
-		{filepath.Join(cfg, "missing"), "", errConfigDirRejected},
-		{"relative", "", errConfigDirRejected},
+		{`~\missing`, "", platform.ErrConfigDirRejected},
+		{filepath.Join(cfg, "missing"), "", platform.ErrConfigDirRejected},
+		{"relative", "", platform.ErrConfigDirRejected},
 	}
 	for _, c := range cases {
 		t.Setenv("CLAUDE_CONFIG_DIR", c.raw)
-		got, err := claudeConfigDir()
+		got, err := platform.ClaudeConfigDir()
 		if got != c.want || !errors.Is(err, c.err) {
 			t.Errorf("CLAUDE_CONFIG_DIR=%q: %q, %v; want %q, %v", c.raw, got, err, c.want, c.err)
 		}
-		// claudeHome and the redaction reader agree with it.
-		ch, ok := claudeHome()
+		// platform.ClaudeHome and the redaction reader agree with it.
+		ch, ok := platform.ClaudeHome()
 		rd, why := rdClaudeHome()
 		switch {
 		case c.err != nil:
@@ -122,7 +124,7 @@ func TestClaudeConfigDirRule(t *testing.T) {
 	os.Unsetenv("USERPROFILE")
 	os.Unsetenv("HOMEPATH")
 	t.Setenv("CLAUDE_CONFIG_DIR", `~\cfg`)
-	if _, err := claudeConfigDir(); !errors.Is(err, errConfigDirUnexpandable) {
+	if _, err := platform.ClaudeConfigDir(); !errors.Is(err, platform.ErrConfigDirUnexpandable) {
 		t.Errorf("no profile folder: err = %v, want errConfigDirUnexpandable", err)
 	}
 	if p, raised := fdSettingsPath(); !raised || p != "" {

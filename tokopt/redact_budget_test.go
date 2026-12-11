@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // rdPatternByLabel is the built-in pattern with that label.
@@ -43,7 +45,7 @@ func TestRedactLineSearchSameMatches(t *testing.T) {
 		}
 		old := *p
 		old.skip = nil
-		old.re = mustPy(strings.Replace(p.src, `\s++`, `\s+`, 1), p.flags) // the Python source
+		old.re = pyx.MustPy(strings.Replace(p.src, `\s++`, `\s+`, 1), p.flags) // the Python source
 		changed := 0
 		defer func() {
 			if changed < 1000 {
@@ -145,19 +147,19 @@ func TestRedactTimeoutRefuses(t *testing.T) {
 }
 
 // TestPyreMatchTimeoutHidesSubject: a match that runs past MatchTimeout gives
-// errPyreTimeout (a redaction refusal), with none of the subject in it.
+// pyx.ErrPyreTimeout (a redaction refusal), with none of the subject in it.
 func TestPyreMatchTimeoutHidesSubject(t *testing.T) {
-	re := mustPy(`(?:a|aa)+c`, 0)
+	re := pyx.MustPy(`(?:a|aa)+c`, 0)
 	re.MatchTimeout = 50 * time.Millisecond
 	subj := []rune(strings.Repeat("a", 60) + "SUBJECTMARK")
-	_, err := pyreSearchFrom(re, subj, 0, false)
-	if !errors.Is(err, errPyreTimeout) || strings.Contains(err.Error(), "SUBJECTMARK") {
+	_, err := pyx.PyreSearchFrom(re, subj, 0, false)
+	if !errors.Is(err, pyx.ErrPyreTimeout) || strings.Contains(err.Error(), "SUBJECTMARK") {
 		t.Fatalf("err = %v", err)
 	}
 	if rdRefuseWhy(err) != rdRefuseTimeout || rdRefuseWhy(errRdTimeout) != rdRefuseTimeout {
 		t.Errorf("why = %q", rdRefuseWhy(err))
 	}
-	if v := pyreVariant(re, pyreVarAnchored); v == nil || v.MatchTimeout != re.MatchTimeout {
+	if v := pyx.PyreVariant(re, pyx.PyreVarAnchored); v == nil || v.MatchTimeout != re.MatchTimeout {
 		t.Errorf("variant does not inherit the timeout")
 	}
 }

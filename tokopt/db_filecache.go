@@ -18,6 +18,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/ncruces/go-sqlite3"
 )
 
@@ -49,7 +52,7 @@ func dbOpenFileCache(root string) *dbFileCache {
 	if root == "" || os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_CACHE") == "0" {
 		return nil
 	}
-	c := cacheDBOpen(filepath.Join(root, dbFileCacheName), 2*time.Second)
+	c := platform.CacheDBOpen(filepath.Join(root, dbFileCacheName), 2*time.Second)
 	if c == nil {
 		return nil
 	}
@@ -155,7 +158,7 @@ func dbFileCacheClose(fc *dbFileCache) {
 		return
 	}
 	if fc.writing || fc.begin() {
-		_ = fc.c.Exec("DELETE FROM entries WHERE used < " + itoa64(fc.now-int64(dbFileCacheTTL/time.Second)))
+		_ = fc.c.Exec("DELETE FROM entries WHERE used < " + pyx.Itoa64(fc.now-int64(dbFileCacheTTL/time.Second)))
 		if fc.c.Exec("COMMIT") != nil {
 			_ = fc.c.Exec("ROLLBACK")
 		}

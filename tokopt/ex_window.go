@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -61,10 +63,10 @@ type exWindow struct {
 func exPyInt(s string) (*big.Int, bool) {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
-			ptQFail("int() of a non-ASCII str")
+			pyx.PtQFail("int() of a non-ASCII str")
 		}
 	}
-	s = stripSpace(s)
+	s = pyx.StripSpace(s)
 	neg := false
 	if s != "" && (s[0] == '+' || s[0] == '-') {
 		neg = s[0] == '-'
@@ -107,7 +109,7 @@ func exPyInt(s string) (*big.Int, bool) {
 func exBoundedInt(value, flag string, lo, hi int64) (int64, error) {
 	n, ok := exPyInt(value)
 	if !ok {
-		return 0, exSpecError{"--" + flag + " wants an integer, got " + pyReprStr(value)}
+		return 0, exSpecError{"--" + flag + " wants an integer, got " + pyx.ReprStr(value)}
 	}
 	if n.Cmp(big.NewInt(lo)) < 0 || n.Cmp(big.NewInt(hi)) > 0 {
 		return 0, exSpecError{"--" + flag + " must be between " + big.NewInt(lo).String() + " and " +
@@ -157,7 +159,7 @@ func exSpecFromFlags(flags map[string]string) (*exReadSpec, error) {
 			return nil, exSpecError{"--" + f + " requires --match"}
 		}
 	}
-	if hasMatch && stripSpace(flags["match"]) == "" {
+	if hasMatch && pyx.StripSpace(flags["match"]) == "" {
 		return nil, exSpecError{"--match needs a non-empty pattern"}
 	}
 	if hasLines {
@@ -263,14 +265,14 @@ func (t *exText) charWindow(start, length int64) (exWindow, error) {
 	return t.window(int(start), int(end), start > 0, end < total), nil
 }
 
-var exLineSpecRe = lazyRe(`^([0-9]+)(?:(?::([0-9]*))|(?:-([0-9]*)))?$`)
+var exLineSpecRe = pyx.LazyRe(`^([0-9]+)(?:(?::([0-9]*))|(?:-([0-9]*)))?$`)
 
 // exLineWindow is archive_window.line_window.
 func (t *exText) lineWindow(spec string) (exWindow, error) {
-	s := stripSpace(spec)
+	s := pyx.StripSpace(spec)
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
-			ptQFail("--lines with a non-ASCII character (\\d matches other digits)")
+			pyx.PtQFail("--lines with a non-ASCII character (\\d matches other digits)")
 		}
 	}
 	m := exLineSpecRe().FindStringSubmatch(s)

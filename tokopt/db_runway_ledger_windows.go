@@ -21,6 +21,9 @@ package main
 import (
 	"errors"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbRunwayTrafficBasis is input_traffic's basis.
@@ -33,25 +36,25 @@ var dbRunwayEstimatedTypes = map[string]bool{
 }
 
 // dbRunwayQuery is conn.execute(q, args).fetchall(); a sqlite3.Error is raised.
-func dbRunwayQuery(db *sqlDB, q string, args ...any) [][]any {
-	rows, err := db.query(q, args...)
+func dbRunwayQuery(db *platform.SqlDB, q string, args ...any) [][]any {
+	rows, err := db.Query(q, args...)
 	if err != nil {
 		if colDBErr(err) != nil {
 			dbRunwayRaise("sqlite")
 		}
-		ptQFail("db_runway_query")
+		pyx.PtQFail("db_runway_query")
 	}
 	return rows
 }
 
 // dbRunwayColumns is {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}.
-func dbRunwayColumns(db *sqlDB, table string) map[string]bool {
+func dbRunwayColumns(db *platform.SqlDB, table string) map[string]bool {
 	cols, err := dbPricingColumns(db, table)
 	if err != nil {
 		if colDBErr(err) != nil {
 			dbRunwayRaise("sqlite")
 		}
-		ptQFail("db_runway_columns")
+		pyx.PtQFail("db_runway_columns")
 	}
 	return cols
 }
@@ -61,23 +64,23 @@ func dbRunwayColumns(db *sqlDB, table string) map[string]bool {
 func dbRunwayLoads(v any) (any, bool) {
 	switch x := v.(type) {
 	case string:
-		out, err := jsonLoads(x)
+		out, err := pyx.JsonLoads(x)
 		if err != nil {
-			if errors.Is(err, errPyJSONDecode) {
+			if errors.Is(err, pyx.ErrPyJSONDecode) {
 				return nil, false
 			}
-			ptQFail("db_runway_json_unsure")
+			pyx.PtQFail("db_runway_json_unsure")
 		}
 		return out, true
 	case []byte:
-		ptQFail("db_runway_json_of_blob") // json.loads decodes bytes
+		pyx.PtQFail("db_runway_json_of_blob") // json.loads decodes bytes
 	}
 	return nil, false
 }
 
 // dbRunwayParentColumns are the parent usage column and the sidechain filter of
 // extra_work / plan_limits_summary.
-func dbRunwayParentColumns(db *sqlDB) (string, string) {
+func dbRunwayParentColumns(db *platform.SqlDB) (string, string) {
 	cols := dbRunwayColumns(db, "session_log")
 	parent, side := "daily_usage_json", "1=1"
 	if cols["parent_daily_usage_json"] {
@@ -111,7 +114,7 @@ func dbRunwayLedger(c *dbCtx) (tr dbRunwayTraffic, saved int64, ok bool) {
 }
 
 // dbRunwayInputTraffic is headline.input_traffic(conn, start, end).
-func dbRunwayInputTraffic(db *sqlDB, start, end string) dbRunwayTraffic {
+func dbRunwayInputTraffic(db *platform.SqlDB, start, end string) dbRunwayTraffic {
 	cols := dbRunwayColumns(db, "session_log")
 	parent, daily, side := "NULL", "NULL", "0"
 	if cols["parent_daily_usage_json"] {
@@ -134,7 +137,7 @@ func dbRunwayInputTraffic(db *sqlDB, start, end string) dbRunwayTraffic {
 			}
 		}
 		v, ok := dbRunwayLoads(src)
-		usage, isDict := v.(jsonObj)
+		usage, isDict := v.(pyx.JsonObj)
 		if !ok || !isDict {
 			missing++
 			continue
@@ -143,12 +146,12 @@ func dbRunwayInputTraffic(db *sqlDB, start, end string) dbRunwayTraffic {
 			combined++
 		}
 		for _, day := range usage {
-			models, isDict := day.v.(jsonObj)
-			if !(start <= day.k && day.k <= end) || !isDict {
+			models, isDict := day.V.(pyx.JsonObj)
+			if !(start <= day.K && day.K <= end) || !isDict {
 				continue
 			}
 			for _, b := range models {
-				bucket, isDict := b.v.(jsonObj)
+				bucket, isDict := b.V.(pyx.JsonObj)
 				if !isDict {
 					continue
 				}
@@ -168,7 +171,7 @@ type dbRunwayEventTotal struct {
 }
 
 // dbRunwaySavedTokens is _runway_saved_tokens(conn, cutoff).
-func dbRunwaySavedTokens(db *sqlDB, cutoff string) int64 {
+func dbRunwaySavedTokens(db *platform.SqlDB, cutoff string) int64 {
 	table := colCountedTable(db, "savings_events")
 	expr := dbPricingReexpandType("")
 	if !dbRunwayColumns(db, table)["detail"] {
@@ -184,7 +187,7 @@ func dbRunwaySavedTokens(db *sqlDB, cutoff string) int64 {
 				continue
 			}
 		default:
-			ptQFail("db_runway_event_type_not_text")
+			pyx.PtQFail("db_runway_event_type_not_text")
 		}
 		byEvent = append(byEvent, dbRunwayEventTotal{r[0], dbRunwayIntOr0(r[1])})
 	}
@@ -207,15 +210,15 @@ func dbRunwaySavedTokens(db *sqlDB, cutoff string) int64 {
 	}
 	sub := func(k string, n int64) { // by_event[k] = by_event.get(k, 0) - n
 		if i := find(k); i >= 0 {
-			byEvent[i].v = pySubN(pyI(byEvent[i].v), pyI(n)).i
+			byEvent[i].v = pyx.SubN(pyx.I(byEvent[i].v), pyx.I(n)).I
 			return
 		}
-		byEvent = append(byEvent, dbRunwayEventTotal{k, pySubN(pyI(0), pyI(n)).i})
+		byEvent = append(byEvent, dbRunwayEventTotal{k, pyx.SubN(pyx.I(0), pyx.I(n)).I})
 	}
 	reexpanded := pop("tool_archive_reexpand")
 	deltaReread := pop("delta_read_reread")
 	if i := find("bash_archive_reexpand"); i >= 0 {
-		byEvent[i].v = pyMulN(pyI(byEvent[i].v), pyI(-1)).i
+		byEvent[i].v = pyx.MulN(pyx.I(byEvent[i].v), pyx.I(-1)).I
 	}
 	if reexpanded != 0 {
 		sub("tool_archive", reexpanded)
@@ -233,9 +236,9 @@ func dbRunwaySavedTokens(db *sqlDB, cutoff string) int64 {
 		rows := dbRunwayQuery(db, "SELECT COALESCE(SUM(original_tokens-compressed_tokens),0) FROM "+ceTable+
 			" WHERE timestamp >= ? AND (tier IS NULL OR tier = 'measured')", cutoff)
 		if len(rows) == 0 || len(rows[0]) == 0 {
-			ptQFail("db_runway_compressed_total_row")
+			pyx.PtQFail("db_runway_compressed_total_row")
 		}
-		return pyAddN(pyI(saved), pyI(dbRunwayIntOr0(rows[0][0]))).i
+		return pyx.AddN(pyx.I(saved), pyx.I(dbRunwayIntOr0(rows[0][0]))).I
 	}
 	type featureTotal struct {
 		k any
@@ -247,7 +250,7 @@ func dbRunwaySavedTokens(db *sqlDB, cutoff string) int64 {
 		switch r[0].(type) {
 		case nil, string, int64, float64:
 		default:
-			ptQFail("db_runway_feature_type")
+			pyx.PtQFail("db_runway_feature_type")
 		}
 		compressed = append(compressed, featureTotal{r[0], r[1]})
 	}
@@ -268,7 +271,7 @@ func dbRunwaySavedTokens(db *sqlDB, cutoff string) int64 {
 				idx, cur = i, compressed[i].v
 			}
 		}
-		n := pyAddN(pyI(dbRunwayIntOr0(cur)), pyI(debit)).i
+		n := pyx.AddN(pyx.I(dbRunwayIntOr0(cur)), pyx.I(debit)).I
 		if idx >= 0 {
 			compressed[idx].v = n
 		} else {
@@ -308,7 +311,7 @@ func dbRunwayExtraWork(c *dbCtx) any {
 			src = "{}"
 		}
 		v, ok := dbRunwayLoads(src)
-		daily, isDict := v.(jsonObj)
+		daily, isDict := v.(pyx.JsonObj)
 		if !ok || !isDict {
 			continue // TypeError / ValueError, or .items() on a non-dict (AttributeError)
 		}
@@ -320,38 +323,38 @@ func dbRunwayExtraWork(c *dbCtx) any {
 	counted := dbCountedSummary(c, dbRunwayDays, true)
 	dbCountedApplyOneshotPricing(summary, counted) // the estimates read no oneshot_pricing
 	comps := dbSvStoryAction(summary, counted)
-	var items []pyNum
+	var items []pyx.Num
 	for _, kv := range dbSvStoryDict(dbRunwayGet(comps, "estimates_usd")) {
-		if kv.k == "hint_followed" || kv.k == "resume_lean_verified" {
+		if kv.K == "hint_followed" || kv.K == "resume_lean_verified" {
 			continue
 		}
-		f, isF := kv.v.(float64)
+		f, isF := kv.V.(float64)
 		if !isF {
-			ptQFail("db_runway_estimate_not_a_float")
+			pyx.PtQFail("db_runway_estimate_not_a_float")
 		}
-		items = append(items, pyFl(f)) // float(value or 0) of a float is the float
+		items = append(items, pyx.Fl(f)) // float(value or 0) of a float is the float
 	}
-	pct := pyMulN(pyDivN(pySumN(items...), pyFl(actual)), pyI(100))
-	return pyMaxN(pyFl(0.0), pct).f
+	pct := pyx.MulN(pyx.DivN(pyx.SumN(items...), pyx.Fl(actual)), pyx.I(100))
+	return pyx.MaxN(pyx.Fl(0.0), pct).F
 }
 
 // dbRunwayRowCost adds one session row's priced usage to actual; a raise inside the row (an
 // AttributeError on a non-dict, int() of a bad value) skips the rest of the row, keeping what
 // it added before.
-func dbRunwayRowCost(c *dbCtx, daily jsonObj, cutoff, today string, actual float64) float64 {
+func dbRunwayRowCost(c *dbCtx, daily pyx.JsonObj, cutoff, today string, actual float64) float64 {
 	for _, day := range daily {
-		if !(cutoff <= day.k && day.k <= today) {
+		if !(cutoff <= day.K && day.K <= today) {
 			continue
 		}
-		models, isDict := day.v.(jsonObj)
+		models, isDict := day.V.(pyx.JsonObj)
 		if !isDict {
 			return actual
 		}
 		for _, mu := range models {
-			if !dbPricingIsPriced(c, mu.k, "") {
+			if !dbPricingIsPriced(c, mu.K, "") {
 				continue
 			}
-			usage, isDict := mu.v.(jsonObj)
+			usage, isDict := mu.V.(pyx.JsonObj)
 			if !isDict {
 				return actual
 			}
@@ -363,7 +366,7 @@ func dbRunwayRowCost(c *dbCtx, daily jsonObj, cutoff, today string, actual float
 				}
 				n[i] = v
 			}
-			actual = float64(actual + dbPricingModelCost(c, mu.k, n[0], n[1], n[2], n[3], "", nil, nil, false))
+			actual = float64(actual + dbPricingModelCost(c, mu.K, n[0], n[1], n[2], n[3], "", nil, nil, false))
 		}
 	}
 	return actual
@@ -374,32 +377,32 @@ func dbRunwayRowCost(c *dbCtx, daily jsonObj, cutoff, today string, actual float
 // computed (oneshot_pricing before the counted classes, the cold-guard estimate before the
 // refresh). savings.build_memo is off with either switch at "0" (the CI comparison runs so);
 // the view is then computed again, after cold_guard's refresh.
-func dbRunwayMergedSummary(c *dbCtx) jsonObj {
+func dbRunwayMergedSummary(c *dbCtx) pyx.JsonObj {
 	parts := map[string]any{}
 	for _, kv := range dbSvCoreMerged(c, dbRunwayDays, "") {
-		parts[kv.k] = kv.v
+		parts[kv.K] = kv.V
 	}
 	res, err := c.Result("savings-structural")
 	if err != nil {
-		ptQFail("db_runway_structural_unit_failed")
+		pyx.PtQFail("db_runway_structural_unit_failed")
 	}
-	structural, _ := res.(jsonObj)
+	structural, _ := res.(pyx.JsonObj)
 	for _, kv := range structural {
-		parts[strings.TrimPrefix(kv.k, "savings.")] = kv.v
+		parts[strings.TrimPrefix(kv.K, "savings.")] = kv.V
 	}
 	for _, kv := range dbSvEstMerged(c, dbRunwayDays, "") {
-		parts[kv.k] = kv.v
+		parts[kv.K] = kv.V
 	}
 	for _, kv := range dbSvRouteMerged(c, dbRunwayDays, "") {
-		parts[kv.k] = kv.v
+		parts[kv.K] = kv.V
 	}
 	if c.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") == "0" || c.Getenv("TOKEN_OPTIMIZER_BUILD_MEMO") == "0" {
 		parts["cold_guard_estimated"] = dbSvEstColdRefresh(c)
 	}
-	var s jsonObj
+	var s pyx.JsonObj
 	for _, k := range dbSavingsKeys {
 		if v, ok := parts[k]; ok {
-			s = append(s, jsonKV{k, v})
+			s = append(s, pyx.JsonKV{K: k, V: v})
 		}
 	}
 	return s
@@ -422,7 +425,7 @@ var dbRunwayClasses = [5]string{"input", "cache_write_5m", "cache_write_1h", "ca
 
 // dbRunwayPlanLimits is plan_limits_summary(facade, conn, 30) (no try: a raise is
 // runway_snapshot's).
-func dbRunwayPlanLimits(c *dbCtx) jsonObj {
+func dbRunwayPlanLimits(c *dbCtx) pyx.JsonObj {
 	db := dbSvCoreDB(c)
 	cutoff := dbSvCoreCutoffDate(c, dbRunwayDays)
 	today := dbSmallNaive(c).Format("2006-01-02")
@@ -441,24 +444,24 @@ func dbRunwayPlanLimits(c *dbCtx) jsonObj {
 			src = "{}"
 		}
 		v, ok := dbRunwayLoads(src)
-		daily, isDict := v.(jsonObj)
+		daily, isDict := v.(pyx.JsonObj)
 		if !ok || !isDict {
 			continue
 		}
 		for _, day := range daily {
-			models, isDict := day.v.(jsonObj)
-			if !(cutoff <= day.k && day.k <= today && isDict) {
+			models, isDict := day.V.(pyx.JsonObj)
+			if !(cutoff <= day.K && day.K <= today && isDict) {
 				continue
 			}
 			for _, mu := range models {
-				usage, isDict := mu.v.(jsonObj)
+				usage, isDict := mu.V.(pyx.JsonObj)
 				if !isDict {
 					continue
 				}
 				fresh := dbRunwayIntOr0(dbRunwayGet(usage, "fresh_input"))
 				out := dbRunwayIntOr0(dbRunwayGet(usage, "output"))
-				dbCountedAdd(&diag, pyAddN(pyI(fresh), pyI(out)).i)
-				lu := dbRunwayLimitUnits(c, mu.k, usage)
+				dbCountedAdd(&diag, pyx.AddN(pyx.I(fresh), pyx.I(out)).I)
+				lu := dbRunwayLimitUnits(c, mu.K, usage)
 				if !lu.priced {
 					dbCountedAdd(&unpriced, lu.unpriced)
 					continue
@@ -466,13 +469,13 @@ func dbRunwayPlanLimits(c *dbCtx) jsonObj {
 				denom = float64(denom + lu.units)
 				found := false
 				for i := range weights {
-					if weights[i].model == mu.k {
+					if weights[i].model == mu.K {
 						weights[i].w = float64(weights[i].w + lu.units)
 						found = true
 					}
 				}
 				if !found {
-					weights = append(weights, weight{mu.k, float64(0.0 + lu.units)})
+					weights = append(weights, weight{mu.K, float64(0.0 + lu.units)})
 				}
 				for i := range byClass {
 					byClass[i] = float64(byClass[i] + lu.byClass[i])
@@ -495,48 +498,48 @@ func dbRunwayPlanLimits(c *dbCtx) jsonObj {
 		share = dbRunwayRound(float64(float64(0.0/denom)*100.0), 4)
 	}
 	guard := dbSvEstColdGuard(c, dbRunwayDays, "", nil, nil)
-	estimated := jsonObj{}
+	estimated := pyx.JsonObj{}
 	units := dbRunwayGet(guard, "limit_units_saved")
-	if ptQTruthy(dbRunwayGet(guard, "events")) && units != nil {
-		label, has := jsonObjGet(guard, "label")
+	if pyx.PtQTruthy(dbRunwayGet(guard, "events")) && units != nil {
+		label, has := pyx.JsonObjGet(guard, "label")
 		if !has {
 			dbRunwayRaise("key")
 		}
 		var unitShare any
 		if denom > 0 {
-			n, isNum := ptQNumOf(units)
+			n, isNum := pyx.PtQNumOf(units)
 			if !isNum {
-				ptQFail("db_runway_cold_guard_units_type")
+				pyx.PtQFail("db_runway_cold_guard_units_type")
 			}
-			unitShare = pyRoundN(pyMulN(pyDivN(n, pyFl(denom)), pyFl(100.0)), 4).value()
+			unitShare = pyx.RoundN(pyx.MulN(pyx.DivN(n, pyx.Fl(denom)), pyx.Fl(100.0)), 4).Value()
 		}
-		estimated = jsonObj{{"cold_guard_estimated", jsonObj{{"label", label}, {"saved_units", units}, {"share_pct", unitShare}}}}
+		estimated = pyx.JsonObj{{K: "cold_guard_estimated", V: pyx.JsonObj{{K: "label", V: label}, {K: "saved_units", V: units}, {K: "share_pct", V: unitShare}}}}
 	}
-	classes := make(jsonObj, len(dbRunwayClasses))
+	classes := make(pyx.JsonObj, len(dbRunwayClasses))
 	for i, k := range dbRunwayClasses {
-		classes[i] = jsonKV{k, dbRunwayRound(byClass[i], 2)}
+		classes[i] = pyx.JsonKV{K: k, V: dbRunwayRound(byClass[i], 2)}
 	}
-	return jsonObj{
-		{"label", dbRunwayLimitUnitsLabel},
-		{"share_pct", share},
-		{"saved_units", 0.0},
-		{"denominator_units", dbRunwayRound(denom, 2)},
-		{"unpriced_tokens", unpriced},
-		{"unpriced_estimate_events", int64(0)},
-		{"diagnostic_fresh_plus_output_tokens", diag},
-		{"by_class", classes},
-		{"reference_model", ref},
-		{"estimated_by_feature", estimated},
+	return pyx.JsonObj{
+		{K: "label", V: dbRunwayLimitUnitsLabel},
+		{K: "share_pct", V: share},
+		{K: "saved_units", V: 0.0},
+		{K: "denominator_units", V: dbRunwayRound(denom, 2)},
+		{K: "unpriced_tokens", V: unpriced},
+		{K: "unpriced_estimate_events", V: int64(0)},
+		{K: "diagnostic_fresh_plus_output_tokens", V: diag},
+		{K: "by_class", V: classes},
+		{K: "reference_model", V: ref},
+		{K: "estimated_by_feature", V: estimated},
 	}
 }
 
 // dbRunwayLimitUnits is limit_units({"model": model, **usage}) (tier None, per_request False).
-func dbRunwayLimitUnits(c *dbCtx, model string, usage jsonObj) dbRunwayLU {
-	if _, has := jsonObjGet(usage, "model"); has {
-		ptQFail("db_runway_usage_model_key") // **usage would replace the model
+func dbRunwayLimitUnits(c *dbCtx, model string, usage pyx.JsonObj) dbRunwayLU {
+	if _, has := pyx.JsonObjGet(usage, "model"); has {
+		pyx.PtQFail("db_runway_usage_model_key") // **usage would replace the model
 	}
 	get := func(k string, def any) any {
-		if v, ok := jsonObjGet(usage, k); ok {
+		if v, ok := pyx.JsonObjGet(usage, k); ok {
 			return v
 		}
 		return def
@@ -551,8 +554,8 @@ func dbRunwayLimitUnits(c *dbCtx, model string, usage jsonObj) dbRunwayLU {
 	if cw1 != nil || cw5 != nil {
 		w1 = dbRunwayIntOr0(cw1)
 		w5 = dbRunwayIntOr0(cw5)
-		unsplit := max(0, pySubN(pySubN(pyI(cwTotal), pyI(w1)), pyI(w5)).i)
-		w5 = pyAddN(pyI(w5), pyI(unsplit)).i
+		unsplit := max(0, pyx.SubN(pyx.SubN(pyx.I(cwTotal), pyx.I(w1)), pyx.I(w5)).I)
+		w5 = pyx.AddN(pyx.I(w5), pyx.I(unsplit)).I
 	} else {
 		w5 = cwTotal
 	}
@@ -573,7 +576,7 @@ func dbRunwayLimitUnits(c *dbCtx, model string, usage jsonObj) dbRunwayLU {
 	if !priced {
 		var tokens int64
 		for _, n := range []int64{inp, out, cr, w5, w1} {
-			dbCountedAdd(&tokens, pyAbsN(pyI(n)).i)
+			dbCountedAdd(&tokens, pyx.AbsN(pyx.I(n)).I)
 		}
 		return dbRunwayLU{unpriced: tokens}
 	}
@@ -584,9 +587,9 @@ func dbRunwayLimitUnits(c *dbCtx, model string, usage jsonObj) dbRunwayLU {
 		float64(float64(cr) * crRatio),
 		float64(float64(out) * outRatio),
 	}
-	items := make([]pyNum, len(by))
+	items := make([]pyx.Num, len(by))
 	for i, v := range by {
-		items[i] = pyFl(v)
+		items[i] = pyx.Fl(v)
 	}
-	return dbRunwayLU{priced: true, units: pySumN(items...).f, byClass: by}
+	return dbRunwayLU{priced: true, units: pyx.SumN(items...).F, byClass: by}
 }

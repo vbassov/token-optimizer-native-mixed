@@ -2,6 +2,10 @@
 
 package main
 
+import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
+
 // db_gap_keepwarm_windows.go: cache_policy.keepwarm_detect_realized(now=now), the booking step
 // keepwarm_economics.headline_pool runs before it reads the ledger (db_sv_est_keepwarm_windows.go).
 //
@@ -24,17 +28,17 @@ func dbGapKeepwarmDetect(c *dbCtx, now float64) {
 		rows := dk.loadLedgerRows()
 		booked = map[string]bool{}
 		for _, r := range rows {
-			if st := ptQGet(r, "status", nil); dkModStrIs(st, "realized") || dkModStrIs(st, "loss") {
-				if key := ptQGet(r, "pause_key", nil); ptQTruthy(key) {
+			if st := pyx.PtQGet(r, "status", nil); dkModStrIs(st, "realized") || dkModStrIs(st, "loss") {
+				if key := pyx.PtQGet(r, "pause_key", nil); pyx.PtQTruthy(key) {
 					booked[ptQPyStr(key)] = true
 				}
 			}
 		}
 		proved = map[string][]any{}
 		for _, r := range rows {
-			if dkModStrIs(ptQGet(r, "source", nil), "keepwarm-headless") && dkModStrIs(ptQGet(r, "status", nil), "ok") &&
-				ptQGet(r, "proof", nil) == true {
-				key := dkKwKey(ptQGet(r, "pause_key", nil))
+			if dkModStrIs(pyx.PtQGet(r, "source", nil), "keepwarm-headless") && dkModStrIs(pyx.PtQGet(r, "status", nil), "ok") &&
+				pyx.PtQGet(r, "proof", nil) == true {
+				key := dkKwKey(pyx.PtQGet(r, "pause_key", nil))
 				proved[key] = append(proved[key], dkKwGet(r, "ts"))
 			}
 		}
@@ -48,8 +52,8 @@ func dbGapKeepwarmDetect(c *dbCtx, now float64) {
 			// except Exception: one scrubbed scheduler log line, then continue.
 			func() {
 				defer func() { _ = recover() }()
-				k.logAppend(jsonObj{{"ts", now}, {"event", "detect_realized_error"},
-					{"session_id", dkModHead(ptQPyStr(ptQGet(rec, "session_id", nil)), 64)}, {"error", exc}})
+				k.logAppend(pyx.JsonObj{{K: "ts", V: now}, {K: "event", V: "detect_realized_error"},
+					{K: "session_id", V: dkModHead(ptQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
 			}()
 		}
 	}
@@ -57,18 +61,18 @@ func dbGapKeepwarmDetect(c *dbCtx, now float64) {
 
 // dbGapKeepwarmOne runs one pass of the record loop: the exception class Python's per-record
 // except would catch, "" when the pass ended normally. A value the port cannot judge hands off.
-func dbGapKeepwarmOne(k *mcKwt, rec jsonObj, now float64, booked map[string]bool, proved map[string][]any) (exc string) {
+func dbGapKeepwarmOne(k *mcKwt, rec pyx.JsonObj, now float64, booked map[string]bool, proved map[string][]any) (exc string) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch x := r.(type) {
 			case dkModExc:
 				exc = x.class
-			case ptQUnsure:
-				ptQFail("db_gap_keepwarm_" + colReasonSlug(x.why))
+			case pyx.PtQUnsure:
+				pyx.PtQFail("db_gap_keepwarm_" + colReasonSlug(x.Why))
 			case colHandoff:
-				ptQFail("db_gap_keepwarm_" + colReasonSlug(x.why))
+				pyx.PtQFail("db_gap_keepwarm_" + colReasonSlug(x.why))
 			default:
-				ptQFail("db_gap_keepwarm_record_unsure")
+				pyx.PtQFail("db_gap_keepwarm_record_unsure")
 			}
 		}
 	}()

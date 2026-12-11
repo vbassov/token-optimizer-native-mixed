@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -39,7 +41,7 @@ func ssWinSpawnFlags(argv, env []string, cwd string, flags uint32, out *os.File)
 
 // ssWinPathExt is os.getenv("PATHEXT") or shutil's default, split.
 func ssWinPathExt(c *ssCtx) []string {
-	src, _ := c.env.env("PATHEXT")
+	src, _ := c.env.Getenv("PATHEXT")
 	if src == "" {
 		src = ".COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC"
 	}
@@ -53,7 +55,7 @@ func ssWinPathExt(c *ssCtx) []string {
 }
 
 func ssWinPathDirs(c *ssCtx) []string {
-	p, _ := c.env.env("PATH")
+	p, _ := c.env.Getenv("PATH")
 	if p == "" {
 		return nil
 	}
@@ -61,7 +63,7 @@ func ssWinPathDirs(c *ssCtx) []string {
 }
 
 func ssWinNeedCwd(c *ssCtx) bool {
-	_, set := c.env.env("NoDefaultCurrentDirectoryInExePath")
+	_, set := c.env.Getenv("NoDefaultCurrentDirectoryInExePath")
 	return !set
 }
 
@@ -183,7 +185,7 @@ func ssWinOwnerIsGone(pid int64) bool {
 		return false
 	}
 	if pid > 0xFFFFFFFF {
-		ptQFail("owner pid wider than a DWORD") // ctypes' masking vs ArgumentError: not pinned
+		pyx.PtQFail("owner pid wider than a DWORD") // ctypes' masking vs ArgumentError: not pinned
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {

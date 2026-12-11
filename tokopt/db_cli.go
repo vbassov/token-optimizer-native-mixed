@@ -15,6 +15,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const dbExitFallback = 75
@@ -42,7 +45,7 @@ func runDashboardBuild(args []string) int {
 		return dbExitFallback
 	}
 	c.Days, c.Quiet, c.Force = *days, *quiet, *force
-	ptPluginRoot = c.PluginRoot // the reused hook and collect ports read it (prices.json, plugin files)
+	platform.PtPluginRoot = c.PluginRoot // the reused hook and collect ports read it (prices.json, plugin files)
 	if *out != "" {
 		if err := dbDump(c, *out); err != nil {
 			fmt.Fprintln(os.Stderr, "dashboard-build:", err)
@@ -74,7 +77,7 @@ func dbDump(c *dbCtx, dir string) error {
 	}
 	var data, report string
 	if err := dbRecover(func() error {
-		data = jsonDumps(built.Data, true, false)
+		data = pyx.JsonDumps(built.Data, true, false)
 		units, failed := map[string]any{}, map[string]any{}
 		for id, keys := range built.Units {
 			units[id] = keys
@@ -82,7 +85,7 @@ func dbDump(c *dbCtx, dir string) error {
 		for id, why := range built.Failed {
 			failed[id] = why
 		}
-		report = jsonDumps(jsonObj{{"units", units}, {"failed", failed}}, true, true)
+		report = pyx.JsonDumps(pyx.JsonObj{{K: "units", V: units}, {K: "failed", V: failed}}, true, true)
 		return nil
 	}); err != nil {
 		return err

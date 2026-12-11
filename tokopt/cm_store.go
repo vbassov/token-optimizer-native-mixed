@@ -12,7 +12,9 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/ncruces/go-sqlite3"
 )
@@ -50,76 +52,12 @@ var errCmCapped = errors.New("capped sweep")
 // cmIndex is CodeIndex.
 type cmIndex struct {
 	root     string
-	db       *sqlDB
+	db       *platform.SqlDB
 	dbPath   string
 	complete bool
 	capped   bool
 	readonly bool
 	stale    bool
-}
-
-// cmDecodeUTF8Replace is bytes.decode("utf-8", errors="replace") (one U+FFFD per
-// maximal ill-formed subpart, as CPython does).
-func cmDecodeUTF8Replace(b []byte) string {
-	if utf8.Valid(b) {
-		return string(b)
-	}
-	var out strings.Builder
-	out.Grow(len(b))
-	for i := 0; i < len(b); {
-		c := b[i]
-		if c < 0x80 {
-			out.WriteByte(c)
-			i++
-			continue
-		}
-		var need int
-		lo, hi := byte(0x80), byte(0xBF)
-		switch {
-		case c >= 0xC2 && c <= 0xDF:
-			need = 1
-		case c == 0xE0:
-			need, lo = 2, 0xA0
-		case c >= 0xE1 && c <= 0xEC, c == 0xEE, c == 0xEF:
-			need = 2
-		case c == 0xED:
-			need, hi = 2, 0x9F
-		case c == 0xF0:
-			need, lo = 3, 0x90
-		case c >= 0xF1 && c <= 0xF3:
-			need = 3
-		case c == 0xF4:
-			need, hi = 3, 0x8F
-		default:
-			out.WriteString("�")
-			i++
-			continue
-		}
-		j := i + 1
-		ok := true
-		for k := 0; k < need; k++ {
-			if j >= len(b) {
-				ok = false
-				break
-			}
-			l, h := byte(0x80), byte(0xBF)
-			if k == 0 {
-				l, h = lo, hi
-			}
-			if b[j] < l || b[j] > h {
-				ok = false
-				break
-			}
-			j++
-		}
-		if ok {
-			out.Write(b[i:j])
-		} else {
-			out.WriteString("�")
-		}
-		i = j
-	}
-	return out.String()
 }
 
 // cmReadText is Path.read_text(encoding="utf-8", errors="replace"): universal newlines.
@@ -128,7 +66,7 @@ func cmReadText(path string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	s := cmDecodeUTF8Replace(b)
+	s := pyx.CmDecodeUTF8Replace(b)
 	if strings.Contains(s, "\r") {
 		s = strings.ReplaceAll(s, "\r\n", "\n")
 		s = strings.ReplaceAll(s, "\r", "\n")
@@ -137,9 +75,9 @@ func cmReadText(path string) (string, error) {
 }
 
 func cmDBClass(err error) string {
-	var pe *sqlError
+	var pe *platform.SqlError
 	if errors.As(err, &pe) {
-		return pe.class
+		return pe.Class
 	}
 	return ""
 }
@@ -212,40 +150,40 @@ func cmOpen(root string, dbPath string) (*cmIndex, error) {
 }
 
 func cmOpenOnce(root, dbPath string) (*cmIndex, error) {
-	db, err := sqlConnect(dbPath, 3*time.Second, false)
+	db, err := platform.SqlConnect(dbPath, 3*time.Second, false)
 	if err != nil {
 		return nil, err
 	}
 	fail := func(err error) (*cmIndex, error) {
-		db.close()
+		db.Close()
 		return nil, err
 	}
-	if _, err := db.exec("PRAGMA busy_timeout=3000"); err != nil {
+	if _, err := db.Exec("PRAGMA busy_timeout=3000"); err != nil {
 		return fail(err)
 	}
-	if _, err := db.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)"); err != nil {
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)"); err != nil {
 		return fail(err)
 	}
-	row, err := db.queryRow("SELECT v FROM meta WHERE k='schema'")
+	row, err := db.QueryRow("SELECT v FROM meta WHERE k='schema'")
 	if err != nil {
 		return fail(err)
 	}
 	if row == nil || row[0] != cmSchemaVersion {
 		for _, t := range []string{"files", "defs", "imports", "refs"} {
-			if _, err := db.exec("DROP TABLE IF EXISTS " + t); err != nil {
+			if _, err := db.Exec("DROP TABLE IF EXISTS " + t); err != nil {
 				return fail(err)
 			}
 		}
-		if err := db.script(cmSchema); err != nil {
+		if err := db.Script(cmSchema); err != nil {
 			return fail(err)
 		}
-		if _, err := db.exec("INSERT OR REPLACE INTO meta VALUES('schema', ?)", cmSchemaVersion); err != nil {
+		if _, err := db.Exec("INSERT OR REPLACE INTO meta VALUES('schema', ?)", cmSchemaVersion); err != nil {
 			return fail(err)
 		}
-		if _, err := db.exec("INSERT OR REPLACE INTO meta VALUES('root', ?)", root); err != nil {
+		if _, err := db.Exec("INSERT OR REPLACE INTO meta VALUES('root', ?)", root); err != nil {
 			return fail(err)
 		}
-		if err := db.commit(); err != nil {
+		if err := db.Commit(); err != nil {
 			return fail(err)
 		}
 	}
@@ -254,22 +192,22 @@ func cmOpenOnce(root, dbPath string) (*cmIndex, error) {
 
 func (x *cmIndex) close() {
 	if x != nil && x.db != nil {
-		x.db.close()
+		x.db.Close()
 	}
 }
 
 func (x *cmIndex) drop(rel string) error {
-	row, err := x.db.queryRow("SELECT fid FROM files WHERE path=?", rel)
+	row, err := x.db.QueryRow("SELECT fid FROM files WHERE path=?", rel)
 	if err != nil || row == nil {
 		return err
 	}
 	fid := row[0]
 	for _, t := range []string{"defs", "imports", "refs"} {
-		if _, err := x.db.exec("DELETE FROM "+t+" WHERE fid=?", fid); err != nil {
+		if _, err := x.db.Exec("DELETE FROM "+t+" WHERE fid=?", fid); err != nil {
 			return err
 		}
 	}
-	_, err = x.db.exec("DELETE FROM files WHERE fid=?", fid)
+	_, err = x.db.Exec("DELETE FROM files WHERE fid=?", fid)
 	return err
 }
 
@@ -282,17 +220,17 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 	if f.parseOK {
 		parseOK = 1
 	}
-	if _, err := x.db.exec("INSERT INTO files (path, mtime_ns, size, lang, tokens, lines, parse_ok) VALUES (?,?,?,?,?,?,?)",
+	if _, err := x.db.Exec("INSERT INTO files (path, mtime_ns, size, lang, tokens, lines, parse_ok) VALUES (?,?,?,?,?,?,?)",
 		rel, mtimeNS, size, smLanguage(rel), ptTokensFromBytes(size), int64(f.lines), int64(parseOK)); err != nil {
 		return err
 	}
-	row, err := x.db.queryRow("SELECT last_insert_rowid()")
+	row, err := x.db.QueryRow("SELECT last_insert_rowid()")
 	if err != nil || row == nil {
 		return err
 	}
 	fid := row[0]
 	for _, d := range f.defs {
-		if _, err := x.db.exec("INSERT INTO defs VALUES (?,?,?,?,?,?,?)", d.name, d.qual, d.kind, fid, int64(d.line), int64(d.end),
+		if _, err := x.db.Exec("INSERT INTO defs VALUES (?,?,?,?,?,?,?)", d.name, d.qual, d.kind, fid, int64(d.line), int64(d.end),
 			prrRuneHead(d.sig, 240)); err != nil {
 			return err
 		}
@@ -302,7 +240,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 		if im.hasTgt {
 			target = im.target
 		}
-		if _, err := x.db.exec("INSERT INTO imports VALUES (?,?,?)", fid, prrRuneHead(im.module, 200), target); err != nil {
+		if _, err := x.db.Exec("INSERT INTO imports VALUES (?,?,?)", fid, prrRuneHead(im.module, 200), target); err != nil {
 			return err
 		}
 	}
@@ -313,7 +251,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 	var order []*grp
 	idx := map[[2]string]*grp{}
 	for _, r := range f.refs {
-		if runeLen(r.callee) < 2 {
+		if pyx.RuneLen(r.callee) < 2 {
 			continue
 		}
 		k := [2]string{r.caller, r.callee}
@@ -326,7 +264,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 		}
 	}
 	for _, g := range order {
-		if _, err := x.db.exec("INSERT INTO refs VALUES (?,?,?,?,?)", fid, int64(g.line), g.caller, g.callee, int64(g.n)); err != nil {
+		if _, err := x.db.Exec("INSERT INTO refs VALUES (?,?,?,?,?)", fid, int64(g.line), g.caller, g.callee, int64(g.n)); err != nil {
 			return err
 		}
 	}
@@ -375,7 +313,7 @@ func (x *cmIndex) indexFile(path string, st os.FileInfo) (bool, error) {
 
 // refreshFile is CodeIndex.refresh_file.
 func (x *cmIndex) refreshFile(path string) (bool, error) {
-	p := resolveLoose(path)
+	p := platform.ResolveLoose(path)
 	rel, ok := cmRel(x.root, p)
 	suffix, _ := prrSuffix(p)
 	if !ok || !(suffix == ".py" || isJSSuffix(suffix)) {
@@ -386,9 +324,9 @@ func (x *cmIndex) refreshFile(path string) (bool, error) {
 		if err := x.drop(rel); err != nil {
 			return false, err
 		}
-		return false, x.db.commit()
+		return false, x.db.Commit()
 	}
-	row, err := x.db.queryRow("SELECT mtime_ns, size FROM files WHERE path=?", rel)
+	row, err := x.db.QueryRow("SELECT mtime_ns, size FROM files WHERE path=?", rel)
 	if err != nil {
 		return false, err
 	}
@@ -396,7 +334,7 @@ func (x *cmIndex) refreshFile(path string) (bool, error) {
 		if _, err := x.indexFile(p, st); err != nil {
 			return false, err
 		}
-		if err := x.db.commit(); err != nil {
+		if err := x.db.Commit(); err != nil {
 			return false, err
 		}
 	}
@@ -481,7 +419,7 @@ type cmSyncStats struct{ parsed, unchanged, removed int }
 func (x *cmIndex) sync(budget time.Duration) (cmSyncStats, error) {
 	start := time.Now()
 	var stats cmSyncStats
-	row, err := x.db.queryRow("SELECT v FROM meta WHERE k='complete'")
+	row, err := x.db.QueryRow("SELECT v FROM meta WHERE k='complete'")
 	if err != nil {
 		return stats, err
 	}
@@ -495,7 +433,7 @@ func (x *cmIndex) sync(budget time.Duration) (cmSyncStats, error) {
 	deadline := start.Add(budget)
 	type fp struct{ mtime, size int64 }
 	known := map[string]fp{}
-	rows, err := x.db.query("SELECT path, mtime_ns, size FROM files")
+	rows, err := x.db.Query("SELECT path, mtime_ns, size FROM files")
 	if err != nil {
 		return stats, err
 	}
@@ -533,7 +471,7 @@ func (x *cmIndex) sync(budget time.Duration) (cmSyncStats, error) {
 		}
 		stats.parsed++
 		if stats.parsed%200 == 0 {
-			if err := x.db.commit(); err != nil {
+			if err := x.db.Commit(); err != nil {
 				innerErr = err
 				return false
 			}
@@ -569,7 +507,7 @@ func (x *cmIndex) sync(budget time.Duration) (cmSyncStats, error) {
 	}
 	x.complete = !timedOut
 	setMeta := func(k, v string) error {
-		_, err := x.db.exec("INSERT OR REPLACE INTO meta VALUES('"+k+"', ?)", v)
+		_, err := x.db.Exec("INSERT OR REPLACE INTO meta VALUES('"+k+"', ?)", v)
 		return err
 	}
 	cappedV, completeV := "0", "0"
@@ -584,7 +522,7 @@ func (x *cmIndex) sync(budget time.Duration) (cmSyncStats, error) {
 			return stats, cmErrorf("index sync failed: " + err.Error())
 		}
 	}
-	if err := x.db.commit(); err != nil {
+	if err := x.db.Commit(); err != nil {
 		return stats, cmErrorf("index sync failed: " + err.Error())
 	}
 	return stats, nil
@@ -629,14 +567,14 @@ func cmDefRows(rows [][]any) []cmDefRow {
 
 // fileRow is file_row(rel): path, mtime_ns, size, lang, tokens, lines, parse_ok.
 func (x *cmIndex) fileRow(rel string) ([]any, error) {
-	return x.db.queryRow("SELECT path, mtime_ns, size, lang, tokens, lines, parse_ok FROM files WHERE path=?", rel)
+	return x.db.QueryRow("SELECT path, mtime_ns, size, lang, tokens, lines, parse_ok FROM files WHERE path=?", rel)
 }
 
 // findDefs is find_defs(symbol, limit=40).
 func (x *cmIndex) findDefs(symbol string) ([]cmDefRow, error) {
 	const limit = 40
 	if strings.Contains(symbol, ".") {
-		rows, err := x.db.query("SELECT "+cmDefCols+" "+cmDefFrom+" WHERE d.qual=? OR d.qual LIKE ? ORDER BY f.path, d.line LIMIT ?",
+		rows, err := x.db.Query("SELECT "+cmDefCols+" "+cmDefFrom+" WHERE d.qual=? OR d.qual LIKE ? ORDER BY f.path, d.line LIMIT ?",
 			symbol, "%."+symbol, int64(limit))
 		if err != nil {
 			return nil, err
@@ -646,7 +584,7 @@ func (x *cmIndex) findDefs(symbol string) ([]cmDefRow, error) {
 		}
 		symbol = symbol[strings.LastIndex(symbol, ".")+1:]
 	}
-	rows, err := x.db.query("SELECT "+cmDefCols+" "+cmDefFrom+" WHERE d.name=? ORDER BY d.kind='variable', f.path, d.line LIMIT ?",
+	rows, err := x.db.Query("SELECT "+cmDefCols+" "+cmDefFrom+" WHERE d.name=? ORDER BY d.kind='variable', f.path, d.line LIMIT ?",
 		symbol, int64(limit))
 	if err != nil {
 		return nil, err
@@ -657,7 +595,7 @@ func (x *cmIndex) findDefs(symbol string) ([]cmDefRow, error) {
 	esc := strings.ReplaceAll(symbol, `\`, "")
 	esc = strings.ReplaceAll(esc, "%", `\%`)
 	esc = strings.ReplaceAll(esc, "_", `\_`)
-	rows, err = x.db.query("SELECT "+cmDefCols+" "+cmDefFrom+" WHERE d.name LIKE ? ESCAPE '\\' AND d.kind!='variable' "+
+	rows, err = x.db.Query("SELECT "+cmDefCols+" "+cmDefFrom+" WHERE d.name LIKE ? ESCAPE '\\' AND d.kind!='variable' "+
 		"ORDER BY length(d.name), f.path, d.line LIMIT ?", "%"+esc+"%", int64(min(limit, 15)))
 	if err != nil {
 		return nil, err
@@ -675,7 +613,7 @@ type cmCallerRow struct {
 // callers is callers(symbol, limit=300).
 func (x *cmIndex) callers(symbol string) ([]cmCallerRow, error) {
 	name := symbol[strings.LastIndex(symbol, ".")+1:]
-	rows, err := x.db.query("SELECT f.path, r.line, r.caller, r.n FROM refs r JOIN files f ON f.fid=r.fid "+
+	rows, err := x.db.Query("SELECT f.path, r.line, r.caller, r.n FROM refs r JOIN files f ON f.fid=r.fid "+
 		"WHERE r.callee=? ORDER BY f.path, r.line LIMIT ?", name, int64(300))
 	if err != nil {
 		return nil, err
@@ -695,7 +633,7 @@ type cmOutlineRow struct {
 
 // outline is outline(rel).
 func (x *cmIndex) outline(rel string) ([]cmOutlineRow, error) {
-	rows, err := x.db.query("SELECT d.name, d.qual, d.kind, d.line, d.end_line, d.sig FROM defs d "+
+	rows, err := x.db.Query("SELECT d.name, d.qual, d.kind, d.line, d.end_line, d.sig FROM defs d "+
 		"JOIN files f ON f.fid=d.fid WHERE f.path=? ORDER BY d.line", rel)
 	if err != nil {
 		return nil, err
@@ -714,7 +652,7 @@ type cmImportRow struct {
 
 // importsOf is imports_of(rel).
 func (x *cmIndex) importsOf(rel string) ([]cmImportRow, error) {
-	rows, err := x.db.query("SELECT i.module, i.target FROM imports i JOIN files f ON f.fid=i.fid WHERE f.path=?", rel)
+	rows, err := x.db.Query("SELECT i.module, i.target FROM imports i JOIN files f ON f.fid=i.fid WHERE f.path=?", rel)
 	if err != nil {
 		return nil, err
 	}
@@ -734,7 +672,7 @@ func (x *cmIndex) importersOf(rel string) ([]string, error) {
 			stem = p
 		}
 	}
-	rows, err := x.db.query("SELECT DISTINCT f.path FROM imports i JOIN files f ON f.fid=i.fid "+
+	rows, err := x.db.Query("SELECT DISTINCT f.path FROM imports i JOIN files f ON f.fid=i.fid "+
 		"WHERE f.path!=? AND (i.target=? OR (i.target IS NULL AND (i.module=? OR i.module LIKE ? OR i.module LIKE ?))) "+
 		"ORDER BY f.path LIMIT ?", rel, rel, stem, "%."+stem, "%/"+stem, int64(60))
 	if err != nil {
@@ -749,7 +687,7 @@ func (x *cmIndex) importersOf(rel string) ([]string, error) {
 
 // fileTokens is file_tokens(rel).
 func (x *cmIndex) fileTokens(rel string) int64 {
-	row, err := x.db.queryRow("SELECT tokens FROM files WHERE path=?", rel)
+	row, err := x.db.QueryRow("SELECT tokens FROM files WHERE path=?", rel)
 	if err != nil || row == nil {
 		return 0
 	}
@@ -760,7 +698,7 @@ func (x *cmIndex) fileTokens(rel string) int64 {
 func (x *cmIndex) counts() (map[string]int64, error) {
 	out := map[string]int64{}
 	for _, t := range []string{"files", "defs", "imports", "refs"} {
-		row, err := x.db.queryRow("SELECT COUNT(*) FROM " + t)
+		row, err := x.db.QueryRow("SELECT COUNT(*) FROM " + t)
 		if err != nil || row == nil {
 			return nil, err
 		}
@@ -825,14 +763,16 @@ func cmOpenReadOnly(root, dbPath string, writeErr error) (*cmIndex, error) {
 		}
 		return &cmError{msg: "query failed at open/sync (SQLite " + cmSQLiteName(cause) + "; data dir " + dataDir + ")", cause: cause}
 	}
-	abs := resolveLoose(dbPath)
-	open := func(extra string) (*sqlDB, error) { return sqlConnectURI(cmFileURI(abs, extra), 3*time.Second) }
+	abs := platform.ResolveLoose(dbPath)
+	open := func(extra string) (*platform.SqlDB, error) {
+		return platform.SqlConnectURI(cmFileURI(abs, extra), 3*time.Second)
+	}
 	immutable := false
 	db, err := open("?mode=ro")
 	if err == nil {
-		_, err = db.queryRow("SELECT v FROM meta WHERE k='schema'")
+		_, err = db.QueryRow("SELECT v FROM meta WHERE k='schema'")
 		if err != nil {
-			db.close()
+			db.Close()
 		}
 	}
 	if err != nil {
@@ -847,26 +787,26 @@ func cmOpenReadOnly(root, dbPath string, writeErr error) (*cmIndex, error) {
 		idx.close()
 		return nil, failure(e)
 	}
-	ver, err := db.queryRow("SELECT v FROM meta WHERE k='schema'")
+	ver, err := db.QueryRow("SELECT v FROM meta WHERE k='schema'")
 	if err != nil {
 		return fail(err)
 	}
 	if ver == nil || ver[0] != cmSchemaVersion {
 		return fail(cmErrorf("read-only index schema mismatch"))
 	}
-	row, err := db.queryRow("SELECT v FROM meta WHERE k='complete'")
+	row, err := db.QueryRow("SELECT v FROM meta WHERE k='complete'")
 	if err != nil {
 		return fail(err)
 	}
 	idx.complete = row != nil && row[0] == "1"
-	cappedRow, err := db.queryRow("SELECT v FROM meta WHERE k='capped'")
+	cappedRow, err := db.QueryRow("SELECT v FROM meta WHERE k='capped'")
 	if err != nil {
 		return fail(err)
 	}
 	idx.capped = cappedRow != nil && cappedRow[0] == "1"
 	type fp struct{ mtime, size int64 }
 	known := map[string]fp{}
-	rows, err := db.query("SELECT path, mtime_ns, size FROM files")
+	rows, err := db.Query("SELECT path, mtime_ns, size FROM files")
 	if err != nil {
 		return fail(err)
 	}

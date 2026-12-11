@@ -10,6 +10,9 @@ package main
 import (
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssMisc2Abort is an exception that leaves resolve_days' outer try: the scan
@@ -17,9 +20,9 @@ import (
 type ssMisc2Abort struct{}
 
 var (
-	ssMisc2ISODateRe = lazyRe(`^([0-9]{4})-([0-9]{2})-([0-9]{2})$`)
+	ssMisc2ISODateRe = pyx.LazyRe(`^([0-9]{4})-([0-9]{2})-([0-9]{2})$`)
 	// The other shapes date.fromisoformat accepts since 3.11 (YYYYMMDD, ISO weeks).
-	ssMisc2ISOOtherRe = lazyRe(`^[0-9]{4}(?:[0-9]{4}|-?W[0-9]{2}(?:-?[0-9])?)$`)
+	ssMisc2ISOOtherRe = pyx.LazyRe(`^[0-9]{4}(?:[0-9]{4}|-?W[0-9]{2}(?:-?[0-9])?)$`)
 )
 
 // ssMisc2FromISO is date.fromisoformat(s) for a str: ok=false is ValueError.
@@ -27,7 +30,7 @@ func ssMisc2FromISO(s string) (time.Time, bool) {
 	m := ssMisc2ISODateRe().FindStringSubmatch(s)
 	if m == nil {
 		if ssMisc2ISOOtherRe().MatchString(s) {
-			ptQFail("date.fromisoformat of a compact or week date")
+			pyx.PtQFail("date.fromisoformat of a compact or week date")
 		}
 		return time.Time{}, false
 	}
@@ -57,12 +60,12 @@ func ssMisc2DashAllDays(c *ssCtx) int64 {
 			earliest = &d
 		}
 	}
-	if path, ok := c.env.trendsDB(); !ok {
-		ptQFail("trends.db path this port cannot resolve")
-	} else if db, ok := sqlConnectRO(path, 5*time.Second); ok {
+	if path, ok := c.env.TrendsDB(); !ok {
+		pyx.PtQFail("trends.db path this port cannot resolve")
+	} else if db, ok := platform.SqlConnectRO(path, 5*time.Second); ok {
 		func() {
-			defer db.close()
-			defer swallowAs[ssMisc2Abort]()
+			defer db.Close()
+			defer platform.SwallowAs[ssMisc2Abort]()
 			ssMisc2DashScan(db, see)
 		}()
 	}
@@ -86,9 +89,9 @@ func ssMisc2DashText(v string) string {
 }
 
 // ssMisc2DashScan is the body of resolve_days' `with sqlite3.connect(...)`.
-func ssMisc2DashScan(db *sqlDB, see func(time.Time)) {
+func ssMisc2DashScan(db *platform.SqlDB, see func(time.Time)) {
 	stop := func() { panic(ssMisc2Abort{}) }
-	info, err := db.query("PRAGMA table_info(session_log)")
+	info, err := db.Query("PRAGMA table_info(session_log)")
 	if err != nil {
 		stop()
 	}
@@ -104,7 +107,7 @@ func ssMisc2DashScan(db *sqlDB, see func(time.Time)) {
 		if !columns[col] {
 			continue
 		}
-		row, err := db.queryRow("SELECT MIN(" + col + ") FROM session_log")
+		row, err := db.QueryRow("SELECT MIN(" + col + ") FROM session_log")
 		if err != nil || row == nil {
 			stop()
 		}
@@ -115,7 +118,7 @@ func ssMisc2DashScan(db *sqlDB, see func(time.Time)) {
 			if v == "" {
 				continue
 			}
-			d, ok := ssMisc2FromISO(runeHead(v, 10))
+			d, ok := ssMisc2FromISO(pyx.RuneHead(v, 10))
 			if !ok {
 				stop() // ValueError leaves the with block
 			}
@@ -142,7 +145,7 @@ func ssMisc2DashScan(db *sqlDB, see func(time.Time)) {
 		if columns["first_activity_day"] {
 			cond = " WHERE first_activity_day IS NULL"
 		}
-		rows, err := db.query("SELECT " + col + " FROM session_log" + cond)
+		rows, err := db.Query("SELECT " + col + " FROM session_log" + cond)
 		if err != nil {
 			stop()
 		}
@@ -181,18 +184,18 @@ func ssMisc2DashDailyMap(raw any, see func(time.Time)) {
 	if text == "" {
 		text = "{}"
 	}
-	val, err := jsonLoads(text)
-	if err == errPyJSONUnsure {
-		ptQFail("daily usage JSON this port cannot judge")
+	val, err := pyx.JsonLoads(text)
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("daily usage JSON this port cannot judge")
 	}
 	if err != nil {
 		return
 	}
 	var keys []any
 	switch x := val.(type) {
-	case jsonObj:
+	case pyx.JsonObj:
 		for _, kv := range x {
-			keys = append(keys, kv.k)
+			keys = append(keys, kv.K)
 		}
 	case []any:
 		keys = x

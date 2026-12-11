@@ -1,11 +1,11 @@
 //go:build windows
 
-package main
+package platform
 
 // pt_atomic_windows.go: replaces and reads that do not block each other.
 //
 // Go's os.Open shares read and write but not delete, so a rename over the file
-// fails while it is open; openFileShared/readFileShared add FILE_SHARE_DELETE.
+// fails while it is open; OpenFileShared/ReadFileShared add FILE_SHARE_DELETE.
 // A replace meanwhile leaves the open handle on the old contents, as on POSIX.
 //
 // MoveFileEx (os.Rename) cannot replace a target that is open at all, even
@@ -117,8 +117,8 @@ func ptLongPath(path string) string {
 	return `\\?\` + abs
 }
 
-// openFileShared is os.Open with FILE_SHARE_DELETE added.
-func openFileShared(path string) (*os.File, error) {
+// OpenFileShared is os.Open with FILE_SHARE_DELETE added.
+func OpenFileShared(path string) (*os.File, error) {
 	name, err := windows.UTF16PtrFromString(ptLongPath(path))
 	if err != nil {
 		return nil, &os.PathError{Op: "open", Path: path, Err: err}
@@ -132,9 +132,9 @@ func openFileShared(path string) (*os.File, error) {
 	return os.NewFile(uintptr(h), path), nil
 }
 
-// readFileShared is os.ReadFile through openFileShared.
-func readFileShared(path string) ([]byte, error) {
-	f, err := openFileShared(path)
+// ReadFileShared is os.ReadFile through OpenFileShared.
+func ReadFileShared(path string) ([]byte, error) {
+	f, err := OpenFileShared(path)
 	if err != nil {
 		return nil, err
 	}

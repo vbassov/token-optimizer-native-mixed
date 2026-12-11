@@ -8,7 +8,7 @@ package main
 // mt_selfcheck_windows.go): Python str formatting, PureWindowsPath spelling,
 // text-mode reads and writes, shutil.copy2 and the temp-file + os.replace write.
 //
-// What this port cannot reproduce exactly calls ptQFail before the command's
+// What this port cannot reproduce exactly calls pyx.PtQFail before the command's
 // first write; the entry points turn that into exit 75 with nothing printed.
 
 import (
@@ -26,6 +26,9 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -36,7 +39,7 @@ const mtLinesep = "\r\n"
 const mtCharsPerToken = 4.0
 
 // mtTokens is int(n / CHARS_PER_TOKEN).
-func mtTokens(n int64) int64 { return pyTruncInt(float64(n) / mtCharsPerToken) }
+func mtTokens(n int64) int64 { return pyx.TruncInt(float64(n) / mtCharsPerToken) }
 
 // ---- regular expressions ------------------------------------------------------------
 
@@ -54,9 +57,9 @@ func mtRe(pattern string, flags int) *regexp2.Regexp {
 	if v, ok := mtReCache.Load(key); ok {
 		return v.(*regexp2.Regexp)
 	}
-	re, err := reCompile(pattern, flags)
+	re, err := pyx.ReCompile(pattern, flags)
 	if err != nil {
-		ptQFail("regex translation: " + pattern)
+		pyx.PtQFail("regex translation: " + pattern)
 	}
 	mtReClassy.Store(re, mtPatternClassy(pattern))
 	mtReCache.Store(key, re)
@@ -71,7 +74,7 @@ func mtRe(pattern string, flags int) *regexp2.Regexp {
 // version: no character added after Unicode 13.0 is white space or folds to
 // ASCII.
 func mtPatternClassy(p string) bool {
-	if !ptQASCII(p) {
+	if !pyx.PtQASCII(p) {
 		return true
 	}
 	for i := 0; i+1 < len(p); i++ {
@@ -99,7 +102,7 @@ func mtRegexSubjectRisky(re *regexp2.Regexp, s string) bool {
 		return false
 	}
 	for _, r := range s {
-		if pyreVersionRiskyRune(r) {
+		if pyx.PyreVersionRiskyRune(r) {
 			return true
 		}
 	}
@@ -109,11 +112,11 @@ func mtRegexSubjectRisky(re *regexp2.Regexp, s string) bool {
 // mtSearch is bool(re.search(s)).
 func mtSearch(re *regexp2.Regexp, s string) bool {
 	if mtRegexSubjectRisky(re, s) {
-		ptQFail("regex subject with characters newer than the Unicode tables")
+		pyx.PtQFail("regex subject with characters newer than the Unicode tables")
 	}
-	m, err := pyreFindAt(re, []rune(s), 0)
+	m, err := pyx.PyreFindAt(re, []rune(s), 0)
 	if err != nil {
-		ptQFail("regex search failed")
+		pyx.PtQFail("regex search failed")
 	}
 	return m != nil
 }
@@ -121,11 +124,11 @@ func mtSearch(re *regexp2.Regexp, s string) bool {
 // mtMatch is bool(re.match(s)).
 func mtMatch(re *regexp2.Regexp, s string) bool {
 	if mtRegexSubjectRisky(re, s) {
-		ptQFail("regex subject with characters newer than the Unicode tables")
+		pyx.PtQFail("regex subject with characters newer than the Unicode tables")
 	}
-	m, err := pyreMatchAt(re, []rune(s), 0)
+	m, err := pyx.PyreMatchAt(re, []rune(s), 0)
 	if err != nil {
-		ptQFail("regex match failed")
+		pyx.PtQFail("regex match failed")
 	}
 	return m != nil
 }
@@ -133,28 +136,28 @@ func mtMatch(re *regexp2.Regexp, s string) bool {
 // mtFindAll is re.finditer(s).
 func mtFindAll(re *regexp2.Regexp, s string) []*regexp2.Match {
 	if mtRegexSubjectRisky(re, s) {
-		ptQFail("regex subject with characters newer than the Unicode tables")
+		pyx.PtQFail("regex subject with characters newer than the Unicode tables")
 	}
-	ms, err := pyreFindAllRunes(re, []rune(s))
+	ms, err := pyx.PyreFindAllRunes(re, []rune(s))
 	if err != nil {
-		ptQFail("regex finditer failed")
+		pyx.PtQFail("regex finditer failed")
 	}
 	return ms
 }
 
 // ---- str ------------------------------------------------------------------------------
 
-// mtLower is str.lower() (pyLower); text that is not UTF-8 hands off.
+// mtLower is str.lower() (pyx.Lower); text that is not UTF-8 hands off.
 func mtLower(s string) string {
 	if !utf8.ValidString(s) {
-		ptQFail("str.lower() of text that is not UTF-8")
+		pyx.PtQFail("str.lower() of text that is not UTF-8")
 	}
-	return pyLower(s)
+	return pyx.Lower(s)
 }
 
 // mtPadL is format(s, ">w"): right-aligned in w code points.
 func mtPadL(s string, w int) string {
-	if n := w - runeLen(s); n > 0 {
+	if n := w - pyx.RuneLen(s); n > 0 {
 		return strings.Repeat(" ", n) + s
 	}
 	return s
@@ -163,7 +166,7 @@ func mtPadL(s string, w int) string {
 func mtItoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // mtComma is format(n, ",").
-func mtComma(n int64) string { return ptThousands(int(n)) }
+func mtComma(n int64) string { return pyx.PtThousands(int(n)) }
 
 // mtF1 is format(f, ".1f").
 func mtF1(f float64) string { return strconv.FormatFloat(f, 'f', 1, 64) }
@@ -177,20 +180,20 @@ func mtPlural(n int64) string {
 }
 
 // mtInc is d[k] = d.get(k, 0) + by on an insertion-ordered dict of ints.
-func mtInc(o jsonObj, k string, by int64) jsonObj {
+func mtInc(o pyx.JsonObj, k string, by int64) pyx.JsonObj {
 	for i := range o {
-		if o[i].k == k {
-			o[i].v = o[i].v.(int64) + by
+		if o[i].K == k {
+			o[i].V = o[i].V.(int64) + by
 			return o
 		}
 	}
-	return append(o, jsonKV{k, by})
+	return append(o, pyx.JsonKV{K: k, V: by})
 }
 
 // mtPyInt is int(v) for the value of `int(x or 0)` (a falsy value is 0). A
 // str int() rejects raises ValueError in Python (mcFail).
 func mtPyInt(v any) int64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0
 	}
 	switch x := v.(type) {
@@ -201,27 +204,27 @@ func mtPyInt(v any) int64 {
 	case int64:
 		return x
 	case float64:
-		return pyTruncInt(x)
+		return pyx.TruncInt(x)
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				ptQFail("int outside int64")
+				pyx.PtQFail("int outside int64")
 			}
 			return n
 		}
-		return pyTruncInt(pyFloatOf(x))
+		return pyx.TruncInt(pyx.FloatOf(x))
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			ptQFail("int() of a str this port does not judge")
+			pyx.PtQFail("int() of a str this port does not judge")
 		}
 		if !valid {
 			mcFail("invalid literal for int() with base 10: " + upsRepr(x)) // ValueError
 		}
 		return n
 	}
-	ptQFail("int() of an unexpected type")
+	pyx.PtQFail("int() of an unexpected type")
 	return 0
 }
 
@@ -279,18 +282,18 @@ func mtPure(p string) (drive, root string, parts []string) {
 	if strings.HasPrefix(s, `\\`) {
 		d, rest, ok := mtUNCDrive(s)
 		if !ok {
-			ptQFail("device path or incomplete UNC path")
+			pyx.PtQFail("device path or incomplete UNC path")
 		}
 		drive, root, s = d, `\`, rest
 	} else if len(s) >= 2 && s[1] == ':' {
 		c := s[0]
 		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
-			ptQFail("drive that is not a letter")
+			pyx.PtQFail("drive that is not a letter")
 		}
 		drive, s = s[:2], s[2:]
 	}
 	if strings.Contains(s, ":") {
-		ptQFail("':' inside a path")
+		pyx.PtQFail("':' inside a path")
 	}
 	if strings.HasPrefix(s, `\`) {
 		root, s = `\`, strings.TrimLeft(s, `\`)
@@ -338,7 +341,7 @@ func mtPathParent(p string) string {
 // mtJoin is str(Path(a) / b) for a relative b.
 func mtJoin(a, b string) string {
 	if d, r, _ := mtPure(b); d != "" || r != "" {
-		ptQFail("joining an absolute path")
+		pyx.PtQFail("joining an absolute path")
 	}
 	return mtPathStr(a + `\` + b)
 }
@@ -347,7 +350,7 @@ func mtJoin(a, b string) string {
 // suffix changed between CPython versions.
 func mtSuffix(name string) string {
 	if strings.HasSuffix(name, ".") {
-		ptQFail("name ending in a dot")
+		pyx.PtQFail("name ending in a dot")
 	}
 	i := strings.LastIndex(name, ".")
 	if i > 0 && i < len(name)-1 {
@@ -363,9 +366,9 @@ func mtStem(name string) string {
 
 // mtHome is str(Path.home()).
 func mtHome() string {
-	h, ok := userHome()
+	h, ok := platform.UserHome()
 	if !ok {
-		ptQFail("Path.home() without a profile folder")
+		pyx.PtQFail("Path.home() without a profile folder")
 	}
 	return mtPathStr(h)
 }
@@ -376,9 +379,9 @@ func mtExpandUser(p string) string {
 	if d != "" || r != "" || len(parts) == 0 || !strings.HasPrefix(parts[0], "~") {
 		return mtJoinPure(d, r, parts)
 	}
-	h, ok := expandUser(mtJoinPure(d, r, parts))
+	h, ok := platform.ExpandUser(mtJoinPure(d, r, parts))
 	if !ok {
-		ptQFail("Path.expanduser() without a profile folder")
+		pyx.PtQFail("Path.expanduser() without a profile folder")
 	}
 	return mtPathStr(h)
 }
@@ -431,7 +434,7 @@ func mtResolvePath(p, cwd string) (string, bool) {
 	}
 	for k := len(clean); k >= 0; k-- {
 		prefix := mtJoinPure(d, r, clean[:k])
-		if real, ok := resolveExisting(prefix); ok {
+		if real, ok := platform.ResolveExisting(prefix); ok {
 			if k == len(clean) {
 				return real, true
 			}
@@ -454,7 +457,7 @@ func mtExists(p string) bool { return ssStructExists(mtPathStr(p)) }
 
 // mtDecodeReplace is raw.decode("utf-8", errors="replace"): one U+FFFD per
 // maximal ill-formed subpart, as CPython replaces them.
-func mtDecodeReplace(raw []byte) string { return cmDecodeUTF8Replace(raw) }
+func mtDecodeReplace(raw []byte) string { return pyx.CmDecodeUTF8Replace(raw) }
 
 // mtEachLine iterates p as a file opened with encoding="utf-8",
 // errors="replace" in text mode: universal newlines ("\r\n", "\r" and "\n"
@@ -528,16 +531,16 @@ func mtOSErrorText(err error, path string) (string, bool) {
 // container, Python's spelling for the scalars. m (nil-safe) is the file's
 // surrogate masker: a stand-in it made is a lone surrogate, which repr()
 // writes as \udXXX.
-func mtPyStr(v any, m *surMasker) string {
+func mtPyStr(v any, m *pyx.SurMasker) string {
 	switch v.(type) {
-	case jsonObj, []any:
+	case pyx.JsonObj, []any:
 		return mtRepr(v, m)
 	}
 	return upsFmtAny(v)
 }
 
 // mtRepr is repr(v) for a decoded JSON value.
-func mtRepr(v any, m *surMasker) string {
+func mtRepr(v any, m *pyx.SurMasker) string {
 	switch x := v.(type) {
 	case string:
 		return mtReprStr(x, m)
@@ -547,10 +550,10 @@ func mtRepr(v any, m *surMasker) string {
 			parts[i] = mtRepr(e, m)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case jsonObj:
+	case pyx.JsonObj:
 		parts := make([]string, len(x))
 		for i, kv := range x {
-			parts[i] = mtReprStr(kv.k, m) + ": " + mtRepr(kv.v, m)
+			parts[i] = mtReprStr(kv.K, m) + ": " + mtRepr(kv.V, m)
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
@@ -559,8 +562,8 @@ func mtRepr(v any, m *surMasker) string {
 
 // mtReprStr is repr(s): upsRepr, with each stand-in of a lone surrogate
 // written as the escape Python writes for the surrogate.
-func mtReprStr(s string, m *surMasker) string {
-	if !m.leaked(s) {
+func mtReprStr(s string, m *pyx.SurMasker) string {
+	if !m.Leaked(s) {
 		return upsRepr(s)
 	}
 	q := "'"
@@ -571,8 +574,8 @@ func mtReprStr(s string, m *surMasker) string {
 	b.WriteString(q)
 	for _, r := range s {
 		switch {
-		case r >= surMaskLo && r <= surMaskHi:
-			b.WriteString(`\u` + hexN(int(0xD800+r-surMaskLo), 4))
+		case r >= pyx.SurMaskLo && r <= pyx.SurMaskHi:
+			b.WriteString(`\u` + hexN(int(0xD800+r-pyx.SurMaskLo), 4))
 		case string(r) == q:
 			b.WriteString(`\` + q)
 		case r == '\'' || r == '"':
@@ -588,10 +591,10 @@ func mtReprStr(s string, m *surMasker) string {
 }
 
 // mtUnmaskDumped is json.dumps output (ensure_ascii) with each stand-in of a
-// lone surrogate, which jsonDumps escapes as a surrogate pair, written back as
+// lone surrogate, which pyx.JsonDumps escapes as a surrogate pair, written back as
 // the single \udXXX escape Python writes for the surrogate.
-func mtUnmaskDumped(s string, m *surMasker) string {
-	if m == nil || !m.masked || !strings.Contains(s, `\udb8`) {
+func mtUnmaskDumped(s string, m *pyx.SurMasker) string {
+	if m == nil || !m.Masked || !strings.Contains(s, `\udb8`) {
 		return s
 	}
 	var b strings.Builder
@@ -600,10 +603,10 @@ func mtUnmaskDumped(s string, m *surMasker) string {
 			b.WriteByte(s[i])
 			continue
 		}
-		if s[i+1] == 'u' && escapedSurMaskAt(s, i) {
-			hi, _ := surHex4(s, i+2)
-			lo, _ := surHex4(s, i+8)
-			u := 0xD800 + utf16.DecodeRune(hi, lo) - surMaskLo
+		if s[i+1] == 'u' && pyx.EscapedSurMaskAt(s, i) {
+			hi, _ := pyx.SurHex4(s, i+2)
+			lo, _ := pyx.SurHex4(s, i+8)
+			u := 0xD800 + utf16.DecodeRune(hi, lo) - pyx.SurMaskLo
 			b.WriteString(`\u` + hexN(int(u), 4))
 			i += 11
 			continue
@@ -695,7 +698,7 @@ func mtCopy2(src, dst string) error {
 func mtBackup(src, dst string) {
 	if err := mtCopy2(src, dst); err != nil {
 		_ = os.Remove(dst)
-		ptQFail("backup copy failed")
+		pyx.PtQFail("backup copy failed")
 	}
 }
 
@@ -736,7 +739,7 @@ func (t *mtTemp) replace(target string) error {
 		err = cerr
 	}
 	if err == nil {
-		err = replaceFile(t.path, target)
+		err = platform.ReplaceFile(t.path, target)
 	}
 	if err != nil {
 		_ = os.Remove(t.path)
@@ -767,14 +770,14 @@ func mtErrText(err error) string {
 // root there is no measure.py to name: the tokopt binary takes its place.
 func mtMeasureHint(text string) string {
 	if strings.Contains(text, "TOKEN_OPTIMIZER_RUNTIME=") {
-		ptQFail("runtime-prefixed hint")
+		pyx.PtQFail("runtime-prefixed hint")
 	}
-	if ptPluginRoot == "" {
+	if platform.PtPluginRoot == "" {
 		return strings.ReplaceAll(text, "python3 measure.py", ptShellPath(rpBinPath("")))
 	}
-	cli, ok := rpMeasureCLI(ptPluginRoot) // the tokopt binary once measure.py is gone
+	cli, ok := rpMeasureCLI(platform.PtPluginRoot) // the tokopt binary once measure.py is gone
 	if !ok {
-		ptQFail("measure.py path unresolved")
+		pyx.PtQFail("measure.py path unresolved")
 	}
 	return strings.ReplaceAll(text, "python3 measure.py", cli)
 }

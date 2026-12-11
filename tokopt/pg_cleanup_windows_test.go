@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // `cleanup --confirm` on settings.json: every hook we shipped goes, the user's
@@ -26,7 +29,7 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 		}
 	}
 
-	hook := func(cmd string) any { return jsonObj{{"type", "command"}, {"command", cmd}} }
+	hook := func(cmd string) any { return pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: cmd}} }
 	var users []any
 	for _, cmd := range []string{
 		"curl -fsS http://localhost:8080/ensure-health", "mytool ensure-health --all",
@@ -48,21 +51,21 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 		}
 	}
 
-	userGroup := jsonObj{{"hooks", users}}
+	userGroup := pyx.JsonObj{{K: "hooks", V: users}}
 	add("SessionEnd", userGroup, userGroup)
 	mp := filepath.ToSlash(filepath.Join(dir, "token-optimizer", rpScriptsDirRel, "measure.py"))
 	mixed := append([]any{hook("python3 '" + mp + "' quality-cache --quiet")}, users...)
-	add("UserPromptSubmit", jsonObj{{"hooks", mixed}}, userGroup)
+	add("UserPromptSubmit", pyx.JsonObj{{K: "hooks", V: mixed}}, userGroup)
 
 	starter, ok := ssHHealParseContexts(rpStarterHookContextsSrc, "STARTER_HOOK_CONTEXTS")
 	if !ok || len(starter) < 40 {
 		t.Fatalf("starter contexts: ok=%v n=%d", ok, len(starter))
 	}
 	for _, x := range starter {
-		group := func(matcher, cmd string) jsonObj {
-			g := jsonObj{{"hooks", []any{jsonObj{{"type", x.typ}, {"command", cmd}}}}}
+		group := func(matcher, cmd string) pyx.JsonObj {
+			g := pyx.JsonObj{{K: "hooks", V: []any{pyx.JsonObj{{K: "type", V: x.typ}, {K: "command", V: cmd}}}}}
 			if matcher != "" {
-				g = append(jsonObj{{"matcher", matcher}}, g...)
+				g = append(pyx.JsonObj{{K: "matcher", V: matcher}}, g...)
 			}
 			return g
 		}
@@ -77,37 +80,37 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 		add(x.event, tweaked, tweaked)
 	}
 
-	object := func(m map[string][]any) jsonObj {
-		o := jsonObj{}
+	object := func(m map[string][]any) pyx.JsonObj {
+		o := pyx.JsonObj{}
 		for _, ev := range events {
 			if len(m[ev]) > 0 {
-				o = append(o, jsonKV{ev, m[ev]})
+				o = append(o, pyx.JsonKV{K: ev, V: m[ev]})
 			}
 		}
 		return o
 	}
-	status := jsonObj{{"type", "command"}, {"command", "node my-statusline.js"}}
-	settings := jsonObj{{"env", jsonObj{{"MINE", "1"}}}, {"statusLine", status}, {"hooks", object(before)}}
+	status := pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: "node my-statusline.js"}}
+	settings := pyx.JsonObj{{K: "env", V: pyx.JsonObj{{K: "MINE", V: "1"}}}, {K: "statusLine", V: status}, {K: "hooks", V: object(before)}}
 	path := filepath.Join(dir, "settings.json")
 	original := jsonDumpsIndent(settings, false)
 	if err := os.WriteFile(path, []byte(original), 0o666); err != nil {
 		t.Fatal(err)
 	}
 
-	c := &ssCtx{plan: hookPlan{root: root}, home: dir, snap: snap, env: &ptQEnv{
-		claudeDir: dir,
-		now:       time.Now(),
-		lookup:    func(string) (string, bool) { return "", false },
+	c := &ssCtx{plan: hookPlan{root: root}, home: dir, snap: snap, env: &platform.Env{
+		ClaudeDir: dir,
+		Now:       time.Now(),
+		Lookup:    func(string) (string, bool) { return "", false },
 	}}
 	pgCleanupSettings(c, newPgCleanupOwner(c), false)
 
 	v, ok := ssReadSettingsChecked(c)
-	got, isObj := v.(jsonObj)
+	got, isObj := v.(pyx.JsonObj)
 	if !ok || !isObj {
 		t.Fatalf("settings unreadable after cleanup: %s", c.out.String())
 	}
-	expected := jsonObj{{"env", jsonObj{{"MINE", "1"}}}, {"statusLine", status}, {"hooks", object(want)}}
-	if g, w := jsonDumps(got, false, true), jsonDumps(expected, false, true); g != w {
+	expected := pyx.JsonObj{{K: "env", V: pyx.JsonObj{{K: "MINE", V: "1"}}}, {K: "statusLine", V: status}, {K: "hooks", V: object(want)}}
+	if g, w := pyx.JsonDumps(got, false, true), pyx.JsonDumps(expected, false, true); g != w {
 		t.Errorf("settings after cleanup:\n got  %s\n want %s\n output: %s", g, w, c.out.String())
 	}
 	backups, _ := filepath.Glob(filepath.Join(dir, "_backups", "token-optimizer", "*", "settings.json"))

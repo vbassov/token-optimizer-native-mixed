@@ -7,22 +7,25 @@ package main
 // A pointer is `<plugin>/tokopt/bin/tokopt.exe expand <key>` (the running
 // binary where the plugin has none: tests, CI). exIsBinExpand and the emit
 // gate recognise it. A pointer written by 6.0.x names the binary's former
-// folder (legacyExeRel) inside its own version folder, never this one, so it
+// folder (platform.LegacyExeRel) inside its own version folder, never this one, so it
 // was never this install's binary.
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // exBinPath is <plugin root>/tokopt/bin/tokopt.exe as written for a pointer
 // (resolved like Path.resolve), "" when there is no plugin root or no file.
 func exBinPath() string {
-	if ptPluginRoot == "" {
+	if platform.PtPluginRoot == "" {
 		return ""
 	}
-	real, ok := resolveExisting(pluginExe(ptPluginRoot))
+	real, ok := platform.ResolveExisting(platform.PluginExe(platform.PtPluginRoot))
 	if !ok {
 		return ""
 	}
@@ -35,10 +38,10 @@ func exBinPath() string {
 // exPointerCommand is the pointer's command for key. ok=false when no plugin
 // root is known (the caller hands off).
 func exPointerCommand(key string) (string, bool) {
-	if ptPluginRoot == "" {
+	if platform.PtPluginRoot == "" {
 		return "", false
 	}
-	return ptShellPath(rpBinPath(ptPluginRoot)) + " expand " + key, true
+	return ptShellPath(rpBinPath(platform.PtPluginRoot)) + " expand " + key, true
 }
 
 // exIsBinExpand is: does `command` run THIS installation's `tokopt expand`?
@@ -50,7 +53,7 @@ func exIsBinExpand(command string) (isExpand, sure bool) {
 	if !strings.Contains(command, "expand ") {
 		return false, true
 	}
-	tokens, err := ptShlexPunct(command)
+	tokens, err := pyx.PtShlexPunct(command)
 	if err != nil {
 		return false, true
 	}
@@ -69,14 +72,14 @@ func exIsBinExpand(command string) (isExpand, sure bool) {
 	}
 	want := exBinPath()
 	if want == "" {
-		if ptPluginRoot == "" {
+		if platform.PtPluginRoot == "" {
 			return false, false
 		}
 		return false, true // no installed binary: nothing it could be
 	}
-	got, ok := resolveExisting(filepath.FromSlash(tokens[0]))
+	got, ok := platform.ResolveExisting(filepath.FromSlash(tokens[0]))
 	if !ok {
 		return false, true
 	}
-	return samePath(got, want), true
+	return platform.SamePath(got, want), true
 }

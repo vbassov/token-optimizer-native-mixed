@@ -44,7 +44,7 @@ package main
 // `since` is the effective since (savings_story.install_anchor() is None in the dashboard
 // build); "" is None.
 //
-// Hand-offs (ptQFail) beyond odd value types: a pending nudge follow-through
+// Hand-offs (pyx.PtQFail) beyond odd value types: a pending nudge follow-through
 // (nudge_followthrough.resolve would book rows first), a window other than the structural
 // unit's 30 days, and a failed savings-structural or savings-counted unit.
 //
@@ -56,6 +56,9 @@ package main
 import (
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbSvCoreMergedKeys are the keys of _merged_savings_uncached this unit owns, in its order.
@@ -81,7 +84,7 @@ func init() {
 	})
 }
 
-func dbSvCoreBuild(c *dbCtx) (out jsonObj, err error) {
+func dbSvCoreBuild(c *dbCtx) (out pyx.JsonObj, err error) {
 	defer dbGuard(dbSvCoreGuard)
 	// _get_merged_savings runs (and opens trends.db through _init_trends_db) before the
 	// counted summaries.
@@ -92,13 +95,13 @@ func dbSvCoreBuild(c *dbCtx) (out jsonObj, err error) {
 		return nil, err
 	}
 	period, _ := dbGet(res, "savings.counted_period")
-	periodObj, _ := period.(jsonObj)
-	op, _ := jsonObjGet(merged, "oneshot_pricing")
-	applied := dbCountedApplyOneshotPricing(jsonObj{{"oneshot_pricing", op}}, periodObj)
-	op, _ = jsonObjGet(applied, "oneshot_pricing")
+	periodObj, _ := period.(pyx.JsonObj)
+	op, _ := pyx.JsonObjGet(merged, "oneshot_pricing")
+	applied := dbCountedApplyOneshotPricing(pyx.JsonObj{{K: "oneshot_pricing", V: op}}, periodObj)
+	op, _ = pyx.JsonObjGet(applied, "oneshot_pricing")
 	merged = jsonObjSet(merged, "oneshot_pricing", op)
 	for _, kv := range merged {
-		out = append(out, jsonKV{"savings." + kv.k, kv.v})
+		out = append(out, pyx.JsonKV{K: "savings." + kv.K, V: kv.V})
 	}
 	return out, nil
 }
@@ -113,7 +116,7 @@ func dbSvCoreThrow(what string) { panic(dbSvCoreRaise{what}) }
 // dbSvCoreTry runs fn; raised=true when a sqlite3 error (dbSvCoreRaise or the collect
 // helpers' colDBError) escaped it.
 func dbSvCoreTry(fn func()) bool {
-	_, raised := catchWhere(fn, dbSvCoreSQL)
+	_, raised := platform.CatchWhere(fn, dbSvCoreSQL)
 	return raised
 }
 
@@ -132,7 +135,7 @@ func dbSvCoreSQL(p any) bool {
 // dbSvCoreNaiveCutoff is datetime.now() - timedelta(days=days) (naive local).
 func dbSvCoreNaiveCutoff(c *dbCtx, days int64) time.Time {
 	if days > 2_000_000 || days < -2_000_000 {
-		ptQFail("db_sv_core_window_overflow") // datetime range: OverflowError
+		pyx.PtQFail("db_sv_core_window_overflow") // datetime range: OverflowError
 	}
 	return dbSmallNaive(c).AddDate(0, 0, -int(days))
 }
@@ -149,11 +152,11 @@ func dbSvCoreCutoffDate(c *dbCtx, days int64) string {
 
 // dbSvCoreDB is _init_trends_db() for a reader: trends.db created or migrated, then the
 // build's read-only connection.
-func dbSvCoreDB(c *dbCtx) *sqlDB {
+func dbSvCoreDB(c *dbCtx) *platform.SqlDB {
 	dbCountedInitDB(c)
 	db, err := c.DB()
 	if err != nil {
-		ptQFail("db_sv_core_trends_unreadable")
+		pyx.PtQFail("db_sv_core_trends_unreadable")
 	}
 	return db
 }
@@ -162,7 +165,7 @@ func dbSvCoreDB(c *dbCtx) *sqlDB {
 func dbSvCoreFloatOr0(v any) float64 {
 	f, ok := dbSvCoreFloatOrSkip(v)
 	if !ok {
-		ptQFail("db_sv_core_float_raises")
+		pyx.PtQFail("db_sv_core_float_raises")
 	}
 	return f
 }
@@ -173,16 +176,16 @@ func dbSvCoreFloatOrSkip(v any) (float64, bool) {
 		return 0.0, true
 	}
 	if _, isBlob := v.([]byte); isBlob {
-		ptQFail("db_sv_core_float_of_blob")
+		pyx.PtQFail("db_sv_core_float_of_blob")
 	}
-	f, st := pyFloatAny(v)
-	return f, st == pyFloatOK
+	f, st := pyx.FloatAny(v)
+	return f, st == pyx.FloatOK
 }
 
 // dbSvCoreDel is d.pop(key) on an ordered dict.
-func dbSvCoreDel(d jsonObj, key string) jsonObj {
+func dbSvCoreDel(d pyx.JsonObj, key string) pyx.JsonObj {
 	for i := range d {
-		if d[i].k == key {
+		if d[i].K == key {
 			return append(d[:i:i], d[i+1:]...)
 		}
 	}
@@ -191,63 +194,63 @@ func dbSvCoreDel(d jsonObj, key string) jsonObj {
 
 // dbSvCoreDictGet is d.get(key, def) where d must be a dict (an entry of by_category).
 func dbSvCoreDictGet(v any, key string, def any) any {
-	d, isObj := v.(jsonObj)
+	d, isObj := v.(pyx.JsonObj)
 	if !isObj {
-		ptQFail("db_sv_core_entry_not_a_dict") // .get on a non-dict: AttributeError
+		pyx.PtQFail("db_sv_core_entry_not_a_dict") // .get on a non-dict: AttributeError
 	}
-	return ptQGet(d, key, def)
+	return pyx.PtQGet(d, key, def)
 }
 
 // ---- _merged_savings_uncached --------------------------------------------------------------
 
 // dbSvCoreMerged is _get_merged_savings(days, since) for this unit's keys (see the file
 // comment), memoized per build.
-func dbSvCoreMerged(c *dbCtx, days int64, since string) jsonObj {
+func dbSvCoreMerged(c *dbCtx, days int64, since string) pyx.JsonObj {
 	defer dbGuard(dbSvCoreGuard)
 	key := "db_sv_core.merged:" + strconv.FormatInt(days, 10) + ":" + since
-	return c.Memo(key, func() any { return dbSvCoreMergedCompute(c, days, since) }).(jsonObj)
+	return c.Memo(key, func() any { return dbSvCoreMergedCompute(c, days, since) }).(pyx.JsonObj)
 }
 
-func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) jsonObj {
+func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) pyx.JsonObj {
 	if days != c.savDays() {
-		ptQFail("db_sv_core_structural_window") // the structural unit is built for one window
+		pyx.PtQFail("db_sv_core_structural_window") // the structural unit is built for one window
 	}
 	sum := dbSvCoreSavingsSummary(c, days, since)
 	comp := dbSvCoreCompressionSummary(c, days, since)
-	byCat, _ := ptQGet(sum.Out, "by_category", jsonObj{}).(jsonObj)
-	byCat = dbCopy(byCat).(jsonObj)
-	totalTokens := dbPricingPyInt(ptQGet(sum.Out, "total_tokens", nil))
-	totalCost := dbSvCoreFloatOr0(ptQGet(sum.Out, "total_cost_usd", nil))
-	totalEvents := dbPricingPyInt(ptQGet(sum.Out, "total_events", nil))
+	byCat, _ := pyx.PtQGet(sum.Out, "by_category", pyx.JsonObj{}).(pyx.JsonObj)
+	byCat = dbCopy(byCat).(pyx.JsonObj)
+	totalTokens := dbPricingPyInt(pyx.PtQGet(sum.Out, "total_tokens", nil))
+	totalCost := dbSvCoreFloatOr0(pyx.PtQGet(sum.Out, "total_cost_usd", nil))
+	totalEvents := dbPricingPyInt(pyx.PtQGet(sum.Out, "total_events", nil))
 
-	byFeature, _ := ptQGet(comp, "by_feature", jsonObj{}).(jsonObj)
+	byFeature, _ := pyx.PtQGet(comp, "by_feature", pyx.JsonObj{}).(pyx.JsonObj)
 	addTok, addCost, addEvents := dbSvCoreMergeV5(&byCat, byFeature)
-	totalTokens = pyAddN(pyI(totalTokens), pyI(addTok)).i
+	totalTokens = pyx.AddN(pyx.I(totalTokens), pyx.I(addTok)).I
 	totalCost = float64(totalCost + addCost)
-	totalEvents = pyAddN(pyI(totalEvents), pyI(addEvents)).i
+	totalEvents = pyx.AddN(pyx.I(totalEvents), pyx.I(addEvents)).I
 
 	// Structural (cumulative) savings: the savings-structural unit's structural_detail.
 	res, err := c.Result("savings-structural")
 	if err != nil {
-		ptQFail("db_sv_core_structural_unit_failed")
+		pyx.PtQFail("db_sv_core_structural_unit_failed")
 	}
 	structural, _ := dbGet(res, "savings.structural_detail")
 	sTok := dbPricingPyInt(dbSvCoreDictGet(structural, "tokens_saved", nil))
 	sCost := dbSvCoreFloatOr0(dbSvCoreDictGet(structural, "cost_saved_usd", nil))
 	sEvents := dbPricingPyInt(dbSvCoreDictGet(structural, "events", nil))
 	baseline := dbSvCoreDictGet(structural, "baseline_source", nil)
-	if sTok > 0 || ptQTruthy(baseline) {
-		byCat = jsonObjSet(byCat, "structural_savings", jsonObj{
-			{"events", sEvents},
-			{"tokens_saved", sTok},
-			{"cost_saved_usd", sCost},
-			{"baseline_source", baseline},
-			{"baseline_date", dbSvCoreDictGet(structural, "baseline_date", nil)},
-			{"overhead_delta", dbSvCoreDictGet(structural, "overhead_delta", int64(0))},
+	if sTok > 0 || pyx.PtQTruthy(baseline) {
+		byCat = jsonObjSet(byCat, "structural_savings", pyx.JsonObj{
+			{K: "events", V: sEvents},
+			{K: "tokens_saved", V: sTok},
+			{K: "cost_saved_usd", V: sCost},
+			{K: "baseline_source", V: baseline},
+			{K: "baseline_date", V: dbSvCoreDictGet(structural, "baseline_date", nil)},
+			{K: "overhead_delta", V: dbSvCoreDictGet(structural, "overhead_delta", int64(0))},
 		})
-		totalTokens = pyAddN(pyI(totalTokens), pyI(sTok)).i
+		totalTokens = pyx.AddN(pyx.I(totalTokens), pyx.I(sTok)).I
 		totalCost = float64(totalCost + sCost)
-		totalEvents = pyAddN(pyI(totalEvents), pyI(sEvents)).i
+		totalEvents = pyx.AddN(pyx.I(totalEvents), pyx.I(sEvents)).I
 	}
 
 	// Pricing detail: the rate of the active model's card.
@@ -266,24 +269,24 @@ func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) jsonObj {
 	verified := dbSvCoreVerifiedLean(c, days, since)
 
 	for i := range byCat {
-		e, isObj := byCat[i].v.(jsonObj)
+		e, isObj := byCat[i].V.(pyx.JsonObj)
 		if !isObj {
 			continue
 		}
-		if _, has := jsonObjGet(e, "label"); !has {
-			byCat[i].v = append(e[:len(e):len(e)], jsonKV{"label", dbSvCoreLabel(byCat[i].k)})
+		if _, has := pyx.JsonObjGet(e, "label"); !has {
+			byCat[i].V = append(e[:len(e):len(e)], pyx.JsonKV{K: "label", V: dbSvCoreLabel(byCat[i].K)})
 		}
 	}
-	fnet := dbSvCoreApplyRoundTrip(jsonObj{
-		{"by_category", dbCopy(byCat)}, {"total_tokens", totalTokens},
-		{"total_cost_usd", totalCost}, {"total_events", totalEvents},
+	fnet := dbSvCoreApplyRoundTrip(pyx.JsonObj{
+		{K: "by_category", V: dbCopy(byCat)}, {K: "total_tokens", V: totalTokens},
+		{K: "total_cost_usd", V: totalCost}, {K: "total_events", V: totalEvents},
 	})
-	featureNet, _ := jsonObjGet(fnet, "feature_net")
+	featureNet, _ := pyx.JsonObjGet(fnet, "feature_net")
 
 	sumKey := func(k string) int64 {
 		var n int64
 		for _, kv := range byCat {
-			n = pyAddN(pyI(n), pyI(dbPricingPyInt(dbSvCoreDictGet(kv.v, k, int64(0))))).i
+			n = pyx.AddN(pyx.I(n), pyx.I(dbPricingPyInt(dbSvCoreDictGet(kv.V, k, int64(0))))).I
 		}
 		return n
 	}
@@ -291,34 +294,34 @@ func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) jsonObj {
 	oneshot := dbSvCoreLoggedOneshotPricing(byCat)
 	credit := sumKey("unpriced_credit_tokens")
 	debit := sumKey("unpriced_debit_tokens")
-	labels := jsonObj{}
+	labels := pyx.JsonObj{}
 	for _, kv := range byCat {
-		labels = append(labels, jsonKV{kv.k, dbSvCoreLabel(kv.k)})
+		labels = append(labels, pyx.JsonKV{K: kv.K, V: dbSvCoreLabel(kv.K)})
 	}
-	return jsonObj{
-		{"resume_lean_verified", verified},
-		{"feature_net", featureNet},
-		{"round_trip_unknown", ptQGet(sum.Out, "round_trip_unknown", int64(0))},
-		{"expand_round_trip_tokens", ptQGet(sum.Out, "expand_round_trip_tokens", int64(0))},
-		{"expand_round_trip_usd", ptQGet(sum.Out, "expand_round_trip_usd", 0.0)},
-		{"total_tokens", totalTokens},
-		{"total_cost_usd", pyRoundN(pyFl(totalCost), 4).f},
-		{"total_events", totalEvents},
-		{"compression_unpriced_tokens", unpriced},
-		{"oneshot_pricing", oneshot},
-		{"compression_unpriced_credit_tokens", credit},
-		{"compression_unpriced_debit_tokens", debit},
-		{"by_category", byCat},
-		{"category_labels", labels},
-		{"daily_avg_usd", pyRoundN(pyDivN(pyFl(totalCost), pyI(max(days, 1))), 4).f},
-		{"period_days", days},
-		{"pricing_detail", jsonObj{{"model", activeModel}, {"tier", tier}, {"rate_usd_per_mtok", rate}}},
-		{"repriced_to_session_mix", ptQTruthy(ptQGet(sum.Out, "repriced_to_session_mix", nil))},
-		{"reprice_detail", ptQGet(sum.Out, "reprice_detail", nil)},
-		{"output_waste", outputWaste},
-		{"cache_drop", cacheDrop},
-		{"stale_reads_reclaimable", stale},
-		{"progressive_disclosure", dbSvCoreProgressive(c, days)},
+	return pyx.JsonObj{
+		{K: "resume_lean_verified", V: verified},
+		{K: "feature_net", V: featureNet},
+		{K: "round_trip_unknown", V: pyx.PtQGet(sum.Out, "round_trip_unknown", int64(0))},
+		{K: "expand_round_trip_tokens", V: pyx.PtQGet(sum.Out, "expand_round_trip_tokens", int64(0))},
+		{K: "expand_round_trip_usd", V: pyx.PtQGet(sum.Out, "expand_round_trip_usd", 0.0)},
+		{K: "total_tokens", V: totalTokens},
+		{K: "total_cost_usd", V: pyx.RoundN(pyx.Fl(totalCost), 4).F},
+		{K: "total_events", V: totalEvents},
+		{K: "compression_unpriced_tokens", V: unpriced},
+		{K: "oneshot_pricing", V: oneshot},
+		{K: "compression_unpriced_credit_tokens", V: credit},
+		{K: "compression_unpriced_debit_tokens", V: debit},
+		{K: "by_category", V: byCat},
+		{K: "category_labels", V: labels},
+		{K: "daily_avg_usd", V: pyx.RoundN(pyx.DivN(pyx.Fl(totalCost), pyx.I(max(days, 1))), 4).F},
+		{K: "period_days", V: days},
+		{K: "pricing_detail", V: pyx.JsonObj{{K: "model", V: activeModel}, {K: "tier", V: tier}, {K: "rate_usd_per_mtok", V: rate}}},
+		{K: "repriced_to_session_mix", V: pyx.PtQTruthy(pyx.PtQGet(sum.Out, "repriced_to_session_mix", nil))},
+		{K: "reprice_detail", V: pyx.PtQGet(sum.Out, "reprice_detail", nil)},
+		{K: "output_waste", V: outputWaste},
+		{K: "cache_drop", V: cacheDrop},
+		{K: "stale_reads_reclaimable", V: stale},
+		{K: "progressive_disclosure", V: dbSvCoreProgressive(c, days)},
 	}
 }
 

@@ -12,6 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type ptFilterAdd struct{ command, handler string }
@@ -55,7 +58,7 @@ var (
 	ptShellStruct     = ptSet("if then else elif fi for while until do done case esac select coproc ! { } ( )")
 	ptPipeSeparators  = ptSet("| || & && ; ;; ;& ;;& |& ( ) { }")
 
-	ptVersionedInterpreterRe = lazyRe(`^(?:python\d+(?:\.\d+)*[a-z]*|pypy\d*(?:\.\d+)*(?:[-.][a-z0-9.]+)?|py)$`)
+	ptVersionedInterpreterRe = pyx.LazyRe(`^(?:python\d+(?:\.\d+)*[a-z]*|pypy\d*(?:\.\d+)*(?:[-.][a-z0-9.]+)?|py)$`)
 )
 
 const ptFilterPunct = "|&;<>(){}"
@@ -101,7 +104,7 @@ func ptBaseName(token string) string {
 	if len(s) >= 2 && s[1] == ':' {
 		s = s[2:]
 	}
-	return pyLower(s[strings.LastIndexByte(s, '/')+1:])
+	return pyx.Lower(s[strings.LastIndexByte(s, '/')+1:])
 }
 
 func ptNormCmd(token string) string {
@@ -240,7 +243,7 @@ func ptSegmentDestructive(tokens []string) bool {
 		if len(sub) == 0 {
 			return true
 		}
-		name := pyLower(sub[0])
+		name := pyx.Lower(sub[0])
 		return ptGitWrites[name] || ptGitWritesOutput(sub) || !ptGitReads[name]
 	case "find":
 		for _, t := range tokens {
@@ -272,21 +275,21 @@ func ptIsDestructive(command string) bool {
 	if strings.ContainsAny(command, "\n\r`") || strings.Contains(command, "$(") || strings.Contains(command, "<(") {
 		return true
 	}
-	tokens, err := ptShlexLex(command, ptFilterPunct, false)
+	tokens, err := pyx.PtShlexLex(command, ptFilterPunct, false)
 	if err != nil {
 		return true
 	}
-	return ptTokensDestructive(splitSpace(command)) || ptTokensDestructive(tokens)
+	return ptTokensDestructive(pyx.SplitSpace(command)) || ptTokensDestructive(tokens)
 }
 
 // ptSafeAdd is _is_safe_add.
 func ptSafeAdd(command, handler string) bool {
-	stripped := stripSpace(command)
+	stripped := pyx.StripSpace(command)
 	if stripped == "" || !ptFilterHandlers[handler] || strings.ContainsAny(command, ";|&`$(){}><\n\r\x00") ||
 		strings.Trim(stripped, "*") == "" {
 		return false
 	}
-	tokens := splitSpace(stripped)
+	tokens := pyx.SplitSpace(stripped)
 	word, ok := ptEffectiveCmdToken(tokens)
 	if !ok {
 		return false
@@ -308,7 +311,7 @@ func ptSafeAdd(command, handler string) bool {
 			return false
 		}
 		if sub := ptGitSubTokens(tokens); len(sub) > 0 {
-			name := pyLower(sub[0])
+			name := pyx.Lower(sub[0])
 			if ptGitWrites[name] || ptGitWritesOutput(sub) || ptGlobCanMatch(name, ptGitWrites) {
 				return false
 			}
@@ -322,10 +325,10 @@ func ptFiltersPath() string {
 		return p
 	}
 	var candidates []string
-	if home, ok := claudeHome(); ok {
+	if home, ok := platform.ClaudeHome(); ok {
 		candidates = append(candidates, filepath.Join(home, "token-optimizer", "command-filters.toml"))
 	}
-	if pd, ok := ptPluginDataDir(); ok && pd != "" {
+	if pd, ok := platform.PtPluginDataDir(); ok && pd != "" {
 		candidates = append(candidates, filepath.Join(pd, "config", "command-filters.toml"))
 	}
 	for _, p := range candidates {
@@ -362,46 +365,46 @@ func ptLoadFilters() ptFilterSet {
 		warn("unreadable; ignoring")
 		return set
 	}
-	doc, err := ptTomlLoad(data)
+	doc, err := pyx.PtTomlLoad(data)
 	if err != nil {
 		warn("malformed TOML; ignoring")
 		return set
 	}
-	fv, _ := jsonObjGet(doc, "filters")
-	filters, ok := fv.(jsonObj)
+	fv, _ := pyx.JsonObjGet(doc, "filters")
+	filters, ok := fv.(pyx.JsonObj)
 	if !ok {
 		return set
 	}
-	av, _ := jsonObjGet(filters, "add")
-	if adds, ok := av.(jsonObj); ok {
+	av, _ := pyx.JsonObjGet(filters, "add")
+	if adds, ok := av.(pyx.JsonObj); ok {
 		for _, kv := range adds {
-			spec, ok := kv.v.(jsonObj)
+			spec, ok := kv.V.(pyx.JsonObj)
 			if !ok {
-				warn("add entry '" + kv.k + "' is not a table; skipping")
+				warn("add entry '" + kv.K + "' is not a table; skipping")
 				continue
 			}
-			cv, _ := jsonObjGet(spec, "command")
-			hv, _ := jsonObjGet(spec, "handler")
+			cv, _ := pyx.JsonObjGet(spec, "command")
+			hv, _ := pyx.JsonObjGet(spec, "handler")
 			command, ok1 := cv.(string)
 			handler, ok2 := hv.(string)
 			if !ok1 || !ok2 {
-				warn("add entry '" + kv.k + "' missing command/handler; skipping")
+				warn("add entry '" + kv.K + "' missing command/handler; skipping")
 				continue
 			}
 			if !ptSafeAdd(command, handler) {
-				warn("add entry '" + kv.k + "' failed safety gate; skipping")
+				warn("add entry '" + kv.K + "' failed safety gate; skipping")
 				continue
 			}
-			set.adds = append(set.adds, ptFilterAdd{stripSpace(command), handler})
+			set.adds = append(set.adds, ptFilterAdd{pyx.StripSpace(command), handler})
 		}
 	}
-	ev, _ := jsonObjGet(filters, "exclude")
-	if exclude, ok := ev.(jsonObj); ok {
-		cv, _ := jsonObjGet(exclude, "commands")
+	ev, _ := pyx.JsonObjGet(filters, "exclude")
+	if exclude, ok := ev.(pyx.JsonObj); ok {
+		cv, _ := pyx.JsonObjGet(exclude, "commands")
 		list, _ := cv.([]any)
 		for _, item := range list {
-			if s, ok := item.(string); ok && stripSpace(s) != "" {
-				set.excludes = append(set.excludes, stripSpace(s))
+			if s, ok := item.(string); ok && pyx.StripSpace(s) != "" {
+				set.excludes = append(set.excludes, pyx.StripSpace(s))
 			} else {
 				warn("exclude entry is not a string; skipping")
 			}

@@ -9,7 +9,7 @@ package main
 //
 // Every command plans first: it reads (fleet.db read-only, session logs,
 // config files), computes its findings and its whole output, and only then
-// writes. Whatever this port cannot reproduce panics with ptQUnsure (or the
+// writes. Whatever this port cannot reproduce panics with pyx.PtQUnsure (or the
 // collector's colHandoff) during planning; runFleet turns that into exit 75
 // with nothing printed and nothing written, and the caller runs Python.
 //
@@ -28,6 +28,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // faEnv is what fleet.py resolves at import: CLAUDE_DIR (runtime_home()),
@@ -42,9 +45,9 @@ type faEnv struct {
 }
 
 func faNewEnv() *faEnv {
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
-		ptQFail("Claude home this port does not resolve (CLAUDE_CONFIG_DIR warning path)")
+		pyx.PtQFail("Claude home this port does not resolve (CLAUDE_CONFIG_DIR warning path)")
 	}
 	dir := filepath.Join(home, "_backups", "token-optimizer")
 	return &faEnv{
@@ -69,7 +72,7 @@ func faGuard(plan func() *faResult) (res *faResult, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
-			case ptQUnsure, colHandoff:
+			case pyx.PtQUnsure, colHandoff:
 				res, ok = nil, false
 				return
 			case mcBroken:
@@ -87,7 +90,7 @@ func faGuard(plan func() *faResult) (res *faResult, ok bool) {
 // schema set-up Python did first is done here too (its uncommitted rows are
 // gone with the crash, so there is nothing else to write).
 func (e *faEnv) faInitOnRaise(cmd func() *faResult) (res *faResult) {
-	if broke, raised := catchAs[mcBroken](func() { res = cmd() }); raised {
+	if broke, raised := platform.CatchAs[mcBroken](func() { res = cmd() }); raised {
 		if err := e.faInitOnly(); err != nil {
 			faDBFail(nil, err)
 		}
@@ -135,10 +138,10 @@ func runFleet(args []string) int {
 		case "dashboard":
 			return e.cmdDashboard(rest)
 		}
-		return &faResult{stdout: "  Unknown command: " + args[0] + mcCmdText(ptPluginRoot, "\n  Run 'fleet.py --help' for usage.\n"), code: 1}
+		return &faResult{stdout: "  Unknown command: " + args[0] + mcCmdText(platform.PtPluginRoot, "\n  Run 'fleet.py --help' for usage.\n"), code: 1}
 	})
 	if !ok {
-		why := avWhy // ptQFail / colFail named the case
+		why := pyx.AvWhy // pyx.PtQFail / colFail named the case
 		if why == "" {
 			why = "fleet case this port does not reproduce"
 		}
@@ -162,9 +165,9 @@ func runFleet(args []string) int {
 // faIntArg is int(s) for a flag value: ok=false is the ValueError the loop
 // swallows; a value this port cannot judge hands off.
 func faIntArg(s string) (int64, bool) {
-	n, valid, sure := pyIntStr(s)
+	n, valid, sure := pyx.IntStr(s)
 	if !sure {
-		ptQFail("int() of a flag value this port does not judge")
+		pyx.PtQFail("int() of a flag value this port does not judge")
 	}
 	return n, valid
 }
@@ -189,18 +192,18 @@ func faUnknownSystem(system string, has bool) *faResult {
 	if !has || system == "claude" {
 		return nil
 	}
-	return &faResult{stderr: "  Unknown --system " + pyReprStr(system) + ". Known systems: claude.\n", code: 2}
+	return &faResult{stderr: "  Unknown --system " + pyx.ReprStr(system) + ". Known systems: claude.\n", code: 2}
 }
 
 // faSince is datetime.now(timezone.utc) - timedelta(days=days); a value
 // outside datetime's range raises OverflowError in Python (hands off).
 func faSince(now time.Time, days int64) time.Time {
 	if days > 3_000_000 || days < -3_000_000 {
-		ptQFail("timedelta outside datetime's range")
+		pyx.PtQFail("timedelta outside datetime's range")
 	}
 	t := now.UTC().AddDate(0, 0, -int(days))
 	if t.Year() < 1 || t.Year() > 9999 {
-		ptQFail("date outside datetime's range")
+		pyx.PtQFail("date outside datetime's range")
 	}
 	return t
 }
@@ -208,7 +211,7 @@ func faSince(now time.Time, days int64) time.Time {
 // faYMD is strftime("%Y-%m-%d") for a year this port formats like Windows' CRT.
 func faYMD(t time.Time) string {
 	if t.Year() < 1000 {
-		ptQFail("strftime of a year below 1000")
+		pyx.PtQFail("strftime of a year below 1000")
 	}
 	return t.Format("2006-01-02")
 }
@@ -266,39 +269,39 @@ func faCommaF0(f float64) string {
 }
 
 // faComma is format(n, ",") for a Python number (an int, or a float: ",").
-func faComma(n pyNum) string {
-	if !n.isF {
-		return mtComma(n.i)
+func faComma(n pyx.Num) string {
+	if !n.IsF {
+		return mtComma(n.I)
 	}
-	ptQFail("format(float, ',') of a column value")
+	pyx.PtQFail("format(float, ',') of a column value")
 	return ""
 }
 
 // faOr0 is `v or 0` for a number read from SQLite: None and zero become the
 // int 0. Text or blobs (Python would fail on them later) hand off.
-func faOr0(v any) pyNum {
+func faOr0(v any) pyx.Num {
 	switch x := v.(type) {
 	case nil:
-		return pyI(0)
+		return pyx.I(0)
 	case int64:
-		return pyI(x)
+		return pyx.I(x)
 	case float64:
 		if x == 0 {
-			return pyI(0)
+			return pyx.I(0)
 		}
-		return pyFl(x)
+		return pyx.Fl(x)
 	}
-	ptQFail("fleet.db column holding text where a number is read")
-	return pyNum{}
+	pyx.PtQFail("fleet.db column holding text where a number is read")
+	return pyx.Num{}
 }
 
 // faColInt is an INTEGER column used in int arithmetic (`x or 0`).
 func faColInt(v any) int64 {
 	n := faOr0(v)
-	if n.isF {
-		ptQFail("fleet.db integer column holding a real")
+	if n.IsF {
+		pyx.PtQFail("fleet.db integer column holding a real")
 	}
-	return n.i
+	return n.I
 }
 
 // faColStr is a TEXT column read as str: valid UTF-8 (Python's decode would
@@ -309,11 +312,11 @@ func faColStr(v any) (string, bool) {
 		return "", false
 	case string:
 		if !utf8.ValidString(x) {
-			ptQFail("fleet.db text that is not UTF-8")
+			pyx.PtQFail("fleet.db text that is not UTF-8")
 		}
 		return x, true
 	}
-	ptQFail("fleet.db column holding a non-text value where text is read")
+	pyx.PtQFail("fleet.db column holding a non-text value where text is read")
 	return "", false
 }
 
@@ -326,25 +329,25 @@ func faColAny(v any) any {
 		s, _ := faColStr(x)
 		return s
 	}
-	ptQFail("fleet.db column holding a blob")
+	pyx.PtQFail("fleet.db column holding a blob")
 	return nil
 }
 
 // faSortedKeys is sorted(d) for a str-keyed dict.
-func faSortedKeys(o jsonObj) []string {
+func faSortedKeys(o pyx.JsonObj) []string {
 	ks := make([]string, 0, len(o))
 	for _, kv := range o {
-		ks = append(ks, kv.k)
+		ks = append(ks, kv.K)
 	}
 	sort.Strings(ks)
 	return ks
 }
 
 // faSumCounts is sum(d.values()) of an int-valued dict.
-func faSumCounts(o jsonObj) int64 {
+func faSumCounts(o pyx.JsonObj) int64 {
 	var n int64
 	for _, kv := range o {
-		n += kv.v.(int64)
+		n += kv.V.(int64)
 	}
 	return n
 }

@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // A broken custom pattern file must never let a secret through: the heal log
@@ -14,11 +16,11 @@ func TestSsRedactionBrokenPatternsHide(t *testing.T) {
 	t.Cleanup(rdCustomReset)
 	secret := "AKIA" + strings.Repeat("A", 16)
 
-	c := &ssCtx{env: &ptQEnv{}}
+	c := &ssCtx{env: &platform.Env{}}
 	if got := ssHHealEchoCommand(c, "run --key "+secret, 200); got != "(command not shown)" {
 		t.Errorf("echo = %q", got)
 	}
-	s := &ssScrubber{c: &ssCtx{env: &ptQEnv{}}}
+	s := &ssScrubber{c: &ssCtx{env: &platform.Env{}}}
 	if !s.flagged("run --key " + secret) {
 		t.Error("a built-in secret was not flagged")
 	}

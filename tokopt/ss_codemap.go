@@ -22,6 +22,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssCodemapSpawn starts the detached index build (spawn_detached); tests
@@ -48,12 +51,12 @@ func ssCodemapHint(c *ssCtx) {
 // ssCodemapSessionText is codemap_hint.session_text(hook_input). Whatever the
 // ch_hint helpers refuse hands off with their reason.
 func ssCodemapSessionText(c *ssCtx) string {
-	saved := ptWhy
-	ptWhy = ""
-	defer func() { ptWhy = saved }()
+	saved := platform.PtWhy
+	platform.PtWhy = ""
+	defer func() { platform.PtWhy = saved }()
 	fail := func(reason string) {
-		ptHandOff(reason)
-		ptQFail("codemap_" + ptHandOffReason("plan"))
+		platform.PtHandOff(reason)
+		pyx.PtQFail("codemap_" + platform.PtHandOffReason("plan"))
 	}
 
 	enabled, ok := chHintEnabled()
@@ -63,7 +66,7 @@ func ssCodemapSessionText(c *ssCtx) string {
 	if !enabled {
 		return ""
 	}
-	cwd, exact := pyStrOrEmpty(c.in, "cwd")
+	cwd, exact := pyx.StrOrEmpty(c.in, "cwd")
 	if !exact {
 		fail("payload")
 	}
@@ -74,7 +77,7 @@ func ssCodemapSessionText(c *ssCtx) string {
 	if !found {
 		return ""
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		fail("snap_dir")
 	}
@@ -101,14 +104,14 @@ func ssCodemapSessionText(c *ssCtx) string {
 		}
 	}
 
-	sid, exact := pyStrOrEmpty(c.in, "session_id")
+	sid, exact := pyx.StrOrEmpty(c.in, "session_id")
 	if !exact {
 		fail("payload")
 	}
 	if sid == "" {
 		return ""
 	}
-	agentID, exact := pyStrOrEmpty(c.in, "agent_id")
+	agentID, exact := pyx.StrOrEmpty(c.in, "agent_id")
 	if !exact {
 		fail("payload")
 	}
@@ -152,7 +155,7 @@ func ssCodemapWarm(c *ssCtx, root, db string) bool {
 	// codemap.py, as the SubagentStart hook starts it (cmWarmIndex).
 	self, err := os.Executable()
 	if err != nil {
-		ptQFail("codemap_self_path")
+		pyx.PtQFail("codemap_self_path")
 	}
 	// Under `go test` the executable is the test binary: starting it would run
 	// the whole suite again in the background.
@@ -168,7 +171,7 @@ func ssCodemapWarm(c *ssCtx, root, db string) bool {
 	argv := []string{self, "codemap", "refresh", "--root", root, "--budget", "120", "--quiet", "--background"}
 	var env []string
 	if c.plan.env != nil {
-		env = setEnv(append([]string(nil), c.plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
+		env = platform.SetEnv(append([]string(nil), c.plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
 	}
 	cwd, _ := os.Getwd()
 	return ssCodemapSpawn(argv, env, cwd)
@@ -182,12 +185,12 @@ func ssCodemapCompleteAny(db string) (complete, ok bool) {
 	if _, err := os.Stat(db); err != nil {
 		return false, os.IsNotExist(err)
 	}
-	conn, opened := sqlConnectRO(db, time.Second)
+	conn, opened := platform.SqlConnectRO(db, time.Second)
 	if !opened {
 		return false, false
 	}
-	defer conn.close()
-	row, err := conn.queryRow("SELECT v FROM meta WHERE k='complete'")
+	defer conn.Close()
+	row, err := conn.QueryRow("SELECT v FROM meta WHERE k='complete'")
 	if err != nil {
 		return false, false
 	}

@@ -25,6 +25,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -53,16 +56,16 @@ func ssClearCompactedStep(c *ssCtx) {
 
 // ssClearResumeDedup is _clear_resume_dedup_markers(session_id): unlink every
 // QUALITY_CACHE_DIR/once-resume-<16 hex>-<safe sid>.json.
-func ssClearResumeDedup(e *ptQEnv, v any) {
+func ssClearResumeDedup(e *platform.Env, v any) {
 	sid := ssSIDArg(v)
 	if sid == "" {
 		return
 	}
-	safe := ptSanitizeSessionID(sid)
+	safe := pyx.PtSanitizeSessionID(sid)
 	if safe == "unknown" {
 		return
 	}
-	entries, err := os.ReadDir(e.cacheDir)
+	entries, err := os.ReadDir(e.CacheDir)
 	if err != nil {
 		return
 	}
@@ -71,12 +74,12 @@ func ssClearResumeDedup(e *ptQEnv, v any) {
 			continue
 		}
 		if en.Type()&fs.ModeSymlink != 0 {
-			ptQFail("resume dedup marker that is a link")
+			pyx.PtQFail("resume dedup marker that is a link")
 		}
 		if en.IsDir() {
 			continue // unlink() of a directory fails, ignored
 		}
-		_ = os.Remove(filepath.Join(e.cacheDir, en.Name()))
+		_ = os.Remove(filepath.Join(e.CacheDir, en.Name()))
 	}
 }
 
@@ -111,37 +114,37 @@ type ssClearPlan struct {
 // ssPlanClear decides handle_clear_compacted(hook_input, quiet=True) read-only.
 func ssPlanClear(c *ssCtx) *ssClearPlan {
 	var raw any = "unknown"
-	agent := pyTruthy(c.in["agent_id"])
+	agent := pyx.PyTruthy(c.in["agent_id"])
 	switch {
 	case agent:
 		raw = c.in["agent_id"]
-	case pyTruthy(c.in["session_id"]):
+	case pyx.PyTruthy(c.in["session_id"]):
 		raw = c.in["session_id"]
 	}
 	sid, isStr := raw.(string)
 	if !isStr {
-		ptQFail("agent_id or session_id of an unusual type")
+		pyx.PtQFail("agent_id or session_id of an unusual type")
 	}
 	if sid == "" || sid == "unknown" {
 		return &ssClearPlan{noSID: true}
 	}
-	busyRaw, set := c.env.env("TOKEN_OPTIMIZER_CLEAR_COMPACTED_BUSY_TIMEOUT")
+	busyRaw, set := c.env.Getenv("TOKEN_OPTIMIZER_CLEAR_COMPACTED_BUSY_TIMEOUT")
 	if !set {
 		busyRaw = "5000"
 	}
-	busy, valid, sure := pyIntStr(busyRaw)
+	busy, valid, sure := pyx.IntStr(busyRaw)
 	if !sure {
-		ptQFail("busy timeout int() this port cannot judge")
+		pyx.PtQFail("busy timeout int() this port cannot judge")
 	}
 	if !valid {
 		busy = 5000
 	}
 	busy = max(0, busy)
 	if busy > math.MaxInt32 {
-		ptQFail("busy timeout beyond SQLite's int")
+		pyx.PtQFail("busy timeout beyond SQLite's int")
 	}
 	if !ptSessionIDOK(sid) {
-		ptQFail("session id SessionStore would replace with a random fallback store")
+		pyx.PtQFail("session id SessionStore would replace with a random fallback store")
 	}
 	p := &ssClearPlan{sid: sid, busyMS: int(busy), marker: !agent}
 	if p.marker {
@@ -166,21 +169,21 @@ func ssPlanPublish(dir string) {
 			if len(parts) != 2 || len(parts[1]) != 32 || parts[0] == "" {
 				continue
 			}
-			if !ptQASCII(parts[0]) {
-				ptQFail("context-reset temp name with a non-ASCII pid")
+			if !pyx.PtQASCII(parts[0]) {
+				pyx.PtQFail("context-reset temp name with a non-ASCII pid")
 			}
 		}
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "context_reset_at")); err == nil && utf8.Valid(data) {
-		if _, _, sure := pyParseFloatStr(ssMarkerText(data)); !sure {
-			ptQFail("context reset marker float() this port cannot judge")
+		if _, _, sure := pyx.ParseFloatStr(ssMarkerText(data)); !sure {
+			pyx.PtQFail("context reset marker float() this port cannot judge")
 		}
 	}
 }
 
 // ssMarkerText is marker.read_text(encoding="utf-8").strip().
 func ssMarkerText(data []byte) string {
-	return stripSpace(strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n"))
+	return pyx.StripSpace(strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n"))
 }
 
 // run is handle_clear_compacted after the plan.
@@ -194,7 +197,7 @@ func (p *ssClearPlan) run(c *ssCtx) {
 	err := ssResetContextState(s)
 	s.close()
 	if err != nil {
-		if isOperational(err) {
+		if platform.IsOperational(err) {
 			c.Warn("[read_cache] --clear-compacted FAILED: " + ssExcText(err) + "; file_reads for " + p.sid +
 				" left intact (not cleared)\n")
 		} else {
@@ -209,9 +212,9 @@ func (p *ssClearPlan) run(c *ssCtx) {
 
 // ssExcText is str(exc) of a sqlite3 error.
 func ssExcText(err error) string {
-	var pe *sqlError
+	var pe *platform.SqlError
 	if errors.As(err, &pe) {
-		return pe.msg
+		return pe.Msg
 	}
 	return err.Error()
 }
@@ -232,13 +235,13 @@ func ssResetContextState(s *ptStore) error {
 		"INSERT INTO session_meta (key, value) VALUES ('reset_epoch', '1') " +
 			"ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)",
 	} {
-		if _, err := db.exec(st); err != nil {
-			_ = db.rollback()
+		if _, err := db.Exec(st); err != nil {
+			_ = db.Rollback()
 			return err
 		}
 	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
+	if err := db.Commit(); err != nil {
+		_ = db.Rollback()
 		return err
 	}
 	return nil
@@ -278,7 +281,7 @@ func ssPublishReset(marker string, now float64) (bool, error) {
 	defer release()
 	prrCleanResetTmp(dir) // _clean(marker.parent)
 	if data, err := os.ReadFile(marker); err == nil && utf8.Valid(data) {
-		if f, valid, sure := pyParseFloatStr(ssMarkerText(data)); sure && valid && !math.IsNaN(f) && !math.IsInf(f, 0) {
+		if f, valid, sure := pyx.ParseFloatStr(ssMarkerText(data)); sure && valid && !math.IsNaN(f) && !math.IsInf(f, 0) {
 			now = max(now, f)
 		}
 	}
@@ -286,7 +289,7 @@ func ssPublishReset(marker string, now float64) (bool, error) {
 	tmpName := func() string {
 		return filepath.Join(dir, fmt.Sprintf(".context-reset-%d-%s.tmp", os.Getpid(), ptQRandHex(16)))
 	}
-	if err := writeFileAtomicVia(marker, tmpName, []byte(pyRepr(now)), 0o600, ptSyncStrict); err != nil {
+	if err := platform.WriteFileAtomicVia(marker, tmpName, []byte(pyx.Repr(now)), 0o600, platform.PtSyncStrict); err != nil {
 		return false, err
 	}
 	return true, nil

@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
@@ -23,31 +26,31 @@ func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
 
 	var hookErr error
 	hookRan := false
-	colDepParseSession = func(e *colEnv, path string) jsonObj {
+	colDepParseSession = func(e *colEnv, path string) pyx.JsonObj {
 		// The first transcript parses to nothing; collect stamps its row (a
 		// write). While the second one is parsed, a hook writes a savings row
 		// with the 50 ms busy wait hooks use.
 		if path == files[1].Path {
 			hookRan = true
-			hook, err := sqlConnect(e.TrendsPath, 50*time.Millisecond, false)
+			hook, err := platform.SqlConnect(e.TrendsPath, 50*time.Millisecond, false)
 			if err != nil {
 				hookErr = err
 				return nil
 			}
-			defer hook.close()
-			if _, hookErr = hook.exec("INSERT INTO savings_events (timestamp, event_type, tokens_saved) " +
+			defer hook.Close()
+			if _, hookErr = hook.Exec("INSERT INTO savings_events (timestamp, event_type, tokens_saved) " +
 				"VALUES ('2026-12-10T10:00:00', 'tool_archive', 10)"); hookErr == nil {
-				hookErr = hook.commit()
+				hookErr = hook.Commit()
 			}
 		}
 		return nil
 	}
 
-	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.close()
+	defer db.Close()
 	e.DB = db
 	colCore(e)
 	e.DB = nil

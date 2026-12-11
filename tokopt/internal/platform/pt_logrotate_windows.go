@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 import (
 	"os"
@@ -29,11 +29,11 @@ func ptOpenAppend(path string, perm os.FileMode) (*os.File, error) {
 	return os.NewFile(uintptr(h), path), nil
 }
 
-// ptRotateLog renames path to path+".1" when it is a plain file of at least
+// PtRotateLog renames path to path+".1" when it is a plain file of at least
 // maxBytes; true when it did. The file measured is the file renamed: both go
 // through one handle, so a log another process rotated and restarted in
 // between is never moved over the older .1.
-func ptRotateLog(path string, maxBytes int64) bool {
+func PtRotateLog(path string, maxBytes int64) bool {
 	if maxBytes <= 0 {
 		return false
 	}

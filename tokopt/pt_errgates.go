@@ -9,12 +9,14 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
 var (
-	ptAnsiOSC8 = lazyRe("\x1b\\]8;[^\x07]*\x07([^\x1b]*)\x1b\\]8;;\x07")
-	ptAnsiCSI  = lazyRe("\x1b\\[[0-9;]*[a-zA-Z]")
+	ptAnsiOSC8 = pyx.LazyRe("\x1b\\]8;[^\x07]*\x07([^\x1b]*)\x1b\\]8;;\x07")
+	ptAnsiCSI  = pyx.LazyRe("\x1b\\[[0-9;]*[a-zA-Z]")
 )
 
 // ptStripANSI is bash_compress._strip_ansi.
@@ -35,9 +37,9 @@ func ptErrGateRegex() bool {
 			`(?i:\bfehler\s*:)`, `(?i:\berreur\s*:)`, `(?i:\berrore\s*:)`, `(?i:\bошибка\s*:)`,
 			`(?:错误\s*[:：])`, `(?:錯誤\s*[:：])`, `(?:エラー\s*[:：])`, `(?:오류\s*[:：])`}
 		var errs [3]error
-		ptCombinedErrRe, errs[0] = reCompile(strings.Join(parts, "|"), 0)
-		ptSearchMatchRe, errs[1] = reCompile(`^((?:[A-Za-z]:)?[^:\n]+):(\d+):(.*)$`, 0)
-		ptPyFrameRe, errs[2] = reCompile(`^\s*File\s+"[^"]+",\s+line\s+\d+`, 0)
+		ptCombinedErrRe, errs[0] = pyx.ReCompile(strings.Join(parts, "|"), 0)
+		ptSearchMatchRe, errs[1] = pyx.ReCompile(`^((?:[A-Za-z]:)?[^:\n]+):(\d+):(.*)$`, 0)
+		ptPyFrameRe, errs[2] = pyx.ReCompile(`^\s*File\s+"[^"]+",\s+line\s+\d+`, 0)
 		for _, e := range errs {
 			if e != nil && ptErrGateErr == nil {
 				ptErrGateErr = e
@@ -57,7 +59,7 @@ func ptLooksLikeFailureBC(exitCode *int64, exitNonZero bool, stderr string) bool
 	}
 	re := ptThrashRegex()
 	for _, p := range re.stderrPats {
-		if reSearch(p, stderr) != nil {
+		if pyx.ReSearch(p, stderr) != nil {
 			return true
 		}
 	}
@@ -71,19 +73,19 @@ func ptIsSearchMatchLine(line string) bool {
 	if line == "" {
 		return false
 	}
-	low := pyLower(strings.TrimLeftFunc(line, isPySpace))
+	low := pyx.Lower(strings.TrimLeftFunc(line, pyx.IsPySpace))
 	if ptHasPrefixAny(low, ptSearchToolErrPrefixes) {
 		return false
 	}
-	if reMatch(ptPyFrameRe, line) != nil {
+	if pyx.ReMatch(ptPyFrameRe, line) != nil {
 		return false
 	}
-	m := reMatch(ptSearchMatchRe, line)
+	m := pyx.ReMatch(ptSearchMatchRe, line)
 	if m == nil {
 		return false
 	}
-	g, _, _, _ := pyreGroup(m, 1)
-	fname := stripSpace(g)
+	g, _, _, _ := pyx.PyreGroup(m, 1)
+	fname := pyx.StripSpace(g)
 	if fname == "" || (strings.Trim(fname, "0123456789") == "") {
 		return false
 	}
@@ -95,17 +97,17 @@ func ptIsSearchMatchLine(line string) bool {
 
 // ptStdoutHasErrorPatterns is bash_compress_hook._stdout_has_error_patterns.
 func ptStdoutHasErrorPatterns(stdout string, isSearch bool) bool {
-	if stdout == "" || runeLen(stdout) < 500 {
+	if stdout == "" || pyx.RuneLen(stdout) < 500 {
 		return false
 	}
-	lines := splitLines(stdout)
+	lines := pyx.SplitLines(stdout)
 	threshold := float64(len(lines)) * 0.10
 	n := 0
 	for _, l := range lines {
 		if isSearch && ptIsSearchMatchLine(l) {
 			continue
 		}
-		if reSearch(ptCombinedErrRe, l) != nil {
+		if pyx.ReSearch(ptCombinedErrRe, l) != nil {
 			n++
 			if n >= 3 && float64(n) > threshold {
 				return true
@@ -122,14 +124,14 @@ func ptReadOnlyErrorGate(command, stdout, stderr string, exitCode *int64, exitNo
 	if !ptErrGateRegex() || ptThrashRegex() == nil {
 		return "", false
 	}
-	if hookTextUnsure(stderr) {
+	if pyx.HookTextUnsure(stderr) {
 		return "", false
 	}
 	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) {
 		return "failed_command", true
 	}
 	cleaned := ptStripANSI(stdout)
-	if hookTextUnsure(cleaned) {
+	if pyx.HookTextUnsure(cleaned) {
 		return "", false
 	}
 	pattern, ok := ptDetectPattern(command)

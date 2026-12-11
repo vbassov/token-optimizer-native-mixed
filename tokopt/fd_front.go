@@ -20,6 +20,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const fdBootstrapThrottle = 10 * time.Minute
@@ -27,14 +30,14 @@ const fdBootstrapThrottle = 10 * time.Minute
 // fdLogFailure appends one line to native-hook/front-door-errors.log (best
 // effort, rotated at 128 KiB: pt_logrotate.go).
 func fdLogFailure(msg string) {
-	dir, ok := hookStateDir()
+	dir, ok := platform.HookStateDir()
 	if !ok {
 		return
 	}
 	if os.MkdirAll(dir, 0o700) != nil {
 		return
 	}
-	_ = ptAppendLog(filepath.Join(dir, "front-door-errors.log"),
+	_ = platform.PtAppendLog(filepath.Join(dir, "front-door-errors.log"),
 		[]byte(time.Now().Format("2006-01-02T15:04:05")+" "+msg+"\n"), 0o600, 128*1024)
 }
 
@@ -42,7 +45,7 @@ func fdLogFailure(msg string) {
 // plugin root; binDir holds the binary and the throttle marker.
 func fdKickBootstrap(root, binDir string) {
 	script := filepath.Join(root, "hooks", "tokopt-bootstrap.ps1")
-	if !isFileFollow(script) {
+	if !platform.IsFileFollow(script) {
 		return
 	}
 	sysRoot := os.Getenv("SystemRoot")
@@ -51,7 +54,7 @@ func fdKickBootstrap(root, binDir string) {
 	}
 	// The fixed system path, never a PATH lookup.
 	ps := filepath.Join(sysRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
-	if !isFileFollow(ps) {
+	if !platform.IsFileFollow(ps) {
 		return
 	}
 	marker := filepath.Join(binDir, ".bootstrap-attempt")
@@ -80,17 +83,17 @@ func fdRunHook(args []string) (code int) {
 			code = 0
 		}
 	}()
-	if !hookPlatformSupported() || len(args) < 3 || args[0] != "--root" {
+	if !platform.HookPlatformSupported() || len(args) < 3 || args[0] != "--root" {
 		return 0 // nothing to dispatch
 	}
 	ssHookProcess = true
 	hookStartedAt = time.Now() // the runner budgets count from here (hookBudgetAfterStart)
 	// hooks.json names its targets by verb; the handlers key on the script path (hk_targets.go).
-	root, scriptRel, scriptArgs := args[1], hookTargetKey(args[2]), args[3:]
+	root, scriptRel, scriptArgs := args[1], platform.HookTargetKey(args[2]), args[3:]
 	// The command line names the live plugin root (hooks.json looked for a
 	// sibling version when the host's CLAUDE_PLUGIN_ROOT is gone, or has no
 	// binary yet).
-	if cur := stripSpace(os.Getenv("CLAUDE_PLUGIN_ROOT")); cur != "" && !samePath(cur, root) {
+	if cur := pyx.StripSpace(os.Getenv("CLAUDE_PLUGIN_ROOT")); cur != "" && !platform.SamePath(cur, root) {
 		_ = os.Setenv("CLAUDE_PLUGIN_ROOT", root)
 	}
 	if !binaryMatchesSources() {
@@ -105,7 +108,7 @@ func fdRunHook(args []string) (code int) {
 	if plan.kind == planExit {
 		return 0
 	}
-	ptPluginRoot = plan.root // the one plugin root of this hook process
+	platform.PtPluginRoot = plan.root // the one plugin root of this hook process
 	switch {
 	case postToolEligible(scriptRel, scriptArgs):
 		runPostTool(plan) // posttool.go

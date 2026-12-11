@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -204,7 +206,7 @@ func ptIsStageReadOnly(tokens []string) (bool, string) {
 		return true, "find-read-only"
 	case "sqlite3":
 		for _, t := range tokens[start:] {
-			lt := pyLower(t) // the keywords are ASCII; non-ASCII tokens are refused by the caller
+			lt := pyx.Lower(t) // the keywords are ASCII; non-ASCII tokens are refused by the caller
 			for _, kw := range []string{"insert", "update", "delete", "drop", "alter", "create", "replace", "vacuum", "pragma"} {
 				if strings.Contains(lt, kw) {
 					return false, "sqlite3-mutation:" + kw
@@ -273,7 +275,7 @@ func ptIsReadOnlyPipeline(command string) (bool, string) {
 	if command == "" {
 		return false, "empty-or-non-string"
 	}
-	if stripSpace(command) == "" {
+	if pyx.StripSpace(command) == "" {
 		return false, "whitespace-only"
 	}
 	switch {
@@ -284,7 +286,7 @@ func ptIsReadOnlyPipeline(command string) (bool, string) {
 	case strings.Contains(command, "<(") || strings.Contains(command, ">("):
 		return false, "contains-process-substitution"
 	}
-	tokens, err := ptShlexOpts(command, true, "")
+	tokens, err := pyx.PtShlexOpts(command, true, "")
 	if err != nil {
 		return false, "unparseable-quoting"
 	}
@@ -335,7 +337,7 @@ func ptIsReadOnlyPipeline(command string) (bool, string) {
 // ptRejectCategory is coverage_funnel.reject_category; ok=false when
 // str.lower() might differ (non-ASCII text).
 func ptRejectCategory(reason string) (string, bool) {
-	text := stripSpace(reason)
+	text := pyx.StripSpace(reason)
 	if strings.HasPrefix(text, "stage-") {
 		i := len("stage-")
 		j := i
@@ -347,11 +349,11 @@ func ptRejectCategory(reason string) (string, bool) {
 		}
 	}
 	text, _, _ = strings.Cut(text, ":")
-	text = stripSpace(text)
-	if !ptASCII(text) {
+	text = pyx.StripSpace(text)
+	if !pyx.PtASCII(text) {
 		return "", false
 	}
-	text = pyLower(text)
+	text = pyx.Lower(text)
 	var b strings.Builder
 	inBad := false
 	for i := 0; i < len(text); i++ {
@@ -376,7 +378,7 @@ func ptRejectCategory(reason string) (string, bool) {
 
 // ptPostRunMode is post_run_classify.mode().
 func ptPostRunMode() string {
-	switch pyLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_POST_RUN_CLASSIFY"))) {
+	switch pyx.Lower(pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_POST_RUN_CLASSIFY"))) {
 	case "0", "off", "false", "no":
 		return "off"
 	case "1", "on", "true", "yes":
@@ -402,10 +404,10 @@ func ptRewriteRegex() bool {
 	ptRewriteOnce.Do(func() {
 		word := `(?:'[^']*'|"(?:[^"\\]|\\.)*"|[^\s'";&|<>])+`
 		var errs [4]error
-		ptLeadAssignRe, errs[0] = reCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*=(?:`+word+`)?\s+)+`, 0)
-		ptGitCRe, errs[1] = reCompile(`^git((?:\s+-C\s+`+word+`)+)(?=\s)`, 0)
-		ptGitCStartRe, errs[2] = reCompile(`^git\s+-C\b`, 0)
-		ptPipeSplitRe, errs[3] = reCompile(`\|&?`, 0)
+		ptLeadAssignRe, errs[0] = pyx.ReCompile(`^(?:[A-Za-z_][A-Za-z0-9_]*=(?:`+word+`)?\s+)+`, 0)
+		ptGitCRe, errs[1] = pyx.ReCompile(`^git((?:\s+-C\s+`+word+`)+)(?=\s)`, 0)
+		ptGitCStartRe, errs[2] = pyx.ReCompile(`^git\s+-C\b`, 0)
+		ptPipeSplitRe, errs[3] = pyx.ReCompile(`\|&?`, 0)
 		for _, e := range errs {
 			if e != nil && ptRewriteErr == nil {
 				ptRewriteErr = e
@@ -417,18 +419,18 @@ func ptRewriteRegex() bool {
 
 // ptRewriteEffective is _rewrite_effective ("" = None).
 func ptRewriteEffective(stmt string) string {
-	text := stripSpace(stmt)
-	if m := reMatch(ptLeadAssignRe, text); m != nil {
-		text = runeSliceFrom(text, m.Index+m.Length)
+	text := pyx.StripSpace(stmt)
+	if m := pyx.ReMatch(ptLeadAssignRe, text); m != nil {
+		text = pyx.RuneSliceFrom(text, m.Index+m.Length)
 	}
-	if strings.HasPrefix(text, "git") && reMatch(ptGitCStartRe, text) != nil {
-		m := reMatch(ptGitCRe, text)
+	if strings.HasPrefix(text, "git") && pyx.ReMatch(ptGitCStartRe, text) != nil {
+		m := pyx.ReMatch(ptGitCRe, text)
 		if m == nil {
 			return ""
 		}
-		text = "git" + runeSliceFrom(text, m.Index+m.Length)
+		text = "git" + pyx.RuneSliceFrom(text, m.Index+m.Length)
 	}
-	return stripSpace(text)
+	return pyx.StripSpace(text)
 }
 
 // ptPRClassify is post_run_classify.classify ("" = None).
@@ -439,7 +441,7 @@ func ptPRClassify(command string) string {
 	}
 	var remaining []string
 	for _, s := range stmts {
-		toks, err := ptShlexOpts(s, true, "|")
+		toks, err := pyx.PtShlexOpts(s, true, "|")
 		if err != nil {
 			return ""
 		}
@@ -475,7 +477,7 @@ func ptEligibleEffective(command string) (string, bool) {
 		return "", false
 	}
 	eff := ptPRClassify(command)
-	if eff == "" || eff == stripSpace(command) {
+	if eff == "" || eff == pyx.StripSpace(command) {
 		return "", true
 	}
 	if toks, err := ptShlexSplit(eff); err != nil {
@@ -488,9 +490,9 @@ func ptEligibleEffective(command string) (string, bool) {
 		}
 	}
 	candidate := false
-	for _, stage := range reSplit(ptPipeSplitRe, eff) {
+	for _, stage := range pyx.ReSplit(ptPipeSplitRe, eff) {
 		var words []string
-		for _, w := range strings.FieldsFunc(stage, isPySpace) {
+		for _, w := range strings.FieldsFunc(stage, pyx.IsPySpace) {
 			if !ptIsAssign(w) {
 				words = append(words, w)
 			}
@@ -726,7 +728,7 @@ func ptClassifyByShape(output, command string) (bool, bool) {
 			`(?:error: could not compile)`, `(?:Collecting\s)`, `(?:Downloading\s)`, `(?:Using cached\s)`,
 			`(?:Successfully installed)`, `(?:added \d+ package)`, `(?:removed \d+ package)`, `(?:^=== RUN\s+)`,
 			`(?:^--- (?:PASS|FAIL|SKIP):\s+)`, `(?:^test result:\s+)`}
-		ptShapeRe, _ = reCompile(strings.Join(pats, "|"), 0)
+		ptShapeRe, _ = pyx.ReCompile(strings.Join(pats, "|"), 0)
 	})
 	if ptShapeRe == nil {
 		return false, false
@@ -743,16 +745,16 @@ func ptClassifyByShape(output, command string) (bool, bool) {
 			return false, true
 		}
 	}
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 25 {
 		return false, true
 	}
-	if hookTextUnsure(output) {
+	if pyx.HookTextUnsure(output) {
 		return false, false
 	}
 	n := 0
 	for _, l := range lines {
-		if reSearch(ptShapeRe, l) != nil {
+		if pyx.ReSearch(ptShapeRe, l) != nil {
 			n++
 			if n >= 3 {
 				return true, true
@@ -778,7 +780,7 @@ func ptNotReadOnlyGate(re *ptGateRegexps, command, stdout string) (reason string
 			return "", false, false, false // compressed as the effective command
 		}
 	}
-	switch pyLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_POST_RUN_CLASSIFY"))) {
+	switch pyx.Lower(pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_POST_RUN_CLASSIFY"))) {
 	case "0", "off", "false", "no", "shadow":
 	default:
 		pattern, ok := ptClassifySafePipelinePattern(re, command)
@@ -787,7 +789,7 @@ func ptNotReadOnlyGate(re *ptGateRegexps, command, stdout string) (reason string
 		}
 		pipe = pattern != "" && !ptStdoutHasErrorPatterns(stdout, pattern == "search_results")
 	}
-	if stdout != "" && len(splitLines(stdout)) >= 25 {
+	if stdout != "" && len(pyx.SplitLines(stdout)) >= 25 {
 		if ptBuildClassify(command) {
 			return reason, true, pipe, true // build output compression
 		}

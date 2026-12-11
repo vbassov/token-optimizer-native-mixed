@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func runSecurityReport(args []string) int {
@@ -21,7 +24,7 @@ func runSecurityReport(args []string) int {
 }
 
 // ucCustomRedaction is custom_patterns_status(), the status file included.
-func ucCustomRedaction() jsonObj {
+func ucCustomRedaction() pyx.JsonObj {
 	labels, errs := []any{}, []any{}
 	var failure, source, sha any
 	var count, rejected, duplicates int64
@@ -29,7 +32,7 @@ func ucCustomRedaction() jsonObj {
 	switch why {
 	case "":
 		if !writeRedactStatus(time.Now()) {
-			ptQFail("redaction status")
+			pyx.PtQFail("redaction status")
 		}
 		for _, p := range st.patterns {
 			labels = append(labels, p.label)
@@ -52,9 +55,9 @@ func ucCustomRedaction() jsonObj {
 	default:
 		failure, _ = rdCustomProblem()
 	}
-	return jsonObj{{"active", why == ""}, {"failure", failure}, {"count", count}, {"labels", labels},
-		{"source", source}, {"sha256", sha}, {"errors", errs}, {"rejected", rejected},
-		{"duplicates_skipped", duplicates}}
+	return pyx.JsonObj{{K: "active", V: why == ""}, {K: "failure", V: failure}, {K: "count", V: count}, {K: "labels", V: labels},
+		{K: "source", V: source}, {K: "sha256", V: sha}, {K: "errors", V: errs}, {K: "rejected", V: rejected},
+		{K: "duplicates_skipped", V: duplicates}}
 }
 
 // ucStat is path.stat() for a path that exists and is not a link.
@@ -71,10 +74,10 @@ func ucPerms(st os.FileInfo) string {
 	return s[len(s)-3:]
 }
 
-func ucDirInfo(path string) jsonObj {
+func ucDirInfo(path string) pyx.JsonObj {
 	st, ok := ucStat(path)
 	if !ok {
-		return jsonObj{{"exists", false}, {"size_bytes", int64(0)}, {"permissions", nil}}
+		return pyx.JsonObj{{K: "exists", V: false}, {K: "size_bytes", V: int64(0)}, {K: "permissions", V: nil}}
 	}
 	var size int64
 	_ = filepath.WalkDir(path, func(p string, e fs.DirEntry, err error) error {
@@ -85,16 +88,16 @@ func ucDirInfo(path string) jsonObj {
 		}
 		return nil
 	})
-	return jsonObj{{"exists", true}, {"size_bytes", size}, {"permissions", ucPerms(st)}}
+	return pyx.JsonObj{{K: "exists", V: true}, {K: "size_bytes", V: size}, {K: "permissions", V: ucPerms(st)}}
 }
 
-func ucFileInfo(path string) jsonObj {
+func ucFileInfo(path string) pyx.JsonObj {
 	st, ok := ucStat(path)
 	if !ok {
-		return jsonObj{{"exists", false}, {"size_bytes", int64(0)}, {"permissions", nil}, {"mtime", nil}}
+		return pyx.JsonObj{{K: "exists", V: false}, {K: "size_bytes", V: int64(0)}, {K: "permissions", V: nil}, {K: "mtime", V: nil}}
 	}
-	return jsonObj{{"exists", true}, {"size_bytes", st.Size()}, {"permissions", ucPerms(st)},
-		{"mtime", ptPyNowISO(st.ModTime().Local())}}
+	return pyx.JsonObj{{K: "exists", V: true}, {K: "size_bytes", V: st.Size()}, {K: "permissions", V: ucPerms(st)},
+		{K: "mtime", V: pyx.PtPyNowISO(st.ModTime().Local())}}
 }
 
 func ucSecurityReport(c *ssCtx, asJSON bool) {
@@ -103,20 +106,20 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	for i, p := range rdBuiltins {
 		labels[i] = p.label
 	}
-	state := filepath.Join(c.env.claudeDir, "token-optimizer")
+	state := filepath.Join(c.env.ClaudeDir, "token-optimizer")
 	tokenPath := filepath.Join(c.snap, ssDmn2TokenName)
 	logDir := filepath.Join(c.snap, "logs")
-	stores := jsonObj{
-		{"trends_db", ucFileInfo(filepath.Join(c.snap, "trends.db"))},
-		{"session_store_dir", ucDirInfo(filepath.Join(c.snap, "session-store"))},
-		{"tool_archive_dir", ucDirInfo(filepath.Join(c.snap, "tool-archive"))},
-		{"checkpoint_dir", ucDirInfo(filepath.Join(state, "checkpoints"))},
-		{"quality_cache_dir", ucDirInfo(state)},
-		{"dashboard_html", ucFileInfo(filepath.Join(c.snap, "dashboard.html"))},
-		{"daemon_token", ucFileInfo(tokenPath)},
-		{"daemon_logs", ucDirInfo(logDir)},
-		{"config", ucFileInfo(configPath(c.env))},
-		{"checkpoint_events", ucFileInfo(filepath.Join(state, "checkpoint-events.jsonl"))},
+	stores := pyx.JsonObj{
+		{K: "trends_db", V: ucFileInfo(filepath.Join(c.snap, "trends.db"))},
+		{K: "session_store_dir", V: ucDirInfo(filepath.Join(c.snap, "session-store"))},
+		{K: "tool_archive_dir", V: ucDirInfo(filepath.Join(c.snap, "tool-archive"))},
+		{K: "checkpoint_dir", V: ucDirInfo(filepath.Join(state, "checkpoints"))},
+		{K: "quality_cache_dir", V: ucDirInfo(state)},
+		{K: "dashboard_html", V: ucFileInfo(filepath.Join(c.snap, "dashboard.html"))},
+		{K: "daemon_token", V: ucFileInfo(tokenPath)},
+		{K: "daemon_logs", V: ucDirInfo(logDir)},
+		{K: "config", V: ucFileInfo(configPath(c.env))},
+		{K: "checkpoint_events", V: ucFileInfo(filepath.Join(state, "checkpoint-events.jsonl"))},
 	}
 	consent := c.readConfigFlag("enterprise_consent_shown", false)
 	welcome := c.readConfigFlag("v5_welcome_shown", false)
@@ -126,9 +129,9 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	if root := os.Getenv("CLAUDE_PLUGIN_ROOT"); root != "" {
 		path := filepath.Join(root, "hooks", "hooks.json")
 		hookSource = mtPathStr(path)
-		if f := ptQReadJSON(path, false); f.state == jsonFileOK {
-			switch v := f.v.(type) {
-			case jsonObj:
+		if f := platform.PtQReadJSON(path, false); f.State == platform.JsonFileOK {
+			switch v := f.V.(type) {
+			case pyx.JsonObj:
 				hookCount = len(v)
 			case []any:
 				hookCount = len(v)
@@ -136,12 +139,12 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		}
 	}
 
-	period := ptQGet(readSettingsJSON(c.env), "cleanupPeriodDays", nil)
+	period := pyx.PtQGet(readSettingsJSON(c.env), "cleanupPeriodDays", nil)
 
 	var pid any
 	running := false
 	if raw, err := os.ReadFile(filepath.Join(logDir, "daemon.pid")); err == nil {
-		if n, ok := pyParseIntStr(stripSpace(string(raw))); ok {
+		if n, ok := platform.PyParseIntStr(pyx.StripSpace(string(raw))); ok {
 			pid, running = n, n > 0 && ssDmn2WinPidRunning(n)
 		}
 	}
@@ -152,7 +155,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	token := ucFileInfo(tokenPath)
 	tokenExists := ptQExists(tokenPath)
 	version := ssDmnVersion(c)
-	generated := ptPyNowISO(time.Now())
+	generated := pyx.PtPyNowISO(time.Now())
 
 	unlimited := func(days int64, none string) any {
 		if days > 0 {
@@ -160,29 +163,29 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		}
 		return none
 	}
-	retention := jsonObj{
-		{"checkpoint_days", intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
-		{"checkpoint_max", intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
-		{"quality_cache_days", unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
-		{"archive_hours", intEnv(c.env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
-		{"trends_days", unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
-		{"session_store_hours", ptStoreRetentionHours()},
-		{"checkpoint_event_max", intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
+	retention := pyx.JsonObj{
+		{K: "checkpoint_days", V: intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
+		{K: "checkpoint_max", V: intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
+		{K: "quality_cache_days", V: unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
+		{K: "archive_hours", V: intEnv(c.env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
+		{K: "trends_days", V: unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
+		{K: "session_store_hours", V: ptStoreRetentionHours()},
+		{K: "checkpoint_event_max", V: intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
 	}
 
 	if asJSON {
-		c.Print(jsonDumpsIndent(jsonObj{
-			{"report_version", int64(1)}, {"generated_at", generated}, {"token_optimizer_version", version},
-			{"runtime", jsonObj{{"name", "claude"}, {"label", "Claude Code"},
-				{"home", mtPathStr(c.env.claudeDir)}, {"plugin_data", mtPathStr(c.snap)}}},
-			{"consent", jsonObj{{"enterprise_consent_shown", consent}, {"v5_welcome_shown", welcome}}},
-			{"data_stores", stores}, {"retention", retention},
-			{"credential_scanning", jsonObj{{"pattern_count", int64(len(labels))}, {"types", labels}, {"custom", custom}}},
-			{"hooks", jsonObj{{"count", int64(hookCount)}, {"source", hookSource}}},
-			{"dashboard", jsonObj{{"daemon_pid", pid}, {"daemon_running", running}, {"token_file_exists", tokenExists},
-				{"token_file_permissions", ptQGet(token, "permissions", nil)}, {"bind_address", bind}}},
-			{"transcript_preservation", jsonObj{{"cleanup_period_days", period},
-				{"note", "Intentional: preserves transcripts for trend analysis. Transcripts are host platform data."}}},
+		c.Print(jsonDumpsIndent(pyx.JsonObj{
+			{K: "report_version", V: int64(1)}, {K: "generated_at", V: generated}, {K: "token_optimizer_version", V: version},
+			{K: "runtime", V: pyx.JsonObj{{K: "name", V: "claude"}, {K: "label", V: "Claude Code"},
+				{K: "home", V: mtPathStr(c.env.ClaudeDir)}, {K: "plugin_data", V: mtPathStr(c.snap)}}},
+			{K: "consent", V: pyx.JsonObj{{K: "enterprise_consent_shown", V: consent}, {K: "v5_welcome_shown", V: welcome}}},
+			{K: "data_stores", V: stores}, {K: "retention", V: retention},
+			{K: "credential_scanning", V: pyx.JsonObj{{K: "pattern_count", V: int64(len(labels))}, {K: "types", V: labels}, {K: "custom", V: custom}}},
+			{K: "hooks", V: pyx.JsonObj{{K: "count", V: int64(hookCount)}, {K: "source", V: hookSource}}},
+			{K: "dashboard", V: pyx.JsonObj{{K: "daemon_pid", V: pid}, {K: "daemon_running", V: running}, {K: "token_file_exists", V: tokenExists},
+				{K: "token_file_permissions", V: pyx.PtQGet(token, "permissions", nil)}, {K: "bind_address", V: bind}}},
+			{K: "transcript_preservation", V: pyx.JsonObj{{K: "cleanup_period_days", V: period},
+				{K: "note", V: "Intentional: preserves transcripts for trend analysis. Transcripts are host platform data."}}},
 		}, true))
 		return
 	}
@@ -193,7 +196,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		}
 		return b
 	}
-	r := func(k string) string { return ptQStr(ptQGet(retention, k, nil)) }
+	r := func(k string) string { return pyx.PtQStr(pyx.PtQGet(retention, k, nil)) }
 	c.Print("Token Optimizer Security Report")
 	c.Print(strings.Repeat("=", 40))
 	c.Print("Generated: " + generated)
@@ -201,23 +204,23 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	c.Print("")
 	c.Print("1. RUNTIME ENVIRONMENT")
 	c.Print("   Platform: Claude Code (claude)")
-	c.Print("   Runtime home: " + mtPathStr(c.env.claudeDir))
+	c.Print("   Runtime home: " + mtPathStr(c.env.ClaudeDir))
 	c.Print("   Plugin data: " + mtPathStr(c.snap))
 	c.Print("")
 	c.Print("2. CONSENT STATUS")
-	c.Print("   Enterprise consent: " + yes(ptQTruthy(consent), "GRANTED", "NOT GRANTED"))
-	c.Print("   V5 welcome shown: " + yes(ptQTruthy(welcome), "yes", "no"))
+	c.Print("   Enterprise consent: " + yes(pyx.PtQTruthy(consent), "GRANTED", "NOT GRANTED"))
+	c.Print("   V5 welcome shown: " + yes(pyx.PtQTruthy(welcome), "yes", "no"))
 	c.Print("")
 	c.Print("3. DATA STORES")
 	for _, kv := range stores {
-		info := kv.v.(jsonObj)
-		size, _ := ptQGet(info, "size_bytes", int64(0)).(int64)
+		info := kv.V.(pyx.JsonObj)
+		size, _ := pyx.PtQGet(info, "size_bytes", int64(0)).(int64)
 		text := dbDetectFixed(float64(size)/1024, 1) + " KB"
 		if size >= 1048576 {
 			text = dbDetectFixed(float64(size)/1048576, 1) + " MB"
 		}
-		c.Print("   " + kv.k + ": " + yes(ptQGet(info, "exists", nil) == true, "EXISTS", "ABSENT") + " | " +
-			ptQStr(ptQGet(info, "permissions", nil)) + " | " + text)
+		c.Print("   " + kv.K + ": " + yes(pyx.PtQGet(info, "exists", nil) == true, "EXISTS", "ABSENT") + " | " +
+			pyx.PtQStr(pyx.PtQGet(info, "permissions", nil)) + " | " + text)
 	}
 	c.Print("")
 	c.Print("4. RETENTION CONFIGURATION")
@@ -242,34 +245,34 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 	if len(labels) > 5 {
 		c.Print("     ... and " + strconv.Itoa(len(labels)-5) + " more")
 	}
-	source, _ := ptQGet(custom, "source", nil).(string)
-	if ptQGet(custom, "active", nil) == false {
-		c.Print("   CUSTOM REDACTION INACTIVE: " + ptQStr(ptQGet(custom, "failure", nil)))
+	source, _ := pyx.PtQGet(custom, "source", nil).(string)
+	if pyx.PtQGet(custom, "active", nil) == false {
+		c.Print("   CUSTOM REDACTION INACTIVE: " + pyx.PtQStr(pyx.PtQGet(custom, "failure", nil)))
 		if source != "" {
 			c.Print("     File: " + source)
 		}
 		c.Print("     Disk writers are skipping redacted writes until this is fixed.")
 	} else {
-		c.Print("   Custom patterns: " + ptQStr(ptQGet(custom, "count", nil)))
+		c.Print("   Custom patterns: " + pyx.PtQStr(pyx.PtQGet(custom, "count", nil)))
 		if source != "" {
 			c.Print("     Source: " + source)
 		}
-		if rejected := ptQGet(custom, "rejected", nil); ptQTruthy(rejected) {
-			c.Print("     " + ptQStr(rejected) + " patterns rejected (see below)")
+		if rejected := pyx.PtQGet(custom, "rejected", nil); pyx.PtQTruthy(rejected) {
+			c.Print("     " + pyx.PtQStr(rejected) + " patterns rejected (see below)")
 		}
 	}
-	errs, _ := ptQGet(custom, "errors", nil).([]any)
+	errs, _ := pyx.PtQGet(custom, "errors", nil).([]any)
 	for _, e := range errs[:min(5, len(errs))] {
-		c.Print("     ! " + ptQStr(e))
+		c.Print("     ! " + pyx.PtQStr(e))
 	}
 	c.Print("")
 	c.Print("7. DASHBOARD SECURITY")
-	c.Print("   Daemon running: " + yes(running, "yes (PID "+ptQStr(pid)+")", "no"))
-	c.Print("   Token file: " + yes(tokenExists, "exists", "absent") + " | " + ptQStr(ptQGet(token, "permissions", nil)))
+	c.Print("   Daemon running: " + yes(running, "yes (PID "+pyx.PtQStr(pid)+")", "no"))
+	c.Print("   Token file: " + yes(tokenExists, "exists", "absent") + " | " + pyx.PtQStr(pyx.PtQGet(token, "permissions", nil)))
 	c.Print("   Bind address: " + bind + " (" + yes(bind == "0.0.0.0", "LAN (network mode)", "loopback only") + ")")
 	c.Print("")
 	c.Print("8. TRANSCRIPT PRESERVATION")
-	c.Print("   cleanupPeriodDays: " + ptQStr(period))
+	c.Print("   cleanupPeriodDays: " + pyx.PtQStr(period))
 	c.Print("   Note: Intentional for trend analysis. Transcripts are host platform data.")
 	c.Print("")
 	c.Print("9. VERSION")

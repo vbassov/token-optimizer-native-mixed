@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -59,7 +61,7 @@ func prrSuffix(p string) (string, bool) {
 		return "", true
 	}
 	suffix := name[i:]
-	if !ptASCII(suffix) {
+	if !pyx.PtASCII(suffix) {
 		return "", false
 	}
 	return strings.ToLower(suffix), true
@@ -82,7 +84,7 @@ func prrBaseName(p string) string {
 func prrPyRstrip(s string) string {
 	for len(s) > 0 {
 		r, n := utf8.DecodeLastRuneInString(s)
-		if !isPySpace(r) {
+		if !pyx.IsPySpace(r) {
 			break
 		}
 		s = s[:len(s)-n]
@@ -104,7 +106,7 @@ func prrRuneHead(s string, n int) string {
 }
 
 // prrEstimateFallbackTokens is token_estimate.estimate_tokens.
-func prrEstimateFallbackTokens(text string) int64 { return ptEstimateTokens(text) }
+func prrEstimateFallbackTokens(text string) int64 { return pyx.PtEstimateTokens(text) }
 
 // prrRenderDigest is structure_map._render_digest: a source holding a private
 // key is redacted whole first (its tail lines would show the key body), and
@@ -113,7 +115,7 @@ func prrRenderDigest(source, filePath string, lineCount int) string {
 	if strings.Contains(source, "PRIVATE KEY-----") {
 		source, _ = rdRedactForCut(source, rdNoCut, rdCutMargin, nil) // no redactor: no lines
 	}
-	lines := splitLines(source)
+	lines := pyx.SplitLines(source)
 	name := prrBaseName(filePath)
 	if name == "" {
 		name = filePath
@@ -124,7 +126,7 @@ func prrRenderDigest(source, filePath string, lineCount int) string {
 	}
 	var nonEmpty []string
 	for _, l := range lines {
-		if stripSpace(l) != "" {
+		if pyx.StripSpace(l) != "" {
 			nonEmpty = append(nonEmpty, prrPyRstrip(l))
 		}
 	}
@@ -147,7 +149,7 @@ func prrRenderDigest(source, filePath string, lineCount int) string {
 		}
 	}
 	rendered := strings.Join(parts, "\n")
-	if runeLen(rendered) <= prrDigestCap {
+	if pyx.RuneLen(rendered) <= prrDigestCap {
 		return rendered
 	}
 	return rdCutText(rendered, max(0, prrDigestCap-1), "…")
@@ -192,8 +194,8 @@ func prrLooksGenerated(source string, python bool) (bool, bool) {
 		}
 	}
 	var lines []string
-	for _, l := range splitLines(source) {
-		if stripSpace(l) != "" {
+	for _, l := range pyx.SplitLines(source) {
+		if pyx.StripSpace(l) != "" {
 			lines = append(lines, l)
 		}
 	}
@@ -204,12 +206,12 @@ func prrLooksGenerated(source string, python bool) (bool, bool) {
 	total, long, comments := 0, 0, 0
 	for _, l := range lines {
 		uniq[l] = struct{}{}
-		n := runeLen(l)
+		n := pyx.RuneLen(l)
 		total += n
 		if n > longLen {
 			long++
 		}
-		if strings.HasPrefix(stripSpaceLeft(l), "#") {
+		if strings.HasPrefix(pyx.StripSpaceLeft(l), "#") {
 			comments++
 		}
 	}
@@ -268,7 +270,7 @@ func prrSummarizeRaw(filePath, source string, offset, limit, fileTokensEst, size
 		switch {
 		case offset != 0 || limit != 0:
 			return prrFallback(filePath, source, "partial_range_not_supported", 0.12, size), true
-		case stripSpace(source) == "":
+		case pyx.StripSpace(source) == "":
 			return prrFallback(filePath, source, "empty_file", 0.05, size), true
 		case fileTokensEst < prrMinTokensForStructure:
 			return prrFallback(filePath, source, "below_min_tokens", 0.18, size), true
@@ -288,7 +290,7 @@ func prrSummarizeRaw(filePath, source string, offset, limit, fileTokensEst, size
 		switch {
 		case offset != 0 || limit != 0:
 			return prrFallback(filePath, source, "partial_range_not_supported", 0.12, size), true
-		case stripSpace(source) == "":
+		case pyx.StripSpace(source) == "":
 			return prrFallback(filePath, source, "empty_file", 0.05, size), true
 		case fileTokensEst < prrMinTokensForStructure:
 			return prrFallback(filePath, source, "below_min_tokens", 0.20, size), true
@@ -307,7 +309,7 @@ func prrSummarizeRaw(filePath, source string, offset, limit, fileTokensEst, size
 		switch {
 		case offset != 0 || limit != 0:
 			return prrFallback(filePath, source, "partial_range_not_supported", 0.12, size), true
-		case stripSpace(source) == "":
+		case pyx.StripSpace(source) == "":
 			return prrFallback(filePath, source, "empty_file", 0.05, size), true
 		}
 		return prrSummarizeNonCode(filePath, suffix, source, fileTokensEst, size)
@@ -326,7 +328,7 @@ func prrStructureSupported(filePath string) (supported, ok bool) {
 	case ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".mts", ".cts", ".md", ".json", ".yaml", ".yml", ".toml":
 		return true, true
 	}
-	switch strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_STRUCTURE_MAP_TREESITTER"))) {
+	switch strings.ToLower(pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_STRUCTURE_MAP_TREESITTER"))) {
 	case "1", "true", "yes", "on":
 		return false, false
 	}

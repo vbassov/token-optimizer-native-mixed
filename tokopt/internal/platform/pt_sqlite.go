@@ -1,4 +1,4 @@
-package main
+package platform
 
 // pt_sqlite.go: the slice of CPython's sqlite3 module the PostToolUse port
 // needs, over github.com/ncruces/go-sqlite3 (pure Go, real SQLite, the same
@@ -9,7 +9,7 @@ package main
 // outside a transaction first issues BEGIN (deferred); commit() is COMMIT
 // when a transaction is open; DDL, PRAGMA and SELECT run in autocommit;
 // executescript() commits first and then runs the script as written.
-// sqlDB reproduces exactly that, so the locks Go takes, and when, match the
+// SqlDB reproduces exactly that, so the locks Go takes, and when, match the
 // Python writers that share the same database files.
 
 import (
@@ -18,44 +18,46 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/ncruces/go-sqlite3"
 )
 
-// sqlError is a sqlite3 exception as Python would classify it.
-type sqlError struct {
-	class string // "OperationalError", "IntegrityError", "DatabaseError", ...
-	msg   string // str(exc): SQLite's message without the "sqlite3: " prefix
-	err   error
+// SqlError is a sqlite3 exception as Python would classify it.
+type SqlError struct {
+	Class string // "OperationalError", "IntegrityError", "DatabaseError", ...
+	Msg   string // str(exc): SQLite's message without the "sqlite3: " prefix
+	Err   error
 }
 
-func (e *sqlError) Error() string { return e.class + ": " + e.msg }
-func (e *sqlError) Unwrap() error { return e.err }
+func (e *SqlError) Error() string { return e.Class + ": " + e.Msg }
+func (e *SqlError) Unwrap() error { return e.Err }
 
 // lockedOrBusy is `"locked" in str(exc).lower() or "busy" in str(exc).lower()`.
-func (e *sqlError) lockedOrBusy() bool {
-	m := strings.ToLower(e.msg)
+func (e *SqlError) LockedOrBusy() bool {
+	m := strings.ToLower(e.Msg)
 	return strings.Contains(m, "locked") || strings.Contains(m, "busy")
 }
 
-func isOperational(err error) bool {
-	var pe *sqlError
-	return errors.As(err, &pe) && pe.class == "OperationalError"
+func IsOperational(err error) bool {
+	var pe *SqlError
+	return errors.As(err, &pe) && pe.Class == "OperationalError"
 }
 
-func isLockedOrBusy(err error) bool {
-	var pe *sqlError
-	return errors.As(err, &pe) && pe.lockedOrBusy()
+func IsLockedOrBusy(err error) bool {
+	var pe *SqlError
+	return errors.As(err, &pe) && pe.LockedOrBusy()
 }
 
-// sqlErr maps a go-sqlite3 error onto CPython's exception classes
+// SqlErr maps a go-sqlite3 error onto CPython's exception classes
 // (Modules/_sqlite/util.c, _pysqlite_seterror).
-func sqlErr(err error) error {
+func SqlErr(err error) error {
 	if err == nil {
 		return nil
 	}
 	var se *sqlite3.Error
 	if !errors.As(err, &se) {
-		return &sqlError{class: "OperationalError", msg: err.Error(), err: err}
+		return &SqlError{Class: "OperationalError", Msg: err.Error(), Err: err}
 	}
 	msg := strings.TrimPrefix(se.Error(), "sqlite3: ")
 	class := "DatabaseError"
@@ -77,61 +79,61 @@ func sqlErr(err error) error {
 	case sqlite3.MISUSE, sqlite3.RANGE:
 		class = "InterfaceError"
 	}
-	return &sqlError{class: class, msg: msg, err: err}
+	return &SqlError{Class: class, Msg: msg, Err: err}
 }
 
-// sqlDB is one sqlite3.Connection.
-type sqlDB struct {
-	c *sqlite3.Conn
+// SqlDB is one sqlite3.Connection.
+type SqlDB struct {
+	C *sqlite3.Conn `json:"-"`
 }
 
-// sqlConnect is sqlite3.connect(path, timeout=timeout): no URI parsing, busy
+// SqlConnect is sqlite3.connect(path, timeout=timeout): no URI parsing, busy
 // handler with the given timeout. withFTS registers the fts5 module (Python's
 // SQLite is built with FTS5 compiled in). A database file is switched to WAL
 // (best effort, local drives only: sqlTryWAL); every database opened here
 // is one tokopt writes.
-func sqlConnect(path string, timeout time.Duration, withFTS bool) (*sqlDB, error) {
-	c, err := sqlOpen(path, sqlOpenOpts{busy: timeout, fts: withFTS, wal: true})
+func SqlConnect(path string, timeout time.Duration, withFTS bool) (*SqlDB, error) {
+	c, err := SqlOpen(path, SqlOpenOpts{Busy: timeout, fts: withFTS, wal: true})
 	if err != nil {
-		return nil, sqlErr(err)
+		return nil, SqlErr(err)
 	}
-	return &sqlDB{c: c}, nil
+	return &SqlDB{C: c}, nil
 }
 
-// sqlConnectRO opens path read-only for a side-effect-free look (no file is
+// SqlConnectRO opens path read-only for a side-effect-free look (no file is
 // created; ok=false when the database does not exist or cannot be read).
-func sqlConnectRO(path string, timeout time.Duration) (*sqlDB, bool) {
-	if !isFileFollow(path) {
+func SqlConnectRO(path string, timeout time.Duration) (*SqlDB, bool) {
+	if !IsFileFollow(path) {
 		return nil, false
 	}
-	c, err := sqlOpen(path, sqlOpenOpts{busy: timeout, readOnly: true})
+	c, err := SqlOpen(path, SqlOpenOpts{Busy: timeout, readOnly: true})
 	if err != nil {
 		return nil, false
 	}
-	return &sqlDB{c: c}, true
+	return &SqlDB{C: c}, true
 }
 
-// sqlConnectURI opens a read-only file: URI (?mode=ro, &immutable=1).
-func sqlConnectURI(uri string, timeout time.Duration) (*sqlDB, error) {
-	c, err := sqlOpen(uri, sqlOpenOpts{busy: timeout, readOnly: true, uri: true})
+// SqlConnectURI opens a read-only file: URI (?mode=ro, &immutable=1).
+func SqlConnectURI(uri string, timeout time.Duration) (*SqlDB, error) {
+	c, err := SqlOpen(uri, SqlOpenOpts{Busy: timeout, readOnly: true, uri: true})
 	if err != nil {
-		return nil, sqlErr(err)
+		return nil, SqlErr(err)
 	}
-	return &sqlDB{c: c}, nil
+	return &SqlDB{C: c}, nil
 }
 
-func (d *sqlDB) close() {
-	if d != nil && d.c != nil {
-		d.c.Close()
-		d.c = nil
+func (d *SqlDB) Close() {
+	if d != nil && d.C != nil {
+		d.C.Close()
+		d.C = nil
 	}
 }
 
-func (d *sqlDB) inTransaction() bool { return !d.c.GetAutocommit() }
+func (d *SqlDB) InTransaction() bool { return !d.C.GetAutocommit() }
 
-// isDML is CPython's statement check: leading whitespace and comments
+// IsDML is CPython's statement check: leading whitespace and comments
 // skipped, then INSERT / UPDATE / DELETE / REPLACE (case-insensitive).
-func isDML(sql string) bool {
+func IsDML(sql string) bool {
 	s := sql
 	for {
 		s = strings.TrimLeft(s, " \t\r\n\f\v")
@@ -162,7 +164,7 @@ func isDML(sql string) bool {
 	return false
 }
 
-func bindAll(st *sqlite3.Stmt, args []any) error {
+func BindAll(st *sqlite3.Stmt, args []any) error {
 	for i, a := range args {
 		var err error
 		switch v := a.(type) {
@@ -196,46 +198,46 @@ func bindAll(st *sqlite3.Stmt, args []any) error {
 
 // exec is Connection.execute(sql, args) for a statement whose rows are not
 // read. It returns the number of rows changed (cursor.rowcount for DML).
-func (d *sqlDB) exec(sql string, args ...any) (int64, error) {
-	if isDML(sql) && !d.inTransaction() {
-		if err := d.c.Exec("BEGIN "); err != nil {
-			return 0, sqlErr(err)
+func (d *SqlDB) Exec(sql string, args ...any) (int64, error) {
+	if IsDML(sql) && !d.InTransaction() {
+		if err := d.C.Exec("BEGIN "); err != nil {
+			return 0, SqlErr(err)
 		}
 	}
-	st, _, err := d.c.Prepare(sql)
+	st, _, err := d.C.Prepare(sql)
 	if err != nil {
-		return 0, sqlErr(err)
+		return 0, SqlErr(err)
 	}
 	defer st.Close()
-	if err := bindAll(st, args); err != nil {
-		return 0, &sqlError{class: "ProgrammingError", msg: err.Error(), err: err}
+	if err := BindAll(st, args); err != nil {
+		return 0, &SqlError{Class: "ProgrammingError", Msg: err.Error(), Err: err}
 	}
 	for st.Step() {
 	}
 	if err := st.Err(); err != nil {
-		return 0, sqlErr(err)
+		return 0, SqlErr(err)
 	}
-	if isDML(sql) {
-		return d.c.Changes(), nil
+	if IsDML(sql) {
+		return d.C.Changes(), nil
 	}
 	return -1, nil
 }
 
 // query is execute(sql, args).fetchall(); values are nil, int64, float64,
 // string or []byte.
-func (d *sqlDB) query(sql string, args ...any) ([][]any, error) {
-	if isDML(sql) && !d.inTransaction() {
-		if err := d.c.Exec("BEGIN "); err != nil {
-			return nil, sqlErr(err)
+func (d *SqlDB) Query(sql string, args ...any) ([][]any, error) {
+	if IsDML(sql) && !d.InTransaction() {
+		if err := d.C.Exec("BEGIN "); err != nil {
+			return nil, SqlErr(err)
 		}
 	}
-	st, _, err := d.c.Prepare(sql)
+	st, _, err := d.C.Prepare(sql)
 	if err != nil {
-		return nil, sqlErr(err)
+		return nil, SqlErr(err)
 	}
 	defer st.Close()
-	if err := bindAll(st, args); err != nil {
-		return nil, &sqlError{class: "ProgrammingError", msg: err.Error(), err: err}
+	if err := BindAll(st, args); err != nil {
+		return nil, &SqlError{Class: "ProgrammingError", Msg: err.Error(), Err: err}
 	}
 	var rows [][]any
 	for st.Step() {
@@ -258,24 +260,24 @@ func (d *sqlDB) query(sql string, args ...any) ([][]any, error) {
 		rows = append(rows, row)
 	}
 	if err := st.Err(); err != nil {
-		return nil, sqlErr(err)
+		return nil, SqlErr(err)
 	}
 	return rows, nil
 }
 
 // queryRowMap is dict(execute(...).fetchone()) with sqlite3.Row: nil when
 // there is no row.
-func (d *sqlDB) queryRowMap(sql string, args ...any) (map[string]any, error) {
-	st, _, err := d.c.Prepare(sql)
+func (d *SqlDB) QueryRowMap(sql string, args ...any) (map[string]any, error) {
+	st, _, err := d.C.Prepare(sql)
 	if err != nil {
-		return nil, sqlErr(err)
+		return nil, SqlErr(err)
 	}
 	defer st.Close()
-	if err := bindAll(st, args); err != nil {
-		return nil, &sqlError{class: "ProgrammingError", msg: err.Error(), err: err}
+	if err := BindAll(st, args); err != nil {
+		return nil, &SqlError{Class: "ProgrammingError", Msg: err.Error(), Err: err}
 	}
 	if !st.Step() {
-		return nil, sqlErr(st.Err())
+		return nil, SqlErr(st.Err())
 	}
 	out := map[string]any{}
 	for i := 0; i < st.ColumnCount(); i++ {
@@ -296,8 +298,8 @@ func (d *sqlDB) queryRowMap(sql string, args ...any) (map[string]any, error) {
 }
 
 // queryRow is execute(...).fetchone(): nil when there is no row.
-func (d *sqlDB) queryRow(sql string, args ...any) ([]any, error) {
-	rows, err := d.query(sql, args...)
+func (d *SqlDB) QueryRow(sql string, args ...any) ([]any, error) {
+	rows, err := d.Query(sql, args...)
 	if err != nil || len(rows) == 0 {
 		return nil, err
 	}
@@ -306,32 +308,32 @@ func (d *sqlDB) queryRow(sql string, args ...any) ([]any, error) {
 
 // begin runs an explicit BEGIN statement (e.g. "BEGIN IMMEDIATE"), which
 // Python sends as is.
-func (d *sqlDB) begin(stmt string) error { return sqlErr(d.c.Exec(stmt)) }
+func (d *SqlDB) Begin(stmt string) error { return SqlErr(d.C.Exec(stmt)) }
 
-func (d *sqlDB) commit() error {
-	if d.inTransaction() {
-		return sqlErr(d.c.Exec("COMMIT"))
+func (d *SqlDB) Commit() error {
+	if d.InTransaction() {
+		return SqlErr(d.C.Exec("COMMIT"))
 	}
 	return nil
 }
 
-func (d *sqlDB) rollback() error {
-	if d.inTransaction() {
-		return sqlErr(d.c.Exec("ROLLBACK"))
+func (d *SqlDB) Rollback() error {
+	if d.InTransaction() {
+		return SqlErr(d.C.Exec("ROLLBACK"))
 	}
 	return nil
 }
 
 // script is executescript(sql).
-func (d *sqlDB) script(sql string) error {
-	if err := d.commit(); err != nil {
+func (d *SqlDB) Script(sql string) error {
+	if err := d.Commit(); err != nil {
 		return err
 	}
-	return sqlErr(d.c.Exec(sql))
+	return SqlErr(d.C.Exec(sql))
 }
 
 // pyInt is int(value) for a column value Python would accept, ok=false otherwise.
-func sqlColInt(v any) (int64, bool) {
+func SqlColInt(v any) (int64, bool) {
 	switch x := v.(type) {
 	case int64:
 		return x, true
@@ -341,15 +343,15 @@ func sqlColInt(v any) (int64, bool) {
 		}
 		return int64(x), true
 	case string:
-		return pyParseIntStr(x)
+		return PyParseIntStr(x)
 	}
 	return 0, false
 }
 
-// pyParseIntStr is int(s) for a str: surrounding whitespace, optional sign,
+// PyParseIntStr is int(s) for a str: surrounding whitespace, optional sign,
 // decimal digits with single underscores between them.
-func pyParseIntStr(s string) (int64, bool) {
-	s = stripSpace(s)
+func PyParseIntStr(s string) (int64, bool) {
+	s = pyx.StripSpace(s)
 	if s == "" {
 		return 0, false
 	}

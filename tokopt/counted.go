@@ -32,6 +32,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/valyala/fastjson"
 )
 
@@ -39,8 +41,8 @@ var (
 	// measure._COUNTED_MARKER_RX and counted_subagents._POINTER_SIZE_RX. Both
 	// are ASCII-only in Go; the second uses \d in Python (any Unicode digit),
 	// see pointerWindowSafe.
-	countedMarkerRx  = lazyRe(`Full result archived(?: \(([0-9,]+) chars\))?`)
-	countedPointerRx = lazyRe(`\[Full result archived \(([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+) chars`)
+	countedMarkerRx  = pyx.LazyRe(`Full result archived(?: \(([0-9,]+) chars\))?`)
+	countedPointerRx = pyx.LazyRe(`\[Full result archived \(([0-9]{1,3}(?:,[0-9]{3})*|[0-9]+) chars`)
 
 	tagArchived   = []byte("Full result archived")
 	tagAssistantQ = []byte(`"assistant"`)
@@ -82,75 +84,31 @@ func rawTranscriptLines(r io.Reader, yield func([]byte)) error {
 // ok=false: Python surely fails to decode the line too. A lone surrogate
 // escape is read as its stand-in (json_surrogate.go); sm.leaked* tells the
 // caller whether one reached a value it keeps.
-func countedParse(p *fastjson.Parser, line []byte, sm *surMasker) (val, bool) {
+func countedParse(p *fastjson.Parser, line []byte, sm *pyx.SurMasker) (pyx.Val, bool) {
 	if !utf8.Valid(line) {
-		fb("invalid utf-8") // Python decodes with errors="replace" first
+		pyx.Fb("invalid utf-8") // Python decodes with errors="replace" first
 	}
 	if !json.Valid(line) {
 		// json.loads accepts NaN/Infinity/-Infinity where JSON does not, and
 		// raises RecursionError (not ValueError) on deep nesting.
 		if bytes.Contains(line, []byte("NaN")) || bytes.Contains(line, []byte("Infinity")) ||
 			bytes.Count(line, []byte("["))+bytes.Count(line, []byte("{")) > 900 {
-			fb("non-standard JSON")
+			pyx.Fb("non-standard JSON")
 		}
 		return nil, false
 	}
-	line, ok := sm.line(line)
+	line, ok := sm.Line(line)
 	if !ok {
-		fb("surrogate escape") // a stand-in character of the file's own
+		pyx.Fb("surrogate escape") // a stand-in character of the file's own
 	}
 	if longDigitRun(line) {
-		fb("long integer") // Python refuses ints over 4300 digits (ValueError)
+		pyx.Fb("long integer") // Python refuses ints over 4300 digits (ValueError)
 	}
 	v, err := p.ParseBytes(line)
 	if err != nil {
-		fb("parse") // e.g. nesting fastjson refuses; Python decides
+		pyx.Fb("parse") // e.g. nesting fastjson refuses; Python decides
 	}
 	return v, true
-}
-
-// hasLoneSurrogateEscape: a \uD800-\uDFFF escape that is not half of a
-// high+low pair. Go and Python decode a pair to the same character, but a
-// lone surrogate differently.
-func hasLoneSurrogateEscape(b []byte) bool {
-	i := bytes.Index(b, []byte(`\u`))
-	if i < 0 {
-		return false
-	}
-	for ; i+5 < len(b); i++ {
-		if b[i] != '\\' {
-			continue
-		}
-		if b[i+1] == '\\' {
-			i++
-			continue
-		}
-		switch surrogateHalf(b[i:]) {
-		case 'L':
-			return true
-		case 'H':
-			if surrogateHalf(b[i+6:]) != 'L' {
-				return true
-			}
-			i += 11
-		}
-	}
-	return false
-}
-
-// surrogateHalf says whether b starts with a high ('H', \uD800-\uDBFF) or a
-// low ('L', \uDC00-\uDFFF) surrogate escape; 0 otherwise.
-func surrogateHalf(b []byte) byte {
-	if len(b) < 6 || b[0] != '\\' || b[1] != 'u' || (b[2] != 'd' && b[2] != 'D') {
-		return 0
-	}
-	switch b[3] {
-	case '8', '9', 'a', 'b', 'A', 'B':
-		return 'H'
-	case 'c', 'd', 'e', 'f', 'C', 'D', 'E', 'F':
-		return 'L'
-	}
-	return 0
 }
 
 // surelyNotJSON: json.loads of this physical line raises JSONDecodeError for
@@ -184,8 +142,8 @@ func longDigitRun(b []byte) bool {
 // with a digit). Only the canonical shape is parsed here; any other string
 // Python might still accept (strptime takes one-digit fields, Unicode
 // digits, a lowercase "t") falls back.
-func countedTS(v val) (sec int64, iso string, ok bool) {
-	s := strVal(v)
+func countedTS(v pyx.Val) (sec int64, iso string, ok bool) {
+	s := pyx.StrVal(v)
 	if s == "" {
 		return 0, "", false
 	}
@@ -193,32 +151,32 @@ func countedTS(v val) (sec int64, iso string, ok bool) {
 		return 0, "", false // %Y must start with a digit
 	}
 	if len(s) < 19 {
-		fb("timestamp shape")
+		pyx.Fb("timestamp shape")
 	}
 	head := s[:19]
 	for i := 0; i < 19; i++ {
 		if head[i] >= utf8.RuneSelf {
-			fb("timestamp shape")
+			pyx.Fb("timestamp shape")
 		}
 	}
 	if head[4] != '-' || head[7] != '-' || head[10] != 'T' || head[13] != ':' || head[16] != ':' {
-		fb("timestamp shape")
+		pyx.Fb("timestamp shape")
 	}
 	var f [6]int
 	for k, at := range [6][2]int{{0, 4}, {5, 2}, {8, 2}, {11, 2}, {14, 2}, {17, 2}} {
-		n, good := digits(head, at[0], at[1])
+		n, good := pyx.Digits(head, at[0], at[1])
 		if !good {
-			fb("timestamp shape")
+			pyx.Fb("timestamp shape")
 		}
 		f[k] = n
 	}
 	y, mo, d, h, mi, se := f[0], f[1], f[2], f[3], f[4], f[5]
 	if y < 1 || mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59 || se > 59 {
-		fb("timestamp range")
+		pyx.Fb("timestamp range")
 	}
 	wall := time.Date(y, time.Month(mo), d, h, mi, se, 0, time.UTC)
 	if wall.Day() != d || wall.Month() != time.Month(mo) {
-		fb("timestamp range") // e.g. Feb 30
+		pyx.Fb("timestamp range") // e.g. Feb 30
 	}
 	return wall.Unix(), head, true
 }
@@ -249,10 +207,10 @@ func (pp *promptParts) get0(k int) int64 {
 }
 
 // pyIntVal classifies a usage value as walk's isinstance(v, int) sees it.
-func pyIntVal(v val) ppVal {
-	switch jkind(v) {
+func pyIntVal(v pyx.Val) ppVal {
+	switch pyx.Jkind(v) {
 	case 't', 'f':
-		fb("bool usage value") // bool is an int in Python; not reproduced
+		pyx.Fb("bool usage value") // bool is an int in Python; not reproduced
 	case '0':
 		var buf [32]byte
 		lit := v.MarshalTo(buf[:0])
@@ -260,8 +218,8 @@ func pyIntVal(v val) ppVal {
 			return ppVal{set: true} // a float
 		}
 		n, err := strconv.ParseInt(string(lit), 10, 64)
-		if err != nil || n > maxExactInt || n < -maxExactInt {
-			fb("integer beyond 2^53")
+		if err != nil || n > pyx.MaxExactInt || n < -pyx.MaxExactInt {
+			pyx.Fb("integer beyond 2^53")
 		}
 		return ppVal{set: true, isInt: true, n: n}
 	}
@@ -299,11 +257,11 @@ func (w *countedWalk) marker(line []byte) {
 	if !bytes.Contains(line, tagArchived) {
 		return
 	}
-	ts := jsonNull
+	ts := pyx.JsonNull
 	if w.lastSet {
-		ts = jsonStr(w.lastISO)
+		ts = pyx.JsonStr(w.lastISO)
 	}
-	tok := jsonNull
+	tok := pyx.JsonNull
 	if m := countedMarkerRx().FindSubmatchIndex(line); m != nil && m[2] >= 0 {
 		ds := strings.ReplaceAll(string(line[m[2]:m[3]]), ",", "")
 		if ds == "" || len(ds) > 18 {
@@ -311,52 +269,52 @@ func (w *countedWalk) marker(line []byte) {
 			return
 		}
 		n, _ := strconv.ParseInt(ds, 10, 64)
-		tok = jsonInt(max(1, n/4))
+		tok = pyx.JsonInt(max(1, n/4))
 	}
-	w.markers = append(w.markers, encodeArr([][]byte{ts, tok}))
+	w.markers = append(w.markers, pyx.EncodeArr([][]byte{ts, tok}))
 }
 
-func (w *countedWalk) record(rec val) {
-	t := get(rec, "type")
+func (w *countedWalk) record(rec pyx.Val) {
+	t := pyx.Get(rec, "type")
 	var sec int64
 	var iso string
 	hasDT := false
-	if ts := get(rec, "timestamp"); truthy(ts) && isStr(ts) {
+	if ts := pyx.Get(rec, "timestamp"); pyx.Truthy(ts) && pyx.IsStr(ts) {
 		sec, iso, hasDT = countedTS(ts) // a non-str timestamp never parses
 	}
 	if hasDT {
 		w.lastISO, w.lastSet = iso, true
 	}
-	if strEq(t, "system") && strEq(get(rec, "subtype"), "compact_boundary") {
+	if pyx.StrEq(t, "system") && pyx.StrEq(pyx.Get(rec, "subtype"), "compact_boundary") {
 		if hasDT {
 			w.compacts = append(w.compacts, countedTurn{sec: sec, iso: iso})
 		}
 		return
 	}
-	if !strEq(t, "assistant") || (truthy(get(rec, "isSidechain")) && !w.sidechain) {
+	if !pyx.StrEq(t, "assistant") || (pyx.Truthy(pyx.Get(rec, "isSidechain")) && !w.sidechain) {
 		return
 	}
-	msg := get(rec, "message") // `or {}`: a falsy message has no usage
-	if !isObj(msg) || !truthy(get(msg, "usage")) {
+	msg := pyx.Get(rec, "message") // `or {}`: a falsy message has no usage
+	if !pyx.IsObj(msg) || !pyx.Truthy(pyx.Get(msg, "usage")) {
 		return
 	}
 	if !hasDT {
 		return // (Python computes the request key first; it has no effect)
 	}
 	rid := usageRequestKey(rec, msg)
-	rawModel := get(msg, "model")
-	var usage val
-	if u := get(msg, "usage"); isObj(u) {
+	rawModel := pyx.Get(msg, "model")
+	var usage pyx.Val
+	if u := pyx.Get(msg, "usage"); pyx.IsObj(u) {
 		usage = u
 	}
 	var parts promptParts
 	for k, name := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
-		if v := get(usage, name); v != nil {
+		if v := pyx.Get(usage, name); v != nil {
 			parts[k] = pyIntVal(v)
 		}
 	}
-	var nested val
-	if n := get(usage, "cache_creation"); isObj(n) {
+	var nested pyx.Val
+	if n := pyx.Get(usage, "cache_creation"); pyx.IsObj(n) {
 		nested = n
 	}
 	for _, e := range [2]struct {
@@ -364,12 +322,12 @@ func (w *countedWalk) record(rec val) {
 		name string
 	}{{pp1h, "ephemeral_1h_input_tokens"}, {pp5m, "ephemeral_5m_input_tokens"}} {
 		k, name := e.k, e.name
-		nv, uv := get(nested, name), get(usage, name)
+		nv, uv := pyx.Get(nested, name), pyx.Get(usage, name)
 		if nv == nil && uv == nil {
 			continue
 		}
 		// nested.get(key) or usage.get(key, 0)
-		if v := orVal(nv, uv); v != nil {
+		if v := pyx.OrVal(nv, uv); v != nil {
 			parts[k] = pyIntVal(v)
 		} else {
 			parts[k] = ppVal{set: true, isInt: true}
@@ -393,8 +351,8 @@ func (w *countedWalk) record(rec val) {
 	}
 	if ok {
 		creation := max(parts.get0(ppCreate), parts.get0(pp1h)+parts.get0(pp5m))
-		if creation > maxExactInt {
-			fb("integer beyond 2^53") // _context_token_count goes through float()
+		if creation > pyx.MaxExactInt {
+			pyx.Fb("integer beyond 2^53") // _context_token_count goes through float()
 		}
 		nt.hasPrompt = true
 		nt.prompt = parts.get0(ppInput) + parts.get0(ppRead) + creation
@@ -403,7 +361,7 @@ func (w *countedWalk) record(rec val) {
 	if rid != "" && seen {
 		p := &w.turns[prev.index]
 		if !p.modelTrue { // previous[1] or raw_model
-			p.model, p.modelTrue = rawOrNullV(rawModel), truthy(rawModel)
+			p.model, p.modelTrue = pyx.RawOrNullV(rawModel), pyx.Truthy(rawModel)
 		}
 		p.hasPrompt, p.prompt, p.cc = nt.hasPrompt, nt.prompt, nt.cc
 		w.seen[rid] = countedSeen{prev.index, parts}
@@ -412,10 +370,10 @@ func (w *countedWalk) record(rec val) {
 	if rid != "" {
 		w.seen[rid] = countedSeen{len(w.turns), parts}
 	}
-	nt.model = jsonNull
-	if isStr(rawModel) {
-		if s := strVal(rawModel); !strings.HasPrefix(s, "<") {
-			nt.model, nt.modelTrue = jsonStr(s), s != ""
+	nt.model = pyx.JsonNull
+	if pyx.IsStr(rawModel) {
+		if s := pyx.StrVal(rawModel); !strings.HasPrefix(s, "<") {
+			nt.model, nt.modelTrue = pyx.JsonStr(s), s != ""
 		}
 	}
 	w.turns = append(w.turns, nt)
@@ -426,22 +384,22 @@ func (w *countedWalk) encode() (turns, compacts, markers []byte) {
 	sort.SliceStable(w.compacts, func(a, b int) bool { return w.compacts[a].sec < w.compacts[b].sec })
 	items := make([][]byte, len(w.turns))
 	for i, t := range w.turns {
-		prompt, cc := jsonNull, jsonNull
+		prompt, cc := pyx.JsonNull, pyx.JsonNull
 		if t.hasPrompt {
-			prompt = jsonInt(t.prompt)
-			cc = encodeArr([][]byte{jsonInt(t.cc[0]), jsonInt(t.cc[1]), jsonInt(t.cc[2]), jsonInt(t.cc[3])})
+			prompt = pyx.JsonInt(t.prompt)
+			cc = pyx.EncodeArr([][]byte{pyx.JsonInt(t.cc[0]), pyx.JsonInt(t.cc[1]), pyx.JsonInt(t.cc[2]), pyx.JsonInt(t.cc[3])})
 		}
-		items[i] = encodeArr([][]byte{jsonStr(t.iso), t.model, prompt, cc})
+		items[i] = pyx.EncodeArr([][]byte{pyx.JsonStr(t.iso), t.model, prompt, cc})
 	}
 	cs := make([][]byte, len(w.compacts))
 	for i, c := range w.compacts {
-		cs[i] = jsonStr(c.iso)
+		cs[i] = pyx.JsonStr(c.iso)
 	}
-	markers = jsonNull
+	markers = pyx.JsonNull
 	if w.markersOK {
-		markers = encodeArr(w.markers)
+		markers = pyx.EncodeArr(w.markers)
 	}
-	return encodeArr(items), encodeArr(cs), markers
+	return pyx.EncodeArr(items), pyx.EncodeArr(cs), markers
 }
 
 // ---- index_results ------------------------------------------------------------
@@ -485,91 +443,91 @@ func lastRunes(s string, n int) string {
 }
 
 // texts is counted_subagents._texts.
-func countedTexts(content val) []string {
-	if isStr(content) {
-		return []string{strVal(content)}
+func countedTexts(content pyx.Val) []string {
+	if pyx.IsStr(content) {
+		return []string{pyx.StrVal(content)}
 	}
 	var out []string
-	for _, b := range items(content) {
-		if isObj(b) && strEq(get(b, "type"), "text") && isStr(get(b, "text")) {
-			out = append(out, strVal(get(b, "text")))
+	for _, b := range pyx.Items(content) {
+		if pyx.IsObj(b) && pyx.StrEq(pyx.Get(b, "type"), "text") && pyx.IsStr(pyx.Get(b, "text")) {
+			out = append(out, pyx.StrVal(pyx.Get(b, "text")))
 		}
 	}
 	return out
 }
 
-func (x *countedIndex) record(rec val) {
-	if truthy(get(rec, "isSidechain")) && !x.sidechain {
+func (x *countedIndex) record(rec pyx.Val) {
+	if pyx.Truthy(pyx.Get(rec, "isSidechain")) && !x.sidechain {
 		return
 	}
-	var content val
-	if msg := get(rec, "message"); isObj(msg) {
-		content = get(msg, "content")
+	var content pyx.Val
+	if msg := pyx.Get(rec, "message"); pyx.IsObj(msg) {
+		content = pyx.Get(msg, "content")
 	}
-	if !isArr(content) {
+	if !pyx.IsArr(content) {
 		return
 	}
 	tsDone, tsOK := false, false
 	var iso string
-	for _, block := range items(content) {
-		if !isObj(block) {
+	for _, block := range pyx.Items(content) {
+		if !pyx.IsObj(block) {
 			continue
 		}
-		btype := get(block, "type")
-		if strEq(btype, "tool_use") && truthy(get(block, "id")) {
-			id := get(block, "id")
-			if !isStr(id) {
-				fb("non-string tool id") // dict key semantics of other types are not ported
+		btype := pyx.Get(block, "type")
+		if pyx.StrEq(btype, "tool_use") && pyx.Truthy(pyx.Get(block, "id")) {
+			id := pyx.Get(block, "id")
+			if !pyx.IsStr(id) {
+				pyx.Fb("non-string tool id") // dict key semantics of other types are not ported
 			}
-			command := jsonNull
-			if in := get(block, "input"); isObj(in) && truthy(in) {
-				if c := get(in, "command"); isStr(c) {
-					command = jsonStr(strVal(c))
+			command := pyx.JsonNull
+			if in := pyx.Get(block, "input"); pyx.IsObj(in) && pyx.Truthy(in) {
+				if c := pyx.Get(in, "command"); pyx.IsStr(c) {
+					command = pyx.JsonStr(pyx.StrVal(c))
 				}
 			}
-			x.uses[strVal(id)] = countedUse{rawOrNullV(get(block, "name")), command}
+			x.uses[pyx.StrVal(id)] = countedUse{pyx.RawOrNullV(pyx.Get(block, "name")), command}
 			continue
 		}
-		if !strEq(btype, "tool_result") {
+		if !pyx.StrEq(btype, "tool_result") {
 			continue
 		}
 		if !tsDone { // strptime(str(record.get("timestamp"))[:19], ...)
 			tsDone = true
-			if ts := get(rec, "timestamp"); isStr(ts) {
+			if ts := pyx.Get(rec, "timestamp"); pyx.IsStr(ts) {
 				_, iso, tsOK = countedTS(ts)
 			} // None and every other type: str() never parses
 		}
 		if !tsOK {
 			continue
 		}
-		tid := get(block, "tool_use_id")
-		tidOut := jsonNull
-		name, command := jsonNull, jsonNull
-		if !isNone(tid) {
-			if !isStr(tid) {
-				fb("non-string tool_use_id")
+		tid := pyx.Get(block, "tool_use_id")
+		tidOut := pyx.JsonNull
+		name, command := pyx.JsonNull, pyx.JsonNull
+		if !pyx.IsNone(tid) {
+			if !pyx.IsStr(tid) {
+				pyx.Fb("non-string tool_use_id")
 			}
-			tidOut = jsonStr(strVal(tid))
-			if u, ok := x.uses[strVal(tid)]; ok {
+			tidOut = pyx.JsonStr(pyx.StrVal(tid))
+			if u, ok := x.uses[pyx.StrVal(tid)]; ok {
 				name, command = u.name, u.command
 			}
 		}
-		size := jsonNull
-		if text := strings.Join(countedTexts(get(block, "content")), "\n"); strings.Contains(text, "Full result archived") {
+		size := pyx.JsonNull
+		if text := strings.Join(countedTexts(pyx.Get(block, "content")), "\n"); strings.Contains(text, "Full result archived") {
 			window := lastRunes(text, 2000)
 			if !pointerWindowSafe(window) {
-				fb("non-ASCII digit near an archive pointer")
+				pyx.Fb("non-ASCII digit near an archive pointer")
 			}
 			if m := countedPointerRx().FindStringSubmatch(window); m != nil {
 				ds := strings.ReplaceAll(m[1], ",", "")
 				if len(ds) > 18 {
-					fb("pointer size")
+					pyx.Fb("pointer size")
 				}
 				n, _ := strconv.ParseInt(ds, 10, 64)
-				size = jsonInt(n)
+				size = pyx.JsonInt(n)
 			}
 		}
-		x.results = append(x.results, encodeArr([][]byte{jsonStr(iso), tidOut, name, command, size}))
+		x.results = append(x.results, pyx.EncodeArr([][]byte{pyx.JsonStr(iso), tidOut, name, command, size}))
 	}
 }
 
@@ -578,7 +536,7 @@ func (x *countedIndex) record(rec val) {
 func computeCounted(r io.Reader, sidechain bool, p *fastjson.Parser) []byte {
 	w := &countedWalk{sidechain: sidechain, markersOK: true, seen: map[string]countedSeen{}}
 	x := &countedIndex{sidechain: sidechain, uses: map[string]countedUse{}}
-	var sm surMasker
+	var sm pyx.SurMasker
 	err := rawTranscriptLines(r, func(line []byte) {
 		w.marker(line)
 		walkLine := bytes.Contains(line, tagAssistantQ) || bytes.Contains(line, tagCompact)
@@ -587,7 +545,7 @@ func computeCounted(r io.Reader, sidechain bool, p *fastjson.Parser) []byte {
 			return
 		}
 		rec, ok := countedParse(p, line, &sm)
-		if !ok || !isObj(rec) {
+		if !ok || !pyx.IsObj(rec) {
 			return
 		}
 		if walkLine {
@@ -598,13 +556,13 @@ func computeCounted(r io.Reader, sidechain bool, p *fastjson.Parser) []byte {
 		}
 	})
 	if err != nil {
-		fb("read")
+		pyx.Fb("read")
 	}
 	turns, compacts, markers := w.encode()
-	out := obj{{"turns", turns}, {"compacts", compacts}, {"markers", markers},
-		{"results", encodeArr(x.results)}}.encode()
-	if sm.leakedBytes(out) {
-		fb("surrogate escape") // a lone surrogate in a model, tool name, id or command
+	out := pyx.Obj{{K: "turns", V: turns}, {K: "compacts", V: compacts}, {K: "markers", V: markers},
+		{K: "results", V: pyx.EncodeArr(x.results)}}.Encode()
+	if sm.LeakedBytes(out) {
+		pyx.Fb("surrogate escape") // a lone surrogate in a model, tool name, id or command
 	}
 	return out
 }

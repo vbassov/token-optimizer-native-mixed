@@ -4,13 +4,15 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX of 0 or less means no limit: not one
 // line of the event log may be cut.
 func TestPtCheckpointEventMaxZeroKeepsTheLog(t *testing.T) {
 	for _, limit := range []string{"0", "-5"} {
-		e := &ptQEnv{cacheDir: t.TempDir(), lookup: func(string) (string, bool) { return limit, true }}
+		e := &platform.Env{CacheDir: t.TempDir(), Lookup: func(string) (string, bool) { return limit, true }}
 		log := strings.Repeat("{}\n", 1500)
 		if err := os.WriteFile(checkpointEventLog(e), []byte(log), 0o666); err != nil {
 			t.Fatal(err)

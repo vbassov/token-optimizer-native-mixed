@@ -38,6 +38,9 @@ import (
 	"path/filepath"
 	"sync/atomic"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -81,7 +84,7 @@ func (c *flCtx) defaultSteps() []flStep {
 }
 
 // flLog notes why the worker or a step was skipped.
-func flLog(reason string) { rgRecordHandOff("flush", reason, time.Now()) }
+func flLog(reason string) { platform.RgRecordHandOff("flush", reason, time.Now()) }
 
 func flParseArgs(argv []string) (*flCtx, bool) {
 	c := &flCtx{}
@@ -118,21 +121,21 @@ func runFlushWorker(argv []string) int {
 		flLog("worker " + why)
 		return 0
 	}
-	ptPluginRoot = c.root
+	platform.PtPluginRoot = c.root
 	c.run()
 	return 0
 }
 
 // blocker is why the whole worker is skipped ("" = it runs).
 func (c *flCtx) blocker() string {
-	if !ptLocalHost() {
+	if !platform.PtLocalHost() {
 		return "not_local" // _remote_lean_profile and the cloud paths
 	}
 	var ok bool
-	if c.home, ok = claudeHome(); !ok {
+	if c.home, ok = platform.ClaudeHome(); !ok {
 		return "claude_home"
 	}
-	if c.snap, ok = ptSnapshotDir(); !ok {
+	if c.snap, ok = platform.PtSnapshotDir(); !ok {
 		return "snap_dir"
 	}
 	return ""
@@ -140,9 +143,9 @@ func (c *flCtx) blocker() string {
 
 // flChildEnv is this process's environment plus the no-respawn marker.
 func flChildEnv(extra ...string) []string {
-	env := setEnv(os.Environ(), flMarkerEnv, "1")
+	env := platform.SetEnv(os.Environ(), flMarkerEnv, "1")
 	for i := 0; i+1 < len(extra); i += 2 {
-		env = setEnv(env, extra[i], extra[i+1])
+		env = platform.SetEnv(env, extra[i], extra[i+1])
 	}
 	return env
 }
@@ -208,8 +211,8 @@ func (c *flCtx) run() {
 
 func flPanicName(r any) string {
 	switch x := r.(type) {
-	case ptQUnsure:
-		return "native port unsure: " + x.why
+	case pyx.PtQUnsure:
+		return "native port unsure: " + x.Why
 	case error:
 		return x.Error()
 	}
@@ -222,7 +225,7 @@ func flRefreshDue(snap string) bool {
 	st, err := os.Stat(marker)
 	switch {
 	case err == nil:
-		if ptNow()-float64(st.ModTime().UnixNano())/1e9 < flRefreshAge {
+		if platform.PtNow()-float64(st.ModTime().UnixNano())/1e9 < flRefreshAge {
 			return false
 		}
 	case !os.IsNotExist(err):
@@ -249,7 +252,7 @@ func flTouch(path string) error {
 }
 
 // flSure runs a planning step; false when the port cannot judge it (any
-// panic, a ptQFail included). Nothing it calls may write.
+// panic, a pyx.PtQFail included). Nothing it calls may write.
 func flSure(name string, f func()) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -273,10 +276,10 @@ func flSwallow(f func()) (raised bool) {
 }
 
 // flEnv is a fresh quality environment (measure's paths, os.environ, now).
-func flEnv() *ptQEnv {
+func flEnv() *platform.Env {
 	e, ok := ptQualityEnvLive(time.Now())
 	if !ok {
-		ptQFail("quality environment")
+		pyx.PtQFail("quality environment")
 	}
 	return e
 }

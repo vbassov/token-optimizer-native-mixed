@@ -40,6 +40,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -99,13 +101,13 @@ var rdBuiltins = []rdPattern{
 		lits: []string{"-----BEGIN "}},
 	// credential_url_patterns.URL_CREDENTIAL_PATTERNS
 	{label: "Database URI", src: `(?:postgres|postgresql|mysql|mongodb|mongodb\+srv|redis)://[^:\s/]+:[^@\s]+@`,
-		flags: reI, anchors: []string{"://"}},
-	{label: "HTTP basic auth URL", src: `https?://[^:\s/@]+:[^@\s]+@`, flags: reI, anchors: []string{"://"}},
-	{label: "HTTP token userinfo URL", src: `https?://[^:\s/@]{8,}@`, flags: reI, anchors: []string{"://"}},
+		flags: pyx.ReI, anchors: []string{"://"}},
+	{label: "HTTP basic auth URL", src: `https?://[^:\s/@]+:[^@\s]+@`, flags: pyx.ReI, anchors: []string{"://"}},
+	{label: "HTTP token userinfo URL", src: `https?://[^:\s/@]{8,}@`, flags: pyx.ReI, anchors: []string{"://"}},
 	{label: "URL auth param", src: `(?P<keep>[?&#;](?:authorization|access[_-]?token|refresh[_-]?token|client[_-]?secret` +
 		`|session[_-]?token|id[_-]?token|api[_-]?key|sessionid|session|password|passwd|signature` +
 		`|secret|bearer|token|auth|sig|pwd|key|jwt)=)(?!\[CREDENTIAL REDACTED:)[^&#;\s\"'<>]+`,
-		flags: reI, anchors: []string{"="}},
+		flags: pyx.ReI, anchors: []string{"="}},
 	// back in credential_patterns
 	//
 	// Python has `\bmysql\s+.*?`. Here the \s+ is possessive, which matches the
@@ -113,24 +115,24 @@ var rdBuiltins = []rdPattern{
 	// a blank instead reaches the same line end (or an earlier one) and a blank
 	// is never the "-" of -p. Backtracking into a long blank run was quadratic.
 	{label: "MySQL password flag", src: `(?P<keep>\bmysql\s++.*?(?<!\S)(?-i:-p)\s*)(?!-)(?!\[CREDENTIAL REDACTED:)` +
-		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: reI, anchors: []string{"mysql"},
+		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: pyx.ReI, anchors: []string{"mysql"},
 		starts: `(\bmysql\s+)`},
 	{label: "Database env password", src: `(?P<keep>\b(?:PGPASSWORD|MYSQL_PWD|REDIS_PASSWORD|MONGO_PASSWORD|DB_PASSWORD` +
 		`|DATABASE_PASSWORD|PGPASSWD)=(?P<oq>[\"\'])?)(?!\[CREDENTIAL REDACTED:)` +
-		`(?(oq)(?:(?!(?P=oq))[^\n])+|[^\s\"'\n]+)`, flags: reI,
+		`(?(oq)(?:(?!(?P=oq))[^\n])+|[^\s\"'\n]+)`, flags: pyx.ReI,
 		anchors: []string{"password=", "pwd=", "passwd=", "password='", "password=\"", "pwd='", "pwd=\"", "passwd='", "passwd=\""}},
 	{label: "AWS secret key", src: `(?P<keep>\b(?:aws_secret_access_key|aws_secret|secret_access_key|SecretAccessKey)[\"\'\s:=]+)` +
-		`(?!\[CREDENTIAL REDACTED:)[A-Za-z0-9/+=]{40}`, flags: reI,
+		`(?!\[CREDENTIAL REDACTED:)[A-Za-z0-9/+=]{40}`, flags: pyx.ReI,
 		anchors: []string{"aws_secret", "secret_access_key", "secretaccesskey"}},
 	{label: "CLI password flag (long)", src: `(?P<keep>(?:--password|--passwd|--passcode|--auth-token)(?![\w-])(?:\s*=\s*|\s+))` +
 		`(?!-)(?!\[CREDENTIAL REDACTED:)` +
-		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: reI,
+		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: pyx.ReI,
 		anchors: []string{"--password", "--passwd", "--passcode", "--auth-token"}},
 	{label: "CLI password flag (short)", src: `(?P<keep>sshpass\b.*?(?<!\S)(?-i:-p)\s*` +
 		`|redis-cli\b.*?(?<!\S)(?-i:-a)\s+` +
 		`|mariadb\b.*?(?<!\S)(?-i:-p)\s*)` +
 		`(?!-)(?!\[CREDENTIAL REDACTED:)` +
-		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: reI,
+		`(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s\"']+)`, flags: pyx.ReI,
 		anchors: []string{"sshpass", "mariadb", "redis-cli"},
 		starts:  `(sshpass\b)|(redis-cli\b)|(mariadb\b)`},
 }
@@ -201,7 +203,7 @@ var (
 	rdMatchTimeout = 3 * time.Second
 )
 
-var errRdTimeout = fmt.Errorf("redact: time budget exhausted: %w", errPyreTimeout)
+var errRdTimeout = fmt.Errorf("redact: time budget exhausted: %w", pyx.ErrPyreTimeout)
 
 // rdBudgetFor is the budget of a call on n bytes of text.
 func rdBudgetFor(n int) time.Duration {
@@ -238,7 +240,7 @@ func rdBuild() (*rdEngine, error) {
 	e := &rdEngine{}
 	var firstErr error
 	c := func(src string, flags int) *regexp2.Regexp {
-		re, err := reCompile(src, flags)
+		re, err := pyx.ReCompile(src, flags)
 		if err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%q: %w", src, err)
 		}
@@ -264,20 +266,20 @@ func rdBuild() (*rdEngine, error) {
 		`(?!(?:true|false|yes|no|on|off|null|none|nil|undefined)[\"']?(?![\w$]))`+
 		`(?!(?:string|number|boolean|bool|str|int|float|any|unknown|object|void)(?![\w$]))`+
 		`(?![A-Za-z_][\w.]*[(\[])(?!\$[{(])(?!\$[A-Z_][A-Z0-9_]*(?![\w$]))`+
-		`(?:(?<=\")[^\"\n]+(?=\")|(?<=')[^'\n]+(?=')|\S+)`, reI)
+		`(?:(?<=\")[^\"\n]+(?=\")|(?<=')[^'\n]+(?=')|\S+)`, pyx.ReI)
 	e.locatorSuffix = c(`[_.\-]*(?:path|file|dir|url|uri|name|id|count|limit|max|min|size|length|len|`+
-		`ttl|expiry|expires|type|field|header|endpoint|regex|budget|label)s?`, reI)
+		`ttl|expiry|expires|type|field|header|endpoint|regex|budget|label)s?`, pyx.ReI)
 	e.userFlag = c(`(?<![\w-])(-u|-U|--user|--proxy-user)(\s+|=)?(`+rdArg+`)`, 0)
 	e.secretFlag = c(`(?<![\w-])(--(?:password|passwd|pass|pwd|passphrase|secret|client-secret|token|auth-token|`+
-		`access-token|api-key|apikey|api_key))(\s+|=)(?!-)(`+rdArg+`)`, reI)
+		`access-token|api-key|apikey|api_key))(\s+|=)(?!-)(`+rdArg+`)`, pyx.ReI)
 	e.urlUserinfo = c(`(://)[^\s/\"':@]+:[^\s/\"']*@`, 0)
 	e.bareUserinfo = c(`(?<![\w/@.:+\\-])[\w.+-]+:[^\s/\\@\"':]+@(?!sha\d+:)(?=[A-Za-z0-9])`, 0)
 	e.pipedEcho = c(`(?<![\w/.-])(echo|printf)(\s+(?:-[A-Za-z]+\s+)*)`+
 		`((?:\"[^\"]*\"|'[^']*'|[^|;&\n\"'])+?)(\s*)\|(?!\|)`, 0)
-	e.netUseBefore = c(`(\bnet\s+use\s+(?:[A-Za-z]:\s+|\*\s+)?\\\\\S+\s+)(?![/*-])(\S+)(?=\s|$)`, reI)
-	e.netUseAfter = c(`(\bnet\s+use\b[^|;&\n]*?/user:\S+\s+)(?![/*-])(\S+)`, reI)
-	e.winUser = c(`(/user:)\S+`, reI)
-	e.winPass = c(`(/(?:pass|password|passwd|pwd):)\S+`, reI)
+	e.netUseBefore = c(`(\bnet\s+use\s+(?:[A-Za-z]:\s+|\*\s+)?\\\\\S+\s+)(?![/*-])(\S+)(?=\s|$)`, pyx.ReI)
+	e.netUseAfter = c(`(\bnet\s+use\b[^|;&\n]*?/user:\S+\s+)(?![/*-])(\S+)`, pyx.ReI)
+	e.winUser = c(`(/user:)\S+`, pyx.ReI)
+	e.winPass = c(`(/(?:pass|password|passwd|pwd):)\S+`, pyx.ReI)
 	e.uidGid = c(`\d+:\d+`, 0)
 	if firstErr != nil {
 		return nil, firstErr
@@ -337,7 +339,7 @@ func rdWhole(m *regexp2.Match) rdPiece { return rdSpan(m.Index, m.Index+m.Length
 
 // rdGrp is m.group(n) as a copy of the subject ("" when it did not take part).
 func rdGrp(m *regexp2.Match, n int) rdPiece {
-	_, s, e, ok := pyreGroup(m, n)
+	_, s, e, ok := pyx.PyreGroup(m, n)
 	if !ok {
 		return rdLit("")
 	}
@@ -360,7 +362,7 @@ func rdNewLineMemo(skip *regexp2.Regexp) *rdLineMemo {
 	return m
 }
 
-// search is pyreSearchFrom(re, rs, pos, adv) within e's budget; skip non-nil
+// search is pyx.PyreSearchFrom(re, rs, pos, adv) within e's budget; skip non-nil
 // is re's start finder (lineSearch), memo its findings so far on rs.
 func (e *rdEngine) search(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int, adv bool) (*regexp2.Match, error) {
 	if err := e.expired(); err != nil {
@@ -369,10 +371,10 @@ func (e *rdEngine) search(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune,
 	if skip != nil && !adv {
 		return e.lineSearch(re, skip, memo, rs, pos)
 	}
-	return pyreSearchFrom(re, rs, pos, adv)
+	return pyx.PyreSearchFrom(re, rs, pos, adv)
 }
 
-// lineSearch is pyreSearchFrom(re, rs, pos, false) for a pattern of the form
+// lineSearch is pyx.PyreSearchFrom(re, rs, pos, false) for a pattern of the form
 // START .*? TAIL, where START is one alternative of skip (group k matched:
 // kind k), .*? starts where START's match ends (its blank run taken whole,
 // see "MySQL password flag") and TAIL depends only on where it is tried.
@@ -389,7 +391,7 @@ func (e *rdEngine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []r
 		if err := e.expired(); err != nil {
 			return nil, err
 		}
-		c, err := pyreSearchFrom(skip, rs, at, false)
+		c, err := pyx.PyreSearchFrom(skip, rs, at, false)
 		if err != nil || c == nil {
 			return nil, err
 		}
@@ -402,7 +404,7 @@ func (e *rdEngine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []r
 		}
 		w := c.Index + c.Length
 		if k == kinds || w < lo[k] || w > hi[k] {
-			m, err := pyreMatchAt(re, rs, c.Index)
+			m, err := pyx.PyreMatchAt(re, rs, c.Index)
 			if err != nil || m != nil {
 				return m, err
 			}
@@ -419,9 +421,9 @@ func (e *rdEngine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []r
 	return nil, nil
 }
 
-// sub is pyreSubRunes (count 0) with the replacement given as pieces, so the
+// sub is pyx.PyreSubRunes (count 0) with the replacement given as pieces, so the
 // origin org (nil: not tracked) follows the runes. The text is the same as
-// pyreSubRunes with the pieces joined. Nothing matched: rs and org as they are.
+// pyx.PyreSubRunes with the pieces joined. Nothing matched: rs and org as they are.
 // skip: as search.
 func (e *rdEngine) sub(re, skip *regexp2.Regexp, rs []rune, org []int32, repl func(m *regexp2.Match) []rdPiece) ([]rune, []int32, error) {
 	var out []rune
@@ -501,7 +503,7 @@ func redactCredentials(text string, command bool) (string, bool) {
 	return out, true
 }
 
-func rdPyLower(s string) string { return pyLower(s) }
+func rdPyLower(s string) string { return pyx.Lower(s) }
 
 // rdMayContainCredentials is _text_may_contain_credentials.
 func rdMayContainCredentials(text string) bool {
@@ -575,7 +577,7 @@ func (e *rdEngine) redactCustomT(rs []rune, org []int32, pats []rdPattern) ([]ru
 		if err := e.expired(); err != nil {
 			return nil, nil, err
 		}
-		ms, err := pyreFindAllRunes(e.placeholder, rs)
+		ms, err := pyx.PyreFindAllRunes(e.placeholder, rs)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -832,7 +834,7 @@ func (e *rdEngine) subWithPlaceholder(p *rdPattern, rs []rune, org []int32) ([]r
 }
 
 func rdGroupStr(m *regexp2.Match, n int) string {
-	s, _, _, _ := pyreGroup(m, n)
+	s, _, _, _ := pyx.PyreGroup(m, n)
 	return s
 }
 
@@ -860,7 +862,7 @@ func (e *rdEngine) scrubCommand(rs []rune, org []int32) ([]rune, []int32, error)
 		if !strings.Contains(value, ":") {
 			return []rdPiece{rdWhole(m)}
 		}
-		if fm, ferr := pyreFullmatchRunes(e.uidGid, []rune(value)); ferr != nil {
+		if fm, ferr := pyx.PyreFullmatchRunes(e.uidGid, []rune(value)); ferr != nil {
 			innerErr = ferr
 		} else if fm != nil {
 			return []rdPiece{rdWhole(m)}
@@ -972,16 +974,16 @@ func (e *rdEngine) assignments(text []rune, org []int32) ([]rune, []int32, error
 		if err := e.expired(); err != nil {
 			return text, org, err
 		}
-		m, err := pyreMatchAt(e.assign, text, start)
+		m, err := pyx.PyreMatchAt(e.assign, text, start)
 		if err != nil {
 			return text, org, err
 		}
 		if m == nil {
 			continue
 		}
-		head, _, headEnd, _ := pyreGroup(m, 1)
-		tail, _, _, _ := pyreGroup(m, 2)
-		fm, err := pyreFullmatchRunes(e.locatorSuffix, []rune(tail))
+		head, _, headEnd, _ := pyx.PyreGroup(m, 1)
+		tail, _, _, _ := pyx.PyreGroup(m, 2)
+		fm, err := pyx.PyreFullmatchRunes(e.locatorSuffix, []rune(tail))
 		if err != nil {
 			return text, org, err
 		}

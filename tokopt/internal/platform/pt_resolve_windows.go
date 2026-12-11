@@ -1,29 +1,31 @@
 //go:build windows
 
-package main
+package platform
 
 import (
 	"path"
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
-var ptGitBashDriveRe = lazyRe(`^/([A-Za-z])(/|$)`)
+var ptGitBashDriveRe = pyx.LazyRe(`^/([A-Za-z])(/|$)`)
 
-// ptResolveBashPath is pipe_file_compress._resolve_bash_path on Windows
+// PtResolveBashPath is pipe_file_compress._resolve_bash_path on Windows
 // (~ expanded, Git Bash /c/... drives, shell-root paths kept POSIX); ok=false
 // for the shapes whose ntpath semantics are not reproduced (~user, UNC,
 // drive-relative, a bare backslash root).
-func ptResolveBashPath(target, cwd string) (string, bool, bool) {
+func PtResolveBashPath(target, cwd string) (string, bool, bool) {
 	if strings.HasPrefix(target, "~") {
 		// ntpath.expanduser of "~" before a separator; "~user" is not followed.
 		rest := target[1:]
 		if rest != "" && rest[0] != '/' && rest[0] != '\\' {
 			return "", false, false
 		}
-		home, ok := expandUser(target)
+		home, ok := ExpandUser(target)
 		if !ok || home == rest {
 			return "", false, false
 		}
@@ -54,13 +56,13 @@ func ptResolveBashPath(target, cwd string) (string, bool, bool) {
 	return filepath.Clean(filepath.Join(cwd, target)), true, true
 }
 
-// ptCatBaseDir is parse_unranged_cat's starting directory: on Windows a
+// PtCatBaseDir is parse_unranged_cat's starting directory: on Windows a
 // Git Bash cwd is resolved first (`_resolve_bash_path(cwd, "") or cwd`).
-func ptCatBaseDir(cwd string) (string, bool) {
+func PtCatBaseDir(cwd string) (string, bool) {
 	if cwd == "" {
 		return "", true
 	}
-	p, found, ok := ptResolveBashPath(cwd, "")
+	p, found, ok := PtResolveBashPath(cwd, "")
 	if !ok {
 		return "", false
 	}
@@ -70,16 +72,16 @@ func ptCatBaseDir(cwd string) (string, bool) {
 	return cwd, true
 }
 
-// ptCatPathUnusable: try_bash_reread_unchanged gives up on a POSIX-rooted
+// PtCatPathUnusable: try_bash_reread_unchanged gives up on a POSIX-rooted
 // path on Windows (a Git Bash shell root such as /tmp).
-func ptCatPathUnusable(p string) bool { return strings.HasPrefix(p, "/") }
+func PtCatPathUnusable(p string) bool { return strings.HasPrefix(p, "/") }
 
 // ptResolveExisting is str(Path(p).resolve()) for an existing file or folder
 // on Windows: ntpath.realpath normalises the path (a relative one against the
 // cwd, "." and ".." collapsed), takes GetFinalPathNameByHandleW (normalized,
 // DOS volume name) and drops the \\?\ prefix, so \\?\UNC\server becomes
 // \\server (network and WSL shares). Device paths and missing files: ok=false.
-func resolveExisting(p string) (string, bool) {
+func ResolveExisting(p string) (string, bool) {
 	if p == "" || strings.HasPrefix(p, `\\.\`) || strings.HasPrefix(p, `\\?\`) {
 		return "", false
 	}

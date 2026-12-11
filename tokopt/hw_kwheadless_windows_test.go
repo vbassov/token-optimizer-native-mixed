@@ -7,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // The headless keep-warm path spends tokens: the transcript path it accepts
 // must resolve as ntpath.realpath(strict=True) does.
 func TestHwKwResolveStrictRelativeAndDotDot(t *testing.T) {
-	base, ok := resolveExisting(t.TempDir())
+	base, ok := platform.ResolveExisting(t.TempDir())
 	if !ok {
 		t.Skip("temp dir does not resolve")
 	}
@@ -38,7 +40,7 @@ func TestHwKwResolveStrictRelativeAndDotDot(t *testing.T) {
 // _keepwarm_extract_cwd reads the transcript with errors="replace": invalid
 // bytes no longer stop the cwd lookup that a headless ping runs in.
 func TestHwKwExtractCwdReplaceDecode(t *testing.T) {
-	base, ok := resolveExisting(t.TempDir())
+	base, ok := platform.ResolveExisting(t.TempDir())
 	if !ok {
 		t.Skip("temp dir does not resolve")
 	}
@@ -53,7 +55,7 @@ func TestHwKwExtractCwdReplaceDecode(t *testing.T) {
 	if err := os.WriteFile(tp, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c := &dkModCtx{e: &colEnv{ptQEnv: &ptQEnv{}}}
+	c := &dkModCtx{e: &colEnv{Env: &platform.Env{}}}
 	if got := c.kwExtractCwd(tp); got != proj {
 		t.Errorf("kwExtractCwd = %q, want %q", got, proj)
 	}

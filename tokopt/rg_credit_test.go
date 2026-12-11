@@ -11,6 +11,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -28,23 +31,23 @@ func rcLedger(t *testing.T, pointer int64, verdict string) string {
 	if pointer < 0 {
 		return snap
 	}
-	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
+	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.close()
+	defer db.Close()
 	var v any
 	if verdict != "" {
 		v = verdict
 	}
-	if _, err := db.exec(ptVerifySchema); err != nil {
+	if _, err := db.Exec(ptVerifySchema); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.exec("INSERT INTO archive_verifications VALUES (?,?,1,'mcp__x__list',16500,?,?,'2031-01-01T00:00:00',?,NULL)",
+	if _, err := db.Exec("INSERT INTO archive_verifications VALUES (?,?,1,'mcp__x__list',16500,?,?,'2031-01-01T00:00:00',?,NULL)",
 		rcKey, rcSID, pointer, filepath.Join(snap, "none.jsonl"), v); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	return snap
@@ -77,16 +80,16 @@ func TestRefetchCredit(t *testing.T) {
 }
 
 func TestRefetchCreditRebuildsThePreviewWithoutARecord(t *testing.T) {
-	savedRoot := ptPluginRoot
-	ptPluginRoot = `C:\plugin`
-	t.Cleanup(func() { ptPluginRoot = savedRoot })
+	savedRoot := platform.PtPluginRoot
+	platform.PtPluginRoot = `C:\plugin`
+	t.Cleanup(func() { platform.PtPluginRoot = savedRoot })
 	snap := rcLedger(t, -1, "")
 	response := strings.Repeat("x", 16500)
 	got := rgRefetchCredit(snap, rcSID, rcKey, response, rcFull, rcDenial)
 	if !ptMCPRegex() {
 		t.Fatal("regexes")
 	}
-	body := runeLen(ptStructuredPreview(response))
+	body := pyx.RuneLen(ptStructuredPreview(response))
 	lo, hi := rcTok(body)-rcTok(len(rcDenial))-1, rcTok(body+300)-rcTok(len(rcDenial))
 	if got < lo || got > hi || got >= rcFull {
 		t.Errorf("credit = %d, want the preview (%d..%d), well under %d", got, lo, hi, rcFull)

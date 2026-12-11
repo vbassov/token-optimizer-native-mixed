@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -22,7 +25,7 @@ const dbMRLineLimit = 200
 // dbMRLinkRe is measure._MR_LINK_RE (compiled on first use: a translation
 // problem hands off instead of failing at start-up).
 var dbMRLinkRe = sync.OnceValues(func() (*regexp2.Regexp, error) {
-	return reCompile(`\[([^\]]*)\]\((?!https?://)([^)]+\.md)\)`, 0)
+	return pyx.ReCompile(`\[([^\]]*)\]\((?!https?://)([^)]+\.md)\)`, 0)
 })
 
 func init() {
@@ -34,14 +37,14 @@ func init() {
 	})
 }
 
-func dbSmallMemoryBuild(c *dbCtx) (jsonObj, error) {
+func dbSmallMemoryBuild(c *dbCtx) (pyx.JsonObj, error) {
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
 	}
 	snapshot, _ := dbGet(res, "snapshot")
 	components, _ := dbGet(snapshot, "components")
-	return jsonObj{{"memory_review", dbSmallMemoryReview(components)}}, nil
+	return pyx.JsonObj{{K: "memory_review", V: dbSmallMemoryReview(components)}}, nil
 }
 
 // dbMRAbort is an exception the block's `except Exception: pass` swallows
@@ -50,26 +53,26 @@ type dbMRAbort struct{}
 
 // dbSmallMemoryReview is the mr_data block; nil is None.
 func dbSmallMemoryReview(components any) (out any) {
-	if _, aborted := catchAs[dbMRAbort](func() { out = dbSmallMemoryReviewRaw(components) }); aborted {
+	if _, aborted := platform.CatchAs[dbMRAbort](func() { out = dbSmallMemoryReviewRaw(components) }); aborted {
 		return nil
 	}
 	return out
 }
 
 func dbSmallMemoryReviewRaw(components any) (out any) {
-	comps, ok := components.(jsonObj)
+	comps, ok := components.(pyx.JsonObj)
 	if !ok {
 		panic(dbMRAbort{}) // components.get on a non-dict
 	}
-	mem := ptQGet(comps, "memory_md", jsonObj{})
-	memObj, ok := mem.(jsonObj)
+	mem := pyx.PtQGet(comps, "memory_md", pyx.JsonObj{})
+	memObj, ok := mem.(pyx.JsonObj)
 	if !ok {
 		panic(dbMRAbort{})
 	}
-	if !dbTruthy(ptQGet(memObj, "exists", nil)) || !dbTruthy(ptQGet(memObj, "path", nil)) {
+	if !dbTruthy(pyx.PtQGet(memObj, "exists", nil)) || !dbTruthy(pyx.PtQGet(memObj, "path", nil)) {
 		return nil
 	}
-	raw, isStr := ptQGet(memObj, "path", nil).(string)
+	raw, isStr := pyx.PtQGet(memObj, "path", nil).(string)
 	if !isStr {
 		panic(dbMRAbort{}) // Path(non-str): TypeError
 	}
@@ -105,17 +108,17 @@ func dbSmallMemoryReviewRaw(components any) (out any) {
 	if broken > 0 {
 		medium++
 	}
-	return jsonObj{
-		{"target", memPath},
-		{"total_lines", totalLines},
-		{"entry_count", entries},
-		{"topic_files_count", int64(len(files))},
-		{"linked_files_count", linkedFiles},
-		{"findings", []any{}},
-		{"severity_counts", jsonObj{{"high", int64(0)}, {"medium", medium}, {"low", orphans}}},
-		{"savings", jsonObj{{"total_tokens", over * 15}, {"by_category", jsonObj{}}}},
-		{"truncated", totalLines > dbMRLineLimit},
-		{"truncated_lines", over},
+	return pyx.JsonObj{
+		{K: "target", V: memPath},
+		{K: "total_lines", V: totalLines},
+		{K: "entry_count", V: entries},
+		{K: "topic_files_count", V: int64(len(files))},
+		{K: "linked_files_count", V: linkedFiles},
+		{K: "findings", V: []any{}},
+		{K: "severity_counts", V: pyx.JsonObj{{K: "high", V: int64(0)}, {K: "medium", V: medium}, {K: "low", V: orphans}}},
+		{K: "savings", V: pyx.JsonObj{{K: "total_tokens", V: over * 15}, {K: "by_category", V: pyx.JsonObj{}}}},
+		{K: "truncated", V: totalLines > dbMRLineLimit},
+		{K: "truncated_lines", V: over},
 	}
 }
 
@@ -127,7 +130,7 @@ func dbMRPathStr(p string) string {
 	rest := s[len(vol):]
 	if strings.HasPrefix(vol, `\\`) || strings.Contains(rest, `\\`) || strings.Contains(rest+`\`, `\.\`) ||
 		(len(rest) > 1 && strings.HasSuffix(rest, `\`)) || (vol != "" && !strings.HasPrefix(rest, `\`)) {
-		ptQFail("db_small_memory_path_spelling")
+		pyx.PtQFail("db_small_memory_path_spelling")
 	}
 	return s
 }
@@ -136,7 +139,7 @@ func dbMRPathStr(p string) string {
 // drive, with "/" and "\" as separators, empty and "." parts dropped.
 func dbMRPathName(t string) string {
 	if strings.HasPrefix(t, "//") || strings.HasPrefix(t, `\\`) || strings.HasPrefix(t, `/\`) || strings.HasPrefix(t, `\/`) {
-		ptQFail("db_small_memory_unc_link") // UNC drive parsing
+		pyx.PtQFail("db_small_memory_unc_link") // UNC drive parsing
 	}
 	s := strings.ReplaceAll(t, "/", `\`)
 	s = s[len(filepath.VolumeName(s)):]
@@ -161,7 +164,7 @@ func dbMRParseIndex(path string) (totalLines, entries int64, targets []string) {
 	}
 	// open(..., errors="replace"), then universal newlines: "\r\n" and "\r" read
 	// as "\n"; readlines splits after each "\n".
-	text := strings.ReplaceAll(strings.ReplaceAll(cmDecodeUTF8Replace(data), "\r\n", "\n"), "\r", "\n")
+	text := strings.ReplaceAll(strings.ReplaceAll(pyx.CmDecodeUTF8Replace(data), "\r\n", "\n"), "\r", "\n")
 	if text == "" {
 		return 0, 0, nil
 	}
@@ -178,11 +181,11 @@ func dbMRParseIndex(path string) (totalLines, entries int64, targets []string) {
 		default:
 			re, err := dbMRLinkRe()
 			if err != nil {
-				ptQFail("db_small_memory_regex")
+				pyx.PtQFail("db_small_memory_regex")
 			}
-			ms, err := pyreFindAllRunes(re, []rune(stripped))
+			ms, err := pyx.PyreFindAllRunes(re, []rune(stripped))
 			if err != nil {
-				ptQFail("db_small_memory_regex")
+				pyx.PtQFail("db_small_memory_regex")
 			}
 			for _, m := range ms {
 				targets = append(targets, m.GroupByNumber(2).String())
@@ -212,12 +215,12 @@ func dbMRScanTopicFiles(dir string) []string {
 			continue
 		}
 		// name.upper() != "MEMORY.MD": no non-ASCII letter upper-cases into these letters.
-		if !(ptQASCII(name) && strings.ToUpper(name) == "MEMORY.MD") {
+		if !(pyx.PtQASCII(name) && strings.ToUpper(name) == "MEMORY.MD") {
 			out = append(out, name)
 		}
 	}
-	// str.lower() in full (pyLower): U+0130 maps to two code points, a capital
+	// str.lower() in full (pyx.Lower): U+0130 maps to two code points, a capital
 	// sigma by the final-sigma rule.
-	sort.SliceStable(out, func(i, j int) bool { return pyLower(out[i]) < pyLower(out[j]) })
+	sort.SliceStable(out, func(i, j int) bool { return pyx.Lower(out[i]) < pyx.Lower(out[j]) })
 	return out
 }

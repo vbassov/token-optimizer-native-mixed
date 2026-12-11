@@ -14,6 +14,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
@@ -32,11 +35,11 @@ func init() {
 
 // Seams for the unit tests; they point at P2/P3's functions.
 var (
-	colBfParse         = func(e *colEnv, path string) jsonObj { return colParse(e, path) }
-	colBfScore         = func(e *colEnv, parsed jsonObj) (score, grade any) { return colScoreSessionQuality(e, parsed) }
+	colBfParse         = func(e *colEnv, path string) pyx.JsonObj { return colParse(e, path) }
+	colBfScore         = func(e *colEnv, parsed pyx.JsonObj) (score, grade any) { return colScoreSessionQuality(e, parsed) }
 	colBfLiveOwners    = colLiveUsageOwners
 	colBfCanonicalUUID = colCanonicalSessionUUID
-	colBfEvidence      = func(e *colEnv, path string, db *sqlDB, live map[int64]bool) *colEvidence {
+	colBfEvidence      = func(e *colEnv, path string, db *platform.SqlDB, live map[int64]bool) *colEvidence {
 		return colSessionActivityEvidence(e, path, nil, nil, false, db, live)
 	}
 	colBfSleep   = time.Sleep
@@ -54,8 +57,8 @@ func colBfRetry(op func() error) bool {
 			return true
 		}
 		pe := colDBErr(err)
-		if pe == nil || pe.class != "OperationalError" ||
-			!(strings.Contains(pe.msg, "database is locked") || strings.Contains(pe.msg, "unable to open database")) {
+		if pe == nil || pe.Class != "OperationalError" ||
+			!(strings.Contains(pe.Msg, "database is locked") || strings.Contains(pe.Msg, "unable to open database")) {
 			colDBFail(err)
 		}
 		if attempt < 2 {
@@ -95,7 +98,7 @@ func colBackfillSessionMetrics(e *colEnv, days, limit int) int {
 	db := e.DB
 	cutoff := colBfWallNow().AddDate(0, 0, -days).Format("2006-01-02")
 	var rows [][]any
-	if !colBfRetry(func() (err error) { rows, err = db.query(colBfMetricsSelect, cutoff, limit); return }) {
+	if !colBfRetry(func() (err error) { rows, err = db.Query(colBfMetricsSelect, cutoff, limit); return }) {
 		return 0
 	}
 	var updates [][]any
@@ -131,7 +134,7 @@ func colBackfillSessionMetrics(e *colEnv, days, limit int) int {
 		if _, err := colExecMany(db, colBfMetricsUpdate, updates); err != nil {
 			return err
 		}
-		return db.commit()
+		return db.Commit()
 	}) {
 		return 0
 	}
@@ -145,7 +148,7 @@ const colBfDailyUpdate = "UPDATE session_log SET daily_usage_json=?, session_uui
 // colBfDailyUpdates is upgrade_drain_control.DailyUpdates: one commit per
 // session in the full drain, one batch on the other passes.
 type colBfDailyUpdates struct {
-	db        *sqlDB
+	db        *platform.SqlDB
 	pending   [][]any
 	count     int
 	immediate bool
@@ -154,7 +157,7 @@ type colBfDailyUpdates struct {
 func (u *colBfDailyUpdates) append(row []any) {
 	u.pending = append(u.pending, row)
 	if u.immediate && !colBfRetry(u.flush) {
-		colDBFail(&sqlError{class: "OperationalError", msg: "daily backfill remained locked"})
+		colDBFail(&platform.SqlError{Class: "OperationalError", Msg: "daily backfill remained locked"})
 	}
 }
 
@@ -165,9 +168,9 @@ func (u *colBfDailyUpdates) flush() error {
 		return err
 	}
 	if !ok {
-		return &sqlError{class: "OperationalError", msg: "database is locked"}
+		return &platform.SqlError{Class: "OperationalError", Msg: "database is locked"}
 	}
-	if err := u.db.commit(); err != nil {
+	if err := u.db.Commit(); err != nil {
 		return err
 	}
 	u.pending = nil
@@ -177,7 +180,7 @@ func (u *colBfDailyUpdates) flush() error {
 
 // colBfSafeEvidence is `try: _session_activity_evidence(...) except Exception: None`
 // (a sqlite error inside counts as None; a hand-off still hands off).
-func colBfSafeEvidence(e *colEnv, path string, db *sqlDB, live map[int64]bool) *colEvidence {
+func colBfSafeEvidence(e *colEnv, path string, db *platform.SqlDB, live map[int64]bool) *colEvidence {
 	var ev *colEvidence
 	if _, caught := catchSQL(func() { ev = colBfEvidence(e, path, db, live) }); caught {
 		return nil
@@ -192,7 +195,7 @@ func colBackfillDailyUsage(e *colEnv, days int, budgetSeconds float64) int {
 	db := e.DB
 	var rows [][]any
 	colBfRetry(func() (err error) {
-		rows, err = db.query(`SELECT jsonl_path, date FROM session_log
+		rows, err = db.Query(`SELECT jsonl_path, date FROM session_log
            WHERE daily_usage_json IS NULL
            ORDER BY collected_at DESC`)
 		return
@@ -234,15 +237,15 @@ func colBackfillDailyUsage(e *colEnv, days int, budgetSeconds float64) int {
 			colBfDumpObj(ev.ParentUsage), colBfDumpObj(ev.Calls), colBfDumpObj(ev.Metrics), path})
 	}
 	if len(u.pending) > 0 && !colBfRetry(u.flush) {
-		colDBFail(&sqlError{class: "OperationalError", msg: "database is locked"})
+		colDBFail(&platform.SqlError{Class: "OperationalError", Msg: "database is locked"})
 	}
 	return u.count
 }
 
 // colBfDumpObj is json.dumps(d) of a dict (a nil one is {}).
-func colBfDumpObj(o jsonObj) string {
+func colBfDumpObj(o pyx.JsonObj) string {
 	if o == nil {
-		o = jsonObj{}
+		o = pyx.JsonObj{}
 	}
 	return colDumps(o)
 }

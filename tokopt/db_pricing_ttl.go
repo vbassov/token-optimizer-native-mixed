@@ -5,23 +5,27 @@ package main
 // _dominant_turn_model and _detect_explicit_ttl, with runtime.py _turn_prefix_cached /
 // _turn_resume_write and measure._CACHE_REWRITE_PREFIX_FRACTION.
 
-import "math"
+import (
+	"math"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 const dbPricingRewritePrefixFraction = 0.5 // measure._CACHE_REWRITE_PREFIX_FRACTION
 
 // dbPricingDominantTurnModel mirrors pricing._dominant_turn_model(turns) -> str | None ("" =
 // None): the most frequent non-empty model id of the turns (first seen wins ties).
-func dbPricingDominantTurnModel(turns []jsonObj) string {
+func dbPricingDominantTurnModel(turns []pyx.JsonObj) string {
 	var order []string
 	counts := map[string]int{}
 	for _, t := range turns {
-		m := ptQGet(t, "model", nil)
-		if !ptQTruthy(m) {
+		m := pyx.PtQGet(t, "model", nil)
+		if !pyx.PtQTruthy(m) {
 			continue
 		}
 		s, ok := m.(string)
 		if !ok {
-			ptQFail("db_pricing_turn_model_not_str")
+			pyx.PtQFail("db_pricing_turn_model_not_str")
 		}
 		if len(s) > 0 && s[0] == '<' {
 			continue
@@ -41,19 +45,19 @@ func dbPricingDominantTurnModel(turns []jsonObj) string {
 }
 
 // dbPricingTurnPrefixCached mirrors runtime._turn_prefix_cached(turn) -> int.
-func dbPricingTurnPrefixCached(t jsonObj) int64 {
-	if v, has := jsonObjGet(t, "ctx_cache"); has {
-		return max(0, ptQSafeInt(v))
+func dbPricingTurnPrefixCached(t pyx.JsonObj) int64 {
+	if v, has := pyx.JsonObjGet(t, "ctx_cache"); has {
+		return max(0, pyx.PtQSafeInt(v))
 	}
-	return pyAddN(pyI(ptQSafeInt(ptQGet(t, "cache_read", nil))), pyI(ptQSafeInt(ptQGet(t, "cache_creation", nil)))).i
+	return pyx.AddN(pyx.I(pyx.PtQSafeInt(pyx.PtQGet(t, "cache_read", nil))), pyx.I(pyx.PtQSafeInt(pyx.PtQGet(t, "cache_creation", nil)))).I
 }
 
 // dbPricingTurnResumeWrite mirrors runtime._turn_resume_write(turn) -> int.
-func dbPricingTurnResumeWrite(t jsonObj) int64 {
-	if v, has := jsonObjGet(t, "resume_cache_creation"); has {
-		return max(0, ptQSafeInt(v))
+func dbPricingTurnResumeWrite(t pyx.JsonObj) int64 {
+	if v, has := pyx.JsonObjGet(t, "resume_cache_creation"); has {
+		return max(0, pyx.PtQSafeInt(v))
 	}
-	return ptQSafeInt(ptQGet(t, "cache_creation", nil))
+	return pyx.PtQSafeInt(pyx.PtQGet(t, "cache_creation", nil))
 }
 
 // dbPricingTTLResult is the (wasted_tokens, wasted_cost_usd, recoverable_usd, had_waste)
@@ -61,7 +65,7 @@ func dbPricingTurnResumeWrite(t jsonObj) int64 {
 // card checks (Python's sum([])).
 type dbPricingTTLResult struct {
 	Tokens      int64
-	Cost        pyNum
+	Cost        pyx.Num
 	Recoverable float64
 	HadWaste    bool
 }
@@ -74,17 +78,17 @@ type dbPricingTTLResult struct {
 //	None; detailOut nil = None, else the caller's dict (gets "max_gap"); boundary nil = None,
 //	else a number; cutoffTS nil = None (epoch seconds); eventsOut nil = None, else the list
 //	the rebuild events are appended to.
-func dbPricingDetectExplicitTTL(c *dbCtx, turns []jsonObj, tier string, profile jsonObj, dominantModel *string,
-	detailOut *jsonObj, boundary any, cutoffTS *float64, eventsOut *[]jsonObj) dbPricingTTLResult {
+func dbPricingDetectExplicitTTL(c *dbCtx, turns []pyx.JsonObj, tier string, profile pyx.JsonObj, dominantModel *string,
+	detailOut *pyx.JsonObj, boundary any, cutoffTS *float64, eventsOut *[]pyx.JsonObj) dbPricingTTLResult {
 	if boundary == nil {
-		boundary = ptQGet(profile, "effective_ttl_seconds", nil)
+		boundary = pyx.PtQGet(profile, "effective_ttl_seconds", nil)
 	}
-	var bound pyNum
+	var bound pyx.Num
 	hasBound := boundary != nil
 	if hasBound {
-		bound = ptQMustNum(boundary)
+		bound = pyx.PtQMustNum(boundary)
 	}
-	kind, _ := ptQGet(profile, "recoverable_kind", "avoidable_behavioral").(string)
+	kind, _ := pyx.PtQGet(profile, "recoverable_kind", "avoidable_behavioral").(string)
 	trackRepeat := kind == "recoverable_1h"
 
 	model := ""
@@ -96,7 +100,7 @@ func dbPricingDetectExplicitTTL(c *dbCtx, turns []jsonObj, tier string, profile 
 	zero := int64(0)
 	rates := dbPricingClaudeRates(c, model, tier)
 	if rates == nil || dbPricingExactCard(c, model, tier, &zero) == nil {
-		return dbPricingTTLResult{Cost: pyFl(0)}
+		return dbPricingTTLResult{Cost: pyx.Fl(0)}
 	}
 	get := func(k string, def float64) float64 {
 		if v, ok := rates[k]; ok {
@@ -109,25 +113,25 @@ func dbPricingDetectExplicitTTL(c *dbCtx, turns []jsonObj, tier string, profile 
 	write1h := get("cache_write_1h", write5m)
 	readRate := get("cache_read", float64(input*0.1))
 	defaultWrite := write5m
-	if hasBound && pyGE(bound, pyI(3600)) {
+	if hasBound && pyx.GE(bound, pyx.I(3600)) {
 		defaultWrite = write1h
 	}
 
-	var events []jsonObj
+	var events []pyx.JsonObj
 	firstWrite := int64(0)
-	var prev jsonObj
+	var prev pyx.JsonObj
 	for _, turn := range turns {
-		cc := dbPricingPyInt(ptQGet(turn, "cache_creation", int64(0)))
+		cc := dbPricingPyInt(pyx.PtQGet(turn, "cache_creation", int64(0)))
 		if trackRepeat && cc > 0 && firstWrite == 0 {
 			firstWrite = cc
 		}
 		if prev != nil {
-			gap := ptQGet(turn, "gap_since_prev_seconds", nil)
+			gap := pyx.PtQGet(turn, "gap_since_prev_seconds", nil)
 			prevCached := dbPricingTurnPrefixCached(prev)
 			resumeWrite := dbPricingTurnResumeWrite(turn)
-			if gap != nil && hasBound && pyGT(ptQMustNum(gap), bound) && prevCached > 0 &&
-				pyGE(pyI(resumeWrite), pyMulN(pyFl(dbPricingRewritePrefixFraction), pyI(prevCached))) {
-				rawTS := ptQGet(turn, "timestamp", nil)
+			if gap != nil && hasBound && pyx.GT(pyx.PtQMustNum(gap), bound) && prevCached > 0 &&
+				pyx.GE(pyx.I(resumeWrite), pyx.MulN(pyx.Fl(dbPricingRewritePrefixFraction), pyx.I(prevCached))) {
+				rawTS := pyx.PtQGet(turn, "timestamp", nil)
 				if cutoffTS != nil {
 					ts, ok := dbPricingTurnEpoch(rawTS)
 					if !ok || ts < *cutoffTS {
@@ -136,38 +140,38 @@ func dbPricingDetectExplicitTTL(c *dbCtx, turns []jsonObj, tier string, profile 
 					}
 				}
 				rebuilt := min(resumeWrite, prevCached)
-				cc1h := dbPricingPyInt(ptQGet(turn, "cache_creation_1h", int64(0)))
-				cc5m := dbPricingPyInt(ptQGet(turn, "cache_creation_5m", int64(0)))
+				cc1h := dbPricingPyInt(pyx.PtQGet(turn, "cache_creation_1h", int64(0)))
+				cc5m := dbPricingPyInt(pyx.PtQGet(turn, "cache_creation_5m", int64(0)))
 				var share any
 				writeRate := defaultWrite
 				if cc1h != 0 || cc5m != 0 {
-					s := pyDivN(pyI(cc1h), pyFl(pyAddN(pyI(cc1h), pyI(cc5m)).float())).f
+					s := pyx.DivN(pyx.I(cc1h), pyx.Fl(pyx.AddN(pyx.I(cc1h), pyx.I(cc5m)).Float())).F
 					share = s
 					writeRate = float64(float64(s*write1h) + float64(float64(1-s)*write5m))
 				}
-				cost := pyMaxN(pyFl(0), pyFl(float64(float64(float64(rebuilt)*float64(writeRate-readRate))/1e6))).f
+				cost := pyx.MaxN(pyx.Fl(0), pyx.Fl(float64(float64(float64(rebuilt)*float64(writeRate-readRate))/1e6))).F
 				repeat := 0.0
 				if trackRepeat {
 					repeat = float64(float64(float64(rebuilt)*write5m) / 1e6)
 				}
-				events = append(events, jsonObj{
-					{"request_id", ptQGet(turn, "request_id", nil)},
-					{"timestamp", rawTS},
-					{"gap_seconds", gap},
-					{"prev_cached", prevCached},
-					{"resume_write", resumeWrite},
-					{"tokens", rebuilt},
-					{"write_rate", writeRate},
-					{"share_1h", share},
-					{"write_1h", write1h},
-					{"write_5m", write5m},
-					{"read_rate", readRate},
-					{"cost_usd", cost},
-					{"repeat_write_usd", repeat},
+				events = append(events, pyx.JsonObj{
+					{K: "request_id", V: pyx.PtQGet(turn, "request_id", nil)},
+					{K: "timestamp", V: rawTS},
+					{K: "gap_seconds", V: gap},
+					{K: "prev_cached", V: prevCached},
+					{K: "resume_write", V: resumeWrite},
+					{K: "tokens", V: rebuilt},
+					{K: "write_rate", V: writeRate},
+					{K: "share_1h", V: share},
+					{K: "write_1h", V: write1h},
+					{K: "write_5m", V: write5m},
+					{K: "read_rate", V: readRate},
+					{K: "cost_usd", V: cost},
+					{K: "repeat_write_usd", V: repeat},
 				})
 				if detailOut != nil {
-					cur := ptQGet(*detailOut, "max_gap", int64(0))
-					if pyGT(ptQMustNum(gap), ptQMustNum(cur)) {
+					cur := pyx.PtQGet(*detailOut, "max_gap", int64(0))
+					if pyx.GT(pyx.PtQMustNum(gap), pyx.PtQMustNum(cur)) {
 						dbPricingSetKey(detailOut, "max_gap", gap)
 					}
 				}
@@ -182,24 +186,24 @@ func dbPricingDetectExplicitTTL(c *dbCtx, turns []jsonObj, tier string, profile 
 	}
 	if eventsOut != nil {
 		for i := range events {
-			events[i] = append(events[i], jsonKV{"first_premium_usd", firstPremium})
+			events[i] = append(events[i], pyx.JsonKV{K: "first_premium_usd", V: firstPremium})
 		}
 		*eventsOut = append(*eventsOut, events...)
 	}
-	toks := make([]pyNum, len(events))
-	costs := make([]pyNum, len(events))
-	repeats := make([]pyNum, len(events))
+	toks := make([]pyx.Num, len(events))
+	costs := make([]pyx.Num, len(events))
+	repeats := make([]pyx.Num, len(events))
 	for i, e := range events {
-		toks[i] = pyI(ptQGet(e, "tokens", nil).(int64))
-		costs[i] = pyFl(ptQGet(e, "cost_usd", nil).(float64))
-		repeats[i] = pyFl(ptQGet(e, "repeat_write_usd", nil).(float64))
+		toks[i] = pyx.I(pyx.PtQGet(e, "tokens", nil).(int64))
+		costs[i] = pyx.Fl(pyx.PtQGet(e, "cost_usd", nil).(float64))
+		repeats[i] = pyx.Fl(pyx.PtQGet(e, "repeat_write_usd", nil).(float64))
 	}
-	res := dbPricingTTLResult{Tokens: pySumN(toks...).i, Cost: pySumN(costs...), HadWaste: len(events) > 0}
+	res := dbPricingTTLResult{Tokens: pyx.SumN(toks...).I, Cost: pyx.SumN(costs...), HadWaste: len(events) > 0}
 	if len(events) > 0 {
 		if kind == "recoverable_1h" {
-			res.Recoverable = pyMaxN(pyFl(0), pyFl(float64(pySumN(repeats...).float()-firstPremium))).f
+			res.Recoverable = pyx.MaxN(pyx.Fl(0), pyx.Fl(float64(pyx.SumN(repeats...).Float()-firstPremium))).F
 		} else {
-			res.Recoverable = res.Cost.float()
+			res.Recoverable = res.Cost.Float()
 		}
 	}
 	return res
@@ -209,31 +213,31 @@ func dbPricingDetectExplicitTTL(c *dbCtx, turns []jsonObj, tier string, profile 
 // ok=false where Python leaves ts None (a falsy value or a ValueError). Only the
 // shape Claude Code writes is parsed; any other string is handed off.
 func dbPricingTurnEpoch(raw any) (float64, bool) {
-	if !ptQTruthy(raw) {
+	if !pyx.PtQTruthy(raw) {
 		return 0, false
 	}
 	s, ok := raw.(string)
 	if !ok {
-		ptQFail("db_pricing_turn_timestamp_not_str")
+		pyx.PtQFail("db_pricing_turn_timestamp_not_str")
 	}
-	t, ok := parseISO(s)
+	t, ok := pyx.ParseISO(s)
 	if !ok {
-		ptQFail("db_pricing_turn_timestamp_shape")
+		pyx.PtQFail("db_pricing_turn_timestamp_shape")
 	}
-	f := float64(t.us) / 1e6
+	f := float64(t.Us) / 1e6
 	if math.IsInf(f, 0) {
-		ptQFail("db_pricing_turn_timestamp_range")
+		pyx.PtQFail("db_pricing_turn_timestamp_range")
 	}
 	return f, true
 }
 
 // dbPricingSetKey is d[key] = v on an ordered dict (an existing key keeps its place).
-func dbPricingSetKey(d *jsonObj, key string, v any) {
+func dbPricingSetKey(d *pyx.JsonObj, key string, v any) {
 	for i := range *d {
-		if (*d)[i].k == key {
-			(*d)[i].v = v
+		if (*d)[i].K == key {
+			(*d)[i].V = v
 			return
 		}
 	}
-	*d = append(*d, jsonKV{key, v})
+	*d = append(*d, pyx.JsonKV{K: key, V: v})
 }

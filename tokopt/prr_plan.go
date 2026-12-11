@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type prrKind int
@@ -74,8 +77,8 @@ type prrJob struct {
 	stdoutJSON string // prrBinary
 
 	// prrBinary and prrStoreRun
-	sessionID string  // the decision's session (agent id or session id)
-	decision  jsonObj // extra keys of the decision line ("" decision = none)
+	sessionID string      // the decision's session (agent id or session id)
+	decision  pyx.JsonObj // extra keys of the decision line ("" decision = none)
 	decName   string
 	decReason string
 	filePath  string
@@ -113,11 +116,11 @@ type prrJob struct {
 
 // prrDenyJSON is _emit_pretool_response("deny", reason, context).
 func prrDenyJSON(reason, context string) string {
-	out := jsonObj{{"hookEventName", "PreToolUse"}, {"permissionDecision", "deny"}, {"permissionDecisionReason", reason}}
+	out := pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "permissionDecision", V: "deny"}, {K: "permissionDecisionReason", V: reason}}
 	if context != "" {
-		out = append(out, jsonKV{"additionalContext", context})
+		out = append(out, pyx.JsonKV{K: "additionalContext", V: context})
 	}
-	return jsonDumps(jsonObj{{"hookSpecificOutput", out}}, true, false)
+	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: out}}, true, false)
 }
 
 func prrNo(reason string) *prrJob {
@@ -131,24 +134,24 @@ func prrNo(reason string) *prrJob {
 // 0; ok=false for what this port does not follow (a str that is not plain
 // digits, an integer beyond int64).
 func prrIntArg(v any) (int64, bool) {
-	if !pyTruthy(v) {
+	if !pyx.PyTruthy(v) {
 		return 0, true
 	}
 	switch x := v.(type) {
 	case bool:
 		return 1, true
 	case json.Number:
-		if pyNumberIsInt(x) {
-			n, err := strconv.ParseInt(pyIntRepr(x), 10, 64)
+		if pyx.NumberIsInt(x) {
+			n, err := strconv.ParseInt(pyx.IntRepr(x), 10, 64)
 			return n, err == nil
 		}
-		f := pyFloatOf(x)
+		f := pyx.FloatOf(x)
 		if math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) >= 9e18 {
 			return 0, false
 		}
 		return int64(f), true
 	case string:
-		if n, ok := pyParseIntStr(x); ok {
+		if n, ok := platform.PyParseIntStr(x); ok {
 			return n, true
 		}
 		return 0, false
@@ -163,7 +166,7 @@ func prrLoadConfigFlag(p string) (off, set, ok bool) {
 	if _, err := os.Stat(p); err != nil {
 		return false, false, true // exists() is False
 	}
-	cfg, ok := loadJSONObject(p, 64<<20)
+	cfg, ok := platform.LoadJSONObject(p, 64<<20)
 	if !ok {
 		return false, false, false
 	}
@@ -196,7 +199,7 @@ func prrMode() (string, bool) {
 	if !present {
 		return "soft_block", true
 	}
-	if !ptASCII(v) {
+	if !pyx.PtASCII(v) {
 		return "", false
 	}
 	switch m := strings.ToLower(v); m {
@@ -211,14 +214,14 @@ func prrMode() (string, bool) {
 func prrPressureCritical(in map[string]any) (critical, ok bool) {
 	v := in["session_id"]
 	sid := ""
-	if pyTruthy(v) {
+	if pyx.PyTruthy(v) {
 		s, isStr := v.(string)
-		if !isStr || !ptASCII(s) {
+		if !isStr || !pyx.PtASCII(s) {
 			return false, false
 		}
 		sid = s
 	}
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
 		return false, false
 	}
@@ -243,16 +246,16 @@ func prrPressureCritical(in map[string]any) (critical, ok bool) {
 	if !bytesValidUTF8(raw) {
 		return false, true // UnicodeDecodeError: normal
 	}
-	parsed, err := jsonLoads(string(raw))
-	if err == errPyJSONUnsure {
+	parsed, err := pyx.JsonLoads(string(raw))
+	if err == pyx.ErrPyJSONUnsure {
 		return false, false
 	}
-	obj, isObj := parsed.(jsonObj)
+	obj, isObj := parsed.(pyx.JsonObj)
 	if err != nil || !isObj {
 		return false, true
 	}
-	fv, _ := jsonObjGet(obj, "fill_pct")
-	if !pyTruthyAny(fv) {
+	fv, _ := pyx.JsonObjGet(obj, "fill_pct")
+	if !pyx.TruthyAny(fv) {
 		return false, true // 0
 	}
 	switch x := fv.(type) {
@@ -292,8 +295,8 @@ func prrContextIgnored(filePath string) (hit, ok bool) {
 		if !bytesValidUTF8(data) {
 			return false // UnicodeDecodeError is not swallowed
 		}
-		for _, line := range splitLines(string(data)) {
-			line = stripSpace(line)
+		for _, line := range pyx.SplitLines(string(data)) {
+			line = pyx.StripSpace(line)
 			if line != "" && !strings.HasPrefix(line, "#") {
 				patterns = append(patterns, line)
 			}
@@ -303,7 +306,7 @@ func prrContextIgnored(filePath string) (hit, ok bool) {
 	if !read(".contextignore") {
 		return false, false
 	}
-	home, hok := claudeHome()
+	home, hok := platform.ClaudeHome()
 	if !hok {
 		return false, false
 	}
@@ -380,16 +383,16 @@ func prrBinaryFinding(filePath, ext string, size int64) (msg string, tokens int6
 }
 
 func prrDecisionExtra(mode, language string, eligible bool, reasonCode string, offset, limit int64, replType any,
-	fileTokens, replTokens, netSaved int64, fp any, repeat int64, saveCtx bool, confidence *float64) jsonObj {
-	o := jsonObj{
-		{"mode", mode}, {"actual_substitution", false}, {"eligible", eligible}, {"language", language},
-		{"reason_code", reasonCode}, {"offset", offset}, {"limit", limit}, {"replacement_type", replType},
-		{"file_tokens_est", fileTokens}, {"replacement_tokens_est", replTokens}, {"net_saved_tokens_est", netSaved},
-		{"replacement_fingerprint", fp}, {"repeat_replacement_count", repeat},
-		{"save_hook_additional_context_enabled", saveCtx},
+	fileTokens, replTokens, netSaved int64, fp any, repeat int64, saveCtx bool, confidence *float64) pyx.JsonObj {
+	o := pyx.JsonObj{
+		{K: "mode", V: mode}, {K: "actual_substitution", V: false}, {K: "eligible", V: eligible}, {K: "language", V: language},
+		{K: "reason_code", V: reasonCode}, {K: "offset", V: offset}, {K: "limit", V: limit}, {K: "replacement_type", V: replType},
+		{K: "file_tokens_est", V: fileTokens}, {K: "replacement_tokens_est", V: replTokens}, {K: "net_saved_tokens_est", V: netSaved},
+		{K: "replacement_fingerprint", V: fp}, {K: "repeat_replacement_count", V: repeat},
+		{K: "save_hook_additional_context_enabled", V: saveCtx},
 	}
 	if confidence != nil {
-		o = append(o, jsonKV{"confidence", *confidence})
+		o = append(o, pyx.JsonKV{K: "confidence", V: *confidence})
 	}
 	return o
 }
@@ -412,14 +415,14 @@ func prrNoTable(err error) bool { return err != nil && strings.Contains(err.Erro
 // prrReadView looks at the session store without creating or changing it.
 func prrReadView(path, filePath string) (*prrView, bool) {
 	v := &prrView{}
-	db, exists := sqlConnectRO(path, 50*time.Millisecond)
+	db, exists := platform.SqlConnectRO(path, 50*time.Millisecond)
 	if !exists {
-		return v, !isFileFollow(path)
+		return v, !platform.IsFileFollow(path)
 	}
-	defer db.close()
+	defer db.Close()
 	v.exists = true
 	// claim_hint_follow credits an uncredited hint of THIS file served in the last 4 hours.
-	row, err := db.queryRow("SELECT 1 FROM hint_serves WHERE credited = 0 AND served_at >= ? LIMIT 1", ptNow()-4*60*60)
+	row, err := db.QueryRow("SELECT 1 FROM hint_serves WHERE credited = 0 AND served_at >= ? LIMIT 1", platform.PtNow()-4*60*60)
 	if err != nil && !prrNoTable(err) {
 		return nil, false
 	}
@@ -427,21 +430,21 @@ func prrReadView(path, filePath string) (*prrView, bool) {
 	if v.hint, v.hintKeys, hintOK = prrHintMatch(db, filePath, row != nil); !hintOK {
 		return nil, false
 	}
-	row, err = db.queryRow("SELECT value FROM session_meta WHERE key = ?", "compact_scan_cursor")
+	row, err = db.QueryRow("SELECT value FROM session_meta WHERE key = ?", "compact_scan_cursor")
 	if err != nil && !prrNoTable(err) {
 		return nil, false
 	}
 	if row != nil {
 		v.cursor, v.haveCursor = row[0], true
 	}
-	row, err = db.queryRow("SELECT value FROM session_meta WHERE key = ?", "reset_epoch")
+	row, err = db.QueryRow("SELECT value FROM session_meta WHERE key = ?", "reset_epoch")
 	if err != nil && !prrNoTable(err) {
 		return nil, false
 	}
 	if row != nil && row[0] != nil {
 		switch x := row[0].(type) {
 		case string:
-			n, ok := pyParseIntStr(x)
+			n, ok := platform.PyParseIntStr(x)
 			if !ok {
 				return nil, false // a corrupt epoch: the guarded write drops
 			}
@@ -452,12 +455,12 @@ func prrReadView(path, filePath string) (*prrView, bool) {
 			return nil, false
 		}
 	}
-	m, err := db.queryRowMap("SELECT * FROM file_reads WHERE file_path = ?", filePath)
+	m, err := db.QueryRowMap("SELECT * FROM file_reads WHERE file_path = ?", filePath)
 	if err != nil && !prrNoTable(err) {
 		return nil, false
 	}
 	v.entry = m
-	m, err = db.queryRowMap("SELECT * FROM cached_content WHERE file_path = ?", filePath)
+	m, err = db.QueryRowMap("SELECT * FROM cached_content WHERE file_path = ?", filePath)
 	if err != nil && !prrNoTable(err) {
 		return nil, false
 	}
@@ -545,8 +548,8 @@ func prrEntryFromRow(row map[string]any) (*prrEntry, bool) {
 	switch x := row["ranges_seen"].(type) {
 	case string:
 		if x != "" {
-			v, err := jsonLoads(x)
-			if err == errPyJSONUnsure {
+			v, err := pyx.JsonLoads(x)
+			if err == pyx.ErrPyJSONUnsure {
 				return nil, false
 			}
 			if err == nil {
@@ -561,11 +564,11 @@ func prrEntryFromRow(row map[string]any) (*prrEntry, bool) {
 					}
 					a, ok1 := pair[0].(json.Number)
 					b, ok2 := pair[1].(json.Number)
-					if !ok1 || !ok2 || !pyNumberIsInt(a) || !pyNumberIsInt(b) {
+					if !ok1 || !ok2 || !pyx.NumberIsInt(a) || !pyx.NumberIsInt(b) {
 						return nil, false
 					}
-					ai, err1 := strconv.ParseInt(pyIntRepr(a), 10, 64)
-					bi, err2 := strconv.ParseInt(pyIntRepr(b), 10, 64)
+					ai, err1 := strconv.ParseInt(pyx.IntRepr(a), 10, 64)
+					bi, err2 := strconv.ParseInt(pyx.IntRepr(b), 10, 64)
 					if err1 != nil || err2 != nil {
 						return nil, false
 					}
@@ -584,7 +587,7 @@ func rangesJSON(e *prrEntry) string {
 	for _, r := range e.ranges {
 		list = append(list, []any{r[0], r[1]})
 	}
-	return jsonDumps(list, true, false)
+	return pyx.JsonDumps(list, true, false)
 }
 
 // resetReplacement is _reset_replacement_state.
@@ -595,7 +598,7 @@ func resetReplacement(e *prrEntry) {
 // ---- the plan --------------------------------------------------------------------
 
 func prrHookContextSaved() bool {
-	v := strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_SAVE_HOOK_ADDITIONAL_CONTEXT")))
+	v := strings.ToLower(pyx.StripSpace(os.Getenv("CLAUDE_CODE_SAVE_HOOK_ADDITIONAL_CONTEXT")))
 	switch v {
 	case "", "0", "false", "no":
 		return false
@@ -605,10 +608,10 @@ func prrHookContextSaved() bool {
 
 // prrPlan decides; nil means "hand off" (prrWhy says why).
 func prrPlan(data []byte) *prrJob {
-	if !ptLocalHost() {
+	if !platform.PtLocalHost() {
 		return prrNo("not_local")
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return prrNo("snap_dir")
 	}
@@ -623,7 +626,7 @@ func prrPlan(data []byte) *prrJob {
 	if !ok {
 		return prrNo("mode")
 	}
-	in, ok := ptParsePayload(data)
+	in, ok := platform.PtParsePayload(data)
 	if !ok {
 		return prrNo("payload")
 	}
@@ -631,7 +634,7 @@ func prrPlan(data []byte) *prrJob {
 		return &prrJob{kind: prrNoop}
 	}
 	if tn, isStr := in["tool_name"].(string); !isStr || tn != "Read" {
-		if pyTruthy(in["tool_name"]) {
+		if pyx.PyTruthy(in["tool_name"]) {
 			if !isStr {
 				return prrNo("tool_name") // json.dumps of a non-str name
 			}
@@ -648,9 +651,9 @@ func prrPlan(data []byte) *prrJob {
 	}
 
 	// handle_read
-	sessionStr, ok1 := pyStrOrEmpty(in, "session_id")
-	agentStr, ok2 := pyStrOrEmpty(in, "agent_id")
-	toolUseStr, ok3 := pyStrOrEmpty(in, "tool_use_id")
+	sessionStr, ok1 := pyx.StrOrEmpty(in, "session_id")
+	agentStr, ok2 := pyx.StrOrEmpty(in, "agent_id")
+	toolUseStr, ok3 := pyx.StrOrEmpty(in, "tool_use_id")
 	if !ok1 || !ok2 || !ok3 {
 		return prrNo("payload")
 	}
@@ -665,7 +668,7 @@ func prrPlan(data []byte) *prrJob {
 		return prrNo("tool_input") // AttributeError
 	}
 	rawV := ti["file_path"]
-	if !pyTruthy(rawV) {
+	if !pyx.PyTruthy(rawV) {
 		job.kind = prrNoop
 		return job
 	}
@@ -673,7 +676,7 @@ func prrPlan(data []byte) *prrJob {
 	if !isStr {
 		return prrNo("tool_input")
 	}
-	filePath, ok := resolveExisting(raw)
+	filePath, ok := platform.ResolveExisting(raw)
 	if !ok {
 		filePath, ok = prrResolveMissing(raw) // prr_gone.go: a file that is not there (any more)
 	}
@@ -738,7 +741,7 @@ func prrPlan(data []byte) *prrJob {
 		}
 		job.decName, job.decReason = "allow", "binary_ingestion_warning"
 		job.decision = prrDecisionExtra(mode, language, false, "binary_ingestion", offset, limit, nil, tokens, 0, 0, nil, 0, saveCtx, nil)
-		job.stdoutJSON = jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PreToolUse"}, {"additionalContext", msg}}}}, true, false)
+		job.stdoutJSON = pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: msg}}}}, true, false)
 		if !prrNeedRedaction(job) { // _emit_pretool_response loads the custom redaction state
 			return nil
 		}
@@ -760,8 +763,8 @@ func prrPlan(data []byte) *prrJob {
 // prrStoreID is str(agent_id or session_id or "unknown").
 func prrStoreID(in map[string]any) (string, bool) {
 	for _, k := range []string{"agent_id", "session_id"} {
-		if v := in[k]; pyTruthy(v) {
-			s, ok := pyStrScalar(v)
+		if v := in[k]; pyx.PyTruthy(v) {
+			s, ok := pyx.StrScalar(v)
 			return s, ok
 		}
 	}
@@ -789,7 +792,7 @@ func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx
 		return nil
 	}
 	// Compaction scan and the reset a boundary triggers (prr_compact.go).
-	if tv := in["transcript_path"]; pyTruthy(tv) {
+	if tv := in["transcript_path"]; pyx.PyTruthy(tv) {
 		transcript, isStr := tv.(string)
 		if !isStr {
 			return prrNo("transcript")
@@ -810,7 +813,7 @@ func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx
 	if !ok {
 		return prrNo("flag")
 	}
-	now := ptNow()
+	now := platform.PtNow()
 	st, err := os.Stat(filePath)
 	if err != nil {
 		return prrPlanGone(job, view, mode, language, saveCtx, filePath, offset, limit, toolUseID) // prr_gone.go
@@ -991,7 +994,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 			if safe == fc && !strings.Contains(oldContent, "[CREDENTIAL REDACTED:") && prrOldRowClean(oldContent) {
 				name := rdSafePath(prrBaseName(filePath))
 				if d := prrComputeDelta(oldContent, safe, name); d != nil {
-					oldTokens, deltaTokens := ptEstimateTokens(fc), ptEstimateTokens(d.text)
+					oldTokens, deltaTokens := pyx.PtEstimateTokens(fc), pyx.PtEstimateTokens(d.text)
 					// a diff no smaller than the file would cost more than a full re-read
 					if deltaTokens < oldTokens && len(d.text) < len(fc) {
 						return prrPlanDeltaServe(job, e, d, mode, language, saveCtx, filePath, offset, limit, cur, newHash, name, oldTokens, deltaTokens, now)
@@ -1138,7 +1141,7 @@ func prrPlanRedundant(job *prrJob, e *prrEntry, mode, language string, saveCtx b
 			switch {
 			case summary.confidence < 0.75:
 				reason = "low_confidence"
-			case saveCtx && runeLen(summary.text) > prrStrictCap(summary):
+			case saveCtx && pyx.RuneLen(summary.text) > prrStrictCap(summary):
 				reason = "hook_context_cap"
 			default:
 				eligible = true // _summarize_redundant_read says "ok"
@@ -1228,7 +1231,7 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 	// is real and should be counted.
 	var beta bool
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_STRUCTURE_MAP"); set {
-		beta = strings.EqualFold(stripSpace(v), "beta")
+		beta = strings.EqualFold(pyx.StripSpace(v), "beta")
 	} else {
 		var ok bool
 		if beta, ok = ptV5Flag("v5_structure_map_beta", "TOKEN_OPTIMIZER_STRUCTURE_MAP", true); !ok {
@@ -1253,7 +1256,7 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *prrSummary, mode, l
 		if saveCtx {
 			limitChars = 1000
 		}
-		if runeLen(context) > limitChars {
+		if pyx.RuneLen(context) > limitChars {
 			context, replTokens = "", 10
 		}
 	} else {

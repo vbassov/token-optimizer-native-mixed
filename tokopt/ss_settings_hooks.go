@@ -22,15 +22,18 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
 // ---- hook identity --------------------------------------------------------------
 
 var (
-	ssResolverRe   = lazyPy(`D="\$\(ls -d [^()]*\)"`, 0)
-	ssPyNameRe     = lazyPy(`([\w.-]+\.py)`, 0)
-	ssDoorRe       = lazyPy(`(?:\$X" hook --root "\$D"|(?:/hooks/python-launcher\.sh"|\$L") "[^"]*/hooks/run\.py") +([^;]*)`, 0)
+	ssResolverRe   = pyx.LazyPy(`D="\$\(ls -d [^()]*\)"`, 0)
+	ssPyNameRe     = pyx.LazyPy(`([\w.-]+\.py)`, 0)
+	ssDoorRe       = pyx.LazyPy(`(?:\$X" hook --root "\$D"|(?:/hooks/python-launcher\.sh"|\$L") "[^"]*/hooks/run\.py") +([^;]*)`, 0)
 	ssCosmeticFlag = map[string]bool{"--quiet": true, "-q": true, "--warn": true, "--verbose": true, "-v": true}
 	ssShellNoise   = map[string]bool{"2>/dev/null": true, "||": true, "true": true, "&&": true, "|": true,
 		"sort": true, "tail": true, "-V": true, "-1": true, "-n": true, "head": true}
@@ -38,7 +41,7 @@ var (
 		"python3": true, "python": true, "bash": true, "-c": true}
 )
 
-func ssRuneHead(s string, n int) string { return runeSlice(s, 0, n) }
+func ssRuneHead(s string, n int) string { return pyx.RuneSlice(s, 0, n) }
 
 // ssWinPathName is PureWindowsPath(s).name for a token ending in ".py".
 func ssWinPathName(s string) string {
@@ -73,23 +76,23 @@ func ssHookCommandIdentity(cmd string) string {
 	if cmd == "" {
 		return ""
 	}
-	if hookTextUnsure(cmd) {
-		ptQFail("hook_identity_unicode")
+	if pyx.HookTextUnsure(cmd) {
+		pyx.PtQFail("hook_identity_unicode")
 	}
 	// A hooks.json verb has the identity of the script it replaced, so an old
 	// settings.json copy and the current line are still one hook.
-	cmd = hookCmdLegacy(cmd)
+	cmd = platform.HookCmdLegacy(cmd)
 	if strings.Contains(cmd, `D="$(ls -d `) {
-		cmd = reSub(ssResolverRe(), cmd, func(*regexp2.Match) string { return `D=""` }, 0)
+		cmd = pyx.ReSub(ssResolverRe(), cmd, func(*regexp2.Match) string { return `D=""` }, 0)
 	}
 	// A hooks.json command names its handler after the front door (tokopt hook,
 	// or run.py in older releases); the shell text around it is not identity.
-	if m := reSearch(ssDoorRe(), cmd); m != nil {
-		cmd, _, _, _ = pyreGroup(m, 1)
+	if m := pyx.ReSearch(ssDoorRe(), cmd); m != nil {
+		cmd, _, _, _ = pyx.PyreGroup(m, 1)
 	}
 	if strings.Contains(cmd, "$(") || strings.Contains(cmd, "`") {
-		if m := reSearch(ssPyNameRe(), cmd); m != nil {
-			script, _, _, _ := pyreGroup(m, 1)
+		if m := pyx.ReSearch(ssPyNameRe(), cmd); m != nil {
+			script, _, _, _ := pyx.PyreGroup(m, 1)
 			rs := []rune(cmd)
 			cut := -1
 			for i, r := range rs {
@@ -102,7 +105,7 @@ func ssHookCommandIdentity(cmd string) string {
 				after = string(rs[cut+1:])
 			}
 			var clean []string
-			for _, t := range splitSpace(after) {
+			for _, t := range pyx.SplitSpace(after) {
 				if !ssCosmeticFlag[t] && !ssShellNoise[t] && !strings.HasPrefix(t, "2>") {
 					clean = append(clean, t)
 				}
@@ -151,7 +154,7 @@ func ssHookCommandIdentity(cmd string) string {
 			}
 			if t == "echo" && next != "" {
 				first := ""
-				if f := splitSpace(next); len(f) > 0 {
+				if f := pyx.SplitSpace(next); len(f) > 0 {
 					first = f[0]
 				}
 				return "echo:" + ssRuneHead(first, 20)
@@ -183,12 +186,12 @@ func ssHookCommandIdentity(cmd string) string {
 
 // ssIdentityOf is _hook_command_identity(h.get("command", "")) for any value.
 func ssIdentityOf(v any) string {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return ""
 	}
 	s, ok := v.(string)
 	if !ok {
-		ptQFail("hook_identity_non_str_command")
+		pyx.PtQFail("hook_identity_non_str_command")
 	}
 	return ssHookCommandIdentity(s)
 }
@@ -200,7 +203,7 @@ func ssIdentityOf(v any) string {
 // <resolved measure.py>.parents[3]/hooks/hooks.json.
 func ssFindPluginHooksJSON(c *ssCtx) string {
 	for _, p := range []string{
-		filepath.Join(c.env.claudeDir, "token-optimizer", "hooks", "hooks.json"),
+		filepath.Join(c.env.ClaudeDir, "token-optimizer", "hooks", "hooks.json"),
 		filepath.Join(ssInstallRoot(c), "hooks", "hooks.json"),
 	} {
 		if ptQExists(p) {
@@ -244,7 +247,7 @@ func ssIterHooks(v any) ([]any, error) {
 	switch x := v.(type) {
 	case []any:
 		return x, nil
-	case string, jsonObj:
+	case string, pyx.JsonObj:
 		return nil, nil
 	}
 	return nil, ssPyExc{"'" + ssPyTypeName(v) + "' object is not iterable"}
@@ -280,44 +283,44 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 	if !ok {
 		return 0, nil
 	}
-	ph, isObj := v.(jsonObj)
+	ph, isObj := v.(pyx.JsonObj)
 	if !isObj {
 		return 0, ssNoAttr(v, "get")
 	}
-	desired := ptQGet(ph, "hooks", jsonObj{})
-	if !ptQTruthy(desired) {
+	desired := pyx.PtQGet(ph, "hooks", pyx.JsonObj{})
+	if !pyx.PtQTruthy(desired) {
 		return 0, nil
 	}
-	dd, isObj := desired.(jsonObj)
+	dd, isObj := desired.(pyx.JsonObj)
 	if !isObj {
 		return 0, ssNoAttr(desired, "items")
 	}
 	ids := map[string]bool{}
 	for _, ev := range dd {
-		groups, isList := ev.v.([]any)
+		groups, isList := ev.V.([]any)
 		if !isList {
 			continue
 		}
 		for _, g := range groups {
-			grp, isObj := g.(jsonObj)
+			grp, isObj := g.(pyx.JsonObj)
 			if !isObj {
 				continue
 			}
-			matcher, isStr := ptQGet(grp, "matcher", "").(string)
+			matcher, isStr := pyx.PtQGet(grp, "matcher", "").(string)
 			if !isStr {
-				ptQFail("plugin_hook_matcher_non_str")
+				pyx.PtQFail("plugin_hook_matcher_non_str")
 			}
-			hs, err := ssIterHooks(ptQGet(grp, "hooks", []any{}))
+			hs, err := ssIterHooks(pyx.PtQGet(grp, "hooks", []any{}))
 			if err != nil {
 				return 0, err
 			}
 			for _, h := range hs {
-				ho, isObj := h.(jsonObj)
+				ho, isObj := h.(pyx.JsonObj)
 				if !isObj {
 					continue
 				}
-				if id := ssIdentityOf(ptQGet(ho, "command", "")); id != "" {
-					ids[ssDupKey(ev.k, matcher, id)] = true
+				if id := ssIdentityOf(pyx.PtQGet(ho, "command", "")); id != "" {
+					ids[ssDupKey(ev.K, matcher, id)] = true
 				}
 			}
 		}
@@ -327,54 +330,54 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 	}
 	current, ok := ssSettingsReadForWrite(c)
 	if !ok {
-		current = jsonObj{}
+		current = pyx.JsonObj{}
 	}
-	ch := ptQGet(current, "hooks", nil)
-	if !ptQTruthy(ch) {
+	ch := pyx.PtQGet(current, "hooks", nil)
+	if !pyx.PtQTruthy(ch) {
 		return 0, nil
 	}
-	chd, isObj := ch.(jsonObj)
+	chd, isObj := ch.(pyx.JsonObj)
 	if !isObj {
 		return 0, ssNoAttr(ch, "items")
 	}
 	removed := 0
-	newHooks := jsonObj{}
+	newHooks := pyx.JsonObj{}
 	for _, ev := range chd {
-		groups, isList := ev.v.([]any)
+		groups, isList := ev.V.([]any)
 		if !isList {
 			newHooks = append(newHooks, ev)
 			continue
 		}
 		var newGroups []any
 		for _, g := range groups {
-			grp, isObj := g.(jsonObj)
+			grp, isObj := g.(pyx.JsonObj)
 			if !isObj {
 				newGroups = append(newGroups, g)
 				continue
 			}
-			mv := ptQGet(grp, "matcher", "")
+			mv := pyx.PtQGet(grp, "matcher", "")
 			matcher, isStr := mv.(string)
-			list, isList := ptQGet(grp, "hooks", []any{}).([]any)
+			list, isList := pyx.PtQGet(grp, "hooks", []any{}).([]any)
 			if !isList {
 				newGroups = append(newGroups, g)
 				continue
 			}
 			kept := make([]any, 0, len(list))
 			for _, h := range list {
-				ho, isObj := h.(jsonObj)
+				ho, isObj := h.(pyx.JsonObj)
 				if !isObj {
 					kept = append(kept, h)
 					continue
 				}
-				id := ssIdentityOf(ptQGet(ho, "command", ""))
+				id := ssIdentityOf(pyx.PtQGet(ho, "command", ""))
 				if id != "" {
 					// Python hashes (event, matcher, identity) only for a hook that has an identity.
 					switch mv.(type) {
-					case []any, jsonObj:
+					case []any, pyx.JsonObj:
 						return 0, ssPyExc{"unhashable type: '" + ssPyTypeName(mv) + "'"}
 					}
 				}
-				if id != "" && isStr && ids[ssDupKey(ev.k, matcher, id)] {
+				if id != "" && isStr && ids[ssDupKey(ev.K, matcher, id)] {
 					removed++
 					continue
 				}
@@ -385,7 +388,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 			}
 		}
 		if len(newGroups) > 0 {
-			newHooks = append(newHooks, jsonKV{ev.k, newGroups})
+			newHooks = append(newHooks, pyx.JsonKV{K: ev.K, V: newGroups})
 		}
 	}
 	if removed == 0 {
@@ -399,7 +402,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 
 // ---- SessionEnd fossil probe -----------------------------------------------------------
 
-var ssSessionEndCmdRe = lazyPy(`\bmeasure\.py['"]?\s+(?:collect|session-end-flush)(?![\w-])`, 0)
+var ssSessionEndCmdRe = pyx.LazyPy(`\bmeasure\.py['"]?\s+(?:collect|session-end-flush)(?![\w-])`, 0)
 
 // ssFossilProbe is _reconcile_sessionend_fossils() and its SessionStart
 // notice (ss_hheal_fossil.go): it acts only on proven fossil work.
@@ -407,7 +410,7 @@ func ssFossilProbe(c *ssCtx) { ssHHealReconcileFossils(c) }
 
 // ---- stale plugin paths ----------------------------------------------------------------
 
-var ssStaleRootRe = lazyPy(`((?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^/]+)`, 0)
+var ssStaleRootRe = pyx.LazyPy(`((?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^/]+)`, 0)
 
 // ssFixStaleSettingsPaths is _fix_stale_settings_paths (Windows branch); the
 // rewrite, its write and hook_provenance.record_rewrites are in
@@ -420,7 +423,7 @@ func ssFixStaleSettingsPaths(c *ssCtx) int {
 	if !ok || len(settings) == 0 {
 		return 0
 	}
-	text := jsonDumps(settings, true, false)
+	text := pyx.JsonDumps(settings, true, false)
 	current := strings.ReplaceAll(ssInstallRoot(c), `\`, "/")
 	norm := strings.ReplaceAll(text, `\\`, "/")
 	if !strings.Contains(norm, "/plugins/cache/") || !strings.Contains(norm, "token-optimizer") {
@@ -432,24 +435,24 @@ func ssFixStaleSettingsPaths(c *ssCtx) int {
 // ---- statusLine ----------------------------------------------------------------------------
 
 var (
-	ssStatuslineJSRe   = lazyPy(`(['"])([^'"]*statusline\.js)\1|([^\s'"]*statusline\.js)`, 0)
-	ssStatuslineSplit  = lazyPy(`[\\/]`, 0)
-	ssStatuslineMigrRe = lazyPy(`(?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^"'\\]*statusline\.js`, 0)
+	ssStatuslineJSRe   = pyx.LazyPy(`(['"])([^'"]*statusline\.js)\1|([^\s'"]*statusline\.js)`, 0)
+	ssStatuslineSplit  = pyx.LazyPy(`[\\/]`, 0)
+	ssStatuslineMigrRe = pyx.LazyPy(`(?:[A-Za-z]:)?/[^"'\\]+/plugins/cache/[^/]+/token-optimizer/[^"'\\]*statusline\.js`, 0)
 )
 
 // ssStatuslineJSInCommand is _statusline_js_in_command: rune offsets.
 func ssStatuslineJSInCommand(cmd string) (start, end int, path string, ok bool) {
-	if hookTextUnsure(cmd) {
-		ptQFail("statusline_cmd_unicode")
+	if pyx.HookTextUnsure(cmd) {
+		pyx.PtQFail("statusline_cmd_unicode")
 	}
-	m := reSearch(ssStatuslineJSRe(), cmd)
+	m := pyx.ReSearch(ssStatuslineJSRe(), cmd)
 	if m == nil {
 		return 0, 0, "", false
 	}
-	if s, a, b, ok := pyreGroup(m, 2); ok {
+	if s, a, b, ok := pyx.PyreGroup(m, 2); ok {
 		return a, b, s, true
 	}
-	s, a, b, _ := pyreGroup(m, 3)
+	s, a, b, _ := pyx.PyreGroup(m, 3)
 	return a, b, s, true
 }
 
@@ -464,7 +467,7 @@ func ssStatuslineCmdIsOurs(v any) bool {
 		return true
 	}
 	var parts []string
-	for _, s := range reSplit(ssStatuslineSplit(), ssPyLower(p)) {
+	for _, s := range pyx.ReSplit(ssStatuslineSplit(), ssPyLower(p)) {
 		if s != "" {
 			parts = append(parts, s)
 		}
@@ -498,7 +501,7 @@ func ssStableMarketplaceScriptPath(c *ssCtx, name string) string {
 		return ""
 	}
 	market := parts[idx+1]
-	baseRaw := filepath.Join(c.env.claudeDir, "plugins", "marketplaces")
+	baseRaw := filepath.Join(c.env.ClaudeDir, "plugins", "marketplaces")
 	if !ptQExists(baseRaw) {
 		return "" // the strict resolve of a candidate under it raises
 	}
@@ -507,11 +510,11 @@ func ssStableMarketplaceScriptPath(c *ssCtx, name string) string {
 	if !ptQExists(cand) {
 		return ""
 	}
-	resolved, ok := resolveExisting(cand)
+	resolved, ok := platform.ResolveExisting(cand)
 	if !ok {
-		ptQFail("stable_script_resolve")
+		pyx.PtQFail("stable_script_resolve")
 	}
-	if !isFileFollow(resolved) || !ssIsRelativeTo(resolved, base) {
+	if !platform.IsFileFollow(resolved) || !ssIsRelativeTo(resolved, base) {
 		return ""
 	}
 	return resolved
@@ -541,22 +544,22 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	if !ok || len(settings) == 0 {
 		return false, nil
 	}
-	slv := ptQGet(settings, "statusLine", nil)
-	if !ptQTruthy(slv) {
-		slv = jsonObj{}
+	slv := pyx.PtQGet(settings, "statusLine", nil)
+	if !pyx.PtQTruthy(slv) {
+		slv = pyx.JsonObj{}
 	}
-	sl, isObj := slv.(jsonObj)
+	sl, isObj := slv.(pyx.JsonObj)
 	if !isObj {
 		return false, ssNoAttr(slv, "get")
 	}
-	cv := ptQGet(sl, "command", "")
+	cv := pyx.PtQGet(sl, "command", "")
 	cmd, isStr := cv.(string)
 	if !isStr {
 		switch cv.(type) {
-		case []any, jsonObj, nil:
+		case []any, pyx.JsonObj, nil:
 			return false, nil // falsy, or `in` on a container: no match
 		}
-		if !ptQTruthy(cv) {
+		if !pyx.PtQTruthy(cv) {
 			return false, nil
 		}
 		return false, ssPyExc{"argument of type '" + ssPyTypeName(cv) + "' is not iterable"}
@@ -564,10 +567,10 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	if cmd == "" || !strings.Contains(cmd, "statusline.js") || !strings.Contains(cmd, "token-optimizer") {
 		return false, nil
 	}
-	if hookTextUnsure(cmd) {
-		ptQFail("statusline_cmd_unicode")
+	if pyx.HookTextUnsure(cmd) {
+		pyx.PtQFail("statusline_cmd_unicode")
 	}
-	m := reSearch(ssStatuslineMigrRe(), strings.ReplaceAll(cmd, `\`, "/"))
+	m := pyx.ReSearch(ssStatuslineMigrRe(), strings.ReplaceAll(cmd, `\`, "/"))
 	if m == nil {
 		return false, nil
 	}
@@ -592,7 +595,7 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 // ssExpandUser is os.path.expanduser on Windows: p unchanged when it cannot
 // be expanded.
 func ssExpandUser(c *ssCtx, p string) string {
-	if h, ok := expandUserEnv(p, c.env.env); ok {
+	if h, ok := platform.ExpandUserEnv(p, c.env.Getenv); ok {
 		return h
 	}
 	return p
@@ -602,7 +605,7 @@ func ssExpandUser(c *ssCtx, p string) string {
 func ssNormAbs(p string) string {
 	a, err := filepath.Abs(p)
 	if err != nil {
-		ptQFail("abspath")
+		pyx.PtQFail("abspath")
 	}
 	return strings.ReplaceAll(ssPyLower(a), "/", `\`)
 }
@@ -617,11 +620,11 @@ func ssHealDanglingStatusline(c *ssCtx) bool {
 	if !ok || len(settings) == 0 {
 		return false
 	}
-	sl, isObj := ptQGet(settings, "statusLine", nil).(jsonObj)
+	sl, isObj := pyx.PtQGet(settings, "statusLine", nil).(pyx.JsonObj)
 	if !isObj {
 		return false
 	}
-	cv := ptQGet(sl, "command", nil)
+	cv := pyx.PtQGet(sl, "command", nil)
 	if !ssStatuslineCmdIsOurs(cv) {
 		return false
 	}
@@ -631,7 +634,7 @@ func ssHealDanglingStatusline(c *ssCtx) bool {
 		return false
 	}
 	ours := ssGetStatuslinePath(c)
-	if ours == "" || !isFileFollow(ours) {
+	if ours == "" || !platform.IsFileFollow(ours) {
 		return false
 	}
 	if strings.ContainsRune(old, 0) {
@@ -640,13 +643,13 @@ func ssHealDanglingStatusline(c *ssCtx) bool {
 	if ssNormAbs(old) == ssNormAbs(ours) {
 		return false
 	}
-	if isFileFollow(ssExpandUser(c, old)) {
+	if platform.IsFileFollow(ssExpandUser(c, old)) {
 		return false
 	}
 	rs := []rune(cmd)
 	newCmd := string(rs[:start]) + ours + string(rs[end:])
 	prevQuote := start > 0 && (rs[start-1] == '\'' || rs[start-1] == '"')
-	if !prevQuote && strings.IndexFunc(ours, isPySpace) >= 0 {
+	if !prevQuote && strings.IndexFunc(ours, pyx.IsPySpace) >= 0 {
 		newCmd = string(rs[:start]) + "'" + ours + "'" + string(rs[end:])
 	}
 	ns := jsonObjSet(ssObjCopy(settings), "statusLine", jsonObjSet(ssObjCopy(sl), "command", newCmd))
@@ -686,17 +689,17 @@ type ssProvLedger struct {
 }
 
 func ssRecordsOK(v any) bool {
-	d, ok := v.(jsonObj)
+	d, ok := v.(pyx.JsonObj)
 	if !ok {
 		return false
 	}
 	for _, kv := range d {
-		entries, ok := kv.v.(jsonObj)
+		entries, ok := kv.V.(pyx.JsonObj)
 		if !ok {
 			return false
 		}
 		for _, e := range entries {
-			if _, ok := e.v.(jsonObj); !ok {
+			if _, ok := e.V.(pyx.JsonObj); !ok {
 				return false
 			}
 		}
@@ -720,32 +723,32 @@ func ssLoadLedger(path, key string) ssProvLedger {
 		out.status = "unreadable"
 		return out
 	}
-	f := ptQReadJSON(path, false)
-	switch f.state {
-	case jsonFileReadError, jsonFileNotRegular, jsonFileMissing:
+	f := platform.PtQReadJSON(path, false)
+	switch f.State {
+	case platform.JsonFileReadError, platform.JsonFileNotRegular, platform.JsonFileMissing:
 		out.status = "unreadable"
 		return out
-	case jsonFileBadUTF8, jsonFileBadJSON:
+	case platform.JsonFileBadUTF8, platform.JsonFileBadJSON:
 		out.status = "corrupt"
 		return out
 	}
-	data, isObj := f.v.(jsonObj)
+	data, isObj := f.V.(pyx.JsonObj)
 	if isObj {
-		if n, ok := ptQGet(data, "version", nil).(json.Number); ok && pyNumberIsInt(n) && pyIntRepr(n) != "1" {
+		if n, ok := pyx.PtQGet(data, "version", nil).(json.Number); ok && pyx.NumberIsInt(n) && pyx.IntRepr(n) != "1" {
 			out.status = "unreadable"
 			return out
 		}
 	}
-	valid := isObj && ssPyEqual(ptQGet(data, "version", nil), json.Number("1")) &&
-		ssRecordsOK(ptQGet(data, "files", nil)) && ssRecordsOK(ptQGet(data, "contexts", jsonObj{}))
+	valid := isObj && ssPyEqual(pyx.PtQGet(data, "version", nil), json.Number("1")) &&
+		ssRecordsOK(pyx.PtQGet(data, "files", nil)) && ssRecordsOK(pyx.PtQGet(data, "contexts", pyx.JsonObj{}))
 	if valid {
-		_, ok1 := ptQGet(data, "contexts_seeded", jsonObj{}).(jsonObj)
-		_, ok2 := ptQGet(data, "seeded", jsonObj{}).(jsonObj)
-		rep, ok3 := ptQGet(data, "reported", jsonObj{}).(jsonObj)
+		_, ok1 := pyx.PtQGet(data, "contexts_seeded", pyx.JsonObj{}).(pyx.JsonObj)
+		_, ok2 := pyx.PtQGet(data, "seeded", pyx.JsonObj{}).(pyx.JsonObj)
+		rep, ok3 := pyx.PtQGet(data, "reported", pyx.JsonObj{}).(pyx.JsonObj)
 		valid = ok1 && ok2 && ok3
 		if valid {
 			for _, kv := range rep {
-				list, ok := kv.v.([]any)
+				list, ok := kv.V.([]any)
 				if !ok {
 					valid = false
 					break
@@ -763,13 +766,13 @@ func ssLoadLedger(path, key string) ssProvLedger {
 		return out
 	}
 	out.status = "ok"
-	if recs, ok := ptQGet(ptQGet(data, "contexts", jsonObj{}).(jsonObj), key, jsonObj{}).(jsonObj); ok {
+	if recs, ok := pyx.PtQGet(pyx.PtQGet(data, "contexts", pyx.JsonObj{}).(pyx.JsonObj), key, pyx.JsonObj{}).(pyx.JsonObj); ok {
 		for _, kv := range recs {
-			out.recorded[kv.k] = true
+			out.recorded[kv.K] = true
 		}
 	}
-	_, out.seeded = jsonObjGet(ptQGet(data, "contexts_seeded", jsonObj{}).(jsonObj), key)
-	if list, ok := ptQGet(ptQGet(data, "reported", jsonObj{}).(jsonObj), key, []any{}).([]any); ok {
+	_, out.seeded = pyx.JsonObjGet(pyx.PtQGet(data, "contexts_seeded", pyx.JsonObj{}).(pyx.JsonObj), key)
+	if list, ok := pyx.PtQGet(pyx.PtQGet(data, "reported", pyx.JsonObj{}).(pyx.JsonObj), key, []any{}).([]any); ok {
 		for _, d := range list {
 			out.reported[d.(string)] = true
 		}
@@ -805,18 +808,18 @@ func ssLiveHookCommands(hj string) []string {
 	if !ok {
 		return nil
 	}
-	d, _ := v.(jsonObj)
-	hooks, _ := ptQGet(d, "hooks", nil).(jsonObj)
+	d, _ := v.(pyx.JsonObj)
+	hooks, _ := pyx.PtQGet(d, "hooks", nil).(pyx.JsonObj)
 	var out []string
 	for _, ev := range hooks {
-		groups, _ := ev.v.([]any)
+		groups, _ := ev.V.([]any)
 		for _, g := range groups {
-			grp, ok := g.(jsonObj)
+			grp, ok := g.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
-			hv := ptQGet(grp, "hooks", nil)
-			if !ptQTruthy(hv) {
+			hv := pyx.PtQGet(grp, "hooks", nil)
+			if !pyx.PtQTruthy(hv) {
 				continue
 			}
 			list, ok := hv.([]any)
@@ -824,17 +827,17 @@ func ssLiveHookCommands(hj string) []string {
 				if _, isStr := hv.(string); isStr {
 					continue
 				}
-				if _, isObj := hv.(jsonObj); isObj {
+				if _, isObj := hv.(pyx.JsonObj); isObj {
 					continue
 				}
-				ptQFail("plugin_hooks_not_iterable")
+				pyx.PtQFail("plugin_hooks_not_iterable")
 			}
 			for _, h := range list {
-				ho, ok := h.(jsonObj)
+				ho, ok := h.(pyx.JsonObj)
 				if !ok {
 					continue
 				}
-				if s, ok := ptQGet(ho, "command", nil).(string); ok && s != "" {
+				if s, ok := pyx.PtQGet(ho, "command", nil).(string); ok && s != "" {
 					out = append(out, s)
 				}
 			}

@@ -19,154 +19,156 @@ import (
 	"bytes"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // pyLen is len(str) of a decoded JSON string. A lone surrogate is one
-// stand-in rune here (checkLine), so code points equal runes.
-func pyLen(v val) int64 {
+// stand-in rune here (pyx.CheckLine), so code points equal runes.
+func pyLen(v pyx.Val) int64 {
 	b, _ := v.StringBytes()
 	return int64(utf8.RuneCount(b))
 }
 
 // listOrEmpty is `x or []` where scan then iterates or len()s the value:
 // only falsy values and lists are reproduced.
-func listOrEmpty(v val) []val {
-	if !truthy(v) {
+func listOrEmpty(v pyx.Val) []pyx.Val {
+	if !pyx.Truthy(v) {
 		return nil
 	}
-	if !isArr(v) {
-		fb("non-list attachment field")
+	if !pyx.IsArr(v) {
+		pyx.Fb("non-list attachment field")
 	}
-	return items(v)
+	return pyx.Items(v)
 }
 
 // removedNames: target.pop(name, None) for each name. Targets only hold
 // str keys, so other hashable scalars are no-ops; unhashable values raise.
-func removedNames(a val) []byte {
+func removedNames(a pyx.Val) []byte {
 	var out [][]byte
-	for _, n := range listOrEmpty(get(a, "removedNames")) {
-		switch jkind(n) {
+	for _, n := range listOrEmpty(pyx.Get(a, "removedNames")) {
+		switch pyx.Jkind(n) {
 		case '"':
-			out = append(out, jsonStr(strVal(n)))
+			out = append(out, pyx.JsonStr(pyx.StrVal(n)))
 		case '[', '{':
-			fb("unhashable removed name")
+			pyx.Fb("unhashable removed name")
 		}
 	}
-	return encodeArr(out)
+	return pyx.EncodeArr(out)
 }
 
 // firstToken is `value.split(None, 1)[0]`, or "" when value.strip() is empty.
 func firstToken(s string) string {
-	s = stripSpaceLeft(s)
+	s = pyx.StripSpaceLeft(s)
 	for i, c := range s {
-		if isPySpace(c) {
+		if pyx.IsPySpace(c) {
 			return s[:i]
 		}
 	}
 	return s
 }
 
-func productAttachment(kind string, a val) []byte {
+func productAttachment(kind string, a pyx.Val) []byte {
 	switch kind {
 	case "skill_listing":
-		c := get(a, "content")
-		if !truthy(get(a, "isInitial")) || !isStr(c) {
-			return jsonNull
+		c := pyx.Get(a, "content")
+		if !pyx.Truthy(pyx.Get(a, "isInitial")) || !pyx.IsStr(c) {
+			return pyx.JsonNull
 		}
-		return encodeArr([][]byte{jsonInt(pyLen(c)), rawOrNullV(get(a, "skillCount"))})
+		return pyx.EncodeArr([][]byte{pyx.JsonInt(pyLen(c)), pyx.RawOrNullV(pyx.Get(a, "skillCount"))})
 	case "deferred_tools_delta":
 		removed := removedNames(a)
 		var pairs [][]byte
-		for _, v := range listOrEmpty(get(a, "addedLines")) {
-			if !isStr(v) {
+		for _, v := range listOrEmpty(pyx.Get(a, "addedLines")) {
+			if !pyx.IsStr(v) {
 				continue
 			}
-			name := firstToken(strVal(v))
+			name := firstToken(pyx.StrVal(v))
 			if strings.HasPrefix(name, "mcp__") {
-				pairs = append(pairs, encodeArr([][]byte{jsonStr(name), jsonInt(pyLen(v))}))
+				pairs = append(pairs, pyx.EncodeArr([][]byte{pyx.JsonStr(name), pyx.JsonInt(pyLen(v))}))
 			}
 		}
-		return encodeArr([][]byte{removed, encodeArr(pairs)})
+		return pyx.EncodeArr([][]byte{removed, pyx.EncodeArr(pairs)})
 	}
 	// mcp_instructions_delta
 	removed := removedNames(a)
-	names := listOrEmpty(get(a, "addedNames"))
-	values := listOrEmpty(get(a, "addedBlocks"))
+	names := listOrEmpty(pyx.Get(a, "addedNames"))
+	values := listOrEmpty(pyx.Get(a, "addedBlocks"))
 	var pairs [][]byte
 	mismatch := len(names) != len(values)
 	if !mismatch {
 		for i, n := range names {
-			if isStr(n) && isStr(values[i]) {
-				pairs = append(pairs, encodeArr([][]byte{jsonStr(strVal(n)), jsonInt(pyLen(values[i]))}))
+			if pyx.IsStr(n) && pyx.IsStr(values[i]) {
+				pairs = append(pairs, pyx.EncodeArr([][]byte{pyx.JsonStr(pyx.StrVal(n)), pyx.JsonInt(pyLen(values[i]))}))
 			}
 		}
 	}
-	return encodeArr([][]byte{removed, encodeArr(pairs), jsonBool(mismatch)})
+	return pyx.EncodeArr([][]byte{removed, pyx.EncodeArr(pairs), pyx.JsonBool(mismatch)})
 }
 
-func computeProduct(lines func(func([]byte, val) bool)) []byte {
+func computeProduct(lines func(func([]byte, pyx.Val) bool)) []byte {
 	var events [][]byte
 	for line, rec := range lines {
 		body := bytes.TrimSuffix(bytes.TrimSuffix(line, []byte("\n")), []byte("\r"))
 		if bytes.IndexByte(body, '\r') >= 0 {
-			fb("carriage return") // text mode would split the line
+			pyx.Fb("carriage return") // text mode would split the line
 		}
 		if !hasProductTag(line) {
 			continue
 		}
-		var att val
-		if a := get(rec, "attachment"); truthy(a) {
-			if !isObj(a) {
+		var att pyx.Val
+		if a := pyx.Get(rec, "attachment"); pyx.Truthy(a) {
+			if !pyx.IsObj(a) {
 				continue // scan skips the whole record
 			}
 			att = a
 		}
 		kind := ""
-		if k := get(att, "type"); isStr(k) {
-			switch s := strVal(k); s {
+		if k := pyx.Get(att, "type"); pyx.IsStr(k) {
+			switch s := pyx.StrVal(k); s {
 			case "skill_listing", "deferred_tools_delta", "mcp_instructions_delta":
 				kind = s
 			}
 		}
-		var data []byte = jsonNull
+		var data []byte = pyx.JsonNull
 		if kind != "" {
 			data = productAttachment(kind, att)
 		}
 		var uses [][]byte
-		if strEq(get(rec, "type"), "assistant") {
-			if msg := get(rec, "message"); isObj(msg) {
-				for _, it := range items(get(msg, "content")) {
-					if !isObj(it) || !strEq(get(it, "type"), "tool_use") {
+		if pyx.StrEq(pyx.Get(rec, "type"), "assistant") {
+			if msg := pyx.Get(rec, "message"); pyx.IsObj(msg) {
+				for _, it := range pyx.Items(pyx.Get(msg, "content")) {
+					if !pyx.IsObj(it) || !pyx.StrEq(pyx.Get(it, "type"), "tool_use") {
 						continue
 					}
-					name := get(it, "name")
-					if !isStr(name) || !strings.HasPrefix(strVal(name), "mcp__") {
+					name := pyx.Get(it, "name")
+					if !pyx.IsStr(name) || !strings.HasPrefix(pyx.StrVal(name), "mcp__") {
 						continue // _server(name) is None: the item is ignored
 					}
-					id := get(it, "id")
-					idOut := jsonNull
-					if truthy(id) {
-						if !isStr(id) {
-							fb("non-string call id")
+					id := pyx.Get(it, "id")
+					idOut := pyx.JsonNull
+					if pyx.Truthy(id) {
+						if !pyx.IsStr(id) {
+							pyx.Fb("non-string call id")
 						}
-						idOut = jsonStr(strVal(id))
+						idOut = pyx.JsonStr(pyx.StrVal(id))
 					}
-					uses = append(uses, encodeArr([][]byte{jsonStr(strVal(name)), idOut}))
+					uses = append(uses, pyx.EncodeArr([][]byte{pyx.JsonStr(pyx.StrVal(name)), idOut}))
 				}
 			}
 		}
 		if kind == "" && len(uses) == 0 {
 			continue
 		}
-		ts := jsonNull
-		if t := get(rec, "timestamp"); isStr(t) {
-			ts = jsonStr(strVal(t))
+		ts := pyx.JsonNull
+		if t := pyx.Get(rec, "timestamp"); pyx.IsStr(t) {
+			ts = pyx.JsonStr(pyx.StrVal(t))
 		}
-		k := jsonNull
+		k := pyx.JsonNull
 		if kind != "" {
-			k = jsonStr(kind)
+			k = pyx.JsonStr(kind)
 		}
-		events = append(events, encodeArr([][]byte{ts, k, data, encodeArr(uses)}))
+		events = append(events, pyx.EncodeArr([][]byte{ts, k, data, pyx.EncodeArr(uses)}))
 	}
-	return encodeArr(events)
+	return pyx.EncodeArr(events)
 }

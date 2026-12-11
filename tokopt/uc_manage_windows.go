@@ -14,6 +14,9 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ucRun runs a command with the buffered context; a value a reused port cannot
@@ -21,7 +24,7 @@ import (
 func ucRun(fn func(c *ssCtx) int) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
+			if _, is := r.(pyx.PtQUnsure); !is {
 				panic(r)
 			}
 			code = dmExitHandoff
@@ -69,7 +72,7 @@ func ucCohorts(c *ssCtx, args []string) int {
 		c.Print("\n  First-read cohort tripwire")
 		c.Print("  " + strings.Repeat("=", 50))
 		c.Print("  No active first-read cohort data yet.") // the state carries no cohort rows
-		if demoted, _ := ptQGet(state, "demoted", nil).([]any); len(demoted) > 0 {
+		if demoted, _ := pyx.PtQGet(state, "demoted", nil).([]any); len(demoted) > 0 {
 			names := make([]string, len(demoted))
 			for i, v := range demoted {
 				pair := v.([]any)
@@ -87,22 +90,22 @@ func ucCohorts(c *ssCtx, args []string) int {
 func ucPromote(c *ssCtx, cohorts []string) (cleared int64) {
 	d, corrupt, ok := ptQTripwireSidecarRead(c.snap)
 	if !ok {
-		ptQFail("tripwire sidecar this port cannot judge")
+		pyx.PtQFail("tripwire sidecar this port cannot judge")
 	}
 	if corrupt {
-		d = jsonObj{}
+		d = pyx.JsonObj{}
 	}
 	demoted := ptQDemoted(d)
-	promoted, _ := ptQGet(d, "promoted_at", nil).(jsonObj)
-	promoted = append(jsonObj{}, promoted...)
-	now := ptNow()
+	promoted, _ := pyx.PtQGet(d, "promoted_at", nil).(pyx.JsonObj)
+	promoted = append(pyx.JsonObj{}, promoted...)
+	now := platform.PtNow()
 	for _, arg := range cohorts {
 		lang, band, found := strings.Cut(arg, ":")
 		if !found {
 			c.Warn("  [warn] ignoring malformed cohort arg '" + arg + "' (expected lang:band, e.g. python:64-256KB)\n")
 			continue
 		}
-		cohort := [2]string{stripSpace(lang), stripSpace(band)}
+		cohort := [2]string{pyx.StripSpace(lang), pyx.StripSpace(band)}
 		for i := range demoted {
 			if demoted[i] != cohort {
 				continue
@@ -126,11 +129,11 @@ func runPricingTier(args []string) int {
 	return ucRun(func(c *ssCtx) int {
 		tiers := dbPricingTierLabels()
 		if len(args) > 0 {
-			label, known := jsonObjGet(tiers, args[0])
+			label, known := pyx.JsonObjGet(tiers, args[0])
 			if !known {
 				var keys []string
 				for _, kv := range tiers {
-					keys = append(keys, kv.k)
+					keys = append(keys, kv.K)
 				}
 				c.Print("[Error] Unknown tier '" + args[0] + "'. Available: " + strings.Join(keys, ", "))
 				return 1
@@ -140,15 +143,15 @@ func runPricingTier(args []string) int {
 			return 0
 		}
 		current := pricingTier(c.env) // _load_pricing_tier(): always a known tier
-		label, _ := jsonObjGet(tiers, current)
+		label, _ := pyx.JsonObjGet(tiers, current)
 		c.Print("\n  Current pricing tier: " + label.(string))
 		c.Print("\n  Available tiers:")
 		for _, kv := range tiers {
 			marker := ""
-			if kv.k == current {
+			if kv.K == current {
 				marker = " (active)"
 			}
-			c.Print("    " + kv.k + strings.Repeat(" ", max(0, 20-len(kv.k))) + " " + kv.v.(string) + marker)
+			c.Print("    " + kv.K + strings.Repeat(" ", max(0, 20-len(kv.K))) + " " + kv.V.(string) + marker)
 		}
 		c.Print(mcCmdText(c.plan.root, "\n  Set with: measure.py pricing-tier <tier-name>"))
 		c.Print("")
@@ -168,9 +171,9 @@ func ucSetBaseline(c *ssCtx, args []string) {
 		if a != "--opus" || i+1 >= len(args) {
 			continue
 		}
-		v, valid, sure := pyParseFloatStr(args[i+1])
+		v, valid, sure := pyx.ParseFloatStr(args[i+1])
 		if !sure {
-			ptQFail("--opus value this port cannot judge")
+			pyx.PtQFail("--opus value this port cannot judge")
 		}
 		opus, has = v, valid
 	}
@@ -181,17 +184,17 @@ func ucSetBaseline(c *ssCtx, args []string) {
 		if err != nil || !utf8.Valid(raw) {
 			return
 		}
-		v, err := jsonLoads(string(raw))
-		cur, isObj := v.(jsonObj)
+		v, err := pyx.JsonLoads(string(raw))
+		cur, isObj := v.(pyx.JsonObj)
 		if err != nil || !isObj {
 			return
 		}
-		if share, st := pyFloatAny(ptQGet(cur, "opus_share", int64(0))); st == pyFloatOK {
+		if share, st := pyx.FloatAny(pyx.PtQGet(cur, "opus_share", int64(0))); st == pyx.FloatOK {
 			c.Print("  Current baseline: " + dbDetectFixed(share*100, 0) + "% Opus")
 		}
 		return
 	}
-	body := jsonDumps(jsonObj{{"opus_share", pyRoundN(pyFl(opus), 4).value()}}, true, false) + "\r\n" // text-mode write
+	body := pyx.JsonDumps(pyx.JsonObj{{K: "opus_share", V: pyx.RoundN(pyx.Fl(opus), 4).Value()}}, true, false) + "\r\n" // text-mode write
 	err := os.MkdirAll(c.snap, 0o777)
 	if err == nil {
 		err = os.WriteFile(path, []byte(body), 0o666)
@@ -203,7 +206,7 @@ func ucSetBaseline(c *ssCtx, args []string) {
 	c.Print("  [Token Optimizer] Pre-TO baseline set: " + dbDetectFixed(opus*100, 0) + "% Opus.")
 	c.Print("  'Your transformation' now prices the before-era at this mix.")
 	shown := path
-	if home, ok := userHome(); ok {
+	if home, ok := platform.UserHome(); ok {
 		if rest, found := strings.CutPrefix(path, home+`\`); found {
 			shown = `~\` + rest
 		}
@@ -262,7 +265,7 @@ func runMCPCommand(args []string) int {
 			c.Print("  settings.json not found, empty, or unreadable")
 			return 1
 		}
-		if _, has := jsonObjGet(dmServers(settings, from), name); !has {
+		if _, has := pyx.JsonObjGet(dmServers(settings, from), name); !has {
 			word := "active"
 			if action == "enable" {
 				word = "disabled"

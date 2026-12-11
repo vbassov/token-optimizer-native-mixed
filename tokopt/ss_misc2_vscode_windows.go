@@ -17,6 +17,8 @@ package main
 import (
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssMisc2VSCodeExtID is measure._VSCODE_EXTENSION_ID.
@@ -27,8 +29,8 @@ const ssMisc2VSCodeExtID = "alexgreensh.token-optimizer-statusline"
 // for the label and the name.
 func ssMisc2VSCodeCLI(c *ssCtx) (string, string) {
 	lower := func(k string) string {
-		v, _ := c.env.env(k)
-		return hookLower(v)
+		v, _ := c.env.Getenv(k)
+		return pyx.HookLower(v)
 	}
 	bundle := lower("__CFBundleIdentifier")
 	ipc := lower("VSCODE_IPC_HOOK") + lower("VSCODE_GIT_ASKPASS_MAIN")

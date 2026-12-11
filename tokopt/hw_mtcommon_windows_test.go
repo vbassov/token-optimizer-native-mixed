@@ -2,7 +2,12 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 // read-cache-clear deletes cache files: without a plugin root the setup
 // must still find the snapshot dir instead of handing off.
@@ -15,14 +20,14 @@ func TestHwReadCacheSetupNoRoot(t *testing.T) {
 		"CLAUDE_CODE_REMOTE", "CLAUDE_PLUGIN_DATA"} {
 		t.Setenv(k, "")
 	}
-	saved := ptPluginRoot
-	defer func() { ptPluginRoot = saved }()
-	ptPluginRoot = "" // no plugin root found at process start
+	saved := platform.PtPluginRoot
+	defer func() { platform.PtPluginRoot = saved }()
+	platform.PtPluginRoot = "" // no plugin root found at process start
 	var got string
 	handed := func() (handed bool) {
 		defer func() {
 			if r := recover(); r != nil {
-				if _, ok := r.(ptQUnsure); !ok {
+				if _, ok := r.(pyx.PtQUnsure); !ok {
 					panic(r)
 				}
 				handed = true

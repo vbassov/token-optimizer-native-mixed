@@ -20,6 +20,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // mtStorePruneBudget bounds cleanup_old_stores in `read-cache-clear`.
@@ -30,12 +33,12 @@ const mtStorePruneBudget = 5 * time.Second
 // either way (the Python file is deleted at cut-over), so it needs no plugin
 // root: the snapshot dir and the session stores do not depend on it.
 func mtReadCacheSetup() (snap string, present bool) {
-	if !ptLocalHost() {
-		ptQFail(avWhyRemoteHost)
+	if !platform.PtLocalHost() {
+		pyx.PtQFail(avWhyRemoteHost)
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		ptQFail("snapshot dir")
+		pyx.PtQFail("snapshot dir")
 	}
 	return snap, true
 }
@@ -51,14 +54,14 @@ func mtSessionArg(args []string, def string) string {
 	return sid
 }
 
-// mtHandoff runs fn, turning a ptQFail into exit 75. An mcFail is the
+// mtHandoff runs fn, turning a pyx.PtQFail into exit 75. An mcFail is the
 // traceback of the read_cache.py child: measure.py ignores the child's exit
 // status, so the message goes to stderr and the exit stays 0.
 func mtHandoff(fn func() int) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
-			case ptQUnsure:
+			case pyx.PtQUnsure:
 				code = dmExitHandoff
 			case mcBroken:
 				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
@@ -95,11 +98,11 @@ func mtStoreSID(sid string) string {
 		return sid
 	}
 	if strings.HasSuffix(sid, "\n") && ptSessionIDOK(sid[:len(sid)-1]) {
-		ptQFail("session id with a trailing newline (SessionStore keeps it)")
+		pyx.PtQFail("session id with a trailing newline (SessionStore keeps it)")
 	}
 	var buf [6]byte
 	if _, err := rand.Read(buf[:]); err != nil {
-		ptQFail("no random source for the fallback session store")
+		pyx.PtQFail("no random source for the fallback session store")
 	}
 	return "fallback-" + hex.EncodeToString(buf[:])
 }
@@ -194,21 +197,21 @@ func runReadCacheStats(args []string) int {
 		defer s.close()
 		db, err := s.connect()
 		if err != nil {
-			ptQFail("session store connect failed")
+			pyx.PtQFail("session store connect failed")
 		}
-		rows, err := db.query("SELECT file_path, read_count, tokens_est, ranges_seen FROM file_reads")
+		rows, err := db.Query("SELECT file_path, read_count, tokens_est, ranges_seen FROM file_reads")
 		if err != nil {
-			ptQFail("file_reads query failed")
+			pyx.PtQFail("file_reads query failed")
 		}
 		type entry struct{ reads, tokens any }
 		files := map[string]entry{}
 		for _, r := range rows {
 			fp, ok := r[0].(string)
 			if !ok {
-				ptQFail("file_path that is not a str")
+				pyx.PtQFail("file_path that is not a str")
 			}
 			if b, isBlob := r[3].([]byte); isBlob && len(b) > 0 {
-				ptQFail("ranges_seen blob")
+				pyx.PtQFail("ranges_seen blob")
 			}
 			files[fp] = entry{r[1], r[2]}
 		}
@@ -218,13 +221,13 @@ func runReadCacheStats(args []string) int {
 			tokens += mtPyInt(e.tokens)
 		}
 
-		decisions, reasons, replacements := jsonObj{}, jsonObj{}, jsonObj{}
+		decisions, reasons, replacements := pyx.JsonObj{}, pyx.JsonObj{}, pyx.JsonObj{}
 		var eligible, repeats, avoided int64
 		decDir := filepath.Join(snap, "read-cache", "decisions")
 		if err := mkdirLeafMode(decDir, 0o700); err != nil {
 			mcFail("cannot create " + decDir + ": " + mtErrText(err)) // _decisions_log_path raises
 		}
-		m := &surMasker{}
+		m := &pyx.SurMasker{}
 		if lp := filepath.Join(decDir, mtCacheSafeID(sid)+".jsonl"); ssStructExists(lp) {
 			if raw, err := os.ReadFile(lp); err == nil {
 				if !utf8Valid(raw) {
@@ -232,18 +235,18 @@ func runReadCacheStats(args []string) int {
 					// `except OSError` does not catch.
 					mcFail("'utf-8' codec can't decode the decisions log " + lp)
 				}
-				for _, l := range splitLines(ssDmnUniversalNewlines(string(raw))) {
+				for _, l := range pyx.SplitLines(ssDmnUniversalNewlines(string(raw))) {
 					v, ok := mtLoads(m, l)
 					if !ok {
 						continue
 					}
-					ev, ok := v.(jsonObj)
+					ev, ok := v.(pyx.JsonObj)
 					if !ok {
 						mcFail(mtNoGet(v))
 					}
 					str := func(k string) string {
-						x := ptQGet(ev, k, "")
-						if !ptQTruthy(x) {
+						x := pyx.PtQGet(ev, k, "")
+						if !pyx.PtQTruthy(x) {
 							return ""
 						}
 						return mtPyStr(x, m)
@@ -252,33 +255,33 @@ func runReadCacheStats(args []string) int {
 					if rc := str("reason_code"); rc != "" {
 						reasons = mtInc(reasons, rc, 1)
 					}
-					if rt := ptQGet(ev, "replacement_type", nil); ptQTruthy(rt) {
+					if rt := pyx.PtQGet(ev, "replacement_type", nil); pyx.PtQTruthy(rt) {
 						replacements = mtInc(replacements, mtPyStr(rt, m), 1)
 					}
-					if ptQTruthy(ptQGet(ev, "eligible", nil)) {
+					if pyx.PtQTruthy(pyx.PtQGet(ev, "eligible", nil)) {
 						eligible++
 					}
-					if mtPyInt(ptQGet(ev, "repeat_replacement_count", int64(0))) > 1 {
+					if mtPyInt(pyx.PtQGet(ev, "repeat_replacement_count", int64(0))) > 1 {
 						repeats++
 					}
-					if ptQTruthy(ptQGet(ev, "actual_substitution", nil)) {
-						avoided += mtPyInt(ptQGet(ev, "net_saved_tokens_est", int64(0)))
+					if pyx.PtQTruthy(pyx.PtQGet(ev, "actual_substitution", nil)) {
+						avoided += mtPyInt(pyx.PtQGet(ev, "net_saved_tokens_est", int64(0)))
 					}
 				}
 			}
 		}
-		out = mtUnmaskDumped(jsonDumpsIndent(jsonObj{
-			{"session_id", sid},
-			{"cached_files", int64(len(files))},
-			{"total_reads", reads},
-			{"total_tokens_cached", tokens},
-			{"decisions", decisions},
-			{"structure", jsonObj{
-				{"eligible_events", eligible},
-				{"repeat_replacement_events", repeats},
-				{"actual_tokens_avoided", avoided},
-				{"replacement_types", replacements},
-				{"reason_codes", reasons},
+		out = mtUnmaskDumped(jsonDumpsIndent(pyx.JsonObj{
+			{K: "session_id", V: sid},
+			{K: "cached_files", V: int64(len(files))},
+			{K: "total_reads", V: reads},
+			{K: "total_tokens_cached", V: tokens},
+			{K: "decisions", V: decisions},
+			{K: "structure", V: pyx.JsonObj{
+				{K: "eligible_events", V: eligible},
+				{K: "repeat_replacement_events", V: repeats},
+				{K: "actual_tokens_avoided", V: avoided},
+				{K: "replacement_types", V: replacements},
+				{K: "reason_codes", V: reasons},
 			}},
 		}, true), m) + "\n"
 		return 0

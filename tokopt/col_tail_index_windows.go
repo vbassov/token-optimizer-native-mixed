@@ -14,6 +14,8 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -28,13 +30,13 @@ func colTSNeedsResume(path string) bool {
 
 // colTSIncomplete is status(path)["incomplete"]: OSError and sqlite3.Error count as incomplete.
 func colTSIncomplete(path string) bool {
-	real, ok := resolveExisting(path)
+	real, ok := platform.ResolveExisting(path)
 	if !ok {
 		abs, err := filepath.Abs(path)
 		if err != nil {
 			return true
 		}
-		if real, ok = resolveExisting(abs); !ok {
+		if real, ok = platform.ResolveExisting(abs); !ok {
 			return true // stat() of a path that does not resolve raises OSError
 		}
 	}
@@ -46,19 +48,19 @@ func colTSIncomplete(path string) bool {
 	if !ok {
 		return true
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		colFail("transcript_index_snapshot_dir")
 	}
 	if os.MkdirAll(snap, 0o777) != nil {
 		return true
 	}
-	db, err := sqlConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
+	db, err := platform.SqlConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
 	if err != nil {
 		return true
 	}
-	defer db.close()
-	if db.script(`
+	defer db.Close()
+	if db.Script(`
         CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, identity TEXT,
           offset INTEGER, size INTEGER, mtime INTEGER, anchor TEXT, skipped INTEGER);
         CREATE TABLE IF NOT EXISTS records(path TEXT, offset INTEGER, data TEXT,
@@ -66,7 +68,7 @@ func colTSIncomplete(path string) bool {
     `) != nil {
 		return true
 	}
-	row, err := db.queryRow("SELECT offset,size,mtime,skipped,identity FROM files WHERE path=?", real)
+	row, err := db.QueryRow("SELECT offset,size,mtime,skipped,identity FROM files WHERE path=?", real)
 	if err != nil || row == nil {
 		return true
 	}

@@ -1,4 +1,4 @@
-package main
+package platform
 
 import (
 	"bytes"
@@ -14,27 +14,27 @@ import (
 // release only by its own holder: another lease's release leaves it alone.
 func TestPtLeaseDirectReleaseOnlyOwn(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "q.lease")
-	mine := newPtLease(path, 0, false)
+	mine := NewPtLease(path, 0, false)
 	if r := mine.createDirect(mine.metadata()); r != 1 {
 		t.Fatalf("createDirect = %d, want 1", r)
 	}
-	mine.direct, mine.acquired = true, true
+	mine.direct, mine.Acquired = true, true
 
-	other := newPtLease(path, 0, false)
+	other := NewPtLease(path, 0, false)
 	if r := other.createDirect(other.metadata()); r != 0 {
 		t.Fatalf("second createDirect = %d, want 0 (exists)", r)
 	}
-	other.direct, other.acquired = true, true
-	other.release()
+	other.direct, other.Acquired = true, true
+	other.Release()
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("another lease's release removed the lease: %v", err)
 	}
 
-	mine.release()
+	mine.Release()
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("own release left the lease: %v", err)
 	}
-	if mine.acquired || mine.direct {
+	if mine.Acquired || mine.direct {
 		t.Fatal("release left the lease marked held")
 	}
 	ptLeaseNoLeftovers(t, filepath.Dir(path), "")
@@ -75,19 +75,19 @@ func TestPtLeaseDirectExpiredIsReclaimed(t *testing.T) {
 	if err := os.WriteFile(path, []byte(ptLeaseExpiredMeta), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l := newPtLease(path, 0, false)
-	if !l.acquire() {
+	l := NewPtLease(path, 0, false)
+	if !l.Acquire() {
 		t.Fatal("an expired direct lease was not reclaimed")
 	}
 	if !l.direct {
 		t.Fatal("the new lease is not direct")
 	}
 	raw, err := os.ReadFile(path)
-	if err != nil || !bytes.Contains(raw, []byte(`"nonce":"`+l.nonce+`"`)) {
+	if err != nil || !bytes.Contains(raw, []byte(`"nonce":"`+l.Nonce+`"`)) {
 		t.Fatalf("lease after reclaim = %q, %v; want the new holder's", raw, err)
 	}
 	ptLeaseNoLeftovers(t, filepath.Dir(path), "q.lease")
-	l.release()
+	l.Release()
 	ptLeaseNoLeftovers(t, filepath.Dir(path), "")
 }
 
@@ -102,11 +102,11 @@ func TestPtLeaseDirectStaleMalformedIsReclaimed(t *testing.T) {
 	if err := os.Chtimes(path, old, old); err != nil {
 		t.Fatal(err)
 	}
-	l := newPtLease(path, 0, false)
-	if !l.acquire() {
+	l := NewPtLease(path, 0, false)
+	if !l.Acquire() {
 		t.Fatal("a stale malformed direct lease was not reclaimed")
 	}
-	l.release()
+	l.Release()
 	ptLeaseNoLeftovers(t, filepath.Dir(path), "")
 }
 
@@ -114,12 +114,12 @@ func TestPtLeaseDirectStaleMalformedIsReclaimed(t *testing.T) {
 func TestPtLeaseDirectLiveIsHeld(t *testing.T) {
 	ptLeaseNoHardLinks(t)
 	path := filepath.Join(t.TempDir(), "q.lease")
-	holder := newPtLease(path, 0, false)
-	if !holder.acquire() || !holder.direct {
+	holder := NewPtLease(path, 0, false)
+	if !holder.Acquire() || !holder.direct {
 		t.Fatal("first direct acquire failed")
 	}
 	before, _ := os.ReadFile(path)
-	if newPtLease(path, 0, false).acquire() {
+	if NewPtLease(path, 0, false).Acquire() {
 		t.Fatal("a live direct lease was taken")
 	}
 	after, err := os.ReadFile(path)
@@ -139,7 +139,7 @@ func TestPtLeaseDirectRemoveIfNeverDeletesAnother(t *testing.T) {
 	if err := os.WriteFile(path, successor, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	l := newPtLease(path, 0, false)
+	l := NewPtLease(path, 0, false)
 	if l.removeDirectIf(func(string) bool { return false }) {
 		t.Fatal("a rejected file counted as reclaimed")
 	}

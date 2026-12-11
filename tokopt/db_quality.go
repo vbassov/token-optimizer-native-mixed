@@ -10,20 +10,22 @@ package main
 //
 // Python wraps the whole collection in `except Exception: return None`: an
 // OSError the port can name (stat, listing) becomes None here too; anything
-// the quality port cannot judge (ptQFail) still hands the build off.
+// the quality port cannot judge (pyx.PtQFail) still hands the build off.
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
 	dbRegister(dbUnit{ID: "quality", Keys: []string{"quality"}, Build: dbQualityBuild})
 }
 
-func dbQualityBuild(c *dbCtx) (jsonObj, error) {
-	return jsonObj{{"quality", dbQualityCollect(c)}}, nil
+func dbQualityBuild(c *dbCtx) (pyx.JsonObj, error) {
+	return pyx.JsonObj{{K: "quality", V: dbQualityCollect(c)}}, nil
 }
 
 // dbQualityCollect is _collect_quality_for_dashboard(): the result dict, or nil (None).

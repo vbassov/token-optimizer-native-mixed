@@ -3,6 +3,8 @@ package main
 import (
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // A bad or huge retention setting must not prune more than the default would:
@@ -11,7 +13,7 @@ func TestPtRetentionKnobsNeverPruneMore(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
 	old := ptQCheckpoint{path: `C:\x\s-a.md`, filename: "s-a.md", created: now.AddDate(-1, 0, 0), mtime: now.AddDate(-1, 0, 0)}
 	pruned := func(days string) int {
-		e := &ptQEnv{now: now, lookup: func(k string) (string, bool) {
+		e := &platform.Env{Now: now, Lookup: func(k string) (string, bool) {
 			if k == "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS" {
 				return days, true
 			}

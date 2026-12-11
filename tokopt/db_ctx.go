@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type dbCtx struct {
@@ -20,7 +23,7 @@ type dbCtx struct {
 	PluginRoot                   string // the installed plugin (version, assets); "" = unknown
 	TrendsDB, DashboardPath      string
 
-	Env      *ptQEnv
+	Env      *platform.Env
 	Now      func() time.Time
 	Loc      *time.Location // Python's "local" zone
 	Days     int            // history window; 0 until the build resolves it (dashboard-history.json)
@@ -36,7 +39,7 @@ type dbCtx struct {
 	building map[string]bool
 	depth    int // nesting of run(), for TOKEN_OPTIMIZER_DASHBOARD_TIMING
 	memo     map[string]any
-	db       *sqlDB
+	db       *platform.SqlDB
 }
 
 // savDays is the days _dashboard_savings_data passes down (30 in the dashboard build).
@@ -48,7 +51,7 @@ func (c *dbCtx) savDays() int64 {
 }
 
 type dbResult struct {
-	out jsonObj
+	out pyx.JsonObj
 	err error
 }
 
@@ -58,15 +61,15 @@ func dbNewCtx(now func() time.Time) (*dbCtx, error) {
 	if !ok {
 		return nil, errors.New("db_ctx: remote host or unresolvable claude dir")
 	}
-	home, ok := userHome()
+	home, ok := platform.UserHome()
 	if !ok {
 		return nil, errors.New("db_ctx: no home directory")
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return nil, errors.New("db_ctx: snapshot dir")
 	}
-	pluginData, ok := ptPluginDataDir()
+	pluginData, ok := platform.PtPluginDataDir()
 	if !ok {
 		return nil, errors.New("db_ctx: plugin data dir")
 	}
@@ -74,8 +77,8 @@ func dbNewCtx(now func() time.Time) (*dbCtx, error) {
 	// command run by hand) the plugin tree the binary lives in, as the other
 	// commands find it.
 	root := ""
-	if v := stripSpace(os.Getenv("CLAUDE_PLUGIN_ROOT")); v != "" {
-		if r, ok := ptPathOverride(v); ok {
+	if v := pyx.StripSpace(os.Getenv("CLAUDE_PLUGIN_ROOT")); v != "" {
+		if r, ok := platform.PtPathOverride(v); ok {
 			root = r
 		}
 	} else {
@@ -83,9 +86,9 @@ func dbNewCtx(now func() time.Time) (*dbCtx, error) {
 	}
 	return &dbCtx{
 		Home:          home,
-		ClaudeDir:     env.claudeDir,
+		ClaudeDir:     env.ClaudeDir,
 		SnapshotDir:   snap,
-		RuntimeDir:    env.claudeDir,
+		RuntimeDir:    env.ClaudeDir,
 		PluginData:    pluginData,
 		PluginRoot:    root,
 		TrendsDB:      filepath.Join(snap, "trends.db"),
@@ -106,12 +109,12 @@ func (c *dbCtx) registry() *dbRegistry {
 }
 
 // DB is trends.db, read-only, opened once per build. The build never creates it.
-func (c *dbCtx) DB() (*sqlDB, error) {
+func (c *dbCtx) DB() (*platform.SqlDB, error) {
 	if c.db != nil {
 		return c.db, nil
 	}
 	// _SQLITE_BUSY_TIMEOUT of the Python readers is 5 s.
-	db, ok := sqlConnectRO(c.TrendsDB, 5*time.Second)
+	db, ok := platform.SqlConnectRO(c.TrendsDB, 5*time.Second)
 	if !ok {
 		return nil, errors.New("trends.db is missing or unreadable")
 	}
@@ -120,7 +123,7 @@ func (c *dbCtx) DB() (*sqlDB, error) {
 }
 
 func (c *dbCtx) close() {
-	c.db.close()
+	c.db.Close()
 	c.db = nil
 }
 
@@ -134,7 +137,7 @@ func (c *dbCtx) Result(id string) (any, error) {
 	return dbCopy(r.out), nil
 }
 
-// run builds a unit once. A ptQFail (or any other panic) inside it becomes the
+// run builds a unit once. A pyx.PtQFail (or any other panic) inside it becomes the
 // unit's error: the caller then falls back to the Python build.
 func (c *dbCtx) run(id string) *dbResult {
 	if r, ok := c.results[id]; ok {
@@ -165,8 +168,8 @@ func (c *dbCtx) run(id string) *dbResult {
 		defer func() {
 			switch p := recover().(type) {
 			case nil:
-			case ptQUnsure:
-				r.err = fmt.Errorf("db_%s: %s", id, p.why)
+			case pyx.PtQUnsure:
+				r.err = fmt.Errorf("db_%s: %s", id, p.Why)
 			default:
 				r.err = fmt.Errorf("db_%s: panic: %v", id, p)
 			}
@@ -184,13 +187,13 @@ func (c *dbCtx) run(id string) *dbResult {
 	return r
 }
 
-func dbCheckOutput(u dbUnit, out jsonObj) error {
+func dbCheckOutput(u dbUnit, out pyx.JsonObj) error {
 	seen := map[string]bool{}
 	for _, kv := range out {
-		if !dbInList(u.Keys, kv.k) || seen[kv.k] {
-			return fmt.Errorf("db_%s: unexpected or repeated output %q", u.ID, kv.k)
+		if !dbInList(u.Keys, kv.K) || seen[kv.K] {
+			return fmt.Errorf("db_%s: unexpected or repeated output %q", u.ID, kv.K)
 		}
-		seen[kv.k] = true
+		seen[kv.K] = true
 	}
 	for _, k := range u.Keys {
 		if !seen[k] && !strings.HasPrefix(k, "savings.") {

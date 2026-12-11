@@ -9,6 +9,9 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // prrDeadlineExit ends the process when the hook's own 0.75 s deadline fires
@@ -19,11 +22,11 @@ var prrDeadlineExit = func() { os.Exit(0) }
 // TOKEN_OPTIMIZER_HOOK_BUDGET_MS override (a non-positive one means no deadline,
 // an unparseable one the default).
 func prrBudget() float64 {
-	ov := stripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
+	ov := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
 	if ov == "" {
 		return prrBudgetS
 	}
-	ms, ok := pyParseIntStr(ov)
+	ms, ok := platform.PyParseIntStr(ov)
 	if !ok {
 		return prrBudgetS
 	}
@@ -115,11 +118,11 @@ func runStore(j *prrJob, stdout io.Writer) {
 	// Python's order: the cursor first, then the reset (the rowid order of session_meta shows it).
 	cursorWritten := false
 	if j.cursor != "" {
-		if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", j.cursor); err == nil {
-			_ = db.commit()
+		if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", j.cursor); err == nil {
+			_ = db.Commit()
 			cursorWritten = true
 		} else {
-			_ = db.rollback()
+			_ = db.Rollback()
 		}
 	}
 	if j.reset != nil && !j.reset.run(db, j.snap, j.sid) {
@@ -127,11 +130,11 @@ func runStore(j *prrJob, stdout io.Writer) {
 		// call, finds the boundary again (Python itself would have lost it).
 		if cursorWritten {
 			if prev, isStr := j.prevCursor.(string); j.hadCursor && isStr {
-				_, _ = db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", prev)
+				_, _ = db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", prev)
 			} else if !j.hadCursor {
-				_, _ = db.exec("DELETE FROM session_meta WHERE key = ?", "compact_scan_cursor")
+				_, _ = db.Exec("DELETE FROM session_meta WHERE key = ?", "compact_scan_cursor")
 			}
-			_ = db.commit()
+			_ = db.Commit()
 		}
 		j.handBack = true
 		return
@@ -171,7 +174,7 @@ func runStore(j *prrJob, stdout io.Writer) {
 		case prrCacheAfter:
 			j.entry.contentHash = j.cacheHash
 			prrUpsertCached(s, db, j.filePath, j.cacheText, j.cacheHash)
-			row, err := db.queryRow("SELECT content_hash FROM cached_content WHERE file_path = ?", j.filePath)
+			row, err := db.QueryRow("SELECT content_hash FROM cached_content WHERE file_path = ?", j.filePath)
 			if err != nil || row == nil || row[0] != any(j.cacheHash) {
 				j.entry.contentHash = nil
 				prrDeleteCached(db, j.filePath)
@@ -217,67 +220,67 @@ func runStore(j *prrJob, stdout io.Writer) {
 }
 
 // prrUpsertCached is SessionStore.upsert_cached_content.
-func prrUpsertCached(s *ptStore, db *sqlDB, path, content, hash string) {
+func prrUpsertCached(s *ptStore, db *platform.SqlDB, path, content, hash string) {
 	if s.overSizeCap() {
 		return
 	}
-	if _, err := db.exec(`INSERT INTO cached_content (file_path, content, content_hash, cached_at)
+	if _, err := db.Exec(`INSERT INTO cached_content (file_path, content, content_hash, cached_at)
                VALUES (?, ?, ?, ?)
                ON CONFLICT(file_path) DO UPDATE SET
                  content=excluded.content,
                  content_hash=excluded.content_hash,
                  cached_at=excluded.cached_at
-            `, path, content, hash, ptNow()); err != nil {
-		_ = db.rollback()
+            `, path, content, hash, platform.PtNow()); err != nil {
+		_ = db.Rollback()
 		return
 	}
-	_ = db.commit()
+	_ = db.Commit()
 }
 
 // prrDeleteCached is SessionStore.delete_cached_content.
-func prrDeleteCached(db *sqlDB, path string) {
-	if _, err := db.exec("DELETE FROM cached_content WHERE file_path = ?", path); err != nil {
-		_ = db.rollback()
+func prrDeleteCached(db *platform.SqlDB, path string) {
+	if _, err := db.Exec("DELETE FROM cached_content WHERE file_path = ?", path); err != nil {
+		_ = db.Rollback()
 		return
 	}
-	_ = db.commit()
+	_ = db.Commit()
 }
 
 // prrUpsertEntry is SessionStore.upsert_file_entry(path, entry,
 // expected_reset_epoch=epoch): one IMMEDIATE transaction that drops the write
 // when a reset landed since the epoch was read.
-func prrUpsertEntry(db *sqlDB, path string, e *prrEntry, epoch int64) {
-	if err := db.begin("BEGIN IMMEDIATE"); err != nil {
-		_ = db.rollback()
+func prrUpsertEntry(db *platform.SqlDB, path string, e *prrEntry, epoch int64) {
+	if err := db.Begin("BEGIN IMMEDIATE"); err != nil {
+		_ = db.Rollback()
 		return
 	}
-	cur, err := db.queryRow("SELECT value FROM session_meta WHERE key = 'reset_epoch'")
+	cur, err := db.QueryRow("SELECT value FROM session_meta WHERE key = 'reset_epoch'")
 	if err != nil {
-		_ = db.rollback()
+		_ = db.Rollback()
 		return
 	}
 	var current int64
 	if cur != nil && cur[0] != nil {
-		n, ok := sqlColInt(cur[0])
+		n, ok := platform.SqlColInt(cur[0])
 		if s, isStr := cur[0].(string); isStr {
-			n, ok = pyParseIntStr(s)
+			n, ok = platform.PyParseIntStr(s)
 		}
 		if !ok {
-			_ = db.rollback()
+			_ = db.Rollback()
 			return
 		}
 		current = n
 	}
 	if current != epoch {
-		_ = db.rollback()
+		_ = db.Rollback()
 		return
 	}
-	if _, err := db.exec(ptFileReadsUpsertSQL, path, e.mtimeNS, e.sizeBytes, rangesJSON(e), e.tokensEst, e.readCount,
+	if _, err := db.Exec(ptFileReadsUpsertSQL, path, e.mtimeNS, e.sizeBytes, rangesJSON(e), e.tokensEst, e.readCount,
 		e.contentHash, e.lastAccess, e.fingerprint, e.replType, e.repeat, e.structReason, e.structConf, e.lastToolUseID, e.deltaDebit); err != nil {
-		_ = db.rollback()
+		_ = db.Rollback()
 		return
 	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
+	if err := db.Commit(); err != nil {
+		_ = db.Rollback()
 	}
 }

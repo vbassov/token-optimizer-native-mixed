@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // colTailDT is a parsed fromisoformat result: the wall time read as UTC
@@ -128,7 +130,7 @@ func colISOParse(s, why string) (colTailDT, bool) {
 // colTailStr is str(v) for the scalar values a JSON transcript holds;
 // containers hand off (their repr is not reproduced here).
 func colTailStr(v any, why string) string {
-	s, ok := pyStrScalar(v)
+	s, ok := pyx.StrScalar(v)
 	if !ok {
 		colFail(why)
 	}
@@ -140,7 +142,7 @@ func colTailStr(v any, why string) string {
 func colTailLocalWall(utcUS int64) int64 {
 	sec := colFloorDiv(utcUS, 1_000_000)
 	frac := utcUS - sec*1_000_000
-	lw, ok := colCtdLocal(sec) // TZ included (colTZWall)
+	lw, ok := colCtdLocal(sec) // TZ included (platform.ColTZWall)
 	if !ok {
 		colFail("tail_localtime_range") // OSError / OverflowError in Python
 	}
@@ -256,41 +258,41 @@ func colTailDumpCompact(b *strings.Builder, v any) {
 			colTailDumpCompact(b, el)
 		}
 		b.WriteByte(']')
-	case jsonObj:
+	case pyx.JsonObj:
 		b.WriteByte('{')
 		for i, kv := range x {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			jsonDumpStr(b, kv.k, true)
+			pyx.JsonDumpStr(b, kv.K, true)
 			b.WriteByte(':')
-			colTailDumpCompact(b, kv.v)
+			colTailDumpCompact(b, kv.V)
 		}
 		b.WriteByte('}')
 	default:
-		jsonDumpTo(b, v, true, false)
+		pyx.JsonDumpTo(b, v, true, false)
 	}
 }
 
 // colTailObjSet is d[k] = v on an insertion-ordered dict.
-func colTailObjSet(o jsonObj, k string, v any) jsonObj {
+func colTailObjSet(o pyx.JsonObj, k string, v any) pyx.JsonObj {
 	for i := range o {
-		if o[i].k == k {
-			o[i].v = v
+		if o[i].K == k {
+			o[i].V = v
 			return o
 		}
 	}
-	return append(o, jsonKV{k, v})
+	return append(o, pyx.JsonKV{K: k, V: v})
 }
 
 // colTailIntEnv is measure._int_env(key, default).
 func colTailIntEnv(e *colEnv, key string, def int64) int64 {
 	raw, _ := e.getenv(key)
-	raw = stripSpace(raw)
+	raw = pyx.StripSpace(raw)
 	if raw == "" {
 		return def
 	}
-	n, valid, sure := pyIntStr(raw)
+	n, valid, sure := pyx.IntStr(raw)
 	if !sure {
 		colFail("tail_env_int")
 	}

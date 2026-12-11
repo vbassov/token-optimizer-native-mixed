@@ -41,7 +41,7 @@ func TestDrainForReadPublishesQueuedEventsWithinItsBudget(t *testing.T) {
 	if took := time.Since(start); took > 500*time.Millisecond {
 		t.Errorf("drainForRead took %v with an event it cannot apply", took)
 	}
-	row, err := db.queryRow("SELECT summary FROM context_intel_events WHERE tool_use_id = 't1'")
+	row, err := db.QueryRow("SELECT summary FROM context_intel_events WHERE tool_use_id = 't1'")
 	if err != nil || row == nil || row[0] != "read a synthetic file" {
 		t.Errorf("queued intel event not published: %v %v", row, err)
 	}

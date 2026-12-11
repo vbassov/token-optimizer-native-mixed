@@ -43,7 +43,7 @@ package main
 //
 // rdCustomProblem says which of these it was, for a clear error.
 //
-// A custom pattern is only accepted when reCompile's translation is exact (see
+// A custom pattern is only accepted when pyx.ReCompile's translation is exact (see
 // pyre.go). Lookarounds, backreferences, named groups and the
 // `keep` group are translated by pyre; possessive quantifiers and atomic
 // groups are Python 3.11+ syntax pyre either translates exactly or refuses.
@@ -62,6 +62,9 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
 )
@@ -168,8 +171,8 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	if why == rdWhyCustomFailed {
 		// path is the setting as written here. state.source is only the
 		// environment variable, not a value read from settings.json.
-		st = &rdCustomState{dir: dir, source: stripSpace(os.Getenv(rdCustomEnv))}
-		return st.fail(rdCustomEnv + " must be an absolute path (after ~ and env expansion), got " + pyReprStr(path))
+		st = &rdCustomState{dir: dir, source: pyx.StripSpace(os.Getenv(rdCustomEnv))}
+		return st.fail(rdCustomEnv + " must be an absolute path (after ~ and env expansion), got " + pyx.ReprStr(path))
 	}
 	if why != "" {
 		return nil, why
@@ -202,15 +205,15 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	if !utf8.Valid(body) {
 		return st.fail("could not parse file (UnicodeDecodeError)")
 	}
-	data, err := jsonLoads(string(body))
+	data, err := pyx.JsonLoads(string(body))
 	if err != nil {
-		if errors.Is(err, errPyJSONUnsure) {
+		if errors.Is(err, pyx.ErrPyJSONUnsure) {
 			return nil, rdWhyCustom
 		}
 		return st.fail("could not parse file (JSONDecodeError)")
 	}
-	top, _ := data.(jsonObj)
-	pv, _ := jsonObjGet(top, "patterns")
+	top, _ := data.(pyx.JsonObj)
+	pv, _ := pyx.JsonObjGet(top, "patterns")
 	entries, ok := pv.([]any)
 	if !ok {
 		return st.fail(`top level must be an object with a "patterns" list`)
@@ -274,19 +277,19 @@ func rdCustomLoad() (st *rdCustomState, why string) {
 	return st, ""
 }
 
-// rdClaudeHome is claudeHome for redaction, which fails closed: a
-// CLAUDE_CONFIG_DIR that is set but not usable (where claudeHome falls back
+// rdClaudeHome is platform.ClaudeHome for redaction, which fails closed: a
+// CLAUDE_CONFIG_DIR that is set but not usable (where platform.ClaudeHome falls back
 // to ~/.claude) leaves the custom patterns unknown (rdWhyHome), and so does a
 // missing profile folder (rdWhyStatus).
 func rdClaudeHome() (home, why string) {
-	cfg, err := claudeConfigDir()
+	cfg, err := platform.ClaudeConfigDir()
 	if err != nil {
 		return "", rdWhyHome
 	}
 	if cfg != "" {
 		return cfg, ""
 	}
-	h, ok := userHome()
+	h, ok := platform.UserHome()
 	if !ok {
 		return "", rdWhyStatus
 	}
@@ -299,7 +302,7 @@ func rdClaudeHome() (home, why string) {
 // not follow.
 func rdCustomPath(home string) (path string, explicit bool, why string) {
 	def := filepath.Join(home, "token-optimizer", rdPatternsFile)
-	raw := stripSpace(os.Getenv(rdCustomEnv))
+	raw := pyx.StripSpace(os.Getenv(rdCustomEnv))
 	if raw == "" {
 		v, sure := rdSettingsEnv(home, rdCustomEnv)
 		if !sure {
@@ -311,7 +314,7 @@ func rdCustomPath(home string) (path string, explicit bool, why string) {
 		return def, false, ""
 	}
 	if len(raw) >= 2 && raw[0] == raw[len(raw)-1] && (raw[0] == '"' || raw[0] == '\'') {
-		raw = stripSpace(raw[1 : len(raw)-1])
+		raw = pyx.StripSpace(raw[1 : len(raw)-1])
 	}
 	if raw == "" {
 		return def, false, ""
@@ -360,28 +363,28 @@ func rdSettingsEnv(home, name string) (val string, sure bool) {
 	if !utf8.Valid(data) {
 		return "", true // UnicodeDecodeError, swallowed
 	}
-	v, err := jsonLoads(string(data))
+	v, err := pyx.JsonLoads(string(data))
 	if err != nil {
-		return "", !errors.Is(err, errPyJSONUnsure)
+		return "", !errors.Is(err, pyx.ErrPyJSONUnsure)
 	}
-	obj, ok := v.(jsonObj)
+	obj, ok := v.(pyx.JsonObj)
 	if !ok {
 		return "", true
 	}
-	ev, _ := jsonObjGet(obj, "env")
-	env, ok := ev.(jsonObj)
+	ev, _ := pyx.JsonObjGet(obj, "env")
+	env, ok := ev.(pyx.JsonObj)
 	if !ok {
 		return "", true
 	}
-	nv, present := jsonObjGet(env, name)
-	if !present || !pyTruthyAny(nv) {
+	nv, present := pyx.JsonObjGet(env, name)
+	if !present || !pyx.TruthyAny(nv) {
 		return "", true
 	}
 	s, isStr := nv.(string)
 	if !isStr {
 		return "", false // str(value): not followed
 	}
-	return stripSpace(s), true
+	return pyx.StripSpace(s), true
 }
 
 // rdEntry is the outcome of _compile_custom_entry up to the duplicate check.
@@ -402,11 +405,11 @@ func rdCompileEntry(entry any) rdEntry {
 	switch e := entry.(type) {
 	case string:
 		regex = e
-	case jsonObj:
-		regex, _ = jsonObjGet(e, "regex")
-		lv, _ := jsonObjGet(e, "label")
+	case pyx.JsonObj:
+		regex, _ = pyx.JsonObjGet(e, "regex")
+		lv, _ := pyx.JsonObjGet(e, "label")
 		label = rdCleanLabel(lv)
-		if iv, present := jsonObjGet(e, "ignore_case"); present {
+		if iv, present := pyx.JsonObjGet(e, "ignore_case"); present {
 			b, isBool := iv.(bool)
 			if !isBool {
 				return rej("ignore_case must be true or false")
@@ -417,7 +420,7 @@ func rdCompileEntry(entry any) rdEntry {
 		return rej(`must be a string or an object with a "regex" key`)
 	}
 	src, isStr := regex.(string)
-	if !isStr || stripSpace(src) == "" {
+	if !isStr || pyx.StripSpace(src) == "" {
 		return rej("regex is missing or empty")
 	}
 	if utf8.RuneCountInString(src) > rdCustomMaxRegex {
@@ -427,7 +430,7 @@ func rdCompileEntry(entry any) rdEntry {
 	if err != nil {
 		// For a non-ASCII source pyre's error does not prove Python's compile
 		// fails too (a Unicode group name): never drop the pattern on it.
-		if msg, invalid := rdPyreInvalid(err); invalid && ptQASCII(src) {
+		if msg, invalid := rdPyreInvalid(err); invalid && pyx.PtQASCII(src) {
 			return rej("invalid regex (" + msg + ")")
 		}
 		// pyre refuses a construct Python may accept. Whatever Python's
@@ -438,7 +441,7 @@ func rdCompileEntry(entry any) rdEntry {
 		}
 		return rdEntry{unsure: true}
 	}
-	m, err := pyreSearchFrom(re, []rune{}, 0, false)
+	m, err := pyx.PyreSearchFrom(re, []rune{}, 0, false)
 	if err != nil {
 		return rdEntry{unsure: true}
 	}
@@ -494,10 +497,10 @@ var rdPyreInvalidMsgs = []string{
 // rdPyreInvalid reports whether err (from rdCompileCustom) means re.compile
 // raises re.error, with pyre's message (Python's adds " at position N").
 func rdPyreInvalid(err error) (string, bool) {
-	if !errors.Is(err, errPyreUnsupported) {
+	if !errors.Is(err, pyx.ErrPyreUnsupported) {
 		return "", false
 	}
-	msg := strings.TrimPrefix(err.Error(), errPyreUnsupported.Error()+": ")
+	msg := strings.TrimPrefix(err.Error(), pyx.ErrPyreUnsupported.Error()+": ")
 	for _, p := range rdPyreInvalidMsgs {
 		if strings.HasPrefix(msg, p) {
 			return msg, true
@@ -511,9 +514,9 @@ func rdPyreInvalid(err error) (string, bool) {
 func rdCompileCustom(regex string, ic bool) (*regexp2.Regexp, int, error) {
 	fl := 0
 	if ic {
-		fl = reI
+		fl = pyx.ReI
 	}
-	src, p, err := pyreTranslate(regex, fl)
+	src, p, err := pyx.PyreTranslate(regex, fl)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -521,11 +524,11 @@ func rdCompileCustom(regex string, ic bool) (*regexp2.Regexp, int, error) {
 	if err != nil {
 		return nil, 0, fmt.Errorf("pyre: regexp2 rejected the translation of %q: %w", regex, err)
 	}
-	if err := pyreCheckGroups(re, p); err != nil {
+	if err := pyx.PyreCheckGroups(re, p); err != nil {
 		return nil, 0, err
 	}
 	re.MatchTimeout = rdMatchTimeout // as the built-ins (redact.go)
-	return re, rdPyUnicodeFlag | p.flags&(reI|reM|reS|reX), nil
+	return re, rdPyUnicodeFlag | p.Flags&(pyx.ReI|pyx.ReM|pyx.ReS|pyx.ReX), nil
 }
 
 // rdCleanLabel is _clean_label.
@@ -541,8 +544,8 @@ func rdCleanLabel(v any) string {
 		}
 		b.WriteRune(r)
 	}
-	label := stripSpace(b.String())
-	label = stripSpace(runeHead(strings.Join(splitSpace(label), " "), rdCustomMaxLabel))
+	label := pyx.StripSpace(b.String())
+	label = pyx.StripSpace(pyx.RuneHead(strings.Join(pyx.SplitSpace(label), " "), rdCustomMaxLabel))
 	if label == "" {
 		return rdCustomDefaultLabel
 	}
@@ -554,7 +557,7 @@ func rdCleanLabel(v any) string {
 // evaluated safely", but here that is an internal error, not Python's).
 func rdBroadness(re *regexp2.Regexp) (string, bool) {
 	sample := []rune(rdBenignSample)
-	ms, err := pyreFindAllRunes(re, sample)
+	ms, err := pyx.PyreFindAllRunes(re, sample)
 	if err != nil {
 		return "", false
 	}
@@ -947,7 +950,7 @@ func rdPopWarning() string {
 // file is told to the user once, and then the notice is the hook's only output.
 func rdHandOffNotice(out io.Writer) {
 	if msg := rdPopWarning(); msg != "" {
-		_, _ = io.WriteString(out, jsonDumps(jsonObj{{"systemMessage", msg}}, true, false)+"\n")
+		_, _ = io.WriteString(out, pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: msg}}, true, false)+"\n")
 	}
 }
 
@@ -998,5 +1001,5 @@ func rdPersistStatus(st *rdCustomState, now time.Time) {
 	if err := os.MkdirAll(st.dir, 0o777); err != nil {
 		return
 	}
-	_ = writeStringAtomic(filepath.Join(st.dir, rdStatusFile), body, 0o666)
+	_ = platform.WriteStringAtomic(filepath.Join(st.dir, rdStatusFile), body, 0o666)
 }

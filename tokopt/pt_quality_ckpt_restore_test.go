@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // A parser checkpoint of an older or damaged shape used to skip the quality
@@ -28,38 +31,38 @@ func TestQualityCheckpointRestoreFallsBack(t *testing.T) {
 		t.Fatal("values of a fresh checkpoint refused")
 	}
 
-	damaged := func(edit func(jsonObj) jsonObj) jsonObj {
-		v, err := jsonLoads(jsonDumps(good, false, false))
+	damaged := func(edit func(pyx.JsonObj) pyx.JsonObj) pyx.JsonObj {
+		v, err := pyx.JsonLoads(pyx.JsonDumps(good, false, false))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return edit(v.(jsonObj))
+		return edit(v.(pyx.JsonObj))
 	}
-	recEdit := func(k string, nv any) func(jsonObj) jsonObj {
-		return func(c jsonObj) jsonObj {
-			r, _ := jsonObjGet(c, "rec")
-			return jsonObjSet(c, "rec", jsonObjSet(r.(jsonObj), k, nv))
+	recEdit := func(k string, nv any) func(pyx.JsonObj) pyx.JsonObj {
+		return func(c pyx.JsonObj) pyx.JsonObj {
+			r, _ := pyx.JsonObjGet(c, "rec")
+			return jsonObjSet(c, "rec", jsonObjSet(r.(pyx.JsonObj), k, nv))
 		}
 	}
-	for name, cp := range map[string]jsonObj{
-		"completed is a dict": damaged(recEdit("completed", jsonObj{})),
+	for name, cp := range map[string]pyx.JsonObj{
+		"completed is a dict": damaged(recEdit("completed", pyx.JsonObj{})),
 		"sig is a number":     damaged(recEdit("recent_sigs", []any{int64(3)})),
 		"bad hookseen item":   damaged(recEdit("hookseen", []any{[]any{"x"}})),
-		"offset is text":      damaged(func(c jsonObj) jsonObj { return jsonObjSet(c, "offset", "12") }),
+		"offset is text":      damaged(func(c pyx.JsonObj) pyx.JsonObj { return jsonObjSet(c, "offset", "12") }),
 	} {
 		var ok bool
-		if err := catchSkip(func() { _, _, ok = tr.restore(cp) }); err != nil || ok {
+		if err := platform.CatchSkip(func() { _, _, ok = tr.restore(cp) }); err != nil || ok {
 			t.Errorf("%s: restore = %v, skip %v; want a plain false", name, ok, err)
 		}
 	}
-	noIdx := damaged(func(c jsonObj) jsonObj { return jsonObjSet(c, "idx", "two") })
+	noIdx := damaged(func(c pyx.JsonObj) pyx.JsonObj { return jsonObjSet(c, "idx", "two") })
 	if _, ok := ptQCkValuesOf(noIdx); ok {
 		t.Error("values with a non-int idx accepted")
 	}
 
 	dir := t.TempDir()
-	e := &ptQEnv{lookup: func(string) (string, bool) { return "", false }, claudeDir: dir,
-		cacheDir: filepath.Join(dir, "token-optimizer"), now: time.Now()}
+	e := &platform.Env{Lookup: func(string) (string, bool) { return "", false }, ClaudeDir: dir,
+		CacheDir: filepath.Join(dir, "token-optimizer"), Now: time.Now()}
 	full, _, ok1 := parseJSONLForQuality(e, path, nil)
 	fallback, _, ok2 := parseJSONLForQuality(e, path, noIdx)
 	if !ok1 || !ok2 || full == nil || fallback == nil {

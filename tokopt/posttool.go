@@ -32,7 +32,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -55,7 +57,7 @@ const (
 var postToolHandlerNames = []string{"Bash", "PowerShell", "Read", "Glob", "Grep", "Agent", "Edit", "Write", "mcp__"}
 
 // Session ids that are one plain file-name part on every platform.
-var safeSessionID = lazyRe(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$`)
+var safeSessionID = pyx.LazyRe(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$`)
 
 func postToolEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == postToolRunnerRel && len(scriptArgs) == 0
@@ -63,7 +65,7 @@ func postToolEligible(scriptRel string, scriptArgs []string) bool {
 
 // runPostTool is the hook for hooks/posttooluse_runner.py.
 func runPostTool(plan hookPlan) int {
-	stdin := hookStdin()
+	stdin := platform.HookStdin()
 	if stdin == nil {
 		return 0
 	}
@@ -75,12 +77,12 @@ func runPostTool(plan hookPlan) int {
 	now := time.Now()
 	switch {
 	case !in.eof:
-		ptRecordHandOff("stdin", now) // too large, or no EOF in time
+		platform.PtRecordHandOff("stdin", now) // too large, or no EOF in time
 	case ptNative(in.buf, now):
 		hookTrace("posttool-native")
 		return 0
 	default:
-		ptRecordHandOff(ptHandOffReason("plan"), now)
+		platform.PtRecordHandOff(platform.PtHandOffReason("plan"), now)
 	}
 	rdHandOffNotice(ptTextStdout(os.Stdout))
 	return 0
@@ -120,7 +122,7 @@ func readHookInput(f *os.File, capBytes int, silence, total time.Duration) *hook
 		select {
 		case c, ok := <-ch:
 			if !ok {
-				in.eof = stdinEOF(readErr) // read after close: no race
+				in.eof = platform.StdinEOF(readErr) // read after close: no race
 				return in
 			}
 			in.buf = append(in.buf, c...)
@@ -144,7 +146,7 @@ func postToolNoOp(data []byte, now time.Time) bool {
 	if os.Getenv("TOKEN_OPTIMIZER_COVERAGE_FUNNEL") != "" {
 		return false
 	}
-	in, ok := parseHookPayload(data)
+	in, ok := platform.ParseHookPayload(data)
 	if !ok {
 		return false
 	}
@@ -200,26 +202,6 @@ func postToolFailureNoOp(in map[string]json.RawMessage) bool {
 	return ok
 }
 
-// parseHookPayload is hook_io.read_stdin_hook_input's parse, for payloads
-// this port reads exactly as json.loads would: ok=false otherwise (and for a
-// non-object, where Python warns on stderr).
-func parseHookPayload(data []byte) (map[string]json.RawMessage, bool) {
-	if len(data) == 0 {
-		return map[string]json.RawMessage{}, true // `if not data: return {}`
-	}
-	if !utf8.Valid(data) {
-		return nil, false
-	}
-	if t := bytes.TrimLeft(data, " \t\r\n"); len(t) == 0 || t[0] != '{' {
-		return nil, false
-	}
-	var m map[string]json.RawMessage
-	if json.Unmarshal(data, &m) != nil || m == nil {
-		return nil, false
-	}
-	return m, true
-}
-
 func decodeJSONValue(raw json.RawMessage) (any, bool) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -256,7 +238,7 @@ func pyStrOr(m map[string]json.RawMessage, key string) (string, bool) {
 	if s, isStr := v.(string); isStr {
 		return s, true
 	}
-	if !pyTruthy(v) {
+	if !pyx.PyTruthy(v) {
 		return "", true
 	}
 	return "", false
@@ -271,15 +253,15 @@ func qualityTickIdle(sessionID string, now time.Time) bool {
 	if !safeSessionID().MatchString(sessionID) {
 		return false
 	}
-	dir := stripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR"))
+	dir := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR"))
 	if dir == "" {
-		dir = stripSpace(os.Getenv("CLAUDE_PLUGIN_DATA"))
+		dir = pyx.StripSpace(os.Getenv("CLAUDE_PLUGIN_DATA"))
 	}
 	if dir == "" {
-		dir = stripSpace(os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"))
+		dir = pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"))
 	}
 	if dir == "" {
-		home, _ := userHome()
+		home, _ := platform.UserHome()
 		if home == "" {
 			return false
 		}

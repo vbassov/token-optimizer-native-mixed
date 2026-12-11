@@ -6,26 +6,28 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func TestNudgeAutoCompactIsNotUserAction(t *testing.T) {
-	row := func(meta jsonObj) jsonObj {
-		r := jsonObj{{"type", "system"}, {"subtype", "compact_boundary"}}
+	row := func(meta pyx.JsonObj) pyx.JsonObj {
+		r := pyx.JsonObj{{K: "type", V: "system"}, {K: "subtype", V: "compact_boundary"}}
 		if meta != nil {
-			r = append(r, jsonKV{"compactMetadata", meta})
+			r = append(r, pyx.JsonKV{K: "compactMetadata", V: meta})
 		}
 		return r
 	}
-	if !dbSvEstNudgeAutoCompact(row(jsonObj{{"trigger", "auto"}})) {
+	if !dbSvEstNudgeAutoCompact(row(pyx.JsonObj{{K: "trigger", V: "auto"}})) {
 		t.Error("auto trigger must count as automatic")
 	}
 	if !dbSvEstNudgeAutoCompact(row(nil)) {
 		t.Error("a boundary without a trigger must count as automatic")
 	}
-	if dbSvEstNudgeAutoCompact(row(jsonObj{{"trigger", "manual"}})) {
+	if dbSvEstNudgeAutoCompact(row(pyx.JsonObj{{K: "trigger", V: "manual"}})) {
 		t.Error("manual /compact is the user acting")
 	}
-	if dbSvEstNudgeAutoCompact(jsonObj{{"type", "user"}}) {
+	if dbSvEstNudgeAutoCompact(pyx.JsonObj{{K: "type", V: "user"}}) {
 		t.Error("a user row is no boundary")
 	}
 }
@@ -42,7 +44,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 	if err := os.WriteFile(transcript, []byte(lines), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Invalid UTF-8 (rows() refuses it with ptQUnsure): treated as unreadable, not a failure.
+	// Invalid UTF-8 (rows() refuses it with pyx.PtQUnsure): treated as unreadable, not a failure.
 	badBytes := filepath.Join(dir, "bad.jsonl")
 	bad := []byte(`{"type":"system","subtype":"compact_boundary","timestamp":"2026-12-01T10:00:00.000Z","compactMetadata":{"trigger":"auto"},"x":"` + "\xff\xfe" + `"}` + "\n")
 	if err := os.WriteFile(badBytes, bad, 0o600); err != nil {
@@ -52,13 +54,13 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.close()
+	defer conn.Close()
 	for _, q := range []string{
 		`CREATE TABLE nudge_events (id INTEGER PRIMARY KEY, session_uuid TEXT NOT NULL, kind TEXT NOT NULL, ts TEXT NOT NULL, context_tokens INTEGER, model TEXT, transcript_path TEXT, status TEXT NOT NULL DEFAULT "pending", action_ts TEXT, savings_event_id INTEGER)`,
 		`CREATE TABLE savings_events (id INTEGER PRIMARY KEY, event_type TEXT, tokens_saved INTEGER)`,
 		`INSERT INTO savings_events VALUES (1,'nudge_followed',100),(2,'nudge_followed',100),(3,'nudge_followed',100),(4,'nudge_followed',100),(5,'checkpoint_restore',100),(6,'nudge_followed',100)`,
 	} {
-		if _, err := conn.exec(q); err != nil {
+		if _, err := conn.Exec(q); err != nil {
 			t.Fatal(q, err)
 		}
 	}
@@ -71,7 +73,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 		{int64(4), missing, "2026-12-01T10:00:00.000Z", int64(4)},    // unreadable: kept
 		{int64(6), badBytes, "2026-12-01T10:00:00.000Z", int64(6)},   // invalid UTF-8: kept
 	} {
-		if _, err := conn.exec(ins, a...); err != nil {
+		if _, err := conn.Exec(ins, a...); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +81,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 	n.revalidate(conn)
 	n.revalidate(conn) // second run changes nothing
 
-	left, err := conn.query("SELECT id FROM savings_events ORDER BY id")
+	left, err := conn.Query("SELECT id FROM savings_events ORDER BY id")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +92,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 	if want := []int64{2, 3, 4, 5, 6}; len(ids) != len(want) || ids[0] != 2 || ids[1] != 3 || ids[2] != 4 || ids[3] != 5 || ids[4] != 6 {
 		t.Fatalf("savings_events ids = %v, want %v", ids, want)
 	}
-	rows, err := conn.query("SELECT id,status,savings_event_id,rule FROM nudge_events ORDER BY id")
+	rows, err := conn.Query("SELECT id,status,savings_event_id,rule FROM nudge_events ORDER BY id")
 	if err != nil {
 		t.Fatal(err)
 	}

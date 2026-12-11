@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dmV5Keepwarm is the one registry entry ssV5Features leaves out: it cannot be
@@ -33,8 +35,8 @@ func dmV5Interpret(v any, tv string) (bool, bool) {
 	if tv != "" {
 		switch x := v.(type) {
 		case string:
-			return strings.ToLower(stripSpace(x)) == tv, true
-		case []any, jsonObj:
+			return strings.ToLower(pyx.StripSpace(x)) == tv, true
+		case []any, pyx.JsonObj:
 			return false, true
 		}
 	}
@@ -62,10 +64,10 @@ func runV5(args []string) (code int) {
 		return dmExitHandoff
 	}
 	// The root decides which program the printed command lines name (mcCmdText).
-	c := &ssCtx{env: e, home: e.claudeDir, plan: hookPlan{root: exFindPluginRoot()}}
+	c := &ssCtx{env: e, home: e.ClaudeDir, plan: hookPlan{root: exFindPluginRoot()}}
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
+			if _, is := r.(pyx.PtQUnsure); !is {
 				panic(r)
 			}
 			code = dmExitHandoff
@@ -110,8 +112,8 @@ func dmV5PrintStatus(c *ssCtx, asJSON bool) {
 	c.Print("\n  Token Optimizer v5: Active Compression Features")
 	c.Print("  " + strings.Repeat("=", 60))
 	for _, kv := range status {
-		info := kv.v.(jsonObj)
-		get := func(k string) any { v, _ := jsonObjGet(info, k); return v }
+		info := kv.V.(pyx.JsonObj)
+		get := func(k string) any { v, _ := pyx.JsonObjGet(info, k); return v }
 		mark, rec, src := "[off]", " ", ""
 		if get("enabled") == true {
 			mark = "[ON] "
@@ -216,7 +218,7 @@ func dmV5Toggle(c *ssCtx, args []string) int {
 	}
 	if feat == nil { // keepwarm is paused: it cannot be set
 		if asJSON {
-			c.Print(jsonDumps(jsonObj{{"ok", false}}, true, false))
+			c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "ok", V: false}}, true, false))
 		} else {
 			c.Print("[Error] Failed to update " + name)
 		}
@@ -225,11 +227,11 @@ func dmV5Toggle(c *ssCtx, args []string) int {
 	enabled := sub == "enable"
 	c.writeConfigFlag(feat.configKey, enabled)
 	if asJSON {
-		features := jsonObj{}
+		features := pyx.JsonObj{}
 		for _, f := range ssV5Features {
-			features = append(features, jsonKV{f.name, jsonObj{{"enabled", dmV5Enabled(c, f)}}})
+			features = append(features, pyx.JsonKV{K: f.name, V: pyx.JsonObj{{K: "enabled", V: dmV5Enabled(c, f)}}})
 		}
-		c.Print(jsonDumps(jsonObj{{"ok", true}, {"v5_features", features}}, true, false))
+		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "ok", V: true}, {K: "v5_features", V: features}}, true, false))
 		return 0
 	}
 	state := "DISABLED"

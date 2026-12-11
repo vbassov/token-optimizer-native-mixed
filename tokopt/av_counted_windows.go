@@ -9,6 +9,9 @@ package main
 import (
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func runCountedTotal(args []string) int {
@@ -21,10 +24,10 @@ func runCountedTotal(args []string) int {
 			}
 			asJSON = true
 		}
-		db, ok := sqlConnectRO(x.db.TrendsDB, 100*time.Millisecond)
-		overall, changes := jsonObj{}, []any{}
+		db, ok := platform.SqlConnectRO(x.db.TrendsDB, 100*time.Millisecond)
+		overall, changes := pyx.JsonObj{}, []any{}
 		if ok {
-			defer db.close()
+			defer db.Close()
 		}
 		data := dbSvCloseHeadlineOf(x.db, dbSvCloseTotal(db, ok), false)
 		if ok {
@@ -36,18 +39,18 @@ func runCountedTotal(args []string) int {
 			return 0
 		}
 		money := func(v any) string {
-			n, isNum := ptQNumOf(v)
+			n, isNum := pyx.PtQNumOf(v)
 			if !isNum {
-				ptQFail("counted_total_amount_type")
+				pyx.PtQFail("counted_total_amount_type")
 			}
-			return "$" + upsCommas(strconv.FormatFloat(n.float(), 'f', 2, 64))
+			return "$" + upsCommas(strconv.FormatFloat(n.Float(), 'f', 2, 64))
 		}
-		display, _ := dbSvStoryGet(data, "display").(jsonObj)
+		display, _ := dbSvStoryGet(data, "display").(pyx.JsonObj)
 		line, _ := dbSvStoryGet(display, "long").(string)
 		if line == "" {
 			since := "install"
 			if v := dbSvStoryGet(data, "since"); dbPricingSQLTruthy(v) {
-				since = ptQStr(v)
+				since = pyx.PtQStr(v)
 			}
 			line = money(dbSvStoryGet(data, "usd")) + " counted since " + since
 		}
@@ -59,20 +62,20 @@ func runCountedTotal(args []string) int {
 			x.c.Print("Last 30 days (moves as days roll off): " + money(v))
 		}
 		for _, change := range changes {
-			c, isObj := change.(jsonObj)
+			c, isObj := change.(pyx.JsonObj)
 			if !isObj {
 				continue
 			}
-			delta, isNum := ptQNumOf(dbSvStoryGet(c, "delta_usd"))
+			delta, isNum := pyx.PtQNumOf(dbSvStoryGet(c, "delta_usd"))
 			if !isNum {
-				ptQFail("counted_total_delta_type")
+				pyx.PtQFail("counted_total_delta_type")
 			}
 			sign := "+"
-			if pyLT(delta, pyI(0)) {
+			if pyx.LT(delta, pyx.I(0)) {
 				sign = "-"
 			}
-			x.c.Print(ptQStr(dbSvStoryGet(c, "date")) + "  " + sign + money(pyAbsN(delta).value()) +
-				"  " + ptQStr(dbSvStoryGet(c, "reason")))
+			x.c.Print(pyx.PtQStr(dbSvStoryGet(c, "date")) + "  " + sign + money(pyx.AbsN(delta).Value()) +
+				"  " + pyx.PtQStr(dbSvStoryGet(c, "reason")))
 		}
 		return 0
 	})

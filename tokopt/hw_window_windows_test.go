@@ -1,14 +1,18 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 // The settings.json env block must not reach recommend's current window.
 func TestHwSettingsOnlyWindow(t *testing.T) {
-	settings := jsonObj{{"env", jsonObj{{avEnvWindow, "150000"}}}}
+	settings := pyx.JsonObj{{K: "env", V: pyx.JsonObj{{K: avEnvWindow, V: "150000"}}}}
 	if got := avSettingsOnlyWindow("claude-opus-5-5[1m]", settings); got != ptQCompactWindow1MDefault {
 		t.Errorf("env block read: %d", got)
 	}
-	settings = append(settings, jsonKV{"autoCompactWindow", "400000"})
+	settings = append(settings, pyx.JsonKV{K: "autoCompactWindow", V: "400000"})
 	if got := avSettingsOnlyWindow("claude-opus-5-5[1m]", settings); got != 400000 {
 		t.Errorf("top-level window: %d", got)
 	}

@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func runDrift(args []string) int { return avRun(args, ucDrift) }
@@ -33,37 +36,37 @@ func ucDrift(x *avCtx, args []string) int {
 		}
 		st, err := os.Stat(filepath.Join(dir, e.Name()))
 		if err != nil {
-			ptQFail("snapshot stat")
+			pyx.PtQFail("snapshot stat")
 		}
 		snaps = append(snaps, snap{filepath.Join(dir, e.Name()), st.ModTime()})
 	}
 	if len(snaps) == 0 {
 		if asJSON {
-			c.Print(jsonDumps(jsonObj{{"error", "No snapshots found. Run 'quick' first to create a baseline."}}, true, false))
+			c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "error", V: "No snapshots found. Run 'quick' first to create a baseline."}}, true, false))
 		} else {
 			c.Print(mcHint(c, "\n  No snapshots found. Run 'python3 measure.py quick' first to create a baseline."))
 		}
 		return 0
 	}
 	sort.SliceStable(snaps, func(i, j int) bool { return snaps[i].mod.Before(snaps[j].mod) })
-	file := ptQReadJSON(snaps[len(snaps)-1].path, false)
-	if file.state == jsonFileBadUTF8 {
-		ptQFail("snapshot that does not decode")
+	file := platform.PtQReadJSON(snaps[len(snaps)-1].path, false)
+	if file.State == platform.JsonFileBadUTF8 {
+		pyx.PtQFail("snapshot that does not decode")
 	}
-	if file.state != jsonFileOK {
+	if file.State != platform.JsonFileOK {
 		c.Print("[Error] Could not read baseline snapshot.")
 		return 0
 	}
-	base, isObj := file.v.(jsonObj)
+	base, isObj := file.V.(pyx.JsonObj)
 	if !isObj {
-		ptQFail("snapshot that is not an object")
+		pyx.PtQFail("snapshot that is not an object")
 	}
 
 	comps := x.components()
 	totals := ssStructTotals(comps)
 	window, _ := detectContextWindow(c.env)
 	part := func(name, key string) int64 {
-		d, _ := ptQGet(comps, name, nil).(jsonObj)
+		d, _ := pyx.PtQGet(comps, name, nil).(pyx.JsonObj)
 		return avInt(d, key)
 	}
 	overhead := avInt(totals, "estimated_total")
@@ -71,7 +74,7 @@ func ucDrift(x *avCtx, args []string) int {
 	mcp, mcpTok := part("mcp_tools", "count"), part("mcp_tools", "tokens")
 	var claudeMD int64
 	for _, kv := range comps {
-		if d, _ := kv.v.(jsonObj); strings.HasPrefix(kv.k, "claude_md") && ptQTruthy(ptQGet(d, "exists", nil)) {
+		if d, _ := kv.V.(pyx.JsonObj); strings.HasPrefix(kv.K, "claude_md") && pyx.PtQTruthy(pyx.PtQGet(d, "exists", nil)) {
 			claudeMD += avInt(d, "tokens")
 		}
 	}
@@ -83,9 +86,9 @@ func ucDrift(x *avCtx, args []string) int {
 	if bOverhead > 0 {
 		pct = float64(delta) / float64(bOverhead) * 100
 	}
-	stamp, isStr := ptQGet(base, "timestamp", "").(string)
+	stamp, isStr := pyx.PtQGet(base, "timestamp", "").(string)
 	if !isStr {
-		ptQFail("snapshot timestamp that is not a string")
+		pyx.PtQFail("snapshot timestamp that is not a string")
 	}
 	peak := window / 2
 	peakDelta := max(0, peak-overhead) - max(0, peak-bOverhead)
@@ -93,18 +96,18 @@ func ucDrift(x *avCtx, args []string) int {
 	if asJSON {
 		var jsonPct any = int64(0) // round(0, 1) of the int stays an int
 		if bOverhead > 0 {
-			jsonPct = pyRoundN(pyFl(pct), 1).value()
+			jsonPct = pyx.RoundN(pyx.Fl(pct), 1).Value()
 		}
-		part := func(before, after, tokens int64) jsonObj {
-			return jsonObj{{"before", before}, {"after", after}, {"delta_tokens", tokens}}
+		part := func(before, after, tokens int64) pyx.JsonObj {
+			return pyx.JsonObj{{K: "before", V: before}, {K: "after", V: after}, {K: "delta_tokens", V: tokens}}
 		}
-		c.Print(jsonDumpsIndent(jsonObj{
-			{"baseline_date", stamp}, {"baseline_overhead", bOverhead}, {"current_overhead", overhead},
-			{"delta_tokens", delta}, {"delta_pct", jsonPct},
-			{"skills", part(bSkills, skills, skillTok-bSkillTok)},
-			{"claude_md", part(bMD, claudeMD, claudeMD-bMD)},
-			{"mcp", part(bMCP, mcp, mcpTok-bMCPTok)},
-			{"peak_zone_impact", peakDelta},
+		c.Print(jsonDumpsIndent(pyx.JsonObj{
+			{K: "baseline_date", V: stamp}, {K: "baseline_overhead", V: bOverhead}, {K: "current_overhead", V: overhead},
+			{K: "delta_tokens", V: delta}, {K: "delta_pct", V: jsonPct},
+			{K: "skills", V: part(bSkills, skills, skillTok-bSkillTok)},
+			{K: "claude_md", V: part(bMD, claudeMD, claudeMD-bMD)},
+			{K: "mcp", V: part(bMCP, mcp, mcpTok-bMCPTok)},
+			{K: "peak_zone_impact", V: peakDelta},
 		}, true))
 		return 0
 	}

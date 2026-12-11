@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssTestCtx is a SessionStart context whose Claude dir, snapshot dir (config,
@@ -15,10 +18,10 @@ func ssTestCtx(t *testing.T, root string) (*ssCtx, string) {
 	t.Helper()
 	_, claudeDir := snIsolate(t)
 	snap := filepath.Join(t.TempDir(), "snap")
-	c := &ssCtx{plan: hookPlan{root: root}, home: claudeDir, snap: snap, now: time.Now(), env: &ptQEnv{
-		claudeDir: claudeDir,
-		now:       time.Now(),
-		lookup: func(k string) (string, bool) {
+	c := &ssCtx{plan: hookPlan{root: root}, home: claudeDir, snap: snap, now: time.Now(), env: &platform.Env{
+		ClaudeDir: claudeDir,
+		Now:       time.Now(),
+		Lookup: func(k string) (string, bool) {
 			if k == "TOKEN_OPTIMIZER_SNAPSHOT_DIR" {
 				return snap, true
 			}
@@ -33,15 +36,15 @@ func ssTestCtx(t *testing.T, root string) (*ssCtx, string) {
 // user-prompt-submit` line is.
 func TestSsQualityCacheHookPresentVerbNeedsFrontDoor(t *testing.T) {
 	group := func(cmd string) []any {
-		return []any{jsonObj{{"hooks", []any{jsonObj{{"type", "command"}, {"command", cmd}}}}}}
+		return []any{pyx.JsonObj{{K: "hooks", V: []any{pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: cmd}}}}}}
 	}
 	for _, tc := range []struct {
 		cmd  string
 		want bool
 	}{
 		{"bash ~/.claude/hooks/user-prompt-submit.sh", false},
-		{`"C:/p/` + pluginExeRel + `" hook --root "C:/p" user-prompt-submit; exit 0`, true},
-		{`"C:/p/` + legacyExeRel + `" hook --root "C:/p" user-prompt-submit; exit 0`, true},
+		{`"C:/p/` + platform.PluginExeRel + `" hook --root "C:/p" user-prompt-submit; exit 0`, true},
+		{`"C:/p/` + platform.LegacyExeRel + `" hook --root "C:/p" user-prompt-submit; exit 0`, true},
 		{"tokopt.exe hook --root C:/p user-prompt-submit", true},
 		{"python3 hooks/userpromptsubmit_runner.py", true},
 		{"python3 measure.py quality-cache --quiet", true},

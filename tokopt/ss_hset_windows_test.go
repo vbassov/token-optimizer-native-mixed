@@ -6,24 +6,26 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // The script-install hook heal replaces a front-door verb line that names a
 // previous root, or the current root with the binary in its 6.0.x folder, and
 // leaves one that names the current root and folder alone.
 func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
-	const tmpl = `\"${CLAUDE_PLUGIN_ROOT}/` + pluginExeRel + `\" hook --root \"${CLAUDE_PLUGIN_ROOT}\" user-prompt-submit`
+	const tmpl = `\"${CLAUDE_PLUGIN_ROOT}/` + platform.PluginExeRel + `\" hook --root \"${CLAUDE_PLUGIN_ROOT}\" user-prompt-submit`
 	lineIn := func(root, exeRel string) string {
 		return `"` + root + `/` + exeRel + `" hook --root "` + root + `" user-prompt-submit`
 	}
-	line := func(root string) string { return lineIn(root, pluginExeRel) }
+	line := func(root string) string { return lineIn(root, platform.PluginExeRel) }
 	settingsWith := func(cmd string) string {
 		return `{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": ` +
 			jsonQuote(cmd) + `}]}]}}`
 	}
 
 	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
-	root := filepath.Join(c.env.claudeDir, "token-optimizer")
+	root := filepath.Join(c.env.ClaudeDir, "token-optimizer")
 	rootSlash := strings.ReplaceAll(root, `\`, "/")
 	snWrite(t, filepath.Join(root, "hooks", "hooks.json"),
 		`{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "`+tmpl+`"}]}]}}`)
@@ -51,12 +53,12 @@ func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
 	}
 
 	// the current root, the binary's 6.0.x folder: re-pointed
-	snWrite(t, settings, settingsWith(lineIn(rootSlash, legacyExeRel)))
+	snWrite(t, settings, settingsWith(lineIn(rootSlash, platform.LegacyExeRel)))
 	if res := ssHSetSetupAllHooks(c); res.failed || res.added != 1 {
 		t.Fatalf("former folder: got %+v, want one replacement", res)
 	}
 	got, _ = snRead(t, settings)
-	if strings.Contains(got, legacyBinDirRel) || !strings.Contains(got, jsonQuoteInner(line(rootSlash))) {
+	if strings.Contains(got, platform.LegacyBinDirRel) || !strings.Contains(got, jsonQuoteInner(line(rootSlash))) {
 		t.Fatalf("former folder not re-pointed:\n%s", got)
 	}
 }

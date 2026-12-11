@@ -8,6 +8,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type dbFHFeature struct {
@@ -57,31 +60,31 @@ var dbFHMessages = map[string]string{
 // the unavailable payload.
 type dbFHAbort struct{}
 
-func dbFHUnavailable() jsonObj {
-	return jsonObj{{"available", false}, {"features", []any{}}, {"warnings", int64(0)}}
+func dbFHUnavailable() pyx.JsonObj {
+	return pyx.JsonObj{{K: "available", V: false}, {K: "features", V: []any{}}, {K: "warnings", V: int64(0)}}
 }
 
 // dbSmallFeatureHealth is feature_health.collect(TRENDS_DB).
-func dbSmallFeatureHealth(c *dbCtx) (out jsonObj) {
-	if _, aborted := catchAs[dbFHAbort](func() { out = dbSmallFeatureHealthRaw(c) }); aborted {
+func dbSmallFeatureHealth(c *dbCtx) (out pyx.JsonObj) {
+	if _, aborted := platform.CatchAs[dbFHAbort](func() { out = dbSmallFeatureHealthRaw(c) }); aborted {
 		return dbFHUnavailable()
 	}
 	return out
 }
 
-func dbSmallFeatureHealthRaw(c *dbCtx) (out jsonObj) {
-	if !isFileFollow(c.TrendsDB) {
+func dbSmallFeatureHealthRaw(c *dbCtx) (out pyx.JsonObj) {
+	if !platform.IsFileFollow(c.TrendsDB) {
 		return dbFHUnavailable()
 	}
 	db, err := c.DB()
 	if err != nil {
 		return dbFHUnavailable()
 	}
-	if _, err := db.queryRow("SELECT 1"); err != nil {
+	if _, err := db.QueryRow("SELECT 1"); err != nil {
 		return dbFHUnavailable()
 	}
 	tables := map[string]bool{}
-	if rows, err := db.query("SELECT name FROM sqlite_master WHERE type='table'"); err == nil {
+	if rows, err := db.Query("SELECT name FROM sqlite_master WHERE type='table'"); err == nil {
 		for _, r := range rows {
 			if s, ok := r[0].(string); ok {
 				tables[s] = true
@@ -99,24 +102,24 @@ func dbSmallFeatureHealthRaw(c *dbCtx) (out jsonObj) {
 	features := []any{}
 	warnings := int64(0)
 	for _, f := range dbFHFeatures {
-		row := jsonObj{{"feature", f.key}, {"label", f.label}, {"events", nil}, {"earlier_events", nil},
-			{"expected", nil}, {"last_event", nil}, {"status", "unknown"}, {"warning", false}}
+		row := pyx.JsonObj{{K: "feature", V: f.key}, {K: "label", V: f.label}, {K: "events", V: nil}, {K: "earlier_events", V: nil},
+			{K: "expected", V: nil}, {K: "last_event", V: nil}, {K: "status", V: "unknown"}, {K: "warning", V: false}}
 		if !tables[f.table] {
 			features = append(features, row)
 			continue
 		}
 		where, params := dbFHWhere(f.column, f.names, f.prefix)
 		saved := dbFHSavedExpr[f.table]
-		q1, err1 := db.queryRow("SELECT COUNT(*), COALESCE(SUM("+saved+" <= 0), 0), COALESCE(SUM("+saved+" > 0), 0) FROM "+
+		q1, err1 := db.QueryRow("SELECT COUNT(*), COALESCE(SUM("+saved+" <= 0), 0), COALESCE(SUM("+saved+" > 0), 0) FROM "+
 			f.table+" WHERE "+where+" AND timestamp >= ?", append(params, recentStart)...)
 		var q2, q3 []any
 		var err2, err3 error
 		if err1 == nil {
-			q2, err2 = db.queryRow("SELECT COUNT(*), MIN(timestamp) FROM "+f.table+" WHERE "+where+
+			q2, err2 = db.QueryRow("SELECT COUNT(*), MIN(timestamp) FROM "+f.table+" WHERE "+where+
 				" AND timestamp >= ? AND timestamp < ?", append(params, historyStart, recentStart)...)
 		}
 		if err1 == nil && err2 == nil {
-			q3, err3 = db.queryRow("SELECT MAX(timestamp) FROM "+f.table+" WHERE "+where, params...)
+			q3, err3 = db.QueryRow("SELECT MAX(timestamp) FROM "+f.table+" WHERE "+where, params...)
 		}
 		if err1 != nil || err2 != nil || err3 != nil {
 			features = append(features, row)
@@ -132,9 +135,9 @@ func dbSmallFeatureHealthRaw(c *dbCtx) (out jsonObj) {
 		}
 		var expected *float64
 		if earlier != 0 && dbSmallSQLTruthy(firstEarlier) {
-			earlierActive := dbFHActiveDays(db, tables, runeHead(dbSmallSQLStr(firstEarlier), 10), recentStart)
+			earlierActive := dbFHActiveDays(db, tables, pyx.RuneHead(dbSmallSQLStr(firstEarlier), 10), recentStart)
 			if earlierActive != 0 {
-				e := pyRoundN(pyMulN(pyDivN(pyI(earlier), pyI(int64(earlierActive))), pyI(recentActive)), 1).f
+				e := pyx.RoundN(pyx.MulN(pyx.DivN(pyx.I(earlier), pyx.I(int64(earlierActive))), pyx.I(recentActive)), 1).F
 				expected = &e
 			}
 		}
@@ -145,32 +148,32 @@ func dbSmallFeatureHealthRaw(c *dbCtx) (out jsonObj) {
 		status := dbFHStatus(recent, expected, earlier, zeroZeroes, zeroEvents)
 		var lastEvent any
 		if dbSmallSQLTruthy(last) {
-			lastEvent = runeHead(dbSmallSQLStr(last), 10)
+			lastEvent = pyx.RuneHead(dbSmallSQLStr(last), 10)
 		}
 		var exp any
 		if expected != nil {
 			exp = *expected
 		}
 		warning := status == "quiet" || status == "no_effect"
-		row = jsonObj{{"feature", f.key}, {"label", f.label}, {"events", recent}, {"earlier_events", earlier},
-			{"expected", exp}, {"last_event", lastEvent}, {"status", status}, {"warning", warning}}
+		row = pyx.JsonObj{{K: "feature", V: f.key}, {K: "label", V: f.label}, {K: "events", V: recent}, {K: "earlier_events", V: earlier},
+			{K: "expected", V: exp}, {K: "last_event", V: lastEvent}, {K: "status", V: status}, {K: "warning", V: warning}}
 		if msg, ok := dbFHMessages[status]; ok {
-			row = append(row, jsonKV{"message", msg})
+			row = append(row, pyx.JsonKV{K: "message", V: msg})
 		}
 		if warning {
 			warnings++
 		}
 		features = append(features, row)
 	}
-	return jsonObj{{"available", true}, {"window_days", int64(30)}, {"active_days", recentActive},
-		{"features", features}, {"warnings", warnings}}
+	return pyx.JsonObj{{K: "available", V: true}, {K: "window_days", V: int64(30)}, {K: "active_days", V: recentActive},
+		{K: "features", V: features}, {K: "warnings", V: warnings}}
 }
 
 // dbFHInt reads a COUNT / SUM result (always an int here).
 func dbFHInt(v any) int64 {
 	n, ok := v.(int64)
 	if !ok {
-		ptQFail("db_small_feature_count_not_int")
+		pyx.PtQFail("db_small_feature_count_not_int")
 	}
 	return n
 }
@@ -200,7 +203,7 @@ func dbFHWhere(column string, names []string, prefix bool) (string, []any) {
 }
 
 // dbFHActiveDays is len(_active_days(conn, tables, start, end)).
-func dbFHActiveDays(db *sqlDB, tables map[string]bool, start, end string) int {
+func dbFHActiveDays(db *platform.SqlDB, tables map[string]bool, start, end string) int {
 	var queries []string
 	if tables["session_log"] {
 		queries = append(queries, "SELECT DISTINCT substr(date, 1, 10) FROM session_log WHERE date >= ? AND date < ?")
@@ -212,14 +215,14 @@ func dbFHActiveDays(db *sqlDB, tables map[string]bool, start, end string) int {
 	}
 	days := map[string]bool{}
 	for _, q := range queries {
-		rows, err := db.query(q, start, end)
+		rows, err := db.Query(q, start, end)
 		if err != nil {
 			continue
 		}
 		for _, r := range rows {
 			if dbSmallSQLTruthy(r[0]) {
 				if f, isF := r[0].(float64); isF && f == float64(int64(f)) {
-					ptQFail("db_small_feature_float_day") // hashes like the int
+					pyx.PtQFail("db_small_feature_float_day") // hashes like the int
 				}
 				days[dbFHDayKey(r[0])] = true
 			}
@@ -230,7 +233,7 @@ func dbFHActiveDays(db *sqlDB, tables map[string]bool, start, end string) int {
 
 func dbFHDayKey(v any) string {
 	if f, isF := v.(float64); isF {
-		return "f" + pyFloatStr(f)
+		return "f" + pyx.FloatStr(f)
 	}
 	return dbSmallSQLKey(v)
 }
@@ -268,9 +271,9 @@ type dbFHKept struct {
 }
 
 // dbFHWithoutTwins is _without_twins(...); ok=false is its None.
-func dbFHWithoutTwins(db *sqlDB, table, column string, names []string, twinName string, seconds float64,
+func dbFHWithoutTwins(db *platform.SqlDB, table, column string, names []string, twinName string, seconds float64,
 	since, recentStart string) (dbFHKept, bool) {
-	cols, err := db.query("PRAGMA table_info(" + table + ")")
+	cols, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return dbFHKept{}, false
 	}
@@ -284,12 +287,12 @@ func dbFHWithoutTwins(db *sqlDB, table, column string, names []string, twinName 
 		return dbFHKept{}, false
 	}
 	where, params := dbFHWhere(column, names, false)
-	events, err := db.query("SELECT timestamp, "+dbFHSavedExpr[table]+", command_pattern FROM "+table+
+	events, err := db.Query("SELECT timestamp, "+dbFHSavedExpr[table]+", command_pattern FROM "+table+
 		" WHERE "+where+" AND timestamp >= ?", append(params, since)...)
 	if err != nil {
 		return dbFHKept{}, false
 	}
-	twinRows, err := db.query("SELECT timestamp, command_pattern FROM "+table+
+	twinRows, err := db.Query("SELECT timestamp, command_pattern FROM "+table+
 		" WHERE "+column+" = ? AND command_pattern IS NOT NULL AND timestamp >= ?", twinName, since)
 	if err != nil {
 		return dbFHKept{}, false
@@ -348,9 +351,9 @@ func dbFHWithoutTwins(db *sqlDB, table, column string, names []string, twinName 
 func dbFHCmdKey(v any) string {
 	if f, isF := v.(float64); isF {
 		if f == float64(int64(f)) {
-			ptQFail("db_small_feature_float_key")
+			pyx.PtQFail("db_small_feature_float_key")
 		}
-		return "f" + pyFloatStr(f)
+		return "f" + pyx.FloatStr(f)
 	}
 	return dbSmallSQLKey(v)
 }
@@ -380,7 +383,7 @@ func dbFHEpoch(v any) (float64, bool) {
 	default:
 		s = dbSmallSQLStr(v)
 	}
-	s = runeHead(s, 26)
+	s = pyx.RuneHead(s, 26)
 	if s == "" || s[0] < '0' || s[0] > '9' {
 		return 0, false // fromisoformat needs a leading year
 	}
@@ -396,9 +399,9 @@ func dbFHEpoch(v any) (float64, bool) {
 // ok=false is a ValueError of every supported Python (a field out of range);
 // a shape only some versions read hands off.
 func dbFHParseNaive(s string) (time.Time, bool) {
-	unsure := func() { ptQFail("db_small_feature_isoformat") }
+	unsure := func() { pyx.PtQFail("db_small_feature_isoformat") }
 	num := func(i, n int) int {
-		v, ok := digits(s, i, n)
+		v, ok := pyx.Digits(s, i, n)
 		if !ok {
 			unsure()
 		}
@@ -423,7 +426,7 @@ func dbFHParseNaive(s string) (time.Time, bool) {
 			if n != 3 && n != 6 {
 				unsure()
 			}
-			us, _ = digits(rest, 1, n)
+			us, _ = pyx.Digits(rest, 1, n)
 			if n == 3 {
 				us *= 1000
 			}
@@ -432,8 +435,8 @@ func dbFHParseNaive(s string) (time.Time, bool) {
 		switch {
 		case rest == "":
 		case len(rest) == 6 && (rest[0] == '+' || rest[0] == '-') && rest[3] == ':':
-			oh, okOH := digits(rest, 1, 2)
-			om, okOM := digits(rest, 4, 2)
+			oh, okOH := pyx.Digits(rest, 1, 2)
+			om, okOM := pyx.Digits(rest, 4, 2)
 			if !okOH || !okOM || oh > 23 || om > 59 {
 				unsure()
 			}

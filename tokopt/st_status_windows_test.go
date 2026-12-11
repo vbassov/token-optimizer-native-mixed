@@ -9,6 +9,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // Concurrent writers of different keys keep each other's keys (the lock).
@@ -36,7 +39,7 @@ func TestStStatusUpdateKeepsConcurrentKeys(t *testing.T) {
 		t.Fatalf("unjudgeable result %q", raw)
 	}
 	for i := range n {
-		if _, ok := jsonObjGet(data, "k"+strconv.Itoa(i)); !ok {
+		if _, ok := pyx.JsonObjGet(data, "k"+strconv.Itoa(i)); !ok {
 			t.Errorf("key k%d lost: %s", i, raw)
 		}
 	}
@@ -49,11 +52,11 @@ func TestStStatusUpdateFailsOpen(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		t.Fatal(err)
 	}
-	l, busy := ptOSLockTake(path+".lock", 0)
+	l, busy := platform.PtOSLockTake(path+".lock", 0)
 	if l == nil || busy {
 		t.Fatal("lock not taken")
 	}
-	defer l.release()
+	defer l.Release()
 	start := time.Now()
 	flWriteStatus(home, "stop_flush", "ran", time.Unix(0, 0))
 	if d := time.Since(start); d > stStatusLockWait+200*time.Millisecond {
@@ -61,7 +64,7 @@ func TestStStatusUpdateFailsOpen(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(path)
 	data, _ := stStatusParse(raw, nil)
-	if _, ok := jsonObjGet(data, "stop_flush"); !ok {
+	if _, ok := pyx.JsonObjGet(data, "stop_flush"); !ok {
 		t.Fatalf("not written under a held lock: %q", raw)
 	}
 }

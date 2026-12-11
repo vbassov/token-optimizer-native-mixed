@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -46,20 +49,20 @@ func dbDetectCIRegexps() ([]*regexp2.Regexp, *regexp2.Regexp) {
 		}
 		var res []*regexp2.Regexp
 		for _, p := range pats {
-			re, err := reCompile(p, 0)
+			re, err := pyx.ReCompile(p, 0)
 			if err != nil {
 				return
 			}
 			res = append(res, re)
 		}
-		imp, err := reCompile(`@import\s+["']([^"']+)["']`, 0)
+		imp, err := pyx.ReCompile(`@import\s+["']([^"']+)["']`, 0)
 		if err != nil {
 			return
 		}
 		dbDetectTimestamps, dbDetectImportRe = res, imp
 	})
 	if dbDetectImportRe == nil {
-		ptQFail("db_detect_cache_instability_regex")
+		pyx.PtQFail("db_detect_cache_instability_regex")
 	}
 	return dbDetectTimestamps, dbDetectImportRe
 }
@@ -67,12 +70,12 @@ func dbDetectCIRegexps() ([]*regexp2.Regexp, *regexp2.Regexp) {
 // dbDetectHasTimestamp is _has_timestamp(text) (\d, \s and \w follow the Unicode tables: text
 // whose classification may differ between Go and CPython hands off).
 func dbDetectHasTimestamp(text string) bool {
-	if pyUnicodeRisky(text) {
-		ptQFail("db_detect_timestamp_unicode")
+	if pyx.UnicodeRisky(text) {
+		pyx.PtQFail("db_detect_timestamp_unicode")
 	}
 	pats, _ := dbDetectCIRegexps()
 	for _, re := range pats {
-		if reSearch(re, text) != nil {
+		if pyx.ReSearch(re, text) != nil {
 			return true
 		}
 	}
@@ -90,14 +93,14 @@ func dbDetectHasMarker(line string) (string, bool) {
 
 // dbDetectPrefixCutoff is int(len(lines) * ratio).
 func dbDetectPrefixCutoff(n int, ratio float64) int {
-	return int(pyTruncInt(float64(float64(n) * ratio)))
+	return int(pyx.TruncInt(float64(float64(n) * ratio)))
 }
 
 // dbDetectCharsAfter is sum(len(lines[i]) for i in range(first, len(lines))) // 4.
 func dbDetectCharsAfter(lines []string, first int) int64 {
 	var n int64
 	for _, l := range lines[min(first, len(lines)):] {
-		n += int64(runeLen(l))
+		n += int64(pyx.RuneLen(l))
 	}
 	return n / 4
 }
@@ -163,14 +166,14 @@ func dbDetectScanPrefixLines(lines []string, label string) []any {
 
 // dbDetectCacheInstability mirrors detectors.cache_instability.detect_cache_instability(session_data)
 // -> list[dict] (signals 1-3 over session_data["claude_md_content"], then 4 and 5 for the cwd).
-func dbDetectCacheInstability(c *dbCtx, session jsonObj) ([]any, string) {
-	md, ok := ptQGet(session, "claude_md_content", "").(string)
+func dbDetectCacheInstability(c *dbCtx, session pyx.JsonObj) ([]any, string) {
+	md, ok := pyx.PtQGet(session, "claude_md_content", "").(string)
 	if !ok {
-		ptQFail("db_detect_claude_md_not_str")
+		pyx.PtQFail("db_detect_claude_md_not_str")
 	}
 	var lines []string
-	if md != "" && runeLen(md) >= 200 {
-		lines = splitLines(md)
+	if md != "" && pyx.RuneLen(md) >= 200 {
+		lines = pyx.SplitLines(md)
 	}
 	findings := []any{}
 	findings = append(findings, dbDetectScanPrefixLines(lines, "CLAUDE.md")...)
@@ -179,14 +182,14 @@ func dbDetectCacheInstability(c *dbCtx, session jsonObj) ([]any, string) {
 		_, imp := dbDetectCIRegexps()
 		var paths []string
 		for _, line := range lines[:dbDetectPrefixCutoff(len(lines), 0.6)] {
-			if pyUnicodeRisky(line) {
-				ptQFail("db_detect_import_unicode") // \s follows the Unicode tables
+			if pyx.UnicodeRisky(line) {
+				pyx.PtQFail("db_detect_import_unicode") // \s follows the Unicode tables
 			}
-			m := reSearch(imp, line)
+			m := pyx.ReSearch(imp, line)
 			if m == nil {
 				continue
 			}
-			p, _, _, _ := pyreGroup(m, 1)
+			p, _, _, _ := pyx.PyreGroup(m, 1)
 			if dbDetectAnyIn(p, dbDetectVolatileTokens) {
 				paths = append(paths, p)
 			}
@@ -201,13 +204,13 @@ func dbDetectCacheInstability(c *dbCtx, session jsonObj) ([]any, string) {
 		}
 	}
 
-	cwd := c.Env.cwd
+	cwd := c.Env.Cwd
 	if cwd == "" {
-		ptQFail("db_detect_no_cwd") // Path.cwd() raises
+		pyx.PtQFail("db_detect_no_cwd") // Path.cwd() raises
 	}
-	key, ok := resolveExisting(cwd)
+	key, ok := platform.ResolveExisting(cwd)
 	if !ok {
-		ptQFail("db_detect_cwd_resolve")
+		pyx.PtQFail("db_detect_cwd_resolve")
 	}
 	for _, f := range c.Memo("db_detect.mcp:"+key, func() any { return dbDetectScanMCP(c, cwd, key) }).([]any) {
 		findings = append(findings, f)
@@ -238,9 +241,9 @@ func dbDetectSafeRead(path string) (string, bool) {
 
 // dbDetectLoadJSONText is json.loads(text) with JSONDecodeError / ValueError as ok=false.
 func dbDetectLoadJSONText(text string) (any, bool) {
-	v, err := jsonLoads(text)
-	if err == errPyJSONUnsure {
-		ptQFail("db_detect_json_unsure")
+	v, err := pyx.JsonLoads(text)
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("db_detect_json_unsure")
 	}
 	return v, err == nil
 }
@@ -255,18 +258,18 @@ func dbDetectMCPServerSet(c *dbCtx, cwd string) []string {
 			continue
 		}
 		v, ok := dbDetectLoadJSONText(text)
-		d, isDict := v.(jsonObj)
+		d, isDict := v.(pyx.JsonObj)
 		if !ok || !isDict {
 			continue
 		}
-		servers, ok := ptQGet(d, "mcpServers", nil).(jsonObj)
+		servers, ok := pyx.PtQGet(d, "mcpServers", nil).(pyx.JsonObj)
 		if !ok {
 			continue
 		}
 		for _, kv := range servers {
-			if _, isDict := kv.v.(jsonObj); isDict && !seen[kv.k] {
-				seen[kv.k] = true
-				names = append(names, kv.k)
+			if _, isDict := kv.V.(pyx.JsonObj); isDict && !seen[kv.K] {
+				seen[kv.K] = true
+				names = append(names, kv.K)
 			}
 		}
 	}
@@ -276,10 +279,10 @@ func dbDetectMCPServerSet(c *dbCtx, cwd string) []string {
 
 // dbDetectStateDir is cache_instability._state_dir().
 func dbDetectStateDir(c *dbCtx) string {
-	if ov := stripSpace(c.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
-		p, ok := ptPathOverride(ov)
+	if ov := pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+		p, ok := platform.PtPathOverride(ov)
 		if !ok {
-			ptQFail("db_detect_state_dir_override")
+			pyx.PtQFail("db_detect_state_dir_override")
 		}
 		return p
 	}
@@ -290,12 +293,12 @@ func dbDetectStateDir(c *dbCtx) string {
 }
 
 // dbDetectSaveState is _save_mcp_state(state_path, state): mkstemp + os.replace, fail-open.
-func dbDetectSaveState(path string, state jsonObj) {
+func dbDetectSaveState(path string, state pyx.JsonObj) {
 	dir := filepath.Dir(path)
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	_ = writeStringAtomic(path, jsonDumps(state, true, false), 0o600)
+	_ = platform.WriteStringAtomic(path, pyx.JsonDumps(state, true, false), 0o600)
 }
 
 // dbDetectScanMCP is _scan_mcp_servers(cwd) (signal 4) for the resolved key: it diffs the MCP
@@ -303,22 +306,22 @@ func dbDetectSaveState(path string, state jsonObj) {
 func dbDetectScanMCP(c *dbCtx, cwd, key string) []any {
 	current := dbDetectMCPServerSet(c, cwd)
 	statePath := filepath.Join(dbDetectStateDir(c), dbDetectMCPStateName)
-	state := jsonObj{}
+	state := pyx.JsonObj{}
 	if text, ok := dbDetectSafeRead(statePath); ok {
 		if v, ok := dbDetectLoadJSONText(text); ok {
-			if d, isDict := v.(jsonObj); isDict {
+			if d, isDict := v.(pyx.JsonObj); isDict {
 				state = d
 			}
 		}
 	}
 	var prev map[string]bool
-	if entry, ok := ptQGet(state, key, nil).(jsonObj); ok {
-		if ps, ok := ptQGet(entry, "servers", nil).([]any); ok {
+	if entry, ok := pyx.PtQGet(state, key, nil).(pyx.JsonObj); ok {
+		if ps, ok := pyx.PtQGet(entry, "servers", nil).([]any); ok {
 			prev = map[string]bool{}
 			for _, s := range ps {
 				name, isStr := s.(string)
 				if !isStr {
-					ptQFail("db_detect_mcp_state_server_not_str")
+					pyx.PtQFail("db_detect_mcp_state_server_not_str")
 				}
 				prev[name] = true
 			}
@@ -328,7 +331,7 @@ func dbDetectScanMCP(c *dbCtx, cwd, key string) []any {
 	for i, s := range current {
 		sortedCur[i] = s
 	}
-	state = jsonObjSet(state, key, jsonObj{{"servers", sortedCur}, {"ts", dbEpoch(c.Now())}})
+	state = jsonObjSet(state, key, pyx.JsonObj{{K: "servers", V: sortedCur}, {K: "ts", V: dbEpoch(c.Now())}})
 	dbDetectSaveState(statePath, state)
 	if prev == nil {
 		return []any{}
@@ -428,10 +431,10 @@ scan:
 			}
 			scanned++
 			text, ok := dbDetectSafeRead(p)
-			if !ok || runeLen(text) < 50 {
+			if !ok || pyx.RuneLen(text) < 50 {
 				continue
 			}
-			lines := splitLines(text)
+			lines := pyx.SplitLines(text)
 			cut := dbDetectPrefixCutoff(len(lines), 0.6)
 			if cut == 0 {
 				cut = 1

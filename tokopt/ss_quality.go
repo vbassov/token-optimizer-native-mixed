@@ -34,6 +34,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -57,14 +60,14 @@ func ssQualityForce(c *ssCtx) {
 	case nil, string:
 	default:
 		// _mark_ran_this_session of a non-str id: refused before anything runs
-		ptQFail("session_id of an unusual type")
+		pyx.PtQFail("session_id of an unusual type")
 	}
 	sj := ssQTranscript(c.in)
 	ssQRedactOnce(c.env)
 	// time.time() as this subcommand starts (ensure-health ran before it):
 	// the cache timestamp and every age the plan compares use it.
 	ev := *c.env
-	ev.now = time.Now()
+	ev.Now = time.Now()
 	e := &ev
 	remaining := ssQRemaining(c)
 
@@ -89,18 +92,18 @@ func ssQualityForce(c *ssCtx) {
 func ssQTranscript(in map[string]any) string {
 	switch v := in["transcript_path"].(type) {
 	case nil:
-		ptQFail("no transcript_path: quality_cache would search the session jsonl by id")
+		pyx.PtQFail("no transcript_path: quality_cache would search the session jsonl by id")
 	case string:
 		if v == "" {
-			ptQFail("no transcript_path: quality_cache would search the session jsonl by id")
+			pyx.PtQFail("no transcript_path: quality_cache would search the session jsonl by id")
 		}
 		return v
 	case bool:
 		if !v {
-			ptQFail("no transcript_path: quality_cache would search the session jsonl by id")
+			pyx.PtQFail("no transcript_path: quality_cache would search the session jsonl by id")
 		}
 	}
-	ptQFail("transcript_path that is not a str")
+	pyx.PtQFail("transcript_path that is not a str")
 	return ""
 }
 
@@ -114,17 +117,17 @@ func ssQRemaining(c *ssCtx) func() float64 {
 
 // ssQRedactOnce: the first redaction of the process writes the redaction
 // status file (credential_patterns._custom_state), once per run.
-func ssQRedactOnce(e *ptQEnv) {
-	if e.redactStatus != nil {
+func ssQRedactOnce(e *platform.Env) {
+	if e.RedactStatus != nil {
 		return
 	}
 	var once sync.Once
-	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 }
 
 // ssQForce is quality_cache(force=True, quiet=True, warn=False), planned.
 type ssQForce struct {
-	e         *ptQEnv
+	e         *platform.Env
 	plan      *ptQCachePlan
 	bootstrap bool    // the cache did not exist: 2 s lease and the double-check
 	lockWait  float64 // the bootstrap lease's acquire_timeout
@@ -134,16 +137,16 @@ type ssQForce struct {
 
 	// The follow-through block (force and fill_pct > 0).
 	ftRun    bool             // the fire-state is popped and the cache written ("consume")
-	ftResult jsonObj          // result after the pops
+	ftResult pyx.JsonObj      // result after the pops
 	ftEvent  *ptQPlannedEvent // the quality_nudge credit (nil: none)
 
-	finalResult jsonObj // what the checkpoints see as `result`
-	finalWrite  jsonObj // the cache file's content when they run
+	finalResult pyx.JsonObj // what the checkpoints see as `result`
+	finalWrite  pyx.JsonObj // the cache file's content when they run
 }
 
 // ssPlanQualityForce plans quality_cache(force=True) for transcript sj; nil
 // when it returns None before the lease (the transcript does not exist).
-func ssPlanQualityForce(e *ptQEnv, sj string) *ssQForce {
+func ssPlanQualityForce(e *platform.Env, sj string) *ssQForce {
 	if !ptQExists(sj) {
 		return nil
 	}
@@ -151,7 +154,7 @@ func ssPlanQualityForce(e *ptQEnv, sj string) *ssQForce {
 	bootstrap := false
 	if _, err := os.Stat(cachePath); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			ptQFail("quality cache stat error")
+			pyx.PtQFail("quality cache stat error")
 		}
 		bootstrap = true
 	}
@@ -171,13 +174,13 @@ func ssPlanQualityForce(e *ptQEnv, sj string) *ssQForce {
 // ssQFloatEnv is quality_archive._float_env(key, default): the stderr warning
 // of an invalid value is left out (it only reaches the diagnostics log). A
 // value that is not a plain finite number keeps the default.
-func ssQFloatEnv(e *ptQEnv, key string, def float64) float64 {
-	raw, _ := e.env(key)
-	raw = stripSpace(raw)
+func ssQFloatEnv(e *platform.Env, key string, def float64) float64 {
+	raw, _ := e.Getenv(key)
+	raw = pyx.StripSpace(raw)
 	if raw == "" {
 		return def
 	}
-	f, valid, sure := pyParseFloatStr(raw)
+	f, valid, sure := pyx.ParseFloatStr(raw)
 	if !valid || !sure || math.IsNaN(f) || math.IsInf(f, 0) {
 		return def
 	}
@@ -189,7 +192,7 @@ func ssQFloatEnv(e *ptQEnv, key string, def float64) float64 {
 // would raise there ends the block with no effect.
 func (t *ssQForce) planFollowthrough() {
 	e, p := t.e, t.plan
-	res := ptQDeepCopy(t.msgs.result).(jsonObj)
+	res := ptQDeepCopy(t.msgs.result).(pyx.JsonObj)
 	written := p.result
 	if t.msgs.secondWrite {
 		written = t.msgs.result
@@ -197,34 +200,34 @@ func (t *ssQForce) planFollowthrough() {
 	t.finalResult, t.finalWrite = res, written
 
 	// Outside the try: a non-number fill_pct raises out of quality_cache.
-	fill := ptQMustNum(ptQGet(res, "fill_pct", int64(0)))
-	if !pyGT(fill, pyI(0)) {
+	fill := pyx.PtQMustNum(pyx.PtQGet(res, "fill_pct", int64(0)))
+	if !pyx.GT(fill, pyx.I(0)) {
 		return
 	}
-	nudgeFill := ptQGet(res, "_nudge_fill_pct_at_fire", nil)
-	if !ptQTruthy(nudgeFill) {
-		nudgeFill = ptQGet(p.prev, "_nudge_fill_pct_at_fire", int64(0))
+	nudgeFill := pyx.PtQGet(res, "_nudge_fill_pct_at_fire", nil)
+	if !pyx.PtQTruthy(nudgeFill) {
+		nudgeFill = pyx.PtQGet(p.prev, "_nudge_fill_pct_at_fire", int64(0))
 	}
-	nf, isNum := ptQNumOf(nudgeFill)
-	if !isNum || !pyGT(nf, pyI(0)) {
+	nf, isNum := pyx.PtQNumOf(nudgeFill)
+	if !isNum || !pyx.GT(nf, pyx.I(0)) {
 		return // TypeError (swallowed) or no nudge fired
 	}
-	currentFill := ptQGet(res, "fill_pct", nil)
-	delta := pySubN(nf, fill)
-	fireEpoch := ptQGet(res, "_nudge_fire_epoch", nil)
-	if !ptQTruthy(fireEpoch) {
-		fireEpoch = ptQGet(p.prev, "_nudge_fire_epoch", int64(0))
+	currentFill := pyx.PtQGet(res, "fill_pct", nil)
+	delta := pyx.SubN(nf, fill)
+	fireEpoch := pyx.PtQGet(res, "_nudge_fire_epoch", nil)
+	if !pyx.PtQTruthy(fireEpoch) {
+		fireEpoch = pyx.PtQGet(p.prev, "_nudge_fire_epoch", int64(0))
 	}
 	within := false
-	if ptQTruthy(fireEpoch) {
-		fe, ok := ptQNumOf(fireEpoch)
+	if pyx.PtQTruthy(fireEpoch) {
+		fe, ok := pyx.PtQNumOf(fireEpoch)
 		if !ok {
 			return // time.time() - fire_epoch raises TypeError
 		}
-		within = pyLE(pySubN(pyFl(ptQEpoch(e.now)), fe), pyI(ssQFollowthroughWindowS))
+		within = pyx.LE(pyx.SubN(pyx.Fl(ptQEpoch(e.Now)), fe), pyx.I(ssQFollowthroughWindowS))
 	}
 	credited := ssCheckpointRestoreCredited(e, p.sessionID)
-	shouldCredit := pyGT(delta, pyI(5)) && within && !credited
+	shouldCredit := pyx.GT(delta, pyx.I(5)) && within && !credited
 
 	res = ptQPyObjDel(res, "_nudge_fill_pct_at_fire")
 	res = ptQPyObjDel(res, "_nudge_fire_epoch")
@@ -234,16 +237,16 @@ func (t *ssQForce) planFollowthrough() {
 		return
 	}
 	contextSize, _ := detectContextWindow(e)
-	tf := pyDivN(pyMulN(pyI(contextSize), delta), pyI(100)).float()
+	tf := pyx.DivN(pyx.MulN(pyx.I(contextSize), delta), pyx.I(100)).Float()
 	if math.IsNaN(tf) || math.IsInf(tf, 0) {
 		return // int() raises: swallowed after the consume write
 	}
 	if math.Abs(tf) >= 9.2e18 {
-		ptQFail("follow-through estimate beyond int64")
+		pyx.PtQFail("follow-through estimate beyond int64")
 	}
-	tokens := pyTruncInt(tf)
+	tokens := pyx.TruncInt(tf)
 	if tokens*4 > ssQMaxOriginalChars {
-		ptQFail("follow-through estimate too large to build")
+		pyx.PtQFail("follow-through estimate too large to build")
 	}
 	nfs, cfs := ssQNumStr(nudgeFill), ssQNumStr(currentFill)
 	t.ftEvent = planCompressionEvent(e, ptQCompressionEvent{
@@ -251,14 +254,14 @@ func (t *ssQForce) planFollowthrough() {
 		originalText:   strings.Repeat(" ", int(max(0, tokens*4))),
 		compressedText: "nudge_followthrough:fill=" + nfs + "->" + cfs,
 		sessionID:      p.sessionID,
-		detail: "estimated_recovery: fill " + nfs + "%->" + cfs + "% = " + itoa64(tokens) +
-			" tokens on " + itoa64(contextSize) + " context",
+		detail: "estimated_recovery: fill " + nfs + "%->" + cfs + "% = " + pyx.Itoa64(tokens) +
+			" tokens on " + pyx.Itoa64(contextSize) + " context",
 		verified: true,
 		tier:     "estimated",
 	})
 }
 
-// ssQNumStr is str(v) (an f-string field) for a value ptQNumOf accepts.
+// ssQNumStr is str(v) (an f-string field) for a value pyx.PtQNumOf accepts.
 func ssQNumStr(v any) string {
 	if b, ok := v.(bool); ok {
 		if b {
@@ -266,22 +269,22 @@ func ssQNumStr(v any) string {
 		}
 		return "False"
 	}
-	n := ptQMustNum(v)
-	if n.isF {
-		return pyFloatStr(n.f)
+	n := pyx.PtQMustNum(v)
+	if n.IsF {
+		return pyx.FloatStr(n.F)
 	}
-	return itoa64(n.i)
+	return pyx.Itoa64(n.I)
 }
 
 // ssCheckpointRestoreCredited is _checkpoint_restore_credited_recently(sid)
 // with the facade's 600 s window.
-func ssCheckpointRestoreCredited(e *ptQEnv, sid string) bool {
+func ssCheckpointRestoreCredited(e *platform.Env, sid string) bool {
 	if sid == "" {
 		return false
 	}
-	path, ok := e.trendsDB()
+	path, ok := e.TrendsDB()
 	if !ok {
-		ptQFail("trends.db path this port cannot resolve")
+		pyx.PtQFail("trends.db path this port cannot resolve")
 	}
 	if !ptQExists(path) {
 		return false
@@ -290,13 +293,13 @@ func ssCheckpointRestoreCredited(e *ptQEnv, sid string) bool {
 		trendsSQLite|trendsOSError) {
 		return false // except (sqlite3.Error, OSError): return False
 	}
-	db, ok := sqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SqlConnectRO(path, 5*time.Second)
 	if !ok {
 		return false // sqlite3.Error / OSError
 	}
-	defer db.close()
-	cutoff := ptPyNowISO(e.now.Local().Add(-ssQFollowthroughWindowS * time.Second))
-	row, err := db.queryRow("SELECT 1 FROM savings_events WHERE event_type='checkpoint_restore' "+
+	defer db.Close()
+	cutoff := pyx.PtPyNowISO(e.Now.Local().Add(-ssQFollowthroughWindowS * time.Second))
+	row, err := db.QueryRow("SELECT 1 FROM savings_events WHERE event_type='checkpoint_restore' "+
 		"AND session_id = ? AND timestamp >= ? AND tokens_saved > 0 LIMIT 1", sid, cutoff)
 	return err == nil && row != nil
 }
@@ -304,14 +307,14 @@ func ssCheckpointRestoreCredited(e *ptQEnv, sid string) bool {
 // lock is _acquire_quality_lock with the timeout Python picks: the 2 s
 // bootstrap lease, or the 0.15 s refresh lease (ptQCachePlan.lock). nil:
 // busy, with Python's stderr breadcrumb.
-func (t *ssQForce) lock(remaining func() float64, warn func(string)) *ptLease {
+func (t *ssQForce) lock(remaining func() float64, warn func(string)) *platform.PtLease {
 	p := t.plan
 	if !t.bootstrap {
 		return p.lock(t.e, remaining, warn)
 	}
-	l := newPtLeaseOS(p.leasePath, max(0, t.lockWait), true)
-	l.deadline = ptLeaseDeadline(remaining)
-	if l.acquire() {
+	l := platform.NewPtLeaseOS(p.leasePath, max(0, t.lockWait), true)
+	l.Deadline = platform.PtLeaseDeadline(remaining)
+	if l.Acquire() {
 		return l
 	}
 	warn("[Token Optimizer] quality-cache: lease busy, bootstrap skipped (no cache written) for session ..." +
@@ -321,9 +324,9 @@ func (t *ssQForce) lock(remaining func() float64, warn func(string)) *ptLease {
 
 // ssQStemTail is re.sub(r'[^0-9A-Za-z-]', ”, Path(cache_path).stem[-8:]).
 func ssQStemTail(cachePath string) string {
-	stem := pathStem(cachePath)
-	if n := runeLen(stem); n > 8 {
-		stem = runeSliceFrom(stem, n-8)
+	stem := platform.PathStem(cachePath)
+	if n := pyx.RuneLen(stem); n > 8 {
+		stem = pyx.RuneSliceFrom(stem, n-8)
 	}
 	var b strings.Builder
 	for _, r := range stem {
@@ -341,7 +344,7 @@ func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
 	if lease == nil {
 		return false // quiet: None
 	}
-	defer lease.release()
+	defer lease.Release()
 	// quality_cache reads the old cache only under the lease. If the file
 	// changed since the plan (PostCompact's forced run), plan again so its
 	// bump is kept and its nudge is not credited twice.
@@ -356,30 +359,30 @@ func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
 	if t.bootstrap && ptQExists(p.cachePath) {
 		// Double-checked locking: another process bootstrapped the cache
 		// while this one waited; quiet returns None.
-		f := ptQReadJSON(p.cachePath, false)
-		switch f.state {
-		case jsonFileBadUTF8:
-			ptQFail("quality cache that is not UTF-8") // UnicodeDecodeError escapes quality_cache
-		case jsonFileOK:
-			if ptQTruthy(f.v) {
+		f := platform.PtQReadJSON(p.cachePath, false)
+		switch f.State {
+		case platform.JsonFileBadUTF8:
+			pyx.PtQFail("quality cache that is not UTF-8") // UnicodeDecodeError escapes quality_cache
+		case platform.JsonFileOK:
+			if pyx.PtQTruthy(f.V) {
 				return false
 			}
 		}
 	}
-	if !ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, p.result) {
+	if !ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, p.result) {
 		return false
 	}
 	for _, m := range t.msgs.markers {
 		m.run()
 	}
 	if len(t.msgs.events) > 0 {
-		e.redactStatus() // _log_compression_event's first redaction writes the status file
+		e.RedactStatus() // _log_compression_event's first redaction writes the status file
 	}
 	for _, ev := range t.msgs.events {
 		runCompressionEvent(e, ev)
 	}
 	if t.msgs.secondWrite {
-		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.msgs.result)
+		ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, t.msgs.result)
 	}
 	recordNudges(e, p.sessionID, t.msgs.nudges)
 	c.Warn(t.msgs.stderr)
@@ -387,14 +390,14 @@ func (t *ssQForce) run(c *ssCtx, remaining func() float64) bool {
 
 	finalResult, finalWrite := t.finalResult, t.finalWrite
 	if t.ftRun {
-		if !ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.ftResult) {
+		if !ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, t.ftResult) {
 			// The file still holds the previous write.
 			finalWrite = p.result
 			if t.msgs.secondWrite {
 				finalWrite = t.msgs.result
 			}
 		} else if t.ftEvent != nil {
-			e.redactStatus()
+			e.RedactStatus()
 			runCompressionEvent(e, t.ftEvent)
 		}
 	}

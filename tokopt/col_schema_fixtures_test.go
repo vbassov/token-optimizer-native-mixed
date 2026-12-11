@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 const fxV548Schema = `
@@ -215,17 +217,17 @@ func fxEnv(t *testing.T) *colEnv {
 	dir := t.TempDir()
 	snap := filepath.Join(dir, "snap")
 	claude := filepath.Join(dir, ".claude")
-	q := &ptQEnv{
-		lookup:          func(string) (string, bool) { return "", false },
-		claudeDir:       claude,
-		cacheDir:        filepath.Join(claude, "token-optimizer"),
-		now:             time.Now(),
-		skipRedactGuard: true,
+	q := &platform.Env{
+		Lookup:          func(string) (string, bool) { return "", false },
+		ClaudeDir:       claude,
+		CacheDir:        filepath.Join(claude, "token-optimizer"),
+		Now:             time.Now(),
+		SkipRedactGuard: true,
 	}
-	e := &colEnv{ptQEnv: q, Home: dir, SnapDir: snap, TrendsPath: filepath.Join(snap, "trends.db"),
+	e := &colEnv{Env: q, Home: dir, SnapDir: snap, TrendsPath: filepath.Join(snap, "trends.db"),
 		Days: 90, Quiet: true, t0: time.Now(),
 		Warn: func(s string) { t.Errorf("warning: %s", s) }}
-	q.trendsDB = func() (string, bool) { return e.TrendsPath, true }
+	q.TrendsDB = func() (string, bool) { return e.TrendsPath, true }
 	e.CacheRoot = colCacheRoot(e)
 	return e
 }
@@ -237,26 +239,26 @@ func fxBuild(t *testing.T, e *colEnv, ddl string, version int, seed ...string) {
 	if err := mkdirLeafMode(e.SnapDir, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.close()
+	defer db.Close()
 	if ddl != "" {
-		if err := db.script(ddl); err != nil {
+		if err := db.Script(ddl); err != nil {
 			t.Fatalf("fixture schema: %v", err)
 		}
 	}
 	for _, q := range seed {
-		if _, err := db.exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	if version >= 0 {
-		if _, err := db.exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
+		if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -266,42 +268,42 @@ func fxBuild(t *testing.T, e *colEnv, ddl string, version int, seed ...string) {
 func fxInit(t *testing.T, e *colEnv) {
 	t.Helper()
 	db := colInitTrendsDB(e)
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	db.close()
+	db.Close()
 	e.DB = nil
 }
 
-func fxOpen(t *testing.T, e *colEnv) *sqlDB {
+func fxOpen(t *testing.T, e *colEnv) *platform.SqlDB {
 	t.Helper()
-	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.close)
+	t.Cleanup(db.Close)
 	return db
 }
 
-func fxScalar(t *testing.T, db *sqlDB, q string) any {
+func fxScalar(t *testing.T, db *platform.SqlDB, q string) any {
 	t.Helper()
-	row, err := db.queryRow(q)
+	row, err := db.QueryRow(q)
 	if err != nil || row == nil {
 		t.Fatalf("%s: %v", q, err)
 	}
 	return row[0]
 }
 
-func fxInt(t *testing.T, db *sqlDB, q string) int64 {
+func fxInt(t *testing.T, db *platform.SqlDB, q string) int64 {
 	t.Helper()
-	n, _ := sqlColInt(fxScalar(t, db, q))
+	n, _ := platform.SqlColInt(fxScalar(t, db, q))
 	return n
 }
 
 // fxMaster is the schema as sqlite_master holds it, sorted.
-func fxMaster(t *testing.T, db *sqlDB) string {
+func fxMaster(t *testing.T, db *platform.SqlDB) string {
 	t.Helper()
-	rows, err := db.query("SELECT type, name, COALESCE(sql, '') FROM sqlite_master ORDER BY type, name")
+	rows, err := db.Query("SELECT type, name, COALESCE(sql, '') FROM sqlite_master ORDER BY type, name")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,9 +315,9 @@ func fxMaster(t *testing.T, db *sqlDB) string {
 }
 
 // fxColumns is table -> sorted column names, for every table.
-func fxColumns(t *testing.T, db *sqlDB) map[string][]string {
+func fxColumns(t *testing.T, db *platform.SqlDB) map[string][]string {
 	t.Helper()
-	rows, err := db.query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -368,7 +370,7 @@ func fxWantSchema(t *testing.T, got, want map[string][]string, skip ...string) {
 }
 
 // fxCounts is the row count of each table.
-func fxCounts(t *testing.T, db *sqlDB, tables ...string) map[string]int64 {
+func fxCounts(t *testing.T, db *platform.SqlDB, tables ...string) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, table := range tables {
@@ -452,7 +454,7 @@ func TestTrendsFixtureV2Init(t *testing.T) {
 			t.Errorf("the second init changed the schema:\nfirst:\n%s\nsecond:\n%s", master, m)
 		}
 		master = m
-		db.close()
+		db.Close()
 	}
 }
 
@@ -477,14 +479,14 @@ func TestTrendsFixtureV2RecountKeepsSavings(t *testing.T) {
 			"compressed_tokens, compression_ratio) SELECT timestamp, session_id, session_uuid, feature, command_pattern, " +
 			"original_tokens, compressed_tokens, compression_ratio FROM compression_events WHERE id = 1",
 	} {
-		if _, err := seed.exec(q); err != nil {
+		if _, err := seed.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := seed.commit(); err != nil {
+	if err := seed.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	seed.close()
+	seed.Close()
 
 	saved := colDepFindAllJSONL
 	colDepFindAllJSONL = func(*colEnv) []colFile { return nil }
@@ -516,7 +518,7 @@ func TestTrendsFixtureV2RecountKeepsSavings(t *testing.T) {
 		if v := fxInt(t, db, "PRAGMA user_version"); v != 3 {
 			t.Errorf("%s: user_version = %d, want 3", stage, v)
 		}
-		db.close()
+		db.Close()
 	}
 }
 
@@ -584,18 +586,18 @@ func TestTrendsFixture5xInit(t *testing.T) {
 			t.Errorf("the second init changed the schema:\nfirst:\n%s\nsecond:\n%s", master, m)
 		}
 		master = m
-		db.close()
+		db.Close()
 	}
 }
 
 // A table a hook creates first has the columns collect gives it.
 func TestTrendsHookTablesMatchCollect(t *testing.T) {
 	want := fxCurrentColumns(t)
-	db, err := sqlConnect(filepath.Join(t.TempDir(), "trends.db"), time.Second, false)
+	db, err := platform.SqlConnect(filepath.Join(t.TempDir(), "trends.db"), time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.close()
+	defer db.Close()
 	for table := range trendsTables {
 		if _, err := trendsEnsureTable(db, table); err != nil {
 			t.Fatalf("%s: %v", table, err)
@@ -628,15 +630,15 @@ func TestTrendsFixtureCurrentInit(t *testing.T) {
 		 VALUES ('2026-12-01T10:06:00', '` + fxUUID1 + `', '` + fxUUID1 + `', 'bash_compress', 900, 100, 'measured')`,
 		`INSERT INTO counted_reread (event_key, source, session_uuid, tokens) VALUES ('se:1', 'se', '` + fxUUID1 + `', 5000)`,
 	} {
-		if _, err := db.exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	master := fxMaster(t, db)
-	db.close()
+	db.Close()
 
 	counts := map[string]int64{"session_log": 1, "usage_request_claims": 1, "savings_events": 1,
 		"compression_events": 1, "counted_reread": 1}
@@ -652,6 +654,6 @@ func TestTrendsFixtureCurrentInit(t *testing.T) {
 		if m := fxMaster(t, db); m != master {
 			t.Errorf("%s changed the schema:\nbefore:\n%s\nafter:\n%s", stage, master, m)
 		}
-		db.close()
+		db.Close()
 	}
 }

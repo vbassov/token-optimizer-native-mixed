@@ -4,6 +4,9 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // Transcript and checkpoint files the hooks used to skip whole: a byte that
@@ -18,7 +21,7 @@ func TestHookDecodeQuirks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got string
-	if err := catchSkip(func() { got = ptQDominantModel(tr) }); err != nil {
+	if err := platform.CatchSkip(func() { got = ptQDominantModel(tr) }); err != nil {
 		t.Fatalf("ptQDominantModel skipped: %v", err)
 	}
 	if want := ptQNormalizeModelName("claude-opus-4-5"); got != want || got == "" {
@@ -27,7 +30,7 @@ func TestHookDecodeQuirks(t *testing.T) {
 
 	for _, line := range []string{"\xef\xbb\xbf{\"a\":1}\n", "{\"a\":\"caf\xe9\"}\n"} {
 		var ok bool
-		if err := catchSkip(func() { _, ok = ptQLineRecord([]byte(line)) }); err != nil {
+		if err := platform.CatchSkip(func() { _, ok = ptQLineRecord([]byte(line)) }); err != nil {
 			t.Fatalf("ptQLineRecord(%q) skipped: %v", line, err)
 		}
 		if want := line[0] == 0xEF; ok != want { // the BOM line parses; the bad byte is a UnicodeDecodeError
@@ -39,7 +42,7 @@ func TestHookDecodeQuirks(t *testing.T) {
 	}
 
 	v, ok := ptQParseLine([]byte("{\"text\":\"a\xe9b\"}"))
-	if o, isObj := v.(jsonObj); !ok || !isObj || ptQGet(o, "text", nil) != "a�b" {
+	if o, isObj := v.(pyx.JsonObj); !ok || !isObj || pyx.PtQGet(o, "text", nil) != "a�b" {
 		t.Errorf("ptQParseLine with a bad byte = %v, %v", v, ok)
 	}
 }

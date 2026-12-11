@@ -1,5 +1,9 @@
 package main
 
+import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+)
+
 // col_tail_counted.go (P5b): the counted-ledger block of collect_sessions
 // (sessions.py:2649-2670): transcript backfill pass, then the counted update
 // and marker backfill (or counted_backfill_all on a full drain), each adding
@@ -11,7 +15,7 @@ func init() {
 
 func colTailCounted(e *colEnv) int {
 	counted := 1
-	if _, raised := catchWhere(func() { colTailCountedRun(e, &counted) }, func(p any) bool {
+	if _, raised := platform.CatchWhere(func() { colTailCountedRun(e, &counted) }, func(p any) bool {
 		switch p.(type) {
 		case colDBError, colTBExc:
 			return true

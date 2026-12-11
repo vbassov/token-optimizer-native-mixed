@@ -40,6 +40,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -60,7 +63,7 @@ func runStop(plan hookPlan, _ []string) int {
 	if in == nil {
 		return rgSkip("stop", "no_stdin", now)
 	}
-	ptWhy = ""
+	platform.PtWhy = ""
 	if !in.eof {
 		return rgSkip("stop", "stdin", now)
 	}
@@ -68,14 +71,14 @@ func runStop(plan hookPlan, _ []string) int {
 		hookTrace("stop-native")
 		return 0
 	}
-	return rgSkip("stop", ptHandOffReason("plan"), now)
+	return rgSkip("stop", platform.PtHandOffReason("plan"), now)
 }
 
 // stNativeTo runs one payload; false = skip (nothing was written).
 func stNativeTo(data []byte, plan hookPlan, now time.Time, stdout, stderr io.Writer) bool {
-	in, ok := ptParsePayload(data)
+	in, ok := platform.PtParsePayload(data)
 	if !ok {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return false
 	}
 	var j *stJob
@@ -95,7 +98,7 @@ type stJob struct {
 	snap       string
 	statusPath string
 	statusText string         // the new hook-status.json (LF newlines) as planned
-	statusEnt  jsonObj        // its "stop_payload" entry, merged again under the lock
+	statusEnt  pyx.JsonObj    // its "stop_payload" entry, merged again under the lock
 	markSID    string         // SessionEnd: the session to mark ended ("" = none)
 	capture    func()         // Stop: the checkpoint (nil = nothing to capture)
 	quality    *stQualityBoot // Stop: the first-turn quality bootstrap (nil = none due)
@@ -106,31 +109,31 @@ type stJob struct {
 
 // stIsSessionEnd is _is_session_end: str(...).strip().lower() == "sessionend".
 func stIsSessionEnd(ev string) bool {
-	ev = stripSpace(ev)
-	if !ptASCII(ev) {
+	ev = pyx.StripSpace(ev)
+	if !pyx.PtASCII(ev) {
 		return false // no non-ASCII character lower-cases into ASCII letters of "sessionend"
 	}
 	return strings.ToLower(ev) == "sessionend"
 }
 
 func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
-	if !ptLocalHost() {
-		ptHandOff("not_local")
+	if !platform.PtLocalHost() {
+		platform.PtHandOff("not_local")
 		return nil, false
 	}
-	evRaw, exact := pyStrOrEmpty(in, "hook_event_name")
+	evRaw, exact := pyx.StrOrEmpty(in, "hook_event_name")
 	if !exact {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return nil, false
 	}
 	j := &stJob{end: stIsSessionEnd(evRaw)}
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
-		ptHandOff("claude_home")
+		platform.PtHandOff("claude_home")
 		return nil, false
 	}
-	if j.snap, ok = ptSnapshotDir(); !ok {
-		ptHandOff("snap_dir")
+	if j.snap, ok = platform.PtSnapshotDir(); !ok {
+		platform.PtHandOff("snap_dir")
 		return nil, false
 	}
 	if j.statusPath, j.statusText, j.statusEnt, ok = stPlanStatus(home, in, now); !ok {
@@ -138,9 +141,9 @@ func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 	}
 	var workerArgs []string
 	if j.end {
-		sid, exact := pyStrOrEmpty(in, "session_id")
+		sid, exact := pyx.StrOrEmpty(in, "session_id")
 		if !exact {
-			ptHandOff("payload")
+			platform.PtHandOff("payload")
 			return nil, false
 		}
 		j.markSID = sid
@@ -149,7 +152,7 @@ func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 		transcript, ok1 := pcCaptureText(in, "transcript_path")
 		sid, ok2 := pcCaptureText(in, "session_id")
 		if !ok1 || !ok2 {
-			ptHandOff("stop_identity") // a truthy non-str
+			platform.PtHandOff("stop_identity") // a truthy non-str
 			return nil, false
 		}
 		var ok bool
@@ -165,7 +168,7 @@ func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 		}
 	}
 	j.argv = flWorkerArgv(plan.root, workerArgs) // fl_spawn_windows.go
-	j.env = setEnv(append([]string(nil), plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
+	j.env = platform.SetEnv(append([]string(nil), plan.env...), "TOKEN_OPTIMIZER_RUNTIME", "claude")
 	if cwd, err := os.Getwd(); err == nil {
 		j.cwd = cwd
 	}
@@ -174,7 +177,7 @@ func stPlanJob(in map[string]any, plan hookPlan, now time.Time) (*stJob, bool) {
 
 // stPlanStatus is _record_hook_status("stop_payload", ...): the new content of
 // hook-status.json and its entry. ok=false hands off.
-func stPlanStatus(home string, in map[string]any, now time.Time) (string, string, jsonObj, bool) {
+func stPlanStatus(home string, in map[string]any, now time.Time) (string, string, pyx.JsonObj, bool) {
 	path := filepath.Join(home, "token-optimizer", "hook-status.json")
 	has := func(key string) string {
 		if s, ok := in[key].(string); ok && s != "" {
@@ -183,12 +186,12 @@ func stPlanStatus(home string, in map[string]any, now time.Time) (string, string
 		return "no"
 	}
 	result := "stdin fields: " + strconv.Itoa(len(in)) + "; session_id=" + has("session_id") + "; transcript_path=" + has("transcript_path")
-	data, unsure := stStatusParse(readFileShared(path))
+	data, unsure := stStatusParse(platform.ReadFileShared(path))
 	if unsure {
-		ptHandOff("status_json")
+		platform.PtHandOff("status_json")
 		return "", "", nil, false
 	}
-	entry := jsonObj{{"at", rdPyISOUTC(now.Truncate(time.Second))}, {"result", result}}
+	entry := pyx.JsonObj{{K: "at", V: rdPyISOUTC(now.Truncate(time.Second))}, {K: "result", V: result}}
 	data = jsonObjSet(data, "stop_payload", entry)
 	return path, jsonDumpsIndent(data, true), entry, true
 }
@@ -198,7 +201,7 @@ func (j *stJob) run(stdout, stderr io.Writer) {
 	rdCustomReset()
 	// Merged again under the lock so a concurrent writer's key survives; a file
 	// that turned unjudgeable since the plan gets the planned content.
-	stStatusUpdate(j.statusPath, "stop_payload", j.statusEnt, func() (jsonObj, bool) {
+	stStatusUpdate(j.statusPath, "stop_payload", j.statusEnt, func() (pyx.JsonObj, bool) {
 		stWriteStatus(j.statusPath, j.statusText)
 		return nil, false
 	})
@@ -231,7 +234,7 @@ func (j *stJob) run(stdout, stderr io.Writer) {
 // transcript now exists, at most once per session (the quality-cache-force
 // marker, written only after a score).
 type stQualityBoot struct {
-	e         *ptQEnv
+	e         *platform.Env
 	sj        string // the payload's transcript_path
 	cachePath string
 	marker    string // the once-per-session marker ("" = none)
@@ -248,8 +251,8 @@ func stPlanQualityBoot(transcript, sid string, now time.Time) (b *stQualityBoot)
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			if u, is := r.(ptQUnsure); is {
-				rgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.why), now)
+			if u, is := r.(pyx.PtQUnsure); is {
+				platform.RgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.Why), now)
 			}
 			b = nil
 		}
@@ -278,21 +281,21 @@ func stPlanQualityBoot(transcript, sid string, now time.Time) (b *stQualityBoot)
 func (b *stQualityBoot) run(r *ptRun) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			if u, is := rec.(ptQUnsure); is {
-				rgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.why), time.Now())
+			if u, is := rec.(pyx.PtQUnsure); is {
+				platform.RgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.Why), time.Now())
 			}
 		}
 	}()
-	b.e.now = time.Now() // quality_cache stamps its own time.time()
+	b.e.Now = time.Now() // quality_cache stamps its own time.time()
 	f := planForced(b.e, b.sj, b.cachePath)
 	var out strings.Builder
 	f.run(r, &out, r.stderr)
 	// `score is not None`: this run wrote the cache (its timestamp is in it).
 	if b.marker != "" && f.plan != nil && ptQExists(b.cachePath) {
-		got := ptQGet(ptQReadQualityCache(b.cachePath), "timestamp", nil)
-		if got != nil && got == ptQGet(f.plan.result, "timestamp", nil) {
+		got := pyx.PtQGet(ptQReadQualityCache(b.cachePath), "timestamp", nil)
+		if got != nil && got == pyx.PtQGet(f.plan.result, "timestamp", nil) {
 			if os.MkdirAll(filepath.Dir(b.marker), 0o777) == nil {
-				_ = os.WriteFile(b.marker, []byte(`{"ts": `+itoa64(time.Now().UnixMilli())+`}`), 0o666)
+				_ = os.WriteFile(b.marker, []byte(`{"ts": `+pyx.Itoa64(time.Now().UnixMilli())+`}`), 0o666)
 			}
 		}
 	}
@@ -308,7 +311,7 @@ func stWriteStatus(path, text string) {
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return
 	}
-	_ = writeStringAtomic(path, strings.ReplaceAll(text, "\n", "\r\n"), 0o666)
+	_ = platform.WriteStringAtomic(path, strings.ReplaceAll(text, "\n", "\r\n"), 0o666)
 }
 
 // stAtomicWrite is atomic_io.atomic_write(path, content, replace_symlink=True):
@@ -317,7 +320,7 @@ func stAtomicWrite(path, content string) bool {
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return false
 	}
-	return writeStringAtomic(path, content, 0o600) == nil
+	return platform.WriteStringAtomic(path, content, 0o600) == nil
 }
 
 // stMarkEnded is keepwarm_safety.mark_ended(directory, session_id): the stamp
@@ -329,7 +332,7 @@ func stMarkEnded(dir, sid string) {
 	}
 	sum := sha256.Sum256([]byte(sid))
 	path := filepath.Join(dir, "kw2-ended-"+hex.EncodeToString(sum[:]))
-	stamp := pyFloatStr(float64(time.Now().UnixNano()) / 1e9)
+	stamp := pyx.FloatStr(float64(time.Now().UnixNano()) / 1e9)
 	held, release := stStateLock(dir)
 	if held {
 		defer release()

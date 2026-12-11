@@ -26,6 +26,8 @@ import (
 	"io"
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbGapRfAvCtx is the facade the reused `tokopt next` / apply-safe ports read, on this build's
@@ -38,8 +40,8 @@ func dbGapRfAvCtx(c *dbCtx) *avCtx {
 }
 
 // dbGapRfNext mirrors next_actions.on_savings_refresh(facade, summary).
-func dbGapRfNext(c *dbCtx, summary jsonObj) {
-	if !dbGapRfIs30(ptQGet(summary, "period_days", int64(30))) {
+func dbGapRfNext(c *dbCtx, summary pyx.JsonObj) {
+	if !dbGapRfIs30(pyx.PtQGet(summary, "period_days", int64(30))) {
 		return
 	}
 	x := dbGapRfAvCtx(c)
@@ -50,8 +52,8 @@ func dbGapRfNext(c *dbCtx, summary jsonObj) {
 	plan, cachedAt := avNextCachedPlan(x, cachePath, now)
 	if cachedAt == nil { // plan is None
 		if avCatch(func() { plan = avBuildPlan(x) }) != "" || plan == nil {
-			plan = jsonObj{} // _call returned None
-		} else if avNextWrite(cachePath, jsonObj{{"computed_at", stamp}, {"plan", plan}}) != nil {
+			plan = pyx.JsonObj{} // _call returned None
+		} else if avNextWrite(cachePath, pyx.JsonObj{{K: "computed_at", V: stamp}, {K: "plan", V: plan}}) != nil {
 			dbGapRfRaise("OSError")
 		}
 	}
@@ -61,23 +63,23 @@ func dbGapRfNext(c *dbCtx, summary jsonObj) {
 	var ident any
 	var amount float64
 	found := false
-	actions, _ := ptQGet(result, "actions", nil).([]any)
+	actions, _ := pyx.PtQGet(result, "actions", nil).([]any)
 	for _, v := range actions {
-		a := v.(jsonObj)
-		if net, isNum := ptQGet(a, "net_usd_month", nil).(float64); isNum && ptQGet(a, "bound", nil) == "firm" {
-			ident, amount, found = ptQGet(a, "id", nil), net, true
+		a := v.(pyx.JsonObj)
+		if net, isNum := pyx.PtQGet(a, "net_usd_month", nil).(float64); isNum && pyx.PtQGet(a, "bound", nil) == "firm" {
+			ident, amount, found = pyx.PtQGet(a, "id", nil), net, true
 			break
 		}
 	}
 	historyPath := filepath.Join(dir, "next_action_history.json")
 	history := avNextRead(historyPath)
-	output := jsonObj{}
+	output := pyx.JsonObj{}
 	if found && amount >= 5 {
 		id := ident.(string) // the candidate ids _report builds
-		fresh := jsonObj{{"first_seen", stamp}, {"net_usd_month", amount}}
-		record, has := jsonObjGet(history, id)
+		fresh := pyx.JsonObj{{K: "first_seen", V: stamp}, {K: "net_usd_month", V: amount}}
+		record, has := pyx.JsonObjGet(history, id)
 		if !has {
-			record = jsonObj{} // history.get(ident, {})
+			record = pyx.JsonObj{} // history.get(ident, {})
 		}
 		age, old, ok := dbGapRfRecordAge(c, record, now)
 		if !ok {
@@ -89,8 +91,8 @@ func dbGapRfNext(c *dbCtx, summary jsonObj) {
 		history = jsonObjSet(history, id, record)
 		if age < 7 {
 			short := "+$" + avCommaFixed(amount, 0) + "/mo ready: /token-optimizer:next"
-			output = jsonObj{{"id", id}, {"short", runeHead(short, 40)}, {"net_usd_month", amount},
-				{"first_seen", ptQGet(record.(jsonObj), "first_seen", nil)}, {"computed_at", stamp}}
+			output = pyx.JsonObj{{K: "id", V: id}, {K: "short", V: pyx.RuneHead(short, 40)}, {K: "net_usd_month", V: amount},
+				{K: "first_seen", V: pyx.PtQGet(record.(pyx.JsonObj), "first_seen", nil)}, {K: "computed_at", V: stamp}}
 		}
 	}
 	if avNextWrite(historyPath, history) != nil {
@@ -103,14 +105,14 @@ func dbGapRfNext(c *dbCtx, summary jsonObj) {
 
 // dbGapRfIs30 is `value == 30` (the opposite of `!= 30`) for a payload value.
 func dbGapRfIs30(v any) bool {
-	n, ok := ptQNumOf(v)
+	n, ok := pyx.PtQNumOf(v)
 	if !ok {
 		return false
 	}
-	if n.isF {
-		return n.f == 30
+	if n.IsF {
+		return n.F == 30
 	}
-	return n.i == 30
+	return n.I == 30
 }
 
 // dbGapRfPool is _call('cold_guard', 'pool', facade): resolve(facade, now), then
@@ -120,11 +122,11 @@ func dbGapRfPool(c *dbCtx) (pool any) {
 		dbSvEstColdResolve(c)
 		drops := dbSvCoreCacheDropSavings(c, 30)
 		dollars := 0.0
-		if v := ptQGet(drops, "cost_saved_usd", nil); ptQTruthy(v) {
+		if v := pyx.PtQGet(drops, "cost_saved_usd", nil); pyx.PtQTruthy(v) {
 			dollars = avFloatOf(v)
 		}
-		pool = jsonObj{{"days", int64(30)}, {"events", avIntOr0(ptQGet(drops, "est_drops", nil))},
-			{"cost_saved_usd", dollars}}
+		pool = pyx.JsonObj{{K: "days", V: int64(30)}, {K: "events", V: avIntOr0(pyx.PtQGet(drops, "est_drops", nil))},
+			{K: "cost_saved_usd", V: dollars}}
 	}) != "" {
 		return nil
 	}
@@ -135,11 +137,11 @@ func dbGapRfPool(c *dbCtx) (pool any) {
 // first_seen and float(record['net_usd_month']); ok=false where it raises KeyError,
 // ValueError or TypeError.
 func dbGapRfRecordAge(c *dbCtx, record any, now time.Time) (float64, float64, bool) {
-	rec, isDict := record.(jsonObj)
+	rec, isDict := record.(pyx.JsonObj)
 	if !isDict {
 		return 0, 0, false // a list, str, number or None indexed by a str: TypeError
 	}
-	v, has := jsonObjGet(rec, "first_seen")
+	v, has := pyx.JsonObjGet(rec, "first_seen")
 	if !has {
 		return 0, 0, false
 	}
@@ -149,15 +151,15 @@ func dbGapRfRecordAge(c *dbCtx, record any, now time.Time) (float64, float64, bo
 	}
 	us := now.UnixMicro() - first.UnixMicro()
 	if us >= 1<<53 || us <= -(1<<53) {
-		ptQFail("db_gap_refresh_next_age_range")
+		pyx.PtQFail("db_gap_refresh_next_age_range")
 	}
 	age := float64(us) / 1e6 / 86400 // timedelta.total_seconds() / 86400
-	amount, has := jsonObjGet(rec, "net_usd_month")
+	amount, has := pyx.JsonObjGet(rec, "net_usd_month")
 	if !has {
 		return 0, 0, false
 	}
-	old, st := pyFloatAny(amount)
-	if st != pyFloatOK {
+	old, st := pyx.FloatAny(amount)
+	if st != pyx.FloatOK {
 		return 0, 0, false
 	}
 	return age, old, true // float('nan') stays NaN: the comparisons after it are False, as in Python

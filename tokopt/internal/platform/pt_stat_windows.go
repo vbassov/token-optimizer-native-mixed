@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 import (
 	"io/fs"
@@ -29,9 +29,9 @@ func ptFileInfoByPath(p string) (windows.ByHandleFileInformation, bool) {
 	return info, true
 }
 
-// ptStatGeneration is "{st_dev}:{st_ino}:{st_size}:{st_mtime_ns}" of path p
+// PtStatGeneration is "{st_dev}:{st_ino}:{st_size}:{st_mtime_ns}" of path p
 // (st = its lstat) as CPython reports them on Windows (volume serial, file index).
-func ptStatGeneration(p string, st fs.FileInfo) string {
+func PtStatGeneration(p string, st fs.FileInfo) string {
 	tail := strconv.FormatInt(st.Size(), 10) + ":" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
 	if info, ok := ptFileInfoByPath(p); ok {
 		ino := uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow)
@@ -40,8 +40,8 @@ func ptStatGeneration(p string, st fs.FileInfo) string {
 	return "0:0:" + tail
 }
 
-// ptNlink is lstat(p).st_nlink (1 when it cannot be read).
-func ptNlink(p string, _ fs.FileInfo) uint64 {
+// PtNlink is lstat(p).st_nlink (1 when it cannot be read).
+func PtNlink(p string, _ fs.FileInfo) uint64 {
 	if info, ok := ptFileInfoByPath(p); ok {
 		return uint64(info.NumberOfLinks)
 	}

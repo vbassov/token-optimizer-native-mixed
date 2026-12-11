@@ -21,6 +21,9 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // rpKWDBMissing is str(sqlite3.OperationalError) for a trends.db that does not exist.
@@ -32,14 +35,14 @@ func rpKWVerifiedKeys(c *dbCtx) (keys map[string]bool, errMsg string) {
 	if _, err := os.Stat(c.TrendsDB); err != nil && os.IsNotExist(err) {
 		return nil, rpKWDBMissing
 	}
-	db, ok := sqlConnectRO(c.TrendsDB, 150*time.Millisecond)
+	db, ok := platform.SqlConnectRO(c.TrendsDB, 150*time.Millisecond)
 	if !ok {
-		ptQFail("trends.db that does not open read-only")
+		pyx.PtQFail("trends.db that does not open read-only")
 	}
-	defer db.close()
-	res, err := db.query("SELECT pause_key FROM savings_events WHERE event_type = 'keepwarm_estimated' AND pause_key IS NOT NULL")
+	defer db.Close()
+	res, err := db.Query("SELECT pause_key FROM savings_events WHERE event_type = 'keepwarm_estimated' AND pause_key IS NOT NULL")
 	if err != nil {
-		ptQFail("savings_events query error")
+		pyx.PtQFail("savings_events query error")
 	}
 	keys = map[string]bool{}
 	for _, r := range res {
@@ -49,10 +52,10 @@ func rpKWVerifiedKeys(c *dbCtx) (keys map[string]bool, errMsg string) {
 }
 
 // rpKWVerifiedRows is the ledger filter of verified_summary.
-func rpKWVerifiedRows(rows []jsonObj, keys map[string]bool) []jsonObj {
-	var kept []jsonObj
+func rpKWVerifiedRows(rows []pyx.JsonObj, keys map[string]bool) []pyx.JsonObj {
+	var kept []pyx.JsonObj
 	for _, row := range rows {
-		if rpKWStatus(row) != "realized" || keys[dbCacheHashKey(ptQGet(row, "pause_key", nil))] {
+		if rpKWStatus(row) != "realized" || keys[dbCacheHashKey(pyx.PtQGet(row, "pause_key", nil))] {
 			kept = append(kept, row)
 		}
 	}
@@ -61,14 +64,14 @@ func rpKWVerifiedRows(rows []jsonObj, keys map[string]bool) []jsonObj {
 
 // rpKWFeatureEnabled is lifecycle._is_v5_feature_enabled("keepwarm").
 func rpKWFeatureEnabled(e *colEnv) bool {
-	if v, set := resolveFeatureEnv(e.ptQEnv, "TOKEN_OPTIMIZER_KEEPWARM"); set {
+	if v, set := resolveFeatureEnv(e.Env, "TOKEN_OPTIMIZER_KEEPWARM"); set {
 		if r, ok := ptQInterpretFlag(v); ok {
 			return r
 		}
 	}
-	cfg := readConfigFlag(e.ptQEnv, "v5_keepwarm", nil)
+	cfg := readConfigFlag(e.Env, "v5_keepwarm", nil)
 	if cfg == nil {
-		if s, ok := readConfigFlag(e.ptQEnv, "keepwarm_consent", "unasked").(string); ok && s == "declined" {
+		if s, ok := readConfigFlag(e.Env, "keepwarm_consent", "unasked").(string); ok && s == "declined" {
 			return false
 		}
 	}
@@ -81,7 +84,7 @@ func rpKWFeatureEnabled(e *colEnv) bool {
 }
 
 // rpKWGate is cache_policy.keepwarm_gate(): always (False, reason).
-func rpKWGate(c *dbCtx, kw *dkModCtx, rows []jsonObj, keys map[string]bool, keysErr string, now float64) string {
+func rpKWGate(c *dbCtx, kw *dkModCtx, rows []pyx.JsonObj, keys map[string]bool, keysErr string, now float64) string {
 	if v, _ := kw.env("TOKEN_OPTIMIZER_KEEPWARM_PING"); v != "" {
 		return "ping-process"
 	}
@@ -104,7 +107,7 @@ func rpKWGate(c *dbCtx, kw *dkModCtx, rows []jsonObj, keys map[string]bool, keys
 	reason := "live-resume-unverified"
 	if dbCacheTry(func() {
 		s := rpKWSpendSummary(c, rpKWVerifiedRows(rows, keys), int64(30), now)
-		if colPyInt(rpIdx(s, "pings")) != 0 && rpNum(rpIdx(s, "net_usd")).float() < 0 {
+		if colPyInt(rpIdx(s, "pings")) != 0 && rpNum(rpIdx(s, "net_usd")).Float() < 0 {
 			reason = "negative-net"
 		}
 	}) {
@@ -114,7 +117,7 @@ func rpKWGate(c *dbCtx, kw *dkModCtx, rows []jsonObj, keys map[string]bool, keys
 }
 
 // rpKWTripwireHealth is cache_policy._keepwarm_tripwire_health(rows).
-func rpKWTripwireHealth(rows []jsonObj) jsonObj {
+func rpKWTripwireHealth(rows []pyx.JsonObj) pyx.JsonObj {
 	var total, errored int64
 	type sess struct {
 		key string
@@ -125,8 +128,8 @@ func rpKWTripwireHealth(rows []jsonObj) jsonObj {
 	resolved := map[string]bool{}
 	for _, r := range rows {
 		st := rpKWStatus(r)
-		sid := ptQGet(r, "session_id", nil)
-		if !ptQTruthy(sid) {
+		sid := pyx.PtQGet(r, "session_id", nil)
+		if !pyx.PtQTruthy(sid) {
 			sid = "unknown"
 		}
 		switch st {
@@ -156,36 +159,36 @@ func rpKWTripwireHealth(rows []jsonObj) jsonObj {
 	if total > 0 {
 		frac = float64(never) / float64(total)
 	}
-	return jsonObj{
-		{"pings_on_never_resumed", never},
-		{"total_pings", total},
-		{"errored_pings", errored},
-		{"fraction", pyRoundN(pyFl(frac), 4).f},
-		{"alarm", frac > 0.5},
+	return pyx.JsonObj{
+		{K: "pings_on_never_resumed", V: never},
+		{K: "total_pings", V: total},
+		{K: "errored_pings", V: errored},
+		{K: "fraction", V: pyx.RoundN(pyx.Fl(frac), 4).F},
+		{K: "alarm", V: frac > 0.5},
 	}
 }
 
 // rpKWSchedulerStatus is keepwarm_scheduler_status() on Windows (the launchd branch).
-func rpKWSchedulerStatus(kw *dkModCtx) jsonObj {
-	home, _ := userHome()
+func rpKWSchedulerStatus(kw *dkModCtx) pyx.JsonObj {
+	home, _ := platform.UserHome()
 	if home == "" {
-		ptQFail("home directory unknown")
+		pyx.PtQFail("home directory unknown")
 	}
 	plist := filepath.Join(home, "Library", "LaunchAgents", mcKwLabel+".plist")
-	markerFile := ptQReadJSON(filepath.Join(kw.snap, mcKwMarker), false)
-	_, markerDict := markerFile.v.(jsonObj)
-	hasMarker := markerFile.state == jsonFileOK && markerDict
+	markerFile := platform.PtQReadJSON(filepath.Join(kw.snap, mcKwMarker), false)
+	_, markerDict := markerFile.V.(pyx.JsonObj)
+	hasMarker := markerFile.State == platform.JsonFileOK && markerDict
 	hasPlist := ptQExists(plist)
 	reason := kw.kwHeadlessDisabled() // keepwarm_safety.scheduler_gate
 	if reason == "" && kw.kwTripwireMode() == "off" {
 		reason = "tripwire-off"
 	}
-	status := jsonObj{{"installed", hasPlist && hasMarker}, {"plist_path", plist}, {"label", mcKwLabel},
-		{"plist_exists", hasPlist}, {"marker_exists", hasMarker},
-		{"last_tick_ok", mcKwLastTickOK(kw.snap)}, {"last_tick_age", mcKwLastTickAge(kw.snap)},
-		{"consent", kw.kwConsent()}, {"billing_mode", kw.kwBillingMode()}, {"gate_allowed", reason == ""}}
+	status := pyx.JsonObj{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: mcKwLabel},
+		{K: "plist_exists", V: hasPlist}, {K: "marker_exists", V: hasMarker},
+		{K: "last_tick_ok", V: mcKwLastTickOK(kw.snap)}, {K: "last_tick_age", V: mcKwLastTickAge(kw.snap)},
+		{K: "consent", V: kw.kwConsent()}, {K: "billing_mode", V: kw.kwBillingMode()}, {K: "gate_allowed", V: reason == ""}}
 	if reason != "" {
-		status = append(status, jsonKV{"reason", reason})
+		status = append(status, pyx.JsonKV{K: "reason", V: reason})
 	}
 	return status
 }
@@ -194,30 +197,30 @@ func rpKWSchedulerStatus(kw *dkModCtx) jsonObj {
 // `except (JSONDecodeError, OSError, ValueError)`: (value, true), or (nil, false)
 // where the except branch runs. JSON that is not an object raises AttributeError.
 func rpKWSidecarGet(path, key string) (any, bool) {
-	f := ptQReadJSON(path, false)
-	if f.state != jsonFileOK {
+	f := platform.PtQReadJSON(path, false)
+	if f.State != platform.JsonFileOK {
 		return nil, false
 	}
-	d, ok := f.v.(jsonObj)
+	d, ok := f.V.(pyx.JsonObj)
 	if !ok {
-		ptQFail("keep-warm sidecar that is not a JSON object")
+		pyx.PtQFail("keep-warm sidecar that is not a JSON object")
 	}
-	return ptQGet(d, key, nil), true
+	return pyx.PtQGet(d, key, nil), true
 }
 
 // rpKWReport is cache_policy.keepwarm_report(): the report, or errMsg where it raises a
 // message this port reproduces.
-func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep jsonObj, errMsg string) {
+func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep pyx.JsonObj, errMsg string) {
 	billing := kw.kwBillingMode()
 	consent := kw.kwConsent()
-	limitsLab := ptQTruthy(readConfigFlag(kw.e.ptQEnv, "keepwarm_limits_lab", false))
+	limitsLab := pyx.PtQTruthy(readConfigFlag(kw.e.Env, "keepwarm_limits_lab", false))
 	rows := dbCacheLedgerRows(c)
 	keys, keysErr := rpKWVerifiedKeys(c)
 	gateReason := rpKWGate(c, kw, rows, keys, keysErr, now)
 	twMode := kw.kwTripwireMode()
 	sustain := false
 	if v, ok := rpKWSidecarGet(filepath.Join(c.SnapshotDir, "keepwarm_promotion.json"), "sustain_allowed"); ok {
-		sustain = ptQTruthy(v)
+		sustain = pyx.PtQTruthy(v)
 	}
 	// keepwarm_gate always refuses (gate_allowed False), so "sustain" and
 	// "probe-only" are unreachable.
@@ -232,7 +235,7 @@ func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep jsonObj, errMsg string
 	vrows := rpKWVerifiedRows(rows, keys)
 	s7 := rpKWSpendSummary(c, vrows, int64(7), now)
 	s30 := rpKWSpendSummary(c, vrows, int64(30), now) // measure.py binds keepwarm_report(days=30)
-	s30 = append(s30, jsonKV{"manual_pings", dbSvEstKeepwarmManual(rows, now-30*86400)})
+	s30 = append(s30, pyx.JsonKV{K: "manual_pings", V: dbSvEstKeepwarmManual(rows, now-30*86400)})
 	health := rpKWTripwireHealth(rows)
 	twRatio, _ := rpKWSidecarGet(filepath.Join(c.SnapshotDir, "keepwarm_tripwire.json"), "ratio_7d")
 	sched := rpKWSchedulerStatus(kw)
@@ -242,7 +245,7 @@ func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep jsonObj, errMsg string
 	samples := rpKWMeterSamples(c)
 	allDicts := true
 	for _, s := range samples {
-		if _, ok := s.(jsonObj); !ok {
+		if _, ok := s.(pyx.JsonObj); !ok {
 			allDicts = false // AttributeError inside the summary: quota_value None
 		}
 	}
@@ -253,26 +256,26 @@ func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep jsonObj, errMsg string
 	if !hasPings {
 		empty = "Keep-warm: paused while we prove it is safe and saves you money"
 	}
-	return jsonObj{
-		{"mode", mode},
-		{"billing", billing},
-		{"consent", consent},
-		{"limits_lab", limitsLab},
-		{"gate_allowed", false},
-		{"gate_reason", gateReason},
-		{"sustain_allowed", sustain},
-		{"tripwire_mode", twMode},
-		{"tripwire_ratio_7d", twRatio},
-		{"scheduler", sched},
-		{"last_tick_ok", ptQGet(sched, "last_tick_ok", nil)},
-		{"last_tick_age", ptQGet(sched, "last_tick_age", nil)},
-		{"window_7d", s7},
-		{"window_30d", s30},
-		{"health", health},
-		{"quota_value", quota},
-		{"top_sessions", rpIdx(s30, "top_sessions")},
-		{"has_pings", hasPings},
-		{"empty_state", empty},
+	return pyx.JsonObj{
+		{K: "mode", V: mode},
+		{K: "billing", V: billing},
+		{K: "consent", V: consent},
+		{K: "limits_lab", V: limitsLab},
+		{K: "gate_allowed", V: false},
+		{K: "gate_reason", V: gateReason},
+		{K: "sustain_allowed", V: sustain},
+		{K: "tripwire_mode", V: twMode},
+		{K: "tripwire_ratio_7d", V: twRatio},
+		{K: "scheduler", V: sched},
+		{K: "last_tick_ok", V: pyx.PtQGet(sched, "last_tick_ok", nil)},
+		{K: "last_tick_age", V: pyx.PtQGet(sched, "last_tick_age", nil)},
+		{K: "window_7d", V: s7},
+		{K: "window_30d", V: s30},
+		{K: "health", V: health},
+		{K: "quota_value", V: quota},
+		{K: "top_sessions", V: rpIdx(s30, "top_sessions")},
+		{K: "has_pings", V: hasPings},
+		{K: "empty_state", V: empty},
 	}, ""
 }
 
@@ -300,10 +303,10 @@ func runKeepwarmReport(args []string) int {
 		defer c.close()
 		ce, ok := newColEnvLive(time.Now())
 		if !ok {
-			ptQFail("remote host or unresolvable claude dir")
+			pyx.PtQFail("remote host or unresolvable claude dir")
 		}
 		kw := &dkModCtx{e: ce, snap: ce.SnapDir}
-		var rep jsonObj
+		var rep pyx.JsonObj
 		var errMsg string
 		func() {
 			defer dbGuard(dbCacheGuard)
@@ -311,14 +314,14 @@ func runKeepwarmReport(args []string) int {
 		}()
 		if errMsg != "" {
 			if asJSON {
-				o.P(jsonDumps(jsonObj{{"error", errMsg}}, true, false))
+				o.P(pyx.JsonDumps(pyx.JsonObj{{K: "error", V: errMsg}}, true, false))
 			} else {
 				o.P("[Token Optimizer] keep-warm report failed: " + errMsg)
 			}
 			return 1
 		}
 		if asJSON {
-			o.P(jsonDumps(rep, true, false))
+			o.P(pyx.JsonDumps(rep, true, false))
 			return 0
 		}
 		o.P("[Token Optimizer] keep-warm report:")
@@ -326,25 +329,25 @@ func runKeepwarmReport(args []string) int {
 			", consent=" + rpStr(rpIdx(rep, "consent")) + ", gate=" + rpStr(rpIdx(rep, "gate_reason")) + ")")
 		sched := rpIdx(rep, "scheduler")
 		line := "  scheduler: not installed"
-		if ptQTruthy(rpGet(sched, "installed", nil)) {
+		if pyx.PtQTruthy(rpGet(sched, "installed", nil)) {
 			line = "  scheduler: installed"
 		}
-		if lbl := rpGet(sched, "label", nil); ptQTruthy(lbl) {
+		if lbl := rpGet(sched, "label", nil); pyx.PtQTruthy(lbl) {
 			line += " (" + rpStr(lbl) + ")"
 		}
 		o.P(line)
 		ratio := "  ratio_7d=n/a"
 		if r := rpGet(rep, "tripwire_ratio_7d", nil); r != nil {
 			if _, isStr := r.(string); isStr {
-				ptQFail("tripwire ratio that is not a number")
+				pyx.PtQFail("tripwire ratio that is not a number")
 			}
-			if _, isNum := ptQNumOf(r); !isNum {
-				ptQFail("tripwire ratio that is not a number")
+			if _, isNum := pyx.PtQNumOf(r); !isNum {
+				pyx.PtQFail("tripwire ratio that is not a number")
 			}
 			ratio = "  ratio_7d=" + rpF(r, ".2f")
 		}
 		o.P("  tripwire: " + rpStr(rpIdx(rep, "tripwire_mode")) + ratio)
-		if !ptQTruthy(rpIdx(rep, "has_pings")) {
+		if !pyx.PtQTruthy(rpIdx(rep, "has_pings")) {
 			o.P("  " + rpStr(rpIdx(rep, "empty_state")))
 			return 0
 		}
@@ -357,9 +360,9 @@ func runKeepwarmReport(args []string) int {
 			o.P("  " + lw.label + ": " + rpStr(pings) + " pings (" + rpStr(rpGet(w, "ok_count", int64(0))) + " ok, " +
 				rpStr(rpGet(w, "error_count", int64(0))) + " error, " + rpStr(rpGet(w, "timeout_count", int64(0))) +
 				" timeout), spend $" + rpF(rpIdx(w, "spend_usd"), ".2f") + ", realized $" + rpF(rpIdx(w, "realized_usd"), ".2f") +
-				", NET " + mcRecsUSD(rpNum(rpIdx(w, "net_usd")).float(), false) + " (" + rpStr(rpIdx(w, "realized_count")) +
+				", NET " + mcRecsUSD(rpNum(rpIdx(w, "net_usd")).Float(), false) + " (" + rpStr(rpIdx(w, "realized_count")) +
 				" realized / " + rpStr(rpIdx(w, "loss_count")) + " loss)")
-			if orphans := rpGet(w, "orphan_firing_count", int64(0)); ptQTruthy(orphans) {
+			if orphans := rpGet(w, "orphan_firing_count", int64(0)); pyx.PtQTruthy(orphans) {
 				o.P("      WARN: " + rpStr(orphans) + " orphaned firing rows ($" + rpF(rpGet(w, "orphan_firing_usd", 0.0), ".2f") +
 					" spent, never resolved -- outcome booking may be broken)")
 			}
@@ -370,15 +373,15 @@ func runKeepwarmReport(args []string) int {
 		}
 		h := rpIdx(rep, "health")
 		alarm := ""
-		if ptQTruthy(rpIdx(h, "alarm")) {
+		if pyx.PtQTruthy(rpIdx(h, "alarm")) {
 			alarm = "  ALARM"
 		}
 		o.P("  health: pings-on-never-resumed " + rpStr(rpIdx(h, "pings_on_never_resumed")) + "/" + rpStr(rpIdx(h, "total_pings")) +
-			" (" + rpF(rpNum(rpIdx(h, "fraction")).float()*100, ".0f") + "%" + alarm + ")")
+			" (" + rpF(rpNum(rpIdx(h, "fraction")).Float()*100, ".0f") + "%" + alarm + ")")
 		if age := rpGet(rep, "last_tick_age", nil); age != nil {
-			mins := int64(rpPyFloorDivF(rpNum(age).float(), 60))
+			mins := int64(rpPyFloorDivF(rpNum(age).Float(), 60))
 			okStr := "ISSUE"
-			if ptQTruthy(rpGet(rep, "last_tick_ok", nil)) {
+			if pyx.PtQTruthy(rpGet(rep, "last_tick_ok", nil)) {
 				okStr = "ok"
 			}
 			o.P("  last tick: " + rpStr(mins) + "m ago (" + okStr + ")")
@@ -388,16 +391,16 @@ func runKeepwarmReport(args []string) int {
 			for _, t := range tops {
 				sid, isStr := rpIdx(t, "session_id").(string)
 				if !isStr {
-					ptQFail("top session id that is not a str")
+					pyx.PtQFail("top session id that is not a str")
 				}
-				o.P("    " + rpF(runeHead(sid, 24), "<24") + "  realized $" + rpF(rpIdx(t, "realized_usd"), ".2f") +
+				o.P("    " + rpF(pyx.RuneHead(sid, 24), "<24") + "  realized $" + rpF(rpIdx(t, "realized_usd"), ".2f") +
 					"  spend $" + rpF(rpIdx(t, "spend_usd"), ".2f") + "  (" + rpStr(rpIdx(t, "pings")) + " pings)")
 			}
 		}
-		if qv := rpGet(rep, "quota_value", nil); ptQTruthy(qv) && !rpEq(rpGet(rep, "billing", nil), "api") {
+		if qv := rpGet(rep, "quota_value", nil); pyx.PtQTruthy(qv) && !rpEq(rpGet(rep, "billing", nil), "api") {
 			m := rpGet(qv, "meters", nil)
-			if !ptQTruthy(m) {
-				m = jsonObj{}
+			if !pyx.PtQTruthy(m) {
+				m = pyx.JsonObj{}
 			}
 			fh, sd := rpGet(m, "five_hour_pct", nil), rpGet(m, "seven_day_pct", nil)
 			meter := "unavailable"

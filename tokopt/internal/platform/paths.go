@@ -1,13 +1,13 @@
-package main
+package platform
 
 // paths.go: where tokopt finds the user's folders, one rule each.
 //
-//   - userHome: the profile folder (Path.home() on Windows): USERPROFILE,
+//   - UserHome: the profile folder (Path.home() on Windows): USERPROFILE,
 //     else HOMEDRIVE+HOMEPATH; absolute or nothing.
-//   - expandUser: a leading "~" or "~user" (ntpath.expanduser, the rule
+//   - ExpandUser: a leading "~" or "~user" (ntpath.expanduser, the rule
 //     pathlib and os.path follow on Windows).
-//   - claudeConfigDir, claudeHome: CLAUDE_CONFIG_DIR and the Claude folder.
-//   - resolveExisting (pt_resolve_windows.go), resolveLoose, resolveStrict:
+//   - ClaudeConfigDir, ClaudeHome: CLAUDE_CONFIG_DIR and the Claude folder.
+//   - ResolveExisting (pt_resolve_windows.go), ResolveLoose, ResolveStrict:
 //     Path.resolve() of an existing path, of one whose tail may be missing,
 //     and of one that must exist.
 //
@@ -28,6 +28,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func isPathSep(c byte) bool { return c == '\\' || c == '/' }
@@ -53,9 +55,9 @@ func userHomeEnv(getenv func(string) (string, bool)) (string, bool) {
 	return drive + `\` + hp, true
 }
 
-// userHome is the user's profile folder, cleaned; ok=false when it is unset
+// UserHome is the user's profile folder, cleaned; ok=false when it is unset
 // or not absolute.
-func userHome() (string, bool) {
+func UserHome() (string, bool) {
 	h, ok := userHomeEnv(os.LookupEnv)
 	if !ok || h == "" || !filepath.IsAbs(h) {
 		return "", false
@@ -63,16 +65,16 @@ func userHome() (string, bool) {
 	return filepath.Clean(h), true
 }
 
-// expandUser is Path(p).expanduser() on Windows: a leading "~" (up to the
+// ExpandUser is Path(p).expanduser() on Windows: a leading "~" (up to the
 // first separator) becomes the profile folder, "~user" the folder of that
 // name beside it when the profile folder is named after USERNAME. The rest of
 // p is kept as written. ok=false where the expansion cannot be made (no
 // profile folder, an unguessable "~user"): ntpath then returns p unchanged and
 // pathlib raises. A p without a leading "~" is returned as is.
-func expandUser(p string) (string, bool) { return expandUserEnv(p, os.LookupEnv) }
+func ExpandUser(p string) (string, bool) { return ExpandUserEnv(p, os.LookupEnv) }
 
-// expandUserEnv is expandUser with the environment read through getenv.
-func expandUserEnv(p string, getenv func(string) (string, bool)) (string, bool) {
+// ExpandUserEnv is ExpandUser with the environment read through getenv.
+func ExpandUserEnv(p string, getenv func(string) (string, bool)) (string, bool) {
 	if !strings.HasPrefix(p, "~") {
 		return p, true
 	}
@@ -120,57 +122,57 @@ func ntSplit(p string) (dir, base string) {
 }
 
 var (
-	// errConfigDirUnexpandable: CLAUDE_CONFIG_DIR starts with "~" and no
+	// ErrConfigDirUnexpandable: CLAUDE_CONFIG_DIR starts with "~" and no
 	// profile folder can be found for it.
-	errConfigDirUnexpandable = errors.New("CLAUDE_CONFIG_DIR could not be expanded")
-	// errConfigDirRejected: CLAUDE_CONFIG_DIR is not an absolute, existing,
+	ErrConfigDirUnexpandable = errors.New("CLAUDE_CONFIG_DIR could not be expanded")
+	// ErrConfigDirRejected: CLAUDE_CONFIG_DIR is not an absolute, existing,
 	// non-symlink directory.
-	errConfigDirRejected = errors.New("CLAUDE_CONFIG_DIR is not an existing absolute directory")
+	ErrConfigDirRejected = errors.New("CLAUDE_CONFIG_DIR is not an existing absolute directory")
 )
 
-// claudeConfigDir is the CLAUDE_CONFIG_DIR rule (see the top of this file):
+// ClaudeConfigDir is the CLAUDE_CONFIG_DIR rule (see the top of this file):
 // ("", nil) when unset or blank, the resolved directory when usable, and an
 // error when it is set but not usable.
-func claudeConfigDir() (string, error) {
-	raw := stripSpace(os.Getenv("CLAUDE_CONFIG_DIR"))
+func ClaudeConfigDir() (string, error) {
+	raw := pyx.StripSpace(os.Getenv("CLAUDE_CONFIG_DIR"))
 	if raw == "" {
 		return "", nil
 	}
-	p, ok := expandUser(raw)
+	p, ok := ExpandUser(raw)
 	if !ok {
-		return "", errConfigDirUnexpandable
+		return "", ErrConfigDirUnexpandable
 	}
-	if !filepath.IsAbs(p) || !isDirFollow(p) || isSymlink(p) {
-		return "", errConfigDirRejected
+	if !filepath.IsAbs(p) || !IsDirFollow(p) || IsSymlink(p) {
+		return "", ErrConfigDirRejected
 	}
-	return resolveLoose(p), nil
+	return ResolveLoose(p), nil
 }
 
-// claudeHome is runtime_env.claude_home(): the CLAUDE_CONFIG_DIR folder when
+// ClaudeHome is runtime_env.claude_home(): the CLAUDE_CONFIG_DIR folder when
 // it is usable, else <home>\.claude. ok=false only without a profile folder.
-func claudeHome() (string, bool) {
-	if dir, _ := claudeConfigDir(); dir != "" {
+func ClaudeHome() (string, bool) {
+	if dir, _ := ClaudeConfigDir(); dir != "" {
 		return dir, true
 	}
-	h, ok := userHome()
+	h, ok := UserHome()
 	if !ok {
 		return "", false
 	}
 	return filepath.Join(h, ".claude"), true
 }
 
-// resolveLoose is Path(p).resolve() (strict=False) on Windows: the deepest
-// existing ancestor is resolved by resolveExisting (links, junctions, 8.3
+// ResolveLoose is Path(p).resolve() (strict=False) on Windows: the deepest
+// existing ancestor is resolved by ResolveExisting (links, junctions, 8.3
 // short names, subst and mapped drives), the missing tail is kept as written.
 // A path with no resolvable ancestor comes back absolute and cleaned.
-func resolveLoose(p string) string {
+func ResolveLoose(p string) string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return p
 	}
 	dir, tail := abs, ""
 	for {
-		if real, ok := resolveExisting(dir); ok {
+		if real, ok := ResolveExisting(dir); ok {
 			if tail == "" {
 				return real
 			}
@@ -189,10 +191,10 @@ func resolveLoose(p string) string {
 	}
 }
 
-// resolveStrict is Path(p).resolve(strict=True): resolveExisting, with an
+// ResolveStrict is Path(p).resolve(strict=True): ResolveExisting, with an
 // error when p does not resolve.
-func resolveStrict(p string) (string, error) {
-	if r, ok := resolveExisting(p); ok {
+func ResolveStrict(p string) (string, error) {
+	if r, ok := ResolveExisting(p); ok {
 		return r, nil
 	}
 	if _, err := os.Stat(p); err != nil {

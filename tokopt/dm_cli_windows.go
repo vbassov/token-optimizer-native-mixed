@@ -12,7 +12,7 @@ package main
 // cli.py "daemon-revive" and "daemon-status"). Install, ensure, heal and restart
 // are the SessionStart port's (ss_dmn2_windows.go); this file only adds the
 // command surface around them. All take --plugin-root. Where the port refuses
-// to guess (ptQFail) the command says why and exits 1.
+// to guess (pyx.PtQFail) the command says why and exits 1.
 
 import (
 	"errors"
@@ -26,6 +26,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"golang.org/x/sys/windows"
 )
@@ -57,7 +60,7 @@ func dmCLIContext(root string) (*ssCtx, bool) {
 	if !ok {
 		return nil, false
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return nil, false
 	}
@@ -67,12 +70,12 @@ func dmCLIContext(root string) (*ssCtx, bool) {
 	if root == "" {
 		return nil, false
 	}
-	ptPluginRoot = root
+	platform.PtPluginRoot = root
 	return &ssCtx{in: map[string]any{}, now: now, plan: hookPlan{root: root},
-		home: e.claudeDir, snap: snap, env: e, stderr: os.Stderr}, true
+		home: e.ClaudeDir, snap: snap, env: e, stderr: os.Stderr}, true
 }
 
-// dmCLICommand runs fn; a ptQFail anywhere discards its output, says why and
+// dmCLICommand runs fn; a pyx.PtQFail anywhere discards its output, says why and
 // exits 1.
 func dmCLICommand(name string, args []string, fn func(c *ssCtx, args []string) int) int {
 	fail := func(why string) int {
@@ -94,8 +97,8 @@ func dmCLICommand(name string, args []string, fn func(c *ssCtx, args []string) i
 }
 
 func dmCLIGuard(c *ssCtx, args []string, fn func(c *ssCtx, args []string) int) (code int, why string) {
-	if err := catchSkip(func() { code = fn(c, args) }); err != nil {
-		return 0, skipWhy(err)
+	if err := platform.CatchSkip(func() { code = fn(c, args) }); err != nil {
+		return 0, platform.SkipWhy(err)
 	}
 	return code, ""
 }
@@ -190,11 +193,11 @@ func dmSetupDaemon(c *ssCtx, args []string) int {
 // dmPersistHost is _persist_dashboard_host(persist).
 func dmPersistHost(c *ssCtx, persist bool) string {
 	host := ssDmn2EffectiveHost(c) // warns about an invalid value
-	raw, ok := c.env.env("TOKEN_OPTIMIZER_DASHBOARD_HOST")
+	raw, ok := c.env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOST")
 	if !ok {
 		raw = envOr(c.env, "TOKEN_OPTIMIZER_HOST")
 	}
-	switch raw = stripSpace(raw); raw {
+	switch raw = pyx.StripSpace(raw); raw {
 	case "127.0.0.1", "localhost", "0.0.0.0":
 		if !persist {
 			break
@@ -245,14 +248,14 @@ func dmSweepDirSafe(dir, snap, base string) bool {
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return false
 	}
-	resolved, ok := resolveExisting(dir)
+	resolved, ok := platform.ResolveExisting(dir)
 	if !ok {
 		return false
 	}
-	if strings.EqualFold(resolved, resolveLoose(snap)) {
+	if strings.EqualFold(resolved, platform.ResolveLoose(snap)) {
 		return true
 	}
-	return ssDmn2RelTo(resolved, resolveLoose(base))
+	return ssDmn2RelTo(resolved, platform.ResolveLoose(base))
 }
 
 // dmIdentityDirs is _daemon_identity_snapshot_dirs(this_install_only).
@@ -261,9 +264,9 @@ func dmIdentityDirs(c *ssCtx, only bool) []string {
 		return []string{c.snap}
 	}
 	dirs := []string{c.snap}
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
-		ptQFail("claude home for the uninstall sweep")
+		pyx.PtQFail("claude home for the uninstall sweep")
 	}
 	base := filepath.Join(home, "plugins", "data")
 	entries, _ := os.ReadDir(base)
@@ -281,7 +284,7 @@ func dmIdentityDirs(c *ssCtx, only bool) []string {
 	seen := map[string]bool{}
 	out := dirs[:0]
 	for _, d := range dirs {
-		key := strings.ToLower(resolveLoose(d))
+		key := strings.ToLower(platform.ResolveLoose(d))
 		if !seen[key] {
 			seen[key] = true
 			out = append(out, d)
@@ -432,7 +435,7 @@ func dmDaemonRevive(c *ssCtx, _ []string) int {
 	status := func() (status string) {
 		defer func() {
 			if r := recover(); r != nil {
-				if _, is := r.(ptQUnsure); is {
+				if _, is := r.(pyx.PtQUnsure); is {
 					panic(r) // dmCLICommand says why
 				}
 				status = "exception:panic"
@@ -443,7 +446,7 @@ func dmDaemonRevive(c *ssCtx, _ []string) int {
 	// The last outcome, one overwritten line.
 	if os.MkdirAll(c.snap, 0o777) == nil {
 		_ = os.WriteFile(filepath.Join(c.snap, "daemon-revive-last.json"),
-			[]byte(jsonDumps(jsonObj{{"ts", ssDmnNow().Unix()}, {"status", status}}, true, false)), 0o666)
+			[]byte(pyx.JsonDumps(pyx.JsonObj{{K: "ts", V: ssDmnNow().Unix()}, {K: "status", V: status}}, true, false)), 0o666)
 	}
 	return 0
 }

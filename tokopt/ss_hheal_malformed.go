@@ -10,11 +10,14 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssHHealPlan is plan_removals' result.
 type ssHHealPlan struct {
-	newHooks jsonObj
+	newHooks pyx.JsonObj
 	removed  int
 	kept     []ssHHealCtx
 	unproven []ssHHealUnprovenEntry
@@ -22,25 +25,25 @@ type ssHHealPlan struct {
 
 // ssHHealPlanRemovals is hook_heal.plan_removals(settings, prov); nil when
 // settings has no non-empty hooks map.
-func ssHHealPlanRemovals(settings jsonObj, p *ssHHealProv) *ssHHealPlan {
-	hooks, isObj := ptQGet(settings, "hooks", nil).(jsonObj)
+func ssHHealPlanRemovals(settings pyx.JsonObj, p *ssHHealProv) *ssHHealPlan {
+	hooks, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj)
 	if !isObj || len(hooks) == 0 {
 		return nil
 	}
-	plan := &ssHHealPlan{newHooks: jsonObj{}}
+	plan := &ssHHealPlan{newHooks: pyx.JsonObj{}}
 	for _, ev := range hooks {
-		groups, isList := ev.v.([]any)
+		groups, isList := ev.V.([]any)
 		if !isList {
 			plan.newHooks = append(plan.newHooks, ev)
 			continue
 		}
 		var newGroups []any
 		for _, g := range groups {
-			grp, isObj := g.(jsonObj)
+			grp, isObj := g.(pyx.JsonObj)
 			var entries []any
 			ok := false
 			if isObj {
-				entries, ok = ptQGet(grp, "hooks", []any{}).([]any)
+				entries, ok = pyx.PtQGet(grp, "hooks", []any{}).([]any)
 			}
 			if !ok {
 				newGroups = append(newGroups, g)
@@ -48,20 +51,20 @@ func ssHHealPlanRemovals(settings jsonObj, p *ssHHealProv) *ssHHealPlan {
 			}
 			var kept []any
 			for _, h := range entries {
-				hook, isHook := h.(jsonObj)
+				hook, isHook := h.(pyx.JsonObj)
 				if !isHook {
 					kept = append(kept, h)
 					continue
 				}
-				switch p.verdictEntry(ev.k, grp, hook) {
+				switch p.verdictEntry(ev.K, grp, hook) {
 				case ssHHealRemove:
 					plan.removed++
 					continue
 				case ssHHealUnproven:
-					cmd, _ := ptQGet(hook, "command", "").(string)
-					plan.unproven = append(plan.unproven, ssHHealUnprovenEntry{ev.k, cmd})
+					cmd, _ := pyx.PtQGet(hook, "command", "").(string)
+					plan.unproven = append(plan.unproven, ssHHealUnprovenEntry{ev.K, cmd})
 				}
-				if x, ok := ssHHealEntryContext(ev.k, grp, hook); ok {
+				if x, ok := ssHHealEntryContext(ev.K, grp, hook); ok {
 					plan.kept = append(plan.kept, x)
 				}
 				kept = append(kept, hook)
@@ -71,19 +74,19 @@ func ssHHealPlanRemovals(settings jsonObj, p *ssHHealProv) *ssHHealPlan {
 			}
 		}
 		if len(newGroups) > 0 {
-			plan.newHooks = append(plan.newHooks, jsonKV{ev.k, newGroups})
+			plan.newHooks = append(plan.newHooks, pyx.JsonKV{K: ev.K, V: newGroups})
 		}
 	}
 	return plan
 }
 
 // ssHHealReadSettingsAt is hook_heal._read_settings_at(dest) (nil = None).
-func ssHHealReadSettingsAt(dest string) jsonObj {
-	f := ptQReadJSON(dest, true)
-	if f.state != jsonFileOK {
+func ssHHealReadSettingsAt(dest string) pyx.JsonObj {
+	f := platform.PtQReadJSON(dest, true)
+	if f.State != platform.JsonFileOK {
 		return nil
 	}
-	d, _ := f.v.(jsonObj)
+	d, _ := f.V.(pyx.JsonObj)
 	return d
 }
 
@@ -165,10 +168,10 @@ func ssHHealFixMalformed(c *ssCtx) int {
 // ssHHealStaleRewrite is the rewrite half of _fix_stale_settings_paths
 // (Windows): text is json.dumps(settings), norm its "\\"->"/" form, current
 // the running root with forward slashes.
-func ssHHealStaleRewrite(c *ssCtx, settings jsonObj, text, norm, current string) int {
+func ssHHealStaleRewrite(c *ssCtx, settings pyx.JsonObj, text, norm, current string) int {
 	stale := map[string]bool{}
-	for _, m := range reFindAll(ssStaleRootRe(), norm) {
-		root, _, _, _ := pyreGroup(m, 1)
+	for _, m := range pyx.ReFindAll(ssStaleRootRe(), norm) {
+		root, _, _, _ := pyx.PyreGroup(m, 1)
 		if root != current {
 			stale[root] = true
 		}
@@ -193,7 +196,7 @@ func ssHHealStaleRewrite(c *ssCtx, settings jsonObj, text, norm, current string)
 	if !ok {
 		return 0
 	}
-	ns, isObj := v.(jsonObj)
+	ns, isObj := v.(pyx.JsonObj)
 	if !isObj {
 		return 0 // _write_settings_atomic on a non-dict raises: caught
 	}

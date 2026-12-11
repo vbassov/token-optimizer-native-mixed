@@ -40,6 +40,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/klauspost/compress/zstd"
 	"github.com/ncruces/go-sqlite3"
 )
@@ -123,7 +126,7 @@ func openComputeStore(root string) *computeStore {
 	}
 	path := filepath.Join(root, computeCacheName)
 	for range computeOpenAttempts {
-		c := cacheDBOpen(path, computeCacheBusy)
+		c := platform.CacheDBOpen(path, computeCacheBusy)
 		if c == nil {
 			return nil
 		}
@@ -192,7 +195,7 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 	if s == nil || enc == nil {
 		return 0
 	}
-	c := cacheDBOpen(old, computeCacheBusy)
+	c := platform.CacheDBOpen(old, computeCacheBusy)
 	if c == nil {
 		computeRemoveFile(old)
 		return 0
@@ -204,7 +207,7 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 			computeRemoveFile(old)
 		}
 	}()
-	if v, ok := cacheDBInt(c, "PRAGMA user_version"); !ok || v != computeSchemaOld {
+	if v, ok := platform.CacheDBInt(c, "PRAGMA user_version"); !ok || v != computeSchemaOld {
 		return 0
 	}
 	src, _, err := c.Prepare("SELECT key, size, mtime, used, data FROM projections ORDER BY used DESC")
@@ -228,7 +231,7 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 		keep = true
 		return 0
 	}
-	prefix := "|v" + itoa64(int64(formatVersion)) + "|"
+	prefix := "|v" + pyx.Itoa64(int64(formatVersion)) + "|"
 	budget := computeCacheMaxBytes() * 9 / 10
 	deadline := time.Now().Add(computeMigrateBudget)
 	var total int64
@@ -286,7 +289,7 @@ const (
 // schema creates the tables once (user_version tells they exist, so a hook
 // that opens the store does not take the write lock).
 func (s *computeStore) schema() computeLayout {
-	v, ok := cacheDBInt(s.c, "PRAGMA user_version")
+	v, ok := platform.CacheDBInt(s.c, "PRAGMA user_version")
 	switch {
 	case !ok:
 		return computeLayoutOther
@@ -312,7 +315,7 @@ func (s *computeStore) schema() computeLayout {
 			"CREATE INDEX IF NOT EXISTS " + t + "_used ON " + t + "(used);" + computeVerIndex(t)
 	}
 	ddl += "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL);" +
-		"PRAGMA user_version=" + itoa64(computeSchema) + ";COMMIT"
+		"PRAGMA user_version=" + pyx.Itoa64(computeSchema) + ";COMMIT"
 	if err := s.c.Exec(ddl); err != nil {
 		_ = s.c.Exec("ROLLBACK")
 		return computeLayoutOther
@@ -371,7 +374,7 @@ func computeStaleRanges(table string) []string {
 	var out []string
 	after := ""
 	for _, p := range pts {
-		tuple := "(" + itoa64(p.ver) + ", '" + p.kind + "')"
+		tuple := "(" + pyx.Itoa64(p.ver) + ", '" + p.kind + "')"
 		before := "(ver, kind) < " + tuple
 		if after != "" {
 			before = after + " AND " + before
@@ -398,8 +401,8 @@ func computePruneSQL(t string, n int64) string {
 	if t == "projections" {
 		ttl, limit = projectionTTL, computePruneProjections
 	}
-	stale := itoa64(n - int64(computeStaleGrace/time.Second))
-	parts := []string{"SELECT key FROM " + t + " WHERE used < " + itoa64(n-int64(ttl/time.Second))}
+	stale := pyx.Itoa64(n - int64(computeStaleGrace/time.Second))
+	parts := []string{"SELECT key FROM " + t + " WHERE used < " + pyx.Itoa64(n-int64(ttl/time.Second))}
 	for _, r := range computeStaleRanges(t) {
 		parts = append(parts, "SELECT key FROM "+t+" WHERE "+r+" AND +used < "+stale)
 	}
@@ -411,7 +414,7 @@ func computePruneSQL(t string, n int64) string {
 // projectionTTL and rows of another version, at most once per
 // computePruneEvery across all processes.
 func (s *computeStore) prune(now time.Time) {
-	last, ok := cacheDBInt(s.c, "SELECT v FROM meta WHERE k='pruned'")
+	last, ok := platform.CacheDBInt(s.c, "SELECT v FROM meta WHERE k='pruned'")
 	n := now.Unix()
 	if !ok || (last <= n && n-last < int64(computePruneEvery/time.Second)) {
 		return
@@ -424,7 +427,7 @@ func (s *computeStore) prune(now time.Time) {
 	for _, t := range computeTables {
 		sql += computeVerIndex(t) + computePruneSQL(t, n)
 	}
-	err := s.c.Exec(sql + "INSERT OR REPLACE INTO meta VALUES ('pruned', " + itoa64(n) + ")")
+	err := s.c.Exec(sql + "INSERT OR REPLACE INTO meta VALUES ('pruned', " + pyx.Itoa64(n) + ")")
 	if err != nil || s.c.Exec("COMMIT") != nil {
 		_ = s.c.Exec("ROLLBACK")
 	}
@@ -560,7 +563,7 @@ func (s *computeStore) maintain(now time.Time, maxBytes int64) (st computeMainta
 		return
 	}
 	n := now.Unix()
-	if last, ok := cacheDBInt(s.c, "SELECT v FROM meta WHERE k='paths'"); ok && (last > n || n-last >= int64(computePathsEvery/time.Second)) {
+	if last, ok := platform.CacheDBInt(s.c, "SELECT v FROM meta WHERE k='paths'"); ok && (last > n || n-last >= int64(computePathsEvery/time.Second)) {
 		st.missing = s.dropMissing(n)
 	}
 	st.evicted = s.evict(maxBytes)
@@ -607,7 +610,7 @@ func (s *computeStore) dropMissing(n int64) int {
 		}
 	}
 	if ok && complete {
-		ok = s.c.Exec("INSERT OR REPLACE INTO meta VALUES ('paths', "+itoa64(n)+")") == nil
+		ok = s.c.Exec("INSERT OR REPLACE INTO meta VALUES ('paths', "+pyx.Itoa64(n)+")") == nil
 	}
 	if !ok || s.c.Exec("COMMIT") != nil {
 		_ = s.c.Exec("ROLLBACK")
@@ -652,7 +655,7 @@ func (s *computeStore) stageMissing(paths []string) bool {
 // the same day: a result is small and saves a whole parse) until the stored
 // bytes are at 90% of maxBytes.
 func (s *computeStore) evict(maxBytes int64) int {
-	total, ok := cacheDBInt(s.c, "SELECT (SELECT COALESCE(SUM(bytes), 0) FROM results) + (SELECT COALESCE(SUM(bytes), 0) FROM projections)")
+	total, ok := platform.CacheDBInt(s.c, "SELECT (SELECT COALESCE(SUM(bytes), 0) FROM results) + (SELECT COALESCE(SUM(bytes), 0) FROM projections)")
 	if !ok || total <= maxBytes {
 		return 0
 	}
@@ -709,9 +712,9 @@ func (s *computeStore) evict(maxBytes int64) int {
 // vacuum gives the free pages back to the disk when they are over
 // computeVacuumMinFree and computeVacuumMinShare of the file.
 func (s *computeStore) vacuum() bool {
-	free, ok1 := cacheDBInt(s.c, "PRAGMA freelist_count")
-	pages, ok2 := cacheDBInt(s.c, "PRAGMA page_count")
-	size, ok3 := cacheDBInt(s.c, "PRAGMA page_size")
+	free, ok1 := platform.CacheDBInt(s.c, "PRAGMA freelist_count")
+	pages, ok2 := platform.CacheDBInt(s.c, "PRAGMA page_count")
+	size, ok3 := platform.CacheDBInt(s.c, "PRAGMA page_size")
 	if !ok1 || !ok2 || !ok3 || pages == 0 || free*size < computeVacuumMinFree ||
 		float64(free) < computeVacuumMinShare*float64(pages) {
 		return false

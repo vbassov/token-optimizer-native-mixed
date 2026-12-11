@@ -10,7 +10,7 @@ package main
 //
 // Numbers keep their Python types: monthly_waste_usd is the int 0 where
 // fleet.py writes a literal 0 and a float otherwise, sums use CPython's
-// compensated sum() (pySumN), divisions are float.
+// compensated sum() (pyx.SumN), divisions are float.
 //
 // BlockingHookDetector's decision:block branch subtracts a naive DB date from
 // an aware datetime.now(timezone.utc): Python raises TypeError and the audit
@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // faFinding is WasteFinding.
@@ -29,15 +31,15 @@ type faFinding struct {
 	severity                     string
 	confidence                   float64
 	description                  string
-	usd                          pyNum // monthly_waste_usd
-	tokens                       int64 // monthly_waste_tokens
+	usd                          pyx.Num // monthly_waste_usd
+	tokens                       int64   // monthly_waste_tokens
 	recommendation, fix          string
-	evidence                     jsonObj
+	evidence                     pyx.JsonObj
 }
 
 func faNewFinding(system, wasteType string, tier int64) *faFinding {
 	return &faFinding{system: system, wasteType: wasteType, tier: tier,
-		severity: "medium", confidence: 0.8, usd: pyFl(0.0), evidence: jsonObj{}}
+		severity: "medium", confidence: 0.8, usd: pyx.Fl(0.0), evidence: pyx.JsonObj{}}
 }
 
 // faDays is max(1, len({r.timestamp.strftime("%Y-%m-%d") for r in runs})).
@@ -50,12 +52,12 @@ func faDays(runs []*faRun) int64 {
 }
 
 // faSumCost is sum(r.cost_usd for r in runs).
-func faSumCost(runs []*faRun) pyNum {
-	items := make([]pyNum, len(runs))
+func faSumCost(runs []*faRun) pyx.Num {
+	items := make([]pyx.Num, len(runs))
 	for i, r := range runs {
 		items[i] = r.cost
 	}
-	return pySumN(items...)
+	return pyx.SumN(items...)
 }
 
 func faSumTotal(runs []*faRun) int64 {
@@ -67,13 +69,13 @@ func faSumTotal(runs []*faRun) int64 {
 }
 
 // faMonthly is (total / days) * 30.
-func faMonthly(total pyNum, days int64) float64 {
-	return pyMulN(pyDivN(total, pyI(days)), pyI(30)).float()
+func faMonthly(total pyx.Num, days int64) float64 {
+	return pyx.MulN(pyx.DivN(total, pyx.I(days)), pyx.I(30)).Float()
 }
 
 // faAvgInt is int(total / n).
 func faAvgInt(total int64, n int) int64 {
-	return pyTruncInt(pyDivN(pyI(total), pyI(int64(n))).float())
+	return pyx.TruncInt(pyx.DivN(pyx.I(total), pyx.I(int64(n))).Float())
 }
 
 func faItoa(n int) string { return strconv.Itoa(n) }
@@ -82,7 +84,7 @@ func faItoa(n int) string { return strconv.Itoa(n) }
 // config of a system no adapter answers to.
 func (e *faEnv) detectWaste(runs []*faRun, cfg *faConfig, system string) []*faFinding {
 	if cfg == nil {
-		cfg = &faConfig{hooks: jsonObj{}}
+		cfg = &faConfig{hooks: pyx.JsonObj{}}
 	}
 	var out []*faFinding
 	add := func(fs ...*faFinding) { out = append(out, fs...) }
@@ -120,7 +122,7 @@ func (e *faEnv) faHeartbeatModelWaste(runs []*faRun, system string) []*faFinding
 	for _, r := range expensive {
 		haiku += p.calculateCost(r.tokens, "haiku", 0, 0, false)
 	}
-	haikuMonthly := faMonthly(pyFl(haiku), days)
+	haikuMonthly := faMonthly(pyx.Fl(haiku), days)
 	savings := float64(monthly - haikuMonthly)
 	if savings < 0.10 {
 		return nil
@@ -141,11 +143,11 @@ func (e *faEnv) faHeartbeatModelWaste(runs []*faRun, system string) []*faFinding
 	}
 	f.confidence = 0.9
 	f.description = faItoa(len(expensive)) + " heartbeat/cron runs using " + expensive[0].model + " instead of Haiku"
-	f.usd = pyFl(savings)
+	f.usd = pyx.Fl(savings)
 	f.tokens = faSumTotal(expensive)
 	f.recommendation = "Route heartbeat/cron tasks to Haiku. Saves ~$" + faF(savings, 2) + "/month."
 	f.fix = "# In your agent config, set heartbeat model:\nmodel: \"haiku\"  # was: " + strings.Join(models, "/")
-	f.evidence = jsonObj{{"expensive_count", int64(len(expensive))}, {"models_used", mtStrList(models)}}
+	f.evidence = pyx.JsonObj{{K: "expensive_count", V: int64(len(expensive))}, {K: "models_used", V: mtStrList(models)}}
 	return []*faFinding{f}
 }
 
@@ -161,23 +163,23 @@ func faHeartbeatOverFrequency(runs []*faRun, system string) []*faFinding {
 	if len(hbs) < 3 {
 		return nil
 	}
-	var short []pyNum
+	var short []pyx.Num
 	for i := 1; i < len(hbs); i++ {
 		gap := float64(float64(hbs[i].tsUS-hbs[i-1].tsUS) / 1e6)
 		if 0 < gap && gap < 300 {
-			short = append(short, pyFl(gap))
+			short = append(short, pyx.Fl(gap))
 		}
 	}
 	if len(short) < 3 {
 		return nil
 	}
-	avg := pyDivN(pySumN(short...), pyI(int64(len(short)))).float()
-	avgCost := pyDivN(faSumCost(hbs), pyI(int64(len(hbs))))
-	actual := pyDivN(pyI(3600), pyFl(avg))
-	optimal := pyDivN(pyI(3600), pyI(300))
-	extra := pyMaxN(pyI(0), pySubN(actual, optimal))
-	monthlyExtra := pyMulN(pyMulN(extra, pyI(16)), pyI(30))
-	waste := pyMulN(monthlyExtra, avgCost).float()
+	avg := pyx.DivN(pyx.SumN(short...), pyx.I(int64(len(short)))).Float()
+	avgCost := pyx.DivN(faSumCost(hbs), pyx.I(int64(len(hbs))))
+	actual := pyx.DivN(pyx.I(3600), pyx.Fl(avg))
+	optimal := pyx.DivN(pyx.I(3600), pyx.I(300))
+	extra := pyx.MaxN(pyx.I(0), pyx.SubN(actual, optimal))
+	monthlyExtra := pyx.MulN(pyx.MulN(extra, pyx.I(16)), pyx.I(30))
+	waste := pyx.MulN(monthlyExtra, avgCost).Float()
 	if waste < 0.10 {
 		return nil
 	}
@@ -188,22 +190,22 @@ func faHeartbeatOverFrequency(runs []*faRun, system string) []*faFinding {
 	}
 	f.confidence = 0.7
 	f.description = "Heartbeats averaging " + faF(avg, 0) + "s interval (" + faItoa(len(short)) + " intervals < 5 min)"
-	f.usd = pyFl(waste)
+	f.usd = pyx.Fl(waste)
 	f.recommendation = "Increase heartbeat interval to 5+ minutes. Current average: " + faF(avg, 0) + "s."
 	f.fix = "# Increase heartbeat interval in agent config:\nheartbeat_interval: 300  # 5 minutes"
-	f.evidence = jsonObj{{"avg_interval_seconds", avg}, {"short_count", int64(len(short))}}
+	f.evidence = pyx.JsonObj{{K: "avg_interval_seconds", V: avg}, {K: "short_count", V: int64(len(short))}}
 	return []*faFinding{f}
 }
 
 // faHooks is config.get("hooks", {}) for `if not hooks: return []` followed
 // by hooks.items(): nil when falsy; a non-dict raises (hand-off).
-func faHooks(cfg *faConfig) jsonObj {
-	if !ptQTruthy(cfg.hooks) {
+func faHooks(cfg *faConfig) pyx.JsonObj {
+	if !pyx.PtQTruthy(cfg.hooks) {
 		return nil
 	}
-	h, ok := cfg.hooks.(jsonObj)
+	h, ok := cfg.hooks.(pyx.JsonObj)
 	if !ok {
-		ptQFail("hooks that is not a dict (.items() raises)")
+		pyx.PtQFail("hooks that is not a dict (.items() raises)")
 	}
 	return h
 }
@@ -213,36 +215,36 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 	hooks := faHooks(cfg)
 	var out []*faFinding
 	for _, kv := range hooks {
-		list, ok := kv.v.([]any)
+		list, ok := kv.V.([]any)
 		if !ok {
 			continue
 		}
 		for _, entry := range list {
 			var cmds []any
-			if d, ok := entry.(jsonObj); ok {
-				if v, present := jsonObjGet(d, "command"); present {
+			if d, ok := entry.(pyx.JsonObj); ok {
+				if v, present := pyx.JsonObjGet(d, "command"); present {
 					cmds = append(cmds, v)
 				}
-				switch inner := ptQGet(d, "hooks", []any{}).(type) {
+				switch inner := pyx.PtQGet(d, "hooks", []any{}).(type) {
 				case []any:
 					for _, in := range inner {
-						if di, ok := in.(jsonObj); ok {
-							cmds = append(cmds, ptQGet(di, "command", ""))
+						if di, ok := in.(pyx.JsonObj); ok {
+							cmds = append(cmds, pyx.PtQGet(di, "command", ""))
 						}
 					}
-				case string, jsonObj:
+				case string, pyx.JsonObj:
 					// iterating a str or a dict yields str: never a dict
 				default:
-					ptQFail("hook entry 'hooks' that is not iterable")
+					pyx.PtQFail("hook entry 'hooks' that is not iterable")
 				}
 			}
 			for _, c := range cmds {
-				if !ptQTruthy(c) {
+				if !pyx.PtQTruthy(c) {
 					continue
 				}
 				cmd, ok := c.(string)
 				if !ok {
-					ptQFail("hook command that is not a str")
+					pyx.PtQFail("hook command that is not a str")
 				}
 				if strings.Contains(cmd, `"decision"`) && strings.Contains(cmd, `"block"`) {
 					// datetime.now(timezone.utc) - r.timestamp: the runs audit
@@ -255,9 +257,9 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 						f := faNewFinding(system, "heavyweight_hook", 1)
 						f.severity = "low"
 						f.confidence = 0.6
-						f.description = kv.k + " hook calls external API on every invocation"
+						f.description = kv.K + " hook calls external API on every invocation"
 						f.recommendation = "Consider caching API responses or moving to an async pattern."
-						f.evidence = jsonObj{{"hook_event", kv.k}, {"command_preview", runeHead(cmd, 80)}}
+						f.evidence = pyx.JsonObj{{K: "hook_event", V: kv.K}, {K: "command_preview", V: pyx.RuneHead(cmd, 80)}}
 						out = append(out, f)
 						break
 					}
@@ -290,11 +292,11 @@ func (e *faEnv) faSkillBloat(cfg *faConfig, system string) []*faFinding {
 	}
 	f.confidence = 0.8
 	f.description = faItoa(n) + " skills loaded (" + mtComma(total) + " tokens overhead per API call)"
-	f.usd = pyFl(cost)
+	f.usd = pyx.Fl(cost)
 	f.tokens = waste
 	f.recommendation = "Archive unused skills. Each removed skill saves ~100 tokens per API call across all sessions."
 	f.fix = fix
-	f.evidence = jsonObj{{"skill_count", int64(n)}, {"skill_names", mtStrList(names)}}
+	f.evidence = pyx.JsonObj{{K: "skill_count", V: int64(n)}, {K: "skill_names", V: mtStrList(names)}}
 	return []*faFinding{f}
 }
 
@@ -305,7 +307,7 @@ func faToolDefinitionBloat(cfg *faConfig, system string) []*faFinding {
 		return nil
 	}
 	totalTools := n * 10
-	eager := pyTruncInt(float64(float64(totalTools) * 0.3))
+	eager := pyx.TruncInt(float64(float64(totalTools) * 0.3))
 	deferred := totalTools - eager
 	toolTokens := eager*150 + deferred*15
 	pct := float64(float64(float64(toolTokens)/200_000) * 100)
@@ -321,14 +323,14 @@ func faToolDefinitionBloat(cfg *faConfig, system string) []*faFinding {
 	f.description = "~" + mtItoa(n) + " MCP servers with ~" + mtItoa(totalTools) + " tools consuming ~" +
 		mtComma(toolTokens) + " tokens (" + faF(pct, 0) + "% of 200K context)"
 	f.tokens = toolTokens * 20 * 30
-	f.usd = pyI(0)
+	f.usd = pyx.I(0)
 	f.recommendation = "Disable unused MCP servers. Use ToolSearch (deferred loading) for large tool sets."
 	f.fix = "# Check which MCP servers are actually used:\n# Claude Code: review ~/.claude/settings.json mcpServers section"
 	servers := cfg.mcp
 	if len(servers) > 10 {
 		servers = servers[:10]
 	}
-	f.evidence = jsonObj{{"mcp_count", n}, {"servers", mtStrList(servers)}}
+	f.evidence = pyx.JsonObj{{K: "mcp_count", V: n}, {K: "servers", V: mtStrList(servers)}}
 	return []*faFinding{f}
 }
 
@@ -345,10 +347,10 @@ func faMemoryConfigOverhead(cfg *faConfig, system string) []*faFinding {
 		f.confidence = 0.9
 		f.description = label + " is " + mtComma(cm) + " tokens (injected every API call)"
 		f.tokens = cm * 20 * 30
-		f.usd = pyI(0)
+		f.usd = pyx.I(0)
 		f.recommendation = "Slim " + label + " to <2,000 tokens. Move reference material to files loaded on demand."
 		f.fix = "# Run token-optimizer for guided " + label + " optimization"
-		f.evidence = jsonObj{{"claude_md_tokens", cm}}
+		f.evidence = pyx.JsonObj{{K: "claude_md_tokens", V: cm}}
 		out = append(out, f)
 	}
 	if mem := cfg.memoryMD; mem > 5000 {
@@ -357,9 +359,9 @@ func faMemoryConfigOverhead(cfg *faConfig, system string) []*faFinding {
 		f.confidence = 0.9
 		f.description = "MEMORY.md is " + mtComma(mem) + " tokens (injected every API call)"
 		f.tokens = mem * 20 * 30
-		f.usd = pyI(0)
+		f.usd = pyx.I(0)
 		f.recommendation = "Prune MEMORY.md. Keep it under 200 lines. Move details to individual memory files."
-		f.evidence = jsonObj{{"memory_md_tokens", mem}}
+		f.evidence = pyx.JsonObj{{K: "memory_md_tokens", V: mem}}
 		out = append(out, f)
 	}
 	return out
@@ -370,24 +372,24 @@ func faStaleCron(cfg *faConfig, system string) []*faFinding {
 	hooks := faHooks(cfg)
 	var out []*faFinding
 	for _, kv := range hooks {
-		list, ok := kv.v.([]any)
+		list, ok := kv.V.([]any)
 		if !ok {
 			continue
 		}
 		for _, h := range list {
-			d, ok := h.(jsonObj)
+			d, ok := h.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
-			c := ptQGet(d, "command", "")
-			if !ptQTruthy(c) {
+			c := pyx.PtQGet(d, "command", "")
+			if !pyx.PtQTruthy(c) {
 				continue
 			}
 			cmd, ok := c.(string)
 			if !ok {
-				ptQFail("hook command that is not a str (.split() raises)")
+				pyx.PtQFail("hook command that is not a str (.split() raises)")
 			}
-			for _, part := range splitSpace(cmd) {
+			for _, part := range pyx.SplitSpace(cmd) {
 				if !strings.HasPrefix(part, "/") || strings.HasPrefix(part, "/usr") || strings.HasPrefix(part, "/bin") {
 					continue
 				}
@@ -397,9 +399,9 @@ func faStaleCron(cfg *faConfig, system string) []*faFinding {
 				f := faNewFinding(system, "stale_cron", 1)
 				f.severity = "low"
 				f.confidence = 0.5
-				f.description = "Hook '" + kv.k + "' references non-existent path: " + part
+				f.description = "Hook '" + kv.K + "' references non-existent path: " + part
 				f.recommendation = "Remove or fix the hook referencing a dead path."
-				f.evidence = jsonObj{{"hook", kv.k}, {"command", cmd}, {"missing_path", part}}
+				f.evidence = pyx.JsonObj{{K: "hook", V: kv.K}, {K: "command", V: cmd}, {K: "missing_path", V: part}}
 				out = append(out, f)
 			}
 		}
@@ -436,14 +438,14 @@ func faEmptyHeartbeat(runs []*faRun, system string) []*faFinding {
 	}
 	f.confidence = 0.85
 	f.description = faItoa(len(confirmed)) + " empty runs: high context load, near-zero useful output"
-	f.usd = pyFl(monthly)
+	f.usd = pyx.Fl(monthly)
 	f.tokens = faSumTotal(confirmed)
 	f.recommendation = "Add guard conditions to skip runs when there's nothing to do. Route idle checks to Haiku."
 	f.fix = "# Add early-exit check in heartbeat script:\nif ! has_pending_work; then exit 0; fi"
-	f.evidence = jsonObj{
-		{"empty_count", int64(len(confirmed))},
-		{"avg_input", faAvgInt(in, len(confirmed))},
-		{"avg_output", faAvgInt(out, len(confirmed))},
+	f.evidence = pyx.JsonObj{
+		{K: "empty_count", V: int64(len(confirmed))},
+		{K: "avg_input", V: faAvgInt(in, len(confirmed))},
+		{K: "avg_output", V: faAvgInt(out, len(confirmed))},
 	}
 	return []*faFinding{f}
 }
@@ -461,18 +463,18 @@ func (e *faEnv) faSessionHistoryBloat(runs []*faRun, system string) []*faFinding
 	if len(long) == 0 {
 		return nil
 	}
-	savings := pyTruncInt(float64(float64(bloat) * 0.4))
+	savings := pyx.TruncInt(float64(float64(bloat) * 0.4))
 	days := faDays(long)
 	fix := e.withMeasureCLI("# Install Smart Compaction:\npython3 measure.py setup-smart-compact")
 	f := faNewFinding(system, "session_history_bloat", 2)
 	f.severity = "medium"
 	f.confidence = 0.6
 	f.description = faItoa(len(long)) + " long sessions without apparent compaction (30+ messages, 500K+ input tokens)"
-	f.tokens = pyTruncInt(faMonthly(pyI(savings), days))
+	f.tokens = pyx.TruncInt(faMonthly(pyx.I(savings), days))
 	f.recommendation = "Compact earlier than the auto-compact line (about 967K tokens on 1M models unless you set /autocompact): run /compact when the conversation is long or changes topic. " +
 		"Set up Smart Compaction for automatic protection."
 	f.fix = fix
-	f.evidence = jsonObj{{"long_session_count", int64(len(long))}, {"total_input_tokens", bloat}}
+	f.evidence = pyx.JsonObj{{K: "long_session_count", V: int64(len(long))}, {K: "total_input_tokens", V: bloat}}
 	return []*faFinding{f}
 }
 
@@ -504,13 +506,13 @@ func faLoopDetection(runs []*faRun, system string) []*faFinding {
 	}
 	f.confidence = 0.6
 	f.description = faItoa(len(sus)) + " sessions with 15+ messages but near-zero output (potential stuck loops)"
-	f.usd = pyFl(monthly)
+	f.usd = pyx.Fl(monthly)
 	f.tokens = faSumTotal(sus)
 	f.recommendation = "Check these sessions for retry storms or stuck tool calls. Consider adding timeout/loop-break logic."
-	f.evidence = jsonObj{
-		{"suspect_count", int64(len(sus))},
-		{"avg_messages", faAvgInt(msgs, len(sus))},
-		{"avg_output", faAvgInt(out, len(sus))},
+	f.evidence = pyx.JsonObj{
+		{K: "suspect_count", V: int64(len(sus))},
+		{K: "avg_messages", V: faAvgInt(msgs, len(sus))},
+		{K: "avg_output", V: faAvgInt(out, len(sus))},
 	}
 	return []*faFinding{f}
 }
@@ -539,26 +541,26 @@ func faAbandonedSessions(runs []*faRun, system string) []*faFinding {
 	}
 	f.confidence = 0.7
 	f.description = faItoa(len(ab)) + " sessions abandoned after 1-2 messages (startup cost wasted)"
-	f.usd = pyFl(monthly)
+	f.usd = pyx.Fl(monthly)
 	f.tokens = faSumTotal(ab)
 	f.recommendation = "Consider batching quick questions into fewer sessions to amortize startup cost."
-	f.evidence = jsonObj{{"abandoned_count", int64(len(ab))}, {"avg_input", faAvgInt(in, len(ab))}}
+	f.evidence = pyx.JsonObj{{K: "abandoned_count", V: int64(len(ab))}, {K: "avg_input", V: faAvgInt(in, len(ab))}}
 	return []*faFinding{f}
 }
 
 // json is the finding as cmd_audit's --json entry.
-func (f *faFinding) json() jsonObj {
-	return jsonObj{
-		{"system", f.system},
-		{"waste_type", f.wasteType},
-		{"tier", f.tier},
-		{"severity", f.severity},
-		{"confidence", f.confidence},
-		{"description", f.description},
-		{"monthly_waste_usd", f.usd.value()},
-		{"monthly_waste_tokens", f.tokens},
-		{"recommendation", f.recommendation},
-		{"fix_snippet", f.fix},
-		{"evidence", f.evidence},
+func (f *faFinding) json() pyx.JsonObj {
+	return pyx.JsonObj{
+		{K: "system", V: f.system},
+		{K: "waste_type", V: f.wasteType},
+		{K: "tier", V: f.tier},
+		{K: "severity", V: f.severity},
+		{K: "confidence", V: f.confidence},
+		{K: "description", V: f.description},
+		{K: "monthly_waste_usd", V: f.usd.Value()},
+		{K: "monthly_waste_tokens", V: f.tokens},
+		{K: "recommendation", V: f.recommendation},
+		{K: "fix_snippet", V: f.fix},
+		{K: "evidence", V: f.evidence},
 	}
 }

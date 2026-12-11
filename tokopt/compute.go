@@ -10,13 +10,13 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"sort"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/valyala/fastjson"
 )
@@ -83,8 +83,8 @@ func (c *computeCtx) resolveSkill(name string) (string, bool) {
 type jobState struct {
 	ctx     *computeCtx
 	missing map[string]bool
-	deps    computeDeps // what the result read from the context (result cache)
-	sm      surMasker   // lone surrogate escapes of the projection (json_surrogate.go)
+	deps    computeDeps   // what the result read from the context (result cache)
+	sm      pyx.SurMasker // lone surrogate escapes of the projection (json_surrogate.go)
 }
 
 var noneCard = &priceCard{Kind: "none"}
@@ -99,8 +99,8 @@ func (j *jobState) card(model string) *priceCard {
 }
 
 // localDay is computeCtx.localDay, recording the second for the result cache.
-func (j *jobState) localDay(t pyDT) string {
-	j.deps.noteSecond(divideNearest(t.us, 1_000_000))
+func (j *jobState) localDay(t pyx.DT) string {
+	j.deps.noteSecond(pyx.DivideNearest(t.Us, 1_000_000))
 	return j.ctx.localDay(t)
 }
 
@@ -125,7 +125,7 @@ type part struct {
 func rate(rates map[string]float64, k string) float64 {
 	v, ok := rates[k]
 	if !ok {
-		fb("rate card without " + k) // Python raises KeyError here
+		pyx.Fb("rate card without " + k) // Python raises KeyError here
 	}
 	return v
 }
@@ -176,7 +176,7 @@ func modelCost(m *priceCard, b buckets, perRequest, split bool) float64 {
 		a = float64(a + term(b.cr, rate(rates, "cache_read")))
 		return float64(a + ccw)
 	}
-	fb("price card " + m.Kind)
+	pyx.Fb("price card " + m.Kind)
 	return 0
 }
 
@@ -196,28 +196,28 @@ func (j *jobState) priceParts(parts []part, perRequest bool) float64 {
 // All take the decoded usage (or iteration) object; nil or a non-dict value
 // behaves like Python's non-dict branches.
 
-func usageBuckets(u val) buckets {
-	if !isObj(u) {
+func usageBuckets(u pyx.Val) buckets {
+	if !pyx.IsObj(u) {
 		return buckets{}
 	}
-	var nested val
-	if cc := get(u, "cache_creation"); isObj(cc) {
+	var nested pyx.Val
+	if cc := pyx.Get(u, "cache_creation"); pyx.IsObj(cc) {
 		nested = cc
 	}
-	cc1h := safeInt(orVal(get(nested, "ephemeral_1h_input_tokens"), get(u, "ephemeral_1h_input_tokens")))
-	cc5m := safeInt(orVal(get(nested, "ephemeral_5m_input_tokens"), get(u, "ephemeral_5m_input_tokens")))
-	cc := safeInt(get(u, "cache_creation_input_tokens"))
+	cc1h := pyx.SafeInt(pyx.OrVal(pyx.Get(nested, "ephemeral_1h_input_tokens"), pyx.Get(u, "ephemeral_1h_input_tokens")))
+	cc5m := pyx.SafeInt(pyx.OrVal(pyx.Get(nested, "ephemeral_5m_input_tokens"), pyx.Get(u, "ephemeral_5m_input_tokens")))
+	cc := pyx.SafeInt(pyx.Get(u, "cache_creation_input_tokens"))
 	if cc == 0 {
 		cc = cc1h + cc5m
 	}
-	return buckets{max(0, safeInt(get(u, "input_tokens"))), max(0, safeInt(get(u, "output_tokens"))),
-		max(0, safeInt(get(u, "cache_read_input_tokens"))), max(0, cc), max(0, cc1h), max(0, cc5m)}
+	return buckets{max(0, pyx.SafeInt(pyx.Get(u, "input_tokens"))), max(0, pyx.SafeInt(pyx.Get(u, "output_tokens"))),
+		max(0, pyx.SafeInt(pyx.Get(u, "cache_read_input_tokens"))), max(0, cc), max(0, cc1h), max(0, cc5m)}
 }
 
-func (j *jobState) billedUsageParts(usage val, model string) []part {
+func (j *jobState) billedUsageParts(usage pyx.Val, model string) []part {
 	agg := usageBuckets(usage)
-	iters := get(usage, "iterations")
-	if !isArr(iters) {
+	iters := pyx.Get(usage, "iterations")
+	if !pyx.IsArr(iters) {
 		return []part{{model, agg}}
 	}
 	var exSum, advSum buckets
@@ -230,21 +230,21 @@ func (j *jobState) billedUsageParts(usage val, model string) []part {
 		s.cc1h += b.cc1h
 		s.cc5m += b.cc5m
 	}
-	for _, it := range items(iters) {
-		if !isObj(it) {
+	for _, it := range pyx.Items(iters) {
+		if !pyx.IsObj(it) {
 			continue
 		}
-		switch typ := get(it, "type"); {
-		case strEq(typ, "message"):
+		switch typ := pyx.Get(it, "type"); {
+		case pyx.StrEq(typ, "message"):
 			add(&exSum, usageBuckets(it))
-		case strEq(typ, "advisor_message"):
+		case pyx.StrEq(typ, "advisor_message"):
 			b := usageBuckets(it)
 			if b.zero() {
 				continue
 			}
 			adv := model
-			if am := get(it, "model"); isStr(am) {
-				if s := strVal(am); s != "" && j.card(s).Priced {
+			if am := pyx.Get(it, "model"); pyx.IsStr(am) {
+				if s := pyx.StrVal(am); s != "" && j.card(s).Priced {
 					adv = s
 				}
 			}
@@ -264,47 +264,47 @@ func (j *jobState) billedUsageParts(usage val, model string) []part {
 	return append([]part{{model, ex}}, advisors...)
 }
 
-func contextTokenCount(u val) int64 {
-	if !isObj(u) {
+func contextTokenCount(u pyx.Val) int64 {
+	if !pyx.IsObj(u) {
 		return 0
 	}
-	creation := safeInt(get(u, "cache_creation_input_tokens"))
+	creation := pyx.SafeInt(pyx.Get(u, "cache_creation_input_tokens"))
 	if creation == 0 {
-		var nested val
-		if cc := get(u, "cache_creation"); isObj(cc) {
+		var nested pyx.Val
+		if cc := pyx.Get(u, "cache_creation"); pyx.IsObj(cc) {
 			nested = cc
 		}
 		for _, k := range []string{"ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"} {
-			creation += safeInt(orVal(get(nested, k), get(u, k)))
+			creation += pyx.SafeInt(pyx.OrVal(pyx.Get(nested, k), pyx.Get(u, k)))
 		}
 	}
-	return safeInt(get(u, "input_tokens")) + safeInt(get(u, "cache_read_input_tokens")) + creation
+	return pyx.SafeInt(pyx.Get(u, "input_tokens")) + pyx.SafeInt(pyx.Get(u, "cache_read_input_tokens")) + creation
 }
 
-func validContextUsage(u val) bool {
-	var values []val
+func validContextUsage(u pyx.Val) bool {
+	var values []pyx.Val
 	for _, k := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
-		if v := get(u, k); v != nil {
+		if v := pyx.Get(u, k); v != nil {
 			values = append(values, v)
 		}
 	}
-	if safeInt(get(u, "cache_creation_input_tokens")) == 0 {
-		nested := get(u, "cache_creation") // usage.get("cache_creation", {})
-		if nested != nil && !isObj(nested) {
+	if pyx.SafeInt(pyx.Get(u, "cache_creation_input_tokens")) == 0 {
+		nested := pyx.Get(u, "cache_creation") // usage.get("cache_creation", {})
+		if nested != nil && !pyx.IsObj(nested) {
 			return false
 		}
 		for _, k := range []string{"ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"} {
-			nv := get(nested, k)
+			nv := pyx.Get(nested, k)
 			if nv != nil {
 				values = append(values, nv)
 			}
-			if v := get(u, k); v != nil && !truthy(nv) {
+			if v := pyx.Get(u, k); v != nil && !pyx.Truthy(nv) {
 				values = append(values, v)
 			}
 		}
 	}
 	for _, v := range values {
-		if !pyFloatValid(v) {
+		if !pyx.FloatValid(v) {
 			return false
 		}
 	}
@@ -313,14 +313,14 @@ func validContextUsage(u val) bool {
 
 // executorUsage is _context_usage (last=true) / _resume_usage (last=false):
 // returns the chosen iteration, or nil when the aggregate usage is used.
-func executorUsage(usage val, last bool) val {
-	its := items(get(usage, "iterations"))
+func executorUsage(usage pyx.Val, last bool) pyx.Val {
+	its := pyx.Items(pyx.Get(usage, "iterations"))
 	for n := range its {
 		it := its[n]
 		if last {
 			it = its[len(its)-1-n]
 		}
-		if isObj(it) && strEq(get(it, "type"), "message") {
+		if pyx.IsObj(it) && pyx.StrEq(pyx.Get(it, "type"), "message") {
 			if validContextUsage(it) && contextTokenCount(it) > 0 {
 				return it
 			}
@@ -331,9 +331,9 @@ func executorUsage(usage val, last bool) val {
 }
 
 // recordModel is sessions._record_model.
-func recordModel(msg val) string {
-	if v := get(msg, "model"); isStr(v) {
-		if s := strVal(v); s != "" {
+func recordModel(msg pyx.Val) string {
+	if v := pyx.Get(msg, "model"); pyx.IsStr(v) {
+		if s := pyx.StrVal(v); s != "" {
 			return s
 		}
 	}
@@ -341,17 +341,15 @@ func recordModel(msg val) string {
 }
 
 // usageRequestKey is sessions._usage_request_key ("" means None).
-func usageRequestKey(rec, msg val) string {
-	if v := get(rec, "requestId"); truthy(v) {
-		return pyStrKey(v)
+func usageRequestKey(rec, msg pyx.Val) string {
+	if v := pyx.Get(rec, "requestId"); pyx.Truthy(v) {
+		return pyx.StrKey(v)
 	}
-	if v := get(msg, "id"); truthy(v) {
-		return pyStrKey(v)
+	if v := pyx.Get(msg, "id"); pyx.Truthy(v) {
+		return pyx.StrKey(v)
 	}
 	return ""
 }
-
-func validJSON(b []byte) bool { return utf8.Valid(b) && json.Valid(b) }
 
 // ---- driver -----------------------------------------------------------------
 
@@ -361,27 +359,27 @@ type computeJob struct {
 	reason, ws, we string
 }
 
-func header(j computeJob, status string, extra obj) []byte {
-	o := obj{{"i", jsonInt(int64(j.idx))}, {"status", jsonStr(status)}}
-	return append(o, extra...).encode()
+func header(j computeJob, status string, extra pyx.Obj) []byte {
+	o := pyx.Obj{{K: "i", V: pyx.JsonInt(int64(j.idx))}, {K: "status", V: pyx.JsonStr(status)}}
+	return append(o, extra...).Encode()
 }
 
 func computeOne(ctx *computeCtx, j computeJob, p *fastjson.Parser) (line []byte) {
 	profName := map[string]string{"turns": "turns", "session": "session", "product": "product"}[j.kind]
 	if profName == "" && j.kind != "counted" {
-		return header(j, "fallback", obj{{"reason", jsonStr("unknown kind")}})
+		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("unknown kind")}})
 	}
 	st, err := os.Stat(j.src)
 	if err != nil {
-		return header(j, "fallback", obj{{"reason", jsonStr("stat")}})
+		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("stat")}})
 	}
 	// transcript_product.scan reads every transcript itself, whatever its size.
 	if j.kind != "product" && st.Size() > largeBytes {
-		return header(j, "fallback", obj{{"reason", jsonStr("large transcript")}})
+		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("large transcript")}})
 	}
 	size, mtime := st.Size(), st.ModTime().UnixNano()
 	if b, ok := cachedResult(ctx, j, size, mtime); ok {
-		h := header(j, "ok", obj{{"size", jsonInt(size)}, {"mtime_ns", jsonInt(mtime)}})
+		h := header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
 		return append(append(h, '\t'), b...)
 	}
 	if j.kind == "counted" {
@@ -389,7 +387,7 @@ func computeOne(ctx *computeCtx, j computeJob, p *fastjson.Parser) (line []byte)
 	}
 	data, changed, err := projectionOf(profiles[profName], j.src, size, mtime)
 	if err != nil || changed {
-		return header(j, "fallback", obj{{"reason", jsonStr("projection")}})
+		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("projection")}})
 	}
 	f := bytes.NewReader(data)
 
@@ -398,10 +396,10 @@ func computeOne(ctx *computeCtx, j computeJob, p *fastjson.Parser) (line []byte)
 	defer func() {
 		if r := recover(); r != nil {
 			reason := fmt.Sprint(r)
-			if fe, ok := r.(fallbackErr); ok {
-				reason = fe.reason
+			if fe, ok := r.(pyx.FallbackErr); ok {
+				reason = fe.Reason
 			}
-			line = header(j, "fallback", obj{{"reason", jsonStr(reason)}})
+			line = header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
 		}
 	}()
 	switch j.kind {
@@ -412,8 +410,8 @@ func computeOne(ctx *computeCtx, j computeJob, p *fastjson.Parser) (line []byte)
 	default:
 		result = computeSession(js, sessionProjectionLines(f, p, &js.sm), j) // checks its own result
 	}
-	if j.kind != "session" && js.sm.leakedBytes(result) {
-		fb("surrogate escape") // a lone surrogate in a name or id Python carries on
+	if j.kind != "session" && js.sm.LeakedBytes(result) {
+		pyx.Fb("surrogate escape") // a lone surrogate in a name or id Python carries on
 	}
 	if len(js.missing) > 0 {
 		names := make([]string, 0, len(js.missing))
@@ -423,12 +421,12 @@ func computeOne(ctx *computeCtx, j computeJob, p *fastjson.Parser) (line []byte)
 		sort.Strings(names)
 		items := make([][]byte, len(names))
 		for i, n := range names {
-			items[i] = jsonStr(n)
+			items[i] = pyx.JsonStr(n)
 		}
-		return header(j, "need_models", obj{{"models", encodeArr(items)}})
+		return header(j, "need_models", pyx.Obj{{K: "models", V: pyx.EncodeArr(items)}})
 	}
 	storeResult(ctx, j, &js.deps, size, mtime, result)
-	h := header(j, "ok", obj{{"size", jsonInt(size)}, {"mtime_ns", jsonInt(mtime)}})
+	h := header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
 	return append(append(h, '\t'), result...)
 }
 
@@ -439,43 +437,43 @@ func computeCountedJob(ctx *computeCtx, j computeJob, size, mtime int64, p *fast
 	defer func() {
 		if r := recover(); r != nil {
 			reason := fmt.Sprint(r)
-			if fe, ok := r.(fallbackErr); ok {
-				reason = fe.reason
+			if fe, ok := r.(pyx.FallbackErr); ok {
+				reason = fe.Reason
 			}
-			line = header(j, "fallback", obj{{"reason", jsonStr(reason)}})
+			line = header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
 		}
 	}()
 	f, err := os.Open(j.src)
 	if err != nil {
-		return header(j, "fallback", obj{{"reason", jsonStr("open")}})
+		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("open")}})
 	}
 	defer f.Close()
 	result := computeCounted(io.LimitReader(f, size), j.reason == "1", p)
 	if st, err := os.Stat(j.src); err != nil || st.Size() != size || st.ModTime().UnixNano() != mtime {
-		return header(j, "fallback", obj{{"reason", jsonStr("changed")}})
+		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("changed")}})
 	}
 	storeResult(ctx, j, nil, size, mtime, result)
-	h := header(j, "ok", obj{{"size", jsonInt(size)}, {"mtime_ns", jsonInt(mtime)}})
+	h := header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
 	return append(append(h, '\t'), result...)
 }
 
 // projectionLines yields each projection line as a decoded object. The value
 // is only valid until the next line (the parser reuses its memory): copy
-// anything kept (rawOrNullV). A line that is not a valid JSON object is a
+// anything kept (pyx.RawOrNullV). A line that is not a valid JSON object is a
 // verbatim copy of something uncertain: Python must handle the whole file.
-func projectionLines(f io.Reader, p *fastjson.Parser, sm *surMasker) func(yield func(val) bool) {
+func projectionLines(f io.Reader, p *fastjson.Parser, sm *pyx.SurMasker) func(yield func(pyx.Val) bool) {
 	return projectionValues(projectionRawLines(f, p, sm))
 }
 
 // sessionProjectionLines is projectionLines for the "session" kind:
 // sessions._parse_session_jsonl skips a line json.loads rejects, so a line it
 // surely rejects (a truncated write, garbage) is skipped here too.
-func sessionProjectionLines(f io.Reader, p *fastjson.Parser, sm *surMasker) func(yield func(val) bool) {
+func sessionProjectionLines(f io.Reader, p *fastjson.Parser, sm *pyx.SurMasker) func(yield func(pyx.Val) bool) {
 	return projectionValues(scanProjection(f, p, true, sm))
 }
 
-func projectionValues(lines func(yield func([]byte, val) bool)) func(yield func(val) bool) {
-	return func(yield func(val) bool) {
+func projectionValues(lines func(yield func([]byte, pyx.Val) bool)) func(yield func(pyx.Val) bool) {
+	return func(yield func(pyx.Val) bool) {
 		for _, v := range lines {
 			if !yield(v) {
 				return
@@ -485,14 +483,14 @@ func projectionValues(lines func(yield func([]byte, val) bool)) func(yield func(
 }
 
 // projectionRawLines is projectionLines that also yields the line bytes.
-func projectionRawLines(f io.Reader, p *fastjson.Parser, sm *surMasker) func(yield func([]byte, val) bool) {
+func projectionRawLines(f io.Reader, p *fastjson.Parser, sm *pyx.SurMasker) func(yield func([]byte, pyx.Val) bool) {
 	return scanProjection(f, p, false, sm)
 }
 
 // scanProjection yields each line (lone surrogate escapes masked by sm) with
 // its decoded value.
-func scanProjection(f io.Reader, p *fastjson.Parser, skipNotJSON bool, sm *surMasker) func(yield func([]byte, val) bool) {
-	return func(yield func([]byte, val) bool) {
+func scanProjection(f io.Reader, p *fastjson.Parser, skipNotJSON bool, sm *pyx.SurMasker) func(yield func([]byte, pyx.Val) bool) {
+	return func(yield func([]byte, pyx.Val) bool) {
 		r := bufio.NewReaderSize(f, 1<<20)
 		for {
 			b, err := r.ReadSlice('\n')
@@ -505,10 +503,10 @@ func scanProjection(f io.Reader, p *fastjson.Parser, skipNotJSON bool, sm *surMa
 				b = big
 			}
 			if len(b) > 0 && !(skipNotJSON && surelyNotJSON(b)) {
-				b = checkLine(sm, b)
+				b = pyx.CheckLine(sm, b)
 				v, perr := p.ParseBytes(b)
 				if perr != nil || v.Type() != fastjson.TypeObject {
-					fb("unparsed projection line")
+					pyx.Fb("unparsed projection line")
 				}
 				if !yield(b, v) {
 					return

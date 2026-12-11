@@ -30,6 +30,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -111,15 +114,15 @@ func rdSafetyVerdicts(dir, hash string, cands []rdCandidate) (verdicts map[int]a
 // rdVerdictText is `err = verdicts.get(index); if err: reject(f"entry {index}: {err}")`:
 // the text after "entry N: " and whether the candidate is rejected.
 func rdVerdictText(v any, present bool) (string, bool) {
-	if !present || !pyTruthyAny(v) {
+	if !present || !pyx.TruthyAny(v) {
 		return "", false
 	}
-	if s, ok := pyStrScalar(v); ok {
+	if s, ok := pyx.StrScalar(v); ok {
 		return s, true
 	}
 	// str() of a list, dict or non-finite float in a hand-edited cache: the
 	// rejection is certain, only the text may differ from Python's repr.
-	return jsonDumps(v, true, false), true
+	return pyx.JsonDumps(v, true, false), true
 }
 
 // rdCachedProbeVerdicts is _cached_probe_verdicts: ok=false when Python
@@ -129,34 +132,34 @@ func rdCachedProbeVerdicts(dir, hash string) (map[int]any, bool) {
 	if err != nil || !utf8.Valid(data) {
 		return nil, false
 	}
-	v, err := jsonLoads(string(data))
+	v, err := pyx.JsonLoads(string(data))
 	if err != nil {
 		return nil, false // a document this port does not follow is probed again
 	}
-	top, ok := v.(jsonObj)
+	top, ok := v.(pyx.JsonObj)
 	if !ok {
 		return nil, false
 	}
-	rv, _ := jsonObjGet(top, hash)
-	rec, ok := rv.(jsonObj)
+	rv, _ := pyx.JsonObjGet(top, hash)
+	rec, ok := rv.(pyx.JsonObj)
 	if !ok {
 		return nil, false
 	}
-	if c, _ := jsonObjGet(rec, "complete"); !pyTruthyAny(c) {
+	if c, _ := pyx.JsonObjGet(rec, "complete"); !pyx.TruthyAny(c) {
 		return nil, false
 	}
-	vv, _ := jsonObjGet(rec, "verdicts")
-	vm, ok := vv.(jsonObj)
+	vv, _ := pyx.JsonObjGet(rec, "verdicts")
+	vm, ok := vv.(pyx.JsonObj)
 	if !ok {
 		return nil, false
 	}
 	out := make(map[int]any, len(vm))
 	for _, kv := range vm {
-		n, ok := rdPyIntKey(kv.k)
+		n, ok := rdPyIntKey(kv.K)
 		if !ok {
 			return nil, false // int(k) raises: the whole record is ignored
 		}
-		out[n] = kv.v
+		out[n] = kv.V
 	}
 	return out, true
 }
@@ -165,7 +168,7 @@ func rdCachedProbeVerdicts(dir, hash string) (map[int]any, bool) {
 // optional sign, single underscores between digits, surrounding whitespace).
 // Values past any candidate index are clamped: they can never match one.
 func rdPyIntKey(k string) (int, bool) {
-	s := stripSpace(k)
+	s := pyx.StripSpace(k)
 	neg := false
 	if s != "" && (s[0] == '+' || s[0] == '-') {
 		neg, s = s[0] == '-', s[1:]
@@ -255,14 +258,14 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
 	}
-	var data jsonObj
+	var data pyx.JsonObj
 	fi, err := os.Stat(path)
 	switch {
 	case err == nil && fi.Mode().IsRegular():
 		// Any read or parse problem starts from an empty dict, as in Python.
 		if raw, err := os.ReadFile(path); err == nil && utf8.Valid(raw) {
-			if v, err := jsonLoads(string(raw)); err == nil {
-				if obj, ok := v.(jsonObj); ok {
+			if v, err := pyx.JsonLoads(string(raw)); err == nil {
+				if obj, ok := v.(pyx.JsonObj); ok {
 					data = obj
 				}
 			}
@@ -270,28 +273,28 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 	case err != nil && !os.IsNotExist(err):
 		return // is_file() raises inside Python's try: nothing is written
 	}
-	verdicts := make(jsonObj, 0, len(probed))
+	verdicts := make(pyx.JsonObj, 0, len(probed))
 	for _, v := range probed {
 		var val any
 		if v.err != "" {
 			val = v.err
 		}
-		verdicts = append(verdicts, jsonKV{strconv.Itoa(v.index), val})
+		verdicts = append(verdicts, pyx.JsonKV{K: strconv.Itoa(v.index), V: val})
 	}
-	rec := jsonObj{{"verdicts", verdicts}, {"complete", true}, {"probed_at", rdPyISOUTC(now)}}
+	rec := pyx.JsonObj{{K: "verdicts", V: verdicts}, {K: "complete", V: true}, {K: "probed_at", V: rdPyISOUTC(now)}}
 	replaced := false
 	for i := range data {
-		if data[i].k == hash {
-			data[i].v, replaced = rec, true
+		if data[i].K == hash {
+			data[i].V, replaced = rec, true
 			break
 		}
 	}
 	if !replaced {
-		data = append(data, jsonKV{hash, rec})
+		data = append(data, pyx.JsonKV{K: hash, V: rec})
 	}
 	for len(data) > rdProbeCacheMax {
 		data = data[1:]
 	}
-	body := jsonDumps(data, true, false)
-	_ = writeStringAtomic(path, body, 0o600)
+	body := pyx.JsonDumps(data, true, false)
+	_ = platform.WriteStringAtomic(path, body, 0o600)
 }

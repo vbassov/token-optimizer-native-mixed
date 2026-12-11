@@ -18,6 +18,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -73,11 +76,11 @@ type ptHandler struct {
 
 // ptEntryBudgetFor is _entry_budget(...) for one subcommand.
 func ptEntryBudgetFor(fallback float64) float64 {
-	ov := stripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
+	ov := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
 	if ov == "" {
 		return fallback
 	}
-	ms, ok := pyParseIntStr(ov)
+	ms, ok := platform.PyParseIntStr(ov)
 	if !ok {
 		return fallback
 	}
@@ -98,25 +101,25 @@ type ptPlanned struct {
 func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	if v, present := in["tool_name"]; present && v != nil {
 		if _, ok := v.(string); !ok {
-			ptHandOff("payload")
+			platform.PtHandOff("payload")
 			return nil
 		}
 	}
-	if !ptLocalHost() {
-		ptHandOff("not_local")
+	if !platform.PtLocalHost() {
+		platform.PtHandOff("not_local")
 		return nil
 	}
 	ptWarmRegexps(in)
 	if ev, ok := in["hook_event_name"].(string); ok && ev == "PostToolUseFailure" {
 		p := ptPlanFailure(in)
 		if p == nil {
-			ptHandOff("failure")
+			platform.PtHandOff("failure")
 		}
 		return p
 	}
-	toolName, exact := pyStrOrEmpty(in, "tool_name")
+	toolName, exact := pyx.StrOrEmpty(in, "tool_name")
 	if !exact {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return nil
 	}
 	has := func(names ...string) bool {
@@ -141,7 +144,7 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	if has("Bash") {
 		job, ok := ptBashPlan(in)
 		if !ok {
-			ptHandOff("bash")
+			platform.PtHandOff("bash")
 			return nil
 		}
 		bash = job
@@ -153,7 +156,7 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	if has("Bash", "PowerShell", "Read", "Glob", "Grep", "Agent", "mcp__") {
 		job, ok := ptArchivePlan(in, now)
 		if !ok {
-			ptHandOff("archive")
+			platform.PtHandOff("archive")
 			return nil
 		}
 		archive = job
@@ -164,7 +167,7 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	if has("Bash", "PowerShell", "Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "NotebookEdit", "mcp__") {
 		job, ok := ptIntelPlan(in)
 		if !ok {
-			ptHandOff("intel")
+			platform.PtHandOff("intel")
 			return nil
 		}
 		intel = job
@@ -174,14 +177,14 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 		}
 	}
 	if has("Edit", "Write", "MultiEdit", "NotebookEdit") && len(in) > 0 {
-		snap, ok := ptSnapshotDir()
+		snap, ok := platform.PtSnapshotDir()
 		if !ok {
-			ptHandOff("snap_dir")
+			platform.PtHandOff("snap_dir")
 			return nil
 		}
 		job, ok := ptInvalidatePlan(in, snap)
 		if !ok {
-			ptHandOff("edit")
+			platform.PtHandOff("edit")
 			return nil
 		}
 		inval = job
@@ -192,20 +195,20 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	var tick *ptQTickRun
 	if !ptQualityIdle(in, now) {
 		if tick = ptPlanQualityTick(in, now); tick == nil {
-			ptHandOff("quality_due")
+			platform.PtHandOff("quality_due")
 			return nil
 		}
 	}
 	if needSnap {
-		snap, ok := ptSnapshotDir()
+		snap, ok := platform.PtSnapshotDir()
 		if !ok {
-			ptHandOff("snap_dir")
+			platform.PtHandOff("snap_dir")
 			return nil
 		}
 		p.snap = snap
 	}
 	if needStatus && !ptRedactStatusSure() {
-		ptHandOff(ptRedactStatusWhy())
+		platform.PtHandOff(ptRedactStatusWhy())
 		return nil
 	}
 	if has("Bash") {
@@ -375,7 +378,7 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 func ptEmit(w, stderr io.Writer, parts []string) {
 	var texts []string
 	for _, p := range parts {
-		if stripSpace(p) != "" {
+		if pyx.StripSpace(p) != "" {
 			texts = append(texts, p)
 		}
 	}
@@ -384,15 +387,15 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 	}
 	type payload struct {
 		text string
-		obj  jsonObj
+		obj  pyx.JsonObj
 	}
 	var payloads []payload
 	var plain []string
 	for _, text := range texts {
-		stripped := stripSpace(text)
+		stripped := pyx.StripSpace(text)
 		if strings.HasPrefix(stripped, "{") || strings.HasPrefix(stripped, "[") {
-			v, err := jsonLoads(stripped)
-			if obj, isObj := v.(jsonObj); err == nil && isObj {
+			v, err := pyx.JsonLoads(stripped)
+			if obj, isObj := v.(pyx.JsonObj); err == nil && isObj {
 				payloads = append(payloads, payload{text, obj})
 				continue
 			}
@@ -409,23 +412,23 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 		_, _ = io.WriteString(w, payloads[0].text)
 		return
 	}
-	merged := jsonObj{}
-	hookSpecific := jsonObj{}
+	merged := pyx.JsonObj{}
+	hookSpecific := pyx.JsonObj{}
 	for _, pl := range payloads {
 		for _, kv := range pl.obj {
-			if hs, isObj := kv.v.(jsonObj); kv.k == "hookSpecificOutput" && isObj {
+			if hs, isObj := kv.V.(pyx.JsonObj); kv.K == "hookSpecificOutput" && isObj {
 				for _, h := range hs {
-					hookSpecific = jsonObjSet(hookSpecific, h.k, h.v)
+					hookSpecific = jsonObjSet(hookSpecific, h.K, h.V)
 				}
 			} else {
-				merged = jsonObjSet(merged, kv.k, kv.v)
+				merged = jsonObjSet(merged, kv.K, kv.V)
 			}
 		}
 	}
 	if len(hookSpecific) > 0 {
 		merged = jsonObjSet(merged, "hookSpecificOutput", hookSpecific)
 	}
-	_, _ = io.WriteString(w, jsonDumps(merged, true, false))
+	_, _ = io.WriteString(w, pyx.JsonDumps(merged, true, false))
 	for _, t := range plain {
 		_, _ = io.WriteString(stderr, t)
 	}
@@ -440,10 +443,10 @@ func ptNative(data []byte, now time.Time) bool {
 // ptNativeTo is ptNative writing to the given streams (stdout before the
 // text-mode newline translation); the golden fixture test calls it in-process.
 func ptNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
-	ptWhy = ""
-	in, ok := ptParsePayload(data)
+	platform.PtWhy = ""
+	in, ok := platform.PtParsePayload(data)
 	if !ok {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return false
 	}
 	ptRawPayload = data

@@ -30,6 +30,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -53,17 +56,17 @@ type ptQPulse struct {
 }
 
 // homeRedirected is runtime._compute_home_redirected().
-func homeRedirected(e *ptQEnv) bool {
-	if stripSpace(envOr(e, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
+func homeRedirected(e *platform.Env) bool {
+	if pyx.StripSpace(envOr(e, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
 	real, err := windows.KnownFolderPath(windows.FOLDERID_Profile, 0)
 	if err != nil || real == "" {
 		return false
 	}
-	home, _ := userHome()
+	home, _ := platform.UserHome()
 	if home == "" {
-		ptQFail("Path.home() without USERPROFILE")
+		pyx.PtQFail("Path.home() without USERPROFILE")
 	}
 	norm := func(p string) string {
 		if a, err := filepath.Abs(p); err == nil {
@@ -90,18 +93,18 @@ func homeRedirected(e *ptQEnv) bool {
 // planDaemonPulse: nil when _daemon_midsession_pulse returns before any
 // write (noop-sandbox / -tombstoned / -disabled / -install-failed /
 // pulse-throttled).
-func planDaemonPulse(e *ptQEnv, pluginRoot string) *ptQPulse {
-	if stripSpace(envOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(e) {
+func planDaemonPulse(e *platform.Env, pluginRoot string) *ptQPulse {
+	if pyx.StripSpace(envOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(e) {
 		return nil // noop-sandbox (frozen at measure import)
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		ptQFail("snapshot dir this port cannot resolve")
+		pyx.PtQFail("snapshot dir this port cannot resolve")
 	}
 	if _, err := os.Stat(filepath.Join(snap, ".daemon-thrash")); err == nil {
 		return nil // noop-tombstoned
 	}
-	if ptQTruthy(readConfigFlag(e, "daemon_disabled", false)) {
+	if pyx.PtQTruthy(readConfigFlag(e, "daemon_disabled", false)) {
 		return nil
 	}
 	if _, err := os.Stat(filepath.Join(snap, ".daemon-install-failed")); err == nil {
@@ -111,13 +114,13 @@ func planDaemonPulse(e *ptQEnv, pluginRoot string) *ptQPulse {
 	}
 	probe := intEnv(e, "TOKEN_OPTIMIZER_DAEMON_PULSE_PROBE", 60)
 	if last, ok := ptQFloatOrZero(readConfigFlag(e, "last_daemon_midsession_probe", int64(0))); ok {
-		if float64(e.now.UnixNano())/1e9-last < float64(probe) {
+		if float64(e.Now.UnixNano())/1e9-last < float64(probe) {
 			return nil // pulse-throttled
 		}
 	}
 	measurePy, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
-		ptQFail("measure.py path")
+		pyx.PtQFail("measure.py path")
 	}
 	if a, err := filepath.Abs(measurePy); err == nil {
 		measurePy = a
@@ -127,29 +130,29 @@ func planDaemonPulse(e *ptQEnv, pluginRoot string) *ptQPulse {
 }
 
 // writeConfigFlag is _write_config_flag(key, value) (int values here).
-func writeConfigFlag(e *ptQEnv, key string, value int64, remaining func() float64) {
+func writeConfigFlag(e *platform.Env, key string, value int64, remaining func() float64) {
 	cfgPath := configPath(e)
 	dir := filepath.Dir(cfgPath)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
 	}
-	l := newPtLeaseOS(filepath.Join(dir, ".config.lease"), ptQConfigLockTimeout, true)
-	l.deadline = ptLeaseDeadline(remaining)
-	if !l.acquire() {
+	l := platform.NewPtLeaseOS(filepath.Join(dir, ".config.lease"), ptQConfigLockTimeout, true)
+	l.Deadline = platform.PtLeaseDeadline(remaining)
+	if !l.Acquire() {
 		return
 	}
-	defer l.release()
-	cfg := jsonObj{}
-	f := ptQReadJSON(cfgPath, false)
-	if f.state == jsonFileOK {
-		if o, ok := f.v.(jsonObj); ok {
+	defer l.Release()
+	cfg := pyx.JsonObj{}
+	f := platform.PtQReadJSON(cfgPath, false)
+	if f.State == platform.JsonFileOK {
+		if o, ok := f.V.(pyx.JsonObj); ok {
 			cfg = o
 		}
-	} else if f.state == jsonFileBadUTF8 {
+	} else if f.State == platform.JsonFileBadUTF8 {
 		return // UnicodeDecodeError is not caught there: the write is abandoned
 	}
 	cfg = jsonObjSet(cfg, key, value)
-	_ = writeStringAtomic(cfgPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600)
+	_ = platform.WriteStringAtomic(cfgPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600)
 }
 
 // ptQVerifyDaemonPort is _verify_daemon_port(timeout_seconds=1, retries=1,
@@ -179,7 +182,7 @@ func ptQVerifyDaemonPort() bool {
 	if err != nil {
 		return false
 	}
-	return stripSpace(strings.ToValidUTF8(string(body), "�")) == ptQDaemonMagic
+	return pyx.StripSpace(strings.ToValidUTF8(string(body), "�")) == ptQDaemonMagic
 }
 
 // ptQServiceInstalled is _daemon_service_installed("Windows").
@@ -203,7 +206,7 @@ func ptQServiceInstalled() bool {
 }
 
 // runDaemonPulse is the probe-due part of the pulse.
-func runDaemonPulse(e *ptQEnv, p *ptQPulse, remaining func() float64) {
+func runDaemonPulse(e *platform.Env, p *ptQPulse, remaining func() float64) {
 	now := time.Now()
 	writeConfigFlag(e, "last_daemon_midsession_probe", now.Unix(), remaining)
 	if ptQVerifyDaemonPort() {

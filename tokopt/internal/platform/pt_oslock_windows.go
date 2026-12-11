@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 // pt_oslock_windows.go: the OS lock for a critical section. An exclusive
 // LockFileEx lock on byte 0 of a separate lock file: Windows drops it when the
@@ -24,11 +24,11 @@ type ptOSLock struct{ h windows.Handle }
 
 var errPtOSLockNotRegular = errors.New("lock file is not a regular file")
 
-// ptOSLockTake locks path (created when missing), polling every 4-12 ms until
+// PtOSLockTake locks path (created when missing), polling every 4-12 ms until
 // wait has passed; wait <= 0 tries once. busy reports another holder still
 // there at the end; a nil lock with busy false means the lock file cannot be
 // used (not a regular file, cannot be opened or locked).
-func ptOSLockTake(path string, wait time.Duration) (l *ptOSLock, busy bool) {
+func PtOSLockTake(path string, wait time.Duration) (l *ptOSLock, busy bool) {
 	stop := time.Now().Add(wait)
 	var h windows.Handle
 	for {
@@ -94,7 +94,7 @@ func ptOSLockPause(stop time.Time) {
 }
 
 // release unlocks and closes the handle. The lock file stays.
-func (l *ptOSLock) release() {
+func (l *ptOSLock) Release() {
 	if l == nil || l.h == 0 {
 		return
 	}

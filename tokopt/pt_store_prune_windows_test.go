@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 var spSQLite = append([]byte("SQLite format 3\x00"), make([]byte, 100)...)
@@ -146,7 +148,7 @@ func TestStorePruneKeepsAnEventQueuedDuringTheRemoval(t *testing.T) {
 }
 
 func TestStorePruneRefusesALinkedStoreFolder(t *testing.T) {
-	root := resolveLoose(t.TempDir()) // CI temp paths use 8.3 names
+	root := platform.ResolveLoose(t.TempDir()) // CI temp paths use 8.3 names
 	target := filepath.Join(root, "elsewhere")
 	if err := os.Mkdir(target, 0o700); err != nil {
 		t.Fatal(err)
@@ -171,7 +173,7 @@ func TestStorePruneRefusesALinkedStoreFolder(t *testing.T) {
 func spStaleWAL(t *testing.T, dir, name string, mtime time.Time) {
 	t.Helper()
 	src := filepath.Join(t.TempDir(), "src.db")
-	c, err := sqlOpen(src, sqlOpenOpts{busy: time.Second})
+	c, err := platform.SqlOpen(src, platform.SqlOpenOpts{Busy: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

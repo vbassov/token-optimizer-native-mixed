@@ -26,6 +26,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // pgQualityShapes is owned_hooks.QUALITY_SHAPES.
@@ -60,7 +63,7 @@ func (o *pgCleanupOwner) starterSet() map[ssHHealCtx]bool {
 	}
 	ctxs, ok := pgStarterContexts(filepath.Dir(ssMeasurePy(o.c)))
 	if !ok {
-		ptQFail("shipped_starter_hooks unparsed")
+		pyx.PtQFail("shipped_starter_hooks unparsed")
 	}
 	o.starter = map[ssHHealCtx]bool{}
 	for _, x := range ctxs {
@@ -109,7 +112,7 @@ func (o *pgCleanupOwner) instantiated(roots []string) map[ssHHealCtx]bool {
 
 // pgCacheRootsNamed is owned_hooks._cache_roots_named(facade, command).
 func pgCacheRootsNamed(c *ssCtx, command string) []string {
-	cache := filepath.Join(c.env.claudeDir, "plugins", "cache")
+	cache := filepath.Join(c.env.ClaudeDir, "plugins", "cache")
 	spellings := []string{cache}
 	if alt := strings.ReplaceAll(cache, `\`, "/"); alt != cache {
 		spellings = append(spellings, alt)
@@ -135,7 +138,7 @@ func pgCacheRootsNamed(c *ssCtx, command string) []string {
 				continue
 			}
 			if rest[1] == ".." || strings.ContainsRune(rest[1], ':') || strings.ContainsRune(version, ':') {
-				ptQFail("cache root pathlib would join differently")
+				pyx.PtQFail("cache root pathlib would join differently")
 			}
 			roots = append(roots, filepath.Join(cache, rest[1], "token-optimizer", version))
 		}
@@ -163,39 +166,39 @@ func (o *pgCleanupOwner) owns(event string, group, hook any) bool {
 // The SessionEnd pass Python runs after the hooks sweep
 // (_remove_token_optimizer_session_end_hooks) owns a subset of what the sweep
 // owns, so it never finds anything left and is not repeated here.
-func pgRemoveOurEntries(o *pgCleanupOwner, v any) (jsonObj, []string) {
-	d, isObj := ssDeepCopy(v).(jsonObj)
+func pgRemoveOurEntries(o *pgCleanupOwner, v any) (pyx.JsonObj, []string) {
+	d, isObj := ssDeepCopy(v).(pyx.JsonObj)
 	if !isObj {
 		return nil, nil
 	}
 	var removed []string
-	if sl, ok := ptQGet(d, "statusLine", nil).(jsonObj); ok && ssStatuslineCmdIsOurs(ptQGet(sl, "command", "")) {
+	if sl, ok := pyx.PtQGet(d, "statusLine", nil).(pyx.JsonObj); ok && ssStatuslineCmdIsOurs(pyx.PtQGet(sl, "command", "")) {
 		d = ssObjDel(d, "statusLine")
 		removed = append(removed, "statusLine (token-optimizer)")
 	}
-	if hooks, ok := ptQGet(d, "hooks", nil).(jsonObj); ok {
+	if hooks, ok := pyx.PtQGet(d, "hooks", nil).(pyx.JsonObj); ok {
 		out := ssObjCopy(hooks)
 		for _, ev := range hooks {
-			groups, isList := ev.v.([]any)
+			groups, isList := ev.V.([]any)
 			if !isList {
 				continue
 			}
 			var newGroups []any
 			n := 0
 			for _, g := range groups {
-				group, isObj := g.(jsonObj)
+				group, isObj := g.(pyx.JsonObj)
 				if !isObj {
 					newGroups = append(newGroups, g)
 					continue
 				}
-				entries, isList := ptQGet(group, "hooks", nil).([]any)
+				entries, isList := pyx.PtQGet(group, "hooks", nil).([]any)
 				if !isList {
 					newGroups = append(newGroups, g)
 					continue
 				}
 				kept := []any{}
 				for _, h := range entries {
-					if !o.owns(ev.k, group, h) {
+					if !o.owns(ev.K, group, h) {
 						kept = append(kept, h)
 					}
 				}
@@ -210,17 +213,17 @@ func pgRemoveOurEntries(o *pgCleanupOwner, v any) (jsonObj, []string) {
 				}
 			}
 			if n > 0 {
-				removed = append(removed, itoa64(int64(n))+" "+ev.k+" hook(s)")
+				removed = append(removed, pyx.Itoa64(int64(n))+" "+ev.K+" hook(s)")
 			}
 			if len(newGroups) > 0 {
-				out = jsonObjSet(out, ev.k, newGroups)
+				out = jsonObjSet(out, ev.K, newGroups)
 			} else {
-				out = ssObjDel(out, ev.k)
+				out = ssObjDel(out, ev.K)
 			}
 		}
 		d = jsonObjSet(d, "hooks", out)
 	}
-	if text, isStr := ptQGet(d, "compactInstructions", nil).(string); isStr {
+	if text, isStr := pyx.PtQGet(d, "compactInstructions", nil).(string); isStr {
 		if user, ours := mcSplitInstructions(text); ours {
 			if user != "" {
 				d = jsonObjSet(d, "compactInstructions", user)
@@ -238,14 +241,14 @@ type pgRetained struct{ label, path string }
 // pgRetainedPaths is daemon._retained_paths().
 func pgRetainedPaths(c *ssCtx) []pgRetained {
 	var out []pgRetained
-	if home, ok := claudeHome(); ok {
+	if home, ok := platform.ClaudeHome(); ok {
 		base := filepath.Join(home, "plugins", "data")
 		var idents []string
-		if isDirFollow(base) {
+		if platform.IsDirFollow(base) {
 			entries, _ := os.ReadDir(base)
 			for _, e := range entries {
 				p := filepath.Join(base, e.Name())
-				if strings.HasPrefix(strings.ToLower(e.Name()), pgPluginName+"-") && isSafeSubdir(p, base) {
+				if strings.HasPrefix(strings.ToLower(e.Name()), pgPluginName+"-") && platform.IsSafeSubdir(p, base) {
 					idents = append(idents, p)
 				}
 			}
@@ -260,7 +263,7 @@ func pgRetainedPaths(c *ssCtx) []pgRetained {
 		}
 	}
 	out = append(out, pgRetained{"session data (this install)", c.snap})
-	cp := filepath.Join(c.env.cacheDir, "checkpoints") // CHECKPOINT_DIR
+	cp := filepath.Join(c.env.CacheDir, "checkpoints") // CHECKPOINT_DIR
 	listed := false
 	for _, r := range out {
 		if strings.EqualFold(filepath.Clean(r.path), filepath.Clean(cp)) {
@@ -287,14 +290,14 @@ func pgCleanupPrepare(c *ssCtx, only bool) *pgCleanupPre {
 	if !p.sandboxed {
 		p.dirs = dmIdentityDirs(c, only)
 	}
-	home, ok := userHome()
+	home, ok := platform.UserHome()
 	if !ok {
-		ptQFail("home for the LaunchAgent plist")
+		pyx.PtQFail("home for the LaunchAgent plist")
 	}
 	p.plist = filepath.Join(home, "Library", "LaunchAgents", "com.token-optimizer.dashboard.plist")
 	settings, _ := ssReadSettingsChecked(c)
 	pgRemoveOurEntries(p.owner, settings)
-	pgReconcilePlan(c.env.claudeDir)
+	pgReconcilePlan(c.env.ClaudeDir)
 	ssSCReadMarker(c)
 	p.retained = pgRetainedPaths(c)
 	localNaive(c.env, time.Now()) // TZ is refused here, not mid-run
@@ -309,7 +312,7 @@ func pgStep(c *ssCtx, started bool, warning string, fn func()) {
 		fn()
 		return
 	}
-	if catchSkip(fn) != nil {
+	if platform.CatchSkip(fn) != nil {
 		c.Print(warning)
 	}
 }
@@ -356,7 +359,7 @@ func pgCleanup(c *ssCtx, dry, only bool) (code int) {
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(ptQUnsure); !is {
+			if _, is := r.(pyx.PtQUnsure); !is {
 				panic(r)
 			}
 			if !started {
@@ -443,7 +446,7 @@ func pgCleanup(c *ssCtx, dry, only bool) (code int) {
 	// 3. Manifests
 	c.Print("  [3/3] Plugin manifests (installed_plugins / known_marketplaces)")
 	pgStep(c, started, "    WARNING: the plugin manifests could not be checked natively; entries left in place.", func() {
-		r := pgReconcilePlan(c.env.claudeDir)
+		r := pgReconcilePlan(c.env.ClaudeDir)
 		pgReconcileApply(c, r, dry)
 		for _, e := range r.reported {
 			tag := " (active, kept)"
@@ -504,9 +507,9 @@ func pgCleanupSettings(c *ssCtx, owner *pgCleanupOwner, dry bool) {
 		}
 		return
 	}
-	dir := filepath.Join(c.env.claudeDir, "_backups", "token-optimizer", localNaive(c.env, time.Now()).Format("20060102-150405"))
+	dir := filepath.Join(c.env.ClaudeDir, "_backups", "token-optimizer", localNaive(c.env, time.Now()).Format("20060102-150405"))
 	backed := ""
-	if src := ssSettingsPath(c); isFileFollow(src) && os.MkdirAll(dir, 0o777) == nil {
+	if src := ssSettingsPath(c); platform.IsFileFollow(src) && os.MkdirAll(dir, 0o777) == nil {
 		backed = pgBackupFile(src, dir) // _backup_settings_file(dir)
 	}
 	if backed == "" {
@@ -515,7 +518,7 @@ func pgCleanupSettings(c *ssCtx, owner *pgCleanupOwner, dry bool) {
 	}
 	// Re-read under the backup: a failed re-read is "unknown", never "empty".
 	freshV, ok := ssReadSettingsChecked(c)
-	if _, isObj := freshV.(jsonObj); !ok || !isObj {
+	if _, isObj := freshV.(pyx.JsonObj); !ok || !isObj {
 		c.Print("    WARNING: settings.json became unreadable (malformed or permission denied) after the backup; refusing to write.\n" +
 			"    Entries left in place. Backup: " + backed)
 		return
@@ -539,19 +542,19 @@ func pgCleanupSettings(c *ssCtx, owner *pgCleanupOwner, dry bool) {
 
 // pgCleanupSubagent is cleanup's step 2b (not a dry run).
 func pgCleanupSubagent(c *ssCtx) {
-	var r jsonObj
-	unsure := catchSkip(func() { r = mcScDisable(&mcScEnv{c: c}, mcScNow()) }) != nil
+	var r pyx.JsonObj
+	unsure := platform.CatchSkip(func() { r = mcScDisable(&mcScEnv{c: c}, mcScNow()) }) != nil
 	switch {
 	case unsure && c.settings.osError:
 		c.Print("    Nothing to remove (write-refused)") // the refused write's state
 	case unsure:
 		c.Print(mcCmdText(c.plan.root, "    WARNING: subagent cache undo could not be checked natively; nothing was changed. "+
 			"Check with: measure.py subagent-cache status"))
-	case ptQTruthy(ptQGet(r, "changed", nil)):
+	case pyx.PtQTruthy(pyx.PtQGet(r, "changed", nil)):
 		c.Print("    Removed: subagentPromptCacheTtl (was set by Token Optimizer)")
-	case ptQStr(ptQGet(r, "state", nil)) == "platform-gap":
+	case pyx.PtQStr(pyx.PtQGet(r, "state", nil)) == "platform-gap":
 		c.Print("    Skipped: not Claude Code")
 	default:
-		c.Print("    Nothing to remove (" + ptQStr(ptQGet(r, "state", nil)) + ")")
+		c.Print("    Nothing to remove (" + pyx.PtQStr(pyx.PtQGet(r, "state", nil)) + ")")
 	}
 }

@@ -18,6 +18,9 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ---- 4. collect -------------------------------------------------------------------------
@@ -93,11 +96,11 @@ func flReadAttempts(path string) int64 {
 	if err != nil || !utf8.Valid(raw) {
 		return 0
 	}
-	s := stripSpace(flUniversalNewlines(string(raw)))
+	s := pyx.StripSpace(flUniversalNewlines(string(raw)))
 	if s == "" {
 		return 0
 	}
-	v, valid, sure := pyIntStr(s)
+	v, valid, sure := pyx.IntStr(s)
 	if !valid || !sure || v >= 1<<62 || v <= -(1<<62) {
 		return 0
 	}
@@ -161,10 +164,10 @@ func (c *flCtx) dashboard() {
 	var due bool
 	if !flSure("dashboard", func() {
 		e := flEnv()
-		if e.trendsDB == nil {
+		if e.TrendsDB == nil {
 			return
 		}
-		trends, ok := e.trendsDB()
+		trends, ok := e.TrendsDB()
 		if !ok {
 			return
 		}
@@ -244,7 +247,7 @@ func (c *flCtx) checkpoint() {
 	var capture func() string
 	if !flSure("checkpoint", func() {
 		e := flEnv()
-		cacheOf := func(file string) jsonObj {
+		cacheOf := func(file string) pyx.JsonObj {
 			if ptQExists(file) {
 				return ptQReadQualityCache(cachePathFor(e, file))
 			}
@@ -264,7 +267,7 @@ func (c *flCtx) checkpoint() {
 		}
 		compactCapture(e, args, true)
 		var once sync.Once
-		e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+		e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 		capture = func() string { return compactCapture(e, args, false) }
 	}) {
 		return
@@ -304,7 +307,7 @@ func (c *flCtx) archives() {
 	if !flSure("archives", func() {
 		var ok bool
 		if roots, ok = ptArchiveRoots(); !ok {
-			ptQFail("archive roots")
+			pyx.PtQFail("archive roots")
 		}
 		flArchivesSure(roots)
 	}) {
@@ -331,7 +334,7 @@ func (c *flCtx) stores() {
 	})
 }
 
-// flArchivesSure fails (ptQFail) where ptCleanupOldArchives could delete
+// flArchivesSure fails (pyx.PtQFail) where ptCleanupOldArchives could delete
 // something cleanup_old_archives keeps: a non-ASCII knob (int() reads other
 // digits), a session directory that is a junction or another reparse point
 // (Python's is_symlink() says no and rmtree refuses it), a name whose lease
@@ -342,18 +345,18 @@ func (c *flCtx) stores() {
 func flArchivesSure(roots []string) {
 	for _, k := range []string{"TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_FILES",
 		"TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_BYTES", "TOKEN_OPTIMIZER_ARCHIVE_ACTIVE_GRACE_SECONDS"} {
-		if v, ok := os.LookupEnv(k); ok && (!ptQASCII(v) || strings.ContainsRune(v, utf8.RuneError)) {
-			ptQFail("non-ASCII " + k)
+		if v, ok := os.LookupEnv(k); ok && (!pyx.PtQASCII(v) || strings.ContainsRune(v, utf8.RuneError)) {
+			pyx.PtQFail("non-ASCII " + k)
 		}
 	}
-	now := ptNow()
+	now := platform.PtNow()
 	for _, root := range roots {
 		st, err := os.Lstat(root)
 		if err != nil || st.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
 		if st.Mode()&os.ModeIrregular != 0 {
-			ptQFail("archive root that is a reparse point")
+			pyx.PtQFail("archive root that is a reparse point")
 		}
 		entries, err := ptReadDirUnsorted(root)
 		if err != nil {
@@ -370,16 +373,16 @@ func flArchivesSure(roots []string) {
 				continue
 			}
 			if dst.Mode()&os.ModeIrregular != 0 {
-				ptQFail("archive session directory that is a reparse point")
+				pyx.PtQFail("archive session directory that is a reparse point")
 			}
 			if dst.Mode()&os.ModeSymlink != 0 || !dst.IsDir() {
 				continue
 			}
-			if ptSanitizeSessionID(name) != name {
-				ptQFail("archive session directory whose lease name Python sanitizes")
+			if pyx.PtSanitizeSessionID(name) != name {
+				pyx.PtQFail("archive session directory whose lease name Python sanitizes")
 			}
 			if _, err := os.Lstat(filepath.Join(dir, ".active")); err != nil && !os.IsNotExist(err) {
-				ptQFail("archive .active marker that cannot be stat'ed")
+				pyx.PtQFail("archive .active marker that cannot be stat'ed")
 			}
 			if ptSessionActive(dir, now) {
 				flArchiveDirSure(dir)
@@ -398,7 +401,7 @@ func flArchiveDirSure(dir string) {
 	for _, en := range entries {
 		n := en.Name()
 		if strings.HasSuffix(strings.ToLower(n), ".json") && !strings.HasSuffix(n, ".json") {
-			ptQFail("archive entry whose .json suffix differs in case")
+			pyx.PtQFail("archive entry whose .json suffix differs in case")
 		}
 	}
 	manifest := filepath.Join(dir, "manifest.jsonl")
@@ -408,37 +411,37 @@ func flArchiveDirSure(dir string) {
 	}
 	raw, err := os.ReadFile(manifest)
 	if err != nil {
-		ptQFail("archive manifest that cannot be read")
+		pyx.PtQFail("archive manifest that cannot be read")
 	}
 	if !utf8.Valid(raw) {
-		ptQFail("archive manifest that is not UTF-8")
+		pyx.PtQFail("archive manifest that is not UTF-8")
 	}
-	for _, line := range splitLines(flUniversalNewlines(string(raw))) {
-		pv, perr := jsonLoads(line)
-		if perr == errPyJSONUnsure {
-			ptQFail("archive manifest line this port cannot judge")
+	for _, line := range pyx.SplitLines(flUniversalNewlines(string(raw))) {
+		pv, perr := pyx.JsonLoads(line)
+		if perr == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("archive manifest line this port cannot judge")
 		}
 		var rec map[string]any // what ptPruneEntries reads
 		gerr := json.Unmarshal([]byte(line), &rec)
 		if (perr == nil) != (gerr == nil) {
-			ptQFail("archive manifest line read differently")
+			pyx.PtQFail("archive manifest line read differently")
 		}
 		if perr != nil {
 			continue
 		}
-		obj, isObj := pv.(jsonObj)
+		obj, isObj := pv.(pyx.JsonObj)
 		if !isObj || rec == nil {
-			ptQFail("archive manifest line that is not an object") // record.get raises AttributeError
+			pyx.PtQFail("archive manifest line that is not an object") // record.get raises AttributeError
 		}
 		pyID, pyIsStr := "", false
 		for _, kv := range obj { // a repeated key: the last one wins in json.loads
-			if kv.k == "tool_use_id" {
-				pyID, pyIsStr = kv.v.(string)
+			if kv.K == "tool_use_id" {
+				pyID, pyIsStr = kv.V.(string)
 			}
 		}
 		goID, goIsStr := rec["tool_use_id"].(string)
 		if pyIsStr != goIsStr || pyID != goID {
-			ptQFail("archive manifest tool_use_id read differently")
+			pyx.PtQFail("archive manifest tool_use_id read differently")
 		}
 	}
 }

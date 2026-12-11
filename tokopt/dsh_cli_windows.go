@@ -28,6 +28,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -71,11 +74,11 @@ func runDashboard(args []string) int {
 func (r *dshRun) main() (code int, why string) {
 	defer func() {
 		if p := recover(); p != nil {
-			u, ok := p.(ptQUnsure)
+			u, ok := p.(pyx.PtQUnsure)
 			if !ok {
 				panic(p)
 			}
-			code, why = 0, u.why
+			code, why = 0, u.Why
 		}
 	}()
 	o, code, why := dshParse(r.args)
@@ -115,7 +118,7 @@ func dshParse(args []string) (o dshOpts, code int, why string) {
 		case a == "--host" && i+1 < len(args):
 			o.host, o.serve = args[i+1], true
 		case a == "--port" && i+1 < len(args):
-			v, valid, sure := pyIntStr(args[i+1])
+			v, valid, sure := pyx.IntStr(args[i+1])
 			switch {
 			case !sure:
 				return o, -1, "a --port value int() may read differently"
@@ -143,7 +146,7 @@ func dshParse(args []string) (o dshOpts, code int, why string) {
 			o.choice, o.explicit = "all", true
 			continue
 		}
-		n, valid, sure := pyIntStr(args[i+1])
+		n, valid, sure := pyx.IntStr(args[i+1])
 		if !sure {
 			return o, -1, "a --days value int() may read differently"
 		}
@@ -172,7 +175,7 @@ func dshContext() (*dbCtx, string) {
 	if c.PluginRoot == "" {
 		return nil, "plugin root unknown"
 	}
-	ptPluginRoot = c.PluginRoot // the reused hook and collect ports read it
+	platform.PtPluginRoot = c.PluginRoot // the reused hook and collect ports read it
 	return c, ""
 }
 
@@ -370,7 +373,7 @@ func dshSaveHistory(runtimeDir string, choice any) {
 		v = json.Number(strconv.FormatInt(n, 10))
 	}
 	path := filepath.Join(runtimeDir, "token-optimizer", "dashboard-history.json")
-	dbReplaceFile(path, ".history-*", jsonDumps(jsonObj{{"days", v}}, true, false))
+	dbReplaceFile(path, ".history-*", pyx.JsonDumps(pyx.JsonObj{{K: "days", V: v}}, true, false))
 }
 
 // ---- hook detection and the hook budget ------------------------------------------------
@@ -395,10 +398,10 @@ func dshUnderHook() bool {
 // dshHookBudget is _dashboard_hook_budget_seconds().
 func dshHookBudget() float64 {
 	v := dshHookBudgetDefault
-	if raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET")); raw != "" {
-		f, valid, sure := pyParseFloatStr(raw)
+	if raw := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET")); raw != "" {
+		f, valid, sure := pyx.ParseFloatStr(raw)
 		if !sure {
-			ptQFail("dsh_hook_budget_float")
+			pyx.PtQFail("dsh_hook_budget_float")
 		}
 		if valid {
 			v = f
@@ -498,14 +501,14 @@ func dshSpawnSelfheal(c *dbCtx, days int) {
 	}
 	argv := []string{exe, "dashboard", "--quiet", "--days", strconv.Itoa(days), "--force"}
 	env := os.Environ()
-	env = setEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
-	env = setEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")
-	env = unsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
+	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
+	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")
+	env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
 	marker := filepath.Join(c.SnapshotDir, ssDashHealLock)
 	me := strconv.Itoa(os.Getpid())
 	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
 	if err != nil {
-		if data, rerr := os.ReadFile(marker); rerr == nil && stripSpace(string(data)) == me {
+		if data, rerr := os.ReadFile(marker); rerr == nil && pyx.StripSpace(string(data)) == me {
 			_ = os.Remove(marker)
 		}
 		stLogSpawnFailure(c.SnapshotDir, "dashboard self-heal spawn failed: OSError: "+err.Error())
@@ -588,15 +591,15 @@ func dshSpawnRebuild(c *dbCtx, days int, open bool) (started, running bool) {
 		argv = append(argv, "--quiet")
 	}
 	env := os.Environ()
-	env = setEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
-	env = setEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")
-	env = setEnv(env, "TOKEN_OPTIMIZER_SELFHEAL_MAX_SECONDS", dshCachedMaxSeconds)
-	env = unsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
+	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
+	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")
+	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_SELFHEAL_MAX_SECONDS", dshCachedMaxSeconds)
+	env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
 	marker := filepath.Join(c.SnapshotDir, ssDashHealLock)
 	me := strconv.Itoa(os.Getpid())
 	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
 	if err != nil {
-		if data, rerr := os.ReadFile(marker); rerr == nil && stripSpace(string(data)) == me {
+		if data, rerr := os.ReadFile(marker); rerr == nil && pyx.StripSpace(string(data)) == me {
 			_ = os.Remove(marker)
 		}
 		stLogSpawnFailure(c.SnapshotDir, "dashboard rebuild spawn failed: OSError: "+err.Error())
@@ -642,9 +645,9 @@ func (r *dshRun) releaseLock() {
 
 // dshSelfhealMaxSeconds is selfheal_guard.max_seconds().
 func dshSelfhealMaxSeconds() float64 {
-	f, valid, sure := pyParseFloatStr(os.Getenv("TOKEN_OPTIMIZER_SELFHEAL_MAX_SECONDS"))
+	f, valid, sure := pyx.ParseFloatStr(os.Getenv("TOKEN_OPTIMIZER_SELFHEAL_MAX_SECONDS"))
 	if !sure {
-		ptQFail("dsh_selfheal_max_seconds_float")
+		pyx.PtQFail("dsh_selfheal_max_seconds_float")
 	}
 	if valid && f > 0 {
 		return f

@@ -17,6 +17,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // mcBroken is the panic value of mcFail: input Python itself would crash on
@@ -30,8 +33,8 @@ func mcFail(why string) { panic(mcBroken{why}) }
 // mcPanicWhy is the hand-off reason of a recovered panic.
 func mcPanicWhy(r any) string {
 	switch v := r.(type) {
-	case ptQUnsure:
-		return v.why
+	case pyx.PtQUnsure:
+		return v.Why
 	case colHandoff:
 		return v.why
 	case mcBroken:
@@ -45,28 +48,28 @@ func mcPanicWhy(r any) string {
 	case error:
 		return "an internal error (" + v.Error() + ")"
 	}
-	if avWhy != "" {
-		return avWhy
+	if pyx.AvWhy != "" {
+		return pyx.AvWhy
 	}
 	return "an internal error"
 }
 
 // mcEnvWhy names why ptQualityEnvLive refused this process.
 func mcEnvWhy() string {
-	if !ptLocalHost() {
+	if !platform.PtLocalHost() {
 		return avWhyRemoteHost
 	}
 	return "a Claude home that does not resolve"
 }
 
 // mcRun runs fn with a live environment and flushes its output.
-func mcRun(fn func(e *ptQEnv, out *strings.Builder) int) (code int) {
+func mcRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
 	var out strings.Builder
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
-			case ptQUnsure:
-				code = avNoPort(b.why)
+			case pyx.PtQUnsure:
+				code = avNoPort(b.Why)
 			case mcBroken:
 				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
 				code = 1
@@ -121,10 +124,10 @@ func runCompactCaptureCmd(args []string) (code int) {
 		}
 		in = v
 	}
-	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		j := mcPlanCapture(e, in, trigger)
 		if j == nil {
-			return avNoPort(ptHandOffReason("a hook payload this port cannot judge"))
+			return avNoPort(platform.PtHandOffReason("a hook payload this port cannot judge"))
 		}
 		path := mcCapture(j, mcCaptureBudget(args))
 		if path != "" && !containsStr(args, "--quiet") {
@@ -139,17 +142,17 @@ func runCompactCaptureCmd(args []string) (code int) {
 // not an object read as {} after the stderr warning. why is set for a
 // document json.loads may read differently (deep nesting, lone surrogates).
 func mcHookPayload(raw []byte) (map[string]any, string) {
-	if v, ok := ptParsePayload(raw); ok {
+	if v, ok := platform.PtParsePayload(raw); ok {
 		return v, ""
 	}
-	v, err := jsonLoads(cmDecodeUTF8Replace(raw))
+	v, err := pyx.JsonLoads(pyx.CmDecodeUTF8Replace(raw))
 	switch {
-	case err == errPyJSONUnsure:
+	case err == pyx.ErrPyJSONUnsure:
 		return nil, "a hook payload json.loads may read differently"
 	case err != nil:
 		return map[string]any{}, ""
 	}
-	obj, isObj := v.(jsonObj)
+	obj, isObj := v.(pyx.JsonObj)
 	if !isObj {
 		_, _ = io.WriteString(os.Stderr, "[hook_io] stdin JSON is "+mcPyTypeName(v)+
 			", not a dict; treating as empty (hook will no-op)\n")
@@ -158,15 +161,15 @@ func mcHookPayload(raw []byte) (map[string]any, string) {
 	// Only the identity fields are read; containers keep their truth value.
 	in := map[string]any{}
 	for _, kv := range obj {
-		switch t := kv.v.(type) {
-		case jsonObj:
+		switch t := kv.V.(type) {
+		case pyx.JsonObj:
 			if len(t) == 0 {
-				in[kv.k] = map[string]any{}
+				in[kv.K] = map[string]any{}
 			} else {
-				in[kv.k] = []any{t}
+				in[kv.K] = []any{t}
 			}
 		default:
-			in[kv.k] = t
+			in[kv.K] = t
 		}
 	}
 	return in, ""
@@ -190,7 +193,7 @@ func mcPyTypeName(v any) string {
 		return "int"
 	case []any:
 		return "list"
-	case jsonObj:
+	case pyx.JsonObj:
 		return "dict"
 	}
 	return "object"
@@ -200,15 +203,15 @@ func mcPyTypeName(v any) string {
 // path that does not exist yet resolves as Path.resolve() does and takes the
 // placeholder checkpoint; with no transcript path the session's own transcript
 // is inferred, and with none at all the placeholder is written too.
-func mcPlanCapture(e *ptQEnv, in map[string]any, trigger string) *pcCaptureJob {
+func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *pcCaptureJob {
 	transcript, ok1 := pcCaptureText(in, "transcript_path")
 	sid, ok2 := pcCaptureText(in, "session_id")
 	if !ok1 || !ok2 {
-		ptHandOff("a transcript_path or session_id that is not a str")
+		platform.PtHandOff("a transcript_path or session_id that is not a str")
 		return nil
 	}
 	var once sync.Once
-	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 	j := &pcCaptureJob{e: e}
 	if transcript == "" {
 		j.args = inferredCaptureArgs(e, sid, trigger)
@@ -219,7 +222,7 @@ func mcPlanCapture(e *ptQEnv, in map[string]any, trigger string) *pcCaptureJob {
 			j.outside = true
 			return j
 		}
-		var cache jsonObj
+		var cache pyx.JsonObj
 		if ptQExists(file) {
 			cache = ptQReadQualityCache(cachePathFor(e, file))
 		}
@@ -238,9 +241,9 @@ func mcCapture(j *pcCaptureJob, budget float64) (path string) {
 	defer func() { _ = recover() }()
 	rdCustomReset()
 	var once sync.Once
-	status := j.e.redactStatus
+	status := j.e.RedactStatus
 	if status != nil {
-		j.e.redactStatus = func() { once.Do(status) }
+		j.e.RedactStatus = func() { once.Do(status) }
 	}
 	dl := startPtDeadline(budget, io.Discard)
 	defer cancel(dl)
@@ -249,8 +252,8 @@ func mcCapture(j *pcCaptureJob, budget float64) (path string) {
 	} else {
 		path = compactCapture(j.e, j.args, false)
 	}
-	if path == "" && j.e.redactStatus != nil {
-		j.e.redactStatus()
+	if path == "" && j.e.RedactStatus != nil {
+		j.e.RedactStatus()
 	}
 	return path
 }
@@ -258,14 +261,14 @@ func mcCapture(j *pcCaptureJob, budget float64) (path string) {
 // ---- list-checkpoints --------------------------------------------------------
 
 func mcPadRight(s string, width int) string {
-	if n := width - runeLen(s); n > 0 {
+	if n := width - pyx.RuneLen(s); n > 0 {
 		return s + strings.Repeat(" ", n)
 	}
 	return s
 }
 
 func runListCheckpoints(args []string) int {
-	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		cps := listCheckpoints(e)
 		if len(cps) == 0 {
 			out.WriteString("[Token Optimizer] No checkpoints found.\n")
@@ -291,7 +294,7 @@ func runListCheckpoints(args []string) int {
 
 type mcEvent struct {
 	ts  time.Time
-	obj jsonObj
+	obj pyx.JsonObj
 }
 
 // mcCheckpointEvents reads the telemetry log, dropping what Python drops.
@@ -306,19 +309,19 @@ func mcCheckpointEvents(path string) []mcEvent {
 		return nil
 	}
 	var events []mcEvent
-	for _, line := range strings.Split(ssDmnUniversalNewlines(cmDecodeUTF8Replace(raw)), "\n") {
-		if line = stripSpace(line); line == "" {
+	for _, line := range strings.Split(ssDmnUniversalNewlines(pyx.CmDecodeUTF8Replace(raw)), "\n") {
+		if line = pyx.StripSpace(line); line == "" {
 			continue
 		}
-		v, err := jsonLoads(line)
+		v, err := pyx.JsonLoads(line)
 		if err != nil {
 			continue
 		}
-		obj, isObj := v.(jsonObj)
+		obj, isObj := v.(pyx.JsonObj)
 		if !isObj {
 			continue
 		}
-		s, isStr := ptQGet(obj, "timestamp", nil).(string)
+		s, isStr := pyx.PtQGet(obj, "timestamp", nil).(string)
 		if !isStr {
 			continue
 		}
@@ -352,20 +355,20 @@ func runCheckpointStats(args []string) int {
 	asJSON := containsStr(args, "--json")
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--days" && i+1 < len(args) {
-			if n, err := strconv.Atoi(stripSpace(args[i+1])); err == nil {
+			if n, err := strconv.Atoi(pyx.StripSpace(args[i+1])); err == nil {
 				days = max(1, min(365, n))
 			}
 			i++
 		}
 	}
-	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		events := mcCheckpointEvents(checkpointEventLog(e))
 		cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 		total, placeholders, unmeasured, recent := 0, 0, 0, 0
 		byTrigger := map[string]int{}
 		var window []mcEvent
 		for _, ev := range events {
-			placeholder := ptQTruthy(ptQGet(ev.obj, "placeholder", nil))
+			placeholder := pyx.PtQTruthy(pyx.PtQGet(ev.obj, "placeholder", nil))
 			if !placeholder {
 				total++
 			}
@@ -378,21 +381,21 @@ func runCheckpointStats(args []string) int {
 				continue
 			}
 			recent++
-			trigger, isStr := ptQGet(ev.obj, "trigger", "unknown").(string)
+			trigger, isStr := pyx.PtQGet(ev.obj, "trigger", "unknown").(string)
 			if !isStr {
 				mcFail("checkpoint event log entry whose trigger is not a string")
 			}
 			byTrigger[trigger]++
-			if ptQTruthy(ptQGet(ev.obj, "quality_unmeasured", nil)) {
+			if pyx.PtQTruthy(pyx.PtQGet(ev.obj, "quality_unmeasured", nil)) {
 				unmeasured++
 			}
 		}
 		var last any
-		var lastObj jsonObj
+		var lastObj pyx.JsonObj
 		if len(window) > 0 {
 			sort.SliceStable(window, func(i, j int) bool { return window[i].ts.After(window[j].ts) })
 			for _, k := range []string{"timestamp", "session_id", "trigger", "fill_pct", "quality_score"} {
-				lastObj = append(lastObj, jsonKV{k, ptQGet(window[0].obj, k, nil)})
+				lastObj = append(lastObj, pyx.JsonKV{K: k, V: pyx.PtQGet(window[0].obj, k, nil)})
 			}
 			last = lastObj
 		}
@@ -401,23 +404,23 @@ func runCheckpointStats(args []string) int {
 			triggers = append(triggers, t)
 		}
 		sort.Strings(triggers)
-		raw, _ := e.env("TOKEN_OPTIMIZER_CHECKPOINT_TELEMETRY")
+		raw, _ := e.Getenv("TOKEN_OPTIMIZER_CHECKPOINT_TELEMETRY")
 		enabled := containsStr([]string{"1", "true", "yes", "on"}, strings.ToLower(raw))
 		if asJSON {
-			counts := jsonObj{}
+			counts := pyx.JsonObj{}
 			for _, t := range triggers {
-				counts = append(counts, jsonKV{t, int64(byTrigger[t])})
+				counts = append(counts, pyx.JsonKV{K: t, V: int64(byTrigger[t])})
 			}
-			out.WriteString(jsonDumpsIndent(jsonObj{
-				{"enabled", enabled},
-				{"event_log", checkpointEventLog(e)},
-				{"days", int64(days)},
-				{"total_events", int64(total)},
-				{"recent_events", int64(recent)},
-				{"placeholder_events", int64(placeholders)},
-				{"unmeasured_quality_events", int64(unmeasured)},
-				{"by_trigger", counts},
-				{"last_event", last},
+			out.WriteString(jsonDumpsIndent(pyx.JsonObj{
+				{K: "enabled", V: enabled},
+				{K: "event_log", V: checkpointEventLog(e)},
+				{K: "days", V: int64(days)},
+				{K: "total_events", V: int64(total)},
+				{K: "recent_events", V: int64(recent)},
+				{K: "placeholder_events", V: int64(placeholders)},
+				{K: "unmeasured_quality_events", V: int64(unmeasured)},
+				{K: "by_trigger", V: counts},
+				{K: "last_event", V: last},
 			}, true) + "\n")
 			return 0
 		}
@@ -446,8 +449,8 @@ func runCheckpointStats(args []string) int {
 		}
 		if len(lastObj) > 0 {
 			line("  Last event:")
-			line("    " + upsFmtAny(ptQGet(lastObj, "timestamp", nil)) + "  " + upsFmtAny(ptQGet(lastObj, "trigger", nil)) +
-				"  session=" + upsFmtAny(ptQGet(lastObj, "session_id", nil)))
+			line("    " + upsFmtAny(pyx.PtQGet(lastObj, "timestamp", nil)) + "  " + upsFmtAny(pyx.PtQGet(lastObj, "trigger", nil)) +
+				"  session=" + upsFmtAny(pyx.PtQGet(lastObj, "session_id", nil)))
 		}
 		return 0
 	})
@@ -460,20 +463,20 @@ type mcCandidate struct {
 	date       any
 	ageMin     int64
 	hasCP      bool
-	obj        jsonObj
+	obj        pyx.JsonObj
 }
 
-var mcCheckpointSIDRe = lazyRe(`^([0-9a-fA-F-]{8,})-\d{8}-\d{6}-`)
+var mcCheckpointSIDRe = pyx.LazyRe(`^([0-9a-fA-F-]{8,})-\d{8}-\d{6}-`)
 
 // mcCandidateRows is the session_log query of resume_lean_candidates; nil
 // (Python's rows = []) when the database does not open or the query fails.
 func mcCandidateRows(path string, days, limit int) [][]any {
-	db, ok := sqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SqlConnectRO(path, 5*time.Second)
 	if !ok {
 		return nil
 	}
-	defer db.close()
-	rows, err := db.query(
+	defer db.Close()
+	rows, err := db.Query(
 		"SELECT session_uuid, date, project, topic, slug, "+
 			"       message_count, output_tokens, quality_grade, collected_at "+
 			"FROM session_log "+
@@ -490,12 +493,12 @@ func mcCandidateRows(path string, days, limit int) [][]any {
 }
 
 // mcCandidates is resume_lean_candidates(limit=20, days=days).
-func mcCandidates(e *ptQEnv, days int) []mcCandidate {
+func mcCandidates(e *platform.Env, days int) []mcCandidate {
 	const limit = 20
 	var rows [][]any
-	path, ok := e.trendsDB()
+	path, ok := e.TrendsDB()
 	if !ok {
-		ptQFail("snapshot dir this port cannot resolve")
+		pyx.PtQFail("snapshot dir this port cannot resolve")
 	}
 	// _init_trends_db() first (an old schema is migrated); any failure there or
 	// in the query is Python's `except (sqlite3.Error, OSError, ValueError)`:
@@ -503,7 +506,7 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 	if ptQExists(path) {
 		ready, raised, class := trendsInitClass(e)
 		if !ready && (raised == trendsUnsure || raised == trendsOtherErr && class != "ValueError") {
-			ptQFail("trends.db that _init_trends_db cannot ready natively")
+			pyx.PtQFail("trends.db that _init_trends_db cannot ready natively")
 		}
 		if ready {
 			rows = mcCandidateRows(path, days, limit)
@@ -516,21 +519,21 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 		}
 	}
 	text := func(v any) string {
-		if !ptQTruthy(v) {
+		if !pyx.PtQTruthy(v) {
 			return ""
 		}
 		s, isStr := v.(string)
 		if !isStr {
-			ptQFail("session_log text column that is not a str")
+			pyx.PtQFail("session_log text column that is not a str")
 		}
 		return s
 	}
 	or := func(v, def any) any {
-		if !ptQTruthy(v) {
+		if !pyx.PtQTruthy(v) {
 			return def
 		}
 		if _, isBytes := v.([]byte); isBytes {
-			ptQFail("session_log column holding a blob")
+			pyx.PtQFail("session_log column holding a blob")
 		}
 		return v
 	}
@@ -552,35 +555,35 @@ func mcCandidates(e *ptQEnv, days int) []mcCandidate {
 			}
 		}
 		topic := r[3]
-		if !ptQTruthy(topic) {
+		if !pyx.PtQTruthy(topic) {
 			topic = r[4]
 		}
-		t := stripSpace(text(topic))
+		t := pyx.StripSpace(text(topic))
 		if (t == "" || t == "-") && cp != nil {
-			v := ptQGet(readCheckpointSidecar(e, cp.path), "active_task", nil)
+			v := pyx.PtQGet(readCheckpointSidecar(e, cp.path), "active_task", nil)
 			t = ""
-			if ptQTruthy(v) {
-				t = stripSpace(upsPyStr(v))
+			if pyx.PtQTruthy(v) {
+				t = pyx.StripSpace(upsPyStr(v))
 			}
 		}
-		t = runeHead(strings.Join(splitSpace(t), " "), 90)
+		t = pyx.RuneHead(strings.Join(pyx.SplitSpace(t), " "), 90)
 		c := mcCandidate{sid: sid, topic: t, date: or(r[1], ""), hasCP: cp != nil}
 		var cpPath, age any
 		if cp != nil {
 			c.ageMin = int64(now.Sub(cp.created).Seconds() / 60)
 			cpPath, age = cp.path, c.ageMin
 		}
-		c.obj = jsonObj{
-			{"session_id", sid},
-			{"date", c.date},
-			{"project", strings.ReplaceAll(strings.TrimLeft(text(r[2]), "-"), "-", "/")},
-			{"topic", t},
-			{"message_count", or(r[5], int64(0))},
-			{"output_tokens", or(r[6], int64(0))},
-			{"quality_grade", or(r[7], "")},
-			{"has_checkpoint", c.hasCP},
-			{"checkpoint_path", cpPath},
-			{"checkpoint_age_min", age},
+		c.obj = pyx.JsonObj{
+			{K: "session_id", V: sid},
+			{K: "date", V: c.date},
+			{K: "project", V: strings.ReplaceAll(strings.TrimLeft(text(r[2]), "-"), "-", "/")},
+			{K: "topic", V: t},
+			{K: "message_count", V: or(r[5], int64(0))},
+			{K: "output_tokens", V: or(r[6], int64(0))},
+			{K: "quality_grade", V: or(r[7], "")},
+			{K: "has_checkpoint", V: c.hasCP},
+			{K: "checkpoint_path", V: cpPath},
+			{K: "checkpoint_age_min", V: age},
 		}
 		out = append(out, c)
 		if len(out) >= limit {
@@ -608,15 +611,15 @@ func runResumeLean(args []string) int {
 			target, hasTarget = a, true
 		}
 		if a == "--days" && i+1 < len(args) {
-			if n, err := strconv.Atoi(stripSpace(args[i+1])); err == nil {
+			if n, err := strconv.Atoi(pyx.StripSpace(args[i+1])); err == nil {
 				days = n
 			}
 		}
 	}
-	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		fail := func(jsonMsg, text string) int {
 			if asJSON {
-				out.WriteString(jsonDumps(jsonObj{{"error", jsonMsg}}, true, false) + "\n")
+				out.WriteString(pyx.JsonDumps(pyx.JsonObj{{K: "error", V: jsonMsg}}, true, false) + "\n")
 			} else {
 				out.WriteString(text + "\n")
 			}
@@ -630,7 +633,7 @@ func runResumeLean(args []string) int {
 				for _, c := range cands {
 					list = append(list, c.obj)
 				}
-				out.WriteString(jsonDumps(jsonObj{{"candidates", list}}, true, false) + "\n")
+				out.WriteString(pyx.JsonDumps(pyx.JsonObj{{K: "candidates", V: list}}, true, false) + "\n")
 				return 0
 			}
 			if len(cands) == 0 {
@@ -656,7 +659,7 @@ func runResumeLean(args []string) int {
 					n = " " + n
 				}
 				out.WriteString("  " + n + ". [" + upsFmtAny(c.date) + "] " +
-					mcPadRight(runeHead(ptQStripANSI(topic), 60), 60) + " (" + cp + ", " + runeHead(c.sid, 8) + ")\n")
+					mcPadRight(pyx.RuneHead(ptQStripANSI(topic), 60), 60) + " (" + cp + ", " + pyx.RuneHead(c.sid, 8) + ")\n")
 			}
 			out.WriteString(mcCmdText(exFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
 				"  Seed a fresh session:  claude \"$(measure.py resume-lean <#> --print)\"\n"))
@@ -676,12 +679,12 @@ func runResumeLean(args []string) int {
 		if block == "" {
 			short := "?"
 			if sid != "" {
-				short = runeHead(sid, 8)
+				short = pyx.RuneHead(sid, 8)
 			}
 			return fail("session not found", "[Token Optimizer] resume-lean: no checkpoint or session_log data for "+short+".")
 		}
 		if asJSON {
-			out.WriteString(jsonDumps(jsonObj{{"session_id", sid}, {"context", block}}, true, false) + "\n")
+			out.WriteString(pyx.JsonDumps(pyx.JsonObj{{K: "session_id", V: sid}, {K: "context", V: block}}, true, false) + "\n")
 		} else {
 			out.WriteString(block + "\n")
 		}

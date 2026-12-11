@@ -29,6 +29,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -106,18 +109,18 @@ func bnRegex() *bnRegexps {
 	bnReOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
 			return re
 		}
 		r := &bnRegexps{
-			rotated:    c(`\.log\.\d+(?:-\d+)*$`, reI),
+			rotated:    c(`\.log\.\d+(?:-\d+)*$`, pyx.ReI),
 			level:      c(`\b(FATAL|CRITICAL|SEVERE|ALERT|EMERG|ERROR|ERR|WARN|WARNING|INFO|DEBUG|TRACE)\b`, 0),
-			important:  c(`(?:\b(?:FATAL|CRITICAL|SEVERE|ALERT|EMERG|ERROR|WARN|WARNING|FAILED|PANIC)\b|Traceback \(most recent call last\):|(?:Exception|Error|Panic):\s|^\s+File "[^"]+", line \d+|^\s+at\s+\S+\s*\([^)]+:\d+|^Caused by:)`, reI),
+			important:  c(`(?:\b(?:FATAL|CRITICAL|SEVERE|ALERT|EMERG|ERROR|WARN|WARNING|FAILED|PANIC)\b|Traceback \(most recent call last\):|(?:Exception|Error|Panic):\s|^\s+File "[^"]+", line \d+|^\s+at\s+\S+\s*\([^)]+:\d+|^Caused by:)`, pyx.ReI),
 			timestamp:  c(`\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?\b`, 0),
-			errorKey:   c(`^(?:error|errors|err|warning|warnings|warn|failure|failures|diagnostics?)$`, reI),
+			errorKey:   c(`^(?:error|errors|err|warning|warnings|warn|failure|failures|diagnostics?)$`, pyx.ReI),
 			cargoName:  c(`^\s*name\s*=\s*"([^"]+)"`, 0),
 			snapExport: c("^exports\\[`([^`]+)`\\]", 0),
 		}
@@ -129,14 +132,14 @@ func bnRegex() *bnRegexps {
 }
 
 // bnLower and bnUpper are str.lower() and str.upper() (hook_text.go).
-func bnLower(s string) string { return hookLower(s) }
-func bnUpper(s string) string { return hookUpper(s) }
+func bnLower(s string) string { return pyx.HookLower(s) }
+func bnUpper(s string) string { return pyx.HookUpper(s) }
 
 // bnClassify is classify_big_noncode_file ("" = never intercepted);
 // ok=false: hand off.
 func bnClassify(filePath string) (string, bool) {
 	name := bnLower(prrBaseName(filePath))
-	if hookTextUnsure(name) || bnRegex() == nil {
+	if pyx.HookTextUnsure(name) || bnRegex() == nil {
 		return "", false
 	}
 	ext := ""
@@ -157,7 +160,7 @@ func bnClassify(filePath string) (string, bool) {
 	if ext == ".map" {
 		return "minified", true
 	}
-	if ext == ".log" || reSearch(bnRegex().rotated, name) != nil {
+	if ext == ".log" || pyx.ReSearch(bnRegex().rotated, name) != nil {
 		return "log", true
 	}
 	if bnSourceSuffixes[ext] {
@@ -196,10 +199,10 @@ func bnClassify(filePath string) (string, bool) {
 // bnRepr is repr(v) of a parsed JSON value (ASCII strings only).
 func bnRepr(v any) (string, error) {
 	if s, isStr := v.(string); isStr {
-		if !ptASCII(s) {
+		if !pyx.PtASCII(s) {
 			return "", errBNUnsure
 		}
-		return pyReprStr(s), nil
+		return pyx.ReprStr(s), nil
 	}
 	return bnStr(v)
 }
@@ -208,10 +211,10 @@ func bnRepr(v any) (string, error) {
 func bnStr(v any) (string, error) {
 	switch x := v.(type) {
 	case nil, bool, string, json.Number:
-		s, _ := pyStrScalar(x)
+		s, _ := pyx.StrScalar(x)
 		return s, nil
 	case float64:
-		return pyFloatStr(x), nil
+		return pyx.FloatStr(x), nil
 	case []any:
 		parts := make([]string, len(x))
 		for i, e := range x {
@@ -222,14 +225,14 @@ func bnStr(v any) (string, error) {
 			parts[i] = r
 		}
 		return "[" + strings.Join(parts, ", ") + "]", nil
-	case jsonObj:
+	case pyx.JsonObj:
 		parts := make([]string, len(x))
 		for i, kv := range x {
-			k, err := bnRepr(kv.k)
+			k, err := bnRepr(kv.K)
 			if err != nil {
 				return "", err
 			}
-			r, err := bnRepr(kv.v)
+			r, err := bnRepr(kv.V)
 			if err != nil {
 				return "", err
 			}
@@ -248,7 +251,7 @@ func bnTypeLabel(v any) string {
 	case bool:
 		return "bool"
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			return "int"
 		}
 		return "float"
@@ -258,7 +261,7 @@ func bnTypeLabel(v any) string {
 		return "str"
 	case []any:
 		return "list[" + prrThousands(int64(len(x))) + "]"
-	case jsonObj:
+	case pyx.JsonObj:
 		return "dict[" + prrThousands(int64(len(x))) + "]"
 	}
 	return "object"
@@ -266,11 +269,11 @@ func bnTypeLabel(v any) string {
 
 // bnGet is d.get(key, def) on a value that must be a dict (AttributeError otherwise).
 func bnGet(v any, key string, def any) (any, error) {
-	d, ok := v.(jsonObj)
+	d, ok := v.(pyx.JsonObj)
 	if !ok {
 		return nil, errBNExc
 	}
-	if x, has := jsonObjGet(d, key); has {
+	if x, has := pyx.JsonObjGet(d, key); has {
 		return x, nil
 	}
 	return def, nil
@@ -278,10 +281,10 @@ func bnGet(v any, key string, def any) (any, error) {
 
 // bnOrDict is `v or {}`.
 func bnOrDict(v any) any {
-	if pyTruthyAny(v) {
+	if pyx.TruthyAny(v) {
 		return v
 	}
-	return jsonObj{}
+	return pyx.JsonObj{}
 }
 
 // bnIter is iter(v): list items, str characters, dict keys; TypeError otherwise.
@@ -295,10 +298,10 @@ func bnIter(v any) ([]any, error) {
 			out = append(out, string(r))
 		}
 		return out, nil
-	case jsonObj:
+	case pyx.JsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
-			out[i] = kv.k
+			out[i] = kv.K
 		}
 		return out, nil
 	}
@@ -342,11 +345,11 @@ func bnSortedSet(m map[string]bool) []string {
 // ---- shared formatting ---------------------------------------------------------
 
 func bnClip(line string, maxLen int) string {
-	n := runeLen(line)
+	n := pyx.RuneLen(line)
 	if n <= maxLen {
 		return line
 	}
-	return runeHead(line, maxLen-18) + "... (" + prrThousands(int64(n)) + " chars)"
+	return pyx.RuneHead(line, maxLen-18) + "... (" + prrThousands(int64(n)) + " chars)"
 }
 
 // bnIsErrorLine is _is_error_line.
@@ -357,7 +360,7 @@ func bnIsErrorLine(line string, strict bool) bool {
 	if strict {
 		return false
 	}
-	return reSearch(bnRegex().important, line) != nil
+	return pyx.ReSearch(bnRegex().important, line) != nil
 }
 
 // bnHeadTail is _format_head_tail.
@@ -414,8 +417,8 @@ func bnHeadTail(lines []string, headN, tailN, lineCap int, place string, strictE
 // bnLoads is json.loads with the port's hand-off: (nil, errBNExc) for a
 // decode error, errBNUnsure when the port cannot judge.
 func bnLoads(s string) (any, error) {
-	v, err := jsonLoads(s)
-	if err == errPyJSONUnsure {
+	v, err := pyx.JsonLoads(s)
+	if err == pyx.ErrPyJSONUnsure {
 		return nil, errBNUnsure
 	}
 	if err != nil {
@@ -445,44 +448,44 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 			if err != nil {
 				return err
 			}
-			d, isDict := data.(jsonObj)
+			d, isDict := data.(pyx.JsonObj)
 			if !isDict {
 				return nil
 			}
-			lfVer, hasVer := jsonObjGet(d, "lockfileVersion")
-			rootName, hasName := jsonObjGet(d, "name")
+			lfVer, hasVer := pyx.JsonObjGet(d, "lockfileVersion")
+			rootName, hasName := pyx.JsonObjGet(d, "name")
 			if !hasName {
 				rootName = ""
 			}
-			packages, _ := jsonObjGet(d, "packages")
-			deps, _ := jsonObjGet(d, "dependencies")
-			nodes, _ := jsonObjGet(d, "nodes")
+			packages, _ := pyx.JsonObjGet(d, "packages")
+			deps, _ := pyx.JsonObjGet(d, "dependencies")
+			nodes, _ := pyx.JsonObjGet(d, "nodes")
 			count := int64(-1)
-			if p, ok := packages.(jsonObj); ok {
+			if p, ok := packages.(pyx.JsonObj); ok {
 				count = int64(len(p))
-				if _, has := jsonObjGet(p, ""); has {
+				if _, has := pyx.JsonObjGet(p, ""); has {
 					count--
 				}
 				count = max(0, count)
 				for _, kv := range p {
-					if kv.k != "" {
-						parts := strings.Split(kv.k, "node_modules/")
+					if kv.K != "" {
+						parts := strings.Split(kv.K, "node_modules/")
 						pkgNames = append(pkgNames, parts[len(parts)-1])
 					}
 				}
-			} else if dd, ok := deps.(jsonObj); ok {
+			} else if dd, ok := deps.(pyx.JsonObj); ok {
 				count = int64(len(dd))
 				for _, kv := range dd {
-					pkgNames = append(pkgNames, kv.k)
+					pkgNames = append(pkgNames, kv.K)
 				}
-			} else if nd, ok := nodes.(jsonObj); ok {
+			} else if nd, ok := nodes.(pyx.JsonObj); ok {
 				count = int64(len(nd))
 				for _, kv := range nd {
-					pkgNames = append(pkgNames, kv.k)
+					pkgNames = append(pkgNames, kv.K)
 				}
 			}
 			meta := []string{"format=" + in.shownLName}
-			if pyTruthyAny(rootName) {
+			if pyx.TruthyAny(rootName) {
 				s, err := bnStr(rootName)
 				if err != nil {
 					return err
@@ -511,10 +514,10 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 	case name == "cargo.lock" || name == "uv.lock" || name == "poetry.lock":
 		inPkg := false
 		for _, ln := range in.lines {
-			if stripSpace(ln) == "[[package]]" {
+			if pyx.StripSpace(ln) == "[[package]]" {
 				inPkg = true
 			} else if inPkg {
-				if m := reMatch(bnRegex().cargoName, ln); m != nil {
+				if m := pyx.ReMatch(bnRegex().cargoName, ln); m != nil {
 					g, _ := smGroupN(m, 1)
 					pkgNames = append(pkgNames, g)
 					inPkg = false
@@ -525,8 +528,8 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 	case name == "go.sum":
 		mods := map[string]bool{}
 		for _, ln := range in.lines {
-			if stripSpace(ln) != "" {
-				mods[strings.FieldsFunc(ln, isPySpace)[0]] = true
+			if pyx.StripSpace(ln) != "" {
+				mods[strings.FieldsFunc(ln, pyx.IsPySpace)[0]] = true
 			}
 		}
 		pkgNames = bnSortedSet(mods)
@@ -534,7 +537,7 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 			", unique_modules="+prrThousands(int64(len(mods))))
 	case name == "yarn.lock":
 		for _, ln := range in.lines {
-			if ln == "" || isPySpace([]rune(ln)[0]) || strings.HasPrefix(ln, "#") || !strings.HasSuffix(ln, ":") {
+			if ln == "" || pyx.IsPySpace([]rune(ln)[0]) || strings.HasPrefix(ln, "#") || !strings.HasSuffix(ln, ":") {
 				continue
 			}
 			pkgNames = append(pkgNames, strings.Trim(strings.TrimRight(ln, ":"), `"`))
@@ -548,11 +551,11 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 				continue
 			}
 			if inPkgs {
-				if ln != "" && !isPySpace([]rune(ln)[0]) {
+				if ln != "" && !pyx.IsPySpace([]rune(ln)[0]) {
 					break
 				}
 				if strings.HasPrefix(ln, "  ") && !strings.HasPrefix(ln, "   ") && strings.HasSuffix(prrPyRstrip(ln), ":") {
-					pkgNames = append(pkgNames, strings.Trim(strings.TrimRight(stripSpace(ln), ":"), `'"`))
+					pkgNames = append(pkgNames, strings.Trim(strings.TrimRight(pyx.StripSpace(ln), ":"), `'"`))
 				}
 			}
 		}
@@ -582,7 +585,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 	haveFirst := false
 	for i, ln := range in.lines {
 		idx := i + 1
-		if m := reSearch(re.level, ln); m != nil {
+		if m := pyx.ReSearch(re.level, ln); m != nil {
 			lvl, _ := smGroupN(m, 1)
 			switch lvl {
 			case "WARNING":
@@ -593,7 +596,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 			levels.add(lvl)
 		}
 		if !haveFirst {
-			if m := reSearch(re.timestamp, ln); m != nil {
+			if m := pyx.ReSearch(re.timestamp, ln); m != nil {
 				firstTS, haveFirst = m.String(), true
 			}
 		}
@@ -605,7 +608,7 @@ func bnPreviewLog(in *bnInput) (string, int, error) {
 		}
 	}
 	for i := len(in.lines) - 1; i >= 0; i-- {
-		if m := reSearch(re.timestamp, in.lines[i]); m != nil {
+		if m := pyx.ReSearch(re.timestamp, in.lines[i]); m != nil {
 			lastTS = m.String()
 			break
 		}
@@ -845,8 +848,8 @@ func bnPreviewCSV(in *bnInput) (string, int, error) {
 					if i >= len(sample) {
 						break
 					}
-					if sample[i] == "" && stripSpace(val) != "" {
-						sample[i] = runeHead(stripSpace(val), 40)
+					if sample[i] == "" && pyx.StripSpace(val) != "" {
+						sample[i] = pyx.RuneHead(pyx.StripSpace(val), 40)
 					}
 				}
 			}
@@ -888,11 +891,11 @@ func bnPreviewCSV(in *bnInput) (string, int, error) {
 
 // bnErrKeyMatch is _ERROR_KEY_RE.match(k) for a decoded key.
 func bnErrKeyMatch(k string) (bool, error) {
-	if hookTextUnsure(k) {
+	if pyx.HookTextUnsure(k) {
 		prrHandOff(bnHandOffUnicode)
 		return false, errBNUnsure
 	}
-	return reMatch(bnRegex().errorKey, k) != nil, nil
+	return pyx.ReMatch(bnRegex().errorKey, k) != nil, nil
 }
 
 func bnPreviewJSONL(in *bnInput) (string, int, error) {
@@ -907,7 +910,7 @@ func bnPreviewJSONL(in *bnInput) (string, int, error) {
 	keyTypes := map[string]map[string]bool{}
 	for i, ln := range in.lines {
 		idx := i + 1
-		s := stripSpace(ln)
+		s := pyx.StripSpace(ln)
 		if s == "" {
 			continue
 		}
@@ -919,32 +922,32 @@ func bnPreviewJSONL(in *bnInput) (string, int, error) {
 			nonJSON = append(nonJSON, numLine{idx, bnClip(s, 180)})
 			continue
 		}
-		d, isDict := obj.(jsonObj)
+		d, isDict := obj.(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
 		valid++
 		if valid <= 500 || idx > total-20 {
 			for _, kv := range d {
-				keyCounts.add(kv.k)
-				if keyTypes[kv.k] == nil {
-					keyTypes[kv.k] = map[string]bool{}
+				keyCounts.add(kv.K)
+				if keyTypes[kv.K] == nil {
+					keyTypes[kv.K] = map[string]bool{}
 				}
-				keyTypes[kv.k][bnTypeLabel(kv.v)] = true
+				keyTypes[kv.K][bnTypeLabel(kv.V)] = true
 			}
 		}
 		hasErr := false
 		for _, kv := range d {
-			m, err := bnErrKeyMatch(kv.k)
+			m, err := bnErrKeyMatch(kv.K)
 			if err != nil {
 				return "", 0, err
 			}
-			if m && pyTruthyAny(kv.v) {
+			if m && pyx.TruthyAny(kv.V) {
 				hasErr = true
 				break
 			}
-			if lk := bnLower(kv.k); lk == "level" || lk == "severity" {
-				if v, isStr := kv.v.(string); isStr {
+			if lk := bnLower(kv.K); lk == "level" || lk == "severity" {
+				if v, isStr := kv.V.(string); isStr {
 					switch bnUpper(v) {
 					case "ERROR", "FATAL", "CRITICAL", "WARN", "WARNING":
 						hasErr = true
@@ -1025,16 +1028,16 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		keys := newBNCounter()
 		ktypes := map[string]map[string]bool{}
 		for _, it := range first {
-			d, ok := it.(jsonObj)
+			d, ok := it.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
 			for _, kv := range d {
-				keys.add(kv.k)
-				if ktypes[kv.k] == nil {
-					ktypes[kv.k] = map[string]bool{}
+				keys.add(kv.K)
+				if ktypes[kv.K] == nil {
+					ktypes[kv.K] = map[string]bool{}
 				}
-				ktypes[kv.k][strings.SplitN(bnTypeLabel(kv.v), "[", 2)[0]] = true
+				ktypes[kv.K][strings.SplitN(bnTypeLabel(kv.V), "[", 2)[0]] = true
 			}
 		}
 		if len(keys.keys) > 0 {
@@ -1055,24 +1058,24 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		if len(x) > 0 {
 			out = append(out, "First items:")
 			for i := 0; i < len(x) && i < 3; i++ {
-				out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(jsonDumps(x[i], false, false), 240))
+				out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyx.JsonDumps(x[i], false, false), 240))
 			}
 			if len(x) > 5 {
 				out = append(out, "  ... ("+prrThousands(int64(len(x)-5))+" items omitted in middle) ...")
 				out = append(out, "Last items:")
 				for i := len(x) - 2; i < len(x); i++ {
-					out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(jsonDumps(x[i], false, false), 240))
+					out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyx.JsonDumps(x[i], false, false), 240))
 				}
 			}
 		}
-	case jsonObj:
+	case pyx.JsonObj:
 		out = append(out, "Shape: JSON object, top_level_keys="+prrThousands(int64(len(x)))+", lines="+prrThousands(int64(len(in.lines))))
 		var ks []string
 		for i, kv := range x {
 			if i >= 20 {
 				break
 			}
-			ks = append(ks, kv.k+": "+bnTypeLabel(kv.v))
+			ks = append(ks, kv.K+": "+bnTypeLabel(kv.V))
 		}
 		more := ""
 		if len(x) > 20 {
@@ -1080,23 +1083,23 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		}
 		out = append(out, "Top-level keys: "+strings.Join(ks, ", ")+more)
 		for _, kv := range x {
-			m, err := bnErrKeyMatch(kv.k)
+			m, err := bnErrKeyMatch(kv.K)
 			if err != nil {
 				return "", 0, err
 			}
-			if m && pyTruthyAny(kv.v) {
-				r, err := bnRepr(kv.k)
+			if m && pyx.TruthyAny(kv.V) {
+				r, err := bnRepr(kv.K)
 				if err != nil {
 					return "", 0, err
 				}
-				out = append(out, "Field "+r+": "+bnClip(jsonDumps(kv.v, false, false), 600))
+				out = append(out, "Field "+r+": "+bnClip(pyx.JsonDumps(kv.V, false, false), 600))
 			}
 		}
 		if len(in.lines) > 3 {
 			out = append(out, bnHeadTail(in.lines, 10, 6, 220, "", false, false)...)
 		} else {
-			out = append(out, "Head chars: "+runeHead(in.content, 300))
-			out = append(out, "Tail chars: "+runeTail(in.content, 200))
+			out = append(out, "Head chars: "+pyx.RuneHead(in.content, 300))
+			out = append(out, "Tail chars: "+pyx.RuneTail(in.content, 200))
 		}
 	default:
 		out = append(out, "Shape: JSON "+bnTypeLabel(data)+", lines="+prrThousands(int64(len(in.lines))))
@@ -1111,8 +1114,8 @@ func bnPyLen(v any) (int, error) {
 	case []any:
 		return len(x), nil
 	case string:
-		return runeLen(x), nil
-	case jsonObj:
+		return pyx.RuneLen(x), nil
+	case pyx.JsonObj:
 		return len(x), nil
 	}
 	return 0, errBNExc
@@ -1122,7 +1125,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 	name := in.lname
 	maxLen := 0
 	for _, ln := range in.lines {
-		maxLen = max(maxLen, runeLen(ln))
+		maxLen = max(maxLen, pyx.RuneLen(ln))
 	}
 	var out []string
 	if strings.HasSuffix(name, ".map") {
@@ -1131,13 +1134,13 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 			if err != nil {
 				return false, err
 			}
-			d, isDict := data.(jsonObj)
+			d, isDict := data.(pyx.JsonObj)
 			if !isDict {
 				return false, nil
 			}
 			or := func(k string) any {
-				v, _ := jsonObjGet(d, k)
-				if !pyTruthyAny(v) {
+				v, _ := pyx.JsonObjGet(d, k)
+				if !pyx.TruthyAny(v) {
 					return []any{}
 				}
 				return v
@@ -1168,7 +1171,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 				return false, err
 			}
 			out = append(out, "Shape: SourceMap v"+vs+", file="+fs+", sources="+prrThousands(int64(ns))+", names="+prrThousands(int64(nn)))
-			if pyTruthyAny(sources) {
+			if pyx.TruthyAny(sources) {
 				var items []any
 				switch x := sources.(type) {
 				case []any:
@@ -1211,13 +1214,13 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 		extra = ", css_blocks~=" + prrThousands(int64(strings.Count(in.content, "{")))
 	}
 	out = append(out, "Shape: "+kind+", lines="+prrThousands(int64(len(in.lines)))+", max_line_chars="+prrThousands(int64(maxLen))+extra)
-	head, err := bnRepr(runeHead(in.content, 300))
+	head, err := bnRepr(pyx.RuneHead(in.content, 300))
 	if err != nil {
 		return "", 0, err
 	}
 	out = append(out, "Head (first 300 chars): "+head)
-	if n := runeLen(in.content); n > 500 {
-		tail, err := bnRepr(runeTail(in.content, 200))
+	if n := pyx.RuneLen(in.content); n > 500 {
+		tail, err := bnRepr(pyx.RuneTail(in.content, 200))
 		if err != nil {
 			return "", 0, err
 		}
@@ -1236,14 +1239,14 @@ func bnPyInt(v any) (int64, error) {
 		}
 		return 0, nil
 	case json.Number:
-		if pyNumberIsInt(x) {
-			n, err := strconv.ParseInt(pyIntRepr(x), 10, 64)
+		if pyx.NumberIsInt(x) {
+			n, err := strconv.ParseInt(pyx.IntRepr(x), 10, 64)
 			if err != nil {
 				return 0, errBNUnsure
 			}
 			return n, nil
 		}
-		f := pyFloatOf(x)
+		f := pyx.FloatOf(x)
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return 0, errBNExc
 		}
@@ -1254,7 +1257,7 @@ func bnPyInt(v any) (int64, error) {
 	case float64:
 		return 0, errBNExc // NaN / Infinity
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
 			return 0, errBNUnsure
 		}
@@ -1279,7 +1282,7 @@ func bnPreviewHAR(in *bnInput) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !pyTruthyAny(entriesV) {
+	if !pyx.TruthyAny(entriesV) {
 		entriesV = []any{}
 	}
 	entries, err := bnIter(entriesV)
@@ -1298,7 +1301,7 @@ func bnPreviewHAR(in *bnInput) ([]string, error) {
 			return nil, err
 		}
 		var st int64
-		if pyTruthyAny(stV) {
+		if pyx.TruthyAny(stV) {
 			if st, err = bnPyInt(stV); err != nil {
 				return nil, err
 			}
@@ -1350,7 +1353,7 @@ func bnPreviewSARIF(in *bnInput, out *[]string) error {
 	if err != nil {
 		return err
 	}
-	if !pyTruthyAny(runsV) {
+	if !pyx.TruthyAny(runsV) {
 		runsV = []any{}
 	}
 	runs, err := bnIter(runsV)
@@ -1363,7 +1366,7 @@ func bnPreviewSARIF(in *bnInput, out *[]string) error {
 		if err != nil {
 			return err
 		}
-		if !pyTruthyAny(rv) {
+		if !pyx.TruthyAny(rv) {
 			rv = []any{}
 		}
 		items, err := bnIter(rv)
@@ -1417,20 +1420,20 @@ func bnPreviewSARIF(in *bnInput, out *[]string) error {
 		if err != nil {
 			return err
 		}
-		if !pyTruthyAny(textV) {
+		if !pyx.TruthyAny(textV) {
 			textV = ""
 		}
 		text, isStr := textV.(string)
 		if !isStr {
 			return errBNExc // .strip() of a non-str
 		}
-		msg := stripSpace(text)
+		msg := pyx.StripSpace(text)
 		loc := ""
 		locsV, err := bnGet(r, "locations", nil)
 		if err != nil {
 			return err
 		}
-		if pyTruthyAny(locsV) {
+		if pyx.TruthyAny(locsV) {
 			var first any
 			switch x := locsV.(type) {
 			case []any:
@@ -1461,12 +1464,12 @@ func bnPreviewSARIF(in *bnInput, out *[]string) error {
 			if err != nil {
 				return err
 			}
-			if pyTruthyAny(uri) {
+			if pyx.TruthyAny(uri) {
 				us, err := bnStr(uri)
 				if err != nil {
 					return err
 				}
-				if pyTruthyAny(line) {
+				if pyx.TruthyAny(line) {
 					ls, err := bnStr(line)
 					if err != nil {
 						return err
@@ -1493,7 +1496,7 @@ func bnPreviewGenerated(in *bnInput) (string, int, error) {
 	case ".snap":
 		var exports []string
 		for _, ln := range in.lines {
-			if m := reMatch(bnRegex().snapExport, ln); m != nil {
+			if m := pyx.ReMatch(bnRegex().snapExport, ln); m != nil {
 				g, _ := smGroupN(m, 1)
 				exports = append(exports, g)
 			}
@@ -1548,11 +1551,11 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	if kind == "json_data" && rawBytes < bnJSONMinBytes {
 		return nil, nil
 	}
-	lines := splitLines(content)
+	lines := pyx.SplitLines(content)
 	if kind != "minified" && kind != "json_data" && len(lines) < bnMinLines {
 		return nil, nil
 	}
-	if hookTextUnsure(content) {
+	if pyx.HookTextUnsure(content) {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
@@ -1594,7 +1597,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 		}
 		return nil, nil // an uncaught builder exception: try_big_noncode_read returns False
 	}
-	orig := ptEstimateTokens(content)
+	orig := pyx.PtEstimateTokens(content)
 	if orig <= 0 {
 		return nil, nil
 	}
@@ -1616,11 +1619,11 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 		prrHandOff("big_noncode_expand")
 		return nil, errBNUnsure
 	}
-	preview = ptBuildArchivePointer(preview, runeLen(content), expand)
-	if runeLen(preview) > maxChars {
+	preview = ptBuildArchivePointer(preview, pyx.RuneLen(content), expand)
+	if pyx.RuneLen(preview) > maxChars {
 		return nil, nil
 	}
-	if hookTextUnsure(preview) {
+	if pyx.HookTextUnsure(preview) {
 		prrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
@@ -1632,7 +1635,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*bnResul
 	}
 	reason := name + " is a large non-code " + kind + " (" + sizeKB + " KB, ~" + prrThousands(orig) + " tokens); " +
 		"served structured preview. Call Read with offset/limit, use expand, or re-Read for full file."
-	previewTokens := ptEstimateTokens(reason) + ptEstimateTokens(preview)
+	previewTokens := pyx.PtEstimateTokens(reason) + pyx.PtEstimateTokens(preview)
 	if 1.0-float64(previewTokens)/float64(orig) < bnMinSavings {
 		return nil, nil
 	}
@@ -1649,19 +1652,19 @@ type prrBig struct {
 	size                                   int64
 	res                                    *bnResult
 	savings                                *prrSavings
-	decision                               jsonObj
+	decision                               pyx.JsonObj
 	stdoutJSON                             string
 }
 
 // prrWasFileEdited is SessionStore.was_file_edited(path) on the store as the
 // plan sees it (a missing store has no edits).
 func prrWasFileEdited(snap, sid, filePath string) (bool, bool) {
-	db, exists := sqlConnectRO(newPtStore(snap, sid).dbPath, 50*time.Millisecond)
+	db, exists := platform.SqlConnectRO(newPtStore(snap, sid).dbPath, 50*time.Millisecond)
 	if !exists {
 		return false, true
 	}
-	defer db.close()
-	row, err := db.queryRow("SELECT value FROM session_meta WHERE key = ?", "checkpoint_edit:"+prrHexSHA(filePath))
+	defer db.Close()
+	row, err := db.QueryRow("SELECT value FROM session_meta WHERE key = ?", "checkpoint_edit:"+prrHexSHA(filePath))
 	if err != nil {
 		if prrNoTable(err) {
 			return false, true
@@ -1728,7 +1731,7 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 		return false
 	}
 	name := rdSafePath(prrBaseName(filePath)) // the savings detail and the compression row
-	b := &prrBig{kind: kind, key: key, safeContent: safe, safePath: safePath, name: name, origChars: runeLen(content), size: size, res: res}
+	b := &prrBig{kind: kind, key: key, safeContent: safe, safePath: safePath, name: name, origChars: pyx.RuneLen(content), size: size, res: res}
 	if res != nil {
 		net := max(0, res.origTokens-res.previewTokens)
 		sv, ok := prrPlanSavings(bnFeature, net, job.sid, name+":"+kind+":archive="+key)
@@ -1756,14 +1759,14 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 		return false
 	}
 	lock := ptArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
-	if !lock.acquire() {
+	if !lock.Acquire() {
 		return false
 	}
-	meta := jsonObj{{"tool_name", "Read"}, {"tool_use_id", key}, {"args_hash", nil}, {"file_path", safePath}, {"language", language},
-		{"chars", runeLen(safe)}, {"original_chars", origChars}, {"tokens_est", int64(float64(runeLen(safe)) / ptCodeCharsPerTok)},
-		{"truncated", false}, {"timestamp", rdPyISOUTC(time.Now())}, {"archived_from", "compress_with_preservation"}}
+	meta := pyx.JsonObj{{K: "tool_name", V: "Read"}, {K: "tool_use_id", V: key}, {K: "args_hash", V: nil}, {K: "file_path", V: safePath}, {K: "language", V: language},
+		{K: "chars", V: pyx.RuneLen(safe)}, {K: "original_chars", V: origChars}, {K: "tokens_est", V: int64(float64(pyx.RuneLen(safe)) / ptCodeCharsPerTok)},
+		{K: "truncated", V: false}, {K: "timestamp", V: rdPyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
 	written := func() bool {
-		defer lock.release()
+		defer lock.Release()
 		marker := filepath.Join(dir, ".active")
 		if err := ptTouch(marker); err == nil {
 			_ = os.Chmod(marker, 0o600)
@@ -1772,7 +1775,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 		if ptUnsafeEntry(entry) {
 			return false
 		}
-		if writeStringAtomic(entry, jsonDumps(append(append(jsonObj(nil), meta...), jsonKV{"response", safe}), true, false), 0o600) != nil {
+		if platform.WriteStringAtomic(entry, pyx.JsonDumps(append(append(pyx.JsonObj(nil), meta...), pyx.JsonKV{K: "response", V: safe}), true, false), 0o600) != nil {
 			return false
 		}
 		_ = os.Chmod(entry, 0o600)
@@ -1784,7 +1787,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 		if err != nil {
 			return false
 		}
-		_, werr := f.WriteString(jsonDumps(meta, true, false) + ptTextNewline())
+		_, werr := f.WriteString(pyx.JsonDumps(meta, true, false) + ptTextNewline())
 		if cerr := f.Close(); werr != nil || cerr != nil {
 			return false
 		}
@@ -1800,7 +1803,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 
 // run archives the original and, when the preview is planned, serves it in
 // Python's order. true = the read was answered (the caller stops).
-func run(b *prrBig, j *prrJob, db *sqlDB, stdout io.Writer) bool {
+func run(b *prrBig, j *prrJob, db *platform.SqlDB, stdout io.Writer) bool {
 	if !prrArchiveRead(j.snap, j.sid, b.key, b.safeContent, b.origChars, b.safePath, b.kind) || b.res == nil {
 		return false
 	}

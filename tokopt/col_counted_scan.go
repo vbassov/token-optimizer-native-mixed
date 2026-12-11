@@ -19,6 +19,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/valyala/fastjson"
 )
 
@@ -128,8 +131,8 @@ func colCtdWalk(path string, sidechain bool) *colCtdData {
 	return d
 }
 
-func colCtdISOUS(v val) int64 {
-	t, err := time.Parse("2006-01-02T15:04:05", strVal(v))
+func colCtdISOUS(v pyx.Val) int64 {
+	t, err := time.Parse("2006-01-02T15:04:05", pyx.StrVal(v))
 	if err != nil {
 		colFail("counted_walk_timestamp")
 	}
@@ -143,51 +146,51 @@ func colCtdDecode(raw []byte) *colCtdData {
 		colFail("counted_walk_decode")
 	}
 	d := &colCtdData{}
-	for _, t := range items(get(doc, "turns")) {
-		a := items(t)
+	for _, t := range pyx.Items(pyx.Get(doc, "turns")) {
+		a := pyx.Items(t)
 		turn := colCtdTurn{us: colCtdISOUS(a[0])}
-		if isStr(a[1]) {
-			turn.model, turn.modelOK = strVal(a[1]), true
+		if pyx.IsStr(a[1]) {
+			turn.model, turn.modelOK = pyx.StrVal(a[1]), true
 		}
-		if !isNone(a[2]) {
+		if !pyx.IsNone(a[2]) {
 			turn.hasPrompt = true
 			turn.prompt = a[2].GetInt64()
-			for k, c := range items(a[3]) {
+			for k, c := range pyx.Items(a[3]) {
 				turn.cc[k] = c.GetInt64()
 			}
 		}
 		d.turns = append(d.turns, turn)
 	}
-	for _, c := range items(get(doc, "compacts")) {
+	for _, c := range pyx.Items(pyx.Get(doc, "compacts")) {
 		d.compacts = append(d.compacts, colCtdISOUS(c))
 	}
-	if m := get(doc, "markers"); isArr(m) {
+	if m := pyx.Get(doc, "markers"); pyx.IsArr(m) {
 		d.markersOK = true
-		for _, mk := range items(m) {
-			a := items(mk)
+		for _, mk := range pyx.Items(m) {
+			a := pyx.Items(mk)
 			var x colCtdMarker
-			if !isNone(a[0]) {
+			if !pyx.IsNone(a[0]) {
 				x.us, x.hasTS = colCtdISOUS(a[0]), true
 			}
-			if !isNone(a[1]) {
+			if !pyx.IsNone(a[1]) {
 				x.tok, x.hasTok = a[1].GetInt64(), true
 			}
 			d.markers = append(d.markers, x)
 		}
 	}
-	for _, r := range items(get(doc, "results")) {
-		a := items(r)
+	for _, r := range pyx.Items(pyx.Get(doc, "results")) {
+		a := pyx.Items(r)
 		x := colCtdResult{us: colCtdISOUS(a[0])}
-		if isStr(a[1]) {
-			x.tid, x.hasTid = strVal(a[1]), true
+		if pyx.IsStr(a[1]) {
+			x.tid, x.hasTid = pyx.StrVal(a[1]), true
 		}
-		if isStr(a[2]) {
-			x.name, x.nameStr = strVal(a[2]), true
+		if pyx.IsStr(a[2]) {
+			x.name, x.nameStr = pyx.StrVal(a[2]), true
 		}
-		if isStr(a[3]) {
-			x.cmd, x.hasCmd = strVal(a[3]), true
+		if pyx.IsStr(a[3]) {
+			x.cmd, x.hasCmd = pyx.StrVal(a[3]), true
 		}
-		if !isNone(a[4]) {
+		if !pyx.IsNone(a[4]) {
 			x.size, x.hasSize = a[4].GetInt64(), true
 		}
 		d.results = append(d.results, x)
@@ -240,7 +243,7 @@ func colCtdStoredCommand(cmd string) string {
 	if !ok {
 		colFail("counted_redact_command")
 	}
-	return runeHead(red, 100)
+	return pyx.RuneHead(red, 100)
 }
 
 // ---- fnmatch / fixture_context ---------------------------------------------------------
@@ -353,7 +356,7 @@ func colCtdInClause(n int) string {
 }
 
 // colCtdEventInfo is counted_subagents.event_info(conn, keys).
-func colCtdEventInfo(db *sqlDB, keys []string) (map[string]colCtdInfo, error) {
+func colCtdEventInfo(db *platform.SqlDB, keys []string) (map[string]colCtdInfo, error) {
 	out := map[string]colCtdInfo{}
 	var se, ce []any
 	for _, k := range keys {
@@ -372,7 +375,7 @@ func colCtdEventInfo(db *sqlDB, keys []string) (map[string]colCtdInfo, error) {
 	}
 	for c := 0; c < len(se); c += 500 {
 		part := se[c:min(c+500, len(se))]
-		rows, err := db.query("SELECT id, event_type, detail FROM savings_events WHERE id IN ("+colCtdInClause(len(part))+")", part...)
+		rows, err := db.Query("SELECT id, event_type, detail FROM savings_events WHERE id IN ("+colCtdInClause(len(part))+")", part...)
 		if err != nil {
 			return nil, err
 		}
@@ -382,7 +385,7 @@ func colCtdEventInfo(db *sqlDB, keys []string) (map[string]colCtdInfo, error) {
 	}
 	for c := 0; c < len(ce); c += 500 {
 		part := ce[c:min(c+500, len(ce))]
-		rows, err := db.query("SELECT id, feature, command_pattern, detail FROM compression_events WHERE id IN ("+colCtdInClause(len(part))+")", part...)
+		rows, err := db.Query("SELECT id, feature, command_pattern, detail FROM compression_events WHERE id IN ("+colCtdInClause(len(part))+")", part...)
 		if err != nil {
 			return nil, err
 		}
@@ -395,9 +398,9 @@ func colCtdEventInfo(db *sqlDB, keys []string) (map[string]colCtdInfo, error) {
 			}
 			out["ce:"+colCtdIDStr(r[0])] = colCtdInfo{r[1], colOr(r[2], ""), marker}
 		}
-		rows, err = db.query("SELECT event_id,tool_id_hash FROM first_read_confirmation_scopes WHERE event_id IN ("+colCtdInClause(len(part))+")", part...)
+		rows, err = db.Query("SELECT event_id,tool_id_hash FROM first_read_confirmation_scopes WHERE event_id IN ("+colCtdInClause(len(part))+")", part...)
 		if err != nil {
-			if isOperational(err) {
+			if platform.IsOperational(err) {
 				continue
 			}
 			return nil, err
@@ -455,8 +458,8 @@ type colCtdScoped struct {
 }
 
 var (
-	colCtdToolUseIDRx   = lazyPy(`\b(toolu_[A-Za-z0-9_\-]+)`, 0)
-	colCtdArchiveDetail = lazyPy(`replaced (\S+) \(([\d,]+) chars`, 0)
+	colCtdToolUseIDRx   = pyx.LazyPy(`\b(toolu_[A-Za-z0-9_\-]+)`, 0)
+	colCtdArchiveDetail = pyx.LazyPy(`replaced (\S+) \(([\d,]+) chars`, 0)
 )
 
 func colCtdTidKey(r colCtdResult) string {
@@ -467,7 +470,7 @@ func colCtdTidKey(r colCtdResult) string {
 }
 
 // colCtdNewScope is SessionScope(facade, conn, path, events).
-func colCtdNewScope(db *sqlDB, path string, events []colCtdEvTS) *colCtdScope {
+func colCtdNewScope(db *platform.SqlDB, path string, events []colCtdEvTS) *colCtdScope {
 	s := &colCtdScope{files: colCtdSubagentFiles(path), location: map[string]int{}, required: map[string]bool{},
 		unresolved: map[string]bool{}, walks: map[int]*colCtdData{}}
 	if len(events) == 0 {
@@ -540,8 +543,8 @@ func colCtdNewScope(db *sqlDB, path string, events []colCtdEvTS) *colCtdScope {
 		var cands []colCtdScoped
 		switch {
 		case kind.kind == "tool_archive_reexpand":
-			if m := reSearch(colCtdToolUseIDRx(), detail); m != nil {
-				g, _, _, _ := pyreGroup(m, 1)
+			if m := pyx.ReSearch(colCtdToolUseIDRx(), detail); m != nil {
+				g, _, _, _ := pyx.PyreGroup(m, 1)
 				if hit, in := byID[g]; in {
 					cands = []colCtdScoped{hit}
 				}
@@ -549,12 +552,12 @@ func colCtdNewScope(db *sqlDB, path string, events []colCtdEvTS) *colCtdScope {
 			s.place(ev.key, cands, evDT, used, true)
 			continue
 		case kind.kind == "tool_archive":
-			m := reSearch(colCtdArchiveDetail(), detail)
+			m := pyx.ReSearch(colCtdArchiveDetail(), detail)
 			if m == nil {
 				continue
 			}
-			tool, _, _, _ := pyreGroup(m, 1)
-			digits, _, _, _ := pyreGroup(m, 2)
+			tool, _, _, _ := pyx.PyreGroup(m, 1)
+			digits, _, _, _ := pyx.PyreGroup(m, 2)
 			digits = strings.ReplaceAll(digits, ",", "")
 			if digits == "" {
 				colCtdRaise() // int("") raises ValueError out of SessionScope
@@ -757,7 +760,7 @@ func colCtdGlobLevel(dirs []string, match func(string) bool, wantDir bool) []str
 func colCtdAny(string) bool { return true }
 
 // colCtdGroupEvents is counted_orphans.group_events(facade, conn, events, resolve).
-func colCtdGroupEvents(e *colEnv, db *sqlDB, events []colCtdEvent, resolve bool) (*colCtdGroups, map[string]string) {
+func colCtdGroupEvents(e *colEnv, db *platform.SqlDB, events []colCtdEvent, resolve bool) (*colCtdGroups, map[string]string) {
 	groups := &colCtdGroups{index: map[string]*colCtdGroup{}}
 	direct := map[string]string{}
 	if !resolve {
@@ -785,7 +788,7 @@ func colCtdGroupEvents(e *colEnv, db *sqlDB, events []colCtdEvent, resolve bool)
 		if err != nil {
 			colFail("counted_event_id_range")
 		}
-		row, err := db.queryRow("SELECT session_id FROM "+table+" WHERE id=?", id)
+		row, err := db.QueryRow("SELECT session_id FROM "+table+" WHERE id=?", id)
 		if err != nil {
 			colCtdRaise()
 		}
@@ -795,7 +798,7 @@ func colCtdGroupEvents(e *colEnv, db *sqlDB, events []colCtdEvent, resolve bool)
 		}
 		ids[ev.key] = sid
 	}
-	base := filepath.Join(e.claudeDir, "projects")
+	base := filepath.Join(e.ClaudeDir, "projects")
 	var agentKeys []string
 	agentIndex := map[string][]string{}
 	if len(orphan) > 0 && colCtdExists(base) {
@@ -809,7 +812,7 @@ func colCtdGroupEvents(e *colEnv, db *sqlDB, events []colCtdEvent, resolve bool)
 		for _, p := range agents {
 			par := colCtdParent(p)
 			if colIsFile(par) && colCtdAllowedPath(par) {
-				stem := pathStem(p)
+				stem := platform.PathStem(p)
 				k := ""
 				if len(stem) > 6 {
 					k = stem[6:]
@@ -837,7 +840,7 @@ func colCtdGroupEvents(e *colEnv, db *sqlDB, events []colCtdEvent, resolve bool)
 		switch {
 		case len(hits) == 1:
 			direct[ev.key] = hits[0]
-			groups.add(pathStem(colCtdParent(hits[0])), ev)
+			groups.add(platform.PathStem(colCtdParent(hits[0])), ev)
 		case !colTruthy(sid):
 			noid = append(noid, ev)
 		default:
@@ -914,7 +917,7 @@ func colCtdGroupEvents(e *colEnv, db *sqlDB, events []colCtdEvent, resolve bool)
 	for _, ev := range noid {
 		if p, ok := assigned[ev.key]; ok {
 			direct[ev.key] = p
-			groups.add(pathStem(colCtdParent(p)), ev)
+			groups.add(platform.PathStem(colCtdParent(p)), ev)
 		} else {
 			groups.add(nil, ev)
 		}

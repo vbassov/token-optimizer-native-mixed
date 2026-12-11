@@ -21,6 +21,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -48,15 +51,15 @@ func mtParseSections(path string) []*mtSection {
 		return nil
 	}
 	rs := []rune(text)
-	ms := mtFindAll(mtRe(`^(#{1,2})\s+(.+)`, reM), text)
+	ms := mtFindAll(mtRe(`^(#{1,2})\s+(.+)`, pyx.ReM), text)
 	if len(ms) == 0 {
-		return []*mtSection{{title: mtPathName(path), content: text, chars: int64(len(rs)), lines: splitLines(text)}}
+		return []*mtSection{{title: mtPathName(path), content: text, chars: int64(len(rs)), lines: pyx.SplitLines(text)}}
 	}
 	var out []*mtSection
 	if first := ms[0].Index; first > 0 {
 		pre := string(rs[:first])
-		if stripSpace(pre) != "" {
-			out = append(out, &mtSection{title: "(preamble)", content: pre, chars: int64(first), lines: splitLines(pre)})
+		if pyx.StripSpace(pre) != "" {
+			out = append(out, &mtSection{title: "(preamble)", content: pre, chars: int64(first), lines: pyx.SplitLines(pre)})
 		}
 	}
 	for i, m := range ms {
@@ -66,10 +69,10 @@ func mtParseSections(path string) []*mtSection {
 		}
 		content := string(rs[m.Index:end])
 		out = append(out, &mtSection{
-			title:   stripSpace(m.GroupByNumber(2).String()),
+			title:   pyx.StripSpace(m.GroupByNumber(2).String()),
 			content: content,
 			chars:   int64(end - m.Index),
-			lines:   splitLines(content),
+			lines:   pyx.SplitLines(content),
 		})
 	}
 	return out
@@ -77,14 +80,14 @@ func mtParseSections(path string) []*mtSection {
 
 // mtCriticalRules is _find_critical_rules(lines).
 func mtCriticalRules(lines []string) []string {
-	re := mtRe(`\b(NEVER|ALWAYS|MUST|NON-NEGOTIABLE|IMPORTANT|CRITICAL)\b`, reI)
+	re := mtRe(`\b(NEVER|ALWAYS|MUST|NON-NEGOTIABLE|IMPORTANT|CRITICAL)\b`, pyx.ReI)
 	var out []string
 	for _, ln := range lines {
 		if !mtSearch(re, ln) {
 			continue
 		}
-		s := stripSpace(strings.TrimLeft(stripSpace(ln), "-*> "))
-		if s != "" && runeLen(s) > 5 {
+		s := pyx.StripSpace(strings.TrimLeft(pyx.StripSpace(ln), "-*> "))
+		if s != "" && pyx.RuneLen(s) > 5 {
 			out = append(out, s)
 		}
 	}
@@ -113,7 +116,7 @@ func mtAttentionScore(zones []string, counts []int64) int64 {
 		return 100
 	}
 	ratio := float64(low) / float64(total)
-	return max(0, pyTruncInt(100-(ratio*100*0.8)))
+	return max(0, pyx.TruncInt(100-(ratio*100*0.8)))
 }
 
 // mtAnalyze is _analyze_attention_sections(sections): the total chars.
@@ -136,7 +139,7 @@ func mtAnalyze(sections []*mtSection) int64 {
 		s.tokens = mtTokens(s.chars)
 		var nonBlank int64
 		for _, ln := range s.lines {
-			if stripSpace(ln) != "" {
+			if pyx.StripSpace(ln) != "" {
 				nonBlank++
 			}
 		}
@@ -145,7 +148,7 @@ func mtAnalyze(sections []*mtSection) int64 {
 	return total
 }
 
-func mtPct(f float64) int64 { return pyTruncInt(f * 100) }
+func mtPct(f float64) int64 { return pyx.TruncInt(f * 100) }
 
 func mtPosStr(start, end float64) string {
 	return mtItoa(mtPct(start)) + "-" + mtItoa(mtPct(end)) + "%"
@@ -153,10 +156,10 @@ func mtPosStr(start, end float64) string {
 
 // mtAttentionTarget is the file both commands read: str(Path(arg).expanduser()),
 // CLAUDE_DIR/CLAUDE.md by default. ok=false: the "[Error]" was printed.
-func mtAttentionTarget(e *ptQEnv, args []string, line func(string)) ([]*mtSection, string, bool) {
+func mtAttentionTarget(e *platform.Env, args []string, line func(string)) ([]*mtSection, string, bool) {
 	arg, has := mtFirstPositional(args)
 	if !has {
-		arg = filepath.Join(e.claudeDir, "CLAUDE.md")
+		arg = filepath.Join(e.ClaudeDir, "CLAUDE.md")
 	}
 	fp := mtExpandUser(arg)
 	if !ssStructExists(fp) {
@@ -184,7 +187,7 @@ func mtSectionCounts(sections []*mtSection) ([]string, []int64) {
 
 func runAttentionScore(args []string) int {
 	asJSON := containsStr(args, "--json")
-	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		sections, fp, ok := mtAttentionTarget(e, args, line)
 		if !ok {
@@ -200,11 +203,11 @@ func runAttentionScore(args []string) int {
 				lowCritical += int64(len(s.rules))
 				if len(s.rules) > 0 {
 					warned = append(warned, s)
-					warnings = append(warnings, jsonObj{
-						{"section", s.title},
-						{"position", mtPosStr(s.posStart, s.posEnd)},
-						{"critical_count", int64(len(s.rules))},
-						{"critical_rules", mtStrList(s.rules)},
+					warnings = append(warnings, pyx.JsonObj{
+						{K: "section", V: s.title},
+						{K: "position", V: mtPosStr(s.posStart, s.posEnd)},
+						{K: "critical_count", V: int64(len(s.rules))},
+						{K: "critical_rules", V: mtStrList(s.rules)},
 					})
 				}
 			}
@@ -213,23 +216,23 @@ func runAttentionScore(args []string) int {
 		if asJSON {
 			detail := []any{}
 			for _, s := range sections {
-				detail = append(detail, jsonObj{
-					{"title", s.title},
-					{"position", mtPosStr(s.posStart, s.posEnd)},
-					{"zone", s.zone},
-					{"critical_count", int64(len(s.rules))},
-					{"tokens", s.tokens},
-					{"critical_rules", mtStrList(s.rules)},
+				detail = append(detail, pyx.JsonObj{
+					{K: "title", V: s.title},
+					{K: "position", V: mtPosStr(s.posStart, s.posEnd)},
+					{K: "zone", V: s.zone},
+					{K: "critical_count", V: int64(len(s.rules))},
+					{K: "tokens", V: s.tokens},
+					{K: "critical_rules", V: mtStrList(s.rules)},
 				})
 			}
-			line(jsonDumpsIndent(jsonObj{
-				{"file", fp},
-				{"sections", int64(len(sections))},
-				{"total_tokens", totalTokens},
-				{"score", score},
-				{"critical_in_low_zone", lowCritical},
-				{"sections_detail", detail},
-				{"warnings", warnings},
+			line(jsonDumpsIndent(pyx.JsonObj{
+				{K: "file", V: fp},
+				{K: "sections", V: int64(len(sections))},
+				{K: "total_tokens", V: totalTokens},
+				{K: "score", V: score},
+				{K: "critical_in_low_zone", V: lowCritical},
+				{K: "sections_detail", V: detail},
+				{K: "warnings", V: warnings},
 			}, true))
 			return 0
 		}
@@ -251,7 +254,7 @@ func runAttentionScore(args []string) int {
 				flag = "  !!!"
 			}
 			line("    " + mcPadRight(mtPosStr(s.posStart, s.posEnd), 10) + " " + mcPadRight(s.zone, 6) + "  " +
-				mcPadRight(runeHead(s.title, 30), 32) + " " + mcPadRight(mtItoa(int64(len(s.rules))), 10) +
+				mcPadRight(pyx.RuneHead(s.title, 30), 32) + " " + mcPadRight(mtItoa(int64(len(s.rules))), 10) +
 				mtPadL(flag, 5) + " " + mtPadL(mtItoa(s.tokens), 6))
 		}
 		if len(warned) > 0 {
@@ -262,8 +265,8 @@ func runAttentionScore(args []string) int {
 				line("  - \"" + s.title + "\" has " + mtItoa(n) + " critical rule" + mtPlural(n) + " in LOW zone (" +
 					mtPosStr(s.posStart, s.posEnd) + ")")
 				for _, r := range s.rules[:min(5, len(s.rules))] {
-					if runeLen(r) > 80 {
-						r = runeHead(r, 80) + "..."
+					if pyx.RuneLen(r) > 80 {
+						r = pyx.RuneHead(r, 80) + "..."
 					}
 					line("    -> " + r)
 				}
@@ -281,7 +284,7 @@ func runAttentionScore(args []string) int {
 
 func runAttentionOptimize(args []string) int {
 	apply := containsStr(args, "--apply")
-	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		scored, fp, ok := mtAttentionTarget(e, args, line)
 		if !ok {
@@ -373,7 +376,7 @@ func runAttentionOptimize(args []string) int {
 				content.WriteString("\n")
 			}
 		}
-		backup := fp + "." + mtEnvLocalNaive(e, time.Now()).Format("20060102-150405") + ".bak"
+		backup := fp + "." + platform.MtEnvLocalNaive(e, time.Now()).Format("20060102-150405") + ".bak"
 		// The first write: past it nothing hands off.
 		mtBackup(fp, backup)
 		tmp, err := mtTempCreate(mtPathParent(fp), ".tmp")

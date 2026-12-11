@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -35,13 +38,13 @@ func dbMetaPath(html string) string {
 }
 
 // dbReplaceFile writes content to a temp sibling and renames it over path
-// (writeFileAtomic; pattern was the temp name before it and is unused).
+// (platform.WriteFileAtomic; pattern was the temp name before it and is unused).
 func dbReplaceFile(path, pattern, content string) bool {
 	_ = pattern
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return false
 	}
-	return writeStringAtomic(path, content, 0o600) == nil
+	return platform.WriteStringAtomic(path, content, 0o600) == nil
 }
 
 // dbWriteDashboard writes the page and then the sidecars; ok=false when no
@@ -58,7 +61,7 @@ func dbWriteDashboard(c *dbCtx, html, version string) (string, bool) {
 	if !wrote {
 		return "", false
 	}
-	meta := jsonDumps(jsonObj{{"version", version}, {"shape", dbShapeMarker}}, true, false)
+	meta := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: version}, {K: "shape", V: dbShapeMarker}}, true, false)
 	for _, p := range paths {
 		if _, err := os.Stat(p); err == nil {
 			dbReplaceFile(dbMetaPath(p), ".dashmeta-*.tmp", meta)
@@ -73,13 +76,13 @@ func dbParseSemver(v any) ([]int, bool) {
 	if !isStr {
 		return nil, false // str(None), str(5) ...: only a string names a version
 	}
-	core := strings.TrimLeft(stripSpace(s), "vV")
+	core := strings.TrimLeft(pyx.StripSpace(s), "vV")
 	core, _, _ = strings.Cut(core, "+")
 	core, _, _ = strings.Cut(core, "-")
 	parts := append(strings.Split(core, "."), "0", "0", "0")[:3]
 	out := make([]int, 3)
 	for i, p := range parts {
-		n, err := strconv.Atoi(stripSpace(p))
+		n, err := strconv.Atoi(pyx.StripSpace(p))
 		if err != nil {
 			return nil, false
 		}
@@ -98,11 +101,11 @@ func dbOnDiskIsNewer(html, version string) bool {
 	if err != nil || st.Size() < dbMinValidBytes {
 		return false
 	}
-	f := ptQReadJSON(dbMetaPath(html), false)
-	if f.state != jsonFileOK {
+	f := platform.PtQReadJSON(dbMetaPath(html), false)
+	if f.State != platform.JsonFileOK {
 		return false
 	}
-	theirsRaw, _ := dbGet(f.v, "version")
+	theirsRaw, _ := dbGet(f.V, "version")
 	theirs, ok := dbParseSemver(theirsRaw)
 	return ok && slices.Compare(theirs, mine) > 0
 }

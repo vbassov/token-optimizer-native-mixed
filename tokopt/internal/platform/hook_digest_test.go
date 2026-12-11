@@ -1,4 +1,4 @@
-package main
+package platform
 
 import (
 	"bytes"
@@ -87,38 +87,38 @@ func digestJunkFiles() map[string]string {
 func TestSourceDigestCoversDashboardAssets(t *testing.T) {
 	dir := t.TempDir()
 	writeDigestTree(t, dir, digestTreeFiles())
-	base, ok := sourceDigest(dir)
+	base, ok := SourceDigest(dir)
 	if !ok {
 		t.Fatal("sourceDigest failed")
 	}
 	for _, name := range []string{"dbassets/dashboard.html", "dbassets/fonts/f.woff2", "dbassets/a/b.js",
 		"a.go", "go.sum", "internal/x/c.go", "internal/x/c_test.go", "internal/y/dbassets/z.js", "internal/y/dbassets/b/w.js"} {
 		writeDigestTree(t, dir, map[string]string{name: "changed\n"})
-		got, ok := sourceDigest(dir)
+		got, ok := SourceDigest(dir)
 		if !ok || got == base {
 			t.Fatalf("changing %s did not change the digest", name)
 		}
 		writeDigestTree(t, dir, map[string]string{name: digestTreeFiles()[name]})
-		if again, _ := sourceDigest(dir); again != base {
+		if again, _ := SourceDigest(dir); again != base {
 			t.Fatalf("restoring %s did not restore the digest", name)
 		}
 	}
 	writeDigestTree(t, dir, map[string]string{"internal/z/new.go": "package z\n"})
-	if got, _ := sourceDigest(dir); got == base {
+	if got, _ := SourceDigest(dir); got == base {
 		t.Fatal("adding a Go file in a subdirectory did not change the digest")
 	}
 	if err := os.RemoveAll(filepath.Join(dir, "internal", "z")); err != nil {
 		t.Fatal(err)
 	}
 	writeDigestTree(t, dir, map[string]string{"dbassets/new.js": "x\n"})
-	if got, _ := sourceDigest(dir); got == base {
+	if got, _ := SourceDigest(dir); got == base {
 		t.Fatal("adding an asset did not change the digest")
 	}
 	// CRLF in a text asset is not a change; in a font it is.
 	writeDigestTree(t, dir, map[string]string{"dbassets/new.js": "x\r\n"})
-	withCRLF, _ := sourceDigest(dir)
+	withCRLF, _ := SourceDigest(dir)
 	writeDigestTree(t, dir, map[string]string{"dbassets/new.js": "x\n"})
-	if lf, _ := sourceDigest(dir); lf != withCRLF {
+	if lf, _ := SourceDigest(dir); lf != withCRLF {
 		t.Fatal("CRLF in a text asset changed the digest")
 	}
 	// Files go:embed skips and OS or editor junk are not assets, and files
@@ -133,12 +133,12 @@ func TestSourceDigestCoversDashboardAssets(t *testing.T) {
 	sort.Strings(names)
 	for _, name := range names {
 		writeDigestTree(t, dir, map[string]string{name: "junk\n"})
-		if got, _ := sourceDigest(dir); got != withCRLF {
+		if got, _ := SourceDigest(dir); got != withCRLF {
 			t.Fatalf("junk file %s changed the digest", name)
 		}
 	}
 	// The cached digest (the hook front door's) must agree and track assets.
-	if c, ok := cachedSourceDigest(dir); !ok || c != withCRLF {
+	if c, ok := CachedSourceDigest(dir); !ok || c != withCRLF {
 		t.Fatalf("cachedSourceDigest = %q, want %q", c, withCRLF)
 	}
 }
@@ -167,7 +167,7 @@ func TestSourceDigestMatchesShellScript(t *testing.T) {
 	writeDigestTree(t, dir, digestTreeFiles())
 	writeDigestTree(t, dir, digestJunkFiles())
 	writeDigestTree(t, dir, map[string]string{"source-digest.sh": string(data)})
-	want, ok := sourceDigest(dir)
+	want, ok := SourceDigest(dir)
 	if !ok {
 		t.Fatal("sourceDigest failed")
 	}
@@ -182,7 +182,7 @@ func TestSourceDigestMatchesShellScript(t *testing.T) {
 	other := filepath.Join(root, "other")
 	writeDigestTree(t, other, digestTreeFiles())
 	writeDigestTree(t, other, map[string]string{"internal/x/c.go": "package x\n\n// other\n"})
-	wantOther, _ := sourceDigest(other)
+	wantOther, _ := SourceDigest(other)
 	if wantOther == want {
 		t.Fatal("a changed tree kept its digest")
 	}

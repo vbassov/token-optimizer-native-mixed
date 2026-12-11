@@ -13,6 +13,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // mcStdinPayload is _read_stdin_hook_input: {} on a terminal or for blank
@@ -33,12 +36,12 @@ func mcStdinPayload() (map[string]any, string) {
 // mcStrOf is str(v or "") for a str or scalar; a truthy container (whose
 // repr this port does not build) hands off.
 func mcStrOf(v any) string {
-	if !pyTruthy(v) {
+	if !pyx.PyTruthy(v) {
 		return ""
 	}
-	s, ok := pyStrScalar(v)
+	s, ok := pyx.StrScalar(v)
 	if !ok {
-		ptQFail("payload value that is a list or object where a string is expected")
+		pyx.PtQFail("payload value that is a list or object where a string is expected")
 	}
 	return s
 }
@@ -46,17 +49,17 @@ func mcStrOf(v any) string {
 // mcEnvelope is _emit_hook_stdout_envelope(text, event): ssEnvelope with the
 // firing event as hookEventName ("" = nothing to print).
 func mcEnvelope(text, event string) string {
-	if stripSpace(text) == "" {
+	if pyx.StripSpace(text) == "" {
 		return ""
 	}
 	payload, ok := ssCollapse(text)
 	if !ok {
 		return ""
 	}
-	if hso, isObj := ptQGet(payload, "hookSpecificOutput", nil).(jsonObj); isObj && event != ssEvent {
+	if hso, isObj := pyx.PtQGet(payload, "hookSpecificOutput", nil).(pyx.JsonObj); isObj && event != ssEvent {
 		payload = jsonObjSet(payload, "hookSpecificOutput", jsonObjSet(ssObjCopy(hso), "hookEventName", event))
 	}
-	return jsonDumps(payload, true, false) + "\n"
+	return pyx.JsonDumps(payload, true, false) + "\n"
 }
 
 // ---- compact-restore and continue-last ---------------------------------------
@@ -74,7 +77,7 @@ func runCompactRestoreCmd(args []string) int {
 			source = mcStrOf(in["hook_event_name"])
 		}
 		source = strings.ToLower(source)
-		isCompact := pyTruthy(in["is_compact"]) || source == "compact" || containsStr(args, "--compact")
+		isCompact := pyx.PyTruthy(in["is_compact"]) || source == "compact" || containsStr(args, "--compact")
 		event := mcStrOf(in["hook_event_name"])
 		if event == "" {
 			event = ssEvent
@@ -131,7 +134,7 @@ func mcRestoreText(c *ssCtx, out *strings.Builder, newOnly, isCompact bool, sid,
 
 // mcAfterWrite runs fn, whose first step writes: a hand-off inside it becomes
 // exit 0 with nothing printed by fn.
-func mcAfterWrite(fn func() int) int { return skipOr(0, fn) }
+func mcAfterWrite(fn func() int) int { return platform.SkipOr(0, fn) }
 
 func mcFlushWarnings(c *ssCtx) {
 	if c.err.Len() > 0 {
@@ -170,7 +173,7 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 	if why != "" {
 		return avNoPort(why)
 	}
-	if milestone == "" && pyTruthy(in["milestone"]) {
+	if milestone == "" && pyx.PyTruthy(in["milestone"]) {
 		s, isStr := in["milestone"].(string)
 		if !isStr {
 			return avNoPort("a payload milestone that is not a string")
@@ -184,9 +187,9 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 	if !exact {
 		return avNoPort("a payload session_id that is not a string")
 	}
-	j, ok := pfPlan(jsonObj{{"session_id", sid}}, milestone, time.Now())
+	j, ok := pfPlan(pyx.JsonObj{{K: "session_id", V: sid}}, milestone, time.Now())
 	if !ok {
-		return avNoPort(ptHandOffReason("a checkpoint this port cannot plan"))
+		return avNoPort(platform.PtHandOffReason("a checkpoint this port cannot plan"))
 	}
 	if j == nil {
 		return 0
@@ -225,7 +228,7 @@ func mcSplitInstructions(text string) (string, bool) {
 	if before, _, found := strings.Cut(text, mcInstrMarker); found {
 		return stripSpaceRight(before), true
 	}
-	lines := strings.Split(stripSpace(text), "\n")
+	lines := strings.Split(pyx.StripSpace(text), "\n")
 	if len(lines) < 2 || lines[0] != mcInstrHead || lines[len(lines)-1] != mcInstrTail {
 		return text, false
 	}
@@ -250,17 +253,17 @@ func mcRecentSubagents(c *ssCtx) bool {
 	if !ptQExists(path) || !trendsReadyOr(c.env, "trends.db that _init_trends_db cannot ready natively", trendsAnyErr) {
 		return false
 	}
-	db, ok := sqlConnectRO(path, 3*time.Second)
+	db, ok := platform.SqlConnectRO(path, 3*time.Second)
 	if !ok {
 		return false
 	}
-	defer db.close()
-	cutoff := localNaive(c.env, c.env.now).AddDate(0, 0, -7).Format("2006-01-02")
-	sub, err := db.queryRow("SELECT 1 FROM subagent_daily WHERE date >= ? LIMIT 1", cutoff)
+	defer db.Close()
+	cutoff := localNaive(c.env, c.env.Now).AddDate(0, 0, -7).Format("2006-01-02")
+	sub, err := db.QueryRow("SELECT 1 FROM subagent_daily WHERE date >= ? LIMIT 1", cutoff)
 	if err != nil || sub == nil {
 		return false
 	}
-	row, err := db.queryRow("SELECT 1 FROM session_activity WHERE date >= ? LIMIT 1", cutoff)
+	row, err := db.QueryRow("SELECT 1 FROM session_activity WHERE date >= ? LIMIT 1", cutoff)
 	if err != nil {
 		return false
 	}
@@ -271,7 +274,7 @@ func mcRecentSubagents(c *ssCtx) bool {
 	if err != nil {
 		return false
 	}
-	complete, _ := jsonObjGet(cov, "complete")
+	complete, _ := pyx.JsonObjGet(cov, "complete")
 	return complete != true
 }
 
@@ -283,14 +286,14 @@ func mcInstructions(c *ssCtx) string {
 	if m == nil {
 		mcFail("the current directory does not resolve")
 	}
-	var comps jsonObj
+	var comps pyx.JsonObj
 	if ssStructCatch(func() { comps = m.measure() }) {
 		mcFail("measuring the setup failed")
 	}
 	parts := []string{mcInstrHead}
-	skills, _ := ptQGet(comps, "skills", nil).(jsonObj)
+	skills, _ := pyx.PtQGet(comps, "skills", nil).(pyx.JsonObj)
 	many := false
-	switch n := ptQGet(skills, "count", nil).(type) {
+	switch n := pyx.PtQGet(skills, "count", nil).(type) {
 	case int:
 		many = n > 5
 	case int64:
@@ -323,9 +326,9 @@ func runCompactInstructions(args []string) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		switch {
 		case asJSON:
-			line(jsonDumpsIndent(jsonObj{
-				{"compact_instructions", text},
-				{"install_location", "Add to .claude/settings.json under 'compactInstructions' key, or append to project CLAUDE.md"},
+			line(jsonDumpsIndent(pyx.JsonObj{
+				{K: "compact_instructions", V: text},
+				{K: "install_location", V: "Add to .claude/settings.json under 'compactInstructions' key, or append to project CLAUDE.md"},
 			}, true))
 		case install:
 			mcInstallInstructions(c, out, st, text, containsStr(args, "--dry-run"))
@@ -349,7 +352,7 @@ func runCompactInstructions(args []string) int {
 
 // mcInstallSettings is what the install branch read from settings.json.
 type mcInstallSettings struct {
-	settings jsonObj
+	settings pyx.JsonObj
 	ok       bool
 	existing string // compactInstructions ("" also for a falsy non-str)
 }
@@ -363,15 +366,15 @@ func mcReadInstallSettings(c *ssCtx) mcInstallSettings {
 	if ptQExists(path) {
 		st.settings, st.ok = ssSettingsReadForWrite(c)
 	} else {
-		c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: jsonObj{}}
-		st.settings = jsonObj{}
+		c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: pyx.JsonObj{}}
+		st.settings = pyx.JsonObj{}
 	}
 	if !st.ok {
 		return st
 	}
-	existingV := ptQGet(st.settings, "compactInstructions", "")
+	existingV := pyx.PtQGet(st.settings, "compactInstructions", "")
 	existing, isStr := existingV.(string)
-	if !isStr && pyTruthy(existingV) {
+	if !isStr && pyx.PyTruthy(existingV) {
 		mcFail("compactInstructions in settings.json is not a string; fix or remove it first")
 	}
 	st.existing = existing
@@ -382,7 +385,7 @@ func mcReadInstallSettings(c *ssCtx) mcInstallSettings {
 // write: what this port cannot judge reads as an unreadable file (the
 // instructions are then not written), never a hand-off.
 func mcReadInstallSettingsAfterWrite(c *ssCtx) mcInstallSettings {
-	return skipOr(mcInstallSettings{}, func() mcInstallSettings { return mcReadInstallSettings(c) })
+	return platform.SkipOr(mcInstallSettings{}, func() mcInstallSettings { return mcReadInstallSettings(c) })
 }
 
 // mcInstallInstructions is the install branch of generate_compact_instructions.

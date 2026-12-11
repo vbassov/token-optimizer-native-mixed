@@ -7,6 +7,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func computeTestStore(t *testing.T, root string) *computeStore {
@@ -21,7 +24,7 @@ func computeTestStore(t *testing.T, root string) *computeStore {
 
 func computeTestInt(t *testing.T, s *computeStore, q string) int64 {
 	t.Helper()
-	v, ok := cacheDBInt(s.c, q)
+	v, ok := platform.CacheDBInt(s.c, q)
 	if !ok {
 		t.Fatalf("%s: failed", q)
 	}
@@ -31,7 +34,7 @@ func computeTestInt(t *testing.T, s *computeStore, q string) int64 {
 // computeTestV1 writes a layout-1 compute-cache.db under root.
 func computeTestV1(t *testing.T, root string, projections map[string]string) {
 	t.Helper()
-	c := cacheDBOpen(filepath.Join(root, computeCacheName), computeCacheBusy)
+	c := platform.CacheDBOpen(filepath.Join(root, computeCacheName), computeCacheBusy)
 	if c == nil {
 		t.Fatal("open")
 	}
@@ -56,7 +59,7 @@ func computeTestV1(t *testing.T, root string, projections map[string]string) {
 func TestComputeStoreReplacesOldLayout(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, computeCacheName)
-	cur := "session|v" + itoa64(int64(formatVersion)) + `|c:\p\a.jsonl`
+	cur := "session|v" + pyx.Itoa64(int64(formatVersion)) + `|c:\p\a.jsonl`
 	computeTestV1(t, root, map[string]string{cur: `{"x":1}` + "\n", `session|v0|c:\p\a.jsonl`: "old"})
 
 	s := computeTestStore(t, root)
@@ -69,7 +72,7 @@ func TestComputeStoreReplacesOldLayout(t *testing.T) {
 	if _, got, ok := s.lookup("projections", cur, 10, 20); !ok || string(got) != `{"x":1}`+"\n" {
 		t.Fatalf("migrated projection: ok=%v %q", ok, got)
 	}
-	if v := computeTestInt(t, s, "SELECT COUNT(*) FROM projections WHERE path = 'c:\\p\\a.jsonl' AND ver = "+itoa64(int64(formatVersion))); v != 1 {
+	if v := computeTestInt(t, s, "SELECT COUNT(*) FROM projections WHERE path = 'c:\\p\\a.jsonl' AND ver = "+pyx.Itoa64(int64(formatVersion))); v != 1 {
 		t.Fatalf("migrated row has %d matching path/ver", v)
 	}
 	if _, err := os.Stat(path + computeOldSuffix); !os.IsNotExist(err) {
@@ -110,7 +113,7 @@ func TestComputeStoreReplacesOldLayout(t *testing.T) {
 	// A newer tokopt's layout: not opened, not deleted.
 	other := t.TempDir()
 	op := filepath.Join(other, computeCacheName)
-	c := cacheDBOpen(op, computeCacheBusy)
+	c := platform.CacheDBOpen(op, computeCacheBusy)
 	if err := c.Exec("CREATE TABLE x (a); PRAGMA user_version=3"); err != nil {
 		t.Fatal(err)
 	}
@@ -170,10 +173,10 @@ func TestComputeStoreMaintain(t *testing.T) {
 	}
 	now := time.Now()
 	for i := range 10 {
-		key := "r" + itoa64(int64(i))
+		key := "r" + pyx.Itoa64(int64(i))
 		s.store("projections", computeRow{key: key, kind: "session", ver: formatVersion, path: live}, 1, 1, nil, blob(byte(i)))
 		// r0 is the least recently used, r9 the most.
-		if err := s.c.Exec("UPDATE projections SET used=" + itoa64(now.Unix()-int64(100-i)) + " WHERE key='" + key + "'"); err != nil {
+		if err := s.c.Exec("UPDATE projections SET used=" + pyx.Itoa64(now.Unix()-int64(100-i)) + " WHERE key='" + key + "'"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -196,7 +199,7 @@ func TestComputeStoreMaintain(t *testing.T) {
 		t.Fatalf("evicted %d, %d left: %v", st.evicted, len(left), left)
 	}
 	for i := 10 - len(left); i < 10; i++ {
-		if !left["r"+itoa64(int64(i))] {
+		if !left["r"+pyx.Itoa64(int64(i))] {
 			t.Fatalf("a recently used row was evicted before an older one: %v", left)
 		}
 	}
@@ -210,7 +213,7 @@ func TestComputeStoreMaintain(t *testing.T) {
 	s.store("results", computeRow{key: "v0", kind: "session", ver: 999, path: live}, 1, 1, nil, []byte("{}"))
 	s.store("results", computeRow{key: "v1", kind: "session", ver: scanVerSession, path: live}, 1, 1, nil, []byte("{}"))
 	s.store("results", computeRow{key: "v2", kind: "session", ver: 999, path: live}, 1, 1, nil, []byte("{}"))
-	if err := s.c.Exec("UPDATE results SET used=" + itoa64(old) + " WHERE key IN ('v0','v1');DELETE FROM meta WHERE k='pruned'"); err != nil {
+	if err := s.c.Exec("UPDATE results SET used=" + pyx.Itoa64(old) + " WHERE key IN ('v0','v1');DELETE FROM meta WHERE k='pruned'"); err != nil {
 		t.Fatal(err)
 	}
 	s.prune(now)
@@ -235,8 +238,8 @@ func TestComputeStorePrune(t *testing.T) {
 	old, recent := now.Unix()-2*3600, now.Unix()-60
 	ins := func(table, key, kind string, ver, used int64) {
 		t.Helper()
-		if err := s.c.Exec("INSERT INTO " + table + " VALUES ('" + key + "', '" + kind + "', " + itoa64(ver) +
-			", 'p', 1, 1, " + itoa64(used) + ", 1, x'', x'')"); err != nil {
+		if err := s.c.Exec("INSERT INTO " + table + " VALUES ('" + key + "', '" + kind + "', " + pyx.Itoa64(ver) +
+			", 'p', 1, 1, " + pyx.Itoa64(used) + ", 1, x'', x'')"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -256,7 +259,7 @@ func TestComputeStorePrune(t *testing.T) {
 	ins("results", "expired", "session", scanVersion("session"), now.Unix()-int64(computeCacheTTL/time.Second)-60)
 	want["expired"] = false
 	for i := range computePruneProjections + 30 {
-		ins("projections", "p"+itoa64(int64(i)), "session", int64(formatVersion)+1, old)
+		ins("projections", "p"+pyx.Itoa64(int64(i)), "session", int64(formatVersion)+1, old)
 	}
 	ins("projections", "cur", "session", int64(formatVersion), old)
 
@@ -356,7 +359,7 @@ func TestComputeStoreVacuum(t *testing.T) {
 			x ^= x << 5
 			b[j] = byte(x)
 		}
-		s.store("projections", computeRow{key: "p" + itoa64(int64(i)), kind: "session", ver: formatVersion, path: "x"}, 1, 1, nil, b)
+		s.store("projections", computeRow{key: "p" + pyx.Itoa64(int64(i)), kind: "session", ver: formatVersion, path: "x"}, 1, 1, nil, b)
 	}
 	if err := s.c.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		t.Fatal(err)

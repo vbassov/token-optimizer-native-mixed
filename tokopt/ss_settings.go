@@ -31,6 +31,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ---- Python equality -----------------------------------------------------------
@@ -44,21 +47,21 @@ func ssPyNum(v any) (isInt bool, i *big.Int, f float64, ok bool) {
 		}
 		return true, big.NewInt(0), 0, true
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			z, good := new(big.Int).SetString(string(x), 10)
 			if !good {
-				ptQFail("json_int_unparsed")
+				pyx.PtQFail("json_int_unparsed")
 			}
 			return true, z, 0, true
 		}
-		return false, nil, pyFloatOf(x), true
+		return false, nil, pyx.FloatOf(x), true
 	case float64:
 		return false, nil, x, true
 	}
 	return false, nil, 0, false
 }
 
-// ssPyEqual is a == b for values jsonLoads produces (dict order ignored,
+// ssPyEqual is a == b for values pyx.JsonLoads produces (dict order ignored,
 // 1 == 1.0 == True). A NaN compared by value hands off (Python's identity
 // shortcut inside containers decides there).
 func ssPyEqual(a, b any) bool {
@@ -69,7 +72,7 @@ func ssPyEqual(a, b any) bool {
 			return false
 		}
 		if (!ai && math.IsNaN(aF)) || (!bi && math.IsNaN(bF)) {
-			ptQFail("nan_equality")
+			pyx.PtQFail("nan_equality")
 		}
 		switch {
 		case ai && bi:
@@ -99,20 +102,20 @@ func ssPyEqual(a, b any) bool {
 			}
 		}
 		return true
-	case jsonObj:
-		y, ok := b.(jsonObj)
+	case pyx.JsonObj:
+		y, ok := b.(pyx.JsonObj)
 		if !ok || len(x) != len(y) {
 			return false
 		}
 		for _, kv := range x {
-			v, ok := jsonObjGet(y, kv.k)
-			if !ok || !ssPyEqual(kv.v, v) {
+			v, ok := pyx.JsonObjGet(y, kv.K)
+			if !ok || !ssPyEqual(kv.V, v) {
 				return false
 			}
 		}
 		return true
 	}
-	ptQFail("equality_of_unexpected_type")
+	pyx.PtQFail("equality_of_unexpected_type")
 	return false
 }
 
@@ -125,17 +128,17 @@ func ssIntEqFloat(i *big.Int, f float64) bool {
 }
 
 // ssObjCopy is dict(o): a shallow copy (jsonObjSet changes its argument).
-func ssObjCopy(o jsonObj) jsonObj {
-	return append(jsonObj{}, o...)
+func ssObjCopy(o pyx.JsonObj) pyx.JsonObj {
+	return append(pyx.JsonObj{}, o...)
 }
 
 // ssDeepCopy is copy.deepcopy for parsed JSON (objects and lists; scalars are immutable).
 func ssDeepCopy(v any) any {
 	switch x := v.(type) {
-	case jsonObj:
-		out := make(jsonObj, len(x))
+	case pyx.JsonObj:
+		out := make(pyx.JsonObj, len(x))
 		for i, kv := range x {
-			out[i] = jsonKV{kv.k, ssDeepCopy(kv.v)}
+			out[i] = pyx.JsonKV{K: kv.K, V: ssDeepCopy(kv.V)}
 		}
 		return out
 	case []any:
@@ -148,16 +151,16 @@ func ssDeepCopy(v any) any {
 	return v
 }
 
-func ssObjHas(o jsonObj, k string) bool {
-	_, ok := jsonObjGet(o, k)
+func ssObjHas(o pyx.JsonObj, k string) bool {
+	_, ok := pyx.JsonObjGet(o, k)
 	return ok
 }
 
 // ssObjDel is d.pop(k, None) on a copy.
-func ssObjDel(o jsonObj, k string) jsonObj {
-	out := jsonObj{}
+func ssObjDel(o pyx.JsonObj, k string) pyx.JsonObj {
+	out := pyx.JsonObj{}
 	for _, kv := range o {
-		if kv.k != k {
+		if kv.K != k {
 			out = append(out, kv)
 		}
 	}
@@ -168,48 +171,48 @@ func ssObjDel(o jsonObj, k string) jsonObj {
 
 // ssSettingsPath is measure.SETTINGS_PATH (CLAUDE_DIR/settings.json).
 func ssSettingsPath(c *ssCtx) string {
-	return filepath.Join(c.env.claudeDir, "settings.json")
+	return filepath.Join(c.env.ClaudeDir, "settings.json")
 }
 
 // ssResolveLoose is str(Path(p).resolve(strict=False)) for an existing path
 // or a missing leaf under an existing directory.
 func ssResolveLoose(p string) string {
 	if ptQExists(p) {
-		r, ok := resolveExisting(p)
+		r, ok := platform.ResolveExisting(p)
 		if !ok {
-			ptQFail("path_resolve")
+			pyx.PtQFail("path_resolve")
 		}
 		return r
 	}
-	dir, ok := resolveExisting(filepath.Dir(p))
+	dir, ok := platform.ResolveExisting(filepath.Dir(p))
 	if !ok {
-		ptQFail("path_resolve_missing_parent")
+		pyx.PtQFail("path_resolve_missing_parent")
 	}
 	return filepath.Join(dir, filepath.Base(p))
 }
 
 // ssIsRegular is _is_regular_file (stat follows symlinks).
-func ssIsRegular(p string) bool { return isFileFollow(p) }
+func ssIsRegular(p string) bool { return platform.IsFileFollow(p) }
 
 // ---- reads ----------------------------------------------------------------------
 
 // ssReadSettingsChecked is _read_settings_json_checked: (data, ok). A missing
 // file is ({}, true); anything unreadable or malformed is ({}, false).
 func ssReadSettingsChecked(c *ssCtx) (any, bool) {
-	f := ptQReadJSON(ssSettingsPath(c), true)
-	switch f.state {
-	case jsonFileMissing:
-		return jsonObj{}, true
-	case jsonFileOK:
-		return f.v, true
+	f := platform.PtQReadJSON(ssSettingsPath(c), true)
+	switch f.State {
+	case platform.JsonFileMissing:
+		return pyx.JsonObj{}, true
+	case platform.JsonFileOK:
+		return f.V, true
 	}
-	return jsonObj{}, false
+	return pyx.JsonObj{}, false
 }
 
 // ssSettingsSnapshot is the (resolved path, copy) a read for write records.
 type ssSettingsSnapshot struct {
 	path string
-	base jsonObj
+	base pyx.JsonObj
 }
 
 // ssSettingsRW is what one run's settings.json read hands to its next write,
@@ -233,22 +236,22 @@ type ssSettingsRW struct {
 // the dict and true, recording the (resolved path, copy) snapshot the write
 // merges against in c.settings; ({}, false) for a missing, unreadable or
 // non-dict file.
-func ssSettingsReadForWrite(c *ssCtx) (jsonObj, bool) {
+func ssSettingsReadForWrite(c *ssCtx) (pyx.JsonObj, bool) {
 	data, ok := ssReadSettingsChecked(c)
 	if !ok {
-		return jsonObj{}, false
+		return pyx.JsonObj{}, false
 	}
-	d, isObj := data.(jsonObj)
+	d, isObj := data.(pyx.JsonObj)
 	if !isObj {
-		return jsonObj{}, false
+		return pyx.JsonObj{}, false
 	}
 	p := ssSettingsPath(c)
 	if !ptQExists(p) {
-		return jsonObj{}, false
+		return pyx.JsonObj{}, false
 	}
 	// A deep copy (copy.deepcopy): a caller that edits a nested object in place must still differ from the base,
 	// or the three-way merge would see no change of its own and keep the file's version.
-	c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(p), base: ssDeepCopy(d).(jsonObj)}
+	c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(p), base: ssDeepCopy(d).(pyx.JsonObj)}
 	return d, true
 }
 
@@ -325,23 +328,23 @@ func ssLogSettingsLeaseDenied(c *ssCtx) {
 // ssCapAppendLog is cache_policy._cap_append_log: a log past maxBytes is
 // rotated to .1 (pt_logrotate.go) instead of having its tail rewritten in place.
 func ssCapAppendLog(p string, maxBytes int64) {
-	ptRotateLog(p, maxBytes+1) // past maxBytes, as before
+	platform.PtRotateLog(p, maxBytes+1) // past maxBytes, as before
 }
 
 // ---- the guard and the locked write -------------------------------------------------
 
 // ssSettingsWriteGuard is _settings_write_guard(data, None, dest).
-func ssSettingsWriteGuard(data jsonObj, dest string) (bool, string) {
+func ssSettingsWriteGuard(data pyx.JsonObj, dest string) (bool, string) {
 	if _, err := os.Lstat(dest); err == nil && !ssIsRegular(dest) {
 		return false, "settings.json on disk is not a regular file; cannot prove this write is non-destructive"
 	}
-	f := ptQReadJSON(dest, true)
-	switch f.state {
-	case jsonFileMissing:
+	f := platform.PtQReadJSON(dest, true)
+	switch f.State {
+	case platform.JsonFileMissing:
 		return true, "no settings.json on disk; nothing to preserve"
-	case jsonFileBadUTF8, jsonFileBadJSON:
+	case platform.JsonFileBadUTF8, platform.JsonFileBadJSON:
 		return false, "settings.json on disk is malformed; cannot prove this write is non-destructive"
-	case jsonFileReadError, jsonFileNotRegular:
+	case platform.JsonFileReadError, platform.JsonFileNotRegular:
 		return false, "settings.json on disk is unreadable (PermissionError); cannot prove this write is non-destructive"
 	}
 	if st, err := os.Stat(dest); err == nil && st.Mode().Perm()&0o222 == 0 {
@@ -349,27 +352,27 @@ func ssSettingsWriteGuard(data jsonObj, dest string) (bool, string) {
 			"read-only on purpose; refusing to replace a file " +
 			"the user froze"
 	}
-	cur, ok := f.v.(jsonObj)
+	cur, ok := f.V.(pyx.JsonObj)
 	if !ok {
 		return false, "settings.json on disk is not a JSON object; refusing to overwrite"
 	}
 	var dropped []string
 	for _, kv := range cur {
-		if !ssObjHas(data, kv.k) {
-			dropped = append(dropped, kv.k)
+		if !ssObjHas(data, kv.K) {
+			dropped = append(dropped, kv.K)
 		}
 	}
 	if len(dropped) > 0 {
 		sort.Strings(dropped)
 		return false, "would DROP top-level key(s): " + strings.Join(ssUniq(dropped), ", ")
 	}
-	curEnv, ok1 := ptQGet(cur, "env", nil).(jsonObj)
-	outEnv, ok2 := ptQGet(data, "env", nil).(jsonObj)
+	curEnv, ok1 := pyx.PtQGet(cur, "env", nil).(pyx.JsonObj)
+	outEnv, ok2 := pyx.PtQGet(data, "env", nil).(pyx.JsonObj)
 	if ok1 && ok2 {
 		var nested []string
 		for _, kv := range curEnv {
-			if !ssObjHas(outEnv, kv.k) {
-				nested = append(nested, "env."+kv.k)
+			if !ssObjHas(outEnv, kv.K) {
+				nested = append(nested, "env."+kv.K)
 			}
 		}
 		if len(nested) > 0 {
@@ -392,7 +395,7 @@ func ssUniq(sorted []string) []string {
 
 // ssWriteSettingsLocked is _write_settings_atomic_locked(data, None, report,
 // expect): the settings lease must be held.
-func ssWriteSettingsLocked(c *ssCtx, data jsonObj, report bool, expect *ssFileIdentity) bool {
+func ssWriteSettingsLocked(c *ssCtx, data pyx.JsonObj, report bool, expect *ssFileIdentity) bool {
 	c.settings.identityChanged = false
 	c.settings.osError = false
 	dest := ssResolveLoose(ssSettingsPath(c))
@@ -441,8 +444,8 @@ func ssReplaceSettings(c *ssCtx, tmp, dest string, expect *ssFileIdentity) bool 
 		id := ssSettingsFileIdentity(dest)
 		want = &id
 	}
-	err := replaceFileIf(tmp, dest, func() bool { return ssSettingsFileIdentity(dest).equal(*want) })
-	if errors.Is(err, errReplaceTargetChanged) {
+	err := platform.ReplaceFileIf(tmp, dest, func() bool { return ssSettingsFileIdentity(dest).equal(*want) })
+	if errors.Is(err, platform.ErrReplaceTargetChanged) {
 		c.settings.identityChanged = true
 		return false
 	}
@@ -463,7 +466,7 @@ func ssNoteSettingsOSError(c *ssCtx, err error) {
 }
 
 // ssMergeConcurrentSettings is _merge_concurrent_settings(snapshot, mine, None).
-func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine jsonObj) jsonObj {
+func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine pyx.JsonObj) pyx.JsonObj {
 	if snap == nil {
 		return nil
 	}
@@ -472,12 +475,12 @@ func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine jsonObj)
 	}
 	base := snap.base
 	for _, kv := range base {
-		if !ssObjHas(mine, kv.k) {
+		if !ssObjHas(mine, kv.K) {
 			return nil
 		}
 	}
 	freshV, ok := ssReadSettingsChecked(c)
-	fresh, isObj := freshV.(jsonObj)
+	fresh, isObj := freshV.(pyx.JsonObj)
 	if !ok || !isObj || !ptQExists(ssSettingsPath(c)) {
 		return nil
 	}
@@ -486,22 +489,22 @@ func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine jsonObj)
 	}
 	merged := ssObjCopy(fresh)
 	for _, kv := range mine {
-		if bv, in := jsonObjGet(base, kv.k); in && ssPyEqual(bv, kv.v) {
+		if bv, in := pyx.JsonObjGet(base, kv.K); in && ssPyEqual(bv, kv.V) {
 			continue
 		}
-		baseEnv, ok1 := ptQGet(base, "env", nil).(jsonObj)
-		freshEnv, ok2 := ptQGet(fresh, "env", nil).(jsonObj)
-		val, ok3 := kv.v.(jsonObj)
-		if kv.k == "env" && ok3 && ok1 && ok2 {
+		baseEnv, ok1 := pyx.PtQGet(base, "env", nil).(pyx.JsonObj)
+		freshEnv, ok2 := pyx.PtQGet(fresh, "env", nil).(pyx.JsonObj)
+		val, ok3 := kv.V.(pyx.JsonObj)
+		if kv.K == "env" && ok3 && ok1 && ok2 {
 			env := ssObjCopy(freshEnv)
 			for _, ev := range val {
-				if bv, in := jsonObjGet(baseEnv, ev.k); !in || !ssPyEqual(bv, ev.v) {
-					env = jsonObjSet(env, ev.k, ev.v)
+				if bv, in := pyx.JsonObjGet(baseEnv, ev.K); !in || !ssPyEqual(bv, ev.V) {
+					env = jsonObjSet(env, ev.K, ev.V)
 				}
 			}
 			merged = jsonObjSet(merged, "env", env)
 		} else {
-			merged = jsonObjSet(merged, kv.k, kv.v)
+			merged = jsonObjSet(merged, kv.K, kv.V)
 		}
 	}
 	return merged
@@ -510,18 +513,18 @@ func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine jsonObj)
 // ssWriteSettingsAtomic is _write_settings_atomic(data) (no licensed removals,
 // not user-initiated): the 75 ms cohort-throttled lease, two merge tries
 // against concurrent saves, then the refusal / re-merge tail.
-func ssWriteSettingsAtomic(c *ssCtx, data jsonObj) bool {
+func ssWriteSettingsAtomic(c *ssCtx, data pyx.JsonObj) bool {
 	return ssWriteSettingsAs(c, data, false)
 }
 
 // ssWriteSettingsUser is _write_settings_atomic(data, user_initiated=True): a
 // command the user typed waits up to 2 s, skips the cohort throttle and takes
 // over a released lease.
-func ssWriteSettingsUser(c *ssCtx, data jsonObj) bool {
+func ssWriteSettingsUser(c *ssCtx, data pyx.JsonObj) bool {
 	return ssWriteSettingsAs(c, data, true)
 }
 
-func ssWriteSettingsAs(c *ssCtx, data jsonObj, user bool) bool {
+func ssWriteSettingsAs(c *ssCtx, data pyx.JsonObj, user bool) bool {
 	snap := c.settings.snapshot
 	c.settings.snapshot = nil
 	c.settings.lastRefusal = ""
@@ -530,16 +533,16 @@ func ssWriteSettingsAs(c *ssCtx, data jsonObj, user bool) bool {
 	if user {
 		wait = 2.0
 	}
-	l := newPtLeaseOS(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
-	l.reclaimReleased = user
+	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
+	l.ReclaimReleased = user
 	if c.dl != nil {
-		l.deadline = ptLeaseDeadline(c.dl.remaining)
+		l.Deadline = platform.PtLeaseDeadline(c.dl.remaining)
 	}
-	if !l.acquire() {
+	if !l.Acquire() {
 		ssLogSettingsLeaseDenied(c)
 		return false
 	}
-	defer l.release()
+	defer l.Release()
 	exhausted := true
 	for attempt := 0; attempt < 2; attempt++ {
 		var identity *ssFileIdentity
@@ -581,7 +584,7 @@ func ssWriteSettingsAs(c *ssCtx, data jsonObj, user bool) bool {
 		return refuse()
 	}
 	for _, kv := range snap.base {
-		if !ssObjHas(data, kv.k) {
+		if !ssObjHas(data, kv.K) {
 			return refuse()
 		}
 	}
@@ -592,10 +595,10 @@ func ssWriteSettingsAs(c *ssCtx, data jsonObj, user bool) bool {
 	}
 	merged := ssObjCopy(fresh)
 	for _, kv := range data {
-		if bv, in := jsonObjGet(snap.base, kv.k); in && ssPyEqual(bv, kv.v) {
+		if bv, in := pyx.JsonObjGet(snap.base, kv.K); in && ssPyEqual(bv, kv.V) {
 			continue
 		}
-		merged = jsonObjSet(merged, kv.k, kv.v)
+		merged = jsonObjSet(merged, kv.K, kv.V)
 	}
 	if ssWriteSettingsLocked(c, merged, false, &identity) {
 		return true

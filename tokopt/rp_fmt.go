@@ -9,7 +9,7 @@ package main
 //	d f F % s or none.
 //
 // Anything outside that subset (another type letter, "_" grouping, "#",
-// a container value) hands off through ptQFail.
+// a container value) hands off through pyx.PtQFail.
 
 import (
 	"encoding/json"
@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
 )
@@ -53,7 +55,7 @@ func rpParseSpec(spec string) rpSpec {
 		i++
 	}
 	if i < len(r) && r[i] == '#' {
-		ptQFail("format spec with #")
+		pyx.PtQFail("format spec with #")
 	}
 	if i < len(r) && r[i] == '0' {
 		s.zero = true
@@ -71,7 +73,7 @@ func rpParseSpec(spec string) rpSpec {
 		i++
 	}
 	if i < len(r) && r[i] == '_' {
-		ptQFail("format spec with _ grouping")
+		pyx.PtQFail("format spec with _ grouping")
 	}
 	if i < len(r) && r[i] == '.' {
 		i++
@@ -80,7 +82,7 @@ func rpParseSpec(spec string) rpSpec {
 			i++
 		}
 		if i == start {
-			ptQFail("format spec precision")
+			pyx.PtQFail("format spec precision")
 		}
 		s.prec, _ = strconv.Atoi(string(r[start:i]))
 		s.precGiven = true
@@ -90,12 +92,12 @@ func rpParseSpec(spec string) rpSpec {
 		i++
 	}
 	if i != len(r) {
-		ptQFail("format spec " + spec)
+		pyx.PtQFail("format spec " + spec)
 	}
 	switch s.typ {
 	case 0, 'd', 'f', 'F', '%', 's':
 	default:
-		ptQFail("format type " + string(s.typ))
+		pyx.PtQFail("format type " + string(s.typ))
 	}
 	if s.zero && !s.hasAlign {
 		s.fill, s.align = '0', '='
@@ -109,10 +111,10 @@ func rpF(v any, spec string) string {
 	switch x := v.(type) {
 	case string:
 		if s.typ != 0 && s.typ != 's' || s.sign != 0 || s.comma {
-			ptQFail("format of a str with a numeric spec")
+			pyx.PtQFail("format of a str with a numeric spec")
 		}
 		if s.precGiven {
-			x = runeHead(x, s.prec)
+			x = pyx.RuneHead(x, s.prec)
 		}
 		return rpPad(x, s, '<')
 	case bool:
@@ -128,18 +130,18 @@ func rpF(v any, spec string) string {
 		return rpF(int64(0), spec)
 	case int:
 		return rpF(int64(x), spec)
-	case json.Number, pyNum:
-		n, _ := ptQNumOf(x)
-		return rpF(n.value(), spec)
+	case json.Number, pyx.Num:
+		n, _ := pyx.PtQNumOf(x)
+		return rpF(n.Value(), spec)
 	case int64:
 		switch s.typ {
 		case 'f', 'F', '%':
-			return rpFormatFloat(pyI(x).float(), s)
+			return rpFormatFloat(pyx.I(x).Float(), s)
 		case 's':
-			ptQFail("format of an int with s")
+			pyx.PtQFail("format of an int with s")
 		}
 		if s.precGiven {
-			ptQFail("format of an int with a precision")
+			pyx.PtQFail("format of an int with a precision")
 		}
 		neg := x < 0
 		digits := strconv.FormatUint(uint64(x), 10)
@@ -155,18 +157,18 @@ func rpF(v any, spec string) string {
 		return rpPadNum(digits, neg, s)
 	case float64:
 		if s.typ == 'd' || s.typ == 's' {
-			ptQFail("format of a float with d or s")
+			pyx.PtQFail("format of a float with d or s")
 		}
 		if s.typ == 0 && !s.precGiven {
 			if s.comma {
-				ptQFail("format of a float with , and no type")
+				pyx.PtQFail("format of a float with , and no type")
 			}
-			r := pyFloatStr(math.Abs(x))
+			r := pyx.FloatStr(math.Abs(x))
 			return rpPadNum(r, math.Signbit(x) && !math.IsNaN(x), s)
 		}
 		return rpFormatFloat(x, s)
 	}
-	ptQFail("format of an unexpected type")
+	pyx.PtQFail("format of an unexpected type")
 	return ""
 }
 
@@ -176,7 +178,7 @@ func rpFormatFloat(f float64, s rpSpec) string {
 		prec = 6
 	}
 	if s.typ == 0 { // a precision and no type: like 'g' with at least one digit
-		ptQFail("format of a float with a precision and no type")
+		pyx.PtQFail("format of a float with a precision and no type")
 	}
 	suffix := ""
 	if s.typ == '%' {
@@ -235,7 +237,7 @@ func rpPadNum(body string, neg bool, s rpSpec) string {
 		n := s.width - utf8.RuneCountInString(sign) - utf8.RuneCountInString(body)
 		if n > 0 {
 			if s.zero && s.comma && s.fill == '0' {
-				ptQFail("zero padding with grouping")
+				pyx.PtQFail("zero padding with grouping")
 			}
 			body = strings.Repeat(string(s.fill), n) + body
 		}
@@ -261,7 +263,7 @@ func rpPad(text string, s rpSpec, def byte) string {
 		left := n / 2
 		return strings.Repeat(fill, left) + text + strings.Repeat(fill, n-left)
 	case '=':
-		ptQFail("= alignment of a str")
+		pyx.PtQFail("= alignment of a str")
 	}
 	return strings.Repeat(fill, n) + text
 }
@@ -279,63 +281,63 @@ func rpStr(v any) string {
 	case string:
 		return x
 	}
-	return ptQStr(v)
+	return pyx.PtQStr(v)
 }
 
 // ---- dict helpers ----------------------------------------------------------------------------
 
-// rpGet is d.get(key, def) on a dict (jsonObj); a value that is not a dict
+// rpGet is d.get(key, def) on a dict (pyx.JsonObj); a value that is not a dict
 // raises AttributeError in Python: hand off.
 func rpGet(d any, key string, def any) any {
 	switch x := d.(type) {
-	case jsonObj:
-		if v, ok := jsonObjGet(x, key); ok {
+	case pyx.JsonObj:
+		if v, ok := pyx.JsonObjGet(x, key); ok {
 			return v
 		}
 		return def
 	case nil:
-		ptQFail(".get on None")
+		pyx.PtQFail(".get on None")
 	}
-	ptQFail(".get on a value that is not a dict")
+	pyx.PtQFail(".get on a value that is not a dict")
 	return nil
 }
 
 // rpIdx is d[key]: a missing key or a non-dict raises: hand off.
 func rpIdx(d any, key string) any {
-	o, ok := d.(jsonObj)
+	o, ok := d.(pyx.JsonObj)
 	if !ok {
-		ptQFail("subscript of a value that is not a dict")
+		pyx.PtQFail("subscript of a value that is not a dict")
 	}
-	v, has := jsonObjGet(o, key)
+	v, has := pyx.JsonObjGet(o, key)
 	if !has {
-		ptQFail("KeyError " + key)
+		pyx.PtQFail("KeyError " + key)
 	}
 	return v
 }
 
 // rpOr is `a or b`.
 func rpOr(a, b any) any {
-	if ptQTruthy(a) {
+	if pyx.PtQTruthy(a) {
 		return a
 	}
 	return b
 }
 
 // rpDict is `x or {}` for a value that must then be a dict.
-func rpDict(v any) jsonObj {
-	if !ptQTruthy(v) {
-		return jsonObj{}
+func rpDict(v any) pyx.JsonObj {
+	if !pyx.PtQTruthy(v) {
+		return pyx.JsonObj{}
 	}
-	o, ok := v.(jsonObj)
+	o, ok := v.(pyx.JsonObj)
 	if !ok {
-		ptQFail("value that is not a dict")
+		pyx.PtQFail("value that is not a dict")
 	}
 	return o
 }
 
 // rpList is `x or []` for a value that must then be a list.
 func rpList(v any) []any {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return nil
 	}
 	switch x := v.(type) {
@@ -348,43 +350,43 @@ func rpList(v any) []any {
 		}
 		return out
 	}
-	ptQFail("value that is not a list")
+	pyx.PtQFail("value that is not a list")
 	return nil
 }
 
 // rpNum is v as a number for arithmetic (TypeError otherwise: hand off).
-func rpNum(v any) pyNum { return ptQMustNum(v) }
+func rpNum(v any) pyx.Num { return pyx.PtQMustNum(v) }
 
 // rpFloat is float(v or 0).
 func rpFloat(v any) float64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0
 	}
-	f, kind := pyFloatAny(v)
-	if kind != pyFloatOK {
-		ptQFail("float() raises")
+	f, kind := pyx.FloatAny(v)
+	if kind != pyx.FloatOK {
+		pyx.PtQFail("float() raises")
 	}
 	return f
 }
 
 // rpInt is int(v or 0) for a number (or a numeric str).
 func rpInt(v any) int64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0
 	}
 	switch x := v.(type) {
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !valid || !sure {
-			ptQFail("int() of a str")
+			pyx.PtQFail("int() of a str")
 		}
 		return n
 	}
-	n := ptQMustNum(v)
-	if n.isF {
-		return pyTruncInt(n.f)
+	n := pyx.PtQMustNum(v)
+	if n.IsF {
+		return pyx.TruncInt(n.F)
 	}
-	return n.i
+	return n.I
 }
 
 // rpLen is len(v) of a list, dict or str.
@@ -394,12 +396,12 @@ func rpLen(v any) int {
 		return len(x)
 	case []string:
 		return len(x)
-	case jsonObj:
+	case pyx.JsonObj:
 		return len(x)
 	case string:
-		return runeLen(x)
+		return pyx.RuneLen(x)
 	}
-	ptQFail("len() of an unexpected type")
+	pyx.PtQFail("len() of an unexpected type")
 	return 0
 }
 
@@ -425,16 +427,16 @@ var rpWordsep struct {
 
 // rpWrap is textwrap.wrap(text, width) with the default options.
 func rpWrap(text string, width int) []string {
-	rpWordsep.once.Do(func() { rpWordsep.re, _ = reCompile(rpWordsepRe, 0) })
+	rpWordsep.once.Do(func() { rpWordsep.re, _ = pyx.ReCompile(rpWordsepRe, 0) })
 	if rpWordsep.re == nil {
-		ptQFail("textwrap word separator pattern")
+		pyx.PtQFail("textwrap word separator pattern")
 	}
-	if pyUnicodeRisky(text) {
-		ptQFail("textwrap of text with new unicode characters")
+	if pyx.UnicodeRisky(text) {
+		pyx.PtQFail("textwrap of text with new unicode characters")
 	}
 	// _munge_whitespace: expandtabs(8), then every whitespace char becomes a space.
 	if strings.ContainsRune(text, '\t') {
-		ptQFail("textwrap of text with tabs")
+		pyx.PtQFail("textwrap of text with tabs")
 	}
 	text = strings.Map(func(r rune) rune {
 		switch r {
@@ -444,12 +446,12 @@ func rpWrap(text string, width int) []string {
 		return r
 	}, text)
 	var chunks []string
-	for _, c := range reSplit(rpWordsep.re, text) {
+	for _, c := range pyx.ReSplit(rpWordsep.re, text) {
 		if c != "" {
 			chunks = append(chunks, c)
 		}
 	}
-	isWS := func(s string) bool { return stripSpace(s) == "" }
+	isWS := func(s string) bool { return pyx.StripSpace(s) == "" }
 	var lines []string
 	for len(chunks) > 0 {
 		var cur []string
@@ -458,7 +460,7 @@ func rpWrap(text string, width int) []string {
 			chunks = chunks[1:]
 		}
 		for len(chunks) > 0 {
-			l := runeLen(chunks[0])
+			l := pyx.RuneLen(chunks[0])
 			if curLen+l > width {
 				break
 			}
@@ -466,14 +468,14 @@ func rpWrap(text string, width int) []string {
 			chunks = chunks[1:]
 			curLen += l
 		}
-		if len(chunks) > 0 && runeLen(chunks[0]) > width { // _handle_long_word
+		if len(chunks) > 0 && pyx.RuneLen(chunks[0]) > width { // _handle_long_word
 			spaceLeft := width - curLen
 			if width < 1 {
 				spaceLeft = 1
 			}
 			chunk := chunks[0]
 			end := spaceLeft
-			if runeLen(chunk) > spaceLeft {
+			if pyx.RuneLen(chunk) > spaceLeft {
 				head := []rune(chunk)[:spaceLeft]
 				if h := strings.LastIndex(string(head), "-"); h >= 0 {
 					hr := utf8.RuneCountInString(string(head)[:h])
@@ -482,8 +484,8 @@ func rpWrap(text string, width int) []string {
 					}
 				}
 			}
-			cur = append(cur, runeHead(chunk, end))
-			chunks[0] = runeSliceFrom(chunk, end)
+			cur = append(cur, pyx.RuneHead(chunk, end))
+			chunks[0] = pyx.RuneSliceFrom(chunk, end)
 		}
 		if len(cur) > 0 && isWS(cur[len(cur)-1]) {
 			cur = cur[:len(cur)-1]

@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type colCtdMarkStats struct {
@@ -42,7 +45,7 @@ func colCountedBackfillAll(e *colEnv) (pendingSessions int, markerDone bool) {
 	db := e.DB
 	pendingSessions = colCountedUpdate(e, 1_000_000_000, 0)
 	cursor := func() (string, bool) {
-		row, err := db.queryRow("SELECT value FROM token_optimizer_meta WHERE key=?", colCtdMetaMarkerCursor)
+		row, err := db.QueryRow("SELECT value FROM token_optimizer_meta WHERE key=?", colCtdMetaMarkerCursor)
 		if err != nil {
 			if colDBErr(err) == nil {
 				panic(err)
@@ -85,14 +88,14 @@ func colCountedBackfillAll(e *colEnv) (pendingSessions int, markerDone bool) {
 }
 
 // colCtdCommitMarkerCursor is upgrade_drain_control.commit_marker_cursor(conn, key, cursor).
-func colCtdCommitMarkerCursor(db *sqlDB, cursor string) {
+func colCtdCommitMarkerCursor(db *platform.SqlDB, cursor string) {
 	colCtdExec(db, "INSERT INTO token_optimizer_meta (key, value) VALUES (?, ?) "+
 		"ON CONFLICT(key) DO UPDATE SET value=excluded.value "+
 		"WHERE token_optimizer_meta.value < excluded.value", colCtdMetaMarkerCursor, cursor)
 	colCtdCommit(db)
 }
 
-func colCtdMarkerPass(e *colEnv, db *sqlDB, maxFiles int, deadline float64, st *colCtdMarkStats) {
+func colCtdMarkerPass(e *colEnv, db *platform.SqlDB, maxFiles int, deadline float64, st *colCtdMarkStats) {
 	if maxFiles == colMarkerDefault {
 		maxFiles = colCtdMarkerFilesPerPass
 	}
@@ -159,7 +162,7 @@ func colCtdMarkerPass(e *colEnv, db *sqlDB, maxFiles int, deadline float64, st *
 			colFail("counted_marker_cursor_type")
 		}
 	}
-	base := filepath.Join(e.claudeDir, "projects")
+	base := filepath.Join(e.ClaudeDir, "projects")
 	var paths []string
 	if colCtdExists(base) {
 		paths = colCtdGlobLevel(colCtdGlobLevel([]string{base}, colCtdAny, true), colGlobJSONL, false)
@@ -179,7 +182,7 @@ func colCtdMarkerPass(e *colEnv, db *sqlDB, maxFiles int, deadline float64, st *
 		// The full drain records its progress after every file; the other
 		// passes do it after a file that wrote, so the write lock is not held
 		// while the next transcript is walked.
-		if processed && (e.Drain == "full" || db.inTransaction()) {
+		if processed && (e.Drain == "full" || db.InTransaction()) {
 			colCtdCommitMarkerCursor(db, last)
 			processed = false
 		}
@@ -214,9 +217,9 @@ func colCtdMarkerPass(e *colEnv, db *sqlDB, maxFiles int, deadline float64, st *
 }
 
 // colCtdMarkerFile is the body of the marker backfill's per-file loop.
-func colCtdMarkerFile(db *sqlDB, sp string, oldBySession map[string][]colCtdRow, stored map[string]colCtdRow,
+func colCtdMarkerFile(db *platform.SqlDB, sp string, oldBySession map[string][]colCtdRow, stored map[string]colCtdRow,
 	eraEpoch float64, tables upsPriceTables, st *colCtdMarkStats) {
-	sid := pathStem(sp)
+	sid := platform.PathStem(sp)
 	oldRows := oldBySession[sid]
 	markAll := func(proof *colCtdProof) {
 		for _, old := range oldRows {
@@ -317,7 +320,7 @@ func colCtdMarkerIdentity(old colCtdRow, turns []colCtdTurn, compacts []int64, m
 	if i < 0 {
 		return false // IndexError
 	}
-	index, valid, sure := pyIntStr(key[i+1:])
+	index, valid, sure := pyx.IntStr(key[i+1:])
 	if !sure {
 		colFail("counted_marker_index")
 	}

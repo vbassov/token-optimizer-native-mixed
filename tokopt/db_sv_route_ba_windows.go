@@ -12,6 +12,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -26,20 +29,20 @@ func dbSvRouteQualityFilter(c *dbCtx, negated bool) string {
 	inp := dbSvRouteIntEnv(c, "TOKEN_OPTIMIZER_MIN_INPUT_TOKENS", 1000)
 	dur := dbSvRouteFloatEnv(c, "TOKEN_OPTIMIZER_MIN_DURATION_MINUTES", 1.0, "1.0")
 	body := "COALESCE(input_tokens, 0) >= " + strconv.FormatInt(inp, 10) +
-		" AND COALESCE(duration_minutes, 0) >= " + pyFloatStr(dur)
+		" AND COALESCE(duration_minutes, 0) >= " + pyx.FloatStr(dur)
 	if negated {
 		return "AND NOT (" + body + ") "
 	}
 	return "AND " + body + " "
 }
 
-func dbSvRouteR2(f float64) float64 { return pyRoundN(pyFl(f), 2).f }
-func dbSvRouteR4(f float64) float64 { return pyRoundN(pyFl(f), 4).f }
+func dbSvRouteR2(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 2).F }
+func dbSvRouteR4(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 4).F }
 
 func dbSvRouteFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
 
 // dbSvRouteActivityDB is _init_trends_db() + ensure_activity_view(conn).
-func dbSvRouteActivityDB(c *dbCtx) *sqlDB {
+func dbSvRouteActivityDB(c *dbCtx) *platform.SqlDB {
 	db := dbSvCoreDB(c)
 	if colEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
@@ -47,8 +50,8 @@ func dbSvRouteActivityDB(c *dbCtx) *sqlDB {
 	return db
 }
 
-func dbSvRouteQuery(db *sqlDB, sql string, args ...any) [][]any {
-	rows, err := db.query(sql, args...)
+func dbSvRouteQuery(db *platform.SqlDB, sql string, args ...any) [][]any {
+	rows, err := db.Query(sql, args...)
 	if err != nil {
 		dbSvRouteThrow("sqlite")
 	}
@@ -69,29 +72,29 @@ func dbSvRouteDistinct(rows [][]any, i int) int64 {
 // dbSvRouteMixCost is the shared shape of _cost_per_session / _subagent_model_cost /
 // cw_session_cost: cost(default) with no positive share, else the share-weighted mean of
 // cost(model, or the runtime default when unpriced) over the total present share.
-func dbSvRouteMixCost(c *dbCtx, shares jsonObj, tier string, cost func(model string) float64) float64 {
+func dbSvRouteMixCost(c *dbCtx, shares pyx.JsonObj, tier string, cost func(model string) float64) float64 {
 	items := dbSvRouteShares(shares)
 	def := dbPricingDefaultModel()
 	if len(items) == 0 {
 		return cost(def)
 	}
-	weights := make([]pyNum, len(items))
-	terms := make([]pyNum, len(items))
+	weights := make([]pyx.Num, len(items))
+	terms := make([]pyx.Num, len(items))
 	for i, it := range items {
 		weights[i] = it.s
 		m := it.m
 		if !dbPricingIsPriced(c, m, tier) {
 			m = def
 		}
-		terms[i] = pyMulN(it.s, pyFl(cost(m)))
+		terms[i] = pyx.MulN(it.s, pyx.Fl(cost(m)))
 	}
-	return pyDivN(pySumN(terms...), pySumN(weights...)).f
+	return pyx.DivN(pyx.SumN(terms...), pyx.SumN(weights...)).F
 }
 
-func dbSvRouteIntOf(f float64) int64 { return dbPricingIntN(pyFl(f)) }
+func dbSvRouteIntOf(f float64) int64 { return dbPricingIntN(pyx.Fl(f)) }
 
 // dbSvRouteCostPerSession is _cost_per_session(fi, cw, cr, out, shares, tier).
-func dbSvRouteCostPerSession(c *dbCtx, fi, cw, cr, out float64, shares jsonObj, tier string) float64 {
+func dbSvRouteCostPerSession(c *dbCtx, fi, cw, cr, out float64, shares pyx.JsonObj, tier string) float64 {
 	i, o, r, w := dbSvRouteIntOf(fi), dbSvRouteIntOf(out), dbSvRouteIntOf(cr), dbSvRouteIntOf(cw)
 	return dbSvRouteMixCost(c, shares, tier, func(m string) float64 {
 		return dbPricingModelCost(c, m, i, o, r, w, tier, nil, nil, false)
@@ -100,7 +103,7 @@ func dbSvRouteCostPerSession(c *dbCtx, fi, cw, cr, out float64, shares jsonObj, 
 
 // dbSvRouteSubagentModelCost is _subagent_model_cost(model, fi, cr, out, cw, cw1h, cw5m,
 // shares, tier).
-func dbSvRouteSubagentModelCost(c *dbCtx, fi, cr, out, cw, cw1h, cw5m float64, shares jsonObj, tier string) float64 {
+func dbSvRouteSubagentModelCost(c *dbCtx, fi, cr, out, cw, cw1h, cw5m float64, shares pyx.JsonObj, tier string) float64 {
 	i, o, r, w := dbSvRouteIntOf(fi), dbSvRouteIntOf(out), dbSvRouteIntOf(cr), dbSvRouteIntOf(cw)
 	h, m5 := dbSvRouteIntOf(cw1h), dbSvRouteIntOf(cw5m)
 	return dbSvRouteMixCost(c, shares, tier, func(m string) float64 {
@@ -109,8 +112,8 @@ func dbSvRouteSubagentModelCost(c *dbCtx, fi, cr, out, cw, cw1h, cw5m float64, s
 }
 
 // dbSvRouteOpusShares is _opus_baseline_shares(opus_share).
-func dbSvRouteOpusShares(share pyNum) jsonObj {
-	x := share.float()
+func dbSvRouteOpusShares(share pyx.Num) pyx.JsonObj {
+	x := share.Float()
 	o := 1.0
 	if x < 1.0 {
 		o = x
@@ -118,37 +121,37 @@ func dbSvRouteOpusShares(share pyNum) jsonObj {
 	if !(o > 0.0) {
 		o = 0.0
 	}
-	return jsonObj{{"opus", o}, {"sonnet", dbSvRouteR4(float64(1.0 - o))}}
+	return pyx.JsonObj{{K: "opus", V: o}, {K: "sonnet", V: dbSvRouteR4(float64(1.0 - o))}}
 }
 
 // dbSvRouteFloorConsented is _opus_floor_consented() (an empty TOKEN_OPTIMIZER_PRETOOL_OPUS
 // reads as unset: c.Getenv cannot tell them apart).
 func dbSvRouteFloorConsented(c *dbCtx) bool {
 	if env := c.Getenv("TOKEN_OPTIMIZER_PRETOOL_OPUS"); env != "" {
-		switch strings.ToLower(stripSpace(env)) {
+		switch strings.ToLower(pyx.StripSpace(env)) {
 		case "1", "true", "yes", "on":
 			return true
 		}
 		return false
 	}
-	return ptQTruthy(c.Flag("pretool_opus_baseline_confirmed", false))
+	return pyx.PtQTruthy(c.Flag("pretool_opus_baseline_confirmed", false))
 }
 
 // dbSvRouteFamilyShare is _family_share(shares, family) (int 0 when nothing matches).
-func dbSvRouteFamilyShare(shares jsonObj, family string) pyNum {
-	var items []pyNum
+func dbSvRouteFamilyShare(shares pyx.JsonObj, family string) pyx.Num {
+	var items []pyx.Num
 	for _, kv := range shares {
-		if f, ok := colNormalizeModelName(kv.k); ok && f == family {
-			items = append(items, pyFl(dbSvRouteFloat(kv.v)))
+		if f, ok := colNormalizeModelName(kv.K); ok && f == family {
+			items = append(items, pyx.Fl(dbSvRouteFloat(kv.V)))
 		}
 	}
-	return pySumN(items...)
+	return pyx.SumN(items...)
 }
 
 // dbSvRouteAnyPositive is any(s and s > 0 for s in shares.values()).
-func dbSvRouteAnyPositive(shares jsonObj) bool {
+func dbSvRouteAnyPositive(shares pyx.JsonObj) bool {
 	for _, kv := range shares {
-		if ptQTruthy(kv.v) && pyGT(dbSvRouteNum(kv.v), pyI(0)) {
+		if pyx.PtQTruthy(kv.V) && pyx.GT(dbSvRouteNum(kv.V), pyx.I(0)) {
 			return true
 		}
 	}
@@ -156,42 +159,42 @@ func dbSvRouteAnyPositive(shares jsonObj) bool {
 }
 
 // dbSvRouteSharesEq is dict == dict for two share dicts.
-func dbSvRouteSharesEq(a, b jsonObj) bool {
+func dbSvRouteSharesEq(a, b pyx.JsonObj) bool {
 	if len(a) != len(b) {
 		return false
 	}
 	for _, kv := range a {
-		w, ok := jsonObjGet(b, kv.k)
+		w, ok := pyx.JsonObjGet(b, kv.K)
 		if !ok {
 			return false
 		}
-		na, okA := ptQNumOf(kv.v)
-		nb, okB := ptQNumOf(w)
+		na, okA := pyx.PtQNumOf(kv.V)
+		nb, okB := pyx.PtQNumOf(w)
 		switch {
 		case okA && okB:
-			if !pyLE(na, nb) || !pyLE(nb, na) {
+			if !pyx.LE(na, nb) || !pyx.LE(nb, na) {
 				return false
 			}
 		case okA || okB:
-			if _, isStr := kv.v.(string); !isStr && kv.v != nil {
+			if _, isStr := kv.V.(string); !isStr && kv.V != nil {
 				if _, isStr := w.(string); !isStr && w != nil {
-					ptQFail("db_sv_route_share_eq_type")
+					pyx.PtQFail("db_sv_route_share_eq_type")
 				}
 			}
 			return false
 		default:
-			sa, okSA := kv.v.(string)
+			sa, okSA := kv.V.(string)
 			sb, okSB := w.(string)
 			switch {
 			case okSA && okSB:
 				if sa != sb {
 					return false
 				}
-			case kv.v == nil && w == nil:
-			case (okSA || kv.v == nil) && (okSB || w == nil):
+			case kv.V == nil && w == nil:
+			case (okSA || kv.V == nil) && (okSB || w == nil):
 				return false
 			default:
-				ptQFail("db_sv_route_share_eq_type")
+				pyx.PtQFail("db_sv_route_share_eq_type")
 			}
 		}
 	}
@@ -201,10 +204,10 @@ func dbSvRouteSharesEq(a, b jsonObj) bool {
 // ---- _mix_from_session_rows ------------------------------------------------------------------
 
 // dbSvRouteMixFromRows is _mix_from_session_rows(cutoff).
-func dbSvRouteMixFromRows(c *dbCtx, cutoff string) jsonObj {
+func dbSvRouteMixFromRows(c *dbCtx, cutoff string) pyx.JsonObj {
 	var totals dbSvRouteOrdered
 	if !ssStructExists(c.TrendsDB) {
-		return jsonObj{}
+		return pyx.JsonObj{}
 	}
 	if dbSvRouteCatch(func() {
 		db := dbSvRouteActivityDB(c)
@@ -216,32 +219,32 @@ func dbSvRouteMixFromRows(c *dbCtx, cutoff string) jsonObj {
 				usage = dbPricingSafeJSONDict(r[1])
 			}
 			for _, kv := range usage {
-				if kv.k == "" {
+				if kv.K == "" {
 					continue
 				}
 				t := 0.0
-				if ptQTruthy(kv.v) {
-					f, st := pyFloatAny(kv.v)
-					if st != pyFloatOK {
+				if pyx.PtQTruthy(kv.V) {
+					f, st := pyx.FloatAny(kv.V)
+					if st != pyx.FloatOK {
 						continue
 					}
 					t = f
 				}
 				if t > 0 {
-					totals.add(kv.k, pyFl(t))
+					totals.add(kv.K, pyx.Fl(t))
 				}
 			}
 		}
 	}, "sqlite", "os") {
-		return jsonObj{}
+		return pyx.JsonObj{}
 	}
 	grand := totals.sum()
-	if !pyGT(grand, pyI(0)) {
-		return jsonObj{}
+	if !pyx.GT(grand, pyx.I(0)) {
+		return pyx.JsonObj{}
 	}
-	out := make(jsonObj, 0, len(totals.keys))
+	out := make(pyx.JsonObj, 0, len(totals.keys))
 	for _, k := range totals.keys {
-		out = append(out, jsonKV{k, pyDivN(totals.vals[k], grand).f})
+		out = append(out, pyx.JsonKV{K: k, V: pyx.DivN(totals.vals[k], grand).F})
 	}
 	return out
 }
@@ -285,13 +288,13 @@ func dbSvRouteProgressTry(c *dbCtx) any {
 		daysLeft-- // timedelta.days floors
 	}
 	minStable := dbSvRouteIntEnv(c, "TOKEN_OPTIMIZER_BASELINE_MIN_SESSIONS", 30)
-	return jsonObj{
-		{"ready", inWindow >= minStable && !now.Before(winEnd)},
-		{"first_date", runeHead(dbPricingSQLStr(rows[0][0]), 10)},
-		{"sessions_in_window", inWindow},
-		{"sessions_needed", minStable},
-		{"early_window_days", windowDays},
-		{"days_left", max(0, daysLeft)},
+	return pyx.JsonObj{
+		{K: "ready", V: inWindow >= minStable && !now.Before(winEnd)},
+		{K: "first_date", V: pyx.RuneHead(dbPricingSQLStr(rows[0][0]), 10)},
+		{K: "sessions_in_window", V: inWindow},
+		{K: "sessions_needed", V: minStable},
+		{K: "early_window_days", V: windowDays},
+		{K: "days_left", V: max(0, daysLeft)},
 	}
 }
 
@@ -301,8 +304,8 @@ func dbSvRouteHasInstallAnchor(c *dbCtx) bool {
 	if !ok {
 		return false
 	}
-	state, isDict := v.(jsonObj)
-	return isDict && colCtdJSONEqInt(ptQGet(state, "version", nil), dbSvRouteBaselineVersion)
+	state, isDict := v.(pyx.JsonObj)
+	return isDict && colCtdJSONEqInt(pyx.PtQGet(state, "version", nil), dbSvRouteBaselineVersion)
 }
 
 // ---- _subagent_pool_savings --------------------------------------------------------------------
@@ -328,27 +331,27 @@ func (s *dbSvRouteSlots) get(model string) *dbSvRouteSlot {
 }
 
 // add folds one parent-thread / sidechain breakdown {model: {fresh_input, ...}} in.
-func (s *dbSvRouteSlots) add(breakdown jsonObj) {
+func (s *dbSvRouteSlots) add(breakdown pyx.JsonObj) {
 	for _, kv := range breakdown {
-		if kv.k == "" || strings.HasPrefix(kv.k, "<") {
+		if kv.K == "" || strings.HasPrefix(kv.K, "<") {
 			continue
 		}
-		bd, isDict := kv.v.(jsonObj)
+		bd, isDict := kv.V.(pyx.JsonObj)
 		if !isDict {
 			dbSvRouteThrow("attribute")
 		}
-		slot := s.get(kv.k)
-		slot.fi = float64(slot.fi + dbSvRouteFloat(ptQGet(bd, "fresh_input", int64(0))))
-		slot.cr = float64(slot.cr + dbSvRouteFloat(ptQGet(bd, "cache_read", int64(0))))
-		slot.cw = float64(slot.cw + dbSvRouteFloat(ptQGet(bd, "cache_create", int64(0))))
-		slot.cw1h = float64(slot.cw1h + dbSvRouteFloat(ptQGet(bd, "cache_create_1h", int64(0))))
-		slot.cw5m = float64(slot.cw5m + dbSvRouteFloat(ptQGet(bd, "cache_create_5m", int64(0))))
-		slot.out = float64(slot.out + dbSvRouteFloat(ptQGet(bd, "output", int64(0))))
+		slot := s.get(kv.K)
+		slot.fi = float64(slot.fi + dbSvRouteFloat(pyx.PtQGet(bd, "fresh_input", int64(0))))
+		slot.cr = float64(slot.cr + dbSvRouteFloat(pyx.PtQGet(bd, "cache_read", int64(0))))
+		slot.cw = float64(slot.cw + dbSvRouteFloat(pyx.PtQGet(bd, "cache_create", int64(0))))
+		slot.cw1h = float64(slot.cw1h + dbSvRouteFloat(pyx.PtQGet(bd, "cache_create_1h", int64(0))))
+		slot.cw5m = float64(slot.cw5m + dbSvRouteFloat(pyx.PtQGet(bd, "cache_create_5m", int64(0))))
+		slot.out = float64(slot.out + dbSvRouteFloat(pyx.PtQGet(bd, "output", int64(0))))
 	}
 }
 
 // price returns (actual, counterfactual, premium, by friendly model) of the slots.
-func (s *dbSvRouteSlots) price(c *dbCtx, share pyNum, tier string, avail bool) (float64, float64, float64, *dbSvRouteOrdered) {
+func (s *dbSvRouteSlots) price(c *dbCtx, share pyx.Num, tier string, avail bool) (float64, float64, float64, *dbSvRouteOrdered) {
 	before := dbSvRouteOpusShares(share)
 	actual, cf, premium := 0.0, 0.0, 0.0
 	byModel := &dbSvRouteOrdered{}
@@ -358,7 +361,7 @@ func (s *dbSvRouteSlots) price(c *dbCtx, share pyNum, tier string, avail bool) (
 		if float64(x.cw1h+x.cw5m) <= 0 {
 			cw5m = x.cw
 		}
-		a := dbSvRouteSubagentModelCost(c, x.fi, x.cr, x.out, x.cw, x.cw1h, cw5m, jsonObj{{model, 1.0}}, tier)
+		a := dbSvRouteSubagentModelCost(c, x.fi, x.cr, x.out, x.cw, x.cw1h, cw5m, pyx.JsonObj{{K: model, V: 1.0}}, tier)
 		cost := a
 		if avail {
 			cost = dbSvRouteSubagentModelCost(c, x.fi, x.cr, x.out, x.cw, x.cw1h, cw5m, before, tier)
@@ -368,44 +371,44 @@ func (s *dbSvRouteSlots) price(c *dbCtx, share pyNum, tier string, avail bool) (
 		if cost < a {
 			premium = float64(premium + float64(a-cost))
 		}
-		byModel.add(dbPricingFriendlyModel(model), pyFl(a))
+		byModel.add(dbPricingFriendlyModel(model), pyx.Fl(a))
 	}
 	return actual, cf, premium, byModel
 }
 
-func dbSvRoutePoolZero() jsonObj {
-	return jsonObj{{"actual_usd", 0.0}, {"counterfactual_usd", 0.0},
-		{"transformation_usd", 0.0}, {"premium_delegation_usd", 0.0},
-		{"sessions", int64(0)}, {"by_model", jsonObj{}}}
+func dbSvRoutePoolZero() pyx.JsonObj {
+	return pyx.JsonObj{{K: "actual_usd", V: 0.0}, {K: "counterfactual_usd", V: 0.0},
+		{K: "transformation_usd", V: 0.0}, {K: "premium_delegation_usd", V: 0.0},
+		{K: "sessions", V: int64(0)}, {K: "by_model", V: pyx.JsonObj{}}}
 }
 
 // dbSvRoutePoolKey is _subagent_pool_key_str(key) for the pool's cache key tuple.
-func dbSvRoutePoolKey(days int64, share pyNum, tier string, avail bool) string {
+func dbSvRoutePoolKey(days int64, share pyx.Num, tier string, avail bool) string {
 	b := "False"
 	if avail {
 		b = "True"
 	}
 	return strings.Join([]string{dbSvRoutePoolSchema,
-		pyFloatStr(pyRoundN(pyFl(float64(days)), 3).f),
-		pyFloatStr(pyRoundN(pyFl(share.float()), 4).f),
+		pyx.FloatStr(pyx.RoundN(pyx.Fl(float64(days)), 3).F),
+		pyx.FloatStr(pyx.RoundN(pyx.Fl(share.Float()), 4).F),
 		"claude", tier, b}, "|")
 }
 
 // dbSvRouteSubagentPool is _subagent_pool_savings(share, days, tier,
 // baseline_mix_available=avail) (its module memo is the build memo).
-func dbSvRouteSubagentPool(c *dbCtx, share pyNum, days int64, tier string, avail bool) jsonObj {
+func dbSvRouteSubagentPool(c *dbCtx, share pyx.Num, days int64, tier string, avail bool) pyx.JsonObj {
 	key := dbSvRoutePoolKey(days, share, tier, avail)
 	return c.Memo("db_sv_route.subagent_pool:"+key, func() any {
-		var out jsonObj
+		var out pyx.JsonObj
 		if dbSvRouteCatch(func() { out = dbSvRouteSubagentPoolTry(c, key, share, days, tier, avail) },
 			"sqlite", "os", "value", "type", "key", "overflow") {
 			return dbSvRoutePoolZero()
 		}
 		return out
-	}).(jsonObj)
+	}).(pyx.JsonObj)
 }
 
-func dbSvRouteSubagentPoolTry(c *dbCtx, key string, share pyNum, days int64, tier string, avail bool) jsonObj {
+func dbSvRouteSubagentPoolTry(c *dbCtx, key string, share pyx.Num, days int64, tier string, avail bool) pyx.JsonObj {
 	now := dbEpoch(c.Now())
 	ttl := dbSvRoutePoolTTL
 	if float64(days) > 31 {
@@ -458,12 +461,12 @@ func dbSvRouteSubagentPoolTry(c *dbCtx, key string, share pyNum, days int64, tie
 			}
 		}
 		parsed := colParseSession(env, cd.path)
-		if len(parsed) == 0 || !ptQTruthy(ptQGet(parsed, "is_sidechain", nil)) {
+		if len(parsed) == 0 || !pyx.PtQTruthy(pyx.PtQGet(parsed, "is_sidechain", nil)) {
 			continue
 		}
 		nSide++
 		parsed = colParsedNetOfLedger(parsed, ledger)
-		slots.add(dbSvRouteDict(ptQGet(parsed, "model_usage_breakdown", nil)))
+		slots.add(dbSvRouteDict(pyx.PtQGet(parsed, "model_usage_breakdown", nil)))
 	}
 	if len(slots.keys) == 0 {
 		payload := jsonObjSet(dbSvRoutePoolZero(), "sessions", nSide)
@@ -471,24 +474,24 @@ func dbSvRouteSubagentPoolTry(c *dbCtx, key string, share pyNum, days int64, tie
 		return payload
 	}
 	actual, cf, premium, byModel := slots.price(c, share, tier, avail)
-	byOut := jsonObj{}
+	byOut := pyx.JsonObj{}
 	for _, k := range byModel.keys {
-		byOut = append(byOut, jsonKV{k, pyRoundN(byModel.vals[k], 2).value()})
+		byOut = append(byOut, pyx.JsonKV{K: k, V: pyx.RoundN(byModel.vals[k], 2).Value()})
 	}
-	payload := jsonObj{
-		{"actual_usd", dbSvRouteR2(actual)},
-		{"counterfactual_usd", dbSvRouteR2(cf)},
-		{"transformation_usd", dbSvRouteR2(float64(cf - actual))},
-		{"premium_delegation_usd", dbSvRouteR2(premium)},
-		{"sessions", nSide},
-		{"by_model", byOut},
+	payload := pyx.JsonObj{
+		{K: "actual_usd", V: dbSvRouteR2(actual)},
+		{K: "counterfactual_usd", V: dbSvRouteR2(cf)},
+		{K: "transformation_usd", V: dbSvRouteR2(float64(cf - actual))},
+		{K: "premium_delegation_usd", V: dbSvRouteR2(premium)},
+		{K: "sessions", V: nSide},
+		{K: "by_model", V: byOut},
 	}
 	dbSvRouteWritePoolSidecar(c, key, payload, now)
 	return payload
 }
 
 // dbSvRouteReadPoolSidecar is _read_subagent_pool_sidecar(key, ttl) (nil for None).
-func dbSvRouteReadPoolSidecar(c *dbCtx, key string, now, ttl float64) jsonObj {
+func dbSvRouteReadPoolSidecar(c *dbCtx, key string, now, ttl float64) pyx.JsonObj {
 	path := filepath.Join(c.SnapshotDir, "subagent_pool.json")
 	if _, err := os.Stat(path); err != nil {
 		return nil
@@ -497,21 +500,21 @@ func dbSvRouteReadPoolSidecar(c *dbCtx, key string, now, ttl float64) jsonObj {
 	if !ok {
 		return nil
 	}
-	store, isDict := v.(jsonObj)
+	store, isDict := v.(pyx.JsonObj)
 	if !isDict {
 		return nil
 	}
-	entry, isDict := ptQGet(store, key, nil).(jsonObj)
+	entry, isDict := pyx.PtQGet(store, key, nil).(pyx.JsonObj)
 	if !isDict {
 		return nil
 	}
-	ts, st := pyFloatAny(ptQGet(entry, "_cached_ts", int64(0)))
-	if st != pyFloatOK || !(float64(now-ts) < ttl) {
+	ts, st := pyx.FloatAny(pyx.PtQGet(entry, "_cached_ts", int64(0)))
+	if st != pyx.FloatOK || !(float64(now-ts) < ttl) {
 		return nil
 	}
-	out := jsonObj{}
+	out := pyx.JsonObj{}
 	for _, kv := range entry {
-		if !strings.HasPrefix(kv.k, "_") {
+		if !strings.HasPrefix(kv.K, "_") {
 			out = append(out, kv)
 		}
 	}
@@ -520,44 +523,44 @@ func dbSvRouteReadPoolSidecar(c *dbCtx, key string, now, ttl float64) jsonObj {
 
 // dbSvRouteWritePoolSidecar is _write_subagent_pool_sidecar(key, payload): merge, prune at
 // the long TTL, atomic replace. Best-effort.
-func dbSvRouteWritePoolSidecar(c *dbCtx, key string, payload jsonObj, now float64) {
+func dbSvRouteWritePoolSidecar(c *dbCtx, key string, payload pyx.JsonObj, now float64) {
 	path := filepath.Join(c.SnapshotDir, "subagent_pool.json")
-	store := jsonObj{}
+	store := pyx.JsonObj{}
 	if v, ok := colTailReadJSON(path, "db_sv_route_pool_sidecar_json"); ok {
-		if d, isDict := v.(jsonObj); isDict {
+		if d, isDict := v.(pyx.JsonObj); isDict {
 			store = d
 		}
 	}
-	kept := jsonObj{}
+	kept := pyx.JsonObj{}
 	for _, kv := range store {
-		e, isDict := kv.v.(jsonObj)
+		e, isDict := kv.V.(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
-		ts, st := pyFloatAny(ptQGet(e, "_cached_ts", int64(0)))
-		if st != pyFloatOK {
+		ts, st := pyx.FloatAny(pyx.PtQGet(e, "_cached_ts", int64(0)))
+		if st != pyx.FloatOK {
 			return // float() raised inside the prune: except Exception: pass
 		}
 		if float64(now-ts) < dbSvRoutePoolTTLLong {
 			kept = append(kept, kv)
 		}
 	}
-	entry := jsonObjSet(dbCopy(payload).(jsonObj), "_cached_ts", now)
+	entry := jsonObjSet(dbCopy(payload).(pyx.JsonObj), "_cached_ts", now)
 	kept = jsonObjSet(kept, key, entry)
 	if err := os.MkdirAll(c.SnapshotDir, 0o755); err != nil {
 		return
 	}
-	_ = writeStringAtomic(path, jsonDumps(kept, true, false), 0o600)
+	_ = platform.WriteStringAtomic(path, pyx.JsonDumps(kept, true, false), 0o600)
 }
 
 // ---- _short_session_pool_savings ----------------------------------------------------------------
 
-func dbSvRouteShortZero() jsonObj {
-	return jsonObj{{"actual_usd", 0.0}, {"counterfactual_usd", 0.0}, {"sessions", int64(0)}}
+func dbSvRouteShortZero() pyx.JsonObj {
+	return pyx.JsonObj{{K: "actual_usd", V: 0.0}, {K: "counterfactual_usd", V: 0.0}, {K: "sessions", V: int64(0)}}
 }
 
 // dbSvRouteShortPool is _short_session_pool_savings(cutoff, share, tier, avail).
-func dbSvRouteShortPool(c *dbCtx, cutoff string, share pyNum, tier string, avail bool) (out jsonObj) {
+func dbSvRouteShortPool(c *dbCtx, cutoff string, share pyx.Num, tier string, avail bool) (out pyx.JsonObj) {
 	if dbSvRouteCatch(func() { out = dbSvRouteShortPoolTry(c, cutoff, share, tier, avail) },
 		"sqlite", "os", "value", "type", "key", "zerodiv", "overflow") {
 		return dbSvRouteShortZero()
@@ -565,7 +568,7 @@ func dbSvRouteShortPool(c *dbCtx, cutoff string, share pyNum, tier string, avail
 	return out
 }
 
-func dbSvRouteShortPoolTry(c *dbCtx, cutoff string, share pyNum, tier string, avail bool) jsonObj {
+func dbSvRouteShortPoolTry(c *dbCtx, cutoff string, share pyx.Num, tier string, avail bool) pyx.JsonObj {
 	if !ssStructExists(c.TrendsDB) {
 		return dbSvRouteShortZero()
 	}
@@ -587,20 +590,20 @@ func dbSvRouteShortPoolTry(c *dbCtx, cutoff string, share pyNum, tier string, av
 		return jsonObjSet(dbSvRouteShortZero(), "sessions", n)
 	}
 	actual, cf, _, _ := slots.price(c, share, tier, avail)
-	return jsonObj{{"actual_usd", dbSvRouteR2(actual)}, {"counterfactual_usd", dbSvRouteR2(cf)}, {"sessions", n}}
+	return pyx.JsonObj{{K: "actual_usd", V: dbSvRouteR2(actual)}, {K: "counterfactual_usd", V: dbSvRouteR2(cf)}, {K: "sessions", V: n}}
 }
 
 // ---- routing reprice -----------------------------------------------------------------------------
 
 // dbSvRouteRepriceRatio is _routing_mix_reprice_ratio(model_routing).
-func dbSvRouteRepriceRatio(r jsonObj) (ratio float64) {
+func dbSvRouteRepriceRatio(r pyx.JsonObj) (ratio float64) {
 	ratio = 1.0
 	dbSvRouteCatch(func() {
-		if !colCtdJSONEqStr(ptQGet(r, "evidence", nil), "estimated") {
+		if !colCtdJSONEqStr(pyx.PtQGet(r, "evidence", nil), "estimated") {
 			return
 		}
-		base := dbSvRouteFloat(ptQGet(r, "standardized_baseline_cost_usd", nil))
-		actual := dbSvRouteFloat(ptQGet(r, "standardized_actual_cost_usd", nil))
+		base := dbSvRouteFloat(pyx.PtQGet(r, "standardized_baseline_cost_usd", nil))
+		actual := dbSvRouteFloat(pyx.PtQGet(r, "standardized_actual_cost_usd", nil))
 		if base <= 0 || actual <= 0 {
 			return
 		}
@@ -610,16 +613,16 @@ func dbSvRouteRepriceRatio(r jsonObj) (ratio float64) {
 }
 
 // dbSvRouteRepriceBasis is _routing_reprice_basis(model_routing).
-func dbSvRouteRepriceBasis(r jsonObj) string {
-	ev := ptQGet(r, "evidence", nil)
+func dbSvRouteRepriceBasis(r pyx.JsonObj) string {
+	ev := pyx.PtQGet(r, "evidence", nil)
 	if colCtdJSONEqStr(ev, "pending") {
 		return "routing_pending"
 	}
 	if colCtdJSONEqStr(ev, "estimated") {
 		base, actual := 0.0, 0.0
 		if dbSvRouteCatch(func() {
-			base = dbSvRouteFloat(ptQGet(r, "standardized_baseline_cost_usd", nil))
-			actual = dbSvRouteFloat(ptQGet(r, "standardized_actual_cost_usd", nil))
+			base = dbSvRouteFloat(pyx.PtQGet(r, "standardized_baseline_cost_usd", nil))
+			actual = dbSvRouteFloat(pyx.PtQGet(r, "standardized_actual_cost_usd", nil))
 		}, "type", "value") {
 			base, actual = 0.0, 0.0
 		}
@@ -632,37 +635,37 @@ func dbSvRouteRepriceBasis(r jsonObj) string {
 
 // ---- _estimate_before_after_savings ----------------------------------------------------------
 
-func dbSvRouteBAZero() jsonObj {
-	return jsonObj{
-		{"before_cost_per_session", 0.0}, {"after_cost_per_session", 0.0},
-		{"savings_per_session", 0.0}, {"sessions_per_month", int64(0)},
-		{"monthly_savings_usd", 0.0}, {"counterfactual_monthly_usd", 0.0},
-		{"actual_monthly_usd", 0.0}, {"transformation_pct", 0.0},
-		{"uncapped_monthly_savings_usd", 0.0},
-		{"savings_capped", false}, {"savings_cap_note", nil},
-		{"baseline_opus_share", 0.0}, {"before_opus", 0.0}, {"after_opus", 0.0},
-		{"before_mix_label", ""}, {"after_mix_label", ""},
-		{"before_tokens", int64(0)}, {"after_tokens", int64(0)}, {"before_sessions", int64(0)},
-		{"after_sessions", int64(0)}, {"baseline_source", nil}, {"breakdown", []any{}},
-		{"transformation_state", nil},
-		{"breakdown_caveat", ""}, {"reason", nil}, {"evidence", "estimated"},
-		{"verbosity_transformation_usd", 0.0}, {"verbosity_measured_usd", 0.0},
-		{"compression_reprice_ratio", 1.0},
-		{"compression_reprice_basis", nil},
-		{"estimated_volume_transformation_usd", 0.0},
-		{"estimated_volume_pools", jsonObj{}},
-		{"short_session_transformation_usd", 0.0},
-		{"short_session_actual_usd", 0.0},
-		{"short_session_counterfactual_usd", 0.0},
-		{"short_session_count", int64(0)},
+func dbSvRouteBAZero() pyx.JsonObj {
+	return pyx.JsonObj{
+		{K: "before_cost_per_session", V: 0.0}, {K: "after_cost_per_session", V: 0.0},
+		{K: "savings_per_session", V: 0.0}, {K: "sessions_per_month", V: int64(0)},
+		{K: "monthly_savings_usd", V: 0.0}, {K: "counterfactual_monthly_usd", V: 0.0},
+		{K: "actual_monthly_usd", V: 0.0}, {K: "transformation_pct", V: 0.0},
+		{K: "uncapped_monthly_savings_usd", V: 0.0},
+		{K: "savings_capped", V: false}, {K: "savings_cap_note", V: nil},
+		{K: "baseline_opus_share", V: 0.0}, {K: "before_opus", V: 0.0}, {K: "after_opus", V: 0.0},
+		{K: "before_mix_label", V: ""}, {K: "after_mix_label", V: ""},
+		{K: "before_tokens", V: int64(0)}, {K: "after_tokens", V: int64(0)}, {K: "before_sessions", V: int64(0)},
+		{K: "after_sessions", V: int64(0)}, {K: "baseline_source", V: nil}, {K: "breakdown", V: []any{}},
+		{K: "transformation_state", V: nil},
+		{K: "breakdown_caveat", V: ""}, {K: "reason", V: nil}, {K: "evidence", V: "estimated"},
+		{K: "verbosity_transformation_usd", V: 0.0}, {K: "verbosity_measured_usd", V: 0.0},
+		{K: "compression_reprice_ratio", V: 1.0},
+		{K: "compression_reprice_basis", V: nil},
+		{K: "estimated_volume_transformation_usd", V: 0.0},
+		{K: "estimated_volume_pools", V: pyx.JsonObj{}},
+		{K: "short_session_transformation_usd", V: 0.0},
+		{K: "short_session_actual_usd", V: 0.0},
+		{K: "short_session_counterfactual_usd", V: 0.0},
+		{K: "short_session_count", V: int64(0)},
 	}
 }
 
 // dbSvRouteWith is {**base, k: v, ...}.
-func dbSvRouteWith(base jsonObj, kvs ...jsonKV) jsonObj {
-	out := dbCopy(base).(jsonObj)
+func dbSvRouteWith(base pyx.JsonObj, kvs ...pyx.JsonKV) pyx.JsonObj {
+	out := dbCopy(base).(pyx.JsonObj)
 	for _, kv := range kvs {
-		out = jsonObjSet(out, kv.k, kv.v)
+		out = jsonObjSet(out, kv.K, kv.V)
 	}
 	return out
 }
@@ -680,7 +683,7 @@ var dbSvRoutePoolLabels = []struct{ key, label string }{
 
 // dbSvRouteBeforeAfter is _estimate_before_after_savings(days, estimated_pools=pools,
 // model_routing=routing, since).
-func dbSvRouteBeforeAfter(c *dbCtx, days int64, since string, pools, routing jsonObj) (out jsonObj) {
+func dbSvRouteBeforeAfter(c *dbCtx, days int64, since string, pools, routing pyx.JsonObj) (out pyx.JsonObj) {
 	if dbSvRouteCatch(func() { out = dbSvRouteBATry(c, days, since, pools, routing) },
 		"sqlite", "os", "value", "type", "key", "zerodiv", "overflow") {
 		return dbSvRouteBAZero()
@@ -688,44 +691,44 @@ func dbSvRouteBeforeAfter(c *dbCtx, days int64, since string, pools, routing jso
 	return out
 }
 
-func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) jsonObj {
+func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyx.JsonObj) pyx.JsonObj {
 	zero := dbSvRouteBAZero()
 	if !ssStructExists(c.TrendsDB) {
 		return zero
 	}
 	baseline := dbSvRouteBaselineState(c)
-	if baseline == nil || !ptQTruthy(ptQGet(baseline, "typical_session", nil)) {
-		return dbSvRouteWith(zero, jsonKV{"reason", "insufficient_history"},
-			jsonKV{"baseline_building", dbSvRouteProgress(c)})
+	if baseline == nil || !pyx.PtQTruthy(pyx.PtQGet(baseline, "typical_session", nil)) {
+		return dbSvRouteWith(zero, pyx.JsonKV{K: "reason", V: "insufficient_history"},
+			pyx.JsonKV{K: "baseline_building", V: dbSvRouteProgress(c)})
 	}
-	ts, isDict := ptQGet(baseline, "typical_session", nil).(jsonObj)
+	ts, isDict := pyx.PtQGet(baseline, "typical_session", nil).(pyx.JsonObj)
 	if !isDict {
 		dbSvRouteThrow("attribute")
 	}
-	bfi := dbSvRouteFloat(ptQGet(ts, "fresh_input", int64(0)))
-	bcw := dbSvRouteFloat(ptQGet(ts, "cache_write", int64(0)))
-	bcr := dbSvRouteFloat(ptQGet(ts, "cache_read", int64(0)))
-	bout := dbSvRouteFloat(ptQGet(ts, "output", int64(0)))
-	frozenOpus := dbSvRouteFloat(ptQGet(baseline, "opus_share", int64(0)))
-	baselineSource := ptQGet(baseline, "opus_share_source", nil)
-	if !ptQTruthy(baselineSource) {
+	bfi := dbSvRouteFloat(pyx.PtQGet(ts, "fresh_input", int64(0)))
+	bcw := dbSvRouteFloat(pyx.PtQGet(ts, "cache_write", int64(0)))
+	bcr := dbSvRouteFloat(pyx.PtQGet(ts, "cache_read", int64(0)))
+	bout := dbSvRouteFloat(pyx.PtQGet(ts, "output", int64(0)))
+	frozenOpus := dbSvRouteFloat(pyx.PtQGet(baseline, "opus_share", int64(0)))
+	baselineSource := pyx.PtQGet(baseline, "opus_share_source", nil)
+	if !pyx.PtQTruthy(baselineSource) {
 		baselineSource = "robust_earliest"
 	}
-	bn := dbSvRouteInt(ptQGet(dbSvRouteDict(ptQGet(baseline, "window", nil)), "sessions_used", int64(0)))
+	bn := dbSvRouteInt(pyx.PtQGet(dbSvRouteDict(pyx.PtQGet(baseline, "window", nil)), "sessions_used", int64(0)))
 	cutoff := dbSvCoreCutoffDate(c, days)
 	after := dbSvRouteMixFromRows(c, cutoff)
-	var before jsonObj
-	switch ms := ptQGet(baseline, "model_shares", nil); {
-	case ptQTruthy(ms):
-		d, ok := ms.(jsonObj)
+	var before pyx.JsonObj
+	switch ms := pyx.PtQGet(baseline, "model_shares", nil); {
+	case pyx.PtQTruthy(ms):
+		d, ok := ms.(pyx.JsonObj)
 		if !ok {
-			ptQFail("db_sv_route_model_shares_type") // dict(<non-dict>) is not reproduced
+			pyx.PtQFail("db_sv_route_model_shares_type") // dict(<non-dict>) is not reproduced
 		}
-		before = dbCopy(d).(jsonObj)
+		before = dbCopy(d).(pyx.JsonObj)
 	case frozenOpus > 0:
-		before = jsonObj{{"opus", frozenOpus}, {"sonnet", dbSvRouteR4(float64(1.0 - frozenOpus))}}
+		before = pyx.JsonObj{{K: "opus", V: frozenOpus}, {K: "sonnet", V: dbSvRouteR4(float64(1.0 - frozenOpus))}}
 	default:
-		before = dbCopy(after).(jsonObj)
+		before = dbCopy(after).(pyx.JsonObj)
 	}
 	baselineOpus := dbSvRouteFamilyShare(before, "opus")
 
@@ -743,8 +746,8 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	recentN := dbSvRouteDistinct(recent, 5)
 	wp := dbSvRouteWeightPool(c, cutoff, days, nil)
 	if recentN < dbSvRouteIntEnv(c, "TOKEN_OPTIMIZER_AFTER_MIN_SESSIONS", 10) && wp == nil {
-		return dbSvRouteWith(zero, jsonKV{"before_sessions", bn}, jsonKV{"reason", "no_recent_sessions"},
-			jsonKV{"baseline_building", dbSvRouteProgress(c)})
+		return dbSvRouteWith(zero, pyx.JsonKV{K: "before_sessions", V: bn}, pyx.JsonKV{K: "reason", V: "no_recent_sessions"},
+			pyx.JsonKV{K: "baseline_building", V: dbSvRouteProgress(c)})
 	}
 	F, CR, CW := 0.0, 0.0, 0.0
 	for _, r := range allHit {
@@ -755,8 +758,8 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	}
 	totalIn := float64(float64(F+CR) + CW)
 	if totalIn <= 0 && wp == nil {
-		return dbSvRouteWith(zero, jsonKV{"before_sessions", bn}, jsonKV{"after_sessions", recentN},
-			jsonKV{"reason", "no_recent_sessions"})
+		return dbSvRouteWith(zero, pyx.JsonKV{K: "before_sessions", V: bn}, pyx.JsonKV{K: "after_sessions", V: recentN},
+			pyx.JsonKV{K: "reason", V: "no_recent_sessions"})
 	}
 	curPool := float64(F + CR)
 	curHit := 0.0
@@ -766,11 +769,11 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	if !dbSvRouteAnyPositive(after) {
 		after = dbSvRouteMixFromRows(c, cutoff)
 		if !dbSvRouteAnyPositive(after) && wp == nil {
-			return dbSvRouteWith(zero, jsonKV{"before_sessions", bn}, jsonKV{"after_sessions", recentN},
-				jsonKV{"reason", "no_mix"})
+			return dbSvRouteWith(zero, pyx.JsonKV{K: "before_sessions", V: bn}, pyx.JsonKV{K: "after_sessions", V: recentN},
+				pyx.JsonKV{K: "reason", V: "no_mix"})
 		}
 		if !(frozenOpus > 0) && !dbSvRouteFloorConsented(c) {
-			before = dbCopy(after).(jsonObj)
+			before = dbCopy(after).(pyx.JsonObj)
 		}
 	}
 	afterOpus := dbSvRouteFamilyShare(after, "opus")
@@ -783,20 +786,20 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	avail := frozenOpus > 0 || dbSvRouteFloorConsented(c)
 
 	sub := dbSvRouteSubagentPool(c, baselineOpus, days, tier, avail)
-	subWA := dbSvRouteFloat(ptQGet(sub, "actual_usd", 0.0))
-	subWCF := dbSvRouteFloat(ptQGet(sub, "counterfactual_usd", 0.0))
-	subSessions := dbSvRouteInt(ptQGet(sub, "sessions", int64(0)))
+	subWA := dbSvRouteFloat(pyx.PtQGet(sub, "actual_usd", 0.0))
+	subWCF := dbSvRouteFloat(pyx.PtQGet(sub, "counterfactual_usd", 0.0))
+	subSessions := dbSvRouteInt(pyx.PtQGet(sub, "sessions", int64(0)))
 
 	short := dbSvRouteShortPool(c, cutoff, baselineOpus, tier, avail)
-	shortA := dbSvRouteFloat(ptQGet(short, "actual_usd", 0.0))
-	shortCF := dbSvRouteFloat(ptQGet(short, "counterfactual_usd", 0.0))
+	shortA := dbSvRouteFloat(pyx.PtQGet(short, "actual_usd", 0.0))
+	shortCF := dbSvRouteFloat(pyx.PtQGet(short, "counterfactual_usd", 0.0))
 	shortDelta := float64(shortCF - shortA)
-	shortN := dbSvRouteInt(ptQGet(short, "sessions", int64(0)))
+	shortN := dbSvRouteInt(pyx.PtQGet(short, "sessions", int64(0)))
 
-	price := func(fi, cr, out float64, shares jsonObj) float64 {
+	price := func(fi, cr, out float64, shares pyx.JsonObj) float64 {
 		return dbSvRouteCostPerSession(c, fi, 0.0, cr, out, shares, tier)
 	}
-	cwCost := func(shares jsonObj) float64 {
+	cwCost := func(shares pyx.JsonObj) float64 {
 		cwTok := max(0, dbSvRouteIntOf(bcw))
 		return dbSvRouteMixCost(c, shares, tier, func(m string) float64 {
 			return dbPricingModelCost(c, m, 0, 0, 0, cwTok, tier, nil, nil, false)
@@ -809,8 +812,8 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	nowCps := float64(price(curFs, curCRs, bout, after) + cwCost(after))
 	if !(dbSvRouteFinite(oldCps) && dbSvRouteFinite(nowCps) && oldCps > 0 && nowCps > 0) {
 		if wp == nil {
-			return dbSvRouteWith(zero, jsonKV{"before_sessions", bn}, jsonKV{"after_sessions", recentN},
-				jsonKV{"reason", "insufficient_history"})
+			return dbSvRouteWith(zero, pyx.JsonKV{K: "before_sessions", V: bn}, pyx.JsonKV{K: "after_sessions", V: recentN},
+				pyx.JsonKV{K: "reason", V: "insufficient_history"})
 		}
 		oldCps, nowCps = 0.0, 0.0 // the pool supersedes the frozen-anchor arms
 	}
@@ -818,25 +821,25 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	cfMonthly := float64(oldCps * float64(recentN))
 
 	comp := dbSvCoreSavingsSummary(c, days, since).Out
-	compMeasured := dbSvRouteFloat(ptQGet(comp, "total_cost_usd", 0.0))
+	compMeasured := dbSvRouteFloat(pyx.PtQGet(comp, "total_cost_usd", 0.0))
 	reprice := dbSvRouteRepriceRatio(routing)
 	repriceBasis := dbSvRouteRepriceBasis(routing)
-	compAddback := pyMaxN(pyFl(0.0), pyFl(float64(compMeasured*reprice))).f
+	compAddback := pyx.MaxN(pyx.Fl(0.0), pyx.Fl(float64(compMeasured*reprice))).F
 
-	evPools := jsonObj{}
-	var evTerms []pyNum
+	evPools := pyx.JsonObj{}
+	var evTerms []pyx.Num
 	for _, pl := range dbSvRoutePoolLabels {
-		cur := dbSvRouteFloat(ptQGet(dbSvRouteDict(ptQGet(pools, pl.key, nil)), "cost_saved_usd", 0.0))
+		cur := dbSvRouteFloat(pyx.PtQGet(dbSvRouteDict(pyx.PtQGet(pools, pl.key, nil)), "cost_saved_usd", 0.0))
 		delta := float64(cur * reprice)
 		t := dbSvRouteR2(delta)
-		evPools = append(evPools, jsonKV{pl.key, jsonObj{
-			{"label", pl.label}, {"actual_usd", 0.0},
-			{"counterfactual_usd", t}, {"transformation_usd", t},
-			{"current_mix_usd", dbSvRouteR4(cur)},
+		evPools = append(evPools, pyx.JsonKV{K: pl.key, V: pyx.JsonObj{
+			{K: "label", V: pl.label}, {K: "actual_usd", V: 0.0},
+			{K: "counterfactual_usd", V: t}, {K: "transformation_usd", V: t},
+			{K: "current_mix_usd", V: dbSvRouteR4(cur)},
 		}})
-		evTerms = append(evTerms, pyFl(t))
+		evTerms = append(evTerms, pyx.Fl(t))
 	}
-	evAddback := pySumN(evTerms...).f
+	evAddback := pyx.SumN(evTerms...).F
 
 	// Verbosity steer: no measured credit (vs_measured = 0.0), so the add-back is
 	// max(0.0, 0.0 * ratio) = 0.0 whatever the output-rate ratio is.
@@ -848,7 +851,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	subActual, subCF := subWA, subWCF
 	subDelta := float64(subCF - subActual)
 	subWindowDelta := subDelta
-	premiumDeleg := dbSvRouteFloat(ptQGet(sub, "premium_delegation_usd", 0.0))
+	premiumDeleg := dbSvRouteFloat(pyx.PtQGet(sub, "premium_delegation_usd", 0.0))
 	if wp != nil {
 		// The session-weight pool supersedes every other transformation pool.
 		mainT, actualMonthly, cfMonthly = wp.transformation, wp.actual, wp.cf
@@ -856,9 +859,9 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 		shortA, shortCF, shortDelta = 0.0, 0.0, 0.0
 		compAddback, verbosityAddback, evAddback = 0.0, 0.0, 0.0
 		for i := range evPools {
-			p := evPools[i].v.(jsonObj)
+			p := evPools[i].V.(pyx.JsonObj)
 			p = jsonObjSet(p, "superseded_by", "session_weight")
-			evPools[i].v = jsonObjSet(p, "transformation_usd", 0.0)
+			evPools[i].V = jsonObjSet(p, "transformation_usd", 0.0)
 		}
 	}
 	combinedActual := float64(float64(actualMonthly+subActual) + shortA)
@@ -866,7 +869,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	net := float64(combinedCF - combinedActual)
 	provenance := dbSvRouteTransformation(c, baseline, wp)
 	beforeLabel, afterLabel := dbPricingMixLabel(before), dbPricingMixLabel(after)
-	tokens := pyTruncInt(float64(float64(tPool+bcw) + bout))
+	tokens := pyx.TruncInt(float64(float64(tPool+bcw) + bout))
 	beforeHit := 0.0
 	if den := float64(float64(bfi+bcw) + bcr); den > 0 {
 		beforeHit = bcr / den
@@ -875,70 +878,70 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	if den := float64(float64(F+CW) + CR); den > 0 {
 		afterHit = CR / den
 	}
-	opusR := pyRoundN(baselineOpus, 4).value()
-	afterOpusR := pyRoundN(afterOpus, 4).value()
+	opusR := pyx.RoundN(baselineOpus, 4).Value()
+	afterOpusR := pyx.RoundN(afterOpus, 4).Value()
 	// The per-session keys: the pool's arms when it drove the headline.
 	sessionsOut, beforeTok, afterTok := recentN, tokens, tokens
 	beforeCps, afterCps := oldCps, nowCps
 	var poolPayload any
 	if wp != nil {
 		sessionsOut = dbSvRouteTrunc(wp.nN)
-		beforeTok, afterTok = pyTruncInt(wp.beforeTPS), pyTruncInt(wp.nTPS)
+		beforeTok, afterTok = pyx.TruncInt(wp.beforeTPS), pyx.TruncInt(wp.nTPS)
 		beforeCps, afterCps = wp.beforeCPS, wp.nowCPS
 		poolPayload = wp.payload()
 	}
 	disclosures := dbSvRouteMethodDisclosures(wp, subWA, subWCF, subWindowDelta)
 
 	notHeadlined := dbSvRouteWith(zero,
-		jsonKV{"before_sessions", bn}, jsonKV{"after_sessions", recentN},
-		jsonKV{"actual_monthly_usd", dbSvRouteR2(combinedActual)},
-		jsonKV{"counterfactual_monthly_usd", dbSvRouteR2(combinedCF)},
-		jsonKV{"main_actual_monthly_usd", dbSvRouteR2(actualMonthly)},
-		jsonKV{"main_counterfactual_monthly_usd", dbSvRouteR2(cfMonthly)},
-		jsonKV{"main_transformation_usd", dbSvRouteR2(mainT)},
-		jsonKV{"subagent_transformation_usd", dbSvRouteR2(subDelta)},
-		jsonKV{"premium_delegation_cost_usd", dbSvRouteR2(premiumDeleg)},
-		jsonKV{"compression_transformation_usd", 0.0},
-		jsonKV{"compression_measured_usd", dbSvRouteR2(compMeasured)},
-		jsonKV{"compression_reprice_ratio", dbSvRouteR4(reprice)},
-		jsonKV{"compression_reprice_basis", repriceBasis},
-		jsonKV{"estimated_volume_transformation_usd", 0.0},
-		jsonKV{"estimated_volume_pools", evPools},
-		jsonKV{"verbosity_transformation_usd", 0.0},
-		jsonKV{"verbosity_measured_usd", dbSvRouteR2(0.0)},
-		jsonKV{"short_session_transformation_usd", dbSvRouteR2(shortDelta)},
-		jsonKV{"short_session_actual_usd", dbSvRouteR2(shortA)},
-		jsonKV{"short_session_counterfactual_usd", dbSvRouteR2(shortCF)},
-		jsonKV{"short_session_count", shortN},
-		jsonKV{"subagent_actual_usd", dbSvRouteR2(subActual)},
-		jsonKV{"subagent_counterfactual_usd", dbSvRouteR2(subCF)},
-		jsonKV{"subagent_sessions", subSessions},
-		jsonKV{"subagent_window_actual_usd", dbSvRouteR2(subWA)},
-		jsonKV{"subagent_window_counterfactual_usd", dbSvRouteR2(subWCF)},
-		jsonKV{"baseline_opus_share", opusR},
-		jsonKV{"before_opus", opusR},
-		jsonKV{"after_opus", afterOpusR},
-		jsonKV{"before_mix_label", beforeLabel},
-		jsonKV{"after_mix_label", afterLabel},
-		jsonKV{"sessions_per_month", sessionsOut},
-		jsonKV{"before_tokens", beforeTok},
-		jsonKV{"after_tokens", afterTok},
-		jsonKV{"baseline_source", baselineSource}, jsonKV{"baseline_provenance", provenance},
-		jsonKV{"before_cost_per_session", dbSvRouteR4(beforeCps)},
-		jsonKV{"after_cost_per_session", dbSvRouteR4(afterCps)},
-		jsonKV{"savings_per_session", dbSvRouteR4(float64(beforeCps - afterCps))},
-		jsonKV{"before_cache_hit", dbSvRouteR4(beforeHit)},
-		jsonKV{"after_cache_hit", dbSvRouteR4(afterHit)},
-		jsonKV{"before_opus_label", beforeLabel},
-		jsonKV{"session_weight_pool", poolPayload},
+		pyx.JsonKV{K: "before_sessions", V: bn}, pyx.JsonKV{K: "after_sessions", V: recentN},
+		pyx.JsonKV{K: "actual_monthly_usd", V: dbSvRouteR2(combinedActual)},
+		pyx.JsonKV{K: "counterfactual_monthly_usd", V: dbSvRouteR2(combinedCF)},
+		pyx.JsonKV{K: "main_actual_monthly_usd", V: dbSvRouteR2(actualMonthly)},
+		pyx.JsonKV{K: "main_counterfactual_monthly_usd", V: dbSvRouteR2(cfMonthly)},
+		pyx.JsonKV{K: "main_transformation_usd", V: dbSvRouteR2(mainT)},
+		pyx.JsonKV{K: "subagent_transformation_usd", V: dbSvRouteR2(subDelta)},
+		pyx.JsonKV{K: "premium_delegation_cost_usd", V: dbSvRouteR2(premiumDeleg)},
+		pyx.JsonKV{K: "compression_transformation_usd", V: 0.0},
+		pyx.JsonKV{K: "compression_measured_usd", V: dbSvRouteR2(compMeasured)},
+		pyx.JsonKV{K: "compression_reprice_ratio", V: dbSvRouteR4(reprice)},
+		pyx.JsonKV{K: "compression_reprice_basis", V: repriceBasis},
+		pyx.JsonKV{K: "estimated_volume_transformation_usd", V: 0.0},
+		pyx.JsonKV{K: "estimated_volume_pools", V: evPools},
+		pyx.JsonKV{K: "verbosity_transformation_usd", V: 0.0},
+		pyx.JsonKV{K: "verbosity_measured_usd", V: dbSvRouteR2(0.0)},
+		pyx.JsonKV{K: "short_session_transformation_usd", V: dbSvRouteR2(shortDelta)},
+		pyx.JsonKV{K: "short_session_actual_usd", V: dbSvRouteR2(shortA)},
+		pyx.JsonKV{K: "short_session_counterfactual_usd", V: dbSvRouteR2(shortCF)},
+		pyx.JsonKV{K: "short_session_count", V: shortN},
+		pyx.JsonKV{K: "subagent_actual_usd", V: dbSvRouteR2(subActual)},
+		pyx.JsonKV{K: "subagent_counterfactual_usd", V: dbSvRouteR2(subCF)},
+		pyx.JsonKV{K: "subagent_sessions", V: subSessions},
+		pyx.JsonKV{K: "subagent_window_actual_usd", V: dbSvRouteR2(subWA)},
+		pyx.JsonKV{K: "subagent_window_counterfactual_usd", V: dbSvRouteR2(subWCF)},
+		pyx.JsonKV{K: "baseline_opus_share", V: opusR},
+		pyx.JsonKV{K: "before_opus", V: opusR},
+		pyx.JsonKV{K: "after_opus", V: afterOpusR},
+		pyx.JsonKV{K: "before_mix_label", V: beforeLabel},
+		pyx.JsonKV{K: "after_mix_label", V: afterLabel},
+		pyx.JsonKV{K: "sessions_per_month", V: sessionsOut},
+		pyx.JsonKV{K: "before_tokens", V: beforeTok},
+		pyx.JsonKV{K: "after_tokens", V: afterTok},
+		pyx.JsonKV{K: "baseline_source", V: baselineSource}, pyx.JsonKV{K: "baseline_provenance", V: provenance},
+		pyx.JsonKV{K: "before_cost_per_session", V: dbSvRouteR4(beforeCps)},
+		pyx.JsonKV{K: "after_cost_per_session", V: dbSvRouteR4(afterCps)},
+		pyx.JsonKV{K: "savings_per_session", V: dbSvRouteR4(float64(beforeCps - afterCps))},
+		pyx.JsonKV{K: "before_cache_hit", V: dbSvRouteR4(beforeHit)},
+		pyx.JsonKV{K: "after_cache_hit", V: dbSvRouteR4(afterHit)},
+		pyx.JsonKV{K: "before_opus_label", V: beforeLabel},
+		pyx.JsonKV{K: "session_weight_pool", V: poolPayload},
 	)
 	for _, kv := range disclosures {
-		notHeadlined = jsonObjSet(notHeadlined, kv.k, kv.v)
+		notHeadlined = jsonObjSet(notHeadlined, kv.K, kv.V)
 	}
 	if wp != nil && wp.flat(combinedCF) {
 		return dbSvRouteWith(notHeadlined,
-			jsonKV{"transformation_state", "flat"},
-			jsonKV{"reason", "flat"})
+			pyx.JsonKV{K: "transformation_state", V: "flat"},
+			pyx.JsonKV{K: "reason", V: "flat"})
 	}
 	// No direction (saving or regression) without two covered units of work that
 	// agree. Decided before net_negative, so units pointing in opposite directions
@@ -946,14 +949,14 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 	// without a covered second unit, nothing was compared.
 	if state := dbSvRouteVerdictState(wp); state != "" {
 		return dbSvRouteWith(notHeadlined,
-			jsonKV{"transformation_state", state},
-			jsonKV{"reason", state})
+			pyx.JsonKV{K: "transformation_state", V: state},
+			pyx.JsonKV{K: "reason", V: state})
 	}
 	if net < 0.01 {
 		return dbSvRouteWith(notHeadlined,
-			jsonKV{"net_shortfall_usd", dbSvRouteR2(net)},
-			jsonKV{"transformation_state", "net_negative"},
-			jsonKV{"reason", "net_negative"})
+			pyx.JsonKV{K: "net_shortfall_usd", V: dbSvRouteR2(net)},
+			pyx.JsonKV{K: "transformation_state", V: "net_negative"},
+			pyx.JsonKV{K: "reason", V: "net_negative"})
 	}
 
 	transformation := net
@@ -989,12 +992,12 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 		lever{"verbosity_steer", "Lean output nudges (less output, estimated)", "Verbosity nudges (less output, estimated)", verbosityAddback})
 	if wp == nil {
 		for i, pl := range dbSvRoutePoolLabels {
-			levers = append(levers, lever{pl.key, pl.label, pl.label, evTerms[i].f})
+			levers = append(levers, lever{pl.key, pl.label, pl.label, evTerms[i].F})
 		}
 	}
 	type entry struct {
 		abs float64
-		obj jsonObj
+		obj pyx.JsonObj
 	}
 	entries := make([]entry, len(levers))
 	for i, l := range levers {
@@ -1003,8 +1006,8 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 			label = l.pos
 		}
 		r := dbSvRouteR2(l.d)
-		entries[i] = entry{math.Abs(r), jsonObj{{"key", l.key}, {"waterfall_index", int64(i)},
-			{"label", label}, {"monthly_usd", r}}}
+		entries[i] = entry{math.Abs(r), pyx.JsonObj{{K: "key", V: l.key}, {K: "waterfall_index", V: int64(i)},
+			{K: "label", V: label}, {K: "monthly_usd", V: r}}}
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].abs > entries[j].abs })
 	breakdown := make([]any, len(entries))
@@ -1012,8 +1015,8 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 		breakdown[i] = e.obj
 	}
 	about := ""
-	if wp == nil && pyGT(baselineOpus, pyI(0)) {
-		about = "about " + strconv.FormatInt(pyRound0(pyMulN(pyI(100), baselineOpus)), 10) + "% Opus, "
+	if wp == nil && pyx.GT(baselineOpus, pyx.I(0)) {
+		about = "about " + strconv.FormatInt(pyx.Round0(pyx.MulN(pyx.I(100), baselineOpus)), 10) + "% Opus, "
 	}
 	caveat := "Counterfactual attribution: your FROZEN typical pre-TO session is priced two " +
 		"ways -- the way you work now, and the way you worked before Token Optimizer " +
@@ -1057,70 +1060,70 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing jsonObj) 
 			pct = transformation / combinedCF
 		}
 	}
-	out := jsonObj{
-		{"before_cost_per_session", dbSvRouteR4(beforeCps)},
-		{"after_cost_per_session", dbSvRouteR4(afterCps)},
-		{"savings_per_session", dbSvRouteR4(float64(beforeCps - afterCps))},
-		{"before_cache_hit", dbSvRouteR4(beforeHit)},
-		{"after_cache_hit", dbSvRouteR4(afterHit)},
-		{"sessions_per_month", sessionsOut},
-		{"monthly_savings_usd", dbSvRouteR2(transformation)},
-		{"uncapped_monthly_savings_usd", dbSvRouteR2(uncapped)},
-		{"savings_capped", capped},
-		{"savings_cap_note", capNote},
-		{"main_transformation_usd", dbSvRouteR2(mainT)},
-		{"subagent_transformation_usd", dbSvRouteR2(subDelta)},
-		{"premium_delegation_cost_usd", dbSvRouteR2(premiumDeleg)},
-		{"compression_transformation_usd", dbSvRouteR2(compAddback)},
-		{"compression_measured_usd", dbSvRouteR2(compMeasured)},
-		{"compression_reprice_ratio", dbSvRouteR4(reprice)},
-		{"compression_reprice_basis", repriceBasis},
-		{"estimated_volume_transformation_usd", dbSvRouteR2(evAddback)},
-		{"estimated_volume_pools", evPools},
-		{"verbosity_transformation_usd", dbSvRouteR2(verbosityAddback)},
-		{"verbosity_measured_usd", dbSvRouteR2(0.0)},
-		{"short_session_transformation_usd", dbSvRouteR2(shortDelta)},
-		{"short_session_actual_usd", dbSvRouteR2(shortA)},
-		{"short_session_counterfactual_usd", dbSvRouteR2(shortCF)},
-		{"short_session_count", shortN},
-		{"counterfactual_monthly_usd", dbSvRouteR2(combinedCF)},
-		{"actual_monthly_usd", dbSvRouteR2(combinedActual)},
-		{"main_counterfactual_monthly_usd", dbSvRouteR2(cfMonthly)},
-		{"main_actual_monthly_usd", dbSvRouteR2(actualMonthly)},
-		{"subagent_counterfactual_usd", dbSvRouteR2(subCF)},
-		{"subagent_actual_usd", dbSvRouteR2(subActual)},
-		{"subagent_sessions", subSessions},
-		{"subagent_window_actual_usd", dbSvRouteR2(subWA)},
-		{"subagent_window_counterfactual_usd", dbSvRouteR2(subWCF)},
-		{"subagent_by_model", ptQGet(sub, "by_model", jsonObj{})},
-		{"transformation_pct", dbSvRouteR4(pct)},
-		{"transformation_state", "ok"},
-		{"reason", nil},
-		{"session_weight_pool", poolPayload},
+	out := pyx.JsonObj{
+		{K: "before_cost_per_session", V: dbSvRouteR4(beforeCps)},
+		{K: "after_cost_per_session", V: dbSvRouteR4(afterCps)},
+		{K: "savings_per_session", V: dbSvRouteR4(float64(beforeCps - afterCps))},
+		{K: "before_cache_hit", V: dbSvRouteR4(beforeHit)},
+		{K: "after_cache_hit", V: dbSvRouteR4(afterHit)},
+		{K: "sessions_per_month", V: sessionsOut},
+		{K: "monthly_savings_usd", V: dbSvRouteR2(transformation)},
+		{K: "uncapped_monthly_savings_usd", V: dbSvRouteR2(uncapped)},
+		{K: "savings_capped", V: capped},
+		{K: "savings_cap_note", V: capNote},
+		{K: "main_transformation_usd", V: dbSvRouteR2(mainT)},
+		{K: "subagent_transformation_usd", V: dbSvRouteR2(subDelta)},
+		{K: "premium_delegation_cost_usd", V: dbSvRouteR2(premiumDeleg)},
+		{K: "compression_transformation_usd", V: dbSvRouteR2(compAddback)},
+		{K: "compression_measured_usd", V: dbSvRouteR2(compMeasured)},
+		{K: "compression_reprice_ratio", V: dbSvRouteR4(reprice)},
+		{K: "compression_reprice_basis", V: repriceBasis},
+		{K: "estimated_volume_transformation_usd", V: dbSvRouteR2(evAddback)},
+		{K: "estimated_volume_pools", V: evPools},
+		{K: "verbosity_transformation_usd", V: dbSvRouteR2(verbosityAddback)},
+		{K: "verbosity_measured_usd", V: dbSvRouteR2(0.0)},
+		{K: "short_session_transformation_usd", V: dbSvRouteR2(shortDelta)},
+		{K: "short_session_actual_usd", V: dbSvRouteR2(shortA)},
+		{K: "short_session_counterfactual_usd", V: dbSvRouteR2(shortCF)},
+		{K: "short_session_count", V: shortN},
+		{K: "counterfactual_monthly_usd", V: dbSvRouteR2(combinedCF)},
+		{K: "actual_monthly_usd", V: dbSvRouteR2(combinedActual)},
+		{K: "main_counterfactual_monthly_usd", V: dbSvRouteR2(cfMonthly)},
+		{K: "main_actual_monthly_usd", V: dbSvRouteR2(actualMonthly)},
+		{K: "subagent_counterfactual_usd", V: dbSvRouteR2(subCF)},
+		{K: "subagent_actual_usd", V: dbSvRouteR2(subActual)},
+		{K: "subagent_sessions", V: subSessions},
+		{K: "subagent_window_actual_usd", V: dbSvRouteR2(subWA)},
+		{K: "subagent_window_counterfactual_usd", V: dbSvRouteR2(subWCF)},
+		{K: "subagent_by_model", V: pyx.PtQGet(sub, "by_model", pyx.JsonObj{})},
+		{K: "transformation_pct", V: dbSvRouteR4(pct)},
+		{K: "transformation_state", V: "ok"},
+		{K: "reason", V: nil},
+		{K: "session_weight_pool", V: poolPayload},
 	}
 	out = append(out, disclosures...)
-	return append(out, jsonObj{
-		{"capacity_neutral_monthly_usd", nil},
-		{"baseline_opus_share", opusR},
-		{"before_opus", opusR},
-		{"after_opus", afterOpusR},
-		{"before_mix_label", beforeLabel},
-		{"after_mix_label", afterLabel},
-		{"before_tokens", beforeTok},
-		{"after_tokens", afterTok},
-		{"before_sessions", beforeSessions},
-		{"after_sessions", afterSessions},
-		{"baseline_source", baselineSource}, {"baseline_provenance", provenance},
-		{"breakdown", breakdown},
-		{"breakdown_caveat", caveat},
-		{"evidence", "estimated"},
+	return append(out, pyx.JsonObj{
+		{K: "capacity_neutral_monthly_usd", V: nil},
+		{K: "baseline_opus_share", V: opusR},
+		{K: "before_opus", V: opusR},
+		{K: "after_opus", V: afterOpusR},
+		{K: "before_mix_label", V: beforeLabel},
+		{K: "after_mix_label", V: afterLabel},
+		{K: "before_tokens", V: beforeTok},
+		{K: "after_tokens", V: afterTok},
+		{K: "before_sessions", V: beforeSessions},
+		{K: "after_sessions", V: afterSessions},
+		{K: "baseline_source", V: baselineSource}, {K: "baseline_provenance", V: provenance},
+		{K: "breakdown", V: breakdown},
+		{K: "breakdown_caveat", V: caveat},
+		{K: "evidence", V: "estimated"},
 	}...)
 }
 
 // dbSvRouteMoney is f"{x:,.2f}".
 func dbSvRouteMoney(f float64) string {
 	if !dbSvRouteFinite(f) {
-		ptQFail("db_sv_route_money_non_finite")
+		pyx.PtQFail("db_sv_route_money_non_finite")
 	}
 	s := strconv.FormatFloat(f, 'f', 2, 64)
 	sign := ""

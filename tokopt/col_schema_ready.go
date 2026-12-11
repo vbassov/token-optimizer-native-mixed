@@ -2,26 +2,29 @@ package main
 
 // col_schema_ready.go: _init_trends_db for the other hooks (ups_quality,
 // pt_quality_messages, pc_post, ss_quality, ss_compact_restore, ups_resume_*,
-// pt_quality_trends), which call ptQEnv.trendsReady() where Python calls it.
+// pt_quality_trends), which call platform.Env.trendsReady() where Python calls it.
 
 import (
 	"errors"
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // trendsReady leaves trends.db as _init_trends_db() would: nothing to do on a
 // current database, a native create/migrate otherwise. False (the caller hands
 // off) only when the native init cannot complete.
-func trendsReady(e *ptQEnv) bool {
+func trendsReady(e *platform.Env) bool {
 	ready, _ := trendsInit(e)
 	return ready
 }
 
 // trendsRaise is the exception _init_trends_db raises in Python too when the
 // native init could not complete. trendsUnsure: the port cannot tell (a value
-// jsonLoads is unsure of, a computeSession fall-back, a path it cannot
+// pyx.JsonLoads is unsure of, a computeSession fall-back, a path it cannot
 // resolve, a bug), so the caller hands off.
 type trendsRaise uint8
 
@@ -35,14 +38,14 @@ const (
 )
 
 // trendsInit is trendsReady with the reason of a failure.
-func trendsInit(e *ptQEnv) (bool, trendsRaise) {
+func trendsInit(e *platform.Env) (bool, trendsRaise) {
 	ready, raised, _ := trendsInitClass(e)
 	return ready, raised
 }
 
 // trendsInitClass also gives type(exc).__name__ of the exception ("" when
 // the exact class is not known, e.g. which OSError subclass).
-func trendsInitClass(e *ptQEnv) (bool, trendsRaise, string) {
+func trendsInitClass(e *platform.Env) (bool, trendsRaise, string) {
 	if trendsCurrent(e) {
 		return true, 0, ""
 	}
@@ -52,13 +55,13 @@ func trendsInitClass(e *ptQEnv) (bool, trendsRaise, string) {
 // trendsReadyClass is trendsReadyOr for a caller whose except branch uses
 // type(exc).__name__: ready, or the class name of what Python raises. Hands
 // off when the failure is unsure, not caught, or of an unknown class.
-func trendsReadyClass(e *ptQEnv, why string, catches trendsRaise) (bool, string) {
+func trendsReadyClass(e *platform.Env, why string, catches trendsRaise) (bool, string) {
 	ready, raised, class := trendsInitClass(e)
 	if ready {
 		return true, ""
 	}
 	if raised == trendsUnsure || raised&catches == 0 || class == "" {
-		ptQFail(why)
+		pyx.PtQFail(why)
 	}
 	return false, class
 }
@@ -67,13 +70,13 @@ func trendsReadyClass(e *ptQEnv, why string, catches trendsRaise) (bool, string)
 // try/except: true when the database is ready; false when Python's
 // _init_trends_db raises an exception of a class in catches (the caller's
 // except branch runs). Any other failure hands off with why.
-func trendsReadyOr(e *ptQEnv, why string, catches trendsRaise) bool {
+func trendsReadyOr(e *platform.Env, why string, catches trendsRaise) bool {
 	ready, raised := trendsInit(e)
 	if ready {
 		return true
 	}
 	if raised == trendsUnsure || raised&catches == 0 {
-		ptQFail(why)
+		pyx.PtQFail(why)
 	}
 	return false
 }
@@ -95,29 +98,29 @@ var colSchUncaught = map[string]struct {
 // colSchRaised classifies a database error: a sqlite3.Error subclass, or
 // unsure (MemoryError, or an error the wrapper did not classify).
 func colSchRaised(err error) (trendsRaise, string) {
-	var pe *sqlError
-	if errors.As(err, &pe) && pe.class != "MemoryError" {
-		return trendsSQLite, pe.class
+	var pe *platform.SqlError
+	if errors.As(err, &pe) && pe.Class != "MemoryError" {
+		return trendsSQLite, pe.Class
 	}
 	return trendsUnsure, ""
 }
 
 // colEnsureTrendsInit runs trends._init_trends_db() natively for a hook and
 // reports the kind and class name of the failure.
-func colEnsureTrendsInit(q *ptQEnv) (ready bool, raised trendsRaise, class string) {
-	if q == nil || q.trendsDB == nil {
+func colEnsureTrendsInit(q *platform.Env) (ready bool, raised trendsRaise, class string) {
+	if q == nil || q.TrendsDB == nil {
 		return false, trendsUnsure, ""
 	}
-	path, ok := q.trendsDB()
+	path, ok := q.TrendsDB()
 	if !ok || path == "" {
 		return false, trendsUnsure, ""
 	}
-	home, ok := userHome()
+	home, ok := platform.UserHome()
 	if !ok {
 		return false, trendsUnsure, ""
 	}
 	e := &colEnv{
-		ptQEnv:     q,
+		Env:        q,
 		Home:       home,
 		SnapDir:    filepath.Dir(path),
 		TrendsPath: path,
@@ -140,12 +143,12 @@ func colEnsureTrendsInit(q *ptQEnv) (ready bool, raised trendsRaise, class strin
 			}
 		}
 		if e.DB != nil {
-			e.DB.close()
+			e.DB.Close()
 			e.DB = nil
 		}
 	}()
 	db := colInitTrendsDB(e)
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		raised, class = colSchRaised(err)
 		return false, raised, class
 	}

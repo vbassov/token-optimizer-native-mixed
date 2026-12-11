@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // prrResolveMissing is Path(raw).resolve() (non-strict) for a path whose tail does
@@ -28,7 +30,7 @@ func prrResolveMissing(raw string) (string, bool) {
 	cur := raw
 	for {
 		if _, err := os.Lstat(cur); err == nil {
-			real, ok := resolveExisting(cur)
+			real, ok := platform.ResolveExisting(cur)
 			if !ok {
 				return "", false
 			}
@@ -103,13 +105,13 @@ func prrPlanGone(job *prrJob, view *prrView, mode, language string, saveCtx bool
 
 // prrDeleteEntry is SessionStore.delete_file_entry; false when the DELETE or the
 // commit failed (Python lets that exception end the call before the decision line).
-func prrDeleteEntry(db *sqlDB, path string) bool {
-	if _, err := db.exec("DELETE FROM file_reads WHERE file_path = ?", path); err != nil {
-		_ = db.rollback()
+func prrDeleteEntry(db *platform.SqlDB, path string) bool {
+	if _, err := db.Exec("DELETE FROM file_reads WHERE file_path = ?", path); err != nil {
+		_ = db.Rollback()
 		return false
 	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
+	if err := db.Commit(); err != nil {
+		_ = db.Rollback()
 		return false
 	}
 	return true

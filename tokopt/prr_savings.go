@@ -17,23 +17,26 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// prrTry runs f and reports false when it gave up through ptQFail.
+// prrTry runs f and reports false when it gave up through pyx.PtQFail.
 func prrTry[T any](f func() T) (T, bool) {
-	v, err := skipValue(f)
+	v, err := platform.SkipValue(f)
 	return v, err == nil
 }
 
 // prrSessionModel is pricing._resolve_session_model(session_id) for its first
 // two tiers.
 func prrSessionModel(sessionID string) (string, bool) {
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
 		return "", false
 	}
 	if sessionID != "" {
-		sid := ptSanitizeSessionID(sessionID)
+		sid := pyx.PtSanitizeSessionID(sessionID)
 		matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", sid+".jsonl"))
 		sort.Slice(matches, func(i, j int) bool {
 			a, b := strings.ToLower(matches[i]), strings.ToLower(matches[j])
@@ -78,76 +81,76 @@ func prrTrendsModel() (string, bool) {
 	return prrTry(func() string {
 		e, live := ptQualityEnvLive(time.Now())
 		if !live {
-			ptQFail("trends model: no quality environment")
+			pyx.PtQFail("trends model: no quality environment")
 		}
-		path, ok := e.trendsDB()
+		path, ok := e.TrendsDB()
 		if !ok {
-			ptQFail("trends model: snapshot dir")
+			pyx.PtQFail("trends model: snapshot dir")
 		}
 		// _init_trends_db also creates a missing database, before the row is written.
 		// except (sqlite3.Error, json.JSONDecodeError, OSError): pass
 		if !trendsReadyOr(e, "trends model: _init_trends_db", trendsSQLite|trendsOSError) {
 			return "sonnet"
 		}
-		db, ok := sqlConnectRO(path, 5*time.Second)
+		db, ok := platform.SqlConnectRO(path, 5*time.Second)
 		if !ok {
-			ptQFail("trends model: trends.db unreadable")
+			pyx.PtQFail("trends model: trends.db unreadable")
 		}
-		defer db.close()
+		defer db.Close()
 		if colEnsureActivityView(db) != nil {
 			return "sonnet" // sqlite3.Error: caught
 		}
-		row, err := db.queryRow("SELECT model_usage_json FROM session_activity " +
+		row, err := db.QueryRow("SELECT model_usage_json FROM session_activity " +
 			"WHERE model_usage_json IS NOT NULL AND model_usage_json != '' ORDER BY date DESC LIMIT 1")
-		if err != nil || row == nil || !ptQTruthy(row[0]) {
+		if err != nil || row == nil || !pyx.PtQTruthy(row[0]) {
 			return "sonnet"
 		}
 		text, isStr := row[0].(string)
 		if !isStr {
-			ptQFail("trends model: model_usage_json that is not text")
+			pyx.PtQFail("trends model: model_usage_json that is not text")
 		}
-		v, err := jsonLoads(text)
-		if err == errPyJSONUnsure {
-			ptQFail("trends model: JSON this port cannot judge")
+		v, err := pyx.JsonLoads(text)
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("trends model: JSON this port cannot judge")
 		}
-		mu, isObj := v.(jsonObj)
+		mu, isObj := v.(pyx.JsonObj)
 		if err != nil || !isObj {
 			return "sonnet"
 		}
 		var keys []string
 		counts := map[string]int64{}
 		for _, kv := range mu {
-			nk := ptQNormalizeModelName(kv.k)
+			nk := ptQNormalizeModelName(kv.K)
 			if nk == "" {
-				nk = kv.k
+				nk = kv.K
 			}
 			var n int64
-			switch x := kv.v.(type) {
+			switch x := kv.V.(type) {
 			case bool:
 				if x {
 					n = 1
 				}
 			case json.Number:
-				if pyNumberIsInt(x) {
-					iv, ok := pyParseIntStr(string(x))
+				if pyx.NumberIsInt(x) {
+					iv, ok := platform.PyParseIntStr(string(x))
 					if !ok {
-						ptQFail("trends model: count outside int64")
+						pyx.PtQFail("trends model: count outside int64")
 					}
 					n = iv
 				} else {
-					f := pyFloatOf(x)
+					f := pyx.FloatOf(x)
 					if math.IsNaN(f) || math.IsInf(f, 0) {
 						continue // int() raises ValueError / OverflowError
 					}
 					if math.Abs(f) >= 1<<62 {
-						ptQFail("trends model: count outside int64")
+						pyx.PtQFail("trends model: count outside int64")
 					}
 					n = int64(f)
 				}
 			case string:
-				iv, valid, sure := pyIntStr(x)
+				iv, valid, sure := pyx.IntStr(x)
 				if !sure {
-					ptQFail("trends model: int() of an unusual str")
+					pyx.PtQFail("trends model: int() of an unusual str")
 				}
 				if !valid {
 					continue
@@ -175,7 +178,7 @@ func prrTrendsModel() (string, bool) {
 	})
 }
 
-var prrPriceKeyRe = lazyRe(`^[a-z0-9][a-z0-9._-]{0,63}$`)
+var prrPriceKeyRe = pyx.LazyRe(`^[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // prrCostPerMtok is savings._estimate_compression_cost_per_mtok(model) for a
 // family name, under the anthropic tier priced from the bundled prices file.
@@ -188,17 +191,17 @@ func prrCostPerMtok(model string) (float64, bool) {
 	default:
 		return 0, false
 	}
-	if stripSpace(os.Getenv("TOKEN_OPTIMIZER_PRICES_FILE")) != "" || os.Getenv("TOKEN_OPTIMIZER_PRICING_AS_OF") != "" ||
-		stripSpace(os.Getenv("TOKEN_OPTIMIZER_BUNDLED_PRICES")) == "0" {
+	if pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_PRICES_FILE")) != "" || os.Getenv("TOKEN_OPTIMIZER_PRICING_AS_OF") != "" ||
+		pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_BUNDLED_PRICES")) == "0" {
 		return 0, false
 	}
 	// A configured pricing tier (config.json of the user or the plugin data).
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
 		return 0, false
 	}
 	paths := []string{filepath.Join(home, "token-optimizer", "config.json")}
-	pd, ok := ptPluginDataDir()
+	pd, ok := platform.PtPluginDataDir()
 	if !ok {
 		return 0, false
 	}
@@ -217,15 +220,15 @@ func prrCostPerMtok(model string) (float64, bool) {
 			return 0, false
 		}
 	}
-	if ptPluginRoot == "" {
+	if platform.PtPluginRoot == "" {
 		return 0, false
 	}
-	pricesPath := filepath.Join(ptPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
+	pricesPath := filepath.Join(platform.PtPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
 	st, err := os.Stat(pricesPath)
 	if err != nil || st.Size() > 2*1024*1024 {
 		return 0, false
 	}
-	doc, ok := loadJSONObject(pricesPath, 2*1024*1024)
+	doc, ok := platform.LoadJSONObject(pricesPath, 2*1024*1024)
 	if !ok {
 		return 0, false
 	}
@@ -251,7 +254,7 @@ func prrCostPerMtok(model string) (float64, bool) {
 		if !isNum {
 			return 0, false // a dropped card: Python falls back to its built-in table
 		}
-		f := pyFloatOf(n)
+		f := pyx.FloatOf(n)
 		if math.IsNaN(f) || math.IsInf(f, 0) || f < 0 || f > 1000 {
 			return 0, false
 		}
@@ -261,7 +264,7 @@ func prrCostPerMtok(model string) (float64, bool) {
 	if _, hasOut := vals["output"]; !hasIn || !hasOut {
 		return 0, false
 	}
-	rate := pyRoundN(pyFl(in*1.0), 6).value()
+	rate := pyx.RoundN(pyx.Fl(in*1.0), 6).Value()
 	f, isF := rate.(float64)
 	if !isF {
 		return 0, false
@@ -296,7 +299,7 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 		rate, ok = prrTry(func() float64 {
 			e, live := ptQualityEnvLive(time.Now())
 			if !live {
-				ptQFail("price: no quality environment")
+				pyx.PtQFail("price: no quality environment")
 			}
 			tier := pricingTier(e)
 			key := upsClaudePriceKey(model, ptQEnvUpsPriceTables(e, tier).models)
@@ -314,7 +317,7 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 	case sessionID == "" || sessionID == "unknown" || sessionID == "test-123" || sessionID == "perf_test" || sessionID == "regtest" || sessionID == "demo":
 	case ptIsUUID(sessionID):
 		s.uuid = sessionID
-	case runeLen(sessionID) <= 20 && !strings.Contains(sessionID, "-"):
+	case pyx.RuneLen(sessionID) <= 20 && !strings.Contains(sessionID, "-"):
 		s.unjoinable = 1
 	}
 	return s, true
@@ -335,15 +338,15 @@ func write(s *prrSavings, snap string) bool {
 		return false
 	}
 	row := ptSavingsRow(s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable,
-		ptRunOrigin())
-	db, err := sqlConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
+		platform.PtRunOrigin())
+	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
 	if err != nil {
 		return trendsSpoolOnBusy(snap, err, row)
 	}
-	defer db.close()
+	defer db.Close()
 	if err := trendsWriteRows(db, row); err != nil {
 		return trendsSpoolOnBusy(snap, err, row)
 	}
-	got, err := db.queryRow("SELECT 1 FROM savings_events WHERE rowid = last_insert_rowid()")
+	got, err := db.QueryRow("SELECT 1 FROM savings_events WHERE rowid = last_insert_rowid()")
 	return err == nil && got != nil
 }

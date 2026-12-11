@@ -1,4 +1,4 @@
-package main
+package pyx
 
 // json_surrogate.go: lone surrogate escapes in transcript JSON.
 //
@@ -22,18 +22,18 @@ import (
 )
 
 const (
-	surMaskLo = 0xF0000
-	surMaskHi = 0xF07FF
+	SurMaskLo = 0xF0000
+	SurMaskHi = 0xF07FF
 )
 
-// surHex4 reads 4 hex digits of b at i.
-func surHex4[T ~string | ~[]byte](b T, i int) (rune, bool) {
+// SurHex4 reads 4 hex digits of b at i.
+func SurHex4[T ~string | ~[]byte](b T, i int) (rune, bool) {
 	if i+4 > len(b) {
 		return 0, false
 	}
 	var v rune
 	for k := 0; k < 4; k++ {
-		h := hexVal(rune(b[i+k]))
+		h := HexVal(rune(b[i+k]))
 		if h < 0 {
 			return 0, false
 		}
@@ -75,9 +75,9 @@ func hasSurMaskValue(v any) bool {
 	switch x := v.(type) {
 	case string:
 		return hasSurMask(x)
-	case jsonObj:
+	case JsonObj:
 		for _, kv := range x {
-			if hasSurMask(kv.k) || hasSurMaskValue(kv.v) {
+			if hasSurMask(kv.K) || hasSurMaskValue(kv.V) {
 				return true
 			}
 		}
@@ -100,7 +100,7 @@ func hasEscapedSurMask(b []byte) bool {
 		if i < 0 {
 			return false
 		}
-		if escapedSurMaskAt(b, i) {
+		if EscapedSurMaskAt(b, i) {
 			return true
 		}
 		b = b[i+2:]
@@ -113,19 +113,19 @@ func hasEscapedSurMaskStr(s string) bool {
 		if i < 0 {
 			return false
 		}
-		if escapedSurMaskAt(s, i) {
+		if EscapedSurMaskAt(s, i) {
 			return true
 		}
 		s = s[i+2:]
 	}
 }
 
-func escapedSurMaskAt[T ~string | ~[]byte](b T, i int) bool {
-	hi, ok := surHex4(b, i+2)
+func EscapedSurMaskAt[T ~string | ~[]byte](b T, i int) bool {
+	hi, ok := SurHex4(b, i+2)
 	if !ok || (hi != 0xDB80 && hi != 0xDB81) || i+12 > len(b) || b[i+6] != '\\' || b[i+7] != 'u' {
 		return false
 	}
-	lo, ok := surHex4(b, i+8)
+	lo, ok := SurHex4(b, i+8)
 	return ok && lo >= 0xDC00 && lo <= 0xDFFF
 }
 
@@ -150,21 +150,21 @@ func maskLoneSurrogates(b []byte) ([]byte, bool) {
 			i += 2
 			continue
 		}
-		u, ok := surHex4(b, i+2)
+		u, ok := SurHex4(b, i+2)
 		if !ok {
 			out = append(out, c, b[i+1])
 			i += 2
 			continue
 		}
 		if u >= 0xD800 && u <= 0xDBFF && i+12 <= len(b) && b[i+6] == '\\' && b[i+7] == 'u' {
-			if lo, ok := surHex4(b, i+8); ok && lo >= 0xDC00 && lo <= 0xDFFF {
+			if lo, ok := SurHex4(b, i+8); ok && lo >= 0xDC00 && lo <= 0xDFFF {
 				out = append(out, b[i:i+12]...)
 				i += 12
 				continue
 			}
 		}
 		if u >= 0xD800 && u <= 0xDFFF {
-			out = utf8.AppendRune(out, surMaskLo+u-0xD800)
+			out = utf8.AppendRune(out, SurMaskLo+u-0xD800)
 		} else {
 			out = append(out, b[i:i+6]...)
 		}
@@ -173,18 +173,18 @@ func maskLoneSurrogates(b []byte) ([]byte, bool) {
 	return out, true
 }
 
-// unmaskJSON writes each stand-in of a JSON text back as the lone surrogate
+// UnmaskJSON writes each stand-in of a JSON text back as the lone surrogate
 // escape it came from (json.loads then reads the surrogate again).
-func unmaskJSON(b []byte) []byte {
+func UnmaskJSON(b []byte) []byte {
 	if !hasSurMaskBytes(b) {
 		return b
 	}
 	out := make([]byte, 0, len(b)+16)
 	for i := 0; i < len(b); {
 		r, size := utf8.DecodeRune(b[i:])
-		if r >= surMaskLo && r <= surMaskHi {
-			u := 0xD800 + r - surMaskLo
-			out = append(out, '\\', 'u', hexDigits[u>>12&0xF], hexDigits[u>>8&0xF], hexDigits[u>>4&0xF], hexDigits[u&0xF])
+		if r >= SurMaskLo && r <= SurMaskHi {
+			u := 0xD800 + r - SurMaskLo
+			out = append(out, '\\', 'u', HexDigits[u>>12&0xF], HexDigits[u>>8&0xF], HexDigits[u>>4&0xF], HexDigits[u&0xF])
 		} else {
 			out = append(out, b[i:i+size]...)
 		}
@@ -193,15 +193,15 @@ func unmaskJSON(b []byte) []byte {
 	return out
 }
 
-// surMaskReplace is s with each stand-in replaced by repl: what
+// SurMaskReplace is s with each stand-in replaced by repl: what
 // s.encode("utf-8", "replace") ("?") gives for a lone surrogate.
-func surMaskReplace(s, repl string) string {
+func SurMaskReplace(s, repl string) string {
 	if !hasSurMask(s) {
 		return s
 	}
 	var b strings.Builder
 	for _, r := range s {
-		if r >= surMaskLo && r <= surMaskHi {
+		if r >= SurMaskLo && r <= SurMaskHi {
 			b.WriteString(repl)
 		} else {
 			b.WriteRune(r)
@@ -210,11 +210,11 @@ func surMaskReplace(s, repl string) string {
 	return b.String()
 }
 
-// surMasker masks the lines of one file. masked: a line was masked, so every
+// SurMasker masks the lines of one file. masked: a line was masked, so every
 // stand-in its values hold came from a lone surrogate.
-type surMasker struct{ masked, raw bool }
+type SurMasker struct{ Masked, raw bool }
 
-func (m *surMasker) noteRaw(b []byte) {
+func (m *SurMasker) noteRaw(b []byte) {
 	if !m.raw && (hasSurMaskBytes(b) || hasEscapedSurMask(b)) {
 		m.raw = true
 	}
@@ -222,47 +222,47 @@ func (m *surMasker) noteRaw(b []byte) {
 
 // line returns the JSON line to parse: b, or b with its lone surrogate
 // escapes masked. ok=false: stand-ins would be ambiguous in this file.
-func (m *surMasker) line(b []byte) ([]byte, bool) {
+func (m *SurMasker) Line(b []byte) ([]byte, bool) {
 	m.noteRaw(b)
 	if hasLoneSurrogateEscape(b) {
 		mb, ok := maskLoneSurrogates(b)
 		if !ok {
 			return nil, false
 		}
-		b, m.masked = mb, true
+		b, m.Masked = mb, true
 	}
-	return b, !(m.raw && m.masked)
+	return b, !(m.raw && m.Masked)
 }
 
-// loads is jsonLoads(s) reading lone surrogates as stand-ins. It is
-// errPyJSONUnsure where jsonLoads still is, or where stand-ins would be
+// loads is JsonLoads(s) reading lone surrogates as stand-ins. It is
+// ErrPyJSONUnsure where JsonLoads still is, or where stand-ins would be
 // ambiguous in this file.
-func (m *surMasker) loads(s string) (any, error) {
+func (m *SurMasker) Loads(s string) (any, error) {
 	if !m.raw && (hasSurMask(s) || hasEscapedSurMaskStr(s)) {
 		m.raw = true
 	}
-	v, err := jsonLoads(s)
-	if err == errPyJSONUnsure && strings.Contains(s, `\u`) {
+	v, err := JsonLoads(s)
+	if err == ErrPyJSONUnsure && strings.Contains(s, `\u`) {
 		if b := []byte(s); hasLoneSurrogateEscape(b) {
 			mb, ok := maskLoneSurrogates(b)
 			if !ok {
-				return nil, errPyJSONUnsure
+				return nil, ErrPyJSONUnsure
 			}
-			m.masked = true
-			v, err = jsonLoads(string(mb))
+			m.Masked = true
+			v, err = JsonLoads(string(mb))
 		}
 	}
-	if m.raw && m.masked {
-		return nil, errPyJSONUnsure
+	if m.raw && m.Masked {
+		return nil, ErrPyJSONUnsure
 	}
 	return v, err
 }
 
 // leaked: s holds a stand-in of this file's lone surrogates (nil-safe).
-func (m *surMasker) leaked(s string) bool { return m != nil && m.masked && hasSurMask(s) }
+func (m *SurMasker) Leaked(s string) bool { return m != nil && m.Masked && hasSurMask(s) }
 
 // leakedValue is leaked for any str of a decoded value.
-func (m *surMasker) leakedValue(v any) bool { return m != nil && m.masked && hasSurMaskValue(v) }
+func (m *SurMasker) LeakedValue(v any) bool { return m != nil && m.Masked && hasSurMaskValue(v) }
 
 // leakedBytes is leaked for encoded output.
-func (m *surMasker) leakedBytes(b []byte) bool { return m != nil && m.masked && hasSurMaskBytes(b) }
+func (m *SurMasker) LeakedBytes(b []byte) bool { return m != nil && m.Masked && hasSurMaskBytes(b) }

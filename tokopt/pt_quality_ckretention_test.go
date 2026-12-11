@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // The checkpoint limits (audit D7): a session's newest checkpoint outlives
@@ -17,7 +19,7 @@ func TestCleanupCheckpointsLimits(t *testing.T) {
 		age     time.Duration
 		jsonLen int
 	}
-	setup := func(t *testing.T, env map[string]string, cks []ck) (*ptQEnv, string) {
+	setup := func(t *testing.T, env map[string]string, cks []ck) (*platform.Env, string) {
 		t.Helper()
 		cache := t.TempDir()
 		dir := filepath.Join(cache, "checkpoints")
@@ -41,7 +43,7 @@ func TestCleanupCheckpointsLimits(t *testing.T) {
 				}
 			}
 		}
-		e := &ptQEnv{now: now, cacheDir: cache, lookup: func(k string) (string, bool) {
+		e := &platform.Env{Now: now, CacheDir: cache, Lookup: func(k string) (string, bool) {
 			v, ok := env[k]
 			return v, ok
 		}}

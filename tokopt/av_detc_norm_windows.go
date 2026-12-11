@@ -10,7 +10,7 @@ package main
 // and lookarounds/backreferences work. Text reaches these patterns only after
 // credential redaction, whose port refuses (hands off) any text holding
 // characters whose classification may differ between Go's and CPython's
-// Unicode tables (pyUnicodeRisky), so the classes agree on everything they see.
+// Unicode tables (pyx.UnicodeRisky), so the classes agree on everything they see.
 
 import (
 	"crypto/sha1"
@@ -19,6 +19,8 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
 )
@@ -57,7 +59,7 @@ func detcRe() *detcRegexps {
 	detcReOnce.Do(func() {
 		r := &detcRegexps{}
 		c := func(dst **regexp2.Regexp, src string, flags int) {
-			re, err := reCompile(src, flags)
+			re, err := pyx.ReCompile(src, flags)
 			if err != nil && detcReErr == "" {
 				detcReErr = src
 			}
@@ -66,7 +68,7 @@ func detcRe() *detcRegexps {
 		c(&r.heredoc, `<<-?\s*['\"]?\w+`, 0)
 		c(&r.quoted, `"(?:[^"\\]|\\.)*"|\'[^\']*\'`, 0)
 		c(&r.envSecret, `\b([A-Za-z][A-Za-z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIAL)[A-Za-z0-9_]*)`+
-			`=(?:\[CREDENTIAL REDACTED[^\]]*\]|\"[^\"]*\"|'[^']*'|\S+)`, reI)
+			`=(?:\[CREDENTIAL REDACTED[^\]]*\]|\"[^\"]*\"|'[^']*'|\S+)`, pyx.ReI)
 		c(&r.email, `(?<![\w.+-])(?!git@)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b`, 0)
 		c(&r.winPath, `(?<![\w\\])(?:[A-Za-z]:[\\/]+|\\{2,}[^\s\\/\"'|;&<>()]+[\\/]+)(?:[^\s\\/\"'|;&<>()]+[\\/]+)*[^\s\\/\"'|;&<>()]*`, 0)
 		c(&r.posixPath, `(?<![\w/.\-:<>$\\])(?:~|\$\{?HOME\}?)?/(?!(?:dev|proc|sys)/)(?:[^\s/\"'|;&<>()=]+/+)+[^\s/\"'|;&<>()=]+`, 0)
@@ -113,7 +115,7 @@ func detcRe() *detcRegexps {
 		detcReVal = r
 	})
 	if detcReErr != "" {
-		ptQFail("deterministic_candidates pattern not translated: " + detcReErr)
+		pyx.PtQFail("deterministic_candidates pattern not translated: " + detcReErr)
 	}
 	return detcReVal
 }
@@ -124,7 +126,7 @@ func detcConst(s string) func(*regexp2.Match) string {
 
 // detcGroup is m.group(n) ("" for an unmatched group).
 func detcGroup(m *regexp2.Match, n int) string {
-	s, _, _, _ := pyreGroup(m, n)
+	s, _, _, _ := pyx.PyreGroup(m, n)
 	return s
 }
 
@@ -140,8 +142,8 @@ func detcLower(s string) string {
 
 // detcLowerOut is str.lower() for text that ends up in a key or example.
 func detcLowerOut(s string) string {
-	if pyUnicodeRisky(s) {
-		ptQFail("deterministic_candidates: str.lower() of case-risky text")
+	if pyx.UnicodeRisky(s) {
+		pyx.PtQFail("deterministic_candidates: str.lower() of case-risky text")
 	}
 	if !strings.ContainsRune(s, 'Σ') {
 		return detcLower(s)
@@ -184,7 +186,7 @@ func detcCaseIgnorable(r rune) bool {
 
 // detcLastSplit is re.split(pattern, s)[-1].
 func detcLastSplit(re *regexp2.Regexp, s string) string {
-	parts := reSplit(re, s)
+	parts := pyx.ReSplit(re, s)
 	return parts[len(parts)-1]
 }
 
@@ -194,7 +196,7 @@ func detcLastSplit(re *regexp2.Regexp, s string) string {
 func detcScrubSyntax(text string) string {
 	e, err := rdEngineGet()
 	if err != nil {
-		ptQFail("deterministic_candidates: command-syntax patterns unavailable")
+		pyx.PtQFail("deterministic_candidates: command-syntax patterns unavailable")
 	}
 	const (
 		creds  = "<creds>"
@@ -205,7 +207,7 @@ func detcScrubSyntax(text string) string {
 	rs := []rune(text)
 	var failed bool
 	step := func(re *regexp2.Regexp, repl func(m *regexp2.Match) string) {
-		out, err := pyreSubRunes(re, rs, repl, 0)
+		out, err := pyx.PyreSubRunes(re, rs, repl, 0)
 		if err != nil {
 			failed = true
 			return
@@ -221,7 +223,7 @@ func detcScrubSyntax(text string) string {
 		if !strings.Contains(value, ":") {
 			return m.String()
 		}
-		fm, ferr := pyreFullmatchRunes(e.uidGid, []rune(value))
+		fm, ferr := pyx.PyreFullmatchRunes(e.uidGid, []rune(value))
 		if ferr != nil {
 			failed = true
 		} else if fm != nil {
@@ -236,7 +238,7 @@ func detcScrubSyntax(text string) string {
 	step(e.winUser, func(m *regexp2.Match) string { return detcGroup(m, 1) + usr })
 	step(e.bareUserinfo, func(m *regexp2.Match) string { return creds + "@" })
 	if failed {
-		ptQFail("deterministic_candidates: command-syntax scrub failed")
+		pyx.PtQFail("deterministic_candidates: command-syntax scrub failed")
 	}
 	return string(rs)
 }
@@ -244,7 +246,7 @@ func detcScrubSyntax(text string) string {
 // detcScrubSecrets is scrub_command_secrets(text).
 func detcScrubSecrets(text string) string {
 	text = detcScrubSyntax(text)
-	return reSub(detcRe().email, text, detcConst("<email>"), 0)
+	return pyx.ReSub(detcRe().email, text, detcConst("<email>"), 0)
 }
 
 // detcPathPlaceholder is _path_to_placeholder(match).
@@ -263,33 +265,33 @@ func detcPathPlaceholder(m *regexp2.Match) string {
 // detcBlankLiterals is _blank_literals(text, max_chars).
 func detcBlankLiterals(text string, maxChars int) string {
 	re := detcRe()
-	text = runeHead(text, maxChars*4)
-	text = stripSpace(reSub(re.ws, text, detcConst(" "), 0))
-	text = reSub(re.envSecret, text, func(m *regexp2.Match) string { return detcGroup(m, 1) + "=<secret>" }, 0)
+	text = pyx.RuneHead(text, maxChars*4)
+	text = pyx.StripSpace(pyx.ReSub(re.ws, text, detcConst(" "), 0))
+	text = pyx.ReSub(re.envSecret, text, func(m *regexp2.Match) string { return detcGroup(m, 1) + "=<secret>" }, 0)
 	text = detcScrubSecrets(text)
-	text = reSub(re.quoted, text, func(m *regexp2.Match) string {
+	text = pyx.ReSub(re.quoted, text, func(m *regexp2.Match) string {
 		if m.Length > 80 {
 			return "<str:long>"
 		}
 		return "<str>"
 	}, 0)
-	text = reSub(re.winPath, text, detcPathPlaceholder, 0)
-	text = reSub(re.posixPath, text, detcPathPlaceholder, 0)
-	text = reSub(re.uuid, text, detcConst("<uuid>"), 0)
-	text = reSub(re.datetime, text, detcConst("<date>"), 0)
-	text = reSub(re.clock, text, detcConst("<time>"), 0)
-	text = reSub(re.hash, text, detcConst("<hash>"), 0)
-	text = reSub(re.token, text, detcConst("<token>"), 0)
-	text = reSub(re.number, text, detcConst("<n>"), 0)
-	text = reSub(re.cdPrefix, text, detcConst(""), 0)
-	return runeHead(text, maxChars)
+	text = pyx.ReSub(re.winPath, text, detcPathPlaceholder, 0)
+	text = pyx.ReSub(re.posixPath, text, detcPathPlaceholder, 0)
+	text = pyx.ReSub(re.uuid, text, detcConst("<uuid>"), 0)
+	text = pyx.ReSub(re.datetime, text, detcConst("<date>"), 0)
+	text = pyx.ReSub(re.clock, text, detcConst("<time>"), 0)
+	text = pyx.ReSub(re.hash, text, detcConst("<hash>"), 0)
+	text = pyx.ReSub(re.token, text, detcConst("<token>"), 0)
+	text = pyx.ReSub(re.number, text, detcConst("<n>"), 0)
+	text = pyx.ReSub(re.cdPrefix, text, detcConst(""), 0)
+	return pyx.RuneHead(text, maxChars)
 }
 
 // detcNormalise is normalise_command(text, max_chars=maxChars) for a str.
 func detcNormalise(text string, maxChars int) string {
-	text = runeHead(text, maxChars*4)
-	if m := reSearch(detcRe().heredoc, text); m != nil && m.Index > 0 {
-		text = runeSlice(text, 0, m.Index)
+	text = pyx.RuneHead(text, maxChars*4)
+	if m := pyx.ReSearch(detcRe().heredoc, text); m != nil && m.Index > 0 {
+		text = pyx.RuneSlice(text, 0, m.Index)
 	}
 	return detcBlankLiterals(text, maxChars)
 }
@@ -314,8 +316,8 @@ func detcInterpFamily(word string) string {
 	if strings.HasSuffix(base, ".exe") {
 		base = base[:len(base)-4]
 	}
-	if reMatch(re.pyFamily, base) != nil {
-		base = reSub(re.trailingDigits, base, detcConst(""), 0)
+	if pyx.ReMatch(re.pyFamily, base) != nil {
+		base = pyx.ReSub(re.trailingDigits, base, detcConst(""), 0)
 	}
 	if detcInterpreters[base] {
 		return base
@@ -329,9 +331,9 @@ func detcInlineFlag(family, flag string) bool {
 	low := detcLower(flag)
 	switch family {
 	case "node", "nodejs":
-		return low == "--eval" || low == "--print" || reFullmatch(re.nodeFlag, flag) != nil
+		return low == "--eval" || low == "--print" || pyx.ReFullmatch(re.nodeFlag, flag) != nil
 	case "ruby", "perl":
-		return reFullmatch(re.rubyFlag, flag) != nil
+		return pyx.ReFullmatch(re.rubyFlag, flag) != nil
 	case "php":
 		return flag == "-r"
 	case "rscript":
@@ -341,14 +343,14 @@ func detcInlineFlag(family, flag string) bool {
 	case "deno", "bun":
 		return false
 	}
-	return reFullmatch(re.shellFlag, flag) != nil
+	return pyx.ReFullmatch(re.shellFlag, flag) != nil
 }
 
 // detcLauncherOfSegment is _launcher_of_segment(segment).
 func detcLauncherOfSegment(segment string) string {
 	re := detcRe()
-	for _, tok := range strings.FieldsFunc(segment, isPySpace) {
-		if reMatch(re.envAssign, tok) != nil || detcLaunchWrappers[detcLower(tok)] || strings.HasPrefix(tok, "-") {
+	for _, tok := range strings.FieldsFunc(segment, pyx.IsPySpace) {
+		if pyx.ReMatch(re.envAssign, tok) != nil || detcLaunchWrappers[detcLower(tok)] || strings.HasPrefix(tok, "-") {
 			continue
 		}
 		return detcInterpFamily(tok)
@@ -366,9 +368,9 @@ func detcUnquote(body string) string {
 }
 
 func detcMatchAt(re *regexp2.Regexp, rs []rune, pos int) *regexp2.Match {
-	m, err := pyreMatchAt(re, rs, pos)
+	m, err := pyx.PyreMatchAt(re, rs, pos)
 	if err != nil {
-		ptQFail("deterministic_candidates: match failed")
+		pyx.PtQFail("deterministic_candidates: match failed")
 	}
 	return m
 }
@@ -377,9 +379,9 @@ func detcMatchAt(re *regexp2.Regexp, rs []rune, pos int) *regexp2.Match {
 func detcSplitInline(text string) (head, body string, ok bool) {
 	re := detcRe()
 	rs := []rune(text)
-	ms, err := pyreFindAllRunes(re.interpTok, rs)
+	ms, err := pyx.PyreFindAllRunes(re.interpTok, rs)
 	if err != nil {
-		ptQFail("deterministic_candidates: finditer failed")
+		pyx.PtQFail("deterministic_candidates: finditer failed")
 	}
 	for _, m := range ms {
 		family := detcInterpFamily(detcGroup(m, 1))
@@ -399,9 +401,9 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 			pos = w.Index + w.Length
 			if detcInlineFlag(family, flag) {
 				if b := detcMatchAt(re.word, rs, pos); b != nil {
-					g, bs, be, _ := pyreGroup(b, 1)
+					g, bs, be, _ := pyx.PyreGroup(b, 1)
 					bd := detcUnquote(g)
-					if stripSpace(bd) != "" {
+					if pyx.StripSpace(bd) != "" {
 						return string(rs[:bs]) + `""` + string(rs[be:]), bd, true
 					}
 				}
@@ -409,9 +411,9 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 			}
 		}
 	}
-	h, err := pyreFindAt(re.heredocFull, rs, 0)
+	h, err := pyx.PyreFindAt(re.heredocFull, rs, 0)
 	if err != nil {
-		ptQFail("deterministic_candidates: search failed")
+		pyx.PtQFail("deterministic_candidates: search failed")
 	}
 	if h == nil {
 		return "", "", false
@@ -425,9 +427,9 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 		if b == nil {
 			return "", "", false
 		}
-		g, bs, be, _ := pyreGroup(b, 1)
+		g, bs, be, _ := pyx.PyreGroup(b, 1)
 		bd := detcUnquote(g)
-		if stripSpace(bd) == "" {
+		if pyx.StripSpace(bd) == "" {
 			return "", "", false
 		}
 		return string(rs[:bs]) + `""` + string(rs[be:]), bd, true
@@ -445,13 +447,13 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 	tag := detcGroup(h, 3)
 	var lines []string
 	for _, line := range strings.Split(string(rs[nl+1:]), "\n") {
-		if stripSpace(line) == tag {
+		if pyx.StripSpace(line) == tag {
 			break
 		}
 		lines = append(lines, line)
 	}
 	bd := strings.Join(lines, "\n")
-	if stripSpace(bd) == "" {
+	if pyx.StripSpace(bd) == "" {
 		return "", "", false
 	}
 	return string(rs[:hend]), bd, true
@@ -465,11 +467,11 @@ func detcScriptFingerprint(body string) string {
 
 // detcScriptSnippet is inline_script_snippet(body).
 func detcScriptSnippet(body string) string {
-	flat := detcScrubSecrets(stripSpace(reSub(detcRe().ws, body, detcConst(" "), 0)))
-	if runeLen(flat) <= detcInlineSnippetChars {
+	flat := detcScrubSecrets(pyx.StripSpace(pyx.ReSub(detcRe().ws, body, detcConst(" "), 0)))
+	if pyx.RuneLen(flat) <= detcInlineSnippetChars {
 		return flat
 	}
-	return stripSpaceRight(runeHead(flat, detcInlineSnippetChars)) + "..."
+	return stripSpaceRight(pyx.RuneHead(flat, detcInlineSnippetChars)) + "..."
 }
 
 // ---- Check-command classification ----------------------------------------------------
@@ -489,9 +491,9 @@ var detcTrivialSegments = map[string]bool{"true": true, "echo": true, ":": true,
 // detcIsCheckSegment is _is_check_segment(seg).
 func detcIsCheckSegment(seg string) bool {
 	re := detcRe()
-	seg = stripSpace(seg)
+	seg = pyx.StripSpace(seg)
 	for {
-		n := reSub(re.trailingRedirect, seg, detcConst(""), 0)
+		n := pyx.ReSub(re.trailingRedirect, seg, detcConst(""), 0)
 		if n == seg {
 			break
 		}
@@ -500,17 +502,17 @@ func detcIsCheckSegment(seg string) bool {
 	if seg == "" {
 		return false
 	}
-	if mk := reMatch(re.makeRe, seg); mk != nil {
+	if mk := pyx.ReMatch(re.makeRe, seg); mk != nil {
 		rest := ""
 		if g := mk.GroupByName("rest"); g != nil && len(g.Captures) > 0 {
 			rest = g.String()
 		}
-		for _, w := range strings.FieldsFunc(rest, isPySpace) {
+		for _, w := range strings.FieldsFunc(rest, pyx.IsPySpace) {
 			if strings.HasPrefix(w, "-") || strings.Contains(w, "=") {
 				continue
 			}
 			hit := false
-			for _, part := range reSplit(re.makeWordSplit, detcLower(w)) {
+			for _, part := range pyx.ReSplit(re.makeWordSplit, detcLower(w)) {
 				if detcMakeOKWords[part] {
 					hit = true
 					break
@@ -522,11 +524,11 @@ func detcIsCheckSegment(seg string) bool {
 		}
 		return true
 	}
-	if reMatch(re.formatCheck, seg) != nil {
-		return reSearch(re.nonMutating, seg) != nil && reSearch(re.mutating, seg) == nil
+	if pyx.ReMatch(re.formatCheck, seg) != nil {
+		return pyx.ReSearch(re.nonMutating, seg) != nil && pyx.ReSearch(re.mutating, seg) == nil
 	}
-	if reMatch(re.check, seg) != nil {
-		return reSearch(re.mutating, seg) == nil
+	if pyx.ReMatch(re.check, seg) != nil {
+		return pyx.ReSearch(re.mutating, seg) == nil
 	}
 	return false
 }
@@ -534,28 +536,28 @@ func detcIsCheckSegment(seg string) bool {
 // detcIsCheckCommand is is_check_command(cmd).
 func detcIsCheckCommand(cmd string) bool {
 	re := detcRe()
-	norm := reSub(re.cdPrefix, stripSpace(reSub(re.ws, cmd, detcConst(" "), 0)), detcConst(""), 0)
+	norm := pyx.ReSub(re.cdPrefix, pyx.StripSpace(pyx.ReSub(re.ws, cmd, detcConst(" "), 0)), detcConst(""), 0)
 	if norm == "" {
 		return false
 	}
 	found := false
-	for _, chunk := range reSplit(re.chunkSplit, norm) {
-		parts := reSplit(re.pipeSplit, chunk)
+	for _, chunk := range pyx.ReSplit(re.chunkSplit, norm) {
+		parts := pyx.ReSplit(re.pipeSplit, chunk)
 		for i := range parts {
-			parts[i] = stripSpace(parts[i])
+			parts[i] = pyx.StripSpace(parts[i])
 		}
 		head, filters := parts[0], parts[1:]
 		if head == "" {
 			continue
 		}
-		if detcTrivialSegments[strings.FieldsFunc(head, isPySpace)[0]] {
+		if detcTrivialSegments[strings.FieldsFunc(head, pyx.IsPySpace)[0]] {
 			continue
 		}
 		if !detcIsCheckSegment(head) {
 			return false
 		}
 		for _, f := range filters {
-			if f == "" || !detcFilterCmds[strings.FieldsFunc(f, isPySpace)[0]] {
+			if f == "" || !detcFilterCmds[strings.FieldsFunc(f, pyx.IsPySpace)[0]] {
 				return false
 			}
 		}
@@ -605,7 +607,7 @@ func detcExtOf(v any) string {
 // detcOr is Python's `a or b`.
 func detcOr(vals ...any) any {
 	for _, v := range vals[:len(vals)-1] {
-		if ptQTruthy(v) {
+		if pyx.PtQTruthy(v) {
 			return v
 		}
 	}
@@ -614,10 +616,10 @@ func detcOr(vals ...any) any {
 
 // detcStrOr is str(v or "").
 func detcStrOr(v any) string {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return ""
 	}
-	return ptQStr(v)
+	return pyx.PtQStr(v)
 }
 
 // detcRedactor is Redactor(redact_credentials). A redaction this port cannot
@@ -637,14 +639,14 @@ func (r *detcRedactor) redact(text string) string {
 			if !blocked {
 				msg = "the redaction status file cannot be written"
 			}
-			ptQFail("deterministic_candidates: " + msg)
+			pyx.PtQFail("deterministic_candidates: " + msg)
 		}
 		r.used = true
 		r.firstAt = r.x.c.err.Len()
 	}
 	out, ok := redactCredentials(text, false)
 	if !ok {
-		ptQFail("deterministic_candidates: redaction this port cannot reproduce")
+		pyx.PtQFail("deterministic_candidates: redaction this port cannot reproduce")
 	}
 	return out
 }
@@ -655,7 +657,7 @@ func (r *detcRedactor) redact(text string) string {
 func (r *detcRedactor) redactForCut(text string, limit, margin int) string {
 	out, ok := rdRedactForCutStrict(text, limit, margin, func(s string) (string, bool) { return r.redact(s), true })
 	if !ok {
-		ptQFail("deterministic_candidates: redaction this port cannot reproduce")
+		pyx.PtQFail("deterministic_candidates: redaction this port cannot reproduce")
 	}
 	return out
 }
@@ -678,7 +680,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 		return hit
 	}
 	re := detcRe()
-	clean := runeHead(k.red.redactForCut(raw, detcInlineReadChars, rdCutMargin), detcInlineReadChars)
+	clean := pyx.RuneHead(k.red.redactForCut(raw, detcInlineReadChars, rdCutMargin), detcInlineReadChars)
 	var key, shape string
 	if head, body, ok := detcSplitInline(clean); ok {
 		norm := detcNormalise(head, 600)
@@ -688,7 +690,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 		norm := detcNormalise(clean, 600)
 		key, shape = "B:"+norm, "Bash: "+norm
 	}
-	lit := reSub(re.cdPrefix, stripSpace(reSub(re.ws, clean, detcConst(" "), 0)), detcConst(""), 0)
+	lit := pyx.ReSub(re.cdPrefix, pyx.StripSpace(pyx.ReSub(re.ws, clean, detcConst(" "), 0)), detcConst(""), 0)
 	hit := detcCmdHit{key, shape, detcIsCheckCommand(clean), lit}
 	if len(k.memo) < detcCmdMemoMax {
 		k.memo[raw] = hit
@@ -698,19 +700,19 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 
 // prompt is _KeyMaker.prompt(raw).
 func (k *detcKeys) prompt(raw string) string {
-	return detcNormalise(runeHead(k.red.redactForCut(raw, 1500, rdCutMargin), 1500), detcPromptKeyChars)
+	return detcNormalise(pyx.RuneHead(k.red.redactForCut(raw, 1500, rdCutMargin), 1500), detcPromptKeyChars)
 }
 
 // generic is _KeyMaker.generic(name, inp).
-func (k *detcKeys) generic(name string, inp jsonObj) (string, string) {
+func (k *detcKeys) generic(name string, inp pyx.JsonObj) (string, string) {
 	keys := make([]string, 0, len(inp))
 	for _, kv := range inp {
-		keys = append(keys, kv.k)
+		keys = append(keys, kv.K)
 	}
 	sort.Strings(keys) // UTF-8 byte order is code point order
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
-		v, _ := jsonObjGet(inp, key)
+		v, _ := pyx.JsonObjGet(inp, key)
 		switch x := v.(type) {
 		case bool:
 			if x {
@@ -719,18 +721,18 @@ func (k *detcKeys) generic(name string, inp jsonObj) (string, string) {
 				parts = append(parts, key+"=false")
 			}
 		case string:
-			parts = append(parts, key+"="+detcNormalise(runeHead(k.red.redactForCut(x, 300, 600), 300), 60))
+			parts = append(parts, key+"="+detcNormalise(pyx.RuneHead(k.red.redactForCut(x, 300, 600), 300), 60))
 		case nil:
 			parts = append(parts, key+"=<NoneType>")
 		case []any:
 			parts = append(parts, key+"=<list>")
-		case jsonObj:
+		case pyx.JsonObj:
 			parts = append(parts, key+"=<dict>")
 		default: // int / float (json.Number, float64)
 			parts = append(parts, key+"=<n>")
 		}
 	}
-	body := runeHead(strings.Join(parts, ","), 160)
+	body := pyx.RuneHead(strings.Join(parts, ","), 160)
 	return "O:" + name + "(" + body + ")", name + "(" + body + ")"
 }
 
@@ -741,12 +743,12 @@ type detcBuilt struct {
 }
 
 // build is _KeyMaker.build(name, inp).
-func (k *detcKeys) build(name string, inp jsonObj) detcBuilt {
-	get := func(key string) any { return ptQGet(inp, key, nil) }
+func (k *detcKeys) build(name string, inp pyx.JsonObj) detcBuilt {
+	get := func(key string) any { return pyx.PtQGet(inp, key, nil) }
 	switch name {
 	case "Bash":
 		cmd, ok := get("command").(string)
-		if !ok || stripSpace(cmd) == "" {
+		if !ok || pyx.StripSpace(cmd) == "" {
 			return detcBuilt{key: "B:?", shape: "Bash: ?", kind: "bash", lit: "?"}
 		}
 		h := k.command(cmd)
@@ -758,14 +760,14 @@ func (k *detcKeys) build(name string, inp jsonObj) detcBuilt {
 		ext := detcExtOf(detcOr(get("file_path"), get("path"), get("notebook_path")))
 		return detcBuilt{key: "E:" + name + ":" + ext, shape: name + " *" + ext, kind: "edit"}
 	case "Grep":
-		pat := detcNormalise(k.red.redact(runeHead(detcStrOr(get("pattern")), 200)), 80)
+		pat := detcNormalise(k.red.redact(pyx.RuneHead(detcStrOr(get("pattern")), 200)), 80)
 		scope := ""
 		if s, ok := detcOr(get("glob"), get("type"), "").(string); ok && s != "" {
 			scope = detcExtOf(s)
 		}
-		return detcBuilt{key: "G:" + pat + "|" + scope, shape: stripSpace(`Grep "` + pat + `" ` + scope), kind: "grep"}
+		return detcBuilt{key: "G:" + pat + "|" + scope, shape: pyx.StripSpace(`Grep "` + pat + `" ` + scope), kind: "grep"}
 	case "Glob":
-		pat := detcNormalise(k.red.redact(runeHead(detcStrOr(get("pattern")), 200)), 80)
+		pat := detcNormalise(k.red.redact(pyx.RuneHead(detcStrOr(get("pattern")), 200)), 80)
 		return detcBuilt{key: "L:" + pat, shape: "Glob " + pat, kind: "glob"}
 	case "Agent", "Task":
 		prompt, ok := detcOr(get("prompt"), get("message"), get("task"), get("description"), "").(string)

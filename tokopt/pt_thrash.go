@@ -6,13 +6,15 @@ package main
 // truncating-filter flags); run() does the BEGIN IMMEDIATE read-modify-write.
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
 )
@@ -38,7 +40,7 @@ func ptThrashRegex() *ptThrashRegexps {
 	ptThrashOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -47,14 +49,14 @@ func ptThrashRegex() *ptThrashRegexps {
 		r := &ptThrashRegexps{
 			opener:     c(`<<-?\s*['"]?(\w+)['"]?`, 0),
 			closing:    c(`\n(\w+)(?=\n|$)`, 0),
-			numericErr: c(`^\s*(?:error|fatal)\s*:\s*[-+]?[\d.]+(?:e[-+]?\d+)?\s*$`, reI),
+			numericErr: c(`^\s*(?:error|fatal)\s*:\s*[-+]?[\d.]+(?:e[-+]?\d+)?\s*$`, pyx.ReI),
 		}
 		for _, p := range []struct {
 			s  string
 			fl int
 		}{
-			{`\berror\s*:`, reI}, {`\bfatal\s*:`, reI}, {`\bpanic\s*:`, reI}, {`\bFAILED\b`, 0}, {`\bTraceback\b`, 0},
-			{`\bfehler\s*:`, reI}, {`\berreur\s*:`, reI}, {`\berrore\s*:`, reI}, {`\bошибка\s*:`, reI},
+			{`\berror\s*:`, pyx.ReI}, {`\bfatal\s*:`, pyx.ReI}, {`\bpanic\s*:`, pyx.ReI}, {`\bFAILED\b`, 0}, {`\bTraceback\b`, 0},
+			{`\bfehler\s*:`, pyx.ReI}, {`\berreur\s*:`, pyx.ReI}, {`\berrore\s*:`, pyx.ReI}, {`\bошибка\s*:`, pyx.ReI},
 			{`错误\s*[:：]`, 0}, {`錯誤\s*[:：]`, 0}, {`エラー\s*[:：]`, 0}, {`오류\s*[:：]`, 0},
 		} {
 			r.stderrPats = append(r.stderrPats, c(p.s, p.fl))
@@ -75,14 +77,14 @@ type ptHeredoc struct {
 // ptFindHeredocs is thrash_guard._find_all_heredocs over runes.
 func ptFindHeredocs(re *ptThrashRegexps, command string) []ptHeredoc {
 	rs := []rune(command)
-	openers := reFindAll(re.opener, command)
+	openers := pyx.ReFindAll(re.opener, command)
 	if len(openers) == 0 {
 		return nil
 	}
 	type cl struct{ closePos, matchEnd int }
 	closing := map[string][]cl{}
-	for _, m := range reFindAll(re.closing, command) {
-		delim, _, _, _ := pyreGroup(m, 1)
+	for _, m := range pyx.ReFindAll(re.closing, command) {
+		delim, _, _, _ := pyx.PyreGroup(m, 1)
 		after := m.Index + m.Length
 		end := after
 		if after < len(rs) && rs[after] == '\n' {
@@ -96,7 +98,7 @@ func ptFindHeredocs(re *ptThrashRegexps, command string) []ptHeredoc {
 		if m.Index < consumed {
 			continue
 		}
-		delim, _, _, _ := pyreGroup(m, 1)
+		delim, _, _, _ := pyx.PyreGroup(m, 1)
 		lineEnd := -1
 		for i := m.Index + m.Length; i < len(rs); i++ {
 			if rs[i] == '\n' {
@@ -126,7 +128,7 @@ func ptFindHeredocs(re *ptThrashRegexps, command string) []ptHeredoc {
 func ptNormalizeCommand(re *ptThrashRegexps, command string) string {
 	hds := ptFindHeredocs(re, command)
 	if len(hds) == 0 {
-		return stripSpace(command)
+		return pyx.StripSpace(command)
 	}
 	rs := []rune(command)
 	var b strings.Builder
@@ -137,18 +139,16 @@ func ptNormalizeCommand(re *ptThrashRegexps, command string) string {
 		last = h.end
 	}
 	b.WriteString(string(rs[last:]))
-	return stripSpace(b.String())
+	return pyx.StripSpace(b.String())
 }
 
 // ptSanitizeLabel is _sanitize_label.
 func ptSanitizeLabel(command string) string {
-	l := runeHead(command, 60)
+	l := pyx.RuneHead(command, 60)
 	l = strings.ReplaceAll(l, "`", "'")
 	l = strings.ReplaceAll(l, "\n", " ")
 	return strings.ReplaceAll(l, "\r", " ")
 }
-
-var errShlex = errors.New("shlex ValueError")
 
 // ptShlexSplit is shlex.split(s) (posix, no comments).
 func ptShlexSplit(s string) ([]string, error) {
@@ -216,9 +216,9 @@ func ptShlexSplit(s string) ([]string, error) {
 	}
 	switch state {
 	case stSQ, stDQ:
-		return nil, errShlex
+		return nil, pyx.ErrShlex
 	case stEsc:
-		return nil, errShlex
+		return nil, pyx.ErrShlex
 	}
 	if tok.Len() > 0 || quoted {
 		emit()
@@ -228,9 +228,9 @@ func ptShlexSplit(s string) ([]string, error) {
 
 // ptEndsWithTruncatingFilter is _ends_with_truncating_filter.
 func ptEndsWithTruncatingFilter(command string) bool {
-	trimmed := strings.TrimRightFunc(command, isPySpace)
+	trimmed := strings.TrimRightFunc(command, pyx.IsPySpace)
 	parts := strings.Split(trimmed, "|")
-	last := stripSpace(parts[len(parts)-1])
+	last := pyx.StripSpace(parts[len(parts)-1])
 	toks, err := ptShlexSplit(last)
 	if err != nil || len(toks) == 0 {
 		return false
@@ -259,12 +259,12 @@ func ptEndsWithTruncatingFilter(command string) bool {
 
 // ptTextHasFailure is _text_has_failure (anchored=False).
 func ptTextHasFailure(re *ptThrashRegexps, text string) bool {
-	for _, line := range splitLines(text) {
-		if reMatch(re.numericErr, line) != nil {
+	for _, line := range pyx.SplitLines(text) {
+		if pyx.ReMatch(re.numericErr, line) != nil {
 			continue
 		}
 		for _, p := range re.stderrPats {
-			if reSearch(p, line) != nil {
+			if pyx.ReSearch(p, line) != nil {
 				return true
 			}
 		}
@@ -295,7 +295,7 @@ func ptLooksLikeFailure(re *ptThrashRegexps, stdout, stderr string, exitCode *in
 		return false, true
 	}
 	check := func(t string) (bool, bool) {
-		if hookTextUnsure(t) {
+		if pyx.HookTextUnsure(t) {
 			return false, false
 		}
 		return ptTextHasFailure(re, t), true
@@ -348,7 +348,7 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 		return nil, true
 	}
 	re := ptThrashRegex()
-	if re == nil || hookTextUnsure(command) {
+	if re == nil || pyx.HookTextUnsure(command) {
 		return nil, false
 	}
 	normalized := ptNormalizeCommand(re, command)
@@ -362,12 +362,12 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 	}
 	hasInline := false
 	if hds := ptFindHeredocs(re, command); len(hds) > 0 {
-		hasInline = runeLen(hds[0].body) >= ptInlineMinChars
+		hasInline = pyx.RuneLen(hds[0].body) >= ptInlineMinChars
 	}
 	return &ptThrashJob{
 		storeID: identity, sessionID: sessionID,
 		cmdHash: ptSHA256Hex(normalized), outHash: ptSHA256Hex(output),
-		safeCommand: runeHead(safe, 500), isFail: isFail, hasInline: hasInline,
+		safeCommand: pyx.RuneHead(safe, 500), isFail: isFail, hasInline: hasInline,
 		truncating: ptEndsWithTruncatingFilter(command),
 	}, true
 }
@@ -377,7 +377,7 @@ func colIntOr(v any) int64 {
 	if !ptColTruthy(v) {
 		return 0
 	}
-	n, _ := sqlColInt(v)
+	n, _ := platform.SqlColInt(v)
 	return n
 }
 
@@ -385,7 +385,7 @@ func colIntOrNone(v any) *int64 {
 	if v == nil {
 		return nil
 	}
-	n, _ := sqlColInt(v)
+	n, _ := platform.SqlColInt(v)
 	return &n
 }
 
@@ -412,7 +412,7 @@ func (j *ptThrashJob) run(r *ptRun) (nudge string) {
 		return ""
 	}
 	r.redactStatus()
-	now := ptNow()
+	now := platform.PtNow()
 	store := newPtStore(r.snap, j.storeID)
 	activity := store
 	if j.storeID != j.sessionID {
@@ -421,7 +421,7 @@ func (j *ptThrashJob) run(r *ptRun) (nudge string) {
 	}
 	defer store.close()
 	if db, err := store.connect(); err == nil {
-		_ = db.begin("BEGIN IMMEDIATE")
+		_ = db.Begin("BEGIN IMMEDIATE")
 	}
 	db, err := store.connect()
 	if err != nil {
@@ -429,7 +429,7 @@ func (j *ptThrashJob) run(r *ptRun) (nudge string) {
 	}
 	cols := []string{"command_hash", "command_text", "output_hash", "streak", "nudged_streak", "last_ts",
 		"fail_streak", "fail_nudged_streak", "inline_run_count", "inline_nudged_count"}
-	row, err := db.queryRow("SELECT "+strings.Join(cols, ", ")+" FROM command_run_streaks WHERE command_hash = ?", j.cmdHash)
+	row, err := db.QueryRow("SELECT "+strings.Join(cols, ", ")+" FROM command_run_streaks WHERE command_hash = ?", j.cmdHash)
 	if err != nil {
 		return ""
 	}
@@ -445,7 +445,7 @@ func (j *ptThrashJob) run(r *ptRun) (nudge string) {
 	workspaceChanged := false
 	if hasPrior && !fresh && sameOut {
 		if adb, err := activity.connect(); err == nil {
-			if row, err := adb.queryRow("SELECT 1 FROM activity_log WHERE tool_bucket = 'edit' AND timestamp > ? LIMIT 1",
+			if row, err := adb.QueryRow("SELECT 1 FROM activity_log WHERE tool_bucket = 'edit' AND timestamp > ? LIMIT 1",
 				colFloatOr(prior["last_ts"])); err == nil && row != nil {
 				workspaceChanged = true
 			}
@@ -504,21 +504,21 @@ func (j *ptThrashJob) run(r *ptRun) (nudge string) {
 		inlineNudgedOut = &inline
 	}
 	if store.overSizeCap() {
-		if _, err := db.exec("DELETE FROM command_run_streaks WHERE command_hash = ?", j.cmdHash); err == nil {
-			_ = db.commit()
+		if _, err := db.Exec("DELETE FROM command_run_streaks WHERE command_hash = ?", j.cmdHash); err == nil {
+			_ = db.Commit()
 		}
 		// upsert returns early; check() still formats a nudge.
 	} else {
-		if _, err := db.exec(`INSERT OR REPLACE INTO command_run_streaks
+		if _, err := db.Exec(`INSERT OR REPLACE INTO command_run_streaks
                (command_hash, command_text, output_hash, streak,
                 nudged_streak, last_ts, fail_streak, fail_nudged_streak,
                 inline_run_count, inline_nudged_count)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            `, j.cmdHash, runeHead(j.safeCommand, 500), j.outHash, streak, nullable(nudgedOut), now,
+            `, j.cmdHash, pyx.RuneHead(j.safeCommand, 500), j.outHash, streak, nullable(nudgedOut), now,
 			failStreak, nullable(failNudgedOut), inline, nullable(inlineNudgedOut)); err != nil {
 			return ""
 		}
-		if err := db.commit(); err != nil {
+		if err := db.Commit(); err != nil {
 			return ""
 		}
 	}
@@ -545,7 +545,7 @@ func ptEnvIntOr(name string, def int64) int64 {
 	if !ok {
 		return def
 	}
-	n, _ := pyParseIntStr(v)
+	n, _ := platform.PyParseIntStr(v)
 	return n
 }
 
@@ -554,7 +554,7 @@ func ptEnvIntOr(name string, def int64) int64 {
 func ptThrashEnvOK() bool {
 	for _, k := range []string{"TOKEN_OPTIMIZER_FAIL_STREAK_THRESHOLD", "TOKEN_OPTIMIZER_INLINE_SCRIPT_THRESHOLD"} {
 		if v, ok := os.LookupEnv(k); ok {
-			if _, good := pyParseIntStr(v); !good {
+			if _, good := platform.PyParseIntStr(v); !good {
 				return false
 			}
 		}

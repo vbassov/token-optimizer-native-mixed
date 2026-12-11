@@ -10,6 +10,9 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type avCtx struct {
@@ -25,13 +28,13 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 	defer func() {
 		switch r := recover().(type) {
 		case nil:
-		case ptQUnsure, colHandoff: // they recorded their reason
+		case pyx.PtQUnsure, colHandoff: // they recorded their reason
 			code = dmExitHandoff
 		default:
 			code = avNoPort(fmt.Sprint("internal error: ", r))
 		}
 	}()
-	if !ptLocalHost() {
+	if !platform.PtLocalHost() {
 		return avNoPort(avWhyRemoteHost)
 	}
 	root, rest := dmCLIFlags(args)
@@ -54,7 +57,7 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 		d.PluginRoot = c.plan.root
 	}
 	d.Warn = func(s string) { c.Warn(s + "\n") }
-	ptPluginRoot = d.PluginRoot // the reused ports read prices.json from it
+	platform.PtPluginRoot = d.PluginRoot // the reused ports read prices.json from it
 	code = fn(&avCtx{c: c, db: d, sc: &mcScEnv{c: c, e: e, dk: &dkModCtx{e: e, snap: e.SnapDir}}}, rest)
 	_, _ = io.WriteString(ptTextStdout(os.Stdout), c.out.String())
 	_, _ = io.WriteString(ptTextStdout(os.Stderr), c.err.String())
@@ -62,7 +65,7 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 }
 
 // components is measure_components().
-func (x *avCtx) components() (comps jsonObj) {
+func (x *avCtx) components() (comps pyx.JsonObj) {
 	if ssStructCatch(func() {
 		m := newSSStructM(x.c)
 		if m == nil {
@@ -70,20 +73,20 @@ func (x *avCtx) components() (comps jsonObj) {
 		}
 		comps = m.measure()
 	}) {
-		ptQFail("measure_components raised")
+		pyx.PtQFail("measure_components raised")
 	}
 	return comps
 }
 
 // subagentBlock is subagent_cache_block().
-func subagentBlock(x *avCtx) jsonObj {
+func subagentBlock(x *avCtx) pyx.JsonObj {
 	st, err := mcScStatus(x.sc, mcScNow(), true)
 	if err != nil {
-		return jsonObj{{"state", "unknown"}, {"set_by", nil}, {"payoff", nil}, {"recommendation", nil},
-			{"hint", nil}, {"reason", "status unavailable: " + err.Error()}}
+		return pyx.JsonObj{{K: "state", V: "unknown"}, {K: "set_by", V: nil}, {K: "payoff", V: nil}, {K: "recommendation", V: nil},
+			{K: "hint", V: nil}, {K: "reason", V: "status unavailable: " + err.Error()}}
 	}
-	for _, kv := range []jsonKV{{"estimate", true}, {"recommendation", nil}, {"hint", nil}} {
-		if _, has := jsonObjGet(st, kv.k); !has {
+	for _, kv := range []pyx.JsonKV{{K: "estimate", V: true}, {K: "recommendation", V: nil}, {K: "hint", V: nil}} {
+		if _, has := pyx.JsonObjGet(st, kv.K); !has {
 			st = append(st, kv)
 		}
 	}
@@ -94,19 +97,19 @@ func subagentBlock(x *avCtx) jsonObj {
 // and the item ids the record covers.
 func recommendations(x *avCtx) (lines []string, covered map[string]bool) {
 	covered = map[string]bool{}
-	items, _ := ptQGet(mcRecsBlock(x.sc), "items", nil).([]any)
+	items, _ := pyx.PtQGet(mcRecsBlock(x.sc), "items", nil).([]any)
 	for _, v := range items {
-		it, ok := v.(jsonObj)
+		it, ok := v.(pyx.JsonObj)
 		if !ok {
-			ptQFail("usage recommendation item that is not a dict")
+			pyx.PtQFail("usage recommendation item that is not a dict")
 		}
-		if id, ok := ptQGet(it, "id", nil).(string); ok {
+		if id, ok := pyx.PtQGet(it, "id", nil).(string); ok {
 			covered[id] = true
 		}
-		if s, ok := ptQGet(it, "state", nil).(string); ok && s == "recommend" {
+		if s, ok := pyx.PtQGet(it, "state", nil).(string); ok && s == "recommend" {
 			line, ok, err := mcRecsItemLine(it)
 			if err != nil {
-				ptQFail("usage recommendation item that does not word")
+				pyx.PtQFail("usage recommendation item that does not word")
 			}
 			if ok {
 				lines = append(lines, line)
@@ -119,22 +122,22 @@ func recommendations(x *avCtx) (lines []string, covered map[string]bool) {
 // subagentAdvice is the advice line of an actionable subagent-cache verdict
 // ("" when there is none).
 func subagentAdvice(x *avCtx) string {
-	rec, _ := ptQGet(subagentBlock(x), "recommendation", nil).(jsonObj)
-	if a, _ := ptQGet(rec, "action", nil).(string); a != "enable" && a != "disable" {
+	rec, _ := pyx.PtQGet(subagentBlock(x), "recommendation", nil).(pyx.JsonObj)
+	if a, _ := pyx.PtQGet(rec, "action", nil).(string); a != "enable" && a != "disable" {
 		return ""
 	}
-	line, has := jsonObjGet(rec, "line")
+	line, has := pyx.JsonObjGet(rec, "line")
 	if !has {
 		return "" // _scr['line']: KeyError, swallowed
 	}
-	return ptQStr(line)
+	return pyx.PtQStr(line)
 }
 
 // avInt is o.get(key, 0) for a value the measurement stores as an int.
-func avInt(o jsonObj, key string) int64 {
-	n, ok := ptQNumOf(ptQGet(o, key, int64(0)))
-	if !ok || n.isF {
-		ptQFail("measured value that is not an int: " + key)
+func avInt(o pyx.JsonObj, key string) int64 {
+	n, ok := pyx.PtQNumOf(pyx.PtQGet(o, key, int64(0)))
+	if !ok || n.IsF {
+		pyx.PtQFail("measured value that is not an int: " + key)
 	}
-	return n.i
+	return n.I
 }

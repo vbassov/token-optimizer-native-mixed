@@ -15,7 +15,7 @@ package main
 //
 // A Python exception that verified_summary lets escape makes the savings summary's
 // `except Exception` store None: that is a nil result here. A value this port cannot judge
-// hands off (ptQFail "db_gap_lean_*").
+// hands off (pyx.PtQFail "db_gap_lean_*").
 
 import (
 	"math"
@@ -23,6 +23,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbGapLeanRaise is a Python exception inside verified_summary.
@@ -66,7 +69,7 @@ func dbGapLeanState(c *dbCtx) *dbGapLean {
 // dbGapLeanTry runs fn as verified_summary's `except Exception`: true when an
 // exception escaped it. A colFail of the reused collect code hands off.
 func dbGapLeanTry(fn func()) bool {
-	exc, raised := catchWhere(fn, func(p any) bool {
+	exc, raised := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
 		case dbGapLeanRaise, dbSvCoreRaise, colDBError, colTBExc, colHandoff:
 			return true
@@ -74,7 +77,7 @@ func dbGapLeanTry(fn func()) bool {
 		return false
 	})
 	if h, isHandoff := exc.(colHandoff); isHandoff {
-		ptQFail("db_gap_lean_" + colReasonSlug(h.why))
+		pyx.PtQFail("db_gap_lean_" + colReasonSlug(h.why))
 	}
 	return raised
 }
@@ -89,7 +92,7 @@ func (g *dbGapLean) verified(cutoff string) (res any) {
 func (g *dbGapLean) verifiedRun(cutoff string) any {
 	links := g.resolved()
 	db := dbSvCoreDB(g.c)
-	rows, err := db.query("SELECT id, timestamp, tokens_saved, cost_saved_usd, session_id, "+
+	rows, err := db.Query("SELECT id, timestamp, tokens_saved, cost_saved_usd, session_id, "+
 		"session_uuid, model, detail FROM savings_events "+
 		"WHERE event_type = ? AND timestamp >= ? ORDER BY timestamp", "resume_lean", cutoff)
 	if err != nil {
@@ -103,7 +106,7 @@ func (g *dbGapLean) verifiedRun(cutoff string) any {
 		row := dbGapLeanRow{id: r[0], ts: r[1], tokens: r[2], sessionID: r[4], sessionUUID: r[5], model: r[6], detail: r[7]}
 		for _, v := range r {
 			if _, isBlob := v.([]byte); isBlob {
-				ptQFail("db_gap_lean_blob_column")
+				pyx.PtQFail("db_gap_lean_blob_column")
 			}
 		}
 		if !haveComps {
@@ -128,8 +131,8 @@ func (g *dbGapLean) verifiedRun(cutoff string) any {
 		tokens = ptQAddInt(tokens, ptQAddInt(max(0, saved), s.carryTokens))
 		cost = float64(cost + float64(s.oneshot+s.carryCost))
 	}
-	return jsonObj{{"events", events}, {"tokens_saved", tokens},
-		{"cost_saved_usd", pyRoundN(pyFl(cost), 6).f}, {"evidence", "estimated"}}
+	return pyx.JsonObj{{K: "events", V: events}, {K: "tokens_saved", V: tokens},
+		{K: "cost_saved_usd", V: pyx.RoundN(pyx.Fl(cost), 6).F}, {K: "evidence", V: "estimated"}}
 }
 
 // dbGapLeanRow is one savings_events row of _events().
@@ -170,7 +173,7 @@ func dbGapLeanInt(v any) int64 {
 			dbGapLeanThrow("int() of a non-finite float")
 		}
 		if math.Abs(x) >= 9e18 {
-			ptQFail("db_gap_lean_int_range")
+			pyx.PtQFail("db_gap_lean_int_range")
 		}
 		return int64(x)
 	case string:
@@ -179,11 +182,11 @@ func dbGapLeanInt(v any) int64 {
 		}
 		n, err := strconv.ParseInt(strings.TrimSpace(x), 10, 64)
 		if err != nil {
-			ptQFail("db_gap_lean_int_str")
+			pyx.PtQFail("db_gap_lean_int_str")
 		}
 		return n
 	}
-	ptQFail("db_gap_lean_int_type")
+	pyx.PtQFail("db_gap_lean_int_type")
 	return 0
 }
 
@@ -192,12 +195,12 @@ func dbGapLeanStr(v any) string {
 	if i, ok := v.(int64); ok {
 		return strconv.FormatInt(i, 10)
 	}
-	s, ok := pyStrScalar(v)
+	s, ok := pyx.StrScalar(v)
 	if !ok {
-		ptQFail("db_gap_lean_str_of_container")
+		pyx.PtQFail("db_gap_lean_str_of_container")
 	}
 	if _, isF := v.(float64); isF {
-		ptQFail("db_gap_lean_str_of_float")
+		pyx.PtQFail("db_gap_lean_str_of_float")
 	}
 	return s
 }
@@ -212,10 +215,10 @@ func (g *dbGapLean) sidFor(row dbGapLeanRow) string {
 		return ""
 	}
 	s := dbGapLeanStr(raw)
-	if canonical := ptExtractSessionUUID(s); canonical != "" {
+	if canonical := pyx.PtExtractSessionUUID(s); canonical != "" {
 		s = canonical
 	}
-	if safe := ptSanitizeSessionID(s); safe != "" {
+	if safe := pyx.PtSanitizeSessionID(s); safe != "" {
 		return safe
 	}
 	return s
@@ -241,7 +244,7 @@ func (g *dbGapLean) transcriptFor(sid string) string {
 
 func (g *dbGapLean) transcriptLookup(sid string) string {
 	if db, err := g.c.DB(); err == nil {
-		r, qerr := db.queryRow("SELECT jsonl_path FROM session_log WHERE session_uuid=? AND jsonl_path IS NOT NULL ORDER BY id DESC LIMIT 1", sid)
+		r, qerr := db.QueryRow("SELECT jsonl_path FROM session_log WHERE session_uuid=? AND jsonl_path IS NOT NULL ORDER BY id DESC LIMIT 1", sid)
 		if qerr == nil && r != nil {
 			p, isStr := r[0].(string)
 			if !isStr {
@@ -253,7 +256,7 @@ func (g *dbGapLean) transcriptLookup(sid string) string {
 		}
 	}
 	if strings.ContainsAny(sid, "*?[") {
-		ptQFail("db_gap_lean_glob_pattern_sid")
+		pyx.PtQFail("db_gap_lean_glob_pattern_sid")
 	}
 	base := filepath.Join(g.c.ClaudeDir, "projects")
 	ents, err := os.ReadDir(base)
@@ -299,7 +302,7 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 	intOf := func(v any) int64 {
 		n, ok := v.(int64)
 		if !ok {
-			ptQFail("db_gap_lean_receivers_non_int")
+			pyx.PtQFail("db_gap_lean_receivers_non_int")
 		}
 		return n
 	}
@@ -311,7 +314,7 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 			dbGapLeanThrow("TypeError: candidate path")
 		}
 		if path == "" {
-			ptQFail("db_gap_lean_receivers_empty_path") // Path('') is the working directory
+			pyx.PtQFail("db_gap_lean_receivers_empty_path") // Path('') is the working directory
 		}
 		size, mtime := intOf(r[3]), intOf(r[4])
 		st, err := os.Stat(path)
@@ -321,7 +324,7 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 		ident := intOf(r[0])
 		receiver, isStr := r[1].(string)
 		if !isStr {
-			ptQFail("db_gap_lean_receivers_receiver_type")
+			pyx.PtQFail("db_gap_lean_receivers_receiver_type")
 		}
 		if cands[ident] == nil {
 			cands[ident] = map[string]bool{}
@@ -371,13 +374,13 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 	// collect creates the table with lean_receiver_candidates, and a missing one covers nothing.
 	covered := map[string]int64{}
 	var genRows [][]any
-	if r, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lean_receiver_generations'"); err == nil && r != nil {
+	if r, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lean_receiver_generations'"); err == nil && r != nil {
 		genRows = colTBQuery(db, "SELECT generation,max_event_id FROM lean_receiver_generations")
 	}
 	for _, r := range genRows {
 		gen, isStr := r[0].(string)
 		if !isStr {
-			ptQFail("db_gap_lean_receivers_generation_type")
+			pyx.PtQFail("db_gap_lean_receivers_generation_type")
 		}
 		covered[gen] = intOf(r[1])
 	}
@@ -394,7 +397,7 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 		}
 		path, isStr := r[0].(string)
 		if !isStr {
-			ptQFail("db_gap_lean_receivers_scan_path_type")
+			pyx.PtQFail("db_gap_lean_receivers_scan_path_type")
 		}
 		scans[path] = append(scans[path], scan{intOf(r[1]), intOf(r[2]), top})
 	}
@@ -516,7 +519,7 @@ type dbGapLeanSessionRow struct {
 	start any // str or nil
 }
 
-func dbGapLeanSessionRows(db *sqlDB) []dbGapLeanSessionRow {
+func dbGapLeanSessionRows(db *platform.SqlDB) []dbGapLeanSessionRow {
 	cols := colTBColumns(db, "session_log")
 	var days []string
 	for _, c := range []string{"first_activity_day", "date"} {
@@ -542,14 +545,14 @@ func dbGapLeanSessionRows(db *sqlDB) []dbGapLeanSessionRow {
 			dbGapLeanThrow("TypeError: Path() of a jsonl_path that is not a str")
 		}
 		if path == "" {
-			ptQFail("db_gap_lean_receivers_empty_path") // Path('') is the working directory
+			pyx.PtQFail("db_gap_lean_receivers_empty_path") // Path('') is the working directory
 		}
 		var start any
 		if dbPricingSQLTruthy(r[2]) {
 			s := colTailRunePrefix(colTailStr(r[2], "lean_receivers_start_type"), 10)
 			if s != "" {
 				if s[0] >= 0x80 {
-					ptQFail("db_gap_lean_receivers_start_unicode") // str.isdigit beyond ASCII
+					pyx.PtQFail("db_gap_lean_receivers_start_unicode") // str.isdigit beyond ASCII
 				}
 				if s[0] >= '0' && s[0] <= '9' && s < "9999" {
 					start = s
@@ -594,7 +597,7 @@ func dbGapLeanDeliveries(path string) ([]dbGapLeanDelivery, bool) {
 		if !ok {
 			continue
 		}
-		text := jsonDumps(attD, true, false)
+		text := pyx.JsonDumps(attD, true, false)
 		for i := 0; ; {
 			j := strings.Index(text[i:], colLRMark)
 			if j < 0 {
@@ -613,15 +616,15 @@ func dbGapLeanDeliveries(path string) ([]dbGapLeanDelivery, bool) {
 
 // dbGapLeanLoadsLine is json.loads of one text-mode line (errors="replace"): nil where it
 // raises a ValueError; a value that is not a dict raises (the caller's obj.get).
-func dbGapLeanLoadsLine(lb []byte) jsonObj {
-	v, err := jsonLoads(cmDecodeUTF8Replace(lb))
-	if err == errPyJSONUnsure {
-		ptQFail("db_gap_lean_json_unsure")
+func dbGapLeanLoadsLine(lb []byte) pyx.JsonObj {
+	v, err := pyx.JsonLoads(pyx.CmDecodeUTF8Replace(lb))
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("db_gap_lean_json_unsure")
 	}
 	if err != nil {
 		return nil
 	}
-	obj, isDict := v.(jsonObj)
+	obj, isDict := v.(pyx.JsonObj)
 	if !isDict {
 		dbGapLeanThrow("AttributeError: obj.get on a value that is not a dict")
 	}
@@ -631,13 +634,13 @@ func dbGapLeanLoadsLine(lb []byte) jsonObj {
 // dbGapLeanOrDict is `v or {}` (still any: a truthy non-dict raises only where .get runs).
 func dbGapLeanOrDict(v any) any {
 	if !colTruthy(v) {
-		return jsonObj{}
+		return pyx.JsonObj{}
 	}
 	return v
 }
 
-func dbGapLeanMustDict(v any) jsonObj {
-	d, ok := v.(jsonObj)
+func dbGapLeanMustDict(v any) pyx.JsonObj {
+	d, ok := v.(pyx.JsonObj)
 	if !ok {
 		dbGapLeanThrow("AttributeError: .get on a value that is not a dict")
 	}

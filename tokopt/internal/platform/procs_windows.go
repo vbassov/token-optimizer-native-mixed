@@ -1,7 +1,7 @@
 //go:build windows
 
 // The Windows process table straight from the Win32 API.
-package main
+package platform
 
 import (
 	"strings"
@@ -23,12 +23,12 @@ const (
 	processCommandLineInformation  = 60
 )
 
-type proc struct {
-	pid, ppid uint32
-	name      string // image name with extension, e.g. claude.exe
+type Proc struct {
+	Pid, Ppid uint32
+	Name      string // image name with extension, e.g. claude.exe
 }
 
-func snapshot() ([]proc, error) {
+func Snapshot() ([]Proc, error) {
 	h, err := syscall.CreateToolhelp32Snapshot(syscall.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil, err
@@ -39,13 +39,13 @@ func snapshot() ([]proc, error) {
 	if err := syscall.Process32First(h, &e); err != nil {
 		return nil, err
 	}
-	var out []proc
+	var out []Proc
 	for {
 		name := syscall.UTF16ToString(e.ExeFile[:])
 		if e.ProcessID == 0 {
 			name = "System Idle Process" // Toolhelp says "[System Process]"; CIM uses this name
 		}
-		out = append(out, proc{e.ProcessID, e.ParentProcessID, name})
+		out = append(out, Proc{e.ProcessID, e.ParentProcessID, name})
 		if syscall.Process32Next(h, &e) != nil {
 			break
 		}
@@ -53,18 +53,18 @@ func snapshot() ([]proc, error) {
 	return out, nil
 }
 
-func openLimited(pid uint32) (syscall.Handle, bool) {
+func OpenLimited(pid uint32) (syscall.Handle, bool) {
 	h, err := syscall.OpenProcess(processQueryLimitedInformation, false, pid)
 	return h, err == nil
 }
 
-func sessionID(pid uint32) (uint32, bool) {
+func SessionID(pid uint32) (uint32, bool) {
 	var sid uint32
 	r, _, _ := procProcessIdToSessionId.Call(uintptr(pid), uintptr(unsafe.Pointer(&sid)))
 	return sid, r != 0
 }
 
-func startTimeUTC(h syscall.Handle) string {
+func StartTimeUTC(h syscall.Handle) string {
 	var c, e, k, u syscall.Filetime
 	if syscall.GetProcessTimes(h, &c, &e, &k, &u) != nil {
 		return ""
@@ -72,7 +72,7 @@ func startTimeUTC(h syscall.Handle) string {
 	return time.Unix(0, c.Nanoseconds()).UTC().Format("2006-01-02T15:04:05Z")
 }
 
-func imagePath(h syscall.Handle) string {
+func ImagePath(h syscall.Handle) string {
 	buf := make([]uint16, 32768)
 	n := uint32(len(buf))
 	r, _, _ := procQueryFullProcessImageName.Call(uintptr(h), 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n)))
@@ -87,7 +87,7 @@ type unicodeString struct {
 	Buffer                *uint16
 }
 
-func commandLine(h syscall.Handle) string {
+func CommandLine(h syscall.Handle) string {
 	size := uint32(4096)
 	for i := 0; i < 4; i++ {
 		buf := make([]byte, size)
@@ -109,7 +109,7 @@ func commandLine(h syscall.Handle) string {
 	return ""
 }
 
-func stem(name string) string {
+func Stem(name string) string {
 	if i := strings.LastIndexByte(name, '.'); i > 0 {
 		return name[:i]
 	}

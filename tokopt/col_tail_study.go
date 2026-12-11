@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
@@ -31,13 +34,13 @@ func colTailStudy(e *colEnv) {
 		deadline = monotonic(e) + budgets(e).CountedSeconds
 	}
 	tables := colCtdTables(e)
-	defer swallowAs[colStudyAbort]()
+	defer platform.SwallowAs[colStudyAbort]()
 	study := colVSStudy(e, e.DB, now-30*86400*1_000_000, now, tables, deadline,
 		filepath.Join(e.SnapDir, "verbosity-walk-cache"))
-	study = append(study, jsonKV{"version", int64(1)}, jsonKV{"computed_at_utc", colCtdISO(now)}, jsonKV{"days", int64(30)})
+	study = append(study, pyx.JsonKV{K: "version", V: int64(1)}, pyx.JsonKV{K: "computed_at_utc", V: colCtdISO(now)}, pyx.JsonKV{K: "days", V: int64(30)})
 	path := filepath.Join(e.SnapDir, "verbosity-study.json")
 	text := strings.ReplaceAll(colVSDumpsIndent1(study), "\n", "\r\n") // write_text: text mode
-	_ = writeStringAtomic(path, text, 0o666)
+	_ = platform.WriteStringAtomic(path, text, 0o666)
 }
 
 // colTailLoadStudy is load_study(): the computed_at_utc of a usable study.
@@ -46,11 +49,11 @@ func colTailLoadStudy(e *colEnv, now int64) (int64, bool) {
 	if !ok {
 		return 0, false
 	}
-	data, isDict := v.(jsonObj)
+	data, isDict := v.(pyx.JsonObj)
 	if !isDict || !colCtdJSONEqInt(colGet(data, "version"), 1) {
 		return 0, false
 	}
-	cv, has := jsonObjGet(data, "computed_at_utc")
+	cv, has := pyx.JsonObjGet(data, "computed_at_utc")
 	if !has {
 		return 0, false // KeyError
 	}

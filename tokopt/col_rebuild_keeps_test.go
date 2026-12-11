@@ -9,18 +9,20 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 var rkEvents = []string{"savings_events", "compression_events", "counted_reread"}
 
-func rkLedger(t *testing.T) *sqlDB {
+func rkLedger(t *testing.T) *platform.SqlDB {
 	t.Helper()
-	db, err := sqlConnect(filepath.Join(t.TempDir(), "trends.db"), 5*time.Second, false)
+	db, err := platform.SqlConnect(filepath.Join(t.TempDir(), "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.close)
-	if err := db.script(colSchemaSQL); err != nil {
+	t.Cleanup(db.Close)
+	if err := db.Script(colSchemaSQL); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
@@ -33,25 +35,25 @@ func rkLedger(t *testing.T) *sqlDB {
 		"INSERT INTO counted_reread (event_key, source, session_uuid, event_ts, tokens) " +
 			"VALUES ('se:1', 'se', 'u', '1.0', 1000)",
 	} {
-		if _, err := db.exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	return db
 }
 
-func rkCounts(t *testing.T, db *sqlDB) map[string]int64 {
+func rkCounts(t *testing.T, db *platform.SqlDB) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, table := range append([]string{"session_log"}, rkEvents...) {
-		row, err := db.queryRow("SELECT COUNT(*) FROM " + table)
+		row, err := db.QueryRow("SELECT COUNT(*) FROM " + table)
 		if err != nil || row == nil {
 			t.Fatalf("count %s: %v", table, err)
 		}
-		out[table], _ = sqlColInt(row[0])
+		out[table], _ = platform.SqlColInt(row[0])
 	}
 	return out
 }

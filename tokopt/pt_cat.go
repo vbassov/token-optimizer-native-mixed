@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ptParseUnrangedCat is pipe_file_compress.parse_unranged_cat: (path, is
@@ -48,7 +51,7 @@ func ptParseUnrangedCat(command, cwd string) (string, bool, bool) {
 	if len(stmts) == 0 {
 		return "", false, true
 	}
-	base, ok := ptCatBaseDir(cwd)
+	base, ok := platform.PtCatBaseDir(cwd)
 	if !ok {
 		return "", false, false
 	}
@@ -60,7 +63,7 @@ func ptParseUnrangedCat(command, cwd string) (string, bool, bool) {
 		}
 		if len(remaining) == 0 && ptIsHarmlessPrefix(clean) {
 			if len(clean) == 2 && clean[0] == "cd" {
-				p, found, ok := ptResolveBashPath(clean[1], base)
+				p, found, ok := platform.PtResolveBashPath(clean[1], base)
 				if !ok {
 					return "", false, false
 				}
@@ -92,7 +95,7 @@ func ptParseUnrangedCat(command, cwd string) (string, bool, bool) {
 		strings.HasPrefix(target, "/dev/") {
 		return "", false, true
 	}
-	p, found, ok := ptResolveBashPath(target, base)
+	p, found, ok := platform.PtResolveBashPath(target, base)
 	if !ok {
 		return "", false, false
 	}
@@ -120,10 +123,10 @@ func ptNonnegInt(v any) (int64, bool) {
 	case nil, bool:
 		return 0, true
 	case json.Number:
-		if !pyNumberIsInt(x) {
+		if !pyx.NumberIsInt(x) {
 			return 0, false
 		}
-		n, err := strconv.ParseInt(pyIntRepr(x), 10, 64)
+		n, err := strconv.ParseInt(pyx.IntRepr(x), 10, 64)
 		if err != nil {
 			return 0, false
 		}
@@ -156,7 +159,7 @@ type ptCatJob struct {
 func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int64, exitNonZero bool, sessionEnv, storeID string) (*ptCatJob, bool, bool) {
 	cwdV := in["cwd"]
 	cwd := ""
-	if pyTruthy(cwdV) {
+	if pyx.PyTruthy(cwdV) {
 		s, ok := cwdV.(string)
 		if !ok {
 			return nil, false, false
@@ -171,7 +174,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	j := &ptCatJob{storeID: storeID, stdout: stdout}
 	strOf := func(k string) (string, bool) {
 		v := in[k]
-		if !pyTruthy(v) {
+		if !pyx.PyTruthy(v) {
 			return "", true
 		}
 		s, ok := v.(string)
@@ -186,17 +189,17 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if sessionEnv == "" || storeID == "" {
 		return j, true, true
 	}
-	if (exitCode != nil && exitNonZero) || stripSpace(stderr) != "" {
+	if (exitCode != nil && exitNonZero) || pyx.StripSpace(stderr) != "" {
 		return j, true, true
 	}
-	if stdout == "" || strings.Contains(stdout, "\x00") || runeLen(stdout) < 500 || len(splitLines(stdout)) < 15 {
+	if stdout == "" || strings.Contains(stdout, "\x00") || pyx.RuneLen(stdout) < 500 || len(pyx.SplitLines(stdout)) < 15 {
 		return j, true, true
 	}
 	fp, found, ok := ptParseUnrangedCat(command, cwd)
 	if !ok {
 		return nil, false, false
 	}
-	if !found || fp == "" || ptCatPathUnusable(fp) || transcript == "" {
+	if !found || fp == "" || platform.PtCatPathUnusable(fp) || transcript == "" {
 		return j, true, true
 	}
 	if tst, err := os.Stat(transcript); err != nil || !tst.Mode().IsRegular() {
@@ -209,7 +212,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !ptSessionIDOK(storeID) {
 		return nil, false, false
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return nil, false, false
 	}
@@ -217,10 +220,10 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	store := newPtStore(snap, storeID)
 	var rawCursor any
 	haveCursor := false
-	db, exists := sqlConnectRO(store.dbPath, 50*time.Millisecond)
+	db, exists := platform.SqlConnectRO(store.dbPath, 50*time.Millisecond)
 	if exists {
-		defer db.close()
-		if row, err := db.queryRow("SELECT value FROM session_meta WHERE key = ?", "compact_scan_cursor"); err == nil && row != nil {
+		defer db.Close()
+		if row, err := db.QueryRow("SELECT value FROM session_meta WHERE key = ?", "compact_scan_cursor"); err == nil && row != nil {
 			rawCursor, haveCursor = row[0], true
 		}
 	}
@@ -230,11 +233,11 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	}
 	j.cursor = cursor
 	if foundBoundary {
-		j.reset = &prrResetPlan{full: !pyTruthy(in["agent_id"])}
+		j.reset = &prrResetPlan{full: !pyx.PyTruthy(in["agent_id"])}
 		j.resetSID = sessionEnv
 		return j, true, true
 	}
-	real, ok := resolveExisting(fp)
+	real, ok := platform.ResolveExisting(fp)
 	if !ok {
 		return nil, false, false
 	}
@@ -243,7 +246,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 		if !exists {
 			return nil, true
 		}
-		m, err := db.queryRowMap("SELECT * FROM file_reads WHERE file_path = ?", p)
+		m, err := db.QueryRowMap("SELECT * FROM file_reads WHERE file_path = ?", p)
 		if err != nil {
 			if strings.Contains(err.Error(), "no such table") {
 				return nil, true
@@ -260,7 +263,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 			return nil, false, false
 		}
 	}
-	now := ptNow()
+	now := platform.PtNow()
 	proves, ok := ptCatEntryProves(entry, st, tuid, now)
 	if !ok {
 		return nil, false, false
@@ -268,7 +271,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !proves {
 		readCount := int64(0)
 		if entry != nil {
-			n, ok := sqlColInt(entry["read_count"])
+			n, ok := platform.SqlColInt(entry["read_count"])
 			if entry["read_count"] != nil && !ok {
 				return nil, false, false
 			}
@@ -278,7 +281,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 			nil, now, "", "", int64(0), "", 0.0, tuid, int64(0)}
 		return j, true, true
 	}
-	lines := len(splitLines(stdout))
+	lines := len(pyx.SplitLines(stdout))
 	note := fmt.Sprintf("[Token Optimizer: %s (%d lines, lines 1-%d, %d bytes) is unchanged since your earlier full read in this session.]",
 		filepath.Base(fp), lines, lines, st.Size())
 	// archive_and_wrap(command, stdout, note, session_id=sid)
@@ -299,8 +302,8 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if _, ok := redactCredentials(stdout, false); !ok {
 		return nil, false, false
 	}
-	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(note, runeLen(stdout), expand), stdout, true,
-		ptBuildArchivePointer("", runeLen(stdout), expand), false, 2206)
+	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(note, pyx.RuneLen(stdout), expand), stdout, true,
+		ptBuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
 	j.candidate = ptGateOrNone(eg, stdout, wrapped, "bash_reread_unchanged", "Bash", command, exitCode, true)
 	if j.candidate == "" {
 		return j, true, true
@@ -309,7 +312,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !ok {
 		return nil, false, false
 	}
-	j.logCommand = runeHead(red, 100)
+	j.logCommand = pyx.RuneHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(stdout)-ptTokensOf(j.candidate))
 	if !ptCompressionLogSure() {
 		return nil, false, false
@@ -328,7 +331,7 @@ func ptCatEntryProves(entry map[string]any, st os.FileInfo, tuid string, now flo
 		if v == nil {
 			return 0, true
 		}
-		return sqlColInt(v)
+		return platform.SqlColInt(v)
 	}
 	mt, ok1 := num("mtime_ns")
 	sz, ok2 := num("size_bytes")
@@ -343,8 +346,8 @@ func ptCatEntryProves(entry map[string]any, st os.FileInfo, tuid string, now flo
 	}
 	full := false
 	if rs, ok := entry["ranges_seen"].(string); ok && rs != "" {
-		v, err := jsonLoads(rs)
-		if err == errPyJSONUnsure {
+		v, err := pyx.JsonLoads(rs)
+		if err == pyx.ErrPyJSONUnsure {
 			return false, false
 		}
 		if list, ok := v.([]any); err == nil && ok {
@@ -400,18 +403,18 @@ func (j *ptCatJob) run(r *ptRun, covSID string) string {
 		s := newPtStore(r.snap, j.storeID)
 		if db, err := s.connect(); err == nil {
 			if j.cursor != "" {
-				if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", j.cursor); err == nil {
-					_ = db.commit()
+				if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", j.cursor); err == nil {
+					_ = db.Commit()
 				}
 			}
 			if j.reset != nil {
 				j.reset.run(db, r.snap, j.resetSID)
 			}
 			if j.upsert != nil {
-				if _, err := db.exec(ptFileReadsUpsertSQL, j.upsert...); err == nil {
-					_ = db.commit()
+				if _, err := db.Exec(ptFileReadsUpsertSQL, j.upsert...); err == nil {
+					_ = db.Commit()
 				} else {
-					_ = db.rollback()
+					_ = db.Rollback()
 				}
 			}
 		}
@@ -426,7 +429,7 @@ func (j *ptCatJob) run(r *ptRun, covSID string) string {
 	}
 	ptLogCompressionEvent(r.snap, ptCompressionEvent{feature: "bash_reread_unchanged", sessionID: covSID, commandPattern: j.logCommand,
 		tier: "measured", verified: true, qualityPreserved: true,
-		originalTokens: ptEstimateTokens(j.stdout), compressedTokens: ptEstimateTokens(j.candidate)})
+		originalTokens: pyx.PtEstimateTokens(j.stdout), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate
 }
 

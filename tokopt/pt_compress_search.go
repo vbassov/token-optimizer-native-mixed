@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -29,7 +31,7 @@ func ptSearchRegex() *ptSearchRegexps {
 	ptSearchOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -38,13 +40,13 @@ func ptSearchRegex() *ptSearchRegexps {
 		r := &ptSearchRegexps{
 			fileLine:    c(`^(.+?):(\d+)[:](.*)$`, 0),
 			searchMatch: c(`^((?:[A-Za-z]:)?[^:\n]+):(\d+):(.*)$`, 0),
-			minified:    c(`(?:\.min\.(?:m|c)?js|\.min\.css)$`, reI),
+			minified:    c(`(?:\.min\.(?:m|c)?js|\.min\.css)$`, pyx.ReI),
 			tokSplit:    c(`[/=:,]`, 0),
 			stackMarkers: c(`(?:Traceback \(most recent call last\)|`+
 				`^\s+at\s+[\w.$]+\(|`+
 				`Caused by:|`+
 				`Exception in thread|`+
-				`^\s+at\s+[\w.]+\([^)]+:\d+\))`, reM),
+				`^\s+at\s+[\w.]+\([^)]+:\d+\))`, pyx.ReM),
 			stackFrame: c(`^\s+(?:at\s+)?(.+?)\s+`, 0),
 		}
 		if firstErr == nil {
@@ -74,15 +76,15 @@ func ptExplicitlyTargeted(re *ptSearchRegexps, command string) (map[string]bool,
 	if command != "" {
 		t, err := ptShlexSplit(command)
 		if err != nil {
-			t = strings.FieldsFunc(command, isPySpace)
+			t = strings.FieldsFunc(command, pyx.IsPySpace)
 		}
 		toks = t
 	}
 	if len(toks) > 1 {
 		for _, tok := range toks[1:] {
-			low := strings.ReplaceAll(pyLower(tok), `\`, "/")
+			low := strings.ReplaceAll(pyx.Lower(tok), `\`, "/")
 			var parts []string
-			for _, p := range reSplit(re.tokSplit, low) {
+			for _, p := range pyx.ReSplit(re.tokSplit, low) {
 				if p != "" {
 					parts = append(parts, p)
 				}
@@ -129,7 +131,7 @@ func ptClassifyNoisyPath(re *ptSearchRegexps, fp string, folders map[string]bool
 			return strings.Join(parts[:idx+1], "/") + "/"
 		}
 	}
-	baseLow := pyLower(parts[len(parts)-1])
+	baseLow := pyx.Lower(parts[len(parts)-1])
 	parent := "./"
 	if len(parts) > 1 {
 		parent = strings.Join(parts[:len(parts)-1], "/") + "/"
@@ -140,7 +142,7 @@ func ptClassifyNoisyPath(re *ptSearchRegexps, fp string, folders map[string]bool
 		}
 		return parent + " (lockfiles)"
 	}
-	if reSearch(re.minified, baseLow) != nil {
+	if pyx.ReSearch(re.minified, baseLow) != nil {
 		if minified {
 			return ""
 		}
@@ -165,11 +167,11 @@ type ptFoldBucket struct {
 func ptLineRangeSuffix(re *ptSearchRegexps, lines []string) (string, bool) {
 	var nums []int
 	for _, ln := range lines {
-		m := reMatch(re.searchMatch, ln)
+		m := pyx.ReMatch(re.searchMatch, ln)
 		if m == nil {
 			continue
 		}
-		g, _, _, _ := pyreGroup(m, 2)
+		g, _, _, _ := pyx.PyreGroup(m, 2)
 		n, err := strconv.Atoi(g)
 		if err != nil {
 			return "", false
@@ -307,10 +309,10 @@ func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, com
 	if output == "" {
 		return output, true
 	}
-	if len(splitLines(stripSpace(output))) < 30 {
+	if len(pyx.SplitLines(pyx.StripSpace(output))) < 30 {
 		return output, true
 	}
-	lines := splitLines(stripSpace(ptStripANSI(output)))
+	lines := pyx.SplitLines(pyx.StripSpace(ptStripANSI(output)))
 	if len(lines) < 30 {
 		return output, true
 	}
@@ -318,12 +320,12 @@ func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, com
 	index := map[string]int{}
 	var noFile []string
 	for _, ln := range lines {
-		m := reMatch(re.fileLine, ln)
+		m := pyx.ReMatch(re.fileLine, ln)
 		if m == nil {
 			noFile = append(noFile, ln)
 			continue
 		}
-		name, _, _, _ := pyreGroup(m, 1)
+		name, _, _, _ := pyx.PyreGroup(m, 1)
 		i, seen := index[name]
 		if !seen {
 			i = len(files)
@@ -340,25 +342,25 @@ func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, com
 
 // ptLooksLikeStackTrace is bash_compress._looks_like_stack_trace.
 func ptLooksLikeStackTrace(re *ptSearchRegexps, text string) bool {
-	return len(splitLines(text)) >= 15 && reSearch(re.stackMarkers, text) != nil
+	return len(pyx.SplitLines(text)) >= 15 && pyx.ReSearch(re.stackMarkers, text) != nil
 }
 
 // ptCompressStackTrace is bash_compress._compress_stack_trace.
 func ptCompressStackTrace(re *ptSearchRegexps, output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 15 {
 		return output
 	}
 	var exc, frames []string
 	in := false
 	for _, line := range lines {
-		st := stripSpace(line)
+		st := pyx.StripSpace(line)
 		if strings.HasPrefix(st, "Traceback") || strings.HasPrefix(st, "Exception in thread") {
 			in = true
 			exc = append(exc, line)
 			continue
 		}
-		isFrame := strings.HasPrefix(st, "File ") || strings.HasPrefix(st, "at ") || reMatch(re.stackFrame, line) != nil
+		isFrame := strings.HasPrefix(st, "File ") || strings.HasPrefix(st, "at ") || pyx.ReMatch(re.stackFrame, line) != nil
 		if in && !isFrame {
 			if st != "" && !strings.HasPrefix(st, "...") {
 				exc = append(exc, line)
@@ -380,7 +382,7 @@ func ptCompressStackTrace(re *ptSearchRegexps, output string) string {
 		out = append(out, fmt.Sprintf("... (%d stack frames omitted)", omitted))
 	}
 	result := strings.Join(out, "\n")
-	if float64(runeLen(result)) >= float64(runeLen(output))*0.9 {
+	if float64(pyx.RuneLen(result)) >= float64(pyx.RuneLen(output))*0.9 {
 		return output
 	}
 	return result

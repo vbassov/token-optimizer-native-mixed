@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ---- profile "detect": the five transcript waste detectors ------------------
@@ -79,37 +81,37 @@ func projectDetect(line []byte) ([]byte, bool) {
 	typ, _ := str(rec["type"])
 	switch typ {
 	case "tool_result":
-		return pick(rec, "type", "content", "is_error").encode(), true
+		return pick(rec, "type", "content", "is_error").Encode(), true
 	case "assistant":
-		o := obj{{"type", rec["type"]}}
+		o := pyx.Obj{{K: "type", V: rec["type"]}}
 		if m, present := rec["message"]; present {
 			msg, isObj := object(m)
 			if !isObj {
-				return append(o, kv{"message", m}).encode(), true
+				return append(o, pyx.Kv{K: "message", V: m}).Encode(), true
 			}
 			slim := pick(msg, "usage")
 			if c, ok := msg["content"]; ok && isArray(c) {
 				if items, ok := toolUseItems(c, "type", "name", "input"); ok {
-					slim = append(slim, kv{"content", items})
+					slim = append(slim, pyx.Kv{K: "content", V: items})
 				}
 			} // non-list content: Python skips the blocks, same as no content
-			o = append(o, kv{"message", slim.encode()})
+			o = append(o, pyx.Kv{K: "message", V: slim.Encode()})
 		}
-		return o.encode(), true
+		return o.Encode(), true
 	case "user":
-		o := obj{{"type", rec["type"]}}
+		o := pyx.Obj{{K: "type", V: rec["type"]}}
 		if m, present := rec["message"]; present {
 			msg, isObj := object(m)
 			if !isObj {
-				return append(o, kv{"message", m}).encode(), true
+				return append(o, pyx.Kv{K: "message", V: m}).Encode(), true
 			}
-			var slim obj
+			var slim pyx.Obj
 			if c, ok := msg["content"]; ok {
-				slim = append(slim, kv{"content", userTextBlocks(c)})
+				slim = append(slim, pyx.Kv{K: "content", V: userTextBlocks(c)})
 			}
-			o = append(o, kv{"message", slim.encode()})
+			o = append(o, pyx.Kv{K: "message", V: slim.Encode()})
 		}
-		return o.encode(), true
+		return o.Encode(), true
 	}
 	return nil, false
 }
@@ -133,8 +135,8 @@ func userTextBlocks(c raw) raw {
 			continue
 		}
 		if t, ok := str(block["type"]); ok && t == "text" {
-			kept = append(kept, pick(block, "type", "text").encode())
+			kept = append(kept, pick(block, "type", "text").Encode())
 		}
 	}
-	return encodeArr(kept)
+	return pyx.EncodeArr(kept)
 }

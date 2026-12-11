@@ -14,12 +14,15 @@ package main
 //	keepwarm_plist      lifecycle._heal_keepwarm_plist_path
 //	console_flash       daemon._heal_windows_console_flash
 //
-// What these blocks cannot judge is skipped (ptQFail) before anything is
+// What these blocks cannot judge is skipped (pyx.PtQFail) before anything is
 // written.
 
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
@@ -69,7 +72,7 @@ func ssEHDaemonEnsure(c *ssCtx) {
 	if ssDmnSandboxed(c) || ssDmnRemoteLean(c) {
 		return // noop-sandbox / noop-remote
 	}
-	if ptQTruthy(c.readConfigFlag("daemon_disabled", false)) {
+	if pyx.PtQTruthy(c.readConfigFlag("daemon_disabled", false)) {
 		return // noop-disabled
 	}
 	if ssDmnMarkerPresent(c) {
@@ -81,8 +84,8 @@ func ssEHDaemonEnsure(c *ssCtx) {
 		if !ok || reason == "" { // `_mk_reason or 'reason unknown'`
 			reason = "reason unknown"
 		}
-		c.Print(jsonDumps(jsonObj{{"systemMessage",
-			"  [Token Optimizer] Dashboard daemon self-heal disabled: " +
+		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage",
+			V: "  [Token Optimizer] Dashboard daemon self-heal disabled: " +
 				"install failed permanently (" + reason + "). " +
 				"Retry: " + ssDmnMeasureCLI(c) + " setup-daemon"}}, true, false))
 		return // noop-install-failed
@@ -118,13 +121,13 @@ func ssEHKeepwarmPlist(c *ssCtx) {
 	if ssDmnSandboxed(c) {
 		return
 	}
-	home, ok := userHome()
+	home, ok := platform.UserHome()
 	if !ok {
-		ptQFail("home for the keep-warm plist")
+		pyx.PtQFail("home for the keep-warm plist")
 	}
 	plist := filepath.Join(home, "Library", "LaunchAgents", "com.token-optimizer.keepwarm.plist")
 	if st, err := os.Stat(plist); err == nil && st.Mode().IsRegular() {
-		ptQFail("keepwarm_plist_present")
+		pyx.PtQFail("keepwarm_plist_present")
 	}
 }
 

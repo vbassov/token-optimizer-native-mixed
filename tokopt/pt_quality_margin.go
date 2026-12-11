@@ -16,7 +16,7 @@ package main
 // right there, with the same code as a tick that was due at the start.
 //
 // The late plan cannot hand off any more (the earlier handlers have written).
-// When it is not sure (ptQUnsure, or any panic) the tick is dropped: the marker
+// When it is not sure (pyx.PtQUnsure, or any panic) the tick is dropped: the marker
 // is untouched, so the next call finds it at least 120 s old, plans the tick
 // before anything is written and hands that call to Python as a due tick
 // always has. A dropped tick delays the quality refresh by one tool call.
@@ -25,6 +25,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 type ptQMarkerKind int
@@ -41,8 +43,8 @@ var ptQLateNow = time.Now
 // ptQualityMarkerState classifies the throttle marker of a call whose marker is
 // not certainly idle (ptQualityIdle said no). why names the reason of kind Other.
 func ptQualityMarkerState(in map[string]any, now time.Time) (kind ptQMarkerKind, marker, why string) {
-	home, ok := claudeHome()
-	if !ok || !ptLocalHost() {
+	home, ok := platform.ClaudeHome()
+	if !ok || !platform.PtLocalHost() {
 		return ptQMarkerOther, "", "host"
 	}
 	name, ok := ptQualityMarkerName(in)

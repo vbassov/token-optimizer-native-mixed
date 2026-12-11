@@ -21,6 +21,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -41,7 +44,7 @@ func ptBuiltinRegex() *ptBuiltinRegexps {
 	ptBuiltinOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -51,44 +54,13 @@ func ptBuiltinRegex() *ptBuiltinRegexps {
 			contentLine: c(`^((?:[A-Za-z]:)?[^:\n]+):(\d+):(.*)$`, 0),
 			countLine:   c(`^((?:[A-Za-z]:)?[^:\n]+):(\d+)\s*$`, 0),
 			errWarn: c(`(?:^|\b)(?:error|fatal|warning|warn|panic|exception|traceback|`+
-				`permission denied|no such file|timed out|timeout|access denied)\b`, reI),
+				`permission denied|no such file|timed out|timeout|access denied)\b`, pyx.ReI),
 		}
 		if firstErr == nil {
 			ptBuiltinRe = r
 		}
 	})
 	return ptBuiltinRe
-}
-
-// pyTruthyAny is bool(v) for a parsed JSON value.
-func pyTruthyAny(v any) bool {
-	switch x := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return x
-	case string:
-		return x != ""
-	case json.Number:
-		f, err := strconv.ParseFloat(string(x), 64)
-		return err != nil || f != 0
-	case float64:
-		return x != 0
-	case []any:
-		return len(x) > 0
-	case jsonObj:
-		return len(x) > 0
-	}
-	return true
-}
-
-func jsonObjGet(o jsonObj, k string) (any, bool) {
-	for _, kv := range o {
-		if kv.k == k {
-			return kv.v, true
-		}
-	}
-	return nil, false
 }
 
 // ptPyIntOf is int(v) for a JSON int or bool; ok=false otherwise (or too big).
@@ -100,10 +72,10 @@ func ptPyIntOf(v any) (int, bool) {
 		}
 		return 0, true
 	case json.Number:
-		if !pyNumberIsInt(x) {
+		if !pyx.NumberIsInt(x) {
 			return 0, false
 		}
-		n, err := strconv.Atoi(pyIntRepr(x))
+		n, err := strconv.Atoi(pyx.IntRepr(x))
 		return n, err == nil
 	}
 	return 0, false
@@ -114,7 +86,7 @@ func ptIsPyInt(v any) bool { // isinstance(v, int), bool included
 	case bool:
 		return true
 	case json.Number:
-		return pyNumberIsInt(x)
+		return pyx.NumberIsInt(x)
 	}
 	return false
 }
@@ -148,22 +120,22 @@ func ptGrepPassthrough(ti map[string]any) bool {
 }
 
 func (b *ptBuiltinRegexps) isErrorOrWarning(vis *ptVisRegexps, line string) bool {
-	st := stripSpace(line)
+	st := pyx.StripSpace(line)
 	if st == "" {
 		return false
 	}
 	if ptHasPrefixAny(st, []string{"rg:", "grep:", "Error:", "Warning:", "FATAL:", "ERROR:"}) {
 		return true
 	}
-	return ptIsErrorOrFailureLine(vis, st, false, true) || reSearch(b.errWarn, st) != nil
+	return ptIsErrorOrFailureLine(vis, st, false, true) || pyx.ReSearch(b.errWarn, st) != nil
 }
 
 func (b *ptBuiltinRegexps) trimMatch(vis *ptVisRegexps, body string) string {
-	n := runeLen(body)
+	n := pyx.RuneLen(body)
 	if n <= 160 || b.isErrorOrWarning(vis, body) {
 		return body
 	}
-	return fmt.Sprintf("%s... [trimmed, +%d chars]", runeHead(body, 160), n-160)
+	return fmt.Sprintf("%s... [trimmed, +%d chars]", pyx.RuneHead(body, 160), n-160)
 }
 
 func ptPassesSavings(orig, rep int, minRatio float64) bool {
@@ -198,10 +170,10 @@ func ptIsDigitStr(s string) (bool, bool) {
 
 // ptCompressGrepContent is compress_grep_content ("" = None; ok=false: not sure).
 func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, numFiles int, numMatches *int) (string, bool) {
-	if runeLen(text) < 4096 || numFiles <= 1 {
+	if pyx.RuneLen(text) < 4096 || numFiles <= 1 {
 		return "", true
 	}
-	lines := splitLines(text)
+	lines := pyx.SplitLines(text)
 	if len(lines) < 15 {
 		return "", true
 	}
@@ -224,18 +196,18 @@ func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, 
 			errs = append(errs, ln)
 			continue
 		}
-		m := reMatch(b.contentLine, ln)
+		m := pyx.ReMatch(b.contentLine, ln)
 		if m == nil {
 			return "", true
 		}
-		f, _, _, _ := pyreGroup(m, 1)
-		lno, _, _, _ := pyreGroup(m, 2)
-		body, _, _, _ := pyreGroup(m, 3)
+		f, _, _, _ := pyx.PyreGroup(m, 1)
+		lno, _, _, _ := pyx.PyreGroup(m, 2)
+		body, _, _, _ := pyx.PyreGroup(m, 3)
 		dig, sure := ptIsDigitStr(f)
 		if !sure {
 			return "", false
 		}
-		if stripSpace(f) == "" || dig {
+		if pyx.StripSpace(f) == "" || dig {
 			return "", true
 		}
 		if _, seen := files[f]; !seen {
@@ -256,7 +228,7 @@ func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, 
 		totalMatches = max(parsed, *numMatches)
 	}
 	out := []string{fmt.Sprintf("[Grep results: %s matches across %s files (all file:line locations preserved; long lines trimmed).]",
-		ptThousands(totalMatches), ptThousands(totalFiles))}
+		pyx.PtThousands(totalMatches), pyx.PtThousands(totalFiles))}
 	for _, f := range order {
 		out = append(out, fmt.Sprintf("%s (%d):", f, len(files[f])))
 		for _, h := range files[f] {
@@ -269,7 +241,7 @@ func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, 
 		out = append(out, errs...)
 	}
 	result := strings.Join(out, "\n")
-	if !ptPassesSavings(runeLen(text), runeLen(result), 0.15) {
+	if !ptPassesSavings(pyx.RuneLen(text), pyx.RuneLen(result), 0.15) {
 		return "", true
 	}
 	return result, true
@@ -277,7 +249,7 @@ func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, 
 
 // ptSplitDirBase is _split_dir_base (ok=false = None).
 func ptSplitDirBase(path string) (string, string, bool) {
-	p := stripSpace(path)
+	p := pyx.StripSpace(path)
 	if p == "" {
 		return "", "", false
 	}
@@ -300,12 +272,12 @@ func ptSplitDirBase(path string) (string, string, bool) {
 
 // ptCompressGrepCount is compress_grep_count ("" = None; ok=false: not sure).
 func ptCompressGrepCount(b *ptBuiltinRegexps, text string) (string, bool) {
-	if runeLen(text) < 4096 {
+	if pyx.RuneLen(text) < 4096 {
 		return "", true
 	}
 	var lines []string
-	for _, ln := range splitLines(text) {
-		if stripSpace(ln) != "" {
+	for _, ln := range pyx.SplitLines(text) {
+		if pyx.StripSpace(ln) != "" {
 			lines = append(lines, ln)
 		}
 	}
@@ -325,17 +297,17 @@ func ptCompressGrepCount(b *ptBuiltinRegexps, text string) (string, bool) {
 			errs = append(errs, ln)
 			continue
 		}
-		m := reMatch(b.countLine, ln)
+		m := pyx.ReMatch(b.countLine, ln)
 		if m == nil {
 			return "", true
 		}
-		g1, _, _, _ := pyreGroup(m, 1)
-		g2, _, _, _ := pyreGroup(m, 2)
+		g1, _, _, _ := pyx.PyreGroup(m, 1)
+		g2, _, _, _ := pyx.PyreGroup(m, 2)
 		prefix, base, ok := ptSplitDirBase(g1)
 		if !ok {
 			return "", true
 		}
-		if ok, _ := ptASCIIDigits(g2); !ok {
+		if ok, _ := pyx.PtASCIIDigits(g2); !ok {
 			return "", false
 		}
 		cnt, err := strconv.Atoi(g2)
@@ -353,7 +325,7 @@ func ptCompressGrepCount(b *ptBuiltinRegexps, text string) (string, bool) {
 		return "", true
 	}
 	out := []string{fmt.Sprintf("[Grep counts: %s matches across %s files (%s dirs; all files preserved).]",
-		ptThousands(totalMatches), ptThousands(totalFiles), ptThousands(len(order)))}
+		pyx.PtThousands(totalMatches), pyx.PtThousands(totalFiles), pyx.PtThousands(len(order)))}
 	for _, p := range order {
 		var parts []string
 		for _, it := range groups[p] {
@@ -370,7 +342,7 @@ func ptCompressGrepCount(b *ptBuiltinRegexps, text string) (string, bool) {
 		out = append(out, errs...)
 	}
 	result := strings.Join(out, "\n")
-	if !ptPassesSavings(runeLen(text), runeLen(result), 0.25) {
+	if !ptPassesSavings(pyx.RuneLen(text), pyx.RuneLen(result), 0.25) {
 		return "", true
 	}
 	return result, true
@@ -383,7 +355,7 @@ func ptCompressGlobPaths(paths []string, totalMatches *int, truncated bool, labe
 	}
 	raw := 0
 	for _, p := range paths {
-		raw += runeLen(p) + 1
+		raw += pyx.RuneLen(p) + 1
 	}
 	if raw < 4096 {
 		return nil
@@ -401,15 +373,15 @@ func ptCompressGlobPaths(paths []string, totalMatches *int, truncated bool, labe
 		groups[prefix] = append(groups[prefix], base)
 	}
 	listed := len(paths)
-	note := ptThousands(listed)
+	note := pyx.PtThousands(listed)
 	if totalMatches != nil && *totalMatches > listed {
-		note = ptThousands(listed) + " of " + ptThousands(*totalMatches)
+		note = pyx.PtThousands(listed) + " of " + pyx.PtThousands(*totalMatches)
 	}
 	trunc := ""
 	if truncated {
 		trunc = " (truncated)"
 	}
-	out := []string{fmt.Sprintf("[%s: %s files across %s dirs%s; all paths preserved]", label, note, ptThousands(len(order)), trunc)}
+	out := []string{fmt.Sprintf("[%s: %s files across %s dirs%s; all paths preserved]", label, note, pyx.PtThousands(len(order)), trunc)}
 	for _, p := range order {
 		j := strings.Join(groups[p], ", ")
 		if p != "" {
@@ -419,7 +391,7 @@ func ptCompressGlobPaths(paths []string, totalMatches *int, truncated bool, labe
 	}
 	rep := 0
 	for _, ln := range out {
-		rep += runeLen(ln) + 1
+		rep += pyx.RuneLen(ln) + 1
 	}
 	if !ptPassesSavings(raw, rep, 0.25) {
 		return nil
@@ -443,7 +415,7 @@ func ptBuiltinTotal(v any) (*int, bool) {
 
 // ptBuildBuiltinOutput is build_builtin_updated_output: (updated, origChars,
 // repChars, built, sure).
-func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer string) (jsonObj, int, int, bool, bool) {
+func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, footer string) (pyx.JsonObj, int, int, bool, bool) {
 	b, vis, eg := ptBuiltinRegex(), ptVisRegex(), ptEmitGateRegex()
 	if b == nil || vis == nil || eg == nil {
 		return nil, 0, 0, false, false
@@ -465,24 +437,24 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 		}
 		return orig, safe, true
 	}
-	replace := func(k string, v any) jsonObj {
-		out := append(jsonObj(nil), raw...)
+	replace := func(k string, v any) pyx.JsonObj {
+		out := append(pyx.JsonObj(nil), raw...)
 		for i := range out {
-			if out[i].k == k {
-				out[i].v = v
+			if out[i].K == k {
+				out[i].V = v
 				return out
 			}
 		}
-		return append(out, jsonKV{k, v})
+		return append(out, pyx.JsonKV{K: k, V: v})
 	}
-	listResult := func(orig, safe, summary []string, feature, gateTool string) (jsonObj, int, int, bool, bool) {
-		newNames := append(append([]string(nil), summary...), stripSpace(footer))
+	listResult := func(orig, safe, summary []string, feature, gateTool string) (pyx.JsonObj, int, int, bool, bool) {
+		newNames := append(append([]string(nil), summary...), pyx.StripSpace(footer))
 		origChars, repChars := 0, 0
 		for _, f := range orig {
-			origChars += runeLen(f) + 1
+			origChars += pyx.RuneLen(f) + 1
 		}
 		for _, ln := range newNames {
-			repChars += runeLen(ln) + 1
+			repChars += pyx.RuneLen(ln) + 1
 		}
 		if !ptPassesSavings(origChars, repChars, 0.25) {
 			return nil, 0, 0, false, true
@@ -496,8 +468,8 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 		}
 		up := replace("filenames", items)
 		for i := range up {
-			if up[i].k == "numFiles" {
-				up[i].v = json.Number(strconv.Itoa(len(orig)))
+			if up[i].K == "numFiles" {
+				up[i].V = json.Number(strconv.Itoa(len(orig)))
 			}
 		}
 		return up, origChars, repChars, true, true
@@ -507,9 +479,9 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 		if ptGrepPassthrough(ti) {
 			return nil, 0, 0, false, true
 		}
-		mode, _ := jsonObjGet(raw, "mode")
-		filenames, _ := jsonObjGet(raw, "filenames")
-		numFilesV, _ := jsonObjGet(raw, "numFiles")
+		mode, _ := pyx.JsonObjGet(raw, "mode")
+		filenames, _ := pyx.JsonObjGet(raw, "filenames")
+		numFilesV, _ := pyx.JsonObjGet(raw, "numFiles")
 		fl, isList := filenames.([]any)
 		if !isList || !ptIsPyInt(numFilesV) {
 			return nil, 0, 0, false, true
@@ -518,8 +490,8 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		contentV, _ := jsonObjGet(raw, "content")
-		if content, isStr := contentV.(string); isStr && runeLen(content) >= 4096 {
+		contentV, _ := pyx.JsonObjGet(raw, "content")
+		if content, isStr := contentV.(string); isStr && pyx.RuneLen(content) >= 4096 {
 			safeContent, ok := redact(content)
 			if !ok {
 				return nil, 0, 0, false, false
@@ -532,7 +504,7 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 				minRatio = 0.25
 			} else {
 				var nm *int
-				if v, _ := jsonObjGet(raw, "numMatches"); v != nil {
+				if v, _ := pyx.JsonObjGet(raw, "numMatches"); v != nil {
 					n, ok := ptPyIntOf(v)
 					if !ok {
 						return nil, 0, 0, false, false
@@ -548,7 +520,7 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 				return nil, 0, 0, false, true
 			}
 			newContent := comp + footer
-			origChars, repChars := runeLen(content), runeLen(newContent)
+			origChars, repChars := pyx.RuneLen(content), pyx.RuneLen(newContent)
 			if !ptPassesSavings(origChars, repChars, minRatio) {
 				return nil, 0, 0, false, true
 			}
@@ -564,9 +536,9 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		tf, _ := jsonObjGet(raw, "totalFiles")
+		tf, _ := pyx.JsonObjGet(raw, "totalFiles")
 		var total *int
-		if pyTruthyAny(tf) {
+		if pyx.TruthyAny(tf) {
 			t, ok := ptBuiltinTotal(tf)
 			if !ok {
 				return nil, 0, 0, false, false
@@ -581,10 +553,10 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 		}
 		return listResult(orig, safe, summary, "builtin_grep", "Grep")
 	case "Glob":
-		filenames, _ := jsonObjGet(raw, "filenames")
-		nf, _ := jsonObjGet(raw, "numFiles")
-		tr, _ := jsonObjGet(raw, "truncated")
-		dur, _ := jsonObjGet(raw, "durationMs")
+		filenames, _ := pyx.JsonObjGet(raw, "filenames")
+		nf, _ := pyx.JsonObjGet(raw, "numFiles")
+		tr, _ := pyx.JsonObjGet(raw, "truncated")
+		dur, _ := pyx.JsonObjGet(raw, "durationMs")
 		fl, isList := filenames.([]any)
 		_, trBool := tr.(bool)
 		_, durNum := dur.(json.Number)
@@ -596,7 +568,7 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		tmV, _ := jsonObjGet(raw, "totalMatches")
+		tmV, _ := pyx.JsonObjGet(raw, "totalMatches")
 		total, ok := ptBuiltinTotal(tmV)
 		if !ok {
 			return nil, 0, 0, false, false
@@ -610,8 +582,8 @@ func ptBuildBuiltinOutput(tool string, raw jsonObj, ti map[string]any, footer st
 	return nil, 0, 0, false, true
 }
 
-var ptSemverRe = lazyRe(`([0-9]+)\.([0-9]+)\.([0-9]+)`)
-var ptAIAgentRe = lazyRe(`claude-code[_-]([0-9]+)\.([0-9]+)\.([0-9]+)`)
+var ptSemverRe = pyx.LazyRe(`([0-9]+)\.([0-9]+)\.([0-9]+)`)
+var ptAIAgentRe = pyx.LazyRe(`claude-code[_-]([0-9]+)\.([0-9]+)\.([0-9]+)`)
 
 // ptVersionSupported is _is_version_supported; ok=false when a version
 // string is not plain ASCII (\d and int() accept other digits).
@@ -628,19 +600,19 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 		return v[0] > 2 || v[0] == 2 && v[1] >= 1, true
 	}
 	for _, k := range []string{"CLAUDE_CODE_VERSION", "CLAUDE_VERSION"} {
-		raw := stripSpace(os.Getenv(k))
+		raw := pyx.StripSpace(os.Getenv(k))
 		if raw == "" {
 			continue
 		}
-		if !ptASCII(raw) {
+		if !pyx.PtASCII(raw) {
 			return false, false
 		}
 		if m := ptSemverRe().FindStringSubmatch(raw); m != nil {
 			return cmp(m)
 		}
 	}
-	if ag := stripSpace(os.Getenv("AI_AGENT")); ag != "" {
-		if !ptASCII(ag) {
+	if ag := pyx.StripSpace(os.Getenv("AI_AGENT")); ag != "" {
+		if !pyx.PtASCII(ag) {
 			return false, false
 		}
 		if m := ptAIAgentRe().FindStringSubmatch(ag); m != nil {
@@ -649,10 +621,10 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 	}
 	for _, k := range []string{"claude_code_version", "version"} {
 		raw, ok := in[k].(string)
-		if !ok || stripSpace(raw) == "" {
+		if !ok || pyx.StripSpace(raw) == "" {
 			continue
 		}
-		if !ptASCII(raw) {
+		if !pyx.PtASCII(raw) {
 			return false, false
 		}
 		if m := ptSemverRe().FindStringSubmatch(raw); m != nil {
@@ -662,12 +634,12 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 	return true, true
 }
 
-var ptCostRe = lazyRe(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
+var ptCostRe = pyx.LazyRe(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
 
 // ptSavingsCostPerMtok is _estimate_savings_cost_per_mtok; ok=false when
 // float() or str.lower() might read the environment differently.
 func ptSavingsCostPerMtok() (float64, bool) {
-	if o := strings.TrimFunc(os.Getenv("TOKEN_OPTIMIZER_COST_PER_MTOK"), isPySpace); o != "" {
+	if o := strings.TrimFunc(os.Getenv("TOKEN_OPTIMIZER_COST_PER_MTOK"), pyx.IsPySpace); o != "" {
 		if !ptCostRe().MatchString(o) {
 			return 0, false
 		}
@@ -684,7 +656,7 @@ func ptSavingsCostPerMtok() (float64, bool) {
 			break
 		}
 	}
-	if !ptASCII(model) {
+	if !pyx.PtASCII(model) {
 		return 0, false
 	}
 	model = strings.ToLower(model)
@@ -714,24 +686,24 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 	}
 	row := &trendsRow{Table: "savings_events",
 		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "detail", "origin"},
-		Vals: []any{ptPyNowISO(time.Now()), eventType, tokens, float64(tokens) * costPerMtok / 1_000_000, sid, detail, ptRunOrigin()}}
+		Vals: []any{pyx.PtPyNowISO(time.Now()), eventType, tokens, float64(tokens) * costPerMtok / 1_000_000, sid, detail, platform.PtRunOrigin()}}
 	dbPath := filepath.Join(snap, "trends.db")
-	db, err := sqlConnect(dbPath, 50*time.Millisecond, false)
+	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
-	defer db.close()
+	defer db.Close()
 	chmod := func(p string) {
 		if st, err := os.Lstat(p); err == nil && st.Mode()&os.ModeSymlink == 0 {
 			_ = os.Chmod(p, 0o600)
 		}
 	}
 	chmod(dbPath)
-	if _, err := db.exec("PRAGMA busy_timeout=50"); err != nil {
+	if _, err := db.Exec("PRAGMA busy_timeout=50"); err != nil {
 		return
 	}
-	if _, err := db.exec("PRAGMA synchronous=NORMAL"); err != nil {
+	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return
 	}
 	// A locked trends.db (collect committing) queues the row instead of
@@ -754,7 +726,7 @@ type ptVerdict struct{ tuid, verdict string }
 var errPtVerifyAbort = fmt.Errorf("archive_verify: _tail_results raised")
 
 // ptTailResults is archive_verify._tail_results; errPtVerifyAbort when
-// Python raises out of it (verify then judges nothing), errPyJSONUnsure
+// Python raises out of it (verify then judges nothing), pyx.ErrPyJSONUnsure
 // when this port cannot tell.
 func ptTailResults(path string, wanted map[string]bool) (map[string][2]int, error) {
 	f, err := os.Open(path)
@@ -808,66 +780,66 @@ func ptTailResults(path string, wanted map[string]bool) (map[string][2]int, erro
 		}
 		if bytes.HasPrefix(line, []byte{0xEF, 0xBB, 0xBF}) || bytes.HasPrefix(line, []byte{0xFF, 0xFE}) || bytes.HasPrefix(line, []byte{0xFE, 0xFF}) ||
 			(len(line) >= 4 && (line[0] == 0 || line[1] == 0)) || (len(line) == 2 && (line[0] == 0 || line[1] == 0)) {
-			return nil, errPyJSONUnsure // json.detect_encoding picks another codec
+			return nil, pyx.ErrPyJSONUnsure // json.detect_encoding picks another codec
 		}
 		if !utf8.Valid(line) {
 			for i := 0; i+1 < len(line); i++ {
 				if line[i] == 0xED && line[i+1] >= 0xA0 && line[i+1] <= 0xBF {
-					return nil, errPyJSONUnsure // surrogatepass decodes it
+					return nil, pyx.ErrPyJSONUnsure // surrogatepass decodes it
 				}
 			}
 			continue
 		}
-		rec, err := jsonLoads(string(line))
-		if err == errPyJSONUnsure {
+		rec, err := pyx.JsonLoads(string(line))
+		if err == pyx.ErrPyJSONUnsure {
 			return nil, err
 		}
 		if err != nil {
 			continue
 		}
-		obj, isObj := rec.(jsonObj)
+		obj, isObj := rec.(pyx.JsonObj)
 		if !isObj {
 			continue
 		}
-		msg, _ := jsonObjGet(obj, "message")
+		msg, _ := pyx.JsonObjGet(obj, "message")
 		var content any
-		if pyTruthyAny(msg) {
-			mo, ok := msg.(jsonObj)
+		if pyx.TruthyAny(msg) {
+			mo, ok := msg.(pyx.JsonObj)
 			if !ok {
 				return nil, errPtVerifyAbort // AttributeError: .get on a non-dict
 			}
-			content, _ = jsonObjGet(mo, "content")
+			content, _ = pyx.JsonObjGet(mo, "content")
 		}
 		blocks, _ := content.([]any)
 		for _, bv := range blocks {
-			blk, ok := bv.(jsonObj)
+			blk, ok := bv.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
-			if t, _ := jsonObjGet(blk, "type"); t != "tool_result" {
+			if t, _ := pyx.JsonObjGet(blk, "type"); t != "tool_result" {
 				continue
 			}
-			idv, _ := jsonObjGet(blk, "tool_use_id")
+			idv, _ := pyx.JsonObjGet(blk, "tool_use_id")
 			switch idv.(type) {
-			case []any, jsonObj:
+			case []any, pyx.JsonObj:
 				return nil, errPtVerifyAbort // unhashable in a set lookup
 			}
 			id, isStr := idv.(string)
 			if !isStr || !wanted[id] {
 				continue
 			}
-			value, _ := jsonObjGet(blk, "content")
+			value, _ := pyx.JsonObjGet(blk, "content")
 			if list, ok := value.([]any); ok {
 				var parts []string
 				for _, it := range list {
-					io, ok := it.(jsonObj)
+					io, ok := it.(pyx.JsonObj)
 					if !ok {
 						continue
 					}
-					if t, _ := jsonObjGet(io, "type"); t != "text" {
+					if t, _ := pyx.JsonObjGet(io, "type"); t != "text" {
 						continue
 					}
-					tv, present := jsonObjGet(io, "text")
+					tv, present := pyx.JsonObjGet(io, "text")
 					if !present {
 						tv = ""
 					}
@@ -884,7 +856,7 @@ func ptTailResults(path string, wanted map[string]bool) (map[string][2]int, erro
 				if strings.Contains(s, "Full result archived") {
 					m = 1
 				}
-				found[id] = [2]int{runeLen(s), m}
+				found[id] = [2]int{pyx.RuneLen(s), m}
 			}
 		}
 	}
@@ -904,20 +876,20 @@ func ptVerdictFor(length int, marker bool, original, pointer int64) string {
 // ptPlanVerify plans archive_verify.verify(trends_db, sid) and the
 // rejection query after it: (verdicts to write, rejected, ok).
 func ptPlanVerify(snap, sid string) ([]ptVerdict, bool, bool) {
-	db, exists := sqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
+	db, exists := platform.SqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
 	if !exists {
 		if _, err := os.Lstat(filepath.Join(snap, "trends.db")); err == nil {
 			return nil, false, false // there but unreadable
 		}
 		return nil, false, true
 	}
-	defer db.close()
-	if row, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_verifications'"); err != nil {
+	defer db.Close()
+	if row, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_verifications'"); err != nil {
 		return nil, false, false
 	} else if row == nil {
 		return nil, false, true
 	}
-	rows, err := db.query("SELECT tool_use_id, original_chars, pointer_chars, transcript_path FROM archive_verifications"+
+	rows, err := db.Query("SELECT tool_use_id, original_chars, pointer_chars, transcript_path FROM archive_verifications"+
 		" WHERE session_id=? AND verdict IS NULL ORDER BY logged_at LIMIT ?", sid, int64(50))
 	if err != nil {
 		return nil, false, false
@@ -938,7 +910,7 @@ func ptPlanVerify(snap, sid string) ([]ptVerdict, bool, bool) {
 			wanted[id] = true
 		}
 		found, err := ptTailResults(path, wanted)
-		if err == errPyJSONUnsure {
+		if err == pyx.ErrPyJSONUnsure {
 			return nil, false, false
 		}
 		if err == nil {
@@ -962,13 +934,13 @@ func ptPlanVerify(snap, sid string) ([]ptVerdict, bool, bool) {
 			}
 		}
 	}
-	row, err := db.queryRow("SELECT 1 FROM archive_verifications WHERE session_id=? AND tool_name IN ('Grep', 'Glob') AND verdict='full' LIMIT 1", sid)
+	row, err := db.QueryRow("SELECT 1 FROM archive_verifications WHERE session_id=? AND tool_name IN ('Grep', 'Glob') AND verdict='full' LIMIT 1", sid)
 	if err != nil {
 		return nil, false, false
 	}
 	rejected := row != nil
 	if !rejected && len(newFull) > 0 {
-		trows, err := db.query("SELECT tool_use_id, tool_name FROM archive_verifications WHERE session_id=?", sid)
+		trows, err := db.Query("SELECT tool_use_id, tool_name FROM archive_verifications WHERE session_id=?", sid)
 		if err != nil {
 			return nil, false, false
 		}
@@ -1012,7 +984,7 @@ type ptBuiltinJob struct {
 	verdicts       []ptVerdict
 	rejected       bool
 	marker         string
-	updated        jsonObj // nil: build_builtin_updated_output returned None
+	updated        pyx.JsonObj // nil: build_builtin_updated_output returned None
 	tokensSaved    int64
 	eventType      string
 	detail         string
@@ -1028,7 +1000,7 @@ type ptBuiltinJob struct {
 // ptPlanBuiltin plans maybe_emit_builtin_replacement; nil job with ok=true
 // means it returns before touching anything.
 func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid string, charCount int) (*ptBuiltinJob, bool) {
-	if v := strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT"))); ptIn(v, "1", "true", "yes", "on") {
+	if v := strings.ToLower(pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT"))); ptIn(v, "1", "true", "yes", "on") {
 		return nil, true
 	}
 	supported, ok := ptVersionSupported(in)
@@ -1045,7 +1017,7 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	}
 	j := &ptBuiltinJob{sid: sid, tool: tool, rawTUID: rawTUID}
 	j.marker = filepath.Join(snap, "tool-archive", ptSafeSidBuiltin(sid), ".builtin_compress_disabled")
-	if isFileFollow(j.marker) {
+	if platform.IsFileFollow(j.marker) {
 		j.disabledMarker = true
 		return j, true
 	}
@@ -1064,16 +1036,16 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if len(ptRawPayload) == 0 {
 		return nil, false
 	}
-	doc, err := jsonLoads(string(ptRawPayload))
+	doc, err := pyx.JsonLoads(string(ptRawPayload))
 	if err != nil {
 		return nil, false
 	}
-	top, ok := doc.(jsonObj)
+	top, ok := doc.(pyx.JsonObj)
 	if !ok {
 		return nil, false
 	}
-	rv, _ := jsonObjGet(top, "tool_response")
-	raw, isObj := rv.(jsonObj)
+	rv, _ := pyx.JsonObjGet(top, "tool_response")
+	raw, isObj := rv.(pyx.JsonObj)
 	if !isObj {
 		return j, true // not a dict: build_builtin_updated_output returns None
 	}
@@ -1085,7 +1057,7 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if !ok {
 		return nil, false
 	}
-	size := ptThousands(charCount) + " chars"
+	size := pyx.PtThousands(charCount) + " chars"
 	if charCount > ptArchiveMaxSize {
 		size += ", truncated to 5MB"
 	}
@@ -1100,7 +1072,7 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	}
 	j.updated, j.origChars, j.repChars = updated, origChars, repChars
 	j.tokensSaved = max(0, int64(float64(origChars)/ptCodeCharsPerTok)-int64(float64(repChars)/ptCodeCharsPerTok))
-	j.detail = fmt.Sprintf("replaced %s (%s chars -> %s chars)", tool, ptThousands(origChars), ptThousands(repChars))
+	j.detail = fmt.Sprintf("replaced %s (%s chars -> %s chars)", tool, pyx.PtThousands(origChars), pyx.PtThousands(repChars))
 	j.eventType = map[string]string{"Grep": "builtin_grep", "Glob": "builtin_glob"}[tool]
 	if j.tokensSaved > 0 {
 		cost, ok := ptSavingsCostPerMtok()
@@ -1108,7 +1080,7 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 			return nil, false
 		}
 		j.cost = cost
-		if tp, present := in["transcript_path"]; present && pyTruthy(tp) {
+		if tp, present := in["transcript_path"]; present && pyx.PyTruthy(tp) {
 			s, ok := tp.(string)
 			if !ok {
 				return nil, false
@@ -1122,25 +1094,25 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 // ptRunVerify is archive_verify.verify's writes: _connect creates the table,
 // the planned verdicts commit.
 func ptRunVerify(snap, sid string, verdicts []ptVerdict) {
-	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
+	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
 	if err != nil {
 		return
 	}
-	defer db.close()
-	if _, err := db.exec("PRAGMA busy_timeout=500"); err != nil {
+	defer db.Close()
+	if _, err := db.Exec("PRAGMA busy_timeout=500"); err != nil {
 		return
 	}
-	if _, err := db.exec(ptVerifySchema); err != nil || len(verdicts) == 0 {
+	if _, err := db.Exec(ptVerifySchema); err != nil || len(verdicts) == 0 {
 		return
 	}
-	now := ptPyNowISO(time.Now())
+	now := pyx.PtPyNowISO(time.Now())
 	for _, v := range verdicts {
-		if _, err := db.exec("UPDATE archive_verifications SET verdict=?, checked_at=? WHERE session_id=? AND tool_use_id=?",
+		if _, err := db.Exec("UPDATE archive_verifications SET verdict=?, checked_at=? WHERE session_id=? AND tool_use_id=?",
 			v.verdict, now, sid, v.tuid); err != nil {
 			return
 		}
 	}
-	_ = db.commit()
+	_ = db.Commit()
 }
 
 // ptRunVerifyRecord is archive_verify.record (transcript "" = falsy: no row).
@@ -1153,18 +1125,18 @@ func ptRunVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, 
 }
 
 func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, detail string) {
-	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
+	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
 	if err != nil {
 		return
 	}
-	defer db.close()
-	if _, err := db.exec("PRAGMA busy_timeout=500"); err != nil {
+	defer db.Close()
+	if _, err := db.Exec("PRAGMA busy_timeout=500"); err != nil {
 		return
 	}
-	if _, err := db.exec(ptVerifySchema); err != nil {
+	if _, err := db.Exec(ptVerifySchema); err != nil {
 		return
 	}
-	row, err := db.queryRow("SELECT max(id) FROM savings_events WHERE event_type IN ('tool_archive','builtin_grep','builtin_glob') AND session_id=? AND detail=?",
+	row, err := db.QueryRow("SELECT max(id) FROM savings_events WHERE event_type IN ('tool_archive','builtin_grep','builtin_glob') AND session_id=? AND detail=?",
 		sid, detail)
 	if err != nil {
 		return
@@ -1173,12 +1145,12 @@ func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript
 	if row != nil {
 		eventID = row[0]
 	}
-	if _, err := db.exec("INSERT OR IGNORE INTO archive_verifications (tool_use_id, session_id, event_id, tool_name, original_chars, "+
+	if _, err := db.Exec("INSERT OR IGNORE INTO archive_verifications (tool_use_id, session_id, event_id, tool_name, original_chars, "+
 		"pointer_chars, transcript_path, logged_at) VALUES (?,?,?,?,?,?,?,?)",
-		tuid, sid, eventID, tool, int64(orig), int64(rep), transcript, ptPyNowISO(time.Now())); err != nil {
+		tuid, sid, eventID, tool, int64(orig), int64(rep), transcript, pyx.PtPyNowISO(time.Now())); err != nil {
 		return
 	}
-	_ = db.commit()
+	_ = db.Commit()
 }
 
 // run performs the tail; it returns the stdout envelope ("" = none).
@@ -1203,5 +1175,5 @@ func (j *ptBuiltinJob) run(r *ptRun) string {
 	if j.tokensSaved > 0 {
 		ptRunVerifyRecord(r.snap, j.sid, j.rawTUID, j.tool, j.origChars, j.repChars, j.transcript, j.detail)
 	}
-	return jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PostToolUse"}, {"updatedToolOutput", j.updated}}}}, true, false) + "\n"
+	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUse"}, {K: "updatedToolOutput", V: j.updated}}}}, true, false) + "\n"
 }

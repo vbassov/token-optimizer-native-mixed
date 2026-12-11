@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // While another writer holds transcript-index.db (another pass, or the daily
@@ -19,8 +22,8 @@ func TestTranscriptIndexReadWhileLocked(t *testing.T) {
 	t.Setenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR", snap)
 	path := filepath.Join(t.TempDir(), "s.jsonl")
 	line := func(i int) string {
-		return `{"type":"user","timestamp":"2026-12-10T10:00:0` + itoa64(int64(i%10)) + `Z","message":{"content":"m` +
-			itoa64(int64(i)) + `"}}` + "\n"
+		return `{"type":"user","timestamp":"2026-12-10T10:00:0` + pyx.Itoa64(int64(i%10)) + `Z","message":{"content":"m` +
+			pyx.Itoa64(int64(i)) + `"}}` + "\n"
 	}
 	var body strings.Builder
 	for i := range 5 {
@@ -55,12 +58,12 @@ func TestTranscriptIndexReadWhileLocked(t *testing.T) {
 		_, _ = f.WriteString(line(i))
 	}
 	_ = f.Close()
-	holder, err := sqlConnect(filepath.Join(snap, "transcript-index.db"), time.Second, false)
+	holder, err := platform.SqlConnect(filepath.Join(snap, "transcript-index.db"), time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer holder.close()
-	if err := holder.begin("BEGIN IMMEDIATE"); err != nil {
+	defer holder.Close()
+	if err := holder.Begin("BEGIN IMMEDIATE"); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := lines(); err != nil || n != 5 {
@@ -83,7 +86,7 @@ func TestTranscriptIndexReadWhileLocked(t *testing.T) {
 		t.Errorf("locked index served %d stale lines of a rewritten file", n)
 	}
 
-	if err := holder.rollback(); err != nil {
+	if err := holder.Rollback(); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := lines(); err != nil || n != 8 {

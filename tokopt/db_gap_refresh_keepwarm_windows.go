@@ -25,6 +25,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const dbGapRfDay = 86400.0
@@ -44,12 +47,12 @@ func dbGapRfKeepwarm(c *dbCtx) {
 	// A critical section only (zero wait; the daily throttle is built_at):
 	// the OS lock first, the lease file for 6.0.x binaries (legacy lease:
 	// drop after 6.1). Not the keep-warm spend guard.
-	lease := newPtLeaseOS(filepath.Join(c.SnapshotDir, ".keepwarm-history.lease"), 0, false)
-	lease.reclaimReleased = true
-	if !lease.acquire() {
+	lease := platform.NewPtLeaseOS(filepath.Join(c.SnapshotDir, ".keepwarm-history.lease"), 0, false)
+	lease.ReclaimReleased = true
+	if !lease.Acquire() {
 		return
 	}
-	defer lease.release()
+	defer lease.Release()
 	if dbGapRfHistoryFresh(c, now) {
 		return
 	}
@@ -59,15 +62,15 @@ func dbGapRfKeepwarm(c *dbCtx) {
 
 // dbGapRfHistoryFresh is `0 <= now - _read_history(facade).get('built_at', 0) < DAY`.
 func dbGapRfHistoryFresh(c *dbCtx, now float64) bool {
-	history, isDict := (&dkModCtx{snap: c.SnapshotDir}).kwReadHistory().(jsonObj)
+	history, isDict := (&dkModCtx{snap: c.SnapshotDir}).kwReadHistory().(pyx.JsonObj)
 	if !isDict {
 		dbGapRfRaise("AttributeError") // .get on a list, str, number or None
 	}
-	built, isNum := ptQNumOf(ptQGet(history, "built_at", int64(0)))
+	built, isNum := pyx.PtQNumOf(pyx.PtQGet(history, "built_at", int64(0)))
 	if !isNum {
 		dbGapRfRaise("TypeError")
 	}
-	age := now - built.float()
+	age := now - built.Float()
 	return 0 <= age && age < dbGapRfDay
 }
 
@@ -78,22 +81,22 @@ func dbGapRfRefreshHistory(c *dbCtx, now float64) {
 	for _, f := range colFindAllJSONLDays(e, 30) {
 		var month []float64
 		for _, t := range rpKWTurns(e, f.Path) {
-			if ts := keepwarmEpoch(e.ptQEnv, ptQGet(t, "timestamp", nil)); ts != nil && now-30*dbGapRfDay <= *ts && *ts <= now {
+			if ts := keepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil && now-30*dbGapRfDay <= *ts && *ts <= now {
 				month = append(month, *ts)
 			}
 		}
 		sessions = append(sessions, month)
 	}
 	history := rpKWNewGapHistory(sessions)
-	buckets := jsonObj{}
+	buckets := pyx.JsonObj{}
 	for _, elapsed := range dbGapRfBuckets {
 		atRisk, returned := history.counts(now, float64(elapsed), 3600)
-		buckets = append(buckets, jsonKV{strconv.FormatInt(elapsed, 10),
-			jsonObj{{"at_risk", int64(atRisk)}, {"returned", int64(returned)}}})
+		buckets = append(buckets, pyx.JsonKV{K: strconv.FormatInt(elapsed, 10),
+			V: pyx.JsonObj{{K: "at_risk", V: int64(atRisk)}, {K: "returned", V: int64(returned)}}})
 	}
-	output := jsonObj{{"built_at", now}, {"buckets", buckets}}
+	output := pyx.JsonObj{{K: "built_at", V: now}, {K: "buckets", V: buckets}}
 	dbGapRfMustReplace(filepath.Join(c.SnapshotDir, "keepwarm_return_history.json"), ".keepwarm-history-",
-		jsonDumps(output, true, false))
+		pyx.JsonDumps(output, true, false))
 }
 
 // dbGapRfPruneMarkers mirrors keepwarm_auto.prune_markers(facade, now): regular kw2-ended-,

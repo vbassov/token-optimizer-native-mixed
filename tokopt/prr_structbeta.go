@@ -11,10 +11,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type prrStructBeta struct {
-	e   *ptQEnv
+	e   *platform.Env
 	ev  *ptQPlannedEvent
 	cmd any // command_pattern after redaction
 }
@@ -24,7 +27,7 @@ func prrPlanStructBeta(sid string, tokens int64, summary *prrSummary, name, lang
 	return prrTry(func() *prrStructBeta {
 		e, live := ptQualityEnvLive(time.Now())
 		if !live {
-			ptQFail("structure beta: no quality environment")
+			pyx.PtQFail("structure beta: no quality environment")
 		}
 		ev := planCompressionEvent(e, ptQCompressionEvent{
 			feature:        "structure_map",
@@ -52,12 +55,12 @@ func prrLogUnexpectedTool(snap, toolName string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	line := jsonDumps(jsonObj{
-		{"ts", float64(time.Now().UnixNano()) / 1e9},
-		{"tool_name", toolName},
-		{"event", "read_cache_invoked_for_non_read_tool"},
+	line := pyx.JsonDumps(pyx.JsonObj{
+		{K: "ts", V: float64(time.Now().UnixNano()) / 1e9},
+		{K: "tool_name", V: toolName},
+		{K: "event", V: "read_cache_invoked_for_non_read_tool"},
 	}, true, true) + "\n"
-	_ = ptAppendLog(filepath.Join(dir, "unexpected_tool_invocations.jsonl"), []byte(line), 0o600, ptLogCapDiagnostic)
+	_ = platform.PtAppendLog(filepath.Join(dir, "unexpected_tool_invocations.jsonl"), []byte(line), 0o600, platform.PtLogCapDiagnostic)
 }
 
 // run is the INSERT of trends._log_compression_event (errors are swallowed).
@@ -67,7 +70,7 @@ func prrStructBetaRun(b *prrStructBeta) {
 	if b.ev == nil {
 		return // _init_trends_db raised: _log_compression_event wrote nothing
 	}
-	path, ok := b.e.trendsDB()
+	path, ok := b.e.TrendsDB()
 	if !ok {
 		return
 	}

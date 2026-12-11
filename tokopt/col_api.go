@@ -23,7 +23,7 @@ package main
 // (exit 75, nothing printed). Every Python write is idempotent, so a hand-off
 // after native writes is safe: Python's collect then skips what is stored.
 //
-// Hand-off rule (same as ptQFail elsewhere): whatever a port cannot reproduce
+// Hand-off rule (same as pyx.PtQFail elsewhere): whatever a port cannot reproduce
 // EXACTLY calls colFail("short_snake_case_reason"); the reason is logged and
 // the Python `measure.py collect` runs instead. List every reason in the
 // FALLBACK ledger of collect-spec.md.
@@ -33,6 +33,9 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // colHandoff is the panic value of colFail.
@@ -40,7 +43,7 @@ type colHandoff struct{ why string }
 
 // colFail abandons the native run; Python's `measure.py collect` takes over.
 func colFail(why string) {
-	avWhy = why
+	pyx.AvWhy = why
 	panic(colHandoff{why})
 }
 
@@ -92,7 +95,7 @@ const (
 
 // colEnv is everything collect reads besides the transcripts and the DB.
 type colEnv struct {
-	*ptQEnv // lookup (os.environ), claudeDir (measure.CLAUDE_DIR), now
+	*platform.Env // lookup (os.environ), claudeDir (measure.CLAUDE_DIR), now
 
 	Home       string // measure.HOME (the user's home directory)
 	SnapDir    string // measure.SNAPSHOT_DIR
@@ -105,10 +108,10 @@ type colEnv struct {
 	Drain   string // "" hook path, "inline", "full" (_collect_drain_mode)
 	Worker  bool   // --worker: the session-end flush worker calls collect_sessions directly (no spool drain, no 20 s deadline)
 
-	Out  io.Writer    // stdout (nothing is written when Quiet)
-	Warn func(string) // stderr diagnostics
-	DB   *sqlDB       // the open trends.db connection once colStepInit has run
-	t0   time.Time    // monotonic origin for time.monotonic()
+	Out  io.Writer       // stdout (nothing is written when Quiet)
+	Warn func(string)    // stderr diagnostics
+	DB   *platform.SqlDB // the open trends.db connection once colStepInit has run
+	t0   time.Time       // monotonic origin for time.monotonic()
 
 	// Test hooks: unit tests replace what would spawn or touch the real machine.
 	Spawn func(argv []string, env []string) bool
@@ -125,10 +128,10 @@ func monotonic(e *colEnv) float64 { return time.Since(e.t0).Seconds() }
 
 // getenv is os.environ.get(key).
 func (e *colEnv) getenv(key string) (string, bool) {
-	if e.lookup == nil {
+	if e.Lookup == nil {
 		return "", false
 	}
-	return e.lookup(key)
+	return e.Lookup(key)
 }
 
 // printf is print() to stdout, unless quiet is the caller's concern.
@@ -158,16 +161,16 @@ func newColEnvLive(now time.Time) (*colEnv, bool) {
 	if !ok {
 		return nil, false
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return nil, false
 	}
-	home, ok := userHome()
+	home, ok := platform.UserHome()
 	if !ok {
 		return nil, false
 	}
 	e := &colEnv{
-		ptQEnv:     q,
+		Env:        q,
 		Home:       home,
 		SnapDir:    snap,
 		TrendsPath: filepath.Join(snap, "trends.db"),
@@ -197,7 +200,7 @@ type colLoopOut struct {
 // default hands the whole collect to Python.
 var (
 	// P1: _init_trends_db() -> the connection (WAL, schema, every migration done).
-	colStepInit = func(e *colEnv) *sqlDB { colFail("unported_init_trends_db"); return nil }
+	colStepInit = func(e *colEnv) *platform.SqlDB { colFail("unported_init_trends_db"); return nil }
 
 	// P5b: the weight-pool snapshot taken before anything refreshes (sessions.py:2238-2240):
 	// `if not rebuild and not (SNAPSHOT_DIR/"workload_anchor.json").exists(): _session_weight_pool_savings(cutoff)`.

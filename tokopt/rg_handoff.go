@@ -15,9 +15,9 @@ package main
 
 import (
 	"os"
-	"path/filepath"
-	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // nativeHookRun is one hook's entry.
@@ -43,56 +43,12 @@ func nativeHookFor(scriptRel string, scriptArgs []string) nativeHookRun {
 	return nil
 }
 
-// rgRecordHandOff appends one "HH:MM:SS reason" line to the day file of kind
-// (posttool, preread, prompt, guard, codemap, stop, sessionstart, flush, ...):
-// the one hand-off log writer. Best effort, never fails the hook; a day
-// file's first line prunes that kind's files older than ptHandOffKeepDays.
-func rgRecordHandOff(kind, reason string, now time.Time) {
-	dir, ok := hookStateDir()
-	if !ok {
-		return
-	}
-	prefix := kind + "-handoffs-"
-	path := filepath.Join(dir, prefix+now.Format("2006-01-02")+".log")
-	line := now.Format("15:04:05") + " " + strings.Map(func(r rune) rune {
-		if r == '\n' || r == '\r' {
-			return '_'
-		}
-		return r
-	}, reason) + "\n"
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600)
-	if err != nil {
-		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return
-		}
-		f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE|os.O_EXCL, 0o600)
-		if err == nil {
-			rgPruneHandOffLogs(dir, prefix, now)
-		} else if f, err = os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o600); err != nil {
-			return
-		}
-	}
-	_, _ = f.WriteString(line)
-	_ = f.Close()
-}
-
-func rgPruneHandOffLogs(dir, prefix string, now time.Time) {
-	matches, _ := filepath.Glob(filepath.Join(dir, prefix+"*.log"))
-	cutoff := now.AddDate(0, 0, -ptHandOffKeepDays).Format("2006-01-02")
-	for _, m := range matches {
-		day := strings.TrimSuffix(strings.TrimPrefix(filepath.Base(m), prefix), ".log")
-		if len(day) == len("2006-01-02") && day < cutoff {
-			_ = os.Remove(m)
-		}
-	}
-}
-
 // rgSafe runs one attempt; a panic (a shape this port did not expect) skips
 // the call instead of failing the hook.
 func rgSafe(attempt func() bool) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			ptHandOff("panic")
+			platform.PtHandOff("panic")
 			ok = false
 		}
 	}()
@@ -102,7 +58,7 @@ func rgSafe(attempt func() bool) (ok bool) {
 // rgNativeStdin reads the hook's stdin like hook_io.read_stdin_hook_input for
 // a payload of at most capBytes. in == nil when this process has no stdin.
 func rgNativeStdin(capBytes int) *hookInput {
-	stdin := hookStdin()
+	stdin := platform.HookStdin()
 	if stdin == nil {
 		return nil
 	}
@@ -112,7 +68,7 @@ func rgNativeStdin(capBytes int) *hookInput {
 // rgSkip ends a call the hook does not answer: the reason is logged and
 // nothing else happens.
 func rgSkip(kind, reason string, now time.Time) int {
-	rgRecordHandOff(kind, reason, now)
+	platform.RgRecordHandOff(kind, reason, now)
 	if kind == "sessionstart" { // the others do not show a hook's systemMessage reliably
 		rdHandOffNotice(ptTextStdout(os.Stdout))
 	}

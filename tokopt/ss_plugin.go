@@ -18,6 +18,9 @@ import (
 	"errors"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssMeasurePy is str(Path(measure.__file__).resolve()); once measure.py is
@@ -25,7 +28,7 @@ import (
 func ssMeasurePy(c *ssCtx) string {
 	p, _, ok := rpPluginScript(c.plan.root, "measure.py")
 	if !ok {
-		ptQFail("measure_py_resolve")
+		pyx.PtQFail("measure_py_resolve")
 	}
 	return p
 }
@@ -35,7 +38,7 @@ func ssMeasurePy(c *ssCtx) string {
 func ssMeasureCLI(c *ssCtx) string {
 	s, ok := rpMeasureCLI(c.plan.root)
 	if !ok {
-		ptQFail("measure_py_resolve")
+		pyx.PtQFail("measure_py_resolve")
 	}
 	return s
 }
@@ -75,7 +78,7 @@ func ssPyTypeName(v any) string {
 		return "str"
 	case []any:
 		return "list"
-	case jsonObj:
+	case pyx.JsonObj:
 		return "dict"
 	case float64:
 		return "float"
@@ -88,28 +91,28 @@ func ssPyTypeName(v any) string {
 }
 
 // ssPyLowerContains is `needle in s.lower()` (hook_text.go).
-func ssPyLowerContains(s, needle string) bool { return strings.Contains(hookLower(s), needle) }
+func ssPyLowerContains(s, needle string) bool { return strings.Contains(pyx.HookLower(s), needle) }
 
 // ssPluginInstalled is _is_plugin_installed: (installed, the exception it
 // raises). json.JSONDecodeError and OSError are caught there; a
 // UnicodeDecodeError, an AttributeError (data or a key that is not a dict /
 // str) and a TypeError (a "plugins" value that is not iterable) escape.
 func ssPluginInstalled(c *ssCtx) (bool, error) {
-	registry := filepath.Join(c.env.claudeDir, "plugins", "installed_plugins.json")
+	registry := filepath.Join(c.env.ClaudeDir, "plugins", "installed_plugins.json")
 	if ptQExists(registry) {
-		f := ptQReadJSON(registry, false)
-		switch f.state {
-		case jsonFileBadUTF8:
+		f := platform.PtQReadJSON(registry, false)
+		switch f.State {
+		case platform.JsonFileBadUTF8:
 			return false, errSsUnicodeDecode
-		case jsonFileOK:
-			d, ok := f.v.(jsonObj)
+		case platform.JsonFileOK:
+			d, ok := f.V.(pyx.JsonObj)
 			if !ok {
-				return false, ssPyRaised{"'" + ssPyTypeName(f.v) + "' object has no attribute 'get'"}
+				return false, ssPyRaised{"'" + ssPyTypeName(f.V) + "' object has no attribute 'get'"}
 			}
-			switch p := ptQGet(d, "plugins", jsonObj{}).(type) {
-			case jsonObj:
+			switch p := pyx.PtQGet(d, "plugins", pyx.JsonObj{}).(type) {
+			case pyx.JsonObj:
 				for _, kv := range p {
-					if ssPyLowerContains(kv.k, "token-optimizer") {
+					if ssPyLowerContains(kv.K, "token-optimizer") {
 						return true, nil
 					}
 				}
@@ -139,7 +142,7 @@ func ssPluginInstalled(c *ssCtx) (bool, error) {
 func ssIsPluginInstalled(c *ssCtx) bool {
 	ok, err := ssPluginInstalled(c)
 	if err != nil {
-		ptQFail("is_plugin_installed_raises")
+		pyx.PtQFail("is_plugin_installed_raises")
 	}
 	return ok
 }
@@ -147,7 +150,7 @@ func ssIsPluginInstalled(c *ssCtx) bool {
 // ssQualityCacheMarkers is measure._QUALITY_CACHE_HOOK_MARKERS. The
 // UserPromptSubmit verb hooks.json names now is not a marker of its own: a
 // bare "user-prompt-submit" also occurs in a user's own hook script name.
-// ssStrHasMarker reads a string through hookCmdLegacy instead, so only a real
+// ssStrHasMarker reads a string through platform.HookCmdLegacy instead, so only a real
 // `hook --root <root> user-prompt-submit` line counts (as its script path).
 var ssQualityCacheMarkers = [...]string{"quality-cache", "userpromptsubmit_runner.py"}
 
@@ -161,7 +164,7 @@ var errSsNotIterable = errors.New("object is not iterable")
 func ssStrHasMarker(v any) bool {
 	switch x := v.(type) {
 	case string:
-		x = hookCmdLegacy(x) // a hooks.json verb reads as its script path
+		x = platform.HookCmdLegacy(x) // a hooks.json verb reads as its script path
 		for _, m := range ssQualityCacheMarkers {
 			if strings.Contains(x, m) {
 				return true
@@ -173,9 +176,9 @@ func ssStrHasMarker(v any) bool {
 				return true
 			}
 		}
-	case jsonObj:
+	case pyx.JsonObj:
 		for _, kv := range x {
-			if ssStrHasMarker(kv.k) || ssStrHasMarker(kv.v) {
+			if ssStrHasMarker(kv.K) || ssStrHasMarker(kv.V) {
 				return true
 			}
 		}
@@ -188,7 +191,7 @@ func ssStrHasMarker(v any) bool {
 // keys, a str its single characters (never a marker); a truthy number or
 // True raises TypeError (the error).
 func ssQualityCacheHookPresent(groups any) (bool, error) {
-	if !ptQTruthy(groups) {
+	if !pyx.PtQTruthy(groups) {
 		return false, nil
 	}
 	switch g := groups.(type) {
@@ -199,9 +202,9 @@ func ssQualityCacheHookPresent(groups any) (bool, error) {
 			}
 		}
 		return false, nil
-	case jsonObj:
+	case pyx.JsonObj:
 		for _, kv := range g {
-			if ssStrHasMarker(kv.k) {
+			if ssStrHasMarker(kv.K) {
 				return true, nil
 			}
 		}
@@ -225,35 +228,35 @@ func ssQualitySelfHeal(c *ssCtx) {
 		return
 	}
 	if cfgPath := configPath(c.env); ptQExists(cfgPath) {
-		f := ptQReadJSON(cfgPath, false)
-		if f.state != jsonFileOK {
+		f := platform.PtQReadJSON(cfgPath, false)
+		if f.State != platform.JsonFileOK {
 			return // read_text / json.loads raised: swallowed
 		}
-		d, ok := f.v.(jsonObj)
+		d, ok := f.V.(pyx.JsonObj)
 		if !ok {
 			return // .get on a non-dict: AttributeError, swallowed
 		}
-		if ptQTruthy(ptQGet(d, "quality_bar_disabled", false)) {
+		if pyx.PtQTruthy(pyx.PtQGet(d, "quality_bar_disabled", false)) {
 			return
 		}
 	}
-	settings := filepath.Join(c.env.claudeDir, "settings.json")
+	settings := filepath.Join(c.env.ClaudeDir, "settings.json")
 	if !ptQExists(settings) {
 		return
 	}
-	f := ptQReadJSON(settings, false)
-	if f.state != jsonFileOK {
+	f := platform.PtQReadJSON(settings, false)
+	if f.State != platform.JsonFileOK {
 		return
 	}
-	d, ok := f.v.(jsonObj)
+	d, ok := f.V.(pyx.JsonObj)
 	if !ok {
 		return
 	}
-	hooks, ok := ptQGet(d, "hooks", jsonObj{}).(jsonObj)
+	hooks, ok := pyx.PtQGet(d, "hooks", pyx.JsonObj{}).(pyx.JsonObj)
 	if !ok {
 		return
 	}
-	present, err := ssQualityCacheHookPresent(ptQGet(hooks, "UserPromptSubmit", []any{}))
+	present, err := ssQualityCacheHookPresent(pyx.PtQGet(hooks, "UserPromptSubmit", []any{}))
 	if err != nil || present {
 		return
 	}

@@ -13,6 +13,9 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dshLeanItem is what summary() reads back of one _score_event result.
@@ -24,7 +27,7 @@ type dshLeanItem struct {
 }
 
 // dshLeanCarryEvents finishes summary(): rows are _events(days=30); out is `empty`.
-func dshLeanCarryEvents(c *dbCtx, out jsonObj, rows [][]any) jsonObj {
+func dshLeanCarryEvents(c *dbCtx, out pyx.JsonObj, rows [][]any) pyx.JsonObj {
 	g := dbGapLeanState(c)
 	tier := dbPricingTierData(c, "")
 	var observed, fallback, carryTokens, priced, withTranscript, missing, noTurns int64
@@ -33,7 +36,7 @@ func dshLeanCarryEvents(c *dbCtx, out jsonObj, rows [][]any) jsonObj {
 	for _, r := range rows {
 		for _, v := range r {
 			if _, isBlob := v.([]byte); isBlob {
-				ptQFail("dsh_lean_carry_blob_column")
+				pyx.PtQFail("dsh_lean_carry_blob_column")
 			}
 		}
 		item, it, ok := carryScore(g, r, tier)
@@ -63,8 +66,8 @@ func dshLeanCarryEvents(c *dbCtx, out jsonObj, rows [][]any) jsonObj {
 			noTurns++
 		}
 	}
-	out = dshSet(out, "threshold_source_counts", jsonObj{{"observed_auto", observed}, {"fallback", fallback}})
-	out = append(out, jsonKV{"event_details", details})
+	out = dshSet(out, "threshold_source_counts", pyx.JsonObj{{K: "observed_auto", V: observed}, {K: "fallback", V: fallback}})
+	out = append(out, pyx.JsonKV{K: "event_details", V: details})
 	out = dshSet(out, "available", true)
 	out = dshSet(out, "events", int64(len(rows)))
 	out = dshSet(out, "events_with_transcript", withTranscript)
@@ -72,23 +75,23 @@ func dshLeanCarryEvents(c *dbCtx, out jsonObj, rows [][]any) jsonObj {
 	out = dshSet(out, "missing_transcript", missing)
 	out = dshSet(out, "no_post_event_turns", noTurns)
 	out = dshSet(out, "carry_tokens", carryTokens)
-	return dshSet(out, "carry_cost_usd", pyRoundN(pyFl(carryCost), 4).f)
+	return dshSet(out, "carry_cost_usd", pyx.RoundN(pyx.Fl(carryCost), 4).F)
 }
 
 // carryScore is _score_event(row, m, tier_data); ok=false is an exception it lets escape.
-func carryScore(g *dbGapLean, r []any, tier *colTier) (item jsonObj, it dshLeanItem, ok bool) {
-	if _, raised := catchAs[dbGapLeanRaise](func() { item, it, ok = carryScoreRaw(g, r, tier) }); raised {
+func carryScore(g *dbGapLean, r []any, tier *colTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
+	if _, raised := platform.CatchAs[dbGapLeanRaise](func() { item, it, ok = carryScoreRaw(g, r, tier) }); raised {
 		return nil, dshLeanItem{}, false
 	}
 	return item, it, ok
 }
 
-func carryScoreRaw(g *dbGapLean, r []any, tier *colTier) (item jsonObj, it dshLeanItem, ok bool) {
+func carryScoreRaw(g *dbGapLean, r []any, tier *colTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
 	row := dbGapLeanRow{id: r[0], ts: r[1], tokens: r[2], sessionID: r[4], sessionUUID: r[5], model: r[6], detail: r[7]}
 	sid := g.sidFor(row)
 	avoided := dbGapLeanInt(row.tokens)
 	it.stopped = "no_transcript"
-	build := func() (jsonObj, dshLeanItem, bool) {
+	build := func() (pyx.JsonObj, dshLeanItem, bool) {
 		var session, source any
 		if sid != "" {
 			session = sid
@@ -96,10 +99,10 @@ func carryScoreRaw(g *dbGapLean, r []any, tier *colTier) (item jsonObj, it dshLe
 		if it.source != "" {
 			source = it.source
 		}
-		return jsonObj{{"event_id", r[0]}, {"session", session}, {"event_ts", r[1]}, {"avoided_tokens", avoided},
-			{"logged_cost_usd", r[3]}, {"turns", it.turns}, {"carry_tokens", it.carry},
-			{"carry_cost_usd", it.cost}, {"stopped_by", it.stopped}, {"priced", it.priced},
-			{"threshold_source", source}}, it, true
+		return pyx.JsonObj{{K: "event_id", V: r[0]}, {K: "session", V: session}, {K: "event_ts", V: r[1]}, {K: "avoided_tokens", V: avoided},
+			{K: "logged_cost_usd", V: r[3]}, {K: "turns", V: it.turns}, {K: "carry_tokens", V: it.carry},
+			{K: "carry_cost_usd", V: it.cost}, {K: "stopped_by", V: it.stopped}, {K: "priced", V: it.priced},
+			{K: "threshold_source", V: source}}, it, true
 	}
 	if sid == "" || avoided <= 0 {
 		it.stopped = "no_avoided_context"
@@ -134,10 +137,10 @@ func carryScoreRaw(g *dbGapLean, r []any, tier *colTier) (item jsonObj, it dshLe
 	}
 	n := int64(len(turns))
 	if n > 0 && avoided > math.MaxInt64/n {
-		ptQFail("dsh_lean_carry_tokens_range")
+		pyx.PtQFail("dsh_lean_carry_tokens_range")
 	}
 	it.turns, it.carry = n, avoided*n
-	it.cost = pyRoundN(pyFl(cost), 6).f
+	it.cost = pyx.RoundN(pyx.Fl(cost), 6).F
 	it.priced = n > 0
 	return build()
 }
@@ -160,18 +163,18 @@ func carryThreshold(g *dbGapLean, path string) (int64, string, bool) {
 			!bytes.Contains(lb, []byte(`\u`)) {
 			continue
 		}
-		v, err := jsonLoads(cmDecodeUTF8Replace(lb))
-		if err == errPyJSONUnsure {
-			ptQFail("dsh_lean_carry_json_unsure")
+		v, err := pyx.JsonLoads(pyx.CmDecodeUTF8Replace(lb))
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("dsh_lean_carry_json_unsure")
 		}
 		if err != nil {
 			continue
 		}
-		rec, isDict := v.(jsonObj)
+		rec, isDict := v.(pyx.JsonObj)
 		if !isDict || colTruthy(colGet(rec, "isSidechain")) {
 			continue
 		}
-		meta, metaDict := colGet(rec, "compactMetadata").(jsonObj)
+		meta, metaDict := colGet(rec, "compactMetadata").(pyx.JsonObj)
 		if colCtdJSONEqStr(colGet(rec, "type"), "system") && colCtdJSONEqStr(colGet(rec, "subtype"), "compact_boundary") &&
 			metaDict && colCtdJSONEqStr(colGet(meta, "trigger"), "auto") {
 			if f, ok := dshLeanPreTokens(colGet(meta, "preTokens")); ok && (!seen || f < least) {
@@ -182,11 +185,11 @@ func carryThreshold(g *dbGapLean, path string) (int64, string, bool) {
 		if !colCtdJSONEqStr(colGet(rec, "type"), "assistant") {
 			continue
 		}
-		msg, isDict := colGet(rec, "message").(jsonObj)
+		msg, isDict := colGet(rec, "message").(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
-		usage, isDict := colGet(msg, "usage").(jsonObj)
+		usage, isDict := colGet(msg, "usage").(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
@@ -207,12 +210,12 @@ func dshLeanPreTokens(v any) (float64, bool) {
 	case json.Number:
 		f, err := x.Float64()
 		if err != nil || f >= 9e15 {
-			ptQFail("dsh_lean_carry_pre_tokens_range")
+			pyx.PtQFail("dsh_lean_carry_pre_tokens_range")
 		}
 		return f, f > 0
 	case float64:
 		if x > 0 {
-			ptQFail("dsh_lean_carry_pre_tokens_infinite") // Infinity
+			pyx.PtQFail("dsh_lean_carry_pre_tokens_infinite") // Infinity
 		}
 	}
 	return 0, false

@@ -28,11 +28,14 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // pcCaptureJob is a decided capture.
 type pcCaptureJob struct {
-	e       *ptQEnv
+	e       *platform.Env
 	args    ptQCaptureArgs
 	outside bool // the transcript is outside ~/.claude/projects: compact_capture returns None
 }
@@ -56,27 +59,27 @@ func pcCaptureText(in map[string]any, key string) (string, bool) {
 	if s, isStr := v.(string); isStr {
 		return s, true
 	}
-	return "", !pyTruthy(v)
+	return "", !pyx.PyTruthy(v)
 }
 
 func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJob {
-	if !ptLocalHost() {
-		ptHandOff("not_local")
+	if !platform.PtLocalHost() {
+		platform.PtHandOff("not_local")
 		return nil
 	}
 	transcript, ok1 := pcCaptureText(in, "transcript_path")
 	sid, ok2 := pcCaptureText(in, "session_id")
 	if !ok1 || !ok2 {
-		ptHandOff("identity_type")
+		platform.PtHandOff("identity_type")
 		return nil
 	}
 	e, live := ptQualityEnvLive(now)
 	if !live {
-		ptHandOff("env")
+		platform.PtHandOff("env")
 		return nil
 	}
 	var once sync.Once
-	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 	j := &pcCaptureJob{e: e}
 	if transcript == "" {
 		j.args = inferredCaptureArgs(e, sid, trigger)
@@ -90,7 +93,7 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 			j.outside = true
 			return j
 		}
-		var cache jsonObj
+		var cache pyx.JsonObj
 		if ptQExists(file) {
 			cache = ptQReadQualityCache(cachePathFor(e, file))
 		}
@@ -107,7 +110,7 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 // handed off here.
 func (j *pcCaptureJob) noticeGuard() {
 	if customRedactionInPlay() || !ptRedactStatusSure() {
-		ptQFail("redaction skip notice: " + ptRedactStatusWhy())
+		pyx.PtQFail("redaction skip notice: " + ptRedactStatusWhy())
 	}
 }
 
@@ -117,10 +120,10 @@ func (j *pcCaptureJob) run(stderr io.Writer) {
 	defer cancel(dl)
 	if j.outside {
 		_ = os.MkdirAll(checkpointDir(j.e), 0o777) // compact_capture makes it before confining
-		j.e.redactStatus()                         // only the notice's status read remains
+		j.e.RedactStatus()                         // only the notice's status read remains
 		return
 	}
 	if compactCapture(j.e, j.args, false) == "" {
-		j.e.redactStatus()
+		j.e.RedactStatus()
 	}
 }

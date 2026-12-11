@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io/fs"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-var dbIncludeRe = lazyRe(`/\*@include ([A-Za-z0-9_.-]+\.js)\*/`)
+var dbIncludeRe = pyx.LazyRe(`/\*@include ([A-Za-z0-9_.-]+\.js)\*/`)
 
 const (
 	dbFontsMarker     = "/*@fonts*/"
@@ -65,13 +67,13 @@ func dbInline(template string, assets fs.FS) string {
 }
 
 // dbDataJSON is json.dumps(data, ensure_ascii=True) made safe inside <script>.
-func dbDataJSON(data jsonObj) string {
-	return strings.ReplaceAll(jsonDumps(data, true, false), "</", `<\/`)
+func dbDataJSON(data pyx.JsonObj) string {
+	return strings.ReplaceAll(pyx.JsonDumps(data, true, false), "</", `<\/`)
 }
 
 // dbRender builds the standalone page ("\n" line ends; dbWriteDashboard
 // translates them).
-func dbRender(assets fs.FS, data jsonObj) (string, error) {
+func dbRender(assets fs.FS, data pyx.JsonObj) (string, error) {
 	template, err := dbReadText(assets, dbTemplateName)
 	if err != nil {
 		return "", errors.New("db_render: dashboard template not found")

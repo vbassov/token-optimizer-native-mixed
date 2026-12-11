@@ -11,12 +11,15 @@ package main
 // compact_restore prints into a redirect_stdout buffer the runner appends to
 // the envelope parts; an exception inside it loses that buffer and lands in
 // the diagnostics log. Every shape that would raise there hands off instead
-// (ptQFail), so the native output is always the complete buffer. The steps
+// (pyx.PtQFail), so the native output is always the complete buffer. The steps
 // decide before they write wherever Python's own order allows it.
 
 import (
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // The three steps live in ss_compact_restore.go, ss_compact_pointer.go and
@@ -37,10 +40,10 @@ func ssSIDArg(v any) string {
 	case string:
 		return x
 	}
-	if !pyTruthy(v) {
+	if !pyx.PyTruthy(v) {
 		return ""
 	}
-	ptQFail("session_id of an unusual type")
+	pyx.PtQFail("session_id of an unusual type")
 	return ""
 }
 
@@ -53,14 +56,14 @@ func restoreBudget(c *ssCtx) bool {
 // ssCheckpoints is list_checkpoints() with each path spelled as
 // _safe_checkpoint_file returns it: CHECKPOINT_DIR.resolve() joined with the
 // file name (the name itself is never a link: _safe_checkpoint_file drops those).
-func ssCheckpoints(e *ptQEnv) []ptQCheckpoint {
+func ssCheckpoints(e *platform.Env) []ptQCheckpoint {
 	cps := listCheckpoints(e)
 	if len(cps) == 0 {
 		return nil
 	}
-	real, ok := resolveExisting(checkpointDir(e))
+	real, ok := platform.ResolveExisting(checkpointDir(e))
 	if !ok {
-		ptQFail("checkpoint dir whose realpath this port cannot spell")
+		pyx.PtQFail("checkpoint dir whose realpath this port cannot spell")
 	}
 	for i := range cps {
 		cps[i].path = filepath.Join(real, cps[i].filename)
@@ -72,7 +75,7 @@ func ssCheckpoints(e *ptQEnv) []ptQCheckpoint {
 // str's characters, a dict's keys. ok=false where Python raises TypeError (a
 // number, True).
 func ssIter(v any) ([]any, bool) {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return nil, true
 	}
 	switch x := v.(type) {
@@ -84,10 +87,10 @@ func ssIter(v any) ([]any, bool) {
 			out = append(out, string(r))
 		}
 		return out, true
-	case jsonObj:
+	case pyx.JsonObj:
 		out := make([]any, 0, len(x))
 		for _, kv := range x {
-			out = append(out, kv.k)
+			out = append(out, kv.K)
 		}
 		return out, true
 	}

@@ -1,4 +1,4 @@
-package main
+package platform
 
 // hook_path.go: Path.resolve(strict=False) on Windows (ntpath.realpath's
 // _getfinalpathname_nonstrict) for the hooks.
@@ -11,10 +11,10 @@ import (
 	"syscall"
 )
 
-// hookResolveSoftErr reports an error that realpath(strict=False) walks past
+// HookResolveSoftErr reports an error that realpath(strict=False) walks past
 // (its allowed_winerror list): the component is treated as missing and the
 // walk goes on with the parent. Any other error is raised as OSError.
-func hookResolveSoftErr(err error) bool {
+func HookResolveSoftErr(err error) bool {
 	if errors.Is(err, fs.ErrNotExist) {
 		return true
 	}
@@ -34,8 +34,8 @@ func hookResolveSoftErr(err error) bool {
 	return false
 }
 
-// errHookDanglingLink refuses a path with a link that does not resolve.
-var errHookDanglingLink = errors.New("a link in the path does not resolve")
+// ErrHookDanglingLink refuses a path with a link that does not resolve.
+var ErrHookDanglingLink = errors.New("a link in the path does not resolve")
 
 // hookDanglingLink reports a symlink or junction (a reparse point Go lists as
 // irregular) whose target does not open.
@@ -48,20 +48,20 @@ func hookDanglingLink(p string) bool {
 	return err != nil
 }
 
-// hookResolveNonStrict is Path(abs).resolve() for an absolute path: symlinks
+// HookResolveNonStrict is Path(abs).resolve() for an absolute path: symlinks
 // are resolved for the longest prefix that resolves, the rest is appended as
 // it is; a root that does not resolve either comes back unresolved. err is
 // the OSError Python raises for an error outside the allowed list. A
 // component that is a dangling link (symlink or junction) is followed
 // textually by Python and could land anywhere, while Go would keep it as a
 // plain name (EvalSymlinks does not follow a junction), so it is refused
-// (errHookDanglingLink), as ptQResolveMissing does.
-func hookResolveNonStrict(abs string) (string, error) {
+// (ErrHookDanglingLink), as ptQResolveMissing does.
+func HookResolveNonStrict(abs string) (string, error) {
 	var tail []string
 	cur := abs
 	for {
 		if hookDanglingLink(cur) {
-			return "", errHookDanglingLink
+			return "", ErrHookDanglingLink
 		}
 		r, err := filepath.EvalSymlinks(cur)
 		if err == nil {
@@ -70,7 +70,7 @@ func hookResolveNonStrict(abs string) (string, error) {
 			}
 			return r, nil
 		}
-		if !hookResolveSoftErr(err) {
+		if !HookResolveSoftErr(err) {
 			return "", err
 		}
 		parent := filepath.Dir(cur)

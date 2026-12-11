@@ -24,6 +24,9 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssMisc2Result is a finished subprocess.run: the raw pipe bytes and the
@@ -138,9 +141,9 @@ func ssMisc2ResolveRuntimeBin(c *ssCtx, name string) string {
 	if p, ok := ssMisc2WhichPath(c, name); ok {
 		return p
 	}
-	home, _ := c.env.env("USERPROFILE")
+	home, _ := c.env.Getenv("USERPROFILE")
 	if home == "" {
-		ptQFail("Path.home() without USERPROFILE") // HOMEDRIVE/HOMEPATH or RuntimeError
+		pyx.PtQFail("Path.home() without USERPROFILE") // HOMEDRIVE/HOMEPATH or RuntimeError
 	}
 	cands := []string{
 		filepath.Join(home, ".local", "bin", name),
@@ -150,7 +153,7 @@ func ssMisc2ResolveRuntimeBin(c *ssCtx, name string) string {
 		filepath.Join(home, ".bun", "bin", name),
 	}
 	if name == "claude" {
-		own := filepath.Join(c.env.claudeDir, "local", name)
+		own := filepath.Join(c.env.ClaudeDir, "local", name)
 		in := false
 		for _, p := range cands {
 			if strings.EqualFold(filepath.Clean(p), filepath.Clean(own)) { // PureWindowsPath ==
@@ -162,7 +165,7 @@ func ssMisc2ResolveRuntimeBin(c *ssCtx, name string) string {
 		}
 	}
 	for _, p := range cands {
-		if isFileFollow(p) { // os.access(X_OK) is True for any existing file on Windows
+		if platform.IsFileFollow(p) { // os.access(X_OK) is True for any existing file on Windows
 			return p
 		}
 	}

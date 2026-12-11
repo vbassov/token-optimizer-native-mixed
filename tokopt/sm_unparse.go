@@ -8,6 +8,8 @@ package main
 
 import (
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // smuPrec is ast._Precedence.
@@ -65,7 +67,7 @@ func smUnparse(n *smNode) (out string, ok bool) {
 	if n == nil {
 		return "", false
 	}
-	if _, failed := catchAs[smuFail](func() { out, ok = smUnparseNode(n) }); failed {
+	if _, failed := platform.CatchAs[smuFail](func() { out, ok = smUnparseNode(n) }); failed {
 		return "", false
 	}
 	return out, ok

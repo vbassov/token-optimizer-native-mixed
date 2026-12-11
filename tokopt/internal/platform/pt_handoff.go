@@ -1,4 +1,4 @@
-package main
+package platform
 
 // pt_handoff.go: why a PostToolUse call was skipped. The plan notes a
 // reason code where it gives up (the most specific one wins: deep checks
@@ -19,24 +19,24 @@ import "time"
 
 const ptHandOffKeepDays = 30
 
-// ptWhy is the reason of the current call's hand-off ("" = none noted).
-var ptWhy string
+// PtWhy is the reason of the current call's hand-off ("" = none noted).
+var PtWhy string
 
-// ptHandOff notes a reason unless a more specific one is already set.
-func ptHandOff(reason string) {
-	if ptWhy == "" {
-		ptWhy = reason
+// PtHandOff notes a reason unless a more specific one is already set.
+func PtHandOff(reason string) {
+	if PtWhy == "" {
+		PtWhy = reason
 	}
 }
 
-// ptHandOffReason is the noted reason, or fallback.
-func ptHandOffReason(fallback string) string {
-	if ptWhy != "" {
-		return ptWhy
+// PtHandOffReason is the noted reason, or fallback.
+func PtHandOffReason(fallback string) string {
+	if PtWhy != "" {
+		return PtWhy
 	}
 	return fallback
 }
 
-// ptRecordHandOff appends one line for this hand-off through the one
-// hand-off log writer, rgRecordHandOff (rg_handoff.go).
-func ptRecordHandOff(reason string, now time.Time) { rgRecordHandOff("posttool", reason, now) }
+// PtRecordHandOff appends one line for this hand-off through the one
+// hand-off log writer, RgRecordHandOff (rg_handoff.go).
+func PtRecordHandOff(reason string, now time.Time) { RgRecordHandOff("posttool", reason, now) }

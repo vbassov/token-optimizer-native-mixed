@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // A credential used as a dictionary key is redacted like any other string.
@@ -13,9 +15,9 @@ func TestPtRedactDeepRedactsKeys(t *testing.T) {
 	rdCustomReset()
 	t.Cleanup(rdCustomReset)
 	key := "ghp_" + strings.Repeat("B", 36)
-	v, redOK := ptQRedactDeep(jsonObj{{key, "v"}})
-	got, ok := v.(jsonObj)
-	if !redOK || !ok || len(got) != 1 || strings.Contains(got[0].k, key) {
+	v, redOK := ptQRedactDeep(pyx.JsonObj{{K: key, V: "v"}})
+	got, ok := v.(pyx.JsonObj)
+	if !redOK || !ok || len(got) != 1 || strings.Contains(got[0].K, key) {
 		t.Fatalf("key left in clear: %v", got)
 	}
 }

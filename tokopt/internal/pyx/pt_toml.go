@@ -1,7 +1,7 @@
-package main
+package pyx
 
 // pt_toml.go: a TOML reader for command-filters.toml (pt_cmdfilters.go), in
-// place of Python's tomllib. Tables come back as jsonObj in file order, strings
+// place of Python's tomllib. Tables come back as JsonObj in file order, strings
 // as string, arrays as []any; every other scalar (bool, number, date) is only
 // validated and returned as ptTomlScalar.
 
@@ -16,7 +16,7 @@ type ptTomlScalar string
 
 var errToml = errors.New("invalid TOML")
 
-var ptTomlScalarRe = lazyRe(`^(?:true|false|[+-]?(?:inf|nan)|0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|` +
+var ptTomlScalarRe = LazyRe(`^(?:true|false|[+-]?(?:inf|nan)|0x[0-9A-Fa-f_]+|0o[0-7_]+|0b[01_]+|` +
 	`[+-]?(?:0|[1-9](?:_?[0-9])*)(?:\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?|` +
 	`\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|` +
 	`\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$`)
@@ -65,9 +65,9 @@ func (t *ptTomlTable) sub(path []string) (*ptTomlTable, error) {
 func ptTomlExport(v any) any {
 	switch x := v.(type) {
 	case *ptTomlTable:
-		o := jsonObj{}
+		o := JsonObj{}
 		for _, k := range x.keys {
-			o = append(o, jsonKV{k, ptTomlExport(x.vals[k])})
+			o = append(o, JsonKV{k, ptTomlExport(x.vals[k])})
 		}
 		return o
 	case []any:
@@ -85,7 +85,7 @@ type ptTomlParser struct {
 	i int
 }
 
-func ptTomlLoad(data []byte) (jsonObj, error) {
+func PtTomlLoad(data []byte) (JsonObj, error) {
 	if !utf8.Valid(data) {
 		return nil, errToml
 	}
@@ -135,7 +135,7 @@ func ptTomlLoad(data []byte) (jsonObj, error) {
 			return nil, errToml
 		}
 	}
-	return ptTomlExport(root).(jsonObj), nil
+	return ptTomlExport(root).(JsonObj), nil
 }
 
 // skip passes blanks and comments, and newlines when nl is set.

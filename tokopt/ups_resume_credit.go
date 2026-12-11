@@ -17,6 +17,9 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -28,10 +31,10 @@ const (
 // resume_lean row of the target exists. A trends.db that does not exist yet
 // answers False, and so does an _init_trends_db that raises (its except
 // (sqlite3.Error, OSError)).
-func upsResumeAlreadyCredited(e *ptQEnv, sidSafe string) (credited, haveDB bool) {
-	path, ok := e.trendsDB()
+func upsResumeAlreadyCredited(e *platform.Env, sidSafe string) (credited, haveDB bool) {
+	path, ok := e.TrendsDB()
 	if !ok {
-		ptQFail("snapshot dir this port cannot resolve")
+		pyx.PtQFail("snapshot dir this port cannot resolve")
 	}
 	if !ptQExists(path) {
 		return false, false
@@ -39,12 +42,12 @@ func upsResumeAlreadyCredited(e *ptQEnv, sidSafe string) (credited, haveDB bool)
 	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsSQLite|trendsOSError) {
 		return false, true
 	}
-	db, ok := sqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SqlConnectRO(path, 5*time.Second)
 	if !ok {
-		ptQFail("trends.db this port cannot open")
+		pyx.PtQFail("trends.db this port cannot open")
 	}
-	defer db.close()
-	row, err := db.queryRow("SELECT 1 FROM savings_events WHERE event_type='resume_lean' "+
+	defer db.Close()
+	row, err := db.QueryRow("SELECT 1 FROM savings_events WHERE event_type='resume_lean' "+
 		"AND (session_id = ? OR session_uuid = ?) LIMIT 1", sidSafe, sidSafe)
 	if err != nil {
 		return false, true // sqlite3.Error: False
@@ -83,12 +86,12 @@ type upsLastTurn struct {
 	haveAge bool
 }
 
-var upsTurnTimeRe = lazyPy(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$`, 0)
+var upsTurnTimeRe = pyx.LazyPy(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}$`, 0)
 
 // upsLastTurnOf is _transcript_last_turn(sid_safe): the last non-sidechain
 // assistant row of the transcript's final 4 MB with a positive context.
 // ok=false is Python's None (no transcript, no such row, an OSError).
-func upsLastTurnOf(e *ptQEnv, sidSafe string) (upsLastTurn, bool) {
+func upsLastTurnOf(e *platform.Env, sidSafe string) (upsLastTurn, bool) {
 	path := upsSessionTranscript(e, sidSafe)
 	if path == "" {
 		return upsLastTurn{}, false
@@ -133,30 +136,30 @@ func upsLastTurnOf(e *ptQEnv, sidSafe string) (upsLastTurn, bool) {
 			continue
 		}
 		if !utf8Valid(raw) || bytes.HasPrefix(raw, []byte("\xef\xbb\xbf")) || bytes.IndexByte(raw, 0) >= 0 {
-			ptQFail("transcript line json.loads(bytes) may decode differently")
+			pyx.PtQFail("transcript line json.loads(bytes) may decode differently")
 		}
-		v, err := jsonLoads(string(raw))
-		if err == errPyJSONUnsure {
-			ptQFail("transcript JSON this port cannot judge")
+		v, err := pyx.JsonLoads(string(raw))
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("transcript JSON this port cannot judge")
 		}
 		if err != nil {
 			continue
 		}
-		d, isObj := v.(jsonObj)
-		if !isObj || ptQGet(d, "type", nil) != "assistant" || ptQTruthy(ptQGet(d, "isSidechain", nil)) {
+		d, isObj := v.(pyx.JsonObj)
+		if !isObj || pyx.PtQGet(d, "type", nil) != "assistant" || pyx.PtQTruthy(pyx.PtQGet(d, "isSidechain", nil)) {
 			continue
 		}
-		var msg jsonObj
-		if m := ptQGet(d, "message", nil); ptQTruthy(m) {
-			o, isO := m.(jsonObj)
+		var msg pyx.JsonObj
+		if m := pyx.PtQGet(d, "message", nil); pyx.PtQTruthy(m) {
+			o, isO := m.(pyx.JsonObj)
 			if !isO {
 				continue
 			}
 			msg = o
 		}
-		var usage jsonObj
-		if u := ptQGet(msg, "usage", nil); ptQTruthy(u) {
-			o, isO := u.(jsonObj)
+		var usage pyx.JsonObj
+		if u := pyx.PtQGet(msg, "usage", nil); pyx.PtQTruthy(u) {
+			o, isO := u.(pyx.JsonObj)
 			if !isO {
 				continue
 			}
@@ -167,29 +170,29 @@ func upsLastTurnOf(e *ptQEnv, sidSafe string) (upsLastTurn, bool) {
 			continue
 		}
 		turn := upsLastTurn{ctx: ctx}
-		if mv := ptQGet(msg, "model", nil); mv != nil {
+		if mv := pyx.PtQGet(msg, "model", nil); mv != nil {
 			if _, isStr := mv.(string); !isStr {
-				ptQFail("message.model of an unusual type")
+				pyx.PtQFail("message.model of an unusual type")
 			}
 			turn.model = ptQNormalizeModelName(mv)
 		}
-		if ts := ptQGet(d, "timestamp", nil); ptQTruthy(ts) {
+		if ts := pyx.PtQGet(d, "timestamp", nil); pyx.PtQTruthy(ts) {
 			s, isStr := ts.(string)
 			if !isStr {
-				ptQFail("timestamp of an unusual type")
+				pyx.PtQFail("timestamp of an unusual type")
 			}
-			if len(s) >= 19 && ptQASCII(s[:19]) {
+			if len(s) >= 19 && pyx.PtQASCII(s[:19]) {
 				head := s[:19]
-				if reMatch(upsTurnTimeRe(), head) == nil {
-					ptQFail("timestamp shape strptime may read differently")
+				if pyx.ReMatch(upsTurnTimeRe(), head) == nil {
+					pyx.PtQFail("timestamp shape strptime may read differently")
 				}
 				// Transcript timestamps are UTC; an impossible date is a ValueError (no age).
 				if at, err := time.Parse("2006-01-02T15:04:05", head); err == nil {
-					turn.age = max(0.0, e.now.UTC().Sub(at).Seconds())
+					turn.age = max(0.0, e.Now.UTC().Sub(at).Seconds())
 					turn.haveAge = true
 				}
-			} else if !ptQASCII(s) {
-				ptQFail("timestamp with non-ASCII characters")
+			} else if !pyx.PtQASCII(s) {
+				pyx.PtQFail("timestamp with non-ASCII characters")
 			}
 		}
 		return turn, true
@@ -199,15 +202,15 @@ func upsLastTurnOf(e *ptQEnv, sidSafe string) (upsLastTurn, bool) {
 
 // upsCheckResumeCredit plans _log_resume_lean_savings(target, block, receiver):
 // nil when Python writes nothing, the row it books otherwise.
-func upsCheckResumeCredit(e *ptQEnv, target, block, receiver string) *upsResumeBook {
-	sidSafe := ptSanitizeSessionID(target)
+func upsCheckResumeCredit(e *platform.Env, target, block, receiver string) *upsResumeBook {
+	sidSafe := pyx.PtSanitizeSessionID(target)
 	if sidSafe == "" {
 		return nil
 	}
 	if credited, _ := upsResumeAlreadyCredited(e, sidSafe); credited {
 		return nil
 	}
-	leanTokens := ptEstimateTokens(block)
+	leanTokens := pyx.PtEstimateTokens(block)
 	turn, ok := upsLastTurnOf(e, sidSafe)
 	if !ok {
 		// Transcript unavailable: the checkpoint working set a resume would
@@ -237,21 +240,21 @@ func upsCheckResumeCredit(e *ptQEnv, target, block, receiver string) *upsResumeB
 // upsStoreActiveReadTokens is _checkpoint_restore_recovery_tokens(sid, 0)
 // read-only: a store that does not exist yet is created empty by Python (0);
 // one that exists is read as SessionStore.get_active_read_tokens does.
-func upsStoreActiveReadTokens(e *ptQEnv, sidSafe string) int64 {
+func upsStoreActiveReadTokens(e *platform.Env, sidSafe string) int64 {
 	if !ptSessionIDOK(sidSafe) {
-		ptQFail("session store id Python would replace")
+		pyx.PtQFail("session store id Python would replace")
 	}
 	path := filepath.Join(snapshotDir(e), "session-store", sidSafe+".db")
 	if _, err := os.Lstat(path); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			ptQFail("session store that cannot be inspected")
+			pyx.PtQFail("session store that cannot be inspected")
 		}
 		return 0
 	}
-	db, ok := sqlConnectRO(path, time.Second)
+	db, ok := platform.SqlConnectRO(path, time.Second)
 	if !ok {
-		ptQFail("session store this port cannot open")
+		pyx.PtQFail("session store this port cannot open")
 	}
-	defer db.close()
+	defer db.Close()
 	return ssActiveReadTokens(db)
 }

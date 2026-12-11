@@ -13,12 +13,15 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // mcTranscripts is CLAUDE_DIR/projects/*/<match>; a listing error fails as
 // Python's traceback does.
-func mcTranscripts(e *ptQEnv, visit func(dir string)) {
-	base := filepath.Join(e.claudeDir, "projects")
+func mcTranscripts(e *platform.Env, visit func(dir string)) {
+	base := filepath.Join(e.ClaudeDir, "projects")
 	if !ptQExists(base) {
 		return
 	}
@@ -36,10 +39,10 @@ func mcTranscripts(e *ptQEnv, visit func(dir string)) {
 
 // mcQualityTranscript is _find_session_jsonl_by_id or, for "" and "current",
 // _find_current_session_jsonl. "" = None.
-func mcQualityTranscript(e *ptQEnv, sid string) string {
+func mcQualityTranscript(e *platform.Env, sid string) string {
 	best := ""
 	if sid != "" && sid != "current" {
-		safe := ptSanitizeSessionID(sid)
+		safe := pyx.PtSanitizeSessionID(sid)
 		if safe == "unknown" {
 			return ""
 		}
@@ -76,11 +79,11 @@ func mcQualityTranscript(e *ptQEnv, sid string) string {
 // mcKey is d[key]; a missing key or a non-dict fails as Python's KeyError or
 // TypeError traceback does (a hand-edited quality cache).
 func mcKey(d any, key string) any {
-	o, ok := d.(jsonObj)
+	o, ok := d.(pyx.JsonObj)
 	if !ok {
 		mcFail("a quality cache value that is not a dict (looking up " + key + ")")
 	}
-	v, ok := jsonObjGet(o, key)
+	v, ok := pyx.JsonObjGet(o, key)
 	if !ok {
 		mcFail("a quality cache entry without " + key)
 	}
@@ -89,11 +92,11 @@ func mcKey(d any, key string) any {
 
 // mcCount is an int formatted with :3d (a float raises ValueError).
 func mcCount(d any, key string) int64 {
-	n := ptQMustNum(mcKey(d, key))
-	if n.isF {
+	n := pyx.PtQMustNum(mcKey(d, key))
+	if n.IsF {
 		mcFail("a quality cache count that is a float (" + key + ")")
 	}
-	return n.i
+	return n.I
 }
 
 func runQuality(args []string) int {
@@ -105,18 +108,18 @@ func runQuality(args []string) int {
 		}
 	}
 	asJSON := containsStr(args, "--json")
-	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		unmeasurable := func(msg string, reason string) int {
 			if !asJSON {
 				line("[Token Optimizer] " + msg)
 				return 0
 			}
-			obj := jsonObj{{"error", msg}}
+			obj := pyx.JsonObj{{K: "error", V: msg}}
 			if reason != "" {
-				obj = append(obj, jsonKV{"reason", reason})
+				obj = append(obj, pyx.JsonKV{K: "reason", V: reason})
 			}
-			line(jsonDumps(obj, true, false))
+			line(pyx.JsonDumps(obj, true, false))
 			return 0
 		}
 		file := mcQualityTranscript(e, sid)
@@ -124,9 +127,9 @@ func runQuality(args []string) int {
 			return unmeasurable("No session logs found. Run a Claude Code session first.", "")
 		}
 		result := ptQReadQualityCache(cachePathFor(e, file))
-		version, _ := ptQNumOf(ptQGet(result, "score_version", nil))
-		name, _ := ptQGet(result, "session_file", nil).(string)
-		if version.float() != float64(ptQualityScoreVersion) || name != ptQPathName(file) {
+		version, _ := pyx.PtQNumOf(pyx.PtQGet(result, "score_version", nil))
+		name, _ := pyx.PtQGet(result, "session_file", nil).(string)
+		if version.Float() != float64(ptQualityScoreVersion) || name != ptQPathName(file) {
 			qd, reason := parseJSONLForQualityRaw(e, file, nil)
 			if qd == nil {
 				return unmeasurable("Session log is unmeasurable.", reason)
@@ -136,9 +139,9 @@ func runQuality(args []string) int {
 			result = jsonObjSet(result, "total_messages", int64(len(qd.Messages)))
 			result = jsonObjSet(result, "decisions_found", int64(len(qd.Decisions)))
 		}
-		var kept jsonObj
+		var kept pyx.JsonObj
 		for _, kv := range result {
-			if kv.k != "_quality_checkpoint" {
+			if kv.K != "_quality_checkpoint" {
 				kept = append(kept, kv)
 			}
 		}
@@ -153,15 +156,15 @@ func runQuality(args []string) int {
 	})
 }
 
-func mcQualityReport(result jsonObj, line func(string)) {
-	if v, ok := ptQGet(result, "measured", nil).(bool); ok && !v {
+func mcQualityReport(result pyx.JsonObj, line func(string)) {
+	if v, ok := pyx.PtQGet(result, "measured", nil).(bool); ok && !v {
 		line("\n  Context Quality: ~" + upsFmtAny(mcKey(result, "score")) + " (unmeasured)\n")
 		return
 	}
 	scoreV := mcKey(result, "score")
-	score := ptQMustNum(scoreV).float()
+	score := pyx.PtQMustNum(scoreV).Float()
 	bd := mcKey(result, "breakdown")
-	bdo, _ := bd.(jsonObj)
+	bdo, _ := bd.(pyx.JsonObj)
 	band := "Critical"
 	switch {
 	case score >= 85:
@@ -171,22 +174,22 @@ func mcQualityReport(result jsonObj, line func(string)) {
 	case score >= 50:
 		band = "Degraded"
 	}
-	cfd, _ := ptQGet(bdo, "context_fill_degradation", jsonObj{}).(jsonObj)
-	grade := ptQGet(result, "grade", nil)
+	cfd, _ := pyx.PtQGet(bdo, "context_fill_degradation", pyx.JsonObj{}).(pyx.JsonObj)
+	grade := pyx.PtQGet(result, "grade", nil)
 	if grade == nil {
-		grade = ptScoreToGrade(ptQMustNum(pyRoundN(ptQMustNum(scoreV), 0).value()).i)
+		grade = ptScoreToGrade(pyx.PtQMustNum(pyx.RoundN(pyx.PtQMustNum(scoreV), 0).Value()).I)
 	}
-	comma := func(d any, key string) string { return dbDetectCommaN(ptQMustNum(mcKey(d, key))) }
+	comma := func(d any, key string) string { return dbDetectCommaN(pyx.PtQMustNum(mcKey(d, key))) }
 
 	line("\n  Context Quality Report")
 	line("  " + strings.Repeat("=", 40))
 	line("  Content quality:     " + upsFmtAny(grade) + " (" + upsFmtAny(scoreV) + "/100) (" + band + ")")
-	if fill := ptQGet(cfd, "band", ""); ptQTruthy(fill) {
+	if fill := pyx.PtQGet(cfd, "band", ""); pyx.PtQTruthy(fill) {
 		line(fmt.Sprintf("  Degradation band:    %s (%.0f%% fill, ~%s/100 MRCR)", upsFmtAny(fill),
-			ptQMustNum(ptQGet(cfd, "fill_pct", int64(0))).float(),
-			upsFmtAny(ptQGet(cfd, "quality_estimate", int64(0)))))
+			pyx.PtQMustNum(pyx.PtQGet(cfd, "fill_pct", int64(0))).Float(),
+			upsFmtAny(pyx.PtQGet(cfd, "quality_estimate", int64(0)))))
 	}
-	if drag := ptQGet(result, "top_drag", nil); ptQTruthy(drag) {
+	if drag := pyx.PtQGet(result, "top_drag", nil); pyx.PtQTruthy(drag) {
 		line("  Biggest drag:        " + upsFmtAny(mcKey(drag, "label")) + " (-" + upsFmtAny(mcKey(drag, "points")) + " pts)")
 	}
 	decisions := mcKey(result, "decisions_found")
@@ -225,14 +228,14 @@ func mcQualityReport(result jsonObj, line func(string)) {
 	line("    Agent efficiency:  " + upsFmtAny(mcKey(ae, "detail")))
 	line("")
 
-	waste := ptQMustNum(mcKey(bd, "total_estimated_waste_tokens"))
-	if waste.float() > 0 {
+	waste := pyx.PtQMustNum(mcKey(bd, "total_estimated_waste_tokens"))
+	if waste.Float() > 0 {
 		line("  Recommendation:")
 		line("    /compact would free ~" + dbDetectCommaN(waste) + " tokens of low-value content")
 		if score < 70 {
 			line("    Consider /clear with checkpoint if quality below 50")
 		}
-		if ptQMustNum(decisions).float() > 0 {
+		if pyx.PtQMustNum(decisions).Float() > 0 {
 			line("    Smart Compact checkpoint would preserve " + upsFmtAny(decisions) + " decision(s)")
 		}
 	} else if score >= 85 {
@@ -252,7 +255,7 @@ func mcQualityReport(result jsonObj, line func(string)) {
 		line("    preserve state when compaction does fire.")
 	}
 
-	if compactions > 0 || (waste.float() > 5000 && score < 80) {
+	if compactions > 0 || (waste.Float() > 5000 && score < 80) {
 		line("")
 		line("  When to compact (timing matters for cache preservation):")
 		line("    After research/exploration, before execution  -- bulky context, plan is the output")

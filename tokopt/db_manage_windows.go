@@ -19,37 +19,39 @@ package main
 import (
 	"sort"
 	"strconv"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
 	dbRegister(dbUnit{ID: "manage", Keys: []string{"manage", "v5_recommendation"}, Deps: []string{"snapshot"}, Build: dbManageBuild})
 }
 
-func dbManageBuild(c *dbCtx) (jsonObj, error) {
+func dbManageBuild(c *dbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
-		ptQFail("db_manage_plugin_root_unknown") // _shell_script_path resolves measure.__file__
+		pyx.PtQFail("db_manage_plugin_root_unknown") // _shell_script_path resolves measure.__file__
 	}
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
 	}
-	snap, _ := res.(jsonObj)
+	snap, _ := res.(pyx.JsonObj)
 	comps := dmObj(dmObj(snap, "snapshot"), "components")
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
 
-	var manage, rec jsonObj
+	var manage, rec pyx.JsonObj
 	if ssStructCatch(func() {
 		manage = dbManageData(sc, comps)
 		rec = dbManageV5Recommendation(dmV5Status(sc))
 	}) {
-		ptQFail("db_manage_raised")
+		pyx.PtQFail("db_manage_raised")
 	}
-	return jsonObj{{"manage", manage}, {"v5_recommendation", rec}}, nil
+	return pyx.JsonObj{{K: "manage", V: manage}, {K: "v5_recommendation", V: rec}}, nil
 }
 
 // dbManageData is _collect_management_data(components=comps).
-func dbManageData(sc *ssCtx, comps jsonObj) jsonObj {
+func dbManageData(sc *ssCtx, comps pyx.JsonObj) pyx.JsonObj {
 	cmd := ssMeasureCLI(sc) + " "
 
 	activeSkills := []any{}
@@ -58,29 +60,29 @@ func dbManageData(sc *ssCtx, comps jsonObj) jsonObj {
 		for _, n := range list {
 			s, ok := n.(string)
 			if !ok {
-				ptQFail("db_manage_skill_name_not_str")
+				pyx.PtQFail("db_manage_skill_name_not_str")
 			}
 			names = append(names, s)
 		}
 	} else {
-		ptQFail("db_manage_skill_names_not_list")
+		pyx.PtQFail("db_manage_skill_names_not_list")
 	}
 	sort.Strings(names)
 	detail := dmObj(comps, "skills_detail")
 	for _, n := range names {
 		d := dmObj(detail, n)
-		activeSkills = append(activeSkills, jsonObj{
-			{"name", n},
-			{"skill_name", dmGetOr(d, "skill_name", n)},
-			{"tokens", dmGetOr(d, "frontmatter_tokens", int64(100))},
-			{"description", dmGetOr(d, "description", "")},
-			{"archive_cmd", cmd + "skill archive " + dmShlexQuote(n)},
+		activeSkills = append(activeSkills, pyx.JsonObj{
+			{K: "name", V: n},
+			{K: "skill_name", V: dmGetOr(d, "skill_name", n)},
+			{K: "tokens", V: dmGetOr(d, "frontmatter_tokens", int64(100))},
+			{K: "description", V: dmGetOr(d, "description", "")},
+			{K: "archive_cmd", V: cmd + "skill archive " + dmShlexQuote(n)},
 		})
 	}
 	archived := dmArchivedSkills(sc, cmd)
 
 	settingsV, _ := ssReadSettingsChecked(sc)
-	settings, ok := settingsV.(jsonObj)
+	settings, ok := settingsV.(pyx.JsonObj)
 	if !ok {
 		ssStructRaiseNow("AttributeError: get")
 	}
@@ -93,50 +95,50 @@ func dbManageData(sc *ssCtx, comps jsonObj) jsonObj {
 		switch t := dmGetOr(cfg, "tools", []any{}).(type) {
 		case []any:
 			tools = len(t)
-		case jsonObj:
+		case pyx.JsonObj:
 			tools = len(t)
 		case string:
-			tools = runeLen(t)
+			tools = pyx.RuneLen(t)
 		default:
 			ssStructRaiseNow("TypeError: len")
 		}
-		activeMCPs = append(activeMCPs, jsonObj{
-			{"name", n}, {"source", "local"}, {"tool_count", int64(tools)},
-			{"command", dmGetOr(cfg, "command", "")},
-			{"disable_cmd", cmd + "mcp disable " + dmShlexQuote(n)},
+		activeMCPs = append(activeMCPs, pyx.JsonObj{
+			{K: "name", V: n}, {K: "source", V: "local"}, {K: "tool_count", V: int64(tools)},
+			{K: "command", V: dmGetOr(cfg, "command", "")},
+			{K: "disable_cmd", V: cmd + "mcp disable " + dmShlexQuote(n)},
 		})
 	}
 	disabledMCPs := []any{}
 	for _, n := range dmSortedKeys(disabled) {
-		disabledMCPs = append(disabledMCPs, jsonObj{{"name", n}, {"source", "local"}, {"enable_cmd", cmd + "mcp enable " + dmShlexQuote(n)}})
+		disabledMCPs = append(disabledMCPs, pyx.JsonObj{{K: "name", V: n}, {K: "source", V: "local"}, {K: "enable_cmd", V: cmd + "mcp enable " + dmShlexQuote(n)}})
 	}
 
-	return jsonObj{
-		{"skills", jsonObj{{"active", activeSkills}, {"archived", archived}}},
-		{"mcp_servers", jsonObj{{"active", activeMCPs}, {"disabled", disabledMCPs}, {"cloud", dmCloudMCPs(servers, disabled)}}},
-		{"v5_features", dmV5Status(sc)},
+	return pyx.JsonObj{
+		{K: "skills", V: pyx.JsonObj{{K: "active", V: activeSkills}, {K: "archived", V: archived}}},
+		{K: "mcp_servers", V: pyx.JsonObj{{K: "active", V: activeMCPs}, {K: "disabled", V: disabledMCPs}, {K: "cloud", V: dmCloudMCPs(servers, disabled)}}},
+		{K: "v5_features", V: dmV5Status(sc)},
 	}
 }
 
 // dbManageV5Recommendation is _get_v5_savings_recommendation() over the
 // status table.
-func dbManageV5Recommendation(status jsonObj) jsonObj {
+func dbManageV5Recommendation(status pyx.JsonObj) pyx.JsonObj {
 	disabled, enabled := []any{}, []any{}
 	var total, additional, moderate int64
 	recommendedOff := 0
 	for _, kv := range status {
-		info := kv.v.(jsonObj)
-		get := func(k string) any { v, _ := jsonObjGet(info, k); return v }
+		info := kv.V.(pyx.JsonObj)
+		get := func(k string) any { v, _ := pyx.JsonObjGet(info, k); return v }
 		if get("enabled").(bool) {
-			enabled = append(enabled, jsonObj{{"name", kv.k}, {"label", get("label")}})
+			enabled = append(enabled, pyx.JsonObj{{K: "name", V: kv.K}, {K: "label", V: get("label")}})
 			continue
 		}
 		impact := get("impact_pct").(int64)
 		recommended := get("recommended").(bool)
 		level := get("risk_level").(string)
-		disabled = append(disabled, jsonObj{
-			{"name", kv.k}, {"label", get("label")}, {"impact_pct", impact}, {"value", get("value")},
-			{"risk_level", level}, {"recommended", recommended}, {"source", get("source")},
+		disabled = append(disabled, pyx.JsonObj{
+			{K: "name", V: kv.K}, {K: "label", V: get("label")}, {K: "impact_pct", V: impact}, {K: "value", V: get("value")},
+			{K: "risk_level", V: level}, {K: "recommended", V: recommended}, {K: "source", V: get("source")},
 		})
 		switch {
 		case recommended:
@@ -159,13 +161,13 @@ func dbManageV5Recommendation(status jsonObj) jsonObj {
 	default:
 		text = "All v5 features enabled. You're running at maximum token efficiency."
 	}
-	return jsonObj{
-		{"total_disabled_impact_pct", total},
-		{"aggressive_impact_pct", aggressive},
-		{"disabled_features", disabled},
-		{"enabled_features", enabled},
-		{"recommendation", text},
-		{"has_savings_available", total > 0 || aggressive > 0},
-		{"runtime_note", ""},
+	return pyx.JsonObj{
+		{K: "total_disabled_impact_pct", V: total},
+		{K: "aggressive_impact_pct", V: aggressive},
+		{K: "disabled_features", V: disabled},
+		{K: "enabled_features", V: enabled},
+		{K: "recommendation", V: text},
+		{K: "has_savings_available", V: total > 0 || aggressive > 0},
+		{K: "runtime_note", V: ""},
 	}
 }

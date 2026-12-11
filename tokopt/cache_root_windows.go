@@ -2,7 +2,7 @@ package main
 
 // cache_root_windows.go: <snapshot>/tokopt, the folder of the rebuildable
 // caches (compute-cache.db, dashboard-cache.db, the detect findings, the
-// collect hand-off logs). Older binaries used <snapshot>/<legacyCacheDirName>.
+// collect hand-off logs). Older binaries used <snapshot>/<platform.LegacyCacheDirName>.
 //
 // Moving it keeps the compute cache's projections, which save a cold build;
 // nothing in it is needed for correctness, so every failure starts fresh:
@@ -31,6 +31,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 const (
@@ -54,15 +56,15 @@ func cacheRoot(snap string) string {
 	return filepath.Join(snap, cacheDirName)
 }
 
-// cacheMoveLegacy renames <snap>/<legacyCacheDirName> to <snap>/tokopt when
+// cacheMoveLegacy renames <snap>/<platform.LegacyCacheDirName> to <snap>/tokopt when
 // tokopt is absent and the old folder is a real directory. True when it moved.
 func cacheMoveLegacy(snap string) bool {
 	dst := filepath.Join(snap, cacheDirName)
 	if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
 		return false // there already (or not knowable): nothing to move
 	}
-	src := filepath.Join(snap, legacyCacheDirName)
-	if !pgIsRealDir(src) {
+	src := filepath.Join(snap, platform.LegacyCacheDirName)
+	if !platform.PgIsRealDir(src) {
 		return false
 	}
 	return os.Rename(src, dst) == nil
@@ -72,12 +74,12 @@ func cacheMoveLegacy(snap string) bool {
 // the new one exists and nothing under the old one changed since
 // now-computeStaleGrace. The dashboard build calls it (never a hook).
 func cacheRemoveLegacy(snap string, now time.Time) {
-	if snap == "" || !pgIsRealDir(snap) {
+	if snap == "" || !platform.PgIsRealDir(snap) {
 		return
 	}
 	cacheSweepTrash(snap)
-	old := filepath.Join(snap, legacyCacheDirName)
-	if !pgIsRealDir(filepath.Join(snap, cacheDirName)) || !pgIsRealDir(old) {
+	old := filepath.Join(snap, platform.LegacyCacheDirName)
+	if !platform.PgIsRealDir(filepath.Join(snap, cacheDirName)) || !platform.PgIsRealDir(old) {
 		return
 	}
 	if cacheChangedSince(old, now.Add(-computeStaleGrace)) {
@@ -98,10 +100,10 @@ func cacheSweepTrash(snap string) {
 		return
 	}
 	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), legacyCacheDirName+cacheTrashInfix) {
+		if !strings.HasPrefix(e.Name(), platform.LegacyCacheDirName+cacheTrashInfix) {
 			continue
 		}
-		if p := filepath.Join(snap, e.Name()); pgIsRealDir(p) {
+		if p := filepath.Join(snap, e.Name()); platform.PgIsRealDir(p) {
 			_ = os.RemoveAll(p)
 		}
 	}
@@ -124,7 +126,7 @@ func cacheChangedSince(dir string, cutoff time.Time) bool {
 			changed = true
 			return filepath.SkipAll
 		}
-		if d.IsDir() && p != dir && !pgIsRealDir(p) {
+		if d.IsDir() && p != dir && !platform.PgIsRealDir(p) {
 			return filepath.SkipDir
 		}
 		return nil

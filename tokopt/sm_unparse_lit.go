@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // smuInfStr is ast._INFSTR: "1e" + repr(sys.float_info.max_10_exp + 1).
@@ -56,7 +58,7 @@ func smuReprFloat(f float64) string {
 	case math.IsNaN(f):
 		return "(" + smuInfStr + "-" + smuInfStr + ")"
 	}
-	return pyRepr(f)
+	return pyx.Repr(f)
 }
 
 // smuReprImag is repr(complex(0.0, f)) with the same substitutions: the

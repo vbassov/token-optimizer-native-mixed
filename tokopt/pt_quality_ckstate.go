@@ -7,16 +7,18 @@ package main
 
 import (
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 var (
-	ptQConstraintRe = lazyPy(`\b(?:must(?:n['’]t|\s+not)?|never|always|do(?:es)?\s+not|don['’]t|`+
+	ptQConstraintRe = pyx.LazyPy(`\b(?:must(?:n['’]t|\s+not)?|never|always|do(?:es)?\s+not|don['’]t|`+
 		`should(?:\s+not|n['’]t)?|cannot|can['’]t|won['’]t|shall|required|`+
 		`requirement|constraint|forbidden|avoid|only|no\s+more\s+than|`+
-		`at\s+most|exactly|without|cap|no|must\s+keep|do\s+not\s+dare)\b`, reI)
-	ptQAssumptionRe = lazyPy(`\b(?:i\s+assume|assuming|presumably|probably|i\s+think|i\s+believe|`+
-		`might|may\s+be|not\s+sure|unclear|appears\s+to|seems\s+to|guess)\b`, reI)
-	ptQVerifyRe = lazyPy(`(?:^|[;&|])\s*(?:env\s+)?(?:[A-Za-z_]\w*=\S+\s+)*`+
+		`at\s+most|exactly|without|cap|no|must\s+keep|do\s+not\s+dare)\b`, pyx.ReI)
+	ptQAssumptionRe = pyx.LazyPy(`\b(?:i\s+assume|assuming|presumably|probably|i\s+think|i\s+believe|`+
+		`might|may\s+be|not\s+sure|unclear|appears\s+to|seems\s+to|guess)\b`, pyx.ReI)
+	ptQVerifyRe = pyx.LazyPy(`(?:^|[;&|])\s*(?:env\s+)?(?:[A-Za-z_]\w*=\S+\s+)*`+
 		`(?:[^\s;|&]*[/\\])?(?:`+
 		`python(?:\d+(?:\.\d+)*)?\s+-m\s+(?:pytest|unittest)|`+
 		`pytest|py\.test|ctest|rspec|jest|vitest|mypy|eslint|ruff\s+check|`+
@@ -24,39 +26,36 @@ var (
 		`(?:npx|pnpm\s+exec|bunx)\s+(?:jest|vitest|eslint|tsc)|`+
 		`cargo\s+(?:test|check|build|clippy)|go\s+(?:test|build|vet)|`+
 		`make\s+(?:test|check|build|lint|all)|mvn\s+(?:test|verify|package)|`+
-		`gradle\s+(?:test|check|build)|tsc)(?=\s|$)`, reI)
-	ptQCkFailRe = lazyPy(`traceback \(most recent call last\)|\bcommand not found\b|`+
+		`gradle\s+(?:test|check|build)|tsc)(?=\s|$)`, pyx.ReI)
+	ptQCkFailRe = pyx.LazyPy(`traceback \(most recent call last\)|\bcommand not found\b|`+
 		`\bcannot find\b|\b[1-9]\d*\s+failed\b|\bFAILED\b|\berror:\s|`+
-		`\bexit(?:ed)?\s+(?:with\s+)?(?:code\s+)?[1-9]`, reI)
-	ptQCkPassRe = lazyPy(`\b\d+\s+passed\b|\b0\s+failed\b|\btest result:\s*ok\b|`+
+		`\bexit(?:ed)?\s+(?:with\s+)?(?:code\s+)?[1-9]`, pyx.ReI)
+	ptQCkPassRe = pyx.LazyPy(`\b\d+\s+passed\b|\b0\s+failed\b|\btest result:\s*ok\b|`+
 		`^\s*(?:all (?:checks|tests) passed|BUILD SUCCESS(?:FUL)?|Build succeeded)\b|`+
-		`^\s*PASS(?:\s|$)|^ok\s+\S+|^OK\s*$|^Found 0 errors\b`, reI|reM)
-	ptQSentenceSplitRe = lazyPy(`(?<=[.!?])\s+|\n+`, 0)
+		`^\s*PASS(?:\s|$)|^ok\s+\S+|^OK\s*$|^Found 0 errors\b`, pyx.ReI|pyx.ReM)
+	ptQSentenceSplitRe = pyx.LazyPy(`(?<=[.!?])\s+|\n+`, 0)
 )
-
-// ptQPyLower is str.lower() (hook_text.go).
-func ptQPyLower(s string) string { return hookLower(s) }
 
 // ptQClip is checkpoint_state._clip(text, limit) for a str.
 func ptQClip(s string, limit int) string {
-	return runeHead(strings.Join(strings.FieldsFunc(s, isPySpace), " "), limit)
+	return pyx.RuneHead(strings.Join(strings.FieldsFunc(s, pyx.IsPySpace), " "), limit)
 }
 
 func ptQNorm(s string) string {
-	return strings.Join(strings.FieldsFunc(ptQPyLower(s), isPySpace), " ")
+	return strings.Join(strings.FieldsFunc(pyx.PtQPyLower(s), pyx.IsPySpace), " ")
 }
 
-func ptQSrc(kind string, id any) jsonObj {
+func ptQSrc(kind string, id any) pyx.JsonObj {
 	if id == nil {
-		return jsonObj{{"kind", kind}, {"id", nil}}
+		return pyx.JsonObj{{K: "kind", V: kind}, {K: "id", V: nil}}
 	}
-	return jsonObj{{"kind", kind}, {"id", ptQPyStr(id)}}
+	return pyx.JsonObj{{K: "kind", V: kind}, {K: "id", V: ptQPyStr(id)}}
 }
 
 func ptQSentences(text string) []string {
 	var out []string
-	for _, s := range reSplit(ptQSentenceSplitRe(), text) {
-		if t := stripSpace(s); t != "" {
+	for _, s := range pyx.ReSplit(ptQSentenceSplitRe(), text) {
+		if t := pyx.StripSpace(s); t != "" {
 			out = append(out, t)
 		}
 	}
@@ -65,10 +64,10 @@ func ptQSentences(text string) []string {
 
 // ptQResultExcerpt is checkpoint_state.result_excerpt.
 func ptQResultExcerpt(text string) string {
-	if runeLen(text) <= 2000 {
+	if pyx.RuneLen(text) <= 2000 {
 		return text
 	}
-	return runeHead(text, 500) + "\n…\n" + runeTail(text, 1500)
+	return pyx.RuneHead(text, 500) + "\n…\n" + pyx.RuneTail(text, 1500)
 }
 
 // ptQCheckOutcome is _check_outcome(is_error, exit_code=None, text).
@@ -76,9 +75,9 @@ func ptQCheckOutcome(isError bool, text string) (string, bool) {
 	if isError {
 		return "failed", false
 	}
-	t := runeTail(text, 1500)
-	fail := len(reFindAll(ptQCkFailRe(), t))
-	pass := len(reFindAll(ptQCkPassRe(), t))
+	t := pyx.RuneTail(text, 1500)
+	fail := len(pyx.ReFindAll(ptQCkFailRe(), t))
+	pass := len(pyx.ReFindAll(ptQCkPassRe(), t))
 	if fail > 0 && fail >= pass {
 		return "failed", false
 	}
@@ -111,10 +110,10 @@ type ptQChanged struct{ path, op string }
 // ptQBuildTaskState is build_task_state(...) with archive_pointers=() (the
 // caller sets them afterwards).
 func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCall, results []ptQToolResultObs,
-	todos []ptQTodo, changed []ptQChanged, objective jsonObj) jsonObj {
+	todos []ptQTodo, changed []ptQChanged, objective pyx.JsonObj) pyx.JsonObj {
 	var users []ptQTextSrc
 	for _, u := range userTexts {
-		if t := stripSpace(u.text); t != "" {
+		if t := pyx.StripSpace(u.text); t != "" {
 			users = append(users, ptQTextSrc{t, u.sid})
 		}
 	}
@@ -134,13 +133,13 @@ func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCa
 	var tds []todo
 	for _, t := range todos {
 		if c := ptQClip(t.content, 160); c != "" {
-			tds = append(tds, todo{c, ptQPyLower(stripSpace(ptQPyStr(ptQOr(t.status, ""))))})
+			tds = append(tds, todo{c, pyx.PtQPyLower(pyx.StripSpace(ptQPyStr(ptQOr(t.status, ""))))})
 		}
 	}
 
 	objText := ""
 	if objective != nil {
-		if s, _ := ptQGet(objective, "text", nil).(string); s != "" {
+		if s, _ := pyx.PtQGet(objective, "text", nil).(string); s != "" {
 			objText = s
 		}
 	}
@@ -148,14 +147,14 @@ func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCa
 	var objSource any
 	switch {
 	case objText != "":
-		src := ptQGet(objective, "source", nil)
-		if !ptQTruthy(src) {
+		src := pyx.PtQGet(objective, "source", nil)
+		if !pyx.PtQTruthy(src) {
 			src = ptQSrc("user_message", nil)
 		}
 		objSource = src
-		objectiveObj = jsonObj{{"text", ptQClip(objText, 1500)}, {"source", src}}
+		objectiveObj = pyx.JsonObj{{K: "text", V: ptQClip(objText, 1500)}, {K: "source", V: src}}
 	case len(users) > 0:
-		objectiveObj = jsonObj{{"text", ptQClip(users[0].text, 1500)}, {"source", ptQSrc("user_message", users[0].sid)}}
+		objectiveObj = pyx.JsonObj{{K: "text", V: ptQClip(users[0].text, 1500)}, {K: "source", V: ptQSrc("user_message", users[0].sid)}}
 	}
 
 	type cinput struct {
@@ -174,8 +173,8 @@ func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCa
 outer:
 	for _, in := range cinputs {
 		for _, sent := range ptQSentences(in.text) {
-			sent = strings.Join(strings.FieldsFunc(sent, isPySpace), " ")
-			cue := reSearch(ptQConstraintRe(), sent)
+			sent = strings.Join(strings.FieldsFunc(sent, pyx.IsPySpace), " ")
+			cue := pyx.ReSearch(ptQConstraintRe(), sent)
 			if cue == nil {
 				continue
 			}
@@ -187,13 +186,13 @@ outer:
 			if start > 0 {
 				prefix = "… "
 			}
-			clip := ptQClip(prefix+runeSliceFrom(sent, start), 300)
+			clip := ptQClip(prefix+pyx.RuneSliceFrom(sent, start), 300)
 			key := ptQNorm(clip)
 			if seenC[key] {
 				continue
 			}
 			seenC[key] = true
-			constraints = append(constraints, jsonObj{{"text", clip}, {"source", in.source}})
+			constraints = append(constraints, pyx.JsonObj{{K: "text", V: clip}, {K: "source", V: in.source}})
 			if len(constraints) >= 8 {
 				break outer
 			}
@@ -209,7 +208,7 @@ outer:
 		if st == "" {
 			st = "unknown"
 		}
-		requirements = append(requirements, jsonObj{{"text", t.text}, {"status", st}, {"source", ptQSrc("todo_snapshot", nil)}})
+		requirements = append(requirements, pyx.JsonObj{{K: "text", V: t.text}, {K: "status", V: st}, {K: "source", V: ptQSrc("todo_snapshot", nil)}})
 	}
 
 	// results_by_id (exit_code is never set by the extractor: only the
@@ -265,14 +264,14 @@ outer:
 	}
 	checksOut := []any{}
 	for _, c := range checks {
-		checksOut = append(checksOut, jsonObj{{"tool", c.tool}, {"target", c.target}, {"outcome", c.outcome},
-			{"explicit_success", c.explicit}, {"source_id", c.id}, {"source", ptQSrc("tool_result", c.id)}})
+		checksOut = append(checksOut, pyx.JsonObj{{K: "tool", V: c.tool}, {K: "target", V: c.target}, {K: "outcome", V: c.outcome},
+			{K: "explicit_success", V: c.explicit}, {K: "source_id", V: c.id}, {K: "source", V: ptQSrc("tool_result", c.id)}})
 	}
 
 	facts := []any{}
 	seenF := map[string]bool{}
 	for _, c := range checks {
-		if c.outcome != "completed" || !c.explicit || reSearch(ptQVerifyRe(), c.target) == nil {
+		if c.outcome != "completed" || !c.explicit || pyx.ReSearch(ptQVerifyRe(), c.target) == nil {
 			continue
 		}
 		label := c.target
@@ -285,7 +284,7 @@ outer:
 			continue
 		}
 		seenF[key] = true
-		facts = append(facts, jsonObj{{"text", text}, {"source", ptQSrc("tool_result", c.id)}})
+		facts = append(facts, pyx.JsonObj{{K: "text", V: text}, {K: "source", V: ptQSrc("tool_result", c.id)}})
 		if len(facts) >= 8 {
 			break
 		}
@@ -307,7 +306,7 @@ outer:
 			continue
 		}
 		seenD[key] = true
-		dead = append(dead, jsonObj{{"text", text}, {"tool", c.tool}, {"target", c.target}, {"source", ptQSrc("tool_result", c.id)}})
+		dead = append(dead, pyx.JsonObj{{K: "text", V: text}, {K: "tool", V: c.tool}, {K: "target", V: c.target}, {K: "source", V: ptQSrc("tool_result", c.id)}})
 		if len(dead) >= 8 {
 			break
 		}
@@ -318,7 +317,7 @@ outer:
 assume:
 	for _, a := range assistants {
 		for _, sent := range ptQSentences(a.text) {
-			if reSearch(ptQAssumptionRe(), sent) == nil {
+			if pyx.ReSearch(ptQAssumptionRe(), sent) == nil {
 				continue
 			}
 			clip := ptQClip(sent, 300)
@@ -327,7 +326,7 @@ assume:
 				continue
 			}
 			seenA[key] = true
-			assumptions = append(assumptions, jsonObj{{"text", clip}, {"source", ptQSrc("assistant_message", a.sid)}})
+			assumptions = append(assumptions, pyx.JsonObj{{K: "text", V: clip}, {K: "source", V: ptQSrc("assistant_message", a.sid)}})
 			if len(assumptions) >= 8 {
 				break assume
 			}
@@ -347,7 +346,7 @@ assume:
 		if op == "" {
 			op = "modified"
 		}
-		changedOut = append(changedOut, jsonObj{{"path", p}, {"op", op}, {"source", ptQSrc("tool_use", nil)}})
+		changedOut = append(changedOut, pyx.JsonObj{{K: "path", V: p}, {K: "op", V: op}, {K: "source", V: ptQSrc("tool_use", nil)}})
 	}
 
 	var next any
@@ -356,11 +355,11 @@ assume:
 		{"pending": true, "todo": true, "open": true},
 	} {
 		for _, r := range requirements {
-			ro := r.(jsonObj)
-			st, _ := ptQGet(ro, "status", "").(string)
-			if wanted[ptQPyLower(st)] {
-				next = jsonObj{{"text", ptQClip(ptQGet(ro, "text", "").(string), 300)}, {"basis", "requirements"},
-					{"source", ptQGet(ro, "source", nil)}}
+			ro := r.(pyx.JsonObj)
+			st, _ := pyx.PtQGet(ro, "status", "").(string)
+			if wanted[pyx.PtQPyLower(st)] {
+				next = pyx.JsonObj{{K: "text", V: ptQClip(pyx.PtQGet(ro, "text", "").(string), 300)}, {K: "basis", V: "requirements"},
+					{K: "source", V: pyx.PtQGet(ro, "source", nil)}}
 				break
 			}
 		}
@@ -370,8 +369,8 @@ assume:
 	}
 	if next == nil && len(assistants) > 0 {
 		last := assistants[len(assistants)-1]
-		next = jsonObj{{"text", ptQClip(last.text, 300)}, {"basis", "assistant_statement"},
-			{"source", ptQSrc("assistant_message", last.sid)}}
+		next = pyx.JsonObj{{K: "text", V: ptQClip(last.text, 300)}, {K: "basis", V: "assistant_statement"},
+			{K: "source", V: ptQSrc("assistant_message", last.sid)}}
 	}
 
 	var done any
@@ -384,8 +383,8 @@ assume:
 			}
 		}
 		if all {
-			done = jsonObj{{"text", "all " + itoa64(int64(len(tds))) + " tracked requirements marked completed"},
-				{"basis", "todo_snapshot"}, {"source", ptQSrc("todo_snapshot", nil)}}
+			done = pyx.JsonObj{{K: "text", V: "all " + pyx.Itoa64(int64(len(tds))) + " tracked requirements marked completed"},
+				{K: "basis", V: "todo_snapshot"}, {K: "source", V: ptQSrc("todo_snapshot", nil)}}
 		}
 	}
 
@@ -408,8 +407,8 @@ assume:
 	if len(assumptions) == 0 {
 		unknown = append(unknown, "assumptions")
 	}
-	return jsonObj{{"version", int64(2)}, {"objective", objectiveObj}, {"user_constraints", constraints},
-		{"requirements", requirements}, {"verified_facts", facts}, {"assumptions", assumptions},
-		{"changed_files", changedOut}, {"checks", checksOut}, {"dead_ends", dead}, {"next_action", next},
-		{"done_condition", done}, {"archive_pointers", []any{}}, {"unknown_fields", unknown}}
+	return pyx.JsonObj{{K: "version", V: int64(2)}, {K: "objective", V: objectiveObj}, {K: "user_constraints", V: constraints},
+		{K: "requirements", V: requirements}, {K: "verified_facts", V: facts}, {K: "assumptions", V: assumptions},
+		{K: "changed_files", V: changedOut}, {K: "checks", V: checksOut}, {K: "dead_ends", V: dead}, {K: "next_action", V: next},
+		{K: "done_condition", V: done}, {K: "archive_pointers", V: []any{}}, {K: "unknown_fields", V: unknown}}
 }

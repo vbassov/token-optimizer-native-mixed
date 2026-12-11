@@ -9,7 +9,12 @@ package main
 // that may append ledger markers, insert savings rows or write a scheduler log line
 // (db_gap_keepwarm_windows.go, on the keep-warm tick's record loop).
 
-import "math"
+import (
+	"math"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 // dbSvEstKeepwarm mirrors keepwarm_economics.headline_pool(facade, cutoff).
 func dbSvEstKeepwarm(c *dbCtx, cutoff string) any {
@@ -35,18 +40,18 @@ func dbSvEstKeepwarm(c *dbCtx, cutoff string) any {
 	if pings == 0 && realizedCount == 0 {
 		return nil
 	}
-	return jsonObj{
-		{"label", "Keep-warm net"},
-		{"events", pings + realizedCount},
-		{"tokens_saved", int64(0)},
-		{"cost_saved_usd", net},
-		{"manual_pings", dbSvEstKeepwarmManual(dbCacheLedgerRows(c), start)},
+	return pyx.JsonObj{
+		{K: "label", V: "Keep-warm net"},
+		{K: "events", V: pings + realizedCount},
+		{K: "tokens_saved", V: int64(0)},
+		{K: "cost_saved_usd", V: net},
+		{K: "manual_pings", V: dbSvEstKeepwarmManual(dbCacheLedgerRows(c), start)},
 	}
 }
 
 // dbSvEstKWTry is headline_pool's `except Exception: return None`.
 func dbSvEstKWTry(fn func()) bool {
-	_, raised := catchWhere(fn, func(p any) bool {
+	_, raised := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
 		case dbCacheRaise, dkModExc, dbSvCoreRaise, colDBError:
 			return true
@@ -63,7 +68,7 @@ func dbSvEstKeepwarmVerified(c *dbCtx, days, now float64) (int64, int64, float64
 	if err != nil {
 		dbCacheThrow("trends.db")
 	}
-	res, err := db.query("SELECT pause_key FROM savings_events WHERE event_type = 'keepwarm_estimated' AND pause_key IS NOT NULL")
+	res, err := db.Query("SELECT pause_key FROM savings_events WHERE event_type = 'keepwarm_estimated' AND pause_key IS NOT NULL")
 	if err != nil {
 		dbCacheThrow("savings_events")
 	}
@@ -71,9 +76,9 @@ func dbSvEstKeepwarmVerified(c *dbCtx, days, now float64) (int64, int64, float64
 	for _, r := range res {
 		keys[dbCacheHashKey(r[0])] = true
 	}
-	var kept []jsonObj
+	var kept []pyx.JsonObj
 	for _, row := range dbCacheLedgerRows(c) {
-		if dbCacheStatus(row) != "realized" || keys[dbCacheHashKey(ptQGet(row, "pause_key", nil))] {
+		if dbCacheStatus(row) != "realized" || keys[dbCacheHashKey(pyx.PtQGet(row, "pause_key", nil))] {
 			kept = append(kept, row)
 		}
 	}
@@ -83,17 +88,17 @@ func dbSvEstKeepwarmVerified(c *dbCtx, days, now float64) (int64, int64, float64
 
 // dbSvEstKeepwarmSpend is cache_policy.keepwarm_spend_summary(days, now, rows) for a float days:
 // pings, realized_count, net_usd and spend_usd (the per-session table only for what it can raise).
-func dbSvEstKeepwarmSpend(c *dbCtx, rows []jsonObj, days, now float64) (int64, int64, float64, float64) {
+func dbSvEstKeepwarmSpend(c *dbCtx, rows []pyx.JsonObj, days, now float64) (int64, int64, float64, float64) {
 	cutoff := float64(now - float64(days*86400.0))
-	tsOf := func(r jsonObj) float64 {
-		f, ok := dbCacheFloatOr0(ptQGet(r, "ts", int64(0)))
+	tsOf := func(r pyx.JsonObj) float64 {
+		f, ok := dbCacheFloatOr0(pyx.PtQGet(r, "ts", int64(0)))
 		if !ok {
 			return 0.0
 		}
 		return f
 	}
-	sidOf := func(r jsonObj) any {
-		if v := ptQGet(r, "session_id", nil); ptQTruthy(v) {
+	sidOf := func(r pyx.JsonObj) any {
+		if v := pyx.PtQGet(r, "session_id", nil); pyx.PtQTruthy(v) {
 			return v
 		}
 		return "unknown"
@@ -103,7 +108,7 @@ func dbSvEstKeepwarmSpend(c *dbCtx, rows []jsonObj, days, now float64) (int64, i
 		switch dbCacheStatus(r) {
 		case "ok", "error", "timeout", "cancelled":
 			ots := tsOf(r)
-			k := dbCacheTupleKey(sidOf(r), ptQGet(r, "action_id", nil))
+			k := dbCacheTupleKey(sidOf(r), pyx.PtQGet(r, "action_id", nil))
 			outcomes[k] = append(outcomes[k], ots)
 		}
 	}
@@ -119,15 +124,15 @@ func dbSvEstKeepwarmSpend(c *dbCtx, rows []jsonObj, days, now float64) (int64, i
 		sid := sidOf(r)
 		switch st {
 		case "ok", "error", "timeout":
-			cost := dbCacheMustFloatOr0(ptQGet(r, "cost_usd", 0.0))
-			if cost <= 0 && ptQTruthy(ptQGet(r, "prefix_proxy", nil)) {
-				cost = dbCachePingCostEst(c, ptQGet(r, "prefix_proxy", nil), ptQGet(r, "model", nil))
+			cost := dbCacheMustFloatOr0(pyx.PtQGet(r, "cost_usd", 0.0))
+			if cost <= 0 && pyx.PtQTruthy(pyx.PtQGet(r, "prefix_proxy", nil)) {
+				cost = dbCachePingCostEst(c, pyx.PtQGet(r, "prefix_proxy", nil), pyx.PtQGet(r, "model", nil))
 			}
 			spend = float64(spend + cost)
 			pings++
 			dbCacheHashKey(sid) // per_session.setdefault(sid, ...)
 		case "firing":
-			k := dbCacheTupleKey(sid, ptQGet(r, "action_id", nil))
+			k := dbCacheTupleKey(sid, pyx.PtQGet(r, "action_id", nil))
 			sib := outcomes[k]
 			claimed := false
 			for i, at := range sib { // keepwarm_economics.claim_outcome
@@ -138,7 +143,7 @@ func dbSvEstKeepwarmSpend(c *dbCtx, rows []jsonObj, days, now float64) (int64, i
 				}
 			}
 			if !claimed {
-				est := dbCacheMustFloatOr0(ptQGet(r, "est_cost_usd", 0.0))
+				est := dbCacheMustFloatOr0(pyx.PtQGet(r, "est_cost_usd", 0.0))
 				spend = float64(spend + est)
 				pings++
 				dbCacheHashKey(sid)
@@ -148,7 +153,7 @@ func dbSvEstKeepwarmSpend(c *dbCtx, rows []jsonObj, days, now float64) (int64, i
 			if st == "loss" {
 				seen = seenLoss
 			}
-			if key := ptQGet(r, "pause_key", nil); key != nil {
+			if key := pyx.PtQGet(r, "pause_key", nil); key != nil {
 				h := dbCacheHashKey(key)
 				if seen[h] {
 					continue
@@ -156,7 +161,7 @@ func dbSvEstKeepwarmSpend(c *dbCtx, rows []jsonObj, days, now float64) (int64, i
 				seen[h] = true
 			}
 			if st == "realized" {
-				realized = float64(realized + dbCacheMustFloatOr0(ptQGet(r, "realized_usd", 0.0)))
+				realized = float64(realized + dbCacheMustFloatOr0(pyx.PtQGet(r, "realized_usd", 0.0)))
 				realizedCount++
 				dbCacheHashKey(sid)
 			}
@@ -164,26 +169,26 @@ func dbSvEstKeepwarmSpend(c *dbCtx, rows []jsonObj, days, now float64) (int64, i
 	}
 	diff := float64(realized - spend)
 	if math.IsInf(diff, 0) || diff != diff {
-		ptQFail("db_sv_est_keepwarm_spend_not_finite") // json.dumps would write Infinity / NaN
+		pyx.PtQFail("db_sv_est_keepwarm_spend_not_finite") // json.dumps would write Infinity / NaN
 	}
-	return pings, realizedCount, pyRoundN(pyFl(diff), 6).f, pyRoundN(pyFl(spend), 6).f
+	return pings, realizedCount, pyx.RoundN(pyx.Fl(diff), 6).F, pyx.RoundN(pyx.Fl(spend), 6).F
 }
 
 // dbSvEstKeepwarmManual is keepwarm_economics.manual_count(rows, start).
-func dbSvEstKeepwarmManual(rows []jsonObj, start float64) int64 {
+func dbSvEstKeepwarmManual(rows []pyx.JsonObj, start float64) int64 {
 	attempts, cancelled := map[string]bool{}, map[string]bool{}
 	for _, row := range rows {
 		dbCacheTry(func() {
 			st := dbCacheStatus(row)
-			if ptQGet(row, "source", nil) != "claude-code-mod" || ptQGet(row, "action", nil) != "warm" ||
-				ptQGet(row, "auto", nil) == true || (st != "firing" && st != "ok" && st != "cancelled") {
+			if pyx.PtQGet(row, "source", nil) != "claude-code-mod" || pyx.PtQGet(row, "action", nil) != "warm" ||
+				pyx.PtQGet(row, "auto", nil) == true || (st != "firing" && st != "ok" && st != "cancelled") {
 				return
 			}
-			ts, code := pyFloatAny(ptQGet(row, "ts", int64(0)))
-			if code != pyFloatOK || !(ts >= start) {
+			ts, code := pyx.FloatAny(pyx.PtQGet(row, "ts", int64(0)))
+			if code != pyx.FloatOK || !(ts >= start) {
 				return // TypeError / ValueError: continue
 			}
-			k := dbCacheHashKey(ptQGet(row, "action_id", nil)) // unhashable: TypeError
+			k := dbCacheHashKey(pyx.PtQGet(row, "action_id", nil)) // unhashable: TypeError
 			if st == "cancelled" {
 				cancelled[k] = true
 			} else {

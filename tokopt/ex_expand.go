@@ -5,7 +5,7 @@ package main
 // lookup (with the cross-runtime fallback), the full read and the bounded
 // windows. Everything is planned first (stdout, stderr, exit code, the side
 // effects that follow); a step this port cannot reproduce panics with
-// ptQFail and the caller hands the whole command to Python before anything
+// pyx.PtQFail and the caller hands the whole command to Python before anything
 // was written or printed.
 
 import (
@@ -19,6 +19,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // exPyIntOf is int(v) for a JSON value; ok=false is Python's ValueError /
@@ -33,11 +36,11 @@ func exPyIntOf(v any) (*big.Int, bool) {
 	case string:
 		return exPyInt(x)
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, ok := new(big.Int).SetString(string(x), 10)
 			return n, ok
 		}
-		f := pyFloatOf(x)
+		f := pyx.FloatOf(x)
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return nil, false
 		}
@@ -143,14 +146,14 @@ func exParseArgs(args []string) (*exOptions, *exResult) {
 func exArchiveRoots() []string {
 	cands, ok := ptSnapshotCandidates()
 	if !ok {
-		ptQFail("snapshot_dir_candidates")
+		pyx.PtQFail("snapshot_dir_candidates")
 	}
 	var roots []string
 	for _, c := range cands {
 		root := filepath.Join(c, "tool-archive")
 		dup := false
 		for _, r := range roots {
-			if samePath(r, root) {
+			if platform.SamePath(r, root) {
 				dup = true
 			}
 		}
@@ -164,20 +167,20 @@ func exArchiveRoots() []string {
 // exCrossRuntimeRoots is _cross_runtime_archive_roots: the tool-archive dirs
 // under the Claude home that the active candidates do not already cover.
 func exCrossRuntimeRoots(exclude []string) []string {
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
-		ptQFail("claude_home")
+		pyx.PtQFail("claude_home")
 	}
 	var snaps []string
 	base := filepath.Join(home, "plugins", "data")
-	if isDirFollow(base) && !isSymlink(base) {
+	if platform.IsDirFollow(base) && !platform.IsSymlink(base) {
 		matches, err := filepath.Glob(filepath.Join(base, "token-optimizer-*"))
 		if err != nil {
-			ptQFail("glob")
+			pyx.PtQFail("glob")
 		}
 		sort.Slice(matches, func(i, j int) bool { return filepath.Base(matches[i]) < filepath.Base(matches[j]) })
 		for _, m := range matches {
-			if isSafeSubdir(m, base) {
+			if platform.IsSafeSubdir(m, base) {
 				snaps = append(snaps, filepath.Join(m, "data"))
 			}
 		}
@@ -189,7 +192,7 @@ func exCrossRuntimeRoots(exclude []string) []string {
 		root := filepath.Join(s, "tool-archive")
 		dup := false
 		for _, r := range seen {
-			if samePath(r, root) {
+			if platform.SamePath(r, root) {
 				dup = true
 			}
 		}
@@ -203,7 +206,7 @@ func exCrossRuntimeRoots(exclude []string) []string {
 
 // exMayCrossRuntimes is _expand_may_cross_runtimes.
 func exMayCrossRuntimes() bool {
-	return stripSpace(os.Getenv("TOKEN_OPTIMIZER_RUNTIME")) == "" && stripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) == ""
+	return pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_RUNTIME")) == "" && pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) == ""
 }
 
 // exIterDir is sorted-by-OS-order iterdir(): NTFS lists names in upper-case
@@ -211,7 +214,7 @@ func exMayCrossRuntimes() bool {
 func exIterDir(dir string) []os.DirEntry {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		ptQFail("iterdir")
+		pyx.PtQFail("iterdir")
 	}
 	sort.SliceStable(ents, func(i, j int) bool {
 		a, b := strings.ToUpper(ents[i].Name()), strings.ToUpper(ents[j].Name())
@@ -233,15 +236,15 @@ func exFindEntry(roots []string, id, sessionID string, strict bool) string {
 	for _, root := range roots {
 		var dirs []string
 		if sessionID != "" {
-			sid := ptSanitizeSessionID(sessionID)
+			sid := pyx.PtSanitizeSessionID(sessionID)
 			if sid == "unknown" {
 				continue
 			}
 			dirs = []string{filepath.Join(root, sid)}
-		} else if isDirFollow(root) && !isSymlink(root) {
+		} else if platform.IsDirFollow(root) && !platform.IsSymlink(root) {
 			for _, e := range exIterDir(root) {
 				p := filepath.Join(root, e.Name())
-				if isDirFollow(p) && !isSymlink(p) {
+				if platform.IsDirFollow(p) && !platform.IsSymlink(p) {
 					dirs = append(dirs, p)
 				}
 			}
@@ -254,12 +257,12 @@ func exFindEntry(roots []string, id, sessionID string, strict bool) string {
 				continue
 			}
 			if strict {
-				if isSymlink(root) || isSymlink(sd) || isSymlink(entry) || !isFileFollow(entry) {
+				if platform.IsSymlink(root) || platform.IsSymlink(sd) || platform.IsSymlink(entry) || !platform.IsFileFollow(entry) {
 					continue
 				}
-				real, err1 := resolveStrict(entry)
-				base, err2 := resolveStrict(root)
-				if err1 != nil || err2 != nil || !isRelativeTo(real, base) {
+				real, err1 := platform.ResolveStrict(entry)
+				base, err2 := platform.ResolveStrict(root)
+				if err1 != nil || err2 != nil || !platform.IsRelativeTo(real, base) {
 					continue
 				}
 			}
@@ -277,7 +280,7 @@ func exStr(v any) string {
 	case string:
 		return x
 	}
-	return ptQStr(v)
+	return pyx.PtQStr(v)
 }
 
 // exPyLines is text.splitlines-free universal-newline line splitting of a
@@ -297,27 +300,27 @@ func exUniversalLines(data string) []string {
 
 // exManifest is the entries of <session>/manifest.jsonl (json.loads per
 // stripped line, bad lines skipped).
-func exManifest(path string) []jsonObj {
+func exManifest(path string) []pyx.JsonObj {
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
-		ptQFail("manifest read")
+		pyx.PtQFail("manifest read")
 	}
-	var out []jsonObj
+	var out []pyx.JsonObj
 	for _, line := range exUniversalLines(string(data)) {
-		line = stripSpace(line)
+		line = pyx.StripSpace(line)
 		if line == "" {
 			continue
 		}
-		v, err := jsonLoads(line)
+		v, err := pyx.JsonLoads(line)
 		if err != nil {
-			if errors.Is(err, errPyJSONUnsure) {
-				ptQFail("manifest JSON this port cannot judge")
+			if errors.Is(err, pyx.ErrPyJSONUnsure) {
+				pyx.PtQFail("manifest JSON this port cannot judge")
 			}
 			continue
 		}
-		o, ok := v.(jsonObj)
+		o, ok := v.(pyx.JsonObj)
 		if !ok {
-			ptQFail("manifest line that is not an object")
+			pyx.PtQFail("manifest line that is not an object")
 		}
 		out = append(out, o)
 	}
@@ -340,7 +343,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 	roots := exArchiveRoots()
 	any := false
 	for _, root := range roots {
-		if isDirFollow(root) {
+		if platform.IsDirFollow(root) {
 			any = true
 		}
 	}
@@ -351,7 +354,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 	type sdir struct{ name, path string }
 	var dirs []sdir
 	for _, root := range roots {
-		if isDirFollow(root) && !isSymlink(root) {
+		if platform.IsDirFollow(root) && !platform.IsSymlink(root) {
 			for _, e := range exIterDir(root) {
 				dirs = append(dirs, sdir{e.Name(), filepath.Join(root, e.Name())})
 			}
@@ -360,7 +363,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 	// sorted(archive_root.iterdir()): WindowsPath compares case-folded.
 	sort.SliceStable(dirs, func(i, j int) bool { return strings.ToLower(dirs[i].name) < strings.ToLower(dirs[j].name) })
 	if o.sid != nil && *o.sid != "" {
-		want := ptSanitizeSessionID(*o.sid)
+		want := pyx.PtSanitizeSessionID(*o.sid)
 		var keep []sdir
 		for _, d := range dirs {
 			if d.name == want {
@@ -371,7 +374,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 	}
 	total := 0
 	for _, d := range dirs {
-		if isSymlink(d.path) || !isDirFollow(d.path) {
+		if platform.IsSymlink(d.path) || !platform.IsDirFollow(d.path) {
 			continue
 		}
 		mp := filepath.Join(d.path, "manifest.jsonl")
@@ -385,36 +388,36 @@ func exList(r *exResult, o *exOptions) *exResult {
 		r.print("\n  Session: " + d.name + " (" + strconv.Itoa(len(manifest)) + " archived)")
 		for _, e := range manifest {
 			ts := "?"
-			if v, ok := jsonObjGet(e, "timestamp"); ok {
+			if v, ok := pyx.JsonObjGet(e, "timestamp"); ok {
 				s, isStr := v.(string)
 				if !isStr {
-					ptQFail("manifest timestamp that is not a str")
+					pyx.PtQFail("manifest timestamp that is not a str")
 				}
 				ts = s
 			}
 			if strings.Contains(ts, "T") {
 				parts := strings.Split(ts, "T")
-				ts = parts[0] + " " + runeHead(parts[1], 8)
+				ts = parts[0] + " " + pyx.RuneHead(parts[1], 8)
 			}
 			name := "?"
-			if v, ok := jsonObjGet(e, "tool_name"); ok {
+			if v, ok := pyx.JsonObjGet(e, "tool_name"); ok {
 				s, isStr := v.(string)
 				if !isStr {
-					ptQFail("manifest tool_name that is not a str")
+					pyx.PtQFail("manifest tool_name that is not a str")
 				}
 				name = s
 			}
 			chars := "?"
-			if v, ok := jsonObjGet(e, "chars"); ok {
+			if v, ok := pyx.JsonObjGet(e, "chars"); ok {
 				switch v.(type) {
 				case string, json.Number:
 					chars = exStr(v)
 				default:
-					ptQFail("manifest chars that does not format") // format(None/list, '>8') raises
+					pyx.PtQFail("manifest chars that does not format") // format(None/list, '>8') raises
 				}
 			}
 			id := "?"
-			if v, ok := jsonObjGet(e, "tool_use_id"); ok {
+			if v, ok := pyx.JsonObjGet(e, "tool_use_id"); ok {
 				id = exStr(v)
 			}
 			r.print("    " + exPad(name, 30, false) + " " + exPad(chars, 8, true) + " chars  " + id + "  " + ts)
@@ -454,13 +457,13 @@ func exArchived(o *exOptions) *exResult {
 		entry = exFindEntry(fallback, id, session, true)
 		anyDir := false
 		for _, root := range roots {
-			if isDirFollow(root) {
+			if platform.IsDirFollow(root) {
 				anyDir = true
 			}
 		}
 		if entry == "" && !anyDir {
 			for _, f := range fallback {
-				if isDirFollow(f) {
+				if platform.IsDirFollow(f) {
 					roots = append(roots, f)
 				}
 			}
@@ -469,7 +472,7 @@ func exArchived(o *exOptions) *exResult {
 	if entry == "" {
 		anyDir := false
 		for _, root := range roots {
-			if isDirFollow(root) {
+			if platform.IsDirFollow(root) {
 				anyDir = true
 			}
 		}
@@ -486,29 +489,29 @@ func exArchived(o *exOptions) *exResult {
 	sdName := filepath.Base(filepath.Dir(entry))
 	raw, err := os.ReadFile(entry)
 	if err != nil || !utf8.Valid(raw) {
-		ptQFail("archive entry read") // Python prints the OSError/decode text
+		pyx.PtQFail("archive entry read") // Python prints the OSError/decode text
 	}
-	v, err := jsonLoads(string(raw))
+	v, err := pyx.JsonLoads(string(raw))
 	if err != nil {
-		ptQFail("archive entry JSON") // JSONDecodeError text, or a value this port cannot judge
+		pyx.PtQFail("archive entry JSON") // JSONDecodeError text, or a value this port cannot judge
 	}
-	data, ok := v.(jsonObj)
+	data, ok := v.(pyx.JsonObj)
 	if !ok {
-		ptQFail("archive entry is not an object")
+		pyx.PtQFail("archive entry is not an object")
 	}
-	respV := ptQGet(data, "response", "")
-	if !ptQTruthy(respV) {
+	respV := pyx.PtQGet(data, "response", "")
+	if !pyx.PtQTruthy(respV) {
 		return r.fail(true, "[Error] Archived entry found but response is empty: "+entry)
 	}
 	response, isStr := respV.(string)
 	if !isStr {
-		ptQFail("archive response that is not a str")
+		pyx.PtQFail("archive response that is not a str")
 	}
 	toolName := ""
-	if tv := ptQGet(data, "tool_name", nil); ptQTruthy(tv) {
+	if tv := pyx.PtQGet(data, "tool_name", nil); pyx.PtQTruthy(tv) {
 		s, isStr := tv.(string)
 		if !isStr {
-			ptQFail("archive tool_name that is not a str")
+			pyx.PtQFail("archive tool_name that is not a str")
 		}
 		toolName = s
 	}
@@ -518,14 +521,14 @@ func exArchived(o *exOptions) *exResult {
 		if errors.As(err, &se) {
 			return r.fail(true, "[Error] "+se.msg)
 		}
-		ptQFail("spec")
+		pyx.PtQFail("spec")
 	}
 	text := exNewText(response)
 	if spec == nil {
 		r.pre = append(r.pre, exPlanDebit(sdName, id, text, toolName, nil, false)...)
 		r.stdout = response
 		if toolName == "Bash" {
-			if tr, present := jsonObjGet(data, "truncated"); present && tr == false {
+			if tr, present := pyx.JsonObjGet(data, "truncated"); present && tr == false {
 				if post := exPlanFullFetch(sdName, id, response); post != nil {
 					r.post = append(r.post, post)
 				}
@@ -539,7 +542,7 @@ func exArchived(o *exOptions) *exResult {
 		if errors.As(err, &se) {
 			return r.fail(true, "[Error] "+se.msg)
 		}
-		ptQFail("bounded")
+		pyx.PtQFail("bounded")
 	}
 	r.pre = append(r.pre, exPlanDebit(sdName, id, text, toolName, ranges, true)...)
 	r.stdout = out
@@ -552,8 +555,8 @@ func exArchived(o *exOptions) *exResult {
 func exWindowCommand(id, sdName, args string) string {
 	base, ok := exPointerCommand(id)
 	if !ok {
-		if ptPluginRoot != "" {
-			ptQFail("plugin scripts directory unresolved for the expand command")
+		if platform.PtPluginRoot != "" {
+			pyx.PtQFail("plugin scripts directory unresolved for the expand command")
 		}
 		base = ptShellPath(rpBinPath("")) + " expand " + id
 	}
@@ -565,20 +568,20 @@ func exWindowCommand(id, sdName, args string) string {
 }
 
 // exHeader is _expand_hit_header.
-func exHeader(data jsonObj, id, sdName, response string, totalLines int) string {
+func exHeader(data pyx.JsonObj, id, sdName, response string, totalLines int) string {
 	str := func(key string) string {
-		v := ptQGet(data, key, nil)
-		if !ptQTruthy(v) {
+		v := pyx.PtQGet(data, key, nil)
+		if !pyx.PtQTruthy(v) {
 			return "?"
 		}
 		s, ok := v.(string)
 		if !ok {
-			ptQFail("archive field that is not a str: " + key)
+			pyx.PtQFail("archive field that is not a str: " + key)
 		}
 		return s
 	}
 	truncated := "no"
-	if ptQTruthy(ptQGet(data, "truncated", nil)) {
+	if pyx.PtQTruthy(pyx.PtQGet(data, "truncated", nil)) {
 		truncated = "yes"
 	}
 	bits := []string{
@@ -591,10 +594,10 @@ func exHeader(data jsonObj, id, sdName, response string, totalLines int) string 
 		"total=" + strconv.Itoa(utf8.RuneCountInString(response)) + " chars / " + strconv.Itoa(totalLines) + " lines",
 		"stored_truncated=" + truncated,
 	}
-	if original := ptQGet(data, "original_chars", nil); ptQTruthy(original) {
+	if original := pyx.PtQGet(data, "original_chars", nil); pyx.PtQTruthy(original) {
 		n, ok := exPyIntOf(original)
 		if !ok {
-			ptQFail("int(original_chars) raises")
+			pyx.PtQFail("int(original_chars) raises")
 		}
 		if n.Cmp(big.NewInt(int64(utf8.RuneCountInString(response)))) != 0 {
 			bits = append(bits, "original="+exStr(original)+" chars")
@@ -603,16 +606,16 @@ func exHeader(data jsonObj, id, sdName, response string, totalLines int) string 
 	var src []string
 	seen := map[string]bool{}
 	for _, kl := range [][2]string{{"file_path", "file"}, {"source_file_path", "file"}, {"command_or_path", "cmd"}} {
-		v := ptQGet(data, kl[0], nil)
-		if !ptQTruthy(v) || seen[kl[1]] {
+		v := pyx.PtQGet(data, kl[0], nil)
+		if !pyx.PtQTruthy(v) || seen[kl[1]] {
 			continue
 		}
 		s, ok := v.(string)
 		if !ok {
-			ptQFail("archive source field that is not a str")
+			pyx.PtQFail("archive source field that is not a str")
 		}
 		seen[kl[1]] = true
-		src = append(src, kl[1]+"="+runeHead(s, 80))
+		src = append(src, kl[1]+"="+pyx.RuneHead(s, 80))
 	}
 	if len(src) > 0 {
 		bits = append(bits, "src="+strings.Join(src, ","))
@@ -622,7 +625,7 @@ func exHeader(data jsonObj, id, sdName, response string, totalLines int) string 
 
 // exBounded is _expand_bounded: the printable window text and the char ranges
 // of the response it contains.
-func exBounded(data jsonObj, t *exText, response, id, sdName string, spec *exReadSpec) (string, [][2]int, error) {
+func exBounded(data pyx.JsonObj, t *exText, response, id, sdName string, spec *exReadSpec) (string, [][2]int, error) {
 	totalChars := len(t.runes)
 	var windows []exWindow
 	groupTotal := 0

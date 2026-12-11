@@ -1,4 +1,4 @@
-package main
+package platform
 
 // hk_targets.go: the targets hooks/hooks.json passes to `tokopt hook --root
 // <root> <target> [args]`.
@@ -11,10 +11,14 @@ package main
 // a hook line an older release left in a user's settings.json keeps working
 // as it is: nothing there needs rewriting.
 
-import "strings"
+import (
+	"strings"
 
-// hookTargets maps each hooks.json verb to its dispatch key.
-var hookTargets = map[string]string{
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
+
+// HookTargets maps each hooks.json verb to its dispatch key.
+var HookTargets = map[string]string{
 	"session-start":      "hooks/sessionstart_runner.py",
 	"user-prompt-submit": "hooks/userpromptsubmit_runner.py",
 	"post-tool-use":      "hooks/posttooluse_runner.py",
@@ -25,41 +29,41 @@ var hookTargets = map[string]string{
 	"codemap-hint":       "skills/token-optimizer/scripts/codemap_hint.py",
 }
 
-// hookTargetKey is the dispatch key of a target: the script path for a verb,
+// HookTargetKey is the dispatch key of a target: the script path for a verb,
 // anything else unchanged (a legacy path, or a target nothing serves).
-func hookTargetKey(target string) string {
-	if key, ok := hookTargets[target]; ok {
+func HookTargetKey(target string) string {
+	if key, ok := HookTargets[target]; ok {
 		return key
 	}
 	return target
 }
 
-// hookDoorTargetRe finds the target of a front-door command line: what follows
+// HookDoorTargetRe finds the target of a front-door command line: what follows
 // `hook --root <root>` up to a space, a quote, ";" or the end.
-var hookDoorTargetRe = lazyRe(`(\bhook --root (?:"[^"]*"|\S+) +)([A-Za-z0-9_./-]+)([\s"';]|$)`)
+var HookDoorTargetRe = pyx.LazyRe(`(\bhook --root (?:"[^"]*"|\S+) +)([A-Za-z0-9_./-]+)([\s"';]|$)`)
 
-// hookCmdLegacy is cmd with a verb target spelled as its script path, so the
+// HookCmdLegacy is cmd with a verb target spelled as its script path, so the
 // code that recognises our hook lines by those paths reads a current
 // hooks.json line and an old settings.json copy alike.
-func hookCmdLegacy(cmd string) string {
+func HookCmdLegacy(cmd string) string {
 	if !strings.Contains(cmd, "hook --root ") {
 		return cmd
 	}
-	return hookDoorTargetRe().ReplaceAllStringFunc(cmd, func(m string) string {
-		g := hookDoorTargetRe().FindStringSubmatch(m)
-		return g[1] + hookTargetKey(g[2]) + g[3]
+	return HookDoorTargetRe().ReplaceAllStringFunc(cmd, func(m string) string {
+		g := HookDoorTargetRe().FindStringSubmatch(m)
+		return g[1] + HookTargetKey(g[2]) + g[3]
 	})
 }
 
-// hookCmdVerb is the inverse of hookCmdLegacy: cmd with a script-path target
+// HookCmdVerb is the inverse of HookCmdLegacy: cmd with a script-path target
 // spelled as its verb (the hooks.json line of this release).
-func hookCmdVerb(cmd string) string {
+func HookCmdVerb(cmd string) string {
 	if !strings.Contains(cmd, "hook --root ") {
 		return cmd
 	}
-	return hookDoorTargetRe().ReplaceAllStringFunc(cmd, func(m string) string {
-		g := hookDoorTargetRe().FindStringSubmatch(m)
-		for verb, key := range hookTargets {
+	return HookDoorTargetRe().ReplaceAllStringFunc(cmd, func(m string) string {
+		g := HookDoorTargetRe().FindStringSubmatch(m)
+		for verb, key := range HookTargets {
 			if key == g[2] {
 				return g[1] + verb + g[3]
 			}

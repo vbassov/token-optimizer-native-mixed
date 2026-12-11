@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const rdPathWithheld = "[path withheld]" // path_privacy.WITHHELD
@@ -132,7 +134,7 @@ func rdRedactForCutWhy(text string, limit, margin int, redact func(string) (stri
 			})
 			out = []rune(s)
 		}
-		if errors.Is(err, errRdMaskExhausted) || errors.Is(err, errRdDisagree) || errors.Is(err, errPyreTimeout) {
+		if errors.Is(err, errRdMaskExhausted) || errors.Is(err, errRdDisagree) || errors.Is(err, pyx.ErrPyreTimeout) {
 			return "", "the redactor refused (" + rdRefuseWhy(err) + ")"
 		}
 		if err != nil {
@@ -187,14 +189,14 @@ func rdCommonPrefix(a, b []rune) int {
 // else its first keep characters, redacted before the cut, plus mark; "" when
 // the redactor refuses.
 func rdCutText(text string, keep int, mark string) string {
-	if runeLen(text) <= keep {
+	if pyx.RuneLen(text) <= keep {
 		return text
 	}
 	safe, ok := rdRedactForCut(text, keep, rdCutMargin, nil)
 	if !ok {
 		return ""
 	}
-	return runeHead(safe, keep) + mark
+	return pyx.RuneHead(safe, keep) + mark
 }
 
 // rdShownPlace is path_privacy.shown_place(path): a file name for "... in
@@ -222,7 +224,7 @@ func rdReadHint(path string, offset int) string {
 		return "For more lines: call Read on this file with offset=" + off + ", limit=200\n" +
 			"To load the entire file as-is, call Read on this file again."
 	}
-	quoted := jsonDumps(shown, false, false)
+	quoted := pyx.JsonDumps(shown, false, false)
 	return "For more lines: Read(file_path=" + quoted + ", offset=" + off + ", limit=200)\n" +
 		"To load the entire file as-is, call Read(file_path=" + quoted + ") again."
 }

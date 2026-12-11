@@ -23,6 +23,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbRunwayCounted is the part of _counted_window_summary's result the card reads.
@@ -33,29 +36,29 @@ type dbRunwayCounted struct {
 }
 
 // pricing is runway_snapshot's _overage_pricing entry for this window.
-func (w dbRunwayCounted) pricing() jsonObj {
+func (w dbRunwayCounted) pricing() pyx.JsonObj {
 	if !w.available {
-		return jsonObj{
-			{"reread_pricing_complete", true}, {"reread_unpriced_tokens", int64(0)},
-			{"reread_pricing_note", ""}, {"unmeasured_events", int64(0)},
-			{"unmeasured_removed_tokens", int64(0)},
+		return pyx.JsonObj{
+			{K: "reread_pricing_complete", V: true}, {K: "reread_unpriced_tokens", V: int64(0)},
+			{K: "reread_pricing_note", V: ""}, {K: "unmeasured_events", V: int64(0)},
+			{K: "unmeasured_removed_tokens", V: int64(0)},
 		}
 	}
 	o := w.totals.obj()
-	pick := func(k string) any { v, _ := jsonObjGet(o, k); return v }
-	return jsonObj{
-		{"reread_pricing_complete", pick("reread_pricing_complete")},
-		{"reread_unpriced_tokens", pick("reread_unpriced_tokens")},
-		{"reread_pricing_note", pick("reread_pricing_note")},
-		{"unmeasured_events", pick("unmeasured_events")},
-		{"unmeasured_removed_tokens", pick("unmeasured_removed_tokens")},
+	pick := func(k string) any { v, _ := pyx.JsonObjGet(o, k); return v }
+	return pyx.JsonObj{
+		{K: "reread_pricing_complete", V: pick("reread_pricing_complete")},
+		{K: "reread_unpriced_tokens", V: pick("reread_unpriced_tokens")},
+		{K: "reread_pricing_note", V: pick("reread_pricing_note")},
+		{K: "unmeasured_events", V: pick("unmeasured_events")},
+		{K: "unmeasured_removed_tokens", V: pick("unmeasured_removed_tokens")},
 	}
 }
 
 // dbRunwayCountedWindow is _counted_window_summary(conn, start, end) for naive UTC
 // microseconds (startOK=false: the start is None, so .tzinfo raises AttributeError).
-func dbRunwayCountedWindow(c *dbCtx, db *sqlDB, startUS int64, startOK bool, endUS int64) (out dbRunwayCounted) {
-	if _, raised := catchWhere(func() { out = dbRunwayCountedRun(c, db, startUS, startOK, endUS) }, func(p any) bool {
+func dbRunwayCountedWindow(c *dbCtx, db *platform.SqlDB, startUS int64, startOK bool, endUS int64) (out dbRunwayCounted) {
+	if _, raised := platform.CatchWhere(func() { out = dbRunwayCountedRun(c, db, startUS, startOK, endUS) }, func(p any) bool {
 		switch x := p.(type) {
 		case colCtdAbort, colDBError, dbRunwayExc:
 			return true
@@ -69,8 +72,8 @@ func dbRunwayCountedWindow(c *dbCtx, db *sqlDB, startUS int64, startOK bool, end
 	return out
 }
 
-func dbRunwayCountedRun(c *dbCtx, db *sqlDB, startUS int64, startOK bool, endUS int64) dbRunwayCounted {
-	exists, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='counted_reread'")
+func dbRunwayCountedRun(c *dbCtx, db *platform.SqlDB, startUS int64, startOK bool, endUS int64) dbRunwayCounted {
+	exists, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='counted_reread'")
 	if err != nil {
 		if colDBErr(err) != nil {
 			colCtdRaise()
@@ -133,7 +136,7 @@ func dbRunwayCountedRun(c *dbCtx, db *sqlDB, startUS int64, startOK bool, endUS 
 			if tokens >= 0 {
 				dbCountedAdd(&t.unmeasCred, tokens)
 			} else {
-				dbCountedAdd(&t.unmeasDebt, pyAbsN(pyI(tokens)).i)
+				dbCountedAdd(&t.unmeasDebt, pyx.AbsN(pyx.I(tokens)).I)
 			}
 			continue
 		}
@@ -170,15 +173,15 @@ func dbRunwayUUIDKey(uuid any) string {
 	case string:
 		return "s:" + x
 	}
-	ptQFail("db_runway_uuid_type")
+	pyx.PtQFail("db_runway_uuid_type")
 	return ""
 }
 
 // dbRunwayWindowEvents is counted_orphans.window_events(facade, conn, events): the events,
 // with an unjoined one taking its stored session when the stored transcript prefix still
 // matches, and the proven transcript path of each such event.
-func dbRunwayWindowEvents(e *colEnv, db *sqlDB, events []colCtdEvent) ([]colCtdEvent, map[string]string) {
-	rows, err := db.query("SELECT event_key, session_uuid, event_ts, tokens, pricing_detail FROM counted_reread")
+func dbRunwayWindowEvents(e *colEnv, db *platform.SqlDB, events []colCtdEvent) ([]colCtdEvent, map[string]string) {
+	rows, err := db.Query("SELECT event_key, session_uuid, event_ts, tokens, pricing_detail FROM counted_reread")
 	if err != nil {
 		if colDBErr(err) != nil {
 			colCtdRaise()
@@ -216,7 +219,7 @@ func dbRunwayWindowEvents(e *colEnv, db *sqlDB, events []colCtdEvent) ([]colCtdE
 // dbRunwayProvenPath is window_events' try block for one stored row: the transcript whose
 // old prefix still hashes to the stored file_sha256; ok=false where the block raises one of
 // the caught OSError / ValueError / TypeError / KeyError.
-func dbRunwayProvenPath(e *colEnv, db *sqlDB, row []any, proofs map[string]*colCtdProof) (string, bool) {
+func dbRunwayProvenPath(e *colEnv, db *platform.SqlDB, row []any, proofs map[string]*colCtdProof) (string, bool) {
 	src := row[3]
 	if !dbPricingSQLTruthy(src) {
 		src = "{}"
@@ -226,20 +229,20 @@ func dbRunwayProvenPath(e *colEnv, db *sqlDB, row []any, proofs map[string]*colC
 		return "", false
 	}
 	parent, hasParent := colCtdSessionPath(e, db, row[0])
-	detail, isDict := v.(jsonObj)
+	detail, isDict := v.(pyx.JsonObj)
 	if !isDict {
 		dbRunwayRaise("attribute") // detail.get: AttributeError leaves window_events
 	}
 	agent := colCtdGet(detail, "resolved_agent")
-	if !hasParent || !colCtdAllowedPath(parent) || ptQTruthy(colCtdGet(detail, "refresh_incomplete")) ||
-		!ptQTruthy(colCtdGet(detail, "file_sha256")) {
+	if !hasParent || !colCtdAllowedPath(parent) || pyx.PtQTruthy(colCtdGet(detail, "refresh_incomplete")) ||
+		!pyx.PtQTruthy(colCtdGet(detail, "file_sha256")) {
 		return "", false // no evidence
 	}
-	if colCtdJSONEqStr(colCtdGet(detail, "scope"), "subagent") && !ptQTruthy(agent) {
+	if colCtdJSONEqStr(colCtdGet(detail, "scope"), "subagent") && !pyx.PtQTruthy(agent) {
 		return "", false // missing agent identity
 	}
 	path := parent
-	if ptQTruthy(agent) {
+	if pyx.PtQTruthy(agent) {
 		name, isStr := agent.(string)
 		if !isStr {
 			return "", false // Path(agent): TypeError
@@ -249,7 +252,7 @@ func dbRunwayProvenPath(e *colEnv, db *sqlDB, row []any, proofs map[string]*colC
 		}
 		path = filepath.Join(colCtdWithoutSuffix(parent), "subagents", name)
 	}
-	sizeV, has := jsonObjGet(detail, "file_size")
+	sizeV, has := pyx.JsonObjGet(detail, "file_size")
 	if !has {
 		return "", false // KeyError
 	}

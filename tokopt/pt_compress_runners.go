@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -30,7 +32,7 @@ func ptRunnerRegex() *ptRunnerRegexps {
 	ptRunnerOnce.Do(func() {
 		var firstErr error
 		c := func(p string) *regexp2.Regexp {
-			re, err := reCompile(p, 0)
+			re, err := pyx.ReCompile(p, 0)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -76,7 +78,7 @@ func ptRunnerRegex() *ptRunnerRegexps {
 
 func ptMatches(s string, res ...*regexp2.Regexp) bool {
 	for _, re := range res {
-		if reMatch(re, s) != nil {
+		if pyx.ReMatch(re, s) != nil {
 			return true
 		}
 	}
@@ -101,7 +103,7 @@ func ptIsNodeTestArgs(args []string) bool {
 
 // ptDetectRunner is go_cargo_test_compress.detect_runner ("" = None).
 func ptDetectRunner(command string) string {
-	if stripSpace(command) == "" {
+	if pyx.StripSpace(command) == "" {
 		return ""
 	}
 	toks, err := ptShlexSplit(command)
@@ -149,7 +151,7 @@ func ptDetectRunner(command string) string {
 
 // ptCompressGoTest is compress_go_test ("" = None).
 func ptCompressGoTest(re *ptRunnerRegexps, output string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) < 15 {
 		return ""
 	}
@@ -175,18 +177,18 @@ func ptCompressGoTest(re *ptRunnerRegexps, output string) string {
 	}
 	for _, ln := range lines {
 		switch {
-		case reMatch(re.goRun, ln) != nil:
+		case pyx.ReMatch(re.goRun, ln) != nil:
 			if len(pendingLogs) > 0 {
 				flush(true)
 			}
 			pendingRun, hasRun, inLog = ln, true, false
-		case reMatch(re.goPass, ln) != nil:
+		case pyx.ReMatch(re.goPass, ln) != nil:
 			passed++
 			pendingRun, hasRun, pendingLogs, inLog = "", false, nil, false
-		case reMatch(re.goSkip, ln) != nil:
+		case pyx.ReMatch(re.goSkip, ln) != nil:
 			skipped++
 			pendingRun, hasRun, pendingLogs, inLog = "", false, nil, false
-		case reMatch(re.goFail, ln) != nil:
+		case pyx.ReMatch(re.goFail, ln) != nil:
 			failed++
 			flush(false)
 			kept = append(kept, ln)
@@ -197,15 +199,15 @@ func ptCompressGoTest(re *ptRunnerRegexps, output string) string {
 				pendingRun, hasRun, inLog = "", false, false
 			}
 			pkgSummaries = append(pkgSummaries, ln)
-		case stripSpace(ln) == "PASS" || stripSpace(ln) == "FAIL":
+		case pyx.StripSpace(ln) == "PASS" || pyx.StripSpace(ln) == "FAIL":
 			if len(pendingLogs) > 0 {
 				flush(true)
 			} else {
 				pendingRun, hasRun, inLog = "", false, false
 			}
-		case hasRun && reSearch(re.goFailureSignal, ln) == nil &&
-			(reMatch(re.goTestFileLine, ln) != nil ||
-				(inLog && (strings.HasPrefix(ln, " ") || strings.HasPrefix(ln, "\t")) && stripSpace(ln) != "")):
+		case hasRun && pyx.ReSearch(re.goFailureSignal, ln) == nil &&
+			(pyx.ReMatch(re.goTestFileLine, ln) != nil ||
+				(inLog && (strings.HasPrefix(ln, " ") || strings.HasPrefix(ln, "\t")) && pyx.StripSpace(ln) != "")):
 			pendingLogs = append(pendingLogs, ln)
 			inLog = true
 		default:
@@ -240,7 +242,7 @@ func ptCompressGoTest(re *ptRunnerRegexps, output string) string {
 		parts = append(parts, strings.Join(pkgSummaries, "\n"))
 	}
 	result := strings.Join(parts, "\n\n")
-	if result == "" || runeLen(result) >= runeLen(output) {
+	if result == "" || pyx.RuneLen(result) >= pyx.RuneLen(output) {
 		return ""
 	}
 	return result
@@ -248,13 +250,13 @@ func ptCompressGoTest(re *ptRunnerRegexps, output string) string {
 
 // ptCompressCargoTest is compress_cargo_test ("" = None).
 func ptCompressCargoTest(re *ptRunnerRegexps, output string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) < 15 {
 		return ""
 	}
 	hasResult, hasRun := false, false
 	for _, ln := range lines {
-		if reMatch(re.cargoResult, ln) != nil {
+		if pyx.ReMatch(re.cargoResult, ln) != nil {
 			hasResult = true
 		}
 		if ptMatches(ln, re.cargoRunning, re.cargoOK, re.cargoFailed) {
@@ -270,31 +272,31 @@ func ptCompressCargoTest(re *ptRunnerRegexps, output string) string {
 	suite, suiteEmitted := "", true
 	for _, ln := range lines {
 		if !inFailures && ptMatches(ln, re.cargoRunningBin, re.cargoDocHeader) {
-			suite, suiteEmitted = stripSpace(ln), false
+			suite, suiteEmitted = pyx.StripSpace(ln), false
 			continue
 		}
-		if !inFailures && reMatch(re.cargoRunning, ln) != nil {
+		if !inFailures && pyx.ReMatch(re.cargoRunning, ln) != nil {
 			continue
 		}
-		if !inFailures && reMatch(re.cargoOK, ln) != nil {
+		if !inFailures && pyx.ReMatch(re.cargoOK, ln) != nil {
 			okCount++
 			continue
 		}
-		if !inFailures && reMatch(re.cargoIgnored, ln) != nil {
+		if !inFailures && pyx.ReMatch(re.cargoIgnored, ln) != nil {
 			ignored++
 			continue
 		}
-		if reMatch(re.cargoFailed, ln) != nil {
+		if pyx.ReMatch(re.cargoFailed, ln) != nil {
 			failedTests = append(failedTests, ln)
 			errSignal = true
 			continue
 		}
-		if stripSpace(ln) == "failures:" {
+		if pyx.StripSpace(ln) == "failures:" {
 			inFailures, errSignal = true, true
 			kept = append(kept, ln)
 			continue
 		}
-		if reMatch(re.cargoResult, ln) != nil {
+		if pyx.ReMatch(re.cargoResult, ln) != nil {
 			inFailures, suiteEmitted = false, true
 			if strings.Contains(ln, "FAILED") {
 				errSignal = true
@@ -310,10 +312,10 @@ func ptCompressCargoTest(re *ptRunnerRegexps, output string) string {
 			kept = append(kept, ln)
 			continue
 		}
-		if stripSpace(ln) == "" {
+		if pyx.StripSpace(ln) == "" {
 			continue
 		}
-		if reSearch(re.cargoErrorSignal, ln) != nil {
+		if pyx.ReSearch(re.cargoErrorSignal, ln) != nil {
 			errSignal = true
 			if suite != "" && !suiteEmitted {
 				kept = append(kept, "["+suite+"]")
@@ -344,7 +346,7 @@ func ptCompressCargoTest(re *ptRunnerRegexps, output string) string {
 		}
 	}
 	result := strings.Join(parts, "\n\n")
-	if result == "" || runeLen(result) >= runeLen(output) {
+	if result == "" || pyx.RuneLen(result) >= pyx.RuneLen(output) {
 		return ""
 	}
 	return result
@@ -352,14 +354,14 @@ func ptCompressCargoTest(re *ptRunnerRegexps, output string) string {
 
 // ptCompressNodeTest is compress_node_test ("" = None).
 func ptCompressNodeTest(re *ptRunnerRegexps, output string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) < 15 {
 		return ""
 	}
 	var summary []string
 	anyFail := false
 	for _, ln := range lines {
-		if reMatch(re.nodeSummary, ln) != nil {
+		if pyx.ReMatch(re.nodeSummary, ln) != nil {
 			summary = append(summary, ln)
 		}
 		if ptMatches(ln, re.nodeTapFail, re.nodeSpecFail) {
@@ -374,30 +376,30 @@ func ptCompressNodeTest(re *ptRunnerRegexps, output string) string {
 	n := len(lines)
 	for i := 0; i < n; {
 		ln := lines[i]
-		if reMatch(re.nodeSummary, ln) != nil {
+		if pyx.ReMatch(re.nodeSummary, ln) != nil {
 			i++
 			continue
 		}
-		if reMatch(re.nodeTapOK, ln) != nil {
+		if pyx.ReMatch(re.nodeTapOK, ln) != nil {
 			passed++
 			i++
-			if i < n && stripSpace(lines[i]) == "---" {
+			if i < n && pyx.StripSpace(lines[i]) == "---" {
 				j := i + 1
 				yamlOnly := true
-				for j < n && stripSpace(lines[j]) != "..." {
-					if reMatch(re.nodeYamlPassKey, lines[j]) == nil {
+				for j < n && pyx.StripSpace(lines[j]) != "..." {
+					if pyx.ReMatch(re.nodeYamlPassKey, lines[j]) == nil {
 						yamlOnly = false
 						break
 					}
 					j++
 				}
-				if yamlOnly && j < n && stripSpace(lines[j]) == "..." {
+				if yamlOnly && j < n && pyx.StripSpace(lines[j]) == "..." {
 					i = j + 1
 				}
 			}
 			continue
 		}
-		if reMatch(re.nodeSpecOK, ln) != nil {
+		if pyx.ReMatch(re.nodeSpecOK, ln) != nil {
 			passed++
 			i++
 			continue
@@ -410,13 +412,13 @@ func ptCompressNodeTest(re *ptRunnerRegexps, output string) string {
 			i++
 			continue
 		}
-		if anyFail && reMatch(re.nodeTapSubtest, ln) != nil {
-			if i+1 < n && reMatch(re.nodeTapOK, lines[i+1]) != nil {
+		if anyFail && pyx.ReMatch(re.nodeTapSubtest, ln) != nil {
+			if i+1 < n && pyx.ReMatch(re.nodeTapOK, lines[i+1]) != nil {
 				i++
 				continue
 			}
 		}
-		if stripSpace(ln) == "" {
+		if pyx.StripSpace(ln) == "" {
 			if len(kept) > 0 && kept[len(kept)-1] != "" {
 				kept = append(kept, "")
 			}
@@ -438,7 +440,7 @@ func ptCompressNodeTest(re *ptRunnerRegexps, output string) string {
 	}
 	parts = append(parts, strings.Join(summary, "\n"))
 	result := strings.Join(parts, "\n\n")
-	if result == "" || runeLen(result) >= runeLen(output) {
+	if result == "" || pyx.RuneLen(result) >= pyx.RuneLen(output) {
 		return ""
 	}
 	return result
@@ -462,7 +464,7 @@ var ptPytestSummaryKW = []string{"passed", "passing", "failed", "failing", "erro
 
 // ptCompressPytest is bash_compress._compress_pytest.
 func ptCompressPytest(re *ptRunnerRegexps, output, command string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) == 0 || len(lines) < 15 {
 		return output
 	}
@@ -473,7 +475,7 @@ func ptCompressPytest(re *ptRunnerRegexps, output, command string) string {
 	nonMatch := 0
 	tail := lines[max(0, len(lines)-40):]
 	for k := len(tail) - 1; k >= 0; k-- {
-		stripped := stripSpace(strings.TrimLeft(stripSpace(tail[k]), "="))
+		stripped := pyx.StripSpace(strings.TrimLeft(pyx.StripSpace(tail[k]), "="))
 		if stripped == "" {
 			if len(block) > 0 {
 				nonMatch++
@@ -483,7 +485,7 @@ func ptCompressPytest(re *ptRunnerRegexps, output, command string) string {
 			}
 			continue
 		}
-		low := pyLower(stripped)
+		low := pyx.Lower(stripped)
 		hit := false
 		for _, kw := range ptPytestSummaryKW {
 			if strings.Contains(low, kw) {
@@ -535,8 +537,8 @@ func ptCompressPytest(re *ptRunnerRegexps, output, command string) string {
 // ptCompressJest is bash_compress._compress_jest.
 func ptCompressJest(output string) string {
 	var summary, failures []string
-	for _, line := range splitLines(stripSpace(output)) {
-		st := stripSpace(line)
+	for _, line := range pyx.SplitLines(pyx.StripSpace(output)) {
+		st := pyx.StripSpace(line)
 		switch {
 		case strings.Contains(line, "Tests:") || strings.Contains(line, "Test Suites:") || strings.Contains(line, "Time:"):
 			summary = append(summary, st)
@@ -550,7 +552,7 @@ func ptCompressJest(output string) string {
 	if len(failures) > 0 {
 		result += "\n\nFailures:\n" + strings.Join(failures[:min(20, len(failures))], "\n")
 	}
-	if stripSpace(result) == "" {
+	if pyx.StripSpace(result) == "" {
 		return output
 	}
 	return result

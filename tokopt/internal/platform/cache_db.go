@@ -1,4 +1,4 @@
-package main
+package platform
 
 // cache_db.go: the SQLite setup shared by the cache databases under the cache
 // root (dashboard-cache.db, compute-cache.db). Many short tokopt processes
@@ -16,22 +16,22 @@ import (
 	"github.com/ncruces/go-sqlite3"
 )
 
-// cacheDBOpen opens (creating it and its folder when needed) the cache database
+// CacheDBOpen opens (creating it and its folder when needed) the cache database
 // at path; nil when it cannot be used.
-func cacheDBOpen(path string, busy time.Duration) *sqlite3.Conn {
+func CacheDBOpen(path string, busy time.Duration) *sqlite3.Conn {
 	if os.MkdirAll(filepath.Dir(path), 0o700) != nil {
 		return nil
 	}
 	// journal_size_limit: large blobs grow the WAL; a checkpoint cuts it back.
-	c, err := sqlOpen(path, sqlOpenOpts{busy: busy, wal: true, syncNormal: true, sizeLimit: true})
+	c, err := SqlOpen(path, SqlOpenOpts{Busy: busy, wal: true, syncNormal: true, sizeLimit: true})
 	if err != nil {
 		return nil
 	}
 	return c
 }
 
-// cacheDBInt runs a query that returns one integer (0 when it returns no row).
-func cacheDBInt(c *sqlite3.Conn, query string) (int64, bool) {
+// CacheDBInt runs a query that returns one integer (0 when it returns no row).
+func CacheDBInt(c *sqlite3.Conn, query string) (int64, bool) {
 	st, _, err := c.Prepare(query)
 	if err != nil {
 		return 0, false

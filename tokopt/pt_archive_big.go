@@ -21,6 +21,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -39,8 +42,8 @@ func ptIntEnv(name string, def int64) int64 {
 	if !ok {
 		return def
 	}
-	n, valid, sure := pyIntStr(v)
-	if valid && !sure && !strings.HasPrefix(stripSpace(v), "-") {
+	n, valid, sure := pyx.IntStr(v)
+	if valid && !sure && !strings.HasPrefix(pyx.StripSpace(v), "-") {
 		return math.MaxInt64 // beyond int64: Python keeps everything, not def
 	}
 	if !valid || n < 0 {
@@ -51,7 +54,7 @@ func ptIntEnv(name string, def int64) int64 {
 
 // ptSafeArchiveKey is _safe_archive_key.
 func ptSafeArchiveKey(id string) string {
-	if runeLen(id) <= ptArchiveKeyMaxLen && id != "" {
+	if pyx.RuneLen(id) <= ptArchiveKeyMaxLen && id != "" {
 		ok := true
 		for i := 0; i < len(id); i++ {
 			c := id[i]
@@ -142,7 +145,7 @@ func ptBoundIndex(text string) (string, int) {
 // ptArchiveJob is one planned archive write.
 type ptArchiveJob struct {
 	sid, tool, key string
-	meta           jsonObj
+	meta           pyx.JsonObj
 	safeResponse   string
 	charCount      int
 	tokenEst       int64
@@ -170,8 +173,8 @@ type ptArchiveJob struct {
 // the text is cut, only the label ptResponseText puts before a stream
 // (path_privacy.keeps_content, upstream e2bdd461).
 func ptKeepsContent(safe string) bool {
-	head := runeHead(safe, ptArchiveMaxSize)
-	kept := stripSpace(head)
+	head := pyx.RuneHead(safe, ptArchiveMaxSize)
+	kept := pyx.StripSpace(head)
 	if kept == "" {
 		return false
 	}
@@ -185,7 +188,7 @@ func ptKeepsContent(safe string) bool {
 // job=nil with ok=true: archive_result returns without writing.
 func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptArchiveJob, bool) {
 	tuidV, sidV := in["tool_use_id"], in["session_id"]
-	if !pyTruthy(tuidV) || !pyTruthy(sidV) {
+	if !pyx.PyTruthy(tuidV) || !pyx.PyTruthy(sidV) {
 		return nil, true // "Missing tool_use_id or session_id" (quiet)
 	}
 	tuid, ok1 := tuidV.(string)
@@ -194,10 +197,10 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		return nil, false
 	}
 	if customRedactionInPlay() || !ptRedactStatusSure() {
-		ptHandOff(ptRedactStatusWhy())
+		platform.PtHandOff(ptRedactStatusWhy())
 		return nil, false
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return nil, false
 	}
@@ -216,7 +219,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		return nil, false
 	}
 	key := ptSafeArchiveKey(tuid)
-	origChars := runeLen(text)
+	origChars := pyx.RuneLen(text)
 	charCount, truncated := origChars, origChars > ptArchiveMaxSize
 	var mcp *ptMCPJob
 	var argsHash any
@@ -235,15 +238,15 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		charCount = ptArchiveMaxSize
 	}
 	tokenEst := int64(float64(charCount) / ptCodeCharsPerTok)
-	meta := jsonObj{{"tool_name", tool}, {"tool_use_id", key}, {"args_hash", argsHash}, {"chars", charCount},
-		{"original_chars", origChars}, {"tokens_est", tokenEst}, {"truncated", truncated},
-		{"timestamp", rdPyISOUTC(now)}, {"archived_from", "PostToolUse"}}
+	meta := pyx.JsonObj{{K: "tool_name", V: tool}, {K: "tool_use_id", V: key}, {K: "args_hash", V: argsHash}, {K: "chars", V: charCount},
+		{K: "original_chars", V: origChars}, {K: "tokens_est", V: tokenEst}, {K: "truncated", V: truncated},
+		{K: "timestamp", V: rdPyISOUTC(now)}, {K: "archived_from", V: "PostToolUse"}}
 	if key != tuid {
 		r, ok := redactCredentials(tuid, false)
 		if !ok {
 			return nil, false
 		}
-		meta = append(meta, jsonKV{"tool_use_id_raw", r})
+		meta = append(meta, pyx.JsonKV{K: "tool_use_id_raw", V: r})
 	}
 	// Redacted WHOLE (stdin bounds it), so no secret can straddle the 5 MB cut
 	// made after it. Nothing useful in the part kept: the host result stays,
@@ -256,7 +259,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		return &ptArchiveJob{sid: sid, mcp: mcp, noArchive: true}, true
 	}
 	if truncated {
-		safe = runeHead(safe, ptArchiveMaxSize) + "\n\n[TRUNCATED at 5MB. Original size: " + strconv.Itoa(origChars) + " chars]"
+		safe = pyx.RuneHead(safe, ptArchiveMaxSize) + "\n\n[TRUNCATED at 5MB. Original size: " + strconv.Itoa(origChars) + " chars]"
 		text = safe
 	}
 	job := &ptArchiveJob{sid: sid, tool: tool, key: key, meta: meta, safeResponse: safe, charCount: charCount,
@@ -266,14 +269,14 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	}
 	if tool == "Agent" || tool == "Task" {
 		if origChars >= ptAgentMinChars {
-			head := runeHead(text, ptAgentHeadTail)
-			stored := runeLen(text)
+			head := pyx.RuneHead(text, ptAgentHeadTail)
+			stored := pyx.RuneLen(text)
 			tail := ""
 			if stored > ptAgentHeadTail {
-				tail = runeTail(text, ptAgentHeadTail)
+				tail = pyx.RuneTail(text, ptAgentHeadTail)
 			}
 			orig := int64(float64(stored) / ptCodeCharsPerTok)
-			would := int64(float64(runeLen(head+tail)) / ptCodeCharsPerTok)
+			would := int64(float64(pyx.RuneLen(head+tail)) / ptCodeCharsPerTok)
 			if orig > 0 && would < orig {
 				job.agentOrig, job.agentWould = orig, would
 				if !ptCompressionLogSure() {
@@ -297,7 +300,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	}
 	cmdV := ti["command"]
 	cmd, isCmd := "", false
-	if pyTruthy(cmdV) {
+	if pyx.PyTruthy(cmdV) {
 		s, ok := cmdV.(string)
 		if !ok {
 			return nil, false
@@ -307,7 +310,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	cop := tool
 	if isCmd {
 		cop = cmd
-	} else if fv := ti["file_path"]; pyTruthy(fv) {
+	} else if fv := ti["file_path"]; pyx.PyTruthy(fv) {
 		s, ok := fv.(string)
 		if !ok {
 			return nil, false
@@ -321,11 +324,11 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	if strings.Contains(tool, "__") {
 		job.toolType = "mcp"
 	} else {
-		job.toolType = pyLower(tool)
+		job.toolType = pyx.Lower(tool)
 	}
-	job.commandOrPath = runeHead(safeCop, 500)
-	job.outputHash = ptSHA256Hex(runeHead(safe, 10000))[:16]
-	if fv := ti["file_path"]; pyTruthy(fv) {
+	job.commandOrPath = pyx.RuneHead(safeCop, 500)
+	job.outputHash = ptSHA256Hex(pyx.RuneHead(safe, 10000))[:16]
+	if fv := ti["file_path"]; pyx.PyTruthy(fv) {
 		s, _ := fv.(string) // a non-str was refused above (cop) unless a command won
 		if _, isStr := fv.(string); !isStr {
 			return nil, false
@@ -338,7 +341,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 		if !ok {
 			return nil, false
 		}
-		job.sourceFile, job.language = runeHead(red, 500), lang
+		job.sourceFile, job.language = pyx.RuneHead(red, 500), lang
 	}
 	job.preview = ptPreviewSlice(safe)
 	job.insertRow = true
@@ -363,15 +366,6 @@ func (j *ptArchiveJob) attachBuiltin(snap string, in map[string]any, tool, key, 
 	return nil
 }
 
-func ptASCII(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 0x80 {
-			return false
-		}
-	}
-	return true
-}
-
 // ptTouch is Path.touch(mode=0o600, exist_ok=True).
 func ptTouch(p string) error {
 	now := time.Now()
@@ -393,7 +387,7 @@ func ptUnsafeEntry(p string) bool {
 	if err != nil {
 		return false
 	}
-	return st.Mode()&os.ModeSymlink != 0 || ptNlink(p, st) > 1
+	return st.Mode()&os.ModeSymlink != 0 || platform.PtNlink(p, st) > 1
 }
 
 // ptTextNewline is "\n" as a text-mode file writes it.
@@ -429,11 +423,11 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 		return ""
 	}
 	lock := ptArchiveSessionLease(filepath.Join(r.snap, "tool-archive"), j.sid, 0.075, false)
-	if !lock.acquire() {
+	if !lock.Acquire() {
 		return ""
 	}
 	ok := func() bool {
-		defer lock.release()
+		defer lock.Release()
 		marker := filepath.Join(archiveDir, ".active")
 		if err := ptTouch(marker); err == nil {
 			_ = os.Chmod(marker, 0o600)
@@ -442,8 +436,8 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 		if ptUnsafeEntry(entry) {
 			return false
 		}
-		body := jsonDumps(append(append(jsonObj(nil), j.meta...), jsonKV{"response", j.safeResponse}), true, false)
-		if writeStringAtomic(entry, body, 0o600) != nil {
+		body := pyx.JsonDumps(append(append(pyx.JsonObj(nil), j.meta...), pyx.JsonKV{K: "response", V: j.safeResponse}), true, false)
+		if platform.WriteStringAtomic(entry, body, 0o600) != nil {
 			return false
 		}
 		_ = os.Chmod(entry, 0o600)
@@ -455,7 +449,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 		if err != nil {
 			return false
 		}
-		_, werr := f.WriteString(jsonDumps(j.meta, true, false) + ptTextNewline())
+		_, werr := f.WriteString(pyx.JsonDumps(j.meta, true, false) + ptTextNewline())
 		if cerr := f.Close(); werr != nil || cerr != nil {
 			return false
 		}
@@ -481,9 +475,9 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 			cut = 1
 		}
 		s := newPtStore(r.snap, j.sid)
-		_ = s.enqueue(jsonObj{{"kind", "tool_output"}, {"values", []any{
+		_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: []any{
 			j.key, j.tool, j.toolType, j.commandOrPath, j.outputHash, j.charCount, j.tokenEst, j.preview,
-			ptNow(), j.sourceFile, j.language, "PostToolUse", index, cut, idxTrunc,
+			platform.PtNow(), j.sourceFile, j.language, "PostToolUse", index, cut, idxTrunc,
 		}}})
 		s.close()
 	}
@@ -501,14 +495,14 @@ func (j *ptArchiveJob) cleanupIfDue(r *ptRun) {
 	// A critical section only (zero wait, so no reuse window): the OS lock
 	// first, the lease file for 6.0.x binaries (legacy lease: drop after 6.1).
 	// The once-per-interval throttle is the .archive-cleanup.last stamp.
-	lock := newPtLeaseOS(filepath.Join(r.snap, ".archive-cleanup.lease"), 0, true)
-	if !lock.acquire() {
+	lock := platform.NewPtLeaseOS(filepath.Join(r.snap, ".archive-cleanup.lease"), 0, true)
+	if !lock.Acquire() {
 		return
 	}
-	defer lock.release()
+	defer lock.Release()
 	marker := filepath.Join(r.snap, ".archive-cleanup.last")
 	if st, err := os.Stat(marker); err == nil && j.cleanupEvery > 0 &&
-		ptNow()-float64(st.ModTime().UnixNano())/1e9 < float64(j.cleanupEvery) {
+		platform.PtNow()-float64(st.ModTime().UnixNano())/1e9 < float64(j.cleanupEvery) {
 		return
 	}
 	if err := mkdirLeafMode(filepath.Dir(marker), 0o700); err != nil {
@@ -586,7 +580,7 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 			uuid = s
 		}
 	}
-	model := stripSpace(os.Getenv("TOKEN_OPTIMIZER_SESSION_MODEL"))
+	model := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_SESSION_MODEL"))
 	if model == "" {
 		model = "unknown"
 	}
@@ -602,17 +596,17 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 	row := &trendsRow{Table: "compression_events",
 		Cols: []string{"timestamp", "session_id", "session_uuid", "feature", "command_pattern", "original_tokens",
 			"compressed_tokens", "compression_ratio", "quality_preserved", "verified", "detail", "model", "tier", "origin"},
-		Vals: []any{ptPyNowISO(time.Now()), session, uuid, feature, cmd, ev.originalTokens, ev.compressedTokens, ratio,
-			b2i(ev.qualityPreserved), b2i(ev.verified), detail, model, tier, ptRunOrigin()}}
+		Vals: []any{pyx.PtPyNowISO(time.Now()), session, uuid, feature, cmd, ev.originalTokens, ev.compressedTokens, ratio,
+			b2i(ev.qualityPreserved), b2i(ev.verified), detail, model, tier, platform.PtRunOrigin()}}
 	dbPath := filepath.Join(snap, "trends.db")
-	db, err := sqlConnect(dbPath, 50*time.Millisecond, false)
+	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
-	defer db.close()
+	defer db.Close()
 	for _, st := range []string{"PRAGMA busy_timeout=50", "PRAGMA synchronous=NORMAL"} {
-		if _, err := db.exec(st); err != nil {
+		if _, err := db.Exec(st); err != nil {
 			return
 		}
 	}

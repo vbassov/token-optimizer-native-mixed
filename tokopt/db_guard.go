@@ -1,12 +1,16 @@
 package main
 
+import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
+
 // db_guard.go: the one deferred guard of the dashboard units. A unit's entry
 // point defers dbGuard(spec): a hand-off of the reused collect / compute code
 // (colFail, colDBFail, fallback) or an emulated Python exception the unit lets
-// escape becomes ptQFail(spec.prefix + reason); every other panic goes on.
+// escape becomes pyx.PtQFail(spec.prefix + reason); every other panic goes on.
 
 // guardKind is a panic payload that a unit's guard translates besides the
-// three hand-offs every guard translates (colHandoff, fallbackErr, colDBError).
+// three hand-offs every guard translates (colHandoff, pyx.FallbackErr, colDBError).
 type guardKind uint
 
 const (
@@ -58,7 +62,7 @@ func dbGuard(g guardSpec) {
 		return
 	}
 	if why, ok := g.why(r); ok {
-		ptQFail(g.prefix + why)
+		pyx.PtQFail(g.prefix + why)
 	}
 	panic(r)
 }
@@ -71,8 +75,8 @@ func (g guardSpec) why(r any) (string, bool) {
 	switch r := r.(type) {
 	case colHandoff:
 		return colReasonSlug(r.why), true
-	case fallbackErr:
-		return colReasonSlug(r.reason), true
+	case pyx.FallbackErr:
+		return colReasonSlug(r.Reason), true
 	case colDBError:
 		k, why = gkDBError, "db_error"
 	case colCtdAbort:

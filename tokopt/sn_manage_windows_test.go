@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ---- skill archive / restore ------------------------------------------------
@@ -53,7 +55,7 @@ const snSkillMD = "---\nname: demo\ndescription: A demo skill\n---\nbody ü\n"
 
 func TestSnSkillArchiveRestoreRoundTrip(t *testing.T) {
 	c, _, _ := snSettingsCtx(t)
-	claude := c.env.claudeDir
+	claude := c.env.ClaudeDir
 	files := map[string]string{"SKILL.md": snSkillMD, "refs/a.txt": "alpha", "refs/deep/b.bin": "\x00\x01\x02"}
 	src := snSkill(t, claude, "demo", files)
 	before := snTree(t, src)
@@ -89,24 +91,24 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 		if dmArchiveSkill(c, "ghost") {
 			t.Error("archived a skill that does not exist")
 		}
-		if m := snGlob(t, filepath.Join(c.env.claudeDir, "_backups", "skills-archived-*")); len(m) != 0 {
+		if m := snGlob(t, filepath.Join(c.env.ClaudeDir, "_backups", "skills-archived-*")); len(m) != 0 {
 			t.Errorf("archive dir created: %v", m)
 		}
 	})
 	t.Run("archive target already exists", func(t *testing.T) {
 		c, _, _ := snSettingsCtx(t)
-		src := snSkill(t, c.env.claudeDir, "demo", map[string]string{"SKILL.md": snSkillMD})
+		src := snSkill(t, c.env.ClaudeDir, "demo", map[string]string{"SKILL.md": snSkillMD})
 		if !dmArchiveSkill(c, "demo") {
 			t.Fatal("first archive refused")
 		}
-		snSkill(t, c.env.claudeDir, "demo", map[string]string{"SKILL.md": "new version"})
+		snSkill(t, c.env.ClaudeDir, "demo", map[string]string{"SKILL.md": "new version"})
 		if dmArchiveSkill(c, "demo") {
 			t.Error("a second archive overwrote the first")
 		}
 		if got, _ := snRead(t, filepath.Join(src, "SKILL.md")); got != "new version" {
 			t.Errorf("live skill touched: %q", got)
 		}
-		arch := snGlob(t, filepath.Join(c.env.claudeDir, "_backups", "skills-archived-*", "demo", "SKILL.md"))
+		arch := snGlob(t, filepath.Join(c.env.ClaudeDir, "_backups", "skills-archived-*", "demo", "SKILL.md"))
 		if len(arch) != 1 {
 			t.Fatalf("archives: %v", arch)
 		}
@@ -116,9 +118,9 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 	})
 	t.Run("unsafe names", func(t *testing.T) {
 		c, _, _ := snSettingsCtx(t)
-		outside := filepath.Join(c.env.claudeDir, "keepme.txt")
+		outside := filepath.Join(c.env.ClaudeDir, "keepme.txt")
 		snWrite(t, outside, "x")
-		snSkill(t, c.env.claudeDir, "demo", map[string]string{"SKILL.md": snSkillMD})
+		snSkill(t, c.env.ClaudeDir, "demo", map[string]string{"SKILL.md": snSkillMD})
 		for _, name := range []string{"", "..", "../keepme.txt", `..\keepme.txt`, "a/b", "C:evil", "demo.", "demo ", ".. "} {
 			if dmArchiveSkill(c, name) || dmRestoreSkill(c, name) {
 				t.Errorf("name %q accepted", name)
@@ -127,7 +129,7 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 		if _, err := os.Stat(outside); err != nil {
 			t.Errorf("file outside skills/ is gone: %v", err)
 		}
-		if _, err := os.Stat(filepath.Join(c.env.claudeDir, "skills", "demo", "SKILL.md")); err != nil {
+		if _, err := os.Stat(filepath.Join(c.env.ClaudeDir, "skills", "demo", "SKILL.md")); err != nil {
 			t.Errorf("skill disturbed: %v", err)
 		}
 	})
@@ -135,7 +137,7 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 
 func TestSnSkillRestoreNeverOverwrites(t *testing.T) {
 	c, _, _ := snSettingsCtx(t)
-	claude := c.env.claudeDir
+	claude := c.env.ClaudeDir
 	src := snSkill(t, claude, "demo", map[string]string{"SKILL.md": snSkillMD})
 	if !dmArchiveSkill(c, "demo") {
 		t.Fatal("archive refused")
@@ -158,7 +160,7 @@ func TestSnSkillRestoreNeverOverwrites(t *testing.T) {
 
 func TestSnSkillSymlinkIsArchivedAsMarker(t *testing.T) {
 	c, _, _ := snSettingsCtx(t)
-	claude := c.env.claudeDir
+	claude := c.env.ClaudeDir
 	target := filepath.Join(t.TempDir(), "real-skill")
 	snWrite(t, filepath.Join(target, "SKILL.md"), snSkillMD)
 	if err := os.MkdirAll(filepath.Join(claude, "skills"), 0o755); err != nil {
@@ -190,7 +192,7 @@ func TestSnApplySafeManageSkillRoundTrip(t *testing.T) {
 	c, _, _ := snSettingsCtx(t)
 	r := &avApplyRun{x: &avCtx{c: c}}
 	files := map[string]string{"SKILL.md": snSkillMD, "x/y.txt": "why"}
-	src := snSkill(t, c.env.claudeDir, "demo", files)
+	src := snSkill(t, c.env.ClaudeDir, "demo", files)
 	before := snTree(t, src)
 
 	if !r.manageSkill("archive", "demo") {
@@ -239,19 +241,19 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 		t.Fatalf("disable refused: %s", c.settings.lastRefusal)
 	}
 	mid := snParse(t, mustRead(t, p))
-	servers, _ := jsonObjGet(mid, "mcpServers")
-	disabled, _ := jsonObjGet(mid, dmDisabledMCPKey)
-	if _, has := jsonObjGet(servers.(jsonObj), "alpha"); has {
+	servers, _ := pyx.JsonObjGet(mid, "mcpServers")
+	disabled, _ := pyx.JsonObjGet(mid, dmDisabledMCPKey)
+	if _, has := pyx.JsonObjGet(servers.(pyx.JsonObj), "alpha"); has {
 		t.Error("alpha still active")
 	}
-	if _, has := jsonObjGet(servers.(jsonObj), "beta"); !has {
+	if _, has := pyx.JsonObjGet(servers.(pyx.JsonObj), "beta"); !has {
 		t.Error("beta lost")
 	}
-	if _, has := jsonObjGet(disabled.(jsonObj), "alpha"); !has {
+	if _, has := pyx.JsonObjGet(disabled.(pyx.JsonObj), "alpha"); !has {
 		t.Error("alpha not in the disabled list")
 	}
 	for _, k := range []string{"theme", "futureThing", "hooks"} {
-		if _, has := jsonObjGet(mid, k); !has {
+		if _, has := pyx.JsonObjGet(mid, k); !has {
 			t.Errorf("key %q lost", k)
 		}
 	}
@@ -260,22 +262,22 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 		t.Fatalf("enable refused: %s", c.settings.lastRefusal)
 	}
 	end := snParse(t, mustRead(t, p))
-	if _, has := jsonObjGet(end, dmDisabledMCPKey); has {
+	if _, has := pyx.JsonObjGet(end, dmDisabledMCPKey); has {
 		t.Error("empty disabled list was kept")
 	}
 	orig := snParse(t, snMCPSettings)
 	for _, k := range []string{"theme", "futureThing", "hooks"} {
-		a, _ := jsonObjGet(orig, k)
-		b, _ := jsonObjGet(end, k)
-		if jsonDumps(a, true, true) != jsonDumps(b, true, true) {
+		a, _ := pyx.JsonObjGet(orig, k)
+		b, _ := pyx.JsonObjGet(end, k)
+		if pyx.JsonDumps(a, true, true) != pyx.JsonDumps(b, true, true) {
 			t.Errorf("key %q changed", k)
 		}
 	}
-	a, _ := jsonObjGet(orig, "mcpServers")
-	b, _ := jsonObjGet(end, "mcpServers")
+	a, _ := pyx.JsonObjGet(orig, "mcpServers")
+	b, _ := pyx.JsonObjGet(end, "mcpServers")
 	// same servers and configs; order may differ (alpha moved to the end)
 	if !ssPyEqual(a, b) {
-		t.Errorf("servers after round trip:\n%s\nwant\n%s", jsonDumps(b, true, true), jsonDumps(a, true, true))
+		t.Errorf("servers after round trip:\n%s\nwant\n%s", pyx.JsonDumps(b, true, true), pyx.JsonDumps(a, true, true))
 	}
 	snNoSettingsTemps(t, p)
 }
@@ -365,13 +367,13 @@ func TestSnApplySafeReceiptsAndBackup(t *testing.T) {
 	if rows := avReceipts(r.x); len(rows) != 0 {
 		t.Errorf("receipts before any write: %v", rows)
 	}
-	appendReceipt(r, jsonObj{{"receipt_id", "r1"}, {"status", "pending"}})
-	appendReceipt(r, jsonObj{{"receipt_id", "r1"}, {"status", "complete"}})
+	appendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r1"}, {K: "status", V: "pending"}})
+	appendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r1"}, {K: "status", V: "complete"}})
 	rows := avReceipts(r.x)
 	if len(rows) != 2 {
 		t.Fatalf("receipts: %v", rows)
 	}
-	if id, _ := jsonObjGet(rows[1], "status"); id != "complete" {
+	if id, _ := pyx.JsonObjGet(rows[1], "status"); id != "complete" {
 		t.Errorf("order not kept: %v", rows)
 	}
 	// a damaged line does not hide the others
@@ -426,12 +428,12 @@ func TestSnApplySafeUndoRestoresOriginalBytes(t *testing.T) {
 	if now, _ := snRead(t, p); now == original || !strings.Contains(now, dmDisabledMCPKey) {
 		t.Fatalf("settings not changed: %q", now)
 	}
-	appendReceipt(r, jsonObj{{"receipt_id", "r1"}, {"status", "complete"}, {"backup_path", backup},
-		{"items", []any{jsonObj{{"id", "unused_mcp:alpha"}, {"kind", "unused_mcp"}, {"ok", true}, {"undo_action", "enable"}}}}})
+	appendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r1"}, {K: "status", V: "complete"}, {K: "backup_path", V: backup},
+		{K: "items", V: []any{pyx.JsonObj{{K: "id", V: "unused_mcp:alpha"}, {K: "kind", V: "unused_mcp"}, {K: "ok", V: true}, {K: "undo_action", V: "enable"}}}}})
 
 	res := undo(r, "r1")
-	if ok, _ := jsonObjGet(res, "ok"); ok != true {
-		t.Fatalf("undo failed: %s", jsonDumps(res, true, true))
+	if ok, _ := pyx.JsonObjGet(res, "ok"); ok != true {
+		t.Fatalf("undo failed: %s", pyx.JsonDumps(res, true, true))
 	}
 	if after, _ := snRead(t, p); after != original {
 		t.Errorf("settings.json after undo:\n%q\nwant\n%q", after, original)
@@ -440,8 +442,8 @@ func TestSnApplySafeUndoRestoresOriginalBytes(t *testing.T) {
 
 	// a second undo of the same receipt is refused and changes nothing
 	again := undo(r, "r1")
-	if e, _ := jsonObjGet(again, "error"); e != "This receipt was already undone." {
-		t.Errorf("second undo: %s", jsonDumps(again, true, true))
+	if e, _ := pyx.JsonObjGet(again, "error"); e != "This receipt was already undone." {
+		t.Errorf("second undo: %s", pyx.JsonDumps(again, true, true))
 	}
 	if after, _ := snRead(t, p); after != original {
 		t.Error("second undo touched settings.json")
@@ -453,17 +455,17 @@ func TestSnApplySafeUndoRefusals(t *testing.T) {
 	snWrite(t, p, `{"a": 1}`)
 	r := &avApplyRun{x: &avCtx{c: c}}
 
-	if res := undo(r, "nope"); jsonDumps(res, true, true) != `{"error": "Receipt not found.", "ok": false}` {
-		t.Errorf("unknown receipt: %s", jsonDumps(res, true, true))
+	if res := undo(r, "nope"); pyx.JsonDumps(res, true, true) != `{"error": "Receipt not found.", "ok": false}` {
+		t.Errorf("unknown receipt: %s", pyx.JsonDumps(res, true, true))
 	}
 
 	// a backup outside <snap>/apply-safe-backups is never trusted
 	outside := filepath.Join(t.TempDir(), "evil.json")
 	snWrite(t, outside, `{"hacked": true}`)
-	appendReceipt(r, jsonObj{{"receipt_id", "r2"}, {"status", "complete"}, {"backup_path", outside}, {"items", []any{}}})
+	appendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r2"}, {K: "status", V: "complete"}, {K: "backup_path", V: outside}, {K: "items", V: []any{}}})
 	res := undo(r, "r2")
-	if e, _ := jsonObjGet(res, "error"); e != "Settings backup is unavailable." {
-		t.Errorf("outside backup: %s", jsonDumps(res, true, true))
+	if e, _ := pyx.JsonObjGet(res, "error"); e != "Settings backup is unavailable." {
+		t.Errorf("outside backup: %s", pyx.JsonDumps(res, true, true))
 	}
 	if after, _ := snRead(t, p); after != `{"a": 1}` {
 		t.Errorf("settings.json changed: %q", after)
@@ -473,11 +475,11 @@ func TestSnApplySafeUndoRefusals(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(snap, "apply-safe-backups"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	appendReceipt(r, jsonObj{{"receipt_id", "r3"}, {"status", "complete"},
-		{"backup_path", filepath.Join(snap, "apply-safe-backups", "settings.json")}, {"items", []any{}}})
+	appendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r3"}, {K: "status", V: "complete"},
+		{K: "backup_path", V: filepath.Join(snap, "apply-safe-backups", "settings.json")}, {K: "items", V: []any{}}})
 	res = undo(r, "r3")
-	if e, _ := jsonObjGet(res, "error"); e != "Settings backup is unavailable." {
-		t.Errorf("missing backup: %s", jsonDumps(res, true, true))
+	if e, _ := pyx.JsonObjGet(res, "error"); e != "Settings backup is unavailable." {
+		t.Errorf("missing backup: %s", pyx.JsonDumps(res, true, true))
 	}
 }
 

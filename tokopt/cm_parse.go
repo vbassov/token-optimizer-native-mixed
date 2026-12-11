@@ -8,6 +8,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -19,7 +21,7 @@ var (
 // smJSCallRe is _JS_CALL_RE.
 func smJSCallRe() *regexp2.Regexp {
 	cmJSCallReOnce.Do(func() {
-		cmJSCallRe = mustPy(`(?<![\w$.])(?:new\s+)?([A-Za-z_$][\w$]*)\s*\(|\.([A-Za-z_$][\w$]*)\s*\(`, 0)
+		cmJSCallRe = pyx.MustPy(`(?<![\w$.])(?:new\s+)?([A-Za-z_$][\w$]*)\s*\(|\.([A-Za-z_$][\w$]*)\s*\(`, 0)
 	})
 	return cmJSCallRe
 }
@@ -238,7 +240,7 @@ var cmJSKeywords = map[string]bool{"if": true, "for": true, "while": true, "swit
 // cmParseJS is _parse_js_ts.
 func cmParseJS(source, path, root string, f *cmFacts) {
 	st := smCollectJS(source)
-	clean := splitLines(smStripJS(source))
+	clean := pyx.SplitLines(smStripJS(source))
 	type start struct {
 		line int
 		qual string
@@ -291,13 +293,13 @@ func cmParseJS(source, path, root string, f *cmFacts) {
 	}
 	re := smJS()
 	seen := map[string]bool{}
-	raw := splitLines(source)
+	raw := pyx.SplitLines(source)
 	for i := 0; i < len(raw) && i < len(clean); i++ {
-		if reMatch(re.imp, stripSpace(clean[i])) == nil {
+		if pyx.ReMatch(re.imp, pyx.StripSpace(clean[i])) == nil {
 			continue
 		}
 		for _, rx := range []*regexp2.Regexp{re.fromSpec, re.sideEffectSpec} {
-			for _, m := range reFindAll(rx, raw[i]) {
+			for _, m := range pyx.ReFindAll(rx, raw[i]) {
 				spec, _ := smGroupN(m, 1)
 				if seen[spec] {
 					continue
@@ -321,7 +323,7 @@ func cmParseJS(source, path, root string, f *cmFacts) {
 		if !strings.Contains(line, "(") {
 			continue
 		}
-		for _, m := range reFindAll(callRe, line) {
+		for _, m := range pyx.ReFindAll(callRe, line) {
 			name, ok := smGroupN(m, 1)
 			if !ok || name == "" {
 				name, _ = smGroupN(m, 2)

@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // ssDmn2EnsureDashboardFile is _ensure_dashboard_file(to_stderr=True): false
@@ -47,9 +49,9 @@ var ssDashGenerate = func(c *ssCtx) error {
 		d.SnapshotDir = c.snap
 		d.TrendsDB = filepath.Join(c.snap, "trends.db")
 		d.DashboardPath = filepath.Join(c.snap, ssDmn2DashboardName)
-		prev := ptPluginRoot
-		ptPluginRoot = d.PluginRoot // the reused collect ports read it
-		defer func() { ptPluginRoot = prev }()
+		prev := platform.PtPluginRoot
+		platform.PtPluginRoot = d.PluginRoot // the reused collect ports read it
+		defer func() { platform.PtPluginRoot = prev }()
 
 		days := dshResolveChoice(d, nil)
 		d.Days, d.Quiet = days, true

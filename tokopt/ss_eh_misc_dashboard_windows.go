@@ -19,6 +19,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -50,35 +53,35 @@ func ssEHDashboardStale(c *ssCtx) {
 func ssDashFresh(html, version string) bool {
 	meta := strings.TrimSuffix(html, filepath.Ext(html)) + ".meta.json"
 	if ssMiscExists(meta) {
-		f := ptQReadJSON(meta, false)
-		if f.state != jsonFileOK {
+		f := platform.PtQReadJSON(meta, false)
+		if f.State != platform.JsonFileOK {
 			return false
 		}
-		return ssDashMetaIsFresh(f.v, version)
+		return ssDashMetaIsFresh(f.V, version)
 	}
 	data, err := os.ReadFile(html)
 	if err != nil {
 		return false
 	}
 	if strings.ContainsAny(version, "\r\n�") {
-		ptQFail("version text the legacy dashboard scan cannot match byte-wise")
+		pyx.PtQFail("version text the legacy dashboard scan cannot match byte-wise")
 	}
 	return bytes.Contains(data, []byte(`"version": "`+version+`"`)) && bytes.Contains(data, []byte(ssDashShape))
 }
 
 // ssDashMetaIsFresh is runtime._dashboard_meta_is_fresh(meta).
 func ssDashMetaIsFresh(v any, version string) bool {
-	meta, ok := v.(jsonObj)
+	meta, ok := v.(pyx.JsonObj)
 	if !ok {
 		return false
 	}
-	mv, _ := jsonObjGet(meta, "version")
+	mv, _ := pyx.JsonObjGet(meta, "version")
 	existing, okE := ssParseSemver(mv)
 	mine, okM := ssParseSemver(version)
 	if okE && okM && ssSemverGreater(existing, mine) {
 		return true
 	}
-	ms, _ := jsonObjGet(meta, "shape")
+	ms, _ := pyx.JsonObjGet(meta, "shape")
 	return ssPyEq(mv, version) && ssPyEq(ms, ssDashShape)
 }
 
@@ -88,22 +91,22 @@ func ssParseSemver(v any) ([3]int64, bool) {
 	switch x := v.(type) {
 	case string:
 		s = x
-	case nil, bool, []any, jsonObj:
+	case nil, bool, []any, pyx.JsonObj:
 		return [3]int64{}, false // "None" / "True" / a repr: int() fails
 	case json.Number:
-		s = ptQStr(x)
+		s = pyx.PtQStr(x)
 	case float64:
-		s = pyFloatStr(x)
+		s = pyx.FloatStr(x)
 	default:
-		ptQFail("_parse_semver of an unexpected type")
+		pyx.PtQFail("_parse_semver of an unexpected type")
 	}
-	core := strings.TrimLeft(stripSpace(s), "vV")
+	core := strings.TrimLeft(pyx.StripSpace(s), "vV")
 	core, _, _ = strings.Cut(core, "+")
 	core, _, _ = strings.Cut(core, "-")
 	parts := append(strings.Split(core, "."), "0", "0", "0")[:3]
 	var out [3]int64
 	for i, p := range parts {
-		n, valid, sure := pyIntStr(p)
+		n, valid, sure := pyx.IntStr(p)
 		if !valid || !sure {
 			return [3]int64{}, false
 		}
@@ -137,14 +140,14 @@ func ssDashSpawnSelfheal(c *ssCtx) bool {
 		return false
 	}
 	env := ssMiscBaseEnv(c)
-	env = setEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
-	env = setEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")
-	env = unsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
+	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
+	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")
+	env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
 	marker := filepath.Join(c.snap, ssDashHealLock)
 	me := strconv.Itoa(os.Getpid())
 	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
 	if err != nil {
-		if data, rerr := os.ReadFile(marker); rerr == nil && stripSpace(string(data)) == me {
+		if data, rerr := os.ReadFile(marker); rerr == nil && pyx.StripSpace(string(data)) == me {
 			_ = os.Remove(marker)
 		}
 		stLogSpawnFailure(c.snap, "dashboard self-heal spawn failed: OSError: "+err.Error())
@@ -157,29 +160,29 @@ func ssDashSpawnSelfheal(c *ssCtx) bool {
 // ssDashSelectedDays is dashboard_history.selected_days(RUNTIME_DIR, TRENDS_DB).
 func ssDashSelectedDays(c *ssCtx) int64 {
 	path := filepath.Join(c.home, "token-optimizer", "dashboard-history.json")
-	if isSymlink(path) {
+	if platform.IsSymlink(path) {
 		return ssDashHistoryDays
 	}
 	st, err := os.Stat(path)
 	if err != nil || st.Size() > 1024 {
 		return ssDashHistoryDays
 	}
-	f := ptQReadJSON(path, false)
-	if f.state != jsonFileOK {
+	f := platform.PtQReadJSON(path, false)
+	if f.State != platform.JsonFileOK {
 		return ssDashHistoryDays
 	}
-	o, ok := f.v.(jsonObj)
+	o, ok := f.V.(pyx.JsonObj)
 	if !ok {
 		return ssDashHistoryDays // .get: AttributeError, caught
 	}
-	v, _ := jsonObjGet(o, "days")
+	v, _ := pyx.JsonObjGet(o, "days")
 	switch x := v.(type) {
 	case string:
 		if x == "all" {
 			return ssMisc2DashAllDays(c) // reads trends.db (ss_misc2_dashboard_windows.go)
 		}
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			if n, err := strconv.ParseInt(string(x), 10, 64); err == nil && n >= 1 && n <= 365000 {
 				return n
 			}
@@ -195,8 +198,8 @@ func ssDashBackoffActive(c *ssCtx) bool {
 		return false
 	}
 	limit := float64(ssDashBackoffS)
-	if raw, _ := c.env.env("TOKEN_OPTIMIZER_SELFHEAL_BACKOFF_SECONDS"); raw != "" {
-		if f, valid, sure := pyParseFloatStr(raw); valid && sure && f > 0 {
+	if raw, _ := c.env.Getenv("TOKEN_OPTIMIZER_SELFHEAL_BACKOFF_SECONDS"); raw != "" {
+		if f, valid, sure := pyx.ParseFloatStr(raw); valid && sure && f > 0 {
 			limit = f
 		}
 	}
@@ -321,7 +324,7 @@ func ssDashReplacePid(marker, expected, child string) {
 			kept = append(kept, b)
 		}
 	}
-	if stripSpace(string(kept)) != expected {
+	if pyx.StripSpace(string(kept)) != expected {
 		return
 	}
 	if _, err := f.WriteAt([]byte(child), 0); err != nil {

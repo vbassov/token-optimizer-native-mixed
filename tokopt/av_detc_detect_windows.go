@@ -13,6 +13,8 @@ import (
 	"encoding/binary"
 	"sort"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -318,7 +320,7 @@ func detcPolling(traces []*detcTrace) []*detcCand {
 				if len(loopCalls) == 0 {
 					var waiting []*detcCall
 					for _, c := range calls {
-						if reSearch(re.sleepSeg, c.lit) != nil {
+						if pyx.ReSearch(re.sleepSeg, c.lit) != nil {
 							waiting = append(waiting, c)
 						}
 					}
@@ -477,33 +479,33 @@ func (s *detcScan) priceTurns(traces []*detcTrace, turns *detcSet) detcStats {
 	}
 	in := fresh + cr + cc
 	return detcStats{in: in, cr: cr, out: out, total: in + out,
-		cost: pyRoundN(pyFl(cost), 4).f, complete: unpriced == 0, turns: priced + unpriced}
+		cost: pyx.RoundN(pyx.Fl(cost), 4).F, complete: unpriced == 0, turns: priced + unpriced}
 }
 
-func (st detcStats) obj() jsonObj {
-	return jsonObj{
-		{"input_tokens", st.in},
-		{"cache_read_tokens", st.cr},
-		{"output_tokens", st.out},
-		{"total_tokens", st.total},
-		{"cost_usd", st.cost},
-		{"cost_complete", st.complete},
-		{"turns", st.turns},
+func (st detcStats) obj() pyx.JsonObj {
+	return pyx.JsonObj{
+		{K: "input_tokens", V: st.in},
+		{K: "cache_read_tokens", V: st.cr},
+		{K: "output_tokens", V: st.out},
+		{K: "total_tokens", V: st.total},
+		{K: "cost_usd", V: st.cost},
+		{K: "cost_complete", V: st.complete},
+		{K: "turns", V: st.turns},
 	}
 }
 
 // detcFinishExample is _finish_example(text, redact).
 func detcFinishExample(text string, red *detcRedactor) string {
-	out := stripSpace(reSub(detcRe().ws, red.redact(text), detcConst(" "), 0))
-	if runeLen(out) <= detcExampleCap {
+	out := pyx.StripSpace(pyx.ReSub(detcRe().ws, red.redact(text), detcConst(" "), 0))
+	if pyx.RuneLen(out) <= detcExampleCap {
 		return out
 	}
-	return runeHead(out, detcExampleCap-3) + "..."
+	return pyx.RuneHead(out, detcExampleCap-3) + "..."
 }
 
 // analyse is analyse(traces, price, redact, deadline, split): the candidate
 // entries, the union totals and whether the sequence search ran out of time.
-func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, jsonObj, bool) {
+func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, pyx.JsonObj, bool) {
 	cands := detcCheckTurns(traces)
 	cands = append(cands, detcPolling(traces)...)
 	cands = append(cands, detcSubagents(traces)...)
@@ -535,23 +537,23 @@ func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, j
 	for _, e := range sc {
 		c, st := e.c, e.st
 		union.union(c.turns)
-		entry := jsonObj{
-			{"kind", c.kind},
-			{"example", detcFinishExample(c.example, s.red)},
-			{"times_seen", c.times},
-			{"sessions_seen", int64(len(c.sessions))},
-			{"tokens", jsonObj{{"input_tokens", st.in}, {"cache_read_tokens", st.cr}, {"output_tokens", st.out},
-				{"total_tokens", st.total}}},
-			{"cost_usd", st.cost},
-			{"cost_complete", st.complete},
-			{"suggestion", detcSuggestions[c.kind]},
-			{"basis", detcBasis},
+		entry := pyx.JsonObj{
+			{K: "kind", V: c.kind},
+			{K: "example", V: detcFinishExample(c.example, s.red)},
+			{K: "times_seen", V: c.times},
+			{K: "sessions_seen", V: int64(len(c.sessions))},
+			{K: "tokens", V: pyx.JsonObj{{K: "input_tokens", V: st.in}, {K: "cache_read_tokens", V: st.cr}, {K: "output_tokens", V: st.out},
+				{K: "total_tokens", V: st.total}}},
+			{K: "cost_usd", V: st.cost},
+			{K: "cost_complete", V: st.complete},
+			{K: "suggestion", V: detcSuggestions[c.kind]},
+			{K: "basis", V: detcBasis},
 		}
 		if c.seqLen > 0 {
-			entry = append(entry, jsonKV{"sequence_length", int64(c.seqLen)})
+			entry = append(entry, pyx.JsonKV{K: "sequence_length", V: int64(c.seqLen)})
 		}
 		if c.kind == "templated_subagent" {
-			entry = append(entry, jsonKV{"tokens_scope", detcTemplatedTokenNote})
+			entry = append(entry, pyx.JsonKV{K: "tokens_scope", V: detcTemplatedTokenNote})
 		}
 		out = append(out, entry)
 	}

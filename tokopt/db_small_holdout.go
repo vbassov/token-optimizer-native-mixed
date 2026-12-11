@@ -9,6 +9,9 @@ package main
 import (
 	"math"
 	"sort"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -22,14 +25,14 @@ const (
 // it is evaluated in float64 at run time (as Python does), never folded.
 var dbHoldoutConfidence = 0.95
 
-func dbHoldoutEmpty(enabled bool) jsonObj {
-	return jsonObj{{"available", true}, {"ready", false}, {"enabled", enabled},
-		{"arms", jsonObj{{"control", int64(0)}, {"treatment", int64(0)}}},
-		{"needed", int64(dbHoldoutMinSessions)}, {"min_calls", int64(dbHoldoutMinCalls)}}
+func dbHoldoutEmpty(enabled bool) pyx.JsonObj {
+	return pyx.JsonObj{{K: "available", V: true}, {K: "ready", V: false}, {K: "enabled", V: enabled},
+		{K: "arms", V: pyx.JsonObj{{K: "control", V: int64(0)}, {K: "treatment", V: int64(0)}}},
+		{K: "needed", V: int64(dbHoldoutMinSessions)}, {K: "min_calls", V: int64(dbHoldoutMinCalls)}}
 }
 
-func dbHoldoutUnreadable() jsonObj {
-	return jsonObj{{"available", false}, {"ready", false}, {"why", "ledger unreadable"}}
+func dbHoldoutUnreadable() pyx.JsonObj {
+	return pyx.JsonObj{{K: "available", V: false}, {K: "ready", V: false}, {K: "why", V: "ledger unreadable"}}
 }
 
 type dbHoldoutRow struct {
@@ -39,8 +42,8 @@ type dbHoldoutRow struct {
 }
 
 // dbSmallHoldout is holdout_report.collect(TRENDS_DB).
-func dbSmallHoldout(c *dbCtx) jsonObj {
-	if !isFileFollow(c.TrendsDB) {
+func dbSmallHoldout(c *dbCtx) pyx.JsonObj {
+	if !platform.IsFileFollow(c.TrendsDB) {
 		return dbHoldoutEmpty(false)
 	}
 	db, err := c.DB()
@@ -63,46 +66,46 @@ func dbSmallHoldout(c *dbCtx) jsonObj {
 	}
 	nc, nt := int64(len(arms["control"])), int64(len(arms["treatment"]))
 	out := dbHoldoutEmpty(true)
-	out = jsonObjSet(out, "arms", jsonObj{{"control", nc}, {"treatment", nt}})
+	out = jsonObjSet(out, "arms", pyx.JsonObj{{K: "control", V: nc}, {K: "treatment", V: nt}})
 	if min(nc, nt) < dbHoldoutMinSessions {
 		return out
 	}
-	metrics := jsonObj{}
+	metrics := pyx.JsonObj{}
 	for idx, name := range []string{"calls_per_session", "tokens_per_call", "reexpand_rate"} {
-		perArm := map[string][]pyNum{}
+		perArm := map[string][]pyx.Num{}
 		for _, a := range []string{"control", "treatment"} {
 			for _, r := range arms[a] {
-				var v pyNum
+				var v pyx.Num
 				switch idx {
 				case 0:
-					v = pyI(r.calls)
+					v = pyx.I(r.calls)
 				case 1:
-					v = pyDivN(pyI(r.tokens), pyI(r.calls))
+					v = pyx.DivN(pyx.I(r.tokens), pyx.I(r.calls))
 				default:
-					v = pyFl(0.0)
+					v = pyx.Fl(0.0)
 					if r.reexp {
-						v = pyFl(1.0)
+						v = pyx.Fl(1.0)
 					}
 				}
 				perArm[a] = append(perArm[a], v)
 			}
 		}
-		entry := jsonObj{}
+		entry := pyx.JsonObj{}
 		for _, a := range []string{"control", "treatment"} {
 			var m, lo, hi float64
 			if name != "reexpand_rate" {
 				m, lo, hi = dbHoldoutBootstrapMean(perArm[a])
 			} else {
-				m, lo, hi = dbHoldoutWilson(pySumN(perArm[a]...).float(), int64(len(perArm[a])))
+				m, lo, hi = dbHoldoutWilson(pyx.SumN(perArm[a]...).Float(), int64(len(perArm[a])))
 			}
-			entry = append(entry, jsonKV{a, jsonObj{{"mean", m}, {"low", lo}, {"high", hi}}})
+			entry = append(entry, pyx.JsonKV{K: a, V: pyx.JsonObj{{K: "mean", V: m}, {K: "low", V: lo}, {K: "high", V: hi}}})
 		}
 		m, lo, hi := dbHoldoutBootstrapDiff(perArm["control"], perArm["treatment"])
-		entry = append(entry, jsonKV{"difference", jsonObj{{"mean", m}, {"low", lo}, {"high", hi}}})
-		metrics = append(metrics, jsonKV{name, entry})
+		entry = append(entry, pyx.JsonKV{K: "difference", V: pyx.JsonObj{{K: "mean", V: m}, {K: "low", V: lo}, {K: "high", V: hi}}})
+		metrics = append(metrics, pyx.JsonKV{K: name, V: entry})
 	}
 	out = jsonObjSet(out, "ready", true)
-	out = append(out, jsonKV{"metrics", metrics}, jsonKV{"interval", dbHoldoutConfidence})
+	out = append(out, pyx.JsonKV{K: "metrics", V: metrics}, pyx.JsonKV{K: "interval", V: dbHoldoutConfidence})
 	return out
 }
 
@@ -114,8 +117,8 @@ type dbHoldoutArmRow struct {
 // dbHoldoutSessions is _sessions(db_path): present=false is its None (no
 // holdout table); ok=false is the (sqlite3.Error, OSError, ValueError) the
 // caller reports as an unreadable ledger.
-func dbHoldoutSessions(db *sqlDB) (rows []dbHoldoutArmRow, present, ok bool) {
-	names, err := db.query("SELECT name FROM sqlite_master WHERE type='table'")
+func dbHoldoutSessions(db *platform.SqlDB) (rows []dbHoldoutArmRow, present, ok bool) {
+	names, err := db.Query("SELECT name FROM sqlite_master WHERE type='table'")
 	if err != nil {
 		return nil, false, false
 	}
@@ -133,7 +136,7 @@ func dbHoldoutSessions(db *sqlDB) (rows []dbHoldoutArmRow, present, ok bool) {
 	}
 	reexpanded := map[string]bool{}
 	if tables["savings_events"] {
-		rs, err := db.query("SELECT DISTINCT session_uuid FROM savings_events " +
+		rs, err := db.Query("SELECT DISTINCT session_uuid FROM savings_events " +
 			"WHERE event_type = 'tool_archive_reexpand' AND session_uuid IS NOT NULL")
 		if err != nil {
 			return nil, true, false
@@ -142,7 +145,7 @@ func dbHoldoutSessions(db *sqlDB) (rows []dbHoldoutArmRow, present, ok bool) {
 			reexpanded[dbHoldoutKey(r[0])] = true
 		}
 	}
-	rs, err := db.query("SELECT h.arm, h.session_uuid, MAX(COALESCE(s.api_calls, 0)), " +
+	rs, err := db.Query("SELECT h.arm, h.session_uuid, MAX(COALESCE(s.api_calls, 0)), " +
 		"MAX(COALESCE(s.input_tokens, 0) + COALESCE(s.output_tokens, 0)) " +
 		"FROM holdout_sessions h JOIN session_log s ON s.session_uuid = h.session_uuid " +
 		"WHERE COALESCE(s.is_sidechain, 0) = 0 AND h.arm IN ('control', 'treatment') " +
@@ -153,7 +156,7 @@ func dbHoldoutSessions(db *sqlDB) (rows []dbHoldoutArmRow, present, ok bool) {
 	for _, r := range rs {
 		arm, isStr := r[0].(string)
 		if !isStr {
-			ptQFail("db_small_holdout_arm_not_str")
+			pyx.PtQFail("db_small_holdout_arm_not_str")
 		}
 		calls, okC := dbHoldoutInt(r[2])
 		tokens, okT := dbHoldoutInt(r[3])
@@ -169,9 +172,9 @@ func dbHoldoutSessions(db *sqlDB) (rows []dbHoldoutArmRow, present, ok bool) {
 func dbHoldoutKey(v any) string {
 	if f, isF := v.(float64); isF {
 		if f == float64(int64(f)) {
-			ptQFail("db_small_holdout_float_key")
+			pyx.PtQFail("db_small_holdout_float_key")
 		}
-		return "f" + pyFloatStr(f)
+		return "f" + pyx.FloatStr(f)
 	}
 	return dbSmallSQLKey(v)
 }
@@ -186,16 +189,16 @@ func dbHoldoutInt(v any) (int64, bool) {
 			return 0, false
 		}
 		if math.IsInf(x, 0) {
-			ptQFail("db_small_holdout_int_of_inf") // OverflowError escapes collect
+			pyx.PtQFail("db_small_holdout_int_of_inf") // OverflowError escapes collect
 		}
-		return pyTruncInt(x), true
+		return pyx.TruncInt(x), true
 	case string:
-		if !ptQASCII(x) {
-			ptQFail("db_small_holdout_int_of_non_ascii")
+		if !pyx.PtQASCII(x) {
+			pyx.PtQFail("db_small_holdout_int_of_non_ascii")
 		}
-		return pyParseIntStr(x)
+		return platform.PyParseIntStr(x)
 	}
-	ptQFail("db_small_holdout_int_of_other") // None / bytes: TypeError escapes
+	pyx.PtQFail("db_small_holdout_int_of_other") // None / bytes: TypeError escapes
 	return 0, false
 }
 
@@ -209,16 +212,16 @@ func dbHoldoutQuantile(sv []float64, q float64) float64 {
 }
 
 // dbHoldoutMeanOf is sum(values) / n.
-func dbHoldoutMeanOf(values []pyNum) float64 {
-	return pyDivN(pySumN(values...), pyI(int64(len(values)))).f
+func dbHoldoutMeanOf(values []pyx.Num) float64 {
+	return pyx.DivN(pyx.SumN(values...), pyx.I(int64(len(values)))).F
 }
 
 // dbHoldoutBootstrapMean is bootstrap_mean(values) with the defaults.
-func dbHoldoutBootstrapMean(values []pyNum) (float64, float64, float64) {
+func dbHoldoutBootstrapMean(values []pyx.Num) (float64, float64, float64) {
 	rng := newDbPyRandom(dbHoldoutSeed)
 	n := len(values)
 	means := make([]float64, 0, dbHoldoutResamples)
-	draw := make([]pyNum, n)
+	draw := make([]pyx.Num, n)
 	for i := 0; i < dbHoldoutResamples; i++ {
 		for j := range draw {
 			draw[j] = values[rng.randbelow(uint32(n))]
@@ -231,11 +234,11 @@ func dbHoldoutBootstrapMean(values []pyNum) (float64, float64, float64) {
 }
 
 // dbHoldoutBootstrapDiff is bootstrap_diff(control, treatment) with the defaults.
-func dbHoldoutBootstrapDiff(control, treatment []pyNum) (float64, float64, float64) {
+func dbHoldoutBootstrapDiff(control, treatment []pyx.Num) (float64, float64, float64) {
 	rng := newDbPyRandom(dbHoldoutSeed)
 	nc, nt := len(control), len(treatment)
 	diffs := make([]float64, 0, dbHoldoutResamples)
-	dt, dc := make([]pyNum, nt), make([]pyNum, nc)
+	dt, dc := make([]pyx.Num, nt), make([]pyx.Num, nc)
 	for i := 0; i < dbHoldoutResamples; i++ {
 		for j := range dt {
 			dt[j] = treatment[rng.randbelow(uint32(nt))]
@@ -275,7 +278,7 @@ func dbHoldoutWilson(k float64, n int64) (float64, float64, float64) {
 // Wichura's AS241, in the operation order of statistics._normal_dist_inv_cdf.
 func dbNormalInvCDF(p float64) float64 {
 	if p <= 0.0 || p >= 1.0 {
-		ptQFail("db_small_inv_cdf_domain")
+		pyx.PtQFail("db_small_inv_cdf_domain")
 	}
 	q := p - 0.5
 	if math.Abs(q) <= 0.425 {
@@ -406,7 +409,7 @@ func (r *dbPyRandom) genrand() uint32 {
 // randbelow is randrange(n) (_randbelow_with_getrandbits) for 0 < n < 2**32.
 func (r *dbPyRandom) randbelow(n uint32) int {
 	if n == 0 {
-		ptQFail("db_small_randrange_empty")
+		pyx.PtQFail("db_small_randrange_empty")
 	}
 	k := 0
 	for v := n; v > 0; v >>= 1 {

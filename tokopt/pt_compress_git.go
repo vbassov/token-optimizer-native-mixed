@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -27,7 +29,7 @@ func ptGitRegex() *ptGitRegexps {
 	ptGitOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -36,7 +38,7 @@ func ptGitRegex() *ptGitRegexps {
 		r := &ptGitRegexps{
 			commit:      c(`^commit ([0-9a-f]{40}|[0-9a-f]{64})(?: \((.*)\))?$`, 0),
 			header:      c(`^(Author|Date|Merge|Commit|CommitDate|AuthorDate):\s*(.*)$`, 0),
-			trailer:     c(`^(Signed-off-by|Co-authored-by|Reviewed-by|Acked-by|Tested-by|Reported-by|Suggested-by|Helped-by|Cc|Change-Id|Fixes|Closes|Refs?)\s*:`, reI),
+			trailer:     c(`^(Signed-off-by|Co-authored-by|Reviewed-by|Acked-by|Tested-by|Reported-by|Suggested-by|Helped-by|Cc|Change-Id|Fixes|Closes|Refs?)\s*:`, pyx.ReI),
 			allHashes:   c(`(?m)^commit ([0-9a-f]{40}|[0-9a-f]{64})\b`, 0),
 			outHash:     c(`(?m)^([0-9a-f]{10}) `, 0),
 			ambiguous:   c("[\x00\r\x0b\x0c\x1c-\x1e\u0085  ]", 0),
@@ -51,7 +53,7 @@ func ptGitRegex() *ptGitRegexps {
 				`conflict|incompatible|oomkilled|crashloopbackoff|imagepullbackoff|`+
 				`evicted|unhealthy|backoff|denied|refused|timed out|timeout)\b|`+
 				`exit code [1-9]|`+
-				`^\s*File \".+\", line \d+)`, reI),
+				`^\s*File \".+\", line \d+)`, pyx.ReI),
 			ghFailRow: c(`^\s*[X✗✖]\s+`, 0),
 		}
 		if firstErr == nil {
@@ -63,17 +65,17 @@ func ptGitRegex() *ptGitRegexps {
 
 // ptCompressGitStatus is _compress_git_status.
 func ptCompressGitStatus(output string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	branch, ahead := "?", ""
 	var staged, unstaged, untracked, unmerged []string
 	section := ""
 	for _, line := range lines {
 		switch {
 		case strings.HasPrefix(line, "On branch "):
-			branch = stripSpace(strings.ReplaceAll(line, "On branch ", ""))
+			branch = pyx.StripSpace(strings.ReplaceAll(line, "On branch ", ""))
 		case strings.Contains(line, "ahead") || strings.Contains(line, "behind"):
-			ahead = strings.TrimRight(strings.TrimLeft(stripSpace(line), "("), ")")
-		case ptIn(stripSpace(line), "nothing to commit, working tree clean", "nothing to commit (working directory clean)",
+			ahead = strings.TrimRight(strings.TrimLeft(pyx.StripSpace(line), "("), ")")
+		case ptIn(pyx.StripSpace(line), "nothing to commit, working tree clean", "nothing to commit (working directory clean)",
 			"nothing to commit, working directory clean"):
 			if ahead != "" {
 				return fmt.Sprintf("branch: %s, clean (%s)", branch, ahead)
@@ -88,11 +90,11 @@ func ptCompressGitStatus(output string) string {
 		case strings.Contains(line, "Unmerged paths:"):
 			section = "unmerged"
 		case (strings.HasPrefix(line, "\t") || strings.HasPrefix(line, "        ")) && section != "":
-			fname := stripSpace(line)
+			fname := pyx.StripSpace(line)
 			for _, p := range []string{"new file:", "modified:", "deleted:", "renamed:", "copied:", "both modified:",
 				"both added:", "both deleted:", "added by us:", "added by them:", "deleted by us:", "deleted by them:"} {
 				if strings.HasPrefix(fname, p) {
-					fname = stripSpace(fname[len(p):])
+					fname = pyx.StripSpace(fname[len(p):])
 					break
 				}
 			}
@@ -159,17 +161,17 @@ func ptSmallInt(s string, lo, hi, maxDigits int) (int, bool) {
 // ptGitLogDate is _git_log_date: strptime(" ".join(parts[:5]),
 // "%a %b %d %H:%M:%S %Y") in the C locale, raw.strip() on any failure.
 func ptGitLogDate(re *ptGitRegexps, raw string) string {
-	parts := strings.FieldsFunc(raw, isPySpace)
-	fail := stripSpace(raw)
+	parts := strings.FieldsFunc(raw, pyx.IsPySpace)
+	fail := pyx.StripSpace(raw)
 	if len(parts) < 5 {
 		return fail
 	}
-	if !ptIn(pyLower(parts[0]), ptWeekdays...) {
+	if !ptIn(pyx.Lower(parts[0]), ptWeekdays...) {
 		return fail
 	}
 	mon := -1
 	for i, m := range ptMonths {
-		if pyLower(parts[1]) == m || pyLower(parts[1]) == ptMonthsLong[i] {
+		if pyx.Lower(parts[1]) == m || pyx.Lower(parts[1]) == ptMonthsLong[i] {
 			mon = i + 1
 		}
 	}
@@ -192,14 +194,14 @@ func ptGitLogDate(re *ptGitRegexps, raw string) string {
 		return fail
 	}
 	tz := ""
-	if len(parts) > 5 && reFullmatch(re.tz, parts[5]) != nil {
+	if len(parts) > 5 && pyx.ReFullmatch(re.tz, parts[5]) != nil {
 		tz = parts[5]
 	}
 	out := fmt.Sprintf("%04d-%02d-%02d %02d:%02d", year, mon, day, h, mi)
 	if tz != "" {
 		out += " " + tz
 	}
-	return stripSpace(out)
+	return pyx.StripSpace(out)
 }
 
 func ptDaysIn(year, mon int) int {
@@ -225,7 +227,7 @@ type ptGitCommit struct {
 
 // ptCompressGitLog is _compress_git_log.
 func ptCompressGitLog(re *ptGitRegexps, output string) string {
-	if reSearch(re.ambiguous, output) != nil {
+	if pyx.ReSearch(re.ambiguous, output) != nil {
 		return output
 	}
 	inputHashes := ptMatchStrs(re.allHashes, output, 1)
@@ -239,9 +241,9 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		stream = stream[:len(stream)-1]
 	}
 	for _, line := range stream {
-		if m := reMatch(re.commit, line); m != nil {
-			h, _, _, _ := pyreGroup(m, 1)
-			d, _, _, ok := pyreGroup(m, 2)
+		if m := pyx.ReMatch(re.commit, line); m != nil {
+			h, _, _, _ := pyx.PyreGroup(m, 1)
+			d, _, _, ok := pyx.PyreGroup(m, 2)
 			cur = &ptGitCommit{hash: h, deco: d, hasDeco: ok, hdr: map[string]string{}}
 			commits = append(commits, cur)
 			continue
@@ -253,9 +255,9 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 			continue
 		}
 		if !cur.inMsg {
-			if hm := reMatch(re.header, line); hm != nil {
-				k, _, _, _ := pyreGroup(hm, 1)
-				v, _, _, _ := pyreGroup(hm, 2)
+			if hm := pyx.ReMatch(re.header, line); hm != nil {
+				k, _, _, _ := pyx.PyreGroup(hm, 1)
+				v, _, _, _ := pyx.PyreGroup(hm, 2)
 				cur.hdr[k] = v
 				continue
 			}
@@ -271,7 +273,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		if strings.HasPrefix(line, "    ") {
 			cur.msg = append(cur.msg, line[4:])
 		} else {
-			cur.msg = append(cur.msg, stripSpace(line))
+			cur.msg = append(cur.msg, pyx.StripSpace(line))
 		}
 	}
 	if len(commits) != len(inputHashes) {
@@ -307,7 +309,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		if !ok {
 			authorRaw = "?"
 		}
-		author := stripSpace(reSub(re.emailTail, authorRaw, func(*regexp2.Match) string { return "" }, 0))
+		author := pyx.StripSpace(pyx.ReSub(re.emailTail, authorRaw, func(*regexp2.Match) string { return "" }, 0))
 		if author == "" {
 			author = "?"
 		}
@@ -322,7 +324,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		}
 		var subj []string
 		for len(msg) > 0 && !ptBlank(msg[0]) {
-			subj = append(subj, stripSpace(msg[0]))
+			subj = append(subj, pyx.StripSpace(msg[0]))
 			msg = msg[1:]
 		}
 		subject := strings.Join(subj, " ")
@@ -333,7 +335,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		for _, m := range msg {
 			if !ptBlank(m) {
 				rest = append(rest, m)
-				if reMatch(re.trailer, stripSpace(m)) != nil {
+				if pyx.ReMatch(re.trailer, pyx.StripSpace(m)) != nil {
 					trailers = append(trailers, m)
 				}
 			}
@@ -351,9 +353,9 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		}
 		var coauth []string
 		for _, t := range trailers {
-			if strings.HasPrefix(pyLower(stripSpace(t)), "co-authored-by") {
+			if strings.HasPrefix(pyx.Lower(pyx.StripSpace(t)), "co-authored-by") {
 				_, after, _ := strings.Cut(t, ":")
-				coauth = append(coauth, stripSpace(reSub(re.emailTail, after, func(*regexp2.Match) string { return "" }, 0)))
+				coauth = append(coauth, pyx.StripSpace(pyx.ReSub(re.emailTail, after, func(*regexp2.Match) string { return "" }, 0)))
 			}
 		}
 		if len(coauth) > 0 {
@@ -378,10 +380,10 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 			return output
 		}
 	}
-	rawLines := splitLines(output)
+	rawLines := pyx.SplitLines(output)
 	omitted := 0
 	for _, ln := range rawLines {
-		if st := stripSpace(ln); st != "" && !strings.Contains(bodyText, st) {
+		if st := pyx.StripSpace(ln); st != "" && !strings.Contains(bodyText, st) {
 			omitted++
 		}
 	}
@@ -397,7 +399,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 }
 
 func ptIsImportantLine(vis *ptVisRegexps, re *ptGitRegexps, ln string) bool {
-	return ptIsErrorOrFailureLine(vis, ln, false, true) || reSearch(re.importantLine, ln) != nil || reSearch(re.ghFailRow, ln) != nil
+	return ptIsErrorOrFailureLine(vis, ln, false, true) || pyx.ReSearch(re.importantLine, ln) != nil || pyx.ReSearch(re.ghFailRow, ln) != nil
 }
 
 func ptSplitStatDirBase(p string) (string, string) {
@@ -417,7 +419,7 @@ func ptSplitStatDirBase(p string) (string, string) {
 
 // ptCompressGitDiffStat is command_compress_extra.compress_git_diff_stat ("" = None).
 func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 25 {
 		return ""
 	}
@@ -428,7 +430,7 @@ func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) s
 	}
 	summary := -1
 	for i := len(lines) - 1; i > max(-1, len(lines)-6); i-- {
-		if reMatch(re.statSummary, lines[i]) != nil {
+		if pyx.ReMatch(re.statSummary, lines[i]) != nil {
 			summary = i
 			break
 		}
@@ -444,14 +446,14 @@ func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) s
 	var entries []entry
 	for i, ln := range lines[:summary] {
 		lno := i + 1
-		if m := reMatch(re.statLine, ln); m != nil {
-			p, _, _, _ := pyreGroup(m, 1)
+		if m := pyx.ReMatch(re.statLine, ln); m != nil {
+			p, _, _, _ := pyx.PyreGroup(m, 1)
 			cnt := 0
-			if g, _, _, ok := pyreGroup(m, 2); ok && g != "" {
+			if g, _, _, ok := pyx.PyreGroup(m, 2); ok && g != "" {
 				cnt, _ = strconv.Atoi(g)
 			}
-			bin, _, _, _ := pyreGroup(m, 3)
-			entries = append(entries, entry{stripSpace(p), bin, cnt})
+			bin, _, _, _ := pyx.PyreGroup(m, 3)
+			entries = append(entries, entry{pyx.StripSpace(p), bin, cnt})
 		} else if len(entries) == 0 {
 			pre = append(pre, ptNumLine{lno, ln})
 		} else if !ptBlank(ln) {
@@ -518,7 +520,7 @@ func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) s
 	}
 	out = append(out, lines[summary:]...)
 	result := strings.Join(out, "\n")
-	if float64(runeLen(result)) < float64(runeLen(output))*0.75 {
+	if float64(pyx.RuneLen(result)) < float64(pyx.RuneLen(output))*0.75 {
 		return result
 	}
 	return ""
@@ -538,7 +540,7 @@ func ptCompressGitDiff(vis *ptVisRegexps, re *ptGitRegexps, output string) strin
 	if stat := ptCompressGitDiffStat(vis, re, output); stat != "" {
 		return stat
 	}
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) <= 50 {
 		return output
 	}
@@ -571,7 +573,7 @@ func ptCompressGitDiff(vis *ptVisRegexps, re *ptGitRegexps, output string) strin
 // ptCompressGitLs is command_compress_extra.compress_git_ls ("" = None).
 func ptCompressGitLs(re *ptGitRegexps, output, command string) string {
 	var lines []string
-	for _, ln := range splitLines(output) {
+	for _, ln := range pyx.SplitLines(output) {
 		if !ptBlank(ln) {
 			lines = append(lines, ln)
 		}
@@ -582,9 +584,9 @@ func ptCompressGitLs(re *ptGitRegexps, output, command string) string {
 	var paths []string
 	isTree := false
 	for _, ln := range lines {
-		if m := reMatch(re.lsTree, ln); m != nil {
+		if m := pyx.ReMatch(re.lsTree, ln); m != nil {
 			isTree = true
-			g, _, _, _ := pyreGroup(m, 1)
+			g, _, _, _ := pyx.PyreGroup(m, 1)
 			paths = append(paths, g)
 			continue
 		}
@@ -619,7 +621,7 @@ func ptCompressGitLs(re *ptGitRegexps, output, command string) string {
 		out = append(out, d+" "+strings.Join(groups[d], " "))
 	}
 	result := strings.Join(out, "\n")
-	if float64(runeLen(result)) < float64(runeLen(output))*0.75 {
+	if float64(pyx.RuneLen(result)) < float64(pyx.RuneLen(output))*0.75 {
 		return result
 	}
 	return ""
@@ -669,7 +671,7 @@ func ptFeatureForCommand(command, output string) string {
 			if stat {
 				patch := false
 				if output != "" {
-					ls := splitLines(output)
+					ls := pyx.SplitLines(output)
 					for _, ln := range ls[:min(40, len(ls))] {
 						if strings.HasPrefix(ln, "diff --git ") {
 							patch = true
@@ -715,11 +717,11 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) {
 		return raw, true
 	}
-	if raw == "" || runeLen(raw) < 100 {
+	if raw == "" || pyx.RuneLen(raw) < 100 {
 		return raw, true
 	}
 	cleaned := ptStripANSI(raw)
-	if hookTextUnsure(cleaned) {
+	if pyx.HookTextUnsure(cleaned) {
 		return "", false
 	}
 	pattern, ok := ptDetectPattern(command)
@@ -748,7 +750,7 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 	var compressed string
 	switch pattern {
 	case "":
-		if runeLen(cleaned) < 2000 {
+		if pyx.RuneLen(cleaned) < 2000 {
 			return cleaned, true
 		}
 		compressed = ptCompressGenericExact(vis, cleaned, 20, 20)
@@ -852,12 +854,12 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 		if !ok {
 			return "", false
 		}
-		if boundary != "" && !(ptIn(boundary, splitLines(cleaned)...) && ptIn(boundary, splitLines(compressed)...)) {
+		if boundary != "" && !(ptIn(boundary, pyx.SplitLines(cleaned)...) && ptIn(boundary, pyx.SplitLines(compressed)...)) {
 			return raw, true
 		}
 	}
-	orig := ptEstimateTokens(cleaned)
-	comp := ptEstimateTokens(compressed)
+	orig := pyx.PtEstimateTokens(cleaned)
+	comp := pyx.PtEstimateTokens(compressed)
 	if orig > 0 && 1.0-float64(comp)/float64(orig) < 0.10 {
 		return cleaned, true
 	}

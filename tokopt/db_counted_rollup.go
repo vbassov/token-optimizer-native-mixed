@@ -20,6 +20,9 @@ import (
 	"math"
 	"math/big"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbCountedTotals is the dict _counted_rollup_rows builds (plus add_missing's keys), kept
@@ -43,11 +46,11 @@ type dbCountedTotals struct {
 }
 
 // dbCountedAdd is a += b on a Python int (an int64 overflow hands off).
-func dbCountedAdd(a *int64, b int64) { *a = pyAddN(pyI(*a), pyI(b)).i }
+func dbCountedAdd(a *int64, b int64) { *a = pyx.AddN(pyx.I(*a), pyx.I(b)).I }
 
 // dbCountedRollup mirrors _counted_rollup_rows(rows, conn, mix_memo) (for_close=False);
 // the coverage totals are derived when the result is laid out.
-func dbCountedRollup(c *dbCtx, db *sqlDB, rows []colCtdRow, memo dbCountedMixMemo) *dbCountedTotals {
+func dbCountedRollup(c *dbCtx, db *platform.SqlDB, rows []colCtdRow, memo dbCountedMixMemo) *dbCountedTotals {
 	r := &dbCountedTotals{}
 	for _, row := range rows {
 		r.events++
@@ -101,7 +104,7 @@ func dbCountedRollup(c *dbCtx, db *sqlDB, rows []colCtdRow, memo dbCountedMixMem
 				if amount < 0 {
 					idx++ // the debit key follows its credit key
 				}
-				dbCountedAdd(&r.cov[idx], pyAbsN(pyI(amount)).i)
+				dbCountedAdd(&r.cov[idx], pyx.AbsN(pyx.I(amount)).I)
 			}
 		}
 		if !current && row["transcript_mtime"] == nil && !dbCountedIsStr(row["source"], "mk") {
@@ -111,11 +114,11 @@ func dbCountedRollup(c *dbCtx, db *sqlDB, rows []colCtdRow, memo dbCountedMixMem
 			(dbCountedIsStr(row["source"], "mk") && !current) {
 			r.estimated++
 		}
-		if ptQTruthy(colCtdGet(detail, "refresh_incomplete")) {
+		if pyx.PtQTruthy(colCtdGet(detail, "refresh_incomplete")) {
 			r.refreshIncomplete++
 		}
 	}
-	round6 := func(x float64) float64 { return pyRoundN(pyFl(x), 6).f }
+	round6 := func(x float64) float64 { return pyx.RoundN(pyx.Fl(x), 6).F }
 	r.oneshotUSD = round6(r.oneshotUSD)
 	r.classPrem = round6(r.classPrem)
 	r.missPremium = round6(r.missPremium)
@@ -126,12 +129,12 @@ func dbCountedRollup(c *dbCtx, db *sqlDB, rows []colCtdRow, memo dbCountedMixMem
 
 // dbCountedCurrent is the rollup's `current` test: the row carries the current pricing
 // version and every coverage key as a non-negative int (a bool counts as an int).
-func dbCountedCurrent(detail jsonObj) (cov [9]int64, current bool) {
+func dbCountedCurrent(detail pyx.JsonObj) (cov [9]int64, current bool) {
 	if !colCtdJSONEqStr(colCtdGet(detail, "version"), colCtdPricingVersion) {
 		return cov, false
 	}
 	for i, k := range colCtdCoverage {
-		v, ok := jsonObjGet(detail, k)
+		v, ok := pyx.JsonObjGet(detail, k)
 		n, isInt := dbCountedJSONInt(v, true)
 		if !ok || !isInt || n < 0 {
 			return [9]int64{}, false
@@ -144,28 +147,28 @@ func dbCountedCurrent(detail jsonObj) (cov [9]int64, current bool) {
 // dbCountedJSONInt is isinstance(v, int) for a json.loads value (withBool: bool counts,
 // as isinstance does; without it, `type(v) is int`) and its value.
 func dbCountedJSONInt(v any, withBool bool) (int64, bool) {
-	n, isNum := ptQNumOf(v)
-	if !isNum || n.isF {
+	n, isNum := pyx.PtQNumOf(v)
+	if !isNum || n.IsF {
 		return 0, false
 	}
 	if _, isBool := v.(bool); isBool && !withBool {
 		return 0, false
 	}
-	return n.i, true
+	return n.I, true
 }
 
 // dbCountedFloatOr0 is float(v or 0) for a sqlite or json.loads value; what raises in
 // Python hands off.
 func dbCountedFloatOr0(v any) float64 {
 	if _, isBlob := v.([]byte); isBlob {
-		ptQFail("db_counted_float_of_blob")
+		pyx.PtQFail("db_counted_float_of_blob")
 	}
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0
 	}
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK {
-		ptQFail("db_counted_float_raises")
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK {
+		pyx.PtQFail("db_counted_float_raises")
 	}
 	return f
 }
@@ -180,20 +183,20 @@ func (r *dbCountedTotals) addMissing(amounts []int64) {
 		if n >= 0 {
 			dbCountedAdd(&r.unmeasCred, n)
 		} else {
-			dbCountedAdd(&r.unmeasDebt, pyAbsN(pyI(n)).i)
+			dbCountedAdd(&r.unmeasDebt, pyx.AbsN(pyx.I(n)).I)
 		}
 	}
 }
 
 // obj lays the totals out as Python's dict: the rollup keys, then the keys
 // _counted_coverage_totals adds, then add_missing's.
-func (r *dbCountedTotals) obj() jsonObj {
-	o := make(jsonObj, 0, 46)
+func (r *dbCountedTotals) obj() pyx.JsonObj {
+	o := make(pyx.JsonObj, 0, 46)
 	for i, k := range colCtdCoverage {
-		o = append(o, jsonKV{k, r.cov[i]})
+		o = append(o, pyx.JsonKV{K: k, V: r.cov[i]})
 	}
-	oneshotUnpriced := pyAddN(pyI(r.cov[ctdOneshotCredit]), pyI(r.cov[ctdOneshotDebit])).i
-	rereadUnpriced := pyAddN(pyI(r.cov[ctdRereadCredit]), pyI(r.cov[ctdRereadDebit])).i
+	oneshotUnpriced := pyx.AddN(pyx.I(r.cov[ctdOneshotCredit]), pyx.I(r.cov[ctdOneshotDebit])).I
+	rereadUnpriced := pyx.AddN(pyx.I(r.cov[ctdRereadCredit]), pyx.I(r.cov[ctdRereadDebit])).I
 	missingEvidence := r.legacy != 0 || r.unmeasured != 0
 	oneshotComplete := !(oneshotUnpriced != 0 || missingEvidence)
 	complete := !(oneshotUnpriced != 0 || rereadUnpriced != 0 || missingEvidence)
@@ -208,39 +211,39 @@ func (r *dbCountedTotals) obj() jsonObj {
 			") " + verb + " priced at the input rate, a minimum: " + pron + " billed token class is not on record."
 	}
 	o = append(o,
-		jsonKV{"events", r.events},
-		jsonKV{"removed_tokens", r.removed},
-		jsonKV{"reread_tokens", r.rereads},
-		jsonKV{"oneshot_usd", r.oneshotUSD},
-		jsonKV{"oneshot_class_premium_usd", r.classPrem},
-		jsonKV{"reread_usd", r.rereadUSD},
-		jsonKV{"legacy_unverified_events", r.legacy},
-		jsonKV{"reread_miss_turns", r.missTurns},
-		jsonKV{"reread_miss_premium_usd", r.missPremium},
-		jsonKV{"unverified_history_events", r.unverified},
-		jsonKV{"estimated_magnitude_events", r.estimated},
-		jsonKV{"refresh_incomplete_events", r.refreshIncomplete},
-		jsonKV{"reread_session_mix_priced_tokens", r.mixTokens},
-		jsonKV{"session_mix_priced_events", r.mixEvents},
-		jsonKV{"total_usd", r.totalUSD},
-		jsonKV{"oneshot_unpriced_tokens", oneshotUnpriced},
-		jsonKV{"reread_unpriced_tokens", rereadUnpriced},
-		jsonKV{"oneshot_pricing_complete", oneshotComplete},
-		jsonKV{"pricing_complete", complete},
-		jsonKV{"reread_pricing_complete", rereadComplete},
-		jsonKV{"prices_available", r.cov[ctdPricedOneshot] != 0 || r.cov[ctdPricedReread] != 0 || complete},
-		jsonKV{"oneshot_prices_available", r.cov[ctdPricedOneshot] != 0 || oneshotComplete},
-		jsonKV{"reread_prices_available", r.cov[ctdPricedReread] != 0 || rereadComplete},
-		jsonKV{"pricing_note", r.pricingNote(false)},
-		jsonKV{"reread_pricing_note", r.pricingNote(true)},
-		jsonKV{"oneshot_floor_note", floorNote},
+		pyx.JsonKV{K: "events", V: r.events},
+		pyx.JsonKV{K: "removed_tokens", V: r.removed},
+		pyx.JsonKV{K: "reread_tokens", V: r.rereads},
+		pyx.JsonKV{K: "oneshot_usd", V: r.oneshotUSD},
+		pyx.JsonKV{K: "oneshot_class_premium_usd", V: r.classPrem},
+		pyx.JsonKV{K: "reread_usd", V: r.rereadUSD},
+		pyx.JsonKV{K: "legacy_unverified_events", V: r.legacy},
+		pyx.JsonKV{K: "reread_miss_turns", V: r.missTurns},
+		pyx.JsonKV{K: "reread_miss_premium_usd", V: r.missPremium},
+		pyx.JsonKV{K: "unverified_history_events", V: r.unverified},
+		pyx.JsonKV{K: "estimated_magnitude_events", V: r.estimated},
+		pyx.JsonKV{K: "refresh_incomplete_events", V: r.refreshIncomplete},
+		pyx.JsonKV{K: "reread_session_mix_priced_tokens", V: r.mixTokens},
+		pyx.JsonKV{K: "session_mix_priced_events", V: r.mixEvents},
+		pyx.JsonKV{K: "total_usd", V: r.totalUSD},
+		pyx.JsonKV{K: "oneshot_unpriced_tokens", V: oneshotUnpriced},
+		pyx.JsonKV{K: "reread_unpriced_tokens", V: rereadUnpriced},
+		pyx.JsonKV{K: "oneshot_pricing_complete", V: oneshotComplete},
+		pyx.JsonKV{K: "pricing_complete", V: complete},
+		pyx.JsonKV{K: "reread_pricing_complete", V: rereadComplete},
+		pyx.JsonKV{K: "prices_available", V: r.cov[ctdPricedOneshot] != 0 || r.cov[ctdPricedReread] != 0 || complete},
+		pyx.JsonKV{K: "oneshot_prices_available", V: r.cov[ctdPricedOneshot] != 0 || oneshotComplete},
+		pyx.JsonKV{K: "reread_prices_available", V: r.cov[ctdPricedReread] != 0 || rereadComplete},
+		pyx.JsonKV{K: "pricing_note", V: r.pricingNote(false)},
+		pyx.JsonKV{K: "reread_pricing_note", V: r.pricingNote(true)},
+		pyx.JsonKV{K: "oneshot_floor_note", V: floorNote},
 	)
 	if r.hasMissing {
 		o = append(o,
-			jsonKV{"unmeasured_events", r.unmeasured},
-			jsonKV{"unmeasured_removed_tokens", r.unmeasTok},
-			jsonKV{"unmeasured_removed_credit_tokens", r.unmeasCred},
-			jsonKV{"unmeasured_removed_debit_tokens", r.unmeasDebt},
+			pyx.JsonKV{K: "unmeasured_events", V: r.unmeasured},
+			pyx.JsonKV{K: "unmeasured_removed_tokens", V: r.unmeasTok},
+			pyx.JsonKV{K: "unmeasured_removed_credit_tokens", V: r.unmeasCred},
+			pyx.JsonKV{K: "unmeasured_removed_debit_tokens", V: r.unmeasDebt},
 		)
 	}
 	return o
@@ -270,7 +273,7 @@ func (r *dbCountedTotals) pricingNote(rereadOnly bool) string {
 		}
 		if k.credit != 0 || k.debit != 0 {
 			parts = append(parts, fmt.Sprintf("%s %s tokens unpriced (%s credits, %s debits)",
-				dbDetectComma(pyAddN(pyI(k.credit), pyI(k.debit)).i), k.label, dbDetectComma(k.credit), dbDetectComma(k.debit)))
+				dbDetectComma(pyx.AddN(pyx.I(k.credit), pyx.I(k.debit)).I), k.label, dbDetectComma(k.credit), dbDetectComma(k.debit)))
 		}
 	}
 	if r.legacy != 0 {
@@ -296,7 +299,7 @@ func (r *dbCountedTotals) pricingNote(rereadOnly bool) string {
 	if r.refreshIncomplete != 0 {
 		text += " Stored evidence retained for " + dbDetectComma(r.refreshIncomplete) + " incomplete transcript refreshes."
 	}
-	return stripSpace(text)
+	return pyx.StripSpace(text)
 }
 
 // ---- session-mix pricing ----------------------------------------------------------------------
@@ -317,21 +320,21 @@ type dbCountedMixMemo map[string]dbCountedMix
 
 // terms mirrors _counted_session_cache_mix(conn, session_uuid, tier_data, memo, rate_key):
 // nil is None.
-func (m dbCountedMixMemo) terms(c *dbCtx, db *sqlDB, uuid any, rateKey string) []dbCountedTerm {
+func (m dbCountedMixMemo) terms(c *dbCtx, db *platform.SqlDB, uuid any, rateKey string) []dbCountedTerm {
 	key := "\x00none"
 	switch x := uuid.(type) {
 	case nil:
 	case string:
 		key = "s" + x
 	default:
-		ptQFail("db_counted_mix_session_type")
+		pyx.PtQFail("db_counted_mix_session_type")
 	}
 	key = rateKey + "\x01" + key
 	if v, ok := m[key]; ok {
 		return v.terms
 	}
 	var breakdown any
-	row, err := db.queryRow("SELECT model_usage_breakdown_json FROM session_log "+
+	row, err := db.QueryRow("SELECT model_usage_breakdown_json FROM session_log "+
 		"WHERE session_uuid = ? ORDER BY id DESC LIMIT 1", uuid)
 	if err != nil {
 		if colDBErr(err) == nil {
@@ -340,18 +343,18 @@ func (m dbCountedMixMemo) terms(c *dbCtx, db *sqlDB, uuid any, rateKey string) [
 	} else if row != nil && dbPricingSQLTruthy(row[0]) {
 		s, isStr := row[0].(string)
 		if !isStr {
-			ptQFail("db_counted_breakdown_not_text")
+			pyx.PtQFail("db_counted_breakdown_not_text")
 		}
-		v, err := jsonLoads(s)
-		if errors.Is(err, errPyJSONUnsure) {
-			ptQFail("db_counted_breakdown_json")
+		v, err := pyx.JsonLoads(s)
+		if errors.Is(err, pyx.ErrPyJSONUnsure) {
+			pyx.PtQFail("db_counted_breakdown_json")
 		}
 		if err == nil {
 			breakdown = v
 		}
 	}
 	var terms []dbCountedTerm
-	if o, isDict := breakdown.(jsonObj); isDict {
+	if o, isDict := breakdown.(pyx.JsonObj); isDict {
 		terms = dbCountedMixTerms(c, o, rateKey)
 	}
 	m[key] = dbCountedMix{terms}
@@ -361,21 +364,21 @@ func (m dbCountedMixMemo) terms(c *dbCtx, db *sqlDB, uuid any, rateKey string) [
 // dbCountedMixTerms mirrors counted_pricing_v5.session_cache_mix_terms(breakdown,
 // exact_card, rate_key) with exact_card = _counted_exact_card(model, tier_data): nil
 // when no term has a rate.
-func dbCountedMixTerms(c *dbCtx, breakdown jsonObj, rateKey string) []dbCountedTerm {
+func dbCountedMixTerms(c *dbCtx, breakdown pyx.JsonObj, rateKey string) []dbCountedTerm {
 	var terms []dbCountedTerm
 	rated := false
 	for _, kv := range breakdown {
-		parts, isDict := kv.v.(jsonObj)
+		parts, isDict := kv.V.(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
-		w, _ := jsonObjGet(parts, "cache_read")
+		w, _ := pyx.JsonObjGet(parts, "cache_read")
 		weight, isInt := dbCountedJSONInt(w, false)
 		if !isInt || weight <= 0 {
 			continue
 		}
 		t := dbCountedTerm{weight: weight}
-		if card := dbPricingExactCard(c, kv.k, "", nil); card != nil {
+		if card := dbPricingExactCard(c, kv.K, "", nil); card != nil {
 			if v, has := card[rateKey]; has && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 {
 				t.rate, t.rated = v, true
 				rated = true
@@ -397,22 +400,22 @@ func dbCountedMixTerms(c *dbCtx, breakdown jsonObj, rateKey string) []dbCountedT
 // Go's float64(int64); int / int is Python's correctly rounded true division.
 func dbCountedMixPrice(amount int64, terms []dbCountedTerm) (float64, int64, int64) {
 	var total, ratedWeight int64
-	var products []pyNum
+	var products []pyx.Num
 	for _, t := range terms {
 		dbCountedAdd(&total, t.weight)
 		if t.rated {
 			dbCountedAdd(&ratedWeight, t.weight)
-			products = append(products, pyFl(float64(float64(t.weight)*t.rate)))
+			products = append(products, pyx.Fl(float64(float64(t.weight)*t.rate)))
 		}
 	}
-	abs := pyAbsN(pyI(amount)).i
-	priced := pyRound0(pyFl(dbCountedTrueDiv(pyMulN(pyI(abs), pyI(ratedWeight)).i, total)))
+	abs := pyx.AbsN(pyx.I(amount)).I
+	priced := pyx.Round0(pyx.Fl(dbCountedTrueDiv(pyx.MulN(pyx.I(abs), pyx.I(ratedWeight)).I, total)))
 	sign := 1.0 // math.copysign(1, amount): +1.0 for 0
 	if amount < 0 {
 		sign = -1.0
 	}
-	usd := float64(float64(float64(sign*float64(abs))*pySumN(products...).float())/float64(total)) / 1e6
-	rest := pyTruncInt(float64(pySubN(pyI(abs), pyI(priced)).i)) // int(math.copysign(rest, amount))
+	usd := float64(float64(float64(sign*float64(abs))*pyx.SumN(products...).Float())/float64(total)) / 1e6
+	rest := pyx.TruncInt(float64(pyx.SubN(pyx.I(abs), pyx.I(priced)).I)) // int(math.copysign(rest, amount))
 	if amount < 0 {
 		return usd, priced, -rest
 	}
@@ -421,7 +424,7 @@ func dbCountedMixPrice(amount int64, terms []dbCountedTerm) (float64, int64, int
 
 // dbCountedTrueDiv is a / b for two Python ints (b != 0): correctly rounded, ties to even.
 func dbCountedTrueDiv(a, b int64) float64 {
-	if a <= pyExactInt && a >= -pyExactInt && b <= pyExactInt && b >= -pyExactInt {
+	if a <= pyx.ExactInt && a >= -pyx.ExactInt && b <= pyx.ExactInt && b >= -pyx.ExactInt {
 		return float64(a) / float64(b) // both exact: IEEE division is correctly rounded
 	}
 	f, _ := new(big.Rat).SetFrac64(a, b).Float64()
@@ -431,7 +434,7 @@ func dbCountedTrueDiv(a, b int64) float64 {
 // ---- token_type_split.from_rows ----------------------------------------------------------------
 
 // dbCountedTokenTypes mirrors token_type_split.from_rows(rows, _COUNTED_PRICING_VERSION).
-func dbCountedTokenTypes(rows []colCtdRow) jsonObj {
+func dbCountedTokenTypes(rows []colCtdRow) pyx.JsonObj {
 	var reread, write int64
 	hasReread, hasWrite := false, false
 	for _, row := range rows {
@@ -443,16 +446,16 @@ func dbCountedTokenTypes(rows []colCtdRow) jsonObj {
 		if !isStr {
 			continue // detail = raw: not a dict
 		}
-		v, err := jsonLoads(s)
-		if errors.Is(err, errPyJSONUnsure) {
-			ptQFail("db_counted_token_types_json")
+		v, err := pyx.JsonLoads(s)
+		if errors.Is(err, pyx.ErrPyJSONUnsure) {
+			pyx.PtQFail("db_counted_token_types_json")
 		}
-		detail, isDict := v.(jsonObj)
+		detail, isDict := v.(pyx.JsonObj)
 		if err != nil || !isDict {
 			continue
 		}
 		if !colCtdJSONEqStr(colCtdGet(detail, "version"), colCtdPricingVersion) ||
-			ptQTruthy(colCtdGet(detail, "refresh_incomplete")) {
+			pyx.PtQTruthy(colCtdGet(detail, "refresh_incomplete")) {
 			continue
 		}
 		tokens, ok1 := dbPricingIntOrSkip(row["tokens"])
@@ -462,9 +465,9 @@ func dbCountedTokenTypes(rows []colCtdRow) jsonObj {
 			continue // ValueError / TypeError
 		}
 		misses, isInt := dbCountedJSONInt(colCtdGet(detail, "reread_miss_turns"), false)
-		if isInt && misses >= 0 && misses <= turns && turns > 0 && rereads == pyMulN(pyI(tokens), pyI(turns)).i {
-			missed := pyMulN(pyI(tokens), pyI(misses)).i
-			dbCountedAdd(&reread, pySubN(pyI(rereads), pyI(missed)).i)
+		if isInt && misses >= 0 && misses <= turns && turns > 0 && rereads == pyx.MulN(pyx.I(tokens), pyx.I(turns)).I {
+			missed := pyx.MulN(pyx.I(tokens), pyx.I(misses)).I
+			dbCountedAdd(&reread, pyx.SubN(pyx.I(rereads), pyx.I(missed)).I)
 			dbCountedAdd(&write, missed)
 			hasReread, hasWrite = true, true
 		}
@@ -474,12 +477,12 @@ func dbCountedTokenTypes(rows []colCtdRow) jsonObj {
 			hasWrite = true
 		}
 	}
-	out := jsonObj{}
+	out := pyx.JsonObj{}
 	if hasReread {
-		out = append(out, jsonKV{"cache_reread", reread})
+		out = append(out, pyx.JsonKV{K: "cache_reread", V: reread})
 	}
 	if hasWrite {
-		out = append(out, jsonKV{"cache_write", write})
+		out = append(out, pyx.JsonKV{K: "cache_write", V: write})
 	}
 	return out
 }
@@ -489,19 +492,19 @@ func dbCountedTokenTypes(rows []colCtdRow) jsonObj {
 // dbCountedApplyOneshotPricing mirrors savings._apply_counted_oneshot_pricing(summary,
 // counted) on a savings payload (returned with oneshot_pricing replaced). For the unit that
 // owns savings.oneshot_pricing; this unit's keys do not use it.
-func dbCountedApplyOneshotPricing(summary, counted jsonObj) jsonObj {
-	cur, _ := jsonObjGet(summary, "oneshot_pricing")
-	if !ptQTruthy(cur) {
+func dbCountedApplyOneshotPricing(summary, counted pyx.JsonObj) pyx.JsonObj {
+	cur, _ := pyx.JsonObjGet(summary, "oneshot_pricing")
+	if !pyx.PtQTruthy(cur) {
 		return summary
 	}
-	src, isDict := cur.(jsonObj)
+	src, isDict := cur.(pyx.JsonObj)
 	if !isDict {
-		ptQFail("db_counted_oneshot_pricing_not_a_dict")
+		pyx.PtQFail("db_counted_oneshot_pricing_not_a_dict")
 	}
-	get := func(k string) any { v, _ := jsonObjGet(counted, k); return v }
-	pricing := dbCopy(src).(jsonObj)
+	get := func(k string) any { v, _ := pyx.JsonObjGet(counted, k); return v }
+	pricing := dbCopy(src).(pyx.JsonObj)
 	pricing = jsonObjSet(pricing, "class_events", dbPricingPyInt(get("oneshot_class_events")))
-	pricing = jsonObjSet(pricing, "class_premium_usd", pyRoundN(pyFl(dbCountedFloatOr0(get("oneshot_class_premium_usd"))), 4).f)
+	pricing = jsonObjSet(pricing, "class_premium_usd", pyx.RoundN(pyx.Fl(dbCountedFloatOr0(get("oneshot_class_premium_usd"))), 4).F)
 	pricing = jsonObjSet(pricing, "floor_events", dbPricingPyInt(get("oneshot_floor_events")))
 	pricing = jsonObjSet(pricing, "floor_tokens", dbPricingPyInt(get("oneshot_floor_tokens")))
 	return jsonObjSet(summary, "oneshot_pricing", pricing)
@@ -509,16 +512,16 @@ func dbCountedApplyOneshotPricing(summary, counted jsonObj) jsonObj {
 
 // dbCountedClassPremiumUSD mirrors counted_pricing_v5.class_premium_usd(counted): the
 // measured write-class premium of a counted summary, 0.0 when it is unavailable.
-func dbCountedClassPremiumUSD(counted jsonObj) float64 {
-	if v, _ := jsonObjGet(counted, "available"); !ptQTruthy(v) {
+func dbCountedClassPremiumUSD(counted pyx.JsonObj) float64 {
+	if v, _ := pyx.JsonObjGet(counted, "available"); !pyx.PtQTruthy(v) {
 		return 0.0
 	}
-	v, ok := jsonObjGet(counted, "oneshot_class_premium_usd")
-	if !ok || !ptQTruthy(v) {
+	v, ok := pyx.JsonObjGet(counted, "oneshot_class_premium_usd")
+	if !ok || !pyx.PtQTruthy(v) {
 		return 0.0
 	}
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0.0
 	}
 	return f

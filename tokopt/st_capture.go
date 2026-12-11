@@ -24,6 +24,9 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ptQResolveMissing is Path(abs).resolve() for a path whose leaf does not
@@ -38,7 +41,7 @@ func ptQResolveMissing(abs string) (string, bool) {
 	cur := abs
 	for {
 		if _, err := os.Lstat(cur); err == nil {
-			ptQFail("dangling symlink in a transcript path")
+			pyx.PtQFail("dangling symlink in a transcript path")
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
@@ -50,7 +53,7 @@ func ptQResolveMissing(abs string) (string, bool) {
 		if err == nil {
 			return filepath.Join(append([]string{r}, tail...)...), true
 		}
-		if !hookResolveSoftErr(err) {
+		if !platform.HookResolveSoftErr(err) {
 			return "", false
 		}
 	}
@@ -60,8 +63,8 @@ func ptQResolveMissing(abs string) (string, bool) {
 // live capture to run later, or nil when Python
 // would return None without writing (a transcript outside the projects dir).
 func stPlanCapture(transcript, sid string, now time.Time) (run func(), ok bool) {
-	if err := catchSkip(func() { run, ok = stPlanCaptureRaw(transcript, sid, now) }); err != nil {
-		ptHandOff("capture_" + ptQWhyCode(skipWhy(err)))
+	if err := platform.CatchSkip(func() { run, ok = stPlanCaptureRaw(transcript, sid, now) }); err != nil {
+		platform.PtHandOff("capture_" + ptQWhyCode(platform.SkipWhy(err)))
 		return nil, false
 	}
 	return run, ok
@@ -70,7 +73,7 @@ func stPlanCapture(transcript, sid string, now time.Time) (run func(), ok bool) 
 func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok bool) {
 	e, live := ptQualityEnvLive(now)
 	if !live {
-		ptHandOff("capture_env")
+		platform.PtHandOff("capture_env")
 		return nil, false
 	}
 	var args ptQCaptureArgs
@@ -81,7 +84,7 @@ func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok boo
 		if !inside {
 			return nil, true
 		}
-		var cache jsonObj
+		var cache pyx.JsonObj
 		if ptQExists(file) {
 			cache = ptQReadQualityCache(cachePathFor(e, file))
 		}
@@ -89,7 +92,7 @@ func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok boo
 	}
 	compactCapture(e, args, true)
 	var once sync.Once
-	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 	return func() {
 		defer func() { _ = recover() }() // _run_safely: a failing capture never stops the flush
 		compactCapture(e, args, false)

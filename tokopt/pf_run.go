@@ -30,6 +30,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -51,7 +54,7 @@ func runFanout(plan hookPlan, _ []string) int {
 	if in == nil {
 		return rgSkip("fanout", "no_stdin", now)
 	}
-	ptWhy = ""
+	platform.PtWhy = ""
 	if !in.eof {
 		return rgSkip("fanout", "stdin", now)
 	}
@@ -59,7 +62,7 @@ func runFanout(plan hookPlan, _ []string) int {
 		hookTrace("fanout-native")
 		return 0
 	}
-	return rgSkip("fanout", ptHandOffReason("plan"), now)
+	return rgSkip("fanout", platform.PtHandOffReason("plan"), now)
 }
 
 // pfPayload: Python reads 64 KiB of stdin, so a longer payload is cut, does
@@ -93,10 +96,10 @@ func pfNativeTo(data []byte, now time.Time) bool {
 // pfJob is a decided capture; a nil job is a call that changes nothing.
 type pfJob struct {
 	milestone   string
-	e           *ptQEnv
+	e           *platform.Env
 	args        ptQCaptureArgs
 	cachePath   string
-	result      jsonObj // the quality cache as read
+	result      pyx.JsonObj // the quality cache as read
 	captured    []string
 	history     []any
 	fill, score any // the values _record_checkpoint_metadata rounds
@@ -107,8 +110,8 @@ func (j *pfJob) trigger() string { return "milestone-" + j.milestone }
 // pfPlan is checkpoint_trigger up to the capture, in a dry run of it. payload
 // is the hook's bytes, or the already decoded object of the command line.
 func pfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
-	if err := catchSkip(func() { j, ok = pfPlanRaw(payload, milestone, now) }); err != nil {
-		ptHandOff("capture_" + ptQWhyCode(skipWhy(err)))
+	if err := platform.CatchSkip(func() { j, ok = pfPlanRaw(payload, milestone, now) }); err != nil {
+		platform.PtHandOff("capture_" + ptQWhyCode(platform.SkipWhy(err)))
 		return nil, false
 	}
 	return j, ok
@@ -119,25 +122,25 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 	parsed := true
 	switch p := payload.(type) {
 	case []byte:
-		in, parsed = ptParsePayload(p)
-	case jsonObj:
+		in, parsed = platform.PtParsePayload(p)
+	case pyx.JsonObj:
 		in = map[string]any{}
 		for _, kv := range p {
-			in[kv.k] = kv.v
+			in[kv.K] = kv.V
 		}
 	}
 	if !parsed {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return nil, false
 	}
 	hookSID, exact := pfSessionID(in)
 	if !exact {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return nil, false
 	}
 	e, live := ptQualityEnvLive(now)
 	if !live {
-		ptHandOff("capture_env")
+		platform.PtHandOff("capture_env")
 		return nil, false
 	}
 	file, found := pfPayloadTranscript(e, in, hookSID)
@@ -152,16 +155,16 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 	if sidSrc == "" {
 		sidSrc = stem
 	}
-	sid := ptSanitizeSessionID(sidSrc)
+	sid := pyx.PtSanitizeSessionID(sidSrc)
 	cachePath := cachePathFor(e, file)
 	result := ptQReadQualityCache(cachePath)
 	if cooldownRemaining(e, result, now) > 0 {
 		return nil, true
 	}
-	capV := ptQGet(result, "milestones_captured", []any{})
+	capV := pyx.PtQGet(result, "milestones_captured", []any{})
 	capList, isList := capV.([]any)
 	if !isList {
-		ptQFail("milestones_captured that is not a list")
+		pyx.PtQFail("milestones_captured that is not a list")
 	}
 	for _, c := range capList {
 		if s, isStr := c.(string); isStr && s == milestone {
@@ -170,26 +173,26 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 	}
 	onDisk := result
 	if len(result) == 0 { // no cache: checkpoint_trigger starts from {"score": None, "fill_pct": None}
-		result = jsonObj{{"score", nil}, {"fill_pct", nil}}
+		result = pyx.JsonObj{{K: "score", V: nil}, {K: "fill_pct", V: nil}}
 	}
 	captured := make([]string, 0, len(capList)+1)
 	for _, c := range capList {
 		s, isStr := c.(string)
-		if !isStr || !ptQASCII(s) { // sorted(set(...)) of mixed types raises; non-ASCII order is Python's code points
-			ptQFail("milestones_captured entry that is not an ASCII string")
+		if !isStr || !pyx.PtQASCII(s) { // sorted(set(...)) of mixed types raises; non-ASCII order is Python's code points
+			pyx.PtQFail("milestones_captured entry that is not an ASCII string")
 		}
 		captured = append(captured, s)
 	}
-	history, isList := ptQGet(result, "milestone_history", []any{}).([]any)
+	history, isList := pyx.PtQGet(result, "milestone_history", []any{}).([]any)
 	if !isList {
-		ptQFail("milestone_history that is not a list")
+		pyx.PtQFail("milestone_history that is not a list")
 	}
 	j = &pfJob{milestone: milestone, e: e, cachePath: cachePath, result: result, captured: captured, history: history,
-		fill: ptQGet(result, "fill_pct", nil), score: ptQGet(result, "score", nil)}
+		fill: pyx.PtQGet(result, "fill_pct", nil), score: pyx.PtQGet(result, "score", nil)}
 	// round(x, 1) of a non-number raises in _record_checkpoint_metadata, after the capture
 	for _, v := range []any{j.fill, j.score} {
 		if v != nil {
-			pyRoundN(ptQMustNum(v), 1)
+			pyx.RoundN(pyx.PtQMustNum(v), 1)
 		}
 	}
 	j.args = ptQCaptureArgs{transcript: file, sessionID: sid, trigger: j.trigger(),
@@ -198,7 +201,7 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 		return nil, true // compact_capture returned None: nothing is recorded
 	}
 	var once sync.Once
-	e.redactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { writeRedactStatus(time.Now()) }) }
 	return j, true
 }
 
@@ -217,15 +220,15 @@ func pfSessionID(in map[string]any) (string, bool) {
 }
 
 // pfModelFill is _model_window_fill(result).
-func pfModelFill(result jsonObj) any {
-	if ptQTruthy(ptQGet(result, "compact_window_reduced", nil)) {
-		if v := ptQGet(result, "model_fill_pct", nil); v != nil {
-			if _, num := ptQNumOf(v); num {
+func pfModelFill(result pyx.JsonObj) any {
+	if pyx.PtQTruthy(pyx.PtQGet(result, "compact_window_reduced", nil)) {
+		if v := pyx.PtQGet(result, "model_fill_pct", nil); v != nil {
+			if _, num := pyx.PtQNumOf(v); num {
 				return v
 			}
 		}
 	}
-	return ptQGet(result, "fill_pct", nil)
+	return pyx.PtQGet(result, "fill_pct", nil)
 }
 
 // run is the hook entry's rest of checkpoint_trigger, under its budget.
@@ -245,7 +248,7 @@ func (j *pfJob) capture() string {
 	if cp == "" {
 		return ""
 	}
-	result := ptQDeepCopy(j.result).(jsonObj)
+	result := ptQDeepCopy(j.result).(pyx.JsonObj)
 	names := append(slices.Clone(j.captured), j.milestone)
 	slices.Sort(names)
 	names = slices.Compact(names)
@@ -254,7 +257,7 @@ func (j *pfJob) capture() string {
 		list[i] = n
 	}
 	result = jsonObjSet(result, "milestones_captured", list)
-	hist := append(slices.Clone(j.history), jsonObj{{"trigger", j.trigger()}, {"timestamp", ptQUTCISO(time.Now())}})
+	hist := append(slices.Clone(j.history), pyx.JsonObj{{K: "trigger", V: j.trigger()}, {K: "timestamp", V: ptQUTCISO(time.Now())}})
 	if len(hist) > 10 {
 		hist = hist[len(hist)-10:]
 	}
@@ -264,23 +267,23 @@ func (j *pfJob) capture() string {
 	result = jsonObjSet(result, "last_checkpoint_trigger", j.trigger())
 	result = jsonObjSet(result, "last_checkpoint_path", cp)
 	if j.fill != nil {
-		result = jsonObjSet(result, "last_checkpoint_fill_pct", pyRoundN(ptQMustNum(j.fill), 1).value())
+		result = jsonObjSet(result, "last_checkpoint_fill_pct", pyx.RoundN(pyx.PtQMustNum(j.fill), 1).Value())
 	}
 	if j.score != nil {
-		result = jsonObjSet(result, "last_checkpoint_quality_score", pyRoundN(ptQMustNum(j.score), 1).value())
+		result = jsonObjSet(result, "last_checkpoint_quality_score", pyx.RoundN(pyx.PtQMustNum(j.score), 1).Value())
 	}
-	ptQWriteQualityCache(e.cacheDir, j.cachePath, throttleMarkerFor(e, j.cachePath), result)
+	ptQWriteQualityCache(e.CacheDir, j.cachePath, throttleMarkerFor(e, j.cachePath), result)
 	return cp
 }
 
 // pfBudgetSeconds is hook_runtime.resolve_entry_budget for this entry:
 // TOKEN_OPTIMIZER_HOOK_BUDGET_MS replaces 2 s, and 0 or less turns it off.
 func pfBudgetSeconds() (float64, bool) {
-	raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
+	raw := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_HOOK_BUDGET_MS"))
 	if raw == "" {
 		return pfBudget, true
 	}
-	ms, ok := pyParseIntStr(raw)
+	ms, ok := platform.PyParseIntStr(raw)
 	if !ok {
 		return pfBudget, true
 	}
@@ -295,32 +298,32 @@ func pfBudgetSeconds() (float64, bool) {
 // <projects>/<dir>/<session id>.jsonl. It spares listing every project folder
 // (audit E9: the hooks grew with the number of projects). Anything else is
 // found=false and the search runs as before.
-func pfPayloadTranscript(e *ptQEnv, in map[string]any, hookSID string) (string, bool) {
+func pfPayloadTranscript(e *platform.Env, in map[string]any, hookSID string) (string, bool) {
 	tp, isStr := in["transcript_path"].(string)
-	safe := ptSanitizeSessionID(hookSID)
+	safe := pyx.PtSanitizeSessionID(hookSID)
 	if !isStr || tp == "" || hookSID == "" || safe == "unknown" || !filepath.IsAbs(tp) {
 		return "", false
 	}
 	if !strings.EqualFold(filepath.Base(tp), safe+".jsonl") ||
-		!samePath(filepath.Dir(filepath.Dir(tp)), filepath.Join(e.claudeDir, "projects")) {
+		!platform.SamePath(filepath.Dir(filepath.Dir(tp)), filepath.Join(e.ClaudeDir, "projects")) {
 		return "", false
 	}
 	if st, err := os.Stat(tp); err != nil || !st.Mode().IsRegular() {
 		return "", false
 	}
-	return filepath.Join(e.claudeDir, "projects", filepath.Base(filepath.Dir(tp)), safe+".jsonl"), true
+	return filepath.Join(e.ClaudeDir, "projects", filepath.Base(filepath.Dir(tp)), safe+".jsonl"), true
 }
 
 // pfCurrentTranscript is _current_jsonl_for_hook(session_id): the session's
 // transcript by id, else the newest one of all projects. found=false is None.
-func pfCurrentTranscript(e *ptQEnv, hookSID string) (string, bool) {
-	projects := filepath.Join(e.claudeDir, "projects")
+func pfCurrentTranscript(e *platform.Env, hookSID string) (string, bool) {
+	projects := filepath.Join(e.ClaudeDir, "projects")
 	entries, err := os.ReadDir(projects)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return "", false
 		}
-		ptQFail("projects directory that cannot be listed")
+		pyx.PtQFail("projects directory that cannot be listed")
 	}
 	var dirs []string
 	for _, en := range entries {
@@ -328,7 +331,7 @@ func pfCurrentTranscript(e *ptQEnv, hookSID string) (string, bool) {
 			dirs = append(dirs, en.Name())
 		}
 	}
-	if safe := ptSanitizeSessionID(hookSID); hookSID != "" && safe != "unknown" {
+	if safe := pyx.PtSanitizeSessionID(hookSID); hookSID != "" && safe != "unknown" {
 		var hit string
 		var hitAt time.Time
 		for _, d := range dirs {
@@ -347,17 +350,17 @@ func pfCurrentTranscript(e *ptQEnv, hookSID string) (string, bool) {
 	for _, d := range dirs {
 		files, err := os.ReadDir(filepath.Join(projects, d))
 		if err != nil {
-			ptQFail("project directory that cannot be listed")
+			pyx.PtQFail("project directory that cannot be listed")
 		}
 		for _, f := range files {
 			name := f.Name()
-			if len(name) < 6 || !strings.EqualFold(name[len(name)-6:], ".jsonl") || !ptQASCII(name[len(name)-6:]) {
+			if len(name) < 6 || !strings.EqualFold(name[len(name)-6:], ".jsonl") || !pyx.PtQASCII(name[len(name)-6:]) {
 				continue // glob("*.jsonl"): case-insensitive on Windows
 			}
 			p := filepath.Join(projects, d, name)
 			st, err := os.Stat(p)
 			if err != nil {
-				ptQFail("transcript that cannot be stat'ed")
+				pyx.PtQFail("transcript that cannot be stat'ed")
 			}
 			at := float64(st.ModTime().Unix()) + float64(st.ModTime().Nanosecond())*1e-9
 			if best == "" || at > bestAt {

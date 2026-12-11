@@ -7,15 +7,17 @@ package main
 
 import (
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const upsEvent = "UserPromptSubmit"
 
 // upsSanitize is _sanitize_hook_output_payload(obj, event): ok=false for None.
-func upsSanitize(obj jsonObj) (jsonObj, bool) {
-	out := jsonObj{}
+func upsSanitize(obj pyx.JsonObj) (pyx.JsonObj, bool) {
+	out := pyx.JsonObj{}
 	for _, key := range []string{"continue", "stopReason", "suppressOutput", "systemMessage"} {
-		v, has := jsonObjGet(obj, key)
+		v, has := pyx.JsonObjGet(obj, key)
 		if !has {
 			continue
 		}
@@ -30,9 +32,9 @@ func upsSanitize(obj jsonObj) (jsonObj, bool) {
 			}
 		}
 	}
-	if hso, isObj := ptQGet(obj, "hookSpecificOutput", nil).(jsonObj); isObj {
-		clean := jsonObj{{"hookEventName", upsEvent}}
-		if ctx, isStr := ptQGet(hso, "additionalContext", nil).(string); isStr && stripSpace(ctx) != "" {
+	if hso, isObj := pyx.PtQGet(obj, "hookSpecificOutput", nil).(pyx.JsonObj); isObj {
+		clean := pyx.JsonObj{{K: "hookEventName", V: upsEvent}}
+		if ctx, isStr := pyx.PtQGet(hso, "additionalContext", nil).(string); isStr && pyx.StripSpace(ctx) != "" {
 			clean = jsonObjSet(clean, "additionalContext", ctx)
 		}
 		out = jsonObjSet(out, "hookSpecificOutput", clean)
@@ -42,41 +44,41 @@ func upsSanitize(obj jsonObj) (jsonObj, bool) {
 
 // upsCollapse is _collapse_hook_stdout(text, "UserPromptSubmit"): ok=false
 // for None (nothing to print).
-func upsCollapse(text string) (jsonObj, bool) {
-	text = stripSpace(text)
+func upsCollapse(text string) (pyx.JsonObj, bool) {
+	text = pyx.StripSpace(text)
 	if text == "" {
 		return nil, false
 	}
-	whole, err := jsonLoads(text)
-	if err == errPyJSONUnsure {
-		ptQFail("hook stdout JSON this port cannot judge")
+	whole, err := pyx.JsonLoads(text)
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("hook stdout JSON this port cannot judge")
 	}
 	if err == nil {
-		if obj, isObj := whole.(jsonObj); isObj {
+		if obj, isObj := whole.(pyx.JsonObj); isObj {
 			return upsSanitize(obj)
 		}
 	}
 
 	var plain, systemMessages, contexts []string
-	carried := jsonObj{}
+	carried := pyx.JsonObj{}
 	flush := func() {
-		if t := stripSpace(strings.Join(plain, "\n")); t != "" {
+		if t := pyx.StripSpace(strings.Join(plain, "\n")); t != "" {
 			contexts = append(contexts, t)
 		}
 		plain = nil
 	}
-	for _, line := range splitLines(text) {
-		stripped := stripSpace(line)
+	for _, line := range pyx.SplitLines(text) {
+		stripped := pyx.StripSpace(line)
 		if stripped == "" {
 			continue
 		}
-		var obj jsonObj
+		var obj pyx.JsonObj
 		if stripped[0] == '{' || stripped[0] == '[' {
-			v, err := jsonLoads(stripped)
-			if err == errPyJSONUnsure {
-				ptQFail("hook stdout JSON this port cannot judge")
+			v, err := pyx.JsonLoads(stripped)
+			if err == pyx.ErrPyJSONUnsure {
+				pyx.PtQFail("hook stdout JSON this port cannot judge")
 			}
-			if o, isObj := v.(jsonObj); err == nil && isObj {
+			if o, isObj := v.(pyx.JsonObj); err == nil && isObj {
 				obj = o
 			}
 		}
@@ -85,30 +87,30 @@ func upsCollapse(text string) (jsonObj, bool) {
 			continue
 		}
 		flush()
-		if msg, isStr := ptQGet(obj, "systemMessage", nil).(string); isStr && stripSpace(msg) != "" {
-			systemMessages = append(systemMessages, stripSpace(msg))
+		if msg, isStr := pyx.PtQGet(obj, "systemMessage", nil).(string); isStr && pyx.StripSpace(msg) != "" {
+			systemMessages = append(systemMessages, pyx.StripSpace(msg))
 		}
-		if hso, isObj := ptQGet(obj, "hookSpecificOutput", nil).(jsonObj); isObj {
-			if ctx, isStr := ptQGet(hso, "additionalContext", nil).(string); isStr && stripSpace(ctx) != "" {
-				contexts = append(contexts, stripSpace(ctx))
+		if hso, isObj := pyx.PtQGet(obj, "hookSpecificOutput", nil).(pyx.JsonObj); isObj {
+			if ctx, isStr := pyx.PtQGet(hso, "additionalContext", nil).(string); isStr && pyx.StripSpace(ctx) != "" {
+				contexts = append(contexts, pyx.StripSpace(ctx))
 			}
 		}
 		for _, key := range []string{"continue", "stopReason", "suppressOutput"} {
-			v, has := jsonObjGet(obj, key)
+			v, has := pyx.JsonObjGet(obj, key)
 			if !has {
 				continue
 			}
-			if _, done := jsonObjGet(carried, key); done {
+			if _, done := pyx.JsonObjGet(carried, key); done {
 				continue
 			}
 			switch key {
 			case "continue", "suppressOutput":
 				if b, isBool := v.(bool); isBool {
-					carried = append(carried, jsonKV{key, b})
+					carried = append(carried, pyx.JsonKV{K: key, V: b})
 				}
 			default:
 				if s, isStr := v.(string); isStr {
-					carried = append(carried, jsonKV{key, s})
+					carried = append(carried, pyx.JsonKV{K: key, V: s})
 				}
 			}
 		}
@@ -117,19 +119,19 @@ func upsCollapse(text string) (jsonObj, bool) {
 
 	payload := carried
 	if len(systemMessages) > 0 {
-		payload = append(payload, jsonKV{"systemMessage", strings.Join(systemMessages, "\n\n")})
+		payload = append(payload, pyx.JsonKV{K: "systemMessage", V: strings.Join(systemMessages, "\n\n")})
 	}
 	if len(contexts) > 0 {
-		payload = append(payload, jsonKV{"hookSpecificOutput", jsonObj{
-			{"hookEventName", upsEvent},
-			{"additionalContext", strings.Join(contexts, "\n\n")},
+		payload = append(payload, pyx.JsonKV{K: "hookSpecificOutput", V: pyx.JsonObj{
+			{K: "hookEventName", V: upsEvent},
+			{K: "additionalContext", V: strings.Join(contexts, "\n\n")},
 		}})
 	}
 	if len(payload) == 0 {
 		return nil, false
 	}
-	if _, has := jsonObjGet(payload, "continue"); !has {
-		payload = append(payload, jsonKV{"continue", true})
+	if _, has := pyx.JsonObjGet(payload, "continue"); !has {
+		payload = append(payload, pyx.JsonKV{K: "continue", V: true})
 	}
 	return payload, true
 }
@@ -139,17 +141,17 @@ func upsCollapse(text string) (jsonObj, bool) {
 func upsEnvelope(bufs []string) string {
 	var parts []string
 	for _, b := range bufs {
-		if b != "" && stripSpace(b) != "" {
+		if b != "" && pyx.StripSpace(b) != "" {
 			parts = append(parts, b)
 		}
 	}
 	combined := strings.Join(parts, "\n")
-	if stripSpace(combined) == "" {
+	if pyx.StripSpace(combined) == "" {
 		return ""
 	}
 	payload, ok := upsCollapse(combined)
 	if !ok {
 		return ""
 	}
-	return jsonDumps(payload, true, false) + "\n"
+	return pyx.JsonDumps(payload, true, false) + "\n"
 }

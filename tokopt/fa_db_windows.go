@@ -4,7 +4,7 @@ package main
 
 // fa_db_windows.go: fleet.db (fleet.py _FLEET_SCHEMA, _init_fleet_db,
 // _insert_run, _insert_waste, _update_daily_aggregates; shared.init_sqlite_db)
-// over the package's sqlite driver (sqlDB keeps CPython's legacy transaction
+// over the package's sqlite driver (platform.SqlDB keeps CPython's legacy transaction
 // behaviour). The CREATE statements are byte-for-byte fleet.py's, so
 // sqlite_master holds the same schema text whichever side created the file.
 //
@@ -13,6 +13,9 @@ package main
 import (
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // faSchema is _FLEET_SCHEMA.
@@ -87,7 +90,7 @@ const faDBTimeout = 5 * time.Second
 // does not exist; tables lists what is there (Python's init would create the
 // rest empty).
 type faRO struct {
-	db     *sqlDB
+	db     *platform.SqlDB
 	tables map[string]bool
 }
 
@@ -98,14 +101,14 @@ func (e *faEnv) faOpenRO() *faRO {
 	if !ssStructExists(e.dbPath) {
 		return ro
 	}
-	db, ok := sqlConnectRO(e.dbPath, faDBTimeout)
+	db, ok := platform.SqlConnectRO(e.dbPath, faDBTimeout)
 	if !ok {
-		ptQFail("fleet.db this port cannot open read-only")
+		pyx.PtQFail("fleet.db this port cannot open read-only")
 	}
-	rows, err := db.query("SELECT name FROM sqlite_master WHERE type = 'table'")
+	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type = 'table'")
 	if err != nil {
-		db.close()
-		ptQFail("fleet.db that is not a readable SQLite database")
+		db.Close()
+		pyx.PtQFail("fleet.db that is not a readable SQLite database")
 	}
 	for _, r := range rows {
 		if s, ok := r[0].(string); ok {
@@ -118,7 +121,7 @@ func (e *faEnv) faOpenRO() *faRO {
 
 func (ro *faRO) close() {
 	if ro != nil && ro.db != nil {
-		ro.db.close()
+		ro.db.Close()
 	}
 }
 
@@ -128,9 +131,9 @@ func (ro *faRO) query(table, sql string, args ...any) [][]any {
 	if ro.db == nil || !ro.tables[table] {
 		return nil
 	}
-	rows, err := ro.db.query(sql, args...)
+	rows, err := ro.db.Query(sql, args...)
 	if err != nil {
-		ptQFail("fleet.db planning query failed: " + err.Error())
+		pyx.PtQFail("fleet.db planning query failed: " + err.Error())
 	}
 	return rows
 }
@@ -145,37 +148,37 @@ func (ro *faRO) collected() faCollectedDB {
 
 // faInitDB is _init_fleet_db() (init_sqlite_db with WAL, busy_timeout, the
 // schema, schema_version, the token_source migration).
-func (e *faEnv) faInitDB() (*sqlDB, error) {
+func (e *faEnv) faInitDB() (*platform.SqlDB, error) {
 	if err := os.MkdirAll(e.dbDir, 0o777); err != nil {
 		return nil, err
 	}
-	db, err := sqlConnect(e.dbPath, faDBTimeout, false)
+	db, err := platform.SqlConnect(e.dbPath, faDBTimeout, false)
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) (*sqlDB, error) {
-		db.close()
+	fail := func(err error) (*platform.SqlDB, error) {
+		db.Close()
 		return nil, err
 	}
-	if _, err := db.exec("PRAGMA busy_timeout=5000"); err != nil {
+	if _, err := db.Exec("PRAGMA busy_timeout=5000"); err != nil {
 		return fail(err)
 	}
-	if err := db.script(faSchema); err != nil {
+	if err := db.Script(faSchema); err != nil {
 		return fail(err)
 	}
-	row, err := db.queryRow("SELECT value FROM fleet_meta WHERE key = 'schema_version'")
+	row, err := db.QueryRow("SELECT value FROM fleet_meta WHERE key = 'schema_version'")
 	if err != nil {
 		return fail(err)
 	}
 	if row == nil {
-		if _, err := db.exec("INSERT INTO fleet_meta (key, value) VALUES (?, ?)", "schema_version", faSchemaVersion); err != nil {
+		if _, err := db.Exec("INSERT INTO fleet_meta (key, value) VALUES (?, ?)", "schema_version", faSchemaVersion); err != nil {
 			return fail(err)
 		}
-		if err := db.commit(); err != nil {
+		if err := db.Commit(); err != nil {
 			return fail(err)
 		}
 	}
-	cols, err := db.query("PRAGMA table_info(fleet_runs)")
+	cols, err := db.Query("PRAGMA table_info(fleet_runs)")
 	if err != nil {
 		return fail(err)
 	}
@@ -186,10 +189,10 @@ func (e *faEnv) faInitDB() (*sqlDB, error) {
 		}
 	}
 	if !has {
-		if _, err := db.exec("ALTER TABLE fleet_runs ADD COLUMN token_source TEXT"); err != nil {
+		if _, err := db.Exec("ALTER TABLE fleet_runs ADD COLUMN token_source TEXT"); err != nil {
 			return fail(err)
 		}
-		if err := db.commit(); err != nil {
+		if err := db.Commit(); err != nil {
 			return fail(err)
 		}
 	}
@@ -197,15 +200,15 @@ func (e *faEnv) faInitDB() (*sqlDB, error) {
 }
 
 // faIsCollected is _is_run_collected on the write connection.
-func faIsCollected(db *sqlDB, system, source, sid string) (bool, error) {
-	row, err := db.queryRow("SELECT 1 FROM fleet_runs WHERE system = ? AND source_path = ? AND session_id = ?",
+func faIsCollected(db *platform.SqlDB, system, source, sid string) (bool, error) {
+	row, err := db.QueryRow("SELECT 1 FROM fleet_runs WHERE system = ? AND source_path = ? AND session_id = ?",
 		system, source, sid)
 	return row != nil, err
 }
 
 // faInsertRun is _insert_run(conn, run).
-func faInsertRun(db *sqlDB, r *faRun) error {
-	_, err := db.exec(`INSERT OR IGNORE INTO fleet_runs
+func faInsertRun(db *platform.SqlDB, r *faRun) error {
+	_, err := db.Exec(`INSERT OR IGNORE INTO fleet_runs
         (source_path, system, session_id, date, agent_name, project,
          duration_seconds, input_tokens, output_tokens, cache_read_tokens,
          cache_write_tokens, cost_usd, model, context_window_size,
@@ -214,35 +217,35 @@ func faInsertRun(db *sqlDB, r *faRun) error {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		r.sourcePath, r.system, r.sessionID, r.date, r.agentName, r.project,
 		r.duration, r.tokens.in, r.tokens.out, r.tokens.cr,
-		r.tokens.cw, r.cost.value(), r.model, r.ctxWin,
+		r.tokens.cw, r.cost.Value(), r.model, r.ctxWin,
 		r.runType, r.outcome, r.msgCount, nil, nil, faUTCISO(time.Now()),
 		nil) // token_source "" -> None
 	return err
 }
 
 // faInsertWaste is _insert_waste(conn, finding).
-func faInsertWaste(db *sqlDB, f *faFinding) error {
+func faInsertWaste(db *platform.SqlDB, f *faFinding) error {
 	var evidence any
 	if len(f.evidence) > 0 {
-		evidence = jsonDumps(f.evidence, true, false)
+		evidence = pyx.JsonDumps(f.evidence, true, false)
 	}
-	_, err := db.exec(`INSERT INTO fleet_waste
+	_, err := db.Exec(`INSERT INTO fleet_waste
         (system, agent_name, waste_type, tier, severity, confidence,
          description, monthly_waste_usd, monthly_waste_tokens,
          recommendation, fix_snippet, evidence_json, detected_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		f.system, f.agentName, f.wasteType, f.tier, f.severity, f.confidence,
-		f.description, f.usd.value(), f.tokens,
+		f.description, f.usd.Value(), f.tokens,
 		f.recommendation, f.fix, evidence, faUTCISO(time.Now()))
 	return err
 }
 
 // faUpdateDaily is _update_daily_aggregates(conn).
-func faUpdateDaily(db *sqlDB) error {
-	if _, err := db.exec("DELETE FROM fleet_daily"); err != nil {
+func faUpdateDaily(db *platform.SqlDB) error {
+	if _, err := db.Exec("DELETE FROM fleet_daily"); err != nil {
 		return err
 	}
-	if _, err := db.exec(`
+	if _, err := db.Exec(`
         INSERT INTO fleet_daily (date, system, run_count, total_input, total_output, total_cost, empty_heartbeat_count)
         SELECT
             date, system,
@@ -256,7 +259,7 @@ func faUpdateDaily(db *sqlDB) error {
     `); err != nil {
 		return err
 	}
-	return db.commit()
+	return db.Commit()
 }
 
 // faInitOnly is _init_fleet_db() followed by conn.close() for the commands
@@ -266,6 +269,6 @@ func (e *faEnv) faInitOnly() error {
 	if err != nil {
 		return err
 	}
-	db.close()
+	db.Close()
 	return nil
 }

@@ -12,57 +12,60 @@ import (
 	"bytes"
 	"encoding/json"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const ptQTelemetryLine = 16 * 1024 * 1024
 
 // statusTelemetry is status_telemetry(path, previous); ok=false hands off.
-func statusTelemetry(e *ptQEnv, path string, previous any) (jsonObj, bool) {
-	res, err := skipValue(func() jsonObj { return statusTelemetryRaw(e, path, previous) })
+func statusTelemetry(e *platform.Env, path string, previous any) (pyx.JsonObj, bool) {
+	res, err := platform.SkipValue(func() pyx.JsonObj { return statusTelemetryRaw(e, path, previous) })
 	return res, err == nil
 }
 
-func statusTelemetryRaw(e *ptQEnv, path string, previous any) jsonObj {
-	state := jsonObj{{"offset", int64(0)}, {"total_input", int64(0)}, {"cache_read", int64(0)},
-		{"started", nil}, {"_pending", jsonObj{}}, {"_completed", []any{}}}
+func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.JsonObj {
+	state := pyx.JsonObj{{K: "offset", V: int64(0)}, {K: "total_input", V: int64(0)}, {K: "cache_read", V: int64(0)},
+		{K: "started", V: nil}, {K: "_pending", V: pyx.JsonObj{}}, {K: "_completed", V: []any{}}}
 	t, ok := ptQReadTranscript(path)
 	if !ok {
-		state = append(state, jsonKV{"agents", []any{}}, jsonKV{"read_from", int64(0)})
+		state = append(state, pyx.JsonKV{K: "agents", V: []any{}}, pyx.JsonKV{K: "read_from", V: int64(0)})
 		return state
 	}
-	if prev, isDict := previous.(jsonObj); isDict {
+	if prev, isDict := previous.(pyx.JsonObj); isDict {
 		if valid := t.telemetryPreviousValid(prev); valid {
-			pending, ok1 := ptQMust(prev, "_pending").(jsonObj)
+			pending, ok1 := ptQMust(prev, "_pending").(pyx.JsonObj)
 			completed, ok2 := ptQMust(prev, "_completed").([]any)
 			if !ok1 || !ok2 {
-				ptQFail("previous telemetry of an unexpected shape")
+				pyx.PtQFail("previous telemetry of an unexpected shape")
 			}
-			state = append(jsonObj(nil), prev...)
-			state = jsonObjSet(state, "_pending", append(jsonObj(nil), pending...))
+			state = append(pyx.JsonObj(nil), prev...)
+			state = jsonObjSet(state, "_pending", append(pyx.JsonObj(nil), pending...))
 			state = jsonObjSet(state, "_completed", append([]any(nil), completed...))
 		}
 	}
 	offset := ptQInt64(ptQMust(state, "offset"))
 	state = jsonObjSet(state, "read_from", offset)
 	if offset < 0 || offset > int64(len(t.data)) {
-		ptQFail("telemetry offset outside the file")
+		pyx.PtQFail("telemetry offset outside the file")
 	}
 
-	pending := ptQMust(state, "_pending").(jsonObj)
+	pending := ptQMust(state, "_pending").(pyx.JsonObj)
 	var completed []string
 	seen := map[string]bool{}
 	for _, c := range ptQMust(state, "_completed").([]any) {
 		s, ok := c.(string)
 		if !ok {
-			ptQFail("non-str completed id")
+			pyx.PtQFail("non-str completed id")
 		}
 		if !seen[s] {
 			seen[s] = true
 			completed = append(completed, s)
 		}
 	}
-	totalInput := ptQMustNum(ptQMust(state, "total_input"))
-	cacheRead := ptQMustNum(ptQMust(state, "cache_read"))
+	totalInput := pyx.PtQMustNum(ptQMust(state, "total_input"))
+	cacheRead := pyx.PtQMustNum(ptQMust(state, "cache_read"))
 	started := ptQMust(state, "started")
 
 	data := t.data
@@ -83,12 +86,12 @@ func statusTelemetryRaw(e *ptQEnv, path string, previous any) jsonObj {
 		if !isJSON {
 			continue // not JSON, or a line this port cannot judge
 		}
-		row, isDict := v.(jsonObj)
+		row, isDict := v.(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
-		timestamp := ptQGet(row, "timestamp", nil)
-		if ptQTruthy(timestamp) && started == nil {
+		timestamp := pyx.PtQGet(row, "timestamp", nil)
+		if pyx.PtQTruthy(timestamp) && started == nil {
 			s, isStr := timestamp.(string)
 			if !isStr {
 				continue // AttributeError on .replace: the row is skipped
@@ -96,72 +99,72 @@ func statusTelemetryRaw(e *ptQEnv, path string, previous any) jsonObj {
 			ep, st := isoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
 			switch st {
 			case ptQISOOK:
-				started = pyTruncInt(ep)
+				started = pyx.TruncInt(ep)
 			case ptQISOUnsure:
 				if strings.ContainsAny(s, "0123456789") {
-					ptQFail("telemetry timestamp shape")
+					pyx.PtQFail("telemetry timestamp shape")
 				}
 			}
 		}
-		message, _ := ptQGet(row, "message", nil).(jsonObj)
+		message, _ := pyx.PtQGet(row, "message", nil).(pyx.JsonObj)
 		if message == nil {
-			message = jsonObj{}
+			message = pyx.JsonObj{}
 		}
-		rowType := ptQGet(row, "type", nil)
+		rowType := pyx.PtQGet(row, "type", nil)
 		if rowType == "assistant" {
-			if usage, ok := ptQGet(message, "usage", nil).(jsonObj); ok {
-				n := func(key string) pyNum {
-					val := ptQGet(usage, key, int64(0))
-					num, isNum := ptQNumOf(val)
+			if usage, ok := pyx.PtQGet(message, "usage", nil).(pyx.JsonObj); ok {
+				n := func(key string) pyx.Num {
+					val := pyx.PtQGet(usage, key, int64(0))
+					num, isNum := pyx.PtQNumOf(val)
 					if !isNum {
-						return pyI(0)
+						return pyx.I(0)
 					}
-					if num.isF && !(num.f >= 0) {
-						return pyI(0)
+					if num.IsF && !(num.F >= 0) {
+						return pyx.I(0)
 					}
-					if !num.isF && num.i < 0 {
-						return pyI(0)
+					if !num.IsF && num.I < 0 {
+						return pyx.I(0)
 					}
 					return num
 				}
-				totalInput = pyAddN(totalInput, pyAddN(pyAddN(n("input_tokens"), n("cache_read_input_tokens")), n("cache_creation_input_tokens")))
-				cacheRead = pyAddN(cacheRead, n("cache_read_input_tokens"))
+				totalInput = pyx.AddN(totalInput, pyx.AddN(pyx.AddN(n("input_tokens"), n("cache_read_input_tokens")), n("cache_creation_input_tokens")))
+				cacheRead = pyx.AddN(cacheRead, n("cache_read_input_tokens"))
 			}
 		}
-		content, _ := ptQGet(message, "content", []any{}).([]any)
+		content, _ := pyx.PtQGet(message, "content", []any{}).([]any)
 	blocks:
 		for _, bv := range content {
-			block, ok := bv.(jsonObj)
+			block, ok := bv.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
-			btype := ptQGet(block, "type", nil)
-			name := ptQGet(block, "name", nil)
+			btype := pyx.PtQGet(block, "type", nil)
+			name := pyx.PtQGet(block, "name", nil)
 			if rowType == "assistant" && btype == "tool_use" && (name == "Task" || name == "Agent") {
-				inp, _ := ptQGet(block, "input", nil).(jsonObj)
+				inp, _ := pyx.PtQGet(block, "input", nil).(pyx.JsonObj)
 				if inp == nil {
-					inp = jsonObj{}
+					inp = pyx.JsonObj{}
 				}
-				id, isStr := ptQGet(block, "id", "").(string)
+				id, isStr := pyx.PtQGet(block, "id", "").(string)
 				if !isStr {
-					ptQFail("non-str agent id")
+					pyx.PtQFail("non-str agent id")
 				}
-				desc := ptQGet(inp, "description", nil)
-				if !ptQTruthy(desc) {
-					desc = ptQGet(inp, "prompt", nil)
+				desc := pyx.PtQGet(inp, "description", nil)
+				if !pyx.PtQTruthy(desc) {
+					desc = pyx.PtQGet(inp, "prompt", nil)
 				}
-				if !ptQTruthy(desc) {
+				if !pyx.PtQTruthy(desc) {
 					desc = ""
 				}
-				pending = jsonObjSet(pending, id, jsonObj{{"model", ptQGet(inp, "model", "")},
-					{"description", runeHead(ptQPyStr(desc), 20)}, {"start_time", timestamp}, {"status", "running"}})
+				pending = jsonObjSet(pending, id, pyx.JsonObj{{K: "model", V: pyx.PtQGet(inp, "model", "")},
+					{K: "description", V: pyx.RuneHead(ptQPyStr(desc), 20)}, {K: "start_time", V: timestamp}, {K: "status", V: "running"}})
 			}
 			if btype == "tool_result" {
-				switch id := ptQGet(block, "tool_use_id", nil).(type) {
-				case []any, jsonObj:
+				switch id := pyx.PtQGet(block, "tool_use_id", nil).(type) {
+				case []any, pyx.JsonObj:
 					break blocks // TypeError (unhashable): the rest of the row is skipped
 				case string:
-					if _, ok := jsonObjGet(pending, id); ok && !seen[id] {
+					if _, ok := pyx.JsonObjGet(pending, id); ok && !seen[id] {
 						seen[id] = true
 						completed = append(completed, id)
 					}
@@ -176,8 +179,8 @@ func statusTelemetryRaw(e *ptQEnv, path string, previous any) jsonObj {
 	}
 	var agents []any
 	for _, kv := range pending {
-		if !seen[kv.k] {
-			agents = append(agents, kv.v)
+		if !seen[kv.K] {
+			agents = append(agents, kv.V)
 		}
 	}
 	if len(agents) > 5 {
@@ -186,8 +189,8 @@ func statusTelemetryRaw(e *ptQEnv, path string, previous any) jsonObj {
 	if agents == nil {
 		agents = []any{}
 	}
-	state = jsonObjSet(state, "total_input", totalInput.value())
-	state = jsonObjSet(state, "cache_read", cacheRead.value())
+	state = jsonObjSet(state, "total_input", totalInput.Value())
+	state = jsonObjSet(state, "cache_read", cacheRead.Value())
 	state = jsonObjSet(state, "started", started)
 	state = jsonObjSet(state, "_pending", pending)
 	state = jsonObjSet(state, "_completed", compl)
@@ -200,49 +203,49 @@ func statusTelemetryRaw(e *ptQEnv, path string, previous any) jsonObj {
 
 // telemetryPreviousValid is status_telemetry's check of `previous` (a
 // KeyError/TypeError/ValueError means "not valid").
-func (t *ptQTranscript) telemetryPreviousValid(prev jsonObj) bool {
-	offV, ok := jsonObjGet(prev, "offset")
+func (t *ptQTranscript) telemetryPreviousValid(prev pyx.JsonObj) bool {
+	offV, ok := pyx.JsonObjGet(prev, "offset")
 	if !ok {
 		return false
 	}
 	var offset int64
 	switch x := offV.(type) {
-	case nil, []any, jsonObj:
+	case nil, []any, pyx.JsonObj:
 		return false // TypeError
 	case json.Number:
-		if !pyNumberIsInt(x) {
-			ptQFail("int() of a float offset")
+		if !pyx.NumberIsInt(x) {
+			pyx.PtQFail("int() of a float offset")
 		}
 		offset = ptQInt64(x)
 	default:
-		ptQFail("int() of an unusual offset")
+		pyx.PtQFail("int() of an unusual offset")
 	}
 	if offset < 0 || offset > t.size {
 		return false
 	}
-	devV, ok := jsonObjGet(prev, "device")
+	devV, ok := pyx.JsonObjGet(prev, "device")
 	if !ok {
 		return false
 	}
 	dev, isInt := ptQBigOf(devV)
 	if !isInt || dev.Cmp(t.dev) != 0 {
 		if _, isFloat := devV.(json.Number); isFloat && !isInt {
-			ptQFail("float device")
+			pyx.PtQFail("float device")
 		}
 		return false
 	}
-	inoV, ok := jsonObjGet(prev, "inode")
+	inoV, ok := pyx.JsonObjGet(prev, "inode")
 	if !ok {
 		return false
 	}
 	ino, isInt := ptQBigOf(inoV)
 	if !isInt || ino.Cmp(t.ino) != 0 {
 		if _, isFloat := inoV.(json.Number); isFloat && !isInt {
-			ptQFail("float inode")
+			pyx.PtQFail("float inode")
 		}
 		return false
 	}
-	a, ok := jsonObjGet(prev, "anchor")
+	a, ok := pyx.JsonObjGet(prev, "anchor")
 	if !ok {
 		return false
 	}

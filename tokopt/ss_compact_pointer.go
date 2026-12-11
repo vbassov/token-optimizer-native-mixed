@@ -25,6 +25,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // The env-tunable relevance knobs at their defaults (variables: pull-checkpoint
@@ -56,9 +59,9 @@ var ssScaffoldWords = upsSet("retainer", "deliverables", "deliverable", "clients
 	"utils", "util", "dist", "temp", "tmp", "cache")
 
 var (
-	ssSidecarTagRe       = lazyRe(`<[A-Za-z/][^<>]*>`)
+	ssSidecarTagRe       = pyx.LazyRe(`<[A-Za-z/][^<>]*>`)
 	ssSidecarSentinels   = []string{"task-notification", "system:", "scheduled task", "[token optimizer]"}
-	ssPointerFilenameRe  = lazyPy(`^([0-9a-fA-F-]{8,36})-\d{8}-\d{6}-`, 0)
+	ssPointerFilenameRe  = pyx.LazyPy(`^([0-9a-fA-F-]{8,36})-\d{8}-\d{6}-`, 0)
 	ssOpeningGenericBase = []string{"Users", "home", ".claude", "projects", "src", "tests", "test", "scripts",
 		"memory", "assets", "skills", "commands", "docs", "node_modules", "dist", "lib"}
 )
@@ -90,13 +93,13 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 	}
 	sidSafe := ""
 	if sid != "" {
-		sidSafe = ptSanitizeSessionID(sid)
+		sidSafe = pyx.PtSanitizeSessionID(sid)
 	}
-	if e.cwd == "" {
-		ptQFail("current directory unknown (Path.cwd() raises)")
+	if e.Cwd == "" {
+		pyx.PtQFail("current directory unknown (Path.cwd() raises)")
 	}
-	cur := e.cwd
-	now := localNaive(e, e.now)
+	cur := e.Cwd
+	now := localNaive(e, e.Now)
 	var cands []ptQCheckpoint
 	for _, cp := range cps {
 		if sidSafe != "" && sidSafe == ptQCheckpointSession(cp.filename) {
@@ -111,9 +114,9 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 		ssClearFlag(e, sidSafe)
 		return ""
 	}
-	home, ok := userHome()
+	home, ok := platform.UserHome()
 	if !ok {
-		ptQFail("home dir this port cannot resolve")
+		pyx.PtQFail("home dir this port cannot resolve")
 	}
 	chosen := -1
 	if cur != home {
@@ -164,9 +167,9 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 			about = " (prior work on " + desc + ")"
 		}
 		short := ""
-		if m := reMatch(ssPointerFilenameRe(), cp.filename); m != nil {
-			g, _ := ptQGroup(m, 1)
-			short = runeHead(g, 8)
+		if m := pyx.ReMatch(ssPointerFilenameRe(), cp.filename); m != nil {
+			g, _ := pyx.PtQGroup(m, 1)
+			short = pyx.RuneHead(g, 8)
 		}
 		switch {
 		case short != "" && (sidSafe == "" || !strings.HasPrefix(sidSafe, short)):
@@ -192,8 +195,8 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 
 // ssPathOf is `mf.get("path") if isinstance(mf, dict) else mf`.
 func ssPathOf(item any) any {
-	if o, isObj := item.(jsonObj); isObj {
-		return ptQGet(o, "path", nil)
+	if o, isObj := item.(pyx.JsonObj); isObj {
+		return pyx.PtQGet(o, "path", nil)
 	}
 	return item
 }
@@ -202,10 +205,10 @@ func ssPathOf(item any) any {
 // only str entries can start with "<cwd>\" (str() of a number, bool or
 // container cannot), so the others are left out. A field Python cannot
 // iterate raises inside the try: [].
-func ssWorkPaths(e *ptQEnv, path string) []string {
+func ssWorkPaths(e *platform.Env, path string) []string {
 	sc := readCheckpointSidecarSlim(e, path)
-	mods, ok1 := ssIter(ptQGet(sc, "modified_files", nil))
-	reads, ok2 := ssIter(ptQGet(sc, "recent_reads", nil))
+	mods, ok1 := ssIter(pyx.PtQGet(sc, "modified_files", nil))
+	reads, ok2 := ssIter(pyx.PtQGet(sc, "recent_reads", nil))
 	if !ok1 || !ok2 {
 		return nil
 	}
@@ -226,41 +229,41 @@ func ssWorkPaths(e *ptQEnv, path string) []string {
 // ssDescriptor is _checkpoint_descriptor(path): the shapes where Python's
 // try/except returns "" are answered here, unusual path lists hand off, the
 // rest is upsDescriptor.
-func ssDescriptor(e *ptQEnv, path string) string {
+func ssDescriptor(e *platform.Env, path string) string {
 	sc := readCheckpointSidecarSlim(e, path)
-	if g := ptQGet(sc, "git", nil); ptQTruthy(g) {
-		gObj, isObj := g.(jsonObj)
+	if g := pyx.PtQGet(sc, "git", nil); pyx.PtQTruthy(g) {
+		gObj, isObj := g.(pyx.JsonObj)
 		if !isObj {
 			return "" // (sc.get("git") or {}).get: AttributeError
 		}
-		if b := ptQGet(gObj, "branch", nil); ptQTruthy(b) {
+		if b := pyx.PtQGet(gObj, "branch", nil); pyx.PtQTruthy(b) {
 			if _, isStr := b.(string); !isStr {
 				return "" // .strip() of a non-str
 			}
 		}
 	}
-	if t := ptQGet(sc, "topic", nil); ptQTruthy(t) {
+	if t := pyx.PtQGet(sc, "topic", nil); pyx.PtQTruthy(t) {
 		if _, isStr := t.(string); !isStr {
 			return ""
 		}
 	}
 	for _, key := range []string{"modified_files", "recent_reads"} {
-		v := ptQGet(sc, key, nil)
-		if !ptQTruthy(v) {
+		v := pyx.PtQGet(sc, key, nil)
+		if !pyx.PtQTruthy(v) {
 			continue
 		}
 		list, isList := v.([]any)
 		if !isList {
-			ptQFail("descriptor work paths that are not a list")
+			pyx.PtQFail("descriptor work paths that are not a list")
 		}
 		for _, item := range list {
 			p := item
 			if key == "modified_files" {
 				p = ssPathOf(item)
 			}
-			if ptQTruthy(p) {
+			if pyx.PtQTruthy(p) {
 				if _, isStr := p.(string); !isStr {
-					ptQFail("descriptor work path that is not a str")
+					pyx.PtQFail("descriptor work path that is not a str")
 				}
 			}
 		}
@@ -276,9 +279,9 @@ func ssOpeningContext(cwd string) string {
 	if name == "" {
 		return ""
 	}
-	home, ok := userHome()
+	home, ok := platform.UserHome()
 	if !ok {
-		ptQFail("home dir this port cannot resolve")
+		pyx.PtQFail("home dir this port cannot resolve")
 	}
 	generic := upsSet(ssOpeningGenericBase...)
 	generic[ptQPathName(home)] = true
@@ -294,14 +297,14 @@ func ssOpeningContext(cwd string) string {
 // ssScorer is checkpoint_relevance_score over one candidate pool, with the
 // per-path doc tokens computed once (Python recomputes them; same result).
 type ssScorer struct {
-	e    *ptQEnv
+	e    *platform.Env
 	pool []ptQCheckpoint
 	docs map[string]map[string]bool
 }
 
 // ssPathSep is one character of _PATH_WORD_SPLIT_RE ([\\/\-_.:\s]).
 func ssPathSep(r rune) bool {
-	return strings.ContainsRune(`\/-_.:`, r) || isPySpace(r)
+	return strings.ContainsRune(`\/-_.:`, r) || pyx.IsPySpace(r)
 }
 
 // ssIsDigit is str.isdigit() for the words the scorer tests.
@@ -319,7 +322,7 @@ func ssIsDigit(w string) bool {
 		}
 		allASCIIDigits = false
 		if unicode.IsNumber(r) {
-			ptQFail("str.isdigit() of a non-ASCII number character")
+			pyx.PtQFail("str.isdigit() of a non-ASCII number character")
 		}
 	}
 	return allASCIIDigits
@@ -356,11 +359,11 @@ func (s *ssScorer) doc(path string) map[string]bool {
 	return d
 }
 
-func ssDocTokens(e *ptQEnv, path string) map[string]bool {
+func ssDocTokens(e *platform.Env, path string) map[string]bool {
 	sc := readCheckpointSidecarSlim(e, path)
-	parts := []string{ssSanitizeSidecar(ptQGet(sc, "active_task", nil)), ssSanitizeSidecar(ptQGet(sc, "topic", nil)),
-		ssSanitizeSidecar(ptQGet(sc, "active_plan", nil))}
-	decs, ok := ssIter(ptQGet(sc, "decisions", nil))
+	parts := []string{ssSanitizeSidecar(pyx.PtQGet(sc, "active_task", nil)), ssSanitizeSidecar(pyx.PtQGet(sc, "topic", nil)),
+		ssSanitizeSidecar(pyx.PtQGet(sc, "active_plan", nil))}
+	decs, ok := ssIter(pyx.PtQGet(sc, "decisions", nil))
 	if !ok {
 		return map[string]bool{}
 	}
@@ -375,26 +378,26 @@ func ssDocTokens(e *ptQEnv, path string) map[string]bool {
 	}
 	doc := strings.Join(kept, "\n")
 	tokens := map[string]bool{}
-	if stripSpace(doc) != "" {
+	if pyx.StripSpace(doc) != "" {
 		tokens = upsTopicTokens(doc, nil)
 	}
-	mods, ok := ssIter(ptQGet(sc, "modified_files", nil))
+	mods, ok := ssIter(pyx.PtQGet(sc, "modified_files", nil))
 	if !ok {
 		return map[string]bool{}
 	}
 	for _, mf := range mods {
-		if p := ssPathOf(mf); ptQTruthy(p) {
+		if p := ssPathOf(mf); pyx.PtQTruthy(p) {
 			for _, w := range ssPathWords(p) {
 				tokens[w] = true
 			}
 		}
 	}
-	reads, ok := ssIter(ptQGet(sc, "recent_reads", nil))
+	reads, ok := ssIter(pyx.PtQGet(sc, "recent_reads", nil))
 	if !ok {
 		return map[string]bool{}
 	}
 	for _, r := range reads {
-		if ptQTruthy(r) {
+		if pyx.PtQTruthy(r) {
 			for _, w := range ssPathWords(r) {
 				tokens[w] = true
 			}
@@ -404,7 +407,7 @@ func ssDocTokens(e *ptQEnv, path string) map[string]bool {
 }
 
 // ssPathTF is _checkpoint_path_tf(path) ({} when Python's loop raises).
-func ssPathTF(e *ptQEnv, path string) map[string]int {
+func ssPathTF(e *platform.Env, path string) map[string]int {
 	sc := readCheckpointSidecarSlim(e, path)
 	tf := map[string]int{}
 	count := func(p any) {
@@ -416,21 +419,21 @@ func ssPathTF(e *ptQEnv, path string) map[string]int {
 			}
 		}
 	}
-	mods, ok := ssIter(ptQGet(sc, "modified_files", nil))
+	mods, ok := ssIter(pyx.PtQGet(sc, "modified_files", nil))
 	if !ok {
 		return map[string]int{}
 	}
 	for _, mf := range mods {
-		if p := ssPathOf(mf); ptQTruthy(p) {
+		if p := ssPathOf(mf); pyx.PtQTruthy(p) {
 			count(p)
 		}
 	}
-	reads, ok := ssIter(ptQGet(sc, "recent_reads", nil))
+	reads, ok := ssIter(pyx.PtQGet(sc, "recent_reads", nil))
 	if !ok {
 		return map[string]int{}
 	}
 	for _, r := range reads {
-		if ptQTruthy(r) {
+		if pyx.PtQTruthy(r) {
 			count(r)
 		}
 	}
@@ -442,15 +445,15 @@ func ssResumeIntent(text string) bool {
 	intent, pt, _ := upsResumeRegexps()
 	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
 	// two-way case pairs.
-	if hookTextUnsure(text) {
-		ptQFail("opening text that is not UTF-8")
+	if pyx.HookTextUnsure(text) {
+		pyx.PtQFail("opening text that is not UTF-8")
 	}
 	for _, cue := range []string{"继续", "이어서", "계속", "続ける"} {
 		if strings.Contains(text, cue) {
 			return true
 		}
 	}
-	return reSearch(intent, text) != nil || reSearch(pt, text) != nil
+	return pyx.ReSearch(intent, text) != nil || pyx.ReSearch(pt, text) != nil
 }
 
 // ssPySum is sum() of floats as CPython 3.12+ computes it (Neumaier
@@ -560,7 +563,7 @@ func (s *ssScorer) score(text string, cp ptQCheckpoint, cwd string) float64 {
 		if ssResumeIntent(text) {
 			score += ssRelevanceResumeBonus * (ssRelevanceBonusFloor + (1.0-ssRelevanceBonusFloor)*precision)
 		}
-		ageMin := (ptQEpoch(s.e.now) - ptQEpoch(st.ModTime())) / 60
+		ageMin := (ptQEpoch(s.e.Now) - ptQEpoch(st.ModTime())) / 60
 		if 0 <= ageMin && ageMin < ssRelevanceRecencyMin {
 			score += ssRelevanceRecency
 		}
@@ -574,7 +577,7 @@ func (s *ssScorer) score(text string, cp ptQCheckpoint, cwd string) float64 {
 // ---- the resumable flag ------------------------------------------------------------------------
 
 // ssFlagPath is _resumable_flag_path(sid) ("" for None).
-func ssFlagPath(e *ptQEnv, sid string) string {
+func ssFlagPath(e *platform.Env, sid string) string {
 	if sid == "" {
 		return ""
 	}
@@ -582,25 +585,25 @@ func ssFlagPath(e *ptQEnv, sid string) string {
 	if safe == "" {
 		return ""
 	}
-	return filepath.Join(e.cacheDir, "resumable-"+safe+".json")
+	return filepath.Join(e.CacheDir, "resumable-"+safe+".json")
 }
 
 // ssWriteFlag is _write_resumable_flag(sid, path, relevant) (best effort).
-func ssWriteFlag(e *ptQEnv, sid, cpPath string, relevant bool) {
+func ssWriteFlag(e *platform.Env, sid, cpPath string, relevant bool) {
 	p := ssFlagPath(e, sid)
 	if p == "" {
 		return
 	}
-	if err := mkdirLeafMode(e.cacheDir, 0o777); err != nil {
+	if err := mkdirLeafMode(e.CacheDir, 0o777); err != nil {
 		return
 	}
-	payload := jsonDumps(jsonObj{{"checkpoint", cpPath}, {"ts", int64(ptQEpoch(time.Now()) * 1000)}, {"relevant", relevant}}, true, false)
-	_ = writeStringAtomic(p, payload, 0o666)
+	payload := pyx.JsonDumps(pyx.JsonObj{{K: "checkpoint", V: cpPath}, {K: "ts", V: int64(ptQEpoch(time.Now()) * 1000)}, {K: "relevant", V: relevant}}, true, false)
+	_ = platform.WriteStringAtomic(p, payload, 0o666)
 }
 
 // ssClearFlag is _clear_resumable_flag(sid): unlink(missing_ok=True), errors
 // ignored (a directory is never removed: unlink refuses it).
-func ssClearFlag(e *ptQEnv, sid string) {
+func ssClearFlag(e *platform.Env, sid string) {
 	p := ssFlagPath(e, sid)
 	if p == "" {
 		return

@@ -11,6 +11,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -43,24 +46,24 @@ func avCoach(x *avCtx, args []string) int {
 }
 
 // avCoachData is generate_coach_data(focus, include_deterministic=True).
-func avCoachData(x *avCtx, focus any) jsonObj {
+func avCoachData(x *avCtx, focus any) pyx.JsonObj {
 	comps := x.components()
 	window, _ := detectContextWindow(x.c.env)
-	var base jsonObj
+	var base pyx.JsonObj
 	func() {
 		defer dbGuard(dbCoachGuard)
 		base = dbCoachGenerate(x.db, comps, ssStructTotals(comps), window, dbCoachRecollectTrends(x.db))
 	}()
-	extra := []jsonKV{{"deterministic_candidates",
-		avDetcData(x, 30, avDetcCoachBudgetS, avDetcCoachMaxSessions, true, nil)}}
+	extra := []pyx.JsonKV{{K: "deterministic_candidates",
+		V: avDetcData(x, 30, avDetcCoachBudgetS, avDetcCoachMaxSessions, true, nil)}}
 	if advice := avCoachCompactAdvice(x); len(advice) > 0 {
-		extra = append(extra, jsonKV{"compact_advice", advice})
+		extra = append(extra, pyx.JsonKV{K: "compact_advice", V: advice})
 	}
-	out := jsonObj{}
+	out := pyx.JsonObj{}
 	for _, kv := range base {
-		switch kv.k {
+		switch kv.K {
 		case "focus_area":
-			kv.v = focus
+			kv.V = focus
 		case "usage_recommendations": // Python adds it after the two above
 			out, extra = append(out, extra...), nil
 		}
@@ -70,17 +73,17 @@ func avCoachData(x *avCtx, focus any) jsonObj {
 }
 
 // avCoachCompactAdvice is _coach_compact_advice_block(days=30).
-func avCoachCompactAdvice(x *avCtx) jsonObj {
+func avCoachCompactAdvice(x *avCtx) pyx.JsonObj {
 	path := filepath.Join(x.c.snap, "compact_advice_cache.json")
-	if f := ptQReadJSON(path, false); f.state == jsonFileOK {
-		cached, _ := f.v.(jsonObj)
-		ts, status := pyFloatAny(ptQGet(cached, "_cached_ts", int64(0)))
-		if cached != nil && ssPyEq(ptQGet(cached, "days", nil), int64(avAdviceCoachDays)) &&
-			ssPyEq(ptQGet(cached, "_schema", nil), int64(2)) && status == pyFloatOK &&
+	if f := platform.PtQReadJSON(path, false); f.State == platform.JsonFileOK {
+		cached, _ := f.V.(pyx.JsonObj)
+		ts, status := pyx.FloatAny(pyx.PtQGet(cached, "_cached_ts", int64(0)))
+		if cached != nil && ssPyEq(pyx.PtQGet(cached, "days", nil), int64(avAdviceCoachDays)) &&
+			ssPyEq(pyx.PtQGet(cached, "_schema", nil), int64(2)) && status == pyx.FloatOK &&
 			mcScNow()-ts < avAdviceCoachCacheTTL {
-			out := jsonObj{}
+			out := pyx.JsonObj{}
 			for _, kv := range cached {
-				if !strings.HasPrefix(kv.k, "_") {
+				if !strings.HasPrefix(kv.K, "_") {
 					out = append(out, kv)
 				}
 			}
@@ -89,64 +92,64 @@ func avCoachCompactAdvice(x *avCtx) jsonObj {
 	}
 	rep := mcCompactAdviceCapped(x.sc.e, avAdviceCoachDays, avAdviceCoachMaxSessions, time.Now().Add(avAdviceCoachBudget)).obj
 	block := avAdviceCoachView(rep)
-	record := append(append(jsonObj{}, block...), jsonKV{"_cached_ts", mcScNow()}, jsonKV{"_schema", int64(2)})
+	record := append(append(pyx.JsonObj{}, block...), pyx.JsonKV{K: "_cached_ts", V: mcScNow()}, pyx.JsonKV{K: "_schema", V: int64(2)})
 	ssMiscWriteJSONAtomic(path, record, ".compact_advice.")
 	return block
 }
 
 // avAdviceCoachView is _advice_coach_view(rep).
-func avAdviceCoachView(rep jsonObj) jsonObj {
-	get := func(k string) any { return ptQGet(rep, k, nil) }
-	window, _ := get("default_window").(jsonObj)
-	tooThin := ptQTruthy(get("too_thin"))
+func avAdviceCoachView(rep pyx.JsonObj) pyx.JsonObj {
+	get := func(k string) any { return pyx.PtQGet(rep, k, nil) }
+	window, _ := get("default_window").(pyx.JsonObj)
+	tooThin := pyx.PtQTruthy(get("too_thin"))
 	rows := []any{}
 	if !tooThin {
 		list, _ := get("windows").([]any)
 		for _, v := range list {
-			e, ok := v.(jsonObj)
+			e, ok := v.(pyx.JsonObj)
 			if !ok {
-				ptQFail("compact advice window that is not a dict")
+				pyx.PtQFail("compact advice window that is not a dict")
 			}
-			row := jsonObj{}
+			row := pyx.JsonObj{}
 			for _, k := range []string{"label", "window", "is_default", "extra_compactions", "cache_read_tokens_avoided",
 				"avoided_share_pct", "compaction_cost_tokens", "net_tokens", "net_usd"} {
-				row = append(row, jsonKV{k, ptQGet(e, k, nil)})
+				row = append(row, pyx.JsonKV{K: k, V: pyx.PtQGet(e, k, nil)})
 			}
 			rows = append(rows, row)
 		}
 	}
-	measured, _ := get("measurements").(jsonObj)
+	measured, _ := get("measurements").(pyx.JsonObj)
 	if measured == nil {
-		measured = jsonObj{}
+		measured = pyx.JsonObj{}
 	}
-	return jsonObj{
-		{"estimate", true},
-		{"days", get("days")},
-		{"billing", get("billing")},
-		{"dollars", "API-equivalent list-price estimates, not a bill"},
-		{"resolved_window", jsonObj{{"tokens", ptQGet(window, "tokens", nil)}, {"source", ptQGet(window, "source", nil)},
-			{"model", ptQGet(window, "model", nil)}}},
-		{"sessions_replayed", get("sessions_replayed")},
-		{"recorded_compactions", get("recorded_compactions")},
-		{"truncated", ptQTruthy(get("truncated"))},
-		{"too_thin", tooThin},
-		{"rows", rows},
-		{"smallest_positive_window", get("smallest_positive_window")},
-		{"assumptions", measured},
+	return pyx.JsonObj{
+		{K: "estimate", V: true},
+		{K: "days", V: get("days")},
+		{K: "billing", V: get("billing")},
+		{K: "dollars", V: "API-equivalent list-price estimates, not a bill"},
+		{K: "resolved_window", V: pyx.JsonObj{{K: "tokens", V: pyx.PtQGet(window, "tokens", nil)}, {K: "source", V: pyx.PtQGet(window, "source", nil)},
+			{K: "model", V: pyx.PtQGet(window, "model", nil)}}},
+		{K: "sessions_replayed", V: get("sessions_replayed")},
+		{K: "recorded_compactions", V: get("recorded_compactions")},
+		{K: "truncated", V: pyx.PtQTruthy(get("truncated"))},
+		{K: "too_thin", V: tooThin},
+		{K: "rows", V: rows},
+		{K: "smallest_positive_window", V: get("smallest_positive_window")},
+		{K: "assumptions", V: measured},
 	}
 }
 
-func avCoachText(x *avCtx, data jsonObj) {
-	num := func(o jsonObj, k string) pyNum { return dbCoachNum(dbCoachMust(o, k), k) }
-	comma := func(o jsonObj, k string) string { return dbCoachComma(num(o, k)) }
-	text := func(o jsonObj, k string) string { return ptQStr(dbCoachMust(o, k)) }
-	list := func(o jsonObj, k string) []jsonObj {
-		var out []jsonObj
-		l, _ := ptQGet(o, k, nil).([]any)
+func avCoachText(x *avCtx, data pyx.JsonObj) {
+	num := func(o pyx.JsonObj, k string) pyx.Num { return dbCoachNum(dbCoachMust(o, k), k) }
+	comma := func(o pyx.JsonObj, k string) string { return dbCoachComma(num(o, k)) }
+	text := func(o pyx.JsonObj, k string) string { return pyx.PtQStr(dbCoachMust(o, k)) }
+	list := func(o pyx.JsonObj, k string) []pyx.JsonObj {
+		var out []pyx.JsonObj
+		l, _ := pyx.PtQGet(o, k, nil).([]any)
 		for _, v := range l {
-			d, ok := v.(jsonObj)
+			d, ok := v.(pyx.JsonObj)
 			if !ok {
-				ptQFail("coach row that is not a dict: " + k)
+				pyx.PtQFail("coach row that is not a dict: " + k)
 			}
 			out = append(out, d)
 		}
@@ -159,8 +162,8 @@ func avCoachText(x *avCtx, data jsonObj) {
 		dbPlanItoa(avInt(snap, "context_window")/1000) + "K)")
 	p("  Usable context: ~" + comma(snap, "usable_tokens") + " tokens (after overhead + autocompact buffer)")
 	p("  Skills: " + text(snap, "skill_count") + " (" + comma(snap, "skill_tokens") + " tokens)")
-	if basis := ptQGet(snap, "skills_basis", nil); ptQTruthy(basis) {
-		p("          (" + ptQStr(basis) + ")")
+	if basis := pyx.PtQGet(snap, "skills_basis", nil); pyx.PtQTruthy(basis) {
+		p("          (" + pyx.PtQStr(basis) + ")")
 	}
 	p("  CLAUDE.md: " + comma(snap, "claude_md_tokens") + " tokens")
 	p("  MCP: " + text(snap, "mcp_server_count") + " servers (" + comma(snap, "mcp_tokens") + " tokens)")
@@ -183,7 +186,7 @@ func avCoachText(x *avCtx, data jsonObj) {
 		}
 		p("")
 	}
-	if sc, _ := ptQGet(data, "subagent_costs", nil).(jsonObj); len(sc) > 0 {
+	if sc, _ := pyx.PtQGet(data, "subagent_costs", nil).(pyx.JsonObj); len(sc) > 0 {
 		p("  Subagent spend: $" + dbCoachFixed(num(sc, "total_usd"), 2) + " (" + text(sc, "pct_of_spend") + "% of recent sessions)")
 		top := list(sc, "top_subagents")
 		for _, s := range top[:min(3, len(top))] {
@@ -202,9 +205,9 @@ func avCoachText(x *avCtx, data jsonObj) {
 		}
 		p("")
 	}
-	if det, _ := ptQGet(data, "deterministic_candidates", nil).(jsonObj); len(det) > 0 {
+	if det, _ := pyx.PtQGet(data, "deterministic_candidates", nil).(pyx.JsonObj); len(det) > 0 {
 		p("  " + colStripANSI(avDetcSummary(det)))
-		if ptQTruthy(ptQGet(det, "candidates", nil)) {
+		if pyx.PtQTruthy(pyx.PtQGet(det, "candidates", nil)) {
 			p("    Details: " + dbCoachMeasureCLI(x.db) + " deterministic-candidates")
 		}
 		p("")
@@ -222,10 +225,10 @@ func avCoachText(x *avCtx, data jsonObj) {
 			p("")
 		}
 	}
-	if qs, _ := ptQGet(data, "questions", nil).([]any); len(qs) > 0 {
+	if qs, _ := pyx.PtQGet(data, "questions", nil).([]any); len(qs) > 0 {
 		p("  Coaching questions:")
 		for _, q := range qs {
-			p("    ? " + ptQStr(q))
+			p("    ? " + pyx.PtQStr(q))
 		}
 		p("")
 	}

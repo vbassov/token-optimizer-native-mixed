@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -27,7 +29,7 @@ const (
 	dbGapLeanDayUS      = int64(86400) * 1_000_000
 )
 
-var dbGapLeanReceiverRe = lazyPy(`(?:^|\s)receiver=([0-9a-fA-F-]{36})(?:\s|$)`, 0)
+var dbGapLeanReceiverRe = pyx.LazyPy(`(?:^|\s)receiver=([0-9a-fA-F-]{36})(?:\s|$)`, 0)
 
 // dbGapLeanScore is what verified_summary reads of a score.
 type dbGapLeanScore struct {
@@ -57,7 +59,7 @@ type dbGapLeanTurn struct {
 
 // dbGapLeanPrompt is _prompt_tokens(m, usage).
 func dbGapLeanPrompt(u any) int64 {
-	d, ok := u.(jsonObj)
+	d, ok := u.(pyx.JsonObj)
 	if !ok {
 		return 0
 	}
@@ -68,18 +70,18 @@ func dbGapLeanPrompt(u any) int64 {
 func dbGapLeanStamp(us int64) string {
 	t := time.UnixMicro(us).UTC()
 	if t.Year() < 1000 {
-		ptQFail("db_gap_lean_year_before_1000")
+		pyx.PtQFail("db_gap_lean_year_before_1000")
 	}
 	return t.Format("2006-01-02T15:04:05")
 }
 
 // receiverOf is the receiver= group of the detail ("" = no match).
 func dbGapLeanReceiverOf(detail string) string {
-	m := reSearch(dbGapLeanReceiverRe(), detail)
+	m := pyx.ReSearch(dbGapLeanReceiverRe(), detail)
 	if m == nil {
 		return ""
 	}
-	s, _ := ptQGroup(m, 1)
+	s, _ := pyx.PtQGroup(m, 1)
 	return s
 }
 
@@ -92,7 +94,7 @@ func (g *dbGapLean) userHistory(ev int64, ok bool) []dbGapLeanComp {
 	if ok {
 		fu := ev - (dbGapLeanWindowDays+1)*dbGapLeanDayUS
 		if time.UnixMicro(fu).UTC().Year() < 1000 {
-			ptQFail("db_gap_lean_history_floor_year")
+			pyx.PtQFail("db_gap_lean_history_floor_year")
 		}
 		sec := colFloorDiv(fu, 1_000_000)
 		if utc, ok2 := colCtdLocalToUTC(sec); ok2 {
@@ -223,37 +225,37 @@ func dbGapLeanScanCompactions(path string) ([]dbGapLeanComp, bool) {
 		if !ok {
 			continue
 		}
-		rec, isDict := v.(jsonObj)
+		rec, isDict := v.(pyx.JsonObj)
 		if !isDict || colTruthy(colGet(rec, "isSidechain")) || !colCtdJSONEqStr(colGet(rec, "type"), "system") ||
 			!colCtdJSONEqStr(colGet(rec, "subtype"), "compact_boundary") {
 			continue
 		}
 		var value any
-		if meta, isDict := colGet(rec, "compactMetadata").(jsonObj); isDict {
+		if meta, isDict := colGet(rec, "compactMetadata").(pyx.JsonObj); isDict {
 			value = colGet(meta, "preTokens")
 		}
 		var size int64
 		inf := false
 		switch x := value.(type) {
 		case json.Number:
-			if pyNumberIsInt(x) {
+			if pyx.NumberIsInt(x) {
 				n, err := strconv.ParseInt(string(x), 10, 64)
 				if err != nil {
-					ptQFail("db_gap_lean_pretokens_beyond_int64")
+					pyx.PtQFail("db_gap_lean_pretokens_beyond_int64")
 				}
 				if n <= 0 {
 					continue
 				}
 				size = n
 			} else {
-				f := pyFloatOf(x)
+				f := pyx.FloatOf(x)
 				if !(f > 0) {
 					continue
 				}
 				if math.IsInf(f, 1) {
 					inf = true
 				} else if f >= 9e18 {
-					ptQFail("db_gap_lean_pretokens_beyond_int64")
+					pyx.PtQFail("db_gap_lean_pretokens_beyond_int64")
 				} else {
 					size = int64(f)
 				}
@@ -271,7 +273,7 @@ func dbGapLeanScanCompactions(path string) ([]dbGapLeanComp, bool) {
 		if colTruthy(stampV) {
 			s, isStr := stampV.(string)
 			if !isStr {
-				ptQFail("db_gap_lean_compaction_stamp_type")
+				pyx.PtQFail("db_gap_lean_compaction_stamp_type")
 			}
 			stamp = colTailRunePrefix(s, 19)
 		}
@@ -335,22 +337,22 @@ func (g *dbGapLean) scanWindow(path string) dbGapLeanScanned {
 			if !bytes.Contains(lb, []byte("assistant")) && !bytes.Contains(lb, []byte(`\u`)) {
 				continue
 			}
-			v, err := jsonLoads(cmDecodeUTF8Replace(lb))
-			if err == errPyJSONUnsure {
-				ptQFail("db_gap_lean_json_unsure")
+			v, err := pyx.JsonLoads(pyx.CmDecodeUTF8Replace(lb))
+			if err == pyx.ErrPyJSONUnsure {
+				pyx.PtQFail("db_gap_lean_json_unsure")
 			}
 			if err != nil {
 				continue
 			}
-			rec, isDict := v.(jsonObj)
+			rec, isDict := v.(pyx.JsonObj)
 			if !isDict || colTruthy(colGet(rec, "isSidechain")) || !colCtdJSONEqStr(colGet(rec, "type"), "assistant") {
 				continue
 			}
-			msg, isDict := colGet(rec, "message").(jsonObj)
+			msg, isDict := colGet(rec, "message").(pyx.JsonObj)
 			if !isDict {
 				continue
 			}
-			usage, isDict := colGet(msg, "usage").(jsonObj)
+			usage, isDict := colGet(msg, "usage").(pyx.JsonObj)
 			if !isDict {
 				continue
 			}
@@ -376,7 +378,7 @@ func (g *dbGapLean) resolve(model any, largest int64, key string) int64 {
 	if colTruthy(model) {
 		s, isStr := model.(string)
 		if !isStr {
-			ptQFail("db_gap_lean_model_type") // str() of a non-str model
+			pyx.PtQFail("db_gap_lean_model_type") // str() of a non-str model
 		}
 		mp = &s
 	}
@@ -421,14 +423,14 @@ func (g *dbGapLean) walk(path string, floor, avoided, threshold int64, noCap boo
 		if !bytes.Contains(lb, []byte(`"assistant"`)) && !bytes.Contains(lb, []byte("compact_boundary")) {
 			continue
 		}
-		v, err := jsonLoads(cmDecodeUTF8Replace(lb))
-		if err == errPyJSONUnsure {
-			ptQFail("db_gap_lean_json_unsure")
+		v, err := pyx.JsonLoads(pyx.CmDecodeUTF8Replace(lb))
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("db_gap_lean_json_unsure")
 		}
 		if err != nil {
 			continue
 		}
-		rec, isDict := v.(jsonObj)
+		rec, isDict := v.(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
@@ -444,11 +446,11 @@ func (g *dbGapLean) walk(path string, floor, avoided, threshold int64, noCap boo
 		if !colCtdJSONEqStr(rtype, "assistant") || colTruthy(colGet(rec, "isSidechain")) || !dtOK || dt < floor {
 			continue
 		}
-		msg, isDict := dbGapLeanOrDict(colGet(rec, "message")).(jsonObj)
+		msg, isDict := dbGapLeanOrDict(colGet(rec, "message")).(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
-		usage, isDict := colGet(msg, "usage").(jsonObj)
+		usage, isDict := colGet(msg, "usage").(pyx.JsonObj)
 		if !isDict || len(usage) == 0 {
 			continue
 		}
@@ -504,10 +506,10 @@ func (g *dbGapLean) walk(path string, floor, avoided, threshold int64, noCap boo
 // dbGapLeanJSONStr is str(v) of a parsed JSON scalar.
 func dbGapLeanJSONStr(v any) string {
 	if n, ok := v.(json.Number); ok {
-		if pyNumberIsInt(n) {
-			return pyIntRepr(n)
+		if pyx.NumberIsInt(n) {
+			return pyx.IntRepr(n)
 		}
-		ptQFail("db_gap_lean_str_of_float")
+		pyx.PtQFail("db_gap_lean_str_of_float")
 	}
 	return dbGapLeanStr(v)
 }
@@ -585,7 +587,7 @@ func (g *dbGapLean) score(row dbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 	}
 	delivered := false
 	for _, lb := range colRevLines(newRaw) {
-		text := cmDecodeUTF8Replace(lb)
+		text := pyx.CmDecodeUTF8Replace(lb)
 		if !strings.Contains(text, marker) {
 			continue
 		}
@@ -605,7 +607,7 @@ func (g *dbGapLean) score(row dbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 		if d := stamp - ev; d > 180_000_000 || d < -180_000_000 {
 			continue
 		}
-		if dbGapLeanFollowed(jsonDumps(attD, true, false), marker) {
+		if dbGapLeanFollowed(pyx.JsonDumps(attD, true, false), marker) {
 			delivered = true
 			break
 		}
@@ -695,15 +697,15 @@ func (g *dbGapLean) score(row dbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 		tokenParts[i] = aw
 		costParts[i] = float64(aw*reads[i]) / 1e6
 	}
-	carry := pySum(tokenParts)
+	carry := pyx.Sum(tokenParts)
 	if math.IsInf(carry, 0) || math.IsNaN(carry) || math.Abs(carry) >= 9e18 {
-		ptQFail("db_gap_lean_carry_tokens_range")
+		pyx.PtQFail("db_gap_lean_carry_tokens_range")
 	}
 	return dbGapLeanScore{
 		eligible:    true,
 		carryTokens: int64(math.RoundToEven(carry)),
-		oneshot:     pyRoundN(pyFl(float64(float64(avoided)*rate)/1e6), 6).f,
-		carryCost:   pyRoundN(pyFl(pySum(costParts)), 6).f,
+		oneshot:     pyx.RoundN(pyx.Fl(float64(float64(avoided)*rate)/1e6), 6).F,
+		carryCost:   pyx.RoundN(pyx.Fl(pyx.Sum(costParts)), 6).F,
 	}
 }
 

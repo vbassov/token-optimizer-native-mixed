@@ -29,6 +29,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -60,10 +63,10 @@ type prrCompactCursor struct {
 func prrCursorInt(v any) (int64, int) {
 	switch x := v.(type) {
 	case json.Number:
-		if !pyNumberIsInt(x) {
+		if !pyx.NumberIsInt(x) {
 			return 0, 2
 		}
-		n, err := strconv.ParseInt(pyIntRepr(x), 10, 64)
+		n, err := strconv.ParseInt(pyx.IntRepr(x), 10, 64)
 		if err != nil {
 			return 0, 2
 		}
@@ -79,49 +82,49 @@ func prrLoadCompactCursor(raw any, have bool) (c prrCompactCursor, ok bool) {
 	if !have || !isStr || s == "" {
 		return c, true
 	}
-	v, err := jsonLoads(s)
-	if err == errPyJSONUnsure {
+	v, err := pyx.JsonLoads(s)
+	if err == pyx.ErrPyJSONUnsure {
 		return c, false
 	}
-	cur, isObj := v.(jsonObj)
+	cur, isObj := v.(pyx.JsonObj)
 	if err != nil || !isObj {
 		return c, true
 	}
-	pv, _ := jsonObjGet(cur, "paths")
-	if po, isMap := pv.(jsonObj); isMap {
+	pv, _ := pyx.JsonObjGet(cur, "paths")
+	if po, isMap := pv.(pyx.JsonObj); isMap {
 		dup := map[string]bool{}
 		for _, kv := range po {
-			if dup[kv.k] {
+			if dup[kv.K] {
 				return c, false // a repeated key keeps its first position in Python's dict
 			}
-			dup[kv.k] = true
-			n, st := prrCursorInt(kv.v)
+			dup[kv.K] = true
+			n, st := prrCursorInt(kv.V)
 			switch st {
 			case 2:
 				return c, false
 			case 1:
 				continue
 			}
-			c.paths = append(c.paths, prrPathOff{kv.k, max(0, n)})
+			c.paths = append(c.paths, prrPathOff{kv.K, max(0, n)})
 		}
-	} else if _, legacy := jsonObjGet(cur, "path"); legacy {
+	} else if _, legacy := pyx.JsonObjGet(cur, "path"); legacy {
 		return c, false // the pre-map single-slot shape
 	}
-	sv, _ := jsonObjGet(cur, "seen")
+	sv, _ := pyx.JsonObjGet(cur, "seen")
 	if sl, isList := sv.([]any); isList {
 		for _, x := range sl {
 			if s, isStr := x.(string); isStr {
 				c.seen = append(c.seen, s)
 			}
 		}
-	} else if pyTruthyAny(sv) {
+	} else if pyx.TruthyAny(sv) {
 		return c, false // iterating a non-list
 	}
-	cv, _ := jsonObjGet(cur, "cm")
-	if co, isMap := cv.(jsonObj); isMap {
+	cv, _ := pyx.JsonObjGet(cur, "cm")
+	if co, isMap := cv.(pyx.JsonObj); isMap {
 	entries:
 		for _, kv := range co {
-			l, isList := kv.v.([]any)
+			l, isList := kv.V.([]any)
 			if !isList || len(l) != 3 {
 				continue
 			}
@@ -138,12 +141,12 @@ func prrLoadCompactCursor(raw any, have bool) (c prrCompactCursor, ok bool) {
 			}
 			replaced := false
 			for i := range c.cm {
-				if c.cm[i].path == kv.k {
+				if c.cm[i].path == kv.K {
 					c.cm[i].w, replaced = w, true
 				}
 			}
 			if !replaced {
-				c.cm = append(c.cm, prrCMMark{kv.k, w})
+				c.cm = append(c.cm, prrCMMark{kv.K, w})
 			}
 		}
 	}
@@ -177,22 +180,22 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 	if !bytesValidUTF8(line) {
 		return "", false // errors="replace" decoding not followed
 	}
-	v, err := jsonLoads(string(line))
-	if err == errPyJSONUnsure {
+	v, err := pyx.JsonLoads(string(line))
+	if err == pyx.ErrPyJSONUnsure {
 		return "", false
 	}
 	if err != nil {
 		return "", true
 	}
-	row, isObj := v.(jsonObj)
+	row, isObj := v.(pyx.JsonObj)
 	if !isObj {
 		return "", true
 	}
-	typ, _ := jsonObjGet(row, "type")
-	sub, _ := jsonObjGet(row, "subtype")
-	ics, _ := jsonObjGet(row, "isCompactSummary")
+	typ, _ := pyx.JsonObjGet(row, "type")
+	sub, _ := pyx.JsonObjGet(row, "subtype")
+	ics, _ := pyx.JsonObjGet(row, "isCompactSummary")
 	if typ == "system" && (sub == "compact_boundary" || sub == "microcompact_boundary") || ics == true {
-		uv, _ := jsonObjGet(row, "uuid")
+		uv, _ := pyx.JsonObjGet(row, "uuid")
 		if us, isStr := uv.(string); isStr && us != "" {
 			return "u:" + prrRuneHead(us, 80), true
 		}
@@ -201,39 +204,39 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 		return "h:" + hex.EncodeToString(sum[:])[:20], true
 	}
 	// context_management_totals
-	msg, _ := jsonObjGet(row, "message")
-	mo, isObj := msg.(jsonObj)
+	msg, _ := pyx.JsonObjGet(row, "message")
+	mo, isObj := msg.(pyx.JsonObj)
 	if !isObj {
 		return "", true
 	}
-	cmv, _ := jsonObjGet(mo, "context_management")
-	cm, isObj := cmv.(jsonObj)
+	cmv, _ := pyx.JsonObjGet(mo, "context_management")
+	cm, isObj := cmv.(pyx.JsonObj)
 	if !isObj {
 		return "", true
 	}
-	cut, _ := jsonObjGet(cm, "client_cut_tool_uses")
+	cut, _ := pyx.JsonObjGet(cm, "client_cut_tool_uses")
 	c, ok := ptNonnegInt(cut)
 	if !ok {
 		return "", false
 	}
 	var uses, tokens int64
-	if edits, has := jsonObjGet(cm, "applied_edits"); has {
+	if edits, has := pyx.JsonObjGet(cm, "applied_edits"); has {
 		if list, isList := edits.([]any); isList {
 			for _, e := range list {
-				eo, isObj := e.(jsonObj)
+				eo, isObj := e.(pyx.JsonObj)
 				if !isObj {
 					continue
 				}
-				t, _ := jsonObjGet(eo, "type")
+				t, _ := pyx.JsonObjGet(eo, "type")
 				ts, isStr := t.(string)
-				if !isStr && pyTruthyAny(t) {
+				if !isStr && pyx.TruthyAny(t) {
 					return "", false // str() of a non-str type
 				}
 				if !strings.HasPrefix(ts, "clear_tool_uses") {
 					continue
 				}
-				u, _ := jsonObjGet(eo, "cleared_tool_uses")
-				k, _ := jsonObjGet(eo, "cleared_input_tokens")
+				u, _ := pyx.JsonObjGet(eo, "cleared_tool_uses")
+				k, _ := pyx.JsonObjGet(eo, "cleared_input_tokens")
 				un, ok1 := ptNonnegInt(u)
 				kn, ok2 := ptNonnegInt(k)
 				if !ok1 || !ok2 {
@@ -389,23 +392,23 @@ func prrScanCompaction(rawCursor any, haveCursor bool, transcript string) (curso
 	if len(seen) > prrCompactMaxSeen {
 		seen = seen[len(seen)-prrCompactMaxSeen:]
 	}
-	po := jsonObj{}
+	po := pyx.JsonObj{}
 	for _, p := range paths {
-		po = append(po, jsonKV{p.path, p.off})
+		po = append(po, pyx.JsonKV{K: p.path, V: p.off})
 	}
 	sl := make([]any, len(seen))
 	for i, s := range seen {
 		sl[i] = s
 	}
-	payload := jsonObj{{"v", int64(2)}, {"paths", po}, {"seen", sl}}
+	payload := pyx.JsonObj{{K: "v", V: int64(2)}, {K: "paths", V: po}, {K: "seen", V: sl}}
 	if len(cm) > 0 {
-		co := jsonObj{}
+		co := pyx.JsonObj{}
 		for _, m := range cm {
-			co = append(co, jsonKV{m.path, []any{m.w[0], m.w[1], m.w[2]}})
+			co = append(co, pyx.JsonKV{K: m.path, V: []any{m.w[0], m.w[1], m.w[2]}})
 		}
-		payload = append(payload, jsonKV{"cm", co})
+		payload = append(payload, pyx.JsonKV{K: "cm", V: co})
 	}
-	return jsonDumps(payload, true, false), found, true
+	return pyx.JsonDumps(payload, true, false), found, true
 }
 
 // ---- the reset -------------------------------------------------------------------
@@ -418,7 +421,7 @@ type prrResetPlan struct {
 // prrPlanReset records the reset and moves the view to what the store holds
 // after it: no ledger row, the next epoch, and (full) no cached content.
 func prrPlanReset(job *prrJob, view *prrView, in map[string]any) {
-	full := !pyTruthy(in["agent_id"])
+	full := !pyx.PyTruthy(in["agent_id"])
 	job.reset = &prrResetPlan{full: full}
 	view.entry = nil
 	if full {
@@ -429,7 +432,7 @@ func prrPlanReset(job *prrJob, view *prrView, in map[string]any) {
 
 // run executes the reset in one transaction (conn.__exit__ commits or rolls
 // back); false = the store refused it.
-func (r *prrResetPlan) run(db *sqlDB, snap, sid string) bool {
+func (r *prrResetPlan) run(db *platform.SqlDB, snap, sid string) bool {
 	stmts := []string{"DELETE FROM file_reads"}
 	if r.full {
 		stmts = append(stmts, "DELETE FROM cached_content", "DELETE FROM command_outputs", "DELETE FROM command_run_streaks",
@@ -439,13 +442,13 @@ func (r *prrResetPlan) run(db *sqlDB, snap, sid string) bool {
 	stmts = append(stmts, "INSERT INTO session_meta (key, value) VALUES ('reset_epoch', '1') "+
 		"ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)")
 	for _, q := range stmts {
-		if _, err := db.exec(q); err != nil {
-			_ = db.rollback()
+		if _, err := db.Exec(q); err != nil {
+			_ = db.Rollback()
 			return false
 		}
 	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
+	if err := db.Commit(); err != nil {
+		_ = db.Rollback()
 		return false
 	}
 	if r.full {
@@ -478,9 +481,9 @@ func prrMarkContextReset(snap, sid string) {
 	}
 	defer release()
 	prrCleanResetTmp(filepath.Dir(marker))
-	now := ptNow()
+	now := platform.PtNow()
 	if raw, err := os.ReadFile(marker); err == nil && bytesValidUTF8(raw) {
-		if prev, err := strconv.ParseFloat(stripSpace(string(raw)), 64); err == nil && !math.IsNaN(prev) && !math.IsInf(prev, 0) {
+		if prev, err := strconv.ParseFloat(pyx.StripSpace(string(raw)), 64); err == nil && !math.IsNaN(prev) && !math.IsInf(prev, 0) {
 			now = max(now, prev)
 		}
 	}
@@ -488,7 +491,7 @@ func prrMarkContextReset(snap, sid string) {
 	tmpName := func() string {
 		return filepath.Join(filepath.Dir(marker), ".context-reset-"+strconv.Itoa(os.Getpid())+"-"+ptUUID4Hex()+".tmp")
 	}
-	if err := writeFileAtomicVia(marker, tmpName, []byte(pyRepr(now)), 0o600, ptSyncStrict); err != nil {
+	if err := platform.WriteFileAtomicVia(marker, tmpName, []byte(pyx.Repr(now)), 0o600, platform.PtSyncStrict); err != nil {
 		fail(err.Error())
 	}
 }
@@ -527,7 +530,7 @@ func prrCleanResetTmp(dir string) {
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		if float64(fi.ModTime().UnixNano())/1e9 < ptNow()-86400 && prrOwnerIsGone(pid) {
+		if float64(fi.ModTime().UnixNano())/1e9 < platform.PtNow()-86400 && prrOwnerIsGone(pid) {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}

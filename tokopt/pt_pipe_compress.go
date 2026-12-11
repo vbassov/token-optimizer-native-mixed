@@ -6,7 +6,11 @@ package main
 // an expand pointer and emitted when the emit gate passes; otherwise the hook
 // goes on to the build-output branch / the not_read_only row.
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 type ptPipeJob struct {
 	archive     bool   // archive_and_wrap writes the original
@@ -35,14 +39,14 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 		return j, true
 	}
 	// compress_pipe
-	if stdout == "" || runeLen(stdout) < 100 || len(splitLines(stdout)) < 15 {
+	if stdout == "" || pyx.RuneLen(stdout) < 100 || len(pyx.SplitLines(stdout)) < 15 {
 		return j, true
 	}
-	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) || stripSpace(stderr) != "" {
+	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) || pyx.StripSpace(stderr) != "" {
 		return j, true
 	}
 	cleaned := ptStripANSI(stdout)
-	if runeLen(cleaned) < 100 || len(splitLines(cleaned)) < 15 {
+	if pyx.RuneLen(cleaned) < 100 || len(pyx.SplitLines(cleaned)) < 15 {
 		return j, true
 	}
 	quoted := make([]string, len(cls.producer))
@@ -61,8 +65,8 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	if compressed == "" || compressed == cleaned {
 		return j, true
 	}
-	orig := ptEstimateTokens(cleaned)
-	if orig <= 0 || 1.0-float64(ptEstimateTokens(compressed))/float64(orig) < 0.10 {
+	orig := pyx.PtEstimateTokens(cleaned)
+	if orig <= 0 || 1.0-float64(pyx.PtEstimateTokens(compressed))/float64(orig) < 0.10 {
 		return j, true
 	}
 	comp := ptGateOrNone(eg, cleaned, compressed, "pipe_compress", "Bash", command, exitCode, false)
@@ -86,8 +90,8 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	if _, ok := redactCredentials(stdout, false); !ok {
 		return nil, false
 	}
-	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(comp, runeLen(stdout), expand), stdout, true,
-		ptBuildArchivePointer("", runeLen(stdout), expand), false, 2206)
+	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(comp, pyx.RuneLen(stdout), expand), stdout, true,
+		ptBuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
 	j.candidate = ptGateOrNone(eg, stdout, wrapped, "pipe_compress", "Bash", command, exitCode, true)
 	if j.candidate == "" {
 		return j, true
@@ -97,7 +101,7 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	if !ok {
 		return nil, false
 	}
-	j.logCommand = runeHead(red, 100)
+	j.logCommand = pyx.RuneHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(cleaned)-ptTokensOf(j.candidate))
 	if !ptCompressionLogSure() {
 		return nil, false
@@ -117,6 +121,6 @@ func (j *ptPipeJob) run(r *ptRun, covSID string) string {
 	}
 	ptLogCompressionEvent(r.snap, ptCompressionEvent{feature: "pipe_compress", sessionID: covSID, commandPattern: j.logCommand,
 		tier: "measured", verified: true, qualityPreserved: true,
-		originalTokens: ptEstimateTokens(j.cleaned), compressedTokens: ptEstimateTokens(j.candidate)})
+		originalTokens: pyx.PtEstimateTokens(j.cleaned), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate
 }

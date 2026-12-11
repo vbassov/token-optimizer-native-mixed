@@ -35,17 +35,20 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
 	dbRegister(dbUnit{ID: "health", Keys: []string{"health"}, Build: dbHealthBuild})
 }
 
-func dbHealthBuild(c *dbCtx) (jsonObj, error) {
+func dbHealthBuild(c *dbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
-		ptQFail("db_health_plugin_root_unknown") // _measure_cli resolves measure.__file__
+		pyx.PtQFail("db_health_plugin_root_unknown") // _measure_cli resolves measure.__file__
 	}
-	return jsonObj{{"health", dbHealthCollect(c)}}, nil
+	return pyx.JsonObj{{K: "health", V: dbHealthCollect(c)}}, nil
 }
 
 type dbHealthSession struct {
@@ -57,7 +60,7 @@ type dbHealthSession struct {
 	identity  string
 }
 
-func dbHealthCollect(c *dbCtx) jsonObj {
+func dbHealthCollect(c *dbCtx) pyx.JsonObj {
 	installed, hasInstalled := dbHealthInstalledVersion(c)
 	sessions := dbHealthSessions(c)
 	now := dbEpoch(c.Now())
@@ -120,20 +123,20 @@ func dbHealthCollect(c *dbCtx) jsonObj {
 		for i, f := range flags {
 			flagList[i] = f
 		}
-		running = append(running, jsonObj{
-			{"pid", int64(s.pid)},
-			{"started", s.started},
-			{"elapsed_seconds", s.elapsed},
-			{"elapsed_human", elapsedHuman},
-			{"command", command},
-			{"has_terminal", hasTerminal},
-			{"tty", tty},
-			{"identity", s.identity},
-			{"version", nil},
-			{"activity", act},
-			{"idle_seconds", idleSeconds},
-			{"idle_human", idleHuman},
-			{"flags", flagList},
+		running = append(running, pyx.JsonObj{
+			{K: "pid", V: int64(s.pid)},
+			{K: "started", V: s.started},
+			{K: "elapsed_seconds", V: s.elapsed},
+			{K: "elapsed_human", V: elapsedHuman},
+			{K: "command", V: command},
+			{K: "has_terminal", V: hasTerminal},
+			{K: "tty", V: tty},
+			{K: "identity", V: s.identity},
+			{K: "version", V: nil},
+			{K: "activity", V: act},
+			{K: "idle_seconds", V: idleSeconds},
+			{K: "idle_human", V: idleHuman},
+			{K: "flags", V: flagList},
 		})
 	}
 
@@ -182,13 +185,13 @@ func dbHealthCollect(c *dbCtx) jsonObj {
 
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
-	return jsonObj{
-		{"installed_version", installedV},
-		{"running_sessions", running},
-		{"automated", automated},
-		{"recommendations", recommendations},
-		{"cli", ssDmnMeasureCLI(sc)},
-		{"cli_windows", true},
+	return pyx.JsonObj{
+		{K: "installed_version", V: installedV},
+		{K: "running_sessions", V: running},
+		{K: "automated", V: automated},
+		{K: "recommendations", V: recommendations},
+		{K: "cli", V: ssDmnMeasureCLI(sc)},
+		{K: "cli_windows", V: true},
 	}
 }
 
@@ -199,15 +202,15 @@ func dbHealthBelow2170(v string) bool {
 	parts = parts[:min(3, len(parts))]
 	nums := make([]int, 0, len(parts))
 	for _, p := range parts {
-		n, valid, sure := pyIntStr(p)
+		n, valid, sure := pyx.IntStr(p)
 		if !sure {
-			ptQFail("db_health_version_part")
+			pyx.PtQFail("db_health_version_part")
 		}
 		if !valid {
 			return false
 		}
 		if n > math.MaxInt32 || n < math.MinInt32 {
-			ptQFail("db_health_version_part_range")
+			pyx.PtQFail("db_health_version_part_range")
 		}
 		nums = append(nums, int(n))
 	}
@@ -256,10 +259,10 @@ func dbHealthInstalledVersion(c *dbCtx) (string, bool) {
 	}
 	for _, r := range out {
 		if r >= utf8.RuneSelf {
-			ptQFail("db_health_version_output_not_ascii") // text=True decodes with the ANSI code page
+			pyx.PtQFail("db_health_version_output_not_ascii") // text=True decodes with the ANSI code page
 		}
 	}
-	f := splitSpace(out)
+	f := pyx.SplitSpace(out)
 	if len(f) == 0 {
 		return "", false
 	}
@@ -282,26 +285,26 @@ func dbHealthElapsed(c *dbCtx, started time.Time) int64 {
 
 // dbHealthSessions is _collect_windows_claude_sessions("claude", True).
 func dbHealthSessions(c *dbCtx) []dbHealthSession {
-	list, err := snapshot()
+	list, err := platform.Snapshot()
 	if err != nil {
 		return nil // the PowerShell listing failed: no sessions
 	}
 	cim := map[uint32]*mcDetail{}
 	start := map[uint32]string{}
 	electron := map[uint32]bool{}
-	var claude []proc
+	var claude []platform.Proc
 	for _, p := range list {
-		if !strings.HasPrefix(strings.ToLower(p.name), "claude") {
+		if !strings.HasPrefix(strings.ToLower(p.Name), "claude") {
 			continue
 		}
 		claude = append(claude, p)
-		d := &mcDetail{ppid: p.ppid}
-		if h, ok := openLimited(p.pid); ok {
-			d.path, d.cmdline = stripSpace(imagePath(h)), stripSpace(commandLine(h))
-			start[p.pid] = startTimeUTC(h)
+		d := &mcDetail{ppid: p.Ppid}
+		if h, ok := platform.OpenLimited(p.Pid); ok {
+			d.path, d.cmdline = pyx.StripSpace(platform.ImagePath(h)), pyx.StripSpace(platform.CommandLine(h))
+			start[p.Pid] = platform.StartTimeUTC(h)
 			_ = syscall.CloseHandle(h)
 		}
-		cim[p.pid] = d
+		cim[p.Pid] = d
 		if d.ppid != 0 && mcHasTypeArg(mcOptionArgs(d.cmdline)) {
 			electron[d.ppid] = true
 		}
@@ -312,38 +315,38 @@ func dbHealthSessions(c *dbCtx) []dbHealthSession {
 	}
 	// Get-Process order: by name without extension, then id.
 	sort.SliceStable(claude, func(i, j int) bool {
-		a, b := strings.ToLower(stem(claude[i].name)), strings.ToLower(stem(claude[j].name))
+		a, b := strings.ToLower(platform.Stem(claude[i].Name)), strings.ToLower(platform.Stem(claude[j].Name))
 		if a != b {
 			return a < b
 		}
-		return claude[i].pid < claude[j].pid
+		return claude[i].Pid < claude[j].Pid
 	})
 	var out []dbHealthSession
 	for _, p := range claude {
-		image := stem(p.name)
+		image := platform.Stem(p.Name)
 		lower := strings.ToLower(image)
 		if lower != "claude" && lower != "claude.exe" && !strings.HasPrefix(lower, "claude.") && !strings.HasPrefix(lower, "claude-") {
 			continue
 		}
-		if p.pid == 0 {
+		if p.Pid == 0 {
 			continue
 		}
-		identity := mcClassify(image, p.pid, cim[p.pid], electron, names)
+		identity := mcClassify(image, p.Pid, cim[p.Pid], electron, names)
 		// Get-Process StartTime and CIM CreationDate come from one handle here:
 		// they agree whenever the start time is readable.
-		if identity == "terminal_cli" && start[p.pid] == "" {
+		if identity == "terminal_cli" && start[p.Pid] == "" {
 			identity = "unknown"
 		}
 		if identity == "helper" || identity == "desktop_app" {
 			continue
 		}
-		s := dbHealthSession{pid: p.pid, image: image, started: "unknown", sessionID: -1, identity: identity}
-		if t, err := time.Parse(time.RFC3339, start[p.pid]); err == nil {
+		s := dbHealthSession{pid: p.Pid, image: image, started: "unknown", sessionID: -1, identity: identity}
+		if t, err := time.Parse(time.RFC3339, start[p.Pid]); err == nil {
 			s.started, s.elapsed = dbHealthStartLabel(c, t), dbHealthElapsed(c, t)
-		} else if label, elapsed, ok := dbHealthCreation(c, p.pid); ok {
+		} else if label, elapsed, ok := dbHealthCreation(c, p.Pid); ok {
 			s.started, s.elapsed = label, elapsed
 		}
-		if sid, ok := sessionID(p.pid); ok {
+		if sid, ok := platform.SessionID(p.Pid); ok {
 			s.sessionID = int64(sid)
 		}
 		out = append(out, s)
@@ -351,14 +354,14 @@ func dbHealthSessions(c *dbCtx) []dbHealthSession {
 	return out
 }
 
-var dbHealthPSCreationRe = lazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$`)
+var dbHealthPSCreationRe = pyx.LazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$`)
 
 // dbHealthCreation is _windows_process_creation(pid): wmic, then PowerShell.
 func dbHealthCreation(c *dbCtx, pid uint32) (string, int64, bool) {
 	id := strconv.FormatUint(uint64(pid), 10)
 	if out, ok := mcHidden(10*time.Second, "wmic", "process", "where", "ProcessId="+id, "get", "CreationDate", "/format:list"); ok {
-		for _, line := range splitLines(out) {
-			v, found := strings.CutPrefix(stripSpace(line), "CreationDate=")
+		for _, line := range pyx.SplitLines(out) {
+			v, found := strings.CutPrefix(pyx.StripSpace(line), "CreationDate=")
 			if !found {
 				continue
 			}
@@ -369,10 +372,10 @@ func dbHealthCreation(c *dbCtx, pid uint32) (string, int64, bool) {
 	}
 	out, ok := mcHidden(10*time.Second, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
 		"(Get-CimInstance Win32_Process -Filter 'ProcessId="+id+"').CreationDate | ForEach-Object { $_.ToString('o') }")
-	if !ok || stripSpace(out) == "" {
+	if !ok || pyx.StripSpace(out) == "" {
 		return "", 0, false
 	}
-	m := dbHealthPSCreationRe().FindStringSubmatch(stripSpace(out))
+	m := dbHealthPSCreationRe().FindStringSubmatch(pyx.StripSpace(out))
 	if m == nil {
 		return "", 0, false
 	}
@@ -411,13 +414,13 @@ func dbHealthWMI(c *dbCtx, v string) (string, int64, bool) {
 	}
 	loc, aware := c.Loc, false
 	if len(v) >= 25 && (v[21] == '+' || v[21] == '-') {
-		if n, valid, sure := pyIntStr(v[22:25]); sure && valid {
+		if n, valid, sure := pyx.IntStr(v[22:25]); sure && valid {
 			if v[21] == '-' {
 				n = -n
 			}
 			loc, aware = time.FixedZone("", int(n)*60), true
 		} else if !sure {
-			ptQFail("db_health_wmi_offset")
+			pyx.PtQFail("db_health_wmi_offset")
 		}
 	}
 	t, err := time.ParseInLocation("20060102150405", v[:14], loc)
@@ -432,7 +435,7 @@ func dbHealthWMI(c *dbCtx, v string) (string, int64, bool) {
 
 // ---- session_activity.activity ---------------------------------------------------
 
-var dbHealthNonAlnumRe = lazyRe(`[^A-Za-z0-9]`)
+var dbHealthNonAlnumRe = pyx.LazyRe(`[^A-Za-z0-9]`)
 
 // dbHealthMs is session_activity._ms: epoch milliseconds to seconds, or ok=false (None).
 func dbHealthMs(v any) (float64, bool) {
@@ -441,10 +444,10 @@ func dbHealthMs(v any) (float64, bool) {
 	case json.Number:
 		n, err := strconv.ParseFloat(string(x), 64)
 		if err != nil {
-			if pyNumberIsInt(x) {
+			if pyx.NumberIsInt(x) {
 				return 0, false // float(int) OverflowError
 			}
-			ptQFail("db_health_activity_number")
+			pyx.PtQFail("db_health_activity_number")
 		}
 		f = n
 	case float64: // NaN / Infinity
@@ -453,7 +456,7 @@ func dbHealthMs(v any) (float64, bool) {
 		return 0, false // bool, str, None, containers
 	}
 	if math.IsNaN(f) || math.IsInf(f, 0) {
-		ptQFail("db_health_activity_non_finite")
+		pyx.PtQFail("db_health_activity_non_finite")
 	}
 	return f / 1000.0, true
 }
@@ -468,7 +471,7 @@ func dbHealthPidIs(v any, pid uint32) bool {
 		if err != nil {
 			return false
 		}
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			return err == nil && n == int64(pid)
 		}
@@ -481,10 +484,10 @@ func dbHealthPidIs(v any, pid uint32) bool {
 
 // dbHealthActivity is session_activity.activity(pid, now, elapsed_seconds=elapsed)
 // as the dashboard reads it: the dict and the fields the flags use.
-func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act jsonObj, source, status string, idle int64, hasIdle, tmux bool) {
-	none := func(reason string) (jsonObj, string, string, int64, bool, bool) {
-		return jsonObj{{"status", nil}, {"last_active_ts", nil}, {"idle_seconds", nil}, {"tmux", nil},
-			{"source", "none"}, {"reason", reason}, {"verified", false}}, "none", "", 0, false, false
+func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act pyx.JsonObj, source, status string, idle int64, hasIdle, tmux bool) {
+	none := func(reason string) (pyx.JsonObj, string, string, int64, bool, bool) {
+		return pyx.JsonObj{{K: "status", V: nil}, {K: "last_active_ts", V: nil}, {K: "idle_seconds", V: nil}, {K: "tmux", V: nil},
+			{K: "source", V: "none"}, {K: "reason", V: reason}, {K: "verified", V: false}}, "none", "", 0, false, false
 	}
 	base := c.ClaudeDir
 	path := filepath.Join(base, "sessions", strconv.FormatUint(uint64(pid), 10)+".json")
@@ -495,19 +498,19 @@ func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act jso
 	if err != nil || !utf8.Valid(raw) {
 		return none("unreadable")
 	}
-	v, err := jsonLoads(ssDmnUniversalNewlines(string(raw)))
-	if err == errPyJSONUnsure {
-		ptQFail("db_health_activity_json")
+	v, err := pyx.JsonLoads(ssDmnUniversalNewlines(string(raw)))
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("db_health_activity_json")
 	}
-	record, isObj := v.(jsonObj)
+	record, isObj := v.(pyx.JsonObj)
 	if err != nil || !isObj {
 		return none("unreadable")
 	}
-	recPID, hasPID := jsonObjGet(record, "pid")
+	recPID, hasPID := pyx.JsonObjGet(record, "pid")
 	if hasPID && recPID != nil && !dbHealthPidIs(recPID, pid) {
 		return none("pid_mismatch")
 	}
-	started, hasStarted := dbHealthMs(ptQGet(record, "startedAt", nil))
+	started, hasStarted := dbHealthMs(pyx.PtQGet(record, "startedAt", nil))
 	lifetime := float64(elapsed)
 	if hasStarted && math.Abs((now-lifetime)-started) > 10 {
 		return none("start_mismatch")
@@ -516,15 +519,15 @@ func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act jso
 
 	var stamps []float64
 	for _, key := range []string{"statusUpdatedAt", "updatedAt"} {
-		if ts, ok := dbHealthMs(ptQGet(record, key, nil)); ok {
+		if ts, ok := dbHealthMs(pyx.PtQGet(record, key, nil)); ok {
 			stamps = append(stamps, ts)
 		}
 	}
-	sid, _ := ptQGet(record, "sessionId", nil).(string)
-	cwd, _ := ptQGet(record, "cwd", nil).(string)
+	sid, _ := pyx.PtQGet(record, "sessionId", nil).(string)
+	cwd, _ := pyx.PtQGet(record, "cwd", nil).(string)
 	if sid != "" && cwd != "" {
 		if strings.ContainsRune(sid, 0) || strings.ContainsRune(cwd, 0) {
-			ptQFail("db_health_activity_nul_path") // stat raises ValueError, not OSError
+			pyx.PtQFail("db_health_activity_nul_path") // stat raises ValueError, not OSError
 		}
 		p := filepath.Join(base, "projects", dbHealthNonAlnumRe().ReplaceAllString(cwd, "-"), sid+".jsonl")
 		if st, err := os.Stat(p); err == nil {
@@ -543,14 +546,14 @@ func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act jso
 		idleV = idle
 	}
 	var statusV, tmuxV any
-	if s, _ := ptQGet(record, "status", nil).(string); s == "busy" || s == "idle" {
+	if s, _ := pyx.PtQGet(record, "status", nil).(string); s == "busy" || s == "idle" {
 		status, statusV = s, s
 	}
-	if t, _ := ptQGet(record, "tmux", nil).(string); t != "" {
+	if t, _ := pyx.PtQGet(record, "tmux", nil).(string); t != "" {
 		tmux, tmuxV = true, t
 	}
-	return jsonObj{{"status", statusV}, {"last_active_ts", lastActive}, {"idle_seconds", idleV}, {"tmux", tmuxV},
-		{"source", "record"}, {"reason", "ok"}, {"verified", verified}}, "record", status, idle, hasIdle, tmux
+	return pyx.JsonObj{{K: "status", V: statusV}, {K: "last_active_ts", V: lastActive}, {K: "idle_seconds", V: idleV}, {K: "tmux", V: tmuxV},
+		{K: "source", V: "record"}, {K: "reason", V: "ok"}, {K: "verified", V: verified}}, "record", status, idle, hasIdle, tmux
 }
 
 // dbHealthTasksTTL is how long the dashboard reuses the scheduled-task list:
@@ -584,7 +587,7 @@ func dbHealthAutomatedTasks(c *dbCtx, now time.Time) []string {
 	tasks, ok := mcAutomatedTasksOK()
 	if ok && path != "" {
 		if b, err := json.Marshal(dbHealthTasksCache{At: now.Unix(), Tasks: tasks}); err == nil {
-			_ = writeFileAtomic(path, b, 0o600)
+			_ = platform.WriteFileAtomic(path, b, 0o600)
 		}
 	}
 	return tasks

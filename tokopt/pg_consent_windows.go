@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func runConsent(args []string) int {
@@ -27,8 +29,8 @@ func runConsent(args []string) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		switch sub {
 		case "--show":
-			shown := ptQTruthy(c.readConfigFlag("enterprise_consent_shown", false))
-			v5 := ptQTruthy(c.readConfigFlag("v5_welcome_shown", false))
+			shown := pyx.PtQTruthy(c.readConfigFlag("enterprise_consent_shown", false))
+			v5 := pyx.PtQTruthy(c.readConfigFlag("v5_welcome_shown", false))
 			word := "not yet granted"
 			if shown {
 				word = "granted"

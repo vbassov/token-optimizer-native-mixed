@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -272,7 +274,7 @@ func prrComputeDelta(oldContent, newContent, filename string) *prrDeltaResult {
 		}
 	}
 	text := filename + ": " + strconv.Itoa(added+removed) + " lines changed (+" + strconv.Itoa(added) + "/-" + strconv.Itoa(removed) + ")\n" + strings.Join(diff, "")
-	if runeLen(text) > prrMaxDeltaChars {
+	if pyx.RuneLen(text) > prrMaxDeltaChars {
 		return nil
 	}
 	return &prrDeltaResult{text, added, removed}

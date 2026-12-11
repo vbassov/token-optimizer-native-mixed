@@ -8,7 +8,7 @@ package main
 // UTC-offset table of native_compute._tz_table built from Go's time.Local
 // (Windows: GetTimeZoneInformation, the current rule for every year, as the
 // C runtime's localtime does), or from the C runtime's own reading of TZ when
-// that is set (colTZWall, mt_crttz_windows.go).
+// that is set (platform.ColTZWall, mt_crttz_windows.go).
 //
 // One context per process (collect is one process): cards are added for the
 // model strings computeSession asks for, and computeCtx.prepare re-run.
@@ -21,6 +21,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // colCtxState is the process's context and what it was built from.
@@ -47,11 +50,11 @@ func colCtxFor(e *colEnv) *colCtxState {
 	if colCtxCur != nil && colCtxCur.e == e {
 		return colCtxCur
 	}
-	wall := colTZWall(e.getenv("TZ")) // a TZ the C runtime reads itself
-	s := &colCtxState{e: e, tier: pricingTier(e.ptQEnv)}
+	wall := platform.ColTZWall(e.getenv("TZ")) // a TZ the C runtime reads itself
+	s := &colCtxState{e: e, tier: pricingTier(e.Env)}
 	ctx := &computeCtx{V: 1, Models: map[string]*priceCard{}}
 	ctx.Skills.OK, ctx.Skills.Names, ctx.Skills.NameToDir = colScanSkills(e)
-	ctx.TZ, ctx.TZMax = colTZTable(wall, e.now)
+	ctx.TZ, ctx.TZMax = colTZTable(wall, e.Now)
 	ctx.prepare()
 	s.ctx = ctx
 	colCtxCur = s
@@ -79,7 +82,7 @@ func colBuildComputeCtx(e *colEnv, models []string) *computeCtx {
 
 // colTZTable is native_compute._tz_table() at now: [first second, UTC offset]
 // from 2015-01-01 UTC, stepping one day and bisecting each change. wall is
-// colTZWall's local time for a TZ the C runtime reads itself; nil is Go's
+// platform.ColTZWall's local time for a TZ the C runtime reads itself; nil is Go's
 // time.Local (TZ unset or empty: the Windows zone the C runtime asks for).
 func colTZTable(wall func(int64) int64, now time.Time) ([][2]int64, int64) {
 	offset := func(t int64) int64 {
@@ -125,16 +128,16 @@ func colFloorDiv(a, b int64) int64 {
 
 // colSkillScanDirs is runtime._skill_scan_dirs().
 func colSkillScanDirs(e *colEnv) []string {
-	dirs := []string{filepath.Join(e.claudeDir, "skills")}
-	if e.cwd == "" {
+	dirs := []string{filepath.Join(e.ClaudeDir, "skills")}
+	if e.Cwd == "" {
 		return dirs
 	}
-	proj := filepath.Join(e.cwd, ".claude")
+	proj := filepath.Join(e.Cwd, ".claude")
 	lst, lerr := os.Lstat(proj)
 	if !colIsDir(proj) || lerr != nil || lst.Mode()&os.ModeSymlink != 0 {
 		return dirs
 	}
-	if !colSamePath(colResolve(proj), colResolve(e.claudeDir)) {
+	if !colSamePath(colResolve(proj), colResolve(e.ClaudeDir)) {
 		dirs = append(dirs, filepath.Join(proj, "skills"))
 	}
 	return dirs
@@ -191,11 +194,11 @@ func colScanSkills(e *colEnv) (ok bool, names []string, nameToDir map[string]str
 				continue
 			}
 			for _, line := range strings.Split(content[3:3+end], "\n") {
-				stripped := stripSpace(line)
+				stripped := pyx.StripSpace(line)
 				if !strings.HasPrefix(stripped, "name:") {
 					continue
 				}
-				fm := strings.Trim(strings.Trim(stripSpace(stripped[5:]), `"`), "'")
+				fm := strings.Trim(strings.Trim(pyx.StripSpace(stripped[5:]), `"`), "'")
 				if fm != "" && fm != it.Name() {
 					nameToDir[fm] = it.Name()
 				}
@@ -253,7 +256,7 @@ func colReadTextPrefix(p string, n int) (string, bool) {
 			return "", false
 		}
 	}
-	return runeHead(colUniversalNewlines(string(buf[:good])), n), true
+	return pyx.RuneHead(colUniversalNewlines(string(buf[:good])), n), true
 }
 
 // colUniversalNewlines is text-mode newline translation ("\r\n", "\r" -> "\n").

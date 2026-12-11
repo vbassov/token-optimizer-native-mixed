@@ -3,6 +3,8 @@ package main
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // A µ, Å or π must not stop the gates, the failure detector, intel or the
@@ -27,11 +29,11 @@ func TestPtCaseGuardLetsMicroSignThrough(t *testing.T) {
 func TestPtResolveBashPathTilde(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
-	p, found, ok := ptResolveBashPath("~/notes/a.txt", `C:\work`)
+	p, found, ok := platform.PtResolveBashPath("~/notes/a.txt", `C:\work`)
 	if want := filepath.Join(home, "notes", "a.txt"); p != want || !found || !ok {
 		t.Fatalf("got %q %v %v, want %q", p, found, ok, want)
 	}
-	if _, _, ok := ptResolveBashPath("~other/a.txt", `C:\work`); ok {
+	if _, _, ok := platform.PtResolveBashPath("~other/a.txt", `C:\work`); ok {
 		t.Fatal("~user must not be judged")
 	}
 }

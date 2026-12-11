@@ -23,6 +23,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssMisc2CCFloor is _SUBAGENT_CACHE_CC_FLOOR.
@@ -38,7 +41,7 @@ const (
 // replace it.
 var ssMisc2ClaudeVersion = ssMisc2ProbeClaudeVersion
 
-var ssMisc2SemverRe = lazyRe(`[0-9]+\.[0-9]+\.[0-9]+`)
+var ssMisc2SemverRe = pyx.LazyRe(`[0-9]+\.[0-9]+\.[0-9]+`)
 
 func ssMisc2ProbeClaudeVersion(c *ssCtx) ([3]int64, bool) {
 	raw := ""
@@ -49,11 +52,11 @@ func ssMisc2ProbeClaudeVersion(c *ssCtx) ([3]int64, bool) {
 			if !ok {
 				ssMiscAbortNow() // result.stdout is None: .strip() raises AttributeError
 			}
-			raw = stripSpace(out)
+			raw = pyx.StripSpace(out)
 		}
 	}
-	if !ptASCII(raw) {
-		ptQFail("claude --version output with non-ASCII text") // \d and int() take Unicode digits
+	if !pyx.PtASCII(raw) {
+		pyx.PtQFail("claude --version output with non-ASCII text") // \d and int() take Unicode digits
 	}
 	m := ssMisc2SemverRe().FindString(raw)
 	if m == "" {
@@ -63,7 +66,7 @@ func ssMisc2ProbeClaudeVersion(c *ssCtx) ([3]int64, bool) {
 	for i, part := range strings.SplitN(m, ".", 3) {
 		n, err := strconv.ParseInt(part, 10, 64)
 		if err != nil {
-			ptQFail("claude version part outside int64")
+			pyx.PtQFail("claude version part outside int64")
 		}
 		v[i] = n
 	}
@@ -82,8 +85,8 @@ func ssMisc2Less(a, b [3]int64) bool {
 
 // ssMisc2Undo is _subagent_cache_undo(data, now, why): remove the key (only
 // while it is still "1h") and record why; true when it changed settings.json.
-func ssMisc2Undo(c *ssCtx, data jsonObj, now float64, why string) bool {
-	val, has := jsonObjGet(data, ssSCKey)
+func ssMisc2Undo(c *ssCtx, data pyx.JsonObj, now float64, why string) bool {
+	val, has := pyx.JsonObjGet(data, ssSCKey)
 	if !has {
 		return false // key already absent
 	}
@@ -93,13 +96,13 @@ func ssMisc2Undo(c *ssCtx, data jsonObj, now float64, why string) bool {
 	if !ssMisc2WriteSettingsRemoving(c, ssObjDel(data, ssSCKey), ssSCKey) {
 		return false // write-refused
 	}
-	ssSCWriteMarker(c, jsonObj{{"state", why}, {"ts", now}, {"set_by", "token-optimizer"}})
+	ssSCWriteMarker(c, pyx.JsonObj{{K: "state", V: why}, {K: "ts", V: now}, {K: "set_by", V: "token-optimizer"}})
 	return true
 }
 
 // ssMisc2Notice prints one _subagent_cache_session_start_lines() line.
 func ssMisc2Notice(c *ssCtx, line string) {
-	c.Print(jsonDumps(jsonObj{{"systemMessage", line}}, true, false))
+	c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: line}}, true, false))
 }
 
 // ssMisc2ForceOn is _subagent_cache_session_start_lines() with the force-on
@@ -126,7 +129,7 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 		if !ok {
 			return false // unknown-settings
 		}
-		val, has := jsonObjGet(data, ssSCKey)
+		val, has := pyx.JsonObjGet(data, ssSCKey)
 		if s, isStr := val.(string); has && isStr && s == "1h" {
 			return false // set
 		}
@@ -141,7 +144,7 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 		return false
 	}
 	for _, k := range []string{"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "FORCE_PROMPT_CACHING_5M"} {
-		if v, _ := c.env.env(k); stripSpace(v) != "" {
+		if v, _ := c.env.Getenv(k); pyx.StripSpace(v) != "" {
 			return false // env-override
 		}
 	}
@@ -154,7 +157,7 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 	}
 	missing := !ptQExists(ssSettingsPath(c))
 	if ssObjHas(data, ssSCKey) {
-		ssSCWriteMarker(c, jsonObj{{"state", "user-set"}, {"ts", now}, {"set_by", "user"}})
+		ssSCWriteMarker(c, pyx.JsonObj{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
 		return false
 	}
 	ver, known := ssMisc2ClaudeVersion(c)
@@ -169,41 +172,41 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 	if !ssWriteSettingsAtomic(c, jsonObjSet(ssObjCopy(data), ssSCKey, "1h")) {
 		return false // write-refused
 	}
-	ssSCWriteMarker(c, jsonObj{
-		{"state", "set"},
-		{"set_ts", now},
-		{"previous", jsonObj{{"present", false}}},
-		{"set_by", "token-optimizer"},
-		{"auto_decision", jsonObj{{"decision", "forced-on"},
-			{"reason", ssSCEnv + "=1 (always on)"}, {"ts", now}}},
+	ssSCWriteMarker(c, pyx.JsonObj{
+		{K: "state", V: "set"},
+		{K: "set_ts", V: now},
+		{K: "previous", V: pyx.JsonObj{{K: "present", V: false}}},
+		{K: "set_by", V: "token-optimizer"},
+		{K: "auto_decision", V: pyx.JsonObj{{K: "decision", V: "forced-on"},
+			{K: "reason", V: ssSCEnv + "=1 (always on)"}, {K: "ts", V: now}}},
 	})
 	ssMisc2Notice(c, notice)
 	return true
 }
 
 // ssMisc2VerdictFor is _subagent_cache_verdict_for(now, since_ts) for a float window.
-func ssMisc2VerdictFor(c *ssCtx, now, since float64) (string, jsonObj) {
-	f := ptQReadJSON(filepath.Join(c.snap, ssSCVerdictName), false)
-	if f.state != jsonFileOK {
+func ssMisc2VerdictFor(c *ssCtx, now, since float64) (string, pyx.JsonObj) {
+	f := platform.PtQReadJSON(filepath.Join(c.snap, ssSCVerdictName), false)
+	if f.State != platform.JsonFileOK {
 		return "missing", nil
 	}
-	rec, ok := f.v.(jsonObj)
+	rec, ok := f.V.(pyx.JsonObj)
 	if !ok {
 		return "missing", nil
 	}
-	have, _ := jsonObjGet(rec, "since_ts")
+	have, _ := pyx.JsonObjGet(rec, "since_ts")
 	same := false
 	if have != nil {
-		h, st := pyFloatAny(have)
-		if st != pyFloatOK {
+		h, st := pyx.FloatAny(have)
+		if st != pyx.FloatOK {
 			return "missing", nil
 		}
 		d := h - since
 		same = d < 1e-6 && d > -1e-6
 	}
-	ts, _ := jsonObjGet(rec, "ts")
-	tf, st := pyFloatAny(ts)
-	if st != pyFloatOK {
+	ts, _ := pyx.JsonObjGet(rec, "ts")
+	tf, st := pyx.FloatAny(ts)
+	if st != pyx.FloatOK {
 		return "missing", nil
 	}
 	if !same {
@@ -224,17 +227,17 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 	if len(marker) == 0 || ssSCState(marker) != "set" {
 		return
 	}
-	setV, _ := jsonObjGet(marker, "set_ts")
-	setTS, st := pyFloatAny(setV)
-	if st != pyFloatOK {
+	setV, _ := pyx.JsonObjGet(marker, "set_ts")
+	setTS, st := pyx.FloatAny(setV)
+	if st != pyx.FloatOK {
 		return
 	}
 	elapsedDays := (now - setTS) / 86400.0
 	if elapsedDays < ssMisc2TripMinDays {
 		return
 	}
-	if j, _ := jsonObjGet(marker, "judged_ts"); j != nil {
-		if jf, st := pyFloatAny(j); st == pyFloatOK && now-jf < ssMisc2TripRejudge {
+	if j, _ := pyx.JsonObjGet(marker, "judged_ts"); j != nil {
+		if jf, st := pyx.FloatAny(j); st == pyx.FloatOK && now-jf < ssMisc2TripRejudge {
 			return
 		}
 	}
@@ -247,37 +250,37 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 		ssSCSpawnScan(c, now, &since)
 		return
 	}
-	complete, _ := jsonObjGet(rec, "complete")
-	payoffV, _ := jsonObjGet(rec, "payoff")
-	payoff, isObj := payoffV.(jsonObj)
-	if !ptQTruthy(complete) || !isObj {
+	complete, _ := pyx.JsonObjGet(rec, "complete")
+	payoffV, _ := pyx.JsonObjGet(rec, "payoff")
+	payoff, isObj := payoffV.(pyx.JsonObj)
+	if !pyx.PtQTruthy(complete) || !isObj {
 		record()
 		return
 	}
 	var sample any = int64(0)
-	if v, _ := jsonObjGet(payoff, "subagent_requests"); ptQTruthy(v) {
+	if v, _ := pyx.JsonObjGet(payoff, "subagent_requests"); pyx.PtQTruthy(v) {
 		sample = v
 	}
-	sn, isNum := ptQNumOf(sample)
+	sn, isNum := pyx.PtQNumOf(sample)
 	if !isNum {
 		ssMiscAbortNow() // str / list / dict < int: TypeError
 	}
-	if sn.float() < ssSCMinRequests {
+	if sn.Float() < ssSCMinRequests {
 		record()
 		return
 	}
-	netV, _ := jsonObjGet(payoff, "net_usd_est")
-	net, isNum := ptQNumOf(netV)
-	if !isNum || !(net.float() < 0 || net.float() != net.float()) {
+	netV, _ := pyx.JsonObjGet(payoff, "net_usd_est")
+	net, isNum := pyx.PtQNumOf(netV)
+	if !isNum || !(net.Float() < 0 || net.Float() != net.Float()) {
 		record() // judged and kept (NaN >= 0 is False: it goes on to the revert)
 		return
 	}
-	nf := net.float()
+	nf := net.Float()
 	if nf < 0 {
 		nf = -nf
 	}
 	notice := "Token Optimizer removed the subagent 1-hour cache setting: the " +
-		"estimated net over the last " + strconv.FormatInt(pyTruncInt(elapsedDays), 10) + " days was " +
+		"estimated net over the last " + strconv.FormatInt(pyx.TruncInt(elapsedDays), 10) + " days was " +
 		"-$" + ssFmt2(nf) + " (the 1-hour write premium outweighed the " +
 		"5-minute rewrites it avoided). Set again: " + ssDmnMeasureCLI(c) + " subagent-cache enable"
 	data, ok := ssSettingsReadForWrite(c)

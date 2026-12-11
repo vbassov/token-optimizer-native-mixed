@@ -19,30 +19,32 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // rpKWStatus is row.get("status") when it is one of the ledger's words ("" otherwise).
-func rpKWStatus(r jsonObj) string {
+func rpKWStatus(r pyx.JsonObj) string {
 	s, _ := dbCacheStatus(r).(string)
 	return s
 }
 
 // rpKWSpendSummary is cache_policy.keepwarm_spend_summary(days, now, rows); days is
 // an int64 or nil (None: every row).
-func rpKWSpendSummary(c *dbCtx, rows []jsonObj, days any, now float64) jsonObj {
+func rpKWSpendSummary(c *dbCtx, rows []pyx.JsonObj, days any, now float64) pyx.JsonObj {
 	cutoff := math.Inf(-1)
 	if d, ok := days.(int64); ok {
 		cutoff = now - float64(d)*86400.0
 	}
-	tsOf := func(r jsonObj) float64 {
-		f, ok := dbCacheFloatOr0(ptQGet(r, "ts", int64(0)))
+	tsOf := func(r pyx.JsonObj) float64 {
+		f, ok := dbCacheFloatOr0(pyx.PtQGet(r, "ts", int64(0)))
 		if !ok {
 			return 0.0
 		}
 		return f
 	}
-	sidOf := func(r jsonObj) any {
-		if v := ptQGet(r, "session_id", nil); ptQTruthy(v) {
+	sidOf := func(r pyx.JsonObj) any {
+		if v := pyx.PtQGet(r, "session_id", nil); pyx.PtQTruthy(v) {
 			return v
 		}
 		return "unknown"
@@ -51,7 +53,7 @@ func rpKWSpendSummary(c *dbCtx, rows []jsonObj, days any, now float64) jsonObj {
 	for _, r := range rows {
 		switch rpKWStatus(r) {
 		case "ok", "error", "timeout", "cancelled":
-			k := dbCacheTupleKey(sidOf(r), ptQGet(r, "action_id", nil))
+			k := dbCacheTupleKey(sidOf(r), pyx.PtQGet(r, "action_id", nil))
 			outcomes[k] = append(outcomes[k], tsOf(r))
 		}
 	}
@@ -84,13 +86,13 @@ func rpKWSpendSummary(c *dbCtx, rows []jsonObj, days any, now float64) jsonObj {
 		sid := sidOf(r)
 		switch st {
 		case "ok", "error", "timeout":
-			cost := dbCacheMustFloatOr0(ptQGet(r, "cost_usd", 0.0))
-			if cost <= 0 && ptQTruthy(ptQGet(r, "prefix_proxy", nil)) {
-				cost = dbCachePingCostEst(c, ptQGet(r, "prefix_proxy", nil), ptQGet(r, "model", nil))
+			cost := dbCacheMustFloatOr0(pyx.PtQGet(r, "cost_usd", 0.0))
+			if cost <= 0 && pyx.PtQTruthy(pyx.PtQGet(r, "prefix_proxy", nil)) {
+				cost = dbCachePingCostEst(c, pyx.PtQGet(r, "prefix_proxy", nil), pyx.PtQGet(r, "model", nil))
 			}
 			spend += cost
 			pings++
-			if p, ok := ptQGet(r, "proof", nil).(bool); ok && !p {
+			if p, ok := pyx.PtQGet(r, "proof", nil).(bool); ok && !p {
 				lossN++
 			}
 			switch st {
@@ -105,7 +107,7 @@ func rpKWSpendSummary(c *dbCtx, rows []jsonObj, days any, now float64) jsonObj {
 			s.spend += cost
 			s.pings++
 		case "firing":
-			k := dbCacheTupleKey(sid, ptQGet(r, "action_id", nil))
+			k := dbCacheTupleKey(sid, pyx.PtQGet(r, "action_id", nil))
 			sib := outcomes[k]
 			claimed := false
 			for i, at := range sib {
@@ -116,7 +118,7 @@ func rpKWSpendSummary(c *dbCtx, rows []jsonObj, days any, now float64) jsonObj {
 				}
 			}
 			if !claimed {
-				est := dbCacheMustFloatOr0(ptQGet(r, "est_cost_usd", 0.0))
+				est := dbCacheMustFloatOr0(pyx.PtQGet(r, "est_cost_usd", 0.0))
 				spend += est
 				pings++
 				errN++
@@ -131,7 +133,7 @@ func rpKWSpendSummary(c *dbCtx, rows []jsonObj, days any, now float64) jsonObj {
 			if st == "loss" {
 				seen = seenL
 			}
-			if key := ptQGet(r, "pause_key", nil); key != nil {
+			if key := pyx.PtQGet(r, "pause_key", nil); key != nil {
 				h := dbCacheHashKey(key)
 				if seen[h] {
 					continue
@@ -139,7 +141,7 @@ func rpKWSpendSummary(c *dbCtx, rows []jsonObj, days any, now float64) jsonObj {
 				seen[h] = true
 			}
 			if st == "realized" {
-				v := dbCacheMustFloatOr0(ptQGet(r, "realized_usd", 0.0))
+				v := dbCacheMustFloatOr0(pyx.PtQGet(r, "realized_usd", 0.0))
 				realized += v
 				realizedN++
 				session(sid).realized += v
@@ -154,28 +156,28 @@ func rpKWSpendSummary(c *dbCtx, rows []jsonObj, days any, now float64) jsonObj {
 	}
 	top := []any{}
 	for _, s := range order {
-		top = append(top, jsonObj{{"session_id", s.sid}, {"realized_usd", s.realized}, {"spend_usd", s.spend}, {"pings", s.pings}})
+		top = append(top, pyx.JsonObj{{K: "session_id", V: s.sid}, {K: "realized_usd", V: s.realized}, {K: "spend_usd", V: s.spend}, {K: "pings", V: s.pings}})
 	}
 	r6 := func(f float64) float64 {
 		if math.IsNaN(f) || math.IsInf(f, 0) {
-			ptQFail("keep-warm spend that is not finite")
+			pyx.PtQFail("keep-warm spend that is not finite")
 		}
-		return pyRoundN(pyFl(f), 6).f
+		return pyx.RoundN(pyx.Fl(f), 6).F
 	}
-	return jsonObj{
-		{"spend_usd", r6(spend)},
-		{"realized_usd", r6(realized)},
-		{"net_usd", r6(realized - spend)},
-		{"pings", pings},
-		{"ok_count", okN},
-		{"error_count", errN},
-		{"timeout_count", toN},
-		{"realized_count", realizedN},
-		{"loss_count", lossN},
-		{"orphan_firing_count", orphanN},
-		{"orphan_firing_usd", r6(orphanUSD)},
-		{"top_sessions", top},
-		{"period_days", days},
+	return pyx.JsonObj{
+		{K: "spend_usd", V: r6(spend)},
+		{K: "realized_usd", V: r6(realized)},
+		{K: "net_usd", V: r6(realized - spend)},
+		{K: "pings", V: pings},
+		{K: "ok_count", V: okN},
+		{K: "error_count", V: errN},
+		{K: "timeout_count", V: toN},
+		{K: "realized_count", V: realizedN},
+		{K: "loss_count", V: lossN},
+		{K: "orphan_firing_count", V: orphanN},
+		{K: "orphan_firing_usd", V: r6(orphanUSD)},
+		{K: "top_sessions", V: top},
+		{K: "period_days", V: days},
 	}
 }
 
@@ -202,9 +204,9 @@ func rpKWMeterSamples(c *dbCtx) []any {
 		if line == "" {
 			continue
 		}
-		v, err := jsonLoads(line)
-		if err == errPyJSONUnsure {
-			ptQFail("meter sample JSON this port cannot judge")
+		v, err := pyx.JsonLoads(line)
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("meter sample JSON this port cannot judge")
 		}
 		if err == nil {
 			rows = append(rows, v)
@@ -224,26 +226,26 @@ func rpKWPyNumber(v any) (float64, bool) {
 	case string, nil:
 		return 0, false
 	}
-	n, ok := ptQNumOf(v)
+	n, ok := pyx.PtQNumOf(v)
 	if !ok {
 		return 0, false
 	}
-	return n.float(), true
+	return n.Float(), true
 }
 
 // rpKWMeasuredPingMeter is _keepwarm_measured_ping_meter(samples, window).
-func rpKWMeasuredPingMeter(samples []any, window string) jsonObj {
+func rpKWMeasuredPingMeter(samples []any, window string) pyx.JsonObj {
 	var deltas []float64
 	for _, s := range samples {
-		d, ok := s.(jsonObj)
+		d, ok := s.(pyx.JsonObj)
 		if !ok {
-			ptQFail("meter sample that is not a dict") // AttributeError
+			pyx.PtQFail("meter sample that is not a dict") // AttributeError
 		}
-		if st, _ := ptQGet(d, "status", nil).(string); st != "ok" {
+		if st, _ := pyx.PtQGet(d, "status", nil).(string); st != "ok" {
 			continue
 		}
-		b, okB := rpKWPyNumber(ptQGet(d, window+"_before", nil))
-		a, okA := rpKWPyNumber(ptQGet(d, window+"_after", nil))
+		b, okB := rpKWPyNumber(pyx.PtQGet(d, window+"_before", nil))
+		a, okA := rpKWPyNumber(pyx.PtQGet(d, window+"_after", nil))
 		if !okB || !okA {
 			continue
 		}
@@ -266,11 +268,11 @@ func rpKWMeasuredPingMeter(samples []any, window string) jsonObj {
 			median = (vals[n/2-1] + vals[n/2]) / 2.0
 		}
 	}
-	return jsonObj{{"n", int64(len(deltas))}, {"median_pct", median}}
+	return pyx.JsonObj{{K: "n", V: int64(len(deltas))}, {K: "median_pct", V: median}}
 }
 
 // rpKWQuotaValue is keepwarm_quota_value_summary(days) with every input read here.
-func rpKWQuotaValue(c *dbCtx, days int64, now float64) jsonObj {
+func rpKWQuotaValue(c *dbCtx, days int64, now float64) pyx.JsonObj {
 	rows := dbCacheLedgerRows(c)
 	ds := rpKWSpendSummary(c, rows, days, now)
 	return rpKWQuotaValueFrom(c, days, now, ds, rpKWMeterSamples(c))
@@ -278,11 +280,11 @@ func rpKWQuotaValue(c *dbCtx, days int64, now float64) jsonObj {
 
 // rpKWQuotaValueFrom is keepwarm_quota_value_summary(days, now, dollar_summary=ds,
 // meter_samples=samples); the meters are read here.
-func rpKWQuotaValueFrom(c *dbCtx, days int64, now float64, ds jsonObj, samples []any) jsonObj {
+func rpKWQuotaValueFrom(c *dbCtx, days int64, now float64, ds pyx.JsonObj, samples []any) pyx.JsonObj {
 	m := dbRunwayReadMeters(c, now)
 
-	spend := rpNum(rpIdx(ds, "spend_usd")).float()
-	realized := rpNum(rpIdx(ds, "realized_usd")).float()
+	spend := rpNum(rpIdx(ds, "spend_usd")).Float()
+	realized := rpNum(rpIdx(ds, "realized_usd")).Float()
 	okPings := colPyInt(rpIdx(ds, "ok_count"))
 	realizedN := colPyInt(rpIdx(ds, "realized_count"))
 	var ratio any
@@ -318,21 +320,21 @@ func rpKWQuotaValueFrom(c *dbCtx, days int64, now float64, ds jsonObj, samples [
 		rec = "Keep-warm quota impact is not yet measurable."
 	}
 	if ratio != nil {
-		ratio = pyRoundN(pyFl(ratioF), 4).f
+		ratio = pyx.RoundN(pyx.Fl(ratioF), 4).F
 	}
-	r6 := func(f float64) float64 { return pyRoundN(pyFl(f), 6).f }
-	return jsonObj{
-		{"currency", "rate-limit-quota"},
-		{"period_days", days},
-		{"meters", jsonObj{{"available", m.available}, {"five_hour_pct", m.fh}, {"seven_day_pct", m.sd},
-			{"stale", m.stale}, {"age_s", m.age}}},
-		{"modeled", jsonObj{{"spend_usd", r6(spend)}, {"realized_usd", r6(realized)}, {"ratio", ratio},
-			{"net_usd", r6(realized - spend)}, {"ok_pings", okPings}, {"realized_count", realizedN}}},
-		{"measured", jsonObj{{"seven_day", sd}, {"five_hour", fh}}},
-		{"confidence", confidence},
-		{"verdict", verdict},
-		{"recommendation", rec},
-		{"gate_changed", false},
+	r6 := func(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 6).F }
+	return pyx.JsonObj{
+		{K: "currency", V: "rate-limit-quota"},
+		{K: "period_days", V: days},
+		{K: "meters", V: pyx.JsonObj{{K: "available", V: m.available}, {K: "five_hour_pct", V: m.fh}, {K: "seven_day_pct", V: m.sd},
+			{K: "stale", V: m.stale}, {K: "age_s", V: m.age}}},
+		{K: "modeled", V: pyx.JsonObj{{K: "spend_usd", V: r6(spend)}, {K: "realized_usd", V: r6(realized)}, {K: "ratio", V: ratio},
+			{K: "net_usd", V: r6(realized - spend)}, {K: "ok_pings", V: okPings}, {K: "realized_count", V: realizedN}}},
+		{K: "measured", V: pyx.JsonObj{{K: "seven_day", V: sd}, {K: "five_hour", V: fh}}},
+		{K: "confidence", V: confidence},
+		{K: "verdict", V: verdict},
+		{K: "recommendation", V: rec},
+		{K: "gate_changed", V: false},
 	}
 }
 
@@ -341,13 +343,13 @@ func runKeepwarmQuotaValue(args []string) int {
 		asJSON := containsStr(args, "--json")
 		c := rpDbCtx()
 		defer c.close()
-		var qv jsonObj
+		var qv pyx.JsonObj
 		func() {
 			defer dbGuard(dbCacheGuard)
 			qv = rpKWQuotaValue(c, 7, dbEpoch(time.Now()))
 		}()
 		if asJSON {
-			o.P(jsonDumps(qv, true, false))
+			o.P(pyx.JsonDumps(qv, true, false))
 			return 0
 		}
 		mt := rpIdx(qv, "meters")
@@ -357,7 +359,7 @@ func runKeepwarmQuotaValue(args []string) int {
 		fh, sd := rpIdx(mt, "five_hour_pct"), rpIdx(mt, "seven_day_pct")
 		if fh != nil && sd != nil {
 			meter = "5h=" + rpF(fh, ".0f") + "%  7d=" + rpF(sd, ".0f") + "%"
-			if ptQTruthy(rpIdx(mt, "stale")) {
+			if pyx.PtQTruthy(rpIdx(mt, "stale")) {
 				meter += "  (STALE)"
 			}
 		}

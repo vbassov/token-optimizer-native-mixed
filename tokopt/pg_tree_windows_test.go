@@ -14,6 +14,8 @@ import (
 	"testing"
 	"unicode/utf16"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -179,7 +181,7 @@ func TestPgArchiveSessionIDIsSanitized(t *testing.T) {
 		"abc-123_DEF/../": "abc-123_DEF",
 		"":                "unknown",
 	} {
-		if got := ptSanitizeSessionID(in); got != want {
+		if got := pyx.PtSanitizeSessionID(in); got != want {
 			t.Errorf("ptSanitizeSessionID(%q) = %q, want %q", in, got, want)
 		}
 	}

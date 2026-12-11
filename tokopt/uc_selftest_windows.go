@@ -18,6 +18,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func ucModSelftest() int {
@@ -56,9 +58,9 @@ func ucModSelftestRun() error {
 	env := append(os.Environ(), "HOME="+root, "USERPROFILE="+root, "CLAUDE_CONFIG_DIR="+root,
 		"TOKEN_OPTIMIZER_SNAPSHOT_DIR="+data, "TOKEN_OPTIMIZER_RUNTIME=claude")
 	for _, action := range []string{"warm-prepare", "warm-cancel"} {
-		event := jsonDumps(jsonObj{{"action", action}, {"action_id", "selftest"}, {"session_id", "selftest-session"},
-			{"timestamp", seconds(time.Now())}, {"transcript_path", transcript}, {"byte_size", st.Size()},
-			{"transcript_mtime", seconds(st.ModTime())}}, true, false)
+		event := pyx.JsonDumps(pyx.JsonObj{{K: "action", V: action}, {K: "action_id", V: "selftest"}, {K: "session_id", V: "selftest-session"},
+			{K: "timestamp", V: seconds(time.Now())}, {K: "transcript_path", V: transcript}, {K: "byte_size", V: st.Size()},
+			{K: "transcript_mtime", V: seconds(st.ModTime())}}, true, false)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		cmd := exec.CommandContext(ctx, self, "mod-action")
 		cmd.Env, cmd.Stdin = env, strings.NewReader(event)
@@ -69,9 +71,9 @@ func ucModSelftestRun() error {
 		if err != nil {
 			return fmt.Errorf("%s failed: %w", action, err)
 		}
-		reply, err := jsonLoads(stripSpace(stdout.String()))
-		obj, _ := reply.(jsonObj)
-		if err != nil || !ptQTruthy(ptQGet(obj, "ok", nil)) {
+		reply, err := pyx.JsonLoads(pyx.StripSpace(stdout.String()))
+		obj, _ := reply.(pyx.JsonObj)
+		if err != nil || !pyx.PtQTruthy(pyx.PtQGet(obj, "ok", nil)) {
 			return errors.New(action + " failed")
 		}
 	}
@@ -80,13 +82,13 @@ func ucModSelftestRun() error {
 		return err
 	}
 	var statuses []string
-	for _, row := range splitLines(string(raw)) {
-		v, err := jsonLoads(row)
+	for _, row := range pyx.SplitLines(string(raw)) {
+		v, err := pyx.JsonLoads(row)
 		if err != nil {
 			return err
 		}
-		obj, _ := v.(jsonObj)
-		s, _ := ptQGet(obj, "status", nil).(string)
+		obj, _ := v.(pyx.JsonObj)
+		s, _ := pyx.PtQGet(obj, "status", nil).(string)
 		statuses = append(statuses, s)
 	}
 	if !slices.Equal(statuses, []string{"firing", "cancelled"}) {

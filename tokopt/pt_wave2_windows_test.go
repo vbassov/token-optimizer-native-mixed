@@ -7,13 +7,15 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // A damaged plugin registry now means "no candidates" instead of a hand-off.
 // The orphan cleanup deletes whatever is not registered, so it must delete
 // nothing then.
 func TestPtDamagedRegistryReclaimsNothing(t *testing.T) {
-	dir := resolveLoose(t.TempDir()) // CI temp paths use 8.3 names
+	dir := platform.ResolveLoose(t.TempDir()) // CI temp paths use 8.3 names
 	claude := filepath.Join(dir, "claude")
 	data := filepath.Join(claude, "plugins", "data", "token-optimizer-old")
 	t.Setenv("USERPROFILE", dir)

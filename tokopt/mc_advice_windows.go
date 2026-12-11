@@ -19,6 +19,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -41,7 +44,7 @@ const (
 
 var (
 	mcAdviceCandidates = []int64{300_000, 400_000, 500_000, 650_000, 800_000}
-	mcAdviceDriveRe    = lazyRe(`^[A-Za-z]:/`)
+	mcAdviceDriveRe    = pyx.LazyRe(`^[A-Za-z]:/`)
 )
 
 // mcAdviceSession is what _advice_session_data keeps of one transcript.
@@ -62,10 +65,10 @@ type mcAdviceBound struct {
 // mcAdviceNormPath is _advice_norm_path ("" for None).
 func mcAdviceNormPath(v any) string {
 	p, ok := v.(string)
-	if !ok || stripSpace(p) == "" {
+	if !ok || pyx.StripSpace(p) == "" {
 		return ""
 	}
-	s := strings.ReplaceAll(stripSpace(p), `\`, "/")
+	s := strings.ReplaceAll(pyx.StripSpace(p), `\`, "/")
 	double := strings.HasPrefix(s, "//") && !strings.HasPrefix(s, "///")
 	s = path.Clean(s)
 	if double { // posixpath.normpath keeps exactly two leading slashes
@@ -86,19 +89,19 @@ func mcAdviceDelimiter(r rune) bool {
 
 // mcAdviceTargets is _advice_tool_targets(name, input).
 func mcAdviceTargets(name, input any) []string {
-	inp, isObj := input.(jsonObj)
+	inp, isObj := input.(pyx.JsonObj)
 	if !isObj {
 		return nil
 	}
 	var cands []any
 	switch name {
 	case "Read":
-		cands = []any{ptQGet(inp, "file_path", nil), ptQGet(inp, "path", nil)}
+		cands = []any{pyx.PtQGet(inp, "file_path", nil), pyx.PtQGet(inp, "path", nil)}
 	case "Grep", "Glob":
-		cands = []any{ptQGet(inp, "path", nil)}
+		cands = []any{pyx.PtQGet(inp, "path", nil)}
 	case "Bash":
-		if cmd, isStr := ptQGet(inp, "command", nil).(string); isStr {
-			for _, tok := range strings.FieldsFunc(runeHead(cmd, 4000), mcAdviceDelimiter) {
+		if cmd, isStr := pyx.PtQGet(inp, "command", nil).(string); isStr {
+			for _, tok := range strings.FieldsFunc(pyx.RuneHead(cmd, 4000), mcAdviceDelimiter) {
 				if strings.ContainsAny(tok, `/\`) {
 					cands = append(cands, tok)
 				}
@@ -124,8 +127,8 @@ func mcAdviceResultText(content any) string {
 	case []any:
 		var parts []string
 		for _, b := range c {
-			if o, isObj := b.(jsonObj); isObj {
-				if s, isStr := ptQGet(o, "text", nil).(string); isStr {
+			if o, isObj := b.(pyx.JsonObj); isObj {
+				if s, isStr := pyx.PtQGet(o, "text", nil).(string); isStr {
 					parts = append(parts, s)
 				}
 			} else if s, isStr := b.(string); isStr {
@@ -141,7 +144,7 @@ func mcAdviceResultText(content any) string {
 func mcAdviceKey(v any) string {
 	s, isStr := v.(string)
 	if !isStr && v != nil {
-		ptQFail("transcript id that is not a string")
+		pyx.PtQFail("transcript id that is not a string")
 	}
 	return s
 }
@@ -160,17 +163,17 @@ func (r *mcAdviceReader) line(line string) {
 		return
 	}
 	// open(errors="replace"), then json.loads with ValueError skipped.
-	line = cmDecodeUTF8Replace([]byte(line))
+	line = pyx.CmDecodeUTF8Replace([]byte(line))
 	v, err := colTSLoads(line)
-	if err == errPyJSONUnsure {
-		ptQFail("transcript JSON nested deeper than this port reads")
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("transcript JSON nested deeper than this port reads")
 	}
-	rec, isObj := v.(jsonObj)
+	rec, isObj := v.(pyx.JsonObj)
 	if err != nil || !isObj {
 		return
 	}
-	rtype := ptQGet(rec, "type", nil)
-	if rtype == "system" && ptQGet(rec, "subtype", nil) == "compact_boundary" {
+	rtype := pyx.PtQGet(rec, "type", nil)
+	if rtype == "system" && pyx.PtQGet(rec, "subtype", nil) == "compact_boundary" {
 		idx := len(r.d.turns)
 		if !r.d.boundaries[idx] {
 			r.d.boundaries[idx] = true
@@ -182,46 +185,46 @@ func (r *mcAdviceReader) line(line string) {
 		}
 		return
 	}
-	if ptQGet(rec, "isSidechain", nil) == true || ptQTruthy(ptQGet(rec, "agentId", nil)) {
+	if pyx.PtQGet(rec, "isSidechain", nil) == true || pyx.PtQTruthy(pyx.PtQGet(rec, "agentId", nil)) {
 		return
 	}
-	msg, isObj := ptQGet(rec, "message", nil).(jsonObj)
+	msg, isObj := pyx.PtQGet(rec, "message", nil).(pyx.JsonObj)
 	if !isObj {
 		return
 	}
-	content, isList := ptQGet(msg, "content", nil).([]any)
+	content, isList := pyx.PtQGet(msg, "content", nil).([]any)
 	if rtype == "user" {
 		for _, b := range content {
-			blk, isObj := b.(jsonObj)
-			if !isObj || ptQGet(blk, "type", nil) != "tool_result" {
+			blk, isObj := b.(pyx.JsonObj)
+			if !isObj || pyx.PtQGet(blk, "type", nil) != "tool_result" {
 				continue
 			}
-			id := mcAdviceKey(ptQGet(blk, "tool_use_id", nil))
+			id := mcAdviceKey(pyx.PtQGet(blk, "tool_use_id", nil))
 			if ent := r.pending[id]; ent != nil {
 				delete(r.pending, id)
-				ent.reread += ptEstimateTokens(mcAdviceResultText(ptQGet(blk, "content", nil)))
+				ent.reread += pyx.PtEstimateTokens(mcAdviceResultText(pyx.PtQGet(blk, "content", nil)))
 			}
 		}
 		return
 	}
-	if rtype != "assistant" || ptQGet(msg, "model", nil) == "<synthetic>" {
+	if rtype != "assistant" || pyx.PtQGet(msg, "model", nil) == "<synthetic>" {
 		return
 	}
-	u, isObj := ptQGet(msg, "usage", nil).(jsonObj)
+	u, isObj := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj)
 	if !isObj {
 		return
 	}
-	cr := ptQSafeInt(ptQGet(u, "cache_read_input_tokens", nil))
+	cr := pyx.PtQSafeInt(pyx.PtQGet(u, "cache_read_input_tokens", nil))
 	ctx := ptQContextTokenCount(ptQContextUsage(u))
 	if ctx <= 0 {
 		return
 	}
-	if m, isStr := ptQGet(msg, "model", nil).(string); isStr && m != "" {
+	if m, isStr := pyx.PtQGet(msg, "model", nil).(string); isStr && m != "" {
 		r.d.model = m
 	}
-	reqV := ptQGet(rec, "requestId", nil)
-	if !ptQTruthy(reqV) {
-		reqV = ptQGet(msg, "id", nil)
+	reqV := pyx.PtQGet(rec, "requestId", nil)
+	if !pyx.PtQTruthy(reqV) {
+		reqV = pyx.PtQGet(msg, "id", nil)
 	}
 	req := mcAdviceKey(reqV)
 	if n := len(r.d.turns); reqV != nil && req == r.prevReq && n > 0 {
@@ -246,15 +249,15 @@ func (r *mcAdviceReader) line(line string) {
 		}
 	}
 	for _, b := range content {
-		blk, isObj := b.(jsonObj)
-		if !isObj || ptQGet(blk, "type", nil) != "tool_use" {
+		blk, isObj := b.(pyx.JsonObj)
+		if !isObj || pyx.PtQGet(blk, "type", nil) != "tool_use" {
 			continue
 		}
-		targets := mcAdviceTargets(ptQGet(blk, "name", nil), ptQGet(blk, "input", nil))
+		targets := mcAdviceTargets(pyx.PtQGet(blk, "name", nil), pyx.PtQGet(blk, "input", nil))
 		if len(targets) == 0 {
 			continue
 		}
-		if id := ptQGet(blk, "id", nil); owner != nil && ptQTruthy(id) {
+		if id := pyx.PtQGet(blk, "id", nil); owner != nil && pyx.PtQTruthy(id) {
 			if slices.ContainsFunc(targets, func(t string) bool { return owner.seen[t] }) {
 				r.pending[mcAdviceKey(id)] = owner
 			}
@@ -299,7 +302,7 @@ func mcAdviceSessionData(file string) mcAdviceSession {
 
 // mcAdvicePick is the median of the measured values, or the default below the
 // minimum count; the second result is the printed record.
-func mcAdvicePick(values []int64, def int64) (int64, jsonObj) {
+func mcAdvicePick(values []int64, def int64) (int64, pyx.JsonObj) {
 	n, value, source := len(values), def, mcAdviceAssumedTag
 	if n >= mcAdviceMinMeasured {
 		v := slices.Clone(values)
@@ -311,7 +314,7 @@ func mcAdvicePick(values []int64, def int64) (int64, jsonObj) {
 		}
 		source = "measured"
 	}
-	return value, jsonObj{{"value", value}, {"n", int64(n)}, {"source", source}}
+	return value, pyx.JsonObj{{K: "value", V: value}, {K: "n", V: int64(n)}, {K: "source", V: source}}
 }
 
 // mcAdviceReplay is _advice_replay: (extra compactions, avoided tokens).
@@ -345,12 +348,12 @@ func mcAdviceReplay(s *mcAdviceSession, window, postCompact int64) (extra, avoid
 }
 
 // mcAdviceBands is _advice_quality_by_fill_band ({} where Python raises).
-func mcAdviceBands(e *colEnv) jsonObj {
-	dirs := []string{e.cacheDir, filepath.Join(e.claudeDir, "token-optimizer")}
-	if pd, ok := e.env("CLAUDE_PLUGIN_DATA"); ok && stripSpace(pd) != "" {
-		dirs = append(dirs, filepath.Join(stripSpace(pd), "token-optimizer"))
+func mcAdviceBands(e *colEnv) pyx.JsonObj {
+	dirs := []string{e.CacheDir, filepath.Join(e.ClaudeDir, "token-optimizer")}
+	if pd, ok := e.Getenv("CLAUDE_PLUGIN_DATA"); ok && pyx.StripSpace(pd) != "" {
+		dirs = append(dirs, filepath.Join(pyx.StripSpace(pd), "token-optimizer"))
 	}
-	data := filepath.Join(e.claudeDir, "plugins", "data")
+	data := filepath.Join(e.ClaudeDir, "plugins", "data")
 	if entries, err := os.ReadDir(data); err == nil {
 		for _, d := range entries {
 			if strings.Contains(d.Name(), "token-optimizer") {
@@ -377,37 +380,37 @@ func mcAdviceBands(e *colEnv) jsonObj {
 				continue
 			}
 			seen[file] = true
-			f := ptQReadJSON(file, false)
-			q, isObj := f.v.(jsonObj)
-			if f.state != jsonFileOK || !isObj {
+			f := platform.PtQReadJSON(file, false)
+			q, isObj := f.V.(pyx.JsonObj)
+			if f.State != platform.JsonFileOK || !isObj {
 				continue
 			}
-			cfd := jsonObj{}
-			if bd := ptQGet(q, "breakdown", nil); ptQTruthy(bd) {
-				o, isObj := bd.(jsonObj)
+			cfd := pyx.JsonObj{}
+			if bd := pyx.PtQGet(q, "breakdown", nil); pyx.PtQTruthy(bd) {
+				o, isObj := bd.(pyx.JsonObj)
 				if !isObj {
-					return jsonObj{}
+					return pyx.JsonObj{}
 				}
-				if c := ptQGet(o, "context_fill_degradation", nil); ptQTruthy(c) {
-					if cfd, isObj = c.(jsonObj); !isObj {
-						return jsonObj{}
+				if c := pyx.PtQGet(o, "context_fill_degradation", nil); pyx.PtQTruthy(c) {
+					if cfd, isObj = c.(pyx.JsonObj); !isObj {
+						return pyx.JsonObj{}
 					}
 				}
 			}
-			fill := ptQGet(cfd, "model_fill_pct", nil)
+			fill := pyx.PtQGet(cfd, "model_fill_pct", nil)
 			if fill == nil {
-				fill = ptQGet(cfd, "fill_pct", nil)
+				fill = pyx.PtQGet(cfd, "fill_pct", nil)
 			}
-			score := ptQGet(q, "score", nil)
+			score := pyx.PtQGet(q, "score", nil)
 			_, scoreBool := score.(bool)
 			_, fillBool := fill.(bool)
-			sn, sok := ptQNumOf(score)
-			fn, fok := ptQNumOf(fill)
+			sn, sok := pyx.PtQNumOf(score)
+			fn, fok := pyx.PtQNumOf(fill)
 			if !sok || !fok || scoreBool || fillBool {
 				continue
 			}
 			band := 3
-			switch v := fn.float(); {
+			switch v := fn.Float(); {
 			case v < 50:
 				band = 0
 			case v < 70:
@@ -415,17 +418,17 @@ func mcAdviceBands(e *colEnv) jsonObj {
 			case v < 80:
 				band = 2
 			}
-			sums[band] += sn.float()
+			sums[band] += sn.Float()
 			counts[band]++
 		}
 	}
-	out := jsonObj{}
+	out := pyx.JsonObj{}
 	for i, name := range names {
 		var avg any
 		if counts[i] > 0 {
-			avg = pyRoundN(pyFl(sums[i]/float64(counts[i])), 1).f
+			avg = pyx.RoundN(pyx.Fl(sums[i]/float64(counts[i])), 1).F
 		}
-		out = append(out, jsonKV{name, jsonObj{{"sessions", counts[i]}, {"avg_score", avg}}})
+		out = append(out, pyx.JsonKV{K: name, V: pyx.JsonObj{{K: "sessions", V: counts[i]}, {K: "avg_score", V: avg}}})
 	}
 	return out
 }
@@ -438,15 +441,15 @@ type mcAdviceRow struct {
 }
 
 type mcAdviceReport struct {
-	obj                         jsonObj
+	obj                         pyx.JsonObj
 	rows                        []mcAdviceRow
-	bands                       jsonObj
+	bands                       pyx.JsonObj
 	billing                     string
 	defaultTokens               int64
 	defaultSource               string
 	scanned, replayed, compacts int64
 	totalCacheRead, smallest    int64
-	postCtx, reread             jsonObj
+	postCtx, reread             pyx.JsonObj
 	tooThin                     bool
 }
 
@@ -516,7 +519,7 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 	if modal != nil {
 		modalAny = *modal
 	}
-	resolved := resolveCompactWindow(e.ptQEnv, modal)
+	resolved := resolveCompactWindow(e.Env, modal)
 	rep.defaultTokens, rep.defaultSource = resolved.tokens, resolved.source
 
 	candidates := slices.Clone(mcAdviceCandidates)
@@ -525,14 +528,14 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 	}
 	slices.Sort(candidates)
 
-	tier := colLoadPrices(e).tier(pricingTier(e.ptQEnv))
+	tier := colLoadPrices(e).tier(pricingTier(e.Env))
 	windows := []any{}
 	var unrounded []float64 // net USD of the rows below the user's window, ascending
 	var below []int64
 	allZeroExtra := true
 	for _, w := range candidates {
 		reference := w >= rep.defaultTokens
-		row := mcAdviceRow{window: w, label: itoa64(w/1000) + "K"}
+		row := mcAdviceRow{window: w, label: pyx.Itoa64(w/1000) + "K"}
 		var avoidedUSD, costUSD float64
 		if !reference {
 			for i := range sessions {
@@ -572,23 +575,23 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 		}
 		var affectedShare any = int64(0)
 		if len(sessions) > 0 {
-			affectedShare = pyRoundN(pyFl(float64(row.affected)/float64(len(sessions))), 3).f
+			affectedShare = pyx.RoundN(pyx.Fl(float64(row.affected)/float64(len(sessions))), 3).F
 		}
 		if rep.totalCacheRead != 0 {
-			row.share = pyRoundN(pyFl(float64(row.avoided)/float64(rep.totalCacheRead)*100), 1).f
+			row.share = pyx.RoundN(pyx.Fl(float64(row.avoided)/float64(rep.totalCacheRead)*100), 1).F
 		}
 		net := avoidedUSD - costUSD
-		row.netUSD = pyRoundN(pyFl(net), 2).f
+		row.netUSD = pyx.RoundN(pyx.Fl(net), 2).F
 		if !reference {
 			below, unrounded = append(below, w), append(unrounded, net)
 		}
 		allZeroExtra = allZeroExtra && row.extra == 0
 		rep.rows = append(rep.rows, row)
-		windows = append(windows, jsonObj{{"window", w}, {"label", row.label}, {"is_default", isDefault},
-			{"reference", reference}, {"extra_compactions", row.extra}, {"affected_sessions", row.affected},
-			{"affected_share", affectedShare}, {"cache_read_tokens_avoided", row.avoided},
-			{"avoided_share_pct", row.share}, {"compaction_cost_tokens", row.cost}, {"net_tokens", row.net},
-			{"net_usd", row.netUSD}, {"net_usd_unrounded", net}, {"estimate", true}})
+		windows = append(windows, pyx.JsonObj{{K: "window", V: w}, {K: "label", V: row.label}, {K: "is_default", V: isDefault},
+			{K: "reference", V: reference}, {K: "extra_compactions", V: row.extra}, {K: "affected_sessions", V: row.affected},
+			{K: "affected_share", V: affectedShare}, {K: "cache_read_tokens_avoided", V: row.avoided},
+			{K: "avoided_share_pct", V: row.share}, {K: "compaction_cost_tokens", V: row.cost}, {K: "net_tokens", V: row.net},
+			{K: "net_usd", V: row.netUSD}, {K: "net_usd_unrounded", V: net}, {K: "estimate", V: true}})
 	}
 
 	var smallest any
@@ -600,19 +603,19 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 	}
 	rep.tooThin = len(sessions) < mcAdviceMinSessions || (rep.compacts == 0 && allZeroExtra)
 	rep.bands = mcAdviceBands(e)
-	rep.obj = jsonObj{{"schema", int64(2)}, {"days", int64(days)}, {"estimate", true}, {"billing", rep.billing},
-		{"sessions_scanned", rep.scanned}, {"sessions_replayed", rep.replayed},
-		{"recorded_compactions", rep.compacts}, {"total_cache_read_tokens", rep.totalCacheRead},
-		{"truncated", truncated}, {"too_thin", rep.tooThin},
-		{"default_window", jsonObj{{"tokens", rep.defaultTokens}, {"source", rep.defaultSource}, {"model", modalAny}}},
-		{"smallest_positive_window", smallest},
-		{"assumptions", jsonObj{{"post_compact_context_tokens", post}, {"reread_tokens_per_compaction", reread},
-			{"summary_output_tokens", int64(mcAdviceSummaryTokens)},
-			{"summary_output_tokens_source", mcAdviceSummarySource},
-			{"avoided_tokens_priced_as", "cache_read of the session's model card"},
-			{"compaction_cost_priced_as", mcAdviceCostPricedAs}, {"note", mcAdviceNote}}},
-		{"measurements", jsonObj{{"reread_tokens_per_compaction", rereadObj}, {"post_compact_context_tokens", postObj}}},
-		{"windows", windows}, {"quality_by_fill_band", rep.bands}}
+	rep.obj = pyx.JsonObj{{K: "schema", V: int64(2)}, {K: "days", V: int64(days)}, {K: "estimate", V: true}, {K: "billing", V: rep.billing},
+		{K: "sessions_scanned", V: rep.scanned}, {K: "sessions_replayed", V: rep.replayed},
+		{K: "recorded_compactions", V: rep.compacts}, {K: "total_cache_read_tokens", V: rep.totalCacheRead},
+		{K: "truncated", V: truncated}, {K: "too_thin", V: rep.tooThin},
+		{K: "default_window", V: pyx.JsonObj{{K: "tokens", V: rep.defaultTokens}, {K: "source", V: rep.defaultSource}, {K: "model", V: modalAny}}},
+		{K: "smallest_positive_window", V: smallest},
+		{K: "assumptions", V: pyx.JsonObj{{K: "post_compact_context_tokens", V: post}, {K: "reread_tokens_per_compaction", V: reread},
+			{K: "summary_output_tokens", V: int64(mcAdviceSummaryTokens)},
+			{K: "summary_output_tokens_source", V: mcAdviceSummarySource},
+			{K: "avoided_tokens_priced_as", V: "cache_read of the session's model card"},
+			{K: "compaction_cost_priced_as", V: mcAdviceCostPricedAs}, {K: "note", V: mcAdviceNote}}},
+		{K: "measurements", V: pyx.JsonObj{{K: "reread_tokens_per_compaction", V: rereadObj}, {K: "post_compact_context_tokens", V: postObj}}},
+		{K: "windows", V: windows}, {K: "quality_by_fill_band", V: rep.bands}}
 	return rep
 }
 
@@ -621,7 +624,7 @@ func mcAdviceUSD(v float64) string {
 	whole, cents, _ := strings.Cut(strconv.FormatFloat(math.Abs(v), 'f', 2, 64), ".")
 	n, err := strconv.ParseInt(whole, 10, 64)
 	if err != nil {
-		ptQFail("dollar amount beyond int64")
+		pyx.PtQFail("dollar amount beyond int64")
 	}
 	sign := ""
 	if v < 0 {
@@ -684,8 +687,8 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 		}
 		header := false
 		for _, kv := range rep.bands {
-			v := kv.v.(jsonObj)
-			n := ptQGet(v, "sessions", int64(0)).(int64)
+			v := kv.V.(pyx.JsonObj)
+			n := pyx.PtQGet(v, "sessions", int64(0)).(int64)
 			if n == 0 {
 				continue
 			}
@@ -693,8 +696,8 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 				header = true
 				line("\n  Average quality score by model-fill band (recorded caches):")
 			}
-			line(fmt.Sprintf("    %-7s avg %5s  (%d sessions)", kv.k,
-				jsonDumps(ptQGet(v, "avg_score", nil), true, false), n))
+			line(fmt.Sprintf("    %-7s avg %5s  (%d sessions)", kv.K,
+				pyx.JsonDumps(pyx.PtQGet(v, "avg_score", nil), true, false), n))
 		}
 		line("  Compaction can drop early instructions; the quality score does not measure that.")
 		line("  Half of the score is context fill itself, so read this as the scoring")
@@ -703,17 +706,17 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 	line("\n  Assumptions (measured from your own recorded compactions where possible):")
 	for _, m := range []struct {
 		name string
-		obj  jsonObj
+		obj  pyx.JsonObj
 	}{{"reread_tokens_per_compaction", rep.reread}, {"post_compact_context_tokens", rep.postCtx}} {
-		line(fmt.Sprintf("    %s: %s (%s, n=%d)", m.name, dbDetectComma(ptQGet(m.obj, "value", int64(0)).(int64)),
-			ptQGet(m.obj, "source", ""), ptQGet(m.obj, "n", int64(0))))
+		line(fmt.Sprintf("    %s: %s (%s, n=%d)", m.name, dbDetectComma(pyx.PtQGet(m.obj, "value", int64(0)).(int64)),
+			pyx.PtQGet(m.obj, "source", ""), pyx.PtQGet(m.obj, "n", int64(0))))
 	}
 	line("    summary_output_tokens: " + dbDetectComma(mcAdviceSummaryTokens) + " (" + mcAdviceSummarySource + ")")
 	for _, ln := range mcAdviceWrap("compaction_cost_priced_as: "+mcAdviceCostPricedAs, 88, "    ", "      ") {
 		line(ln)
 	}
 	if rep.smallest != 0 && !rep.tooThin {
-		line("\n  Smallest window whose net stays positive after the measured costs: " + itoa64(rep.smallest/1000) + "K.")
+		line("\n  Smallest window whose net stays positive after the measured costs: " + pyx.Itoa64(rep.smallest/1000) + "K.")
 		line("  To try one: /autocompact <n>")
 	} else if !rep.tooThin {
 		line("\n  No candidate window had a net that stays positive after the measured costs.")
@@ -739,7 +742,7 @@ func runCompactAdvice(args []string) (code int) {
 			continue
 		}
 		i++
-		n, valid, sure := pyIntStr(args[i]) // int(): whitespace and "_" separators
+		n, valid, sure := pyx.IntStr(args[i]) // int(): whitespace and "_" separators
 		if !sure {
 			return avNoPort("a --days value this port cannot parse like Python int()")
 		}

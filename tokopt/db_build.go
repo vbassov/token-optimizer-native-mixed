@@ -12,13 +12,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // errDbFallback marks a build Python has to do instead.
 var errDbFallback = errors.New("dashboard: Python has to build")
 
 type dbBuilt struct {
-	Data   jsonObj
+	Data   pyx.JsonObj
 	Units  map[string][]string // unit id -> model paths it delivered
 	Failed map[string]string   // unit id -> reason
 }
@@ -104,7 +106,7 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 			continue
 		}
 		for _, kv := range r.out {
-			parts[kv.k] = dbCopy(kv.v)
+			parts[kv.K] = dbCopy(kv.V)
 		}
 		built.Units[id] = append([]string{}, c.registry().units[id].Keys...)
 	}
@@ -122,13 +124,13 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	return built, nil
 }
 
-// dbRecover turns a ptQFail (or a crash) into an error.
+// dbRecover turns a pyx.PtQFail (or a crash) into an error.
 func dbRecover(fn func() error) (err error) {
 	defer func() {
 		switch p := recover().(type) {
 		case nil:
-		case ptQUnsure:
-			err = fmt.Errorf("%w: %s", errDbFallback, p.why)
+		case pyx.PtQUnsure:
+			err = fmt.Errorf("%w: %s", errDbFallback, p.Why)
 		default:
 			err = fmt.Errorf("%w: panic: %v", errDbFallback, p)
 		}

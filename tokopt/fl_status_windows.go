@@ -11,6 +11,8 @@ package main
 import (
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // status records key = {"at": now, "result": result}.
@@ -22,9 +24,9 @@ func (c *flCtx) status(key, result string) {
 // (st_status.go) so a concurrent Stop hook's key is not lost.
 func flWriteStatus(home, key, result string, now time.Time) {
 	path := filepath.Join(home, "token-optimizer", "hook-status.json")
-	entry := jsonObj{{"at", rdPyISOUTC(now.Truncate(time.Second))}, {"result", result}}
-	stStatusUpdate(path, key, entry, func() (jsonObj, bool) {
+	entry := pyx.JsonObj{{K: "at", V: rdPyISOUTC(now.Truncate(time.Second))}, {K: "result", V: result}}
+	stStatusUpdate(path, key, entry, func() (pyx.JsonObj, bool) {
 		flLog("status " + key + ": hook-status.json cannot be read, starting over")
-		return jsonObj{}, true
+		return pyx.JsonObj{}, true
 	})
 }

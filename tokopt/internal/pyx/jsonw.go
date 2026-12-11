@@ -1,4 +1,4 @@
-package main
+package pyx
 
 // Ordered JSON output that never rewrites raw values.
 //
@@ -14,29 +14,29 @@ import (
 	"unicode/utf8"
 )
 
-type kv struct {
-	k string
-	v []byte
+type Kv struct {
+	K string
+	V []byte
 }
 
-// obj is a JSON object with a fixed key order (Python dicts keep insertion order).
-type obj []kv
+// Obj is a JSON object with a fixed key order (Python dicts keep insertion order).
+type Obj []Kv
 
-func (o obj) encode() []byte {
+func (o Obj) Encode() []byte {
 	b := make([]byte, 0, 64)
 	b = append(b, '{')
 	for i, p := range o {
 		if i > 0 {
 			b = append(b, ',')
 		}
-		b = appendStr(b, p.k)
+		b = appendStr(b, p.K)
 		b = append(b, ':')
-		b = append(b, p.v...)
+		b = append(b, p.V...)
 	}
 	return append(b, '}')
 }
 
-func encodeArr(items [][]byte) []byte {
+func EncodeArr(items [][]byte) []byte {
 	b := []byte{'['}
 	for i, it := range items {
 		if i > 0 {
@@ -79,31 +79,31 @@ func appendStr(b []byte, s string) []byte {
 	return append(b, '"')
 }
 
-func jsonStr(s string) []byte { return appendStr(nil, s) }
+func JsonStr(s string) []byte { return appendStr(nil, s) }
 
-func jsonInt(i int64) []byte { return strconv.AppendInt(nil, i, 10) }
+func JsonInt(i int64) []byte { return strconv.AppendInt(nil, i, 10) }
 
-func jsonBool(v bool) []byte {
+func JsonBool(v bool) []byte {
 	if v {
 		return []byte("true")
 	}
 	return []byte("false")
 }
 
-var jsonNull = []byte("null")
+var JsonNull = []byte("null")
 
-// jsonFloat writes a float the way Python's json.dumps (float.__repr__) does,
+// JsonFloat writes a float the way Python's json.dumps (float.__repr__) does,
 // so the value keeps its Python type (float, never int) when read back.
-func jsonFloat(f float64) []byte {
+func JsonFloat(f float64) []byte {
 	if math.IsInf(f, 0) || math.IsNaN(f) {
-		fb("non-finite float")
+		Fb("non-finite float")
 	}
-	return []byte(pyRepr(f))
+	return []byte(Repr(f))
 }
 
-// pyRepr reproduces float.__repr__: shortest round-trip digits, fixed
+// Repr reproduces float.__repr__: shortest round-trip digits, fixed
 // notation when -4 < decimal point <= 16, otherwise d.ddde+XX.
-func pyRepr(f float64) string {
+func Repr(f float64) string {
 	if f == 0 {
 		if math.Signbit(f) {
 			return "-0.0"
@@ -150,15 +150,15 @@ func pyRepr(f float64) string {
 	return out
 }
 
-// pyRound6 is Python's round(x, 6): correctly rounded to 6 decimals with
+// Round6 is Python's round(x, 6): correctly rounded to 6 decimals with
 // ties to even on the exact binary value, then read back as a float.
-func pyRound6(x float64) float64 {
+func Round6(x float64) float64 {
 	if math.IsInf(x, 0) || math.IsNaN(x) {
 		return x
 	}
 	v, err := strconv.ParseFloat(strconv.FormatFloat(x, 'f', 6, 64), 64)
 	if err != nil {
-		fb("round")
+		Fb("round")
 	}
 	return v
 }

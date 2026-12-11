@@ -21,6 +21,9 @@ package main
 import (
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
@@ -32,15 +35,15 @@ func init() {
 	})
 }
 
-func dbSmallBuild(c *dbCtx) (jsonObj, error) {
+func dbSmallBuild(c *dbCtx) (pyx.JsonObj, error) {
 	tier := dbSmallPricingTier(c)
-	return jsonObj{
-		{"archive_replacement_check", dbSmallArchiveCheck(c)},
-		{"feature_health", dbSmallFeatureHealth(c)},
-		{"coverage_funnel", dbSmallCoverage(c)},
-		{"holdout", dbSmallHoldout(c)},
-		{"pricing_tier", tier},
-		{"pricing_tier_label", dbSmallPricingTierLabel(tier)},
+	return pyx.JsonObj{
+		{K: "archive_replacement_check", V: dbSmallArchiveCheck(c)},
+		{K: "feature_health", V: dbSmallFeatureHealth(c)},
+		{K: "coverage_funnel", V: dbSmallCoverage(c)},
+		{K: "holdout", V: dbSmallHoldout(c)},
+		{K: "pricing_tier", V: tier},
+		{K: "pricing_tier_label", V: dbSmallPricingTierLabel(tier)},
 	}, nil
 }
 
@@ -82,18 +85,18 @@ func dbSmallSQLStr(v any) string {
 	case int64:
 		return strconv.FormatInt(x, 10)
 	case float64:
-		return pyFloatStr(x)
+		return pyx.FloatStr(x)
 	case string:
 		return x
 	}
-	ptQFail("db_small_blob_value")
+	pyx.PtQFail("db_small_blob_value")
 	return ""
 }
 
 // dbSmallSQLJSON is a value sqlite3 returned, as json.dumps(default=str) would write it.
 func dbSmallSQLJSON(v any) any {
 	if _, isBlob := v.([]byte); isBlob {
-		ptQFail("db_small_blob_value")
+		pyx.PtQFail("db_small_blob_value")
 	}
 	return v
 }
@@ -112,7 +115,7 @@ func dbSmallSQLKey(v any) string {
 	case []byte:
 		return "b" + string(x)
 	}
-	ptQFail("db_small_float_key")
+	pyx.PtQFail("db_small_float_key")
 	return ""
 }
 
@@ -129,31 +132,31 @@ func dbSmallSQLInt(v any) (int64, bool) {
 		if x != x {
 			return 0, false
 		}
-		return pyTruncInt(x), true
+		return pyx.TruncInt(x), true
 	case string:
-		if !ptQASCII(x) {
-			ptQFail("db_small_int_of_non_ascii")
+		if !pyx.PtQASCII(x) {
+			pyx.PtQFail("db_small_int_of_non_ascii")
 		}
-		return pyParseIntStr(x)
+		return platform.PyParseIntStr(x)
 	}
-	ptQFail("db_small_int_of_blob")
+	pyx.PtQFail("db_small_int_of_blob")
 	return 0, false
 }
 
 // ---- archive_replacement_check -------------------------------------------------------
 
 // dbSmallArchiveCheck is archive_health.replacement_check(facade).
-func dbSmallArchiveCheck(c *dbCtx) jsonObj {
-	unknown := jsonObj{{"status", "unknown"}, {"verified", int64(0)}, {"full", int64(0)}, {"full_streak", int64(0)}}
+func dbSmallArchiveCheck(c *dbCtx) pyx.JsonObj {
+	unknown := pyx.JsonObj{{K: "status", V: "unknown"}, {K: "verified", V: int64(0)}, {K: "full", V: int64(0)}, {K: "full_streak", V: int64(0)}}
 	db, err := c.DB()
 	if err != nil {
 		return unknown
 	}
-	row, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", "archive_verifications")
+	row, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", "archive_verifications")
 	if err != nil || row == nil {
 		return unknown
 	}
-	rows, err := db.query("SELECT verdict, checked_at FROM archive_verifications WHERE verdict IS NOT NULL " +
+	rows, err := db.Query("SELECT verdict, checked_at FROM archive_verifications WHERE verdict IS NOT NULL " +
 		"ORDER BY checked_at DESC, rowid DESC LIMIT 200")
 	if err != nil {
 		return unknown
@@ -182,10 +185,10 @@ func dbSmallArchiveCheck(c *dbCtx) jsonObj {
 	if len(rows) > 0 {
 		last = dbSmallSQLJSON(rows[0][1])
 	}
-	out := jsonObj{{"status", status}, {"verified", int64(len(rows))}, {"full", full}, {"full_streak", streak},
-		{"last_checked", last}}
+	out := pyx.JsonObj{{K: "status", V: status}, {K: "verified", V: int64(len(rows))}, {K: "full", V: full}, {K: "full_streak", V: streak},
+		{K: "last_checked", V: last}}
 	if status == "warning" {
-		out = append(out, jsonKV{"message", "The last " + strconv.FormatInt(streak, 10) +
+		out = append(out, pyx.JsonKV{K: "message", V: "The last " + strconv.FormatInt(streak, 10) +
 			" archived tool results stayed in full in the transcript: the host is not " +
 			"applying archive replacements, and those savings are not counted."})
 	}
@@ -203,11 +206,13 @@ var dbSmallGates = [][2]string{
 	{"error_or_short", "Error words, failed command, or under 100 chars"},
 }
 
-func dbSmallUnavailable(why string) jsonObj { return jsonObj{{"available", false}, {"why", why}} }
+func dbSmallUnavailable(why string) pyx.JsonObj {
+	return pyx.JsonObj{{K: "available", V: false}, {K: "why", V: why}}
+}
 
 // dbSmallCoverage is coverage_report.collect(TRENDS_DB) (days 30).
-func dbSmallCoverage(c *dbCtx) jsonObj {
-	if !isFileFollow(c.TrendsDB) {
+func dbSmallCoverage(c *dbCtx) pyx.JsonObj {
+	if !platform.IsFileFollow(c.TrendsDB) {
 		return dbSmallUnavailable("no ledger")
 	}
 	cutoff := dbSmallISO(dbSmallNaive(c).AddDate(0, 0, -30))
@@ -215,14 +220,14 @@ func dbSmallCoverage(c *dbCtx) jsonObj {
 	if err != nil {
 		return dbSmallUnavailable("ledger unreadable")
 	}
-	have, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bash_coverage'")
+	have, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bash_coverage'")
 	if err != nil {
 		return dbSmallUnavailable("ledger unreadable")
 	}
 	if have == nil {
 		return dbSmallUnavailable("no counter table yet")
 	}
-	rows, err := db.query("SELECT gate, reason, pattern, tokens, removed_tokens FROM bash_coverage WHERE timestamp >= ?", cutoff)
+	rows, err := db.Query("SELECT gate, reason, pattern, tokens, removed_tokens FROM bash_coverage WHERE timestamp >= ?", cutoff)
 	if err != nil {
 		return dbSmallUnavailable("ledger unreadable")
 	}
@@ -260,7 +265,7 @@ func (k *dbSmallCounter) mostCommon(n int) []string {
 	return out
 }
 
-func dbSmallAddInt(a, b int64) int64 { return pyAddN(pyI(a), pyI(b)).i }
+func dbSmallAddInt(a, b int64) int64 { return pyx.AddN(pyx.I(a), pyx.I(b)).I }
 
 // dbSmallCountKey is `x or fallback` for a reason / pattern column used as a
 // Counter key; only str (or a falsy value) is reproduced.
@@ -270,7 +275,7 @@ func dbSmallCountKey(v any, fallback string) string {
 	}
 	s, ok := v.(string)
 	if !ok {
-		ptQFail("db_small_coverage_key_not_str")
+		pyx.PtQFail("db_small_coverage_key_not_str")
 	}
 	return s
 }
@@ -280,11 +285,11 @@ func dbSmallShare(t, total int64) float64 {
 	if total == 0 {
 		return 0.0
 	}
-	return pyDivN(pyI(t), pyI(total)).f
+	return pyx.DivN(pyx.I(t), pyx.I(total)).F
 }
 
 // dbSmallSummarize is coverage_report.summarize(rows, window_days).
-func dbSmallSummarize(rows [][]any, windowDays int64) jsonObj {
+func dbSmallSummarize(rows [][]any, windowDays int64) pyx.JsonObj {
 	type acc struct{ results, tokens, removed int64 }
 	accs := map[string]*acc{}
 	for _, g := range dbSmallGates {
@@ -300,7 +305,7 @@ func dbSmallSummarize(rows [][]any, windowDays int64) jsonObj {
 		tokens, ok1 := dbSmallSQLInt(r[3])
 		removed, ok2 := dbSmallSQLInt(r[4])
 		if !ok1 || !ok2 {
-			ptQFail("db_small_coverage_int_raises") // ValueError escapes collect: the build crashes
+			pyx.PtQFail("db_small_coverage_int_raises") // ValueError escapes collect: the build crashes
 		}
 		a.results++
 		a.tokens = dbSmallAddInt(a.tokens, tokens)
@@ -322,38 +327,38 @@ func dbSmallSummarize(rows [][]any, windowDays int64) jsonObj {
 	gates := []any{}
 	for _, g := range dbSmallGates {
 		a := accs[g[0]]
-		gates = append(gates, jsonObj{{"gate", g[0]}, {"label", g[1]}, {"results", a.results},
-			{"tokens", a.tokens}, {"removed_tokens", a.removed}, {"share", dbSmallShare(a.tokens, total)}})
+		gates = append(gates, pyx.JsonObj{{K: "gate", V: g[0]}, {K: "label", V: g[1]}, {K: "results", V: a.results},
+			{K: "tokens", V: a.tokens}, {K: "removed_tokens", V: a.removed}, {K: "share", V: dbSmallShare(a.tokens, total)}})
 	}
 	var topReject any
 	if top := rejects.mostCommon(1); len(top) > 0 && total != 0 {
 		t := rejects.n[top[0]]
-		topReject = jsonObj{{"reason", top[0]}, {"tokens", t}, {"share", pyDivN(pyI(t), pyI(total)).f}}
+		topReject = pyx.JsonObj{{K: "reason", V: top[0]}, {K: "tokens", V: t}, {K: "share", V: pyx.DivN(pyx.I(t), pyx.I(total)).F}}
 	}
 	rejectList := []any{}
 	for _, r := range rejects.mostCommon(8) {
-		rejectList = append(rejectList, jsonObj{{"reason", r}, {"tokens", rejects.n[r]},
-			{"share", dbSmallShare(rejects.n[r], total)}})
+		rejectList = append(rejectList, pyx.JsonObj{{K: "reason", V: r}, {K: "tokens", V: rejects.n[r]},
+			{K: "share", V: dbSmallShare(rejects.n[r], total)}})
 	}
 	shortList := []any{}
 	for _, r := range shorts.mostCommon(-1) {
-		shortList = append(shortList, jsonObj{{"reason", r}, {"tokens", shorts.n[r]}})
+		shortList = append(shortList, pyx.JsonObj{{K: "reason", V: r}, {K: "tokens", V: shorts.n[r]}})
 	}
 	patternList := []any{}
 	for _, p := range patterns.mostCommon(8) {
-		patternList = append(patternList, jsonObj{{"pattern", p}, {"removed_tokens", patterns.n[p]}})
+		patternList = append(patternList, pyx.JsonObj{{K: "pattern", V: p}, {K: "removed_tokens", V: patterns.n[p]}})
 	}
-	return jsonObj{
-		{"available", true}, {"empty", results == 0}, {"window_days", windowDays},
-		{"results", results}, {"tokens", total},
-		{"gates", gates},
-		{"acted_share", dbSmallShare(accs["compressed"].tokens, total)},
-		{"removed_tokens", accs["compressed"].removed},
-		{"not_eligible_share", dbSmallShare(accs["not_read_only"].tokens, total)},
-		{"top_reject", topReject},
-		{"rejects", rejectList},
-		{"short_reasons", shortList},
-		{"patterns", patternList},
+	return pyx.JsonObj{
+		{K: "available", V: true}, {K: "empty", V: results == 0}, {K: "window_days", V: windowDays},
+		{K: "results", V: results}, {K: "tokens", V: total},
+		{K: "gates", V: gates},
+		{K: "acted_share", V: dbSmallShare(accs["compressed"].tokens, total)},
+		{K: "removed_tokens", V: accs["compressed"].removed},
+		{K: "not_eligible_share", V: dbSmallShare(accs["not_read_only"].tokens, total)},
+		{K: "top_reject", V: topReject},
+		{K: "rejects", V: rejectList},
+		{K: "short_reasons", V: shortList},
+		{K: "patterns", V: patternList},
 	}
 }
 

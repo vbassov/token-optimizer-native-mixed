@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type colRevSession struct {
@@ -22,7 +25,7 @@ type colRevSession struct {
 	path any    // jsonl_path as stored
 }
 
-func colCtdReconcile(e *colEnv, db *sqlDB) {
+func colCtdReconcile(e *colEnv, db *platform.SqlDB) {
 	path := filepath.Join(e.SnapDir, "diagnostics", "first_read_pending.jsonl")
 	if !colIsFile(path) {
 		return
@@ -31,26 +34,26 @@ func colCtdReconcile(e *colEnv, db *sqlDB) {
 	if err != nil || !utf8.Valid(raw) {
 		return // OSError / UnicodeDecodeError: `except Exception` -> 0
 	}
-	var pending []jsonObj
+	var pending []pyx.JsonObj
 	for _, line := range strings.SplitAfter(colUniversalNewlines(string(raw)), "\n") {
 		if line == "" {
 			continue
 		}
-		v, err := jsonLoads(line)
-		if errors.Is(err, errPyJSONUnsure) {
+		v, err := pyx.JsonLoads(line)
+		if errors.Is(err, pyx.ErrPyJSONUnsure) {
 			colFail("counted_first_read_pending_json")
 		}
-		if o, ok := v.(jsonObj); ok && err == nil {
+		if o, ok := v.(pyx.JsonObj); ok && err == nil {
 			pending = append(pending, o)
 		}
 	}
-	if _, err := db.exec("CREATE TABLE IF NOT EXISTS first_read_confirmations (exposure_id TEXT PRIMARY KEY, event_id INTEGER NOT NULL)"); err != nil {
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS first_read_confirmations (exposure_id TEXT PRIMARY KEY, event_id INTEGER NOT NULL)"); err != nil {
 		return
 	}
-	if _, err := db.exec("CREATE TABLE IF NOT EXISTS first_read_confirmation_scopes (event_id INTEGER PRIMARY KEY, tool_id_hash TEXT NOT NULL)"); err != nil {
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS first_read_confirmation_scopes (event_id INTEGER PRIMARY KEY, tool_id_hash TEXT NOT NULL)"); err != nil {
 		return
 	}
-	doneRows, err := db.query("SELECT exposure_id FROM first_read_confirmations")
+	doneRows, err := db.Query("SELECT exposure_id FROM first_read_confirmations")
 	if err != nil {
 		return
 	}
@@ -60,7 +63,7 @@ func colCtdReconcile(e *colEnv, db *sqlDB) {
 			done[s] = true
 		}
 	}
-	sessRows, err := db.query("SELECT DISTINCT session_uuid,jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL")
+	sessRows, err := db.Query("SELECT DISTINCT session_uuid,jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL")
 	if err != nil {
 		return
 	}
@@ -85,7 +88,7 @@ func colCtdReconcile(e *colEnv, db *sqlDB) {
 		switch x := k.(type) {
 		case string:
 			matches = sessions[x]
-		case jsonObj, []any:
+		case pyx.JsonObj, []any:
 			return // unhashable key: TypeError -> 0
 		}
 		if !colTruthy(ident) {
@@ -116,7 +119,7 @@ const (
 )
 
 // colRevConfirm is the per-row body of reconcile (lines 101-127).
-func colRevConfirm(db *sqlDB, row jsonObj, ident string, m colRevSession) int {
+func colRevConfirm(db *platform.SqlDB, row pyx.JsonObj, ident string, m colRevSession) int {
 	transcript, ok := m.path.(string)
 	if !ok {
 		colFail("counted_first_read_path_type")
@@ -176,55 +179,55 @@ func colRevConfirm(db *sqlDB, row jsonObj, ident string, m colRevSession) int {
 	if !okL || !okB {
 		colFail("counted_first_read_row_keys") // KeyError after SAVEPOINT leaves it open
 	}
-	ls, ok1 := pyStrScalar(lang)
-	bs, ok2 := pyStrScalar(band)
+	ls, ok1 := pyx.StrScalar(lang)
+	bs, ok2 := pyx.StrScalar(band)
 	if !ok1 || !ok2 {
 		colFail("counted_first_read_label_type")
 	}
 	tid, _ := colRevKey(row, "tool_use_id") // inspect confirmed it is a str
 	abort := func() int {
-		_, _ = db.exec("ROLLBACK TO first_read_confirmation")
-		_, _ = db.exec("RELEASE first_read_confirmation")
+		_, _ = db.Exec("ROLLBACK TO first_read_confirmation")
+		_, _ = db.Exec("RELEASE first_read_confirmation")
 		return colRevAbort
 	}
-	if _, err := db.exec("SAVEPOINT first_read_confirmation"); err != nil {
+	if _, err := db.Exec("SAVEPOINT first_read_confirmation"); err != nil {
 		return abort()
 	}
 	detail := "repromoted target outline; quality not verified"
 	if subagent {
 		detail += "; subagent"
 	}
-	n, err := db.exec("INSERT INTO compression_events(timestamp,session_id,session_uuid,feature,command_pattern,original_tokens,compressed_tokens,compression_ratio,quality_preserved,verified,detail,model,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+	n, err := db.Exec("INSERT INTO compression_events(timestamp,session_id,session_uuid,feature,command_pattern,original_tokens,compressed_tokens,compression_ratio,quality_preserved,verified,detail,model,tier) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
 		ts, m.uuid, m.uuid, "first_read_skeleton", ls+"|"+bs, original, compressed,
 		1-float64(compressed)/float64(original), 0, 1, detail, "unknown", "measured")
 	if err != nil || n != 1 {
 		return abort()
 	}
-	eventID := db.c.LastInsertRowID()
-	rn, err := db.exec("INSERT INTO first_read_confirmations(exposure_id,event_id) VALUES(?,?)", ident, eventID)
+	eventID := db.C.LastInsertRowID()
+	rn, err := db.Exec("INSERT INTO first_read_confirmations(exposure_id,event_id) VALUES(?,?)", ident, eventID)
 	if err != nil {
 		return abort()
 	}
 	if subagent {
-		if _, err := db.exec("INSERT INTO first_read_confirmation_scopes(event_id,tool_id_hash) VALUES(?,?)", eventID, tid); err != nil {
+		if _, err := db.Exec("INSERT INTO first_read_confirmation_scopes(event_id,tool_id_hash) VALUES(?,?)", eventID, tid); err != nil {
 			return abort()
 		}
 	}
-	stored, err := db.queryRow("SELECT original_tokens,compressed_tokens,tier FROM compression_events WHERE id=?", eventID)
+	stored, err := db.QueryRow("SELECT original_tokens,compressed_tokens,tier FROM compression_events WHERE id=?", eventID)
 	if err != nil || rn != 1 || stored == nil || !colCtdEqDB(stored[0], original) || !colCtdEqDB(stored[1], compressed) ||
 		!colCtdEqDB(stored[2], "measured") {
 		return abort()
 	}
-	if _, err := db.exec("RELEASE first_read_confirmation"); err != nil {
+	if _, err := db.Exec("RELEASE first_read_confirmation"); err != nil {
 		return abort()
 	}
 	return colRevWritten
 }
 
-func colRevKey(o jsonObj, k string) (any, bool) {
+func colRevKey(o pyx.JsonObj, k string) (any, bool) {
 	for _, kv := range o {
-		if kv.k == k {
-			return kv.v, true
+		if kv.K == k {
+			return kv.V, true
 		}
 	}
 	return nil, false
@@ -233,7 +236,7 @@ func colRevKey(o jsonObj, k string) (any, bool) {
 // colRevHashable: a json.loads value usable as a set member / dict key.
 func colRevHashable(v any) bool {
 	switch v.(type) {
-	case jsonObj, []any:
+	case pyx.JsonObj, []any:
 		return false
 	}
 	return true
@@ -241,7 +244,7 @@ func colRevHashable(v any) bool {
 
 // colRevHashEq is `_hash(v) == token` for a truthy v.
 func colRevHashEq(v any, token string) bool {
-	s, ok := pyStrScalar(v)
+	s, ok := pyx.StrScalar(v)
 	if !ok {
 		return false // str() of a container never hashes to a pending row's token
 	}
@@ -252,9 +255,9 @@ func colRevHashEq(v any, token string) bool {
 // container's repr holds the needle exactly when one of its strings does.
 func colRevContains(v any, needle string) bool {
 	switch x := v.(type) {
-	case jsonObj:
+	case pyx.JsonObj:
 		for _, kv := range x {
-			if strings.Contains(kv.k, needle) || colRevContains(kv.v, needle) {
+			if strings.Contains(kv.K, needle) || colRevContains(kv.V, needle) {
 				return true
 			}
 		}
@@ -267,7 +270,7 @@ func colRevContains(v any, needle string) bool {
 		}
 		return false
 	}
-	s, _ := pyStrScalar(v)
+	s, _ := pyx.StrScalar(v)
 	return strings.Contains(s, needle)
 }
 
@@ -279,9 +282,9 @@ func colRevStrOrEmpty(v any) any {
 }
 
 // colRevBlocks is first_read_outcomes._blocks(row).
-func colRevBlocks(row jsonObj) []any {
-	msg := colOr(colCtdGet(row, "message"), jsonObj{})
-	m, ok := msg.(jsonObj)
+func colRevBlocks(row pyx.JsonObj) []any {
+	msg := colOr(colCtdGet(row, "message"), pyx.JsonObj{})
+	m, ok := msg.(pyx.JsonObj)
 	if !ok {
 		return nil
 	}
@@ -291,11 +294,11 @@ func colRevBlocks(row jsonObj) []any {
 
 // colRevDict is `(row.get(k) or {})` used with .get: ok=false is the
 // AttributeError of a truthy non-dict.
-func colRevDict(v any) (jsonObj, bool) {
+func colRevDict(v any) (pyx.JsonObj, bool) {
 	if !colTruthy(v) {
-		return jsonObj{}, true
+		return pyx.JsonObj{}, true
 	}
-	o, ok := v.(jsonObj)
+	o, ok := v.(pyx.JsonObj)
 	return o, ok
 }
 
@@ -310,7 +313,7 @@ func colRevLines(raw []byte) [][]byte {
 // colRevInspect is inspect(read_transcript(path), exposure)["confirmed"]
 // (window 10). status: colRevNext for an OSError / TypeError (the row is
 // skipped), colRevAbort for an AttributeError (reconcile returns).
-func colRevInspect(path string, exposure jsonObj) (confirmed bool, status int) {
+func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status int) {
 	const window = 10
 	tokenV := colCtdGet(exposure, "tool_use_id")
 	arm, _ := colCtdGet(exposure, "arm").(string)
@@ -328,12 +331,12 @@ func colRevInspect(path string, exposure jsonObj) (confirmed bool, status int) {
 	started, readOK, delivered := false, false, false
 	turns := 0
 	seenMessages := map[string]bool{}
-	var sm surMasker
+	var sm pyx.SurMasker
 	// hashEq is colRevHashEq; _hash encodes str(id) with errors="replace",
 	// which turns a lone surrogate into "?".
 	hashEq := func(v any) bool {
-		if s, ok := v.(string); ok && sm.leaked(s) {
-			return colCtdSHA(surMaskReplace(s, "?")) == token
+		if s, ok := v.(string); ok && sm.Leaked(s) {
+			return colCtdSHA(pyx.SurMaskReplace(s, "?")) == token
 		}
 		return colRevHashEq(v, token)
 	}
@@ -345,11 +348,11 @@ func colRevInspect(path string, exposure jsonObj) (confirmed bool, status int) {
 			bytes.Contains(line, []byte("tool_use")) && bytes.Contains(line, []byte("Read"))) {
 			continue // cannot hold a Read tool_use block
 		}
-		v, jerr := sm.loads(cmDecodeUTF8Replace(line))
-		if errors.Is(jerr, errPyJSONUnsure) {
+		v, jerr := sm.Loads(pyx.CmDecodeUTF8Replace(line))
+		if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
 			colFail("counted_first_read_transcript_json")
 		}
-		row, ok := v.(jsonObj)
+		row, ok := v.(pyx.JsonObj)
 		if jerr != nil || !ok {
 			continue
 		}
@@ -358,7 +361,7 @@ func colRevInspect(path string, exposure jsonObj) (confirmed bool, status int) {
 		exposureTurn := false
 		if !started {
 			for _, b := range blocks {
-				bo, ok := b.(jsonObj)
+				bo, ok := b.(pyx.JsonObj)
 				if ok && colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") && colCtdJSONEqStr(colCtdGet(bo, "name"), "Read") &&
 					colTruthy(colCtdGet(bo, "id")) && hashEq(colCtdGet(bo, "id")) {
 					started = true
@@ -400,8 +403,8 @@ func colRevInspect(path string, exposure jsonObj) (confirmed bool, status int) {
 					needle = "large-file first read served as"
 				}
 				c, s := colRevStrOrEmpty(colCtdGet(a, "content")), colRevStrOrEmpty(colCtdGet(a, "stdout"))
-				cs, ok1 := pyStrScalar(c)
-				ss, ok2 := pyStrScalar(s)
+				cs, ok1 := pyx.StrScalar(c)
+				ss, ok2 := pyx.StrScalar(s)
 				if ok1 && ok2 {
 					delivered = delivered || strings.Contains(cs+ss, needle)
 				} else {
@@ -415,7 +418,7 @@ func colRevInspect(path string, exposure jsonObj) (confirmed bool, status int) {
 			}
 		}
 		for _, b := range blocks {
-			bo, ok := b.(jsonObj)
+			bo, ok := b.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
@@ -456,7 +459,7 @@ func colRevSetKey(v any) string {
 		}
 		return "n0"
 	}
-	s, _ := pyStrScalar(v)
+	s, _ := pyx.StrScalar(v)
 	if f, err := strconv.ParseFloat(s, 64); err == nil {
 		return "n" + strconv.FormatFloat(f, 'g', -1, 64)
 	}

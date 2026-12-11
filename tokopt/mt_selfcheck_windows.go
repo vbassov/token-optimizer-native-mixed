@@ -16,6 +16,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func runHealthSelfcheck(args []string) int {
@@ -64,12 +66,12 @@ func runHealthSelfcheck(args []string) int {
 
 	own := uint32(os.Getpid())
 	check("native process snapshot", func() (bool, string) {
-		list, err := snapshot()
+		list, err := platform.Snapshot()
 		if err != nil {
 			return false, "exception: " + err.Error()
 		}
 		for _, p := range list {
-			if p.pid == own {
+			if p.Pid == own {
 				return true, fmt.Sprintf("%d process(es)", len(list))
 			}
 		}
@@ -77,16 +79,16 @@ func runHealthSelfcheck(args []string) int {
 	})
 
 	check("process start time + command line (self-pid)", func() (bool, string) {
-		h, ok := openLimited(own)
+		h, ok := platform.OpenLimited(own)
 		if !ok {
 			return false, "OpenProcess failed"
 		}
 		defer syscall.CloseHandle(h)
-		started := startTimeUTC(h)
+		started := platform.StartTimeUTC(h)
 		if _, err := time.Parse(time.RFC3339, started); err != nil {
 			return false, "start time " + fmt.Sprintf("%q", started)
 		}
-		if commandLine(h) == "" {
+		if platform.CommandLine(h) == "" {
 			return false, "empty command line"
 		}
 		return true, ""

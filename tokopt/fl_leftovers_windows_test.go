@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 const (
@@ -95,7 +97,7 @@ func TestFlLeftoversDeletesOldDebris(t *testing.T) {
 	add(cfg, ".quality-cache-throttle-"+flTestUUID, 3*flTestDay)
 	add(cfg, "tmp1234567890.json", 2*time.Hour)                   // os.CreateTemp("tmp*.json")
 	add(cfg, "hook-status.json.25684.tmp", 2*time.Hour)           // the old hook-status writer
-	add(cfg, ".hook-status.json.25684.0a1b2c3d.tmp", 2*time.Hour) // writeFileAtomic
+	add(cfg, ".hook-status.json.25684.0a1b2c3d.tmp", 2*time.Hour) // platform.WriteFileAtomic
 	add(snap, "tmp42.json", 2*time.Hour)
 	add(snap, ".dashboard.html.7.deadbeef.tmp", 2*time.Hour)
 
@@ -112,15 +114,15 @@ func TestFlLeftoversDeletesOldDebris(t *testing.T) {
 
 func TestFlLeftoversKeepsTheLiveLeaseOwner(t *testing.T) {
 	snap, cfg := flTestDirs(t)
-	l := newPtLease(filepath.Join(cfg, ".config.lease"), 0, false)
-	if !l.acquire() {
+	l := platform.NewPtLease(filepath.Join(cfg, ".config.lease"), 0, false)
+	if !l.Acquire() {
 		t.Fatal("the lease was not acquired")
 	}
-	defer l.release()
-	if _, err := os.Lstat(l.owner); err != nil {
+	defer l.Release()
+	if _, err := os.Lstat(l.Owner); err != nil {
 		t.Skip("no hard links here: the lease was created directly, without a candidate")
 	}
-	flTestAge(t, l.owner, 2*flTestDay) // the lease file is the same file: dated too
+	flTestAge(t, l.Owner, 2*flTestDay) // the lease file is the same file: dated too
 
 	// Not the same file, but the lease holds its nonce (a lease put back by copy).
 	other := filepath.Join(snap, ".x.lease")
@@ -145,7 +147,7 @@ func TestFlLeftoversKeepsTheLiveLeaseOwner(t *testing.T) {
 	if n := flTestSweep(snap, cfg, time.Now()); n != 0 {
 		t.Errorf("removed %d files, want 0", n)
 	}
-	flTestKept(t, l.owner, l.path, named, other, moved, dirLease)
+	flTestKept(t, l.Owner, l.Path, named, other, moved, dirLease)
 }
 
 func TestFlLeftoversKeepsYoungAndUnmatchedFiles(t *testing.T) {
@@ -233,7 +235,7 @@ func TestFlLeftoversStateFollowsQualityCacheRetention(t *testing.T) {
 func TestFlLeftoversTempNames(t *testing.T) {
 	for name, want := range map[string]bool{
 		"tmp1.json": true, "tmp4294967295.json": true, "hook-status.json.1.tmp": true,
-		filepath.Base(ptAtomicTempName(`C:\x\quality-cache-` + flTestUUID + ".json")): true,
+		filepath.Base(platform.PtAtomicTempName(`C:\x\quality-cache-` + flTestUUID + ".json")): true,
 		"tmp.json": false, "tmp1.jsonx": false, "xtmp1.json": false, "tmp-1.json": false,
 		"hook-status.json..tmp": false, "hook-status.json.1.tmpx": false, "hook-status.json.1": false,
 		".hook-status.json.1.0a1b2c3.tmp": false, "hook-status.json.1.0a1b2c3d.tmp": false,

@@ -35,6 +35,9 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -89,19 +92,19 @@ func object(r raw) (map[string]raw, bool) {
 }
 
 // pick keeps the listed keys that are present, in the listed order.
-func pick(src map[string]raw, keys ...string) obj {
-	var o obj
+func pick(src map[string]raw, keys ...string) pyx.Obj {
+	var o pyx.Obj
 	for _, k := range keys {
 		if v, ok := src[k]; ok {
-			o = append(o, kv{k, v})
+			o = append(o, pyx.Kv{K: k, V: v})
 		}
 	}
 	return o
 }
 
-func hasKey(o obj, k string) bool {
+func hasKey(o pyx.Obj, k string) bool {
 	for _, p := range o {
-		if p.k == k {
+		if p.K == k {
 			return true
 		}
 	}
@@ -131,9 +134,9 @@ func toolUseItems(content raw, keys ...string) (raw, bool) {
 		if t, ok := str(block["type"]); !ok || t != "tool_use" {
 			continue
 		}
-		kept = append(kept, pick(block, keys...).encode())
+		kept = append(kept, pick(block, keys...).Encode())
 	}
-	return encodeArr(kept), true
+	return pyx.EncodeArr(kept), true
 }
 
 // parseLine decodes one physical line for a binary-reader profile. keep=false
@@ -192,10 +195,10 @@ func projectTurns(line []byte) ([]byte, bool) {
 	slim := pick(msg, "id", "model", "usage")
 	if c, ok := msg["content"]; ok {
 		if items, ok := toolUseItems(c, "type", "name"); ok {
-			slim = append(slim, kv{"content", items})
+			slim = append(slim, pyx.Kv{K: "content", V: items})
 		} // non-list content is ignored by Python: omitting it is equivalent
 	}
-	return append(o, kv{"message", slim.encode()}).encode(), true
+	return append(o, pyx.Kv{K: "message", V: slim.Encode()}).Encode(), true
 }
 
 // ---- profile "product": transcript_product.scan ----------------------------
@@ -230,16 +233,16 @@ func projectProduct(line []byte) ([]byte, bool) {
 	}
 	o := pick(rec, "type", "timestamp", "attachment")
 	if msg, ok := object(rec["message"]); ok {
-		var slim obj
+		var slim pyx.Obj
 		if c, ok := msg["content"]; ok {
 			if items, ok := toolUseItems(c, "type", "name", "id"); ok {
-				slim = append(slim, kv{"content", items})
+				slim = append(slim, pyx.Kv{K: "content", V: items})
 			}
 		}
-		o = append(o, kv{"message", slim.encode()})
+		o = append(o, pyx.Kv{K: "message", V: slim.Encode()})
 	}
 	// A non-dict message (or none) yields no content in Python either.
-	b := o.encode()
+	b := o.Encode()
 	if !hasProductTag(b) {
 		return verbatim(line) // keep it visible to Python's tag filter
 	}
@@ -273,15 +276,15 @@ func projectNudge(line []byte) ([]byte, bool) {
 			// other strings with "" (still a str, never "/clear").
 			if s, ok := str(c); ok {
 				if strings.Contains(s, "/clear") {
-					slim = append(slim, kv{"content", c})
+					slim = append(slim, pyx.Kv{K: "content", V: c})
 				} else {
-					slim = append(slim, kv{"content", raw(`""`)})
+					slim = append(slim, pyx.Kv{K: "content", V: raw(`""`)})
 				}
 			}
 		}
-		o = append(o, kv{"message", slim.encode()})
+		o = append(o, pyx.Kv{K: "message", V: slim.Encode()})
 	}
-	return o.encode(), true
+	return o.Encode(), true
 }
 
 // ---- profile "session": sessions._parse_session_jsonl ----------------------
@@ -298,7 +301,7 @@ func projectSession(line []byte) ([]byte, bool) {
 		return out, keep
 	}
 	typ, _ := str(rec["type"])
-	var o obj
+	var o pyx.Obj
 	switch typ {
 	case "user":
 		o = pick(rec, append(append([]string(nil), sessionBaseKeys...), "isMeta", "isCompactSummary")...)
@@ -308,10 +311,10 @@ func projectSession(line []byte) ([]byte, bool) {
 		}
 		msg, isObj := object(m)
 		if !isObj {
-			o = append(o, kv{"message", m}) // a non-dict message is read as the content itself
+			o = append(o, pyx.Kv{K: "message", V: m}) // a non-dict message is read as the content itself
 			break
 		}
-		var slim obj
+		var slim pyx.Obj
 		if c, ok := msg["content"]; ok {
 			var blocks []raw
 			if json.Unmarshal(c, &blocks) == nil {
@@ -325,15 +328,15 @@ func projectSession(line []byte) ([]byte, bool) {
 					if t, ok := str(block["type"]); ok && t == "text" {
 						kept = append(kept, b)
 					} else {
-						kept = append(kept, pick(block, "type").encode())
+						kept = append(kept, pick(block, "type").Encode())
 					}
 				}
-				slim = append(slim, kv{"content", encodeArr(kept)})
+				slim = append(slim, pyx.Kv{K: "content", V: pyx.EncodeArr(kept)})
 			} else {
-				slim = append(slim, kv{"content", c}) // strings (prompts) verbatim
+				slim = append(slim, pyx.Kv{K: "content", V: c}) // strings (prompts) verbatim
 			}
 		}
-		o = append(o, kv{"message", slim.encode()})
+		o = append(o, pyx.Kv{K: "message", V: slim.Encode()})
 	case "assistant":
 		o = pick(rec, append(append([]string(nil), sessionBaseKeys...), "requestId")...)
 		msg, isObj := object(rec["message"])
@@ -355,18 +358,18 @@ func projectSession(line []byte) ([]byte, bool) {
 					}
 					s := pick(block, "type", "name")
 					if in, ok := object(block["input"]); ok {
-						s = append(s, kv{"input", pick(in, "skill", "subagent_type").encode()})
+						s = append(s, pyx.Kv{K: "input", V: pick(in, "skill", "subagent_type").Encode()})
 					}
-					kept = append(kept, s.encode())
+					kept = append(kept, s.Encode())
 				}
-				slim = append(slim, kv{"content", encodeArr(kept)})
+				slim = append(slim, pyx.Kv{K: "content", V: pyx.EncodeArr(kept)})
 			}
 		}
-		o = append(o, kv{"message", slim.encode()})
+		o = append(o, pyx.Kv{K: "message", V: slim.Encode()})
 	default:
 		o = pick(rec, sessionBaseKeys...)
 	}
-	return o.encode(), true
+	return o.Encode(), true
 }
 
 // ---- driver -----------------------------------------------------------------
@@ -410,7 +413,7 @@ func main() {
 	if len(os.Args) > 1 {
 		done := func(code int) { avExit(os.Args[1], code) }
 		if os.Args[1] != "hook" {
-			ptPluginRoot = exFindPluginRoot() // a hook takes its plan's root (fd_front.go)
+			platform.PtPluginRoot = exFindPluginRoot() // a hook takes its plan's root (fd_front.go)
 		}
 		switch os.Args[1] {
 		case "hook":
@@ -599,7 +602,7 @@ func main() {
 			done(runSecurityReport(os.Args[2:]))
 		case "source-digest": // tokopt source-digest <tokopt dir>
 			if len(os.Args) == 3 {
-				if d, ok := sourceDigest(os.Args[2]); ok {
+				if d, ok := platform.SourceDigest(os.Args[2]); ok {
 					fmt.Println(d)
 					os.Exit(0)
 				}

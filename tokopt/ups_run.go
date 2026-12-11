@@ -26,6 +26,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -44,7 +47,7 @@ func upsEligible(scriptRel string, scriptArgs []string) bool {
 
 // runUserPrompt is the hook for hooks/userpromptsubmit_runner.py.
 func runUserPrompt(plan hookPlan) int {
-	stdin := hookStdin()
+	stdin := platform.HookStdin()
 	if stdin == nil {
 		return 0
 	}
@@ -71,8 +74,8 @@ func upsReadPayload(in *hookInput) []byte {
 		return in.buf
 	}
 	if len(in.buf) > upsPayloadCap {
-		v, err := jsonLoads(strings.ToValidUTF8(string(in.buf[:upsPayloadCap]), "�"))
-		if _, isObj := v.(jsonObj); err == errPyJSONUnsure || err == nil && isObj {
+		v, err := pyx.JsonLoads(strings.ToValidUTF8(string(in.buf[:upsPayloadCap]), "�"))
+		if _, isObj := v.(pyx.JsonObj); err == pyx.ErrPyJSONUnsure || err == nil && isObj {
 			return in.buf[:upsPayloadCap] // the payload parser decides (or hands off)
 		}
 	}
@@ -100,7 +103,7 @@ func upsHandOffReason(fallback string) string {
 // upsRecordHandOff appends one "HH:MM:SS reason" line to
 // ~/.cache/token-optimizer/native-hook/prompt-handoffs-YYYY-MM-DD.log.
 func upsRecordHandOff(reason string, now time.Time) {
-	rgRecordHandOff("prompt", reason, now)
+	platform.RgRecordHandOff("prompt", reason, now)
 }
 
 // upsHarnessContext is the runner's _harness_only_context(): a container id,
@@ -108,10 +111,10 @@ func upsRecordHandOff(reason string, now time.Time) {
 // the raw markers, so it can hold where remote_host() is "" (a pinned local
 // host) and it always holds where it is "remote".
 func upsHarnessContext() bool {
-	if stripSpace(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
+	if pyx.StripSpace(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
 		return true
 	}
-	switch strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_REMOTE"))) {
+	switch strings.ToLower(pyx.StripSpace(os.Getenv("CLAUDE_CODE_REMOTE"))) {
 	case "1", "true", "yes", "on":
 		return true
 	}
@@ -145,7 +148,7 @@ func upsNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) (done boo
 			done = false
 		}
 	}()
-	in, ok := ptParsePayload(data)
+	in, ok := platform.PtParsePayload(data)
 	if !ok {
 		upsHandOff("payload")
 		return false
@@ -161,9 +164,9 @@ func upsNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) (done boo
 // upsPlan decides; nil means "hand off". An opted-out install is a plan with
 // nothing to do.
 func upsPlan(in map[string]any, now time.Time) *upsPlanned {
-	plan, err := skipValue(func() *upsPlanned { return upsPlanRaw(in, now) })
+	plan, err := platform.SkipValue(func() *upsPlanned { return upsPlanRaw(in, now) })
 	if err != nil {
-		upsHandOff(ptQWhyCode(skipWhy(err)))
+		upsHandOff(ptQWhyCode(platform.SkipWhy(err)))
 		return nil
 	}
 	return plan
@@ -175,7 +178,7 @@ func upsPlanRaw(in map[string]any, now time.Time) (plan *upsPlanned) {
 		upsHandOff("consent")
 		return nil
 	}
-	if !ptLocalHost() {
+	if !platform.PtLocalHost() {
 		upsHandOff("not_local") // Cowork, cloud: other state dirs, the lean profile
 		return nil
 	}
@@ -193,7 +196,7 @@ func upsPlanRaw(in map[string]any, now time.Time) (plan *upsPlanned) {
 		upsHandOff("env")
 		return nil
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		upsHandOff("snap_dir")
 		return nil
@@ -202,7 +205,7 @@ func upsPlanRaw(in map[string]any, now time.Time) (plan *upsPlanned) {
 	p.cold = upsColdGuard(e, in, now)
 	p.cont = upsPlanContinuity(e, in)
 	steerCache := ""
-	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_VERBOSITY_STEER"); set && stripSpace(v) == "1" {
+	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_VERBOSITY_STEER"); set && pyx.StripSpace(v) == "1" {
 		p.steer = upsPlanVerbosity(e, in)
 		if p.steer != nil && p.steer.cacheJSON != "" {
 			steerCache = p.steer.cachePath

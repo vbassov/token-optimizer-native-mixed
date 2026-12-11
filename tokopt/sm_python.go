@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // smPyRecursionBudget approximates CPython's recursion limit (1000) minus the
@@ -93,7 +95,7 @@ func smFallbackRender(n *smNode) string {
 		for _, v := range n.list("values") {
 			b.WriteString(smFallbackRender(v))
 		}
-		return "f" + pyReprStr(b.String())
+		return "f" + pyx.ReprStr(b.String())
 	case "FormattedValue":
 		return "{" + smFallbackRender(n.node("value")) + "}"
 	}
@@ -166,13 +168,13 @@ func smFallbackUnary(op *smNode) string {
 func smConstRepr(c smConst) string {
 	switch c.T {
 	case "str":
-		return pyReprStr(c.S)
+		return pyx.ReprStr(c.S)
 	case "int":
 		return c.I.String()
 	case "float":
-		return pyRepr(c.F)
+		return pyx.Repr(c.F)
 	case "complex":
-		return pyRepr(c.F) + "j"
+		return pyx.Repr(c.F) + "j"
 	case "bool":
 		if c.V {
 			return "True"
@@ -470,13 +472,13 @@ func smShortDocstring(doc string) string {
 	if doc == "" {
 		return ""
 	}
-	compact := strings.Join(splitSpace(stripSpace(doc)), " ")
-	if runeLen(compact) <= smMaxDocstringChars {
+	compact := strings.Join(pyx.SplitSpace(pyx.StripSpace(doc)), " ")
+	if pyx.RuneLen(compact) <= smMaxDocstringChars {
 		return compact
 	}
 	// Redacted before the whitespace collapse and the cut; no redactor, no text.
-	safe, _ := rdRedactForCut(stripSpace(doc), smMaxDocstringChars, rdCutMargin, nil)
-	return runeHead(strings.Join(splitSpace(safe), " "), smMaxDocstringChars-1) + "…"
+	safe, _ := rdRedactForCut(pyx.StripSpace(doc), smMaxDocstringChars, rdCutMargin, nil)
+	return pyx.RuneHead(strings.Join(pyx.SplitSpace(safe), " "), smMaxDocstringChars-1) + "…"
 }
 
 type smRenderIn struct {
@@ -649,7 +651,7 @@ func smChoosePyType(fileTokens int64, lineCount, classes, functions, assigns, me
 func smShrinkOrFallback(in smRenderIn, preferred string) (string, string) {
 	for _, t := range smShrinkOrder(preferred) {
 		r := smRenderCandidate(t, in)
-		if runeLen(r) <= smMaxReplacementChars[t] {
+		if pyx.RuneLen(r) <= smMaxReplacementChars[t] {
 			return r, t
 		}
 	}
@@ -697,7 +699,7 @@ func smScorePyConfidence(replType string, lineCount int, fileTokens int64, class
 	if renderedLen >= capN {
 		base -= 0.04
 	}
-	return pyRoundN(pyFl(math.Max(0.05, math.Min(0.98, base))), 3).float()
+	return pyx.RoundN(pyx.Fl(math.Max(0.05, math.Min(0.98, base))), 3).Float()
 }
 
 // ---- reference graph + PageRank ----
@@ -824,7 +826,7 @@ func smPageRank(g smRefGraph) map[string]float64 {
 				dangling = append(dangling, score[i])
 			}
 		}
-		dsum := pySum(dangling)
+		dsum := pyx.Sum(dangling)
 		next := make([]float64, n)
 		for i := 0; i < n; i++ {
 			rank := float64((1.0 - damping) / fn)
@@ -863,7 +865,7 @@ func smSummarizePython(source, path string, offset, limit, fileTokens, size int6
 	switch {
 	case offset != 0 || limit != 0:
 		return fb("partial_range_not_supported", 0.12, false)
-	case stripSpace(source) == "":
+	case pyx.StripSpace(source) == "":
 		return fb("empty_file", 0.05, false)
 	case fileTokens < smMinTokensForStructure:
 		return fb("below_min_tokens", 0.18, false)
@@ -893,10 +895,10 @@ func smSummarizePython(source, path string, offset, limit, fileTokens, size int6
 	ranking := smPageRank(smExtractRefGraph(tree))
 	in := smRenderIn{path: path, lineCount: lineCount, docstring: doc, st: st, ranking: ranking}
 	rendered := smRenderCandidate(replType, in)
-	if runeLen(rendered) > smMaxReplacementChars[replType] {
+	if pyx.RuneLen(rendered) > smMaxReplacementChars[replType] {
 		rendered, replType = smShrinkOrFallback(in, replType)
 	}
-	if runeLen(rendered) > smMaxReplacementChars[replType] {
+	if pyx.RuneLen(rendered) > smMaxReplacementChars[replType] {
 		return smFallback(path, "python", source, "structure_over_cap", 0.22, true, false, fileTokens, size)
 	}
 	eligible := replType != "digest"
@@ -904,9 +906,9 @@ func smSummarizePython(source, path string, offset, limit, fileTokens, size int6
 	if !eligible {
 		reason = "fallback_digest"
 	}
-	conf := smScorePyConfidence(replType, lineCount, fileTokens, len(st.classes), len(st.functions), totalMethods, runeLen(rendered), true, false)
+	conf := smScorePyConfidence(replType, lineCount, fileTokens, len(st.classes), len(st.functions), totalMethods, pyx.RuneLen(rendered), true, false)
 	return &smResult{
-		filePath: path, language: "python", replType: replType, text: rendered, tokens: ptEstimateTokens(rendered),
+		filePath: path, language: "python", replType: replType, text: rendered, tokens: pyx.PtEstimateTokens(rendered),
 		confidence: conf, fingerprint: prrFingerprint(path, replType, rendered, lineCount, size), eligible: eligible, reason: reason,
 		parseOK: true, lineCount: lineCount, fileTokens: fileTokens, fileSize: size,
 	}

@@ -35,6 +35,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -160,9 +163,9 @@ func avDetcOptInt(args []string, flag string, def int) int {
 	if !ok {
 		return def
 	}
-	v, valid, sure := pyIntStr(s)
+	v, valid, sure := pyx.IntStr(s)
 	if !sure {
-		ptQFail("deterministic-candidates: int() of an unusual " + flag + " value")
+		pyx.PtQFail("deterministic-candidates: int() of an unusual " + flag + " value")
 	}
 	if !valid {
 		return def
@@ -176,9 +179,9 @@ func avDetcOptFloat(args []string, flag string, def float64) float64 {
 	if !ok {
 		return def
 	}
-	v, valid, sure := pyParseFloatStr(s)
+	v, valid, sure := pyx.ParseFloatStr(s)
 	if !sure {
-		ptQFail("deterministic-candidates: float() of an unusual " + flag + " value")
+		pyx.PtQFail("deterministic-candidates: float() of an unusual " + flag + " value")
 	}
 	if !valid {
 		return def
@@ -187,29 +190,29 @@ func avDetcOptFloat(args []string, flag string, def float64) float64 {
 }
 
 // avDetcText is the text output of _cmd_deterministic_candidates.
-func avDetcText(x *avCtx, data jsonObj) {
+func avDetcText(x *avCtx, data pyx.JsonObj) {
 	p := x.c.Print
 	p("")
 	p("  " + colStripANSI(avDetcSummary(data)))
-	candsV := ptQGet(data, "candidates", nil)
+	candsV := pyx.PtQGet(data, "candidates", nil)
 	var cands []any
-	if ptQTruthy(candsV) {
+	if pyx.PtQTruthy(candsV) {
 		l, ok := candsV.([]any)
 		if !ok {
-			ptQFail("deterministic-candidates: candidates that are not a list")
+			pyx.PtQFail("deterministic-candidates: candidates that are not a list")
 		}
 		cands = l
 	}
 	for i, cv := range cands {
-		c, ok := cv.(jsonObj)
+		c, ok := cv.(pyx.JsonObj)
 		if !ok {
-			ptQFail("deterministic-candidates: candidate that is not a dict")
+			pyx.PtQFail("deterministic-candidates: candidate that is not a dict")
 		}
-		tok, ok := dbCoachMust(c, "tokens").(jsonObj)
+		tok, ok := dbCoachMust(c, "tokens").(pyx.JsonObj)
 		if !ok {
-			ptQFail("deterministic-candidates: tokens that are not a dict")
+			pyx.PtQFail("deterministic-candidates: tokens that are not a dict")
 		}
-		must := func(o jsonObj, k string) string { return ptQStr(dbCoachMust(o, k)) }
+		must := func(o pyx.JsonObj, k string) string { return pyx.PtQStr(dbCoachMust(o, k)) }
 		comma := func(k string) string { return dbCoachComma(dbCoachNum(dbCoachMust(tok, k), k)) }
 		p("\n  " + strconv.Itoa(i+1) + ". [" + must(c, "kind") + "] seen " + must(c, "times_seen") + "x in " +
 			must(c, "sessions_seen") + " session(s)")
@@ -219,7 +222,7 @@ func avDetcText(x *avCtx, data jsonObj) {
 			"~$" + dbCoachFixed(dbCoachNum(dbCoachMust(c, "cost_usd"), "cost_usd"), 2) + " API-equivalent, " + detcBasis)
 		p("     -> " + must(c, "suggestion"))
 	}
-	if ptQTruthy(candsV) {
+	if pyx.PtQTruthy(candsV) {
 		p("\n  " + detcUsedNotSavedNote)
 	}
 	p("")
@@ -231,7 +234,7 @@ func avDetcText(x *avCtx, data jsonObj) {
 // use_cache, progress); a nil progress is None. Where Python's own except
 // would turn an unexpected failure into a status "error" dict, this port hands
 // off instead (the failures it can name are reproduced).
-func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) jsonObj {
+func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) pyx.JsonObj {
 	runtime := colDetectRuntime(x.sc.e)
 	tier := dbPricingTier(x.db)
 	var files []colFile
@@ -244,63 +247,63 @@ func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache b
 }
 
 // avDetcSummary is data.get("summary") or deterministic_candidates.summary_line(data), as str().
-func avDetcSummary(data jsonObj) string {
-	if v := ptQGet(data, "summary", nil); ptQTruthy(v) {
-		return ptQStr(v)
+func avDetcSummary(data pyx.JsonObj) string {
+	if v := pyx.PtQGet(data, "summary", nil); pyx.PtQTruthy(v) {
+		return pyx.PtQStr(v)
 	}
 	return detcSummaryLine(data)
 }
 
 // detcSummaryLine is summary_line(result).
-func detcSummaryLine(r jsonObj) string {
-	switch ptQGet(r, "status", nil) {
+func detcSummaryLine(r pyx.JsonObj) string {
+	switch pyx.PtQGet(r, "status", nil) {
 	case "not_measurable":
-		reason := ptQGet(r, "reason", nil)
-		if !ptQTruthy(reason) {
+		reason := pyx.PtQGet(r, "reason", nil)
+		if !pyx.PtQTruthy(reason) {
 			reason = "not measurable on this runtime"
 		}
-		return "Deterministic candidates: " + ptQStr(reason)
+		return "Deterministic candidates: " + pyx.PtQStr(reason)
 	case "error":
 		return detcErrorSummary
 	}
-	window := "last " + ptQStr(ptQGet(r, "days", int64(30))) + "d, " + ptQStr(ptQGet(r, "sessions_scanned", int64(0))) + " sessions"
-	candsV := ptQGet(r, "candidates", nil)
+	window := "last " + pyx.PtQStr(pyx.PtQGet(r, "days", int64(30))) + "d, " + pyx.PtQStr(pyx.PtQGet(r, "sessions_scanned", int64(0))) + " sessions"
+	candsV := pyx.PtQGet(r, "candidates", nil)
 	suffix := ""
-	if ptQTruthy(ptQGet(r, "partial", nil)) {
+	if pyx.PtQTruthy(pyx.PtQGet(r, "partial", nil)) {
 		suffix = detcPartialSuffix
 	}
-	if !ptQTruthy(candsV) {
+	if !pyx.PtQTruthy(candsV) {
 		return "Deterministic candidates: none found (" + window + "; " + detcBasis + ")" + suffix
 	}
 	cands, ok := candsV.([]any)
 	if !ok {
-		ptQFail("deterministic candidates summary: candidates that are not a list")
+		pyx.PtQFail("deterministic candidates summary: candidates that are not a list")
 	}
-	var tot jsonObj
-	if tv := ptQGet(r, "totals", nil); ptQTruthy(tv) {
-		if tot, ok = tv.(jsonObj); !ok {
-			ptQFail("deterministic candidates summary: totals that are not a dict")
+	var tot pyx.JsonObj
+	if tv := pyx.PtQGet(r, "totals", nil); pyx.PtQTruthy(tv) {
+		if tot, ok = tv.(pyx.JsonObj); !ok {
+			pyx.PtQFail("deterministic candidates summary: totals that are not a dict")
 		}
 	}
-	top, ok := cands[0].(jsonObj)
+	top, ok := cands[0].(pyx.JsonObj)
 	if !ok {
-		ptQFail("deterministic candidates summary: candidate that is not a dict")
+		pyx.PtQFail("deterministic candidates summary: candidate that is not a dict")
 	}
 	example, ok := dbCoachMust(top, "example").(string)
 	if !ok {
-		ptQFail("deterministic candidates summary: example that is not a str")
+		pyx.PtQFail("deterministic candidates summary: example that is not a str")
 	}
 	return "Deterministic candidates: " + strconv.Itoa(len(cands)) + " workflow pattern(s) that could be plain code; " +
-		"the turns that ran them used " + dbCoachComma(dbCoachNum(ptQGet(tot, "total_tokens", int64(0)), "total_tokens")) +
-		" tokens (~$" + dbCoachFixed(dbCoachNum(ptQGet(tot, "cost_usd", int64(0)), "cost_usd"), 2) + " API-equivalent) (" +
-		window + "; " + detcBasis + "). Top: " + ptQStr(dbCoachMust(top, "kind")) + " x" +
-		ptQStr(dbCoachMust(top, "times_seen")) + ": " + runeHead(example, 80) + suffix
+		"the turns that ran them used " + dbCoachComma(dbCoachNum(pyx.PtQGet(tot, "total_tokens", int64(0)), "total_tokens")) +
+		" tokens (~$" + dbCoachFixed(dbCoachNum(pyx.PtQGet(tot, "cost_usd", int64(0)), "cost_usd"), 2) + " API-equivalent) (" +
+		window + "; " + detcBasis + "). Top: " + pyx.PtQStr(dbCoachMust(top, "kind")) + " x" +
+		pyx.PtQStr(dbCoachMust(top, "times_seen")) + ": " + pyx.RuneHead(example, 80) + suffix
 }
 
 // detcRuntimeSupportTable is runtime_support_table() (RUNTIME_SUPPORT holds
 // only "claude", which is measurable).
 func detcRuntimeSupportTable() []any {
-	return []any{jsonObj{{"runtime", "claude"}, {"measurable", true}}}
+	return []any{pyx.JsonObj{{K: "runtime", V: "claude"}, {K: "measurable", V: true}}}
 }
 
 // ---- run ----------------------------------------------------------------------------
@@ -309,17 +312,17 @@ func detcRuntimeSupportTable() []any {
 // budget_s=..., max_sessions=..., cache_dir=SNAPSHOT_DIR, tier=..., use_cache=...,
 // progress=..., split_usage=_billed_usage_parts).
 func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, budgetS float64,
-	maxSessions int, useCache bool, progress func(string)) (base jsonObj) {
+	maxSessions int, useCache bool, progress func(string)) (base pyx.JsonObj) {
 	started := detcMono()
-	base = jsonObj{
-		{"runtime", runtime}, {"days", int64(days)}, {"basis", detcBasis}, {"tokens_note", detcUsedNotSavedNote},
-		{"partial", false}, {"candidates", []any{}}, {"runtime_support", detcRuntimeSupportTable()},
+	base = pyx.JsonObj{
+		{K: "runtime", V: runtime}, {K: "days", V: int64(days)}, {K: "basis", V: detcBasis}, {K: "tokens_note", V: detcUsedNotSavedNote},
+		{K: "partial", V: false}, {K: "candidates", V: []any{}}, {K: "runtime_support", V: detcRuntimeSupportTable()},
 	}
 	if runtime != "claude" {
-		nm := jsonObj{{"runtime", runtime}, {"measurable", false},
-			{"reason", "not measurable on " + runtime + ": " + detcNotMeasurableWhy}}
+		nm := pyx.JsonObj{{K: "runtime", V: runtime}, {K: "measurable", V: false},
+			{K: "reason", V: "not measurable on " + runtime + ": " + detcNotMeasurableWhy}}
 		base = jsonObjSet(base, "status", "not_measurable")
-		base = jsonObjSet(base, "reason", nm[2].v)
+		base = jsonObjSet(base, "reason", nm[2].V)
 		base = jsonObjSet(base, "sessions_scanned", int64(0))
 		base = jsonObjSet(base, "not_measurable", []any{nm})
 		base = jsonObjSet(base, "summary", detcSummaryLine(base))
@@ -331,7 +334,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 	key := detcCacheKey(runtime, days, maxSessions, tier, considered)
 	if useCache {
 		if hit := detcCacheLoad(x.c.snap, key, detcNow()); hit != nil {
-			hit = append(jsonObj{}, hit...)
+			hit = append(pyx.JsonObj{}, hit...)
 			return jsonObjSet(hit, "cached", true)
 		}
 	}
@@ -370,7 +373,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 		}
 	}
 	if len(files) > len(considered) {
-		base = append(base, jsonKV{"sessions_not_scanned_cap", int64(len(files) - len(considered))})
+		base = append(base, pyx.JsonKV{K: "sessions_not_scanned_cap", V: int64(len(files) - len(considered))})
 	}
 	cands, totals, aPartial := s.analyse(traces, totalDeadline)
 	partial = partial || aPartial
@@ -384,7 +387,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 	base = jsonObjSet(base, "partial", partial)
 	base = jsonObjSet(base, "sessions_scanned", scanned)
 	base = jsonObjSet(base, "sessions_found", int64(len(files)))
-	base = jsonObjSet(base, "elapsed_s", pyRoundN(pyFl(detcMono()-started), 2).f)
+	base = jsonObjSet(base, "elapsed_s", pyx.RoundN(pyx.Fl(detcMono()-started), 2).F)
 	base = jsonObjSet(base, "cached", false)
 	base = jsonObjSet(base, "summary", detcSummaryLine(base))
 	if red.used {
@@ -395,7 +398,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 			// run()'s `except Exception as exc`: an error result
 			exc := err.(detcExc)
 			base = jsonObjSet(base, "status", "error")
-			base = jsonObjSet(base, "error", exc.name+": "+runeHead(exc.msg, 120))
+			base = jsonObjSet(base, "error", exc.name+": "+pyx.RuneHead(exc.msg, 120))
 			base = jsonObjSet(base, "partial", true)
 			base = jsonObjSet(base, "sessions_scanned", int64(0))
 			base = jsonObjSet(base, "summary", detcErrorSummary)
@@ -448,38 +451,38 @@ func detcReadCacheFile(path string) (any, bool) {
 	if err != nil || !utf8.Valid(b) {
 		return nil, false
 	}
-	v, jerr := jsonLoads(string(b))
-	if jerr == errPyJSONUnsure {
-		ptQFail("deterministic-candidates cache: json.loads cannot be reproduced")
+	v, jerr := pyx.JsonLoads(string(b))
+	if jerr == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("deterministic-candidates cache: json.loads cannot be reproduced")
 	}
 	return v, jerr == nil
 }
 
 // detcCacheLoad is cache_load(cache_dir, key, now); nil is None.
-func detcCacheLoad(dir, key string, now float64) jsonObj {
+func detcCacheLoad(dir, key string, now float64) pyx.JsonObj {
 	v, ok := detcReadCacheFile(filepath.Join(dir, detcCacheName))
 	if !ok {
 		return nil
 	}
-	data, ok := v.(jsonObj)
+	data, ok := v.(pyx.JsonObj)
 	if !ok {
 		return nil // AttributeError
 	}
-	entries, ok := ptQGet(data, "entries", jsonObj{}).(jsonObj)
+	entries, ok := pyx.PtQGet(data, "entries", pyx.JsonObj{}).(pyx.JsonObj)
 	if !ok {
 		return nil // AttributeError
 	}
-	entry, ok := ptQGet(entries, key, nil).(jsonObj)
+	entry, ok := pyx.PtQGet(entries, key, nil).(pyx.JsonObj)
 	if !ok {
 		return nil
 	}
-	result, ok := ptQGet(entry, "result", nil).(jsonObj)
+	result, ok := pyx.PtQGet(entry, "result", nil).(pyx.JsonObj)
 	if !ok {
 		return nil
 	}
-	if ptQTruthy(ptQGet(result, "partial", nil)) {
-		saved, st := pyFloatAny(detcOr(ptQGet(entry, "saved_at", nil), int64(0)))
-		if st != pyFloatOK || now-saved > detcPartialCacheTTLS {
+	if pyx.PtQTruthy(pyx.PtQGet(result, "partial", nil)) {
+		saved, st := pyx.FloatAny(detcOr(pyx.PtQGet(entry, "saved_at", nil), int64(0)))
+		if st != pyx.FloatOK || now-saved > detcPartialCacheTTLS {
 			return nil
 		}
 	}
@@ -497,10 +500,10 @@ func detcTypeName(v any) string {
 		return "str"
 	case []any:
 		return "list"
-	case jsonObj:
+	case pyx.JsonObj:
 		return "dict"
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			return "int"
 		}
 		return "float"
@@ -509,27 +512,27 @@ func detcTypeName(v any) string {
 	case int64, int:
 		return "int"
 	}
-	ptQFail("deterministic-candidates cache: value of an unexpected type")
+	pyx.PtQFail("deterministic-candidates cache: value of an unexpected type")
 	return ""
 }
 
 // detcCacheStore is cache_store(cache_dir, key, result, now) (its bool is
 // unused). The error is the detcExc it lets escape.
-func detcCacheStore(dir, key string, result jsonObj, now float64) error {
+func detcCacheStore(dir, key string, result pyx.JsonObj, now float64) error {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return nil
 	}
 	path := filepath.Join(dir, detcCacheName)
-	var entries jsonObj
+	var entries pyx.JsonObj
 	if v, ok := detcReadCacheFile(path); ok {
-		if d, isDict := v.(jsonObj); isDict {
-			entries, _ = ptQGet(d, "entries", nil).(jsonObj)
+		if d, isDict := v.(pyx.JsonObj); isDict {
+			entries, _ = pyx.PtQGet(d, "entries", nil).(pyx.JsonObj)
 		}
 	}
 	if entries == nil {
-		entries = jsonObj{}
+		entries = pyx.JsonObj{}
 	}
-	entries = jsonObjSet(entries, key, jsonObj{{"saved_at", now}, {"result", result}})
+	entries = jsonObjSet(entries, key, pyx.JsonObj{{K: "saved_at", V: now}, {K: "result", V: result}})
 	if len(entries) > detcCacheMaxEntries {
 		type aged struct {
 			k string
@@ -537,32 +540,32 @@ func detcCacheStore(dir, key string, result jsonObj, now float64) error {
 		}
 		ages := make([]aged, 0, len(entries))
 		for _, kv := range entries {
-			d, ok := kv.v.(jsonObj)
+			d, ok := kv.V.(pyx.JsonObj)
 			if !ok { // entries[k].get: AttributeError, which cache_store does not catch
-				return detcExc{"AttributeError", "'" + detcTypeName(kv.v) + "' object has no attribute 'get'"}
+				return detcExc{"AttributeError", "'" + detcTypeName(kv.V) + "' object has no attribute 'get'"}
 			}
-			t, st := pyFloatAny(detcOr(ptQGet(d, "saved_at", nil), int64(0)))
-			if st != pyFloatOK {
+			t, st := pyx.FloatAny(detcOr(pyx.PtQGet(d, "saved_at", nil), int64(0)))
+			if st != pyx.FloatOK {
 				return nil // TypeError / ValueError: return False
 			}
 			if t != t {
-				ptQFail("deterministic-candidates cache: NaN saved_at")
+				pyx.PtQFail("deterministic-candidates cache: NaN saved_at")
 			}
-			ages = append(ages, aged{kv.k, t})
+			ages = append(ages, aged{kv.K, t})
 		}
 		sort.SliceStable(ages, func(a, b int) bool { return ages[a].t < ages[b].t })
 		drop := map[string]bool{}
 		for _, a := range ages[:len(entries)-detcCacheMaxEntries] {
 			drop[a.k] = true
 		}
-		kept := jsonObj{}
+		kept := pyx.JsonObj{}
 		for _, kv := range entries {
-			if !drop[kv.k] {
+			if !drop[kv.K] {
 				kept = append(kept, kv)
 			}
 		}
 		entries = kept
 	}
-	_ = writeStringAtomic(path, jsonDumps(jsonObj{{"entries", entries}}, true, false), 0o666)
+	_ = platform.WriteStringAtomic(path, pyx.JsonDumps(pyx.JsonObj{{K: "entries", V: entries}}, true, false), 0o666)
 	return nil
 }

@@ -12,75 +12,77 @@ package main
 // db_plan_audits_windows.go.
 //
 // The call sits in no try block of the generator: whatever it lets escape aborts
-// Python's build, so the unit hands off (ptQFail) there.
+// Python's build, so the unit hands off (pyx.PtQFail) there.
 
 import (
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
 	dbRegister(dbUnit{ID: "plan", Keys: []string{"plan"}, Deps: []string{"snapshot", "trends"}, Build: dbPlanBuild})
 }
 
-func dbPlanBuild(c *dbCtx) (jsonObj, error) {
+func dbPlanBuild(c *dbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
-		ptQFail("db_plan_plugin_root_unknown") // _measure_cli resolves measure.__file__
+		pyx.PtQFail("db_plan_plugin_root_unknown") // _measure_cli resolves measure.__file__
 	}
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
 	}
-	snap, _ := res.(jsonObj)
+	snap, _ := res.(pyx.JsonObj)
 	comps := dmObj(dmObj(snap, "snapshot"), "components")
 	tres, err := c.Result("trends")
 	if err != nil {
 		return nil, err
 	}
-	tobj, _ := tres.(jsonObj)
-	trends, _ := jsonObjGet(tobj, "trends")
+	tobj, _ := tres.(pyx.JsonObj)
+	trends, _ := pyx.JsonObjGet(tobj, "trends")
 
 	plan := dbPlanRecommendations(c, comps, trends)
 	if plan == "" {
-		return jsonObj{{"plan", nil}}, nil
+		return pyx.JsonObj{{K: "plan", V: nil}}, nil
 	}
-	return jsonObj{{"plan", plan}}, nil
+	return pyx.JsonObj{{K: "plan", V: plan}}, nil
 }
 
 // ---- component access (a wrong type raises in Python: hand off) -------------------
 
 // dbPlanDictGet is components.get(key, {}) where the result is used as a dict.
-func dbPlanDictGet(o jsonObj, key string) jsonObj {
-	v, has := jsonObjGet(o, key)
+func dbPlanDictGet(o pyx.JsonObj, key string) pyx.JsonObj {
+	v, has := pyx.JsonObjGet(o, key)
 	if !has {
-		return jsonObj{}
+		return pyx.JsonObj{}
 	}
-	d, ok := v.(jsonObj)
+	d, ok := v.(pyx.JsonObj)
 	if !ok {
-		ptQFail("db_plan_not_dict_" + key)
+		pyx.PtQFail("db_plan_not_dict_" + key)
 	}
 	return d
 }
 
 // dbPlanIntGet is o.get(key, def) used as an int in comparisons and f-strings.
-func dbPlanIntGet(o jsonObj, key string, def int64) int64 {
-	return dbPlanAsInt(ptQGet(o, key, def), key)
+func dbPlanIntGet(o pyx.JsonObj, key string, def int64) int64 {
+	return dbPlanAsInt(pyx.PtQGet(o, key, def), key)
 }
 
 func dbPlanAsInt(v any, what string) int64 {
 	if _, isBool := v.(bool); isBool {
-		ptQFail("db_plan_bool_" + what) // str(True) is not "1"
+		pyx.PtQFail("db_plan_bool_" + what) // str(True) is not "1"
 	}
-	n, ok := ptQNumOf(v)
+	n, ok := pyx.PtQNumOf(v)
 	if !ok {
-		ptQFail("db_plan_not_number_" + what) // TypeError on comparison
+		pyx.PtQFail("db_plan_not_number_" + what) // TypeError on comparison
 	}
-	if n.isF {
-		ptQFail("db_plan_float_" + what) // float formatting not reproduced
+	if n.IsF {
+		pyx.PtQFail("db_plan_float_" + what) // float formatting not reproduced
 	}
-	return n.i
+	return n.I
 }
 
 func dbPlanComma(n int64) string { return dbDetectComma(n) }
@@ -97,33 +99,33 @@ func dbPlanJoinNames(names []any) string {
 }
 
 // dbPlanList is v as a list of dicts (verbose_skills, suspicious_paths).
-func dbPlanList(v any, what string) []jsonObj {
+func dbPlanList(v any, what string) []pyx.JsonObj {
 	list, ok := v.([]any)
 	if !ok {
-		ptQFail("db_plan_not_list_" + what)
+		pyx.PtQFail("db_plan_not_list_" + what)
 	}
-	out := make([]jsonObj, len(list))
+	out := make([]pyx.JsonObj, len(list))
 	for i, it := range list {
-		d, ok := it.(jsonObj)
+		d, ok := it.(pyx.JsonObj)
 		if !ok {
-			ptQFail("db_plan_item_not_dict_" + what)
+			pyx.PtQFail("db_plan_item_not_dict_" + what)
 		}
 		out[i] = d
 	}
 	return out
 }
 
-func dbPlanMust(o jsonObj, key string) any {
-	v, has := jsonObjGet(o, key)
+func dbPlanMust(o pyx.JsonObj, key string) any {
+	v, has := pyx.JsonObjGet(o, key)
 	if !has {
-		ptQFail("db_plan_key_error_" + key)
+		pyx.PtQFail("db_plan_key_error_" + key)
 	}
 	return v
 }
 
 // ---- generate_auto_recommendations ----------------------------------------------------
 
-func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
+func dbPlanRecommendations(c *dbCtx, comps pyx.JsonObj, trends any) string {
 	b := &dbPlanBuckets{}
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
@@ -134,7 +136,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	memLines, memTokens := dbPlanIntGet(mem, "lines", 0), dbPlanIntGet(mem, "tokens", 0)
 	if memLines > 200 {
 		excess := memLines - 200
-		est := pyTruncInt(float64(excess) * (float64(memTokens) / float64(max(memLines, 1))))
+		est := pyx.TruncInt(float64(excess) * (float64(memTokens) / float64(max(memLines, 1))))
 		b.quick = append(b.quick,
 			"**Trim MEMORY.md from "+dbPlanItoa(memLines)+" to under 200 lines**: "+
 				"Claude auto-loads the first 200 lines of MEMORY.md every session. "+
@@ -157,32 +159,32 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	// Rule 2: each CLAUDE.md on its own.
 	keys := make([]string, 0, len(comps))
 	for _, kv := range comps {
-		keys = append(keys, kv.k)
+		keys = append(keys, kv.K)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
 		if !strings.HasPrefix(key, "claude_md") {
 			continue
 		}
-		cm, ok := ptQGet(comps, key, nil).(jsonObj)
+		cm, ok := pyx.PtQGet(comps, key, nil).(pyx.JsonObj)
 		if !ok {
-			ptQFail("db_plan_claude_md_not_dict") // .get on a non-dict
+			pyx.PtQFail("db_plan_claude_md_not_dict") // .get on a non-dict
 		}
-		if !ptQTruthy(ptQGet(cm, "exists", nil)) {
+		if !pyx.PtQTruthy(pyx.PtQGet(cm, "exists", nil)) {
 			continue
 		}
 		tokens, lines := dbPlanIntGet(cm, "tokens", 0), dbPlanIntGet(cm, "lines", 0)
 		label := key
-		if pv := ptQGet(cm, "path", ""); ptQTruthy(pv) {
+		if pv := pyx.PtQGet(cm, "path", ""); pyx.PtQTruthy(pv) {
 			s, isStr := pv.(string)
 			if !isStr {
-				ptQFail("db_plan_claude_md_path_type") // .replace on a non-str
+				pyx.PtQFail("db_plan_claude_md_path_type") // .replace on a non-str
 			}
 			label = strings.ReplaceAll(s, c.Home, "~")
 		}
 		if tokens > 6000 && lines > 200 {
 			tpl := float64(tokens) / float64(max(lines, 1))
-			target := pyTruncInt(200 * tpl)
+			target := pyx.TruncInt(200 * tpl)
 			if rec := max(0, tokens-target); rec > 0 {
 				b.quick = append(b.quick,
 					"**Slim "+label+" ("+dbPlanComma(tokens)+" tokens, "+dbPlanItoa(lines)+" lines; target under 200 lines)**: "+
@@ -214,7 +216,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	b.quick = append(b.quick, dbPlanSkillRecommendations(comps, trends)...)
 
 	// Rule 4: file exclusion rules.
-	if !ptQTruthy(ptQGet(dbPlanDictGet(comps, "file_exclusion"), "has_rules", nil)) {
+	if !pyx.PtQTruthy(pyx.PtQGet(dbPlanDictGet(comps, "file_exclusion"), "has_rules", nil)) {
 		b.medium = append(b.medium,
 			"**Add file exclusion rules**: "+
 				"No permissions.deny rules found. Without them, Claude Code can read large "+
@@ -232,21 +234,21 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 
 	// Rule 5: verbose skill descriptions.
 	quality := dbPlanDictGet(comps, "skill_frontmatter_quality")
-	verbose := dbPlanList(ptQGet(quality, "verbose_skills", []any{}), "verbose_skills")
-	var truncated, very, moderate []jsonObj
+	verbose := dbPlanList(pyx.PtQGet(quality, "verbose_skills", []any{}), "verbose_skills")
+	var truncated, very, moderate []pyx.JsonObj
 	for _, s := range verbose {
-		if ptQTruthy(ptQGet(s, "truncated", nil)) {
+		if pyx.PtQTruthy(pyx.PtQGet(s, "truncated", nil)) {
 			truncated = append(truncated, s)
 		} else {
 			very = append(very, s)
 		}
 	}
 	for _, s := range verbose {
-		if n := dbPlanAsInt(ptQGet(s, "description_chars", int64(0)), "description_chars"); 120 < n && n <= 200 {
+		if n := dbPlanAsInt(pyx.PtQGet(s, "description_chars", int64(0)), "description_chars"); 120 < n && n <= 200 {
 			moderate = append(moderate, s)
 		}
 	}
-	verboseItem := func(group []jsonObj, base float64) (string, string, int64) {
+	verboseItem := func(group []pyx.JsonObj, base float64) (string, string, int64) {
 		var names []any
 		var est int64
 		for i, s := range group {
@@ -256,7 +258,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 		}
 		for _, s := range group {
 			n := dbPlanAsInt(dbPlanMust(s, "description_chars"), "description_chars")
-			est += pyTruncInt((float64(n) - base) / 4.0)
+			est += pyx.TruncInt((float64(n) - base) / 4.0)
 		}
 		more := ""
 		if len(group) > 10 {
@@ -314,27 +316,27 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 
 	// Rule 7: model mix (needs trends).
 	settingsLocal := dbPlanDictGet(comps, "settings_local")
-	defaultModel := ptQGet(settingsLocal, "defaultModel", nil)
-	if ptQTruthy(trends) {
-		t, ok := trends.(jsonObj)
+	defaultModel := pyx.PtQGet(settingsLocal, "defaultModel", nil)
+	if pyx.PtQTruthy(trends) {
+		t, ok := trends.(pyx.JsonObj)
 		if !ok {
-			ptQFail("db_plan_trends_not_dict")
+			pyx.PtQFail("db_plan_trends_not_dict")
 		}
-		var mix jsonObj
-		if mv := ptQGet(t, "model_mix", jsonObj{}); ptQTruthy(mv) {
-			if mix, ok = mv.(jsonObj); !ok {
-				ptQFail("db_plan_model_mix_not_dict") // .values() on a non-dict
+		var mix pyx.JsonObj
+		if mv := pyx.PtQGet(t, "model_mix", pyx.JsonObj{}); pyx.PtQTruthy(mv) {
+			if mix, ok = mv.(pyx.JsonObj); !ok {
+				pyx.PtQFail("db_plan_model_mix_not_dict") // .values() on a non-dict
 			}
 		}
 		var total int64
 		for _, kv := range mix {
-			total += dbPlanAsInt(kv.v, "model_mix")
+			total += dbPlanAsInt(kv.V, "model_mix")
 		}
 		if total > 0 {
 			opus := float64(dbPlanIntGet(mix, "opus", 0)) / float64(total) * 100
 			haiku := float64(dbPlanIntGet(mix, "haiku", 0)) / float64(total) * 100
 			if opus > 50 && haiku < 15 {
-				if ptQTruthy(defaultModel) && ssPyLowerContains(dbPlanStr(defaultModel), "opus") && !dbPlanRoutingElsewhere(c) {
+				if pyx.PtQTruthy(defaultModel) && ssPyLowerContains(dbPlanStr(defaultModel), "opus") && !dbPlanRoutingElsewhere(c) {
 					dm := dbPlanStr(defaultModel)
 					b.quick = append(b.quick,
 						"**Remove hardcoded model from settings.json (`\"model\": \""+dm+"\"`)**: "+
@@ -359,11 +361,11 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 
 	// Rule 8: SessionEnd hook.
 	hooks := dbPlanDictGet(comps, "hooks")
-	missing := !ptQTruthy(ptQGet(hooks, "configured", nil))
+	missing := !pyx.PtQTruthy(pyx.PtQGet(hooks, "configured", nil))
 	if !missing {
-		names, ok := ptQGet(hooks, "names", []any{}).([]any)
+		names, ok := pyx.PtQGet(hooks, "names", []any{}).([]any)
 		if !ok {
-			ptQFail("db_plan_hook_names_not_list")
+			pyx.PtQFail("db_plan_hook_names_not_list")
 		}
 		missing = true
 		for _, n := range names {
@@ -375,7 +377,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	if missing {
 		installed, err := ssPluginInstalled(sc)
 		if err != nil {
-			ptQFail("db_plan_plugin_installed_raised")
+			pyx.PtQFail("db_plan_plugin_installed_raised")
 		}
 		if !installed {
 			b.quick = append(b.quick,
@@ -395,7 +397,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	if ssStructExists(skillsDir) {
 		names, ok := ssStructListDir(skillsDir)
 		if !ok {
-			ptQFail("db_plan_skills_iterdir") // OSError escapes
+			pyx.PtQFail("db_plan_skills_iterdir") // OSError escapes
 		}
 		for _, n := range names {
 			p := filepath.Join(skillsDir, n)
@@ -419,35 +421,35 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 
 	// Rule 9b: duplicate plugin skills.
 	ps := dbPlanDictGet(comps, "plugin_skills")
-	var dupes jsonObj
-	if dv := ptQGet(ps, "duplicate_skills", jsonObj{}); ptQTruthy(dv) {
-		d, ok := dv.(jsonObj)
+	var dupes pyx.JsonObj
+	if dv := pyx.PtQGet(ps, "duplicate_skills", pyx.JsonObj{}); pyx.PtQTruthy(dv) {
+		d, ok := dv.(pyx.JsonObj)
 		if !ok {
-			ptQFail("db_plan_duplicate_skills_not_dict") // .values() on a non-dict
+			pyx.PtQFail("db_plan_duplicate_skills_not_dict") // .values() on a non-dict
 		}
 		dupes = d
 	}
-	var suspicious []jsonObj
-	if sv := ptQGet(ps, "suspicious_paths", []any{}); ptQTruthy(sv) {
+	var suspicious []pyx.JsonObj
+	if sv := pyx.PtQGet(ps, "suspicious_paths", []any{}); pyx.PtQTruthy(sv) {
 		suspicious = dbPlanList(sv, "suspicious_paths")
 	}
 	if len(dupes) > 0 {
 		var count int64
 		var names []any
 		for _, kv := range dupes {
-			l, ok := kv.v.([]any)
+			l, ok := kv.V.([]any)
 			if !ok {
-				ptQFail("db_plan_duplicate_skills_not_list")
+				pyx.PtQFail("db_plan_duplicate_skills_not_list")
 			}
 			count += int64(len(l)) - 1
-			names = append(names, kv.k)
+			names = append(names, kv.K)
 		}
 		avg := int64(100) // TOKENS_PER_SKILL_APPROX
 		if dbPlanIntGet(ps, "count", 0) > 0 {
 			avg = pyFloorDiv(dbPlanIntGet(ps, "tokens", 0), dbPlanIntGet(ps, "count", 1))
 		}
 		wasted := count * avg
-		first := dupes[0].v.([]any)
+		first := dupes[0].V.([]any)
 		example := min(len(first), 2)
 		b.quick = append(b.quick,
 			"**Remove "+dbPlanItoa(count)+" duplicate plugin skills (likely from worktrees)**: "+
@@ -460,7 +462,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 				"~"+dbPlanComma(wasted)+" tokens recoverable.")
 	}
 	if len(suspicious) > 0 {
-		var nodeMod, worktree []jsonObj
+		var nodeMod, worktree []pyx.JsonObj
 		for _, s := range suspicious {
 			switch r := dbPlanMust(s, "reason"); {
 			case dbEffectIsStr(r, "node_modules"):
@@ -543,7 +545,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	}
 
 	// Rule 14: git instructions.
-	includeGit := ptQTruthy(ptQGet(settingsLocal, "includeGitInstructions", true))
+	includeGit := pyx.PtQTruthy(pyx.PtQGet(settingsLocal, "includeGitInstructions", true))
 	if v, ok := resolveFeatureEnv(c.Env, "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"); ok && v == "1" {
 		includeGit = false
 	}
@@ -562,7 +564,7 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 	// v.lower() != "false": a non-ASCII value never lowers to it (the only
 	// non-ASCII letter whose lowercase is ASCII is the Kelvin sign, "k"; U+0130
 	// keeps a U+0307), as in db_coach_windows.go.
-	if v, _ := resolveFeatureEnv(c.Env, "ENABLE_CLAUDEAI_MCP_SERVERS"); !ptQASCII(v) || strings.ToLower(v) != "false" {
+	if v, _ := resolveFeatureEnv(c.Env, "ENABLE_CLAUDEAI_MCP_SERVERS"); !pyx.PtQASCII(v) || strings.ToLower(v) != "false" {
 		local := dbPlanItoa(dbPlanIntGet(mcp, "server_count", 0))
 		b.medium = append(b.medium,
 			"**Check for cloud-synced MCP servers (~300-500 tokens each)**: "+
@@ -617,20 +619,20 @@ func dbPlanRecommendations(c *dbCtx, comps jsonObj, trends any) string {
 
 // dbPlanRoutingElsewhere is lifecycle._model_routing_handled_elsewhere().
 func dbPlanRoutingElsewhere(c *dbCtx) bool {
-	switch ssStructLower(stripSpace(c.Getenv("TOKEN_OPTIMIZER_SKIP_MODEL_PIN_HINT"))) {
+	switch ssStructLower(pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_SKIP_MODEL_PIN_HINT"))) {
 	case "1", "true", "yes":
 		return true
 	}
-	v := dbPlanResolveSettings(c, "enabledPlugins", jsonObj{})
-	if !ptQTruthy(v) {
+	v := dbPlanResolveSettings(c, "enabledPlugins", pyx.JsonObj{})
+	if !pyx.PtQTruthy(v) {
 		return false
 	}
-	plugins, ok := v.(jsonObj)
+	plugins, ok := v.(pyx.JsonObj)
 	if !ok {
 		return false
 	}
 	for _, kv := range plugins {
-		if ptQTruthy(kv.v) && ssPyLowerContains(strings.SplitN(kv.k, "@", 2)[0], "router") {
+		if pyx.PtQTruthy(kv.V) && ssPyLowerContains(strings.SplitN(kv.K, "@", 2)[0], "router") {
 			return true
 		}
 	}

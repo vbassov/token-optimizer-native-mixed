@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbSvStoryClasses is like_for_like._CLASSES.
@@ -26,11 +28,11 @@ var dbSvStoryClasses = []string{"fresh_input", "cache_read", "cache_create_5m", 
 
 // dbSvStoryLFLNum is like_for_like._num(v): float(v or 0.0), 0.0 where that raises.
 func dbSvStoryLFLNum(v any) float64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0.0
 	}
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK {
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK {
 		return 0.0
 	}
 	return f
@@ -38,7 +40,7 @@ func dbSvStoryLFLNum(v any) float64 {
 
 // dbSvStoryModelKey is like_for_like.model_key(facade, model) ("" = None).
 func dbSvStoryModelKey(model string) string {
-	stripped := stripSpace(model)
+	stripped := pyx.StripSpace(model)
 	if stripped == "" {
 		return ""
 	}
@@ -52,7 +54,7 @@ func dbSvStoryModelKey(model string) string {
 	if key != "" {
 		return key
 	}
-	return ptQLower(stripped)
+	return pyx.PtQLower(stripped)
 }
 
 // dbSvStoryClassMap is {model_group: class bucket} in insertion order.
@@ -78,10 +80,10 @@ func (m *dbSvStoryClassMap) bucket(k string) map[string]float64 {
 }
 
 // dbSvStoryAddParts is like_for_like.add_parts(classes, parts) (multiplier 1.0).
-func dbSvStoryAddParts(b map[string]float64, parts jsonObj) {
-	get := func(k string) float64 { return dbSvStoryLFLNum(ptQGet(parts, k, nil)) }
+func dbSvStoryAddParts(b map[string]float64, parts pyx.JsonObj) {
+	get := func(k string) float64 { return dbSvStoryLFLNum(pyx.PtQGet(parts, k, nil)) }
 	cc, write1, write5 := get("cache_create"), get("cache_create_1h"), get("cache_create_5m")
-	write5 = float64(write5 + pyMaxN(pyFl(0.0), pyFl(float64(float64(cc-write1)-write5))).f)
+	write5 = float64(write5 + pyx.MaxN(pyx.Fl(0.0), pyx.Fl(float64(float64(cc-write1)-write5))).F)
 	b["fresh_input"] = float64(b["fresh_input"] + float64(float64(get("fresh_input")+get("input"))*1.0))
 	b["cache_read"] = float64(b["cache_read"] + float64(get("cache_read")*1.0))
 	b["cache_create_5m"] = float64(b["cache_create_5m"] + float64(write5*1.0))
@@ -96,11 +98,11 @@ func dbSvStoryValue(c *dbCtx, m *dbSvStoryClassMap) (usd, coverage float64, ok b
 	priced, all := 0.0, 0.0
 	for _, key := range m.keys {
 		parts := m.vals[key]
-		vol := make([]pyNum, len(dbSvStoryClasses))
+		vol := make([]pyx.Num, len(dbSvStoryClasses))
 		for i, k := range dbSvStoryClasses {
-			vol[i] = pyFl(parts[k])
+			vol[i] = pyx.Fl(parts[k])
 		}
-		volume := pySumN(vol...).f
+		volume := pyx.SumN(vol...).F
 		if volume <= 0 {
 			continue
 		}
@@ -137,21 +139,21 @@ func dbSvStoryMessages(v any) (int64, bool) {
 		if math.IsNaN(x) || math.IsInf(x, 0) {
 			return 0, false
 		}
-		return pyTruncInt(x), true
+		return pyx.TruncInt(x), true
 	case string:
 		if x == "" {
 			return 0, true
 		}
-		n, err := strconv.ParseInt(stripSpace(x), 10, 64)
+		n, err := strconv.ParseInt(pyx.StripSpace(x), 10, 64)
 		if err != nil {
 			if strings.ContainsAny(x, "_+") {
-				ptQFail("db_sv_story_messages_str")
+				pyx.PtQFail("db_sv_story_messages_str")
 			}
 			return 0, false
 		}
 		return n, true
 	}
-	ptQFail("db_sv_story_messages_type") // int(bytes) parses digits
+	pyx.PtQFail("db_sv_story_messages_type") // int(bytes) parses digits
 	return 0, false
 }
 
@@ -165,7 +167,7 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 	if colEnsureActivityView(db) != nil {
 		return []any{}
 	}
-	rows, err := db.query("SELECT date, message_count, model_usage_breakdown_json FROM session_activity " +
+	rows, err := db.Query("SELECT date, message_count, model_usage_breakdown_json FROM session_activity " +
 		"WHERE COALESCE(is_sidechain,0)=0 ORDER BY date")
 	if err != nil {
 		if colDBErr(err) == nil {
@@ -186,36 +188,36 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 		switch x := raw.(type) {
 		case string:
 			if x != "" {
-				v, err := jsonLoads(x)
-				if errors.Is(err, errPyJSONUnsure) {
-					ptQFail("db_sv_story_trend_json")
+				v, err := pyx.JsonLoads(x)
+				if errors.Is(err, pyx.ErrPyJSONUnsure) {
+					pyx.PtQFail("db_sv_story_trend_json")
 				}
 				if err != nil {
 					continue // ValueError
 				}
 				models = v
 			} else {
-				models = jsonObj{}
+				models = pyx.JsonObj{}
 			}
 		default:
 			if dbPricingSQLTruthy(raw) {
 				models = raw
 			} else {
-				models = jsonObj{}
+				models = pyx.JsonObj{}
 			}
 		}
-		obj, isDict := models.(jsonObj)
+		obj, isDict := models.(pyx.JsonObj)
 		if !dbPricingSQLTruthy(day) || messages < 0 || !isDict {
 			continue
 		}
 		dayStr, isStr := day.(string)
 		if !isStr {
-			ptQFail("db_sv_story_trend_day_type")
+			pyx.PtQFail("db_sv_story_trend_day_type")
 		}
 		classes := &dbSvStoryClassMap{}
 		for _, kv := range obj {
-			key := dbSvStoryModelKey(kv.k)
-			parts, isParts := kv.v.(jsonObj)
+			key := dbSvStoryModelKey(kv.K)
+			parts, isParts := kv.V.(pyx.JsonObj)
 			if key != "" && isParts {
 				dbSvStoryAddParts(classes.bucket(key), parts)
 			}
@@ -224,13 +226,13 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 		if !ok || coverage < 0.80 || math.IsNaN(usd) || math.IsInf(usd, 0) {
 			continue
 		}
-		month := runeHead(dayStr, 7)
+		month := pyx.RuneHead(dayStr, 7)
 		if _, seen := msgs[month]; !seen {
 			months = append(months, month)
 			msgs[month] = 0
 		}
 		cost[month] = float64(cost[month] + usd)
-		msgs[month] = pyAddN(pyI(msgs[month]), pyI(messages)).i
+		msgs[month] = pyx.AddN(pyx.I(msgs[month]), pyx.I(messages)).I
 	}
 	sort.Strings(months)
 	type point struct {
@@ -240,7 +242,7 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 	var values []point
 	for _, m := range months {
 		if msgs[m] != 0 && cost[m] > 0 {
-			values = append(values, point{m, cost[m] / pyI(msgs[m]).float()})
+			values = append(values, point{m, cost[m] / pyx.I(msgs[m]).Float()})
 		}
 	}
 	out := []any{}
@@ -249,8 +251,8 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 	}
 	base := values[0].value
 	for _, p := range values {
-		idx := pyRoundN(pyFl(float64(float64(p.value/base)*100)), 1).f
-		out = append(out, jsonObj{{"month", p.month}, {"index", idx}, {"price_basis", "current_model_reference"}})
+		idx := pyx.RoundN(pyx.Fl(float64(float64(p.value/base)*100)), 1).F
+		out = append(out, pyx.JsonObj{{K: "month", V: p.month}, {K: "index", V: idx}, {K: "price_basis", V: "current_model_reference"}})
 	}
 	return out
 }

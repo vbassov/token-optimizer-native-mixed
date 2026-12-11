@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // exFindPluginRoot is the plugin tree the binary lives in
@@ -19,7 +21,7 @@ func exFindPluginRoot() string {
 		return exExists(filepath.Join(dir, "skills", "token-optimizer", "pricing", "prices.json"))
 	}
 	if exe, err := os.Executable(); err == nil {
-		if real, ok := resolveExisting(exe); ok {
+		if real, ok := platform.ResolveExisting(exe); ok {
 			exe = real
 		}
 		for dir := filepath.Dir(exe); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {

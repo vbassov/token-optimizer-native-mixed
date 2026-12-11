@@ -19,12 +19,15 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbCacheFacts is ttl_file_memo._summarize's dict for one transcript.
 type dbCacheFacts struct {
 	profKey   string
-	profile   jsonObj
+	profile   pyx.JsonObj
 	kind      string
 	cacheRead int64
 	fullInput int64
@@ -43,7 +46,7 @@ type dbCacheSplit struct {
 type dbCacheStamped struct {
 	ts    float64
 	hasTS bool
-	ev    jsonObj
+	ev    pyx.JsonObj
 }
 
 // dbCacheState is the per-build part of ttl_file_memo's process memo: transcripts are
@@ -60,7 +63,7 @@ func dbCacheStateOf(c *dbCtx) *dbCacheState {
 
 // dbCacheFindFiles is `[fp for fp, _m, _p in _find_all_jsonl_files(days)]`, [] where it raises.
 func dbCacheFindFiles(e *colEnv, days int64) (files []string) {
-	if _, raised := catchAs[colHandoff](func() {
+	if _, raised := platform.CatchAs[colHandoff](func() {
 		for _, f := range colFindAllJSONLDays(e, int(days)) {
 			files = append(files, f.Path)
 		}
@@ -93,58 +96,58 @@ func dbCacheFileSummary(c *dbCtx, e *colEnv, path string) *dbCacheFacts {
 func dbCacheSummarize(c *dbCtx, e *colEnv, path string) *dbCacheFacts {
 	raw, ok := colTurns(e, path)
 	if !ok {
-		ptQFail("db_cache_turns_unavailable")
+		pyx.PtQFail("db_cache_turns_unavailable")
 	}
-	if !ptQTruthy(raw) {
+	if !pyx.PtQTruthy(raw) {
 		return nil
 	}
 	list, ok := raw.([]any)
 	if !ok {
-		ptQFail("db_cache_turns_not_list")
+		pyx.PtQFail("db_cache_turns_not_list")
 	}
-	turns := make([]jsonObj, len(list))
+	turns := make([]pyx.JsonObj, len(list))
 	for i, t := range list {
-		d, ok := t.(jsonObj)
+		d, ok := t.(pyx.JsonObj)
 		if !ok {
-			ptQFail("db_cache_turn_not_dict")
+			pyx.PtQFail("db_cache_turn_not_dict")
 		}
 		turns[i] = d
 	}
 	model := dbPricingDominantTurnModel(turns)
 	profKey, profile := dbPricingResolveCacheProfile(model, "claude")
-	kind, _ := ptQGet(profile, "cache_kind", nil).(string)
+	kind, _ := pyx.PtQGet(profile, "cache_kind", nil).(string)
 	f := &dbCacheFacts{profKey: profKey, profile: profile, kind: kind}
 	for _, t := range turns {
-		cr := dbPricingPyInt(ptQGet(t, "cache_read", int64(0)))
-		cc := dbPricingPyInt(ptQGet(t, "cache_creation", int64(0)))
-		in := dbPricingPyInt(ptQGet(t, "input_tokens", int64(0)))
-		f.cacheRead = pyAddN(pyI(f.cacheRead), pyI(cr)).i
-		f.fullInput = pyAddN(pyI(f.fullInput), pyAddN(pyAddN(pyI(cr), pyI(cc)), pyI(in))).i
+		cr := dbPricingPyInt(pyx.PtQGet(t, "cache_read", int64(0)))
+		cc := dbPricingPyInt(pyx.PtQGet(t, "cache_creation", int64(0)))
+		in := dbPricingPyInt(pyx.PtQGet(t, "input_tokens", int64(0)))
+		f.cacheRead = pyx.AddN(pyx.I(f.cacheRead), pyx.I(cr)).I
+		f.fullInput = pyx.AddN(pyx.I(f.fullInput), pyx.AddN(pyx.AddN(pyx.I(cr), pyx.I(cc)), pyx.I(in))).I
 	}
 	if kind != "explicit_ttl" {
 		return f
 	}
 	for _, t := range turns {
-		h1 := dbPricingPyInt(ptQGet(t, "cache_creation_1h", int64(0)))
-		m5 := dbPricingPyInt(ptQGet(t, "cache_creation_5m", int64(0)))
+		h1 := dbPricingPyInt(pyx.PtQGet(t, "cache_creation_1h", int64(0)))
+		m5 := dbPricingPyInt(pyx.PtQGet(t, "cache_creation_5m", int64(0)))
 		if h1 != 0 || m5 != 0 {
-			ts, has := dbPricingTurnEpoch(ptQGet(t, "timestamp", nil))
+			ts, has := dbPricingTurnEpoch(pyx.PtQGet(t, "timestamp", nil))
 			f.split = append(f.split, dbCacheSplit{ts, has, h1, m5})
 		}
 	}
 	// boundary=min(candidate_floor, profile.get('effective_ttl_seconds') or candidate_floor)
 	var boundary any = int64(300)
-	if eff := ptQGet(profile, "effective_ttl_seconds", nil); ptQTruthy(eff) && pyLT(ptQMustNum(eff), pyI(300)) {
+	if eff := pyx.PtQGet(profile, "effective_ttl_seconds", nil); pyx.PtQTruthy(eff) && pyx.LT(pyx.PtQMustNum(eff), pyx.I(300)) {
 		boundary = eff
 	}
 	var dominant *string
 	if model != "" {
 		dominant = &model
 	}
-	var events []jsonObj
+	var events []pyx.JsonObj
 	dbPricingDetectExplicitTTL(c, turns, "", profile, dominant, nil, boundary, nil, &events)
 	for _, ev := range events {
-		ts, has := dbPricingTurnEpoch(ptQGet(ev, "timestamp", nil))
+		ts, has := dbPricingTurnEpoch(pyx.PtQGet(ev, "timestamp", nil))
 		f.events = append(f.events, dbCacheStamped{ts, has, ev})
 	}
 	return f
@@ -161,25 +164,25 @@ type dbCacheEv struct {
 	session, recKind              string
 }
 
-func dbCacheEvOf(e jsonObj, session, recKind string) *dbCacheEv {
+func dbCacheEvOf(e pyx.JsonObj, session, recKind string) *dbCacheEv {
 	fl := func(k string) float64 {
-		f, ok := ptQGet(e, k, nil).(float64)
+		f, ok := pyx.PtQGet(e, k, nil).(float64)
 		if !ok {
-			ptQFail("db_cache_event_field_" + k)
+			pyx.PtQFail("db_cache_event_field_" + k)
 		}
 		return f
 	}
 	in := func(k string) int64 {
-		n, ok := ptQGet(e, k, nil).(int64)
+		n, ok := pyx.PtQGet(e, k, nil).(int64)
 		if !ok {
-			ptQFail("db_cache_event_field_" + k)
+			pyx.PtQFail("db_cache_event_field_" + k)
 		}
 		return n
 	}
 	return &dbCacheEv{
-		rid: ptQGet(e, "request_id", nil), ts: ptQGet(e, "timestamp", nil), gap: ptQGet(e, "gap_seconds", nil),
+		rid: pyx.PtQGet(e, "request_id", nil), ts: pyx.PtQGet(e, "timestamp", nil), gap: pyx.PtQGet(e, "gap_seconds", nil),
 		prevCached: in("prev_cached"), resume: in("resume_write"), tokens: in("tokens"),
-		share: ptQGet(e, "share_1h", nil), writeRate: fl("write_rate"), write1h: fl("write_1h"),
+		share: pyx.PtQGet(e, "share_1h", nil), writeRate: fl("write_rate"), write1h: fl("write_1h"),
 		write5m: fl("write_5m"), readRate: fl("read_rate"), cost: fl("cost_usd"), repeat: fl("repeat_write_usd"),
 		first: fl("first_premium_usd"), session: session, recKind: recKind,
 	}
@@ -194,43 +197,43 @@ type dbCacheProv struct {
 }
 
 // dbCacheTTLWaste mirrors cache_policy._get_cache_ttl_waste(days) for the claude runtime.
-func dbCacheTTLWaste(c *dbCtx, days int64) jsonObj { return dbCacheTTLWasteDetail(c, days, false) }
+func dbCacheTTLWaste(c *dbCtx, days int64) pyx.JsonObj { return dbCacheTTLWasteDetail(c, days, false) }
 
 // dbCacheTTLWasteDetail is _get_cache_ttl_waste(days, collect_sessions): with collect the
 // result gains "session_detail" (cache-report --verbose; the dashboard never asks for it).
-func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
+func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) pyx.JsonObj {
 	const runtime = "claude"
-	base := jsonObj{
-		{"available", false}, {"tier", "opportunity"}, {"period_days", days},
-		{"wasted_tokens", int64(0)}, {"wasted_cost_usd", 0.0}, {"would_be_savings_1h_usd", 0.0},
-		{"avoidable_behavioral_usd", 0.0}, {"affected_sessions", int64(0)}, {"scanned_sessions", int64(0)},
-		{"no_cache_economics_sessions", int64(0)}, {"overall_cache_hit_rate", 0.0}, {"platform", runtime},
-		{"by_provider", []any{}}, {"coverage_gaps", dbPricingCacheCoverageGaps(runtime)},
+	base := pyx.JsonObj{
+		{K: "available", V: false}, {K: "tier", V: "opportunity"}, {K: "period_days", V: days},
+		{K: "wasted_tokens", V: int64(0)}, {K: "wasted_cost_usd", V: 0.0}, {K: "would_be_savings_1h_usd", V: 0.0},
+		{K: "avoidable_behavioral_usd", V: 0.0}, {K: "affected_sessions", V: int64(0)}, {K: "scanned_sessions", V: int64(0)},
+		{K: "no_cache_economics_sessions", V: int64(0)}, {K: "overall_cache_hit_rate", V: 0.0}, {K: "platform", V: runtime},
+		{K: "by_provider", V: []any{}}, {K: "coverage_gaps", V: dbPricingCacheCoverageGaps(runtime)},
 	}
 	e := dbDetectColEnv(c)
 	files := dbCacheFindFiles(e, days)
 	if len(files) == 0 {
-		return append(base, jsonKV{"recommendation", dbPricingCacheRemedyText("none")})
+		return append(base, pyx.JsonKV{K: "recommendation", V: dbPricingCacheRemedyText("none")})
 	}
 	cutoff := float64(dbEpoch(c.Now()) - float64(days*86400))
 
 	var provOrder []string
 	provs := map[string]*dbCacheProv{}
-	prov := func(key string, profile jsonObj) *dbCacheProv {
+	prov := func(key string, profile pyx.JsonObj) *dbCacheProv {
 		if p, ok := provs[key]; ok {
 			return p
 		}
 		str := func(k, def string, required bool) string {
-			v, has := jsonObjGet(profile, k)
+			v, has := pyx.JsonObjGet(profile, k)
 			if !has {
 				if required {
-					ptQFail("db_cache_profile_" + k) // KeyError
+					pyx.PtQFail("db_cache_profile_" + k) // KeyError
 				}
 				return def
 			}
 			s, ok := v.(string)
 			if !ok {
-				ptQFail("db_cache_profile_" + k + "_not_str")
+				pyx.PtQFail("db_cache_profile_" + k + "_not_str")
 			}
 			return s
 		}
@@ -255,8 +258,8 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
 		scanned++
 		p := prov(facts.profKey, facts.profile)
 		p.sessions++
-		totalRead = pyAddN(pyI(totalRead), pyI(facts.cacheRead)).i
-		totalFull = pyAddN(pyI(totalFull), pyI(facts.fullInput)).i
+		totalRead = pyx.AddN(pyx.I(totalRead), pyx.I(facts.cacheRead)).I
+		totalFull = pyx.AddN(pyx.I(totalFull), pyx.I(facts.fullInput)).I
 		if facts.kind == "none" {
 			noCache++
 			continue
@@ -273,17 +276,17 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
 			if !s.hasTS || s.ts < cutoff {
 				continue
 			}
-			sp[0] = pyAddN(pyI(sp[0]), pyI(s.h1)).i
-			sp[1] = pyAddN(pyI(sp[1]), pyI(s.m5)).i
+			sp[0] = pyx.AddN(pyx.I(sp[0]), pyx.I(s.h1)).I
+			sp[1] = pyx.AddN(pyx.I(sp[1]), pyx.I(s.m5)).I
 		}
 		if _, ok := rebuildTTL[facts.profKey]; !ok {
-			eff := ptQGet(facts.profile, "effective_ttl_seconds", nil)
-			if !ptQTruthy(eff) {
+			eff := pyx.PtQGet(facts.profile, "effective_ttl_seconds", nil)
+			if !pyx.PtQTruthy(eff) {
 				eff = int64(3600)
 			}
 			rebuildTTL[facts.profKey] = eff
 		}
-		kind, _ := ptQGet(facts.profile, "recoverable_kind", "avoidable_behavioral").(string)
+		kind, _ := pyx.PtQGet(facts.profile, "recoverable_kind", "avoidable_behavioral").(string)
 		if _, ok := rebuildEvents[facts.profKey]; !ok {
 			rebuildOrder = append(rebuildOrder, facts.profKey)
 			rebuildEvents[facts.profKey] = nil
@@ -304,7 +307,7 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
 	var rbTTL any
 	rbSessions := map[string]bool{}
 	type detailRow struct {
-		row jsonObj
+		row pyx.JsonObj
 		est float64
 	}
 	var detail []detailRow
@@ -315,29 +318,29 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
 		if sp, ok := ttlSplit[key]; ok {
 			h1, m5 = sp[0], sp[1]
 		}
-		var boundary pyNum
+		var boundary pyx.Num
 		switch {
-		case pyAddN(pyI(h1), pyI(m5)).i > 0 && h1 >= m5:
-			boundary = pyI(3600)
-		case pyAddN(pyI(h1), pyI(m5)).i > 0:
-			boundary = pyI(300)
+		case pyx.AddN(pyx.I(h1), pyx.I(m5)).I > 0 && h1 >= m5:
+			boundary = pyx.I(3600)
+		case pyx.AddN(pyx.I(h1), pyx.I(m5)).I > 0:
+			boundary = pyx.I(300)
 		default:
 			v, ok := rebuildTTL[key]
 			if !ok {
 				v = int64(3600)
 			}
-			boundary = ptQMustNum(v)
+			boundary = pyx.PtQMustNum(v)
 		}
-		p.ttl = boundary.value()
+		p.ttl = boundary.Value()
 		evs := append([]*dbCacheEv{}, rebuildEvents[key]...)
-		sort.SliceStable(evs, func(i, j int) bool { return ptQTruthy(evs[i].rid) && !ptQTruthy(evs[j].rid) })
+		sort.SliceStable(evs, func(i, j int) bool { return pyx.PtQTruthy(evs[i].rid) && !pyx.PtQTruthy(evs[j].rid) })
 		var sessOrder []string
 		bySess := map[string][]*dbCacheEv{}
 		for _, ev := range evs {
-			if ev.gap == nil || pyLE(ptQMustNum(ev.gap), boundary) {
+			if ev.gap == nil || pyx.LE(pyx.PtQMustNum(ev.gap), boundary) {
 				continue
 			}
-			hasRID := ptQTruthy(ev.rid)
+			hasRID := pyx.PtQTruthy(ev.rid)
 			ridKey := ""
 			if hasRID {
 				ridKey = dbCacheHashKey(ev.rid)
@@ -355,12 +358,12 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
 			seenShape[shape] = true
 			if ev.share == nil {
 				// No TTL split on the turn: the write rate follows the boundary.
-				if pyGE(boundary, pyI(3600)) {
+				if pyx.GE(boundary, pyx.I(3600)) {
 					ev.share, ev.writeRate = 1.0, ev.write1h
 				} else {
 					ev.share, ev.writeRate = 0.0, ev.write5m
 				}
-				ev.cost = pyMaxN(pyFl(0), pyDivN(pyMulN(pyI(ev.tokens), pyFl(float64(ev.writeRate-ev.readRate))), pyFl(1e6))).f
+				ev.cost = pyx.MaxN(pyx.Fl(0), pyx.DivN(pyx.MulN(pyx.I(ev.tokens), pyx.Fl(float64(ev.writeRate-ev.readRate))), pyx.Fl(1e6))).F
 			}
 			if _, ok := bySess[ev.session]; !ok {
 				sessOrder = append(sessOrder, ev.session)
@@ -370,64 +373,64 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
 		provCost := 0.0
 		for _, s := range sessOrder {
 			kept := bySess[s]
-			toks := make([]pyNum, len(kept))
-			costs := make([]pyNum, len(kept))
-			repeats := make([]pyNum, len(kept))
+			toks := make([]pyx.Num, len(kept))
+			costs := make([]pyx.Num, len(kept))
+			repeats := make([]pyx.Num, len(kept))
 			for i, ev := range kept {
-				toks[i], costs[i], repeats[i] = pyI(ev.tokens), pyFl(ev.cost), pyFl(ev.repeat)
+				toks[i], costs[i], repeats[i] = pyx.I(ev.tokens), pyx.Fl(ev.cost), pyx.Fl(ev.repeat)
 			}
-			sTokens := pySumN(toks...).i
-			sCost := pySumN(costs...).float()
+			sTokens := pyx.SumN(toks...).I
+			sCost := pyx.SumN(costs...).Float()
 			sRec := sCost
 			if kept[0].recKind == "recoverable_1h" {
-				sRec = pyMaxN(pyFl(0), pyFl(float64(pySumN(repeats...).float()-kept[0].first))).f
+				sRec = pyx.MaxN(pyx.Fl(0), pyx.Fl(float64(pyx.SumN(repeats...).Float()-kept[0].first))).F
 			}
 			p.affected++
-			p.wastedTokens = pyAddN(pyI(p.wastedTokens), pyI(sTokens)).i
+			p.wastedTokens = pyx.AddN(pyx.I(p.wastedTokens), pyx.I(sTokens)).I
 			p.wastedCost = float64(p.wastedCost + sCost)
 			p.recoverable = float64(p.recoverable + sRec)
 			provCost = float64(provCost + sCost)
 			rbSessions[s] = true
 			for _, ev := range kept {
 				rbEvents++
-				rbTokens = pyAddN(pyI(rbTokens), pyI(ev.tokens)).i
+				rbTokens = pyx.AddN(pyx.I(rbTokens), pyx.I(ev.tokens)).I
 				rbCost = float64(rbCost + ev.cost)
-				rbWrite = float64(rbWrite + pyDivN(pyMulN(pyI(ev.tokens), pyFl(ev.writeRate)), pyFl(1e6)).f)
-				rbRead = float64(rbRead + pyDivN(pyMulN(pyI(ev.tokens), pyFl(ev.readRate)), pyFl(1e6)).f)
-				t1h := pyRound0(pyMulN(pyI(ev.tokens), ptQMustNum(ev.share)))
-				rb1h = pyAddN(pyI(rb1h), pyI(t1h)).i
-				rb5m = pyAddN(pyI(rb5m), pySubN(pyI(ev.tokens), pyI(t1h))).i
+				rbWrite = float64(rbWrite + pyx.DivN(pyx.MulN(pyx.I(ev.tokens), pyx.Fl(ev.writeRate)), pyx.Fl(1e6)).F)
+				rbRead = float64(rbRead + pyx.DivN(pyx.MulN(pyx.I(ev.tokens), pyx.Fl(ev.readRate)), pyx.Fl(1e6)).F)
+				t1h := pyx.Round0(pyx.MulN(pyx.I(ev.tokens), pyx.PtQMustNum(ev.share)))
+				rb1h = pyx.AddN(pyx.I(rb1h), pyx.I(t1h)).I
+				rb5m = pyx.AddN(pyx.I(rb5m), pyx.SubN(pyx.I(ev.tokens), pyx.I(t1h))).I
 			}
 			if collect {
-				gap := ptQMustNum(kept[0].gap)
+				gap := pyx.PtQMustNum(kept[0].gap)
 				for _, ev := range kept[1:] {
-					gap = pyMaxN(gap, ptQMustNum(ev.gap))
+					gap = pyx.MaxN(gap, pyx.PtQMustNum(ev.gap))
 				}
-				gapInt := gap.i
-				if gap.isF {
-					gapInt = pyTruncInt(gap.f)
+				gapInt := gap.I
+				if gap.IsF {
+					gapInt = pyx.TruncInt(gap.F)
 				}
 				est := dbCacheRound4(sCost)
-				detail = append(detail, detailRow{jsonObj{{"session", filepath.Base(s)}, {"gap_seconds", gapInt},
-					{"rewritten_tokens", sTokens}, {"est_cost_usd", est}}, est})
+				detail = append(detail, detailRow{pyx.JsonObj{{K: "session", V: filepath.Base(s)}, {K: "gap_seconds", V: gapInt},
+					{K: "rewritten_tokens", V: sTokens}, {K: "est_cost_usd", V: est}}, est})
 			}
 		}
 		if provCost > topCost {
 			topCost = provCost
-			rbTTL = boundary.value()
+			rbTTL = boundary.Value()
 		}
 	}
-	rebuild := jsonObj{
-		{"events", rbEvents}, {"tokens", rbTokens},
-		{"cost_usd", dbCacheRound4(rbCost)}, {"write_usd", dbCacheRound4(rbWrite)},
-		{"read_instead_usd", dbCacheRound4(rbRead)}, {"sessions", int64(len(rbSessions))},
-		{"ttl_seconds", rbTTL},
-		{"tokens_by_class", jsonObj{{"cache_write_1h", rb1h}, {"cache_write_5m", rb5m}}},
+	rebuild := pyx.JsonObj{
+		{K: "events", V: rbEvents}, {K: "tokens", V: rbTokens},
+		{K: "cost_usd", V: dbCacheRound4(rbCost)}, {K: "write_usd", V: dbCacheRound4(rbWrite)},
+		{K: "read_instead_usd", V: dbCacheRound4(rbRead)}, {K: "sessions", V: int64(len(rbSessions))},
+		{K: "ttl_seconds", V: rbTTL},
+		{K: "tokens_by_class", V: pyx.JsonObj{{K: "cache_write_1h", V: rb1h}, {K: "cache_write_5m", V: rb5m}}},
 	}
 
 	hitRate := 0.0
 	if totalFull > 0 {
-		hitRate = pyDivN(pyI(totalRead), pyI(totalFull)).f
+		hitRate = pyx.DivN(pyx.I(totalRead), pyx.I(totalFull)).F
 	}
 	sorted := append([]string{}, provOrder...)
 	sort.SliceStable(sorted, func(i, j int) bool { return -provs[sorted[i]].wastedCost < -provs[sorted[j]].wastedCost })
@@ -436,20 +439,20 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
 	var wasteCost, recoverable, avoidable float64
 	for _, key := range sorted {
 		p := provs[key]
-		wasteTokens = pyAddN(pyI(wasteTokens), pyI(p.wastedTokens)).i
+		wasteTokens = pyx.AddN(pyx.I(wasteTokens), pyx.I(p.wastedTokens)).I
 		wasteCost = float64(wasteCost + p.wastedCost)
 		if p.recKind == "avoidable_behavioral" {
 			avoidable = float64(avoidable + p.recoverable)
 		} else {
 			recoverable = float64(recoverable + p.recoverable)
 		}
-		affected = pyAddN(pyI(affected), pyI(p.affected)).i
-		byProvider = append(byProvider, jsonObj{
-			{"provider", key}, {"label", p.label}, {"cache_kind", p.cacheKind}, {"confidence", p.confidence},
-			{"recoverable_kind", p.recKind}, {"sessions", p.sessions}, {"affected_sessions", p.affected},
-			{"wasted_tokens", p.wastedTokens}, {"wasted_cost_usd", dbCacheRound4(p.wastedCost)},
-			{"recoverable_usd", dbCacheRound4(p.recoverable)}, {"ttl_seconds", p.ttl},
-			{"remedy", dbPricingCacheRemedyText(p.remedyKey)},
+		affected = pyx.AddN(pyx.I(affected), pyx.I(p.affected)).I
+		byProvider = append(byProvider, pyx.JsonObj{
+			{K: "provider", V: key}, {K: "label", V: p.label}, {K: "cache_kind", V: p.cacheKind}, {K: "confidence", V: p.confidence},
+			{K: "recoverable_kind", V: p.recKind}, {K: "sessions", V: p.sessions}, {K: "affected_sessions", V: p.affected},
+			{K: "wasted_tokens", V: p.wastedTokens}, {K: "wasted_cost_usd", V: dbCacheRound4(p.wastedCost)},
+			{K: "recoverable_usd", V: dbCacheRound4(p.recoverable)}, {K: "ttl_seconds", V: p.ttl},
+			{K: "remedy", V: dbPricingCacheRemedyText(p.remedyKey)},
 		})
 	}
 	set := func(k string, v any) { dbPricingSetKey(&base, k, v) }
@@ -475,13 +478,13 @@ func dbCacheTTLWasteDetail(c *dbCtx, days int64, collect bool) jsonObj {
 	}
 	remedy := dbPricingCacheRemedyText("claude_code")
 	if len(byProvider) > 0 {
-		top := byProvider[0].(jsonObj)
-		if ptQGet(top, "wasted_cost_usd", 0.0).(float64) > 0 {
-			remedy = ptQGet(top, "remedy", "").(string)
+		top := byProvider[0].(pyx.JsonObj)
+		if pyx.PtQGet(top, "wasted_cost_usd", 0.0).(float64) > 0 {
+			remedy = pyx.PtQGet(top, "remedy", "").(string)
 		}
 	}
 	set("recommendation", remedy)
 	return base
 }
 
-func dbCacheRound4(f float64) float64 { return pyRoundN(pyFl(f), 4).f }
+func dbCacheRound4(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 4).F }

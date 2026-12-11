@@ -25,6 +25,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
 )
@@ -39,7 +42,7 @@ that the this to was were what which with`) {
 	return m
 }()
 
-var rpSCIDRe = lazyRe(`^[0-9a-fA-F]{8}[0-9a-fA-F-]*$`)
+var rpSCIDRe = pyx.LazyRe(`^[0-9a-fA-F]{8}[0-9a-fA-F-]*$`)
 
 const rpSCCols = "id, jsonl_path, date, project, duration_minutes, input_tokens, output_tokens, " +
 	"message_count, api_calls, cache_hit_rate, cache_create_1h_tokens, " +
@@ -77,11 +80,11 @@ func rpSCNorm(s string) string {
 		return strings.ToLower(s)
 	}
 	if !utf8.ValidString(s) {
-		ptQFail("session-cost text this port cannot normalize")
+		pyx.PtQFail("session-cost text this port cannot normalize")
 	}
 	for _, r := range s {
-		if pyNewerThanPython(r) && !rpSCInert(r) {
-			ptQFail("session-cost text with a character newer than Unicode 15.0")
+		if pyx.NewerThanPython(r) && !rpSCInert(r) {
+			pyx.PtQFail("session-cost text with a character newer than Unicode 15.0")
 		}
 	}
 	// unicodedata.normalize("NFKC", s).casefold(): x/text's NFKC and full
@@ -134,8 +137,8 @@ func rpSCResolveDate(word string, today time.Time) string {
 			return ""
 		}
 		if r > '9' {
-			if pyNewerThanPython(r) {
-				ptQFail("date word with a digit newer than Unicode 15.0")
+			if pyx.NewerThanPython(r) {
+				pyx.PtQFail("date word with a digit newer than Unicode 15.0")
 			}
 			if i == 5 || i == 6 || i == 8 || i == 9 && rs[8] != '1' && rs[8] != '2' {
 				return "" // strptime raises ValueError
@@ -153,7 +156,7 @@ func rpSCResolveDate(word string, today time.Time) string {
 		return ""
 	}
 	if y < 1000 {
-		ptQFail("strftime of a year before 1000")
+		pyx.PtQFail("strftime of a year before 1000")
 	}
 	return w
 }
@@ -221,7 +224,7 @@ func rpSCParse(argv []string, today time.Time) (o rpSCOpts, err string) {
 			case "--id":
 				o.id = rpPyLowerASCII(rpPyStrip(val))
 				if o.id == "" {
-					ptQFail("--id of blank text") // opts["id"] = "" (falsy, not None)
+					pyx.PtQFail("--id of blank text") // opts["id"] = "" (falsy, not None)
 				}
 			case "--date":
 				d := rpSCResolveDate(val, today)
@@ -238,7 +241,7 @@ func rpSCParse(argv []string, today time.Time) (o rpSCOpts, err string) {
 					return o, a + " must be at least 1"
 				}
 				if !n.IsInt64() || a == "--days" && n.Int64() > 700_000 {
-					ptQFail("session-cost window beyond the date range")
+					pyx.PtQFail("session-cost window beyond the date range")
 				}
 				if a == "--days" {
 					o.days = n.Int64()
@@ -296,8 +299,8 @@ func rpNoneStr(s string) any {
 // ---- trends.db -----------------------------------------------------------------------------
 
 // rpSCOpen is _session_cost_open_db(db_path); a failure hands off (its message is SQLite's).
-func rpSCOpen(dbPath string) (*sqlDB, string) {
-	p := resolveLoose(dbPath)
+func rpSCOpen(dbPath string) (*platform.SqlDB, string) {
+	p := platform.ResolveLoose(dbPath)
 	live, shmOK := false, false
 	if st, err := os.Stat(p + "-wal"); err == nil {
 		live = st.Size() > 0
@@ -316,21 +319,21 @@ func rpSCOpen(dbPath string) (*sqlDB, string) {
 		attempts = []attempt{{"snapshot", "?mode=ro&immutable=1"}}
 	}
 	for _, a := range attempts {
-		db, err := sqlConnectURI(cmFileURI(p, a.query), 1500*time.Millisecond)
+		db, err := platform.SqlConnectURI(cmFileURI(p, a.query), 1500*time.Millisecond)
 		if err != nil {
 			continue
 		}
-		if _, err := db.exec("PRAGMA query_only=1"); err != nil {
-			db.close()
+		if _, err := db.Exec("PRAGMA query_only=1"); err != nil {
+			db.Close()
 			continue
 		}
-		if _, err := db.query("SELECT 1 FROM session_log LIMIT 1"); err != nil {
-			db.close()
+		if _, err := db.Query("SELECT 1 FROM session_log LIMIT 1"); err != nil {
+			db.Close()
 			continue
 		}
 		return db, a.mode
 	}
-	ptQFail("trends.db unreadable read-only (Python prints SQLite's message)")
+	pyx.PtQFail("trends.db unreadable read-only (Python prints SQLite's message)")
 	return nil, ""
 }
 
@@ -344,14 +347,14 @@ func (r rpSCRow) str(k string) (string, bool) {
 	case string:
 		return v, true
 	}
-	ptQFail("session_log." + k + " that is not text")
+	pyx.PtQFail("session_log." + k + " that is not text")
 	return "", false
 }
 
 // text is str(v) of a truthy scalar column ("" for a falsy one).
 func (r rpSCRow) text(k string) string {
 	v := r[k]
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return ""
 	}
 	return rpStr(v)
@@ -359,10 +362,10 @@ func (r rpSCRow) text(k string) string {
 
 // rpSCRowID is _session_cost_row_id(row).
 func rpSCRowID(r rpSCRow) string {
-	if ptQTruthy(r["session_uuid"]) {
+	if pyx.PtQTruthy(r["session_uuid"]) {
 		return rpStr(r["session_uuid"])
 	}
-	if ptQTruthy(r["jsonl_path"]) {
+	if pyx.PtQTruthy(r["jsonl_path"]) {
 		jp, _ := r.str("jsonl_path")
 		return mtStem(mtPathName(jp))
 	}
@@ -372,7 +375,7 @@ func rpSCRowID(r rpSCRow) string {
 // rpSCHaystack is _session_cost_haystack(row).
 func rpSCHaystack(r rpSCRow) string {
 	project := ""
-	if ptQTruthy(r["project"]) {
+	if pyx.PtQTruthy(r["project"]) {
 		project, _ = r.str("project")
 	}
 	var parts []string
@@ -381,7 +384,7 @@ func rpSCHaystack(r rpSCRow) string {
 			parts = append(parts, p)
 		}
 	}
-	if ptQTruthy(r["jsonl_path"]) {
+	if pyx.PtQTruthy(r["jsonl_path"]) {
 		jp, _ := r.str("jsonl_path")
 		if n := mtPathName(mtPathParent(jp)); n != "" {
 			parts = append(parts, n)
@@ -396,7 +399,7 @@ func rpSCWordHits(words []string, r rpSCRow) int {
 	tokens := rpPyWordTokens(hay)
 	hits := 0
 	for _, w := range words {
-		if runeLen(w) <= 3 && tokens[w] || runeLen(w) > 3 && strings.Contains(hay, w) {
+		if pyx.RuneLen(w) <= 3 && tokens[w] || pyx.RuneLen(w) > 3 && strings.Contains(hay, w) {
 			hits++
 		}
 	}
@@ -412,7 +415,7 @@ type rpSCPriced struct {
 	activityComplete bool
 	unpriced         int64
 	dom              string
-	mb, du           jsonObj
+	mb, du           pyx.JsonObj
 }
 
 // rpSCPrice is sessions._price_session_row(sr, pricing_tier) for a session-cost row.
@@ -420,27 +423,27 @@ func rpSCPrice(c *dbCtx, r rpSCRow, tier string) rpSCPriced {
 	inp := dbTrendsN(dbTrendsOr0(r["input_tokens"]))
 	out := dbTrendsN(dbTrendsOr0(r["output_tokens"]))
 	chr := dbTrendsN(dbTrendsOr0(r["cache_hit_rate"]))
-	cacheReadEst := pyI(ptQSafeInt(pyMulN(inp, chr).value()))
+	cacheReadEst := pyx.I(pyx.PtQSafeInt(pyx.MulN(inp, chr).Value()))
 	cc1h := dbTrendsN(dbTrendsOr0(r["cache_create_1h_tokens"]))
 	cc5m := dbTrendsN(dbTrendsOr0(r["cache_create_5m_tokens"]))
-	ccTotal := pyAddN(cc1h, cc5m)
-	uncached := pyMaxN(pyI(0), pySubN(pySubN(inp, cacheReadEst), ccTotal))
+	ccTotal := pyx.AddN(cc1h, cc5m)
+	uncached := pyx.MaxN(pyx.I(0), pyx.SubN(pyx.SubN(inp, cacheReadEst), ccTotal))
 
 	mu := dbPricingSafeJSONDict(r["model_usage_json"])
 	dom := "unknown"
 	if len(mu) > 0 {
-		var best pyNum
-		dom = mu[0].k
+		var best pyx.Num
+		dom = mu[0].K
 		for i, kv := range mu {
 			if len(mu) == 1 {
 				break
 			}
-			n, ok := ptQNumOf(kv.v)
+			n, ok := pyx.PtQNumOf(kv.V)
 			if !ok {
-				ptQFail("model_usage value that is not a number")
+				pyx.PtQFail("model_usage value that is not a number")
 			}
-			if i == 0 || pyGT(n, best) {
-				dom, best = kv.k, n
+			if i == 0 || pyx.GT(n, best) {
+				dom, best = kv.K, n
 			}
 		}
 	}
@@ -451,10 +454,10 @@ func rpSCPrice(c *dbCtx, r rpSCRow, tier string) rpSCPriced {
 	} else {
 		dbPricingIsPriced(c, dom, tier)
 	}
-	split := cc1h.truthy() || cc5m.truthy()
+	split := cc1h.Truthy() || cc5m.Truthy()
 	var a1, a5 any
 	if split {
-		a1, a5 = cc1h.value(), cc5m.value()
+		a1, a5 = cc1h.Value(), cc5m.Value()
 	}
 	sessionCost := dbPricingCostFromBreakdown(c, mb, tier, a1, a5)
 	if sessionCost == 0.0 {
@@ -475,19 +478,19 @@ func rpSCPrice(c *dbCtx, r rpSCRow, tier string) rpSCPriced {
 		return res
 	}
 	var days []string
-	byDay := map[string]jsonObj{}
+	byDay := map[string]pyx.JsonObj{}
 	for _, kv := range du {
-		dayMB, ok := kv.v.(jsonObj)
-		if !ok || !valid[kv.k] {
+		dayMB, ok := kv.V.(pyx.JsonObj)
+		if !ok || !valid[kv.K] {
 			continue
 		}
-		merged := colMergeDailyUsage(jsonObj{}, jsonObj{{"_", dayMB}})
-		if _, seen := byDay[kv.k]; !seen {
-			days = append(days, kv.k)
+		merged := colMergeDailyUsage(pyx.JsonObj{}, pyx.JsonObj{{K: "_", V: dayMB}})
+		if _, seen := byDay[kv.K]; !seen {
+			days = append(days, kv.K)
 		}
-		m, _ := jsonObjGet(merged, "_")
-		mo, _ := m.(jsonObj)
-		byDay[kv.k] = mo
+		m, _ := pyx.JsonObjGet(merged, "_")
+		mo, _ := m.(pyx.JsonObj)
+		byDay[kv.K] = mo
 	}
 	sort.Strings(days)
 	for _, day := range days {
@@ -495,83 +498,83 @@ func rpSCPrice(c *dbCtx, r rpSCRow, tier string) rpSCPriced {
 		sl := dbTrendsSlice{date: day, cost: dbPricingCostFromBreakdown(c, dayMB, tier, nil, nil)}
 		sl.priced, sl.unpriced = dbTrendsPriceBuckets(c, dayMB, tier)
 		res.slices = append(res.slices, sl)
-		res.unpriced = pyAddN(pyI(res.unpriced), pyI(sl.unpriced)).i
+		res.unpriced = pyx.AddN(pyx.I(res.unpriced), pyx.I(sl.unpriced)).I
 	}
-	var costs []pyNum
+	var costs []pyx.Num
 	for _, kv := range du {
-		if models, ok := kv.v.(jsonObj); ok {
-			costs = append(costs, pyFl(dbPricingCostFromBreakdown(c, models, tier, nil, nil)))
+		if models, ok := kv.V.(pyx.JsonObj); ok {
+			costs = append(costs, pyx.Fl(dbPricingCostFromBreakdown(c, models, tier, nil, nil)))
 		}
 	}
-	res.total = pySumN(costs...).float()
+	res.total = pyx.SumN(costs...).Float()
 	return res
 }
 
 // rpSCComponents is _session_cost_components(priced, row, tier).
-func rpSCComponents(c *dbCtx, p rpSCPriced, r rpSCRow, tier string) (models []any, tokens jsonObj, parts [4]float64) {
-	var buckets jsonObj
+func rpSCComponents(c *dbCtx, p rpSCPriced, r rpSCRow, tier string) (models []any, tokens pyx.JsonObj, parts [4]float64) {
+	var buckets pyx.JsonObj
 	switch {
 	case p.hasDaily:
-		acc := jsonObj{}
+		acc := pyx.JsonObj{}
 		for _, kv := range p.du {
-			if d, ok := kv.v.(jsonObj); ok {
-				acc = colMergeDailyUsage(acc, jsonObj{{"_", d}})
+			if d, ok := kv.V.(pyx.JsonObj); ok {
+				acc = colMergeDailyUsage(acc, pyx.JsonObj{{K: "_", V: d}})
 			}
 		}
-		b, _ := jsonObjGet(acc, "_")
-		buckets, _ = b.(jsonObj)
+		b, _ := pyx.JsonObjGet(acc, "_")
+		buckets, _ = b.(pyx.JsonObj)
 	case len(p.mb) > 0:
 		for _, kv := range p.mb {
-			if _, ok := kv.v.(jsonObj); ok {
-				buckets = jsonObjSet(buckets, kv.k, kv.v)
+			if _, ok := kv.V.(pyx.JsonObj); ok {
+				buckets = jsonObjSet(buckets, kv.K, kv.V)
 			}
 		}
 	default:
 		inp := colPyInt(rpSCNumCol(r, "input_tokens"))
-		cr := ptQSafeInt(pyMulN(pyI(inp), dbTrendsN(dbTrendsOr0(r["cache_hit_rate"]))).value())
+		cr := pyx.PtQSafeInt(pyx.MulN(pyx.I(inp), dbTrendsN(dbTrendsOr0(r["cache_hit_rate"]))).Value())
 		cc1 := colPyInt(rpSCNumCol(r, "cache_create_1h_tokens"))
 		cc5 := colPyInt(rpSCNumCol(r, "cache_create_5m_tokens"))
-		fresh := pyMaxN(pyI(0), pySubN(pySubN(pySubN(pyI(inp), pyI(cr)), pyI(cc1)), pyI(cc5))).i
-		buckets = jsonObj{{p.dom, jsonObj{
-			{"fresh_input", fresh}, {"cache_read", cr}, {"cache_create", pyAddN(pyI(cc1), pyI(cc5)).i},
-			{"cache_create_1h", cc1}, {"cache_create_5m", cc5},
-			{"output", colPyInt(rpSCNumCol(r, "output_tokens"))}}}}
+		fresh := pyx.MaxN(pyx.I(0), pyx.SubN(pyx.SubN(pyx.SubN(pyx.I(inp), pyx.I(cr)), pyx.I(cc1)), pyx.I(cc5))).I
+		buckets = pyx.JsonObj{{K: p.dom, V: pyx.JsonObj{
+			{K: "fresh_input", V: fresh}, {K: "cache_read", V: cr}, {K: "cache_create", V: pyx.AddN(pyx.I(cc1), pyx.I(cc5)).I},
+			{K: "cache_create_1h", V: cc1}, {K: "cache_create_5m", V: cc5},
+			{K: "output", V: colPyInt(rpSCNumCol(r, "output_tokens"))}}}}
 	}
 	var tk [4]int64 // input, output, cache_read, cache_write
 	type mrow struct {
-		obj    jsonObj
+		obj    pyx.JsonObj
 		cost   float64
 		tokens int64
 	}
 	var rows []mrow
 	for _, kv := range buckets {
-		pp := kv.v.(jsonObj)
+		pp := kv.V.(pyx.JsonObj)
 		get := func(k string) int64 {
-			v, _ := jsonObjGet(pp, k)
+			v, _ := pyx.JsonObjGet(pp, k)
 			return colPyInt(v)
 		}
 		fi, out, cr, cc := get("fresh_input"), get("output"), get("cache_read"), get("cache_create")
-		_, h1 := jsonObjGet(pp, "cache_create_1h")
-		_, h5 := jsonObjGet(pp, "cache_create_5m")
+		_, h1 := pyx.JsonObjGet(pp, "cache_create_1h")
+		_, h5 := pyx.JsonObjGet(pp, "cache_create_5m")
 		var c1, c5 *int64
 		if h1 || h5 {
 			a, b := get("cache_create_1h"), get("cache_create_5m")
 			c1, c5 = &a, &b
 		}
-		cIn := dbPricingModelCost(c, kv.k, fi, 0, 0, 0, tier, nil, nil, false)
-		cOut := dbPricingModelCost(c, kv.k, 0, out, 0, 0, tier, nil, nil, false)
-		cCR := dbPricingModelCost(c, kv.k, 0, 0, cr, 0, tier, nil, nil, false)
-		cCW := dbPricingModelCost(c, kv.k, 0, 0, 0, cc, tier, c1, c5, false)
+		cIn := dbPricingModelCost(c, kv.K, fi, 0, 0, 0, tier, nil, nil, false)
+		cOut := dbPricingModelCost(c, kv.K, 0, out, 0, 0, tier, nil, nil, false)
+		cCR := dbPricingModelCost(c, kv.K, 0, 0, cr, 0, tier, nil, nil, false)
+		cCW := dbPricingModelCost(c, kv.K, 0, 0, 0, cc, tier, c1, c5, false)
 		for i, v := range []int64{fi, out, cr, cc} {
-			tk[i] = pyAddN(pyI(tk[i]), pyI(v)).i
+			tk[i] = pyx.AddN(pyx.I(tk[i]), pyx.I(v)).I
 		}
 		for i, v := range []float64{cIn, cOut, cCR, cCW} {
 			parts[i] += v
 		}
-		n := pyAddN(pyAddN(pyAddN(pyI(fi), pyI(out)), pyI(cr)), pyI(cc)).i
-		cost := pyRoundN(pyFl(cIn+cOut+cCR+cCW), 4).f
-		rows = append(rows, mrow{jsonObj{{"model", kv.k}, {"priced", dbPricingIsPriced(c, kv.k, tier)},
-			{"tokens", n}, {"cost_usd", cost}}, cost, n})
+		n := pyx.AddN(pyx.AddN(pyx.AddN(pyx.I(fi), pyx.I(out)), pyx.I(cr)), pyx.I(cc)).I
+		cost := pyx.RoundN(pyx.Fl(cIn+cOut+cCR+cCW), 4).F
+		rows = append(rows, mrow{pyx.JsonObj{{K: "model", V: kv.K}, {K: "priced", V: dbPricingIsPriced(c, kv.K, tier)},
+			{K: "tokens", V: n}, {K: "cost_usd", V: cost}}, cost, n})
 	}
 	sort.SliceStable(rows, func(i, j int) bool {
 		if rows[i].cost != rows[j].cost {
@@ -583,7 +586,7 @@ func rpSCComponents(c *dbCtx, p rpSCPriced, r rpSCRow, tier string) (models []an
 	for _, m := range rows {
 		models = append(models, m.obj)
 	}
-	tokens = jsonObj{{"input", tk[0]}, {"output", tk[1]}, {"cache_read", tk[2]}, {"cache_write", tk[3]}}
+	tokens = pyx.JsonObj{{K: "input", V: tk[0]}, {K: "output", V: tk[1]}, {K: "cache_read", V: tk[2]}, {K: "cache_write", V: tk[3]}}
 	return models, tokens, parts
 }
 
@@ -591,19 +594,19 @@ func rpSCComponents(c *dbCtx, p rpSCPriced, r rpSCRow, tier string) (models []an
 func rpSCNumCol(r rpSCRow, k string) any {
 	v := dbTrendsOr0(r[k])
 	if _, isStr := v.(string); isStr {
-		ptQFail("int() of a text column")
+		pyx.PtQFail("int() of a text column")
 	}
 	return v
 }
 
 // rpSCCollected is datetime.fromisoformat(str(collected)) for the partial check:
 // ok=false is the ValueError / TypeError (aware vs naive) the check swallows.
-var rpSCISORe = lazyRe(`^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{3}|\d{6}))?)?)?(Z|[+-]\d{2}:\d{2})?$`)
+var rpSCISORe = pyx.LazyRe(`^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{3}|\d{6}))?)?)?(Z|[+-]\d{2}:\d{2})?$`)
 
 func rpSCCollected(s string) (time.Time, bool) {
 	m := rpSCISORe().FindStringSubmatch(s)
 	if m == nil {
-		ptQFail("collected_at that is not a plain isoformat() timestamp")
+		pyx.PtQFail("collected_at that is not a plain isoformat() timestamp")
 	}
 	if m[8] != "" {
 		return time.Time{}, false // aware: comparing it with a naive datetime raises TypeError
@@ -634,7 +637,7 @@ func rpSCCollected(s string) (time.Time, bool) {
 
 // rpSCPartialGrown is the transcript-grew check of _session_cost_entry.
 func rpSCPartialGrown(c *dbCtx, r rpSCRow) bool {
-	if !ptQTruthy(r["jsonl_path"]) || !ptQTruthy(r["collected_at"]) {
+	if !pyx.PtQTruthy(r["jsonl_path"]) || !pyx.PtQTruthy(r["collected_at"]) {
 		return false
 	}
 	jp, _ := r.str("jsonl_path")
@@ -654,19 +657,19 @@ func rpSCPartialGrown(c *dbCtx, r rpSCRow) bool {
 
 // rpSCEntry is _session_cost_entry(row, tier, date_filter, current_id); priced
 // is returned for the in-window sum.
-func rpSCEntry(c *dbCtx, r rpSCRow, tier, dateFilter, currentID string) (jsonObj, rpSCPriced) {
+func rpSCEntry(c *dbCtx, r rpSCRow, tier, dateFilter, currentID string) (pyx.JsonObj, rpSCPriced) {
 	p := rpSCPrice(c, r, tier)
 	total := p.total
 	models, tokens, parts := rpSCComponents(c, p, r, tier)
 	subagents := dbPricingSafeJSONDict(r["subagents_json"])
-	subCount := pyI(0)
+	subCount := pyx.I(0)
 	for _, kv := range subagents {
-		switch kv.v.(type) {
+		switch kv.V.(type) {
 		case bool, int64, float64:
-			subCount = pyAddN(subCount, pyI(colPyInt(kv.v)))
+			subCount = pyx.AddN(subCount, pyx.I(colPyInt(kv.V)))
 		default:
-			if n, ok := ptQNumOf(kv.v); ok {
-				subCount = pyAddN(subCount, pyI(colPyInt(n.value())))
+			if n, ok := pyx.PtQNumOf(kv.V); ok {
+				subCount = pyx.AddN(subCount, pyx.I(colPyInt(n.Value())))
 			}
 		}
 	}
@@ -681,7 +684,7 @@ func rpSCEntry(c *dbCtx, r rpSCRow, tier, dateFilter, currentID string) (jsonObj
 			sub = d
 		}
 	}
-	adjustment := total - pySumN(pyFl(parts[0]), pyFl(parts[1]), pyFl(parts[2]), pyFl(parts[3])).float()
+	adjustment := total - pyx.SumN(pyx.Fl(parts[0]), pyx.Fl(parts[1]), pyx.Fl(parts[2]), pyx.Fl(parts[3])).Float()
 	seen := map[string]bool{}
 	var days []string
 	for _, sl := range p.slices {
@@ -700,62 +703,62 @@ func rpSCEntry(c *dbCtx, r rpSCRow, tier, dateFilter, currentID string) (jsonObj
 		partial, reason = true, "the transcript grew after it was collected"
 	}
 	var topic, slug any
-	if ptQTruthy(r["topic"]) {
+	if pyx.PtQTruthy(r["topic"]) {
 		s, _ := r.str("topic")
 		topic = rpNoneStr(colStripANSI(s))
 	}
-	if ptQTruthy(r["slug"]) {
+	if pyx.PtQTruthy(r["slug"]) {
 		s, _ := r.str("slug")
 		slug = rpNoneStr(colStripANSI(s))
 	}
 	project := ""
-	if ptQTruthy(r["project"]) {
+	if pyx.PtQTruthy(r["project"]) {
 		project, _ = r.str("project")
 	}
 	kind := "session"
-	if ptQTruthy(r["is_sidechain"]) {
+	if pyx.PtQTruthy(r["is_sidechain"]) {
 		kind = "delegated"
 	}
 	dur := dbTrendsN(rpSCNumCol(r, "duration_minutes"))
-	round4 := func(f float64) float64 { return pyRoundN(pyFl(f), 4).f }
-	cost := jsonObj{
-		{"input", round4(parts[0])}, {"output", round4(parts[1])},
-		{"cache_read", round4(parts[2])}, {"cache_write", round4(parts[3])},
-		{"total", round4(total)}, {"main_thread", round4(main)}, {"subagents", round4(sub)},
+	round4 := func(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 4).F }
+	cost := pyx.JsonObj{
+		{K: "input", V: round4(parts[0])}, {K: "output", V: round4(parts[1])},
+		{K: "cache_read", V: round4(parts[2])}, {K: "cache_write", V: round4(parts[3])},
+		{K: "total", V: round4(total)}, {K: "main_thread", V: round4(main)}, {K: "subagents", V: round4(sub)},
 	}
 	if math.Abs(adjustment) >= 0.0001 {
-		cost = append(cost, jsonKV{"long_context_adjustment", round4(adjustment)})
+		cost = append(cost, pyx.JsonKV{K: "long_context_adjustment", V: round4(adjustment)})
 	}
 	if dateFilter != "" {
-		var on []pyNum
+		var on []pyx.Num
 		for _, sl := range p.slices {
 			if sl.date == dateFilter {
-				on = append(on, pyFl(sl.cost))
+				on = append(on, pyx.Fl(sl.cost))
 			}
 		}
-		cost = append(cost, jsonKV{"on_date", pyRoundN(pySumN(on...), 4).value()})
+		cost = append(cost, pyx.JsonKV{K: "on_date", V: pyx.RoundN(pyx.SumN(on...), 4).Value()})
 	}
-	entry := jsonObj{
-		{"session_id", sid},
-		{"date", r["date"]},
-		{"days", rpStrList(days)},
-		{"topic", topic},
-		{"slug", slug},
-		{"project", colStripANSI(colCleanProjectName(project))},
-		{"kind", kind},
-		{"origin", r["origin"]},
-		{"duration_minutes", pyRoundN(pyFl(dur.float()), 1).f},
-		{"api_calls", colPyInt(rpSCNumCol(r, "api_calls"))},
-		{"models", models},
-		{"tokens", tokens},
-		{"cost_usd", cost},
-		{"subagents", jsonObj{{"count", subCount.i}, {"types", subagents},
-			{"included", p.hasDaily || subCount.i == 0}}},
-		{"unpriced_tokens", p.unpriced},
-		{"collected_at", r["collected_at"]},
-		{"partial", partial},
-		{"partial_reason", reason},
-		{"activity_complete", p.activityComplete},
+	entry := pyx.JsonObj{
+		{K: "session_id", V: sid},
+		{K: "date", V: r["date"]},
+		{K: "days", V: rpStrList(days)},
+		{K: "topic", V: topic},
+		{K: "slug", V: slug},
+		{K: "project", V: colStripANSI(colCleanProjectName(project))},
+		{K: "kind", V: kind},
+		{K: "origin", V: r["origin"]},
+		{K: "duration_minutes", V: pyx.RoundN(pyx.Fl(dur.Float()), 1).F},
+		{K: "api_calls", V: colPyInt(rpSCNumCol(r, "api_calls"))},
+		{K: "models", V: models},
+		{K: "tokens", V: tokens},
+		{K: "cost_usd", V: cost},
+		{K: "subagents", V: pyx.JsonObj{{K: "count", V: subCount.I}, {K: "types", V: subagents},
+			{K: "included", V: p.hasDaily || subCount.I == 0}}},
+		{K: "unpriced_tokens", V: p.unpriced},
+		{K: "collected_at", V: r["collected_at"]},
+		{K: "partial", V: partial},
+		{K: "partial_reason", V: reason},
+		{K: "activity_complete", V: p.activityComplete},
 	}
 	return entry, p
 }
@@ -763,7 +766,7 @@ func rpSCEntry(c *dbCtx, r rpSCRow, tier, dateFilter, currentID string) (jsonObj
 // ---- query ------------------------------------------------------------------------------------
 
 // rpSCQuery is session_cost_query(argv).
-func rpSCQuery(c *dbCtx, argv []string) jsonObj {
+func rpSCQuery(c *dbCtx, argv []string) pyx.JsonObj {
 	today := c.Now().In(c.Loc)
 	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
 	opts, perr := rpSCParse(argv, today)
@@ -772,33 +775,33 @@ func rpSCQuery(c *dbCtx, argv []string) jsonObj {
 	if opts.days != 0 {
 		days = opts.days
 	}
-	query := jsonObj{{"words", rpStrList(opts.words)}, {"id", rpNoneStr(opts.id)}, {"date", rpNoneStr(opts.date)}, {"days", days}}
-	out := jsonObj{
-		{"db", c.TrendsDB},
-		{"basis", strings.Replace(rpSCBasis, "{tier}", dbSmallPricingTierLabel(tier), 1)},
-		{"query", query},
-		{"sessions", []any{}},
-		{"match_count", int64(0)},
-		{"total_cost_usd", 0.0},
-		{"closest", []any{}},
-		{"note", nil},
+	query := pyx.JsonObj{{K: "words", V: rpStrList(opts.words)}, {K: "id", V: rpNoneStr(opts.id)}, {K: "date", V: rpNoneStr(opts.date)}, {K: "days", V: days}}
+	out := pyx.JsonObj{
+		{K: "db", V: c.TrendsDB},
+		{K: "basis", V: strings.Replace(rpSCBasis, "{tier}", dbSmallPricingTierLabel(tier), 1)},
+		{K: "query", V: query},
+		{K: "sessions", V: []any{}},
+		{K: "match_count", V: int64(0)},
+		{K: "total_cost_usd", V: 0.0},
+		{K: "closest", V: []any{}},
+		{K: "note", V: nil},
 	}
 	if perr != "" {
-		return append(out, jsonKV{"error", perr})
+		return append(out, pyx.JsonKV{K: "error", V: perr})
 	}
 	if _, err := os.Stat(c.TrendsDB); err != nil {
-		return append(out, jsonKV{"error", "No Token Optimizer history yet (no trends database at this " +
+		return append(out, pyx.JsonKV{K: "error", V: "No Token Optimizer history yet (no trends database at this " +
 			"path). Sessions are collected when they end."})
 	}
 	db, mode := rpSCOpen(c.TrendsDB)
-	defer db.close()
-	out = append(out, jsonKV{"read_mode", mode})
+	defer db.Close()
+	out = append(out, pyx.JsonKV{K: "read_mode", V: mode})
 	currentID := rpPyStrip(c.Getenv("CLAUDE_CODE_SESSION_ID"))
 	currentID = rpPyLowerASCII(currentID)
 
-	info, err := db.query("PRAGMA table_info(session_log)")
+	info, err := db.Query("PRAGMA table_info(session_log)")
 	if err != nil {
-		ptQFail("PRAGMA table_info failed (Python prints SQLite's message)")
+		pyx.PtQFail("PRAGMA table_info failed (Python prints SQLite's message)")
 	}
 	cols := map[string]bool{}
 	for _, r := range info {
@@ -843,9 +846,9 @@ func rpSCQuery(c *dbCtx, argv []string) jsonObj {
 	if len(where) > 0 {
 		sql += " WHERE " + strings.Join(where, " AND ")
 	}
-	raw, err := db.query(sql+" ORDER BY date DESC, id DESC", params...)
+	raw, err := db.Query(sql+" ORDER BY date DESC, id DESC", params...)
 	if err != nil {
-		ptQFail("session_log query failed (Python prints SQLite's message)")
+		pyx.PtQFail("session_log query failed (Python prints SQLite's message)")
 	}
 
 	type best struct {
@@ -858,7 +861,7 @@ func rpSCQuery(c *dbCtx, argv []string) jsonObj {
 		r := rpSCRow{}
 		for i, n := range names {
 			if _, isBlob := vals[i].([]byte); isBlob {
-				ptQFail("blob in session_log")
+				pyx.PtQFail("blob in session_log")
 			}
 			r[n] = vals[i]
 		}
@@ -877,7 +880,7 @@ func rpSCQuery(c *dbCtx, argv []string) jsonObj {
 	}
 	sortKey := func(r rpSCRow) (string, int64) {
 		d := ""
-		if ptQTruthy(r["date"]) {
+		if pyx.PtQTruthy(r["date"]) {
 			d = rpStr(r["date"])
 		}
 		return d, colPyInt(rpSCNumCol(r, "id"))
@@ -897,7 +900,7 @@ func rpSCQuery(c *dbCtx, argv []string) jsonObj {
 		}
 		sid := rpPyLowerASCII(rpSCRowID(r))
 		jp := ""
-		if ptQTruthy(r["jsonl_path"]) {
+		if pyx.PtQTruthy(r["jsonl_path"]) {
 			jp, _ = r.str("jsonl_path")
 		}
 		stem := rpPyLowerASCII(mtStem(mtPathName(jp)))
@@ -925,7 +928,7 @@ func rpSCQuery(c *dbCtx, argv []string) jsonObj {
 			matched = append(matched, r)
 		}
 	}
-	var entries []jsonObj
+	var entries []pyx.JsonObj
 	var priced []rpSCPriced
 	for _, r := range matched {
 		e, p := rpSCEntry(c, r, tier, opts.date, currentID)
@@ -935,34 +938,34 @@ func rpSCQuery(c *dbCtx, argv []string) jsonObj {
 	switch {
 	case opts.id == "" && opts.date == "":
 		for i, e := range entries {
-			var in []pyNum
+			var in []pyx.Num
 			for _, sl := range priced[i].slices {
 				if sl.date >= cutoff {
-					in = append(in, pyFl(sl.cost))
+					in = append(in, pyx.Fl(sl.cost))
 				}
 			}
-			cost := rpIdx(e, "cost_usd").(jsonObj)
-			entries[i] = jsonObjSet(e, "cost_usd", append(cost, jsonKV{"in_window", pyRoundN(pySumN(in...), 4).value()}))
+			cost := rpIdx(e, "cost_usd").(pyx.JsonObj)
+			entries[i] = jsonObjSet(e, "cost_usd", append(cost, pyx.JsonKV{K: "in_window", V: pyx.RoundN(pyx.SumN(in...), 4).Value()}))
 		}
-		out = append(out, jsonKV{"total_scope", "dated activity in the requested window; entries retain lifetime totals"})
+		out = append(out, pyx.JsonKV{K: "total_scope", V: "dated activity in the requested window; entries retain lifetime totals"})
 	case opts.date != "":
-		out = append(out, jsonKV{"total_scope", "activity on the requested date; entries retain lifetime totals"})
+		out = append(out, pyx.JsonKV{K: "total_scope", V: "activity on the requested date; entries retain lifetime totals"})
 	default:
-		out = append(out, jsonKV{"total_scope", "session lifetime"})
+		out = append(out, pyx.JsonKV{K: "total_scope", V: "session lifetime"})
 	}
 	all := true
-	var sums []pyNum
+	var sums []pyx.Num
 	for _, e := range entries {
-		if !ptQTruthy(rpIdx(e, "activity_complete")) {
+		if !pyx.PtQTruthy(rpIdx(e, "activity_complete")) {
 			all = false
 		}
 		cost := rpIdx(e, "cost_usd")
 		v := rpGet(cost, "on_date", rpGet(cost, "in_window", rpIdx(cost, "total")))
 		sums = append(sums, rpNum(v))
 	}
-	out = append(out, jsonKV{"activity_complete", all})
+	out = append(out, pyx.JsonKV{K: "activity_complete", V: all})
 	out = jsonObjSet(out, "match_count", int64(len(entries)))
-	out = jsonObjSet(out, "total_cost_usd", pyRoundN(pySumN(sums...), 4).value())
+	out = jsonObjSet(out, "total_cost_usd", pyx.RoundN(pyx.SumN(sums...), 4).Value())
 	shown := entries
 	if int64(len(shown)) > opts.limit {
 		shown = shown[:opts.limit]
@@ -972,7 +975,7 @@ func rpSCQuery(c *dbCtx, argv []string) jsonObj {
 		list[i] = e
 	}
 	out = jsonObjSet(out, "sessions", list)
-	out = append(out, jsonKV{"shown", int64(len(list))})
+	out = append(out, pyx.JsonKV{K: "shown", V: int64(len(list))})
 	if len(entries) > 0 {
 		return out
 	}
@@ -1013,7 +1016,7 @@ func rpSCQuery(c *dbCtx, argv []string) jsonObj {
 			out = jsonObjSet(out, "note", "That session has a transcript but is not collected yet. "+
 				"Collection runs when a session ends; run `"+mcCmdText(exFindPluginRoot(), "measure.py")+" collect` "+
 				"to collect now, then ask again.")
-			return append(out, jsonKV{"uncollected_transcripts", rpStrList(onDisk)})
+			return append(out, pyx.JsonKV{K: "uncollected_transcripts", V: rpStrList(onDisk)})
 		}
 	}
 	return jsonObjSet(out, "note", "No collected session matches. Collection runs when a session ends, "+
@@ -1089,7 +1092,7 @@ func rpSCUncollected(c *dbCtx, id string) []string {
 			name := e.Name()
 			if rpSCGlobMatch(name, safe) {
 				if strings.ContainsRune(name, utf8.RuneError) {
-					ptQFail("transcript name with U+FFFD (maybe a lone surrogate)")
+					pyx.PtQFail("transcript name with U+FFFD (maybe a lone surrogate)")
 				}
 				out = append(out, filepath.Join(dir, name))
 			}
@@ -1105,8 +1108,8 @@ func rpSCUncollected(c *dbCtx, id string) []string {
 
 func rpUSD(v any) string {
 	f := 0.0
-	if ptQTruthy(v) {
-		f = rpNum(v).float()
+	if pyx.PtQTruthy(v) {
+		f = rpNum(v).Float()
 	}
 	if math.Abs(f) >= 1 {
 		return "$" + rpF(f, ",.2f")
@@ -1126,23 +1129,23 @@ func rpSCFmtTokens(v any) string {
 }
 
 func rpSCFmtDuration(v any) string {
-	m := pyRound0(pyFl(rpNum(v).float()))
+	m := pyx.Round0(pyx.Fl(rpNum(v).Float()))
 	if m >= 60 {
 		return rpStr(m/60) + "h " + rpF(m%60, "02d") + "m"
 	}
 	return rpStr(m) + "m"
 }
 
-func rpSCPrintEntry(o *rpOut, n int, e jsonObj, dateFilter string) {
+func rpSCPrintEntry(o *rpOut, n int, e pyx.JsonObj, dateFilter string) {
 	title := "(untitled session)"
-	if t := rpIdx(e, "topic"); ptQTruthy(t) {
+	if t := rpIdx(e, "topic"); pyx.PtQTruthy(t) {
 		title = rpStr(t)
-	} else if s := rpIdx(e, "slug"); ptQTruthy(s) {
+	} else if s := rpIdx(e, "slug"); pyx.PtQTruthy(s) {
 		title = rpStr(s)
 	}
 	days := rpListAny(rpIdx(e, "days"))
 	if len(days) == 0 {
-		ptQFail("session with no dated activity (Python raises IndexError)")
+		pyx.PtQFail("session with no dated activity (Python raises IndexError)")
 	}
 	when := rpStr(days[0])
 	if len(days) != 1 {
@@ -1168,7 +1171,7 @@ func rpSCPrintEntry(o *rpOut, n int, e jsonObj, dateFilter string) {
 	var ms []string
 	for _, m := range rpListAny(rpIdx(e, "models")) {
 		s := rpStr(rpIdx(m, "model")) + " " + rpUSD(rpIdx(m, "cost_usd"))
-		if !ptQTruthy(rpIdx(m, "priced")) {
+		if !pyx.PtQTruthy(rpIdx(m, "priced")) {
 			s += " (no price card)"
 		}
 		ms = append(ms, s)
@@ -1186,25 +1189,25 @@ func rpSCPrintEntry(o *rpOut, n int, e jsonObj, dateFilter string) {
 	c := rpIdx(e, "cost_usd")
 	line := "   Cost:   input " + rpUSD(rpIdx(c, "input")) + " · output " + rpUSD(rpIdx(c, "output")) + " · " +
 		"cache read " + rpUSD(rpIdx(c, "cache_read")) + " · cache write " + rpUSD(rpIdx(c, "cache_write"))
-	if v, ok := jsonObjGet(c.(jsonObj), "long_context_adjustment"); ok {
+	if v, ok := pyx.JsonObjGet(c.(pyx.JsonObj), "long_context_adjustment"); ok {
 		line += " · long-context " + rpUSD(v)
 	}
 	o.P(line)
 	split := ""
-	if (count != 0 || pyGT(rpNum(rpIdx(c, "subagents")), pyI(0))) && ptQTruthy(rpIdx(sub, "included")) {
+	if (count != 0 || pyx.GT(rpNum(rpIdx(c, "subagents")), pyx.I(0))) && pyx.PtQTruthy(rpIdx(sub, "included")) {
 		split = "  (main thread " + rpUSD(rpIdx(c, "main_thread")) + " + subagents " + rpUSD(rpIdx(c, "subagents")) + ")"
 	} else if count != 0 {
 		split = "  (main thread only; subagents are added on the next collection)"
 	}
 	o.P("   Total:  " + rpUSD(rpIdx(c, "total")) + split)
-	if v, ok := jsonObjGet(c.(jsonObj), "on_date"); ok {
+	if v, ok := pyx.JsonObjGet(c.(pyx.JsonObj), "on_date"); ok {
 		df := "None"
 		if dateFilter != "" {
 			df = dateFilter
 		}
 		o.P("   Of which on " + df + ": " + rpUSD(v))
 	}
-	if ptQTruthy(rpIdx(e, "partial")) {
+	if pyx.PtQTruthy(rpIdx(e, "partial")) {
 		o.P("   Partial: " + rpStr(rpIdx(e, "partial_reason")) + " (figures as of " + rpStr(rpIdx(e, "collected_at")) + ").")
 	}
 }
@@ -1214,15 +1217,15 @@ func runSessionCost(args []string) int {
 		c := rpDbCtx()
 		defer c.close()
 		res := rpSCQuery(c, args)
-		errV, _ := jsonObjGet(res, "error")
+		errV, _ := pyx.JsonObjGet(res, "error")
 		if containsStr(args, "--json") {
 			o.P(jsonDumpsIndent(res, false))
-			if ptQTruthy(errV) {
+			if pyx.PtQTruthy(errV) {
 				return 1
 			}
 			return 0
 		}
-		if ptQTruthy(errV) {
+		if pyx.PtQTruthy(errV) {
 			o.P("[Token Optimizer] " + rpStr(errV))
 			return 1
 		}
@@ -1235,13 +1238,13 @@ func runSessionCost(args []string) int {
 			}
 			scope = append(scope, "“"+strings.Join(parts, " ")+"”")
 		}
-		if id := rpIdx(q, "id"); ptQTruthy(id) {
+		if id := rpIdx(q, "id"); pyx.PtQTruthy(id) {
 			scope = append(scope, "id "+rpStr(id))
 		}
 		date := rpIdx(q, "date")
-		if ptQTruthy(date) {
+		if pyx.PtQTruthy(date) {
 			scope = append(scope, "on "+rpStr(date))
-		} else if d := rpGet(q, "days", nil); ptQTruthy(d) {
+		} else if d := rpGet(q, "days", nil); pyx.PtQTruthy(d) {
 			scope = append(scope, "in the last "+rpStr(d)+" days")
 		}
 		scopeTxt := strings.Join(scope, " ")
@@ -1249,7 +1252,7 @@ func runSessionCost(args []string) int {
 			scopeTxt = "all sessions"
 		}
 		df := ""
-		if ptQTruthy(date) {
+		if pyx.PtQTruthy(date) {
 			df = rpStr(date)
 		}
 		if n := colPyInt(rpIdx(res, "match_count")); n != 0 {
@@ -1267,12 +1270,12 @@ func runSessionCost(args []string) int {
 			}
 			o.P("")
 			for i, e := range rpListAny(rpIdx(res, "sessions")) {
-				rpSCPrintEntry(o, i+1, e.(jsonObj), df)
+				rpSCPrintEntry(o, i+1, e.(pyx.JsonObj), df)
 				o.P("")
 			}
 		} else {
 			o.P("Session cost: no session matches " + scopeTxt + ".")
-			if note := rpGet(res, "note", nil); ptQTruthy(note) {
+			if note := rpGet(res, "note", nil); pyx.PtQTruthy(note) {
 				o.P(rpStr(note))
 			}
 			if cl := rpListAny(rpIdx(res, "closest")); len(cl) > 0 {
@@ -1280,7 +1283,7 @@ func runSessionCost(args []string) int {
 				o.P("Closest sessions:")
 				o.P("")
 				for i, e := range cl {
-					rpSCPrintEntry(o, i+1, e.(jsonObj), df)
+					rpSCPrintEntry(o, i+1, e.(pyx.JsonObj), df)
 					o.P("")
 				}
 			}

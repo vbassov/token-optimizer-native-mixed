@@ -11,12 +11,14 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // An installed Python task is re-registered to tokopt.exe, without writing a
 // Python script and without adding hook output; once the task points at the
 // binary, nothing runs. A task that starts this version's binary from its
-// 6.0.x folder (legacyExeRel) is re-registered to the current one.
+// 6.0.x folder (platform.LegacyExeRel) is re-registered to the current one.
 func TestSsDmn2MoveTask(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "5.0.0")
@@ -30,7 +32,7 @@ func TestSsDmn2MoveTask(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exe := pluginExe(root)
+	exe := platform.PluginExe(root)
 	write(exe, "x")
 	write(filepath.Join(root, ".claude-plugin", "plugin.json"), `{"version":"5.0.0"}`)
 	write(filepath.Join(root, "skills", "token-optimizer", "scripts", "keep"), "")
@@ -67,17 +69,17 @@ func TestSsDmn2MoveTask(t *testing.T) {
 		"TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER": "1",
 		"USERNAME": "tester",
 	}
-	c := &ssCtx{plan: hookPlan{root: root}, home: dir, snap: snap, env: &ptQEnv{
-		claudeDir: dir,
-		now:       time.Now(),
-		lookup:    func(k string) (string, bool) { v, ok := env[k]; return v, ok },
+	c := &ssCtx{plan: hookPlan{root: root}, home: dir, snap: snap, env: &platform.Env{
+		ClaudeDir: dir,
+		Now:       time.Now(),
+		Lookup:    func(k string) (string, bool) { v, ok := env[k]; return v, ok },
 	}}
 
 	ssEHDaemonUpdate(c)
 	if want := []string{"/End", "/End", "/Create", "/Run"}; !slices.Equal(calls, want) {
 		t.Fatalf("schtasks calls = %v, want %v", calls, want)
 	}
-	if !samePath(created, exe) {
+	if !platform.SamePath(created, exe) {
 		t.Errorf("task created for %q, want %q", created, exe)
 	}
 	if _, err := os.Stat(filepath.Join(snap, ssDmnScriptName)); !os.IsNotExist(err) {
@@ -94,14 +96,14 @@ func TestSsDmn2MoveTask(t *testing.T) {
 	}
 
 	// The same version's binary in the 6.0.x folder, still on disk.
-	legacy := legacyPluginExe(root)
+	legacy := platform.LegacyPluginExe(root)
 	write(legacy, "x")
 	command, calls, created = legacy, nil, ""
 	ssEHDaemonUpdate(c)
 	if want := []string{"/End", "/End", "/Create", "/Run"}; !slices.Equal(calls, want) {
 		t.Fatalf("former layout: schtasks calls = %v, want %v", calls, want)
 	}
-	if !samePath(created, exe) {
+	if !platform.SamePath(created, exe) {
 		t.Errorf("former layout: task created for %q, want %q", created, exe)
 	}
 }

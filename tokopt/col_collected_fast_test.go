@@ -8,16 +8,18 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func TestCollectedSnapshotMatchesLiveLookup(t *testing.T) {
 	e := fxEnv(t)
 	fxInit(t, e)
-	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.close()
+	defer db.Close()
 
 	dir := t.TempDir()
 	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)
@@ -47,14 +49,14 @@ func TestCollectedSnapshotMatchesLiveLookup(t *testing.T) {
 	gone := filepath.Join(dir, "g.jsonl") // row, no file
 
 	for _, r := range [][]any{{fresh, iso(base)}, {changed, iso(base)}, {withSub, iso(base)}, {nullStamp, nil}, {gone, iso(base)}} {
-		if _, err := db.exec("INSERT INTO session_log (jsonl_path, date, collected_at) VALUES (?, '2026-12-01', ?)", r...); err != nil {
+		if _, err := db.Exec("INSERT INTO session_log (jsonl_path, date, collected_at) VALUES (?, '2026-12-01', ?)", r...); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := db.exec("INSERT INTO session_log_aliases (jsonl_path, session_uuid, collected_at) VALUES (?, 'u', ?)", alias, iso(base)); err != nil {
+	if _, err := db.Exec("INSERT INTO session_log_aliases (jsonl_path, session_uuid, collected_at) VALUES (?, 'u', ?)", alias, iso(base)); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 

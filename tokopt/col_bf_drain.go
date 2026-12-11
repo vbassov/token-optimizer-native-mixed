@@ -30,6 +30,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -71,11 +74,11 @@ const colBfMetaTable = "CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEX
 
 // colUpgradeMetaGet is _upgrade_meta_get(conn, key): the stored value, nil
 // for None (no row, or any sqlite error).
-func colUpgradeMetaGet(db *sqlDB, key string) any {
-	if _, err := db.exec(colBfMetaTable); err != nil {
+func colUpgradeMetaGet(db *platform.SqlDB, key string) any {
+	if _, err := db.Exec(colBfMetaTable); err != nil {
 		return nil
 	}
-	row, err := db.queryRow("SELECT value FROM token_optimizer_meta WHERE key = ?", key)
+	row, err := db.QueryRow("SELECT value FROM token_optimizer_meta WHERE key = ?", key)
 	if err != nil || row == nil {
 		return nil
 	}
@@ -83,25 +86,25 @@ func colUpgradeMetaGet(db *sqlDB, key string) any {
 }
 
 // colUpgradeMetaSet is _upgrade_meta_set(conn, key, value) (sqlite errors ignored).
-func colUpgradeMetaSet(db *sqlDB, key, value string) {
-	if _, err := db.exec(colBfMetaTable); err != nil {
+func colUpgradeMetaSet(db *platform.SqlDB, key, value string) {
+	if _, err := db.Exec(colBfMetaTable); err != nil {
 		return
 	}
-	if _, err := db.exec("INSERT OR REPLACE INTO token_optimizer_meta (key, value) VALUES (?, ?)", key, value); err != nil {
+	if _, err := db.Exec("INSERT OR REPLACE INTO token_optimizer_meta (key, value) VALUES (?, ?)", key, value); err != nil {
 		return
 	}
-	_ = db.commit()
+	_ = db.Commit()
 }
 
 // colUpgradeDrainMarkDone is _upgrade_drain_mark_done(conn).
-func colUpgradeDrainMarkDone(db *sqlDB) {
+func colUpgradeDrainMarkDone(db *platform.SqlDB) {
 	colUpgradeMetaSet(db, colBfDrainMeta, colUpgradeDrainKey())
 }
 
 // colUpgradeDrainAfterPass is _upgrade_drain_after_pass(conn, backlog): true
 // when a drain child was started. The steady state (the key already stored)
 // reads token_optimizer_meta and writes nothing.
-func colUpgradeDrainAfterPass(e *colEnv, db *sqlDB, backlog bool) (started bool) {
+func colUpgradeDrainAfterPass(e *colEnv, db *platform.SqlDB, backlog bool) (started bool) {
 	// except Exception: return False (a sqlite error)
 	if _, caught := catchSQL(func() { started = colUpgradeDrainAfterPassRaw(e, db, backlog) }); caught {
 		return false
@@ -109,7 +112,7 @@ func colUpgradeDrainAfterPass(e *colEnv, db *sqlDB, backlog bool) (started bool)
 	return started
 }
 
-func colUpgradeDrainAfterPassRaw(e *colEnv, db *sqlDB, backlog bool) (started bool) {
+func colUpgradeDrainAfterPassRaw(e *colEnv, db *platform.SqlDB, backlog bool) (started bool) {
 	key := colUpgradeDrainKey()
 	if v, ok := colUpgradeMetaGet(db, colBfDrainMeta).(string); ok && v == key {
 		return false
@@ -143,7 +146,7 @@ func colUpgradeDrainAfterPassRaw(e *colEnv, db *sqlDB, backlog bool) (started bo
 	}
 	started = colSpawnUpgradeDrain(e)
 	colUpgradeMetaSet(db, colBfDrainAttemptsMeta,
-		key+":"+strconv.FormatInt(attempts+1, 10)+":"+pyFloatStr(colBfUnixNow()))
+		key+":"+strconv.FormatInt(attempts+1, 10)+":"+pyx.FloatStr(colBfUnixNow()))
 	if started {
 		return true
 	}
@@ -174,17 +177,17 @@ func colUpgradeDrainRetryReady(raw, key string, now float64) (bool, int64) {
 }
 
 var (
-	colBfIntLiteral   = lazyRe(`^[+-]?[0-9]+(_[0-9]+)*$`)
-	colBfFloatLiteral = lazyRe(`^[+-]?([0-9](_?[0-9])*\.([0-9](_?[0-9])*)?|\.?[0-9](_?[0-9])*)([eE][+-]?[0-9](_?[0-9])*)?$`)
+	colBfIntLiteral   = pyx.LazyRe(`^[+-]?[0-9]+(_[0-9]+)*$`)
+	colBfFloatLiteral = pyx.LazyRe(`^[+-]?([0-9](_?[0-9])*\.([0-9](_?[0-9])*)?|\.?[0-9](_?[0-9])*)([eE][+-]?[0-9](_?[0-9])*)?$`)
 )
 
 // colBfPyInt is int(s) for a str; a literal beyond int64 is clamped (Python's
 // int is unbounded).
 func colBfPyInt(s string) (int64, bool) {
-	if n, ok := pyParseIntStr(s); ok {
+	if n, ok := platform.PyParseIntStr(s); ok {
 		return n, true
 	}
-	t := stripSpace(s)
+	t := pyx.StripSpace(s)
 	if !colBfIntLiteral().MatchString(t) {
 		return 0, false
 	}
@@ -196,7 +199,7 @@ func colBfPyInt(s string) (int64, bool) {
 
 // colBfPyFloat is float(s) for a str (decimal literals, inf/infinity/nan).
 func colBfPyFloat(s string) (float64, bool) {
-	t := stripSpace(s)
+	t := pyx.StripSpace(s)
 	unsigned := t
 	if strings.HasPrefix(t, "+") || strings.HasPrefix(t, "-") {
 		unsigned = t[1:]
@@ -337,7 +340,7 @@ func colBfWriteMarker(marker string, pid int, exclusive bool) error {
 	if exclusive {
 		return os.Link(name, marker)
 	}
-	return replaceFile(name, marker)
+	return platform.ReplaceFile(name, marker)
 }
 
 // colBfCleanTemporaries is _clean_temporaries(facade, marker): temp files of
@@ -406,7 +409,7 @@ func colBfDefaultDrainArgv() ([]string, error) {
 	if err != nil {
 		return nil, colBfExc{"FileNotFoundError", "tokopt executable: " + err.Error()}
 	}
-	if real, ok := resolveExisting(self); ok {
+	if real, ok := platform.ResolveExisting(self); ok {
 		self = real
 	}
 	if !strings.EqualFold(strings.TrimSuffix(strings.ToLower(filepath.Base(self)), ".exe"), "tokopt") {
@@ -423,13 +426,13 @@ func colSpawnUpgradeDrain(e *colEnv) bool {
 	// "full") never reaches this call, since colUpgradeDrainEnd only marks done
 	// there. Refuse anyway when the flag is set in this process or this env.
 	v1, _ := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN")
-	if stripSpace(v1) == "1" || stripSpace(os.Getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN")) == "1" {
+	if pyx.StripSpace(v1) == "1" || pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN")) == "1" {
 		argv, err = nil, colBfExc{"OSError", "already inside an upgrade drain"}
 	}
 	if err == nil {
-		env := unsetEnv(os.Environ(), "TOKEN_OPTIMIZER_HOOK")
-		env = setEnv(env, "TOKEN_OPTIMIZER_UPGRADE_DRAIN", "1")
-		env = setEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
+		env := platform.UnsetEnv(os.Environ(), "TOKEN_OPTIMIZER_HOOK")
+		env = platform.SetEnv(env, "TOKEN_OPTIMIZER_UPGRADE_DRAIN", "1")
+		env = platform.SetEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
 		if e.Spawn != nil {
 			if e.Spawn(argv, env) {
 				return true
@@ -471,16 +474,16 @@ func colBfLogSpawnFailure(snap, msg string) {
 }
 
 // colBackfillPending is upgrade_drain_control.backfill_pending(stats).
-func colBackfillPending(stats jsonObj) bool {
+func colBackfillPending(stats pyx.JsonObj) bool {
 	if colTruthy(colGet(stats, "pending")) {
 		return true
 	}
 	for _, kv := range stats {
-		if o, isDict := kv.v.(jsonObj); isDict {
+		if o, isDict := kv.V.(pyx.JsonObj); isDict {
 			if colTruthy(colGet(o, "pending")) {
 				return true
 			}
-		} else if strings.HasSuffix(kv.k, "error") && colTruthy(kv.v) {
+		} else if strings.HasSuffix(kv.K, "error") && colTruthy(kv.V) {
 			return true
 		}
 	}
@@ -493,8 +496,8 @@ func colBackfillPending(stats jsonObj) bool {
 // under the running lock, then the claim marker released. ran=false is
 // Python's None (another drain holds the running lock). days 0 = Python None.
 func colRunUpgradeDrain(e *colEnv, days int) (n int, ran bool) {
-	prevLookup, prevDrain := e.lookup, e.Drain
-	e.lookup = func(k string) (string, bool) {
+	prevLookup, prevDrain := e.Lookup, e.Drain
+	e.Lookup = func(k string) (string, bool) {
 		if k == "TOKEN_OPTIMIZER_UPGRADE_DRAIN" {
 			return "1", true
 		}
@@ -504,10 +507,10 @@ func colRunUpgradeDrain(e *colEnv, days int) (n int, ran bool) {
 		return prevLookup(k)
 	}
 	e.Drain = "full"
-	defer func() { e.lookup, e.Drain = prevLookup, prevDrain }()
+	defer func() { e.Lookup, e.Drain = prevLookup, prevDrain }()
 	defer colUpgradeDrainReleaseLock(e)
-	if x, failed := catchAs[colDBError](func() { n, ran = colUpgradeDrainCollect(e, days) }); failed {
-		if !isOperational(x.err) || !isLockedOrBusy(x.err) {
+	if x, failed := platform.CatchAs[colDBError](func() { n, ran = colUpgradeDrainCollect(e, days) }); failed {
+		if !platform.IsOperational(x.err) || !platform.IsLockedOrBusy(x.err) {
 			panic(x)
 		}
 		// except sqlite3.OperationalError (locked / busy): the drain waits for the next run
@@ -545,7 +548,7 @@ func colUpgradeDrainDays(e *colEnv) int {
 	return max(90, min(3650, days+2))
 }
 
-var colBfDayRe = lazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])$`)
+var colBfDayRe = pyx.LazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])$`)
 
 // colBfDay is baseline_provenance._day(value) for a str (a naive date as UTC midnight).
 func colBfDay(v any) (time.Time, bool) {
@@ -553,7 +556,7 @@ func colBfDay(v any) (time.Time, bool) {
 	if !ok {
 		return time.Time{}, false
 	}
-	m := colBfDayRe().FindStringSubmatch(runeHead(s, 10))
+	m := colBfDayRe().FindStringSubmatch(pyx.RuneHead(s, 10))
 	if m == nil {
 		return time.Time{}, false
 	}
@@ -585,7 +588,7 @@ func colBfInstallDate(e *colEnv) (time.Time, bool) {
 	if found {
 		return best, true
 	}
-	if isFileFollow(e.TrendsPath) {
+	if platform.IsFileFollow(e.TrendsPath) {
 		return colBfEarliestSessionDay(e)
 	}
 	return time.Time{}, false
@@ -606,20 +609,20 @@ func colBfHasHugeInt(text string) bool {
 }
 
 // colBfSnapshotTimestamp is (_read_json(snapshot_before.json) or {}).get("timestamp")
-// (nil when the file is not a JSON object). jsonLoads is unsure about a lone
+// (nil when the file is not a JSON object). pyx.JsonLoads is unsure about a lone
 // surrogate escape (Python decodes it), an int past str_digits_check_threshold
 // (Python raises ValueError: None) and deep nesting (RecursionError, swallowed
 // by install_evidence: None); the first is read with encoding/json, which
 // keeps every other character of a str the same.
 func colBfSnapshotTimestamp(text string) any {
-	v, err := jsonLoads(text)
+	v, err := pyx.JsonLoads(text)
 	if err == nil {
-		if o, ok := v.(jsonObj); ok {
+		if o, ok := v.(pyx.JsonObj); ok {
 			return colGet(o, "timestamp")
 		}
 		return nil
 	}
-	if !errors.Is(err, errPyJSONUnsure) {
+	if !errors.Is(err, pyx.ErrPyJSONUnsure) {
 		return nil // ValueError
 	}
 	if colBfHasHugeInt(text) {
@@ -642,7 +645,7 @@ func colBfSnapshotTimestamp(text string) any {
 			depth--
 		}
 	}
-	if maxDepth >= ptJSONMaxDepth {
+	if maxDepth >= pyx.PtJSONMaxDepth {
 		colFail("install_date_snapshot_json_depth")
 	}
 	var m map[string]json.RawMessage
@@ -668,11 +671,11 @@ func colBfEarliestSessionDay(e *colEnv) (d time.Time, ok bool) {
 
 func colBfEarliestSessionDayRaw(e *colEnv) (d time.Time, ok bool) {
 	db := colStepInit(e)
-	defer db.close()
+	defer db.Close()
 	if colEnsureActivityView(db) != nil {
 		return time.Time{}, false
 	}
-	row, err := db.queryRow("SELECT MIN(date) FROM session_activity WHERE date >= '2000'")
+	row, err := db.QueryRow("SELECT MIN(date) FROM session_activity WHERE date >= '2000'")
 	if err != nil || row == nil || !colTruthy(row[0]) {
 		return time.Time{}, false
 	}
@@ -681,15 +684,15 @@ func colBfEarliestSessionDayRaw(e *colEnv) (d time.Time, ok bool) {
 
 // colBfFirstEventDay is baseline_provenance._first_event_day(facade).
 func colBfFirstEventDay(e *colEnv) (time.Time, bool) {
-	db, ok := sqlConnectRO(e.TrendsPath, time.Second)
+	db, ok := platform.SqlConnectRO(e.TrendsPath, time.Second)
 	if !ok {
 		return time.Time{}, false
 	}
-	defer db.close()
+	defer db.Close()
 	var best time.Time
 	found := false
 	for _, table := range []string{"savings_events", "compression_events"} {
-		row, err := db.queryRow("SELECT MIN(timestamp) FROM " + table + " WHERE timestamp >= '2000'")
+		row, err := db.QueryRow("SELECT MIN(timestamp) FROM " + table + " WHERE timestamp >= '2000'")
 		if err != nil || row == nil || !colTruthy(row[0]) {
 			continue
 		}

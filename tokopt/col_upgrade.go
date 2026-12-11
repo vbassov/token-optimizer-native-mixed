@@ -8,7 +8,11 @@ package main
 // and never spawns another child. A case this binary does not handle rolls the
 // work back, logs why and exits 1.
 
-import "time"
+import (
+	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+)
 
 // runColUpgradeDrain is the entry of `tokopt upgrade-drain`: exit 0 when the
 // drain ran (or another drain held the lock), else 1.
@@ -21,7 +25,7 @@ func runColUpgradeDrain(args []string) int {
 	}
 	e, ok := newColEnvLive(time.Now())
 	if !ok {
-		if snap, ok := ptSnapshotDir(); ok {
+		if snap, ok := platform.PtSnapshotDir(); ok {
 			colBfLogSpawnFailure(snap, "upgrade drain: no home or data dir")
 		}
 		return 1

@@ -28,6 +28,9 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbCacheRaise is an exception Python raises (and a caller up the stack catches).
@@ -37,7 +40,7 @@ func dbCacheThrow(why string) { panic(dbCacheRaise{why}) }
 
 // dbCacheTry runs fn as a `try: ... except Exception:` block: raised reports a dbCacheRaise.
 func dbCacheTry(fn func()) (raised bool) {
-	_, raised = catchAs[dbCacheRaise](fn)
+	_, raised = platform.CatchAs[dbCacheRaise](fn)
 	return raised
 }
 
@@ -51,9 +54,9 @@ func dbCacheUniversalNewlines(s string) string {
 }
 
 // dbCacheKeepwarmBlock is keepwarm_cache_health_block(days=30) on Windows.
-func dbCacheKeepwarmBlock() jsonObj {
-	return jsonObj{{"state", "platform-gap"}, {"runtime", "claude"}, {"platform", "Windows"},
-		{"note", "Keep-warm is unavailable on Windows."}}
+func dbCacheKeepwarmBlock() pyx.JsonObj {
+	return pyx.JsonObj{{K: "state", V: "platform-gap"}, {K: "runtime", V: "claude"}, {K: "platform", V: "Windows"},
+		{K: "note", V: "Keep-warm is unavailable on Windows."}}
 }
 
 // keepwarm_auto caps.
@@ -65,17 +68,17 @@ const (
 )
 
 // dbCacheCaps is keepwarm_auto._caps(pause, session, day).
-func dbCacheCaps(pause, session, day int64) jsonObj {
+func dbCacheCaps(pause, session, day int64) pyx.JsonObj {
 	left := func(limit, n int64) int64 { return max(0, limit-n) }
-	return jsonObj{{"pause_left", left(dbCacheMaxPerPause, pause)},
-		{"session_day_left", left(dbCacheMaxPerSessionDay, session)},
-		{"day_left", left(dbCacheMaxPerDay, day)}}
+	return pyx.JsonObj{{K: "pause_left", V: left(dbCacheMaxPerPause, pause)},
+		{K: "session_day_left", V: left(dbCacheMaxPerSessionDay, session)},
+		{K: "day_left", V: left(dbCacheMaxPerDay, day)}}
 }
 
 // dbCacheKeepwarmAuto mirrors keepwarm_auto.health_block(facade).
-func dbCacheKeepwarmAuto(c *dbCtx) jsonObj {
-	cfg := jsonObj{{"state", "off"}, {"reason", "off"}, {"pings_7d", int64(0)}, {"proof_failed_7d", int64(0)},
-		{"net_usd_7d", nil}, {"caps", dbCacheCaps(0, 0, 0)}}
+func dbCacheKeepwarmAuto(c *dbCtx) pyx.JsonObj {
+	cfg := pyx.JsonObj{{K: "state", V: "off"}, {K: "reason", V: "off"}, {K: "pings_7d", V: int64(0)}, {K: "proof_failed_7d", V: int64(0)},
+		{K: "net_usd_7d", V: nil}, {K: "caps", V: dbCacheCaps(0, 0, 0)}}
 	set := func(k string, v any) { dbPricingSetKey(&cfg, k, v) }
 	if dbCacheTry(func() {
 		enabled := dbCacheKWEnabled(c)
@@ -115,17 +118,17 @@ func dbCacheKeepwarmAuto(c *dbCtx) jsonObj {
 			}
 			set("state", st)
 			set("reason", trip)
-			if ptQGet(cfg, "headless_state", nil) == "on" {
+			if pyx.PtQGet(cfg, "headless_state", nil) == "on" {
 				set("headless_state", "stopped")
 				set("headless_reason", trip)
 			}
 		}
 	}) {
 		set("reason", "accounting-unavailable")
-		if ptQGet(cfg, "state", nil) == "on" {
+		if pyx.PtQGet(cfg, "state", nil) == "on" {
 			set("state", "stopped")
 		}
-		if ptQGet(cfg, "headless_state", nil) == "on" {
+		if pyx.PtQGet(cfg, "headless_state", nil) == "on" {
 			set("headless_state", "stopped")
 			set("headless_reason", "accounting-unavailable")
 		}
@@ -136,7 +139,7 @@ func dbCacheKeepwarmAuto(c *dbCtx) jsonObj {
 // ---- flags and environment ----------------------------------------------------------------
 
 func dbCacheOffWord(s string) bool {
-	switch strings.ToLower(stripSpace(s)) {
+	switch strings.ToLower(pyx.StripSpace(s)) {
 	case "0", "false", "no", "off":
 		return true
 	}
@@ -149,7 +152,7 @@ func dbCacheLLMPingDisabled(c *dbCtx) bool {
 	if dbCacheOffWord(c.Getenv("TOKEN_OPTIMIZER_KEEPWARM")) {
 		return true
 	}
-	switch strings.ToLower(stripSpace(c.Getenv("TOKEN_OPTIMIZER_KEEPWARM_DISABLE"))) {
+	switch strings.ToLower(pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_KEEPWARM_DISABLE"))) {
 	case "1", "true", "yes", "on":
 		return true
 	}
@@ -230,7 +233,7 @@ func dbCacheLatchReason(c *dbCtx) string {
 	}
 	// stream.read(128): the first chunk (8 KiB) is decoded strictly.
 	if len(data) > 8192 {
-		ptQFail("db_cache_latch_large")
+		pyx.PtQFail("db_cache_latch_large")
 	}
 	if !utf8.Valid(data) {
 		return "headless-proof" // UnicodeError
@@ -239,7 +242,7 @@ func dbCacheLatchReason(c *dbCtx) string {
 	if len(text) > 128 {
 		text = text[:128]
 	}
-	state := splitSpace(string(text))
+	state := pyx.SplitSpace(string(text))
 	if len(state) > 0 && state[0] == "pending" {
 		fi, err := os.Stat(path)
 		switch {
@@ -261,7 +264,7 @@ func dbCacheLatchReason(c *dbCtx) string {
 
 // dbCacheLedgerRows is cache_policy._keepwarm_load_ledger_rows(): the dict rows of
 // SNAPSHOT_DIR/keepwarm_ledger.jsonl (read_ledger(strict=False)); [] on any OSError.
-func dbCacheLedgerRows(c *dbCtx) []jsonObj {
+func dbCacheLedgerRows(c *dbCtx) []pyx.JsonObj {
 	path := filepath.Join(c.SnapshotDir, "keepwarm_ledger.jsonl")
 	var text string
 	var err error
@@ -277,16 +280,16 @@ func dbCacheLedgerRows(c *dbCtx) []jsonObj {
 	if err != nil {
 		return nil
 	}
-	var rows []jsonObj
+	var rows []pyx.JsonObj
 	for _, line := range strings.SplitAfter(text, "\n") {
-		if stripSpace(line) == "" {
+		if pyx.StripSpace(line) == "" {
 			continue
 		}
-		v, err := jsonLoads(line)
-		if err == errPyJSONUnsure {
-			ptQFail("db_cache_ledger_json_unsure")
+		v, err := pyx.JsonLoads(line)
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("db_cache_ledger_json_unsure")
 		}
-		if row, ok := v.(jsonObj); err == nil && ok {
+		if row, ok := v.(pyx.JsonObj); err == nil && ok {
 			rows = append(rows, row)
 		}
 	}
@@ -304,25 +307,25 @@ func dbCacheHashKey(v any) string {
 		return "s" + x
 	case []byte:
 		return "b" + string(x)
-	case []any, jsonObj, map[string]any:
+	case []any, pyx.JsonObj, map[string]any:
 		dbCacheThrow("unhashable")
 	}
-	n, ok := ptQNumOf(v)
+	n, ok := pyx.PtQNumOf(v)
 	if !ok {
-		ptQFail("db_cache_hash_of_unexpected_type")
+		pyx.PtQFail("db_cache_hash_of_unexpected_type")
 	}
-	if !n.isF {
-		return "n" + strconv.FormatInt(n.i, 10)
+	if !n.IsF {
+		return "n" + strconv.FormatInt(n.I, 10)
 	}
 	switch {
-	case n.f != n.f:
-		ptQFail("db_cache_hash_of_nan") // NaN is only equal to itself by identity
-	case n.f == 0:
+	case n.F != n.F:
+		pyx.PtQFail("db_cache_hash_of_nan") // NaN is only equal to itself by identity
+	case n.F == 0:
 		return "n0"
-	case n.f == math.Trunc(n.f) && !math.IsInf(n.f, 0):
-		return "n" + strconv.FormatFloat(n.f, 'f', 0, 64)
+	case n.F == math.Trunc(n.F) && !math.IsInf(n.F, 0):
+		return "n" + strconv.FormatFloat(n.F, 'f', 0, 64)
 	}
-	return "f" + strconv.FormatFloat(n.f, 'g', -1, 64)
+	return "f" + strconv.FormatFloat(n.F, 'g', -1, 64)
 }
 
 // dbCacheTupleKey is dbCacheHashKey for a tuple of values.
@@ -336,45 +339,45 @@ func dbCacheTupleKey(items ...any) string {
 }
 
 // dbCacheStatus is row.get("status").
-func dbCacheStatus(row jsonObj) any { return ptQGet(row, "status", nil) }
+func dbCacheStatus(row pyx.JsonObj) any { return pyx.PtQGet(row, "status", nil) }
 
 // dbCacheAutoRow is a row of keepwarm_auto._auto_rows(rows).
-func dbCacheAutoRow(row jsonObj) bool {
-	src := ptQGet(row, "source", nil)
+func dbCacheAutoRow(row pyx.JsonObj) bool {
+	src := pyx.PtQGet(row, "source", nil)
 	return (src == "claude-code-mod" || src == "keepwarm-headless") &&
-		ptQGet(row, "action", nil) == "warm" && ptQGet(row, "auto", nil) == true
+		pyx.PtQGet(row, "action", nil) == "warm" && pyx.PtQGet(row, "auto", nil) == true
 }
 
 // dbCacheAttemptID is the hash key of keepwarm_auto._attempt_id(row).
-func dbCacheAttemptID(row jsonObj) string {
-	if v := ptQGet(row, "action_id", nil); ptQTruthy(v) {
+func dbCacheAttemptID(row pyx.JsonObj) string {
+	if v := pyx.PtQGet(row, "action_id", nil); pyx.PtQTruthy(v) {
 		return dbCacheHashKey(v)
 	}
-	if v := ptQGet(row, "attempt_key", nil); ptQTruthy(v) {
+	if v := pyx.PtQGet(row, "attempt_key", nil); pyx.PtQTruthy(v) {
 		return dbCacheHashKey(v)
 	}
-	return dbCacheTupleKey(ptQGet(row, "session_id", nil), ptQGet(row, "ts", nil))
+	return dbCacheTupleKey(pyx.PtQGet(row, "session_id", nil), pyx.PtQGet(row, "ts", nil))
 }
 
 // dbCacheRowTS is float(row['ts']) (KeyError, TypeError and ValueError raise).
-func dbCacheRowTS(row jsonObj) float64 {
-	v, has := jsonObjGet(row, "ts")
+func dbCacheRowTS(row pyx.JsonObj) float64 {
+	v, has := pyx.JsonObjGet(row, "ts")
 	if !has {
 		dbCacheThrow("KeyError: ts")
 	}
-	f, code := pyFloatAny(v)
-	if code != pyFloatOK {
+	f, code := pyx.FloatAny(v)
+	if code != pyx.FloatOK {
 		dbCacheThrow("float(ts)")
 	}
 	return f
 }
 
 // dbCacheFailedAttempts is len(keepwarm_auto._failed_attempts(rows, now, days)).
-func dbCacheFailedAttempts(rows []jsonObj, now float64, days int64) int64 {
+func dbCacheFailedAttempts(rows []pyx.JsonObj, now float64, days int64) int64 {
 	lo := float64(now - float64(days*dbCacheDay))
 	ids := map[string]bool{}
 	for _, row := range rows {
-		if !dbCacheAutoRow(row) || ptQGet(row, "proof", nil) != false {
+		if !dbCacheAutoRow(row) || pyx.PtQGet(row, "proof", nil) != false {
 			continue
 		}
 		if ts := dbCacheRowTS(row); !(lo <= ts && ts <= now) {
@@ -386,7 +389,7 @@ func dbCacheFailedAttempts(rows []jsonObj, now float64, days int64) int64 {
 }
 
 // dbCacheCapCounts is keepwarm_auto._cap_counts(rows, None, now, now).
-func dbCacheCapCounts(rows []jsonObj, now float64) jsonObj {
+func dbCacheCapCounts(rows []pyx.JsonObj, now float64) pyx.JsonObj {
 	cancelled := map[string]bool{}
 	for _, row := range rows {
 		if dbCacheStatus(row) == "cancelled" {
@@ -409,7 +412,7 @@ func dbCacheCapCounts(rows []jsonObj, now float64) jsonObj {
 		}
 		ts := dbCacheRowTS(row)
 		if a, ok := attempts[id]; !ok || ts < a.ts {
-			attempts[id] = attempt{ptQGet(row, "session_id", nil) == nil, ts}
+			attempts[id] = attempt{pyx.PtQGet(row, "session_id", nil) == nil, ts}
 		}
 	}
 	dayAgo := float64(now - dbCacheDay)
@@ -433,12 +436,12 @@ func dbCacheCapCounts(rows []jsonObj, now float64) jsonObj {
 // dbCacheVerifiedSummary is keepwarm_economics.verified_summary(facade, days, now): pings and
 // net_usd of keepwarm_spend_summary over the ledger rows, a realized row only when trends.db
 // holds its keepwarm_estimated pause_key. rows is the ledger as already read.
-func dbCacheVerifiedSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (int64, float64) {
+func dbCacheVerifiedSummary(c *dbCtx, rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
 	db, err := c.DB()
 	if err != nil {
 		dbCacheThrow("trends.db")
 	}
-	res, err := db.query("SELECT pause_key FROM savings_events WHERE event_type = 'keepwarm_estimated' AND pause_key IS NOT NULL")
+	res, err := db.Query("SELECT pause_key FROM savings_events WHERE event_type = 'keepwarm_estimated' AND pause_key IS NOT NULL")
 	if err != nil {
 		dbCacheThrow("savings_events")
 	}
@@ -446,9 +449,9 @@ func dbCacheVerifiedSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (
 	for _, r := range res {
 		keys[dbCacheHashKey(r[0])] = true
 	}
-	var kept []jsonObj
+	var kept []pyx.JsonObj
 	for _, row := range rows {
-		if dbCacheStatus(row) != "realized" || keys[dbCacheHashKey(ptQGet(row, "pause_key", nil))] {
+		if dbCacheStatus(row) != "realized" || keys[dbCacheHashKey(pyx.PtQGet(row, "pause_key", nil))] {
 			kept = append(kept, row)
 		}
 	}
@@ -457,11 +460,11 @@ func dbCacheVerifiedSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (
 
 // dbCacheFloatOr0 is float(v or 0.0): ok=false where float() raises.
 func dbCacheFloatOr0(v any) (float64, bool) {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0, true
 	}
-	f, code := pyFloatAny(v)
-	return f, code == pyFloatOK
+	f, code := pyx.FloatAny(v)
+	return f, code == pyx.FloatOK
 }
 
 // dbCacheMustFloatOr0 is float(v or 0.0) outside a try.
@@ -475,17 +478,17 @@ func dbCacheMustFloatOr0(v any) float64 {
 
 // dbCacheSpendSummary is cache_policy.keepwarm_spend_summary(days, now, rows): its "pings" and
 // "net_usd" (the per-session table is built only for the exceptions it can raise).
-func dbCacheSpendSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (int64, float64) {
+func dbCacheSpendSummary(c *dbCtx, rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
 	cutoff := float64(now - float64(float64(days)*86400.0))
-	tsOf := func(r jsonObj) float64 {
-		f, ok := dbCacheFloatOr0(ptQGet(r, "ts", int64(0)))
+	tsOf := func(r pyx.JsonObj) float64 {
+		f, ok := dbCacheFloatOr0(pyx.PtQGet(r, "ts", int64(0)))
 		if !ok {
 			return 0.0
 		}
 		return f
 	}
-	sidOf := func(r jsonObj) any {
-		if v := ptQGet(r, "session_id", nil); ptQTruthy(v) {
+	sidOf := func(r pyx.JsonObj) any {
+		if v := pyx.PtQGet(r, "session_id", nil); pyx.PtQTruthy(v) {
 			return v
 		}
 		return "unknown"
@@ -495,7 +498,7 @@ func dbCacheSpendSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (int
 		switch dbCacheStatus(r) {
 		case "ok", "error", "timeout", "cancelled":
 			ots := tsOf(r)
-			k := dbCacheTupleKey(sidOf(r), ptQGet(r, "action_id", nil))
+			k := dbCacheTupleKey(sidOf(r), pyx.PtQGet(r, "action_id", nil))
 			outcomes[k] = append(outcomes[k], ots)
 		}
 	}
@@ -511,15 +514,15 @@ func dbCacheSpendSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (int
 		sid := sidOf(r)
 		switch st {
 		case "ok", "error", "timeout":
-			cost := dbCacheMustFloatOr0(ptQGet(r, "cost_usd", 0.0))
-			if cost <= 0 && ptQTruthy(ptQGet(r, "prefix_proxy", nil)) {
-				cost = dbCachePingCostEst(c, ptQGet(r, "prefix_proxy", nil), ptQGet(r, "model", nil))
+			cost := dbCacheMustFloatOr0(pyx.PtQGet(r, "cost_usd", 0.0))
+			if cost <= 0 && pyx.PtQTruthy(pyx.PtQGet(r, "prefix_proxy", nil)) {
+				cost = dbCachePingCostEst(c, pyx.PtQGet(r, "prefix_proxy", nil), pyx.PtQGet(r, "model", nil))
 			}
 			spend = float64(spend + cost)
 			pings++
 			dbCacheHashKey(sid) // per_session.setdefault(sid, ...)
 		case "firing":
-			k := dbCacheTupleKey(sid, ptQGet(r, "action_id", nil))
+			k := dbCacheTupleKey(sid, pyx.PtQGet(r, "action_id", nil))
 			sib := outcomes[k]
 			claimed := false
 			for i, at := range sib { // keepwarm_economics.claim_outcome
@@ -530,7 +533,7 @@ func dbCacheSpendSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (int
 				}
 			}
 			if !claimed {
-				est := dbCacheMustFloatOr0(ptQGet(r, "est_cost_usd", 0.0))
+				est := dbCacheMustFloatOr0(pyx.PtQGet(r, "est_cost_usd", 0.0))
 				spend = float64(spend + est)
 				pings++
 				dbCacheHashKey(sid)
@@ -540,7 +543,7 @@ func dbCacheSpendSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (int
 			if st == "loss" {
 				seen = seenLoss
 			}
-			if key := ptQGet(r, "pause_key", nil); key != nil {
+			if key := pyx.PtQGet(r, "pause_key", nil); key != nil {
 				h := dbCacheHashKey(key)
 				if seen[h] {
 					continue
@@ -548,16 +551,16 @@ func dbCacheSpendSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (int
 				seen[h] = true
 			}
 			if st == "realized" {
-				realized = float64(realized + dbCacheMustFloatOr0(ptQGet(r, "realized_usd", 0.0)))
+				realized = float64(realized + dbCacheMustFloatOr0(pyx.PtQGet(r, "realized_usd", 0.0)))
 				dbCacheHashKey(sid)
 			}
 		}
 	}
 	diff := float64(realized - spend)
 	if math.IsInf(diff, 0) || diff != diff {
-		ptQFail("db_cache_spend_not_finite") // round() keeps it; json.dumps writes Infinity / NaN
+		pyx.PtQFail("db_cache_spend_not_finite") // round() keeps it; json.dumps writes Infinity / NaN
 	}
-	return pings, pyRoundN(pyFl(diff), 6).f
+	return pings, pyx.RoundN(pyx.Fl(diff), 6).F
 }
 
 // dbCachePingCostEst is cache_policy._keepwarm_ping_cost_est(prefix_tokens, model): the per-token
@@ -566,10 +569,10 @@ func dbCacheSpendSummary(c *dbCtx, rows []jsonObj, days int64, now float64) (int
 func dbCachePingCostEst(c *dbCtx, prefixTokens, model any) float64 {
 	cards := dbPricingTierData(c, "anthropic").models
 	key := "sonnet"
-	if ptQTruthy(model) {
+	if pyx.PtQTruthy(model) {
 		s, ok := model.(string)
 		if !ok {
-			ptQFail("db_cache_ping_model_not_str")
+			pyx.PtQFail("db_cache_ping_model_not_str")
 		}
 		if n, ok := colNormalizeModelName(s); ok {
 			if _, priced := cards[n]; priced {
@@ -579,7 +582,7 @@ func dbCachePingCostEst(c *dbCtx, prefixTokens, model any) float64 {
 	}
 	card, ok := cards[key]
 	if !ok {
-		ptQFail("db_cache_ping_no_sonnet_card")
+		pyx.PtQFail("db_cache_ping_no_sonnet_card")
 	}
 	readRate := float64(card["cache_read"] / 1_000_000)
 	inputRate := float64(card["input"] / 1_000_000)
@@ -588,7 +591,7 @@ func dbCachePingCostEst(c *dbCtx, prefixTokens, model any) float64 {
 		prefix = 0
 	}
 	prefix = max(0, prefix)
-	read := pyMulN(pyMulN(pyI(prefix), pyFl(readRate)), pyFl(1.05)).f
+	read := pyx.MulN(pyx.MulN(pyx.I(prefix), pyx.Fl(readRate)), pyx.Fl(1.05)).F
 	return float64(read + float64(1000*inputRate))
 }
 
@@ -605,21 +608,21 @@ func dbCacheTripwireMode(c *dbCtx) string {
 	if err != nil || !utf8.Valid(data) {
 		return "off"
 	}
-	v, err := jsonLoads(dbCacheUniversalNewlines(string(data)))
-	if err == errPyJSONUnsure {
-		ptQFail("db_cache_tripwire_json_unsure")
+	v, err := pyx.JsonLoads(dbCacheUniversalNewlines(string(data)))
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("db_cache_tripwire_json_unsure")
 	}
-	d, ok := v.(jsonObj)
+	d, ok := v.(pyx.JsonObj)
 	if err != nil || !ok {
 		return "off"
 	}
-	mode, _ := ptQGet(d, "mode", nil).(string)
+	mode, _ := pyx.PtQGet(d, "mode", nil).(string)
 	switch mode {
 	case "sustain", "probe-only", "off":
 	default:
 		return "off"
 	}
-	if _, isNum := ptQNumOf(ptQGet(d, "strikes", int64(0))); !isNum {
+	if _, isNum := pyx.PtQNumOf(pyx.PtQGet(d, "strikes", int64(0))); !isNum {
 		return "off"
 	}
 	return mode

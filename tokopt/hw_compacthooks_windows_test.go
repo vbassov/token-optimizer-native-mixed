@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
 )
 
@@ -32,12 +35,12 @@ func TestHwCompactCommandsWithoutPython(t *testing.T) {
 	}
 }
 
-// A line written by 6.0.x (the binary in legacyBinDirRel, under its current or
+// A line written by 6.0.x (the binary in platform.LegacyBinDirRel, under its current or
 // former name) is still ours to remove, whether or not that binary is still on
 // disk; the same line pointing into another folder is not.
 func TestHwCompactRecognisesFormerLayoutAndName(t *testing.T) {
 	root := t.TempDir()
-	for _, exe := range []string{pluginExe(root), legacyPluginExe(root)} {
+	for _, exe := range []string{platform.PluginExe(root), platform.LegacyPluginExe(root)} {
 		if err := os.MkdirAll(filepath.Dir(exe), 0o777); err != nil {
 			t.Fatal(err)
 		}
@@ -45,25 +48,25 @@ func TestHwCompactRecognisesFormerLayoutAndName(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	realRoot, ok := resolveExisting(root)
+	realRoot, ok := platform.ResolveExisting(root)
 	if !ok {
 		t.Fatal("temp root does not resolve")
 	}
 	current := mcOurCompactCommands(root)
-	if !strings.Contains(current[0], "/"+pluginExeRel) {
-		t.Fatalf("current line does not run %s: %q", pluginExeRel, current[0])
+	if !strings.Contains(current[0], "/"+platform.PluginExeRel) {
+		t.Fatalf("current line does not run %s: %q", platform.PluginExeRel, current[0])
 	}
 	check := func(when string) {
 		t.Helper()
-		for i, cmd := range mcCompactCommandsFor(filepath.Join(realRoot, filepath.FromSlash(legacyExeRel))) {
+		for i, cmd := range mcCompactCommandsFor(filepath.Join(realRoot, filepath.FromSlash(platform.LegacyExeRel))) {
 			if cmd == current[i] {
 				t.Fatalf("the two layouts write the same line: %q", cmd)
 			}
-			for _, old := range []string{cmd, strings.ReplaceAll(cmd, "/tokopt.exe", "/"+LegacyBinName+".exe")} {
+			for _, old := range []string{cmd, strings.ReplaceAll(cmd, "/tokopt.exe", "/"+platform.LegacyBinName+".exe")} {
 				if !mcIsOurCompact(root, old) || !mcIsOurCompact(root, old+" --new-session-only") {
 					t.Errorf("%s: former line not recognised: %q", when, old)
 				}
-				other := strings.ReplaceAll(old, "/"+legacyBinDirRel+"/", "/other/"+legacyBinDirRel+"/")
+				other := strings.ReplaceAll(old, "/"+platform.LegacyBinDirRel+"/", "/other/"+platform.LegacyBinDirRel+"/")
 				if mcIsOurCompact(root, other) {
 					t.Errorf("%s: another folder's line is claimed: %q", when, other)
 				}
@@ -71,7 +74,7 @@ func TestHwCompactRecognisesFormerLayoutAndName(t *testing.T) {
 		}
 	}
 	check("former binary present")
-	if err := os.Remove(legacyPluginExe(root)); err != nil {
+	if err := os.Remove(platform.LegacyPluginExe(root)); err != nil {
 		t.Fatal(err)
 	}
 	check("former binary gone")
@@ -101,17 +104,17 @@ func TestHwFossilIsRemovedNotRewritten(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "settings.json"), data, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	c := &ssCtx{plan: hookPlan{root: root}, home: dir, snap: snap, env: &ptQEnv{
-		claudeDir: dir,
-		now:       time.Now(),
-		lookup:    func(string) (string, bool) { return "", false },
+	c := &ssCtx{plan: hookPlan{root: root}, home: dir, snap: snap, env: &platform.Env{
+		ClaudeDir: dir,
+		Now:       time.Now(),
+		Lookup:    func(string) (string, bool) { return "", false },
 	}}
 
 	v, _ := ssReadSettingsChecked(c)
-	settings, _ := v.(jsonObj)
+	settings, _ := v.(pyx.JsonObj)
 	res := &ssHHealFossilResult{}
 	out, changed := ssHHealApplyFossil(c, settings, res)
-	got := jsonDumps(out, true, false)
+	got := pyx.JsonDumps(out, true, false)
 	if !changed || res.removed != 1 {
 		t.Fatalf("changed=%v removed=%d", changed, res.removed)
 	}

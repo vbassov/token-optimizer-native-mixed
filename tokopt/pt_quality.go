@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const ptQualityMarginS = 5.0
@@ -27,7 +30,7 @@ func ptPathStem(p string) string {
 	if p == "." || p == filepath.VolumeName(p) {
 		return ""
 	}
-	return pathStem(p)
+	return platform.PathStem(p)
 }
 
 // ptQualityMarkerName is quality_cache_gate._throttle_marker's file name.
@@ -43,7 +46,7 @@ func ptQualityMarkerName(in map[string]any) (string, bool) {
 			}
 		}
 		identity = b.String()
-		if runeLen(identity) < 6 {
+		if pyx.RuneLen(identity) < 6 {
 			identity = "unknown"
 		}
 	}
@@ -68,10 +71,10 @@ func ptQualityMarkerName(in map[string]any) (string, bool) {
 
 // ptQualityIdle: the gate certainly returns without work.
 func ptQualityIdle(in map[string]any, now time.Time) bool {
-	if !ptLocalHost() {
+	if !platform.PtLocalHost() {
 		return false // Cowork resolves the cache dir through plugin data
 	}
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
 		return false
 	}

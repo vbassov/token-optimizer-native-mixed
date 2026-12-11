@@ -31,6 +31,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/valyala/fastjson"
 )
 
@@ -43,7 +46,7 @@ func dbPlanThrow(what string) { panic(dbPlanRaise{what}) }
 
 // dbPlanTry runs fn; true when a Python exception escaped it.
 func dbPlanTry(fn func()) (raised bool) {
-	_, raised = catchAs[dbPlanRaise](fn)
+	_, raised = platform.CatchAs[dbPlanRaise](fn)
 	return raised
 }
 
@@ -56,7 +59,7 @@ func dbPlanResolveSettings(c *dbCtx, key string, def any) any {
 		if loaded == nil {
 			continue
 		}
-		if v, has := jsonObjGet(loaded, key); has {
+		if v, has := pyx.JsonObjGet(loaded, key); has {
 			return v
 		}
 	}
@@ -66,20 +69,20 @@ func dbPlanResolveSettings(c *dbCtx, key string, def any) any {
 // dbPlanStr is str(v) / an f-string field for a JSON scalar.
 func dbPlanStr(v any) string {
 	switch v.(type) {
-	case []any, jsonObj, map[string]any, []string:
-		ptQFail("db_plan_str_of_container") // repr() of a list or dict
+	case []any, pyx.JsonObj, map[string]any, []string:
+		pyx.PtQFail("db_plan_str_of_container") // repr() of a list or dict
 	}
-	return ptQStr(v)
+	return pyx.PtQStr(v)
 }
 
 // dbPlanLoadJSON is json.loads(Path(p).read_text(encoding="utf-8")): ok=false where Python
 // raises OSError or ValueError (a BOM, bad UTF-8, bad JSON).
 func dbPlanLoadJSON(p string) (any, bool) {
-	f := readJSONFile(p, jsonFileOpts{})
-	if f.state == jsonFileUnsure {
-		ptQFail("db_plan_json")
+	f := platform.ReadJSONFile(p, platform.JsonFileOpts{})
+	if f.State == platform.JsonFileUnsure {
+		pyx.PtQFail("db_plan_json")
 	}
-	return f.v, f.state == jsonFileOK
+	return f.V, f.State == platform.JsonFileOK
 }
 
 // dbPlanPathLess is Path ordering on Windows (case-folded parts).
@@ -87,7 +90,7 @@ func dbPlanPathLess(a, b string) bool { return ssStructLower(a) < ssStructLower(
 
 // dbPlanResolve is Path(p).resolve() (non-strict), compared case-insensitively.
 func dbPlanResolve(p string) string {
-	if r, ok := resolveExisting(p); ok {
+	if r, ok := platform.ResolveExisting(p); ok {
 		return ssStructLower(r)
 	}
 	if a, err := filepath.Abs(p); err == nil {
@@ -131,10 +134,10 @@ var dbPlanOwnToolSkills = map[string]bool{
 
 // dbPlanIsOwnToolSkill is audit._is_own_tool_skill(name).
 func dbPlanIsOwnToolSkill(name any) bool {
-	if !ptQTruthy(name) {
+	if !pyx.PtQTruthy(name) {
 		return false
 	}
-	n := ssStructLower(stripSpace(dbPlanStr(name)))
+	n := ssStructLower(pyx.StripSpace(dbPlanStr(name)))
 	base := n
 	if i := strings.LastIndex(base, ":"); i >= 0 {
 		base = base[i+1:]
@@ -192,7 +195,7 @@ type dbPlanFinding struct{ bucket, md string }
 
 // dbPlanAppendClaudeRecommendations is subscription_audits.append_claude_recommendations: an
 // audit that raises adds nothing.
-func dbPlanAppendClaudeRecommendations(c *dbCtx, comps jsonObj, trends any, b *dbPlanBuckets) {
+func dbPlanAppendClaudeRecommendations(c *dbCtx, comps pyx.JsonObj, trends any, b *dbPlanBuckets) {
 	for _, fn := range []func() []dbPlanFinding{
 		func() []dbPlanFinding { return dbPlanAuditEffort(c, comps) },
 		func() []dbPlanFinding { return dbPlanAuditMonorepo(c, comps) },
@@ -211,21 +214,21 @@ func dbPlanAppendClaudeRecommendations(c *dbCtx, comps jsonObj, trends any, b *d
 var dbPlanHighEffort = map[string]bool{"xhigh": true, "max": true}
 
 // dbPlanAuditEffort is audit_claude_effort(components, facade).
-func dbPlanAuditEffort(c *dbCtx, comps jsonObj) []dbPlanFinding {
+func dbPlanAuditEffort(c *dbCtx, comps pyx.JsonObj) []dbPlanFinding {
 	var out []dbPlanFinding
 	var effort any
-	if sl, _ := jsonObjGet(comps, "settings_local"); ptQTruthy(sl) {
-		d, ok := sl.(jsonObj)
+	if sl, _ := pyx.JsonObjGet(comps, "settings_local"); pyx.PtQTruthy(sl) {
+		d, ok := sl.(pyx.JsonObj)
 		if !ok {
 			dbPlanThrow("AttributeError")
 		}
-		effort = ptQGet(d, "effortLevel", nil)
+		effort = pyx.PtQGet(d, "effortLevel", nil)
 	}
 	if effort == nil {
 		effort = dbPlanResolveSettings(c, "effortLevel", nil)
 	}
-	if ptQTruthy(effort) {
-		low := ssStructLower(stripSpace(ptQEnvStr(effort))) // a repr never names a level
+	if pyx.PtQTruthy(effort) {
+		low := ssStructLower(pyx.StripSpace(ptQEnvStr(effort))) // a repr never names a level
 		if dbPlanHighEffort[low] {
 			out = append(out, dbPlanFinding{"quick",
 				"**Lower default `effortLevel` from \"" + low + "\" to \"medium\" or \"high\"**: " +
@@ -247,7 +250,7 @@ func dbPlanAuditEffort(c *dbCtx, comps jsonObj) []dbPlanFinding {
 		}
 	}
 	if env, ok := resolveFeatureEnv(c.Env, "CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
-		low := ssStructLower(stripSpace(env))
+		low := ssStructLower(pyx.StripSpace(env))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbPlanFinding{"quick",
 				"**Review `CLAUDE_CODE_EFFORT_LEVEL=" + low + "`**: " +
@@ -257,7 +260,7 @@ func dbPlanAuditEffort(c *dbCtx, comps jsonObj) []dbPlanFinding {
 					"unset `CLAUDE_CODE_EFFORT_LEVEL` or set it to `medium`/`high` and use `/effort` per task."})
 		}
 	}
-	if c.Env.cwd == "" {
+	if c.Env.Cwd == "" {
 		dbPlanThrow("OSError") // Path.cwd()
 	}
 	type agent struct{ name, level string }
@@ -266,7 +269,7 @@ func dbPlanAuditEffort(c *dbCtx, comps jsonObj) []dbPlanFinding {
 		lvl := ""
 		switch e := ag.fm["effort"].(type) {
 		case string:
-			lvl = ssStructLower(stripSpace(e))
+			lvl = ssStructLower(pyx.StripSpace(e))
 		case nil:
 		default:
 			continue // str() of a list never names a level
@@ -310,13 +313,13 @@ func (a dbPlanAgent) label() string {
 		raw = v
 	case []string:
 		if len(v) > 0 {
-			ptQFail("db_plan_agent_name_list") // str(list) is its repr
+			pyx.PtQFail("db_plan_agent_name_list") // str(list) is its repr
 		}
 	}
 	if raw == "" {
 		raw = a.stem
 	}
-	name := stripSpace(colStripANSI(raw))
+	name := pyx.StripSpace(colStripANSI(raw))
 	if p, ok := strings.CutPrefix(a.source, "plugin:"); ok {
 		return p + ":" + name
 	}
@@ -326,8 +329,8 @@ func (a dbPlanAgent) label() string {
 // dbPlanScanAgents is _scan_claude_agents(facade, cwd=None).
 func dbPlanScanAgents(c *dbCtx) []dbPlanAgent {
 	type root struct{ source, dir string }
-	claude := c.Env.claudeDir
-	roots := []root{{"global", filepath.Join(claude, "agents")}, {"project", filepath.Join(c.Env.cwd, ".claude", "agents")}}
+	claude := c.Env.ClaudeDir
+	roots := []root{{"global", filepath.Join(claude, "agents")}, {"project", filepath.Join(c.Env.Cwd, ".claude", "agents")}}
 	registry := filepath.Join(claude, "plugins", "installed_plugins.json")
 	if ssStructIsFile(registry) {
 		func() { // try: ... except Exception: pass
@@ -335,48 +338,48 @@ func dbPlanScanAgents(c *dbCtx) []dbPlanAgent {
 			if !ok {
 				return
 			}
-			reg, ok := regV.(jsonObj)
+			reg, ok := regV.(pyx.JsonObj)
 			if !ok {
 				return // .get on a non-dict
 			}
-			plugins := ptQGet(reg, "plugins", nil)
+			plugins := pyx.PtQGet(reg, "plugins", nil)
 			var enabled any
 			hasEnabled := false
 			settings := filepath.Join(claude, "settings.json")
 			if ssStructIsFile(settings) {
 				if sv, ok := dbPlanLoadJSON(settings); ok {
-					if sd, ok := sv.(jsonObj); ok {
-						enabled = ptQGet(sd, "enabledPlugins", nil)
+					if sd, ok := sv.(pyx.JsonObj); ok {
+						enabled = pyx.PtQGet(sd, "enabledPlugins", nil)
 						hasEnabled = enabled != nil
 					}
 				}
 			}
-			pl, ok := plugins.(jsonObj)
+			pl, ok := plugins.(pyx.JsonObj)
 			if !ok {
 				return
 			}
 			for _, kv := range pl {
-				installs, ok := kv.v.([]any)
+				installs, ok := kv.V.([]any)
 				if !ok {
 					continue
 				}
 				if hasEnabled {
-					ed, ok := enabled.(jsonObj)
+					ed, ok := enabled.(pyx.JsonObj)
 					if !ok {
 						return // .get on a non-dict: AttributeError
 					}
-					if !ptQTruthy(ptQGet(ed, kv.k, false)) {
+					if !pyx.PtQTruthy(pyx.PtQGet(ed, kv.K, false)) {
 						continue
 					}
 				}
-				name := strings.SplitN(kv.k, "@", 2)[0]
+				name := strings.SplitN(kv.K, "@", 2)[0]
 				if name == "" {
-					name = kv.k
+					name = kv.K
 				}
 				for _, inst := range installs {
 					raw := ""
-					if d, ok := inst.(jsonObj); ok {
-						if v := ptQGet(d, "installPath", nil); ptQTruthy(v) {
+					if d, ok := inst.(pyx.JsonObj); ok {
+						if v := pyx.PtQGet(d, "installPath", nil); pyx.PtQTruthy(v) {
 							s, isStr := v.(string)
 							if !isStr {
 								return // Path(<non-str>): TypeError
@@ -426,13 +429,13 @@ func dbPlanFrontmatter(text string) map[string]any {
 	if text == "" {
 		return data
 	}
-	lines := splitLines(strings.TrimLeft(text, string(rune(0xFEFF))))
-	if len(lines) == 0 || stripSpace(lines[0]) != "---" {
+	lines := pyx.SplitLines(strings.TrimLeft(text, string(rune(0xFEFF))))
+	if len(lines) == 0 || pyx.StripSpace(lines[0]) != "---" {
 		return data
 	}
 	end := -1
 	for i := 1; i < len(lines); i++ {
-		if stripSpace(lines[i]) == "---" {
+		if pyx.StripSpace(lines[i]) == "---" {
 			end = i
 			break
 		}
@@ -443,13 +446,13 @@ func dbPlanFrontmatter(text string) map[string]any {
 	unquote := func(s string) string { return strings.Trim(strings.Trim(s, `"`), "'") }
 	current, hasCurrent := "", false
 	for _, raw := range lines[1:end] {
-		stripped := stripSpace(raw)
+		stripped := pyx.StripSpace(raw)
 		if stripped == "" || strings.HasPrefix(stripped, "#") {
 			continue
 		}
 		if (raw[0] == ' ' || raw[0] == '\t') && hasCurrent {
 			if strings.HasPrefix(stripped, "-") {
-				item := unquote(stripSpace(stripped[1:]))
+				item := unquote(pyx.StripSpace(stripped[1:]))
 				if item != "" {
 					switch ex := data[current].(type) {
 					case []string:
@@ -470,7 +473,7 @@ func dbPlanFrontmatter(text string) map[string]any {
 			hasCurrent = false
 			continue
 		}
-		key, val := stripSpace(raw[:i]), stripSpace(raw[i+1:])
+		key, val := pyx.StripSpace(raw[:i]), pyx.StripSpace(raw[i+1:])
 		if key == "" {
 			hasCurrent = false
 			continue
@@ -480,11 +483,11 @@ func dbPlanFrontmatter(text string) map[string]any {
 		case val == "":
 			data[key] = ""
 		case strings.HasPrefix(val, "[") && strings.HasSuffix(val, "]") && len(val) >= 2:
-			inner := stripSpace(val[1 : len(val)-1])
+			inner := pyx.StripSpace(val[1 : len(val)-1])
 			items := []string{}
 			if inner != "" {
 				for _, p := range strings.Split(inner, ",") {
-					if s := unquote(stripSpace(p)); s != "" {
+					if s := unquote(pyx.StripSpace(p)); s != "" {
 						items = append(items, s)
 					}
 				}
@@ -492,7 +495,7 @@ func dbPlanFrontmatter(text string) map[string]any {
 			data[key] = items
 		default:
 			if j := strings.Index(val, " #"); j >= 0 {
-				val = stripSpace(val[:j])
+				val = pyx.StripSpace(val[:j])
 			}
 			data[key] = unquote(val)
 		}
@@ -505,7 +508,7 @@ var dbPlanSkipWalkDirs = map[string]bool{".git": true, "node_modules": true, ".v
 	".pytest_cache": true, ".next": true}
 
 // dbPlanDomainHeadingRe is _DOMAIN_HEADING_RE (IGNORECASE | MULTILINE; \s is str.isspace()).
-var dbPlanDomainHeadingRe = lazyRe(`(?im)^#{1,3}` + dbEffectUWS + `+.*\b(test|tests|testing|frontend|backend|ui|css|sql|` +
+var dbPlanDomainHeadingRe = pyx.LazyRe(`(?im)^#{1,3}` + dbEffectUWS + `+.*\b(test|tests|testing|frontend|backend|ui|css|sql|` +
 	`database|db|migration|docker|kubernetes|k8s|ci|cd|deploy|infra|terraform|mobile|ios|android|` +
 	`api|graphql|docs|documentation|python|typescript|rust|go|golang|scripts)\b`)
 
@@ -517,12 +520,12 @@ func dbPlanDomainHits(text string) []string {
 		// Python's \b is Unicode-aware: a non-ASCII letter or digit next to the word is no boundary.
 		if s > 0 {
 			if r, _ := utf8.DecodeLastRuneInString(text[:s]); r >= 0x80 && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_') {
-				ptQFail("db_plan_domain_heading_unicode_boundary")
+				pyx.PtQFail("db_plan_domain_heading_unicode_boundary")
 			}
 		}
 		if e < len(text) {
 			if r, _ := utf8.DecodeRuneInString(text[e:]); r >= 0x80 && (unicode.IsLetter(r) || unicode.IsDigit(r)) {
-				ptQFail("db_plan_domain_heading_unicode_boundary")
+				pyx.PtQFail("db_plan_domain_heading_unicode_boundary")
 			}
 		}
 		hits = append(hits, text[s:e])
@@ -531,7 +534,7 @@ func dbPlanDomainHits(text string) []string {
 }
 
 // dbPlanAuditMonorepo is audit_monorepo_claude_md(components, facade).
-func dbPlanAuditMonorepo(c *dbCtx, comps jsonObj) []dbPlanFinding {
+func dbPlanAuditMonorepo(c *dbCtx, comps pyx.JsonObj) []dbPlanFinding {
 	type file struct {
 		path   string
 		tokens int64
@@ -540,17 +543,17 @@ func dbPlanAuditMonorepo(c *dbCtx, comps jsonObj) []dbPlanFinding {
 	seenReal := map[string]bool{}
 	keys := make([]string, 0, len(comps))
 	for _, kv := range comps {
-		keys = append(keys, kv.k)
+		keys = append(keys, kv.K)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		info, ok := ptQGet(comps, k, nil).(jsonObj)
-		if !strings.HasPrefix(k, "claude_md") || !ok || !ptQTruthy(ptQGet(info, "exists", nil)) {
+		info, ok := pyx.PtQGet(comps, k, nil).(pyx.JsonObj)
+		if !strings.HasPrefix(k, "claude_md") || !ok || !pyx.PtQTruthy(pyx.PtQGet(info, "exists", nil)) {
 			continue
 		}
-		raw := ptQGet(info, "path", "")
+		raw := pyx.PtQGet(info, "path", "")
 		path := ""
-		if ptQTruthy(raw) {
+		if pyx.PtQTruthy(raw) {
 			s, isStr := raw.(string)
 			if !isStr {
 				dbPlanThrow("TypeError") // Path(<non-str>)
@@ -558,12 +561,12 @@ func dbPlanAuditMonorepo(c *dbCtx, comps jsonObj) []dbPlanFinding {
 			path = s
 			seenReal[dbPlanResolve(ssStructPathlib(s))] = true
 		}
-		stack = append(stack, file{path, dbPlanIntOr(ptQGet(info, "tokens", int64(0)))})
+		stack = append(stack, file{path, dbPlanIntOr(pyx.PtQGet(info, "tokens", int64(0)))})
 	}
-	if c.Env.cwd == "" {
+	if c.Env.Cwd == "" {
 		dbPlanThrow("OSError") // Path.cwd()
 	}
-	nested := dbPlanScanNested(c.Env.cwd, seenReal)
+	nested := dbPlanScanNested(c.Env.Cwd, seenReal)
 	var ancestor, total int64
 	for _, f := range stack {
 		ancestor += f.tokens
@@ -628,7 +631,7 @@ func dbPlanAuditMonorepo(c *dbCtx, comps jsonObj) []dbPlanFinding {
 
 // dbPlanIntOr is int(v or 0) for a component value.
 func dbPlanIntOr(v any) int64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0
 	}
 	n, ok := dbPricingIntStrict(v)
@@ -690,7 +693,7 @@ func dbPlanScanNested(cwd string, existing map[string]bool) []int64 {
 // dbPlanAuditOutputStyle is audit_output_style(facade, trends).
 func dbPlanAuditOutputStyle(c *dbCtx, trends any) []dbPlanFinding {
 	if raw, ok := dbPlanResolveSettings(c, "outputStyle", nil).(string); ok {
-		cleaned := ssStructLower(stripSpace(raw))
+		cleaned := ssStructLower(pyx.StripSpace(raw))
 		for _, tok := range []string{"concise", "terse", "brief", "minimal"} {
 			if cleaned != "" && strings.Contains(cleaned, tok) {
 				return nil
@@ -720,21 +723,21 @@ func dbPlanPyInt(v any) (int64, bool) {
 		}
 		return 0, true
 	}
-	n, ok := ptQNumOf(v)
-	if !ok || n.isF {
+	n, ok := pyx.PtQNumOf(v)
+	if !ok || n.IsF {
 		return 0, false
 	}
-	return n.i, true
+	return n.I, true
 }
 
 // dbPlanVerbosityNudges is count_recent_verbosity_nudges(facade, trends, days=30).
 func dbPlanVerbosityNudges(c *dbCtx, trends any) int64 {
-	if t, ok := trends.(jsonObj); ok {
-		if n, ok := dbPlanPyInt(ptQGet(t, "verbosity_steer_count", nil)); ok {
+	if t, ok := trends.(pyx.JsonObj); ok {
+		if n, ok := dbPlanPyInt(pyx.PtQGet(t, "verbosity_steer_count", nil)); ok {
 			return max(0, n)
 		}
-		if nudges, ok := ptQGet(t, "nudges", nil).(jsonObj); ok {
-			if n, ok := dbPlanPyInt(ptQGet(nudges, "verbosity_steer", nil)); ok {
+		if nudges, ok := pyx.PtQGet(t, "nudges", nil).(pyx.JsonObj); ok {
+			if n, ok := dbPlanPyInt(pyx.PtQGet(nudges, "verbosity_steer", nil)); ok {
 				return max(0, n)
 			}
 		}
@@ -747,7 +750,7 @@ func dbPlanVerbosityNudges(c *dbCtx, trends any) int64 {
 	if err != nil {
 		return 0
 	}
-	row, err := db.queryRow("SELECT COUNT(*) FROM savings_events WHERE event_type = 'verbosity_steer' AND timestamp >= ?", cutoff)
+	row, err := db.QueryRow("SELECT COUNT(*) FROM savings_events WHERE event_type = 'verbosity_steer' AND timestamp >= ?", cutoff)
 	if err != nil || row == nil || row[0] == nil {
 		return 0
 	}
@@ -763,7 +766,7 @@ type dbPlanProductCheck struct {
 	basis      string
 	incomplete bool
 	unused     []dbPlanConnector
-	obj        jsonObj // the whole dict, as `quick --json` prints it
+	obj        pyx.JsonObj // the whole dict, as `quick --json` prints it
 }
 
 type dbPlanConnector struct {
@@ -788,7 +791,7 @@ func dbPlanProductFromFacade(c *dbCtx) dbPlanProductCheck {
 		c.memo[key] = v
 	}
 	v.unused = slices.Clone(v.unused)
-	v.obj, _ = dbCopy(v.obj).(jsonObj)
+	v.obj, _ = dbCopy(v.obj).(pyx.JsonObj)
 	return v
 }
 
@@ -798,17 +801,17 @@ func dbPlanProductCompute(c *dbCtx) (check dbPlanProductCheck) {
 		budget = v
 	} else {
 		if sv, ok := dbPlanLoadJSON(filepath.Join(c.ClaudeDir, "settings.json")); ok {
-			if sd, ok := sv.(jsonObj); ok {
-				envV := ptQGet(sd, "env", nil)
-				if !ptQTruthy(envV) {
+			if sd, ok := sv.(pyx.JsonObj); ok {
+				envV := pyx.PtQGet(sd, "env", nil)
+				if !pyx.PtQTruthy(envV) {
 					budget = nil
-				} else if ed, ok := envV.(jsonObj); ok {
-					budget = ptQGet(ed, "SLASH_COMMAND_TOOL_CHAR_BUDGET", nil)
+				} else if ed, ok := envV.(pyx.JsonObj); ok {
+					budget = pyx.PtQGet(ed, "SLASH_COMMAND_TOOL_CHAR_BUDGET", nil)
 				}
 			}
 		}
 	}
-	if _, aborted := catchAs[dbPlanScanAbort](func() {
+	if _, aborted := platform.CatchAs[dbPlanScanAbort](func() {
 		e := dbDetectColEnv(c)
 		var paths []string
 		for _, f := range colFindAllJSONLDays(e, 30) {
@@ -816,8 +819,8 @@ func dbPlanProductCompute(c *dbCtx) (check dbPlanProductCheck) {
 		}
 		check = dbPlanProductScan(c, paths, budget, 30)
 	}); aborted {
-		return dbPlanProductCheck{atCap: nil, incomplete: true, obj: jsonObj{
-			{"listing", jsonObj{{"at_cap", nil}}}, {"unused_connectors", []any{}}, {"incomplete", true}}}
+		return dbPlanProductCheck{atCap: nil, incomplete: true, obj: pyx.JsonObj{
+			{K: "listing", V: pyx.JsonObj{{K: "at_cap", V: nil}}}, {K: "unused_connectors", V: []any{}}, {K: "incomplete", V: true}}}
 	}
 	return check
 }
@@ -867,7 +870,7 @@ func dbPlanStamp(v any) (int64, bool) {
 // dbPlanIter is `for x in (v or [])` for a JSON value: a list, the chars of a str or the
 // keys of a dict; anything else raises TypeError (the scan's abort).
 func dbPlanIter(v any) []any {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return nil
 	}
 	switch x := v.(type) {
@@ -879,10 +882,10 @@ func dbPlanIter(v any) []any {
 			out = append(out, string(r))
 		}
 		return out
-	case jsonObj:
+	case pyx.JsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
-			out[i] = kv.k
+			out[i] = kv.K
 		}
 		return out
 	}
@@ -964,7 +967,7 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 					case dbPlanXAbort:
 						panic(dbPlanScanAbort{}) // unhashable
 					case dbPlanXQFail:
-						ptQFail("db_plan_product_call_id_type")
+						pyx.PtQFail("db_plan_product_call_id_type")
 					}
 					if r.ID == "" || !seenCalls[r.ID] {
 						used[dbPlanNormalize(r.Server)] = true
@@ -1057,8 +1060,8 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 			}
 			t, in := dbPlanMedian(tool), dbPlanMedian(instr)
 			out.unused = append(out.unused, dbPlanConnector{s, t, in, pyFloorDiv(t+in, 4)})
-			connectors = append(connectors, jsonObj{{"server", s}, {"tool_chars", t}, {"instruction_chars", in},
-				{"estimated_tokens_per_call", pyFloorDiv(t+in, 4)}, {"sessions", int64(len(rows))}})
+			connectors = append(connectors, pyx.JsonObj{{K: "server", V: s}, {K: "tool_chars", V: t}, {K: "instruction_chars", V: in},
+				{K: "estimated_tokens_per_call", V: pyFloorDiv(t+in, 4)}, {K: "sessions", V: int64(len(rows))}})
 		}
 	}
 	var medianChars, budgetChars any
@@ -1068,9 +1071,9 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 	if hasBudget {
 		budgetChars = b
 	}
-	out.obj = jsonObj{{"listing", jsonObj{{"median_chars", medianChars}, {"samples", int64(len(listing))},
-		{"budget_chars", budgetChars}, {"at_cap", out.atCap}, {"basis", out.basis}}},
-		{"unused_connectors", connectors}, {"incomplete", incomplete}}
+	out.obj = pyx.JsonObj{{K: "listing", V: pyx.JsonObj{{K: "median_chars", V: medianChars}, {K: "samples", V: int64(len(listing))},
+		{K: "budget_chars", V: budgetChars}, {K: "at_cap", V: out.atCap}, {K: "basis", V: out.basis}}},
+		{K: "unused_connectors", V: connectors}, {K: "incomplete", V: incomplete}}
 	return out
 }
 
@@ -1091,7 +1094,7 @@ func dbPlanMedian(values []int64) int64 {
 	if n%2 == 1 {
 		return s[n/2]
 	}
-	return pyTruncInt(float64(s[n/2-1]+s[n/2]) / 2)
+	return pyx.TruncInt(float64(s[n/2-1]+s[n/2]) / 2)
 }
 
 // dbPlanBudget is `int(budget)`, None when it raises or is <= 0.
@@ -1121,9 +1124,9 @@ var dbPlanTagUnder = func() []int {
 }()
 
 // dbPlanAny copies a small decoded value out of the parser (which reuses its memory) in the
-// shapes the scan's helpers take: nil, bool, string, json.Number, []any and jsonObj.
-func dbPlanAny(v val) any {
-	switch jkind(v) {
+// shapes the scan's helpers take: nil, bool, string, json.Number, []any and pyx.JsonObj.
+func dbPlanAny(v pyx.Val) any {
+	switch pyx.Jkind(v) {
 	case 0, 'n':
 		return nil
 	case 't':
@@ -1131,11 +1134,11 @@ func dbPlanAny(v val) any {
 	case 'f':
 		return false
 	case '"':
-		return strVal(v)
+		return pyx.StrVal(v)
 	case '0':
 		return json.Number(v.MarshalTo(nil))
 	case '[':
-		arr := items(v)
+		arr := pyx.Items(v)
 		out := make([]any, len(arr))
 		for i, it := range arr {
 			out[i] = dbPlanAny(it)
@@ -1143,16 +1146,16 @@ func dbPlanAny(v val) any {
 		return out
 	}
 	o, _ := v.Object()
-	out := make(jsonObj, 0, o.Len())
+	out := make(pyx.JsonObj, 0, o.Len())
 	pos := map[string]int{}
 	o.Visit(func(k []byte, item *fastjson.Value) {
 		key := string(k)
 		if at, dup := pos[key]; dup {
-			out[at].v = dbPlanAny(item) // json.loads keeps the last value
+			out[at].V = dbPlanAny(item) // json.loads keeps the last value
 			return
 		}
 		pos[key] = len(out)
-		out = append(out, jsonKV{key, dbPlanAny(item)})
+		out = append(out, pyx.JsonKV{K: key, V: dbPlanAny(item)})
 	})
 	return out
 }
@@ -1161,7 +1164,7 @@ func dbPlanAny(v val) any {
 // holding one of the tags are decoded (UTF-8 with errors="replace", lone surrogate escapes
 // as their stand-ins). ok=false is an error opening or reading the file; a line that does
 // not parse marks the scan incomplete. buf is reused between files.
-func dbPlanProductFile(path string, p *fastjson.Parser, buf []byte, fn func(val), incomplete *bool) ([]byte, bool) {
+func dbPlanProductFile(path string, p *fastjson.Parser, buf []byte, fn func(pyx.Val), incomplete *bool) ([]byte, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return buf, false
@@ -1171,7 +1174,7 @@ func dbPlanProductFile(path string, p *fastjson.Parser, buf []byte, fn func(val)
 		return buf, false
 	}
 	br := bufio.NewReaderSize(f, 1<<20)
-	var sm surMasker
+	var sm pyx.SurMasker
 	for {
 		buf = buf[:0]
 		var rerr error
@@ -1195,17 +1198,17 @@ func dbPlanProductFile(path string, p *fastjson.Parser, buf []byte, fn func(val)
 		}
 		if dbPlanTagged(body) {
 			if bytes.IndexByte(body, '\r') >= 0 {
-				ptQFail("db_plan_product_carriage_return") // universal newlines would split the line
+				pyx.PtQFail("db_plan_product_carriage_return") // universal newlines would split the line
 			}
 			if !utf8.Valid(body) {
-				body = []byte(cmDecodeUTF8Replace(body))
+				body = []byte(pyx.CmDecodeUTF8Replace(body))
 			}
-			line, ok := sm.line(body)
+			line, ok := sm.Line(body)
 			if !ok {
 				*incomplete = true // stand-ins would be ambiguous in this file
 			} else if v, err := p.ParseBytes(line); err != nil {
 				*incomplete = true
-			} else if isObj(v) {
+			} else if pyx.IsObj(v) {
 				fn(v)
 			}
 		}
@@ -1272,21 +1275,21 @@ func dbPlanConnectorMessage(p dbPlanProductCheck) string {
 
 // dbPlanSkillRecommendations is transcript_product.skill_recommendations(facade, components,
 // trends, 'counting Skill calls and slash commands').
-func dbPlanSkillRecommendations(comps jsonObj, trends any) []string {
+func dbPlanSkillRecommendations(comps pyx.JsonObj, trends any) []string {
 	var names []string
-	t := jsonObj{}
-	if ptQTruthy(trends) {
-		d, ok := trends.(jsonObj)
+	t := pyx.JsonObj{}
+	if pyx.PtQTruthy(trends) {
+		d, ok := trends.(pyx.JsonObj)
 		if !ok {
-			ptQFail("db_plan_trends_not_dict")
+			pyx.PtQFail("db_plan_trends_not_dict")
 		}
 		t = d
 	}
 	skills := dbPlanDictGet(t, "skills")
-	never := ptQGet(skills, "never_used", []any{})
+	never := pyx.PtQGet(skills, "never_used", []any{})
 	list, ok := never.([]any)
 	if !ok {
-		ptQFail("db_plan_never_used_not_list")
+		pyx.PtQFail("db_plan_never_used_not_list")
 	}
 	for _, n := range list {
 		if !dbPlanIsOwnToolSkill(n) {
@@ -1295,7 +1298,7 @@ func dbPlanSkillRecommendations(comps jsonObj, trends any) []string {
 	}
 	sort.Strings(names)
 	if len(names) < 2 {
-		if ptQTruthy(trends) {
+		if pyx.PtQTruthy(trends) {
 			return nil
 		}
 		if dbPlanIntGet(dbPlanDictGet(comps, "skills"), "count", 0) <= 10 {

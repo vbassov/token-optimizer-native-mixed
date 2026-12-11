@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const ptHoldoutSchema = `
@@ -28,7 +31,7 @@ CREATE TABLE IF NOT EXISTS holdout_sessions (
 
 // ptHoldoutShare is share(): 0 (off) for anything unusable.
 func ptHoldoutShare() float64 {
-	raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_HOLDOUT"))
+	raw := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_HOLDOUT"))
 	if strings.ContainsAny(raw, "xX") {
 		return 0
 	}
@@ -51,7 +54,7 @@ func ptHoldoutArmOK(arm string) bool { return arm == "control" || arm == "treatm
 // storing the first assignment.
 func ptHoldoutIsControl(snap, sid string) bool {
 	share := ptHoldoutShare()
-	if share <= 0 || stripSpace(sid) == "" || sid == "unknown" {
+	if share <= 0 || pyx.StripSpace(sid) == "" || sid == "unknown" {
 		return false
 	}
 	sum := sha256.Sum256([]byte("holdout:" + sid))
@@ -76,20 +79,20 @@ func ptHoldoutStored(snap, sid, decided string, share float64) (string, bool) {
 	if mkdirLeafMode(snap, 0o700) != nil {
 		return "", false
 	}
-	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
+	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
 	if err != nil {
 		return "", false
 	}
-	defer db.close()
-	if _, err := db.exec("PRAGMA busy_timeout=50"); err != nil {
+	defer db.Close()
+	if _, err := db.Exec("PRAGMA busy_timeout=50"); err != nil {
 		return "", false
 	}
-	if err := db.script(ptHoldoutSchema); err != nil {
+	if err := db.Script(ptHoldoutSchema); err != nil {
 		return "", false
 	}
 	const query = "SELECT arm FROM holdout_sessions WHERE session_uuid = ?"
 	stored := func() (string, error) {
-		row, err := db.queryRow(query, sid)
+		row, err := db.QueryRow(query, sid)
 		if err != nil || row == nil {
 			return "", err
 		}
@@ -104,15 +107,15 @@ func ptHoldoutStored(snap, sid, decided string, share float64) (string, bool) {
 		ptHoldoutSweep(snap, db)
 		return arm, true
 	}
-	assigned := ptPyNowISO(time.Now())
+	assigned := pyx.PtPyNowISO(time.Now())
 	if pending, found := ptHoldoutClaim(snap, sid, decided, share); found {
 		decided, share, assigned = pending.arm, pending.share, pending.assignedAt
 	}
-	if _, err := db.exec("INSERT OR IGNORE INTO holdout_sessions (session_uuid, arm, share, assigned_at) VALUES (?, ?, ?, ?)",
+	if _, err := db.Exec("INSERT OR IGNORE INTO holdout_sessions (session_uuid, arm, share, assigned_at) VALUES (?, ?, ?, ?)",
 		sid, decided, share, assigned); err != nil {
 		return "", false
 	}
-	if db.commit() != nil {
+	if db.Commit() != nil {
 		return "", false
 	}
 	arm, err = stored()
@@ -132,17 +135,17 @@ func ptHoldoutRead(snap, sid string) (ptHoldoutPick, bool) {
 	if err != nil {
 		return none, false
 	}
-	v, err := jsonLoads(string(data))
+	v, err := pyx.JsonLoads(string(data))
 	if err != nil {
 		return none, false
 	}
-	o, ok := v.(jsonObj)
+	o, ok := v.(pyx.JsonObj)
 	if !ok {
 		return none, false
 	}
-	av, _ := jsonObjGet(o, "arm")
-	sv, _ := jsonObjGet(o, "share")
-	tv, hasAt := jsonObjGet(o, "assigned_at")
+	av, _ := pyx.JsonObjGet(o, "arm")
+	sv, _ := pyx.JsonObjGet(o, "share")
+	tv, hasAt := pyx.JsonObjGet(o, "assigned_at")
 	arm, _ := av.(string)
 	share, err := strconv.ParseFloat(fmt.Sprint(sv), 64)
 	at, isStr := tv.(string)
@@ -170,20 +173,20 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 	if found, ok := ptHoldoutRead(snap, sid); ok {
 		return found, true
 	}
-	pick := ptHoldoutPick{arm, share, ptPyNowISO(time.Now())}
+	pick := ptHoldoutPick{arm, share, pyx.PtPyNowISO(time.Now())}
 	// The temp keeps the .candidate-<pid>-<hex>.tmp name ptHoldoutSweep knows.
 	tmpName := func() string {
 		return filepath.Join(root, ".candidate-"+strconv.Itoa(os.Getpid())+"-"+ptUUID4Hex()+".tmp")
 	}
-	body := jsonDumps(jsonObj{{"arm", arm}, {"share", share}, {"assigned_at", pick.assignedAt}}, true, false)
-	if writeFileAtomicVia(filepath.Join(root, sid+".json"), tmpName, []byte(body), 0o600, ptSyncStrict) != nil {
+	body := pyx.JsonDumps(pyx.JsonObj{{K: "arm", V: arm}, {K: "share", V: share}, {K: "assigned_at", V: pick.assignedAt}}, true, false)
+	if platform.WriteFileAtomicVia(filepath.Join(root, sid+".json"), tmpName, []byte(body), 0o600, platform.PtSyncStrict) != nil {
 		return ptHoldoutPick{}, false
 	}
 	return pick, true
 }
 
 // ptHoldoutSweep reclaims aged candidates already committed to the ledger.
-func ptHoldoutSweep(snap string, db *sqlDB) {
+func ptHoldoutSweep(snap string, db *platform.SqlDB) {
 	root := filepath.Join(snap, ".holdout-pending")
 	if st, err := os.Stat(root); err != nil || !st.IsDir() {
 		return
@@ -232,7 +235,7 @@ func ptHoldoutSweep(snap string, db *sqlDB) {
 				return
 			}
 			defer unlock()
-			row, err := db.queryRow("SELECT arm FROM holdout_sessions WHERE session_uuid=?", sid)
+			row, err := db.QueryRow("SELECT arm FROM holdout_sessions WHERE session_uuid=?", sid)
 			current, ok := ptHoldoutRead(snap, sid)
 			if err == nil && row != nil && ok && row[0] == any(current.arm) {
 				_ = os.Remove(path)
@@ -245,7 +248,7 @@ func ptHoldoutSweep(snap string, db *sqlDB) {
 // a control session logs, nil when compression would not have acted. ok=false
 // when this port cannot judge the output.
 func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*ptCompressionEvent, bool) {
-	if runeLen(stdout) < 100 || strings.Contains(stdout, "[Full result archived") || strings.Contains(stdout, "[bash_compress]") {
+	if pyx.RuneLen(stdout) < 100 || strings.Contains(stdout, "[Full result archived") || strings.Contains(stdout, "[bash_compress]") {
 		return nil, true
 	}
 	if unsafe, sure := ptUnsafeCompoundOutput(command); !sure {
@@ -268,7 +271,7 @@ func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*
 	var packed string
 	feature := "bash_compress_pipeline"
 	if !isRO {
-		if len(splitLines(cleaned)) < 25 {
+		if len(pyx.SplitLines(cleaned)) < 25 {
 			return nil, true
 		}
 		if !ptBuildClassify(command) {
@@ -305,7 +308,7 @@ func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*
 		return nil, false
 	}
 	tokens := ptTokensOf(stdout)
-	return &ptCompressionEvent{feature: feature, sessionID: sessionEnv, commandPattern: runeHead(red, 100), tier: "opportunity",
+	return &ptCompressionEvent{feature: feature, sessionID: sessionEnv, commandPattern: pyx.RuneHead(red, 100), tier: "opportunity",
 		detail: "holdout_control", originalTokens: tokens, compressedTokens: max(0, tokens-max(0, before-after)),
 		qualityPreserved: true}, true
 }

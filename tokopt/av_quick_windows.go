@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // No model names or scores here: they go stale with every release.
@@ -44,8 +46,8 @@ func avQuick(x *avCtx, args []string) int {
 	compact := resolveCompactWindow(x.c.env, nil)
 	messages := max(0, compact.tokens-overhead) / 5000
 	fill := float64(overhead) / float64(window)
-	quality, curve := ptEstimateQualityWithCurve(pyFl(fill))
-	band := ptDegradationBand(pyFl(fill))
+	quality, curve := ptEstimateQualityWithCurve(pyx.Fl(fill))
+	band := ptDegradationBand(pyx.Fl(fill))
 
 	var offenders []avOffender
 	skills := dbCoachDict(comps, "skills")
@@ -64,9 +66,9 @@ func avQuick(x *avCtx, args []string) int {
 	// Each CLAUDE.md on its own, in key order.
 	var keys []string
 	for _, kv := range comps {
-		if strings.HasPrefix(kv.k, "claude_md") {
-			if d, _ := kv.v.(jsonObj); ptQTruthy(ptQGet(d, "exists", nil)) {
-				keys = append(keys, kv.k)
+		if strings.HasPrefix(kv.K, "claude_md") {
+			if d, _ := kv.V.(pyx.JsonObj); pyx.PtQTruthy(pyx.PtQGet(d, "exists", nil)) {
+				keys = append(keys, kv.K)
 			}
 		}
 	}
@@ -75,7 +77,7 @@ func avQuick(x *avCtx, args []string) int {
 	for _, k := range keys {
 		d := dbCoachDict(comps, k)
 		path := k
-		if p, ok := ptQGet(d, "path", "").(string); ok && p != "" {
+		if p, ok := pyx.PtQGet(d, "path", "").(string); ok && p != "" {
 			path = p
 		}
 		f := avOffender{"claude_md", avInt(d, "lines"), avInt(d, "tokens"), strings.ReplaceAll(path, x.db.Home, "~")}
@@ -105,7 +107,7 @@ func avQuick(x *avCtx, args []string) int {
 		}
 		if big != nil {
 			perLine := float64(big.tokens) / float64(max(big.count, 1))
-			if saved := max(0, big.tokens-pyTruncInt(200*perLine)); saved > 0 {
+			if saved := max(0, big.tokens-pyx.TruncInt(200*perLine)); saved > 0 {
 				win = &avWin{
 					action:  "Slim " + big.detail + " from " + dbPlanItoa(big.count) + " lines to under 200 (per Anthropic guidance)",
 					savings: saved,
@@ -125,31 +127,31 @@ func avQuick(x *avCtx, args []string) int {
 	if containsStr(args, "--json") {
 		list := make([]any, len(top))
 		for i, o := range top {
-			list[i] = jsonObj{{"name", o.name}, {"count", o.count}, {"tokens", o.tokens}, {"detail", o.detail}}
+			list[i] = pyx.JsonObj{{K: "name", V: o.name}, {K: "count", V: o.count}, {K: "tokens", V: o.tokens}, {K: "detail", V: o.detail}}
 		}
 		var quickWin any
 		if win != nil {
-			quickWin = jsonObj{{"action", win.action}, {"savings", win.savings}, {"detail", win.detail}, {"extend", win.extend}}
+			quickWin = pyx.JsonObj{{K: "action", V: win.action}, {K: "savings", V: win.savings}, {K: "detail", V: win.detail}, {K: "extend", V: win.extend}}
 		}
-		result := jsonObj{
-			{"context_window", window},
-			{"context_source", source},
-			{"overhead_tokens", overhead},
-			{"overhead_pct", pyRoundN(pyFl(overheadPct), 1).value()},
-			{"usable_before_degradation", usable},
-			{"messages_before_compact", messages},
-			{"fill_pct", pyRoundN(pyFl(fill*100), 1).value()},
-			{"quality_estimate", quality},
-			{"quality_curve", curve},
-			{"quality_basis", "heuristic: " + curve + " MRCR curve at current startup fill; not a measured per-session score"},
-			{"grade", grade},
-			{"degradation_band", band},
-			{"top_offenders", list},
-			{"quick_win", quickWin},
-			{"transcript_checks", product.obj},
-			{"coaching", coaching},
-			{"subagent_cache", subagentBlock(x)},
-			{"usage_recommendations", mcRecsBlock(x.sc)},
+		result := pyx.JsonObj{
+			{K: "context_window", V: window},
+			{K: "context_source", V: source},
+			{K: "overhead_tokens", V: overhead},
+			{K: "overhead_pct", V: pyx.RoundN(pyx.Fl(overheadPct), 1).Value()},
+			{K: "usable_before_degradation", V: usable},
+			{K: "messages_before_compact", V: messages},
+			{K: "fill_pct", V: pyx.RoundN(pyx.Fl(fill*100), 1).Value()},
+			{K: "quality_estimate", V: quality},
+			{K: "quality_curve", V: curve},
+			{K: "quality_basis", V: "heuristic: " + curve + " MRCR curve at current startup fill; not a measured per-session score"},
+			{K: "grade", V: grade},
+			{K: "degradation_band", V: band},
+			{K: "top_offenders", V: list},
+			{K: "quick_win", V: quickWin},
+			{K: "transcript_checks", V: product.obj},
+			{K: "coaching", V: coaching},
+			{K: "subagent_cache", V: subagentBlock(x)},
+			{K: "usage_recommendations", V: mcRecsBlock(x.sc)},
 		}
 		x.c.Print(jsonDumpsIndent(result, true))
 		// Written last, so that a hand-off above leaves no snapshot behind.
@@ -224,12 +226,12 @@ func avFmtWindow(size int64) string {
 }
 
 // avUnusedSkillsWin is transcript_product.quick_win; every exception is None.
-func avUnusedSkillsWin(x *avCtx, skills jsonObj, product dbPlanProductCheck) *avWin {
-	trends, _ := dbCoachRecollectTrends(x.db).(jsonObj)
-	ts, _ := ptQGet(trends, "skills", nil).(jsonObj)
-	never, _ := ptQGet(ts, "never_used", nil).([]any)
+func avUnusedSkillsWin(x *avCtx, skills pyx.JsonObj, product dbPlanProductCheck) *avWin {
+	trends, _ := dbCoachRecollectTrends(x.db).(pyx.JsonObj)
+	ts, _ := pyx.PtQGet(trends, "skills", nil).(pyx.JsonObj)
+	never, _ := pyx.PtQGet(ts, "never_used", nil).([]any)
 	names := map[string]bool{}
-	list, _ := ptQGet(skills, "names", nil).([]any)
+	list, _ := pyx.PtQGet(skills, "names", nil).([]any)
 	for _, v := range list {
 		if s, ok := v.(string); ok {
 			names[s] = true
@@ -249,7 +251,7 @@ func avUnusedSkillsWin(x *avCtx, skills jsonObj, product dbPlanProductCheck) *av
 }
 
 // avAutoSnapshot is _auto_snapshot: kept for drift detection, never fails.
-func avAutoSnapshot(x *avCtx, comps, totals jsonObj, window int64) {
+func avAutoSnapshot(x *avCtx, comps, totals pyx.JsonObj, window int64) {
 	dir := filepath.Join(x.c.snap, "auto-snapshots")
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
@@ -260,30 +262,30 @@ func avAutoSnapshot(x *avCtx, comps, totals jsonObj, window int64) {
 		stamp += fmt.Sprintf(".%06d", us)
 	}
 	get := func(comp, key string, def any) any {
-		d, _ := ptQGet(comps, comp, nil).(jsonObj)
-		return ptQGet(d, key, def)
+		d, _ := pyx.PtQGet(comps, comp, nil).(pyx.JsonObj)
+		return pyx.PtQGet(d, key, def)
 	}
 	var claudeMD int64
 	for _, kv := range comps {
-		if d, _ := kv.v.(jsonObj); strings.HasPrefix(kv.k, "claude_md") && ptQTruthy(ptQGet(d, "exists", nil)) {
+		if d, _ := kv.V.(pyx.JsonObj); strings.HasPrefix(kv.K, "claude_md") && pyx.PtQTruthy(pyx.PtQGet(d, "exists", nil)) {
 			claudeMD += avInt(d, "tokens")
 		}
 	}
-	snap := jsonObj{
-		{"timestamp", stamp},
-		{"context_window", window},
-		{"total_overhead", ptQGet(totals, "estimated_total", nil)},
-		{"controllable_tokens", ptQGet(totals, "controllable_tokens", nil)},
-		{"fixed_tokens", ptQGet(totals, "fixed_tokens", nil)},
-		{"skill_count", get("skills", "count", int64(0))},
-		{"skill_tokens", get("skills", "tokens", int64(0))},
-		{"mcp_server_count", get("mcp_tools", "count", int64(0))},
-		{"mcp_tokens", get("mcp_tools", "tokens", int64(0))},
-		{"claude_md_tokens", claudeMD},
-		{"memory_md_tokens", get("memory_md", "tokens", int64(0))},
-		{"memory_md_lines", get("memory_md", "lines", int64(0))},
-		{"memory_md_scope", get("memory_md", "scope", "file")},
-		{"memory_md_truncated", ptQTruthy(get("memory_md", "truncated", nil))},
+	snap := pyx.JsonObj{
+		{K: "timestamp", V: stamp},
+		{K: "context_window", V: window},
+		{K: "total_overhead", V: pyx.PtQGet(totals, "estimated_total", nil)},
+		{K: "controllable_tokens", V: pyx.PtQGet(totals, "controllable_tokens", nil)},
+		{K: "fixed_tokens", V: pyx.PtQGet(totals, "fixed_tokens", nil)},
+		{K: "skill_count", V: get("skills", "count", int64(0))},
+		{K: "skill_tokens", V: get("skills", "tokens", int64(0))},
+		{K: "mcp_server_count", V: get("mcp_tools", "count", int64(0))},
+		{K: "mcp_tokens", V: get("mcp_tools", "tokens", int64(0))},
+		{K: "claude_md_tokens", V: claudeMD},
+		{K: "memory_md_tokens", V: get("memory_md", "tokens", int64(0))},
+		{K: "memory_md_lines", V: get("memory_md", "lines", int64(0))},
+		{K: "memory_md_scope", V: get("memory_md", "scope", "file")},
+		{K: "memory_md_truncated", V: pyx.PtQTruthy(get("memory_md", "truncated", nil))},
 	}
 	old := ssMiscGlob(dir, "snap_", ".json")
 	sort.Slice(old, func(i, j int) bool { return strings.ToLower(old[i]) < strings.ToLower(old[j]) })

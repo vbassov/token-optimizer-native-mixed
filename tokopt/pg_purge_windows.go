@@ -25,6 +25,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -65,9 +68,9 @@ func pgChildLines(p string) []string {
 
 // pgHomeDisplay is "~/" + str(p.relative_to(Path.home())), or str(p).
 func pgHomeDisplay(p string) string {
-	home, _ := userHome()
+	home, _ := platform.UserHome()
 	if home == "" || !filepath.IsAbs(home) {
-		ptQFail("Path.home() this port cannot resolve")
+		pyx.PtQFail("Path.home() this port cannot resolve")
 	}
 	h, q := filepath.Clean(home), filepath.Clean(p)
 	prefix := strings.TrimSuffix(h, `\`) + `\` // a drive root already ends with it
@@ -81,17 +84,17 @@ func pgHomeDisplay(p string) string {
 }
 
 // pgPurgeDiscover is the plan, ok=false where this port cannot judge a part
-// of it (the reason in avWhy).
+// of it (the reason in pyx.AvWhy).
 func pgPurgeDiscover(c *ssCtx, force bool) (*pgPurgePlan, bool) {
-	plan, err := skipValue(func() *pgPurgePlan { return pgPurgeFind(c, force) })
+	plan, err := platform.SkipValue(func() *pgPurgePlan { return pgPurgeFind(c, force) })
 	return plan, err == nil
 }
 
 func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
 	plan := &pgPurgePlan{}
-	home, found := claudeHome()
+	home, found := platform.ClaudeHome()
 	if !found {
-		ptQFail("claude home")
+		pyx.PtQFail("claude home")
 	}
 	add := func(path, label string, details []string, owner string) {
 		plan.cands = append(plan.cands, pgPurgeCand{path, label, details, owner, pgInside(path, owner)})
@@ -104,9 +107,9 @@ func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
 		add(dir, "~/.claude/_backups/token-optimizer/", nil, home)
 	}
 	// Plugin data (trends.db, session-store/, tool-archive/, dashboard, logs, daemon).
-	ident, found := ptPluginDataDir()
+	ident, found := platform.PtPluginDataDir()
 	if !found {
-		ptQFail("plugin data dir")
+		pyx.PtQFail("plugin data dir")
 	}
 	if ident != "" {
 		if dir := filepath.Join(ident, "data"); pgExistsNotLink(dir) {
@@ -117,9 +120,9 @@ func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
 	// Daemon guard: DAEMON_LOG_DIR/daemon.pid naming a live process.
 	if pidFile := filepath.Join(c.snap, "logs", "daemon.pid"); ptQExists(pidFile) {
 		if data, err := os.ReadFile(pidFile); err == nil && utf8.Valid(data) {
-			v, valid, sure := pyIntStr(ssPyText(data))
+			v, valid, sure := pyx.IntStr(ssPyText(data))
 			if !sure {
-				ptQFail("daemon.pid this port cannot parse")
+				pyx.PtQFail("daemon.pid this port cannot parse")
 			}
 			if valid && v > 0 && ssDmn2WinPidRunning(v) {
 				plan.running = v
@@ -129,15 +132,15 @@ func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
 	plan.killCLI = ssDmnMeasureCLI(c) + " kill-stale"
 	if plan.running != 0 && force {
 		if plan.running > 0xFFFFFFFF {
-			ptQFail("daemon PID beyond a DWORD") // os.kill raises OverflowError
+			pyx.PtQFail("daemon PID beyond a DWORD") // os.kill raises OverflowError
 		}
 		name := ""
-		if list, err := snapshot(); err == nil {
+		if list, err := platform.Snapshot(); err == nil {
 			name = mcProcessNames(list)[uint32(plan.running)].name
 		}
 		// tokopt (formerly LegacyBinName) is the native daemon; Python only knew its own two names.
 		plan.ours = strings.Contains(name, "python") || strings.Contains(name, "measure") || strings.Contains(name, "tokopt") ||
-			strings.Contains(name, LegacyBinName)
+			strings.Contains(name, platform.LegacyBinName)
 	}
 	return plan
 }
@@ -166,7 +169,7 @@ func pgReadConfirm(w io.Writer) (string, bool) {
 			got <- res{"", false}
 			return
 		}
-		got <- res{stripSpace(strings.ToValidUTF8(s, "�")), true}
+		got <- res{pyx.StripSpace(strings.ToValidUTF8(s, "�")), true}
 	}()
 	intr := make(chan os.Signal, 1)
 	signal.Notify(intr, os.Interrupt)
@@ -192,7 +195,7 @@ func runPurge(args []string) int {
 	}
 	w := ptTextStdout(os.Stdout)
 	say := func(s string) { _, _ = io.WriteString(w, s+"\n") }
-	pid := itoa64(plan.running)
+	pid := pyx.Itoa64(plan.running)
 
 	if plan.running != 0 && !force {
 		say("WARNING: Dashboard daemon is running (PID " + pid + "). Stop it first with:")
@@ -231,7 +234,7 @@ func runPurge(args []string) int {
 		if n == 1 {
 			word = "y"
 		}
-		say("Deleting " + itoa64(int64(n)) + " director" + word + " (" + pgFmtSize(total) + " total):\n")
+		say("Deleting " + pyx.Itoa64(int64(n)) + " director" + word + " (" + pgFmtSize(total) + " total):\n")
 	} else {
 		word := "directories"
 		if n == 1 {
@@ -245,7 +248,7 @@ func runPurge(args []string) int {
 			say(d)
 		}
 		if len(cd.details) > 8 {
-			say("    ... and " + itoa64(int64(len(cd.details)-8)) + " more items")
+			say("    ... and " + pyx.Itoa64(int64(len(cd.details)-8)) + " more items")
 		}
 		if !cd.inside {
 			say("    NOTE: cannot confirm this path is inside " + cd.owner + " (link or junction on the way); it will NOT be deleted.")
@@ -305,9 +308,9 @@ func runPurge(args []string) int {
 		word = "y"
 	}
 	if errs == 0 {
-		say("Purge complete. " + itoa64(int64(deleted)) + " director" + word + " removed (" + pgFmtSize(total) + ").")
+		say("Purge complete. " + pyx.Itoa64(int64(deleted)) + " director" + word + " removed (" + pgFmtSize(total) + ").")
 	} else {
-		say("Purge finished with " + itoa64(int64(errs)) + " error(s). " + itoa64(int64(deleted)) + " director" + word + " removed.")
+		say("Purge finished with " + pyx.Itoa64(int64(errs)) + " error(s). " + pyx.Itoa64(int64(deleted)) + " director" + word + " removed.")
 	}
 	return 0
 }

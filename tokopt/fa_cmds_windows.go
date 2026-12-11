@@ -15,22 +15,25 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // faDBFail rolls back what is not committed and hands off.
-func faDBFail(db *sqlDB, err error) {
+func faDBFail(db *platform.SqlDB, err error) {
 	if db != nil {
-		_ = db.rollback()
-		db.close()
+		_ = db.Rollback()
+		db.Close()
 	}
-	ptQFail("fleet.db write failed before commit: " + err.Error())
+	pyx.PtQFail("fleet.db write failed before commit: " + err.Error())
 }
 
 // faAfterCommitFail is the result of a database error once rows are committed.
-func faAfterCommitFail(db *sqlDB, err error) *faResult {
+func faAfterCommitFail(db *platform.SqlDB, err error) *faResult {
 	if db != nil {
-		_ = db.rollback()
-		db.close()
+		_ = db.Rollback()
+		db.Close()
 	}
 	return &faResult{stderr: "  fleet.db error: " + err.Error() + "\n", code: 1}
 }
@@ -40,12 +43,12 @@ func faAfterCommitFail(db *sqlDB, err error) *faResult {
 func (e *faEnv) cmdDetect(args []string) *faResult {
 	found, conf, detail := e.detectClaude()
 	if containsStr(args, "--json") {
-		v := []any{jsonObj{
-			{"system", "claude"},
-			{"display_name", "Claude Code"},
-			{"found", found},
-			{"confidence", conf},
-			{"detail", detail},
+		v := []any{pyx.JsonObj{
+			{K: "system", V: "claude"},
+			{K: "display_name", V: "Claude Code"},
+			{K: "found", V: found},
+			{K: "confidence", V: conf},
+			{K: "detail", V: detail},
 		}}
 		return &faResult{stdout: jsonDumpsIndent(v, true) + "\n"}
 	}
@@ -86,7 +89,7 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 	if found, conf, _ := e.detectClaude(); found && conf >= 0.3 {
 		t0 := time.Now()
 		runs = e.scanClaude(since, ro.collected())
-		elapsedMS = pyTruncInt(float64(time.Since(t0).Seconds() * 1000))
+		elapsedMS = pyx.TruncInt(float64(time.Since(t0).Seconds() * 1000))
 		scanned = true
 	}
 	ro.close()
@@ -111,14 +114,14 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 				newCount++
 			}
 		}
-		if err := db.commit(); err != nil {
+		if err := db.Commit(); err != nil {
 			faDBFail(db, err)
 		}
 	}
 	if err := faUpdateDaily(db); err != nil {
 		return faAfterCommitFail(db, err)
 	}
-	db.close()
+	db.Close()
 
 	var errs []string
 	pricingPath := e.dbDir + `\pricing.json`
@@ -131,19 +134,19 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 	if asJSON {
 		systems := []any{}
 		if scanned {
-			systems = append(systems, jsonObj{
-				{"system", "claude"},
-				{"scanned", int64(len(runs))},
-				{"new", newCount},
-				{"errors", int64(0)},
-				{"elapsed_ms", elapsedMS},
+			systems = append(systems, pyx.JsonObj{
+				{K: "system", V: "claude"},
+				{K: "scanned", V: int64(len(runs))},
+				{K: "new", V: newCount},
+				{K: "errors", V: int64(0)},
+				{K: "elapsed_ms", V: elapsedMS},
 			})
 		}
-		return &faResult{stdout: jsonDumpsIndent(jsonObj{
-			{"total_new", newCount},
-			{"systems", systems},
-			{"errors", mtStrList(errs)},
-			{"unpriced_models", unpriced},
+		return &faResult{stdout: jsonDumpsIndent(pyx.JsonObj{
+			{K: "total_new", V: newCount},
+			{K: "systems", V: systems},
+			{K: "errors", V: mtStrList(errs)},
+			{K: "unpriced_models", V: unpriced},
 		}, true) + "\n"}
 	}
 	if quiet {
@@ -177,17 +180,17 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 // 3.11+ also reads) and invalid dates hand off.
 func faParseDBDate(s string) int64 {
 	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
-		ptQFail("fleet_runs.date that is not YYYY-MM-DD")
+		pyx.PtQFail("fleet_runs.date that is not YYYY-MM-DD")
 	}
 	y, ok1 := colCtdDigits(s, 0, 4)
 	m, ok2 := colCtdDigits(s, 5, 2)
 	d, ok3 := colCtdDigits(s, 8, 2)
 	if !ok1 || !ok2 || !ok3 || y < 1000 || m < 1 || m > 12 || d < 1 {
-		ptQFail("fleet_runs.date that fromisoformat rejects or strftime pads differently")
+		pyx.PtQFail("fleet_runs.date that fromisoformat rejects or strftime pads differently")
 	}
 	t := time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC)
 	if t.Day() != d {
-		ptQFail("fleet_runs.date that is not a calendar date")
+		pyx.PtQFail("fleet_runs.date that is not a calendar date")
 	}
 	return t.UnixMicro()
 }
@@ -199,7 +202,7 @@ func faColText(v any, def, what string) string {
 	}
 	s, ok := v.(string)
 	if !ok {
-		ptQFail(what + " that is not text")
+		pyx.PtQFail(what + " that is not text")
 	}
 	s, _ = faColStr(s)
 	if s == "" {
@@ -227,11 +230,11 @@ func (e *faEnv) faAuditRuns(days int64, system string, hasSystem bool) ([]string
 	for _, row := range rows {
 		sys, ok := faColStr(row[0])
 		if !ok {
-			ptQFail("fleet_runs.system that is NULL")
+			pyx.PtQFail("fleet_runs.system that is NULL")
 		}
 		date, ok := faColStr(row[1])
 		if !ok || date == "" {
-			ptQFail("fleet_runs.date that is empty")
+			pyx.PtQFail("fleet_runs.date that is empty")
 		}
 		model := ""
 		if row[7] != nil {
@@ -272,7 +275,7 @@ func (e *faEnv) cmdAudit(args []string) *faResult {
 		return r
 	}
 	if !ssStructExists(e.dbPath) {
-		return &faResult{stdout: mcCmdText(ptPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
+		return &faResult{stdout: mcCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	order, by := e.faAuditRuns(days, system, hasSystem)
 	var all []*faRun
@@ -309,7 +312,7 @@ func (e *faEnv) cmdAudit(args []string) *faResult {
 	if err != nil {
 		faDBFail(nil, err)
 	}
-	if _, err := db.exec("DELETE FROM fleet_waste"); err != nil {
+	if _, err := db.Exec("DELETE FROM fleet_waste"); err != nil {
 		faDBFail(db, err)
 	}
 	for _, f := range findings {
@@ -317,16 +320,16 @@ func (e *faEnv) cmdAudit(args []string) *faResult {
 			faDBFail(db, err)
 		}
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		faDBFail(db, err)
 	}
-	db.close()
+	db.Close()
 	return &faResult{stdout: stdout}
 }
 
 // faAuditText is cmd_audit's text report (it sorts the findings in place,
 // as Python does, after the --json branch would have printed them unsorted).
-func (e *faEnv) faAuditText(findings []*faFinding, unpriced jsonObj) string {
+func (e *faEnv) faAuditText(findings []*faFinding, unpriced pyx.JsonObj) string {
 	var l faLines
 	l.p("\n  Fleet Audit: Waste Pattern Analysis")
 	l.p("  " + strings.Repeat("=", 50))
@@ -346,18 +349,18 @@ func (e *faEnv) faAuditText(findings []*faFinding, unpriced jsonObj) string {
 		if ri != rj {
 			return ri < rj
 		}
-		return -sorted[i].usd.float() < -sorted[j].usd.float()
+		return -sorted[i].usd.Float() < -sorted[j].usd.Float()
 	})
-	usds := make([]pyNum, len(sorted))
+	usds := make([]pyx.Num, len(sorted))
 	for i, f := range sorted {
 		usds[i] = f.usd
 	}
-	total := pySumN(usds...)
+	total := pyx.SumN(usds...)
 	for i, f := range sorted {
 		l.p("\n  " + faItoa(i+1) + ". [" + mcPadRight(strings.ToUpper(f.severity), 8) + "] " + f.description)
 		l.p("     System: " + f.system + " | Tier " + mtItoa(f.tier) + " | Confidence: " + faPct0(f.confidence))
-		if f.usd.float() > 0 {
-			l.p("     Est. waste: $" + faF(f.usd.float(), 2) + "/month")
+		if f.usd.Float() > 0 {
+			l.p("     Est. waste: $" + faF(f.usd.Float(), 2) + "/month")
 		}
 		if f.tokens > 0 {
 			l.p("     Tokens: " + mtComma(f.tokens) + "/month")
@@ -369,9 +372,9 @@ func (e *faEnv) faAuditText(findings []*faFinding, unpriced jsonObj) string {
 			}
 		}
 	}
-	if total.float() > 0 {
+	if total.Float() > 0 {
 		l.p("\n  " + strings.Repeat("=", 50))
-		l.p("  Total estimated waste: $" + faF(total.float(), 2) + "/month")
+		l.p("  Total estimated waste: $" + faF(total.Float(), 2) + "/month")
 	}
 	l.p("")
 	return l.String()
@@ -386,7 +389,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 		return r
 	}
 	if !ssStructExists(e.dbPath) {
-		return &faResult{stdout: mcCmdText(ptPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
+		return &faResult{stdout: mcCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	cutoff := faYMD(faSince(time.Now(), days))
 	where := "WHERE date >= ?"
@@ -421,40 +424,40 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 	var stdout string
 	if asJSON {
 		systems, findings := []any{}, []any{}
-		totalCost, totalWaste := pyI(0), pyI(0)
+		totalCost, totalWaste := pyx.I(0), pyx.I(0)
 		for _, row := range stats {
 			cost := faOr0(row[4])
-			systems = append(systems, jsonObj{
-				{"system", faColAny(row[0])},
-				{"runs", faColAny(row[1])},
-				{"total_input", faOr0(row[2]).value()},
-				{"total_output", faOr0(row[3]).value()},
-				{"total_cost", cost.value()},
-				{"empty_runs", faOr0(row[5]).value()},
-				{"abandoned_runs", faOr0(row[6]).value()},
-				{"avg_duration_s", faOr0(row[7]).value()},
-				{"active_days", faOr0(row[8]).value()},
+			systems = append(systems, pyx.JsonObj{
+				{K: "system", V: faColAny(row[0])},
+				{K: "runs", V: faColAny(row[1])},
+				{K: "total_input", V: faOr0(row[2]).Value()},
+				{K: "total_output", V: faOr0(row[3]).Value()},
+				{K: "total_cost", V: cost.Value()},
+				{K: "empty_runs", V: faOr0(row[5]).Value()},
+				{K: "abandoned_runs", V: faOr0(row[6]).Value()},
+				{K: "avg_duration_s", V: faOr0(row[7]).Value()},
+				{K: "active_days", V: faOr0(row[8]).Value()},
 			})
-			totalCost = pyAddN(totalCost, cost)
+			totalCost = pyx.AddN(totalCost, cost)
 		}
 		for _, wr := range waste {
 			usd := faOr0(wr[4])
-			findings = append(findings, jsonObj{
-				{"system", faColAny(wr[0])},
-				{"type", faColAny(wr[1])},
-				{"severity", faColAny(wr[2])},
-				{"description", faColAny(wr[3])},
-				{"monthly_waste_usd", usd.value()},
-				{"recommendation", faColAny(wr[5])},
+			findings = append(findings, pyx.JsonObj{
+				{K: "system", V: faColAny(wr[0])},
+				{K: "type", V: faColAny(wr[1])},
+				{K: "severity", V: faColAny(wr[2])},
+				{K: "description", V: faColAny(wr[3])},
+				{K: "monthly_waste_usd", V: usd.Value()},
+				{K: "recommendation", V: faColAny(wr[5])},
 			})
-			totalWaste = pyAddN(totalWaste, usd)
+			totalWaste = pyx.AddN(totalWaste, usd)
 		}
-		stdout = jsonDumpsIndent(jsonObj{
-			{"period_days", days},
-			{"systems", systems},
-			{"waste_findings", findings},
-			{"total_cost", totalCost.value()},
-			{"total_waste", totalWaste.value()},
+		stdout = jsonDumpsIndent(pyx.JsonObj{
+			{K: "period_days", V: days},
+			{K: "systems", V: systems},
+			{K: "waste_findings", V: findings},
+			{K: "total_cost", V: totalCost.Value()},
+			{K: "total_waste", V: totalWaste.Value()},
 		}, true) + "\n"
 	} else {
 		stdout = faReportText(days, stats, waste)
@@ -471,44 +474,44 @@ func faReportText(days int64, stats, waste [][]any) string {
 	l.p("\n  Fleet Report")
 	l.p("  " + strings.Repeat("=", 60))
 	l.p("  Period: last " + mtItoa(days) + " days")
-	totalCost := pyFl(0.0)
+	totalCost := pyx.Fl(0.0)
 	totalRuns := int64(0)
 	for _, row := range stats {
-		system := ptQStr(faColAny(row[0]))
+		system := pyx.PtQStr(faColAny(row[0]))
 		runs := faColInt(row[1])
 		cost := faOr0(row[4])
 		empty, abandoned := faOr0(row[5]), faOr0(row[6])
 		avgDur := faOr0(row[7])
-		totalCost = pyAddN(totalCost, cost)
+		totalCost = pyx.AddN(totalCost, cost)
 		totalRuns += runs
 		name := system
 		if system == "claude" {
 			name = "Claude Code"
 		}
 		l.p("\n  " + name)
-		l.p("    Runs: " + mtItoa(runs) + " (" + faOr0(row[8]).str() + " active days)")
+		l.p("    Runs: " + mtItoa(runs) + " (" + faOr0(row[8]).Str() + " active days)")
 		l.p("    Tokens: " + faComma(faOr0(row[2])) + " input / " + faComma(faOr0(row[3])) + " output")
-		l.p("    Cost: $" + faF(cost.float(), 2))
-		if empty.truthy() {
-			pct := pyMulN(pyDivN(empty, pyI(runs)), pyI(100)).float()
-			l.p("    Empty runs: " + empty.str() + " (" + faF(pct, 0) + "%)")
+		l.p("    Cost: $" + faF(cost.Float(), 2))
+		if empty.Truthy() {
+			pct := pyx.MulN(pyx.DivN(empty, pyx.I(runs)), pyx.I(100)).Float()
+			l.p("    Empty runs: " + empty.Str() + " (" + faF(pct, 0) + "%)")
 		}
-		if abandoned.truthy() {
-			l.p("    Abandoned: " + abandoned.str())
+		if abandoned.Truthy() {
+			l.p("    Abandoned: " + abandoned.Str())
 		}
-		if avgDur.truthy() {
-			l.p("    Avg duration: " + faF(pyDivN(avgDur, pyI(60)).float(), 1) + " min")
+		if avgDur.Truthy() {
+			l.p("    Avg duration: " + faF(pyx.DivN(avgDur, pyx.I(60)).Float(), 1) + " min")
 		}
 	}
 	l.p("\n  " + strings.Repeat("=", 60))
-	l.p("  Total: " + mtItoa(totalRuns) + " runs, $" + faF(totalCost.float(), 2))
+	l.p("  Total: " + mtItoa(totalRuns) + " runs, $" + faF(totalCost.Float(), 2))
 	if len(waste) > 0 {
-		usds := make([]pyNum, len(waste))
+		usds := make([]pyx.Num, len(waste))
 		for i, wr := range waste {
 			usds[i] = faOr0(wr[4])
 		}
-		l.p("\n  Waste detected: $" + faF(pySumN(usds...).float(), 2) + "/month potential savings")
-		l.p(mcCmdText(ptPluginRoot, "  Run 'fleet.py audit' for detailed recommendations."))
+		l.p("\n  Waste detected: $" + faF(pyx.SumN(usds...).Float(), 2) + "/month potential savings")
+		l.p(mcCmdText(platform.PtPluginRoot, "  Run 'fleet.py audit' for detailed recommendations."))
 	}
 	l.p("")
 	return l.String()

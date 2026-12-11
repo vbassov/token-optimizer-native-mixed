@@ -1,17 +1,6 @@
-package main
-
-// pt_json.go: the hook payload as Python's json.loads sees it, and
-// json.dumps output byte for byte.
-//
-// Values are decoded with encoding/json (UseNumber) into nil, bool, string,
-// json.Number, []any and map[string]any. A payload this port could read
-// differently from json.loads is refused (ptParsePayload ok=false) and the
-// call goes to Python: lone surrogate escapes (Go turns them into U+FFFD,
-// Python keeps them), nesting deep enough for Python's RecursionError, and
-// whatever parseHookPayload already refuses.
+package pyx
 
 import (
-	"bytes"
 	"encoding/json"
 	"math"
 	"math/big"
@@ -21,33 +10,11 @@ import (
 	"unicode/utf8"
 )
 
-const ptMaxDepth = 400 // json.loads recursion limit is ~1000 frames; stay well below
+const PtMaxDepth = 400 // json.loads recursion limit is ~1000 frames; stay well below
 
-// ptParsePayload decodes a hook payload read to EOF (hook_io semantics:
-// empty -> {}, non-object -> {} with a stderr line, which this port leaves to
-// Python).
-func ptParsePayload(data []byte) (map[string]any, bool) {
-	if len(bytes.TrimSpace(data)) == 0 {
-		return map[string]any{}, len(data) == 0
-	}
-	if _, ok := parseHookPayload(data); !ok {
-		return nil, false
-	}
-	if !ptSurrogatesPaired(data) || ptDepth(data) > ptMaxDepth {
-		return nil, false
-	}
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var m map[string]any
-	if err := dec.Decode(&m); err != nil || m == nil {
-		return nil, false
-	}
-	return m, true
-}
-
-// ptSurrogatesPaired: every \uD800-\uDBFF escape is followed by a
+// PtSurrogatesPaired: every \uD800-\uDBFF escape is followed by a
 // \uDC00-\uDFFF escape and every low one follows a high one.
-func ptSurrogatesPaired(b []byte) bool {
+func PtSurrogatesPaired(b []byte) bool {
 	hex4 := func(i int) (int, bool) {
 		if i+6 > len(b) || b[i] != '\\' || b[i+1] != 'u' {
 			return 0, false
@@ -92,7 +59,7 @@ func ptSurrogatesPaired(b []byte) bool {
 	return true
 }
 
-func ptDepth(b []byte) int {
+func PtDepth(b []byte) int {
 	depth, maxD, inStr := 0, 0, false
 	for i := 0; i < len(b); i++ {
 		c := b[i]
@@ -117,11 +84,11 @@ func ptDepth(b []byte) int {
 	return maxD
 }
 
-// runeLen is len() of a Python str.
-func runeLen(s string) int { return utf8.RuneCountInString(s) }
+// RuneLen is len() of a Python str.
+func RuneLen(s string) int { return utf8.RuneCountInString(s) }
 
-// runeHead is s[:n] in code points.
-func runeHead(s string, n int) string {
+// RuneHead is s[:n] in code points.
+func RuneHead(s string, n int) string {
 	if n <= 0 {
 		return ""
 	}
@@ -135,17 +102,17 @@ func runeHead(s string, n int) string {
 	return s
 }
 
-// runeTail is s[-n:] in code points (n > 0).
-func runeTail(s string, n int) string {
-	c := runeLen(s)
+// RuneTail is s[-n:] in code points (n > 0).
+func RuneTail(s string, n int) string {
+	c := RuneLen(s)
 	if n >= c {
 		return s
 	}
-	return runeSliceFrom(s, c-n)
+	return RuneSliceFrom(s, c-n)
 }
 
-// runeSliceFrom is s[n:].
-func runeSliceFrom(s string, n int) string {
+// RuneSliceFrom is s[n:].
+func RuneSliceFrom(s string, n int) string {
 	if n <= 0 {
 		return s
 	}
@@ -159,13 +126,13 @@ func runeSliceFrom(s string, n int) string {
 	return ""
 }
 
-// pyNumberIsInt: a JSON number json.loads turns into an int.
-func pyNumberIsInt(n json.Number) bool {
+// NumberIsInt: a JSON number json.loads turns into an int.
+func NumberIsInt(n json.Number) bool {
 	return !strings.ContainsAny(string(n), ".eE")
 }
 
-// pyIntRepr is str() of the int json.loads makes from n.
-func pyIntRepr(n json.Number) string {
+// IntRepr is str() of the int json.loads makes from n.
+func IntRepr(n json.Number) string {
 	var z big.Int
 	if _, ok := z.SetString(string(n), 10); !ok {
 		return string(n)
@@ -173,8 +140,8 @@ func pyIntRepr(n json.Number) string {
 	return z.String()
 }
 
-// pyFloatOf is float(literal) as json.loads computes it.
-func pyFloatOf(n json.Number) float64 {
+// FloatOf is float(literal) as json.loads computes it.
+func FloatOf(n json.Number) float64 {
 	f, err := strconv.ParseFloat(string(n), 64)
 	if err != nil {
 		if ne, ok := err.(*strconv.NumError); ok && ne.Err == strconv.ErrRange {
@@ -184,9 +151,9 @@ func pyFloatOf(n json.Number) float64 {
 	return f
 }
 
-// pyStrScalar is str(v) for None/bool/int/float/str; ok=false for
+// StrScalar is str(v) for None/bool/int/float/str; ok=false for
 // containers (their repr is not reproduced here).
-func pyStrScalar(v any) (string, bool) {
+func StrScalar(v any) (string, bool) {
 	switch x := v.(type) {
 	case nil:
 		return "None", true
@@ -198,16 +165,16 @@ func pyStrScalar(v any) (string, bool) {
 	case string:
 		return x, true
 	case json.Number:
-		if pyNumberIsInt(x) {
-			return pyIntRepr(x), true
+		if NumberIsInt(x) {
+			return IntRepr(x), true
 		}
-		return pyFloatStr(pyFloatOf(x)), true
+		return FloatStr(FloatOf(x)), true
 	}
 	return "", false
 }
 
-// pyFloatStr is str(float) / repr(float).
-func pyFloatStr(f float64) string {
+// FloatStr is str(float) / repr(float).
+func FloatStr(f float64) string {
 	switch {
 	case math.IsInf(f, 1):
 		return "inf"
@@ -216,41 +183,39 @@ func pyFloatStr(f float64) string {
 	case f != f:
 		return "nan"
 	}
-	return pyRepr(f)
+	return Repr(f)
 }
 
-// pyStrOrEmpty is str(d.get(key) or ""): exact=false for a truthy container.
-func pyStrOrEmpty(d map[string]any, key string) (string, bool) {
+// StrOrEmpty is str(d.get(key) or ""): exact=false for a truthy container.
+func StrOrEmpty(d map[string]any, key string) (string, bool) {
 	v := d[key]
-	if !pyTruthy(v) {
+	if !PyTruthy(v) {
 		return "", true
 	}
-	return pyStrScalar(v)
+	return StrScalar(v)
 }
 
-// ---- json.dumps --------------------------------------------------------------
-
-// jsonDumps is json.dumps(v, ensure_ascii=ensureASCII, sort_keys=sortKeys)
+// JsonDumps is json.dumps(v, ensure_ascii=ensureASCII, sort_keys=sortKeys)
 // with the default separators. Map keys come out sorted when sortKeys, else
-// in Go's map order (callers that need insertion order use jsonObj).
-func jsonDumps(v any, ensureASCII, sortKeys bool) string {
+// in Go's map order (callers that need insertion order use JsonObj).
+func JsonDumps(v any, ensureASCII, sortKeys bool) string {
 	var b strings.Builder
-	jsonDumpTo(&b, v, ensureASCII, sortKeys)
+	JsonDumpTo(&b, v, ensureASCII, sortKeys)
 	return b.String()
 }
 
-// jsonObj is a dict with insertion order, for records the port builds itself.
-type jsonObj []jsonKV
+// JsonObj is a dict with insertion order, for records the port builds itself.
+type JsonObj []JsonKV
 
-type jsonKV struct {
-	k string
-	v any
+type JsonKV struct {
+	K string `json:"-"`
+	V any    `json:"-"`
 }
 
-// jsonRaw is a pre-encoded JSON fragment.
-type jsonRaw string
+// JsonRaw is a pre-encoded JSON fragment.
+type JsonRaw string
 
-func jsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
+func JsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 	switch x := v.(type) {
 	case nil:
 		b.WriteString("null")
@@ -261,8 +226,8 @@ func jsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			b.WriteString("false")
 		}
 	case string:
-		jsonDumpStr(b, x, ea)
-	case jsonRaw:
+		JsonDumpStr(b, x, ea)
+	case JsonRaw:
 		b.WriteString(string(x))
 	case int:
 		b.WriteString(strconv.Itoa(x))
@@ -271,10 +236,10 @@ func jsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 	case float64:
 		jsonDumpFloat(b, x)
 	case json.Number:
-		if pyNumberIsInt(x) {
-			b.WriteString(pyIntRepr(x))
+		if NumberIsInt(x) {
+			b.WriteString(IntRepr(x))
 		} else {
-			jsonDumpFloat(b, pyFloatOf(x))
+			jsonDumpFloat(b, FloatOf(x))
 		}
 	case []any:
 		b.WriteByte('[')
@@ -282,7 +247,7 @@ func jsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			jsonDumpTo(b, e, ea, sk)
+			JsonDumpTo(b, e, ea, sk)
 		}
 		b.WriteByte(']')
 	case []string:
@@ -291,7 +256,7 @@ func jsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			jsonDumpStr(b, e, ea)
+			JsonDumpStr(b, e, ea)
 		}
 		b.WriteByte(']')
 	case map[string]any:
@@ -307,25 +272,25 @@ func jsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			jsonDumpStr(b, k, ea)
+			JsonDumpStr(b, k, ea)
 			b.WriteString(": ")
-			jsonDumpTo(b, x[k], ea, sk)
+			JsonDumpTo(b, x[k], ea, sk)
 		}
 		b.WriteByte('}')
-	case jsonObj:
+	case JsonObj:
 		kvs := x
 		if sk {
-			kvs = append(jsonObj(nil), x...)
-			sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].k < kvs[j].k })
+			kvs = append(JsonObj(nil), x...)
+			sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].K < kvs[j].K })
 		}
 		b.WriteByte('{')
 		for i, kv := range kvs {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			jsonDumpStr(b, kv.k, ea)
+			JsonDumpStr(b, kv.K, ea)
 			b.WriteString(": ")
-			jsonDumpTo(b, kv.v, ea, sk)
+			JsonDumpTo(b, kv.V, ea, sk)
 		}
 		b.WriteByte('}')
 	default:
@@ -342,14 +307,14 @@ func jsonDumpFloat(b *strings.Builder, f float64) {
 	case f != f:
 		b.WriteString("NaN")
 	default:
-		b.WriteString(pyRepr(f))
+		b.WriteString(Repr(f))
 	}
 }
 
-const hexDigits = "0123456789abcdef"
+const HexDigits = "0123456789abcdef"
 
-// jsonDumpStr is json's string encoder (py_encode_basestring[_ascii]).
-func jsonDumpStr(b *strings.Builder, s string, ea bool) {
+// JsonDumpStr is json's string encoder (py_encode_basestring[_ascii]).
+func JsonDumpStr(b *strings.Builder, s string, ea bool) {
 	b.WriteByte('"')
 	for _, r := range s {
 		switch r {
@@ -371,8 +336,8 @@ func jsonDumpStr(b *strings.Builder, s string, ea bool) {
 			switch {
 			case r < 0x20:
 				b.WriteString(`\u00`)
-				b.WriteByte(hexDigits[r>>4])
-				b.WriteByte(hexDigits[r&0xF])
+				b.WriteByte(HexDigits[r>>4])
+				b.WriteByte(HexDigits[r&0xF])
 			case ea && r > 0x7E && r != 0x7F || ea && r == 0x7F:
 				if r >= 0x10000 {
 					r -= 0x10000
@@ -392,8 +357,8 @@ func jsonDumpStr(b *strings.Builder, s string, ea bool) {
 
 func jsonEscapeU4(b *strings.Builder, r rune) {
 	b.WriteString(`\u`)
-	b.WriteByte(hexDigits[(r>>12)&0xF])
-	b.WriteByte(hexDigits[(r>>8)&0xF])
-	b.WriteByte(hexDigits[(r>>4)&0xF])
-	b.WriteByte(hexDigits[r&0xF])
+	b.WriteByte(HexDigits[(r>>12)&0xF])
+	b.WriteByte(HexDigits[(r>>8)&0xF])
+	b.WriteByte(HexDigits[(r>>4)&0xF])
+	b.WriteByte(HexDigits[r&0xF])
 }

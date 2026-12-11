@@ -21,6 +21,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // pcNativeLabel is what TOKOPT_HOOK_TRACE records for an answer given natively.
@@ -90,7 +92,7 @@ func runCompact(plan hookPlan, args []string) int {
 	if in == nil {
 		return rgSkip("compact", kind+":no_stdin", now)
 	}
-	ptWhy = ""
+	platform.PtWhy = ""
 	if !in.eof {
 		return rgSkip("compact", kind+":stdin", now)
 	}
@@ -98,20 +100,20 @@ func runCompact(plan hookPlan, args []string) int {
 		hookTrace(pcNativeLabel)
 		return 0
 	}
-	return rgSkip("compact", kind+":"+ptHandOffReason("plan"), now)
+	return rgSkip("compact", kind+":"+platform.PtHandOffReason("plan"), now)
 }
 
 // pcNativeTo answers one payload (true) or skips it (false, nothing written).
 func pcNativeTo(kind string, data []byte, now time.Time, stdout, stderr io.Writer) bool {
-	in, ok := ptParsePayload(data)
+	in, ok := platform.PtParsePayload(data)
 	if !ok {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return false
 	}
 	return rgSafe(func() bool {
-		done, err := skipValue(func() bool { return pcNativeKind(kind, in, now, stdout, stderr) })
+		done, err := platform.SkipValue(func() bool { return pcNativeKind(kind, in, now, stdout, stderr) })
 		if err != nil {
-			ptHandOff(kind + "_" + ptQWhyCode(skipWhy(err)))
+			platform.PtHandOff(kind + "_" + ptQWhyCode(platform.SkipWhy(err)))
 			return false
 		}
 		return done
@@ -131,6 +133,6 @@ func pcNativeKind(kind string, in map[string]any, now time.Time, stdout, stderr 
 	case "failure":
 		return pcCaptureNativeTo(in, "stop-failure", now, stderr)
 	}
-	ptHandOff("unknown_kind")
+	platform.PtHandOff("unknown_kind")
 	return false
 }

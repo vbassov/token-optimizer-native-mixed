@@ -12,6 +12,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type ptQFeature struct{ envVar, configKey string }
@@ -25,25 +28,25 @@ var ptQFeatures = map[string]ptQFeature{
 }
 
 // configPath is measure.CONFIG_PATH.
-func configPath(e *ptQEnv) string {
-	if ov := stripSpace(envOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
-		p, ok := ptPathOverride(ov)
+func configPath(e *platform.Env) string {
+	if ov := pyx.StripSpace(envOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+		p, ok := platform.PtPathOverride(ov)
 		if !ok {
-			ptQFail("snapshot override pathlib may resolve differently")
+			pyx.PtQFail("snapshot override pathlib may resolve differently")
 		}
 		return filepath.Join(p, "config", "config.json")
 	}
 	pd, ok := ptPluginDataDirMemo()
 	if !ok {
-		ptQFail("plugin data dir this port cannot resolve")
+		pyx.PtQFail("plugin data dir this port cannot resolve")
 	}
 	if pd != "" {
 		return filepath.Join(pd, "config", "config.json")
 	}
-	return filepath.Join(e.claudeDir, "token-optimizer", "config.json")
+	return filepath.Join(e.ClaudeDir, "token-optimizer", "config.json")
 }
 
-// ptPluginDataDirMemo is ptPluginDataDir for callers that ask many times a
+// ptPluginDataDirMemo is platform.PtPluginDataDir for callers that ask many times a
 // second (the dashboard prices every session and turn through pricingTier).
 // Resolving the directory costs a dozen file-system calls (symlink walks,
 // registry read). The answer is kept while the inputs it is computed from
@@ -75,7 +78,7 @@ func ptPluginDataDirMemo() (string, bool) {
 		return dir, ok
 	}
 	m.Unlock()
-	dir, ok := ptPluginDataDir()
+	dir, ok := platform.PtPluginDataDir()
 	m.Lock()
 	m.key, m.at, m.dir, m.ok, m.have = key, time.Now(), dir, ok, true
 	m.Unlock()
@@ -83,23 +86,23 @@ func ptPluginDataDirMemo() (string, bool) {
 }
 
 // readConfig is config_cache.read(CONFIG_PATH): the dict, or {}.
-func readConfig(e *ptQEnv) jsonObj {
-	f := ptQReadJSON(configPath(e), false)
-	if f.state != jsonFileOK {
-		return jsonObj{}
+func readConfig(e *platform.Env) pyx.JsonObj {
+	f := platform.PtQReadJSON(configPath(e), false)
+	if f.State != platform.JsonFileOK {
+		return pyx.JsonObj{}
 	}
-	if o, ok := f.v.(jsonObj); ok {
+	if o, ok := f.V.(pyx.JsonObj); ok {
 		return o
 	}
-	return jsonObj{}
+	return pyx.JsonObj{}
 }
 
 // readConfigFlag is _read_config_flag(key, def) on a local host.
-func readConfigFlag(e *ptQEnv, key string, def any) any {
+func readConfigFlag(e *platform.Env, key string, def any) any {
 	if key == "pricing_tier" {
-		ptQFail("pricing_tier comes through the config_cache tier snapshot")
+		pyx.PtQFail("pricing_tier comes through the config_cache tier snapshot")
 	}
-	if v, ok := jsonObjGet(readConfig(e), key); ok {
+	if v, ok := pyx.JsonObjGet(readConfig(e), key); ok {
 		return v
 	}
 	return def
@@ -113,17 +116,17 @@ func ptQInterpretFlag(v any) (bool, bool) {
 		return x, true
 	case nil:
 		return false, false // str(None) = "None": unrecognized
-	case []any, jsonObj:
+	case []any, pyx.JsonObj:
 		return false, false // a repr is never a flag word
 	}
-	if n, isNum := ptQNumOf(v); isNum {
-		return n.truthy(), true
+	if n, isNum := pyx.PtQNumOf(v); isNum {
+		return n.Truthy(), true
 	}
 	s, ok := v.(string)
 	if !ok {
-		ptQFail("flag value of an unexpected type")
+		pyx.PtQFail("flag value of an unexpected type")
 	}
-	switch strings.ToLower(stripSpace(s)) {
+	switch strings.ToLower(pyx.StripSpace(s)) {
 	case "1", "true", "yes", "on":
 		return true, true
 	case "0", "false", "no", "off", "":
@@ -134,10 +137,10 @@ func ptQInterpretFlag(v any) (bool, bool) {
 
 // featureEnabled is _is_v5_feature_enabled(name) for ptQFeatures (default
 // True).
-func featureEnabled(e *ptQEnv, name string) bool {
+func featureEnabled(e *platform.Env, name string) bool {
 	f, ok := ptQFeatures[name]
 	if !ok {
-		ptQFail("v5 feature not ported: " + name)
+		pyx.PtQFail("v5 feature not ported: " + name)
 	}
 	if v, set := resolveFeatureEnv(e, f.envVar); set {
 		if r, decisive := ptQInterpretFlag(v); decisive {

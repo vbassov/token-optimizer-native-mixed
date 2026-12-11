@@ -14,6 +14,9 @@ package main
 import (
 	"errors"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const ptFirstReadEditFollowup = "first_read_edit_followup"
@@ -67,22 +70,22 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 		}
 		return ptMarkerOutcome{}, false // json.loads(int/bytes): TypeError or a decode
 	}
-	v, err := jsonLoads(text)
+	v, err := pyx.JsonLoads(text)
 	if err != nil {
-		if errors.Is(err, errPyJSONDecode) {
+		if errors.Is(err, pyx.ErrPyJSONDecode) {
 			return ptMarkerOutcome{action: ptMarkerClear}, true
 		}
 		return ptMarkerOutcome{}, false
 	}
-	data, isDict := v.(jsonObj)
+	data, isDict := v.(pyx.JsonObj)
 	if !isDict {
 		return ptMarkerOutcome{}, true // data.get raises AttributeError: swallowed, nothing written
 	}
-	if res, _ := jsonObjGet(data, "resolved"); pyTruthyAny(res) {
+	if res, _ := pyx.JsonObjGet(data, "resolved"); pyx.TruthyAny(res) {
 		return ptMarkerOutcome{}, true
 	}
 	lang := ""
-	if lv, _ := jsonObjGet(data, "lang"); pyTruthyAny(lv) {
+	if lv, _ := pyx.JsonObjGet(data, "lang"); pyx.TruthyAny(lv) {
 		s, ok := lv.(string)
 		if !ok {
 			return ptMarkerOutcome{}, false
@@ -96,7 +99,7 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 		lang = l
 	}
 	pattern := lang
-	if bv, _ := jsonObjGet(data, "band"); pyTruthyAny(bv) {
+	if bv, _ := pyx.JsonObjGet(data, "band"); pyx.TruthyAny(bv) {
 		s, ok := bv.(string)
 		if !ok {
 			return ptMarkerOutcome{}, false
@@ -108,23 +111,23 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 	if _, ok := redactCredentials(pattern, false); !ok {
 		return ptMarkerOutcome{}, false
 	}
-	out := make(jsonObj, len(data), len(data)+1)
+	out := make(pyx.JsonObj, len(data), len(data)+1)
 	copy(out, data)
 	resolved := false
 	for i := range out {
-		if out[i].k == "resolved" {
-			out[i].v = int64(1) // data["resolved"] = 1 keeps the key's place
+		if out[i].K == "resolved" {
+			out[i].V = int64(1) // data["resolved"] = 1 keeps the key's place
 			resolved = true
 		}
 	}
 	if !resolved {
-		out = append(out, jsonKV{"resolved", int64(1)})
+		out = append(out, pyx.JsonKV{K: "resolved", V: int64(1)})
 	}
-	return ptMarkerOutcome{action: ptMarkerResolve, pattern: pattern, newValue: jsonDumps(out, true, false)}, true
+	return ptMarkerOutcome{action: ptMarkerResolve, pattern: pattern, newValue: pyx.JsonDumps(out, true, false)}, true
 }
 
 // resolveMarkers runs the planned markers in Python's order.
-func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *ptStore, db *sqlDB) {
+func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *ptStore, db *platform.SqlDB) {
 	for _, m := range j.markers {
 		v, _, err := s.getMeta(m.key)
 		if err != nil {
@@ -148,10 +151,10 @@ func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *ptStore, db *sqlDB) {
 }
 
 // ptSetMeta is SessionStore.set_meta: INSERT OR REPLACE (a new rowid) + commit.
-func ptSetMeta(db *sqlDB, key, value string) {
-	if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value); err != nil {
-		_ = db.rollback()
+func ptSetMeta(db *platform.SqlDB, key, value string) {
+	if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value); err != nil {
+		_ = db.Rollback()
 		return
 	}
-	_ = db.commit()
+	_ = db.Commit()
 }

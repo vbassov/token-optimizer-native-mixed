@@ -23,6 +23,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -75,7 +78,7 @@ func ssRoutingDefault(c *ssCtx) {
 		return
 	}
 	for _, n := range p.commit(c) {
-		c.Print(jsonDumps(jsonObj{{"systemMessage", n}}, true, false))
+		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: n}}, true, false))
 	}
 }
 
@@ -96,7 +99,7 @@ type ssRoutingPlan struct {
 }
 
 // ssRoutingPlanFor decides the step; nil = nothing to do (PYTEST_CURRENT_TEST).
-// It may hand off (ptQFail) but never writes.
+// It may hand off (pyx.PtQFail) but never writes.
 func ssRoutingPlanFor(c *ssCtx) *ssRoutingPlan {
 	if os.Getenv("PYTEST_CURRENT_TEST") != "" {
 		return nil
@@ -116,7 +119,7 @@ func ssRoutingPlanFor(c *ssCtx) *ssRoutingPlan {
 
 // ssRoutingEnvDisabled is _env_disabled(os.environ).
 func ssRoutingEnvDisabled() bool {
-	switch strings.ToLower(stripSpace(os.Getenv(ssRoutingEnvFlag))) {
+	switch strings.ToLower(pyx.StripSpace(os.Getenv(ssRoutingEnvFlag))) {
 	case "0", "false", "no", "off":
 		return true
 	}
@@ -147,18 +150,18 @@ func (p *ssRoutingPlan) planInject(c *ssCtx) {
 // planBlock is injection.inject_managed_block(target, "MODEL_ROUTING", body,
 // timestamp=stamp) up to its write. Failures Python records as an exception
 // name are recorded the same way (UnicodeDecodeError, or the OSError class
-// from ssMisc2PyErrName); only a home dir that is not a directory hands off.
+// from platform.SsMisc2PyErrName); only a home dir that is not a directory hands off.
 func (p *ssRoutingPlan) planBlock(block string) {
-	if dir := filepath.Dir(p.target); !isDirFollow(dir) {
+	if dir := filepath.Dir(p.target); !platform.IsDirFollow(dir) {
 		if _, err := os.Stat(dir); err == nil || !os.IsNotExist(err) {
-			ptQFail("routing_target_dir") // mkdir(exist_ok=True) raises FileExistsError / OSError
+			pyx.PtQFail("routing_target_dir") // mkdir(exist_ok=True) raises FileExistsError / OSError
 		}
 		// missing: created by commit (target.parent.mkdir(parents=True))
 	}
 	st, err := os.Stat(p.target)
 	if err != nil {
 		if !os.IsNotExist(err) {
-			p.failure = ssMisc2PyErrName(err) // Path.exists() re-raises it: the failure marker
+			p.failure = platform.SsMisc2PyErrName(err) // Path.exists() re-raises it: the failure marker
 			return
 		}
 		p.fresh = true
@@ -172,7 +175,7 @@ func (p *ssRoutingPlan) planBlock(block string) {
 	}
 	data, err := os.ReadFile(p.target)
 	if err != nil {
-		p.failure = ssMisc2PyErrName(err) // a locked CLAUDE.md: PermissionError
+		p.failure = platform.SsMisc2PyErrName(err) // a locked CLAUDE.md: PermissionError
 		return
 	}
 	if !utf8.Valid(data) {
@@ -218,17 +221,17 @@ func (p *ssRoutingPlan) commitInject(notices []string) []string {
 	if p.failure == "" && p.action != "unchanged" {
 		// An OSError anywhere here is recorded by name in the failure marker
 		// (_inject_once's `except Exception`); _write_atomic leaves its temp file,
-		// writeFileAtomic does not.
+		// platform.WriteFileAtomic does not.
 		if err := os.MkdirAll(filepath.Dir(p.target), 0o777); err != nil {
-			p.failure = ssMisc2PyErrName(err)
+			p.failure = platform.SsMisc2PyErrName(err)
 		} else if p.fresh {
 			if err := os.WriteFile(p.target, []byte(ptQCRLF(p.content)), 0o666); err != nil {
-				p.failure = ssMisc2PyErrName(err)
+				p.failure = platform.SsMisc2PyErrName(err)
 			}
 		} else {
 			// _write_atomic: a temp sibling then os.replace.
-			if err := writeStringAtomic(p.target, ptQCRLF(p.content), 0o666); err != nil {
-				p.failure = ssMisc2PyErrName(err)
+			if err := platform.WriteStringAtomic(p.target, ptQCRLF(p.content), 0o666); err != nil {
+				p.failure = platform.SsMisc2PyErrName(err)
 			}
 		}
 	}
@@ -264,7 +267,7 @@ func ssRoutingRecordInjection(snap string) bool {
 		if hasR {
 			rem = &removed
 		}
-		if !ssRoutingAppendInterval(snap, jsonObj{{"injected_at", today}}, inj, rem) {
+		if !ssRoutingAppendInterval(snap, pyx.JsonObj{{K: "injected_at", V: today}}, inj, rem) {
 			return false
 		}
 	}
@@ -282,7 +285,7 @@ func ssRoutingRecordInjection(snap string) bool {
 
 // ssRoutingAppendInterval is _append_interval(directory, event, injected,
 // removed) (text-mode appends: CRLF); false = it raised.
-func ssRoutingAppendInterval(dir string, event jsonObj, injected, removed *string) bool {
+func ssRoutingAppendInterval(dir string, event pyx.JsonObj, injected, removed *string) bool {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return false
 	}
@@ -293,13 +296,13 @@ func ssRoutingAppendInterval(dir string, event jsonObj, injected, removed *strin
 			return false // Path.exists() re-raises anything but "missing"
 		}
 		if injected != nil {
-			lines = append(lines, jsonDumps(jsonObj{{"injected_at", *injected}}, true, false))
+			lines = append(lines, pyx.JsonDumps(pyx.JsonObj{{K: "injected_at", V: *injected}}, true, false))
 			if removed != nil {
-				lines = append(lines, jsonDumps(jsonObj{{"removed_at", *removed}}, true, false))
+				lines = append(lines, pyx.JsonDumps(pyx.JsonObj{{K: "removed_at", V: *removed}}, true, false))
 			}
 		}
 	}
-	lines = append(lines, jsonDumps(event, true, false))
+	lines = append(lines, pyx.JsonDumps(event, true, false))
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
 		return false
@@ -323,13 +326,13 @@ func ssRoutingTrimsRecorded(snap string) bool {
 	}
 	var rows []any
 	for _, line := range strings.Split(ssPyText(data), "\n") {
-		line = stripSpace(line)
+		line = pyx.StripSpace(line)
 		if line == "" {
 			continue
 		}
-		v, err := jsonLoads(line)
-		if err == errPyJSONUnsure {
-			ptQFail("routing_trim_ledger")
+		v, err := pyx.JsonLoads(line)
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("routing_trim_ledger")
 		}
 		if err == nil {
 			rows = append(rows, v)
@@ -355,7 +358,7 @@ func ssReadMarker(snap, name string) (string, bool) {
 	if err != nil || !utf8.Valid(data) {
 		return "", false
 	}
-	s := stripSpace(ssPyText(data))
+	s := pyx.StripSpace(ssPyText(data))
 	return s, s != ""
 }
 

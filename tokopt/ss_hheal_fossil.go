@@ -17,15 +17,18 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-var ssHHealFlushRe = lazyPy(`\bmeasure\.py['"]?\s+session-end-flush\b`, 0)
+var ssHHealFlushRe = pyx.LazyPy(`\bmeasure\.py['"]?\s+session-end-flush\b`, 0)
 
 // ssHHealRiskyCmd hands off where Python's \b / \w / \s may classify a
 // character differently.
 func ssHHealRiskyCmd(cmd string) {
-	if hookTextUnsure(cmd) {
-		ptQFail("fossil_command_unicode")
+	if pyx.HookTextUnsure(cmd) {
+		pyx.PtQFail("fossil_command_unicode")
 	}
 }
 
@@ -36,7 +39,7 @@ func ssHHealIsFlush(cmd any) bool {
 		return false
 	}
 	ssHHealRiskyCmd(s)
-	return reSearch(ssHHealFlushRe(), s) != nil
+	return pyx.ReSearch(ssHHealFlushRe(), s) != nil
 }
 
 // ssHHealIsCollectFossil is _sessionend_cmd_is_collect_fossil(cmd).
@@ -45,7 +48,7 @@ func ssHHealIsCollectFossil(cmd any) bool {
 	if !ok || s == "" || ssHHealIsFlush(s) {
 		return false
 	}
-	return reSearch(ssSessionEndCmdRe(), s) != nil
+	return pyx.ReSearch(ssSessionEndCmdRe(), s) != nil
 }
 
 // ---- owned_hooks -----------------------------------------------------------------------
@@ -142,7 +145,7 @@ func ssHHealAbsolute(text string) bool {
 
 // ssHHealInstallRoots is owned_hooks._install_roots(facade).
 func ssHHealInstallRoots(c *ssCtx) []string {
-	roots := []string{c.env.claudeDir, filepath.Join(c.env.claudeDir, "token-optimizer"), ssInstallRoot(c), ssInstallRoot(c)}
+	roots := []string{c.env.ClaudeDir, filepath.Join(c.env.ClaudeDir, "token-optimizer"), ssInstallRoot(c), ssInstallRoot(c)}
 	if hj := ssFindPluginHooksJSON(c); hj != "" {
 		roots = append(roots, filepath.Dir(filepath.Dir(hj)))
 	}
@@ -172,7 +175,7 @@ func ssHHealIsInstallScript(c *ssCtx, path string) bool {
 			return true
 		}
 	}
-	cache := ssHHealPathParts(filepath.Join(c.env.claudeDir, "plugins", "cache"))
+	cache := ssHHealPathParts(filepath.Join(c.env.ClaudeDir, "plugins", "cache"))
 	return len(head) == len(cache)+3 && ssHHealPartsEq(head[:len(cache)], cache) && head[len(head)-2] == "token-optimizer"
 }
 
@@ -207,7 +210,7 @@ func ssHHealOurInterpreter(token string) bool {
 		}
 		for _, r := range v {
 			if r >= 0x80 {
-				ptQFail("interp_version_unicode") // str.isdigit beyond ASCII
+				pyx.PtQFail("interp_version_unicode") // str.isdigit beyond ASCII
 			}
 			if !(r >= '0' && r <= '9') && r != '.' {
 				return false
@@ -320,19 +323,19 @@ func (o *ssHHealOwner) owns(event string, group, hook any) bool {
 // ssHHealMapGroups is owned_hooks._map_groups(hooks, event, fn): fn returns
 // (hook, keep) with keep=false a drop; a replaced hook is reported by
 // replaced=true. Returns the new hooks and (dropped, replaced).
-func ssHHealMapGroups(hooks jsonObj, event string, fn func(group, hook jsonObj) (any, bool, bool)) (jsonObj, int, int) {
-	groups, isList := ptQGet(hooks, event, nil).([]any)
+func ssHHealMapGroups(hooks pyx.JsonObj, event string, fn func(group, hook pyx.JsonObj) (any, bool, bool)) (pyx.JsonObj, int, int) {
+	groups, isList := pyx.PtQGet(hooks, event, nil).([]any)
 	if !isList {
 		return hooks, 0, 0
 	}
 	dropped, replaced := 0, 0
 	var newGroups []any
 	for _, g := range groups {
-		grp, isObj := g.(jsonObj)
+		grp, isObj := g.(pyx.JsonObj)
 		var entries []any
 		ok := false
 		if isObj {
-			entries, ok = ptQGet(grp, "hooks", nil).([]any)
+			entries, ok = pyx.PtQGet(grp, "hooks", nil).([]any)
 		}
 		if !ok {
 			newGroups = append(newGroups, g)
@@ -341,7 +344,7 @@ func ssHHealMapGroups(hooks jsonObj, event string, fn func(group, hook jsonObj) 
 		var out []any
 		same := true
 		for _, h := range entries {
-			ho, isHook := h.(jsonObj)
+			ho, isHook := h.(pyx.JsonObj)
 			if !isHook {
 				out = append(out, h)
 				continue
@@ -382,7 +385,7 @@ func ssHHealProvidesStopFlush(c *ssCtx) bool {
 	if err != nil || !inst {
 		return false
 	}
-	var plugin any = jsonObj{}
+	var plugin any = pyx.JsonObj{}
 	if path := ssFindPluginHooksJSON(c); path != "" {
 		text, err := ssReadText(path)
 		if err != nil {
@@ -394,27 +397,27 @@ func ssHHealProvidesStopFlush(c *ssCtx) bool {
 		}
 		plugin = v
 	}
-	d, isObj := plugin.(jsonObj)
+	d, isObj := plugin.(pyx.JsonObj)
 	if !isObj {
 		return false
 	}
-	hv := ptQGet(d, "hooks", nil)
-	if !ptQTruthy(hv) {
-		hv = jsonObj{}
+	hv := pyx.PtQGet(d, "hooks", nil)
+	if !pyx.PtQTruthy(hv) {
+		hv = pyx.JsonObj{}
 	}
-	hooks, isObj := hv.(jsonObj)
+	hooks, isObj := hv.(pyx.JsonObj)
 	if !isObj {
 		return false
 	}
-	groups, _ := ptQGet(hooks, "Stop", nil).([]any)
+	groups, _ := pyx.PtQGet(hooks, "Stop", nil).([]any)
 	for _, g := range groups {
-		grp, isObj := g.(jsonObj)
+		grp, isObj := g.(pyx.JsonObj)
 		if !isObj {
 			continue
 		}
-		entries, _ := ptQGet(grp, "hooks", nil).([]any)
+		entries, _ := pyx.PtQGet(grp, "hooks", nil).([]any)
 		for _, h := range entries {
-			if ho, ok := h.(jsonObj); ok && ssHHealIsFlush(ptQGet(ho, "command", "")) {
+			if ho, ok := h.(pyx.JsonObj); ok && ssHHealIsFlush(pyx.PtQGet(ho, "command", "")) {
 				return true
 			}
 		}
@@ -427,16 +430,16 @@ type ssHHealFossilResult struct{ removed, stopRemoved int }
 // ssHHealApplyFossil is owned_hooks.apply_fossil_reconcile(facade, settings,
 // result): the new settings and whether anything changed. Unlike Python it
 // only removes: script installs are dropped, so no hook is rewritten.
-func ssHHealApplyFossil(c *ssCtx, settings jsonObj, res *ssHHealFossilResult) (jsonObj, bool) {
-	hooks, isObj := ptQGet(settings, "hooks", nil).(jsonObj)
+func ssHHealApplyFossil(c *ssCtx, settings pyx.JsonObj, res *ssHHealFossilResult) (pyx.JsonObj, bool) {
+	hooks, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj)
 	if !isObj {
 		return settings, false
 	}
 	o := &ssHHealOwner{c: c, shapes: ssHHealSessionEndShapes}
-	ours := func(event string, group, hook jsonObj, shape func(any) bool) bool {
-		return shape(ptQGet(hook, "command", "")) && o.owns(event, group, hook)
+	ours := func(event string, group, hook pyx.JsonObj, shape func(any) bool) bool {
+		return shape(pyx.PtQGet(hook, "command", "")) && o.owns(event, group, hook)
 	}
-	hooks, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook jsonObj) (any, bool, bool) {
+	hooks, dropped, _ := ssHHealMapGroups(hooks, "SessionEnd", func(group, hook pyx.JsonObj) (any, bool, bool) {
 		if !ours("SessionEnd", group, hook, ssHHealIsCollectFossil) {
 			return hook, true, false
 		}
@@ -444,7 +447,7 @@ func ssHHealApplyFossil(c *ssCtx, settings jsonObj, res *ssHHealFossilResult) (j
 		return nil, false, false
 	})
 	provides, seen := ssHHealProvidesStopFlush(c), false
-	hooks, stopRemoved, _ := ssHHealMapGroups(hooks, "Stop", func(group, hook jsonObj) (any, bool, bool) {
+	hooks, stopRemoved, _ := ssHHealMapGroups(hooks, "Stop", func(group, hook pyx.JsonObj) (any, bool, bool) {
 		if ours("Stop", group, hook, ssHHealIsCollectFossil) {
 			return nil, false, false
 		}
@@ -466,19 +469,19 @@ func ssHHealApplyFossil(c *ssCtx, settings jsonObj, res *ssHHealFossilResult) (j
 // ssHHealSettingsLease is `with _settings_lock() as acquired` (not
 // user-initiated): the 75 ms cohort-throttled lease.
 func ssHHealSettingsLease(c *ssCtx) (func(), bool) {
-	l := newPtLeaseOS(filepath.Join(filepath.Dir(ssSettingsPath(c)), ".settings.lease"), 0.075, true)
+	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(ssSettingsPath(c)), ".settings.lease"), 0.075, true)
 	if c.dl != nil {
-		l.deadline = ptLeaseDeadline(c.dl.remaining)
+		l.Deadline = platform.PtLeaseDeadline(c.dl.remaining)
 	}
-	if !l.acquire() {
+	if !l.Acquire() {
 		return func() {}, false
 	}
-	return l.release, true
+	return l.Release, true
 }
 
 // ssHHealFossilBackup is the shutil.copy2 backup (OSError ignored).
 func ssHHealFossilBackup(c *ssCtx) {
-	dir := filepath.Join(c.env.claudeDir, "_backups", "token-optimizer")
+	dir := filepath.Join(c.env.ClaudeDir, "_backups", "token-optimizer")
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
@@ -508,21 +511,21 @@ func ssHHealReconcileFossils(c *ssCtx) {
 	res := &ssHHealFossilResult{}
 	ssHHealReconcileInto(c, res)
 	if removed := res.removed + res.stopRemoved; removed != 0 {
-		c.Warn("  [Token Optimizer] Removed SessionEnd fossil hook(s) (removed=" + itoa(removed) +
+		c.Warn("  [Token Optimizer] Removed SessionEnd fossil hook(s) (removed=" + pyx.Itoa(removed) +
 			"). Restart to apply.\n")
 	}
 }
 
 func ssHHealReconcileInto(c *ssCtx, res *ssHHealFossilResult) {
 	v, ok := ssReadSettingsChecked(c)
-	if !ok || !ptQTruthy(v) {
+	if !ok || !pyx.PtQTruthy(v) {
 		return
 	}
-	settings, isObj := v.(jsonObj)
+	settings, isObj := v.(pyx.JsonObj)
 	if !isObj {
 		return // AttributeError: fail_open
 	}
-	if _, isObj := ptQGet(settings, "hooks", nil).(jsonObj); !isObj {
+	if _, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj); !isObj {
 		return
 	}
 	if _, changed := ssHHealApplyFossil(c, settings, res); !changed {
@@ -538,14 +541,14 @@ func ssHHealReconcileInto(c *ssCtx, res *ssHHealFossilResult) {
 	ssHHealFossilBackup(c)
 	fv, readOK := ssReadSettingsChecked(c)
 	*res = ssHHealFossilResult{}
-	if !readOK || !ptQTruthy(fv) {
+	if !readOK || !pyx.PtQTruthy(fv) {
 		return
 	}
-	fresh, isObj := fv.(jsonObj)
+	fresh, isObj := fv.(pyx.JsonObj)
 	if !isObj {
 		return
 	}
-	if _, isObj := ptQGet(fresh, "hooks", nil).(jsonObj); !isObj {
+	if _, isObj := pyx.PtQGet(fresh, "hooks", nil).(pyx.JsonObj); !isObj {
 		return
 	}
 	if fresh, changed := ssHHealApplyFossil(c, fresh, res); changed {

@@ -34,6 +34,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -57,7 +60,7 @@ func runGuard(plan hookPlan, _ []string) int {
 	if in == nil {
 		return rgSkip("guard", "no_stdin", now)
 	}
-	ptWhy = ""
+	platform.PtWhy = ""
 	if !in.eof {
 		return rgSkip("guard", "stdin", now)
 	}
@@ -65,7 +68,7 @@ func runGuard(plan hookPlan, _ []string) int {
 		hookTrace("guard-native")
 		return 0
 	}
-	return rgSkip("guard", ptHandOffReason("plan"), now)
+	return rgSkip("guard", platform.PtHandOffReason("plan"), now)
 }
 
 // rgNativeTo answers one payload; false = hand off (nothing was written).
@@ -82,10 +85,10 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 		"archived on disk (id " + d.id + ") — re-fetching would re-inflate context with data " +
 		"you already have. Do NOT call " + d.tool + " again. Read the saved result by running this " +
 		"in Bash:\n    " + d.expand
-	out := jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{
-		{"hookEventName", "PreToolUse"},
-		{"permissionDecision", "deny"},
-		{"permissionDecisionReason", reason},
+	out := pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{
+		{K: "hookEventName", V: "PreToolUse"},
+		{K: "permissionDecision", V: "deny"},
+		{K: "permissionDecisionReason", V: reason},
 	}}}, true, false)
 	if rgDebugOn() { // refetch_guard._debug
 		_, _ = io.WriteString(os.Stderr, "[refetch_guard] denied re-fetch of "+d.tool+"; redirecting to expand "+d.id+"\r\n")
@@ -128,22 +131,22 @@ type rgDecision struct {
 }
 
 func rgDebugOn() bool {
-	switch strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_DEBUG"))) {
+	switch strings.ToLower(pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_DEBUG"))) {
 	case "", "0", "false", "no":
 		return false
 	}
 	return true
 }
 
-var rgIDRe = lazyRe(`^[A-Za-z0-9_-]+$`)
+var rgIDRe = pyx.LazyRe(`^[A-Za-z0-9_-]+$`)
 
 // rgDecide is refetch_guard.refetch_guard() up to its output; ok=false hands
 // off.
 func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	allow := &rgDecision{}
-	in, ok := ptParsePayload(data)
+	in, ok := platform.PtParsePayload(data)
 	if !ok {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return nil, false
 	}
 	if len(in) == 0 {
@@ -151,15 +154,15 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	}
 	tool, exact := rgTruthyStr(in["tool_name"])
 	if !exact {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return nil, false
 	}
 	// Only MCP tools loop this way; live-state and recovery tools never block.
 	if !strings.Contains(tool, "__") {
 		return allow, true
 	}
-	if !ptLocalHost() {
-		ptHandOff("not_local")
+	if !platform.PtLocalHost() {
+		platform.PtHandOff("not_local")
 		return nil, false
 	}
 	live, ok := ptLiveState(tool)
@@ -174,30 +177,30 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		toolInput = v
 	}
 	if rgHugeInt(data) {
-		ptHandOff("payload")
+		platform.PtHandOff("payload")
 		return nil, false
 	}
 	fp := ptToolFingerprint(tool, toolInput)
 	sidv := in["session_id"]
-	if !pyTruthy(sidv) {
+	if !pyx.PyTruthy(sidv) {
 		return allow, true
 	}
 	sid, isStr := sidv.(string)
-	if !isStr || stripSpace(sid) == "" {
+	if !isStr || pyx.StripSpace(sid) == "" {
 		return allow, true // `.strip()` of a non-str raises inside the try: allowed
 	}
 	if !rgIDRe().MatchString(sid) {
 		return allow, true // sanitize_sid gives a random fallback dir that cannot exist
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		ptHandOff("snap_dir")
+		platform.PtHandOff("snap_dir")
 		return nil, false
 	}
 	archiveDir := filepath.Join(snap, "tool-archive", sid)
 	manifest := filepath.Join(archiveDir, "manifest.jsonl")
 	if len(manifest) >= 240 {
-		ptHandOff("long_path")
+		platform.PtHandOff("long_path")
 		return nil, false
 	}
 	st, err := os.Lstat(manifest)
@@ -205,7 +208,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if os.IsNotExist(err) {
 			return allow, true
 		}
-		ptHandOff("manifest_stat")
+		platform.PtHandOff("manifest_stat")
 		return nil, false
 	}
 	if st.Mode()&os.ModeSymlink != 0 {
@@ -215,7 +218,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if st.IsDir() {
 			return allow, true // is_file() is False
 		}
-		ptHandOff("manifest_irregular")
+		platform.PtHandOff("manifest_irregular")
 		return nil, false
 	}
 	entries, verdict := rgReadManifestTail(manifest, st.Size())
@@ -235,32 +238,32 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	}
 	nowS := float64(now.UnixNano()) / 1e9
 	for i := len(entries) - 1; i >= 0; i-- {
-		entry, isObj := entries[i].(jsonObj)
+		entry, isObj := entries[i].(pyx.JsonObj)
 		if !isObj {
 			return allow, true // entry.get(...) raises AttributeError: the lookup gives up
 		}
-		if et, _ := jsonObjGet(entry, "tool_name"); et != tool {
+		if et, _ := pyx.JsonObjGet(entry, "tool_name"); et != tool {
 			continue
 		}
-		if eh, _ := jsonObjGet(entry, "args_hash"); eh != fp {
+		if eh, _ := pyx.JsonObjGet(entry, "args_hash"); eh != fp {
 			continue
 		}
-		tsv, _ := jsonObjGet(entry, "timestamp")
+		tsv, _ := pyx.JsonObjGet(entry, "timestamp")
 		within, tsStatus := rgWithinWindow(tsv, nowS, resetAt, window)
 		if tsStatus == rgUnsure {
-			ptHandOff("timestamp")
+			platform.PtHandOff("timestamp")
 			return nil, false
 		}
 		if !within {
 			return allow, true // the newest match is too old: so is every older one
 		}
-		idv, _ := jsonObjGet(entry, "tool_use_id")
+		idv, _ := pyx.JsonObjGet(entry, "tool_use_id")
 		if !rgTruthy(idv) {
 			continue
 		}
 		id, isStr := idv.(string)
 		if !isStr || !rgIDRe().MatchString(id) {
-			ptHandOff("tool_use_id")
+			platform.PtHandOff("tool_use_id")
 			return nil, false
 		}
 		renderable, response, ok := rgEntryRenderable(archiveDir, id)
@@ -270,11 +273,11 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if !renderable {
 			continue
 		}
-		tokensv, _ := jsonObjGet(entry, "tokens_est")
+		tokensv, _ := pyx.JsonObjGet(entry, "tokens_est")
 		tokens, verdict := rgTokens(tokensv)
 		switch verdict {
 		case rgReadUnsure:
-			ptHandOff("tokens_est")
+			platform.PtHandOff("tokens_est")
 			return nil, false
 		case rgReadRaises:
 			return allow, true // int(...) raised: caught by the lookup's except
@@ -282,12 +285,12 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		d := &rgDecision{deny: true, id: id, tokens: tokens, sid: sid, tool: tool, snap: snap, response: response}
 		if tokens > 0 {
 			if d.cost, ok = ptSavingsCostPerMtok(); !ok {
-				ptHandOff("cost")
+				platform.PtHandOff("cost")
 				return nil, false
 			}
 		}
 		if d.expand, ok = ptExpandCommand(id); !ok {
-			ptHandOff("expand_path")
+			platform.PtHandOff("expand_path")
 			return nil, false
 		}
 		return d, true
@@ -299,7 +302,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 // false when it is truthy and not a str (the guard's `in` tests would then
 // raise or search a container).
 func rgTruthyStr(v any) (string, bool) {
-	if !pyTruthy(v) {
+	if !pyx.PyTruthy(v) {
 		return "", true
 	}
 	s, ok := v.(string)
@@ -322,7 +325,7 @@ func rgHugeInt(b []byte) bool {
 	return false
 }
 
-// rgTruthy is bool(v) for a value jsonLoads built.
+// rgTruthy is bool(v) for a value pyx.JsonLoads built.
 func rgTruthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
@@ -332,12 +335,12 @@ func rgTruthy(v any) bool {
 	case string:
 		return x != ""
 	case json.Number:
-		return pyTruthy(x)
+		return pyx.PyTruthy(x)
 	case float64:
 		return x != 0
 	case []any:
 		return len(x) > 0
-	case jsonObj:
+	case pyx.JsonObj:
 		return len(x) > 0
 	}
 	return true
@@ -357,7 +360,7 @@ const (
 // shapes that matter are judged, newest last.
 func rgReadManifestTail(path string, size int64) ([]any, int) {
 	if size > rgManifestMax {
-		ptHandOff("manifest_big")
+		platform.PtHandOff("manifest_big")
 		return nil, rgReadUnsure
 	}
 	data, err := os.ReadFile(path)
@@ -365,7 +368,7 @@ func rgReadManifestTail(path string, size int64) ([]any, int) {
 		if os.IsNotExist(err) {
 			return nil, rgReadRaises
 		}
-		ptHandOff("manifest_read")
+		platform.PtHandOff("manifest_read")
 		return nil, rgReadUnsure
 	}
 	if !utf8.Valid(data) {
@@ -374,7 +377,7 @@ func rgReadManifestTail(path string, size int64) ([]any, int) {
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	var lines []string
 	for _, ln := range strings.Split(text, "\n") {
-		ln = stripSpace(ln)
+		ln = pyx.StripSpace(ln)
 		if ln != "" {
 			lines = append(lines, ln)
 		}
@@ -384,12 +387,12 @@ func rgReadManifestTail(path string, size int64) ([]any, int) {
 	}
 	out := make([]any, 0, len(lines))
 	for _, ln := range lines {
-		v, err := jsonLoads(ln)
+		v, err := pyx.JsonLoads(ln)
 		switch err {
 		case nil:
 			out = append(out, v)
-		case errPyJSONUnsure:
-			ptHandOff("manifest_json")
+		case pyx.ErrPyJSONUnsure:
+			platform.PtHandOff("manifest_json")
 			return nil, rgReadUnsure
 		}
 	}
@@ -406,14 +409,14 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 		if os.IsNotExist(err) {
 			return 0, true
 		}
-		ptHandOff("reset_marker")
+		platform.PtHandOff("reset_marker")
 		return 0, false
 	}
 	if st.IsDir() {
 		return 0, true // read_text raises OSError
 	}
 	if !st.Mode().IsRegular() || st.Size() > 4096 {
-		ptHandOff("reset_marker")
+		platform.PtHandOff("reset_marker")
 		return 0, false
 	}
 	raw, err := os.ReadFile(p)
@@ -423,10 +426,10 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 	if !utf8.Valid(raw) {
 		return 0, true // UnicodeDecodeError is a ValueError
 	}
-	s := stripSpace(string(raw))
+	s := pyx.StripSpace(string(raw))
 	for _, r := range s {
 		if r > 0x7e {
-			ptHandOff("reset_marker")
+			platform.PtHandOff("reset_marker")
 			return 0, false
 		}
 	}
@@ -434,7 +437,7 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 		f, err := strconv.ParseFloat(s, 64)
 		if err != nil {
 			if ne, isNum := err.(*strconv.NumError); !isNum || ne.Err != strconv.ErrRange {
-				ptHandOff("reset_marker")
+				platform.PtHandOff("reset_marker")
 				return 0, false
 			}
 		}
@@ -442,7 +445,7 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 	}
 	low := strings.ToLower(s)
 	if strings.Contains(low, "inf") || strings.Contains(low, "nan") || strings.Contains(low, "_") {
-		ptHandOff("reset_marker")
+		platform.PtHandOff("reset_marker")
 		return 0, false
 	}
 	return 0, true // float() raises ValueError
@@ -450,17 +453,17 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 
 // rgWindowSeconds is _guard_window_seconds.
 func rgWindowSeconds() (float64, bool) {
-	raw := stripSpace(os.Getenv("TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS"))
+	raw := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS"))
 	if raw == "" {
 		return rgDefaultWindow, true
 	}
-	n, ok := pyParseIntStr(raw)
+	n, ok := platform.PyParseIntStr(raw)
 	if !ok {
 		// int() of a non-number is a ValueError (the default), but a non-ASCII
 		// digit string is a number to Python: only a plain ASCII text is judged.
 		for _, r := range raw {
 			if r > 0x7e {
-				ptHandOff("window_env")
+				platform.PtHandOff("window_env")
 				return 0, false
 			}
 		}
@@ -509,10 +512,10 @@ func rgStr(v any) (string, bool) {
 	case string:
 		return x, true
 	case json.Number:
-		if pyNumberIsInt(x) {
-			return pyIntRepr(x), true
+		if pyx.NumberIsInt(x) {
+			return pyx.IntRepr(x), true
 		}
-		return pyFloatStr(pyFloatOf(x)), true
+		return pyx.FloatStr(pyx.FloatOf(x)), true
 	}
 	return "", false
 }
@@ -548,18 +551,18 @@ func rgEntryRenderable(archiveDir, id string) (renderable bool, response string,
 		if os.IsNotExist(err) {
 			return false, "", true
 		}
-		ptHandOff("entry_stat")
+		platform.PtHandOff("entry_stat")
 		return false, "", false
 	}
 	if st.Mode()&os.ModeSymlink != 0 || st.IsDir() {
 		return false, "", true
 	}
 	if !st.Mode().IsRegular() {
-		ptHandOff("entry_irregular")
+		platform.PtHandOff("entry_irregular")
 		return false, "", false
 	}
 	if st.Size() > rgEntryMax {
-		ptHandOff("entry_big")
+		platform.PtHandOff("entry_big")
 		return false, "", false
 	}
 	raw, err := os.ReadFile(p)
@@ -572,31 +575,31 @@ func rgEntryRenderable(archiveDir, id string) (renderable bool, response string,
 	// json.loads(bytes) sniffs a BOM and UTF-16/32 by the NUL pattern.
 	if raw[0] == 0 || (len(raw) > 1 && raw[1] == 0) || (len(raw) > 1 && (raw[0] == 0xFF || raw[0] == 0xFE)) ||
 		(len(raw) > 2 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF) {
-		ptHandOff("entry_encoding")
+		platform.PtHandOff("entry_encoding")
 		return false, "", false
 	}
 	if !utf8.Valid(raw) {
 		for i := 0; i+1 < len(raw); i++ {
 			if raw[i] == 0xED && raw[i+1] >= 0xA0 {
-				ptHandOff("entry_surrogate") // surrogatepass decodes it
+				platform.PtHandOff("entry_surrogate") // surrogatepass decodes it
 				return false, "", false
 			}
 		}
 		return false, "", true // UnicodeDecodeError
 	}
-	v, err := jsonLoads(string(raw))
-	if err == errPyJSONUnsure {
-		ptHandOff("entry_json")
+	v, err := pyx.JsonLoads(string(raw))
+	if err == pyx.ErrPyJSONUnsure {
+		platform.PtHandOff("entry_json")
 		return false, "", false
 	}
 	if err != nil {
 		return false, "", true
 	}
-	obj, isObj := v.(jsonObj)
+	obj, isObj := v.(pyx.JsonObj)
 	if !isObj {
 		return false, "", true
 	}
-	resp, _ := jsonObjGet(obj, "response")
+	resp, _ := pyx.JsonObjGet(obj, "response")
 	s, isStr := resp.(string)
 	if !isStr || s == "" {
 		return false, "", true
@@ -623,7 +626,7 @@ func rgRefetchCredit(snap, sid, id, response string, full int64, denial string) 
 		}
 		kept = min(full, int64(float64(chars)/ptCodeCharsPerTok))
 	}
-	return max(0, kept-int64(float64(runeLen(denial))/ptCodeCharsPerTok))
+	return max(0, kept-int64(float64(pyx.RuneLen(denial))/ptCodeCharsPerTok))
 }
 
 // rgVerifiedReplacement judges the session's pending replacements against the
@@ -634,12 +637,12 @@ func rgVerifiedReplacement(snap, sid, id string) (int64, string) {
 	if verdicts, _, ok := ptPlanVerify(snap, sid); ok && len(verdicts) > 0 {
 		ptRunVerify(snap, sid, verdicts)
 	}
-	db, exists := sqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
+	db, exists := platform.SqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
 	if !exists {
 		return 0, ""
 	}
-	defer db.close()
-	row, err := db.queryRow("SELECT pointer_chars, verdict FROM archive_verifications WHERE session_id=? AND tool_use_id=?", sid, id)
+	defer db.Close()
+	row, err := db.QueryRow("SELECT pointer_chars, verdict FROM archive_verifications WHERE session_id=? AND tool_use_id=?", sid, id)
 	if err != nil || row == nil {
 		return 0, ""
 	}
@@ -657,7 +660,7 @@ func rgRebuiltPreviewChars(response, id string) int64 {
 	}
 	expand, _ := ptExpandCommand(id)
 	footer := "\n\n[Full result archived: saved to disk, not lost.\n" + expand + "\n]"
-	return int64(runeLen(ptStructuredPreview(response)) + runeLen(footer))
+	return int64(pyx.RuneLen(ptStructuredPreview(response)) + pyx.RuneLen(footer))
 }
 
 // rgTokens is int(entry.get("tokens_est") or 0).
@@ -669,14 +672,14 @@ func rgTokens(v any) (int64, int) {
 	case bool:
 		return 1, rgReadOK
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
 				return 0, rgReadUnsure
 			}
 			return n, rgReadOK
 		}
-		f := pyFloatOf(x)
+		f := pyx.FloatOf(x)
 		if f != f || f > 9.2e18 || f < -9.2e18 {
 			if f != f || f > 1e300 || f < -1e300 {
 				return 0, rgReadRaises // int(nan) / int(inf)
@@ -687,7 +690,7 @@ func rgTokens(v any) (int64, int) {
 	case float64:
 		return 0, rgReadRaises // NaN / Infinity
 	case string:
-		n, ok := pyParseIntStr(x)
+		n, ok := platform.PyParseIntStr(x)
 		if !ok {
 			return 0, rgReadUnsure
 		}

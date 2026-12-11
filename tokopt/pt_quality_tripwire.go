@@ -16,6 +16,9 @@ import (
 	"path/filepath"
 	"sort"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -26,27 +29,27 @@ const (
 
 // ptQTripwireSidecarRead is _read_tripwire_sidecar(return_corrupt=True):
 // (data, corrupt). ok=false: the file holds JSON this port cannot judge.
-func ptQTripwireSidecarRead(snap string) (data jsonObj, corrupt, ok bool) {
+func ptQTripwireSidecarRead(snap string) (data pyx.JsonObj, corrupt, ok bool) {
 	path := filepath.Join(snap, ptQTripwireSidecar)
 	if _, err := os.Stat(path); err != nil {
-		return jsonObj{}, false, true
+		return pyx.JsonObj{}, false, true
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(raw) {
 		return nil, true, true
 	}
-	v, err := jsonLoads(string(raw))
+	v, err := pyx.JsonLoads(string(raw))
 	if err != nil {
-		if err == errPyJSONUnsure {
+		if err == pyx.ErrPyJSONUnsure {
 			return nil, false, false
 		}
 		return nil, true, true
 	}
-	d, isDict := v.(jsonObj)
+	d, isDict := v.(pyx.JsonObj)
 	if !isDict {
 		return nil, true, true
 	}
-	if dem, has := jsonObjGet(d, "demoted"); has {
+	if dem, has := pyx.JsonObjGet(d, "demoted"); has {
 		l, isList := dem.([]any)
 		if !isList {
 			return nil, true, true
@@ -64,8 +67,8 @@ func ptQTripwireSidecarRead(snap string) (data jsonObj, corrupt, ok bool) {
 		}
 	}
 	for _, k := range []string{"edit_rates", "promoted_at"} {
-		if v, has := jsonObjGet(d, k); has {
-			if _, isDict := v.(jsonObj); !isDict {
+		if v, has := pyx.JsonObjGet(d, k); has {
+			if _, isDict := v.(pyx.JsonObj); !isDict {
 				return nil, true, true
 			}
 		}
@@ -75,24 +78,24 @@ func ptQTripwireSidecarRead(snap string) (data jsonObj, corrupt, ok bool) {
 
 // ptQTripwireFresh is the TTL fast path: a non-empty sidecar whose
 // _cached_ts is under 5 minutes old (a non-numeric _cached_ts is not fresh).
-func ptQTripwireFresh(d jsonObj, now float64) bool {
+func ptQTripwireFresh(d pyx.JsonObj, now float64) bool {
 	if len(d) == 0 {
 		return false
 	}
-	ts := ptQGet(d, "_cached_ts", int64(0))
+	ts := pyx.PtQGet(d, "_cached_ts", int64(0))
 	var f float64
 	switch x := ts.(type) {
 	case string:
-		v, valid, sure := pyParseFloatStr(x)
+		v, valid, sure := pyx.ParseFloatStr(x)
 		if !sure || !valid {
 			return false
 		}
 		f = v
-	case nil, []any, jsonObj:
+	case nil, []any, pyx.JsonObj:
 		return false
 	default:
-		v, st := pyFloatAny(ts)
-		if st != pyFloatOK {
+		v, st := pyx.FloatAny(ts)
+		if st != pyx.FloatOK {
 			return false
 		}
 		f = v
@@ -120,30 +123,30 @@ func ptQRunCohortTripwire(snap string, remaining func() float64) {
 
 // ptQEvaluateTripwire is runCohortTripwire; force skips the TTL fast path.
 func ptQEvaluateTripwire(snap string, remaining func() float64, force bool) {
-	l := newPtLeaseOS(filepath.Join(snap, ptQTripwireLock), 0.075, true)
-	l.deadline = ptLeaseDeadline(remaining)
-	if !l.acquire() {
+	l := platform.NewPtLeaseOS(filepath.Join(snap, ptQTripwireLock), 0.075, true)
+	l.Deadline = platform.PtLeaseDeadline(remaining)
+	if !l.Acquire() {
 		return
 	}
-	defer l.release()
+	defer l.Release()
 	d, corrupt, ok := ptQTripwireSidecarRead(snap)
 	if !ok || corrupt {
-		d = jsonObj{}
-	} else if !force && ptQTripwireFresh(d, ptNow()) {
+		d = pyx.JsonObj{}
+	} else if !force && ptQTripwireFresh(d, platform.PtNow()) {
 		return
 	}
-	promoted, isDict := ptQGet(d, "promoted_at", jsonObj{}).(jsonObj)
+	promoted, isDict := pyx.PtQGet(d, "promoted_at", pyx.JsonObj{}).(pyx.JsonObj)
 	if !isDict {
-		promoted = jsonObj{}
+		promoted = pyx.JsonObj{}
 	}
 	ptQWriteTripwire(snap, ptQDemoted(d), promoted)
 }
 
 // ptQDemoted is the sidecar's demoted cohorts, once each, sorted.
-func ptQDemoted(d jsonObj) [][2]string {
+func ptQDemoted(d pyx.JsonObj) [][2]string {
 	var demoted [][2]string
 	seen := map[[2]string]bool{}
-	if l, isList := ptQGet(d, "demoted", []any{}).([]any); isList {
+	if l, isList := pyx.PtQGet(d, "demoted", []any{}).([]any); isList {
 		for _, p := range l {
 			if pair, isPair := p.([]any); isPair && len(pair) == 2 {
 				a, okA := pair[0].(string)
@@ -165,15 +168,15 @@ func ptQDemoted(d jsonObj) [][2]string {
 }
 
 // ptQWriteTripwire is _write_tripwire_sidecar(demoted, {}, promoted_at).
-func ptQWriteTripwire(snap string, demoted [][2]string, promoted jsonObj) {
+func ptQWriteTripwire(snap string, demoted [][2]string, promoted pyx.JsonObj) {
 	dem := make([]any, len(demoted))
 	for i, p := range demoted {
 		dem[i] = []any{p[0], p[1]}
 	}
-	record := jsonObj{{"demoted", dem}, {"edit_rates", jsonObj{}}, {"promoted_at", promoted},
-		{"basis", jsonObj{}}, {"_cached_ts", ptNow()}}
+	record := pyx.JsonObj{{K: "demoted", V: dem}, {K: "edit_rates", V: pyx.JsonObj{}}, {K: "promoted_at", V: promoted},
+		{K: "basis", V: pyx.JsonObj{}}, {K: "_cached_ts", V: platform.PtNow()}}
 	if err := os.MkdirAll(snap, 0o777); err != nil {
 		return
 	}
-	_ = writeStringAtomic(filepath.Join(snap, ptQTripwireSidecar), jsonDumps(record, true, false), 0o600)
+	_ = platform.WriteStringAtomic(filepath.Join(snap, ptQTripwireSidecar), pyx.JsonDumps(record, true, false), 0o600)
 }

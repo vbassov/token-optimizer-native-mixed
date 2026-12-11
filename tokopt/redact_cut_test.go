@@ -5,6 +5,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // Ported from upstream tests/test_redact_cut_shrink.py (aa752244) and
@@ -294,7 +296,7 @@ func TestCutIntelSummary(t *testing.T) {
 		}
 	}
 	plain := "see " + ppNormal + "\nTypeError: failed in " + ppNormal + "\n" + filler
-	want := "Bash: 402 lines, " + itoa(len(plain)) + " chars\nFiles: " + ppNormal + "\nERR: TypeError in " + ppNormal
+	want := "Bash: 402 lines, " + pyx.Itoa(len(plain)) + " chars\nFiles: " + ppNormal + "\nERR: TypeError in " + ppNormal
 	if got := ptSummarize(re, "Bash", plain); got != want {
 		t.Errorf("normal summary\n got %q\nwant %q", got, want)
 	}

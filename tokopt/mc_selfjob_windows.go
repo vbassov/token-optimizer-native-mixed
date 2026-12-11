@@ -10,18 +10,21 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // mcSelfJob is the argv of a detached `tokopt <args>` job.
 func mcSelfJob(c *ssCtx, args ...string) []string {
 	self, err := os.Executable()
 	if err != nil {
-		ptQFail("tokopt path for a detached job")
+		pyx.PtQFail("tokopt path for a detached job")
 	}
 	// Under `go test` the executable is the test binary: starting it would run
 	// the whole suite again in the background.
 	if name := strings.ToLower(filepath.Base(self)); strings.HasSuffix(name, ".test") || strings.HasSuffix(name, ".test.exe") {
-		ptQFail("detached job from a test binary")
+		pyx.PtQFail("detached job from a test binary")
 	}
 	argv := append([]string{self}, args...)
 	return append(argv, "--plugin-root", c.plan.root)
@@ -31,7 +34,7 @@ func mcSelfJob(c *ssCtx, args ...string) []string {
 // nowhere else to say it.
 func mcLogged(command string, code int) int {
 	if code == dmExitHandoff {
-		rgRecordHandOff("selfjob", command+": "+avWhy, time.Now())
+		platform.RgRecordHandOff("selfjob", command+": "+pyx.AvWhy, time.Now())
 	}
 	return code
 }

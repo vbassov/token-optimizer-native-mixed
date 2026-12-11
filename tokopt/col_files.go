@@ -21,6 +21,9 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // colListDir is os.scandir order (no sorting); err is the OSError.
@@ -64,12 +67,12 @@ func colFindAllJSONL(e *colEnv) []colFile { return colFindJSONLSince(e, math.Inf
 
 // colFindAllJSONLDays is _find_all_jsonl_files(days).
 func colFindAllJSONLDays(e *colEnv, days int) []colFile {
-	now := float64(e.now.UnixNano()) / 1e9
+	now := float64(e.Now.UnixNano()) / 1e9
 	return colFindJSONLSince(e, now-float64(days)*86400)
 }
 
 func colFindJSONLSince(e *colEnv, cutoff float64) []colFile {
-	base := filepath.Join(e.claudeDir, "projects")
+	base := filepath.Join(e.ClaudeDir, "projects")
 	if _, err := os.Stat(base); err != nil {
 		return nil
 	}
@@ -143,7 +146,7 @@ func colSubagentGlob(subDir string) []string {
 
 // colFindSubagentJSONL is _find_subagent_jsonl_files(path).
 func colFindSubagentJSONL(path string) []string {
-	return colSubagentGlob(filepath.Join(filepath.Dir(path), pathStem(path), "subagents"))
+	return colSubagentGlob(filepath.Join(filepath.Dir(path), platform.PathStem(path), "subagents"))
 }
 
 // colCanonicalSessionUUID is _canonical_session_uuid(path) ("" = None).
@@ -151,7 +154,7 @@ func colCanonicalSessionUUID(path string) string {
 	if path == "" {
 		return ""
 	}
-	return ptExtractSessionUUID(pathStem(path))
+	return pyx.PtExtractSessionUUID(platform.PathStem(path))
 }
 
 // colSessionDirIdx is measure._SESSION_DIR_INDEX (one entry, 60 s).
@@ -213,7 +216,7 @@ func colSessionCopyFiles(e *colEnv, path string) []string {
 	}
 	var copies []string
 	parent, name := filepath.Dir(path), filepath.Base(path)
-	for _, sib := range colSessionDirIndex(e, pd)[pathStem(path)] {
+	for _, sib := range colSessionDirIndex(e, pd)[platform.PathStem(path)] {
 		cp := filepath.Join(sib, name)
 		if !colSamePath(sib, parent) && colIsFile(cp) {
 			copies = append(copies, cp)
@@ -233,7 +236,7 @@ func colSessionSubagentFiles(e *colEnv, path string) []string {
 	if !ok {
 		return files
 	}
-	stem, parent := pathStem(path), filepath.Dir(path)
+	stem, parent := platform.PathStem(path), filepath.Dir(path)
 	for _, sib := range colSessionDirIndex(e, pd)[stem] {
 		if colSamePath(sib, parent) {
 			continue
@@ -248,7 +251,7 @@ func colSessionSubagentFiles(e *colEnv, path string) []string {
 	return files
 }
 
-var colUsersPrefixRe = lazyRe(`^-Users-[^-]+-?`)
+var colUsersPrefixRe = pyx.LazyRe(`^-Users-[^-]+-?`)
 
 // colCleanProjectName is _clean_project_name(raw).
 func colCleanProjectName(raw string) string {
@@ -325,20 +328,20 @@ func colEachRawLine(r io.Reader, yield func(line []byte)) error {
 }
 
 // colCountKey is d[k] = d.get(k, 0) + 1 on an ordered dict.
-func colCountKey(o jsonObj, k string) jsonObj {
+func colCountKey(o pyx.JsonObj, k string) pyx.JsonObj {
 	for i := range o {
-		if o[i].k == k {
-			o[i].v = o[i].v.(int64) + 1
+		if o[i].K == k {
+			o[i].V = o[i].V.(int64) + 1
 			return o
 		}
 	}
-	return append(o, jsonKV{k, int64(1)})
+	return append(o, pyx.JsonKV{K: k, V: int64(1)})
 }
 
 // colExtractSkillsAndAgentsFromSubagent is
 // _extract_skills_and_agents_from_subagent(path): {skill: n}, {agent type: n}.
-func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agents jsonObj) {
-	skills, agents = jsonObj{}, jsonObj{}
+func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agents pyx.JsonObj) {
+	skills, agents = pyx.JsonObj{}, pyx.JsonObj{}
 	st, err := os.Stat(path)
 	if err != nil {
 		return // open_transcript's stat raises OSError: caught
@@ -353,7 +356,7 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 		return
 	}
 	defer f.Close()
-	var sm surMasker // a stand-in that becomes a skill or agent key hands off
+	var sm pyx.SurMasker // a stand-in that becomes a skill or agent key hands off
 	colEachRawLine(f, func(line []byte) {
 		// Only an assistant record with a tool_use block counts. Without a \u
 		// escape both words can only be spelled literally.
@@ -368,48 +371,48 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 		if utf8.RuneCount(line) > maxLineChars {
 			return
 		}
-		v, err := sm.loads(string(line))
-		if err == errPyJSONUnsure {
+		v, err := sm.Loads(string(line))
+		if err == pyx.ErrPyJSONUnsure {
 			colFail("subagent_json_unsure")
 		}
-		rec, ok := v.(jsonObj)
-		if err != nil || !ok || ptQGet(rec, "type", nil) != "assistant" {
+		rec, ok := v.(pyx.JsonObj)
+		if err != nil || !ok || pyx.PtQGet(rec, "type", nil) != "assistant" {
 			return
 		}
-		msg, ok := ptQGet(rec, "message", jsonObj{}).(jsonObj)
+		msg, ok := pyx.PtQGet(rec, "message", pyx.JsonObj{}).(pyx.JsonObj)
 		if !ok {
 			return
 		}
-		content, ok := ptQGet(msg, "content", []any{}).([]any)
+		content, ok := pyx.PtQGet(msg, "content", []any{}).([]any)
 		if !ok {
 			return
 		}
 		for _, b := range content {
-			block, ok := b.(jsonObj)
-			if !ok || ptQGet(block, "type", nil) != "tool_use" {
+			block, ok := b.(pyx.JsonObj)
+			if !ok || pyx.PtQGet(block, "type", nil) != "tool_use" {
 				continue
 			}
-			name := ptQGet(block, "name", "")
-			inp, ok := ptQGet(block, "input", jsonObj{}).(jsonObj)
+			name := pyx.PtQGet(block, "name", "")
+			inp, ok := pyx.PtQGet(block, "input", pyx.JsonObj{}).(pyx.JsonObj)
 			if !ok {
-				inp = jsonObj{}
+				inp = pyx.JsonObj{}
 			}
 			switch {
 			case name == "Skill":
-				k, isStr := ptQGet(inp, "skill", "unknown").(string)
+				k, isStr := pyx.PtQGet(inp, "skill", "unknown").(string)
 				if !isStr {
 					colFail("subagent_skill_not_str") // a non-str dict key (or a TypeError)
 				}
-				if sm.leaked(k) {
+				if sm.Leaked(k) {
 					colFail("subagent_lone_surrogate")
 				}
 				skills = colCountKey(skills, k)
 			case name == "Task" || name == "Agent":
-				k, isStr := ptQGet(inp, "subagent_type", "unknown").(string)
+				k, isStr := pyx.PtQGet(inp, "subagent_type", "unknown").(string)
 				if !isStr {
 					colFail("subagent_agent_type_not_str")
 				}
-				if sm.leaked(k) {
+				if sm.Leaked(k) {
 					colFail("subagent_lone_surrogate")
 				}
 				agents = colCountKey(agents, k)

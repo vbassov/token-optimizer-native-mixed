@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // The token and every change are for a loopback client with a local Origin
@@ -143,7 +145,7 @@ func TestDshSessionTurnsRefusesAJunctionOutOfProjects(t *testing.T) {
 	pgTestJunction(t, filepath.Join(projects, "link"), outside)
 
 	s := &dshServer{claudeDir: claude, tokenPath: token, port: 8080}
-	body := jsonDumps(jsonObj{{"jsonl_path", filepath.Join(projects, "link", "secret.jsonl")}}, true, false)
+	body := pyx.JsonDumps(pyx.JsonObj{{K: "jsonl_path", V: filepath.Join(projects, "link", "secret.jsonl")}}, true, false)
 	r := httptest.NewRequest(http.MethodPost, "/api/session-turns", strings.NewReader(body))
 	r.RemoteAddr, r.Host = "127.0.0.1:50000", "localhost:8080"
 	r.Header.Set("Origin", "http://localhost:8080")

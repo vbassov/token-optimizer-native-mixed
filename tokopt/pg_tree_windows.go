@@ -20,45 +20,24 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
-)
 
-const (
-	pgAttrDirectory = 0x10  // FILE_ATTRIBUTE_DIRECTORY
-	pgAttrReparse   = 0x400 // FILE_ATTRIBUTE_REPARSE_POINT
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // pgRmtreeLink is the text of the OSError rmtree raises for a linked root.
 var pgRmtreeLink = errors.New("Cannot call rmtree on a symbolic link")
 
-// pgAttrs is the entry's own Windows attributes (never the link target's).
-func pgAttrs(p string) (uint32, error) {
-	st, err := os.Lstat(p)
-	if err != nil {
-		return 0, err
-	}
-	d, ok := st.Sys().(*syscall.Win32FileAttributeData)
-	if !ok {
-		return 0, errors.New("no Windows file attributes")
-	}
-	return d.FileAttributes, nil
-}
-
 // pgIsReparse: p exists and is a symlink, a junction or another reparse point.
 func pgIsReparse(p string) bool {
-	a, err := pgAttrs(p)
-	return err == nil && a&pgAttrReparse != 0
+	a, err := platform.PgAttrs(p)
+	return err == nil && a&platform.PgAttrReparse != 0
 }
 
 // pgIsLink is Path.is_symlink(): a true symlink only (a junction is not one).
 func pgIsLink(p string) bool {
 	st, err := os.Lstat(p)
 	return err == nil && st.Mode()&os.ModeSymlink != 0
-}
-
-// pgIsRealDir: p is a directory that is not a reparse point.
-func pgIsRealDir(p string) bool {
-	a, err := pgAttrs(p)
-	return err == nil && a&pgAttrReparse == 0 && a&pgAttrDirectory != 0
 }
 
 // pgInside reports whether p, lexically root\rel, really is resolve(root)\rel:
@@ -73,11 +52,11 @@ func pgInside(p, root string) bool {
 	if pgIsReparse(p) {
 		return false
 	}
-	rr, ok := resolveExisting(filepath.Clean(root))
+	rr, ok := platform.ResolveExisting(filepath.Clean(root))
 	if !ok {
 		return false
 	}
-	rp, ok := resolveExisting(filepath.Clean(p))
+	rp, ok := platform.ResolveExisting(filepath.Clean(p))
 	if !ok {
 		return false
 	}
@@ -88,14 +67,14 @@ func pgInside(p, root string) bool {
 // refused, a junction or symlink inside is removed as the link itself (its
 // target is never touched), and the first error stops the walk.
 func pgRemoveTree(p string) error {
-	a, err := pgAttrs(p)
+	a, err := platform.PgAttrs(p)
 	if err != nil {
 		return err
 	}
-	if a&pgAttrReparse != 0 {
+	if a&platform.PgAttrReparse != 0 {
 		return pgRmtreeLink
 	}
-	if a&pgAttrDirectory == 0 {
+	if a&platform.PgAttrDirectory == 0 {
 		return &fs.PathError{Op: "rmtree", Path: p, Err: syscall.Errno(267)} // ERROR_DIRECTORY
 	}
 	return pgRemoveEntry(p)
@@ -107,11 +86,11 @@ func pgRemoveTree(p string) error {
 // RemoveDirectory, which removes the link, and on a non-empty non-link
 // reparse directory it fails, which stops the walk.
 func pgRemoveEntry(p string) error {
-	a, err := pgAttrs(p)
+	a, err := platform.PgAttrs(p)
 	if err != nil {
 		return err
 	}
-	if a&pgAttrReparse != 0 || a&pgAttrDirectory == 0 {
+	if a&platform.PgAttrReparse != 0 || a&platform.PgAttrDirectory == 0 {
 		return os.Remove(p)
 	}
 	entries, err := os.ReadDir(p)
@@ -120,7 +99,7 @@ func pgRemoveEntry(p string) error {
 	}
 	// The listing went through p: if p was swapped for a link meanwhile, the
 	// names are the link target's. Stop rather than delete through it.
-	if !pgIsRealDir(p) {
+	if !platform.PgIsRealDir(p) {
 		return &fs.PathError{Op: "rmtree", Path: p, Err: errors.New("changed into a link while being deleted")}
 	}
 	for _, e := range entries {
@@ -135,14 +114,14 @@ func pgRemoveEntry(p string) error {
 // removed as the link, a real directory is refused). removed=false with
 // err=nil: p did not exist.
 func pgUnlink(p string) (removed bool, err error) {
-	a, err := pgAttrs(p)
+	a, err := platform.PgAttrs(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if a&pgAttrDirectory != 0 && a&pgAttrReparse == 0 {
+	if a&platform.PgAttrDirectory != 0 && a&platform.PgAttrReparse == 0 {
 		return false, &fs.PathError{Op: "unlink", Path: p, Err: syscall.Errno(5)} // ERROR_ACCESS_DENIED
 	}
 	if err := os.Remove(p); err != nil {
@@ -157,7 +136,7 @@ func pgUnlink(p string) (removed bool, err error) {
 // linked root, WalkDir does not. This only reads; deletion refuses that root.
 func pgDirSize(p string) int64 {
 	if pgIsReparse(p) {
-		if target, ok := resolveExisting(p); ok {
+		if target, ok := platform.ResolveExisting(p); ok {
 			p = target
 		}
 	}
@@ -196,7 +175,7 @@ func pgFmtSize(n int64) string {
 	case n >= 1_024:
 		return fmt.Sprintf("%.1f KB", float64(n)/1_024)
 	}
-	return itoa64(n) + " B"
+	return pyx.Itoa64(n) + " B"
 }
 
 // pgPyErr is str(e) of the OSError Python raises for err (approximate where
@@ -218,12 +197,12 @@ func pgPyErr(err error) string {
 
 // pgWinErr is str(OSError) for a Windows error code: "[WinError N] message".
 func pgWinErr(errno syscall.Errno) string {
-	return "[WinError " + itoa64(int64(errno)) + "] " + strings.TrimSuffix(strings.TrimSpace(errno.Error()), ".")
+	return "[WinError " + pyx.Itoa64(int64(errno)) + "] " + strings.TrimSuffix(strings.TrimSpace(errno.Error()), ".")
 }
 
 // pgReprPath is repr(path) (a non-ASCII path is quoted plainly).
 func pgReprPath(p string) string {
-	if s, err := skipValue(func() string { return pyReprStr(p) }); err == nil {
+	if s, err := platform.SkipValue(func() string { return pyx.ReprStr(p) }); err == nil {
 		return s
 	}
 	return "'" + strings.ReplaceAll(p, `\`, `\\`) + "'"

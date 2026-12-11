@@ -16,6 +16,8 @@ package main
 
 import (
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // smpyMaxStack is pegen's MAXSTACK: deeper rule nesting is a MemoryError.
@@ -51,7 +53,7 @@ func smParsePython(source string) (root *smNode, err error) {
 	}
 	p := &smpyParser{src: src, toks: toks, meta: meta}
 	deep := false
-	if e, raised := catchAs[*smpyError](func() {
+	if e, raised := platform.CatchAs[*smpyError](func() {
 		root = p.file()
 		if p.surr {
 			smpyFixSurrogatesTree(root)
@@ -265,7 +267,7 @@ func (p *smpyParser) nameNode(i int) *smNode {
 // the position (and the stack depth) and reports false.
 func (p *smpyParser) tryParse(f func() bool) (ok bool) {
 	save, saveLevel := p.pos, p.level
-	if _, raised := catchAs[*smpyError](func() { ok = f() }); raised {
+	if _, raised := platform.CatchAs[*smpyError](func() { ok = f() }); raised {
 		ok = false
 	}
 	if !ok {

@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // The desktop band shows what status-bar's quality lookup finds: the session's
@@ -21,7 +24,7 @@ func TestDbSbarQualityLookup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c := &dbCtx{RuntimeDir: root, Env: &ptQEnv{cacheDir: legacy}, Getenv: func(string) string { return "" }}
+	c := &dbCtx{RuntimeDir: root, Env: &platform.Env{CacheDir: legacy}, Getenv: func(string) string { return "" }}
 	write := func(dir, name, body string, age time.Duration) {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
@@ -33,11 +36,11 @@ func TestDbSbarQualityLookup(t *testing.T) {
 		}
 	}
 	score := func(v any) string {
-		o, ok := v.(jsonObj)
+		o, ok := v.(pyx.JsonObj)
 		if !ok {
 			return "none"
 		}
-		return fmt.Sprint(ptQGet(o, "score", nil))
+		return fmt.Sprint(pyx.PtQGet(o, "score", nil))
 	}
 	mine := `C:\Users\me\.claude\projects\C--work-b\abcdef-123.jsonl`
 

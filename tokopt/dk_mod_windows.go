@@ -15,7 +15,7 @@ package main
 // port cannot be sure to match Python: bytes that are not UTF-8 or lone
 // surrogates inside an event string, very deep JSON, a trends.db the native
 // _init_trends_db cannot create or migrate, and the value shapes named at the
-// ptQFail calls. An auto warm-prepare runs
+// pyx.PtQFail calls. An auto warm-prepare runs
 // keepwarm_auto.decide (dk_kw_policy_windows.go). Python exceptions inside
 // record() are dkModExc panics, caught where Python's `except Exception` is.
 
@@ -33,6 +33,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -44,7 +47,7 @@ const (
 	dkModSource        = "claude-code-mod"
 )
 
-var dkModIDRe = lazyRe(`^[A-Za-z0-9._-]{1,128}$`)
+var dkModIDRe = pyx.LazyRe(`^[A-Za-z0-9._-]{1,128}$`)
 
 // dkModUsageKeys is mod_action_booking._USAGE.
 var dkModUsageKeys = [4]string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"}
@@ -57,7 +60,7 @@ func dkModRaise(class string) { panic(dkModExc{class}) }
 // dkModTry runs fn as `try: ... except Exception as exc:`: the class of the
 // dkModExc fn raised, "" when it returned. Hand-offs and every other panic go on.
 func dkModTry(fn func()) string {
-	if x, raised := catchAs[dkModExc](fn); raised {
+	if x, raised := platform.CatchAs[dkModExc](fn); raised {
 		return x.class
 	}
 	return ""
@@ -80,17 +83,19 @@ func dkModTryIf(fn func(), caught func(class string) bool) string {
 
 // dkModCatch is `except Exception as exc: return {'ok': False, 'reason':
 // 'receipt-unavailable', 'exception_class': type(exc).__name__}` (deferred).
-func dkModCatch(res *jsonObj) {
+func dkModCatch(res *pyx.JsonObj) {
 	if r := recover(); r != nil {
 		x, ok := r.(dkModExc)
 		if !ok {
 			panic(r)
 		}
-		*res = jsonObj{{"ok", false}, {"reason", "receipt-unavailable"}, {"exception_class", x.class}}
+		*res = pyx.JsonObj{{K: "ok", V: false}, {K: "reason", V: "receipt-unavailable"}, {K: "exception_class", V: x.class}}
 	}
 }
 
-func dkModFail(reason string) jsonObj { return jsonObj{{"ok", false}, {"reason", reason}} }
+func dkModFail(reason string) pyx.JsonObj {
+	return pyx.JsonObj{{K: "ok", V: false}, {K: "reason", V: reason}}
+}
 
 // dkModCtx is the facade the booking modules use.
 type dkModCtx struct {
@@ -123,8 +128,8 @@ func runModAction(args []string) (code int) {
 	c := &dkModCtx{e: e, snap: e.SnapDir}
 
 	var event any
-	var result jsonObj
-	var diag jsonObj // the diagnostic event's log line
+	var result pyx.JsonObj
+	var diag pyx.JsonObj // the diagnostic event's log line
 	tooLarge := len(raw) >= dkModStdinLimit
 	// Bytes that are not UTF-8 are one character each in Python (UTF-8 mode
 	// reads stdin with surrogateescape) and one U+FFFD each here, so the size
@@ -138,9 +143,9 @@ func runModAction(args []string) (code int) {
 		// colTSLoads: an int over 4300 digits is the ValueError main() catches.
 		v, jerr := colTSLoads(text)
 		switch {
-		case notUTF8 && jerr != errPyJSONDecode:
+		case notUTF8 && jerr != pyx.ErrPyJSONDecode:
 			return avNoPort("stdin bytes that are not UTF-8 inside a JSON string (Python keeps them as surrogate escapes)")
-		case jerr == errPyJSONUnsure:
+		case jerr == pyx.ErrPyJSONUnsure:
 			return avNoPort("event JSON nested deeper than this port reads")
 		case jerr == nil && colTSHasSurrogate(v):
 			return avNoPort("a lone surrogate escape in the event (kept as a surrogate in a Python str)")
@@ -148,32 +153,32 @@ func runModAction(args []string) (code int) {
 			result = dkModFail("invalid-receipt")
 		default:
 			event = v
-			if o, isD := v.(jsonObj); isD && dkModStrIs(ptQGet(o, "action", nil), "diagnostic") {
-				reason := ptQGet(o, "reason", "failed")
+			if o, isD := v.(pyx.JsonObj); isD && dkModStrIs(pyx.PtQGet(o, "action", nil), "diagnostic") {
+				reason := pyx.PtQGet(o, "reason", "failed")
 				switch reason.(type) {
-				case []any, jsonObj:
-					ptQFail("a diagnostic reason that is a list or dict (str() is its repr)")
+				case []any, pyx.JsonObj:
+					pyx.PtQFail("a diagnostic reason that is a list or dict (str() is its repr)")
 				}
-				diag = jsonObj{{"action", "fork"}, {"reason", dkModHead(ptQStr(reason), 200)}}
-				result = jsonObj{{"ok", true}}
+				diag = pyx.JsonObj{{K: "action", V: "fork"}, {K: "reason", V: dkModHead(pyx.PtQStr(reason), 200)}}
+				result = pyx.JsonObj{{K: "ok", V: true}}
 			} else {
 				result = record(c, v)
 			}
 		}
 	}
-	okV := ptQGet(result, "ok", nil)
+	okV := pyx.PtQGet(result, "ok", nil)
 	var b strings.Builder
 	cmDumpsCompact(&b, result)
 	b.WriteString("\n")
 	if diag != nil {
 		dkModCtxLog(c, diag)
 	}
-	if okV != true || dkModStrIs(ptQGet(result, "reason", nil), "receipt-unavailable") {
+	if okV != true || dkModStrIs(pyx.PtQGet(result, "reason", nil), "receipt-unavailable") {
 		var action any
-		if o, isD := event.(jsonObj); isD {
-			action = ptQGet(o, "action", nil)
+		if o, isD := event.(pyx.JsonObj); isD {
+			action = pyx.PtQGet(o, "action", nil)
 		}
-		dkModCtxLog(c, append(jsonObj{{"action", action}}, result...))
+		dkModCtxLog(c, append(pyx.JsonObj{{K: "action", V: action}}, result...))
 	}
 	_, _ = io.WriteString(ptTextStdout(os.Stdout), b.String())
 	if okV == true {
@@ -184,15 +189,15 @@ func runModAction(args []string) (code int) {
 
 // log is mod_action_diagnostics.log(SNAPSHOT_DIR, details): OSError is
 // swallowed; past MAX_BYTES the file restarts with this line.
-func dkModCtxLog(c *dkModCtx, details jsonObj) {
+func dkModCtxLog(c *dkModCtx, details pyx.JsonObj) {
 	if os.MkdirAll(c.snap, 0o777) != nil {
 		return
 	}
 	var b strings.Builder
-	cmDumpsCompact(&b, append(jsonObj{{"timestamp", ptNow()}}, details...))
+	cmDumpsCompact(&b, append(pyx.JsonObj{{K: "timestamp", V: platform.PtNow()}}, details...))
 	line := b.String()
 	path := filepath.Join(c.snap, "mod-actions.log")
-	ptRotateLog(path, ptLogCapDiagnostic)
+	platform.PtRotateLog(path, platform.PtLogCapDiagnostic)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return
@@ -217,11 +222,11 @@ func dkModCtxLog(c *dkModCtx, details jsonObj) {
 }
 
 // record is mod_action_booking.record(facade, event).
-func record(c *dkModCtx, event any) (res jsonObj) {
-	o, isD := event.(jsonObj)
+func record(c *dkModCtx, event any) (res pyx.JsonObj) {
+	o, isD := event.(pyx.JsonObj)
 	var action any
 	if isD {
-		action = ptQGet(o, "action", nil)
+		action = pyx.PtQGet(o, "action", nil)
 	}
 	if isD && dkModStrIs(action, "fresh") {
 		return fresh(c, o)
@@ -235,7 +240,7 @@ func record(c *dkModCtx, event any) (res jsonObj) {
 		return dkModFail("unsupported-action")
 	}
 	for _, k := range []string{"auto", "proof"} {
-		if v, has := jsonObjGet(o, k); has {
+		if v, has := pyx.JsonObjGet(o, k); has {
 			if _, isB := v.(bool); !isB {
 				return dkModFail("invalid-auto-proof")
 			}
@@ -254,13 +259,13 @@ func record(c *dkModCtx, event any) (res jsonObj) {
 }
 
 // dkModIdentity is mod_action_booking._identity(event).
-func dkModIdentity(o jsonObj) (string, string, float64) {
-	sid, ok1 := dkModID(ptQGet(o, "session_id", nil))
-	ident, ok2 := dkModID(ptQGet(o, "action_id", nil))
+func dkModIdentity(o pyx.JsonObj) (string, string, float64) {
+	sid, ok1 := dkModID(pyx.PtQGet(o, "session_id", nil))
+	ident, ok2 := dkModID(pyx.PtQGet(o, "action_id", nil))
 	if !ok1 || !ok2 {
 		dkModRaise("ValueError")
 	}
-	tv, has := jsonObjGet(o, "timestamp")
+	tv, has := pyx.JsonObjGet(o, "timestamp")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -272,11 +277,11 @@ func dkModIdentity(o jsonObj) (string, string, float64) {
 }
 
 // dkModFlags is {key: event[key] for key in ('auto', 'proof') if key in event}.
-func dkModFlags(o jsonObj) jsonObj {
-	var out jsonObj
+func dkModFlags(o pyx.JsonObj) pyx.JsonObj {
+	var out pyx.JsonObj
 	for _, k := range []string{"auto", "proof"} {
-		if v, has := jsonObjGet(o, k); has {
-			out = append(out, jsonKV{k, v})
+		if v, has := pyx.JsonObjGet(o, k); has {
+			out = append(out, pyx.JsonKV{K: k, V: v})
 		}
 	}
 	return out
@@ -292,7 +297,7 @@ func ensureReady(c *dkModCtx) string {
 	if c.ready || c.initErr != "" {
 		return c.initErr
 	}
-	ok, class := trendsReadyClass(c.e.ptQEnv, "a trends.db the native _init_trends_db cannot create or migrate", trendsAnyErr)
+	ok, class := trendsReadyClass(c.e.Env, "a trends.db the native _init_trends_db cannot create or migrate", trendsAnyErr)
 	if ok {
 		c.ready = true
 		return ""
@@ -302,7 +307,7 @@ func ensureReady(c *dkModCtx) string {
 }
 
 // connect is _init_trends_db() on a database it leaves as is.
-func connect(c *dkModCtx) *sqlDB {
+func connect(c *dkModCtx) *platform.SqlDB {
 	if class := ensureReady(c); class != "" {
 		dkModRaise(class)
 	}
@@ -320,7 +325,7 @@ func (c *dkModCtx) allPrices() colPrices {
 
 func (c *dkModCtx) tierName() string {
 	if c.tierN == "" {
-		c.tierN = pricingTier(c.e.ptQEnv)
+		c.tierN = pricingTier(c.e.Env)
 	}
 	return c.tierN
 }
@@ -331,12 +336,12 @@ func (c *dkModCtx) card(model string) *priceCard { return c.allPrices().card(mod
 // modelStr is a model value for the pricing helpers: ok=false when it is
 // falsy (no card); a truthy non-str raises inside .lower(): not reproduced.
 func dkModModelStr(m any) (string, bool) {
-	if !ptQTruthy(m) {
+	if !pyx.PtQTruthy(m) {
 		return "", false
 	}
 	s, ok := m.(string)
 	if !ok {
-		ptQFail("model id of an unusual type")
+		pyx.PtQFail("model id of an unusual type")
 	}
 	return s, true
 }
@@ -364,34 +369,34 @@ func dkModDB(err error) {
 	if err == nil {
 		return
 	}
-	var pe *sqlError
+	var pe *platform.SqlError
 	if errors.As(err, &pe) {
-		dkModRaise(pe.class)
+		dkModRaise(pe.Class)
 	}
-	ptQFail("database error this port does not classify")
+	pyx.PtQFail("database error this port does not classify")
 }
 
-func dkModExec(db *sqlDB, sql string, args ...any) int64 {
-	n, err := db.exec(sql, args...)
+func dkModExec(db *platform.SqlDB, sql string, args ...any) int64 {
+	n, err := db.Exec(sql, args...)
 	dkModDB(err)
 	return n
 }
 
-func dkModQuery(db *sqlDB, sql string, args ...any) [][]any {
-	rows, err := db.query(sql, args...)
+func dkModQuery(db *platform.SqlDB, sql string, args ...any) [][]any {
+	rows, err := db.Query(sql, args...)
 	dkModDB(err)
 	return rows
 }
 
 // dkModGuard is `except Exception: conn.rollback(); raise` plus
 // `finally: conn.close()` (deferred).
-func dkModGuard(db *sqlDB) {
+func dkModGuard(db *platform.SqlDB) {
 	if r := recover(); r != nil {
-		_ = db.rollback()
-		db.close()
+		_ = db.Rollback()
+		db.Close()
 		panic(r)
 	}
-	db.close()
+	db.Close()
 }
 
 // ---- OS errors -----------------------------------------------------------------
@@ -428,7 +433,7 @@ func dkModRaiseOS(err error, late bool) {
 	cls, ok := dkModOSClass(err)
 	if !ok {
 		if !late {
-			ptQFail("an OS error this port does not classify")
+			pyx.PtQFail("an OS error this port does not classify")
 		}
 		cls = "OSError"
 	}
@@ -450,7 +455,7 @@ func dkModID(v any) (string, bool) {
 
 // dkModOr is `a or b`.
 func dkModOr(a, b any) any {
-	if ptQTruthy(a) {
+	if pyx.PtQTruthy(a) {
 		return a
 	}
 	return b
@@ -460,11 +465,11 @@ func dkModFinite64(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) 
 
 // dkModFloat is float(v), raising TypeError / ValueError.
 func dkModFloat(v any) float64 {
-	f, st := pyFloatAny(v)
+	f, st := pyx.FloatAny(v)
 	switch st {
-	case pyFloatTypeError:
+	case pyx.FloatTypeError:
 		dkModRaise("TypeError")
-	case pyFloatValueError:
+	case pyx.FloatValueError:
 		dkModRaise("ValueError")
 	}
 	return f
@@ -477,15 +482,15 @@ func dkModPyInt(v any) (int64, bool) {
 	case int64:
 		return x, true
 	case json.Number:
-		if !pyNumberIsInt(x) {
+		if !pyx.NumberIsInt(x) {
 			return 0, false
 		}
 		n, ok := new(big.Int).SetString(string(x), 10)
 		if !ok {
-			ptQFail("an int literal this port cannot read")
+			pyx.PtQFail("an int literal this port cannot read")
 		}
 		if n.BitLen() > 53 {
-			ptQFail("int beyond 2**53")
+			pyx.PtQFail("int beyond 2**53")
 		}
 		return n.Int64(), true
 	}
@@ -501,7 +506,7 @@ func dkModTruncFloat(f float64) int64 {
 		dkModRaise("OverflowError")
 	}
 	if math.Abs(f) >= 9.2e18 {
-		ptQFail("int() beyond int64")
+		pyx.PtQFail("int() beyond int64")
 	}
 	return int64(f)
 }
@@ -517,29 +522,29 @@ func dkModIntOf(v any) int64 {
 	case int64:
 		return x
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, ok := new(big.Int).SetString(string(x), 10)
 			if !ok || !n.IsInt64() {
-				ptQFail("int beyond int64")
+				pyx.PtQFail("int beyond int64")
 			}
 			return n.Int64()
 		}
-		return dkModTruncFloat(pyFloatOf(x))
+		return dkModTruncFloat(pyx.FloatOf(x))
 	case float64:
 		return dkModTruncFloat(x)
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			ptQFail("int() of an unusual str")
+			pyx.PtQFail("int() of an unusual str")
 		}
 		if !valid {
 			dkModRaise("ValueError")
 		}
 		return n
-	case nil, []any, jsonObj:
+	case nil, []any, pyx.JsonObj:
 		dkModRaise("TypeError")
 	}
-	ptQFail("int() of an unexpected type")
+	pyx.PtQFail("int() of an unexpected type")
 	return 0
 }
 
@@ -565,21 +570,21 @@ func dkModNumOf(v any) (dkModN, bool) {
 		return dkModN{f: x, isF: true}, true
 	case *big.Int:
 		return dkModN{r: new(big.Rat).SetInt(x)}, true
-	case jsonRaw:
+	case pyx.JsonRaw:
 		z, ok := new(big.Int).SetString(string(x), 10)
 		if !ok {
-			ptQFail("a raw value that is not an int")
+			pyx.PtQFail("a raw value that is not an int")
 		}
 		return dkModN{r: new(big.Rat).SetInt(z)}, true
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			z, ok := new(big.Int).SetString(string(x), 10)
 			if !ok {
-				ptQFail("an int literal this port cannot read")
+				pyx.PtQFail("an int literal this port cannot read")
 			}
 			return dkModN{r: new(big.Rat).SetInt(z)}, true
 		}
-		return dkModN{f: pyFloatOf(x), isF: true}, true
+		return dkModN{f: pyx.FloatOf(x), isF: true}, true
 	}
 	return dkModN{}, false
 }
@@ -621,7 +626,7 @@ func dkModFloatN(n dkModN) float64 {
 		return n.f
 	}
 	if !n.r.IsInt() || n.r.Num().BitLen() > 53 {
-		ptQFail("int beyond 2**53 in float arithmetic")
+		pyx.PtQFail("int beyond 2**53 in float arithmetic")
 	}
 	return float64(n.r.Num().Int64())
 }
@@ -653,14 +658,14 @@ func dkModEq(a, b any) bool {
 			}
 		}
 		return true
-	case jsonObj:
-		y, ok := b.(jsonObj)
+	case pyx.JsonObj:
+		y, ok := b.(pyx.JsonObj)
 		if !ok || len(x) != len(y) {
 			return false
 		}
 		for _, kv := range x {
-			w, has := jsonObjGet(y, kv.k)
-			if !has || !dkModEq(kv.v, w) {
+			w, has := pyx.JsonObjGet(y, kv.K)
+			if !has || !dkModEq(kv.V, w) {
 				return false
 			}
 		}
@@ -686,16 +691,16 @@ func dkModFinite(v any) bool {
 	case float64:
 		return dkModFinite64(x)
 	case json.Number:
-		return pyNumberIsInt(x) || dkModFinite64(pyFloatOf(x))
+		return pyx.NumberIsInt(x) || dkModFinite64(pyx.FloatOf(x))
 	case []any:
 		for _, e := range x {
 			if !dkModFinite(e) {
 				return false
 			}
 		}
-	case jsonObj:
+	case pyx.JsonObj:
 		for _, kv := range x {
-			if !dkModFinite(kv.v) {
+			if !dkModFinite(kv.V) {
 				return false
 			}
 		}
@@ -742,17 +747,17 @@ type dkModPath struct{ str, name string }
 // components drop. UNC / device paths and NUL characters hand off.
 func dkModPathOf(s string) dkModPath {
 	if strings.ContainsRune(s, 0) {
-		ptQFail("NUL in a path")
+		pyx.PtQFail("NUL in a path")
 	}
 	t := strings.ReplaceAll(s, "/", `\`)
 	if strings.HasPrefix(t, `\\`) {
-		ptQFail("UNC or device path")
+		pyx.PtQFail("UNC or device path")
 	}
 	drive := ""
 	if len(t) >= 2 && t[1] == ':' {
 		ch := t[0]
 		if !(ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z') {
-			ptQFail("unusual drive")
+			pyx.PtQFail("unusual drive")
 		}
 		drive, t = t[:2], t[2:]
 	}
@@ -787,7 +792,7 @@ func dkModTranscriptPath(s string) dkModPath {
 	}
 	drive, rest, ok := mtUNCDrive(t)
 	if !ok {
-		ptQFail("device path or incomplete UNC path")
+		pyx.PtQFail("device path or incomplete UNC path")
 	}
 	var parts []string
 	for _, p := range strings.Split(rest, `\`) {
@@ -812,19 +817,19 @@ func dkModMtime(st os.FileInfo) float64 {
 func dkModFileID(path string) (*big.Int, *big.Int) {
 	p16, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		ptQFail("path the Windows API cannot take")
+		pyx.PtQFail("path the Windows API cannot take")
 	}
 	h, err := windows.CreateFile(p16, windows.FILE_READ_ATTRIBUTES,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
 		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
-		ptQFail("file identity unavailable")
+		pyx.PtQFail("file identity unavailable")
 	}
 	f := os.NewFile(uintptr(h), path)
 	defer f.Close()
 	dev, ino, _, ok := ptQFstat(f)
 	if !ok {
-		ptQFail("file identity unavailable")
+		pyx.PtQFail("file identity unavailable")
 	}
 	return dev, ino
 }
@@ -846,104 +851,13 @@ func dkModSplitStamp(t float64) (int64, int64) {
 }
 
 // dkModLocalISO is datetime.fromtimestamp(t).isoformat() (local, naive):
-// the UCRT's localtime_s fields (mtWall) plus the microseconds. Timestamps the
+// the UCRT's localtime_s fields (platform.MtWall) plus the microseconds. Timestamps the
 // C runtime may refuse hand off.
 func dkModLocalISO(t float64) string {
 	if !(t > 3*86400 && t < 3e10) {
-		ptQFail("fromtimestamp outside the range this port reproduces")
+		pyx.PtQFail("fromtimestamp outside the range this port reproduces")
 	}
 	sec, us := dkModSplitStamp(t)
 	tz, set := os.LookupEnv("TZ")
-	return ptPyNowISO(time.Unix(mtWall(sec, tz, set), us*1000).UTC())
-}
-
-// dkModCRTLocal is the UCRT's _localtime64_s(sec) without TZ (tzset from
-// GetTimeZoneInformation, localtime.cpp / tzset.cpp _isindst), for sec past
-// the first three days: the local wall time, as seconds since the epoch read
-// as UTC. The UCRT applies the current DST rule to every year.
-func dkModCRTLocal(sec int64, tzi *syscall.Timezoneinformation) int64 {
-	timezone := int64(tzi.Bias) * 60
-	if tzi.StandardDate.Month != 0 {
-		timezone += int64(tzi.StandardBias) * 60
-	}
-	daylight := tzi.DaylightDate.Month != 0 && tzi.DaylightBias != 0
-	dstbias := int64(0)
-	if daylight {
-		dstbias = int64(tzi.DaylightBias-tzi.StandardBias) * 60
-	}
-	ltime := sec - timezone
-	if daylight && dkModCRTIsDST(time.Unix(ltime, 0).UTC(), tzi, dstbias) {
-		ltime -= dstbias
-	}
-	return ltime
-}
-
-var (
-	dkModCRTDays   = [13]int{-1, 30, 58, 89, 119, 150, 180, 211, 242, 272, 303, 333, 364}
-	dkModCRTLpDays = [13]int{-1, 30, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365}
-)
-
-// dkModCRTIsDST is _isindst_nolock for tb, the standard local time.
-func dkModCRTIsDST(tb time.Time, tzi *syscall.Timezoneinformation, dstbias int64) bool {
-	year := tb.Year() - 1900 // tm_year
-	leap := func(yr int) bool { return yr%4 == 0 && yr%100 != 0 || (yr+1900)%400 == 0 }
-	days := func(i int) int {
-		if leap(year) {
-			return dkModCRTLpDays[i]
-		}
-		return dkModCRTDays[i]
-	}
-	const msPerDay = 24 * 60 * 60 * 1000
-	cvt := func(st syscall.Systemtime) (yd, ms int) {
-		month := int(st.Month)
-		if st.Year == 0 { // day in month: wDay is the week (5 = last)
-			yd = 1 + days(month-1)
-			elapsedLeap := (year-1)/4 - (year-1)/100 + (year+299)/400 - 17
-			monthdow := (yd + (year-70)*365 + elapsedLeap + 4) % 7
-			week, dow := int(st.Day), int(st.DayOfWeek)
-			if monthdow <= dow {
-				yd += (dow - monthdow) + (week-1)*7
-			} else {
-				yd += (dow - monthdow) + week*7
-			}
-			if week == 5 && yd > days(month) {
-				yd -= 7
-			}
-		} else {
-			yd = days(month-1) + int(st.Day)
-		}
-		ms = int(st.Milliseconds) + 1000*(int(st.Second)+60*(int(st.Minute)+60*int(st.Hour)))
-		return
-	}
-	startYD, startMS := cvt(tzi.DaylightDate)
-	endYD, endMS := cvt(tzi.StandardDate)
-	endMS += int(dstbias) * 1000 // the end is given in daylight time
-	if endMS < 0 {
-		endMS += msPerDay
-		endYD--
-	} else if endMS >= msPerDay {
-		endMS -= msPerDay
-		endYD++
-	}
-	yday := tb.YearDay() - 1
-	if startYD < endYD {
-		if yday < startYD || yday > endYD {
-			return false
-		}
-		if yday > startYD && yday < endYD {
-			return true
-		}
-	} else {
-		if yday < endYD || yday > startYD {
-			return true
-		}
-		if yday > endYD && yday < startYD {
-			return false
-		}
-	}
-	ms := 1000 * (tb.Second() + 60*tb.Minute() + 3600*tb.Hour())
-	if yday == startYD {
-		return ms >= startMS
-	}
-	return ms < endMS
+	return pyx.PtPyNowISO(time.Unix(platform.MtWall(sec, tz, set), us*1000).UTC())
 }

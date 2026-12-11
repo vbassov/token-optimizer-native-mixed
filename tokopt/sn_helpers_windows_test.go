@@ -13,10 +13,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // snIsolate points every location the commands resolve at a fresh temp tree
-// and returns the fake home and its .claude dir. ptPluginRoot is restored.
+// and returns the fake home and its .claude dir. platform.PtPluginRoot is restored.
 func snIsolate(t *testing.T) (home, claudeDir string) {
 	t.Helper()
 	home = t.TempDir()
@@ -36,8 +38,8 @@ func snIsolate(t *testing.T) (home, claudeDir string) {
 		"CLAUDE_CODE_REMOTE_SESSION_ID", "CLAUDE_CODE_CONTAINER_ID", "CLAUDE_CODE_REMOTE"} {
 		t.Setenv(k, "")
 	}
-	saved := ptPluginRoot
-	t.Cleanup(func() { ptPluginRoot = saved })
+	saved := platform.PtPluginRoot
+	t.Cleanup(func() { platform.PtPluginRoot = saved })
 	return home, claudeDir
 }
 

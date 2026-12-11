@@ -9,6 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const exSearchLimit = 20
@@ -47,9 +50,9 @@ func exCol(v any) string {
 	case int64:
 		return strconv.FormatInt(x, 10)
 	case float64:
-		return pyFloatStr(x)
+		return pyx.FloatStr(x)
 	}
-	ptQFail("blob column")
+	pyx.PtQFail("blob column")
 	return ""
 }
 
@@ -64,7 +67,7 @@ func exColTruthy(v any) bool {
 	case float64:
 		return x != 0
 	}
-	ptQFail("blob column")
+	pyx.PtQFail("blob column")
 	return false
 }
 
@@ -75,7 +78,7 @@ func exColText(v any) string {
 	}
 	s, ok := v.(string)
 	if !ok {
-		ptQFail("column that is not text")
+		pyx.PtQFail("column that is not text")
 	}
 	return s
 }
@@ -92,10 +95,10 @@ func exCaptured(v any) string {
 	case float64:
 		f = x
 	default:
-		ptQFail("timestamp that is not a number")
+		pyx.PtQFail("timestamp that is not a number")
 	}
 	if !(f >= 0 && f < 1<<35) {
-		ptQFail("timestamp out of range")
+		pyx.PtQFail("timestamp out of range")
 	}
 	sec, frac := math.Modf(f)
 	us := math.RoundToEven(frac * 1e6)
@@ -104,30 +107,30 @@ func exCaptured(v any) string {
 
 // exRows is search_tool_outputs(query) on the session's store.
 func exRows(query, sid string) [][]any {
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		ptQFail("snapshot dir does not resolve")
+		pyx.PtQFail("snapshot dir does not resolve")
 	}
 	store := newPtStore(snap, sid)
 	db, err := store.connect()
 	if err != nil {
-		ptQFail("session store does not open") // Python prints "Search failed: ..."
+		pyx.PtQFail("session store does not open") // Python prints "Search failed: ..."
 	}
 	defer store.close()
 	if ptFTS5Available != nil && *ptFTS5Available {
-		rows, err := db.query(exSearchFTS, query, exSearchLimit)
+		rows, err := db.Query(exSearchFTS, query, exSearchLimit)
 		if err == nil {
 			return rows
 		}
-		if !isOperational(err) {
-			ptQFail("search failed")
+		if !platform.IsOperational(err) {
+			pyx.PtQFail("search failed")
 		}
 	}
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(query) + "%"
-	rows, err := db.query(exSearchLike, pattern, pattern, pattern, pattern, pattern, pattern, pattern, exSearchLimit)
+	rows, err := db.Query(exSearchLike, pattern, pattern, pattern, pattern, pattern, pattern, pattern, exSearchLimit)
 	if err != nil {
-		if !isOperational(err) {
-			ptQFail("search failed")
+		if !platform.IsOperational(err) {
+			pyx.PtQFail("search failed")
 		}
 		return nil
 	}
@@ -137,7 +140,7 @@ func exRows(query, sid string) [][]any {
 func exSearch(o *exOptions) *exResult {
 	r := &exResult{}
 	query := *o.searchQuery
-	if stripSpace(query) == "" {
+	if pyx.StripSpace(query) == "" {
 		return r.fail(true, "Usage: expand --search <query> [--session <session_id>]")
 	}
 	sid := ""
@@ -152,7 +155,7 @@ func exSearch(o *exOptions) *exResult {
 		sid = env
 	}
 	if !ptSessionIDOK(sid) {
-		ptQFail("a random fallback store")
+		pyx.PtQFail("a random fallback store")
 	}
 	rows := exRows(query, sid)
 	if len(rows) == 0 {
@@ -166,14 +169,14 @@ func exSearch(o *exOptions) *exResult {
 		// index_truncated, snippet
 		cmd, src := exColText(row[2]), exColText(row[3])
 		lang, origin := exColText(row[4]), exColText(row[5])
-		snippet := runeHead(strings.ReplaceAll(exColText(row[11]), "\n", " "), 120)
+		snippet := pyx.RuneHead(strings.ReplaceAll(exColText(row[11]), "\n", " "), 120)
 		captured := exCaptured(row[8])
 		if captured == "" {
 			captured = "?"
 		}
 		digest := "?"
 		if exColTruthy(row[6]) {
-			digest = runeHead(exCol(row[6]), 16)
+			digest = pyx.RuneHead(exCol(row[6]), 16)
 		}
 		chars := "?"
 		if row[7] != nil {
@@ -190,10 +193,10 @@ func exSearch(o *exOptions) *exResult {
 		r.print("    tool: " + exCol(row[1]) + "  origin: " + origin + "  lang: " + lang)
 		r.print("    captured: " + captured + "  hash: " + digest + "  chars: " + chars + "  stored_truncated: " + truncated)
 		if cmd != "" {
-			r.print("    cmd/path: " + runeHead(cmd, 120))
+			r.print("    cmd/path: " + pyx.RuneHead(cmd, 120))
 		}
 		if src != "" {
-			r.print("    source: " + runeHead(src, 120))
+			r.print("    source: " + pyx.RuneHead(src, 120))
 		}
 		if snippet != "" {
 			r.print("    snippet: " + snippet)

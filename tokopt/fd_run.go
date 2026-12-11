@@ -9,8 +9,8 @@ package main
 // cases is decided here the way run.py decides it:
 //
 //   - a CLAUDE_CONFIG_DIR that needs `~` expansion, or whose path changes when
-//     resolved (claudeConfigDir, paths.go);
-//   - JSON that Go's decoder and Python's differ on (BOM, NaN, ...): jsonLoads
+//     resolved (platform.ClaudeConfigDir, paths.go);
+//   - JSON that Go's decoder and Python's differ on (BOM, NaN, ...): pyx.JsonLoads
 //     is the Python rules, and every failure reads as run.py reads it;
 //   - the consent backfill that rewrites config.json (fdConsent);
 //   - a TOKEN_OPTIMIZER_RUNTIME other than "claude" (fdRuntimeWarn);
@@ -27,6 +27,9 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // fdStderr is where run.py's own stderr lines go (a variable for the tests).
@@ -36,19 +39,19 @@ var fdStderr io.Writer = os.Stderr
 // CLAUDE_CONFIG_DIR "~" or a home that cannot be found (run.py lets that
 // error out; its callers fail open).
 func fdSettingsPath() (path string, raised bool) {
-	dir, err := claudeConfigDir()
-	if errors.Is(err, errConfigDirUnexpandable) {
+	dir, err := platform.ClaudeConfigDir()
+	if errors.Is(err, platform.ErrConfigDirUnexpandable) {
 		return "", true
 	}
 	if dir == "" {
-		home, ok := userHome()
+		home, ok := platform.UserHome()
 		if !ok {
 			return "", true // Path.home() raises
 		}
 		dir = filepath.Join(home, ".claude")
 	}
 	p := filepath.Join(dir, "settings.json")
-	if !isFileFollow(p) || isSymlink(p) {
+	if !platform.IsFileFollow(p) || platform.IsSymlink(p) {
 		return "", false
 	}
 	return p, false
@@ -58,8 +61,8 @@ func fdSettingsPath() (path string, raised bool) {
 // error (unreadable, over capBytes, invalid UTF-8, a BOM, bad JSON, nesting
 // too deep), which every caller below treats as run.py's except clause does.
 func fdLoadJSON(p string, capBytes int64) (any, bool) {
-	f := readJSONFile(p, jsonFileOpts{maxBytes: capBytes})
-	return f.v, f.state == jsonFileOK
+	f := platform.ReadJSONFile(p, platform.JsonFileOpts{MaxBytes: capBytes})
+	return f.V, f.State == platform.JsonFileOK
 }
 
 const fdCfgMax = 4_000_000 // run.py's _CFG_MAX
@@ -71,7 +74,7 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 	}
 	meta := filepath.Join(pluginRoot, ".claude-plugin")
 	pj, mj := filepath.Join(meta, "plugin.json"), filepath.Join(meta, "marketplace.json")
-	if !isFileFollow(pj) || !isFileFollow(mj) {
+	if !platform.IsFileFollow(pj) || !platform.IsFileFollow(mj) {
 		return false
 	}
 	name := func(p string) (string, bool) {
@@ -79,11 +82,11 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 		if !ok {
 			return "", false
 		}
-		o, isObj := v.(jsonObj)
+		o, isObj := v.(pyx.JsonObj)
 		if !isObj {
 			return "", false // .get on a non-dict raises
 		}
-		n, present := jsonObjGet(o, "name")
+		n, present := pyx.JsonObjGet(o, "name")
 		if !present {
 			return "", true
 		}
@@ -91,7 +94,7 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 		if !isStr {
 			return "", false // .strip() on a non-str raises
 		}
-		return stripSpace(s), true
+		return pyx.StripSpace(s), true
 	}
 	// The size caps are checked for both files before either is parsed.
 	for _, p := range []string{pj, mj} {
@@ -112,19 +115,19 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 	if !ok {
 		return false
 	}
-	so, ok := sv.(jsonObj)
+	so, ok := sv.(pyx.JsonObj)
 	if !ok {
 		return false
 	}
-	epv, present := jsonObjGet(so, "enabledPlugins")
+	epv, present := pyx.JsonObjGet(so, "enabledPlugins")
 	if !present {
 		return false
 	}
-	ep, ok := epv.(jsonObj)
+	ep, ok := epv.(pyx.JsonObj)
 	if !ok {
 		return false
 	}
-	v, present := jsonObjGet(ep, pn+"@"+mn)
+	v, present := pyx.JsonObjGet(ep, pn+"@"+mn)
 	b, isBool := v.(bool)
 	return present && isBool && !b
 }
@@ -132,15 +135,15 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 // fdCoworkStandDown is run.py's _cowork_copy_should_stand_down: the Cowork
 // build on a desktop host that already has the standard plugin.
 func fdCoworkStandDown(pluginRoot string) bool {
-	switch strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_REMOTE"))) {
+	switch strings.ToLower(pyx.StripSpace(os.Getenv("CLAUDE_CODE_REMOTE"))) {
 	case "1", "true", "yes", "on":
 		return false
 	}
-	if stripSpace(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" || pluginRoot == "" {
+	if pyx.StripSpace(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" || pluginRoot == "" {
 		return false
 	}
 	pj := filepath.Join(pluginRoot, ".claude-plugin", "plugin.json")
-	if !isFileFollow(pj) {
+	if !platform.IsFileFollow(pj) {
 		return false
 	}
 	if st, err := os.Stat(pj); err != nil || st.Size() > fdCfgMax {
@@ -150,13 +153,13 @@ func fdCoworkStandDown(pluginRoot string) bool {
 	if !ok {
 		return false
 	}
-	po, ok := pv.(jsonObj)
+	po, ok := pv.(pyx.JsonObj)
 	if !ok {
 		return false
 	}
-	nv, _ := jsonObjGet(po, "name")
+	nv, _ := pyx.JsonObjGet(po, "name")
 	name, isStr := nv.(string)
-	if !isStr || stripSpace(name) != "token-optimizer-cowork" {
+	if !isStr || pyx.StripSpace(name) != "token-optimizer-cowork" {
 		return false
 	}
 	settingsPath, raised := fdSettingsPath()
@@ -167,22 +170,22 @@ func fdCoworkStandDown(pluginRoot string) bool {
 	if !ok {
 		return false
 	}
-	so, ok := sv.(jsonObj)
+	so, ok := sv.(pyx.JsonObj)
 	if !ok {
 		return false
 	}
-	if ev, present := jsonObjGet(so, "enabledPlugins"); present {
-		if ep, isObj := ev.(jsonObj); isObj {
+	if ev, present := pyx.JsonObjGet(so, "enabledPlugins"); present {
+		if ep, isObj := ev.(pyx.JsonObj); isObj {
 			for _, kv := range ep {
-				if b, isBool := kv.v.(bool); isBool && b && strings.SplitN(kv.k, "@", 2)[0] == "token-optimizer" {
+				if b, isBool := kv.V.(bool); isBool && b && strings.SplitN(kv.K, "@", 2)[0] == "token-optimizer" {
 					return true
 				}
 			}
 		}
 	}
-	if hv, present := jsonObjGet(so, "hooks"); present && pyTruthyAny(hv) {
+	if hv, present := pyx.JsonObjGet(so, "hooks"); present && pyx.TruthyAny(hv) {
 		// json.dumps(hooks).replace("\\\\", "/"): the marker survives Windows paths.
-		text := strings.ReplaceAll(jsonDumps(hv, true, false), `\\`, "/")
+		text := strings.ReplaceAll(pyx.JsonDumps(hv, true, false), `\\`, "/")
 		if strings.Contains(text, "skills/token-optimizer/scripts/") {
 			return true
 		}
@@ -211,20 +214,20 @@ func fdPyRepr(s string) string {
 		case r == '\r':
 			b.WriteString(`\r`)
 		case r < 0x20 || r == 0x7f:
-			b.WriteString(`\x` + string(hexDigits[r>>4]) + string(hexDigits[r&0xf]))
+			b.WriteString(`\x` + string(pyx.HexDigits[r>>4]) + string(pyx.HexDigits[r&0xf]))
 		case r < 0x7f || unicode.IsPrint(r):
 			b.WriteRune(r)
 		case r < 0x100:
-			b.WriteString(`\x` + string(hexDigits[r>>4]) + string(hexDigits[r&0xf]))
+			b.WriteString(`\x` + string(pyx.HexDigits[r>>4]) + string(pyx.HexDigits[r&0xf]))
 		case r < 0x10000:
 			b.WriteString(`\u`)
 			for shift := 12; shift >= 0; shift -= 4 {
-				b.WriteByte(hexDigits[(r>>uint(shift))&0xf])
+				b.WriteByte(pyx.HexDigits[(r>>uint(shift))&0xf])
 			}
 		default:
 			b.WriteString(`\U`)
 			for shift := 28; shift >= 0; shift -= 4 {
-				b.WriteByte(hexDigits[(r>>uint(shift))&0xf])
+				b.WriteByte(pyx.HexDigits[(r>>uint(shift))&0xf])
 			}
 		}
 	}
@@ -236,7 +239,7 @@ func fdPyRepr(s string) string {
 // TOKEN_OPTIMIZER_RUNTIME other than "" or "claude" is reported once on stderr
 // and ignored (the child always gets "claude").
 func fdRuntimeWarn() {
-	override := strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_RUNTIME")))
+	override := strings.ToLower(pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_RUNTIME")))
 	if override == "" || override == "claude" {
 		return
 	}
@@ -256,7 +259,7 @@ const fdConsentLogCap = 256 * 1024
 // fdConsentDiag is _consent_log_diagnostics for an unexpected error (best
 // effort; the file lives in the snapshot dir, capped like run.py's).
 func fdConsentDiag(why string) {
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok || snap == "" {
 		return
 	}
@@ -264,53 +267,53 @@ func fdConsentDiag(why string) {
 	if os.MkdirAll(filepath.Dir(p), 0o777) != nil {
 		return
 	}
-	_ = ptAppendLog(p, []byte("[Token Optimizer] _check_consent unexpected error, failing open: "+why+"\n"),
+	_ = platform.PtAppendLog(p, []byte("[Token Optimizer] _check_consent unexpected error, failing open: "+why+"\n"),
 		0o666, fdConsentLogCap) // rotated at the cap (pt_logrotate.go)
 }
 
 // fdPluginDataIdentity is plugin_env.resolve_claude_plugin_data_env: the
 // CLAUDE_PLUGIN_DATA dir when installed_plugins.json declares it as this
-// plugin's, else "". claudeHome is runtime_env.claude_home().
+// plugin's, else "". platform.ClaudeHome is runtime_env.claude_home().
 func fdPluginDataIdentity(claudeHome string) string {
 	envVal := os.Getenv("CLAUDE_PLUGIN_DATA")
 	if envVal == "" {
 		return ""
 	}
-	resolved := resolveLoose(envVal)
+	resolved := platform.ResolveLoose(envVal)
 	base := filepath.Join(claudeHome, "plugins", "data")
-	if !isSafeSubdir(resolved, base) {
+	if !platform.IsSafeSubdir(resolved, base) {
 		return ""
 	}
 	registry := filepath.Join(claudeHome, "plugins", "installed_plugins.json")
-	if !isFileFollow(registry) {
+	if !platform.IsFileFollow(registry) {
 		return ""
 	}
 	rv, ok := fdLoadJSON(registry, 1_048_576)
 	if !ok {
 		return ""
 	}
-	ro, ok := rv.(jsonObj)
+	ro, ok := rv.(pyx.JsonObj)
 	if !ok {
 		return ""
 	}
-	plugins := jsonObj{}
-	if pv, present := jsonObjGet(ro, "plugins"); present {
-		po, isObj := pv.(jsonObj)
+	plugins := pyx.JsonObj{}
+	if pv, present := pyx.JsonObjGet(ro, "plugins"); present {
+		po, isObj := pv.(pyx.JsonObj)
 		if !isObj {
 			return ""
 		}
 		plugins = po
 	}
 	for _, kv := range plugins {
-		if !strings.HasPrefix(kv.k, "token-optimizer@") {
+		if !strings.HasPrefix(kv.K, "token-optimizer@") {
 			continue
 		}
-		mkt := kv.k[len("token-optimizer@"):]
-		if !safeMarketplaceName().MatchString(mkt) {
+		mkt := kv.K[len("token-optimizer@"):]
+		if !platform.SafeMarketplaceName().MatchString(mkt) {
 			continue
 		}
 		cand := filepath.Join(base, "token-optimizer-"+mkt)
-		if isSafeSubdir(cand, base) && samePath(resolveLoose(cand), resolved) {
+		if platform.IsSafeSubdir(cand, base) && platform.SamePath(platform.ResolveLoose(cand), resolved) {
 			return resolved
 		}
 	}
@@ -327,27 +330,27 @@ func fdConsent() (allowed bool) {
 			allowed = true
 		}
 	}()
-	home, ok := userHome()
+	home, ok := platform.UserHome()
 	if !ok {
 		fdConsentDiag("no home directory")
 		return true
 	}
 	configPath := ""
 	if pd := os.Getenv("CLAUDE_PLUGIN_DATA"); pd != "" {
-		if !strings.HasPrefix(resolveLoose(pd), home) {
+		if !strings.HasPrefix(platform.ResolveLoose(pd), home) {
 			return true // outside home: skip (fail open)
 		}
 		// Python imports plugin_env from the plugin tree; here the resolver is
 		// always present, so a foreign value always falls to the legacy chain.
-		if ch, ok := claudeHome(); ok {
+		if ch, ok := platform.ClaudeHome(); ok {
 			if id := fdPluginDataIdentity(ch); id != "" {
 				configPath = filepath.Join(id, "config", "config.json")
 			}
 		}
 	}
 	if configPath == "" {
-		dir, err := claudeConfigDir()
-		if errors.Is(err, errConfigDirUnexpandable) {
+		dir, err := platform.ClaudeConfigDir()
+		if errors.Is(err, platform.ErrConfigDirUnexpandable) {
 			fdConsentDiag("CLAUDE_CONFIG_DIR could not be expanded")
 			return true
 		}
@@ -357,10 +360,10 @@ func fdConsent() (allowed bool) {
 			configPath = filepath.Join(home, ".claude", "token-optimizer", "config.json")
 		}
 	}
-	if !isFileFollow(configPath) && !isDirFollow(configPath) {
+	if !platform.IsFileFollow(configPath) && !platform.IsDirFollow(configPath) {
 		return true // missing
 	}
-	if isSymlink(configPath) {
+	if platform.IsSymlink(configPath) {
 		return true
 	}
 	st, err := os.Stat(configPath)
@@ -375,21 +378,21 @@ func fdConsent() (allowed bool) {
 		fdConsentDiag("config.json is not UTF-8")
 		return true
 	}
-	v, err := jsonLoads(string(data))
+	v, err := pyx.JsonLoads(string(data))
 	if err != nil {
 		return true // JSONDecodeError (and anything deeper) fails open
 	}
-	cfg, isObj := v.(jsonObj)
+	cfg, isObj := v.(pyx.JsonObj)
 	if !isObj {
 		fdConsentDiag("config.json is not an object")
 		return true
 	}
-	ent, hasEnt := jsonObjGet(cfg, "enterprise_consent_shown")
-	if hasEnt && pyTruthyAny(ent) {
+	ent, hasEnt := pyx.JsonObjGet(cfg, "enterprise_consent_shown")
+	if hasEnt && pyx.TruthyAny(ent) {
 		return true
 	}
-	v5, hasV5 := jsonObjGet(cfg, "v5_welcome_shown")
-	if hasV5 && pyTruthyAny(v5) && !hasEnt {
+	v5, hasV5 := pyx.JsonObjGet(cfg, "v5_welcome_shown")
+	if hasV5 && pyx.TruthyAny(v5) && !hasEnt {
 		// Backfill: existing users who saw the v5 welcome consented implicitly.
 		cfg = jsonObjSet(cfg, "enterprise_consent_shown", true)
 		fdWriteConsentBackfill(configPath, cfg)
@@ -403,6 +406,6 @@ func fdConsent() (allowed bool) {
 
 // fdWriteConsentBackfill is run.py's atomic json.dump(config, indent=2) +
 // os.replace (text mode on Windows: CRLF, no trailing newline). Never fails.
-func fdWriteConsentBackfill(configPath string, cfg jsonObj) {
-	_ = writeStringAtomic(configPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n"), 0o600)
+func fdWriteConsentBackfill(configPath string, cfg pyx.JsonObj) {
+	_ = platform.WriteStringAtomic(configPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n"), 0o600)
 }

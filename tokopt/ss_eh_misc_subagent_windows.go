@@ -26,6 +26,9 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -58,11 +61,11 @@ func ssEHSubagentCache(c *ssCtx) {
 
 // ssSCEnvWord is str(os.environ.get(ENV)).strip().lower() ("" and false when unset).
 func ssSCEnvWord(c *ssCtx, key string) (string, bool) {
-	raw, set := c.env.env(key)
+	raw, set := c.env.Getenv(key)
 	if !set {
 		return "", false
 	}
-	return ptQLower(stripSpace(raw)), true
+	return pyx.PtQLower(pyx.StripSpace(raw)), true
 }
 
 // ssSCEnable is subagent_cache_enable(automatic=True) followed by the
@@ -92,7 +95,7 @@ func ssSCEnable(c *ssCtx) {
 		if !ok {
 			return // unknown-settings
 		}
-		val, has := jsonObjGet(data, ssSCKey)
+		val, has := pyx.JsonObjGet(data, ssSCKey)
 		if s, isStr := val.(string); has && isStr && s == "1h" {
 			ssSCJudgeInPlace(c)
 			return
@@ -108,7 +111,7 @@ func ssSCEnable(c *ssCtx) {
 		return
 	}
 	for _, k := range []string{"CLAUDE_CODE_SUBAGENT_PROMPT_CACHE_TTL", "FORCE_PROMPT_CACHING_5M"} {
-		if v, _ := c.env.env(k); stripSpace(v) != "" {
+		if v, _ := c.env.Getenv(k); pyx.StripSpace(v) != "" {
 			return // env-override
 		}
 	}
@@ -119,8 +122,8 @@ func ssSCEnable(c *ssCtx) {
 	if !ok {
 		return
 	}
-	if val, has := jsonObjGet(data, ssSCKey); has {
-		ssSCWriteMarker(c, jsonObj{{"state", "user-set"}, {"ts", now}, {"set_by", "user"}})
+	if val, has := pyx.JsonObjGet(data, ssSCKey); has {
+		ssSCWriteMarker(c, pyx.JsonObj{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
 		if s, isStr := val.(string); isStr && s == "1h" {
 			ssSCJudgeInPlace(c)
 		}
@@ -130,61 +133,61 @@ func ssSCEnable(c *ssCtx) {
 }
 
 // ssSCState is (marker or {}).get("state") as a str ("" for anything else).
-func ssSCState(marker jsonObj) string {
-	v, _ := jsonObjGet(marker, "state")
+func ssSCState(marker pyx.JsonObj) string {
+	v, _ := pyx.JsonObjGet(marker, "state")
 	s, _ := v.(string)
 	return s
 }
 
 // ssSCReadMarker is _subagent_cache_read_marker() (nil: None).
-func ssSCReadMarker(c *ssCtx) jsonObj {
-	f := ptQReadJSON(filepath.Join(c.snap, ssSCMarkerName), false)
-	if f.state != jsonFileOK {
+func ssSCReadMarker(c *ssCtx) pyx.JsonObj {
+	f := platform.PtQReadJSON(filepath.Join(c.snap, ssSCMarkerName), false)
+	if f.State != platform.JsonFileOK {
 		return nil
 	}
-	o, _ := f.v.(jsonObj)
+	o, _ := f.V.(pyx.JsonObj)
 	return o
 }
 
 // ssSCWriteMarker is _subagent_cache_write_marker(record): json.dump to a
 // mkstemp sibling, then os.replace. Never raises.
-func ssSCWriteMarker(c *ssCtx, rec jsonObj) {
+func ssSCWriteMarker(c *ssCtx, rec pyx.JsonObj) {
 	ssMiscWriteJSONAtomic(filepath.Join(c.snap, ssSCMarkerName), rec, ".subagent_cache.")
 }
 
 // ssMiscWriteJSONAtomic is _subagent_cache_write_json_atomic(path, record, prefix)
-// (the mkstemp prefix is Python's; the temp name is writeFileAtomic's).
-func ssMiscWriteJSONAtomic(path string, rec jsonObj, prefix string) {
+// (the mkstemp prefix is Python's; the temp name is platform.WriteFileAtomic's).
+func ssMiscWriteJSONAtomic(path string, rec pyx.JsonObj, prefix string) {
 	_ = prefix
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return
 	}
-	_ = writeStringAtomic(path, jsonDumps(rec, true, false), 0o600)
+	_ = platform.WriteStringAtomic(path, pyx.JsonDumps(rec, true, false), 0o600)
 }
 
 // ssSCExternalHolder is `_subagent_cache_external_key_holder() is not None`:
 // managed-settings.json, then the project's .claude/settings.json and
 // settings.local.json (read utf-8-sig).
 func ssSCExternalHolder(c *ssCtx) bool {
-	if c.env.cwd == "" {
+	if c.env.Cwd == "" {
 		ssMiscAbortNow() // Path.cwd() raised
 	}
-	base, _ := c.env.env("ProgramData")
+	base, _ := c.env.Getenv("ProgramData")
 	if base == "" {
 		base = `C:\ProgramData`
 	}
 	for _, src := range []string{
 		filepath.Join(base, "ClaudeCode", "managed-settings.json"),
-		filepath.Join(c.env.cwd, ".claude", "settings.json"),
-		filepath.Join(c.env.cwd, ".claude", "settings.local.json"),
+		filepath.Join(c.env.Cwd, ".claude", "settings.json"),
+		filepath.Join(c.env.Cwd, ".claude", "settings.local.json"),
 	} {
-		f := ptQReadJSON(src, true)
-		switch f.state {
-		case jsonFileMissing:
+		f := platform.PtQReadJSON(src, true)
+		switch f.State {
+		case platform.JsonFileMissing:
 			continue
-		case jsonFileOK:
-			if o, isObj := f.v.(jsonObj); isObj {
-				if _, has := jsonObjGet(o, ssSCKey); has {
+		case platform.JsonFileOK:
+			if o, isObj := f.V.(pyx.JsonObj); isObj {
+				if _, has := pyx.JsonObjGet(o, ssSCKey); has {
 					return true
 				}
 			}
@@ -203,11 +206,11 @@ func ssSCJudgeInPlace(c *ssCtx) {
 	marker := ssSCReadMarker(c)
 	var since *float64
 	if ssSCState(marker) == "set" {
-		v, has := jsonObjGet(marker, "set_ts")
+		v, has := pyx.JsonObjGet(marker, "set_ts")
 		if !has {
 			ssMiscAbortNow() // marker["set_ts"]: KeyError
 		}
-		if f, st := pyFloatAny(v); st == pyFloatOK {
+		if f, st := pyx.FloatAny(v); st == pyx.FloatOK {
 			since = &f
 		}
 	}
@@ -215,48 +218,48 @@ func ssSCJudgeInPlace(c *ssCtx) {
 }
 
 // ssSCAutoGate is _subagent_cache_auto_gate(marker, now).
-func ssSCAutoGate(c *ssCtx, marker jsonObj, now float64) {
+func ssSCAutoGate(c *ssCtx, marker pyx.JsonObj, now float64) {
 	state, rec := ssSCVerdictFor(c, now)
-	var decision jsonObj
+	var decision pyx.JsonObj
 	if state == "fresh" {
-		complete, _ := jsonObjGet(rec, "complete")
-		payoffV, _ := jsonObjGet(rec, "payoff")
-		payoff, isObj := payoffV.(jsonObj)
-		if ptQTruthy(complete) && isObj {
+		complete, _ := pyx.JsonObjGet(rec, "complete")
+		payoffV, _ := pyx.JsonObjGet(rec, "payoff")
+		payoff, isObj := payoffV.(pyx.JsonObj)
+		if pyx.PtQTruthy(complete) && isObj {
 			decision = ssSCJudge(payoff)
 		} else {
-			reason, _ := jsonObjGet(rec, "reason")
+			reason, _ := pyx.JsonObjGet(rec, "reason")
 			r := "partial"
-			if ptQTruthy(reason) {
-				r = ptQStr(reason)
+			if pyx.PtQTruthy(reason) {
+				r = pyx.PtQStr(reason)
 			}
-			decision = jsonObj{{"decision", "not-enough-data"},
-				{"reason", "not enough data: the last payoff scan did not finish (" + r + ")"}}
+			decision = pyx.JsonObj{{K: "decision", V: "not-enough-data"},
+				{K: "reason", V: "not enough data: the last payoff scan did not finish (" + r + ")"}}
 		}
-		ts, _ := jsonObjGet(rec, "ts")
+		ts, _ := pyx.JsonObjGet(rec, "ts")
 		decision = jsonObjSet(decision, "verdict_ts", ts)
 	} else {
 		ssSCSpawnScan(c, now, nil)
-		decision = jsonObj{{"decision", "pending"}, {"verdict_ts", nil},
-			{"reason", "payoff scan runs in the background; it is judged at a later session start"}}
+		decision = pyx.JsonObj{{K: "decision", V: "pending"}, {K: "verdict_ts", V: nil},
+			{K: "reason", V: "payoff scan runs in the background; it is judged at a later session start"}}
 	}
 	ssSCRecordDecision(c, marker, decision, now)
 }
 
 // ssSCVerdictFor is _subagent_cache_verdict_for(now, since_ts=None).
-func ssSCVerdictFor(c *ssCtx, now float64) (string, jsonObj) {
-	f := ptQReadJSON(filepath.Join(c.snap, ssSCVerdictName), false)
-	if f.state != jsonFileOK {
+func ssSCVerdictFor(c *ssCtx, now float64) (string, pyx.JsonObj) {
+	f := platform.PtQReadJSON(filepath.Join(c.snap, ssSCVerdictName), false)
+	if f.State != platform.JsonFileOK {
 		return "missing", nil
 	}
-	rec, ok := f.v.(jsonObj)
+	rec, ok := f.V.(pyx.JsonObj)
 	if !ok {
 		return "missing", nil
 	}
-	have, _ := jsonObjGet(rec, "since_ts")
-	ts, _ := jsonObjGet(rec, "ts")
-	tf, st := pyFloatAny(ts)
-	if st != pyFloatOK {
+	have, _ := pyx.JsonObjGet(rec, "since_ts")
+	ts, _ := pyx.JsonObjGet(rec, "ts")
+	tf, st := pyx.FloatAny(ts)
+	if st != pyx.FloatOK {
 		return "missing", nil
 	}
 	if have != nil {
@@ -270,53 +273,53 @@ func ssSCVerdictFor(c *ssCtx, now float64) (string, jsonObj) {
 }
 
 // ssSCJudge is _subagent_cache_judge_payoff(payoff).
-func ssSCJudge(payoff jsonObj) jsonObj {
-	get := func(k string) any { v, _ := jsonObjGet(payoff, k); return v }
+func ssSCJudge(payoff pyx.JsonObj) pyx.JsonObj {
+	get := func(k string) any { v, _ := pyx.JsonObjGet(payoff, k); return v }
 	n := ssPyIntOr(get("subagent_requests"), 0)
 	days := ssPyIntOr(get("window_days"), 30)
 	if n < ssSCMinRequests {
-		return jsonObj{{"decision", "not-enough-data"}, {"reason", "not enough data: " + strconv.FormatInt(n, 10) +
+		return pyx.JsonObj{{K: "decision", V: "not-enough-data"}, {K: "reason", V: "not enough data: " + strconv.FormatInt(n, 10) +
 			" subagent requests in the last " + strconv.FormatInt(days, 10) + " days, need " + strconv.Itoa(ssSCMinRequests)}}
 	}
 	saved := ssPyFloatOr(get("savings_usd_est"))
 	premium := ssPyFloatOr(get("extra_write_cost_usd_est"))
 	if saved > 0 && saved >= ssSCMargin*premium {
 		tokens := ssPyIntOr(get("missed_read_tokens"), 0) + ssPyIntOr(get("realized_read_tokens"), 0)
-		return jsonObj{{"decision", "recommend"}, {"tokens", tokens}, {"days", days},
-			{"reason", "pays: saved $" + ssFmt2(saved) + " vs premium $" + ssFmt2(premium)}}
+		return pyx.JsonObj{{K: "decision", V: "recommend"}, {K: "tokens", V: tokens}, {K: "days", V: days},
+			{K: "reason", V: "pays: saved $" + ssFmt2(saved) + " vs premium $" + ssFmt2(premium)}}
 	}
-	return jsonObj{{"decision", "would-not-pay"},
-		{"reason", "would not pay: saved $" + ssFmt2(saved) + " vs premium $" + ssFmt2(premium)}}
+	return pyx.JsonObj{{K: "decision", V: "would-not-pay"},
+		{K: "reason", V: "would not pay: saved $" + ssFmt2(saved) + " vs premium $" + ssFmt2(premium)}}
 }
 
 // ssSCRecordDecision is _subagent_cache_record_decision(marker, decision, now).
-func ssSCRecordDecision(c *ssCtx, marker, decision jsonObj, now float64) {
+func ssSCRecordDecision(c *ssCtx, marker, decision pyx.JsonObj, now float64) {
 	var priorV any
 	if marker != nil {
-		priorV, _ = jsonObjGet(marker, "auto_decision")
+		priorV, _ = pyx.JsonObjGet(marker, "auto_decision")
 	}
-	prior := jsonObj{}
-	if ptQTruthy(priorV) {
-		o, isObj := priorV.(jsonObj)
+	prior := pyx.JsonObj{}
+	if pyx.PtQTruthy(priorV) {
+		o, isObj := priorV.(pyx.JsonObj)
 		if !isObj {
 			ssMiscAbortNow() // prior.get: AttributeError
 		}
 		prior = o
 	}
-	pd, _ := jsonObjGet(prior, "decision")
-	dd, _ := jsonObjGet(decision, "decision")
+	pd, _ := pyx.JsonObjGet(prior, "decision")
+	dd, _ := pyx.JsonObjGet(decision, "decision")
 	if ssPyEq(pd, dd) {
-		pv, _ := jsonObjGet(prior, "verdict_ts")
-		dv, _ := jsonObjGet(decision, "verdict_ts")
+		pv, _ := pyx.JsonObjGet(prior, "verdict_ts")
+		dv, _ := pyx.JsonObjGet(decision, "verdict_ts")
 		if ssPyEq(pv, dv) {
-			pts, _ := jsonObjGet(prior, "ts")
-			if f, st := pyFloatAny(pts); st == pyFloatOK && now-f < 86400 {
+			pts, _ := pyx.JsonObjGet(prior, "ts")
+			if f, st := pyx.FloatAny(pts); st == pyx.FloatOK && now-f < 86400 {
 				return
 			}
 		}
 	}
-	rec := append(jsonObj{}, marker...)
-	ad := append(jsonObj{}, decision...)
+	rec := append(pyx.JsonObj{}, marker...)
+	ad := append(pyx.JsonObj{}, decision...)
 	ad = jsonObjSet(ad, "ts", now)
 	rec = jsonObjSet(rec, "auto_decision", ad)
 	ssSCWriteMarker(c, rec)
@@ -328,7 +331,7 @@ func ssSCRecordDecision(c *ssCtx, marker, decision jsonObj, now float64) {
 func ssSCSpawnScan(c *ssCtx, now float64, since *float64) {
 	args := []string{"subagent-cache", "scan"}
 	if since != nil {
-		args = append(args, "--since", pyFloatStr(*since))
+		args = append(args, "--since", pyx.FloatStr(*since))
 	}
 	argv := mcSelfJob(c, args...)
 	lock := filepath.Join(c.snap, ssSCScanLockName)
@@ -349,20 +352,20 @@ func ssSCSpawnScan(c *ssCtx, now float64, since *float64) {
 // provisional one: older than the lock's stale age).
 func ssEHRecsFresh(c *ssCtx) {
 	ssMiscGuard(func() {
-		if v, _ := c.env.env("PYTEST_CURRENT_TEST"); v != "" {
+		if v, _ := c.env.Getenv("PYTEST_CURRENT_TEST"); v != "" {
 			return
 		}
 		if rec := ssRecsReadRecord(c); rec != nil {
 			limit := float64(ssRecsRefreshS)
-			if p, _ := jsonObjGet(rec, "provisional"); ptQTruthy(p) {
+			if p, _ := pyx.JsonObjGet(rec, "provisional"); pyx.PtQTruthy(p) {
 				limit = ssRecsLockStale
 			}
-			mts, _ := jsonObjGet(rec, "measured_ts")
+			mts, _ := pyx.JsonObjGet(rec, "measured_ts")
 			var m any = int64(0)
-			if ptQTruthy(mts) {
+			if pyx.PtQTruthy(mts) {
 				m = mts
 			}
-			if f, st := pyFloatAny(m); st == pyFloatOK && ssMiscNowS()-f < limit {
+			if f, st := pyx.FloatAny(m); st == pyx.FloatOK && ssMiscNowS()-f < limit {
 				return
 			}
 		}
@@ -380,17 +383,17 @@ func ssEHRecsFresh(c *ssCtx) {
 }
 
 // ssRecsReadRecord is _recs_read_record() (nil: None).
-func ssRecsReadRecord(c *ssCtx) jsonObj {
-	f := ptQReadJSON(filepath.Join(c.snap, ssRecsRecordName), false)
-	if f.state != jsonFileOK {
+func ssRecsReadRecord(c *ssCtx) pyx.JsonObj {
+	f := platform.PtQReadJSON(filepath.Join(c.snap, ssRecsRecordName), false)
+	if f.State != platform.JsonFileOK {
 		return nil
 	}
-	rec, ok := f.v.(jsonObj)
+	rec, ok := f.V.(pyx.JsonObj)
 	if !ok {
 		return nil
 	}
-	schema, _ := jsonObjGet(rec, "schema")
-	items, _ := jsonObjGet(rec, "items")
+	schema, _ := pyx.JsonObjGet(rec, "schema")
+	items, _ := pyx.JsonObjGet(rec, "items")
 	if _, isList := items.([]any); !isList || !ssPyEq(schema, int64(1)) {
 		return nil
 	}
@@ -402,29 +405,29 @@ func ssRecsReadRecord(c *ssCtx) jsonObj {
 // ssPyIntOr is int(v or def); a ValueError / TypeError / OverflowError
 // escapes the helper (ssMiscAbort).
 func ssPyIntOr(v any, def int64) int64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return def
 	}
 	switch x := v.(type) {
 	case bool:
 		return 1 // truthy
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				ptQFail("int outside int64")
+				pyx.PtQFail("int outside int64")
 			}
 			return n
 		}
-		return ssPyIntOfFloat(pyFloatOf(x))
+		return ssPyIntOfFloat(pyx.FloatOf(x))
 	case float64:
 		return ssPyIntOfFloat(x)
 	case int64:
 		return x
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			ptQFail("int() of an unusual str")
+			pyx.PtQFail("int() of an unusual str")
 		}
 		if !valid {
 			ssMiscAbortNow()
@@ -439,16 +442,16 @@ func ssPyIntOfFloat(f float64) int64 {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		ssMiscAbortNow() // ValueError / OverflowError
 	}
-	return pyTruncInt(f)
+	return pyx.TruncInt(f)
 }
 
 // ssPyFloatOr is float(v or 0.0); errors escape (ssMiscAbort).
 func ssPyFloatOr(v any) float64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0
 	}
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK {
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK {
 		ssMiscAbortNow()
 	}
 	return f
@@ -482,24 +485,24 @@ func ssPyEq(a, b any) bool {
 	}
 	isCont := func(v any) bool {
 		switch v.(type) {
-		case []any, jsonObj, map[string]any:
+		case []any, pyx.JsonObj, map[string]any:
 			return true
 		}
 		return false
 	}
 	switch ca, cb := isCont(a), isCont(b); {
 	case ca && cb:
-		ptQFail("== on two containers")
+		pyx.PtQFail("== on two containers")
 	case ca || cb:
 		return false // a list / dict never equals a number or bool
 	}
-	na, oka := ptQNumOf(a)
-	nb, okb := ptQNumOf(b)
+	na, oka := pyx.PtQNumOf(a)
+	nb, okb := pyx.PtQNumOf(b)
 	if !oka || !okb {
-		ptQFail("== on an unexpected type")
+		pyx.PtQFail("== on an unexpected type")
 	}
-	if !na.isF && !nb.isF {
-		return na.i == nb.i
+	if !na.IsF && !nb.IsF {
+		return na.I == nb.I
 	}
-	return na.float() == nb.float()
+	return na.Float() == nb.Float()
 }

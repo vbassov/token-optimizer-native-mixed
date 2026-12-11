@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -374,7 +376,7 @@ func rdUngated(t *testing.T, text string) string {
 	for _, p := range e.pats {
 		ph := "[CREDENTIAL REDACTED: " + p.label + "]"
 		keep := p.keep
-		text = reSub(p.re, text, func(m *regexp2.Match) string {
+		text = pyx.ReSub(p.re, text, func(m *regexp2.Match) string {
 			if keep {
 				if g := m.GroupByName("keep"); g != nil && len(g.Captures) > 0 {
 					return g.String() + ph

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
-
-func splitSpace(s string) []string { return strings.FieldsFunc(s, isPySpace) }
 
 // splitSpaceMax is str.split(None, maxsplit): leading whitespace dropped,
 // the remainder after maxsplit splits kept with its trailing whitespace.
@@ -21,20 +21,20 @@ func splitSpaceMax(s string, maxsplit int) []string {
 	rs := []rune(s)
 	i, n := 0, len(rs)
 	for len(out) < maxsplit {
-		for i < n && isPySpace(rs[i]) {
+		for i < n && pyx.IsPySpace(rs[i]) {
 			i++
 		}
 		if i >= n {
 			return out
 		}
 		j := i
-		for j < n && !isPySpace(rs[j]) {
+		for j < n && !pyx.IsPySpace(rs[j]) {
 			j++
 		}
 		out = append(out, string(rs[i:j]))
 		i = j
 	}
-	for i < n && isPySpace(rs[i]) {
+	for i < n && pyx.IsPySpace(rs[i]) {
 		i++
 	}
 	if i < n {
@@ -45,7 +45,7 @@ func splitSpaceMax(s string, maxsplit int) []string {
 
 // ptLsEntryName is bash_compress._ls_entry_name.
 func ptLsEntryName(line string) string {
-	toks := splitSpace(line)
+	toks := pyx.SplitSpace(line)
 	if len(toks) == 0 {
 		return line
 	}
@@ -69,12 +69,12 @@ func ptLsEntryName(line string) string {
 }
 
 func stripSpaceRight(s string) string {
-	return strings.TrimRightFunc(s, isPySpace)
+	return strings.TrimRightFunc(s, pyx.IsPySpace)
 }
 
 // ptCompressLs is bash_compress._compress_ls.
 func ptCompressLs(output string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) <= 50 {
 		return output
 	}
@@ -90,10 +90,10 @@ func ptCompressLs(output string) string {
 
 // ptCompressList is bash_compress._compress_list.
 func ptCompressList(output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	nonEmpty := 0
 	for _, ln := range lines {
-		if stripSpace(ln) != "" {
+		if pyx.StripSpace(ln) != "" {
 			nonEmpty++
 		}
 	}
@@ -103,12 +103,12 @@ func ptCompressList(output string) string {
 	var header, data []string
 	seen := false
 	for _, line := range lines {
-		st := stripSpace(line)
+		st := pyx.StripSpace(line)
 		if st == "" {
 			continue
 		}
 		if !seen && (strings.Trim(st, "-= ") == "" ||
-			ptHasPrefixAny(pyLower(st), []string{"package", "name ", "container", "image", "repository"})) {
+			ptHasPrefixAny(pyx.Lower(st), []string{"package", "name ", "container", "image", "repository"})) {
 			header = append(header, line)
 			continue
 		}
@@ -123,7 +123,7 @@ func ptCompressList(output string) string {
 	blob := strings.ToUpper(strings.Join(header, " "))
 	docker := strings.Contains(blob, "CONTAINER ID") && strings.Contains(blob, "NAMES")
 	nameOf := func(ln string) string {
-		toks := splitSpace(ln)
+		toks := pyx.SplitSpace(ln)
 		if len(toks) == 0 {
 			return ""
 		}
@@ -132,7 +132,7 @@ func ptCompressList(output string) string {
 			for _, g := range []string{"+--", "|--", "`--", `\--`, "├──", "└──", "│", "|__"} {
 				c = strings.ReplaceAll(c, g, " ")
 			}
-			if ct := splitSpace(c); len(ct) > 0 {
+			if ct := pyx.SplitSpace(c); len(ct) > 0 {
 				return ct[0]
 			}
 			return ""
@@ -164,30 +164,30 @@ var (
 // its regexps are unavailable.
 func ptCompressProgress(output string) (string, bool) {
 	ptProgressOnce.Do(func() {
-		ptDockerProgRe, _ = reCompile(`^#\d+\s+`, 0)
-		ptPullProgRe, _ = reCompile(`^[a-f0-9]{12}:\s+(Pulling|Waiting|Already|Extracting|Download|Verifying)`, 0)
+		ptDockerProgRe, _ = pyx.ReCompile(`^#\d+\s+`, 0)
+		ptPullProgRe, _ = pyx.ReCompile(`^[a-f0-9]{12}:\s+(Pulling|Waiting|Already|Extracting|Download|Verifying)`, 0)
 	})
 	if ptDockerProgRe == nil || ptPullProgRe == nil {
 		return "", false
 	}
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 20 {
 		return output, true
 	}
 	var keep []string
 	dropped := 0
 	for _, raw := range lines {
-		st := stripSpace(raw)
+		st := pyx.StripSpace(raw)
 		if st == "" {
 			continue
 		}
-		if ptContainsAny(pyLower(st), ptProgressKeep...) {
+		if ptContainsAny(pyx.Lower(st), ptProgressKeep...) {
 			keep = append(keep, st)
 			continue
 		}
 		if ptHasPrefixAny(st, ptProgressNoisy) ||
-			(reMatch(ptDockerProgRe, st) != nil && !strings.Contains(st, "DONE")) ||
-			reMatch(ptPullProgRe, st) != nil {
+			(pyx.ReMatch(ptDockerProgRe, st) != nil && !strings.Contains(st, "DONE")) ||
+			pyx.ReMatch(ptPullProgRe, st) != nil {
 			dropped++
 			continue
 		}
@@ -218,14 +218,14 @@ func ptTreeLineDepth(line string) int {
 
 // ptCompressTree is bash_compress._compress_tree.
 func ptCompressTree(output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 20 {
 		return output
 	}
 	var out []string
 	truncated := 0
 	for _, line := range lines {
-		if stripSpace(line) == "" || ptTreeLineDepth(line) <= 2 {
+		if pyx.StripSpace(line) == "" || ptTreeLineDepth(line) <= 2 {
 			out = append(out, line)
 		} else {
 			truncated++
@@ -240,7 +240,7 @@ func ptCompressTree(output string) string {
 
 // ptCompressLogs is bash_compress._compress_logs.
 func ptCompressLogs(output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 20 {
 		return output
 	}
@@ -267,7 +267,7 @@ func ptCompressLogs(output string) string {
 
 // ptCompressSqlite3 is bash_compress._compress_sqlite3.
 func ptCompressSqlite3(output string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) < 30 {
 		return output
 	}
@@ -278,7 +278,7 @@ func ptCompressSqlite3(output string) string {
 
 // ptCompressDiskStats is bash_compress._compress_disk_stats.
 func ptCompressDiskStats(output string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) < 20 {
 		return output
 	}

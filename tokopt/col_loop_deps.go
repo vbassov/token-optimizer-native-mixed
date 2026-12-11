@@ -1,5 +1,9 @@
 package main
 
+import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+)
+
 // col_loop_deps.go: what package P3 (col_loop/col_claims/col_agg) calls in
 // other packages, behind variables so unit tests can stub them. They point
 // at P1/P2's functions.
@@ -10,7 +14,7 @@ var (
 	colDepSessionWrite = colSessionWrite
 
 	// P1 session_activity.ensure_activity_schema(conn) (errors propagate).
-	colDepEnsureActivitySchema = func(db *sqlDB) { colMust(colEnsureActivitySchema(db)) }
+	colDepEnsureActivitySchema = func(db *platform.SqlDB) { colMust(colEnsureActivitySchema(db)) }
 
 	// P1 runtime_env.run_origin().
 	colDepRunOrigin = colRunOrigin

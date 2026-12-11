@@ -18,6 +18,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssStructFdopenNL is "\n" as json.dump writes it through
@@ -51,11 +54,11 @@ func ssStructCapture(c *ssCtx) (written bool) {
 	if os.Chmod(c.snap, 0o700) != nil {
 		return false
 	}
-	var snap jsonObj
+	var snap pyx.JsonObj
 	if ssStructCatch(func() { snap = ssStructBuildSnapshot(c, "before") }) {
 		return false
 	}
-	totals, _ := ssStructObjVal(snap, "totals").(jsonObj)
+	totals, _ := ssStructObjVal(snap, "totals").(pyx.JsonObj)
 	if est, _ := ssStructObjVal(totals, "estimated_total").(int64); est <= 0 {
 		return false
 	}
@@ -72,7 +75,7 @@ func ssStructCapture(c *ssCtx) (written bool) {
 }
 
 // ssStructBuildSnapshot is _build_snapshot(label).
-func ssStructBuildSnapshot(c *ssCtx, label string) jsonObj {
+func ssStructBuildSnapshot(c *ssCtx, label string) pyx.JsonObj {
 	m := newSSStructM(c)
 	if m == nil {
 		ssStructRaiseNow("measure_components: no cwd")
@@ -81,13 +84,13 @@ func ssStructBuildSnapshot(c *ssCtx, label string) jsonObj {
 	baselines := ssStructSessionBaselines(m, 5)
 	totals := ssStructTotals(comps)
 	calibration := ssStructCalibration(totals, baselines)
-	ts := ptPyNowISO(ssMiscNow())
+	ts := pyx.PtPyNowISO(ssMiscNow())
 	window, _ := detectContextWindow(c.env)
 	mix := ssStructModelMix(c, 14)
 	mix = jsonObjSet(mix, "activity_basis", int64(1))
-	return jsonObj{
-		{"label", label}, {"timestamp", ts}, {"components", comps}, {"session_baselines", baselines},
-		{"totals", totals}, {"calibration", calibration}, {"context_window", window}, {"model_mix", mix},
+	return pyx.JsonObj{
+		{K: "label", V: label}, {K: "timestamp", V: ts}, {K: "components", V: comps}, {K: "session_baselines", V: baselines},
+		{K: "totals", V: totals}, {K: "calibration", V: calibration}, {K: "context_window", V: window}, {K: "model_mix", V: mix},
 	}
 }
 
@@ -96,61 +99,61 @@ var ssStructNonTokenKeys = map[string]bool{"file_exclusion": true, "hooks": true
 	"settings_local": true, "skill_frontmatter_quality": true, "skills_detail": true, "compact_instructions": true}
 
 // ssStructTotals is calculate_totals(components).
-func ssStructTotals(comps jsonObj) jsonObj {
+func ssStructTotals(comps pyx.JsonObj) pyx.JsonObj {
 	var controllable, fixed int64
 	for _, kv := range comps {
-		if ssStructNonTokenKeys[kv.k] {
+		if ssStructNonTokenKeys[kv.K] {
 			continue
 		}
-		info, ok := kv.v.(jsonObj)
+		info, ok := kv.V.(pyx.JsonObj)
 		if !ok {
-			ptQFail("component that is not a dict")
+			pyx.PtQFail("component that is not a dict")
 		}
-		v, has := jsonObjGet(info, "tokens")
+		v, has := pyx.JsonObjGet(info, "tokens")
 		var t int64
 		if has {
 			n, ok := v.(int64)
 			if !ok {
-				ptQFail("component tokens that are not an int")
+				pyx.PtQFail("component tokens that are not an int")
 			}
 			t = n
 		}
-		if kv.k == "core_system" {
+		if kv.K == "core_system" {
 			fixed = ptQAddInt(fixed, t)
 		} else {
 			controllable = ptQAddInt(controllable, t)
 		}
 	}
-	return jsonObj{{"controllable_tokens", controllable}, {"fixed_tokens", fixed},
-		{"estimated_total", ptQAddInt(controllable, fixed)}}
+	return pyx.JsonObj{{K: "controllable_tokens", V: controllable}, {K: "fixed_tokens", V: fixed},
+		{K: "estimated_total", V: ptQAddInt(controllable, fixed)}}
 }
 
 // ssStructCalibration is detect_calibration_gap(components, totals, baselines).
-func ssStructCalibration(totals jsonObj, baselines []any) jsonObj {
+func ssStructCalibration(totals pyx.JsonObj, baselines []any) pyx.JsonObj {
 	if len(baselines) == 0 {
-		return jsonObj{{"has_data", false}, {"note", "No session baselines available for calibration."}}
+		return pyx.JsonObj{{K: "has_data", V: false}, {K: "note", V: "No session baselines available for calibration."}}
 	}
 	var sum int64
 	for _, b := range baselines {
-		sum = ptQAddInt(sum, ssStructObjVal(b.(jsonObj), "baseline_tokens").(int64))
+		sum = ptQAddInt(sum, ssStructObjVal(b.(pyx.JsonObj), "baseline_tokens").(int64))
 	}
 	n := int64(len(baselines))
-	avg := pyI(sum).float() / float64(n)
+	avg := pyx.I(sum).Float() / float64(n)
 	est := ssStructObjVal(totals, "estimated_total").(int64)
-	gap := float64(avg - pyI(est).float())
-	var gapPct pyNum = pyI(0)
+	gap := float64(avg - pyx.I(est).Float())
+	var gapPct pyx.Num = pyx.I(0)
 	if est > 0 {
 		q := float64(gap / float64(est))
-		gapPct = pyFl(float64(q * 100))
+		gapPct = pyx.Fl(float64(q * 100))
 	}
-	abs := gapPct.float()
+	abs := gapPct.Float()
 	if abs < 0 {
 		abs = -abs
 	}
-	return jsonObj{
-		{"has_data", true}, {"avg_real_baseline", pyTruncInt(avg)}, {"estimated_total", est},
-		{"gap_tokens", pyTruncInt(gap)}, {"gap_pct", pyRoundN(gapPct, 1).value()},
-		{"sessions_sampled", n}, {"significant", abs > 15},
+	return pyx.JsonObj{
+		{K: "has_data", V: true}, {K: "avg_real_baseline", V: pyx.TruncInt(avg)}, {K: "estimated_total", V: est},
+		{K: "gap_tokens", V: pyx.TruncInt(gap)}, {K: "gap_pct", V: pyx.RoundN(gapPct, 1).Value()},
+		{K: "sessions_sampled", V: n}, {K: "significant", V: abs > 15},
 	}
 }
 
@@ -198,7 +201,7 @@ func ssStructSessionBaselines(m *ssStructM, limit int) []any {
 		if !ok || first == 0 {
 			continue
 		}
-		out = append(out, jsonObj{{"date", ptPyFromTimestampISO(mtime)}, {"baseline_tokens", first}})
+		out = append(out, pyx.JsonObj{{K: "date", V: ptPyFromTimestampISO(mtime)}, {K: "baseline_tokens", V: first}})
 	}
 	return out
 }
@@ -239,36 +242,36 @@ func ssStructFirstUsage(path string) (int64, bool) {
 // ssStructUsageOf is one iteration of the get_session_baselines loop: found
 // when the record breaks the loop.
 func ssStructUsageOf(line string) (int64, bool) {
-	if stripSpace(line) == "" {
+	if pyx.StripSpace(line) == "" {
 		return 0, false // json.loads: JSONDecodeError
 	}
-	data, err := jsonLoads(line)
-	if err == errPyJSONUnsure {
-		ptQFail("session log line this port cannot judge")
+	data, err := pyx.JsonLoads(line)
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("session log line this port cannot judge")
 	}
 	if err != nil {
 		return 0, false
 	}
-	d, ok := data.(jsonObj)
+	d, ok := data.(pyx.JsonObj)
 	if !ok {
 		return 0, false // str/list: data["message"] TypeError; numbers: `in` TypeError
 	}
-	msg, ok := ssStructObjVal(d, "message").(jsonObj)
+	msg, ok := ssStructObjVal(d, "message").(pyx.JsonObj)
 	if !ok {
 		return 0, false
 	}
-	u, has := jsonObjGet(msg, "usage")
+	u, has := pyx.JsonObjGet(msg, "usage")
 	if !has {
 		return 0, false
 	}
-	uo, ok := u.(jsonObj)
+	uo, ok := u.(pyx.JsonObj)
 	if !ok {
 		return 0, true // _context_token_count of a non-dict: 0
 	}
 	return ptQContextTokenCount(ptQContextUsage(uo)), true
 }
 
-var ssStructISODateRe = lazyRe(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+var ssStructISODateRe = pyx.LazyRe(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
 // ssStructIsDay is date.fromisoformat(day).isoformat() == day.
 func ssStructIsDay(day string) bool {
@@ -280,8 +283,8 @@ func ssStructIsDay(day string) bool {
 }
 
 // ssStructActivityCoverage is session_activity.activity_coverage(conn).
-func ssStructActivityCoverage(db *sqlDB) (jsonObj, error) {
-	info, err := db.query("PRAGMA table_info(session_log)")
+func ssStructActivityCoverage(db *platform.SqlDB) (pyx.JsonObj, error) {
+	info, err := db.Query("PRAGMA table_info(session_log)")
 	if err != nil {
 		return nil, err
 	}
@@ -292,31 +295,31 @@ func ssStructActivityCoverage(db *sqlDB) (jsonObj, error) {
 		}
 	}
 	if !cols["daily_usage_json"] {
-		return jsonObj{{"complete", false}, {"undated_sessions", int64(0)}}, nil
+		return pyx.JsonObj{{K: "complete", V: false}, {K: "undated_sessions", V: int64(0)}}, nil
 	}
 	parent := "NULL"
 	if cols["parent_daily_usage_json"] {
 		parent = "parent_daily_usage_json"
 	}
-	rows, err := db.query("SELECT daily_usage_json," + parent + " FROM session_log")
+	rows, err := db.Query("SELECT daily_usage_json," + parent + " FROM session_log")
 	if err != nil {
 		return nil, err
 	}
 	var incomplete int64
 	for _, r := range rows {
-		var usage jsonObj
+		var usage pyx.JsonObj
 		isDict := false
 		switch raw := r[0].(type) {
 		case string:
-			v, err := jsonLoads(raw)
-			if err == errPyJSONUnsure {
-				ptQFail("daily_usage_json this port cannot judge")
+			v, err := pyx.JsonLoads(raw)
+			if err == pyx.ErrPyJSONUnsure {
+				pyx.PtQFail("daily_usage_json this port cannot judge")
 			}
 			if err == nil {
-				usage, isDict = v.(jsonObj)
+				usage, isDict = v.(pyx.JsonObj)
 			}
 		case []byte:
-			ptQFail("daily_usage_json stored as a blob")
+			pyx.PtQFail("daily_usage_json stored as a blob")
 		}
 		if !isDict || (len(usage) == 0 && r[1] == nil) {
 			incomplete++
@@ -324,7 +327,7 @@ func ssStructActivityCoverage(db *sqlDB) (jsonObj, error) {
 		}
 		days := 0
 		for _, kv := range usage {
-			if _, ok := kv.v.(jsonObj); ok && ssStructIsDay(kv.k) {
+			if _, ok := kv.V.(pyx.JsonObj); ok && ssStructIsDay(kv.K) {
 				days++
 			}
 		}
@@ -332,15 +335,15 @@ func ssStructActivityCoverage(db *sqlDB) (jsonObj, error) {
 			incomplete++
 		}
 	}
-	return jsonObj{{"complete", incomplete == 0}, {"undated_sessions", incomplete}}, nil
+	return pyx.JsonObj{{K: "complete", V: incomplete == 0}, {K: "undated_sessions", V: incomplete}}, nil
 }
 
 // ssStructModelMix is pricing._model_mix_shares(days=days).
-func ssStructModelMix(c *ssCtx, days int) jsonObj {
-	out := jsonObj{{"shares", jsonObj{}}, {"total_tokens", int64(0)}, {"days", int64(days)}}
-	path, ok := c.env.trendsDB()
+func ssStructModelMix(c *ssCtx, days int) pyx.JsonObj {
+	out := pyx.JsonObj{{K: "shares", V: pyx.JsonObj{}}, {K: "total_tokens", V: int64(0)}, {K: "days", V: int64(days)}}
+	path, ok := c.env.TrendsDB()
 	if !ok {
-		ptQFail("trends.db path this port cannot resolve")
+		pyx.PtQFail("trends.db path this port cannot resolve")
 	}
 	if !ptQExists(path) {
 		return out
@@ -350,17 +353,17 @@ func ssStructModelMix(c *ssCtx, days int) jsonObj {
 		trendsSQLite|trendsOSError) {
 		return out // except (sqlite3.Error, OSError): pass
 	}
-	db, ok := sqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SqlConnectRO(path, 5*time.Second)
 	if !ok {
-		ptQFail("trends.db unreadable")
+		pyx.PtQFail("trends.db unreadable")
 	}
-	defer db.close()
+	defer db.Close()
 	cov, err := ssStructActivityCoverage(db)
 	if err != nil {
 		return out // sqlite3.Error
 	}
 	out = jsonObjSet(out, "activity_coverage", cov)
-	rows, err := db.query("SELECT model, COALESCE(SUM(total_tokens),0) FROM model_daily "+
+	rows, err := db.Query("SELECT model, COALESCE(SUM(total_tokens),0) FROM model_daily "+
 		"WHERE date >= ? AND (? IS NULL OR date < ?) GROUP BY model", cutoff, nil, nil)
 	if err != nil {
 		return out
@@ -373,10 +376,10 @@ func ssStructModelMix(c *ssCtx, days int) jsonObj {
 		case int64:
 			n = x
 		case float64:
-			n = pyTruncInt(x)
+			n = pyx.TruncInt(x)
 		case nil:
 		default:
-			ptQFail("model_daily total of an unexpected type")
+			pyx.PtQFail("model_daily total of an unexpected type")
 		}
 		toks[i] = n
 		total = ptQAddInt(total, n)
@@ -384,19 +387,19 @@ func ssStructModelMix(c *ssCtx, days int) jsonObj {
 	if total <= 0 {
 		return out
 	}
-	shares := jsonObj{}
+	shares := pyx.JsonObj{}
 	for i, r := range rows {
 		if r[0] == nil {
 			continue
 		}
 		model, ok := r[0].(string)
 		if !ok {
-			ptQFail("model_daily model that is not a str")
+			pyx.PtQFail("model_daily model that is not a str")
 		}
 		if model == "" {
 			continue
 		}
-		shares = jsonObjSet(shares, model, pyI(toks[i]).float()/pyI(total).float())
+		shares = jsonObjSet(shares, model, pyx.I(toks[i]).Float()/pyx.I(total).Float())
 	}
 	out = jsonObjSet(out, "shares", shares)
 	out = jsonObjSet(out, "total_tokens", total)

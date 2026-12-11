@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // rdNewerLetters are letters and numbers assigned after Unicode 15.0, from
@@ -23,7 +25,7 @@ var rdNewerLetters = []string{
 func TestRdNewerLettersAreNewer(t *testing.T) {
 	for _, l := range rdNewerLetters {
 		r := []rune(l)[0]
-		if !pyreVersionRiskyRune(r) {
+		if !pyx.PyreVersionRiskyRune(r) {
 			t.Errorf("U+%04X is not a letter or number newer than Unicode 15.0", r)
 		}
 	}

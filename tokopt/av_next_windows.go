@@ -23,6 +23,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -43,28 +46,28 @@ func runNext(args []string) int { return avRun(args, avNext) }
 // ---- small Python pieces ---------------------------------------------------------------------
 
 // avNextRead is next_actions._read(path): a dict, or {} on any read or parse error.
-func avNextRead(path string) jsonObj {
+func avNextRead(path string) pyx.JsonObj {
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
-		return jsonObj{}
+		return pyx.JsonObj{}
 	}
-	v, err := jsonLoads(ssPyText(data))
-	if err == errPyJSONUnsure {
-		ptQFail("next file JSON this port does not judge")
+	v, err := pyx.JsonLoads(ssPyText(data))
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("next file JSON this port does not judge")
 	}
-	if o, ok := v.(jsonObj); err == nil && ok {
+	if o, ok := v.(pyx.JsonObj); err == nil && ok {
 		return o
 	}
-	return jsonObj{}
+	return pyx.JsonObj{}
 }
 
 // avNextWrite is next_actions._write(path, value): mkstemp beside it, json.dump, os.replace.
-func avNextWrite(path string, value jsonObj) error {
+func avNextWrite(path string, value pyx.JsonObj) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return err
 	}
-	return writeStringAtomic(path, jsonDumps(value, true, false), 0o600)
+	return platform.WriteStringAtomic(path, pyx.JsonDumps(value, true, false), 0o600)
 }
 
 // avOSErrClass is type(err).__name__ for an OSError as far as this port tells them apart.
@@ -82,8 +85,8 @@ func avOSErrClass(err error) string {
 
 // avNumber is next_actions._number(value): a finite float, or ok=false for None.
 func avNumber(v any) (float64, bool) {
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0, false
 	}
 	return f, true
@@ -93,8 +96,8 @@ func avNumber(v any) (float64, bool) {
 func avEqInt(v any, n int64) bool {
 	switch v.(type) {
 	case bool, int, int64, float64, json.Number:
-		f, st := pyFloatAny(v)
-		return st == pyFloatOK && f == float64(n)
+		f, st := pyx.FloatAny(v)
+		return st == pyx.FloatOK && f == float64(n)
 	}
 	return false
 }
@@ -112,7 +115,7 @@ func avStMtime(st os.FileInfo) float64 {
 func avISOAware(t time.Time) string {
 	s := t.Format("2006-01-02T15:04:05")
 	if us := t.Nanosecond() / 1000; us != 0 {
-		s += "." + leftPad6(us)
+		s += "." + pyx.LeftPad6(us)
 	}
 	_, off := t.Zone()
 	sign := "+"
@@ -132,10 +135,10 @@ func avPad2(n int) string {
 // ---- cached summary / plan -----------------------------------------------------------------
 
 // avNextCachedSummary is _cached_summary(facade): (summary, as_of or nil).
-func avNextCachedSummary(x *avCtx) (jsonObj, any) {
+func avNextCachedSummary(x *avCtx) (pyx.JsonObj, any) {
 	type fresh struct {
 		stamp   float64
-		summary jsonObj
+		summary pyx.JsonObj
 	}
 	var found []fresh
 	now := avPyTime()
@@ -146,13 +149,13 @@ func avNextCachedSummary(x *avCtx) (jsonObj, any) {
 				html := ssPyText(data)
 				const marker = "window.__TOKEN_DATA__ = "
 				if i := strings.Index(html, marker); i >= 0 {
-					p := &jsonParser{s: []rune(html[i+len(marker):])}
-					v, err := p.value()
-					if err == errPyJSONUnsure {
-						ptQFail("dashboard data this port does not judge")
+					p := &pyx.JsonParser{S: []rune(html[i+len(marker):])}
+					v, err := p.Value()
+					if err == pyx.ErrPyJSONUnsure {
+						pyx.PtQFail("dashboard data this port does not judge")
 					}
-					if d, ok := v.(jsonObj); err == nil && ok {
-						if s, ok := ptQGet(d, "savings", nil).(jsonObj); ok && avEqInt(ptQGet(s, "period_days", nil), 30) {
+					if d, ok := v.(pyx.JsonObj); err == nil && ok {
+						if s, ok := pyx.PtQGet(d, "savings", nil).(pyx.JsonObj); ok && avEqInt(pyx.PtQGet(s, "period_days", nil), 30) {
 							found = append(found, fresh{stamp, s})
 						}
 					}
@@ -170,7 +173,7 @@ func avNextCachedSummary(x *avCtx) (jsonObj, any) {
 			continue
 		}
 		data := avNextRead(path)
-		stampV, has := jsonObjGet(data, "computed_at")
+		stampV, has := pyx.JsonObjGet(data, "computed_at")
 		skew := 0.0
 		if !has {
 			stampV, skew = avStMtime(st), avNextMtimeSkew
@@ -183,31 +186,31 @@ func avNextCachedSummary(x *avCtx) (jsonObj, any) {
 			case ptQISOInvalid:
 				continue
 			default:
-				ptQFail("summary stamp this port does not judge")
+				pyx.PtQFail("summary stamp this port does not judge")
 			}
 		}
-		stamp, state := pyFloatAny(stampV)
-		if state != pyFloatOK {
+		stamp, state := pyx.FloatAny(stampV)
+		if state != pyx.FloatOK {
 			continue
 		}
 		age := now - stamp
-		sv, has := jsonObjGet(data, "savings")
+		sv, has := pyx.JsonObjGet(data, "savings")
 		if !has {
 			sv = data
 		}
-		summary, isObj := sv.(jsonObj)
-		if !(-skew <= age && age < 86400) || !isObj || !avEqInt(ptQGet(summary, "period_days", nil), 30) {
+		summary, isObj := sv.(pyx.JsonObj)
+		if !(-skew <= age && age < 86400) || !isObj || !avEqInt(pyx.PtQGet(summary, "period_days", nil), 30) {
 			continue
 		}
 		for _, k := range []string{"output_waste", "stale_reads_reclaimable", "model_routing"} {
-			if _, in := jsonObjGet(summary, k); in {
+			if _, in := pyx.JsonObjGet(summary, k); in {
 				found = append(found, fresh{stamp, summary})
 				break
 			}
 		}
 	}
 	if len(found) == 0 {
-		return jsonObj{}, nil
+		return pyx.JsonObj{}, nil
 	}
 	best := found[0]
 	for _, f := range found[1:] {
@@ -219,9 +222,9 @@ func avNextCachedSummary(x *avCtx) (jsonObj, any) {
 }
 
 // avNextCachedPlan is _cached_plan(path, now): (plan, stamp.isoformat()) or (nil, nil).
-func avNextCachedPlan(x *avCtx, path string, now time.Time) (jsonObj, any) {
+func avNextCachedPlan(x *avCtx, path string, now time.Time) (pyx.JsonObj, any) {
 	cached := avNextRead(path)
-	v, has := jsonObjGet(cached, "computed_at")
+	v, has := pyx.JsonObjGet(cached, "computed_at")
 	s, isStr := v.(string)
 	if !has || !isStr {
 		return nil, nil // KeyError / TypeError
@@ -231,7 +234,7 @@ func avNextCachedPlan(x *avCtx, path string, now time.Time) (jsonObj, any) {
 	case avISOAwareRe().MatchString(s):
 		t, ok := avParseAware(s)
 		if !ok {
-			ptQFail("plan stamp this port does not judge")
+			pyx.PtQFail("plan stamp this port does not judge")
 		}
 		stamp = t
 	case avISONaiveRe().MatchString(s):
@@ -240,19 +243,19 @@ func avNextCachedPlan(x *avCtx, path string, now time.Time) (jsonObj, any) {
 		if _, st := isoEpoch(x.c.env, s, false); st == ptQISOInvalid {
 			return nil, nil
 		}
-		ptQFail("plan stamp this port does not judge")
+		pyx.PtQFail("plan stamp this port does not judge")
 	}
 	age := now.UnixMicro() - stamp.UnixMicro()
 	if !(0 <= age && age < 3600*1_000_000) {
 		return nil, nil
 	}
-	pv, has := jsonObjGet(cached, "plan")
-	plan, isObj := pv.(jsonObj)
+	pv, has := pyx.JsonObjGet(cached, "plan")
+	plan, isObj := pv.(pyx.JsonObj)
 	if !has || !isObj {
 		return nil, nil
 	}
 	// A plan without its item list is an older record: its total cannot be split by overlap.
-	if _, isList := ptQGet(plan, "items", nil).([]any); !isList {
+	if _, isList := pyx.PtQGet(plan, "items", nil).([]any); !isList {
 		return nil, nil
 	}
 	return plan, avISOAware(stamp)
@@ -267,20 +270,20 @@ type avNextReportT struct {
 	cands        []avNextCand
 	overlap      []any
 	hasPlanItems bool
-	items        []jsonObj // the safe plan's items, for the itemized list
+	items        []pyx.JsonObj // the safe plan's items, for the itemized list
 }
 
 // avNextPlanItems is the plan's item list without the items a malformed kind
 // would break; the rest of the plan still shows.
-func avNextPlanItems(v any) []jsonObj {
+func avNextPlanItems(v any) []pyx.JsonObj {
 	list, _ := v.([]any)
-	var items []jsonObj
+	var items []pyx.JsonObj
 	for _, e := range list {
-		it, ok := e.(jsonObj)
+		it, ok := e.(pyx.JsonObj)
 		if !ok {
 			continue
 		}
-		if kind := ptQGet(it, "kind", nil); kind != nil {
+		if kind := pyx.PtQGet(it, "kind", nil); kind != nil {
 			if _, isStr := kind.(string); !isStr {
 				continue
 			}
@@ -290,58 +293,58 @@ func avNextPlanItems(v any) []jsonObj {
 	return items
 }
 
-func avDictOr(v any) jsonObj {
-	if o, ok := v.(jsonObj); ok {
+func avDictOr(v any) pyx.JsonObj {
+	if o, ok := v.(pyx.JsonObj); ok {
 		return o
 	}
-	return jsonObj{}
+	return pyx.JsonObj{}
 }
 
 // avNextBuildReport is _report(summary, as_of, plan, pool).
-func avNextBuildReport(summary jsonObj, asOf any, plan jsonObj, poolV any) avNextReportT {
+func avNextBuildReport(summary pyx.JsonObj, asOf any, plan pyx.JsonObj, poolV any) avNextReportT {
 	if plan == nil {
-		plan = jsonObj{}
+		plan = pyx.JsonObj{}
 	}
-	items := avNextPlanItems(ptQGet(plan, "items", nil))
+	items := avNextPlanItems(pyx.PtQGet(plan, "items", nil))
 	kinds := map[string]bool{}
 	for _, it := range items {
-		kind, _ := ptQGet(it, "kind", nil).(string)
+		kind, _ := pyx.PtQGet(it, "kind", nil).(string)
 		if kind == "" {
-			kind = strings.SplitN(ptQStr(ptQGet(it, "id", "")), ":", 2)[0]
+			kind = strings.SplitN(pyx.PtQStr(pyx.PtQGet(it, "id", "")), ":", 2)[0]
 		}
 		kinds[kind] = true
 	}
 	pool := avDictOr(poolV)
-	listing := jsonObj{}
-	if l := ptQGet(summary, "skill_listing_budget", nil); ptQTruthy(l) {
+	listing := pyx.JsonObj{}
+	if l := pyx.PtQGet(summary, "skill_listing_budget", nil); pyx.PtQTruthy(l) {
 		listing = avDictOr(l)
 	}
-	part := func(key string) jsonObj { return avDictOr(ptQGet(summary, key, nil)) }
+	part := func(key string) pyx.JsonObj { return avDictOr(pyx.PtQGet(summary, key, nil)) }
 	count := len(items)
 	noun := "changes"
 	if count == 1 {
 		noun = "change"
 	}
 	var listingCost any
-	if ptQTruthy(ptQGet(listing, "available", nil)) {
-		listingCost = ptQGet(listing, "cost_usd", nil)
+	if pyx.PtQTruthy(pyx.PtQGet(listing, "available", nil)) {
+		listingCost = pyx.PtQGet(listing, "cost_usd", nil)
 	}
-	coldValue, has := jsonObjGet(pool, "cost_saved_usd")
+	coldValue, has := pyx.JsonObjGet(pool, "cost_saved_usd")
 	if !has {
-		coldValue = ptQGet(pool, "cost_usd", nil)
+		coldValue = pyx.PtQGet(pool, "cost_usd", nil)
 	}
 	cands := []avNextCand{
-		{"apply_safe", "Apply safe savings (" + strconv.Itoa(count) + " " + noun + ", one approval)", ptQGet(plan, "total_net_usd_month", nil), "firm",
+		{"apply_safe", "Apply safe savings (" + strconv.Itoa(count) + " " + noun + ", one approval)", pyx.PtQGet(plan, "total_net_usd_month", nil), "firm",
 			"Based on your last 30 days, after each change’s own costs.", "Run /token-optimizer:apply-safe."},
 		{"skill_list", "Trim the skill list", listingCost, "firm", "Based on skill list growth and your calls in the last 30 days.",
 			"Review the skill list in the dashboard and choose what to archive."},
 		{"cold_fresh", "Start fresh on cold big sessions", coldValue, "upper", "Based on cold sessions in your last 30 days.",
 			"Start fresh when you return after an hour: /clear, then your message"},
-		{"writes", "Use targeted edits", ptQGet(part("output_waste"), "cost_saved_usd", nil), "upper",
+		{"writes", "Use targeted edits", pyx.PtQGet(part("output_waste"), "cost_saved_usd", nil), "upper",
 			"Based on full-file writes in your last 30 days.", "Use targeted edits instead of rewriting whole files."},
-		{"stale_reads", "Avoid stale re-reads", ptQGet(part("stale_reads_reclaimable"), "cost_usd", nil), "upper",
+		{"stale_reads", "Avoid stale re-reads", pyx.PtQGet(part("stale_reads_reclaimable"), "cost_usd", nil), "upper",
 			"Based on stale re-reads in your last 30 days.", "Avoid re-reading unchanged files or use .contextignore."},
-		{"routing", "Review model routing", ptQGet(part("model_routing"), "potential_cost_usd", nil), "upper",
+		{"routing", "Review model routing", pyx.PtQGet(part("model_routing"), "potential_cost_usd", nil), "upper",
 			"Based on your model usage in the last 30 days.", "Open the routing section of the dashboard."},
 	}
 	var overlap []any
@@ -356,37 +359,37 @@ func avNextBuildReport(summary jsonObj, asOf any, plan jsonObj, poolV any) avNex
 
 // avNextFileReport reads a complete next_report.json the way _result indexes it;
 // any shape Python would trip over hands off.
-func avNextFileReport(report jsonObj) avNextReportT {
+func avNextFileReport(report pyx.JsonObj) avNextReportT {
 	var r avNextReportT
-	list, _ := ptQGet(report, "candidates", nil).([]any)
+	list, _ := pyx.PtQGet(report, "candidates", nil).([]any)
 	for _, v := range list {
 		c, ok := v.([]any)
 		if !ok || len(c) != 6 {
-			ptQFail("next report candidate that does not unpack into six")
+			pyx.PtQFail("next report candidate that does not unpack into six")
 		}
 		r.cands = append(r.cands, avNextCand{c[0], c[1], c[2], c[3], c[4], c[5]})
 	}
-	ov, has := jsonObjGet(report, "overlap")
+	ov, has := pyx.JsonObjGet(report, "overlap")
 	ol, isList := ov.([]any)
-	hp, has2 := jsonObjGet(report, "has_plan_items")
-	asOf, has3 := jsonObjGet(report, "as_of")
+	hp, has2 := pyx.JsonObjGet(report, "has_plan_items")
+	asOf, has3 := pyx.JsonObjGet(report, "as_of")
 	if !has || !isList || !has2 || !has3 {
-		ptQFail("next report without the keys _result reads")
+		pyx.PtQFail("next report without the keys _result reads")
 	}
-	r.overlap, r.hasPlanItems, r.asOf = ol, ptQTruthy(hp), asOf
-	r.items = avNextPlanItems(ptQGet(report, "items", nil))
+	r.overlap, r.hasPlanItems, r.asOf = ol, pyx.PtQTruthy(hp), asOf
+	r.items = avNextPlanItems(pyx.PtQGet(report, "items", nil))
 	return r
 }
 
 // avNextResult is _result(facade, report, show_all).
-func avNextResult(x *avCtx, report avNextReportT, showAll bool) jsonObj {
+func avNextResult(x *avCtx, report avNextReportT, showAll bool) pyx.JsonObj {
 	var counted any
 	avCatch(func() { counted = dbSvCloseHeadline(x.db, true) })
 	declined := avNextRead(filepath.Join(x.c.snap, "next_declined.json"))
 	_, disabled := ssReadMarker(x.c.snap, "routing_removed_at")
 	disabled = disabled || ssRoutingEnvDisabled()
 	type action struct {
-		o     jsonObj
+		o     pyx.JsonObj
 		firm  bool
 		value float64
 	}
@@ -398,9 +401,9 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) jsonObj {
 		var inDeclined bool
 		switch id := c.id.(type) {
 		case string:
-			_, inDeclined = jsonObjGet(declined, id)
-		case []any, jsonObj:
-			ptQFail("next candidate id that is not hashable")
+			_, inDeclined = pyx.JsonObjGet(declined, id)
+		case []any, pyx.JsonObj:
+			pyx.PtQFail("next candidate id that is not hashable")
 		}
 		inOverlap := false
 		for _, o := range report.overlap {
@@ -420,7 +423,7 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) jsonObj {
 			reason = "not-positive"
 		}
 		if reason != "" {
-			hidden = append(hidden, jsonObj{{"id", c.id}, {"why", reason}})
+			hidden = append(hidden, pyx.JsonObj{{K: "id", V: c.id}, {K: "why", V: reason}})
 			continue
 		}
 		var net any
@@ -429,7 +432,7 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) jsonObj {
 			net, value = number, number
 		}
 		actions = append(actions, action{
-			o:    jsonObj{{"id", c.id}, {"label", c.label}, {"net_usd_month", net}, {"bound", c.bound}, {"basis", c.basis}, {"how", c.how}},
+			o:    pyx.JsonObj{{K: "id", V: c.id}, {K: "label", V: c.label}, {K: "net_usd_month", V: net}, {K: "bound", V: c.bound}, {K: "basis", V: c.basis}, {K: "how", V: c.how}},
 			firm: ssPyEq(c.bound, "firm"), value: value,
 		})
 	}
@@ -446,7 +449,7 @@ func avNextResult(x *avCtx, report avNextReportT, showAll bool) jsonObj {
 	for _, a := range actions {
 		shown = append(shown, a.o)
 	}
-	return jsonObj{{"schema", int64(1)}, {"as_of", report.asOf}, {"counted", counted}, {"actions", shown}, {"hidden", hidden}}
+	return pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "as_of", V: report.asOf}, {K: "counted", V: counted}, {K: "actions", V: shown}, {K: "hidden", V: hidden}}
 }
 
 // ---- refresh spawn -------------------------------------------------------------------------
@@ -463,26 +466,26 @@ func avPidInt(v any) (int64, bool) {
 	case int64:
 		return x, true
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				ptQFail("pid outside int64")
+				pyx.PtQFail("pid outside int64")
 			}
 			return n, true
 		}
-		return avPidInt(pyFloatOf(x))
+		return avPidInt(pyx.FloatOf(x))
 	case float64:
 		if math.IsNaN(x) {
 			return 0, false
 		}
 		if math.IsInf(x, 0) || math.Abs(x) >= 1<<62 {
-			ptQFail("int() of a float this port does not judge")
+			pyx.PtQFail("int() of a float this port does not judge")
 		}
 		return int64(x), true
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			ptQFail("int() of a str this port does not judge")
+			pyx.PtQFail("int() of a str this port does not judge")
 		}
 		return n, valid
 	}
@@ -549,12 +552,12 @@ func avNextStartRefresh(x *avCtx) {
 	defer release()
 	marker := filepath.Join(dir, avNextPidMarker)
 	pending := avNextRead(marker)
-	pidV := ptQGet(pending, "pid", nil)
-	spawnedAt, hasAt := avNumber(ptQGet(pending, "spawned_at", nil))
+	pidV := pyx.PtQGet(pending, "pid", nil)
+	spawnedAt, hasAt := avNumber(pyx.PtQGet(pending, "spawned_at", nil))
 	now := avPyTime()
-	start := ptQGet(pending, "start", nil)
+	start := pyx.PtQGet(pending, "start", nil)
 	inHandoff := false
-	if hasAt && 0 <= now-spawnedAt && now-spawnedAt < avNextHandoffSeconds && ptQTruthy(pidV) && ptQTruthy(start) {
+	if hasAt && 0 <= now-spawnedAt && now-spawnedAt < avNextHandoffSeconds && pyx.PtQTruthy(pidV) && pyx.PtQTruthy(start) {
 		if pid, ok := avPidInt(pidV); ok && pid > 0 && !prrOwnerIsGone(pid) {
 			inHandoff = ssPyEq(avProcessStart(pid), start)
 		}
@@ -563,7 +566,7 @@ func avNextStartRefresh(x *avCtx) {
 		return
 	}
 	if pid, childStart, ok := avSpawnDetachedPid(argv); ok {
-		_ = avNextWrite(marker, jsonObj{{"pid", pid}, {"start", childStart}, {"spawned_at", now}})
+		_ = avNextWrite(marker, pyx.JsonObj{{K: "pid", V: pid}, {K: "start", V: childStart}, {K: "spawned_at", V: now}})
 	}
 }
 
@@ -575,7 +578,7 @@ func avNextStartRefresh(x *avCtx) {
 func avNextRefreshWorker(x *avCtx) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			why := avWhy
+			why := pyx.AvWhy
 			if why == "" {
 				why = fmt.Sprint("internal error: ", r)
 			}
@@ -593,7 +596,7 @@ func avNextRefreshWorker(x *avCtx) (code int) {
 	}
 	defer release()
 	marker := filepath.Join(x.c.snap, avNextPidMarker)
-	if avEqInt(ptQGet(avNextRead(marker), "pid", nil), int64(os.Getpid())) {
+	if avEqInt(pyx.PtQGet(avNextRead(marker), "pid", nil), int64(os.Getpid())) {
 		_ = os.Remove(marker)
 	}
 	return avNextRefresh(x)
@@ -604,23 +607,23 @@ func avNextRefresh(x *avCtx) int {
 	summary := avNextMerged(x.db)
 	var headline any
 	if avCatch(func() { headline = dbSvCloseHeadline(x.db, true) }) != "" || headline == nil {
-		since := ptQGet(summary, "since_install", nil)
-		if !ptQTruthy(since) {
+		since := pyx.PtQGet(summary, "since_install", nil)
+		if !pyx.PtQTruthy(since) {
 			since = nil
 			avCatch(func() { since = dbSvStorySinceInstall(x.db, false) })
 		}
-		sinceObj, _ := since.(jsonObj)
-		allIn := avDictOr(ptQGet(sinceObj, "all_in", nil))
-		if !ptQTruthy(ptQGet(allIn, "routing_pending", nil)) && !ptQTruthy(ptQGet(allIn, "remeasuring", nil)) {
+		sinceObj, _ := since.(pyx.JsonObj)
+		allIn := avDictOr(pyx.PtQGet(sinceObj, "all_in", nil))
+		if !pyx.PtQTruthy(pyx.PtQGet(allIn, "routing_pending", nil)) && !pyx.PtQTruthy(pyx.PtQGet(allIn, "remeasuring", nil)) {
 			// A merged summary has no action_savings, so no window figure.
-			avCatch(func() { dbSvCloseRefresh(x.db, sinceObj, ptQGet(allIn, "estimated_usd", nil), nil) })
+			avCatch(func() { dbSvCloseRefresh(x.db, sinceObj, pyx.PtQGet(allIn, "estimated_usd", nil), nil) })
 		}
 	}
-	var plan jsonObj
+	var plan pyx.JsonObj
 	if avCatch(func() { plan = avBuildPlan(x) }) != "" || plan == nil {
 		return 1
 	}
-	pool, ok := dbGapRfPool(x.db).(jsonObj)
+	pool, ok := dbGapRfPool(x.db).(pyx.JsonObj)
 	if !ok {
 		return 1
 	}
@@ -629,8 +632,8 @@ func avNextRefresh(x *avCtx) int {
 	for _, c := range report.cands {
 		cands = append(cands, []any{c.id, c.label, c.value, c.bound, c.basis, c.how})
 	}
-	if avNextWrite(filepath.Join(x.c.snap, avNextReport), jsonObj{{"schema", int64(1)}, {"as_of", report.asOf}, {"candidates", cands},
-		{"overlap", append([]any{}, report.overlap...)}, {"has_plan_items", report.hasPlanItems}, {"items", avItemsAny(report.items)}}) != nil {
+	if avNextWrite(filepath.Join(x.c.snap, avNextReport), pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "as_of", V: report.asOf}, {K: "candidates", V: cands},
+		{K: "overlap", V: append([]any{}, report.overlap...)}, {K: "has_plan_items", V: report.hasPlanItems}, {K: "items", V: avItemsAny(report.items)}}) != nil {
 		return 1
 	}
 	return 0
@@ -638,17 +641,17 @@ func avNextRefresh(x *avCtx) int {
 
 // avNextMerged is _get_merged_savings(30), the parts the report and the counted
 // closes read.
-func avNextMerged(d *dbCtx) jsonObj {
-	var s jsonObj
-	add := func(o jsonObj) {
+func avNextMerged(d *dbCtx) pyx.JsonObj {
+	var s pyx.JsonObj
+	add := func(o pyx.JsonObj) {
 		for _, kv := range o {
-			s = jsonObjSet(s, kv.k, kv.v)
+			s = jsonObjSet(s, kv.K, kv.V)
 		}
 	}
 	add(dbSvCoreMerged(d, 30, ""))
 	res, err := d.Result("savings-structural")
 	if err != nil {
-		ptQFail("savings_structural_unit_failed")
+		pyx.PtQFail("savings_structural_unit_failed")
 	}
 	listing, _ := dbGet(res, "savings.skill_listing_budget")
 	s = jsonObjSet(s, "skill_listing_budget", listing)
@@ -707,10 +710,10 @@ func avNext(x *avCtx, args []string) int {
 	}
 	// _foreground_result
 	file := avNextRead(filepath.Join(c.snap, avNextReport))
-	_, candList := ptQGet(file, "candidates", nil).([]any)
+	_, candList := pyx.PtQGet(file, "candidates", nil).([]any)
 	// Reports stored before their item list was kept are rebuilt like a missing one.
-	_, itemList := ptQGet(file, "items", nil).([]any)
-	complete := avEqInt(ptQGet(file, "schema", nil), 1) && candList && itemList
+	_, itemList := pyx.PtQGet(file, "items", nil).([]any)
+	complete := avEqInt(pyx.PtQGet(file, "schema", nil), 1) && candList && itemList
 	var report avNextReportT
 	if complete {
 		report = avNextFileReport(file)
@@ -729,11 +732,11 @@ func avNext(x *avCtx, args []string) int {
 				}
 			}
 		}
-		report = avNextBuildReport(summary, stamp, plan, ptQGet(summary, "cache_drop", nil))
+		report = avNextBuildReport(summary, stamp, plan, pyx.PtQGet(summary, "cache_drop", nil))
 	}
 	result := avNextResult(x, report, showAll)
-	result = append(result, jsonKV{"preparing", !complete})
-	hidden, _ := ptQGet(result, "hidden", nil).([]any)
+	result = append(result, pyx.JsonKV{K: "preparing", V: !complete})
+	hidden, _ := pyx.PtQGet(result, "hidden", nil).([]any)
 	var changes *avChanges
 	if avCatch(func() { ch := avChangeBuild(x, report, hidden, avPyTime()); changes = &ch }) != "" {
 		changes = nil
@@ -742,9 +745,9 @@ func avNext(x *avCtx, args []string) int {
 	if changes != nil {
 		changesJSON = changes.json()
 	}
-	result = append(result, jsonKV{"changes", changesJSON})
-	if ptQTruthy(report.asOf) {
-		result = append(result, jsonKV{"cached", true})
+	result = append(result, pyx.JsonKV{K: "changes", V: changesJSON})
+	if pyx.PtQTruthy(report.asOf) {
+		result = append(result, pyx.JsonKV{K: "cached", V: true})
 	}
 
 	// The output depends on nothing the refresh writes: render it first, so a
@@ -768,35 +771,35 @@ func avNext(x *avCtx, args []string) int {
 
 // avNextText is the text branch of main; listed is the rendered itemized list,
 // which replaces the action list when it has lines.
-func avNextText(result jsonObj, asOf any, preparing bool, listed []string) []string {
+func avNextText(result pyx.JsonObj, asOf any, preparing bool, listed []string) []string {
 	var out []string
-	counted := ptQGet(result, "counted", nil)
-	display := jsonObj{}
-	if ptQTruthy(counted) {
-		co, ok := counted.(jsonObj)
+	counted := pyx.PtQGet(result, "counted", nil)
+	display := pyx.JsonObj{}
+	if pyx.PtQTruthy(counted) {
+		co, ok := counted.(pyx.JsonObj)
 		if !ok {
-			ptQFail("counted headline that is not a dict")
+			pyx.PtQFail("counted headline that is not a dict")
 		}
-		if d := ptQGet(co, "display", nil); ptQTruthy(d) {
-			if display, ok = d.(jsonObj); !ok {
-				ptQFail("counted display that is not a dict")
+		if d := pyx.PtQGet(co, "display", nil); pyx.PtQTruthy(d) {
+			if display, ok = d.(pyx.JsonObj); !ok {
+				pyx.PtQFail("counted display that is not a dict")
 			}
 		}
 	}
-	if short := ptQGet(display, "short", nil); ptQTruthy(short) {
-		out = append(out, ptQStr(short))
+	if short := pyx.PtQGet(display, "short", nil); pyx.PtQTruthy(short) {
+		out = append(out, pyx.PtQStr(short))
 	} else if preparing {
 		out = append(out, "Your saved total is being calculated.")
 	} else {
 		out = append(out, "Saved since install is unavailable.")
 	}
-	if ptQTruthy(ptQGet(result, "cached", nil)) {
-		out = append(out, "as of "+ptQStr(asOf))
+	if pyx.PtQTruthy(pyx.PtQGet(result, "cached", nil)) {
+		out = append(out, "as of "+pyx.PtQStr(asOf))
 	}
 	if preparing {
 		out = append(out, "The full list is being prepared. Run /token-optimizer:next again shortly.")
 	}
-	actions, _ := ptQGet(result, "actions", nil).([]any)
+	actions, _ := pyx.PtQGet(result, "actions", nil).([]any)
 	if len(actions) == 0 && len(listed) == 0 && !preparing {
 		out = append(out, "Nothing to do right now. You are set.")
 	} else if len(listed) > 0 {
@@ -804,9 +807,9 @@ func avNextText(result jsonObj, asOf any, preparing bool, listed []string) []str
 	} else if len(actions) > 0 {
 		out = append(out, "Do next. Worth per month on your own last 30 days, after each action's own costs:")
 		for n, v := range actions {
-			a := v.(jsonObj)
+			a := v.(pyx.JsonObj)
 			amount := "unpriced"
-			if value, ok := ptQGet(a, "net_usd_month", nil).(float64); ok {
+			if value, ok := pyx.PtQGet(a, "net_usd_month", nil).(float64); ok {
 				if value < 10 && math.Mod(value, 1) != 0 {
 					amount = "$" + avCommaFixed(value, 2) + "/mo"
 				} else {
@@ -814,17 +817,17 @@ func avNextText(result jsonObj, asOf any, preparing bool, listed []string) []str
 				}
 			}
 			upTo := ""
-			if ssPyEq(ptQGet(a, "bound", nil), "upper") {
+			if ssPyEq(pyx.PtQGet(a, "bound", nil), "upper") {
 				upTo = "up to "
 			}
-			out = append(out, "  "+strconv.Itoa(n+1)+". "+ptQStr(ptQGet(a, "label", nil))+"    "+upTo+amount+"  "+ptQStr(ptQGet(a, "how", nil)))
+			out = append(out, "  "+strconv.Itoa(n+1)+". "+pyx.PtQStr(pyx.PtQGet(a, "label", nil))+"    "+upTo+amount+"  "+pyx.PtQStr(pyx.PtQGet(a, "how", nil)))
 		}
 	}
-	hidden, _ := ptQGet(result, "hidden", nil).([]any)
+	hidden, _ := pyx.PtQGet(result, "hidden", nil).([]any)
 	for _, v := range hidden {
-		h := v.(jsonObj)
-		if ssPyEq(ptQGet(h, "id", nil), "routing") && ptQGet(h, "why", nil) == "routing-off" {
-			out = append(out, mcCmdText(ptPluginRoot, "Hidden: model routing (you turned it off). Everything: measure.py next --all"))
+		h := v.(pyx.JsonObj)
+		if ssPyEq(pyx.PtQGet(h, "id", nil), "routing") && pyx.PtQGet(h, "why", nil) == "routing-off" {
+			out = append(out, mcCmdText(platform.PtPluginRoot, "Hidden: model routing (you turned it off). Everything: measure.py next --all"))
 			break
 		}
 	}

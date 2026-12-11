@@ -1,4 +1,4 @@
-package main
+package pyx
 
 // pt_shlex_punct.go: shlex.shlex(s, posix=True, punctuation_chars=True) with
 // whitespace_split = True (bash_compress._detect_pattern's re-tokenizing of a
@@ -22,13 +22,13 @@ func ptShlexWordChar(r rune) bool {
 		(r >= 0xc0 && r <= 0xff && r != 0xd7 && r != 0xf7)
 }
 
-// ptShlexPunct returns the tokens of list(lexer), or errShlexPunct for the
+// PtShlexPunct returns the tokens of list(lexer), or errShlexPunct for the
 // ValueErrors ("No closing quotation", "No escaped character").
-func ptShlexPunct(s string) ([]string, error) { return ptShlexLex(s, ptShlexPunctChars, true) }
+func PtShlexPunct(s string) ([]string, error) { return PtShlexLex(s, ptShlexPunctChars, true) }
 
-// ptShlexLex is list(shlex.shlex(s, posix=True, punctuation_chars=punct)),
+// PtShlexLex is list(shlex.shlex(s, posix=True, punctuation_chars=punct)),
 // with whitespace_split = split.
-func ptShlexLex(s, punct string, split bool) ([]string, error) {
+func PtShlexLex(s, punct string, split bool) ([]string, error) {
 	ptShlexPunctIs := func(r rune) bool { return strings.ContainsRune(punct, r) }
 	rs := []rune(s)
 	pos := 0

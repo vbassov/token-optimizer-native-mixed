@@ -19,6 +19,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/valyala/fastjson"
 )
 
@@ -87,9 +90,9 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 	row("---", "--------", "--------", "--------", "--------", "--------", "----------")
 	total := 0.0
 	for _, v := range turns {
-		t, _ := v.(jsonObj)
+		t, _ := v.(pyx.JsonObj)
 		num := func(key string) float64 {
-			x, _ := jsonObjGet(t, key)
+			x, _ := pyx.JsonObjGet(t, key)
 			f, _ := ptQFloatOrZero(x)
 			return f
 		}
@@ -99,13 +102,13 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 			costText = "$" + dbDetectFixed(cost, 4)
 		}
 		total += cost
-		name, _ := jsonObjGet(t, "model")
+		name, _ := pyx.JsonObjGet(t, "model")
 		model := ptQNormalizeModelName(name)
 		if model == "" {
 			s, _ := name.(string)
-			model = runeHead(s, 12)
+			model = pyx.RuneHead(s, 12)
 		}
-		used, _ := jsonObjGet(t, "tools_used")
+		used, _ := pyx.JsonObjGet(t, "tools_used")
 		if list, _ := used.([]any); len(list) > 0 {
 			var tools []string
 			for _, x := range list[:min(3, len(list))] {
@@ -132,7 +135,7 @@ func runConversation(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch r.(type) {
-			case colHandoff, ptQUnsure:
+			case colHandoff, pyx.PtQUnsure:
 				code = dmExitHandoff
 			default:
 				panic(r)
@@ -146,9 +149,9 @@ func runConversation(args []string) (code int) {
 	out := ptTextStdout(os.Stdout)
 	var path, missing string
 	if sid == "" {
-		path, missing = dmCurrentSession(e.claudeDir), "[Error] No session ID provided and no active session found."
+		path, missing = dmCurrentSession(e.ClaudeDir), "[Error] No session ID provided and no active session found."
 	} else {
-		path, missing = dmFindSession(e.claudeDir, sid), "[Error] Session '"+sid+"' not found."
+		path, missing = dmFindSession(e.ClaudeDir, sid), "[Error] Session '"+sid+"' not found."
 	}
 	if path == "" {
 		_, _ = io.WriteString(out, missing+"\n")
@@ -163,7 +166,7 @@ func runConversation(args []string) (code int) {
 		return 0
 	}
 	list, _ := turns.([]any)
-	_, _ = io.WriteString(out, dmTurnsTable(list, dbSmallPricingTierLabel(pricingTier(e.ptQEnv))))
+	_, _ = io.WriteString(out, dmTurnsTable(list, dbSmallPricingTierLabel(pricingTier(e.Env))))
 	return 0
 }
 
@@ -177,7 +180,7 @@ func dmTurns(e *colEnv, path string) (any, bool) { return colTurns(e, path) }
 // a temporary file and computeTurns runs over that (no cache: the index may
 // still be catching up). What the index reader refuses is ok=false.
 func dmTurnsLarge(e *colEnv, path string) (v any, ok bool) {
-	if _, handed := catchAs[colHandoff](func() { v, ok = dmTurnsLargeRaw(e, path) }); handed {
+	if _, handed := platform.CatchAs[colHandoff](func() { v, ok = dmTurnsLargeRaw(e, path) }); handed {
 		return nil, false
 	}
 	return v, ok
@@ -204,7 +207,7 @@ func dmTurnsLargeRaw(e *colEnv, path string) (v any, ok bool) {
 		}
 		switch h.Status {
 		case "ok":
-			v, err := jsonLoads(string(body))
+			v, err := pyx.JsonLoads(string(body))
 			return v, err == nil
 		case "need_models":
 			colBuildComputeCtx(e, h.Models)

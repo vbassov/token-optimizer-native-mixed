@@ -21,10 +21,13 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type ptQTickRun struct {
-	e        *ptQEnv
+	e        *platform.Env
 	pulse    *ptQPulse
 	plan     *ptQCachePlan // nil: quality_cache returns before writing anything
 	msgs     ptQTickMessages
@@ -40,7 +43,7 @@ func ptPlanQualityTick(in map[string]any, now time.Time) *ptQTickRun {
 	case ptQMarkerMargin:
 		return ptQMarginTick(in, marker)
 	case ptQMarkerOther:
-		ptHandOff("quality_due_" + why)
+		platform.PtHandOff("quality_due_" + why)
 		return nil
 	}
 	return ptPlanDueTick(in, now)
@@ -48,9 +51,9 @@ func ptPlanQualityTick(in map[string]any, now time.Time) *ptQTickRun {
 
 // ptPlanDueTick plans a tick whose marker is at least 120 s old at now.
 func ptPlanDueTick(in map[string]any, now time.Time) *ptQTickRun {
-	run, err := skipValue(func() *ptQTickRun { return ptPlanDueTickRaw(in, now) })
+	run, err := platform.SkipValue(func() *ptQTickRun { return ptPlanDueTickRaw(in, now) })
 	if err != nil {
-		ptHandOff("quality_due_" + ptQWhyCode(skipWhy(err)))
+		platform.PtHandOff("quality_due_" + ptQWhyCode(platform.SkipWhy(err)))
 		return nil
 	}
 	return run
@@ -59,12 +62,12 @@ func ptPlanDueTick(in map[string]any, now time.Time) *ptQTickRun {
 func ptPlanDueTickRaw(in map[string]any, now time.Time) (run *ptQTickRun) {
 	e, ok := ptQualityEnvLive(now)
 	if !ok {
-		ptHandOff("quality_due_env")
+		platform.PtHandOff("quality_due_env")
 		return nil
 	}
 	t := &ptQTickRun{e: e}
-	t.pulse = planDaemonPulse(e, ptPluginRoot)
-	selfHealIsNoop(e, ptPluginRoot)
+	t.pulse = planDaemonPulse(e, platform.PtPluginRoot)
+	selfHealIsNoop(e, platform.PtPluginRoot)
 
 	var transcript any
 	if s, isStr := in["transcript_path"].(string); isStr {
@@ -72,21 +75,21 @@ func ptPlanDueTickRaw(in map[string]any, now time.Time) (run *ptQTickRun) {
 	}
 	plan, write, ok := planQualityCache(e, transcript)
 	if !ok {
-		ptHandOff("quality_due_plan")
+		platform.PtHandOff("quality_due_plan")
 		return nil
 	}
 	if write {
 		t.plan = plan
 		t.msgs = planTickMessages(e, plan)
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		ptQFail("snapshot dir this port cannot resolve")
+		pyx.PtQFail("snapshot dir this port cannot resolve")
 	}
 	t.snap = snap
-	tw, ok := ptQPlanCohortTripwire(snap, ptNow())
+	tw, ok := ptQPlanCohortTripwire(snap, platform.PtNow())
 	if !ok {
-		ptQFail("cohort tripwire sidecar this port cannot judge")
+		pyx.PtQFail("cohort tripwire sidecar this port cannot judge")
 	}
 	t.tripwire = tw
 	return t
@@ -117,7 +120,7 @@ func (t *ptQTickRun) run(r *ptRun) string {
 		}
 	}
 	e := t.e
-	e.redactStatus = r.redactStatus
+	e.RedactStatus = r.redactStatus
 	remaining := r.dl.remaining
 	if t.pulse != nil {
 		runDaemonPulse(e, t.pulse, remaining)
@@ -138,8 +141,8 @@ func (t *ptQTickRun) runQualityCache(r *ptRun, remaining func() float64) string 
 	if lease == nil {
 		return ""
 	}
-	defer lease.release()
-	if !ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, p.result) {
+	defer lease.Release()
+	if !ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, p.result) {
 		return ""
 	}
 	for _, m := range t.msgs.markers {
@@ -152,7 +155,7 @@ func (t *ptQTickRun) runQualityCache(r *ptRun, remaining func() float64) string 
 		runCompressionEvent(e, ev)
 	}
 	if t.msgs.secondWrite {
-		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.msgs.result)
+		ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, t.msgs.result)
 	}
 	recordNudges(e, p.sessionID, t.msgs.nudges)
 	if t.msgs.stderr != "" {

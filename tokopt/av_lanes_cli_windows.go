@@ -6,7 +6,11 @@ package main
 // (poc_commands): `cold-guard status|pool [--json]`, `cold-guard set MODE`
 // (cold_guard.main) and `autocompact-advice [--json]` (autocompact_advice.main).
 
-import "os"
+import (
+	"os"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 const (
 	avColdUsage   = "usage: tokopt cold-guard status [--json] | pool [--json] | set {off,warn,ask}\n"
@@ -77,32 +81,32 @@ func runColdGuard(args []string) int {
 func avColdReport(x *avCtx, status, asJSON bool) {
 	dbSvEstColdResolve(x.db)
 	drops := dbSvCoreCacheDropSavings(x.db, 30)
-	events := avIntOr0(ptQGet(drops, "est_drops", nil))
+	events := avIntOr0(pyx.PtQGet(drops, "est_drops", nil))
 	dollars := 0.0
-	if v := ptQGet(drops, "cost_saved_usd", nil); ptQTruthy(v) {
+	if v := pyx.PtQGet(drops, "cost_saved_usd", nil); pyx.PtQTruthy(v) {
 		dollars = avFloatOf(v)
 	}
-	result := jsonObj{{"days", int64(30)}, {"events", events}, {"cost_saved_usd", dollars}}
+	result := pyx.JsonObj{{K: "days", V: int64(30)}, {K: "events", V: events}, {K: "cost_saved_usd", V: dollars}}
 	if status {
 		choices := []string{"continue", "compact", "fresh", "unknown"}
 		counts := map[string]int64{}
 		for _, marker := range dbSvEstColdMarkers(x.db) {
 			for _, block := range dbSvEstColdBlocks(marker) {
-				if choice, ok := ptQGet(block.o, "choice", nil).(string); ok {
+				if choice, ok := pyx.PtQGet(block.o, "choice", nil).(string); ok {
 					counts[choice]++
 				}
 			}
 		}
-		tally, line := jsonObj{}, ""
+		tally, line := pyx.JsonObj{}, ""
 		for i, choice := range choices {
-			tally = append(tally, jsonKV{choice, counts[choice]})
+			tally = append(tally, pyx.JsonKV{K: choice, V: counts[choice]})
 			if i > 0 {
 				line += ", "
 			}
-			line += choice + " " + itoa64(counts[choice])
+			line += choice + " " + pyx.Itoa64(counts[choice])
 		}
 		mode := avColdMode(x)
-		result = jsonObj{{"mode", mode}, {"pool", result}, {"counts", tally}}
+		result = pyx.JsonObj{{K: "mode", V: mode}, {K: "pool", V: result}, {K: "counts", V: tally}}
 		if !asJSON {
 			x.c.Print(avColdLabel + " mode: " + mode)
 			x.c.Print("Choices: " + line)
@@ -132,19 +136,19 @@ func runAutocompactAdvice(args []string) int {
 			case asJSON && advice == nil:
 				x.c.Print("null")
 			case asJSON:
-				x.c.Print(jsonDumps(advice, true, false))
+				x.c.Print(pyx.JsonDumps(advice, true, false))
 			case advice == nil:
 				x.c.Print("No compact-window recommendation is available.")
-			case ptQTruthy(ptQGet(advice, "blocked", nil)):
-				x.c.Print(ptQStr(ptQGet(advice, "text", nil)))
+			case pyx.PtQTruthy(pyx.PtQGet(advice, "blocked", nil)):
+				x.c.Print(pyx.PtQStr(pyx.PtQGet(advice, "text", nil)))
 			default:
 				location := "top-level setting"
-				if ptQTruthy(ptQGet(advice, "per_model", nil)) {
+				if pyx.PtQTruthy(pyx.PtQGet(advice, "per_model", nil)) {
 					location = "model-specific setting"
 				}
-				x.c.Print("Recommended window: " + dbDetectComma(avIntOr0(ptQGet(advice, "target", nil))) + " (" + location +
-					", estimated net $" + dbDetectFixed(avFloatOf(ptQGet(advice, "net_usd_month", nil)), 2) + "/month).")
-				x.c.Print(ptQStr(ptQGet(advice, "text", nil)))
+				x.c.Print("Recommended window: " + dbDetectComma(avIntOr0(pyx.PtQGet(advice, "target", nil))) + " (" + location +
+					", estimated net $" + dbDetectFixed(avFloatOf(pyx.PtQGet(advice, "net_usd_month", nil)), 2) + "/month).")
+				x.c.Print(pyx.PtQStr(pyx.PtQGet(advice, "text", nil)))
 			}
 			return 0
 		})

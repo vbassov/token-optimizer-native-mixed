@@ -11,13 +11,16 @@ package main
 //
 // None of these readers catches an AttributeError or TypeError (and the
 // plugin-cache readers not a UnicodeDecodeError): where Python's build would
-// crash, the unit hands off with ptQFail.
+// crash, the unit hands off with pyx.PtQFail.
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
 )
@@ -31,7 +34,7 @@ func init() {
 var dbHooksRunnerRe = sync.OnceValues(func() (map[string]*regexp2.Regexp, error) {
 	out := map[string]*regexp2.Regexp{}
 	for _, name := range []string{"sessionstart_runner", "stop_runner"} {
-		re, err := reCompile(`(?:^|[\s\"'/\\])`+name+`\.py(?:$|[\s\"';])`, 0)
+		re, err := pyx.ReCompile(`(?:^|[\s\"'/\\])`+name+`\.py(?:$|[\s\"';])`, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -40,9 +43,9 @@ var dbHooksRunnerRe = sync.OnceValues(func() (map[string]*regexp2.Regexp, error)
 	return out, nil
 })
 
-func dbHooksBuild(c *dbCtx) (jsonObj, error) {
+func dbHooksBuild(c *dbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
-		ptQFail("db_hooks_plugin_root_unknown")
+		pyx.PtQFail("db_hooks_plugin_root_unknown")
 	}
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
@@ -52,26 +55,26 @@ func dbHooksBuild(c *dbCtx) (jsonObj, error) {
 	cli := ssMeasureCLI(sc)
 	all, some := true, false
 	for _, kv := range detail {
-		b := kv.v.(bool)
+		b := kv.V.(bool)
 		all = all && b
 		some = some || b
 	}
-	return jsonObj{{"hooks", jsonObj{
-		{"session_end", jsonObj{
-			{"installed", sessionEnd},
-			{"label", "Session Tracking"},
-			{"description", "Collects usage data after each session. Powers Trends and Health tabs."},
-			{"install_cmd", cli + " setup-hook"},
-			{"uninstall_cmd", cli + " setup-hook --uninstall"},
+	return pyx.JsonObj{{K: "hooks", V: pyx.JsonObj{
+		{K: "session_end", V: pyx.JsonObj{
+			{K: "installed", V: sessionEnd},
+			{K: "label", V: "Session Tracking"},
+			{K: "description", V: "Collects usage data after each session. Powers Trends and Health tabs."},
+			{K: "install_cmd", V: cli + " setup-hook"},
+			{K: "uninstall_cmd", V: cli + " setup-hook --uninstall"},
 		}},
-		{"smart_compact", jsonObj{
-			{"installed", all},
-			{"partial", some && !all},
-			{"detail", detail},
-			{"label", "Smart Compaction"},
-			{"description", "Captures session state before compaction, restores it after. Protects your working memory."},
-			{"install_cmd", cli + " setup-smart-compact"},
-			{"uninstall_cmd", cli + " setup-smart-compact --uninstall"},
+		{K: "smart_compact", V: pyx.JsonObj{
+			{K: "installed", V: all},
+			{K: "partial", V: some && !all},
+			{K: "detail", V: detail},
+			{K: "label", V: "Smart Compaction"},
+			{K: "description", V: "Captures session state before compaction, restores it after. Protects your working memory."},
+			{K: "install_cmd", V: cli + " setup-smart-compact"},
+			{K: "uninstall_cmd", V: cli + " setup-smart-compact --uninstall"},
 		}},
 	}}}, nil
 }
@@ -82,10 +85,10 @@ func dbHooksIter(v any) []any {
 	switch x := v.(type) {
 	case []any:
 		return x
-	case jsonObj:
+	case pyx.JsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
-			out[i] = kv.k
+			out[i] = kv.K
 		}
 		return out
 	case string:
@@ -95,14 +98,14 @@ func dbHooksIter(v any) []any {
 		}
 		return out
 	}
-	ptQFail("db_hooks_not_iterable")
+	pyx.PtQFail("db_hooks_not_iterable")
 	return nil
 }
 
 // dbHooksCheckCmd hands off where Python's \b / \s may classify a character differently.
 func dbHooksCheckCmd(cmd string) {
-	if pyUnicodeRisky(cmd) {
-		ptQFail("db_hooks_command_unicode")
+	if pyx.UnicodeRisky(cmd) {
+		pyx.PtQFail("db_hooks_command_unicode")
 	}
 }
 
@@ -116,19 +119,19 @@ func dbHooksIsRunner(cmd, event string) bool {
 		return false
 	}
 	dbHooksCheckCmd(cmd)
-	cmd = hookCmdLegacy(cmd)
+	cmd = platform.HookCmdLegacy(cmd)
 	res, err := dbHooksRunnerRe()
 	if err != nil {
-		ptQFail("db_hooks_runner_regex")
+		pyx.PtQFail("db_hooks_runner_regex")
 	}
-	return reSearch(res[name], cmd) != nil
+	return pyx.ReSearch(res[name], cmd) != nil
 }
 
 // dbHooksIsSessionEndCmd is `_TO_SESSION_END_CMD_RE.search(cmd) or
 // _is_compaction_runner(cmd, "SessionEnd")`.
 func dbHooksIsSessionEndCmd(cmd string) bool {
 	dbHooksCheckCmd(cmd)
-	return reSearch(ssSessionEndCmdRe(), cmd) != nil || dbHooksIsRunner(cmd, "SessionEnd")
+	return pyx.ReSearch(ssSessionEndCmdRe(), cmd) != nil || dbHooksIsRunner(cmd, "SessionEnd")
 }
 
 // dbHooksPluginHookFiles is glob.glob(CLAUDE_DIR/plugins/cache/*/token-optimizer/*/hooks/hooks.json)
@@ -182,12 +185,12 @@ func dbHooksSubdirs(dir string) []string {
 // under `except (JSONDecodeError, PermissionError, OSError): continue`:
 // ok=false skips the file; a UnicodeDecodeError escapes.
 func dbHooksReadPluginHooks(p string) (any, bool) {
-	f := ptQReadJSON(p, false)
-	switch f.state {
-	case jsonFileOK:
-		return f.v, true
-	case jsonFileBadUTF8:
-		ptQFail("db_hooks_plugin_hooks_not_utf8")
+	f := platform.PtQReadJSON(p, false)
+	switch f.State {
+	case platform.JsonFileOK:
+		return f.V, true
+	case platform.JsonFileBadUTF8:
+		pyx.PtQFail("db_hooks_plugin_hooks_not_utf8")
 	}
 	return nil, false
 }
@@ -196,29 +199,29 @@ func dbHooksReadPluginHooks(p string) (any, bool) {
 func dbHooksSessionEndInstalled(c *dbCtx, sc *ssCtx, settings any) bool {
 	// owned_hooks.session_end_view(facade, settings)["hooks"]["SessionEnd"][0]["hooks"]
 	var groups any
-	if d, ok := settings.(jsonObj); ok {
-		if hooks, ok := ptQGet(d, "hooks", nil).(jsonObj); ok {
-			groups = ptQGet(hooks, "SessionEnd", nil)
+	if d, ok := settings.(pyx.JsonObj); ok {
+		if hooks, ok := pyx.PtQGet(d, "hooks", nil).(pyx.JsonObj); ok {
+			groups = pyx.PtQGet(hooks, "SessionEnd", nil)
 		}
 	}
 	o := &ssHHealOwner{c: sc, shapes: ssHHealSessionEndShapes}
-	var mine []jsonObj
+	var mine []pyx.JsonObj
 	if list, ok := groups.([]any); ok {
 		for _, g := range list {
-			grp, ok := g.(jsonObj)
+			grp, ok := g.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
-			entries, _ := ptQGet(grp, "hooks", nil).([]any)
+			entries, _ := pyx.PtQGet(grp, "hooks", nil).([]any)
 			for _, h := range entries {
-				if hook, ok := h.(jsonObj); ok && o.owns("SessionEnd", grp, hook) {
+				if hook, ok := h.(pyx.JsonObj); ok && o.owns("SessionEnd", grp, hook) {
 					mine = append(mine, hook)
 				}
 			}
 		}
 	}
 	for _, hook := range mine {
-		if cmd, ok := ptQGet(hook, "command", "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
+		if cmd, ok := pyx.PtQGet(hook, "command", "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
 			return true
 		}
 	}
@@ -227,29 +230,29 @@ func dbHooksSessionEndInstalled(c *dbCtx, sc *ssCtx, settings any) bool {
 		if !ok {
 			continue
 		}
-		d, isObj := v.(jsonObj)
+		d, isObj := v.(pyx.JsonObj)
 		if !isObj {
-			ptQFail("db_hooks_plugin_hooks_not_dict") // .get: AttributeError
+			pyx.PtQFail("db_hooks_plugin_hooks_not_dict") // .get: AttributeError
 		}
-		hooks, isObj := ptQGet(d, "hooks", jsonObj{}).(jsonObj)
+		hooks, isObj := pyx.PtQGet(d, "hooks", pyx.JsonObj{}).(pyx.JsonObj)
 		if !isObj {
-			ptQFail("db_hooks_plugin_hooks_key_not_dict")
+			pyx.PtQFail("db_hooks_plugin_hooks_key_not_dict")
 		}
-		ph, isList := ptQGet(hooks, "SessionEnd", []any{}).([]any)
+		ph, isList := pyx.PtQGet(hooks, "SessionEnd", []any{}).([]any)
 		if !isList {
 			continue
 		}
 		for _, e := range ph {
-			entry, isObj := e.(jsonObj)
+			entry, isObj := e.(pyx.JsonObj)
 			if !isObj {
 				continue
 			}
-			for _, h := range dbHooksIter(ptQGet(entry, "hooks", []any{})) {
-				hook, isObj := h.(jsonObj)
+			for _, h := range dbHooksIter(pyx.PtQGet(entry, "hooks", []any{})) {
+				hook, isObj := h.(pyx.JsonObj)
 				if !isObj {
 					continue
 				}
-				if cmd, ok := ptQGet(hook, "command", "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
+				if cmd, ok := pyx.PtQGet(hook, "command", "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
 					return true
 				}
 			}
@@ -259,73 +262,73 @@ func dbHooksSessionEndInstalled(c *dbCtx, sc *ssCtx, settings any) bool {
 }
 
 // dbHooksSmartCompact is _is_smart_compact_installed(settings): event -> bool.
-func dbHooksSmartCompact(c *dbCtx, settings any) jsonObj {
-	d, ok := settings.(jsonObj)
+func dbHooksSmartCompact(c *dbCtx, settings any) pyx.JsonObj {
+	d, ok := settings.(pyx.JsonObj)
 	if !ok {
-		ptQFail("db_hooks_settings_not_dict") // settings.get: AttributeError
+		pyx.PtQFail("db_hooks_settings_not_dict") // settings.get: AttributeError
 	}
-	var all jsonObj
-	switch h := ptQGet(d, "hooks", jsonObj{}).(type) {
-	case jsonObj:
-		all = append(jsonObj{}, h...)
+	var all pyx.JsonObj
+	switch h := pyx.PtQGet(d, "hooks", pyx.JsonObj{}).(type) {
+	case pyx.JsonObj:
+		all = append(pyx.JsonObj{}, h...)
 	case []any:
 		if len(h) > 0 {
-			ptQFail("db_hooks_dict_of_list") // dict([...]) of pairs, or a raise
+			pyx.PtQFail("db_hooks_dict_of_list") // dict([...]) of pairs, or a raise
 		}
-		all = jsonObj{}
+		all = pyx.JsonObj{}
 	case string:
 		if h != "" {
-			ptQFail("db_hooks_dict_of_str")
+			pyx.PtQFail("db_hooks_dict_of_str")
 		}
-		all = jsonObj{}
+		all = pyx.JsonObj{}
 	default:
-		ptQFail("db_hooks_dict_of_scalar") // dict(None / number / bool): TypeError
+		pyx.PtQFail("db_hooks_dict_of_scalar") // dict(None / number / bool): TypeError
 	}
 	for _, p := range dbHooksPluginHookFiles(c) {
 		v, ok := dbHooksReadPluginHooks(p)
 		if !ok {
 			continue
 		}
-		pd, isObj := v.(jsonObj)
+		pd, isObj := v.(pyx.JsonObj)
 		if !isObj {
-			ptQFail("db_hooks_plugin_hooks_not_dict")
+			pyx.PtQFail("db_hooks_plugin_hooks_not_dict")
 		}
-		ph, isObj := ptQGet(pd, "hooks", jsonObj{}).(jsonObj)
+		ph, isObj := pyx.PtQGet(pd, "hooks", pyx.JsonObj{}).(pyx.JsonObj)
 		if !isObj {
-			ptQFail("db_hooks_plugin_hooks_key_not_dict") // .items(): AttributeError
+			pyx.PtQFail("db_hooks_plugin_hooks_key_not_dict") // .items(): AttributeError
 		}
 		for _, kv := range ph {
-			cur, has := jsonObjGet(all, kv.k)
+			cur, has := pyx.JsonObjGet(all, kv.K)
 			if !has {
-				all = jsonObjSet(all, kv.k, kv.v)
+				all = jsonObjSet(all, kv.K, kv.V)
 				continue
 			}
 			a, ok1 := cur.([]any)
-			b, ok2 := kv.v.([]any)
+			b, ok2 := kv.V.([]any)
 			if !ok1 || !ok2 {
-				ptQFail("db_hooks_merge_not_lists")
+				pyx.PtQFail("db_hooks_merge_not_lists")
 			}
-			all = jsonObjSet(all, kv.k, append(append([]any{}, a...), b...))
+			all = jsonObjSet(all, kv.K, append(append([]any{}, a...), b...))
 		}
 	}
-	status := jsonObj{}
+	status := pyx.JsonObj{}
 	for _, event := range []string{"PreCompact", "SessionStart", "Stop", "SessionEnd"} {
 		installed := false
-		for _, g := range dbHooksIter(ptQGet(all, event, []any{})) {
-			grp, isObj := g.(jsonObj)
+		for _, g := range dbHooksIter(pyx.PtQGet(all, event, []any{})) {
+			grp, isObj := g.(pyx.JsonObj)
 			if !isObj {
-				ptQFail("db_hooks_group_not_dict") // hook_group.get: AttributeError
+				pyx.PtQFail("db_hooks_group_not_dict") // hook_group.get: AttributeError
 			}
-			for _, h := range dbHooksIter(ptQGet(grp, "hooks", []any{})) {
-				hook, isObj := h.(jsonObj)
+			for _, h := range dbHooksIter(pyx.PtQGet(grp, "hooks", []any{})) {
+				hook, isObj := h.(pyx.JsonObj)
 				if !isObj {
-					ptQFail("db_hooks_hook_not_dict")
+					pyx.PtQFail("db_hooks_hook_not_dict")
 				}
-				cmd, isStr := ptQGet(hook, "command", "").(string)
+				cmd, isStr := pyx.PtQGet(hook, "command", "").(string)
 				if !isStr {
 					continue
 				}
-				cmd = hookCmdLegacy(cmd) // a hooks.json verb reads as its script
+				cmd = platform.HookCmdLegacy(cmd) // a hooks.json verb reads as its script
 				if dbHooksIsRunner(cmd, event) || mcIsOurCompact(c.PluginRoot, cmd) || strings.Contains(cmd, "measure.py") && (strings.Contains(cmd, "compact-capture") ||
 					strings.Contains(cmd, "compact-restore") ||
 					(event == "SessionEnd" && (strings.Contains(cmd, "session-end-flush") || strings.Contains(cmd, "collect")))) {
@@ -334,7 +337,7 @@ func dbHooksSmartCompact(c *dbCtx, settings any) jsonObj {
 				}
 			}
 		}
-		status = append(status, jsonKV{event, installed})
+		status = append(status, pyx.JsonKV{K: event, V: installed})
 	}
 	return status
 }

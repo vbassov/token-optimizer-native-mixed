@@ -6,13 +6,15 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // The scorers' sidecar is the full sidecar without "quality", whatever path
 // reads it (fast, or the exact parser), and a rewritten file is read again.
 func TestReadCheckpointSidecarSlim(t *testing.T) {
 	dir := t.TempDir()
-	e := &ptQEnv{now: time.Now()}
+	e := &platform.Env{Now: time.Now()}
 	md := filepath.Join(dir, "s-20261210-120000-stop.md")
 	side := filepath.Join(dir, "s-20261210-120000-stop.json")
 	write := func(text string, age time.Duration) {

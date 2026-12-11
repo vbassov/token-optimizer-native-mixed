@@ -1,8 +1,8 @@
-package main
+package pyx
 
 // pyre: a small Python-`re`-compatible layer over github.com/dlclark/regexp2.
 //
-// reCompile parses a CPython `re` pattern (str pattern, Python 3.9+ syntax)
+// ReCompile parses a CPython `re` pattern (str pattern, Python 3.9+ syntax)
 // into a tree and writes it back out as a regexp2 (.NET dialect) pattern whose
 // matching is identical. Anything it cannot translate exactly is an error, so
 // nothing silently differs. What the translation pins down explicitly instead
@@ -26,7 +26,7 @@ package main
 //     off when the subject holds a character those equivalences touch.
 //   - Every capture group gets its Python number (unnamed groups are written
 //     as explicit (?<N>...), named ones keep their name and land on the same
-//     number; reCompile verifies this), so Match.GroupByNumber(n) and
+//     number; ReCompile verifies this), so Match.GroupByNumber(n) and
 //     Match.GroupByName(name) mean what m.group(n) / m.group(name) mean.
 //     An unmatched group has len(g.Captures) == 0 (Python: None).
 //   - A repeat whose body can match the empty string (other than ?, {0,1},
@@ -38,18 +38,18 @@ package main
 //
 // Match offsets (Match.Index / Length, Group.Index / Length) are rune (code
 // point) indices into the subject, exactly like Python str indices (Go strings
-// cannot hold lone surrogates, so the two always agree). runeSlice cuts a
+// cannot hold lone surrogates, so the two always agree). RuneSlice cuts a
 // string by such indices.
 //
 // No match timeout is set by default (Python has none). A caller may set
 // MatchTimeout on a compiled pattern before its first use (credential
 // redaction does: redact.go); the derived variants inherit it, and a timed-out
-// match returns errPyreTimeout, whose message holds none of the subject.
+// match returns ErrPyreTimeout, whose message holds none of the subject.
 //
 // Unicode tables: \w/\d/\s and case mappings come from Go's unicode package
 // (Unicode 17.0 in Go 1.27). CPython 3.12, the oracle, ships Unicode 15.0 and
 // classifies letters and numbers assigned since then differently;
-// pyUnicodeRisky(s) reports subjects holding one so callers can hand off.
+// UnicodeRisky(s) reports subjects holding one so callers can hand off.
 // Credential redaction does not hand off: it masks them (redact_mask.go).
 
 import (
@@ -71,31 +71,31 @@ import (
 
 // Flags (CPython's values, OR-able).
 const (
-	reI = 2  // re.IGNORECASE
-	reM = 8  // re.MULTILINE
-	reS = 16 // re.DOTALL
-	reX = 64 // re.VERBOSE
+	ReI = 2  // re.IGNORECASE
+	ReM = 8  // re.MULTILINE
+	ReS = 16 // re.DOTALL
+	ReX = 64 // re.VERBOSE
 )
 
 const pyreFlagU = 1 << 20 // inline (?u): a no-op for str patterns
 
-var errPyreUnsupported = errors.New("pyre: construct not translated exactly")
+var ErrPyreUnsupported = errors.New("pyre: construct not translated exactly")
 
-// errPyreTimeout replaces regexp2's match error (its only one is the timeout),
+// ErrPyreTimeout replaces regexp2's match error (its only one is the timeout),
 // whose message quotes the whole subject.
-var errPyreTimeout = errors.New("pyre: match timed out")
+var ErrPyreTimeout = errors.New("pyre: match timed out")
 
 func pyreErr(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", errPyreUnsupported, fmt.Sprintf(format, args...))
+	return fmt.Errorf("%w: %s", ErrPyreUnsupported, fmt.Sprintf(format, args...))
 }
 
-// reCompile compiles a Python re pattern (see the file comment for what is
+// ReCompile compiles a Python re pattern (see the file comment for what is
 // translated and what is rejected).
-func reCompile(pattern string, flags int) (*regexp2.Regexp, error) {
-	if flags&^(reI|reM|reS|reX) != 0 {
+func ReCompile(pattern string, flags int) (*regexp2.Regexp, error) {
+	if flags&^(ReI|ReM|ReS|ReX) != 0 {
 		return nil, pyreErr("unsupported flags %#x", flags)
 	}
-	src, p, err := pyreTranslate(pattern, flags)
+	src, p, err := PyreTranslate(pattern, flags)
 	if err != nil {
 		return nil, err
 	}
@@ -103,33 +103,33 @@ func reCompile(pattern string, flags int) (*regexp2.Regexp, error) {
 	if err != nil {
 		return nil, fmt.Errorf("pyre: regexp2 rejected the translation of %q: %w", pattern, err)
 	}
-	if err := pyreCheckGroups(re, p); err != nil {
+	if err := PyreCheckGroups(re, p); err != nil {
 		return nil, err
 	}
 	return re, nil
 }
 
-// mustPy is reCompile that panics, for package-level variables.
-func mustPy(pattern string, flags int) *regexp2.Regexp {
-	re, err := reCompile(pattern, flags)
+// MustPy is ReCompile that panics, for package-level variables.
+func MustPy(pattern string, flags int) *regexp2.Regexp {
+	re, err := ReCompile(pattern, flags)
 	if err != nil {
 		panic(err)
 	}
 	return re
 }
 
-// lazyPy and lazyRe are mustPy and regexp.MustCompile deferred to first use.
+// LazyPy and LazyRe are MustPy and regexp.MustCompile deferred to first use.
 // One process serves one hook, so a package-level pattern that its path never
 // matches would be compiled for nothing on every run.
-func lazyPy(pattern string, flags int) func() *regexp2.Regexp {
-	return sync.OnceValue(func() *regexp2.Regexp { return mustPy(pattern, flags) })
+func LazyPy(pattern string, flags int) func() *regexp2.Regexp {
+	return sync.OnceValue(func() *regexp2.Regexp { return MustPy(pattern, flags) })
 }
 
-func lazyRe(pattern string) func() *regexp.Regexp {
+func LazyRe(pattern string) func() *regexp.Regexp {
 	return sync.OnceValue(func() *regexp.Regexp { return regexp.MustCompile(pattern) })
 }
 
-func pyreCheckGroups(re *regexp2.Regexp, p *pyreParser) error {
+func PyreCheckGroups(re *regexp2.Regexp, p *pyreParser) error {
 	if n := len(re.GetGroupNumbers()); n != p.ngroups+1 {
 		return pyreErr("group count %d, want %d", n-1, p.ngroups)
 	}
@@ -150,8 +150,8 @@ func pyreCheckGroups(re *regexp2.Regexp, p *pyreParser) error {
 
 // ---- matching API -------------------------------------------------------------
 
-// runeSlice returns s[start:end] in Python (code point) indices.
-func runeSlice(s string, start, end int) string {
+// RuneSlice returns s[start:end] in Python (code point) indices.
+func RuneSlice(s string, start, end int) string {
 	if start < 0 {
 		start = 0
 	}
@@ -177,7 +177,7 @@ func runeSlice(s string, start, end int) string {
 
 const (
 	pyreVarAdvance  = iota // (?:p)(?!\G): no empty match at the start position
-	pyreVarAnchored        // \G(?:p): match only at the start position
+	PyreVarAnchored        // \G(?:p): match only at the start position
 	pyreVarFull            // \G(?:p)\z
 	pyreVarCount
 )
@@ -189,8 +189,8 @@ type pyreVariants struct {
 
 var pyreVariantCache sync.Map // *regexp2.Regexp -> *pyreVariants
 
-// pyreVariant derives a helper regexp from re's (already translated) source.
-func pyreVariant(re *regexp2.Regexp, k int) *regexp2.Regexp {
+// PyreVariant derives a helper regexp from re's (already translated) source.
+func PyreVariant(re *regexp2.Regexp, k int) *regexp2.Regexp {
 	v, _ := pyreVariantCache.LoadOrStore(re, &pyreVariants{})
 	pv := v.(*pyreVariants)
 	pv.once[k].Do(func() {
@@ -198,7 +198,7 @@ func pyreVariant(re *regexp2.Regexp, k int) *regexp2.Regexp {
 		switch k {
 		case pyreVarAdvance:
 			src = "(?:" + src + `)(?!\G)`
-		case pyreVarAnchored:
+		case PyreVarAnchored:
 			src = `\G(?:` + src + ")"
 		case pyreVarFull:
 			src = `\G(?:` + src + `)\z`
@@ -211,64 +211,64 @@ func pyreVariant(re *regexp2.Regexp, k int) *regexp2.Regexp {
 	return pv.re[k]
 }
 
-func pyreFindAt(re *regexp2.Regexp, rs []rune, pos int) (*regexp2.Match, error) {
+func PyreFindAt(re *regexp2.Regexp, rs []rune, pos int) (*regexp2.Match, error) {
 	if re == nil {
-		return nil, errPyreUnsupported
+		return nil, ErrPyreUnsupported
 	}
 	if pos > len(rs) {
 		return nil, nil
 	}
 	m, err := re.FindRunesMatchStartingAt(rs, pos)
 	if err != nil {
-		return nil, errPyreTimeout
+		return nil, ErrPyreTimeout
 	}
 	return m, nil
 }
 
-// pyreSearchFrom is pattern.search(s, pos), or, with mustAdvance, the next
+// PyreSearchFrom is pattern.search(s, pos), or, with mustAdvance, the next
 // search of a finditer/sub loop right after an empty match at pos (CPython's
 // must_advance: an empty match at pos is not allowed, a longer one is).
-func pyreSearchFrom(re *regexp2.Regexp, rs []rune, pos int, mustAdvance bool) (*regexp2.Match, error) {
+func PyreSearchFrom(re *regexp2.Regexp, rs []rune, pos int, mustAdvance bool) (*regexp2.Match, error) {
 	if mustAdvance {
-		return pyreFindAt(pyreVariant(re, pyreVarAdvance), rs, pos)
+		return PyreFindAt(PyreVariant(re, pyreVarAdvance), rs, pos)
 	}
-	return pyreFindAt(re, rs, pos)
+	return PyreFindAt(re, rs, pos)
 }
 
-// pyreMatchAt is pattern.match(s, pos) on runes.
-func pyreMatchAt(re *regexp2.Regexp, rs []rune, pos int) (*regexp2.Match, error) {
-	return pyreFindAt(pyreVariant(re, pyreVarAnchored), rs, pos)
+// PyreMatchAt is pattern.match(s, pos) on runes.
+func PyreMatchAt(re *regexp2.Regexp, rs []rune, pos int) (*regexp2.Match, error) {
+	return PyreFindAt(PyreVariant(re, PyreVarAnchored), rs, pos)
 }
 
-// pyreFullmatchRunes is pattern.fullmatch(s) on runes.
-func pyreFullmatchRunes(re *regexp2.Regexp, rs []rune) (*regexp2.Match, error) {
-	return pyreFindAt(pyreVariant(re, pyreVarFull), rs, 0)
+// PyreFullmatchRunes is pattern.fullmatch(s) on runes.
+func PyreFullmatchRunes(re *regexp2.Regexp, rs []rune) (*regexp2.Match, error) {
+	return PyreFindAt(PyreVariant(re, pyreVarFull), rs, 0)
 }
 
-// reSearch is re.search: the first match, or nil.
-func reSearch(re *regexp2.Regexp, s string) *regexp2.Match {
-	m, _ := pyreFindAt(re, []rune(s), 0)
+// ReSearch is re.search: the first match, or nil.
+func ReSearch(re *regexp2.Regexp, s string) *regexp2.Match {
+	m, _ := PyreFindAt(re, []rune(s), 0)
 	return m
 }
 
-// reMatch is re.match: a match anchored at index 0, or nil.
-func reMatch(re *regexp2.Regexp, s string) *regexp2.Match {
-	m, _ := pyreMatchAt(re, []rune(s), 0)
+// ReMatch is re.match: a match anchored at index 0, or nil.
+func ReMatch(re *regexp2.Regexp, s string) *regexp2.Match {
+	m, _ := PyreMatchAt(re, []rune(s), 0)
 	return m
 }
 
-// reFullmatch is re.fullmatch, or nil.
-func reFullmatch(re *regexp2.Regexp, s string) *regexp2.Match {
-	m, _ := pyreFullmatchRunes(re, []rune(s))
+// ReFullmatch is re.fullmatch, or nil.
+func ReFullmatch(re *regexp2.Regexp, s string) *regexp2.Match {
+	m, _ := PyreFullmatchRunes(re, []rune(s))
 	return m
 }
 
-// pyreFindAllRunes is re.finditer (CPython 3.7+ empty-match rules).
-func pyreFindAllRunes(re *regexp2.Regexp, rs []rune) ([]*regexp2.Match, error) {
+// PyreFindAllRunes is re.finditer (CPython 3.7+ empty-match rules).
+func PyreFindAllRunes(re *regexp2.Regexp, rs []rune) ([]*regexp2.Match, error) {
 	var out []*regexp2.Match
 	pos, adv := 0, false
 	for pos <= len(rs) {
-		m, err := pyreSearchFrom(re, rs, pos, adv)
+		m, err := PyreSearchFrom(re, rs, pos, adv)
 		if err != nil {
 			return out, err
 		}
@@ -283,22 +283,22 @@ func pyreFindAllRunes(re *regexp2.Regexp, rs []rune) ([]*regexp2.Match, error) {
 	return out, nil
 }
 
-// reFindAll returns every match like re.finditer (not re.findall's strings).
-func reFindAll(re *regexp2.Regexp, s string) []*regexp2.Match {
-	ms, _ := pyreFindAllRunes(re, []rune(s))
+// ReFindAll returns every match like re.finditer (not re.findall's strings).
+func ReFindAll(re *regexp2.Regexp, s string) []*regexp2.Match {
+	ms, _ := PyreFindAllRunes(re, []rune(s))
 	return ms
 }
 
-// pyreSubRunes is re.sub with a callable on runes. It returns rs itself when
+// PyreSubRunes is re.sub with a callable on runes. It returns rs itself when
 // nothing matched. count 0 replaces every match.
-func pyreSubRunes(re *regexp2.Regexp, rs []rune, repl func(m *regexp2.Match) string, count int) ([]rune, error) {
+func PyreSubRunes(re *regexp2.Regexp, rs []rune, repl func(m *regexp2.Match) string, count int) ([]rune, error) {
 	var out []rune
 	last, pos, n, adv := 0, 0, 0, false
 	for count == 0 || n < count {
 		if pos > len(rs) {
 			break
 		}
-		m, err := pyreSearchFrom(re, rs, pos, adv)
+		m, err := PyreSearchFrom(re, rs, pos, adv)
 		if err != nil {
 			return rs, err
 		}
@@ -323,26 +323,26 @@ func pyreSubRunes(re *regexp2.Regexp, rs []rune, repl func(m *regexp2.Match) str
 	return append(out, rs[last:]...), nil
 }
 
-// reSub is re.sub(pattern, repl, s, count) with a callable repl.
-func reSub(re *regexp2.Regexp, s string, repl func(m *regexp2.Match) string, count int) string {
+// ReSub is re.sub(pattern, repl, s, count) with a callable repl.
+func ReSub(re *regexp2.Regexp, s string, repl func(m *regexp2.Match) string, count int) string {
 	rs := []rune(s)
-	out, _ := pyreSubRunes(re, rs, repl, count)
+	out, _ := PyreSubRunes(re, rs, repl, count)
 	if len(out) == len(rs) && (len(rs) == 0 || &out[0] == &rs[0]) {
 		return s
 	}
 	return string(out)
 }
 
-// reSplit is re.split(pattern, s) (CPython 3.7+ rules, captured groups
+// ReSplit is re.split(pattern, s) (CPython 3.7+ rules, captured groups
 // included). A group that did not take part in a match yields "" where Python
 // yields None.
-func reSplit(re *regexp2.Regexp, s string) []string {
+func ReSplit(re *regexp2.Regexp, s string) []string {
 	rs := []rune(s)
 	ngroups := len(re.GetGroupNumbers()) - 1
 	var out []string
 	last, pos, adv := 0, 0, false
 	for pos <= len(rs) {
-		m, err := pyreSearchFrom(re, rs, pos, adv)
+		m, err := PyreSearchFrom(re, rs, pos, adv)
 		if err != nil || m == nil {
 			break
 		}
@@ -362,8 +362,8 @@ func reSplit(re *regexp2.Regexp, s string) []string {
 	return append(out, string(rs[last:]))
 }
 
-// pyreGroup is m.group(n) with Python's None reported as ok=false.
-func pyreGroup(m *regexp2.Match, n int) (s string, start, end int, ok bool) {
+// PyreGroup is m.group(n) with Python's None reported as ok=false.
+func PyreGroup(m *regexp2.Match, n int) (s string, start, end int, ok bool) {
 	g := m.GroupByNumber(n)
 	if g == nil || len(g.Captures) == 0 {
 		return "", -1, -1, false
@@ -373,10 +373,10 @@ func pyreGroup(m *regexp2.Match, n int) (s string, start, end int, ok bool) {
 
 // ---- Unicode risk checks ----------------------------------------------------------
 
-// pyUnicodeRisky reports whether s is one Go may not classify the way CPython
+// UnicodeRisky reports whether s is one Go may not classify the way CPython
 // 3.12 does: a letter or number assigned after Unicode 15.0 (\w to Go,
 // unassigned to Python), or invalid UTF-8.
-func pyUnicodeRisky(s string) bool {
+func UnicodeRisky(s string) bool {
 	for i := 0; i < len(s); {
 		c := s[i]
 		if c < 0x80 {
@@ -388,7 +388,7 @@ func pyUnicodeRisky(s string) bool {
 			return true
 		}
 		i += n
-		if pyreVersionRiskyRune(r) {
+		if PyreVersionRiskyRune(r) {
 			return true
 		}
 	}
@@ -398,22 +398,22 @@ func pyUnicodeRisky(s string) bool {
 // pyUni15 is the set of code points CPython 3.12 knows (Unicode 15.0).
 var pyUni15 = rangetable.Assigned("15.0.0")
 
-// pyNewerThanPython reports whether r is a non-ASCII character CPython 3.12
+// NewerThanPython reports whether r is a non-ASCII character CPython 3.12
 // does not know (assigned after Unicode 15.0, or unassigned).
-func pyNewerThanPython(r rune) bool {
+func NewerThanPython(r rune) bool {
 	return r >= 0x80 && (pyUni15 == nil || !unicode.Is(pyUni15, r))
 }
 
-func pyreVersionRiskyRune(r rune) bool {
-	return (unicode.IsLetter(r) || unicode.IsNumber(r)) && pyNewerThanPython(r)
+func PyreVersionRiskyRune(r rune) bool {
+	return (unicode.IsLetter(r) || unicode.IsNumber(r)) && NewerThanPython(r)
 }
 
 // ---- str.lower() ------------------------------------------------------------------
 
-// pyLower is str.lower(): the full lowercase mapping, which is the simple one
+// Lower is str.lower(): the full lowercase mapping, which is the simple one
 // except U+0130 (i + U+0307) and U+03A3 under CPython's final-sigma rule. Use
 // it in place of strings.ToLower.
-func pyLower(s string) string {
+func Lower(s string) string {
 	if !strings.ContainsRune(s, 0x130) && !strings.ContainsRune(s, 0x3A3) {
 		return strings.ToLower(s)
 	}
@@ -437,9 +437,9 @@ func pyLower(s string) string {
 	return b.String()
 }
 
-// pyTitle is str.title(): a character that follows a cased one is lowercased,
+// Title is str.title(): a character that follows a cased one is lowercased,
 // any other gets the full title mapping ("ß" gives "Ss").
-func pyTitle(s string) string {
+func Title(s string) string {
 	rs := []rune(s)
 	caser := cases.Title(language.Und, cases.NoLower)
 	var b strings.Builder
@@ -454,7 +454,7 @@ func pyTitle(s string) string {
 			}
 			b.WriteString(t)
 		case r == 0x130:
-			b.WriteString(pyLower(string(r)))
+			b.WriteString(Lower(string(r)))
 		case r == 0x3A3 && pyFinalSigma(rs, i):
 			b.WriteRune(0x3C2)
 		default:
@@ -546,7 +546,7 @@ type pyreTok struct {
 type pyreParser struct {
 	src        []rune
 	pos        int
-	flags      int
+	Flags      int
 	ngroups    int
 	names      map[string]int
 	groupNames map[int]string
@@ -555,13 +555,13 @@ type pyreParser struct {
 	behind     int
 }
 
-func pyreTranslate(pattern string, flags int) (string, *pyreParser, error) {
+func PyreTranslate(pattern string, flags int) (string, *pyreParser, error) {
 	if !utf8.ValidString(pattern) {
 		return "", nil, pyreErr("pattern is not valid UTF-8")
 	}
 	p := &pyreParser{
 		src:        []rune(pattern),
-		flags:      flags &^ reX,
+		Flags:      flags &^ ReX,
 		names:      map[string]int{},
 		groupNames: map[int]string{},
 		closed:     map[int]bool{},
@@ -575,7 +575,7 @@ func pyreTranslate(pattern string, flags int) (string, *pyreParser, error) {
 			i++
 		}
 	}
-	root, err := p.parseSub(flags&reX != 0, -1, true)
+	root, err := p.parseSub(flags&ReX != 0, -1, true)
 	if err != nil {
 		return "", nil, err
 	}
@@ -636,7 +636,7 @@ func (p *pyreParser) parseSub(verbose bool, flags int, top bool) (*pyreNode, err
 		}
 		// _parse_sub re-reads the global (?x) before each further top-level branch.
 		if top {
-			verbose = verbose || p.flags&reX != 0
+			verbose = verbose || p.Flags&ReX != 0
 		}
 	}
 	if len(alts) == 1 {
@@ -675,7 +675,7 @@ func (p *pyreParser) parseSeq(verbose bool, flags int, first bool) (*pyreNode, e
 		}
 		fl := flags
 		if fl < 0 {
-			fl = p.flags
+			fl = p.Flags
 		}
 		var n *pyreNode
 		var err error
@@ -686,20 +686,20 @@ func (p *pyreParser) parseSeq(verbose bool, flags int, first bool) (*pyreNode, e
 			n, err = p.class(fl)
 		case t.c == '.':
 			s := &pyreSet{}
-			if fl&reS != 0 {
+			if fl&ReS != 0 {
 				s.any = true
 			} else {
 				s.neg, s.ranges = true, []pyreRange{{'\n', '\n'}}
 			}
 			n = &pyreNode{kind: pkSet, set: s}
 		case t.c == '^':
-			n = &pyreNode{kind: pkBol, multiline: fl&reM != 0}
+			n = &pyreNode{kind: pkBol, multiline: fl&ReM != 0}
 		case t.c == '$':
-			n = &pyreNode{kind: pkEol, multiline: fl&reM != 0}
+			n = &pyreNode{kind: pkEol, multiline: fl&ReM != 0}
 		case t.c == '(':
 			n, err = p.group(verbose, fl, first && len(seq.kids) == 0)
 			// A leading global (?x) makes the rest of the pattern verbose.
-			if n == nil && flags < 0 && p.flags&reX != 0 {
+			if n == nil && flags < 0 && p.Flags&ReX != 0 {
 				verbose = true
 			}
 		case t.c == '*' || t.c == '+' || t.c == '?' || t.c == '{':
@@ -722,7 +722,7 @@ func (p *pyreParser) literal(r rune, fl int) (*pyreNode, error) {
 		return nil, pyreErr("surrogate literal")
 	}
 	s := &pyreSet{}
-	if err := s.addRune(r, fl&reI != 0); err != nil {
+	if err := s.addRune(r, fl&ReI != 0); err != nil {
 		return nil, err
 	}
 	return &pyreNode{kind: pkSet, set: s}, nil
@@ -925,7 +925,7 @@ func (p *pyreParser) escape(c rune, fl int) (*pyreNode, error) {
 		if p.behind > 0 {
 			return nil, pyreErr("backreference inside a lookbehind")
 		}
-		return &pyreNode{kind: pkRef, group: num, ci: fl&reI != 0}, nil
+		return &pyreNode{kind: pkRef, group: num, ci: fl&ReI != 0}, nil
 	}
 	if c < 0x80 && pyreIsASCIILetter(c) {
 		return nil, pyreErr(`bad escape \%c`, c)
@@ -980,7 +980,7 @@ func (s *pyreSet) addCat(c *pyreSet) {
 
 func (p *pyreParser) class(fl int) (*pyreNode, error) {
 	s := &pyreSet{}
-	ci := fl&reI != 0
+	ci := fl&ReI != 0
 	s.neg = p.match('^')
 	first := true
 	for {
@@ -1065,13 +1065,13 @@ func pyreIdent(s string) bool {
 func pyreFlagOf(c rune) (int, bool) {
 	switch c {
 	case 'i':
-		return reI, true
+		return ReI, true
 	case 'm':
-		return reM, true
+		return ReM, true
 	case 's':
-		return reS, true
+		return ReS, true
 	case 'x':
-		return reX, true
+		return ReX, true
 	case 'u':
 		return pyreFlagU, true
 	}
@@ -1163,7 +1163,7 @@ func (p *pyreParser) group(verbose bool, fl int, atStart bool) (*pyreNode, error
 				if p.behind > 0 {
 					return nil, pyreErr("backreference inside a lookbehind")
 				}
-				return &pyreNode{kind: pkRef, group: gid, ci: fl&reI != 0}, nil
+				return &pyreNode{kind: pkRef, group: gid, ci: fl&ReI != 0}, nil
 			} else {
 				return nil, pyreErr("unknown extension ?P")
 			}
@@ -1257,7 +1257,7 @@ func (p *pyreParser) group(verbose bool, fl int, atStart bool) (*pyreNode, error
 				if !atStart {
 					return nil, pyreErr("global flags not at the start of the expression")
 				}
-				p.flags |= a
+				p.Flags |= a
 				return nil, nil
 			}
 			add, del, scoped, capture = a, d, true, false
@@ -1281,8 +1281,8 @@ func (p *pyreParser) group(verbose bool, fl int, atStart bool) (*pyreNode, error
 	sub, subVerbose := fl, verbose
 	if scoped {
 		sub = (fl | add) &^ del
-		subVerbose = (verbose || add&reX != 0) && del&reX == 0
-		sub &^= reX
+		subVerbose = (verbose || add&ReX != 0) && del&ReX == 0
+		sub &^= ReX
 	}
 	body, err := p.parseSub(subVerbose, sub, false)
 	if err != nil {

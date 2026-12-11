@@ -30,6 +30,9 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -48,7 +51,7 @@ var (
 	// ssDmnSandboxed is _daemon_snapshot_sandboxed(): the snapshot override
 	// or a redirected home (both frozen at measure import).
 	ssDmnSandboxed = func(c *ssCtx) bool {
-		return stripSpace(envOr(c.env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(c.env)
+		return pyx.StripSpace(envOr(c.env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(c.env)
 	}
 	ssDmnServiceInstalled = ptQServiceInstalled // _daemon_service_installed("Windows")
 	ssDmnVerifyPort       = ptQVerifyDaemonPort // _verify_daemon_port(timeout_seconds=1, retries=1, retry_sleep=0)
@@ -61,12 +64,12 @@ var (
 // remote_host() is "" or "remote" (ssRun skips a cloud / Cowork VM), where
 // is_claude_code_cloud() is False, so the answer is always False here.
 func ssDmnRemoteLean(c *ssCtx) bool {
-	switch strings.ToLower(stripSpace(envOr(c.env, "TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
+	switch strings.ToLower(pyx.StripSpace(envOr(c.env, "TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
 	case "0", "false", "no", "off":
 		return false
 	}
-	if !ptLocalHost() {
-		ptQFail("remote host for the lean profile")
+	if !platform.PtLocalHost() {
+		pyx.PtQFail("remote host for the lean profile")
 	}
 	return false
 }
@@ -84,7 +87,7 @@ func ssDmnThrottleS(c *ssCtx) float64 {
 func ssDmnMeasurePy(c *ssCtx) string {
 	p, _, ok := rpPluginScript(c.plan.root, "measure.py")
 	if !ok {
-		ptQFail("measure.py path")
+		pyx.PtQFail("measure.py path")
 	}
 	return p
 }
@@ -94,7 +97,7 @@ func ssDmnMeasurePy(c *ssCtx) string {
 func ssDmnMeasureCLI(c *ssCtx) string {
 	s, ok := rpMeasureCLI(c.plan.root)
 	if !ok {
-		ptQFail("measure.py path")
+		pyx.PtQFail("measure.py path")
 	}
 	return s
 }
@@ -111,17 +114,17 @@ func ssDmnVersion(c *ssCtx) string {
 		}
 		dir = filepath.Dir(dir)
 	}
-	f := ptQReadJSON(filepath.Join(dir, ".claude-plugin", "plugin.json"), false)
-	if f.state != jsonFileOK {
+	f := platform.PtQReadJSON(filepath.Join(dir, ".claude-plugin", "plugin.json"), false)
+	if f.State != platform.JsonFileOK {
 		return ssDmnDefaultVersion // not a file / OSError / ValueError
 	}
-	obj, ok := f.v.(jsonObj)
+	obj, ok := f.V.(pyx.JsonObj)
 	if !ok {
-		ptQFail("plugin.json is not an object") // .get raises AttributeError at measure import
+		pyx.PtQFail("plugin.json is not an object") // .get raises AttributeError at measure import
 	}
-	if v, has := jsonObjGet(obj, "version"); has {
-		if s, isStr := v.(string); isStr && stripSpace(s) != "" {
-			return stripSpace(s)
+	if v, has := pyx.JsonObjGet(obj, "version"); has {
+		if s, isStr := v.(string); isStr && pyx.StripSpace(s) != "" {
+			return pyx.StripSpace(s)
 		}
 	}
 	return ssDmnDefaultVersion
@@ -145,8 +148,8 @@ func ssDmnInstallFailedReason(c *ssCtx) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	text := stripSpace(ssDmnUniversalNewlines(cmDecodeUTF8Replace(data))) // errors="replace"
-	lines := splitLines(text)
+	text := pyx.StripSpace(ssDmnUniversalNewlines(pyx.CmDecodeUTF8Replace(data))) // errors="replace"
+	lines := pyx.SplitLines(text)
 	if len(lines) == 0 {
 		return "", false
 	}
@@ -181,7 +184,7 @@ func ssDmnResurrectionBlocked(c *ssCtx) bool {
 	if _, err := os.Stat(filepath.Join(c.snap, ssDmnThrash)); err == nil {
 		return true // tombstoned
 	}
-	if ptQTruthy(c.readConfigFlag("daemon_disabled", false)) {
+	if pyx.PtQTruthy(c.readConfigFlag("daemon_disabled", false)) {
 		return true
 	}
 	return ssDmnMarkerPresent(c)
@@ -261,10 +264,10 @@ func ssDmnDecodeConsole(out []byte) string {
 const ssDmnPySpace = `[\t\n\x0b\f\r \x1c-\x1f]`
 
 var (
-	ssDmnCommandRe  = lazyRe(`(?is)<Command>(.*?)</Command>`)
-	ssDmnSettingsRe = lazyRe(`(?is)<Settings>(.*?)</Settings>`)
-	ssDmnEnabledRe  = lazyRe(`(?i)<Enabled>` + ssDmnPySpace + `*(true|false)` + ssDmnPySpace + `*</Enabled>`)
-	ssDmnDriveRe    = lazyRe(`^[A-Za-z]:[\\/]`)
+	ssDmnCommandRe  = pyx.LazyRe(`(?is)<Command>(.*?)</Command>`)
+	ssDmnSettingsRe = pyx.LazyRe(`(?is)<Settings>(.*?)</Settings>`)
+	ssDmnEnabledRe  = pyx.LazyRe(`(?i)<Enabled>` + ssDmnPySpace + `*(true|false)` + ssDmnPySpace + `*</Enabled>`)
+	ssDmnDriveRe    = pyx.LazyRe(`^[A-Za-z]:[\\/]`)
 )
 
 // ssDmnTaskAction is _windows_task_action_info()'s (command, enabled):
@@ -278,7 +281,7 @@ func ssDmnTaskAction() (command string, has bool, enabled int) {
 	if m == nil {
 		return "", false, -1
 	}
-	command, enabled = stripSpace(m[1]), -1
+	command, enabled = pyx.StripSpace(m[1]), -1
 	if s := ssDmnSettingsRe().FindStringSubmatch(raw); s != nil {
 		if en := ssDmnEnabledRe().FindStringSubmatch(s[1]); en != nil {
 			enabled = 0
@@ -300,7 +303,7 @@ func ssDmnXMLUnescape(s string) string {
 
 // ssDmnCleanCommand is unescape(command).strip().strip('"').strip().
 func ssDmnCleanCommand(command string) string {
-	return stripSpace(strings.Trim(stripSpace(ssDmnXMLUnescape(command)), `"`))
+	return pyx.StripSpace(strings.Trim(pyx.StripSpace(ssDmnXMLUnescape(command)), `"`))
 }
 
 // ssDmnIsConsoleFlasher is _windows_action_is_console_flasher(command).
@@ -312,7 +315,7 @@ func ssDmnIsConsoleFlasher(command string) bool {
 	if i := strings.LastIndex(name, `\`); i >= 0 {
 		name = name[i+1:]
 	}
-	name = strings.ToLower(strings.Trim(stripSpace(name), `"`))
+	name = strings.ToLower(strings.Trim(pyx.StripSpace(name), `"`))
 	if strings.HasSuffix(name, ".cmd") || strings.HasSuffix(name, ".bat") {
 		return name == ssDmnLauncherName
 	}

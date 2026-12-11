@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -47,7 +49,7 @@ func stLogSpawnFailure(snap, msg string) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	_ = ptAppendLog(filepath.Join(dir, "spawn-failures.log"),
+	_ = platform.PtAppendLog(filepath.Join(dir, "spawn-failures.log"),
 		[]byte(time.Now().Format("2006-01-02T15:04:05")+" "+msg+"\r\n"), 0o666, colBfAppendLogMax+1)
 }
 

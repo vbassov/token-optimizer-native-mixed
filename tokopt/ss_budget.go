@@ -17,6 +17,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() { ssStepObserveBudget = ssObserveBudget }
@@ -25,7 +28,7 @@ func init() { ssStepObserveBudget = ssObserveBudget }
 // not used by the runner).
 func ssObserveBudget(c *ssCtx) {
 	e := c.env
-	remote, _ := e.env("CLAUDE_CODE_REMOTE")
+	remote, _ := e.Getenv("CLAUDE_CODE_REMOTE")
 	switch strings.ToLower(remote) {
 	case "1", "true", "yes", "on":
 		return
@@ -35,11 +38,11 @@ func ssObserveBudget(c *ssCtx) {
 	if !ok1 || !ssPyIsAbs(cwd) || !ok2 || !ssPyIsAbs(transcript) {
 		return
 	}
-	dbPath, ok := e.trendsDB()
+	dbPath, ok := e.TrendsDB()
 	if !ok {
-		ptQFail("trends.db path this port cannot resolve")
+		pyx.PtQFail("trends.db path this port cannot resolve")
 	}
-	if !isFileFollow(dbPath) {
+	if !platform.IsFileFollow(dbPath) {
 		return
 	}
 	observedAt := ptQUTCISO(time.Now())
@@ -86,12 +89,12 @@ func ssEncodeProject(p string) string {
 
 // ssBudgetValue is record's budget: int(value) for a str, None when unset,
 // unparseable or negative.
-func ssBudgetValue(e *ptQEnv) any {
-	raw, set := e.env("SLASH_COMMAND_TOOL_CHAR_BUDGET")
+func ssBudgetValue(e *platform.Env) any {
+	raw, set := e.Getenv("SLASH_COMMAND_TOOL_CHAR_BUDGET")
 	if !set {
 		return nil
 	}
-	n, valid, sure := pyIntStr(raw)
+	n, valid, sure := pyx.IntStr(raw)
 	// !sure: non-ASCII digits, or an int past int64. A damaged value is no budget.
 	if !valid || !sure || n < 0 {
 		return nil
@@ -101,22 +104,22 @@ func ssBudgetValue(e *ptQEnv) any {
 
 // ssBudgetRecord is record(conn, ...) inside sqlite3.connect(db, timeout=0.05);
 // every sqlite3.Error is swallowed (the with block rolls back).
-func ssBudgetRecord(e *ptQEnv, dbPath string, sidAny any, project, transcript, observedAt string) {
+func ssBudgetRecord(e *platform.Env, dbPath string, sidAny any, project, transcript, observedAt string) {
 	sid, isStr := sidAny.(string)
 	if !isStr || sid == "" || project == "" || transcript == "" {
 		return
 	}
-	if runeLen(sid) > 256 || runeLen(project) > 2048 || runeLen(transcript) > 4096 {
+	if pyx.RuneLen(sid) > 256 || pyx.RuneLen(project) > 2048 || pyx.RuneLen(transcript) > 4096 {
 		return
 	}
 	budget := ssBudgetValue(e)
 	budgetJSON := "null"
 	if n, ok := budget.(int64); ok {
-		budgetJSON = itoa64(n)
+		budgetJSON = pyx.Itoa64(n)
 	}
 	// json.dumps([...], separators=(",", ":")), ensure_ascii on.
-	identity := "[" + jsonDumps(sid, true, false) + "," + jsonDumps(project, true, false) + "," +
-		jsonDumps(transcript, true, false) + "," + budgetJSON + "," + jsonDumps(observedAt, true, false) + "]"
+	identity := "[" + pyx.JsonDumps(sid, true, false) + "," + pyx.JsonDumps(project, true, false) + "," +
+		pyx.JsonDumps(transcript, true, false) + "," + budgetJSON + "," + pyx.JsonDumps(observedAt, true, false) + "]"
 	sum := sha256.Sum256([]byte(identity))
 	eventID := hex.EncodeToString(sum[:])
 
@@ -124,12 +127,12 @@ func ssBudgetRecord(e *ptQEnv, dbPath string, sidAny any, project, transcript, o
 		Cols: []string{"event_id", "session_id", "project", "transcript_path", "budget", "observed_at"},
 		Vals: []any{eventID, sid, project, transcript, budget, observedAt}}
 	snap := filepath.Dir(dbPath)
-	db, err := sqlConnect(dbPath, 50*time.Millisecond, false)
+	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
-	defer db.close()
+	defer db.Close()
 	// A locked trends.db queues the row for collect (trends_spool.go).
 	if err := trendsWriteRows(db, row); err != nil {
 		trendsSpoolOnBusy(snap, err, row)

@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -80,7 +83,7 @@ func ptDetectPattern(command string) (string, bool) {
 		// `|&` is a pipe too, and `f|sed` is one when written without spaces:
 		// re-tokenize with punctuation split off (quoted `|` stays inside its
 		// token).
-		punct, err := ptShlexPunct(command)
+		punct, err := pyx.PtShlexPunct(command)
 		if err != nil {
 			return "", true // ValueError: None
 		}
@@ -115,7 +118,7 @@ func ptDetectTokens(tokens []string, command string) (string, bool) {
 			hasPipe = true
 		}
 		if t == "|&" {
-			ptHandOff("bash_pipe_in_token")
+			platform.PtHandOff("bash_pipe_in_token")
 			return "", false // a quoted `|&` word in a stage: Python's re-tokenizing reads it as a pipe
 		}
 	}
@@ -535,10 +538,10 @@ func ptShapeEligible(command string) (bool, bool) {
 	for _, ext := range []string{".sh", ".py", ".bash", ".zsh"} {
 		cmd = strings.TrimSuffix(cmd, ext) // each suffix stripped once, in order
 	}
-	if !ptASCII(cmd) {
+	if !pyx.PtASCII(cmd) {
 		return false, false
 	}
-	parts := strings.FieldsFunc(pyLower(cmd), func(r rune) bool {
+	parts := strings.FieldsFunc(pyx.Lower(cmd), func(r rune) bool {
 		return r == '-' || r == '_' || r == '.' || r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v'
 	})
 	for _, p := range parts {
@@ -632,7 +635,7 @@ func ptSplitStatements(command string) ([]string, bool) {
 	out = append(out, join())
 	var res []string
 	for _, s := range out {
-		if t := stripSpace(s); t != "" {
+		if t := pyx.StripSpace(s); t != "" {
 			res = append(res, t)
 		}
 	}
@@ -641,7 +644,7 @@ func ptSplitStatements(command string) ([]string, bool) {
 
 func ptLastIsSpace(piece string) bool {
 	rs := []rune(piece)
-	return len(rs) > 0 && isPySpace(rs[len(rs)-1])
+	return len(rs) > 0 && pyx.IsPySpace(rs[len(rs)-1])
 }
 
 var (
@@ -650,23 +653,23 @@ var (
 )
 
 func ptEchoBoundary(stmts []string) (string, bool) {
-	ptEchoOnce.Do(func() { ptEchoRe, _ = reCompile(`echo\s+[A-Za-z0-9_][A-Za-z0-9_.-]*`, 0) })
+	ptEchoOnce.Do(func() { ptEchoRe, _ = pyx.ReCompile(`echo\s+[A-Za-z0-9_][A-Za-z0-9_.-]*`, 0) })
 	if ptEchoRe == nil {
 		return "", false
 	}
 	var echoes []string
 	for _, s := range stmts {
-		if hookTextUnsure(s) {
+		if pyx.HookTextUnsure(s) {
 			return "", false
 		}
-		if reFullmatch(ptEchoRe, s) != nil {
+		if pyx.ReFullmatch(ptEchoRe, s) != nil {
 			echoes = append(echoes, s)
 		}
 	}
 	if len(echoes) != 1 {
 		return "", true
 	}
-	return strings.FieldsFunc(echoes[0], isPySpace)[1], true
+	return strings.FieldsFunc(echoes[0], pyx.IsPySpace)[1], true
 }
 
 // ptIsHarmless is post_run_classify._is_harmless.

@@ -11,9 +11,13 @@ package main
 // shared state (the cloud-VM "lean" profile) and the hand-off for a block that
 // is not registered. A block follows Python's block exactly: its stderr
 // notices go to c.Warn, its user-facing {"systemMessage": ...} lines to
-// c.Print(jsonDumps(...)), and anything it cannot reproduce calls ptQFail.
+// c.Print(pyx.JsonDumps(...)), and anything it cannot reproduce calls pyx.PtQFail.
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 // ssEHBlocks maps a block key to its implementation.
 var ssEHBlocks = map[string]ssStep{}
@@ -81,7 +85,7 @@ func ssEHRun(c *ssCtx, key string) {
 	isolate(c, key, func(c *ssCtx) {
 		fn, ok := ssEHBlocks[key]
 		if !ok {
-			ptQFail("eh_unported_" + strings.ReplaceAll(key, "-", "_"))
+			pyx.PtQFail("eh_unported_" + strings.ReplaceAll(key, "-", "_"))
 		}
 		fn(c)
 	})

@@ -10,13 +10,15 @@ package main
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbDetectSessionsResult is what the block leaves for the rest of generate_coach_data.
 type dbDetectSessionsResult struct {
-	Triaged       []jsonObj // triage(list(best_by_name.values()))
-	TotalMessages pyNum     // total_messages_scanned
-	RecentFiles   []string  // recent_files paths ([:10], newest first): recent_files[0][0] feeds the overpowered enrichment
+	Triaged       []pyx.JsonObj // triage(list(best_by_name.values()))
+	TotalMessages pyx.Num       // total_messages_scanned
+	RecentFiles   []string      // recent_files paths ([:10], newest first): recent_files[0][0] feeds the overpowered enrichment
 }
 
 // dbDetectColEnv is the collect environment the reused parsers run in (one per build, so the
@@ -24,12 +26,12 @@ type dbDetectSessionsResult struct {
 func dbDetectColEnv(c *dbCtx) *colEnv {
 	return c.Memo("db_detect.colenv", func() any {
 		env := *c.Env
-		env.lookup = func(k string) (string, bool) {
+		env.Lookup = func(k string) (string, bool) {
 			v := c.Getenv(k)
 			return v, v != ""
 		}
-		env.now = c.Now()
-		e := &colEnv{ptQEnv: &env, Home: c.Home, SnapDir: c.SnapshotDir, TrendsPath: c.TrendsDB,
+		env.Now = c.Now()
+		e := &colEnv{Env: &env, Home: c.Home, SnapDir: c.SnapshotDir, TrendsPath: c.TrendsDB,
 			Days: 90, Warn: c.Warn, t0: c.Now()}
 		e.CacheRoot = colCacheRoot(e)
 		if e.CacheRoot != "" {
@@ -54,35 +56,35 @@ func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResul
 		res.RecentFiles = append(res.RecentFiles, f.Path)
 	}
 	md := dbDetectClaudeMDContent(c, components)
-	res.TotalMessages = pyI(0)
-	var all []jsonObj
+	res.TotalMessages = pyx.I(0)
+	var all []pyx.JsonObj
 	for _, path := range res.RecentFiles {
 		parsed := colParseSession(e, path)
 		if parsed == nil {
 			continue
 		}
-		tin, ok := ptQNumOf(ptQGet(parsed, "total_input_tokens", int64(0)))
+		tin, ok := pyx.PtQNumOf(pyx.PtQGet(parsed, "total_input_tokens", int64(0)))
 		if !ok {
-			ptQFail("db_detect_total_input_not_number")
+			pyx.PtQFail("db_detect_total_input_not_number")
 		}
-		if !pyGT(tin, pyI(0)) {
+		if !pyx.GT(tin, pyx.I(0)) {
 			continue
 		}
 		parsed = jsonObjSet(parsed, "jsonl_path", path)
 		parsed = jsonObjSet(parsed, "claude_md_content", md)
 		turns, ok := colTurns(e, path)
 		if !ok {
-			ptQFail("db_detect_turns_unavailable") // Python parses the transcript itself
+			pyx.PtQFail("db_detect_turns_unavailable") // Python parses the transcript itself
 		}
 		if turns == nil {
 			turns = []any{}
 		}
 		parsed = jsonObjSet(parsed, "turns", turns)
-		mc, ok := ptQNumOf(ptQGet(parsed, "message_count", int64(0)))
+		mc, ok := pyx.PtQNumOf(pyx.PtQGet(parsed, "message_count", int64(0)))
 		if !ok {
-			ptQFail("db_detect_message_count_not_number")
+			pyx.PtQFail("db_detect_message_count_not_number")
 		}
-		res.TotalMessages = pyAddN(res.TotalMessages, mc)
+		res.TotalMessages = pyx.AddN(res.TotalMessages, mc)
 		all = append(all, dbDetectRunAll(c, parsed)...)
 	}
 	res.Triaged = dbDetectTriage(dbDetectBestByName(all))
@@ -94,7 +96,7 @@ func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResul
 // CLAUDE.md of CLAUDE_DIR, home and cwd; at most 50,000 characters.
 func dbDetectClaudeMDContent(c *dbCtx, components any) string {
 	if components == nil {
-		ptQFail("db_detect_no_components")
+		pyx.PtQFail("db_detect_no_components")
 	}
 	content := ""
 	for _, key := range []string{"claude_md_global", "claude_md_home", "claude_md_project", "claude_md_dotclaude"} {
@@ -102,36 +104,36 @@ func dbDetectClaudeMDContent(c *dbCtx, components any) string {
 		if !present {
 			continue
 		}
-		if _, isDict := comp.(jsonObj); !isDict {
-			ptQFail("db_detect_md_component_not_dict")
+		if _, isDict := comp.(pyx.JsonObj); !isDict {
+			pyx.PtQFail("db_detect_md_component_not_dict")
 		}
 		ex, _ := dbGet(comp, "exists")
 		ct, _ := dbGet(comp, "content")
-		if ptQTruthy(ex) && ptQTruthy(ct) {
+		if pyx.PtQTruthy(ex) && pyx.PtQTruthy(ct) {
 			s, ok := ct.(string)
 			if !ok {
-				ptQFail("db_detect_md_content_not_str")
+				pyx.PtQFail("db_detect_md_content_not_str")
 			}
 			content = s
 			break
 		}
 	}
 	if content == "" {
-		cwd := c.Env.cwd
+		cwd := c.Env.Cwd
 		if cwd == "" {
-			ptQFail("db_detect_no_cwd") // Path.cwd() raises out of the coach
+			pyx.PtQFail("db_detect_no_cwd") // Path.cwd() raises out of the coach
 		}
 		for _, p := range []string{filepath.Join(c.ClaudeDir, "CLAUDE.md"), filepath.Join(c.Home, "CLAUDE.md"), filepath.Join(cwd, "CLAUDE.md")} {
 			if _, err := os.Stat(p); err != nil {
 				continue
 			}
 			if data, err := os.ReadFile(p); err == nil {
-				content = runeHead(dbDetectText(data), 50_000)
+				content = pyx.RuneHead(dbDetectText(data), 50_000)
 			}
 			if content != "" {
 				break
 			}
 		}
 	}
-	return runeHead(content, 50_000)
+	return pyx.RuneHead(content, 50_000)
 }

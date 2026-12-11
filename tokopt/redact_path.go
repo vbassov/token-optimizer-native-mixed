@@ -3,7 +3,7 @@ package main
 // redact_path.go: the explicit pattern-file path of
 // credential_patterns._resolve_custom_patterns_path,
 // Path(os.path.expanduser(os.path.expandvars(raw))), for Windows (ntpath and
-// WindowsPath). "~" is expandUser (paths.go). What it does not follow exactly
+// WindowsPath). "~" is platform.ExpandUser (paths.go). What it does not follow exactly
 // is a hand-off (rdWhyCustom): a "~" that cannot be expanded, a variable name
 // whose lookup may differ (non-ASCII, "=", NUL), UNC and device paths, ".."
 // components and the spellings rdPlainAbsPath refuses. A path pathlib does not call
@@ -13,6 +13,8 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // rdExpandPath turns the stripped, unquoted setting into str(path).
@@ -21,7 +23,7 @@ func rdExpandPath(raw string) (string, string) {
 	if !ok {
 		return "", rdWhyCustom
 	}
-	if p, ok = expandUser(p); !ok {
+	if p, ok = platform.ExpandUser(p); !ok {
 		return "", rdWhyCustom
 	}
 	return rdWindowsPathStr(p)

@@ -7,13 +7,15 @@ package main
 // coverage row, nudge envelope). Also the PostToolUseFailure handler.
 
 import (
-	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"github.com/dlclark/regexp2"
 )
@@ -29,9 +31,9 @@ var (
 func ptExitRegex() bool {
 	ptExitReOnce.Do(func() {
 		var e1, e2, e3 error
-		ptExitRe, e1 = reCompile(`^Error: Exit code (\d+)\s*\n?`, 0)
-		ptExitRePlain, e2 = reCompile(`^Exit code (\d+)\s*\n?`, 0)
-		ptFailRe, e3 = reCompile(`^Exit code (\d+)\n?(.*)$`, reS)
+		ptExitRe, e1 = pyx.ReCompile(`^Error: Exit code (\d+)\s*\n?`, 0)
+		ptExitRePlain, e2 = pyx.ReCompile(`^Exit code (\d+)\s*\n?`, 0)
+		ptFailRe, e3 = pyx.ReCompile(`^Exit code (\d+)\n?(.*)$`, pyx.ReS)
 		for _, e := range []error{e1, e2, e3} {
 			if e != nil && ptExitReErr == nil {
 				ptExitReErr = e
@@ -39,17 +41,6 @@ func ptExitRegex() bool {
 		}
 	})
 	return ptExitReErr == nil
-}
-
-// ptASCIIDigits: the matched \d+ is plain ASCII (int() of other Unicode
-// digits is not reproduced). nonZero reports int(s) != 0.
-func ptASCIIDigits(s string) (ok, nonZero bool) {
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false, false
-		}
-	}
-	return s != "", strings.TrimLeft(s, "0") != ""
 }
 
 func ptParseExit(s string) *int64 {
@@ -62,61 +53,10 @@ func ptParseExit(s string) *int64 {
 
 // ptDedupStoreID is bash_compress_hook._dedup_store_id.
 func ptDedupStoreID(sessionID, agentID string) string {
-	if stripSpace(agentID) == "" || agentID == ptMainAgentSentinel {
+	if pyx.StripSpace(agentID) == "" || agentID == ptMainAgentSentinel {
 		return sessionID
 	}
 	return sessionID + "-agent-" + ptSHA256Hex(agentID)[:16]
-}
-
-// ptEstimateTokens is token_estimate.estimate_tokens.
-func ptEstimateTokens(text string) int64 {
-	if text == "" {
-		return 0
-	}
-	n, cjk, ascii := 0, 0, true
-	for _, r := range text {
-		n++
-		if r >= 0x80 {
-			ascii = false
-		}
-		if r >= 0x3040 && r <= 0x30FF || r >= 0x3400 && r <= 0x4DBF || r >= 0x4E00 && r <= 0x9FFF ||
-			r >= 0xAC00 && r <= 0xD7A3 || r >= 0xF900 && r <= 0xFAFF || r >= 0xFF00 && r <= 0xFFEF ||
-			r >= 0x20000 && r <= 0x2FA1F {
-			cjk++
-		}
-	}
-	if ascii {
-		return max(1, int64(math.Ceil(float64(n)/3.3)))
-	}
-	return max(1, int64(math.Ceil(float64(n-cjk)/3.3))+int64(math.Ceil(float64(cjk)*1.0)))
-}
-
-// ptPyNowISO is datetime.now().isoformat() (local, naive).
-func ptPyNowISO(t time.Time) string {
-	s := t.Format("2006-01-02T15:04:05")
-	if us := t.Nanosecond() / 1000; us != 0 {
-		s += "." + leftPad6(us)
-	}
-	return s
-}
-
-func leftPad6(n int) string {
-	s := "000000" + itoa(n)
-	return s[len(s)-6:]
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(b[i:])
 }
 
 func ptIsUUID(s string) bool {
@@ -144,11 +84,11 @@ func ptTokensOf(text string) int64 {
 	if text == "" {
 		return 0
 	}
-	n := runeLen(text)
-	if n <= 16384 || ptASCII(text) {
-		return ptEstimateTokens(text)
+	n := pyx.RuneLen(text)
+	if n <= 16384 || pyx.PtASCII(text) {
+		return pyx.PtEstimateTokens(text)
 	}
-	return int64(float64(ptEstimateTokens(runeHead(text, 16384))*int64(n)) / 16384)
+	return int64(float64(pyx.PtEstimateTokens(pyx.RuneHead(text, 16384))*int64(n)) / 16384)
 }
 
 // ptCoverage is coverage_funnel.record(gate, reason, "", tokens_of(text), 0,
@@ -188,18 +128,18 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 	now := time.Now()
 	row := &trendsRow{Table: "bash_coverage",
 		Cols: []string{"timestamp", "session_uuid", "gate", "reason", "pattern", "tokens", "removed_tokens"},
-		Vals: []any{ptPyNowISO(now), sess, gate, reason, pat, ptTokensOf(text), max(0, removed)}}
+		Vals: []any{pyx.PtPyNowISO(now), sess, gate, reason, pat, ptTokensOf(text), max(0, removed)}}
 	dbPath := filepath.Join(snap, "trends.db")
-	db, err := sqlConnect(dbPath, 50*time.Millisecond, false)
+	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		trendsSpoolOnBusy(snap, err, row)
 		return
 	}
-	defer db.close()
-	if _, err := db.exec("PRAGMA busy_timeout=50"); err != nil {
+	defer db.Close()
+	if _, err := db.Exec("PRAGMA busy_timeout=50"); err != nil {
 		return
 	}
-	if _, err := db.exec("PRAGMA synchronous=NORMAL"); err != nil {
+	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return
 	}
 	// A locked trends.db queues the row for collect (trends_spool.go).
@@ -208,11 +148,11 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 		return
 	}
 	if rand.IntN(200) == 0 {
-		cutoff := ptPyNowISO(now.AddDate(0, 0, -120))
-		if _, err := db.exec("DELETE FROM bash_coverage WHERE timestamp < ?", cutoff); err == nil {
-			_ = db.commit()
+		cutoff := pyx.PtPyNowISO(now.AddDate(0, 0, -120))
+		if _, err := db.Exec("DELETE FROM bash_coverage WHERE timestamp < ?", cutoff); err == nil {
+			_ = db.Commit()
 		}
-		_ = db.rollback()
+		_ = db.Rollback()
 	}
 	_ = os.Chmod(dbPath, 0o600)
 }
@@ -252,11 +192,11 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	if len(in) == 0 {
 		return nil, true
 	}
-	sid, exact := pyStrOrEmpty(in, "session_id")
+	sid, exact := pyx.StrOrEmpty(in, "session_id")
 	if !exact {
 		return nil, false
 	}
-	agent, exact := pyStrOrEmpty(in, "agent_id")
+	agent, exact := pyx.StrOrEmpty(in, "agent_id")
 	if !exact {
 		return nil, false
 	}
@@ -280,21 +220,21 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	exitNonZero := false
 	switch r := resp.(type) {
 	case string:
-		if hookTextUnsure(runeHead(r, 64)) {
+		if pyx.HookTextUnsure(pyx.RuneHead(r, 64)) {
 			return nil, false
 		}
-		m := reMatch(ptExitRe, r)
+		m := pyx.ReMatch(ptExitRe, r)
 		if m == nil {
-			m = reMatch(ptExitRePlain, r)
+			m = pyx.ReMatch(ptExitRePlain, r)
 		}
 		if m != nil {
-			digits, _, _, _ := pyreGroup(m, 1)
-			ok, nz := ptASCIIDigits(digits)
+			digits, _, _, _ := pyx.PyreGroup(m, 1)
+			ok, nz := pyx.PtASCIIDigits(digits)
 			if !ok {
 				return nil, false
 			}
 			exitCode, exitNonZero = ptParseExit(digits), nz
-			stdout = runeSliceFrom(r, m.Index+m.Length)
+			stdout = pyx.RuneSliceFrom(r, m.Index+m.Length)
 		} else {
 			stdout = r
 		}
@@ -302,7 +242,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		if len(r) == 0 {
 			return nil, true
 		}
-		if pyTruthy(r["interrupted"]) || pyTruthy(r["isImage"]) {
+		if pyx.PyTruthy(r["interrupted"]) || pyx.PyTruthy(r["isImage"]) {
 			return nil, true
 		}
 		var ok bool
@@ -323,7 +263,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 					if pyNumberIsIntStr(s) {
 						neg := strings.HasPrefix(s, "-")
 						digits := strings.TrimPrefix(s, "-")
-						ok, nz := ptASCIIDigits(digits)
+						ok, nz := pyx.PtASCIIDigits(digits)
 						if !ok || len(digits) > 18 {
 							return nil, false
 						}
@@ -336,7 +276,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 			}
 		}
 	default:
-		if !pyTruthy(resp) {
+		if !pyx.PyTruthy(resp) {
 			return nil, true
 		}
 		return nil, true // a truthy non-dict non-str: `not isinstance(dict)` returns
@@ -350,7 +290,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		return nil, false // AttributeError: traceback
 	}
 	cmdV := ti["command"]
-	if !pyTruthy(cmdV) {
+	if !pyx.PyTruthy(cmdV) {
 		return nil, true
 	}
 	command, ok := cmdV.(string)
@@ -363,7 +303,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		sessionEnv = sid
 	}
 	agentCtx := agent
-	if stripSpace(agent) == "" {
+	if pyx.StripSpace(agent) == "" {
 		agentCtx = ptMainAgentSentinel
 	}
 	// Whether the session is in the control arm is only known at run time (it
@@ -373,18 +313,18 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	if holdout {
 		ev, ok := ptHoldoutShadow(command, stdout, exitCode != nil && exitNonZero, sessionEnv)
 		if !ok {
-			ptHandOff("bash_holdout")
+			platform.PtHandOff("bash_holdout")
 			return nil, false
 		}
 		control = ev
 	}
-	noUpdated := stripSpace(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT")) != ""
+	noUpdated := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT")) != ""
 	covGate, covReason := "error_or_short", "short"
 	var comp *ptCompressJob
 	var build *ptBuildJob
 	var pipe *ptPipeJob
 	var cat *ptCatJob
-	if runeLen(stdout) >= 100 && !noUpdated {
+	if pyx.RuneLen(stdout) >= 100 && !noUpdated {
 		gate, reason, ok := ptBashGateFull(command, stdout, stderr, exitCode, exitNonZero)
 		if !ok && gate == "cat" {
 			cj, isCat, ok2 := ptCatPlan(in, command, stdout, stderr, exitCode, exitNonZero, sessionEnv, ptDedupStoreID(sessionEnv, agentCtx))
@@ -411,7 +351,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 				}
 				cj, ok := ptCompressPlan(command, compressCommand, stdout, stderr, exitCode, exitNonZero, sessionEnv)
 				if !ok {
-					ptHandOff("bash_compress")
+					platform.PtHandOff("bash_compress")
 					return nil, false // text or a pattern this port cannot judge
 				}
 				comp = cj
@@ -432,7 +372,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 				}
 				gate = "not_read_only"
 			default:
-				ptHandOff("bash_gate")
+				platform.PtHandOff("bash_gate")
 				return nil, false // an unported gate
 			}
 		}
@@ -446,7 +386,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		noUpdated: noUpdated, covGate: covGate, covReason: covReason, comp: comp, build: build, pipe: pipe, cat: cat,
 		holdout: holdout, control: control}
 	if !ptBashExtras(job, command, exitCode, exitNonZero) {
-		ptHandOff("bash_compress")
+		platform.PtHandOff("bash_compress")
 		return nil, false
 	}
 	return job, true
@@ -455,7 +395,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 // ptBashExtras plans the opt-in steps taken once no compressor acted
 // (pt_large.go), on the paths bash_compress_hook takes them.
 func ptBashExtras(j *ptBashJob, command string, exitCode *int64, exitNonZero bool) bool {
-	if j.noUpdated || runeLen(j.stdout) < 100 {
+	if j.noUpdated || pyx.RuneLen(j.stdout) < 100 {
 		return true
 	}
 	// The not-read-only branch, as opposed to the gates that end before it.
@@ -463,8 +403,8 @@ func ptBashExtras(j *ptBashJob, command string, exitCode *int64, exitNonZero boo
 		!ptIn(j.covReason, "explicit_limit", "deliberate_read", "cat_file_read", "mixed_output")
 	eligible := notReadOnly || j.covReason == "mixed_output" || (j.covGate == "error_or_short" && j.covReason != "short") ||
 		(j.comp != nil && !j.comp.helped)
-	if eligible && stripSpace(os.Getenv("TOKEN_OPTIMIZER_LARGE_OUTPUT")) == "1" &&
-		!(exitCode != nil && exitNonZero) && stripSpace(j.stderr) == "" {
+	if eligible && pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_LARGE_OUTPUT")) == "1" &&
+		!(exitCode != nil && exitNonZero) && pyx.StripSpace(j.stderr) == "" {
 		large, ok := ptLargePlan(command, j.stdout, j.covSID)
 		if !ok {
 			return false
@@ -505,7 +445,7 @@ func pyNumberIsIntStr(s string) bool { return !strings.ContainsAny(s, ".eE") }
 // ptStrOr is d.get(key, "") or "" required to be a str.
 func ptStrOr(d map[string]any, key string) (string, bool) {
 	v := d[key]
-	if !pyTruthy(v) {
+	if !pyx.PyTruthy(v) {
 		return "", true
 	}
 	s, ok := v.(string)
@@ -528,7 +468,7 @@ func (j *ptBashJob) run(r *ptRun) string {
 	if j.noUpdated {
 		if nudge != "" {
 			r.redactStatus()
-			return jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PostToolUse"}, {"additionalContext", nudge}}}}, true, false) + "\n"
+			return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUse"}, {K: "additionalContext", V: nudge}}}}, true, false) + "\n"
 		}
 		r.redactStatus()
 		return ""
@@ -568,10 +508,10 @@ func (j *ptBashJob) run(r *ptRun) string {
 		return ""
 	}
 	r.redactStatus()
-	return jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{
-		{"hookEventName", "PostToolUse"},
-		{"updatedToolOutput", jsonObj{{"stdout", j.stdout}, {"stderr", j.stderr}, {"interrupted", false}, {"isImage", false}}},
-		{"additionalContext", nudge},
+	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{
+		{K: "hookEventName", V: "PostToolUse"},
+		{K: "updatedToolOutput", V: pyx.JsonObj{{K: "stdout", V: j.stdout}, {K: "stderr", V: j.stderr}, {K: "interrupted", V: false}, {K: "isImage", V: false}}},
+		{K: "additionalContext", V: nudge},
 	}}}, true, false) + "\n"
 }
 
@@ -580,7 +520,7 @@ func (j *ptBashJob) run(r *ptRun) string {
 // ptPlanFailure is _handle_post_tool_use_failure as a plan.
 func ptPlanFailure(in map[string]any) *ptPlanned {
 	none := &ptPlanned{failure: true, handlers: []ptHandler{{"post-tool-use-failure", ptRunnerBudget, func(*ptRun) string { return "" }}}}
-	tool, exact := pyStrOrEmpty(in, "tool_name")
+	tool, exact := pyx.StrOrEmpty(in, "tool_name")
 	if !exact {
 		return nil
 	}
@@ -590,25 +530,25 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 	if !ptExitRegex() || !ptThrashEnvOK() {
 		return nil
 	}
-	msg, exact := pyStrOrEmpty(in, "error")
+	msg, exact := pyx.StrOrEmpty(in, "error")
 	if !exact {
 		return nil
 	}
-	if hookTextUnsure(runeHead(msg, 64)) {
+	if pyx.HookTextUnsure(pyx.RuneHead(msg, 64)) {
 		return nil
 	}
-	m := reMatch(ptFailRe, msg)
+	m := pyx.ReMatch(ptFailRe, msg)
 	if m == nil {
 		return none
 	}
 	ti := in["tool_input"]
 	var command string
-	if pyTruthy(ti) {
+	if pyx.PyTruthy(ti) {
 		d, ok := ti.(map[string]any)
 		if !ok {
 			return none // AttributeError, swallowed
 		}
-		c, exact := pyStrOrEmpty(d, "command")
+		c, exact := pyx.StrOrEmpty(d, "command")
 		if !exact {
 			return nil
 		}
@@ -617,7 +557,7 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 	if command == "" {
 		return none
 	}
-	sid, exact := pyStrOrEmpty(in, "session_id")
+	sid, exact := pyx.StrOrEmpty(in, "session_id")
 	if !exact {
 		return nil
 	}
@@ -625,19 +565,19 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 	if envSID == "" {
 		envSID = sid
 	}
-	digits, _, _, _ := pyreGroup(m, 1)
-	ok, nz := ptASCIIDigits(digits)
+	digits, _, _, _ := pyx.PyreGroup(m, 1)
+	ok, nz := pyx.PtASCIIDigits(digits)
 	if !ok {
 		return nil
 	}
-	rest, _, _, _ := pyreGroup(m, 2)
+	rest, _, _, _ := pyx.PyreGroup(m, 2)
 	job, ok := ptThrashPlan(command, rest, "", ptParseExit(digits), nz, "", envSID)
 	if !ok {
 		return nil
 	}
 	var snap string
 	if job != nil {
-		s, ok := ptSnapshotDir()
+		s, ok := platform.PtSnapshotDir()
 		if !ok || !ptRedactStatusSure() {
 			return nil
 		}
@@ -648,6 +588,6 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 		if nudge == "" {
 			return ""
 		}
-		return jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PostToolUseFailure"}, {"additionalContext", nudge}}}}, true, false) + "\n"
+		return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUseFailure"}, {K: "additionalContext", V: nudge}}}}, true, false) + "\n"
 	}}}}
 }

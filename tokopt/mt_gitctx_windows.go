@@ -17,6 +17,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // mtGitExe is where CreateProcess finds "git" (git.exe; no PATHEXT): "" when
@@ -28,12 +31,12 @@ func mtGitExe() string {
 		return err == nil && !st.IsDir()
 	}
 	if isFile("git.exe") {
-		ptQFail("git.exe in the current directory")
+		pyx.PtQFail("git.exe in the current directory")
 	}
 	if win := os.Getenv("SystemRoot"); win != "" {
 		for _, d := range []string{filepath.Join(win, "System32"), filepath.Join(win, "System"), win} {
 			if isFile(filepath.Join(d, "git.exe")) {
-				ptQFail("git.exe in a system directory")
+				pyx.PtQFail("git.exe in a system directory")
 			}
 		}
 	}
@@ -75,7 +78,7 @@ func mtRunGit(exe string, args ...string) string {
 		// FileNotFoundError and TimeoutExpired are caught.
 		mcFail("cannot start " + exe + ": " + err.Error())
 	}
-	return stripSpace(ssDmnUniversalNewlines(mtDecodeReplace(stdout.Bytes())))
+	return pyx.StripSpace(ssDmnUniversalNewlines(mtDecodeReplace(stdout.Bytes())))
 }
 
 type mtCoChange struct {
@@ -85,7 +88,7 @@ type mtCoChange struct {
 
 func runGitContext(args []string) int {
 	asJSON := containsStr(args, "--json")
-	return mcRun(func(e *ptQEnv, out *strings.Builder) int {
+	return mcRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		git := mtGitExe()
 		diff := mtRunGit(git, "diff", "--name-only")
@@ -93,26 +96,26 @@ func runGitContext(args []string) int {
 		status := mtRunGit(git, "status", "--porcelain")
 
 		modified := map[string]bool{}
-		for _, l := range splitLines(diff) {
+		for _, l := range pyx.SplitLines(diff) {
 			modified[l] = true
 		}
-		for _, l := range splitLines(staged) {
+		for _, l := range pyx.SplitLines(staged) {
 			modified[l] = true
 		}
-		for _, l := range splitLines(status) {
+		for _, l := range pyx.SplitLines(status) {
 			if strings.HasPrefix(l, "??") {
 				r := []rune(l)
 				rest := ""
 				if len(r) > 3 {
 					rest = string(r[3:])
 				}
-				modified[stripSpace(rest)] = true
+				modified[pyx.StripSpace(rest)] = true
 			}
 		}
 		if len(modified) == 0 {
 			if asJSON {
-				line(jsonDumpsIndent(jsonObj{{"modified", []any{}}, {"test_companions", []any{}},
-					{"co_changed", []any{}}, {"import_chain", []any{}}}, true))
+				line(jsonDumpsIndent(pyx.JsonObj{{K: "modified", V: []any{}}, {K: "test_companions", V: []any{}},
+					{K: "co_changed", V: []any{}}, {K: "import_chain", V: []any{}}}, true))
 			} else {
 				line("\n  GIT CONTEXT: No modified files detected.")
 				line("  Run this after making changes to get context suggestions.\n")
@@ -165,8 +168,8 @@ func runGitContext(args []string) int {
 		if log := mtRunGit(git, "log", "--oneline", "--name-only", "-50", "--pretty=format:"); log != "" {
 			for _, commit := range strings.Split(log, "\n\n") {
 				var files []string
-				for _, cf := range splitLines(commit) {
-					if s := stripSpace(cf); s != "" {
+				for _, cf := range pyx.SplitLines(commit) {
+					if s := pyx.StripSpace(cf); s != "" {
 						files = append(files, s)
 					}
 				}
@@ -217,12 +220,12 @@ func runGitContext(args []string) int {
 				content = string(r[:5000])
 			}
 			var imports []string
-			for _, l := range splitLines(content) {
-				l = stripSpace(l)
+			for _, l := range pyx.SplitLines(content) {
+				l = pyx.StripSpace(l)
 				if ext == ".py" {
 					switch {
 					case strings.HasPrefix(l, "from ") && strings.Contains(l, " import "):
-						mod := stripSpace(strings.Split(strings.Split(l, "from ")[1], " import")[0])
+						mod := pyx.StripSpace(strings.Split(strings.Split(l, "from ")[1], " import")[0])
 						if strings.HasPrefix(mod, ".") {
 							rel := strings.TrimLeft(mod, ".")
 							cand := mtJoin(mtPathParent(f), strings.ReplaceAll(rel, ".", "/")) + ".py"
@@ -232,7 +235,7 @@ func runGitContext(args []string) int {
 						}
 					case strings.HasPrefix(l, "import "):
 						mod := strings.Split(strings.Split(l, "import ")[1], " as")[0]
-						mod = stripSpace(strings.Split(mod, ",")[0])
+						mod = pyx.StripSpace(strings.Split(mod, ",")[0])
 						if strings.Contains(mod, ".") {
 							cand := strings.ReplaceAll(mod, ".", "/") + ".py"
 							if mtExists(cand) && !modified[cand] {
@@ -271,18 +274,18 @@ func runGitContext(args []string) int {
 		if asJSON {
 			tc := []any{}
 			for _, c := range companions {
-				tc = append(tc, jsonObj{{"source", c.source}, {"test", c.test}})
+				tc = append(tc, pyx.JsonObj{{K: "source", V: c.source}, {K: "test", V: c.test}})
 			}
 			cc := []any{}
 			for _, c := range top {
-				cc = append(cc, jsonObj{{"file", c.file}, {"times", c.times}})
+				cc = append(cc, pyx.JsonObj{{K: "file", V: c.file}, {K: "times", V: c.times}})
 			}
 			ic := []any{}
 			for _, c := range chains {
-				ic = append(ic, jsonObj{{"source", c.source}, {"imports", mtStrList(c.imports)}})
+				ic = append(ic, pyx.JsonObj{{K: "source", V: c.source}, {K: "imports", V: mtStrList(c.imports)}})
 			}
-			line(jsonDumpsIndent(jsonObj{{"modified", mtStrList(sorted)}, {"test_companions", tc},
-				{"co_changed", cc}, {"import_chain", ic}}, true))
+			line(jsonDumpsIndent(pyx.JsonObj{{K: "modified", V: mtStrList(sorted)}, {K: "test_companions", V: tc},
+				{K: "co_changed", V: cc}, {K: "import_chain", V: ic}}, true))
 			return 0
 		}
 

@@ -11,7 +11,7 @@ package main
 //
 // A Python exception that a caller's `except Exception` swallows is modelled
 // as a panic(ssStructRaise{}) recovered by ssStructCatch; whatever this port
-// cannot reproduce exactly is ptQFail (the hook goes to Python).
+// cannot reproduce exactly is pyx.PtQFail (the hook goes to Python).
 
 import (
 	"encoding/json"
@@ -23,6 +23,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssStructRaise is a Python exception that escapes to a swallowing except.
@@ -31,9 +34,9 @@ type ssStructRaise struct{ what string }
 func ssStructRaiseNow(what string) { panic(ssStructRaise{what}) }
 
 // ssStructCatch runs fn; raised reports an ssStructRaise (other panics,
-// ptQFail included, go on up).
+// pyx.PtQFail included, go on up).
 func ssStructCatch(fn func()) (raised bool) {
-	_, raised = catchAs[ssStructRaise](fn)
+	_, raised = platform.CatchAs[ssStructRaise](fn)
 	return raised
 }
 
@@ -141,7 +144,7 @@ func ssStructReadStrictHead(p string, n int) (string, bool) {
 	}
 	s, bad := ssStructDecode(data)
 	if bad < 0 {
-		return runeHead(ssStructNewlines(s), n), true
+		return pyx.RuneHead(ssStructNewlines(s), n), true
 	}
 	if bad < 8192 || len(data) <= 8192 {
 		return "", false
@@ -155,9 +158,9 @@ func ssStructReadStrictHead(p string, n int) (string, bool) {
 	head, _ := ssStructDecode(data[:cut])
 	head = ssStructNewlines(head)
 	if utf8.RuneCountInString(head) > n {
-		return runeHead(head, n), true
+		return pyx.RuneHead(head, n), true
 	}
-	ptQFail("strict read past an invalid UTF-8 chunk")
+	pyx.PtQFail("strict read past an invalid UTF-8 chunk")
 	return "", false
 }
 
@@ -258,7 +261,7 @@ func ssStructListDir(dir string) ([]string, bool) {
 // ---- strings -------------------------------------------------------------------------------
 
 // ssStructLower is str.lower() (hook_text.go).
-func ssStructLower(s string) string { return hookLower(s) }
+func ssStructLower(s string) string { return pyx.HookLower(s) }
 
 // ssStructSortNames is sorted(dir.iterdir()) for children of one directory
 // (WindowsPath order: the case-folded names; equal ones keep scandir order).
@@ -382,7 +385,7 @@ func ssStructNtJoin(a string, parts ...string) string {
 	out := a
 	for _, b := range parts {
 		if strings.HasPrefix(b, `\`) || strings.HasPrefix(b, "/") || filepath.VolumeName(b) != "" {
-			ptQFail("os.path.join with an absolute part")
+			pyx.PtQFail("os.path.join with an absolute part")
 		}
 		if out == "" || strings.HasSuffix(out, `\`) || strings.HasSuffix(out, "/") || (len(out) == 2 && out[1] == ':') {
 			out += b
@@ -407,7 +410,7 @@ func ssStructSamePath(a, b string) bool {
 	if norm(a) == norm(b) {
 		return true
 	}
-	if ssStructLower(resolveLoose(a)) == ssStructLower(resolveLoose(b)) {
+	if ssStructLower(platform.ResolveLoose(a)) == ssStructLower(platform.ResolveLoose(b)) {
 		return true
 	}
 	sa, err1 := os.Stat(a)
@@ -426,20 +429,20 @@ type ssStructJSON struct {
 }
 
 func ssStructLoadJSON(path string) ssStructJSON {
-	f := readJSONFile(path, jsonFileOpts{})
-	out := ssStructJSON{state: f.state, v: f.v}
-	switch f.state {
-	case jsonFileReadError:
+	f := platform.ReadJSONFile(path, platform.JsonFileOpts{})
+	out := ssStructJSON{state: f.State, v: f.V}
+	switch f.State {
+	case platform.JsonFileReadError:
 		out.exc = "OSError"
-		if os.IsPermission(f.err) {
+		if os.IsPermission(f.Err) {
 			out.exc = "PermissionError"
 		}
-	case jsonFileBadUTF8:
+	case platform.JsonFileBadUTF8:
 		out.exc = "UnicodeDecodeError"
-	case jsonFileBadJSON:
+	case platform.JsonFileBadJSON:
 		out.exc = "JSONDecodeError"
-	case jsonFileUnsure:
-		ptQFail("JSON this port cannot judge")
+	case platform.JsonFileUnsure:
+		pyx.PtQFail("JSON this port cannot judge")
 	}
 	return out
 }
@@ -456,13 +459,13 @@ func ssStructReadJSONL(path string) []any {
 	}
 	var rows []any
 	for _, line := range splitLinesUniversal(string(data)) {
-		line = stripSpace(line)
+		line = pyx.StripSpace(line)
 		if line == "" {
 			continue
 		}
-		v, err := jsonLoads(line)
-		if err == errPyJSONUnsure {
-			ptQFail("structural ledger line this port cannot judge")
+		v, err := pyx.JsonLoads(line)
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("structural ledger line this port cannot judge")
 		}
 		if err != nil {
 			continue
@@ -476,17 +479,17 @@ func ssStructReadJSONL(path string) []any {
 
 // ssStructGet is d.get(k) of a row that must be a dict (AttributeError raises).
 func ssStructGet(row any, k string) any {
-	d, ok := row.(jsonObj)
+	d, ok := row.(pyx.JsonObj)
 	if !ok {
 		ssStructRaiseNow("AttributeError")
 	}
-	v, _ := jsonObjGet(d, k)
+	v, _ := pyx.JsonObjGet(d, k)
 	return v
 }
 
 // ssStructItem is d[k] (KeyError raises).
-func ssStructItem(d jsonObj, k string) any {
-	v, ok := jsonObjGet(d, k)
+func ssStructItem(d pyx.JsonObj, k string) any {
+	v, ok := pyx.JsonObjGet(d, k)
 	if !ok {
 		ssStructRaiseNow("KeyError")
 	}
@@ -509,20 +512,20 @@ func ssStructInt(v any) int64 {
 		if math.IsNaN(x) || math.IsInf(x, 0) {
 			ssStructRaiseNow("ValueError")
 		}
-		return pyTruncInt(x)
+		return pyx.TruncInt(x)
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				ptQFail("int outside int64")
+				pyx.PtQFail("int outside int64")
 			}
 			return n
 		}
-		return ssStructInt(pyFloatOf(x))
+		return ssStructInt(pyx.FloatOf(x))
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			ptQFail("int() of a str this port cannot judge")
+			pyx.PtQFail("int() of a str this port cannot judge")
 		}
 		if !valid {
 			ssStructRaiseNow("ValueError")
@@ -563,27 +566,27 @@ func ssStructKey(v any) string {
 	case float64:
 		return ssStructFloatKey(x)
 	case json.Number:
-		if pyNumberIsInt(x) {
-			return "n" + pyIntRepr(x)
+		if pyx.NumberIsInt(x) {
+			return "n" + pyx.IntRepr(x)
 		}
-		return ssStructFloatKey(pyFloatOf(x))
-	case []any, jsonObj:
+		return ssStructFloatKey(pyx.FloatOf(x))
+	case []any, pyx.JsonObj:
 		ssStructRaiseNow("TypeError: unhashable")
 	}
-	ptQFail("hash of an unexpected type")
+	pyx.PtQFail("hash of an unexpected type")
 	return ""
 }
 
 func ssStructFloatKey(f float64) string {
 	if math.IsNaN(f) {
-		ptQFail("NaN as a key")
+		pyx.PtQFail("NaN as a key")
 	}
 	if math.IsInf(f, 0) {
-		return "f" + pyFloatStr(f)
+		return "f" + pyx.FloatStr(f)
 	}
 	if f == math.Trunc(f) {
 		z, _ := new(big.Float).SetFloat64(f).Int(nil)
 		return "n" + z.String()
 	}
-	return "f" + pyRepr(f)
+	return "f" + pyx.Repr(f)
 }

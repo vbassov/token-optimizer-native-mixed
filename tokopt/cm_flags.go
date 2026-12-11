@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // cmError is CodemapError.
@@ -44,7 +46,7 @@ func cmRereadOutlineEnabled() bool {
 // cmExpandUser is Path.expanduser for a leading "~" (left as written when it
 // cannot be expanded).
 func cmExpandUser(p string) string {
-	if h, ok := expandUser(p); ok {
+	if h, ok := platform.ExpandUser(p); ok {
 		return h
 	}
 	return p
@@ -62,18 +64,18 @@ func cmExists(p string) bool {
 
 // cmFindProjectRoot is find_project_root(start).
 func cmFindProjectRoot(start string) (string, error) {
-	p := resolveLoose(cmExpandUser(start))
+	p := platform.ResolveLoose(cmExpandUser(start))
 	if cmIsFile(p) {
 		p = filepath.Dir(p)
 	}
-	homeRaw, ok := userHome()
+	homeRaw, ok := platform.UserHome()
 	if !ok {
 		return "", errors.New("home unavailable")
 	}
-	home := resolveLoose(homeRaw)
+	home := platform.ResolveLoose(homeRaw)
 	cur := p
 	for i := 0; i < 40; i++ {
-		if samePath(cur, home) || filepath.Dir(cur) == cur {
+		if platform.SamePath(cur, home) || filepath.Dir(cur) == cur {
 			break
 		}
 		for _, m := range chRootMarkers {
@@ -88,7 +90,7 @@ func cmFindProjectRoot(start string) (string, error) {
 
 // cmIndexDir is index_dir(): <snapshot>/codemap.
 func cmIndexDir() (string, error) {
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return "", errors.New("snapshot dir unavailable")
 	}
@@ -113,8 +115,8 @@ func cmIndexPath(root string) (string, error) {
 // cmRel is _rel(root, p): p resolved, relative to root, as_posix; ok=false when
 // it is not below root.
 func cmRel(root, p string) (string, bool) {
-	r := resolveLoose(p)
-	if !isRelativeTo(r, root) {
+	r := platform.ResolveLoose(p)
+	if !platform.IsRelativeTo(r, root) {
 		return "", false
 	}
 	rel, err := filepath.Rel(root, r)

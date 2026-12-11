@@ -14,6 +14,8 @@ import (
 	"unicode"
 	"unicode/utf16"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -26,7 +28,7 @@ const (
 // take \x / \u / \U escapes; invalid UTF-8 (a lone surrogate) is refused.
 func ssDmn2PyRepr(s string) string {
 	if !utf8.ValidString(s) {
-		ptQFail("repr of a str with a lone surrogate")
+		pyx.PtQFail("repr of a str with a lone surrogate")
 	}
 	q := '\''
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {

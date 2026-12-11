@@ -1,7 +1,7 @@
 package main
 
 // redact_mask.go: redaction of text that holds letters or numbers assigned
-// after Unicode 15.0 (pyreVersionRiskyRune).
+// after Unicode 15.0 (pyx.PyreVersionRiskyRune).
 //
 // Go's tables call such a character \w (and \d for a new decimal digit), so a
 // secret glued to one may lose the \b or (?<![\w-]) boundary its pattern needs
@@ -39,6 +39,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // Why redactCredentialsWhy refused (also the suffix of rdRefusalTag).
@@ -71,7 +73,7 @@ func rdInMaskPool(r rune) bool {
 // rdHasNewer reports whether s holds a letter or number newer than Unicode 15.0.
 func rdHasNewer(s string) bool {
 	for _, r := range s {
-		if r >= 0x80 && pyreVersionRiskyRune(r) {
+		if r >= 0x80 && pyx.PyreVersionRiskyRune(r) {
 			return true
 		}
 	}
@@ -116,7 +118,7 @@ func rdMask(s string, avoid []string) (string, map[rune]rune, error) {
 	}
 	rs := []rune(s)
 	for i, r := range rs {
-		if r < 0x80 || !pyreVersionRiskyRune(r) {
+		if r < 0x80 || !pyx.PyreVersionRiskyRune(r) {
 			continue
 		}
 		m, ok := fwd[r]
@@ -268,7 +270,7 @@ func rdRefuseWhy(err error) string {
 		return rdRefuseMask
 	case errors.Is(err, errRdDisagree):
 		return rdRefuseDisagree
-	case errors.Is(err, errPyreTimeout): // errRdTimeout wraps it
+	case errors.Is(err, pyx.ErrPyreTimeout): // errRdTimeout wraps it
 		return rdRefuseTimeout
 	}
 	return rdRefuseEngine

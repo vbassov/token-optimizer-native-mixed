@@ -1,4 +1,4 @@
-package main
+package platform
 
 // ss_misc2_oserr.go: type(exc).__name__ of the OSError Python raises for a
 // Windows file-system error (PC/errmap.h winerror -> errno, then the errno ->
@@ -9,8 +9,8 @@ import (
 	"syscall"
 )
 
-// ssMisc2PyErrName is the Python exception class name for err.
-func ssMisc2PyErrName(err error) string {
+// SsMisc2PyErrName is the Python exception class name for err.
+func SsMisc2PyErrName(err error) string {
 	var en syscall.Errno
 	if !errors.As(err, &en) {
 		return "OSError"

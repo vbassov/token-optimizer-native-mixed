@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // The transcript-index prune deletes only the rows of transcripts that are
@@ -27,23 +29,23 @@ func TestFlPruneTranscriptIndex(t *testing.T) {
 	relative := filepath.Join("projects", "C--proj", "relative.jsonl") // never judged
 
 	dbPath := filepath.Join(root, "transcript-index.db")
-	db, err := sqlConnect(dbPath, time.Second, false)
+	db, err := platform.SqlConnect(dbPath, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.script(colTSSchema); err != nil {
+	if err := db.Script(colTSSchema); err != nil {
 		t.Fatal(err)
 	}
 	big := strings.Repeat("r", 64<<10)
 	add := func(path string, n int, withFile bool) {
 		t.Helper()
 		if withFile {
-			if _, err := db.exec("INSERT INTO files VALUES (?,?,?,?,?,?,?)", path, "2:1:1", 10, 10, 1, "a", 0); err != nil {
+			if _, err := db.Exec("INSERT INTO files VALUES (?,?,?,?,?,?,?)", path, "2:1:1", 10, 10, 1, "a", 0); err != nil {
 				t.Fatal(err)
 			}
 		}
 		for i := range n {
-			if _, err := db.exec("INSERT INTO records VALUES (?,?,?)", path, i, big); err != nil {
+			if _, err := db.Exec("INSERT INTO records VALUES (?,?,?)", path, i, big); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -53,10 +55,10 @@ func TestFlPruneTranscriptIndex(t *testing.T) {
 	add(unmounted, 3, true)
 	add(orphan, 3, false)
 	add(relative, 3, true)
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	db.close()
+	db.Close()
 	before, _ := os.Stat(dbPath)
 
 	soon := func() time.Time { return time.Now().Add(time.Minute) }
@@ -68,17 +70,17 @@ func TestFlPruneTranscriptIndex(t *testing.T) {
 		t.Errorf("index %d bytes after the prune, %d before: the space was not given back", after.Size(), before.Size())
 	}
 
-	db, err = sqlConnect(dbPath, time.Second, false)
+	db, err = platform.SqlConnect(dbPath, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.close()
+	defer db.Close()
 	count := func(q, path string) int64 {
-		row, err := db.queryRow(q, path)
+		row, err := db.QueryRow(q, path)
 		if err != nil || row == nil {
 			t.Fatalf("%s: %v", q, err)
 		}
-		n, _ := sqlColInt(row[0])
+		n, _ := platform.SqlColInt(row[0])
 		return n
 	}
 	for path, want := range map[string]int64{live: 10, gone: 0, unmounted: 3, orphan: 0, relative: 3} {
@@ -94,10 +96,10 @@ func TestFlPruneTranscriptIndex(t *testing.T) {
 	if n := count("SELECT COUNT(*) FROM records WHERE path=? AND length(data)=65536", live); n != 10 {
 		t.Errorf("live records changed: %d intact", n)
 	}
-	if row, _ := db.queryRow("PRAGMA auto_vacuum"); row == nil || row[0] != int64(2) {
+	if row, _ := db.QueryRow("PRAGMA auto_vacuum"); row == nil || row[0] != int64(2) {
 		t.Errorf("auto_vacuum = %v, want 2 (incremental) after the VACUUM", row)
 	}
-	db.close()
+	db.Close()
 
 	// A second run finds nothing to do.
 	if n := flPruneTranscriptIndex(dbPath, soon(), soon()); n != 0 {
@@ -105,7 +107,7 @@ func TestFlPruneTranscriptIndex(t *testing.T) {
 	}
 	// No index file: nothing is created.
 	missing := filepath.Join(root, "none", "transcript-index.db")
-	if n := flPruneTranscriptIndex(missing, soon(), soon()); n != 0 || isFileFollow(missing) {
+	if n := flPruneTranscriptIndex(missing, soon(), soon()); n != 0 || platform.IsFileFollow(missing) {
 		t.Error("a missing index was created or pruned")
 	}
 }

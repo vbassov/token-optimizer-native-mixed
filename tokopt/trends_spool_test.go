@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func spoolPending(t *testing.T, snap string) []string {
@@ -27,13 +29,13 @@ func spoolPending(t *testing.T, snap string) []string {
 	return out
 }
 
-func spoolDB(t *testing.T, snap string) *sqlDB {
+func spoolDB(t *testing.T, snap string) *platform.SqlDB {
 	t.Helper()
-	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
+	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.close)
+	t.Cleanup(db.Close)
 	for table := range trendsTables {
 		if _, err := trendsEnsureTable(db, table); err != nil {
 			t.Fatal(err)
@@ -47,12 +49,12 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 	db := spoolDB(t, snap)
 
 	// Another connection holds the write lock, as collect does while it commits.
-	holder, err := sqlConnect(filepath.Join(snap, "trends.db"), time.Second, false)
+	holder, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer holder.close()
-	if err := holder.begin("BEGIN IMMEDIATE"); err != nil {
+	defer holder.Close()
+	if err := holder.Begin("BEGIN IMMEDIATE"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -78,7 +80,7 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 	if got := spoolPending(t, snap); len(got) != 5 {
 		t.Fatalf("queued %d rows, want 5: %v", len(got), got)
 	}
-	if err := holder.rollback(); err != nil {
+	if err := holder.Rollback(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -99,12 +101,12 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 		t.Errorf("%d receipts left after the files are gone", n)
 	}
 	// Values keep their SQLite types through the queue.
-	row, err := db.queryRow("SELECT tokens_saved, typeof(cost_saved_usd), session_uuid, origin FROM savings_events " +
+	row, err := db.QueryRow("SELECT tokens_saved, typeof(cost_saved_usd), session_uuid, origin FROM savings_events " +
 		"WHERE event_type = 'tool_archive'")
 	if err != nil || row == nil {
 		t.Fatalf("tool_archive row: %v", err)
 	}
-	if n, _ := sqlColInt(row[0]); n != 3000 || row[1] != "real" || row[2] != nil || row[3] != "local" {
+	if n, _ := platform.SqlColInt(row[0]); n != 3000 || row[1] != "real" || row[2] != nil || row[3] != "local" {
 		t.Errorf("tool_archive row = %v", row)
 	}
 	if v := fxScalar(t, db, "SELECT session_uuid FROM savings_events WHERE event_type = 'read_dedup'"); v != fxUUID1 {
@@ -126,13 +128,13 @@ func TestSpoolDrainAfterACrashWritesNothingTwice(t *testing.T) {
 		t.Fatalf("queue = %v", names)
 	}
 	id := strings.TrimSuffix(names[0], ".pending")
-	if _, err := db.exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.exec("INSERT INTO trends_spool_receipts (id) VALUES (?)", id); err != nil {
+	if _, err := db.Exec("INSERT INTO trends_spool_receipts (id) VALUES (?)", id); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	if n := trendsSpoolDrain(db, snap, time.Minute); n != 0 {
@@ -152,11 +154,11 @@ func TestSpoolDrainAfterACrashWritesNothingTwice(t *testing.T) {
 func TestSpoolDrainKeepsTheFilesWhenTheTransactionIsLost(t *testing.T) {
 	snap := t.TempDir()
 	db := spoolDB(t, snap)
-	if _, err := db.exec("CREATE TRIGGER spool_boom BEFORE INSERT ON bash_coverage WHEN NEW.gate = 'boom' " +
+	if _, err := db.Exec("CREATE TRIGGER spool_boom BEFORE INSERT ON bash_coverage WHEN NEW.gate = 'boom' " +
 		"BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	for _, gate := range []string{"a", "boom", "b"} {
@@ -175,10 +177,10 @@ func TestSpoolDrainKeepsTheFilesWhenTheTransactionIsLost(t *testing.T) {
 		t.Errorf("bash_coverage has %d rows after the rollback", n)
 	}
 
-	if _, err := db.exec("DROP TRIGGER spool_boom"); err != nil {
+	if _, err := db.Exec("DROP TRIGGER spool_boom"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	if n := trendsSpoolDrain(db, snap, time.Minute); n != 3 {
@@ -194,11 +196,11 @@ func TestSpoolDrainKeepsTheFilesWhenTheTransactionIsLost(t *testing.T) {
 func TestSpoolDrainDropsARefusedRowOnce(t *testing.T) {
 	snap := t.TempDir()
 	db := spoolDB(t, snap)
-	if _, err := db.exec("CREATE TRIGGER spool_refuse BEFORE INSERT ON bash_coverage WHEN NEW.gate = 'bad' " +
+	if _, err := db.Exec("CREATE TRIGGER spool_refuse BEFORE INSERT ON bash_coverage WHEN NEW.gate = 'bad' " +
 		"BEGIN SELECT RAISE(ABORT, 'refused'); END"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	for _, gate := range []string{"a", "bad", "b"} {
@@ -235,12 +237,12 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 		t.Fatal("unlocked guarded write failed")
 	}
 
-	holder, err := sqlConnect(path, time.Second, false)
+	holder, err := platform.SqlConnect(path, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer holder.close()
-	if err := holder.begin("BEGIN IMMEDIATE"); err != nil {
+	defer holder.Close()
+	if err := holder.Begin("BEGIN IMMEDIATE"); err != nil {
 		t.Fatal(err)
 	}
 	start := time.Now()
@@ -268,28 +270,28 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 			t.Errorf("guarded row queued as %s, readable by a drain that ignores the guard", name)
 		}
 	}
-	if err := holder.rollback(); err != nil {
+	if err := holder.Rollback(); err != nil {
 		t.Fatal(err)
 	}
 	// A receipt left by a crashed drain stays while its .pending2 file does.
 	gid, _ := trendsSpoolID(got[0])
-	if _, err := db.exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.exec("INSERT INTO trends_spool_receipts (id) VALUES (?)", gid); err != nil {
+	if _, err := db.Exec("INSERT INTO trends_spool_receipts (id) VALUES (?)", gid); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	trendsSpoolSweepReceipts(db, trendsSpoolDir(snap))
 	if n := fxInt(t, db, "SELECT COUNT(*) FROM trends_spool_receipts WHERE id = '"+gid+"'"); n != 1 {
 		t.Error("the receipt of a queued .pending2 file was swept")
 	}
-	if _, err := db.exec("DELETE FROM trends_spool_receipts"); err != nil {
+	if _, err := db.Exec("DELETE FROM trends_spool_receipts"); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	trendsSpoolDrain(db, snap, time.Minute)

@@ -12,13 +12,15 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dmPyInt is int(s) for a str: surrounding whitespace, an optional sign and
 // ASCII digits with single underscores between digits. Values beyond int64
 // saturate (callers only compare against small bounds).
 func dmPyInt(s string) (int64, bool) {
-	s = stripSpace(s)
+	s = pyx.StripSpace(s)
 	if s == "" {
 		return 0, false
 	}
@@ -109,7 +111,7 @@ func dmUniversalNewlines(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
-// dmTruthy is bool(v) of a json.loads value as jsonLoads builds it.
+// dmTruthy is bool(v) of a json.loads value as pyx.JsonLoads builds it.
 func dmTruthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
@@ -120,25 +122,25 @@ func dmTruthy(v any) bool {
 		return x != ""
 	case []any:
 		return len(x) > 0
-	case jsonObj:
+	case pyx.JsonObj:
 		return len(x) > 0
 	case map[string]any:
 		return len(x) > 0
 	case float64:
 		return x != 0 // NaN is truthy
 	case json.Number:
-		return pyTruthy(x)
+		return pyx.PyTruthy(x)
 	}
 	return true
 }
 
-// dmObjGet is dict.get for a decoded JSON object (jsonObj or map).
+// dmObjGet is dict.get for a decoded JSON object (pyx.JsonObj or map).
 func dmObjGet(v any, key string) (any, bool) {
 	switch x := v.(type) {
-	case jsonObj:
+	case pyx.JsonObj:
 		for _, kv := range x {
-			if kv.k == key {
-				return kv.v, true
+			if kv.K == key {
+				return kv.V, true
 			}
 		}
 	case map[string]any:
@@ -150,7 +152,7 @@ func dmObjGet(v any, key string) (any, bool) {
 
 func dmIsObj(v any) bool {
 	switch v.(type) {
-	case jsonObj, map[string]any:
+	case pyx.JsonObj, map[string]any:
 		return true
 	}
 	return false
@@ -160,9 +162,9 @@ func dmIsObj(v any) bool {
 // port cannot judge (Python's RecursionError, which nothing in the daemon
 // catches) is reported as unsure, and the caller drops the connection.
 func dmLoads(s string) (v any, ok, unsure bool) {
-	v, err := jsonLoads(s)
+	v, err := pyx.JsonLoads(s)
 	if err != nil {
-		return nil, false, errors.Is(err, errPyJSONUnsure)
+		return nil, false, errors.Is(err, pyx.ErrPyJSONUnsure)
 	}
 	return v, true, false
 }

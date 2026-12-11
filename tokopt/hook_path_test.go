@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 // A first-prompt transcript that does not exist yet, and a component Windows
@@ -27,12 +29,12 @@ func TestHookResolveNonStrict(t *testing.T) {
 		filepath.Join(dir, "projects", "..", "out.txt"): filepath.Join(real, "out.txt"),
 	}
 	for in, want := range cases {
-		got, err := hookResolveNonStrict(filepath.Clean(in))
+		got, err := platform.HookResolveNonStrict(filepath.Clean(in))
 		if err != nil || !strings.EqualFold(got, want) {
 			t.Errorf("hookResolveNonStrict(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	e := &ptQEnv{claudeDir: dir}
+	e := &platform.Env{ClaudeDir: dir}
 	got, ok := upsConfineTranscript(e, filepath.Join(proj, "new-session.jsonl"))
 	if !ok || !strings.EqualFold(got, cases[filepath.Join(proj, "new-session.jsonl")]) {
 		t.Errorf("upsConfineTranscript of a transcript not written yet = %q, %v", got, ok)

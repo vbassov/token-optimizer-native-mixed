@@ -41,6 +41,8 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
@@ -55,7 +57,7 @@ func runSavingsCmd(args []string) int {
 			return exit
 		}
 		if days >= rpSvMaxDays {
-			ptQFail("savings --days beyond the date range")
+			pyx.PtQFail("savings --days beyond the date range")
 		}
 		c := rpDbCtx()
 		defer c.close()
@@ -72,18 +74,18 @@ func runSavingsCmd(args []string) int {
 }
 
 // rpSvSummary is the summary savings_report builds before it prints, in its key order.
-func rpSvSummary(c *dbCtx, days int64) jsonObj {
+func rpSvSummary(c *dbCtx, days int64) pyx.JsonObj {
 	parts := map[string]any{}
-	add := func(o jsonObj) {
+	add := func(o pyx.JsonObj) {
 		for _, kv := range o {
-			parts[kv.k] = kv.v
+			parts[kv.K] = kv.V
 		}
 	}
 	// _get_merged_savings(days)
 	add(dbSvCoreMerged(c, days, ""))
 	res, err := c.Result("savings-structural")
 	if err != nil {
-		ptQFail("savings_structural_unit_failed")
+		pyx.PtQFail("savings_structural_unit_failed")
 	}
 	for _, k := range []string{"structural_detail", "structural_potential"} {
 		v, _ := dbGet(res, "savings."+k)
@@ -91,51 +93,51 @@ func rpSvSummary(c *dbCtx, days int64) jsonObj {
 	}
 	add(dbSvEstMerged(c, days, ""))
 	add(dbSvRouteMerged(c, days, ""))
-	var s jsonObj
+	var s pyx.JsonObj
 	for _, k := range dbSavingsKeys {
 		if v, ok := parts[k]; ok {
-			s = append(s, jsonKV{k, v})
+			s = append(s, pyx.JsonKV{K: k, V: v})
 		}
 	}
 	if len(s) != 44 || len(parts) != 44 { // the keys of _merged_savings_uncached
-		ptQFail("savings_merged_keys")
+		pyx.PtQFail("savings_merged_keys")
 	}
 	// cold_guard.on_savings_refresh: the held prompts resolved, the estimate taken again.
 	s = jsonObjSet(s, "cold_guard_estimated", dbSvEstColdRefresh(c))
 	// _counted_cumulative_summary(days) (its except branch is inside dbCountedSummary).
 	counted := dbCountedSummary(c, days, true)
-	s = append(s, jsonKV{"counted_period", counted}, jsonKV{"reread_avoided", counted})
+	s = append(s, pyx.JsonKV{K: "counted_period", V: counted}, pyx.JsonKV{K: "reread_avoided", V: counted})
 	// _headline.attach(summary, days)
-	s = append(s, jsonKV{"token_headline", dbSvStoryTokenHeadline(s)})
-	s = append(s, jsonKV{"session_effect", dbEffectAttach(c, int(days))})
+	s = append(s, pyx.JsonKV{K: "token_headline", V: dbSvStoryTokenHeadline(s)})
+	s = append(s, pyx.JsonKV{K: "session_effect", V: dbEffectAttach(c, int(days))})
 	s = dbCountedApplyOneshotPricing(s, counted)
-	s = append(s, jsonKV{"action_savings", dbSvStoryAction(s, counted)})
-	s = append(s, jsonKV{"counted_headline", dbSvCloseHeadline(c, false)})
-	return append(s, jsonKV{"overall_headline", dbSvCloseHeadline(c, true)})
+	s = append(s, pyx.JsonKV{K: "action_savings", V: dbSvStoryAction(s, counted)})
+	s = append(s, pyx.JsonKV{K: "counted_headline", V: dbSvCloseHeadline(c, false)})
+	return append(s, pyx.JsonKV{K: "overall_headline", V: dbSvCloseHeadline(c, true)})
 }
 
 // ---- value helpers ---------------------------------------------------------------------------
 
 // rpSvObj is a value Python calls .get on (AttributeError otherwise).
-func rpSvObj(v any) jsonObj {
-	o, ok := v.(jsonObj)
+func rpSvObj(v any) pyx.JsonObj {
+	o, ok := v.(pyx.JsonObj)
 	if !ok {
-		ptQFail("savings .get on a value that is not a dict")
+		pyx.PtQFail("savings .get on a value that is not a dict")
 	}
 	return o
 }
 
 // rpSvG is d.get(k) (None when absent).
-func rpSvG(d jsonObj, k string) any {
-	v, _ := jsonObjGet(d, k)
+func rpSvG(d pyx.JsonObj, k string) any {
+	v, _ := pyx.JsonObjGet(d, k)
 	return v
 }
 
 // rpSvFloat is float(v) (no `or 0`): TypeError / ValueError hand off.
 func rpSvFloat(v any) float64 {
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK {
-		ptQFail("savings float() raises")
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK {
+		pyx.PtQFail("savings float() raises")
 	}
 	return f
 }
@@ -143,33 +145,33 @@ func rpSvFloat(v any) float64 {
 // rpSvInt is int(v) (no `or 0`): TypeError / ValueError / OverflowError hand off.
 func rpSvInt(v any) int64 {
 	if s, isStr := v.(string); isStr {
-		n, valid, sure := pyIntStr(s)
+		n, valid, sure := pyx.IntStr(s)
 		if !valid || !sure {
-			ptQFail("savings int() of a str")
+			pyx.PtQFail("savings int() of a str")
 		}
 		return n
 	}
-	n, ok := ptQNumOf(v)
+	n, ok := pyx.PtQNumOf(v)
 	if !ok {
-		ptQFail("savings int() raises")
+		pyx.PtQFail("savings int() raises")
 	}
-	if n.isF {
-		if math.IsNaN(n.f) || math.IsInf(n.f, 0) {
-			ptQFail("savings int() of a non-finite float")
+	if n.IsF {
+		if math.IsNaN(n.F) || math.IsInf(n.F, 0) {
+			pyx.PtQFail("savings int() of a non-finite float")
 		}
-		return pyTruncInt(n.f)
+		return pyx.TruncInt(n.F)
 	}
-	return n.i
+	return n.I
 }
 
 // rpSvStrOrEmpty is `(v or "")` for a value that is then sliced (a str).
 func rpSvStrOrEmpty(v any) string {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return ""
 	}
 	s, ok := v.(string)
 	if !ok {
-		ptQFail("savings slice of a value that is not a str")
+		pyx.PtQFail("savings slice of a value that is not a str")
 	}
 	return s
 }
@@ -178,7 +180,7 @@ func rpSvStrOrEmpty(v any) string {
 func rpSvWrapStr(v any, width int) []string {
 	s, ok := v.(string)
 	if !ok {
-		ptQFail("savings textwrap of a value that is not a str")
+		pyx.PtQFail("savings textwrap of a value that is not a str")
 	}
 	return rpWrap(s, width)
 }
@@ -218,14 +220,14 @@ func rpSvSignedUSD(v any) string {
 
 // rpSvCrosscheck is savings._crosscheck_verdict(pool) on a payload: the same agreement
 // rule as dbSvRoutePool.verdict (no covered second unit is no verdict).
-func rpSvCrosscheck(pool jsonObj) bool {
+func rpSvCrosscheck(pool pyx.JsonObj) bool {
 	cross := rpDict(rpSvG(pool, "crosscheck"))
 	if len(cross) == 0 {
 		return false
 	}
-	a, st1 := pyFloatAny(rpSvG(pool, "transformation_usd"))
-	b, st2 := pyFloatAny(rpSvG(cross, "transformation_usd"))
-	if st1 != pyFloatOK || st2 != pyFloatOK {
+	a, st1 := pyx.FloatAny(rpSvG(pool, "transformation_usd"))
+	b, st2 := pyx.FloatAny(rpSvG(cross, "transformation_usd"))
+	if st1 != pyx.FloatOK || st2 != pyx.FloatOK {
 		return false
 	}
 	ok, _ := dbSvRouteAgrees(a, b)
@@ -235,8 +237,8 @@ func rpSvCrosscheck(pool jsonObj) bool {
 // rpSvCents is _allocate_cents' cents(value): Decimal(repr(float(value))) * 100, 0 when
 // float() raises or the value is not finite.
 func rpSvCents(v any) *big.Rat {
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK {
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK {
 		return new(big.Rat)
 	}
 	return dbSvStoryCents(f)
@@ -261,7 +263,7 @@ func rpSvAllocate(amounts []any, total any, hasTotal bool) ([]int64, int64) {
 		f := dbSvStoryFloor(x)
 		floors[i] = dbSvStoryInt64(f)
 		rems[i] = new(big.Rat).Sub(x, new(big.Rat).SetInt(f))
-		floorSum = pyAddN(pyI(floorSum), pyI(floors[i])).i
+		floorSum = pyx.AddN(pyx.I(floorSum), pyx.I(floors[i])).I
 	}
 	leftover := target - floorSum
 	if leftover < 0 || leftover > int64(len(exact)) {
@@ -288,10 +290,10 @@ func rpSvAllocate(amounts []any, total any, hasTotal bool) ([]int64, int64) {
 }
 
 // rpSvCentsAt is d[k] of a whole-cent dict built by dbSvStoryDisplay.
-func rpSvCentsAt(d jsonObj, k string) int64 {
+func rpSvCentsAt(d pyx.JsonObj, k string) int64 {
 	n, ok := rpIdx(d, k).(int64)
 	if !ok {
-		ptQFail("savings cents that are not an int")
+		pyx.PtQFail("savings cents that are not an int")
 	}
 	return n
 }
@@ -325,41 +327,41 @@ var rpSvRelocated = map[string]bool{
 
 // rpSvPct is session_effect._pct(x).
 func rpSvPct(x any) string {
-	n, ok := ptQNumOf(x)
+	n, ok := pyx.PtQNumOf(x)
 	if !ok {
 		return "n/a"
 	}
-	return rpF(pyMulN(pyI(100), n).value(), ".1f") + "%"
+	return rpF(pyx.MulN(pyx.I(100), n).Value(), ".1f") + "%"
 }
 
 // rpSvEffectLines is session_effect.cli_lines(effect).
 func rpSvEffectLines(effect any) []string {
-	e, ok := effect.(jsonObj)
-	if !ok || !ptQTruthy(rpSvG(e, "available")) {
+	e, ok := effect.(pyx.JsonObj)
+	if !ok || !pyx.PtQTruthy(rpSvG(e, "available")) {
 		return nil
 	}
 	ps, cov := rpSvObj(rpIdx(e, "per_session")), rpIdx(e, "coverage")
 	lines := []string{"  Token Optimizer ran in " + rpF(rpIdx(cov, "ran_sessions"), ",") + " of your " +
 		rpF(rpIdx(cov, "sessions"), ",") + " sessions."}
-	if v := rpIdx(cov, "ran_no_ledger_sessions"); ptQTruthy(v) {
+	if v := rpIdx(cov, "ran_no_ledger_sessions"); pyx.PtQTruthy(v) {
 		lines = append(lines, "  "+rpF(v, ",")+" sessions ran Token Optimizer but are missing from the ledger; the total understates.")
 	}
-	if v := rpIdx(cov, "unknown_sessions"); ptQTruthy(v) {
+	if v := rpIdx(cov, "unknown_sessions"); pyx.PtQTruthy(v) {
 		lines = append(lines, "  "+rpF(v, ",")+" sessions not scanned yet (transcript missing).")
 	}
 	places := rpDict(rpSvG(ps, "by_place"))
 	type row struct {
 		label string
-		v     jsonObj
+		v     pyx.JsonObj
 	}
 	var rows []row
 	for _, p := range [][2]string{{"local", "this computer"}, {"cloud", "cloud"}} {
 		v := rpDict(rpSvG(places, p[0]))
-		if ptQTruthy(rpSvG(v, "sessions")) {
+		if pyx.PtQTruthy(rpSvG(v, "sessions")) {
 			rows = append(rows, row{p[1], v})
 		}
 	}
-	if len(rows) == 0 && ptQTruthy(rpSvG(ps, "sessions")) {
+	if len(rows) == 0 && pyx.PtQTruthy(rpSvG(ps, "sessions")) {
 		rows = []row{{"all", ps}}
 	}
 	if len(rows) > 0 {
@@ -376,28 +378,28 @@ func rpSvEffectLines(effect any) []string {
 func rpSvCLIHeadline(hv any, days int64, effect any) string {
 	h := rpSvObj(hv)
 	cached := "re-reads unavailable"
-	if ptQTruthy(rpIdx(h, "reread_available")) {
+	if pyx.PtQTruthy(rpIdx(h, "reread_available")) {
 		cached = "~" + rpF(rpIdx(h, "reread_tokens"), ",") + " re-reads avoided"
 	}
-	ctx, has := jsonObjGet(h, "context_removed_tokens")
+	ctx, has := pyx.JsonObjGet(h, "context_removed_tokens")
 	if !has {
 		ctx = rpIdx(h, "removed_tokens")
 	}
 	text := "  ~" + rpF(rpIdx(h, "total_tokens"), ",") + " tokens kept out of context (" + rpStr(days) + " days) · ~" +
-		rpF(ctx, ",") + " context removed · ~" + rpF(ptQGet(h, "output_not_generated_tokens", int64(0)), ",") +
-		" output not generated · ~" + rpF(ptQGet(h, "reload_avoided_tokens", int64(0)), ",") + " reload avoided · " + cached
-	if ptQTruthy(effect) {
+		rpF(ctx, ",") + " context removed · ~" + rpF(pyx.PtQGet(h, "output_not_generated_tokens", int64(0)), ",") +
+		" output not generated · ~" + rpF(pyx.PtQGet(h, "reload_avoided_tokens", int64(0)), ",") + " reload avoided · " + cached
+	if pyx.PtQTruthy(effect) {
 		for _, line := range rpSvEffectLines(effect) {
 			text += "\n" + line
 		}
 	}
-	if ptQTruthy(rpIdx(h, "refresh_incomplete_events")) || ptQTruthy(rpIdx(h, "unmeasured_events")) {
+	if pyx.PtQTruthy(rpIdx(h, "refresh_incomplete_events")) || pyx.PtQTruthy(rpIdx(h, "unmeasured_events")) {
 		text += "\n  Estimated; some transcript coverage or refreshes are incomplete."
 	}
-	if note := rpIdx(h, "pricing_note"); ptQTruthy(note) {
+	if note := rpIdx(h, "pricing_note"); pyx.PtQTruthy(note) {
 		s, isStr := note.(string)
 		if !isStr {
-			ptQFail("savings pricing_note that is not a str")
+			pyx.PtQFail("savings pricing_note that is not a str")
 		}
 		text += "\n  " + s
 	}
@@ -410,49 +412,49 @@ func rpSvCLIHeadline(hv any, days int64, effect any) string {
 // the write) and the message it returns once the write succeeded ("" is None).
 type rpSvTrip struct {
 	path string
-	hist jsonObj
+	hist pyx.JsonObj
 	msg  string
 }
 
 // rpSvTripPlan is _headline_tripwire(measured_usd, events, days) up to the write.
 func rpSvTripPlan(c *dbCtx, measured float64, events int64, days int64) *rpSvTrip {
 	path := filepath.Join(c.SnapshotDir, "headline_history.json")
-	hist := jsonObj{}
+	hist := pyx.JsonObj{}
 	if _, err := os.Stat(path); err == nil {
 		raw, err := os.ReadFile(path)
 		if err != nil || !utf8.Valid(raw) {
 			return nil
 		}
-		v, jerr := jsonLoads(string(raw))
-		if jerr == errPyJSONUnsure {
-			ptQFail("savings_headline_history_json")
+		v, jerr := pyx.JsonLoads(string(raw))
+		if jerr == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("savings_headline_history_json")
 		}
 		if jerr != nil {
 			return nil
 		}
-		if o, isObj := v.(jsonObj); isObj {
+		if o, isObj := v.(pyx.JsonObj); isObj {
 			hist = o
 		}
 	}
 	key := "d" + strconv.FormatInt(days, 10)
-	var rows []jsonObj
-	if cur, has := jsonObjGet(hist, key); has {
+	var rows []pyx.JsonObj
+	if cur, has := pyx.JsonObjGet(hist, key); has {
 		switch x := cur.(type) {
 		case []any:
 			for _, r := range x {
-				if o, isObj := r.(jsonObj); isObj {
+				if o, isObj := r.(pyx.JsonObj); isObj {
 					rows = append(rows, o)
 				}
 			}
-		case string, jsonObj:
+		case string, pyx.JsonObj:
 			// iterating a str or a dict yields no dict rows
 		default:
 			return nil // TypeError: not iterable
 		}
 	}
 	today := dbSmallNaive(c).Format("2006-01-02")
-	isToday := func(r jsonObj) bool { d, isStr := rpSvG(r, "date").(string); return isStr && d == today }
-	var prior jsonObj
+	isToday := func(r pyx.JsonObj) bool { d, isStr := rpSvG(r, "date").(string); return isStr && d == today }
+	var prior pyx.JsonObj
 	for i := len(rows) - 1; i >= 0; i-- {
 		if !isToday(rows[i]) {
 			prior = rows[i]
@@ -465,7 +467,7 @@ func rpSvTripPlan(c *dbCtx, measured float64, events int64, days int64) *rpSvTri
 			kept = append(kept, r)
 		}
 	}
-	kept = append(kept, jsonObj{{"date", today}, {"usd", pyRoundN(pyFl(measured), 2).f}, {"events", events}})
+	kept = append(kept, pyx.JsonObj{{K: "date", V: today}, {K: "usd", V: pyx.RoundN(pyx.Fl(measured), 2).F}, {K: "events", V: events}})
 	if len(kept) > 14 {
 		kept = kept[len(kept)-14:]
 	}
@@ -474,15 +476,15 @@ func rpSvTripPlan(c *dbCtx, measured float64, events int64, days int64) *rpSvTri
 }
 
 // rpSvTripMessage is the comparison after the write ("" for None, also where it raises).
-func rpSvTripMessage(prior jsonObj, measured float64, events int64) string {
+func rpSvTripMessage(prior pyx.JsonObj, measured float64, events int64) string {
 	if len(prior) == 0 {
 		return ""
 	}
 	usdV := rpSvG(prior, "usd")
 	usd := 0.0
-	if ptQTruthy(usdV) {
-		f, st := pyFloatAny(usdV)
-		if st != pyFloatOK {
+	if pyx.PtQTruthy(usdV) {
+		f, st := pyx.FloatAny(usdV)
+		if st != pyx.FloatOK {
 			return ""
 		}
 		usd = f
@@ -491,36 +493,36 @@ func rpSvTripMessage(prior jsonObj, measured float64, events int64) string {
 		return ""
 	}
 	var n int64
-	if ev := rpSvG(prior, "events"); ptQTruthy(ev) {
+	if ev := rpSvG(prior, "events"); pyx.PtQTruthy(ev) {
 		switch x := ev.(type) {
 		case string:
-			v, valid, sure := pyIntStr(x)
+			v, valid, sure := pyx.IntStr(x)
 			if !sure {
-				ptQFail("savings_tripwire_events_str")
+				pyx.PtQFail("savings_tripwire_events_str")
 			}
 			if !valid {
 				return ""
 			}
 			n = v
 		default:
-			num, ok := ptQNumOf(ev)
+			num, ok := pyx.PtQNumOf(ev)
 			if !ok {
 				return ""
 			}
-			if num.isF {
-				if math.IsNaN(num.f) || math.IsInf(num.f, 0) {
+			if num.IsF {
+				if math.IsNaN(num.F) || math.IsInf(num.F, 0) {
 					return ""
 				}
-				n = pyTruncInt(num.f)
+				n = pyx.TruncInt(num.F)
 			} else {
-				n = num.i
+				n = num.I
 			}
 		}
 	}
-	if !(pyI(events).float() >= 0.9*pyI(n).float()) {
+	if !(pyx.I(events).Float() >= 0.9*pyx.I(n).Float()) {
 		return ""
 	}
-	date, has := jsonObjGet(prior, "date")
+	date, has := pyx.JsonObjGet(prior, "date")
 	if !has {
 		return "" // KeyError
 	}
@@ -531,14 +533,14 @@ func rpSvTripMessage(prior jsonObj, measured float64, events int64) string {
 // rpSvTextRun renders the text, writes headline_history.json (the tripwire's write) and
 // prints. A failed write makes the tripwire return None: the text is rendered again
 // without its message.
-func rpSvTextRun(o *rpOut, c *dbCtx, s jsonObj, days int64) {
+func rpSvTextRun(o *rpOut, c *dbCtx, s pyx.JsonObj, days int64) {
 	action := rpSvObj(rpIdx(s, "action_savings"))
-	totalCost := rpNum(ptQGet(s, "total_cost_usd", 0.0))
-	measured := pyAddN(totalCost, rpNum(rpIdx(action, "reread_usd"))).float()
-	events := ptQGet(s, "total_events", int64(0))
+	totalCost := rpNum(pyx.PtQGet(s, "total_cost_usd", 0.0))
+	measured := pyx.AddN(totalCost, rpNum(rpIdx(action, "reread_usd"))).Float()
+	events := pyx.PtQGet(s, "total_events", int64(0))
 	evN, ok := events.(int64)
 	if !ok {
-		ptQFail("savings total_events that is not an int")
+		pyx.PtQFail("savings total_events that is not an int")
 	}
 	trip := rpSvTripPlan(c, measured, evN, days)
 	msg := ""

@@ -8,7 +8,7 @@ package main
 // -arm; dispatch in _measure/cli.py main()).
 //
 // Every command buffers its stdout and stderr and writes them only when it
-// finishes: a ptQFail (or any other panic) before that is exit 75 with nothing
+// finishes: a pyx.PtQFail (or any other panic) before that is exit 75 with nothing
 // printed. A command that writes a file does it last, after its text is built.
 
 import (
@@ -16,6 +16,9 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const rpHandoff = 75
@@ -93,10 +96,10 @@ func rpMain(args []string, fn func(o *rpOut, args []string) int) (code int) {
 }
 
 // rpQEnv is the quality environment of this process (nil on a remote host).
-func rpQEnv() *ptQEnv {
+func rpQEnv() *platform.Env {
 	e, ok := ptQualityEnvLive(time.Now())
 	if !ok {
-		ptQFail("remote host or unresolvable claude dir")
+		pyx.PtQFail("remote host or unresolvable claude dir")
 	}
 	return e
 }
@@ -105,15 +108,15 @@ func rpQEnv() *ptQEnv {
 func rpDbCtx() *dbCtx {
 	c, err := dbNewCtx(time.Now)
 	if err != nil {
-		ptQFail(err.Error())
+		pyx.PtQFail(err.Error())
 	}
 	if c.PluginRoot == "" {
-		c.PluginRoot = ptPluginRoot
+		c.PluginRoot = platform.PtPluginRoot
 	}
 	if c.PluginRoot == "" {
-		ptQFail("plugin root unknown")
+		pyx.PtQFail("plugin root unknown")
 	}
-	ptPluginRoot = c.PluginRoot
+	platform.PtPluginRoot = c.PluginRoot
 	o := rpCur
 	c.Warn = func(s string) { o.E(s) }
 	return c
@@ -122,21 +125,21 @@ func rpDbCtx() *dbCtx {
 // rpSSCtx is the SessionStart context the reused measurement code reads.
 func rpSSCtx() *ssCtx {
 	e := rpQEnv()
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		ptQFail("snapshot dir")
+		pyx.PtQFail("snapshot dir")
 	}
-	if ptPluginRoot == "" {
-		ptQFail("plugin root unknown") // _is_plugin_installed resolves measure.__file__
+	if platform.PtPluginRoot == "" {
+		pyx.PtQFail("plugin root unknown") // _is_plugin_installed resolves measure.__file__
 	}
-	return &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: ptPluginRoot},
-		home: e.claudeDir, snap: snap, env: e}
+	return &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: platform.PtPluginRoot},
+		home: e.ClaudeDir, snap: snap, env: e}
 }
 
 // rpForwardSS hands what the reused code wrote to its stdout / stderr on.
 func rpForwardSS(o *rpOut, sc *ssCtx) {
 	if sc.out.Len() > 0 {
-		ptQFail("measurement printed to stdout")
+		pyx.PtQFail("measurement printed to stdout")
 	}
 	o.err.WriteString(sc.err.String())
 	sc.err.Reset()

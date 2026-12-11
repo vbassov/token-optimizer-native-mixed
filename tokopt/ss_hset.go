@@ -29,6 +29,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssHSetStdinIsTTY is sys.stdin.isatty() (a seam for the tests). A stdin
@@ -50,7 +53,7 @@ var ssHSetTOMarkers = [...]string{"measure.py", "read_cache.py", "token-optimize
 	"sessionstart_runner.py", "stop_runner.py", "userpromptsubmit_runner.py", "posttooluse_runner.py"}
 
 // ssHSetNulRe is the legacy cmd.exe null redirect _windows_hook_command_is_stale looks for.
-var ssHSetNulRe = lazyPy(`>\s*NUL\b`, 0)
+var ssHSetNulRe = pyx.LazyPy(`>\s*NUL\b`, 0)
 
 // ssHSetHookHealScript is the script-install branch of the 24h hook heal:
 // the double-registration guard, then setup_all_hooks and its notice. now is
@@ -68,7 +71,7 @@ func ssHSetHookHealScript(c *ssCtx, now int64) {
 	}
 	r := ssHSetSetupAllHooks(c)
 	if r.added > 0 {
-		c.Warn("  [Token Optimizer] Self-healed " + itoa(r.added) + " missing hook(s) in settings.json. Restart to activate.\n")
+		c.Warn("  [Token Optimizer] Self-healed " + pyx.Itoa(r.added) + " missing hook(s) in settings.json. Restart to activate.\n")
 	} else if !r.failed {
 		stamp()
 	}
@@ -77,7 +80,7 @@ func ssHSetHookHealScript(c *ssCtx, now int64) {
 // ---- the double-registration guard ------------------------------------------------
 
 func ssHSetEnvOn(v string) bool {
-	switch ssPyLower(stripSpace(v)) {
+	switch ssPyLower(pyx.StripSpace(v)) {
 	case "1", "true", "yes", "on":
 		return true
 	}
@@ -88,10 +91,10 @@ func ssHSetEnvOn(v string) bool {
 // whose sys.argv is ["sessionstart_runner"]: neither "--hook" nor "--user" is
 // ever on it, so only the two env markers and stdin decide.
 func ssHSetRunningUnderHook(c *ssCtx) bool {
-	if v, ok := c.env.env("TOKEN_OPTIMIZER_INTERACTIVE"); ok && ssHSetEnvOn(v) {
+	if v, ok := c.env.Getenv("TOKEN_OPTIMIZER_INTERACTIVE"); ok && ssHSetEnvOn(v) {
 		return false
 	}
-	if v, ok := c.env.env("TOKEN_OPTIMIZER_HOOK"); ok && ssHSetEnvOn(v) {
+	if v, ok := c.env.Getenv("TOKEN_OPTIMIZER_HOOK"); ok && ssHSetEnvOn(v) {
 		return true
 	}
 	return !ssHSetStdinIsTTY()
@@ -103,10 +106,10 @@ func ssHSetIter(v any) ([]any, bool) {
 	switch x := v.(type) {
 	case []any:
 		return x, true
-	case jsonObj:
+	case pyx.JsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
-			out[i] = kv.k
+			out[i] = kv.K
 		}
 		return out, true
 	case string:
@@ -134,7 +137,7 @@ func ssHSetCmdIsOurs(v any) bool {
 	case nil, bool, json.Number, float64:
 		return false
 	}
-	ptQFail("hook_heal_command_repr")
+	pyx.PtQFail("hook_heal_command_repr")
 	return false
 }
 
@@ -146,30 +149,30 @@ func ssHSetHasAnyTOHooks(c *ssCtx) bool {
 	if len(current) == 0 {
 		return false
 	}
-	hooks, ok := ptQGet(current, "hooks", jsonObj{}).(jsonObj)
+	hooks, ok := pyx.PtQGet(current, "hooks", pyx.JsonObj{}).(pyx.JsonObj)
 	if !ok {
 		return false // .items() on a non-dict
 	}
 	for _, ev := range hooks {
-		groups, ok := ssHSetIter(ev.v)
+		groups, ok := ssHSetIter(ev.V)
 		if !ok {
 			return false
 		}
 		for _, g := range groups {
-			grp, ok := g.(jsonObj)
+			grp, ok := g.(pyx.JsonObj)
 			if !ok {
 				return false
 			}
-			hs, ok := ssHSetIter(ptQGet(grp, "hooks", []any{}))
+			hs, ok := ssHSetIter(pyx.PtQGet(grp, "hooks", []any{}))
 			if !ok {
 				return false
 			}
 			for _, h := range hs {
-				ho, ok := h.(jsonObj)
+				ho, ok := h.(pyx.JsonObj)
 				if !ok {
 					return false
 				}
-				if ssHSetCmdIsOurs(ptQGet(ho, "command", "")) {
+				if ssHSetCmdIsOurs(pyx.PtQGet(ho, "command", "")) {
 					return true
 				}
 			}
@@ -208,9 +211,9 @@ func ssHSetReprHas(v any, needle string) bool {
 				return true
 			}
 		}
-	case jsonObj:
+	case pyx.JsonObj:
 		for _, kv := range x {
-			if strings.Contains(kv.k, needle) || ssHSetReprHas(kv.v, needle) {
+			if strings.Contains(kv.K, needle) || ssHSetReprHas(kv.V, needle) {
 				return true
 			}
 		}
@@ -220,30 +223,30 @@ func ssHSetReprHas(v any, needle string) bool {
 
 // ssHSetCloudKitOwnsHooks is _cloud_kit_owns_hooks (its blanket except: False).
 func ssHSetCloudKitOwnsHooks(c *ssCtx) bool {
-	if v, ok := c.env.env("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION"); ok && v != "" {
+	if v, ok := c.env.Getenv("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION"); ok && v != "" {
 		return true
 	}
 	current, _ := ssSettingsReadForWrite(c)
-	hv := ptQGet(current, "hooks", nil)
-	if !ptQTruthy(hv) {
+	hv := pyx.PtQGet(current, "hooks", nil)
+	if !pyx.PtQTruthy(hv) {
 		return false
 	}
-	hooks, ok := hv.(jsonObj)
+	hooks, ok := hv.(pyx.JsonObj)
 	if !ok {
 		return false
 	}
 	for _, ev := range hooks {
-		groups, isList := ev.v.([]any)
+		groups, isList := ev.V.([]any)
 		if !isList {
 			continue
 		}
 		for _, g := range groups {
-			grp, isObj := g.(jsonObj)
+			grp, isObj := g.(pyx.JsonObj)
 			if !isObj {
 				continue
 			}
-			inner := ptQGet(grp, "hooks", nil)
-			if !ptQTruthy(inner) {
+			inner := pyx.PtQGet(grp, "hooks", nil)
+			if !pyx.PtQTruthy(inner) {
 				continue
 			}
 			hs, ok := ssHSetIter(inner)
@@ -251,7 +254,7 @@ func ssHSetCloudKitOwnsHooks(c *ssCtx) bool {
 				return false // a truthy number / True is not iterable: caught
 			}
 			for _, h := range hs {
-				if ho, isObj := h.(jsonObj); isObj && ssHSetReprHas(ptQGet(ho, "command", ""), ssHSetCloudKitMarker) {
+				if ho, isObj := h.(pyx.JsonObj); isObj && ssHSetReprHas(pyx.PtQGet(ho, "command", ""), ssHSetCloudKitMarker) {
 					return true
 				}
 			}
@@ -277,11 +280,11 @@ type ssHSetResult struct {
 
 // ssHSetHook is one hook dict of current_hooks: shared by the group that
 // holds it and the identity index, so an in-place replace is seen by both.
-type ssHSetHook struct{ obj jsonObj }
+type ssHSetHook struct{ obj pyx.JsonObj }
 
 // ssHSetGroup is one handler group of an event setup_all_hooks touches.
 type ssHSetGroup struct {
-	obj     jsonObj // the group's keys in order ("hooks" is rebuilt from hooks)
+	obj     pyx.JsonObj // the group's keys in order ("hooks" is rebuilt from hooks)
 	matcher string
 	hooks   []*ssHSetHook
 	listed  bool // "hooks" holds a list (or setdefault made one)
@@ -295,17 +298,17 @@ type ssHSetEvent struct {
 	groups []*ssHSetGroup
 }
 
-func ssHSetConvertGroup(grp jsonObj) *ssHSetGroup {
+func ssHSetConvertGroup(grp pyx.JsonObj) *ssHSetGroup {
 	g := &ssHSetGroup{obj: ssObjCopy(grp)}
-	switch m := ptQGet(grp, "matcher", "").(type) {
+	switch m := pyx.PtQGet(grp, "matcher", "").(type) {
 	case string:
 		g.matcher = m
-	case []any, jsonObj:
+	case []any, pyx.JsonObj:
 		ssHSetRaiseNow() // existing_ids.setdefault: unhashable
 	default:
-		ptQFail("hook_heal_matcher_non_str")
+		pyx.PtQFail("hook_heal_matcher_non_str")
 	}
-	hv, has := jsonObjGet(grp, "hooks")
+	hv, has := pyx.JsonObjGet(grp, "hooks")
 	if !has {
 		return g
 	}
@@ -313,7 +316,7 @@ func ssHSetConvertGroup(grp jsonObj) *ssHSetGroup {
 	case []any:
 		g.listed = true
 		for _, h := range x {
-			ho, ok := h.(jsonObj)
+			ho, ok := h.(pyx.JsonObj)
 			if !ok {
 				ssHSetRaiseNow() // h.get on a non-dict
 			}
@@ -325,7 +328,7 @@ func ssHSetConvertGroup(grp jsonObj) *ssHSetGroup {
 			g.raw = true
 			return g
 		}
-	case jsonObj:
+	case pyx.JsonObj:
 		if len(x) == 0 {
 			g.raw = true
 			return g
@@ -340,7 +343,7 @@ func ssHSetConvertEvent(v any) *ssHSetEvent {
 	case []any:
 		ev := &ssHSetEvent{list: true}
 		for _, g := range x {
-			grp, ok := g.(jsonObj)
+			grp, ok := g.(pyx.JsonObj)
 			if !ok {
 				ssHSetRaiseNow()
 			}
@@ -351,7 +354,7 @@ func ssHSetConvertEvent(v any) *ssHSetEvent {
 		if x == "" {
 			return &ssHSetEvent{raw: v}
 		}
-	case jsonObj:
+	case pyx.JsonObj:
 		if len(x) == 0 {
 			return &ssHSetEvent{raw: v}
 		}
@@ -380,22 +383,22 @@ func (ev *ssHSetEvent) build() any {
 }
 
 // ssHSetHooksDict is dict(current.get("hooks", {})).
-func ssHSetHooksDict(current jsonObj) jsonObj {
-	hv, has := jsonObjGet(current, "hooks")
+func ssHSetHooksDict(current pyx.JsonObj) pyx.JsonObj {
+	hv, has := pyx.JsonObjGet(current, "hooks")
 	if !has {
-		return jsonObj{}
+		return pyx.JsonObj{}
 	}
 	switch x := hv.(type) {
-	case jsonObj:
+	case pyx.JsonObj:
 		return ssObjCopy(x)
 	case []any:
 		if len(x) == 0 {
-			return jsonObj{}
+			return pyx.JsonObj{}
 		}
-		ptQFail("hook_heal_hooks_pairs") // dict() of a list of pairs
+		pyx.PtQFail("hook_heal_hooks_pairs") // dict() of a list of pairs
 	case string:
 		if x == "" {
-			return jsonObj{}
+			return pyx.JsonObj{}
 		}
 	}
 	ssHSetRaiseNow() // TypeError / ValueError
@@ -405,7 +408,7 @@ func ssHSetHooksDict(current jsonObj) jsonObj {
 // ssHSetSetupAllHooks is setup_all_hooks(dry_run=False, verbose=False).
 func ssHSetSetupAllHooks(c *ssCtx) ssHSetResult {
 	var res ssHSetResult
-	if _, raised := catchAs[ssHSetRaise](func() { res = ssHSetSetupAllHooksRaw(c) }); raised {
+	if _, raised := platform.CatchAs[ssHSetRaise](func() { res = ssHSetSetupAllHooksRaw(c) }); raised {
 		return ssHSetResult{failed: true}
 	}
 	return res
@@ -434,15 +437,15 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 	if !ok {
 		return failed
 	}
-	ph, isObj := pv.(jsonObj)
+	ph, isObj := pv.(pyx.JsonObj)
 	if !isObj {
 		return failed
 	}
-	dv := ptQGet(ph, "hooks", jsonObj{})
-	if !ptQTruthy(dv) {
+	dv := pyx.PtQGet(ph, "hooks", pyx.JsonObj{})
+	if !pyx.PtQTruthy(dv) {
 		return ssHSetResult{}
 	}
-	desired, isObj := dv.(jsonObj)
+	desired, isObj := dv.(pyx.JsonObj)
 	if !isObj {
 		return failed // .items() on a list / str
 	}
@@ -450,7 +453,7 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 	sp := ssSettingsPath(c)
 	current, ok := ssSettingsReadForWrite(c)
 	if !ok {
-		current = jsonObj{}
+		current = pyx.JsonObj{}
 	}
 	if len(current) == 0 {
 		if st, err := os.Stat(sp); err == nil && st.Size() > 0 {
@@ -465,47 +468,47 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 	added := 0
 	var written []any
 	for _, dev := range desired {
-		if !ssObjHas(curHooks, dev.k) {
-			curHooks = append(curHooks, jsonKV{dev.k, []any{}})
+		if !ssObjHas(curHooks, dev.K) {
+			curHooks = append(curHooks, pyx.JsonKV{K: dev.K, V: []any{}})
 		}
-		ev := ssHSetConvertEvent(ptQGet(curHooks, dev.k, nil))
-		events[dev.k] = ev
+		ev := ssHSetConvertEvent(pyx.PtQGet(curHooks, dev.K, nil))
+		events[dev.K] = ev
 		index := map[string]map[string]*ssHSetHook{} // matcher -> identity -> (last) hook
 		for _, g := range ev.groups {
 			if index[g.matcher] == nil {
 				index[g.matcher] = map[string]*ssHSetHook{}
 			}
 			for _, h := range g.hooks {
-				if id := ssIdentityOf(ptQGet(h.obj, "command", "")); id != "" {
+				if id := ssIdentityOf(pyx.PtQGet(h.obj, "command", "")); id != "" {
 					index[g.matcher][id] = h
 				}
 			}
 		}
-		dgroups, ok := ssHSetIter(dev.v)
+		dgroups, ok := ssHSetIter(dev.V)
 		if !ok {
 			ssHSetRaiseNow()
 		}
 		for _, dg := range dgroups {
-			grp, isObj := dg.(jsonObj)
+			grp, isObj := dg.(pyx.JsonObj)
 			if !isObj {
 				ssHSetRaiseNow()
 			}
-			matcher, isStr := ptQGet(grp, "matcher", "").(string)
+			matcher, isStr := pyx.PtQGet(grp, "matcher", "").(string)
 			if !isStr {
-				ptQFail("hook_heal_plugin_matcher_non_str")
+				pyx.PtQFail("hook_heal_plugin_matcher_non_str")
 			}
-			hl, isList := ptQGet(grp, "hooks", []any{}).([]any)
+			hl, isList := pyx.PtQGet(grp, "hooks", []any{}).([]any)
 			if !isList {
-				ptQFail("hook_heal_plugin_hooks_not_list")
+				pyx.PtQFail("hook_heal_plugin_hooks_not_list")
 			}
 			for _, h := range hl {
-				ho, isObj := h.(jsonObj)
+				ho, isObj := h.(pyx.JsonObj)
 				if !isObj {
 					ssHSetRaiseNow()
 				}
-				tv := ptQGet(ho, "command", "")
+				tv := pyx.PtQGet(ho, "command", "")
 				resolved := tv
-				if ptQTruthy(tv) {
+				if pyx.PtQTruthy(tv) {
 					s, isStr := tv.(string)
 					if !isStr {
 						ssHSetRaiseNow() // .replace on a non-str
@@ -514,22 +517,22 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 				}
 				ident := ssIdentityOf(resolved)
 				if eh := index[matcher][ident]; ident != "" && eh != nil {
-					existing, isStr := ptQGet(eh.obj, "command", "").(string)
+					existing, isStr := pyx.PtQGet(eh.obj, "command", "").(string)
 					if !isStr {
-						ptQFail("hook_heal_existing_command_non_str")
+						pyx.PtQFail("hook_heal_existing_command_non_str")
 					}
 					rs := resolved.(string)
-					if hookTextUnsure(existing) {
-						ptQFail("hook_heal_command_unicode")
+					if pyx.HookTextUnsure(existing) {
+						pyx.PtQFail("hook_heal_command_unicode")
 					}
 					// a front-door verb line names its root, as a script path did
 					hasPath := strings.Contains(existing, ".py") || strings.Contains(rs, ".py") ||
 						strings.Contains(existing, "hook --root ") || strings.Contains(rs, "hook --root ")
-					winStale := existing != rs && reSearch(ssHSetNulRe(), existing) != nil
+					winStale := existing != rs && pyx.ReSearch(ssHSetNulRe(), existing) != nil
 					guardStale := strings.Contains(rs, "[ -r ") && !strings.Contains(existing, "[ -r ")
 					rootIn := strings.Contains(strings.ReplaceAll(existing, `\`, "/"), rootSlash)
 					// a 6.0.x line runs the binary from its former folder (legacy.go)
-					legacyDir := "/" + legacyBinDirRel + "/"
+					legacyDir := "/" + platform.LegacyBinDirRel + "/"
 					layoutStale := strings.Contains(strings.ReplaceAll(existing, `\`, "/"), legacyDir) &&
 						!strings.Contains(strings.ReplaceAll(rs, `\`, "/"), legacyDir)
 					if (!hasPath || rootIn) && !winStale && !guardStale && !layoutStale {
@@ -539,8 +542,8 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 					eh.obj = jsonObjSet(ssObjCopy(eh.obj), "command", resolved)
 					written = append(written, resolved)
 					for _, kv := range ho {
-						if kv.k != "command" {
-							eh.obj = jsonObjSet(eh.obj, kv.k, kv.v)
+						if kv.K != "command" {
+							eh.obj = jsonObjSet(eh.obj, kv.K, kv.V)
 						}
 					}
 					added++
@@ -558,9 +561,9 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 					}
 				}
 				if target == nil {
-					target = &ssHSetGroup{obj: jsonObj{{"hooks", []any{}}}, matcher: matcher, listed: true}
+					target = &ssHSetGroup{obj: pyx.JsonObj{{K: "hooks", V: []any{}}}, matcher: matcher, listed: true}
 					if matcher != "" {
-						target.obj = append(target.obj, jsonKV{"matcher", matcher})
+						target.obj = append(target.obj, pyx.JsonKV{K: "matcher", V: matcher})
 					}
 					ev.groups = append(ev.groups, target)
 				}
@@ -583,10 +586,10 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 		return ssHSetResult{}
 	}
 
-	newHooks := make(jsonObj, 0, len(curHooks))
+	newHooks := make(pyx.JsonObj, 0, len(curHooks))
 	for _, kv := range curHooks {
-		if ev, ok := events[kv.k]; ok {
-			newHooks = append(newHooks, jsonKV{kv.k, ev.build()})
+		if ev, ok := events[kv.K]; ok {
+			newHooks = append(newHooks, pyx.JsonKV{K: kv.K, V: ev.build()})
 		} else {
 			newHooks = append(newHooks, kv)
 		}

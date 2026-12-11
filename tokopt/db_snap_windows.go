@@ -21,22 +21,26 @@ package main
 // Other units read components / totals / context_window from
 // c.Result("snapshot") -> {"snapshot": {...}}.
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+)
 
 func init() {
 	dbRegister(dbUnit{ID: "snapshot", Keys: []string{"snapshot"}, Build: dbSnapBuild})
 }
 
-func dbSnapBuild(c *dbCtx) (jsonObj, error) {
+func dbSnapBuild(c *dbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
-		ptQFail("db_snap_plugin_root_unknown") // _is_plugin_installed resolves measure.__file__
+		pyx.PtQFail("db_snap_plugin_root_unknown") // _is_plugin_installed resolves measure.__file__
 	}
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
 	defer func() { dbSnapForwardWarnings(c, sc) }()
 
 	var (
-		comps     jsonObj
+		comps     pyx.JsonObj
 		baselines []any
 	)
 	if ssStructCatch(func() {
@@ -47,18 +51,18 @@ func dbSnapBuild(c *dbCtx) (jsonObj, error) {
 		comps = m.measure()
 		baselines = ssStructSessionBaselines(m, 5)
 	}) {
-		ptQFail("db_snap_measure_raised")
+		pyx.PtQFail("db_snap_measure_raised")
 	}
 	totals := ssStructTotals(comps)
 	calibration := ssStructCalibration(totals, baselines)
 	window, source := detectContextWindow(c.Env)
-	return jsonObj{{"snapshot", jsonObj{
-		{"components", comps},
-		{"totals", totals},
-		{"session_baselines", baselines},
-		{"calibration", calibration},
-		{"context_window", window},
-		{"context_source", source},
+	return pyx.JsonObj{{K: "snapshot", V: pyx.JsonObj{
+		{K: "components", V: comps},
+		{K: "totals", V: totals},
+		{K: "session_baselines", V: baselines},
+		{K: "calibration", V: calibration},
+		{K: "context_window", V: window},
+		{K: "context_source", V: source},
 	}}}, nil
 }
 

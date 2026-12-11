@@ -16,6 +16,8 @@ package main
 import (
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 const (
@@ -48,15 +50,9 @@ func prrHandOffReason(fallback string) string {
 	return fallback
 }
 
-// prrRecordHandOff appends one "HH:MM:SS reason" line to
-// ~/.cache/token-optimizer/native-hook/preread-handoffs-YYYY-MM-DD.log.
-func prrRecordHandOff(reason string, now time.Time) {
-	rgRecordHandOff("preread", reason, now)
-}
-
 // runPreRead is the Read hook.
 func runPreRead(plan hookPlan) int {
-	stdin := hookStdin()
+	stdin := platform.HookStdin()
 	if stdin == nil {
 		return 0
 	}
@@ -64,14 +60,14 @@ func runPreRead(plan hookPlan) int {
 	now := time.Now()
 	switch {
 	case !in.eof:
-		prrRecordHandOff("stdin", now) // no EOF in time
+		platform.PrrRecordHandOff("stdin", now) // no EOF in time
 	case len(in.buf) >= prrStdinCap:
-		prrRecordHandOff("stdin_big", now)
+		platform.PrrRecordHandOff("stdin_big", now)
 	case prrNative(in.buf, now):
 		hookTrace("preread-native")
 		return 0
 	default:
-		prrRecordHandOff(prrHandOffReason("plan"), now)
+		platform.PrrRecordHandOff(prrHandOffReason("plan"), now)
 	}
 	rdHandOffNotice(ptTextStdout(os.Stdout))
 	return 0

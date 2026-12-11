@@ -18,19 +18,22 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-var ptQTriggerAllowedRe = lazyPy(`^[a-z0-9][a-z0-9-]{0,31}$`, 0)
+var ptQTriggerAllowedRe = pyx.LazyPy(`^[a-z0-9][a-z0-9-]{0,31}$`, 0)
 
 type ptQCaptureArgs struct {
 	transcript   string
 	sessionID    string // "" is None
 	trigger      string
-	cwd          string  // "" is None
-	fillPct      any     // nil is None
-	qualityScore any     // nil is None
-	cache        jsonObj // dry: the quality cache file as it would be on disk
-	parseCold    bool    // a cold quality cache is scored from the transcript (pf_cold.go) instead of handing off
+	cwd          string      // "" is None
+	fillPct      any         // nil is None
+	qualityScore any         // nil is None
+	cache        pyx.JsonObj // dry: the quality cache file as it would be on disk
+	parseCold    bool        // a cold quality cache is scored from the transcript (pf_cold.go) instead of handing off
 	// resolveMissing: a transcript path that does not exist yet resolves like Path.resolve()
 	// and takes the placeholder checkpoint (Stop, st_capture.go) instead of handing off.
 	resolveMissing bool
@@ -40,7 +43,7 @@ type ptQCaptureArgs struct {
 // inferredCaptureArgs is compact_capture without a transcript path: the
 // session's own transcript by id, else the newest one (_current_jsonl_for_hook).
 // With neither, the placeholder checkpoint is written.
-func inferredCaptureArgs(e *ptQEnv, sid, trigger string) ptQCaptureArgs {
+func inferredCaptureArgs(e *platform.Env, sid, trigger string) ptQCaptureArgs {
 	a := ptQCaptureArgs{sessionID: sid, trigger: trigger, parseCold: true}
 	if found, has := pfCurrentTranscript(e, sid); has && ptQExists(found) {
 		a.inferred, a.cache = found, ptQReadQualityCache(cachePathFor(e, found))
@@ -50,7 +53,7 @@ func inferredCaptureArgs(e *ptQEnv, sid, trigger string) ptQCaptureArgs {
 
 // ptQSanitizeTrigger is _sanitize_trigger(trigger) for a str.
 func ptQSanitizeTrigger(trigger string) string {
-	if reMatch(ptQTriggerAllowedRe(), trigger) == nil {
+	if pyx.ReMatch(ptQTriggerAllowedRe(), trigger) == nil {
 		return "auto"
 	}
 	return trigger
@@ -60,33 +63,33 @@ func ptQSanitizeTrigger(trigger string) string {
 // path, or ok=false for None. missingOK resolves a path that does not exist yet
 // the way Path.resolve() does (ptQResolveMissing, st_capture.go) instead of
 // handing the call off.
-func confineTranscriptPathOpt(e *ptQEnv, p string, missingOK bool) (string, bool) {
-	p, ok := expandUser(p)
+func confineTranscriptPathOpt(e *platform.Env, p string, missingOK bool) (string, bool) {
+	p, ok := platform.ExpandUser(p)
 	if !ok {
 		return "", false // expanduser() raises: _confine_transcript_path gives None
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
-		ptQFail("transcript path that does not resolve")
+		pyx.PtQFail("transcript path that does not resolve")
 	}
 	if li, err := os.Lstat(abs); err == nil && li.Mode()&os.ModeSymlink != 0 {
 		return "", false
 	}
 	resolved, err := filepath.EvalSymlinks(abs)
 	if err != nil {
-		if !hookResolveSoftErr(err) {
+		if !platform.HookResolveSoftErr(err) {
 			return "", false // OSError in resolve(): None
 		}
 		if !missingOK {
-			ptQFail("transcript path that does not exist yet")
+			pyx.PtQFail("transcript path that does not exist yet")
 		}
 		if resolved, ok = ptQResolveMissing(abs); !ok {
 			return "", false
 		}
 	}
-	root, err := hookResolveNonStrict(filepath.Join(e.claudeDir, "projects"))
+	root, err := platform.HookResolveNonStrict(filepath.Join(e.ClaudeDir, "projects"))
 	if err != nil {
-		ptQFail("projects directory that does not resolve") // an OSError Python does not catch
+		pyx.PtQFail("projects directory that does not resolve") // an OSError Python does not catch
 	}
 	rel, err := filepath.Rel(root, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
@@ -115,10 +118,10 @@ func ptQRedactDeep(v any) (any, bool) {
 		switch t := x.(type) {
 		case string:
 			return red(t)
-		case jsonObj:
-			out := make(jsonObj, 0, len(t))
+		case pyx.JsonObj:
+			out := make(pyx.JsonObj, 0, len(t))
 			for _, kv := range t { // two keys that redact alike merge, as in Python
-				out = jsonObjSet(out, red(kv.k), walk(kv.v))
+				out = jsonObjSet(out, red(kv.K), walk(kv.V))
 			}
 			return out
 		case []any:
@@ -133,8 +136,8 @@ func ptQRedactDeep(v any) (any, bool) {
 				out[i] = red(it)
 			}
 			return out
-		case pyNum:
-			return t.value()
+		case pyx.Num:
+			return t.Value()
 		}
 		return x
 	}
@@ -145,33 +148,33 @@ func ptQRedactDeep(v any) (any, bool) {
 	return out, true
 }
 
-// ptQJSONVal normalises a value for json output (pyNum -> int/float).
+// ptQJSONVal normalises a value for json output (pyx.Num -> int/float).
 func ptQJSONVal(v any) any {
-	if n, ok := v.(pyNum); ok {
-		return n.value()
+	if n, ok := v.(pyx.Num); ok {
+		return n.Value()
 	}
 	return v
 }
 
-func ptQFmt1f(n pyNum) string {
-	f := n.float()
+func ptQFmt1f(n pyx.Num) string {
+	f := n.Float()
 	if f != f || f-f != 0 {
-		ptQFail("format of a non-finite float")
+		pyx.PtQFail("format of a non-finite float")
 	}
 	return strconv.FormatFloat(f, 'f', 1, 64)
 }
 
 // snapshotDir is measure.SNAPSHOT_DIR (the directory of TRENDS_DB).
-func snapshotDir(e *ptQEnv) string {
-	db, ok := e.trendsDB()
+func snapshotDir(e *platform.Env) string {
+	db, ok := e.TrendsDB()
 	if !ok {
-		ptQFail("snapshot dir does not resolve")
+		pyx.PtQFail("snapshot dir does not resolve")
 	}
 	return filepath.Dir(db)
 }
 
 // readArchiveManifest is the manifest.jsonl read of compact_capture.
-func readArchiveManifest(e *ptQEnv, sid string) []jsonObj {
+func readArchiveManifest(e *platform.Env, sid string) []pyx.JsonObj {
 	dir := filepath.Join(snapshotDir(e), "tool-archive", sid)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return nil
@@ -190,22 +193,22 @@ func readArchiveManifest(e *ptQEnv, sid string) []jsonObj {
 		return nil
 	}
 	if !utf8.Valid(data) {
-		ptQFail("archive manifest that is not UTF-8 (UnicodeDecodeError is not caught)")
+		pyx.PtQFail("archive manifest that is not UTF-8 (UnicodeDecodeError is not caught)")
 	}
-	var entries []jsonObj
+	var entries []pyx.JsonObj
 	for _, line := range ptQUniversalLines(data) {
-		s := stripSpace(string(line))
+		s := pyx.StripSpace(string(line))
 		if s == "" {
 			continue
 		}
-		v, err := jsonLoads(s)
+		v, err := pyx.JsonLoads(s)
 		if err != nil {
-			if err == errPyJSONUnsure {
-				ptQFail("manifest JSON this port cannot judge")
+			if err == pyx.ErrPyJSONUnsure {
+				pyx.PtQFail("manifest JSON this port cannot judge")
 			}
 			continue
 		}
-		if d, ok := v.(jsonObj); ok {
+		if d, ok := v.(pyx.JsonObj); ok {
 			entries = append(entries, d)
 		}
 	}
@@ -215,18 +218,18 @@ func readArchiveManifest(e *ptQEnv, sid string) []jsonObj {
 // compactCapture is continuity.compact_capture(transcript_path=..., session_id=...,
 // trigger=..., cwd=..., fill_pct=..., quality_score=...): the checkpoint path,
 // or "" for None.
-func compactCapture(e *ptQEnv, a ptQCaptureArgs, dry bool) string {
+func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 	trigger := ptQSanitizeTrigger(a.trigger)
 	dir := checkpointDir(e)
 	if !dry {
 		_ = os.MkdirAll(dir, 0o777)
 	}
-	now := e.now
+	now := e.Now
 	if !dry {
 		now = time.Now()
 	}
 	// datetime.now().astimezone() as the C runtime sees TZ
-	ln := now.In(time.FixedZone("", int(mtEnvLocalNaive(e, now.Truncate(time.Second)).Unix()-now.Unix())))
+	ln := now.In(time.FixedZone("", int(platform.MtEnvLocalNaive(e, now.Truncate(time.Second)).Unix()-now.Unix())))
 	ts := ln.Format("2006-01-02T15:04:05-0700")
 	tsFile := ln.Format("20060102-150405") + "-u" + ptQRandHex(8)
 
@@ -245,17 +248,17 @@ func compactCapture(e *ptQEnv, a ptQCaptureArgs, dry bool) string {
 		if fill == nil {
 			return ""
 		}
-		return " | Fill: " + ptQFmt0f(ptQMustNum(fill)) + "%"
+		return " | Fill: " + ptQFmt0f(pyx.PtQMustNum(fill)) + "%"
 	}
 	fmtQuality := func(q any) string {
 		if q == nil {
 			return ""
 		}
-		return " | Quality: " + ptQFmt1f(ptQMustNum(q))
+		return " | Quality: " + ptQFmt1f(pyx.PtQMustNum(q))
 	}
 
 	if !ptQExists(filePath) {
-		sid := ptSanitizeSessionID(a.sessionID)
+		sid := pyx.PtSanitizeSessionID(a.sessionID)
 		cpPath := filepath.Join(dir, sid+"-"+tsFile+triggerSuffix+".md")
 		content := "# Session State Checkpoint\nGenerated: " + ts + " | Trigger: " + trigger +
 			fmtFill(a.fillPct) + fmtQuality(a.qualityScore) + " | Note: No transcript data available\n"
@@ -273,11 +276,11 @@ func compactCapture(e *ptQEnv, a ptQCaptureArgs, dry bool) string {
 		return cpPath
 	}
 
-	if !e.skipRedactGuard && (customRedactionInPlay() || !ptRedactStatusSure()) {
-		ptQFail("custom redaction or an unwritable redaction status: " + ptRedactStatusWhy())
+	if !e.SkipRedactGuard && (customRedactionInPlay() || !ptRedactStatusSure()) {
+		pyx.PtQFail("custom redaction or an unwritable redaction status: " + ptRedactStatusWhy())
 	}
-	if !dry && e.redactStatus != nil {
-		e.redactStatus()
+	if !dry && e.RedactStatus != nil {
+		e.RedactStatus()
 	}
 	state, ok := extractSessionState(e, filePath)
 	if !ok || len(state) == 0 {
@@ -287,61 +290,61 @@ func compactCapture(e *ptQEnv, a ptQCaptureArgs, dry bool) string {
 	if sidSrc == "" {
 		sidSrc = ptQStemOf(filePath)
 	}
-	prevTask := ptQPreviousTaskState(dir, ptSanitizeSessionID(sidSrc))
-	task, _ := ptQOr(ptQGet(state, "task_state", nil), jsonObj{}).(jsonObj)
+	prevTask := ptQPreviousTaskState(dir, pyx.PtSanitizeSessionID(sidSrc))
+	task, _ := ptQOr(pyx.PtQGet(state, "task_state", nil), pyx.JsonObj{}).(pyx.JsonObj)
 	task = jsonObjSet(task, "user_constraints", ptQListOrEmpty(ptQMergeConstraints(
-		ptQGet(task, "user_constraints", nil), ptQGet(prevTask, "user_constraints", nil))))
-	if !ptQTruthy(ptQGet(task, "current_direction", nil)) {
-		task = jsonObjSet(task, "current_direction", ptQOr(ptQGet(prevTask, "current_direction", nil), []any{}))
+		pyx.PtQGet(task, "user_constraints", nil), pyx.PtQGet(prevTask, "user_constraints", nil))))
+	if !pyx.PtQTruthy(pyx.PtQGet(task, "current_direction", nil)) {
+		task = jsonObjSet(task, "current_direction", ptQOr(pyx.PtQGet(prevTask, "current_direction", nil), []any{}))
 	}
 	state = jsonObjSet(state, "task_state", task)
 	rs, ok := ptQRedactDeep(state)
 	if !ok {
 		return "" // fail closed: no checkpoint
 	}
-	state = rs.(jsonObj)
+	state = rs.(pyx.JsonObj)
 
-	sid := ptSanitizeSessionID(sidSrc)
+	sid := pyx.PtSanitizeSessionID(sidSrc)
 
 	// quality summary
-	var qs jsonObj
+	var qs pyx.JsonObj
 	qualityMeasured := true
 	fillPct, qualityScore := a.fillPct, a.qualityScore
-	var cached jsonObj
+	var cached pyx.JsonObj
 	if dry {
 		cached = a.cache
 	} else {
 		cached = ptQReadQualityCache(cachePathFor(e, filePath))
 	}
-	if len(cached) == 0 || ptQGet(cached, "score", nil) == nil {
+	if len(cached) == 0 || pyx.PtQGet(cached, "score", nil) == nil {
 		if !a.parseCold {
-			ptQFail("cold quality cache: compact_capture would parse the transcript")
+			pyx.PtQFail("cold quality cache: compact_capture would parse the transcript")
 		}
 		cached = coldQualitySummary(e, filePath)
 	}
 	qs = cached
 	if qualityScore == nil {
-		qualityScore = ptQGet(qs, "score", nil)
+		qualityScore = pyx.PtQGet(qs, "score", nil)
 	}
 	failed := false // an AttributeError inside Python's try block
 	if fillPct == nil {
-		var cfd jsonObj
-		if v, has := jsonObjGet(qs, "breakdown"); has {
-			b, isObj := v.(jsonObj)
+		var cfd pyx.JsonObj
+		if v, has := pyx.JsonObjGet(qs, "breakdown"); has {
+			b, isObj := v.(pyx.JsonObj)
 			if !isObj {
 				failed = true
-			} else if c, has := jsonObjGet(b, "context_fill_degradation"); has {
-				if cfd, isObj = c.(jsonObj); !isObj {
+			} else if c, has := pyx.JsonObjGet(b, "context_fill_degradation"); has {
+				if cfd, isObj = c.(pyx.JsonObj); !isObj {
 					failed = true
 				}
 			}
 		}
 		if !failed {
-			fillPct = ptQGet(cfd, "fill_pct", nil)
+			fillPct = pyx.PtQGet(cfd, "fill_pct", nil)
 		}
 	}
 	if !failed {
-		qualityMeasured = ptQGet(qs, "measured", nil) != false
+		qualityMeasured = pyx.PtQGet(qs, "measured", nil) != false
 	} else {
 		qs = nil // an AttributeError in Python's try block
 	}
@@ -350,7 +353,7 @@ func compactCapture(e *ptQEnv, a ptQCaptureArgs, dry bool) string {
 		if !ok {
 			return ""
 		}
-		qs = rq.(jsonObj)
+		qs = rq.(pyx.JsonObj)
 	}
 
 	var gitBranch, gitSHA *string
@@ -376,14 +379,14 @@ func compactCapture(e *ptQEnv, a ptQCaptureArgs, dry bool) string {
 		last = last[len(last)-10:]
 	}
 	for _, en := range last {
-		pointers = append(pointers, ptQStr(ptQGet(en, "tool_name", "?"))+":"+ptQStr(ptQGet(en, "tool_use_id", "?")))
+		pointers = append(pointers, pyx.PtQStr(pyx.PtQGet(en, "tool_name", "?"))+":"+pyx.PtQStr(pyx.PtQGet(en, "tool_use_id", "?")))
 	}
 	rp, ok := ptQRedactDeep(pointers)
 	if !ok {
 		return ""
 	}
 	pointers = ptQListOrEmpty(rp.([]any))
-	if ts2, ok := ptQGet(state, "task_state", nil).(jsonObj); ok {
+	if ts2, ok := pyx.PtQGet(state, "task_state", nil).(pyx.JsonObj); ok {
 		state = jsonObjSet(state, "task_state", jsonObjSet(ts2, "archive_pointers", pointers))
 	}
 
@@ -401,59 +404,59 @@ func compactCapture(e *ptQEnv, a ptQCaptureArgs, dry bool) string {
 	content := strings.Join(lines, "\n") + "\n"
 	cpPath := filepath.Join(dir, sid+"-"+tsFile+triggerSuffix+".md")
 
-	currentStep, _ := ptQGet(state, "current_step", nil).(jsonObj)
-	lastUser := ptQNeedStr(ptQGet(currentStep, "last_user", ""), "last_user")
-	lastAssistant := ptQNeedStr(ptQGet(currentStep, "last_assistant", ""), "last_assistant")
+	currentStep, _ := pyx.PtQGet(state, "current_step", nil).(pyx.JsonObj)
+	lastUser := ptQNeedStr(pyx.PtQGet(currentStep, "last_user", ""), "last_user")
+	lastAssistant := ptQNeedStr(pyx.PtQGet(currentStep, "last_assistant", ""), "last_assistant")
 	pairsOf := func(key string, k1, k2 string) []any {
 		var out []any
-		for _, it := range ptQOrList(ptQGet(state, key, nil)) {
+		for _, it := range ptQOrList(pyx.PtQGet(state, key, nil)) {
 			p, ok := it.([]any)
 			if !ok || len(p) != 2 {
-				ptQFail(key + " entry that is not a pair")
+				pyx.PtQFail(key + " entry that is not a pair")
 			}
-			out = append(out, jsonObj{{k1, p[0]}, {k2, p[1]}})
+			out = append(out, pyx.JsonObj{{K: k1, V: p[0]}, {K: k2, V: p[1]}})
 		}
 		return ptQListOrEmpty(out)
 	}
 	var modified []any
-	for _, it := range ptQOrList(ptQGet(state, "active_files", nil)) {
+	for _, it := range ptQOrList(pyx.PtQGet(state, "active_files", nil)) {
 		p, ok := it.([]any)
 		if !ok || len(p) != 3 {
-			ptQFail("active_files entry that is not a triple")
+			pyx.PtQFail("active_files entry that is not a triple")
 		}
-		modified = append(modified, jsonObj{{"path", p[0]}, {"action", p[1]}, {"range", p[2]}})
+		modified = append(modified, pyx.JsonObj{{K: "path", V: p[0]}, {K: "action", V: p[1]}, {K: "range", V: p[2]}})
 	}
 	var activeTask, continuation any
 	if lastUser != "" {
 		activeTask = lastUser
 	}
 	if lastAssistant != "" {
-		continuation = runeHead(lastAssistant, 500)
+		continuation = pyx.RuneHead(lastAssistant, 500)
 	}
 	var qsAny any
 	if qs != nil {
 		qsAny = qs
 	}
-	sidecar := jsonObj{
-		{"version", int64(2)},
-		{"generated", ts},
-		{"trigger", trigger},
-		{"fill_pct", ptQJSONVal(fillPct)},
-		{"quality_score", ptQJSONVal(qualityScore)},
-		{"quality", qsAny},
-		{"session_id", sid},
-		{"git", jsonObj{{"branch", ptQOptStr(gitBranch)}, {"sha", ptQOptStr(gitSHA)}}},
-		{"active_task", activeTask},
-		{"active_plan", ptQGet(state, "active_plan", nil)},
-		{"todos", pairsOf("todos", "content", "status")},
-		{"modified_files", ptQListOrEmpty(modified)},
-		{"recent_reads", ptQListOrEmpty(ptQOrList(ptQGet(state, "recent_reads", nil)))},
-		{"decisions", ptQGet(state, "decisions", []any{})},
-		{"open_questions", ptQGet(state, "open_questions", []any{})},
-		{"error_context", pairsOf("error_context", "error", "fix")},
-		{"agent_state", pairsOf("agent_state", "type", "desc")},
-		{"continuation", continuation},
-		{"task_state", ptQGet(state, "task_state", nil)},
+	sidecar := pyx.JsonObj{
+		{K: "version", V: int64(2)},
+		{K: "generated", V: ts},
+		{K: "trigger", V: trigger},
+		{K: "fill_pct", V: ptQJSONVal(fillPct)},
+		{K: "quality_score", V: ptQJSONVal(qualityScore)},
+		{K: "quality", V: qsAny},
+		{K: "session_id", V: sid},
+		{K: "git", V: pyx.JsonObj{{K: "branch", V: ptQOptStr(gitBranch)}, {K: "sha", V: ptQOptStr(gitSHA)}}},
+		{K: "active_task", V: activeTask},
+		{K: "active_plan", V: pyx.PtQGet(state, "active_plan", nil)},
+		{K: "todos", V: pairsOf("todos", "content", "status")},
+		{K: "modified_files", V: ptQListOrEmpty(modified)},
+		{K: "recent_reads", V: ptQListOrEmpty(ptQOrList(pyx.PtQGet(state, "recent_reads", nil)))},
+		{K: "decisions", V: pyx.PtQGet(state, "decisions", []any{})},
+		{K: "open_questions", V: pyx.PtQGet(state, "open_questions", []any{})},
+		{K: "error_context", V: pairsOf("error_context", "error", "fix")},
+		{K: "agent_state", V: pairsOf("agent_state", "type", "desc")},
+		{K: "continuation", V: continuation},
+		{K: "task_state", V: pyx.PtQGet(state, "task_state", nil)},
 	}
 	sidecarJSON := jsonDumpsIndent(sidecar, true)
 

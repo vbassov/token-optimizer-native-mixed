@@ -10,6 +10,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -29,20 +32,20 @@ func ptIntelRegex() *ptIntelRegexps {
 	ptIntelOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
 			return re
 		}
 		r := &ptIntelRegexps{
-			path: c(`(?:^|[\s"':=])(/[\w./-]{3,120}(?:\.\w{1,10})?)`, reM),
+			path: c(`(?:^|[\s"':=])(/[\w./-]{3,120}(?:\.\w{1,10})?)`, pyx.ReM),
 			errLine: c(`^.*(?:error|Error|ERROR|FAIL|FAILED|panic|exception|Exception`+
 				`|TypeError|ValueError|KeyError|ImportError|ModuleNotFoundError`+
 				`|SyntaxError|RuntimeError|AttributeError|NameError|OSError`+
 				`|FileNotFoundError|PermissionError|ConnectionError`+
-				`|traceback|Traceback).*$`, reM),
-			warnLine: c(`^.*(?:warning|Warning|WARNING|WARN|deprecated|DEPRECATED).*$`, reM),
+				`|traceback|Traceback).*$`, pyx.ReM),
+			warnLine: c(`^.*(?:warning|Warning|WARNING|WARN|deprecated|DEPRECATED).*$`, pyx.ReM),
 			errType: c(`(TypeError|ValueError|KeyError|ImportError|ModuleNotFoundError`+
 				`|SyntaxError|RuntimeError|AttributeError|NameError|OSError`+
 				`|FileNotFoundError|PermissionError|ConnectionError`+
@@ -51,7 +54,7 @@ func ptIntelRegex() *ptIntelRegexps {
 			safeTool: c(`[^A-Za-z0-9._:/-]`, 0),
 			decision: c(`\b(chose|decided|because|instead of|went with|going with|switched to|`+
 				`prefer|better to|should use|will use|picking|opting for|let's use|`+
-				`using .+ over|settled on|sticking with)\b`, reI),
+				`using .+ over|settled on|sticking with)\b`, pyx.ReI),
 			sentence: c(`[.!?\n]+`, 0),
 			infra: c(`\b(?:systemctl|nginx|docker|kubectl|service|daemon|launchctl`+
 				`|brew|apt|apt-get|yum|dnf|pacman)\b`, 0),
@@ -65,39 +68,15 @@ func ptIntelRegex() *ptIntelRegexps {
 	return ptIntelRe
 }
 
-// splitLines is str.splitlines().
-func splitLines(s string) []string {
-	var out []string
-	start := 0
-	rs := []rune(s)
-	for i := 0; i < len(rs); i++ {
-		switch rs[i] {
-		case '\n', '\v', '\f', 0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029:
-			out = append(out, string(rs[start:i]))
-			start = i + 1
-		case '\r':
-			out = append(out, string(rs[start:i]))
-			if i+1 < len(rs) && rs[i+1] == '\n' {
-				i++
-			}
-			start = i + 1
-		}
-	}
-	if start < len(rs) {
-		out = append(out, string(rs[start:]))
-	}
-	return out
-}
-
 // ptMatchStrs is re.findall for a pattern with at most one group.
 func ptMatchStrs(re *regexp2.Regexp, s string, group int) []string {
 	var out []string
-	for _, m := range reFindAll(re, s) {
+	for _, m := range pyx.ReFindAll(re, s) {
 		if group == 0 {
 			out = append(out, m.String())
 			continue
 		}
-		g, _, _, _ := pyreGroup(m, group)
+		g, _, _, _ := pyx.PyreGroup(m, group)
 		out = append(out, g)
 	}
 	return out
@@ -109,11 +88,11 @@ var ptSensitiveSegments = []string{"/.ssh/", "/.aws/", "/.gnupg/", "/etc/", "/ru
 func ptExtractPaths(re *ptIntelRegexps, text string) []string {
 	seen := map[string]bool{}
 	var paths []string
-	for _, m := range ptMatchStrs(re.path, runeHead(text, 50_000), 1) {
+	for _, m := range ptMatchStrs(re.path, pyx.RuneHead(text, 50_000), 1) {
 		if seen[m] || strings.HasPrefix(m, "/dev/") || strings.HasPrefix(m, "/proc/") {
 			continue
 		}
-		lower := pyLower(m)
+		lower := pyx.Lower(m)
 		sensitive := false
 		for _, seg := range ptSensitiveSegments {
 			if strings.Contains(lower, seg) {
@@ -135,7 +114,7 @@ func ptExtractPaths(re *ptIntelRegexps, text string) []string {
 
 func ptSanitizeSignal(re *ptIntelRegexps, line, prefix string) string {
 	typ := "unknown"
-	if m := reSearch(re.errType, line); m != nil {
+	if m := pyx.ReSearch(re.errType, line); m != nil {
 		typ = m.String()
 	}
 	pathStr := ""
@@ -148,7 +127,7 @@ func ptSanitizeSignal(re *ptIntelRegexps, line, prefix string) string {
 func ptExtractSignals(re *ptIntelRegexps, text string) []string {
 	var signals []string
 	seen := map[string]bool{}
-	head := runeHead(text, 50_000)
+	head := pyx.RuneHead(text, 50_000)
 	for _, e := range ptMatchStrs(re.errLine, head, 0) {
 		s := ptSanitizeSignal(re, e, "ERR")
 		if !seen[s] {
@@ -179,9 +158,9 @@ const (
 
 // ptSummarize is _summarize_output.
 func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
-	tn := runeHead(reSub(re.safeTool, toolName, func(*regexp2.Match) string { return "" }, 0), 64)
-	lines := splitLines(output)
-	parts := []string{fmt.Sprintf("%s: %d lines, %d chars", tn, len(lines), runeLen(output))}
+	tn := pyx.RuneHead(pyx.ReSub(re.safeTool, toolName, func(*regexp2.Match) string { return "" }, 0), 64)
+	lines := pyx.SplitLines(output)
+	parts := []string{fmt.Sprintf("%s: %d lines, %d chars", tn, len(lines), pyx.RuneLen(output))}
 	// Redact before extracting: the path pattern cuts long paths, and a cut key
 	// matches no pattern. The window runs past the 50,000-char sample for the
 	// same reason. No redactor: the counts only.
@@ -189,7 +168,7 @@ func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
 	if !ok {
 		return strings.Join(parts, "\n")
 	}
-	safe = runeHead(safe, 50_000+ptIntelRedactMargin)
+	safe = pyx.RuneHead(safe, 50_000+ptIntelRedactMargin)
 	paths := ptExtractPaths(re, safe)
 	if len(paths) > 0 {
 		parts = append(parts, "Files: "+strings.Join(paths[:min(5, len(paths))], ", "))
@@ -207,7 +186,7 @@ func ptSummarize(re *ptIntelRegexps, toolName, output string) string {
 	if len(lines) > 20 && len(signals) == 0 {
 		parts = append(parts, fmt.Sprintf("Output: %d lines, no errors detected", len(lines)))
 	}
-	return runeHead(strings.Join(parts, "\n"), 600)
+	return pyx.RuneHead(strings.Join(parts, "\n"), 600)
 }
 
 // ptClassifyTool is activity_tracker.classify_tool.
@@ -225,11 +204,11 @@ func ptClassifyTool(re *ptIntelRegexps, tool, command string) string {
 	}
 	if tool == "Bash" {
 		switch {
-		case reSearch(re.infra, command) != nil:
+		case pyx.ReSearch(re.infra, command) != nil:
 			return "bash_infra"
-		case reSearch(re.gitWrite, command) != nil:
+		case pyx.ReSearch(re.gitWrite, command) != nil:
 			return "bash_git"
-		case reSearch(re.install, command) != nil:
+		case pyx.ReSearch(re.install, command) != nil:
 			return "bash_install"
 		}
 		return "bash_other"
@@ -260,7 +239,7 @@ type ptIntelJob struct {
 // context_intel does nothing (no session id).
 func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 	sidV := in["session_id"]
-	if !pyTruthy(sidV) {
+	if !pyx.PyTruthy(sidV) {
 		return nil, true
 	}
 	sid, isStr := sidV.(string)
@@ -279,7 +258,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		}
 		tool = s
 	}
-	job := &ptIntelJob{sid: sid, tool: runeHead(tool, 64), fullTool: tool}
+	job := &ptIntelJob{sid: sid, tool: pyx.RuneHead(tool, 64), fullTool: tool}
 	command := ""
 	if tool == "Bash" || tool == "PowerShell" {
 		if ti, ok := in["tool_input"].(map[string]any); ok {
@@ -297,7 +276,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 			// default {} -> no command
 		}
 	}
-	if tool == "Bash" && hookTextUnsure(command) {
+	if tool == "Bash" && pyx.HookTextUnsure(command) {
 		return nil, false
 	}
 	job.bucket = ptClassifyTool(re, tool, command)
@@ -306,18 +285,18 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		resp, respIsStr = "", true // .get("tool_response", "")
 	}
 	if respIsStr {
-		if hookTextUnsure(runeHead(resp, 50_000)) || hookTextUnsure(runeHead(resp, 6000)) {
+		if pyx.HookTextUnsure(pyx.RuneHead(resp, 50_000)) || pyx.HookTextUnsure(pyx.RuneHead(resp, 6000)) {
 			return nil, false
 		}
-		if runeLen(resp) >= 10 {
-			job.hasError = reSearch(re.errLine, runeHead(resp, 20_000)) != nil
+		if pyx.RuneLen(resp) >= 10 {
+			job.hasError = pyx.ReSearch(re.errLine, pyx.RuneHead(resp, 20_000)) != nil
 		}
-		if runeLen(resp) > 500 {
+		if pyx.RuneLen(resp) > 500 {
 			job.decisions, job.redacts = ptExtractDecisions(re, resp)
 		}
 	}
 	tuidV := in["tool_use_id"]
-	if pyTruthy(tuidV) && respIsStr && runeLen(resp) >= 8192 {
+	if pyx.PyTruthy(tuidV) && respIsStr && pyx.RuneLen(resp) >= 8192 {
 		tuid, ok := tuidV.(string)
 		if !ok {
 			return nil, false
@@ -326,7 +305,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		job.considerIntel = true
 		job.summary = ptSummarize(re, tool, resp)
 		job.redacts = true // _summarize_output redacts its sample
-		job.outputChars = runeLen(resp)
+		job.outputChars = pyx.RuneLen(resp)
 	}
 	return job, true
 }
@@ -338,11 +317,11 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 // status file is written); after a failure only when that write is certain,
 // so a broken custom pattern file does not hand the whole run off.
 func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, redacts bool) {
-	if runeLen(text) < 50 {
+	if pyx.RuneLen(text) < 50 {
 		return nil, false
 	}
-	sample := runeHead(text, 5000)
-	if reSearch(re.decision, sample) == nil {
+	sample := pyx.RuneHead(text, 5000)
+	if pyx.ReSearch(re.decision, sample) == nil {
 		return nil, false
 	}
 	// path_privacy.redact_for_cut(text, _DECISION_REDACT_WINDOW, strict=True):
@@ -352,18 +331,18 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 	if !ok {
 		return nil, ptRedactStatusSure()
 	}
-	sample = runeHead(red, 5000)
-	if hookTextUnsure(sample) {
+	sample = pyx.RuneHead(red, 5000)
+	if pyx.HookTextUnsure(sample) {
 		return nil, true
 	}
 	var out []string
-	for _, s := range reSplit(re.sentence, sample) {
-		st := stripSpace(s)
-		if n := runeLen(st); n < 20 || n > 200 {
+	for _, s := range pyx.ReSplit(re.sentence, sample) {
+		st := pyx.StripSpace(s)
+		if n := pyx.RuneLen(st); n < 20 || n > 200 {
 			continue
 		}
-		if reSearch(re.decision, st) != nil {
-			out = append(out, runeHead(stripSpace(st), 150))
+		if pyx.ReSearch(re.decision, st) != nil {
+			out = append(out, pyx.RuneHead(pyx.StripSpace(st), 150))
 		}
 		if len(out) >= 3 {
 			break
@@ -383,12 +362,12 @@ func (j *ptIntelJob) run(r *ptRun) {
 	if j.hasError {
 		has = 1
 	}
-	_ = s.enqueue(jsonObj{{"kind", "activity"}, {"tool_name", j.tool}, {"bucket", j.bucket}, {"has_error", has}, {"timestamp", ptNow()}})
+	_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "activity"}, {K: "tool_name", V: j.tool}, {K: "bucket", V: j.bucket}, {K: "has_error", V: has}, {K: "timestamp", V: platform.PtNow()}})
 	if j.redacts {
 		r.redactStatus()
 	}
 	if len(j.decisions) > 0 {
-		_ = s.enqueue(jsonObj{{"kind", "decisions"}, {"decisions", j.decisions}})
+		_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "decisions"}, {K: "decisions", V: j.decisions}})
 	}
 	if !j.considerIntel {
 		return
@@ -396,7 +375,7 @@ func (j *ptIntelJob) run(r *ptRun) {
 	// _check_cooldown: any failure counts as "not cooling down".
 	allowed := true
 	if db, err := s.connect(); err == nil {
-		if row, err := db.queryRow("SELECT COUNT(*) FROM context_intel_events WHERE timestamp > ?", ptNow()-300); err == nil && row != nil {
+		if row, err := db.QueryRow("SELECT COUNT(*) FROM context_intel_events WHERE timestamp > ?", platform.PtNow()-300); err == nil && row != nil {
 			if n, ok := row[0].(int64); ok {
 				allowed = n < 3
 			}
@@ -405,8 +384,8 @@ func (j *ptIntelJob) run(r *ptRun) {
 	if !allowed {
 		return
 	}
-	_ = s.enqueue(jsonObj{{"kind", "intel"}, {"tool_name", j.fullTool}, {"tool_use_id", j.toolUseID},
-		{"summary", j.summary}, {"output_chars", j.outputChars}, {"timestamp", ptNow()}})
+	_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "intel"}, {K: "tool_name", V: j.fullTool}, {K: "tool_use_id", V: j.toolUseID},
+		{K: "summary", V: j.summary}, {K: "output_chars", V: j.outputChars}, {K: "timestamp", V: platform.PtNow()}})
 }
 
 // ptSHA256Hex is hashlib.sha256(s.encode("utf-8")).hexdigest().

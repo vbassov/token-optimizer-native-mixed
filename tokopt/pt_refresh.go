@@ -12,6 +12,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const ptMaxContentCacheBytes = 50 * 1024
@@ -23,9 +26,9 @@ func ptFlagValue(v any) (val, decided, ok bool) {
 	case bool:
 		return x, true, true
 	case json.Number:
-		return pyFloatOf(x) != 0, true, true
+		return pyx.FloatOf(x) != 0, true, true
 	case string:
-		switch strings.ToLower(stripSpace(x)) {
+		switch strings.ToLower(pyx.StripSpace(x)) {
 		case "1", "true", "yes", "on":
 			return true, true, true
 		case "0", "false", "no", "off", "":
@@ -46,12 +49,12 @@ func ptV5Flag(flag, env string, def bool) (bool, bool) {
 			return val, true
 		}
 	}
-	home, ok := claudeHome()
+	home, ok := platform.ClaudeHome()
 	if !ok {
 		return false, false
 	}
 	paths := []string{filepath.Join(home, "token-optimizer", "config.json")}
-	pd, ok := ptPluginDataDir()
+	pd, ok := platform.PtPluginDataDir()
 	if !ok {
 		return false, false
 	}
@@ -59,7 +62,7 @@ func ptV5Flag(flag, env string, def bool) (bool, bool) {
 		paths = append(paths, filepath.Join(pd, "config", "config.json"))
 	}
 	for _, p := range paths {
-		if !isFileFollow(p) {
+		if !platform.IsFileFollow(p) {
 			continue
 		}
 		st, err := os.Stat(p)
@@ -69,7 +72,7 @@ func ptV5Flag(flag, env string, def bool) (bool, bool) {
 		if st.Size() > 1_048_576 {
 			continue
 		}
-		cfg, ok := loadJSONObject(p, 1_048_576)
+		cfg, ok := platform.LoadJSONObject(p, 1_048_576)
 		if !ok {
 			return false, false
 		}
@@ -126,7 +129,7 @@ func ptTextRead(p string) (string, os.FileInfo, bool) {
 	if _, err := buf.ReadFrom(f); err != nil {
 		return "", nil, false
 	}
-	s := cmDecodeUTF8Replace(buf.Bytes())
+	s := pyx.CmDecodeUTF8Replace(buf.Bytes())
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	return strings.ReplaceAll(s, "\r", "\n"), st, true
 }
@@ -168,12 +171,12 @@ func ptRefreshPlan(filePath string) (*ptRefreshJob, bool) {
 
 // run is the refresh after get_file_entry returned a row; epoch is what
 // snapshot_reset_epoch returned (nil = "unavailable").
-func (j *ptRefreshJob) run(s *ptStore, db *sqlDB, filePath string, row map[string]any, epoch *int64) {
+func (j *ptRefreshJob) run(s *ptStore, db *platform.SqlDB, filePath string, row map[string]any, epoch *int64) {
 	purge := func() {
-		_, _ = db.exec("DELETE FROM file_reads WHERE file_path = ?", filePath)
-		_ = db.commit()
-		_, _ = db.exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
-		_ = db.commit()
+		_, _ = db.Exec("DELETE FROM file_reads WHERE file_path = ?", filePath)
+		_ = db.Commit()
+		_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
+		_ = db.Commit()
 	}
 	st, err := os.Stat(filePath)
 	if err != nil {
@@ -184,7 +187,7 @@ func (j *ptRefreshJob) run(s *ptStore, db *sqlDB, filePath string, row map[strin
 	var newFC, newHash string
 	haveNew := false
 	if j.delta {
-		cached, err := db.queryRow("SELECT * FROM cached_content WHERE file_path = ?", filePath)
+		cached, err := db.QueryRow("SELECT * FROM cached_content WHERE file_path = ?", filePath)
 		if err != nil {
 			purge()
 			return
@@ -205,78 +208,78 @@ func (j *ptRefreshJob) run(s *ptStore, db *sqlDB, filePath string, row map[strin
 						}
 					} else {
 						contentHash = nil
-						_, _ = db.exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
-						_ = db.commit()
+						_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
+						_ = db.Commit()
 					}
 				}
 			} else {
 				contentHash = nil
-				_, _ = db.exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
-				_ = db.commit()
+				_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
+				_ = db.Commit()
 			}
 		}
 	}
-	now := ptNow()
+	now := platform.PtNow()
 	if haveNew {
 		contentHash = newHash
 		if !s.overSizeCap() {
-			if _, err := db.exec(`INSERT INTO cached_content (file_path, content, content_hash, cached_at)
+			if _, err := db.Exec(`INSERT INTO cached_content (file_path, content, content_hash, cached_at)
                VALUES (?, ?, ?, ?)
                ON CONFLICT(file_path) DO UPDATE SET
                  content=excluded.content,
                  content_hash=excluded.content_hash,
                  cached_at=excluded.cached_at
-            `, filePath, newFC, newHash, ptNow()); err != nil {
+            `, filePath, newFC, newHash, platform.PtNow()); err != nil {
 				purge()
 				return
 			}
-			if err := db.commit(); err != nil {
+			if err := db.Commit(); err != nil {
 				purge()
 				return
 			}
 		}
-		verify, err := db.queryRow("SELECT content_hash FROM cached_content WHERE file_path = ?", filePath)
+		verify, err := db.QueryRow("SELECT content_hash FROM cached_content WHERE file_path = ?", filePath)
 		if err != nil {
 			purge()
 			return
 		}
 		if verify == nil || verify[0] != any(newHash) {
 			contentHash = nil
-			_, _ = db.exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
-			_ = db.commit()
+			_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
+			_ = db.Commit()
 		}
 	}
-	readCount, ok := sqlColInt(row["read_count"])
+	readCount, ok := platform.SqlColInt(row["read_count"])
 	if !ok {
 		purge()
 		return
 	}
 	// upsert_file_entry(..., expected_reset_epoch=epoch)
-	if err := db.begin("BEGIN IMMEDIATE"); err != nil {
-		_ = db.rollback()
+	if err := db.Begin("BEGIN IMMEDIATE"); err != nil {
+		_ = db.Rollback()
 		purge()
 		return
 	}
-	cur, err := db.queryRow("SELECT value FROM session_meta WHERE key = 'reset_epoch'")
+	cur, err := db.QueryRow("SELECT value FROM session_meta WHERE key = 'reset_epoch'")
 	if err != nil {
-		_ = db.rollback()
+		_ = db.Rollback()
 		purge()
 		return
 	}
 	var current int64
 	if cur != nil && cur[0] != nil {
-		n, ok := sqlColInt(cur[0])
+		n, ok := platform.SqlColInt(cur[0])
 		if !ok {
-			_ = db.rollback()
+			_ = db.Rollback()
 			return
 		}
 		current = n
 	}
 	if epoch == nil || current != *epoch {
-		_ = db.rollback()
+		_ = db.Rollback()
 		return
 	}
-	if _, err := db.exec(`INSERT INTO file_reads
+	if _, err := db.Exec(`INSERT INTO file_reads
                (file_path, mtime_ns, size_bytes, ranges_seen, tokens_est,
                 read_count, content_hash, last_access,
                 last_replacement_fingerprint, last_replacement_type,
@@ -300,12 +303,12 @@ func (j *ptRefreshJob) run(s *ptStore, db *sqlDB, filePath string, row map[strin
                  delta_debit_tokens=excluded.delta_debit_tokens
             `, filePath, st.ModTime().UnixNano(), st.Size(), "[]", ptTokensFromBytes(st.Size()), readCount,
 		contentHash, now, "", "", int64(0), "", 0.0, row["last_tool_use_id"], int64(0)); err != nil {
-		_ = db.rollback()
+		_ = db.Rollback()
 		purge()
 		return
 	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
+	if err := db.Commit(); err != nil {
+		_ = db.Rollback()
 		purge()
 	}
 }

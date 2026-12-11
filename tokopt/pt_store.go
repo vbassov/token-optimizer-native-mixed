@@ -17,6 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const ptSchemaSQL = `
@@ -190,7 +193,7 @@ type ptStore struct {
 	sid      string
 	storeDir string
 	dbPath   string
-	db       *sqlDB
+	db       *platform.SqlDB
 	guard    *os.File
 	busyMS   int
 	// the .pending file enqueue just wrote, handed to the drain that follows
@@ -219,25 +222,25 @@ func mkdirLeafMode(dir string, mode os.FileMode) error {
 			return err
 		}
 	}
-	if err := os.Mkdir(dir, mode); err != nil && !isDirFollow(dir) {
+	if err := os.Mkdir(dir, mode); err != nil && !platform.IsDirFollow(dir) {
 		return err
 	}
 	return nil
 }
 
-func (s *ptStore) connect() (*sqlDB, error) {
+func (s *ptStore) connect() (*platform.SqlDB, error) {
 	if s.db != nil {
 		return s.db, nil
 	}
 	if err := mkdirLeafMode(s.storeDir, 0o700); err != nil {
-		return nil, &sqlError{class: "OSError", msg: err.Error(), err: err}
+		return nil, &platform.SqlError{Class: "OSError", Msg: err.Error(), Err: err}
 	}
 	timeout := time.Duration(max(50, s.busyMS)) * time.Millisecond
-	guard, err := ptOpenGuard(s.dbPath, timeout)
+	guard, err := platform.PtOpenGuard(s.dbPath, timeout)
 	if err != nil {
 		return nil, err
 	}
-	db, err := sqlConnect(s.dbPath, timeout, true)
+	db, err := platform.SqlConnect(s.dbPath, timeout, true)
 	if err != nil {
 		if guard != nil {
 			guard.Close()
@@ -254,10 +257,10 @@ func (s *ptStore) connect() (*sqlDB, error) {
 
 func (s *ptStore) initConn() error {
 	db := s.db
-	if _, err := db.query("PRAGMA busy_timeout=" + strconv.Itoa(s.busyMS)); err != nil {
+	if _, err := db.Query("PRAGMA busy_timeout=" + strconv.Itoa(s.busyMS)); err != nil {
 		return err
 	}
-	if _, err := db.exec("PRAGMA synchronous=NORMAL"); err != nil {
+	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return err
 	}
 	for _, p := range []string{s.dbPath, strings.TrimSuffix(s.dbPath, ".db") + ".db-wal", strings.TrimSuffix(s.dbPath, ".db") + ".db-shm"} {
@@ -268,7 +271,7 @@ func (s *ptStore) initConn() error {
 
 func (s *ptStore) initSchema() error {
 	db := s.db
-	if err := db.script(ptSchemaSQL); err != nil {
+	if err := db.Script(ptSchemaSQL); err != nil {
 		return err
 	}
 	prior, hasPrior := s.readSchemaVersion()
@@ -283,16 +286,16 @@ func (s *ptStore) initSchema() error {
 	if err := s.ensureFTS(prior, hasPrior); err != nil {
 		return err
 	}
-	if _, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "_schema_version", "2"); err != nil {
+	if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "_schema_version", "2"); err != nil {
 		return err
 	}
-	return db.commit()
+	return db.Commit()
 }
 
 // readSchemaVersion is _read_schema_version: (version, true) or (0, false)
 // for None.
 func (s *ptStore) readSchemaVersion() (int64, bool) {
-	row, err := s.db.queryRow("SELECT value FROM session_meta WHERE key = '_schema_version'")
+	row, err := s.db.QueryRow("SELECT value FROM session_meta WHERE key = '_schema_version'")
 	if err != nil || row == nil {
 		return 0, false
 	}
@@ -300,11 +303,11 @@ func (s *ptStore) readSchemaVersion() (int64, bool) {
 	case int64:
 		return v, true
 	case string:
-		if n, ok := pyParseIntStr(v); ok {
+		if n, ok := platform.PyParseIntStr(v); ok {
 			return n, true
 		}
 	case float64:
-		if n, ok := sqlColInt(v); ok {
+		if n, ok := platform.SqlColInt(v); ok {
 			return n, true
 		}
 	}
@@ -314,7 +317,7 @@ func (s *ptStore) readSchemaVersion() (int64, bool) {
 // ensureColumns is the PRAGMA table_info + ALTER TABLE ADD COLUMN migration
 // (DDL: autocommit; errors swallowed as in Python).
 func (s *ptStore) ensureColumns(table string, cols [][2]string) {
-	rows, err := s.db.query("PRAGMA table_info(" + table + ")")
+	rows, err := s.db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return
 	}
@@ -326,7 +329,7 @@ func (s *ptStore) ensureColumns(table string, cols [][2]string) {
 	}
 	for _, c := range cols {
 		if !have[c[0]] {
-			_, _ = s.db.exec("ALTER TABLE " + table + " ADD COLUMN " + c[0] + " " + c[1])
+			_, _ = s.db.Exec("ALTER TABLE " + table + " ADD COLUMN " + c[0] + " " + c[1])
 		}
 	}
 }
@@ -345,7 +348,7 @@ func (s *ptStore) ensureFTS(prior int64, hasPrior bool) error {
 	}
 	if ptFTS5Available == nil {
 		// Python probes with CREATE VIRTUAL TABLE _fts5_probe + DROP; this
-		// build registers fts5 on every store connection (sqlConnect withFTS),
+		// build registers fts5 on every store connection (platform.SqlConnect withFTS),
 		// so the probe would always succeed and leaves no row or schema
 		// behind. A busy database fails the statements below instead, with
 		// the same outcome (the index is left for a later call).
@@ -357,25 +360,25 @@ func (s *ptStore) ensureFTS(prior int64, hasPrior bool) error {
 		if needsBackfill {
 			for _, st := range []string{"DROP TRIGGER IF EXISTS tool_outputs_ai", "DROP TRIGGER IF EXISTS tool_outputs_ad",
 				"DROP TRIGGER IF EXISTS tool_outputs_au", "DROP TABLE IF EXISTS tool_outputs_fts"} {
-				if _, err := db.exec(st); err != nil {
+				if _, err := db.Exec(st); err != nil {
 					return err
 				}
 			}
 		}
 		for _, st := range []string{ptFTSCreate, ptFTSTriggerAI, ptFTSTriggerAD, ptFTSTriggerAU} {
-			if _, err := db.exec(st); err != nil {
+			if _, err := db.Exec(st); err != nil {
 				return err
 			}
 		}
 		if needsBackfill {
-			if _, err := db.exec("INSERT INTO tool_outputs_fts(tool_outputs_fts) VALUES('rebuild')"); err != nil {
+			if _, err := db.Exec("INSERT INTO tool_outputs_fts(tool_outputs_fts) VALUES('rebuild')"); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
 	if err := run(); err != nil {
-		if !isOperational(err) {
+		if !platform.IsOperational(err) {
 			return err
 		}
 		if ptIsRealFTSAbsence(err) {
@@ -388,7 +391,7 @@ func (s *ptStore) ensureFTS(prior int64, hasPrior bool) error {
 
 func (s *ptStore) close() {
 	if s.db != nil {
-		s.db.close()
+		s.db.Close()
 		s.db = nil
 		if s.guard != nil {
 			s.guard.Close()
@@ -417,7 +420,7 @@ func (s *ptStore) getMeta(key string) (any, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	row, err := db.queryRow("SELECT value FROM session_meta WHERE key = ?", key)
+	row, err := db.QueryRow("SELECT value FROM session_meta WHERE key = ?", key)
 	if err != nil || row == nil {
 		return nil, false, err
 	}
@@ -435,12 +438,9 @@ func ptUUID4Hex() string {
 	return hex.EncodeToString(b[:])
 }
 
-// ptNow is time.time().
-func ptNow() float64 { return float64(time.Now().UnixNano()) / 1e9 }
-
 // enqueue is session_store_spool.enqueue(store, data): data is the record
 // without "id" (key order as Python builds it).
-func (s *ptStore) enqueue(data jsonObj) error {
+func (s *ptStore) enqueue(data pyx.JsonObj) error {
 	err := s.enqueueInner(data)
 	var pe *fs.PathError
 	var le *os.LinkError
@@ -450,18 +450,18 @@ func (s *ptStore) enqueue(data jsonObj) error {
 	return err
 }
 
-func (s *ptStore) enqueueInner(data jsonObj) error {
+func (s *ptStore) enqueueInner(data pyx.JsonObj) error {
 	dir := filepath.Join(s.storeDir, s.sid+".spool")
 	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return err
 	}
 	id := ptUUID4Hex()
 	pending := filepath.Join(dir, id+".pending")
-	rec := append(append(jsonObj(nil), data...), jsonKV{"id", id})
-	payload := jsonDumps(rec, false, false)
+	rec := append(append(pyx.JsonObj(nil), data...), pyx.JsonKV{K: "id", V: id})
+	payload := pyx.JsonDumps(rec, false, false)
 	// The temp keeps the <id>.<pid>.writing name the drain skips.
 	tmpName := func() string { return filepath.Join(dir, id+"."+strconv.Itoa(os.Getpid())+".writing") }
-	if err := writeFileAtomicVia(pending, tmpName, []byte(payload), 0o600, ptSyncStrict); err != nil {
+	if err := platform.WriteFileAtomicVia(pending, tmpName, []byte(payload), 0o600, platform.PtSyncStrict); err != nil {
 		return err
 	}
 	// drain reads this file back; it gets the bytes just written instead
@@ -473,9 +473,9 @@ func (s *ptStore) enqueueInner(data jsonObj) error {
 		err = s.drain(db)
 	}
 	s.justWritten, s.justWrittenPath = nil, ""
-	if err != nil && isOperational(err) {
+	if err != nil && platform.IsOperational(err) {
 		s.close()
-		if !isLockedOrBusy(err) {
+		if !platform.IsLockedOrBusy(err) {
 			return err
 		}
 		return nil
@@ -489,14 +489,14 @@ func pyArg(v any) (any, bool) {
 	case nil, string, bool:
 		return x, true
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
 				return nil, false // OverflowError in Python
 			}
 			return n, true
 		}
-		return pyFloatOf(x), true
+		return pyx.FloatOf(x), true
 	}
 	return nil, false // a list/dict cannot be bound
 }
@@ -506,12 +506,12 @@ func pyArg(v any) (any, bool) {
 var errPyTypeValue = errors.New("python ValueError/KeyError/TypeError")
 
 // drain is session_store_spool.drain(store, conn) with its defaults.
-func (s *ptStore) drain(db *sqlDB) error {
-	if db.inTransaction() {
+func (s *ptStore) drain(db *platform.SqlDB) error {
+	if db.InTransaction() {
 		return nil
 	}
 	dir := filepath.Join(s.storeDir, s.sid+".spool")
-	if !isDirFollow(dir) {
+	if !platform.IsDirFollow(dir) {
 		return nil
 	}
 	deadline := time.Now().Add(100 * time.Millisecond)
@@ -536,16 +536,16 @@ func (s *ptStore) drain(db *sqlDB) error {
 	if len(paths) == 0 {
 		return s.sweepReceipts(db, dir, nil)
 	}
-	if _, err := db.exec("CREATE TABLE IF NOT EXISTS spool_receipts (id TEXT PRIMARY KEY)"); err != nil {
-		_ = db.rollback()
-		if isOperational(err) && isLockedOrBusy(err) {
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS spool_receipts (id TEXT PRIMARY KEY)"); err != nil {
+		_ = db.Rollback()
+		if platform.IsOperational(err) && platform.IsLockedOrBusy(err) {
 			return nil
 		}
 		return err
 	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
-		if isOperational(err) && isLockedOrBusy(err) {
+	if err := db.Commit(); err != nil {
+		_ = db.Rollback()
+		if platform.IsOperational(err) && platform.IsLockedOrBusy(err) {
 			return nil
 		}
 		return err
@@ -563,23 +563,23 @@ func (s *ptStore) drain(db *sqlDB) error {
 			}
 			continue
 		}
-		if isOperational(err) {
-			_ = db.rollback()
-			if isLockedOrBusy(err) {
+		if platform.IsOperational(err) {
+			_ = db.Rollback()
+			if platform.IsLockedOrBusy(err) {
 				break
 			}
 			outErr = err
 			break
 		}
 		if errors.Is(err, errPyTypeValue) || isOSError(err) {
-			_ = db.rollback()
+			_ = db.Rollback()
 			continue
 		}
 		outErr = err
 		break
 	}
-	if db.inTransaction() {
-		_ = db.rollback()
+	if db.InTransaction() {
+		_ = db.Rollback()
 	}
 	if serr := s.sweepReceipts(db, dir, unlinked); outErr == nil {
 		outErr = serr
@@ -590,16 +590,16 @@ func (s *ptStore) drain(db *sqlDB) error {
 func isOSError(err error) bool {
 	var pe *fs.PathError
 	var le *os.LinkError
-	var pd *sqlError
+	var pd *platform.SqlError
 	if errors.As(err, &pd) {
-		return pd.class == "OSError"
+		return pd.Class == "OSError"
 	}
 	return errors.As(err, &pe) || errors.As(err, &le)
 }
 
 // applyEvent handles one pending file: ("", nil) when skipped without
 // unlinking, (id, nil) when applied and unlinked.
-func (s *ptStore) applyEvent(db *sqlDB, path string) (string, error) {
+func (s *ptStore) applyEvent(db *platform.SqlDB, path string) (string, error) {
 	var raw []byte
 	if s.justWritten != nil && path == s.justWrittenPath {
 		raw = s.justWritten
@@ -636,14 +636,14 @@ func (s *ptStore) applyEvent(db *sqlDB, path string) (string, error) {
 			return "", nil
 		}
 	}
-	if err := db.begin("BEGIN IMMEDIATE"); err != nil {
+	if err := db.Begin("BEGIN IMMEDIATE"); err != nil {
 		return "", err
 	}
-	if !isFileFollow(path) {
-		_ = db.rollback()
+	if !platform.IsFileFollow(path) {
+		_ = db.Rollback()
 		return "", nil
 	}
-	n, err := db.exec("INSERT OR IGNORE INTO spool_receipts (id) VALUES (?)", id)
+	n, err := db.Exec("INSERT OR IGNORE INTO spool_receipts (id) VALUES (?)", id)
 	if err != nil {
 		return "", err
 	}
@@ -652,7 +652,7 @@ func (s *ptStore) applyEvent(db *sqlDB, path string) (string, error) {
 			return "", err
 		}
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		return "", err
 	}
 	if err := os.Remove(path); err != nil {
@@ -665,7 +665,7 @@ func (s *ptStore) applyEvent(db *sqlDB, path string) (string, error) {
 }
 
 func ptDecodeEvent(raw []byte) (map[string]any, bool) {
-	m, ok := ptParsePayload(raw)
+	m, ok := platform.PtParsePayload(raw)
 	if !ok || len(raw) == 0 {
 		return nil, false
 	}
@@ -681,21 +681,21 @@ func evArgs(data map[string]any, keys ...string) ([]any, error) {
 		}
 		a, ok := pyArg(v)
 		if !ok {
-			return nil, &sqlError{class: "ProgrammingError", msg: "unsupported type"}
+			return nil, &platform.SqlError{Class: "ProgrammingError", Msg: "unsupported type"}
 		}
 		out = append(out, a)
 	}
 	return out, nil
 }
 
-func (s *ptStore) applyKind(db *sqlDB, kind string, data map[string]any) error {
+func (s *ptStore) applyKind(db *platform.SqlDB, kind string, data map[string]any) error {
 	switch kind {
 	case "intel":
 		a, err := evArgs(data, "tool_name", "tool_use_id", "summary", "output_chars", "timestamp", "tool_use_id", "tool_use_id")
 		if err != nil {
 			return err
 		}
-		_, err = db.exec("INSERT INTO context_intel_events (tool_name, tool_use_id, summary, output_chars, timestamp) "+
+		_, err = db.Exec("INSERT INTO context_intel_events (tool_name, tool_use_id, summary, output_chars, timestamp) "+
 			"SELECT ?, ?, ?, ?, ? WHERE ? = '' OR NOT EXISTS "+
 			"(SELECT 1 FROM context_intel_events WHERE tool_use_id = ?)", a...)
 		return err
@@ -705,20 +705,20 @@ func (s *ptStore) applyKind(db *sqlDB, kind string, data map[string]any) error {
 			return errPyTypeValue
 		}
 		if !ok {
-			return &sqlError{class: "ProgrammingError", msg: "values"}
+			return &platform.SqlError{Class: "ProgrammingError", Msg: "values"}
 		}
 		args := make([]any, 0, len(vals))
 		for _, v := range vals {
 			a, ok := pyArg(v)
 			if !ok {
-				return &sqlError{class: "ProgrammingError", msg: "unsupported type"}
+				return &platform.SqlError{Class: "ProgrammingError", Msg: "unsupported type"}
 			}
 			args = append(args, a)
 		}
 		if len(args) != 15 {
-			return &sqlError{class: "ProgrammingError", msg: "Incorrect number of bindings supplied"}
+			return &platform.SqlError{Class: "ProgrammingError", Msg: "Incorrect number of bindings supplied"}
 		}
-		_, err := db.exec("INSERT OR IGNORE INTO tool_outputs (tool_use_id, tool_name, tool_type, command_or_path, "+
+		_, err := db.Exec("INSERT OR IGNORE INTO tool_outputs (tool_use_id, tool_name, tool_type, command_or_path, "+
 			"output_hash, output_chars, output_tokens_est, compressed_preview, timestamp, source_file_path, "+
 			"language, archived_from, output_text, truncated, index_truncated) "+
 			"VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", args...)
@@ -728,19 +728,19 @@ func (s *ptStore) applyKind(db *sqlDB, kind string, data map[string]any) error {
 		if err != nil {
 			return err
 		}
-		if _, err := db.exec("INSERT INTO activity_log (tool_name, tool_bucket, has_error, timestamp) VALUES (?, ?, ?, ?)", a...); err != nil {
+		if _, err := db.Exec("INSERT INTO activity_log (tool_name, tool_bucket, has_error, timestamp) VALUES (?, ?, ?, ?)", a...); err != nil {
 			return err
 		}
-		rows, err := db.query("SELECT tool_bucket, has_error FROM activity_log ORDER BY timestamp DESC, id DESC LIMIT ?", int64(10))
+		rows, err := db.Query("SELECT tool_bucket, has_error FROM activity_log ORDER BY timestamp DESC, id DESC LIMIT ?", int64(10))
 		if err != nil {
 			return err
 		}
-		cnt, err := db.queryRow("SELECT COUNT(*) FROM activity_log")
+		cnt, err := db.QueryRow("SELECT COUNT(*) FROM activity_log")
 		if err != nil {
 			return err
 		}
 		if c, _ := cnt[0].(int64); c > 30 {
-			if _, err := db.exec("DELETE FROM activity_log WHERE id NOT IN (SELECT id FROM activity_log ORDER BY timestamp DESC, id DESC LIMIT ?)", int64(20)); err != nil {
+			if _, err := db.Exec("DELETE FROM activity_log WHERE id NOT IN (SELECT id FROM activity_log ORDER BY timestamp DESC, id DESC LIMIT ?)", int64(20)); err != nil {
 				return err
 			}
 		}
@@ -753,16 +753,16 @@ func (s *ptStore) applyKind(db *sqlDB, kind string, data map[string]any) error {
 				anyErr = true
 			}
 		}
-		_, err = db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES ('current_mode', ?)", detectMode(buckets, anyErr))
+		_, err = db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES ('current_mode', ?)", detectMode(buckets, anyErr))
 		return err
 	case "hint_serves":
-		row, err := db.queryRow("SELECT value FROM session_meta WHERE key='reset_epoch'")
+		row, err := db.QueryRow("SELECT value FROM session_meta WHERE key='reset_epoch'")
 		if err != nil {
 			return err
 		}
 		var current int64
 		if row != nil {
-			n, ok := sqlColInt(row[0])
+			n, ok := platform.SqlColInt(row[0])
 			if !ok {
 				return errPyTypeValue
 			}
@@ -776,12 +776,12 @@ func (s *ptStore) applyKind(db *sqlDB, kind string, data map[string]any) error {
 		if !isNum {
 			return nil // int == non-number: False
 		}
-		if pyNumberIsInt(wn) {
+		if pyx.NumberIsInt(wn) {
 			n, err := strconv.ParseInt(string(wn), 10, 64)
 			if err != nil || n != current {
 				return nil
 			}
-		} else if pyFloatOf(wn) != float64(current) {
+		} else if pyx.FloatOf(wn) != float64(current) {
 			return nil
 		}
 		paths, ok := data["paths"].([]any)
@@ -794,14 +794,14 @@ func (s *ptStore) applyKind(db *sqlDB, kind string, data map[string]any) error {
 		}
 		tsArg, ok := pyArg(ts)
 		if !ok {
-			return &sqlError{class: "ProgrammingError", msg: "unsupported type"}
+			return &platform.SqlError{Class: "ProgrammingError", Msg: "unsupported type"}
 		}
 		for _, p := range paths {
 			pa, ok := pyArg(p)
 			if !ok {
-				return &sqlError{class: "ProgrammingError", msg: "unsupported type"}
+				return &platform.SqlError{Class: "ProgrammingError", Msg: "unsupported type"}
 			}
-			if _, err := db.exec("INSERT INTO hint_serves (file_path, served_at, credited) VALUES (?, ?, 0) "+
+			if _, err := db.Exec("INSERT INTO hint_serves (file_path, served_at, credited) VALUES (?, ?, 0) "+
 				"ON CONFLICT(file_path) DO NOTHING", pa, tsArg); err != nil {
 				return err
 			}
@@ -812,10 +812,10 @@ func (s *ptStore) applyKind(db *sqlDB, kind string, data map[string]any) error {
 		if !ok {
 			return errPyTypeValue
 		}
-		_, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, '1')", "checkpoint_edit:"+fp)
+		_, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, '1')", "checkpoint_edit:"+fp)
 		return err
 	case "decisions":
-		row, err := db.queryRow("SELECT value FROM session_meta WHERE key='session_decisions'")
+		row, err := db.QueryRow("SELECT value FROM session_meta WHERE key='session_decisions'")
 		if err != nil {
 			return err
 		}
@@ -861,7 +861,7 @@ func (s *ptStore) applyKind(db *sqlDB, kind string, data map[string]any) error {
 				existing = append(existing, ds)
 			}
 		}
-		_, err = db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES ('session_decisions', ?)", jsonDumps(existing, false, false))
+		_, err = db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES ('session_decisions', ?)", pyx.JsonDumps(existing, false, false))
 		return err
 	}
 	return errPyTypeValue // ValueError("unknown spool record")
@@ -884,15 +884,15 @@ func ptColTruthy(v any) bool {
 }
 
 // sweepReceipts is _sweep_stranded_receipts.
-func (s *ptStore) sweepReceipts(db *sqlDB, dir string, already []string) error {
+func (s *ptStore) sweepReceipts(db *platform.SqlDB, dir string, already []string) error {
 	toDelete := append([]string(nil), already...)
 	seen := map[string]bool{}
 	for _, id := range toDelete {
 		seen[id] = true
 	}
-	rows, err := db.query("SELECT id FROM spool_receipts")
+	rows, err := db.Query("SELECT id FROM spool_receipts")
 	if err != nil {
-		if !isOperational(err) {
+		if !platform.IsOperational(err) {
 			return err
 		}
 		rows = nil
@@ -913,17 +913,17 @@ func (s *ptStore) sweepReceipts(db *sqlDB, dir string, already []string) error {
 		return nil
 	}
 	for _, id := range toDelete {
-		if _, err := db.exec("DELETE FROM spool_receipts WHERE id = ?", id); err != nil {
-			if isOperational(err) {
-				_ = db.rollback()
+		if _, err := db.Exec("DELETE FROM spool_receipts WHERE id = ?", id); err != nil {
+			if platform.IsOperational(err) {
+				_ = db.Rollback()
 				return nil
 			}
 			return err
 		}
 	}
-	if err := db.commit(); err != nil {
-		if isOperational(err) {
-			_ = db.rollback()
+	if err := db.Commit(); err != nil {
+		if platform.IsOperational(err) {
+			_ = db.Rollback()
 			return nil
 		}
 		return err

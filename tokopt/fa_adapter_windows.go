@@ -30,6 +30,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // faRun is AgentRun with the fields the auditor stores or reads.
@@ -39,7 +42,7 @@ type faRun struct {
 	tsUS                                  int64  // timestamp: wall time in microseconds (naive DB dates)
 	duration                              float64
 	tokens                                faTokens
-	cost                                  pyNum
+	cost                                  pyx.Num
 	model                                 string
 	ctxWin                                int64
 	runType, outcome                      string
@@ -64,7 +67,7 @@ func faIterDir(dir string) ([]string, error) {
 	for _, d := range ents {
 		n := d.Name()
 		if strings.ContainsRune(n, utf8.RuneError) {
-			ptQFail("file name that is not valid UTF-16")
+			pyx.PtQFail("file name that is not valid UTF-16")
 		}
 		names = append(names, n)
 	}
@@ -75,7 +78,7 @@ func faIterDir(dir string) ([]string, error) {
 func faMustIterDir(dir string) []string {
 	names, err := faIterDir(dir)
 	if err != nil {
-		ptQFail("iterdir() raised: " + dir)
+		pyx.PtQFail("iterdir() raised: " + dir)
 	}
 	return names
 }
@@ -118,7 +121,7 @@ func (e *faEnv) detectClaude() (bool, float64, string) {
 	count := 0
 	for _, n := range faMustIterDir(projects) {
 		pd := filepath.Join(projects, n)
-		if isDirFollow(pd) {
+		if platform.IsDirFollow(pd) {
 			count += len(faGlobSuffix(pd, ".jsonl"))
 		}
 		if count > 5 {
@@ -150,7 +153,7 @@ func (e *faEnv) findJSONL(days int64) []faFile {
 	var out []faFile
 	for _, n := range faMustIterDir(base) {
 		pd := filepath.Join(base, n)
-		if !isDirFollow(pd) {
+		if !platform.IsDirFollow(pd) {
 			continue
 		}
 		for _, jf := range faGlobSuffix(pd, ".jsonl") {
@@ -170,7 +173,7 @@ func (e *faEnv) findJSONL(days int64) []faFile {
 // faSubagentFiles is shared.find_subagent_jsonl_files(path).
 func faSubagentFiles(path string) []string {
 	dir := filepath.Join(filepath.Dir(path), faStemOf(path), "subagents")
-	if !isDirFollow(dir) {
+	if !platform.IsDirFollow(dir) {
 		return nil
 	}
 	var out []string
@@ -188,16 +191,16 @@ func faSubagentFiles(path string) []string {
 
 // faCollectedDB is the connection _is_run_collected asks (read-only here);
 // nil db: no fleet.db or no fleet_runs table yet, so nothing is collected.
-type faCollectedDB struct{ db *sqlDB }
+type faCollectedDB struct{ db *platform.SqlDB }
 
 func (c faCollectedDB) has(system, source, sid string) bool {
 	if c.db == nil {
 		return false
 	}
-	row, err := c.db.queryRow("SELECT 1 FROM fleet_runs WHERE system = ? AND source_path = ? AND session_id = ?",
+	row, err := c.db.QueryRow("SELECT 1 FROM fleet_runs WHERE system = ? AND source_path = ? AND session_id = ?",
 		system, source, sid)
 	if err != nil {
-		ptQFail("fleet_runs lookup failed")
+		pyx.PtQFail("fleet_runs lookup failed")
 	}
 	return row != nil
 }
@@ -207,7 +210,7 @@ func (e *faEnv) scanClaude(since time.Time, col faCollectedDB) []*faRun {
 	// days = max(1, int((now - since).total_seconds() / 86400) + 1): now is
 	// a moment later than since, so a window of N >= 0 days reads N + 1.
 	secs := time.Since(since).Seconds()
-	days := max(1, pyTruncInt(float64(secs/86400))+1)
+	days := max(1, pyx.TruncInt(float64(secs/86400))+1)
 	var runs []*faRun
 	for _, f := range e.findJSONL(days) {
 		sid := faStemOf(f.path)
@@ -234,45 +237,45 @@ func (e *faEnv) scanClaude(since time.Time, col faCollectedDB) []*faRun {
 
 // faUsage is one request's usage dict of _parse_session.
 type faUsage struct {
-	in, out, cr, cw, cw1h, cw5m pyNum
+	in, out, cr, cw, cw1h, cw5m pyx.Num
 	model                       string // "" for a falsy model
 }
 
 // faTokVal is `v or 0` for a usage count, as later int()/max() see it.
-func faTokVal(v any) pyNum {
-	if !ptQTruthy(v) {
-		return pyI(0)
+func faTokVal(v any) pyx.Num {
+	if !pyx.PtQTruthy(v) {
+		return pyx.I(0)
 	}
 	switch x := v.(type) {
 	case bool:
-		return pyI(1)
+		return pyx.I(1)
 	case json.Number, float64:
-		n, _ := ptQNumOf(x)
+		n, _ := pyx.PtQNumOf(x)
 		// NaN and infinities stay: max() may drop them; int() raises on them.
-		if n.isF && !math.IsNaN(n.f) && !math.IsInf(n.f, 0) && (n.f > pyExactInt || n.f < -pyExactInt) {
-			ptQFail("usage count beyond 2**53")
+		if n.IsF && !math.IsNaN(n.F) && !math.IsInf(n.F, 0) && (n.F > pyx.ExactInt || n.F < -pyx.ExactInt) {
+			pyx.PtQFail("usage count beyond 2**53")
 		}
-		if !n.isF && (n.i > pyExactInt || n.i < -pyExactInt) {
-			ptQFail("usage count beyond 2**53")
+		if !n.IsF && (n.I > pyx.ExactInt || n.I < -pyx.ExactInt) {
+			pyx.PtQFail("usage count beyond 2**53")
 		}
 		return n
 	}
-	ptQFail("usage count that is not a number")
-	return pyNum{}
+	pyx.PtQFail("usage count that is not a number")
+	return pyx.Num{}
 }
 
 // faPyInt is int(n): a NaN or infinite count raises (scan exits 1).
-func faPyInt(n pyNum) int64 {
-	if n.isF {
+func faPyInt(n pyx.Num) int64 {
+	if n.IsF {
 		switch {
-		case math.IsNaN(n.f):
+		case math.IsNaN(n.F):
 			mcFail("cannot convert float NaN to integer (ValueError in _parse_session)")
-		case math.IsInf(n.f, 0):
+		case math.IsInf(n.F, 0):
 			mcFail("cannot convert float infinity to integer (OverflowError in _parse_session)")
 		}
-		return pyTruncInt(n.f)
+		return pyx.TruncInt(n.F)
 	}
-	return n.i
+	return n.I
 }
 
 // parseSession is ClaudeCodeAdapter._parse_session(path, project_dir_name,
@@ -318,24 +321,24 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 	// iter_jsonl: text mode with errors="replace", one json.loads per line; a
 	// JSONDecodeError skips the line, an OSError ends the file quietly, any
 	// other exception ends the scan (exit 1).
-	sm := &surMasker{}
+	sm := &pyx.SurMasker{}
 	toolKinds := map[string]bool{} // sorted(tools_used_set) compares str, numbers and None
 	_ = mtEachLine(path, func(_ int, text string, _ bool) {
 		v, ok := mtLoads(sm, text)
 		if !ok {
 			return
 		}
-		rec, ok := v.(jsonObj)
+		rec, ok := v.(pyx.JsonObj)
 		if !ok {
 			mcFail(mtNoGet(v) + " (session-log line in _parse_session)")
 		}
-		if tv := ptQGet(rec, "timestamp", nil); ptQTruthy(tv) {
+		if tv := pyx.PtQGet(rec, "timestamp", nil); pyx.PtQTruthy(tv) {
 			s, isStr := tv.(string)
 			if !isStr {
 				mcFail("'" + mtTypeName(tv) + "' object has no attribute 'replace' (parse_timestamp)")
 			}
 			// A lone surrogate makes fromisoformat raise ValueError: None.
-			if !sm.leaked(s) {
+			if !sm.Leaked(s) {
 				if ts, ok := colTailISO(strings.ReplaceAll(s, "Z", "+00:00")); ok {
 					if !hasTS {
 						first = ts
@@ -344,32 +347,32 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 				}
 			}
 		}
-		recType, _ := ptQGet(rec, "type", nil).(string)
+		recType, _ := pyx.PtQGet(rec, "type", nil).(string)
 		if recType == "user" || recType == "assistant" {
 			msgCount++
 		}
 		if recType != "assistant" {
 			return
 		}
-		msg := jsonObj{}
-		if mv, present := jsonObjGet(rec, "message"); present {
-			m, ok := mv.(jsonObj)
+		msg := pyx.JsonObj{}
+		if mv, present := pyx.JsonObjGet(rec, "message"); present {
+			m, ok := mv.(pyx.JsonObj)
 			if !ok {
 				mcFail(mtNoGet(mv) + " (assistant message in _parse_session)")
 			}
 			msg = m
 		}
-		if content, ok := ptQGet(msg, "content", []any{}).([]any); ok {
+		if content, ok := pyx.PtQGet(msg, "content", []any{}).([]any); ok {
 			for _, b := range content {
-				block, ok := b.(jsonObj)
+				block, ok := b.(pyx.JsonObj)
 				if !ok {
 					continue
 				}
-				if t, _ := ptQGet(block, "type", nil).(string); t != "tool_use" {
+				if t, _ := pyx.PtQGet(block, "type", nil).(string); t != "tool_use" {
 					continue
 				}
 				// tools_used is never stored: only set.add and sorted() can raise.
-				switch name := ptQGet(block, "name", "").(type) {
+				switch name := pyx.PtQGet(block, "name", "").(type) {
 				case string:
 					toolKinds["str"] = true
 				case nil:
@@ -381,54 +384,54 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 				}
 			}
 		}
-		uv, present := jsonObjGet(msg, "usage")
-		if !present || !ptQTruthy(uv) {
+		uv, present := pyx.JsonObjGet(msg, "usage")
+		if !present || !pyx.PtQTruthy(uv) {
 			return
 		}
-		u, ok := uv.(jsonObj)
+		u, ok := uv.(pyx.JsonObj)
 		if !ok {
 			mcFail(mtNoGet(uv) + " (message usage in _parse_session)")
 		}
-		cc, ok := ptQGet(u, "cache_creation", nil).(jsonObj)
+		cc, ok := pyx.PtQGet(u, "cache_creation", nil).(pyx.JsonObj)
 		if !ok {
-			cc = jsonObj{}
+			cc = pyx.JsonObj{}
 		}
 		pick := func(k string) any {
-			if v := ptQGet(cc, k, nil); ptQTruthy(v) {
+			if v := pyx.PtQGet(cc, k, nil); pyx.PtQTruthy(v) {
 				return v
 			}
-			return ptQGet(u, k, nil)
+			return pyx.PtQGet(u, k, nil)
 		}
 		c := &faUsage{
-			in:   faTokVal(ptQGet(u, "input_tokens", nil)),
-			out:  faTokVal(ptQGet(u, "output_tokens", nil)),
-			cr:   faTokVal(ptQGet(u, "cache_read_input_tokens", nil)),
+			in:   faTokVal(pyx.PtQGet(u, "input_tokens", nil)),
+			out:  faTokVal(pyx.PtQGet(u, "output_tokens", nil)),
+			cr:   faTokVal(pyx.PtQGet(u, "cache_read_input_tokens", nil)),
 			cw1h: faTokVal(pick("ephemeral_1h_input_tokens")),
 			cw5m: faTokVal(pick("ephemeral_5m_input_tokens")),
 		}
-		if raw := ptQGet(u, "cache_creation_input_tokens", nil); ptQTruthy(raw) {
+		if raw := pyx.PtQGet(u, "cache_creation_input_tokens", nil); pyx.PtQTruthy(raw) {
 			c.cw = faTokVal(raw)
 		} else {
-			c.cw = pyAddN(c.cw1h, c.cw5m)
+			c.cw = pyx.AddN(c.cw1h, c.cw5m)
 		}
 		c.model = "unknown"
-		if mv, present := jsonObjGet(msg, "model"); present {
+		if mv, present := pyx.JsonObjGet(msg, "model"); present {
 			// str(model) once truthy; a lone surrogate would reach fleet.db.
 			c.model = ""
-			if ptQTruthy(mv) {
-				if sm.leakedValue(mv) {
-					ptQFail("model with a lone surrogate (sqlite3 cannot encode it)")
+			if pyx.PtQTruthy(mv) {
+				if sm.LeakedValue(mv) {
+					pyx.PtQFail("model with a lone surrogate (sqlite3 cannot encode it)")
 				}
 				c.model = mtPyStr(mv, sm)
 			}
 		}
-		req := ptQGet(rec, "requestId", nil)
-		if !ptQTruthy(req) {
-			req = ptQGet(msg, "id", nil)
+		req := pyx.PtQGet(rec, "requestId", nil)
+		if !pyx.PtQTruthy(req) {
+			req = pyx.PtQGet(msg, "id", nil)
 		}
 		// str(req_id) is only compared, so a stand-in is harmless there.
 		key := ""
-		if ptQTruthy(req) {
+		if pyx.PtQTruthy(req) {
 			key = mtPyStr(req, sm)
 		}
 		if key == "" {
@@ -443,12 +446,12 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 			curKey, cur = key, c
 			return
 		}
-		cur.in = pyMaxN(cur.in, c.in)
-		cur.out = pyMaxN(cur.out, c.out)
-		cur.cr = pyMaxN(cur.cr, c.cr)
-		cur.cw = pyMaxN(cur.cw, c.cw)
-		cur.cw1h = pyMaxN(cur.cw1h, c.cw1h)
-		cur.cw5m = pyMaxN(cur.cw5m, c.cw5m)
+		cur.in = pyx.MaxN(cur.in, c.in)
+		cur.out = pyx.MaxN(cur.out, c.out)
+		cur.cr = pyx.MaxN(cur.cr, c.cr)
+		cur.cw = pyx.MaxN(cur.cw, c.cw)
+		cur.cw1h = pyx.MaxN(cur.cw1h, c.cw1h)
+		cur.cw5m = pyx.MaxN(cur.cw5m, c.cw5m)
 		if c.model != "" && c.model != "unknown" {
 			cur.model = c.model
 		}
@@ -518,7 +521,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		date:       date,
 		duration:   duration,
 		tokens:     tokens,
-		cost:       pyFl(cost),
+		cost:       pyx.Fl(cost),
 		model:      model,
 		ctxWin:     ctx,
 		runType:    runType,
@@ -576,7 +579,7 @@ type faConfig struct {
 	claudeMD int64
 	memoryMD int64
 	mcp      []string
-	hooks    any // settings["hooks"]; jsonObj{} when absent
+	hooks    any // settings["hooks"]; pyx.JsonObj{} when absent
 }
 
 // faFileTokens is estimate_tokens_from_file(path).
@@ -614,12 +617,12 @@ func faSkillTokens(path string) int64 {
 
 // parseConfig is ClaudeCodeAdapter.parse_config().
 func (e *faEnv) parseConfig() *faConfig {
-	c := &faConfig{hooks: jsonObj{}}
+	c := &faConfig{hooks: pyx.JsonObj{}}
 	skills := filepath.Join(e.claudeDir, "skills")
 	if ssStructExists(skills) {
 		for _, n := range faMustIterDir(skills) {
 			sd := filepath.Join(skills, n)
-			if !isDirFollow(sd) {
+			if !platform.IsDirFollow(sd) {
 				continue
 			}
 			md := filepath.Join(sd, "SKILL.md")
@@ -642,26 +645,26 @@ func (e *faEnv) parseConfig() *faConfig {
 	}
 	settings := filepath.Join(e.claudeDir, "settings.json")
 	if ssStructExists(settings) {
-		f := ptQReadJSON(settings, false)
-		switch f.state {
+		f := platform.PtQReadJSON(settings, false)
+		switch f.State {
 		// The raises below are not caught: audit exits 1 (fleet.db set up).
-		case jsonFileBadUTF8:
+		case platform.JsonFileBadUTF8:
 			mcFail("'utf-8' codec can't decode " + settings + " (UnicodeDecodeError in parse_config)")
-		case jsonFileOK:
-			s, ok := f.v.(jsonObj)
+		case platform.JsonFileOK:
+			s, ok := f.V.(pyx.JsonObj)
 			if !ok {
-				mcFail(mtNoGet(f.v) + " (settings.json in parse_config)")
+				mcFail(mtNoGet(f.V) + " (settings.json in parse_config)")
 			}
-			if mv, present := jsonObjGet(s, "mcpServers"); present {
-				m, ok := mv.(jsonObj)
+			if mv, present := pyx.JsonObjGet(s, "mcpServers"); present {
+				m, ok := mv.(pyx.JsonObj)
 				if !ok {
 					mcFail("'" + mtTypeName(mv) + "' object has no attribute 'keys' (mcpServers in parse_config)")
 				}
 				for _, kv := range m {
-					c.mcp = append(c.mcp, kv.k)
+					c.mcp = append(c.mcp, kv.K)
 				}
 			}
-			if hv, present := jsonObjGet(s, "hooks"); present {
+			if hv, present := pyx.JsonObjGet(s, "hooks"); present {
 				c.hooks = hv
 			}
 		}
@@ -680,27 +683,27 @@ func (e *faEnv) parseConfig() *faConfig {
 func (e *faEnv) withMeasureCLI(text string) string {
 	if e.hint == nil {
 		var h string
-		fleetRaw := filepath.Join(ptPluginRoot, "skills", "fleet-auditor", "scripts", "fleet.py")
+		fleetRaw := filepath.Join(platform.PtPluginRoot, "skills", "fleet-auditor", "scripts", "fleet.py")
 		switch {
-		case ptPluginRoot == "":
+		case platform.PtPluginRoot == "":
 			h = ptShellPath(rpBinPath(""))
 		default:
 			var skills string
-			if fleetPy, ok := resolveExisting(fleetRaw); ok {
+			if fleetPy, ok := platform.ResolveExisting(fleetRaw); ok {
 				skills = filepath.Dir(filepath.Dir(filepath.Dir(fleetPy)))
-			} else if s, ok := resolveExisting(filepath.Join(ptPluginRoot, "skills")); ok && rpGone(fleetRaw) {
+			} else if s, ok := platform.ResolveExisting(filepath.Join(platform.PtPluginRoot, "skills")); ok && rpGone(fleetRaw) {
 				skills = s
-			} else if rpGone(fleetRaw) && rpGone(filepath.Join(ptPluginRoot, "skills")) {
-				h = ptShellPath(rpBinPath(ptPluginRoot))
+			} else if rpGone(fleetRaw) && rpGone(filepath.Join(platform.PtPluginRoot, "skills")) {
+				h = ptShellPath(rpBinPath(platform.PtPluginRoot))
 				break
 			} else {
-				ptQFail("fleet.py location unresolved")
+				pyx.PtQFail("fleet.py location unresolved")
 			}
 			script := filepath.Join(skills, "token-optimizer", "scripts", "measure.py")
-			if isFileFollow(script) {
+			if platform.IsFileFollow(script) {
 				h = "python " + ptShellPath(script)
 			} else if rpGone(script) {
-				h = ptShellPath(rpBinPath(ptPluginRoot))
+				h = ptShellPath(rpBinPath(platform.PtPluginRoot))
 			}
 		}
 		e.hint = &h

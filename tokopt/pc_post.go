@@ -32,6 +32,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -43,7 +46,7 @@ const (
 
 // pcFollow is the decided nudge follow-through.
 type pcFollow struct {
-	result    jsonObj          // the result with the fire state consumed (what the cache gets)
+	result    pyx.JsonObj      // the result with the fire state consumed (what the cache gets)
 	candidate bool             // fill_delta > 5 and within the window (the credit still checks already_credited)
 	event     *ptQPlannedEvent // the credit, planned (candidate only)
 
@@ -51,7 +54,7 @@ type pcFollow struct {
 }
 
 type pcPost struct {
-	e         *ptQEnv
+	e         *platform.Env
 	pulse     *ptQPulse
 	plan      *ptQCachePlan
 	post      bool // post_compact
@@ -59,8 +62,8 @@ type pcPost struct {
 	msgs      ptQTickMessages
 	follow    *pcFollow
 
-	finalResult jsonObj // what the checkpoints see as `result`
-	finalWrite  jsonObj // the cache file's content when they run
+	finalResult pyx.JsonObj // what the checkpoints see as `result`
+	finalWrite  pyx.JsonObj // the cache file's content when they run
 }
 
 // pcPostNativeTo answers a PostCompact payload (true) or hands it off (false,
@@ -77,37 +80,37 @@ func pcPostNativeTo(in map[string]any, now time.Time, stdout, stderr io.Writer) 
 	return true
 }
 
-// pcPlanPost decides; nil means "hand off" (ptQFail panics are recovered by
+// pcPlanPost decides; nil means "hand off" (pyx.PtQFail panics are recovered by
 // pcNativeTo).
 func pcPlanPost(in map[string]any, now time.Time) *pcPost {
-	if !ptLocalHost() {
-		ptHandOff("not_local") // Cowork, cloud: another cache dir
+	if !platform.PtLocalHost() {
+		platform.PtHandOff("not_local") // Cowork, cloud: another cache dir
 		return nil
 	}
 	e, ok := ptQualityEnvLive(now)
 	if !ok {
-		ptHandOff("env")
+		platform.PtHandOff("env")
 		return nil
 	}
-	ev, exact := pyStrOrEmpty(in, "hook_event_name")
+	ev, exact := pyx.StrOrEmpty(in, "hook_event_name")
 	if !exact {
-		ptHandOff("event")
+		platform.PtHandOff("event")
 		return nil
 	}
-	if stripSpace(ev) == "SessionStart" {
-		ptHandOff("session_start") // _run_hook_emitting_json
+	if pyx.StripSpace(ev) == "SessionStart" {
+		platform.PtHandOff("session_start") // _run_hook_emitting_json
 		return nil
 	}
 	t := &pcPost{e: e}
 	if s, isStr := in["hook_event_name"].(string); isStr && s == "PostCompact" {
 		t.post = true
 	}
-	t.pulse = planDaemonPulse(e, ptPluginRoot)
-	upsSelfHealNoop(e, ptPluginRoot)
+	t.pulse = planDaemonPulse(e, platform.PtPluginRoot)
+	upsSelfHealNoop(e, platform.PtPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
-	if !isStr && pyTruthy(in["transcript_path"]) {
-		ptQFail("transcript_path of an unusual type")
+	if !isStr && pyx.PyTruthy(in["transcript_path"]) {
+		pyx.PtQFail("transcript_path of an unusual type")
 	}
 	if sj == "" {
 		sid, _ := pcCaptureText(in, "session_id")
@@ -119,7 +122,7 @@ func pcPlanPost(in map[string]any, now time.Time) *pcPost {
 	cachePath := cachePathFor(e, sj)
 	if _, err := os.Stat(cachePath); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			ptQFail("quality cache stat error")
+			pyx.PtQFail("quality cache stat error")
 		}
 		t.bootstrap = true
 	}
@@ -141,52 +144,52 @@ func (t *pcPost) planFollow() {
 	}
 	t.finalResult, t.finalWrite = result, written
 
-	curN := ptQMustNum(ptQGet(result, "fill_pct", int64(0)))
-	if !pyGT(curN, pyI(0)) {
+	curN := pyx.PtQMustNum(pyx.PtQGet(result, "fill_pct", int64(0)))
+	if !pyx.GT(curN, pyx.I(0)) {
 		return
 	}
 	// The try body: a corrupt cache value raises there and Python carries on
 	// without consuming anything; this port hands such a value off instead.
-	nf := ptQGet(result, "_nudge_fill_pct_at_fire", nil)
-	if !ptQTruthy(nf) {
-		nf = ptQGet(p.prev, "_nudge_fill_pct_at_fire", int64(0))
+	nf := pyx.PtQGet(result, "_nudge_fill_pct_at_fire", nil)
+	if !pyx.PtQTruthy(nf) {
+		nf = pyx.PtQGet(p.prev, "_nudge_fill_pct_at_fire", int64(0))
 	}
 	if _, isBool := nf.(bool); isBool {
-		ptQFail("bool nudge fill")
+		pyx.PtQFail("bool nudge fill")
 	}
-	nfN := ptQMustNum(nf)
-	if !pyGT(nfN, pyI(0)) {
+	nfN := pyx.PtQMustNum(nf)
+	if !pyx.GT(nfN, pyx.I(0)) {
 		return
 	}
-	cur := ptQGet(result, "fill_pct", nil)
-	delta := pySubN(nfN, curN)
-	fe := ptQGet(result, "_nudge_fire_epoch", nil)
-	if !ptQTruthy(fe) {
-		fe = ptQGet(p.prev, "_nudge_fire_epoch", int64(0))
+	cur := pyx.PtQGet(result, "fill_pct", nil)
+	delta := pyx.SubN(nfN, curN)
+	fe := pyx.PtQGet(result, "_nudge_fire_epoch", nil)
+	if !pyx.PtQTruthy(fe) {
+		fe = pyx.PtQGet(p.prev, "_nudge_fire_epoch", int64(0))
 	}
 	within := false
-	if ptQTruthy(fe) {
-		within = pyLE(pySubN(pyFl(ptQEpoch(e.now)), ptQMustNum(fe)), pyI(pcFollowWindowS))
+	if pyx.PtQTruthy(fe) {
+		within = pyx.LE(pyx.SubN(pyx.Fl(ptQEpoch(e.Now)), pyx.PtQMustNum(fe)), pyx.I(pcFollowWindowS))
 	}
 	// _checkpoint_restore_credited_recently opens trends.db through
 	// _init_trends_db; when that raises, its except (sqlite3.Error, OSError)
 	// answers False.
 	initRaised := false
-	if path, ok := e.trendsDB(); ok && ptQExists(path) {
+	if path, ok := e.TrendsDB(); ok && ptQExists(path) {
 		initRaised = !trendsReadyOr(e, "_init_trends_db would migrate trends.db", trendsSQLite|trendsOSError)
 	}
-	f := &pcFollow{candidate: pyGT(delta, pyI(pcFollowMinDropPct)) && within, initRaised: initRaised}
+	f := &pcFollow{candidate: pyx.GT(delta, pyx.I(pcFollowMinDropPct)) && within, initRaised: initRaised}
 	f.result = ptQPyObjDel(ptQPyObjDel(result, "_nudge_fill_pct_at_fire"), "_nudge_fire_epoch")
 	if f.candidate {
 		window, _ := detectContextWindow(e)
-		recovered := ptQIntTrunc(pyDivN(pyMulN(pyI(window), delta), pyI(100)))
+		recovered := ptQIntTrunc(pyx.DivN(pyx.MulN(pyx.I(window), delta), pyx.I(100)))
 		f.event = planCompressionEvent(e, ptQCompressionEvent{
 			feature:        "quality_nudge",
 			originalText:   strings.Repeat(" ", int(max(0, recovered)*4)),
-			compressedText: "nudge_followthrough:fill=" + ptQStr(nf) + "->" + ptQStr(cur),
+			compressedText: "nudge_followthrough:fill=" + pyx.PtQStr(nf) + "->" + pyx.PtQStr(cur),
 			sessionID:      p.sessionID,
-			detail: "estimated_recovery: fill " + ptQStr(nf) + "%->" + ptQStr(cur) + "% = " +
-				itoa64(recovered) + " tokens on " + itoa64(window) + " context",
+			detail: "estimated_recovery: fill " + pyx.PtQStr(nf) + "%->" + pyx.PtQStr(cur) + "% = " +
+				pyx.Itoa64(recovered) + " tokens on " + pyx.Itoa64(window) + " context",
 			verified: true,
 			tier:     "estimated",
 		})
@@ -207,7 +210,7 @@ func (t *pcPost) execute(stdout, stderr io.Writer) {
 
 func (t *pcPost) run(r *ptRun, stdout, stderr io.Writer) {
 	e, p := t.e, t.plan
-	e.redactStatus = r.redactStatus
+	e.RedactStatus = r.redactStatus
 	remaining := r.dl.remaining
 	if t.pulse != nil {
 		runDaemonPulse(e, t.pulse, remaining)
@@ -219,13 +222,13 @@ func (t *pcPost) run(r *ptRun, stdout, stderr io.Writer) {
 	if lease == nil {
 		return
 	}
-	defer lease.release()
+	defer lease.Release()
 	// Double-checked locking: a bootstrap that waited for the lease finds the
 	// cache another process just wrote.
 	if t.bootstrap && ptQExists(p.cachePath) && len(ptQReadQualityCache(p.cachePath)) > 0 {
 		return
 	}
-	if !ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, p.result) {
+	if !ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, p.result) {
 		return
 	}
 	for _, m := range t.msgs.markers {
@@ -238,7 +241,7 @@ func (t *pcPost) run(r *ptRun, stdout, stderr io.Writer) {
 		runCompressionEvent(e, ev)
 	}
 	if t.msgs.secondWrite {
-		ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, t.msgs.result)
+		ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, t.msgs.result)
 	}
 	recordNudges(e, p.sessionID, t.msgs.nudges)
 	if t.msgs.stderr != "" {
@@ -260,7 +263,7 @@ func (t *pcPost) runFollow(r *ptRun) {
 	if f.candidate && !f.initRaised {
 		credited = checkpointRestoreCreditedRecently(e, p.sessionID)
 	}
-	consumed := ptQWriteQualityCache(e.cacheDir, p.cachePath, p.markerPath, f.result)
+	consumed := ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, f.result)
 	if f.candidate && !credited && consumed {
 		r.redactStatus()
 		runCompressionEvent(e, f.event)
@@ -268,49 +271,49 @@ func (t *pcPost) runFollow(r *ptRun) {
 }
 
 // checkpointRestoreCreditedRecently is quality_archive._checkpoint_restore_credited_recently.
-func checkpointRestoreCreditedRecently(e *ptQEnv, sessionID string) bool {
+func checkpointRestoreCreditedRecently(e *platform.Env, sessionID string) bool {
 	if sessionID == "" {
 		return false
 	}
-	path, ok := e.trendsDB()
+	path, ok := e.TrendsDB()
 	if !ok || !ptQExists(path) {
 		return false
 	}
-	db, ok := sqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SqlConnectRO(path, 5*time.Second)
 	if !ok {
 		return false
 	}
-	defer db.close()
-	cutoff := ptPyNowISO(time.Now().Add(-pcFollowWindowS * time.Second))
-	row, err := db.queryRow("SELECT 1 FROM savings_events WHERE event_type='checkpoint_restore' "+
+	defer db.Close()
+	cutoff := pyx.PtPyNowISO(time.Now().Add(-pcFollowWindowS * time.Second))
+	row, err := db.QueryRow("SELECT 1 FROM savings_events WHERE event_type='checkpoint_restore' "+
 		"AND session_id = ? AND timestamp >= ? AND tokens_saved > 0 LIMIT 1", sessionID, cutoff)
 	return err == nil && row != nil
 }
 
 // lock is _acquire_quality_lock for quality_cache: the 2 s bootstrap lease or
 // the short refresh lease, taken with reclaim_released for a PostCompact.
-func (t *pcPost) lock(remaining func() float64, stderr io.Writer) *ptLease {
+func (t *pcPost) lock(remaining func() float64, stderr io.Writer) *platform.PtLease {
 	e, p := t.e, t.plan
 	name, timeout := "TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT", 0.15
 	if t.bootstrap {
 		name, timeout = "TOKEN_OPTIMIZER_QUALITY_BOOTSTRAP_LOCK_TIMEOUT", 2.0
 	}
-	if raw, set := e.env(name); set && stripSpace(raw) != "" {
-		f, valid, sure := pyParseFloatStr(stripSpace(raw))
+	if raw, set := e.Getenv(name); set && pyx.StripSpace(raw) != "" {
+		f, valid, sure := pyx.ParseFloatStr(pyx.StripSpace(raw))
 		if !sure || !valid {
-			ptQFail(name + " that float() refuses (Python warns on stderr)")
+			pyx.PtQFail(name + " that float() refuses (Python warns on stderr)")
 		}
 		timeout = f
 	}
-	l := newPtLeaseOS(p.leasePath, max(0, timeout), true)
-	l.reclaimReleased = t.post
-	l.deadline = ptLeaseDeadline(remaining)
-	if l.acquire() {
+	l := platform.NewPtLeaseOS(p.leasePath, max(0, timeout), true)
+	l.ReclaimReleased = t.post
+	l.Deadline = platform.PtLeaseDeadline(remaining)
+	if l.Acquire() {
 		return l
 	}
-	stem := pathStem(p.cachePath)
-	if n := runeLen(stem); n > 8 {
-		stem = runeSliceFrom(stem, n-8)
+	stem := platform.PathStem(p.cachePath)
+	if n := pyx.RuneLen(stem); n > 8 {
+		stem = pyx.RuneSliceFrom(stem, n-8)
 	}
 	var b strings.Builder
 	for _, r := range stem {
@@ -329,7 +332,7 @@ func (t *pcPost) lock(remaining func() float64, stderr io.Writer) *ptLease {
 // recentCompactBoundary is quality_archive._recent_compact_boundary(path): the
 // transcript's newest compact_boundary row is under 120 s old, so the
 // compaction PostCompact reports is already in the parse.
-func recentCompactBoundary(e *ptQEnv, path string) bool {
+func recentCompactBoundary(e *platform.Env, path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
@@ -347,7 +350,7 @@ func recentCompactBoundary(e *ptQEnv, path string) bool {
 		return false
 	}
 	mark := []byte("compact_boundary")
-	var row jsonObj
+	var row pyx.JsonObj
 	found := false
 	for i := bytes.LastIndex(tail, mark); i >= 0; {
 		start := bytes.LastIndexByte(tail[:i], '\n') + 1
@@ -364,29 +367,29 @@ func recentCompactBoundary(e *ptQEnv, path string) bool {
 	if !found {
 		return false
 	}
-	ts := keepwarmEpoch(e, ptQGet(row, "timestamp", nil))
+	ts := keepwarmEpoch(e, pyx.PtQGet(row, "timestamp", nil))
 	if ts == nil {
 		return false
 	}
-	age := ptQEpoch(e.now) - *ts
+	age := ptQEpoch(e.Now) - *ts
 	return 0 <= age && age <= pcBoundaryFreshS
 }
 
 // pcBoundaryRow is json.loads(line) being a system compact_boundary row.
-func pcBoundaryRow(line []byte) (jsonObj, bool) {
+func pcBoundaryRow(line []byte) (pyx.JsonObj, bool) {
 	line = bytes.TrimPrefix(line, []byte("\xef\xbb\xbf")) // json.loads(bytes) detects utf-8-sig
 	if !utf8.Valid(line) {
 		return nil, false // json.loads(bytes) raises UnicodeDecodeError: row = None
 	}
-	v, err := jsonLoads(string(line))
+	v, err := pyx.JsonLoads(string(line))
 	if err != nil {
 		return nil, false
 	}
-	o, isObj := v.(jsonObj)
+	o, isObj := v.(pyx.JsonObj)
 	if !isObj {
 		return nil, false
 	}
-	if ptQGet(o, "type", nil) == "system" && ptQGet(o, "subtype", nil) == "compact_boundary" {
+	if pyx.PtQGet(o, "type", nil) == "system" && pyx.PtQGet(o, "subtype", nil) == "compact_boundary" {
 		return o, true
 	}
 	return nil, false

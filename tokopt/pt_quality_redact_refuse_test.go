@@ -3,6 +3,9 @@ package main
 import (
 	"io"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // When the credential redactor refuses a text (here: bytes that are not
@@ -13,17 +16,17 @@ func TestQualityRedactRefusalStoresNothing(t *testing.T) {
 	rdWarnOut = io.Discard
 	defer func() { rdWarnOut = old }()
 
-	state := jsonObj{{"task_state", jsonObj{{"current_direction", []any{"use token sk-ant-api03-\xff here"}}}}}
+	state := pyx.JsonObj{{K: "task_state", V: pyx.JsonObj{{K: "current_direction", V: []any{"use token sk-ant-api03-\xff here"}}}}}
 	var out any
 	var ok bool
-	if err := catchSkip(func() { out, ok = ptQRedactDeep(state) }); err != nil {
+	if err := platform.CatchSkip(func() { out, ok = ptQRedactDeep(state) }); err != nil {
 		t.Fatalf("ptQRedactDeep panicked into a skip: %v", err)
 	}
 	if ok || out != nil {
 		t.Errorf("ptQRedactDeep of a refused text = %v, %v; want nil, false", out, ok)
 	}
-	clean := jsonObj{{"note", "plain text"}}
-	if out, ok := ptQRedactDeep(clean); !ok || jsonDumps(out, false, false) != jsonDumps(clean, false, false) {
+	clean := pyx.JsonObj{{K: "note", V: "plain text"}}
+	if out, ok := ptQRedactDeep(clean); !ok || pyx.JsonDumps(out, false, false) != pyx.JsonDumps(clean, false, false) {
 		t.Errorf("ptQRedactDeep of plain text = %v, %v", out, ok)
 	}
 }

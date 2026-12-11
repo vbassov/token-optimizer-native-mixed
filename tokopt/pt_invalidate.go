@@ -11,6 +11,9 @@ package main
 import (
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type ptInvalidateJob struct {
@@ -40,24 +43,24 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 		return nil, false // AttributeError: the handler fails with a traceback
 	}
 	rawV := ti["file_path"]
-	if !pyTruthy(rawV) {
+	if !pyx.PyTruthy(rawV) {
 		return nil, true
 	}
 	raw, ok := rawV.(string)
 	if !ok {
 		return nil, false
 	}
-	filePath, ok := resolveExisting(raw)
+	filePath, ok := platform.ResolveExisting(raw)
 	if !ok {
 		filePath, ok = prrResolveMissing(raw) // the file is gone again: resolve() still names it
 	}
 	if !ok {
-		ptHandOff("edit_path")
+		platform.PtHandOff("edit_path")
 		return nil, false
 	}
 	sid := "unknown"
 	for _, k := range []string{"agent_id", "session_id"} {
-		if v := in[k]; pyTruthy(v) {
+		if v := in[k]; pyx.PyTruthy(v) {
 			s, ok := v.(string)
 			if !ok {
 				return nil, false
@@ -77,16 +80,16 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	// refresh path, whose uncertain parts are checked now.
 	job := &ptInvalidateJob{sid: sid, filePath: filePath}
 	dbPath := newPtStore(snap, sid).dbPath
-	if db, exists := sqlConnectRO(dbPath, 50*time.Millisecond); exists {
-		defer db.close()
-		row, err := db.queryRow("SELECT 1 FROM file_reads WHERE file_path = ?", filePath)
+	if db, exists := platform.SqlConnectRO(dbPath, 50*time.Millisecond); exists {
+		defer db.Close()
+		row, err := db.QueryRow("SELECT 1 FROM file_reads WHERE file_path = ?", filePath)
 		if err != nil {
 			return nil, false
 		}
 		if row != nil {
 			rj, ok := ptRefreshPlan(filePath)
 			if !ok {
-				ptHandOff("edit_refresh")
+				platform.PtHandOff("edit_refresh")
 				return nil, false
 			}
 			job.refresh = rj
@@ -96,7 +99,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 		language := func() (string, bool) { return ptStructureLanguage(filePath) }
 		for _, mk := range ptMarkerKinds {
 			key := mk.kind + ":" + red
-			row, err := db.queryRow("SELECT value FROM session_meta WHERE key = ?", key)
+			row, err := db.QueryRow("SELECT value FROM session_meta WHERE key = ?", key)
 			if err != nil {
 				return nil, false
 			}
@@ -105,18 +108,18 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 			}
 			out, ok := ptPlanMarker(row[0], language)
 			if !ok || (out.action == ptMarkerResolve && !ptCompressionLogSure()) {
-				ptHandOff("edit_first_read_marker")
+				platform.PtHandOff("edit_first_read_marker")
 				return nil, false
 			}
 			if out.action != ptMarkerNothing {
 				if _, ok := redactCredentials(sid, false); !ok {
-					ptHandOff("edit_first_read_marker")
+					platform.PtHandOff("edit_first_read_marker")
 					return nil, false
 				}
 				job.markers = append(job.markers, ptMarkerJob{key: key, tier: mk.tier, detail: mk.detail})
 			}
 		}
-	} else if isFileFollow(dbPath) {
+	} else if platform.IsFileFollow(dbPath) {
 		return nil, false
 	}
 	return job, true
@@ -133,13 +136,13 @@ func (j *ptInvalidateJob) run(r *ptRun) {
 	if v, present, err := s.getMeta("reset_epoch"); err == nil {
 		var n int64
 		if present && v != nil {
-			if x, ok := sqlColInt(v); ok {
+			if x, ok := platform.SqlColInt(v); ok {
 				n = x
 			}
 		}
 		epoch = &n
 	}
-	_ = s.enqueue(jsonObj{{"kind", "file_edit"}, {"fingerprint", ptSHA256Hex(j.filePath)}})
+	_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "file_edit"}, {K: "fingerprint", V: ptSHA256Hex(j.filePath)}})
 	// _resolve_first_read_shadow_on_edit: two redactions of the path, then the
 	// shadow and the active marker (pt_invalidate_marker.go).
 	r.redactStatus()
@@ -149,12 +152,12 @@ func (j *ptInvalidateJob) run(r *ptRun) {
 	}
 	j.resolveMarkers(r, s, db)
 	purge := func() {
-		_, _ = db.exec("DELETE FROM file_reads WHERE file_path = ?", j.filePath)
-		_ = db.commit()
-		_, _ = db.exec("DELETE FROM cached_content WHERE file_path = ?", j.filePath)
-		_ = db.commit()
+		_, _ = db.Exec("DELETE FROM file_reads WHERE file_path = ?", j.filePath)
+		_ = db.Commit()
+		_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", j.filePath)
+		_ = db.Commit()
 	}
-	row, err := db.queryRowMap("SELECT * FROM file_reads WHERE file_path = ?", j.filePath)
+	row, err := db.QueryRowMap("SELECT * FROM file_reads WHERE file_path = ?", j.filePath)
 	if err != nil {
 		purge()
 		return

@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -27,7 +29,7 @@ func ptFindRegex() *ptFindRegexps {
 	ptFindOnce.Do(func() {
 		var firstErr error
 		c := func(p string) *regexp2.Regexp {
-			re, err := reCompile(p, 0)
+			re, err := pyx.ReCompile(p, 0)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -61,14 +63,14 @@ func shlexQuote(re *ptFindRegexps, s string) string {
 	if s == "" {
 		return "''"
 	}
-	if reSearch(re.shlexUnsafe, s) == nil {
+	if pyx.ReSearch(re.shlexUnsafe, s) == nil {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'"'"'`) + "'"
 }
 
 func ptFindName(re *ptFindRegexps, name string) string {
-	if reSearch(re.needsQuote, name) != nil {
+	if pyx.ReSearch(re.needsQuote, name) != nil {
 		return shlexQuote(re, name)
 	}
 	return name
@@ -156,7 +158,7 @@ func ptFindCommandScope(re *ptFindRegexps, command string) ([]string, bool) {
 	i := 0
 	for i < len(rest) {
 		t := rest[i]
-		if ptFindGlobalOpts[t] || reFullmatch(re.optO, t) != nil {
+		if ptFindGlobalOpts[t] || pyx.ReFullmatch(re.optO, t) != nil {
 			i++
 		} else if t == "-D" {
 			i += 2
@@ -223,11 +225,11 @@ func ptFindRecount(re *ptFindRegexps, text string, paths []string) bool {
 			if err != nil || len(t) < 2 {
 				return false
 			}
-			m := reFullmatch(re.recount, t[1])
+			m := pyx.ReFullmatch(re.recount, t[1])
 			if m == nil {
 				return false
 			}
-			g, _, _, _ := pyreGroup(m, 1)
+			g, _, _, _ := pyx.PyreGroup(m, 1)
 			n, err := strconv.Atoi(g)
 			if err != nil {
 				return false
@@ -266,7 +268,7 @@ func ptFindRecount(re *ptFindRegexps, text string, paths []string) bool {
 // ptCompressFind is bash_compress._compress_find; ok=false when this port
 // is not sure.
 func ptCompressFind(re *ptFindRegexps, gre *ptGitRegexps, output, command string) (string, bool) {
-	if reSearch(gre.ambiguous, output) != nil {
+	if pyx.ReSearch(gre.ambiguous, output) != nil {
 		return output, true
 	}
 	var paths []string
@@ -286,8 +288,8 @@ func ptCompressFind(re *ptFindRegexps, gre *ptGitRegexps, output, command string
 		return output, true
 	}
 	for _, p := range paths {
-		if runeLen(p) > 1024 || p != stripSpace(p) || strings.HasPrefix(p, "find:") || reSearch(re.ctrl, p) != nil ||
-			strings.Contains(p, "//") || (runeLen(p) > 1 && strings.HasSuffix(p, "/")) || reMatch(re.columns, p) != nil {
+		if pyx.RuneLen(p) > 1024 || p != pyx.StripSpace(p) || strings.HasPrefix(p, "find:") || pyx.ReSearch(re.ctrl, p) != nil ||
+			strings.Contains(p, "//") || (pyx.RuneLen(p) > 1 && strings.HasSuffix(p, "/")) || pyx.ReMatch(re.columns, p) != nil {
 			return output, true
 		}
 	}

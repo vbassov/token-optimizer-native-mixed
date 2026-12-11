@@ -1,4 +1,4 @@
-package main
+package platform
 
 import (
 	"fmt"
@@ -35,7 +35,7 @@ func TestPtAppendLogRotates(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "x.jsonl")
 	line := strings.Repeat("a", 91) // 100 bytes with the counter and the newline
 	for i := range 25 {
-		if err := ptAppendLog(p, []byte(fmt.Sprintf("%s%08d\n", line, i)), 0o600, 1000); err != nil {
+		if err := PtAppendLog(p, []byte(fmt.Sprintf("%s%08d\n", line, i)), 0o600, 1000); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -49,10 +49,10 @@ func TestPtAppendLogRotates(t *testing.T) {
 			t.Fatalf("line %d = %q, want %q", i, ln, want)
 		}
 	}
-	if ptRotateLog(p, 0) || ptRotateLog(p, 1<<20) {
+	if PtRotateLog(p, 0) || PtRotateLog(p, 1<<20) {
 		t.Error("rotated with no cap, or under the cap")
 	}
-	if ptRotateLog(filepath.Join(t.TempDir(), "missing"), 1) {
+	if PtRotateLog(filepath.Join(t.TempDir(), "missing"), 1) {
 		t.Error("rotated a missing file")
 	}
 }
@@ -70,7 +70,7 @@ func TestPtAppendLogConcurrentNoLoss(t *testing.T) {
 			for i := range each {
 				// 1400 bytes in all, a 1000-byte cap: one rotation, and no line
 				// may fail to open or land.
-				if err := ptAppendLog(p, []byte(fmt.Sprintf("w%d-%03d\n", w, i)), 0o600, 1000); err != nil {
+				if err := PtAppendLog(p, []byte(fmt.Sprintf("w%d-%03d\n", w, i)), 0o600, 1000); err != nil {
 					t.Error(err)
 				}
 			}
@@ -101,7 +101,7 @@ func TestPtAppendLogHeldOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := ptAppendLog(p, []byte("y\n"), 0o600, 10); err != nil {
+	if err := PtAppendLog(p, []byte("y\n"), 0o600, 10); err != nil {
 		t.Fatal(err)
 	}
 	f.Close()

@@ -20,6 +20,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -32,21 +35,21 @@ const (
 )
 
 // mcScPayoffZero is _subagent_cache_payoff_zero(days).
-func mcScPayoffZero(days int64) jsonObj {
-	return jsonObj{
-		{"window_days", days}, {"estimate", true},
-		{"subagent_requests", int64(0)},
-		{"subagent_5m_cache_writes", int64(0)}, {"write_tokens_5m", int64(0)},
-		{"would_have_been_reads", int64(0)}, {"missed_read_tokens", int64(0)},
-		{"within_agent_tokens", int64(0)}, {"across_spawn_tokens", int64(0)},
-		{"subagent_1h_cache_writes", int64(0)}, {"write_tokens_1h", int64(0)},
-		{"realized_reads", int64(0)}, {"realized_read_tokens", int64(0)},
-		{"savings_usd_est", 0.0}, {"extra_write_cost_usd_est", 0.0},
-		{"net_usd_est", 0.0},
-		{"spawns", int64(0)}, {"groups", int64(0)}, {"groups_with_shared_prefix", int64(0)},
-		{"agent_type_recorded_spawns", int64(0)},
-		{"grouping", mcScGroupingNone},
-		{"partial", false},
+func mcScPayoffZero(days int64) pyx.JsonObj {
+	return pyx.JsonObj{
+		{K: "window_days", V: days}, {K: "estimate", V: true},
+		{K: "subagent_requests", V: int64(0)},
+		{K: "subagent_5m_cache_writes", V: int64(0)}, {K: "write_tokens_5m", V: int64(0)},
+		{K: "would_have_been_reads", V: int64(0)}, {K: "missed_read_tokens", V: int64(0)},
+		{K: "within_agent_tokens", V: int64(0)}, {K: "across_spawn_tokens", V: int64(0)},
+		{K: "subagent_1h_cache_writes", V: int64(0)}, {K: "write_tokens_1h", V: int64(0)},
+		{K: "realized_reads", V: int64(0)}, {K: "realized_read_tokens", V: int64(0)},
+		{K: "savings_usd_est", V: 0.0}, {K: "extra_write_cost_usd_est", V: 0.0},
+		{K: "net_usd_est", V: 0.0},
+		{K: "spawns", V: int64(0)}, {K: "groups", V: int64(0)}, {K: "groups_with_shared_prefix", V: int64(0)},
+		{K: "agent_type_recorded_spawns", V: int64(0)},
+		{K: "grouping", V: mcScGroupingNone},
+		{K: "partial", V: false},
 	}
 }
 
@@ -68,8 +71,8 @@ type mcScGroupKey struct{ project, agent, model string }
 
 // mcScPayoff is subagent_cache_payoff(days, now, since_ts, time_budget,
 // max_files): budget < 0 is time_budget=None, maxFiles < 0 is max_files=None.
-func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res jsonObj) {
-	if _, raised := catchAs[ssMiscAbort](func() { res = mcScPayoffScan(x, days, now, since, budget, maxFiles) }); raised {
+func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res pyx.JsonObj) {
+	if _, raised := platform.CatchAs[ssMiscAbort](func() { res = mcScPayoffScan(x, days, now, since, budget, maxFiles) }); raised {
 		return mcScPayoffZero(days) // except Exception: return zero
 	}
 	return res
@@ -77,18 +80,18 @@ func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget floa
 
 // mcScPayoffScan is subagent_cache_payoff's body; ssMiscAbort is the
 // exception its caller turns into the zero payoff.
-func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) jsonObj {
+func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) pyx.JsonObj {
 	zero := mcScPayoffZero(days)
 	var deadline time.Time
 	if budget >= 0 {
 		deadline = time.Now().Add(time.Duration(budget * float64(time.Second)))
 	}
 	outOfTime := func() bool { return !deadline.IsZero() && !time.Now().Before(deadline) }
-	partial := func(why string) jsonObj {
-		return append(jsonObjSet(zero, "partial", true), jsonKV{"partial_reason", why})
+	partial := func(why string) pyx.JsonObj {
+		return append(jsonObjSet(zero, "partial", true), pyx.JsonKV{K: "partial_reason", V: why})
 	}
 
-	projectsBase := filepath.Join(x.e.claudeDir, "projects")
+	projectsBase := filepath.Join(x.e.ClaudeDir, "projects")
 	if _, err := os.Stat(projectsBase); err != nil {
 		return zero
 	}
@@ -118,7 +121,7 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 		}
 	}
 	if maxFiles >= 0 && len(candidates) > maxFiles {
-		return partial("file cap exceeded (" + itoa64(int64(len(candidates))) + " > " + itoa64(int64(maxFiles)) + ")")
+		return partial("file cap exceeded (" + pyx.Itoa64(int64(len(candidates))) + " > " + pyx.Itoa64(int64(maxFiles)) + ")")
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return candidates[i].mtime > candidates[j].mtime })
 	limit := mcScSilentCap
@@ -157,35 +160,35 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 			}
 		}
 		parsed := colParseSession(x.e, jf)
-		if len(parsed) == 0 || !ptQTruthy(ptQGet(parsed, "is_sidechain", nil)) {
+		if len(parsed) == 0 || !pyx.PtQTruthy(pyx.PtQGet(parsed, "is_sidechain", nil)) {
 			continue
 		}
 		var reqs []mcScReq
-		ru := ptQGet(parsed, "request_usage", nil)
-		if ptQTruthy(ru) {
-			ruObj, isObj := ru.(jsonObj)
+		ru := pyx.PtQGet(parsed, "request_usage", nil)
+		if pyx.PtQTruthy(ru) {
+			ruObj, isObj := ru.(pyx.JsonObj)
 			if !isObj {
 				ssMiscAbortNow() // .values(): AttributeError
 			}
 			for _, kv := range ruObj {
-				u, isObj := kv.v.(jsonObj)
+				u, isObj := kv.V.(pyx.JsonObj)
 				if !isObj {
 					ssMiscAbortNow() // u.get: AttributeError
 				}
-				tsV := ptQGet(u, "ts", nil)
+				tsV := pyx.PtQGet(u, "ts", nil)
 				tsS, isStr := tsV.(string)
-				if ptQTruthy(ptQGet(u, "advisor", nil)) || !ptQTruthy(tsV) || !isStr {
+				if pyx.PtQTruthy(pyx.PtQGet(u, "advisor", nil)) || !pyx.PtQTruthy(tsV) || !isStr {
 					continue
 				}
 				ts, ok := mcScISOTimestamp(tsS)
 				if !ok {
 					continue
 				}
-				cc5 := ssPyIntOr(ptQGet(u, "cc_5m", nil), 0)
-				cc1 := ssPyIntOr(ptQGet(u, "cc_1h", nil), 0)
-				cr := ssPyIntOr(ptQGet(u, "cr", nil), 0)
-				cc := max(ssPyIntOr(ptQGet(u, "cc", nil), 0), cc5+cc1)
-				reqs = append(reqs, mcScReq{ts: ts, cc5: cc5, cc1: cc1, cr: cr, cc: cc, model: ptQGet(u, "model", nil)})
+				cc5 := ssPyIntOr(pyx.PtQGet(u, "cc_5m", nil), 0)
+				cc1 := ssPyIntOr(pyx.PtQGet(u, "cc_1h", nil), 0)
+				cr := ssPyIntOr(pyx.PtQGet(u, "cr", nil), 0)
+				cc := max(ssPyIntOr(pyx.PtQGet(u, "cc", nil), 0), cc5+cc1)
+				reqs = append(reqs, mcScReq{ts: ts, cc5: cc5, cc1: cc1, cr: cr, cc: cc, model: pyx.PtQGet(u, "model", nil)})
 			}
 		}
 		if len(reqs) == 0 {
@@ -200,14 +203,14 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 		}
 		var model any = "unknown"
 		for _, r := range reqs {
-			if ptQTruthy(r.model) {
+			if pyx.PtQTruthy(r.model) {
 				model = r.model
 				break
 			}
 		}
 		ms, isStr := model.(string)
 		if !isStr {
-			ptQFail("subagent model id that is not a str")
+			pyx.PtQFail("subagent model id that is not a str")
 		}
 		key := mcScGroupKey{cand.project, "", ms}
 		if recorded {
@@ -341,32 +344,32 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 		agentNote = mcScGroupingNone
 	default:
 		agentNote = "project+agent type+model (agent type not recorded for " +
-			itoa64(spawnCount-recordedCount) + " of " + itoa64(spawnCount) + " spawns; " +
+			pyx.Itoa64(spawnCount-recordedCount) + " of " + pyx.Itoa64(spawnCount) + " spawns; " +
 			"those are grouped by project+model)"
 	}
-	round6 := func(f float64) float64 { return pyRoundN(pyFl(f), 6).float() }
-	return jsonObj{
-		{"window_days", days}, {"estimate", true},
-		{"subagent_requests", totalRequests},
-		{"subagent_5m_cache_writes", writes5m},
-		{"write_tokens_5m", tokens5m},
-		{"would_have_been_reads", wouldReads},
-		{"missed_read_tokens", withinTokens + acrossTokens},
-		{"within_agent_tokens", withinTokens},
-		{"across_spawn_tokens", acrossTokens},
-		{"subagent_1h_cache_writes", writes1h},
-		{"write_tokens_1h", tokens1h},
-		{"realized_reads", realizedReads},
-		{"realized_read_tokens", realizedTokens},
-		{"savings_usd_est", round6(savingsUSD)},
-		{"extra_write_cost_usd_est", round6(extraUSD)},
-		{"net_usd_est", round6(float64(savingsUSD - extraUSD))},
-		{"spawns", spawnCount},
-		{"groups", int64(len(order))},
-		{"groups_with_shared_prefix", sharedGroups},
-		{"agent_type_recorded_spawns", recordedCount},
-		{"grouping", agentNote},
-		{"partial", false},
+	round6 := func(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 6).Float() }
+	return pyx.JsonObj{
+		{K: "window_days", V: days}, {K: "estimate", V: true},
+		{K: "subagent_requests", V: totalRequests},
+		{K: "subagent_5m_cache_writes", V: writes5m},
+		{K: "write_tokens_5m", V: tokens5m},
+		{K: "would_have_been_reads", V: wouldReads},
+		{K: "missed_read_tokens", V: withinTokens + acrossTokens},
+		{K: "within_agent_tokens", V: withinTokens},
+		{K: "across_spawn_tokens", V: acrossTokens},
+		{K: "subagent_1h_cache_writes", V: writes1h},
+		{K: "write_tokens_1h", V: tokens1h},
+		{K: "realized_reads", V: realizedReads},
+		{K: "realized_read_tokens", V: realizedTokens},
+		{K: "savings_usd_est", V: round6(savingsUSD)},
+		{K: "extra_write_cost_usd_est", V: round6(extraUSD)},
+		{K: "net_usd_est", V: round6(float64(savingsUSD - extraUSD))},
+		{K: "spawns", V: spawnCount},
+		{K: "groups", V: int64(len(order))},
+		{K: "groups_with_shared_prefix", V: sharedGroups},
+		{K: "agent_type_recorded_spawns", V: recordedCount},
+		{K: "grouping", V: agentNote},
+		{K: "partial", V: false},
 	}
 }
 
@@ -457,30 +460,30 @@ func mcScIsWalkDir(dir string, ent os.DirEntry) bool {
 // mcScAgentType is sessions._extract_agent_type(path): "Auto-Compaction",
 // the .meta.json agentType, or "unknown". A decode error escapes (ssMiscAbort).
 func mcScAgentType(path string) string {
-	stem := pathStem(path)
+	stem := platform.PathStem(path)
 	if strings.Contains(stem, "acompact") {
 		return "Auto-Compaction"
 	}
 	meta := colCtdWithoutSuffix(path) + ".meta.json"
-	f := ptQReadJSON(meta, false)
-	switch f.state {
-	case jsonFileOK:
-	case jsonFileBadUTF8:
+	f := platform.PtQReadJSON(meta, false)
+	switch f.State {
+	case platform.JsonFileOK:
+	case platform.JsonFileBadUTF8:
 		ssMiscAbortNow() // UnicodeDecodeError is not caught there
 	default:
 		return "unknown" // missing, JSONDecodeError or OSError
 	}
-	o, isObj := f.v.(jsonObj)
+	o, isObj := f.V.(pyx.JsonObj)
 	if !isObj {
 		ssMiscAbortNow() // meta.get: AttributeError
 	}
-	at := ptQGet(o, "agentType", "")
-	if !ptQTruthy(at) {
+	at := pyx.PtQGet(o, "agentType", "")
+	if !pyx.PtQTruthy(at) {
 		return "unknown"
 	}
 	s, isStr := at.(string)
 	if !isStr {
-		ptQFail("agentType that is not a str")
+		pyx.PtQFail("agentType that is not a str")
 	}
 	return s
 }
@@ -490,7 +493,7 @@ func mcScAgentType(path string) string {
 // mcScScan is a scan that ran: the verdict record still to be written and the
 // lock token to free.
 type mcScScan struct {
-	rec   jsonObj
+	rec   pyx.JsonObj
 	lock  string
 	token string
 }
@@ -518,11 +521,11 @@ func mcScScanCompute(x *mcScEnv, now float64, since *float64, token string) (sca
 		sinceV = *since
 	}
 	payoff := mcScPayoff(x, 30, now, since, mcScScanBudget, mcScScanMaxFiles)
-	rec := jsonObj{{"version", int64(1)}, {"ts", now}, {"complete", false},
-		{"since_ts", sinceV}, {"window_days", int64(30)}, {"payoff", nil}, {"reason", nil}}
-	if ptQTruthy(ptQGet(payoff, "partial", nil)) {
-		why := ptQGet(payoff, "partial_reason", nil)
-		if !ptQTruthy(why) {
+	rec := pyx.JsonObj{{K: "version", V: int64(1)}, {K: "ts", V: now}, {K: "complete", V: false},
+		{K: "since_ts", V: sinceV}, {K: "window_days", V: int64(30)}, {K: "payoff", V: nil}, {K: "reason", V: nil}}
+	if pyx.PtQTruthy(pyx.PtQGet(payoff, "partial", nil)) {
+		why := pyx.PtQGet(payoff, "partial_reason", nil)
+		if !pyx.PtQTruthy(why) {
 			why = "partial scan"
 		}
 		rec = jsonObjSet(rec, "reason", why)

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 import (
 	"errors"
@@ -10,7 +10,7 @@ import (
 	"syscall"
 )
 
-func hookPlatformSupported() bool { return true }
+func HookPlatformSupported() bool { return true }
 
 // privateFile: the file lives under the user's own profile; Windows ACLs keep
 // it private there.
@@ -23,11 +23,11 @@ func stdStream(f *os.File) *os.File {
 	return f
 }
 
-// hookStdin is this process's stdin when it is a usable handle, else nil.
-func hookStdin() *os.File { return stdStream(os.Stdin) }
+// HookStdin is this process's stdin when it is a usable handle, else nil.
+func HookStdin() *os.File { return stdStream(os.Stdin) }
 
-// stdinEOF: the writer closed its end (a closed pipe reads as
+// StdinEOF: the writer closed its end (a closed pipe reads as
 // ERROR_BROKEN_PIPE where Go does not already map it to io.EOF).
-func stdinEOF(err error) bool {
+func StdinEOF(err error) bool {
 	return errors.Is(err, io.EOF) || errors.Is(err, syscall.ERROR_BROKEN_PIPE)
 }

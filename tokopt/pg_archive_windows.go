@@ -19,6 +19,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // pgArchiveRetentionHours is _ARCHIVE_RETENTION_HOURS
@@ -26,16 +29,16 @@ import (
 // stderr line _int_env prints for an invalid value.
 func pgArchiveRetentionHours() (hours int64, warn string) {
 	const key = "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS"
-	raw := stripSpace(os.Getenv(key))
+	raw := pyx.StripSpace(os.Getenv(key))
 	if raw == "" {
 		return 24, ""
 	}
-	v, valid, sure := pyIntStr(raw)
+	v, valid, sure := pyx.IntStr(raw)
 	if !sure {
-		ptQFail("retention hours this port cannot parse")
+		pyx.PtQFail("retention hours this port cannot parse")
 	}
 	if !valid {
-		return 24, "[Token Optimizer] Warning: invalid " + key + "=" + pyReprStr(raw) + ", using default 24\n"
+		return 24, "[Token Optimizer] Warning: invalid " + key + "=" + pyx.ReprStr(raw) + ", using default 24\n"
 	}
 	return v, ""
 }
@@ -52,26 +55,26 @@ func pgManifestTotals(dir string) (count, chars int64) {
 		return 0, 0 // OSError: pass
 	}
 	if !utf8.Valid(data) {
-		ptQFail("manifest.jsonl that is not UTF-8") // UnicodeDecodeError escapes in Python
+		pyx.PtQFail("manifest.jsonl that is not UTF-8") // UnicodeDecodeError escapes in Python
 	}
 	for _, line := range strings.Split(ssPyText(data), "\n") {
-		line = stripSpace(line)
+		line = pyx.StripSpace(line)
 		if line == "" {
 			continue
 		}
-		v, err := jsonLoads(line)
-		if err == errPyJSONUnsure {
-			ptQFail("manifest line this port cannot decode")
+		v, err := pyx.JsonLoads(line)
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("manifest line this port cannot decode")
 		}
 		if err != nil {
 			continue // JSONDecodeError
 		}
-		entry, isObj := v.(jsonObj)
+		entry, isObj := v.(pyx.JsonObj)
 		if !isObj {
-			ptQFail("manifest entry that is not a dict") // AttributeError escapes
+			pyx.PtQFail("manifest entry that is not a dict") // AttributeError escapes
 		}
 		count++
-		switch x := ptQGet(entry, "chars", int64(0)).(type) {
+		switch x := pyx.PtQGet(entry, "chars", int64(0)).(type) {
 		case int64:
 			chars += x
 		case bool:
@@ -79,13 +82,13 @@ func pgManifestTotals(dir string) (count, chars int64) {
 				chars++
 			}
 		case json.Number:
-			n, valid, sure := pyIntStr(string(x))
-			if !valid || !sure || !pyNumberIsInt(x) {
-				ptQFail("manifest chars that is not a plain int")
+			n, valid, sure := pyx.IntStr(string(x))
+			if !valid || !sure || !pyx.NumberIsInt(x) {
+				pyx.PtQFail("manifest chars that is not a plain int")
 			}
 			chars += n
 		default:
-			ptQFail("manifest chars that is not an int")
+			pyx.PtQFail("manifest chars that is not an int")
 		}
 	}
 	return count, chars
@@ -110,25 +113,25 @@ func runArchiveCleanup(args []string) int {
 			line("[Tool Archive] " + root + " is a junction or other reparse point; not following it. Nothing cleaned.")
 			return 0
 		}
-		if !isDirFollow(root) || pgIsLink(root) {
+		if !platform.IsDirFollow(root) || pgIsLink(root) {
 			line("[Tool Archive] No archive directory found. Nothing to clean.")
 			return 0
 		}
 
 		if haveSID && sid != "" {
-			clean := ptSanitizeSessionID(sid)
+			clean := pyx.PtSanitizeSessionID(sid)
 			target := filepath.Join(root, clean)
 			if pgIsReparse(target) {
 				line("[Tool Archive] Skipping symlink: " + clean)
 				return 0
 			}
-			if !pgIsRealDir(target) {
+			if !platform.PgIsRealDir(target) {
 				line("[Tool Archive] No archive found for session " + clean + ".")
 				return 0
 			}
 			n, chars := pgManifestTotals(target)
 			_ = pgRemoveTree(target) // ignore_errors=True
-			line("[Tool Archive] Cleaned session " + clean + ": " + itoa64(n) + " results, " +
+			line("[Tool Archive] Cleaned session " + clean + ": " + pyx.Itoa64(n) + " results, " +
 				dbDetectComma(chars) + " chars freed.")
 			return 0
 		}
@@ -137,13 +140,13 @@ func runArchiveCleanup(args []string) int {
 		cutoff := float64(time.Now().UnixNano())/1e9 - float64(hours*3600)
 		entries, err := os.ReadDir(root)
 		if err != nil {
-			ptQFail("tool-archive that does not list") // iterdir raises in Python
+			pyx.PtQFail("tool-archive that does not list") // iterdir raises in Python
 		}
 		var stale []string
 		var cleaned, cleanedChars int64
 		for _, e := range entries {
 			sd := filepath.Join(root, e.Name())
-			if !pgIsRealDir(sd) {
+			if !platform.PgIsRealDir(sd) {
 				continue // a link, a junction or a file
 			}
 			st, err := os.Stat(sd)
@@ -160,14 +163,14 @@ func runArchiveCleanup(args []string) int {
 		for _, sd := range stale {
 			_ = pgRemoveTree(sd) // ignore_errors=True
 		}
-		h := itoa64(hours)
+		h := pyx.Itoa64(hours)
 		if cleaned != 0 {
-			line("[Tool Archive] Cleaned " + itoa64(cleaned) + " archived results (" + dbDetectComma(cleanedChars) +
+			line("[Tool Archive] Cleaned " + pyx.Itoa64(cleaned) + " archived results (" + dbDetectComma(cleanedChars) +
 				" chars) older than " + h + "h.")
 		} else {
 			line("[Tool Archive] No stale archives to clean (all < " + h + "h old).")
 		}
-		if rest, err := os.ReadDir(root); err == nil && len(rest) == 0 && pgIsRealDir(root) {
+		if rest, err := os.ReadDir(root); err == nil && len(rest) == 0 && platform.PgIsRealDir(root) {
 			_ = ssDmn2Rmdir(root)
 		}
 		return 0

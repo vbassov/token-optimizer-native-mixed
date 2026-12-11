@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func claimsRaceTranscript(uuid string) string {
@@ -19,7 +21,7 @@ func claimsRaceTranscript(uuid string) string {
 
 func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 	e := fxEnv(t)
-	e.lookup = func(k string) (string, bool) {
+	e.Lookup = func(k string) (string, bool) {
 		if k == "TOKEN_OPTIMIZER_PRICING_AS_OF" {
 			return "2026-01-01", true
 		}
@@ -59,16 +61,16 @@ func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 		// the original and commits.
 		if calls == 2 && !ran {
 			ran = true
-			dbA, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
+			dbA, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
 			if err != nil {
 				otherErr = err
 				return nil
 			}
-			defer dbA.close()
+			defer dbA.Close()
 			other.DB = dbA
 			colCore(&other)
 			other.DB = nil
-			otherErr = dbA.commit()
+			otherErr = dbA.Commit()
 		}
 		return nil
 	}
@@ -77,7 +79,7 @@ func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 	e.DB = db
 	colCore(e)
 	e.DB = nil
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	if !ran || otherErr != nil {

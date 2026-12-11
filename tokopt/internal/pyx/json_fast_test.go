@@ -1,4 +1,4 @@
-package main
+package pyx
 
 import (
 	"reflect"
@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The fast path of jsonLoads must give exactly what the exact parser gives, or
-// step aside. jsonLoads also reads the redaction config, so a silent difference
+// The fast path of JsonLoads must give exactly what the exact parser gives, or
+// step aside. JsonLoads also reads the redaction config, so a silent difference
 // could change what gets hidden.
 func TestPyJSONLoadsFastMatchesExact(t *testing.T) {
 	cases := []string{

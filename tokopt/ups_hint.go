@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // upsServe is a planned record_hint_serve.
@@ -23,7 +26,7 @@ type upsServe struct {
 // upsNormalizeHintPath is normalize_hint_path(p) for an absolute, clean,
 // ASCII path: symlinks and case resolved as far as the path exists.
 func upsNormalizeHintPath(p string) string {
-	p = stripSpace(p)
+	p = pyx.StripSpace(p)
 	if p == "" {
 		return ""
 	}
@@ -31,15 +34,15 @@ func upsNormalizeHintPath(p string) string {
 	// on Windows, and a missing tail is joined back unchanged. Only text that is
 	// not valid UTF-8 (a lone surrogate in Python) is left to Python.
 	if strings.HasPrefix(p, "~") || !utf8.ValidString(p) || !isAbsClean(p) || strings.HasPrefix(p, `\\`) {
-		ptQFail("hint path that realpath may spell differently")
+		pyx.PtQFail("hint path that realpath may spell differently")
 	}
 	tail := ""
 	cur := p
 	for {
 		if _, err := os.Lstat(cur); err == nil {
-			real, ok := resolveExisting(cur)
+			real, ok := platform.ResolveExisting(cur)
 			if !ok {
-				ptQFail("hint path this port cannot resolve")
+				pyx.PtQFail("hint path this port cannot resolve")
 			}
 			if tail != "" {
 				real = filepath.Join(real, tail)
@@ -59,7 +62,7 @@ func upsNormalizeHintPath(p string) string {
 func upsPlanServe(snap, sidSafe string, files []string) *upsServe {
 	var paths []string
 	for _, p := range files {
-		if stripSpace(p) == "" {
+		if pyx.StripSpace(p) == "" {
 			continue
 		}
 		paths = append(paths, upsNormalizeHintPath(p))
@@ -72,20 +75,20 @@ func upsPlanServe(snap, sidSafe string, files []string) *upsServe {
 	}
 	s := newPtStore(snap, sidSafe)
 	epoch := int64(0)
-	if isFileFollow(s.dbPath) {
-		db, ok := sqlConnectRO(s.dbPath, 25*time.Millisecond)
+	if platform.IsFileFollow(s.dbPath) {
+		db, ok := platform.SqlConnectRO(s.dbPath, 25*time.Millisecond)
 		if !ok {
-			ptQFail("session store that hint_epoch cannot read")
+			pyx.PtQFail("session store that hint_epoch cannot read")
 		}
-		row, err := db.queryRow("SELECT value FROM session_meta WHERE key='reset_epoch'")
-		db.close()
+		row, err := db.QueryRow("SELECT value FROM session_meta WHERE key='reset_epoch'")
+		db.Close()
 		if err != nil {
-			ptQFail("hint_epoch query failed")
+			pyx.PtQFail("hint_epoch query failed")
 		}
 		if row != nil {
-			n, ok := sqlColInt(row[0])
+			n, ok := platform.SqlColInt(row[0])
 			if !ok {
-				ptQFail("reset_epoch that int() refuses")
+				pyx.PtQFail("reset_epoch that int() refuses")
 			}
 			epoch = n
 		}
@@ -104,5 +107,5 @@ func (v *upsServe) run(snap string) {
 	for i, p := range v.paths {
 		list[i] = p
 	}
-	_ = s.enqueue(jsonObj{{"kind", "hint_serves"}, {"paths", list}, {"timestamp", ptNow()}, {"reset_epoch", v.epoch}})
+	_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "hint_serves"}, {K: "paths", V: list}, {K: "timestamp", V: platform.PtNow()}, {K: "reset_epoch", V: v.epoch}})
 }

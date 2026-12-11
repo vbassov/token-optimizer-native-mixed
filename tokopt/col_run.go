@@ -19,6 +19,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // Cross-package wiring that a step file leaves to the lead.
@@ -27,7 +30,7 @@ func init() { colSchemaParseSession = colParseSession }
 // colSwallow runs f the way `try: f() except Exception: pass` does for a
 // database error; hand-offs (colHandoff) and everything else propagate.
 func colSwallow(f func()) (swallowed bool) {
-	_, swallowed = catchAs[colDBError](f)
+	_, swallowed = platform.CatchAs[colDBError](f)
 	return swallowed
 }
 
@@ -36,14 +39,14 @@ func colSwallow(f func()) (swallowed bool) {
 func colCollectSessions(e *colEnv) int {
 	e.DB = colStepInit(e)
 	db := e.DB
-	closeDB := func() { db.close(); e.DB = nil }
+	closeDB := func() { db.Close(); e.DB = nil }
 	defer func() {
 		if e.DB != nil { // a panic (hand-off, error) leaves the transaction to roll back
-			e.DB.close()
+			e.DB.Close()
 			e.DB = nil
 		}
 	}()
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		colDBFail(err)
 	}
 	// Hook rows queued while trends.db was locked go in first, so the counted
@@ -99,16 +102,16 @@ func colCollectSessions(e *colEnv) int {
 	// It is the one transaction kept whole: the DELETE-then-reINSERT of the
 	// aggregate tables must never be seen half done.
 	colStepAggregates(e)
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		colDBFail(err)
 	}
 	colSwallow(func() {
 		colStepDrainEnd(e, out.ParseTruncated, dailyTruncated, countedPending, rebuild)
 	})
-	if _, err := db.exec("PRAGMA user_version = 3"); err != nil {
+	if _, err := db.Exec("PRAGMA user_version = 3"); err != nil {
 		colDBFail(err)
 	}
-	if err := db.commit(); err != nil { // PRAGMA write must be committed explicitly
+	if err := db.Commit(); err != nil { // PRAGMA write must be committed explicitly
 		colDBFail(err)
 	}
 	closeDB()
@@ -126,22 +129,22 @@ func colCollectSessions(e *colEnv) int {
 // colTotalSessions is sessions.conn_total_sessions: COUNT(*) of session_log,
 // 0 on any sqlite or OS error.
 func colTotalSessions(e *colEnv) int {
-	db, err := sqlConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		return 0
 	}
-	defer db.close()
-	for _, p := range []string{"PRAGMA busy_timeout=5000", // WAL: sqlConnect
+	defer db.Close()
+	for _, p := range []string{"PRAGMA busy_timeout=5000", // WAL: platform.SqlConnect
 		"PRAGMA wal_autocheckpoint=1000", "PRAGMA journal_size_limit=67108864"} {
-		if _, err := db.query(p); err != nil {
+		if _, err := db.Query(p); err != nil {
 			return 0
 		}
 	}
-	row, err := db.queryRow("SELECT COUNT(*) FROM session_log")
+	row, err := db.QueryRow("SELECT COUNT(*) FROM session_log")
 	if err != nil || row == nil {
 		return 0
 	}
-	n, ok := sqlColInt(row[0])
+	n, ok := platform.SqlColInt(row[0])
 	if !ok {
 		return 0
 	}
@@ -172,11 +175,11 @@ func colDispatchRun(logf func(string), f func()) (ok bool) {
 		case colHandoff:
 			logf("collect handoff: " + x.why)
 			ok = false
-		case ptQUnsure:
-			logf("collect handoff: " + x.why)
+		case pyx.PtQUnsure:
+			logf("collect handoff: " + x.Why)
 			ok = false
 		case colDBError:
-			if isLockedOrBusy(x.err) {
+			if platform.IsLockedOrBusy(x.err) {
 				logf("collect deferred after SQLite contention")
 				ok = true
 				return
@@ -184,7 +187,7 @@ func colDispatchRun(logf func(string), f func()) (ok bool) {
 			logf("collect handoff: db error: " + x.err.Error())
 			ok = false
 		default:
-			var pe *sqlError
+			var pe *platform.SqlError
 			if err, isErr := r.(error); isErr && errors.As(err, &pe) {
 				logf("collect handoff: " + pe.Error())
 				ok = false

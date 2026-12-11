@@ -30,6 +30,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 	"github.com/valyala/fastjson"
 )
@@ -42,7 +45,7 @@ type colParseKey struct {
 }
 
 // colParseMemo is _parse_session_jsonl_cache (per process).
-var colParseMemo = map[colParseKey]jsonObj{}
+var colParseMemo = map[colParseKey]pyx.JsonObj{}
 
 var colComputeCacheOnce sync.Once
 
@@ -56,11 +59,13 @@ func colPathKey(path string) string {
 
 // colParseSession is _parse_session_jsonl(path) (no window). nil is Python's
 // None. The result is the caller's own copy.
-func colParseSession(e *colEnv, path string) jsonObj { return colParseSessionWindow(e, path, "", "") }
+func colParseSession(e *colEnv, path string) pyx.JsonObj {
+	return colParseSessionWindow(e, path, "", "")
+}
 
 // colParseSessionWindow is _parse_session_jsonl(path, window_start, window_end)
 // with the bounds as their isoformat() ("" = None), as native_compute passes them.
-func colParseSessionWindow(e *colEnv, path, ws, we string) jsonObj {
+func colParseSessionWindow(e *colEnv, path, ws, we string) pyx.JsonObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // opening raises OSError / PermissionError: None
@@ -70,7 +75,7 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) jsonObj {
 	}
 	mk := colParseKey{path, ws, we, st.Size(), st.ModTime().UnixNano()}
 	if v, ok := colParseMemo[mk]; ok {
-		return colDeepCopy(v).(jsonObj)
+		return colDeepCopy(v).(pyx.JsonObj)
 	}
 	key := colPathKey(path)
 	job := computeJob{kind: "session", src: key, reason: colSidechainPathReason(path), ws: ws, we: we}
@@ -122,14 +127,14 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) jsonObj {
 			colFail("parse_fallback_" + colReasonSlug(h.Reason))
 		}
 	}
-	var sm surMasker // the topic candidates carry lone surrogate escapes as the transcript did
-	v, err := sm.loads(string(body))
+	var sm pyx.SurMasker // the topic candidates carry lone surrogate escapes as the transcript did
+	v, err := sm.Loads(string(body))
 	if err != nil {
 		colFail("parse_result_json")
 	}
-	var out jsonObj
+	var out pyx.JsonObj
 	if v != nil {
-		o, ok := v.(jsonObj)
+		o, ok := v.(pyx.JsonObj)
 		if !ok {
 			colFail("parse_result_shape")
 		}
@@ -142,7 +147,7 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) jsonObj {
 	if out == nil {
 		return nil
 	}
-	return colDeepCopy(out).(jsonObj)
+	return colDeepCopy(out).(pyx.JsonObj)
 }
 
 // colParseLarge is _parse_session_jsonl(path) for a transcript over
@@ -150,7 +155,7 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) jsonObj {
 // pass of the transcript index; the result is never memoized), so the
 // indexed lines are projected with the "session" profile into a temporary
 // file and computeSession runs over that projection.
-func colParseLarge(e *colEnv, path, ws, we string) jsonObj {
+func colParseLarge(e *colEnv, path, ws, we string) pyx.JsonObj {
 	r, err := colTSOpenIndexed(path)
 	if err != nil {
 		return nil // open_transcript raises OSError: None
@@ -170,7 +175,7 @@ func colParseLarge(e *colEnv, path, ws, we string) jsonObj {
 // (subagent detection) and the window. Nothing is cached: the result cache is
 // keyed by a size and mtime that no longer describe the file, and the
 // per-process memo stays keyed by real stats.
-func colParseSnapshot(e *colEnv, path string, job computeJob) jsonObj {
+func colParseSnapshot(e *colEnv, path string, job computeJob) pyx.JsonObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil
@@ -214,7 +219,7 @@ func colTurns(e *colEnv, path string) (any, bool) {
 		}
 		switch {
 		case h.Status == "ok":
-			v, err := jsonLoads(string(body))
+			v, err := pyx.JsonLoads(string(body))
 			return v, err == nil
 		case h.Status == "need_models":
 			colBuildComputeCtx(e, h.Models)
@@ -236,7 +241,7 @@ func colTurns(e *colEnv, path string) (any, bool) {
 // file that cannot be stat'ed or opened has no turns (parse_session_turns
 // catches OSError and returns the empty list).
 func colTurnsSnapshot(e *colEnv, path string, job computeJob) (v any, ok bool) {
-	if _, handed := catchAs[colHandoff](func() { v, ok = colTurnsSnapshotRaw(e, path, job) }); handed {
+	if _, handed := platform.CatchAs[colHandoff](func() { v, ok = colTurnsSnapshotRaw(e, path, job) }); handed {
 		return nil, false
 	}
 	return v, ok
@@ -268,7 +273,7 @@ func colTurnsSnapshotRaw(e *colEnv, path string, job computeJob) (v any, ok bool
 		}
 		switch h.Status {
 		case "ok":
-			v, err := jsonLoads(string(body))
+			v, err := pyx.JsonLoads(string(body))
 			return v, err == nil
 		case "need_models":
 			colBuildComputeCtx(e, h.Models)
@@ -360,7 +365,7 @@ func colSnapshotCutLine(line []byte) bool {
 
 // colParseProjected runs computeSession over an uncached session projection
 // (the need_models rounds included) and applies the topic step from it.
-func colParseProjected(e *colEnv, job computeJob, proj string) jsonObj {
+func colParseProjected(e *colEnv, job computeJob, proj string) pyx.JsonObj {
 	var p fastjson.Parser
 	var body []byte
 	for runs := 1; body == nil; runs++ {
@@ -386,15 +391,15 @@ func colParseProjected(e *colEnv, job computeJob, proj string) jsonObj {
 			colFail("parse_fallback_" + colReasonSlug(h.Reason))
 		}
 	}
-	var sm surMasker
-	v, err := sm.loads(string(body))
+	var sm pyx.SurMasker
+	v, err := sm.Loads(string(body))
 	if err != nil {
 		colFail("parse_result_json")
 	}
 	if v == nil {
 		return nil
 	}
-	o, ok := v.(jsonObj)
+	o, ok := v.(pyx.JsonObj)
 	if !ok {
 		colFail("parse_result_shape")
 	}
@@ -444,24 +449,24 @@ func colProjectTemp(r io.ReadCloser, project func(line []byte) ([]byte, bool)) s
 func colComputeProjFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.Parser) (line []byte) {
 	f, err := os.Open(proj)
 	if err != nil {
-		return header(j, "fallback", obj{{"reason", jsonStr("projection open")}})
+		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("projection open")}})
 	}
 	defer f.Close()
 	js := &jobState{ctx: ctx, missing: map[string]bool{}}
 	defer func() {
 		if r := recover(); r != nil {
 			reason := fmt.Sprint(r)
-			if fe, ok := r.(fallbackErr); ok {
-				reason = fe.reason
+			if fe, ok := r.(pyx.FallbackErr); ok {
+				reason = fe.Reason
 			}
-			line = header(j, "fallback", obj{{"reason", jsonStr(reason)}})
+			line = header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
 		}
 	}()
 	var result []byte
 	if j.kind == "turns" {
 		result = computeTurns(js, projectionLines(f, p, &js.sm))
-		if js.sm.leakedBytes(result) {
-			fb("surrogate escape") // as computeOne
+		if js.sm.LeakedBytes(result) {
+			pyx.Fb("surrogate escape") // as computeOne
 		}
 	} else {
 		result = computeSession(js, sessionProjectionLines(f, p, &js.sm), j)
@@ -474,9 +479,9 @@ func colComputeProjFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.
 		sort.Strings(names)
 		items := make([][]byte, len(names))
 		for i, n := range names {
-			items[i] = jsonStr(n)
+			items[i] = pyx.JsonStr(n)
 		}
-		return header(j, "need_models", obj{{"models", encodeArr(items)}})
+		return header(j, "need_models", pyx.Obj{{K: "models", V: pyx.EncodeArr(items)}})
 	}
 	return append(append(header(j, "ok", nil), '\t'), result...)
 }
@@ -488,24 +493,24 @@ func colComputeProjFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.
 // remaining user records (the same lines Python's parser would read). A topic
 // holding a lone surrogate (sm: the stand-ins of the decoded result) hands
 // off: Python stores that str as it is.
-func colApplyTopic(e *colEnv, o jsonObj, sm *surMasker, more func() (string, bool)) jsonObj {
-	cands, _ := ptQGet(o, "__topic_candidates", nil).([]any)
-	haveMore, _ := ptQGet(o, "__topic_more", nil).(bool)
-	out := make(jsonObj, 0, len(o))
+func colApplyTopic(e *colEnv, o pyx.JsonObj, sm *pyx.SurMasker, more func() (string, bool)) pyx.JsonObj {
+	cands, _ := pyx.PtQGet(o, "__topic_candidates", nil).([]any)
+	haveMore, _ := pyx.PtQGet(o, "__topic_more", nil).(bool)
+	out := make(pyx.JsonObj, 0, len(o))
 	for _, kv := range o {
-		if kv.k != "__topic_candidates" && kv.k != "__topic_more" {
+		if kv.K != "__topic_candidates" && kv.K != "__topic_more" {
 			out = append(out, kv)
 		}
 	}
 	var topic any
 	found := false
 	for _, c := range cands {
-		rec, ok := c.(jsonObj)
+		rec, ok := c.(pyx.JsonObj)
 		if !ok {
 			colFail("parse_topic_candidate")
 		}
 		if t, ok := colExtractTopic(e, colTaskUserText(e, rec)); ok {
-			if sm.leaked(t) {
+			if sm.Leaked(t) {
 				colFail("topic_lone_surrogate")
 			}
 			topic, found = t, true
@@ -520,14 +525,14 @@ func colApplyTopic(e *colEnv, o jsonObj, sm *surMasker, more func() (string, boo
 	return jsonObjSetKey(out, "topic", topic)
 }
 
-func jsonObjSetKey(o jsonObj, k string, v any) jsonObj {
+func jsonObjSetKey(o pyx.JsonObj, k string, v any) pyx.JsonObj {
 	for i := range o {
-		if o[i].k == k {
-			o[i].v = v
+		if o[i].K == k {
+			o[i].V = v
 			return o
 		}
 	}
-	return append(o, jsonKV{k, v})
+	return append(o, pyx.JsonKV{K: k, V: v})
 }
 
 // colTopicFromProjection walks every user record of the session projection
@@ -565,18 +570,18 @@ func colCachedProjection(key string, size, mtime int64) (io.Reader, bool) {
 // colTopicFromReader is colTopicFromProjection over an open projection.
 func colTopicFromReader(e *colEnv, f io.Reader) (string, bool) {
 	r := bufio.NewReaderSize(f, 1<<20)
-	var sm surMasker
+	var sm pyx.SurMasker
 	for {
 		line, err := r.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 && !surelyNotJSON(line) {
-			v, jerr := sm.loads(string(line))
-			rec, ok := v.(jsonObj)
+			v, jerr := sm.Loads(string(line))
+			rec, ok := v.(pyx.JsonObj)
 			if jerr != nil || !ok {
 				colFail("parse_topic_projection_line")
 			}
-			if ptQGet(rec, "type", nil) == "user" {
+			if pyx.PtQGet(rec, "type", nil) == "user" {
 				if t, ok := colExtractTopic(e, colTaskUserText(e, rec)); ok {
-					if sm.leaked(t) {
+					if sm.Leaked(t) {
 						colFail("topic_lone_surrogate")
 					}
 					return t, true
@@ -592,7 +597,7 @@ func colTopicFromReader(e *colEnv, f io.Reader) (string, bool) {
 // ---- topic ---------------------------------------------------------------------------
 
 var (
-	colANSIEscapeRe = lazyPy(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
+	colANSIEscapeRe = pyx.LazyPy(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
 		`|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`+
 		`|\x1b[()][0-2A-Z]`+
 		`|\x1b[@-Z\\-_]`+
@@ -613,7 +618,7 @@ var (
 
 // colStripANSI is runtime._strip_ansi(text).
 func colStripANSI(s string) string {
-	s = reSub(colANSIEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
+	s = pyx.ReSub(colANSIEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
 	return strings.ReplaceAll(s, "\x07", "")
 }
 
@@ -646,17 +651,17 @@ func colExtractTopic(e *colEnv, text string) (string, bool) {
 	if text == "" {
 		return "", false
 	}
-	text = colStripANSI(stripSpace(text))
+	text = colStripANSI(pyx.StripSpace(text))
 	for _, p := range colTopicPrefixes {
 		if colHasPrefixFold(text, p) {
-			text = stripSpace(text[len(p):])
+			text = pyx.StripSpace(text[len(p):])
 			break
 		}
 	}
 	for _, line := range strings.Split(text, "\n") {
-		line = stripSpace(line)
+		line = pyx.StripSpace(line)
 		if strings.HasPrefix(line, "#") {
-			text = stripSpace(strings.TrimLeft(line, "# "))
+			text = pyx.StripSpace(strings.TrimLeft(line, "# "))
 			break
 		}
 		if line != "" {
@@ -668,8 +673,8 @@ func colExtractTopic(e *colEnv, text string) (string, bool) {
 	if !ok {
 		return "", false // redact_credentials raised: `except Exception: return None`
 	}
-	if runeLen(text) > 120 {
-		text = runeHead(text, 117) + "..."
+	if pyx.RuneLen(text) > 120 {
+		text = pyx.RuneHead(text, 117) + "..."
 	}
 	return text, text != ""
 }
@@ -706,7 +711,7 @@ func colCommandTaskText(e *colEnv, text string) string {
 	fields := map[string]string{}
 	pos := 0
 	for pos < len(text) {
-		if stripSpace(text[pos:]) == "" {
+		if pyx.StripSpace(text[pos:]) == "" {
 			break
 		}
 		name, tagEnd, ok := ptQCommandTag(text, pos)
@@ -724,16 +729,16 @@ func colCommandTaskText(e *colEnv, text string) string {
 		fields[name] = text[tagEnd : tagEnd+rel]
 		pos = tagEnd + rel + len(closeTag)
 	}
-	m := reFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
+	m := pyx.ReFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
 	if m == nil {
 		return ""
 	}
-	name, _, _, _ := pyreGroup(m, 1)
+	name, _, _, _ := pyx.PyreGroup(m, 1)
 	lower := strings.ToLower(name) // [A-Za-z0-9:_+.-] only
 	if lower == "compact" || lower == "clear" {
 		return ""
 	}
-	args := stripSpace(fields["args"])
+	args := pyx.StripSpace(fields["args"])
 	if args == "" && ptQLocalSlashCommands[lower] {
 		if _, installed := colBuildComputeCtx(e, nil).resolveSkill(name); !installed {
 			return ""
@@ -746,14 +751,14 @@ func colCommandTaskText(e *colEnv, text string) string {
 }
 
 // colTaskUserText is quality_archive._task_user_text(record).
-func colTaskUserText(e *colEnv, rec jsonObj) string {
-	if ptQTruthy(ptQGet(rec, "isMeta", nil)) || ptQTruthy(ptQGet(rec, "isCompactSummary", nil)) {
+func colTaskUserText(e *colEnv, rec pyx.JsonObj) string {
+	if pyx.PtQTruthy(pyx.PtQGet(rec, "isMeta", nil)) || pyx.PtQTruthy(pyx.PtQGet(rec, "isCompactSummary", nil)) {
 		return ""
 	}
-	message := ptQGet(rec, "message", jsonObj{})
+	message := pyx.PtQGet(rec, "message", pyx.JsonObj{})
 	content := message
-	if m, ok := message.(jsonObj); ok {
-		content = ptQGet(m, "content", nil)
+	if m, ok := message.(pyx.JsonObj); ok {
+		content = pyx.PtQGet(m, "content", nil)
 	}
 	var parts []any
 	switch c := content.(type) {
@@ -764,9 +769,9 @@ func colTaskUserText(e *colEnv, rec jsonObj) string {
 			switch blk := b.(type) {
 			case string:
 				parts = append(parts, blk)
-			case jsonObj:
-				if ptQGet(blk, "type", nil) == "text" {
-					parts = append(parts, ptQGet(blk, "text", ""))
+			case pyx.JsonObj:
+				if pyx.PtQGet(blk, "type", nil) == "text" {
+					parts = append(parts, pyx.PtQGet(blk, "text", ""))
 				}
 			}
 		}
@@ -779,13 +784,13 @@ func colTaskUserText(e *colEnv, rec jsonObj) string {
 		if !ok {
 			continue
 		}
-		text := stripSpace(part)
+		text := pyx.StripSpace(part)
 		for strings.HasPrefix(text, "<system-reminder>") {
 			end := strings.Index(text, "</system-reminder>")
 			if end < 0 {
 				text = ""
 			} else {
-				text = stripSpace(text[end+len("</system-reminder>"):])
+				text = pyx.StripSpace(text[end+len("</system-reminder>"):])
 			}
 		}
 		if text == "" {
@@ -817,9 +822,9 @@ func colTaskUserText(e *colEnv, rec jsonObj) string {
 var colBucketFields = []string{"inp", "out", "cr", "cc", "cc_1h", "cc_5m"}
 
 // colEmptyModelBuckets is _empty_model_buckets().
-func colEmptyModelBuckets() jsonObj {
-	return jsonObj{{"fresh_input", int64(0)}, {"cache_read", int64(0)}, {"cache_create", int64(0)},
-		{"cache_create_1h", int64(0)}, {"cache_create_5m", int64(0)}, {"output", int64(0)}}
+func colEmptyModelBuckets() pyx.JsonObj {
+	return pyx.JsonObj{{K: "fresh_input", V: int64(0)}, {K: "cache_read", V: int64(0)}, {K: "cache_create", V: int64(0)},
+		{K: "cache_create_1h", V: int64(0)}, {K: "cache_create_5m", V: int64(0)}, {K: "output", V: int64(0)}}
 }
 
 // colPyInt is int(v or 0) for a decoded or Go-built number.
@@ -842,26 +847,26 @@ func colPyInt(v any) int64 {
 		}
 		return int64(x)
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
 				colFail("usage_int_overflow")
 			}
 			return n
 		}
-		return colPyInt(pyFloatOf(x))
+		return colPyInt(pyx.FloatOf(x))
 	}
 	colFail("usage_int_of_type")
 	return 0
 }
 
 // colNetRequestIsEmpty is _net_request_is_empty(u).
-func colNetRequestIsEmpty(u jsonObj) bool {
-	if ptQTruthy(ptQGet(u, "n", int64(1))) {
+func colNetRequestIsEmpty(u pyx.JsonObj) bool {
+	if pyx.PtQTruthy(pyx.PtQGet(u, "n", int64(1))) {
 		return false
 	}
 	for _, f := range colBucketFields {
-		if colPyInt(ptQGet(u, f, nil)) != 0 {
+		if colPyInt(pyx.PtQGet(u, f, nil)) != 0 {
 			return false
 		}
 	}
@@ -869,33 +874,33 @@ func colNetRequestIsEmpty(u jsonObj) bool {
 }
 
 // colAddBuckets adds a request's usage to a model bucket (ordered dict).
-func colAddBuckets(b jsonObj, inp, cr, cc, cc1h, cc5m, out int64) {
+func colAddBuckets(b pyx.JsonObj, inp, cr, cc, cc1h, cc5m, out int64) {
 	for i, d := range []int64{inp, cr, cc, cc1h, cc5m, out} {
-		b[i].v = b[i].v.(int64) + d
+		b[i].V = b[i].V.(int64) + d
 	}
 }
 
 // colGetOrAdd is d.setdefault(k, make()).
-func colGetOrAdd(d *jsonObj, k string, mk func() any) any {
+func colGetOrAdd(d *pyx.JsonObj, k string, mk func() any) any {
 	for _, kv := range *d {
-		if kv.k == k {
-			return kv.v
+		if kv.K == k {
+			return kv.V
 		}
 	}
 	v := mk()
-	*d = append(*d, jsonKV{k, v})
+	*d = append(*d, pyx.JsonKV{K: k, V: v})
 	return v
 }
 
-// colPyObjRef is a jsonObj that can grow in place inside another jsonObj.
-type colPyObjRef struct{ o jsonObj }
+// colPyObjRef is a pyx.JsonObj that can grow in place inside another pyx.JsonObj.
+type colPyObjRef struct{ o pyx.JsonObj }
 
 // colDailyUsageFromMerged is _daily_usage_from_merged(merged).
-func colDailyUsageFromMerged(merged jsonObj) jsonObj {
-	combined := jsonObj{}
+func colDailyUsageFromMerged(merged pyx.JsonObj) pyx.JsonObj {
+	combined := pyx.JsonObj{}
 	refs := map[string]*colPyObjRef{}
 	for _, kv := range merged {
-		u, ok := kv.v.(jsonObj)
+		u, ok := kv.V.(pyx.JsonObj)
 		if !ok {
 			colFail("request_usage_not_dict")
 		}
@@ -903,7 +908,7 @@ func colDailyUsageFromMerged(merged jsonObj) jsonObj {
 			continue
 		}
 		day := "undated" // UNDATED_USAGE_KEY
-		if dv := ptQGet(u, "day", nil); ptQTruthy(dv) {
+		if dv := pyx.PtQGet(u, "day", nil); pyx.PtQTruthy(dv) {
 			s, isStr := dv.(string)
 			if !isStr {
 				colFail("request_day_not_str")
@@ -911,7 +916,7 @@ func colDailyUsageFromMerged(merged jsonObj) jsonObj {
 			day = s
 		}
 		model := "unknown"
-		if mv := ptQGet(u, "model", nil); ptQTruthy(mv) {
+		if mv := pyx.PtQGet(u, "model", nil); pyx.PtQTruthy(mv) {
 			s, isStr := mv.(string)
 			if !isStr {
 				colFail("request_model_not_str")
@@ -922,14 +927,14 @@ func colDailyUsageFromMerged(merged jsonObj) jsonObj {
 		if !ok {
 			ref = &colPyObjRef{}
 			refs[day] = ref
-			combined = append(combined, jsonKV{day, nil})
+			combined = append(combined, pyx.JsonKV{K: day, V: nil})
 		}
-		b := colGetOrAdd(&ref.o, model, func() any { return colEmptyModelBuckets() }).(jsonObj)
-		colAddBuckets(b, colPyInt(ptQGet(u, "inp", nil)), colPyInt(ptQGet(u, "cr", nil)), colPyInt(ptQGet(u, "cc", nil)),
-			colPyInt(ptQGet(u, "cc_1h", nil)), colPyInt(ptQGet(u, "cc_5m", nil)), colPyInt(ptQGet(u, "out", nil)))
+		b := colGetOrAdd(&ref.o, model, func() any { return colEmptyModelBuckets() }).(pyx.JsonObj)
+		colAddBuckets(b, colPyInt(pyx.PtQGet(u, "inp", nil)), colPyInt(pyx.PtQGet(u, "cr", nil)), colPyInt(pyx.PtQGet(u, "cc", nil)),
+			colPyInt(pyx.PtQGet(u, "cc_1h", nil)), colPyInt(pyx.PtQGet(u, "cc_5m", nil)), colPyInt(pyx.PtQGet(u, "out", nil)))
 	}
 	for i := range combined {
-		combined[i].v = refs[combined[i].k].o
+		combined[i].V = refs[combined[i].K].o
 	}
 	return combined
 }
@@ -937,13 +942,13 @@ func colDailyUsageFromMerged(merged jsonObj) jsonObj {
 // colDeepCopy is copy.deepcopy for decoded values.
 func colDeepCopy(v any) any {
 	switch x := v.(type) {
-	case jsonObj:
+	case pyx.JsonObj:
 		if x == nil {
-			return jsonObj(nil)
+			return pyx.JsonObj(nil)
 		}
-		out := make(jsonObj, len(x))
+		out := make(pyx.JsonObj, len(x))
 		for i, kv := range x {
-			out[i] = jsonKV{kv.k, colDeepCopy(kv.v)}
+			out[i] = pyx.JsonKV{K: kv.K, V: colDeepCopy(kv.V)}
 		}
 		return out
 	case []any:

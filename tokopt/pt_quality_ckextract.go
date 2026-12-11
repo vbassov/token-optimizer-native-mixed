@@ -4,7 +4,7 @@ package main
 // (_iter_tail_lines, _tool_result_text, _tool_call_target,
 // _first_task_user_message).
 //
-// The state is built as the same generic tree Python builds (jsonObj / []any,
+// The state is built as the same generic tree Python builds (pyx.JsonObj / []any,
 // tuples as two- or three-element lists): compact_capture runs
 // redact_credentials_deep over it before rendering and serialising, and both
 // of those read the redacted tree.
@@ -19,15 +19,18 @@ import (
 	"os"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 var (
-	ptQQuestionRe        = lazyPy(`\?|TODO|FIXME|HACK|XXX`, reI)
-	ptQTodoFixmeRe       = lazyPy(`\bTODO\b|\bFIXME\b`, reI)
-	ptQSentenceBreakRe   = lazyPy(`[.!?\n]`, 0)
-	ptQExtractDecisionRe = lazyPy(`\b(chose|decided|because|instead of|went with|going with|switched to|`+
+	ptQQuestionRe        = pyx.LazyPy(`\?|TODO|FIXME|HACK|XXX`, pyx.ReI)
+	ptQTodoFixmeRe       = pyx.LazyPy(`\bTODO\b|\bFIXME\b`, pyx.ReI)
+	ptQSentenceBreakRe   = pyx.LazyPy(`[.!?\n]`, 0)
+	ptQExtractDecisionRe = pyx.LazyPy(`\b(chose|decided|because|instead of|went with|going with|switched to|`+
 		`prefer|better to|should use|will use|picking|opting for|let's use|`+
-		`using .+ over|settled on|sticking with)\b`, reI)
+		`using .+ over|settled on|sticking with)\b`, pyx.ReI)
 )
 
 // ptQUniversalLines splits b like io.StringIO(newline=None).readlines():
@@ -64,7 +67,7 @@ func ptQUniversalLines(b []byte) [][]byte {
 // JSONDecodeError, or a line the JSON port cannot judge (skipped). Lone
 // surrogate escapes read as stand-ins. The file is read with errors="replace".
 func ptQParseLine(line []byte) (any, bool) {
-	v, err := (&surMasker{}).loads(cmDecodeUTF8Replace(line))
+	v, err := (&pyx.SurMasker{}).Loads(pyx.CmDecodeUTF8Replace(line))
 	return v, err == nil
 }
 
@@ -73,7 +76,7 @@ func ptQLineChars(line []byte) int {
 	if utf8.Valid(line) {
 		return utf8.RuneCount(line)
 	}
-	return utf8.RuneCountInString(cmDecodeUTF8Replace(line))
+	return utf8.RuneCountInString(pyx.CmDecodeUTF8Replace(line))
 }
 
 // ptQTailRecords is the records of _iter_tail_lines(path, n) as
@@ -186,38 +189,38 @@ func ptQToolResultTextOf(content any) string {
 			switch blk := b.(type) {
 			case string:
 				parts = append(parts, blk)
-			case jsonObj:
-				if t, ok := ptQGet(blk, "text", nil).(string); ok {
+			case pyx.JsonObj:
+				if t, ok := pyx.PtQGet(blk, "text", nil).(string); ok {
 					parts = append(parts, t)
 				}
 			}
 		}
 		return strings.Join(parts, "\n")
 	}
-	if !ptQTruthy(content) {
+	if !pyx.PtQTruthy(content) {
 		return ""
 	}
-	return ptQStr(content)
+	return pyx.PtQStr(content)
 }
 
 // ptQToolCallTarget is continuity._tool_call_target(name, inp).
 func ptQToolCallTarget(inp any) string {
-	d, ok := inp.(jsonObj)
+	d, ok := inp.(pyx.JsonObj)
 	if !ok {
 		return ""
 	}
-	if p := ptQOr(ptQOr(ptQGet(d, "file_path", nil), ptQGet(d, "path", nil)), ""); ptQTruthy(p) {
-		return ptQStr(p)
+	if p := ptQOr(ptQOr(pyx.PtQGet(d, "file_path", nil), pyx.PtQGet(d, "path", nil)), ""); pyx.PtQTruthy(p) {
+		return pyx.PtQStr(p)
 	}
-	if c := ptQOr(ptQOr(ptQGet(d, "command", nil), ptQGet(d, "cmd", nil)), ""); ptQTruthy(c) {
-		return ptQStr(c)
+	if c := ptQOr(ptQOr(pyx.PtQGet(d, "command", nil), pyx.PtQGet(d, "cmd", nil)), ""); pyx.PtQTruthy(c) {
+		return pyx.PtQStr(c)
 	}
 	return ""
 }
 
 // firstTaskUserMessage is continuity._first_task_user_message: the first
 // user task text and its source id (id nil when missing).
-func firstTaskUserMessage(e *ptQEnv, path string) (text string, id any, found bool) {
+func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, found bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", nil, false
@@ -247,7 +250,7 @@ func firstTaskUserMessage(e *ptQEnv, path string) (text string, id any, found bo
 				break
 			}
 			if len(line) > 64*1024*1024 {
-				ptQFail("transcript line over 64 MiB")
+				pyx.PtQFail("transcript line over 64 MiB")
 			}
 		}
 		if len(line) == 0 {
@@ -262,37 +265,37 @@ func firstTaskUserMessage(e *ptQEnv, path string) (text string, id any, found bo
 		if !isJSON {
 			continue
 		}
-		rec, isDict := v.(jsonObj)
-		if !isDict || ptQGet(rec, "type", nil) != "user" || ptQTruthy(ptQGet(rec, "isSidechain", nil)) {
+		rec, isDict := v.(pyx.JsonObj)
+		if !isDict || pyx.PtQGet(rec, "type", nil) != "user" || pyx.PtQTruthy(pyx.PtQGet(rec, "isSidechain", nil)) {
 			continue
 		}
-		t := stripSpace(taskUserText(e, rec))
+		t := pyx.StripSpace(taskUserText(e, rec))
 		if t == "" {
 			continue
 		}
 		var mid any
-		if m, ok := ptQGet(rec, "message", nil).(jsonObj); ok {
-			mid = ptQGet(m, "id", nil)
+		if m, ok := pyx.PtQGet(rec, "message", nil).(pyx.JsonObj); ok {
+			mid = pyx.PtQGet(m, "id", nil)
 		}
-		return t, ptQOr(ptQGet(rec, "uuid", nil), mid), true
+		return t, ptQOr(pyx.PtQGet(rec, "uuid", nil), mid), true
 	}
 }
 
-func ptQSplitSentenceBreaks(s string) []string { return reSplit(ptQSentenceBreakRe(), s) }
+func ptQSplitSentenceBreaks(s string) []string { return pyx.ReSplit(ptQSentenceBreakRe(), s) }
 
 // ptQNeedStr is a value Python would pass to redact_credentials / slice as a
 // str: anything else crashes there, so it hands off.
 func ptQNeedStr(v any, what string) string {
 	s, ok := v.(string)
 	if !ok {
-		ptQFail("non-str " + what)
+		pyx.PtQFail("non-str " + what)
 	}
 	return s
 }
 
 // ptQExtractSessionState is continuity._extract_session_state(path) with the
 // default tail of 500 records. ok=false is Python's None.
-func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
+func extractSessionState(e *platform.Env, path string) (state pyx.JsonObj, ok bool) {
 	const tailLines = 500
 	maxFiles := intEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_FILES", 10)
 	refused := false
@@ -337,33 +340,33 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 	}
 
 	for _, rv := range records {
-		record, isDict := rv.(jsonObj)
-		if !isDict || ptQTruthy(ptQGet(record, "isSidechain", nil)) {
+		record, isDict := rv.(pyx.JsonObj)
+		if !isDict || pyx.PtQTruthy(pyx.PtQGet(record, "isSidechain", nil)) {
 			continue
 		}
-		recType := ptQGet(record, "type", nil)
+		recType := pyx.PtQGet(record, "type", nil)
 
 		if recType == "user" {
 			text := redact(taskUserText(e, record))
-			if stripSpace(text) != "" {
-				lastUser = stripSpace(text)
-				userTexts = append(userTexts, ptQTextSrc{lastUser, ptQGet(record, "uuid", nil)})
+			if pyx.StripSpace(text) != "" {
+				lastUser = pyx.StripSpace(text)
+				userTexts = append(userTexts, ptQTextSrc{lastUser, pyx.PtQGet(record, "uuid", nil)})
 				if len(userTexts) > 80 {
 					userTexts = userTexts[1:]
 				}
 			}
-			if msg, isObj := ptQGet(record, "message", jsonObj{}).(jsonObj); isObj {
-				if content, isList := ptQGet(msg, "content", nil).([]any); isList {
+			if msg, isObj := pyx.PtQGet(record, "message", pyx.JsonObj{}).(pyx.JsonObj); isObj {
+				if content, isList := pyx.PtQGet(msg, "content", nil).([]any); isList {
 					for _, b := range content {
-						blk, isBlk := b.(jsonObj)
-						if !isBlk || ptQGet(blk, "type", nil) != "tool_result" {
+						blk, isBlk := b.(pyx.JsonObj)
+						if !isBlk || pyx.PtQGet(blk, "type", nil) != "tool_result" {
 							continue
 						}
-						id := ptQStr(ptQOr(ptQGet(blk, "tool_use_id", nil), ""))
+						id := pyx.PtQStr(ptQOr(pyx.PtQGet(blk, "tool_use_id", nil), ""))
 						toolResults = append(toolResults, ptQToolResultObs{
 							toolUseID: id,
-							isError:   ptQTruthy(ptQGet(blk, "is_error", nil)),
-							text:      ptQResultExcerpt(redact(ptQToolResultTextOf(ptQGet(blk, "content", nil)))),
+							isError:   pyx.PtQTruthy(pyx.PtQGet(blk, "is_error", nil)),
+							text:      ptQResultExcerpt(redact(ptQToolResultTextOf(pyx.PtQGet(blk, "content", nil)))),
 						})
 						if len(toolResults) > 200 {
 							toolResults = toolResults[1:]
@@ -371,8 +374,8 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 					}
 				}
 			}
-			if reSearch(ptQQuestionRe(), text) != nil {
-				snippet := stripSpace(runeHead(text, 200))
+			if pyx.ReSearch(ptQQuestionRe(), text) != nil {
+				snippet := pyx.StripSpace(pyx.RuneHead(text, 200))
 				if snippet != "" && !hasStr(openQuestions, snippet) {
 					openQuestions = append(openQuestions, snippet)
 				}
@@ -380,25 +383,25 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 		}
 
 		if recType == "assistant" {
-			msg, isObj := ptQGet(record, "message", jsonObj{}).(jsonObj)
+			msg, isObj := pyx.PtQGet(record, "message", pyx.JsonObj{}).(pyx.JsonObj)
 			if !isObj {
-				msg = jsonObj{}
+				msg = pyx.JsonObj{}
 			}
 			assistantText := ""
-			if content, isList := ptQGet(msg, "content", []any{}).([]any); isList {
+			if content, isList := pyx.PtQGet(msg, "content", []any{}).([]any); isList {
 				for _, b := range content {
-					block, isBlk := b.(jsonObj)
+					block, isBlk := b.(pyx.JsonObj)
 					if !isBlk {
 						continue
 					}
-					switch ptQGet(block, "type", nil) {
+					switch pyx.PtQGet(block, "type", nil) {
 					case "text":
-						txt := redact(ptQNeedStr(ptQGet(block, "text", ""), "assistant text"))
+						txt := redact(ptQNeedStr(pyx.PtQGet(block, "text", ""), "assistant text"))
 						assistantText += txt + " "
-						if reSearch(ptQExtractDecisionRe(), txt) != nil {
+						if pyx.ReSearch(ptQExtractDecisionRe(), txt) != nil {
 							for _, sentence := range ptQSplitSentenceBreaks(txt) {
-								if reSearch(ptQExtractDecisionRe(), sentence) != nil {
-									snippet := runeHead(stripSpace(sentence), 200)
+								if pyx.ReSearch(ptQExtractDecisionRe(), sentence) != nil {
+									snippet := pyx.RuneHead(pyx.StripSpace(sentence), 200)
 									if snippet != "" && !hasStr(decisions, snippet) {
 										decisions = append(decisions, snippet)
 									}
@@ -406,11 +409,11 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 								}
 							}
 						}
-						if reSearch(ptQQuestionRe(), txt) != nil {
+						if pyx.ReSearch(ptQQuestionRe(), txt) != nil {
 							for _, sentence := range ptQSplitSentenceBreaks(txt) {
-								s := stripSpace(sentence)
-								if s != "" && (strings.Contains(s, "?") || reSearch(ptQTodoFixmeRe(), s) != nil) {
-									if c := runeHead(s, 200); !hasStr(openQuestions, c) {
+								s := pyx.StripSpace(sentence)
+								if s != "" && (strings.Contains(s, "?") || pyx.ReSearch(ptQTodoFixmeRe(), s) != nil) {
+									if c := pyx.RuneHead(s, 200); !hasStr(openQuestions, c) {
 										openQuestions = append(openQuestions, c)
 									}
 									break
@@ -418,13 +421,13 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 							}
 						}
 					case "tool_use":
-						toolName := ptQGet(block, "name", "")
-						inp := ptQGet(block, "input", jsonObj{})
-						if tuid := ptQGet(block, "id", nil); ptQTruthy(tuid) {
+						toolName := pyx.PtQGet(block, "name", "")
+						inp := pyx.PtQGet(block, "input", pyx.JsonObj{})
+						if tuid := pyx.PtQGet(block, "id", nil); pyx.PtQTruthy(tuid) {
 							toolCalls = append(toolCalls, ptQToolCall{
-								id:     ptQStr(tuid),
-								name:   ptQStr(ptQOr(toolName, "")),
-								target: runeHead(redact(ptQToolCallTarget(inp)), 200),
+								id:     pyx.PtQStr(tuid),
+								name:   pyx.PtQStr(ptQOr(toolName, "")),
+								target: pyx.RuneHead(redact(ptQToolCallTarget(inp)), 200),
 							})
 							if len(toolCalls) > 200 {
 								toolCalls = toolCalls[1:]
@@ -433,14 +436,14 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 						isFileTool := toolName == "Edit" || toolName == "Write" || toolName == "Read"
 						isAgentTool := toolName == "Task" || toolName == "Agent"
 						if (isFileTool && fileCount < maxFiles) || isAgentTool || toolName == "TodoWrite" {
-							if _, isDict := inp.(jsonObj); !isDict {
-								ptQFail("tool_use input that is not a dict (AttributeError in Python)")
+							if _, isDict := inp.(pyx.JsonObj); !isDict {
+								pyx.PtQFail("tool_use input that is not a dict (AttributeError in Python)")
 							}
 						}
-						in, _ := inp.(jsonObj)
+						in, _ := inp.(pyx.JsonObj)
 						if isFileTool && fileCount < maxFiles {
-							pathV := ptQGet(in, "file_path", "")
-							if ptQTruthy(pathV) {
+							pathV := pyx.PtQGet(in, "file_path", "")
+							if pyx.PtQTruthy(pathV) {
 								pth := ptQNeedStr(pathV, "tool file_path (unhashable or non-str)")
 								if !seenFiles[pth] {
 									seenFiles[pth] = true
@@ -449,15 +452,15 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 										action = "read"
 									}
 									lineRange := ""
-									if off := ptQGet(in, "offset", nil); ptQTruthy(off) {
-										lineRange = "line " + ptQStr(off)
-										if lim := ptQGet(in, "limit", nil); ptQTruthy(lim) {
-											offN, okO := ptQNumOf(off)
-											limN, okL := ptQNumOf(lim)
+									if off := pyx.PtQGet(in, "offset", nil); pyx.PtQTruthy(off) {
+										lineRange = "line " + pyx.PtQStr(off)
+										if lim := pyx.PtQGet(in, "limit", nil); pyx.PtQTruthy(lim) {
+											offN, okO := pyx.PtQNumOf(off)
+											limN, okL := pyx.PtQNumOf(lim)
 											if !okO || !okL {
-												ptQFail("offset + limit of non-numbers")
+												pyx.PtQFail("offset + limit of non-numbers")
 											}
-											lineRange += "-" + pyAddN(offN, limN).str()
+											lineRange += "-" + pyx.AddN(offN, limN).Str()
 										}
 									}
 									if action == "modified" {
@@ -474,27 +477,27 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 						}
 						if isAgentTool {
 							var agentType any
-							if v, has := jsonObjGet(in, "subagent_type"); has {
+							if v, has := pyx.JsonObjGet(in, "subagent_type"); has {
 								agentType = v
-							} else if v, has := jsonObjGet(in, "description"); has {
+							} else if v, has := pyx.JsonObjGet(in, "description"); has {
 								agentType = v
 							} else {
 								agentType = "unknown"
 							}
-							desc := runeHead(redact(ptQNeedStr(ptQGet(in, "description", ""), "agent description")), 100)
+							desc := pyx.RuneHead(redact(ptQNeedStr(pyx.PtQGet(in, "description", ""), "agent description")), 100)
 							agentState = append(agentState, []any{agentType, desc})
 						}
 						if toolName == "TodoWrite" {
-							if tl, isList := ptQGet(in, "todos", []any{}).([]any); isList {
+							if tl, isList := pyx.PtQGet(in, "todos", []any{}).([]any); isList {
 								todos = []any{}
 								todoList = nil
 								for _, t := range tl {
-									td, isTD := t.(jsonObj)
+									td, isTD := t.(pyx.JsonObj)
 									if !isTD {
 										continue
 									}
-									c := runeHead(redact(ptQNeedStr(ptQGet(td, "content", ""), "todo content")), 120)
-									st := ptQGet(td, "status", "")
+									c := pyx.RuneHead(redact(ptQNeedStr(pyx.PtQGet(td, "content", ""), "todo content")), 120)
+									st := pyx.PtQGet(td, "status", "")
 									todos = append(todos, []any{c, st})
 									todoList = append(todoList, ptQTodo{c, st})
 								}
@@ -504,30 +507,30 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 				}
 			}
 
-			if stripSpace(assistantText) != "" {
-				lastAssistant = stripSpace(assistantText)
-				assistTexts = append(assistTexts, ptQTextSrc{lastAssistant, ptQGet(record, "uuid", nil)})
+			if pyx.StripSpace(assistantText) != "" {
+				lastAssistant = pyx.StripSpace(assistantText)
+				assistTexts = append(assistTexts, ptQTextSrc{lastAssistant, pyx.PtQGet(record, "uuid", nil)})
 				if len(assistTexts) > 60 {
 					assistTexts = assistTexts[1:]
 				}
 			}
 
-			lower := ptQPyLower(assistantText)
+			lower := pyx.PtQPyLower(assistantText)
 			if strings.Contains(lower, "error") || strings.Contains(lower, "failed") {
-				recentErrors = append(recentErrors, stripSpace(runeHead(assistantText, 300)))
+				recentErrors = append(recentErrors, pyx.StripSpace(pyx.RuneHead(assistantText, 300)))
 			} else if len(recentErrors) > 0 {
 				if strings.Contains(lower, "fix") || strings.Contains(lower, "instead") || strings.Contains(lower, "switched") {
-					errorContext = append(errorContext, []any{runeHead(recentErrors[len(recentErrors)-1], 200),
-						stripSpace(runeHead(assistantText, 200))})
+					errorContext = append(errorContext, []any{pyx.RuneHead(recentErrors[len(recentErrors)-1], 200),
+						pyx.StripSpace(pyx.RuneHead(assistantText, 200))})
 					recentErrors = nil
 				}
 			}
 		}
 	}
 
-	var objective jsonObj
+	var objective pyx.JsonObj
 	if objText, objID, found := firstTaskUserMessage(e, path); found {
-		objective = jsonObj{{"text", redact(objText)}, {"source", jsonObj{{"kind", "user_message"}, {"id", objID}}}}
+		objective = pyx.JsonObj{{K: "text", V: redact(objText)}, {K: "source", V: pyx.JsonObj{{K: "kind", V: "user_message"}, {K: "id", V: objID}}}}
 	}
 	direction, constraints, dirOK := directionScan(e, path)
 	refused = refused || !dirOK
@@ -544,7 +547,7 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 	taskState = jsonObjSet(taskState, "user_constraints", ptQListOrEmpty(constraints))
 
 	tail := func(l []any, n int64) []any {
-		out := l[pySliceTailStart(len(l), n):]
+		out := l[pyx.SliceTailStart(len(l), n):]
 		if out == nil {
 			return []any{}
 		}
@@ -556,17 +559,17 @@ func extractSessionState(e *ptQEnv, path string) (state jsonObj, ok bool) {
 	if refused {
 		return nil, false // the redactor refused a text: nothing is stored (fail closed)
 	}
-	return jsonObj{
-		{"active_files", tail(activeFiles, maxFiles)},
-		{"recent_reads", tail(recentReads, maxFiles)},
-		{"decisions", tail(decisions, 10)},
-		{"open_questions", tail(openQuestions, 5)},
-		{"agent_state", tail(agentState, 10)},
-		{"error_context", tail(errorContext, 5)},
-		{"todos", todos},
-		{"active_plan", activePlan},
-		{"current_step", jsonObj{{"last_user", runeHead(lastUser, 4000)}, {"last_assistant", runeHead(lastAssistant, 500)}}},
-		{"task_state", taskState},
+	return pyx.JsonObj{
+		{K: "active_files", V: tail(activeFiles, maxFiles)},
+		{K: "recent_reads", V: tail(recentReads, maxFiles)},
+		{K: "decisions", V: tail(decisions, 10)},
+		{K: "open_questions", V: tail(openQuestions, 5)},
+		{K: "agent_state", V: tail(agentState, 10)},
+		{K: "error_context", V: tail(errorContext, 5)},
+		{K: "todos", V: todos},
+		{K: "active_plan", V: activePlan},
+		{K: "current_step", V: pyx.JsonObj{{K: "last_user", V: pyx.RuneHead(lastUser, 4000)}, {K: "last_assistant", V: pyx.RuneHead(lastAssistant, 500)}}},
+		{K: "task_state", V: taskState},
 	}, true
 }
 

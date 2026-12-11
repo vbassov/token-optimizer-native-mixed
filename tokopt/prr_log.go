@@ -17,6 +17,9 @@ import (
 	"encoding/hex"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func prrNewline() string { return "\r\n" }
@@ -28,7 +31,7 @@ func prrAppendLine(path, line string) error { return prrAppendLineCapped(path, l
 // prrAppendLineCapped is prrAppendLine for a diagnostics log that rotates at
 // maxBytes (pt_logrotate.go).
 func prrAppendLineCapped(path, line string, maxBytes int64) error {
-	return ptAppendLog(path, []byte(line+prrNewline()), 0o600, maxBytes)
+	return platform.PtAppendLog(path, []byte(line+prrNewline()), 0o600, maxBytes)
 }
 
 // prrSafeID is re.sub(r"[^a-zA-Z0-9_-]", "", s) or "unknown".
@@ -47,16 +50,16 @@ func prrSafeID(s string) string {
 
 // prrLogDecision is read_cache._log_decision: extra holds the keyword
 // arguments (the line sorts every key); the file is logged as safe_path(file).
-func prrLogDecision(snap, decision, filePath, reason, sessionID string, extra jsonObj) {
-	entry := jsonObj{{"ts", ptNow()}, {"decision", decision}, {"file", rdSafePath(filePath)}, {"reason", reason}, {"session", sessionID}}
+func prrLogDecision(snap, decision, filePath, reason, sessionID string, extra pyx.JsonObj) {
+	entry := pyx.JsonObj{{K: "ts", V: platform.PtNow()}, {K: "decision", V: decision}, {K: "file", V: rdSafePath(filePath)}, {K: "reason", V: reason}, {K: "session", V: sessionID}}
 	for _, kv := range extra {
-		entry = jsonObjSet(entry, kv.k, kv.v)
+		entry = jsonObjSet(entry, kv.K, kv.V)
 	}
 	dir := filepath.Join(snap, "read-cache", "decisions")
 	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
-	_ = prrAppendLine(filepath.Join(dir, prrSafeID(sessionID)+".jsonl"), jsonDumps(entry, true, true))
+	_ = prrAppendLine(filepath.Join(dir, prrSafeID(sessionID)+".jsonl"), pyx.JsonDumps(entry, true, true))
 }
 
 // prrFunnel is _measure.structure_funnel.Funnel (hashed ids, tri-state fields).
@@ -114,7 +117,7 @@ func line(f *prrFunnel) string {
 		if p == nil {
 			return "null"
 		}
-		return jsonDumps(*p, true, false)
+		return pyx.JsonDumps(*p, true, false)
 	}
 	t := func(v bool) string {
 		if v {
@@ -123,10 +126,10 @@ func line(f *prrFunnel) string {
 		return "false"
 	}
 	var sb strings.Builder
-	sb.WriteString(`{"timestamp":` + pyRepr(ptNow()))
-	sb.WriteString(`,"session_id":` + jsonDumps(f.sessionKey, true, false))
-	sb.WriteString(`,"agent_id":` + jsonDumps(f.agentKey, true, false))
-	sb.WriteString(`,"tool_use_id":` + jsonDumps(f.toolKey, true, false))
+	sb.WriteString(`{"timestamp":` + pyx.Repr(platform.PtNow()))
+	sb.WriteString(`,"session_id":` + pyx.JsonDumps(f.sessionKey, true, false))
+	sb.WriteString(`,"agent_id":` + pyx.JsonDumps(f.agentKey, true, false))
+	sb.WriteString(`,"tool_use_id":` + pyx.JsonDumps(f.toolKey, true, false))
 	sb.WriteString(`,"hook_entered":true`)
 	sb.WriteString(`,"state_found":` + b(f.state))
 	sb.WriteString(`,"mtime_match":` + b(f.mtime))
@@ -135,7 +138,7 @@ func line(f *prrFunnel) string {
 	sb.WriteString(`,"structure_eligible":` + b(f.structElig))
 	sb.WriteString(`,"structure_reason":` + s(f.structReason))
 	sb.WriteString(`,"exit_reason":` + s(f.exitReason))
-	sb.WriteString(`,"mode":` + jsonDumps(f.mode, true, false))
+	sb.WriteString(`,"mode":` + pyx.JsonDumps(f.mode, true, false))
 	sb.WriteString(`,"output_emitted":` + t(f.outputEmitted))
 	sb.WriteString(`,"event_written":` + t(f.eventWritten) + `}`)
 	return sb.String()
@@ -150,5 +153,5 @@ func finish(f *prrFunnel, snap string) {
 	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
-	_ = prrAppendLineCapped(filepath.Join(dir, "structure_funnel.jsonl"), line(f), ptLogCapFunnel)
+	_ = prrAppendLineCapped(filepath.Join(dir, "structure_funnel.jsonl"), line(f), platform.PtLogCapFunnel)
 }

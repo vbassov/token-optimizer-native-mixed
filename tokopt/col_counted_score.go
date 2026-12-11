@@ -20,6 +20,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/valyala/fastjson"
 )
 
@@ -132,12 +135,12 @@ func colCtdParseISO(raw string) (int64, bool) {
 
 // colCtdLocal is CPython's local(u) (_datetimemodule.c): the local wall time
 // of Unix second u, read back as if it were UTC. ok=false where Windows
-// localtime fails. A TZ the C runtime reads itself is followed (colTZWall).
+// localtime fails. A TZ the C runtime reads itself is followed (platform.ColTZWall).
 func colCtdLocal(u int64) (int64, bool) {
 	if u < 0 || u > 32536850399 {
 		return 0, false
 	}
-	if wall := colTZWall(os.LookupEnv("TZ")); wall != nil {
+	if wall := platform.ColTZWall(os.LookupEnv("TZ")); wall != nil {
 		return wall(u), true
 	}
 	t := time.Unix(u, 0).In(time.Local)
@@ -218,7 +221,7 @@ func colCtdISO(us int64) string {
 	t := time.UnixMicro(us).UTC()
 	s := t.Format("2006-01-02T15:04:05")
 	if f := us - colFloorDiv(us, 1_000_000)*1_000_000; f != 0 {
-		s += "." + leftPad6(int(f))
+		s += "." + pyx.LeftPad6(int(f))
 	}
 	return s
 }
@@ -402,8 +405,8 @@ type colCtdModFeature struct {
 }
 
 // colCtdModFeatures is mod_compaction_booking.event_features(conn): {} on any error.
-func colCtdModFeatures(db *sqlDB) map[string]colCtdModFeature {
-	has, err := db.queryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mod_action_receipts'")
+func colCtdModFeatures(db *platform.SqlDB) map[string]colCtdModFeature {
+	has, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mod_action_receipts'")
 	if err != nil {
 		return map[string]colCtdModFeature{}
 	}
@@ -411,7 +414,7 @@ func colCtdModFeatures(db *sqlDB) map[string]colCtdModFeature {
 	if has != nil {
 		join, ttl = "LEFT JOIN mod_action_receipts r ON r.compression_event_id=c.id", "r.ttl_kind"
 	}
-	rows, err := db.query("SELECT c.id,c.feature," + ttl + " FROM compression_events c " + join +
+	rows, err := db.Query("SELECT c.id,c.feature," + ttl + " FROM compression_events c " + join +
 		" WHERE c.feature IN ('mod_clean','mod_clean_first')")
 	if err != nil {
 		return map[string]colCtdModFeature{}
@@ -484,8 +487,8 @@ type colCtdMedia struct {
 }
 
 var (
-	colCtdMediaDimsRx = lazyPy(`\b(\d{2,5})x(\d{2,5})\b`, 0)
-	colCtdMediaToolRx = lazyPy(`^replaced (\S+) \(`, 0)
+	colCtdMediaDimsRx = pyx.LazyPy(`\b(\d{2,5})x(\d{2,5})\b`, 0)
+	colCtdMediaToolRx = pyx.LazyPy(`^replaced (\S+) \(`, 0)
 	colCtdMediaGlobs  = []string{"*claude-in-chrome__computer*", "*computer_use__*", "*[Ss]creenshot*"}
 )
 
@@ -522,18 +525,18 @@ func colCtdMediaResults(path string) []colCtdMedia {
 	}
 	defer f.Close()
 	names := map[string]string{} // "s:"+id / "n" (None) -> tool name
-	idKey := func(v val) (string, bool) {
-		if isNone(v) {
+	idKey := func(v pyx.Val) (string, bool) {
+		if pyx.IsNone(v) {
 			return "n", true
 		}
-		if !isStr(v) {
+		if !pyx.IsStr(v) {
 			colFail("counted_media_tool_id_type")
 		}
-		return "s:" + strVal(v), true
+		return "s:" + pyx.StrVal(v), true
 	}
 	var out []colCtdMedia
 	var p fastjson.Parser
-	var sm surMasker // a stand-in only meets tool names here, compared with stored text
+	var sm pyx.SurMasker // a stand-in only meets tool names here, compared with stored text
 	rerr := rawTranscriptLines(f, func(line []byte) {
 		if !strings.Contains(string(line), `"tool_use"`) && !strings.Contains(string(line), `"tool_result"`) {
 			return
@@ -542,29 +545,29 @@ func colCtdMediaResults(path string) []colCtdMedia {
 		if !ok {
 			return
 		}
-		var content val
-		if isObj(d) {
-			if msg := get(d, "message"); isObj(msg) {
-				content = get(msg, "content")
+		var content pyx.Val
+		if pyx.IsObj(d) {
+			if msg := pyx.Get(d, "message"); pyx.IsObj(msg) {
+				content = pyx.Get(msg, "content")
 			}
 		}
-		if !isArr(content) {
+		if !pyx.IsArr(content) {
 			return
 		}
 		tsDone, tsOK := false, false
 		var tsUS int64
-		for _, block := range items(content) {
-			if !isObj(block) {
+		for _, block := range pyx.Items(content) {
+			if !pyx.IsObj(block) {
 				continue
 			}
-			bt := get(block, "type")
-			if strEq(bt, "tool_use") {
+			bt := pyx.Get(block, "type")
+			if pyx.StrEq(bt, "tool_use") {
 				name := ""
-				if nv := get(block, "name"); truthy(nv) {
-					if !isStr(nv) {
+				if nv := pyx.Get(block, "name"); pyx.Truthy(nv) {
+					if !pyx.IsStr(nv) {
 						colFail("counted_media_tool_name_type")
 					}
-					name = strVal(nv)
+					name = pyx.StrVal(nv)
 				}
 				matched := false
 				for _, g := range colCtdMediaGlobs {
@@ -574,22 +577,22 @@ func colCtdMediaResults(path string) []colCtdMedia {
 					}
 				}
 				if matched {
-					k, _ := idKey(get(block, "id"))
+					k, _ := idKey(pyx.Get(block, "id"))
 					names[k] = name
 				}
 				continue
 			}
-			if !strEq(bt, "tool_result") {
+			if !pyx.StrEq(bt, "tool_result") {
 				continue
 			}
-			k, _ := idKey(get(block, "tool_use_id"))
+			k, _ := idKey(pyx.Get(block, "tool_use_id"))
 			tool, in := names[k]
 			if !in {
 				continue
 			}
 			if !tsDone {
 				tsDone = true
-				if ts := get(d, "timestamp"); isStr(ts) {
+				if ts := pyx.Get(d, "timestamp"); pyx.IsStr(ts) {
 					var sec int64
 					sec, _, tsOK = countedTS(ts)
 					tsUS = sec * 1_000_000
@@ -598,31 +601,31 @@ func colCtdMediaResults(path string) []colCtdMedia {
 			if !tsOK {
 				continue
 			}
-			body := get(block, "content")
+			body := pyx.Get(block, "content")
 			parts := []*fastjson.Value{body}
-			if isArr(body) {
-				parts = items(body)
+			if pyx.IsArr(body) {
+				parts = pyx.Items(body)
 			}
 			has := false
 			var text strings.Builder
 			for _, part := range parts {
-				if isStr(part) {
-					text.WriteString(strVal(part))
-				} else if isObj(part) {
-					pt := get(part, "type")
-					if isStr(pt) && (strVal(pt) == "image" || strVal(pt) == "document" || strVal(pt) == "audio" || strVal(pt) == "video") {
+				if pyx.IsStr(part) {
+					text.WriteString(pyx.StrVal(part))
+				} else if pyx.IsObj(part) {
+					pt := pyx.Get(part, "type")
+					if pyx.IsStr(pt) && (pyx.StrVal(pt) == "image" || pyx.StrVal(pt) == "document" || pyx.StrVal(pt) == "audio" || pyx.StrVal(pt) == "video") {
 						has = true
-					} else if tv := get(part, "text"); isStr(tv) {
-						text.WriteString(strVal(tv))
+					} else if tv := pyx.Get(part, "text"); pyx.IsStr(tv) {
+						text.WriteString(pyx.StrVal(tv))
 					}
 				}
 			}
 			joined := text.String()
 			r := colCtdMedia{us: tsUS, tool: tool, hasMedia: has, textChars: utf8.RuneCountInString(joined),
 				archived: strings.Contains(joined, "Full result archived")}
-			if m := reSearch(colCtdMediaDimsRx(), joined); m != nil {
-				g1, _, _, _ := pyreGroup(m, 1)
-				g2, _, _, _ := pyreGroup(m, 2)
+			if m := pyx.ReSearch(colCtdMediaDimsRx(), joined); m != nil {
+				g1, _, _, _ := pyx.PyreGroup(m, 1)
+				g2, _, _, _ := pyx.PyreGroup(m, 2)
 				w, ok1 := colCtdAtoiASCII(g1)
 				h, ok2 := colCtdAtoiASCII(g2)
 				if !ok1 || !ok2 {
@@ -665,8 +668,8 @@ func colCtdMediaNetTokens(results []colCtdMedia, used map[int]bool, ev int64, de
 		colFail("counted_media_detail_type")
 	}
 	tool := ""
-	if m := reMatch(colCtdMediaToolRx(), text); m != nil {
-		tool, _, _, _ = pyreGroup(m, 1)
+	if m := pyx.ReMatch(colCtdMediaToolRx(), text); m != nil {
+		tool, _, _, _ = pyx.PyreGroup(m, 1)
 	}
 	best, bestGap := -1, int64(0)
 	for i, r := range results {

@@ -11,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -28,7 +31,7 @@ type cmCovered struct {
 // cmSessionIDFromEnv is session_id_from_env().
 func cmSessionIDFromEnv() string {
 	for _, k := range []string{"CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID"} {
-		if v := stripSpace(os.Getenv(k)); v != "" {
+		if v := pyx.StripSpace(os.Getenv(k)); v != "" {
 			return prrRuneHead(v, 80)
 		}
 	}
@@ -36,25 +39,25 @@ func cmSessionIDFromEnv() string {
 }
 
 // cmLedger is codemap_ledger._connect(): trends.db with the ledger tables.
-func cmLedger(snap string) (*sqlDB, error) {
+func cmLedger(snap string) (*platform.SqlDB, error) {
 	if err := mkdirLeafMode(snap, 0o777); err != nil {
 		return nil, err
 	}
-	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
+	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) (*sqlDB, error) {
-		db.close()
+	fail := func(err error) (*platform.SqlDB, error) {
+		db.Close()
 		return nil, err
 	}
-	if _, err := db.exec("PRAGMA busy_timeout=3000"); err != nil {
+	if _, err := db.Exec("PRAGMA busy_timeout=3000"); err != nil {
 		return fail(err)
 	}
-	if err := db.script(prrCodemapSchema); err != nil {
+	if err := db.Script(prrCodemapSchema); err != nil {
 		return fail(err)
 	}
-	rows, err := db.query("PRAGMA table_info(codemap_failures)")
+	rows, err := db.Query("PRAGMA table_info(codemap_failures)")
 	if err != nil {
 		return fail(err)
 	}
@@ -64,7 +67,7 @@ func cmLedger(snap string) (*sqlDB, error) {
 	}
 	for _, c := range []string{"stage", "code"} {
 		if !cols[c] {
-			if _, err := db.exec("ALTER TABLE codemap_failures ADD COLUMN " + c + " TEXT"); err != nil {
+			if _, err := db.Exec("ALTER TABLE codemap_failures ADD COLUMN " + c + " TEXT"); err != nil {
 				return fail(err)
 			}
 		}
@@ -74,7 +77,7 @@ func cmLedger(snap string) (*sqlDB, error) {
 
 // cmLogFailure is log_failure(stage, code).
 func cmLogFailure(stage, code string) {
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return
 	}
@@ -82,16 +85,16 @@ func cmLogFailure(stage, code string) {
 	if err != nil {
 		return
 	}
-	defer db.close()
-	if _, err := db.exec("INSERT INTO codemap_failures (ts_epoch, stage, code) VALUES (?, ?, ?)",
-		ptNow(), prrRuneHead(stage, 32), prrRuneHead(code, 64)); err == nil {
-		_ = db.commit()
+	defer db.Close()
+	if _, err := db.Exec("INSERT INTO codemap_failures (ts_epoch, stage, code) VALUES (?, ?, ?)",
+		platform.PtNow(), prrRuneHead(stage, 32), prrRuneHead(code, 64)); err == nil {
+		_ = db.Commit()
 	}
 }
 
 // cmFailureCount is failure_count().
 func cmFailureCount() int64 {
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
 		return 0
 	}
@@ -99,8 +102,8 @@ func cmFailureCount() int64 {
 	if err != nil {
 		return 0
 	}
-	defer db.close()
-	row, err := db.queryRow("SELECT COUNT(*) FROM codemap_failures")
+	defer db.Close()
+	row, err := db.QueryRow("SELECT COUNT(*) FROM codemap_failures")
 	if err != nil || row == nil {
 		return 0
 	}
@@ -111,30 +114,30 @@ func cmPendingPath(snap string) string { return filepath.Join(snap, "codemap", "
 
 // cmDictOf keeps a decoded object as Python's dict would: the first position of
 // a key, the last value.
-func cmDictOf(o jsonObj) jsonObj {
+func cmDictOf(o pyx.JsonObj) pyx.JsonObj {
 	at := map[string]int{}
-	out := jsonObj{}
+	out := pyx.JsonObj{}
 	for _, kv := range o {
-		if i, dup := at[kv.k]; dup {
-			out[i].v = kv.v
+		if i, dup := at[kv.K]; dup {
+			out[i].V = kv.V
 			continue
 		}
-		at[kv.k] = len(out)
+		at[kv.K] = len(out)
 		out = append(out, kv)
 	}
 	return out
 }
 
 // cmReadPending is _read_pending(): the sidecar's dict, empty on any problem.
-func cmReadPending(snap string) jsonObj {
+func cmReadPending(snap string) pyx.JsonObj {
 	raw, err := os.ReadFile(cmPendingPath(snap))
 	if err != nil || !bytesValidUTF8(raw) {
-		return jsonObj{}
+		return pyx.JsonObj{}
 	}
-	v, jerr := jsonLoads(string(raw))
-	o, isObj := v.(jsonObj)
+	v, jerr := pyx.JsonLoads(string(raw))
+	o, isObj := v.(pyx.JsonObj)
 	if jerr != nil || !isObj {
-		return jsonObj{}
+		return pyx.JsonObj{}
 	}
 	return cmDictOf(o)
 }
@@ -142,15 +145,15 @@ func cmReadPending(snap string) jsonObj {
 // cmDumpsCompact is json.dumps(v, separators=(",", ":")).
 func cmDumpsCompact(b *strings.Builder, v any) {
 	switch x := v.(type) {
-	case jsonObj:
+	case pyx.JsonObj:
 		b.WriteByte('{')
 		for i, kv := range cmDictOf(x) {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			jsonDumpStr(b, kv.k, true)
+			pyx.JsonDumpStr(b, kv.K, true)
 			b.WriteByte(':')
-			cmDumpsCompact(b, kv.v)
+			cmDumpsCompact(b, kv.V)
 		}
 		b.WriteByte('}')
 	case []any:
@@ -163,23 +166,23 @@ func cmDumpsCompact(b *strings.Builder, v any) {
 		}
 		b.WriteByte(']')
 	default:
-		jsonDumpTo(b, v, true, false)
+		pyx.JsonDumpTo(b, v, true, false)
 	}
 }
 
 // cmWritePending is _write_pending(data); OSError is swallowed.
-func cmWritePending(snap string, data jsonObj) {
+func cmWritePending(snap string, data pyx.JsonObj) {
 	p := cmPendingPath(snap)
 	if mkdirLeafMode(filepath.Dir(p), 0o777) != nil {
 		return
 	}
 	var b strings.Builder
 	cmDumpsCompact(&b, data)
-	_ = writeStringAtomic(p, b.String(), 0o666)
+	_ = platform.WriteStringAtomic(p, b.String(), 0o666)
 }
 
-func cmUntil(data jsonObj) float64 {
-	v, _ := jsonObjGet(data, "until")
+func cmUntil(data pyx.JsonObj) float64 {
+	v, _ := pyx.JsonObjGet(data, "until")
 	switch x := v.(type) {
 	case json.Number:
 		f, _ := strconv.ParseFloat(string(x), 64)
@@ -196,7 +199,7 @@ func cmUntil(data jsonObj) float64 {
 
 // cmLogLookup is log_lookup(command, answer_tokens, covered, root_hash=...).
 func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, rootHash string) {
-	now := ptNow()
+	now := platform.PtNow()
 	sid := cmSessionIDFromEnv()
 	cov := []any{}
 	var paths []string
@@ -212,32 +215,32 @@ func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, 
 		return
 	}
 	var eventID int64
-	_, err = db.exec("INSERT INTO codemap_events (timestamp, ts_epoch, session_id, kind, command, root_hash, "+
+	_, err = db.Exec("INSERT INTO codemap_events (timestamp, ts_epoch, session_id, kind, command, root_hash, "+
 		"answer_tokens, covered, status) VALUES (?,?,?,?,?,?,?,?,?)",
-		ptPyNowISO(time.Now()), now, sid, "lookup", prrRuneHead(command, 40), rootHash,
-		answerTokens, jsonDumps(cov, true, false), "pending")
+		pyx.PtPyNowISO(time.Now()), now, sid, "lookup", prrRuneHead(command, 40), rootHash,
+		answerTokens, pyx.JsonDumps(cov, true, false), "pending")
 	if err == nil {
-		if row, qerr := db.queryRow("SELECT last_insert_rowid()"); qerr == nil && row != nil {
+		if row, qerr := db.QueryRow("SELECT last_insert_rowid()"); qerr == nil && row != nil {
 			eventID = cmInt(row[0])
 		}
-		err = db.commit()
+		err = db.Commit()
 	}
-	db.close()
+	db.Close()
 	if err != nil || eventID == 0 || len(cov) == 0 {
 		return
 	}
 	data := cmReadPending(snap)
-	pv, _ := jsonObjGet(data, "paths")
-	known, _ := pv.(jsonObj)
+	pv, _ := pyx.JsonObjGet(data, "paths")
+	known, _ := pv.(pyx.JsonObj)
 	known = cmDictOf(known)
 	for _, path := range paths {
 		i := 0
-		for ; i < len(known) && known[i].k != path; i++ {
+		for ; i < len(known) && known[i].K != path; i++ {
 		}
 		if i == len(known) {
-			known = append(known, jsonKV{path, []any{}})
+			known = append(known, pyx.JsonKV{K: path, V: []any{}})
 		}
-		ids, isList := known[i].v.([]any)
+		ids, isList := known[i].V.([]any)
 		if !isList {
 			return // .append on a non-list raises: log_lookup's caller swallows it
 		}
@@ -248,7 +251,7 @@ func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, 
 			}
 		}
 		if !has {
-			known[i].v = append(ids, eventID)
+			known[i].V = append(ids, eventID)
 		}
 	}
 	if len(known) > cmPendingMaxPaths {
@@ -272,7 +275,7 @@ func cmBookSavings(snap, eventType string, tokens int64, sessionID, detail strin
 
 // cmResolvePending is resolve_pending().
 func cmResolvePending(snap string) {
-	now := ptNow()
+	now := platform.PtNow()
 	db, err := cmLedger(snap)
 	if err != nil {
 		return
@@ -284,10 +287,10 @@ func cmResolvePending(snap string) {
 	var order []*agg
 	bySession := map[string]*agg{}
 	resolved, failed := 0, false
-	rows, err := db.query("SELECT id, session_id, answer_tokens, covered FROM codemap_events "+
+	rows, err := db.Query("SELECT id, session_id, answer_tokens, covered FROM codemap_events "+
 		"WHERE kind='lookup' AND status='pending' AND ts_epoch < ? LIMIT 500", now-cmFollowupWindowS)
 	if err != nil {
-		db.close()
+		db.Close()
 		return
 	}
 	for _, r := range rows {
@@ -303,7 +306,7 @@ func cmResolvePending(snap string) {
 		if dec.Decode(&cov) != nil {
 			cov = nil
 		}
-		reads, err := db.query("SELECT path FROM codemap_reads WHERE event_id=?", eid)
+		reads, err := db.Query("SELECT path FROM codemap_reads WHERE event_id=?", eid)
 		if err != nil {
 			failed = true
 			break
@@ -327,7 +330,7 @@ func cmResolvePending(snap string) {
 		if failed {
 			break
 		}
-		if _, err := db.exec("UPDATE codemap_events SET status='resolved', avoided_tokens=?, resolved_ts=? WHERE id=?",
+		if _, err := db.Exec("UPDATE codemap_events SET status='resolved', avoided_tokens=?, resolved_ts=? WHERE id=?",
 			avoided, now, eid); err != nil {
 			failed = true
 			break
@@ -345,12 +348,12 @@ func cmResolvePending(snap string) {
 		a.answers += cmInt(r[2])
 		resolved++
 	}
-	if failed || db.commit() != nil {
-		_ = db.rollback()
-		db.close()
+	if failed || db.Commit() != nil {
+		_ = db.Rollback()
+		db.Close()
 		return
 	}
-	db.close()
+	db.Close()
 	for _, a := range order {
 		if net := a.avoided - a.answers; net > 0 {
 			cmBookSavings(snap, "codemap_lookup", net, a.sid,
@@ -368,13 +371,13 @@ func cmResolvePending(snap string) {
 func cmLogOutlineServed(snap, filePath string, fileTokens, outlineTokens int64, sessionID string) {
 	net := max(0, fileTokens-outlineTokens)
 	if db, err := cmLedger(snap); err == nil {
-		if _, err := db.exec("INSERT INTO codemap_events (timestamp, ts_epoch, session_id, kind, command, answer_tokens, "+
+		if _, err := db.Exec("INSERT INTO codemap_events (timestamp, ts_epoch, session_id, kind, command, answer_tokens, "+
 			"covered, status, avoided_tokens) VALUES (?,?,?,?,?,?,?,?,?)",
-			ptPyNowISO(time.Now()), ptNow(), sessionID, "reread_outline", "outline",
-			outlineTokens, jsonDumps([]any{[]any{filePath, fileTokens}}, true, false), "served", net); err == nil {
-			_ = db.commit()
+			pyx.PtPyNowISO(time.Now()), platform.PtNow(), sessionID, "reread_outline", "outline",
+			outlineTokens, pyx.JsonDumps([]any{[]any{filePath, fileTokens}}, true, false), "served", net); err == nil {
+			_ = db.Commit()
 		}
-		db.close()
+		db.Close()
 	}
 	if net > 0 {
 		cmBookSavings(snap, "codemap_outline", net, sessionID, rdSafePath(prrBaseName(filePath))+":codemap_outline")

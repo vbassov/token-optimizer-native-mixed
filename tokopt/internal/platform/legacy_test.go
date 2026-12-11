@@ -1,4 +1,4 @@
-package main
+package platform
 
 import (
 	"bytes"
@@ -15,9 +15,9 @@ import (
 // former name: this constant file, the verbatim Python-era hook lines and the
 // leak-scanner fingerprints that name historical paths.
 var legacyNameAllowed = map[string]bool{
-	"tokopt/legacy.go":           true,
-	"tokopt/rp_shipped_hooks.go": true,
-	".betterleaksignore":         true,
+	"tokopt/internal/platform/legacy.go": true,
+	"tokopt/rp_shipped_hooks.go":         true,
+	".betterleaksignore":                 true,
 }
 
 // The former name stays behind legacy.go: no other tracked file names it, in
@@ -56,12 +56,12 @@ func TestLegacyNameOnlyInAllowedFiles(t *testing.T) {
 // former folder: this constant file, the verbatim Python-era hook lines and
 // the changelog's history.
 var legacyDirAllowed = map[string]bool{
-	"tokopt/legacy.go":           true,
-	"tokopt/rp_shipped_hooks.go": true,
-	"CHANGELOG.md":               true,
+	"tokopt/internal/platform/legacy.go": true,
+	"tokopt/rp_shipped_hooks.go":         true,
+	"CHANGELOG.md":                       true,
 }
 
-// The former folder (legacyBinDirRel, either separator) stays behind
+// The former folder (LegacyBinDirRel, either separator) stays behind
 // legacy.go: no other tracked file names it.
 func TestLegacyBinDirOnlyInAllowedFiles(t *testing.T) {
 	repo := testkit.RepoDir(t)
@@ -69,8 +69,8 @@ func TestLegacyBinDirOnlyInAllowedFiles(t *testing.T) {
 	if err != nil {
 		t.Skipf("no git checkout to scan: %v", err)
 	}
-	needles := [][]byte{[]byte(legacyBinDirRel), []byte(strings.ReplaceAll(legacyBinDirRel, "/", `\`)),
-		[]byte(strings.ReplaceAll(legacyBinDirRel, "/", `\\`))}
+	needles := [][]byte{[]byte(LegacyBinDirRel), []byte(strings.ReplaceAll(LegacyBinDirRel, "/", `\`)),
+		[]byte(strings.ReplaceAll(LegacyBinDirRel, "/", `\\`))}
 	scanned := 0
 	for _, name := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		if name == "" || legacyDirAllowed[name] {

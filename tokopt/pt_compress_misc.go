@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -27,7 +29,7 @@ func ptMiscRegex() *ptMiscRegexps {
 	ptMiscOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -42,9 +44,9 @@ func ptMiscRegex() *ptMiscRegexps {
 			},
 			lintFile: c(`^(.*?):\d+(?::\d+)?[:\s]`, 0),
 			genericImportant: c(`\b(error|errors|warn|warning|fail|failed|failure|exception|traceback|`+
-				`fatal|panic|denied|refused|timeout|timed out)\b`, reI),
+				`fatal|panic|denied|refused|timeout|timed out)\b`, pyx.ReI),
 			k8sEnv: c(`(?:valueFrom|secretKeyRef|configMapKeyRef|<set to the key\b|`+
-				`\b[A-Za-z0-9_]*_(?:URL|KEY|SECRET|TOKEN|PASSWORD|DSN)\b)`, reI),
+				`\b[A-Za-z0-9_]*_(?:URL|KEY|SECRET|TOKEN|PASSWORD|DSN)\b)`, pyx.ReI),
 		}
 		if firstErr == nil {
 			ptMiscRe = r
@@ -57,7 +59,7 @@ var ptLintBlocklist = []string{"CVE", "RFC", "ISO", "HTTP", "ISBN", "USD", "EUR"
 
 // ptCompressLint is bash_compress._compress_lint.
 func ptCompressLint(re *ptMiscRegexps, output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 10 {
 		return output
 	}
@@ -67,14 +69,14 @@ func ptCompressLint(re *ptMiscRegexps, output string) string {
 	total := 0
 	files := map[string]bool{}
 	for _, line := range lines {
-		st := stripSpace(line)
+		st := pyx.StripSpace(line)
 		if st == "" {
 			continue
 		}
 		code := ""
 		for _, pat := range re.lintCodes {
-			for _, m := range reFindAll(pat, st) {
-				g, _, _, _ := pyreGroup(m, 1)
+			for _, m := range pyx.ReFindAll(pat, st) {
+				g, _, _, _ := pyx.PyreGroup(m, 1)
 				if ptHasPrefixAny(g, ptLintBlocklist) {
 					continue
 				}
@@ -86,21 +88,21 @@ func ptCompressLint(re *ptMiscRegexps, output string) string {
 			}
 		}
 		if code == "" {
-			if ptContainsAny(pyLower(st), "found", "error", "warning", "problem", "clean", "passed", "failed", "checked") {
+			if ptContainsAny(pyx.Lower(st), "found", "error", "warning", "problem", "clean", "passed", "failed", "checked") {
 				summary = append(summary, st)
 			}
 			continue
 		}
 		counts[code]++
-		if fm := reMatch(re.lintFile, st); fm != nil {
-			g, _, _, _ := pyreGroup(fm, 1)
-			if head := stripSpace(g); head != "" && ptContainsAny(head, "/", `\`, ".") {
+		if fm := pyx.ReMatch(re.lintFile, st); fm != nil {
+			g, _, _, _ := pyx.PyreGroup(fm, 1)
+			if head := pyx.StripSpace(g); head != "" && ptContainsAny(head, "/", `\`, ".") {
 				files[head] = true
 			}
 		}
 		if _, ok := samples[code]; !ok {
 			s := st
-			if runeLen(s) > 140 {
+			if pyx.RuneLen(s) > 140 {
 				s = string([]rune(s)[:137]) + "..."
 			}
 			samples[code] = s
@@ -149,7 +151,7 @@ func ptCompressLint(re *ptMiscRegexps, output string) string {
 // ptCompressCSV is bash_compress._compress_csv; ok=false when a quote
 // character makes the csv module's parsing differ from a plain split.
 func ptCompressCSV(output string) (string, bool) {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) < 20 {
 		return output, true
 	}
@@ -171,7 +173,7 @@ func ptCompressCSV(output string) (string, bool) {
 		}
 		fields := strings.Split(ln, delim)
 		for _, f := range fields {
-			if runeLen(f) > 131072 {
+			if pyx.RuneLen(f) > 131072 {
 				return output, true // _csv.Error: field larger than field limit
 			}
 		}
@@ -191,7 +193,7 @@ func ptCompressCSV(output string) (string, bool) {
 		row = row[:min(40, len(row))]
 		cells := make([]string, len(row))
 		for i, c := range row {
-			if runeLen(c) > 80 {
+			if pyx.RuneLen(c) > 80 {
 				c = string([]rune(c)[:80]) + "…"
 			}
 			cells[i] = c
@@ -200,7 +202,7 @@ func ptCompressCSV(output string) (string, bool) {
 	}
 	out = append(out, fmt.Sprintf("... (%d more rows, %d total)", len(data)-len(preview), len(data)))
 	result := strings.Join(out, "\n")
-	if runeLen(result) > 8192 {
+	if pyx.RuneLen(result) > 8192 {
 		result = strings.Join([]string{out[0], out[1], out[len(out)-1]}, "\n")
 	}
 	return result, true
@@ -213,7 +215,7 @@ var ptK8sCollapse = map[string]bool{"Annotations:": true, "Labels:": true, "Envi
 
 // ptCompressKubectlDescribe is command_compress_extra.compress_kubectl_describe ("" = None).
 func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 25 {
 		return ""
 	}
@@ -225,12 +227,12 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 	n := len(lines)
 	for i := 0; i < n; {
 		ln := lines[i]
-		st := stripSpace(ln)
-		indent := runeLen(ln) - runeLen(strings.TrimLeft(ln, " "))
+		st := pyx.StripSpace(ln)
+		indent := pyx.RuneLen(ln) - pyx.RuneLen(strings.TrimLeft(ln, " "))
 		if indent == 0 && (st == "Events:" || st == "Conditions:") {
 			out = append(out, ln)
 			i++
-			for i < n && (stripSpace(lines[i]) == "" || strings.HasPrefix(lines[i], " ")) {
+			for i < n && (pyx.StripSpace(lines[i]) == "" || strings.HasPrefix(lines[i], " ")) {
 				out = append(out, lines[i])
 				i++
 			}
@@ -243,7 +245,7 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 		if ptK8sCollapse[key] && key != "Status:" {
 			block := []string{ln}
 			j := i + 1
-			for j < n && stripSpace(lines[j]) != "" && ptLeadingSpaces(lines[j]) > indent {
+			for j < n && pyx.StripSpace(lines[j]) != "" && ptLeadingSpaces(lines[j]) > indent {
 				block = append(block, lines[j])
 				j++
 			}
@@ -253,7 +255,7 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 				isEnv := key == "Environment:"
 				var important []string
 				for _, b := range block[3:] {
-					if ptIsImportantLine(vis, gre, b) || (isEnv && reSearch(re.k8sEnv, b) != nil) {
+					if ptIsImportantLine(vis, gre, b) || (isEnv && pyx.ReSearch(re.k8sEnv, b) != nil) {
 						important = append(important, b)
 					}
 				}
@@ -270,7 +272,7 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 		i++
 	}
 	result := strings.Join(out, "\n")
-	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
+	if float64(pyx.RuneLen(result)) < float64(pyx.RuneLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -278,7 +280,7 @@ func ptCompressKubectlDescribe(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitR
 
 // ptCompressK8s is bash_compress._compress_k8s.
 func ptCompressK8s(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) < 20 {
 		return output
 	}
@@ -292,7 +294,7 @@ func ptCompressK8s(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitRegexps, outp
 		rest := data[min(15, total):]
 		var names []string
 		for _, r := range rest {
-			if f := splitSpace(r); len(f) > 0 {
+			if f := pyx.SplitSpace(r); len(f) > 0 {
 				names = append(names, f[0])
 			}
 		}
@@ -310,7 +312,7 @@ func ptCompressK8s(re *ptMiscRegexps, vis *ptVisRegexps, gre *ptGitRegexps, outp
 
 // ptCompressCloudCLI is bash_compress._compress_cloud_cli.
 func ptCompressCloudCLI(re *ptMiscRegexps, output string) string {
-	lines := splitLines(stripSpace(output))
+	lines := pyx.SplitLines(pyx.StripSpace(output))
 	if len(lines) < 25 {
 		return output
 	}
@@ -333,7 +335,7 @@ func ptCompressCloudCLI(re *ptMiscRegexps, output string) string {
 	middle := collapsed[15 : len(collapsed)-10]
 	var important []string
 	for _, ln := range middle {
-		if reSearch(re.genericImportant, ln) != nil {
+		if pyx.ReSearch(re.genericImportant, ln) != nil {
 			important = append(important, ln)
 		}
 	}

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
 )
 
@@ -31,21 +33,21 @@ func TestHookTargetsReadAsTheirScripts(t *testing.T) {
 	for event, groups := range doc.Hooks {
 		for _, g := range groups {
 			for _, h := range g.Hooks {
-				m := hookDoorTargetRe().FindStringSubmatch(h.Command)
+				m := platform.HookDoorTargetRe().FindStringSubmatch(h.Command)
 				if m == nil {
 					t.Fatalf("%s: no target in %s", event, h.Command)
 				}
-				key, ok := hookTargets[m[2]]
+				key, ok := platform.HookTargets[m[2]]
 				if !ok {
 					t.Errorf("%s: target %q is not a verb", event, m[2])
 					continue
 				}
 				seen[m[2]] = true
 				legacy := strings.Replace(h.Command, `"$D" `+m[2], `"$D" `+key, 1)
-				if got := hookCmdLegacy(h.Command); got != legacy {
+				if got := platform.HookCmdLegacy(h.Command); got != legacy {
 					t.Errorf("legacy of %s = %s", m[2], got)
 				}
-				if got := hookCmdVerb(legacy); got != h.Command {
+				if got := platform.HookCmdVerb(legacy); got != h.Command {
 					t.Errorf("verb of %s = %s", key, got)
 				}
 				if a, b := ssHookCommandIdentity(h.Command), ssHookCommandIdentity(legacy); a != b {
@@ -60,12 +62,12 @@ func TestHookTargetsReadAsTheirScripts(t *testing.T) {
 			}
 		}
 	}
-	for verb := range hookTargets {
+	for verb := range platform.HookTargets {
 		if !seen[verb] {
 			t.Errorf("verb %q is not used by hooks.json", verb)
 		}
 	}
-	if hookTargetKey("hooks/stop_runner.py") != "hooks/stop_runner.py" || hookTargetKey("stop") != "hooks/stop_runner.py" {
+	if platform.HookTargetKey("hooks/stop_runner.py") != "hooks/stop_runner.py" || platform.HookTargetKey("stop") != "hooks/stop_runner.py" {
 		t.Error("hookTargetKey")
 	}
 }

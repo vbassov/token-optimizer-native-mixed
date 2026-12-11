@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func init() {
@@ -102,7 +104,7 @@ func colSpoolCleanupInterrupted(dir string, entry os.DirEntry) {
 	if err != nil {
 		return
 	}
-	if colStatMtime(info) >= ptNow()-86400 {
+	if colStatMtime(info) >= platform.PtNow()-86400 {
 		return
 	}
 	pid, err := strconv.ParseInt(parts[1], 10, 64)
@@ -123,7 +125,7 @@ const ptStoreReadDrainBudget = 200 * time.Millisecond
 // the hook keeps its time, and stops when a pass makes no progress (an event
 // that cannot be applied stays queued); whatever is left stays on disk for the
 // next drain. Errors are swallowed: the capture reads what is there.
-func drainForRead(s *ptStore, db *sqlDB, budget time.Duration) {
+func drainForRead(s *ptStore, db *platform.SqlDB, budget time.Duration) {
 	dir := filepath.Join(s.storeDir, s.sid+".spool")
 	left := ptSpoolPending(dir)
 	if left == 0 {
@@ -162,12 +164,12 @@ func ptSpoolPending(dir string) int {
 
 // colSpoolDrainStore is drain(store, conn, deadline=deadline): pt_store's
 // drain with the caller's absolute deadline instead of now+0.1 s.
-func colSpoolDrainStore(s *ptStore, db *sqlDB, deadline time.Time) error {
-	if db.inTransaction() {
+func colSpoolDrainStore(s *ptStore, db *platform.SqlDB, deadline time.Time) error {
+	if db.InTransaction() {
 		return nil
 	}
 	dir := filepath.Join(s.storeDir, s.sid+".spool")
-	if !isDirFollow(dir) {
+	if !platform.IsDirFollow(dir) {
 		return nil
 	}
 	var paths []string
@@ -191,18 +193,18 @@ func colSpoolDrainStore(s *ptStore, db *sqlDB, deadline time.Time) error {
 	if len(paths) == 0 {
 		return s.sweepReceipts(db, dir, nil)
 	}
-	if _, err := db.exec("CREATE TABLE IF NOT EXISTS spool_receipts (id TEXT PRIMARY KEY)"); err == nil {
-		err = db.commit()
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS spool_receipts (id TEXT PRIMARY KEY)"); err == nil {
+		err = db.Commit()
 		if err != nil {
-			_ = db.rollback()
-			if isOperational(err) && isLockedOrBusy(err) {
+			_ = db.Rollback()
+			if platform.IsOperational(err) && platform.IsLockedOrBusy(err) {
 				return nil
 			}
 			return err
 		}
 	} else {
-		_ = db.rollback()
-		if isOperational(err) && isLockedOrBusy(err) {
+		_ = db.Rollback()
+		if platform.IsOperational(err) && platform.IsLockedOrBusy(err) {
 			return nil
 		}
 		return err
@@ -220,22 +222,22 @@ func colSpoolDrainStore(s *ptStore, db *sqlDB, deadline time.Time) error {
 			}
 			continue
 		}
-		if isOperational(err) {
-			_ = db.rollback()
-			if !isLockedOrBusy(err) {
+		if platform.IsOperational(err) {
+			_ = db.Rollback()
+			if !platform.IsLockedOrBusy(err) {
 				outErr = err
 			}
 			break
 		}
 		if errors.Is(err, errPyTypeValue) || isOSError(err) {
-			_ = db.rollback()
+			_ = db.Rollback()
 			continue
 		}
 		outErr = err
 		break
 	}
-	if db.inTransaction() {
-		_ = db.rollback()
+	if db.InTransaction() {
+		_ = db.Rollback()
 	}
 	if serr := s.sweepReceipts(db, dir, unlinked); outErr == nil {
 		outErr = serr

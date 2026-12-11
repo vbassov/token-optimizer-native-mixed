@@ -30,6 +30,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -251,7 +254,7 @@ func mcAncestryState(pid uint32, names map[uint32]mcName, electron map[uint32]bo
 
 // mcClassify is _classify_windows_claude_process.
 func mcClassify(image string, pid uint32, d *mcDetail, electron map[uint32]bool, names map[uint32]mcName) string {
-	image = strings.ToLower(stripSpace(image))
+	image = strings.ToLower(pyx.StripSpace(image))
 	if image != "claude" && image != "claude.exe" {
 		return "helper"
 	}
@@ -309,10 +312,10 @@ func mcClassify(image string, pid uint32, d *mcDetail, electron map[uint32]bool,
 	return "unknown"
 }
 
-func mcProcessNames(list []proc) map[uint32]mcName {
+func mcProcessNames(list []platform.Proc) map[uint32]mcName {
 	names := map[uint32]mcName{}
 	for _, p := range list {
-		names[p.pid] = mcName{p.ppid, strings.ToLower(stripSpace(p.name))}
+		names[p.Pid] = mcName{p.Ppid, strings.ToLower(pyx.StripSpace(p.Name))}
 	}
 	return names
 }
@@ -322,15 +325,15 @@ func mcStartLabel(started time.Time) (string, int64) {
 	return started.Local().Format("Mon Jan 02 15:04:05 2006"), max(0, int64(time.Since(started).Seconds()))
 }
 
-var mcCreationRe = lazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:\d{2})?$`)
+var mcCreationRe = pyx.LazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?)(Z|[+-]\d{2}:\d{2})?$`)
 
 // mcCreationFallback is _windows_process_creation: wmic, then PowerShell, for a
 // process whose start time cannot be read directly.
 func mcCreationFallback(pid uint32) (string, int64, bool) {
 	id := strconv.FormatUint(uint64(pid), 10)
 	if out, ok := mcHidden(10*time.Second, "wmic", "process", "where", "ProcessId="+id, "get", "CreationDate", "/format:list"); ok {
-		for _, line := range splitLines(out) {
-			v, found := strings.CutPrefix(stripSpace(line), "CreationDate=")
+		for _, line := range pyx.SplitLines(out) {
+			v, found := strings.CutPrefix(pyx.StripSpace(line), "CreationDate=")
 			if !found || len(v) < 14 {
 				continue
 			}
@@ -354,7 +357,7 @@ func mcCreationFallback(pid uint32) (string, int64, bool) {
 	if !ok {
 		return "", 0, false
 	}
-	m := mcCreationRe().FindStringSubmatch(stripSpace(out))
+	m := mcCreationRe().FindStringSubmatch(pyx.StripSpace(out))
 	if m == nil {
 		return "", 0, false
 	}
@@ -374,26 +377,26 @@ func mcCreationFallback(pid uint32) (string, int64, bool) {
 
 // mcSessions is _collect_windows_claude_sessions.
 func mcSessions(creationFallback bool) []mcSession {
-	list, err := snapshot()
+	list, err := platform.Snapshot()
 	if err != nil {
 		return nil
 	}
 	cim := map[uint32]*mcDetail{}
 	start := map[uint32]string{}
 	electron := map[uint32]bool{}
-	var claude []proc
+	var claude []platform.Proc
 	for _, p := range list {
-		if !strings.HasPrefix(strings.ToLower(p.name), "claude") {
+		if !strings.HasPrefix(strings.ToLower(p.Name), "claude") {
 			continue
 		}
 		claude = append(claude, p)
-		d := &mcDetail{ppid: p.ppid}
-		if h, ok := openLimited(p.pid); ok {
-			d.path, d.cmdline = stripSpace(imagePath(h)), stripSpace(commandLine(h))
-			start[p.pid] = startTimeUTC(h)
+		d := &mcDetail{ppid: p.Ppid}
+		if h, ok := platform.OpenLimited(p.Pid); ok {
+			d.path, d.cmdline = pyx.StripSpace(platform.ImagePath(h)), pyx.StripSpace(platform.CommandLine(h))
+			start[p.Pid] = platform.StartTimeUTC(h)
 			_ = syscall.CloseHandle(h)
 		}
-		cim[p.pid] = d
+		cim[p.Pid] = d
 		if d.ppid != 0 && mcHasTypeArg(mcOptionArgs(d.cmdline)) {
 			electron[d.ppid] = true
 		}
@@ -404,38 +407,38 @@ func mcSessions(creationFallback bool) []mcSession {
 	}
 	// Get-Process order: by name without extension, then id.
 	sort.SliceStable(claude, func(i, j int) bool {
-		a, b := strings.ToLower(stem(claude[i].name)), strings.ToLower(stem(claude[j].name))
+		a, b := strings.ToLower(platform.Stem(claude[i].Name)), strings.ToLower(platform.Stem(claude[j].Name))
 		if a != b {
 			return a < b
 		}
-		return claude[i].pid < claude[j].pid
+		return claude[i].Pid < claude[j].Pid
 	})
 	var out []mcSession
 	for _, p := range claude {
-		image := stem(p.name)
+		image := platform.Stem(p.Name)
 		lower := strings.ToLower(image)
 		if lower != "claude" && lower != "claude.exe" && !strings.HasPrefix(lower, "claude.") && !strings.HasPrefix(lower, "claude-") {
 			continue
 		}
-		if p.pid == 0 {
+		if p.Pid == 0 {
 			continue
 		}
-		identity := mcClassify(image, p.pid, cim[p.pid], electron, names)
-		if identity == "terminal_cli" && start[p.pid] == "" {
+		identity := mcClassify(image, p.Pid, cim[p.Pid], electron, names)
+		if identity == "terminal_cli" && start[p.Pid] == "" {
 			identity = "unknown"
 		}
 		if identity == "helper" || identity == "desktop_app" {
 			continue
 		}
-		s := mcSession{pid: p.pid, started: "unknown", identity: identity, hasTerminal: true}
-		if t, err := time.Parse(time.RFC3339, start[p.pid]); err == nil {
+		s := mcSession{pid: p.Pid, started: "unknown", identity: identity, hasTerminal: true}
+		if t, err := time.Parse(time.RFC3339, start[p.Pid]); err == nil {
 			s.started, s.elapsed = mcStartLabel(t)
 		} else if creationFallback {
-			if label, elapsed, ok := mcCreationFallback(p.pid); ok {
+			if label, elapsed, ok := mcCreationFallback(p.Pid); ok {
 				s.started, s.elapsed = label, elapsed
 			}
 		}
-		if sid, ok := sessionID(p.pid); ok {
+		if sid, ok := platform.SessionID(p.Pid); ok {
 			s.hasTerminal = sid != 0
 		}
 		out = append(out, s)
@@ -470,7 +473,7 @@ func mcMillis(v any) (float64, bool) {
 	return f / 1000, true
 }
 
-var mcNonAlnumRe = lazyRe(`[^A-Za-z0-9]`)
+var mcNonAlnumRe = pyx.LazyRe(`[^A-Za-z0-9]`)
 
 // mcActivity fills s.source/reason/status/idle from sessions/<pid>.json and
 // returns whether the record is verified as this very process's.
@@ -492,22 +495,22 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 	}
 	// colTSLoads: a lone surrogate stays a str, a huge int is a ValueError.
 	v, err := colTSLoads(ssDmnUniversalNewlines(string(raw)))
-	if err == errPyJSONUnsure {
-		ptQFail("a session record nested deeper than this port reads")
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("a session record nested deeper than this port reads")
 	}
-	record, isObj := v.(jsonObj)
+	record, isObj := v.(pyx.JsonObj)
 	if err != nil || !isObj {
 		s.reason = "unreadable"
 		return false
 	}
-	recPID := ptQGet(record, "pid", nil)
+	recPID := pyx.PtQGet(record, "pid", nil)
 	// Compared as the number itself: (pid/1000)*1000 is not pid for every pid.
 	pidMatches := dkModEq(recPID, int64(s.pid))
 	if recPID != nil && !pidMatches {
 		s.reason = "pid_mismatch"
 		return false
 	}
-	started, hasStarted := mcMillis(ptQGet(record, "startedAt", nil))
+	started, hasStarted := mcMillis(pyx.PtQGet(record, "startedAt", nil))
 	lifetime := float64(s.elapsed)
 	if hasStarted && math.Abs(now-lifetime-started) > mcStartTolerance {
 		s.reason = "start_mismatch"
@@ -515,12 +518,12 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 	}
 	var stamps []float64
 	for _, key := range []string{"statusUpdatedAt", "updatedAt"} {
-		if ts, ok := mcMillis(ptQGet(record, key, nil)); ok {
+		if ts, ok := mcMillis(pyx.PtQGet(record, key, nil)); ok {
 			stamps = append(stamps, ts)
 		}
 	}
-	sid, _ := ptQGet(record, "sessionId", nil).(string)
-	cwd, _ := ptQGet(record, "cwd", nil).(string)
+	sid, _ := pyx.PtQGet(record, "sessionId", nil).(string)
+	cwd, _ := pyx.PtQGet(record, "cwd", nil).(string)
 	if sid != "" && cwd != "" {
 		name := mcNonAlnumRe().ReplaceAllString(cwd, "-")
 		if st, err := os.Stat(filepath.Join(claudeDir, "projects", name, sid+".jsonl")); err == nil {
@@ -534,10 +537,10 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 		}
 		s.idle, s.hasIdle = int64(min(max(0, now-last), lifetime)), true
 	}
-	if status, _ := ptQGet(record, "status", nil).(string); status == "busy" || status == "idle" {
+	if status, _ := pyx.PtQGet(record, "status", nil).(string); status == "busy" || status == "idle" {
 		s.status = status
 	}
-	tmux, _ := ptQGet(record, "tmux", nil).(string)
+	tmux, _ := pyx.PtQGet(record, "tmux", nil).(string)
 	s.tmux = tmux != ""
 	s.source, s.reason = "record", "ok"
 	return pidMatches && hasStarted
@@ -582,11 +585,11 @@ func mcInstalledVersion(c *ssCtx) string {
 	bin, err := exec.LookPath("claude")
 	if err != nil {
 		bin = "claude"
-		home, _ := userHome()
+		home, _ := platform.UserHome()
 		for _, p := range []string{
 			filepath.Join(home, ".local", "bin", "claude"),
 			filepath.Join(home, ".claude", "local", "claude"),
-			filepath.Join(c.env.claudeDir, "local", "claude"),
+			filepath.Join(c.env.ClaudeDir, "local", "claude"),
 			filepath.Join(home, ".bun", "bin", "claude"),
 		} {
 			if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() {
@@ -599,7 +602,7 @@ func mcInstalledVersion(c *ssCtx) string {
 	if !ok {
 		return ""
 	}
-	if f := splitSpace(out); len(f) > 0 {
+	if f := pyx.SplitSpace(out); len(f) > 0 {
 		return f[0]
 	}
 	return ""
@@ -630,7 +633,7 @@ func mcAutomatedTasksOK() ([]string, bool) {
 		name := strings.ToLower(row[0])
 		for _, tok := range []string{"claude", "token-optimizer", "tokenoptimizer", "anthropic"} {
 			if strings.Contains(name, tok) {
-				found = append(found, stripSpace(row[0]))
+				found = append(found, pyx.StripSpace(row[0]))
 				break
 			}
 		}
@@ -651,7 +654,7 @@ func mcCollectHealth(c *ssCtx) mcHealth {
 	now := float64(time.Now().UnixNano()) / 1e9
 	for i := range h.sessions {
 		s := &h.sessions[i]
-		mcActivity(c.env.claudeDir, s, now)
+		mcActivity(c.env.ClaudeDir, s, now)
 		var flags []string
 		switch {
 		case s.source == "none":
@@ -710,7 +713,7 @@ func mcCollectHealth(c *ssCtx) mcHealth {
 		parts = parts[:min(3, len(parts))]
 		var v []int
 		for _, p := range parts {
-			n, err := strconv.Atoi(stripSpace(p))
+			n, err := strconv.Atoi(pyx.StripSpace(p))
 			if err != nil {
 				break
 			}
@@ -741,30 +744,30 @@ func mcLastRestore(c *ssCtx) string {
 	if err != nil || !utf8.Valid(raw) {
 		return "" // every exception is swallowed (UnicodeDecodeError included)
 	}
-	lines := strings.Split(stripSpace(ssDmnUniversalNewlines(string(raw))), "\n")
+	lines := strings.Split(pyx.StripSpace(ssDmnUniversalNewlines(string(raw))), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
-		if stripSpace(lines[i]) == "" {
+		if pyx.StripSpace(lines[i]) == "" {
 			continue
 		}
 		v, err := colTSLoads(lines[i])
-		if err == errPyJSONUnsure {
+		if err == pyx.ErrPyJSONUnsure {
 			return "" // RecursionError: also swallowed
 		}
-		entry, isObj := v.(jsonObj)
+		entry, isObj := v.(pyx.JsonObj)
 		if err != nil || !isObj {
 			return ""
 		}
-		if a, _ := ptQGet(entry, "action", nil).(string); a != "restore" {
+		if a, _ := pyx.PtQGet(entry, "action", nil).(string); a != "restore" {
 			continue
 		}
-		ts, _ := ptQGet(entry, "timestamp", nil).(string)
+		ts, _ := pyx.PtQGet(entry, "timestamp", nil).(string)
 		when, err := time.ParseInLocation("2006-01-02T15:04:05.999999999", ts, time.Local)
 		if err != nil || time.Since(when) > 14*24*time.Hour {
 			return ""
 		}
-		line, _ := ptQGet(entry, "notice", nil).(string)
+		line, _ := pyx.PtQGet(entry, "notice", nil).(string)
 		if line == "" {
-			list, _ := ptQGet(entry, "restored_keys", nil).([]any)
+			list, _ := pyx.PtQGet(entry, "restored_keys", nil).([]any)
 			var keys []string
 			for _, k := range list {
 				s, isStr := k.(string)
@@ -792,8 +795,8 @@ func mcHealLines(c *ssCtx) []string {
 	if !ok {
 		return lines
 	}
-	obj, _ := data.(jsonObj)
-	hooks, isObj := ptQGet(obj, "hooks", nil).(jsonObj)
+	obj, _ := data.(pyx.JsonObj)
+	hooks, isObj := pyx.PtQGet(obj, "hooks", nil).(pyx.JsonObj)
 	if !isObj {
 		return lines
 	}
@@ -803,35 +806,35 @@ func mcHealLines(c *ssCtx) []string {
 	seen := map[[2]string]bool{}
 	var found []string
 	for _, ev := range hooks {
-		groups, _ := ev.v.([]any)
+		groups, _ := ev.V.([]any)
 		for _, g := range groups {
-			group, isObj := g.(jsonObj)
+			group, isObj := g.(pyx.JsonObj)
 			if !isObj {
 				continue
 			}
-			list, _ := ptQGet(group, "hooks", nil).([]any)
+			list, _ := pyx.PtQGet(group, "hooks", nil).([]any)
 			for _, item := range list {
-				hook, isObj := item.(jsonObj)
+				hook, isObj := item.(pyx.JsonObj)
 				if !isObj {
 					continue
 				}
-				cmd, isStr := ptQGet(hook, "command", nil).(string)
+				cmd, isStr := pyx.PtQGet(hook, "command", nil).(string)
 				if !isStr {
 					continue
 				}
-				key, hasCtx := ssHHealEntryContext(ev.k, group, hook)
-				if (hasCtx && seenCtx[key]) || (!hasCtx && seen[[2]string{ev.k, cmd}]) {
+				key, hasCtx := ssHHealEntryContext(ev.K, group, hook)
+				if (hasCtx && seenCtx[key]) || (!hasCtx && seen[[2]string{ev.K, cmd}]) {
 					continue
 				}
-				if prov.verdictEntry(ev.k, group, hook) != ssHHealUnproven || !prov.reportable(cmd) {
+				if prov.verdictEntry(ev.K, group, hook) != ssHHealUnproven || !prov.reportable(cmd) {
 					continue
 				}
 				if hasCtx {
 					seenCtx[key] = true
 				} else {
-					seen[[2]string{ev.k, cmd}] = true
+					seen[[2]string{ev.K, cmd}] = true
 				}
-				found = append(found, "  - "+ev.k+" hook `"+ssHHealEchoCommand(c, cmd, 110)+"` in "+path+
+				found = append(found, "  - "+ev.K+" hook `"+ssHHealEchoCommand(c, cmd, 110)+"` in "+path+
 					" looks broken but was not written by Token Optimizer, so Token Optimizer left it alone. "+
 					"Delete it there if you don't want it.")
 			}
@@ -852,8 +855,8 @@ func mcWithContext(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
-			case ptQUnsure:
-				code = avNoPort(b.why)
+			case pyx.PtQUnsure:
+				code = avNoPort(b.Why)
 			case mcBroken:
 				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.why+"\n")
 				code = 1
@@ -869,7 +872,7 @@ func mcWithContext(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 		if _, live := ptQualityEnvLive(time.Now()); !live {
 			return avNoPort(mcEnvWhy())
 		}
-		if _, sure := ptSnapshotDir(); !sure {
+		if _, sure := platform.PtSnapshotDir(); !sure {
 			return avNoPort("a snapshot directory that does not resolve")
 		}
 		return avNoPort("no plugin root found")
@@ -925,7 +928,7 @@ func runHealth(args []string) int {
 // mcAncestors is _windows_ancestor_pids: ok=false when this process cannot be
 // proven to be outside a candidate's conversation.
 func mcAncestors(pid uint32) (map[uint32]bool, bool) {
-	list, err := snapshot()
+	list, err := platform.Snapshot()
 	if err != nil {
 		return nil, false
 	}
@@ -964,8 +967,8 @@ func runKillStale(args []string) int {
 	hours, hrs := int64(12), "12"
 	for i, a := range args {
 		if a == "--hours" && i+1 < len(args) {
-			n, valid, sure := pyIntStr(args[i+1]) // int(): whitespace, "_" separators
-			if !sure && !ptQASCII(stripSpace(args[i+1])) {
+			n, valid, sure := pyx.IntStr(args[i+1]) // int(): whitespace, "_" separators
+			if !sure && !pyx.PtQASCII(pyx.StripSpace(args[i+1])) {
 				return avNoPort("an --hours value with non-ASCII characters (int() reads Unicode digits)")
 			}
 			if !valid {
@@ -977,7 +980,7 @@ func runKillStale(args []string) int {
 			}
 			// Beyond int64: Python keeps the exact int. Compare with the
 			// nearest int64 (as huge as Python's), print the exact digits.
-			b, _ := new(big.Int).SetString(strings.ReplaceAll(stripSpace(args[i+1]), "_", ""), 10)
+			b, _ := new(big.Int).SetString(strings.ReplaceAll(pyx.StripSpace(args[i+1]), "_", ""), 10)
 			hours, hrs = math.MaxInt64, b.String()
 			if b.Sign() < 0 {
 				hours = math.MinInt64
@@ -994,7 +997,7 @@ func runKillStale(args []string) int {
 			out.WriteString("[Error] --hours must be >= 1\n")
 			return 1
 		}
-		h, claudeDir = mcCollectHealth(c), c.env.claudeDir
+		h, claudeDir = mcCollectHealth(c), c.env.ClaudeDir
 		return 0
 	}); code != 0 {
 		return code

@@ -11,6 +11,9 @@ import (
 	"runtime"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	gojson "github.com/goccy/go-json"
 	"github.com/valyala/fastjson"
 )
@@ -89,7 +92,7 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 		todo = append(todo, i)
 	}
 
-	// A panic in a worker (ptQFail, a carriage return) is raised again here, the
+	// A panic in a worker (pyx.PtQFail, a carriage return) is raised again here, the
 	// first one in path order, as the sequential loop would have raised it.
 	panics := make([]any, len(paths))
 	work := make(chan int)
@@ -142,7 +145,7 @@ func dbScanWorkers() int { return max(1, min(4, runtime.GOMAXPROCS(0))) }
 func dbPlanProductExtract(path string, p *fastjson.Parser, buf []byte) (dbPlanProductX, []byte) {
 	var x dbPlanProductX
 	bad := false
-	buf, ok := dbPlanProductFile(path, p, buf, func(rec val) { dbPlanProductRecord(&x, rec) }, &bad)
+	buf, ok := dbPlanProductFile(path, p, buf, func(rec pyx.Val) { dbPlanProductRecord(&x, rec) }, &bad)
 	if !ok {
 		return dbPlanProductX{}, buf
 	}
@@ -155,25 +158,25 @@ func dbPlanProductExtract(path string, p *fastjson.Parser, buf []byte) (dbPlanPr
 
 // dbPlanProductRecord is the body of the reader loop for one record, minus what
 // depends on the clock or on the other files.
-func dbPlanProductRecord(x *dbPlanProductX, rec val) {
-	var a val
-	if av := get(rec, "attachment"); truthy(av) {
-		if !isObj(av) {
+func dbPlanProductRecord(x *dbPlanProductX, rec pyx.Val) {
+	var a pyx.Val
+	if av := pyx.Get(rec, "attachment"); pyx.Truthy(av) {
+		if !pyx.IsObj(av) {
 			return // the record is skipped
 		}
 		a = av
 	}
-	kind := get(a, "type")
-	stamp, hasStamp := dbPlanStamp(dbPlanAny(get(rec, "timestamp")))
-	if hasStamp && strEq(kind, "skill_listing") && truthy(get(a, "isInitial")) {
-		if content := get(a, "content"); isStr(content) {
-			n, nok := dbPlanPyInt(dbPlanAny(get(a, "skillCount")))
+	kind := pyx.Get(a, "type")
+	stamp, hasStamp := dbPlanStamp(dbPlanAny(pyx.Get(rec, "timestamp")))
+	if hasStamp && pyx.StrEq(kind, "skill_listing") && pyx.Truthy(pyx.Get(a, "isInitial")) {
+		if content := pyx.Get(a, "content"); pyx.IsStr(content) {
+			n, nok := dbPlanPyInt(dbPlanAny(pyx.Get(a, "skillCount")))
 			x.Recs = append(x.Recs, dbPlanXRec{Kind: dbPlanXListing, T: stamp, HasT: true,
-				Size: int64(runeLen(strVal(content))), Count: n, CountOK: nok})
+				Size: int64(pyx.RuneLen(pyx.StrVal(content))), Count: n, CountOK: nok})
 		}
 	}
-	deferred := strEq(kind, "deferred_tools_delta")
-	if hasStamp && (deferred || strEq(kind, "mcp_instructions_delta")) {
+	deferred := pyx.StrEq(kind, "deferred_tools_delta")
+	if hasStamp && (deferred || pyx.StrEq(kind, "mcp_instructions_delta")) {
 		r := dbPlanXRec{Kind: dbPlanXInstructions, T: stamp, HasT: true}
 		if deferred {
 			r.Kind = dbPlanXDeferred
@@ -181,27 +184,27 @@ func dbPlanProductRecord(x *dbPlanProductX, rec val) {
 		dbPlanProductDelta(&r, a, deferred)
 		x.Recs = append(x.Recs, r)
 	}
-	if !strEq(get(rec, "type"), "assistant") {
+	if !pyx.StrEq(pyx.Get(rec, "type"), "assistant") {
 		return
 	}
-	mv := get(rec, "message")
-	if !truthy(mv) || !isObj(mv) {
+	mv := pyx.Get(rec, "message")
+	if !pyx.Truthy(mv) || !pyx.IsObj(mv) {
 		return // no content list for a missing or non-dict message
 	}
-	for _, item := range items(get(mv, "content")) {
-		if !isObj(item) || !strEq(get(item, "type"), "tool_use") {
+	for _, item := range pyx.Items(pyx.Get(mv, "content")) {
+		if !pyx.IsObj(item) || !pyx.StrEq(pyx.Get(item, "type"), "tool_use") {
 			continue
 		}
-		server := dbPlanServer(dbPlanAny(get(item, "name")))
+		server := dbPlanServer(dbPlanAny(pyx.Get(item, "name")))
 		if server == "" {
 			continue
 		}
 		r := dbPlanXRec{Kind: dbPlanXCall, T: stamp, HasT: hasStamp, Server: server}
-		if callID := dbPlanAny(get(item, "id")); ptQTruthy(callID) {
+		if callID := dbPlanAny(pyx.Get(item, "id")); pyx.PtQTruthy(callID) {
 			switch id := callID.(type) {
 			case string:
 				r.ID = id
-			case []any, jsonObj:
+			case []any, pyx.JsonObj:
 				r.Fail = dbPlanXAbort
 			default:
 				r.Fail = dbPlanXQFail
@@ -214,24 +217,24 @@ func dbPlanProductRecord(x *dbPlanProductX, rec val) {
 // dbPlanProductDelta fills a delta record with the removals and assignments the
 // loop makes on the session's tools or instructions; a TypeError on the way
 // becomes Fail (raised only if the record is inside its window).
-func dbPlanProductDelta(r *dbPlanXRec, a val, deferred bool) {
-	if _, aborted := catchAs[dbPlanScanAbort](func() { dbPlanProductDeltaFill(r, a, deferred) }); aborted {
+func dbPlanProductDelta(r *dbPlanXRec, a pyx.Val, deferred bool) {
+	if _, aborted := platform.CatchAs[dbPlanScanAbort](func() { dbPlanProductDeltaFill(r, a, deferred) }); aborted {
 		r.Fail, r.Removed, r.Set, r.Mismatch = dbPlanXAbort, nil, nil, false
 	}
 }
 
-func dbPlanProductDeltaFill(r *dbPlanXRec, a val, deferred bool) {
-	rawNames := dbPlanAny(get(a, "addedNames"))
+func dbPlanProductDeltaFill(r *dbPlanXRec, a pyx.Val, deferred bool) {
+	rawNames := dbPlanAny(pyx.Get(a, "addedNames"))
 	valuesKey := "addedBlocks"
 	if deferred {
 		valuesKey = "addedLines"
 	}
-	rawValues := dbPlanAny(get(a, valuesKey))
-	for _, n := range dbPlanIter(dbPlanAny(get(a, "removedNames"))) {
+	rawValues := dbPlanAny(pyx.Get(a, valuesKey))
+	for _, n := range dbPlanIter(dbPlanAny(pyx.Get(a, "removedNames"))) {
 		switch s := n.(type) {
 		case string:
 			r.Removed = append(r.Removed, s)
-		case []any, jsonObj:
+		case []any, pyx.JsonObj:
 			panic(dbPlanScanAbort{}) // target.pop(<unhashable>)
 		}
 	}
@@ -248,11 +251,11 @@ func dbPlanProductDeltaFill(r *dbPlanXRec, a val, deferred bool) {
 				continue
 			}
 			name := ""
-			if stripSpace(s) != "" {
+			if pyx.StripSpace(s) != "" {
 				name = firstToken(s)
 			}
 			if dbPlanServer(name) != "" {
-				r.Set = append(r.Set, dbPlanXSet{name, int64(runeLen(s))})
+				r.Set = append(r.Set, dbPlanXSet{name, int64(pyx.RuneLen(s))})
 			}
 		}
 	case len(names) == len(values):
@@ -260,7 +263,7 @@ func dbPlanProductDeltaFill(r *dbPlanXRec, a val, deferred bool) {
 			n, ok1 := names[j].(string)
 			v, ok2 := values[j].(string)
 			if ok1 && ok2 {
-				r.Set = append(r.Set, dbPlanXSet{n, int64(runeLen(v))})
+				r.Set = append(r.Set, dbPlanXSet{n, int64(pyx.RuneLen(v))})
 			}
 		}
 	default:

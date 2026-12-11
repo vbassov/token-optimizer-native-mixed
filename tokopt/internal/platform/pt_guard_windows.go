@@ -1,9 +1,9 @@
-package main
+package platform
 
 import (
 	"os"
 	"time"
 )
 
-// ptOpenGuard: no fcntl (Windows), session_store_guard connects without a guard.
-func ptOpenGuard(string, time.Duration) (*os.File, error) { return nil, nil }
+// PtOpenGuard: no fcntl (Windows), session_store_guard connects without a guard.
+func PtOpenGuard(string, time.Duration) (*os.File, error) { return nil, nil }

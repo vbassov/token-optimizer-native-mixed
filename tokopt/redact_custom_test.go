@@ -9,6 +9,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // TestRdRedosLintMatchesPython: expectations printed by
@@ -152,7 +155,7 @@ func TestRdCustomLoadAndRedact(t *testing.T) {
 	if got := st.patterns[0].label; got != "MyCo id" {
 		t.Errorf("label = %q, want %q (brackets and control characters dropped)", got, "MyCo id")
 	}
-	for i, wantFlags := range []int{32, 32, 32 | reI} {
+	for i, wantFlags := range []int{32, 32, 32 | pyx.ReI} {
 		if st.patterns[i].flags != wantFlags {
 			t.Errorf("pattern %d flags = %d, want %d", i, st.patterns[i].flags, wantFlags)
 		}
@@ -479,7 +482,7 @@ func TestRdCustomPathResolution(t *testing.T) {
 // keeps redaction closed.
 func TestRdClaudeConfigDir(t *testing.T) {
 	home := rdIsolateHome(t)
-	cfg := resolveLoose(t.TempDir())
+	cfg := platform.ResolveLoose(t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
 	if got, why := rdClaudeHome(); why != "" || got != cfg {
 		t.Errorf("plain directory: home=%q why=%q", got, why)
@@ -492,7 +495,7 @@ func TestRdClaudeConfigDir(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", `~\cfg`)
-	if got, why := rdClaudeHome(); why != "" || got != filepath.Join(resolveLoose(home), "cfg") {
+	if got, why := rdClaudeHome(); why != "" || got != filepath.Join(platform.ResolveLoose(home), "cfg") {
 		t.Errorf(`"~\cfg": home=%q why=%q`, got, why)
 	}
 	for _, bad := range []string{filepath.Join(cfg, "missing"), "relative", "~\\x", "  "} {

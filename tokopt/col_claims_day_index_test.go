@@ -6,21 +6,23 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
-func claimsDayIndexDB(t *testing.T) *sqlDB {
+func claimsDayIndexDB(t *testing.T) *platform.SqlDB {
 	t.Helper()
-	db, err := sqlConnect(filepath.Join(t.TempDir(), "trends.db"), 5*time.Second, false)
+	db, err := platform.SqlConnect(filepath.Join(t.TempDir(), "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(db.close)
+	t.Cleanup(db.Close)
 	return db
 }
 
-func claimsDayIndexPlan(t *testing.T, db *sqlDB) string {
+func claimsDayIndexPlan(t *testing.T, db *platform.SqlDB) string {
 	t.Helper()
-	rows, err := db.query("EXPLAIN QUERY PLAN SELECT owner_hash, day, model, calls, cr, cc, cc_1h, cc_5m, inp "+
+	rows, err := db.Query("EXPLAIN QUERY PLAN SELECT owner_hash, day, model, calls, cr, cc, cc_1h, cc_5m, inp "+
 		"FROM usage_request_claims WHERE day >= ? AND day <= ?", "2031-01-01", "2031-01-31")
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +38,7 @@ func claimsDayIndexPlan(t *testing.T, db *sqlDB) string {
 // is a scan of every claim ever made.
 func TestClaimsDayIndexServesTheWindowQuery(t *testing.T) {
 	db := claimsDayIndexDB(t)
-	if err := db.script(colSchemaSQL); err != nil {
+	if err := db.Script(colSchemaSQL); err != nil {
 		t.Fatal(err)
 	}
 	if err := colMigrateClaims(db); err != nil {
@@ -61,14 +63,14 @@ func TestClaimsDayIndexOnAnOldLayout(t *testing.T) {
 			"cc_5m INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (request_hash, owner_hash)) WITHOUT ROWID",
 		"INSERT INTO usage_request_claims (request_hash, owner_hash, calls, inp) VALUES (1, 2, 3, 4)",
 	} {
-		if _, err := db.exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.script(colSchemaSQL); err != nil {
+	if err := db.Script(colSchemaSQL); err != nil {
 		t.Fatalf("schema script on an old claims table: %v", err)
 	}
 	for i := 0; i < 2; i++ {
@@ -76,11 +78,11 @@ func TestClaimsDayIndexOnAnOldLayout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	row, err := db.queryRow("SELECT COUNT(*), SUM(inp) FROM usage_request_claims")
+	row, err := db.QueryRow("SELECT COUNT(*), SUM(inp) FROM usage_request_claims")
 	if err != nil || row == nil {
 		t.Fatalf("count: %v", err)
 	}
-	if n, _ := sqlColInt(row[0]); n != 1 {
+	if n, _ := platform.SqlColInt(row[0]); n != 1 {
 		t.Fatalf("rows after migration = %d, want 1", n)
 	}
 	if plan := claimsDayIndexPlan(t, db); !strings.Contains(plan, "idx_usage_request_claims_day") {

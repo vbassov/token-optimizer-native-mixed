@@ -11,6 +11,9 @@ import (
 	"encoding/json"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const ptArchiveThreshold = 4096
@@ -49,7 +52,7 @@ func ptRecovery(tool string, in map[string]any) (bool, bool) {
 	}
 	isExpand, sure := ptIsExpandCommand(cmd) // pt_recovery.go
 	if !sure {
-		ptHandOff("expand_recovery")
+		platform.PtHandOff("expand_recovery")
 		return false, false
 	}
 	return isExpand, true
@@ -79,7 +82,7 @@ func ptIsMedia(block any) (media, raise bool) {
 		return false, false
 	}
 	_, blobStr := res["blob"].(string)
-	return blobStr && pyTruthy(res["mimeType"]), false
+	return blobStr && pyx.PyTruthy(res["mimeType"]), false
 }
 
 // ptContainsMedia is _contains_media_block.
@@ -121,7 +124,7 @@ func ptResponseText(v any) string {
 	case string:
 		return x
 	case bool, json.Number:
-		s, _ := pyStrScalar(x)
+		s, _ := pyx.StrScalar(x)
 		return s
 	case []any:
 		var parts []string
@@ -151,7 +154,7 @@ func ptResponseText(v any) string {
 		if len(parts) > 0 {
 			return strings.Join(parts, "\n\n")
 		}
-		return jsonDumps(x, false, true)
+		return pyx.JsonDumps(x, false, true)
 	}
 	return ""
 }
@@ -183,15 +186,15 @@ func ptArchivePlan(in map[string]any, now time.Time) (*ptArchiveJob, bool) {
 	}
 	var capEvent *ptCapEvent
 	if strings.Contains(tool, "__") {
-		ev, ok := ptPlanMCPCap(in, tool, runeLen(text))
+		ev, ok := ptPlanMCPCap(in, tool, pyx.RuneLen(text))
 		if !ok {
-			ptHandOff("mcp_cap")
+			platform.PtHandOff("mcp_cap")
 			return nil, false
 		}
 		capEvent = ev
 	}
 	var job *ptArchiveJob
-	if runeLen(text) >= ptArchiveThreshold {
+	if pyx.RuneLen(text) >= ptArchiveThreshold {
 		j, ok := ptArchiveBigPlan(in, tool, text, now)
 		if !ok {
 			return nil, false

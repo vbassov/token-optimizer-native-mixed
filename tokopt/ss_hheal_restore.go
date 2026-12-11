@@ -19,14 +19,17 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ssHHealAbsent is sorted(set(highwater) - set(data) - tombstones).
-func ssHHealAbsent(highwater, data jsonObj, tombstones map[string]bool) []string {
+func ssHHealAbsent(highwater, data pyx.JsonObj, tombstones map[string]bool) []string {
 	var out []string
 	for _, kv := range highwater {
-		if !ssObjHas(data, kv.k) && !tombstones[kv.k] {
-			out = append(out, kv.k)
+		if !ssObjHas(data, kv.K) && !tombstones[kv.K] {
+			out = append(out, kv.K)
 		}
 	}
 	sort.Strings(out)
@@ -37,7 +40,7 @@ func ssHHealAbsent(highwater, data jsonObj, tombstones map[string]bool) []string
 // ("" = None).
 func ssHHealBackupScrubbed(c *ssCtx, destDir string) string {
 	p := ssSettingsPath(c)
-	if !isFileFollow(p) {
+	if !platform.IsFileFollow(p) {
 		return ""
 	}
 	text, err := ssReadText(p)
@@ -62,9 +65,9 @@ func ssHHealBackupScrubbed(c *ssCtx, destDir string) string {
 // ssHHealLoadPluginFile reads CLAUDE_DIR/plugins/<name> as a JSON object
 // (nil: not a file, unreadable, undecodable or not an object; every one ends
 // in None for the restore).
-func ssHHealLoadPluginFile(c *ssCtx, name string) jsonObj {
-	p := filepath.Join(c.env.claudeDir, "plugins", name)
-	if !isFileFollow(p) {
+func ssHHealLoadPluginFile(c *ssCtx, name string) pyx.JsonObj {
+	p := filepath.Join(c.env.ClaudeDir, "plugins", name)
+	if !platform.IsFileFollow(p) {
 		return nil
 	}
 	text, err := ssReadText(p)
@@ -75,25 +78,25 @@ func ssHHealLoadPluginFile(c *ssCtx, name string) jsonObj {
 	if !ok {
 		return nil
 	}
-	d, _ := v.(jsonObj)
+	d, _ := v.(pyx.JsonObj)
 	return d
 }
 
 // ssHHealExtraKnownMarketplaces is _settings_reconstruct_extra_known_marketplaces().
-func ssHHealExtraKnownMarketplaces(c *ssCtx) jsonObj {
+func ssHHealExtraKnownMarketplaces(c *ssCtx) pyx.JsonObj {
 	data := ssHHealLoadPluginFile(c, "known_marketplaces.json")
-	result := jsonObj{}
+	result := pyx.JsonObj{}
 	for _, kv := range data {
-		entry, isObj := kv.v.(jsonObj)
+		entry, isObj := kv.V.(pyx.JsonObj)
 		if !isObj {
 			continue
 		}
-		source, isObj := ptQGet(entry, "source", nil).(jsonObj)
+		source, isObj := pyx.PtQGet(entry, "source", nil).(pyx.JsonObj)
 		if !isObj {
 			continue
 		}
-		if _, isStr := ptQGet(source, "source", nil).(string); isStr {
-			result = jsonObjSet(result, kv.k, jsonObj{{"source", source}})
+		if _, isStr := pyx.PtQGet(source, "source", nil).(string); isStr {
+			result = jsonObjSet(result, kv.K, pyx.JsonObj{{K: "source", V: source}})
 		}
 	}
 	if len(result) == 0 {
@@ -105,7 +108,7 @@ func ssHHealExtraKnownMarketplaces(c *ssCtx) jsonObj {
 // ssHHealFindJSONL is sessions._find_all_jsonl_files(days): transcript paths,
 // newest first (ok=false: Path.iterdir raised).
 func ssHHealFindJSONL(c *ssCtx, days int) ([]string, bool) {
-	base := filepath.Join(c.env.claudeDir, "projects")
+	base := filepath.Join(c.env.ClaudeDir, "projects")
 	if !ptQExists(base) {
 		return nil, true
 	}
@@ -121,7 +124,7 @@ func ssHHealFindJSONL(c *ssCtx, days int) ([]string, bool) {
 	var out []file
 	for _, pe := range projects {
 		pdir := filepath.Join(base, pe.Name())
-		if !isDirFollow(pdir) {
+		if !platform.IsDirFollow(pdir) {
 			continue
 		}
 		children, err := os.ReadDir(pdir)
@@ -156,8 +159,8 @@ func ssHHealIsWordAt(s string, i int) bool {
 		return false
 	}
 	r, n := utf8.DecodeRuneInString(s[i:])
-	if r >= 0x80 && hookTextUnsure(s[i:i+n]) {
-		ptQFail("evidence_scan_unicode")
+	if r >= 0x80 && pyx.HookTextUnsure(s[i:i+n]) {
+		pyx.PtQFail("evidence_scan_unicode")
 	}
 	return r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r)
 }
@@ -184,22 +187,22 @@ func ssHHealScanEvidence(c *ssCtx) map[string]bool {
 	if data == nil {
 		return evidence
 	}
-	plugins, isObj := ptQGet(data, "plugins", jsonObj{}).(jsonObj)
+	plugins, isObj := pyx.PtQGet(data, "plugins", pyx.JsonObj{}).(pyx.JsonObj)
 	if !isObj {
 		return evidence
 	}
 	nameKeys := map[string][]string{}
 	var names []string
 	for _, kv := range plugins {
-		at := strings.Index(kv.k, "@")
+		at := strings.Index(kv.K, "@")
 		if at < 0 {
 			continue
 		}
-		n := kv.k[:at]
+		n := kv.K[:at]
 		if _, seen := nameKeys[n]; !seen {
 			names = append(names, n)
 		}
-		nameKeys[n] = append(nameKeys[n], kv.k)
+		nameKeys[n] = append(nameKeys[n], kv.K)
 	}
 	if len(names) == 0 {
 		return evidence
@@ -252,7 +255,7 @@ func ssHHealScanEvidence(c *ssCtx) map[string]bool {
 			skipWS := func() {
 				for j < len(content) {
 					r, w := utf8.DecodeRuneInString(content[j:])
-					if !isPySpace(r) {
+					if !pyx.IsPySpace(r) {
 						return
 					}
 					j += w
@@ -277,34 +280,34 @@ func ssHHealScanEvidence(c *ssCtx) map[string]bool {
 }
 
 // ssHHealEnabledPlugins is _settings_reconstruct_enabled_plugins().
-func ssHHealEnabledPlugins(c *ssCtx) jsonObj {
+func ssHHealEnabledPlugins(c *ssCtx) pyx.JsonObj {
 	data := ssHHealLoadPluginFile(c, "installed_plugins.json")
 	if data == nil {
 		return nil
 	}
-	plugins, isObj := ptQGet(data, "plugins", jsonObj{}).(jsonObj)
+	plugins, isObj := pyx.PtQGet(data, "plugins", pyx.JsonObj{}).(pyx.JsonObj)
 	if !isObj {
 		return nil
 	}
 	user := map[string]bool{}
 	for _, kv := range plugins {
-		records, isList := kv.v.([]any)
+		records, isList := kv.V.([]any)
 		if !isList {
 			continue
 		}
 		for _, r := range records {
-			rec, isObj := r.(jsonObj)
-			if s, isStr := ptQGet(rec, "scope", nil).(string); isObj && isStr && s == "user" {
-				user[kv.k] = true
+			rec, isObj := r.(pyx.JsonObj)
+			if s, isStr := pyx.PtQGet(rec, "scope", nil).(string); isObj && isStr && s == "user" {
+				user[kv.K] = true
 				break
 			}
 		}
 	}
 	evidence := ssHHealScanEvidence(c)
-	enabled := jsonObj{}
+	enabled := pyx.JsonObj{}
 	for _, k := range ssSetSortedKeys(user) { // Python: a set intersection (hash order)
 		if evidence[k] {
-			enabled = append(enabled, jsonKV{k, true})
+			enabled = append(enabled, pyx.JsonKV{K: k, V: true})
 		}
 	}
 	if len(enabled) == 0 {
@@ -317,42 +320,42 @@ func ssHHealEnabledPlugins(c *ssCtx) jsonObj {
 func ssHHealValidateValue(key string, value any) bool {
 	switch key {
 	case "extraKnownMarketplaces":
-		d, isObj := value.(jsonObj)
+		d, isObj := value.(pyx.JsonObj)
 		if !isObj {
 			return false
 		}
 		for _, kv := range d {
-			entry, isObj := kv.v.(jsonObj)
+			entry, isObj := kv.V.(pyx.JsonObj)
 			if !isObj {
 				return false
 			}
-			source, isObj := ptQGet(entry, "source", nil).(jsonObj)
+			source, isObj := pyx.PtQGet(entry, "source", nil).(pyx.JsonObj)
 			if !isObj {
 				return false
 			}
-			if _, isStr := ptQGet(source, "source", nil).(string); !isStr {
+			if _, isStr := pyx.PtQGet(source, "source", nil).(string); !isStr {
 				return false
 			}
 		}
 		return true
 	case "enabledPlugins":
-		d, isObj := value.(jsonObj)
+		d, isObj := value.(pyx.JsonObj)
 		if !isObj {
 			return false
 		}
 		for _, kv := range d {
-			if _, isBool := kv.v.(bool); !isBool {
+			if _, isBool := kv.V.(bool); !isBool {
 				return false
 			}
 		}
 		return true
 	case "env":
-		d, isObj := value.(jsonObj)
+		d, isObj := value.(pyx.JsonObj)
 		if !isObj {
 			return false
 		}
 		for _, kv := range d {
-			if _, isStr := kv.v.(string); !isStr {
+			if _, isStr := kv.V.(string); !isStr {
 				return false
 			}
 		}
@@ -362,25 +365,25 @@ func ssHHealValidateValue(key string, value any) bool {
 		case bool:
 			return v // True > 0
 		case json.Number:
-			if !pyNumberIsInt(v) {
+			if !pyx.NumberIsInt(v) {
 				return false
 			}
-			r := pyIntRepr(v)
+			r := pyx.IntRepr(v)
 			return r != "0" && !strings.HasPrefix(r, "-")
 		}
 		return false
 	case "statusLine":
-		d, isObj := value.(jsonObj)
+		d, isObj := value.(pyx.JsonObj)
 		if !isObj {
 			return false
 		}
-		_, isStr := ptQGet(d, "command", nil).(string)
+		_, isStr := pyx.PtQGet(d, "command", nil).(string)
 		return isStr
 	case "compactInstructions":
 		_, isStr := value.(string)
 		return isStr
 	case "hooks", "mcpServers":
-		_, isObj := value.(jsonObj)
+		_, isObj := value.(pyx.JsonObj)
 		return isObj
 	}
 	return true // json.dumps of a decoded JSON value never fails
@@ -388,15 +391,15 @@ func ssHHealValidateValue(key string, value any) bool {
 
 // ssHHealResolveRestoreValue is _settings_resolve_restore_value(key,
 // highwater): (value, source); nil is (None, None).
-func ssHHealResolveRestoreValue(c *ssCtx, key string, highwater jsonObj) (any, string) {
-	var rebuilt jsonObj
+func ssHHealResolveRestoreValue(c *ssCtx, key string, highwater pyx.JsonObj) (any, string) {
+	var rebuilt pyx.JsonObj
 	switch key {
 	case "extraKnownMarketplaces":
 		rebuilt = ssHHealExtraKnownMarketplaces(c)
 	case "enabledPlugins":
 		rebuilt = ssHHealEnabledPlugins(c)
 	default:
-		v, in := jsonObjGet(highwater, key)
+		v, in := pyx.JsonObjGet(highwater, key)
 		if in && ssHHealValidateValue(key, v) {
 			return v, "snapshot"
 		}
@@ -411,7 +414,7 @@ func ssHHealResolveRestoreValue(c *ssCtx, key string, highwater jsonObj) (any, s
 // ssHHealIterKeys is iterating `meta.get(field) or []`: ok=false where
 // Python raises TypeError (a truthy value that is not iterable).
 func ssHHealIterKeys(v any) ([]any, bool) {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return nil, true
 	}
 	switch x := v.(type) {
@@ -423,10 +426,10 @@ func ssHHealIterKeys(v any) ([]any, bool) {
 			out = append(out, string(r))
 		}
 		return out, true
-	case jsonObj:
+	case pyx.JsonObj:
 		out := make([]any, len(x))
 		for i, kv := range x {
-			out[i] = kv.k
+			out[i] = kv.K
 		}
 		return out, true
 	}
@@ -435,7 +438,7 @@ func ssHHealIterKeys(v any) ([]any, bool) {
 
 // ssHHealRestoreNotice is settings_backup.restore_notice(restored, meta):
 // ok=false where Python raises (the heal then ends silently).
-func ssHHealRestoreNotice(restored []string, meta jsonObj) (string, bool) {
+func ssHHealRestoreNotice(restored []string, meta pyx.JsonObj) (string, bool) {
 	keys := append([]string{}, restored...)
 	sort.Strings(keys)
 	in := map[string]bool{}
@@ -444,14 +447,14 @@ func ssHHealRestoreNotice(restored []string, meta jsonObj) (string, bool) {
 	}
 	shown := strings.Join(keys[:min(6, len(keys))], ", ")
 	if len(keys) > 6 {
-		shown += " +" + itoa(len(keys)-6) + " more"
+		shown += " +" + pyx.Itoa(len(keys)-6) + " more"
 	}
 	what := "nothing"
 	if len(keys) > 0 {
 		what = "its backup (" + shown + ")"
 	}
 	line := "Token Optimizer restored " + what + " after settings.json was reset"
-	wv, ok := ssHHealIterKeys(ptQGet(meta, "withheld_keys", nil))
+	wv, ok := ssHHealIterKeys(pyx.PtQGet(meta, "withheld_keys", nil))
 	if !ok {
 		return "", false
 	}
@@ -472,7 +475,7 @@ func ssHHealRestoreNotice(restored []string, meta jsonObj) (string, bool) {
 		}
 		line += ". " + strings.Join(withheld, ", ") + " " + verb + " not restored: Token Optimizer never stores secrets"
 	}
-	iv, ok := ssHHealIterKeys(ptQGet(meta, "scrubbed_in", nil))
+	iv, ok := ssHHealIterKeys(pyx.PtQGet(meta, "scrubbed_in", nil))
 	if !ok {
 		return "", false
 	}
@@ -490,18 +493,18 @@ func ssHHealRestoreNotice(restored []string, meta jsonObj) (string, bool) {
 
 // ssHHealRestore is the wipe-residue restore of _maybe_self_heal_settings,
 // from the absent-key computation on (highwater is non-empty).
-func ssHHealRestore(c *ssCtx, healDir string, data, highwater jsonObj, tombstones map[string]bool) {
+func ssHHealRestore(c *ssCtx, healDir string, data, highwater pyx.JsonObj, tombstones map[string]bool) {
 	absent := ssHHealAbsent(highwater, data, tombstones)
 	if len(absent) == 0 {
 		return
 	}
 	backup := ssHHealBackupScrubbed(c, filepath.Join(healDir, "backups"))
 	if backup == "" {
-		ssHealLog(c, "restore_aborted", jsonObj{{"reason", "backup_failed"}, {"attempted_keys", ssStrList(absent)}})
+		ssHealLog(c, "restore_aborted", pyx.JsonObj{{K: "reason", V: "backup_failed"}, {K: "attempted_keys", V: ssStrList(absent)}})
 		return
 	}
 	if fv, ok := ssReadSettingsChecked(c); ok {
-		if fresh, isObj := fv.(jsonObj); isObj {
+		if fresh, isObj := fv.(pyx.JsonObj); isObj {
 			data = fresh
 			absent = ssHHealAbsent(highwater, data, tombstones)
 			if len(absent) == 0 {
@@ -511,7 +514,7 @@ func ssHHealRestore(c *ssCtx, healDir string, data, highwater jsonObj, tombstone
 	}
 	merged := ssObjCopy(data)
 	var restored []string
-	sources := jsonObj{}
+	sources := pyx.JsonObj{}
 	for _, key := range absent {
 		v, source := ssHHealResolveRestoreValue(c, key, highwater)
 		if v == nil {
@@ -536,14 +539,14 @@ func ssHHealRestore(c *ssCtx, healDir string, data, highwater jsonObj, tombstone
 	if !ok {
 		return
 	}
-	ssHealLog(c, "restore", jsonObj{
-		{"restored_keys", ssStrList(restored)},
-		{"sources", sources},
-		{"from_snapshot", filepath.Join(healDir, "highwater.json")},
-		{"backup_path", backup},
-		{"live_key_count", json.Number(itoa(len(data)))},
-		{"healed_key_count", json.Number(itoa(len(merged)))},
-		{"notice", notice},
+	ssHealLog(c, "restore", pyx.JsonObj{
+		{K: "restored_keys", V: ssStrList(restored)},
+		{K: "sources", V: sources},
+		{K: "from_snapshot", V: filepath.Join(healDir, "highwater.json")},
+		{K: "backup_path", V: backup},
+		{K: "live_key_count", V: json.Number(pyx.Itoa(len(data)))},
+		{K: "healed_key_count", V: json.Number(pyx.Itoa(len(merged)))},
+		{K: "notice", V: notice},
 	})
 	c.Warn("  " + notice + ". Turn this off with TOKEN_OPTIMIZER_SETTINGS_HEAL=0.\n")
 }

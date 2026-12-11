@@ -18,10 +18,13 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // colSessionWriteRe is upgrade_drain_control._SESSION_WRITE.
-var colSessionWriteRe = lazyPy(`^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+["`+"`"+`\[]?session_log(?=[\s(\]`+"`"+`";]|$)`, reI)
+var colSessionWriteRe = pyx.LazyPy(`^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+["`+"`"+`\[]?session_log(?=[\s(\]`+"`"+`";]|$)`, pyx.ReI)
 
 // colSessionWriteBudget is session_write's budget_seconds default.
 const colSessionWriteBudget = 300 * time.Millisecond
@@ -32,31 +35,31 @@ var colSchSleep = time.Sleep
 // colSchExecManyRaw is sqlite3.Connection.executemany(sql, rows) of the base class:
 // the legacy implicit BEGIN before a DML statement (even with no rows), then
 // one prepared statement stepped once per row. Returns the summed rowcount.
-func colSchExecManyRaw(db *sqlDB, sql string, rows [][]any) (int64, error) {
-	if isDML(sql) && !db.inTransaction() {
-		if err := db.c.Exec("BEGIN "); err != nil {
-			return 0, sqlErr(err)
+func colSchExecManyRaw(db *platform.SqlDB, sql string, rows [][]any) (int64, error) {
+	if platform.IsDML(sql) && !db.InTransaction() {
+		if err := db.C.Exec("BEGIN "); err != nil {
+			return 0, platform.SqlErr(err)
 		}
 	}
-	st, _, err := db.c.Prepare(sql)
+	st, _, err := db.C.Prepare(sql)
 	if err != nil {
-		return 0, sqlErr(err)
+		return 0, platform.SqlErr(err)
 	}
 	defer st.Close()
 	var total int64
 	for _, args := range rows {
-		if err := bindAll(st, args); err != nil {
-			return total, &sqlError{class: "ProgrammingError", msg: err.Error(), err: err}
+		if err := platform.BindAll(st, args); err != nil {
+			return total, &platform.SqlError{Class: "ProgrammingError", Msg: err.Error(), Err: err}
 		}
 		for st.Step() {
 		}
 		if err := st.Err(); err != nil {
 			_ = st.Reset()
-			return total, sqlErr(err)
+			return total, platform.SqlErr(err)
 		}
-		total += db.c.Changes()
+		total += db.C.Changes()
 		if err := st.Reset(); err != nil {
-			return total, sqlErr(err)
+			return total, platform.SqlErr(err)
 		}
 	}
 	return total, nil
@@ -66,33 +69,33 @@ func colSchExecManyRaw(db *sqlDB, sql string, rows [][]any) (int64, error) {
 // many=...): many == nil runs sql once with args, otherwise once per row of
 // many inside a savepoint. ok=false is Python's None (still locked when the
 // budget ran out); err is an exception Python raises (a non-lock sqlite error).
-func colSessionWriteErr(db *sqlDB, sql string, args []any, many [][]any, budget time.Duration) (n int64, ok bool, err error) {
-	row, err := db.queryRow("PRAGMA busy_timeout")
+func colSessionWriteErr(db *platform.SqlDB, sql string, args []any, many [][]any, budget time.Duration) (n int64, ok bool, err error) {
+	row, err := db.QueryRow("PRAGMA busy_timeout")
 	if err != nil {
 		return 0, false, err
 	}
-	previous, _ := sqlColInt(row[0])
+	previous, _ := platform.SqlColInt(row[0])
 	deadline := time.Now().Add(budget)
-	if _, err := db.exec("PRAGMA busy_timeout=50"); err != nil {
+	if _, err := db.Exec("PRAGMA busy_timeout=50"); err != nil {
 		return 0, false, err
 	}
 	defer func() {
-		if _, rerr := db.exec("PRAGMA busy_timeout=" + strconv.FormatInt(previous, 10)); rerr != nil && err == nil {
+		if _, rerr := db.Exec("PRAGMA busy_timeout=" + strconv.FormatInt(previous, 10)); rerr != nil && err == nil {
 			n, ok, err = 0, false, rerr
 		}
 	}()
 	for attempt := 0; attempt < 6; attempt++ {
 		var werr error
 		if many == nil {
-			n, werr = db.exec(sql, args...)
+			n, werr = db.Exec(sql, args...)
 		} else {
 			n, werr = colSessionWriteMany(db, sql, many)
 		}
 		if werr == nil {
 			return n, true, nil
 		}
-		var pe *sqlError
-		if !errors.As(werr, &pe) || pe.class != "OperationalError" || !pe.lockedOrBusy() {
+		var pe *platform.SqlError
+		if !errors.As(werr, &pe) || pe.Class != "OperationalError" || !pe.LockedOrBusy() {
 			return 0, false, werr
 		}
 		remaining := time.Until(deadline)
@@ -106,26 +109,26 @@ func colSessionWriteErr(db *sqlDB, sql string, args []any, many [][]any, budget 
 
 // colSessionWriteMany is the many=True attempt: BEGIN when no transaction is
 // open, SAVEPOINT, executemany, RELEASE (ROLLBACK TO + RELEASE on error).
-func colSessionWriteMany(db *sqlDB, sql string, rows [][]any) (int64, error) {
-	if !db.inTransaction() {
-		if _, err := db.exec("BEGIN"); err != nil {
+func colSessionWriteMany(db *platform.SqlDB, sql string, rows [][]any) (int64, error) {
+	if !db.InTransaction() {
+		if _, err := db.Exec("BEGIN"); err != nil {
 			return 0, err
 		}
 	}
-	if _, err := db.exec("SAVEPOINT to_session_write"); err != nil {
+	if _, err := db.Exec("SAVEPOINT to_session_write"); err != nil {
 		return 0, err
 	}
 	n, err := colSchExecManyRaw(db, sql, rows)
 	if err != nil {
-		if _, rerr := db.exec("ROLLBACK TO to_session_write"); rerr != nil {
+		if _, rerr := db.Exec("ROLLBACK TO to_session_write"); rerr != nil {
 			return 0, rerr
 		}
-		if _, rerr := db.exec("RELEASE to_session_write"); rerr != nil {
+		if _, rerr := db.Exec("RELEASE to_session_write"); rerr != nil {
 			return 0, rerr
 		}
 		return 0, err
 	}
-	if _, err := db.exec("RELEASE to_session_write"); err != nil {
+	if _, err := db.Exec("RELEASE to_session_write"); err != nil {
 		return 0, err
 	}
 	return n, nil
@@ -134,7 +137,7 @@ func colSessionWriteMany(db *sqlDB, sql string, rows [][]any) (int64, error) {
 // colSessionWrite is upgrade_drain_control.session_write with the default
 // budget (the contract of the common brief). ok=false is Python's None. A
 // non-lock sqlite error, which Python raises, panics with colDBFail.
-func colSessionWrite(db *sqlDB, sql string, args []any, many [][]any) (rowsAffected int64, ok bool) {
+func colSessionWrite(db *platform.SqlDB, sql string, args []any, many [][]any) (rowsAffected int64, ok bool) {
 	n, ok, err := colSessionWriteErr(db, sql, args, many, colSessionWriteBudget)
 	if err != nil {
 		colDBFail(err)
@@ -145,13 +148,13 @@ func colSessionWrite(db *sqlDB, sql string, args []any, many [][]any) (rowsAffec
 // colErrSessionDeferred is the OperationalError SessionLogConnection raises
 // when session_write returned None.
 func colErrSessionDeferred() error {
-	return &sqlError{class: "OperationalError", msg: "session_log write deferred: database is locked"}
+	return &platform.SqlError{Class: "OperationalError", Msg: "session_log write deferred: database is locked"}
 }
 
 // colSchExecis SessionLogConnection.execute(sql, args): a session_log write
 // goes through session_write, anything else is a plain execute.
-func colSchExec(db *sqlDB, sql string, args ...any) (int64, error) {
-	if reMatch(colSessionWriteRe(), sql) != nil {
+func colSchExec(db *platform.SqlDB, sql string, args ...any) (int64, error) {
+	if pyx.ReMatch(colSessionWriteRe(), sql) != nil {
 		if args == nil {
 			args = []any{}
 		}
@@ -164,12 +167,12 @@ func colSchExec(db *sqlDB, sql string, args ...any) (int64, error) {
 		}
 		return n, nil
 	}
-	return db.exec(sql, args...)
+	return db.Exec(sql, args...)
 }
 
 // colExecMany is SessionLogConnection.executemany(sql, rows).
-func colExecMany(db *sqlDB, sql string, rows [][]any) (int64, error) {
-	if reMatch(colSessionWriteRe(), sql) != nil {
+func colExecMany(db *platform.SqlDB, sql string, rows [][]any) (int64, error) {
+	if pyx.ReMatch(colSessionWriteRe(), sql) != nil {
 		if rows == nil {
 			rows = [][]any{}
 		}
@@ -189,9 +192,9 @@ func colExecMany(db *sqlDB, sql string, rows [][]any) (int64, error) {
 // races ("duplicate column", "already exists") stay silent.
 func colLogMigrationError(e *colEnv, step string, err error) {
 	msg := err.Error()
-	var pe *sqlError
+	var pe *platform.SqlError
 	if errors.As(err, &pe) {
-		msg = pe.msg // str(sqlite3.Error) is the message alone
+		msg = pe.Msg // str(sqlite3.Error) is the message alone
 	}
 	if strings.Contains(msg, "duplicate column") || strings.Contains(msg, "already exists") {
 		return
@@ -200,8 +203,8 @@ func colLogMigrationError(e *colEnv, step string, err error) {
 }
 
 // colTableColumns is {r[1] for r in PRAGMA table_info(table)}.
-func colTableColumns(db *sqlDB, table string) (map[string]bool, error) {
-	rows, err := db.query("PRAGMA table_info(" + table + ")")
+func colTableColumns(db *platform.SqlDB, table string) (map[string]bool, error) {
+	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return nil, err
 	}
@@ -222,26 +225,26 @@ func colRunOrigin(e *colEnv) string {
 		if !ok {
 			return false
 		}
-		switch strings.ToLower(stripSpace(v)) {
+		switch strings.ToLower(pyx.StripSpace(v)) {
 		case "1", "true", "yes", "on":
 			return true
 		}
 		return false
 	}
-	switch pinned := strings.ToLower(stripSpace(get("TOKEN_OPTIMIZER_REMOTE_HOST"))); pinned {
+	switch pinned := strings.ToLower(pyx.StripSpace(get("TOKEN_OPTIMIZER_REMOTE_HOST"))); pinned {
 	case "cloud", "cowork":
 		return pinned
 	case "local", "none", "off":
 		return "local"
 	}
-	envType := strings.ToLower(stripSpace(get("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE")))
+	envType := strings.ToLower(pyx.StripSpace(get("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE")))
 	if strings.HasPrefix(envType, "cloud") {
 		return "cloud"
 	}
 	if strings.Contains(envType, "cowork") {
 		return "cowork"
 	}
-	if stripSpace(get("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" || stripSpace(get("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" {
+	if pyx.StripSpace(get("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" || pyx.StripSpace(get("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" {
 		return "cloud"
 	}
 	for _, k := range []string{"CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA"} {
@@ -249,7 +252,7 @@ func colRunOrigin(e *colEnv) string {
 			return "cowork"
 		}
 	}
-	if stripSpace(get("CLAUDE_CODE_CONTAINER_ID")) != "" {
+	if pyx.StripSpace(get("CLAUDE_CODE_CONTAINER_ID")) != "" {
 		return "cowork"
 	}
 	if truthy("CLAUDE_CODE_REMOTE") {

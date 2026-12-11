@@ -11,14 +11,16 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
 // upsLower is str.lower() (hook_text.go).
-func upsLower(s string) string { return hookLower(s) }
+func upsLower(s string) string { return pyx.HookLower(s) }
 
 // upsCasefold is str.casefold() (hook_text.go).
-func upsCasefold(s string) string { return hookCasefold(s) }
+func upsCasefold(s string) string { return pyx.HookCasefold(s) }
 
 // ---- the topic tokenizer ---------------------------------------------------------
 
@@ -233,24 +235,24 @@ var (
 // breaking the whole binary at start-up).
 func upsRecoveredRegexps() (*regexp2.Regexp, *regexp2.Regexp) {
 	upsRecoveredOnce.Do(func() {
-		upsRecoveredRe1, _ = reCompile(`\[(\s*/?\s*RECOVERED\b)`, reI)
-		upsRecoveredRe2, _ = reCompile(`^(\s*)(system|assistant|user|human|developer|tool|instructions?)(\s*:)`, reI)
+		upsRecoveredRe1, _ = pyx.ReCompile(`\[(\s*/?\s*RECOVERED\b)`, pyx.ReI)
+		upsRecoveredRe2, _ = pyx.ReCompile(`^(\s*)(system|assistant|user|human|developer|tool|instructions?)(\s*:)`, pyx.ReI)
 	})
 	if upsRecoveredRe1 == nil || upsRecoveredRe2 == nil {
-		ptQFail("_safe_recovered_scalar regex this port cannot translate")
+		pyx.PtQFail("_safe_recovered_scalar regex this port cannot translate")
 	}
 	return upsRecoveredRe1, upsRecoveredRe2
 }
 
 // upsScalarText is str(value or "") for the scalars a sidecar holds.
 func upsScalarText(v any) string {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return ""
 	}
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return ptQStr(v)
+	return pyx.PtQStr(v)
 }
 
 // upsSafeRecovered is _safe_recovered_scalar(value, limit); limit rdNoCut is
@@ -264,7 +266,7 @@ func upsSafeRecovered(value any, limit int) string {
 	if !ok {
 		return ""
 	}
-	text := strings.Join(splitSpace(red), " ")
+	text := strings.Join(pyx.SplitSpace(red), " ")
 	var b strings.Builder
 	for _, r := range text {
 		if r < 0x20 || r == 0x7f {
@@ -275,18 +277,18 @@ func upsSafeRecovered(value any, limit int) string {
 	}
 	text = b.String()
 	re1, re2 := upsRecoveredRegexps()
-	text = reSub(re1, text, func(m *regexp2.Match) string {
-		g, _ := ptQGroup(m, 1)
+	text = pyx.ReSub(re1, text, func(m *regexp2.Match) string {
+		g, _ := pyx.PtQGroup(m, 1)
 		return "(" + g
 	}, 0)
-	text = reSub(re2, text, func(m *regexp2.Match) string {
-		g1, _ := ptQGroup(m, 1)
-		g2, _ := ptQGroup(m, 2)
-		g3, _ := ptQGroup(m, 3)
+	text = pyx.ReSub(re2, text, func(m *regexp2.Match) string {
+		g1, _ := pyx.PtQGroup(m, 1)
+		g2, _ := pyx.PtQGroup(m, 2)
+		g3, _ := pyx.PtQGroup(m, 3)
 		return g1 + "[" + g2 + "]" + g3
 	}, 0)
 	if limit == rdNoCut {
 		return text
 	}
-	return runeHead(text, max(0, limit))
+	return pyx.RuneHead(text, max(0, limit))
 }

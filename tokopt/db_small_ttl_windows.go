@@ -14,58 +14,60 @@ package main
 import (
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
 	dbRegister(dbUnit{ID: "small-ttl", Keys: []string{"ttl_period_summary"}, Deps: []string{"snapshot"}, Build: dbSmallTTLBuild})
 }
 
-func dbSmallTTLBuild(c *dbCtx) (out jsonObj, err error) {
+func dbSmallTTLBuild(c *dbCtx) (out pyx.JsonObj, err error) {
 	defer dbGuard(dbTrendsGuard)
 	var list []any
 	for _, period := range []int{7, 30} {
-		var summary jsonObj
+		var summary pyx.JsonObj
 		if dbTrendsTry(func() { summary = dbSmallTTLSummary(c, period) }) != "" {
 			summary = dbSmallTTLDict(strconv.Itoa(period)+"d: unavailable", period, 0, 0, 0)
 		}
 		list = append(list, summary)
 	}
-	return jsonObj{{"ttl_period_summary", list}}, nil
+	return pyx.JsonObj{{K: "ttl_period_summary", V: list}}, nil
 }
 
-func dbSmallTTLDict(label string, period int, mixed, five, hour int64) jsonObj {
-	return jsonObj{
-		{"label", label},
-		{"period_days", int64(period)},
-		{"mixed_sessions", mixed},
-		{"five_only_sessions", five},
-		{"one_hour_only_sessions", hour},
+func dbSmallTTLDict(label string, period int, mixed, five, hour int64) pyx.JsonObj {
+	return pyx.JsonObj{
+		{K: "label", V: label},
+		{K: "period_days", V: int64(period)},
+		{K: "mixed_sessions", V: mixed},
+		{K: "five_only_sessions", V: five},
+		{K: "one_hour_only_sessions", V: hour},
 	}
 }
 
 // dbSmallTTLSummary is dashboard._build_ttl_period_summary(period_days).
-func dbSmallTTLSummary(c *dbCtx, period int) jsonObj {
+func dbSmallTTLSummary(c *dbCtx, period int) pyx.JsonObj {
 	p := strconv.Itoa(period)
 	trends := dbTrendsBase(c, period)
 	if len(trends) == 0 {
 		return dbSmallTTLDict(p+"d: no cache-write data", period, 0, 0, 0)
 	}
 	var mixed, five, hour int64
-	daily, has := jsonObjGet(trends, "daily")
+	daily, has := pyx.JsonObjGet(trends, "daily")
 	days, _ := daily.([]any)
 	if has && days == nil && daily != nil {
-		ptQFail("db_small_ttl_daily_not_list")
+		pyx.PtQFail("db_small_ttl_daily_not_list")
 	}
 	for _, day := range days {
-		details, _ := jsonObjGet(dbTrendsDict(day), "session_details")
+		details, _ := pyx.JsonObjGet(dbTrendsDict(day), "session_details")
 		list, _ := details.([]any)
 		for _, s := range list {
 			session := dbTrendsDict(s)
-			if ptQTruthy(ssStructObjVal(session, "continuation")) {
+			if pyx.PtQTruthy(ssStructObjVal(session, "continuation")) {
 				continue
 			}
-			h := ptQTruthy(ssStructObjVal(session, "cache_create_1h_tokens"))
-			m := ptQTruthy(ssStructObjVal(session, "cache_create_5m_tokens"))
+			h := pyx.PtQTruthy(ssStructObjVal(session, "cache_create_1h_tokens"))
+			m := pyx.PtQTruthy(ssStructObjVal(session, "cache_create_5m_tokens"))
 			switch {
 			case h && m:
 				mixed++

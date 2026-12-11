@@ -1,5 +1,9 @@
 package main
 
+import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+)
+
 // prr_hint.go: SessionStore.claim_hint_follow and the "hint->read" savings row
 // read_cache.handle_read logs for it (read_cache.py 1469-1479, session_store.py
 // 923). A proactive hint (RECOVERED block) queued a hint_serves row per file it
@@ -28,7 +32,7 @@ type prrHintClaim struct {
 // file (the normalized path or the raw one). anyRow is the caller's cheap
 // "is any row uncredited and fresh" probe: without one, nothing is looked up
 // and no path is normalized. ok=false hands the read off.
-func prrHintMatch(db *sqlDB, filePath string, anyRow bool) (hit bool, keys []string, ok bool) {
+func prrHintMatch(db *platform.SqlDB, filePath string, anyRow bool) (hit bool, keys []string, ok bool) {
 	if !anyRow {
 		return false, nil, true
 	}
@@ -37,8 +41,8 @@ func prrHintMatch(db *sqlDB, filePath string, anyRow bool) (hit bool, keys []str
 		return false, nil, false
 	}
 	keys = []string{norm, filePath}
-	row, err := db.queryRow("SELECT 1 FROM hint_serves WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ? LIMIT 1",
-		norm, filePath, ptNow()-prrHintFollowMaxAge)
+	row, err := db.QueryRow("SELECT 1 FROM hint_serves WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ? LIMIT 1",
+		norm, filePath, platform.PtNow()-prrHintFollowMaxAge)
 	if err != nil && !prrNoTable(err) {
 		return false, nil, false
 	}
@@ -57,24 +61,24 @@ func prrPlanHint(job *prrJob, view *prrView, filePath string) bool {
 
 // run is claim_hint_follow plus the savings row; every failure is swallowed
 // (the caller wraps it in try/except Exception: pass).
-func prrHintClaimRun(h *prrHintClaim, snap string, db *sqlDB) {
+func prrHintClaimRun(h *prrHintClaim, snap string, db *platform.SqlDB) {
 	if h == nil {
 		return
 	}
-	fresh := ptNow() - prrHintFollowMaxAge
-	row, err := db.queryRow("SELECT 1 FROM hint_serves WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ? LIMIT 1",
+	fresh := platform.PtNow() - prrHintFollowMaxAge
+	row, err := db.QueryRow("SELECT 1 FROM hint_serves WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ? LIMIT 1",
 		h.keys[0], h.keys[1], fresh)
 	if err != nil || row == nil {
 		return
 	}
-	n, err := db.exec("UPDATE hint_serves SET credited = 1 WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ?",
+	n, err := db.Exec("UPDATE hint_serves SET credited = 1 WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ?",
 		h.keys[0], h.keys[1], fresh)
 	if err != nil {
-		_ = db.rollback()
+		_ = db.Rollback()
 		return
 	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
+	if err := db.Commit(); err != nil {
+		_ = db.Rollback()
 		return
 	}
 	if n > 0 {

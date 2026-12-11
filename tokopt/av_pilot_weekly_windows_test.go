@@ -5,16 +5,18 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // The pilot report's weekly-limit figure matches the dashboard card (weekly_limit_card.js):
 // upstream tests/test_pilot_report_weekly_limit.py.
 func TestPilotWeeklyLimitMatchesCard(t *testing.T) {
-	data := jsonObj{
-		{"overall_headline", jsonObj{{"usd", 800.0}}},
-		{"since_install", jsonObj{{"install_date", "2026-03-03"}, {"total_usd", 100.0}, {"spend_usd", 10000.0}}},
+	data := pyx.JsonObj{
+		{K: "overall_headline", V: pyx.JsonObj{{K: "usd", V: 800.0}}},
+		{K: "since_install", V: pyx.JsonObj{{K: "install_date", V: "2026-03-03"}, {K: "total_usd", V: 100.0}, {K: "spend_usd", V: 10000.0}}},
 	}
-	w, ok := avPilotWeeklyLimit(data).(jsonObj)
+	w, ok := avPilotWeeklyLimit(data).(pyx.JsonObj)
 	if !ok {
 		t.Fatal("expected a weekly figure")
 	}
@@ -24,7 +26,7 @@ func TestPilotWeeklyLimitMatchesCard(t *testing.T) {
 	if got := colGet(w, "pct"); got != int64(8) {
 		t.Errorf("pct = %#v, want 8", got)
 	}
-	report := jsonObj{{"version", "x"}, {"weekly_limit", w}}
+	report := pyx.JsonObj{{K: "version", V: "x"}, {K: "weekly_limit", V: w}}
 	text := strings.Join(avPilotRender(report), "\n")
 	want := "Weekly limit since install: +13 hours of work in every weekly limit (about +8% more work, estimated)"
 	if !strings.Contains(text, want) || strings.Contains(text, "not measured yet") {
@@ -32,29 +34,29 @@ func TestPilotWeeklyLimitMatchesCard(t *testing.T) {
 	}
 
 	// No headline: the since-install total is used.
-	w2, _ := avPilotWeeklyLimit(jsonObj{{"since_install", jsonObj{{"total_usd", 800.0}, {"spend_usd", 10000.0}}}}).(jsonObj)
+	w2, _ := avPilotWeeklyLimit(pyx.JsonObj{{K: "since_install", V: pyx.JsonObj{{K: "total_usd", V: 800.0}, {K: "spend_usd", V: 10000.0}}}}).(pyx.JsonObj)
 	if colGet(w2, "label") != "+13 hours" {
 		t.Errorf("fallback label = %v", colGet(w2, "label"))
 	}
 
 	// Days with one decimal, JS rounding (floor(x+0.5)), singular at exactly one.
-	w3, _ := avPilotWeeklyLimit(jsonObj{{"since_install", jsonObj{{"total_usd", 2500.0}, {"spend_usd", 10000.0}}}}).(jsonObj)
+	w3, _ := avPilotWeeklyLimit(pyx.JsonObj{{K: "since_install", V: pyx.JsonObj{{K: "total_usd", V: 2500.0}, {K: "spend_usd", V: 10000.0}}}}).(pyx.JsonObj)
 	if colGet(w3, "label") != "+1.8 days" || colGet(w3, "pct") != int64(25) {
 		t.Errorf("days figure = %v / %v", colGet(w3, "label"), colGet(w3, "pct"))
 	}
-	w4, _ := avPilotWeeklyLimit(jsonObj{{"since_install", jsonObj{{"total_usd", 1.0}, {"spend_usd", 150.0}}}}).(jsonObj)
+	w4, _ := avPilotWeeklyLimit(pyx.JsonObj{{K: "since_install", V: pyx.JsonObj{{K: "total_usd", V: 1.0}, {K: "spend_usd", V: 150.0}}}}).(pyx.JsonObj)
 	if colGet(w4, "label") != "+1 hour" {
 		t.Errorf("singular = %v", colGet(w4, "label"))
 	}
 
-	for _, si := range []jsonObj{
-		{{"total_usd", 0.0}, {"spend_usd", 10000.0}},
-		{{"total_usd", 800.0}, {"spend_usd", 0.0}},
-		{{"total_usd", 800.0}},
-		{{"spend_usd", 10000.0}},
-		{{"total_usd", 5.0}, {"spend_usd", 10000.0}},
+	for _, si := range []pyx.JsonObj{
+		{{K: "total_usd", V: 0.0}, {K: "spend_usd", V: 10000.0}},
+		{{K: "total_usd", V: 800.0}, {K: "spend_usd", V: 0.0}},
+		{{K: "total_usd", V: 800.0}},
+		{{K: "spend_usd", V: 10000.0}},
+		{{K: "total_usd", V: 5.0}, {K: "spend_usd", V: 10000.0}},
 	} {
-		if v := avPilotWeeklyLimit(jsonObj{{"since_install", si}}); v != nil {
+		if v := avPilotWeeklyLimit(pyx.JsonObj{{K: "since_install", V: si}}); v != nil {
 			t.Errorf("%v: want None, got %v", si, v)
 		}
 	}

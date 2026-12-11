@@ -10,6 +10,8 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -37,7 +39,7 @@ var (
 func ptCoreRegex() bool {
 	ptCoreOnce.Do(func() {
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && ptCoreErr == nil {
 				ptCoreErr = err
 			}
@@ -47,8 +49,8 @@ func ptCoreRegex() bool {
 			s  string
 			fl int
 		}{
-			{`\bfout\s*[:：]`, reI}, {`\bfel\s*[:：]`, reI}, {`\bvirhe\s*[:：]`, reI}, {`\bhiba\s*[:：]`, reI},
-			{`\bhata\s*[:：]`, reI}, {`\berro\s*[:：]`, reI}, {`\bblad\s*[:：]`, reI}, {"lỗi\\s*[:：]", reI},
+			{`\bfout\s*[:：]`, pyx.ReI}, {`\bfel\s*[:：]`, pyx.ReI}, {`\bvirhe\s*[:：]`, pyx.ReI}, {`\bhiba\s*[:：]`, pyx.ReI},
+			{`\bhata\s*[:：]`, pyx.ReI}, {`\berro\s*[:：]`, pyx.ReI}, {`\bblad\s*[:：]`, pyx.ReI}, {"lỗi\\s*[:：]", pyx.ReI},
 			{"ข้อผิดพลาด", 0}, {"שגיאה", 0},
 			{"خطأ", 0}, {"خطا", 0}, {`^\s*[X✗✖]\s+`, 0},
 		} {
@@ -70,10 +72,10 @@ func ptFindPreservedLines(text string, isSearch bool) map[int]bool {
 	creds := ptCredentialPatterns()
 	errPats := ptThrashRegex().stderrPats
 	out := map[int]bool{}
-	for i, line := range splitLines(text) {
+	for i, line := range pyx.SplitLines(text) {
 		hit := false
 		for _, p := range creds {
-			if reSearch(p, line) != nil {
+			if pyx.ReSearch(p, line) != nil {
 				hit = true
 				break
 			}
@@ -86,14 +88,14 @@ func ptFindPreservedLines(text string, isSearch bool) map[int]bool {
 			continue
 		}
 		for _, p := range errPats {
-			if reSearch(p, line) != nil {
+			if pyx.ReSearch(p, line) != nil {
 				hit = true
 				break
 			}
 		}
 		if !hit {
 			for _, p := range ptForeignPats {
-				if reSearch(p, line) != nil {
+				if pyx.ReSearch(p, line) != nil {
 					hit = true
 					break
 				}
@@ -108,7 +110,7 @@ func ptFindPreservedLines(text string, isSearch bool) map[int]bool {
 
 // ptFindDistinctiveLines is _find_distinctive_lines(text) with its defaults.
 func ptFindDistinctiveLines(text string) map[int]bool {
-	lines := splitLines(text)
+	lines := pyx.SplitLines(text)
 	n := len(lines)
 	if n < 8 {
 		return map[int]bool{}
@@ -117,9 +119,9 @@ func ptFindDistinctiveLines(text string) map[int]bool {
 	df := map[string]int{}
 	for i, ln := range lines {
 		toks := map[string]bool{}
-		for _, m := range reFindAll(ptDistinctiveRe, ln) {
+		for _, m := range pyx.ReFindAll(ptDistinctiveRe, ln) {
 			t := m.String()
-			if reMatch(ptBareNumRe, t) != nil {
+			if pyx.ReMatch(ptBareNumRe, t) != nil {
 				continue
 			}
 			alpha := false

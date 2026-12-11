@@ -22,6 +22,9 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const colLongContextThreshold = 100_000 // ANTHROPIC_LONG_CONTEXT_INPUT_THRESHOLD
@@ -88,7 +91,7 @@ func colTierMult(tier string) float64 {
 }
 
 // colRound6 is round(v * mult, 6).
-func colRound6(v float64) float64 { return pyRoundN(pyFl(v), 6).float() }
+func colRound6(v float64) float64 { return pyx.RoundN(pyx.Fl(v), 6).Float() }
 
 // colClaudeCards is pricing._claude_cards(table, mult).
 func colClaudeCards(table map[string]colCard, mult float64) map[string]colCard {
@@ -124,27 +127,27 @@ func colLoadPrices(e *colEnv) colPrices {
 
 const colPricesFileMax = 2 * 1024 * 1024
 
-var colPriceKeyRe = lazyPy(`^[a-z0-9][a-z0-9._-]{0,63}$`, 0)
+var colPriceKeyRe = pyx.LazyPy(`^[a-z0-9][a-z0-9._-]{0,63}$`, 0)
 
 // colApplyBundledPrices is _apply_bundled_prices() over p.
 func colApplyBundledPrices(e *colEnv, p colPrices) {
 	var path string
-	if ov, _ := e.getenv("TOKEN_OPTIMIZER_PRICES_FILE"); stripSpace(ov) != "" {
-		path = stripSpace(ov)
+	if ov, _ := e.getenv("TOKEN_OPTIMIZER_PRICES_FILE"); pyx.StripSpace(ov) != "" {
+		path = pyx.StripSpace(ov)
 		if strings.HasPrefix(path, "~") {
-			p, ok := expandUserEnv(path, e.getenv)
+			p, ok := platform.ExpandUserEnv(path, e.getenv)
 			if !ok {
 				colFail("prices_file_override_expanduser") // RuntimeError, uncaught in Python
 			}
 			path = p
 		}
 	} else {
-		if ptPluginRoot == "" {
+		if platform.PtPluginRoot == "" {
 			colFail("prices_no_plugin_root") // Path(measure.__file__) is not known here
 		}
-		path = filepath.Join(ptPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
+		path = filepath.Join(platform.PtPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
 	}
-	if v, _ := e.getenv("TOKEN_OPTIMIZER_BUNDLED_PRICES"); stripSpace(v) == "0" {
+	if v, _ := e.getenv("TOKEN_OPTIMIZER_BUNDLED_PRICES"); pyx.StripSpace(v) == "0" {
 		return
 	}
 	st, err := os.Stat(path)
@@ -157,12 +160,12 @@ func colApplyBundledPrices(e *colEnv, p colPrices) {
 	}
 	// read_text turns "\r\n" and "\r" into "\n": only JSON whitespace or
 	// invalid control characters inside strings either way.
-	doc, err := jsonLoads(string(raw))
-	if err == errPyJSONUnsure {
+	doc, err := pyx.JsonLoads(string(raw))
+	if err == pyx.ErrPyJSONUnsure {
 		colFail("prices_json_unsure")
 	}
-	root, ok := doc.(jsonObj)
-	if err != nil || !ok || !colEqualsOne(ptQGet(root, "schema", nil)) {
+	root, ok := doc.(pyx.JsonObj)
+	if err != nil || !ok || !colEqualsOne(pyx.PtQGet(root, "schema", nil)) {
 		return
 	}
 	defaults := func(cards map[string]colCard) {
@@ -178,9 +181,9 @@ func colApplyBundledPrices(e *colEnv, p colPrices) {
 			}
 		}
 	}
-	claude := colCleanPriceCards(ptQGet(root, "anthropic", nil))
+	claude := colCleanPriceCards(pyx.PtQGet(root, "anthropic", nil))
 	defaults(claude)
-	claudeLC := colCleanPriceCards(ptQGet(root, "anthropic_long_context", nil))
+	claudeLC := colCleanPriceCards(pyx.PtQGet(root, "anthropic_long_context", nil))
 	defaults(claudeLC)
 	for _, t := range colPricingTierNames {
 		tier, m := p[t], colTierMult(t)
@@ -199,8 +202,8 @@ func colEqualsOne(v any) bool {
 	case bool:
 		return x
 	case json.Number, float64:
-		f, st := pyFloatAny(x)
-		return st == pyFloatOK && f == 1
+		f, st := pyx.FloatAny(x)
+		return st == pyx.FloatOK && f == 1
 	}
 	return false
 }
@@ -208,26 +211,26 @@ func colEqualsOne(v any) bool {
 // colCleanPriceCards is _clean_price_cards(section).
 func colCleanPriceCards(section any) map[string]colCard {
 	out := map[string]colCard{}
-	sec, ok := section.(jsonObj)
+	sec, ok := section.(pyx.JsonObj)
 	if !ok {
 		return out
 	}
 	for _, kv := range sec {
-		card, ok := kv.v.(jsonObj)
-		if !ok || reMatch(colPriceKeyRe(), kv.k) == nil {
+		card, ok := kv.V.(pyx.JsonObj)
+		if !ok || pyx.ReMatch(colPriceKeyRe(), kv.K) == nil {
 			continue
 		}
 		clean := colCard{}
 		bad := false
 		for _, f := range []string{"input", "output", "cache_read", "cache_write", "cache_write_1h"} {
-			v := ptQGet(card, f, nil)
+			v := pyx.PtQGet(card, f, nil)
 			if v == nil {
 				continue
 			}
 			var x float64
 			switch n := v.(type) {
 			case json.Number, float64:
-				x, _ = pyFloatAny(n) // a huge int raises OverflowError at import: hands off
+				x, _ = pyx.FloatAny(n) // a huge int raises OverflowError at import: hands off
 			default: // bool, str, containers
 				bad = true
 			}
@@ -243,7 +246,7 @@ func colCleanPriceCards(section any) map[string]colCard {
 		_, in := clean["input"]
 		_, outp := clean["output"]
 		if in && outp {
-			out[kv.k] = clean
+			out[kv.K] = clean
 		}
 	}
 	return out
@@ -252,13 +255,13 @@ func colCleanPriceCards(section any) map[string]colCard {
 // ---- model keys ------------------------------------------------------------------
 
 // colPyLower is str.lower() for the substring and regex tests of the model
-// helpers and the lean-receiver keys: pyLower (pyre.go), the full mapping
+// helpers and the lean-receiver keys: pyx.Lower (pyre.go), the full mapping
 // (U+0130 to "i" + U+0307, U+212A to ASCII "k", final sigma). Text that is
 // not valid UTF-8 keeps its bytes: only ASCII letters change there, and the
 // two characters that lower to ASCII still hand off.
 func colPyLower(s string) string {
 	if utf8.ValidString(s) {
-		return pyLower(s)
+		return pyx.Lower(s)
 	}
 	if strings.ContainsRune(s, 0x130) || strings.ContainsRune(s, 0x212A) {
 		colFail("model_id_special_lowercase")
@@ -273,9 +276,9 @@ func colPyLower(s string) string {
 }
 
 var (
-	colSonnetLegacyRe = lazyPy(`(?:^|[^0-9])(?:4[-._]?6|4[-._]?5|4[-._]?0|4|3[-._]?7|3[-._]?5|3)(?:[^0-9]|$)`, 0)
-	colGenerationRe   = lazyPy(`(fable|mythos|opus|sonnet|haiku)[-._]?(\d+)(?:[-._](\d{1,2}))?(?![0-9])`, 0)
-	colLegacyIDRe     = lazyPy(`claude-(\d)(?:[-.](\d))?-(opus|sonnet|haiku)(?![a-z])`, 0)
+	colSonnetLegacyRe = pyx.LazyPy(`(?:^|[^0-9])(?:4[-._]?6|4[-._]?5|4[-._]?0|4|3[-._]?7|3[-._]?5|3)(?:[^0-9]|$)`, 0)
+	colGenerationRe   = pyx.LazyPy(`(fable|mythos|opus|sonnet|haiku)[-._]?(\d+)(?:[-._](\d{1,2}))?(?![0-9])`, 0)
+	colLegacyIDRe     = pyx.LazyPy(`claude-(\d)(?:[-.](\d))?-(opus|sonnet|haiku)(?![a-z])`, 0)
 )
 
 // colNormalizeModelName is _normalize_model_name(id); ok=false is None.
@@ -290,7 +293,7 @@ func colNormalizeModelName(id string) (string, bool) {
 	case strings.Contains(m, "opus"):
 		return "opus", true
 	case strings.Contains(m, "sonnet"):
-		if reSearch(colSonnetLegacyRe(), m) != nil {
+		if pyx.ReSearch(colSonnetLegacyRe(), m) != nil {
 			return "sonnet_legacy", true
 		}
 		return "sonnet", true
@@ -307,10 +310,10 @@ func colClaudePriceKey(model string, cards map[string]colCard) (string, bool) {
 	}
 	has := func(k string) bool { _, ok := cards[k]; return ok }
 	lower := colPyLower(model)
-	if m := reSearch(colLegacyIDRe(), lower); m != nil {
-		major, _ := ptQGroup(m, 1)
-		minor, hasMinor := ptQGroup(m, 2)
-		family, _ := ptQGroup(m, 3)
+	if m := pyx.ReSearch(colLegacyIDRe(), lower); m != nil {
+		major, _ := pyx.PtQGroup(m, 1)
+		minor, hasMinor := pyx.PtQGroup(m, 2)
+		family, _ := pyx.PtQGroup(m, 3)
 		keys := []string{family + "_" + major}
 		if hasMinor && minor != "" {
 			keys = []string{family + "_" + major + "_" + minor, family + "_" + major}
@@ -322,10 +325,10 @@ func colClaudePriceKey(model string, cards map[string]colCard) (string, bool) {
 		}
 		return colNormalizeModelName(model)
 	}
-	if m := reSearch(colGenerationRe(), lower); m != nil {
-		family, _ := ptQGroup(m, 1)
-		major, _ := ptQGroup(m, 2)
-		minor, hasMinor := ptQGroup(m, 3)
+	if m := pyx.ReSearch(colGenerationRe(), lower); m != nil {
+		family, _ := pyx.PtQGroup(m, 1)
+		major, _ := pyx.PtQGroup(m, 2)
+		minor, hasMinor := pyx.PtQGroup(m, 3)
 		families := []string{family}
 		if family == "mythos" {
 			families = []string{"mythos", "fable"}

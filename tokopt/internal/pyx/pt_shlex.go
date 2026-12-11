@@ -1,4 +1,4 @@
-package main
+package pyx
 
 // pt_shlex.go: CPython's shlex.shlex(s, posix=True) with whitespace_split=True,
 // as used by shlex.split(s, comments=...) and by shlex.shlex(s, posix=True,
@@ -6,9 +6,9 @@ package main
 
 import "strings"
 
-// ptShlexOpts tokenizes s. comments: "#" starts a comment to end of line.
+// PtShlexOpts tokenizes s. comments: "#" starts a comment to end of line.
 // punct: punctuation characters (runs of them form their own tokens).
-func ptShlexOpts(s string, comments bool, punct string) ([]string, error) {
+func PtShlexOpts(s string, comments bool, punct string) ([]string, error) {
 	rs := []rune(s)
 	isWS := func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\n' }
 	isPunct := func(r rune) bool { return punct != "" && strings.ContainsRune(punct, r) }
@@ -77,7 +77,7 @@ func ptShlexOpts(s string, comments bool, punct string) ([]string, error) {
 			case state == '\'' || state == '"':
 				quoted = true
 				if !ok {
-					return nil, errShlex // No closing quotation
+					return nil, ErrShlex // No closing quotation
 				}
 				switch {
 				case r == state:
@@ -89,7 +89,7 @@ func ptShlexOpts(s string, comments bool, punct string) ([]string, error) {
 				}
 			case state == '\\':
 				if !ok {
-					return nil, errShlex // No escaped character
+					return nil, ErrShlex // No escaped character
 				}
 				if (escaped == '\'' || escaped == '"') && r != '\\' && r != escaped {
 					tok.WriteRune('\\')

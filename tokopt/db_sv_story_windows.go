@@ -25,7 +25,7 @@ package main
 // action_savings and savings_headline: so both are built from the post-refresh estimate
 // (the savings-estimators unit publishes that one).
 //
-// Hand-offs (ptQFail): a value these lines would raise on (they run outside any try in
+// Hand-offs (pyx.PtQFail): a value these lines would raise on (they run outside any try in
 // _dashboard_savings_data, so Python's whole build would fail), and a failed dependency.
 
 import (
@@ -34,6 +34,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbSvStoryKeys are the keys this unit publishes.
@@ -52,7 +54,7 @@ func init() {
 	dbRegister(dbUnit{ID: "savings-story", Keys: dbSvStoryKeys, Deps: dbSvStoryDeps, Build: dbSvStoryBuild})
 }
 
-func dbSvStoryBuild(c *dbCtx) (out jsonObj, err error) {
+func dbSvStoryBuild(c *dbCtx) (out pyx.JsonObj, err error) {
 	defer dbGuard(dbSvStoryGuard)
 	s, err := dbSvStorySummary(c)
 	if err != nil {
@@ -61,36 +63,36 @@ func dbSvStoryBuild(c *dbCtx) (out jsonObj, err error) {
 	trend := dbSvStoryCostTrend(c)
 	headline := dbSvStoryTokenHeadline(s)
 	s = jsonObjSet(s, "token_headline", headline)
-	period, _ := jsonObjGet(s, "counted_period")
+	period, _ := pyx.JsonObjGet(s, "counted_period")
 	action := dbSvStoryAction(s, period)
 	s = jsonObjSet(s, "action_savings", action)
-	return jsonObj{
-		{"savings.cost_per_message_trend", trend},
-		{"savings.token_headline", headline},
-		{"savings.action_savings", action},
-		{"savings.savings_headline", dbSvStoryHeadline(s)},
-		{"savings.billing_mode", dbSvStoryBillingMode(c)},
+	return pyx.JsonObj{
+		{K: "savings.cost_per_message_trend", V: trend},
+		{K: "savings.token_headline", V: headline},
+		{K: "savings.action_savings", V: action},
+		{K: "savings.savings_headline", V: dbSvStoryHeadline(s)},
+		{K: "savings.billing_mode", V: dbSvStoryBillingMode(c)},
 	}, nil
 }
 
 // dbSvStorySummary is the 30-day savings payload as the earlier units built it, in
 // Python's key order (cold_guard_estimated is the post-refresh value).
-func dbSvStorySummary(c *dbCtx) (jsonObj, error) {
+func dbSvStorySummary(c *dbCtx) (pyx.JsonObj, error) {
 	parts := map[string]any{}
 	for _, dep := range dbSvStoryDeps {
 		res, err := c.Result(dep)
 		if err != nil {
 			return nil, err
 		}
-		o, _ := res.(jsonObj)
+		o, _ := res.(pyx.JsonObj)
 		for _, kv := range o {
-			parts[kv.k] = kv.v
+			parts[kv.K] = kv.V
 		}
 	}
-	var s jsonObj
+	var s pyx.JsonObj
 	for _, k := range dbSavingsKeys {
 		if v, ok := parts["savings."+k]; ok {
-			s = append(s, jsonKV{k, v})
+			s = append(s, pyx.JsonKV{K: k, V: v})
 		}
 	}
 	return s, nil
@@ -100,119 +102,119 @@ func dbSvStorySummary(c *dbCtx) (jsonObj, error) {
 
 // dbSvStoryDict is `v or {}` for a value Python then calls .get on (AttributeError otherwise:
 // outside any try, so a hand-off).
-func dbSvStoryDict(v any) jsonObj {
-	if !ptQTruthy(v) {
-		return jsonObj{}
+func dbSvStoryDict(v any) pyx.JsonObj {
+	if !pyx.PtQTruthy(v) {
+		return pyx.JsonObj{}
 	}
-	d, ok := v.(jsonObj)
+	d, ok := v.(pyx.JsonObj)
 	if !ok {
-		ptQFail("db_sv_story_not_a_dict")
+		pyx.PtQFail("db_sv_story_not_a_dict")
 	}
 	return d
 }
 
 // dbSvStoryFloat is float(v or 0) where a raise would escape (hand-off).
 func dbSvStoryFloat(v any) float64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0.0
 	}
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK {
-		ptQFail("db_sv_story_float_raises")
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK {
+		pyx.PtQFail("db_sv_story_float_raises")
 	}
 	return f
 }
 
 // dbSvStoryInt is int(v or 0) where a raise would escape (hand-off).
 func dbSvStoryInt(v any) int64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0
 	}
 	switch x := v.(type) {
 	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) {
-			ptQFail("db_sv_story_int_raises")
+			pyx.PtQFail("db_sv_story_int_raises")
 		}
-		return pyTruncInt(x)
+		return pyx.TruncInt(x)
 	case string:
 		n, err := strconv.ParseInt(x, 10, 64)
 		if err != nil {
-			ptQFail("db_sv_story_int_of_str")
+			pyx.PtQFail("db_sv_story_int_of_str")
 		}
 		return n
 	}
-	n, ok := ptQNumOf(v)
+	n, ok := pyx.PtQNumOf(v)
 	if !ok {
-		ptQFail("db_sv_story_int_raises")
+		pyx.PtQFail("db_sv_story_int_raises")
 	}
-	if n.isF {
-		return dbSvStoryInt(n.f)
+	if n.IsF {
+		return dbSvStoryInt(n.F)
 	}
-	return n.i
+	return n.I
 }
 
 // dbSvStoryNumber is headline._number(v): int(float(v or 0)), 0 where that raises.
 func dbSvStoryNumber(v any) int64 {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0
 	}
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0
 	}
-	return pyTruncInt(f)
+	return pyx.TruncInt(f)
 }
 
 // dbSvStoryGet is d.get(k) of a payload dict (nil when absent).
-func dbSvStoryGet(d jsonObj, k string) any {
-	v, _ := jsonObjGet(d, k)
+func dbSvStoryGet(d pyx.JsonObj, k string) any {
+	v, _ := pyx.JsonObjGet(d, k)
 	return v
 }
 
 // dbSvStoryVerbosityLogged is savings_story.verbosity_logged(summary).
-func dbSvStoryVerbosityLogged(s jsonObj) pyNum {
-	var items []pyNum
+func dbSvStoryVerbosityLogged(s pyx.JsonObj) pyx.Num {
+	var items []pyx.Num
 	for _, kv := range dbSvStoryDict(dbSvStoryGet(s, "by_category")) {
-		row, isDict := kv.v.(jsonObj)
-		if !strings.HasPrefix(kv.k, "verbosity") || !isDict {
+		row, isDict := kv.V.(pyx.JsonObj)
+		if !strings.HasPrefix(kv.K, "verbosity") || !isDict {
 			continue
 		}
-		items = append(items, pyFl(dbSvStoryFloat(dbSvStoryGet(row, "cost_saved_usd"))))
+		items = append(items, pyx.Fl(dbSvStoryFloat(dbSvStoryGet(row, "cost_saved_usd"))))
 	}
-	return pySumN(items...)
+	return pyx.SumN(items...)
 }
 
 // ---- headline.token_headline ---------------------------------------------------------------
 
 // dbSvStoryTokenHeadline mirrors headline.token_headline(summary).
-func dbSvStoryTokenHeadline(s jsonObj) jsonObj {
+func dbSvStoryTokenHeadline(s pyx.JsonObj) pyx.JsonObj {
 	var verbosity int64
 	for _, kv := range dbSvStoryDict(dbSvStoryGet(s, "by_category")) {
-		row, isDict := kv.v.(jsonObj)
-		if !strings.HasPrefix(kv.k, "verbosity") || !isDict {
+		row, isDict := kv.V.(pyx.JsonObj)
+		if !strings.HasPrefix(kv.K, "verbosity") || !isDict {
 			continue
 		}
-		verbosity = pyAddN(pyI(verbosity), pyI(max(0, dbSvStoryNumber(dbSvStoryGet(row, "tokens_saved"))))).i
+		verbosity = pyx.AddN(pyx.I(verbosity), pyx.I(max(0, dbSvStoryNumber(dbSvStoryGet(row, "tokens_saved"))))).I
 	}
-	removed := max(0, pySubN(pyI(dbSvStoryNumber(dbSvStoryGet(s, "total_tokens"))), pyI(verbosity)).i)
+	removed := max(0, pyx.SubN(pyx.I(dbSvStoryNumber(dbSvStoryGet(s, "total_tokens"))), pyx.I(verbosity)).I)
 	parts := map[string]int64{}
 	for _, name := range []string{"hint_followed", "resume_lean_verified"} {
 		pool := dbSvStoryGet(s, name)
-		if !ptQTruthy(pool) {
+		if !pyx.PtQTruthy(pool) {
 			pool = dbSvStoryGet(s, name+"_estimated")
 		}
-		if !ptQTruthy(pool) {
-			pool = jsonObj{}
+		if !pyx.PtQTruthy(pool) {
+			pool = pyx.JsonObj{}
 		}
-		if d, isDict := pool.(jsonObj); isDict {
+		if d, isDict := pool.(pyx.JsonObj); isDict {
 			parts[name] = max(0, dbSvStoryNumber(dbSvStoryGet(d, "tokens_saved")))
-			removed = pyAddN(pyI(removed), pyI(parts[name])).i
+			removed = pyx.AddN(pyx.I(removed), pyx.I(parts[name])).I
 		}
 	}
 	output := int64(0)
 	reload := parts["resume_lean_verified"]
 	counted := dbSvStoryDict(dbSvStoryGet(s, "counted_period"))
-	available := ptQTruthy(dbSvStoryGet(counted, "available"))
+	available := pyx.PtQTruthy(dbSvStoryGet(counted, "available"))
 	reread := int64(0)
 	if available {
 		reread = dbSvStoryNumber(dbSvStoryGet(counted, "reread_tokens"))
@@ -227,21 +229,21 @@ func dbSvStoryTokenHeadline(s jsonObj) jsonObj {
 	if available {
 		priced = dbSvStoryNumber(dbSvStoryGet(counted, "removed_tokens"))
 	}
-	return jsonObj{
-		{"removed_tokens", removed}, {"reread_tokens", reread},
-		{"context_removed_tokens", max(0, removed-output-reload)},
-		{"output_not_generated_tokens", min(output, removed)},
-		{"reload_avoided_tokens", min(reload, max(0, removed-output))},
-		{"total_tokens", max(0, pyAddN(pyI(removed), pyI(reread)).i)}, {"reread_available", available},
-		{"removed_priced_tokens", priced},
-		{"removed_usd", ifAvail("oneshot_usd")},
-		{"reread_usd", ifAvail("reread_usd")},
-		{"oneshot_prices_available", ptQGet(counted, "oneshot_prices_available", true)},
-		{"reread_prices_available", ptQGet(counted, "reread_prices_available", true)},
-		{"refresh_incomplete_events", dbSvStoryNumber(dbSvStoryGet(counted, "refresh_incomplete_events"))},
-		{"unmeasured_events", dbSvStoryNumber(dbSvStoryGet(counted, "unmeasured_events"))},
-		{"pricing_note", ptQGet(counted, "pricing_note", "")},
-		{"oneshot_floor_note", ptQGet(counted, "oneshot_floor_note", "")},
+	return pyx.JsonObj{
+		{K: "removed_tokens", V: removed}, {K: "reread_tokens", V: reread},
+		{K: "context_removed_tokens", V: max(0, removed-output-reload)},
+		{K: "output_not_generated_tokens", V: min(output, removed)},
+		{K: "reload_avoided_tokens", V: min(reload, max(0, removed-output))},
+		{K: "total_tokens", V: max(0, pyx.AddN(pyx.I(removed), pyx.I(reread)).I)}, {K: "reread_available", V: available},
+		{K: "removed_priced_tokens", V: priced},
+		{K: "removed_usd", V: ifAvail("oneshot_usd")},
+		{K: "reread_usd", V: ifAvail("reread_usd")},
+		{K: "oneshot_prices_available", V: pyx.PtQGet(counted, "oneshot_prices_available", true)},
+		{K: "reread_prices_available", V: pyx.PtQGet(counted, "reread_prices_available", true)},
+		{K: "refresh_incomplete_events", V: dbSvStoryNumber(dbSvStoryGet(counted, "refresh_incomplete_events"))},
+		{K: "unmeasured_events", V: dbSvStoryNumber(dbSvStoryGet(counted, "unmeasured_events"))},
+		{K: "pricing_note", V: pyx.PtQGet(counted, "pricing_note", "")},
+		{K: "oneshot_floor_note", V: pyx.PtQGet(counted, "oneshot_floor_note", "")},
 	}
 }
 
@@ -261,7 +263,7 @@ var dbSvStoryZeroEstimates = map[string]bool{
 }
 
 // dbSvStoryAction mirrors savings._action_savings_components(summary, reread).
-func dbSvStoryAction(s jsonObj, rereadV any) jsonObj {
+func dbSvStoryAction(s pyx.JsonObj, rereadV any) pyx.JsonObj {
 	type est struct {
 		k string
 		v float64
@@ -287,103 +289,103 @@ func dbSvStoryAction(s jsonObj, rereadV any) jsonObj {
 		} else {
 			row = dbSvStoryGet(s, key)
 		}
-		set(key, dbSvStoryFloat(ptQGet(dbSvStoryDict(row), "cost_saved_usd", int64(0))))
+		set(key, dbSvStoryFloat(pyx.PtQGet(dbSvStoryDict(row), "cost_saved_usd", int64(0))))
 	}
 	for _, key := range []string{"nudge_followed", "cold_guard_estimated"} {
 		if v := dbSvStoryGet(s, key); v != nil {
-			d, isDict := v.(jsonObj)
+			d, isDict := v.(pyx.JsonObj)
 			if !isDict {
-				ptQFail("db_sv_story_estimate_not_a_dict")
+				pyx.PtQFail("db_sv_story_estimate_not_a_dict")
 			}
 			set(key, dbSvStoryFloat(dbSvStoryGet(d, "cost_saved_usd")))
 		}
 	}
 	overhead := dbSvStoryDict(dbSvStoryGet(dbSvStoryDict(dbSvStoryGet(s, "session_effect")), "overhead"))
 	set("mod_fresh_estimated", dbSvEstModFreshAdditive(dbSvStoryGet(s, "mod_fresh_estimated"), dbSvStoryGet(s, "handover_rerun")))
-	set("expand_overhead", -pyMaxN(pyFl(0.0), pyFl(dbSvStoryFloat(dbSvStoryGet(overhead, "expand_usd")))).f)
+	set("expand_overhead", -pyx.MaxN(pyx.Fl(0.0), pyx.Fl(dbSvStoryFloat(dbSvStoryGet(overhead, "expand_usd")))).F)
 	hints := dbSvStoryDict(dbSvStoryGet(s, "hint_followed"))
 	avoided := "retrieval_serve"
 	if dbSvStoryInt(dbSvStoryGet(hints, "events")) > 0 {
 		avoided = "hint_followed"
 	}
-	set(avoided, dbSvStoryFloat(ptQGet(dbSvStoryDict(dbSvStoryGet(s, avoided)), "cost_saved_usd", int64(0))))
+	set(avoided, dbSvStoryFloat(pyx.PtQGet(dbSvStoryDict(dbSvStoryGet(s, avoided)), "cost_saved_usd", int64(0))))
 
-	logged := pySubN(pyFl(dbSvStoryFloat(ptQGet(s, "total_cost_usd", int64(0)))), dbSvStoryVerbosityLogged(s)).f
+	logged := pyx.SubN(pyx.Fl(dbSvStoryFloat(pyx.PtQGet(s, "total_cost_usd", int64(0)))), dbSvStoryVerbosityLogged(s)).F
 	routingData := dbSvStoryDict(dbSvStoryGet(s, "model_routing"))
-	routing := dbSvStoryFloat(ptQGet(routingData, "realized_cost_usd", int64(0)))
+	routing := dbSvStoryFloat(pyx.PtQGet(routingData, "realized_cost_usd", int64(0)))
 	measured := 0.0
-	if ev, _ := ptQGet(routingData, "evidence", "measured").(string); ev == "measured" {
+	if ev, _ := pyx.PtQGet(routingData, "evidence", "measured").(string); ev == "measured" {
 		measured = routing
 	}
-	reread := jsonObj{}
-	if ptQTruthy(rereadV) {
-		d, isDict := rereadV.(jsonObj)
+	reread := pyx.JsonObj{}
+	if pyx.PtQTruthy(rereadV) {
+		d, isDict := rereadV.(pyx.JsonObj)
 		if !isDict {
-			ptQFail("db_sv_story_reread_not_a_dict")
+			pyx.PtQFail("db_sv_story_reread_not_a_dict")
 		}
 		reread = d
 	}
-	available := ptQTruthy(dbSvStoryGet(reread, "available"))
+	available := pyx.PtQTruthy(dbSvStoryGet(reread, "available"))
 	repeat := 0.0
 	if available {
-		repeat = dbSvStoryFloat(ptQGet(reread, "reread_usd", int64(0)))
+		repeat = dbSvStoryFloat(pyx.PtQGet(reread, "reread_usd", int64(0)))
 	}
 	premium := dbCountedClassPremiumUSD(reread)
-	vals := make([]pyNum, len(estimates))
-	estObj := make(jsonObj, len(estimates))
+	vals := make([]pyx.Num, len(estimates))
+	estObj := make(pyx.JsonObj, len(estimates))
 	for i, e := range estimates {
-		vals[i] = pyFl(e.v)
-		estObj[i] = jsonKV{e.k, e.v}
+		vals[i] = pyx.Fl(e.v)
+		estObj[i] = pyx.JsonKV{K: e.k, V: e.v}
 	}
-	estimated := pySumN(vals...).float()
+	estimated := pyx.SumN(vals...).Float()
 	net := float64(float64(float64(logged+premium)+repeat) + estimated)
 	premiumEvents := int64(0)
 	if premium != 0 {
-		premiumEvents = dbSvStoryInt(ptQGet(reread, "oneshot_class_events", int64(0)))
+		premiumEvents = dbSvStoryInt(pyx.PtQGet(reread, "oneshot_class_events", int64(0)))
 	}
 	total := 0.0
 	if net > 0.0 {
 		total = net
 	}
-	return jsonObj{
-		{"logged_usd", logged},
-		{"class_premium_usd", premium},
-		{"class_premium_events", premiumEvents},
-		{"routing_usd", routing},
-		{"routing_measured_usd", measured},
-		{"routing_estimated_usd", float64(routing - measured)},
-		{"reread_usd", repeat},
-		{"reread_available", available},
-		{"reread_prices_available", ptQTruthy(ptQGet(reread, "reread_prices_available", available))},
-		{"reread_pricing_complete", ptQTruthy(ptQGet(reread, "reread_pricing_complete", available))},
-		{"reread_unpriced_tokens", dbSvStoryInt(ptQGet(reread, "reread_unpriced_tokens", int64(0)))},
-		{"reread_pricing_note", ptQGet(reread, "reread_pricing_note", "")},
-		{"estimates_usd", estObj},
-		{"estimated_usd", estimated},
-		{"avoided_search_source", avoided},
-		{"net_total_usd", net},
-		{"total_usd", total},
-		{"total_clamped", net < 0},
-		{"display", dbSvStoryDisplay(logged, 0.0, 0.0, repeat, estObj, net < 0, premium)},
+	return pyx.JsonObj{
+		{K: "logged_usd", V: logged},
+		{K: "class_premium_usd", V: premium},
+		{K: "class_premium_events", V: premiumEvents},
+		{K: "routing_usd", V: routing},
+		{K: "routing_measured_usd", V: measured},
+		{K: "routing_estimated_usd", V: float64(routing - measured)},
+		{K: "reread_usd", V: repeat},
+		{K: "reread_available", V: available},
+		{K: "reread_prices_available", V: pyx.PtQTruthy(pyx.PtQGet(reread, "reread_prices_available", available))},
+		{K: "reread_pricing_complete", V: pyx.PtQTruthy(pyx.PtQGet(reread, "reread_pricing_complete", available))},
+		{K: "reread_unpriced_tokens", V: dbSvStoryInt(pyx.PtQGet(reread, "reread_unpriced_tokens", int64(0)))},
+		{K: "reread_pricing_note", V: pyx.PtQGet(reread, "reread_pricing_note", "")},
+		{K: "estimates_usd", V: estObj},
+		{K: "estimated_usd", V: estimated},
+		{K: "avoided_search_source", V: avoided},
+		{K: "net_total_usd", V: net},
+		{K: "total_usd", V: total},
+		{K: "total_clamped", V: net < 0},
+		{K: "display", V: dbSvStoryDisplay(logged, 0.0, 0.0, repeat, estObj, net < 0, premium)},
 	}
 }
 
 // dbSvStoryDisplay mirrors _action_savings_display(logged, routing_measured,
 // routing_estimated, repeat_reads, estimates, total_clamped, class_premium).
-func dbSvStoryDisplay(logged, routingMeasured, routingEstimated, repeat float64, estimates jsonObj,
-	clamped bool, premium float64) jsonObj {
+func dbSvStoryDisplay(logged, routingMeasured, routingEstimated, repeat float64, estimates pyx.JsonObj,
+	clamped bool, premium float64) pyx.JsonObj {
 	names := []string{"logged", "class_premium", "routing_measured", "routing_estimated", "reread"}
 	values := []float64{logged, premium, routingMeasured, routingEstimated, repeat} // class_premium or 0.0
 	for _, kv := range estimates {
-		names = append(names, "estimate:"+kv.k)
-		values = append(values, kv.v.(float64))
+		names = append(names, "estimate:"+kv.K)
+		values = append(values, kv.V.(float64))
 	}
 	parts, total := dbSvStoryAllocateCents(values)
 	if clamped {
 		total = 0
 	}
-	var comps, compsUSD, ests, estsUSD jsonObj
-	comps, compsUSD, ests, estsUSD = jsonObj{}, jsonObj{}, jsonObj{}, jsonObj{}
+	var comps, compsUSD, ests, estsUSD pyx.JsonObj
+	comps, compsUSD, ests, estsUSD = pyx.JsonObj{}, pyx.JsonObj{}, pyx.JsonObj{}, pyx.JsonObj{}
 	for i, name := range names {
 		if k, isEst := strings.CutPrefix(name, "estimate:"); isEst {
 			ests = jsonObjSet(ests, k, parts[i])
@@ -393,13 +395,13 @@ func dbSvStoryDisplay(logged, routingMeasured, routingEstimated, repeat float64,
 		comps = jsonObjSet(comps, name, parts[i])
 		compsUSD = jsonObjSet(compsUSD, name, float64(parts[i])/100)
 	}
-	return jsonObj{
-		{"total_cents", total},
-		{"total_usd", float64(total) / 100},
-		{"components_cents", comps},
-		{"components_usd", compsUSD},
-		{"estimates_cents", ests},
-		{"estimates_usd", estsUSD},
+	return pyx.JsonObj{
+		{K: "total_cents", V: total},
+		{K: "total_usd", V: float64(total) / 100},
+		{K: "components_cents", V: comps},
+		{K: "components_usd", V: compsUSD},
+		{K: "estimates_cents", V: ests},
+		{K: "estimates_usd", V: estsUSD},
 	}
 }
 
@@ -408,9 +410,9 @@ func dbSvStoryCents(v float64) *big.Rat {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return new(big.Rat)
 	}
-	r, ok := new(big.Rat).SetString(pyRepr(v))
+	r, ok := new(big.Rat).SetString(pyx.Repr(v))
 	if !ok {
-		ptQFail("db_sv_story_decimal_repr")
+		pyx.PtQFail("db_sv_story_decimal_repr")
 	}
 	return r.Mul(r, big.NewRat(100, 1))
 }
@@ -431,7 +433,7 @@ func dbSvStoryHalfUp(x *big.Rat) *big.Int {
 
 func dbSvStoryInt64(n *big.Int) int64 {
 	if !n.IsInt64() {
-		ptQFail("db_sv_story_cents_overflow")
+		pyx.PtQFail("db_sv_story_cents_overflow")
 	}
 	return n.Int64()
 }
@@ -454,11 +456,11 @@ func dbSvStoryAllocateCents(amounts []float64) ([]int64, int64) {
 		f := dbSvStoryFloor(x)
 		floors[i] = dbSvStoryInt64(f)
 		rems[i] = new(big.Rat).Sub(x, new(big.Rat).SetInt(f))
-		floorSum = pyAddN(pyI(floorSum), pyI(floors[i])).i
+		floorSum = pyx.AddN(pyx.I(floorSum), pyx.I(floors[i])).I
 	}
 	leftover := target - floorSum
 	if leftover < 0 || leftover > int64(len(exact)) {
-		ptQFail("db_sv_story_cents_fallback")
+		pyx.PtQFail("db_sv_story_cents_fallback")
 	}
 	order := make([]int, len(exact))
 	for i := range order {
@@ -483,8 +485,8 @@ const dbSvStoryDashboardURL = "http://localhost:24842/token-optimizer#savings"
 
 // dbSvStoryUSD is savings_headline._usd(v): a finite float, ok=false for None.
 func dbSvStoryUSD(v any) (float64, bool) {
-	f, st := pyFloatAny(v)
-	if st != pyFloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
+	f, st := pyx.FloatAny(v)
+	if st != pyx.FloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
 		return 0, false
 	}
 	return f, true
@@ -520,7 +522,7 @@ func dbSvStoryGrouped(v float64, prec int) string {
 
 // dbSvStoryTokenText is savings_headline._token_text(v) for an int count.
 func dbSvStoryTokenText(n int64) string {
-	v := pyI(n).float()
+	v := pyx.I(n).Float()
 	switch {
 	case v >= 1e9:
 		return strconv.FormatFloat(v/1e9, 'f', 1, 64) + "B"
@@ -553,22 +555,22 @@ func dbSvStoryHeadlineDisplay(usd float64, tokens int64, url string) any {
 	default:
 		return nil
 	}
-	return jsonObj{{"kind", kind}, {"short", short}, {"long", long}, {"url", url}}
+	return pyx.JsonObj{{K: "kind", V: kind}, {K: "short", V: short}, {K: "long", V: long}, {K: "url", V: url}}
 }
 
 // dbSvStoryHeadline mirrors savings_headline.build(summary) on the dashboard payload (it has
 // no runway key yet).
-func dbSvStoryHeadline(s jsonObj) jsonObj {
-	action, isDict := dbSvStoryGet(s, "action_savings").(jsonObj)
+func dbSvStoryHeadline(s pyx.JsonObj) pyx.JsonObj {
+	action, isDict := dbSvStoryGet(s, "action_savings").(pyx.JsonObj)
 	if !isDict {
-		action = jsonObj{}
+		action = pyx.JsonObj{}
 	}
-	headline, isDict := dbSvStoryGet(s, "token_headline").(jsonObj)
+	headline, isDict := dbSvStoryGet(s, "token_headline").(pyx.JsonObj)
 	if !isDict {
-		headline = jsonObj{}
+		headline = pyx.JsonObj{}
 	}
 	realized, has := 0.0, false
-	if routing, isDict := dbSvStoryGet(s, "model_routing").(jsonObj); isDict {
+	if routing, isDict := dbSvStoryGet(s, "model_routing").(pyx.JsonObj); isDict {
 		realized, has = dbSvStoryUSD(dbSvStoryGet(routing, "realized_cost_usd"))
 	}
 	if !has {
@@ -583,15 +585,15 @@ func dbSvStoryHeadline(s jsonObj) jsonObj {
 		if net, ok := dbSvStoryUSD(dbSvStoryGet(action, "net_total_usd")); ok {
 			base = net
 		}
-		usd = pyMaxN(pyFl(0.0), pyFl(float64(base+realized))).f
+		usd = pyx.MaxN(pyx.Fl(0.0), pyx.Fl(float64(base+realized))).F
 	}
 	tokens := dbSvStoryCount(dbSvStoryGet(headline, "total_tokens"))
-	return jsonObj{
-		{"label", "last 30 days"},
-		{"usd_30d", usd},
-		{"usd_week", nil},
-		{"tokens_30d", tokens},
-		{"display", dbSvStoryHeadlineDisplay(usd, tokens, dbSvStoryDashboardURL)},
+	return pyx.JsonObj{
+		{K: "label", V: "last 30 days"},
+		{K: "usd_30d", V: usd},
+		{K: "usd_week", V: nil},
+		{K: "tokens_30d", V: tokens},
+		{K: "display", V: dbSvStoryHeadlineDisplay(usd, tokens, dbSvStoryDashboardURL)},
 	}
 }
 

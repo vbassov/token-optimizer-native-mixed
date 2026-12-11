@@ -15,6 +15,9 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -40,7 +43,7 @@ const (
 // each project directory is listed and its names matched with
 // re.IGNORECASE; a match keeps its on-disk spelling (dkModGlobName).
 func globSession(c *dkModCtx, sid string) []string {
-	projects := filepath.Join(c.e.claudeDir, "projects")
+	projects := filepath.Join(c.e.ClaudeDir, "projects")
 	ents, err := os.ReadDir(projects)
 	if err != nil {
 		return nil
@@ -49,7 +52,7 @@ func globSession(c *dkModCtx, sid string) []string {
 	var out []string
 	for _, en := range ents {
 		dir := filepath.Join(projects, en.Name())
-		if !isDirFollow(dir) {
+		if !platform.IsDirFollow(dir) {
 			continue
 		}
 		files, err := os.ReadDir(dir)
@@ -59,7 +62,7 @@ func globSession(c *dkModCtx, sid string) []string {
 		for _, f := range files {
 			if dkModGlobName(f.Name(), want) {
 				if strings.ContainsRune(f.Name(), utf8.RuneError) {
-					ptQFail("session file name with U+FFFD (maybe a lone surrogate)")
+					pyx.PtQFail("session file name with U+FFFD (maybe a lone surrogate)")
 				}
 				out = append(out, filepath.Join(dir, f.Name()))
 			}
@@ -105,28 +108,28 @@ func dkModColInt(v any) int64 {
 	case string:
 		return dkModIntOf(x)
 	}
-	ptQFail("api_calls of an unusual type")
+	pyx.PtQFail("api_calls of an unusual type")
 	return 0
 }
 
 // fresh is mod_fresh_booking.record(facade, event).
-func fresh(c *dkModCtx, ev jsonObj) (res jsonObj) {
+func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	defer dkModCatch(&res)
-	sid, ok1 := dkModID(ptQGet(ev, "session_id", nil))
-	ident, ok2 := dkModID(ptQGet(ev, "action_id", nil))
+	sid, ok1 := dkModID(pyx.PtQGet(ev, "session_id", nil))
+	ident, ok2 := dkModID(pyx.PtQGet(ev, "action_id", nil))
 	if !ok1 || !ok2 {
 		return dkModFail("invalid-identity")
 	}
-	uuid := ptExtractSessionUUID(sid)
+	uuid := pyx.PtExtractSessionUUID(sid)
 	if uuid == "" {
 		return dkModFail("session-unjoinable")
 	}
-	tv, has := jsonObjGet(ev, "timestamp")
+	tv, has := pyx.JsonObjGet(ev, "timestamp")
 	if !has {
 		dkModRaise("KeyError")
 	}
 	stamp := dkModFloat(tv)
-	tokV, hV := ptQGet(ev, "before_tokens", nil), ptQGet(ev, "handoff_tokens_estimate", nil)
+	tokV, hV := pyx.PtQGet(ev, "before_tokens", nil), pyx.PtQGet(ev, "handoff_tokens_estimate", nil)
 	var tok, hand int64
 	badTok, badHand := false, false
 	if tokV != nil {
@@ -146,9 +149,9 @@ func fresh(c *dkModCtx, ev jsonObj) (res jsonObj) {
 		tokens = &t
 	}
 
-	hint := ptQGet(ev, "transcript_path", nil)
+	hint := pyx.PtQGet(ev, "transcript_path", nil)
 	pathStr, havePath := "", false
-	if ptQTruthy(hint) {
+	if pyx.PtQTruthy(hint) {
 		s, isS := hint.(string)
 		if !isS {
 			dkModRaise("TypeError") // Path(non-str)
@@ -161,17 +164,17 @@ func fresh(c *dkModCtx, ev jsonObj) (res jsonObj) {
 	var p dkModPath
 	if havePath {
 		p = dkModTranscriptPath(pathStr)
-		if p.name == sid+".jsonl" && !isSymlink(p.str) {
+		if p.name == sid+".jsonl" && !platform.IsSymlink(p.str) {
 			st, err := os.Stat(p.str)
 			switch {
 			case err == nil:
 				usable = st.Mode().IsRegular() && st.Size() <= dkModMaxTranscript
 			case !os.IsNotExist(err):
-				ptQFail("is_file() of a path stat refuses") // 3.12 raises, 3.13 says False
+				pyx.PtQFail("is_file() of a path stat refuses") // 3.12 raises, 3.13 says False
 			}
 		}
 	}
-	var usage jsonObj
+	var usage pyx.JsonObj
 	var model any
 	var turns []colCtdTurn
 	if usable {
@@ -181,7 +184,7 @@ func fresh(c *dkModCtx, ev jsonObj) (res jsonObj) {
 		turns = colCtdWalk(p.str, false).turns
 	}
 	if stamp >= 253402300800 {
-		ptQFail("fromtimestamp(utc) beyond year 9999")
+		pyx.PtQFail("fromtimestamp(utc) beyond year 9999")
 	}
 	sec, us := dkModSplitStamp(stamp)
 	cutoff := time.Unix(sec, us*1000).UTC()
@@ -197,10 +200,10 @@ func fresh(c *dkModCtx, ev jsonObj) (res jsonObj) {
 		prior = &n
 	}
 	var card map[string]float64
-	if ptQTruthy(model) && tokens != nil && *tokens != 0 {
+	if pyx.PtQTruthy(model) && tokens != nil && *tokens != 0 {
 		ms, isS := model.(string)
 		if !isS {
-			ptQFail("model id of an unusual type")
+			pyx.PtQFail("model id of an unusual type")
 		}
 		t := c.allPrices().tier(c.tierName())
 		card = upsExactCard(ms, upsPriceTables{models: t.models, lc: t.lc}, tokens)
@@ -208,7 +211,7 @@ func fresh(c *dkModCtx, ev jsonObj) (res jsonObj) {
 	switch model.(type) {
 	case nil, string:
 	default:
-		ptQFail("a model value bound as a SQL parameter")
+		pyx.PtQFail("a model value bound as a SQL parameter")
 	}
 	stampISO := dkModLocalISO(stamp)
 	start := cutoff.Add(-90 * 24 * time.Hour).Format("2006-01-02")
@@ -217,17 +220,17 @@ func fresh(c *dkModCtx, ev jsonObj) (res jsonObj) {
 	db := connect(c)
 	defer dkModGuard(db)
 	dkModExec(db, dkModCreateFresh)
-	dkModDB(db.commit())
-	dkModDB(db.begin("BEGIN IMMEDIATE"))
+	dkModDB(db.Commit())
+	dkModDB(db.Begin("BEGIN IMMEDIATE"))
 	if prev := dkModQuery(db, dkModFreshPrevious, ident, uuid); len(prev) > 0 {
-		dkModDB(db.rollback())
+		dkModDB(db.Rollback())
 		all := true
 		for _, r := range prev {
 			if !dkModStrIs(r[1], uuid) {
 				all = false
 			}
 		}
-		return jsonObj{{"ok", all}, {"duplicate", true}}
+		return pyx.JsonObj{{K: "ok", V: all}, {K: "duplicate", V: true}}
 	}
 	var calls []int64
 	if prior != nil && *prior != 0 {
@@ -275,6 +278,6 @@ func fresh(c *dkModCtx, ev jsonObj) (res jsonObj) {
 		len(calls), model, dkModFreshDetail) != 1 {
 		dkModRaise("ValueError")
 	}
-	dkModDB(db.commit())
-	return jsonObj{{"ok", true}, {"duplicate", false}, {"estimated_usd", estimate}, {"estimated_turns", estTurns}}
+	dkModDB(db.Commit())
+	return pyx.JsonObj{{K: "ok", V: true}, {K: "duplicate", V: false}, {K: "estimated_usd", V: estimate}, {K: "estimated_turns", V: estTurns}}
 }

@@ -12,6 +12,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 var ssStructKnownToolCounts = map[string]int64{
@@ -39,38 +42,38 @@ func ssStructMcpReadJSON(path string, skipped *[]any) (any, bool) {
 		return nil, false
 	}
 	if !ssStructIsFile(path) {
-		*skipped = append(*skipped, jsonObj{{"path", path}, {"reason", "NotRegularFile"}})
+		*skipped = append(*skipped, pyx.JsonObj{{K: "path", V: path}, {K: "reason", V: "NotRegularFile"}})
 		return nil, false
 	}
 	st := ssStructLoadJSON(path)
 	switch st.state {
-	case jsonFileOK:
+	case platform.JsonFileOK:
 		return st.v, true
-	case jsonFileMissing:
-		*skipped = append(*skipped, jsonObj{{"path", path}, {"reason", "FileNotFoundError"}})
-	case jsonFileNotRegular:
-		*skipped = append(*skipped, jsonObj{{"path", path}, {"reason", "NotRegularFile"}})
+	case platform.JsonFileMissing:
+		*skipped = append(*skipped, pyx.JsonObj{{K: "path", V: path}, {K: "reason", V: "FileNotFoundError"}})
+	case platform.JsonFileNotRegular:
+		*skipped = append(*skipped, pyx.JsonObj{{K: "path", V: path}, {K: "reason", V: "NotRegularFile"}})
 	default:
-		*skipped = append(*skipped, jsonObj{{"path", path}, {"reason", st.exc}})
+		*skipped = append(*skipped, pyx.JsonObj{{K: "path", V: path}, {K: "reason", V: st.exc}})
 	}
 	return nil, false
 }
 
 // ssStructServersFromBlob is _mcp_servers_from_blob.
 func ssStructServersFromBlob(blob any) []string {
-	d, ok := blob.(jsonObj)
+	d, ok := blob.(pyx.JsonObj)
 	if !ok {
 		return nil
 	}
-	servers, _ := jsonObjGet(d, "mcpServers")
+	servers, _ := pyx.JsonObjGet(d, "mcpServers")
 	if servers == nil {
-		servers, _ = jsonObjGet(d, "mcp_servers")
+		servers, _ = pyx.JsonObjGet(d, "mcp_servers")
 	}
-	if s, ok := servers.(jsonObj); ok {
+	if s, ok := servers.(pyx.JsonObj); ok {
 		var out []string
 		for _, kv := range s {
-			if kv.k != "" {
-				out = append(out, kv.k)
+			if kv.K != "" {
+				out = append(out, kv.K)
 			}
 		}
 		return out
@@ -79,13 +82,13 @@ func ssStructServersFromBlob(blob any) []string {
 		return nil
 	}
 	for _, kv := range d {
-		v, ok := kv.v.(jsonObj)
+		v, ok := kv.V.(pyx.JsonObj)
 		if !ok {
 			return nil
 		}
 		hit := false
 		for _, k := range ssStructServerDefKeys {
-			if _, has := jsonObjGet(v, k); has {
+			if _, has := pyx.JsonObjGet(v, k); has {
 				hit = true
 				break
 			}
@@ -96,8 +99,8 @@ func ssStructServersFromBlob(blob any) []string {
 	}
 	var out []string
 	for _, kv := range d {
-		if kv.k != "" {
-			out = append(out, kv.k)
+		if kv.K != "" {
+			out = append(out, kv.K)
 		}
 	}
 	return out
@@ -107,16 +110,16 @@ func ssStructServersFromBlob(blob any) []string {
 func (m *ssStructM) pluginConfigPaths(skipped *[]any) []string {
 	var paths []string
 	data, ok := ssStructMcpReadJSON(filepath.Join(m.claude, "plugins", "installed_plugins.json"), skipped)
-	d, isObj := data.(jsonObj)
+	d, isObj := data.(pyx.JsonObj)
 	if !ok || !isObj {
 		return paths
 	}
-	pv, _ := jsonObjGet(d, "plugins")
-	plugins, ok := pv.(jsonObj)
+	pv, _ := pyx.JsonObjGet(d, "plugins")
+	plugins, ok := pv.(pyx.JsonObj)
 	if !ok {
 		return paths
 	}
-	var enabled jsonObj
+	var enabled pyx.JsonObj
 	haveEnabled := false
 	for _, sp := range []string{
 		filepath.Join(m.claude, "settings.json"),
@@ -124,37 +127,37 @@ func (m *ssStructM) pluginConfigPaths(skipped *[]any) []string {
 		filepath.Join(m.cwd, ".claude", "settings.local.json"),
 	} {
 		s, ok := ssStructMcpReadJSON(sp, skipped)
-		so, isObj := s.(jsonObj)
+		so, isObj := s.(pyx.JsonObj)
 		if !ok || !isObj {
 			continue
 		}
-		cand, _ := jsonObjGet(so, "enabledPlugins")
-		if co, ok := cand.(jsonObj); ok {
+		cand, _ := pyx.JsonObjGet(so, "enabledPlugins")
+		if co, ok := cand.(pyx.JsonObj); ok {
 			haveEnabled = true
 			for _, kv := range co {
-				enabled = jsonObjSet(enabled, kv.k, kv.v)
+				enabled = jsonObjSet(enabled, kv.K, kv.V)
 			}
 		}
 	}
 	seen := map[string]bool{}
 	for _, kv := range plugins {
-		installs, ok := kv.v.([]any)
+		installs, ok := kv.V.([]any)
 		if !ok {
 			continue
 		}
 		if haveEnabled {
-			v, has := jsonObjGet(enabled, kv.k)
-			if !has || !ptQTruthy(v) {
+			v, has := pyx.JsonObjGet(enabled, kv.K)
+			if !has || !pyx.PtQTruthy(v) {
 				continue
 			}
 		}
 		for _, inst := range installs {
-			io, ok := inst.(jsonObj)
+			io, ok := inst.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
-			raw, _ := jsonObjGet(io, "installPath")
-			if !ptQTruthy(raw) {
+			raw, _ := pyx.JsonObjGet(io, "installPath")
+			if !pyx.PtQTruthy(raw) {
 				continue
 			}
 			rs, isStr := raw.(string)
@@ -165,7 +168,7 @@ func (m *ssStructM) pluginConfigPaths(skipped *[]any) []string {
 			if !filepath.IsAbs(ip) || !ssStructExists(ip) {
 				continue
 			}
-			key := ssStructLower(resolveLoose(ip))
+			key := ssStructLower(platform.ResolveLoose(ip))
 			if seen[key] {
 				continue
 			}
@@ -180,7 +183,7 @@ func (m *ssStructM) pluginConfigPaths(skipped *[]any) []string {
 	return paths
 }
 
-var ssStructGitBashRe = lazyRe(`^/([A-Za-z])/(.*)$`)
+var ssStructGitBashRe = pyx.LazyRe(`^/([A-Za-z])/(.*)$`)
 
 // ssStructNormProjPath is count_mcp_tools_and_servers._norm_proj_path on Windows.
 func ssStructNormProjPath(text string) string {
@@ -190,16 +193,16 @@ func ssStructNormProjPath(text string) string {
 			t = g[1] + ":/" + g[2]
 		}
 	} else {
-		ptQFail("project path with a newline")
+		pyx.PtQFail("project path with a newline")
 	}
 	return ssStructLower(t)
 }
 
 // mcpComponent is count_mcp_tools_and_servers() shaped as components["mcp_tools"].
-func (m *ssStructM) mcpComponent() jsonObj {
+func (m *ssStructM) mcpComponent() pyx.JsonObj {
 	seenNames := map[string]bool{}
 	var names []string
-	scopes, sources := jsonObj{}, jsonObj{}
+	scopes, sources := pyx.JsonObj{}, pyx.JsonObj{}
 	mcpjson, other := map[string]bool{}, map[string]bool{}
 	read := []any{}
 	skipped := []any{}
@@ -236,21 +239,21 @@ func (m *ssStructM) mcpComponent() jsonObj {
 		for _, n := range top {
 			add(n, "user", claudeJSON+":mcpServers")
 		}
-		if d, ok := cjBlob.(jsonObj); ok {
-			if projects, ok := ssStructObjVal(d, "projects").(jsonObj); ok {
+		if d, ok := cjBlob.(pyx.JsonObj); ok {
+			if projects, ok := ssStructObjVal(d, "projects").(pyx.JsonObj); ok {
 				for _, kv := range projects {
-					cfg, ok := kv.v.(jsonObj)
+					cfg, ok := kv.V.(pyx.JsonObj)
 					if !ok {
 						continue
 					}
-					servers, ok := ssStructObjVal(cfg, "mcpServers").(jsonObj)
+					servers, ok := ssStructObjVal(cfg, "mcpServers").(pyx.JsonObj)
 					if !ok || len(servers) == 0 {
 						continue
 					}
 					blocks++
 					for _, s := range servers {
-						if s.k != "" {
-							add(s.k, "project", claudeJSON+":projects["+kv.k+"].mcpServers")
+						if s.K != "" {
+							add(s.K, "project", claudeJSON+":projects["+kv.K+"].mcpServers")
 						}
 					}
 				}
@@ -302,18 +305,18 @@ func (m *ssStructM) mcpComponent() jsonObj {
 
 	disabledFor := []any{}
 	pending := []any{}
-	var bestCfg jsonObj
-	if d, ok := cjBlob.(jsonObj); cjOK && ok {
-		if projects, ok := ssStructObjVal(d, "projects").(jsonObj); ok {
+	var bestCfg pyx.JsonObj
+	if d, ok := cjBlob.(pyx.JsonObj); cjOK && ok {
+		if projects, ok := ssStructObjVal(d, "projects").(pyx.JsonObj); ok {
 			cwdParts := ssStructNormProjPath(m.cwd)
 			bestKey := ""
 			haveBest := false
 			for _, kv := range projects {
-				cfg, ok := kv.v.(jsonObj)
+				cfg, ok := kv.V.(pyx.JsonObj)
 				if !ok {
 					continue
 				}
-				nk := ssStructNormProjPath(kv.k)
+				nk := ssStructNormProjPath(kv.K)
 				if nk == "" || cwdParts == "" {
 					continue
 				}
@@ -324,10 +327,10 @@ func (m *ssStructM) mcpComponent() jsonObj {
 				}
 			}
 			if bestCfg != nil {
-				if ms, ok := ssStructObjVal(bestCfg, "mcpServers").(jsonObj); ok {
+				if ms, ok := ssStructObjVal(bestCfg, "mcpServers").(pyx.JsonObj); ok {
 					for _, kv := range ms {
-						if kv.k != "" {
-							other[kv.k] = true
+						if kv.K != "" {
+							other[kv.K] = true
 						}
 					}
 				}
@@ -353,7 +356,7 @@ func (m *ssStructM) mcpComponent() jsonObj {
 		disabledJ, enabledJ := map[string]bool{}, map[string]bool{}
 		var enableAll *bool
 		collect := func(blob any) {
-			d, ok := blob.(jsonObj)
+			d, ok := blob.(pyx.JsonObj)
 			if !ok {
 				return
 			}
@@ -386,7 +389,7 @@ func (m *ssStructM) mcpComponent() jsonObj {
 		if bestCfg != nil {
 			collect(bestCfg)
 		}
-		pd, _ := m.e.env("ProgramData")
+		pd, _ := m.e.Getenv("ProgramData")
 		if pd == "" {
 			pd = `C:\ProgramData`
 		}
@@ -416,34 +419,34 @@ func (m *ssStructM) mcpComponent() jsonObj {
 		}
 	}
 	per, mode := int64(15), "deferred"
-	if v, _ := m.e.env("CLAUDE_CODE_DISABLE_MCP_DEFERRED"); v == "1" {
+	if v, _ := m.e.Getenv("CLAUDE_CODE_DISABLE_MCP_DEFERRED"); v == "1" {
 		per, mode = 150, "eager"
 	}
-	return jsonObj{
-		{"server_count", int64(len(names))},
-		{"server_names", ssStructStrList(names)},
-		{"server_scopes", scopes},
-		{"server_sources", sources},
-		{"disabled_for_project", disabledFor},
-		{"pending_project_approval", pending},
-		{"sources_read", read},
-		{"sources_skipped", skipped},
-		{"account_connectors", jsonObj{{"count", nil}, {"status", "NOT MEASURED"}, {"note", ssStructConnectorsNote}}},
-		{"server_instructions", jsonObj{{"status", "NOT MEASURED"}, {"note", ssStructInstructionsNote}}},
-		{"tool_count_estimate", tools},
-		{"tokens", tools * per},
-		{"loading_mode", mode},
-		{"note", "~" + strconv.FormatInt(per, 10) + " tokens/tool (" + mode + " loading), tool surface only; " +
+	return pyx.JsonObj{
+		{K: "server_count", V: int64(len(names))},
+		{K: "server_names", V: ssStructStrList(names)},
+		{K: "server_scopes", V: scopes},
+		{K: "server_sources", V: sources},
+		{K: "disabled_for_project", V: disabledFor},
+		{K: "pending_project_approval", V: pending},
+		{K: "sources_read", V: read},
+		{K: "sources_skipped", V: skipped},
+		{K: "account_connectors", V: pyx.JsonObj{{K: "count", V: nil}, {K: "status", V: "NOT MEASURED"}, {K: "note", V: ssStructConnectorsNote}}},
+		{K: "server_instructions", V: pyx.JsonObj{{K: "status", V: "NOT MEASURED"}, {K: "note", V: ssStructInstructionsNote}}},
+		{K: "tool_count_estimate", V: tools},
+		{K: "tokens", V: tools * per},
+		{K: "loading_mode", V: mode},
+		{K: "note", V: "~" + strconv.FormatInt(per, 10) + " tokens/tool (" + mode + " loading), tool surface only; " +
 			"server instructions and account connectors NOT MEASURED; local config only"},
 	}
 }
 
-func ssStructObjVal(d jsonObj, k string) any { v, _ := jsonObjGet(d, k); return v }
+func ssStructObjVal(d pyx.JsonObj, k string) any { v, _ := pyx.JsonObjGet(d, k); return v }
 
 // ssStructObjDel is d.pop(k, None).
-func ssStructObjDel(d jsonObj, k string) jsonObj {
+func ssStructObjDel(d pyx.JsonObj, k string) pyx.JsonObj {
 	for i, kv := range d {
-		if kv.k == k {
+		if kv.K == k {
 			return append(d[:i:i], d[i+1:]...)
 		}
 	}

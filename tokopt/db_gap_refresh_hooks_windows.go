@@ -6,7 +6,7 @@ package main
 // _dashboard_savings_data runs after counted_closes and cold_guard (the savings-closes unit,
 // dbSvCloseBuild, runs those two and then calls dbGapRfWriters). Each hook runs inside its own
 // `try: ... except Exception: pass`: a Python exception (dbGapRfExc here) ends that hook and
-// the next one still runs; a hand-off (ptQFail) goes on up and fails the unit.
+// the next one still runs; a hand-off (pyx.PtQFail) goes on up and fails the unit.
 //
 // Mirrors (skills/token-optimizer/scripts/_measure/):
 //
@@ -24,6 +24,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbGapRfExc is a Python exception raised inside one refresh hook.
@@ -33,14 +36,14 @@ func dbGapRfRaise(name string) { panic(dbGapRfExc{name}) }
 
 // dbGapRfWriters runs keepwarm_auto's and next_actions' on_savings_refresh in that order, with
 // the summary as it stands after cold_guard's refresh.
-func dbGapRfWriters(c *dbCtx, summary jsonObj) {
+func dbGapRfWriters(c *dbCtx, summary pyx.JsonObj) {
 	dbGapRfHook(func() { dbGapRfKeepwarm(c) })
 	dbGapRfHook(func() { dbGapRfNext(c, summary) })
 }
 
 // dbGapRfHook runs fn as `try: hook(facade, summary) except Exception: pass`.
 func dbGapRfHook(fn func()) {
-	_, _ = catchWhere(fn, func(p any) bool {
+	_, _ = platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
 		case dbGapRfExc, avExc: // avExc: a Python exception raised by a reused apply-safe port
 			return true
@@ -51,14 +54,14 @@ func dbGapRfHook(fn func()) {
 
 // dbGapRfReplace writes text through a temp sibling and replaces path with it
 // (keepwarm_auto.refresh_history: mkstemp(prefix=prefix) + os.replace; the prefix is Python's, the
-// temp name is writeFileAtomic's now); the temporary file is gone afterwards either way. The error
+// temp name is platform.WriteFileAtomic's now); the temporary file is gone afterwards either way. The error
 // is the OSError Python raises (parent mkdir, write, close or replace).
 func dbGapRfReplace(path, prefix, text string) error {
 	_ = prefix
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return err
 	}
-	return writeStringAtomic(path, text, 0o600)
+	return platform.WriteStringAtomic(path, text, 0o600)
 }
 
 // dbGapRfMustReplace is dbGapRfReplace where the OSError escapes the hook.
@@ -71,8 +74,8 @@ func dbGapRfMustReplace(path, prefix, text string) {
 // ---- datetime.fromisoformat ------------------------------------------------------------------
 
 var (
-	dbGapRfAwareRe = lazyRe(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}:\d{2}|Z)$`)
-	dbGapRfNaiveRe = lazyRe(`^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?)?$`)
+	dbGapRfAwareRe = pyx.LazyRe(`^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}:\d{2}|Z)$`)
+	dbGapRfNaiveRe = pyx.LazyRe(`^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}:\d{2}(\.\d{1,6})?)?$`)
 )
 
 // dbGapRfAware is datetime.fromisoformat(v) where only an aware result is usable: ok=false for
@@ -89,11 +92,11 @@ func dbGapRfAware(c *dbCtx, v any) (time.Time, bool) {
 			if st == ptQISOInvalid {
 				return time.Time{}, false
 			}
-			ptQFail("db_gap_refresh_iso_unsure")
+			pyx.PtQFail("db_gap_refresh_iso_unsure")
 		}
 		t, err := time.Parse("2006-01-02T15:04:05.999999999Z07:00", strings.Replace(s, " ", "T", 1))
 		if err != nil {
-			ptQFail("db_gap_refresh_iso_parse")
+			pyx.PtQFail("db_gap_refresh_iso_parse")
 		}
 		return t, true
 	case dbGapRfNaiveRe().MatchString(s):
@@ -102,7 +105,7 @@ func dbGapRfAware(c *dbCtx, v any) (time.Time, bool) {
 	if _, st := isoEpoch(c.Env, s, true); st == ptQISOInvalid {
 		return time.Time{}, false
 	}
-	ptQFail("db_gap_refresh_iso_unsure")
+	pyx.PtQFail("db_gap_refresh_iso_unsure")
 	return time.Time{}, false
 }
 

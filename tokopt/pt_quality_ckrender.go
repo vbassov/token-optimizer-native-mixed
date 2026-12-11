@@ -18,18 +18,20 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
 var (
-	ptQAnsiEscapeRe = lazyPy(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
+	ptQAnsiEscapeRe = pyx.LazyPy(`\x1b\[[0-9;:<=>?]*[ -/]*[@-~]`+
 		`|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)`+
 		`|\x1b[()][0-2A-Z]`+
 		`|\x1b[@-Z\\-_]`+
 		`|\x1b\]`+
 		`|\x1b\[[\x00-\x1f]*[ -/]*[@-~]`+
 		`|\x1b\[`, 0)
-	ptQBelRe = lazyPy(`\x07`, 0)
+	ptQBelRe = pyx.LazyPy(`\x07`, 0)
 )
 
 const ptQWindowSourceMaxChars = 48
@@ -39,8 +41,8 @@ func ptQStripANSI(s string) string {
 	if !strings.ContainsRune(s, 0x1b) && !strings.ContainsRune(s, 7) {
 		return s
 	}
-	s = reSub(ptQAnsiEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
-	return reSub(ptQBelRe(), s, func(*regexp2.Match) string { return "" }, 0)
+	s = pyx.ReSub(ptQAnsiEscapeRe(), s, func(*regexp2.Match) string { return "" }, 0)
+	return pyx.ReSub(ptQBelRe(), s, func(*regexp2.Match) string { return "" }, 0)
 }
 
 // ---- fill phrases -----------------------------------------------------------------------
@@ -49,7 +51,7 @@ func ptQStripANSI(s string) string {
 // TypeError, ValueError or OverflowError (the callers catch all three).
 func ptQPyInt(v any) (int64, bool) {
 	switch x := v.(type) {
-	case nil, []any, jsonObj, map[string]any:
+	case nil, []any, pyx.JsonObj, map[string]any:
 		return 0, false
 	case bool:
 		if x {
@@ -57,26 +59,26 @@ func ptQPyInt(v any) (int64, bool) {
 		}
 		return 0, true
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			ptQFail("int() of an unusual str")
+			pyx.PtQFail("int() of an unusual str")
 		}
 		return n, valid
 	}
-	n, ok := ptQNumOf(v)
+	n, ok := pyx.PtQNumOf(v)
 	if !ok {
-		ptQFail("int() of an unexpected type")
+		pyx.PtQFail("int() of an unexpected type")
 	}
-	if !n.isF {
-		return n.i, true
+	if !n.IsF {
+		return n.I, true
 	}
-	if n.f != n.f || math.IsInf(n.f, 0) {
+	if n.F != n.F || math.IsInf(n.F, 0) {
 		return 0, false
 	}
-	if n.f >= 9.2e18 || n.f <= -9.2e18 {
-		ptQFail("int() of a huge float")
+	if n.F >= 9.2e18 || n.F <= -9.2e18 {
+		pyx.PtQFail("int() of a huge float")
 	}
-	return pyTruncInt(n.f), true
+	return pyx.TruncInt(n.F), true
 }
 
 // ptQFormatWindowSize is _format_window_size(window).
@@ -93,10 +95,10 @@ func ptQFormatWindowSize(window int64) string {
 // ptQSafeNoteText is _safe_note_text(text, extra, limit) (limit < 0: None).
 func ptQSafeNoteText(text any, extra string, limit int) string {
 	var s string
-	if ptQTruthy(text) {
+	if pyx.PtQTruthy(text) {
 		var isStr bool
 		if s, isStr = text.(string); !isStr {
-			ptQFail("_safe_note_text of a non-str")
+			pyx.PtQFail("_safe_note_text of a non-str")
 		}
 	}
 	var b strings.Builder // a byte that is not UTF-8 is neither a letter nor a number: dropped, as a surrogate is
@@ -105,39 +107,39 @@ func ptQSafeNoteText(text any, extra string, limit int) string {
 			b.WriteRune(c)
 		}
 	}
-	out := strings.Join(strings.FieldsFunc(b.String(), isPySpace), " ")
+	out := strings.Join(strings.FieldsFunc(b.String(), pyx.IsPySpace), " ")
 	if limit >= 0 {
-		out = runeHead(out, limit)
+		out = pyx.RuneHead(out, limit)
 	}
-	return stripSpace(out)
+	return pyx.StripSpace(out)
 }
 
 // ptQFormatReducedWindowNote is _format_reduced_window_note.
-func ptQFormatReducedWindowNote(cached jsonObj, modelWindow int64, modelSize string) string {
-	if !ptQTruthy(ptQGet(cached, "compact_window_reduced", nil)) {
+func ptQFormatReducedWindowNote(cached pyx.JsonObj, modelWindow int64, modelSize string) string {
+	if !pyx.PtQTruthy(pyx.PtQGet(cached, "compact_window_reduced", nil)) {
 		return ""
 	}
-	compact, ok := ptQPyInt(ptQOr(ptQGet(cached, "compact_window", nil), int64(0)))
+	compact, ok := ptQPyInt(ptQOr(pyx.PtQGet(cached, "compact_window", nil), int64(0)))
 	if !ok {
 		return ""
 	}
 	if !(0 < compact && compact < modelWindow) {
 		return ""
 	}
-	modelFill := ptQGet(cached, "model_fill_pct", nil)
-	var fillNum pyNum
+	modelFill := pyx.PtQGet(cached, "model_fill_pct", nil)
+	var fillNum pyx.Num
 	haveFill := false
-	if n, isNum := ptQNumOf(modelFill); isNum {
+	if n, isNum := pyx.PtQNumOf(modelFill); isNum {
 		fillNum, haveFill = n, true
-	} else if f, isNum := ptQNumOf(ptQGet(cached, "fill_pct", nil)); isNum {
-		fillNum = pyDivN(pyMulN(f, pyI(compact)), pyI(modelWindow))
+	} else if f, isNum := pyx.PtQNumOf(pyx.PtQGet(cached, "fill_pct", nil)); isNum {
+		fillNum = pyx.DivN(pyx.MulN(f, pyx.I(compact)), pyx.I(modelWindow))
 		haveFill = true
 	}
 	share := ""
 	if haveFill {
 		share = ptQFmt0f(fillNum) + "% of "
 	}
-	source := ptQSafeNoteText(ptQGet(cached, "compact_window_source", nil), "=.[]'", 64)
+	source := ptQSafeNoteText(pyx.PtQGet(cached, "compact_window_source", nil), "=.[]'", 64)
 	origin := ""
 	if source != "" {
 		origin = ", source: " + source
@@ -146,18 +148,18 @@ func ptQFormatReducedWindowNote(cached jsonObj, modelWindow int64, modelSize str
 }
 
 // ptQFmt0f is format(x, ".0f").
-func ptQFmt0f(n pyNum) string {
-	f := n.float()
+func ptQFmt0f(n pyx.Num) string {
+	f := n.Float()
 	if f != f || math.IsInf(f, 0) {
-		ptQFail("format of a non-finite float")
+		pyx.PtQFail("format of a non-finite float")
 	}
 	return strconv.FormatFloat(f, 'f', 0, 64)
 }
 
 // ptQFormatWindowNote is _format_window_note(cached).
-func ptQFormatWindowNote(cached jsonObj) string {
-	w := ptQGet(cached, "model_context_window", nil)
-	if !ptQTruthy(w) {
+func ptQFormatWindowNote(cached pyx.JsonObj) string {
+	w := pyx.PtQGet(cached, "model_context_window", nil)
+	if !pyx.PtQTruthy(w) {
 		return ""
 	}
 	window, ok := ptQPyInt(w)
@@ -168,15 +170,15 @@ func ptQFormatWindowNote(cached jsonObj) string {
 	if reduced := ptQFormatReducedWindowNote(cached, window, size); reduced != "" {
 		return reduced
 	}
-	src := ptQGet(cached, "model_context_window_source", nil)
-	if !ptQTruthy(src) {
+	src := pyx.PtQGet(cached, "model_context_window_source", nil)
+	if !pyx.PtQTruthy(src) {
 		src = ""
 	}
 	srcStr, isStr := src.(string)
 	if !isStr {
-		ptQFail("model_context_window_source that is not a str")
+		pyx.PtQFail("model_context_window_source that is not a str")
 	}
-	srcStr = stripSpace(strings.SplitN(strings.SplitN(srcStr, ".", 2)[0], "(", 2)[0])
+	srcStr = pyx.StripSpace(strings.SplitN(strings.SplitN(srcStr, ".", 2)[0], "(", 2)[0])
 	source := ptQSafeNoteText(srcStr, "", ptQWindowSourceMaxChars)
 	if source != "" {
 		return " (" + size + " window, source: " + source + ")"
@@ -186,25 +188,25 @@ func ptQFormatWindowNote(cached jsonObj) string {
 
 // ptQFormatContextFill is _format_context_fill(fill_pct, cached).
 func ptQFormatContextFill(fillPct any, cachedAny any) string {
-	cached, _ := cachedAny.(jsonObj)
+	cached, _ := cachedAny.(pyx.JsonObj)
 	if cachedAny != nil && cached == nil {
-		if ptQTruthy(cachedAny) {
-			ptQFail("cached window dict that is not a dict")
+		if pyx.PtQTruthy(cachedAny) {
+			pyx.PtQFail("cached window dict that is not a dict")
 		}
 	}
 	var modelWindow, compact int64
-	mw, ok1 := ptQPyInt(ptQOr(ptQGet(cached, "model_context_window", nil), int64(0)))
-	cw, ok2 := ptQPyInt(ptQOr(ptQGet(cached, "compact_window", nil), int64(0)))
+	mw, ok1 := ptQPyInt(ptQOr(pyx.PtQGet(cached, "model_context_window", nil), int64(0)))
+	cw, ok2 := ptQPyInt(ptQOr(pyx.PtQGet(cached, "compact_window", nil), int64(0)))
 	if ok1 && ok2 {
 		modelWindow, compact = mw, cw
 	}
-	fill, fillIsNum := ptQNumOf(fillPct)
-	if ptQTruthy(ptQGet(cached, "compact_window_reduced", nil)) && 0 < compact && compact < modelWindow && fillIsNum {
-		modelFill, isNum := ptQNumOf(ptQGet(cached, "model_fill_pct", nil))
+	fill, fillIsNum := pyx.PtQNumOf(fillPct)
+	if pyx.PtQTruthy(pyx.PtQGet(cached, "compact_window_reduced", nil)) && 0 < compact && compact < modelWindow && fillIsNum {
+		modelFill, isNum := pyx.PtQNumOf(pyx.PtQGet(cached, "model_fill_pct", nil))
 		if !isNum {
-			modelFill = pyDivN(pyMulN(fill, pyI(compact)), pyI(modelWindow))
+			modelFill = pyx.DivN(pyx.MulN(fill, pyx.I(compact)), pyx.I(modelWindow))
 		}
-		source := ptQSafeNoteText(ptQGet(cached, "compact_window_source", nil), "=.[]'", 64)
+		source := ptQSafeNoteText(pyx.PtQGet(cached, "compact_window_source", nil), "=.[]'", 64)
 		origin := ""
 		if source != "" {
 			origin = ", source: " + source
@@ -234,10 +236,10 @@ func ptQCapSectionLines(lines []string, maxChars int) ([]string, int) {
 		return append([]string(nil), lines...), 0
 	}
 	kept := []string{lines[0]}
-	used := runeLen(lines[0])
+	used := pyx.RuneLen(lines[0])
 	omitted := 0
 	for _, ln := range lines[1:] {
-		add := runeLen(ln) + 1
+		add := pyx.RuneLen(ln) + 1
 		if used+add > maxChars {
 			omitted++
 			continue
@@ -264,7 +266,7 @@ func ptQRenderCheckpointSections(sections []ptQSection, budget int64) string {
 	for _, s := range sections {
 		var lines []string
 		for _, l := range s.lines {
-			if stripSpace(l) != "" {
+			if pyx.StripSpace(l) != "" {
 				lines = append(lines, l)
 			}
 		}
@@ -282,14 +284,14 @@ func ptQRenderCheckpointSections(sections []ptQSection, budget int64) string {
 		}
 		items = append(items, &ptQRenderItem{s.title, tier, cut, kept, omitted})
 	}
-	markerLen := runeLen("- … (000 lines omitted; full state in the .json sidecar)") + 1
+	markerLen := pyx.RuneLen("- … (000 lines omitted; full state in the .json sidecar)") + 1
 	size := func(it *ptQRenderItem) int {
 		if len(it.lines) == 0 {
 			return 0
 		}
 		n := 0
 		for _, l := range it.lines {
-			n += runeLen(l) + 1
+			n += pyx.RuneLen(l) + 1
 		}
 		if it.dropped > 0 {
 			n += markerLen
@@ -361,14 +363,14 @@ func ptQRenderCheckpointSections(sections []ptQSection, budget int64) string {
 
 // ptQItemText is item["text"] for a "- " + item["text"] line.
 func ptQItemText(item any) string {
-	d, ok := item.(jsonObj)
+	d, ok := item.(pyx.JsonObj)
 	if !ok {
-		ptQFail("checkpoint item that is not a dict")
+		pyx.PtQFail("checkpoint item that is not a dict")
 	}
-	v, has := jsonObjGet(d, "text")
+	v, has := pyx.JsonObjGet(d, "text")
 	s, isStr := v.(string)
 	if !has || !isStr {
-		ptQFail("checkpoint item without a str text")
+		pyx.PtQFail("checkpoint item without a str text")
 	}
 	return s
 }
@@ -378,44 +380,44 @@ func ptQItemText(item any) string {
 func ptQDictItemsText(items any) []string {
 	l, isList := items.([]any)
 	if !isList {
-		if ptQTruthy(items) {
-			ptQFail("checkpoint list that is not a list")
+		if pyx.PtQTruthy(items) {
+			pyx.PtQFail("checkpoint list that is not a list")
 		}
 		return nil
 	}
 	var out []string
 	for _, c := range l {
-		d, ok := c.(jsonObj)
-		if !ok || !ptQTruthy(ptQGet(d, "text", nil)) {
+		d, ok := c.(pyx.JsonObj)
+		if !ok || !pyx.PtQTruthy(pyx.PtQGet(d, "text", nil)) {
 			continue
 		}
-		out = append(out, "- "+ptQStr(ptQGet(d, "text", "")))
+		out = append(out, "- "+pyx.PtQStr(pyx.PtQGet(d, "text", "")))
 	}
 	return out
 }
 
 func ptQOrList(v any) []any {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return nil
 	}
 	l, ok := v.([]any)
 	if !ok {
-		ptQFail("expected a list")
+		pyx.PtQFail("expected a list")
 	}
 	return l
 }
 
 // ptQCheckpointSections is _checkpoint_sections(state, quality_summary,
 // archive_entries). qualitySummary is nil for None.
-func ptQCheckpointSections(state jsonObj, qualitySummary jsonObj, archiveEntries []jsonObj) []ptQSection {
-	tsTask, _ := ptQOr(ptQGet(state, "task_state", nil), jsonObj{}).(jsonObj)
+func ptQCheckpointSections(state pyx.JsonObj, qualitySummary pyx.JsonObj, archiveEntries []pyx.JsonObj) []ptQSection {
+	tsTask, _ := ptQOr(pyx.PtQGet(state, "task_state", nil), pyx.JsonObj{}).(pyx.JsonObj)
 	var sections []ptQSection
 	add := func(title string, lines []string, tier string, maxChars, cut int) {
 		sections = append(sections, ptQSection{title, lines, tier, maxChars, cut})
 	}
-	currentStep, _ := ptQGet(state, "current_step", nil).(jsonObj)
+	currentStep, _ := pyx.PtQGet(state, "current_step", nil).(pyx.JsonObj)
 
-	direction := ptQOrList(ptQGet(tsTask, "current_direction", nil))
+	direction := ptQOrList(pyx.PtQGet(tsTask, "current_direction", nil))
 	if len(direction) > 0 {
 		lines := []string{"## Current direction"}
 		for _, it := range direction {
@@ -423,56 +425,56 @@ func ptQCheckpointSections(state jsonObj, qualitySummary jsonObj, archiveEntries
 		}
 		add("Current direction", lines, "hard", 0, 0)
 	}
-	if obj, ok := ptQOr(ptQGet(tsTask, "objective", nil), jsonObj{}).(jsonObj); ok && ptQTruthy(ptQGet(obj, "text", nil)) {
-		add("Session began", []string{"## Session began", "Session began with: " + runeHead(ptQStr(ptQGet(obj, "text", nil)), 200)}, "optional", 0, 999)
+	if obj, ok := ptQOr(pyx.PtQGet(tsTask, "objective", nil), pyx.JsonObj{}).(pyx.JsonObj); ok && pyx.PtQTruthy(pyx.PtQGet(obj, "text", nil)) {
+		add("Session began", []string{"## Session began", "Session began with: " + pyx.RuneHead(pyx.PtQStr(pyx.PtQGet(obj, "text", nil)), 200)}, "optional", 0, 999)
 	}
-	conLines := append([]string{"## User Constraints"}, ptQDictItemsText(ptQGet(tsTask, "user_constraints", nil))...)
+	conLines := append([]string{"## User Constraints"}, ptQDictItemsText(pyx.PtQGet(tsTask, "user_constraints", nil))...)
 	if len(conLines) > 1 {
 		add("User Constraints", conLines, "hard", 0, 0)
 	}
-	if nxt, ok := ptQOr(ptQGet(tsTask, "next_action", nil), jsonObj{}).(jsonObj); ok && ptQTruthy(ptQGet(nxt, "text", nil)) {
+	if nxt, ok := ptQOr(pyx.PtQGet(tsTask, "next_action", nil), pyx.JsonObj{}).(pyx.JsonObj); ok && pyx.PtQTruthy(pyx.PtQGet(nxt, "text", nil)) {
 		srcKind := "?"
-		if src, isObj := ptQOr(ptQGet(nxt, "source", nil), jsonObj{}).(jsonObj); isObj {
-			srcKind = ptQStr(ptQGet(src, "kind", "?"))
+		if src, isObj := ptQOr(pyx.PtQGet(nxt, "source", nil), pyx.JsonObj{}).(pyx.JsonObj); isObj {
+			srcKind = pyx.PtQStr(pyx.PtQGet(src, "kind", "?"))
 		}
 		title := "Next Action"
-		if ptQGet(nxt, "basis", nil) == "assistant_statement" {
+		if pyx.PtQGet(nxt, "basis", nil) == "assistant_statement" {
 			title = "Last assistant statement (no tracked next step)"
 		}
-		add(title, []string{"## " + title, "- " + ptQStr(ptQGet(nxt, "text", nil)),
-			"  (basis: " + ptQStr(ptQOr(ptQGet(nxt, "basis", nil), "unknown")) + "; source: " + srcKind + ")"}, "hard", 700, 0)
+		add(title, []string{"## " + title, "- " + pyx.PtQStr(pyx.PtQGet(nxt, "text", nil)),
+			"  (basis: " + pyx.PtQStr(ptQOr(pyx.PtQGet(nxt, "basis", nil), "unknown")) + "; source: " + srcKind + ")"}, "hard", 700, 0)
 	}
 
-	lastUser := ptQNeedStr(ptQGet(currentStep, "last_user", ""), "last_user")
+	lastUser := ptQNeedStr(pyx.PtQGet(currentStep, "last_user", ""), "last_user")
 	if lastUser != "" && len(direction) == 0 {
 		add("Active Task", []string{"## Active Task", lastUser}, "keep", 1200, 0)
 	}
 	todoMarker := map[string]string{"completed": "[x]", "in_progress": "[~]", "pending": "[ ]"}
 	reqLines := []string{"## Requirements"}
-	for _, r := range ptQOrList(ptQGet(tsTask, "requirements", nil)) {
-		d, ok := r.(jsonObj)
-		if !ok || !ptQTruthy(ptQGet(d, "text", nil)) {
+	for _, r := range ptQOrList(pyx.PtQGet(tsTask, "requirements", nil)) {
+		d, ok := r.(pyx.JsonObj)
+		if !ok || !pyx.PtQTruthy(pyx.PtQGet(d, "text", nil)) {
 			continue
 		}
-		st := ptQStr(ptQOr(ptQGet(d, "status", nil), ""))
+		st := pyx.PtQStr(ptQOr(pyx.PtQGet(d, "status", nil), ""))
 		mark, known := todoMarker[st]
 		if !known {
 			mark = "[?]"
 		}
-		line := "- " + mark + " " + ptQStr(ptQGet(d, "text", nil))
+		line := "- " + mark + " " + pyx.PtQStr(pyx.PtQGet(d, "text", nil))
 		if st != "" && !known {
 			line += " (" + st + ")"
 		}
 		reqLines = append(reqLines, line)
 	}
-	if todos, _ := ptQGet(state, "todos", nil).([]any); len(reqLines) == 1 && len(todos) > 0 {
+	if todos, _ := pyx.PtQGet(state, "todos", nil).([]any); len(reqLines) == 1 && len(todos) > 0 {
 		for i, t := range todos {
 			if i >= 12 {
 				break
 			}
 			pair, ok := t.([]any)
 			if !ok || len(pair) != 2 {
-				ptQFail("todo that is not a pair")
+				pyx.PtQFail("todo that is not a pair")
 			}
 			mark := "[?]"
 			switch st := pair[1].(type) {
@@ -480,151 +482,151 @@ func ptQCheckpointSections(state jsonObj, qualitySummary jsonObj, archiveEntries
 				if m, known := todoMarker[st]; known {
 					mark = m
 				}
-			case []any, jsonObj:
-				ptQFail("unhashable todo status")
+			case []any, pyx.JsonObj:
+				pyx.PtQFail("unhashable todo status")
 			}
-			reqLines = append(reqLines, "- "+mark+" "+ptQStr(pair[0]))
+			reqLines = append(reqLines, "- "+mark+" "+pyx.PtQStr(pair[0]))
 		}
 	}
 	if len(reqLines) > 1 {
 		add("Requirements", reqLines, "keep", 3000, 0)
 	}
-	if l := ptQDictItemsText(ptQGet(tsTask, "verified_facts", nil)); len(l) > 0 {
+	if l := ptQDictItemsText(pyx.PtQGet(tsTask, "verified_facts", nil)); len(l) > 0 {
 		add("Verified Facts", append([]string{"## Verified Facts"}, l...), "keep", 2000, 0)
 	}
-	if checks := ptQOrList(ptQGet(tsTask, "checks", nil)); len(checks) > 0 {
+	if checks := ptQOrList(pyx.PtQGet(tsTask, "checks", nil)); len(checks) > 0 {
 		lines := []string{"## Checks Run"}
 		for _, c := range checks {
-			d, ok := c.(jsonObj)
+			d, ok := c.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
-			lines = append(lines, "- "+ptQStr(ptQGet(d, "tool", "?"))+" "+ptQStr(ptQGet(d, "target", ""))+": "+ptQStr(ptQGet(d, "outcome", "?")))
+			lines = append(lines, "- "+pyx.PtQStr(pyx.PtQGet(d, "tool", "?"))+" "+pyx.PtQStr(pyx.PtQGet(d, "target", ""))+": "+pyx.PtQStr(pyx.PtQGet(d, "outcome", "?")))
 		}
 		add("Checks Run", lines, "keep", 3000, 0)
 	}
-	if l := ptQDictItemsText(ptQGet(tsTask, "dead_ends", nil)); len(l) > 0 {
+	if l := ptQDictItemsText(pyx.PtQGet(tsTask, "dead_ends", nil)); len(l) > 0 {
 		add("Dead Ends", append([]string{"## Dead Ends"}, l...), "keep", 2000, 0)
 	}
-	if l := ptQDictItemsText(ptQGet(tsTask, "assumptions", nil)); len(l) > 0 {
+	if l := ptQDictItemsText(pyx.PtQGet(tsTask, "assumptions", nil)); len(l) > 0 {
 		add("Assumptions", append([]string{"## Assumptions"}, l...), "keep", 1500, 0)
 	}
-	if files := ptQOrList(ptQGet(state, "active_files", nil)); len(files) > 0 {
+	if files := ptQOrList(pyx.PtQGet(state, "active_files", nil)); len(files) > 0 {
 		lines := []string{"## Modified Files"}
 		for _, f := range files {
 			t, ok := f.([]any)
 			if !ok || len(t) != 3 {
-				ptQFail("active file that is not a triple")
+				pyx.PtQFail("active file that is not a triple")
 			}
 			suffix := ""
-			if ptQTruthy(t[2]) {
-				suffix = " (" + ptQStr(t[2]) + ")"
+			if pyx.PtQTruthy(t[2]) {
+				suffix = " (" + pyx.PtQStr(t[2]) + ")"
 			}
-			lines = append(lines, "- "+ptQStr(t[0])+suffix+" ["+ptQStr(t[1])+"]")
+			lines = append(lines, "- "+pyx.PtQStr(t[0])+suffix+" ["+pyx.PtQStr(t[1])+"]")
 		}
 		add("Modified Files", lines, "keep", 1500, 0)
 	}
-	if decisions := ptQOrList(ptQGet(state, "decisions", nil)); len(decisions) > 0 {
+	if decisions := ptQOrList(pyx.PtQGet(state, "decisions", nil)); len(decisions) > 0 {
 		lines := []string{"## Key Decisions"}
 		for _, d := range decisions {
-			lines = append(lines, "- "+ptQStr(d))
+			lines = append(lines, "- "+pyx.PtQStr(d))
 		}
 		add("Key Decisions", lines, "keep", 2000, 0)
 	}
 
 	if len(qualitySummary) > 0 {
-		var cfd jsonObj
-		if bd, has := jsonObjGet(qualitySummary, "breakdown"); has {
-			b, ok := bd.(jsonObj)
+		var cfd pyx.JsonObj
+		if bd, has := pyx.JsonObjGet(qualitySummary, "breakdown"); has {
+			b, ok := bd.(pyx.JsonObj)
 			if !ok {
-				ptQFail("breakdown that is not a dict")
+				pyx.PtQFail("breakdown that is not a dict")
 			}
-			if c, has := jsonObjGet(b, "context_fill_degradation"); has {
-				if cfd, ok = c.(jsonObj); !ok {
-					ptQFail("context_fill_degradation that is not a dict")
+			if c, has := pyx.JsonObjGet(b, "context_fill_degradation"); has {
+				if cfd, ok = c.(pyx.JsonObj); !ok {
+					pyx.PtQFail("context_fill_degradation that is not a dict")
 				}
 			}
 		}
 		type sig struct {
 			name  string
-			score pyNum
+			score pyx.Num
 			raw   any
 		}
 		var signals []sig
-		if sv, has := jsonObjGet(qualitySummary, "signals"); has {
-			so, ok := sv.(jsonObj)
+		if sv, has := pyx.JsonObjGet(qualitySummary, "signals"); has {
+			so, ok := sv.(pyx.JsonObj)
 			if !ok {
-				ptQFail("signals that is not a dict")
+				pyx.PtQFail("signals that is not a dict")
 			}
 			for _, kv := range so {
-				if n, isNum := ptQNumOf(kv.v); isNum {
-					if _, isBool := kv.v.(bool); isBool {
-						ptQFail("boolean quality signal")
+				if n, isNum := pyx.PtQNumOf(kv.V); isNum {
+					if _, isBool := kv.V.(bool); isBool {
+						pyx.PtQFail("boolean quality signal")
 					}
-					signals = append(signals, sig{kv.k, n, kv.v})
+					signals = append(signals, sig{kv.K, n, kv.V})
 				}
 			}
 		}
-		sort.SliceStable(signals, func(i, j int) bool { return pyLT(signals[i].score, signals[j].score) })
+		sort.SliceStable(signals, func(i, j int) bool { return pyx.LT(signals[i].score, signals[j].score) })
 		if len(signals) > 3 {
 			signals = signals[:3]
 		}
-		model := ptQOr(ptQGet(cfd, "model", nil), ptQOr(ptQGet(qualitySummary, "model", nil), "unknown"))
+		model := ptQOr(pyx.PtQGet(cfd, "model", nil), ptQOr(pyx.PtQGet(qualitySummary, "model", nil), "unknown"))
 		qLines := []string{"## Context Quality",
-			"- Score: " + ptQStr(ptQGet(qualitySummary, "grade", "?")) + " (" + ptQStr(ptQGet(qualitySummary, "score", "?")) + "/100)" +
-				" | Fill: " + ptQFormatContextFill(ptQGet(cfd, "fill_pct", nil), cfd) +
-				" | Model: " + ptQStr(model)}
-		if curve := ptQGet(cfd, "quality_curve", nil); ptQTruthy(curve) {
-			qLines = append(qLines, "- Long-context curve: "+ptQStr(curve)+" ("+ptQStr(ptQGet(cfd, "detail", ""))+")")
+			"- Score: " + pyx.PtQStr(pyx.PtQGet(qualitySummary, "grade", "?")) + " (" + pyx.PtQStr(pyx.PtQGet(qualitySummary, "score", "?")) + "/100)" +
+				" | Fill: " + ptQFormatContextFill(pyx.PtQGet(cfd, "fill_pct", nil), cfd) +
+				" | Model: " + pyx.PtQStr(model)}
+		if curve := pyx.PtQGet(cfd, "quality_curve", nil); pyx.PtQTruthy(curve) {
+			qLines = append(qLines, "- Long-context curve: "+pyx.PtQStr(curve)+" ("+pyx.PtQStr(pyx.PtQGet(cfd, "detail", ""))+")")
 		}
 		if len(signals) > 0 {
 			var parts []string
 			for _, s := range signals {
-				parts = append(parts, s.name+"="+ptQStr(s.raw))
+				parts = append(parts, s.name+"="+pyx.PtQStr(s.raw))
 			}
 			qLines = append(qLines, "- Weakest signals: "+strings.Join(parts, ", "))
 		}
-		if topic := ptQGet(qualitySummary, "topic", nil); ptQTruthy(topic) {
-			qLines = append(qLines, "- Topic hint: "+ptQStr(topic))
+		if topic := pyx.PtQGet(qualitySummary, "topic", nil); pyx.PtQTruthy(topic) {
+			qLines = append(qLines, "- Topic hint: "+pyx.PtQStr(topic))
 		}
 		add("Context Quality", qLines, "optional", 1200, 20)
 	}
-	if plan := ptQGet(state, "active_plan", nil); ptQTruthy(plan) {
-		add("Active Plan", []string{"## Active Plan", "- " + ptQStr(plan)}, "optional", 0, 30)
+	if plan := pyx.PtQGet(state, "active_plan", nil); pyx.PtQTruthy(plan) {
+		add("Active Plan", []string{"## Active Plan", "- " + pyx.PtQStr(plan)}, "optional", 0, 30)
 	}
-	if reads := ptQOrList(ptQGet(state, "recent_reads", nil)); len(reads) > 0 {
+	if reads := ptQOrList(pyx.PtQGet(state, "recent_reads", nil)); len(reads) > 0 {
 		lines := []string{"## Recently Read"}
-		for _, p := range reads[pySliceTailStart(len(reads), 8):] {
-			lines = append(lines, "- "+ptQStr(p))
+		for _, p := range reads[pyx.SliceTailStart(len(reads), 8):] {
+			lines = append(lines, "- "+pyx.PtQStr(p))
 		}
 		add("Recently Read", lines, "optional", 0, 40)
 	}
-	if qs := ptQOrList(ptQGet(state, "open_questions", nil)); len(qs) > 0 {
+	if qs := ptQOrList(pyx.PtQGet(state, "open_questions", nil)); len(qs) > 0 {
 		lines := []string{"## Open Questions"}
 		for _, q := range qs {
-			lines = append(lines, "- "+ptQStr(q))
+			lines = append(lines, "- "+pyx.PtQStr(q))
 		}
 		add("Open Questions", lines, "optional", 0, 50)
 	}
-	if ecs := ptQOrList(ptQGet(state, "error_context", nil)); len(ecs) > 0 {
+	if ecs := ptQOrList(pyx.PtQGet(state, "error_context", nil)); len(ecs) > 0 {
 		lines := []string{"## Error Context"}
 		for _, ec := range ecs {
 			pair, ok := ec.([]any)
 			if !ok || len(pair) != 2 {
-				ptQFail("error_context entry that is not a pair")
+				pyx.PtQFail("error_context entry that is not a pair")
 			}
-			lines = append(lines, "- Error: "+runeHead(ptQNeedStr(pair[0], "error"), 150), "  Fix: "+runeHead(ptQNeedStr(pair[1], "fix"), 150))
+			lines = append(lines, "- Error: "+pyx.RuneHead(ptQNeedStr(pair[0], "error"), 150), "  Fix: "+pyx.RuneHead(ptQNeedStr(pair[1], "fix"), 150))
 		}
 		add("Error Context", lines, "optional", 0, 60)
 	}
-	if ags := ptQOrList(ptQGet(state, "agent_state", nil)); len(ags) > 0 {
+	if ags := ptQOrList(pyx.PtQGet(state, "agent_state", nil)); len(ags) > 0 {
 		lines := []string{"## Agent State"}
 		for _, a := range ags {
 			pair, ok := a.([]any)
 			if !ok || len(pair) != 2 {
-				ptQFail("agent_state entry that is not a pair")
+				pyx.PtQFail("agent_state entry that is not a pair")
 			}
-			lines = append(lines, "- "+ptQStr(pair[0])+": "+ptQStr(pair[1]))
+			lines = append(lines, "- "+pyx.PtQStr(pair[0])+": "+pyx.PtQStr(pair[1]))
 		}
 		add("Agent State", lines, "optional", 0, 70)
 	}
@@ -635,12 +637,12 @@ func ptQCheckpointSections(state jsonObj, qualitySummary jsonObj, archiveEntries
 			last = last[len(last)-10:]
 		}
 		for _, entry := range last {
-			lines = append(lines, "- "+ptQStr(ptQGet(entry, "tool_name", "?"))+" ("+ptQStr(ptQGet(entry, "chars", "?"))+" chars): expand "+
-				ptQStr(ptQGet(entry, "tool_use_id", "?")))
+			lines = append(lines, "- "+pyx.PtQStr(pyx.PtQGet(entry, "tool_name", "?"))+" ("+pyx.PtQStr(pyx.PtQGet(entry, "chars", "?"))+" chars): expand "+
+				pyx.PtQStr(pyx.PtQGet(entry, "tool_use_id", "?")))
 		}
 		add("Archived Tool Results", lines, "optional", 0, 80)
 	}
-	if lastAssistant := ptQNeedStr(ptQGet(currentStep, "last_assistant", ""), "last_assistant"); lastAssistant != "" {
+	if lastAssistant := ptQNeedStr(pyx.PtQGet(currentStep, "last_assistant", ""), "last_assistant"); lastAssistant != "" {
 		add("Continuation", []string{"## Continuation", lastAssistant}, "optional", 800, 90)
 	}
 	return sections

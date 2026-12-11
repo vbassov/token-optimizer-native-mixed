@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -78,7 +80,7 @@ func (l *flLock) release() {
 		return
 	}
 	ownerPath := filepath.Join(l.marker, "owner")
-	if raw, err := os.ReadFile(ownerPath); err == nil && ptQASCII(string(raw)) && flUniversalNewlines(string(raw)) == l.owner {
+	if raw, err := os.ReadFile(ownerPath); err == nil && pyx.PtQASCII(string(raw)) && flUniversalNewlines(string(raw)) == l.owner {
 		if ssDmn2Unlink(ownerPath) == nil {
 			_ = ssDmn2Rmdir(l.marker)
 		}

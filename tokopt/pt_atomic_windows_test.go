@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func ptAtomicLeftovers(t *testing.T, dir string) []string {
@@ -28,7 +30,7 @@ func ptAtomicLeftovers(t *testing.T, dir string) []string {
 	return out
 }
 
-// A reader that opened the target with openFileShared never blocks the
+// A reader that opened the target with platform.OpenFileShared never blocks the
 // replace, and keeps reading the old contents.
 func TestWriteFileAtomicReplacesSharedReader(t *testing.T) {
 	dir := t.TempDir()
@@ -36,7 +38,7 @@ func TestWriteFileAtomicReplacesSharedReader(t *testing.T) {
 	if err := os.WriteFile(p, []byte("old"), 0o666); err != nil {
 		t.Fatal(err)
 	}
-	f, err := openFileShared(p)
+	f, err := platform.OpenFileShared(p)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func TestWriteFileAtomicReplacesSharedReader(t *testing.T) {
 	// The reader keeps its handle open for the whole call, so retrying cannot
 	// help: success proves the POSIX-semantics replace worked. No wall-clock
 	// bound here, it flaked under machine load.
-	if err := writeFileAtomic(p, []byte("new"), 0o666); err != nil {
+	if err := platform.WriteFileAtomic(p, []byte("new"), 0o666); err != nil {
 		t.Fatalf("replace under a shared reader: %v", err)
 	}
 	old := make([]byte, 8)
@@ -52,7 +54,7 @@ func TestWriteFileAtomicReplacesSharedReader(t *testing.T) {
 	if string(old[:n]) != "old" {
 		t.Fatalf("open handle reads %q, want the old contents", old[:n])
 	}
-	got, err := readFileShared(p)
+	got, err := platform.ReadFileShared(p)
 	if err != nil || string(got) != "new" {
 		t.Fatalf("after replace: %q, %v", got, err)
 	}
@@ -76,7 +78,7 @@ func TestWriteFileAtomicRetriesBriefPlainReader(t *testing.T) {
 		time.Sleep(40 * time.Millisecond)
 		_ = f.Close()
 	}()
-	if err := writeFileAtomicSync(p, []byte("new"), 0o600); err != nil {
+	if err := platform.WriteFileAtomicSync(p, []byte("new"), 0o600); err != nil {
 		t.Fatalf("replace after a brief reader: %v", err)
 	}
 	if got, _ := os.ReadFile(p); string(got) != "new" {
@@ -96,14 +98,14 @@ func TestWriteFileAtomicRemovesTempOnFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	err = writeFileAtomic(p, []byte("new"), 0o666)
+	err = platform.WriteFileAtomic(p, []byte("new"), 0o666)
 	d := time.Since(start)
 	_ = f.Close()
 	if err == nil {
 		t.Fatal("replace over a held file succeeded")
 	}
-	if d > ptAtomicReplaceWait+100*time.Millisecond {
-		t.Fatalf("waited %v, budget %v", d, ptAtomicReplaceWait)
+	if d > platform.PtAtomicReplaceWait+100*time.Millisecond {
+		t.Fatalf("waited %v, budget %v", d, platform.PtAtomicReplaceWait)
 	}
 	if got, _ := os.ReadFile(p); string(got) != "old" {
 		t.Fatalf("target changed to %q", got)
@@ -113,11 +115,11 @@ func TestWriteFileAtomicRemovesTempOnFailure(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(sub, "x"), 0o777); err != nil {
 		t.Fatal(err)
 	}
-	if writeFileAtomic(sub, []byte("x"), 0o666) == nil {
+	if platform.WriteFileAtomic(sub, []byte("x"), 0o666) == nil {
 		t.Fatal("replace over a directory succeeded")
 	}
 	// A missing parent: the temp cannot even be created.
-	if writeFileAtomic(filepath.Join(dir, "missing", "a.json"), []byte("x"), 0o666) == nil {
+	if platform.WriteFileAtomic(filepath.Join(dir, "missing", "a.json"), []byte("x"), 0o666) == nil {
 		t.Fatal("write into a missing folder succeeded")
 	}
 	if l := ptAtomicLeftovers(t, dir); len(l) != 0 {
@@ -125,7 +127,7 @@ func TestWriteFileAtomicRemovesTempOnFailure(t *testing.T) {
 	}
 }
 
-// writeFileAtomicVia: the temp gets the caller's name (here mkstemp-like, in
+// platform.WriteFileAtomicVia: the temp gets the caller's name (here mkstemp-like, in
 // another folder, as the queue writers do), the data lands, and the temp is
 // gone after success and after a failed replace.
 func TestWriteFileAtomicViaNamedTemp(t *testing.T) {
@@ -138,10 +140,10 @@ func TestWriteFileAtomicViaNamedTemp(t *testing.T) {
 		}
 	}
 	var made []string
-	gen := tempNameLike(tmpDir, ".q-*.tmp")
+	gen := platform.TempNameLike(tmpDir, ".q-*.tmp")
 	name := func() string { n := gen(); made = append(made, n); return n }
 	dest := filepath.Join(qdir, "rec")
-	if err := writeFileAtomicVia(dest, name, []byte("one"), 0o600, ptSyncStrict); err != nil {
+	if err := platform.WriteFileAtomicVia(dest, name, []byte("one"), 0o600, platform.PtSyncStrict); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(dest); string(got) != "one" {
@@ -163,7 +165,7 @@ func TestWriteFileAtomicViaNamedTemp(t *testing.T) {
 		}
 		return name()
 	}
-	if err := writeFileAtomicVia(dest, clashFirst, []byte("two"), 0o600, ptSyncNone); err != nil {
+	if err := platform.WriteFileAtomicVia(dest, clashFirst, []byte("two"), 0o600, platform.PtSyncNone); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(dest); string(got) != "two" {
@@ -174,7 +176,7 @@ func TestWriteFileAtomicViaNamedTemp(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(qdir, "busy", "x"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if writeFileAtomicVia(filepath.Join(qdir, "busy"), name, []byte("x"), 0o600, ptSyncLoose) == nil {
+	if platform.WriteFileAtomicVia(filepath.Join(qdir, "busy"), name, []byte("x"), 0o600, platform.PtSyncLoose) == nil {
 		t.Fatal("replace over a directory succeeded")
 	}
 	if l := ptAtomicLeftovers(t, tmpDir); len(l) != 0 {
@@ -208,7 +210,7 @@ func TestWriteFileAtomicConcurrentWriters(t *testing.T) {
 					return
 				default:
 				}
-				if got, err := readFileShared(p); err == nil && !versions[string(got)] {
+				if got, err := platform.ReadFileShared(p); err == nil && !versions[string(got)] {
 					bad.Store(len(got), true)
 				}
 			}
@@ -221,7 +223,7 @@ func TestWriteFileAtomicConcurrentWriters(t *testing.T) {
 			defer writers.Done()
 			body := []byte(strings.Repeat(string(rune('a'+w)), 64<<10))
 			for range 20 {
-				_ = writeFileAtomic(p, body, 0o666)
+				_ = platform.WriteFileAtomic(p, body, 0o666)
 			}
 		}()
 	}
@@ -270,15 +272,15 @@ func TestReplaceFileIfRechecksBeforeRetry(t *testing.T) {
 		}
 		return ssSettingsFileIdentity(dest).equal(want)
 	}
-	err = replaceFileIf(src, dest, check)
-	if !errors.Is(err, errReplaceTargetChanged) {
+	err = platform.ReplaceFileIf(src, dest, check)
+	if !errors.Is(err, platform.ErrReplaceTargetChanged) {
 		t.Fatalf("replace returned %v after %d checks, want errReplaceTargetChanged", err, calls)
 	}
 	if got, _ := os.ReadFile(dest); string(got) != `{"a":1,"user":"rule"}` {
 		t.Fatalf("concurrent write lost: %q", got)
 	}
 	// An unchanged target is replaced once the holder lets go.
-	if err := replaceFileIf(src, dest, func() bool { return true }); err != nil {
+	if err := platform.ReplaceFileIf(src, dest, func() bool { return true }); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(dest); string(got) != `{"stale":true}` {
@@ -297,10 +299,10 @@ func TestWriteFileAtomicLongPath(t *testing.T) {
 	}
 	p := filepath.Join(dir, "hook-status.json")
 	for _, body := range []string{"first", "second"} { // create, then replace
-		if err := writeFileAtomic(p, []byte(body), 0o666); err != nil {
+		if err := platform.WriteFileAtomic(p, []byte(body), 0o666); err != nil {
 			t.Fatalf("write %d-char path: %v", len(p), err)
 		}
-		got, err := readFileShared(p)
+		got, err := platform.ReadFileShared(p)
 		if err != nil || string(got) != body {
 			t.Fatalf("read back %q, %v", got, err)
 		}
@@ -311,12 +313,12 @@ func TestWriteFileAtomicLongPath(t *testing.T) {
 }
 
 func TestAtomicTempName(t *testing.T) {
-	name := filepath.Base(ptAtomicTempName(`C:\x\hook-status.json`))
-	if !isAtomicTempName(name) {
+	name := filepath.Base(platform.PtAtomicTempName(`C:\x\hook-status.json`))
+	if !platform.IsAtomicTempName(name) {
 		t.Fatalf("%q not recognised", name)
 	}
 	for _, n := range []string{"hook-status.json", ".hook-status.json.12.abc.tmp", "hook-status.json.12.0123abcd.tmp", ".a.12.0123abcd.tmpx"} {
-		if isAtomicTempName(n) {
+		if platform.IsAtomicTempName(n) {
 			t.Errorf("%q recognised", n)
 		}
 	}

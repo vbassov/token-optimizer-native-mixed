@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func TestFlTrendsInvalidRetentionDaysDeletesNothing(t *testing.T) {
@@ -27,7 +29,7 @@ func TestFlTrendsInvalidRetentionDaysDeletesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(snap, "trends.db")
-	db, err := sqlConnect(path, time.Second, false)
+	db, err := platform.SqlConnect(path, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,15 +41,15 @@ func TestFlTrendsInvalidRetentionDaysDeletesNothing(t *testing.T) {
 		"INSERT INTO session_log VALUES ('2000-01-01T00:00:00', 's1')",
 		"INSERT INTO savings_events VALUES ('2000-01-01T00:00:00')",
 	} {
-		if _, err := db.exec(q); err != nil {
+		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}
 	}
 	// The inserts open a transaction, as in Python: close alone rolls it back.
-	if err := db.commit(); err != nil {
+	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	db.close()
+	db.Close()
 
 	// The last two are values this port cannot read as int() would.
 	for _, v := range []string{"abc", "1.5", "-", "١٠", "99999999999999999999"} {
@@ -55,13 +57,13 @@ func TestFlTrendsInvalidRetentionDaysDeletesNothing(t *testing.T) {
 		(&flCtx{snap: snap}).trends()
 	}
 
-	db, err = sqlConnect(path, time.Second, false)
+	db, err = platform.SqlConnect(path, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.close()
+	defer db.Close()
 	for _, table := range []string{"session_log", "savings_events"} {
-		rows, err := db.query("SELECT COUNT(*) FROM " + table)
+		rows, err := db.Query("SELECT COUNT(*) FROM " + table)
 		if err != nil {
 			t.Fatal(err)
 		}

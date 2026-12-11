@@ -25,6 +25,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -80,7 +83,7 @@ func dkModOSLockState(path string, timeout float64) (f *os.File, unusable bool) 
 // dkModWriter is the writer_lock(facade, 2.0) context.
 type dkModWriter struct {
 	osf   *os.File
-	lease *ptLease
+	lease *platform.PtLease
 	ok    bool // the yielded value is truthy (the lease)
 	none  bool // the yielded value is None (unusable storage), not False (busy)
 }
@@ -93,8 +96,8 @@ func (c *dkModCtx) writerLock() *dkModWriter {
 		return w
 	}
 	// Already behind the OS lock on .keepwarm_state.lock: a plain lease.
-	l := newPtLease(path+".lease", max(0, time.Until(until).Seconds()), false)
-	l.reclaimReleased = true
+	l := platform.NewPtLease(path+".lease", max(0, time.Until(until).Seconds()), false)
+	l.ReclaimReleased = true
 	w.lease = l
 	ok, storage := dkModLeaseAcquire(l)
 	if !ok {
@@ -110,7 +113,7 @@ func (c *dkModCtx) writerLock() *dkModWriter {
 // close leaves the lease, then the OS lock.
 func (w *dkModWriter) close() {
 	if w.lease != nil {
-		w.lease.release()
+		w.lease.Release()
 	}
 	if w.osf != nil {
 		_ = w.osf.Close()
@@ -119,11 +122,11 @@ func (w *dkModWriter) close() {
 
 // verifySpend is keepwarm_rearm.verify_spend(lease).
 func (w *dkModWriter) verifySpend() {
-	a, err := os.Stat(w.lease.path)
+	a, err := os.Stat(w.lease.Path)
 	if err != nil {
 		dkModRaiseOS(err, true)
 	}
-	b, err := os.Stat(w.lease.owner)
+	b, err := os.Stat(w.lease.Owner)
 	if err != nil {
 		dkModRaiseOS(err, true)
 	}
@@ -139,20 +142,20 @@ func (c *dkModCtx) stateLock() *os.File {
 
 // dkModLeaseAcquire is LeaseLock.acquire() with may_reclaim_active; storage
 // is lease.storage_error when it fails.
-func dkModLeaseAcquire(l *ptLease) (ok, storage bool) {
-	if os.MkdirAll(filepath.Dir(l.path), 0o777) != nil {
+func dkModLeaseAcquire(l *platform.PtLease) (ok, storage bool) {
+	if os.MkdirAll(filepath.Dir(l.Path), 0o777) != nil {
 		return false, true
 	}
-	stop := time.Now().Add(time.Duration(l.acquireTimeout * float64(time.Second)))
+	stop := time.Now().Add(time.Duration(l.AcquireTimeout * float64(time.Second)))
 	for {
-		switch l.tryCreate() {
+		switch l.TryCreate() {
 		case 1:
 			return true, false
 		case -1:
 			return false, true
 		}
 		if dkModReclaim(l) {
-			if r := l.tryCreate(); r != 0 {
+			if r := l.TryCreate(); r != 0 {
 				return r == 1, r == -1
 			}
 		}
@@ -166,26 +169,26 @@ func dkModLeaseAcquire(l *ptLease) (ok, storage bool) {
 // dkModReclaim is LeaseLock._reclaim_if_expired with
 // may_reclaim_active=lambda owner: not _legacy_writer_alive(owner): a lease
 // still held is taken at once unless a legacy writer may still own it.
-func dkModReclaim(l *ptLease) bool {
-	owner := l.readOwner()
+func dkModReclaim(l *platform.PtLease) bool {
+	owner := l.ReadOwner()
 	if owner == nil {
-		before, err := os.Lstat(l.path)
+		before, err := os.Lstat(l.Path)
 		if err != nil {
 			return false
 		}
-		if ptNow() <= float64(before.ModTime().UnixNano())/1e9+0.25 {
+		if platform.PtNow() <= float64(before.ModTime().UnixNano())/1e9+0.25 {
 			return false
 		}
-		raw, err := os.ReadFile(l.path)
+		raw, err := os.ReadFile(l.Path)
 		if err != nil {
 			return false
 		}
-		after, err := os.Lstat(l.path)
+		after, err := os.Lstat(l.Path)
 		if err != nil || !os.SameFile(before, after) || int64(len(raw)) != before.Size() || !after.ModTime().Equal(before.ModTime()) {
 			return false
 		}
-		gen := "malformed:" + ptStatGeneration(l.path, before)
-		return l.reclaimPath(gen, func(claim string) bool {
+		gen := "malformed:" + platform.PtStatGeneration(l.Path, before)
+		return l.ReclaimPath(gen, func(claim string) bool {
 			st, err := os.Lstat(claim)
 			if err != nil || st.Size() != before.Size() || !st.ModTime().Equal(before.ModTime()) {
 				return false
@@ -194,39 +197,39 @@ func dkModReclaim(l *ptLease) bool {
 			return err == nil && string(b) == string(raw)
 		})
 	}
-	now := ptNow()
-	if owner.created > now+0.25 {
+	now := platform.PtNow()
+	if owner.Created > now+0.25 {
 		return false
 	}
-	if owner.released {
+	if owner.Released {
 		samePid := false
-		if n, ok := owner.pid.(json.Number); ok && string(n) == strconv.Itoa(os.Getpid()) {
+		if n, ok := owner.Pid.(json.Number); ok && string(n) == strconv.Itoa(os.Getpid()) {
 			samePid = true
 		}
-		if !samePid && now <= owner.reuse && !l.reclaimReleased {
+		if !samePid && now <= owner.Reuse && !l.ReclaimReleased {
 			return false
 		}
-	} else if owner.expires != math.MaxFloat64 && dkModPidAlive(owner.pid) {
+	} else if owner.Expires != math.MaxFloat64 && dkModPidAlive(owner.Pid) {
 		return false // _legacy_writer_alive(owner)
 	}
-	return l.reclaimPath("owner:"+owner.nonce, func(claim string) bool {
+	return l.ReclaimPath("owner:"+owner.Nonce, func(claim string) bool {
 		raw, err := os.ReadFile(claim)
 		if err != nil {
 			return false
 		}
-		m, ok := ptParsePayload(raw)
+		m, ok := platform.PtParsePayload(raw)
 		if !ok {
 			return false
 		}
 		n, _ := m["nonce"].(string)
-		return n == owner.nonce
+		return n == owner.Nonce
 	})
 }
 
 // dkModPidAlive is `type(pid) is int and 0 < pid < 2**31 and not owner_is_gone(pid)`.
 func dkModPidAlive(pid any) bool {
 	n, ok := pid.(json.Number)
-	if !ok || !pyNumberIsInt(n) {
+	if !ok || !pyx.NumberIsInt(n) {
 		return false
 	}
 	v, err := strconv.ParseInt(string(n), 10, 64)
@@ -238,25 +241,25 @@ func dkModPidAlive(pid any) bool {
 
 // dkModLegacyAlive is keepwarm_rearm._legacy_writer_alive(owner) for a raw
 // candidate dict.
-func dkModLegacyAlive(o jsonObj) bool {
-	if dkModEq(ptQGet(o, "expires_wall", nil), math.MaxFloat64) || ptQTruthy(ptQGet(o, "released", nil)) {
+func dkModLegacyAlive(o pyx.JsonObj) bool {
+	if dkModEq(pyx.PtQGet(o, "expires_wall", nil), math.MaxFloat64) || pyx.PtQTruthy(pyx.PtQGet(o, "released", nil)) {
 		return false
 	}
-	return dkModPidAlive(ptQGet(o, "pid", nil))
+	return dkModPidAlive(pyx.PtQGet(o, "pid", nil))
 }
 
 // dkModDisplaced is keepwarm_rearm._displaced_legacy_writer(lease); err is
 // the OSError that makes the lock unavailable (None).
-func dkModDisplaced(l *ptLease) (bool, error) {
-	dir := filepath.Dir(l.path)
-	prefix := "." + filepath.Base(l.path) + ".candidate-"
+func dkModDisplaced(l *platform.PtLease) (bool, error) {
+	dir := filepath.Dir(l.Path)
+	prefix := "." + filepath.Base(l.Path) + ".candidate-"
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return false, err
 	}
 	for _, en := range ents {
 		name := en.Name()
-		if !strings.HasPrefix(name, prefix) || name == prefix+l.nonce || !en.Type().IsRegular() {
+		if !strings.HasPrefix(name, prefix) || name == prefix+l.Nonce || !en.Type().IsRegular() {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join(dir, name))
@@ -269,11 +272,11 @@ func dkModDisplaced(l *ptLease) (bool, error) {
 		if !utf8.Valid(raw) {
 			continue // UnicodeDecodeError is a ValueError
 		}
-		v, jerr := jsonLoads(dkModUniversal(string(raw)))
-		if jerr == errPyJSONUnsure {
-			ptQFail("lease candidate JSON this port cannot judge")
+		v, jerr := pyx.JsonLoads(dkModUniversal(string(raw)))
+		if jerr == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("lease candidate JSON this port cannot judge")
 		}
-		if o, isD := v.(jsonObj); jerr == nil && isD && dkModLegacyAlive(o) {
+		if o, isD := v.(pyx.JsonObj); jerr == nil && isD && dkModLegacyAlive(o) {
 			return true, nil
 		}
 	}
@@ -285,27 +288,27 @@ func dkModDisplaced(l *ptLease) (bool, error) {
 // dkModRows parses JSON lines; strict is read_ledger(strict=True) (ok=false
 // where it raises), else blank, broken and non-dict lines are skipped.
 // keepLine filters / rewrites a line first (load_keepwarm_records strips it).
-func dkModRows(data []byte, strict bool, what string) ([]jsonObj, bool) {
+func dkModRows(data []byte, strict bool, what string) ([]pyx.JsonObj, bool) {
 	if !utf8.Valid(data) {
 		if strict {
 			return nil, false // UnicodeDecodeError
 		}
-		data = []byte(cmDecodeUTF8Replace(data)) // errors='replace'
+		data = []byte(pyx.CmDecodeUTF8Replace(data)) // errors='replace'
 	}
-	var rows []jsonObj
+	var rows []pyx.JsonObj
 	for _, line := range dkModTextLines(string(data)) {
-		if stripSpace(line) == "" {
+		if pyx.StripSpace(line) == "" {
 			continue
 		}
 		// colTSLoads: a huge int is a ValueError (skipped, or raised when strict).
 		v, err := colTSLoads(line)
-		if err == errPyJSONUnsure {
-			ptQFail(what + " JSON nested deeper than this port reads")
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail(what + " JSON nested deeper than this port reads")
 		}
 		if err == nil && colTSHasSurrogate(v) {
-			ptQFail("a lone surrogate escape in the " + what)
+			pyx.PtQFail("a lone surrogate escape in the " + what)
 		}
-		o, isD := v.(jsonObj)
+		o, isD := v.(pyx.JsonObj)
 		if err != nil || !isD {
 			if strict {
 				return nil, false
@@ -318,7 +321,7 @@ func dkModRows(data []byte, strict bool, what string) ([]jsonObj, bool) {
 }
 
 // loadLedgerRows is facade._keepwarm_load_ledger_rows().
-func (c *dkModCtx) loadLedgerRows() []jsonObj {
+func (c *dkModCtx) loadLedgerRows() []pyx.JsonObj {
 	data, err := os.ReadFile(c.ledgerPath())
 	if err != nil {
 		return nil
@@ -330,11 +333,11 @@ func (c *dkModCtx) loadLedgerRows() []jsonObj {
 // readLedgerStrict is keepwarm_auto.read_ledger(path) with accounting_error:
 // a reason when it raises. Python's open/read errors carry no winerror, so
 // every failure is "accounting-unavailable".
-func (c *dkModCtx) readLedgerStrict() ([]jsonObj, string) {
+func (c *dkModCtx) readLedgerStrict() ([]pyx.JsonObj, string) {
 	path := c.ledgerPath()
 	data, err := os.ReadFile(path)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) && !isSymlink(path) {
+		if errors.Is(err, fs.ErrNotExist) && !platform.IsSymlink(path) {
 			return nil, ""
 		}
 		return nil, "accounting-unavailable"
@@ -347,26 +350,26 @@ func (c *dkModCtx) readLedgerStrict() ([]jsonObj, string) {
 }
 
 // loadArms is facade.load_keepwarm_records().
-func (c *dkModCtx) loadArms() []jsonObj {
+func (c *dkModCtx) loadArms() []pyx.JsonObj {
 	data, err := os.ReadFile(c.sidecarPath())
 	if err != nil {
 		return nil
 	}
-	var out []jsonObj
-	for _, line := range dkModTextLines(cmDecodeUTF8Replace(data)) { // errors='replace'
-		s := stripSpace(line)
+	var out []pyx.JsonObj
+	for _, line := range dkModTextLines(pyx.CmDecodeUTF8Replace(data)) { // errors='replace'
+		s := pyx.StripSpace(line)
 		if s == "" {
 			continue
 		}
 		v, err := colTSLoads(s) // a huge int is the ValueError the loop skips
-		if err == errPyJSONUnsure {
-			ptQFail("keep-warm sidecar JSON nested deeper than this port reads")
+		if err == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("keep-warm sidecar JSON nested deeper than this port reads")
 		}
 		if err == nil && colTSHasSurrogate(v) {
-			ptQFail("a lone surrogate escape in the keep-warm sidecar")
+			pyx.PtQFail("a lone surrogate escape in the keep-warm sidecar")
 		}
 		if err == nil && dkModValidArm(v) {
-			out = append(out, v.(jsonObj))
+			out = append(out, v.(pyx.JsonObj))
 		}
 	}
 	return out
@@ -374,23 +377,23 @@ func (c *dkModCtx) loadArms() []jsonObj {
 
 // dkModValidArm is cache_policy._valid_keepwarm_record(rec).
 func dkModValidArm(v any) bool {
-	o, ok := v.(jsonObj)
+	o, ok := v.(pyx.JsonObj)
 	if !ok {
 		return false
 	}
-	if sid, ok := ptQGet(o, "session_id", nil).(string); !ok || sid == "" || !ptQTruthy(ptQGet(o, "transcript_path", nil)) {
+	if sid, ok := pyx.PtQGet(o, "session_id", nil).(string); !ok || sid == "" || !pyx.PtQTruthy(pyx.PtQGet(o, "transcript_path", nil)) {
 		return false
 	}
-	if _, has := jsonObjGet(o, "ts"); !has {
+	if _, has := pyx.JsonObjGet(o, "ts"); !has {
 		return false
 	}
 	for _, k := range []string{"ts", "last_turn_ts", "transcript_mtime"} {
-		x, has := jsonObjGet(o, k)
+		x, has := pyx.JsonObjGet(o, k)
 		if !has {
 			continue
 		}
-		f, st := pyFloatAny(x)
-		if st != pyFloatOK || !dkModFinite64(f) {
+		f, st := pyx.FloatAny(x)
+		if st != pyx.FloatOK || !dkModFinite64(f) {
 			return false
 		}
 	}
@@ -399,7 +402,7 @@ func dkModValidArm(v any) bool {
 
 // dkModAppend is mod_action_booking._append(path, row): the file is opened
 // (created) before json.dumps(allow_nan=False) can raise.
-func dkModAppend(path string, row jsonObj) {
+func dkModAppend(path string, row pyx.JsonObj) {
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		dkModRaiseOS(err, true)
@@ -417,9 +420,9 @@ func dkModAppend(path string, row jsonObj) {
 }
 
 // dkModCompatible is mod_action_booking._compatible(rows, sid).
-func dkModCompatible(rows []jsonObj, sid string) bool {
+func dkModCompatible(rows []pyx.JsonObj, sid string) bool {
 	for _, r := range rows {
-		if !dkModStrIs(ptQGet(r, "session_id", nil), sid) || !dkModStrIs(ptQGet(r, "action", nil), "warm") {
+		if !dkModStrIs(pyx.PtQGet(r, "session_id", nil), sid) || !dkModStrIs(pyx.PtQGet(r, "action", nil), "warm") {
 			return false
 		}
 	}
@@ -427,10 +430,10 @@ func dkModCompatible(rows []jsonObj, sid string) bool {
 }
 
 // dkModByAction is [r for r in rows if r.get('action_id') == ident].
-func dkModByAction(rows []jsonObj, ident string) []jsonObj {
-	var out []jsonObj
+func dkModByAction(rows []pyx.JsonObj, ident string) []pyx.JsonObj {
+	var out []pyx.JsonObj
 	for _, r := range rows {
-		if dkModStrIs(ptQGet(r, "action_id", nil), ident) {
+		if dkModStrIs(pyx.PtQGet(r, "action_id", nil), ident) {
 			out = append(out, r)
 		}
 	}
@@ -438,9 +441,9 @@ func dkModByAction(rows []jsonObj, ident string) []jsonObj {
 }
 
 // dkModAnyStatus is any(r.get('status') == status for r in rows).
-func dkModAnyStatus(rows []jsonObj, status string) bool {
+func dkModAnyStatus(rows []pyx.JsonObj, status string) bool {
 	for _, r := range rows {
-		if dkModStrIs(ptQGet(r, "status", nil), status) {
+		if dkModStrIs(pyx.PtQGet(r, "status", nil), status) {
 			return true
 		}
 	}
@@ -448,17 +451,17 @@ func dkModAnyStatus(rows []jsonObj, status string) bool {
 }
 
 // dkModPendingAttempt is keepwarm_safety._pending_attempt(rows, sid, now).
-func dkModPendingAttempt(rows []jsonObj, sid string, now float64) bool {
+func dkModPendingAttempt(rows []pyx.JsonObj, sid string, now float64) bool {
 	pending := map[string]bool{}
 	for _, r := range rows {
-		if !dkModStrIs(ptQGet(r, "session_id", nil), sid) {
+		if !dkModStrIs(pyx.PtQGet(r, "session_id", nil), sid) {
 			continue
 		}
-		aid := ptQGet(r, "action_id", nil)
-		if !ptQTruthy(aid) || !dkModStrIs(ptQGet(r, "status", nil), "firing") {
+		aid := pyx.PtQGet(r, "action_id", nil)
+		if !pyx.PtQTruthy(aid) || !dkModStrIs(pyx.PtQGet(r, "status", nil), "firing") {
 			continue
 		}
-		tv, has := jsonObjGet(r, "ts")
+		tv, has := pyx.JsonObjGet(r, "ts")
 		if !has {
 			dkModRaise("KeyError")
 		}
@@ -466,27 +469,27 @@ func dkModPendingAttempt(rows []jsonObj, sid string, now float64) bool {
 			switch x := aid.(type) {
 			case string:
 				pending[x] = true
-			case []any, jsonObj:
+			case []any, pyx.JsonObj:
 				dkModRaise("TypeError") // unhashable
 			default:
-				ptQFail("non-str action_id in the pending set")
+				pyx.PtQFail("non-str action_id in the pending set")
 			}
 		}
 	}
 	finished := map[string]bool{}
 	for _, r := range rows {
-		if !dkModStrIs(ptQGet(r, "session_id", nil), sid) {
+		if !dkModStrIs(pyx.PtQGet(r, "session_id", nil), sid) {
 			continue
 		}
-		switch st, _ := ptQGet(r, "status", nil).(string); st {
+		switch st, _ := pyx.PtQGet(r, "status", nil).(string); st {
 		case "ok", "error", "timeout", "cancelled", "unproved":
 		default:
 			continue
 		}
-		switch x := ptQGet(r, "action_id", nil).(type) {
+		switch x := pyx.PtQGet(r, "action_id", nil).(type) {
 		case string:
 			finished[x] = true
-		case []any, jsonObj:
+		case []any, pyx.JsonObj:
 			dkModRaise("TypeError")
 		}
 	}
@@ -499,17 +502,17 @@ func dkModPendingAttempt(rows []jsonObj, sid string, now float64) bool {
 }
 
 // dkModProofOK is keepwarm_auto.proof_ok(usage, context_tokens).
-func dkModProofOK(usage jsonObj, ctxV any) bool {
+func dkModProofOK(usage pyx.JsonObj, ctxV any) bool {
 	n, ok := ctxV.(json.Number)
-	if !ok || !pyNumberIsInt(n) {
+	if !ok || !pyx.NumberIsInt(n) {
 		return false
 	}
 	ctx, ok := new(big.Int).SetString(string(n), 10)
 	if !ok || ctx.Sign() <= 0 {
 		return false
 	}
-	read, okR := dkModPyInt(ptQGet(usage, "cache_read_input_tokens", nil))
-	write, okW := dkModPyInt(ptQGet(usage, "cache_creation_input_tokens", nil))
+	read, okR := dkModPyInt(pyx.PtQGet(usage, "cache_read_input_tokens", nil))
+	write, okW := dkModPyInt(pyx.PtQGet(usage, "cache_creation_input_tokens", nil))
 	if !okR || !okW || write < 0 {
 		return false
 	}
@@ -520,8 +523,8 @@ func dkModProofOK(usage jsonObj, ctxV any) bool {
 // dkModPauseKey is facade._keepwarm_pause_key(sid, ts): "%s|%.0f".
 func dkModPauseKey(sid string, ts any) string {
 	f := 0.0
-	if ptQTruthy(ts) {
-		if v, st := pyFloatAny(ts); st == pyFloatOK {
+	if pyx.PtQTruthy(ts) {
+		if v, st := pyx.FloatAny(ts); st == pyx.FloatOK {
 			f = v
 		}
 	}
@@ -562,7 +565,7 @@ func dkModSplitLines(b []byte) [][]byte {
 }
 
 // lastUsage is facade._keepwarm_last_usage(path): (usage, model, timestamp).
-func (c *dkModCtx) lastUsage(path string) (jsonObj, any, any, bool) {
+func (c *dkModCtx) lastUsage(path string) (pyx.JsonObj, any, any, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, nil, nil, false
@@ -593,7 +596,7 @@ func (c *dkModCtx) lastUsage(path string) (jsonObj, any, any, bool) {
 	}
 	for i := len(tail) - 1; i >= 0; i-- {
 		// line.decode('utf-8', errors='replace')
-		if u, m, ts, ok := dkModUsageOf(cmDecodeUTF8Replace(tail[i])); ok {
+		if u, m, ts, ok := dkModUsageOf(pyx.CmDecodeUTF8Replace(tail[i])); ok {
 			return u, m, ts, true
 		}
 	}
@@ -604,7 +607,7 @@ func (c *dkModCtx) lastUsage(path string) (jsonObj, any, any, bool) {
 		}
 		// open(errors="replace"): the whole text decodes before the
 		// newline translation, as the incremental decoder does.
-		all := dkModTextLines(cmDecodeUTF8Replace(data))
+		all := dkModTextLines(pyx.CmDecodeUTF8Replace(data))
 		for i := len(all) - 1; i >= 0; i-- {
 			if u, m, ts, ok := dkModUsageOf(all[i]); ok {
 				return u, m, ts, true
@@ -615,41 +618,41 @@ func (c *dkModCtx) lastUsage(path string) (jsonObj, any, any, bool) {
 }
 
 // dkModUsageOf is one step of _keepwarm_last_usage's loop.
-func dkModUsageOf(line string) (jsonObj, any, any, bool) {
+func dkModUsageOf(line string) (pyx.JsonObj, any, any, bool) {
 	// colTSLoads: a huge int is the ValueError the loop skips.
 	v, err := colTSLoads(line)
-	if err == errPyJSONUnsure {
-		ptQFail("transcript JSON nested deeper than this port reads")
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("transcript JSON nested deeper than this port reads")
 	}
-	rec, isD := v.(jsonObj)
+	rec, isD := v.(pyx.JsonObj)
 	if err != nil || !isD {
 		return nil, nil, nil, false
 	}
-	if !dkModStrIs(ptQGet(rec, "type", nil), "assistant") || ptQTruthy(ptQGet(rec, "isSidechain", nil)) ||
-		ptQTruthy(ptQGet(rec, "agentId", nil)) || ptQTruthy(ptQGet(rec, "teamName", nil)) {
+	if !dkModStrIs(pyx.PtQGet(rec, "type", nil), "assistant") || pyx.PtQTruthy(pyx.PtQGet(rec, "isSidechain", nil)) ||
+		pyx.PtQTruthy(pyx.PtQGet(rec, "agentId", nil)) || pyx.PtQTruthy(pyx.PtQGet(rec, "teamName", nil)) {
 		return nil, nil, nil, false
 	}
-	msg, isD := ptQGet(rec, "message", jsonObj{}).(jsonObj)
-	if !isD || dkModStrIs(ptQGet(msg, "model", nil), "<synthetic>") {
+	msg, isD := pyx.PtQGet(rec, "message", pyx.JsonObj{}).(pyx.JsonObj)
+	if !isD || dkModStrIs(pyx.PtQGet(msg, "model", nil), "<synthetic>") {
 		return nil, nil, nil, false
 	}
-	u, isD := ptQGet(msg, "usage", jsonObj{}).(jsonObj)
+	u, isD := pyx.PtQGet(msg, "usage", pyx.JsonObj{}).(pyx.JsonObj)
 	if !isD || len(u) == 0 {
 		return nil, nil, nil, false
 	}
-	model := dkModOr(ptQGet(msg, "model", nil), ptQGet(rec, "model", nil))
-	ts := dkModOr(ptQGet(rec, "timestamp", nil), ptQGet(rec, "ts", nil))
+	model := dkModOr(pyx.PtQGet(msg, "model", nil), pyx.PtQGet(rec, "model", nil))
+	ts := dkModOr(pyx.PtQGet(rec, "timestamp", nil), pyx.PtQGet(rec, "ts", nil))
 	if colTSHasSurrogate(u) || colTSHasSurrogate(model) || colTSHasSurrogate(ts) {
-		ptQFail("a lone surrogate escape in the transcript's last usage, model or time")
+		pyx.PtQFail("a lone surrogate escape in the transcript's last usage, model or time")
 	}
 	return u, model, ts, true
 }
 
 // dkModTTL is facade._keepwarm_ttl_kind(usage).
-func dkModTTL(u jsonObj) string {
-	cc, _ := ptQGet(u, "cache_creation", nil).(jsonObj)
+func dkModTTL(u pyx.JsonObj) string {
+	cc, _ := pyx.PtQGet(u, "cache_creation", nil).(pyx.JsonObj)
 	count := func(k string) int64 {
-		return dkModIntOf(dkModOr(dkModOr(ptQGet(cc, k, int64(0)), ptQGet(u, k, int64(0))), int64(0)))
+		return dkModIntOf(dkModOr(dkModOr(pyx.PtQGet(cc, k, int64(0)), pyx.PtQGet(u, k, int64(0))), int64(0)))
 	}
 	h := count("ephemeral_1h_input_tokens")
 	m := count("ephemeral_5m_input_tokens")
@@ -663,12 +666,12 @@ func dkModTTL(u jsonObj) string {
 }
 
 // dkModPrefix is facade._keepwarm_prefix_proxy(usage).
-func dkModPrefix(u jsonObj) int64 {
-	cu, ok := ptQContextUsage(u).(jsonObj)
+func dkModPrefix(u pyx.JsonObj) int64 {
+	cu, ok := ptQContextUsage(u).(pyx.JsonObj)
 	if !ok {
 		return 0
 	}
-	return ptQContextTokenCount(cu) - ptQSafeInt(ptQGet(cu, "input_tokens", nil))
+	return ptQContextTokenCount(cu) - pyx.PtQSafeInt(pyx.PtQGet(cu, "input_tokens", nil))
 }
 
 // pingCostEst is facade._keepwarm_ping_cost_est(prefix, model): the

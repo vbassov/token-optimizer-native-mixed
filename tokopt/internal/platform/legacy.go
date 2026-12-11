@@ -1,4 +1,4 @@
-package main
+package platform
 
 // legacy.go: the binary's former name and former folder, the one place code
 // may spell them. Older installs wrote them into users' settings, hook lines,
@@ -9,18 +9,18 @@ package main
 
 import "path/filepath"
 
-// legacyBinDirRel is the binary's folder under the plugin root up to 6.0.x
-// (<root>/native/bin), before pluginExeRel. Lines in settings.json, the
+// LegacyBinDirRel is the binary's folder under the plugin root up to 6.0.x
+// (<root>/native/bin), before PluginExeRel. Lines in settings.json, the
 // smart-compact hooks and the daemon's task still name it: the recognisers
 // accept it and the SessionStart heals re-point it (ss_exe_layout.go).
-const legacyBinDirRel = "native/bin"
+const LegacyBinDirRel = "native/bin"
 
-// legacyExeRel is the binary under the plugin root up to 6.0.x.
-const legacyExeRel = legacyBinDirRel + "/tokopt.exe"
+// LegacyExeRel is the binary under the plugin root up to 6.0.x.
+const LegacyExeRel = LegacyBinDirRel + "/tokopt.exe"
 
-// legacyPluginExe is root's binary in the former layout.
-func legacyPluginExe(root string) string {
-	return filepath.Join(root, filepath.FromSlash(legacyExeRel))
+// LegacyPluginExe is root's binary in the former layout.
+func LegacyPluginExe(root string) string {
+	return filepath.Join(root, filepath.FromSlash(LegacyExeRel))
 }
 
 const (
@@ -28,7 +28,7 @@ const (
 	LegacyBinName = "toidx"
 	// LegacyLauncher is the front-door launcher older hooks.json lines named.
 	LegacyLauncher = "hooks/" + LegacyBinName + "-launch.sh"
-	// legacyCacheDirName is <snapshot>/<name>, the cache folder before
+	// LegacyCacheDirName is <snapshot>/<name>, the cache folder before
 	// <snapshot>/tokopt (cache_root_windows.go moves it).
-	legacyCacheDirName = LegacyBinName
+	LegacyCacheDirName = LegacyBinName
 )

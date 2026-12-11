@@ -23,6 +23,9 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -82,7 +85,7 @@ func runServe(args []string) int {
 
 func dmBuildConfig(snap string, port int, dashboard, tokenPath, hostPath, thrashPath, logDir, pluginRoot, version string) (dmConfig, error) {
 	if snap == "" {
-		d, ok := ptSnapshotDir()
+		d, ok := platform.PtSnapshotDir()
 		if !ok && (dashboard == "" || tokenPath == "" || hostPath == "" || thrashPath == "" || logDir == "") {
 			return dmConfig{}, fmt.Errorf("cannot resolve the snapshot dir; pass --snapshot-dir")
 		}
@@ -126,8 +129,8 @@ func dmPluginVersion(root string) string {
 	if !ok {
 		return "0.0.0"
 	}
-	if s, isStr := dmObjVal(v, "version").(string); isStr && stripSpace(s) != "" {
-		return stripSpace(s)
+	if s, isStr := dmObjVal(v, "version").(string); isStr && pyx.StripSpace(s) != "" {
+		return pyx.StripSpace(s)
 	}
 	return "0.0.0"
 }
@@ -144,12 +147,12 @@ func dmResolveHost(hostPath string) string {
 	if !ok {
 		raw = os.Getenv("TOKEN_OPTIMIZER_HOST")
 	}
-	raw = stripSpace(raw)
+	raw = pyx.StripSpace(raw)
 	if raw == "" {
 		data, err := os.ReadFile(hostPath)
 		switch {
 		case err == nil && dmUTF8Valid(data):
-			raw = stripSpace(dmUniversalNewlines(string(data)))
+			raw = pyx.StripSpace(dmUniversalNewlines(string(data)))
 		case err != nil && !os.IsNotExist(err):
 			fmt.Fprintf(os.Stderr, "[Token Optimizer] Warning: could not read dashboard host file %s: %v\n", hostPath, err)
 		}
@@ -167,7 +170,7 @@ func dmThrashCheck(cfg dmConfig, now func() time.Time) bool {
 	if _, err := os.Stat(tp); err == nil {
 		content := ""
 		if data, err := os.ReadFile(tp); err == nil {
-			content = stripSpace(dmUniversalNewlines(string(data)))
+			content = pyx.StripSpace(dmUniversalNewlines(string(data)))
 		}
 		if content == dmUninstallMark {
 			return false // a real uninstall: stay dead, never mint a token
@@ -192,7 +195,7 @@ func dmThrashCheck(cfg dmConfig, now func() time.Time) bool {
 	}
 	count := int64(0)
 	if data, err := os.ReadFile(tp); err == nil {
-		txt := stripSpace(dmUniversalNewlines(string(data)))
+		txt := pyx.StripSpace(dmUniversalNewlines(string(data)))
 		if txt == "" {
 			txt = "0"
 		}

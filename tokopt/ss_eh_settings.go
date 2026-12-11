@@ -4,13 +4,16 @@ package main
 // (4755): self_heal, cleanup_period, hook_heal, stale_paths,
 // statusline_stable, statusline_dangling, malformed_hooks, quality_bar. Each
 // keeps its Python try/except: the stderr notice on the same condition, the
-// rest swallowed. A repair this port does not reproduce hands off (ptQFail).
+// rest swallowed. A repair this port does not reproduce hands off (pyx.PtQFail).
 
 import (
 	"encoding/json"
 	"math"
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
@@ -26,7 +29,7 @@ func init() {
 
 // ssEHSelfHeal: `try: _maybe_self_heal_settings() except Exception: pass`.
 func ssEHSelfHeal(c *ssCtx) {
-	catchAs[ssHealAbort](func() { ssMaybeSelfHealSettings(c) })
+	platform.CatchAs[ssHealAbort](func() { ssMaybeSelfHealSettings(c) })
 }
 
 // ssEHCleanupPeriod: cleanupPeriodDays=99999 when unset (not lean).
@@ -49,21 +52,21 @@ func ssEHCleanupPeriod(c *ssCtx) {
 // ssPyIntOrZero is int(v or 0); ok=false where Python raises, or for a damaged
 // value (past int64, non-ASCII digits): the block ends there.
 func ssPyIntOrZero(v any) (int64, bool) {
-	if !ptQTruthy(v) {
+	if !pyx.PtQTruthy(v) {
 		return 0, true
 	}
 	switch x := v.(type) {
 	case bool:
 		return 1, true
 	case json.Number:
-		if pyNumberIsInt(x) {
-			n, err := strconv.ParseInt(pyIntRepr(x), 10, 64)
+		if pyx.NumberIsInt(x) {
+			n, err := strconv.ParseInt(pyx.IntRepr(x), 10, 64)
 			if err != nil {
 				return 0, false
 			}
 			return n, true
 		}
-		f := pyFloatOf(x)
+		f := pyx.FloatOf(x)
 		if math.IsNaN(f) || math.Abs(f) > 9e18 {
 			return 0, false
 		}
@@ -71,7 +74,7 @@ func ssPyIntOrZero(v any) (int64, bool) {
 	case float64:
 		return 0, false // NaN / inf
 	case string:
-		n, valid, sure := pyIntStr(x)
+		n, valid, sure := pyx.IntStr(x)
 		return n, valid && sure
 	}
 	return 0, false
@@ -105,14 +108,14 @@ func ssEHHookHeal(c *ssCtx) {
 		return
 	}
 	if removed > 0 {
-		c.Warn("  [Token Optimizer] Removed " + itoa(removed) + " duplicate hook(s) from settings.json. Restart to apply.\n")
+		c.Warn("  [Token Optimizer] Removed " + pyx.Itoa(removed) + " duplicate hook(s) from settings.json. Restart to apply.\n")
 	}
 	c.writeConfigFlag("last_hook_heal_check", json.Number(strconv.FormatInt(now, 10)))
 }
 
 func ssEHStalePaths(c *ssCtx) {
 	if n := ssFixStaleSettingsPaths(c); n > 0 {
-		c.Warn("  [Token Optimizer] Fixed " + itoa(n) + " stale plugin path(s) in settings.json\n")
+		c.Warn("  [Token Optimizer] Fixed " + pyx.Itoa(n) + " stale plugin path(s) in settings.json\n")
 	}
 }
 
@@ -135,7 +138,7 @@ func ssEHStatuslineDangling(c *ssCtx) {
 
 func ssEHMalformedHooks(c *ssCtx) {
 	if n := ssFixMalformedHookCommands(c); n > 0 {
-		c.Warn("  [Token Optimizer] Removed " + itoa(n) + " malformed hook(s) from settings.json. Restart to apply.\n")
+		c.Warn("  [Token Optimizer] Removed " + pyx.Itoa(n) + " malformed hook(s) from settings.json. Restart to apply.\n")
 	}
 }
 
@@ -159,51 +162,51 @@ func ssEHQualityBar(c *ssCtx) {
 		isPlugin = inst
 	}
 	sp := ssSettingsPath(c)
-	if ptQTruthy(disabled) || !ssIsRegular(sp) {
+	if pyx.PtQTruthy(disabled) || !ssIsRegular(sp) {
 		return
 	}
-	f := ptQReadJSON(sp, false)
-	switch f.state {
-	case jsonFileReadError, jsonFileNotRegular, jsonFileMissing:
+	f := platform.PtQReadJSON(sp, false)
+	switch f.State {
+	case platform.JsonFileReadError, platform.JsonFileNotRegular, platform.JsonFileMissing:
 		fail(ssPyExc{"[Errno 13] Permission denied: '" + sp + "'"})
 		return
-	case jsonFileBadUTF8, jsonFileBadJSON:
+	case platform.JsonFileBadUTF8, platform.JsonFileBadJSON:
 		return // settings = None: skipped silently
 	}
-	settings, isObj := f.v.(jsonObj)
+	settings, isObj := f.V.(pyx.JsonObj)
 	if !isObj {
 		return
 	}
-	hasStatusline := ptQTruthy(ptQGet(settings, "statusLine", nil))
+	hasStatusline := pyx.PtQTruthy(pyx.PtQGet(settings, "statusLine", nil))
 	if isPlugin {
 		if !hasStatusline {
 			ssQBarEHPlugin(c, fail) // setup_quality_bar(quiet=True) + the "enabled" notice (ss_qbar.go)
 		}
 		return
 	}
-	slv := ptQGet(settings, "statusLine", nil)
-	if !ptQTruthy(slv) {
-		slv = jsonObj{}
+	slv := pyx.PtQGet(settings, "statusLine", nil)
+	if !pyx.PtQTruthy(slv) {
+		slv = pyx.JsonObj{}
 	}
-	sl, isObj := slv.(jsonObj)
+	sl, isObj := slv.(pyx.JsonObj)
 	if !isObj {
 		fail(ssNoAttr(slv, "get"))
 		return
 	}
-	cmd := ptQGet(sl, "command", "")
-	if !ptQTruthy(cmd) {
+	cmd := pyx.PtQGet(sl, "command", "")
+	if !pyx.PtQTruthy(cmd) {
 		cmd = ""
 	}
 	ours := ssStatuslineCmdIsOurs(cmd)
-	hv := ptQGet(settings, "hooks", jsonObj{})
-	hooks, isObj := hv.(jsonObj)
+	hv := pyx.PtQGet(settings, "hooks", pyx.JsonObj{})
+	hooks, isObj := hv.(pyx.JsonObj)
 	if !isObj {
 		fail(ssNoAttr(hv, "get"))
 		return
 	}
-	present, err := ssQualityCacheHookPresent(ptQGet(hooks, "UserPromptSubmit", []any{}))
+	present, err := ssQualityCacheHookPresent(pyx.PtQGet(hooks, "UserPromptSubmit", []any{}))
 	if err != nil {
-		fail(ssPyExc{"'" + ssPyTypeName(ptQGet(hooks, "UserPromptSubmit", nil)) + "' object is not iterable"})
+		fail(ssPyExc{"'" + ssPyTypeName(pyx.PtQGet(hooks, "UserPromptSubmit", nil)) + "' object is not iterable"})
 		return
 	}
 	if hasStatusline && !ours && present {

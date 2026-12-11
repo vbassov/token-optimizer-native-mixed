@@ -1,4 +1,4 @@
-package main
+package platform
 
 // pt_env.go: where the PostToolUse handlers keep their data
 // (plugin_env.resolve_snapshot_dir, runtime_env.remote_host). ok=false means
@@ -9,18 +9,20 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // The profile folder, "~" and the Claude folder are in paths.go.
 
-// ptLocalHost: runtime_env.remote_host() is neither "cloud" nor "cowork".
+// PtLocalHost: runtime_env.remote_host() is neither "cloud" nor "cowork".
 // Only those two change what the hooks do (is_claude_code_cloud: the lean
 // profile and the project config layer; is_cowork: the per-session state
 // base); "" and "remote" (a bare CLAUDE_CODE_REMOTE) run the local code, and
-// differ only in the origin column (ptRunOrigin). Cloud and Cowork go to
+// differ only in the origin column (PtRunOrigin). Cloud and Cowork go to
 // Python. The UserPromptSubmit runner's harness guard reads the raw markers
 // itself (upsHarnessContext).
-func ptLocalHost() bool {
+func PtLocalHost() bool {
 	switch ptRemoteHost() {
 	case "cloud", "cowork":
 		return false
@@ -31,20 +33,20 @@ func ptLocalHost() bool {
 // ptRemoteHost is runtime_env.remote_host(): "cloud", "cowork", "remote" or
 // "" (a local machine), in the order runtime_env documents.
 func ptRemoteHost() string {
-	switch pinned := strings.ToLower(stripSpace(os.Getenv("TOKEN_OPTIMIZER_REMOTE_HOST"))); pinned {
+	switch pinned := strings.ToLower(pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_REMOTE_HOST"))); pinned {
 	case "cloud", "cowork":
 		return pinned
 	case "local", "none", "off":
 		return ""
 	}
-	envType := strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE")))
+	envType := strings.ToLower(pyx.StripSpace(os.Getenv("CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE")))
 	if strings.HasPrefix(envType, "cloud") {
 		return "cloud"
 	}
 	if strings.Contains(envType, "cowork") {
 		return "cowork"
 	}
-	if stripSpace(os.Getenv("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" || stripSpace(os.Getenv("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" {
+	if pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_CLOUD_KIT_VERSION")) != "" || pyx.StripSpace(os.Getenv("CLAUDE_CODE_REMOTE_SESSION_ID")) != "" {
 		return "cloud"
 	}
 	for _, k := range []string{"CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA"} {
@@ -52,40 +54,40 @@ func ptRemoteHost() string {
 			return "cowork"
 		}
 	}
-	if stripSpace(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
+	if pyx.StripSpace(os.Getenv("CLAUDE_CODE_CONTAINER_ID")) != "" {
 		return "cowork"
 	}
-	switch strings.ToLower(stripSpace(os.Getenv("CLAUDE_CODE_REMOTE"))) {
+	switch strings.ToLower(pyx.StripSpace(os.Getenv("CLAUDE_CODE_REMOTE"))) {
 	case "1", "true", "yes", "on":
 		return "remote"
 	}
 	return ""
 }
 
-// ptRunOrigin is runtime_env.run_origin(): the origin column of the trends
+// PtRunOrigin is runtime_env.run_origin(): the origin column of the trends
 // rows a hook writes.
-func ptRunOrigin() string {
+func PtRunOrigin() string {
 	if h := ptRemoteHost(); h != "" {
 		return h
 	}
 	return "local"
 }
 
-// ptPathOverride is Path(value).expanduser(). A relative value stays relative
+// PtPathOverride is Path(value).expanduser(). A relative value stays relative
 // (to the working directory), as in Python.
-func ptPathOverride(v string) (string, bool) {
-	p, ok := expandUser(v)
+func PtPathOverride(v string) (string, bool) {
+	p, ok := ExpandUser(v)
 	if !ok {
 		return "", false
 	}
 	return filepath.Clean(p), true
 }
 
-// ptRegisteredPluginDataDirs is plugin_env._registered_plugin_data_dirs.
-func ptRegisteredPluginDataDirs(home string) ([]string, bool) {
+// PtRegisteredPluginDataDirs is plugin_env._registered_plugin_data_dirs.
+func PtRegisteredPluginDataDirs(home string) ([]string, bool) {
 	base := filepath.Join(home, "plugins", "data")
 	registry := filepath.Join(home, "plugins", "installed_plugins.json")
-	if !isFileFollow(registry) {
+	if !IsFileFollow(registry) {
 		return nil, true
 	}
 	st, err := os.Stat(registry)
@@ -95,7 +97,7 @@ func ptRegisteredPluginDataDirs(home string) ([]string, bool) {
 	if st.Size() > 1_048_576 {
 		return nil, true
 	}
-	reg, ok := loadJSONObject(registry, 1_048_576)
+	reg, ok := LoadJSONObject(registry, 1_048_576)
 	if !ok {
 		return nil, true // unreadable, not JSON or not an object: no candidates
 	}
@@ -114,11 +116,11 @@ func ptRegisteredPluginDataDirs(home string) ([]string, bool) {
 			continue
 		}
 		mkt := key[len("token-optimizer@"):]
-		if !safeMarketplaceName().MatchString(mkt) {
+		if !SafeMarketplaceName().MatchString(mkt) {
 			continue
 		}
 		cand := filepath.Join(base, "token-optimizer-"+mkt)
-		if isSafeSubdir(cand, base) && !seen[cand] {
+		if IsSafeSubdir(cand, base) && !seen[cand] {
 			seen[cand] = true
 			out = append(out, cand)
 		}
@@ -127,20 +129,20 @@ func ptRegisteredPluginDataDirs(home string) ([]string, bool) {
 	return out, true
 }
 
-// ptPluginDataDir is plugin_env.resolve_plugin_data_dir() ("" = None).
-func ptPluginDataDir() (string, bool) {
-	home, ok := claudeHome()
+// PtPluginDataDir is plugin_env.resolve_plugin_data_dir() ("" = None).
+func PtPluginDataDir() (string, bool) {
+	home, ok := ClaudeHome()
 	if !ok {
 		return "", false
 	}
 	base := filepath.Join(home, "plugins", "data")
 	if v := os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"); v != "" {
-		if res := resolveLoose(v); isSafeSubdir(res, base) {
+		if res := ResolveLoose(v); IsSafeSubdir(res, base) {
 			return res, true
 		}
 	}
 	if os.Getenv("CLAUDE_PLUGIN_DATA") != "" {
-		userHome, ok := userHome()
+		userHome, ok := UserHome()
 		if !ok {
 			return "", false
 		}
@@ -152,17 +154,17 @@ func ptPluginDataDir() (string, bool) {
 			return id, true
 		}
 	}
-	cands, ok := ptRegisteredPluginDataDirs(home)
+	cands, ok := PtRegisteredPluginDataDirs(home)
 	if !ok {
 		return "", false
 	}
-	if len(cands) == 0 && isDirFollow(base) {
+	if len(cands) == 0 && IsDirFollow(base) {
 		matches, err := filepath.Glob(filepath.Join(base, "token-optimizer-*"))
 		if err != nil {
 			return "", false
 		}
 		for _, m := range matches {
-			if isSafeSubdir(m, base) {
+			if IsSafeSubdir(m, base) {
 				cands = append(cands, m)
 			}
 		}
@@ -174,19 +176,19 @@ func ptPluginDataDir() (string, bool) {
 	return cands[0], true
 }
 
-// ptSnapshotDir is plugin_env.resolve_snapshot_dir().
-func ptSnapshotDir() (string, bool) {
-	if ov := stripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
-		return ptPathOverride(ov)
+// PtSnapshotDir is plugin_env.resolve_snapshot_dir().
+func PtSnapshotDir() (string, bool) {
+	if ov := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+		return PtPathOverride(ov)
 	}
-	pd, ok := ptPluginDataDir()
+	pd, ok := PtPluginDataDir()
 	if !ok {
 		return "", false
 	}
 	if pd != "" {
 		return filepath.Join(pd, "data"), true
 	}
-	home, ok := claudeHome()
+	home, ok := ClaudeHome()
 	if !ok {
 		return "", false
 	}

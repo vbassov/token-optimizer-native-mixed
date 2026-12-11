@@ -1,7 +1,7 @@
 package main
 
 // ss_exe_layout.go: the SessionStart heal for the binary's move from its 6.0.x
-// folder (legacyExeRel) to <root>/tokopt/bin (pluginExeRel).
+// folder (platform.LegacyExeRel) to <root>/tokopt/bin (platform.PluginExeRel).
 // A settings.json string that names this install's binary in the old folder
 // (a smart-compact hook, a hook line a script install copied, a user's own
 // line or permission) would start a missing file, or an old binary that stands
@@ -19,13 +19,16 @@ package main
 import (
 	"sort"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() { ssEHRegister("exe_layout", ssEHExeLayout) }
 
 func ssEHExeLayout(c *ssCtx) {
 	if n := ssHealExeLayout(c); n > 0 {
-		c.Warn("  [Token Optimizer] Re-pointed " + itoa(n) + " path(s) in settings.json to the binary's new folder (tokopt/bin)\n")
+		c.Warn("  [Token Optimizer] Re-pointed " + pyx.Itoa(n) + " path(s) in settings.json to the binary's new folder (tokopt/bin)\n")
 	}
 }
 
@@ -39,7 +42,7 @@ func ssExeLayoutRoots(c *ssCtx) []string {
 			continue
 		}
 		spellings := []string{r}
-		if real, ok := resolveExisting(r); ok {
+		if real, ok := platform.ResolveExisting(r); ok {
 			spellings = append(spellings, real)
 		}
 		for _, s := range spellings {
@@ -54,8 +57,8 @@ func ssExeLayoutRoots(c *ssCtx) []string {
 }
 
 // ssExeLayoutRewrite re-points, in the JSON text of settings.json, every path
-// below one of roots that names the binary in legacyBinDirRel (under its
-// current or former name) to pluginExeRel, keeping the path's separator: "\\"
+// below one of roots that names the binary in platform.LegacyBinDirRel (under its
+// current or former name) to platform.PluginExeRel, keeping the path's separator: "\\"
 // (an escaped backslash) or "/". It returns the new text and the count.
 func ssExeLayoutRewrite(text string, roots []string) (string, int) {
 	// Longest first: a root that is a prefix of another never cuts into it.
@@ -65,9 +68,9 @@ func ssExeLayoutRewrite(text string, roots []string) (string, int) {
 	for _, root := range sorted {
 		for _, sep := range []string{`\\`, "/"} {
 			base := strings.NewReplacer(`\`, sep, "/", sep).Replace(root) + sep
-			to := base + strings.ReplaceAll(pluginExeRel, "/", sep)
-			dir := base + strings.ReplaceAll(legacyBinDirRel, "/", sep) + sep
-			for _, name := range []string{"tokopt.exe", LegacyBinName + ".exe"} {
+			to := base + strings.ReplaceAll(platform.PluginExeRel, "/", sep)
+			dir := base + strings.ReplaceAll(platform.LegacyBinDirRel, "/", sep) + sep
+			for _, name := range []string{"tokopt.exe", platform.LegacyBinName + ".exe"} {
 				from := dir + name
 				if k := strings.Count(text, from); k > 0 {
 					n += k
@@ -86,8 +89,8 @@ func ssHealExeLayout(c *ssCtx) int {
 	if !ok || len(settings) == 0 {
 		return 0
 	}
-	text := jsonDumps(settings, true, false)
-	if !strings.Contains(strings.ReplaceAll(text, `\\`, "/"), "/"+legacyBinDirRel+"/") {
+	text := pyx.JsonDumps(settings, true, false)
+	if !strings.Contains(strings.ReplaceAll(text, `\\`, "/"), "/"+platform.LegacyBinDirRel+"/") {
 		return 0
 	}
 	newText, n := ssExeLayoutRewrite(text, ssExeLayoutRoots(c))
@@ -98,7 +101,7 @@ func ssHealExeLayout(c *ssCtx) int {
 	if !ok {
 		return 0
 	}
-	ns, isObj := v.(jsonObj)
+	ns, isObj := v.(pyx.JsonObj)
 	if !isObj {
 		return 0
 	}

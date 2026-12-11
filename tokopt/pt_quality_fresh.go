@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -36,7 +39,7 @@ type ptQRate struct{ in, cacheRead, cacheWrite float64 }
 // cannot be statted for another reason than its absence. A missing file (the
 // usual case) is cached too, under its own signature. So a change made while
 // a long-running process lives, creating the file included, is seen at once.
-func pricingTier(e *ptQEnv) string {
+func pricingTier(e *platform.Env) string {
 	path := configPath(e)
 	st, err := os.Stat(path)
 	var sig ptTierSig
@@ -80,8 +83,8 @@ var ptTierCache struct {
 	have bool
 }
 
-func pricingTierFromConfig(e *ptQEnv) string {
-	if v, ok := ptQGet(readConfig(e), "pricing_tier", nil).(string); ok {
+func pricingTierFromConfig(e *platform.Env) string {
+	if v, ok := pyx.PtQGet(readConfig(e), "pricing_tier", nil).(string); ok {
 		switch v {
 		case "anthropic", "vertex-global", "vertex-regional", "bedrock":
 			return v
@@ -92,9 +95,9 @@ func pricingTierFromConfig(e *ptQEnv) string {
 
 // priceCard is PRICING_TIERS[tier]["claude_models"].get(model, ...get("sonnet", {}))
 // reduced to in / cache_read / cache_write.
-func ptQEnvPriceCard(e *ptQEnv, model, tier string) (rate ptQRate) {
+func ptQEnvPriceCard(e *platform.Env, model, tier string) (rate ptQRate) {
 	defer colAsSkip("price table: ")
-	prices := colLoadPrices(&colEnv{ptQEnv: e}) // literals, prices.json and the TOKEN_OPTIMIZER_* overrides
+	prices := colLoadPrices(&colEnv{Env: e}) // literals, prices.json and the TOKEN_OPTIMIZER_* overrides
 	t := prices[tier]
 	if t == nil {
 		t = prices["anthropic"]
@@ -115,7 +118,7 @@ func ptQEnvPriceCard(e *ptQEnv, model, tier string) (rate ptQRate) {
 }
 
 // freshSavingsEstimate is _fresh_session_savings_estimate(fill_pct, window).
-func freshSavingsEstimate(e *ptQEnv, fill, window any) int64 {
+func freshSavingsEstimate(e *platform.Env, fill, window any) int64 {
 	var w int64
 	switch x := window.(type) {
 	case nil:
@@ -127,20 +130,20 @@ func freshSavingsEstimate(e *ptQEnv, fill, window any) int64 {
 		w = x
 	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) {
-			ptQFail("model_context_window not finite")
+			pyx.PtQFail("model_context_window not finite")
 		}
 		w = int64(x)
 	default:
-		ptQFail("model_context_window of an unusual type")
+		pyx.PtQFail("model_context_window of an unusual type")
 	}
 	if w <= 0 {
 		w, _ = detectContextWindow(e)
 	}
 	pct := 0.0
-	if ptQTruthy(fill) {
-		f, st := pyFloatAny(fill)
-		if st != pyFloatOK {
-			ptQFail("fill_pct is not a number")
+	if pyx.PtQTruthy(fill) {
+		f, st := pyx.FloatAny(fill)
+		if st != pyx.FloatOK {
+			pyx.PtQFail("fill_pct is not a number")
 		}
 		pct = f
 	}
@@ -151,21 +154,21 @@ func freshSavingsEstimate(e *ptQEnv, fill, window any) int64 {
 // checkpointRestoreRecoveryTokens is continuity._checkpoint_restore_recovery_tokens.
 // It reads the session store's repeatedly-read files; a store that does not
 // exist yet or that cannot be read counts as no such files.
-func checkpointRestoreRecoveryTokens(e *ptQEnv, sid string, floor int64) int64 {
+func checkpointRestoreRecoveryTokens(e *platform.Env, sid string, floor int64) int64 {
 	floor = max(0, floor)
 	if sid == "" || !ptSessionIDOK(sid) {
 		return floor
 	}
-	trends, ok := e.trendsDB() // TRENDS_DB lives in SNAPSHOT_DIR, where the session stores are
+	trends, ok := e.TrendsDB() // TRENDS_DB lives in SNAPSHOT_DIR, where the session stores are
 	if !ok {
 		return floor
 	}
-	db, ok := sqlConnectRO(filepath.Join(filepath.Dir(trends), "session-store", sid+".db"), time.Second)
+	db, ok := platform.SqlConnectRO(filepath.Join(filepath.Dir(trends), "session-store", sid+".db"), time.Second)
 	if !ok {
 		return floor
 	}
-	defer db.close()
-	rows, err := db.query("SELECT COALESCE(tokens_est, 0) FROM file_reads WHERE read_count >= 2 ORDER BY last_access DESC LIMIT 25")
+	defer db.Close()
+	rows, err := db.Query("SELECT COALESCE(tokens_est, 0) FROM file_reads WHERE read_count >= 2 ORDER BY last_access DESC LIMIT 25")
 	if err != nil {
 		return floor
 	}
@@ -180,7 +183,7 @@ func checkpointRestoreRecoveryTokens(e *ptQEnv, sid string, floor int64) int64 {
 
 // freshTurnEconomics is _fresh_session_turn_economics: dollars saved per turn
 // and the turns that repay the one-time cost (0 = None).
-func freshTurnEconomics(e *ptQEnv, saved int64, sid string) (perTurn float64, breakeven int64) {
+func freshTurnEconomics(e *platform.Env, saved int64, sid string) (perTurn float64, breakeven int64) {
 	rate := ptQEnvPriceCard(e, resolveSessionModel(e, sid), pricingTier(e))
 	rebuild := checkpointRestoreRecoveryTokens(e, sid, ptQFreshLeanBlockTokens)
 	perTurn = math.Max(0.0, float64(max(0, saved)-rebuild)*rate.cacheRead/1_000_000)
@@ -192,7 +195,7 @@ func freshTurnEconomics(e *ptQEnv, saved int64, sid string) (perTurn float64, br
 }
 
 // freshNudgeMessage is the systemMessage text of _maybe_fresh_session_nudge.
-func freshNudgeMessage(e *ptQEnv, result jsonObj, score any, saved int64, sid string) string {
+func freshNudgeMessage(e *platform.Env, result pyx.JsonObj, score any, saved int64, sid string) string {
 	savedStr := "~" + strconv.FormatInt(saved, 10)
 	if saved >= 1000 {
 		savedStr = "~" + strconv.FormatInt(saved/1000, 10) + "K"
@@ -216,25 +219,25 @@ func freshNudgeMessage(e *ptQEnv, result jsonObj, score any, saved int64, sid st
 	}
 	// _model_window_fill: the share of the model window when a reduced compact
 	// window is in play, else fill_pct; fill_pct itself when that is no number.
-	shown := ptQGet(result, "fill_pct", nil)
-	if mf := ptQGet(result, "model_fill_pct", nil); ptQTruthy(ptQGet(result, "compact_window_reduced", nil)) && ptQIsNumber(mf) {
+	shown := pyx.PtQGet(result, "fill_pct", nil)
+	if mf := pyx.PtQGet(result, "model_fill_pct", nil); pyx.PtQTruthy(pyx.PtQGet(result, "compact_window_reduced", nil)) && ptQIsNumber(mf) {
 		shown = mf
 	}
 	if !ptQIsNumber(shown) {
-		shown = ptQGet(result, "fill_pct", int64(0))
+		shown = pyx.PtQGet(result, "fill_pct", int64(0))
 		if !ptQIsNumber(shown) {
-			ptQFail("fill_pct is not a number")
+			pyx.PtQFail("fill_pct is not a number")
 		}
 	}
-	f, st := pyFloatAny(shown)
-	if st != pyFloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
-		ptQFail("fill share not finite")
+	f, st := pyx.FloatAny(shown)
+	if st != pyx.FloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
+		pyx.PtQFail("fill share not finite")
 	}
 	whole := int64(f)
 	if n, isInt := shown.(int64); isInt {
 		whole = n
 	}
-	return "[Token Optimizer] " + strconv.FormatInt(whole, 10) + "% full, quality " + ptQStr(score) + ". " +
+	return "[Token Optimizer] " + strconv.FormatInt(whole, 10) + "% full, quality " + pyx.PtQStr(score) + ". " +
 		"Fresh session reclaims " + savedStr + cost + ". " +
 		"Say \"continue this\"."
 }
@@ -246,7 +249,7 @@ func ptQIsNumber(v any) bool {
 	case int64, int, float64, json.Number:
 		return true
 	case bool:
-		ptQFail("a bool where a number is expected")
+		pyx.PtQFail("a bool where a number is expected")
 	}
 	return false
 }

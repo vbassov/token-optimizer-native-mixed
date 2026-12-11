@@ -10,6 +10,9 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbFoundationID names the keys db_model.go builds itself in units.json.
@@ -51,12 +54,12 @@ var dbFoundationKeys = []string{
 func dbFoundationKey(k string) bool { return dbInList(dbFoundationKeys, k) }
 
 // dbPricingTierLabels is {k: v["label"] for k, v in PRICING_TIERS.items()}.
-func dbPricingTierLabels() jsonObj {
-	return jsonObj{
-		{"anthropic", "Anthropic API"},
-		{"vertex-global", "Vertex AI Global"},
-		{"vertex-regional", "Vertex AI Regional"},
-		{"bedrock", "AWS Bedrock"},
+func dbPricingTierLabels() pyx.JsonObj {
+	return pyx.JsonObj{
+		{K: "anthropic", V: "Anthropic API"},
+		{K: "vertex-global", V: "Vertex AI Global"},
+		{K: "vertex-regional", V: "Vertex AI Regional"},
+		{K: "bedrock", V: "AWS Bedrock"},
 	}
 }
 
@@ -65,11 +68,11 @@ func dbVersion(c *dbCtx) (string, error) {
 	if c.PluginRoot == "" {
 		return "", errors.New("db_model: plugin root unknown")
 	}
-	f := ptQReadJSON(filepath.Join(c.PluginRoot, ".claude-plugin", "plugin.json"), false)
-	if f.state == jsonFileOK {
-		if v, ok := dbGet(f.v, "version"); ok {
-			if s, ok := v.(string); ok && stripSpace(s) != "" {
-				return stripSpace(s), nil
+	f := platform.PtQReadJSON(filepath.Join(c.PluginRoot, ".claude-plugin", "plugin.json"), false)
+	if f.State == platform.JsonFileOK {
+		if v, ok := dbGet(f.V, "version"); ok {
+			if s, ok := v.(string); ok && pyx.StripSpace(s) != "" {
+				return pyx.StripSpace(s), nil
 			}
 		}
 	}
@@ -79,13 +82,13 @@ func dbVersion(c *dbCtx) (string, error) {
 // dbAssemble lays the unit outputs (keyed by path) out as Python's data dict.
 // Keys without a part are left out, so a partial port still yields comparable
 // data; the registry's missing() decides whether a page may be written.
-func dbAssemble(c *dbCtx, parts map[string]any) (jsonObj, error) {
+func dbAssemble(c *dbCtx, parts map[string]any) (pyx.JsonObj, error) {
 	version, err := dbVersion(c)
 	if err != nil {
 		return nil, err
 	}
 	literals := map[string]any{
-		"audit":         jsonObj{},
+		"audit":         pyx.JsonObj{},
 		"standalone":    true,
 		"auto_plan":     true,
 		"generated_at":  dbISOFormat(c.Now(), c.Loc),
@@ -99,11 +102,11 @@ func dbAssemble(c *dbCtx, parts map[string]any) (jsonObj, error) {
 	if haveSnapshot && haveCoach {
 		literals["claude_md_health"] = dbClaudeMDHealth(snapshot, coach)
 	}
-	data := jsonObj{}
+	data := pyx.JsonObj{}
 	for _, k := range dbModelKeys {
 		if k == "savings" {
 			if s := dbAssembleSavings(parts); s != nil {
-				data = append(data, jsonKV{k, s})
+				data = append(data, pyx.JsonKV{K: k, V: s})
 			}
 			continue
 		}
@@ -112,18 +115,18 @@ func dbAssemble(c *dbCtx, parts map[string]any) (jsonObj, error) {
 			v, ok = parts[k]
 		}
 		if ok {
-			data = append(data, jsonKV{k, v})
+			data = append(data, pyx.JsonKV{K: k, V: v})
 		}
 	}
 	dbSanitize(c, data)
 	return data, nil
 }
 
-func dbAssembleSavings(parts map[string]any) jsonObj {
-	var out jsonObj
+func dbAssembleSavings(parts map[string]any) pyx.JsonObj {
+	var out pyx.JsonObj
 	for _, k := range dbSavingsKeys {
 		if v, ok := parts["savings."+k]; ok {
-			out = append(out, jsonKV{k, v})
+			out = append(out, pyx.JsonKV{K: k, V: v})
 		}
 	}
 	return out
@@ -135,25 +138,25 @@ func dbAssembleSavings(parts map[string]any) jsonObj {
 func dbClaudeMDHealth(snapshot, coach any) (out any) {
 	defer func() {
 		if p := recover(); p != nil {
-			if u, ok := p.(ptQUnsure); ok {
+			if u, ok := p.(pyx.PtQUnsure); ok {
 				panic(u)
 			}
 			out = nil
 		}
 	}()
 	components, ok := dbGet(snapshot, "components")
-	comps, isObj := components.(jsonObj)
+	comps, isObj := components.(pyx.JsonObj)
 	if !ok || !isObj {
 		return nil
 	}
 	window, _ := dbGet(snapshot, "context_window")
 	win := dbNum(window)
-	tokens := pyI(0)
+	tokens := pyx.I(0)
 	for _, kv := range comps {
-		if !strings.HasPrefix(kv.k, "claude_md") {
+		if !strings.HasPrefix(kv.K, "claude_md") {
 			continue
 		}
-		entry, isDict := kv.v.(jsonObj)
+		entry, isDict := kv.V.(pyx.JsonObj)
 		if !isDict {
 			return nil // AttributeError
 		}
@@ -161,12 +164,12 @@ func dbClaudeMDHealth(snapshot, coach any) (out any) {
 			continue
 		}
 		if t, ok := dbGet(entry, "tokens"); ok {
-			tokens = pyAddN(tokens, dbNum(t))
+			tokens = pyx.AddN(tokens, dbNum(t))
 		}
 	}
-	pct := pyI(0)
-	if win.truthy() {
-		pct = pyFl(float64(tokens.float()/win.float()) * 100)
+	pct := pyx.I(0)
+	if win.Truthy() {
+		pct = pyx.Fl(float64(tokens.Float()/win.Float()) * 100)
 	}
 	status := "good"
 	if dbTruthy(coach) {
@@ -184,32 +187,32 @@ func dbClaudeMDHealth(snapshot, coach any) (out any) {
 			}
 		}
 	}
-	return jsonObj{{"tokens", tokens.value()}, {"pct", pyRoundN(pct, 1).value()}, {"status", status}}
+	return pyx.JsonObj{{K: "tokens", V: tokens.Value()}, {K: "pct", V: pyx.RoundN(pct, 1).Value()}, {K: "status", V: status}}
 }
 
 // dbNum reads a unit value as a Python number.
-func dbNum(v any) pyNum {
+func dbNum(v any) pyx.Num {
 	switch x := v.(type) {
 	case int:
-		return pyI(int64(x))
+		return pyx.I(int64(x))
 	case int64:
-		return pyI(x)
+		return pyx.I(x)
 	case float64:
-		return pyFl(x)
+		return pyx.Fl(x)
 	case bool:
 		if x {
-			return pyI(1)
+			return pyx.I(1)
 		}
-		return pyI(0)
+		return pyx.I(0)
 	case json.Number:
-		if pyNumberIsInt(x) {
+		if pyx.NumberIsInt(x) {
 			i, err := x.Int64()
 			if err != nil {
-				ptQFail("int beyond int64")
+				pyx.PtQFail("int beyond int64")
 			}
-			return pyI(i)
+			return pyx.I(i)
 		}
-		return pyFl(pyFloatOf(x))
+		return pyx.Fl(pyx.FloatOf(x))
 	}
 	panic(fmt.Sprintf("TypeError: %T is not a number", v))
 }
@@ -223,7 +226,7 @@ func dbTruthy(v any) bool {
 		return x
 	case string:
 		return x != ""
-	case jsonObj:
+	case pyx.JsonObj:
 		return len(x) > 0
 	case []any:
 		return len(x) > 0
@@ -232,21 +235,21 @@ func dbTruthy(v any) bool {
 	case map[string]any:
 		return len(x) > 0
 	}
-	return dbNum(v).truthy()
+	return dbNum(v).Truthy()
 }
 
 // dbSanitize is _sanitize_dashboard_paths (in place).
-func dbSanitize(c *dbCtx, data jsonObj) {
-	display := func(o jsonObj, key string, f func(string) string) {
+func dbSanitize(c *dbCtx, data pyx.JsonObj) {
+	display := func(o pyx.JsonObj, key string, f func(string) string) {
 		for i := range o {
-			if o[i].k != key || !dbTruthy(o[i].v) {
+			if o[i].K != key || !dbTruthy(o[i].V) {
 				continue
 			}
-			s, ok := o[i].v.(string)
+			s, ok := o[i].V.(string)
 			if !ok {
-				ptQFail("db_model_path_not_a_string")
+				pyx.PtQFail("db_model_path_not_a_string")
 			}
-			o[i].v = f(s)
+			o[i].V = f(s)
 		}
 	}
 	list := func(v any, key string) []any {
@@ -257,19 +260,19 @@ func dbSanitize(c *dbCtx, data jsonObj) {
 	if trends, ok := dbGet(data, "trends"); ok {
 		for _, day := range list(trends, "daily") {
 			for _, s := range list(day, "session_details") {
-				if o, ok := s.(jsonObj); ok {
+				if o, ok := s.(pyx.JsonObj); ok {
 					display(o, "jsonl_path", c.DisplayPath)
 				}
 			}
 		}
 	}
 	if q, ok := dbGet(data, "quality"); ok {
-		if o, ok := q.(jsonObj); ok {
+		if o, ok := q.(pyx.JsonObj); ok {
 			display(o, "session_file", filepath.Base)
 		}
 	}
 	if mr, ok := dbGet(data, "memory_review"); ok {
-		if o, ok := mr.(jsonObj); ok {
+		if o, ok := mr.(pyx.JsonObj); ok {
 			display(o, "target", c.DisplayPath)
 		}
 	}

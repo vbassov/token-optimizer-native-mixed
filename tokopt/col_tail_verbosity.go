@@ -10,7 +10,7 @@ package main
 // An exception refresh_study swallows (StudyDeadline, a TypeError on odd
 // stored data, a sqlite3.Error, an OSError while reading) is colStudyAbort:
 // no study is written and collect goes on. What this port cannot reproduce
-// hands off (colFail / ptQFail) as everywhere else.
+// hands off (colFail / pyx.PtQFail) as everywhere else.
 
 import (
 	"bufio"
@@ -26,6 +26,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 type colStudyAbort struct{}
@@ -76,28 +79,28 @@ type colVSWalk struct {
 func colVSDT(raw any) (int64, bool) { return colFVStrptime(raw) }
 
 // colVSIsUserPrompt is _is_user_prompt(entry).
-func colVSIsUserPrompt(entry jsonObj) bool {
+func colVSIsUserPrompt(entry pyx.JsonObj) bool {
 	if colTruthy(colGet(entry, "isSidechain")) || colTruthy(colGet(entry, "isMeta")) {
 		return false
 	}
-	msg, _ := colGet(entry, "message").(jsonObj)
+	msg, _ := colGet(entry, "message").(pyx.JsonObj)
 	var content any
 	if msg != nil {
 		content = colGet(msg, "content")
 	}
 	switch c := content.(type) {
 	case string:
-		text := stripSpaceLeft(c)
+		text := pyx.StripSpaceLeft(c)
 		return text != "" && !strings.HasPrefix(text, "<command-") && !strings.HasPrefix(text, "<local-command")
 	case []any:
 		hasText, hasResult := false, false
 		for _, b := range c {
-			bo, ok := b.(jsonObj)
+			bo, ok := b.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
 			switch t := colGet(bo, "type").(type) {
-			case jsonObj, []any:
+			case pyx.JsonObj, []any:
 				colVSAbort() // an unhashable "type": TypeError
 			case string:
 				hasText = hasText || t == "text"
@@ -110,12 +113,12 @@ func colVSIsUserPrompt(entry jsonObj) bool {
 }
 
 // colVSRequestKey is sessions._usage_request_key(record, msg) for a dict msg.
-func colVSRequestKey(rec, msg jsonObj) (string, bool) {
+func colVSRequestKey(rec, msg pyx.JsonObj) (string, bool) {
 	if v := colGet(rec, "requestId"); colTruthy(v) {
-		return ptQStr(v), true
+		return pyx.PtQStr(v), true
 	}
 	if v := colGet(msg, "id"); colTruthy(v) {
-		return ptQStr(v), true
+		return pyx.PtQStr(v), true
 	}
 	return "", false
 }
@@ -140,7 +143,7 @@ func colVSWalkRequests(path string) *colVSWalk {
 	byKey := map[string]int{}
 	turnAt := map[string]int{}
 	var seenLines, lastPrompt int64
-	var sm surMasker
+	var sm pyx.SurMasker
 	br := bufio.NewReaderSize(f, 1<<20)
 	for {
 		raw, rerr := br.ReadBytes('\n')
@@ -151,7 +154,7 @@ func colVSWalkRequests(path string) *colVSWalk {
 			break
 		}
 		if len(raw) <= colVSLineBytes {
-			colVSWalkLine(w, cmDecodeUTF8Replace(raw), byKey, turnAt, &seenLines, &lastPrompt, &sm)
+			colVSWalkLine(w, pyx.CmDecodeUTF8Replace(raw), byKey, turnAt, &seenLines, &lastPrompt, &sm)
 		}
 		if rerr == io.EOF {
 			break
@@ -165,18 +168,18 @@ func colVSWalkRequests(path string) *colVSWalk {
 // colVSWalkLine reads one line; a lone surrogate is a stand-in (sm). The walk
 // keeps request keys and models (and caches them as JSON): a stand-in there
 // hands off.
-func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seenLines, lastPrompt *int64, sm *surMasker) {
+func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seenLines, lastPrompt *int64, sm *pyx.SurMasker) {
 	if !strings.Contains(line, `"assistant"`) && !strings.Contains(line, `"user"`) && !strings.Contains(line, "compact_boundary") {
 		return
 	}
-	v, err := sm.loads(line)
+	v, err := sm.Loads(line)
 	if err != nil {
-		if errors.Is(err, errPyJSONUnsure) {
+		if errors.Is(err, pyx.ErrPyJSONUnsure) {
 			colFail("verbosity_walk_json")
 		}
 		return
 	}
-	entry, ok := v.(jsonObj)
+	entry, ok := v.(pyx.JsonObj)
 	if !ok {
 		return
 	}
@@ -196,19 +199,19 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 	if !colCtdJSONEqStr(kind, "assistant") {
 		return
 	}
-	msg, ok := colGet(entry, "message").(jsonObj)
+	msg, ok := colGet(entry, "message").(pyx.JsonObj)
 	if !ok {
 		return
 	}
-	usage, ok := colGet(msg, "usage").(jsonObj)
+	usage, ok := colGet(msg, "usage").(pyx.JsonObj)
 	if !ok {
 		return
 	}
 	key, hasKey := colVSRequestKey(entry, msg)
-	if sm.leaked(key) || sm.leakedValue(colGet(msg, "model")) {
+	if sm.Leaked(key) || sm.LeakedValue(colGet(msg, "model")) {
 		colFail("verbosity_walk_lone_surrogate")
 	}
-	produced := ptQSafeInt(ptQGet(usage, "output_tokens", int64(0)))
+	produced := pyx.PtQSafeInt(pyx.PtQGet(usage, "output_tokens", int64(0)))
 	if produced > 0 {
 		okey := key
 		if !hasKey {
@@ -260,7 +263,7 @@ func colVSCachedWalk(path, cacheDir string) *colVSWalk {
 	if !ok {
 		return colVSWalkRequests(path)
 	}
-	real, ok := resolveExisting(path)
+	real, ok := platform.ResolveExisting(path)
 	if !ok {
 		if real, ok = colVSResolveAbs(path); !ok {
 			return colVSWalkRequests(path) // no cache name: the same walk, uncached
@@ -294,7 +297,7 @@ func colVSResolveAbs(p string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	return resolveExisting(abs)
+	return platform.ResolveExisting(abs)
 }
 
 func colVSSaveCache(cacheDir, target string, identity []string, w *colVSWalk) {
@@ -334,11 +337,11 @@ func colVSSaveCache(cacheDir, target string, identity []string, w *colVSWalk) {
 	}
 	ident := make([]any, len(identity))
 	for i, s := range identity {
-		ident[i] = jsonRaw(s)
+		ident[i] = pyx.JsonRaw(s)
 	}
-	text := jsonDumps(jsonObj{{"version", int64(1)}, {"identity", ident}, {"walk", jsonObj{{"outputs", outputs},
-		{"turns", turns}, {"compacts", compacts}, {"prompts", prompts}, {"lines", lines}}}}, true, false)
-	_ = writeStringAtomic(target, text, 0o600)
+	text := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: int64(1)}, {K: "identity", V: ident}, {K: "walk", V: pyx.JsonObj{{K: "outputs", V: outputs},
+		{K: "turns", V: turns}, {K: "compacts", V: compacts}, {K: "prompts", V: prompts}, {K: "lines", V: lines}}}}, true, false)
+	_ = platform.WriteStringAtomic(target, text, 0o600)
 }
 
 // colVSLoadCache reads a cache file in the layout colVSSaveCache writes; any
@@ -348,8 +351,8 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 	if err != nil || !utf8.Valid(raw) {
 		return nil, false
 	}
-	v, err := jsonLoads(string(raw))
-	saved, ok := v.(jsonObj)
+	v, err := pyx.JsonLoads(string(raw))
+	saved, ok := v.(pyx.JsonObj)
 	if err != nil || !ok || !colCtdJSONEqInt(colGet(saved, "version"), 1) {
 		return nil, false
 	}
@@ -363,14 +366,14 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 			return nil, false
 		}
 	}
-	wo, ok := colGet(saved, "walk").(jsonObj)
+	wo, ok := colGet(saved, "walk").(pyx.JsonObj)
 	if !ok {
 		return nil, false
 	}
 	list := func(k string) ([]any, bool) { l, ok := colGet(wo, k).([]any); return l, ok }
 	intOf := func(x any) (int64, bool) {
 		n, ok := x.(json.Number)
-		if !ok || !pyNumberIsInt(n) {
+		if !ok || !pyx.NumberIsInt(n) {
 			return 0, false
 		}
 		i, err := strconv.ParseInt(string(n), 10, 64)
@@ -482,7 +485,7 @@ func colVSCard(tables upsPriceTables, model string, hasModel bool, prompt int64)
 }
 
 // colVSScore is score_rereads(walk, post_rows, reductions, rate_for_turn).
-func colVSScore(w *colVSWalk, rows []colVSOut, reductions []pyNum, tables upsPriceTables) (tokens pyNum, usd float64, unpriced pyNum, unmapped int64) {
+func colVSScore(w *colVSWalk, rows []colVSOut, reductions []pyx.Num, tables upsPriceTables) (tokens pyx.Num, usd float64, unpriced pyx.Num, unmapped int64) {
 	n := len(w.turns)
 	indexOf := map[string]int{}
 	for i, t := range w.turns {
@@ -490,9 +493,9 @@ func colVSScore(w *colVSWalk, rows []colVSOut, reductions []pyNum, tables upsPri
 			indexOf[t.key] = i
 		}
 	}
-	diff := make([]pyNum, n+1)
+	diff := make([]pyx.Num, n+1)
 	for i := range diff {
-		diff[i] = pyI(0)
+		diff[i] = pyx.I(0)
 	}
 	for i := 0; i < len(rows) && i < len(reductions); i++ {
 		at, ok := indexOf[rows[i].key]
@@ -507,22 +510,22 @@ func colVSScore(w *colVSWalk, rows []colVSOut, reductions []pyNum, tables upsPri
 			end = sort.Search(n, func(j int) bool { return w.turns[j].dt >= boundary })
 		}
 		if end > at+1 {
-			diff[at+1] = pyAddN(diff[at+1], reductions[i])
-			diff[end] = pySubN(diff[end], reductions[i])
+			diff[at+1] = pyx.AddN(diff[at+1], reductions[i])
+			diff[end] = pyx.SubN(diff[end], reductions[i])
 		}
 	}
-	carried, tokens, unpriced := pyI(0), pyI(0), pyI(0)
+	carried, tokens, unpriced := pyx.I(0), pyx.I(0), pyx.I(0)
 	for i, t := range w.turns {
-		carried = pyAddN(carried, diff[i])
-		if !carried.truthy() {
+		carried = pyx.AddN(carried, diff[i])
+		if !carried.Truthy() {
 			continue
 		}
-		tokens = pyAddN(tokens, carried)
+		tokens = pyx.AddN(tokens, carried)
 		rate, has := colVSCard(tables, t.model, t.hasModel, t.prompt)["cache_read"]
 		if has && !math.IsInf(rate, 0) && !math.IsNaN(rate) && rate >= 0 {
-			usd += float64(carried.float()*rate) / 1e6
+			usd += float64(carried.Float()*rate) / 1e6
 		} else {
-			unpriced = pyAddN(unpriced, pyAbsN(carried))
+			unpriced = pyx.AddN(unpriced, pyx.AbsN(carried))
 		}
 	}
 	return tokens, usd, unpriced, unmapped
@@ -552,9 +555,9 @@ func colVSBoundaryChanges(w *colVSWalk) []colVSBoundary {
 		if pre < colVSBoundaryMinPre || post <= 0 {
 			continue
 		}
-		preMean := pyRound0(pyDivN(pyI(prefix[pre]), pyI(pre)))
-		postMean := pyDivN(pyI(prefix[nxt]-prefix[pre]), pyI(post))
-		out = append(out, colVSBoundary{pre, post, preMean, pySubN(pyI(preMean), postMean).float(), context})
+		preMean := pyx.Round0(pyx.DivN(pyx.I(prefix[pre]), pyx.I(pre)))
+		postMean := pyx.DivN(pyx.I(prefix[nxt]-prefix[pre]), pyx.I(post))
+		out = append(out, colVSBoundary{pre, post, preMean, pyx.SubN(pyx.I(preMean), postMean).Float(), context})
 	}
 	return out
 }
@@ -584,12 +587,12 @@ func colVSMatch(treated []colVSBoundary, controls []colVSBoundary) []*float64 {
 		}
 		dist := make([]cand, len(pts))
 		for i, p := range pts {
-			items := make([]pyNum, 4)
+			items := make([]pyx.Num, 4)
 			for j := range 4 {
 				d := float64(here[j] - p[j])
-				items[j] = pyFl(float64(d * d))
+				items[j] = pyx.Fl(float64(d * d))
 			}
-			dist[i] = cand{pySumN(items...).float(), i}
+			dist[i] = cand{pyx.SumN(items...).Float(), i}
 		}
 		sort.Slice(dist, func(a, b int) bool {
 			if dist[a].d != dist[b].d {
@@ -598,11 +601,11 @@ func colVSMatch(treated []colVSBoundary, controls []colVSBoundary) []*float64 {
 			return dist[a].i < dist[b].i
 		})
 		k := min(colVSNearest, len(dist))
-		items := make([]pyNum, k)
+		items := make([]pyx.Num, k)
 		for j := 0; j < k; j++ {
-			items[j] = pyFl(controls[dist[j].i].change)
+			items[j] = pyx.Fl(controls[dist[j].i].change)
 		}
-		m := pyDivN(pySumN(items...), pyI(int64(k))).float()
+		m := pyx.DivN(pyx.SumN(items...), pyx.I(int64(k))).Float()
 		out[t] = &m
 	}
 	return out
@@ -694,9 +697,9 @@ func (r *colMT) below(n int) int {
 
 // colVSInterval is cluster_interval(groups, values) with resamples=1000, seed=7
 // (values: nil entries are None).
-func colVSInterval(groups []string, values []*pyNum) jsonObj {
+func colVSInterval(groups []string, values []*pyx.Num) pyx.JsonObj {
 	var order []string
-	by := map[string][]pyNum{}
+	by := map[string][]pyx.Num{}
 	for i := 0; i < len(groups) && i < len(values); i++ {
 		if values[i] == nil {
 			continue
@@ -706,35 +709,35 @@ func colVSInterval(groups []string, values []*pyNum) jsonObj {
 		}
 		by[groups[i]] = append(by[groups[i]], *values[i])
 	}
-	var flat []pyNum
+	var flat []pyx.Num
 	for _, g := range order {
 		flat = append(flat, by[g]...)
 	}
 	if len(flat) == 0 {
-		return jsonObj{{"events", int64(0)}, {"sessions", int64(0)}, {"mean", nil}, {"ci95", nil}}
+		return pyx.JsonObj{{K: "events", V: int64(0)}, {K: "sessions", V: int64(0)}, {K: "mean", V: nil}, {K: "ci95", V: nil}}
 	}
 	keys := append([]string(nil), order...)
 	sort.Strings(keys)
 	rnd := colNewMT(7)
 	means := make([]float64, 0, colVSResamples)
 	for range colVSResamples {
-		var draw []pyNum
+		var draw []pyx.Num
 		for range keys {
 			draw = append(draw, by[keys[rnd.below(len(keys))]]...)
 		}
-		means = append(means, pyDivN(pySumN(draw...), pyI(int64(len(draw)))).float())
+		means = append(means, pyx.DivN(pyx.SumN(draw...), pyx.I(int64(len(draw)))).Float())
 	}
 	sort.Float64s(means)
 	lo, hi := 0.025, 0.975
-	return jsonObj{{"events", int64(len(flat))}, {"sessions", int64(len(keys))},
-		{"mean", pyDivN(pySumN(flat...), pyI(int64(len(flat)))).float()},
-		{"ci95", []any{means[int(lo*float64(colVSResamples))], means[int(hi*float64(colVSResamples))-1]}}}
+	return pyx.JsonObj{{K: "events", V: int64(len(flat))}, {K: "sessions", V: int64(len(keys))},
+		{K: "mean", V: pyx.DivN(pyx.SumN(flat...), pyx.I(int64(len(flat)))).Float()},
+		{K: "ci95", V: []any{means[int(lo*float64(colVSResamples))], means[int(hi*float64(colVSResamples))-1]}}}
 }
 
 // ---- verbosity_study ------------------------------------------------------------------
 
 // colVSWordRe is r"(\w+)=(\S+)" for ASCII text (Python's \s also holds \v and \x1c-\x1f).
-var colVSWordRe = lazyRe(`([0-9A-Za-z_]+)=([^ \t\n\r\f\v\x1c-\x1f]+)`)
+var colVSWordRe = pyx.LazyRe(`([0-9A-Za-z_]+)=([^ \t\n\r\f\v\x1c-\x1f]+)`)
 
 // colVSFields is _fields(detail): ok=false is the TypeError of a non-str detail.
 func colVSFields(detail any) (map[string]string, bool) {
@@ -759,7 +762,7 @@ func colVSFields(detail any) (map[string]string, bool) {
 
 // colVSIntStr is int(s) of a field: ok=false is the ValueError.
 func colVSIntStr(s string) (int64, bool) {
-	n, valid, sure := pyIntStr(s)
+	n, valid, sure := pyx.IntStr(s)
 	if !sure {
 		colFail("verbosity_int_field")
 	}
@@ -777,7 +780,7 @@ func colVSBooked(v any) int64 {
 		if math.IsNaN(x) || math.IsInf(x, 0) {
 			colVSAbort()
 		}
-		return pyTruncInt(x)
+		return pyx.TruncInt(x)
 	case string:
 		if x == "" {
 			return 0
@@ -807,8 +810,8 @@ func colVSBookedMatches(preAvg int64, outs []int64, booked int64) bool {
 	for _, o := range outs {
 		sum += o
 	}
-	n := pyI(int64(len(outs)))
-	v := pyTruncInt(pyMulN(pySubN(pyI(preAvg), pyDivN(pyI(sum), n)), n).float())
+	n := pyx.I(int64(len(outs)))
+	v := pyx.TruncInt(pyx.MulN(pyx.SubN(pyx.I(preAvg), pyx.DivN(pyx.I(sum), n)), n).Float())
 	return max(0, v) == booked
 }
 
@@ -831,7 +834,7 @@ func colVSLegacy(w *colVSWalk, pre, post, preAvg, booked int64) ([]colVSOut, int
 	for _, l := range w.lines[:hb] {
 		head += l.out
 	}
-	if pyRound0(pyDivN(pyI(head), pyI(pre))) != preAvg {
+	if pyx.Round0(pyx.DivN(pyx.I(head), pyx.I(pre))) != preAvg {
 		return nil, 0, false
 	}
 	if !colVSBookedMatches(preAvg, outs, booked) {
@@ -866,7 +869,7 @@ func colVSLegacy(w *colVSWalk, pre, post, preAvg, booked int64) ([]colVSOut, int
 	for _, o := range w.outputs[:first] {
 		sum += o.produced
 	}
-	return rows, pyRound0(pyDivN(pyI(sum), pyI(int64(first)))), true
+	return rows, pyx.Round0(pyx.DivN(pyx.I(sum), pyx.I(int64(first)))), true
 }
 
 type colVSMeta struct {
@@ -880,14 +883,14 @@ type colVSMeta struct {
 
 // colVSStudy is verbosity_study(conn, start, end, tier_data, path_for, deadline,
 // cache_dir=cache_dir) (deadline < 0: None).
-func colVSStudy(e *colEnv, db *sqlDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) jsonObj {
+func colVSStudy(e *colEnv, db *platform.SqlDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) pyx.JsonObj {
 	check := func() {
 		if deadline >= 0 && monotonic(e) > deadline {
 			colVSAbort() // StudyDeadline
 		}
 	}
 	query := func(q string, args ...any) [][]any {
-		rows, err := db.query(q, args...)
+		rows, err := db.Query(q, args...)
 		if err != nil {
 			colVSAbort() // sqlite3.Error
 		}
@@ -933,7 +936,7 @@ func colVSStudy(e *colEnv, db *sqlDB, startUS, endUS int64, tables upsPriceTable
 		if s, has := fields["calibrates_ts"]; has {
 			calib = s
 		}
-		source, err := db.queryRow("SELECT timestamp, detail FROM savings_events WHERE event_type='verbosity_steer' "+
+		source, err := db.QueryRow("SELECT timestamp, detail FROM savings_events WHERE event_type='verbosity_steer' "+
 			"AND session_uuid=? AND timestamp=?", colBind(ev[2]), calib)
 		if err != nil {
 			colVSAbort()
@@ -1025,7 +1028,7 @@ func colVSStudy(e *colEnv, db *sqlDB, startUS, endUS int64, tables upsPriceTable
 				break
 			}
 		}
-		change := pySubN(pyI(base), pyDivN(pyI(sum), pyI(int64(len(rows))))).float()
+		change := pyx.SubN(pyx.I(base), pyx.DivN(pyx.I(sum), pyx.I(int64(len(rows))))).Float()
 		treated = append(treated, colVSBoundary{int64(position), int64(len(rows)), base, change, context})
 		var card map[string]float64
 		if hasFirst {
@@ -1079,17 +1082,17 @@ func colVSStudy(e *colEnv, db *sqlDB, startUS, endUS int64, tables upsPriceTable
 	var tokBooked, tokSigned int64
 	tokNet := 0.0
 	var usdBooked, usdSigned, usdNet float64
-	rrSigned := [3]pyNum{pyI(0), pyFl(0), pyI(0)}
-	rrNet := [3]pyNum{pyI(0), pyFl(0), pyI(0)}
+	rrSigned := [3]pyx.Num{pyx.I(0), pyx.Fl(0), pyx.I(0)}
+	rrNet := [3]pyx.Num{pyx.I(0), pyx.Fl(0), pyx.I(0)}
 	var unmapped int64
-	netEvents := make([]*pyNum, len(treated))
+	netEvents := make([]*pyx.Num, len(treated))
 	for i, row := range treated {
 		m := meta[i]
 		var sumRows int64
-		reductions := make([]pyNum, len(m.rows))
+		reductions := make([]pyx.Num, len(m.rows))
 		for j, r := range m.rows {
 			sumRows += r.produced
-			reductions[j] = pyI(m.base - r.produced)
+			reductions[j] = pyx.I(m.base - r.produced)
 		}
 		signed := m.base*int64(len(m.rows)) - sumRows
 		tokBooked += m.booked
@@ -1100,20 +1103,20 @@ func colVSStudy(e *colEnv, db *sqlDB, startUS, endUS int64, tables upsPriceTable
 		}
 		type plan struct {
 			net  bool
-			reds []pyNum
+			reds []pyx.Num
 		}
 		plans := []plan{{false, reductions}}
 		if ctrl := control[i]; ctrl != nil {
 			net := float64(float64(row.post) * float64(row.change-*ctrl))
-			nv := pyFl(net)
+			nv := pyx.Fl(net)
 			netEvents[i] = &nv
 			tokNet += net
 			if m.priced {
 				usdNet += float64(net*m.outRate) / 1e6
 			}
-			nr := make([]pyNum, len(m.rows))
+			nr := make([]pyx.Num, len(m.rows))
 			for j, r := range m.rows {
-				nr[j] = pyFl(float64(float64(m.base-r.produced) - *ctrl))
+				nr[j] = pyx.Fl(float64(float64(m.base-r.produced) - *ctrl))
 			}
 			plans = append(plans, plan{true, nr})
 		}
@@ -1125,9 +1128,9 @@ func colVSStudy(e *colEnv, db *sqlDB, startUS, endUS int64, tables upsPriceTable
 			} else {
 				unmapped += um
 			}
-			acc[0] = pyAddN(acc[0], tokens)
-			acc[1] = pyAddN(acc[1], pyFl(usd))
-			acc[2] = pyAddN(acc[2], unpriced)
+			acc[0] = pyx.AddN(acc[0], tokens)
+			acc[1] = pyx.AddN(acc[1], pyx.Fl(usd))
+			acc[2] = pyx.AddN(acc[2], unpriced)
 		}
 	}
 	var matched int64
@@ -1136,41 +1139,41 @@ func colVSStudy(e *colEnv, db *sqlDB, startUS, endUS int64, tables upsPriceTable
 			matched++
 		}
 	}
-	bookedVals := make([]*pyNum, len(meta))
-	signedVals := make([]*pyNum, len(treated))
-	controlVals := make([]*pyNum, len(treated))
+	bookedVals := make([]*pyx.Num, len(meta))
+	signedVals := make([]*pyx.Num, len(treated))
+	controlVals := make([]*pyx.Num, len(treated))
 	for i, m := range meta {
-		v := pyI(m.booked)
+		v := pyx.I(m.booked)
 		bookedVals[i] = &v
 	}
 	for i, row := range treated {
-		s := pyFl(float64(float64(row.post) * row.change))
+		s := pyx.Fl(float64(float64(row.post) * row.change))
 		signedVals[i] = &s
 		if c := control[i]; c != nil {
-			cv := pyFl(float64(float64(row.post) * *c))
+			cv := pyx.Fl(float64(float64(row.post) * *c))
 			controlVals[i] = &cv
 		}
 	}
-	r6 := func(x float64) float64 { return pyRoundN(pyFl(x), 6).float() }
-	return jsonObj{
-		{"window_utc", []any{colCtdISO(startUS), colCtdISO(endUS)}},
-		{"status", jsonObj{{"events", nEvents}, {"verified", verified}, {"verified_line_unit", verifiedLine},
-			{"no_source", noSource}, {"no_transcript", noTranscript}, {"not_reproducible", notRepro}}},
-		{"treated", int64(len(treated))},
-		{"control_sessions", controlSessions},
-		{"control_boundaries", int64(len(controls))},
-		{"matched", matched},
-		{"output_tokens", jsonObj{{"booked", tokBooked}, {"signed", tokSigned}, {"net", pyRound0(pyFl(tokNet))}}},
-		{"output_usd", jsonObj{{"booked", r6(usdBooked)}, {"signed", r6(usdSigned)}, {"net", r6(usdNet)}}},
-		{"reread_tokens", jsonObj{{"signed", pyRound0(rrSigned[0])}, {"net", pyRound0(rrNet[0])}}},
-		{"reread_usd", jsonObj{{"signed", r6(rrSigned[1].float())}, {"net", r6(rrNet[1].float())}}},
-		{"reread_unpriced_tokens", jsonObj{{"signed", pyRound0(rrSigned[2])}, {"net", pyRound0(rrNet[2])}}},
-		{"replies_without_parent_call", unmapped},
-		{"per_event", jsonObj{
-			{"booked", colVSInterval(groups, bookedVals)},
-			{"signed", colVSInterval(groups, signedVals)},
-			{"control", colVSInterval(groups, controlVals)},
-			{"net", colVSInterval(groups, netEvents)},
+	r6 := func(x float64) float64 { return pyx.RoundN(pyx.Fl(x), 6).Float() }
+	return pyx.JsonObj{
+		{K: "window_utc", V: []any{colCtdISO(startUS), colCtdISO(endUS)}},
+		{K: "status", V: pyx.JsonObj{{K: "events", V: nEvents}, {K: "verified", V: verified}, {K: "verified_line_unit", V: verifiedLine},
+			{K: "no_source", V: noSource}, {K: "no_transcript", V: noTranscript}, {K: "not_reproducible", V: notRepro}}},
+		{K: "treated", V: int64(len(treated))},
+		{K: "control_sessions", V: controlSessions},
+		{K: "control_boundaries", V: int64(len(controls))},
+		{K: "matched", V: matched},
+		{K: "output_tokens", V: pyx.JsonObj{{K: "booked", V: tokBooked}, {K: "signed", V: tokSigned}, {K: "net", V: pyx.Round0(pyx.Fl(tokNet))}}},
+		{K: "output_usd", V: pyx.JsonObj{{K: "booked", V: r6(usdBooked)}, {K: "signed", V: r6(usdSigned)}, {K: "net", V: r6(usdNet)}}},
+		{K: "reread_tokens", V: pyx.JsonObj{{K: "signed", V: pyx.Round0(rrSigned[0])}, {K: "net", V: pyx.Round0(rrNet[0])}}},
+		{K: "reread_usd", V: pyx.JsonObj{{K: "signed", V: r6(rrSigned[1].Float())}, {K: "net", V: r6(rrNet[1].Float())}}},
+		{K: "reread_unpriced_tokens", V: pyx.JsonObj{{K: "signed", V: pyx.Round0(rrSigned[2])}, {K: "net", V: pyx.Round0(rrNet[2])}}},
+		{K: "replies_without_parent_call", V: unmapped},
+		{K: "per_event", V: pyx.JsonObj{
+			{K: "booked", V: colVSInterval(groups, bookedVals)},
+			{K: "signed", V: colVSInterval(groups, signedVals)},
+			{K: "control", V: colVSInterval(groups, controlVals)},
+			{K: "net", V: colVSInterval(groups, netEvents)},
 		}},
 	}
 }
@@ -1200,7 +1203,7 @@ func colVSIndentTo(b *strings.Builder, v any, level int) {
 		}
 		pad(level)
 		b.WriteByte(']')
-	case jsonObj:
+	case pyx.JsonObj:
 		if len(x) == 0 {
 			b.WriteString("{}")
 			return
@@ -1211,13 +1214,13 @@ func colVSIndentTo(b *strings.Builder, v any, level int) {
 				b.WriteByte(',')
 			}
 			pad(level + 1)
-			jsonDumpStr(b, kv.k, true)
+			pyx.JsonDumpStr(b, kv.K, true)
 			b.WriteString(": ")
-			colVSIndentTo(b, kv.v, level+1)
+			colVSIndentTo(b, kv.V, level+1)
 		}
 		pad(level)
 		b.WriteByte('}')
 	default:
-		jsonDumpTo(b, v, true, false)
+		pyx.JsonDumpTo(b, v, true, false)
 	}
 }

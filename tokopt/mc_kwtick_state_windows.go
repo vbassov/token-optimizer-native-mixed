@@ -10,7 +10,7 @@ package main
 // process_info needs ps).
 //
 // Python exceptions are dkModExc panics, caught where Python catches them.
-// A value this port cannot judge is a ptQUnsure panic; the callers in
+// A value this port cannot judge is a pyx.PtQUnsure panic; the callers in
 // mc_kwtick_windows.go turn it into the safe branch (see there).
 
 import (
@@ -26,6 +26,9 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ---- records ----------------------------------------------------------------------
@@ -34,7 +37,7 @@ import (
 // records; a missing file is []; another OSError raises when strict, else [].
 // The file is read with errors='replace'; a huge int is the ValueError the
 // loop skips; a record with a lone surrogate escape hands off.
-func (k *mcKwt) loadRecords(path string, strict bool) []jsonObj {
+func (k *mcKwt) loadRecords(path string, strict bool) []pyx.JsonObj {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -45,21 +48,21 @@ func (k *mcKwt) loadRecords(path string, strict bool) []jsonObj {
 		}
 		return nil
 	}
-	var out []jsonObj
-	for _, line := range dkModTextLines(cmDecodeUTF8Replace(data)) {
-		s := stripSpace(line)
+	var out []pyx.JsonObj
+	for _, line := range dkModTextLines(pyx.CmDecodeUTF8Replace(data)) {
+		s := pyx.StripSpace(line)
 		if s == "" {
 			continue
 		}
 		v, jerr := colTSLoads(s)
-		if jerr == errPyJSONUnsure {
-			ptQFail("keep-warm records JSON nested deeper than this port reads")
+		if jerr == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("keep-warm records JSON nested deeper than this port reads")
 		}
 		if jerr == nil && colTSHasSurrogate(v) {
-			ptQFail("a lone surrogate escape in the keep-warm records")
+			pyx.PtQFail("a lone surrogate escape in the keep-warm records")
 		}
 		if jerr == nil && dkModValidArm(v) {
-			out = append(out, v.(jsonObj))
+			out = append(out, v.(pyx.JsonObj))
 		}
 	}
 	return out
@@ -68,13 +71,13 @@ func (k *mcKwt) loadRecords(path string, strict bool) []jsonObj {
 // mcKwtKeyed is a dict keyed by (session_id, ts): first position, last value.
 type mcKwtKeyed struct {
 	keys []string
-	vals map[string]jsonObj
+	vals map[string]pyx.JsonObj
 }
 
-func mcKwtByPause(records []jsonObj) *mcKwtKeyed {
-	m := &mcKwtKeyed{vals: map[string]jsonObj{}}
+func mcKwtByPause(records []pyx.JsonObj) *mcKwtKeyed {
+	m := &mcKwtKeyed{vals: map[string]pyx.JsonObj{}}
 	for _, r := range records {
-		key := dkKwKey(dkKwTuple{ptQGet(r, "session_id", nil), ptQGet(r, "ts", nil)})
+		key := dkKwKey(dkKwTuple{pyx.PtQGet(r, "session_id", nil), pyx.PtQGet(r, "ts", nil)})
 		if _, seen := m.vals[key]; !seen {
 			m.keys = append(m.keys, key)
 		}
@@ -86,7 +89,7 @@ func mcKwtByPause(records []jsonObj) *mcKwtKeyed {
 // mcKwtArm is one entry of latest_terminal_arms(facade).
 type mcKwtArm struct {
 	sid string
-	rec jsonObj
+	rec pyx.JsonObj
 }
 
 // latestTerminalArms is keepwarm_rearm.latest_terminal_arms(facade): the
@@ -95,8 +98,8 @@ func (k *mcKwt) latestTerminalArms() []mcKwtArm {
 	var out []mcKwtArm
 	index := map[string]int{}
 	for _, r := range k.loadRecords(k.dk.sidecarPath(), false) {
-		sid := ptQGet(r, "session_id", nil).(string) // a valid record's session_id is a str
-		if !ptQTruthy(ptQGet(r, "owner", nil)) {
+		sid := pyx.PtQGet(r, "session_id", nil).(string) // a valid record's session_id is a str
+		if !pyx.PtQTruthy(pyx.PtQGet(r, "owner", nil)) {
 			continue
 		}
 		i, seen := index[sid]
@@ -129,18 +132,18 @@ func mcKwtPath(v any) string {
 }
 
 // classify is cache_policy.classify_keepwarm_record(rec, now) on Windows.
-func (k *mcKwt) classify(rec jsonObj, now float64) string {
+func (k *mcKwt) classify(rec pyx.JsonObj, now float64) string {
 	armTS := 0.0
-	if v := ptQGet(rec, "ts", int64(0)); ptQTruthy(v) {
-		if f, st := pyFloatAny(v); st == pyFloatOK {
+	if v := pyx.PtQGet(rec, "ts", int64(0)); pyx.PtQTruthy(v) {
+		if f, st := pyx.FloatAny(v); st == pyx.FloatOK {
 			armTS = f
 		}
 	}
 	if armTS != 0 && float64(now-armTS) > mcKwtMaxAge {
 		return "resumed"
 	}
-	tp := ptQGet(rec, "transcript_path", nil)
-	if !ptQTruthy(tp) {
+	tp := pyx.PtQGet(rec, "transcript_path", nil)
+	if !pyx.PtQTruthy(tp) {
 		return "gone"
 	}
 	p := mcKwtPath(tp)
@@ -150,15 +153,15 @@ func (k *mcKwt) classify(rec jsonObj, now float64) string {
 	}
 	curMtime, curSize := dkModMtime(st), st.Size()
 	armedMtime := 0.0
-	if v := ptQGet(rec, "transcript_mtime", int64(0)); ptQTruthy(v) {
-		if f, st := pyFloatAny(v); st == pyFloatOK {
+	if v := pyx.PtQGet(rec, "transcript_mtime", int64(0)); pyx.PtQTruthy(v) {
+		if f, st := pyx.FloatAny(v); st == pyx.FloatOK {
 			armedMtime = f
 		}
 	}
-	owner := ptQGet(rec, "owner", nil)
-	modReceipt := owner == nil && ptQTruthy(ptQGet(rec, "pings_fired", nil)) &&
-		(ptQTruthy(ptQGet(rec, "manual_action_id", nil)) || ptQTruthy(ptQGet(rec, "auto_warm", nil)))
-	ended, unknown := k.sessionEnded(ptQGet(rec, "session_id", nil), armTS)
+	owner := pyx.PtQGet(rec, "owner", nil)
+	modReceipt := owner == nil && pyx.PtQTruthy(pyx.PtQGet(rec, "pings_fired", nil)) &&
+		(pyx.PtQTruthy(pyx.PtQGet(rec, "manual_action_id", nil)) || pyx.PtQTruthy(pyx.PtQGet(rec, "auto_warm", nil)))
+	ended, unknown := k.sessionEnded(pyx.PtQGet(rec, "session_id", nil), armTS)
 	if unknown {
 		return "unavailable"
 	}
@@ -166,7 +169,7 @@ func (k *mcKwt) classify(rec jsonObj, now float64) string {
 	if ended || !modReceipt {
 		return "gone"
 	}
-	if want, has := jsonObjGet(rec, "terminal_turn"); has {
+	if want, has := pyx.JsonObjGet(rec, "terminal_turn"); has {
 		turn := mcKwtTerminalTurn(p)
 		if turn == nil {
 			return "unavailable"
@@ -206,7 +209,7 @@ func (k *mcKwt) sessionEnded(sid, armedAt any) (ended, unknown bool) {
 		}
 	}
 	for _, m := range markers {
-		if isSymlink(m) {
+		if platform.IsSymlink(m) {
 			return false, true
 		}
 		data, err := os.ReadFile(m)
@@ -219,15 +222,15 @@ func (k *mcKwt) sessionEnded(sid, armedAt any) (ended, unknown bool) {
 		if !utf8.Valid(data) {
 			return false, true // UnicodeDecodeError
 		}
-		stamp, valid, sure := pyParseFloatStr(dkModUniversal(string(data)))
+		stamp, valid, sure := pyx.ParseFloatStr(dkModUniversal(string(data)))
 		if !sure {
-			ptQFail("an end marker float() this port does not judge")
+			pyx.PtQFail("an end marker float() this port does not judge")
 		}
 		if !valid || !dkModFinite64(stamp) {
 			return false, true
 		}
-		armed, st := pyFloatAny(armedAt)
-		if st != pyFloatOK {
+		armed, st := pyx.FloatAny(armedAt)
+		if st != pyx.FloatOK {
 			return false, true
 		}
 		if stamp >= armed {
@@ -239,7 +242,7 @@ func (k *mcKwt) sessionEnded(sid, armedAt any) (ended, unknown bool) {
 
 // mcKwtTerminalTurn is keepwarm_safety.terminal_turn(path): the last
 // conversation row's identity from a 1 MiB suffix, nil for None.
-func mcKwtTerminalTurn(p string) jsonObj {
+func mcKwtTerminalTurn(p string) pyx.JsonObj {
 	f, err := os.Open(p)
 	if err != nil {
 		return nil
@@ -278,17 +281,17 @@ func mcKwtTerminalTurn(p string) jsonObj {
 		if !ok {
 			return nil // ValueError
 		}
-		row, isD := v.(jsonObj)
+		row, isD := v.(pyx.JsonObj)
 		if !isD {
 			continue
 		}
-		if dkModStrIs(ptQGet(row, "subtype", nil), "compact_boundary") || ptQTruthy(ptQGet(row, "isCompactSummary", nil)) {
+		if dkModStrIs(pyx.PtQGet(row, "subtype", nil), "compact_boundary") || pyx.PtQTruthy(pyx.PtQGet(row, "isCompactSummary", nil)) {
 			return nil
 		}
-		if t := ptQGet(row, "type", nil); dkModStrIs(t, "user") || dkModStrIs(t, "assistant") {
+		if t := pyx.PtQGet(row, "type", nil); dkModStrIs(t, "user") || dkModStrIs(t, "assistant") {
 			digest := sha256.Sum256(line)
-			return jsonObj{{"end", rowEnd}, {"digest", hex.EncodeToString(digest[:])},
-				{"timestamp", dkModOr(ptQGet(row, "timestamp", nil), ptQGet(row, "ts", nil))}}
+			return pyx.JsonObj{{K: "end", V: rowEnd}, {K: "digest", V: hex.EncodeToString(digest[:])},
+				{K: "timestamp", V: dkModOr(pyx.PtQGet(row, "timestamp", nil), pyx.PtQGet(row, "ts", nil))}}
 		}
 	}
 	return nil
@@ -303,19 +306,19 @@ func mcKwtLoadsBytes(b []byte) (any, bool) {
 	case bytes.HasPrefix(b, []byte{0xFE, 0xFF}), bytes.HasPrefix(b, []byte{0xFF, 0xFE}),
 		bytes.HasPrefix(b, []byte{0, 0, 0xFE, 0xFF}),
 		len(b) >= 4 && (b[0] == 0 || b[1] == 0), len(b) == 2 && (b[0] == 0 || b[1] == 0):
-		ptQFail("JSON bytes in UTF-16 or UTF-32")
+		pyx.PtQFail("JSON bytes in UTF-16 or UTF-32")
 	}
 	if !utf8.Valid(b) {
 		for i := 0; i+1 < len(b); i++ {
 			if b[i] == 0xED && b[i+1] >= 0xA0 && b[i+1] <= 0xBF {
-				ptQFail("JSON bytes with a surrogate escape")
+				pyx.PtQFail("JSON bytes with a surrogate escape")
 			}
 		}
 		return nil, false
 	}
-	v, err := jsonLoads(string(b))
-	if err == errPyJSONUnsure {
-		ptQFail("JSON this port cannot judge")
+	v, err := pyx.JsonLoads(string(b))
+	if err == pyx.ErrPyJSONUnsure {
+		pyx.PtQFail("JSON this port cannot judge")
 	}
 	if err != nil {
 		return nil, false
@@ -338,7 +341,7 @@ func (k *mcKwt) recoverPending(now float64) {
 	}
 	for _, path := range mcKwtGlob(k.snap, "kw2-stop-") {
 		exc, _ := mcKwtRun(func() {
-			if isSymlink(path) {
+			if platform.IsSymlink(path) {
 				return
 			}
 			data, err := os.ReadFile(path)
@@ -350,7 +353,7 @@ func (k *mcKwt) recoverPending(now float64) {
 				dkModRaise("ValueError")
 			}
 			if dkModValidArm(row) {
-				k.publishStop(row.(jsonObj), path, now)
+				k.publishStop(row.(pyx.JsonObj), path, now)
 			}
 		})
 		if exc != "" && !dkKwCaught(exc) {
@@ -386,7 +389,7 @@ func mcKwtNTFSOrder(names []string) {
 }
 
 // publishStop is keepwarm_rearm._publish_stop(facade, record, path, now).
-func (k *mcKwt) publishStop(record jsonObj, path string, now float64) {
+func (k *mcKwt) publishStop(record pyx.JsonObj, path string, now float64) {
 	if float64(now-dkKwArith(dkKwGet(record, "ts"))) <= mcKwtMaxAge {
 		turn := mcKwtTerminalTurn(mcKwtPath(dkKwGet(record, "transcript_path")))
 		ended, unknown := k.sessionEnded(dkKwGet(record, "session_id"), dkKwGet(record, "ts"))
@@ -401,21 +404,21 @@ func (k *mcKwt) publishStop(record jsonObj, path string, now float64) {
 }
 
 // commitArm is keepwarm_rearm._commit_arm(facade, record).
-func (k *mcKwt) commitArm(record jsonObj) {
+func (k *mcKwt) commitArm(record pyx.JsonObj) {
 	arms := k.loadRecords(k.dk.sidecarPath(), true)
 	for i := len(arms) - 1; i >= 0; i-- {
 		existing := arms[i]
-		if !dkModEq(ptQGet(existing, "session_id", nil), dkKwGet(record, "session_id")) ||
-			!dkModEq(ptQGet(existing, "owner", nil), ptQGet(record, "owner", nil)) {
+		if !dkModEq(pyx.PtQGet(existing, "session_id", nil), dkKwGet(record, "session_id")) ||
+			!dkModEq(pyx.PtQGet(existing, "owner", nil), pyx.PtQGet(record, "owner", nil)) {
 			continue
 		}
 		if dkKwSamePause(existing, record) {
-			_, recHas := jsonObjGet(record, "terminal_turn")
-			_, exHas := jsonObjGet(existing, "terminal_turn")
+			_, recHas := pyx.JsonObjGet(record, "terminal_turn")
+			_, exHas := pyx.JsonObjGet(existing, "terminal_turn")
 			if !recHas || exHas {
 				return
 			}
-			record = dkModSet(append(jsonObj(nil), existing...), "terminal_turn", dkKwGet(record, "terminal_turn"))
+			record = dkModSet(append(pyx.JsonObj(nil), existing...), "terminal_turn", dkKwGet(record, "terminal_turn"))
 			break
 		}
 	}
@@ -425,8 +428,8 @@ func (k *mcKwt) commitArm(record jsonObj) {
 // importLegacy is keepwarm_rearm._import_legacy(facade, now).
 func (k *mcKwt) importLegacy(now float64) {
 	marker := filepath.Join(k.snap, ".kw2-imported")
-	var previous any = jsonObj{}
-	if !isSymlink(marker) {
+	var previous any = pyx.JsonObj{}
+	if !platform.IsSymlink(marker) {
 		data, err := os.ReadFile(marker)
 		switch {
 		case err != nil && errors.Is(err, fs.ErrNotExist):
@@ -452,7 +455,7 @@ func (k *mcKwt) importLegacy(now float64) {
 		}
 	}
 	mcKwtNTFSOrder(names)
-	var stamps jsonObj
+	var stamps pyx.JsonObj
 	for _, n := range names {
 		info, err := byName[n].Info()
 		if err != nil {
@@ -460,10 +463,10 @@ func (k *mcKwt) importLegacy(now float64) {
 		}
 		attr, ok := info.Sys().(*syscall.Win32FileAttributeData)
 		if !ok {
-			ptQFail("directory entry without Windows file data")
+			pyx.PtQFail("directory entry without Windows file data")
 		}
 		// DirEntry.stat() on Windows: st_ino is 0, st_ctime is the creation time.
-		stamps = append(stamps, jsonKV{n, []any{int64(0), info.Size(), attr.LastWriteTime.Nanoseconds(),
+		stamps = append(stamps, pyx.JsonKV{K: n, V: []any{int64(0), info.Size(), attr.LastWriteTime.Nanoseconds(),
 			attr.CreationTime.Nanoseconds()}})
 	}
 	if dkModEq(stamps, previous) {
@@ -473,12 +476,12 @@ func (k *mcKwt) importLegacy(now float64) {
 	for _, r := range k.loadRecords(k.dk.sidecarPath(), true) {
 		imported[dkKwKey(dkKwTuple{dkKwGet(r, "session_id"), dkKwGet(r, "ts")})] = true
 	}
-	prev, prevIsDict := previous.(jsonObj)
+	prev, prevIsDict := previous.(pyx.JsonObj)
 	for _, kv := range stamps {
-		if prevIsDict && dkModEq(kv.v, ptQGet(prev, kv.k, nil)) {
+		if prevIsDict && dkModEq(kv.V, pyx.PtQGet(prev, kv.K, nil)) {
 			continue
 		}
-		rows := mcKwtByPause(k.loadRecords(filepath.Join(k.snap, kv.k), true))
+		rows := mcKwtByPause(k.loadRecords(filepath.Join(k.snap, kv.K), true))
 		for _, key := range rows.keys {
 			row := rows.vals[key]
 			if !imported[key] && float64(now-dkModFloat(dkKwGet(row, "ts"))) <= mcKwtMaxAge {
@@ -504,12 +507,12 @@ func (k *mcKwt) compactSidecar(now float64) {
 		return
 	}
 	defer lock.Close()
-	var records []jsonObj
+	var records []pyx.JsonObj
 	if mcKwtCatch(func() { records = k.loadRecords(path, true) }, dkKwOSFamily) {
 		return
 	}
 	latest := mcKwtByPause(records)
-	var kept []jsonObj
+	var kept []pyx.JsonObj
 	for _, key := range latest.keys {
 		rec := latest.vals[key]
 		switch k.classify(rec, now) {
@@ -522,7 +525,7 @@ func (k *mcKwt) compactSidecar(now float64) {
 	}
 	var b strings.Builder
 	for _, r := range kept {
-		b.WriteString(jsonDumps(r, true, false) + "\n")
+		b.WriteString(pyx.JsonDumps(r, true, false) + "\n")
 	}
 	stAtomicWrite(path, b.String()) // OSError: (0, 0)
 }

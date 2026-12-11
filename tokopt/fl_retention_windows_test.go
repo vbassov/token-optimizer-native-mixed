@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func TestFlOrphanReclaimKeepsTheTargetOfARegisteredJunction(t *testing.T) {
-	dir := resolveLoose(t.TempDir()) // CI temp paths use 8.3 names
+	dir := platform.ResolveLoose(t.TempDir()) // CI temp paths use 8.3 names
 	claude := filepath.Join(dir, "claude")
 	base := filepath.Join(claude, "plugins", "data")
 	t.Setenv("USERPROFILE", dir)
@@ -81,7 +83,7 @@ func TestRetentionBeyondInt64SecondsDeletesNothing(t *testing.T) {
 		}
 	}
 
-	e := &ptQEnv{cacheDir: dir, now: time.Now(), lookup: func(string) (string, bool) { return "999999999999999", true }}
+	e := &platform.Env{CacheDir: dir, Now: time.Now(), Lookup: func(string) (string, bool) { return "999999999999999", true }}
 	cleanupQualityCache(e, false)
 	if _, err := os.Stat(cached); err != nil {
 		t.Errorf("the quality cache was removed: %v", err)

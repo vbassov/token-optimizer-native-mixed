@@ -22,6 +22,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // prrCodemapSchema is codemap_ledger._SCHEMA, byte for byte (sqlite_master keeps its text).
@@ -85,19 +88,19 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 	if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
 		return nil, false // a BOM: json.loads refuses it, not followed here
 	}
-	v, jerr := jsonLoads(string(raw))
-	if jerr == errPyJSONUnsure {
+	v, jerr := pyx.JsonLoads(string(raw))
+	if jerr == pyx.ErrPyJSONUnsure {
 		return nil, false
 	}
-	data, isObj := v.(jsonObj)
+	data, isObj := v.(pyx.JsonObj)
 	if jerr != nil || !isObj || len(data) == 0 {
 		return nil, true // {} (a non-object counts as {} too)
 	}
 	// paths = data.get("paths") or {}; .get on anything but a dict raises: swallowed
-	pv, _ := jsonObjGet(data, "paths")
-	var paths jsonObj
-	if pyTruthyAny(pv) {
-		po, isMap := pv.(jsonObj)
+	pv, _ := pyx.JsonObjGet(data, "paths")
+	var paths pyx.JsonObj
+	if pyx.TruthyAny(pv) {
+		po, isMap := pv.(pyx.JsonObj)
 		if !isMap {
 			return nil, true
 		}
@@ -105,21 +108,21 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 	}
 	var ids any
 	for _, kv := range paths { // dict: the last duplicate key wins
-		if kv.k == filePath {
-			ids = kv.v
+		if kv.K == filePath {
+			ids = kv.V
 		}
 	}
 	// float(data.get("until") or 0) < now
-	uv, _ := jsonObjGet(data, "until")
+	uv, _ := pyx.JsonObjGet(data, "until")
 	until := 0.0
-	if pyTruthyAny(uv) {
+	if pyx.TruthyAny(uv) {
 		switch x := uv.(type) {
 		case bool:
 			until = 1
 		case json.Number:
 			f, perr := strconv.ParseFloat(string(x), 64)
 			if perr != nil {
-				if pyNumberIsInt(x) {
+				if pyx.NumberIsInt(x) {
 					return nil, true // float(huge int): OverflowError, swallowed
 				}
 				f = math.Inf(1)
@@ -134,10 +137,10 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 			return nil, true // TypeError, swallowed
 		}
 	}
-	if until < ptNow() {
+	if until < platform.PtNow() {
 		return &prrCodemapNote{pending: pending, expired: true}, true
 	}
-	if !pyTruthyAny(ids) {
+	if !pyx.TruthyAny(ids) {
 		return nil, true
 	}
 	list, isList := ids.([]any)
@@ -147,10 +150,10 @@ func prrPlanCodemap(snap, filePath string) (*prrCodemapNote, bool) {
 	n := &prrCodemapNote{path: filePath}
 	for _, x := range list {
 		num, isNum := x.(json.Number)
-		if !isNum || !pyNumberIsInt(num) {
+		if !isNum || !pyx.NumberIsInt(num) {
 			return nil, false // int(eid) of a non-int
 		}
-		id, perr := strconv.ParseInt(pyIntRepr(num), 10, 64)
+		id, perr := strconv.ParseInt(pyx.IntRepr(num), 10, 64)
 		if perr != nil {
 			return nil, false
 		}
@@ -171,18 +174,18 @@ func prrCodemapNoteRun(n *prrCodemapNote, snap string) {
 	if err := mkdirLeafMode(snap, 0o777); err != nil {
 		return
 	}
-	db, err := sqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
+	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
 	if err != nil {
 		return
 	}
-	defer db.close()
-	if _, err := db.exec("PRAGMA busy_timeout=3000"); err != nil {
+	defer db.Close()
+	if _, err := db.Exec("PRAGMA busy_timeout=3000"); err != nil {
 		return
 	}
-	if err := db.script(prrCodemapSchema); err != nil {
+	if err := db.Script(prrCodemapSchema); err != nil {
 		return
 	}
-	rows, err := db.query("PRAGMA table_info(codemap_failures)")
+	rows, err := db.Query("PRAGMA table_info(codemap_failures)")
 	if err != nil {
 		return
 	}
@@ -194,23 +197,23 @@ func prrCodemapNoteRun(n *prrCodemapNote, snap string) {
 	}
 	for _, c := range []string{"stage", "code"} {
 		if !cols[c] {
-			if _, err := db.exec("ALTER TABLE codemap_failures ADD COLUMN " + c + " TEXT"); err != nil {
+			if _, err := db.Exec("ALTER TABLE codemap_failures ADD COLUMN " + c + " TEXT"); err != nil {
 				return
 			}
 		}
 	}
-	now := ptNow()
+	now := platform.PtNow()
 	for _, id := range n.ids {
-		if _, err := db.exec("INSERT INTO codemap_reads VALUES (?,?,?)", id, n.path, now); err != nil {
-			_ = db.rollback()
+		if _, err := db.Exec("INSERT INTO codemap_reads VALUES (?,?,?)", id, n.path, now); err != nil {
+			_ = db.Rollback()
 			return
 		}
-		if _, err := db.exec("UPDATE codemap_events SET reads_after=reads_after+1 WHERE id=?", id); err != nil {
-			_ = db.rollback()
+		if _, err := db.Exec("UPDATE codemap_events SET reads_after=reads_after+1 WHERE id=?", id); err != nil {
+			_ = db.Rollback()
 			return
 		}
 	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
+	if err := db.Commit(); err != nil {
+		_ = db.Rollback()
 	}
 }

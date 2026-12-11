@@ -15,7 +15,7 @@ package main
 // Exit 75 (dmExitHandoff) before anything is printed or written: a `watch`
 // fd above 2, argparse input this port does not parse exactly (abbreviations, unknown options, -h, missing or malformed
 // values: argparse exits 2), invalid UTF-8 on the headless stdin, and the
-// value shapes named at the ptQFail calls.
+// value shapes named at the pyx.PtQFail calls.
 
 import (
 	"io"
@@ -24,6 +24,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"golang.org/x/sys/windows"
 )
@@ -39,7 +42,7 @@ type dkKwValues struct {
 	asJSON     bool
 }
 
-var dkKwNegNumRe = lazyRe(`^-\d+$|^-\d*\.\d+$`)
+var dkKwNegNumRe = pyx.LazyRe(`^-\d+$|^-\d*\.\d+$`)
 
 // dkKwParseArgs is _parse_args(args) for the inputs argparse accepts the
 // same way: exact long option names, `--opt value` / `--opt=value`, a value
@@ -50,28 +53,28 @@ func dkKwParseArgs(args []string) dkKwValues {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		if !strings.HasPrefix(a, "--") || a == "--" {
-			ptQFail("argparse: a positional, short or -- argument")
+			pyx.PtQFail("argparse: a positional, short or -- argument")
 		}
 		name, val, hasVal := strings.Cut(a, "=")
 		switch name {
 		case "--json":
 			if hasVal {
-				ptQFail("argparse: --json with a value")
+				pyx.PtQFail("argparse: --json with a value")
 			}
 			v.asJSON = true
 			continue
 		case "--session", "--context-tokens", "--idle-seconds", "--model", "--lifetime", "--five-hour-pct", "--week-pct":
 		default:
-			ptQFail("argparse: an option this port does not match exactly")
+			pyx.PtQFail("argparse: an option this port does not match exactly")
 		}
 		if !hasVal {
 			if i+1 >= len(args) {
-				ptQFail("argparse: an option without its value")
+				pyx.PtQFail("argparse: an option without its value")
 			}
 			i++
 			val = args[i]
 			if strings.HasPrefix(val, "-") && !dkKwNegNumRe().MatchString(val) {
-				ptQFail("argparse: a value that looks like an option")
+				pyx.PtQFail("argparse: a value that looks like an option")
 			}
 		}
 		seen[name] = true
@@ -81,9 +84,9 @@ func dkKwParseArgs(args []string) dkKwValues {
 		case "--model":
 			v.model = val
 		case "--context-tokens", "--lifetime":
-			n, valid, sure := pyIntStr(val)
+			n, valid, sure := pyx.IntStr(val)
 			if !valid || !sure {
-				ptQFail("argparse: an int value this port does not convert")
+				pyx.PtQFail("argparse: an int value this port does not convert")
 			}
 			if name == "--lifetime" {
 				v.lifetime = n
@@ -91,9 +94,9 @@ func dkKwParseArgs(args []string) dkKwValues {
 				v.ctx = n
 			}
 		default:
-			f, valid, sure := pyParseFloatStr(val)
+			f, valid, sure := pyx.ParseFloatStr(val)
 			if !valid || !sure {
-				ptQFail("argparse: a float value this port does not convert")
+				pyx.PtQFail("argparse: a float value this port does not convert")
 			}
 			switch name {
 			case "--idle-seconds":
@@ -107,7 +110,7 @@ func dkKwParseArgs(args []string) dkKwValues {
 	}
 	for _, req := range []string{"--session", "--context-tokens", "--idle-seconds", "--model", "--lifetime"} {
 		if !seen[req] {
-			ptQFail("argparse: a required option is missing")
+			pyx.PtQFail("argparse: a required option is missing")
 		}
 	}
 	return v
@@ -152,7 +155,7 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 	case (len(args) == 1 || len(args) == 2 && args[1] == "--json") && args[0] == "status":
 		h := c.kwHealth()
 		if len(args) == 2 {
-			return jsonDumps(h, true, false) + "\n", 0
+			return pyx.JsonDumps(h, true, false) + "\n", 0
 		}
 		return dkKwStatusText(h), 0
 	case len(args) == 3 && args[0] == "watch":
@@ -162,11 +165,11 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 	}
 	v := dkKwParseArgs(args)
 	res := c.kwDecide(dkKwIn{sid: v.session, ctx: v.ctx, idle: v.idle, model: v.model, lifetime: v.lifetime,
-		five: v.five, week: v.week, now: ptNow()})
+		five: v.five, week: v.week, now: platform.PtNow()})
 	if v.asJSON {
-		return jsonDumps(res, true, false) + "\n", 0
+		return pyx.JsonDumps(res, true, false) + "\n", 0
 	}
-	return ptQGet(res, "action", "").(string) + ": " + ptQGet(res, "reason", "").(string) + "\n", 0
+	return pyx.PtQGet(res, "action", "").(string) + ": " + pyx.PtQGet(res, "reason", "").(string) + "\n", 0
 }
 
 // kwWatch is keepwarm_safety.watch_terminal(facade, sid, int(fdArg)) on
@@ -175,9 +178,9 @@ func (c *dkModCtx) kwMain(args []string) (string, int) {
 // returns 0. The fd is checked by os.fstat and closed in `finally`; Python
 // holds 0-2 open, and any other fd it may hold is not known here.
 func (c *dkModCtx) kwWatch(sid, fdArg string) int {
-	n, valid, sure := pyIntStr(fdArg)
-	if !sure && !ptQASCII(stripSpace(fdArg)) {
-		ptQFail("a watch fd with non-ASCII characters (int() reads Unicode digits)")
+	n, valid, sure := pyx.IntStr(fdArg)
+	if !sure && !pyx.PtQASCII(pyx.StripSpace(fdArg)) {
+		pyx.PtQFail("a watch fd with non-ASCII characters (int() reads Unicode digits)")
 	}
 	if !valid {
 		dkModRaise("ValueError")
@@ -192,10 +195,10 @@ func (c *dkModCtx) kwWatch(sid, fdArg string) int {
 		h, err := windows.GetStdHandle([]uint32{windows.STD_INPUT_HANDLE, windows.STD_OUTPUT_HANDLE,
 			windows.STD_ERROR_HANDLE}[n])
 		if err != nil || h == 0 || h == windows.InvalidHandle {
-			ptQFail("a watch fd whose standard handle is missing (the C runtime's fd state is not known)")
+			pyx.PtQFail("a watch fd whose standard handle is missing (the C runtime's fd state is not known)")
 		}
 	default:
-		ptQFail("a watch fd above 2 (whether Python holds it open is not known)")
+		pyx.PtQFail("a watch fd above 2 (whether Python holds it open is not known)")
 	}
 	if !dkKwValidArg(sid) {
 		if fdErr != "" {
@@ -206,7 +209,7 @@ func (c *dkModCtx) kwWatch(sid, fdArg string) int {
 	if fdErr != "" {
 		dkModRaise(fdErr) // os.fstat(fd)
 	}
-	var record jsonObj
+	var record pyx.JsonObj
 	for _, arm := range (&mcKwt{dk: c, snap: c.snap}).latestTerminalArms() {
 		if arm.sid == sid {
 			record = arm.rec
@@ -216,11 +219,11 @@ func (c *dkModCtx) kwWatch(sid, fdArg string) int {
 	if (disabled != "" && disabled != "headless-busy") || record == nil {
 		return 0
 	}
-	sidV, has := jsonObjGet(record, "session_id")
+	sidV, has := pyx.JsonObjGet(record, "session_id")
 	if !has {
 		dkModRaise("KeyError")
 	}
-	ts, has := jsonObjGet(record, "ts")
+	ts, has := pyx.JsonObjGet(record, "ts")
 	if !has {
 		dkModRaise("KeyError")
 	}
@@ -230,26 +233,26 @@ func (c *dkModCtx) kwWatch(sid, fdArg string) int {
 }
 
 // dkKwStatusText is the `status` text of keepwarm_auto.main.
-func dkKwStatusText(h jsonObj) string {
+func dkKwStatusText(h pyx.JsonObj) string {
 	str := func(v any) string {
 		if s, ok := v.(string); ok {
 			return s
 		}
-		return ptQStr(v)
+		return pyx.PtQStr(v)
 	}
 	var b strings.Builder
-	hs, has := jsonObjGet(h, "headless_state")
+	hs, has := pyx.JsonObjGet(h, "headless_state")
 	if !has {
 		hs = "unknown"
 	}
-	b.WriteString("Automatic keep-warm is " + str(ptQGet(h, "state", nil)) + " in session and " + str(hs) + " headless.\n")
-	if dkModStrIs(ptQGet(h, "headless_reason", nil), "headless-proof") {
+	b.WriteString("Automatic keep-warm is " + str(pyx.PtQGet(h, "state", nil)) + " in session and " + str(hs) + " headless.\n")
+	if dkModStrIs(pyx.PtQGet(h, "headless_reason", nil), "headless-proof") {
 		b.WriteString(dkKwHeadlessStop + "\n")
-		b.WriteString(mcCmdText(ptPluginRoot, "Run measure.py keepwarm-decide reset-headless-proof to clear the installation stop.\n"))
+		b.WriteString(mcCmdText(platform.PtPluginRoot, "Run measure.py keepwarm-decide reset-headless-proof to clear the installation stop.\n"))
 	}
-	b.WriteString("Last 7 days: " + str(ptQGet(h, "pings_7d", nil)) + " pings, " + str(ptQGet(h, "proof_failed_7d", nil)) +
+	b.WriteString("Last 7 days: " + str(pyx.PtQGet(h, "pings_7d", nil)) + " pings, " + str(pyx.PtQGet(h, "proof_failed_7d", nil)) +
 		" failed proofs.\n")
-	if net, ok := ptQGet(h, "net_usd_7d", nil).(float64); ok {
+	if net, ok := pyx.PtQGet(h, "net_usd_7d", nil).(float64); ok {
 		b.WriteString("Estimated net at API rates: $" + dkKwFixed2(net) + ".\n")
 	} else {
 		b.WriteString("Estimated net is unavailable.\n")
@@ -272,9 +275,9 @@ func dkKwFixed2(f float64) string {
 
 // kwSetFlag is keepwarm_auto._set_flag(facade, enabled).
 func (c *dkModCtx) kwSetFlag(on bool) {
-	_ = readConfigFlag(c.e.ptQEnv, "keepwarm_auto", false)
-	(&ssCtx{env: c.e.ptQEnv}).writeConfigFlag("keepwarm_auto", on)
-	if readConfigFlag(c.e.ptQEnv, "keepwarm_auto", nil) != on {
+	_ = readConfigFlag(c.e.Env, "keepwarm_auto", false)
+	(&ssCtx{env: c.e.Env}).writeConfigFlag("keepwarm_auto", on)
+	if readConfigFlag(c.e.Env, "keepwarm_auto", nil) != on {
 		dkModRaise("OSError") // Keep-warm preference could not be saved
 	}
 }

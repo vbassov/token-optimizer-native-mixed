@@ -29,6 +29,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -39,9 +42,9 @@ const (
 )
 
 var (
-	upsCalibratesRe = lazyPy(`calibrates_ts=(\S+)`, 0)
-	upsPreTurnsRe   = lazyPy(`pre_turns=(\d+)`, 0)
-	upsPreAvgRe     = lazyPy(`pre_avg_out=(\d+)`, 0)
+	upsCalibratesRe = pyx.LazyPy(`calibrates_ts=(\S+)`, 0)
+	upsPreTurnsRe   = pyx.LazyPy(`pre_turns=(\d+)`, 0)
+	upsPreAvgRe     = pyx.LazyPy(`pre_avg_out=(\d+)`, 0)
 )
 
 // upsSavingsRow is one trends._log_savings_event row.
@@ -55,7 +58,7 @@ type upsSavingsRow struct {
 
 // upsVerbosity is the planned steer.
 type upsVerbosity struct {
-	e         *ptQEnv
+	e         *platform.Env
 	measured  *upsSavingsRow // the calibration row, written first
 	steer     *upsSavingsRow // the nudge's own row
 	payload   string         // the hookSpecificOutput line ("" = no nudge)
@@ -66,23 +69,23 @@ type upsVerbosity struct {
 
 // upsVerbosityMinFill is _VERBOSITY_NUDGE_MIN_FILL (computed when measure is
 // imported; a clamped value prints a warning to the real stderr then).
-func upsVerbosityMinFill(e *ptQEnv) int64 {
+func upsVerbosityMinFill(e *platform.Env) int64 {
 	raw := intEnv(e, "TOKEN_OPTIMIZER_VERBOSITY_MIN_FILL", 25)
 	if raw < 1 || raw > 74 {
-		ptQFail("TOKEN_OPTIMIZER_VERBOSITY_MIN_FILL outside 1-74 (a warning at measure import)")
+		pyx.PtQFail("TOKEN_OPTIMIZER_VERBOSITY_MIN_FILL outside 1-74 (a warning at measure import)")
 	}
 	return raw
 }
 
 // upsConciseStyleActive is subscription_audits.is_concise_output_style_active.
-func upsConciseStyleActive(e *ptQEnv) bool {
+func upsConciseStyleActive(e *platform.Env) bool {
 	var raw any
 	for _, p := range settingsEnvPaths(e) {
 		loaded := loadSettingsFile(e, p)
 		if loaded == nil {
 			continue
 		}
-		if v, has := jsonObjGet(loaded, "outputStyle"); has {
+		if v, has := pyx.JsonObjGet(loaded, "outputStyle"); has {
 			raw = v
 			break
 		}
@@ -91,7 +94,7 @@ func upsConciseStyleActive(e *ptQEnv) bool {
 	if !isStr {
 		return false
 	}
-	cleaned := ssStructLower(stripSpace(s))
+	cleaned := ssStructLower(pyx.StripSpace(s))
 	if cleaned == "" {
 		return false
 	}
@@ -104,18 +107,18 @@ func upsConciseStyleActive(e *ptQEnv) bool {
 }
 
 // upsRequestKey is sessions._usage_request_key(entry, msg) ("" = None).
-func upsRequestKey(entry, msg jsonObj) string {
+func upsRequestKey(entry, msg pyx.JsonObj) string {
 	str := func(v any) string {
-		s, ok := pyStrScalar(v)
+		s, ok := pyx.StrScalar(v)
 		if !ok {
-			ptQFail("str() of a container request id")
+			pyx.PtQFail("str() of a container request id")
 		}
 		return s
 	}
-	if v := ptQGet(entry, "requestId", nil); ptQTruthy(v) {
+	if v := pyx.PtQGet(entry, "requestId", nil); pyx.PtQTruthy(v) {
 		return str(v)
 	}
-	if v := ptQGet(msg, "id", nil); ptQTruthy(v) {
+	if v := pyx.PtQGet(msg, "id", nil); pyx.PtQTruthy(v) {
 		return str(v)
 	}
 	return ""
@@ -134,29 +137,29 @@ func upsRequestOutputs(path string) (before, outs []int64, ok bool) {
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	slot := map[string]int{}
 	var seen int64
-	for _, line := range splitLines(text) {
-		line = stripSpace(line)
+	for _, line := range pyx.SplitLines(text) {
+		line = pyx.StripSpace(line)
 		if line == "" || strings.HasPrefix(line, upsBOM) {
 			continue // read as utf-8, a BOM stays: json.loads raises on it
 		}
-		v, err := jsonLoads(line)
+		v, err := pyx.JsonLoads(line)
 		if err != nil {
-			if err == errPyJSONUnsure {
-				ptQFail("transcript JSON this port cannot judge")
+			if err == pyx.ErrPyJSONUnsure {
+				pyx.PtQFail("transcript JSON this port cannot judge")
 			}
 			continue
 		}
-		entry, isObj := v.(jsonObj)
-		if !isObj || ptQGet(entry, "type", nil) != "assistant" {
+		entry, isObj := v.(pyx.JsonObj)
+		if !isObj || pyx.PtQGet(entry, "type", nil) != "assistant" {
 			continue
 		}
-		msg, isMsg := ptQGet(entry, "message", nil).(jsonObj)
+		msg, isMsg := pyx.PtQGet(entry, "message", nil).(pyx.JsonObj)
 		if !isMsg {
 			continue
 		}
 		var out int64
-		if usage, isU := ptQGet(msg, "usage", jsonObj{}).(jsonObj); isU {
-			out = ptQSafeInt(ptQGet(usage, "output_tokens", int64(0)))
+		if usage, isU := pyx.PtQGet(msg, "usage", pyx.JsonObj{}).(pyx.JsonObj); isU {
+			out = pyx.PtQSafeInt(pyx.PtQGet(usage, "output_tokens", int64(0)))
 		}
 		if out <= 0 {
 			continue
@@ -179,12 +182,12 @@ func upsRequestOutputs(path string) (before, outs []int64, ok bool) {
 
 // upsSavingsRowFor is trends._log_savings_event's planning (model=None,
 // cost_per_mtok=None) for an output-class event.
-func upsSavingsRowFor(e *ptQEnv, eventType string, tokens int64, sid, detail string) *upsSavingsRow {
+func upsSavingsRowFor(e *platform.Env, eventType string, tokens int64, sid, detail string) *upsSavingsRow {
 	model, ok := resolveSessionModelTier12(e, sid)
 	if !ok {
 		m, ok := prrTrendsModel()
 		if !ok {
-			ptQFail("session model from the trends view")
+			pyx.PtQFail("session model from the trends view")
 		}
 		model = m
 	}
@@ -207,13 +210,13 @@ func upsSavingsRowFor(e *ptQEnv, eventType string, tokens int64, sid, detail str
 	}
 	r := &upsSavingsRow{eventType: eventType, sid: sid, detail: detail, model: model, tokens: tokens,
 		cost: float64(tokens) * rate / 1e6}
-	if u := ptExtractSessionUUID(sid); u != "" {
+	if u := pyx.PtExtractSessionUUID(sid); u != "" {
 		r.uuid = u
 	} else {
 		switch sid {
 		case "", "unknown", "test-123", "perf_test", "regtest", "demo":
 		default:
-			if runeLen(sid) <= 20 && !strings.Contains(sid, "-") {
+			if pyx.RuneLen(sid) <= 20 && !strings.Contains(sid, "-") {
 				r.unjoinable = 1
 			}
 		}
@@ -224,16 +227,16 @@ func upsSavingsRowFor(e *ptQEnv, eventType string, tokens int64, sid, detail str
 // write is the INSERT (errors are swallowed, as in Python). A trends.db that
 // stays locked past a short wait queues the row for collect (trends_spool.go)
 // instead of holding the prompt up to 5 s.
-func (r *upsSavingsRow) write(e *ptQEnv) {
+func (r *upsSavingsRow) write(e *platform.Env) {
 	if r == nil {
 		return
 	}
-	path, ok := e.trendsDB()
+	path, ok := e.TrendsDB()
 	if !ok {
 		return
 	}
 	trendsWriteOrSpool(path, ptSavingsRow(r.eventType, r.tokens, r.cost, r.sid, r.uuid, r.detail, r.model,
-		r.unjoinable, ptRunOrigin()))
+		r.unjoinable, platform.PtRunOrigin()))
 }
 
 // ptSavingsRow is one savings_events row of _log_savings_event, stamped now.
@@ -242,38 +245,38 @@ func ptSavingsRow(eventType string, tokens int64, cost float64, sid string, uuid
 	return &trendsRow{Table: "savings_events",
 		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "session_uuid",
 			"detail", "model", "unjoinable", "origin"},
-		Vals: []any{ptPyNowISO(time.Now()), eventType, tokens, cost, sid, uuid, detail, model, unjoinable, origin}}
+		Vals: []any{pyx.PtPyNowISO(time.Now()), eventType, tokens, cost, sid, uuid, detail, model, unjoinable, origin}}
 }
 
 // upsCalibrate plans _calibrate_prior_verbosity_nudges(session_id, filepath).
-func upsCalibrate(e *ptQEnv, rawSID, filepath string, outputs func() ([]int64, []int64, bool)) *upsSavingsRow {
+func upsCalibrate(e *platform.Env, rawSID, filepath string, outputs func() ([]int64, []int64, bool)) *upsSavingsRow {
 	if !ptQExists(filepath) {
 		return nil
 	}
-	sid := stripSpace(rawSID)
+	sid := pyx.StripSpace(rawSID)
 	if sid == "" {
 		return nil
 	}
 	var uuid any
-	if u := ptExtractSessionUUID(sid); u != "" {
+	if u := pyx.PtExtractSessionUUID(sid); u != "" {
 		uuid = u
 	}
 	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate or create", trendsAnyErr) {
 		return nil // except Exception: return 0
 	}
-	path, ok := e.trendsDB()
+	path, ok := e.TrendsDB()
 	if !ok {
-		ptQFail("snapshot dir this port cannot resolve")
+		pyx.PtQFail("snapshot dir this port cannot resolve")
 	}
-	db, ok := sqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SqlConnectRO(path, 5*time.Second)
 	if !ok {
-		ptQFail("trends.db this port cannot open")
+		pyx.PtQFail("trends.db this port cannot open")
 	}
-	rows, err1 := db.query("SELECT timestamp, detail FROM savings_events WHERE event_type='verbosity_steer' "+
+	rows, err1 := db.Query("SELECT timestamp, detail FROM savings_events WHERE event_type='verbosity_steer' "+
 		"AND (session_id = ? OR session_uuid = ?) AND detail LIKE '%pre_turns=%' ORDER BY timestamp DESC LIMIT 5", sid, uuid)
-	done, err2 := db.query("SELECT detail FROM savings_events WHERE event_type='verbosity_steer_measured' "+
+	done, err2 := db.Query("SELECT detail FROM savings_events WHERE event_type='verbosity_steer_measured' "+
 		"AND (session_id = ? OR session_uuid = ?)", sid, uuid)
-	db.close()
+	db.Close()
 	if err1 != nil || err2 != nil {
 		return nil // sqlite3.Error: the calibration returns 0
 	}
@@ -284,13 +287,13 @@ func upsCalibrate(e *ptQEnv, rawSID, filepath string, outputs func() ([]int64, [
 		case string:
 			return x
 		}
-		ptQFail("savings_events text column of an unusual type")
+		pyx.PtQFail("savings_events text column of an unusual type")
 		return ""
 	}
 	calibrated := map[string]bool{}
 	for _, d := range done {
-		if m := reSearch(upsCalibratesRe(), textOf(d[0])); m != nil {
-			g, _ := ptQGroup(m, 1)
+		if m := pyx.ReSearch(upsCalibratesRe(), textOf(d[0])); m != nil {
+			g, _ := pyx.PtQGroup(m, 1)
 			calibrated[g] = true
 		}
 	}
@@ -299,7 +302,7 @@ func upsCalibrate(e *ptQEnv, rawSID, filepath string, outputs func() ([]int64, [
 	for _, r := range rows {
 		ts, isStr := r[0].(string)
 		if !isStr {
-			ptQFail("savings_events timestamp that is not text")
+			pyx.PtQFail("savings_events timestamp that is not text")
 		}
 		if calibrated[ts] {
 			continue
@@ -311,17 +314,17 @@ func upsCalibrate(e *ptQEnv, rawSID, filepath string, outputs func() ([]int64, [
 		return nil
 	}
 	num := func(re *regexp2.Regexp) (int64, bool) {
-		m := reSearch(re, srcDetail)
+		m := pyx.ReSearch(re, srcDetail)
 		if m == nil {
 			return 0, false
 		}
-		g, _ := ptQGroup(m, 1)
-		if !ptQASCII(g) {
-			ptQFail("int() of non-ASCII digits")
+		g, _ := pyx.PtQGroup(m, 1)
+		if !pyx.PtQASCII(g) {
+			pyx.PtQFail("int() of non-ASCII digits")
 		}
 		n, err := strconv.ParseInt(g, 10, 64)
 		if err != nil {
-			ptQFail("calibration count outside int64")
+			pyx.PtQFail("calibration count outside int64")
 		}
 		return n, true
 	}
@@ -365,7 +368,7 @@ func upsCalibrate(e *ptQEnv, rawSID, filepath string, outputs func() ([]int64, [
 
 // upsPlanVerbosity plans run_verbosity_steer for the hook payload (nil: it
 // writes and prints nothing).
-func upsPlanVerbosity(e *ptQEnv, in map[string]any) *upsVerbosity {
+func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 	v := &upsVerbosity{e: e}
 	if upsConciseStyleActive(e) {
 		return nil
@@ -376,8 +379,8 @@ func upsPlanVerbosity(e *ptQEnv, in map[string]any) *upsVerbosity {
 		sessionID = s
 	case nil:
 	default:
-		if ptQTruthy(s) {
-			ptQFail("session_id of an unusual type")
+		if pyx.PtQTruthy(s) {
+			pyx.PtQFail("session_id of an unusual type")
 		}
 	}
 	filepath, guessed := "", false
@@ -388,7 +391,7 @@ func upsPlanVerbosity(e *ptQEnv, in map[string]any) *upsVerbosity {
 		}
 	case nil:
 	default:
-		if ptQTruthy(tp) {
+		if pyx.PtQTruthy(tp) {
 			return nil // Path(non-str) raises TypeError: caught, ""
 		}
 	}
@@ -401,31 +404,31 @@ func upsPlanVerbosity(e *ptQEnv, in map[string]any) *upsVerbosity {
 		filepath = p
 	}
 	v.cachePath = cachePathFor(e, filepath)
-	var cached jsonObj
+	var cached pyx.JsonObj
 	if ptQExists(v.cachePath) {
 		cached = ptQReadQualityCache(v.cachePath)
 	}
 	if len(cached) == 0 {
 		return nil
 	}
-	fill := ptQOr(ptQGet(cached, "fill_pct", int64(0)), int64(0))
-	score := ptQOr(ptQGet(cached, "score", int64(100)), int64(100))
-	eff := ptQGet(cached, "session_efficiency", int64(100))
+	fill := ptQOr(pyx.PtQGet(cached, "fill_pct", int64(0)), int64(0))
+	score := ptQOr(pyx.PtQGet(cached, "score", int64(100)), int64(100))
+	eff := pyx.PtQGet(cached, "session_efficiency", int64(100))
 	if eff == nil {
 		eff = int64(100)
 	}
 
 	// Session identity guard.
-	rawSID := stripSpace(sessionID)
+	rawSID := pyx.StripSpace(sessionID)
 	wantSID := ""
 	if rawSID != "" {
-		wantSID = ptSanitizeSessionID(rawSID)
+		wantSID = pyx.PtSanitizeSessionID(rawSID)
 	}
 	if wantSID == "unknown" {
 		wantSID = ""
 	}
 	if wantSID != "" {
-		haveSID := ptSanitizeSessionID(strings.Replace(pathStem(v.cachePath), "quality-cache-", "", 1))
+		haveSID := pyx.PtSanitizeSessionID(strings.Replace(platform.PathStem(v.cachePath), "quality-cache-", "", 1))
 		if haveSID == "" || haveSID == "unknown" || haveSID != wantSID {
 			shown := haveSID
 			if shown == "" {
@@ -457,41 +460,41 @@ func upsPlanVerbosity(e *ptQEnv, in map[string]any) *upsVerbosity {
 
 	// From here a TypeError (a non-number in the cache) ends the call with "".
 	stop := func() *upsVerbosity { return v }
-	if ptQTruthy(ptQGet(cached, "context_window_contradicted", nil)) {
+	if pyx.PtQTruthy(pyx.PtQGet(cached, "context_window_contradicted", nil)) {
 		v.diag += "[Token Optimizer] Context window looks misdetected" + ptQFormatWindowNote(cached) +
 			": observed tokens exceed it, so the fill percentage is suppressed. " +
 			"Set TOKEN_OPTIMIZER_CONTEXT_SIZE to your real window.\n"
 		return v
 	}
-	now := ptQEpoch(e.now)
-	count, ok := ptQNumOf(ptQOr(ptQGet(cached, "nudge_count", int64(0)), int64(0)))
+	now := ptQEpoch(e.Now)
+	count, ok := pyx.PtQNumOf(ptQOr(pyx.PtQGet(cached, "nudge_count", int64(0)), int64(0)))
 	if !ok {
 		return stop()
 	}
-	last, ok := ptQNumOf(ptQOr(ptQGet(cached, "last_nudge_time", int64(0)), int64(0)))
+	last, ok := pyx.PtQNumOf(ptQOr(pyx.PtQGet(cached, "last_nudge_time", int64(0)), int64(0)))
 	if !ok {
 		return stop()
 	}
-	if pyGE(count, pyI(upsVerbosityMaxNudges)) {
+	if pyx.GE(count, pyx.I(upsVerbosityMaxNudges)) {
 		return v
 	}
-	if pyLT(pySubN(pyFl(now), last), pyI(upsVerbosityCooldownS)) {
+	if pyx.LT(pyx.SubN(pyx.Fl(now), last), pyx.I(upsVerbosityCooldownS)) {
 		return v
 	}
-	fillN, ok := ptQNumOf(fill)
+	fillN, ok := pyx.PtQNumOf(fill)
 	if !ok {
 		return stop()
 	}
-	if pyGE(fillN, pyI(90)) {
+	if pyx.GE(fillN, pyx.I(90)) {
 		v.diag += "[Token Optimizer] Context at " + ptQFormatContextFill(fill, cached) +
 			" — consider /compact or /clear. Verbosity nudge suppressed to avoid adding tokens.\n"
 		return v
 	}
-	scoreN, ok := ptQNumOf(score)
+	scoreN, ok := pyx.PtQNumOf(score)
 	if !ok {
 		return stop()
 	}
-	strong := pyGE(fillN, pyI(75))
+	strong := pyx.GE(fillN, pyx.I(75))
 	var nudge string
 	switch {
 	case strong:
@@ -499,12 +502,12 @@ func upsPlanVerbosity(e *ptQEnv, in map[string]any) *upsVerbosity {
 			"Answer in a focused and spartan way, as if the user has ADHD. Cut everything " +
 			"that is not the answer itself. Think as long as you need, and size code, " +
 			"diffs and file contents to the task."
-	case pyGE(fillN, pyI(upsVerbosityMinFill(e))):
-		effN, ok := ptQNumOf(eff)
+	case pyx.GE(fillN, pyx.I(upsVerbosityMinFill(e))):
+		effN, ok := pyx.PtQNumOf(eff)
 		if !ok {
 			return stop()
 		}
-		if pyLT(effN, pyI(upsVerbosityEfficiency)) {
+		if pyx.LT(effN, pyx.I(upsVerbosityEfficiency)) {
 			nudge = "[Token Optimizer] Context " + ptQFormatContextFill(fill, cached) + ", " +
 				"session efficiency " + ptQFmt0f(effN) + "/100. " +
 				"Answer in a focused and spartan way, as if the user has ADHD. " +
@@ -514,8 +517,8 @@ func upsPlanVerbosity(e *ptQEnv, in map[string]any) *upsVerbosity {
 	if nudge == "" {
 		return v
 	}
-	v.payload = jsonDumps(jsonObj{{"continue", true}, {"hookSpecificOutput", jsonObj{
-		{"hookEventName", "UserPromptSubmit"}, {"additionalContext", nudge}}}}, true, false)
+	v.payload = pyx.JsonDumps(pyx.JsonObj{{K: "continue", V: true}, {K: "hookSpecificOutput", V: pyx.JsonObj{
+		{K: "hookEventName", V: "UserPromptSubmit"}, {K: "additionalContext", V: nudge}}}}, true, false)
 
 	// The nudge's own row: 0 tokens, the pre-nudge output stats.
 	var avg, turns int64
@@ -538,10 +541,10 @@ func upsPlanVerbosity(e *ptQEnv, in map[string]any) *upsVerbosity {
 	v.steer = upsSavingsRowFor(e, "verbosity_steer", 0, calSID, detail)
 
 	// The cooldown fields, written back into the cache.
-	out := ptQDeepCopy(cached).(jsonObj)
-	out = jsonObjSet(out, "nudge_count", pyAddN(count, pyI(1)).value())
+	out := ptQDeepCopy(cached).(pyx.JsonObj)
+	out = jsonObjSet(out, "nudge_count", pyx.AddN(count, pyx.I(1)).Value())
 	out = jsonObjSet(out, "last_nudge_time", now)
-	v.cacheJSON = jsonDumps(out, true, false)
+	v.cacheJSON = pyx.JsonDumps(out, true, false)
 	return v
 }
 

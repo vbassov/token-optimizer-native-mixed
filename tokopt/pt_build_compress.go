@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 )
 
@@ -33,7 +35,7 @@ func ptBuildRegex() *ptBuildRegexps {
 		}
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
-			re, err := reCompile(p, fl)
+			re, err := pyx.ReCompile(p, fl)
 			if err != nil && firstErr == nil {
 				firstErr = err
 			}
@@ -46,12 +48,12 @@ func ptBuildRegex() *ptBuildRegexps {
 			s  string
 			fl int
 		}{
-			{`error\[E\d{4}\]`, 0}, {`^error:`, reI}, {`^fatal error:`, reI}, {`\bFAILED\b`, 0}, {`\bTraceback\b`, 0},
-			{`AssertionError`, 0}, {`AssertionFailedError`, 0}, {`\w+:\d+:\d+:\s*(error|fatal error)`, reI},
-			{`\w+:\d+:\s*(error|fatal error)`, reI}, {`make:\s*\*\*\*.*Error`, reI}, {`npm\s+ERR!`, 0},
-			{`undefined reference to`, reI}, {`cannot find -l`, reI}, {`ld:\s*error`, reI}, {`Exception in thread`, reI},
-			{`BUILD\s+FAILED`, reI}, {`BUILD\s+FAILURE`, reI}, {`error: could not compile`, reI}, {`error: aborting`, reI},
-			{`note: previous declaration`, reI}, {`help: `, reI}, {`panicked at`, reI}, {`thread '.*' panicked`, reI},
+			{`error\[E\d{4}\]`, 0}, {`^error:`, pyx.ReI}, {`^fatal error:`, pyx.ReI}, {`\bFAILED\b`, 0}, {`\bTraceback\b`, 0},
+			{`AssertionError`, 0}, {`AssertionFailedError`, 0}, {`\w+:\d+:\d+:\s*(error|fatal error)`, pyx.ReI},
+			{`\w+:\d+:\s*(error|fatal error)`, pyx.ReI}, {`make:\s*\*\*\*.*Error`, pyx.ReI}, {`npm\s+ERR!`, 0},
+			{`undefined reference to`, pyx.ReI}, {`cannot find -l`, pyx.ReI}, {`ld:\s*error`, pyx.ReI}, {`Exception in thread`, pyx.ReI},
+			{`BUILD\s+FAILED`, pyx.ReI}, {`BUILD\s+FAILURE`, pyx.ReI}, {`error: could not compile`, pyx.ReI}, {`error: aborting`, pyx.ReI},
+			{`note: previous declaration`, pyx.ReI}, {`help: `, pyx.ReI}, {`panicked at`, pyx.ReI}, {`thread '.*' panicked`, pyx.ReI},
 			{`^\s*--- FAIL:\s+`, 0}, {`^FAIL\t\S+`, 0}, {`^\s+\S+_test\.go:\d+:`, 0}, {`^test .+? \.\.\. FAILED\s*$`, 0},
 			{`^\s*(?:✖|not ok \d+ -)\s+`, 0}, {`^test at \S+:\d+`, 0},
 		} {
@@ -68,7 +70,7 @@ func ptBuildRegex() *ptBuildRegexps {
 			`Results:.*`, `Tests\s+run:.*`, `FAILED\s+tests`, `===\s*FAILURES\s*===`, `===\s*ERRORS\s*===`, `---\s*FAILED\s+---`,
 			`^ok\s+\S+\t`, `^FAIL\t\S+`, `^\?\s+\S+\t\[no test files\]`, `^test result:\s+`,
 			`^(?:#|ℹ)\s+(?:tests|pass|fail|skipped)\s+\d+`} {
-			r.summaryPats = append(r.summaryPats, c(p, reI))
+			r.summaryPats = append(r.summaryPats, c(p, pyx.ReI))
 		}
 		for _, p := range []string{`^\s*Compiling\s+.*\.\.\.\s*$`, `^\s*Building\s+.*\.\.\.\s*$`, `^\s*Generating\s+.*\.\.\.\s*$`,
 			`^\s*Running\s+.*\.\.\.\s*$`, `^\s*Downloading\s+.*`, `^\s*Collecting\s+.*`, `^\s*Using cached\s+.*`,
@@ -79,7 +81,7 @@ func ptBuildRegex() *ptBuildRegexps {
 			`PASSED\s*$`, `SKIPPED\s*$`, `XFAIL\s*$`, `XPASS\s*$`, `^\s+Compiling\s+\S+\s+v\S+`, "^\\s+Running\\s+`?unittests`?",
 			"^\\s+Running\\s+`?target", `^#\d+\s+`, `^#[\d.]+\s+`, `^\s*⸨\s*⸩\s*`, `^\s*=== (?:RUN|PAUSE|CONT)\s+`,
 			`^\s*--- (?:PASS|SKIP):\s+`, `^test .+? \.\.\. (?:ok|ignored)\s*$`, `^\s*(?:✔|ok \d+ -)\s+`} {
-			r.progressPats = append(r.progressPats, c(p, reI))
+			r.progressPats = append(r.progressPats, c(p, pyx.ReI))
 		}
 		r.normalize = c(`\d+:\d+(?::\d+)?`, 0)
 		r.bareNum = c(`(?<!\[E)\b\d+\b`, 0)
@@ -93,11 +95,11 @@ func ptBuildRegex() *ptBuildRegexps {
 			`Progress: resolved|Packages: [+-]|Resolving packages|Fetching packages|`+
 			`Linking dependencies|Building fresh packages|Already downloaded:|`+
 			"==> (?:Downloading|Pouring|Fetching|Installing|Cleaning up|Running `brew cleanup`)|"+
-			`reify:|idealTree:|sill |http fetch|⸨|[+]{5,}|[#]{5,}|[━─=]{5,}))`, reI)
+			`reify:|idealTree:|sill |http fetch|⸨|[+]{5,}|[#]{5,}|[━─=]{5,}))`, pyx.ReI)
 		r.pkgSummary = c(`(?:Successfully installed|Installed \d+ package|added \d+ package|`+
 			`removed \d+ package|changed \d+ package|audited \d+ package|`+
 			`up to date|found \d+ vulnerabilit|Done in \d|==> Summary|==> Caveats|`+
-			`Already up-to-date|🍺)`, reI)
+			`Already up-to-date|🍺)`, pyx.ReI)
 		if firstErr == nil {
 			ptBuildRe = r
 		}
@@ -107,7 +109,7 @@ func ptBuildRegex() *ptBuildRegexps {
 
 func ptSearchAny(pats []*regexp2.Regexp, s string) bool {
 	for _, p := range pats {
-		if reSearch(p, s) != nil {
+		if pyx.ReSearch(p, s) != nil {
 			return true
 		}
 	}
@@ -127,7 +129,7 @@ func ptGateOrNone(re *ptEmitRe, original, compressed, feature, tool, command str
 
 // ptCompressPackageInstall is command_compress_extra.compress_package_install ("" = None).
 func ptCompressPackageInstall(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitRegexps, output string) string {
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 15 {
 		return ""
 	}
@@ -136,7 +138,7 @@ func ptCompressPackageInstall(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitR
 	caveats := false
 	for i, ln := range lines {
 		idx := i + 1
-		st := stripSpace(ln)
+		st := pyx.StripSpace(ln)
 		if st == "" {
 			caveats = false
 			continue
@@ -154,11 +156,11 @@ func ptCompressPackageInstall(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitR
 				continue
 			}
 		}
-		if ptIsImportantLine(vis, gre, ln) || reSearch(br.pkgSummary, ln) != nil {
+		if ptIsImportantLine(vis, gre, ln) || pyx.ReSearch(br.pkgSummary, ln) != nil {
 			kept = append(kept, ln)
 			continue
 		}
-		if reMatch(br.pkgNoise, ln) != nil {
+		if pyx.ReMatch(br.pkgNoise, ln) != nil {
 			if dropped == 0 {
 				first = idx
 			}
@@ -173,7 +175,7 @@ func ptCompressPackageInstall(br *ptBuildRegexps, vis *ptVisRegexps, gre *ptGitR
 	}
 	result := fmt.Sprintf("[package install: %d download/progress lines collapsed (lines %d-%d)]", dropped, first, last) +
 		"\n" + strings.Join(kept, "\n")
-	if float64(runeLen(result)) < float64(runeLen(output))*0.85 {
+	if float64(pyx.RuneLen(result)) < float64(pyx.RuneLen(output))*0.85 {
 		return result
 	}
 	return ""
@@ -226,22 +228,22 @@ func ptCollapseNearIdenticalWarnings(br *ptBuildRegexps, lines []string) []strin
 	}
 	lit := func(s string) func(*regexp2.Match) string { return func(*regexp2.Match) string { return s } }
 	norm := func(ln string) string {
-		s := reSub(br.normalize, ln, lit("N:N"), 0)
-		s = reSub(br.bareNum, s, lit("N"), 0)
-		s = reSub(br.hex, s, lit("0xADDR"), 0)
-		return stripSpace(s)
+		s := pyx.ReSub(br.normalize, ln, lit("N:N"), 0)
+		s = pyx.ReSub(br.bareNum, s, lit("N"), 0)
+		s = pyx.ReSub(br.hex, s, lit("0xADDR"), 0)
+		return pyx.StripSpace(s)
 	}
 	var out []string
 	for i := 0; i < len(lines); {
 		cur := lines[i]
-		if !strings.Contains(pyLower(cur), "warning") {
+		if !strings.Contains(pyx.Lower(cur), "warning") {
 			out = append(out, cur)
 			i++
 			continue
 		}
 		nc := norm(cur)
 		run := 1
-		for i+run < len(lines) && strings.Contains(pyLower(lines[i+run]), "warning") && norm(lines[i+run]) == nc {
+		for i+run < len(lines) && strings.Contains(pyx.Lower(lines[i+run]), "warning") && norm(lines[i+run]) == nc {
 			run++
 		}
 		if run > 1 {
@@ -266,10 +268,10 @@ func ptCollapseTracebackFrames(br *ptBuildRegexps, lines []string) []string {
 		header := lines[i]
 		i++
 		var frames [][]string
-		for i < n && reMatch(br.tbFile, lines[i]) != nil {
+		for i < n && pyx.ReMatch(br.tbFile, lines[i]) != nil {
 			frame := []string{lines[i]}
 			i++
-			for i < n && (strings.HasPrefix(lines[i], " ") || strings.HasPrefix(lines[i], "\t")) && reMatch(br.tbFile, lines[i]) == nil {
+			for i < n && (strings.HasPrefix(lines[i], " ") || strings.HasPrefix(lines[i], "\t")) && pyx.ReMatch(br.tbFile, lines[i]) == nil {
 				frame = append(frame, lines[i])
 				i++
 			}
@@ -302,7 +304,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 	if output == "" {
 		return "", true
 	}
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 25 {
 		return "", true
 	}
@@ -311,9 +313,9 @@ func ptBuildCompress(command, output string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	if structured != "" && runeLen(structured) < runeLen(output) {
+	if structured != "" && pyx.RuneLen(structured) < pyx.RuneLen(output) {
 		have := map[string]bool{}
-		for _, l := range splitLines(structured) {
+		for _, l := range pyx.SplitLines(structured) {
 			have[l] = true
 		}
 		var missing []string
@@ -325,7 +327,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 		if len(missing) > 0 {
 			structured += "\n" + strings.Join(missing, "\n")
 		}
-		if runeLen(structured) < runeLen(output) {
+		if pyx.RuneLen(structured) < pyx.RuneLen(output) {
 			return structured, true
 		}
 	}
@@ -384,7 +386,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 		if len(appended) > 0 {
 			result += "\n" + strings.Join(appended, "\n")
 		}
-		if result != output && runeLen(result) < runeLen(output) {
+		if result != output && pyx.RuneLen(result) < pyx.RuneLen(output) {
 			return ptGateOrNone(eg, output, identicalHeader(result), "build_output_compress", "Bash", command, nil, false), true
 		}
 		return "", true
@@ -421,12 +423,12 @@ func ptBuildCompress(command, output string) (string, bool) {
 		visible := map[string]bool{}
 		for _, p := range parts {
 			if p != "" {
-				visible[stripSpace(p)] = true
+				visible[pyx.StripSpace(p)] = true
 			}
 		}
 		var hidden []int
 		for i, raw := range lines {
-			if st := stripSpace(raw); st != "" && !visible[st] {
+			if st := pyx.StripSpace(raw); st != "" && !visible[st] {
 				hidden = append(hidden, i+1)
 			}
 		}
@@ -440,7 +442,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 		parts = append([]string{fmt.Sprintf("[build output: %d progress lines collapsed (lines %d-%d)]", noise, nFirst, nLast)}, parts...)
 	}
 	compressed := identicalHeader(strings.Join(parts, "\n"))
-	if runeLen(compressed) >= runeLen(output) {
+	if pyx.RuneLen(compressed) >= pyx.RuneLen(output) {
 		return "", true
 	}
 	return ptGateOrNone(eg, output, compressed, "build_output_compress", "Bash", command, nil, false), true
@@ -460,7 +462,7 @@ func ptEchoBoundaryPreserved(command, raw, compressed string) (bool, bool) {
 	if boundary == "" {
 		return true, true
 	}
-	return ptIn(boundary, splitLines(raw)...) && ptIn(boundary, splitLines(compressed)...), true
+	return ptIn(boundary, pyx.SplitLines(raw)...) && ptIn(boundary, pyx.SplitLines(compressed)...), true
 }
 
 var (
@@ -476,24 +478,24 @@ var ptBuildSummaryKW = []string{"compiled successfully", "built in", "build fini
 // "build" pattern); ok=false when its regexps are unavailable.
 func ptCompressBuildPattern(output string) (string, bool) {
 	ptBuildHandlerOnce.Do(func() {
-		ptFoundNErrorsRe, _ = reCompile(`^found\s+\d+\s+(error|warning|problem)s?`, reI)
-		ptErrHeaderRe, _ = reCompile(`^(errors?\s+files?|errors?\s+warnings?)$`, reI)
+		ptFoundNErrorsRe, _ = pyx.ReCompile(`^found\s+\d+\s+(error|warning|problem)s?`, pyx.ReI)
+		ptErrHeaderRe, _ = pyx.ReCompile(`^(errors?\s+files?|errors?\s+warnings?)$`, pyx.ReI)
 	})
 	if ptFoundNErrorsRe == nil || ptErrHeaderRe == nil {
 		return "", false
 	}
-	lines := splitLines(output)
+	lines := pyx.SplitLines(output)
 	if len(lines) < 20 {
 		return output, true
 	}
 	var errs, sums []string
 	for _, raw := range lines {
-		st := stripSpace(raw)
+		st := pyx.StripSpace(raw)
 		if st == "" {
 			continue
 		}
-		low := pyLower(st)
-		if ptHasPrefixAny(low, ptBuildCleanSummary) || reMatch(ptFoundNErrorsRe, low) != nil || reMatch(ptErrHeaderRe, low) != nil {
+		low := pyx.Lower(st)
+		if ptHasPrefixAny(low, ptBuildCleanSummary) || pyx.ReMatch(ptFoundNErrorsRe, low) != nil || pyx.ReMatch(ptErrHeaderRe, low) != nil {
 			sums = append(sums, st)
 			continue
 		}
@@ -552,7 +554,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		return nil, false
 	}
 	cleaned := ptStripANSI(stdout)
-	if hookTextUnsure(cleaned) {
+	if pyx.HookTextUnsure(cleaned) {
 		return nil, false
 	}
 	j := &ptBuildJob{cleaned: cleaned, stdout: stdout}
@@ -568,7 +570,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	} else if !kept {
 		return j, true
 	}
-	if orig := ptEstimateTokens(cleaned); orig > 0 && 1.0-float64(ptEstimateTokens(compressed))/float64(orig) < 0.10 {
+	if orig := pyx.PtEstimateTokens(cleaned); orig > 0 && 1.0-float64(pyx.PtEstimateTokens(compressed))/float64(orig) < 0.10 {
 		return j, true
 	}
 	sid := sessionEnv
@@ -587,8 +589,8 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if _, ok := redactCredentials(stdout, false); !ok {
 		return nil, false
 	}
-	withPointer := ptBuildArchivePointer(compressed, runeLen(stdout), expand)
-	pointerOnly := ptBuildArchivePointer("", runeLen(stdout), expand)
+	withPointer := ptBuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
+	pointerOnly := ptBuildArchivePointer("", pyx.RuneLen(stdout), expand)
 	cand := ptEnforceBaselineSafe(vis, withPointer, stdout, true, pointerOnly, false, 2206)
 	feat := ptFeatureForCommand(command, cleaned)
 	if feat == "" {
@@ -603,7 +605,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if !ok {
 		return nil, false
 	}
-	j.logCommand = runeHead(red, 100)
+	j.logCommand = pyx.RuneHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(stdout)-ptTokensOf(j.candidate))
 	if !ptCompressionLogSure() {
 		return nil, false
@@ -624,6 +626,6 @@ func (j *ptBuildJob) run(r *ptRun, covSID string) string {
 	}
 	ptLogCompressionEvent(r.snap, ptCompressionEvent{feature: j.feature, sessionID: covSID, commandPattern: j.logCommand,
 		tier: "measured", verified: true, qualityPreserved: true,
-		originalTokens: ptEstimateTokens(j.cleaned), compressedTokens: ptEstimateTokens(j.candidate)})
+		originalTokens: pyx.PtEstimateTokens(j.cleaned), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate
 }

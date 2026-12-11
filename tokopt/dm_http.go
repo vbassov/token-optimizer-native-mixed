@@ -22,6 +22,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const (
@@ -47,8 +50,8 @@ type dmConfig struct {
 
 type dmJob struct{ id, state, progress string }
 
-func (j dmJob) obj() jsonObj {
-	return jsonObj{{"ok", true}, {"job_id", j.id}, {"state", j.state}, {"progress", j.progress}}
+func (j dmJob) obj() pyx.JsonObj {
+	return pyx.JsonObj{{K: "ok", V: true}, {K: "job_id", V: j.id}, {K: "state", V: j.state}, {K: "progress", V: j.progress}}
 }
 
 type dmServer struct {
@@ -145,16 +148,16 @@ func (s *dmServer) sendError(w http.ResponseWriter, r *http.Request, code int, m
 // ---- header checks ------------------------------------------------------------
 
 var (
-	dmLocalhostHostRe   = lazyRe(`^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$`)
-	dmLocalhostOriginRe = lazyRe(`^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/.*)?$`)
-	dmViewableHostRe    = lazyRe(`^(\[[0-9A-Fa-f:.]+\]|[0-9A-Za-z._-]+)(?::([0-9]{1,5}))?$`)
-	dmTailnetNameRe     = lazyRe(`^(?:[0-9a-z](?:[0-9a-z-]*[0-9a-z])?\.)+ts\.net$`)
+	dmLocalhostHostRe   = pyx.LazyRe(`^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?$`)
+	dmLocalhostOriginRe = pyx.LazyRe(`^https?://(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(/.*)?$`)
+	dmViewableHostRe    = pyx.LazyRe(`^(\[[0-9A-Fa-f:.]+\]|[0-9A-Za-z._-]+)(?::([0-9]{1,5}))?$`)
+	dmTailnetNameRe     = pyx.LazyRe(`^(?:[0-9a-z](?:[0-9a-z-]*[0-9a-z])?\.)+ts\.net$`)
 )
 
 // _is_localhost_host: localhost, 127.0.0.1 or [::1], with or without a port of
 // digits only. Any other name is refused (H-1, DNS rebinding).
 func dmIsLocalhostHost(host string) bool {
-	return dmLocalhostHostRe().MatchString(strings.ToLower(stripSpace(host)))
+	return dmLocalhostHostRe().MatchString(strings.ToLower(pyx.StripSpace(host)))
 }
 
 // _is_localhost_origin: http(s)://localhost|127.0.0.1|[::1], ending there or
@@ -220,7 +223,7 @@ func (s *dmServer) readToken() string {
 	if err != nil {
 		return ""
 	}
-	return stripSpace(dmDecodeText(data))
+	return pyx.StripSpace(dmDecodeText(data))
 }
 
 // dmDecodeText is open(..., "r", encoding="utf-8").read(): strict UTF-8,
@@ -241,7 +244,7 @@ func (s *dmServer) sendAllowedOrigin(h http.Header, r *http.Request) {
 
 // jsonResponse is _json_response(code, data).
 func (s *dmServer) jsonResponse(w http.ResponseWriter, r *http.Request, code int, data any) {
-	body := jsonDumps(data, true, false)
+	body := pyx.JsonDumps(data, true, false)
 	h := w.Header()
 	dmCommonHeaders(h)
 	h["Content-Type"] = []string{"application/json; charset=utf-8"}
@@ -296,7 +299,7 @@ func (s *dmServer) requireLocalhost(w http.ResponseWriter, r *http.Request) bool
 func (s *dmServer) requireLoopbackPeer(w http.ResponseWriter, r *http.Request) bool {
 	ok := !s.cfg.NetworkMode || dmIsLoopbackPeer(dmClientIP(r))
 	if !ok {
-		s.jsonResponse(w, r, 403, jsonObj{{"ok", false}, {"msg", "loopback-only"}})
+		s.jsonResponse(w, r, 403, pyx.JsonObj{{K: "ok", V: false}, {K: "msg", V: "loopback-only"}})
 	}
 	return ok
 }
@@ -322,7 +325,7 @@ func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if clean == "api/health" {
-		s.jsonResponse(w, r, 200, jsonObj{{"ok", true}, {"server", "token-optimizer-daemon"}, {"version", s.cfg.Version}})
+		s.jsonResponse(w, r, 200, pyx.JsonObj{{K: "ok", V: true}, {K: "server", V: "token-optimizer-daemon"}, {K: "version", V: s.cfg.Version}})
 		return
 	}
 	if clean == "api/token" {
@@ -338,7 +341,7 @@ func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
 			s.sendError(w, r, 403, "Forbidden")
 			return
 		}
-		s.jsonResponse(w, r, 200, jsonObj{{"token", s.readToken()}})
+		s.jsonResponse(w, r, 200, pyx.JsonObj{{K: "token", V: s.readToken()}})
 		return
 	}
 	if !s.requireLocalhost(w, r) {
@@ -368,7 +371,7 @@ func (s *dmServer) doOptions(w http.ResponseWriter, r *http.Request) {
 // otherwise the bytes with Content-type, Content-Length and Last-Modified.
 func (s *dmServer) serveDashboardFile(w http.ResponseWriter, r *http.Request) {
 	// Shared delete: a rebuild can replace the page while it is being sent.
-	f, err := openFileShared(dmJoin(dmDir(s.cfg.Dashboard), dmBase(s.cfg.Dashboard)))
+	f, err := platform.OpenFileShared(dmJoin(dmDir(s.cfg.Dashboard), dmBase(s.cfg.Dashboard)))
 	if err != nil {
 		s.sendError(w, r, 404, "File not found")
 		return

@@ -15,9 +15,12 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-var upsColdModelRe = lazyRe(`^[A-Za-z0-9_.:@/-]{1,160}$`)
+var upsColdModelRe = pyx.LazyRe(`^[A-Za-z0-9_.:@/-]{1,160}$`)
 
 // upsColdMarkerPath is _marker_path(directory, session_id).
 func upsColdMarkerPath(dir, sid string) string {
@@ -27,19 +30,19 @@ func upsColdMarkerPath(dir, sid string) string {
 
 // upsColdBlocks is _blocks(marker): the earlier holds with a numeric
 // told_at, then the marker itself when it is a hold.
-func upsColdBlocks(o jsonObj) []jsonObj {
-	var out []jsonObj
-	if prior, isList := ptQGet(o, "previous_blocks", []any{}).([]any); isList {
+func upsColdBlocks(o pyx.JsonObj) []pyx.JsonObj {
+	var out []pyx.JsonObj
+	if prior, isList := pyx.PtQGet(o, "previous_blocks", []any{}).([]any); isList {
 		for _, b := range prior {
-			if bo, isObj := b.(jsonObj); isObj {
-				if _, isNum := ptQGet(bo, "told_at", nil).(json.Number); isNum {
+			if bo, isObj := b.(pyx.JsonObj); isObj {
+				if _, isNum := pyx.PtQGet(bo, "told_at", nil).(json.Number); isNum {
 					out = append(out, bo)
 				}
 			}
 		}
 	}
-	if ptQGet(o, "kind", nil) == "block" {
-		if _, isNum := ptQGet(o, "told_at", nil).(json.Number); isNum {
+	if pyx.PtQGet(o, "kind", nil) == "block" {
+		if _, isNum := pyx.PtQGet(o, "told_at", nil).(json.Number); isNum {
 			out = append(out, o)
 		}
 	}
@@ -48,15 +51,15 @@ func upsColdBlocks(o jsonObj) []jsonObj {
 
 // upsColdHistory is _publish's history: every block still inside the
 // retention window, without its "previous_blocks" key.
-func upsColdHistory(o jsonObj, now float64) []any {
+func upsColdHistory(o pyx.JsonObj, now float64) []any {
 	var out []any
 	for _, b := range upsColdBlocks(o) {
-		if now-pyFloatOf(ptQGet(b, "told_at", nil).(json.Number)) >= upsColdRetention {
+		if now-pyx.FloatOf(pyx.PtQGet(b, "told_at", nil).(json.Number)) >= upsColdRetention {
 			continue
 		}
-		kept := jsonObj{}
+		kept := pyx.JsonObj{}
 		for _, kv := range b {
-			if kv.k != "previous_blocks" {
+			if kv.K != "previous_blocks" {
 				kept = append(kept, kv)
 			}
 		}
@@ -68,7 +71,7 @@ func upsColdHistory(o jsonObj, now float64) []any {
 // upsColdWarn is one planned warning: everything evaluate decides before it
 // publishes the marker.
 type upsColdWarn struct {
-	e                 *ptQEnv
+	e                 *platform.Env
 	dir, marker       string
 	gapKey, stateJSON string
 	told              float64
@@ -77,10 +80,10 @@ type upsColdWarn struct {
 }
 
 // upsKeepwarmTTL is cache_policy._keepwarm_ttl_kind(usage) == "1h".
-func upsKeepwarmTTL(usage jsonObj) string {
-	cc, _ := ptQGet(usage, "cache_creation", nil).(jsonObj)
+func upsKeepwarmTTL(usage pyx.JsonObj) string {
+	cc, _ := pyx.PtQGet(usage, "cache_creation", nil).(pyx.JsonObj)
 	count := func(name string) int64 {
-		v := upsPyOr(ptQGet(cc, name, int64(0)), ptQGet(usage, name, int64(0)), int64(0))
+		v := upsPyOr(pyx.PtQGet(cc, name, int64(0)), pyx.PtQGet(usage, name, int64(0)), int64(0))
 		switch x := v.(type) {
 		case bool:
 			if x {
@@ -88,22 +91,22 @@ func upsKeepwarmTTL(usage jsonObj) string {
 			}
 			return 0
 		case json.Number:
-			if pyNumberIsInt(x) {
+			if pyx.NumberIsInt(x) {
 				n, err := strconv.ParseInt(string(x), 10, 64)
 				if err != nil {
-					ptQFail("cache creation count outside int64")
+					pyx.PtQFail("cache creation count outside int64")
 				}
 				return n
 			}
-			f := pyFloatOf(x)
+			f := pyx.FloatOf(x)
 			if math.IsNaN(f) || math.IsInf(f, 0) || math.Abs(f) >= 1<<62 {
-				ptQFail("cache creation count that int() may refuse")
+				pyx.PtQFail("cache creation count that int() may refuse")
 			}
 			return int64(f)
 		case int64:
 			return x
 		}
-		ptQFail("cache creation count of an unusual type")
+		pyx.PtQFail("cache creation count of an unusual type")
 		return 0
 	}
 	h, m := count("ephemeral_1h_input_tokens"), count("ephemeral_5m_input_tokens")
@@ -136,7 +139,7 @@ func upsCommas(fixed string) string {
 }
 
 // upsColdTexts is texts(...)["warn"].
-func upsColdTexts(e *ptQEnv, context int64, model any, idle float64, ttl string) string {
+func upsColdTexts(e *platform.Env, context int64, model any, idle float64, ttl string) string {
 	minutes := int64((idle - math.Mod(idle, 60)) / 60)
 	hours, mins := minutes/60, minutes%60
 	size := upsCommas(strconv.FormatFloat(float64(context)/1000, 'f', 0, 64)) + "K tokens at write price"
@@ -154,11 +157,11 @@ func upsColdTexts(e *ptQEnv, context int64, model any, idle float64, ttl string)
 	}
 	cold := "cache went cold (idle " + strconv.FormatInt(hours, 10) + "h " + strconv.FormatInt(mins, 10) + "m)."
 	return "Token Optimizer: " + cold + " This message re-reads " + size + ". To be asked first next time: " +
-		mcCmdText(ptPluginRoot, "measure.py cold-guard set ask")
+		mcCmdText(platform.PtPluginRoot, "measure.py cold-guard set ask")
 }
 
 // upsPlanColdWarn plans the warn decision (read-only).
-func upsPlanColdWarn(e *ptQEnv, dir, marker, sid, projectDir, gapKey string, modelRaw any, usage jsonObj, context int64, idle float64, now time.Time) *upsColdWarn {
+func upsPlanColdWarn(e *platform.Env, dir, marker, sid, projectDir, gapKey string, modelRaw any, usage pyx.JsonObj, context int64, idle float64, now time.Time) *upsColdWarn {
 	var model any // _model_id(model)
 	if s, isStr := modelRaw.(string); isStr && upsColdModelRe().MatchString(s) {
 		model = s
@@ -167,9 +170,9 @@ func upsPlanColdWarn(e *ptQEnv, dir, marker, sid, projectDir, gapKey string, mod
 	w := &upsColdWarn{e: e, dir: dir, marker: marker, gapKey: gapKey, told: float64(now.UnixNano()) / 1e9}
 	w.text = upsColdTexts(e, context, model, idle, ttl)
 	sum := sha256.Sum256([]byte(projectDir))
-	w.stateJSON = `{"gap_key":` + jsonDumps(gapKey, true, false) + `,"told_at":` + pyFloatStr(w.told) +
-		`,"kind":"warn","context":` + strconv.FormatInt(context, 10) + `,"model":` + jsonDumps(model, true, false) +
-		`,"ttl":"` + ttl + `","session_id":` + jsonDumps(sid, true, false) + `,"project_id":"` + hex.EncodeToString(sum[:]) + `"}`
+	w.stateJSON = `{"gap_key":` + pyx.JsonDumps(gapKey, true, false) + `,"told_at":` + pyx.FloatStr(w.told) +
+		`,"kind":"warn","context":` + strconv.FormatInt(context, 10) + `,"model":` + pyx.JsonDumps(model, true, false) +
+		`,"ttl":"` + ttl + `","session_id":` + pyx.JsonDumps(sid, true, false) + `,"project_id":"` + hex.EncodeToString(sum[:]) + `"}`
 	// The event's texts go through credential_patterns: where redaction cannot
 	// run, the warning is still told and no event row is written.
 	if ptCompressionLogSure() {
@@ -182,23 +185,23 @@ func upsPlanColdWarn(e *ptQEnv, dir, marker, sid, projectDir, gapKey string, mod
 // racing hooks tell only once. false = pass.
 func (w *upsColdWarn) publish() bool {
 	lease := ptColdMarkersLease(w.dir)
-	if !lease.acquire() {
+	if !lease.Acquire() {
 		return false
 	}
-	defer lease.release()
-	cur := ptQReadJSON(w.marker, false)
+	defer lease.Release()
+	cur := platform.PtQReadJSON(w.marker, false)
 	state := w.stateJSON
-	switch cur.state {
-	case jsonFileMissing:
-	case jsonFileOK:
-		o, isO := cur.v.(jsonObj)
+	switch cur.State {
+	case platform.JsonFileMissing:
+	case platform.JsonFileOK:
+		o, isO := cur.V.(pyx.JsonObj)
 		if !isO {
 			return false
 		}
-		if gk, isS := ptQGet(o, "gap_key", nil).(string); isS && gk == w.gapKey {
+		if gk, isS := pyx.PtQGet(o, "gap_key", nil).(string); isS && gk == w.gapKey {
 			return false
 		}
-		if n, isNum := ptQGet(o, "told_at", nil).(json.Number); isNum && pyFloatOf(n) > w.told {
+		if n, isNum := pyx.PtQGet(o, "told_at", nil).(json.Number); isNum && pyx.FloatOf(n) > w.told {
 			return false
 		}
 		// The holds of the "ask" mode on record are kept (retention window),
@@ -210,7 +213,7 @@ func (w *upsColdWarn) publish() bool {
 	default:
 		return false
 	}
-	return writeFileAtomicSyncLoose(w.marker, []byte(state), 0o600) == nil
+	return platform.WriteFileAtomicSyncLoose(w.marker, []byte(state), 0o600) == nil
 }
 
 // run publishes the marker, logs the compression event and returns the
@@ -229,5 +232,5 @@ func (w *upsColdWarn) run(r *ptRun) string {
 	if w.event != nil {
 		runCompressionEvent(w.e, w.event)
 	}
-	return jsonDumps(jsonObj{{"systemMessage", w.text}}, true, false) + "\n"
+	return pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: w.text}}, true, false) + "\n"
 }

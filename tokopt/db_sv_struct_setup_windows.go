@@ -23,6 +23,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // ---- setup_attachment_counter ---------------------------------------------------------------
@@ -31,13 +34,13 @@ import (
 // ok=false is None.
 func dbSvStructAttEpoch(v any) (float64, bool) {
 	switch x := v.(type) {
-	case nil, bool, jsonObj, []any:
+	case nil, bool, pyx.JsonObj, []any:
 		return 0, false // str(v) is no ISO date: ValueError -> None
 	case string:
 		e, has, _ := ssStructuralToEpoch(x)
 		return e, has
 	}
-	ptQFail("db_sv_struct_att_epoch_type") // str(number) may parse as a compact ISO date
+	pyx.PtQFail("db_sv_struct_att_epoch_type") // str(number) may parse as a compact ISO date
 	return 0, false
 }
 
@@ -81,13 +84,13 @@ func (s *dbSvStructAttState) markRemoved(name string) {
 func dbSvStructAttName(v any) (string, bool) {
 	s, ok := v.(string)
 	if ok && s == "_removed" {
-		ptQFail("db_sv_struct_att_name_removed_key")
+		pyx.PtQFail("db_sv_struct_att_name_removed_key")
 	}
 	return s, ok
 }
 
 // update is _update(state, attachment, component).
-func (s *dbSvStructAttState) update(att jsonObj, component string) bool {
+func (s *dbSvStructAttState) update(att pyx.JsonObj, component string) bool {
 	if ssStructObjVal(att, "type") != component {
 		return false
 	}
@@ -100,7 +103,7 @@ func (s *dbSvStructAttState) update(att jsonObj, component string) bool {
 		return true
 	}
 	get := func(k string) any {
-		if v, has := jsonObjGet(att, k); has {
+		if v, has := pyx.JsonObjGet(att, k); has {
 			return v
 		}
 		return []any{}
@@ -155,11 +158,11 @@ func (p *dbSvStructAttPart) add(o dbSvStructAttPart, withUnpriced bool) {
 }
 
 // dbSvStructAttDict is v as a dict for `v or {}` followed by isinstance(v, dict).
-func dbSvStructAttDict(v any) (jsonObj, bool) {
-	if !ptQTruthy(v) {
-		return jsonObj{}, true
+func dbSvStructAttDict(v any) (pyx.JsonObj, bool) {
+	if !pyx.PtQTruthy(v) {
+		return pyx.JsonObj{}, true
 	}
-	o, ok := v.(jsonObj)
+	o, ok := v.(pyx.JsonObj)
 	return o, ok
 }
 
@@ -167,7 +170,7 @@ func dbSvStructAttDict(v any) (jsonObj, bool) {
 // component, estimate_tokens, card_fn, targets, seen_requests, window_start, window_end,
 // confirmed_disconnect) with both window bounds given as epochs. after streams the after rows
 // and reports false for an OSError (open or read): measure then raises it, and its part is lost.
-func dbSvStructMeasure(before []jsonObj, after func(func(jsonObj)) bool, changeTS any, component any,
+func dbSvStructMeasure(before []pyx.JsonObj, after func(func(pyx.JsonObj)) bool, changeTS any, component any,
 	cards *dbSvStructCards, targets []string, seen map[string]bool, start, end float64,
 	confirmed bool) (dbSvStructAttPart, bool) {
 	var res dbSvStructAttPart
@@ -180,7 +183,7 @@ func dbSvStructMeasure(before []jsonObj, after func(func(jsonObj)) bool, changeT
 	targetSet := map[string]bool{}
 	for _, t := range targets {
 		if t == "_removed" {
-			ptQFail("db_sv_struct_att_name_removed_key") // `k in baseline` would see the set key
+			pyx.PtQFail("db_sv_struct_att_name_removed_key") // `k in baseline` would see the set key
 		}
 		targetSet[t] = true
 	}
@@ -216,7 +219,7 @@ func dbSvStructMeasure(before []jsonObj, after func(func(jsonObj)) bool, changeT
 	}
 	state := baseline.copyNoRemoved()
 	observed, seenAssistant, seenComponent := false, false, false
-	readOK := after(func(row jsonObj) {
+	readOK := after(func(row pyx.JsonObj) {
 		ts, has := dbSvStructAttEpoch(ssStructObjVal(row, "timestamp"))
 		typ := ssStructObjVal(row, "type")
 		if typ == "system" && ssStructObjVal(row, "subtype") == "compact_boundary" {
@@ -244,8 +247,8 @@ func dbSvStructMeasure(before []jsonObj, after func(func(jsonObj)) bool, changeT
 					if list, _ := ssStructObjVal(att, "addedNames").([]any); list != nil {
 						for _, n := range list {
 							switch x := n.(type) {
-							case jsonObj, []any:
-								ptQFail("db_sv_struct_att_unhashable_name") // set.difference: TypeError
+							case pyx.JsonObj, []any:
+								pyx.PtQFail("db_sv_struct_att_unhashable_name") // set.difference: TypeError
 							case string:
 								added[x] = true
 							}
@@ -272,7 +275,7 @@ func dbSvStructMeasure(before []jsonObj, after func(func(jsonObj)) bool, changeT
 			return
 		}
 		requestID := ssStructObjVal(row, "requestId")
-		if !ptQTruthy(requestID) {
+		if !pyx.PtQTruthy(requestID) {
 			return
 		}
 		key := ssStructKey(requestID) // `in seen`: an unhashable id raises TypeError
@@ -283,12 +286,12 @@ func dbSvStructMeasure(before []jsonObj, after func(func(jsonObj)) bool, changeT
 		seen[key] = true
 		var delta int64
 		if comp == "skill_listing" {
-			delta = max(0, ptEstimateTokens(baseline.listing)-ptEstimateTokens(state.listing))
+			delta = max(0, pyx.PtEstimateTokens(baseline.listing)-pyx.PtEstimateTokens(state.listing))
 		} else {
 			for t := range targetSet {
 				if state.removed[t] {
 					if content, in := baseline.names[t]; in {
-						delta += ptEstimateTokens(content)
+						delta += pyx.PtEstimateTokens(content)
 					}
 				}
 			}
@@ -310,7 +313,7 @@ func dbSvStructMeasure(before []jsonObj, after func(func(jsonObj)) bool, changeT
 			res.unpriced++ // TypeError / ValueError
 			return
 		}
-		prompt := pyAddN(pyAddN(pyI(cr), pyI(cc)), pyI(inp)).i
+		prompt := pyx.AddN(pyx.AddN(pyx.I(cr), pyx.I(cc)), pyx.I(inp)).I
 		if min(cr, cc, oneHour, fiveMin, prompt) < 0 {
 			res.unpriced++ // ValueError("negative usage")
 			return
@@ -336,13 +339,13 @@ func dbSvStructMeasure(before []jsonObj, after func(func(jsonObj)) bool, changeT
 // as text (UTF-8, errors="replace", universal newlines). A line that holds none of the type
 // names of interest (and no escape) is skipped unparsed: its row could not matter. false is an
 // OSError (open or read; the rows before a read error were already yielded).
-func dbSvStructReadTranscript(path any, types []string, yield func(jsonObj)) bool {
+func dbSvStructReadTranscript(path any, types []string, yield func(pyx.JsonObj)) bool {
 	p, ok := path.(string)
 	if !ok {
-		ptQFail("db_sv_struct_transcript_path_not_str")
+		pyx.PtQFail("db_sv_struct_transcript_path_not_str")
 	}
 	if strings.ContainsRune(p, 0) {
-		ptQFail("db_sv_struct_transcript_path_nul") // open(): ValueError, not OSError
+		pyx.PtQFail("db_sv_struct_transcript_path_nul") // open(): ValueError, not OSError
 	}
 	f, err := os.Open(p)
 	if err != nil {
@@ -367,14 +370,14 @@ func dbSvStructReadTranscript(path any, types []string, yield func(jsonObj)) boo
 				if !relevant || strings.HasPrefix(line, string(rune(0xFEFF))) {
 					continue // json.loads rejects a leading BOM
 				}
-				v, jerr := jsonLoads(line)
-				if jerr == errPyJSONUnsure {
-					ptQFail("db_sv_struct_transcript_json_unsure")
+				v, jerr := pyx.JsonLoads(line)
+				if jerr == pyx.ErrPyJSONUnsure {
+					pyx.PtQFail("db_sv_struct_transcript_json_unsure")
 				}
 				if jerr != nil {
 					continue
 				}
-				if row, ok := v.(jsonObj); ok {
+				if row, ok := v.(pyx.JsonObj); ok {
 					yield(row)
 				}
 			}
@@ -387,9 +390,9 @@ func dbSvStructReadTranscript(path any, types []string, yield func(jsonObj)) boo
 
 // dbSvStructBeforeRows is the baseline transcript as measure reads it: its attachment and
 // system rows (the only ones the baseline loop looks at). ok=false: OSError.
-func dbSvStructBeforeRows(path any) ([]jsonObj, bool) {
-	var rows []jsonObj
-	ok := dbSvStructReadTranscript(path, []string{"attachment", "system"}, func(r jsonObj) {
+func dbSvStructBeforeRows(path any) ([]pyx.JsonObj, bool) {
+	var rows []pyx.JsonObj
+	ok := dbSvStructReadTranscript(path, []string{"attachment", "system"}, func(r pyx.JsonObj) {
 		if t := ssStructObjVal(r, "type"); t == "attachment" || t == "system" {
 			rows = append(rows, r)
 		}
@@ -398,8 +401,8 @@ func dbSvStructBeforeRows(path any) ([]jsonObj, bool) {
 }
 
 // dbSvStructAfterRows is read_transcript(path) as measure's after loop consumes it.
-func dbSvStructAfterRows(path any) func(func(jsonObj)) bool {
-	return func(yield func(jsonObj)) bool {
+func dbSvStructAfterRows(path any) func(func(pyx.JsonObj)) bool {
+	return func(yield func(pyx.JsonObj)) bool {
 		return dbSvStructReadTranscript(path, []string{"attachment", "system", "assistant"}, yield)
 	}
 }
@@ -413,26 +416,26 @@ type dbSvStructBudgetCand struct {
 	missing                             int64
 }
 
-func (b *dbSvStructBudgetCand) obj() jsonObj {
-	return jsonObj{{"id", b.id}, {"changed_at", b.changedAt}, {"old_budget", b.oldBudget}, {"new_budget", b.newBudget},
-		{"calls", b.part.calls}, {"read_tokens", b.part.readTokens}, {"write_tokens", b.part.writeTokens},
-		{"usd", b.part.usd}, {"read_usd", b.part.readUSD}, {"write_1h_usd", b.part.w1hUSD},
-		{"write_5m_usd", b.part.w5mUSD}, {"unpriced_calls", b.part.unpriced}, {"missing_transcripts", b.missing}}
+func (b *dbSvStructBudgetCand) obj() pyx.JsonObj {
+	return pyx.JsonObj{{K: "id", V: b.id}, {K: "changed_at", V: b.changedAt}, {K: "old_budget", V: b.oldBudget}, {K: "new_budget", V: b.newBudget},
+		{K: "calls", V: b.part.calls}, {K: "read_tokens", V: b.part.readTokens}, {K: "write_tokens", V: b.part.writeTokens},
+		{K: "usd", V: b.part.usd}, {K: "read_usd", V: b.part.readUSD}, {K: "write_1h_usd", V: b.part.w1hUSD},
+		{K: "write_5m_usd", V: b.part.w5mUSD}, {K: "unpriced_calls", V: b.part.unpriced}, {K: "missing_transcripts", V: b.missing}}
 }
 
 // dbSvStructJSONScalars is json.dumps(list, separators=(",", ":")) of a list of scalars.
 func dbSvStructJSONScalars(vals ...any) string {
 	parts := make([]string, len(vals))
 	for i, v := range vals {
-		parts[i] = jsonDumps(v, true, false)
+		parts[i] = pyx.JsonDumps(v, true, false)
 	}
 	return "[" + strings.Join(parts, ",") + "]"
 }
 
 // dbSvStructBudgetEvaluate is setup_budget_monitor.evaluate(conn, estimate_tokens, card_fn,
 // window_start, window_end)["candidates"] (window bounds as epochs); none when the query raises.
-func dbSvStructBudgetEvaluate(db *sqlDB, cards *dbSvStructCards, start, end float64) []*dbSvStructBudgetCand {
-	rows, err := db.query("SELECT session_id,project,transcript_path,budget,observed_at FROM setup_budget_observations")
+func dbSvStructBudgetEvaluate(db *platform.SqlDB, cards *dbSvStructCards, start, end float64) []*dbSvStructBudgetCand {
+	rows, err := db.Query("SELECT session_id,project,transcript_path,budget,observed_at FROM setup_budget_observations")
 	if err != nil {
 		return nil
 	}
@@ -447,7 +450,7 @@ func dbSvStructBudgetEvaluate(db *sqlDB, cards *dbSvStructCards, start, end floa
 	for _, r := range rows {
 		for _, v := range r {
 			if _, blob := v.([]byte); blob {
-				ptQFail("db_sv_struct_blob_value")
+				pyx.PtQFail("db_sv_struct_blob_value")
 			}
 		}
 		ts, ok := dbSvStructBudgetEpoch(r[4])
@@ -457,7 +460,7 @@ func dbSvStructBudgetEvaluate(db *sqlDB, cards *dbSvStructCards, start, end floa
 		switch r[3].(type) {
 		case nil, int64:
 		default:
-			ptQFail("db_sv_struct_budget_type")
+			pyx.PtQFail("db_sv_struct_budget_type")
 		}
 		pk := ssStructKey(r[1])
 		p := byKey[pk]
@@ -487,7 +490,7 @@ func dbSvStructBudgetEvaluate(db *sqlDB, cards *dbSvStructCards, start, end floa
 		sort.Float64s(ordered)
 		var previous *obs
 		var active *dbSvStructBudgetCand
-		var baseline []jsonObj
+		var baseline []pyx.JsonObj
 		haveBaseline := false
 		var segmentEnd *float64
 		for index, ts := range ordered {
@@ -548,24 +551,24 @@ func dbSvStructBudgetEvaluate(db *sqlDB, cards *dbSvStructCards, start, end floa
 
 // dbSvStructConnectorActions is the action loop of setup_connector_ledger.measured_values over
 // the owner-confirmed rows (window bounds as epochs): the total dict.
-func dbSvStructConnectorActions(db *sqlDB, rows [][]any, cards *dbSvStructCards, start, end float64) jsonObj {
+func dbSvStructConnectorActions(db *platform.SqlDB, rows [][]any, cards *dbSvStructCards, start, end float64) pyx.JsonObj {
 	var total dbSvStructAttPart
 	var tokensSaved, missing int64
 	actions := []any{}
 	for _, r := range rows {
 		for _, v := range r {
 			if _, blob := v.([]byte); blob {
-				ptQFail("db_sv_struct_blob_value")
+				pyx.PtQFail("db_sv_struct_blob_value")
 			}
 		}
 		actionID, project, component, changedAt, beforePath, rawTargets := r[0], r[1], r[2], r[3], r[4], r[5]
 		raw, ok := rawTargets.(string)
 		if !ok {
-			ptQFail("db_sv_struct_connector_targets_not_text") // json.loads(None / number): TypeError
+			pyx.PtQFail("db_sv_struct_connector_targets_not_text") // json.loads(None / number): TypeError
 		}
-		parsed, jerr := jsonLoads(raw)
-		if jerr == errPyJSONUnsure {
-			ptQFail("db_sv_struct_connector_targets_json")
+		parsed, jerr := pyx.JsonLoads(raw)
+		if jerr == pyx.ErrPyJSONUnsure {
+			pyx.PtQFail("db_sv_struct_connector_targets_json")
 		}
 		if jerr != nil {
 			missing++ // ValueError
@@ -578,11 +581,11 @@ func dbSvStructConnectorActions(db *sqlDB, rows [][]any, cards *dbSvStructCards,
 		}
 		changeEpoch, has := dbSvStructAttEpoch(changedAt)
 		if !has {
-			ptQFail("db_sv_struct_connector_changed_at") // fromtimestamp(None): TypeError
+			pyx.PtQFail("db_sv_struct_connector_changed_at") // fromtimestamp(None): TypeError
 		}
 		first := dbSvStructUTCDay(changeEpoch, -1)
 		last := dbSvStructUTCDay(end, 1)
-		sessions, err := db.query("SELECT DISTINCT session_uuid,jsonl_path FROM session_log WHERE project=? "+
+		sessions, err := db.Query("SELECT DISTINCT session_uuid,jsonl_path FROM session_log WHERE project=? "+
 			"AND COALESCE(last_activity_day,date)>=? AND COALESCE(first_activity_day,date)<=?", project, first, last)
 		if err != nil {
 			missing++ // sqlite3.Error
@@ -592,12 +595,12 @@ func dbSvStructConnectorActions(db *sqlDB, rows [][]any, cards *dbSvStructCards,
 		if len(sessions) > 0 {
 			list, isList := parsed.([]any)
 			if !isList {
-				ptQFail("db_sv_struct_connector_targets_not_list") // set(str / dict) is not reproduced
+				pyx.PtQFail("db_sv_struct_connector_targets_not_list") // set(str / dict) is not reproduced
 			}
 			for _, t := range list {
 				s, isStr := t.(string)
 				if !isStr {
-					ptQFail("db_sv_struct_connector_target_not_str")
+					pyx.PtQFail("db_sv_struct_connector_target_not_str")
 				}
 				targets = append(targets, s)
 			}
@@ -607,10 +610,10 @@ func dbSvStructConnectorActions(db *sqlDB, rows [][]any, cards *dbSvStructCards,
 		for _, s := range sessions {
 			for _, v := range s {
 				if _, blob := v.([]byte); blob {
-					ptQFail("db_sv_struct_blob_value")
+					pyx.PtQFail("db_sv_struct_blob_value")
 				}
 			}
-			if !ptQTruthy(s[0]) || !ptQTruthy(s[1]) {
+			if !pyx.PtQTruthy(s[0]) || !pyx.PtQTruthy(s[1]) {
 				continue
 			}
 			part, ok := dbSvStructMeasure(baseline, dbSvStructAfterRows(s[1]), changedAt, component, cards, targets,
@@ -627,13 +630,13 @@ func dbSvStructConnectorActions(db *sqlDB, rows [][]any, cards *dbSvStructCards,
 		total.readUSD += sub.readUSD
 		total.w1hUSD += sub.w1hUSD
 		total.w5mUSD += sub.w5mUSD
-		actions = append(actions, jsonObj{{"id", actionID}, {"component", component}, {"changed_at", changedAt},
-			{"calls", sub.calls}, {"read_tokens", sub.readTokens}, {"write_tokens", sub.writeTokens},
-			{"usd", sub.usd}, {"read_usd", sub.readUSD}, {"write_1h_usd", sub.w1hUSD}, {"write_5m_usd", sub.w5mUSD}})
+		actions = append(actions, pyx.JsonObj{{K: "id", V: actionID}, {K: "component", V: component}, {K: "changed_at", V: changedAt},
+			{K: "calls", V: sub.calls}, {K: "read_tokens", V: sub.readTokens}, {K: "write_tokens", V: sub.writeTokens},
+			{K: "usd", V: sub.usd}, {K: "read_usd", V: sub.readUSD}, {K: "write_1h_usd", V: sub.w1hUSD}, {K: "write_5m_usd", V: sub.w5mUSD}})
 	}
-	return jsonObj{{"calls", total.calls}, {"tokens_saved", tokensSaved}, {"usd", total.usd}, {"read_usd", total.readUSD},
-		{"write_1h_usd", total.w1hUSD}, {"write_5m_usd", total.w5mUSD}, {"overlap_suppressed", false},
-		{"missing_transcripts", missing}, {"actions", actions}}
+	return pyx.JsonObj{{K: "calls", V: total.calls}, {K: "tokens_saved", V: tokensSaved}, {K: "usd", V: total.usd}, {K: "read_usd", V: total.readUSD},
+		{K: "write_1h_usd", V: total.w1hUSD}, {K: "write_5m_usd", V: total.w5mUSD}, {K: "overlap_suppressed", V: false},
+		{K: "missing_transcripts", V: missing}, {K: "actions", V: actions}}
 }
 
 // dbSvStructUTCDay is (datetime.fromtimestamp(epoch, timezone.utc) + timedelta(days=days))
@@ -665,14 +668,14 @@ func dbSvStructStepped(c *dbCtx) map[float64]*dbSvStructStep {
 	summary, carried := dbTrendsSetupStepsCarried(c)
 	steps, _ := ssStructObjVal(summary, "steps").([]any)
 	for i, s := range steps {
-		st, ok := s.(jsonObj)
-		if !ok || ssStructObjVal(st, "status") != "measured" || !ptQTruthy(ssStructObjVal(st, "estimated_tokens")) {
+		st, ok := s.(pyx.JsonObj)
+		if !ok || ssStructObjVal(st, "status") != "measured" || !pyx.PtQTruthy(ssStructObjVal(st, "estimated_tokens")) {
 			continue
 		}
 		drop, _ := ssStructObjVal(st, "drop_tokens").(int64)
 		size, _ := ssStructObjVal(st, "estimated_tokens").(int64)
 		epoch, _ := ssStructObjVal(st, "trim_epoch").(float64)
-		share := pyMinN(pyFl(1.0), pyDivN(pyI(drop), pyI(size))).float()
+		share := pyx.MinN(pyx.Fl(1.0), pyx.DivN(pyx.I(drop), pyx.I(size))).Float()
 		var cs []dbTrendsCarry
 		if i < len(carried) {
 			cs = carried[i]
@@ -683,15 +686,15 @@ func dbSvStructStepped(c *dbCtx) map[float64]*dbSvStructStep {
 }
 
 // dbSvStructStepValue is structural_report._step_value(t, r, p, start, end).
-func dbSvStructStepValue(c *dbCtx, t jsonObj, st *dbSvStructStep, r, p jsonObj, start, end string) (jsonObj, jsonObj) {
-	perCall := pyDivN(pyMulN(pyI(st.drop), pyI(ssStructInt(ssStructItem(t, "tokens")))), pyI(st.size)).f
+func dbSvStructStepValue(c *dbCtx, t pyx.JsonObj, st *dbSvStructStep, r, p pyx.JsonObj, start, end string) (pyx.JsonObj, pyx.JsonObj) {
+	perCall := pyx.DivN(pyx.MulN(pyx.I(st.drop), pyx.I(ssStructInt(ssStructItem(t, "tokens")))), pyx.I(st.size)).F
 	lo := dbSvStructMidnight(c, start)
 	endDay, err := time.ParseInLocation("2006-01-02", end, c.Loc)
 	if err != nil {
-		ptQFail("db_sv_struct_day_format")
+		pyx.PtQFail("db_sv_struct_day_format")
 	}
 	hi := float64(time.Date(endDay.Year(), endDay.Month(), endDay.Day()+1, 0, 0, 0, 0, c.Loc).Unix())
-	var priced []pyNum
+	var priced []pyx.Num
 	var requests int64
 	for _, cr := range st.carried {
 		if !(lo <= cr.ts && cr.ts < hi) {
@@ -699,38 +702,38 @@ func dbSvStructStepValue(c *dbCtx, t jsonObj, st *dbSvStructStep, r, p jsonObj, 
 		}
 		requests += cr.n
 		if cr.priced {
-			priced = append(priced, pyFl(float64(float64(perCall*float64(cr.n))*cr.rate)))
+			priced = append(priced, pyx.Fl(float64(float64(perCall*float64(cr.n))*cr.rate)))
 		}
 	}
-	usd := pySumN(priced...).value()
-	toks := pyTruncInt(float64(perCall * float64(requests)))
-	r2 := make(jsonObj, 0, len(r))
+	usd := pyx.SumN(priced...).Value()
+	toks := pyx.TruncInt(float64(perCall * float64(requests)))
+	r2 := make(pyx.JsonObj, 0, len(r))
 	for _, kv := range r {
-		switch kv.v.(type) {
+		switch kv.V.(type) {
 		case int64, bool:
-			r2 = append(r2, jsonKV{kv.k, int64(0)})
+			r2 = append(r2, pyx.JsonKV{K: kv.K, V: int64(0)})
 		default:
-			r2 = append(r2, jsonKV{kv.k, 0.0})
+			r2 = append(r2, pyx.JsonKV{K: kv.K, V: 0.0})
 		}
 	}
 	r2 = jsonObjSet(r2, "requests", requests)
 	r2 = jsonObjSet(r2, "read_tokens", toks)
 	r2 = jsonObjSet(r2, "usd", usd)
 	r2 = jsonObjSet(r2, "read_usd", usd)
-	p2 := make(jsonObj, 0, len(p))
+	p2 := make(pyx.JsonObj, 0, len(p))
 	for _, kv := range p {
-		v := kv.v
-		if kv.k != "requests" {
+		v := kv.V
+		if kv.K != "requests" {
 			switch x := v.(type) {
 			case float64:
 				v = float64(x * st.share)
 			case int64:
-				v = pyTruncInt(float64(float64(x) * st.share))
+				v = pyx.TruncInt(float64(float64(x) * st.share))
 			default:
-				ptQFail("db_sv_struct_step_value_type")
+				pyx.PtQFail("db_sv_struct_step_value_type")
 			}
 		}
-		p2 = append(p2, jsonKV{kv.k, v})
+		p2 = append(p2, pyx.JsonKV{K: kv.K, V: v})
 	}
 	return r2, p2
 }

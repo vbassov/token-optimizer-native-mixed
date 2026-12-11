@@ -22,9 +22,12 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-var pcClearSafeID = lazyRe(`[^a-zA-Z0-9_-]`)
+var pcClearSafeID = pyx.LazyRe(`[^a-zA-Z0-9_-]`)
 
 // pcClearJob is a decided clear.
 type pcClearJob struct {
@@ -47,36 +50,36 @@ func pcClearNativeTo(in map[string]any, _, _ io.Writer) bool {
 // pcSessionOf is str(hook_input.get("agent_id") or hook_input.get("session_id") or "").strip().
 func pcSessionOf(in map[string]any) (string, bool) {
 	key := "session_id"
-	if pyTruthy(in["agent_id"]) {
+	if pyx.PyTruthy(in["agent_id"]) {
 		key = "agent_id"
 	}
-	s, exact := pyStrOrEmpty(in, key)
+	s, exact := pyx.StrOrEmpty(in, key)
 	if !exact {
 		return "", false
 	}
-	return stripSpace(s), true
+	return pyx.StripSpace(s), true
 }
 
 func pcPlanClear(in map[string]any) (*pcClearJob, bool) {
 	sid, ok := pcSessionOf(in)
 	if !ok {
-		ptHandOff("session_type")
+		platform.PtHandOff("session_type")
 		return nil, false
 	}
 	if sid == "" {
 		sid = "all"
 	}
 	if !ptSessionIDOK(sid) {
-		ptHandOff("session_id") // SessionStore would sanitize it into another name
+		platform.PtHandOff("session_id") // SessionStore would sanitize it into another name
 		return nil, false
 	}
-	if !ptLocalHost() {
-		ptHandOff("not_local")
+	if !platform.PtLocalHost() {
+		platform.PtHandOff("not_local")
 		return nil, false
 	}
-	snap, ok := ptSnapshotDir()
+	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		ptHandOff("snap_dir")
+		platform.PtHandOff("snap_dir")
 		return nil, false
 	}
 	return &pcClearJob{snap: snap, sid: sid}, true
@@ -87,7 +90,7 @@ func pcPlanClear(in map[string]any) (*pcClearJob, bool) {
 func (j *pcClearJob) run() {
 	cacheDir := filepath.Join(j.snap, "read-cache")
 	if j.sid == "all" {
-		if isDirFollow(cacheDir) {
+		if platform.IsDirFollow(cacheDir) {
 			pcClearAll(cacheDir)
 			ptCleanupOldStores(j.snap, "", time.Now().Add(pcStorePruneBudget))
 		}
@@ -138,17 +141,17 @@ func (j *pcClearJob) clearFileReads() bool {
 	if err != nil {
 		return false
 	}
-	if _, err := db.exec("DELETE FROM file_reads"); err != nil {
-		_ = db.rollback()
+	if _, err := db.Exec("DELETE FROM file_reads"); err != nil {
+		_ = db.Rollback()
 		return false
 	}
-	if _, err := db.exec("INSERT INTO session_meta (key, value) VALUES ('reset_epoch', '1') " +
+	if _, err := db.Exec("INSERT INTO session_meta (key, value) VALUES ('reset_epoch', '1') " +
 		"ON CONFLICT(key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + 1 AS TEXT)"); err != nil {
-		_ = db.rollback()
+		_ = db.Rollback()
 		return false
 	}
-	if err := db.commit(); err != nil {
-		_ = db.rollback()
+	if err := db.Commit(); err != nil {
+		_ = db.Rollback()
 		return false
 	}
 	return true

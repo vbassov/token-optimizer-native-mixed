@@ -24,7 +24,7 @@ package main
 // Where the task's action points is decided in ONE place,
 // ssDmn2GoServeAction. Every process start, sleep and socket goes through a
 // package var below so unit tests never touch the OS. Anything that has to
-// hand off (ptQFail) is decided before the flow's first write.
+// hand off (pyx.PtQFail) is decided before the flow's first write.
 
 import (
 	"bytes"
@@ -45,6 +45,9 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"golang.org/x/sys/windows"
 )
@@ -70,14 +73,14 @@ type ssDmn2Proc struct {
 
 // Seams: tests replace them.
 var (
-	ssDmn2Schtasks       = ssDmn2RunSchtasks      // subprocess.run(["schtasks", ...], capture_output=True, timeout=...)
-	ssDmn2Netstat        = ssDmn2RunNetstat       // `netstat -ano` stdout; ok=false: raised or rc != 0
-	ssDmn2Health         = ssDmn2GetHealth        // one urlopen(/api/health, timeout=1).read(2048)
-	ssDmn2VerifyPortFull = ssDmn2VerifyDaemonPort // _verify_daemon_port() with its defaults
-	ssDmn2Sleep          = time.Sleep             // time.sleep
-	ssDmn2PidAlive       = ssDmn2WinPidRunning    // _win_pid_is_running
-	ssDmn2NewToken       = ssDmn2TokenURLSafe     // secrets.token_urlsafe(32)
-	ssDmn2PluginData     = ptPluginDataDir        // _RESOLVED_PLUGIN_DATA
+	ssDmn2Schtasks       = ssDmn2RunSchtasks        // subprocess.run(["schtasks", ...], capture_output=True, timeout=...)
+	ssDmn2Netstat        = ssDmn2RunNetstat         // `netstat -ano` stdout; ok=false: raised or rc != 0
+	ssDmn2Health         = ssDmn2GetHealth          // one urlopen(/api/health, timeout=1).read(2048)
+	ssDmn2VerifyPortFull = ssDmn2VerifyDaemonPort   // _verify_daemon_port() with its defaults
+	ssDmn2Sleep          = time.Sleep               // time.sleep
+	ssDmn2PidAlive       = ssDmn2WinPidRunning      // _win_pid_is_running
+	ssDmn2NewToken       = ssDmn2TokenURLSafe       // secrets.token_urlsafe(32)
+	ssDmn2PluginData     = platform.PtPluginDataDir // _RESOLVED_PLUGIN_DATA
 	ssDmn2Getpid         = func() int { return os.Getpid() }
 )
 
@@ -91,7 +94,7 @@ func ssDmn2GoServeAction(c *ssCtx) (command, arguments string) {
 		"--snapshot-dir", `"` + c.snap + `"`,
 		"--port", strconv.Itoa(ssDmn2Port),
 		"--plugin-root", `"` + c.plan.root + `"`}
-	return pluginExe(c.plan.root), strings.Join(args, " ")
+	return platform.PluginExe(c.plan.root), strings.Join(args, " ")
 }
 
 func ssDmn2DashboardExists(c *ssCtx) bool {
@@ -180,8 +183,8 @@ func ssDmn2GetHealth() (string, bool) {
 // max(TOKEN_OPTIMIZER_DASHBOARD_TIMEOUT // 2, 4) attempts, no timeout, no sleep.
 func ssDmn2VerifyDaemonPort(c *ssCtx) bool {
 	total := int64(30)
-	if raw, ok := c.env.env("TOKEN_OPTIMIZER_DASHBOARD_TIMEOUT"); ok {
-		if v, valid, sure := pyIntStr(raw); valid && sure {
+	if raw, ok := c.env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMEOUT"); ok {
+		if v, valid, sure := pyx.IntStr(raw); valid && sure {
 			total = max(0, v)
 		}
 	}
@@ -212,7 +215,7 @@ func ssDmn2VerifyDaemonPort(c *ssCtx) bool {
 		if err != nil {
 			continue
 		}
-		return stripSpace(strings.ToValidUTF8(string(body), "�")) == ssDmn2Magic
+		return pyx.StripSpace(strings.ToValidUTF8(string(body), "�")) == ssDmn2Magic
 	}
 	return false
 }
@@ -271,9 +274,9 @@ func ssDmn2ReadStateFile(p string) string {
 		return ""
 	}
 	if !utf8.Valid(data) {
-		ptQFail("daemon state file that is not UTF-8") // UnicodeDecodeError escapes the helper
+		pyx.PtQFail("daemon state file that is not UTF-8") // UnicodeDecodeError escapes the helper
 	}
-	return stripSpace(ssDmnUniversalNewlines(string(data)))
+	return pyx.StripSpace(ssDmnUniversalNewlines(string(data)))
 }
 
 // ssDmn2EnsureToken is _get_or_create_daemon_token().
@@ -305,11 +308,11 @@ func ssDmn2EnsureToken(c *ssCtx) string {
 
 // ssDmn2EffectiveHost is _persist_dashboard_host(persist=False).
 func ssDmn2EffectiveHost(c *ssCtx) string {
-	raw, ok := c.env.env("TOKEN_OPTIMIZER_DASHBOARD_HOST")
+	raw, ok := c.env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOST")
 	if !ok {
 		raw = envOr(c.env, "TOKEN_OPTIMIZER_HOST")
 	}
-	if raw = stripSpace(raw); raw != "" {
+	if raw = pyx.StripSpace(raw); raw != "" {
 		switch raw {
 		case "127.0.0.1", "localhost", "0.0.0.0": // _DAEMON_HOST_ALLOWLIST
 			return raw
@@ -355,14 +358,14 @@ func ssDmn2Lock(c *ssCtx) (release func(), acquired bool, err error) {
 	if err := os.MkdirAll(c.snap, 0o777); err != nil {
 		return nil, false, err
 	}
-	osl, busy := ptOSLockTake(lockDir+".lock", 0)
+	osl, busy := platform.PtOSLockTake(lockDir+".lock", 0)
 	if busy {
 		return nil, false, nil
 	}
 	held := false
 	defer func() {
 		if !held {
-			osl.release()
+			osl.Release()
 		}
 	}()
 	// legacy lock directory: drop after 6.1 (6.0.x binaries know only it).
@@ -387,7 +390,7 @@ func ssDmn2Lock(c *ssCtx) (release func(), acquired bool, err error) {
 			_ = ssDmn2Unlink(pidFile)
 		}
 		_ = ssDmn2Rmdir(lockDir)
-		osl.release()
+		osl.Release()
 	}, true, nil
 }
 
@@ -400,7 +403,7 @@ func ssDmn2ReclaimStale(lockDir, pidFile string) bool {
 	}
 	owner := int64(0)
 	if data, err := os.ReadFile(pidFile); err == nil && utf8.Valid(data) {
-		if v, valid, sure := pyIntStr(string(data)); valid && sure {
+		if v, valid, sure := pyx.IntStr(string(data)); valid && sure {
 			owner = v
 		}
 	}
@@ -438,13 +441,13 @@ func ssDmn2CachedTaskXML() (string, bool) {
 
 var (
 	ssDmn2TagRes = map[string]func() *regexp.Regexp{
-		"Command":          lazyRe(`(?is)<Command>(.*?)</Command>`),
-		"Arguments":        lazyRe(`(?is)<Arguments>(.*?)</Arguments>`),
-		"WorkingDirectory": lazyRe(`(?is)<WorkingDirectory>(.*?)</WorkingDirectory>`),
+		"Command":          pyx.LazyRe(`(?is)<Command>(.*?)</Command>`),
+		"Arguments":        pyx.LazyRe(`(?is)<Arguments>(.*?)</Arguments>`),
+		"WorkingDirectory": pyx.LazyRe(`(?is)<WorkingDirectory>(.*?)</WorkingDirectory>`),
 	}
-	ssDmn2SepRe    = lazyRe(`[\\/]`)
-	ssDmn2ArgTokRe = lazyRe(`"[^"]*"|[^\t\n\x0b\f\r \x1c-\x1f]+`)
-	ssDmn2AbsRe    = lazyRe(`^([A-Za-z]:[\\/]|[\\/])`)
+	ssDmn2SepRe    = pyx.LazyRe(`[\\/]`)
+	ssDmn2ArgTokRe = pyx.LazyRe(`"[^"]*"|[^\t\n\x0b\f\r \x1c-\x1f]+`)
+	ssDmn2AbsRe    = pyx.LazyRe(`^([A-Za-z]:[\\/]|[\\/])`)
 )
 
 // ssDmn2TaskJobPaths is _windows_task_job_paths() (cached).
@@ -459,7 +462,7 @@ func ssDmn2TaskJobPaths() []string {
 		if m == nil {
 			continue
 		}
-		value := stripSpace(m[1])
+		value := pyx.StripSpace(m[1])
 		switch tag {
 		case "Command":
 			segs := ssDmn2SepRe().Split(strings.Trim(value, `"`), -1)
@@ -496,7 +499,7 @@ func ssDmn2RelTo(child, parent string) bool {
 
 // ssDmn2IsUnder is runtime._is_under(child, parent).
 func ssDmn2IsUnder(child, parent string) bool {
-	if ssDmn2RelTo(resolveLoose(child), resolveLoose(parent)) {
+	if ssDmn2RelTo(platform.ResolveLoose(child), platform.ResolveLoose(parent)) {
 		return true
 	}
 	a, err1 := filepath.Abs(child)
@@ -509,7 +512,7 @@ func ssDmn2JobPointsElsewhere(c *ssCtx) string {
 	roots := []string{c.home, c.home, c.snap} // CLAUDE_DIR, RUNTIME_DIR, SNAPSHOT_DIR
 	pd, ok := ssDmn2PluginData()
 	if !ok {
-		ptQFail("plugin data dir for the scheduler job check")
+		pyx.PtQFail("plugin data dir for the scheduler job check")
 	}
 	if pd != "" {
 		roots = append(roots, pd)
@@ -548,7 +551,7 @@ func ssDmn2SchedulerRefused(c *ssCtx) bool {
 	if ssDmnSandboxed(c) {
 		return true
 	}
-	if stripSpace(envOr(c.env, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
+	if pyx.StripSpace(envOr(c.env, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
 	return ssDmn2JobPointsElsewhere(c) != ""
@@ -558,15 +561,15 @@ func ssDmn2SchedulerRefused(c *ssCtx) bool {
 
 // ssDmn2UserID is _compose_windows_user_id() ("" = None).
 func ssDmn2UserID(c *ssCtx) string {
-	user := stripSpace(envOr(c.env, "USERNAME"))
+	user := pyx.StripSpace(envOr(c.env, "USERNAME"))
 	if user == "" {
 		parts := strings.Split(envOr(c.env, "USERPROFILE"), `\`)
-		user = stripSpace(parts[len(parts)-1])
+		user = pyx.StripSpace(parts[len(parts)-1])
 	}
 	if user == "" {
 		return ""
 	}
-	domain, computer := stripSpace(envOr(c.env, "USERDOMAIN")), stripSpace(envOr(c.env, "COMPUTERNAME"))
+	domain, computer := pyx.StripSpace(envOr(c.env, "USERDOMAIN")), pyx.StripSpace(envOr(c.env, "COMPUTERNAME"))
 	if domain != "" && strings.ToUpper(domain) != strings.ToUpper(computer) {
 		return domain + `\` + user
 	}
@@ -580,13 +583,13 @@ func ssDmn2PortOwner() string {
 		return ""
 	}
 	needle := ":" + strconv.Itoa(ssDmn2Port)
-	for _, line := range splitLines(out) {
+	for _, line := range pyx.SplitLines(out) {
 		if strings.Contains(line, needle) && strings.Contains(strings.ToUpper(line), "LISTENING") {
 			pid := "?"
 			if parts := strings.Fields(line); len(parts) > 0 {
 				pid = parts[len(parts)-1]
 			}
-			return "pid=" + pid + " (netstat: " + stripSpace(line) + ")"
+			return "pid=" + pid + " (netstat: " + pyx.StripSpace(line) + ")"
 		}
 	}
 	return ""
@@ -666,7 +669,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 			reason = "schtasks-create-access-denied"
 		}
 		return fail(reason,
-			"[Error] schtasks /Create failed: "+stripSpace(create.stderr),
+			"[Error] schtasks /Create failed: "+pyx.StripSpace(create.stderr),
 			"  Common causes: locked-down enterprise policy blocking task",
 			"  creation, or schtasks.exe missing. Try manually with:",
 			`    schtasks /Create /XML "`+xmlPath+`" /TN `+ptQDaemonTaskName+` /F`)
@@ -702,7 +705,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 // ssDmn2MoveTask re-registers an installed task that does not start this
 // plugin version's tokopt.exe: the Python daemon left by an older release, an
 // older version's binary, or this version's root in the 6.0.x layout
-// (legacyExeRel). It only moves forward, so sessions of two versions cannot
+// (platform.LegacyExeRel). It only moves forward, so sessions of two versions cannot
 // flip the task back and forth.
 func ssDmn2MoveTask(c *ssCtx) {
 	if ssDmnResurrectionBlocked(c) {
@@ -714,12 +717,12 @@ func ssDmn2MoveTask(c *ssCtx) {
 	}
 	want, _ := ssDmn2GoServeAction(c)
 	current := ssDmnCleanCommand(command)
-	if samePath(current, want) || !isFileFollow(want) {
+	if platform.SamePath(current, want) || !platform.IsFileFollow(want) {
 		return
 	}
 	version := ssDmnVersion(c)
-	if isFileFollow(current) {
-		// <root>\tokopt\bin\<binary>.exe (legacyExeRel up to 6.0.x: as deep),
+	if platform.IsFileFollow(current) {
+		// <root>\tokopt\bin\<binary>.exe (platform.LegacyExeRel up to 6.0.x: as deep),
 		// where <root> is named after the version.
 		have, ok := ssParseSemver(filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(current)))))
 		mine, okMine := ssParseSemver(version)
@@ -787,10 +790,10 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 }
 
 // ssDmn2FloatEnv is _float_env(key, 2.0).
-var ssDmn2FloatRe = lazyRe(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
+var ssDmn2FloatRe = pyx.LazyRe(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
 
 func ssDmn2FloatEnv(c *ssCtx, key string, def float64, defRepr string) float64 {
-	raw := stripSpace(envOr(c.env, key))
+	raw := pyx.StripSpace(envOr(c.env, key))
 	if raw == "" {
 		return def
 	}
@@ -820,7 +823,7 @@ func ssDmn2PyStr(v any) (string, bool) {
 	case json.Number:
 		s := string(x)
 		if strings.ContainsAny(s, ".eE") {
-			ptQFail("float daemon version")
+			pyx.PtQFail("float daemon version")
 		}
 		if strings.TrimLeft(strings.TrimPrefix(s, "-"), "0") == "" {
 			return "", false
@@ -830,12 +833,12 @@ func ssDmn2PyStr(v any) (string, bool) {
 		if len(x) == 0 {
 			return "", false
 		}
-	case jsonObj:
+	case pyx.JsonObj:
 		if len(x) == 0 {
 			return "", false
 		}
 	}
-	ptQFail("daemon version of an unusual type")
+	pyx.PtQFail("daemon version of an unusual type")
 	return "", false
 }
 
@@ -845,16 +848,16 @@ func ssDmn2ServedVersion(c *ssCtx) (string, bool) {
 	deadline := time.Now().Add(time.Duration(total * float64(time.Second)))
 	for time.Now().Before(deadline) {
 		if body, ok := ssDmn2Health(); ok {
-			v, err := jsonLoads(body)
-			if errors.Is(err, errPyJSONUnsure) {
-				ptQFail("daemon /api/health JSON")
+			v, err := pyx.JsonLoads(body)
+			if errors.Is(err, pyx.ErrPyJSONUnsure) {
+				pyx.PtQFail("daemon /api/health JSON")
 			}
-			if obj, is := v.(jsonObj); err == nil && is { // a non-dict: AttributeError -> retry
-				server, _ := jsonObjGet(obj, "server")
+			if obj, is := v.(pyx.JsonObj); err == nil && is { // a non-dict: AttributeError -> retry
+				server, _ := pyx.JsonObjGet(obj, "server")
 				if s, isStr := server.(string); !isStr || s != "token-optimizer-daemon" {
 					return "", false // a foreign listener
 				}
-				ver, _ := jsonObjGet(obj, "version")
+				ver, _ := pyx.JsonObjGet(obj, "version")
 				return ssDmn2PyStr(ver)
 			}
 		}
@@ -945,7 +948,7 @@ func ssDmn2EnsureDashboardDaemon(c *ssCtx, force bool) string {
 	if ssDmnRemoteLean(c) {
 		return "noop-remote"
 	}
-	if ptQTruthy(c.readConfigFlag("daemon_disabled", false)) {
+	if pyx.PtQTruthy(c.readConfigFlag("daemon_disabled", false)) {
 		return "noop-disabled"
 	}
 	if ssDmnMarkerPresent(c) {
@@ -973,8 +976,8 @@ func ssDmn2EnsureDashboardDaemon(c *ssCtx, force bool) string {
 func ssDmn2EnsureNotice(c *ssCtx, status string) {
 	switch status {
 	case "installed":
-		c.Print(jsonDumps(jsonObj{{"systemMessage",
-			"  [Token Optimizer] Dashboard daemon installed. URL: " + ssDmn2URL +
+		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage",
+			V: "  [Token Optimizer] Dashboard daemon installed. URL: " + ssDmn2URL +
 				" (path required). Opt out: " + ssDmnMeasureCLI(c) + " setup-daemon --uninstall"}}, true, false))
 	case "restarted":
 		c.Warn("  [Token Optimizer] Restarted the dashboard daemon.\n")

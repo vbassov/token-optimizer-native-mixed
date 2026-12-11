@@ -21,6 +21,9 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const colActivityDatingJournal = "activity_dating_v1_journal" // measure._ACTIVITY_DATING_JOURNAL
@@ -30,7 +33,7 @@ var colActivityAggregateTables = []string{"daily_stats", "model_daily", "skill_d
 
 // colEnsureActivitySchema is ensure_activity_schema(conn). Python lets every
 // error propagate (no try around the call in _init_trends_db).
-func colEnsureActivitySchema(db *sqlDB) error {
+func colEnsureActivitySchema(db *platform.SqlDB) error {
 	cols, err := colTableColumns(db, "session_log")
 	if err != nil {
 		return err
@@ -41,8 +44,8 @@ func colEnsureActivitySchema(db *sqlDB) error {
 		if cols[c[0]] {
 			continue
 		}
-		if _, err := db.exec("ALTER TABLE session_log ADD COLUMN " + c[0] + " " + c[1]); err != nil {
-			if !isOperational(err) {
+		if _, err := db.Exec("ALTER TABLE session_log ADD COLUMN " + c[0] + " " + c[1]); err != nil {
+			if !platform.IsOperational(err) {
 				return err
 			}
 			now, err2 := colTableColumns(db, "session_log")
@@ -54,15 +57,15 @@ func colEnsureActivitySchema(db *sqlDB) error {
 			}
 		}
 	}
-	if _, err := db.exec("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)"); err != nil {
+	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)"); err != nil {
 		return err
 	}
-	row, err := db.queryRow("SELECT 1 FROM main.sqlite_master WHERE type='view' AND name='session_activity'")
+	row, err := db.QueryRow("SELECT 1 FROM main.sqlite_master WHERE type='view' AND name='session_activity'")
 	if err != nil {
 		return err
 	}
 	if row != nil {
-		if _, err := db.exec("DROP VIEW main.session_activity"); err != nil {
+		if _, err := db.Exec("DROP VIEW main.session_activity"); err != nil {
 			return err
 		}
 	}
@@ -71,8 +74,8 @@ func colEnsureActivitySchema(db *sqlDB) error {
 
 // colEnsureActivityView is ensure_activity_view(conn): the connection-local
 // session_activity projection.
-func colEnsureActivityView(db *sqlDB) error {
-	row, err := db.queryRow("SELECT 1 FROM sqlite_temp_master WHERE type='view' AND name='session_activity'")
+func colEnsureActivityView(db *platform.SqlDB) error {
+	row, err := db.QueryRow("SELECT 1 FROM sqlite_temp_master WHERE type='view' AND name='session_activity'")
 	if err != nil {
 		return err
 	}
@@ -86,8 +89,8 @@ func colEnsureActivityView(db *sqlDB) error {
 	return colExecView(db, colActivityViewSQL(columns))
 }
 
-func colExecView(db *sqlDB, sql string) error {
-	_, err := db.exec(sql)
+func colExecView(db *platform.SqlDB, sql string) error {
+	_, err := db.Exec(sql)
 	return err
 }
 
@@ -210,11 +213,11 @@ func colActivityDay(day string) bool {
 
 // colActivityDays is activity_days(usage) for a dict: its valid day keys
 // holding a dict, sorted.
-func colActivityDays(usage jsonObj) []string {
+func colActivityDays(usage pyx.JsonObj) []string {
 	var days []string
 	for _, kv := range usage {
-		if _, isDict := kv.v.(jsonObj); isDict && colActivityDay(kv.k) {
-			days = append(days, kv.k)
+		if _, isDict := kv.V.(pyx.JsonObj); isDict && colActivityDay(kv.K) {
+			days = append(days, kv.K)
 		}
 	}
 	sort.Strings(days)
@@ -223,23 +226,23 @@ func colActivityDays(usage jsonObj) []string {
 
 // colRepairActivityDates is repair_activity_dates(conn). It opens BEGIN
 // IMMEDIATE and leaves the transaction open when it returns true.
-func colRepairActivityDates(db *sqlDB) (bool, error) {
-	row, err := db.queryRow("SELECT 1 FROM schema_migrations WHERE name='activity_dating_v1'")
+func colRepairActivityDates(db *platform.SqlDB) (bool, error) {
+	row, err := db.QueryRow("SELECT 1 FROM schema_migrations WHERE name='activity_dating_v1'")
 	if err != nil {
 		return false, err
 	}
 	if row != nil {
 		return false, nil
 	}
-	if err := db.begin("BEGIN IMMEDIATE"); err != nil {
+	if err := db.Begin("BEGIN IMMEDIATE"); err != nil {
 		return false, err
 	}
-	row, err = db.queryRow("SELECT 1 FROM schema_migrations WHERE name='activity_dating_v1'")
+	row, err = db.QueryRow("SELECT 1 FROM schema_migrations WHERE name='activity_dating_v1'")
 	if err != nil {
 		return false, err
 	}
 	if row != nil {
-		return false, db.commit()
+		return false, db.Commit()
 	}
 	columns, err := colTableColumns(db, "session_log")
 	if err != nil {
@@ -251,7 +254,7 @@ func colRepairActivityDates(db *sqlDB) (bool, error) {
 		}
 		return "NULL"
 	}
-	rows, err := db.query("SELECT id,daily_usage_json," + col("parent_daily_usage_json") + "," +
+	rows, err := db.Query("SELECT id,daily_usage_json," + col("parent_daily_usage_json") + "," +
 		col("daily_metrics_json") + "," + col("api_calls") + "," + col("daily_calls_json") + " FROM session_log")
 	if err != nil {
 		return false, err
@@ -260,7 +263,7 @@ func colRepairActivityDates(db *sqlDB) (bool, error) {
 	var callUpdates [][]any
 	for _, r := range rows {
 		sid := r[0]
-		var maps []jsonObj
+		var maps []pyx.JsonObj
 		fullyDated := true
 		for _, src := range r[1:4] {
 			text := "{}"
@@ -278,11 +281,11 @@ func colRepairActivityDates(db *sqlDB) (bool, error) {
 				maps = append(maps, nil)
 				continue
 			}
-			parsed, perr := jsonLoads(text)
-			if perr == errPyJSONUnsure {
+			parsed, perr := pyx.JsonLoads(text)
+			if perr == pyx.ErrPyJSONUnsure {
 				colFail("schema_activity_json_unsure")
 			}
-			obj, isDict := parsed.(jsonObj)
+			obj, isDict := parsed.(pyx.JsonObj)
 			if perr != nil || !isDict {
 				fullyDated = false
 				maps = append(maps, nil)
@@ -338,11 +341,11 @@ func colRepairActivityDates(db *sqlDB) (bool, error) {
 }
 
 // colSnapshotActivityDatingPrestate is _snapshot_activity_dating_prestate(conn, old_rows).
-func colSnapshotActivityDatingPrestate(db *sqlDB, oldRows [][]any) error {
-	if _, err := db.exec("DROP TABLE IF EXISTS " + colActivityDatingJournal); err != nil {
+func colSnapshotActivityDatingPrestate(db *platform.SqlDB, oldRows [][]any) error {
+	if _, err := db.Exec("DROP TABLE IF EXISTS " + colActivityDatingJournal); err != nil {
 		return err
 	}
-	if _, err := db.exec("CREATE TABLE " + colActivityDatingJournal + " (" +
+	if _, err := db.Exec("CREATE TABLE " + colActivityDatingJournal + " (" +
 		"jsonl_path TEXT PRIMARY KEY, old_date TEXT, " +
 		"old_first_activity_day TEXT, old_last_activity_day TEXT, old_daily_calls_json TEXT)"); err != nil {
 		return err
@@ -357,10 +360,10 @@ func colSnapshotActivityDatingPrestate(db *sqlDB, oldRows [][]any) error {
 	}
 	for _, table := range colActivityAggregateTables {
 		backup := table + "_pre_activity_v1"
-		if _, err := db.exec("DROP TABLE IF EXISTS " + backup); err != nil {
+		if _, err := db.Exec("DROP TABLE IF EXISTS " + backup); err != nil {
 			return err
 		}
-		if _, err := db.exec("CREATE TABLE " + backup + " AS SELECT * FROM " + table); err != nil {
+		if _, err := db.Exec("CREATE TABLE " + backup + " AS SELECT * FROM " + table); err != nil {
 			return err
 		}
 	}
@@ -406,15 +409,15 @@ func colActivityBasisCurrent(path string) bool {
 		}
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
-	v, err := jsonLoads(text)
-	if err == errPyJSONUnsure {
+	v, err := pyx.JsonLoads(text)
+	if err == pyx.ErrPyJSONUnsure {
 		colFail("schema_activity_archive_json_unsure")
 	}
-	obj, ok := v.(jsonObj)
+	obj, ok := v.(pyx.JsonObj)
 	if err != nil || !ok {
 		return false
 	}
-	switch b := ptQGet(obj, "activity_basis", nil).(type) {
+	switch b := pyx.PtQGet(obj, "activity_basis", nil).(type) {
 	case bool:
 		return b
 	case float64: // NaN/Infinity literals

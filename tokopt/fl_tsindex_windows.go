@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 const (
@@ -44,7 +46,7 @@ func (c *flCtx) transcriptIndex() {
 				stop = vacuumStop
 			}
 		}
-		if c.snap == "" || !pgIsRealDir(c.snap) || !flLeftoversDue(filepath.Join(c.snap, flTSIndexMarker), now) {
+		if c.snap == "" || !platform.PgIsRealDir(c.snap) || !flLeftoversDue(filepath.Join(c.snap, flTSIndexMarker), now) {
 			return
 		}
 		flPruneTranscriptIndex(filepath.Join(c.snap, "transcript-index.db"), stop, vacuumStop)
@@ -68,15 +70,15 @@ func flTSGone(path string) bool {
 // and orphan records until stop, then frees the space if that fits before
 // vacuumStop. It returns the paths removed.
 func flPruneTranscriptIndex(dbPath string, stop, vacuumStop time.Time) int {
-	if !isFileFollow(dbPath) {
+	if !platform.IsFileFollow(dbPath) {
 		return 0
 	}
-	db, err := sqlConnect(dbPath, 100*time.Millisecond, false)
+	db, err := platform.SqlConnect(dbPath, 100*time.Millisecond, false)
 	if err != nil {
 		return 0
 	}
-	defer db.close()
-	rows, err := db.query("SELECT path FROM files UNION SELECT DISTINCT path FROM records WHERE path NOT IN (SELECT path FROM files)")
+	defer db.Close()
+	rows, err := db.Query("SELECT path FROM files UNION SELECT DISTINCT path FROM records WHERE path NOT IN (SELECT path FROM files)")
 	if err != nil {
 		return 0
 	}
@@ -89,7 +91,7 @@ func flPruneTranscriptIndex(dbPath string, stop, vacuumStop time.Time) int {
 		if !ok {
 			continue
 		}
-		owned, err := db.queryRow("SELECT 1 FROM files WHERE path=?", path)
+		owned, err := db.QueryRow("SELECT 1 FROM files WHERE path=?", path)
 		if err != nil {
 			continue
 		}
@@ -110,36 +112,36 @@ func flPruneTranscriptIndex(dbPath string, stop, vacuumStop time.Time) int {
 // flTSDeletePath deletes path's rows in one write transaction, checking again
 // inside it that the transcript is still gone (owned) or the records still
 // have no files row (orphan).
-func flTSDeletePath(db *sqlDB, path string, owned bool) bool {
-	if err := db.begin("BEGIN IMMEDIATE"); err != nil {
+func flTSDeletePath(db *platform.SqlDB, path string, owned bool) bool {
+	if err := db.Begin("BEGIN IMMEDIATE"); err != nil {
 		return false
 	}
-	row, err := db.queryRow("SELECT 1 FROM files WHERE path=?", path)
+	row, err := db.QueryRow("SELECT 1 FROM files WHERE path=?", path)
 	if err != nil || (row != nil) != owned || (owned && !flTSGone(path)) {
-		_ = db.rollback()
+		_ = db.Rollback()
 		return false
 	}
-	if _, err := db.exec("DELETE FROM records WHERE path=?", path); err != nil {
-		_ = db.rollback()
+	if _, err := db.Exec("DELETE FROM records WHERE path=?", path); err != nil {
+		_ = db.Rollback()
 		return false
 	}
-	if _, err := db.exec("DELETE FROM files WHERE path=?", path); err != nil {
-		_ = db.rollback()
+	if _, err := db.Exec("DELETE FROM files WHERE path=?", path); err != nil {
+		_ = db.Rollback()
 		return false
 	}
-	return db.commit() == nil
+	return db.Commit() == nil
 }
 
 // flTSReclaim gives free pages back to the file system: incremental steps
 // once the file uses incremental auto-vacuum, else one VACUUM that switches
 // it, when there is enough to free and it fits before stop.
-func flTSReclaim(db *sqlDB, stop time.Time) {
+func flTSReclaim(db *platform.SqlDB, stop time.Time) {
 	pragma := func(q string) int64 {
-		row, err := db.queryRow(q)
+		row, err := db.QueryRow(q)
 		if err != nil || row == nil {
 			return -1
 		}
-		n, _ := sqlColInt(row[0])
+		n, _ := platform.SqlColInt(row[0])
 		return n
 	}
 	pageSize, pages, free := pragma("PRAGMA page_size"), pragma("PRAGMA page_count"), pragma("PRAGMA freelist_count")
@@ -148,14 +150,14 @@ func flTSReclaim(db *sqlDB, stop time.Time) {
 	}
 	if pragma("PRAGMA auto_vacuum") == 2 { // INCREMENTAL
 		for free > 0 && time.Now().Before(stop) {
-			if _, err := db.exec("PRAGMA incremental_vacuum(" + strconv.Itoa(flTSIncrementalStep) + ")"); err != nil {
+			if _, err := db.Exec("PRAGMA incremental_vacuum(" + strconv.Itoa(flTSIncrementalStep) + ")"); err != nil {
 				return
 			}
 			if free = pragma("PRAGMA freelist_count"); free < 0 {
 				return
 			}
 		}
-		_, _ = db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+		_, _ = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 		return
 	}
 	// VACUUM writes the used pages once (through the WAL). It holds the write
@@ -165,8 +167,8 @@ func flTSReclaim(db *sqlDB, stop time.Time) {
 	if time.Now().Add(need).After(stop) {
 		return // another day, with a fuller budget
 	}
-	if db.script("PRAGMA auto_vacuum=INCREMENTAL") != nil || db.script("VACUUM") != nil {
+	if db.Script("PRAGMA auto_vacuum=INCREMENTAL") != nil || db.Script("VACUUM") != nil {
 		return
 	}
-	_, _ = db.exec("PRAGMA wal_checkpoint(TRUNCATE)")
+	_, _ = db.Exec("PRAGMA wal_checkpoint(TRUNCATE)")
 }

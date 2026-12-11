@@ -9,19 +9,22 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // upsResolveNonStrict is Path.resolve(strict=False) for an absolute path
 // (hook_path.go); ok=false is the OSError it raises.
 func upsResolveNonStrict(abs string) (string, bool) {
-	r, err := hookResolveNonStrict(abs)
+	r, err := platform.HookResolveNonStrict(abs)
 	return r, err == nil
 }
 
 // upsConfineTranscript is _confine_transcript_path(path): the resolved path,
 // or ok=false for None (a symlink, or a path outside <claude dir>/projects).
-func upsConfineTranscript(e *ptQEnv, p string) (string, bool) {
-	p, expanded := expandUser(p)
+func upsConfineTranscript(e *platform.Env, p string) (string, bool) {
+	p, expanded := platform.ExpandUser(p)
 	if !expanded {
 		return "", false // expanduser() raises: None
 	}
@@ -36,9 +39,9 @@ func upsConfineTranscript(e *ptQEnv, p string) (string, bool) {
 	if !ok {
 		return "", false // OSError in resolve(): None
 	}
-	root, ok := upsResolveNonStrict(filepath.Join(e.claudeDir, "projects"))
+	root, ok := upsResolveNonStrict(filepath.Join(e.ClaudeDir, "projects"))
 	if !ok {
-		ptQFail("projects directory that does not resolve") // an OSError Python does not catch
+		pyx.PtQFail("projects directory that does not resolve") // an OSError Python does not catch
 	}
 	rel, err := filepath.Rel(root, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {

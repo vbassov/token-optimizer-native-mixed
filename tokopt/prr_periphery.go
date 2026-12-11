@@ -32,6 +32,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+
 	"github.com/dlclark/regexp2"
 	"golang.org/x/text/cases"
 )
@@ -127,19 +130,19 @@ func prrDemotedCohorts(snap string) (demoted map[[2]string]bool, all, ok bool) {
 	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
 		return nil, true, true // UnicodeDecodeError, or json.loads' "Unexpected UTF-8 BOM"
 	}
-	v, err := jsonLoads(string(raw))
+	v, err := pyx.JsonLoads(string(raw))
 	if err != nil {
-		if err == errPyJSONUnsure {
+		if err == pyx.ErrPyJSONUnsure {
 			return nil, false, false
 		}
 		return nil, true, true
 	}
-	d, isDict := v.(jsonObj)
+	d, isDict := v.(pyx.JsonObj)
 	if !isDict {
 		return nil, true, true
 	}
 	demoted = map[[2]string]bool{}
-	if dem, has := jsonObjGet(d, "demoted"); has {
+	if dem, has := pyx.JsonObjGet(d, "demoted"); has {
 		l, isList := dem.([]any)
 		if !isList {
 			return nil, true, true
@@ -157,8 +160,8 @@ func prrDemotedCohorts(snap string) (demoted map[[2]string]bool, all, ok bool) {
 			demoted[[2]string{a, b}] = true
 		}
 	}
-	if rates, has := jsonObjGet(d, "edit_rates"); has {
-		if _, isDict := rates.(jsonObj); !isDict {
+	if rates, has := pyx.JsonObjGet(d, "edit_rates"); has {
+		if _, isDict := rates.(pyx.JsonObj); !isDict {
 			return nil, true, true
 		}
 	}
@@ -191,14 +194,14 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 	if prrHookContextSaved() {
 		limit = prrStrictAddlContext
 	}
-	if runeLen(text) > limit {
+	if pyx.RuneLen(text) > limit {
 		return nil, true // never withhold the target: the periphery block is dropped
 	}
 	if !prrNeedRedaction(job) { // _emit_pretool_response loads the custom redaction state
 		return nil, false
 	}
 	p := &prrPeriphery{shown: shown, language: language, band: band, toolUseID: toolUseID}
-	p.stdoutJSON = jsonDumps(jsonObj{{"hookSpecificOutput", jsonObj{{"hookEventName", "PreToolUse"}, {"additionalContext", text}}}}, true, false)
+	p.stdoutJSON = pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: text}}}}, true, false)
 	for _, s := range shown {
 		safe, ok := redactCredentials(s, false)
 		if !ok {
@@ -211,7 +214,7 @@ func prrPlanPeriphery(job *prrJob, filePath, language, band, content, toolUseID 
 }
 
 // run writes what _inject_periphery_skeletons writes after its checks.
-func prrPeripheryRun(p *prrPeriphery, j *prrJob, db *sqlDB, stdout io.Writer) {
+func prrPeripheryRun(p *prrPeriphery, j *prrJob, db *platform.SqlDB, stdout io.Writer) {
 	_, _ = io.WriteString(stdout, p.stdoutJSON+"\n")
 	writeMarkers(p, db)
 	prrRecordExposures(j.snap, j.sid, p.toolUseID, p.shown, p.language, p.band)
@@ -222,32 +225,32 @@ func prrPeripheryRun(p *prrPeriphery, j *prrJob, db *sqlDB, stdout io.Writer) {
 // When the transaction cannot start (the store stays locked past its busy
 // timeout), SQLite rolls it back on an error, or the commit fails, each key
 // is tried on its own, as the per-key commits did before.
-func writeMarkers(p *prrPeriphery, db *sqlDB) {
+func writeMarkers(p *prrPeriphery, db *platform.SqlDB) {
 	put := func(key string) error {
-		value := jsonDumps(jsonObj{{"ts", ptNow()}, {"lang", p.language}, {"band", p.band}, {"resolved", int64(0)}}, true, false)
-		_, err := db.exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value)
+		value := pyx.JsonDumps(pyx.JsonObj{{K: "ts", V: platform.PtNow()}, {K: "lang", V: p.language}, {K: "band", V: p.band}, {K: "resolved", V: int64(0)}}, true, false)
+		_, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value)
 		return err
 	}
-	if len(p.keys) > 1 && !db.inTransaction() && db.begin("BEGIN IMMEDIATE") == nil {
+	if len(p.keys) > 1 && !db.InTransaction() && db.Begin("BEGIN IMMEDIATE") == nil {
 		whole := true
 		for _, key := range p.keys {
-			if put(key) != nil && !db.inTransaction() {
+			if put(key) != nil && !db.InTransaction() {
 				whole = false
 				break
 			}
 		}
-		if whole && db.commit() == nil {
+		if whole && db.Commit() == nil {
 			return
 		}
-		_ = db.rollback()
+		_ = db.Rollback()
 	}
 	for _, key := range p.keys {
 		if put(key) != nil {
-			_ = db.rollback()
+			_ = db.Rollback()
 			continue
 		}
-		if err := db.commit(); err != nil {
-			_ = db.rollback()
+		if err := db.Commit(); err != nil {
+			_ = db.Rollback()
 		}
 	}
 }
@@ -258,7 +261,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 	if sessionID == "" || toolUseID == "" {
 		return
 	}
-	str := func(s string) string { return jsonDumps(s, true, false) }
+	str := func(s string) string { return pyx.JsonDumps(s, true, false) }
 	compact := func(items ...string) string {
 		parts := make([]string, len(items))
 		for i, it := range items {
@@ -279,7 +282,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 			`,"tool_use_id":` + str(prrHexSHA(toolUseID)) +
 			`,"path_id":` + str(prrHexSHA(compact(sessionID, path))) +
 			`,"language":` + str(language) + `,"band":` + str(band) +
-			`,"timestamp":` + pyRepr(ptNow()) + `,"arm":"map","read_confirmed":false}` + prrNewline())
+			`,"timestamp":` + pyx.Repr(platform.PtNow()) + `,"arm":"map","read_confirmed":false}` + prrNewline())
 	}
 	if b.Len() == 0 {
 		return
@@ -288,7 +291,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 	if err := mkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
-	_ = ptAppendLog(filepath.Join(dir, "periphery_exposures.jsonl"), []byte(b.String()), 0o600, ptLogCapPeriphery)
+	_ = platform.PtAppendLog(filepath.Join(dir, "periphery_exposures.jsonl"), []byte(b.String()), 0o600, platform.PtLogCapPeriphery)
 }
 
 // ---- structure_map.resolve_one_hop_relationships --------------------------------------
@@ -315,7 +318,7 @@ func prrOneHop(filePath, language, content string) ([]string, bool) {
 	var out []string
 	for _, cand := range raw {
 		clean := filepath.Clean(cand)
-		real, exists := resolveExisting(clean)
+		real, exists := platform.ResolveExisting(clean)
 		if !exists {
 			// A path that cannot be opened is never a periphery file, and its
 			// non-strict resolve() cannot equal an existing file's.
@@ -488,7 +491,7 @@ func prrModuleCandidates(module, base string) ([]string, bool) {
 	}
 	b := base
 	for _, p := range parts {
-		if !ptASCII(p) || !prrPlainComponent(p) {
+		if !pyx.PtASCII(p) || !prrPlainComponent(p) {
 			prrHandOff("periphery_module") // a name the parser may have normalized, or Windows may respell
 			return nil, false
 		}
@@ -525,7 +528,7 @@ func prrPythonSearchRoots(filePath string) ([]string, bool) {
 	seen := map[string]bool{}
 	var out []string
 	for _, r := range roots {
-		real, ok := resolveExisting(filepath.Clean(r))
+		real, ok := platform.ResolveExisting(filepath.Clean(r))
 		if !ok {
 			prrHandOff("periphery_cwd")
 			return nil, false
@@ -541,16 +544,16 @@ func prrPythonSearchRoots(filePath string) ([]string, bool) {
 // prrJSOneHop is _resolve_js_ts_one_hop(target, content).
 func prrJSOneHop(filePath, content string) ([]string, bool) {
 	re := smJS()
-	rawLines := splitLines(content)
-	cleanLines := splitLines(smStripJS(content))
+	rawLines := pyx.SplitLines(content)
+	cleanLines := pyx.SplitLines(smStripJS(content))
 	var specs []string
 	for i := 0; i < len(rawLines) && i < len(cleanLines); i++ {
-		cs := stripSpace(cleanLines[i])
-		if cs == "" || reMatch(re.imp, cs) == nil {
+		cs := pyx.StripSpace(cleanLines[i])
+		if cs == "" || pyx.ReMatch(re.imp, cs) == nil {
 			continue
 		}
 		for _, rx := range []*regexp2.Regexp{re.fromSpec, re.sideEffectSpec} {
-			for _, m := range reFindAll(rx, rawLines[i]) {
+			for _, m := range pyx.ReFindAll(rx, rawLines[i]) {
 				spec, _ := smGroupN(m, 1)
 				if strings.HasPrefix(spec, ".") {
 					specs = append(specs, spec)
@@ -584,7 +587,7 @@ func prrJSSpecCandidates(spec, base string) ([]string, bool) {
 		target = prrPathJoin(target, part)
 	}
 	suffix := prrNameSuffix(prrBaseName(target))
-	if !ptASCII(suffix) {
+	if !pyx.PtASCII(suffix) {
 		prrHandOff("periphery_spec")
 		return nil, false
 	}
@@ -630,7 +633,7 @@ func prrPeripheryBlock(related []string) (string, []string, bool) {
 			continue
 		}
 		chunk := "# periphery: " + rdSafePath(prrBaseName(raw)) + " (" + s.replacementType + ")\n" + s.text
-		n := runeLen(chunk)
+		n := pyx.RuneLen(chunk)
 		if total+n > prrPeripheryBudget {
 			break
 		}
@@ -687,7 +690,7 @@ func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*prrSummary, bool) 
 	if err != nil || !budget.spend(int64(len(b))) {
 		return nil, true
 	}
-	rawText := strings.ReplaceAll(strings.ReplaceAll(cmDecodeUTF8Replace(b), "\r\n", "\n"), "\r", "\n")
+	rawText := strings.ReplaceAll(strings.ReplaceAll(pyx.CmDecodeUTF8Replace(b), "\r\n", "\n"), "\r", "\n")
 	safe, ok := rdRedactForCut(rawText, rdNoCut, rdCutMargin, nil)
 	if !ok {
 		return nil, true
@@ -704,7 +707,7 @@ func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*prrSummary, bool) 
 
 // prrSummarizeText is summarize_code_file(path, content=text).
 func prrSummarizeText(raw, text string) (*prrSummary, bool) {
-	s, ok := prrSummarize(raw, text, 0, 0, ptEstimateTokens(text), int64(len(text)))
+	s, ok := prrSummarize(raw, text, 0, 0, pyx.PtEstimateTokens(text), int64(len(text)))
 	if !ok {
 		prrHandOff("periphery_structure")
 		return nil, false
@@ -742,7 +745,7 @@ func prrRawMapIfClean(raw, rawText, safe string, fallback *prrSummary, budget *p
 // (the part between the common prefix and suffix with the line of safe).
 // ok=false: the line counts differ.
 func prrRemovedSpans(rawText, safe string) ([]string, bool) {
-	rawLines, safeLines := splitLines(rawText), splitLines(safe)
+	rawLines, safeLines := pyx.SplitLines(rawText), pyx.SplitLines(safe)
 	if len(rawLines) != len(safeLines) {
 		return nil, false
 	}
@@ -768,9 +771,9 @@ func prrRemovedSpans(rawText, safe string) ([]string, bool) {
 
 var (
 	// periphery_exposure._PLACEHOLDER
-	prrPlaceholderRe = lazyPy(`\[CREDENTIAL REDACTED: [^\]]{1,256}\]`, 0)
-	prrWordRe        = lazyPy(`\w{3,}`, 0)
-	prrPunctWordRe   = lazyPy("[^\\s'\"`,;()\\[\\]{}=:]{3,}", 0)
+	prrPlaceholderRe = pyx.LazyPy(`\[CREDENTIAL REDACTED: [^\]]{1,256}\]`, 0)
+	prrWordRe        = pyx.LazyPy(`\w{3,}`, 0)
+	prrPunctWordRe   = pyx.LazyPy("[^\\s'\"`,;()\\[\\]{}=:]{3,}", 0)
 )
 
 // prrRawMapShowsNone is the check of _raw_map_if_clean after the parse:
@@ -783,12 +786,12 @@ func prrRawMapShowsNone(removed []string, mapText string, budget *prrRelatedBudg
 	if !prrNothingToHide(mapText, budget) {
 		return false
 	}
-	if hookTextUnsure(mapText) {
+	if pyx.HookTextUnsure(mapText) {
 		return false
 	}
 	text := cases.Fold().String(mapText)
 	for _, r := range removed {
-		if hookTextUnsure(r) {
+		if pyx.HookTextUnsure(r) {
 			return false
 		}
 		piece := cases.Fold().String(r)
@@ -840,7 +843,7 @@ func prrNothingToHide(text string, budget *prrRelatedBudget) bool {
 		return true
 	}
 	blank := func(s string) string {
-		return reSub(re, s, func(*regexp2.Match) string { return "[]" }, 0)
+		return pyx.ReSub(re, s, func(*regexp2.Match) string { return "[]" }, 0)
 	}
 	return blank(safe) == blank(text)
 }

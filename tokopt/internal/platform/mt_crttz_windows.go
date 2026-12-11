@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package platform
 
 // mt_crttz_windows.go: local time as the Universal C Runtime computes it for
 // Python's datetime.now() / time.localtime() on Windows (localtime_s after
@@ -14,14 +14,16 @@ package main
 // reads as UTC with US daylight saving time, as it does in Python.
 //
 // Shared helpers, TZ set or not (pass os.LookupEnv("TZ") or e.env("TZ")):
-//   - mtLocalNaive / mtEnvLocalNaive: datetime.now();
-//   - mtWall: time.localtime(sec), as seconds read as UTC;
-//   - mtNaiveEpoch: datetime(...).timestamp() of a naive value.
+//   - MtLocalNaive / MtEnvLocalNaive: datetime.now();
+//   - MtWall: time.localtime(sec), as seconds read as UTC;
+//   - MtNaiveEpoch: datetime(...).timestamp() of a naive value.
 
 import (
 	"syscall"
 	"time"
 	"unicode/utf16"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // mtCRTAtol is _wtol(s): leading white space, an optional sign, digits.
@@ -137,13 +139,13 @@ func mtCRTIsDST(tm time.Time) bool {
 	return ms < endMS
 }
 
-// mtWall is localtime_s(sec): the local wall time as seconds since the epoch
+// MtWall is localtime_s(sec): the local wall time as seconds since the epoch
 // read as UTC. A TZ number past six digits hands off.
-func mtWall(sec int64, tz string, set bool) int64 {
+func MtWall(sec int64, tz string, set bool) int64 {
 	if set && tz != "" {
 		offset, daylight, ok := mtCRTParseTZ(tz)
 		if !ok {
-			ptQFail("a TZ value this port does not read like the C runtime")
+			pyx.PtQFail("a TZ value this port does not read like the C runtime")
 		}
 		lt := sec - offset
 		if daylight && mtCRTIsDST(time.Unix(lt, 0).UTC()) {
@@ -161,11 +163,11 @@ func mtWall(sec int64, tz string, set bool) int64 {
 	return sec + int64(off)
 }
 
-// mtNaiveEpoch is CPython's local_to_seconds (fold=0), which is what
+// MtNaiveEpoch is CPython's local_to_seconds (fold=0), which is what
 // datetime.timestamp() does to a naive value: wall is the local time as
 // seconds read as UTC, the result the epoch second.
-func mtNaiveEpoch(wall int64, tz string, set bool) int64 {
-	local := func(u int64) int64 { return mtWall(u, tz, set) }
+func MtNaiveEpoch(wall int64, tz string, set bool) int64 {
+	local := func(u int64) int64 { return MtWall(u, tz, set) }
 	a := local(wall) - wall
 	u1 := wall - a
 	t1 := local(u1)
@@ -189,16 +191,16 @@ func mtNaiveEpoch(wall int64, tz string, set bool) int64 {
 	return max(u1, u2) // a wall time skipped by a DST change
 }
 
-// mtLocalNaive is datetime.now() for the moment t: the local wall time as a
-// UTC-located time, to the microsecond (as ptQEnv.localNaive rounds it). tz
+// MtLocalNaive is datetime.now() for the moment t: the local wall time as a
+// UTC-located time, to the microsecond (as Env.localNaive rounds it). tz
 // and set are the TZ variable.
-func mtLocalNaive(t time.Time, tz string, set bool) time.Time {
+func MtLocalNaive(t time.Time, tz string, set bool) time.Time {
 	us := (t.Nanosecond() + 500) / 1000
-	return time.Unix(mtWall(t.Unix(), tz, set), int64(us)*1000).UTC()
+	return time.Unix(MtWall(t.Unix(), tz, set), int64(us)*1000).UTC()
 }
 
-// mtEnvLocalNaive is mtLocalNaive with TZ from the command's environment.
-func mtEnvLocalNaive(e *ptQEnv, t time.Time) time.Time {
-	tz, set := e.env("TZ")
-	return mtLocalNaive(t, tz, set)
+// MtEnvLocalNaive is MtLocalNaive with TZ from the command's environment.
+func MtEnvLocalNaive(e *Env, t time.Time) time.Time {
+	tz, set := e.Getenv("TZ")
+	return MtLocalNaive(t, tz, set)
 }
