@@ -5,3 +5,7 @@
 13855bc157e689acfc171e808f654cd98a543a60:native/toidx/ups_pins.go:generic-api-key:22
 cb0cf0c8cad36ae9f7c07eccb5b251901f09dea1:native/toidx/prr_hook.go:generic-api-key:59
 cb0cf0c8cad36ae9f7c07eccb5b251901f09dea1:native/toidx/prr_hook.go:generic-api-key:60
+# Synthetic test fixtures (fake Slack token shapes built from a placeholder
+# workspace id and a letter run) in the redaction tests.
+1b7a07e9bae440f9077bc2f2dd91f574a53a358b:native/toidx/redact_mask_test.go:slack-app-token:48
+1b7a07e9bae440f9077bc2f2dd91f574a53a358b:native/toidx/redact_mask_test.go:slack-legacy-workspace-token:47
