@@ -142,6 +142,12 @@ func TestSnKwKillSwitchesAndGates(t *testing.T) {
 			}
 			if tc.latch != "" {
 				testkit.WriteFile(t, k.dk.KwLatchPath(), tc.latch)
+				// The file system can stamp the write a few ms after time.Now()
+				// reads; a negative age is not "fresh". Age it by 5 s.
+				at := time.Now().Add(-5 * time.Second)
+				if err := os.Chtimes(k.dk.KwLatchPath(), at, at); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if got := k.dk.KwHeadlessDisabled(); got != tc.want {
 				t.Errorf("kwHeadlessDisabled = %q, want %q", got, tc.want)
