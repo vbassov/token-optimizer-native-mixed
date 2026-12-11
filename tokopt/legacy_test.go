@@ -1,0 +1,50 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// legacyNameAllowed are the only tracked files that may spell the binary's
+// former name: this constant file, the verbatim Python-era hook lines and the
+// leak-scanner fingerprints that name historical paths.
+var legacyNameAllowed = map[string]bool{
+	"tokopt/legacy.go":           true,
+	"tokopt/rp_shipped_hooks.go": true,
+	".betterleaksignore":         true,
+}
+
+// The former name stays behind legacy.go: no other tracked file names it, in
+// its path or its content (any case).
+func TestLegacyNameOnlyInAllowedFiles(t *testing.T) {
+	out, err := exec.Command("git", "-C", "..", "ls-files", "-z").Output()
+	if err != nil {
+		t.Skipf("no git checkout to scan: %v", err)
+	}
+	needle := strings.ToLower(LegacyBinName)
+	scanned := 0
+	for _, name := range strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00") {
+		if name == "" || legacyNameAllowed[name] {
+			continue
+		}
+		if strings.Contains(strings.ToLower(name), needle) {
+			t.Errorf("%s: the path names the former binary name", name)
+		}
+		b, err := os.ReadFile(filepath.Join("..", filepath.FromSlash(name)))
+		if err != nil {
+			continue // deleted in the work tree, or not a regular file
+		}
+		scanned++
+		if i := bytes.Index(bytes.ToLower(b), []byte(needle)); i >= 0 {
+			line := 1 + bytes.Count(b[:i], []byte("\n"))
+			t.Errorf("%s:%d: names the former binary name; use LegacyBinName (legacy.go)", name, line)
+		}
+	}
+	if scanned == 0 {
+		t.Fatal("no tracked file was scanned")
+	}
+}
