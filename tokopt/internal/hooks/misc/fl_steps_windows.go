@@ -169,7 +169,8 @@ const flDashRebuildStamp = "dashboard.flush-rebuild.stamp"
 // SsDashSpawnSelfheal: dashboard.selfheal.build.lock, the 600 s ceiling and
 // the 24 h backoff) when flDashRebuildDue says so. It never builds in this
 // process: a build takes longer than the whole flush budget. Every failure is
-// swallowed.
+// swallowed. A started rebuild is normal and leaves only the stamp: the
+// hand-off log is for what the worker skipped.
 func (c *flCtx) dashboard() {
 	var sc *settings.SsCtx
 	var due bool
@@ -194,7 +195,6 @@ func (c *flCtx) dashboard() {
 	flSwallow(func() {
 		if SsDashSpawnSelfheal(sc) {
 			_ = flTouch(filepath.Join(c.snap, flDashRebuildStamp))
-			flLog("dashboard: detached rebuild started")
 		}
 	})
 }
@@ -339,9 +339,7 @@ func (c *flCtx) stores() {
 		if !c.end.IsZero() && c.end.Before(stop) {
 			stop = c.end
 		}
-		if n := store.PtCleanupOldStores(c.snap, "", stop); n > 0 {
-			flLog("stores: pruned " + strconv.Itoa(n) + " session stores")
-		}
+		store.PtCleanupOldStores(c.snap, "", stop) // normal work: nothing for the hand-off log
 	})
 }
 

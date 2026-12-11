@@ -558,11 +558,12 @@ function Get-HookCases($Sandbox, [object[]]$Lines) {
             @{ Writes = @('trends\.db$', 'dashboard\.html$'); Setup = { param($sandbox)
                     $file = Join-Path $sandbox.Transcripts "$($ProjectSessions.one).jsonl"
                     [IO.File]::AppendAllText($file, (New-Transcript $sandbox $ProjectSessions.one ([DateTime]::UtcNow.AddMinutes(-2)) 1 'claude-opus-4-5-20251101' $false), $Utf8)
-                    # The Stop case above started the flush's 2-minute throttle and wrote the
-                    # page, which a quiet build keeps while it is younger than 60 s.
-                    foreach ($name in '.last-session-end-refresh', 'dashboard.html') {
+                    # The Stop case above started the flush's 2-minute throttle and a detached
+                    # rebuild: the flush starts the next one only 10 minutes after the last page
+                    # and the last start (the stamp), and the rebuild's launch claim holds 60 s.
+                    foreach ($name in '.last-session-end-refresh', 'dashboard.html', 'dashboard.flush-rebuild.stamp', 'dashboard.heal.lock') {
                         $file = Join-Path $sandbox.Snap $name
-                        if (Test-Path -LiteralPath $file) { [IO.File]::SetLastWriteTimeUtc($file, [DateTime]::UtcNow.AddMinutes(-5)) }
+                        if (Test-Path -LiteralPath $file) { [IO.File]::SetLastWriteTimeUtc($file, [DateTime]::UtcNow.AddMinutes(-15)) }
                     }
                 } })
     )
