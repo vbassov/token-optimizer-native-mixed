@@ -868,7 +868,7 @@ function Invoke-Case($Sandbox, $Case) {
     $trace = Join-Path $Sandbox.Work 'trace.txt'
     if ($Case.Kind -eq 'hook') {
         Remove-Item -LiteralPath $trace -Force -ErrorAction SilentlyContinue
-        $environment['TOIDX_HOOK_TRACE'] = $trace
+        $environment['TOKOPT_HOOK_TRACE'] = $trace
     }
     Assert-Sandbox $Sandbox $environment
     if ($Case.Setup) { & $Case.Setup $Sandbox }

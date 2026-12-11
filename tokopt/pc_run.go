@@ -23,7 +23,7 @@ import (
 	"time"
 )
 
-// pcNativeLabel is what TOIDX_HOOK_TRACE records for an answer given natively.
+// pcNativeLabel is what TOKOPT_HOOK_TRACE records for an answer given natively.
 const pcNativeLabel = "compact-native"
 
 const (

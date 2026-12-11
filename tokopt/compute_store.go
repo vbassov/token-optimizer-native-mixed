@@ -175,7 +175,7 @@ func computeRetireOld(path string) bool {
 // The dashboard build calls it before its units run; a hook never does.
 // Results are not copied: they were keyed on the old binary's hash.
 func computeMigrateOld(root string) int {
-	if root == "" || os.Getenv("TOIDX_COMPUTE_CACHE") == "0" {
+	if root == "" || os.Getenv("TOKOPT_COMPUTE_CACHE") == "0" {
 		return 0
 	}
 	old := filepath.Join(root, computeCacheName) + computeOldSuffix

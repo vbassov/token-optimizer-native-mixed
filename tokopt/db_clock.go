@@ -1,6 +1,6 @@
 package main
 
-// db_clock.go: the dashboard's clock. TOIDX_DASHBOARD_NOW pins it for the A/B
+// db_clock.go: the dashboard's clock. TOKOPT_DASHBOARD_NOW pins it for the A/B
 // harness (seconds since the epoch); everything else reads dbCtx.Now.
 
 import (
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const dbNowEnv = "TOIDX_DASHBOARD_NOW"
+const dbNowEnv = "TOKOPT_DASHBOARD_NOW"
 
 // dbClock returns time.Now, or the pinned instant.
 func dbClock(getenv func(string) string) (func() time.Time, error) {

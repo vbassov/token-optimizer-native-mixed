@@ -45,7 +45,7 @@ var (
 )
 
 func initComputeCache(cacheDir string) {
-	if os.Getenv("TOIDX_COMPUTE_CACHE") == "0" {
+	if os.Getenv("TOKOPT_COMPUTE_CACHE") == "0" {
 		return
 	}
 	start := time.Now()
