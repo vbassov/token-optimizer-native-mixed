@@ -10,7 +10,7 @@ package main
 //
 // session_text reuses the SubagentStart port (ch_hint.go: chHintEnabled,
 // chProjectRoot, chIndexComplete, chHintText, chCleanHints) and adds what that
-// port hands off: warm_index's detached index build (`toidx codemap refresh`,
+// port hands off: warm_index's detached index build (`tokopt codemap refresh`,
 // the native codemap.py) when the index is missing or incomplete and no fresh
 // .building lock exists.
 

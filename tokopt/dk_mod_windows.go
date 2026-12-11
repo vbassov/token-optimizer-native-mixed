@@ -2,7 +2,7 @@
 
 package main
 
-// dk_mod_windows.go: `toidx mod-action`, the port of `measure.py mod-action`
+// dk_mod_windows.go: `tokopt mod-action`, the port of `measure.py mod-action`
 // (_measure/mod_action_booking.main / record and mod_action_diagnostics.log).
 // One JSON event on stdin is booked: keep-warm spend rows (warm,
 // warm-prepare, warm-cancel, warm-unproved: dk_mod_warm_windows.go with the

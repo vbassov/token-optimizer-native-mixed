@@ -2,7 +2,7 @@
 
 package main
 
-// mc_sc_core_windows.go: `toidx subagent-cache status|enable|disable|scan
+// mc_sc_core_windows.go: `tokopt subagent-cache status|enable|disable|scan
 // [--since X] [--json]`, the port of `measure.py subagent-cache`
 // (skills/token-optimizer/scripts/_measure/cache_policy.py):
 //

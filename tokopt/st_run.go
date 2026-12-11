@@ -11,7 +11,7 @@ package main
 //	Stop     continuity.compact_capture(trigger="stop") for the payload's
 //	         transcript, then start the detached flush worker
 //	         `measure.py session-end-flush-worker --trigger stop --quiet --defer
-//	         --session-id S --transcript-path T` (natively: `toidx flush-worker`,
+//	         --session-id S --transcript-path T` (natively: `tokopt flush-worker`,
 //	         fl_spawn_windows.go), then, when the session has no quality cache
 //	         yet, the first-turn quality bootstrap (stQualityBoot; its
 //	         systemMessage, if any, is the only stdout)

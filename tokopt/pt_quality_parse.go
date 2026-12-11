@@ -1,7 +1,7 @@
 package main
 
-// pt_quality_parse.go: the transcript parser of the due quality tick (slice
-// B2, posttool-spec.md section 13), ported from
+// pt_quality_parse.go: the transcript parser of the due quality tick, ported
+// from
 // skills/token-optimizer/scripts/_measure/quality_archive.py:
 // _parse_jsonl_for_quality (465-793) with its recovery tracker
 // (_rec_track_tool_use / _rec_track_tool_result / _finalize_compaction_boundary

@@ -2,7 +2,7 @@
 
 package main
 
-// mc_health_windows.go: `toidx health` and `toidx kill-stale` (daemon.py
+// mc_health_windows.go: `tokopt health` and `tokopt kill-stale` (daemon.py
 // session_health / kill_stale_sessions, Windows paths only, with
 // session_activity.py and heal_report.py). The process table comes straight from
 // procs_windows.go instead of the CSV round trip. Windows has no ORPHAN class

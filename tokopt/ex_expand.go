@@ -1,7 +1,7 @@
 package main
 
 // ex_expand.go: `measure.py expand` (cli.py:2075, quality_archive.expand_archived
-// and its helpers) for `toidx expand`: argument parsing, --list, the archive
+// and its helpers) for `tokopt expand`: argument parsing, --list, the archive
 // lookup (with the cross-runtime fallback), the full read and the bounded
 // windows. Everything is planned first (stdout, stderr, exit code, the side
 // effects that follow); a step this port cannot reproduce panics with
@@ -548,14 +548,14 @@ func exArchived(o *exOptions) *exResult {
 
 // exWindowCommand is _expand_window_command: a runnable expand command for one
 // window, the entry's own session pinned. Without a plugin root there is no
-// measure.py to name: the running toidx binary serves the command.
+// measure.py to name: the running tokopt binary serves the command.
 func exWindowCommand(id, sdName, args string) string {
 	base, ok := exPointerCommand(id)
 	if !ok {
 		if ptPluginRoot != "" {
 			ptQFail("plugin scripts directory unresolved for the expand command")
 		}
-		base = ptShellPath(rpToidxPath("")) + " expand " + id
+		base = ptShellPath(rpBinPath("")) + " expand " + id
 	}
 	cmd := base + " --session " + ptShellPath(sdName)
 	if args != "" {

@@ -2,7 +2,7 @@
 
 package main
 
-// uc_route_windows.go: `toidx route --task "..." [--json]`, pricing._cmd_route
+// uc_route_windows.go: `tokopt route --task "..." [--json]`, pricing._cmd_route
 // over routing_advisor.recommend with the "claude" platform row (the only host
 // of this fork).
 

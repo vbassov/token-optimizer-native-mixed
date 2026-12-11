@@ -4,9 +4,9 @@ package main
 
 // dm_cli_windows.go: the daemon commands run outside a hook:
 //
-//	toidx setup-daemon [--dry-run] [--uninstall] [--this-install-only]
-//	toidx daemon-revive
-//	toidx daemon-status
+//	tokopt setup-daemon [--dry-run] [--uninstall] [--this-install-only]
+//	tokopt daemon-revive
+//	tokopt daemon-status
 //
 // (daemon.py _setup_daemon_cli / setup_daemon / _uninstall_task_scheduler_daemon,
 // cli.py "daemon-revive" and "daemon-status"). Install, ensure, heal and restart

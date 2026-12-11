@@ -2,7 +2,7 @@
 
 package main
 
-// mc_sc_payoff_windows.go: the payoff scan behind `toidx subagent-cache`
+// mc_sc_payoff_windows.go: the payoff scan behind `tokopt subagent-cache`
 // (skills/token-optimizer/scripts/_measure/cache_policy.py):
 //
 //	subagent_cache_payoff        mcScPayoff

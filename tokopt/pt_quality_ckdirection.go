@@ -3,7 +3,7 @@ package main
 // pt_quality_ckdirection.go: checkpoint_direction.py (bounded recovery of the
 // recent user direction and the checkpoint constraints) plus the task-text
 // helpers it reads through (quality_archive._task_user_text and
-// _command_task_text), slice B4f of posttool-spec.md section 13.
+// _command_task_text).
 //
 // A bare built-in slash command is a task only when a skill of that name is
 // installed (installedSkill scans the skill directories).

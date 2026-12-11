@@ -1,6 +1,6 @@
 package main
 
-// col_schema.go: P1 of `toidx collect`, trends._init_trends_db
+// col_schema.go: P1 of `tokopt collect`, trends._init_trends_db
 // (skills/token-optimizer/scripts/_measure/trends.py:763-1183) with
 // measure._SCHEMA (measure.py:1378-1541) and trends._connect_trends_db
 // (trends.py:637). Installs colStepInit.

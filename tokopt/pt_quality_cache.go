@@ -1,7 +1,7 @@
 package main
 
 // pt_quality_cache.go: the cache, throttle and lease part of the due quality
-// tick (slice B3, posttool-spec.md section 13), ported from
+// tick, ported from
 // skills/token-optimizer/scripts/_measure/quality_archive.py quality_cache
 // (5188-5409) for the PostToolUse call quality_cache_gate makes
 // (throttle_seconds=120, quiet=True, pure_time_throttle=True, force=False,

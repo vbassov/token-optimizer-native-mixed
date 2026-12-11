@@ -335,7 +335,7 @@ func mcCompactStatus(c *ssCtx, settings jsonObj) []bool {
 					continue
 				}
 				cmd = hookCmdLegacy(cmd) // a hooks.json verb reads as its script
-				if mcCompactionRunner(cmd, event) || mcIsToidxCompact(c.plan.root, cmd) || strings.Contains(cmd, "measure.py") &&
+				if mcCompactionRunner(cmd, event) || mcIsOurCompact(c.plan.root, cmd) || strings.Contains(cmd, "measure.py") &&
 					(strings.Contains(cmd, "compact-capture") || strings.Contains(cmd, "compact-restore") ||
 						event == "SessionEnd" && (strings.Contains(cmd, "session-end-flush") || strings.Contains(cmd, "collect"))) {
 					status[i] = true
@@ -347,22 +347,22 @@ func mcCompactStatus(c *ssCtx, settings jsonObj) []bool {
 	return status
 }
 
-// mcToidxCompactCommands is the four smart-compact hooks, run by the binary, in
+// mcOurCompactCommands is the four smart-compact hooks, run by the binary, in
 // mcCompactEvents order.
-func mcToidxCompactCommands(root string) []string {
-	bin := ssHHealSh(rpToidxPath(root))
+func mcOurCompactCommands(root string) []string {
+	bin := ssHHealSh(rpBinPath(root))
 	head := "[ -r " + bin + " ] || exit 0; " + bin + " "
 	return []string{head + "compact-capture --trigger auto", head + "compact-restore",
 		head + "compact-capture --trigger stop", head + "compact-capture --trigger end"}
 }
 
-// mcIsToidxCompact reports a hook command exactly as this install wrote it,
+// mcIsOurCompact reports a hook command exactly as this install wrote it,
 // under the binary's current or former name (LegacyBinName). Only script installs
 // write these lines, so the folder is the same before and after the rename.
-func mcIsToidxCompact(root, cmd string) bool {
+func mcIsOurCompact(root, cmd string) bool {
 	cmd = strings.TrimSuffix(cmd, " --new-session-only")
 	cmd = strings.ReplaceAll(cmd, "/native/bin/"+LegacyBinName+".exe", "/native/bin/tokopt.exe")
-	return containsStr(mcToidxCompactCommands(root), cmd)
+	return containsStr(mcOurCompactCommands(root), cmd)
 }
 
 func runSetupSmartCompact(args []string) int {
@@ -433,7 +433,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	}
 
 	// Only a script install writes hooks, so only it builds the commands.
-	commands := mcToidxCompactCommands(c.plan.root)
+	commands := mcOurCompactCommands(c.plan.root)
 	before := ssQBarContextsOf(settings)
 	mine := ssDeepCopy(settings).(jsonObj)
 	hooks := jsonObj{}
@@ -582,7 +582,7 @@ func mcSmartCompactRemove(c *ssCtx, line func(string), settings jsonObj, dry boo
 			kept, dropped, _ := ssHHealMapGroups(hooks, event, func(group, hook jsonObj) (any, bool, bool) {
 				cmd, ok := ptQGet(hook, "command", nil).(string)
 				drop := ok && (strings.Contains(cmd, "compact-capture") || strings.Contains(cmd, "compact-restore")) &&
-					(mcIsToidxCompact(c.plan.root, cmd) || owner.owns(event, group, hook))
+					(mcIsOurCompact(c.plan.root, cmd) || owner.owns(event, group, hook))
 				return hook, !drop, false
 			})
 			hooks = kept

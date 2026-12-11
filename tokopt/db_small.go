@@ -1,6 +1,6 @@
 package main
 
-// db_small.go: the small dashboard cards (native/dashboard-contract.md, unit
+// db_small.go: the small dashboard cards (dashboard-contract.md, unit
 // "small"): archive_replacement_check, feature_health, coverage_funnel,
 // holdout, pricing_tier, pricing_tier_label. memory_review is the unit
 // "small-memory" (db_small_memory.go): it reads the snapshot's components.

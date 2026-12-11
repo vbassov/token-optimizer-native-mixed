@@ -1,6 +1,6 @@
 package main
 
-// db_detect_run.go: the waste detectors the dashboard's coach runs (native/dashboard-contract.md,
+// db_detect_run.go: the waste detectors the dashboard's coach runs (dashboard-contract.md,
 // unit "coach-detectors"). It delivers no model key and registers no unit: coach-core calls the
 // db_detect_ entry points below from its port of audit.generate_coach_data.
 //

@@ -1,6 +1,6 @@
 package main
 
-// pt_recovery.go: recovery_output.is_expand_command (posttool-spec.md slice F):
+// pt_recovery.go: recovery_output.is_expand_command:
 // is a Bash/PowerShell command this installation's own `tokopt expand`?
 // (false, false) = "not sure": the call is skipped.
 
@@ -59,5 +59,5 @@ func ptIsExpandCommand(command string) (isExpand, sure bool) {
 	if runeLen(command) > 16_384 {
 		return false, true
 	}
-	return exIsToidxExpand(command) // ex_pointer.go
+	return exIsBinExpand(command) // ex_pointer.go
 }

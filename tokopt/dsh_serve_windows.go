@@ -2,7 +2,7 @@
 
 package main
 
-// dsh_serve_windows.go: `toidx dashboard --serve [--host H] [--port P]`,
+// dsh_serve_windows.go: `tokopt dashboard --serve [--host H] [--port P]`,
 // _measure/dashboard.py _serve_dashboard: one page over HTTP, served only at
 // localhost, single-threaded like socketserver.TCPServer (one request at a
 // time, HTTP/1.0-style: the connection closes after each response).

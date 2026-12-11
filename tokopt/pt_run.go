@@ -1,6 +1,6 @@
 package main
 
-// pt_run.go: posttooluse_runner.main in Go (posttool-spec.md section 1).
+// pt_run.go: posttooluse_runner.main in Go.
 //
 // Two phases. The plan reads the payload, the environment and the files it
 // must look at, and decides whether every handler the payload needs is one

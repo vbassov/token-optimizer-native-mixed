@@ -1,7 +1,7 @@
 package main
 
 // db_counted.go: the counted-ledger cards of the dashboard's savings payload (unit
-// "savings-counted", native/dashboard-contract.md 7.2): savings.counted_cumulative,
+// "savings-counted", dashboard-contract.md 7.2): savings.counted_cumulative,
 // savings.counted_period and savings.token_type_breakdown, exactly as
 // savings._dashboard_savings_data(days=30) sets them.
 //

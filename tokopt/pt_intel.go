@@ -1,7 +1,7 @@
 package main
 
 // pt_intel.go: context_intel.handle_post_tool_use and
-// activity_tracker.log_tool_use (posttool-spec.md section 3).
+// activity_tracker.log_tool_use.
 
 import (
 	"crypto/sha256"

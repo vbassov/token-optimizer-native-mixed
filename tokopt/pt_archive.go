@@ -1,7 +1,7 @@
 package main
 
 // pt_archive.go: archive_result.archive_result(quiet=True) for results it
-// does not archive (posttool-spec.md section 4): recovery outputs, media,
+// does not archive: recovery outputs, media,
 // empty results and results under 4096 characters. Larger results go to
 // pt_archive_big.go. Recovery commands (`measure.py expand`) are judged in
 // pt_recovery.go. MCP results near MAX_MCP_OUTPUT_TOKENS also log an mcp_cap

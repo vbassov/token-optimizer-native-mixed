@@ -13,7 +13,7 @@ package main
 // are out of the fork's scope.
 //
 // The process table, identity classification and schtasks reader are the
-// `toidx health` port's (mc_health_windows.go); this unit adds the injected
+// `tokopt health` port's (mc_health_windows.go); this unit adds the injected
 // clock (Python's datetime.now / time.time are the build's frozen clock) and
 // the full session dicts the dashboard embeds. TOKEN_OPTIMIZER_NO_PROC_SCAN is
 // not read by any of these Python functions, so it is not read here either.

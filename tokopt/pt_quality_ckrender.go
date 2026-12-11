@@ -1,7 +1,7 @@
 package main
 
-// pt_quality_ckrender.go: the checkpoint markdown, slice B4f of
-// posttool-spec.md section 13: continuity._checkpoint_section,
+// pt_quality_ckrender.go: the checkpoint markdown:
+// continuity._checkpoint_section,
 // _cap_section_lines, _render_checkpoint_sections, _checkpoint_sections, the
 // fill phrase helpers they call (quality_archive._format_context_fill,
 // _format_window_note, _format_reduced_window_note, _format_window_size,

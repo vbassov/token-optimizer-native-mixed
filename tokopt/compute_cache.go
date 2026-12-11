@@ -1,6 +1,6 @@
 package main
 
-// Result cache for "toidx compute". A dashboard regen sends every transcript
+// Result cache for "tokopt compute". A dashboard regen sends every transcript
 // of its window each time, and a job's result depends only on the job line,
 // the scan's version (scan_versions.go) and the parts of the context file the
 // job read. Each ok result is a row of the results table of

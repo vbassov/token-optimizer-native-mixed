@@ -1,7 +1,7 @@
 package main
 
 // ex_window.go: archive_window.py (bounded reads over an archived tool
-// result) for `toidx expand`. All offsets are 0-based rune (code point)
+// result) for `tokopt expand`. All offsets are 0-based rune (code point)
 // offsets into the stored response, as in Python; line numbers are 1-based and
 // lines split on "\n" only.
 

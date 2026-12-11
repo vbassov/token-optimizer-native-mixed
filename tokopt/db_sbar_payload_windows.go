@@ -24,7 +24,7 @@ package main
 //
 // The cache files, the lock and for_session are db_statusbar.go; the savings object is
 // db_sbar_savings_windows.go. Contract decision 3: the refresh child is this binary
-// (`toidx status-bar --session <sid> --sync --release-lock`).
+// (`tokopt status-bar --session <sid> --sync --release-lock`).
 //
 // Python's `except Exception` blocks are dbSbarTry: a dbSbarRaise is an exception this
 // port reproduces; ptQFail is one it does not (exit 75: the caller runs measure.py).
@@ -972,7 +972,7 @@ func dbSbarChildEnv(token string) []string {
 
 // ---- the subcommand --------------------------------------------------------------------------
 
-// runStatusBar is `toidx status-bar --session <id> [--json] [--transcript P] [--sync
+// runStatusBar is `tokopt status-bar --session <id> [--json] [--transcript P] [--sync
 // [--release-lock]] [--no-savings]`: one JSON object, exit 0 (2 on bad usage). Exit 75 (dbExitFallback)
 // when this binary cannot handle the call.
 func runStatusBar(args []string) int {

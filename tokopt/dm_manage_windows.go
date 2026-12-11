@@ -2,7 +2,7 @@
 
 package main
 
-// dm_manage_windows.go: `toidx api-manage <skill/archive|skill/restore|
+// dm_manage_windows.go: `tokopt api-manage <skill/archive|skill/restore|
 // mcp/disable|mcp/enable> <name>`, the daemon's Manage-tab child (cli.py
 // "api-manage"): dashboard._manage_skill / _manage_mcp,
 // structural_ledger.record_skill_action and _collect_management_data. One JSON

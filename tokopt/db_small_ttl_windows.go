@@ -1,6 +1,6 @@
 package main
 
-// db_small_ttl_windows.go: the small-ttl unit (native/dashboard-contract.md, unit "small-ttl"):
+// db_small_ttl_windows.go: the small-ttl unit (dashboard-contract.md, unit "small-ttl"):
 // ttl_period_summary, the 7- and 30-day cache-write TTL mix.
 //
 // Mirrors (skills/token-optimizer/scripts/_measure/):

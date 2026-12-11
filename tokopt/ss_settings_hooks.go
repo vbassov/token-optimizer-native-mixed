@@ -82,7 +82,7 @@ func ssHookCommandIdentity(cmd string) string {
 	if strings.Contains(cmd, `D="$(ls -d `) {
 		cmd = reSub(ssResolverRe(), cmd, func(*regexp2.Match) string { return `D=""` }, 0)
 	}
-	// A hooks.json command names its handler after the front door (toidx hook,
+	// A hooks.json command names its handler after the front door (tokopt hook,
 	// or run.py in older releases); the shell text around it is not identity.
 	if m := reSearch(ssDoorRe(), cmd); m != nil {
 		cmd, _, _, _ = pyreGroup(m, 1)

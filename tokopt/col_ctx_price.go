@@ -1,6 +1,6 @@
 package main
 
-// col_ctx_price.go (P2): the rate cards `toidx compute` prices with, built
+// col_ctx_price.go (P2): the rate cards `tokopt compute` prices with, built
 // without Python. Ports of measure.py: _FALLBACK_CLAUDE_MODELS /
 // _FALLBACK_CLAUDE_MODELS_LC (434-484), PRICING_TIERS (490-512),
 // ANTHROPIC_LONG_CONTEXT_INPUT_THRESHOLD (518), _SONNET_INTRO_RATES (531),

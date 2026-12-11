@@ -3,7 +3,7 @@
 package main
 
 // db_effect_windows.go: the typical-session effect card of the savings payload (unit
-// "savings-effect", native/dashboard-contract.md 7.2): savings.session_effect, as
+// "savings-effect", dashboard-contract.md 7.2): savings.session_effect, as
 // headline.attach(savings_data, days=30) sets it inside _dashboard_savings_data.
 //
 // Mirrors (skills/token-optimizer/scripts/_measure/):

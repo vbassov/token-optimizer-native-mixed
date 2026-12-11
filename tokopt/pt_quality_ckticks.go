@@ -3,7 +3,7 @@ package main
 // pt_quality_ckticks.go: the checkpoint decisions at the end of
 // quality_cache (quality_archive.py 5576-5590): _maybe_progressive_checkpoint,
 // _maybe_checkpoint_on_quality_or_milestone, _checkpoint_cooldown_remaining and
-// _record_checkpoint_metadata (slice B4f of posttool-spec.md section 13).
+// _record_checkpoint_metadata.
 //
 // tickCheckpoints is one function for both phases. Dry (the plan) simulates
 // the cache file in memory and builds each checkpoint without writing, so

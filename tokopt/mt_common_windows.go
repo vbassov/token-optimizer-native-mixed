@@ -764,15 +764,15 @@ func mtErrText(err error) string {
 
 // mtMeasureHint is dashboard._hint(text) on Windows: "python3 measure.py"
 // becomes _measure_cli(), `python "<resolved measure.py>"`. Without a plugin
-// root there is no measure.py to name: the toidx binary takes its place.
+// root there is no measure.py to name: the tokopt binary takes its place.
 func mtMeasureHint(text string) string {
 	if strings.Contains(text, "TOKEN_OPTIMIZER_RUNTIME=") {
 		ptQFail("runtime-prefixed hint")
 	}
 	if ptPluginRoot == "" {
-		return strings.ReplaceAll(text, "python3 measure.py", ptShellPath(rpToidxPath("")))
+		return strings.ReplaceAll(text, "python3 measure.py", ptShellPath(rpBinPath("")))
 	}
-	cli, ok := rpMeasureCLI(ptPluginRoot) // the toidx binary once measure.py is gone
+	cli, ok := rpMeasureCLI(ptPluginRoot) // the tokopt binary once measure.py is gone
 	if !ok {
 		ptQFail("measure.py path unresolved")
 	}

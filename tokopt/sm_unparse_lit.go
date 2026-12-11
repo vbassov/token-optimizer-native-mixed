@@ -302,7 +302,8 @@ func smuStrLiteral(s string, quoteTypes []string, escWS bool) (string, []string)
 
 // smuNonPrintableTable lists the code points c with not chr(c).isprintable() in
 // CPython 3.12 as "gap.len" hex pairs (gap from the end of the previous range).
-// Regenerate with: python3.12 -I native/tests/sm_unparse_dump_many.py --nonprintable
+// Regenerate with: python3.12 -I sm_unparse_dump_many.py --nonprintable (the
+// script is in git history: `git show a4a4ad61^:native/tests/sm_unparse_dump_many.py`).
 const smuNonPrintableTable = `
 0.20 5f.22 c.1 2ca.2 6.4 7.1 1.1 14.1 18d.1 26.2 32.2 3.1 37.8 1b.4 6.11 16.1
 c0.1 30.2 3b.2 65.e 3b.2 31.2 f.1 1c.2 1.1 b.5 1f.9 4a.1 a1.1 8.2 2.2 16.1

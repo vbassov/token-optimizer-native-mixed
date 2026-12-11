@@ -16,9 +16,8 @@ package main
 //
 // Every Bash, Read, Edit, ... call reaches context_intel (an activity row in
 // the session store) and often archive_result, bash_compress (thrash guard,
-// coverage row) or read_cache. Those calls go to pt_run.go (pt_*.go,
-// posttool-spec, see tokopt/README.md "Specs"). What it cannot judge is left alone and
-// logged.
+// coverage row) or read_cache. Those calls go to pt_run.go (pt_*.go). What it
+// cannot judge is left alone and logged.
 //
 // The decision is made only on a payload read to EOF, at most
 // postToolAnswerCap bytes, valid UTF-8 that encoding/json accepts as an

@@ -2,7 +2,7 @@
 
 package main
 
-// mc_kwtick_windows.go: `toidx keepwarm-tick [--dry-run] [--quiet]`, the
+// mc_kwtick_windows.go: `tokopt keepwarm-tick [--dry-run] [--quiet]`, the
 // port of cli.py "keepwarm-tick" -> cache_policy.keepwarm_tick ->
 // keepwarm_safety.scheduler_tick (the production path, gate=None), with
 // cache_policy._keepwarm_rotate_log, _keepwarm_emit_tick_observability,

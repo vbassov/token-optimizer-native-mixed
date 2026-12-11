@@ -2,7 +2,7 @@
 
 package main
 
-// mt_memory_windows.go: `toidx memory-review [--json] [--apply]
+// mt_memory_windows.go: `tokopt memory-review [--json] [--apply]
 // [--stale-days N] [--project-dir PATH]` (cli.py "memory-review"; audit.py
 // memory_review, _mr_parse_memory_index, _mr_scan_topic_files, the
 // _mr_detect_* detectors, _mr_compute_savings and _mr_apply_fixes, which only

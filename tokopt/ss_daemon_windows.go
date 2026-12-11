@@ -90,7 +90,7 @@ func ssDmnMeasurePy(c *ssCtx) string {
 }
 
 // ssDmnMeasureCLI is _measure_cli() on Windows: `python "<measure.py>"`; the
-// toidx binary once measure.py is gone (rpMeasureCLI).
+// tokopt binary once measure.py is gone (rpMeasureCLI).
 func ssDmnMeasureCLI(c *ssCtx) string {
 	s, ok := rpMeasureCLI(c.plan.root)
 	if !ok {

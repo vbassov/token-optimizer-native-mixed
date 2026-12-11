@@ -2,7 +2,7 @@
 
 package main
 
-// av_coach_windows.go: `toidx coach [--json] [--focus F]`
+// av_coach_windows.go: `tokopt coach [--json] [--focus F]`
 // (cache_policy._coach_cli, and what generate_coach_data adds for it beyond
 // the dashboard's Coach tab: focus_area, deterministic_candidates and
 // quality_archive._coach_compact_advice_block).

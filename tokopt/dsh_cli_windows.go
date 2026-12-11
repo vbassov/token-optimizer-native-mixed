@@ -2,7 +2,7 @@
 
 package main
 
-// dsh_cli_windows.go: `toidx dashboard`, cli.py "dashboard":
+// dsh_cli_windows.go: `tokopt dashboard`, cli.py "dashboard":
 // _measure/dashboard.py _dispatch_dashboard, the console side of
 // generate_standalone_dashboard and _open_dashboard, with
 // quality_archive._running_under_hook / _dashboard_hook_budget_seconds /
@@ -299,9 +299,9 @@ func dshGeneratePage(c *dbCtx, arm func()) (string, error) {
 	remote := ""
 	if !c.Quiet {
 		// hint_python() and _display_path(Path(__file__).resolve()); unsure before the write
-		// Once measure.py is gone the hint names toidx, and measure.py is never resolved.
+		// Once measure.py is gone the hint names tokopt, and measure.py is never resolved.
 		if rpScriptGone(c.PluginRoot, "measure.py") {
-			remote = c.DisplayPath(rpToidxPath(c.PluginRoot)) + " dashboard --serve"
+			remote = c.DisplayPath(rpBinPath(c.PluginRoot)) + " dashboard --serve"
 		} else {
 			remote = "python " + c.DisplayPath(ssMeasurePy(&ssCtx{plan: hookPlan{root: c.PluginRoot}})) + " dashboard --serve"
 		}

@@ -323,7 +323,7 @@ func ssSCRecordDecision(c *ssCtx, marker, decision jsonObj, now float64) {
 }
 
 // ssSCSpawnScan is _subagent_cache_spawn_scan(now, since_ts): take the scan
-// lock, then start `toidx subagent-cache scan [--since X]` detached with the
+// lock, then start `tokopt subagent-cache scan [--since X]` detached with the
 // lock token in its environment.
 func ssSCSpawnScan(c *ssCtx, now float64, since *float64) {
 	args := []string{"subagent-cache", "scan"}

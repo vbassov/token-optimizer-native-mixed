@@ -41,7 +41,7 @@ function _pluginTreeGone() {
   // __dirname is this script's directory: <tree>/skills/token-optimizer/scripts
   // (plugin cache) or <repo>/skills/token-optimizer/scripts (dev/script install).
   // A real install ships measure.py beside statusline.js, or hooks/hooks.json at
-  // the root of the tree (which stays once measure.py is replaced by toidx). If
+  // the root of the tree (which stays once measure.py is replaced by tokopt). If
   // both are gone while statusline.js remains, the plugin tree is being or has
   // been removed, and a working status line would be a lie.
   try {

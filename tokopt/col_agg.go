@@ -148,7 +148,7 @@ func colMigrateModelDaily(e *colEnv, db *sqlDB) {
 
 // colMeasureHint is dashboard._hint(text) on Windows for a bare
 // `python3 measure.py <subcommand>` hint: the prefix becomes _measure_cli(),
-// `python "<resolved measure.py>"` (the toidx binary once measure.py is gone).
+// `python "<resolved measure.py>"` (the tokopt binary once measure.py is gone).
 // When measure.py cannot be located (no plugin root) or resolved the way
 // Python resolves measure.__file__, the hint names this binary, which runs the
 // same subcommand.
@@ -158,7 +158,7 @@ func colMeasureHint(text string) string {
 		cli, ok = rpMeasureCLI(ptPluginRoot)
 	}
 	if !ok {
-		cli = ptShellPath(rpToidxPath(ptPluginRoot))
+		cli = ptShellPath(rpBinPath(ptPluginRoot))
 	}
 	return strings.ReplaceAll(text, "python3 measure.py", cli)
 }

@@ -2,7 +2,7 @@ package main
 
 // pt_quality_trends.go: trends._log_compression_event (trends.py 1516-1583)
 // for the quality tick's events (loop detection, quality and fresh-session
-// nudges, slice B4 of posttool-spec.md section 13), with what it reaches:
+// nudges), with what it reaches:
 // _init_trends_db (trends.py 763-1183), pricing._resolve_session_model
 // (pricing.py 306-) and sessions._normalize_model_name (sessions.py 1150).
 //

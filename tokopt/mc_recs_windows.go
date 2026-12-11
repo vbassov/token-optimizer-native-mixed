@@ -2,7 +2,7 @@
 
 package main
 
-// mc_recs_windows.go: `toidx recommendations [status|refresh] [--json]`, the
+// mc_recs_windows.go: `tokopt recommendations [status|refresh] [--json]`, the
 // port of `measure.py recommendations`
 // (skills/token-optimizer/scripts/_measure/cache_policy.py):
 //
@@ -319,7 +319,7 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) jsonObj {
 	}
 	cli := "python3 " + chShlexQuote(ssDmnMeasurePy(c))
 	if rpScriptGone(c.plan.root, "measure.py") {
-		cli = chShlexQuote(rpToidxPath(c.plan.root))
+		cli = chShlexQuote(rpBinPath(c.plan.root))
 	}
 	numbers := jsonObj{{"setting", current}, {"recommended", nil}, {"measure", nil}}
 	if payoff != nil {

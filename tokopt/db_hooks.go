@@ -326,7 +326,7 @@ func dbHooksSmartCompact(c *dbCtx, settings any) jsonObj {
 					continue
 				}
 				cmd = hookCmdLegacy(cmd) // a hooks.json verb reads as its script
-				if dbHooksIsRunner(cmd, event) || mcIsToidxCompact(c.PluginRoot, cmd) || strings.Contains(cmd, "measure.py") && (strings.Contains(cmd, "compact-capture") ||
+				if dbHooksIsRunner(cmd, event) || mcIsOurCompact(c.PluginRoot, cmd) || strings.Contains(cmd, "measure.py") && (strings.Contains(cmd, "compact-capture") ||
 					strings.Contains(cmd, "compact-restore") ||
 					(event == "SessionEnd" && (strings.Contains(cmd, "session-end-flush") || strings.Contains(cmd, "collect")))) {
 					installed = true

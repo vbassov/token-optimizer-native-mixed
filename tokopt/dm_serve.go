@@ -1,6 +1,6 @@
 package main
 
-// dm_serve.go: `toidx serve`, the Go replacement of the scheduled task's
+// dm_serve.go: `tokopt serve`, the Go replacement of the scheduled task's
 // `pythonw dashboard-server.py` (daemon._generate_daemon_script). Start-up order
 // is the script's: cap and reopen the logs, thrash/uninstall tombstone check,
 // bind address (env, host file, 127.0.0.1), bind, serve. Every failure that the

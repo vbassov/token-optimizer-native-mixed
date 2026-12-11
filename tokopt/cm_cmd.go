@@ -1,6 +1,6 @@
 package main
 
-// cm_cmd.go: `toidx codemap ...`, codemap.py natively: find | show | callers |
+// cm_cmd.go: `tokopt codemap ...`, codemap.py natively: find | show | callers |
 // outline | deps | refresh | stats, the same options, answer text, caps, ledger
 // rows and exit codes. Lookups fail open: any index problem is one line asking
 // the agent to use Grep/Read, exit 0.

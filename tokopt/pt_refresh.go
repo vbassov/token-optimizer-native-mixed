@@ -3,7 +3,7 @@ package main
 // pt_refresh.go: read_cache.handle_invalidate's refresh path, for an edited
 // file the session has a read-cache row for: the row is rewritten with the
 // file's new size and mtime (and, in delta mode, its redacted content goes to
-// cached_content) under the reset-epoch guard (posttool-spec.md section 5).
+// cached_content) under the reset-epoch guard.
 
 import (
 	"bytes"

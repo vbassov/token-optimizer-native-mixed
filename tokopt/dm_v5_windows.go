@@ -2,7 +2,7 @@
 
 package main
 
-// dm_v5_windows.go: `toidx v5 [status|enable|disable|welcome|info] [feature]
+// dm_v5_windows.go: `tokopt v5 [status|enable|disable|welcome|info] [feature]
 // [--json]`, cli.py "v5" (lifecycle._get_v5_feature_status, _set_v5_feature,
 // _is_v5_feature_enabled, _show_v5_welcome) over the registry in
 // ss_eh_misc_welcome_windows.go and dm_manage_windows.go.

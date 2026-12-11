@@ -13,9 +13,9 @@ package main
 //   - Port of trends._log_spawn_failure (trends.py:1423) and
 //     baseline_provenance.install_evidence (baseline_provenance.py:26-111).
 //
-// The drain child is `toidx upgrade-drain --quiet` (col_upgrade.go), which runs
+// The drain child is `tokopt upgrade-drain --quiet` (col_upgrade.go), which runs
 // `python measure.py upgrade-drain --quiet` itself only when it hands off.
-// A spawn that cannot start (no toidx binary) is what Python's
+// A spawn that cannot start (no tokopt binary) is what Python's
 // _spawn_upgrade_drain does on an exception: a spawn-failures.log line and
 // False, never a hand-off (the collect has already committed).
 
@@ -396,10 +396,10 @@ type colBfExc struct{ typ, msg string }
 
 func (x colBfExc) Error() string { return x.msg }
 
-// colBfDefaultDrainArgv is the drain child: this toidx binary with
+// colBfDefaultDrainArgv is the drain child: this tokopt binary with
 // `upgrade-drain --quiet` (runColUpgradeDrain), in place of Python's
 // [sys.executable, measure.py, "upgrade-drain", "--quiet"]. Only a binary
-// named toidx is started, so a test binary or another host process that links
+// named tokopt is started, so a test binary or another host process that links
 // this code can never start a copy of itself.
 func colBfDefaultDrainArgv() ([]string, error) {
 	self, err := os.Executable()

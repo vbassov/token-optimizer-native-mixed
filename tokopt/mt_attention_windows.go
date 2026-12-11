@@ -2,8 +2,8 @@
 
 package main
 
-// mt_attention_windows.go: `toidx attention-score [FILE] [--json]` and
-// `toidx attention-optimize [FILE] [--dry-run] [--apply]` (cli.py branches of
+// mt_attention_windows.go: `tokopt attention-score [FILE] [--json]` and
+// `tokopt attention-optimize [FILE] [--dry-run] [--apply]` (cli.py branches of
 // the same names; audit.py attention_score / attention_optimize with
 // _parse_sections, _analyze_attention_sections, _find_critical_rules,
 // _classify_zone, _score_attention; measure._CRITICAL_PATTERN,

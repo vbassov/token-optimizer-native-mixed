@@ -13,7 +13,7 @@ import (
 // status and uninstall.
 func TestHwCompactCommandsWithoutPython(t *testing.T) {
 	root := t.TempDir()
-	commands := mcToidxCompactCommands(root)
+	commands := mcOurCompactCommands(root)
 	if len(commands) != len(mcCompactEvents) {
 		t.Fatalf("got %d commands", len(commands))
 	}
@@ -21,11 +21,11 @@ func TestHwCompactCommandsWithoutPython(t *testing.T) {
 		if strings.Contains(cmd, "python") || strings.Contains(cmd, "measure.py") {
 			t.Errorf("command names Python: %q", cmd)
 		}
-		if !mcIsToidxCompact(root, cmd) || !mcIsToidxCompact(root, cmd+" --new-session-only") {
+		if !mcIsOurCompact(root, cmd) || !mcIsOurCompact(root, cmd+" --new-session-only") {
 			t.Errorf("command not recognised: %q", cmd)
 		}
 	}
-	if mcIsToidxCompact(root, "echo compact-restore") {
+	if mcIsOurCompact(root, "echo compact-restore") {
 		t.Error("a user's command is claimed")
 	}
 }
@@ -41,12 +41,12 @@ func TestHwCompactRecognisesFormerBinaryName(t *testing.T) {
 	if err := os.WriteFile(exe, nil, 0o666); err != nil {
 		t.Fatal(err)
 	}
-	for _, cmd := range mcToidxCompactCommands(root) {
+	for _, cmd := range mcOurCompactCommands(root) {
 		old := strings.ReplaceAll(cmd, "/tokopt.exe", "/"+LegacyBinName+".exe")
-		if old == cmd || !mcIsToidxCompact(root, old) {
+		if old == cmd || !mcIsOurCompact(root, old) {
 			t.Errorf("former line not recognised: %q", old)
 		}
-		if mcIsToidxCompact(root, strings.ReplaceAll(old, "/native/bin/", "/other/native/bin/")) {
+		if mcIsOurCompact(root, strings.ReplaceAll(old, "/native/bin/", "/other/native/bin/")) {
 			t.Errorf("another folder's line is claimed: %q", old)
 		}
 	}

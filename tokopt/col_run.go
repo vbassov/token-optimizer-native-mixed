@@ -161,7 +161,7 @@ func colDispatchCollect(e *colEnv, logf func(string)) (ok bool) {
 }
 
 // colDispatchRun runs f, turning a hand-off panic into ok=false (logged) and
-// SQLite lock contention into ok=true, as `toidx collect` reports them.
+// SQLite lock contention into ok=true, as `tokopt collect` reports them.
 func colDispatchRun(logf func(string), f func()) (ok bool) {
 	defer func() {
 		r := recover()

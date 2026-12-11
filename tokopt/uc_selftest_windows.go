@@ -2,7 +2,7 @@
 
 package main
 
-// uc_selftest_windows.go: `toidx mod-action --selftest`,
+// uc_selftest_windows.go: `tokopt mod-action --selftest`,
 // _measure/mod_action_selftest.py: books a warm-prepare and a warm-cancel
 // through this binary in a temporary home and reads the ledger back.
 

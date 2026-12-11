@@ -1,7 +1,7 @@
 package main
 
 // pt_quality.go: the quality-cache --throttle-only subcommand, delegated by
-// the runner to quality_cache_gate.main (posttool-spec.md section 6). Go
+// the runner to quality_cache_gate.main. Go
 // answers only "not due": the throttle marker is missing or clearly younger
 // than 120 s. A due tick imports measure.py and goes to Python.
 

@@ -1,6 +1,6 @@
 package main
 
-// col_ctx.go (P2): the `toidx compute` context built natively, in place of
+// col_ctx.go (P2): the `tokopt compute` context built natively, in place of
 // native_compute._write_ctx (native_compute.py:111-193): rate cards per model
 // string (col_ctx_price.go), the installed skills sessions._resolve_installed_skill
 // reads (the skills half of audit.measure_components, audit.py:762-860, with

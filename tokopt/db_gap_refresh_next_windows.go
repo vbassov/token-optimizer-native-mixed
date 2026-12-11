@@ -5,9 +5,9 @@ package main
 // db_gap_refresh_next_windows.go: next_actions.on_savings_refresh, the status-bar nudge
 // (next_action.json, read back by next_actions.status_action: dbSbarNextAction), its first-seen
 // history (next_action_history.json) and the hour-long plan cache (next_apply_plan.json, read
-// back by `toidx next`: avNextCachedPlan).
+// back by `tokopt next`: avNextCachedPlan).
 //
-// Mirrors (skills/token-optimizer/scripts/_measure/), reusing the `toidx next` / apply-safe ports:
+// Mirrors (skills/token-optimizer/scripts/_measure/), reusing the `tokopt next` / apply-safe ports:
 //
 //	next_actions.on_savings_refresh                          below
 //	next_actions._read / _write / _cached_plan               avNextRead / avNextWrite / avNextCachedPlan
@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-// dbGapRfAvCtx is the facade the reused `toidx next` / apply-safe ports read, on this build's
+// dbGapRfAvCtx is the facade the reused `tokopt next` / apply-safe ports read, on this build's
 // paths, environment and clock.
 func dbGapRfAvCtx(c *dbCtx) *avCtx {
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},

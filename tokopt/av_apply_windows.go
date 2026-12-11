@@ -2,7 +2,7 @@
 
 package main
 
-// av_apply_windows.go: `toidx apply-safe [--json] [--yes] [--token T] [--only IDS]
+// av_apply_windows.go: `tokopt apply-safe [--json] [--yes] [--token T] [--only IDS]
 // [--undo RECEIPT] [--list]` (apply_safe.main / apply / undo / _receipts /
 // _append_receipt / _archive_paths / _intent / _restore_settings_format, the
 // selected-items path of dashboard.plugin_cleanup, dashboard._manage_skill /

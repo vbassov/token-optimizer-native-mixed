@@ -1,7 +1,8 @@
 package main
 
 // fd_run.go: what hooks/run.py decides before it starts a hook, ported with no
-// "not sure, ask run.py" outcome (package B of native/PYTHON-REMOVAL-INVENTORY.md).
+// "not sure, ask run.py" outcome (package B of PYTHON-REMOVAL-INVENTORY.md, in
+// git history: `git show dc0a5264:docs/archive/native/<file>`).
 //
 // hook.go used to hand every case it could not judge exactly to `python run.py`
 // (the "medium" plan). With no interpreter in the front door, each of those

@@ -1,6 +1,6 @@
 package main
 
-// col_main.go: `toidx collect [--days N] [--quiet|-q] [--rebuild] [--hook] [--user]`.
+// col_main.go: `tokopt collect [--days N] [--quiet|-q] [--rebuild] [--hook] [--user]`.
 //
 // Exit codes: 0 = done natively (what Python prints is on stdout, unless
 // --quiet); 75 = hand-off, nothing was printed and the caller runs
@@ -73,7 +73,7 @@ func colLogHandoff(e *colEnv, msg string) {
 	f.WriteString(time.Now().Format("15:04:05") + " " + msg + "\n")
 }
 
-// runCollect is the entry of `toidx collect`.
+// runCollect is the entry of `tokopt collect`.
 func runCollect(args []string) int {
 	e, ok := newColEnvLive(time.Now())
 	if !ok {

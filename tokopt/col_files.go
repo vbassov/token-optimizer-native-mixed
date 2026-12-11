@@ -1,6 +1,6 @@
 package main
 
-// col_files.go (P2): transcript discovery of `toidx collect`. Ports of
+// col_files.go (P2): transcript discovery of `tokopt collect`. Ports of
 // sessions.py: _find_all_jsonl_files (7-27), _find_subagent_jsonl_files
 // (30-48), _extract_skills_and_agents_from_subagent (51-98),
 // _clean_project_name (260-283), _sidechain_path_reason (392-398),

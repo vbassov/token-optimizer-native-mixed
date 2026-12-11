@@ -2,7 +2,7 @@
 
 package main
 
-// mt_selfcheck_windows.go: `toidx health-selfcheck` (cli.py
+// mt_selfcheck_windows.go: `tokopt health-selfcheck` (cli.py
 // "health-selfcheck"; daemon.py health_selfcheck). Same report shape and exit
 // code (1 when a probe fails), but the probes test the native Session Health
 // code (mc_health_windows.go, procs_windows.go) instead of the PowerShell /

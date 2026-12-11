@@ -2,7 +2,7 @@
 
 package main
 
-// uc_security_windows.go: `toidx security-report [--json]`,
+// uc_security_windows.go: `tokopt security-report [--json]`,
 // quality_archive._security_report. A custom pattern file Python cannot load is
 // reported as inactive with Python's generic text; a state this port cannot
 // reproduce hands off.

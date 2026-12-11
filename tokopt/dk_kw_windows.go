@@ -2,7 +2,7 @@
 
 package main
 
-// dk_kw_windows.go: `toidx keepwarm-decide`, the port of `measure.py
+// dk_kw_windows.go: `tokopt keepwarm-decide`, the port of `measure.py
 // keepwarm-decide` (poc_commands -> keepwarm_auto.main). args are the words
 // after the command. Subcommands: set on|off, reset-headless-proof, status
 // [--json], headless (keepwarm_safety.desktop_headless_main:

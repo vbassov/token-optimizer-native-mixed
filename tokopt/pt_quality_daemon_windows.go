@@ -4,7 +4,7 @@ package main
 
 // pt_quality_daemon_windows.go: measure._daemon_midsession_pulse() (daemon.py
 // 6082-6205), the dashboard-daemon liveness pulse quality_cache_gate runs
-// first on a due quality tick (slice B4b, posttool-spec.md section 13), with
+// first on a due quality tick, with
 // runtime._daemon_snapshot_sandboxed / _compute_home_redirected /
 // _real_account_home (runtime.py 118-225), _daemon_install_failed_marker_state
 // (daemon.py 4028), lifecycle._write_config_flag (3471, under _config_lock),

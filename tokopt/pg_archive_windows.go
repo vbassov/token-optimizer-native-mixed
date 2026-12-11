@@ -2,7 +2,7 @@
 
 package main
 
-// pg_archive_windows.go: `toidx archive-cleanup [SESSION_ID]`, the port of
+// pg_archive_windows.go: `tokopt archive-cleanup [SESSION_ID]`, the port of
 // measure.py archive-cleanup (quality_archive.archive_cleanup).
 //
 // Every manifest is read before the first deletion, so a value the port

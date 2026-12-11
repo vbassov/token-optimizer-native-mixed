@@ -2,8 +2,8 @@ package main
 
 // pt_quality_ckstate.go: checkpoint_state.build_task_state and
 // result_excerpt (skills/token-optimizer/scripts/checkpoint_state.py), the
-// versioned task_state of a session checkpoint (compact_capture, slice B4f of
-// posttool-spec.md section 13). Pure: every input is already redacted.
+// versioned task_state of a session checkpoint (compact_capture). Pure: every
+// input is already redacted.
 
 import (
 	"strings"

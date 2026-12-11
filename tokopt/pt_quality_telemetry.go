@@ -3,8 +3,7 @@ package main
 // pt_quality_telemetry.go: quality_checkpoint.status_telemetry(path,
 // previous) (skills/token-optimizer/scripts/_measure/quality_checkpoint.py
 // 86-157), the statusline usage and running-agent counters the due quality
-// tick stores in the cache under "_status_telemetry" (slice B2,
-// posttool-spec.md section 13). Read-only.
+// tick stores in the cache under "_status_telemetry". Read-only.
 //
 // Python keeps "_completed" in a set and stores list(set): its order is
 // hash-random per process. This port keeps first-seen order (ledger).

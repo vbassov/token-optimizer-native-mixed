@@ -2,7 +2,7 @@
 
 package main
 
-// mc_kwtick_state_windows.go: the pause bookkeeping of `toidx keepwarm-tick`:
+// mc_kwtick_state_windows.go: the pause bookkeeping of `tokopt keepwarm-tick`:
 // cache_policy.load_keepwarm_records / classify_keepwarm_record /
 // compact_keepwarm_sidecar, keepwarm_rearm.recover_pending / _import_legacy /
 // _publish_stop / _commit_arm / latest_terminal_arms and keepwarm_safety.

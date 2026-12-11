@@ -2,7 +2,7 @@
 
 package main
 
-// mt_gitctx_windows.go: `toidx git-context [--json]` (cli.py "git-context";
+// mt_gitctx_windows.go: `tokopt git-context [--json]` (cli.py "git-context";
 // audit.py git_context): modified files from git, test companions, files
 // co-changed in the last 50 commits and the relative import chain.
 

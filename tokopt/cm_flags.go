@@ -1,7 +1,7 @@
 package main
 
 // cm_flags.go: codemap_index.py's flags, locations and path helpers, for the
-// native code map (toidx codemap ...).
+// native code map (tokopt codemap ...).
 
 import (
 	"crypto/sha256"

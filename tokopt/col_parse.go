@@ -1,6 +1,6 @@
 package main
 
-// col_parse.go (P2): sessions._parse_session_jsonl(path) for `toidx collect`,
+// col_parse.go (P2): sessions._parse_session_jsonl(path) for `tokopt collect`,
 // in process: the native "session" projection + computeSession
 // (compute.go / session.go) with the context of col_ctx.go, the
 // need_models rounds of native_compute._prepare_specs (_MODEL_ROUNDS_MAX),
@@ -292,7 +292,7 @@ func colSnapshotProject(path string, size int64, project func([]byte) ([]byte, b
 		return "", false
 	}
 	defer f.Close()
-	tmp, err := os.CreateTemp("", "toidx-snapshot-*.jsonl")
+	tmp, err := os.CreateTemp("", "tokopt-snapshot-*.jsonl")
 	if err != nil {
 		colFail("parse_snapshot_projection")
 	}
@@ -412,7 +412,7 @@ func colParseProjected(e *colEnv, job computeJob, proj string) jsonObj {
 // line of r (closed here) to a temporary file and returns its path.
 func colProjectTemp(r io.ReadCloser, project func(line []byte) ([]byte, bool)) string {
 	defer r.Close()
-	tmp, err := os.CreateTemp("", "toidx-session-*.jsonl")
+	tmp, err := os.CreateTemp("", "tokopt-session-*.jsonl")
 	if err != nil {
 		colFail("parse_large_projection")
 	}

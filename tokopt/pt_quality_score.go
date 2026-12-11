@@ -1,7 +1,7 @@
 package main
 
-// pt_quality_score.go: compute_quality_score, slice B1 of the due quality
-// tick (posttool-spec.md section 13), ported from
+// pt_quality_score.go: compute_quality_score, part of the due quality tick,
+// ported from
 // skills/token-optimizer/scripts/_measure/quality_archive.py: the detectors
 // detect_stale_reads / detect_reread_loops / detect_bloated_results /
 // detect_duplicates (796-982), sanitize_session_id (114), the live-fill.json

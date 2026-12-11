@@ -6,7 +6,7 @@ package main
 // written. A first-read marker is resolved here when its outcome is exactly
 // reproducible (pt_invalidate_marker.go). A file with a row whose refresh is
 // not planned, a marker this port cannot judge, a missing file or a path it
-// cannot resolve exactly goes to Python (posttool-spec.md section 5).
+// cannot resolve exactly goes to Python.
 
 import (
 	"os"

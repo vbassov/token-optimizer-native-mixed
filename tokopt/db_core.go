@@ -1,6 +1,6 @@
 package main
 
-// db_core.go: the dashboard unit registry (native/dashboard-contract.md,
+// db_core.go: the dashboard unit registry (dashboard-contract.md,
 // sections 7 and 9). A unit session adds db_<unit>_*.go and calls dbRegister
 // from init(); nothing else in the foundation has to change.
 

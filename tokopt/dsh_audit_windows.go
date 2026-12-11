@@ -2,7 +2,7 @@
 
 package main
 
-// dsh_audit_windows.go: `toidx dashboard --coord-path DIR`, the audit page of
+// dsh_audit_windows.go: `tokopt dashboard --coord-path DIR`, the audit page of
 // _measure/dashboard.py generate_dashboard(coord_path): the audit files and
 // the optimization plan of an audit run, on the dashboard-build units, with
 // lean_resume_carry.summary(days=30) and _get_compression_coverage(days=30).

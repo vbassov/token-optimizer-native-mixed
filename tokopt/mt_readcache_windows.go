@@ -2,8 +2,8 @@
 
 package main
 
-// mt_readcache_windows.go: `toidx read-cache-clear [--session ID] [--quiet|-q]`
-// and `toidx read-cache-stats [--session ID]` (cli.py "read-cache-clear" /
+// mt_readcache_windows.go: `tokopt read-cache-clear [--session ID] [--quiet|-q]`
+// and `tokopt read-cache-stats [--session ID]` (cli.py "read-cache-clear" /
 // "read-cache-stats", which run read_cache.py --clear / --stats as a child:
 // read_cache.handle_clear and handle_stats). The child's exit status never
 // reaches measure.py's, so both exit 0, also where the child crashes (its

@@ -2,7 +2,7 @@
 
 package main
 
-// av_pilot_windows.go: `toidx pilot-report [--json]` (pilot_report.main,
+// av_pilot_windows.go: `tokopt pilot-report [--json]` (pilot_report.main,
 // collect, render). The savings figures come from the dashboard savings units,
 // built once per window (dbCtx.SavDays).
 

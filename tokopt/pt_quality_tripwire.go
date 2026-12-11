@@ -1,8 +1,7 @@
 package main
 
 // pt_quality_tripwire.go: measure.evaluate_cohort_tripwire(), the piggyback
-// quality_cache_gate runs after every due quality tick (slice B4a,
-// posttool-spec.md section 13), ported from
+// quality_cache_gate runs after every due quality tick, ported from
 // skills/token-optimizer/scripts/_measure/trends.py: evaluate_cohort_tripwire
 // (2149-2206), _read_tripwire_sidecar / _valid_tripwire_payload (2051-2096),
 // _write_tripwire_sidecar (2099-2134) and _tripwire_lock (2137-2146).

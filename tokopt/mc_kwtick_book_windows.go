@@ -2,7 +2,7 @@
 
 package main
 
-// mc_kwtick_book_windows.go: the realized booking of `toidx keepwarm-tick`:
+// mc_kwtick_book_windows.go: the realized booking of `tokopt keepwarm-tick`:
 // cache_policy.keepwarm_detect_realized with _keepwarm_booked_pause_keys,
 // _keepwarm_first_usage_after (parse_session_turns: the native "turns"
 // compute, dmTurns), keepwarm_resume_is_warm, _keepwarm_log_realized_savings,

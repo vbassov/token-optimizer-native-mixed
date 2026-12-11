@@ -2,7 +2,7 @@
 
 package main
 
-// uc_drift_windows.go: `toidx drift [--json]`, audit.drift_check: today's
+// uc_drift_windows.go: `tokopt drift [--json]`, audit.drift_check: today's
 // startup overhead against the newest auto-snapshot.
 
 import (

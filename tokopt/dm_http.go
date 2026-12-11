@@ -1,8 +1,9 @@
 package main
 
-// dm_http.go: the HTTP side of `toidx serve`, the Go port of the generated
+// dm_http.go: the HTTP side of `tokopt serve`, the Go port of the generated
 // dashboard-server.py (daemon._generate_daemon_script): routes, headers, status
-// codes and the static dashboard page. native/daemon-spec.md is the contract.
+// codes and the static dashboard page. The contract was daemon-spec.md
+// (`git show dc0a5264:docs/archive/native/daemon-spec.md`).
 //
 // Python's BaseHTTPRequestHandler answers HTTP/1.0 and closes after each
 // response; this server disables keep-alive for the same reason (a worker

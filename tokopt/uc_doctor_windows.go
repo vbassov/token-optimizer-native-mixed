@@ -2,7 +2,7 @@
 
 package main
 
-// uc_doctor_windows.go: `toidx doctor [--json]`, audit.doctor. Every check is a
+// uc_doctor_windows.go: `tokopt doctor [--json]`, audit.doctor. Every check is a
 // port another command already uses; this file orders them and prints them. The
 // "Python <version>" row has no meaning here and names the binary instead.
 

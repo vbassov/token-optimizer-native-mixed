@@ -1,6 +1,6 @@
 package main
 
-// pt_thrash.go: thrash_guard.check (posttool-spec.md section 8). The plan
+// pt_thrash.go: thrash_guard.check. The plan
 // computes everything that does not need the store (normalised command,
 // hashes, the redacted command, the failure verdict, the inline-script and
 // truncating-filter flags); run() does the BEGIN IMMEDIATE read-modify-write.

@@ -1,6 +1,6 @@
 package main
 
-// col_counted.go (P5a): the counted_reread ledger pass of `toidx collect`.
+// col_counted.go (P5a): the counted_reread ledger pass of `tokopt collect`.
 // Ports of savings.py: _counted_candidate_events (478-513),
 // _counted_session_path (516-535), _counted_pricing_detail (538-544),
 // _ensure_counted_pricing_schema (547-551), _reprice_counted_rows_once

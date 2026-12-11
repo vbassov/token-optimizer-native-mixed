@@ -1,7 +1,7 @@
 package main
 
-// pt_quality_recovery.go: the compaction-recovery panel of the quality score
-// (slice B1, posttool-spec.md section 13), ported from
+// pt_quality_recovery.go: the compaction-recovery panel of the quality score,
+// ported from
 // skills/token-optimizer/scripts/_measure/quality_archive.py:
 // _session_recovery_db_events (985-1026, a read-only trends.db query),
 // _assess_compaction_recovery (1029-1102), _recovery_panel_detail

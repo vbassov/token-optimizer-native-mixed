@@ -1,8 +1,8 @@
 package main
 
 // pt_quality_window.go: the context-window and compact-window resolution the
-// quality scorer runs (slice B1 of the due quality tick, posttool-spec.md
-// section 13), ported from skills/token-optimizer/scripts/_measure/audit.py:
+// quality scorer of the due quality tick runs, ported from
+// skills/token-optimizer/scripts/_measure/audit.py:
 // detect_context_window, _context_window_for_model_str, _claude_model_window,
 // _configured_model_string, _plain_46_family, _promote_plain_46_window,
 // _host_parse_int, _parse_compact_window_value, _clamp_compact_window,

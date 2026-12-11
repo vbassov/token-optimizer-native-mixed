@@ -3,7 +3,7 @@ package main
 // pt_store.go: session_store.SessionStore and _measure/session_store_spool
 // (the per-session SQLite store and its durable event queue), as the
 // PostToolUse handlers use them. Schema text, pragmas, transaction shapes,
-// spool file names and JSON bytes are Python's (see posttool-spec.md, 2.2/2.3).
+// spool file names and JSON bytes are Python's.
 
 import (
 	"crypto/rand"

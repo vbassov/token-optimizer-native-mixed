@@ -2,7 +2,7 @@
 
 package main
 
-// pg_cleanup_windows.go: `toidx cleanup [--dry-run] [--confirm]
+// pg_cleanup_windows.go: `tokopt cleanup [--dry-run] [--confirm]
 // [--this-install-only]`, the port of measure.py cleanup (the flag gate in
 // _measure/cli.py, daemon.cleanup and what it calls):
 //

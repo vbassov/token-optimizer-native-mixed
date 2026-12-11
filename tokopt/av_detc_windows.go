@@ -2,7 +2,7 @@
 
 package main
 
-// av_detc_windows.go: `toidx deterministic-candidates [--days N] [--json]
+// av_detc_windows.go: `tokopt deterministic-candidates [--days N] [--json]
 // [--budget SECONDS] [--max-sessions N] [--no-cache]`
 // (_measure/audit.py _cmd_deterministic_candidates and
 // _deterministic_candidates_data) and deterministic_candidates.py's

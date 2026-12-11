@@ -1,7 +1,7 @@
 package main
 
-// pt_quality_tick.go: the due quality tick inside the PostToolUse runner
-// (slice B5 of posttool-spec.md section 13): quality_cache_gate.main on its
+// pt_quality_tick.go: the due quality tick inside the PostToolUse runner:
+// quality_cache_gate.main on its
 // expired path, in Python's order:
 //
 //  1. the dashboard-daemon pulse (pt_quality_daemon_windows.go),

@@ -2,7 +2,7 @@
 
 package main
 
-// av_quick_windows.go: `toidx quick [--json]` (audit.quick_scan,
+// av_quick_windows.go: `tokopt quick [--json]` (audit.quick_scan,
 // _auto_snapshot, transcript_product.quick_win).
 
 import (

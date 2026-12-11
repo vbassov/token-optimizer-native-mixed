@@ -1,7 +1,7 @@
 package main
 
-// pt_quality_capture.go: continuity.compact_capture for the PostToolUse tick
-// (slice B4f of posttool-spec.md section 13): the progressive, quality and
+// pt_quality_capture.go: continuity.compact_capture for the PostToolUse tick:
+// the progressive, quality and
 // milestone checkpoints a due quality tick can take. Hook-supplied transcript
 // path only (the _trusted_transcript branch belongs to other callers).
 //

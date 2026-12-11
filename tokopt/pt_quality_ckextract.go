@@ -2,7 +2,7 @@ package main
 
 // pt_quality_ckextract.go: continuity._extract_session_state and its helpers
 // (_iter_tail_lines, _tool_result_text, _tool_call_target,
-// _first_task_user_message), slice B4f of posttool-spec.md section 13.
+// _first_task_user_message).
 //
 // The state is built as the same generic tree Python builds (jsonObj / []any,
 // tuples as two- or three-element lists): compact_capture runs

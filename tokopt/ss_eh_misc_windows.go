@@ -226,7 +226,7 @@ func ssEHWinWelcome(c *ssCtx) {
 	}
 	selfcheck := "python3 \"" + ssDmnMeasurePy(c) + "\""
 	if rpScriptGone(c.plan.root, "measure.py") {
-		selfcheck = ptShellPath(rpToidxPath(c.plan.root))
+		selfcheck = ptShellPath(rpBinPath(c.plan.root))
 	}
 	c.Warn("  [Token Optimizer v5.2.0] Windows support is now live.\n" +
 		"  v5.1.0 hooks ran via POSIX shell and failed silently on Windows;\n" +

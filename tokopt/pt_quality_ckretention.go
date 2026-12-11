@@ -4,7 +4,7 @@ package main
 // _write_checkpoint_atomic, list_checkpoints / _safe_checkpoint_file,
 // _checkpoints_to_prune + checkpoint_retention.exclude_latest,
 // _cleanup_checkpoints, _cleanup_quality_cache, _rotate_checkpoint_events and
-// _append_checkpoint_event (slice B4f of posttool-spec.md section 13).
+// _append_checkpoint_event.
 //
 // Python writes these files in text mode, which on Windows turns every "\n"
 // into "\r\n": ptQCRLF does the same.

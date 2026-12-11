@@ -1,12 +1,14 @@
 package main
 
 // col_api.go: shared contract of the native `collect` (package C1 of
-// native/PYTHON-REMOVAL-INVENTORY.md). `toidx collect` is a port of
+// PYTHON-REMOVAL-INVENTORY.md). `tokopt collect` is a port of
 // sessions.collect_sessions (skills/token-optimizer/scripts/_measure/sessions.py:2223)
 // with everything it calls, and of cli `_dispatch_collect` (lifecycle.py:547).
+// Both port documents named here are in git history:
+// `git show dc0a5264:docs/archive/native/<file>`.
 //
 // Layout (each file belongs to one work package; see
-// native/collect-spec.md for the full contract and the fallback ledger):
+// collect-spec.md for the full contract and the fallback ledger):
 //
 //	col_api.go, col_run.go, col_main.go   orchestrator (collect_sessions glue), CLI, env
 //	col_schema*.go                         P1 _init_trends_db: _SCHEMA, migrations, activity schema

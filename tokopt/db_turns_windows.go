@@ -1,6 +1,6 @@
 package main
 
-// db_turns_windows.go: the session-turns unit (native/dashboard-contract.md, unit
+// db_turns_windows.go: the session-turns unit (dashboard-contract.md, unit
 // "session-turns"): session_turns, the per-turn rows preloaded for the static dashboard's
 // default 7-day table.
 //

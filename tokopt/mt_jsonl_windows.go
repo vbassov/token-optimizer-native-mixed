@@ -2,9 +2,9 @@
 
 package main
 
-// mt_jsonl_windows.go: `toidx jsonl-inspect [ID|PATH] [--json]`,
-// `toidx jsonl-trim [ID|PATH] [--apply] [--threshold N]` and
-// `toidx jsonl-dedup [ID|PATH] [--apply]` (cli.py branches of the same names,
+// mt_jsonl_windows.go: `tokopt jsonl-inspect [ID|PATH] [--json]`,
+// `tokopt jsonl-trim [ID|PATH] [--apply] [--threshold N]` and
+// `tokopt jsonl-dedup [ID|PATH] [--apply]` (cli.py branches of the same names,
 // quality_archive.py jsonl_inspect / jsonl_trim / jsonl_dedup with
 // _resolve_jsonl_path, _classify_record, _jsonl_record_text_size,
 // _extract_user_text, _extract_tool_result_text, _find_session_jsonl_by_id and

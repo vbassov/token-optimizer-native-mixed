@@ -1,6 +1,6 @@
 package main
 
-// db_pricing_core.go: the dashboard's shared pricing layer (native/dashboard-contract.md,
+// db_pricing_core.go: the dashboard's shared pricing layer (dashboard-contract.md,
 // unit "pricing"). It delivers no model key and registers no unit: it is the set of
 // db_pricing* functions the trends, cache, savings-* and coach-* units call, so every
 // dollar figure of the dashboard goes through one price table.

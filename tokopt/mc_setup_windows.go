@@ -15,7 +15,7 @@ import (
 
 // mcHint is _hint(text): the command line spelled for this install.
 func mcHint(c *ssCtx, s string) string {
-	return strings.ReplaceAll(s, "python3 measure.py", ptShellPath(rpToidxPath(c.plan.root)))
+	return strings.ReplaceAll(s, "python3 measure.py", ptShellPath(rpBinPath(c.plan.root)))
 }
 
 // mcPastWrite runs a step that follows a settings write: a value this port
@@ -103,7 +103,7 @@ func runDaemonConsent(args []string) (code int) {
 		line(record)
 		return 0
 	}
-	line("Usage: " + ptShellPath(rpToidxPath(exFindPluginRoot())) + " daemon-consent --get | --set yes|no|unset")
+	line("Usage: " + ptShellPath(rpBinPath(exFindPluginRoot())) + " daemon-consent --get | --set yes|no|unset")
 	return 1
 }
 

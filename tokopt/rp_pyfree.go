@@ -1,9 +1,10 @@
 package main
 
-// rp_pyfree.go: what toidx uses in place of the plugin's Python files once
-// they are deleted (native/CUTOVER-PLAN.md steps 3-4). While a file ships,
-// every caller keeps the output that matches Python; once it is missing the
-// toidx form takes over (decision 3 for the expand pointer).
+// rp_pyfree.go: what tokopt uses in place of the plugin's Python files once
+// they are deleted (CUTOVER-PLAN.md steps 3-4, in git history:
+// `git show dc0a5264:docs/archive/native/CUTOVER-PLAN.md`). While a file
+// ships, every caller keeps the output that matches Python; once it is missing
+// the binary's form takes over (decision 3 for the expand pointer).
 
 import (
 	"errors"
@@ -66,9 +67,9 @@ func rpEvalPluginScript(root, name string) (string, error) {
 	return real, err
 }
 
-// rpToidxPath is the binary a command hint names once measure.py is gone:
+// rpBinPath is the binary a command hint names once measure.py is gone:
 // <root>/native/bin/tokopt.exe resolved, else the running executable.
-func rpToidxPath(root string) string {
+func rpBinPath(root string) string {
 	name := "tokopt.exe"
 	if root != "" {
 		if real, ok := resolveExisting(filepath.Join(root, "native", "bin", name)); ok && isFileFollow(real) {
@@ -85,7 +86,7 @@ func rpToidxPath(root string) string {
 }
 
 // rpMeasureCLI is _measure_cli() on Windows while measure.py ships
-// (`python "<resolved measure.py>"`), and the toidx binary once it is gone.
+// (`python "<resolved measure.py>"`), and the tokopt binary once it is gone.
 // ok=false: the measure.py path cannot be resolved the way Python does.
 func rpMeasureCLI(root string) (string, bool) {
 	p, present, ok := rpPluginScript(root, "measure.py")
@@ -95,13 +96,13 @@ func rpMeasureCLI(root string) (string, bool) {
 	if present {
 		return "python " + ptShellPath(p), true
 	}
-	return ptShellPath(rpToidxPath(root)), true
+	return ptShellPath(rpBinPath(root)), true
 }
 
 // rpHookScriptPath is run.py's resolved script path for a hook command
-// (`toidx hook --root <root> <scriptRel> ...`). While the script ships it
+// (`tokopt hook --root <root> <scriptRel> ...`). While the script ships it
 // must be a file below the root, as run.py requires. Once it is gone, a
-// script that toidx serves natively keeps its place: its resolved directory
+// script that tokopt serves natively keeps its place: its resolved directory
 // joined with its name. ok=false: nothing to dispatch.
 func rpHookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool) {
 	candidate := filepath.Join(root, scriptRel)

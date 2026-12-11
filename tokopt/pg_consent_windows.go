@@ -2,7 +2,7 @@
 
 package main
 
-// pg_consent_windows.go: `toidx consent [--show|--reset|--grant]`, the port of
+// pg_consent_windows.go: `tokopt consent [--show|--reset|--grant]`, the port of
 // measure.py consent (_measure/cli.py): the enterprise data-notice flags in
 // config.json, through the shared config-flag helpers (ss_config.go).
 

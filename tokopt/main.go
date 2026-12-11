@@ -1,8 +1,8 @@
-// toidx: native fast paths for the Token Optimizer dashboard.
+// tokopt: native fast paths for the Token Optimizer dashboard.
 //
 //  1. Projections (default command). Several Python readers re-read every raw
 //     transcript on each run although each one only looks at a few fields of a
-//     few record kinds. toidx writes, once per (reader profile, path, size,
+//     few record kinds. tokopt writes, once per (reader profile, path, size,
 //     mtime), a projected copy that keeps exactly what that reader looks at.
 //     The Python reader then runs unchanged over the projection.
 //
@@ -17,10 +17,10 @@
 //     (profile, path) with the size and mtime_ns it was built from
 //     (compute_cache.go).
 //
-//  2. "toidx compute": native ports of parse_session_turns and
+//  2. "tokopt compute": native ports of parse_session_turns and
 //     _parse_session_jsonl over the projections (compute.go).
 //
-// 3. "toidx procs": the Windows process table (procs_windows.go).
+// 3. "tokopt procs": the Windows process table (procs_windows.go).
 //
 // The package builds for GOOS=windows only: there are no stubs for other
 // targets, so `go vet` and gopls need GOOS=windows on a non-Windows host.

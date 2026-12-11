@@ -298,7 +298,7 @@ func planHook(root, scriptRel string, scriptArgs []string) hookPlan {
 		return exit
 	}
 	// The script must be a file below the root; once the Python script is
-	// gone, one that toidx serves keeps its place (rp_pyfree.go).
+	// gone, one that tokopt serves keeps its place (rp_pyfree.go).
 	scriptPath, ok := rpHookScriptPath(rootResolved, scriptRel, scriptArgs)
 	if !ok {
 		return exit

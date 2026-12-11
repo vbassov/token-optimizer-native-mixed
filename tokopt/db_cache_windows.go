@@ -1,6 +1,6 @@
 package main
 
-// db_cache_windows.go: the dashboard's cache_health card (native/dashboard-contract.md,
+// db_cache_windows.go: the dashboard's cache_health card (dashboard-contract.md,
 // unit "cache", key cache_health).
 //
 // Mirrors (skills/token-optimizer/scripts/):

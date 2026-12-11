@@ -1,6 +1,6 @@
 package main
 
-// db_trends_windows.go: the trends unit (native/dashboard-contract.md, unit "trends"): the
+// db_trends_windows.go: the trends unit (dashboard-contract.md, unit "trends"): the
 // dashboard's usage-trends dict (key "trends").
 //
 // Mirrors (skills/token-optimizer/scripts/_measure/):

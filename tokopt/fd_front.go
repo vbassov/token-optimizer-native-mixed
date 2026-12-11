@@ -1,7 +1,7 @@
 package main
 
 // fd_front.go: the hook front door without Python (package B of
-// native/PYTHON-REMOVAL-INVENTORY.md).
+// PYTHON-REMOVAL-INVENTORY.md, `git show dc0a5264:docs/archive/native/<file>`).
 //
 // hooks/hooks.json starts `tokopt.exe hook --root <plugin root> <script> [args]`
 // directly. This file is that command's entry:

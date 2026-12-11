@@ -5,7 +5,7 @@ package main
 // looks like one is recognised.
 //
 // A pointer is `<plugin>/native/bin/tokopt.exe expand <key>` (the running
-// binary where the plugin has none: tests, CI). exIsToidxExpand and the emit
+// binary where the plugin has none: tests, CI). exIsBinExpand and the emit
 // gate recognise it.
 
 import (
@@ -14,9 +14,9 @@ import (
 	"strings"
 )
 
-// exToidxPath is <plugin root>/native/bin/tokopt.exe as written for a pointer
+// exBinPath is <plugin root>/native/bin/tokopt.exe as written for a pointer
 // (resolved like Path.resolve), "" when there is no plugin root or no file.
-func exToidxPath() string {
+func exBinPath() string {
 	if ptPluginRoot == "" {
 		return ""
 	}
@@ -36,15 +36,15 @@ func exPointerCommand(key string) (string, bool) {
 	if ptPluginRoot == "" {
 		return "", false
 	}
-	return ptShellPath(rpToidxPath(ptPluginRoot)) + " expand " + key, true
+	return ptShellPath(rpBinPath(ptPluginRoot)) + " expand " + key, true
 }
 
-// exIsToidxExpand is: does `command` run THIS installation's `toidx expand`?
-// The twin of recovery_output.is_expand_command for the toidx form: an
+// exIsBinExpand is: does `command` run THIS installation's `tokopt expand`?
+// The twin of recovery_output.is_expand_command for the binary's form: an
 // absolute path whose resolved form is <plugin>/native/bin/tokopt.exe, then
 // `expand`, then <key> and --flag value pairs, no shell operator. (false,
 // false) = this port is not sure: hand off.
-func exIsToidxExpand(command string) (isExpand, sure bool) {
+func exIsBinExpand(command string) (isExpand, sure bool) {
 	if !strings.Contains(command, "expand ") {
 		return false, true
 	}
@@ -65,7 +65,7 @@ func exIsToidxExpand(command string) (isExpand, sure bool) {
 	if !filepath.IsAbs(tokens[0]) && !strings.HasPrefix(tokens[0], "/") {
 		return false, true
 	}
-	want := exToidxPath()
+	want := exBinPath()
 	if want == "" {
 		if ptPluginRoot == "" {
 			return false, false

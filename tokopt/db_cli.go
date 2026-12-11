@@ -1,11 +1,11 @@
 package main
 
-// db_cli.go: `toidx dashboard-build`.
+// db_cli.go: `tokopt dashboard-build`.
 //
-//	toidx dashboard-build [--quiet] [--force] [--days N]
+//	tokopt dashboard-build [--quiet] [--force] [--days N]
 //	    writes the page, like `measure.py dashboard`. Exit 75: not (fully)
 //	    ported here, the caller runs the Python build.
-//	toidx dashboard-build --out DIR [--days N]
+//	tokopt dashboard-build --out DIR [--days N]
 //	    A/B mode: writes DIR/data.json (the keys the registered units deliver)
 //	    and DIR/units.json; no page is written.
 
@@ -65,7 +65,8 @@ func runDashboardBuild(args []string) int {
 	return 0
 }
 
-// dbDump is the A/B mode (native/tests/hook_equivalence_dashboard.py).
+// dbDump is the A/B mode (the Python-era harness hook_equivalence_dashboard.py,
+// in git history: `git show a4a4ad61^:native/tests/hook_equivalence_dashboard.py`).
 func dbDump(c *dbCtx, dir string) error {
 	built, err := dbBuild(c, nil)
 	if err != nil {

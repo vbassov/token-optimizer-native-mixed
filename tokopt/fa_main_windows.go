@@ -2,7 +2,7 @@
 
 package main
 
-// fa_main_windows.go: `toidx fleet <detect|scan|audit|report|dashboard>`, the
+// fa_main_windows.go: `tokopt fleet <detect|scan|audit|report|dashboard>`, the
 // port of the Fleet Auditor CLI (skills/fleet-auditor/scripts/fleet.py with
 // fleet_base.py and shared.py). Same fleet.db (schema, location, rows), same
 // JSON key order, same text, same dashboard HTML.

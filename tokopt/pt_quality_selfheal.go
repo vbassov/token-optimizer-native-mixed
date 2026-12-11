@@ -2,11 +2,11 @@ package main
 
 // pt_quality_selfheal.go: quality_cache_gate._quality_cache_self_heal
 // (skills/token-optimizer/scripts/quality_cache_gate.py 290-316), run on a
-// due tick before quality_cache (slice B4g, posttool-spec.md section 13),
-// with lifecycle._is_running_from_plugin_cache (2412), _is_plugin_installed
+// due tick before quality_cache, with
+// lifecycle._is_running_from_plugin_cache (2412), _is_plugin_installed
 // (788) and _is_running_from_synced_plugin (2421).
 //
-// A plugin install (the only way toidx's hook front door runs) returns at
+// A plugin install (the only way tokopt's hook front door runs) returns at
 // once. For a script install with config.json, quality_bar_disabled unset
 // and a regular settings.json, the gate passes the WHOLE settings dict to
 // _quality_cache_hook_present (which expects the UserPromptSubmit list), so
