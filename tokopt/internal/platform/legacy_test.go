@@ -58,7 +58,7 @@ func TestLegacyNameOnlyInAllowedFiles(t *testing.T) {
 var legacyDirAllowed = map[string]bool{
 	"tokopt/internal/platform/legacy.go":           true,
 	"tokopt/internal/settings/rp_shipped_hooks.go": true,
-	"CHANGELOG.md":                                 true,
+	"CHANGELOG.md": true,
 }
 
 // The former folder (LegacyBinDirRel, either separator) stays behind

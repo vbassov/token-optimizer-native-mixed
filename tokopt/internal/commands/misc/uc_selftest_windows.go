@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // uc_selftest_windows.go: `tokopt mod-action --selftest`,
 // _measure/mod_action_selftest.py: books a warm-prepare and a warm-cancel
@@ -24,7 +24,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-func ucModSelftest() int {
+func UcModSelftest() int {
 	out := checkpoint.PtTextStdout(os.Stdout)
 	if err := ucModSelftestRun(); err != nil {
 		_, _ = io.WriteString(out, "FAIL: "+err.Error()+"\n")

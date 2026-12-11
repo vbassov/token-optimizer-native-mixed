@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // pg_consent_windows.go: `tokopt consent [--show|--reset|--grant]`, the port of
 // measure.py consent (_measure/cli.py): the enterprise data-notice flags in
@@ -18,7 +18,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-func runConsent(args []string) int {
+func RunConsent(args []string) int {
 	sub := "--show"
 	if len(args) > 0 {
 		sub = args[0]

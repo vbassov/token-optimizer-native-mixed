@@ -1,13 +1,13 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // pg_cleanup_windows.go: `tokopt cleanup [--dry-run] [--confirm]
 // [--this-install-only]`, the port of measure.py cleanup (the flag gate in
 // _measure/cli.py, daemon.cleanup and what it calls):
 //
-//	1   setup_daemon(uninstall=True, latch_optout=False)   dmUninstallDaemon (no sticky opt-out)
-//	    + the plist and per-identity daemon-file sweep     pgUnlink
+//	1   setup_daemon(uninstall=True, latch_optout=False)   DmUninstallDaemon (no sticky opt-out)
+//	    + the plist and per-identity daemon-file sweep     PgUnlink
 //	2   settings.json: our statusLine, hooks (owned_hooks.cleanup_owner) and
 //	    compactInstructions, after a backup                pgRemoveOurEntries
 //	2b  subagent_cache_disable                             ledger.McScDisable
@@ -26,6 +26,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -296,7 +299,7 @@ type pgCleanupPre struct {
 }
 
 func pgCleanupPrepare(c *settings.SsCtx, only bool) *pgCleanupPre {
-	p := &pgCleanupPre{sandboxed: ssDmnSandboxed(c), owner: newPgCleanupOwner(c)}
+	p := &pgCleanupPre{sandboxed: sessionstart.SsDmnSandboxed(c), owner: newPgCleanupOwner(c)}
 	if !p.sandboxed {
 		p.dirs = dmIdentityDirs(c, only)
 	}
@@ -327,7 +330,7 @@ func pgStep(c *settings.SsCtx, started bool, warning string, fn func()) {
 	}
 }
 
-func runCleanup(args []string) int {
+func RunCleanup(args []string) int {
 	w := checkpoint.PtTextStdout(os.Stdout)
 	say := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 	// A typo of --dry-run must never run the real thing.
@@ -401,7 +404,7 @@ func pgCleanup(c *settings.SsCtx, dry, only bool) (code int) {
 	c.Print("  [1/3] Dashboard daemon")
 	started = !dry
 	if !pre.sandboxed {
-		dmUninstallDaemon(c, only, dry)
+		DmUninstallDaemon(c, only, dry)
 		if dry {
 			c.Print("  [Token Optimizer] (dry run: sticky opt-out NOT written -- " +
 				"the daemon will be reinstalled at next SessionStart. Run " +
@@ -409,19 +412,19 @@ func pgCleanup(c *settings.SsCtx, dry, only bool) (code int) {
 		}
 	}
 	if !dry {
-		_, _ = pgUnlink(pre.plist) // a stray LaunchAgent plist (HOME synced from a Mac)
+		_, _ = PgUnlink(pre.plist) // a stray LaunchAgent plist (HOME synced from a Mac)
 		if !pre.sandboxed {
 			for _, snap := range pre.dirs {
 				var gone []string
-				for _, name := range []string{ssDmnScriptName, ssDmn2TokenName, ssDmn2HostName,
-					ssDmnLauncherName, "dashboard-launcher.sh"} {
+				for _, name := range []string{hookmisc.SsDmnScriptName, sessionstart.SsDmn2TokenName, sessionstart.SsDmn2HostName,
+					hookmisc.SsDmnLauncherName, "dashboard-launcher.sh"} {
 					p := filepath.Join(snap, name)
-					if removed, _ := pgUnlink(p); removed {
+					if removed, _ := PgUnlink(p); removed {
 						gone = append(gone, p)
 					}
 				}
 				for _, x := range dmSchtasksXMLs(snap) {
-					if removed, _ := pgUnlink(x); removed {
+					if removed, _ := PgUnlink(x); removed {
 						gone = append(gone, x)
 					}
 				}

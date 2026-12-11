@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_loop.go: the per-file ingest of collect_sessions, i.e. colStepCore.
 // Port of skills/token-optimizer/scripts/_measure/sessions.py:2230-2621 (the
@@ -25,8 +25,8 @@ import (
 )
 
 func init() {
-	colStepCore = colCore
-	store.ColStepAggregates = func(e *store.ColEnv) { colRebuildAggregateTables(e.DB) }
+	colStepCore = ColCore
+	store.ColStepAggregates = func(e *store.ColEnv) { ColRebuildAggregateTables(e.DB) }
 }
 
 // colLargeBytes is transcript_stream.LARGE_BYTES.
@@ -99,8 +99,8 @@ func colParseCollected(e *store.ColEnv, v any) (colEpoch, bool) {
 	return colEpoch{}, false
 }
 
-// colIsFileCollected is _is_file_collected(conn, path, check_mtime=True).
-func colIsFileCollected(e *store.ColEnv, db *platform.SqlDB, path string) bool {
+// ColIsFileCollected is _is_file_collected(conn, path, check_mtime=True).
+func ColIsFileCollected(e *store.ColEnv, db *platform.SqlDB, path string) bool {
 	row, err := db.QueryRow("SELECT collected_at FROM session_log WHERE jsonl_path = ?", path)
 	colMust(err)
 	if row == nil {
@@ -120,7 +120,7 @@ func colIsFileCollected(e *store.ColEnv, db *platform.SqlDB, path string) bool {
 }
 
 // colCollectedRows is session_log's and session_log_aliases' collected_at per
-// path (session_log first, as colIsFileCollected looks them up), read once
+// path (session_log first, as ColIsFileCollected looks them up), read once
 // before the file loop. A path's collected_at only moves forward and a row
 // that leaves session_log becomes an alias with the same value, so a "yes"
 // from this snapshot is what the live lookup would answer; anything else is
@@ -130,7 +130,7 @@ type colCollectedRows struct {
 	observed map[string]any // session_log.transcript_mtime
 }
 
-func colLoadCollectedRows(db *platform.SqlDB) *colCollectedRows {
+func ColLoadCollectedRows(db *platform.SqlDB) *colCollectedRows {
 	r := &colCollectedRows{at: map[string]any{}, observed: map[string]any{}}
 	rows, err := db.Query("SELECT jsonl_path, collected_at FROM session_log_aliases")
 	if err != nil {
@@ -154,9 +154,9 @@ func colLoadCollectedRows(db *platform.SqlDB) *colCollectedRows {
 	return r
 }
 
-// colIsFileCollectedFast answers from the snapshot when it says collected;
-// otherwise it asks colIsFileCollected.
-func colIsFileCollectedFast(e *store.ColEnv, db *platform.SqlDB, rows *colCollectedRows, path string) bool {
+// ColIsFileCollectedFast answers from the snapshot when it says collected;
+// otherwise it asks ColIsFileCollected.
+func ColIsFileCollectedFast(e *store.ColEnv, db *platform.SqlDB, rows *colCollectedRows, path string) bool {
 	if rows != nil {
 		if at, ok := rows.at[path]; ok {
 			obs, has := rows.observed[path]
@@ -169,7 +169,7 @@ func colIsFileCollectedFast(e *store.ColEnv, db *platform.SqlDB, rows *colCollec
 			}
 		}
 	}
-	return colIsFileCollected(e, db, path)
+	return ColIsFileCollected(e, db, path)
 }
 
 // colCollectedSince is the rest of _is_file_collected once the collected_at
@@ -196,7 +196,7 @@ func colCollectedSince(e *store.ColEnv, db *platform.SqlDB, path string, at any,
 			return false
 		}
 	}
-	for _, p := range append([]string{path}, colFindSubagentJSONL(path)...) {
+	for _, p := range append([]string{path}, ColFindSubagentJSONL(path)...) {
 		ps, err := os.Stat(p)
 		if err != nil {
 			return false
@@ -222,10 +222,10 @@ func colSameMtime(v any, m float64) bool {
 	return false
 }
 
-// colScoreSessionQuality is score_session_quality(parsed): (quality_score
+// ColScoreSessionQuality is score_session_quality(parsed): (quality_score
 // to store, quality_grade). Python stores sq["score"] only when measured.
-func colScoreSessionQuality(e *store.ColEnv, parsed pyx.JsonObj) (any, any) {
-	ct := colGet(parsed, "context_tokens")
+func ColScoreSessionQuality(e *store.ColEnv, parsed pyx.JsonObj) (any, any) {
+	ct := ColGet(parsed, "context_tokens")
 	var tokens *pyx.Num
 	switch ct.(type) {
 	case bool, nil:
@@ -240,21 +240,21 @@ func colScoreSessionQuality(e *store.ColEnv, parsed pyx.JsonObj) (any, any) {
 		return nil, "?"
 	}
 	qd := &quality.PtQualityData{ContextTokens: tokens}
-	if m := colGet(parsed, "model"); m != nil {
+	if m := ColGet(parsed, "model"); m != nil {
 		s, ok := m.(string)
 		if !ok {
 			store.ColFail("quality_model_not_str")
 		}
 		qd.Model = &s
 	}
-	if w := colGet(parsed, "model_context_window"); w != nil {
+	if w := ColGet(parsed, "model_context_window"); w != nil {
 		n, ok := colNum(w)
 		if !ok || n.IsF {
 			store.ColFail("quality_context_window_not_int")
 		}
 		qd.ModelContextWindow = &n.I
 	}
-	c, ok := colNum(colGetDef(parsed, "compactions", int64(0)))
+	c, ok := colNum(ColGetDef(parsed, "compactions", int64(0)))
 	if !ok || c.IsF {
 		store.ColFail("quality_compactions_not_int")
 	}
@@ -263,9 +263,9 @@ func colScoreSessionQuality(e *store.ColEnv, parsed pyx.JsonObj) (any, any) {
 	if !ok {
 		store.ColFail("quality_score_unsure")
 	}
-	grade := colGet(res, "grade")
-	if m, _ := colGet(res, "measured").(bool); m {
-		return colGet(res, "score"), grade
+	grade := ColGet(res, "grade")
+	if m, _ := ColGet(res, "measured").(bool); m {
+		return ColGet(res, "score"), grade
 	}
 	return nil, grade
 }
@@ -302,7 +302,7 @@ func colAddCounts(parsed pyx.JsonObj, key string, add pyx.JsonObj) pyx.JsonObj {
 		store.ColFail("parsed_counts_not_a_dict")
 	}
 	for _, kv := range add {
-		d = quality.JsonObjSet(d, kv.K, colAddNum(colGetDef(d, kv.K, int64(0)), kv.V))
+		d = quality.JsonObjSet(d, kv.K, colAddNum(ColGetDef(d, kv.K, int64(0)), kv.V))
 	}
 	return quality.JsonObjSet(parsed, key, d)
 }
@@ -391,9 +391,9 @@ func colRebuildWipe(db *platform.SqlDB) {
 	colMust(db.Commit())
 }
 
-// colCore is sessions.py:2232-2621: migrations, rebuild wipe, dedupe and the
+// ColCore is sessions.py:2232-2621: migrations, rebuild wipe, dedupe and the
 // per-file loop. Leaves the transaction open for the steps that follow.
-func colCore(e *store.ColEnv) colLoopOut {
+func ColCore(e *store.ColEnv) colLoopOut {
 	db := e.DB
 	var out colLoopOut
 	cols, err := store.ColTableColumns(db, "session_log")
@@ -410,7 +410,7 @@ func colCore(e *store.ColEnv) colLoopOut {
 	}
 	// A rebuild re-derives what the transcripts hold, so with no transcript it
 	// changes nothing (upstream R14).
-	files := colDepFindAllJSONL(e)
+	files := ColDepFindAllJSONL(e)
 	if rebuild && len(files) > 0 {
 		if !e.Quiet {
 			ledger.ColEnvPrint(e, "[Token Optimizer] Rebuilding trends DB (re-parsing all sessions)...")
@@ -422,7 +422,7 @@ func colCore(e *store.ColEnv) colLoopOut {
 		out.NoFiles = true
 		return out
 	}
-	colDedupeSessionRows(db)
+	ColDedupeSessionRows(db)
 
 	live := colLiveUsageOwners(db)
 	lv := &colLive{m: live, dv: colDataVersion(db)}
@@ -442,11 +442,11 @@ func colCore(e *store.ColEnv) colLoopOut {
 	// killed collect keeps the files it committed; the next run goes on with
 	// the rest (each file's writes are idempotent).
 	colCommitFile(db)
-	collected := colLoadCollectedRows(db) // two queries instead of two per transcript
+	collected := ColLoadCollectedRows(db) // two queries instead of two per transcript
 	newCount := int64(0)
 	for _, f := range files {
 		path := f.Path
-		if colIsFileCollectedFast(e, db, collected, path) && !stale[path] {
+		if ColIsFileCollectedFast(e, db, collected, path) && !stale[path] {
 			continue
 		}
 		if budgets.CountCapped && maxPerRun != 0 && !rebuild && newCount >= maxPerRun {
@@ -540,10 +540,10 @@ type colLogCols struct{ origin, usageVersion, messagesVersion bool }
 
 // colIngest is one iteration of the loop after the budget checks; false when
 // the file was not counted (continue), with out.ParseTruncated set for a break.
-func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *colLive, rebuild bool, opt colLogCols) bool {
+func colIngest(e *store.ColEnv, db *platform.SqlDB, f ColFile, out *colLoopOut, lv *colLive, rebuild bool, opt colLogCols) bool {
 	path := f.Path
 	started := pyx.PtPyNowISO(time.Now())
-	raw := colParse(e, path)
+	raw := ColParse(e, path)
 	if !store.ColTruthy(raw) {
 		colStampUsageParserVersion(db, path)
 		return false
@@ -552,8 +552,8 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 	parsed := ledger.ColDeepCopy(raw).(pyx.JsonObj)
 	owner := colUsageOwnerID(path)
 
-	subs := colDepSessionSubagentFiles(e, path)
-	metrics := colSessionDailyMetrics(e, parsed, subs)
+	subs := ColDepSessionSubagentFiles(e, path)
+	metrics := ColSessionDailyMetrics(e, parsed, subs)
 	for _, s := range subs {
 		sk, ag := colDepExtractSkillsAndAgents(e, s)
 		parsed = colAddCounts(parsed, "skills_used", sk)
@@ -566,11 +566,11 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 	}
 	allMU := ledger.ColCopyObj(mu)
 	for _, s := range subs {
-		sp := colParse(e, s)
+		sp := ColParse(e, s)
 		if !store.ColTruthy(sp) {
 			continue
 		}
-		if smu := colGet(sp, "model_usage"); store.ColTruthy(smu) {
+		if smu := ColGet(sp, "model_usage"); store.ColTruthy(smu) {
 			o, ok := smu.(pyx.JsonObj)
 			if !ok {
 				store.ColFail("model_usage_not_a_dict")
@@ -579,26 +579,26 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 				if strings.HasPrefix(kv.K, "<") {
 					continue
 				}
-				allMU = quality.JsonObjSet(allMU, kv.K, colAddNum(colGetDef(allMU, kv.K, int64(0)), kv.V))
+				allMU = quality.JsonObjSet(allMU, kv.K, colAddNum(ColGetDef(allMU, kv.K, int64(0)), kv.V))
 			}
 		}
 		for _, k := range []string{"total_input_tokens", "total_output_tokens", "total_cache_create_1h", "total_cache_create_5m"} {
-			parsed = quality.JsonObjSet(parsed, k, colAddNum(ledger.ColOr(colGet(parsed, k), int64(0)), ledger.ColOr(colGet(sp, k), int64(0))))
+			parsed = quality.JsonObjSet(parsed, k, colAddNum(ledger.ColOr(ColGet(parsed, k), int64(0)), ledger.ColOr(ColGet(sp, k), int64(0))))
 		}
 	}
 
-	merged := colSessionMergedRequests(e, path, parsed, subs)
-	hasCopies := len(colDepSessionCopyFiles(e, path)) > 0
+	merged := ColSessionMergedRequests(e, path, parsed, subs)
+	hasCopies := len(ColDepSessionCopyFiles(e, path)) > 0
 	var dailyUsage pyx.JsonObj
 	if merged == nil {
-		dailyUsage = colSessionDailyUsage(e, path, parsed, subs, true, nil, nil)
+		dailyUsage = ColSessionDailyUsage(e, path, parsed, subs, true, nil, nil)
 	}
 	// What does not depend on the claims is read before the write lock is
 	// taken (the stale-waste scan reads the transcript: seconds on a large
 	// session). Netting changes none of the fields scoring reads.
-	score, grade := colScoreSessionQuality(e, parsed)
+	score, grade := ColScoreSessionQuality(e, parsed)
 	staleWaste := colSessionStaleWasteTokens(e, path)
-	platform := colGet(parsed, "runtime")
+	platform := ColGet(parsed, "runtime")
 	if !store.ColTruthy(platform) {
 		platform = keepwarm.ColDetectRuntime(e)
 	}
@@ -612,10 +612,10 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 		return false
 	}
 	live := lv.m
-	var counted, own map[string]*colShare
+	var counted, own map[string]*ColShare
 	var retained *colReqs
 	if merged != nil {
-		ownerHash := colStableHash63(owner)
+		ownerHash := ColStableHash63(owner)
 		if live[ownerHash] {
 			retained = colRetainedRequests(db, owner, merged.keys)
 		} else if colOwnerHasClaims(db, ownerHash) {
@@ -630,19 +630,19 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 			counted, own, _ = colClaimStateUnknown(db, owner, merged.keys, live)
 		}
 		if len(counted) > 0 || len(own) > 0 {
-			raw := colReqsOf(colGet(parsed, "request_usage"))
+			raw := ColReqsOf(ColGet(parsed, "request_usage"))
 			merged = colNetOfCounted(merged, counted, own)
-			parsed = colParsedNetOfCounted(parsed, counted, own)
+			parsed = ColParsedNetOfCounted(parsed, counted, own)
 			// A reply this copy replays leaves the day's messages with its dollars.
-			metrics = colNetReplayedMessages(metrics, raw, colReqsOf(colGet(parsed, "request_usage")))
+			metrics = colNetReplayedMessages(metrics, raw, ColReqsOf(ColGet(parsed, "request_usage")))
 		}
 		if retained.len() > 0 {
 			merged = colMergeReqs(merged, retained)
-			parsed = colParsedWithRequests(parsed, colMergeReqs(colReqsOf(colGet(parsed, "request_usage")), retained))
+			parsed = colParsedWithRequests(parsed, colMergeReqs(ColReqsOf(ColGet(parsed, "request_usage")), retained))
 		}
 	}
 	if merged != nil {
-		dailyUsage = colClaimDailyUsage(merged)
+		dailyUsage = ColClaimDailyUsage(merged)
 	}
 	if len(subs) > 0 || len(counted) > 0 || retained.len() > 0 || len(own) > 0 || hasCopies {
 		if merged != nil {
@@ -664,21 +664,21 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 				if colNetRequestIsEmpty(u) {
 					continue
 				}
-				model, ok := ledger.ColOr(colGet(u, "model"), "unknown").(string)
+				model, ok := ledger.ColOr(ColGet(u, "model"), "unknown").(string)
 				if !ok {
 					store.ColFail("request_model_not_str")
 				}
 				if strings.HasPrefix(model, "<") {
 					continue
 				}
-				prev := colGetDef(allMU, model, int64(0))
+				prev := ColGetDef(allMU, model, int64(0))
 				allMU = quality.JsonObjSet(allMU, model, colAddNum(prev, colIntOrZero(u, "inp")+colIntOrZero(u, "cc")+colIntOrZero(u, "out")))
 			}
 		}
 	}
 
-	parentDaily := ledger.ColOr(colGet(parsed, "daily_usage"), pyx.JsonObj{})
-	bounds := colActivityBounds(dailyUsage, parentDaily, metrics)
+	parentDaily := ledger.ColOr(ColGet(parsed, "daily_usage"), pyx.JsonObj{})
+	bounds := ColActivityBounds(dailyUsage, parentDaily, metrics)
 	date := ""
 	if len(bounds) > 0 {
 		date = bounds[len(bounds)-1]
@@ -686,7 +686,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 	skillsUsed := colMustKey(parsed, "skills_used")
 	subagentsUsed := colMustKey(parsed, "subagents_used")
 
-	uuid := colCanonicalUUID(path)
+	uuid := ColCanonicalUUID(path)
 	rowOrigin := colDepRunOrigin(e)
 	var other [][]any
 	if uuid != "" {
@@ -702,9 +702,9 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 		} else if row != nil {
 			rowOrigin = "cloud"
 		}
-		mine := colSessionRank(colGet(parsed, "message_count"), colGet(parsed, "total_input_tokens"), colGet(parsed, "total_output_tokens"))
+		mine := ColSessionRank(ColGet(parsed, "message_count"), ColGet(parsed, "total_input_tokens"), ColGet(parsed, "total_output_tokens"))
 		for _, r := range other {
-			if colSessionRank(r[1], r[2], r[3]).cmp(mine) < 0 {
+			if ColSessionRank(r[1], r[2], r[3]).Cmp(mine) < 0 {
 				continue
 			}
 			// A tie keeps the stored copy, matching _dedupe_session_rows.
@@ -746,7 +746,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 		oUpd += ",\n               messages_version=excluded.messages_version"
 	}
 	sidechain := int64(0)
-	if store.ColTruthy(colGet(parsed, "is_sidechain")) {
+	if store.ColTruthy(ColGet(parsed, "is_sidechain")) {
 		sidechain = 1
 	}
 	var uuidArg any
@@ -759,32 +759,32 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 		colMustKey(parsed, "total_input_tokens"),
 		colMustKey(parsed, "total_output_tokens"),
 		colMustKey(parsed, "message_count"),
-		colGetDef(parsed, "api_calls", int64(0)),
+		ColGetDef(parsed, "api_calls", int64(0)),
 		colMustKey(parsed, "cache_hit_rate"),
-		colGetDef(parsed, "total_cache_create_1h", int64(0)),
-		colGetDef(parsed, "total_cache_create_5m", int64(0)),
+		ColGetDef(parsed, "total_cache_create_1h", int64(0)),
+		ColGetDef(parsed, "total_cache_create_5m", int64(0)),
 		int64(1),
-		colGet(parsed, "avg_call_gap_seconds"),
-		colGet(parsed, "max_call_gap_seconds"),
-		colGet(parsed, "p95_call_gap_seconds"),
+		ColGet(parsed, "avg_call_gap_seconds"),
+		ColGet(parsed, "max_call_gap_seconds"),
+		ColGet(parsed, "p95_call_gap_seconds"),
 		ledger.ColDumps(skillsUsed),
 		ledger.ColDumps(subagentsUsed),
 		ledger.ColDumps(colMustKey(parsed, "tool_calls")),
 		ledger.ColDumps(colMustKey(parsed, "model_usage")),
 		ledger.ColDumps(allMU),
-		ledger.ColDumps(colGetDef(parsed, "model_usage_breakdown", pyx.JsonObj{})),
+		ledger.ColDumps(ColGetDef(parsed, "model_usage_breakdown", pyx.JsonObj{})),
 		colMustKey(parsed, "version"),
-		colGet(parsed, "slug"),
-		colGet(parsed, "topic"),
+		ColGet(parsed, "slug"),
+		ColGet(parsed, "topic"),
 		started,
 		score,
 		grade,
 		staleWaste,
 		sidechain,
-		colGet(parsed, "sidechain_reason"),
-		colPyInt(colGetDef(parsed, "reported_input_tokens", int64(0))),
-		colPyInt(colGetDef(parsed, "reported_output_tokens", int64(0))),
-		ledger.ColDumps(colGetDef(parsed, "reported_model_usage", pyx.JsonObj{})),
+		ColGet(parsed, "sidechain_reason"),
+		ColPyInt(ColGetDef(parsed, "reported_input_tokens", int64(0))),
+		ColPyInt(ColGetDef(parsed, "reported_output_tokens", int64(0))),
+		ledger.ColDumps(ColGetDef(parsed, "reported_model_usage", pyx.JsonObj{})),
 		platform,
 		uuidArg,
 		ledger.ColDumps(dailyUsage),
@@ -805,9 +805,9 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 
 	callReqs := merged
 	if callReqs.len() == 0 {
-		callReqs = colReqsOf(colGet(parsed, "request_usage"))
+		callReqs = ColReqsOf(ColGet(parsed, "request_usage"))
 	}
-	calls := colDailyCalls(parsed, callReqs)
+	calls := ColDailyCalls(parsed, callReqs)
 	var first, last any
 	if len(bounds) > 0 {
 		first, last = bounds[0], bounds[len(bounds)-1]
@@ -824,8 +824,8 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 	}
 	if merged != nil {
 		colClaimRequests(db, owner, merged)
-		live[colStableHash63(owner)] = true
-		live[colStableHash63(path)] = true
+		live[ColStableHash63(owner)] = true
+		live[ColStableHash63(path)] = true
 	}
 	if uuid != "" {
 		// Retire the older copies only now that this row has landed.

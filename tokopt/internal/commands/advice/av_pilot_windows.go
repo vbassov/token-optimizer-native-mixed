@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package advice
 
 // av_pilot_windows.go: `tokopt pilot-report [--json]` (pilot_report.main,
 // collect, render). The savings figures come from the dashboard savings units,
@@ -18,6 +18,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -29,7 +33,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-func runPilotReport(args []string) int {
+func RunPilotReport(args []string) int {
 	_, rest := keepwarm.DmCLIFlags(args)
 	asJSON := false
 	for _, a := range rest {
@@ -43,14 +47,14 @@ func runPilotReport(args []string) int {
 			return avPilotSay("[Error] Unknown pilot-report option: "+a+"\n", 2)
 		}
 	}
-	return avRun(args, func(x *avCtx, _ []string) int {
+	return cmdmisc.AvRun(args, func(x *analytics.AvCtx, _ []string) int {
 		report := avPilotCollect(x)
 		if asJSON {
-			x.c.Print(quality.JsonDumpsIndent(avPilotSorted(report), true))
+			x.C.Print(quality.JsonDumpsIndent(avPilotSorted(report), true))
 			return 0
 		}
 		for _, line := range avPilotRender(report) {
-			x.c.Print(line)
+			x.C.Print(line)
 		}
 		return 0
 	})
@@ -322,7 +326,7 @@ func avPilotCapacityAlt(data pyx.JsonObj, days int64) any {
 	ba := avPilotDict(pyx.PtQGet(data, "before_after", nil))
 	actual := avPilotNum(pyx.PtQGet(ba, "actual_monthly_usd", nil))
 	split := avPilotWindow(data)
-	if actual <= 0 || !split.ok || split.saved <= 0 || dbSvCapClipped(ba, days, time.Now()) {
+	if actual <= 0 || !split.ok || split.saved <= 0 || analytics.DbSvCapClipped(ba, days, time.Now()) {
 		return nil
 	}
 	saved := split.saved
@@ -345,7 +349,7 @@ func avPilotUnitTail(units pyx.JsonObj) string {
 	var parts []string
 	for _, x := range list {
 		o, _ := x.(pyx.JsonObj)
-		name := dbSvRouteUnitWord(pyx.PtQStr(pyx.PtQGet(o, "unit", nil)), "message")
+		name := analytics.DbSvRouteUnitWord(pyx.PtQStr(pyx.PtQGet(o, "unit", nil)), "message")
 		if pyx.PtQTruthy(pyx.PtQGet(o, "missing", nil)) {
 			parts = append(parts, "per "+name+": not recorded in both periods")
 			continue
@@ -435,13 +439,13 @@ func avPilotWeeklyLimit(data pyx.JsonObj) any {
 }
 
 // avPilotSavings is the part of _dashboard_savings_data(days) the report reads.
-func avPilotSavings(x *avCtx, days int64) pyx.JsonObj {
+func avPilotSavings(x *analytics.AvCtx, days int64) pyx.JsonObj {
 	d, err := dbcore.DbNewCtx(time.Now)
 	if err != nil {
 		pyx.PtQFail("pilot savings context")
 	}
 	defer d.Close()
-	d.PluginRoot, d.Warn, d.SavDays = x.db.PluginRoot, x.db.Warn, days
+	d.PluginRoot, d.Warn, d.SavDays = x.Db.PluginRoot, x.Db.Warn, days
 	data := pyx.JsonObj{}
 	// The closes first: they must run before the cold-guard refresh.
 	for _, u := range []struct {
@@ -473,12 +477,12 @@ func avPilotRouting(snap string) pyx.JsonObj {
 		if !utf8.Valid(data) {
 			return off // UnicodeDecodeError: collect's except
 		}
-		if failure := pyx.StripSpace(ssPyText(data)); failure != "" {
+		if failure := pyx.StripSpace(analytics.SsPyText(data)); failure != "" {
 			return append(off, pyx.JsonKV{K: "failure", V: pyx.RuneHead(failure, 200)})
 		}
 	}
-	injected, has := ssReadMarker(snap, "routing_injected_at")
-	if _, removed := ssReadMarker(snap, "routing_removed_at"); !has || removed {
+	injected, has := analytics.SsReadMarker(snap, "routing_injected_at")
+	if _, removed := analytics.SsReadMarker(snap, "routing_removed_at"); !has || removed {
 		return off
 	}
 	return pyx.JsonObj{{K: "on", V: true}, {K: "since", V: injected}}
@@ -487,7 +491,7 @@ func avPilotRouting(snap string) pyx.JsonObj {
 // avPilotTrims is _trims(facade, data): the open trims, None on any exception.
 func avPilotTrims(snap string) any {
 	var n int64
-	if avCatch(func() {
+	if analytics.AvCatch(func() {
 		for _, t := range settings.SsStructLoadTrims(settings.SsStructReadJSONL(filepath.Join(snap, settings.SsStructTrimsFile))) {
 			if !pyx.PtQTruthy(t.ClosedAt) {
 				n++
@@ -526,7 +530,7 @@ func avPilotNudges(path string) pyx.JsonObj {
 	}
 	var followed, total int64
 	for _, r := range rows {
-		if at, ok := colLREpoch(r[0]); ok && at >= cutoff {
+		if at, ok := collect.ColLREpoch(r[0]); ok && at >= cutoff {
 			total++
 			if r[1] == "followed" {
 				followed++
@@ -537,14 +541,14 @@ func avPilotNudges(path string) pyx.JsonObj {
 }
 
 // avPilotCollect is collect().
-func avPilotCollect(x *avCtx) pyx.JsonObj {
-	version, err := dbcore.DbVersion(x.db)
+func avPilotCollect(x *analytics.AvCtx) pyx.JsonObj {
+	version, err := dbcore.DbVersion(x.Db)
 	if err != nil {
 		version = "unknown"
 	}
 	var installDate, installSource, daysInstalled any
 	capacityDays := int64(30)
-	if date, source := dbSvRouteInstallEvidence(x.db); date != "" {
+	if date, source := analytics.DbSvRouteInstallEvidence(x.Db); date != "" {
 		installDate = date
 		if source != "" {
 			installSource = source
@@ -553,7 +557,7 @@ func avPilotCollect(x *avCtx) pyx.JsonObj {
 		if err != nil {
 			pyx.PtQFail("install date that is not a plain date")
 		}
-		days := max(1, int64(dbcore.DbDate(time.Now(), x.db.Loc).Sub(at)/(24*time.Hour))+1)
+		days := max(1, int64(dbcore.DbDate(time.Now(), x.Db.Loc).Sub(at)/(24*time.Hour))+1)
 		daysInstalled = days
 		capacityDays = min(30, days)
 	}
@@ -567,10 +571,10 @@ func avPilotCollect(x *avCtx) pyx.JsonObj {
 	if pct == nil {
 		alt = avPilotCapacityAlt(data, capacityDays)
 	} else {
-		units = dbSvCapUnitDisclosure(ba)
+		units = analytics.DbSvCapUnitDisclosure(ba)
 	}
 	state := pyx.PtQGet(avPilotDict(ba), "transformation_state", nil)
-	routing := avPilotRouting(x.c.Snap)
+	routing := avPilotRouting(x.C.Snap)
 	since := avPilotSinceInstall(data)
 
 	data7 := data
@@ -590,8 +594,8 @@ func avPilotCollect(x *avCtx) pyx.JsonObj {
 	if since.ok {
 		installed, _ := daysInstalled.(int64)
 		allIn := avPilotDict(pyx.PtQGet(avPilotDict(pyx.PtQGet(data, "since_install", nil)), "all_in", nil))
-		avCatch(func() {
-			routingNote = dbSvRouteWindowNote(avPilotDict(pyx.PtQGet(data7, "model_routing", nil)), 7, allIn, installed, since.route)
+		analytics.AvCatch(func() {
+			routingNote = analytics.DbSvRouteWindowNote(avPilotDict(pyx.PtQGet(data7, "model_routing", nil)), 7, allIn, installed, since.route)
 		})
 	}
 
@@ -610,8 +614,8 @@ func avPilotCollect(x *avCtx) pyx.JsonObj {
 		{K: "routing_basis", V: routingBasis},
 		{K: "routing_note", V: routingNote},
 		{K: "routing", V: routing},
-		{K: "setup_trims_applied", V: avPilotTrims(x.c.Snap)},
-		{K: "nudges", V: avPilotNudges(x.db.TrendsDB)},
+		{K: "setup_trims_applied", V: avPilotTrims(x.C.Snap)},
+		{K: "nudges", V: avPilotNudges(x.Db.TrendsDB)},
 	}
 }
 
@@ -623,14 +627,14 @@ func avPilotRender(report pyx.JsonObj) []string {
 		if v == nil {
 			return "", false
 		}
-		return "$" + avCommaFixed(avPilotNum(v), 2), true
+		return "$" + analytics.AvCommaFixed(avPilotNum(v), 2), true
 	}
 	signed := func(v any) string {
 		n, _ := v.(int64)
 		if n < 0 {
-			return dbPlanItoa(n)
+			return analytics.DbPlanItoa(n)
 		}
-		return "+" + dbPlanItoa(n)
+		return "+" + analytics.DbPlanItoa(n)
 	}
 
 	install := "date not recorded"
@@ -648,19 +652,19 @@ func avPilotRender(report pyx.JsonObj) []string {
 		units := obj("capacity_units")
 		per := ""
 		if u, ok := get(units, "unit").(string); ok && u != "" {
-			per = ", per " + dbSvRouteUnitWord(u, "message")
+			per = ", per " + analytics.DbSvRouteUnitWord(u, "message")
 		}
 		against := "your baseline period"
 		if b, ok := get(report, "capacity_basis").(string); ok && b != "" {
 			against = b
 		}
-		lines = append(lines, "Capacity, last "+dbPlanItoa(days)+" days: "+signed(pct)+"% more work from the same budget"+
+		lines = append(lines, "Capacity, last "+analytics.DbPlanItoa(days)+" days: "+signed(pct)+"% more work from the same budget"+
 			per+", vs "+against+avPilotUnitTail(units)+
 			", range not measured. A difference between two periods, not attributed to Token Optimizer")
 	} else {
 		if alt := obj("capacity_alt"); alt != nil {
 			days, _ := get(alt, "window_days").(int64)
-			lines = append(lines, "Capacity, last "+dbPlanItoa(days)+" days: "+signed(get(alt, "capacity_pct"))+
+			lines = append(lines, "Capacity, last "+analytics.DbPlanItoa(days)+" days: "+signed(get(alt, "capacity_pct"))+
 				"% more work for the same budget ("+pyx.PtQStr(get(alt, "basis"))+")")
 		} else if weekly := obj("weekly_limit"); weekly != nil {
 			lines = append(lines, "Weekly limit since install: "+pyx.PtQStr(get(weekly, "label"))+
@@ -738,7 +742,7 @@ func avPilotRender(report pyx.JsonObj) []string {
 	case !ok:
 		lines = append(lines, "Setup trims: not counted yet")
 	case n != 0:
-		lines = append(lines, "Setup trims: "+dbPlanItoa(n)+" applied")
+		lines = append(lines, "Setup trims: "+analytics.DbPlanItoa(n)+" applied")
 	default:
 		lines = append(lines, "Setup trims: none yet (run /token-optimizer)")
 	}
@@ -747,7 +751,7 @@ func avPilotRender(report pyx.JsonObj) []string {
 	followed, ok1 := get(nudges, "followed").(int64)
 	total, ok2 := get(nudges, "total").(int64)
 	if ok1 && ok2 {
-		lines = append(lines, "Nudges: followed "+dbPlanItoa(followed)+" of "+dbPlanItoa(total)+" this week")
+		lines = append(lines, "Nudges: followed "+analytics.DbPlanItoa(followed)+" of "+analytics.DbPlanItoa(total)+" this week")
 	} else {
 		lines = append(lines, "Nudges: follow-up not resolved yet")
 	}

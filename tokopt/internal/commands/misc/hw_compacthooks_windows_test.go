@@ -1,4 +1,4 @@
-package main
+package cmdmisc
 
 import (
 	"encoding/json"
@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -22,7 +24,7 @@ import (
 // status and uninstall.
 func TestHwCompactCommandsWithoutPython(t *testing.T) {
 	root := t.TempDir()
-	commands := mcOurCompactCommands(root)
+	commands := analytics.McOurCompactCommands(root)
 	if len(commands) != len(mcCompactEvents) {
 		t.Fatalf("got %d commands", len(commands))
 	}
@@ -30,11 +32,11 @@ func TestHwCompactCommandsWithoutPython(t *testing.T) {
 		if strings.Contains(cmd, "python") || strings.Contains(cmd, "measure.py") {
 			t.Errorf("command names Python: %q", cmd)
 		}
-		if !mcIsOurCompact(root, cmd) || !mcIsOurCompact(root, cmd+" --new-session-only") {
+		if !analytics.McIsOurCompact(root, cmd) || !analytics.McIsOurCompact(root, cmd+" --new-session-only") {
 			t.Errorf("command not recognised: %q", cmd)
 		}
 	}
-	if mcIsOurCompact(root, "echo compact-restore") {
+	if analytics.McIsOurCompact(root, "echo compact-restore") {
 		t.Error("a user's command is claimed")
 	}
 }
@@ -56,22 +58,22 @@ func TestHwCompactRecognisesFormerLayoutAndName(t *testing.T) {
 	if !ok {
 		t.Fatal("temp root does not resolve")
 	}
-	current := mcOurCompactCommands(root)
+	current := analytics.McOurCompactCommands(root)
 	if !strings.Contains(current[0], "/"+platform.PluginExeRel) {
 		t.Fatalf("current line does not run %s: %q", platform.PluginExeRel, current[0])
 	}
 	check := func(when string) {
 		t.Helper()
-		for i, cmd := range mcCompactCommandsFor(filepath.Join(realRoot, filepath.FromSlash(platform.LegacyExeRel))) {
+		for i, cmd := range analytics.McCompactCommandsFor(filepath.Join(realRoot, filepath.FromSlash(platform.LegacyExeRel))) {
 			if cmd == current[i] {
 				t.Fatalf("the two layouts write the same line: %q", cmd)
 			}
 			for _, old := range []string{cmd, strings.ReplaceAll(cmd, "/tokopt.exe", "/"+platform.LegacyBinName+".exe")} {
-				if !mcIsOurCompact(root, old) || !mcIsOurCompact(root, old+" --new-session-only") {
+				if !analytics.McIsOurCompact(root, old) || !analytics.McIsOurCompact(root, old+" --new-session-only") {
 					t.Errorf("%s: former line not recognised: %q", when, old)
 				}
 				other := strings.ReplaceAll(old, "/"+platform.LegacyBinDirRel+"/", "/other/"+platform.LegacyBinDirRel+"/")
-				if mcIsOurCompact(root, other) {
+				if analytics.McIsOurCompact(root, other) {
 					t.Errorf("%s: another folder's line is claimed: %q", when, other)
 				}
 			}

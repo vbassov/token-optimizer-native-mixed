@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_claims_py.go: Python value helpers shared by col_claims/col_loop/col_agg
 // (parsed transcripts are pyx.JsonObj trees whose numbers may be json.Number, int64
@@ -13,14 +13,14 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// colGet is d.get(k) (nil for a missing key or None).
-func colGet(o pyx.JsonObj, k string) any {
+// ColGet is d.get(k) (nil for a missing key or None).
+func ColGet(o pyx.JsonObj, k string) any {
 	v, _ := pyx.JsonObjGet(o, k)
 	return v
 }
 
-// colGetDef is d.get(k, def).
-func colGetDef(o pyx.JsonObj, k string, def any) any {
+// ColGetDef is d.get(k, def).
+func ColGetDef(o pyx.JsonObj, k string, def any) any {
 	if v, ok := pyx.JsonObjGet(o, k); ok {
 		return v
 	}
@@ -53,7 +53,7 @@ func colAddNum(a, b any) any {
 	return pyx.AddN(x, y).Value()
 }
 
-func colBindAll(args []any) []any {
+func ColBindAll(args []any) []any {
 	out := make([]any, len(args))
 	for i, a := range args {
 		out[i] = ledger.ColBind(a)
@@ -73,10 +73,10 @@ func colMust(err error) {
 func colSW(db *platform.SqlDB, sql string, args []any, many [][]any) (rows int64, ok bool, err error) {
 	if err, caught := store.CatchSQL(func() {
 		if args != nil {
-			args = colBindAll(args)
+			args = ColBindAll(args)
 		}
 		for i := range many {
-			many[i] = colBindAll(many[i])
+			many[i] = ColBindAll(many[i])
 		}
 		rows, ok = colDepSessionWrite(db, sql, args, many)
 	}); caught {
@@ -108,7 +108,7 @@ func colSLExec(db *platform.SqlDB, sql string, args []any, many [][]any) (int64,
 // touch session_log: rows run in order, the first error stops it.
 func colClaimExecMany(db *platform.SqlDB, sql string, rows [][]any) error {
 	for _, r := range rows {
-		if _, err := db.Exec(sql, colBindAll(r)...); err != nil {
+		if _, err := db.Exec(sql, ColBindAll(r)...); err != nil {
 			return err
 		}
 	}

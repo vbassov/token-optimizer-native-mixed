@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_gap_refresh_hooks_windows.go: the last two hooks of poc_commands.on_savings_refresh, which
 // _dashboard_savings_data runs after counted_closes and cold_guard (the savings-closes unit,
@@ -48,7 +48,7 @@ func dbGapRfWriters(c *dbcore.DbCtx, summary pyx.JsonObj) {
 func dbGapRfHook(fn func()) {
 	_, _ = platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbGapRfExc, avExc: // avExc: a Python exception raised by a reused apply-safe port
+		case dbGapRfExc, AvExc: // AvExc: a Python exception raised by a reused apply-safe port
 			return true
 		}
 		return false
@@ -112,5 +112,5 @@ func dbGapRfAware(c *dbcore.DbCtx, v any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-// dbGapRfISO is datetime.isoformat() of an aware UTC datetime.
-func dbGapRfISO(t time.Time) string { return dbcore.DbISOFormat(t, time.UTC) + "+00:00" }
+// DbGapRfISO is datetime.isoformat() of an aware UTC datetime.
+func DbGapRfISO(t time.Time) string { return dbcore.DbISOFormat(t, time.UTC) + "+00:00" }

@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_render.go: dashboard_assets.inline and the data injection of
 // generate_standalone_dashboard.
@@ -19,7 +19,7 @@ var dbIncludeRe = pyx.LazyRe(`/\*@include ([A-Za-z0-9_.-]+\.js)\*/`)
 const (
 	dbFontsMarker     = "/*@fonts*/"
 	dbDataPlaceholder = "window.__TOKEN_DATA__ = null;"
-	dbTemplateName    = "dashboard.html"
+	DbTemplateName    = "dashboard.html"
 )
 
 var dbFonts = []struct{ family, file, weights string }{
@@ -71,10 +71,10 @@ func dbDataJSON(data pyx.JsonObj) string {
 	return strings.ReplaceAll(pyx.JsonDumps(data, true, false), "</", `<\/`)
 }
 
-// dbRender builds the standalone page ("\n" line ends; dbWriteDashboard
+// DbRender builds the standalone page ("\n" line ends; DbWriteDashboard
 // translates them).
-func dbRender(assets fs.FS, data pyx.JsonObj) (string, error) {
-	template, err := dbReadText(assets, dbTemplateName)
+func DbRender(assets fs.FS, data pyx.JsonObj) (string, error) {
+	template, err := dbReadText(assets, DbTemplateName)
 	if err != nil {
 		return "", errors.New("db_render: dashboard template not found")
 	}

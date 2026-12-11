@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 import (
 	"os"
@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
@@ -49,7 +51,7 @@ func flTestAge(t *testing.T, path string, age time.Duration) {
 }
 
 func flTestSweep(snap, cfg string, now time.Time) int {
-	return flSweepLeftovers(snap, cfg, now, time.Now().Add(time.Minute))
+	return hookmisc.FlSweepLeftovers(snap, cfg, now, time.Now().Add(time.Minute))
 }
 
 func flTestGone(t *testing.T, paths ...string) {
@@ -109,7 +111,7 @@ func TestFlLeftoversDeletesOldDebris(t *testing.T) {
 		t.Errorf("removed %d files, want %d", n, len(gone))
 	}
 	flTestGone(t, gone...)
-	flTestKept(t, filepath.Join(cfg, ".config.lease"), filepath.Join(snap, flLeftoverMarker))
+	flTestKept(t, filepath.Join(cfg, ".config.lease"), filepath.Join(snap, hookmisc.FlLeftoverMarker))
 }
 
 func TestFlLeftoversKeepsTheLiveLeaseOwner(t *testing.T) {
@@ -224,8 +226,8 @@ func TestFlLeftoversStateFollowsQualityCacheRetention(t *testing.T) {
 		"30": 30 * flTestDay, "3": 7 * flTestDay, "0": 7 * flTestDay, "x": 7 * flTestDay, "": 7 * flTestDay,
 	} {
 		t.Setenv("TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", v)
-		j := flLeftoverRule(`C:\x`, "resumable-"+flTestUUID+".json", flLeftoverConfig)
-		if j == nil || j.minAge != want {
+		j := hookmisc.FlLeftoverRule(`C:\x`, "resumable-"+flTestUUID+".json", hookmisc.FlLeftoverConfig)
+		if j == nil || j.MinAge != want {
 			t.Errorf("RETENTION_DAYS=%q: rule %+v, want min age %v", v, j, want)
 		}
 	}
@@ -241,8 +243,8 @@ func TestFlLeftoversTempNames(t *testing.T) {
 		".hook-status.json.1.0a1b2c3.tmp": false, "hook-status.json.1.0a1b2c3d.tmp": false,
 		"..x.lease.candidate-" + flTestNonce: false, "x.lock": false,
 	} {
-		j := flLeftoverRule(`C:\x`, name, flLeftoverData)
-		if got := j != nil && j.minAge == flLeftoverTempAge; got != want {
+		j := hookmisc.FlLeftoverRule(`C:\x`, name, hookmisc.FlLeftoverData)
+		if got := j != nil && j.MinAge == hookmisc.FlLeftoverTempAge; got != want {
 			t.Errorf("%q: temp rule %v, want %v", name, got, want)
 		}
 	}
@@ -300,7 +302,7 @@ func TestFlLeftoversRunsOnceADayWithinItsBudget(t *testing.T) {
 
 	// Past its stop time: the day is stamped, nothing is deleted.
 	flTestFile(t, debris, "x", 2*flTestDay)
-	if n := flSweepLeftovers(snap, cfg, now, now.Add(-time.Second)); n != 0 {
+	if n := hookmisc.FlSweepLeftovers(snap, cfg, now, now.Add(-time.Second)); n != 0 {
 		t.Errorf("past its stop time: removed %d files", n)
 	}
 	flTestKept(t, debris)
@@ -319,7 +321,7 @@ func TestFlLeftoversRunsOnceADayWithinItsBudget(t *testing.T) {
 
 	// A marker that is not a plain file stops the sweep.
 	snap2, cfg2 := flTestDirs(t)
-	if err := os.Mkdir(filepath.Join(snap2, flLeftoverMarker), 0o777); err != nil {
+	if err := os.Mkdir(filepath.Join(snap2, hookmisc.FlLeftoverMarker), 0o777); err != nil {
 		t.Fatal(err)
 	}
 	debris2 := filepath.Join(snap2, "dashboard-server.py")

@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_compress_core.go: bash_compress slice 4b-1, the line-preservation
 // helpers compress() runs before any handler: _find_preserved_lines

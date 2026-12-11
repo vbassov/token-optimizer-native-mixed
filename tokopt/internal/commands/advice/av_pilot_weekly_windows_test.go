@@ -1,10 +1,12 @@
 //go:build windows
 
-package main
+package advice
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -20,10 +22,10 @@ func TestPilotWeeklyLimitMatchesCard(t *testing.T) {
 	if !ok {
 		t.Fatal("expected a weekly figure")
 	}
-	if got := colGet(w, "label"); got != "+13 hours" {
+	if got := collect.ColGet(w, "label"); got != "+13 hours" {
 		t.Errorf("label = %v, want +13 hours", got)
 	}
-	if got := colGet(w, "pct"); got != int64(8) {
+	if got := collect.ColGet(w, "pct"); got != int64(8) {
 		t.Errorf("pct = %#v, want 8", got)
 	}
 	report := pyx.JsonObj{{K: "version", V: "x"}, {K: "weekly_limit", V: w}}
@@ -35,18 +37,18 @@ func TestPilotWeeklyLimitMatchesCard(t *testing.T) {
 
 	// No headline: the since-install total is used.
 	w2, _ := avPilotWeeklyLimit(pyx.JsonObj{{K: "since_install", V: pyx.JsonObj{{K: "total_usd", V: 800.0}, {K: "spend_usd", V: 10000.0}}}}).(pyx.JsonObj)
-	if colGet(w2, "label") != "+13 hours" {
-		t.Errorf("fallback label = %v", colGet(w2, "label"))
+	if collect.ColGet(w2, "label") != "+13 hours" {
+		t.Errorf("fallback label = %v", collect.ColGet(w2, "label"))
 	}
 
 	// Days with one decimal, JS rounding (floor(x+0.5)), singular at exactly one.
 	w3, _ := avPilotWeeklyLimit(pyx.JsonObj{{K: "since_install", V: pyx.JsonObj{{K: "total_usd", V: 2500.0}, {K: "spend_usd", V: 10000.0}}}}).(pyx.JsonObj)
-	if colGet(w3, "label") != "+1.8 days" || colGet(w3, "pct") != int64(25) {
-		t.Errorf("days figure = %v / %v", colGet(w3, "label"), colGet(w3, "pct"))
+	if collect.ColGet(w3, "label") != "+1.8 days" || collect.ColGet(w3, "pct") != int64(25) {
+		t.Errorf("days figure = %v / %v", collect.ColGet(w3, "label"), collect.ColGet(w3, "pct"))
 	}
 	w4, _ := avPilotWeeklyLimit(pyx.JsonObj{{K: "since_install", V: pyx.JsonObj{{K: "total_usd", V: 1.0}, {K: "spend_usd", V: 150.0}}}}).(pyx.JsonObj)
-	if colGet(w4, "label") != "+1 hour" {
-		t.Errorf("singular = %v", colGet(w4, "label"))
+	if collect.ColGet(w4, "label") != "+1 hour" {
+		t.Errorf("singular = %v", collect.ColGet(w4, "label"))
 	}
 
 	for _, si := range []pyx.JsonObj{

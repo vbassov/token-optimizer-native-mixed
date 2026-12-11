@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package desktop
 
 // dk_mod_warm_windows.go: the keep-warm actions of
 // mod_action_booking.record: warm-prepare (_prepare), warm-cancel (_cancel),

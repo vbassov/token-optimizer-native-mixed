@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
@@ -25,7 +25,7 @@ func dbGapKeepwarmDetect(c *dbcore.DbCtx, now float64) {
 	e := dbDetectColEnv(c)
 	dk := &keepwarm.DkModCtx{E: e, Snap: c.SnapshotDir}
 	k := &keepwarm.McKwt{X: &keepwarm.McScEnv{E: e, Dk: dk}, Dk: dk, Snap: c.SnapshotDir,
-		Stamp: ledger.ColCtdISO(dbSmallNaive(c).UnixMicro())}
+		Stamp: ledger.ColCtdISO(DbSmallNaive(c).UnixMicro())}
 	records := k.LoadRecords(dk.SidecarPath(), false)
 	var booked map[string]bool
 	var proved map[string][]any

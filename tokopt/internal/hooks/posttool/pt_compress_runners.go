@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_compress_runners.go: bash_compress slice 5a, the test-runner family of
 // bash_compress.compress(): the "pytest" pattern (_compress_pytest with

@@ -1,4 +1,4 @@
-package main
+package hookmisc
 
 // st_run.go: Stop and SessionEnd (hooks/stop_runner.py, hooks.json:
 // `run.py hooks/stop_runner.py` on both events) in Go.
@@ -41,6 +41,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -61,12 +63,12 @@ const (
 	stEndBudget  = 58.0
 )
 
-func stEligible(scriptRel string, scriptArgs []string) bool {
+func StEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == stScriptRel && len(scriptArgs) == 0
 }
 
-// runStop is the hook for stop_runner.py.
-func runStop(plan settings.HookPlan, _ []string) int {
+// RunStop is the hook for stop_runner.py.
+func RunStop(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
 	in := codemap.RgNativeStdin(stStdinCap)
 	if in == nil {
@@ -226,7 +228,7 @@ func (j *stJob) run(stdout, stderr io.Writer) {
 		j.capture()
 	}
 	if j.cwd != "" && len(j.argv) > 0 && !stSpawn(j.argv, j.env, j.cwd) {
-		stLogSpawnFailure(j.snap, "session-end flush spawn failed")
+		analytics.StLogSpawnFailure(j.snap, "session-end flush spawn failed")
 	}
 	// _sub_quality_cache_force skips a budget below 0.1 s: here, less than 0.1 s
 	// of the deadline left (too little to parse a transcript and score it).
@@ -296,7 +298,7 @@ func (b *stQualityBoot) run(r *quality.PtRun) {
 		}
 	}()
 	b.e.Now = time.Now() // quality_cache stamps its own time.time()
-	f := planForced(b.e, b.sj, b.cachePath)
+	f := PlanForced(b.e, b.sj, b.cachePath)
 	var out strings.Builder
 	f.Run(r, &out, r.Stderr)
 	// `score is not None`: this run wrote the cache (its timestamp is in it).
@@ -312,7 +314,7 @@ func (b *stQualityBoot) run(r *quality.PtRun) {
 }
 
 // stSpawn starts the detached flush worker (tests replace it).
-var stSpawn = stSpawnDetached
+var stSpawn = analytics.StSpawnDetached
 
 // stWriteStatus writes hook-status.json the way _record_hook_status does: a
 // text-mode temp file next to it, then os.replace.

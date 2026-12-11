@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_readonly.go: bash_compress slice 3, the "not read-only" decision:
 // pipeline_analyzer.is_read_only_pipeline, post_run_classify.classify /

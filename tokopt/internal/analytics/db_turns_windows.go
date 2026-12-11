@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_turns_windows.go: the session-turns unit (dashboard-contract.md, unit
 // "session-turns"): session_turns, the per-turn rows preloaded for the static dashboard's
@@ -7,7 +7,7 @@ package main
 // Mirrors (skills/token-optimizer/scripts/_measure/):
 //
 //	dashboard.generate_standalone_dashboard, the preload loop (dashboard.py:1403-1455)  dbTurnsBuild
-//	dashboard._daemon_is_running                                                       dbTurnsDaemonRunning
+//	dashboard._daemon_is_running                                                       DbTurnsDaemonRunning
 //	quality_archive._int_env                                                           dbTurnsIntEnv
 //
 // Each transcript's turns come from the native "turns" compute (parse_session_turns), as in
@@ -46,7 +46,7 @@ func dbTurnsBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 
 	budgetDefault := int64(40)
 	if pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_TURN_PRELOAD_MAX")) == "" && pyx.PtQTruthy(daily) {
-		if dbTurnsDaemonRunning() {
+		if DbTurnsDaemonRunning() {
 			budgetDefault = 0
 		}
 	}
@@ -137,9 +137,9 @@ func dbTurnsIntEnv(c *dbcore.DbCtx, key string, def int64) int64 {
 	return n
 }
 
-// dbTurnsDaemonRunning is dashboard._daemon_is_running(): the identity probe of the dashboard
+// DbTurnsDaemonRunning is dashboard._daemon_is_running(): the identity probe of the dashboard
 // daemon on 127.0.0.1 and [::1] (0.5 s each). A seam for the scenarios.
-var dbTurnsDaemonRunning = func() bool {
+var DbTurnsDaemonRunning = func() bool {
 	magic := []byte(quality.PtQDaemonMagic)
 	client := &http.Client{
 		Timeout:   500 * time.Millisecond,

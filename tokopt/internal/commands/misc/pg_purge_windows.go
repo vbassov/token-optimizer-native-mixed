@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // pg_purge_windows.go: `tokopt purge [--confirm] [--force]`, the port of
 // measure.py purge (quality_archive._purge_all_data): every Token Optimizer
@@ -25,6 +25,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -42,7 +45,7 @@ type pgPurgeCand struct {
 	path, label string
 	details     []string
 	owner       string // the root it must resolve inside
-	inside      bool   // pgInside(path, owner) at discovery
+	inside      bool   // PgInside(path, owner) at discovery
 }
 
 type pgPurgePlan struct {
@@ -104,7 +107,7 @@ func pgPurgeFind(c *settings.SsCtx, force bool) *pgPurgePlan {
 		pyx.PtQFail("claude home")
 	}
 	add := func(path, label string, details []string, owner string) {
-		plan.cands = append(plan.cands, pgPurgeCand{path, label, details, owner, pgInside(path, owner)})
+		plan.cands = append(plan.cands, pgPurgeCand{path, label, details, owner, PgInside(path, owner)})
 	}
 	// Primary data directory, then the legacy backup directory.
 	if dir := filepath.Join(home, "token-optimizer"); pgExistsNotLink(dir) {
@@ -127,11 +130,11 @@ func pgPurgeFind(c *settings.SsCtx, force bool) *pgPurgePlan {
 	// Daemon guard: DAEMON_LOG_DIR/daemon.pid naming a live process.
 	if pidFile := filepath.Join(c.Snap, "logs", "daemon.pid"); quality.PtQExists(pidFile) {
 		if data, err := os.ReadFile(pidFile); err == nil && utf8.Valid(data) {
-			v, valid, sure := pyx.IntStr(ssPyText(data))
+			v, valid, sure := pyx.IntStr(analytics.SsPyText(data))
 			if !sure {
 				pyx.PtQFail("daemon.pid this port cannot parse")
 			}
-			if valid && v > 0 && ssDmn2WinPidRunning(v) {
+			if valid && v > 0 && sessionstart.SsDmn2WinPidRunning(v) {
 				plan.running = v
 			}
 		}
@@ -143,7 +146,7 @@ func pgPurgeFind(c *settings.SsCtx, force bool) *pgPurgePlan {
 		}
 		name := ""
 		if list, err := platform.Snapshot(); err == nil {
-			name = mcProcessNames(list)[uint32(plan.running)].name
+			name = analytics.McProcessNames(list)[uint32(plan.running)].Name
 		}
 		// tokopt (formerly LegacyBinName) is the native daemon; Python only knew its own two names.
 		plan.ours = strings.Contains(name, "python") || strings.Contains(name, "measure") || strings.Contains(name, "tokopt") ||
@@ -189,7 +192,7 @@ func pgReadConfirm(w io.Writer) (string, bool) {
 	}
 }
 
-func runPurge(args []string) int {
+func RunPurge(args []string) int {
 	confirm := settings.ContainsStr(args, "--confirm")
 	force := settings.ContainsStr(args, "--force")
 	c, ok := keepwarm.DmCLIContext("")
@@ -232,7 +235,7 @@ func runPurge(args []string) int {
 	sizes := make([]int64, len(plan.cands))
 	var total int64
 	for i, cd := range plan.cands {
-		sizes[i] = pgDirSize(cd.path)
+		sizes[i] = PgDirSize(cd.path)
 		total += sizes[i]
 	}
 	n := len(plan.cands)
@@ -290,18 +293,18 @@ func runPurge(args []string) int {
 			say("  Skipped (symlink): " + cd.label)
 			continue
 		}
-		if pgIsReparse(cd.path) {
-			say("  Error deleting " + cd.label + ": " + pgRmtreeLink.Error())
+		if PgIsReparse(cd.path) {
+			say("  Error deleting " + cd.label + ": " + PgRmtreeLink.Error())
 			errs++
 			continue
 		}
 		// Checked again now: the user may have taken a while to type PURGE.
-		if !pgInside(cd.path, cd.owner) {
+		if !PgInside(cd.path, cd.owner) {
 			say("  Not deleted (cannot confirm it is inside " + cd.owner + "): " + cd.label)
 			errs++
 			continue
 		}
-		if err := pgRemoveTree(cd.path); err != nil {
+		if err := PgRemoveTree(cd.path); err != nil {
 			say("  Error deleting " + cd.label + ": " + pgPyErr(err))
 			errs++
 			continue

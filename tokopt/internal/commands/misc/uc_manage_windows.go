@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // uc_manage_windows.go: the settings commands a person types: `cohorts
 // [status|evaluate|promote]`, `pricing-tier [tier]`, `set-baseline --opus N`,
@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -37,7 +39,7 @@ func ucRun(fn func(c *settings.SsCtx) int) (code int) {
 			code = keepwarm.DmExitHandoff
 		}
 	}()
-	c, ok := dmManageContext()
+	c, ok := DmManageContext()
 	if !ok {
 		return keepwarm.DmExitHandoff
 	}
@@ -50,7 +52,7 @@ func ucRun(fn func(c *settings.SsCtx) int) (code int) {
 
 // ---- cohorts ---------------------------------------------------------------------------
 
-func runCohorts(args []string) int {
+func RunCohorts(args []string) int {
 	return ucRun(func(c *settings.SsCtx) int { return ucCohorts(c, args) })
 }
 
@@ -63,15 +65,15 @@ func ucCohorts(c *settings.SsCtx, args []string) int {
 	case "promote":
 		cleared := ucPromote(c, args[1:])
 		if cleared > 0 {
-			c.Print("  Re-promoted " + dbPlanItoa(cleared) + " cohort(s); eligible first reads may use target outlines.")
+			c.Print("  Re-promoted " + analytics.DbPlanItoa(cleared) + " cohort(s); eligible first reads may use target outlines.")
 		} else {
 			c.Print("  No matching demoted cohorts to promote.")
 		}
 	case "evaluate":
 		quality.PtQEvaluateTripwire(c.Snap, func() float64 { return 30 }, settings.ContainsStr(args, "--force"))
-		c.Print(quality.JsonDumpsIndent(rpCohortTripwireState(c.Snap), true))
+		c.Print(quality.JsonDumpsIndent(RpCohortTripwireState(c.Snap), true))
 	default:
-		state := rpCohortTripwireState(c.Snap)
+		state := RpCohortTripwireState(c.Snap)
 		if settings.ContainsStr(args, "--json") {
 			c.Print(quality.JsonDumpsIndent(state, true))
 			return 0
@@ -132,7 +134,7 @@ func ucPromote(c *settings.SsCtx, cohorts []string) (cleared int64) {
 
 // ---- pricing-tier ------------------------------------------------------------------------
 
-func runPricingTier(args []string) int {
+func RunPricingTier(args []string) int {
 	return ucRun(func(c *settings.SsCtx) int {
 		tiers := dbcore.DbPricingTierLabels()
 		if len(args) > 0 {
@@ -168,7 +170,7 @@ func runPricingTier(args []string) int {
 
 // ---- set-baseline ------------------------------------------------------------------------
 
-func runSetBaseline(args []string) int {
+func RunSetBaseline(args []string) int {
 	return ucRun(func(c *settings.SsCtx) int { ucSetBaseline(c, args); return 0 })
 }
 
@@ -197,7 +199,7 @@ func ucSetBaseline(c *settings.SsCtx, args []string) {
 			return
 		}
 		if share, st := pyx.FloatAny(pyx.PtQGet(cur, "opus_share", int64(0))); st == pyx.FloatOK {
-			c.Print("  Current baseline: " + dbDetectFixed(share*100, 0) + "% Opus")
+			c.Print("  Current baseline: " + analytics.DbDetectFixed(share*100, 0) + "% Opus")
 		}
 		return
 	}
@@ -210,7 +212,7 @@ func ucSetBaseline(c *settings.SsCtx, args []string) {
 		c.Print("  [Error] Could not write baseline: " + err.Error())
 		return
 	}
-	c.Print("  [Token Optimizer] Pre-TO baseline set: " + dbDetectFixed(opus*100, 0) + "% Opus.")
+	c.Print("  [Token Optimizer] Pre-TO baseline set: " + analytics.DbDetectFixed(opus*100, 0) + "% Opus.")
 	c.Print("  'Your transformation' now prices the before-era at this mix.")
 	shown := path
 	if home, ok := platform.UserHome(); ok {
@@ -223,7 +225,7 @@ func ucSetBaseline(c *settings.SsCtx, args []string) {
 
 // ---- skill and mcp -----------------------------------------------------------------------
 
-func runSkill(args []string) int {
+func RunSkill(args []string) int {
 	return ucRun(func(c *settings.SsCtx) int {
 		if len(args) < 2 {
 			c.Print(keepwarm.McCmdText(c.Plan.Root, "  Usage: measure.py skill archive|restore SKILL_NAME"))
@@ -234,14 +236,14 @@ func runSkill(args []string) int {
 			c.Print("  Unknown skill action: " + action + ". Use 'archive' or 'restore'.")
 			return 1
 		}
-		if !dmSkillName(name) {
+		if !DmSkillName(name) {
 			c.Print("  [!] Invalid skill name: " + name)
 			return 1
 		}
 		// _manage_skill: the lock comes first, so a skipped run prints nothing.
-		run := &avApplyRun{x: &avCtx{c: c}}
+		run := &AvApplyRun{X: &analytics.AvCtx{C: c}}
 		ok := false
-		if exc := avCatch(func() { ok = run.manageSkill(action, name) }); exc != "" {
+		if exc := analytics.AvCatch(func() { ok = run.ManageSkill(action, name) }); exc != "" {
 			c.Warn("[Token Optimizer] error: " + exc + "\n")
 		}
 		if !ok {
@@ -251,18 +253,18 @@ func runSkill(args []string) int {
 	})
 }
 
-func runMCPCommand(args []string) int {
+func RunMCPCommand(args []string) int {
 	return ucRun(func(c *settings.SsCtx) int {
 		if len(args) < 2 {
 			c.Print(keepwarm.McCmdText(c.Plan.Root, "  Usage: measure.py mcp disable|enable SERVER_NAME"))
 			return 0
 		}
 		action, name := args[0], args[1]
-		from, op, done := "mcpServers", dmDisableMCP, "Disabled"
+		from, op, done := "mcpServers", DmDisableMCP, "Disabled"
 		switch action {
 		case "disable":
 		case "enable":
-			from, op, done = dmDisabledMCPKey, dmEnableMCP, "Enabled"
+			from, op, done = analytics.DmDisabledMCPKey, DmEnableMCP, "Enabled"
 		default:
 			c.Print("  Unknown mcp action: " + action + ". Use 'disable' or 'enable'.")
 			return 1
@@ -272,7 +274,7 @@ func runMCPCommand(args []string) int {
 			c.Print("  settings.json not found, empty, or unreadable")
 			return 1
 		}
-		if _, has := pyx.JsonObjGet(dmServers(settings, from), name); !has {
+		if _, has := pyx.JsonObjGet(analytics.DmServers(settings, from), name); !has {
 			word := "active"
 			if action == "enable" {
 				word = "disabled"

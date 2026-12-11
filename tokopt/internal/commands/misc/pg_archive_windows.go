@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // pg_archive_windows.go: `tokopt archive-cleanup [SESSION_ID]`, the port of
 // measure.py archive-cleanup (quality_archive.archive_cleanup).
@@ -19,6 +19,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -64,7 +67,7 @@ func pgManifestTotals(dir string) (count, chars int64) {
 	if !utf8.Valid(data) {
 		pyx.PtQFail("manifest.jsonl that is not UTF-8") // UnicodeDecodeError escapes in Python
 	}
-	for _, line := range strings.Split(ssPyText(data), "\n") {
+	for _, line := range strings.Split(analytics.SsPyText(data), "\n") {
 		line = pyx.StripSpace(line)
 		if line == "" {
 			continue
@@ -101,7 +104,7 @@ func pgManifestTotals(dir string) (count, chars int64) {
 	return count, chars
 }
 
-func runArchiveCleanup(args []string) int {
+func RunArchiveCleanup(args []string) int {
 	sid, haveSID := "", false
 	for _, a := range args {
 		if strings.HasPrefix(a, "--") {
@@ -116,7 +119,7 @@ func runArchiveCleanup(args []string) int {
 		var hours int64
 		hours, warn = pgArchiveRetentionHours()
 		root := filepath.Join(c.Snap, "tool-archive")
-		if pgIsReparse(root) && !pgIsLink(root) {
+		if PgIsReparse(root) && !pgIsLink(root) {
 			line("[Tool Archive] " + root + " is a junction or other reparse point; not following it. Nothing cleaned.")
 			return 0
 		}
@@ -128,7 +131,7 @@ func runArchiveCleanup(args []string) int {
 		if haveSID && sid != "" {
 			clean := pyx.PtSanitizeSessionID(sid)
 			target := filepath.Join(root, clean)
-			if pgIsReparse(target) {
+			if PgIsReparse(target) {
 				line("[Tool Archive] Skipping symlink: " + clean)
 				return 0
 			}
@@ -137,7 +140,7 @@ func runArchiveCleanup(args []string) int {
 				return 0
 			}
 			n, chars := pgManifestTotals(target)
-			_ = pgRemoveTree(target) // ignore_errors=True
+			_ = PgRemoveTree(target) // ignore_errors=True
 			line("[Tool Archive] Cleaned session " + clean + ": " + pyx.Itoa64(n) + " results, " +
 				ledger.DbDetectComma(chars) + " chars freed.")
 			return 0
@@ -168,7 +171,7 @@ func runArchiveCleanup(args []string) int {
 			}
 		}
 		for _, sd := range stale {
-			_ = pgRemoveTree(sd) // ignore_errors=True
+			_ = PgRemoveTree(sd) // ignore_errors=True
 		}
 		h := pyx.Itoa64(hours)
 		if cleaned != 0 {
@@ -178,7 +181,7 @@ func runArchiveCleanup(args []string) int {
 			line("[Tool Archive] No stale archives to clean (all < " + h + "h old).")
 		}
 		if rest, err := os.ReadDir(root); err == nil && len(rest) == 0 && platform.PgIsRealDir(root) {
-			_ = ssDmn2Rmdir(root)
+			_ = hookmisc.SsDmn2Rmdir(root)
 		}
 		return 0
 	})

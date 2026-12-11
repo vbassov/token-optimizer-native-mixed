@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_snap_windows.go: the snapshot card (unit "snapshot"). Mirrors the
 // snapshot block of generate_standalone_dashboard

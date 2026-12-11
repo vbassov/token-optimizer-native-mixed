@@ -1,11 +1,11 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // mc_checkpoint_windows.go: the checkpoint commands that skills and the desktop
 // mod run by hand (cli.py "compact-capture", "resume-lean",
 // "list-checkpoints"). The engines are the hook ports: quality.CompactCapture,
-// upsBuildLean and quality.ListCheckpoints. Each command prints only at the end; what
+// prompt.UpsBuildLean and quality.ListCheckpoints. Each command prints only at the end; what
 // the port cannot judge exits 75 with nothing printed.
 
 import (
@@ -17,6 +17,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/prompt"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -35,8 +39,8 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// mcRun runs fn with a live environment and flushes its output.
-func mcRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
+// McRun runs fn with a live environment and flushes its output.
+func McRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
 	var out strings.Builder
 	defer func() {
 		if r := recover(); r != nil {
@@ -81,7 +85,7 @@ func mcCaptureBudget(args []string) float64 {
 	return checkpoint.PcCaptureBudgetS
 }
 
-func runCompactCaptureCmd(args []string) (code int) {
+func RunCompactCaptureCmd(args []string) (code int) {
 	trigger := "auto"
 	for i, a := range args {
 		if a == "--trigger" && i+1 < len(args) {
@@ -90,14 +94,14 @@ func runCompactCaptureCmd(args []string) (code int) {
 	}
 	in := map[string]any{}
 	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice == 0 {
-		raw := codemap.ReadHookInput(os.Stdin, pcMeasureStdinCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
+		raw := codemap.ReadHookInput(os.Stdin, hookmisc.PcMeasureStdinCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
 		v, why := mcHookPayload(raw.Buf)
 		if why != "" {
 			return keepwarm.AvNoPort(why)
 		}
 		in = v
 	}
-	return mcRun(func(e *platform.Env, out *strings.Builder) int {
+	return McRun(func(e *platform.Env, out *strings.Builder) int {
 		j := mcPlanCapture(e, in, trigger)
 		if j == nil {
 			return keepwarm.AvNoPort(platform.PtHandOffReason("a hook payload this port cannot judge"))
@@ -233,15 +237,15 @@ func mcCapture(j *checkpoint.PcCaptureJob, budget float64) (path string) {
 
 // ---- list-checkpoints --------------------------------------------------------
 
-func mcPadRight(s string, width int) string {
+func McPadRight(s string, width int) string {
 	if n := width - pyx.RuneLen(s); n > 0 {
 		return s + strings.Repeat(" ", n)
 	}
 	return s
 }
 
-func runListCheckpoints(args []string) int {
-	return mcRun(func(e *platform.Env, out *strings.Builder) int {
+func RunListCheckpoints(args []string) int {
+	return McRun(func(e *platform.Env, out *strings.Builder) int {
 		cps := quality.ListCheckpoints(e)
 		if len(cps) == 0 {
 			out.WriteString("[Token Optimizer] No checkpoints found.\n")
@@ -256,7 +260,7 @@ func runListCheckpoints(args []string) int {
 			if s < 3600 {
 				age = strconv.Itoa(int(s/60)) + "m ago"
 			}
-			out.WriteString("    " + mcPadRight(cp.Filename, 50) + " " + age + "\n")
+			out.WriteString("    " + McPadRight(cp.Filename, 50) + " " + age + "\n")
 		}
 		out.WriteString("\n")
 		return 0
@@ -282,7 +286,7 @@ func mcCheckpointEvents(path string) []mcEvent {
 		return nil
 	}
 	var events []mcEvent
-	for _, line := range strings.Split(ssDmnUniversalNewlines(pyx.CmDecodeUTF8Replace(raw)), "\n") {
+	for _, line := range strings.Split(analytics.SsDmnUniversalNewlines(pyx.CmDecodeUTF8Replace(raw)), "\n") {
 		if line = pyx.StripSpace(line); line == "" {
 			continue
 		}
@@ -323,7 +327,7 @@ func mcParseAwareISO(s string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
-func runCheckpointStats(args []string) int {
+func RunCheckpointStats(args []string) int {
 	days := 7
 	asJSON := settings.ContainsStr(args, "--json")
 	for i := 0; i < len(args); i++ {
@@ -334,7 +338,7 @@ func runCheckpointStats(args []string) int {
 			i++
 		}
 	}
-	return mcRun(func(e *platform.Env, out *strings.Builder) int {
+	return McRun(func(e *platform.Env, out *strings.Builder) int {
 		events := mcCheckpointEvents(quality.CheckpointEventLog(e))
 		cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 		total, placeholders, unmeasured, recent := 0, 0, 0, 0
@@ -417,7 +421,7 @@ func runCheckpointStats(args []string) int {
 		if len(triggers) > 0 {
 			line("  By trigger:")
 			for _, t := range triggers {
-				line("    " + mcPadRight(t, 28) + " " + strconv.Itoa(byTrigger[t]))
+				line("    " + McPadRight(t, 28) + " " + strconv.Itoa(byTrigger[t]))
 			}
 		}
 		if len(lastObj) > 0 {
@@ -536,7 +540,7 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 			v := pyx.PtQGet(quality.ReadCheckpointSidecar(e, cp.Path), "active_task", nil)
 			t = ""
 			if pyx.PtQTruthy(v) {
-				t = pyx.StripSpace(upsPyStr(v))
+				t = pyx.StripSpace(prompt.UpsPyStr(v))
 			}
 		}
 		t = pyx.RuneHead(strings.Join(pyx.SplitSpace(t), " "), 90)
@@ -575,7 +579,7 @@ func mcIsDigits(s string) bool {
 	return s != ""
 }
 
-func runResumeLean(args []string) int {
+func RunResumeLean(args []string) int {
 	asJSON := settings.ContainsStr(args, "--json")
 	target, days := "", 30
 	hasTarget := false
@@ -589,7 +593,7 @@ func runResumeLean(args []string) int {
 			}
 		}
 	}
-	return mcRun(func(e *platform.Env, out *strings.Builder) int {
+	return McRun(func(e *platform.Env, out *strings.Builder) int {
 		fail := func(jsonMsg, text string) int {
 			if asJSON {
 				out.WriteString(pyx.JsonDumps(pyx.JsonObj{{K: "error", V: jsonMsg}}, true, false) + "\n")
@@ -632,7 +636,7 @@ func runResumeLean(args []string) int {
 					n = " " + n
 				}
 				out.WriteString("  " + n + ". [" + checkpoint.UpsFmtAny(c.date) + "] " +
-					mcPadRight(pyx.RuneHead(quality.PtQStripANSI(topic), 60), 60) + " (" + cp + ", " + pyx.RuneHead(c.sid, 8) + ")\n")
+					McPadRight(pyx.RuneHead(quality.PtQStripANSI(topic), 60), 60) + " (" + cp + ", " + pyx.RuneHead(c.sid, 8) + ")\n")
 			}
 			out.WriteString(keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
 				"  Seed a fresh session:  claude \"$(measure.py resume-lean <#> --print)\"\n"))
@@ -648,7 +652,7 @@ func runResumeLean(args []string) int {
 			}
 			sid = cands[idx-1].sid
 		}
-		block := upsBuildLean(e, sid, "", "", "confident")
+		block := prompt.UpsBuildLean(e, sid, "", "", "confident")
 		if block == "" {
 			short := "?"
 			if sid != "" {

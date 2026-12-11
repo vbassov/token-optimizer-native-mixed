@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // pg_reconcile_windows.go: install_reconcile.reconcile_uninstall(CLAUDE_DIR,
 // dry_run, remove=True, daemon_already_stopped=True), the manifest step of
@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -61,7 +64,7 @@ func pgLoadManifest(path string) pyx.JsonObj {
 	if err != nil || !utf8.Valid(data) {
 		return pyx.JsonObj{}
 	}
-	v, err := pyx.JsonLoads(ssPyText(data))
+	v, err := pyx.JsonLoads(analytics.SsPyText(data))
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("manifest JSON this port cannot decode")
 	}
@@ -198,7 +201,7 @@ func pgBackupDirWritable(c *settings.SsCtx, root string) bool {
 	existed := quality.PtQExists(root)
 	defer func() {
 		if !existed {
-			_ = ssDmn2Rmdir(root) // only succeeds while still empty
+			_ = hookmisc.SsDmn2Rmdir(root) // only succeeds while still empty
 		}
 	}()
 	if os.MkdirAll(root, 0o777) != nil {

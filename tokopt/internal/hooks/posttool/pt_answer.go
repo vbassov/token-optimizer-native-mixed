@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_answer.go: one answer per hook process, on time or at the deadline, never
 // both (upstream hook_late_output.OneAnswer, 905526eb), for the runners that
@@ -30,23 +30,23 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 )
 
-func newPtAnswer(render func([]string) string) *settings.PtAnswer {
+func NewPtAnswer(render func([]string) string) *settings.PtAnswer {
 	return &settings.PtAnswer{Sem: make(chan struct{}, 1), Render: render}
 }
 
 func lock(a *settings.PtAnswer) { a.Sem <- struct{}{} }
 
-// start begins one handler: its bookings are held from here.
-func start(a *settings.PtAnswer) {
+// Start begins one handler: its bookings are held from here.
+func Start(a *settings.PtAnswer) {
 	a.Pending = nil
 	checkpoint.PtHeld = a
 }
 
-// mark and drop let a runner discard the bookings of a step whose output it
+// Mark and drop let a runner discard the bookings of a step whose output it
 // threw away (SessionStart's isolate).
-func mark(a *settings.PtAnswer) int { return len(a.Pending) }
+func Mark(a *settings.PtAnswer) int { return len(a.Pending) }
 
-func drop(a *settings.PtAnswer, mark int) {
+func Drop(a *settings.PtAnswer, mark int) {
 	if mark < len(a.Pending) {
 		a.Pending = a.Pending[:mark]
 	}
@@ -55,7 +55,7 @@ func drop(a *settings.PtAnswer, mark int) {
 // finish ends the running handler with what it said ("" = nothing). Its
 // bookings are written now when it said nothing, or wait for the answer that
 // carries its words.
-func ptAnswerFinish(a *settings.PtAnswer, out string) {
+func PtAnswerFinish(a *settings.PtAnswer, out string) {
 	held := a.Pending
 	a.Pending, checkpoint.PtHeld = nil, nil
 	if out == "" {
@@ -70,9 +70,9 @@ func ptAnswerFinish(a *settings.PtAnswer, out string) {
 	checkpoint.Unlock(a)
 }
 
-// deliver is the on-time answer: written once (unless the deadline already
+// Deliver is the on-time answer: written once (unless the deadline already
 // did), then its bookings, when the write succeeded.
-func deliver(a *settings.PtAnswer, w io.Writer) {
+func Deliver(a *settings.PtAnswer, w io.Writer) {
 	lock(a)
 	if a.Done {
 		checkpoint.Unlock(a)

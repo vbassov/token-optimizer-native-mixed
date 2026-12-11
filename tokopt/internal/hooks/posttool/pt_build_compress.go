@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_build_compress.go: bash_compress slices 5b/5c, the not-read-only build
 // output branch of bash_compress_hook._run (_try_build_output_compress) with
@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -130,7 +132,7 @@ func ptGateOrNone(re *ptEmitRe, original, compressed, feature, tool, command str
 	if compressed == "" || compressed == original {
 		return ""
 	}
-	if ok, _ := ptClassifyOutput(re, original, compressed, feature, tool, command, exitCode, requireExpand); ok {
+	if ok, _ := PtClassifyOutput(re, original, compressed, feature, tool, command, exitCode, requireExpand); ok {
 		return compressed
 	}
 	return ""
@@ -305,7 +307,7 @@ func ptCollapseTracebackFrames(br *ptBuildRegexps, lines []string) []string {
 // ptBuildCompress is build_output_compress.compress(command, output) ("" =
 // None); ok=false when this port is not sure.
 func ptBuildCompress(command, output string) (string, bool) {
-	br, vis, gre, eg := ptBuildRegex(), ptVisRegex(), ptGitRegex(), ptEmitGateRegex()
+	br, vis, gre, eg := ptBuildRegex(), PtVisRegex(), ptGitRegex(), PtEmitGateRegex()
 	creds := ptCredentialPatterns()
 	if br == nil || vis == nil || gre == nil || eg == nil || creds == nil {
 		return "", false
@@ -349,7 +351,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 		if cred {
 			preserved = append(preserved, line)
 		}
-		if ptSearchAny(br.errPats, line) || ptIsErrorOrFailureLine(vis, line, false, false) {
+		if ptSearchAny(br.errPats, line) || PtIsErrorOrFailureLine(vis, line, false, false) {
 			if !errSeen[line] {
 				errSeen[line] = true
 				errs = append(errs, line)
@@ -558,7 +560,7 @@ type ptBuildJob struct {
 // ptBuildPlan plans _try_build_output_compress(command, stdout); ok=false
 // hands off.
 func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
-	vis, eg := ptVisRegex(), ptEmitGateRegex()
+	vis, eg := PtVisRegex(), PtEmitGateRegex()
 	if vis == nil || eg == nil || !ptErrGateRegex() {
 		return nil, false
 	}
@@ -590,16 +592,16 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		return nil, false
 	}
 	j.archive, j.sid = true, sid
-	j.key = ptSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
-	expand, ok := ptExpandCommand(j.key)
+	j.key = analytics.PtSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
+	expand, ok := PtExpandCommand(j.key)
 	if !ok {
 		return nil, false
 	}
 	if _, ok := redact.RedactCredentials(stdout, false); !ok {
 		return nil, false
 	}
-	withPointer := ptBuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
-	pointerOnly := ptBuildArchivePointer("", pyx.RuneLen(stdout), expand)
+	withPointer := PtBuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
+	pointerOnly := PtBuildArchivePointer("", pyx.RuneLen(stdout), expand)
 	cand := ptEnforceBaselineSafe(vis, withPointer, stdout, true, pointerOnly, false, 2206)
 	feat := ptFeatureForCommand(command, cleaned)
 	if feat == "" {
@@ -633,7 +635,7 @@ func (j *ptBuildJob) run(r *quality.PtRun, covSID string) string {
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: j.feature, SessionID: covSID, CommandPattern: j.logCommand,
+	PtLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: j.feature, SessionID: covSID, CommandPattern: j.logCommand,
 		Tier: "measured", Verified: true, QualityPreserved: true,
 		OriginalTokens: pyx.PtEstimateTokens(j.cleaned), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate

@@ -1,14 +1,14 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sbar_payload_windows.go: the `status-bar` subcommand (unit "statusbar-compute"):
 // one JSON object for the desktop status band, and the detached `--sync` refresh child.
 //
 // Mirrors (skills/token-optimizer/scripts/):
 //
-//	_measure/dashboard._status_bar_cli                      runStatusBar
-//	_measure/dashboard.status_bar_payload                   dbSbarPayload
+//	_measure/dashboard._status_bar_cli                      RunStatusBar
+//	_measure/dashboard.status_bar_payload                   DbSbarPayload
 //	_measure/dashboard._status_bar_transcript_state         dbSbarTranscriptState
 //	_measure/dashboard._status_bar_compactions              dbSbarCompactions
 //	_measure/dashboard._status_bar_quality_cache_dirs /
@@ -41,6 +41,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -137,8 +139,8 @@ Options:
                    (the band's clock and quality refreshes)
 `
 
-// dbSbarNotRequested is savings_reason under --no-savings.
-const dbSbarNotRequested = "savings not requested"
+// DbSbarNotRequested is savings_reason under --no-savings.
+const DbSbarNotRequested = "savings not requested"
 
 // ---- Python exceptions -----------------------------------------------------------------------
 
@@ -652,7 +654,7 @@ func dbSbarPrefix(s string) string {
 // dbSbarFindTranscript is _find_session_jsonl_by_id(sid) for a sanitized id ("" = None).
 func dbSbarFindTranscript(c *dbcore.DbCtx, sid string) string {
 	best := ""
-	mcTranscripts(c.Env, func(dir string) {
+	McTranscripts(c.Env, func(dir string) {
 		if p := filepath.Join(dir, sid+".jsonl"); best == "" && quality.PtQExists(p) {
 			best = p
 		}
@@ -693,10 +695,10 @@ func dbSbarPrefixMatches(c *dbcore.DbCtx, prefix string) []string {
 
 // ---- status_bar_payload ----------------------------------------------------------------------
 
-// dbSbarPayload mirrors status_bar_payload(session_id, transcript, sync). transcript nil
+// DbSbarPayload mirrors status_bar_payload(session_id, transcript, sync). transcript nil
 // is None. noSavings (--no-savings) leaves out the savings block: nothing reads the
 // savings cache or starts the detached refresh.
-func dbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, noSavings bool) pyx.JsonObj {
+func DbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, noSavings bool) pyx.JsonObj {
 	sid := pyx.PtSanitizeSessionID(session)
 	note := ""
 	prefix := dbSbarPrefix(session)
@@ -798,7 +800,7 @@ func dbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, no
 	dbSbarTry(func() { out = quality.JsonObjSet(out, "quality", dbSbarQuality(c, sid, raw)) })
 
 	if noSavings {
-		return quality.JsonObjSet(out, "savings_reason", dbSbarNotRequested)
+		return quality.JsonObjSet(out, "savings_reason", DbSbarNotRequested)
 	}
 	// Every key below exists already, so a raise half-way leaves the updates made so far
 	// in out, as in Python.
@@ -815,7 +817,7 @@ func dbSbarSavingsBlock(c *dbcore.DbCtx, sid string, out pyx.JsonObj, sync bool)
 	}
 	cached, have := dbStatusBarReadCache(c)
 	if !have && !quality.PtQExists(c.TrendsDB) {
-		return quality.JsonObjSet(out, "savings_reason", dbSbarNoSavings)
+		return quality.JsonObjSet(out, "savings_reason", DbSbarNoSavings)
 	}
 	if !have {
 		out = quality.JsonObjSet(out, "savings_state", "loading")
@@ -836,7 +838,7 @@ func dbSbarSavingsBlock(c *dbcore.DbCtx, sid string, out pyx.JsonObj, sync bool)
 	dbExists := quality.PtQExists(c.TrendsDB)
 	// The cached "no savings" reason only means the database was missing at that refresh;
 	// decide on the database as it is now, or it sticks forever.
-	noDB := keepwarm.DkModStrIs(pyx.PtQGet(cached, "reason", nil), dbSbarNoSavings)
+	noDB := keepwarm.DkModStrIs(pyx.PtQGet(cached, "reason", nil), DbSbarNoSavings)
 	stale := pyx.PtQTruthy(pyx.PtQGet(cached, "stale", nil)) || age > dbSbarCacheMaxAge || !dbExists
 	if savings == nil {
 		state := "loading"
@@ -895,7 +897,7 @@ func dbSbarForSession(c *dbcore.DbCtx, sid string, savings any) any {
 func dbSbarSync(c *dbcore.DbCtx, sid string, out pyx.JsonObj) pyx.JsonObj {
 	savings, reason := dbSbarSavingsOrReason(c, sid)
 	if savings == nil {
-		colBfLogSpawnFailure(c.SnapshotDir, "status-bar savings refresh failed: "+reason)
+		collect.ColBfLogSpawnFailure(c.SnapshotDir, "status-bar savings refresh failed: "+reason)
 	}
 	_ = dbStatusBarWriteCache(c, dbSbarAny(savings), reason, dbSbarStatusExtras(c))
 	var cached pyx.JsonObj
@@ -920,8 +922,8 @@ func dbSbarSync(c *dbcore.DbCtx, sid string, out pyx.JsonObj) pyx.JsonObj {
 	state, why := "fresh", any(nil)
 	if savings == nil {
 		state, why = "loading", "still counting savings"
-		if reason == dbSbarNoSavings {
-			state, why = "unavailable", dbSbarNoSavings
+		if reason == DbSbarNoSavings {
+			state, why = "unavailable", DbSbarNoSavings
 		}
 	}
 	out = quality.JsonObjSet(out, "savings", dbSbarAny(savings))
@@ -959,9 +961,9 @@ func dbSbarStartRefresh(c *dbcore.DbCtx, sid string) bool {
 		return false
 	}
 	exe, err := os.Executable()
-	if err != nil || !stSpawnDetached([]string{exe, "status-bar", "--session", sid, "--sync", "--release-lock"},
+	if err != nil || !StSpawnDetached([]string{exe, "status-bar", "--session", sid, "--sync", "--release-lock"},
 		dbSbarChildEnv(token), "") {
-		colBfLogSpawnFailure(c.SnapshotDir, "status-bar refresh spawn failed")
+		collect.ColBfLogSpawnFailure(c.SnapshotDir, "status-bar refresh spawn failed")
 		dbStatusBarRelease(c, token)
 		return false
 	}
@@ -982,10 +984,10 @@ func dbSbarChildEnv(token string) []string {
 
 // ---- the subcommand --------------------------------------------------------------------------
 
-// runStatusBar is `tokopt status-bar --session <id> [--json] [--transcript P] [--sync
+// RunStatusBar is `tokopt status-bar --session <id> [--json] [--transcript P] [--sync
 // [--release-lock]] [--no-savings]`: one JSON object, exit 0 (2 on bad usage). Exit 75 (dbExitFallback)
 // when this binary cannot handle the call.
-func runStatusBar(args []string) int {
+func RunStatusBar(args []string) int {
 	stdout, stderr := checkpoint.PtTextStdout(os.Stdout), checkpoint.PtTextStdout(os.Stderr)
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
 		_, _ = io.WriteString(stdout, keepwarm.McCmdText(dbcore.ExFindPluginRoot(), dbSbarHelp)+"\n")
@@ -1009,7 +1011,7 @@ func runStatusBar(args []string) int {
 		return 2
 	}
 	var c *dbcore.DbCtx
-	if err := dbRecover(func() (err error) {
+	if err := DbRecover(func() (err error) {
 		c, err = dbcore.DbNewCtx(now)
 		return err
 	}); err != nil {
@@ -1063,7 +1065,7 @@ func runStatusBar(args []string) int {
 		if t, ok := opt("--transcript"); ok {
 			transcript = &t
 		}
-		payload = dbSbarPayload(c, session, transcript, sync, noSavings)
+		payload = DbSbarPayload(c, session, transcript, sync, noSavings)
 	}()
 	if token != "" {
 		dbStatusBarRelease(c, token)
@@ -1093,7 +1095,7 @@ func dbSbarOutOfTime(now func() time.Time, sid, token string, stderr io.Writer) 
 		defer c.Close()
 		_ = dbStatusBarWriteCache(c, nil, "still counting savings", dbSbarStatusExtras(c))
 		dbStatusBarRelease(c, token)
-		colBfLogSpawnFailure(c.SnapshotDir, "status-bar refresh child ran out of time")
+		collect.ColBfLogSpawnFailure(c.SnapshotDir, "status-bar refresh child ran out of time")
 	}()
 	select {
 	case <-done:

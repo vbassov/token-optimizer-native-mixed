@@ -19,6 +19,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/report"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/prompt"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -36,13 +39,6 @@ const (
 
 // run.py's own checks (host disable switch, Cowork stand-down, consent, the
 // runtime override) are in fd_run.go.
-
-// checkConsent is run.py's _check_consent, which the Python SessionStart and
-// UserPromptSubmit runners import and call themselves (backfill write
-// included). sure is always true now: every case fdConsent meets is decided.
-func checkConsent() (allowed, sure bool) {
-	return fdConsent(), true
-}
 
 // ---- run.py main() -------------------------------------------------------------
 
@@ -90,7 +86,7 @@ func planHook(root, scriptRel string, scriptArgs []string) settings.HookPlan {
 	}
 	// The script must be a file below the root; once the Python script is
 	// gone, one that tokopt serves keeps its place (rp_pyfree.go).
-	scriptPath, ok := rpHookScriptPath(rootResolved, scriptRel, scriptArgs)
+	scriptPath, ok := report.RpHookScriptPath(rootResolved, scriptRel, scriptArgs)
 	if !ok {
 		return exit
 	}
@@ -104,7 +100,7 @@ func planHook(root, scriptRel string, scriptArgs []string) settings.HookPlan {
 			exempt = true
 		}
 	}
-	if !exempt && !fdConsent() {
+	if !exempt && !prompt.FdConsent() {
 		return exit
 	}
 

@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_small.go: the small dashboard cards (dashboard-contract.md, unit
 // "small"): archive_replacement_check, feature_health, coverage_funnel,
@@ -7,10 +7,10 @@ package main
 //
 // Mirrors (skills/token-optimizer/scripts/):
 //
-//	_measure/archive_health.replacement_check + archive_verify.health   dbSmallArchiveCheck
+//	_measure/archive_health.replacement_check + archive_verify.health   DbSmallArchiveCheck
 //	_measure/coverage_report.collect / summarize / unavailable            dbSmallCoverage
 //	coverage_funnel.GATES / GATE_LABELS                                   dbSmallGates
-//	_measure/pricing._load_pricing_tier / _pricing_tier_label             dbSmallPricingTier
+//	_measure/pricing._load_pricing_tier / _pricing_tier_label             DbSmallPricingTier
 //	_measure/feature_health.py                                            db_small_feature.go
 //	_measure/holdout_report.py                                            db_small_holdout.go
 //
@@ -39,22 +39,22 @@ func init() {
 }
 
 func dbSmallBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
-	tier := dbSmallPricingTier(c)
+	tier := DbSmallPricingTier(c)
 	return pyx.JsonObj{
-		{K: "archive_replacement_check", V: dbSmallArchiveCheck(c)},
+		{K: "archive_replacement_check", V: DbSmallArchiveCheck(c)},
 		{K: "feature_health", V: dbSmallFeatureHealth(c)},
 		{K: "coverage_funnel", V: dbSmallCoverage(c)},
 		{K: "holdout", V: dbSmallHoldout(c)},
 		{K: "pricing_tier", V: tier},
-		{K: "pricing_tier_label", V: dbSmallPricingTierLabel(tier)},
+		{K: "pricing_tier_label", V: DbSmallPricingTierLabel(tier)},
 	}, nil
 }
 
 // ---- shared helpers ------------------------------------------------------------------
 
-// dbSmallNaive is datetime.now(): the local wall clock, naive. It is kept as a
+// DbSmallNaive is datetime.now(): the local wall clock, naive. It is kept as a
 // UTC time.Time so that Add/AddDate are timedelta arithmetic on the wall clock.
-func dbSmallNaive(c *dbcore.DbCtx) time.Time {
+func DbSmallNaive(c *dbcore.DbCtx) time.Time {
 	t := c.Now().In(c.Loc)
 	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(),
 		t.Nanosecond()/1000*1000, time.UTC)
@@ -148,8 +148,8 @@ func dbSmallSQLInt(v any) (int64, bool) {
 
 // ---- archive_replacement_check -------------------------------------------------------
 
-// dbSmallArchiveCheck is archive_health.replacement_check(facade).
-func dbSmallArchiveCheck(c *dbcore.DbCtx) pyx.JsonObj {
+// DbSmallArchiveCheck is archive_health.replacement_check(facade).
+func DbSmallArchiveCheck(c *dbcore.DbCtx) pyx.JsonObj {
 	unknown := pyx.JsonObj{{K: "status", V: "unknown"}, {K: "verified", V: int64(0)}, {K: "full", V: int64(0)}, {K: "full_streak", V: int64(0)}}
 	db, err := c.DB()
 	if err != nil {
@@ -218,7 +218,7 @@ func dbSmallCoverage(c *dbcore.DbCtx) pyx.JsonObj {
 	if !platform.IsFileFollow(c.TrendsDB) {
 		return dbSmallUnavailable("no ledger")
 	}
-	cutoff := dbSmallISO(dbSmallNaive(c).AddDate(0, 0, -30))
+	cutoff := dbSmallISO(DbSmallNaive(c).AddDate(0, 0, -30))
 	db, err := c.DB()
 	if err != nil {
 		return dbSmallUnavailable("ledger unreadable")
@@ -367,12 +367,12 @@ func dbSmallSummarize(rows [][]any, windowDays int64) pyx.JsonObj {
 
 // ---- pricing tier --------------------------------------------------------------------
 
-// dbSmallPricingTier is pricing._load_pricing_tier() outside a status-bar
+// DbSmallPricingTier is pricing._load_pricing_tier() outside a status-bar
 // refresh (config_cache.current_tier() is None).
-func dbSmallPricingTier(c *dbcore.DbCtx) string { return quality.PricingTier(c.Env) }
+func DbSmallPricingTier(c *dbcore.DbCtx) string { return quality.PricingTier(c.Env) }
 
-// dbSmallPricingTierLabel is pricing._pricing_tier_label(tier).
-func dbSmallPricingTierLabel(tier string) string {
+// DbSmallPricingTierLabel is pricing._pricing_tier_label(tier).
+func DbSmallPricingTierLabel(tier string) string {
 	if v, ok := dbcore.DbGet(dbcore.DbPricingTierLabels(), tier); ok {
 		return v.(string)
 	}

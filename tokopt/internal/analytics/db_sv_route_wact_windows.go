@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_route_wact_windows.go: weekly_activity.price (savings._price_parent_activity_window), the
 // "now" arm of the work-unit pool when the runway's weekly signal asks for an activity window:
@@ -14,6 +14,8 @@ package main
 import (
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	ledgerpkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -149,7 +151,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 		paths = append(paths, entry{r[0], r[1], r[2], r[3]})
 		known[platform.ResolveLoose(dbSvRouteStr(r[0], "db_sv_route_activity_path_type"))] = true
 	}
-	for _, f := range colFindAllJSONL(env) {
+	for _, f := range collect.ColFindAllJSONL(env) {
 		if real := platform.ResolveLoose(f.Path); !known[real] {
 			paths = append(paths, entry{f.Path, "", nil, nil})
 			known[real] = true
@@ -174,7 +176,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 	var rows [][]any
 	missing := int64(0)
 	costs, missingCost, costComplete := 0.0, 0.0, true
-	ledger := map[string]*colShare{}
+	ledger := map[string]*collect.ColShare{}
 	for _, p := range paths {
 		name, isStr := p.name.(string)
 		if !isStr {
@@ -197,20 +199,20 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 			}
 			continue
 		}
-		children := colFindSubagentJSONL(name)
+		children := collect.ColFindSubagentJSONL(name)
 		if dbSvRouteSettledBefore(append([]string{name}, children...), w.startUS) {
 			continue
 		}
 		parsed := ledgerpkg.ColParseSessionWindow(env, name, ws, dbSvRouteWindowEnd(name, we, w.endUS))
-		if len(parsed) > 0 && pyx.PtQTruthy(colGet(parsed, "is_sidechain")) {
+		if len(parsed) > 0 && pyx.PtQTruthy(collect.ColGet(parsed, "is_sidechain")) {
 			continue
 		}
 		if len(parsed) > 0 {
-			raw := colReqsOf(colGet(parsed, "request_usage"))
-			parsed = colParsedNetOfLedger(parsed, ledger)
+			raw := collect.ColReqsOf(collect.ColGet(parsed, "request_usage"))
+			parsed = collect.ColParsedNetOfLedger(parsed, ledger)
 			// A reply an earlier copy already billed leaves the message count too.
 			var replayed int64
-			for _, n := range colReplayedReplies(raw, colReqsOf(colGet(parsed, "request_usage"))) {
+			for _, n := range collect.ColReplayedReplies(raw, collect.ColReqsOf(collect.ColGet(parsed, "request_usage"))) {
 				replayed += n
 			}
 			if replayed > 0 {
@@ -237,24 +239,24 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 		if pyx.PtQTruthy(apiCalls) {
 			calls = dbSvRouteNum(apiCalls)
 		}
-		usage := dbSvRouteMergeUsage(pyx.JsonObj{}, colGet(parsed, "model_usage"))
-		breakdown := dbSvRouteMergeBreakdown(pyx.JsonObj{}, colGet(parsed, "model_usage_breakdown"))
+		usage := dbSvRouteMergeUsage(pyx.JsonObj{}, collect.ColGet(parsed, "model_usage"))
+		breakdown := dbSvRouteMergeBreakdown(pyx.JsonObj{}, collect.ColGet(parsed, "model_usage_breakdown"))
 		for _, child := range children {
 			cp := ledgerpkg.ColParseSessionWindow(env, child, ws, dbSvRouteWindowEnd(child, we, w.endUS))
 			if len(cp) == 0 {
 				continue
 			}
-			cp = colParsedNetOfLedger(cp, ledger)
+			cp = collect.ColParsedNetOfLedger(cp, ledger)
 			inp = pyx.AddN(inp, dbSvRouteKeyNum(cp, "total_input_tokens"))
 			out = pyx.AddN(out, dbSvRouteKeyNum(cp, "total_output_tokens"))
 			cw1 = pyx.AddN(cw1, dbSvRouteKeyNum(cp, "total_cache_create_1h"))
 			cw5 = pyx.AddN(cw5, dbSvRouteKeyNum(cp, "total_cache_create_5m"))
 			childRead = pyx.AddN(childRead, dbSvRouteKeyNum(cp, "total_cache_read"))
-			if v := colGet(cp, "api_calls"); pyx.PtQTruthy(v) {
+			if v := collect.ColGet(cp, "api_calls"); pyx.PtQTruthy(v) {
 				calls = pyx.AddN(calls, dbSvRouteNum(v))
 			}
-			usage = dbSvRouteMergeUsage(usage, colGet(cp, "model_usage"))
-			breakdown = dbSvRouteMergeBreakdown(breakdown, colGet(cp, "model_usage_breakdown"))
+			usage = dbSvRouteMergeUsage(usage, collect.ColGet(cp, "model_usage"))
+			breakdown = dbSvRouteMergeBreakdown(breakdown, collect.ColGet(cp, "model_usage_breakdown"))
 		}
 		if !calls.Truthy() && !pyx.AddN(inp, out).Truthy() {
 			continue
@@ -272,7 +274,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 		if !has {
 			dbSvRouteThrow("key")
 		}
-		read := pyx.AddN(pyx.Fl(dbSvRouteFloat(colGet(parsed, "total_cache_read"))), childRead)
+		read := pyx.AddN(pyx.Fl(dbSvRouteFloat(collect.ColGet(parsed, "total_cache_read"))), childRead)
 		var hit any = int64(0)
 		if inp.Truthy() {
 			hit = dbSvRouteDiv(read, inp).F
@@ -289,7 +291,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 	if total == 0 || float64(missing)/float64(total) > 0.05 || (costShare != nil && costShare.(float64) > 0.05) {
 		return nil
 	}
-	result := colTailPriceRows(c, rows, 0)
+	result := collect.ColTailPriceRows(c, rows, 0)
 	if result != nil {
 		result = quality.JsonObjSet(result, "coverage", pyx.JsonObj{{K: "priced_sessions", V: int64(len(rows))},
 			{K: "total_sessions", V: total}, {K: "missing_recorded_cost_share", V: costShare}})

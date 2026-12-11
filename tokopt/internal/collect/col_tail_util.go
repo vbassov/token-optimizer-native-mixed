@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_tail_util.go (P5b): Python semantics shared by the tail steps:
 // datetime.fromisoformat (3.11+) for the shapes the hooks write,
@@ -18,9 +18,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// colTailStr is str(v) for the scalar values a JSON transcript holds;
+// ColTailStr is str(v) for the scalar values a JSON transcript holds;
 // containers hand off (their repr is not reproduced here).
-func colTailStr(v any, why string) string {
+func ColTailStr(v any, why string) string {
 	s, ok := pyx.StrScalar(v)
 	if !ok {
 		store.ColFail(why)
@@ -51,8 +51,8 @@ func colTailNaiveToUTC(wallUS int64) int64 {
 	return u*1_000_000 + frac
 }
 
-// colTailLocalNaive is transcript_backfill.local_naive(ts_utc): "" is None.
-func colTailLocalNaive(ts any) string {
+// ColTailLocalNaive is transcript_backfill.local_naive(ts_utc): "" is None.
+func ColTailLocalNaive(ts any) string {
 	if ts == nil {
 		return "" // str(None) does not parse
 	}
@@ -92,8 +92,8 @@ func colTailSubUS(a string, b any) (int64, bool) {
 	return da.WallUS - db.WallUS, true
 }
 
-// colTailRunePrefix is s[:n] on code points.
-func colTailRunePrefix(s string, n int) string {
+// ColTailRunePrefix is s[:n] on code points.
+func ColTailRunePrefix(s string, n int) string {
 	for i := range s {
 		if n == 0 {
 			return s[:i]
@@ -123,16 +123,16 @@ func colTailThousands(n int64) string {
 	return b.String()
 }
 
-// colTailTokensFromBytes is token_estimate.estimate_tokens_from_bytes(n).
-func colTailTokensFromBytes(n int64) int64 {
+// ColTailTokensFromBytes is token_estimate.estimate_tokens_from_bytes(n).
+func ColTailTokensFromBytes(n int64) int64 {
 	if n <= 0 {
 		return 0
 	}
 	return max(1, int64(math.Ceil(float64(n)/3.3)))
 }
 
-// colTailDumpsCompact is json.dumps(v, separators=(",", ":")).
-func colTailDumpsCompact(v any) string {
+// ColTailDumpsCompact is json.dumps(v, separators=(",", ":")).
+func ColTailDumpsCompact(v any) string {
 	var b strings.Builder
 	colTailDumpCompact(&b, v)
 	return b.String()
@@ -165,8 +165,8 @@ func colTailDumpCompact(b *strings.Builder, v any) {
 	}
 }
 
-// colTailObjSet is d[k] = v on an insertion-ordered dict.
-func colTailObjSet(o pyx.JsonObj, k string, v any) pyx.JsonObj {
+// ColTailObjSet is d[k] = v on an insertion-ordered dict.
+func ColTailObjSet(o pyx.JsonObj, k string, v any) pyx.JsonObj {
 	for i := range o {
 		if o[i].K == k {
 			o[i].V = v

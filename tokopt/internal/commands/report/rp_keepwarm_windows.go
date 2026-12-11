@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package report
 
 // rp_keepwarm_windows.go: `keepwarm-quota-value` (cli.py branch;
 // cache_policy.keepwarm_quota_value_summary, keepwarm_spend_summary,
@@ -19,6 +19,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -286,12 +289,12 @@ func rpKWQuotaValue(c *dbcore.DbCtx, days int64, now float64) pyx.JsonObj {
 // rpKWQuotaValueFrom is keepwarm_quota_value_summary(days, now, dollar_summary=ds,
 // meter_samples=samples); the meters are read here.
 func rpKWQuotaValueFrom(c *dbcore.DbCtx, days int64, now float64, ds pyx.JsonObj, samples []any) pyx.JsonObj {
-	m := dbRunwayReadMeters(c, now)
+	m := analytics.DbRunwayReadMeters(c, now)
 
 	spend := rpNum(rpIdx(ds, "spend_usd")).Float()
 	realized := rpNum(rpIdx(ds, "realized_usd")).Float()
-	okPings := colPyInt(rpIdx(ds, "ok_count"))
-	realizedN := colPyInt(rpIdx(ds, "realized_count"))
+	okPings := collect.ColPyInt(rpIdx(ds, "ok_count"))
+	realizedN := collect.ColPyInt(rpIdx(ds, "realized_count"))
 	var ratio any
 	ratioF := 0.0
 	if spend > 0 {
@@ -303,7 +306,7 @@ func rpKWQuotaValueFrom(c *dbcore.DbCtx, days int64, now float64, ds pyx.JsonObj
 	confidence, verdict := "insufficient-data", "insufficient-data"
 	if okPings > 0 || realizedN > 0 {
 		confidence = "modeled"
-		if colPyInt(rpIdx(sd, "n")) >= 5 {
+		if collect.ColPyInt(rpIdx(sd, "n")) >= 5 {
 			confidence = "measured-spend"
 		}
 		switch {
@@ -331,8 +334,8 @@ func rpKWQuotaValueFrom(c *dbcore.DbCtx, days int64, now float64, ds pyx.JsonObj
 	return pyx.JsonObj{
 		{K: "currency", V: "rate-limit-quota"},
 		{K: "period_days", V: days},
-		{K: "meters", V: pyx.JsonObj{{K: "available", V: m.available}, {K: "five_hour_pct", V: m.fh}, {K: "seven_day_pct", V: m.sd},
-			{K: "stale", V: m.stale}, {K: "age_s", V: m.age}}},
+		{K: "meters", V: pyx.JsonObj{{K: "available", V: m.Available}, {K: "five_hour_pct", V: m.Fh}, {K: "seven_day_pct", V: m.Sd},
+			{K: "stale", V: m.Stale}, {K: "age_s", V: m.Age}}},
 		{K: "modeled", V: pyx.JsonObj{{K: "spend_usd", V: r6(spend)}, {K: "realized_usd", V: r6(realized)}, {K: "ratio", V: ratio},
 			{K: "net_usd", V: r6(realized - spend)}, {K: "ok_pings", V: okPings}, {K: "realized_count", V: realizedN}}},
 		{K: "measured", V: pyx.JsonObj{{K: "seven_day", V: sd}, {K: "five_hour", V: fh}}},
@@ -343,7 +346,7 @@ func rpKWQuotaValueFrom(c *dbcore.DbCtx, days int64, now float64, ds pyx.JsonObj
 	}
 }
 
-func runKeepwarmQuotaValue(args []string) int {
+func RunKeepwarmQuotaValue(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		asJSON := settings.ContainsStr(args, "--json")
 		c := rpDbCtx()

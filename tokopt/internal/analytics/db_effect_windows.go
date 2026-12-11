@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_effect_windows.go: the typical-session effect card of the savings payload (unit
 // "savings-effect", dashboard-contract.md 7.2): savings.session_effect, as
@@ -22,7 +22,7 @@ package main
 // opens one), _ensure_counted_views (store.ColEnsureCountedViews), _cost_from_model_breakdown
 // (dbcore.DbPricingCostFromBreakdown), _counted_session_path / _counted_walk_transcript
 // (ledger.ColCtdSessionPath / ledger.ColCtdWalk), transcript_stream.needs_resume (ledger.ColTSNeedsResume),
-// token_estimate.estimate_tokens_from_bytes (colTailTokensFromBytes).
+// token_estimate.estimate_tokens_from_bytes (collect.ColTailTokensFromBytes).
 //
 // Writes what Python writes: _init_trends_db's create/migrate, the TEMP counted views and
 // the to_session_evidence scan cache (table created if missing, one row per newly scanned
@@ -42,6 +42,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -70,9 +72,9 @@ func dbEffectBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	// _dashboard_savings_data computes the merged view first, and its keep-warm detector books
 	// savings_events rows that put their sessions in the logged_no_ledger class.
 	if settings.SsStructExists(c.TrendsDB) {
-		dbSvEstMerged(c, c.SavingsDays(), "")
+		DbSvEstMerged(c, c.SavingsDays(), "")
 	}
-	return pyx.JsonObj{{K: "savings.session_effect", V: dbEffectAttach(c, int(c.SavingsDays()))}}, nil
+	return pyx.JsonObj{{K: "savings.session_effect", V: DbEffectAttach(c, int(c.SavingsDays()))}}, nil
 }
 
 // ---- Python exceptions ------------------------------------------------------------------
@@ -95,9 +97,9 @@ func dbEffectQuery(db *platform.SqlDB, q string, args ...any) [][]any {
 	return rows
 }
 
-// dbEffectAttach is the session_effect half of headline.attach: summary(days), or
+// DbEffectAttach is the session_effect half of headline.attach: summary(days), or
 // {"available": False, "reason": type(err).__name__} for an exception.
-func dbEffectAttach(c *dbcore.DbCtx, days int) (res pyx.JsonObj) {
+func DbEffectAttach(c *dbcore.DbCtx, days int) (res pyx.JsonObj) {
 	if x, raised := platform.CatchAs[dbcore.DbEffectRaise](func() { res = dbEffectSummary(c, days) }); raised {
 		return pyx.JsonObj{{K: "available", V: false}, {K: "reason", V: x.Class}}
 	}
@@ -111,7 +113,7 @@ func dbEffectSummary(c *dbcore.DbCtx, days int) pyx.JsonObj {
 	if !settings.SsStructExists(c.TrendsDB) {
 		return pyx.JsonObj{{K: "available", V: false}, {K: "reason", V: "counted ledger is Claude Code only"}}
 	}
-	nowUS := dbSmallNaive(c).UnixMicro()
+	nowUS := DbSmallNaive(c).UnixMicro()
 	n := int64(max(1, days))
 	start, end := ledger.ColCtdISO(nowUS-n*86_400_000_000), ledger.ColCtdISO(nowUS)
 	budget := dbEffectDefaultBudget
@@ -829,7 +831,7 @@ func dbEffectEvidence(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, path
 		if writable && !ledger.ColTSNeedsResume(pd.path) {
 			_, err := db.Exec("INSERT OR REPLACE INTO to_session_evidence VALUES (?,?,?,?,?,?,?,?,?)",
 				pd.path, pd.size, pd.mtime, int64(dbEffectScannerVersion), scan.markers, scan.injections,
-				scan.restore, pyx.JsonDumps(days, true, false), dbSmallNaive(c).Format("2006-01-02T15:04:05"))
+				scan.restore, pyx.JsonDumps(days, true, false), DbSmallNaive(c).Format("2006-01-02T15:04:05"))
 			if err != nil {
 				if store.ColDBErr(err) == nil {
 					pyx.PtQFail("db_effect_cache_insert")
@@ -934,7 +936,7 @@ func dbEffectScan(path string) *dbEffectScanOut {
 	if st.Size() > transcript.LargeBytes {
 		// binary_lines reads it through transcript_stream's index (records(raw=True)) while
 		// the scan iterates: an index error there is an OSError that propagates.
-		r, err := colTSOpenRaw(path)
+		r, err := collect.ColTSOpenRaw(path)
 		if err != nil {
 			pyx.PtQFail("db_effect_transcript_read")
 		}
@@ -1008,7 +1010,7 @@ func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[st
 			if !bytes.Contains(line, []byte(`"hook_additional_context"`)) {
 				break // shown to the user, not sent to the model
 			}
-			tokens := colTailTokensFromBytes(int64(len(text)))
+			tokens := collect.ColTailTokensFromBytes(int64(len(text)))
 			lead := pyx.StripSpaceLeft(text)
 			restore := false
 			for _, p := range dbEffectRestorePrefixes {
@@ -1143,7 +1145,7 @@ func dbEffectExpand(line []byte, out *dbEffectScanOut, expandSeen map[string]boo
 		}
 		expandSeen[id] = true
 		out.markers++
-		tokens := colTailTokensFromBytes(int64(len(cmd)))
+		tokens := collect.ColTailTokensFromBytes(int64(len(cmd)))
 		out.injections++
 		*active += tokens
 		*unseen += tokens

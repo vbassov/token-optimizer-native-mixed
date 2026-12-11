@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package report
 
 // rp_common_windows.go: what the report commands share (measure.py report,
 // snapshot, compare, savings, trends, compression-stats, cache-report,
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
@@ -69,11 +70,11 @@ func rpTry(fn func() int) (code int, ok bool) {
 
 // rpGlobalArgs is the global --context-size N filter of cli.main. A value that
 // int() rejects prints the error and exits 1 (exit >= 0). The value itself is
-// kept by avGlobalArgs, which main runs first.
+// kept by advice.AvGlobalArgs, which main runs first.
 func rpGlobalArgs(args []string) (filtered []string, exit int) {
 	for i := 0; i < len(args); {
 		if args[i] == "--context-size" && i+1 < len(args) {
-			if _, ok := exPyInt(args[i+1]); !ok {
+			if _, ok := cmdmisc.ExPyInt(args[i+1]); !ok {
 				_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+args[i+1]+"\n")
 				return nil, 1
 			}

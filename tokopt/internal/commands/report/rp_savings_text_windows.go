@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package report
 
 // rp_savings_text_windows.go: the text of `savings` (savings.savings_report after its
 // `if as_json` return), rendered from the summary rp_savings_windows.go builds. Pure: it
@@ -10,6 +10,10 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -46,18 +50,18 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	}
 	since := rpIdx(src, "display")
 
-	now := dbSmallNaive(c)
+	now := analytics.DbSmallNaive(c)
 	start := now.AddDate(0, 0, -int(days)).Format("2006-01-02")
 	end := now.Format("2006-01-02")
 
 	// Young-install guard: under 30 tracked days print cumulative sums ("so far").
 	tracked := days
-	if inst, _ := dbSvRouteInstallEvidence(c); inst != "" {
-		day, ok := colBfDay(inst)
-		if !ok || dbSvRouteISO(day) != inst {
+	if inst, _ := analytics.DbSvRouteInstallEvidence(c); inst != "" {
+		day, ok := collect.ColBfDay(inst)
+		if !ok || analytics.DbSvRouteISO(day) != inst {
 			pyx.PtQFail("savings_install_date") // install_evidence returns a canonical date
 		}
-		tracked = min(days, max(1, dbSvRouteDaysBetween(day, now)+1))
+		tracked = min(days, max(1, analytics.DbSvRouteDaysBetween(day, now)+1))
 	}
 	runRate := tracked >= 30
 	per := " so far"
@@ -86,7 +90,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	if !ok {
 		pyx.PtQFail("savings total_clamped that is not a bool")
 	}
-	shown := dbSvStoryDisplay(mo(f64(rpIdx(act, "logged_usd"))), 0.0, 0.0, mo(f64(rpIdx(act, "reread_usd"))), estMo,
+	shown := analytics.DbSvStoryDisplay(mo(f64(rpIdx(act, "logged_usd"))), 0.0, 0.0, mo(f64(rpIdx(act, "reread_usd"))), estMo,
 		clamped, mo(f64(pyx.PtQGet(act, "class_premium_usd", 0.0))))
 	cents := rpSvObj(rpIdx(shown, "components_cents"))
 	estCents := rpSvObj(rpIdx(shown, "estimates_cents"))
@@ -100,7 +104,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	P("\n  Last " + rpN(days, "day") + " (" + start + " to " + end + ")")
 	P("  " + strings.Repeat("=", 58))
 	P(rpSvCLIHeadline(rpIdx(s, "token_headline"), days, g(s, "session_effect")))
-	if kw := g(s, "keepwarm_estimated"); pyx.PtQTruthy(kw) && pyx.PtQTruthy(rpGet(kw, "events", nil)) {
+	if kw := g(s, "keepwarm_estimated"); pyx.PtQTruthy(kw) && pyx.PtQTruthy(cmdmisc.RpGet(kw, "events", nil)) {
 		P("  Keep-warm net, last " + rpN(days, "day") + ": " + rpSvSignedUSD(rpIdx(kw, "cost_saved_usd")) + " estimated at API rates.")
 	}
 
@@ -126,7 +130,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	P(sep)
 
 	byCat := rpSvObj(pyx.PtQGet(s, "by_category", pyx.JsonObj{}))
-	if len(rpSvLabelOrder) != len(dbSvCoreLabels) {
+	if len(rpSvLabelOrder) != len(analytics.DbSvCoreLabels) {
 		pyx.PtQFail("savings_label_order_drift")
 	}
 	type tableRow struct {
@@ -138,10 +142,10 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 		if rpSvRelocated[k] {
 			continue
 		}
-		rows = append(rows, tableRow{dbSvCoreLabel(k), rpSvObj(pyx.PtQGet(byCat, k, pyx.JsonObj{}))})
+		rows = append(rows, tableRow{analytics.DbSvCoreLabel(k), rpSvObj(pyx.PtQGet(byCat, k, pyx.JsonObj{}))})
 	}
 	for _, kv := range byCat {
-		if _, known := dbSvCoreLabels[kv.K]; !known {
+		if _, known := analytics.DbSvCoreLabels[kv.K]; !known {
 			rows = append(rows, tableRow{kv.K, rpSvObj(kv.V)})
 		}
 	}
@@ -356,11 +360,11 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 		if amount < 0 {
 			sign, abs = "-", -amount
 		}
-		P("  + est. " + dbSvEstColdLabel + ": " + sign + "$" + money(abs) + per + " (" + rpN(rpIdx(cold, "events"), "fresh start") +
+		P("  + est. " + analytics.DbSvEstColdLabel + ": " + sign + "$" + money(abs) + per + " (" + rpN(rpIdx(cold, "events"), "fresh start") +
 			", net of handover writes) [estimated]")
 	}
 	if pyx.PtQTruthy(g(cold, "unpriced_events")) {
-		P("  i  " + dbSvEstColdLabel + ": " + rpN(rpIdx(cold, "unpriced_events"), "fresh start") + " without complete cache-write pricing")
+		P("  i  " + analytics.DbSvEstColdLabel + ": " + rpN(rpIdx(cold, "unpriced_events"), "fresh start") + " without complete cache-write pricing")
 	}
 	// autocompact_advice.print_savings_line(summary, cents, period, money)
 	if pyx.PtQTruthy(g(rpDict(g(s, "autocompact_window_estimated")), "events")) {
@@ -371,7 +375,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 				pyx.PtQFail("savings auto-compact cents that are not an int")
 			}
 		}
-		P("  + est. " + dbSvEstAutocompactLabel + ": ~$" + money(amount) + per + " [estimated]")
+		P("  + est. " + analytics.DbSvEstAutocompactLabel + ": ~$" + money(amount) + per + " [estimated]")
 	}
 	P("  = ALL IN: ~$" + allIn + per + " (measured + modeled + estimated)")
 	if routingPending != 0 {
@@ -510,7 +514,7 @@ func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
 	case "net_negative":
 		unit := "session"
 		if wp := rpDict(g(ba, "session_weight_pool")); len(wp) > 0 {
-			unit = dbSvRouteUnitWord(rpStr(g(wp, "work_unit")), "message")
+			unit = analytics.DbSvRouteUnitWord(rpStr(g(wp, "work_unit")), "message")
 		}
 		P("")
 		P("  YOUR TRANSFORMATION: none to headline this period")
@@ -527,7 +531,7 @@ func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
 		P("    Can't tell yet whether your budget goes further: only one way of " +
 			"counting work has complete coverage, so there is nothing to check it against.")
 		if len(wp) > 0 {
-			P("    Available evidence (" + dbSvRouteUnitWord(rpStr(g(wp, "work_unit")), "message") + "s only): " +
+			P("    Available evidence (" + analytics.DbSvRouteUnitWord(rpStr(g(wp, "work_unit")), "message") + "s only): " +
 				rpSvSignedUSD(rpFloat(pyx.PtQGet(wp, "transformation_usd", 0.0))) + " this period (est. $" + money("actual_monthly_usd") +
 				" now vs $" + money("counterfactual_monthly_usd") + " at the baseline's cost per unit), not headlined.")
 		}
@@ -567,7 +571,7 @@ func rpSvOtherUnits(P func(string), ba pyx.JsonObj) {
 	wp := rpDict(rpSvG(ba, "session_weight_pool"))
 	for _, x := range rpList(rpSvG(wp, "other_units")) {
 		other := rpDict(x)
-		unit := dbSvRouteUnitWord(rpStr(rpSvG(other, "unit")), "message")
+		unit := analytics.DbSvRouteUnitWord(rpStr(rpSvG(other, "unit")), "message")
 		if pyx.PtQTruthy(rpSvG(other, "missing")) {
 			P("    Same comparison per " + unit + ": not recorded in both periods.")
 			continue

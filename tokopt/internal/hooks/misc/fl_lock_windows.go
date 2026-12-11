@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 // fl_lock_windows.go: the flush singleton, _measure/session_flush_lock.py.
 //
@@ -58,10 +58,10 @@ func flAcquireLock(root string) *flLock {
 			return nil // an OSError other than FileExistsError
 		}
 		// The guard is ours: whoever wrote this marker is no longer flushing.
-		if err := ssDmn2Unlink(filepath.Join(marker, "owner")); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := SsDmn2Unlink(filepath.Join(marker, "owner")); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
-		if ssDmn2Rmdir(marker) != nil {
+		if SsDmn2Rmdir(marker) != nil {
 			return nil
 		}
 		if os.Mkdir(marker, 0o700) != nil {
@@ -83,8 +83,8 @@ func (l *flLock) release() {
 	}
 	ownerPath := filepath.Join(l.marker, "owner")
 	if raw, err := os.ReadFile(ownerPath); err == nil && pyx.PtQASCII(string(raw)) && flUniversalNewlines(string(raw)) == l.owner {
-		if ssDmn2Unlink(ownerPath) == nil {
-			_ = ssDmn2Rmdir(l.marker)
+		if SsDmn2Unlink(ownerPath) == nil {
+			_ = SsDmn2Rmdir(l.marker)
 		}
 	}
 	flUnlock(l.f)

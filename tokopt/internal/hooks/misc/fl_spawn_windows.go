@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 // fl_spawn_windows.go: the command st_run.go starts detached after a Stop or
 // SessionEnd.

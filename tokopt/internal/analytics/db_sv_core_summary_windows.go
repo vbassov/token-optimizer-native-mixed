@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_core_summary_windows.go: _get_savings_summary / _savings_summary_uncached,
 // _net_realized_savings and limit_units' netting rules (see db_sv_core_windows.go).
@@ -66,7 +66,7 @@ func dbSvCoreSummaryCompute(c *dbcore.DbCtx, days int64, since string) dbSvCoreS
 	dbSvEstNudgeResolve(c) // nudge_followthrough.resolve(facade, conn): db_sv_est_nudge_windows.go
 	cutoff := since
 	if cutoff == "" {
-		cutoff = dbSvCoreCutoffISO(c, days)
+		cutoff = DbSvCoreCutoffISO(c, days)
 	}
 	zero := dbSvCoreSum{Cutoff: cutoff, Failed: true, Popped: pyx.JsonObj{}, Out: pyx.JsonObj{
 		{K: "total_tokens", V: int64(0)}, {K: "total_cost_usd", V: 0.0}, {K: "total_events", V: int64(0)},
@@ -95,7 +95,7 @@ func dbSvCoreSummaryCompute(c *dbcore.DbCtx, days int64, since string) dbSvCoreS
 	}
 	labels := pyx.JsonObj{}
 	for _, kv := range net.ByCategory {
-		labels = append(labels, pyx.JsonKV{K: kv.K, V: dbSvCoreLabel(kv.K)})
+		labels = append(labels, pyx.JsonKV{K: kv.K, V: DbSvCoreLabel(kv.K)})
 	}
 	unpriced := int64(0)
 	if rep.HasUnpriced {
@@ -349,7 +349,7 @@ func dbSvCoreApplyRoundTrip(summary pyx.JsonObj) pyx.JsonObj {
 			entry = quality.JsonObjSet(entry, "cost_saved_usd", pyx.RoundN(pyx.Fl(float64(fwUSD-rt.usd)), 4).F)
 			byCat = quality.JsonObjSet(byCat, feat, entry)
 		}
-		label, known := dbSvCoreLabels[feat]
+		label, known := DbSvCoreLabels[feat]
 		if !known {
 			label = dbSvCoreTitle(feat)
 		}

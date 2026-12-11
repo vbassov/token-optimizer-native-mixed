@@ -1,4 +1,4 @@
-package main
+package cmdmisc
 
 import (
 	"os"
@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -101,7 +103,7 @@ func TestCacheRootLeavesALinkedOldFolder(t *testing.T) {
 	}
 	transcript.CacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
 	cacheWant(t, filepath.Join(elsewhere, transcript.ComputeCacheName), "theirs")
-	if !pgIsReparse(filepath.Join(snap, platform.LegacyCacheDirName)) {
+	if !PgIsReparse(filepath.Join(snap, platform.LegacyCacheDirName)) {
 		t.Fatal("the junction is gone")
 	}
 }
@@ -214,7 +216,7 @@ func TestCacheRemoveLegacySweepsTrash(t *testing.T) {
 func TestCacheRootOlderBinaryMeanwhile(t *testing.T) {
 	snap := t.TempDir()
 	old := filepath.Join(snap, platform.LegacyCacheDirName)
-	oldDB := filepath.Join(old, dbFileCacheName)
+	oldDB := filepath.Join(old, analytics.DbFileCacheName)
 	conn := platform.CacheDBOpen(oldDB, time.Second)
 	if conn == nil {
 		t.Fatal("cannot open the old binary's cache")
@@ -235,18 +237,18 @@ func TestCacheRootOlderBinaryMeanwhile(t *testing.T) {
 	if !platform.PgIsRealDir(old) {
 		t.Fatal("the old folder went while it was open")
 	}
-	fc := dbOpenFileCache(root)
+	fc := analytics.DbOpenFileCache(root)
 	if fc == nil {
 		t.Fatal("no cache in the new folder")
 	}
-	dbFileCacheClose(fc)
+	analytics.DbFileCacheClose(fc)
 
 	// The other order: the move wins, then the older binary writes again.
 	snap2 := t.TempDir()
 	cacheWrite(t, filepath.Join(snap2, platform.LegacyCacheDirName, "f"), "x")
 	root2 := transcript.CacheRoot(snap2)
 	cacheWant(t, filepath.Join(root2, "f"), "x")
-	conn = platform.CacheDBOpen(filepath.Join(snap2, platform.LegacyCacheDirName, dbFileCacheName), time.Second)
+	conn = platform.CacheDBOpen(filepath.Join(snap2, platform.LegacyCacheDirName, analytics.DbFileCacheName), time.Second)
 	if conn == nil {
 		t.Fatal("the old binary cannot make its folder again")
 	}

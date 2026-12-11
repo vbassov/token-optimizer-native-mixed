@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_small_memory.go: the memory_review card (unit "small-memory"): the
 // lightweight memory health block of generate_standalone_dashboard
@@ -81,7 +81,7 @@ func dbSmallMemoryReviewRaw(components any) (out any) {
 	}
 	memPath := dbMRPathStr(raw)
 	totalLines, entries, targets := dbMRParseIndex(memPath)
-	files := dbMRScanTopicFiles(filepath.Dir(memPath))
+	files := DbMRScanTopicFiles(filepath.Dir(memPath))
 	filesSet := map[string]bool{}
 	for _, f := range files {
 		filesSet[f] = true
@@ -89,7 +89,7 @@ func dbSmallMemoryReviewRaw(components any) (out any) {
 	linked := map[string]bool{}
 	broken := int64(0)
 	for _, t := range targets {
-		name := dbMRPathName(t)
+		name := DbMRPathName(t)
 		linked[name] = true
 		if !filesSet[name] {
 			broken++
@@ -138,9 +138,9 @@ func dbMRPathStr(p string) string {
 	return s
 }
 
-// dbMRPathName is Path(target).name on Windows: the last part after the
+// DbMRPathName is Path(target).name on Windows: the last part after the
 // drive, with "/" and "\" as separators, empty and "." parts dropped.
-func dbMRPathName(t string) string {
+func DbMRPathName(t string) string {
 	if strings.HasPrefix(t, "//") || strings.HasPrefix(t, `\\`) || strings.HasPrefix(t, `/\`) || strings.HasPrefix(t, `\/`) {
 		pyx.PtQFail("db_small_memory_unc_link") // UNC drive parsing
 	}
@@ -198,11 +198,11 @@ func dbMRParseIndex(path string) (totalLines, entries int64, targets []string) {
 	return int64(len(lines)), entries, targets
 }
 
-// dbMRScanTopicFiles is _mr_scan_topic_files(memory_dir): the names
+// DbMRScanTopicFiles is _mr_scan_topic_files(memory_dir): the names
 // Path.glob("*.md") yields (case-insensitive on Windows, directories and
 // dot names included) other than MEMORY.md, sorted as WindowsPath sorts
 // (case-folded).
-func dbMRScanTopicFiles(dir string) []string {
+func DbMRScanTopicFiles(dir string) []string {
 	st, err := os.Stat(dir)
 	if err != nil || !st.IsDir() {
 		return nil

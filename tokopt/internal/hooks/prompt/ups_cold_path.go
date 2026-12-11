@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_cold_path.go: continuity._confine_transcript_path for the cold guard,
 // with Path.resolve()'s non-strict behaviour: a transcript that does not exist
@@ -21,9 +21,9 @@ func upsResolveNonStrict(abs string) (string, bool) {
 	return r, err == nil
 }
 
-// upsConfineTranscript is _confine_transcript_path(path): the resolved path,
+// UpsConfineTranscript is _confine_transcript_path(path): the resolved path,
 // or ok=false for None (a symlink, or a path outside <claude dir>/projects).
-func upsConfineTranscript(e *platform.Env, p string) (string, bool) {
+func UpsConfineTranscript(e *platform.Env, p string) (string, bool) {
 	p, expanded := platform.ExpandUser(p)
 	if !expanded {
 		return "", false // expanduser() raises: None

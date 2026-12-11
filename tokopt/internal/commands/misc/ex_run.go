@@ -1,4 +1,4 @@
-package main
+package cmdmisc
 
 // ex_run.go: `tokopt expand ...`, the entry of the recovery command. The run is
 // planned first; what it cannot handle is reported with exit 1, before
@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 )
 
 // exPlan runs the command up to its side effects; why is set when it cannot
@@ -43,7 +45,7 @@ func exWrite(w io.Writer, s string) error {
 	if s == "" {
 		return nil
 	}
-	_, err := io.WriteString(w, strings.ReplaceAll(s, "\n", ptTextNewline()))
+	_, err := io.WriteString(w, strings.ReplaceAll(s, "\n", posttool.PtTextNewline()))
 	return err
 }
 
@@ -53,7 +55,7 @@ func exBestEffort(f func()) {
 	f()
 }
 
-func runExpand(args []string) int {
+func RunExpand(args []string) int {
 	res, why := exPlan(args)
 	if res == nil {
 		fmt.Fprintln(os.Stderr, "[Error] expand cannot read this result: "+strings.ReplaceAll(why, "\n", " "))

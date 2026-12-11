@@ -1,19 +1,19 @@
 //go:build windows
 
-package main
+package report
 
 // rp_savings_windows.go: `savings [--days N] [--json]` (skills/token-optimizer/scripts/
 // _measure/cli.py main(), the shared trends/savings branch; savings.savings_report).
 //
 // Mirrors (skills/token-optimizer/scripts/_measure/):
 //
-//	savings.savings_report                                   runSavingsCmd, rpSvSummary, rpSvText
+//	savings.savings_report                                   RunSavingsCmd, rpSvSummary, rpSvText
 //	autocompact_advice.refresh_if_allowed(explicit=True)     rpSvAutocompactRefresh
 //	                                                         (rp_autocompact_windows.go)
-//	cold_guard.on_savings_refresh (no action_savings yet)    dbSvEstColdRefresh
+//	cold_guard.on_savings_refresh (no action_savings yet)    analytics.DbSvEstColdRefresh
 //	headline.attach / cli_headline, session_effect.cli_lines rpSvSummary, rpSvCLIHeadline,
 //	                                                         rpSvEffectLines
-//	savings._headline_tripwire / _write_baseline_state       rpSvTripPlan, colTailWriteBaselineState
+//	savings._headline_tripwire / _write_baseline_state       rpSvTripPlan, collect.ColTailWriteBaselineState
 //	savings._signed_usd / _crosscheck_verdict /
 //	  _crosscheck_agrees / _format_cents / _allocate_cents   rpSvSignedUSD, rpSvCrosscheck,
 //	                                                         rpSvMoney, rpSvAllocate
@@ -21,9 +21,9 @@ package main
 //	measure._SAVINGS_CATEGORY_LABELS (its order)             rpSvLabelOrder
 //
 // The data comes from the dashboard's savings units over the --days window (dbcore.DbCtx.SavDays):
-// dbSvCoreMerged, the savings-structural unit, dbSvEstMerged, dbSvRouteMerged,
-// dbCountedSummary, dbEffectAttach, dbSvStoryTokenHeadline / dbSvStoryAction /
-// dbSvStoryDisplay and dbSvCloseHeadline. They write what Python's merged view writes
+// analytics.DbSvCoreMerged, the savings-structural unit, analytics.DbSvEstMerged, analytics.DbSvRouteMerged,
+// analytics.DbCountedSummary, analytics.DbEffectAttach, analytics.DbSvStoryTokenHeadline / analytics.DbSvStoryAction /
+// analytics.DbSvStoryDisplay and analytics.DbSvCloseHeadline. They write what Python's merged view writes
 // (trends.db upkeep, baseline_state.json, subagent_pool.json, keep-warm bookings, the
 // effect scan cache, cold-guard markers) as they go. The text run then writes
 // headline_history.json, last, once its text is built.
@@ -41,6 +41,9 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -53,7 +56,7 @@ import (
 // rpSvMaxDays: from here on `now - timedelta(days)` leaves Python's datetime range.
 const rpSvMaxDays = 700_000
 
-func runSavingsCmd(args []string) int {
+func RunSavingsCmd(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		days, asJSON, exit := rpDaysJSON(o, append([]string{"savings"}, args...))
 		if exit >= 0 {
@@ -85,7 +88,7 @@ func rpSvSummary(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 		}
 	}
 	// _get_merged_savings(days)
-	add(dbSvCoreMerged(c, days, ""))
+	add(analytics.DbSvCoreMerged(c, days, ""))
 	res, err := c.Result("savings-structural")
 	if err != nil {
 		pyx.PtQFail("savings_structural_unit_failed")
@@ -94,8 +97,8 @@ func rpSvSummary(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 		v, _ := dbcore.DbGet(res, "savings."+k)
 		parts[k] = v
 	}
-	add(dbSvEstMerged(c, days, ""))
-	add(dbSvRouteMerged(c, days, ""))
+	add(analytics.DbSvEstMerged(c, days, ""))
+	add(analytics.DbSvRouteMerged(c, days, ""))
 	var s pyx.JsonObj
 	for _, k := range dbcore.DbSavingsKeys {
 		if v, ok := parts[k]; ok {
@@ -106,17 +109,17 @@ func rpSvSummary(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 		pyx.PtQFail("savings_merged_keys")
 	}
 	// cold_guard.on_savings_refresh: the held prompts resolved, the estimate taken again.
-	s = quality.JsonObjSet(s, "cold_guard_estimated", dbSvEstColdRefresh(c))
-	// _counted_cumulative_summary(days) (its except branch is inside dbCountedSummary).
-	counted := dbCountedSummary(c, days, true)
+	s = quality.JsonObjSet(s, "cold_guard_estimated", analytics.DbSvEstColdRefresh(c))
+	// _counted_cumulative_summary(days) (its except branch is inside analytics.DbCountedSummary).
+	counted := analytics.DbCountedSummary(c, days, true)
 	s = append(s, pyx.JsonKV{K: "counted_period", V: counted}, pyx.JsonKV{K: "reread_avoided", V: counted})
 	// _headline.attach(summary, days)
-	s = append(s, pyx.JsonKV{K: "token_headline", V: dbSvStoryTokenHeadline(s)})
-	s = append(s, pyx.JsonKV{K: "session_effect", V: dbEffectAttach(c, int(days))})
-	s = dbCountedApplyOneshotPricing(s, counted)
-	s = append(s, pyx.JsonKV{K: "action_savings", V: dbSvStoryAction(s, counted)})
-	s = append(s, pyx.JsonKV{K: "counted_headline", V: dbSvCloseHeadline(c, false)})
-	return append(s, pyx.JsonKV{K: "overall_headline", V: dbSvCloseHeadline(c, true)})
+	s = append(s, pyx.JsonKV{K: "token_headline", V: analytics.DbSvStoryTokenHeadline(s)})
+	s = append(s, pyx.JsonKV{K: "session_effect", V: analytics.DbEffectAttach(c, int(days))})
+	s = analytics.DbCountedApplyOneshotPricing(s, counted)
+	s = append(s, pyx.JsonKV{K: "action_savings", V: analytics.DbSvStoryAction(s, counted)})
+	s = append(s, pyx.JsonKV{K: "counted_headline", V: analytics.DbSvCloseHeadline(c, false)})
+	return append(s, pyx.JsonKV{K: "overall_headline", V: analytics.DbSvCloseHeadline(c, true)})
 }
 
 // ---- value helpers ---------------------------------------------------------------------------
@@ -222,7 +225,7 @@ func rpSvSignedUSD(v any) string {
 }
 
 // rpSvCrosscheck is savings._crosscheck_verdict(pool) on a payload: the same agreement
-// rule as dbSvRoutePool.verdict (no covered second unit is no verdict).
+// rule as analytics.DbSvRoutePool.verdict (no covered second unit is no verdict).
 func rpSvCrosscheck(pool pyx.JsonObj) bool {
 	cross := rpDict(rpSvG(pool, "crosscheck"))
 	if len(cross) == 0 {
@@ -233,7 +236,7 @@ func rpSvCrosscheck(pool pyx.JsonObj) bool {
 	if st1 != pyx.FloatOK || st2 != pyx.FloatOK {
 		return false
 	}
-	ok, _ := dbSvRouteAgrees(a, b)
+	ok, _ := analytics.DbSvRouteAgrees(a, b)
 	return ok
 }
 
@@ -244,7 +247,7 @@ func rpSvCents(v any) *big.Rat {
 	if st != pyx.FloatOK {
 		return new(big.Rat)
 	}
-	return dbSvStoryCents(f)
+	return analytics.DbSvStoryCents(f)
 }
 
 // rpSvAllocate is savings._allocate_cents(amounts, total) (hasTotal false: total None).
@@ -258,13 +261,13 @@ func rpSvAllocate(amounts []any, total any, hasTotal bool) ([]int64, int64) {
 	if hasTotal {
 		sum = rpSvCents(total)
 	}
-	target := dbSvStoryInt64(dbSvStoryHalfUp(sum))
+	target := analytics.DbSvStoryInt64(analytics.DbSvStoryHalfUp(sum))
 	floors := make([]int64, len(exact))
 	rems := make([]*big.Rat, len(exact))
 	var floorSum int64
 	for i, x := range exact {
-		f := dbSvStoryFloor(x)
-		floors[i] = dbSvStoryInt64(f)
+		f := analytics.DbSvStoryFloor(x)
+		floors[i] = analytics.DbSvStoryInt64(f)
 		rems[i] = new(big.Rat).Sub(x, new(big.Rat).SetInt(f))
 		floorSum = pyx.AddN(pyx.I(floorSum), pyx.I(floors[i])).I
 	}
@@ -272,7 +275,7 @@ func rpSvAllocate(amounts []any, total any, hasTotal bool) ([]int64, int64) {
 	if leftover < 0 || leftover > int64(len(exact)) {
 		out := make([]int64, len(exact))
 		for i, x := range exact {
-			out[i] = dbSvStoryInt64(dbSvStoryHalfUp(x))
+			out[i] = analytics.DbSvStoryInt64(analytics.DbSvStoryHalfUp(x))
 		}
 		return out, target
 	}
@@ -292,7 +295,7 @@ func rpSvAllocate(amounts []any, total any, hasTotal bool) ([]int64, int64) {
 	return floors, target
 }
 
-// rpSvCentsAt is d[k] of a whole-cent dict built by dbSvStoryDisplay.
+// rpSvCentsAt is d[k] of a whole-cent dict built by analytics.DbSvStoryDisplay.
 func rpSvCentsAt(d pyx.JsonObj, k string) int64 {
 	n, ok := rpIdx(d, k).(int64)
 	if !ok {
@@ -303,7 +306,7 @@ func rpSvCentsAt(d pyx.JsonObj, k string) int64 {
 
 // rpSvLabelOrder is the key order of measure._SAVINGS_CATEGORY_LABELS
 // ({**_LEGACY_SAVINGS_LABELS, **_V5_COMPRESSION_LABELS, **_STRUCTURAL_SAVINGS_LABELS};
-// big_read_preview keeps its legacy place). The labels are dbSvCoreLabels.
+// big_read_preview keeps its legacy place). The labels are analytics.DbSvCoreLabels.
 var rpSvLabelOrder = []string{
 	"setup_optimization", "checkpoint_restore", "resume_lean", "tool_archive", "bash_archive_reexpand",
 	"builtin_grep", "builtin_glob", "structure_map", "codemap_outline", "codemap_lookup", "big_read_preview",
@@ -455,7 +458,7 @@ func rpSvTripPlan(c *dbcore.DbCtx, measured float64, events int64, days int64) *
 			return nil // TypeError: not iterable
 		}
 	}
-	today := dbSmallNaive(c).Format("2006-01-02")
+	today := analytics.DbSmallNaive(c).Format("2006-01-02")
 	isToday := func(r pyx.JsonObj) bool { d, isStr := rpSvG(r, "date").(string); return isStr && d == today }
 	var prior pyx.JsonObj
 	for i := len(rows) - 1; i >= 0; i-- {
@@ -552,7 +555,7 @@ func rpSvTextRun(o *rpOut, c *dbcore.DbCtx, s pyx.JsonObj, days int64) {
 	}
 	text := rpSvText(c, s, days, msg)
 	if trip != nil {
-		if err := colTailWriteBaselineState(trip.path, trip.hist); err != nil && msg != "" {
+		if err := collect.ColTailWriteBaselineState(trip.path, trip.hist); err != nil && msg != "" {
 			text = rpSvText(c, s, days, "")
 		}
 	}

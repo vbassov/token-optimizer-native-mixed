@@ -1,4 +1,4 @@
-package main
+package dashboard
 
 // dm_serve.go: `tokopt serve`, the Go replacement of the scheduled task's
 // `pythonw dashboard-server.py` (daemon._generate_daemon_script). Start-up order
@@ -37,8 +37,8 @@ const (
 	dmUninstallMark  = "uninstalled"
 )
 
-// runServe is the `serve` subcommand. It returns only when the server stops.
-func runServe(args []string) int {
+// RunServe is the `serve` subcommand. It returns only when the server stops.
+func RunServe(args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	snap := fs.String("snapshot-dir", "", "snapshot dir (default: resolved from the environment)")

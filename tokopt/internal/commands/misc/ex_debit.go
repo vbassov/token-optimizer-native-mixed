@@ -1,4 +1,4 @@
-package main
+package cmdmisc
 
 // ex_debit.go: what a recovery read writes to trends.db:
 // quality_archive._log_reexpand_debit (with mcp_archive_tripwire.record_expand,
@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 
@@ -155,7 +157,7 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	var writes []func()
 	if strings.Contains(toolName, "__") {
 		writes = append(writes, func() {
-			ptTripwireExec(snap, "INSERT INTO mcp_archive_expand_calls SELECT ?,?,? WHERE EXISTS "+
+			posttool.PtTripwireExec(snap, "INSERT INTO mcp_archive_expand_calls SELECT ?,?,? WHERE EXISTS "+
 				"(SELECT 1 FROM mcp_archive_net_observations WHERE session=? AND archive_id=?)",
 				sid, id, platform.PtNow(), sid, id)
 		})

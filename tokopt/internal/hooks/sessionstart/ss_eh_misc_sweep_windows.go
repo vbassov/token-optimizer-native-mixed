@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package sessionstart
 
 // ss_eh_misc_sweep_windows.go: quality_archive.maybe_sweep_stale_leases()
 // (the once-a-day stale-lease sweeper of ensure-health) with
@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -43,11 +46,11 @@ var ssMiscOwnerIsGone = keepwarm.SsWinOwnerIsGone
 // lease candidates, then stamp the throttle marker.
 func ssEHSweepLeases(c *settings.SsCtx) {
 	marker := filepath.Join(c.Env.CacheDir, ssSweepMarkerName)
-	if st, err := os.Stat(marker); err == nil && ssMiscNowS()-ssMiscMtime(st) < ssSweepThrottleS {
+	if st, err := os.Stat(marker); err == nil && analytics.SsMiscNowS()-hookmisc.SsMiscMtime(st) < ssSweepThrottleS {
 		return
 	}
-	ssSweepStaleLeases(c.Env.CacheDir, ssMiscNowS())
-	ssSweepLeaseCandidates(c.Snap, ssMiscNowS())
+	ssSweepStaleLeases(c.Env.CacheDir, analytics.SsMiscNowS())
+	ssSweepLeaseCandidates(c.Snap, analytics.SsMiscNowS())
 	if os.MkdirAll(filepath.Dir(marker), 0o777) == nil {
 		_ = ssMiscTouch(marker)
 	}
@@ -75,7 +78,7 @@ func ssSweepStaleLeases(dir string, now float64) int {
 		}
 		mtimeStale := func() bool {
 			info, err := e.Info()
-			return err == nil && ssMiscMtime(info) < mtimeCutoff
+			return err == nil && hookmisc.SsMiscMtime(info) < mtimeCutoff
 		}
 		remove := false
 		switch {
@@ -166,7 +169,7 @@ func ssSweepLeaseCandidates(dir string, now float64) int {
 		// cached on the entry. The re-check before the unlink reads that same
 		// cache, so it always passes there; the port keeps it a no-op too.
 		info, err := e.Info()
-		if err != nil || !info.Mode().IsRegular() || ssMiscMtime(info) >= cutoff {
+		if err != nil || !info.Mode().IsRegular() || hookmisc.SsMiscMtime(info) >= cutoff {
 			continue
 		}
 		if pid, ok := ssSweepCandidatePid(path); !ok {

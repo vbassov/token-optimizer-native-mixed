@@ -1,4 +1,4 @@
-package main
+package sessionstart
 
 // ss_qbar.go: lifecycle.setup_quality_bar (3866) for the automatic callers
 // (quiet=True; force=True for the clobber recovery) and the helpers it runs
@@ -28,7 +28,7 @@ const (
 	ssQBarSource = "setup_quality_bar"
 )
 
-// ssWhyScriptInstall: why setup-hook writes nothing outside a plugin install.
-const ssWhyScriptInstall = "script installs are not supported; install the plugin"
+// SsWhyScriptInstall: why setup-hook writes nothing outside a plugin install.
+const SsWhyScriptInstall = "script installs are not supported; install the plugin"
 
 // ---- run_ensure_health's quality_bar block ------------------------------------------

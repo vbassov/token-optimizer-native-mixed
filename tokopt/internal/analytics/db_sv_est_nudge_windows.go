@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_est_nudge_windows.go: nudge_followthrough.resolve(facade, conn) as
 // savings._savings_summary_uncached runs it on its connection before reading savings_events:
@@ -297,15 +297,15 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 				dbSvEstNudgeRaise("TypeError") // datetime.fromtimestamp(None)
 			}
 			_, err := conn.Exec("INSERT INTO savings_events(timestamp,event_type,tokens_saved,cost_saved_usd,session_id,session_uuid,detail,model,unjoinable) VALUES(?,?,?,?,?,?,?,?,?)",
-				dbSvEstFromTimestampISO(ep, n.c.Loc), "nudge_followed", tokens, cost, dbSvEstSQLArg(e.sid),
-				dbSvEstSQLArg(e.sid), "nudge_id="+pyx.I(e.id).Str(), nil, int64(0))
+				DbSvEstFromTimestampISO(ep, n.c.Loc), "nudge_followed", tokens, cost, DbSvEstSQLArg(e.sid),
+				DbSvEstSQLArg(e.sid), "nudge_id="+pyx.I(e.id).Str(), nil, int64(0))
 			dbSvEstNudgeCheck(err)
 			row, err := conn.QueryRow("SELECT last_insert_rowid()")
 			dbSvEstNudgeCheck(err)
 			eventID = row[0]
 		}
 		_, err = conn.Exec("UPDATE nudge_events SET status=?,action_ts=?,savings_event_id=?,rule=? WHERE id=?",
-			out.status, dbSvEstSQLArg(out.action), eventID, int64(dbSvEstNudgeRule), e.id)
+			out.status, DbSvEstSQLArg(out.action), eventID, int64(dbSvEstNudgeRule), e.id)
 		dbSvEstNudgeCheck(err)
 	}
 	dbSvEstNudgeCheck(conn.Commit())
@@ -379,8 +379,8 @@ func (n *dbSvEstNudge) revalidateRows(path string) (rows []pyx.JsonObj, err erro
 
 var errDbSvEstNudgeUnsure = errors.New("transcript not readable exactly")
 
-// dbSvEstSQLArg is a decoded JSON value as sqlite3 binds it (a JSON number is an int or float).
-func dbSvEstSQLArg(v any) any {
+// DbSvEstSQLArg is a decoded JSON value as sqlite3 binds it (a JSON number is an int or float).
+func DbSvEstSQLArg(v any) any {
 	if x, isNum := v.(json.Number); isNum {
 		n, _ := pyx.PtQNumOf(x)
 		return n.Value()
@@ -404,7 +404,7 @@ func (n *dbSvEstNudge) priced(model any) bool {
 // credit lies within 120 s of the action, skip=true with the exception class when it raises.
 func (n *dbSvEstNudge) oldCredit(conn *platform.SqlDB, sid, action any) (string, bool) {
 	var actionEp *float64 // _epoch(action) or 0, evaluated only when a row is compared
-	arg := dbSvEstSQLArg(sid)
+	arg := DbSvEstSQLArg(sid)
 	for _, q := range []string{
 		"SELECT timestamp FROM compression_events WHERE (session_uuid=? OR session_id=?) AND (feature LIKE '%compact%' OR feature IN ('quality_nudge','mod_clean','mod_clean_first')) AND verified=1",
 		"SELECT timestamp FROM savings_events WHERE (session_uuid=? OR session_id=?) AND (event_type LIKE '%compact%' OR event_type IN ('quality_nudge','mod_clean','mod_clean_first')) AND event_type != 'mod_compaction_cost'",
@@ -454,9 +454,9 @@ func (n *dbSvEstNudge) epoch(v any) (float64, bool) {
 	return 0, false
 }
 
-// dbSvEstFromTimestampISO is datetime.fromtimestamp(ep).isoformat() in loc (microseconds
+// DbSvEstFromTimestampISO is datetime.fromtimestamp(ep).isoformat() in loc (microseconds
 // rounded half-even, as _PyTime_ObjectToTimeval does).
-func dbSvEstFromTimestampISO(ep float64, loc *time.Location) string {
+func DbSvEstFromTimestampISO(ep float64, loc *time.Location) string {
 	if ep != ep || math.IsInf(ep, 0) || math.Abs(ep) > 1e14 {
 		pyx.PtQFail("db_sv_est_nudge_fromtimestamp_range")
 	}

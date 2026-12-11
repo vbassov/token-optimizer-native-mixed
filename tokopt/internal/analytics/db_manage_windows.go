@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_manage_windows.go: the Manage tab and the v5 headline (unit "manage",
 // keys "manage" and "v5_recommendation"). Mirrors
@@ -47,7 +47,7 @@ func dbManageBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	var manage, rec pyx.JsonObj
 	if settingspkg.SsStructCatch(func() {
 		manage = dbManageData(sc, comps)
-		rec = dbManageV5Recommendation(dmV5Status(sc))
+		rec = dbManageV5Recommendation(DmV5Status(sc))
 	}) {
 		pyx.PtQFail("db_manage_raised")
 	}
@@ -90,7 +90,7 @@ func dbManageData(sc *settingspkg.SsCtx, comps pyx.JsonObj) pyx.JsonObj {
 	if !ok {
 		settingspkg.SsStructRaiseNow("AttributeError: get")
 	}
-	servers, disabled := dmServers(settings, "mcpServers"), dmServers(settings, dmDisabledMCPKey)
+	servers, disabled := DmServers(settings, "mcpServers"), DmServers(settings, DmDisabledMCPKey)
 
 	activeMCPs := []any{}
 	for _, n := range dmSortedKeys(servers) {
@@ -120,7 +120,7 @@ func dbManageData(sc *settingspkg.SsCtx, comps pyx.JsonObj) pyx.JsonObj {
 	return pyx.JsonObj{
 		{K: "skills", V: pyx.JsonObj{{K: "active", V: activeSkills}, {K: "archived", V: archived}}},
 		{K: "mcp_servers", V: pyx.JsonObj{{K: "active", V: activeMCPs}, {K: "disabled", V: disabledMCPs}, {K: "cloud", V: dmCloudMCPs(servers, disabled)}}},
-		{K: "v5_features", V: dmV5Status(sc)},
+		{K: "v5_features", V: DmV5Status(sc)},
 	}
 }
 

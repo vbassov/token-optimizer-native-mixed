@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_bf_drain.go: the upgrade-drain bookkeeping at the end of collect.
 //
@@ -45,7 +45,7 @@ const (
 	colBfDrainAttemptsMeta = "upgrade_drain_attempts" // measure._UPGRADE_DRAIN_ATTEMPTS_META
 	colBfDrainLockName     = "upgrade-drain.lock"     // measure._UPGRADE_DRAIN_LOCK_NAME
 	colBfPricingVersion    = "9"                      // measure._COUNTED_PRICING_VERSION
-	colBfAppendLogMax      = 1 << 20                  // measure._APPEND_LOG_MAX_BYTES
+	ColBfAppendLogMax      = 1 << 20                  // measure._APPEND_LOG_MAX_BYTES
 	colBfTempChars         = "abcdefghijklmnopqrstuvwxyz0123456789_"
 )
 
@@ -405,7 +405,7 @@ type colBfExc struct{ typ, msg string }
 func (x colBfExc) Error() string { return x.msg }
 
 // colBfDefaultDrainArgv is the drain child: this tokopt binary with
-// `upgrade-drain --quiet` (runColUpgradeDrain), in place of Python's
+// `upgrade-drain --quiet` (RunColUpgradeDrain), in place of Python's
 // [sys.executable, measure.py, "upgrade-drain", "--quiet"]. Only a binary
 // named tokopt is started, so a test binary or another host process that links
 // this code can never start a copy of itself.
@@ -457,19 +457,19 @@ func colSpawnUpgradeDrain(e *store.ColEnv) bool {
 	if errors.As(err, &x) {
 		typ = x.typ
 	}
-	colBfLogSpawnFailure(e.SnapDir, "upgrade drain spawn failed: "+typ+": "+err.Error())
+	ColBfLogSpawnFailure(e.SnapDir, "upgrade drain spawn failed: "+typ+": "+err.Error())
 	return false
 }
 
-// colBfLogSpawnFailure is trends._log_spawn_failure(msg): one text-mode line
+// ColBfLogSpawnFailure is trends._log_spawn_failure(msg): one text-mode line
 // in DAEMON_LOG_DIR/spawn-failures.log, capped like _cap_append_log.
-func colBfLogSpawnFailure(snap, msg string) {
+func ColBfLogSpawnFailure(snap, msg string) {
 	dir := filepath.Join(snap, "logs")
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
 	p := filepath.Join(dir, "spawn-failures.log")
-	settings.SsCapAppendLog(p, colBfAppendLogMax)
+	settings.SsCapAppendLog(p, ColBfAppendLogMax)
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
 		return
@@ -480,12 +480,12 @@ func colBfLogSpawnFailure(snap, msg string) {
 
 // colBackfillPending is upgrade_drain_control.backfill_pending(stats).
 func colBackfillPending(stats pyx.JsonObj) bool {
-	if store.ColTruthy(colGet(stats, "pending")) {
+	if store.ColTruthy(ColGet(stats, "pending")) {
 		return true
 	}
 	for _, kv := range stats {
 		if o, isDict := kv.V.(pyx.JsonObj); isDict {
-			if store.ColTruthy(colGet(o, "pending")) {
+			if store.ColTruthy(ColGet(o, "pending")) {
 				return true
 			}
 		} else if strings.HasSuffix(kv.K, "error") && store.ColTruthy(kv.V) {
@@ -519,7 +519,7 @@ func colRunUpgradeDrain(e *store.ColEnv, days int) (n int, ran bool) {
 			panic(x)
 		}
 		// except sqlite3.OperationalError (locked / busy): the drain waits for the next run
-		colBfLogSpawnFailure(e.SnapDir, "upgrade drain deferred after SQLite contention")
+		ColBfLogSpawnFailure(e.SnapDir, "upgrade drain deferred after SQLite contention")
 		return 0, true
 	}
 	return n, ran
@@ -547,7 +547,7 @@ func colUpgradeDrainDays(e *store.ColEnv) int {
 	if !ok {
 		return 3650
 	}
-	now := colBfWallNow()
+	now := ColBfWallNow()
 	nowWall := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), time.UTC)
 	days := int(math.Floor(nowWall.Sub(d).Hours() / 24))
 	return max(90, min(3650, days+2))
@@ -555,8 +555,8 @@ func colUpgradeDrainDays(e *store.ColEnv) int {
 
 var colBfDayRe = pyx.LazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])$`)
 
-// colBfDay is baseline_provenance._day(value) for a str (a naive date as UTC midnight).
-func colBfDay(v any) (time.Time, bool) {
+// ColBfDay is baseline_provenance._day(value) for a str (a naive date as UTC midnight).
+func ColBfDay(v any) (time.Time, bool) {
 	s, ok := v.(string)
 	if !ok {
 		return time.Time{}, false
@@ -583,11 +583,11 @@ func colBfInstallDate(e *store.ColEnv) (time.Time, bool) {
 	found := false
 	if raw, err := os.ReadFile(filepath.Join(e.SnapDir, "snapshot_before.json")); err == nil && utf8.Valid(raw) {
 		text := strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n")
-		if d, ok := colBfDay(colBfSnapshotTimestamp(text)); ok {
+		if d, ok := ColBfDay(colBfSnapshotTimestamp(text)); ok {
 			best, found = d, true
 		}
 	}
-	if d, ok := colBfFirstEventDay(e); ok && (!found || d.Before(best)) {
+	if d, ok := ColBfFirstEventDay(e); ok && (!found || d.Before(best)) {
 		best, found = d, true
 	}
 	if found {
@@ -623,7 +623,7 @@ func colBfSnapshotTimestamp(text string) any {
 	v, err := pyx.JsonLoads(text)
 	if err == nil {
 		if o, ok := v.(pyx.JsonObj); ok {
-			return colGet(o, "timestamp")
+			return ColGet(o, "timestamp")
 		}
 		return nil
 	}
@@ -684,11 +684,11 @@ func colBfEarliestSessionDayRaw(e *store.ColEnv) (d time.Time, ok bool) {
 	if err != nil || row == nil || !store.ColTruthy(row[0]) {
 		return time.Time{}, false
 	}
-	return colBfDay(row[0])
+	return ColBfDay(row[0])
 }
 
-// colBfFirstEventDay is baseline_provenance._first_event_day(facade).
-func colBfFirstEventDay(e *store.ColEnv) (time.Time, bool) {
+// ColBfFirstEventDay is baseline_provenance._first_event_day(facade).
+func ColBfFirstEventDay(e *store.ColEnv) (time.Time, bool) {
 	db, ok := platform.SqlConnectRO(e.TrendsPath, time.Second)
 	if !ok {
 		return time.Time{}, false
@@ -701,7 +701,7 @@ func colBfFirstEventDay(e *store.ColEnv) (time.Time, bool) {
 		if err != nil || row == nil || !store.ColTruthy(row[0]) {
 			continue
 		}
-		if d, ok := colBfDay(row[0]); ok && (!found || d.Before(best)) {
+		if d, ok := ColBfDay(row[0]); ok && (!found || d.Before(best)) {
 			best, found = d, true
 		}
 	}

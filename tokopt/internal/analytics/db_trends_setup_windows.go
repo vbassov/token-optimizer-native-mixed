@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_trends_setup_windows.go: trends["first_call_context"]["setup_steps"].
 //
@@ -140,7 +140,7 @@ func dbTrendsCacheReadRate(c *dbcore.DbCtx, model any) (float64, bool) {
 		return 0, false // _counted_exact_card(None): None
 	}
 	zero := int64(0)
-	card := dbcore.DbPricingExactCard(c, s, dbSmallPricingTier(c), &zero)
+	card := dbcore.DbPricingExactCard(c, s, DbSmallPricingTier(c), &zero)
 	if len(card) == 0 {
 		return 0, false
 	}
@@ -465,7 +465,7 @@ func dbTrendsObsVersion(c *dbcore.DbCtx, commands func() map[string]bool) pyx.Js
 		list[i] = s
 	}
 	return pyx.JsonObj{{K: "schema", V: json.Number("1")}, {K: "estimator", V: "round(len/4)"},
-		{K: "commands", V: ptSHA256Hex(pyx.JsonDumps(list, true, false))}, {K: "code", V: stamps}}
+		{K: "commands", V: PtSHA256Hex(pyx.JsonDumps(list, true, false))}, {K: "code", V: stamps}}
 }
 
 func dbTrendsNewObsCache(c *dbcore.DbCtx) *dbTrendsObsCache {

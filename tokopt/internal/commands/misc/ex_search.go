@@ -1,4 +1,4 @@
-package main
+package cmdmisc
 
 // ex_search.go: quality_archive.expand_search and
 // session_store.SessionStore.search_tool_outputs (FTS5, then LIKE).

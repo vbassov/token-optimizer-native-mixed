@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_write.go: where the page goes (two paths, atomic, CRLF like Python's text
 // mode on Windows), the version sidecar, the downgrade guard and the throttle.
@@ -21,13 +21,13 @@ import (
 )
 
 const (
-	dbShapeMarker   = "estimated_volume_transformation_usd"
-	dbMinValidBytes = 4096
+	DbShapeMarker   = "estimated_volume_transformation_usd"
+	DbMinValidBytes = 4096
 	dbThrottleAge   = 60 * time.Second
 )
 
-// dbWritePaths is {DASHBOARD_PATH, legacy_dashboard}, DASHBOARD_PATH first.
-func dbWritePaths(c *dbcore.DbCtx) []string {
+// DbWritePaths is {DASHBOARD_PATH, legacy_dashboard}, DASHBOARD_PATH first.
+func DbWritePaths(c *dbcore.DbCtx) []string {
 	legacy := filepath.Join(c.RuntimeDir, "_backups", "token-optimizer", "dashboard.html")
 	if strings.EqualFold(filepath.Clean(legacy), filepath.Clean(c.DashboardPath)) {
 		return []string{c.DashboardPath}
@@ -35,13 +35,13 @@ func dbWritePaths(c *dbcore.DbCtx) []string {
 	return []string{c.DashboardPath, legacy}
 }
 
-func dbMetaPath(html string) string {
+func DbMetaPath(html string) string {
 	return strings.TrimSuffix(html, filepath.Ext(html)) + ".meta.json"
 }
 
-// dbReplaceFile writes content to a temp sibling and renames it over path
+// DbReplaceFile writes content to a temp sibling and renames it over path
 // (platform.WriteFileAtomic; pattern was the temp name before it and is unused).
-func dbReplaceFile(path, pattern, content string) bool {
+func DbReplaceFile(path, pattern, content string) bool {
 	_ = pattern
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return false
@@ -49,24 +49,24 @@ func dbReplaceFile(path, pattern, content string) bool {
 	return platform.WriteStringAtomic(path, content, 0o600) == nil
 }
 
-// dbWriteDashboard writes the page and then the sidecars; ok=false when no
+// DbWriteDashboard writes the page and then the sidecars; ok=false when no
 // path could be written.
-func dbWriteDashboard(c *dbcore.DbCtx, html, version string) (string, bool) {
+func DbWriteDashboard(c *dbcore.DbCtx, html, version string) (string, bool) {
 	text := strings.ReplaceAll(html, "\n", "\r\n")
-	paths := dbWritePaths(c)
+	paths := DbWritePaths(c)
 	wrote := false
 	for _, p := range paths {
-		if dbReplaceFile(p, ".dash-*.tmp", text) {
+		if DbReplaceFile(p, ".dash-*.tmp", text) {
 			wrote = true
 		}
 	}
 	if !wrote {
 		return "", false
 	}
-	meta := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: version}, {K: "shape", V: dbShapeMarker}}, true, false)
+	meta := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: version}, {K: "shape", V: DbShapeMarker}}, true, false)
 	for _, p := range paths {
 		if _, err := os.Stat(p); err == nil {
-			dbReplaceFile(dbMetaPath(p), ".dashmeta-*.tmp", meta)
+			DbReplaceFile(DbMetaPath(p), ".dashmeta-*.tmp", meta)
 		}
 	}
 	return c.DashboardPath, true
@@ -93,17 +93,17 @@ func dbParseSemver(v any) ([]int, bool) {
 	return out, true
 }
 
-// dbOnDiskIsNewer: a real page on disk was written by a strictly newer version.
-func dbOnDiskIsNewer(html, version string) bool {
+// DbOnDiskIsNewer: a real page on disk was written by a strictly newer version.
+func DbOnDiskIsNewer(html, version string) bool {
 	mine, ok := dbParseSemver(version)
 	if !ok {
 		return false
 	}
 	st, err := os.Stat(html)
-	if err != nil || st.Size() < dbMinValidBytes {
+	if err != nil || st.Size() < DbMinValidBytes {
 		return false
 	}
-	f := platform.PtQReadJSON(dbMetaPath(html), false)
+	f := platform.PtQReadJSON(DbMetaPath(html), false)
 	if f.State != platform.JsonFileOK {
 		return false
 	}
@@ -112,8 +112,8 @@ func dbOnDiskIsNewer(html, version string) bool {
 	return ok && slices.Compare(theirs, mine) > 0
 }
 
-// dbThrottled: a quiet, unforced build skips a page younger than 60 s.
-func dbThrottled(c *dbcore.DbCtx) bool {
+// DbThrottled: a quiet, unforced build skips a page younger than 60 s.
+func DbThrottled(c *dbcore.DbCtx) bool {
 	if !c.Quiet || c.Force {
 		return false
 	}

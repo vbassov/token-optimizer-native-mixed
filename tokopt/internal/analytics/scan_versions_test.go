@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 import (
 	"bytes"
@@ -121,7 +121,8 @@ func scanOutputs(t *testing.T) map[string][]byte {
 	if !ok {
 		t.Fatal("gap-lean-compactions: scan failed")
 	}
-	out["gap-lean-compactions"] = []byte(fmt.Sprintf("%#v", gl))
+	// %#v names the type's package; the digest was recorded when it was "main".
+	out["gap-lean-compactions"] = []byte(strings.ReplaceAll(fmt.Sprintf("%#v", gl), "analytics.", "main."))
 	x, _ := dbPlanProductExtract(path, &p, nil)
 	if !x.OK || len(x.Recs) == 0 {
 		t.Fatalf("product-extract: %+v (the fixture must reach the scan)", x)

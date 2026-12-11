@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_refresh.go: read_cache.handle_invalidate's refresh path, for an edited
 // file the session has a read-cache row for: the row is rewritten with the
@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -21,10 +23,10 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-const ptMaxContentCacheBytes = 50 * 1024
+const PtMaxContentCacheBytes = 50 * 1024
 
-// ptDeltaEligible is delta_diff.is_delta_eligible.
-func ptDeltaEligible(p string) bool {
+// PtDeltaEligible is delta_diff.is_delta_eligible.
+func PtDeltaEligible(p string) bool {
 	name := strings.ToLower(filepath.Base(p))
 	switch name {
 	case "makefile", "dockerfile", "gemfile", "rakefile", "procfile", "jenkinsfile", ".gitignore", ".dockerignore":
@@ -47,9 +49,9 @@ func ptDeltaEligible(p string) bool {
 	return false
 }
 
-// ptTextRead is open(p, encoding="utf-8", errors="replace").read() with
+// PtTextRead is open(p, encoding="utf-8", errors="replace").read() with
 // universal newlines; ok=false when the file cannot be read.
-func ptTextRead(p string) (string, os.FileInfo, bool) {
+func PtTextRead(p string) (string, os.FileInfo, bool) {
 	f, err := os.Open(p)
 	if err != nil {
 		return "", nil, false
@@ -73,21 +75,21 @@ type ptRefreshJob struct {
 	delta bool
 }
 
-// ptRefreshPlan: the parts of the refresh that must be certain up front.
-func ptRefreshPlan(filePath string) (*ptRefreshJob, bool) {
+// PtRefreshPlan: the parts of the refresh that must be certain up front.
+func PtRefreshPlan(filePath string) (*ptRefreshJob, bool) {
 	delta, ok := codemap.PtV5Flag("v5_delta_mode", "TOKEN_OPTIMIZER_READ_CACHE_DELTA", true)
 	if !ok {
 		return nil, false
 	}
-	if delta && ptDeltaEligible(filePath) {
-		fc, _, ok := ptTextRead(filePath)
+	if delta && PtDeltaEligible(filePath) {
+		fc, _, ok := PtTextRead(filePath)
 		if !ok {
 			if _, err := os.Stat(filePath); err == nil {
 				return nil, false
 			}
 			return &ptRefreshJob{delta: delta}, true // gone: run() drops the row
 		}
-		if len(fc) <= ptMaxContentCacheBytes {
+		if len(fc) <= PtMaxContentCacheBytes {
 			if _, ok := redact.RedactCredentials(fc, false); !ok {
 				return nil, false
 			}
@@ -120,8 +122,8 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string
 			return
 		}
 		if cached != nil {
-			if ptDeltaEligible(filePath) {
-				fc, fst, ok := ptTextRead(filePath)
+			if PtDeltaEligible(filePath) {
+				fc, fst, ok := PtTextRead(filePath)
 				if !ok {
 					if _, err := os.Stat(filePath); err != nil {
 						purge()
@@ -129,9 +131,9 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string
 					}
 				} else {
 					st = fst
-					if len(fc) <= ptMaxContentCacheBytes {
+					if len(fc) <= PtMaxContentCacheBytes {
 						if safe, ok := redact.RedactCredentials(fc, false); ok {
-							newFC, newHash, haveNew = safe, ptSHA256Hex(safe), true
+							newFC, newHash, haveNew = safe, analytics.PtSHA256Hex(safe), true
 						}
 					} else {
 						contentHash = nil

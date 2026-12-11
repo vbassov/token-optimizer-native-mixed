@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_cache_ttl_windows.go: the cache-expiry waste report behind cache_health (unit "cache", see
 // db_cache_windows.go).
@@ -6,7 +6,7 @@ package main
 // Mirrors (skills/token-optimizer/scripts/):
 //
 //	_measure/cache_policy.py _get_cache_ttl_waste(days, collect_sessions): the session_detail
-//	  branch only for cache-report --verbose (dbCacheTTLWasteDetail)
+//	  branch only for cache-report --verbose (DbCacheTTLWasteDetail)
 //	_measure/ttl_file_memo.py _summarize, summary, split_in_window, events_in_window, _stamp
 //
 // Transcripts are listed by col_files.go (_find_all_jsonl_files) and parsed by the native
@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
@@ -70,7 +72,7 @@ func dbCacheStateOf(c *dbcore.DbCtx) *dbCacheState {
 // dbCacheFindFiles is `[fp for fp, _m, _p in _find_all_jsonl_files(days)]`, [] where it raises.
 func dbCacheFindFiles(e *store.ColEnv, days int64) (files []string) {
 	if _, raised := platform.CatchAs[store.ColHandoff](func() {
-		for _, f := range colFindAllJSONLDays(e, int(days)) {
+		for _, f := range collect.ColFindAllJSONLDays(e, int(days)) {
 			files = append(files, f.Path)
 		}
 	}); raised {
@@ -204,12 +206,12 @@ type dbCacheProv struct {
 
 // dbCacheTTLWaste mirrors cache_policy._get_cache_ttl_waste(days) for the claude runtime.
 func dbCacheTTLWaste(c *dbcore.DbCtx, days int64) pyx.JsonObj {
-	return dbCacheTTLWasteDetail(c, days, false)
+	return DbCacheTTLWasteDetail(c, days, false)
 }
 
-// dbCacheTTLWasteDetail is _get_cache_ttl_waste(days, collect_sessions): with collect the
+// DbCacheTTLWasteDetail is _get_cache_ttl_waste(days, collect_sessions): with collect the
 // result gains "session_detail" (cache-report --verbose; the dashboard never asks for it).
-func dbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonObj {
+func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonObj {
 	const runtime = "claude"
 	base := pyx.JsonObj{
 		{K: "available", V: false}, {K: "tier", V: "opportunity"}, {K: "period_days", V: days},

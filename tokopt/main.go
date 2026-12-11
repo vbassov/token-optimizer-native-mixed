@@ -30,6 +30,17 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/advice"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/desktop"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/fleet"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/report"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dashboard"
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -58,10 +69,10 @@ import (
 
 func main() {
 	if len(os.Args) > 1 {
-		os.Args = avGlobalArgs(os.Args)
+		os.Args = advice.AvGlobalArgs(os.Args)
 	}
 	if len(os.Args) > 1 {
-		done := func(code int) { avExit(os.Args[1], code) }
+		done := func(code int) { advice.AvExit(os.Args[1], code) }
 		if os.Args[1] != "hook" {
 			platform.PtPluginRoot = dbcore.ExFindPluginRoot() // a hook takes its plan's root (fd_front.go)
 		}
@@ -71,185 +82,185 @@ func main() {
 		case "codemap": // codemap.py (cm_cmd.go)
 			os.Exit(codemap.CmMain(os.Args[2:], checkpoint.PtTextStdout(os.Stdout), checkpoint.PtTextStdout(os.Stderr)))
 		case "expand": // recover an archived tool result (ex_run.go)
-			done(runExpand(os.Args[2:]))
+			done(cmdmisc.RunExpand(os.Args[2:]))
 		case "serve": // the dashboard daemon (dm_serve.go)
-			done(runServe(os.Args[2:]))
+			done(dashboard.RunServe(os.Args[2:]))
 		case "collect": // sessions.collect_sessions (col_main.go)
-			done(runCollect(os.Args[2:]))
+			done(collect.RunCollect(os.Args[2:]))
 		case "upgrade-drain": // the detached full collect (col_upgrade.go)
-			done(runColUpgradeDrain(os.Args[2:]))
+			done(collect.RunColUpgradeDrain(os.Args[2:]))
 		case "flush-worker": // the detached session-end flush worker (fl_main_windows.go)
-			done(runFlushWorker(os.Args[2:]))
+			done(hookmisc.RunFlushWorker(os.Args[2:]))
 		case "v5": // feature toggles (dm_v5_windows.go)
-			done(runV5(os.Args[2:]))
+			done(dashboard.RunV5(os.Args[2:]))
 		case "api-manage": // the daemon's Manage tab (dm_manage_windows.go)
-			done(runAPIManage(os.Args[2:]))
+			done(dashboard.RunAPIManage(os.Args[2:]))
 		case "conversation": // per-turn breakdown (dm_conversation_windows.go)
-			done(runConversation(os.Args[2:]))
+			done(dashboard.RunConversation(os.Args[2:]))
 		case "setup-daemon": // install / uninstall the daemon (dm_cli_windows.go)
-			done(runSetupDaemon(os.Args[2:]))
+			done(dashboard.RunSetupDaemon(os.Args[2:]))
 		case "daemon-revive": // the detached reviver of the pulses
-			done(runDaemonRevive(os.Args[2:]))
+			done(dashboard.RunDaemonRevive(os.Args[2:]))
 		case "daemon-status":
-			done(runDaemonStatus(os.Args[2:]))
+			done(dashboard.RunDaemonStatus(os.Args[2:]))
 		case "compact-capture": // the checkpoint commands (mc_checkpoint_windows.go)
-			done(runCompactCaptureCmd(os.Args[2:]))
+			done(cmdmisc.RunCompactCaptureCmd(os.Args[2:]))
 		case "resume-lean":
-			done(runResumeLean(os.Args[2:]))
+			done(cmdmisc.RunResumeLean(os.Args[2:]))
 		case "list-checkpoints":
-			done(runListCheckpoints(os.Args[2:]))
+			done(cmdmisc.RunListCheckpoints(os.Args[2:]))
 		case "checkpoint-stats":
-			done(runCheckpointStats(os.Args[2:]))
+			done(cmdmisc.RunCheckpointStats(os.Args[2:]))
 		case "compact-restore": // mc_restore_windows.go
-			done(runCompactRestoreCmd(os.Args[2:]))
+			done(cmdmisc.RunCompactRestoreCmd(os.Args[2:]))
 		case "continue-last":
-			done(runContinueLast(os.Args[2:]))
+			done(cmdmisc.RunContinueLast(os.Args[2:]))
 		case "checkpoint-trigger":
-			done(runCheckpointTriggerCmd(os.Args[2:]))
+			done(cmdmisc.RunCheckpointTriggerCmd(os.Args[2:]))
 		case "compact-instructions":
-			done(runCompactInstructions(os.Args[2:]))
+			done(cmdmisc.RunCompactInstructions(os.Args[2:]))
 		case "quality": // mc_quality_windows.go
-			done(runQuality(os.Args[2:]))
+			done(cmdmisc.RunQuality(os.Args[2:]))
 		case "daemon-consent": // mc_setup_windows.go
-			done(runDaemonConsent(os.Args[2:]))
+			done(cmdmisc.RunDaemonConsent(os.Args[2:]))
 		case "setup-quality-bar":
-			done(runSetupQualityBar(os.Args[2:]))
+			done(cmdmisc.RunSetupQualityBar(os.Args[2:]))
 		case "check-hook": // mc_hooksetup_windows.go
-			done(runCheckHook(os.Args[2:]))
+			done(cmdmisc.RunCheckHook(os.Args[2:]))
 		case "setup-hook":
-			done(runSetupHook(os.Args[2:]))
+			done(cmdmisc.RunSetupHook(os.Args[2:]))
 		case "setup-smart-compact":
-			done(runSetupSmartCompact(os.Args[2:]))
+			done(cmdmisc.RunSetupSmartCompact(os.Args[2:]))
 		case "plugin-cleanup": // mc_cleanup_windows.go
-			done(runPluginCleanup(os.Args[2:]))
+			done(cmdmisc.RunPluginCleanup(os.Args[2:]))
 		case "purge": // data removal (pg_*_windows.go)
-			done(runPurge(os.Args[2:]))
+			done(cmdmisc.RunPurge(os.Args[2:]))
 		case "cleanup":
-			done(runCleanup(os.Args[2:]))
+			done(cmdmisc.RunCleanup(os.Args[2:]))
 		case "archive-cleanup":
-			done(runArchiveCleanup(os.Args[2:]))
+			done(cmdmisc.RunArchiveCleanup(os.Args[2:]))
 		case "consent":
-			done(runConsent(os.Args[2:]))
+			done(cmdmisc.RunConsent(os.Args[2:]))
 		case "keepwarm-scheduler":
-			done(runKeepwarmScheduler(os.Args[2:]))
+			done(cmdmisc.RunKeepwarmScheduler(os.Args[2:]))
 		case "inject-routing": // --uninstall only; the rest hands off
-			done(runInjectRouting(os.Args[2:]))
+			done(cmdmisc.RunInjectRouting(os.Args[2:]))
 		case "inject-coach": // av_inject_windows.go
-			done(avInject("inject-coach", os.Args[2:]))
+			done(cmdmisc.AvInject("inject-coach", os.Args[2:]))
 		case "quick": // advice commands (av_*_windows.go)
-			done(runQuick(os.Args[2:]))
+			done(advice.RunQuick(os.Args[2:]))
 		case "coach":
-			done(runCoach(os.Args[2:]))
+			done(advice.RunCoach(os.Args[2:]))
 		case "apply-safe":
-			done(runApplySafe(os.Args[2:]))
+			done(advice.RunApplySafe(os.Args[2:]))
 		case "next":
-			done(runNext(os.Args[2:]))
+			done(advice.RunNext(os.Args[2:]))
 		case "pilot-report":
-			done(runPilotReport(os.Args[2:]))
+			done(advice.RunPilotReport(os.Args[2:]))
 		case "counted-total": // av_counted_windows.go
-			done(runCountedTotal(os.Args[2:]))
+			done(advice.RunCountedTotal(os.Args[2:]))
 		case "cold-guard": // av_lanes_cli_windows.go
-			done(runColdGuard(os.Args[2:]))
+			done(advice.RunColdGuard(os.Args[2:]))
 		case "autocompact-advice": // av_lanes_cli_windows.go
-			done(runAutocompactAdvice(os.Args[2:]))
+			done(advice.RunAutocompactAdvice(os.Args[2:]))
 		case "deterministic-candidates": // av_detc_*_windows.go
-			done(runDeterministicCandidates(os.Args[2:]))
+			done(advice.RunDeterministicCandidates(os.Args[2:]))
 		case "setup-coach-injection":
-			done(runSetupCoachInjection(os.Args[2:]))
+			done(cmdmisc.RunSetupCoachInjection(os.Args[2:]))
 		case "pull-checkpoint": // the resume-checkpoint skill (mc_pull_windows.go)
-			done(runPullCheckpoint(os.Args[2:]))
+			done(cmdmisc.RunPullCheckpoint(os.Args[2:]))
 		case "fleet": // the fleet-auditor skill (fa_*_windows.go)
-			done(runFleet(os.Args[2:]))
+			done(fleet.RunFleet(os.Args[2:]))
 		case "subagent-cache": // mc_sc_*_windows.go
-			done(mcLogged("subagent-cache", ledger.RunSubagentCache(os.Args[2:])))
+			done(cmdmisc.McLogged("subagent-cache", ledger.RunSubagentCache(os.Args[2:])))
 		case "recommendations": // mc_recs_windows.go
-			done(mcLogged("recommendations", runRecommendations(os.Args[2:])))
+			done(cmdmisc.McLogged("recommendations", cmdmisc.RunRecommendations(os.Args[2:])))
 		case "keepwarm-tick": // mc_kwtick_windows.go
 			done(keepwarm.RunKeepwarmTick(os.Args[2:]))
 		case "compact-advice": // mc_advice_windows.go
-			done(runCompactAdvice(os.Args[2:]))
+			done(cmdmisc.RunCompactAdvice(os.Args[2:]))
 		case "git-context": // maintenance commands (mt_*_windows.go)
-			done(runGitContext(os.Args[2:]))
+			done(maint.RunGitContext(os.Args[2:]))
 		case "health-selfcheck":
-			done(runHealthSelfcheck(os.Args[2:]))
+			done(maint.RunHealthSelfcheck(os.Args[2:]))
 		case "jsonl-inspect":
-			done(runJsonlInspect(os.Args[2:]))
+			done(maint.RunJsonlInspect(os.Args[2:]))
 		case "jsonl-trim":
-			done(runJsonlTrim(os.Args[2:]))
+			done(maint.RunJsonlTrim(os.Args[2:]))
 		case "jsonl-dedup":
-			done(runJsonlDedup(os.Args[2:]))
+			done(maint.RunJsonlDedup(os.Args[2:]))
 		case "attention-score":
-			done(runAttentionScore(os.Args[2:]))
+			done(maint.RunAttentionScore(os.Args[2:]))
 		case "attention-optimize":
-			done(runAttentionOptimize(os.Args[2:]))
+			done(maint.RunAttentionOptimize(os.Args[2:]))
 		case "memory-review":
-			done(runMemoryReview(os.Args[2:]))
+			done(maint.RunMemoryReview(os.Args[2:]))
 		case "read-cache-clear":
-			done(runReadCacheClear(os.Args[2:]))
+			done(maint.RunReadCacheClear(os.Args[2:]))
 		case "read-cache-stats":
-			done(runReadCacheStats(os.Args[2:]))
+			done(maint.RunReadCacheStats(os.Args[2:]))
 		case "mod-action": // the desktop mod's booking (dk_mod_windows.go)
-			done(runModAction(os.Args[2:]))
+			done(desktop.RunModAction(os.Args[2:]))
 		case "keepwarm-decide": // desktop auto keep-warm (dk_kw_windows.go)
 			done(keepwarm.RunKeepwarmDecide(os.Args[2:]))
 		case "keepwarm-enable", "keepwarm-disable", "keepwarm-consent-status", "keepwarm-consent-asked":
 			done(keepwarm.RunKeepwarmConsent(os.Args[1], os.Args[2:]))
 		case "health": // session health (mc_health_windows.go)
-			done(runHealth(os.Args[2:]))
+			done(cmdmisc.RunHealth(os.Args[2:]))
 		case "kill-stale":
-			done(runKillStale(os.Args[2:]))
+			done(cmdmisc.RunKillStale(os.Args[2:]))
 		case "dashboard-build": // generate_standalone_dashboard (db_cli.go)
-			done(runDashboardBuild(os.Args[2:]))
+			done(analytics.RunDashboardBuild(os.Args[2:]))
 		case "dashboard": // measure.py dashboard: build, open or serve (dsh_*_windows.go)
-			code := runDashboard(os.Args[2:])
+			code := dashboard.RunDashboard(os.Args[2:])
 			transcript.CloseComputeCache()
 			os.Exit(code)
 		case "report": // report commands (rp_*_windows.go)
-			done(runReport(os.Args[2:]))
+			done(report.RunReport(os.Args[2:]))
 		case "snapshot":
-			done(runSnapshot(os.Args[2:]))
+			done(report.RunSnapshot(os.Args[2:]))
 		case "compare":
-			done(runCompare(os.Args[2:]))
+			done(report.RunCompare(os.Args[2:]))
 		case "keepwarm-arm":
-			done(runKeepwarmArm(os.Args[2:]))
+			done(report.RunKeepwarmArm(os.Args[2:]))
 		case "trends":
-			done(runTrendsCmd(os.Args[2:]))
+			done(report.RunTrendsCmd(os.Args[2:]))
 		case "savings":
-			done(runSavingsCmd(os.Args[2:]))
+			done(report.RunSavingsCmd(os.Args[2:]))
 		case "compression-stats":
-			done(runCompressionStats(os.Args[2:]))
+			done(report.RunCompressionStats(os.Args[2:]))
 		case "cache-report":
-			done(runCacheReport(os.Args[2:]))
+			done(report.RunCacheReport(os.Args[2:]))
 		case "session-cost":
-			done(runSessionCost(os.Args[2:]))
+			done(report.RunSessionCost(os.Args[2:]))
 		case "keepwarm-quota-value":
-			done(runKeepwarmQuotaValue(os.Args[2:]))
+			done(report.RunKeepwarmQuotaValue(os.Args[2:]))
 		case "keepwarm-report":
-			done(runKeepwarmReport(os.Args[2:]))
+			done(report.RunKeepwarmReport(os.Args[2:]))
 		case "keepwarm-forecast":
-			done(runKeepwarmForecast(os.Args[2:]))
+			done(report.RunKeepwarmForecast(os.Args[2:]))
 		case "keepwarm-backfill":
-			done(runKeepwarmBackfill(os.Args[2:]))
+			done(report.RunKeepwarmBackfill(os.Args[2:]))
 		case "status-bar": // db_statusbar_compute*.go
-			done(runStatusBar(os.Args[2:]))
+			done(analytics.RunStatusBar(os.Args[2:]))
 		case "route": // user commands (uc_*_windows.go)
-			done(runRoute(os.Args[2:]))
+			done(cmdmisc.RunRoute(os.Args[2:]))
 		case "doctor":
-			done(runDoctor(os.Args[2:]))
+			done(cmdmisc.RunDoctor(os.Args[2:]))
 		case "drift":
-			done(runDrift(os.Args[2:]))
+			done(cmdmisc.RunDrift(os.Args[2:]))
 		case "cohorts":
-			done(runCohorts(os.Args[2:]))
+			done(cmdmisc.RunCohorts(os.Args[2:]))
 		case "pricing-tier":
-			done(runPricingTier(os.Args[2:]))
+			done(cmdmisc.RunPricingTier(os.Args[2:]))
 		case "set-baseline":
-			done(runSetBaseline(os.Args[2:]))
+			done(cmdmisc.RunSetBaseline(os.Args[2:]))
 		case "skill":
-			done(runSkill(os.Args[2:]))
+			done(cmdmisc.RunSkill(os.Args[2:]))
 		case "mcp":
-			done(runMCPCommand(os.Args[2:]))
+			done(cmdmisc.RunMCPCommand(os.Args[2:]))
 		case "security-report":
-			done(runSecurityReport(os.Args[2:]))
+			done(cmdmisc.RunSecurityReport(os.Args[2:]))
 		case "source-digest": // tokopt source-digest <tokopt dir>
 			if len(os.Args) == 3 {
 				if d, ok := platform.SourceDigest(os.Args[2]); ok {

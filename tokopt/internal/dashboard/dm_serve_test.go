@@ -1,4 +1,4 @@
-package main
+package dashboard
 
 import (
 	"fmt"
@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 )
 
 func dmWantHeader(t *testing.T, r dmResp, key, want string) {
@@ -722,7 +724,7 @@ func TestDmWorkerCap(t *testing.T) {
 // a route the server knows, and the token header it sends must be the one the
 // server checks.
 func TestDmDashboardJSContract(t *testing.T) {
-	data, err := fs.ReadFile(dbAssets(), dbTemplateName)
+	data, err := fs.ReadFile(analytics.DbAssets(), analytics.DbTemplateName)
 	if err != nil {
 		t.Fatalf("embedded dashboard template: %v", err)
 	}

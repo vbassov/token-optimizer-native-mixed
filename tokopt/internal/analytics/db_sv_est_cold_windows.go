@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_est_cold_windows.go: the merged view's cold_guard_estimated line,
 // cold_guard.estimate(facade, days, since, handover=handover_rerun, mod_fresh=...), see
@@ -27,7 +27,7 @@ import (
 )
 
 const (
-	dbSvEstColdLabel        = "Cold-session guard" // cold_guard.LABEL
+	DbSvEstColdLabel        = "Cold-session guard" // cold_guard.LABEL
 	dbSvEstColdChoiceWindow = 600                  // cold_guard._CHOICE_WINDOW
 )
 
@@ -38,13 +38,13 @@ var (
 
 // dbSvEstColdBlock is one block of cold_guard._blocks(marker) with its numeric told_at.
 type dbSvEstColdBlock struct {
-	o      pyx.JsonObj
+	O      pyx.JsonObj
 	toldAt pyx.Num
 }
 
-// dbSvEstColdMarkers is cold_guard._markers(facade): the dict markers of
+// DbSvEstColdMarkers is cold_guard._markers(facade): the dict markers of
 // SNAPSHOT_DIR/cold-guard in scandir order (NTFS: by name), unreadable ones skipped.
-func dbSvEstColdMarkers(c *dbcore.DbCtx) []pyx.JsonObj {
+func DbSvEstColdMarkers(c *dbcore.DbCtx) []pyx.JsonObj {
 	dir := filepath.Join(c.SnapshotDir, "cold-guard")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -74,8 +74,8 @@ func dbSvEstColdMarkers(c *dbcore.DbCtx) []pyx.JsonObj {
 	return out
 }
 
-// dbSvEstColdBlocks is cold_guard._blocks(marker).
-func dbSvEstColdBlocks(marker pyx.JsonObj) []dbSvEstColdBlock {
+// DbSvEstColdBlocks is cold_guard._blocks(marker).
+func DbSvEstColdBlocks(marker pyx.JsonObj) []dbSvEstColdBlock {
 	var out []dbSvEstColdBlock
 	if prior, isList := pyx.PtQGet(marker, "previous_blocks", []any{}).([]any); isList {
 		for _, b := range prior {
@@ -111,11 +111,11 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 		cutoff = pyx.Fl(float64(now - float64(days*86400)))
 	}
 	var fresh []dbSvEstColdBlock
-	for _, m := range dbSvEstColdMarkers(c) {
-		for _, b := range dbSvEstColdBlocks(m) {
-			fp, isStr := pyx.PtQGet(b.o, "prompt_fingerprint", nil).(string)
-			if pyx.PtQGet(b.o, "choice", nil) == "fresh" && pyx.PtQTruthy(pyx.PtQGet(b.o, "fresh_session_id", nil)) &&
-				pyx.PtQTruthy(pyx.PtQGet(b.o, "session_id", nil)) && isStr && dbSvEstColdFingerprintRe().MatchString(fp) {
+	for _, m := range DbSvEstColdMarkers(c) {
+		for _, b := range DbSvEstColdBlocks(m) {
+			fp, isStr := pyx.PtQGet(b.O, "prompt_fingerprint", nil).(string)
+			if pyx.PtQGet(b.O, "choice", nil) == "fresh" && pyx.PtQTruthy(pyx.PtQGet(b.O, "fresh_session_id", nil)) &&
+				pyx.PtQTruthy(pyx.PtQGet(b.O, "session_id", nil)) && isStr && dbSvEstColdFingerprintRe().MatchString(fp) {
 				fresh = append(fresh, b)
 			}
 		}
@@ -133,8 +133,8 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 		if pyx.LT(b.toldAt, a.toldAt) {
 			return false
 		}
-		sa, okA := pyx.PtQGet(a.o, "session_id", nil).(string)
-		sb, okB := pyx.PtQGet(b.o, "session_id", nil).(string)
+		sa, okA := pyx.PtQGet(a.O, "session_id", nil).(string)
+		sb, okB := pyx.PtQGet(b.O, "session_id", nil).(string)
 		if !okA || !okB {
 			pyx.PtQFail("db_sv_est_cold_sort_session_id") // a tuple tie on a non-str session_id
 		}
@@ -154,7 +154,7 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 	var priced, unpriced int64
 	seen := map[string]bool{}
 	for _, b := range fresh {
-		target := keepwarm.DbCacheHashKey(pyx.PtQGet(b.o, "fresh_session_id", nil))
+		target := keepwarm.DbCacheHashKey(pyx.PtQGet(b.O, "fresh_session_id", nil))
 		if seen[target] {
 			continue
 		}
@@ -162,7 +162,7 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 		if !(pyx.LE(cutoff, b.toldAt) && pyx.LE(b.toldAt, pyx.Fl(now))) {
 			continue
 		}
-		sid := pyx.PtQGet(b.o, "session_id", nil)
+		sid := pyx.PtQGet(b.O, "session_id", nil)
 		modAt, hasMod := modStarts[keepwarm.DbCacheHashKey(sid)]
 		if restores[target] || (hasMod && pyx.LE(b.toldAt, pyx.Fl(modAt)) &&
 			pyx.LE(pyx.Fl(modAt), pyx.AddN(b.toldAt, pyx.I(dbSvEstColdChoiceWindow)))) {
@@ -171,7 +171,7 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 		if dbSvEstResumeLeanCredited(c, sid) {
 			continue
 		}
-		g, k, u, ok := dbSvEstColdNet(c, b.o)
+		g, k, u, ok := dbSvEstColdNet(c, b.O)
 		if !ok {
 			unpriced++
 			continue
@@ -187,7 +187,7 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 		}
 	}
 	return pyx.JsonObj{
-		{K: "label", V: dbSvEstColdLabel},
+		{K: "label", V: DbSvEstColdLabel},
 		{K: "events", V: priced},
 		{K: "unpriced_events", V: unpriced},
 		{K: "gross_usd", V: pyx.RoundN(pyx.Fl(gross), 4).F},
@@ -212,7 +212,7 @@ func dbSvEstColdOverlap(c *dbcore.DbCtx, days int64, since string, handover pyx.
 	if !handoverCounted && !modCounted {
 		return restores, modStarts, true
 	}
-	cutoffISO := dbSvCoreCutoffISO(c, days)
+	cutoffISO := DbSvCoreCutoffISO(c, days)
 	db, err := c.DB()
 	if err != nil {
 		return nil, nil, false

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package sessionstart
 
 // ss_dashboard_ensure_windows.go: daemon._ensure_dashboard_file, the first
 // dashboard.html a daemon installer needs, built by the native generator.
@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -43,7 +45,7 @@ var ssDashGenerate = func(c *settings.SsCtx) error {
 	if err != nil {
 		return err
 	}
-	return dbRecover(func() error {
+	return analytics.DbRecover(func() error {
 		d, err := dbcore.DbNewCtx(now)
 		if err != nil {
 			return err
@@ -58,7 +60,7 @@ var ssDashGenerate = func(c *settings.SsCtx) error {
 		platform.PtPluginRoot = d.PluginRoot // the reused collect ports read it
 		defer func() { platform.PtPluginRoot = prev }()
 
-		days := dshResolveChoice(d, nil)
+		days := DshResolveChoice(d, nil)
 		d.Days, d.Quiet = days, true
 		var arm func()
 		if c.Dl != nil {
@@ -70,10 +72,10 @@ var ssDashGenerate = func(c *settings.SsCtx) error {
 			}()
 			arm = func() {
 				wait := time.Duration(max(0, c.Dl.Remaining()-1) * float64(time.Second))
-				timer = time.AfterFunc(wait, func() { dshSpawnSelfheal(d, days) })
+				timer = time.AfterFunc(wait, func() { DshSpawnSelfheal(d, days) })
 			}
 		}
-		_, err = dshGenerate(d, arm)
+		_, err = DshGenerate(d, arm)
 		return err
 	})
 }

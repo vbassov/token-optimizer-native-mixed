@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package desktop
 
 // dk_mod_windows.go: `tokopt mod-action`, the port of `measure.py mod-action`
 // (_measure/mod_action_booking.main / record and mod_action_diagnostics.log).
@@ -27,6 +27,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -71,9 +73,9 @@ func dkModFail(reason string) pyx.JsonObj {
 	return pyx.JsonObj{{K: "ok", V: false}, {K: "reason", V: reason}}
 }
 
-func runModAction(args []string) (code int) {
+func RunModAction(args []string) (code int) {
 	if settings.ContainsStr(args, "--selftest") {
-		return ucModSelftest()
+		return cmdmisc.UcModSelftest()
 	}
 	defer func() {
 		if r := recover(); r != nil {

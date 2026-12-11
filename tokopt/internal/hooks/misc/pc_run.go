@@ -1,7 +1,7 @@
-package main
+package hookmisc
 
 // pc_run.go: the compaction hooks of hooks/hooks.json in Go. One dispatcher
-// (runCompact, registered in nativeHookFor) answers four commands, each a
+// (RunCompact, registered in report.NativeHookFor) answers four commands, each a
 // separate hook process:
 //
 //	PreCompact   measure.py dynamic-compact-instructions --quiet   (pc_dynamic.go)
@@ -38,7 +38,7 @@ const (
 	pcMeasureRel   = "skills/token-optimizer/scripts/measure.py"
 	pcReadCacheRel = "skills/token-optimizer/scripts/read_cache.py"
 
-	pcMeasureStdinCap = 65536     // measure._read_stdin_hook_input's default
+	PcMeasureStdinCap = 65536     // measure._read_stdin_hook_input's default
 	pcWideStdinCap    = 1_000_000 // hook_io / quality-cache: read(1_000_000)
 )
 
@@ -67,9 +67,9 @@ func pcKindOf(scriptRel string, args []string) string {
 	return ""
 }
 
-func pcEligible(scriptRel string, args []string) bool { return pcKindOf(scriptRel, args) != "" }
+func PcEligible(scriptRel string, args []string) bool { return pcKindOf(scriptRel, args) != "" }
 
-// pcKindOfArgs is pcKindOf for a caller that already passed pcEligible (the
+// pcKindOfArgs is pcKindOf for a caller that already passed PcEligible (the
 // script is told apart by its first argument).
 func pcKindOfArgs(args []string) string {
 	if len(args) > 0 && args[0] == "--clear" {
@@ -80,13 +80,13 @@ func pcKindOfArgs(args []string) string {
 
 func pcStdinCap(kind string) int {
 	if kind == "capture" || kind == "failure" || kind == "dynamic" {
-		return pcMeasureStdinCap
+		return PcMeasureStdinCap
 	}
 	return pcWideStdinCap
 }
 
-// runCompact is the hook for the commands above.
-func runCompact(plan settings.HookPlan, args []string) int {
+// RunCompact is the hook for the commands above.
+func RunCompact(plan settings.HookPlan, args []string) int {
 	now := time.Now()
 	kind := pcKindOfArgs(args)
 	if kind == "" {

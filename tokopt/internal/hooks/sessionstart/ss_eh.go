@@ -1,4 +1,4 @@
-package main
+package sessionstart
 
 // ss_eh.go: the ensure-health subcommand of the SessionStart runner
 // (sessionstart_runner._sub_ensure_health): the once-mark, then

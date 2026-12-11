@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_warm.go: compile the regexp sets a PostToolUse plan is going to need in
 // parallel. Every set is behind its own sync.Once and is independent of the
@@ -19,16 +19,16 @@ func ptWarmRegexps(in map[string]any) {
 	redaction := func() { _, _ = redact.RdEngineGet() }
 	switch {
 	case strings.Contains(tool, "Bash"):
-		add(redaction, func() { ptThrashRegex() }, func() { ptExitRegex() }, func() { ptIntelRegex() })
+		add(redaction, func() { ptThrashRegex() }, func() { ptExitRegex() }, func() { PtIntelRegex() })
 		resp, _ := in["tool_response"].(map[string]any)
 		if out, _ := resp["stdout"].(string); len(out) >= 100 {
-			add(func() { ptGateRegex() }, func() { ptRewriteRegex() }, func() { ptErrGateRegex() }, func() { ptVisRegex() },
-				func() { ptCoreRegex() }, func() { ptGitRegex() }, func() { ptEmitGateRegex() }, func() { ptRunnerRegex() },
+			add(func() { ptGateRegex() }, func() { ptRewriteRegex() }, func() { ptErrGateRegex() }, func() { PtVisRegex() },
+				func() { ptCoreRegex() }, func() { ptGitRegex() }, func() { PtEmitGateRegex() }, func() { ptRunnerRegex() },
 				func() { ptSearchRegex() }, func() { ptFindRegex() }, func() { ptMiscRegex() }, func() { ptBuildRegex() },
 				func() { ptExtraRegex() })
 		}
 	case tool == "Grep" || tool == "Glob":
-		add(redaction, func() { ptIntelRegex() }, func() { ptVisRegex() }, func() { ptEmitGateRegex() }, func() { ptBuiltinRegex() })
+		add(redaction, func() { PtIntelRegex() }, func() { PtVisRegex() }, func() { PtEmitGateRegex() }, func() { ptBuiltinRegex() })
 	}
 	for _, f := range sets {
 		go f()

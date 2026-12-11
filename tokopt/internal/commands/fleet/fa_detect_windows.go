@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package fleet
 
 // fa_detect_windows.go: the waste detectors of fleet.py (WasteFinding and
 // DETECTOR_REGISTRY, in registry order): HeartbeatModelWaste,
@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -150,7 +152,7 @@ func (e *faEnv) faHeartbeatModelWaste(runs []*faRun, system string) []*faFinding
 	f.tokens = faSumTotal(expensive)
 	f.recommendation = "Route heartbeat/cron tasks to Haiku. Saves ~$" + faF(savings, 2) + "/month."
 	f.fix = "# In your agent config, set heartbeat model:\nmodel: \"haiku\"  # was: " + strings.Join(models, "/")
-	f.evidence = pyx.JsonObj{{K: "expensive_count", V: int64(len(expensive))}, {K: "models_used", V: mtStrList(models)}}
+	f.evidence = pyx.JsonObj{{K: "expensive_count", V: int64(len(expensive))}, {K: "models_used", V: maint.MtStrList(models)}}
 	return []*faFinding{f}
 }
 
@@ -294,12 +296,12 @@ func (e *faEnv) faSkillBloat(cfg *faConfig, system string) []*faFinding {
 		f.severity = "medium"
 	}
 	f.confidence = 0.8
-	f.description = faItoa(n) + " skills loaded (" + mtComma(total) + " tokens overhead per API call)"
+	f.description = faItoa(n) + " skills loaded (" + maint.MtComma(total) + " tokens overhead per API call)"
 	f.usd = pyx.Fl(cost)
 	f.tokens = waste
 	f.recommendation = "Archive unused skills. Each removed skill saves ~100 tokens per API call across all sessions."
 	f.fix = fix
-	f.evidence = pyx.JsonObj{{K: "skill_count", V: int64(n)}, {K: "skill_names", V: mtStrList(names)}}
+	f.evidence = pyx.JsonObj{{K: "skill_count", V: int64(n)}, {K: "skill_names", V: maint.MtStrList(names)}}
 	return []*faFinding{f}
 }
 
@@ -323,8 +325,8 @@ func faToolDefinitionBloat(cfg *faConfig, system string) []*faFinding {
 		f.severity = "high"
 	}
 	f.confidence = 0.6
-	f.description = "~" + mtItoa(n) + " MCP servers with ~" + mtItoa(totalTools) + " tools consuming ~" +
-		mtComma(toolTokens) + " tokens (" + faF(pct, 0) + "% of 200K context)"
+	f.description = "~" + maint.MtItoa(n) + " MCP servers with ~" + maint.MtItoa(totalTools) + " tools consuming ~" +
+		maint.MtComma(toolTokens) + " tokens (" + faF(pct, 0) + "% of 200K context)"
 	f.tokens = toolTokens * 20 * 30
 	f.usd = pyx.I(0)
 	f.recommendation = "Disable unused MCP servers. Use ToolSearch (deferred loading) for large tool sets."
@@ -333,7 +335,7 @@ func faToolDefinitionBloat(cfg *faConfig, system string) []*faFinding {
 	if len(servers) > 10 {
 		servers = servers[:10]
 	}
-	f.evidence = pyx.JsonObj{{K: "mcp_count", V: n}, {K: "servers", V: mtStrList(servers)}}
+	f.evidence = pyx.JsonObj{{K: "mcp_count", V: n}, {K: "servers", V: maint.MtStrList(servers)}}
 	return []*faFinding{f}
 }
 
@@ -348,7 +350,7 @@ func faMemoryConfigOverhead(cfg *faConfig, system string) []*faFinding {
 			f.severity = "medium"
 		}
 		f.confidence = 0.9
-		f.description = label + " is " + mtComma(cm) + " tokens (injected every API call)"
+		f.description = label + " is " + maint.MtComma(cm) + " tokens (injected every API call)"
 		f.tokens = cm * 20 * 30
 		f.usd = pyx.I(0)
 		f.recommendation = "Slim " + label + " to <2,000 tokens. Move reference material to files loaded on demand."
@@ -360,7 +362,7 @@ func faMemoryConfigOverhead(cfg *faConfig, system string) []*faFinding {
 		f := faNewFinding(system, "memory_config_overhead", 1)
 		f.severity = "medium"
 		f.confidence = 0.9
-		f.description = "MEMORY.md is " + mtComma(mem) + " tokens (injected every API call)"
+		f.description = "MEMORY.md is " + maint.MtComma(mem) + " tokens (injected every API call)"
 		f.tokens = mem * 20 * 30
 		f.usd = pyx.I(0)
 		f.recommendation = "Prune MEMORY.md. Keep it under 200 lines. Move details to individual memory files."

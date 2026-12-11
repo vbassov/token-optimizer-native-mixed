@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package fleet
 
 // fa_db_windows.go: fleet.db (fleet.py _FLEET_SCHEMA, _init_fleet_db,
 // _insert_run, _insert_waste, _update_daily_aggregates; shared.init_sqlite_db)

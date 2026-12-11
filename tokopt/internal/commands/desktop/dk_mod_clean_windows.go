@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package desktop
 
 // dk_mod_clean_windows.go: mod_compaction_booking.record (clean,
 // clean-first): _record_verified with _boundary, then _observe and

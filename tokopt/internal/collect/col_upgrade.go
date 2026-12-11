@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_upgrade.go: `tokopt upgrade-drain [--quiet]`, the detached child that
 // colSpawnUpgradeDrain starts (sessions._run_upgrade_drain).
@@ -16,9 +16,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
-// runColUpgradeDrain is the entry of `tokopt upgrade-drain`: exit 0 when the
+// RunColUpgradeDrain is the entry of `tokopt upgrade-drain`: exit 0 when the
 // drain ran (or another drain held the lock), else 1.
-func runColUpgradeDrain(args []string) int {
+func RunColUpgradeDrain(args []string) int {
 	quiet := false
 	for _, a := range args {
 		if a == "--quiet" {
@@ -28,7 +28,7 @@ func runColUpgradeDrain(args []string) int {
 	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
 		if snap, ok := platform.PtSnapshotDir(); ok {
-			colBfLogSpawnFailure(snap, "upgrade drain: no home or data dir")
+			ColBfLogSpawnFailure(snap, "upgrade drain: no home or data dir")
 		}
 		return 1
 	}

@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_large.go: the two opt-in Bash extras that act once no compressor did:
 // large_output_policy (TOKEN_OPTIMIZER_LARGE_OUTPUT=1: fold long repetitive
@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -224,7 +226,7 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		strings.Contains(stdout, "[large_output_policy:") || ptLargeBinaryLike(stdout) {
 		return nil, true
 	}
-	re, eg := ptLargeRegex(), ptEmitGateRegex()
+	re, eg := ptLargeRegex(), PtEmitGateRegex()
 	if re == nil || eg == nil {
 		return nil, false
 	}
@@ -232,16 +234,16 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		return nil, true
 	}
 	cleaned := ptLargeANSI().ReplaceAllString(stdout, "")
-	key := ptSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
+	key := analytics.PtSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
 	preview := ptLargePreview(re, command, cleaned, key)
 	if preview == "" {
 		return nil, true
 	}
-	expand, ok := ptExpandCommand(key)
+	expand, ok := PtExpandCommand(key)
 	if !ok {
 		return nil, false
 	}
-	withPointer := ptBuildArchivePointer(preview, pyx.RuneLen(stdout), expand)
+	withPointer := PtBuildArchivePointer(preview, pyx.RuneLen(stdout), expand)
 	before := pyx.PtEstimateTokens(cleaned)
 	saved := before - pyx.PtEstimateTokens(withPointer)
 	if before <= 0 || saved < 500 || float64(saved)/float64(before) < 0.30 {

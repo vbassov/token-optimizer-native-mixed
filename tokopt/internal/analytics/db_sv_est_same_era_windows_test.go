@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // Ported from upstream tests/test_handover_same_era.py (a2fb843c): handover
 // re-work is compared within a month, then pooled, and floored only at the end

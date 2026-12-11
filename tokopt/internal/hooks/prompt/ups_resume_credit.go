@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_resume_credit.go: continuity._log_resume_lean_savings, the savings a lean
 // resume books (event "resume_lean": the cold `--resume` reload the lean

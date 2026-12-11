@@ -1,4 +1,4 @@
-package main
+package hookmisc
 
 // fl_tsindex_windows.go: the flush step that keeps transcript-index.db
 // bounded (audit D9/E5). The index stores the records of every transcript

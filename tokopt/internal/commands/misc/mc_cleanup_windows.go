@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // mc_cleanup_windows.go: "plugin-cleanup", "keepwarm-scheduler" and the two
 // block removals, "inject-routing --uninstall" and "setup-coach-injection
@@ -17,6 +17,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -44,7 +47,7 @@ func mcFindBlock(path, section string) (fresh string, found bool) {
 		pyx.PtQFail("instruction file that does not read")
 	}
 	re := regexp.MustCompile(`(?s)\n?<!-- TOKEN_OPTIMIZER:` + section + ` -->.*?<!-- /TOKEN_OPTIMIZER:` + section + ` -->\n?`)
-	text := ssPyText(data)
+	text := analytics.SsPyText(data)
 	m := re.FindStringIndex(text)
 	if m == nil {
 		return "", false
@@ -55,8 +58,8 @@ func mcFindBlock(path, section string) (fresh string, found bool) {
 	return mcBlankRuns().ReplaceAllString(text[:m[0]]+text[m[1]:], "\n\n"), true
 }
 
-// mcRemoveBlock is injection.remove_managed_block(path, section): true when removed.
-func mcRemoveBlock(path, section string) bool {
+// McRemoveBlock is injection.remove_managed_block(path, section): true when removed.
+func McRemoveBlock(path, section string) bool {
 	fresh, found := mcFindBlock(path, section)
 	if !found {
 		return false
@@ -76,11 +79,11 @@ func mcInstructionFiles(c *settings.SsCtx) []string {
 		filepath.Join(c.Env.ClaudeDir, "CLAUDE.md")}
 }
 
-// mcRemoveBlocks removes the section from every candidate file. All of them
+// McRemoveBlocks removes the section from every candidate file. All of them
 // are read before the first write, so a hand-off leaves nothing half done.
 // failed: a write failed after another file was already rewritten (too late to
 // hand off), and the remaining files were left alone.
-func mcRemoveBlocks(c *settings.SsCtx, out *strings.Builder, section string) (failed bool) {
+func McRemoveBlocks(c *settings.SsCtx, out *strings.Builder, section string) (failed bool) {
 	paths := mcInstructionFiles(c)
 	for _, path := range paths {
 		mcFindBlock(path, section)
@@ -89,8 +92,8 @@ func mcRemoveBlocks(c *settings.SsCtx, out *strings.Builder, section string) (fa
 	for _, path := range paths {
 		var removed bool
 		if !wrote {
-			removed = mcRemoveBlock(path, section) // a skip still hands off: nothing written yet
-		} else if platform.CatchSkip(func() { removed = mcRemoveBlock(path, section) }) != nil {
+			removed = McRemoveBlock(path, section) // a skip still hands off: nothing written yet
+		} else if platform.CatchSkip(func() { removed = McRemoveBlock(path, section) }) != nil {
 			return true
 		}
 		if removed {
@@ -101,29 +104,29 @@ func mcRemoveBlocks(c *settings.SsCtx, out *strings.Builder, section string) (fa
 	return
 }
 
-func runInjectRouting(args []string) int {
+func RunInjectRouting(args []string) int {
 	if !settings.ContainsStr(args, "--uninstall") {
-		return avInject("inject-routing", args)
+		return AvInject("inject-routing", args)
 	}
 	return mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
-		mcRemoveBlocks(c, out, "MODEL_ROUTING") // Python swallows a failure and records the removal
-		injected, hasI := ssReadMarker(c.Snap, ssRoutingInjected)
-		_, hasR := ssReadMarker(c.Snap, ssRoutingRemoved)
+		McRemoveBlocks(c, out, "MODEL_ROUTING") // Python swallows a failure and records the removal
+		injected, hasI := analytics.SsReadMarker(c.Snap, sessionstart.SsRoutingInjected)
+		_, hasR := analytics.SsReadMarker(c.Snap, sessionstart.SsRoutingRemoved)
 		if hasI && !hasR {
-			ssRoutingAppendInterval(c.Snap, pyx.JsonObj{{K: "removed_at", V: ssRoutingToday()}}, &injected, nil)
+			sessionstart.SsRoutingAppendInterval(c.Snap, pyx.JsonObj{{K: "removed_at", V: sessionstart.SsRoutingToday()}}, &injected, nil)
 		}
-		ssWriteMarker(c.Snap, ssRoutingRemoved, ssRoutingToday())
+		sessionstart.SsWriteMarker(c.Snap, sessionstart.SsRoutingRemoved, sessionstart.SsRoutingToday())
 		out.WriteString("  Routing guidance uninstalled.\n")
 		return 0
 	})
 }
 
-func runSetupCoachInjection(args []string) int {
+func RunSetupCoachInjection(args []string) int {
 	if !settings.ContainsStr(args, "--uninstall") {
-		return avInject("setup-coach-injection", args)
+		return AvInject("setup-coach-injection", args)
 	}
 	return mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
-		if mcRemoveBlocks(c, out, "COACH") {
+		if McRemoveBlocks(c, out, "COACH") {
 			out.WriteString("  [Error] An instruction file could not be rewritten; run the command again.\n")
 			return 1
 		}
@@ -134,9 +137,9 @@ func runSetupCoachInjection(args []string) int {
 
 // ---- plugin-cleanup -----------------------------------------------------------
 
-// mcInstallPaths is the installPath strings of installed_plugins.json for the
+// McInstallPaths is the installPath strings of installed_plugins.json for the
 // plugins enabled accepts; nil when the file is missing or not JSON.
-func mcInstallPaths(registry string, enabled func(key string) bool) []string {
+func McInstallPaths(registry string, enabled func(key string) bool) []string {
 	f := platform.PtQReadJSON(registry, false)
 	if f.State == platform.JsonFileBadUTF8 {
 		pyx.PtQFail("installed_plugins.json that does not decode")
@@ -174,8 +177,8 @@ func mcInstallPaths(registry string, enabled func(key string) bool) []string {
 	return out
 }
 
-// mcSubdirs is the directories of dir, in WindowsPath order.
-func mcSubdirs(dir string) []string {
+// McSubdirs is the directories of dir, in WindowsPath order.
+func McSubdirs(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		pyx.PtQFail("directory that does not list")
@@ -215,7 +218,7 @@ func mcAmongDirs(path string, dirs []os.FileInfo) bool {
 	return false
 }
 
-func runPluginCleanup(args []string) int {
+func RunPluginCleanup(args []string) int {
 	dry := settings.ContainsStr(args, "--dry-run")
 	return mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
 		mcPluginCleanup(c, func(s string) { out.WriteString(s + "\n") }, dry)
@@ -228,12 +231,12 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 	cache := filepath.Join(c.Env.ClaudeDir, "plugins", "cache")
 	all := func(string) bool { return true }
 
-	active := mcDirsAt(mcInstallPaths(registry, all))
+	active := mcDirsAt(McInstallPaths(registry, all))
 	stale, withSkills := 0, 0
 	if quality.PtQExists(cache) {
-		for _, marketplace := range mcSubdirs(cache) {
-			for _, plugin := range mcSubdirs(marketplace) {
-				for _, version := range mcSubdirs(plugin) {
+		for _, marketplace := range McSubdirs(cache) {
+			for _, plugin := range McSubdirs(marketplace) {
+				for _, version := range McSubdirs(plugin) {
 					if !mcAmongDirs(version, active) {
 						stale++
 						if platform.IsDirFollow(filepath.Join(version, "skills")) {
@@ -275,14 +278,14 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 		}
 	}
 	names := map[string]bool{}
-	for _, p := range mcInstallPaths(registry, func(key string) bool {
+	for _, p := range McInstallPaths(registry, func(key string) bool {
 		return !haveEnabled || pyx.PtQTruthy(pyx.PtQGet(enabled, key, false))
 	}) {
 		skills := filepath.Join(p, "skills")
 		if !quality.PtQExists(p) || !platform.IsDirFollow(skills) {
 			continue
 		}
-		for _, item := range mcSubdirs(skills) {
+		for _, item := range McSubdirs(skills) {
 			if quality.PtQExists(filepath.Join(item, "SKILL.md")) {
 				names[filepath.Base(item)] = true
 			}
@@ -292,7 +295,7 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 	skillsDir := filepath.Join(c.Env.ClaudeDir, "skills")
 	var overlaps []string
 	if quality.PtQExists(skillsDir) && len(names) > 0 {
-		for _, item := range mcSubdirs(skillsDir) {
+		for _, item := range McSubdirs(skillsDir) {
 			name := filepath.Base(item)
 			if !quality.PtQExists(filepath.Join(item, "SKILL.md")) || !names[name] {
 				continue
@@ -341,14 +344,14 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 				continue
 			}
 			if err == nil {
-				err = mcArchiveSkill(item, dest)
+				err = McArchiveSkill(item, dest)
 			}
 			if err != nil {
 				line("    [error] " + name + ": " + err.Error())
 				continue
 			}
 			line("    archived: " + name + " -> " + archiveName + "/")
-			dmRecordSkillArchive(c, name, dest)
+			DmRecordSkillArchive(c, name, dest)
 			applied++
 		}
 	}
@@ -361,8 +364,8 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 	line("")
 }
 
-// mcArchiveSkill moves a skill directory; a link is recorded and only the link removed.
-func mcArchiveSkill(item, dest string) error {
+// McArchiveSkill moves a skill directory; a link is recorded and only the link removed.
+func McArchiveSkill(item, dest string) error {
 	st, err := os.Lstat(item)
 	if err != nil {
 		return err
@@ -377,7 +380,7 @@ func mcArchiveSkill(item, dest string) error {
 	if err := os.MkdirAll(dest, 0o777); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dest, dmSymlinkMarker), []byte(target), 0o666); err != nil {
+	if err := os.WriteFile(filepath.Join(dest, analytics.DmSymlinkMarker), []byte(target), 0o666); err != nil {
 		return err
 	}
 	return os.Remove(item)
@@ -386,11 +389,11 @@ func mcArchiveSkill(item, dest string) error {
 // ---- keepwarm-scheduler -------------------------------------------------------
 
 const (
-	mcKwLabel  = "com.token-optimizer.keepwarm"
-	mcKwMarker = ".keepwarm-scheduler-marker"
+	McKwLabel  = "com.token-optimizer.keepwarm"
+	McKwMarker = ".keepwarm-scheduler-marker"
 )
 
-func runKeepwarmScheduler(args []string) (code int) {
+func RunKeepwarmScheduler(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			code = keepwarm.AvNoPort(keepwarm.McPanicWhy(r)) // status only reads; uninstall hands off before removing
@@ -414,8 +417,8 @@ func runKeepwarmScheduler(args []string) (code int) {
 		return keepwarm.AvNoPort("a home directory that does not resolve")
 	}
 	kw := &keepwarm.DkModCtx{E: e, Snap: e.SnapDir}
-	plist := filepath.Join(home, "Library", "LaunchAgents", mcKwLabel+".plist")
-	marker := filepath.Join(e.SnapDir, mcKwMarker)
+	plist := filepath.Join(home, "Library", "LaunchAgents", McKwLabel+".plist")
+	marker := filepath.Join(e.SnapDir, McKwMarker)
 	gate := func() string { // scheduler_gate: "" = allowed
 		reason := kw.KwHeadlessDisabled()
 		if reason == "" && kw.KwTripwireMode() == "off" {
@@ -440,8 +443,8 @@ func runKeepwarmScheduler(args []string) (code int) {
 		if !ok {
 			return keepwarm.AvNoPort("no plugin root or snapshot directory found")
 		}
-		if ssDmnSandboxed(c) {
-			say("[Token Optimizer] " + dmSchedulerRefusal)
+		if sessionstart.SsDmnSandboxed(c) {
+			say("[Token Optimizer] " + DmSchedulerRefusal)
 			return 1
 		}
 		var removed []string
@@ -462,9 +465,9 @@ func runKeepwarmScheduler(args []string) (code int) {
 	hasMarker := mcKwReadDict(marker) != nil
 	hasPlist := quality.PtQExists(plist)
 	reason := gate()
-	status := pyx.JsonObj{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: mcKwLabel},
+	status := pyx.JsonObj{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: McKwLabel},
 		{K: "plist_exists", V: hasPlist}, {K: "marker_exists", V: hasMarker},
-		{K: "last_tick_ok", V: mcKwLastTickOK(e.SnapDir)}, {K: "last_tick_age", V: mcKwLastTickAge(e.SnapDir)},
+		{K: "last_tick_ok", V: McKwLastTickOK(e.SnapDir)}, {K: "last_tick_age", V: McKwLastTickAge(e.SnapDir)},
 		{K: "consent", V: kw.KwConsent()}, {K: "billing_mode", V: kw.KwBillingMode()}, {K: "gate_allowed", V: reason == ""}}
 	if reason != "" {
 		status = append(status, pyx.JsonKV{K: "reason", V: reason})
@@ -501,8 +504,8 @@ func mcKwReadDict(path string) pyx.JsonObj {
 	return o
 }
 
-// mcKwLastTickOK is _keepwarm_scheduler_last_tick_ok(): bool or nil.
-func mcKwLastTickOK(snap string) any {
+// McKwLastTickOK is _keepwarm_scheduler_last_tick_ok(): bool or nil.
+func McKwLastTickOK(snap string) any {
 	if stamp := mcKwStamp(snap); stamp != nil {
 		// int(stamp.get("errors", 0) or 0) == 0; TypeError / ValueError: True
 		v := pyx.PtQGet(stamp, "errors", int64(0))
@@ -550,7 +553,7 @@ func mcKwLastTickOK(snap string) any {
 	if err != nil || len(data) == 0 {
 		return nil
 	}
-	lines := strings.SplitAfter(ssPyText(data), "\n")
+	lines := strings.SplitAfter(analytics.SsPyText(data), "\n")
 	if lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
@@ -558,8 +561,8 @@ func mcKwLastTickOK(snap string) any {
 	return !strings.Contains(tail, "Traceback (most recent call last)")
 }
 
-// mcKwLastTickAge is _keepwarm_scheduler_last_tick_age(): float or nil.
-func mcKwLastTickAge(snap string) any {
+// McKwLastTickAge is _keepwarm_scheduler_last_tick_age(): float or nil.
+func McKwLastTickAge(snap string) any {
 	stamp := mcKwStamp(snap)
 	if len(stamp) == 0 {
 		return nil

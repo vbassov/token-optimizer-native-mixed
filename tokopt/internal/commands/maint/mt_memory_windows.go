@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package maint
 
 // mt_memory_windows.go: `tokopt memory-review [--json] [--apply]
 // [--stale-days N] [--project-dir PATH]` (cli.py "memory-review"; audit.py
@@ -20,6 +20,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -60,7 +63,7 @@ func mtMRParse(path string) (entries []*mtMREntry, links []mtMRLink, total int64
 	if err != nil {
 		ledger.McFail("cannot read " + path + ": " + mtErrText(err)) // open() is not guarded in Python
 	}
-	text := ssDmnUniversalNewlines(keepwarm.MtDecodeReplace(raw))
+	text := analytics.SsDmnUniversalNewlines(keepwarm.MtDecodeReplace(raw))
 	if text == "" {
 		return nil, nil, 0
 	}
@@ -132,7 +135,7 @@ func mtMRRules(lines []string) []string {
 		if !mtSearch(re, l) {
 			continue
 		}
-		n := mtLower(pyx.StripSpace(l))
+		n := MtLower(pyx.StripSpace(l))
 		for _, p := range []string{"- ", "* ", "> "} {
 			if strings.HasPrefix(n, p) {
 				n = n[len(p):]
@@ -164,13 +167,13 @@ func mtMRFindings(e *platform.Env, entries []*mtMREntry, links []mtMRLink, total
 	// _mr_detect_orphans
 	linked := map[string]bool{}
 	for _, l := range links {
-		linked[dbMRPathName(l.target)] = true
+		linked[analytics.DbMRPathName(l.target)] = true
 	}
 	for _, l := range links {
-		if !filesSet[dbMRPathName(l.target)] {
+		if !filesSet[analytics.DbMRPathName(l.target)] {
 			all = append(all, mtFinding(
 				pyx.JsonKV{K: "category", V: "broken_link"}, pyx.JsonKV{K: "severity", V: "medium"},
-				pyx.JsonKV{K: "detail", V: "Link to '" + l.target + "' at line " + mtItoa(l.line+1) + " points to non-existent file"},
+				pyx.JsonKV{K: "detail", V: "Link to '" + l.target + "' at line " + MtItoa(l.line+1) + " points to non-existent file"},
 				pyx.JsonKV{K: "line", V: l.line}, pyx.JsonKV{K: "fix", V: "Remove or fix the broken link to " + l.target}, pyx.JsonKV{K: "savings", V: int64(0)}))
 		}
 	}
@@ -203,7 +206,7 @@ func mtMRFindings(e *platform.Env, entries []*mtMREntry, links []mtMRLink, total
 			}
 		}
 		if n > 3 {
-			detail := "Entry '" + pyx.RuneHead(en.heading, 60) + "' has " + mtItoa(n) + " lines of inline content"
+			detail := "Entry '" + pyx.RuneHead(en.heading, 60) + "' has " + MtItoa(n) + " lines of inline content"
 			if !found && en.links == 0 {
 				detail += " (no topic file link)"
 			}
@@ -238,7 +241,7 @@ func mtMRFindings(e *platform.Env, entries []*mtMREntry, links []mtMRLink, total
 		if ok && age > staleDays && !keyword {
 			all = append(all, mtFinding(
 				pyx.JsonKV{K: "category", V: "stale_date"}, pyx.JsonKV{K: "severity", V: "low"},
-				pyx.JsonKV{K: "detail", V: "Entry '" + pyx.RuneHead(en.heading, 60) + "' is " + mtItoa(age) + " days old (threshold: " + mtItoa(staleDays) + ")"},
+				pyx.JsonKV{K: "detail", V: "Entry '" + pyx.RuneHead(en.heading, 60) + "' is " + MtItoa(age) + " days old (threshold: " + MtItoa(staleDays) + ")"},
 				pyx.JsonKV{K: "line", V: en.lineStart}, pyx.JsonKV{K: "entry_idx", V: int64(idx)},
 				pyx.JsonKV{K: "fix", V: "Review if still relevant. Remove or update if stale."},
 				pyx.JsonKV{K: "savings", V: int64(0)}))
@@ -267,7 +270,7 @@ func mtMRFindings(e *platform.Env, entries []*mtMREntry, links []mtMRLink, total
 		if len(h) > 1 {
 			all = append(all, mtFinding(
 				pyx.JsonKV{K: "category", V: "duplicate_internal"}, pyx.JsonKV{K: "severity", V: "low"},
-				pyx.JsonKV{K: "detail", V: "Similar rule appears in " + mtItoa(int64(len(h))) + " entries: " + strings.Join(h[:min(3, len(h))], ", ")},
+				pyx.JsonKV{K: "detail", V: "Similar rule appears in " + MtItoa(int64(len(h))) + " entries: " + strings.Join(h[:min(3, len(h))], ", ")},
 				pyx.JsonKV{K: "fix", V: "Consolidate duplicate rules into a single entry"},
 				pyx.JsonKV{K: "savings", V: int64(len(h)-1) * 15}))
 		}
@@ -288,7 +291,7 @@ func mtMRFindings(e *platform.Env, entries []*mtMREntry, links []mtMRLink, total
 		if overlap > 0 {
 			all = append(all, mtFinding(
 				pyx.JsonKV{K: "category", V: "duplicate_cross"}, pyx.JsonKV{K: "severity", V: "low"},
-				pyx.JsonKV{K: "detail", V: mtItoa(overlap) + " rule(s) in MEMORY.md also appear in CLAUDE.md (may be intentional)"},
+				pyx.JsonKV{K: "detail", V: MtItoa(overlap) + " rule(s) in MEMORY.md also appear in CLAUDE.md (may be intentional)"},
 				pyx.JsonKV{K: "fix", V: "CLAUDE.md is always loaded. Rules duplicated there waste MEMORY.md budget."},
 				pyx.JsonKV{K: "savings", V: overlap * 15}))
 		}
@@ -316,7 +319,7 @@ func mtMRFindings(e *platform.Env, entries []*mtMREntry, links []mtMRLink, total
 		if boxes >= 2 {
 			all = append(all, mtFinding(
 				pyx.JsonKV{K: "category", V: "task_leakage"}, pyx.JsonKV{K: "severity", V: "low"},
-				pyx.JsonKV{K: "detail", V: "Entry '" + pyx.RuneHead(en.heading, 60) + "' contains " + mtItoa(boxes) + " task checkboxes"},
+				pyx.JsonKV{K: "detail", V: "Entry '" + pyx.RuneHead(en.heading, 60) + "' contains " + MtItoa(boxes) + " task checkboxes"},
 				pyx.JsonKV{K: "line", V: en.lineStart}, pyx.JsonKV{K: "entry_idx", V: int64(idx)},
 				pyx.JsonKV{K: "fix", V: "Move task list to project PLANS.md or task tracker"},
 				pyx.JsonKV{K: "savings", V: boxes * 15}))
@@ -342,20 +345,20 @@ func mtMRFindings(e *platform.Env, entries []*mtMREntry, links []mtMRLink, total
 			for _, en := range hidden[:min(5, len(hidden))] {
 				heads = append(heads, pyx.RuneHead(en.heading, 50))
 			}
-			detail := mtItoa(int64(len(hidden))) + " entries below line 200 (invisible to Claude): " + strings.Join(heads, ", ")
+			detail := MtItoa(int64(len(hidden))) + " entries below line 200 (invisible to Claude): " + strings.Join(heads, ", ")
 			if more := len(hidden) - 5; more > 0 {
-				detail += " (+" + mtItoa(int64(more)) + " more)"
+				detail += " (+" + MtItoa(int64(more)) + " more)"
 			}
 			all = append(all, mtFinding(
 				pyx.JsonKV{K: "category", V: "truncation"}, pyx.JsonKV{K: "severity", V: "medium"}, pyx.JsonKV{K: "detail", V: detail},
 				pyx.JsonKV{K: "fix", V: "Promote important entries above line 200 or remove low-value ones to make room. " +
-					"Currently " + mtItoa(total) + " lines, " + mtItoa(total-mtMRLineLimit) + " over the limit."},
+					"Currently " + MtItoa(total) + " lines, " + MtItoa(total-mtMRLineLimit) + " over the limit."},
 				pyx.JsonKV{K: "savings", V: (total - mtMRLineLimit) * 15}))
 		}
 		if hiddenLinks > 0 {
 			all = append(all, mtFinding(
 				pyx.JsonKV{K: "category", V: "truncation_links"}, pyx.JsonKV{K: "severity", V: "medium"},
-				pyx.JsonKV{K: "detail", V: mtItoa(hiddenLinks) + " topic file links below line 200 — their topic files are effectively orphaned"},
+				pyx.JsonKV{K: "detail", V: MtItoa(hiddenLinks) + " topic file links below line 200 — their topic files are effectively orphaned"},
 				pyx.JsonKV{K: "fix", V: "Move these links above line 200 so Claude can discover the topic files"},
 				pyx.JsonKV{K: "savings", V: int64(0)}))
 		}
@@ -378,10 +381,10 @@ func mtMRFindings(e *platform.Env, entries []*mtMREntry, links []mtMRLink, total
 	if len(untyped) >= 3 {
 		sorted := append([]string(nil), untyped...)
 		sort.Strings(sorted)
-		detail := mtItoa(int64(len(untyped))) + " topic files lack standard prefix (feedback_/project_/session_/reference_/user_): " +
+		detail := MtItoa(int64(len(untyped))) + " topic files lack standard prefix (feedback_/project_/session_/reference_/user_): " +
 			strings.Join(sorted[:min(5, len(sorted))], ", ")
 		if len(untyped) > 5 {
-			detail += " (+" + mtItoa(int64(len(untyped)-5)) + " more)"
+			detail += " (+" + MtItoa(int64(len(untyped)-5)) + " more)"
 		}
 		all = append(all, mtFinding(
 			pyx.JsonKV{K: "category", V: "taxonomy"}, pyx.JsonKV{K: "severity", V: "low"}, pyx.JsonKV{K: "detail", V: detail},
@@ -450,7 +453,7 @@ func mtWithCtx(fn func(c *settings.SsCtx, out *strings.Builder) int) (code int) 
 	return fn(c, &out)
 }
 
-func runMemoryReview(args []string) int {
+func RunMemoryReview(args []string) int {
 	asJSON := settings.ContainsStr(args, "--json")
 	apply := settings.ContainsStr(args, "--apply")
 	return mtWithCtx(func(c *settings.SsCtx, out *strings.Builder) int {
@@ -529,7 +532,7 @@ func runMemoryReview(args []string) int {
 			return 0
 		}
 		entries, links, total := mtMRParse(memPath)
-		files := dbMRScanTopicFiles(memDir)
+		files := analytics.DbMRScanTopicFiles(memDir)
 
 		// measure_components() for the CLAUDE.md cross-check (an exception it
 		// lets escape crashes memory_review: hand off).
@@ -562,14 +565,14 @@ func runMemoryReview(args []string) int {
 		sev := pyx.JsonObj{{K: "high", V: int64(0)}, {K: "medium", V: int64(0)}, {K: "low", V: int64(0)}}
 		cats := pyx.JsonObj{}
 		for _, f := range findings {
-			byCat = mtInc(byCat, mtFStr(f, "category"), mtFInt(f, "savings"))
+			byCat = MtInc(byCat, mtFStr(f, "category"), mtFInt(f, "savings"))
 			totalSavings += mtFInt(f, "savings")
 		}
 		for _, f := range findings {
-			sev = mtInc(sev, mtFStr(f, "severity"), 1)
+			sev = MtInc(sev, mtFStr(f, "severity"), 1)
 		}
 		for _, f := range findings {
-			cats = mtInc(cats, mtFStr(f, "category"), 1)
+			cats = MtInc(cats, mtFStr(f, "category"), 1)
 		}
 		ruleRe := mtRe(`\b(NEVER|ALWAYS|MUST|CRITICAL|NON-NEGOTIABLE)\b`, 0)
 		inventory := []any{}
@@ -597,7 +600,7 @@ func runMemoryReview(args []string) int {
 		targets := map[string]bool{}
 		for _, l := range links {
 			targets[l.target] = true
-			if n := dbMRPathName(l.target); filesSet[n] {
+			if n := analytics.DbMRPathName(l.target); filesSet[n] {
 				linkedNames[n] = true
 			}
 		}
@@ -630,18 +633,18 @@ func runMemoryReview(args []string) int {
 		line("\n  Target: " + memPath)
 		status := " (OK)"
 		if total > mtMRLineLimit {
-			status = " (" + mtItoa(total-mtMRLineLimit) + " over)"
+			status = " (" + MtItoa(total-mtMRLineLimit) + " over)"
 		}
-		line("  Lines: " + mtItoa(total) + " / 200 limit" + status)
-		line("  Entries: " + mtItoa(int64(len(entries))) + " | Topic files: " + mtItoa(int64(len(files))) +
-			" | Linked: " + mtItoa(int64(len(targets))))
+		line("  Lines: " + MtItoa(total) + " / 200 limit" + status)
+		line("  Entries: " + MtItoa(int64(len(entries))) + " | Topic files: " + MtItoa(int64(len(files))) +
+			" | Linked: " + MtItoa(int64(len(targets))))
 		if len(findings) == 0 {
 			line("\n  No structural issues found.")
 			return 0
 		}
 		sevCount := func(k string) int64 { n, _ := pyx.PtQGet(sev, k, int64(0)).(int64); return n }
-		line("\n  Found " + mtItoa(int64(len(findings))) + " issue(s): " + mtItoa(sevCount("medium")) + " warnings, " +
-			mtItoa(sevCount("low")) + " notices, " + mtItoa(sevCount("info")) + " info")
+		line("\n  Found " + MtItoa(int64(len(findings))) + " issue(s): " + MtItoa(sevCount("medium")) + " warnings, " +
+			MtItoa(sevCount("low")) + " notices, " + MtItoa(sevCount("info")) + " info")
 		labels := map[string]string{"high": "CRITICAL", "medium": "WARNING", "low": "NOTICE"}
 		colors := map[string]string{"high": "\033[31m", "medium": "\033[33m", "low": "\033[36m"}
 		for _, s := range []string{"high", "medium", "low"} {
@@ -663,12 +666,12 @@ func runMemoryReview(args []string) int {
 			}
 		}
 		if totalSavings > 0 {
-			line("\n  Estimated savings: ~" + mtComma(totalSavings) + " tokens")
+			line("\n  Estimated savings: ~" + MtComma(totalSavings) + " tokens")
 			sorted := append(pyx.JsonObj(nil), byCat...)
 			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].V.(int64) > sorted[j].V.(int64) })
 			for _, kv := range sorted {
 				if n := kv.V.(int64); n > 0 {
-					line("    " + mtTitle(strings.ReplaceAll(kv.K, "_", " ")) + ": ~" + mtComma(n) + " tokens")
+					line("    " + mtTitle(strings.ReplaceAll(kv.K, "_", " ")) + ": ~" + MtComma(n) + " tokens")
 				}
 			}
 		}
@@ -693,14 +696,14 @@ func runMemoryReview(args []string) int {
 			}
 			limitNote = " — " + word + " 200-line limit"
 		}
-		line("    Lines: ~" + mtItoa(projected) + " (currently " + mtItoa(total) + ")" + limitNote)
-		line("    Tokens saved: ~" + mtComma(totalSavings))
-		line("    Topic files reachable: " + mtItoa(linkedCount+orphanCount) + " of " + mtItoa(int64(len(files))) +
-			" (currently " + mtItoa(linkedCount) + ")")
+		line("    Lines: ~" + MtItoa(projected) + " (currently " + MtItoa(total) + ")" + limitNote)
+		line("    Tokens saved: ~" + MtComma(totalSavings))
+		line("    Topic files reachable: " + MtItoa(linkedCount+orphanCount) + " of " + MtItoa(int64(len(files))) +
+			" (currently " + MtItoa(linkedCount) + ")")
 		if total > mtMRLineLimit && projected <= mtMRLineLimit {
 			line("    Truncation: eliminated (0 lines lost)")
 		} else if total > mtMRLineLimit {
-			line("    Truncation: ~" + mtItoa(projected-mtMRLineLimit) + " lines still over (down from " + mtItoa(total-mtMRLineLimit) + ")")
+			line("    Truncation: ~" + MtItoa(projected-mtMRLineLimit) + " lines still over (down from " + MtItoa(total-mtMRLineLimit) + ")")
 		}
 		line("")
 		if apply {
@@ -726,13 +729,13 @@ func mtMRApply(findings []pyx.JsonObj, line func(string)) {
 		line("  No actionable fixes found.")
 		return
 	}
-	line("\n  " + mtItoa(int64(len(actionable))) + " actionable fix(es):")
+	line("\n  " + MtItoa(int64(len(actionable))) + " actionable fix(es):")
 	line("  (Copy these into a Claude session to apply, or edit MEMORY.md manually)\n")
 	for i, f := range actionable {
-		line("  " + mtItoa(int64(i+1)) + ". [" + mtFStr(f, "category") + "] " + mtFStr(f, "detail"))
+		line("  " + MtItoa(int64(i+1)) + ". [" + mtFStr(f, "category") + "] " + mtFStr(f, "detail"))
 		line("     Fix: " + mtFStr(f, "fix"))
 		if n := mtFInt(f, "savings"); n > 0 {
-			line("     Saves: ~" + mtItoa(n) + " tokens")
+			line("     Saves: ~" + MtItoa(n) + " tokens")
 		}
 		line("")
 	}
@@ -752,7 +755,7 @@ var mtMRRealpathAllowed = map[syscall.Errno]bool{1: true, 2: true, 3: true, 5: t
 // reparse point _readlink_deep may follow, a local result, or a symlink loop
 // that resolve()'s closing stat() turns into RuntimeError.
 func mtMRResolvesRemote(p string) bool {
-	d, r, parts := mtPure(p)
+	d, r, parts := cmdmisc.MtPure(p)
 	if d == "" || r == "" {
 		return false
 	}
@@ -768,7 +771,7 @@ func mtMRResolvesRemote(p string) bool {
 	}
 	remote, probe := false, ""
 	for k := len(clean); ; k-- {
-		path := mtJoinPure(d, r, clean[:k])
+		path := cmdmisc.MtJoinPure(d, r, clean[:k])
 		final, err := keepwarm.MtMRFinalPath(path)
 		if err == nil {
 			remote, probe = strings.HasPrefix(final, `\\?\UNC\`), final
@@ -782,7 +785,7 @@ func mtMRResolvesRemote(p string) bool {
 			return false
 		}
 		if k == 0 { // the root: realpath returns it joined with the tail
-			remote, probe = strings.HasPrefix(d, `\\`), mtJoinPure(d, r, clean)
+			remote, probe = strings.HasPrefix(d, `\\`), cmdmisc.MtJoinPure(d, r, clean)
 			break
 		}
 	}

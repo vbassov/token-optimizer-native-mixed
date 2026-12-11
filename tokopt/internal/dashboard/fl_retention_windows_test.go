@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 // Delete safety of the flush worker's retention steps. Everything lives under
 // t.TempDir(); no process is started and the real home is never resolved.
@@ -10,6 +10,9 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -50,7 +53,7 @@ func TestFlOrphanReclaimKeepsTheTargetOfARegisteredJunction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	flReclaimOrphans()
+	hookmisc.FlReclaimOrphans()
 
 	if _, err := os.Stat(filepath.Join(target, "keep.txt")); err != nil {
 		t.Errorf("data behind the registered junction was removed: %v", err)
@@ -79,7 +82,7 @@ func TestRetentionBeyondInt64SecondsDeletesNothing(t *testing.T) {
 	// Seconds past int64, then a value past int64 itself.
 	for _, hours := range []string{"9999999999999999", "99999999999999999999"} {
 		t.Setenv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", hours)
-		ptCleanupOldArchives([]string{root}, "")
+		posttool.PtCleanupOldArchives([]string{root}, "")
 		if _, err := os.Stat(archived); err != nil {
 			t.Fatalf("retention %s hours removed the archive: %v", hours, err)
 		}

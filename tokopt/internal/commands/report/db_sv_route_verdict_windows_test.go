@@ -1,10 +1,13 @@
 //go:build windows
 
-package main
+package report
 
 import (
 	"math"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -12,17 +15,17 @@ import (
 // A before/after direction is claimed only when messages and API calls are both covered
 // and agree: same sign, within 10% of the larger (upstream 340c1932).
 func TestBeforeAfterAgreementRule(t *testing.T) {
-	pool := func(lead float64, cross *float64) *dbSvRoutePool {
-		p := &dbSvRoutePool{unit: "message", transformation: lead}
+	pool := func(lead float64, cross *float64) *analytics.DbSvRoutePool {
+		p := &analytics.DbSvRoutePool{Unit: "message", Transformation: lead}
 		if cross != nil {
-			p.cross = &dbSvRouteCross{"api_call", *cross}
+			p.Cross = &analytics.DbSvRouteCross{Unit: "api_call", T: *cross}
 		}
 		return p
 	}
 	f := func(v float64) *float64 { return &v }
 	for _, c := range []struct {
 		name string
-		p    *dbSvRoutePool
+		p    *analytics.DbSvRoutePool
 		want string
 	}{
 		{"no pool", nil, "insufficient_coverage"},
@@ -34,7 +37,7 @@ func TestBeforeAfterAgreementRule(t *testing.T) {
 		{"agreeing regression", pool(-100, f(-95)), ""},
 		{"not finite", pool(math.NaN(), f(1)), "methods_disagree"},
 	} {
-		if got := dbSvRouteVerdictState(c.p); got != c.want {
+		if got := analytics.DbSvRouteVerdictState(c.p); got != c.want {
 			t.Errorf("%s: state %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -63,7 +66,7 @@ func TestMessagesComplete(t *testing.T) {
 		{arm(9, 10, 0), false},
 		{arm(0, 0, 0), false},
 	} {
-		if got := colMessagesComplete(c.arm); got != c.want {
+		if got := collect.ColMessagesComplete(c.arm); got != c.want {
 			t.Errorf("%v: %v, want %v", c.arm, got, c.want)
 		}
 	}

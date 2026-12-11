@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package sessionstart
 
 // ss_misc2_subagent_windows.go: the settings-writing paths of the
 // subagent_cache ensure-health block (skills/token-optimizer/scripts/_measure/
@@ -21,6 +21,8 @@ package main
 import (
 	"path/filepath"
 	"strconv"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -63,7 +65,7 @@ func ssMisc2Notice(c *settings.SsCtx, line string) {
 // tripwire. The bookkeeping of a "1h" key already in place is the advise-only
 // path's; force-on skips it.
 func ssMisc2ForceOn(c *settings.SsCtx) {
-	now := ssMiscNowS()
+	now := analytics.SsMiscNowS()
 	if ssMisc2ForceOnEnable(c, now) {
 		return
 	}

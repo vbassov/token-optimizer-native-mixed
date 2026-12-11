@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_claims_hash.go: sessions._stable_hash63 (sessions.py:1508):
 // int.from_bytes(hashlib.blake2b(text, digest_size=8).digest(), "big") >> 1.
@@ -32,11 +32,11 @@ var colB2Sigma = [12][16]byte{
 
 // colBlake2b is BLAKE2b with no key and an outLen-byte digest (1..64).
 func colBlake2b(data []byte, outLen int) []byte {
-	return colBlake2bKeyed(data, nil, outLen)
+	return ColBlake2bKeyed(data, nil, outLen)
 }
 
-// colBlake2bKeyed is colBlake2b with a key of at most 64 bytes (nil: unkeyed).
-func colBlake2bKeyed(data, key []byte, outLen int) []byte {
+// ColBlake2bKeyed is colBlake2b with a key of at most 64 bytes (nil: unkeyed).
+func ColBlake2bKeyed(data, key []byte, outLen int) []byte {
 	h := colB2IV
 	h[0] ^= 0x01010000 ^ uint64(len(key))<<8 ^ uint64(outLen) // parameter block: fanout 1, depth 1
 	if len(key) > 0 {                                         // the key is a first block of its own
@@ -98,7 +98,7 @@ func colBlake2bKeyed(data, key []byte, outLen int) []byte {
 	return out[:outLen]
 }
 
-// colStableHash63 is _stable_hash63(text) for a str.
-func colStableHash63(s string) int64 {
+// ColStableHash63 is _stable_hash63(text) for a str.
+func ColStableHash63(s string) int64 {
 	return int64(binary.BigEndian.Uint64(colBlake2b([]byte(s), 8)) >> 1)
 }

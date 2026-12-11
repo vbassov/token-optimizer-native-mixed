@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package report
 
 // rp_usage_windows.go: the usage text cli.main prints in its final else
 // (_measure/cli.py), which `snapshot` without a label reaches. Exit 0.

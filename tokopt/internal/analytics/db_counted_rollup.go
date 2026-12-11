@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_counted_rollup.go: the arithmetic of the counted-ledger cards (unit
 // "savings-counted").
@@ -496,10 +496,10 @@ func dbCountedTokenTypes(rows []ledger.ColCtdRow) pyx.JsonObj {
 
 // ---- helpers for the units that consume the counted period ------------------------------------
 
-// dbCountedApplyOneshotPricing mirrors savings._apply_counted_oneshot_pricing(summary,
+// DbCountedApplyOneshotPricing mirrors savings._apply_counted_oneshot_pricing(summary,
 // counted) on a savings payload (returned with oneshot_pricing replaced). For the unit that
 // owns savings.oneshot_pricing; this unit's keys do not use it.
-func dbCountedApplyOneshotPricing(summary, counted pyx.JsonObj) pyx.JsonObj {
+func DbCountedApplyOneshotPricing(summary, counted pyx.JsonObj) pyx.JsonObj {
 	cur, _ := pyx.JsonObjGet(summary, "oneshot_pricing")
 	if !pyx.PtQTruthy(cur) {
 		return summary

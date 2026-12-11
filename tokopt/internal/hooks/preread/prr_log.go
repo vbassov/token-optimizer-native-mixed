@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_log.go: the two telemetry files the Read hook appends to, byte for byte
 // as Python writes them:

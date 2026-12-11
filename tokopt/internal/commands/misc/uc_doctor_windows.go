@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // uc_doctor_windows.go: `tokopt doctor [--json]`, audit.doctor. Every check is a
 // port another command already uses; this file orders them and prints them. The
@@ -16,6 +16,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -28,7 +31,7 @@ import (
 type ucCheck struct{ status, name, detail string }
 
 type ucDoctor struct {
-	x            *avCtx
+	x            *analytics.AvCtx
 	checks       []ucCheck
 	score, total int
 }
@@ -44,11 +47,11 @@ func (d *ucDoctor) add(ok bool, name, detail string) {
 	d.checks = append(d.checks, ucCheck{status, name, detail})
 }
 
-func runDoctor(args []string) int { return avRun(args, ucDoctorRun) }
+func RunDoctor(args []string) int { return AvRun(args, ucDoctorRun) }
 
-func ucDoctorRun(x *avCtx, args []string) int {
+func ucDoctorRun(x *analytics.AvCtx, args []string) int {
 	d := &ucDoctor{x: x}
-	c := x.c
+	c := x.C
 	settings := quality.ReadSettingsJSON(c.Env)
 
 	isPlugin := ucPluginCached(c.Env.ClaudeDir)
@@ -63,7 +66,7 @@ func ucDoctorRun(x *avCtx, args []string) int {
 	}
 	d.add(true, "tokopt", "native binary")
 	window, source := quality.DetectContextWindow(c.Env)
-	d.add(true, "Context window", avFmtWindow(window)+" detected ("+source+")")
+	d.add(true, "Context window", AvFmtWindow(window)+" detected ("+source+")")
 
 	switch {
 	case ucSessionEndInSettings(c, settings):
@@ -80,14 +83,14 @@ func ucDoctorRun(x *avCtx, args []string) int {
 	d.qualityBar(settings)
 	d.trends()
 
-	switch arc := dbSmallArchiveCheck(x.db); pyx.PtQGet(arc, "status", nil) {
+	switch arc := analytics.DbSmallArchiveCheck(x.Db); pyx.PtQGet(arc, "status", nil) {
 	case "ok":
 		d.add(true, "Tool archive", "replacements confirmed in transcripts")
 	case "warning":
 		msg, _ := pyx.PtQGet(arc, "message", "replacements not applied").(string)
 		d.add(false, "Tool archive", msg)
 	}
-	if st, err := os.Stat(x.db.DashboardPath); err == nil {
+	if st, err := os.Stat(x.Db.DashboardPath); err == nil {
 		d.add(true, "Dashboard", "fresh ("+ucAge(st.ModTime())+")")
 	} else {
 		d.add(false, "Dashboard", settingspkg.McHint(c, "not generated (fix: python3 measure.py dashboard)"))
@@ -117,8 +120,8 @@ func ucDoctorRun(x *avCtx, args []string) int {
 			list[i] = pyx.JsonObj{{K: "status", V: k.status}, {K: "name", V: k.name}, {K: "detail", V: k.detail}}
 		}
 		result := pyx.JsonObj{{K: "score", V: int64(d.score)}, {K: "total", V: int64(d.total)}, {K: "checks", V: list},
-			{K: "subagent_cache", V: subagentBlock(x)}}
-		if recs := ledger.McRecsBlock(x.sc); recs != nil {
+			{K: "subagent_cache", V: SubagentBlock(x)}}
+		if recs := ledger.McRecsBlock(x.Sc); recs != nil {
 			result = append(result, pyx.JsonKV{K: "usage_recommendations", V: recs})
 		}
 		c.Print(quality.JsonDumpsIndent(result, true))
@@ -129,7 +132,7 @@ func ucDoctorRun(x *avCtx, args []string) int {
 }
 
 func (d *ucDoctor) print() {
-	c := d.x.c
+	c := d.x.C
 	c.Print("\nTOKEN OPTIMIZER DOCTOR")
 	c.Print(strings.Repeat("=", 40))
 	for _, k := range d.checks {
@@ -144,7 +147,7 @@ func (d *ucDoctor) print() {
 	}
 	ucOptional(func() { d.subagentRow() })
 	ucOptional(func() {
-		items, _ := pyx.PtQGet(ledger.McRecsBlock(d.x.sc), "items", nil).([]any)
+		items, _ := pyx.PtQGet(ledger.McRecsBlock(d.x.Sc), "items", nil).([]any)
 		for _, it := range items {
 			line, ok, err := ledger.McRecsItemLine(it)
 			if err != nil {
@@ -173,8 +176,8 @@ func ucOptional(row func()) {
 }
 
 func (d *ucDoctor) subagentRow() {
-	c := d.x.c
-	block := subagentBlock(d.x)
+	c := d.x.C
+	block := SubagentBlock(d.x)
 	str := func(o pyx.JsonObj, k string) string { s, _ := pyx.PtQGet(o, k, nil).(string); return s }
 	state := str(block, "state")
 	if state == "" {
@@ -189,7 +192,7 @@ func (d *ucDoctor) subagentRow() {
 		}
 	}
 	detail := "state: " + state + "; last " + pyx.PtQStr(pyx.PtQGet(payoff, "window_days", int64(30))) +
-		"d estimated net " + mcRecsUSD(net, false)
+		"d estimated net " + McRecsUSD(net, false)
 	if str(block, "billing_mode") == "subscription" {
 		detail += " API-equivalent"
 	}
@@ -201,7 +204,7 @@ func (d *ucDoctor) subagentRow() {
 	}
 	c.Print("        Subagent cache: " + detail)
 	rec, _ := pyx.PtQGet(block, "recommendation", nil).(pyx.JsonObj)
-	if line := str(rec, "line"); line != "" && line != reason && !ledger.McRecsCovers(d.x.sc, "subagent_cache") {
+	if line := str(rec, "line"); line != "" && line != reason && !ledger.McRecsCovers(d.x.Sc, "subagent_cache") {
 		c.Print("          advice: " + line)
 	}
 	if hint := str(block, "hint"); hint != "" {
@@ -289,7 +292,7 @@ func ucToolSearch(settings pyx.JsonObj) (ok bool, detail string, has bool) {
 func (d *ucDoctor) smartCompact(settings pyx.JsonObj) {
 	count := 0
 	var missing []string
-	for _, kv := range dbHooksSmartCompact(d.x.db, settings) {
+	for _, kv := range analytics.DbHooksSmartCompact(d.x.Db, settings) {
 		if kv.V == true {
 			count++
 		} else {
@@ -302,12 +305,12 @@ func (d *ucDoctor) smartCompact(settings pyx.JsonObj) {
 	case count > 0:
 		d.add(false, "Smart Compaction", strconv.Itoa(count)+"/4 hooks (missing: "+strings.Join(missing, ", ")+")")
 	default:
-		d.add(false, "Smart Compaction", settingspkg.McHint(d.x.c, "not installed (fix: python3 measure.py setup-smart-compact)"))
+		d.add(false, "Smart Compaction", settingspkg.McHint(d.x.C, "not installed (fix: python3 measure.py setup-smart-compact)"))
 	}
 }
 
 func (d *ucDoctor) qualityBar(settings pyx.JsonObj) {
-	c := d.x.c
+	c := d.x.C
 	qb, err := settingspkg.SsQBarInstalled(c, settings)
 	if err != nil {
 		pyx.PtQFail("status line state")
@@ -321,7 +324,7 @@ func (d *ucDoctor) qualityBar(settings pyx.JsonObj) {
 	}
 	expanded := path
 	if rest, found := strings.CutPrefix(path, "~"); found && (rest == "" || rest[0] == '/' || rest[0] == '\\') {
-		expanded = d.x.db.Home + rest
+		expanded = d.x.Db.Home + rest
 	}
 	isFile := func() bool { st, err := os.Stat(expanded); return err == nil && st.Mode().IsRegular() }
 	switch {
@@ -360,10 +363,10 @@ func ucAge(mod time.Time) string {
 }
 
 func (d *ucDoctor) trends() {
-	path := d.x.db.TrendsDB
+	path := d.x.Db.TrendsDB
 	st, err := os.Stat(path)
 	if err != nil {
-		d.add(false, "Trends DB", settingspkg.McHint(d.x.c, "not found (fix: python3 measure.py collect)"))
+		d.add(false, "Trends DB", settingspkg.McHint(d.x.C, "not found (fix: python3 measure.py collect)"))
 		return
 	}
 	if db, ok := platform.SqlConnectRO(path, 5*time.Second); ok {
@@ -431,7 +434,7 @@ func ucBrokenSymlinks(dir string) (broken []string) {
 }
 
 func (d *ucDoctor) pluginPaths() {
-	skills, _ := pyx.PtQGet(d.x.components(), "plugin_skills", nil).(pyx.JsonObj)
+	skills, _ := pyx.PtQGet(d.x.Components(), "plugin_skills", nil).(pyx.JsonObj)
 	dupes, _ := pyx.PtQGet(skills, "duplicate_skills", nil).(pyx.JsonObj)
 	suspicious, _ := pyx.PtQGet(skills, "suspicious_paths", nil).([]any)
 	switch {
@@ -467,29 +470,29 @@ func (d *ucDoctor) daemon() {
 				ok, detail = true, "status unknown (probe failed)"
 			}
 		}()
-		c := d.x.c
-		if ssDmnMarkerPresent(c) {
-			reason, has := ssDmnInstallFailedReason(c)
+		c := d.x.C
+		if sessionstart.SsDmnMarkerPresent(c) {
+			reason, has := sessionstart.SsDmnInstallFailedReason(c)
 			if !has || reason == "" {
 				reason = "reason unknown"
 			}
 			return false, "self-heal disabled by a permanent install failure (" + reason + ") " +
 				"(fix: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon)"
 		}
-		if ssDmnSandboxed(c) {
+		if sessionstart.SsDmnSandboxed(c) {
 			return true, "not managed from this process (HOME or data dir redirected: sandbox)"
 		}
-		if ssDmnResurrectionBlocked(c) {
+		if sessionstart.SsDmnResurrectionBlocked(c) {
 			return true, "disabled by user (opt-out honored)"
 		}
-		if job := ssDmn2JobPointsElsewhere(c); job != "" {
+		if job := sessionstart.SsDmn2JobPointsElsewhere(c); job != "" {
 			return false, "owned by another install: " + job + " (this install will not re-point it; run " +
 				"`setup-daemon --uninstall` from that install, or set TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER=1)"
 		}
-		if ssDmnVerifyPort() {
-			return true, "running at http://localhost:" + strconv.Itoa(ssDmn2Port) + "/token-optimizer"
+		if sessionstart.SsDmnVerifyPort() {
+			return true, "running at http://localhost:" + strconv.Itoa(sessionstart.SsDmn2Port) + "/token-optimizer"
 		}
-		if ssDmnServiceInstalled() {
+		if sessionstart.SsDmnServiceInstalled() {
 			return false, "installed but not serving (fix: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon)"
 		}
 		return true, "not installed (self-installs at SessionStart)"
@@ -499,7 +502,7 @@ func (d *ucDoctor) daemon() {
 
 // healRows is heal_report.doctor_rows: informational, never scored.
 func (d *ucDoctor) healRows() {
-	c := d.x.c
+	c := d.x.C
 	ucOptional(func() {
 		path := filepath.Join(settingspkg.SsHealDir(c), "heal_log.jsonl")
 		if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
@@ -511,7 +514,7 @@ func (d *ucDoctor) healRows() {
 			return
 		}
 		var restores []pyx.JsonObj
-		for _, line := range strings.Split(pyx.StripSpace(ssDmnUniversalNewlines(string(raw))), "\n") {
+		for _, line := range strings.Split(pyx.StripSpace(analytics.SsDmnUniversalNewlines(string(raw))), "\n") {
 			if pyx.StripSpace(line) == "" {
 				continue
 			}
@@ -565,7 +568,7 @@ func (d *ucDoctor) healRows() {
 // check has no counterpart (no Python; quality_silence skips it on Windows).
 func (d *ucDoctor) qualitySilence() {
 	const row = "Quality score"
-	e := d.x.c.Env
+	e := d.x.C.Env
 	settingsPath := filepath.Join(e.ClaudeDir, "settings.json")
 	var reasons []string
 	settings := quality.ReadSettingsJSON(e)

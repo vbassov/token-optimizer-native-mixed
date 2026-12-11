@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_periphery.go: the ACTIVE branch of read_cache._first_read_compress
 // (read_cache.py:1035-1049) for a first whole-file read whose (language, size
@@ -31,6 +31,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -793,7 +795,7 @@ func prrRawMapShowsNone(removed []string, mapText string, budget *prrRelatedBudg
 			return false
 		}
 		piece := cases.Fold().String(r)
-		words := append(ptMatchStrs(prrWordRe(), piece, 0), ptMatchStrs(prrPunctWordRe(), piece, 0)...)
+		words := append(posttool.PtMatchStrs(prrWordRe(), piece, 0), posttool.PtMatchStrs(prrPunctWordRe(), piece, 0)...)
 		for _, w := range words {
 			if strings.Contains(text, w) {
 				return false
@@ -818,7 +820,7 @@ func prrNothingToHide(text string, budget *prrRelatedBudget) bool {
 	var held []string
 	seen := map[string]bool{}
 	size := int64(len(text))
-	for _, p := range ptMatchStrs(re, text, 0) {
+	for _, p := range posttool.PtMatchStrs(re, text, 0) {
 		if !seen[p] {
 			seen[p] = true
 			held = append(held, p)

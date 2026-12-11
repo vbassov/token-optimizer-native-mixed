@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_tail_spool.go (P5b): session_store_spool.drain_collect(SNAPSHOT_DIR)
 // (session_store_spool.py:209-261, with drain 95-206 under a shared absolute

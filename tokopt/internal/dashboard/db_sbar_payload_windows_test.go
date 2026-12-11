@@ -1,10 +1,12 @@
 //go:build windows
 
-package main
+package dashboard
 
 import (
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -26,14 +28,14 @@ func TestDbSbarPayloadNoSavingsSkipsSavingsBlock(t *testing.T) {
 
 	// Without the flag the block runs: no trends.db and no cache say so (and
 	// start nothing).
-	full := dbSbarPayload(c, "sess-abc123", nil, false, false)
-	if got := pyx.PtQGet(full, "savings_reason", nil); got != dbSbarNoSavings {
-		t.Fatalf("full payload savings_reason = %v, want %q", got, dbSbarNoSavings)
+	full := analytics.DbSbarPayload(c, "sess-abc123", nil, false, false)
+	if got := pyx.PtQGet(full, "savings_reason", nil); got != analytics.DbSbarNoSavings {
+		t.Fatalf("full payload savings_reason = %v, want %q", got, analytics.DbSbarNoSavings)
 	}
 
-	lite := dbSbarPayload(c, "sess-abc123", nil, false, true)
-	if got := pyx.PtQGet(lite, "savings_reason", nil); got != dbSbarNotRequested {
-		t.Fatalf("--no-savings savings_reason = %v, want %q", got, dbSbarNotRequested)
+	lite := analytics.DbSbarPayload(c, "sess-abc123", nil, false, true)
+	if got := pyx.PtQGet(lite, "savings_reason", nil); got != analytics.DbSbarNotRequested {
+		t.Fatalf("--no-savings savings_reason = %v, want %q", got, analytics.DbSbarNotRequested)
 	}
 	if got := pyx.PtQGet(lite, "refresh_started", nil); got != false {
 		t.Errorf("--no-savings refresh_started = %v", got)

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // mc_setup_windows.go: the setup commands run by hand: "daemon-consent",
 // "check-hook" and "setup-quality-bar". The engines are the SessionStart ports.
@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -30,7 +32,7 @@ func mcPastWrite(step func()) { _ = platform.CatchSkip(step) }
 
 // ---- daemon-consent -----------------------------------------------------------
 
-func runDaemonConsent(args []string) (code int) {
+func RunDaemonConsent(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			u, is := r.(pyx.PtQUnsure)
@@ -105,7 +107,7 @@ func runDaemonConsent(args []string) (code int) {
 
 // ---- setup-quality-bar --------------------------------------------------------
 
-func runSetupQualityBar(args []string) int {
+func RunSetupQualityBar(args []string) int {
 	dry := settingspkg.ContainsStr(args, "--dry-run")
 	uninstall := settingspkg.ContainsStr(args, "--uninstall")
 	status := settingspkg.ContainsStr(args, "--status")
@@ -279,7 +281,7 @@ func mcQualityBarInstall(c *settingspkg.SsCtx, line func(string), settings pyx.J
 	case cur.Hook:
 		skipped = append(skipped, "cache hook")
 	default:
-		skipped = append(skipped, "cache hook ("+ssWhyScriptInstall+")")
+		skipped = append(skipped, "cache hook ("+sessionstart.SsWhyScriptInstall+")")
 	}
 	switch {
 	case cur.Statusline:

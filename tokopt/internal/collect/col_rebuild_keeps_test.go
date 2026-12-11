@@ -1,4 +1,4 @@
-package main
+package collect
 
 // Ported from upstream tests/test_rebuild_keeps_savings.py (98e1b125):
 // `collect --rebuild` re-derives sessions. Savings recorded by hooks cannot be
@@ -76,11 +76,11 @@ func TestRebuildWipeKeepsRecordedSavings(t *testing.T) {
 
 func TestRebuildWithoutTranscriptsChangesNothing(t *testing.T) {
 	db := rkLedger(t)
-	saved := colDepFindAllJSONL
-	colDepFindAllJSONL = func(*store.ColEnv) []colFile { return nil }
-	t.Cleanup(func() { colDepFindAllJSONL = saved })
+	saved := ColDepFindAllJSONL
+	ColDepFindAllJSONL = func(*store.ColEnv) []ColFile { return nil }
+	t.Cleanup(func() { ColDepFindAllJSONL = saved })
 
-	out := colCore(&store.ColEnv{DB: db, Rebuild: true, Quiet: true})
+	out := ColCore(&store.ColEnv{DB: db, Rebuild: true, Quiet: true})
 	if !out.NoFiles {
 		t.Error("NoFiles not reported")
 	}

@@ -1,12 +1,14 @@
 //go:build windows
 
-package main
+package dashboard
 
 import (
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/prompt"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
@@ -36,7 +38,7 @@ func TestHookResolveNonStrictRefusesDanglingLink(t *testing.T) {
 		t.Errorf("hookResolveNonStrict(%q) = %q, %v; want errHookDanglingLink", in, got, err)
 	}
 	e := &platform.Env{ClaudeDir: dir}
-	if got, ok := upsConfineTranscript(e, in); ok {
+	if got, ok := prompt.UpsConfineTranscript(e, in); ok {
 		t.Errorf("upsConfineTranscript accepted a path through a dangling link: %q", got)
 	}
 }

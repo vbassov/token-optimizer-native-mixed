@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // collect commits after every transcript, so a hook writer that arrives while
 // collect parses the next transcript is not locked out (audit D1).
@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -18,17 +20,17 @@ func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
 	e := fxEnv(t)
 	fxInit(t, e)
 	dir := t.TempDir()
-	files := []colFile{
+	files := []collect.ColFile{
 		{Path: filepath.Join(dir, fxUUID1+".jsonl"), Mtime: 3, Project: "p"},
 		{Path: filepath.Join(dir, fxUUID2+".jsonl"), Mtime: 2, Project: "p"},
 	}
-	savedFind, savedParse := colDepFindAllJSONL, colDepParseSession
-	t.Cleanup(func() { colDepFindAllJSONL, colDepParseSession = savedFind, savedParse })
-	colDepFindAllJSONL = func(*store.ColEnv) []colFile { return files }
+	savedFind, savedParse := collect.ColDepFindAllJSONL, collect.ColDepParseSession
+	t.Cleanup(func() { collect.ColDepFindAllJSONL, collect.ColDepParseSession = savedFind, savedParse })
+	collect.ColDepFindAllJSONL = func(*store.ColEnv) []collect.ColFile { return files }
 
 	var hookErr error
 	hookRan := false
-	colDepParseSession = func(e *store.ColEnv, path string) pyx.JsonObj {
+	collect.ColDepParseSession = func(e *store.ColEnv, path string) pyx.JsonObj {
 		// The first transcript parses to nothing; collect stamps its row (a
 		// write). While the second one is parsed, a hook writes a savings row
 		// with the 50 ms busy wait hooks use.
@@ -54,7 +56,7 @@ func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
 	}
 	defer db.Close()
 	e.DB = db
-	colCore(e)
+	collect.ColCore(e)
 	e.DB = nil
 	if !hookRan {
 		t.Fatal("the second transcript was not parsed")

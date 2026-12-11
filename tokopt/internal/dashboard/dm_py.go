@@ -1,4 +1,4 @@
-package main
+package dashboard
 
 // dm_py.go: the small pieces of Python semantics the daemon server needs
 // (daemon-spec.md, `git show dc0a5264:docs/archive/native/daemon-spec.md`).

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // pg_tree_windows.go: the delete and containment primitives of the purge,
 // archive-cleanup and cleanup ports (pg_*_windows.go).
@@ -25,11 +25,11 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// pgRmtreeLink is the text of the OSError rmtree raises for a linked root.
-var pgRmtreeLink = errors.New("Cannot call rmtree on a symbolic link")
+// PgRmtreeLink is the text of the OSError rmtree raises for a linked root.
+var PgRmtreeLink = errors.New("Cannot call rmtree on a symbolic link")
 
-// pgIsReparse: p exists and is a symlink, a junction or another reparse point.
-func pgIsReparse(p string) bool {
+// PgIsReparse: p exists and is a symlink, a junction or another reparse point.
+func PgIsReparse(p string) bool {
 	a, err := platform.PgAttrs(p)
 	return err == nil && a&platform.PgAttrReparse != 0
 }
@@ -40,16 +40,16 @@ func pgIsLink(p string) bool {
 	return err == nil && st.Mode()&os.ModeSymlink != 0
 }
 
-// pgInside reports whether p, lexically root\rel, really is resolve(root)\rel:
+// PgInside reports whether p, lexically root\rel, really is resolve(root)\rel:
 // no link or junction anywhere from root down to p, and p itself not a
 // reparse point. Anything it cannot establish (a missing path, UNC, ".."
 // parts, an unresolvable root) is "not inside": the caller must not delete.
-func pgInside(p, root string) bool {
+func PgInside(p, root string) bool {
 	rel, err := filepath.Rel(root, p)
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, `..\`) || filepath.IsAbs(rel) {
 		return false
 	}
-	if pgIsReparse(p) {
+	if PgIsReparse(p) {
 		return false
 	}
 	rr, ok := platform.ResolveExisting(filepath.Clean(root))
@@ -63,16 +63,16 @@ func pgInside(p, root string) bool {
 	return strings.EqualFold(rp, filepath.Join(rr, rel))
 }
 
-// pgRemoveTree is shutil.rmtree(p) on Python 3.12+ Windows: a linked root is
+// PgRemoveTree is shutil.rmtree(p) on Python 3.12+ Windows: a linked root is
 // refused, a junction or symlink inside is removed as the link itself (its
 // target is never touched), and the first error stops the walk.
-func pgRemoveTree(p string) error {
+func PgRemoveTree(p string) error {
 	a, err := platform.PgAttrs(p)
 	if err != nil {
 		return err
 	}
 	if a&platform.PgAttrReparse != 0 {
-		return pgRmtreeLink
+		return PgRmtreeLink
 	}
 	if a&platform.PgAttrDirectory == 0 {
 		return &fs.PathError{Op: "rmtree", Path: p, Err: syscall.Errno(267)} // ERROR_DIRECTORY
@@ -110,10 +110,10 @@ func pgRemoveEntry(p string) error {
 	return os.Remove(p)
 }
 
-// pgUnlink is Path.unlink() on Windows (os.unlink: a directory link is
+// PgUnlink is Path.unlink() on Windows (os.unlink: a directory link is
 // removed as the link, a real directory is refused). removed=false with
 // err=nil: p did not exist.
-func pgUnlink(p string) (removed bool, err error) {
+func PgUnlink(p string) (removed bool, err error) {
 	a, err := platform.PgAttrs(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -130,12 +130,12 @@ func pgUnlink(p string) (removed bool, err error) {
 	return true, nil
 }
 
-// pgDirSize is _dir_size_bytes(p): the size of every file under p (a file
+// PgDirSize is _dir_size_bytes(p): the size of every file under p (a file
 // link counts its target), 0 when any listing fails. Links and junctions to
 // directories are not descended into, except p itself: rglob lists through a
 // linked root, WalkDir does not. This only reads; deletion refuses that root.
-func pgDirSize(p string) int64 {
-	if pgIsReparse(p) {
+func PgDirSize(p string) int64 {
+	if PgIsReparse(p) {
 		if target, ok := platform.ResolveExisting(p); ok {
 			p = target
 		}

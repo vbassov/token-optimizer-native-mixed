@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 // The flush worker's opt-in trends pruning deletes rows: a retention value
 // int() rejects must prune nothing, as _int_env makes it 0 in Python. The

@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_text.go: the Python text primitives the continuity hint needs
 // (continuity.py _topic_tokens / _topic_token_kept, _safe_recovered_scalar,

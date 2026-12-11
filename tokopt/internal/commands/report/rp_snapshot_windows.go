@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package report
 
 // rp_snapshot_windows.go: `report`, `snapshot <label>`, `compare` and the
 // no-op `keepwarm-arm` (skills/token-optimizer/scripts/_measure/audit.py
@@ -22,6 +22,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -36,7 +39,7 @@ import (
 
 var rpLabelRe = pyx.LazyRe(`^[a-zA-Z0-9_-]+$`)
 
-func runKeepwarmArm(args []string) int {
+func RunKeepwarmArm(args []string) int {
 	_, exit := rpGlobalArgs(args)
 	if exit >= 0 && exit != rpHandoff {
 		return exit
@@ -44,7 +47,7 @@ func runKeepwarmArm(args []string) int {
 	return 0 // old hook registrations; the Stop flush owns arming
 }
 
-func runReport(args []string) int {
+func RunReport(args []string) int {
 	return rpMain(args, func(o *rpOut, _ []string) int {
 		sc := rpSSCtx()
 		m := settings.NewSSStructM(sc)
@@ -80,7 +83,7 @@ func runReport(args []string) int {
 	})
 }
 
-func runSnapshot(args []string) int {
+func RunSnapshot(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		if len(args) < 1 {
 			o.out.WriteString(keepwarm.McCmdText(platform.PtPluginRoot, rpUsageText)) // cli.main's final else
@@ -163,10 +166,10 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 		if !strings.HasPrefix(kv.K, "claude_md") {
 			continue
 		}
-		tokens := rpGet(kv.V, "tokens", int64(0))
+		tokens := cmdmisc.RpGet(kv.V, "tokens", int64(0))
 		if pyx.GT(rpNum(tokens), pyx.I(0)) {
 			instructionTotal = pyx.AddN(instructionTotal, rpNum(tokens))
-			lines := rpGet(kv.V, "lines", int64(0))
+			lines := cmdmisc.RpGet(kv.V, "lines", int64(0))
 			o.P("  " + rpF(kv.K, "<35s") + " " + rpF(tokens, ">6,") + " tokens  [" + rpStr(lines) + " lines]")
 		}
 	}
@@ -175,34 +178,34 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 	}
 
 	if mem, has := pyx.JsonObjGet(comps, "memory_md"); has {
-		unit := rpStr(rpGet(mem, "lines", int64(0))) + " lines"
-		o.P("  " + rpF("MEMORY.md", "<35s") + " " + rpF(rpGet(mem, "tokens", int64(0)), ">6,") + " tokens  [" + unit + "]")
+		unit := rpStr(cmdmisc.RpGet(mem, "lines", int64(0))) + " lines"
+		o.P("  " + rpF("MEMORY.md", "<35s") + " " + rpF(cmdmisc.RpGet(mem, "tokens", int64(0)), ">6,") + " tokens  [" + unit + "]")
 	}
 
-	s := rpGet(comps, "skills", pyx.JsonObj{})
-	o.P("  " + rpF("Skills (frontmatter)", "<35s") + " " + rpF(rpGet(s, "tokens", int64(0)), ">6,") +
-		" tokens  [" + rpStr(rpGet(s, "count", int64(0))) + " skills]")
-	ps := rpGet(comps, "plugin_skills", pyx.JsonObj{})
-	if pyx.GT(rpNum(rpGet(ps, "count", int64(0))), pyx.I(0)) {
-		disabled := rpGet(ps, "disabled_plugins", []any{})
+	s := cmdmisc.RpGet(comps, "skills", pyx.JsonObj{})
+	o.P("  " + rpF("Skills (frontmatter)", "<35s") + " " + rpF(cmdmisc.RpGet(s, "tokens", int64(0)), ">6,") +
+		" tokens  [" + rpStr(cmdmisc.RpGet(s, "count", int64(0))) + " skills]")
+	ps := cmdmisc.RpGet(comps, "plugin_skills", pyx.JsonObj{})
+	if pyx.GT(rpNum(cmdmisc.RpGet(ps, "count", int64(0))), pyx.I(0)) {
+		disabled := cmdmisc.RpGet(ps, "disabled_plugins", []any{})
 		suffix := ""
 		if pyx.PtQTruthy(disabled) {
 			suffix = ", " + rpStr(int64(rpLen(disabled))) + " disabled"
 		}
 		var plugins []string
-		for _, p := range rpListAny(rpGet(ps, "plugins", []any{})) {
+		for _, p := range rpListAny(cmdmisc.RpGet(ps, "plugins", []any{})) {
 			switch x := p.(type) {
 			case string:
 				plugins = append(plugins, x)
 			case pyx.JsonObj:
-				if name := rpGet(x, "name", nil); pyx.PtQTruthy(name) {
+				if name := cmdmisc.RpGet(x, "name", nil); pyx.PtQTruthy(name) {
 					plugins = append(plugins, rpStr(name))
 				}
 			}
 		}
-		perPlugin := rpDict(rpGet(ps, "per_plugin", nil))
-		head := "    " + rpF("+ Plugin skills", "<33s") + " " + rpF(rpGet(ps, "tokens", int64(0)), ">6,") + " tokens  ["
-		count := rpStr(rpGet(ps, "count", int64(0)))
+		perPlugin := rpDict(cmdmisc.RpGet(ps, "per_plugin", nil))
+		head := "    " + rpF("+ Plugin skills", "<33s") + " " + rpF(cmdmisc.RpGet(ps, "tokens", int64(0)), ">6,") + " tokens  ["
+		count := rpStr(cmdmisc.RpGet(ps, "count", int64(0)))
 		if len(perPlugin) > 0 {
 			items := append(pyx.JsonObj{}, perPlugin...)
 			sort.SliceStable(items, func(i, j int) bool { return items[i].K < items[j].K })
@@ -218,14 +221,14 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 			}
 			o.P(head + count + " from " + label + suffix + "]")
 		}
-		if dupes := rpGet(ps, "duplicate_skills", pyx.JsonObj{}); pyx.PtQTruthy(dupes) {
+		if dupes := cmdmisc.RpGet(ps, "duplicate_skills", pyx.JsonObj{}); pyx.PtQTruthy(dupes) {
 			n := pyx.I(0)
 			for _, kv := range rpDict(dupes) {
 				n = pyx.AddN(n, pyx.I(int64(rpLen(kv.V)-1)))
 			}
 			o.P("    " + rpF("  ⚠ Duplicate skills", "<33s") + "          [" + n.Str() + " extra copies from worktrees/stale installs]")
 		}
-		if sus := rpGet(ps, "suspicious_paths", []any{}); pyx.PtQTruthy(sus) {
+		if sus := cmdmisc.RpGet(ps, "suspicious_paths", []any{}); pyx.PtQTruthy(sus) {
 			seen := map[string]bool{}
 			var reasons []string
 			for _, x := range rpListAny(sus) {
@@ -245,55 +248,55 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 		}
 	}
 
-	cmd := rpGet(comps, "commands", pyx.JsonObj{})
-	o.P("  " + rpF("Commands (frontmatter)", "<35s") + " " + rpF(rpGet(cmd, "tokens", int64(0)), ">6,") +
-		" tokens  [" + rpStr(rpGet(cmd, "count", int64(0))) + " commands]")
-	pc := rpGet(comps, "plugin_commands", pyx.JsonObj{})
-	if pyx.GT(rpNum(rpGet(pc, "count", int64(0))), pyx.I(0)) {
-		o.P("    " + rpF("+ Plugin commands", "<33s") + " " + rpF(rpGet(pc, "tokens", int64(0)), ">6,") +
-			" tokens  [" + rpStr(rpGet(pc, "count", int64(0))) + " from plugins]")
+	cmd := cmdmisc.RpGet(comps, "commands", pyx.JsonObj{})
+	o.P("  " + rpF("Commands (frontmatter)", "<35s") + " " + rpF(cmdmisc.RpGet(cmd, "tokens", int64(0)), ">6,") +
+		" tokens  [" + rpStr(cmdmisc.RpGet(cmd, "count", int64(0))) + " commands]")
+	pc := cmdmisc.RpGet(comps, "plugin_commands", pyx.JsonObj{})
+	if pyx.GT(rpNum(cmdmisc.RpGet(pc, "count", int64(0))), pyx.I(0)) {
+		o.P("    " + rpF("+ Plugin commands", "<33s") + " " + rpF(cmdmisc.RpGet(pc, "tokens", int64(0)), ">6,") +
+			" tokens  [" + rpStr(cmdmisc.RpGet(pc, "count", int64(0))) + " from plugins]")
 	}
 
-	mcp := rpGet(comps, "mcp_tools", pyx.JsonObj{})
-	srvCount := rpGet(mcp, "server_count", int64(0))
-	mcpLabel := "MCP tools (" + rpStr(rpGet(mcp, "loading_mode", "deferred")) + ", tool surface)"
+	mcp := cmdmisc.RpGet(comps, "mcp_tools", pyx.JsonObj{})
+	srvCount := cmdmisc.RpGet(mcp, "server_count", int64(0))
+	mcpLabel := "MCP tools (" + rpStr(cmdmisc.RpGet(mcp, "loading_mode", "deferred")) + ", tool surface)"
 	disabledSuffix, pendingSuffix := "", ""
-	if d := rpList(rpGet(mcp, "disabled_for_project", nil)); len(d) > 0 {
+	if d := rpList(cmdmisc.RpGet(mcp, "disabled_for_project", nil)); len(d) > 0 {
 		disabledSuffix = ", " + rpStr(int64(len(d))) + " disabled for this project"
 	}
-	if p := rpList(rpGet(mcp, "pending_project_approval", nil)); len(p) > 0 {
+	if p := rpList(cmdmisc.RpGet(mcp, "pending_project_approval", nil)); len(p) > 0 {
 		pendingSuffix = ", " + rpStr(int64(len(p))) + " pending approval"
 	}
-	o.P("  " + rpF(mcpLabel, "<35s") + " " + rpF(rpGet(mcp, "tokens", int64(0)), ">6,") + " tokens  [" +
-		rpStr(srvCount) + " servers, ~" + rpStr(rpGet(mcp, "tool_count_estimate", int64(0))) + " tools" +
+	o.P("  " + rpF(mcpLabel, "<35s") + " " + rpF(cmdmisc.RpGet(mcp, "tokens", int64(0)), ">6,") + " tokens  [" +
+		rpStr(srvCount) + " servers, ~" + rpStr(cmdmisc.RpGet(mcp, "tool_count_estimate", int64(0))) + " tools" +
 		disabledSuffix + pendingSuffix + "]")
-	if rpEq(rpGet(rpDict(rpGet(mcp, "account_connectors", nil)), "status", nil), "NOT MEASURED") {
+	if rpEq(cmdmisc.RpGet(rpDict(cmdmisc.RpGet(mcp, "account_connectors", nil)), "status", nil), "NOT MEASURED") {
 		o.P("    " + rpF("+ Account connectors", "<33s") + " " + rpF("NOT MEASURED", ">12s") + "  [server-side at claude.ai, no local config]")
 	}
-	if rpEq(rpGet(rpDict(rpGet(mcp, "server_instructions", nil)), "status", nil), "NOT MEASURED") && pyx.GT(rpNum(srvCount), pyx.I(0)) {
+	if rpEq(cmdmisc.RpGet(rpDict(cmdmisc.RpGet(mcp, "server_instructions", nil)), "status", nil), "NOT MEASURED") && pyx.GT(rpNum(srvCount), pyx.I(0)) {
 		o.P("    " + rpF("+ Server instructions", "<33s") + " " + rpF("NOT MEASURED", ">12s") + "  [runtime-provided, capped 2 KB each, no local copy]")
 	}
 
-	rules := rpGet(comps, "rules", pyx.JsonObj{})
-	if pyx.GT(rpNum(rpGet(rules, "count", int64(0))), pyx.I(0)) {
-		o.P("  " + rpF("Rules (.claude/rules/)", "<35s") + " " + rpF(rpGet(rules, "tokens", int64(0)), ">6,") + " tokens  [" +
-			rpStr(rpGet(rules, "count", int64(0))) + " files, " + rpStr(rpGet(rules, "always_loaded", int64(0))) + " always-loaded]")
+	rules := cmdmisc.RpGet(comps, "rules", pyx.JsonObj{})
+	if pyx.GT(rpNum(cmdmisc.RpGet(rules, "count", int64(0))), pyx.I(0)) {
+		o.P("  " + rpF("Rules (.claude/rules/)", "<35s") + " " + rpF(cmdmisc.RpGet(rules, "tokens", int64(0)), ">6,") + " tokens  [" +
+			rpStr(cmdmisc.RpGet(rules, "count", int64(0))) + " files, " + rpStr(cmdmisc.RpGet(rules, "always_loaded", int64(0))) + " always-loaded]")
 	}
-	imports := rpGet(comps, "imports", pyx.JsonObj{})
-	if pyx.GT(rpNum(rpGet(imports, "count", int64(0))), pyx.I(0)) {
-		o.P("  " + rpF("@imports in CLAUDE.md", "<35s") + " " + rpF(rpGet(imports, "tokens", int64(0)), ">6,") + " tokens  [" +
-			rpStr(rpGet(imports, "count", int64(0))) + " imports]")
+	imports := cmdmisc.RpGet(comps, "imports", pyx.JsonObj{})
+	if pyx.GT(rpNum(cmdmisc.RpGet(imports, "count", int64(0))), pyx.I(0)) {
+		o.P("  " + rpF("@imports in CLAUDE.md", "<35s") + " " + rpF(cmdmisc.RpGet(imports, "tokens", int64(0)), ">6,") + " tokens  [" +
+			rpStr(cmdmisc.RpGet(imports, "count", int64(0))) + " imports]")
 	}
-	cl := rpGet(comps, "claude_local_md", pyx.JsonObj{})
-	if pyx.PtQTruthy(rpGet(cl, "exists", nil)) {
-		o.P("  " + rpF("CLAUDE.local.md", "<35s") + " " + rpF(rpGet(cl, "tokens", int64(0)), ">6,") + " tokens  [" +
-			rpStr(rpGet(cl, "lines", int64(0))) + " lines]")
+	cl := cmdmisc.RpGet(comps, "claude_local_md", pyx.JsonObj{})
+	if pyx.PtQTruthy(cmdmisc.RpGet(cl, "exists", nil)) {
+		o.P("  " + rpF("CLAUDE.local.md", "<35s") + " " + rpF(cmdmisc.RpGet(cl, "tokens", int64(0)), ">6,") + " tokens  [" +
+			rpStr(cmdmisc.RpGet(cl, "lines", int64(0))) + " lines]")
 	}
-	core := rpGet(comps, "core_system", pyx.JsonObj{})
-	o.P("  " + rpF("Core system (fixed)", "<35s") + " " + rpF(rpGet(core, "tokens", int64(0)), ">6,") + " tokens")
+	core := cmdmisc.RpGet(comps, "core_system", pyx.JsonObj{})
+	o.P("  " + rpF("Core system (fixed)", "<35s") + " " + rpF(cmdmisc.RpGet(core, "tokens", int64(0)), ">6,") + " tokens")
 
 	o.P("  " + strings.Repeat("=", 53))
-	est := rpGet(t, "estimated_total", rpGet(t, "total_overhead", int64(0)))
+	est := cmdmisc.RpGet(t, "estimated_total", cmdmisc.RpGet(t, "total_overhead", int64(0)))
 	o.P("  " + rpF("ESTIMATED TOTAL", "<35s") + " " + rpF(est, ">6,") + " tokens")
 	window, _ := quality.DetectContextWindow(e)
 	var pct any = int64(0)
@@ -302,7 +305,7 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 	}
 	o.P("  " + rpF("Context used before typing", "<35s") + " " + rpF(pct, ">5.1f") + "% of " + rpFmtContextWindow(window) + " window")
 
-	if baselines := rpListAny(rpGet(snapshot, "session_baselines", []any{})); len(baselines) > 0 {
+	if baselines := rpListAny(cmdmisc.RpGet(snapshot, "session_baselines", []any{})); len(baselines) > 0 {
 		sum := make([]pyx.Num, len(baselines))
 		for i, b := range baselines {
 			sum[i] = rpNum(rpIdx(b, "baseline_tokens"))
@@ -312,10 +315,10 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 		o.P("  (includes system reminders, conversation history, etc.)")
 	}
 
-	exclusion := rpGet(comps, "file_exclusion", pyx.JsonObj{})
-	hooks := rpGet(comps, "hooks", pyx.JsonObj{})
-	g := rpLen(rpGet(exclusion, "global_deny_rules", []any{}))
-	p := rpLen(rpGet(exclusion, "project_deny_rules", []any{}))
+	exclusion := cmdmisc.RpGet(comps, "file_exclusion", pyx.JsonObj{})
+	hooks := cmdmisc.RpGet(comps, "hooks", pyx.JsonObj{})
+	g := rpLen(cmdmisc.RpGet(exclusion, "global_deny_rules", []any{}))
+	p := rpLen(cmdmisc.RpGet(exclusion, "project_deny_rules", []any{}))
 	excl := "NONE"
 	if g+p > 0 {
 		var parts []string
@@ -329,30 +332,30 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 	}
 	o.P("\n  File exclusion rules: " + excl)
 	hookNames := "NONE"
-	if pyx.PtQTruthy(rpGet(hooks, "configured", nil)) {
-		hookNames = rpJoinStr(rpGet(hooks, "names", []any{}), ", ")
+	if pyx.PtQTruthy(cmdmisc.RpGet(hooks, "configured", nil)) {
+		hookNames = rpJoinStr(cmdmisc.RpGet(hooks, "names", []any{}), ", ")
 	}
 	o.P("  Hooks: " + hookNames)
-	for _, hw := range rpListAny(rpGet(hooks, "warnings", []any{})) {
+	for _, hw := range rpListAny(cmdmisc.RpGet(hooks, "warnings", []any{})) {
 		o.P("    WARNING: " + rpStr(hw))
 	}
 
-	if found := rpGet(rpGet(comps, "settings_env", pyx.JsonObj{}), "found", pyx.JsonObj{}); pyx.PtQTruthy(found) {
+	if found := cmdmisc.RpGet(cmdmisc.RpGet(comps, "settings_env", pyx.JsonObj{}), "found", pyx.JsonObj{}); pyx.PtQTruthy(found) {
 		var parts []string
 		for _, kv := range rpDict(found) {
 			parts = append(parts, kv.K+"="+rpStr(kv.V))
 		}
 		o.P("  Settings env vars: " + strings.Join(parts, ", "))
 	}
-	if pyx.PtQTruthy(rpGet(rpGet(comps, "settings_local", pyx.JsonObj{}), "exists", nil)) {
+	if pyx.PtQTruthy(cmdmisc.RpGet(cmdmisc.RpGet(comps, "settings_local", pyx.JsonObj{}), "exists", nil)) {
 		o.P("  settings.local.json: Found")
 	}
 
-	verbose := rpListAny(rpGet(rpGet(comps, "skill_frontmatter_quality", pyx.JsonObj{}), "verbose_skills", []any{}))
+	verbose := rpListAny(cmdmisc.RpGet(cmdmisc.RpGet(comps, "skill_frontmatter_quality", pyx.JsonObj{}), "verbose_skills", []any{}))
 	var truncated, long []string
 	for _, sk := range verbose {
 		name := ledger.ColStripANSI(rpStr(rpIdx(sk, "name")))
-		if pyx.PtQTruthy(rpGet(sk, "truncated", nil)) {
+		if pyx.PtQTruthy(cmdmisc.RpGet(sk, "truncated", nil)) {
 			truncated = append(truncated, name)
 		} else {
 			long = append(long, name)
@@ -376,8 +379,8 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 		o.P("  Verbose skill descriptions (>200 chars): " + rpStr(int64(len(long))) + " (" + more(long) + ")")
 	}
 
-	cal := rpGet(snapshot, "calibration", pyx.JsonObj{})
-	if pyx.PtQTruthy(rpGet(cal, "significant", nil)) {
+	cal := cmdmisc.RpGet(snapshot, "calibration", pyx.JsonObj{})
+	if pyx.PtQTruthy(cmdmisc.RpGet(cal, "significant", nil)) {
 		o.P("\n  Calibration gap: estimated " + rpF(rpIdx(t, "estimated_total"), ",") + " vs real " +
 			rpF(rpIdx(cal, "avg_real_baseline"), ",") + " (" + rpF(rpIdx(cal, "gap_pct"), "+.0f") + "%)")
 		o.P("  (Based on " + rpStr(rpIdx(cal, "sessions_sampled")) + " recent sessions. Gap likely from unmeasured system overhead.)")
@@ -422,7 +425,7 @@ func rpEq(v any, s string) bool {
 
 var rpNaiveISORe = pyx.LazyRe(`^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{6})?$`)
 
-func runCompare(args []string) int {
+func RunCompare(args []string) int {
 	return rpMain(args, func(o *rpOut, _ []string) int {
 		e := rpQEnv()
 		snap, ok := platform.PtSnapshotDir()
@@ -432,11 +435,11 @@ func runCompare(args []string) int {
 		beforePath := filepath.Join(snap, "snapshot_before.json")
 		afterPath := filepath.Join(snap, "snapshot_after.json")
 		if !settings.SsMiscExists(beforePath) {
-			o.P(mtMeasureHint("\n[Error] No 'before' snapshot found. Run: python3 measure.py snapshot before"))
+			o.P(maint.MtMeasureHint("\n[Error] No 'before' snapshot found. Run: python3 measure.py snapshot before"))
 			return 0
 		}
 		if !settings.SsMiscExists(afterPath) {
-			o.P(mtMeasureHint("\n[Error] No 'after' snapshot found. Run: python3 measure.py snapshot after"))
+			o.P(maint.MtMeasureHint("\n[Error] No 'after' snapshot found. Run: python3 measure.py snapshot after"))
 			return 0
 		}
 		load := func(path string) pyx.JsonObj {
@@ -495,24 +498,24 @@ func runCompare(args []string) int {
 			bv, av pyx.Num
 		}
 		tok := func(comps any, key string) pyx.Num {
-			return rpNum(rpGet(rpGet(comps, key, pyx.JsonObj{}), "tokens", int64(0)))
+			return rpNum(cmdmisc.RpGet(cmdmisc.RpGet(comps, key, pyx.JsonObj{}), "tokens", int64(0)))
 		}
 		claude := func(comps any) pyx.Num {
 			var items []pyx.Num
 			for _, kv := range comps.(pyx.JsonObj) {
 				if strings.HasPrefix(kv.K, "claude_md") {
-					items = append(items, rpNum(rpGet(kv.V, "tokens", int64(0))))
+					items = append(items, rpNum(cmdmisc.RpGet(kv.V, "tokens", int64(0))))
 				}
 			}
 			return pyx.SumN(items...)
 		}
 		memRow := "MEMORY.md"
-		if pyx.PtQTruthy(rpGet(rpGet(bc, "memory_md", pyx.JsonObj{}), "truncated", nil)) ||
-			pyx.PtQTruthy(rpGet(rpGet(ac, "memory_md", pyx.JsonObj{}), "truncated", nil)) {
+		if pyx.PtQTruthy(cmdmisc.RpGet(cmdmisc.RpGet(bc, "memory_md", pyx.JsonObj{}), "truncated", nil)) ||
+			pyx.PtQTruthy(cmdmisc.RpGet(cmdmisc.RpGet(ac, "memory_md", pyx.JsonObj{}), "truncated", nil)) {
 			memRow = "MEMORY.md (partial)"
 		}
 		mcpTok := func(comps any) pyx.Num {
-			return rpNum(rpGet(rpGet(comps, "mcp_tools", rpGet(comps, "mcp_servers", pyx.JsonObj{})), "tokens", int64(0)))
+			return rpNum(cmdmisc.RpGet(cmdmisc.RpGet(comps, "mcp_tools", cmdmisc.RpGet(comps, "mcp_servers", pyx.JsonObj{})), "tokens", int64(0)))
 		}
 		rows := []row{
 			{"CLAUDE.md (all)", claude(bc), claude(ac)},
@@ -554,8 +557,8 @@ func runCompare(args []string) int {
 		}
 
 		deny := func(comps any) int {
-			ex := rpGet(comps, "file_exclusion", pyx.JsonObj{})
-			return rpLen(rpGet(ex, "global_deny_rules", []any{})) + rpLen(rpGet(ex, "project_deny_rules", []any{}))
+			ex := cmdmisc.RpGet(comps, "file_exclusion", pyx.JsonObj{})
+			return rpLen(cmdmisc.RpGet(ex, "global_deny_rules", []any{})) + rpLen(cmdmisc.RpGet(ex, "project_deny_rules", []any{}))
 		}
 		orNo := func(n int) string {
 			if n == 0 {
@@ -565,11 +568,11 @@ func runCompare(args []string) int {
 		}
 		o.P("\n  File exclusion: " + orNo(deny(bc)) + " deny rules -> " + orNo(deny(ac)) + " deny rules")
 		hookStr := func(comps any) string {
-			h := rpGet(comps, "hooks", pyx.JsonObj{})
-			if !pyx.PtQTruthy(rpGet(h, "configured", nil)) {
+			h := cmdmisc.RpGet(comps, "hooks", pyx.JsonObj{})
+			if !pyx.PtQTruthy(cmdmisc.RpGet(h, "configured", nil)) {
 				return "None"
 			}
-			return rpJoinStr(rpGet(h, "names", []any{}), ", ")
+			return rpJoinStr(cmdmisc.RpGet(h, "names", []any{}), ", ")
 		}
 		bh, ah := hookStr(bc), hookStr(ac)
 		o.P("  Hooks: " + bh + " -> " + ah)
@@ -577,7 +580,7 @@ func runCompare(args []string) int {
 		archived := func(key string) []string {
 			names := func(comps any) map[string]bool {
 				out := map[string]bool{}
-				for _, n := range rpListAny(rpGet(rpGet(comps, key, pyx.JsonObj{}), "names", []any{})) {
+				for _, n := range rpListAny(cmdmisc.RpGet(cmdmisc.RpGet(comps, key, pyx.JsonObj{}), "names", []any{})) {
 					s, ok := n.(string)
 					if !ok {
 						pyx.PtQFail("a name that is not a str")
@@ -603,8 +606,8 @@ func runCompare(args []string) int {
 			o.P("  Commands archived: " + strings.Join(s, ", "))
 		}
 
-		bb := rpListAny(rpGet(before, "session_baselines", []any{}))
-		ab := rpListAny(rpGet(after, "session_baselines", []any{}))
+		bb := rpListAny(cmdmisc.RpGet(before, "session_baselines", []any{}))
+		ab := rpListAny(cmdmisc.RpGet(after, "session_baselines", []any{}))
 		if len(bb) > 0 && len(ab) > 0 {
 			avg := func(list []any) pyx.Num {
 				items := make([]pyx.Num, len(list))

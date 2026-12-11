@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_archive.go: archive_result.archive_result(quiet=True) for results it
 // does not archive: recovery outputs, media,
@@ -18,10 +18,10 @@ import (
 
 const ptArchiveThreshold = 4096
 
-const ptArchiveMaxSize = 5_242_880 // archive_result._ARCHIVE_MAX_SIZE
+const PtArchiveMaxSize = 5_242_880 // archive_result._ARCHIVE_MAX_SIZE
 
-// ptIsRecoveryTool is recovery_output.is_recovery_tool for a str.
-func ptIsRecoveryTool(name string) bool {
+// PtIsRecoveryTool is recovery_output.is_recovery_tool for a str.
+func PtIsRecoveryTool(name string) bool {
 	if strings.HasPrefix(name, "mcp__") {
 		parts := strings.Split(name, "__")
 		if len(parts) != 3 || parts[1] == "" {
@@ -36,7 +36,7 @@ func ptIsRecoveryTool(name string) bool {
 // A shell command is this installation's `measure.py expand` when
 // ptIsExpandCommand says so; what it cannot judge hands off.
 func ptRecovery(tool string, in map[string]any) (bool, bool) {
-	if ptIsRecoveryTool(tool) {
+	if PtIsRecoveryTool(tool) {
 		return true, true
 	}
 	if tool != "Bash" && tool != "PowerShell" {
@@ -161,7 +161,7 @@ func ptResponseText(v any) string {
 
 // ptArchivePlan: ok=false hands off; job=nil with ok=true means
 // archive_result writes and prints nothing for this payload.
-func ptArchivePlan(in map[string]any, now time.Time) (*ptArchiveJob, bool) {
+func ptArchivePlan(in map[string]any, now time.Time) (*PtArchiveJob, bool) {
 	if len(in) == 0 {
 		return nil, true
 	}
@@ -193,9 +193,9 @@ func ptArchivePlan(in map[string]any, now time.Time) (*ptArchiveJob, bool) {
 		}
 		capEvent = ev
 	}
-	var job *ptArchiveJob
+	var job *PtArchiveJob
 	if pyx.RuneLen(text) >= ptArchiveThreshold {
-		j, ok := ptArchiveBigPlan(in, tool, text, now)
+		j, ok := PtArchiveBigPlan(in, tool, text, now)
 		if !ok {
 			return nil, false
 		}
@@ -203,7 +203,7 @@ func ptArchivePlan(in map[string]any, now time.Time) (*ptArchiveJob, bool) {
 	}
 	if capEvent != nil {
 		if job == nil {
-			job = &ptArchiveJob{capOnly: true}
+			job = &PtArchiveJob{capOnly: true}
 		}
 		job.mcpCap = capEvent
 	}

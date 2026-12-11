@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_plan_product_windows.go: what transcript_product.scan reads from one
 // transcript, independent of the clock and of the other files, so it can be
@@ -79,8 +79,8 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 	stats := make([]stat, len(paths))
 	fc := ledger.DbBuildFileCache
 	if fc == nil {
-		fc = dbOpenFileCache(cacheRoot)
-		defer dbFileCacheClose(fc)
+		fc = DbOpenFileCache(cacheRoot)
+		defer DbFileCacheClose(fc)
 	}
 	var todo []int
 	for i, p := range paths {

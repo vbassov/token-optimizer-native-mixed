@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package fleet
 
 // fa_dash_tpl_windows.go: the page fleet.py _generate_dashboard_html returns,
 // with the f-string's doubled braces undone and each {expression} replaced by

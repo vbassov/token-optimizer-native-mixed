@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_tail_fixture.go: compression_fixture_void.collect (compression_fixture_void.py:
 // 23-141, with _first_ts and candidates) and, on an upgrade drain
@@ -55,7 +55,7 @@ type colFVCall struct {
 func colTBFixtureVoid(e *store.ColEnv, db *platform.SqlDB, deadline float64) pyx.JsonObj {
 	started := ledger.Monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS compression_fixture_verdicts (event_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL)")
-	cand := colTBQuery(db, "SELECT c.id, c.timestamp, c.command_pattern FROM compression_events c "+
+	cand := ColTBQuery(db, "SELECT c.id, c.timestamp, c.command_pattern FROM compression_events c "+
 		"WHERE c.feature GLOB 'bash_compress*' AND COALESCE(c.session_id,'')='' AND COALESCE(c.session_uuid,'')='' "+
 		"AND c.model='unknown' AND COALESCE(c.command_pattern,'')!='' AND c.original_tokens > c.compressed_tokens "+
 		"AND NOT EXISTS (SELECT 1 FROM compression_fixture_verdicts v WHERE v.event_id=c.id) ORDER BY c.timestamp")
@@ -201,13 +201,13 @@ func colFVMtimeUS(st os.FileInfo) int64 {
 var colFVStrptimeRX = pyx.LazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])[Tt]` +
 	`(2[0-3]|[0-1][0-9]|[0-9]):([0-5][0-9]|[0-9]):(6[0-1]|[0-5][0-9]|[0-9])$`)
 
-// colFVStrptime parses str(stamp)[:19]; ok=false is the ValueError / TypeError.
-func colFVStrptime(stamp any) (int64, bool) {
+// ColFVStrptime parses str(stamp)[:19]; ok=false is the ValueError / TypeError.
+func ColFVStrptime(stamp any) (int64, bool) {
 	s, isStr := stamp.(string)
 	if !isStr {
 		return 0, false // str() of None / a number / a container is never such a date
 	}
-	s = colTailRunePrefix(s, 19)
+	s = ColTailRunePrefix(s, 19)
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
 			store.ColFail("fixture_void_first_ts_unicode") // \d matches Unicode digits
@@ -275,9 +275,9 @@ func colFVFirstTS(path string) (int64, bool) {
 		} else {
 			var stamp any
 			if o, ok := v.(pyx.JsonObj); ok {
-				stamp = colGet(o, "timestamp")
+				stamp = ColGet(o, "timestamp")
 			}
-			if us, ok := colFVStrptime(stamp); ok {
+			if us, ok := ColFVStrptime(stamp); ok {
 				return us, true
 			}
 		}
@@ -431,7 +431,7 @@ func (c *colFVCheckpoint) calls(f colFVFile, before os.FileInfo, commands map[st
 		side = 1
 	}
 	gen := c.generation + ":" + c.digests[f.path]
-	row := colTBQuery(c.db, "SELECT calls FROM compression_fixture_scan_progress WHERE path=? AND size=? AND mtime_ns=? AND sidechain=? AND generation=?",
+	row := ColTBQuery(c.db, "SELECT calls FROM compression_fixture_scan_progress WHERE path=? AND size=? AND mtime_ns=? AND sidechain=? AND generation=?",
 		f.path, size, mtime, side, gen)
 	if len(row) > 0 {
 		text, isStr := row[0][0].(string)

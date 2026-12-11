@@ -1,4 +1,4 @@
-package main
+package collect
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -19,7 +19,7 @@ func colTailCounted(e *store.ColEnv) int {
 	counted := 1
 	if _, raised := platform.CatchWhere(func() { colTailCountedRun(e, &counted) }, func(p any) bool {
 		switch p.(type) {
-		case store.ColDBError, colTBExc:
+		case store.ColDBError, ColTBExc:
 			return true
 		}
 		return false

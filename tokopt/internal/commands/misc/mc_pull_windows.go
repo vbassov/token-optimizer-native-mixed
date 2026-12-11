@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // mc_pull_windows.go: "pull-checkpoint", the resume-checkpoint skill's script
 // (skills/resume-checkpoint/scripts/pull_checkpoint.py). It reuses the
@@ -12,6 +12,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -114,7 +116,7 @@ func mcPullArgs(args []string) (prompt, cwd, sid string, help bool, errMsg strin
 	return prompt, cwd, sid, false, ""
 }
 
-func runPullCheckpoint(args []string) int {
+func RunPullCheckpoint(args []string) int {
 	prompt, cwd, sid, help, errMsg := mcPullArgs(args)
 	switch {
 	case help:
@@ -124,7 +126,7 @@ func runPullCheckpoint(args []string) int {
 		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), keepwarm.McCmdText(dbcore.ExFindPluginRoot(), mcPullUsage+"pull_checkpoint.py: error: ")+errMsg+"\n")
 		return 2
 	}
-	return mcRun(func(e *platform.Env, out *strings.Builder) int {
+	return McRun(func(e *platform.Env, out *strings.Builder) int {
 		checkpoint.McPullKnobs(e)
 		out.WriteString(mcPullCheckpoint(e, prompt, cwd, sid) + "\n")
 		return 0
@@ -216,7 +218,7 @@ func mcPullBody(e *platform.Env, path string) string {
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(ssPyText([]byte(pyx.CmDecodeUTF8Replace(data))), "\n") // errors="replace"
+	lines := strings.Split(analytics.SsPyText([]byte(pyx.CmDecodeUTF8Replace(data))), "\n") // errors="replace"
 	var kept []string
 	if len(lines) > 2 {
 		for _, ln := range lines[2:] {

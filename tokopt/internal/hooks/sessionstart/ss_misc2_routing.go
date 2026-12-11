@@ -1,4 +1,4 @@
-package main
+package sessionstart
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"

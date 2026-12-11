@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_thrash.go: thrash_guard.check. The plan
 // computes everything that does not need the store (normalised command,
@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -298,7 +300,7 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 	}
 	return &ptThrashJob{
 		storeID: identity, sessionID: sessionID,
-		cmdHash: ptSHA256Hex(normalized), outHash: ptSHA256Hex(output),
+		cmdHash: analytics.PtSHA256Hex(normalized), outHash: analytics.PtSHA256Hex(output),
 		safeCommand: pyx.RuneHead(safe, 500), isFail: isFail, hasInline: hasInline,
 		truncating: ptEndsWithTruncatingFilter(command),
 	}, true

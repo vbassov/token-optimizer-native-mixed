@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_bash.go: bash_compress_hook.main: the plan
 // (early returns, the gates in pt_bash_gates.go, then cat re-reads, pipe
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -63,7 +65,7 @@ func ptDedupStoreID(sessionID, agentID string) string {
 	if pyx.StripSpace(agentID) == "" || agentID == ptMainAgentSentinel {
 		return sessionID
 	}
-	return sessionID + "-agent-" + ptSHA256Hex(agentID)[:16]
+	return sessionID + "-agent-" + analytics.PtSHA256Hex(agentID)[:16]
 }
 
 // ptTokensOf is coverage_funnel.tokens_of.
@@ -446,7 +448,7 @@ func (j *ptBashJob) run(r *quality.PtRun) string {
 	nudge := j.thrash.run(r)
 	if j.holdout && ptHoldoutIsControl(r.Snap, j.covSID) {
 		if j.control != nil {
-			ptLogCompressionEvent(r.Snap, *j.control)
+			PtLogCompressionEvent(r.Snap, *j.control)
 		}
 		return ""
 	}
@@ -489,7 +491,7 @@ func (j *ptBashJob) run(r *quality.PtRun) string {
 	}
 	ptCoverage(r.Snap, j.covGate, j.covReason, j.stdout, j.covSID)
 	if j.shadow != nil {
-		ptLogCompressionEvent(r.Snap, *j.shadow)
+		PtLogCompressionEvent(r.Snap, *j.shadow)
 	}
 	if nudge == "" {
 		return ""

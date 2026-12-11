@@ -1,4 +1,4 @@
-package main
+package hookmisc
 
 // Ported from upstream tests/test_refetch_credit.py (a2fb843c, 02d801e8): a
 // blocked re-fetch is credited the preview it displaced, the full result only
@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -40,7 +42,7 @@ func rcLedger(t *testing.T, pointer int64, verdict string) string {
 	if verdict != "" {
 		v = verdict
 	}
-	if _, err := db.Exec(ptVerifySchema); err != nil {
+	if _, err := db.Exec(posttool.PtVerifySchema); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO archive_verifications VALUES (?,?,1,'mcp__x__list',16500,?,?,'2031-01-01T00:00:00',?,NULL)",
@@ -53,7 +55,7 @@ func rcLedger(t *testing.T, pointer int64, verdict string) string {
 	return snap
 }
 
-func rcTok(chars int) int64 { return int64(float64(chars) / ptCodeCharsPerTok) }
+func rcTok(chars int) int64 { return int64(float64(chars) / posttool.PtCodeCharsPerTok) }
 
 func TestRefetchCredit(t *testing.T) {
 	denial := rcTok(len(rcDenial))
@@ -86,10 +88,10 @@ func TestRefetchCreditRebuildsThePreviewWithoutARecord(t *testing.T) {
 	snap := rcLedger(t, -1, "")
 	response := strings.Repeat("x", 16500)
 	got := rgRefetchCredit(snap, rcSID, rcKey, response, rcFull, rcDenial)
-	if !ptMCPRegex() {
+	if !posttool.PtMCPRegex() {
 		t.Fatal("regexes")
 	}
-	body := pyx.RuneLen(ptStructuredPreview(response))
+	body := pyx.RuneLen(posttool.PtStructuredPreview(response))
 	lo, hi := rcTok(body)-rcTok(len(rcDenial))-1, rcTok(body+300)-rcTok(len(rcDenial))
 	if got < lo || got > hi || got >= rcFull {
 		t.Errorf("credit = %d, want the preview (%d..%d), well under %d", got, lo, hi, rcFull)

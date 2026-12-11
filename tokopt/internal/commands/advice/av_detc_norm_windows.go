@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package advice
 
 // av_detc_norm_windows.go: deterministic_candidates.py normalisation, inline
 // scripts, check-command classification and tool-call keys (_KeyMaker).
@@ -19,6 +19,9 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -475,7 +478,7 @@ func detcScriptSnippet(body string) string {
 	if pyx.RuneLen(flat) <= detcInlineSnippetChars {
 		return flat
 	}
-	return stripSpaceRight(pyx.RuneHead(flat, detcInlineSnippetChars)) + "..."
+	return posttool.StripSpaceRight(pyx.RuneHead(flat, detcInlineSnippetChars)) + "..."
 }
 
 // ---- Check-command classification ----------------------------------------------------
@@ -631,7 +634,7 @@ func detcStrOr(v any) string {
 // which only happens when redaction raises: a custom pattern file that failed
 // to load, also a hand-off here).
 type detcRedactor struct {
-	x       *avCtx
+	x       *analytics.AvCtx
 	used    bool
 	firstAt int // len(stderr buffer) when Python would have written its first status lines
 }
@@ -646,7 +649,7 @@ func (r *detcRedactor) redact(text string) string {
 			pyx.PtQFail("deterministic_candidates: " + msg)
 		}
 		r.used = true
-		r.firstAt = r.x.c.Err.Len()
+		r.firstAt = r.x.C.Err.Len()
 	}
 	out, ok := redact.RedactCredentials(text, false)
 	if !ok {

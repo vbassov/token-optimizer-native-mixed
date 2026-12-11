@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 import (
 	"path/filepath"

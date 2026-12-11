@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package advice
 
 // av_detc_scan_windows.go: deterministic_candidates.py data model (Call, Turn,
 // Trace) and the Claude Code transcript reader (extract_claude, _iter_lines,

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_coach_history_windows.go: the historical trend analysis of generate_coach_data
 // (audit.py:4346-4563, "history" and its patterns) and trends._get_compression_coverage(days=30)
@@ -9,6 +9,8 @@ package main
 import (
 	"sort"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -21,8 +23,8 @@ import (
 // its patterns to s.
 func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj {
 	history := pyx.JsonObj{}
-	daily := dbCoachList(dbCoachMust(t, "daily"), "daily")
-	qt := dbCoachList(pyx.PtQGet(t, "quality_trend", []any{}), "quality_trend")
+	daily := DbCoachList(DbCoachMust(t, "daily"), "daily")
+	qt := DbCoachList(pyx.PtQGet(t, "quality_trend", []any{}), "quality_trend")
 
 	var recent, older []pyx.JsonObj
 	for i, dv := range daily {
@@ -30,7 +32,7 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		if !ok {
 			pyx.PtQFail("db_coach_daily_not_dict")
 		}
-		for _, sv := range dbCoachList(pyx.PtQGet(d, "session_details", []any{}), "session_details") {
+		for _, sv := range DbCoachList(pyx.PtQGet(d, "session_details", []any{}), "session_details") {
 			sd, ok := sv.(pyx.JsonObj)
 			if !ok {
 				pyx.PtQFail("db_coach_session_detail_not_dict")
@@ -50,7 +52,7 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		var out []pyx.Num
 		for _, sd := range sessions {
 			if v := pyx.PtQGet(sd, key, nil); pyx.PtQTruthy(v) {
-				out = append(out, dbCoachNum(v, key))
+				out = append(out, DbCoachNum(v, key))
 			}
 		}
 		return out
@@ -65,9 +67,9 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 				if !ok {
 					pyx.PtQFail("db_coach_quality_trend_not_dict")
 				}
-				vals[i] = dbCoachNum(dbCoachMust(d, "avg_quality"), "avg_quality")
+				vals[i] = DbCoachNum(DbCoachMust(d, "avg_quality"), "avg_quality")
 			}
-			return dbCoachAvg(vals)
+			return DbCoachAvg(vals)
 		}
 		recentQ, priorQ := avgQ(qt[len(qt)-7:]), avgQ(qt[:len(qt)-7])
 		history = append(history, pyx.JsonKV{K: "quality_recent_avg", V: pyx.RoundN(recentQ, 1).Value()},
@@ -76,13 +78,13 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		switch {
 		case pyx.GT(delta, pyx.I(10)):
 			s.addBad("Quality Declining", "high",
-				"Average quality dropped from "+dbCoachFixed(priorQ, 0)+" to "+dbCoachFixed(recentQ, 0)+" over the last week",
+				"Average quality dropped from "+DbCoachFixed(priorQ, 0)+" to "+DbCoachFixed(recentQ, 0)+" over the last week",
 				"Check for new MCP servers, growing CLAUDE.md, or longer sessions causing context fill",
 				"Quality recovery prevents retry waste (typically 5,000-20,000 tokens per failed turn)")
 			s.score -= 8
 		case pyx.GT(delta, pyx.I(5)):
 			s.addBad("Quality Drifting Down", "low",
-				"Quality trending from "+dbCoachFixed(priorQ, 0)+" to "+dbCoachFixed(recentQ, 0),
+				"Quality trending from "+DbCoachFixed(priorQ, 0)+" to "+DbCoachFixed(recentQ, 0),
 				"Monitor for another week; consider proactive /compact in longer sessions", "Preventive")
 			s.score -= 3
 		}
@@ -92,23 +94,23 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 	if len(recent) > 0 && len(older) > 0 {
 		rd, od := truthyVals(recent, "duration_minutes"), truthyVals(older, "duration_minutes")
 		if len(rd) > 0 && len(od) > 0 {
-			rAvg, oAvg := dbCoachAvg(rd), dbCoachAvg(od)
+			rAvg, oAvg := DbCoachAvg(rd), DbCoachAvg(od)
 			history = append(history, pyx.JsonKV{K: "duration_recent_avg", V: pyx.RoundN(rAvg, 1).Value()},
 				pyx.JsonKV{K: "duration_prior_avg", V: pyx.RoundN(oAvg, 1).Value()})
 			if pyx.GT(rAvg, pyx.MulN(oAvg, pyx.Fl(1.5))) && pyx.GT(rAvg, pyx.I(60)) {
 				rt, ot := truthyVals(recent, "input_tokens"), truthyVals(older, "input_tokens")
-				grew := len(rt) > 0 && len(ot) > 0 && pyx.GT(dbCoachAvg(rt), pyx.MulN(dbCoachAvg(ot), pyx.Fl(1.25)))
+				grew := len(rt) > 0 && len(ot) > 0 && pyx.GT(DbCoachAvg(rt), pyx.MulN(DbCoachAvg(ot), pyx.Fl(1.25)))
 				if grew {
-					up := pyx.MulN(pyx.SubN(pyx.DivN(dbCoachAvg(rt), dbCoachAvg(ot)), pyx.I(1)), pyx.I(100))
+					up := pyx.MulN(pyx.SubN(pyx.DivN(DbCoachAvg(rt), DbCoachAvg(ot)), pyx.I(1)), pyx.I(100))
 					s.addBad("Session Duration Creep", "medium",
-						"Sessions averaging "+dbCoachFixed(rAvg, 0)+" min (was "+dbCoachFixed(oAvg, 0)+
-							" min) with per-session input volume up "+dbCoachFixed(up, 0)+"% — real context growth, not idle time",
+						"Sessions averaging "+DbCoachFixed(rAvg, 0)+" min (was "+DbCoachFixed(oAvg, 0)+
+							" min) with per-session input volume up "+DbCoachFixed(up, 0)+"% — real context growth, not idle time",
 						"Use /compact proactively around the midpoint. Break large tasks into focused sessions",
 						"Not estimated: duration is not a token measure; compacting earlier reduces context fill")
 					s.score -= 5
 				} else {
 					s.addBad("Session Duration Creep", "low",
-						"Elapsed sessions averaging "+dbCoachFixed(rAvg, 0)+" min (was "+dbCoachFixed(oAvg, 0)+
+						"Elapsed sessions averaging "+DbCoachFixed(rAvg, 0)+" min (was "+DbCoachFixed(oAvg, 0)+
 							" min); may include idle time and does not by itself indicate token waste",
 						"If sessions are genuinely busier (not just idle), compact proactively around the midpoint",
 						"Not estimated: elapsed session duration includes idle time and does not measure token waste")
@@ -120,7 +122,7 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 	// 3. Cache hit rate (model-switch aware).
 	var multi int64
 	for _, sd := range recent {
-		if pyx.GT(dbCoachNum(pyx.PtQGet(sd, "model_count", int64(1)), "model_count"), pyx.I(1)) {
+		if pyx.GT(DbCoachNum(pyx.PtQGet(sd, "model_count", int64(1)), "model_count"), pyx.I(1)) {
 			multi++
 		}
 	}
@@ -135,21 +137,21 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 			var out []pyx.Num
 			for _, sd := range sessions {
 				if v := pyx.PtQGet(sd, "cache_hit_rate", nil); v != nil {
-					out = append(out, dbCoachNum(v, "cache_hit_rate"))
+					out = append(out, DbCoachNum(v, "cache_hit_rate"))
 				}
 			}
 			return out
 		}
 		rc, oc := hits(recent), hits(older)
 		if len(rc) > 0 && len(oc) > 0 {
-			rAvg, oAvg := dbCoachAvg(rc), dbCoachAvg(oc)
+			rAvg, oAvg := DbCoachAvg(rc), DbCoachAvg(oc)
 			history = append(history, pyx.JsonKV{K: "cache_hit_recent_avg", V: pyx.RoundN(rAvg, 3).Value()},
 				pyx.JsonKV{K: "cache_hit_prior_avg", V: pyx.RoundN(oAvg, 3).Value()})
 			if pyx.GT(pyx.SubN(oAvg, rAvg), pyx.Fl(0.10)) && pyx.GT(oAvg, pyx.Fl(0.4)) {
 				if pyx.GT(multiPct, pyx.I(25)) {
 					s.addBad("Cache Hit Rate Dropping (Model Switches)", "low",
 						"Cache hit rate fell from "+dbDetectPct0(oAvg.Float())+" to "+dbDetectPct0(rAvg.Float())+", but "+
-							dbCoachFixed(multiPct, 0)+"% of recent sessions switched models mid-session. "+
+							DbCoachFixed(multiPct, 0)+"% of recent sessions switched models mid-session. "+
 							"Model switches invalidate the prompt cache (expected behavior)",
 						"Pick one model per session when possible. Use /model at session start, not mid-conversation. "+
 							"Subagent model routing (Haiku/Sonnet) is fine, it runs in separate contexts",
@@ -189,10 +191,10 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		}
 		dPct := pyx.MulN(pyx.DivN(pyx.I(low), pyx.I(int64(len(grades)))), pyx.I(100))
 		for _, g := range grades {
-			dist = colCountKey(dist, g.(string))
+			dist = collect.ColCountKey(dist, g.(string))
 		}
 		history = append(history, pyx.JsonKV{K: "grade_d_pct_recent", V: pyx.RoundN(dPct, 1).Value()}, pyx.JsonKV{K: "grade_distribution", V: dist})
-		detail := dbCoachFixed(dPct, 0) + "% of recent sessions scored D or below"
+		detail := DbCoachFixed(dPct, 0) + "% of recent sessions scored D or below"
 		switch {
 		case pyx.GT(dPct, pyx.I(50)):
 			s.addBad("Majority Low-Grade Sessions", "high", detail,
@@ -210,16 +212,16 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 
 	// 5. Cost awareness.
 	if tc := pyx.PtQGet(t, "total_cost_usd", nil); pyx.PtQTruthy(tc) {
-		total := dbCoachNum(tc, "total_cost_usd")
+		total := DbCoachNum(tc, "total_cost_usd")
 		period := pyx.PtQGet(t, "period_days", int64(30))
 		sessionsV := pyx.PtQGet(t, "session_count", int64(1))
-		perSession := pyx.DivN(total, pyx.MaxN(dbCoachNum(sessionsV, "session_count"), pyx.I(1)))
+		perSession := pyx.DivN(total, pyx.MaxN(DbCoachNum(sessionsV, "session_count"), pyx.I(1)))
 		history = append(history, pyx.JsonKV{K: "total_cost_usd", V: pyx.RoundN(total, 2).Value()},
 			pyx.JsonKV{K: "cost_per_session_usd", V: pyx.RoundN(perSession, 4).Value()},
 			pyx.JsonKV{K: "sessions_in_period", V: sessionsV})
 		if pyx.GT(perSession, pyx.Fl(2.0)) {
 			s.addBad("High Cost Per Session", "medium",
-				"Estimated API-equivalent cost: $"+dbCoachFixed(perSession, 2)+"/session ($"+dbCoachFixed(total, 2)+
+				"Estimated API-equivalent cost: $"+DbCoachFixed(perSession, 2)+"/session ($"+DbCoachFixed(total, 2)+
 					" across "+dbPlanStr(sessionsV)+" sessions in "+dbPlanStr(period)+" days); not a billing statement",
 				"Route simple tasks to Sonnet/Haiku. Use /compact in long sessions. Review unused skills",
 				"Not estimated: requires a measured model-routing or compression comparison")
@@ -233,7 +235,7 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 	for _, sd := range recent {
 		dv, qv := pyx.PtQGet(sd, "duration_minutes", nil), pyx.PtQGet(sd, "quality_score", nil)
 		if pyx.PtQTruthy(dv) && pyx.PtQTruthy(qv) {
-			pairs = append(pairs, pair{dbCoachNum(dv, "duration_minutes"), dbCoachNum(qv, "quality_score")})
+			pairs = append(pairs, pair{DbCoachNum(dv, "duration_minutes"), DbCoachNum(qv, "quality_score")})
 		}
 	}
 	if len(pairs) >= 10 {
@@ -247,7 +249,7 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 			}
 		}
 		if len(short) > 0 && len(long) > 0 {
-			sAvg, lAvg := dbCoachAvg(short), dbCoachAvg(long)
+			sAvg, lAvg := DbCoachAvg(short), DbCoachAvg(long)
 			history = append(history, pyx.JsonKV{K: "quality_short_sessions", V: pyx.RoundN(sAvg, 1).Value()},
 				pyx.JsonKV{K: "quality_long_sessions", V: pyx.RoundN(lAvg, 1).Value()})
 			if pyx.GT(pyx.SubN(sAvg, lAvg), pyx.I(15)) {
@@ -263,10 +265,10 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 			pyx.JsonKV{K: "compression_opportunity_tokens", V: opportunity.Value()})
 		if pyx.GT(opportunity, pyx.MulN(measured, pyx.I(2))) && pyx.GT(opportunity, pyx.I(100_000)) {
 			s.addBad("Compression Opportunity Gap", "low",
-				dbCoachComma(opportunity)+" tokens of shadow-only savings vs "+dbCoachComma(measured)+
+				DbCoachComma(opportunity)+" tokens of shadow-only savings vs "+DbCoachComma(measured)+
 					" measured. Active compression could save more",
 				"First-read skeletons and broader bash coverage can close this gap as cohorts promote",
-				"~"+dbCoachComma(opportunity)+" additional tokens recoverable")
+				"~"+DbCoachComma(opportunity)+" additional tokens recoverable")
 			s.score -= 2
 		}
 	}
@@ -274,7 +276,7 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 	// 8. Frequent model switching.
 	if pyx.GT(multiPct, pyx.I(40)) && len(recent) >= 5 {
 		s.addBad("Frequent Model Switching", "medium",
-			dbCoachFixed(multiPct, 0)+"% of recent sessions used multiple models. Each switch invalidates the "+
+			DbCoachFixed(multiPct, 0)+"% of recent sessions used multiple models. Each switch invalidates the "+
 				"prompt cache and can cause context quality drops",
 			"Set your preferred model at session start with /model. Route subagents to cheaper models via "+
 				"agent() opts instead of switching the main session model",
@@ -287,7 +289,7 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 // ---- trends._get_compression_coverage --------------------------------------------------------
 
 // measure._NON_SAVINGS_COMPRESSION_FEATURES
-var dbCoachNonSavingsFeatures = map[string]bool{
+var DbCoachNonSavingsFeatures = map[string]bool{
 	"fresh_session_nudge": true, "cohort_demoted": true, "first_read_edit_followup": true,
 	"cache_drop_warning": true, "agent_result_skeleton": true, "unknown": true, "loop_detection": true,
 	"cold_guard": true, "delta_read_reread": true, "context_advisory_shadow": true,
@@ -298,7 +300,7 @@ var dbCoachNonSavingsFeatures = map[string]bool{
 // _get_compression_coverage(days=30): "available" and the tokens_saved sums of the measured and
 // opportunity tiers (each tier sorted by events, descending, as the summed lists are).
 func dbCoachCompressionCoverage(c *dbcore.DbCtx) (available bool, measured, opportunity pyx.Num) {
-	dbCountedInitDB(c) // conn = _init_trends_db()
+	DbCountedInitDB(c) // conn = _init_trends_db()
 	db, err := c.DB()
 	if err != nil {
 		pyx.PtQFail("db_coach_trends_db_unreadable")
@@ -333,7 +335,7 @@ func dbCoachCompressionCoverage(c *dbcore.DbCtx) (available bool, measured, oppo
 	tiers := map[string][]entry{}
 	for _, r := range rows {
 		feature, _ := r[0].(string)
-		if _, isStr := r[0].(string); isStr && dbCoachNonSavingsFeatures[feature] {
+		if _, isStr := r[0].(string); isStr && DbCoachNonSavingsFeatures[feature] {
 			continue
 		}
 		cnt, orig, comp := orZero(r[2]), orZero(r[3]), orZero(r[4])

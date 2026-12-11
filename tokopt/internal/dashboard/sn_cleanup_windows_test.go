@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 import (
 	"os"
@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 )
 
 // snFakePluginRoot makes a directory that dbcore.ExFindPluginRoot accepts and points
@@ -54,7 +57,7 @@ func TestSnArchiveCleanupRetention(t *testing.T) {
 	snAge(t, stray, 400*time.Hour)
 
 	var code int
-	out, _ := snCapture(t, func() { code = runArchiveCleanup(nil) })
+	out, _ := snCapture(t, func() { code = cmdmisc.RunArchiveCleanup(nil) })
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
@@ -74,7 +77,7 @@ func TestSnArchiveCleanupRetention(t *testing.T) {
 	// a longer retention keeps everything
 	old = snArchiveSession(t, root, "old-session", "{\"chars\": 1}\n", 48*time.Hour)
 	t.Setenv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", "1000")
-	out, _ = snCapture(t, func() { code = runArchiveCleanup(nil) })
+	out, _ = snCapture(t, func() { code = cmdmisc.RunArchiveCleanup(nil) })
 	if !snExists(old) || !strings.Contains(out, "No stale archives to clean (all < 1000h old).") {
 		t.Errorf("retention override ignored: %q", out)
 	}
@@ -88,7 +91,7 @@ func TestSnArchiveCleanupOneSession(t *testing.T) {
 	a := snArchiveSession(t, root, "sess-a", "{\"chars\": 7}\n", time.Minute) // fresh: an explicit id deletes it anyway
 	b := snArchiveSession(t, root, "sess-b", "{\"chars\": 9}\n", time.Minute)
 
-	out, _ := snCapture(t, func() { runArchiveCleanup([]string{"sess-a"}) })
+	out, _ := snCapture(t, func() { cmdmisc.RunArchiveCleanup([]string{"sess-a"}) })
 	if snExists(a) || !snExists(b) {
 		t.Errorf("sess-a kept=%v sess-b kept=%v", snExists(a), snExists(b))
 	}
@@ -96,7 +99,7 @@ func TestSnArchiveCleanupOneSession(t *testing.T) {
 		t.Errorf("output: %q", out)
 	}
 
-	out, _ = snCapture(t, func() { runArchiveCleanup([]string{"never-was"}) })
+	out, _ = snCapture(t, func() { cmdmisc.RunArchiveCleanup([]string{"never-was"}) })
 	if !strings.Contains(out, "No archive found for session never-was.") || !snExists(b) {
 		t.Errorf("unknown session: %q", out)
 	}
@@ -104,8 +107,8 @@ func TestSnArchiveCleanupOneSession(t *testing.T) {
 	// path tricks are sanitised to a name inside the root, never outside it
 	outside := t.TempDir()
 	snWrite(t, filepath.Join(outside, "precious.txt"), "keep")
-	snCapture(t, func() { runArchiveCleanup([]string{`..\..\` + filepath.Base(outside)}) })
-	snCapture(t, func() { runArchiveCleanup([]string{outside}) })
+	snCapture(t, func() { cmdmisc.RunArchiveCleanup([]string{`..\..\` + filepath.Base(outside)}) })
+	snCapture(t, func() { cmdmisc.RunArchiveCleanup([]string{outside}) })
 	if !snExists(filepath.Join(outside, "precious.txt")) {
 		t.Error("an explicit session id reached outside the archive root")
 	}
@@ -124,8 +127,8 @@ func TestSnArchiveCleanupDoesNotFollowLinks(t *testing.T) {
 	snAge(t, outside, 500*time.Hour)
 	link := filepath.Join(root, "linked-session")
 	snLinkDir(t, link, outside)
-	snCapture(t, func() { runArchiveCleanup(nil) })
-	snCapture(t, func() { runArchiveCleanup([]string{"linked-session"}) })
+	snCapture(t, func() { cmdmisc.RunArchiveCleanup(nil) })
+	snCapture(t, func() { cmdmisc.RunArchiveCleanup([]string{"linked-session"}) })
 	if !snExists(filepath.Join(outside, "precious.txt")) {
 		t.Error("cleanup deleted through a link")
 	}
@@ -134,7 +137,7 @@ func TestSnArchiveCleanupDoesNotFollowLinks(t *testing.T) {
 func TestSnArchiveCleanupWithoutArchive(t *testing.T) {
 	snIsolate(t)
 	snFakePluginRoot(t)
-	out, _ := snCapture(t, func() { runArchiveCleanup(nil) })
+	out, _ := snCapture(t, func() { cmdmisc.RunArchiveCleanup(nil) })
 	if !strings.Contains(out, "No archive directory found. Nothing to clean.") {
 		t.Errorf("output: %q", out)
 	}
@@ -155,7 +158,7 @@ func TestSnReadCacheClearAll(t *testing.T) {
 	snWrite(t, other, "x")
 
 	var code int
-	snCapture(t, func() { code = runReadCacheClear([]string{"--quiet"}) })
+	snCapture(t, func() { code = maint.RunReadCacheClear([]string{"--quiet"}) })
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}
@@ -183,7 +186,7 @@ func TestSnReadCacheClearOneSession(t *testing.T) {
 		snWrite(t, filepath.Join(cache, f), "x")
 	}
 	var code int
-	_, errOut := snCapture(t, func() { code = runReadCacheClear([]string{"--session", "sess1"}) })
+	_, errOut := snCapture(t, func() { code = maint.RunReadCacheClear([]string{"--session", "sess1"}) })
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, errOut)
 	}
@@ -200,7 +203,7 @@ func TestSnReadCacheClearOneSession(t *testing.T) {
 	// a hostile id is reduced to its safe characters: it cannot name a path outside the cache
 	outside := filepath.Join(snap, "victim.json")
 	snWrite(t, outside, "x")
-	snCapture(t, func() { runReadCacheClear([]string{"--session", `..\victim`, "--quiet"}) })
+	snCapture(t, func() { maint.RunReadCacheClear([]string{"--session", `..\victim`, "--quiet"}) })
 	if !snExists(outside) {
 		t.Error("a path-like session id deleted a file outside the cache")
 	}

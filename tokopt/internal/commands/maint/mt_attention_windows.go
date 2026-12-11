@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package maint
 
 // mt_attention_windows.go: `tokopt attention-score [FILE] [--json]` and
 // `tokopt attention-optimize [FILE] [--dry-run] [--apply]` (cli.py branches of
@@ -21,6 +21,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -57,7 +59,7 @@ func mtParseSections(path string) []*mtSection {
 	rs := []rune(text)
 	ms := mtFindAll(mtRe(`^(#{1,2})\s+(.+)`, pyx.ReM), text)
 	if len(ms) == 0 {
-		return []*mtSection{{title: mtPathName(path), content: text, chars: int64(len(rs)), lines: pyx.SplitLines(text)}}
+		return []*mtSection{{title: MtPathName(path), content: text, chars: int64(len(rs)), lines: pyx.SplitLines(text)}}
 	}
 	var out []*mtSection
 	if first := ms[0].Index; first > 0 {
@@ -155,7 +157,7 @@ func mtAnalyze(sections []*mtSection) int64 {
 func mtPct(f float64) int64 { return pyx.TruncInt(f * 100) }
 
 func mtPosStr(start, end float64) string {
-	return mtItoa(mtPct(start)) + "-" + mtItoa(mtPct(end)) + "%"
+	return MtItoa(mtPct(start)) + "-" + MtItoa(mtPct(end)) + "%"
 }
 
 // mtAttentionTarget is the file both commands read: str(Path(arg).expanduser()),
@@ -189,9 +191,9 @@ func mtSectionCounts(sections []*mtSection) ([]string, []int64) {
 
 // ---- attention-score ------------------------------------------------------------------
 
-func runAttentionScore(args []string) int {
+func RunAttentionScore(args []string) int {
 	asJSON := settings.ContainsStr(args, "--json")
-	return mcRun(func(e *platform.Env, out *strings.Builder) int {
+	return cmdmisc.McRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		sections, fp, ok := mtAttentionTarget(e, args, line)
 		if !ok {
@@ -211,7 +213,7 @@ func runAttentionScore(args []string) int {
 						{K: "section", V: s.title},
 						{K: "position", V: mtPosStr(s.posStart, s.posEnd)},
 						{K: "critical_count", V: int64(len(s.rules))},
-						{K: "critical_rules", V: mtStrList(s.rules)},
+						{K: "critical_rules", V: MtStrList(s.rules)},
 					})
 				}
 			}
@@ -226,7 +228,7 @@ func runAttentionScore(args []string) int {
 					{K: "zone", V: s.zone},
 					{K: "critical_count", V: int64(len(s.rules))},
 					{K: "tokens", V: s.tokens},
-					{K: "critical_rules", V: mtStrList(s.rules)},
+					{K: "critical_rules", V: MtStrList(s.rules)},
 				})
 			}
 			line(quality.JsonDumpsIndent(pyx.JsonObj{
@@ -241,32 +243,32 @@ func runAttentionScore(args []string) int {
 			return 0
 		}
 		display := strings.ReplaceAll(fp, mtHome(), "~")
-		line("\n  Attention Score: " + mtPathName(fp))
+		line("\n  Attention Score: " + MtPathName(fp))
 		line("  " + strings.Repeat("=", 50))
 		line("  File: " + display)
-		line("  Sections: " + mtItoa(int64(len(sections))) + " | Tokens: ~" + mtComma(totalTokens))
-		line("  Critical rules in LOW attention zone: " + mtItoa(lowCritical))
+		line("  Sections: " + MtItoa(int64(len(sections))) + " | Tokens: ~" + MtComma(totalTokens))
+		line("  Critical rules in LOW attention zone: " + MtItoa(lowCritical))
 		line("")
 		line("  Section Analysis:")
-		line("    " + mcPadRight("Position", 10) + " " + mcPadRight("Zone", 6) + "  " + mcPadRight("Section", 32) + " " +
-			mcPadRight("Critical", 10) + " " + mtPadL("Tokens", 6))
-		line("    " + mcPadRight("--------", 10) + " " + mcPadRight("------", 6) + "  " +
-			mcPadRight("----------------------------", 32) + " " + mcPadRight("--------", 10) + " " + mtPadL("------", 6))
+		line("    " + cmdmisc.McPadRight("Position", 10) + " " + cmdmisc.McPadRight("Zone", 6) + "  " + cmdmisc.McPadRight("Section", 32) + " " +
+			cmdmisc.McPadRight("Critical", 10) + " " + MtPadL("Tokens", 6))
+		line("    " + cmdmisc.McPadRight("--------", 10) + " " + cmdmisc.McPadRight("------", 6) + "  " +
+			cmdmisc.McPadRight("----------------------------", 32) + " " + cmdmisc.McPadRight("--------", 10) + " " + MtPadL("------", 6))
 		for _, s := range sections {
 			flag := ""
 			if s.zone == "LOW" && len(s.rules) > 0 {
 				flag = "  !!!"
 			}
-			line("    " + mcPadRight(mtPosStr(s.posStart, s.posEnd), 10) + " " + mcPadRight(s.zone, 6) + "  " +
-				mcPadRight(pyx.RuneHead(s.title, 30), 32) + " " + mcPadRight(mtItoa(int64(len(s.rules))), 10) +
-				mtPadL(flag, 5) + " " + mtPadL(mtItoa(s.tokens), 6))
+			line("    " + cmdmisc.McPadRight(mtPosStr(s.posStart, s.posEnd), 10) + " " + cmdmisc.McPadRight(s.zone, 6) + "  " +
+				cmdmisc.McPadRight(pyx.RuneHead(s.title, 30), 32) + " " + cmdmisc.McPadRight(MtItoa(int64(len(s.rules))), 10) +
+				MtPadL(flag, 5) + " " + MtPadL(MtItoa(s.tokens), 6))
 		}
 		if len(warned) > 0 {
 			line("")
 			line("  ATTENTION WARNINGS:")
 			for _, s := range warned {
 				n := int64(len(s.rules))
-				line("  - \"" + s.title + "\" has " + mtItoa(n) + " critical rule" + mtPlural(n) + " in LOW zone (" +
+				line("  - \"" + s.title + "\" has " + MtItoa(n) + " critical rule" + mtPlural(n) + " in LOW zone (" +
 					mtPosStr(s.posStart, s.posEnd) + ")")
 				for _, r := range s.rules[:min(5, len(s.rules))] {
 					if pyx.RuneLen(r) > 80 {
@@ -277,7 +279,7 @@ func runAttentionScore(args []string) int {
 				line("    -> Move to first 30% or last 30% of file")
 			}
 		}
-		line("\n  Overall score: " + mtItoa(score) + "/100 (" + mtItoa(lowCritical) + " critical rule" +
+		line("\n  Overall score: " + MtItoa(score) + "/100 (" + MtItoa(lowCritical) + " critical rule" +
 			mtPlural(lowCritical) + " at risk)")
 		line("")
 		return 0
@@ -286,9 +288,9 @@ func runAttentionScore(args []string) int {
 
 // ---- attention-optimize ---------------------------------------------------------------
 
-func runAttentionOptimize(args []string) int {
+func RunAttentionOptimize(args []string) int {
 	apply := settings.ContainsStr(args, "--apply")
-	return mcRun(func(e *platform.Env, out *strings.Builder) int {
+	return cmdmisc.McRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		scored, fp, ok := mtAttentionTarget(e, args, line)
 		if !ok {
@@ -348,14 +350,14 @@ func runAttentionOptimize(args []string) int {
 			}
 			reason := ""
 			if n := int64(len(s.rules)); n > 0 && o.zone == "LOW" && mtZone(starts[i], ends[i]) == "HIGH" {
-				reason = " <- has " + mtItoa(n) + " critical rule" + mtPlural(n)
+				reason = " <- has " + MtItoa(n) + " critical rule" + mtPlural(n)
 			}
 			moves = append(moves, "MOVE: \""+s.title+"\" ("+oldPct+" -> "+mtPosStr(starts[i], ends[i])+")"+reason)
 		}
 		display := strings.ReplaceAll(fp, mtHome(), "~")
 
 		if !apply {
-			hint := mtMeasureHint("  To apply: python3 measure.py attention-optimize " + display + " --apply")
+			hint := MtMeasureHint("  To apply: python3 measure.py attention-optimize " + display + " --apply")
 			line("\n  Attention Optimizer (DRY RUN)")
 			line("  " + strings.Repeat("=", 50))
 			line("  File: " + display)
@@ -365,8 +367,8 @@ func runAttentionOptimize(args []string) int {
 				line("    " + m)
 			}
 			line("")
-			line("  Before: " + mtItoa(before) + "/100 attention score")
-			line("  After:  " + mtItoa(after) + "/100 attention score (estimated)")
+			line("  Before: " + MtItoa(before) + "/100 attention score")
+			line("  After:  " + MtItoa(after) + "/100 attention score (estimated)")
 			line("")
 			line(hint)
 			line("")
@@ -383,7 +385,7 @@ func runAttentionOptimize(args []string) int {
 		backup := fp + "." + platform.MtEnvLocalNaive(e, time.Now()).Format("20060102-150405") + ".bak"
 		// The first write: past it nothing hands off.
 		mtBackup(fp, backup)
-		tmp, err := mtTempCreate(mtPathParent(fp), ".tmp")
+		tmp, err := mtTempCreate(MtPathParent(fp), ".tmp")
 		if err == nil {
 			if err = tmp.text(content.String()); err == nil {
 				err = tmp.replace(fp)
@@ -405,8 +407,8 @@ func runAttentionOptimize(args []string) int {
 			line("    " + m)
 		}
 		line("")
-		line("  Before: " + mtItoa(before) + "/100 attention score")
-		line("  After:  " + mtItoa(after) + "/100 attention score")
+		line("  Before: " + MtItoa(before) + "/100 attention score")
+		line("  After:  " + MtItoa(after) + "/100 attention score")
 		line("")
 		return 0
 	})

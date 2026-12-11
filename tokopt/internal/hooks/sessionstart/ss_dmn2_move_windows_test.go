@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package sessionstart
 
 import (
 	"encoding/binary"
@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
+
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -40,21 +42,21 @@ func TestSsDmn2MoveTask(t *testing.T) {
 	write(filepath.Join(root, "skills", "token-optimizer", "scripts", "keep"), "")
 	write(filepath.Join(snap, ssDmn2DashboardName), "<html></html>")
 
-	oldSandbox, oldXML := ssDmnSandboxed, ssDmnTaskXML
-	oldRun, oldNet, oldVerify := ssDmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull
+	oldSandbox, oldXML := SsDmnSandboxed, ssDmnTaskXML
+	oldRun, oldNet, oldVerify := SsDmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull
 	oldSleep, oldToken := ssDmn2Sleep, ssDmn2NewToken
 	t.Cleanup(func() {
-		ssDmnSandboxed, ssDmnTaskXML = oldSandbox, oldXML
-		ssDmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull = oldRun, oldNet, oldVerify
+		SsDmnSandboxed, ssDmnTaskXML = oldSandbox, oldXML
+		SsDmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull = oldRun, oldNet, oldVerify
 		ssDmn2Sleep, ssDmn2NewToken = oldSleep, oldToken
 	})
 
 	command := filepath.Join(dir, "pythonw.exe")
 	var calls []string
 	var created string // the <Command> of the last /Create
-	ssDmnSandboxed = func(*settings.SsCtx) bool { return false }
+	SsDmnSandboxed = func(*settings.SsCtx) bool { return false }
 	ssDmnTaskXML = func() (string, bool) { return "<Command>" + command + "</Command>", true }
-	ssDmn2Schtasks = func(args []string, _ time.Duration) ssDmn2Proc {
+	SsDmn2Schtasks = func(args []string, _ time.Duration) ssDmn2Proc {
 		calls = append(calls, args[0])
 		if args[0] == "/Create" {
 			created = ssDmn2TestXMLCommand(t, args[2])
@@ -84,7 +86,7 @@ func TestSsDmn2MoveTask(t *testing.T) {
 	if !platform.SamePath(created, exe) {
 		t.Errorf("task created for %q, want %q", created, exe)
 	}
-	if _, err := os.Stat(filepath.Join(snap, ssDmnScriptName)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(snap, hookmisc.SsDmnScriptName)); !os.IsNotExist(err) {
 		t.Errorf("the Python daemon script was written: %v", err)
 	}
 	if c.Out.Len() != 0 {

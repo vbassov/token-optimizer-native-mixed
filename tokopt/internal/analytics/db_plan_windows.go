@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_plan_windows.go: the Plan tab's markdown (unit "plan", key "plan").
 //
@@ -94,7 +94,7 @@ func dbPlanAsInt(v any, what string) int64 {
 
 func dbPlanComma(n int64) string { return ledger.DbDetectComma(n) }
 
-func dbPlanItoa(n int64) string { return strconv.FormatInt(n, 10) }
+func DbPlanItoa(n int64) string { return strconv.FormatInt(n, 10) }
 
 // dbPlanJoinNames is ', '.join(_strip_ansi(str(x))) over names.
 func dbPlanJoinNames(names []any) string {
@@ -145,9 +145,9 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 		excess := memLines - 200
 		est := pyx.TruncInt(float64(excess) * (float64(memTokens) / float64(max(memLines, 1))))
 		b.quick = append(b.quick,
-			"**Trim MEMORY.md from "+dbPlanItoa(memLines)+" to under 200 lines**: "+
+			"**Trim MEMORY.md from "+DbPlanItoa(memLines)+" to under 200 lines**: "+
 				"Claude auto-loads the first 200 lines of MEMORY.md every session. "+
-				"Your file is "+dbPlanItoa(memLines)+" lines ("+dbPlanComma(memTokens)+" tokens). The extra "+dbPlanItoa(excess)+" lines "+
+				"Your file is "+DbPlanItoa(memLines)+" lines ("+dbPlanComma(memTokens)+" tokens). The extra "+DbPlanItoa(excess)+" lines "+
 				"are truncated from the visible context but their tokens are still counted toward your window.\n"+
 				"  Review each entry and ask: is this still accurate? Is it actionable today? "+
 				"Could it live in a topic-specific file (e.g., debugging.md, patterns.md) in the memory/ directory instead? "+
@@ -157,8 +157,8 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 				"~"+dbPlanComma(est)+" tokens recoverable.")
 	} else if memLines > 150 {
 		b.quick = append(b.quick,
-			"**MEMORY.md approaching 200-line limit ("+dbPlanItoa(memLines)+" lines)**: "+
-				"Claude truncates MEMORY.md after 200 lines. You have "+dbPlanItoa(200-memLines)+" lines of headroom. "+
+			"**MEMORY.md approaching 200-line limit ("+DbPlanItoa(memLines)+" lines)**: "+
+				"Claude truncates MEMORY.md after 200 lines. You have "+DbPlanItoa(200-memLines)+" lines of headroom. "+
 				"Proactively move detailed notes to topic files in the memory/ directory. "+
 				"Keep MEMORY.md as an index of high-signal, frequently-referenced items.")
 	}
@@ -194,7 +194,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 			target := pyx.TruncInt(200 * tpl)
 			if rec := max(0, tokens-target); rec > 0 {
 				b.quick = append(b.quick,
-					"**Slim "+label+" ("+dbPlanComma(tokens)+" tokens, "+dbPlanItoa(lines)+" lines; target under 200 lines)**: "+
+					"**Slim "+label+" ("+dbPlanComma(tokens)+" tokens, "+DbPlanItoa(lines)+" lines; target under 200 lines)**: "+
 						"Everything in this CLAUDE.md loads every single message you send. "+
 						"Anthropic recommends under 200 lines per CLAUDE.md file (https://code.claude.com/docs/en/memory). "+
 						"The ~300 lines / ~4,500 tokens figure is an internal heuristic, not an Anthropic recommendation — "+
@@ -210,7 +210,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 			}
 		} else if lines > 200 && tokens > 5000 {
 			b.medium = append(b.medium,
-				"**Consider slimming "+label+" ("+dbPlanItoa(lines)+" lines, "+dbPlanComma(tokens)+" tokens)**: "+
+				"**Consider slimming "+label+" ("+DbPlanItoa(lines)+" lines, "+dbPlanComma(tokens)+" tokens)**: "+
 					"This CLAUDE.md is over Anthropic's documented 200-line guidance (https://code.claude.com/docs/en/memory) but not critically large. "+
 					"Review for any sections that could become skills or reference files. "+
 					"Focus on content that's only relevant for specific workflows.")
@@ -218,8 +218,8 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 	}
 
 	// detect_runtime() is always "claude".
-	product := dbPlanProductFromFacade(c)
-	b.quick = append(b.quick, dbPlanListingMessage(product), dbPlanConnectorMessage(product))
+	product := DbPlanProductFromFacade(c)
+	b.quick = append(b.quick, DbPlanListingMessage(product), DbPlanConnectorMessage(product))
 	b.quick = append(b.quick, dbPlanSkillRecommendations(comps, trends)...)
 
 	// Rule 4: file exclusion rules.
@@ -307,8 +307,8 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 	cmdCount, cmdTokens := dbPlanIntGet(cmds, "count", 0), dbPlanIntGet(cmds, "tokens", 0)
 	if cmdCount > 30 {
 		b.quick = append(b.quick,
-			"**Archive unused commands ("+dbPlanItoa(cmdCount)+" commands, "+dbPlanComma(cmdTokens)+" tokens)**: "+
-				"You have "+dbPlanItoa(cmdCount)+" custom commands. Each adds ~50 tokens to the command menu, every session. "+
+			"**Archive unused commands ("+DbPlanItoa(cmdCount)+" commands, "+dbPlanComma(cmdTokens)+" tokens)**: "+
+				"You have "+DbPlanItoa(cmdCount)+" custom commands. Each adds ~50 tokens to the command menu, every session. "+
 				"Review the list and archive rarely-used commands to ~/.claude/commands/_archived/.\n"+
 				"  Good archive candidates: one-time setup commands, project-specific commands for finished projects, "+
 				"and commands superseded by skills. Keep: daily-use commands, automation triggers, "+
@@ -316,7 +316,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 				"~"+dbPlanComma(cmdTokens)+" tokens recoverable.")
 	} else if cmdCount > 20 {
 		b.medium = append(b.medium,
-			"**Review "+dbPlanItoa(cmdCount)+" commands ("+dbPlanComma(cmdTokens)+" tokens)**: "+
+			"**Review "+DbPlanItoa(cmdCount)+" commands ("+dbPlanComma(cmdTokens)+" tokens)**: "+
 				"Consider archiving rarely-used commands to ~/.claude/commands/_archived/ to reduce menu overhead. "+
 				"~"+dbPlanComma(cmdTokens)+" tokens recoverable.")
 	}
@@ -459,7 +459,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 		first := dupes[0].V.([]any)
 		example := min(len(first), 2)
 		b.quick = append(b.quick,
-			"**Remove "+dbPlanItoa(count)+" duplicate plugin skills (likely from worktrees)**: "+
+			"**Remove "+DbPlanItoa(count)+" duplicate plugin skills (likely from worktrees)**: "+
 				"These skills are loaded "+strconv.Itoa(example)+"+ times each because the plugin registry "+
 				"has multiple install paths: "+dbPlanJoinNames(names[:min(5, len(names))])+".\n"+
 				"  Claude Code loads skills from EVERY registered install path, so duplicates "+
@@ -512,9 +512,9 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 		always := dbPlanIntGet(rules, "always_loaded", 0)
 		alwaysTokens := dbPlanIntGet(rules, "always_loaded_tokens", rulesTokens)
 		b.medium = append(b.medium,
-			"**Review "+dbPlanItoa(rulesCount)+" rule files ("+dbPlanComma(rulesTokens)+" tokens, "+dbPlanItoa(always)+" always-loaded)**: "+
+			"**Review "+DbPlanItoa(rulesCount)+" rule files ("+dbPlanComma(rulesTokens)+" tokens, "+DbPlanItoa(always)+" always-loaded)**: "+
 				"Files in .claude/rules/ without a paths: frontmatter field load every session regardless "+
-				"of which project you're in. Review whether all "+dbPlanItoa(always)+" always-loaded rules are still relevant.\n"+
+				"of which project you're in. Review whether all "+DbPlanItoa(always)+" always-loaded rules are still relevant.\n"+
 				"  Add 'paths:' frontmatter to scope rules to specific directories. "+
 				"Consolidate overlapping rules into fewer files. "+
 				"Archive stale rules (old project conventions, resolved style decisions). "+
@@ -526,7 +526,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 	impCount, impTokens := dbPlanIntGet(imports, "count", 0), dbPlanIntGet(imports, "tokens", 0)
 	if impCount > 0 && impTokens > 500 {
 		b.medium = append(b.medium,
-			"**Review @imports in CLAUDE.md ("+dbPlanItoa(impCount)+" imports, "+dbPlanComma(impTokens)+" tokens)**: "+
+			"**Review @imports in CLAUDE.md ("+DbPlanItoa(impCount)+" imports, "+dbPlanComma(impTokens)+" tokens)**: "+
 				"Each @import pulls a file into every message. Total: "+dbPlanComma(impTokens)+" tokens.\n"+
 				"  Ask for each import: does this need to load every single message? "+
 				"If it's a reference doc, coding standard, or config guide, consider converting it to "+
@@ -541,7 +541,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 	if mcpTokens > 2000 {
 		servers := dbPlanIntGet(mcp, "server_count", 0)
 		b.medium = append(b.medium,
-			"**Review MCP server overhead ("+dbPlanItoa(servers)+" servers, ~"+dbPlanComma(mcpTokens)+" tokens)**: "+
+			"**Review MCP server overhead ("+DbPlanItoa(servers)+" servers, ~"+dbPlanComma(mcpTokens)+" tokens)**: "+
 				"MCP tools add up. Each deferred tool costs ~15 tokens in the Tool Search menu, "+
 				"plus server instructions.\n"+
 				"  Review your MCP servers in settings.json. Disable servers you rarely use "+
@@ -572,7 +572,7 @@ func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) strin
 	// non-ASCII letter whose lowercase is ASCII is the Kelvin sign, "k"; U+0130
 	// keeps a U+0307), as in db_coach_windows.go.
 	if v, _ := qualitypkg.ResolveFeatureEnv(c.Env, "ENABLE_CLAUDEAI_MCP_SERVERS"); !pyx.PtQASCII(v) || strings.ToLower(v) != "false" {
-		local := dbPlanItoa(dbPlanIntGet(mcp, "server_count", 0))
+		local := DbPlanItoa(dbPlanIntGet(mcp, "server_count", 0))
 		b.medium = append(b.medium,
 			"**Check for cloud-synced MCP servers (~300-500 tokens each)**: "+
 				"You have "+local+" locally configured MCP servers, but Claude Code can also "+

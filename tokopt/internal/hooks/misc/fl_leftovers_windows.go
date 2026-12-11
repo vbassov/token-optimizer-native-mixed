@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 // fl_leftovers_windows.go: the daily sweep of leftover files in the plugin's
 // data folder (SNAPSHOT_DIR) and config folder (the folder of config.json),
@@ -62,14 +62,14 @@ const (
 	flLeftoverDebrisAge  = 24 * time.Hour     // crash debris and Python leftovers
 	flLeftoverStateAge   = 7 * 24 * time.Hour // per-session state read while a session may resume
 	flLeftoverMarkerAge  = 2 * 24 * time.Hour // per-session leases and throttle markers
-	flLeftoverTempAge    = time.Hour          // tokopt's own temp files
+	FlLeftoverTempAge    = time.Hour          // tokopt's own temp files
 	flLeftoverBudget     = 2 * time.Second    // wall time of one sweep
 	flLeftoverMaxEntries = 5000               // entries read per folder
-	flLeftoverMarker     = ".leftover-sweep.last"
+	FlLeftoverMarker     = ".leftover-sweep.last"
 	flLeftoverLeaseRead  = 1 << 16 // bytes of a lease file searched for a nonce
 
-	flLeftoverData   = 1 // the rules of the data folder
-	flLeftoverConfig = 2 // the rules of the config folder
+	FlLeftoverData   = 1 // the rules of the data folder
+	FlLeftoverConfig = 2 // the rules of the config folder
 )
 
 const flLeftoverUUID = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
@@ -107,23 +107,23 @@ func (c *flCtx) leftovers() {
 		if !c.end.IsZero() && c.end.Before(stop) {
 			stop = c.end
 		}
-		flSweepLeftovers(c.snap, cfg, now, stop)
+		FlSweepLeftovers(c.snap, cfg, now, stop)
 	})
 }
 
-// flSweepLeftovers sweeps snap (data rules) and cfg (config rules) when the
+// FlSweepLeftovers sweeps snap (data rules) and cfg (config rules) when the
 // daily marker in snap is due, until stop. It returns the files removed.
-func flSweepLeftovers(snap, cfg string, now, stop time.Time) int {
-	if snap == "" || !platform.PgIsRealDir(snap) || !flLeftoversDue(filepath.Join(snap, flLeftoverMarker), now) {
+func FlSweepLeftovers(snap, cfg string, now, stop time.Time) int {
+	if snap == "" || !platform.PgIsRealDir(snap) || !flLeftoversDue(filepath.Join(snap, FlLeftoverMarker), now) {
 		return 0
 	}
 	removed := 0
 	if cfg != "" && platform.SamePath(cfg, snap) {
-		return flSweepLeftoverDir(snap, flLeftoverData|flLeftoverConfig, now, stop)
+		return flSweepLeftoverDir(snap, FlLeftoverData|FlLeftoverConfig, now, stop)
 	}
-	removed += flSweepLeftoverDir(snap, flLeftoverData, now, stop)
+	removed += flSweepLeftoverDir(snap, FlLeftoverData, now, stop)
 	if cfg != "" {
-		removed += flSweepLeftoverDir(cfg, flLeftoverConfig, now, stop)
+		removed += flSweepLeftoverDir(cfg, FlLeftoverConfig, now, stop)
 	}
 	return removed
 }
@@ -170,7 +170,7 @@ func flSweepLeftoverDir(dir string, rules int, now, stop time.Time) int {
 		if !time.Now().Before(stop) {
 			break
 		}
-		j := flLeftoverRule(dir, e.Name(), rules)
+		j := FlLeftoverRule(dir, e.Name(), rules)
 		if j != nil && flLeftoverRemove(filepath.Join(dir, e.Name()), now, j) {
 			removed++
 		}
@@ -181,12 +181,12 @@ func flSweepLeftoverDir(dir string, rules int, now, stop time.Time) int {
 // flLeftoverJudge is what a name allows: the age before it may go, and a
 // last check on the open file (true keeps it).
 type flLeftoverJudge struct {
-	minAge time.Duration
+	MinAge time.Duration
 	keep   func(fi *windows.ByHandleFileInformation) bool
 }
 
-// flLeftoverRule is the rule for name in dir, nil when no rule deletes it.
-func flLeftoverRule(dir, name string, rules int) *flLeftoverJudge {
+// FlLeftoverRule is the rule for name in dir, nil when no rule deletes it.
+func FlLeftoverRule(dir, name string, rules int) *flLeftoverJudge {
 	if strings.HasSuffix(strings.ToLower(name), ".lock") {
 		return nil // an OS lock file: never
 	}
@@ -194,29 +194,29 @@ func flLeftoverRule(dir, name string, rules int) *flLeftoverJudge {
 		lease, kind, nonce := filepath.Join(dir, m[1]), m[2], m[3]
 		switch {
 		case kind == "candidate" && len(nonce) == 32:
-			return &flLeftoverJudge{minAge: flLeftoverDebrisAge, keep: func(fi *windows.ByHandleFileInformation) bool {
+			return &flLeftoverJudge{MinAge: flLeftoverDebrisAge, keep: func(fi *windows.ByHandleFileInformation) bool {
 				return fi.NumberOfLinks != 1 || flLeaseOwnerLive(lease, nonce, fi)
 			}}
 		case kind == "reclaim" && len(nonce) == 32, kind == "stale" && len(nonce) >= 8 && len(nonce) <= 64:
-			return &flLeftoverJudge{minAge: flLeftoverDebrisAge}
+			return &flLeftoverJudge{MinAge: flLeftoverDebrisAge}
 		}
 		return nil
 	}
 	if flGoTempRe().MatchString(name) || platform.IsAtomicTempName(name) {
-		return &flLeftoverJudge{minAge: flLeftoverTempAge}
+		return &flLeftoverJudge{MinAge: FlLeftoverTempAge}
 	}
-	if rules&flLeftoverData != 0 && (name == ssDmnScriptName || name == ssDmnLauncherName) {
-		return &flLeftoverJudge{minAge: flLeftoverDebrisAge}
+	if rules&FlLeftoverData != 0 && (name == SsDmnScriptName || name == SsDmnLauncherName) {
+		return &flLeftoverJudge{MinAge: flLeftoverDebrisAge}
 	}
-	if rules&flLeftoverConfig != 0 {
+	if rules&FlLeftoverConfig != 0 {
 		if flPyTempRe().MatchString(name) {
-			return &flLeftoverJudge{minAge: flLeftoverDebrisAge}
+			return &flLeftoverJudge{MinAge: flLeftoverDebrisAge}
 		}
 		if flSessionStateRe().MatchString(name) {
-			return &flLeftoverJudge{minAge: flLeftoverStateMinAge()}
+			return &flLeftoverJudge{MinAge: flLeftoverStateMinAge()}
 		}
 		if flSessionMarkerRe().MatchString(name) {
-			return &flLeftoverJudge{minAge: flLeftoverMarkerAge}
+			return &flLeftoverJudge{MinAge: flLeftoverMarkerAge}
 		}
 	}
 	return nil
@@ -265,7 +265,7 @@ func flLeftoverOpen(path string, access uint32) (windows.Handle, *windows.ByHand
 }
 
 // flLeftoverRemove deletes path when j allows it: a plain, writable file not
-// modified for j.minAge (a future time keeps it) that j.keep does not keep.
+// modified for j.MinAge (a future time keeps it) that j.keep does not keep.
 // The file judged is the one deleted (delete-on-close on the same handle).
 func flLeftoverRemove(path string, now time.Time, j *flLeftoverJudge) bool {
 	h, fi, err := flLeftoverOpen(path, windows.DELETE|windows.FILE_READ_ATTRIBUTES)
@@ -278,7 +278,7 @@ func flLeftoverRemove(path string, now time.Time, j *flLeftoverJudge) bool {
 		return false
 	}
 	mtime := time.Unix(0, fi.LastWriteTime.Nanoseconds())
-	if age := now.Sub(mtime); age < j.minAge {
+	if age := now.Sub(mtime); age < j.MinAge {
 		return false
 	}
 	if j.keep != nil && j.keep(fi) {

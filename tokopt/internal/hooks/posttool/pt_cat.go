@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_cat.go: Step 3 of bash_compress_hook (pipe_file_compress.hook_try_cat_reread):
 // a bare unranged `cat <file>` of a file the session already read in full and
@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -264,21 +266,21 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !storepkg.PtSessionIDOK(sid) {
 		return nil, false, false
 	}
-	vis, eg := ptVisRegex(), ptEmitGateRegex()
+	vis, eg := PtVisRegex(), PtEmitGateRegex()
 	if vis == nil || eg == nil {
 		return nil, false, false
 	}
 	j.archive, j.sid = true, sid
-	j.key = ptSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
-	expand, ok := ptExpandCommand(j.key)
+	j.key = analytics.PtSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
+	expand, ok := PtExpandCommand(j.key)
 	if !ok {
 		return nil, false, false
 	}
 	if _, ok := redact.RedactCredentials(stdout, false); !ok {
 		return nil, false, false
 	}
-	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(note, pyx.RuneLen(stdout), expand), stdout, true,
-		ptBuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
+	wrapped := ptEnforceBaselineSafe(vis, PtBuildArchivePointer(note, pyx.RuneLen(stdout), expand), stdout, true,
+		PtBuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
 	j.candidate = ptGateOrNone(eg, stdout, wrapped, "bash_reread_unchanged", "Bash", command, exitCode, true)
 	if j.candidate == "" {
 		return j, true, true
@@ -386,7 +388,7 @@ func (j *ptCatJob) run(r *quality.PtRun, covSID string) string {
 				j.reset.Run(db, r.Snap, j.resetSID)
 			}
 			if j.upsert != nil {
-				if _, err := db.Exec(ptFileReadsUpsertSQL, j.upsert...); err == nil {
+				if _, err := db.Exec(PtFileReadsUpsertSQL, j.upsert...); err == nil {
 					_ = db.Commit()
 				} else {
 					_ = db.Rollback()
@@ -402,13 +404,13 @@ func (j *ptCatJob) run(r *quality.PtRun, covSID string) string {
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "bash_reread_unchanged", SessionID: covSID, CommandPattern: j.logCommand,
+	PtLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "bash_reread_unchanged", SessionID: covSID, CommandPattern: j.logCommand,
 		Tier: "measured", Verified: true, QualityPreserved: true,
 		OriginalTokens: pyx.PtEstimateTokens(j.stdout), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate
 }
 
-const ptFileReadsUpsertSQL = `INSERT INTO file_reads
+const PtFileReadsUpsertSQL = `INSERT INTO file_reads
                (file_path, mtime_ns, size_bytes, ranges_seen, tokens_est,
                 read_count, content_hash, last_access,
                 last_replacement_fingerprint, last_replacement_type,

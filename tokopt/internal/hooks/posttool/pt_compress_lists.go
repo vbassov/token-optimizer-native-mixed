@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_compress_lists.go: bash_compress slice 5d-2, the listing and log
 // handlers of bash_compress.compress(): ls, list, tree, logs, progress,
@@ -63,12 +63,12 @@ func ptLsEntryName(line string) string {
 		parts := splitSpaceMax(line, 8)
 		name := parts[len(parts)-1]
 		name, _, _ = strings.Cut(name, " -> ")
-		return stripSpaceRight(name)
+		return StripSpaceRight(name)
 	}
-	return stripSpaceRight(line)
+	return StripSpaceRight(line)
 }
 
-func stripSpaceRight(s string) string {
+func StripSpaceRight(s string) string {
 	return strings.TrimRightFunc(s, pyx.IsPySpace)
 }
 

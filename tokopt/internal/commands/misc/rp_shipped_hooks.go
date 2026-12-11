@@ -1,7 +1,7 @@
 // Code generated once from skills/token-optimizer/scripts/shipped_hook_templates.py and
 // shipped_starter_hooks.py (their frozenset literals, byte for byte). DO NOT EDIT.
 
-package main
+package cmdmisc
 
 // rpStarterHookContextsSrc is shipped_starter_hooks.STARTER_HOOK_CONTEXTS as written there.
 const rpStarterHookContextsSrc = "\n" +

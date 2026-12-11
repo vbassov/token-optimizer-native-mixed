@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_runway_counted_windows.go: the counted ledger priced inside one real window, for the
 // runway card's weekly dollars (see db_runway_windows.go).

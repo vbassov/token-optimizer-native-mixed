@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package sessionstart
 
 // ss_eh_daemon_windows.go: the dashboard-daemon / scheduler blocks of
 // run_ensure_health (skills/token-optimizer/scripts/_measure/lifecycle.py),
@@ -20,6 +20,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -45,7 +47,7 @@ func init() {
 // detached `tokopt daemon-revive` child (stdio DEVNULL, the hook process's
 // environment and cwd) unless remote-lean or sandboxed.
 func ssEHDaemonReviveFirst(c *settings.SsCtx) {
-	if keepwarm.SsDmnRemoteLean(c) || ssDmnSandboxed(c) {
+	if keepwarm.SsDmnRemoteLean(c) || SsDmnSandboxed(c) {
 		return // noop-remote / noop-sandbox
 	}
 	argv := quality.DmReviveArgv(c.Plan.Root)
@@ -57,14 +59,14 @@ func ssEHDaemonReviveFirst(c *settings.SsCtx) {
 		env = append([]string(nil), c.Plan.Env...)
 	}
 	if !ssDmnSpawn(argv, env, "") {
-		stLogSpawnFailure(c.Snap, "SessionStart daemon-revive spawn failed")
+		analytics.StLogSpawnFailure(c.Snap, "SessionStart daemon-revive spawn failed")
 	}
 }
 
 // ssEHDaemonUpdate is the daemon auto-update: an installed task that does not
 // start this plugin version's binary is moved to it.
 func ssEHDaemonUpdate(c *settings.SsCtx) {
-	if ssDmnSandboxed(c) || c.Lean {
+	if SsDmnSandboxed(c) || c.Lean {
 		return
 	}
 	ssDmn2MoveTask(c)
@@ -75,18 +77,18 @@ func ssEHDaemonUpdate(c *settings.SsCtx) {
 // verified-live daemon, the noop-install-failed systemMessage and a due
 // install / restart.
 func ssEHDaemonEnsure(c *settings.SsCtx) {
-	if ssDmnSandboxed(c) || keepwarm.SsDmnRemoteLean(c) {
+	if SsDmnSandboxed(c) || keepwarm.SsDmnRemoteLean(c) {
 		return // noop-sandbox / noop-remote
 	}
 	if pyx.PtQTruthy(c.ReadConfigFlag("daemon_disabled", false)) {
 		return // noop-disabled
 	}
-	if ssDmnMarkerPresent(c) {
-		if ssDmnVerifyPort() {
-			ssDmnClearMarker(c)
+	if SsDmnMarkerPresent(c) {
+		if SsDmnVerifyPort() {
+			SsDmnClearMarker(c)
 			return // noop-healthy
 		}
-		reason, ok := ssDmnInstallFailedReason(c)
+		reason, ok := SsDmnInstallFailedReason(c)
 		if !ok || reason == "" { // `_mk_reason or 'reason unknown'`
 			reason = "reason unknown"
 		}
@@ -96,8 +98,8 @@ func ssEHDaemonEnsure(c *settings.SsCtx) {
 				"Retry: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon"}}, true, false))
 		return // noop-install-failed
 	}
-	installed := ssDmnServiceInstalled()
-	alive := ssDmnVerifyPort()
+	installed := SsDmnServiceInstalled()
+	alive := SsDmnVerifyPort()
 	if installed && alive {
 		return // noop-healthy
 	}
@@ -124,7 +126,7 @@ func ssEHKeepwarmRepair(c *settings.SsCtx) {}
 // com.token-optimizer.keepwarm.plist) never exists, so the heal is False;
 // one that does exist is not handled.
 func ssEHKeepwarmPlist(c *settings.SsCtx) {
-	if ssDmnSandboxed(c) {
+	if SsDmnSandboxed(c) {
 		return
 	}
 	home, ok := platform.UserHome()
@@ -141,7 +143,7 @@ func ssEHKeepwarmPlist(c *settings.SsCtx) {
 // window, re-register a Scheduled Task whose action flashes a console (an old
 // Python launcher) or points at nothing.
 func ssEHConsoleFlash(c *settings.SsCtx) {
-	if ssDmnResurrectionBlocked(c) {
+	if SsDmnResurrectionBlocked(c) {
 		return
 	}
 	if ssDmnNowS()-ssDmnFlagFloat(c, "last_windows_task_action_check") < ssDmnThrottleS(c) {
@@ -151,7 +153,7 @@ func ssEHConsoleFlash(c *settings.SsCtx) {
 		ssDmn2ConsoleFlashHeal(c)
 		return
 	}
-	c.WriteConfigFlag("last_windows_task_action_check", ssDmnNow().Unix())
+	c.WriteConfigFlag("last_windows_task_action_check", SsDmnNow().Unix())
 }
 
 // ssDmnFlagFloat is float(_read_config_flag(key, 0) or 0), 0.0 where float()

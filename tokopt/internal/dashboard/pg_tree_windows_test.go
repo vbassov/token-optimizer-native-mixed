@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 // Data-integrity checks of the purge / archive-cleanup / cleanup delete
 // primitives: a junction is never followed into and deleted through, a
@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"testing"
 	"unicode/utf16"
+
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -80,10 +82,10 @@ func TestPgRemoveTreeNeverFollowsAJunction(t *testing.T) {
 	root := filepath.Join(tmp, "root")
 	pgTestFile(t, filepath.Join(root, "a", "b", "file.txt"))
 	pgTestJunction(t, filepath.Join(root, "a", "j"), outside)
-	if !pgIsReparse(filepath.Join(root, "a", "j")) {
+	if !cmdmisc.PgIsReparse(filepath.Join(root, "a", "j")) {
 		t.Fatal("the junction does not read as a reparse point")
 	}
-	if err := pgRemoveTree(root); err != nil {
+	if err := cmdmisc.PgRemoveTree(root); err != nil {
 		t.Fatalf("pgRemoveTree: %v", err)
 	}
 	if pgTestExists(root) {
@@ -101,13 +103,13 @@ func TestPgRemoveTreeRefusesALinkedRoot(t *testing.T) {
 	pgTestFile(t, keep)
 	link := filepath.Join(tmp, "data")
 	pgTestJunction(t, link, outside)
-	if err := pgRemoveTree(link); err != pgRmtreeLink {
+	if err := cmdmisc.PgRemoveTree(link); err != cmdmisc.PgRmtreeLink {
 		t.Fatalf("want the rmtree link refusal, got %v", err)
 	}
 	if !pgTestExists(keep) || !pgTestExists(link) {
 		t.Fatal("a linked root was touched")
 	}
-	if err := pgRemoveTree(keep); err == nil {
+	if err := cmdmisc.PgRemoveTree(keep); err == nil {
 		t.Fatal("rmtree of a file succeeded")
 	}
 	if !pgTestExists(keep) {
@@ -124,7 +126,7 @@ func TestPgInsideFailsClosed(t *testing.T) {
 	pgTestFile(t, filepath.Join(outside, "token-optimizer", "y.txt"))
 	pgTestJunction(t, filepath.Join(root, "_backups"), outside)
 
-	if !pgInside(realDir, root) {
+	if !cmdmisc.PgInside(realDir, root) {
 		t.Fatal("a real child is not inside its root")
 	}
 	for _, p := range []string{
@@ -135,7 +137,7 @@ func TestPgInsideFailsClosed(t *testing.T) {
 		filepath.Join(root, "missing"),            // cannot be resolved
 		filepath.Join(root, "..", "outside"),      // ".." parts
 	} {
-		if pgInside(p, root) {
+		if cmdmisc.PgInside(p, root) {
 			t.Errorf("pgInside(%s) = true", p)
 		}
 	}
@@ -148,16 +150,16 @@ func TestPgUnlinkRemovesLinksNotTargets(t *testing.T) {
 	pgTestFile(t, keep)
 	link := filepath.Join(tmp, "daemon-token")
 	pgTestJunction(t, link, outside)
-	if removed, err := pgUnlink(link); !removed || err != nil {
+	if removed, err := cmdmisc.PgUnlink(link); !removed || err != nil {
 		t.Fatalf("pgUnlink(junction) = %v, %v", removed, err)
 	}
 	if pgTestExists(link) || !pgTestExists(keep) {
 		t.Fatal("the junction's target was touched or the junction survived")
 	}
-	if removed, err := pgUnlink(outside); removed || err == nil || !pgTestExists(keep) {
+	if removed, err := cmdmisc.PgUnlink(outside); removed || err == nil || !pgTestExists(keep) {
 		t.Fatal("pgUnlink removed a real directory")
 	}
-	if removed, err := pgUnlink(filepath.Join(tmp, "absent")); removed || err != nil {
+	if removed, err := cmdmisc.PgUnlink(filepath.Join(tmp, "absent")); removed || err != nil {
 		t.Fatal("pgUnlink of a missing path is not a quiet no-op")
 	}
 }
@@ -169,7 +171,7 @@ func TestPgDirSizeSkipsJunctions(t *testing.T) {
 	root := filepath.Join(tmp, "root")
 	pgTestFile(t, filepath.Join(root, "small.txt"))
 	pgTestJunction(t, filepath.Join(root, "j"), outside)
-	if got := pgDirSize(root); got != 4 {
+	if got := cmdmisc.PgDirSize(root); got != 4 {
 		t.Fatalf("pgDirSize = %d, want 4", got)
 	}
 }

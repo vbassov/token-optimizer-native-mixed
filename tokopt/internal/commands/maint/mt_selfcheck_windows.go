@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package maint
 
 // mt_selfcheck_windows.go: `tokopt health-selfcheck` (cli.py
 // "health-selfcheck"; daemon.py health_selfcheck). Same report shape and exit
@@ -17,13 +17,16 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
-func runHealthSelfcheck(args []string) int {
+func RunHealthSelfcheck(args []string) int {
 	w := checkpoint.PtTextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 	line("\nSESSION HEALTH SELF-CHECK  (platform: Windows)")
@@ -53,17 +56,17 @@ func runHealthSelfcheck(args []string) int {
 	}
 
 	check("MSVC command-line tokenizer", func() (bool, string) {
-		got := mcCmdlineTokens(`"C:\Program Files\Claude\claude.exe" --resume "a b" x\"y`)
+		got := analytics.McCmdlineTokens(`"C:\Program Files\Claude\claude.exe" --resume "a b" x\"y`)
 		want := []string{`C:\Program Files\Claude\claude.exe`, "--resume", "a b", `x"y`}
 		return slices.Equal(got, want), ""
 	})
 
 	check("process classifier (helper / unknown / desktop app)", func() (bool, string) {
 		exe := `C:\Program Files\Claude\claude.exe`
-		ok := mcClassify("node.exe", 1, &mcDetail{path: `C:\node.exe`, cmdline: "node app.js"}, nil, nil) == "helper" &&
-			mcClassify("claude.exe", 2, nil, nil, nil) == "unknown" &&
-			mcClassify("claude.exe", 3, &mcDetail{path: exe, cmdline: `"` + exe + `" --type=renderer`}, nil, nil) == "helper" &&
-			mcClassify("claude.exe", 4, &mcDetail{path: exe, cmdline: `"` + exe + `"`}, map[uint32]bool{4: true}, nil) == "desktop_app"
+		ok := analytics.McClassify("node.exe", 1, &analytics.McDetail{Path: `C:\node.exe`, Cmdline: "node app.js"}, nil, nil) == "helper" &&
+			analytics.McClassify("claude.exe", 2, nil, nil, nil) == "unknown" &&
+			analytics.McClassify("claude.exe", 3, &analytics.McDetail{Path: exe, Cmdline: `"` + exe + `" --type=renderer`}, nil, nil) == "helper" &&
+			analytics.McClassify("claude.exe", 4, &analytics.McDetail{Path: exe, Cmdline: `"` + exe + `"`}, map[uint32]bool{4: true}, nil) == "desktop_app"
 		return ok, ""
 	})
 
@@ -98,7 +101,7 @@ func runHealthSelfcheck(args []string) int {
 	})
 
 	check("native session collector end-to-end", func() (bool, string) {
-		return true, fmt.Sprintf("returned %d session(s)", len(mcSessions(false)))
+		return true, fmt.Sprintf("returned %d session(s)", len(cmdmisc.McSessions(false)))
 	})
 
 	check("health data end-to-end", func() (bool, string) {
@@ -106,8 +109,8 @@ func runHealthSelfcheck(args []string) int {
 		if !ok {
 			return false, "no measure context (plugin root or snapshot dir not found)"
 		}
-		h := mcCollectHealth(c)
-		return true, fmt.Sprintf("%d running session(s)", len(h.sessions))
+		h := cmdmisc.McCollectHealth(c)
+		return true, fmt.Sprintf("%d running session(s)", len(h.Sessions))
 	})
 
 	line("")

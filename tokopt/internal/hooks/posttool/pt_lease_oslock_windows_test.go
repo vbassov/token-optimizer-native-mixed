@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package posttool
 
 // A converted lease (platform.NewPtLeaseOS, here the tool-archive session lock) next
 // to a 6.0.x binary, which takes only the lease file (platform.NewPtLease). Leases of
@@ -43,7 +43,7 @@ func TestPtLeaseOSExcludesLegacyBothWays(t *testing.T) {
 	if !old.Acquire() {
 		t.Fatal("legacy acquire failed")
 	}
-	waiter := ptArchiveSessionLease(root, "s1", 0.075, false)
+	waiter := PtArchiveSessionLease(root, "s1", 0.075, false)
 	if waiter.Acquire() {
 		t.Fatal("the new lease was taken while a legacy holder had the lease file")
 	}
@@ -59,7 +59,7 @@ func TestPtLeaseOSExcludesLegacyBothWays(t *testing.T) {
 
 	// The new binary holds both: an old binary is kept out by the lease
 	// file, a new one by the OS lock before it touches the lease file.
-	mine := ptArchiveSessionLease(root, "s1", 0.075, false)
+	mine := PtArchiveSessionLease(root, "s1", 0.075, false)
 	if !mine.Acquire() {
 		t.Fatal("new acquire after the legacy release failed")
 	}
@@ -70,7 +70,7 @@ func TestPtLeaseOSExcludesLegacyBothWays(t *testing.T) {
 		t.Fatal("a legacy acquire took the lease while the new holder had it")
 	}
 	before := ptLeaseCandidates(t, locks)
-	if ptArchiveSessionLease(root, "s1", 0, false).Acquire() {
+	if PtArchiveSessionLease(root, "s1", 0, false).Acquire() {
 		t.Fatal("a second new acquire took the lease while the first held it")
 	}
 	if after := ptLeaseCandidates(t, locks); after != before {
@@ -87,7 +87,7 @@ func TestPtLeaseOSExcludesLegacyBothWays(t *testing.T) {
 		t.Fatal("legacy acquire after the new release failed")
 	}
 	again.Release()
-	last := ptArchiveSessionLease(root, "s1", 0, false)
+	last := PtArchiveSessionLease(root, "s1", 0, false)
 	if !last.Acquire() {
 		t.Fatal("new acquire after the legacy release failed")
 	}

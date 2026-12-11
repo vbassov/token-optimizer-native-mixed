@@ -1,4 +1,4 @@
-package main
+package dashboard
 
 // dm_http.go: the HTTP side of `tokopt serve`, the Go port of the generated
 // dashboard-server.py (daemon._generate_daemon_script): routes, headers, status

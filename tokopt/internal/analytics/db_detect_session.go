@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_detect_session.go: the detectors that read the session dict or the settings, not the
 // transcript: detectors/overpowered.py, weak_model.py, output_waste.py, respond_to_bash.py.
@@ -161,7 +161,7 @@ func dbDetectOverpowered(session pyx.JsonObj) ([]any, string) {
 	ratio := float64(1 - float64(3.0/rate))
 	savings := pyx.TruncInt(pyx.MulN(topTokens, pyx.Fl(ratio)).Float())
 	return []any{dbDetectFinding("overpowered", 0.6,
-		dbDetectPct0(topPct)+" "+display+" usage, "+dbDetectFixed(avg, 0)+" avg output tokens/turn, "+
+		dbDetectPct0(topPct)+" "+display+" usage, "+DbDetectFixed(avg, 0)+" avg output tokens/turn, "+
 			dbDetectPct0(simplePct)+" simple tool calls",
 		savings,
 		"This session used "+display+" for mostly simple edits and file reads. "+
@@ -203,7 +203,7 @@ func dbDetectWeakModel(session pyx.JsonObj) ([]any, string) {
 		return []any{}, ""
 	}
 	return []any{dbDetectFinding("weak_model", 0.5,
-		dbDetectPct0(pct)+" Haiku usage with "+dbDetectCommaN(totalIn)+" input tokens "+
+		dbDetectPct0(pct)+" Haiku usage with "+DbDetectCommaN(totalIn)+" input tokens "+
 			"and "+strconv.FormatInt(tools, 10)+" tool calls",
 		int64(0),
 		"This complex session used Haiku as the primary model. "+
@@ -295,7 +295,7 @@ func dbDetectOutputWaste(session pyx.JsonObj) ([]any, string) {
 			excess := pyx.SubN(pyx.I(sOut), pyx.I(pyx.TruncInt(float64(float64(sIn)*1.5)))).I
 			if excess > 5000 {
 				conf := pyx.MinN(pyx.Fl(float64(0.5+float64(float64(ratio-3.0)*0.1))), pyx.Fl(0.85)).F
-				r1 := dbDetectFixed(ratio, 1)
+				r1 := DbDetectFixed(ratio, 1)
 				findings = append(findings, dbDetectFinding("output_waste", conf,
 					r1+"x output/input ratio across "+strconv.FormatInt(sCount, 10)+" simple turns "+
 						"("+ledger.DbDetectComma(sOut)+" output vs "+ledger.DbDetectComma(sIn)+" input tokens)",

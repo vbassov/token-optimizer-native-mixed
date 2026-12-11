@@ -1,12 +1,12 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_est_cold_resolve_windows.go: cold_guard.on_savings_refresh as far as the
 // cold_guard_estimated line goes. _dashboard_savings_data runs it after the merged view:
 // resolve(facade, now) reconciles the held prompts from transcript evidence (it prunes old
 // markers and rewrites changed ones), then the estimate is taken again and that is the
-// published line. The merged view (dbSvEstMerged) keeps the value from before.
+// published line. The merged view (DbSvEstMerged) keeps the value from before.
 
 import (
 	"bufio"
@@ -18,6 +18,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -25,12 +27,12 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// dbSvEstColdRefresh is the cold_guard_estimated value on_savings_refresh leaves in the
+// DbSvEstColdRefresh is the cold_guard_estimated value on_savings_refresh leaves in the
 // dashboard payload, memoized per build. The merged view must be computed first.
-func dbSvEstColdRefresh(c *dbcore.DbCtx) pyx.JsonObj {
-	merged := dbSvEstMerged(c, c.SavingsDays(), "")
+func DbSvEstColdRefresh(c *dbcore.DbCtx) pyx.JsonObj {
+	merged := DbSvEstMerged(c, c.SavingsDays(), "")
 	return c.Memo("db_sv_est.cold_refresh", func() any {
-		dbSvEstColdResolve(c)
+		DbSvEstColdResolve(c)
 		handover, _ := pyx.JsonObjGet(merged, "handover_rerun")
 		modFresh, _ := pyx.JsonObjGet(merged, "mod_fresh_estimated")
 		h, _ := handover.(pyx.JsonObj)
@@ -75,7 +77,7 @@ func dbSvEstColdReadMarker(path string) (marker pyx.JsonObj, missing, ok bool) {
 }
 
 // dbSvEstColdLease is cold_guard._marker_lock(facade, directory).
-func dbSvEstColdLease(dir string) *platform.PtLease { return ptColdMarkersLease(dir) }
+func dbSvEstColdLease(dir string) *platform.PtLease { return PtColdMarkersLease(dir) }
 
 // dbSvEstColdPrune is cold_guard._prune(facade, directory, now).
 func dbSvEstColdPrune(dir string, now float64) {
@@ -108,8 +110,8 @@ func dbSvEstColdPrune(dir string, now float64) {
 	}
 }
 
-// dbSvEstColdResolve is cold_guard.resolve(facade, now).
-func dbSvEstColdResolve(c *dbcore.DbCtx) {
+// DbSvEstColdResolve is cold_guard.resolve(facade, now).
+func DbSvEstColdResolve(c *dbcore.DbCtx) {
 	now := float64(dbcore.DbEpoch(c.Now()))
 	dir := filepath.Join(c.SnapshotDir, "cold-guard")
 	dbSvEstColdPrune(dir, now)
@@ -149,7 +151,7 @@ func dbSvEstColdResolve(c *dbcore.DbCtx) {
 		if projects == nil {
 			projects = dbSvEstColdProjects(c)
 		}
-		before := colTailDumpsCompact(marker)
+		before := collect.ColTailDumpsCompact(marker)
 		prior = append([]any(nil), prior...)
 		for _, i := range at {
 			block := marker
@@ -174,16 +176,16 @@ func dbSvEstColdResolve(c *dbcore.DbCtx) {
 				next = append(next, kv)
 			}
 			for _, kv := range outcome {
-				next = colTailObjSet(next, kv.K, kv.V)
+				next = collect.ColTailObjSet(next, kv.K, kv.V)
 			}
 			if i >= 0 {
 				prior[i] = next
-				marker = colTailObjSet(append(pyx.JsonObj(nil), marker...), "previous_blocks", prior)
+				marker = collect.ColTailObjSet(append(pyx.JsonObj(nil), marker...), "previous_blocks", prior)
 			} else {
 				marker = next
 			}
 		}
-		after := colTailDumpsCompact(marker)
+		after := collect.ColTailDumpsCompact(marker)
 		if after != before {
 			dbSvEstColdRewrite(dir, path, before, after)
 		}
@@ -202,7 +204,7 @@ func dbSvEstColdRewrite(dir, path, before, after string) {
 	if !ok && !missing {
 		return
 	}
-	if colTailDumpsCompact(current) != before {
+	if collect.ColTailDumpsCompact(current) != before {
 		return
 	}
 	_ = platform.WriteFileAtomicSync(path, []byte(after), 0o600)
@@ -260,7 +262,7 @@ func dbSvEstColdRows(c *dbcore.DbCtx, path string, yield func(stamp float64, row
 				pyx.PtQTruthy(pyx.PtQGet(row, "agentId", nil)) || pyx.PtQTruthy(pyx.PtQGet(row, "teamName", nil)) {
 				continue
 			}
-			stamp := quality.KeepwarmEpoch(c.Env, upsPyOr(pyx.PtQGet(row, "timestamp", nil), pyx.PtQGet(row, "ts", nil)))
+			stamp := quality.KeepwarmEpoch(c.Env, UpsPyOr(pyx.PtQGet(row, "timestamp", nil), pyx.PtQGet(row, "ts", nil)))
 			if stamp != nil && !yield(*stamp, row) {
 				return nil
 			}
@@ -278,7 +280,7 @@ func dbSvEstColdUsage(row pyx.JsonObj) (usage pyx.JsonObj, model any, ok bool) {
 		return nil, nil, false
 	}
 	usage, isUsage := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj)
-	model = upsPyOr(pyx.PtQGet(msg, "model", nil), pyx.PtQGet(row, "model", nil))
+	model = UpsPyOr(pyx.PtQGet(msg, "model", nil), pyx.PtQGet(row, "model", nil))
 	return usage, model, isUsage && len(usage) > 0 && model != "<synthetic>"
 }
 
@@ -318,12 +320,12 @@ func dbSvEstColdUserText(row pyx.JsonObj) (string, bool) {
 func dbSvEstColdHandover(usage pyx.JsonObj, model any) pyx.JsonObj {
 	splits, _ := pyx.PtQGet(usage, "cache_creation", nil).(pyx.JsonObj)
 	count := func(key string) int64 {
-		return max(0, pyx.PtQSafeInt(upsPyOr(pyx.PtQGet(splits, key, nil), pyx.PtQGet(usage, key, nil))))
+		return max(0, pyx.PtQSafeInt(UpsPyOr(pyx.PtQGet(splits, key, nil), pyx.PtQGet(usage, key, nil))))
 	}
 	hour, short := count("ephemeral_1h_input_tokens"), count("ephemeral_5m_input_tokens")
 	total := pyx.PtQSafeInt(pyx.PtQGet(usage, "cache_creation_input_tokens", nil))
 	var id any // _model_id(model)
-	if s, isStr := model.(string); isStr && upsColdModelRe().MatchString(s) {
+	if s, isStr := model.(string); isStr && UpsColdModelRe().MatchString(s) {
 		id = s
 	}
 	return pyx.JsonObj{
@@ -358,7 +360,7 @@ func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) p
 	for _, e := range entries {
 		name := e.Name()
 		stem, isLog := strings.CutSuffix(strings.ToLower(name), ".jsonl")
-		if !isLog || strings.EqualFold(name, old) || e.Type()&os.ModeSymlink != 0 || !upsSessionIDRe().MatchString(stem) {
+		if !isLog || strings.EqualFold(name, old) || e.Type()&os.ModeSymlink != 0 || !UpsSessionIDRe().MatchString(stem) {
 			continue
 		}
 		stem = name[:len(stem)]
@@ -385,7 +387,7 @@ func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) p
 			if !isPrompt {
 				return true
 			}
-			digest := colBlake2bKeyed([]byte(pyx.StripSpace(prompt)), key, 32)
+			digest := collect.ColBlake2bKeyed([]byte(pyx.StripSpace(prompt)), key, 32)
 			if salt+":"+hex.EncodeToString(digest) != fingerprint {
 				return false
 			}
@@ -410,7 +412,7 @@ func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) p
 func dbSvEstColdChoice(c *dbcore.DbCtx, project string, block pyx.JsonObj) pyx.JsonObj {
 	unknown := pyx.JsonObj{{K: "choice", V: "unknown"}}
 	sid, isStr := pyx.PtQGet(block, "session_id", nil).(string)
-	if project == "" || !isStr || !upsSessionIDRe().MatchString(sid) {
+	if project == "" || !isStr || !UpsSessionIDRe().MatchString(sid) {
 		return unknown
 	}
 	old := filepath.Join(project, sid+".jsonl")

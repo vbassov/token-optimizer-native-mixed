@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_detect_transcript.go: the five transcript detectors (detectors/retry_churn.py,
 // tool_cascade.py, looping.py, bad_decomposition.py, wasteful_thinking.py) and the run state of
@@ -458,7 +458,7 @@ func (p *dbDetectPassResult) toolResult(rec pyx.JsonObj) {
 	content := pyx.PtQGet(rec, "content", "")
 	text, isStr := content.(string)
 	if !isStr {
-		text = pyx.RuneHead(dbDetectRepr(content), 500)
+		text = pyx.RuneHead(DbDetectRepr(content), 500)
 	}
 	hasError := dbDetectFoldContains(text, "error")
 	if p.alive(dbDetRetry) && (hasError || dbDetectFoldContains(text, "failed")) {
@@ -784,7 +784,7 @@ func (p *dbDetectPassResult) thinkingFindings() []any {
 	}
 	n := strconv.FormatInt(p.wtTurns, 10)
 	return []any{dbDetectFinding("wasteful_thinking", 0.7,
-		n+" turns with thinking >4x output, ~"+dbDetectCommaN(p.wtWasted)+" excess thinking tokens",
+		n+" turns with thinking >4x output, ~"+DbDetectCommaN(p.wtWasted)+" excess thinking tokens",
 		p.wtWasted.Value(),
 		n+" turns used extended thinking heavily for small output. "+
 			"For simple changes, disable extended thinking or use a lighter model.", p.wtTurns)}

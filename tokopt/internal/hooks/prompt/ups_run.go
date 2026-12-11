@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_run.go: hooks/userpromptsubmit_runner.py in Go (UserPromptSubmit).
 //
@@ -27,6 +27,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -49,12 +51,12 @@ const (
 // upsRunnerTotal is the runner's shared HookDeadline (_RUNNER_TOTAL_BUDGET).
 var upsRunnerTotal = upsBudgetS
 
-func upsEligible(scriptRel string, scriptArgs []string) bool {
+func UpsEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == upsRunnerRel && len(scriptArgs) == 0
 }
 
-// runUserPrompt is the hook for hooks/userpromptsubmit_runner.py.
-func runUserPrompt(plan settings.HookPlan) int {
+// RunUserPrompt is the hook for hooks/userpromptsubmit_runner.py.
+func RunUserPrompt(plan settings.HookPlan) int {
 	stdin := platform.HookStdin()
 	if stdin == nil {
 		return 0
@@ -181,7 +183,7 @@ func upsPlan(in map[string]any, now time.Time) *upsPlanned {
 }
 
 func upsPlanRaw(in map[string]any, now time.Time) (plan *upsPlanned) {
-	allowed, sure := checkConsent()
+	allowed, sure := CheckConsent()
 	if !sure {
 		upsHandOff("consent")
 		return nil
@@ -233,33 +235,33 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	r := &quality.PtRun{Snap: p.snap, Stdout: stdout, Stderr: stderr}
 	// One answer (pt_answer.go): at the end, or by the deadline from the
 	// handlers that finished; bookings wait for the answer they are for.
-	answer := newPtAnswer(upsEnvelope)
-	dl := checkpoint.StartPtAnswerDeadline(hookBudgetAfterStart(upsRunnerTotal), stderr, answer, stdout)
+	answer := posttool.NewPtAnswer(upsEnvelope)
+	dl := checkpoint.StartPtAnswerDeadline(posttool.HookBudgetAfterStart(upsRunnerTotal), stderr, answer, stdout)
 	r.Dl = dl
 	defer checkpoint.Cancel(dl)
 	defer func() { checkpoint.PtHeld = nil }()
 	if p.cold != nil {
-		start(answer)
-		ptAnswerFinish(answer, p.cold.run(r))
+		posttool.Start(answer)
+		posttool.PtAnswerFinish(answer, p.cold.run(r))
 	}
 	if p.cont != nil {
-		start(answer)
-		ptAnswerFinish(answer, p.cont.run(r))
+		posttool.Start(answer)
+		posttool.PtAnswerFinish(answer, p.cont.run(r))
 	}
 	if p.steer != nil {
-		start(answer)
-		ptAnswerFinish(answer, p.steer.run())
+		posttool.Start(answer)
+		posttool.PtAnswerFinish(answer, p.steer.run())
 		if p.steer.diag != "" {
 			upsWriteDiagnostics(p.snap, "--- verbosity-steer ---\n"+p.steer.diag)
 		}
 	}
 	if p.tick != nil {
 		var diag strings.Builder
-		start(answer)
-		ptAnswerFinish(answer, p.tick.run(r, &diag))
+		posttool.Start(answer)
+		posttool.PtAnswerFinish(answer, p.tick.run(r, &diag))
 		if diag.Len() > 0 {
 			upsWriteDiagnostics(p.snap, "--- quality-cache --warn ---\n"+diag.String())
 		}
 	}
-	deliver(answer, stdout)
+	posttool.Deliver(answer, stdout)
 }

@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_main.go: `tokopt collect [--days N] [--quiet|-q] [--rebuild] [--hook] [--user]`.
 //
@@ -79,8 +79,8 @@ func colLogHandoff(e *store.ColEnv, msg string) {
 	f.WriteString(time.Now().Format("15:04:05") + " " + msg + "\n")
 }
 
-// runCollect is the entry of `tokopt collect`.
-func runCollect(args []string) int {
+// RunCollect is the entry of `tokopt collect`.
+func RunCollect(args []string) int {
 	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
 		return colExitHandoff

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // mc_recs_windows.go: `tokopt recommendations [status|refresh] [--json]`, the
 // port of `measure.py recommendations`
@@ -31,6 +31,10 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -73,7 +77,7 @@ func mcRecsCompactItem(x *keepwarm.McScEnv) pyx.JsonObj {
 		{K: "tradeoff", V: "Compaction can drop early instructions."}}
 	rep := mcCompactAdviceDL(x.E, ledger.McRecsWindowDays,
 		time.Now().Add(time.Duration(mcRecsCompactBudget*float64(time.Second))))
-	obj := rep.obj
+	obj := rep.Obj
 	days := max(1, ledger.SsPyIntOr(pyx.PtQGet(obj, "days", nil), ledger.McRecsWindowDays))
 	sessions := rep.replayed
 	totalCR := rep.totalCacheRead
@@ -239,7 +243,7 @@ func mcRecsSubagentItem(x *keepwarm.McScEnv, now float64, scan **ledger.McScScan
 		}
 		line = s
 	}
-	cli := "python3 " + codemap.ChShlexQuote(ssDmnMeasurePy(c))
+	cli := "python3 " + codemap.ChShlexQuote(sessionstart.SsDmnMeasurePy(c))
 	if dbcore.RpScriptGone(c.Plan.Root, "measure.py") {
 		cli = codemap.ChShlexQuote(settings.RpBinPath(c.Plan.Root))
 	}
@@ -270,7 +274,7 @@ func mcRecsSubagentItem(x *keepwarm.McScEnv, now float64, scan **ledger.McScScan
 	}
 	head := func(sep string) string {
 		h, _, _ := strings.Cut(line, sep)
-		return stripSpaceRight(h)
+		return posttool.StripSpaceRight(h)
 	}
 	if action == "enable" {
 		return item("1h", pyx.JsonKV{K: "state", V: "recommend"}, pyx.JsonKV{K: "enough_data", V: true},
@@ -459,8 +463,8 @@ func mcRecsImproved(iid string, recommended any, before, after float64) bool {
 	return false
 }
 
-// mcRecsUSD is _recs_usd(value, plus).
-func mcRecsUSD(value float64, plus bool) string {
+// McRecsUSD is _recs_usd(value, plus).
+func McRecsUSD(value float64, plus bool) string {
 	v := pyx.RoundN(pyx.Fl(value), 2).Float()
 	if v == 0 {
 		v = 0
@@ -530,19 +534,19 @@ func mcRecsWinLine(iid string, recommended any, before, after float64, improved 
 		if s, _ := recommended.(string); s == "1h" {
 			if improved {
 				return "Subagent cache: since you set it to 1 hour on " + date + ", the measured net is " +
-					mcRecsUSD(after, true) + " over the last 30 days (projected " +
-					mcRecsUSD(before, true) + "; " + tail + ")."
+					McRecsUSD(after, true) + " over the last 30 days (projected " +
+					McRecsUSD(before, true) + "; " + tail + ")."
 			}
 			return "Subagent cache: since you set it to 1 hour on " + date + ", the measured net is " +
-				mcRecsUSD(after, true) + " over the last 30 days -- the projected " +
-				mcRecsUSD(before, true) + " did not hold (" + tail + ")."
+				McRecsUSD(after, true) + " over the last 30 days -- the projected " +
+				McRecsUSD(before, true) + " did not hold (" + tail + ")."
 		}
 		if improved {
 			return "Subagent cache: since you turned it off on " + date + ", the 1-hour cache still " +
-				"would not pay (net " + mcRecsUSD(after, false) + "; " + tail + ")."
+				"would not pay (net " + McRecsUSD(after, false) + "; " + tail + ")."
 		}
 		return "Subagent cache: since you turned it off on " + date + ", the estimate moved to " +
-			mcRecsUSD(after, true) + " -- the 1-hour cache may be worth another look (" + tail + ")."
+			McRecsUSD(after, true) + " -- the 1-hour cache may be worth another look (" + tail + ")."
 	}
 	return ""
 }
@@ -667,8 +671,8 @@ func mcRecsWins(items []pyx.JsonObj, lines []any, now float64) ([]any, error) {
 func mcRecsRefresh(x *keepwarm.McScEnv) pyx.JsonObj {
 	c := x.C
 	now := ledger.McScNow()
-	lock := filepath.Join(x.E.SnapDir, ssRecsLockName)
-	token, _ := c.Env.Getenv(ssRecsToken)
+	lock := filepath.Join(x.E.SnapDir, analytics.SsRecsLockName)
+	token, _ := c.Env.Getenv(analytics.SsRecsToken)
 	owned := false
 	if token != "" {
 		data, err := os.ReadFile(lock)
@@ -682,7 +686,7 @@ func mcRecsRefresh(x *keepwarm.McScEnv) pyx.JsonObj {
 			return nil
 		}
 	} else {
-		t, ok := ledger.SsMiscLockAcquire(lock, ssRecsLockStale, now)
+		t, ok := ledger.SsMiscLockAcquire(lock, analytics.SsRecsLockStale, now)
 		if !ok {
 			return nil
 		}
@@ -765,7 +769,7 @@ func mcRecsRefresh(x *keepwarm.McScEnv) pyx.JsonObj {
 
 // ---- the command ---------------------------------------------------------------------
 
-func runRecommendations(args []string) int {
+func RunRecommendations(args []string) int {
 	return keepwarm.McScWith(args, mcRecsCLI)
 }
 

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 // dsh_audit_windows.go: `tokopt dashboard --coord-path DIR`, the audit page of
 // _measure/dashboard.py generate_dashboard(coord_path): the audit files and
@@ -17,6 +17,11 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/report"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -62,21 +67,21 @@ func (r *dshRun) coordPath(o dshOpts) (int, string) {
 // code, or the reason to hand off (nothing printed or written then).
 func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
 	if _, err := os.Stat(coord); err != nil {
-		usage := "Usage: " + dbCoachMeasureCLI(c) + " dashboard --coord-path /tmp/token-optimizer-XXXXXXXXXX"
-		dshPrint("Error: coord-path does not exist: " + coord)
-		dshPrint(usage)
+		usage := "Usage: " + analytics.DbCoachMeasureCLI(c) + " dashboard --coord-path /tmp/token-optimizer-XXXXXXXXXX"
+		sessionstart.DshPrint("Error: coord-path does not exist: " + coord)
+		sessionstart.DshPrint(usage)
 		return "", 1, ""
 	}
 	var html, version string
 	var lines []string
-	err := dbRecover(func() (err error) {
+	err := analytics.DbRecover(func() (err error) {
 		html, version, lines, err = dshCoordPage(c, coord)
 		return err
 	})
 	if err != nil {
 		return "", 0, err.Error()
 	}
-	dshPrint(strings.Join(lines, "\n"))
+	sessionstart.DshPrint(strings.Join(lines, "\n"))
 
 	outDir := dshPathlib(coord)
 	if !strings.HasSuffix(outDir, `\`) {
@@ -93,21 +98,21 @@ func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
 		fmt.Fprintln(os.Stderr, err)
 		return "", 1, ""
 	}
-	dshPrint("  Dashboard written to: " + outPath)
+	sessionstart.DshPrint("  Dashboard written to: " + outPath)
 
-	meta := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: version}, {K: "shape", V: dbShapeMarker}}, true, false)
+	meta := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: version}, {K: "shape", V: analytics.DbShapeMarker}}, true, false)
 	wrote, skippedAll := false, true
-	for _, mirror := range dbWritePaths(c) {
-		if dbOnDiskIsNewer(mirror, version) {
+	for _, mirror := range analytics.DbWritePaths(c) {
+		if analytics.DbOnDiskIsNewer(mirror, version) {
 			continue
 		}
 		skippedAll = false
-		if dbReplaceFile(mirror, ".dash-*.tmp", text) && dbReplaceFile(dbMetaPath(mirror), ".dashmeta-*.tmp", meta) {
+		if analytics.DbReplaceFile(mirror, ".dash-*.tmp", text) && analytics.DbReplaceFile(analytics.DbMetaPath(mirror), ".dashmeta-*.tmp", meta) {
 			wrote = true
 		}
 	}
 	if !wrote && !skippedAll {
-		dshPrint("  [Warning] Could not mirror dashboard to daemon paths.")
+		sessionstart.DshPrint("  [Warning] Could not mirror dashboard to daemon paths.")
 	}
 	dshOpen(outPath)
 	return outPath, 0, ""
@@ -118,16 +123,16 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 	defer c.Close()
 	version, err = dbcore.DbVersion(c)
 	if err != nil {
-		return "", "", nil, dshFallback(err)
+		return "", "", nil, sessionstart.DshFallback(err)
 	}
-	built, err := dbBuild(c, dshUnitsFor(c, func(k string) bool {
+	built, err := analytics.DbBuild(c, dshUnitsFor(c, func(k string) bool {
 		return dbcore.DbInList(dshCoordKeys, k) || strings.HasPrefix(k, "savings.")
 	}))
 	if err != nil {
-		return "", "", nil, dshFallback(err)
+		return "", "", nil, sessionstart.DshFallback(err)
 	}
 	if len(built.Failed) > 0 {
-		return "", "", nil, dshFallback(errors.New(dshFailures(built)))
+		return "", "", nil, sessionstart.DshFallback(errors.New(sessionstart.DshFailures(built)))
 	}
 	need := func(k string) any {
 		v, ok := dbcore.DbGet(built.Data, k)
@@ -174,7 +179,7 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 	if !placed {
 		savings = append(savings, pyx.JsonKV{K: "lean_resume_carry", V: lean})
 	}
-	coverage := dshSet(rpCompressionCoverage(c, 30), "cohort_tripwire", rpCohortTripwireState(c.SnapshotDir))
+	coverage := dshSet(report.RpCompressionCoverage(c, 30), "cohort_tripwire", cmdmisc.RpCohortTripwireState(c.SnapshotDir))
 
 	var planV any
 	autoPlan := false
@@ -186,7 +191,7 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 		// standalone unit's plan (its rules do not read days).
 		if s, _ := need("plan").(string); s != "" {
 			planV, autoPlan = s, true
-			lines = append(lines, fmt.Sprintf("  Generated %d auto-recommendations as fallback", dshRecCount(s)))
+			lines = append(lines, fmt.Sprintf("  Generated %d auto-recommendations as fallback", sessionstart.DshRecCount(s)))
 		}
 	}
 
@@ -200,9 +205,9 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 		{K: "version", V: version}, {K: "runtime", V: "claude"}, {K: "runtime_label", V: "Claude Code"},
 	}
 	dbcore.DbSanitize(c, data) // the unit values are already sanitized: a no-op kept for the contract
-	html, err = dbRender(dbAssets(), data)
+	html, err = analytics.DbRender(analytics.DbAssets(), data)
 	if err != nil {
-		return "", "", nil, dshFallback(err)
+		return "", "", nil, sessionstart.DshFallback(err)
 	}
 	return html, version, lines, nil
 }
@@ -211,7 +216,7 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 func dshUnitsFor(c *dbcore.DbCtx, keep func(string) bool) []string {
 	reg := c.Registry()
 	var ids []string
-	for _, id := range buildOrder(reg) {
+	for _, id := range analytics.BuildOrder(reg) {
 		for _, k := range reg.Units[id].Keys {
 			if keep(k) {
 				ids = append(ids, id)
@@ -285,14 +290,14 @@ func dshLeanCarry(c *dbcore.DbCtx) pyx.JsonObj {
 			"the auto-compaction threshold is inferred from this session's observed auto compactions or a context-window fallback",
 		}},
 	}
-	dbCountedInitDB(c) // _init_trends_db(): unsure there hands off
+	analytics.DbCountedInitDB(c) // _init_trends_db(): unsure there hands off
 	db, err := c.DB()
 	if err != nil {
 		return out // `except Exception: return empty`
 	}
 	rows, err := db.Query("SELECT id, timestamp, tokens_saved, cost_saved_usd, session_id, session_uuid, model, detail "+
 		"FROM savings_events WHERE event_type = ? AND timestamp >= ? ORDER BY timestamp",
-		"resume_lean", dbSvCoreCutoffISO(c, 30))
+		"resume_lean", analytics.DbSvCoreCutoffISO(c, 30))
 	if err != nil {
 		return out
 	}

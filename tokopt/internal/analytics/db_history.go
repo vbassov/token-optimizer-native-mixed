@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_history.go: the persisted history window of the dashboard.
 // Mirrors skills/token-optimizer/scripts/_measure/dashboard_history.py.
@@ -18,11 +18,11 @@ import (
 
 const (
 	dbDefaultDays = 30
-	dbMaxDays     = 365000
+	DbMaxDays     = 365000
 )
 
-// dbLoadDays is resolve_days(load(runtime_dir), db_path): the window of a build.
-func dbLoadDays(c *dbcore.DbCtx) int {
+// DbLoadDays is resolve_days(load(runtime_dir), db_path): the window of a build.
+func DbLoadDays(c *dbcore.DbCtx) int {
 	path := filepath.Join(c.RuntimeDir, "token-optimizer", "dashboard-history.json")
 	if st, err := os.Lstat(path); err != nil || st.Mode()&os.ModeSymlink != 0 || st.Size() > 1024 {
 		return dbDefaultDays
@@ -35,19 +35,19 @@ func dbLoadDays(c *dbcore.DbCtx) int {
 	switch x := v.(type) {
 	case string:
 		if x == "all" {
-			return dbAllDays(c)
+			return DbAllDays(c)
 		}
 	case json.Number: // type(value) is int: a float or bool is not valid
-		if n, err := strconv.Atoi(string(x)); err == nil && n >= 1 && n <= dbMaxDays {
+		if n, err := strconv.Atoi(string(x)); err == nil && n >= 1 && n <= DbMaxDays {
 			return n
 		}
 	}
 	return dbDefaultDays
 }
 
-// dbAllDays is the "all" window: from the earliest activity day in trends.db
+// DbAllDays is the "all" window: from the earliest activity day in trends.db
 // (1900-01-01 without one).
-func dbAllDays(c *dbcore.DbCtx) int {
+func DbAllDays(c *dbcore.DbCtx) int {
 	var earliest time.Time
 	note := func(s string) bool { // date.fromisoformat; false = ValueError
 		for _, layout := range []string{"2006-01-02", "20060102"} {

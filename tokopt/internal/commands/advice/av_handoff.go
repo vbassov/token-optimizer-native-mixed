@@ -1,4 +1,4 @@
-package main
+package advice
 
 // av_handoff.go: what every `measure.py` command shares about exit 75 (the
 // line that says why) and the global --context-size flag of cli.main.
@@ -19,9 +19,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// avExit ends a command. Exit 75 comes with one line on stderr; the caller
+// AvExit ends a command. Exit 75 comes with one line on stderr; the caller
 // still decides what to do with the code.
-func avExit(command string, code int) {
+func AvExit(command string, code int) {
 	if code == keepwarm.DmExitHandoff && command != "hook" {
 		why := pyx.AvWhy
 		if why == "" {
@@ -33,9 +33,9 @@ func avExit(command string, code int) {
 	os.Exit(code)
 }
 
-// avGlobalArgs takes --context-size N out of argv, wherever it stands, as
+// AvGlobalArgs takes --context-size N out of argv, wherever it stands, as
 // cli.main does for every measure.py command. The other scripts keep theirs.
-func avGlobalArgs(argv []string) []string {
+func AvGlobalArgs(argv []string) []string {
 	out := argv[:1:1]
 	var size int64
 	for i := 1; i < len(argv); i++ {
@@ -48,7 +48,7 @@ func avGlobalArgs(argv []string) []string {
 		switch {
 		case !sure:
 			pyx.AvWhy = "a --context-size value int() may read differently"
-			avExit("--context-size", keepwarm.DmExitHandoff)
+			AvExit("--context-size", keepwarm.DmExitHandoff)
 		case !valid:
 			_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+argv[i]+"\n")
 			os.Exit(1)

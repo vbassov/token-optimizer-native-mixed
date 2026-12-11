@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_core_compress_windows.go: trends._get_compression_summary with its _compression_*
 // helpers, and savings._merge_v5_compression / _logged_oneshot_pricing (see
@@ -23,8 +23,8 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// dbSvCoreCompressionSummary is trends._get_compression_summary(days, since), memoized per build.
-func dbSvCoreCompressionSummary(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+// DbSvCoreCompressionSummary is trends._get_compression_summary(days, since), memoized per build.
+func DbSvCoreCompressionSummary(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
 	defer dbcore.DbGuard(dbcore.DbSvCoreGuard)
 	key := "db_sv_core.compression:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvCoreCompressionCompute(c, days, since) }).(pyx.JsonObj)
@@ -44,7 +44,7 @@ func dbSvCoreCompressionCompute(c *dbcore.DbCtx, days int64, since string) pyx.J
 	db := dbSvCoreDB(c)
 	cutoff := since
 	if cutoff == "" {
-		cutoff = dbSvCoreCutoffISO(c, days)
+		cutoff = DbSvCoreCutoffISO(c, days)
 	}
 	var rows [][]any
 	var rates map[string][]dbSvCoreTerm
@@ -428,7 +428,7 @@ func dbSvCoreMergeV5(byCat *pyx.JsonObj, byFeature pyx.JsonObj) (int64, float64,
 	var addTok, addEvents int64
 	addCost := 0.0
 	for _, kv := range dbSvCoreNetDeltaReread(byFeature) {
-		if !dbSvCoreV5[kv.K] {
+		if !DbSvCoreV5[kv.K] {
 			continue
 		}
 		if _, owned := pyx.JsonObjGet(*byCat, kv.K); owned {
@@ -484,7 +484,7 @@ func dbSvCoreLoggedOneshotPricing(byCat pyx.JsonObj) pyx.JsonObj {
 	var events, tokens int64
 	for _, kv := range byCat {
 		removes := (dbSvCoreCountedSE[kv.K] && kv.K != "tool_archive_reexpand") ||
-			(dbSvCoreV5[kv.K] && !dbSvCoreCountedCEExcluded[kv.K])
+			(DbSvCoreV5[kv.K] && !dbSvCoreCountedCEExcluded[kv.K])
 		saved := dbcore.DbPricingPyInt(dbSvCoreDictGet(kv.V, "tokens_saved", int64(0)))
 		if removes && saved > 0 {
 			events = pyx.AddN(pyx.I(events), pyx.I(dbcore.DbPricingPyInt(dbSvCoreDictGet(kv.V, "events", int64(0))))).I

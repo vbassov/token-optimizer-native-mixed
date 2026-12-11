@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_story_windows.go: the savings story lines of the savings payload (unit
 // "savings-story"): cost_per_message_trend, token_headline, action_savings,
@@ -10,9 +10,9 @@ package main
 // Mirrors (skills/token-optimizer/scripts/):
 //
 //	_measure/savings._dashboard_savings_data (the lines of these keys)   dbSvStoryBuild
-//	_measure/headline.token_headline / _number                          dbSvStoryTokenHeadline
+//	_measure/headline.token_headline / _number                          DbSvStoryTokenHeadline
 //	_measure/savings._action_savings_components / _action_savings_display /
-//	  _allocate_cents, _measure/savings_story.verbosity_logged            dbSvStoryAction
+//	  _allocate_cents, _measure/savings_story.verbosity_logged            DbSvStoryAction
 //	_measure/savings_headline.build / _display / _usd / _count / _usd_text /
 //	  _token_text                                                        dbSvStoryHeadline
 //	_measure/cache_policy.keepwarm_billing_mode                          keepwarm.DkModCtx.KwBillingMode
@@ -66,10 +66,10 @@ func dbSvStoryBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 		return nil, err
 	}
 	trend := dbSvStoryCostTrend(c)
-	headline := dbSvStoryTokenHeadline(s)
+	headline := DbSvStoryTokenHeadline(s)
 	s = quality.JsonObjSet(s, "token_headline", headline)
 	period, _ := pyx.JsonObjGet(s, "counted_period")
-	action := dbSvStoryAction(s, period)
+	action := DbSvStoryAction(s, period)
 	s = quality.JsonObjSet(s, "action_savings", action)
 	return pyx.JsonObj{
 		{K: "savings.cost_per_message_trend", V: trend},
@@ -170,8 +170,8 @@ func dbSvStoryNumber(v any) int64 {
 	return pyx.TruncInt(f)
 }
 
-// dbSvStoryGet is d.get(k) of a payload dict (nil when absent).
-func dbSvStoryGet(d pyx.JsonObj, k string) any {
+// DbSvStoryGet is d.get(k) of a payload dict (nil when absent).
+func DbSvStoryGet(d pyx.JsonObj, k string) any {
 	v, _ := pyx.JsonObjGet(d, k)
 	return v
 }
@@ -179,60 +179,60 @@ func dbSvStoryGet(d pyx.JsonObj, k string) any {
 // dbSvStoryVerbosityLogged is savings_story.verbosity_logged(summary).
 func dbSvStoryVerbosityLogged(s pyx.JsonObj) pyx.Num {
 	var items []pyx.Num
-	for _, kv := range dbSvStoryDict(dbSvStoryGet(s, "by_category")) {
+	for _, kv := range dbSvStoryDict(DbSvStoryGet(s, "by_category")) {
 		row, isDict := kv.V.(pyx.JsonObj)
 		if !strings.HasPrefix(kv.K, "verbosity") || !isDict {
 			continue
 		}
-		items = append(items, pyx.Fl(dbSvStoryFloat(dbSvStoryGet(row, "cost_saved_usd"))))
+		items = append(items, pyx.Fl(dbSvStoryFloat(DbSvStoryGet(row, "cost_saved_usd"))))
 	}
 	return pyx.SumN(items...)
 }
 
 // ---- headline.token_headline ---------------------------------------------------------------
 
-// dbSvStoryTokenHeadline mirrors headline.token_headline(summary).
-func dbSvStoryTokenHeadline(s pyx.JsonObj) pyx.JsonObj {
+// DbSvStoryTokenHeadline mirrors headline.token_headline(summary).
+func DbSvStoryTokenHeadline(s pyx.JsonObj) pyx.JsonObj {
 	var verbosity int64
-	for _, kv := range dbSvStoryDict(dbSvStoryGet(s, "by_category")) {
+	for _, kv := range dbSvStoryDict(DbSvStoryGet(s, "by_category")) {
 		row, isDict := kv.V.(pyx.JsonObj)
 		if !strings.HasPrefix(kv.K, "verbosity") || !isDict {
 			continue
 		}
-		verbosity = pyx.AddN(pyx.I(verbosity), pyx.I(max(0, dbSvStoryNumber(dbSvStoryGet(row, "tokens_saved"))))).I
+		verbosity = pyx.AddN(pyx.I(verbosity), pyx.I(max(0, dbSvStoryNumber(DbSvStoryGet(row, "tokens_saved"))))).I
 	}
-	removed := max(0, pyx.SubN(pyx.I(dbSvStoryNumber(dbSvStoryGet(s, "total_tokens"))), pyx.I(verbosity)).I)
+	removed := max(0, pyx.SubN(pyx.I(dbSvStoryNumber(DbSvStoryGet(s, "total_tokens"))), pyx.I(verbosity)).I)
 	parts := map[string]int64{}
 	for _, name := range []string{"hint_followed", "resume_lean_verified"} {
-		pool := dbSvStoryGet(s, name)
+		pool := DbSvStoryGet(s, name)
 		if !pyx.PtQTruthy(pool) {
-			pool = dbSvStoryGet(s, name+"_estimated")
+			pool = DbSvStoryGet(s, name+"_estimated")
 		}
 		if !pyx.PtQTruthy(pool) {
 			pool = pyx.JsonObj{}
 		}
 		if d, isDict := pool.(pyx.JsonObj); isDict {
-			parts[name] = max(0, dbSvStoryNumber(dbSvStoryGet(d, "tokens_saved")))
+			parts[name] = max(0, dbSvStoryNumber(DbSvStoryGet(d, "tokens_saved")))
 			removed = pyx.AddN(pyx.I(removed), pyx.I(parts[name])).I
 		}
 	}
 	output := int64(0)
 	reload := parts["resume_lean_verified"]
-	counted := dbSvStoryDict(dbSvStoryGet(s, "counted_period"))
-	available := pyx.PtQTruthy(dbSvStoryGet(counted, "available"))
+	counted := dbSvStoryDict(DbSvStoryGet(s, "counted_period"))
+	available := pyx.PtQTruthy(DbSvStoryGet(counted, "available"))
 	reread := int64(0)
 	if available {
-		reread = dbSvStoryNumber(dbSvStoryGet(counted, "reread_tokens"))
+		reread = dbSvStoryNumber(DbSvStoryGet(counted, "reread_tokens"))
 	}
 	ifAvail := func(k string) any {
 		if available {
-			return dbSvStoryGet(counted, k)
+			return DbSvStoryGet(counted, k)
 		}
 		return nil
 	}
 	priced := int64(0)
 	if available {
-		priced = dbSvStoryNumber(dbSvStoryGet(counted, "removed_tokens"))
+		priced = dbSvStoryNumber(DbSvStoryGet(counted, "removed_tokens"))
 	}
 	return pyx.JsonObj{
 		{K: "removed_tokens", V: removed}, {K: "reread_tokens", V: reread},
@@ -245,8 +245,8 @@ func dbSvStoryTokenHeadline(s pyx.JsonObj) pyx.JsonObj {
 		{K: "reread_usd", V: ifAvail("reread_usd")},
 		{K: "oneshot_prices_available", V: pyx.PtQGet(counted, "oneshot_prices_available", true)},
 		{K: "reread_prices_available", V: pyx.PtQGet(counted, "reread_prices_available", true)},
-		{K: "refresh_incomplete_events", V: dbSvStoryNumber(dbSvStoryGet(counted, "refresh_incomplete_events"))},
-		{K: "unmeasured_events", V: dbSvStoryNumber(dbSvStoryGet(counted, "unmeasured_events"))},
+		{K: "refresh_incomplete_events", V: dbSvStoryNumber(DbSvStoryGet(counted, "refresh_incomplete_events"))},
+		{K: "unmeasured_events", V: dbSvStoryNumber(DbSvStoryGet(counted, "unmeasured_events"))},
 		{K: "pricing_note", V: pyx.PtQGet(counted, "pricing_note", "")},
 		{K: "oneshot_floor_note", V: pyx.PtQGet(counted, "oneshot_floor_note", "")},
 	}
@@ -267,8 +267,8 @@ var dbSvStoryZeroEstimates = map[string]bool{
 	"checkpoint_restore_estimated": true,
 }
 
-// dbSvStoryAction mirrors savings._action_savings_components(summary, reread).
-func dbSvStoryAction(s pyx.JsonObj, rereadV any) pyx.JsonObj {
+// DbSvStoryAction mirrors savings._action_savings_components(summary, reread).
+func DbSvStoryAction(s pyx.JsonObj, rereadV any) pyx.JsonObj {
 	type est struct {
 		k string
 		v float64
@@ -290,33 +290,33 @@ func dbSvStoryAction(s pyx.JsonObj, rereadV any) pyx.JsonObj {
 		}
 		var row any
 		if key == "structural_estimated" {
-			row = dbSvStoryGet(dbSvStoryDict(dbSvStoryGet(s, "structural_detail")), "estimated")
+			row = DbSvStoryGet(dbSvStoryDict(DbSvStoryGet(s, "structural_detail")), "estimated")
 		} else {
-			row = dbSvStoryGet(s, key)
+			row = DbSvStoryGet(s, key)
 		}
 		set(key, dbSvStoryFloat(pyx.PtQGet(dbSvStoryDict(row), "cost_saved_usd", int64(0))))
 	}
 	for _, key := range []string{"nudge_followed", "cold_guard_estimated"} {
-		if v := dbSvStoryGet(s, key); v != nil {
+		if v := DbSvStoryGet(s, key); v != nil {
 			d, isDict := v.(pyx.JsonObj)
 			if !isDict {
 				pyx.PtQFail("db_sv_story_estimate_not_a_dict")
 			}
-			set(key, dbSvStoryFloat(dbSvStoryGet(d, "cost_saved_usd")))
+			set(key, dbSvStoryFloat(DbSvStoryGet(d, "cost_saved_usd")))
 		}
 	}
-	overhead := dbSvStoryDict(dbSvStoryGet(dbSvStoryDict(dbSvStoryGet(s, "session_effect")), "overhead"))
-	set("mod_fresh_estimated", dbSvEstModFreshAdditive(dbSvStoryGet(s, "mod_fresh_estimated"), dbSvStoryGet(s, "handover_rerun")))
-	set("expand_overhead", -pyx.MaxN(pyx.Fl(0.0), pyx.Fl(dbSvStoryFloat(dbSvStoryGet(overhead, "expand_usd")))).F)
-	hints := dbSvStoryDict(dbSvStoryGet(s, "hint_followed"))
+	overhead := dbSvStoryDict(DbSvStoryGet(dbSvStoryDict(DbSvStoryGet(s, "session_effect")), "overhead"))
+	set("mod_fresh_estimated", dbSvEstModFreshAdditive(DbSvStoryGet(s, "mod_fresh_estimated"), DbSvStoryGet(s, "handover_rerun")))
+	set("expand_overhead", -pyx.MaxN(pyx.Fl(0.0), pyx.Fl(dbSvStoryFloat(DbSvStoryGet(overhead, "expand_usd")))).F)
+	hints := dbSvStoryDict(DbSvStoryGet(s, "hint_followed"))
 	avoided := "retrieval_serve"
-	if dbSvStoryInt(dbSvStoryGet(hints, "events")) > 0 {
+	if dbSvStoryInt(DbSvStoryGet(hints, "events")) > 0 {
 		avoided = "hint_followed"
 	}
-	set(avoided, dbSvStoryFloat(pyx.PtQGet(dbSvStoryDict(dbSvStoryGet(s, avoided)), "cost_saved_usd", int64(0))))
+	set(avoided, dbSvStoryFloat(pyx.PtQGet(dbSvStoryDict(DbSvStoryGet(s, avoided)), "cost_saved_usd", int64(0))))
 
 	logged := pyx.SubN(pyx.Fl(dbSvStoryFloat(pyx.PtQGet(s, "total_cost_usd", int64(0)))), dbSvStoryVerbosityLogged(s)).F
-	routingData := dbSvStoryDict(dbSvStoryGet(s, "model_routing"))
+	routingData := dbSvStoryDict(DbSvStoryGet(s, "model_routing"))
 	routing := dbSvStoryFloat(pyx.PtQGet(routingData, "realized_cost_usd", int64(0)))
 	measured := 0.0
 	if ev, _ := pyx.PtQGet(routingData, "evidence", "measured").(string); ev == "measured" {
@@ -330,7 +330,7 @@ func dbSvStoryAction(s pyx.JsonObj, rereadV any) pyx.JsonObj {
 		}
 		reread = d
 	}
-	available := pyx.PtQTruthy(dbSvStoryGet(reread, "available"))
+	available := pyx.PtQTruthy(DbSvStoryGet(reread, "available"))
 	repeat := 0.0
 	if available {
 		repeat = dbSvStoryFloat(pyx.PtQGet(reread, "reread_usd", int64(0)))
@@ -371,13 +371,13 @@ func dbSvStoryAction(s pyx.JsonObj, rereadV any) pyx.JsonObj {
 		{K: "net_total_usd", V: net},
 		{K: "total_usd", V: total},
 		{K: "total_clamped", V: net < 0},
-		{K: "display", V: dbSvStoryDisplay(logged, 0.0, 0.0, repeat, estObj, net < 0, premium)},
+		{K: "display", V: DbSvStoryDisplay(logged, 0.0, 0.0, repeat, estObj, net < 0, premium)},
 	}
 }
 
-// dbSvStoryDisplay mirrors _action_savings_display(logged, routing_measured,
+// DbSvStoryDisplay mirrors _action_savings_display(logged, routing_measured,
 // routing_estimated, repeat_reads, estimates, total_clamped, class_premium).
-func dbSvStoryDisplay(logged, routingMeasured, routingEstimated, repeat float64, estimates pyx.JsonObj,
+func DbSvStoryDisplay(logged, routingMeasured, routingEstimated, repeat float64, estimates pyx.JsonObj,
 	clamped bool, premium float64) pyx.JsonObj {
 	names := []string{"logged", "class_premium", "routing_measured", "routing_estimated", "reread"}
 	values := []float64{logged, premium, routingMeasured, routingEstimated, repeat} // class_premium or 0.0
@@ -410,8 +410,8 @@ func dbSvStoryDisplay(logged, routingMeasured, routingEstimated, repeat float64,
 	}
 }
 
-// dbSvStoryCents is Decimal(repr(float(v))) * 100 (Decimal(0) for a non-finite value).
-func dbSvStoryCents(v float64) *big.Rat {
+// DbSvStoryCents is Decimal(repr(float(v))) * 100 (Decimal(0) for a non-finite value).
+func DbSvStoryCents(v float64) *big.Rat {
 	if math.IsNaN(v) || math.IsInf(v, 0) {
 		return new(big.Rat)
 	}
@@ -422,21 +422,21 @@ func dbSvStoryCents(v float64) *big.Rat {
 	return r.Mul(r, big.NewRat(100, 1))
 }
 
-// dbSvStoryFloor is int(x.to_integral_value(ROUND_FLOOR)).
-func dbSvStoryFloor(x *big.Rat) *big.Int {
+// DbSvStoryFloor is int(x.to_integral_value(ROUND_FLOOR)).
+func DbSvStoryFloor(x *big.Rat) *big.Int {
 	return new(big.Int).Div(x.Num(), x.Denom()) // Euclidean: the floor for a positive denominator
 }
 
-// dbSvStoryHalfUp is int(x.quantize(Decimal(1), rounding=ROUND_HALF_UP)).
-func dbSvStoryHalfUp(x *big.Rat) *big.Int {
+// DbSvStoryHalfUp is int(x.quantize(Decimal(1), rounding=ROUND_HALF_UP)).
+func DbSvStoryHalfUp(x *big.Rat) *big.Int {
 	half := big.NewRat(1, 2)
 	if x.Sign() >= 0 {
-		return dbSvStoryFloor(new(big.Rat).Add(x, half))
+		return DbSvStoryFloor(new(big.Rat).Add(x, half))
 	}
-	return new(big.Int).Neg(dbSvStoryFloor(new(big.Rat).Add(new(big.Rat).Neg(x), half)))
+	return new(big.Int).Neg(DbSvStoryFloor(new(big.Rat).Add(new(big.Rat).Neg(x), half)))
 }
 
-func dbSvStoryInt64(n *big.Int) int64 {
+func DbSvStoryInt64(n *big.Int) int64 {
 	if !n.IsInt64() {
 		pyx.PtQFail("db_sv_story_cents_overflow")
 	}
@@ -450,16 +450,16 @@ func dbSvStoryAllocateCents(amounts []float64) ([]int64, int64) {
 	exact := make([]*big.Rat, len(amounts))
 	sum := new(big.Rat)
 	for i, a := range amounts {
-		exact[i] = dbSvStoryCents(a)
+		exact[i] = DbSvStoryCents(a)
 		sum.Add(sum, exact[i])
 	}
-	target := dbSvStoryInt64(dbSvStoryHalfUp(sum))
+	target := DbSvStoryInt64(DbSvStoryHalfUp(sum))
 	floors := make([]int64, len(exact))
 	rems := make([]*big.Rat, len(exact))
 	var floorSum int64
 	for i, x := range exact {
-		f := dbSvStoryFloor(x)
-		floors[i] = dbSvStoryInt64(f)
+		f := DbSvStoryFloor(x)
+		floors[i] = DbSvStoryInt64(f)
 		rems[i] = new(big.Rat).Sub(x, new(big.Rat).SetInt(f))
 		floorSum = pyx.AddN(pyx.I(floorSum), pyx.I(floors[i])).I
 	}
@@ -566,33 +566,33 @@ func dbSvStoryHeadlineDisplay(usd float64, tokens int64, url string) any {
 // dbSvStoryHeadline mirrors savings_headline.build(summary) on the dashboard payload (it has
 // no runway key yet).
 func dbSvStoryHeadline(s pyx.JsonObj) pyx.JsonObj {
-	action, isDict := dbSvStoryGet(s, "action_savings").(pyx.JsonObj)
+	action, isDict := DbSvStoryGet(s, "action_savings").(pyx.JsonObj)
 	if !isDict {
 		action = pyx.JsonObj{}
 	}
-	headline, isDict := dbSvStoryGet(s, "token_headline").(pyx.JsonObj)
+	headline, isDict := DbSvStoryGet(s, "token_headline").(pyx.JsonObj)
 	if !isDict {
 		headline = pyx.JsonObj{}
 	}
 	realized, has := 0.0, false
-	if routing, isDict := dbSvStoryGet(s, "model_routing").(pyx.JsonObj); isDict {
-		realized, has = dbSvStoryUSD(dbSvStoryGet(routing, "realized_cost_usd"))
+	if routing, isDict := DbSvStoryGet(s, "model_routing").(pyx.JsonObj); isDict {
+		realized, has = dbSvStoryUSD(DbSvStoryGet(routing, "realized_cost_usd"))
 	}
 	if !has {
-		realized, has = dbSvStoryUSD(dbSvStoryGet(action, "routing_usd"))
+		realized, has = dbSvStoryUSD(DbSvStoryGet(action, "routing_usd"))
 	}
-	usd, ok := dbSvStoryUSD(dbSvStoryGet(action, "total_usd"))
+	usd, ok := dbSvStoryUSD(DbSvStoryGet(action, "total_usd"))
 	if !ok || usd == 0 {
 		usd = 0.0
 	}
 	if has && realized > 0 {
 		base := usd
-		if net, ok := dbSvStoryUSD(dbSvStoryGet(action, "net_total_usd")); ok {
+		if net, ok := dbSvStoryUSD(DbSvStoryGet(action, "net_total_usd")); ok {
 			base = net
 		}
 		usd = pyx.MaxN(pyx.Fl(0.0), pyx.Fl(float64(base+realized))).F
 	}
-	tokens := dbSvStoryCount(dbSvStoryGet(headline, "total_tokens"))
+	tokens := dbSvStoryCount(DbSvStoryGet(headline, "total_tokens"))
 	return pyx.JsonObj{
 		{K: "label", V: "last 30 days"},
 		{K: "usd_30d", V: usd},

@@ -1,4 +1,4 @@
-package main
+package cmdmisc
 
 // ex_window.go: archive_window.py (bounded reads over an archived tool
 // result) for `tokopt expand`. All offsets are 0-based rune (code point)
@@ -56,11 +56,11 @@ type exWindow struct {
 	groupTotal   int
 }
 
-// exPyInt is int(s, 10) for an ASCII str: surrounding whitespace, one sign,
+// ExPyInt is int(s, 10) for an ASCII str: surrounding whitespace, one sign,
 // digits with single underscores between digits. ok=false is Python's
 // ValueError (an invalid literal, or more than 4300 digits). A non-ASCII
 // str may hold other Unicode digits, which this port does not judge.
-func exPyInt(s string) (*big.Int, bool) {
+func ExPyInt(s string) (*big.Int, bool) {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
 			pyx.PtQFail("int() of a non-ASCII str")
@@ -107,7 +107,7 @@ func exPyInt(s string) (*big.Int, bool) {
 
 // exBoundedInt is archive_window._bounded_int.
 func exBoundedInt(value, flag string, lo, hi int64) (int64, error) {
-	n, ok := exPyInt(value)
+	n, ok := ExPyInt(value)
 	if !ok {
 		return 0, exSpecError{"--" + flag + " wants an integer, got " + pyx.ReprStr(value)}
 	}

@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_cmdfilters.go: command_filters, the user's command-filters.toml
 // (TOKEN_OPTIMIZER_COMMAND_FILTERS, or the user / plugin-data config dir):
@@ -416,7 +416,7 @@ func ptLoadFilters() ptFilterSet {
 // excluded: (hit, sure).
 func (f ptFilterSet) excluded(command string) (bool, bool) {
 	for _, p := range f.excludes {
-		hit, ok := ptFnmatch(command, p)
+		hit, ok := PtFnmatch(command, p)
 		if !ok {
 			return false, false
 		}
@@ -436,7 +436,7 @@ func (f ptFilterSet) add(command string) (string, bool) {
 		if a.command == command {
 			return a.handler, true
 		}
-		hit, ok := ptFnmatch(command, a.command)
+		hit, ok := PtFnmatch(command, a.command)
 		if !ok {
 			return "", false
 		}

@@ -1,4 +1,4 @@
-package main
+package hookmisc
 
 // rg_guard.go: PreToolUse re-fetch guard (skills/token-optimizer/scripts/
 // refetch_guard.py, hooks.json: `run.py ...refetch_guard.py --quiet` on
@@ -35,6 +35,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -55,12 +57,12 @@ const (
 	rgNeutral       = `{"hookSpecificOutput": {"hookEventName": "PreToolUse"}}`
 )
 
-func rgEligible(scriptRel string, scriptArgs []string) bool {
+func RgEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == rgScriptRel && len(scriptArgs) == 1 && scriptArgs[0] == "--quiet"
 }
 
-// runGuard is the hook for refetch_guard.py.
-func runGuard(plan settings.HookPlan, _ []string) int {
+// RunGuard is the hook for refetch_guard.py.
+func RunGuard(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
 	in := codemap.RgNativeStdin(rgStdinCap)
 	if in == nil {
@@ -110,7 +112,7 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 		defer func() { _ = recover() }() // off codemap.RgSafe's goroutine: a refused credit is no crash
 		// The denial goes back into the conversation, so the credit is net of it.
 		if credit := rgRefetchCredit(d.snap, d.sid, d.id, d.response, d.tokens, reason); credit > 0 {
-			ptLogSavingsEvent(d.snap, "tool_archive_refetch_block", credit, d.sid,
+			posttool.PtLogSavingsEvent(d.snap, "tool_archive_refetch_block", credit, d.sid,
 				"blocked re-fetch of "+d.tool+" (archived "+d.id+")", d.cost)
 		}
 		return true
@@ -171,11 +173,11 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		platform.PtHandOff("not_local")
 		return nil, false
 	}
-	live, ok := ptLiveState(tool)
+	live, ok := posttool.PtLiveState(tool)
 	if !ok {
 		return nil, false
 	}
-	if live || ptIsRecoveryTool(tool) {
+	if live || posttool.PtIsRecoveryTool(tool) {
 		return allow, true
 	}
 	var toolInput any = map[string]any{}
@@ -186,7 +188,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		platform.PtHandOff("payload")
 		return nil, false
 	}
-	fp := ptToolFingerprint(tool, toolInput)
+	fp := posttool.PtToolFingerprint(tool, toolInput)
 	sidv := in["session_id"]
 	if !pyx.PyTruthy(sidv) {
 		return allow, true
@@ -290,12 +292,12 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		}
 		d := &rgDecision{deny: true, id: id, tokens: tokens, sid: sid, tool: tool, snap: snap, response: response}
 		if tokens > 0 {
-			if d.cost, ok = ptSavingsCostPerMtok(); !ok {
+			if d.cost, ok = posttool.PtSavingsCostPerMtok(); !ok {
 				platform.PtHandOff("cost")
 				return nil, false
 			}
 		}
-		if d.expand, ok = ptExpandCommand(id); !ok {
+		if d.expand, ok = posttool.PtExpandCommand(id); !ok {
 			platform.PtHandOff("expand_path")
 			return nil, false
 		}
@@ -439,7 +441,7 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 			return 0, false
 		}
 	}
-	if ptCostRe().MatchString(s) {
+	if posttool.PtCostRe().MatchString(s) {
 		f, err := strconv.ParseFloat(s, 64)
 		if err != nil {
 			if ne, isNum := err.(*strconv.NumError); !isNum || ne.Err != strconv.ErrRange {
@@ -630,9 +632,9 @@ func rgRefetchCredit(snap, sid, id, response string, full int64, denial string) 
 		if chars <= 0 {
 			chars = rgRebuiltPreviewChars(response, id)
 		}
-		kept = min(full, int64(float64(chars)/ptCodeCharsPerTok))
+		kept = min(full, int64(float64(chars)/posttool.PtCodeCharsPerTok))
 	}
-	return max(0, kept-int64(float64(pyx.RuneLen(denial))/ptCodeCharsPerTok))
+	return max(0, kept-int64(float64(pyx.RuneLen(denial))/posttool.PtCodeCharsPerTok))
 }
 
 // rgVerifiedReplacement judges the session's pending replacements against the
@@ -640,8 +642,8 @@ func rgRefetchCredit(snap, sid, id, response string, full int64, denial string) 
 // the recorded replacement size and verdict for id; 0 and "" when there is no
 // record or the ledger cannot be read.
 func rgVerifiedReplacement(snap, sid, id string) (int64, string) {
-	if verdicts, _, ok := ptPlanVerify(snap, sid); ok && len(verdicts) > 0 {
-		ptRunVerify(snap, sid, verdicts)
+	if verdicts, _, ok := posttool.PtPlanVerify(snap, sid); ok && len(verdicts) > 0 {
+		posttool.PtRunVerify(snap, sid, verdicts)
 	}
 	db, exists := platform.SqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
 	if !exists {
@@ -661,12 +663,12 @@ func rgVerifiedReplacement(snap, sid, id string) (int64, string) {
 // shown for response when no record of it exists: the structured preview and
 // a short footer (the real footer is a little longer, so this errs low).
 func rgRebuiltPreviewChars(response, id string) int64 {
-	if !ptMCPRegex() {
+	if !posttool.PtMCPRegex() {
 		return 0
 	}
-	expand, _ := ptExpandCommand(id)
+	expand, _ := posttool.PtExpandCommand(id)
 	footer := "\n\n[Full result archived: saved to disk, not lost.\n" + expand + "\n]"
-	return int64(pyx.RuneLen(ptStructuredPreview(response)) + pyx.RuneLen(footer))
+	return int64(pyx.RuneLen(posttool.PtStructuredPreview(response)) + pyx.RuneLen(footer))
 }
 
 // rgTokens is int(entry.get("tokens_est") or 0).

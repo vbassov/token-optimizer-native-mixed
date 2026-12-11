@@ -1,12 +1,14 @@
 //go:build windows
 
-package main
+package dashboard
 
 import (
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 )
 
 const (
@@ -28,7 +30,7 @@ func TestSnInjectBlockCreatesAndInsertsWithoutTouchingUserText(t *testing.T) {
 	t.Run("new file", func(t *testing.T) {
 		p := filepath.Join(dir, "new", "CLAUDE.md")
 		snWrite(t, filepath.Join(dir, "new", "keep"), "") // the directory
-		action, _ := avInjectBlock(p, "MODEL_ROUTING", "use haiku", false)
+		action, _ := cmdmisc.AvInjectBlock(p, "MODEL_ROUTING", "use haiku", false)
 		if action != "inserted" {
 			t.Errorf("action %q", action)
 		}
@@ -42,7 +44,7 @@ func TestSnInjectBlockCreatesAndInsertsWithoutTouchingUserText(t *testing.T) {
 		p := filepath.Join(dir, "CLAUDE.md")
 		user := "# My rules\n\nAlways be kind.\n\n\n"
 		snWrite(t, p, user)
-		action, diff := avInjectBlock(p, "MODEL_ROUTING", "use haiku", false)
+		action, diff := cmdmisc.AvInjectBlock(p, "MODEL_ROUTING", "use haiku", false)
 		if action != "inserted" || !strings.HasPrefix(diff, "+++ ") {
 			t.Errorf("action %q diff %q", action, diff)
 		}
@@ -60,7 +62,7 @@ func TestSnInjectBlockCreatesAndInsertsWithoutTouchingUserText(t *testing.T) {
 	t.Run("dry run writes nothing", func(t *testing.T) {
 		p := filepath.Join(dir, "dry.md")
 		snWrite(t, p, "hello\n")
-		action, _ := avInjectBlock(p, "COACH", "tip", true)
+		action, _ := cmdmisc.AvInjectBlock(p, "COACH", "tip", true)
 		if action != "inserted" {
 			t.Errorf("action %q", action)
 		}
@@ -68,7 +70,7 @@ func TestSnInjectBlockCreatesAndInsertsWithoutTouchingUserText(t *testing.T) {
 			t.Errorf("dry run changed the file: %q", got)
 		}
 		missing := filepath.Join(dir, "missing.md")
-		avInjectBlock(missing, "COACH", "tip", true)
+		cmdmisc.AvInjectBlock(missing, "COACH", "tip", true)
 		if _, err := os.Stat(missing); !os.IsNotExist(err) {
 			t.Error("dry run created a file")
 		}
@@ -81,7 +83,7 @@ func TestSnInjectBlockReplaceIsIdempotentAndScoped(t *testing.T) {
 	coach := "<!-- TOKEN_OPTIMIZER:COACH -->\ncoach text\n<!-- /TOKEN_OPTIMIZER:COACH -->"
 	snWrite(t, p, "intro\n\n"+snRoutingOpen+"\nold routing\n"+snRoutingClose+"\n\n"+coach+"\n\noutro\n")
 
-	action, diff := avInjectBlock(p, "MODEL_ROUTING", "new routing", false)
+	action, diff := cmdmisc.AvInjectBlock(p, "MODEL_ROUTING", "new routing", false)
 	if action != "replaced" || !strings.Contains(diff, "--- ") || !strings.Contains(diff, "old routing") {
 		t.Errorf("action %q diff %q", action, diff)
 	}
@@ -101,7 +103,7 @@ func TestSnInjectBlockReplaceIsIdempotentAndScoped(t *testing.T) {
 
 	// the same content again: no second block, user text intact (the
 	// timestamp line has minute resolution, so "unchanged" or "replaced")
-	action, _ = avInjectBlock(p, "MODEL_ROUTING", "new routing", false)
+	action, _ = cmdmisc.AvInjectBlock(p, "MODEL_ROUTING", "new routing", false)
 	if action != "unchanged" && action != "replaced" {
 		t.Errorf("second action %q", action)
 	}
@@ -118,7 +120,7 @@ func TestSnRemoveBlock(t *testing.T) {
 	coach := "<!-- TOKEN_OPTIMIZER:COACH -->\ncoach\n<!-- /TOKEN_OPTIMIZER:COACH -->"
 	snWrite(t, p, "intro\n\n\n"+snRoutingOpen+"\nrouting\n"+snRoutingClose+"\n\n\n\n"+coach+"\n\noutro\n")
 
-	if !mcRemoveBlock(p, "MODEL_ROUTING") {
+	if !cmdmisc.McRemoveBlock(p, "MODEL_ROUTING") {
 		t.Fatal("block not found")
 	}
 	got, _ := snRead(t, p)
@@ -135,13 +137,13 @@ func TestSnRemoveBlock(t *testing.T) {
 
 	// nothing to remove: false and the bytes are untouched
 	before, _ := snRead(t, p)
-	if mcRemoveBlock(p, "MODEL_ROUTING") {
+	if cmdmisc.McRemoveBlock(p, "MODEL_ROUTING") {
 		t.Error("removed a block twice")
 	}
 	if after, _ := snRead(t, p); after != before {
 		t.Error("file rewritten although there was no block")
 	}
-	if mcRemoveBlock(filepath.Join(dir, "absent.md"), "COACH") {
+	if cmdmisc.McRemoveBlock(filepath.Join(dir, "absent.md"), "COACH") {
 		t.Error("removed a block from a file that does not exist")
 	}
 	snLeftoverTmp(t, dir)
@@ -160,7 +162,7 @@ func TestSnRemoveBlocksAcrossCandidates(t *testing.T) {
 	snWrite(t, b, "B only\n")
 	snWrite(t, g, "G\n"+block+"\n")
 	var out strings.Builder
-	if failed := mcRemoveBlocks(c, &out, "COACH"); failed {
+	if failed := cmdmisc.McRemoveBlocks(c, &out, "COACH"); failed {
 		t.Fatal("removal failed")
 	}
 	for _, p := range []string{a, g} {

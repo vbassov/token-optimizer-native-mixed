@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // uc_security_windows.go: `tokopt security-report [--json]`,
 // quality_archive._security_report. A custom pattern file Python cannot load is
@@ -15,6 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -27,7 +30,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-func runSecurityReport(args []string) int {
+func RunSecurityReport(args []string) int {
 	return ucRun(func(c *settings.SsCtx) int { ucSecurityReport(c, settings.ContainsStr(args, "--json")); return 0 })
 }
 
@@ -115,7 +118,7 @@ func ucSecurityReport(c *settings.SsCtx, asJSON bool) {
 		labels[i] = p.Label
 	}
 	state := filepath.Join(c.Env.ClaudeDir, "token-optimizer")
-	tokenPath := filepath.Join(c.Snap, ssDmn2TokenName)
+	tokenPath := filepath.Join(c.Snap, sessionstart.SsDmn2TokenName)
 	logDir := filepath.Join(c.Snap, "logs")
 	stores := pyx.JsonObj{
 		{K: "trends_db", V: ucFileInfo(filepath.Join(c.Snap, "trends.db"))},
@@ -136,7 +139,7 @@ func ucSecurityReport(c *settings.SsCtx, asJSON bool) {
 	var hookSource any
 	if root := os.Getenv("CLAUDE_PLUGIN_ROOT"); root != "" {
 		path := filepath.Join(root, "hooks", "hooks.json")
-		hookSource = mtPathStr(path)
+		hookSource = MtPathStr(path)
 		if f := platform.PtQReadJSON(path, false); f.State == platform.JsonFileOK {
 			switch v := f.V.(type) {
 			case pyx.JsonObj:
@@ -153,16 +156,16 @@ func ucSecurityReport(c *settings.SsCtx, asJSON bool) {
 	running := false
 	if raw, err := os.ReadFile(filepath.Join(logDir, "daemon.pid")); err == nil {
 		if n, ok := platform.PyParseIntStr(pyx.StripSpace(string(raw))); ok {
-			pid, running = n, n > 0 && ssDmn2WinPidRunning(n)
+			pid, running = n, n > 0 && sessionstart.SsDmn2WinPidRunning(n)
 		}
 	}
-	bind := ssDmn2ReadStateFile(filepath.Join(c.Snap, ssDmn2HostName))
+	bind := sessionstart.SsDmn2ReadStateFile(filepath.Join(c.Snap, sessionstart.SsDmn2HostName))
 	if bind == "" {
 		bind = "127.0.0.1"
 	}
 	token := ucFileInfo(tokenPath)
 	tokenExists := quality.PtQExists(tokenPath)
-	version := ssDmnVersion(c)
+	version := sessionstart.SsDmnVersion(c)
 	generated := pyx.PtPyNowISO(time.Now())
 
 	unlimited := func(days int64, none string) any {
@@ -185,7 +188,7 @@ func ucSecurityReport(c *settings.SsCtx, asJSON bool) {
 		c.Print(quality.JsonDumpsIndent(pyx.JsonObj{
 			{K: "report_version", V: int64(1)}, {K: "generated_at", V: generated}, {K: "token_optimizer_version", V: version},
 			{K: "runtime", V: pyx.JsonObj{{K: "name", V: "claude"}, {K: "label", V: "Claude Code"},
-				{K: "home", V: mtPathStr(c.Env.ClaudeDir)}, {K: "plugin_data", V: mtPathStr(c.Snap)}}},
+				{K: "home", V: MtPathStr(c.Env.ClaudeDir)}, {K: "plugin_data", V: MtPathStr(c.Snap)}}},
 			{K: "consent", V: pyx.JsonObj{{K: "enterprise_consent_shown", V: consent}, {K: "v5_welcome_shown", V: welcome}}},
 			{K: "data_stores", V: stores}, {K: "retention", V: retention},
 			{K: "credential_scanning", V: pyx.JsonObj{{K: "pattern_count", V: int64(len(labels))}, {K: "types", V: labels}, {K: "custom", V: custom}}},
@@ -212,8 +215,8 @@ func ucSecurityReport(c *settings.SsCtx, asJSON bool) {
 	c.Print("")
 	c.Print("1. RUNTIME ENVIRONMENT")
 	c.Print("   Platform: Claude Code (claude)")
-	c.Print("   Runtime home: " + mtPathStr(c.Env.ClaudeDir))
-	c.Print("   Plugin data: " + mtPathStr(c.Snap))
+	c.Print("   Runtime home: " + MtPathStr(c.Env.ClaudeDir))
+	c.Print("   Plugin data: " + MtPathStr(c.Snap))
 	c.Print("")
 	c.Print("2. CONSENT STATUS")
 	c.Print("   Enterprise consent: " + yes(pyx.PtQTruthy(consent), "GRANTED", "NOT GRANTED"))
@@ -223,9 +226,9 @@ func ucSecurityReport(c *settings.SsCtx, asJSON bool) {
 	for _, kv := range stores {
 		info := kv.V.(pyx.JsonObj)
 		size, _ := pyx.PtQGet(info, "size_bytes", int64(0)).(int64)
-		text := dbDetectFixed(float64(size)/1024, 1) + " KB"
+		text := analytics.DbDetectFixed(float64(size)/1024, 1) + " KB"
 		if size >= 1048576 {
-			text = dbDetectFixed(float64(size)/1048576, 1) + " MB"
+			text = analytics.DbDetectFixed(float64(size)/1048576, 1) + " MB"
 		}
 		c.Print("   " + kv.K + ": " + yes(pyx.PtQGet(info, "exists", nil) == true, "EXISTS", "ABSENT") + " | " +
 			pyx.PtQStr(pyx.PtQGet(info, "permissions", nil)) + " | " + text)

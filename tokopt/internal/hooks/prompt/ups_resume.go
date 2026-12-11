@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_resume.go: the "continue prior work" path of the UserPromptSubmit
 // continuity hint (continuity._continuity_prompt_hint's resume branch):
@@ -155,7 +155,7 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 			if cpSid == "" {
 				continue
 			}
-			if block := upsBuildLean(e, cpSid, text, cwd, footer); block != "" {
+			if block := UpsBuildLean(e, cpSid, text, cwd, footer); block != "" {
 				return block, cpSid
 			}
 		}
@@ -224,7 +224,7 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 	if sid == "" {
 		return "", ""
 	}
-	return upsBuildLean(e, sid, text, cwd, "conditional"), sid
+	return UpsBuildLean(e, sid, text, cwd, "conditional"), sid
 }
 
 // upsFilenameSession is re.match(r"([0-9a-fA-F-]{8,})-\d{8}-\d{6}-", filename).group(1) ("" = None).
@@ -268,8 +268,8 @@ func upsResumeTopicScore(e *platform.Env, text, path string) float64 {
 
 // ---- build_lean_resume_context -------------------------------------------------------------
 
-// upsPyStr is str(v) for the scalars a sidecar holds (containers hand off).
-func upsPyStr(v any) string {
+// UpsPyStr is str(v) for the scalars a sidecar holds (containers hand off).
+func UpsPyStr(v any) string {
 	switch v.(type) {
 	case pyx.JsonObj, []any:
 		pyx.PtQFail("str() of a container in a checkpoint sidecar")
@@ -334,9 +334,9 @@ func upsRowGet(row map[string]any, key string) any {
 	return v
 }
 
-// upsBuildLean is build_lean_resume_context(session_id, prompt_text=text, cwd=cwd,
+// UpsBuildLean is build_lean_resume_context(session_id, prompt_text=text, cwd=cwd,
 // footer_mode=footer) with the bound max_chars=3500.
-func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) string {
+func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) string {
 	sidSafe := pyx.PtSanitizeSessionID(sessionID)
 	if sidSafe == "" {
 		return ""
@@ -465,7 +465,7 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 			}
 			ps := ""
 			if p != nil {
-				ps = upsPyStr(p)
+				ps = UpsPyStr(p)
 			}
 			if keep != nil && ps != "" && upsCrossProjectDrop(ps, cwd) {
 				droppedMod++
@@ -495,7 +495,7 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 			for _, r := range rawReads {
 				rs := ""
 				if r != nil {
-					rs = upsPyStr(r)
+					rs = UpsPyStr(r)
 				}
 				if rs != "" && upsCrossProjectDrop(rs, cwd) {
 					continue

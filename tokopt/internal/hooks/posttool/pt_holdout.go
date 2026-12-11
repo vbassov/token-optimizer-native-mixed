@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_holdout.go: holdout (TOKEN_OPTIMIZER_HOLDOUT=<share>, off by default). A
 // control session replaces nothing: the Bash hook only logs what compression

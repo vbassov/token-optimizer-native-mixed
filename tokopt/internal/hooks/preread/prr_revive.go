@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_revive.go: _measure/first_read_revive for an active first-read cohort.
 // enabled() is answered exactly (a numeric promotion stamp for the cohort, an
@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -133,7 +135,7 @@ func prrReviveEnabled(snap, language, band string) (enabled, ok bool) {
 // serve() returns before archiving (the file changed since handle_read's stat).
 func prrPlanRevive(job *checkpoint.PrrJob, result *codesum.PrrSummary, filePath, language, band, content, toolUseID string) bool {
 	e := job.Entry
-	fc, fst, ok := ptTextRead(filePath)
+	fc, fst, ok := posttool.PtTextRead(filePath)
 	if !ok {
 		codemap.PrrHandOff("first_read_revive_read")
 		return false
@@ -157,14 +159,14 @@ func prrPlanRevive(job *checkpoint.PrrJob, result *codesum.PrrSummary, filePath,
 		return false
 	}
 	key := prrHexSHA(job.Sid + "|" + filePath + "|" + strconv.FormatInt(e.MtimeNS, 10))[:16]
-	expand, ok := ptExpandCommand(key)
+	expand, ok := posttool.PtExpandCommand(key)
 	if !ok {
 		codemap.PrrHandOff("first_read_revive_expand")
 		return false
 	}
 	r := &checkpoint.PrrRevive{Key: key, SafeContent: safe, SafePath: safePath, Language: language, Band: band, OrigChars: pyx.RuneLen(fc),
 		MtimeNS: e.MtimeNS, Size: e.SizeBytes, OrigTokens: orig, ToolUseID: toolUseID, ParentSID: job.ParentSID}
-	context := "[Token Optimizer] First-read code outline.\n" + ptBuildArchivePointer(result.Text, pyx.RuneLen(fc), expand)
+	context := "[Token Optimizer] First-read code outline.\n" + posttool.PtBuildArchivePointer(result.Text, pyx.RuneLen(fc), expand)
 	limit := prrMaxAddlContext
 	if prrHookContextSaved() {
 		limit = prrStrictAddlContext

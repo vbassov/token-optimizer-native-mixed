@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_est_keepwarm_windows.go: the summary's keepwarm_estimated line,
 // keepwarm_economics.headline_pool(facade, cutoff), see db_sv_est_windows.go.
@@ -51,7 +51,7 @@ func dbSvEstKeepwarm(c *dbcore.DbCtx, cutoff string) any {
 		{K: "events", V: pings + realizedCount},
 		{K: "tokens_saved", V: int64(0)},
 		{K: "cost_saved_usd", V: net},
-		{K: "manual_pings", V: dbSvEstKeepwarmManual(keepwarm.DbCacheLedgerRows(c), start)},
+		{K: "manual_pings", V: DbSvEstKeepwarmManual(keepwarm.DbCacheLedgerRows(c), start)},
 	}
 }
 
@@ -180,8 +180,8 @@ func dbSvEstKeepwarmSpend(c *dbcore.DbCtx, rows []pyx.JsonObj, days, now float64
 	return pings, realizedCount, pyx.RoundN(pyx.Fl(diff), 6).F, pyx.RoundN(pyx.Fl(spend), 6).F
 }
 
-// dbSvEstKeepwarmManual is keepwarm_economics.manual_count(rows, start).
-func dbSvEstKeepwarmManual(rows []pyx.JsonObj, start float64) int64 {
+// DbSvEstKeepwarmManual is keepwarm_economics.manual_count(rows, start).
+func DbSvEstKeepwarmManual(rows []pyx.JsonObj, start float64) int64 {
 	attempts, cancelled := map[string]bool{}, map[string]bool{}
 	for _, row := range rows {
 		keepwarm.DbCacheTry(func() {

@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_build.go: generate_standalone_dashboard. Runs the registered units,
 // assembles the data model, renders and writes the page. While a model path has
@@ -22,10 +22,10 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// errDbFallback marks a build Python has to do instead.
-var errDbFallback = errors.New("dashboard: Python has to build")
+// ErrDbFallback marks a build Python has to do instead.
+var ErrDbFallback = errors.New("dashboard: Python has to build")
 
-type dbBuilt struct {
+type DbBuilt struct {
 	Data   pyx.JsonObj
 	Units  map[string][]string // unit id -> model paths it delivered
 	Failed map[string]string   // unit id -> reason
@@ -39,8 +39,8 @@ var dbCallOrder = []string{
 	"ttl_period_summary", "memory_review", "savings", "cache_health", "runway",
 }
 
-// buildOrder lists the units by the earliest producer call they stand for.
-func buildOrder(r *dbcore.DbRegistry) []string {
+// BuildOrder lists the units by the earliest producer call they stand for.
+func BuildOrder(r *dbcore.DbRegistry) []string {
 	rank := func(id string) int {
 		best := len(dbCallOrder)
 		for _, key := range r.Units[id].Keys {
@@ -56,15 +56,15 @@ func buildOrder(r *dbcore.DbRegistry) []string {
 	return ids
 }
 
-// dbBuild runs the units (all of them, or `only` and their dependencies) and
+// DbBuild runs the units (all of them, or `only` and their dependencies) and
 // assembles whatever succeeded.
-func dbBuild(c *dbcore.DbCtx, only []string) (*dbBuilt, error) {
+func DbBuild(c *dbcore.DbCtx, only []string) (*DbBuilt, error) {
 	defer c.Close()
 	root := transcript.CacheRoot(c.SnapshotDir)
 	if ledger.DbBuildFileCache == nil {
-		fc := dbOpenFileCache(root)
+		fc := DbOpenFileCache(root)
 		ledger.DbBuildFileCache = fc
-		defer func() { ledger.DbBuildFileCache = nil; dbFileCacheClose(fc) }()
+		defer func() { ledger.DbBuildFileCache = nil; DbFileCacheClose(fc) }()
 	}
 	// The build is never a hook: it can spend the seconds that deleting the
 	// old file-per-entry caches and the old cache folder takes (in the
@@ -98,12 +98,12 @@ func dbBuild(c *dbcore.DbCtx, only []string) (*dbBuilt, error) {
 	}
 	ids := only
 	if len(ids) == 0 {
-		ids = buildOrder(c.Registry())
+		ids = BuildOrder(c.Registry())
 	}
-	if err := dbRecover(func() error { dbResolveDays(c); return nil }); err != nil {
+	if err := DbRecover(func() error { DbResolveDays(c); return nil }); err != nil {
 		return nil, err
 	}
-	built := &dbBuilt{Units: map[string][]string{}, Failed: map[string]string{}}
+	built := &DbBuilt{Units: map[string][]string{}, Failed: map[string]string{}}
 	parts := map[string]any{}
 	for _, id := range ids {
 		r := c.Run(id)
@@ -116,7 +116,7 @@ func dbBuild(c *dbcore.DbCtx, only []string) (*dbBuilt, error) {
 		}
 		built.Units[id] = append([]string{}, c.Registry().Units[id].Keys...)
 	}
-	if err := dbRecover(func() (err error) {
+	if err := DbRecover(func() (err error) {
 		built.Data, err = dbcore.DbAssemble(c, parts)
 		return err
 	}); err != nil {
@@ -130,57 +130,57 @@ func dbBuild(c *dbcore.DbCtx, only []string) (*dbBuilt, error) {
 	return built, nil
 }
 
-// dbRecover turns a pyx.PtQFail (or a crash) into an error.
-func dbRecover(fn func() error) (err error) {
+// DbRecover turns a pyx.PtQFail (or a crash) into an error.
+func DbRecover(fn func() error) (err error) {
 	defer func() {
 		switch p := recover().(type) {
 		case nil:
 		case pyx.PtQUnsure:
-			err = fmt.Errorf("%w: %s", errDbFallback, p.Why)
+			err = fmt.Errorf("%w: %s", ErrDbFallback, p.Why)
 		default:
-			err = fmt.Errorf("%w: panic: %v", errDbFallback, p)
+			err = fmt.Errorf("%w: panic: %v", ErrDbFallback, p)
 		}
 	}()
 	return fn()
 }
 
-// dbGenerate returns the page path. errDbFallback (wrapped) asks for the Python
+// dbGenerate returns the page path. ErrDbFallback (wrapped) asks for the Python
 // build; any other error means no page, as Python's None.
 func dbGenerate(c *dbcore.DbCtx) (string, error) {
 	if missing := c.Registry().Missing(); len(missing) > 0 {
-		return "", fmt.Errorf("%w: not ported yet: %s", errDbFallback, strings.Join(missing, ", "))
+		return "", fmt.Errorf("%w: not ported yet: %s", ErrDbFallback, strings.Join(missing, ", "))
 	}
 	var path string
-	err := dbRecover(func() (err error) {
+	err := DbRecover(func() (err error) {
 		path, err = dbGeneratePage(c)
 		return err
 	})
 	return path, err
 }
 
-// dbResolveDays is `if days is None`.
-func dbResolveDays(c *dbcore.DbCtx) {
+// DbResolveDays is `if days is None`.
+func DbResolveDays(c *dbcore.DbCtx) {
 	if c.Days == 0 {
-		c.Days = dbLoadDays(c)
+		c.Days = DbLoadDays(c)
 	}
 }
 
 func dbGeneratePage(c *dbcore.DbCtx) (string, error) {
-	dbResolveDays(c)
-	if dbThrottled(c) {
+	DbResolveDays(c)
+	if DbThrottled(c) {
 		return c.DashboardPath, nil
 	}
 	version, err := dbcore.DbVersion(c)
 	if err != nil {
-		return "", fmt.Errorf("%w: %v", errDbFallback, err)
+		return "", fmt.Errorf("%w: %v", ErrDbFallback, err)
 	}
-	if dbOnDiskIsNewer(c.DashboardPath, version) {
+	if DbOnDiskIsNewer(c.DashboardPath, version) {
 		if !c.Quiet {
 			fmt.Printf("  [Token Optimizer] Skipping dashboard write: the on-disk dashboard was written by a newer version than this build (v%s).\n", version)
 		}
 		return c.DashboardPath, nil
 	}
-	built, err := dbBuild(c, nil)
+	built, err := DbBuild(c, nil)
 	if err != nil {
 		return "", err
 	}
@@ -190,16 +190,16 @@ func dbGeneratePage(c *dbcore.DbCtx) (string, error) {
 			reasons = append(reasons, why)
 		}
 		slices.Sort(reasons)
-		return "", fmt.Errorf("%w: %s", errDbFallback, strings.Join(reasons, "; "))
+		return "", fmt.Errorf("%w: %s", ErrDbFallback, strings.Join(reasons, "; "))
 	}
-	html, err := dbRender(dbAssets(), built.Data)
+	html, err := DbRender(DbAssets(), built.Data)
 	if err != nil {
 		return "", err
 	}
 	if c.Expired() {
 		return "", errors.New("dashboard: hook budget spent before the write")
 	}
-	path, ok := dbWriteDashboard(c, html, version)
+	path, ok := DbWriteDashboard(c, html, version)
 	if !ok {
 		return "", errors.New("dashboard: failed to write to any path")
 	}

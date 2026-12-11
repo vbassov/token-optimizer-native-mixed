@@ -1,4 +1,4 @@
-package main
+package hookmisc
 
 // pf_run.go: the pre-fanout checkpoint (hooks.json PreToolUse on `Agent|Task`:
 // `run.py skills/token-optimizer/scripts/measure.py checkpoint-trigger
@@ -50,13 +50,13 @@ const (
 	pfMilestone = "pre-fanout"
 )
 
-func pfEligible(scriptRel string, scriptArgs []string) bool {
+func PfEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == pfScriptRel &&
 		slices.Equal(scriptArgs, []string{"checkpoint-trigger", "--milestone", pfMilestone, "--quiet"})
 }
 
-// runFanout is the pre-fanout checkpoint hook.
-func runFanout(plan settings.HookPlan, _ []string) int {
+// RunFanout is the pre-fanout checkpoint hook.
+func RunFanout(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
 	in := codemap.RgNativeStdin(pfStdinCap)
 	if in == nil {
@@ -87,7 +87,7 @@ func pfNativeTo(data []byte, now time.Time) bool {
 	var j *pfJob
 	if !codemap.RgSafe(func() bool {
 		var ok bool
-		j, ok = pfPlan(data, pfMilestone, now)
+		j, ok = PfPlan(data, pfMilestone, now)
 		return ok
 	}) {
 		return false
@@ -113,11 +113,11 @@ type pfJob struct {
 	fill, score any // the values _record_checkpoint_metadata rounds
 }
 
-func (j *pfJob) trigger() string { return "milestone-" + j.milestone }
+func (j *pfJob) Trigger() string { return "milestone-" + j.milestone }
 
-// pfPlan is checkpoint_trigger up to the capture, in a dry run of it. payload
+// PfPlan is checkpoint_trigger up to the capture, in a dry run of it. payload
 // is the hook's bytes, or the already decoded object of the command line.
-func pfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
+func PfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
 	if err := platform.CatchSkip(func() { j, ok = pfPlanRaw(payload, milestone, now) }); err != nil {
 		platform.PtHandOff("capture_" + quality.PtQWhyCode(platform.SkipWhy(err)))
 		return nil, false
@@ -141,7 +141,7 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 		platform.PtHandOff("payload")
 		return nil, false
 	}
-	hookSID, exact := pfSessionID(in)
+	hookSID, exact := PfSessionID(in)
 	if !exact {
 		platform.PtHandOff("payload")
 		return nil, false
@@ -203,7 +203,7 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 			pyx.RoundN(pyx.PtQMustNum(v), 1)
 		}
 	}
-	j.args = quality.PtQCaptureArgs{Transcript: file, SessionID: sid, Trigger: j.trigger(),
+	j.args = quality.PtQCaptureArgs{Transcript: file, SessionID: sid, Trigger: j.Trigger(),
 		FillPct: pfModelFill(result), QualityScore: j.score, Cache: onDisk, ParseCold: true}
 	if quality.CompactCapture(e, j.args, true) == "" {
 		return nil, true // compact_capture returned None: nothing is recorded
@@ -213,9 +213,9 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 	return j, true
 }
 
-// pfSessionID is hook_input.get("session_id", "") for the lookup: exact=false
+// PfSessionID is hook_input.get("session_id", "") for the lookup: exact=false
 // for a truthy value that is not a str.
-func pfSessionID(in map[string]any) (string, bool) {
+func PfSessionID(in map[string]any) (string, bool) {
 	switch x := in["session_id"].(type) {
 	case nil:
 		return "", true
@@ -246,11 +246,11 @@ func (j *pfJob) run() {
 		dl := checkpoint.StartPtDeadline(secs, io.Discard) // the entry budget is silent (message=b"")
 		defer checkpoint.Cancel(dl)
 	}
-	j.capture()
+	j.Capture()
 }
 
 // capture takes the checkpoint, then updates the cache; "" when none was taken.
-func (j *pfJob) capture() string {
+func (j *pfJob) Capture() string {
 	e := j.e
 	cp := quality.CompactCapture(e, j.args, false)
 	if cp == "" {
@@ -265,14 +265,14 @@ func (j *pfJob) capture() string {
 		list[i] = n
 	}
 	result = quality.JsonObjSet(result, "milestones_captured", list)
-	hist := append(slices.Clone(j.history), pyx.JsonObj{{K: "trigger", V: j.trigger()}, {K: "timestamp", V: quality.PtQUTCISO(time.Now())}})
+	hist := append(slices.Clone(j.history), pyx.JsonObj{{K: "trigger", V: j.Trigger()}, {K: "timestamp", V: quality.PtQUTCISO(time.Now())}})
 	if len(hist) > 10 {
 		hist = hist[len(hist)-10:]
 	}
 	result = quality.JsonObjSet(result, "milestone_history", hist)
 	// _record_checkpoint_metadata
 	result = quality.JsonObjSet(result, "last_checkpoint_epoch", time.Now().Unix())
-	result = quality.JsonObjSet(result, "last_checkpoint_trigger", j.trigger())
+	result = quality.JsonObjSet(result, "last_checkpoint_trigger", j.Trigger())
 	result = quality.JsonObjSet(result, "last_checkpoint_path", cp)
 	if j.fill != nil {
 		result = quality.JsonObjSet(result, "last_checkpoint_fill_pct", pyx.RoundN(pyx.PtQMustNum(j.fill), 1).Value())

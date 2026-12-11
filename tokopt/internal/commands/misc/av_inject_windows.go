@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // av_inject_windows.go: writing the managed instruction blocks (cli.py
 // "inject-routing", "inject-coach", "setup-coach-injection";
@@ -14,6 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -24,38 +27,38 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// avInject writes the block of command. `--uninstall` is the caller's (only
+// AvInject writes the block of command. `--uninstall` is the caller's (only
 // inject-coach reaches here with it, and Python ignores it there).
-func avInject(command string, args []string) int {
-	return avRun(args, func(x *avCtx, rest []string) int {
+func AvInject(command string, args []string) int {
+	return AvRun(args, func(x *analytics.AvCtx, rest []string) int {
 		section, gen, missing := "COACH", avCoachBlock, "No coaching data available yet."
 		if command == "inject-routing" {
 			section, gen, missing = "MODEL_ROUTING", avRoutingBlock, "No trends data available."
 		}
 		block := gen(x)
 		if block == "" {
-			x.c.Print("[Error] " + missing + " Run some sessions first.")
+			x.C.Print("[Error] " + missing + " Run some sessions first.")
 			return 1
 		}
-		target := avInstructionTarget(x.c, rest)
+		target := avInstructionTarget(x.C, rest)
 		dry := settings.ContainsStr(rest, "--dry-run") && command != "setup-coach-injection"
-		action, diff := avInjectBlock(target, section, block, dry)
-		path := mtPathStr(target)
+		action, diff := AvInjectBlock(target, section, block, dry)
+		path := MtPathStr(target)
 		if dry {
-			x.c.Print("\n  [DRY RUN] Would " + action + " " + section + " block in " + path)
-			x.c.Print("\n" + diff + "\n")
+			x.C.Print("\n  [DRY RUN] Would " + action + " " + section + " block in " + path)
+			x.C.Print("\n" + diff + "\n")
 			return 0
 		}
-		x.c.Print("\n  " + strings.ToUpper(action) + " " + section + " block in " + path)
+		x.C.Print("\n  " + strings.ToUpper(action) + " " + section + " block in " + path)
 		if action != "unchanged" {
-			x.c.Print("\n" + diff + "\n")
+			x.C.Print("\n" + diff + "\n")
 		}
 		switch command {
 		case "setup-coach-injection":
-			x.c.Print("  Block will auto-remove after 48h if not refreshed.")
-			x.c.Print(keepwarm.McCmdText(x.c.Plan.Root, "  Uninstall: measure.py setup-coach-injection --uninstall"))
+			x.C.Print("  Block will auto-remove after 48h if not refreshed.")
+			x.C.Print(keepwarm.McCmdText(x.C.Plan.Root, "  Uninstall: measure.py setup-coach-injection --uninstall"))
 		case "inject-routing":
-			ssRoutingRecordInjection(x.c.Snap)
+			sessionstart.SsRoutingRecordInjection(x.C.Snap)
 		}
 		return 0
 	})
@@ -77,8 +80,8 @@ func avInstructionTarget(c *settings.SsCtx, args []string) string {
 	return candidates[0]
 }
 
-// avInjectBlock is inject_managed_block(path, section, content, dry_run).
-func avInjectBlock(path, section, content string, dry bool) (action, diff string) {
+// AvInjectBlock is inject_managed_block(path, section, content, dry_run).
+func AvInjectBlock(path, section, content string, dry bool) (action, diff string) {
 	open, close := "<!-- TOKEN_OPTIMIZER:"+section+" -->", "<!-- /TOKEN_OPTIMIZER:"+section+" -->"
 	block := open + "\n" + content + "\n<!-- updated " + time.Now().Format("2006-01-02T15:04") + " -->\n" + close
 	if !quality.PtQExists(path) {
@@ -91,7 +94,7 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 	if err != nil || !utf8.Valid(data) {
 		pyx.PtQFail("instruction file that does not read")
 	}
-	original := ssPyText(data)
+	original := analytics.SsPyText(data)
 	var fresh string
 	re := regexp.MustCompile(`(?s)` + regexp.QuoteMeta(open) + `.*?` + regexp.QuoteMeta(close))
 	if m := re.FindStringIndex(original); m != nil {
@@ -115,8 +118,8 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 }
 
 // avRoutingBlock is generate_model_routing_block().
-func avRoutingBlock(x *avCtx) string {
-	trends := dbCoachRecollectTrends(x.db)
+func avRoutingBlock(x *analytics.AvCtx) string {
+	trends := analytics.DbCoachRecollectTrends(x.Db)
 	if trends == nil {
 		return dbcore.SsRoutingText(platform.PtPluginRoot)
 	}
@@ -124,42 +127,42 @@ func avRoutingBlock(x *avCtx) string {
 }
 
 // avCoachBlock is generate_coach_block(); "" is None.
-func avCoachBlock(x *avCtx) string {
-	trends := dbCoachRecollectTrends(x.db)
+func avCoachBlock(x *analytics.AvCtx) string {
+	trends := analytics.DbCoachRecollectTrends(x.Db)
 	lines := []string{"## Session Coaching (by Token Optimizer)"}
 	if pyx.PtQTruthy(trends) {
 		t, ok := trends.(pyx.JsonObj)
 		if !ok {
 			pyx.PtQFail("trends that are not a dict")
 		}
-		if d := dbCoachGetNum(t, "avg_duration_minutes"); pyx.GT(d, pyx.I(20)) {
-			lines = append(lines, "- Sessions average "+dbCoachFixed(d, 0)+" min. Use /compact proactively around the midpoint.")
+		if d := analytics.DbCoachGetNum(t, "avg_duration_minutes"); pyx.GT(d, pyx.I(20)) {
+			lines = append(lines, "- Sessions average "+analytics.DbCoachFixed(d, 0)+" min. Use /compact proactively around the midpoint.")
 		}
-		if never := dbCoachList(pyx.PtQGet(dbCoachDict(t, "skills"), "never_used", []any{}), "never_used"); len(never) > 5 {
-			lines = append(lines, "- "+dbPlanItoa(int64(len(never)))+
+		if never := analytics.DbCoachList(pyx.PtQGet(analytics.DbCoachDict(t, "skills"), "never_used", []any{}), "never_used"); len(never) > 5 {
+			lines = append(lines, "- "+analytics.DbPlanItoa(int64(len(never)))+
 				" skills not invoked (Skill call or slash command) in 30 days. Review for archiving.")
 		}
 		if v := pyx.PtQGet(t, "daily", []any{}); pyx.PtQTruthy(v) {
 			var rates []pyx.Num
-			daily := dbCoachList(v, "daily")
+			daily := analytics.DbCoachList(v, "daily")
 			for _, dv := range daily[:min(7, len(daily))] {
 				day, ok := dv.(pyx.JsonObj)
 				if !ok {
 					pyx.PtQFail("trends day that is not a dict")
 				}
-				for _, sv := range dbCoachList(pyx.PtQGet(day, "session_details", []any{}), "session_details") {
+				for _, sv := range analytics.DbCoachList(pyx.PtQGet(day, "session_details", []any{}), "session_details") {
 					s, ok := sv.(pyx.JsonObj)
 					if !ok {
 						pyx.PtQFail("session detail that is not a dict")
 					}
 					if !pyx.PtQTruthy(pyx.PtQGet(s, "continuation", nil)) {
-						rates = append(rates, dbCoachGetNum(s, "cache_hit_rate"))
+						rates = append(rates, analytics.DbCoachGetNum(s, "cache_hit_rate"))
 					}
 				}
 			}
 			if len(rates) > 0 {
-				if pct := pyx.Round0(pyx.MulN(dbCoachAvg(rates), pyx.I(100))); pct < 60 {
-					lines = append(lines, "- Cache hit rate: "+dbPlanItoa(pct)+
+				if pct := pyx.Round0(pyx.MulN(analytics.DbCoachAvg(rates), pyx.I(100))); pct < 60 {
+					lines = append(lines, "- Cache hit rate: "+analytics.DbPlanItoa(pct)+
 						"%. Keep CLAUDE.md and enabled plugins stable during a session for better cache reuse.")
 				}
 			}

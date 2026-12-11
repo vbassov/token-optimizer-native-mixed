@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 // fl_steps_windows.go: the steps of a due flush (lifecycle.py:176-267). A step
 // this port is not sure of is skipped and logged (flSure). Every step swallows
@@ -18,6 +18,9 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -53,8 +56,8 @@ func (c *flCtx) collect() {
 		}
 		if deep {
 			e := flEnv()
-			days = quality.IntEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_DAYS", colInitialBackfillDays)
-			maxAttempts = quality.IntEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_MAX_ATTEMPTS", colInitialBackfillMax)
+			days = quality.IntEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_DAYS", collect.ColInitialBackfillDays)
+			maxAttempts = quality.IntEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_MAX_ATTEMPTS", collect.ColInitialBackfillMax)
 			attempts = flReadAttempts(attemptsPath)
 		}
 	}) || raised {
@@ -163,7 +166,7 @@ const flDashRebuildEvery = 10 * time.Minute
 const flDashRebuildStamp = "dashboard.flush-rebuild.stamp"
 
 // dashboard starts the detached dashboard rebuild (the self-heal child of
-// ssDashSpawnSelfheal: dashboard.selfheal.build.lock, the 600 s ceiling and
+// SsDashSpawnSelfheal: dashboard.selfheal.build.lock, the 600 s ceiling and
 // the 24 h backoff) when flDashRebuildDue says so. It never builds in this
 // process: a build takes longer than the whole flush budget. Every failure is
 // swallowed.
@@ -189,7 +192,7 @@ func (c *flCtx) dashboard() {
 		return
 	}
 	flSwallow(func() {
-		if ssDashSpawnSelfheal(sc) {
+		if SsDashSpawnSelfheal(sc) {
 			_ = flTouch(filepath.Join(c.snap, flDashRebuildStamp))
 			flLog("dashboard: detached rebuild started")
 		}
@@ -314,14 +317,14 @@ func (c *flCtx) archives() {
 	var roots []string
 	if !flSure("archives", func() {
 		var ok bool
-		if roots, ok = ptArchiveRoots(); !ok {
+		if roots, ok = posttool.PtArchiveRoots(); !ok {
 			pyx.PtQFail("archive roots")
 		}
 		flArchivesSure(roots)
 	}) {
 		return
 	}
-	flSwallow(func() { ptCleanupOldArchives(roots, "") })
+	flSwallow(func() { posttool.PtCleanupOldArchives(roots, "") })
 }
 
 // flStorePruneBudget bounds the session-store prune of one flush.
@@ -342,7 +345,7 @@ func (c *flCtx) stores() {
 	})
 }
 
-// flArchivesSure fails (pyx.PtQFail) where ptCleanupOldArchives could delete
+// flArchivesSure fails (pyx.PtQFail) where posttool.PtCleanupOldArchives could delete
 // something cleanup_old_archives keeps: a non-ASCII knob (int() reads other
 // digits), a session directory that is a junction or another reparse point
 // (Python's is_symlink() says no and rmtree refuses it), a name whose lease
@@ -392,7 +395,7 @@ func flArchivesSure(roots []string) {
 			if _, err := os.Lstat(filepath.Join(dir, ".active")); err != nil && !os.IsNotExist(err) {
 				pyx.PtQFail("archive .active marker that cannot be stat'ed")
 			}
-			if ptSessionActive(dir, now) {
+			if posttool.PtSessionActive(dir, now) {
 				flArchiveDirSure(dir)
 			}
 		}

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // uc_drift_windows.go: `tokopt drift [--json]`, audit.drift_check: today's
 // startup overhead against the newest auto-snapshot.
@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -22,10 +24,10 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-func runDrift(args []string) int { return avRun(args, ucDrift) }
+func RunDrift(args []string) int { return AvRun(args, ucDrift) }
 
-func ucDrift(x *avCtx, args []string) int {
-	c := x.c
+func ucDrift(x *analytics.AvCtx, args []string) int {
+	c := x.C
 	asJSON := settings.ContainsStr(args, "--json")
 	dir := filepath.Join(c.Snap, "auto-snapshots")
 	type snap struct {
@@ -67,25 +69,25 @@ func ucDrift(x *avCtx, args []string) int {
 		pyx.PtQFail("snapshot that is not an object")
 	}
 
-	comps := x.components()
+	comps := x.Components()
 	totals := settings.SsStructTotals(comps)
 	window, _ := quality.DetectContextWindow(c.Env)
 	part := func(name, key string) int64 {
 		d, _ := pyx.PtQGet(comps, name, nil).(pyx.JsonObj)
-		return avInt(d, key)
+		return AvInt(d, key)
 	}
-	overhead := avInt(totals, "estimated_total")
+	overhead := AvInt(totals, "estimated_total")
 	skills, skillTok := part("skills", "count"), part("skills", "tokens")
 	mcp, mcpTok := part("mcp_tools", "count"), part("mcp_tools", "tokens")
 	var claudeMD int64
 	for _, kv := range comps {
 		if d, _ := kv.V.(pyx.JsonObj); strings.HasPrefix(kv.K, "claude_md") && pyx.PtQTruthy(pyx.PtQGet(d, "exists", nil)) {
-			claudeMD += avInt(d, "tokens")
+			claudeMD += AvInt(d, "tokens")
 		}
 	}
 
-	bOverhead, bSkills, bSkillTok := avInt(base, "total_overhead"), avInt(base, "skill_count"), avInt(base, "skill_tokens")
-	bMD, bMCP, bMCPTok := avInt(base, "claude_md_tokens"), avInt(base, "mcp_server_count"), avInt(base, "mcp_tokens")
+	bOverhead, bSkills, bSkillTok := AvInt(base, "total_overhead"), AvInt(base, "skill_count"), AvInt(base, "skill_tokens")
+	bMD, bMCP, bMCPTok := AvInt(base, "claude_md_tokens"), AvInt(base, "mcp_server_count"), AvInt(base, "mcp_tokens")
 	delta := overhead - bOverhead
 	pct := 0.0
 	if bOverhead > 0 {
@@ -124,7 +126,7 @@ func ucDrift(x *avCtx, args []string) int {
 		return "+" + ledger.DbDetectComma(n)
 	}
 	signedF := func(f float64, prec int) string {
-		s := dbDetectFixed(f, prec)
+		s := analytics.DbDetectFixed(f, prec)
 		if !strings.HasPrefix(s, "-") {
 			s = "+" + s
 		}
@@ -135,7 +137,7 @@ func ucDrift(x *avCtx, args []string) int {
 	c.Print("  Total overhead:     " + ledger.DbDetectComma(bOverhead) + " -> " + ledger.DbDetectComma(overhead) +
 		"  (" + signed(delta) + " tokens, " + signedF(pct, 1) + "%)")
 	if skills != bSkills || skillTok != bSkillTok {
-		c.Print("    Skills:           " + dbPlanItoa(bSkills) + " -> " + dbPlanItoa(skills) + "  (" +
+		c.Print("    Skills:           " + analytics.DbPlanItoa(bSkills) + " -> " + analytics.DbPlanItoa(skills) + "  (" +
 			signed(skillTok-bSkillTok) + " tokens)")
 	}
 	if claudeMD != bMD {
@@ -147,7 +149,7 @@ func ucDrift(x *avCtx, args []string) int {
 			signed(claudeMD-bMD) + " tokens, " + signedF(mdPct, 0) + "%)")
 	}
 	if mcp != bMCP || mcpTok != bMCPTok {
-		c.Print("    MCP servers:      " + dbPlanItoa(bMCP) + " -> " + dbPlanItoa(mcp) + "  (" +
+		c.Print("    MCP servers:      " + analytics.DbPlanItoa(bMCP) + " -> " + analytics.DbPlanItoa(mcp) + "  (" +
 			signed(mcpTok-bMCPTok) + " tokens)")
 	}
 	if delta > 500 || delta < -500 {
@@ -161,14 +163,14 @@ func ucDrift(x *avCtx, args []string) int {
 			if lost == 1 {
 				plural = ""
 			}
-			c.Print("          You'll hit degradation ~" + dbPlanItoa(lost) + " message" + plural + " sooner per session.")
+			c.Print("          You'll hit degradation ~" + analytics.DbPlanItoa(lost) + " message" + plural + " sooner per session.")
 		}
 	} else {
 		c.Print("\n  No significant drift. Your setup is stable.")
 	}
 	c.Print("\n  Run /token-optimizer to fix.")
 	c.Print("")
-	avAutoSnapshot(x, comps, totals, window)
+	AvAutoSnapshot(x, comps, totals, window)
 	return 0
 }
 

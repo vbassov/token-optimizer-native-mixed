@@ -1,6 +1,6 @@
-package main
+package posttool
 
-// The file loop's snapshot of collected_at (colLoadCollectedRows) decides which
+// The file loop's snapshot of collected_at (collect.ColLoadCollectedRows) decides which
 // transcripts collect parses again: it must answer as the per-file lookup does.
 
 import (
@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
@@ -60,14 +62,14 @@ func TestCollectedSnapshotMatchesLiveLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows := colLoadCollectedRows(db)
+	rows := collect.ColLoadCollectedRows(db)
 	if rows == nil {
 		t.Fatal("snapshot not read")
 	}
 	want := map[string]bool{fresh: true, changed: false, alias: true, unknown: false, withSub: false, nullStamp: false, gone: false}
 	for p, w := range want {
-		live := colIsFileCollected(e, db, p)
-		fast := colIsFileCollectedFast(e, db, rows, p)
+		live := collect.ColIsFileCollected(e, db, p)
+		fast := collect.ColIsFileCollectedFast(e, db, rows, p)
 		if live != w || fast != live {
 			t.Errorf("%s: live=%v fast=%v, want %v", filepath.Base(p), live, fast, w)
 		}

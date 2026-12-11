@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // mc_advice_windows.go: "compact-advice [--json] [--days N]": replay the
 // session history against candidate compact windows (quality_archive.py
@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -451,7 +453,7 @@ type mcAdviceRow struct {
 }
 
 type mcAdviceReport struct {
-	obj                         pyx.JsonObj
+	Obj                         pyx.JsonObj
 	rows                        []mcAdviceRow
 	bands                       pyx.JsonObj
 	billing                     string
@@ -472,14 +474,14 @@ func mcCompactAdvice(e *store.ColEnv, days int) mcAdviceReport {
 // deadline_seconds=...): a non-zero deadline stops the replay before the
 // next transcript once passed (truncated: true), as Python's monotonic check.
 func mcCompactAdviceDL(e *store.ColEnv, days int, deadline time.Time) mcAdviceReport {
-	return mcCompactAdviceCapped(e, days, -1, deadline)
+	return McCompactAdviceCapped(e, days, -1, deadline)
 }
 
-// mcCompactAdviceCapped also takes max_sessions (the newest ones; -1 is None).
-func mcCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time.Time) mcAdviceReport {
+// McCompactAdviceCapped also takes max_sessions (the newest ones; -1 is None).
+func McCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time.Time) mcAdviceReport {
 	var rep mcAdviceReport
 	rep.billing = (&keepwarm.DkModCtx{E: e, Snap: e.SnapDir}).KwBillingMode()
-	files := colFindAllJSONLDays(e, days)
+	files := collect.ColFindAllJSONLDays(e, days)
 	rep.scanned = int64(len(files))
 	truncated := false
 	if maxSessions >= 0 && len(files) > maxSessions {
@@ -613,7 +615,7 @@ func mcCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time
 	}
 	rep.tooThin = len(sessions) < mcAdviceMinSessions || (rep.compacts == 0 && allZeroExtra)
 	rep.bands = mcAdviceBands(e)
-	rep.obj = pyx.JsonObj{{K: "schema", V: int64(2)}, {K: "days", V: int64(days)}, {K: "estimate", V: true}, {K: "billing", V: rep.billing},
+	rep.Obj = pyx.JsonObj{{K: "schema", V: int64(2)}, {K: "days", V: int64(days)}, {K: "estimate", V: true}, {K: "billing", V: rep.billing},
 		{K: "sessions_scanned", V: rep.scanned}, {K: "sessions_replayed", V: rep.replayed},
 		{K: "recorded_compactions", V: rep.compacts}, {K: "total_cache_read_tokens", V: rep.totalCacheRead},
 		{K: "truncated", V: truncated}, {K: "too_thin", V: rep.tooThin},
@@ -734,8 +736,8 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 	line("")
 }
 
-// runCompactAdvice hands off on any failure: nothing is written before the end.
-func runCompactAdvice(args []string) (code int) {
+// RunCompactAdvice hands off on any failure: nothing is written before the end.
+func RunCompactAdvice(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			if b, isBroken := r.(keepwarm.McBroken); isBroken {
@@ -767,7 +769,7 @@ func runCompactAdvice(args []string) (code int) {
 	rep := mcCompactAdvice(e, days)
 	var out strings.Builder
 	if settings.ContainsStr(args, "--json") {
-		out.WriteString(quality.JsonDumpsIndent(rep.obj, true) + "\n")
+		out.WriteString(quality.JsonDumpsIndent(rep.Obj, true) + "\n")
 	} else {
 		mcAdviceText(rep, days, func(s string) { out.WriteString(s + "\n") })
 	}

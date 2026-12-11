@@ -1,4 +1,4 @@
-package main
+package hookmisc
 
 // pc_clear.go: `read_cache.py --clear --quiet` (PreCompact, CwdChanged):
 // read_cache.main() reads the hook payload, takes `agent_id or session_id` as
@@ -31,10 +31,10 @@ import (
 
 var pcClearSafeID = pyx.LazyRe(`[^a-zA-Z0-9_-]`)
 
-// pcClearJob is a decided clear.
-type pcClearJob struct {
-	snap string
-	sid  string
+// PcClearJob is a decided clear.
+type PcClearJob struct {
+	Snap string
+	Sid  string
 }
 
 func pcClearNativeTo(in map[string]any, _, _ io.Writer) bool {
@@ -62,7 +62,7 @@ func pcSessionOf(in map[string]any) (string, bool) {
 	return pyx.StripSpace(s), true
 }
 
-func pcPlanClear(in map[string]any) (*pcClearJob, bool) {
+func pcPlanClear(in map[string]any) (*PcClearJob, bool) {
 	sid, ok := pcSessionOf(in)
 	if !ok {
 		platform.PtHandOff("session_type")
@@ -84,24 +84,24 @@ func pcPlanClear(in map[string]any) (*pcClearJob, bool) {
 		platform.PtHandOff("snap_dir")
 		return nil, false
 	}
-	return &pcClearJob{snap: snap, sid: sid}, true
+	return &PcClearJob{Snap: snap, Sid: sid}, true
 }
 
 // run is handle_clear(sid, quiet=True). A failure stops it where Python's
 // exception would.
-func (j *pcClearJob) run() {
-	cacheDir := filepath.Join(j.snap, "read-cache")
-	if j.sid == "all" {
+func (j *PcClearJob) run() {
+	cacheDir := filepath.Join(j.Snap, "read-cache")
+	if j.Sid == "all" {
 		if platform.IsDirFollow(cacheDir) {
 			pcClearAll(cacheDir)
-			store.PtCleanupOldStores(j.snap, "", time.Now().Add(pcStorePruneBudget))
+			store.PtCleanupOldStores(j.Snap, "", time.Now().Add(pcStorePruneBudget))
 		}
 		return
 	}
-	if !j.clearFileReads() {
+	if !j.ClearFileReads() {
 		return
 	}
-	safe := pcClearSafeID().ReplaceAllString(j.sid, "")
+	safe := pcClearSafeID().ReplaceAllString(j.Sid, "")
 	if safe == "" {
 		safe = "unknown"
 	}
@@ -136,8 +136,8 @@ func pcClearAll(cacheDir string) {
 
 // clearFileReads is SessionStore.clear_file_entries(): false when the store
 // refused (busy, unreadable), as Python's uncaught OperationalError.
-func (j *pcClearJob) clearFileReads() bool {
-	s := store.NewPtStore(j.snap, j.sid)
+func (j *PcClearJob) ClearFileReads() bool {
+	s := store.NewPtStore(j.Snap, j.Sid)
 	defer s.Close()
 	db, err := s.Connect()
 	if err != nil {

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_story_capacity_windows.go: savings.capacity_gain (unit "savings-story-capacity"),
 // which generate_standalone_dashboard attaches to the finished savings payload
@@ -71,13 +71,13 @@ func dbSvCapNum(v any) float64 {
 
 // dbSvCapWindowDays is capacity_gain._window_days(savings).
 func dbSvCapWindowDays(s pyx.JsonObj) int64 {
-	si := dbSvStoryOrDict(dbSvStoryGet(s, "since_install"))
-	tracked, ok := dbcore.DbPricingIntOrSkip(dbSvStoryGet(si, "days"))
+	si := dbSvStoryOrDict(DbSvStoryGet(s, "since_install"))
+	tracked, ok := dbcore.DbPricingIntOrSkip(DbSvStoryGet(si, "days"))
 	if !ok {
 		tracked = 0
 	}
 	period := int64(30)
-	if v := dbSvStoryGet(s, "period_days"); pyx.PtQTruthy(v) {
+	if v := DbSvStoryGet(s, "period_days"); pyx.PtQTruthy(v) {
 		if n, ok := dbcore.DbPricingIntStrict(v); ok {
 			period = n
 		}
@@ -95,57 +95,57 @@ func dbSvCapWindowDays(s pyx.JsonObj) int64 {
 func dbSvCapCompute(s pyx.JsonObj) any {
 	days := dbSvCapWindowDays(s)
 	alt := dbSvCapAlt(s, days)
-	ba := dbSvStoryGet(s, "before_after")
+	ba := DbSvStoryGet(s, "before_after")
 	if pct, basis, ok := dbSvCapCapacity(ba); ok && pct > 0 {
 		var floor any
 		if alt != nil {
-			if f := dbSvStoryGet(alt, "capacity_pct").(int64); f > 0 && f < pct {
+			if f := DbSvStoryGet(alt, "capacity_pct").(int64); f > 0 && f < pct {
 				floor = f
 			}
 		}
 		out := pyx.JsonObj{{K: "pct", V: pct}, {K: "basis", V: basis}, {K: "window_days", V: days}, {K: "kind", V: "before_after"},
 			{K: "itemized_pct", V: floor}}
-		return append(out, dbSvCapUnitDisclosure(ba)...)
+		return append(out, DbSvCapUnitDisclosure(ba)...)
 	}
 	if alt != nil {
-		if pct := dbSvStoryGet(alt, "capacity_pct").(int64); pct > 0 {
-			return pyx.JsonObj{{K: "pct", V: pct}, {K: "basis", V: dbSvStoryGet(alt, "basis")}, {K: "window_days", V: days},
+		if pct := DbSvStoryGet(alt, "capacity_pct").(int64); pct > 0 {
+			return pyx.JsonObj{{K: "pct", V: pct}, {K: "basis", V: DbSvStoryGet(alt, "basis")}, {K: "window_days", V: days},
 				{K: "kind", V: "same_budget"}}
 		}
 	}
 	return nil
 }
 
-// dbSvCapUnitDisclosure mirrors pilot_report.unit_disclosure(before_after): what the headline
+// DbSvCapUnitDisclosure mirrors pilot_report.unit_disclosure(before_after): what the headline
 // is measured per, and every other unit that differs from it by more than 10% or in
 // direction. The API-call row (or the message row, when API calls lead) is listed even when
 // it agrees. Empty when there is nothing to add.
-func dbSvCapUnitDisclosure(v any) pyx.JsonObj {
+func DbSvCapUnitDisclosure(v any) pyx.JsonObj {
 	ba, _ := v.(pyx.JsonObj)
-	wp := dbSvStoryOrDict(dbSvStoryGet(ba, "session_weight_pool"))
+	wp := dbSvStoryOrDict(DbSvStoryGet(ba, "session_weight_pool"))
 	pct, _, hasPct := dbSvCapCapacity(ba)
 	out := pyx.JsonObj{}
-	if u, ok := dbSvStoryGet(wp, "work_unit").(string); ok && u != "" {
+	if u, ok := DbSvStoryGet(wp, "work_unit").(string); ok && u != "" {
 		out = append(out, pyx.JsonKV{K: "unit", V: u})
 	}
 	var differing []any
-	others, _ := dbSvStoryGet(wp, "other_units").([]any)
+	others, _ := DbSvStoryGet(wp, "other_units").([]any)
 	for _, x := range others {
 		other := dbSvStoryOrDict(x)
-		unit := dbSvStoryGet(other, "unit")
-		if pyx.PtQTruthy(dbSvStoryGet(other, "missing")) {
+		unit := DbSvStoryGet(other, "unit")
+		if pyx.PtQTruthy(DbSvStoryGet(other, "missing")) {
 			if hasPct {
 				differing = append(differing, pyx.JsonObj{{K: "unit", V: unit}, {K: "capacity_pct", V: nil}, {K: "missing", V: true}})
 			}
 			continue
 		}
-		value := dbSvCapNum(dbSvStoryGet(other, "capacity_pct"))
+		value := dbSvCapNum(DbSvStoryGet(other, "capacity_pct"))
 		p := float64(pct)
 		base := math.Max(math.Abs(value), math.Abs(p))
 		always := unit == "api_call" || unit == "message"
 		if hasPct && (always || base > 0 && ((value > 0) != (p > 0) || math.Abs(value-p)/base > 0.10)) {
 			row := pyx.JsonObj{{K: "unit", V: unit}, {K: "capacity_pct", V: pyx.Round0(pyx.Fl(value))}}
-			if pyx.PtQTruthy(dbSvStoryGet(other, "partial")) {
+			if pyx.PtQTruthy(DbSvStoryGet(other, "partial")) {
 				row = append(row, pyx.JsonKV{K: "partial", V: true})
 			}
 			differing = append(differing, row)
@@ -160,14 +160,14 @@ func dbSvCapUnitDisclosure(v any) pyx.JsonObj {
 // dbSvCapCapacity mirrors pilot_report._capacity(before_after); ok=false is (None, None).
 func dbSvCapCapacity(v any) (int64, string, bool) {
 	ba, _ := v.(pyx.JsonObj)
-	actual := dbSvCapNum(dbSvStoryGet(ba, "actual_monthly_usd"))
-	before := dbSvCapNum(dbSvStoryGet(ba, "counterfactual_monthly_usd"))
-	if dbSvStoryGet(ba, "transformation_state") != "ok" || !(actual > 0 && before > actual) {
+	actual := dbSvCapNum(DbSvStoryGet(ba, "actual_monthly_usd"))
+	before := dbSvCapNum(DbSvStoryGet(ba, "counterfactual_monthly_usd"))
+	if DbSvStoryGet(ba, "transformation_state") != "ok" || !(actual > 0 && before > actual) {
 		return 0, "", false
 	}
 	pct := pyx.Round0(pyx.Fl(float64(float64(before/actual-1.0) * 100)))
-	prov := dbSvStoryOrDict(dbSvStoryGet(ba, "baseline_provenance"))
-	if dbSvStoryGet(prov, "coverage") == "pre_install" {
+	prov := dbSvStoryOrDict(DbSvStoryGet(ba, "baseline_provenance"))
+	if DbSvStoryGet(prov, "coverage") == "pre_install" {
 		return pct, "your 30 days before install", true
 	}
 	return pct, "your earliest tracked month (fallback window)", true
@@ -178,13 +178,13 @@ func dbSvCapCapacity(v any) (int64, string, bool) {
 // 30 days. When the baseline ran into the window the spend covers only the compared days and
 // nothing says on which days the saving fell, so there is no share to show.
 func dbSvCapAlt(s pyx.JsonObj, days int64) pyx.JsonObj {
-	ba := dbSvStoryOrDict(dbSvStoryGet(s, "before_after"))
-	actual := dbSvCapNum(dbSvStoryGet(ba, "actual_monthly_usd"))
+	ba := dbSvStoryOrDict(DbSvStoryGet(s, "before_after"))
+	actual := dbSvCapNum(DbSvStoryGet(ba, "actual_monthly_usd"))
 	saved, has := dbSvCapWindowSaved(s)
 	if actual <= 0 || !has || saved <= 0 || days == 0 {
 		return nil
 	}
-	if dbSvCapClipped(ba, days, time.Now()) {
+	if DbSvCapClipped(ba, days, time.Now()) {
 		return nil
 	}
 	denominator := float64(actual + saved)
@@ -199,10 +199,10 @@ func dbSvCapAlt(s pyx.JsonObj, days int64) pyx.JsonObj {
 	return pyx.JsonObj{{K: "capacity_pct", V: pct}, {K: "basis", V: "same budget, 1/(1-s) the work"}, {K: "window_days", V: days}}
 }
 
-// dbSvCapClipped: the before/after pool compared fewer days than the window (its
+// DbSvCapClipped: the before/after pool compared fewer days than the window (its
 // compared_from is later than the window's first day), or names a start that is not a date.
-func dbSvCapClipped(ba pyx.JsonObj, days int64, now time.Time) bool {
-	start, _ := dbSvStoryGet(dbSvStoryOrDict(dbSvStoryGet(ba, "session_weight_pool")), "compared_from").(string)
+func DbSvCapClipped(ba pyx.JsonObj, days int64, now time.Time) bool {
+	start, _ := DbSvStoryGet(dbSvStoryOrDict(DbSvStoryGet(ba, "session_weight_pool")), "compared_from").(string)
 	if start == "" {
 		return false
 	}
@@ -216,7 +216,7 @@ func dbSvCapClipped(ba pyx.JsonObj, days int64, now time.Time) bool {
 
 // dbSvCapWindowSaved is _window_split(data)["saved_usd"]; has=false is None.
 func dbSvCapWindowSaved(s pyx.JsonObj) (float64, bool) {
-	action := dbSvStoryOrDict(dbSvStoryGet(s, "action_savings"))
+	action := dbSvStoryOrDict(DbSvStoryGet(s, "action_savings"))
 	if len(action) == 0 {
 		return 0, false
 	}
@@ -225,10 +225,10 @@ func dbSvCapWindowSaved(s pyx.JsonObj) (float64, bool) {
 	if !has {
 		return 0, false
 	}
-	routingData := dbSvStoryOrDict(dbSvStoryGet(s, "model_routing"))
+	routingData := dbSvStoryOrDict(DbSvStoryGet(s, "model_routing"))
 	routing := 0.0
-	if ev := dbSvStoryGet(routingData, "evidence"); ev != "pending" && ev != "unavailable" {
-		routing = dbSvCapNum(dbSvStoryGet(routingData, "realized_cost_usd"))
+	if ev := DbSvStoryGet(routingData, "evidence"); ev != "pending" && ev != "unavailable" {
+		routing = dbSvCapNum(DbSvStoryGet(routingData, "realized_cost_usd"))
 	}
 	_, target := dbSvStoryAllocateCents([]float64{measured, estimated, routing})
 	saved := float64(target) / 100
@@ -240,15 +240,15 @@ func dbSvCapWindowSaved(s pyx.JsonObj) (float64, bool) {
 
 // dbSvCapActionEstimated mirrors pilot_report._action_estimated_usd(action).
 func dbSvCapActionEstimated(action pyx.JsonObj) float64 {
-	display := dbSvStoryOrDict(dbSvStoryGet(action, "display"))
-	if est, isDict := dbSvStoryGet(display, "estimates_usd").(pyx.JsonObj); isDict {
+	display := dbSvStoryOrDict(DbSvStoryGet(action, "display"))
+	if est, isDict := DbSvStoryGet(display, "estimates_usd").(pyx.JsonObj); isDict {
 		vals := make([]pyx.Num, len(est))
 		for i, kv := range est {
 			vals[i] = pyx.Fl(dbSvCapNum(kv.V))
 		}
 		return pyx.SumN(vals...).Float()
 	}
-	if v := dbSvStoryGet(action, "estimated_usd"); v != nil {
+	if v := DbSvStoryGet(action, "estimated_usd"); v != nil {
 		return dbSvCapNum(v)
 	}
 	pyx.PtQFail("db_sv_story_capacity_estimates") // the payload's action_savings always has a display
@@ -257,8 +257,8 @@ func dbSvCapActionEstimated(action pyx.JsonObj) float64 {
 
 // dbSvCapActionMeasured mirrors pilot_report._action_measured_usd(action, estimated).
 func dbSvCapActionMeasured(action pyx.JsonObj, estimated float64) (float64, bool) {
-	display := dbSvStoryOrDict(dbSvStoryGet(action, "display"))
-	if comps, isDict := dbSvStoryGet(display, "components_usd").(pyx.JsonObj); isDict {
+	display := dbSvStoryOrDict(DbSvStoryGet(action, "display"))
+	if comps, isDict := DbSvStoryGet(display, "components_usd").(pyx.JsonObj); isDict {
 		found := false
 		for _, k := range []string{"logged", "class_premium", "reread"} {
 			if _, has := pyx.JsonObjGet(comps, k); has {
@@ -268,7 +268,7 @@ func dbSvCapActionMeasured(action pyx.JsonObj, estimated float64) (float64, bool
 		if found {
 			var vals []pyx.Num
 			for _, k := range []string{"logged", "class_premium", "reread"} {
-				vals = append(vals, pyx.Fl(dbSvCapNum(dbSvStoryGet(comps, k))))
+				vals = append(vals, pyx.Fl(dbSvCapNum(DbSvStoryGet(comps, k))))
 			}
 			return pyx.SumN(vals...).Float(), true
 		}

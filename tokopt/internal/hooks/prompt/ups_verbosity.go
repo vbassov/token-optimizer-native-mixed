@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_verbosity.go: the `verbosity-steer` subcommand of the UserPromptSubmit
 // runner (userpromptsubmit_runner._sub_verbosity_steer ->

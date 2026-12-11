@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_struct_value_windows.go: the per-request valuation and the transcript
 // listing check under the savings-structural unit. Mirrors
@@ -30,6 +30,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -107,7 +109,7 @@ func dbSvStructStr(v any, why string) string {
 
 // dbSvStructHash63 is structural_value._hash63(text) for a str.
 func dbSvStructHash63(v any) int64 {
-	return colStableHash63(dbSvStructStr(v, "hash_of_non_str"))
+	return collect.ColStableHash63(dbSvStructStr(v, "hash_of_non_str"))
 }
 
 // ---- sessions ----------------------------------------------------------------------------------
@@ -479,7 +481,7 @@ type dbSvStructCards struct {
 }
 
 func dbSvStructNewCards(c *dbcore.DbCtx) *dbSvStructCards {
-	return &dbSvStructCards{c: c, tier: dbSmallPricingTier(c), cache: map[string]map[string]float64{}}
+	return &dbSvStructCards{c: c, tier: DbSmallPricingTier(c), cache: map[string]map[string]float64{}}
 }
 
 const dbSvStructLongContext = 100_000 // ANTHROPIC_LONG_CONTEXT_INPUT_THRESHOLD

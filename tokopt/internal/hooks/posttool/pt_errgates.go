@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_errgates.go: bash_compress slice 4a, the read-only branch's error gates
 // before compression: bash_compress._looks_like_failure (failed_command) and

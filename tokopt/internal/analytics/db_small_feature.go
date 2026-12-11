@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_small_feature.go: the feature_health card. Mirrors
 // skills/token-optimizer/scripts/_measure/feature_health.py (collect with
@@ -96,7 +96,7 @@ func dbSmallFeatureHealthRaw(c *dbcore.DbCtx) (out pyx.JsonObj) {
 	if !tables["savings_events"] && !tables["compression_events"] {
 		return dbFHUnavailable()
 	}
-	now := dbSmallNaive(c)
+	now := DbSmallNaive(c)
 	recentStart := dbSmallISO(now.AddDate(0, 0, -30))
 	historyStart := dbSmallISO(now.AddDate(0, 0, -(30 + 180)))
 	end := dbSmallISO(now.Add(24 * time.Hour))

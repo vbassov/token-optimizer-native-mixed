@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_bf_spawn_windows.go: the Popen of sessions._spawn_upgrade_drain on
 // Windows: stdio DEVNULL, creationflags DETACHED_PROCESS | CREATE_NO_WINDOW

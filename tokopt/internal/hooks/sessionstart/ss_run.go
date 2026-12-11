@@ -1,4 +1,4 @@
-package main
+package sessionstart
 
 // ss_run.go: hooks/sessionstart_runner.py in Go (SessionStart).
 //
@@ -31,6 +31,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/prompt"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -55,12 +58,12 @@ const (
 // ssRunnerTotal is the runner's shared HookDeadline; tests raise it.
 var ssRunnerTotal = ssBudgetS
 
-func ssEligible(scriptRel string, scriptArgs []string) bool {
+func SsEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == ssScriptRel && len(scriptArgs) == 0
 }
 
-// runSessionStart is the hook for hooks/sessionstart_runner.py.
-func runSessionStart(plan settings.HookPlan, _ []string) int {
+// RunSessionStart is the hook for hooks/sessionstart_runner.py.
+func RunSessionStart(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
 	in := codemap.RgNativeStdin(ssStdinCap)
 	if in == nil {
@@ -96,7 +99,7 @@ func ssNativeTo(data []byte, plan settings.HookPlan, now time.Time, stdout, stde
 	// The deadline stays armed through deliver and the bookings that follow
 	// it (as in pt_run.go and ups_run.go): a booking stuck on a busy trends.db
 	// is cut off by the deadline, which exits 0 inside the hooks.json timeout.
-	deliver(answer, stdout)
+	posttool.Deliver(answer, stdout)
 	checkpoint.Cancel(dl)
 	return true
 }
@@ -116,7 +119,7 @@ func isolate(c *settings.SsCtx, name string, fn settings.SsStep) {
 	printed := c.Out.String()
 	booked := 0
 	if c.Answer != nil {
-		booked = mark(c.Answer)
+		booked = posttool.Mark(c.Answer)
 	}
 	defer func() {
 		r := recover()
@@ -130,7 +133,7 @@ func isolate(c *settings.SsCtx, name string, fn settings.SsStep) {
 		c.Out.Reset()
 		c.Out.WriteString(printed)
 		if c.Answer != nil {
-			drop(c.Answer, booked) // what fn booked goes with what it printed
+			posttool.Drop(c.Answer, booked) // what fn booked goes with what it printed
 		}
 		c.Warn("[Token Optimizer] skipped " + name + ": " + why + "\n")
 		platform.RgRecordHandOff("sessionstart", "skip_"+quality.PtQWhyCode(name)+":"+quality.PtQWhyCode(why), c.Now)
@@ -144,9 +147,9 @@ func isolate(c *settings.SsCtx, name string, fn settings.SsStep) {
 func capture(c *settings.SsCtx, name string, fn settings.SsStep) {
 	c.Out.Reset()
 	c.Err.Reset()
-	start(c.Answer)
+	posttool.Start(c.Answer)
 	isolate(c, name, fn)
-	ptAnswerFinish(c.Answer, c.Out.String())
+	posttool.PtAnswerFinish(c.Answer, c.Out.String())
 	if s := c.Err.String(); s != "" {
 		ssWriteDiagnostics(c.Snap, "--- "+name+" ---\n"+s)
 	}
@@ -177,7 +180,7 @@ func ssRunBody(in map[string]any, plan settings.HookPlan, now time.Time, stdout,
 		platform.PtHandOff("not_ready")
 		return nil, nil, false
 	}
-	allowed, sure := checkConsent()
+	allowed, sure := prompt.CheckConsent()
 	if !sure {
 		platform.PtHandOff("consent")
 		return nil, nil, false
@@ -200,8 +203,8 @@ func ssRunBody(in map[string]any, plan settings.HookPlan, now time.Time, stdout,
 	isCompact, isReset := checkpoint.IsCompactStart(c), isContextReset(c)
 	redact.RdCustomReset() // one process = one run in Python
 
-	c.Answer = newPtAnswer(ssEnvelope)
-	c.Dl = checkpoint.StartPtAnswerDeadline(hookBudgetAfterStart(ssRunnerTotal), stderr, c.Answer, stdout)
+	c.Answer = posttool.NewPtAnswer(ssEnvelope)
+	c.Dl = checkpoint.StartPtAnswerDeadline(posttool.HookBudgetAfterStart(ssRunnerTotal), stderr, c.Answer, stdout)
 	*dlOut = c.Dl // cancelled by the caller after deliver, or by ssRun's defer on a skip
 
 	if !allowed {

@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_compress_misc.go: bash_compress slice 5d-3b, the lint, csv, k8s (with
 // command_compress_extra.compress_kubectl_describe) and cloud_cli handlers

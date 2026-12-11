@@ -1,4 +1,4 @@
-package main
+package sessionstart
 
 // ss_codemap.go: the SessionStart "codemap cleanup" and "codemap hint" steps
 // (hooks/sessionstart_runner.py _sub_codemap_cleanup / _sub_codemap_hint ->
@@ -23,6 +23,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -32,7 +34,7 @@ import (
 
 // ssCodemapSpawn starts the detached index build (spawn_detached); tests
 // replace it.
-var ssCodemapSpawn = stSpawnDetached
+var ssCodemapSpawn = analytics.StSpawnDetached
 
 func init() {
 	ssStepCodemapCleanup = ssCodemapCleanup

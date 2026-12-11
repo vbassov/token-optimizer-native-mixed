@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_files.go (P2): transcript discovery of `tokopt collect`. Ports of
 // sessions.py: _find_all_jsonl_files (7-27), _find_subagent_jsonl_files
@@ -34,16 +34,16 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// colFindAllJSONL is _find_all_jsonl_files(None): every transcript, newest first.
-func colFindAllJSONL(e *store.ColEnv) []colFile { return colFindJSONLSince(e, math.Inf(-1)) }
+// ColFindAllJSONL is _find_all_jsonl_files(None): every transcript, newest first.
+func ColFindAllJSONL(e *store.ColEnv) []ColFile { return ColFindJSONLSince(e, math.Inf(-1)) }
 
-// colFindAllJSONLDays is _find_all_jsonl_files(days).
-func colFindAllJSONLDays(e *store.ColEnv, days int) []colFile {
+// ColFindAllJSONLDays is _find_all_jsonl_files(days).
+func ColFindAllJSONLDays(e *store.ColEnv, days int) []ColFile {
 	now := float64(e.Now.UnixNano()) / 1e9
-	return colFindJSONLSince(e, now-float64(days)*86400)
+	return ColFindJSONLSince(e, now-float64(days)*86400)
 }
 
-func colFindJSONLSince(e *store.ColEnv, cutoff float64) []colFile {
+func ColFindJSONLSince(e *store.ColEnv, cutoff float64) []ColFile {
 	base := filepath.Join(e.ClaudeDir, "projects")
 	if _, err := os.Stat(base); err != nil {
 		return nil
@@ -52,7 +52,7 @@ func colFindJSONLSince(e *store.ColEnv, cutoff float64) []colFile {
 	if err != nil {
 		store.ColFail("projects_dir_unreadable") // Path.iterdir() raises out of collect_sessions
 	}
-	var out []colFile
+	var out []ColFile
 	for _, pe := range projects {
 		pdir := filepath.Join(base, pe.Name())
 		if !quality.ColIsDir(pdir) {
@@ -72,7 +72,7 @@ func colFindJSONLSince(e *store.ColEnv, cutoff float64) []colFile {
 				continue
 			}
 			if m := keepwarm.ColStatMtime(st); m >= cutoff {
-				out = append(out, colFile{Path: jf, Mtime: m, Project: pe.Name(), size: st.Size()})
+				out = append(out, ColFile{Path: jf, Mtime: m, Project: pe.Name(), size: st.Size()})
 			}
 		}
 	}
@@ -116,8 +116,8 @@ func colSubagentGlob(subDir string) []string {
 	return out
 }
 
-// colFindSubagentJSONL is _find_subagent_jsonl_files(path).
-func colFindSubagentJSONL(path string) []string {
+// ColFindSubagentJSONL is _find_subagent_jsonl_files(path).
+func ColFindSubagentJSONL(path string) []string {
 	return colSubagentGlob(filepath.Join(filepath.Dir(path), platform.PathStem(path), "subagents"))
 }
 
@@ -199,7 +199,7 @@ func colSessionCopyFiles(e *store.ColEnv, path string) []string {
 
 // colSessionSubagentFiles is _session_subagent_files(path).
 func colSessionSubagentFiles(e *store.ColEnv, path string) []string {
-	files := colFindSubagentJSONL(path)
+	files := ColFindSubagentJSONL(path)
 	seen := map[string]bool{}
 	for _, f := range files {
 		seen[filepath.Base(f)] = true
@@ -225,8 +225,8 @@ func colSessionSubagentFiles(e *store.ColEnv, path string) []string {
 
 var colUsersPrefixRe = pyx.LazyRe(`^-Users-[^-]+-?`)
 
-// colCleanProjectName is _clean_project_name(raw).
-func colCleanProjectName(raw string) string {
+// ColCleanProjectName is _clean_project_name(raw).
+func ColCleanProjectName(raw string) string {
 	if raw == "" {
 		return "unknown"
 	}
@@ -251,9 +251,9 @@ func colCleanProjectName(raw string) string {
 
 // ---- _extract_skills_and_agents_from_subagent ---------------------------------
 
-// colEachRawLine is transcript_stream._raw_lines: lines split on "\n" only,
+// ColEachRawLine is transcript_stream._raw_lines: lines split on "\n" only,
 // a line longer than LINE_BYTES (newline included) skipped.
-func colEachRawLine(r io.Reader, yield func(line []byte)) error {
+func ColEachRawLine(r io.Reader, yield func(line []byte)) error {
 	br := bufio.NewReaderSize(r, 1<<20)
 	for {
 		line, err := br.ReadSlice('\n')
@@ -277,8 +277,8 @@ func colEachRawLine(r io.Reader, yield func(line []byte)) error {
 	}
 }
 
-// colCountKey is d[k] = d.get(k, 0) + 1 on an ordered dict.
-func colCountKey(o pyx.JsonObj, k string) pyx.JsonObj {
+// ColCountKey is d[k] = d.get(k, 0) + 1 on an ordered dict.
+func ColCountKey(o pyx.JsonObj, k string) pyx.JsonObj {
 	for i := range o {
 		if o[i].K == k {
 			o[i].V = o[i].V.(int64) + 1
@@ -307,7 +307,7 @@ func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills
 	}
 	defer f.Close()
 	var sm pyx.SurMasker // a stand-in that becomes a skill or agent key hands off
-	colEachRawLine(f, func(line []byte) {
+	ColEachRawLine(f, func(line []byte) {
 		// Only an assistant record with a tool_use block counts. Without a \u
 		// escape both words can only be spelled literally.
 		if !bytes.Contains(line, []byte(`\u`)) &&
@@ -356,7 +356,7 @@ func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills
 				if sm.Leaked(k) {
 					store.ColFail("subagent_lone_surrogate")
 				}
-				skills = colCountKey(skills, k)
+				skills = ColCountKey(skills, k)
 			case name == "Task" || name == "Agent":
 				k, isStr := pyx.PtQGet(inp, "subagent_type", "unknown").(string)
 				if !isStr {
@@ -365,7 +365,7 @@ func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills
 				if sm.Leaked(k) {
 					store.ColFail("subagent_lone_surrogate")
 				}
-				agents = colCountKey(agents, k)
+				agents = ColCountKey(agents, k)
 			}
 		}
 	})

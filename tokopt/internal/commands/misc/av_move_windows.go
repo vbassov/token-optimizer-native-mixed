@@ -1,18 +1,20 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 import (
 	"errors"
 	"os"
 	"path/filepath"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+
 	"golang.org/x/sys/windows"
 )
 
-// avMove is shutil.move(src, dst) for a dst that does not exist: a rename, or
+// AvMove is shutil.move(src, dst) for a dst that does not exist: a rename, or
 // across volumes a copy and then the removal of src.
-func avMove(src, dst string) error {
+func AvMove(src, dst string) error {
 	err := os.Rename(src, dst)
 	if errors.Is(err, windows.ERROR_NOT_SAME_DEVICE) {
 		return avCopyThenDelete(src, dst)
@@ -45,7 +47,7 @@ func avCopyTree(src, dst string) error {
 		return err
 	}
 	if !st.IsDir() {
-		return mtCopy2(src, dst)
+		return analytics.MtCopy2(src, dst)
 	}
 	entries, err := os.ReadDir(src)
 	if err != nil {

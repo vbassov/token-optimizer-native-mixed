@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_bf.go: P4 backfills of collect_sessions.
 //
@@ -24,7 +24,7 @@ import (
 )
 
 func init() {
-	colStepBackfillMetrics = func(e *store.ColEnv) { colBackfillSessionMetrics(e, e.Days, 50) }
+	colStepBackfillMetrics = func(e *store.ColEnv) { ColBackfillSessionMetrics(e, e.Days, 50) }
 	colStepBackfillDaily = func(e *store.ColEnv) bool {
 		days := e.Days
 		if e.Drain != "full" {
@@ -32,22 +32,22 @@ func init() {
 		}
 		budget := budgets(e).DailySeconds
 		started := ledger.Monotonic(e)
-		colBackfillDailyUsage(e, days, budget)
+		ColBackfillDailyUsage(e, days, budget)
 		return ledger.Monotonic(e)-started >= budget
 	}
 }
 
 // Seams for the unit tests; they point at P2/P3's functions.
 var (
-	colBfParse         = func(e *store.ColEnv, path string) pyx.JsonObj { return colParse(e, path) }
-	colBfScore         = func(e *store.ColEnv, parsed pyx.JsonObj) (score, grade any) { return colScoreSessionQuality(e, parsed) }
+	colBfParse         = func(e *store.ColEnv, path string) pyx.JsonObj { return ColParse(e, path) }
+	colBfScore         = func(e *store.ColEnv, parsed pyx.JsonObj) (score, grade any) { return ColScoreSessionQuality(e, parsed) }
 	colBfLiveOwners    = colLiveUsageOwners
 	colBfCanonicalUUID = colCanonicalSessionUUID
 	colBfEvidence      = func(e *store.ColEnv, path string, db *platform.SqlDB, live map[int64]bool) *colEvidence {
 		return colSessionActivityEvidence(e, path, nil, nil, false, db, live)
 	}
 	colBfSleep   = time.Sleep
-	colBfWallNow = time.Now // datetime.now()
+	ColBfWallNow = time.Now // datetime.now()
 )
 
 // colBfRetry is _retry_db_operation(conn, op): a "database is locked" /
@@ -96,11 +96,11 @@ const colBfMetricsUpdate = `UPDATE session_log
                    quality_grade = COALESCE(quality_grade, ?)
                WHERE jsonl_path = ?`
 
-// colBackfillSessionMetrics is _backfill_session_metrics(conn, days, limit):
+// ColBackfillSessionMetrics is _backfill_session_metrics(conn, days, limit):
 // the number of rows updated.
-func colBackfillSessionMetrics(e *store.ColEnv, days, limit int) int {
+func ColBackfillSessionMetrics(e *store.ColEnv, days, limit int) int {
 	db := e.DB
-	cutoff := colBfWallNow().AddDate(0, 0, -days).Format("2006-01-02")
+	cutoff := ColBfWallNow().AddDate(0, 0, -days).Format("2006-01-02")
 	var rows [][]any
 	if !colBfRetry(func() (err error) { rows, err = db.Query(colBfMetricsSelect, cutoff, limit); return }) {
 		return 0
@@ -121,13 +121,13 @@ func colBackfillSessionMetrics(e *store.ColEnv, days, limit int) int {
 		if len(parsed) == 0 {
 			continue
 		}
-		ttl1h := colPyInt(ledger.ColOr(colGetDef(parsed, "total_cache_create_1h", int64(0)), int64(0)))
-		ttl5m := colPyInt(ledger.ColOr(colGetDef(parsed, "total_cache_create_5m", int64(0)), int64(0)))
+		ttl1h := ColPyInt(ledger.ColOr(ColGetDef(parsed, "total_cache_create_1h", int64(0)), int64(0)))
+		ttl5m := ColPyInt(ledger.ColOr(ColGetDef(parsed, "total_cache_create_5m", int64(0)), int64(0)))
 		score, grade := colBfScore(e, parsed)
 		updates = append(updates, []any{ttl1h, ttl5m,
-			ledger.ColBind(colGet(parsed, "avg_call_gap_seconds")),
-			ledger.ColBind(colGet(parsed, "max_call_gap_seconds")),
-			ledger.ColBind(colGet(parsed, "p95_call_gap_seconds")),
+			ledger.ColBind(ColGet(parsed, "avg_call_gap_seconds")),
+			ledger.ColBind(ColGet(parsed, "max_call_gap_seconds")),
+			ledger.ColBind(ColGet(parsed, "p95_call_gap_seconds")),
 			ledger.ColBind(score), ledger.ColBind(grade), path})
 	}
 	if len(updates) == 0 {
@@ -192,9 +192,9 @@ func colBfSafeEvidence(e *store.ColEnv, path string, db *platform.SqlDB, live ma
 	return ev
 }
 
-// colBackfillDailyUsage is _backfill_daily_usage(conn, days, budget_seconds):
+// ColBackfillDailyUsage is _backfill_daily_usage(conn, days, budget_seconds):
 // the number of rows settled. `days` is unused, as in Python.
-func colBackfillDailyUsage(e *store.ColEnv, days int, budgetSeconds float64) int {
+func ColBackfillDailyUsage(e *store.ColEnv, days int, budgetSeconds float64) int {
 	_ = days
 	db := e.DB
 	var rows [][]any

@@ -1,4 +1,4 @@
-package main
+package preread
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
@@ -34,7 +34,7 @@ func prrHintMatch(db *platform.SqlDB, filePath string, anyRow bool) (hit bool, k
 	if !anyRow {
 		return false, nil, true
 	}
-	norm, ok := codemap.PrrTry(func() string { return upsNormalizeHintPath(filePath) })
+	norm, ok := codemap.PrrTry(func() string { return UpsNormalizeHintPath(filePath) })
 	if !ok {
 		return false, nil, false
 	}

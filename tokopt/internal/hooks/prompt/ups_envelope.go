@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_envelope.go: the stdout envelope of the UserPromptSubmit runner
 // (_measure/continuity.py _collapse_hook_stdout / _emit_hook_stdout_envelope

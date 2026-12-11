@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_tail_backfill.go (P5b): transcript_backfill.collect_pass(conn, m, drain,
 // budgets, quiet) (transcript_backfill.py:393-419) with run (319-390),
@@ -37,8 +37,8 @@ import (
 type colTBStats = pyx.JsonObj
 
 const (
-	colTBOrigin       = "transcript_backfill"
-	colTBMetaCursor   = "transcript_backfill_cursor_mixed_v2"
+	ColTBOrigin       = "transcript_backfill"
+	ColTBMetaCursor   = "transcript_backfill_cursor_mixed_v2"
 	colTBBashFeature  = "bash_compress_pipeline"
 	colTBLineBytes    = 16 * 1024 * 1024 // transcript_stream.LINE_BYTES
 	colTBCEInsert     = "INSERT OR IGNORE INTO compression_events (timestamp, session_id, feature, original_tokens, compressed_tokens, compression_ratio, quality_preserved, verified, detail, session_uuid, model, tier, origin, backfill_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
@@ -73,23 +73,23 @@ var (
 
 // ---- Python exceptions inside the fail-open blocks ----------------------------------
 
-// colTBExc is an exception that one of collect_pass's `except Exception`
+// ColTBExc is an exception that one of collect_pass's `except Exception`
 // blocks turns into stats[...] = type(exc).__name__.
-type colTBExc struct{ name string }
+type ColTBExc struct{ name string }
 
-func colTBRaise(name string) { panic(colTBExc{name}) }
+func colTBRaise(name string) { panic(ColTBExc{name}) }
 
 // colTBTry runs f as `try: f() except Exception as exc: name = type(exc).__name__`.
 func colTBTry(f func()) string {
 	exc, _ := platform.CatchWhere(f, func(p any) bool {
 		switch p.(type) {
-		case colTBExc, store.ColDBError, dbcore.ColCtdAbort:
+		case ColTBExc, store.ColDBError, dbcore.ColCtdAbort:
 			return true
 		}
 		return false
 	})
 	switch x := exc.(type) {
-	case colTBExc:
+	case ColTBExc:
 		return x.name
 	case store.ColDBError:
 		if pe := store.ColDBErr(x.Err); pe != nil {
@@ -118,7 +118,7 @@ func colTBExec(db *platform.SqlDB, sql string, args ...any) int64 {
 	return n
 }
 
-func colTBQuery(db *platform.SqlDB, sql string, args ...any) [][]any {
+func ColTBQuery(db *platform.SqlDB, sql string, args ...any) [][]any {
 	rows, err := db.Query(sql, args...)
 	colTBCheck(err)
 	return rows
@@ -137,9 +137,9 @@ func colTBYield(db *platform.SqlDB) {
 	}
 }
 
-func colTBColumns(db *platform.SqlDB, table string) map[string]bool {
+func ColTBColumns(db *platform.SqlDB, table string) map[string]bool {
 	cols := map[string]bool{}
-	for _, r := range colTBQuery(db, "PRAGMA table_info("+table+")") {
+	for _, r := range ColTBQuery(db, "PRAGMA table_info("+table+")") {
 		if s, ok := r[1].(string); ok {
 			cols[s] = true
 		}
@@ -172,8 +172,8 @@ func colTranscriptCollectPass(e *store.ColEnv) colTBStats {
 		maxFiles, deadline = ledger.ColCtdMarkerFilesPerPass, colCountedPassDeadline
 	}
 	started := ledger.Monotonic(e)
-	run := &colTBRunStats{}
-	stats := colTBRun(e, db, ledger.ColCtdEraStart, maxFiles, deadline, run)
+	run := &ColTBRunStats{}
+	stats := ColTBRun(e, db, ledger.ColCtdEraStart, maxFiles, deadline, run)
 	remaining := func() float64 {
 		if deadline < 0 {
 			return -1
@@ -213,11 +213,11 @@ func colTBBackfillPending(stats colTBStats) bool { return colBackfillPending(sta
 
 // ---- run ------------------------------------------------------------------------------
 
-type colTBRunStats struct {
+type ColTBRunStats struct {
 	considered, filesScanned, toRanLedgerEmpty, mixed, rowsWritten, sizedMarkers, unsizedMarkers, noTranscript, pending int
 }
 
-func colTBRun(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles int, deadline float64, st *colTBRunStats) pyx.JsonObj {
+func ColTBRun(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles int, deadline float64, st *ColTBRunStats) pyx.JsonObj {
 	errName := colTBTry(func() { colTBRunBody(e, db, since, maxFiles, deadline, st) })
 	out := pyx.JsonObj{{K: "sessions_considered", V: st.considered}, {K: "files_scanned", V: st.filesScanned},
 		{K: "to_ran_ledger_empty", V: st.toRanLedgerEmpty}, {K: "mixed_sessions", V: st.mixed}, {K: "rows_written", V: st.rowsWritten},
@@ -229,9 +229,9 @@ func colTBRun(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles int, d
 	return out
 }
 
-func colTBRunBody(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles int, deadline float64, st *colTBRunStats) {
+func colTBRunBody(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles int, deadline float64, st *ColTBRunStats) {
 	for _, table := range []string{"compression_events", "savings_events"} {
-		cols := colTBColumns(db, table)
+		cols := ColTBColumns(db, table)
 		if !cols["origin"] {
 			colTBExec(db, "ALTER TABLE "+table+" ADD COLUMN origin TEXT")
 		}
@@ -277,7 +277,7 @@ func colTBRunBody(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles in
 			continue
 		}
 		size, mtimeNS := info.Size(), info.ModTime().UnixNano()
-		if colTBEqStamp(colGet(cursor, uuid), size, mtimeNS) && !colTBNeedsResume(path) {
+		if colTBEqStamp(ColGet(cursor, uuid), size, mtimeNS) && !colTBNeedsResume(path) {
 			continue // unchanged since the last scan
 		}
 		if (maxFiles >= 0 && st.filesScanned >= maxFiles) || (deadline >= 0 && ledger.Monotonic(e)-started > deadline) {
@@ -319,13 +319,13 @@ func colTBRunBody(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles in
 			st.rowsWritten += colTBWriteRows(db, ce, se)
 		}
 		if !colTBNeedsResume(path) {
-			cursor = colTailObjSet(cursor, uuid, []any{size, mtimeNS})
+			cursor = ColTailObjSet(cursor, uuid, []any{size, mtimeNS})
 			colTBExec(db, "INSERT INTO transcript_backfill_progress (session_uuid, size, mtime_ns) VALUES (?, ?, ?) "+
 				"ON CONFLICT(session_uuid) DO UPDATE SET size=excluded.size, mtime_ns=excluded.mtime_ns", uuid, size, mtimeNS)
 			colTBCommit(db)
 		}
 	}
-	colTBExec(db, "INSERT OR REPLACE INTO token_optimizer_meta (key, value) VALUES (?, ?)", colTBMetaCursor, colTailDumpsCompact(cursor))
+	colTBExec(db, "INSERT OR REPLACE INTO token_optimizer_meta (key, value) VALUES (?, ?)", ColTBMetaCursor, ColTailDumpsCompact(cursor))
 	colTBCommit(db)
 }
 
@@ -352,7 +352,7 @@ func colTBEqStamp(v any, size, mtime int64) bool {
 // colTBCursor is _cursor(conn).
 func colTBCursor(db *platform.SqlDB) pyx.JsonObj {
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEXT PRIMARY KEY, value TEXT)")
-	rows := colTBQuery(db, "SELECT value FROM token_optimizer_meta WHERE key = ?", colTBMetaCursor)
+	rows := ColTBQuery(db, "SELECT value FROM token_optimizer_meta WHERE key = ?", ColTBMetaCursor)
 	value := pyx.JsonObj{}
 	if len(rows) > 0 && store.ColTruthy(rows[0][0]) {
 		s, isStr := rows[0][0].(string)
@@ -372,12 +372,12 @@ func colTBCursor(db *platform.SqlDB) pyx.JsonObj {
 	}
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS transcript_backfill_progress "+
 		"(session_uuid TEXT PRIMARY KEY, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL)")
-	for _, r := range colTBQuery(db, "SELECT session_uuid, size, mtime_ns FROM transcript_backfill_progress") {
+	for _, r := range ColTBQuery(db, "SELECT session_uuid, size, mtime_ns FROM transcript_backfill_progress") {
 		sid, ok := r[0].(string)
 		if !ok {
 			store.ColFail("transcript_backfill_progress_key_type")
 		}
-		value = colTailObjSet(value, sid, []any{r[1], r[2]})
+		value = ColTailObjSet(value, sid, []any{r[1], r[2]})
 	}
 	return value
 }
@@ -388,10 +388,10 @@ func colTBLocalEventSessions(db *platform.SqlDB) map[string]bool {
 	found := map[string]bool{}
 	for _, table := range []string{"savings_events", "compression_events"} {
 		var rows [][]any
-		if colTBColumns(db, table)["origin"] {
-			rows = colTBQuery(db, "SELECT session_uuid, session_id FROM "+table+" WHERE origin IS NULL OR origin != ?", colTBOrigin)
+		if ColTBColumns(db, table)["origin"] {
+			rows = ColTBQuery(db, "SELECT session_uuid, session_id FROM "+table+" WHERE origin IS NULL OR origin != ?", ColTBOrigin)
 		} else {
-			rows = colTBQuery(db, "SELECT session_uuid, session_id FROM "+table)
+			rows = ColTBQuery(db, "SELECT session_uuid, session_id FROM "+table)
 		}
 		for _, r := range rows {
 			for _, v := range r {
@@ -408,8 +408,8 @@ func colTBLocalEventSessions(db *platform.SqlDB) map[string]bool {
 // now: a hook row a drain wrote after the pass began counts.
 func colTBSessionHasLocal(db *platform.SqlDB, uuid string) bool {
 	for _, table := range []string{"savings_events", "compression_events"} {
-		if len(colTBQuery(db, "SELECT 1 FROM "+table+" WHERE (session_uuid = ? OR session_id = ?) "+
-			"AND (origin IS NULL OR origin != ?) LIMIT 1", uuid, uuid, colTBOrigin)) > 0 {
+		if len(ColTBQuery(db, "SELECT 1 FROM "+table+" WHERE (session_uuid = ? OR session_id = ?) "+
+			"AND (origin IS NULL OR origin != ?) LIMIT 1", uuid, uuid, ColTBOrigin)) > 0 {
 			return true
 		}
 	}
@@ -419,7 +419,7 @@ func colTBSessionHasLocal(db *platform.SqlDB, uuid string) bool {
 // colTBCandidates is candidate_sessions(conn, since_date, _is_fixture_session_id):
 // uuids in first-seen order, each with its newest truthy logged path.
 func colTBCandidates(db *platform.SqlDB, since string) ([]string, []any) {
-	rows := colTBQuery(db, "SELECT session_uuid, jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND date >= ? "+
+	rows := ColTBQuery(db, "SELECT session_uuid, jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND date >= ? "+
 		"ORDER BY id", since)
 	var uuids []string
 	var paths []any
@@ -432,7 +432,7 @@ func colTBCandidates(db *platform.SqlDB, since string) ([]string, []any) {
 		if !ok {
 			store.ColFail("transcript_backfill_uuid_type")
 		}
-		if colTBIsFixture(uuid) {
+		if ColTBIsFixture(uuid) {
 			continue
 		}
 		p := ""
@@ -460,8 +460,8 @@ func colTBCandidates(db *platform.SqlDB, since string) ([]string, []any) {
 	return uuids, paths
 }
 
-// colTBIsFixture is trends._is_fixture_session_id(session_id).
-func colTBIsFixture(sid string) bool {
+// ColTBIsFixture is trends._is_fixture_session_id(session_id).
+func ColTBIsFixture(sid string) bool {
 	if sid == "" {
 		return false
 	}
@@ -525,8 +525,8 @@ func colTBTexts(content any) []string {
 	case []any:
 		var out []string
 		for _, b := range x {
-			if bo, ok := b.(pyx.JsonObj); ok && ledger.ColCtdJSONEqStr(colGet(bo, "type"), "text") {
-				if t, ok := colGet(bo, "text").(string); ok {
+			if bo, ok := b.(pyx.JsonObj); ok && ledger.ColCtdJSONEqStr(ColGet(bo, "type"), "text") {
+				if t, ok := ColGet(bo, "text").(string); ok {
 					out = append(out, t)
 				}
 			}
@@ -544,7 +544,7 @@ func colTBHookTrace(att any) string {
 	}
 	known := false
 	for _, k := range colTBHookAttachments {
-		if ledger.ColCtdJSONEqStr(colGet(a, "type"), k) {
+		if ledger.ColCtdJSONEqStr(ColGet(a, "type"), k) {
 			known = true
 		}
 	}
@@ -552,7 +552,7 @@ func colTBHookTrace(att any) string {
 		return ""
 	}
 	for _, field := range []string{"content", "stdout", "stderr"} {
-		if v, ok := colGet(a, field).(string); ok {
+		if v, ok := ColGet(a, field).(string); ok {
 			for _, t := range colTBHookTraces {
 				if strings.Contains(v, t) {
 					return t
@@ -616,62 +616,62 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 		store.ColFail("transcript_backfill_json")
 	}
 	rec, ok := v.(pyx.JsonObj)
-	if jerr != nil || !ok || store.ColTruthy(colGet(rec, "isSidechain")) {
+	if jerr != nil || !ok || store.ColTruthy(ColGet(rec, "isSidechain")) {
 		return
 	}
-	if isHook && ledger.ColCtdJSONEqStr(colGet(rec, "type"), "attachment") {
-		if t := colTBHookTrace(colGet(rec, "attachment")); t != "" {
+	if isHook && ledger.ColCtdJSONEqStr(ColGet(rec, "type"), "attachment") {
+		if t := colTBHookTrace(ColGet(rec, "attachment")); t != "" {
 			out.traces[t]++
 		}
 		return
 	}
-	msg, ok := colGet(rec, "message").(pyx.JsonObj)
+	msg, ok := ColGet(rec, "message").(pyx.JsonObj)
 	if !ok {
 		return
 	}
-	content, ok := colGet(msg, "content").([]any)
+	content, ok := ColGet(msg, "content").([]any)
 	if !ok {
 		return
 	}
-	if ledger.ColCtdJSONEqStr(colGet(rec, "type"), "assistant") {
+	if ledger.ColCtdJSONEqStr(ColGet(rec, "type"), "assistant") {
 		var model any
-		if m, ok := colGet(msg, "model").(string); ok && m != "" && !strings.HasPrefix(m, "<") {
+		if m, ok := ColGet(msg, "model").(string); ok && m != "" && !strings.HasPrefix(m, "<") {
 			model = m
 		}
 		for _, b := range content {
 			bo, ok := b.(pyx.JsonObj)
-			if !ok || !ledger.ColCtdJSONEqStr(colGet(bo, "type"), "tool_use") || !store.ColTruthy(colGet(bo, "id")) {
+			if !ok || !ledger.ColCtdJSONEqStr(ColGet(bo, "type"), "tool_use") || !store.ColTruthy(ColGet(bo, "id")) {
 				continue
 			}
 			var command any
-			if args, ok := colGet(bo, "input").(pyx.JsonObj); ok {
-				command = colGet(args, "command")
+			if args, ok := ColGet(bo, "input").(pyx.JsonObj); ok {
+				command = ColGet(args, "command")
 			}
-			toolUses[colTBKey(colGet(bo, "id"))] = colTBToolUse{colGet(bo, "name"), model, command}
+			toolUses[colTBKey(ColGet(bo, "id"))] = colTBToolUse{ColGet(bo, "name"), model, command}
 		}
 		return
 	}
-	if !ledger.ColCtdJSONEqStr(colGet(rec, "type"), "user") {
+	if !ledger.ColCtdJSONEqStr(ColGet(rec, "type"), "user") {
 		return
 	}
 	for _, b := range content {
 		bo, ok := b.(pyx.JsonObj)
-		if !ok || !ledger.ColCtdJSONEqStr(colGet(bo, "type"), "tool_result") {
+		if !ok || !ledger.ColCtdJSONEqStr(ColGet(bo, "type"), "tool_result") {
 			continue
 		}
-		text := strings.Join(colTBTexts(colGet(bo, "content")), "\n")
+		text := strings.Join(colTBTexts(ColGet(bo, "content")), "\n")
 		if text == "" {
 			continue
 		}
 		if m := colTBPointerRX().FindStringSubmatch(text); m != nil {
 			out.pointerResults++
-			tid := colGet(bo, "tool_use_id")
+			tid := ColGet(bo, "tool_use_id")
 			use := toolUses[colTBKey(tid)]
 			n, err := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64)
 			if err != nil {
 				store.ColFail("transcript_backfill_marker_chars") // Unicode digits or beyond int64
 			}
-			ts := colGet(rec, "timestamp")
+			ts := ColGet(rec, "timestamp")
 			for _, x := range []any{tid, ts, use.name, use.model, use.command} {
 				if sm.LeakedValue(x) {
 					store.ColFail("transcript_backfill_lone_surrogate")
@@ -706,13 +706,13 @@ func colTBKey(v any) string {
 
 // colTBUnmatched is unmatched_markers(conn, session_uuid, scan, ...)["sized"].
 func colTBUnmatched(db *platform.SqlDB, uuid string, sized []colTBSized) []colTBSized {
-	ce := colTBQuery(db, "SELECT timestamp, original_tokens, command_pattern FROM compression_events WHERE "+
+	ce := ColTBQuery(db, "SELECT timestamp, original_tokens, command_pattern FROM compression_events WHERE "+
 		"(session_uuid=? OR session_id=?) AND (origin IS NULL OR origin!=?) "+
 		"AND (feature LIKE 'bash_%' OR feature LIKE 'cmd_%' OR feature IN ('build_output_compress','crossturn_dedup','pipe_compress','large_output_policy'))",
-		uuid, uuid, colTBOrigin)
-	se := colTBQuery(db, "SELECT timestamp, tokens_saved, detail FROM savings_events WHERE "+
+		uuid, uuid, ColTBOrigin)
+	se := ColTBQuery(db, "SELECT timestamp, tokens_saved, detail FROM savings_events WHERE "+
 		"(session_uuid=? OR session_id=?) AND (origin IS NULL OR origin!=?) "+
-		"AND event_type='tool_archive'", uuid, uuid, colTBOrigin)
+		"AND event_type='tool_archive'", uuid, uuid, ColTBOrigin)
 	near := func(stamp string, other any) bool {
 		d, ok := colTailSubUS(stamp, other)
 		return ok && d <= 20_000_000 && d >= -20_000_000
@@ -754,7 +754,7 @@ func colTBUnmatched(db *platform.SqlDB, uuid string, sized []colTBSized) []colTB
 	}
 	var missing []colTBSized
 	for _, ev := range sized {
-		stamp := colTailLocalNaive(ev.ts)
+		stamp := ColTailLocalNaive(ev.ts)
 		if stamp == "" || !store.ColTruthy(ev.tool) {
 			continue
 		}
@@ -807,22 +807,22 @@ func colTBBuildRows(uuid string, sized []colTBSized, inputRate func(any) any) (c
 		if !store.ColTruthy(ev.tid) {
 			continue
 		}
-		ts := colTailLocalNaive(ev.ts)
+		ts := ColTailLocalNaive(ev.ts)
 		if ts == "" {
 			continue
 		}
-		original := colTailTokensFromBytes(ev.chars)
+		original := ColTailTokensFromBytes(ev.chars)
 		compressed := pyx.PtEstimateTokens(ev.text)
 		if original <= compressed {
 			continue
 		}
-		key := uuid + ":" + colTailStr(ev.tid, "transcript_backfill_tool_use_id_type")
+		key := uuid + ":" + ColTailStr(ev.tid, "transcript_backfill_tool_use_id_type")
 		model := ledger.ColBind(ev.model)
 		if ledger.ColCtdJSONEqStr(ev.tool, "Bash") {
 			ratio := pyx.RoundN(pyx.Fl(float64(compressed)/float64(original)), 4).Float()
 			ce = append(ce, []any{ts, uuid, colTBBashFeature, original, compressed, ratio, 1, 1,
 				"rebuilt from transcript marker (" + colTailThousands(ev.chars) + " chars)",
-				uuid, model, "measured", colTBOrigin, key})
+				uuid, model, "measured", ColTBOrigin, key})
 			continue
 		}
 		saved := original - compressed
@@ -832,12 +832,12 @@ func colTBBuildRows(uuid string, sized []colTBSized, inputRate func(any) any) (c
 		}
 		tool := "unknown tool"
 		if store.ColTruthy(ev.tool) {
-			tool = colTailStr(ev.tool, "transcript_backfill_tool_name_type")
+			tool = ColTailStr(ev.tool, "transcript_backfill_tool_name_type")
 		}
 		se = append(se, []any{ts, "tool_archive", saved, cost, uuid,
 			"replaced " + tool + " (" + colTailThousands(ev.chars) + " chars -> " +
 				colTailThousands(int64(utf8.RuneCountInString(ev.text))) + " chars)",
-			model, uuid, 0, colTBOrigin, key})
+			model, uuid, 0, ColTBOrigin, key})
 	}
 	return ce, se
 }
@@ -877,7 +877,7 @@ func colTBExisting(db *platform.SqlDB, keys []string) map[string]bool {
 			args[j] = k
 		}
 		for _, table := range []string{"compression_events", "savings_events"} {
-			for _, r := range colTBQuery(db, "SELECT backfill_key FROM "+table+" WHERE backfill_key IN ("+ledger.ColCtdInClause(len(part))+")", args...) {
+			for _, r := range ColTBQuery(db, "SELECT backfill_key FROM "+table+" WHERE backfill_key IN ("+ledger.ColCtdInClause(len(part))+")", args...) {
 				if s, ok := r[0].(string); ok {
 					found[s] = true
 				}

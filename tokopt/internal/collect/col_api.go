@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_api.go: shared contract of the native `collect` (package C1 of
 // PYTHON-REMOVAL-INVENTORY.md). `tokopt collect` is a port of
@@ -32,8 +32,8 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
-// colFile is one (jsonl path, mtime, project dir name) of _find_all_jsonl_files.
-type colFile struct {
+// ColFile is one (jsonl path, mtime, project dir name) of _find_all_jsonl_files.
+type ColFile struct {
 	Path    string
 	Mtime   float64 // st_mtime
 	Project string
@@ -67,8 +67,8 @@ var colDrainBudgets = map[string]colBudgets{
 const (
 	colUsageParserVersion  = 3 // measure._USAGE_PARSER_VERSION
 	colCollectMaxPerRun    = 150
-	colInitialBackfillDays = 365
-	colInitialBackfillMax  = 5
+	ColInitialBackfillDays = 365
+	ColInitialBackfillMax  = 5
 )
 
 // budgets is _COLLECT_DRAIN_BUDGETS.get(drain, the None entry).

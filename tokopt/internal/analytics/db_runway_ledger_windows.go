@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_runway_ledger_windows.go: the 30-day ledger reads of the runway card (see
 // db_runway_windows.go).
@@ -109,8 +109,8 @@ type dbRunwayTraffic struct {
 func dbRunwayLedger(c *dbcore.DbCtx) (tr dbRunwayTraffic, saved int64, ok bool) {
 	caught := dbRunwayCatch(func() {
 		db := dbSvCoreDB(c)
-		cutoff := dbSvCoreCutoffISO(c, dbRunwayDays)
-		today := dbSmallNaive(c).Format("2006-01-02")
+		cutoff := DbSvCoreCutoffISO(c, dbRunwayDays)
+		today := DbSmallNaive(c).Format("2006-01-02")
 		tr = dbRunwayInputTraffic(db, cutoff[:10], today)
 		saved = dbRunwaySavedTokens(db, cutoff)
 	})
@@ -284,7 +284,7 @@ func dbRunwaySavedTokens(db *platform.SqlDB, cutoff string) int64 {
 	}
 	for _, f := range compressed {
 		name, isStr := f.k.(string)
-		if isStr && dbSvCoreV5[name] && find(name) < 0 {
+		if isStr && DbSvCoreV5[name] && find(name) < 0 {
 			dbCountedAdd(&saved, dbRunwayIntOr0(f.v))
 		}
 	}
@@ -306,7 +306,7 @@ func dbRunwayExtraWork(c *dbcore.DbCtx) any {
 	summary := dbRunwayMergedSummary(c)
 	db := dbSvCoreDB(c)
 	cutoff := dbSvCoreCutoffDate(c, dbRunwayDays)
-	today := dbSmallNaive(c).Format("2006-01-02")
+	today := DbSmallNaive(c).Format("2006-01-02")
 	parent, side := dbRunwayParentColumns(db)
 	actual := 0.0
 	for _, r := range dbRunwayQuery(db, "SELECT "+parent+" FROM session_log WHERE "+side) {
@@ -324,9 +324,9 @@ func dbRunwayExtraWork(c *dbcore.DbCtx) any {
 	if actual <= 0 {
 		return nil
 	}
-	counted := dbCountedSummary(c, dbRunwayDays, true)
-	dbCountedApplyOneshotPricing(summary, counted) // the estimates read no oneshot_pricing
-	comps := dbSvStoryAction(summary, counted)
+	counted := DbCountedSummary(c, dbRunwayDays, true)
+	DbCountedApplyOneshotPricing(summary, counted) // the estimates read no oneshot_pricing
+	comps := DbSvStoryAction(summary, counted)
 	var items []pyx.Num
 	for _, kv := range dbSvStoryDict(dbRunwayGet(comps, "estimates_usd")) {
 		if kv.K == "hint_followed" || kv.K == "resume_lean_verified" {
@@ -383,7 +383,7 @@ func dbRunwayRowCost(c *dbcore.DbCtx, daily pyx.JsonObj, cutoff, today string, a
 // the view is then computed again, after cold_guard's refresh.
 func dbRunwayMergedSummary(c *dbcore.DbCtx) pyx.JsonObj {
 	parts := map[string]any{}
-	for _, kv := range dbSvCoreMerged(c, dbRunwayDays, "") {
+	for _, kv := range DbSvCoreMerged(c, dbRunwayDays, "") {
 		parts[kv.K] = kv.V
 	}
 	res, err := c.Result("savings-structural")
@@ -394,14 +394,14 @@ func dbRunwayMergedSummary(c *dbcore.DbCtx) pyx.JsonObj {
 	for _, kv := range structural {
 		parts[strings.TrimPrefix(kv.K, "savings.")] = kv.V
 	}
-	for _, kv := range dbSvEstMerged(c, dbRunwayDays, "") {
+	for _, kv := range DbSvEstMerged(c, dbRunwayDays, "") {
 		parts[kv.K] = kv.V
 	}
-	for _, kv := range dbSvRouteMerged(c, dbRunwayDays, "") {
+	for _, kv := range DbSvRouteMerged(c, dbRunwayDays, "") {
 		parts[kv.K] = kv.V
 	}
 	if c.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") == "0" || c.Getenv("TOKEN_OPTIMIZER_BUILD_MEMO") == "0" {
-		parts["cold_guard_estimated"] = dbSvEstColdRefresh(c)
+		parts["cold_guard_estimated"] = DbSvEstColdRefresh(c)
 	}
 	var s pyx.JsonObj
 	for _, k := range dbcore.DbSavingsKeys {
@@ -432,7 +432,7 @@ var dbRunwayClasses = [5]string{"input", "cache_write_5m", "cache_write_1h", "ca
 func dbRunwayPlanLimits(c *dbcore.DbCtx) pyx.JsonObj {
 	db := dbSvCoreDB(c)
 	cutoff := dbSvCoreCutoffDate(c, dbRunwayDays)
-	today := dbSmallNaive(c).Format("2006-01-02")
+	today := DbSmallNaive(c).Format("2006-01-02")
 	parent, side := dbRunwayParentColumns(db)
 	denom := 0.0
 	var unpriced, diag int64

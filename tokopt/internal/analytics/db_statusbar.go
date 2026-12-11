@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_statusbar.go: the status-bar cache files under <snapshot dir>/status-bar:
 // global.json (+ pending copies), session-<key>.session and the refresh lock.

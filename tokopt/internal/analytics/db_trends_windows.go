@@ -1,11 +1,11 @@
-package main
+package analytics
 
 // db_trends_windows.go: the trends unit (dashboard-contract.md, unit "trends"): the
 // dashboard's usage-trends dict (key "trends").
 //
 // Mirrors (skills/token-optimizer/scripts/_measure/):
 //
-//	dashboard._collect_trends_data          dbTrendsCollectData
+//	dashboard._collect_trends_data          DbTrendsCollectData
 //	dashboard._collect_trends_from_db       dbTrendsFromDB
 //	sessions._read_path_upkeep              dbTrendsUpkeep
 //	dashboard._collect_trends_from_jsonl    dbTrendsFromJSONL
@@ -34,6 +34,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+
 	ledgerpkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -56,7 +58,7 @@ func dbTrendsBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 		pyx.PtQFail("db_trends_days_unresolved")
 	}
 	var res any
-	if cls := dbTrendsTry(func() { res = dbTrendsCollectData(c, c.Days) }); cls != "" {
+	if cls := dbTrendsTry(func() { res = DbTrendsCollectData(c, c.Days) }); cls != "" {
 		res = nil // except Exception: trends = None
 	}
 	return pyx.JsonObj{{K: "trends", V: res}}, nil
@@ -111,8 +113,8 @@ func dbTrendsIsA(class string, bases ...string) bool {
 
 // ---- _collect_trends_data ----------------------------------------------------------------------
 
-// dbTrendsCollectData is _collect_trends_data(days): the dict, or nil (None).
-func dbTrendsCollectData(c *dbcore.DbCtx, days int) any {
+// DbTrendsCollectData is _collect_trends_data(days): the dict, or nil (None).
+func DbTrendsCollectData(c *dbcore.DbCtx, days int) any {
 	if res := dbTrendsFromDB(c, days); res != nil {
 		fcc := dbTrendsFirstCallContext(c)
 		res = quality.JsonObjSet(res, "first_call_context", fcc)
@@ -179,24 +181,24 @@ func dbTrendsFromDB(c *dbcore.DbCtx, days int) pyx.JsonObj {
 }
 
 // dbTrendsUpkeep is sessions._read_path_upkeep(conn, days). The backfills read datetime.now()
-// through colBfWallNow, pointed at this build's clock while they run.
+// through collect.ColBfWallNow, pointed at this build's clock while they run.
 func dbTrendsUpkeep(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, days int) {
 	if _, err := db.Query("PRAGMA busy_timeout=200"); err != nil {
 		dbTrendsThrow("sqlite3.Error")
 	}
-	saved := colBfWallNow
-	colBfWallNow = func() time.Time { return c.Now().In(c.Loc) }
-	defer func() { colBfWallNow = saved }()
+	saved := collect.ColBfWallNow
+	collect.ColBfWallNow = func() time.Time { return c.Now().In(c.Loc) }
+	defer func() { collect.ColBfWallNow = saved }()
 	e.DB = db
 	exc, _ := platform.CatchWhere(func() {
-		if colDedupeSessionRows(db) > 0 {
-			colRebuildAggregateTables(db)
+		if collect.ColDedupeSessionRows(db) > 0 {
+			collect.ColRebuildAggregateTables(db)
 		}
 		if err := db.Commit(); err != nil {
 			store.ColDBFail(err)
 		}
-		colBackfillSessionMetrics(e, days, 50)
-		colBackfillDailyUsage(e, days, 3.0)
+		collect.ColBackfillSessionMetrics(e, days, 50)
+		collect.ColBackfillDailyUsage(e, days, 3.0)
 	}, func(p any) bool {
 		switch p.(type) {
 		case store.ColDBError, store.ColHandoff:
@@ -232,56 +234,56 @@ func dbTrendsFromJSONL(c *dbcore.DbCtx, days int) pyx.JsonObj {
 		store.ColDBFail(err)
 	}
 	type best struct {
-		rank   colRank
-		f      colFile
+		rank   collect.ColRank
+		f      collect.ColFile
 		parsed pyx.JsonObj
 	}
 	var order []string
 	bests := map[string]*best{}
-	for _, f := range colFindAllJSONL(&e) {
-		parsed := colParse(&e, f.Path)
+	for _, f := range collect.ColFindAllJSONL(&e) {
+		parsed := collect.ColParse(&e, f.Path)
 		if !store.ColTruthy(parsed) {
 			continue
 		}
-		key := colCanonicalUUID(f.Path)
+		key := collect.ColCanonicalUUID(f.Path)
 		if key == "" {
 			key = f.Path
 		}
-		rank := colSessionRank(colGet(parsed, "message_count"), colGet(parsed, "total_input_tokens"), colGet(parsed, "total_output_tokens"))
+		rank := collect.ColSessionRank(collect.ColGet(parsed, "message_count"), collect.ColGet(parsed, "total_input_tokens"), collect.ColGet(parsed, "total_output_tokens"))
 		prev, seen := bests[key]
 		if !seen {
 			order = append(order, key)
 		}
-		if !seen || rank.cmp(prev.rank) > 0 {
+		if !seen || rank.Cmp(prev.rank) > 0 {
 			bests[key] = &best{rank, f, parsed}
 		}
 	}
-	ledger := map[string]*colShare{}
+	ledger := map[string]*collect.ColShare{}
 	for _, key := range order {
 		b := bests[key]
 		path, original := b.f.Path, b.parsed
-		subs := colDepSessionSubagentFiles(&e, path)
+		subs := collect.ColDepSessionSubagentFiles(&e, path)
 		parsed := original
 		var daily, calls pyx.JsonObj
-		if merged := colSessionMergedRequests(&e, path, original, subs); merged != nil {
-			net, counted := colNetAndRecord(merged, ledger)
-			parsed = colParsedNetOfCounted(original, counted, nil)
-			daily = colClaimDailyUsage(net)
-			calls = colDailyCalls(parsed, net)
+		if merged := collect.ColSessionMergedRequests(&e, path, original, subs); merged != nil {
+			net, counted := collect.ColNetAndRecord(merged, ledger)
+			parsed = collect.ColParsedNetOfCounted(original, counted, nil)
+			daily = collect.ColClaimDailyUsage(net)
+			calls = collect.ColDailyCalls(parsed, net)
 		} else {
-			daily = colSessionDailyUsage(&e, path, original, subs, true, nil, nil)
-			calls = colDailyCalls(original, nil)
+			daily = collect.ColSessionDailyUsage(&e, path, original, subs, true, nil, nil)
+			calls = collect.ColDailyCalls(original, nil)
 		}
-		metrics := colSessionDailyMetrics(&e, parsed, subs)
-		parentDaily := colGet(parsed, "daily_usage")
-		bounds := colActivityBounds(daily, parentDaily, metrics)
+		metrics := collect.ColSessionDailyMetrics(&e, parsed, subs)
+		parentDaily := collect.ColGet(parsed, "daily_usage")
+		bounds := collect.ColActivityBounds(daily, parentDaily, metrics)
 		var date, first, last any = "", nil, nil
 		if len(bounds) > 0 {
 			date, first, last = bounds[len(bounds)-1], bounds[0], bounds[len(bounds)-1]
 		}
-		score, grade := colScoreSessionQuality(&e, parsed)
+		score, grade := collect.ColScoreSessionQuality(&e, parsed)
 		sidechain := int64(0)
-		if store.ColTruthy(colGet(parsed, "is_sidechain")) {
+		if store.ColTruthy(collect.ColGet(parsed, "is_sidechain")) {
 			sidechain = 1
 		}
 		values := []pyx.JsonKV{
@@ -289,22 +291,22 @@ func dbTrendsFromJSONL(c *dbcore.DbCtx, days int) pyx.JsonObj {
 			{K: "first_activity_day", V: first},
 			{K: "last_activity_day", V: last},
 			{K: "project", V: b.f.Project},
-			{K: "duration_minutes", V: colGet(parsed, "duration_minutes")}, {K: "input_tokens", V: colGet(parsed, "total_input_tokens")},
-			{K: "output_tokens", V: colGet(parsed, "total_output_tokens")}, {K: "message_count", V: colGet(parsed, "message_count")},
-			{K: "api_calls", V: colGet(parsed, "api_calls")}, {K: "cache_hit_rate", V: colGet(parsed, "cache_hit_rate")},
-			{K: "cache_create_1h_tokens", V: colGetDef(parsed, "total_cache_create_1h", int64(0))},
-			{K: "cache_create_5m_tokens", V: colGetDef(parsed, "total_cache_create_5m", int64(0))},
-			{K: "avg_call_gap_seconds", V: colGet(parsed, "avg_call_gap_seconds")},
-			{K: "max_call_gap_seconds", V: colGet(parsed, "max_call_gap_seconds")},
-			{K: "p95_call_gap_seconds", V: colGet(parsed, "p95_call_gap_seconds")},
-			{K: "model_usage_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "model_usage"), pyx.JsonObj{}))},
-			{K: "model_usage_breakdown_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "model_usage_breakdown"), pyx.JsonObj{}))},
+			{K: "duration_minutes", V: collect.ColGet(parsed, "duration_minutes")}, {K: "input_tokens", V: collect.ColGet(parsed, "total_input_tokens")},
+			{K: "output_tokens", V: collect.ColGet(parsed, "total_output_tokens")}, {K: "message_count", V: collect.ColGet(parsed, "message_count")},
+			{K: "api_calls", V: collect.ColGet(parsed, "api_calls")}, {K: "cache_hit_rate", V: collect.ColGet(parsed, "cache_hit_rate")},
+			{K: "cache_create_1h_tokens", V: collect.ColGetDef(parsed, "total_cache_create_1h", int64(0))},
+			{K: "cache_create_5m_tokens", V: collect.ColGetDef(parsed, "total_cache_create_5m", int64(0))},
+			{K: "avg_call_gap_seconds", V: collect.ColGet(parsed, "avg_call_gap_seconds")},
+			{K: "max_call_gap_seconds", V: collect.ColGet(parsed, "max_call_gap_seconds")},
+			{K: "p95_call_gap_seconds", V: collect.ColGet(parsed, "p95_call_gap_seconds")},
+			{K: "model_usage_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(collect.ColGet(parsed, "model_usage"), pyx.JsonObj{}))},
+			{K: "model_usage_breakdown_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(collect.ColGet(parsed, "model_usage_breakdown"), pyx.JsonObj{}))},
 			{K: "daily_usage_json", V: ledgerpkg.ColDumps(daily)}, {K: "parent_daily_usage_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(parentDaily, pyx.JsonObj{}))},
 			{K: "daily_calls_json", V: ledgerpkg.ColDumps(calls)}, {K: "daily_metrics_json", V: ledgerpkg.ColDumps(metrics)},
-			{K: "skills_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "skills_used"), pyx.JsonObj{}))},
-			{K: "subagents_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "subagents_used"), pyx.JsonObj{}))},
-			{K: "tool_calls_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(colGet(parsed, "tool_calls"), pyx.JsonObj{}))},
-			{K: "slug", V: colGet(parsed, "slug")}, {K: "topic", V: colGet(parsed, "topic")},
+			{K: "skills_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(collect.ColGet(parsed, "skills_used"), pyx.JsonObj{}))},
+			{K: "subagents_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(collect.ColGet(parsed, "subagents_used"), pyx.JsonObj{}))},
+			{K: "tool_calls_json", V: ledgerpkg.ColDumps(ledgerpkg.ColOr(collect.ColGet(parsed, "tool_calls"), pyx.JsonObj{}))},
+			{K: "slug", V: collect.ColGet(parsed, "slug")}, {K: "topic", V: collect.ColGet(parsed, "topic")},
 			{K: "quality_score", V: score},
 			{K: "quality_grade", V: grade},
 			{K: "is_sidechain", V: sidechain}, {K: "transcript_mtime", V: b.f.Mtime},
@@ -315,11 +317,11 @@ func dbTrendsFromJSONL(c *dbcore.DbCtx, days int) pyx.JsonObj {
 			cols[i], args[i] = kv.K, kv.V
 		}
 		if _, err := db.Exec("INSERT INTO session_log ("+strings.Join(cols, ",")+") VALUES ("+
-			strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",")+")", colBindAll(args)...); err != nil {
+			strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",")+")", collect.ColBindAll(args)...); err != nil {
 			store.ColDBFail(err)
 		}
 	}
-	colRebuildAggregateTables(db)
+	collect.ColRebuildAggregateTables(db)
 	return dbTrendsQuery(c, db, days)
 }
 
@@ -328,7 +330,7 @@ func dbTrendsFromJSONL(c *dbcore.DbCtx, days int) pyx.JsonObj {
 // dbTrendsGitCommits is _collect_git_commits(days): {date: [{"repo", "commits"}]} from the git
 // repos behind the project directories and the skill folders.
 func dbTrendsGitCommits(c *dbcore.DbCtx, days int) pyx.JsonObj {
-	cutoff := dbSmallNaive(c).AddDate(0, 0, -days).Format("2006-01-02")
+	cutoff := DbSmallNaive(c).AddDate(0, 0, -days).Format("2006-01-02")
 	type repo struct{ path, name string }
 	var repos []repo
 	add := func(path, name string) {
@@ -352,7 +354,7 @@ func dbTrendsGitCommits(c *dbcore.DbCtx, days int) pyx.JsonObj {
 			}
 			rp := dbTrendsPathStr("/" + strings.ReplaceAll(strings.TrimLeft(name, "-"), "-", "/"))
 			if settings.SsStructIsDir(rp) && settings.SsStructExists(filepath.Join(rp, ".git")) {
-				add(rp, colCleanProjectName(name))
+				add(rp, collect.ColCleanProjectName(name))
 			}
 		}
 	}
@@ -516,8 +518,8 @@ func dbTrendsRaw(v any) any {
 	return v
 }
 
-// dbTrendsOr0 is `v or 0` for a column value.
-func dbTrendsOr0(v any) any {
+// DbTrendsOr0 is `v or 0` for a column value.
+func DbTrendsOr0(v any) any {
 	switch x := dbTrendsRaw(v).(type) {
 	case nil:
 		return int64(0)
@@ -537,8 +539,8 @@ func dbTrendsOr0(v any) any {
 	return v
 }
 
-// dbTrendsN is a column value Python does arithmetic on (text would raise or repeat: handed off).
-func dbTrendsN(v any) pyx.Num {
+// DbTrendsN is a column value Python does arithmetic on (text would raise or repeat: handed off).
+func DbTrendsN(v any) pyx.Num {
 	switch x := v.(type) {
 	case int64:
 		return pyx.I(x)

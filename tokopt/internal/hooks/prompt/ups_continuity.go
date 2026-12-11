@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_continuity.go: `prompt-continuity --quiet` of the UserPromptSubmit
 // runner (continuity.py _continuity_prompt_hint): the topic-matched hint
@@ -23,6 +23,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 
@@ -113,7 +116,7 @@ type upsCand struct {
 // hand-off panic).
 func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	var prompt, sid, cwd string
-	switch v := upsPyOr(in["prompt"], in["current_prompt"], in["user_prompt"]).(type) {
+	switch v := analytics.UpsPyOr(in["prompt"], in["current_prompt"], in["user_prompt"]).(type) {
 	case string:
 		prompt = v
 	default:
@@ -139,7 +142,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	}
 	if cwd == "" {
 		if tp, isStr := in["transcript_path"].(string); isStr && tp != "" {
-			if !isAbsClean(tp) {
+			if !posttool.IsAbsClean(tp) {
 				pyx.PtQFail("transcript_path whose parent pathlib may spell differently")
 			}
 			cwd = filepath.Dir(tp)

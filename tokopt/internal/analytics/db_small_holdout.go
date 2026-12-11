@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_small_holdout.go: the holdout card. Mirrors
 // skills/token-optimizer/scripts/_measure/holdout_report.py (collect with its

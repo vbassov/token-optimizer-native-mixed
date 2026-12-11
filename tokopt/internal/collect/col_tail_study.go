@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_tail_study.go: output_reread.refresh_study(conn, deadline) on inline /
 // full drains (sessions.py:2674-2680; output_reread.py:532-571). A fresh
@@ -25,7 +25,7 @@ func init() {
 
 const (
 	colTailStudyMaxAgeUS = 20 * 3600 * 1_000_000 // STUDY_MAX_AGE_HOURS
-	colTailStudyStaleUS  = 7 * 86400 * 1_000_000 // STUDY_STALE_DAYS
+	ColTailStudyStaleUS  = 7 * 86400 * 1_000_000 // STUDY_STALE_DAYS
 )
 
 func colTailStudy(e *store.ColEnv) {
@@ -49,12 +49,12 @@ func colTailStudy(e *store.ColEnv) {
 
 // colTailLoadStudy is load_study(): the computed_at_utc of a usable study.
 func colTailLoadStudy(e *store.ColEnv, now int64) (int64, bool) {
-	v, ok := colTailReadJSON(filepath.Join(e.SnapDir, "verbosity-study.json"), "output_reread_study_json")
+	v, ok := ColTailReadJSON(filepath.Join(e.SnapDir, "verbosity-study.json"), "output_reread_study_json")
 	if !ok {
 		return 0, false
 	}
 	data, isDict := v.(pyx.JsonObj)
-	if !isDict || !ledger.ColCtdJSONEqInt(colGet(data, "version"), 1) {
+	if !isDict || !ledger.ColCtdJSONEqInt(ColGet(data, "version"), 1) {
 		return 0, false
 	}
 	cv, has := pyx.JsonObjGet(data, "computed_at_utc")
@@ -69,7 +69,7 @@ func colTailLoadStudy(e *store.ColEnv, now int64) (int64, bool) {
 	if !ok || d.Aware {
 		return 0, false // ValueError, or naive minus aware TypeError
 	}
-	if now-d.WallUS > colTailStudyStaleUS {
+	if now-d.WallUS > ColTailStudyStaleUS {
 		return 0, false
 	}
 	return d.WallUS, true

@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_tail_verbosity.go: output_reread.verbosity_study and the helpers it
 // calls (output_reread.py:39-504: _dt, _is_user_prompt, walk_requests,
@@ -84,17 +84,17 @@ type colVSWalk struct {
 // ---- walk_requests -----------------------------------------------------------------
 
 // colVSDT is output_reread._dt(raw): ok=false is None.
-func colVSDT(raw any) (int64, bool) { return colFVStrptime(raw) }
+func colVSDT(raw any) (int64, bool) { return ColFVStrptime(raw) }
 
 // colVSIsUserPrompt is _is_user_prompt(entry).
 func colVSIsUserPrompt(entry pyx.JsonObj) bool {
-	if store.ColTruthy(colGet(entry, "isSidechain")) || store.ColTruthy(colGet(entry, "isMeta")) {
+	if store.ColTruthy(ColGet(entry, "isSidechain")) || store.ColTruthy(ColGet(entry, "isMeta")) {
 		return false
 	}
-	msg, _ := colGet(entry, "message").(pyx.JsonObj)
+	msg, _ := ColGet(entry, "message").(pyx.JsonObj)
 	var content any
 	if msg != nil {
-		content = colGet(msg, "content")
+		content = ColGet(msg, "content")
 	}
 	switch c := content.(type) {
 	case string:
@@ -107,7 +107,7 @@ func colVSIsUserPrompt(entry pyx.JsonObj) bool {
 			if !ok {
 				continue
 			}
-			switch t := colGet(bo, "type").(type) {
+			switch t := ColGet(bo, "type").(type) {
 			case pyx.JsonObj, []any:
 				colVSAbort() // an unhashable "type": TypeError
 			case string:
@@ -122,10 +122,10 @@ func colVSIsUserPrompt(entry pyx.JsonObj) bool {
 
 // colVSRequestKey is sessions._usage_request_key(record, msg) for a dict msg.
 func colVSRequestKey(rec, msg pyx.JsonObj) (string, bool) {
-	if v := colGet(rec, "requestId"); store.ColTruthy(v) {
+	if v := ColGet(rec, "requestId"); store.ColTruthy(v) {
 		return pyx.PtQStr(v), true
 	}
-	if v := colGet(msg, "id"); store.ColTruthy(v) {
+	if v := ColGet(msg, "id"); store.ColTruthy(v) {
 		return pyx.PtQStr(v), true
 	}
 	return "", false
@@ -191,9 +191,9 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 	if !ok {
 		return
 	}
-	kind := colGet(entry, "type")
-	if ledger.ColCtdJSONEqStr(kind, "system") && ledger.ColCtdJSONEqStr(colGet(entry, "subtype"), "compact_boundary") {
-		if when, ok := colVSDT(colGet(entry, "timestamp")); ok {
+	kind := ColGet(entry, "type")
+	if ledger.ColCtdJSONEqStr(kind, "system") && ledger.ColCtdJSONEqStr(ColGet(entry, "subtype"), "compact_boundary") {
+		if when, ok := colVSDT(ColGet(entry, "timestamp")); ok {
 			w.compacts = append(w.compacts, when)
 		}
 		return
@@ -207,16 +207,16 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 	if !ledger.ColCtdJSONEqStr(kind, "assistant") {
 		return
 	}
-	msg, ok := colGet(entry, "message").(pyx.JsonObj)
+	msg, ok := ColGet(entry, "message").(pyx.JsonObj)
 	if !ok {
 		return
 	}
-	usage, ok := colGet(msg, "usage").(pyx.JsonObj)
+	usage, ok := ColGet(msg, "usage").(pyx.JsonObj)
 	if !ok {
 		return
 	}
 	key, hasKey := colVSRequestKey(entry, msg)
-	if sm.Leaked(key) || sm.LeakedValue(colGet(msg, "model")) {
+	if sm.Leaked(key) || sm.LeakedValue(ColGet(msg, "model")) {
 		store.ColFail("verbosity_walk_lone_surrogate")
 	}
 	produced := pyx.PtQSafeInt(pyx.PtQGet(usage, "output_tokens", int64(0)))
@@ -227,7 +227,7 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 		}
 		if slot, seen := byKey[okey]; !seen {
 			byKey[okey] = len(w.outputs)
-			dt, has := colVSDT(colGet(entry, "timestamp"))
+			dt, has := colVSDT(ColGet(entry, "timestamp"))
 			w.outputs = append(w.outputs, colVSOut{okey, *seenLines, produced, dt, has})
 		} else if produced > w.outputs[slot].produced {
 			w.outputs[slot].produced = produced
@@ -235,12 +235,12 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 		w.lines = append(w.lines, colVSLine{okey, produced})
 		*seenLines++
 	}
-	when, ok := colVSDT(colGet(entry, "timestamp"))
-	if store.ColTruthy(colGet(entry, "isSidechain")) || !ok {
+	when, ok := colVSDT(ColGet(entry, "timestamp"))
+	if store.ColTruthy(ColGet(entry, "isSidechain")) || !ok {
 		return
 	}
 	prompt := quality.PtQContextTokenCount(usage)
-	model, hasModel := colGet(msg, "model").(string)
+	model, hasModel := ColGet(msg, "model").(string)
 	if idx, seen := turnAt[key]; hasKey && seen {
 		old := w.turns[idx]
 		if !old.hasModel || old.model == "" {
@@ -361,10 +361,10 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 	}
 	v, err := pyx.JsonLoads(string(raw))
 	saved, ok := v.(pyx.JsonObj)
-	if err != nil || !ok || !ledger.ColCtdJSONEqInt(colGet(saved, "version"), 1) {
+	if err != nil || !ok || !ledger.ColCtdJSONEqInt(ColGet(saved, "version"), 1) {
 		return nil, false
 	}
-	ident, ok := colGet(saved, "identity").([]any)
+	ident, ok := ColGet(saved, "identity").([]any)
 	if !ok || len(ident) != len(identity) {
 		return nil, false
 	}
@@ -374,11 +374,11 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 			return nil, false
 		}
 	}
-	wo, ok := colGet(saved, "walk").(pyx.JsonObj)
+	wo, ok := ColGet(saved, "walk").(pyx.JsonObj)
 	if !ok {
 		return nil, false
 	}
-	list := func(k string) ([]any, bool) { l, ok := colGet(wo, k).([]any); return l, ok }
+	list := func(k string) ([]any, bool) { l, ok := ColGet(wo, k).([]any); return l, ok }
 	intOf := func(x any) (int64, bool) {
 		n, ok := x.(json.Number)
 		if !ok || !pyx.NumberIsInt(n) {

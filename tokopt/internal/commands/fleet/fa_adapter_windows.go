@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package fleet
 
 // fa_adapter_windows.go: the Claude Code adapter of the fleet auditor
 // (fleet.py ClaudeCodeAdapter: detect, scan, _parse_session, parse_config,
@@ -30,6 +30,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -108,7 +110,7 @@ func faGlobSuffix(dir, suffix string) []string {
 }
 
 // faStemOf is Path(p).stem.
-func faStemOf(p string) string { return mtStem(filepath.Base(p)) }
+func faStemOf(p string) string { return maint.MtStem(filepath.Base(p)) }
 
 // faMtime is os.stat(p).st_mtime.
 func faMtime(st os.FileInfo) float64 {
@@ -329,19 +331,19 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 	// other exception ends the scan (exit 1).
 	sm := &pyx.SurMasker{}
 	toolKinds := map[string]bool{} // sorted(tools_used_set) compares str, numbers and None
-	_ = mtEachLine(path, func(_ int, text string, _ bool) {
-		v, ok := mtLoads(sm, text)
+	_ = maint.MtEachLine(path, func(_ int, text string, _ bool) {
+		v, ok := maint.MtLoads(sm, text)
 		if !ok {
 			return
 		}
 		rec, ok := v.(pyx.JsonObj)
 		if !ok {
-			ledger.McFail(mtNoGet(v) + " (session-log line in _parse_session)")
+			ledger.McFail(maint.MtNoGet(v) + " (session-log line in _parse_session)")
 		}
 		if tv := pyx.PtQGet(rec, "timestamp", nil); pyx.PtQTruthy(tv) {
 			s, isStr := tv.(string)
 			if !isStr {
-				ledger.McFail("'" + mtTypeName(tv) + "' object has no attribute 'replace' (parse_timestamp)")
+				ledger.McFail("'" + maint.MtTypeName(tv) + "' object has no attribute 'replace' (parse_timestamp)")
 			}
 			// A lone surrogate makes fromisoformat raise ValueError: None.
 			if !sm.Leaked(s) {
@@ -364,7 +366,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		if mv, present := pyx.JsonObjGet(rec, "message"); present {
 			m, ok := mv.(pyx.JsonObj)
 			if !ok {
-				ledger.McFail(mtNoGet(mv) + " (assistant message in _parse_session)")
+				ledger.McFail(maint.MtNoGet(mv) + " (assistant message in _parse_session)")
 			}
 			msg = m
 		}
@@ -386,7 +388,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 				case bool, json.Number, float64:
 					toolKinds["number"] = true
 				default:
-					ledger.McFail("unhashable type: '" + mtTypeName(name) + "' (tools_used_set.add)")
+					ledger.McFail("unhashable type: '" + maint.MtTypeName(name) + "' (tools_used_set.add)")
 				}
 			}
 		}
@@ -396,7 +398,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		}
 		u, ok := uv.(pyx.JsonObj)
 		if !ok {
-			ledger.McFail(mtNoGet(uv) + " (message usage in _parse_session)")
+			ledger.McFail(maint.MtNoGet(uv) + " (message usage in _parse_session)")
 		}
 		cc, ok := pyx.PtQGet(u, "cache_creation", nil).(pyx.JsonObj)
 		if !ok {
@@ -428,7 +430,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 				if sm.LeakedValue(mv) {
 					pyx.PtQFail("model with a lone surrogate (sqlite3 cannot encode it)")
 				}
-				c.model = mtPyStr(mv, sm)
+				c.model = maint.MtPyStr(mv, sm)
 			}
 		}
 		req := pyx.PtQGet(rec, "requestId", nil)
@@ -438,7 +440,7 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 		// str(req_id) is only compared, so a stand-in is harmless there.
 		key := ""
 		if pyx.PtQTruthy(req) {
-			key = mtPyStr(req, sm)
+			key = maint.MtPyStr(req, sm)
 		}
 		if key == "" {
 			flush()
@@ -659,12 +661,12 @@ func (e *faEnv) parseConfig() *faConfig {
 		case platform.JsonFileOK:
 			s, ok := f.V.(pyx.JsonObj)
 			if !ok {
-				ledger.McFail(mtNoGet(f.V) + " (settings.json in parse_config)")
+				ledger.McFail(maint.MtNoGet(f.V) + " (settings.json in parse_config)")
 			}
 			if mv, present := pyx.JsonObjGet(s, "mcpServers"); present {
 				m, ok := mv.(pyx.JsonObj)
 				if !ok {
-					ledger.McFail("'" + mtTypeName(mv) + "' object has no attribute 'keys' (mcpServers in parse_config)")
+					ledger.McFail("'" + maint.MtTypeName(mv) + "' object has no attribute 'keys' (mcpServers in parse_config)")
 				}
 				for _, kv := range m {
 					c.mcp = append(c.mcp, kv.K)

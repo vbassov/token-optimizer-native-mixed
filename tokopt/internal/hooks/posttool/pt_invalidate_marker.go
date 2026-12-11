@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_invalidate_marker.go: read_cache._resolve_first_read_shadow_on_edit and
 // _resolve_first_read_marker, the first-read ledger markers an edit resolves.
@@ -141,7 +141,7 @@ func (j *ptInvalidateJob) resolveMarkers(r *quality.PtRun, s *store.PtStore, db 
 		if err != nil {
 			continue // the whole resolve is inside try/except
 		}
-		out, ok := ptPlanMarker(v, func() (string, bool) { return ptStructureLanguage(j.filePath) })
+		out, ok := ptPlanMarker(v, func() (string, bool) { return PtStructureLanguage(j.filePath) })
 		if !ok {
 			continue // changed since the plan; nothing is written
 		}
@@ -149,7 +149,7 @@ func (j *ptInvalidateJob) resolveMarkers(r *quality.PtRun, s *store.PtStore, db 
 		case ptMarkerClear:
 			ptSetMeta(db, m.key, "")
 		case ptMarkerResolve:
-			ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{
+			PtLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{
 				Feature: ptFirstReadEditFollowup, SessionID: j.sid, CommandPattern: out.pattern,
 				Tier: m.tier, Verified: m.tier == "measured", QualityPreserved: false, Detail: m.detail,
 			})

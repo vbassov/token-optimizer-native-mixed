@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // uc_route_windows.go: `tokopt route --task "..." [--json]`, pricing._cmd_route
 // over routing_advisor.recommend with the "claude" platform row (the only host
@@ -143,7 +143,7 @@ func ucRouteTask(args []string) string {
 	return strings.Join(words, " ")
 }
 
-func runRoute(args []string) int {
+func RunRoute(args []string) int {
 	rec := ucRoute(ucRouteTask(args))
 	out := checkpoint.PtTextStdout(os.Stdout)
 	if settings.ContainsStr(args, "--json") {

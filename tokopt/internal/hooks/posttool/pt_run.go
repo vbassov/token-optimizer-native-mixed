@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_run.go: posttooluse_runner.main in Go.
 //
@@ -35,7 +35,7 @@ const (
 	ptQualityBudget = 2.0
 )
 
-func isAbsClean(p string) bool {
+func IsAbsClean(p string) bool {
 	return len(p) > 0 && p == filepath.Clean(p) && filepath.IsAbs(p)
 }
 
@@ -111,7 +111,7 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	var intel *ptIntelJob
 	var inval *ptInvalidateJob
 	var bash *ptBashJob
-	var archive *ptArchiveJob
+	var archive *PtArchiveJob
 
 	if has("Bash") {
 		job, ok := ptBashPlan(in)
@@ -211,21 +211,21 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 // "bash-npx-jest": context_intel skipped, so no spool, no spool_receipts).
 var ptRunnerTotal = ptRunnerBudget
 
-// hookStartedAt is when this `tokopt hook` process started dispatching (zero
+// HookStartedAt is when this `tokopt hook` process started dispatching (zero
 // outside a hook run): run.py's _STARTED_WALL, which it hands to the runner as
 // TOKEN_OPTIMIZER_HOOK_STARTED_WALL.
-var hookStartedAt time.Time
+var HookStartedAt time.Time
 
-// hookBudgetAfterStart is hook_runtime.budget_after_start(total): what is left
+// HookBudgetAfterStart is hook_runtime.budget_after_start(total): what is left
 // of total after the time since the hook started. The host counts its timeout
 // from the start, so the stdin read and the plan come out of the runner's
 // budget (#377). No stamp, or one in the future or over 120 s old: the full
 // budget.
-func hookBudgetAfterStart(total float64) float64 {
-	if hookStartedAt.IsZero() {
+func HookBudgetAfterStart(total float64) float64 {
+	if HookStartedAt.IsZero() {
 		return total
 	}
-	spent := time.Since(hookStartedAt).Seconds()
+	spent := time.Since(HookStartedAt).Seconds()
 	if spent < 0 || spent > 120 {
 		return total
 	}
@@ -250,9 +250,9 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 	r := &quality.PtRun{Snap: p.snap, Stdout: stdout, Stderr: stderr}
 	var answer *settings.PtAnswer
 	if p.failure {
-		answer = newPtAnswer(func(parts []string) string { return strings.Join(parts, "") })
+		answer = NewPtAnswer(func(parts []string) string { return strings.Join(parts, "") })
 	} else {
-		answer = newPtAnswer(func(parts []string) string {
+		answer = NewPtAnswer(func(parts []string) string {
 			var b strings.Builder
 			ptEmit(&b, stderr, parts)
 			return b.String()
@@ -269,9 +269,9 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 		}
 		if budget > 0 {
 			t0 := time.Now()
-			start(answer)
-			ptAnswerFinish(answer, p.handlers[0].run(r))
-			deliver(answer, stdout)
+			Start(answer)
+			PtAnswerFinish(answer, p.handlers[0].run(r))
+			Deliver(answer, stdout)
 			if time.Since(t0).Seconds() >= budget {
 				ptReportBudget(stderr, "post-tool-use-failure", budget, false)
 			}
@@ -295,14 +295,14 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 			continue
 		}
 		t0 := time.Now()
-		start(answer)
+		Start(answer)
 		out := h.run(r)
-		ptAnswerFinish(answer, out)
+		PtAnswerFinish(answer, out)
 		if time.Since(t0).Seconds() >= budget {
 			ptReportBudget(stderr, h.name, budget, false)
 		}
 	}
-	deliver(answer, stdout)
+	Deliver(answer, stdout)
 }
 
 // ptEmit is _emit_post_tool_use_stdout: every handler's stdout as at most one

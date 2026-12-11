@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_detect_run.go: the waste detectors the dashboard's coach runs (dashboard-contract.md,
 // unit "coach-detectors"). It delivers no model key and registers no unit: coach-core calls the
@@ -247,7 +247,7 @@ func dbDetectWebsearchRouting(trends any) []pyx.JsonObj {
 		{K: "evidence", V: strconv.FormatInt(web, 10) + " web search/fetch calls across " + pyx.PtQStr(sessions) +
 			" sessions (" + pyx.PtQStr(days) + "d), ~" + ledger.DbDetectComma(est) + " tokens of web content"},
 		{K: "savings_tokens", V: est},
-		{K: "suggestion", V: "Web results consumed ~" + ledger.DbDetectComma(est) + " tokens (" + dbDetectFixed(avg, 1) +
+		{K: "suggestion", V: "Web results consumed ~" + ledger.DbDetectComma(est) + " tokens (" + DbDetectFixed(avg, 1) +
 			" calls/session avg). Run research in subagents so web content stays in their context (not yours). " +
 			"Use search APIs (Exa, Perplexity) for focused snippets instead of full page dumps."},
 		{K: "occurrence_count", V: web},
@@ -288,16 +288,16 @@ func dbDetectIsZero(v any) bool {
 	return n.I == 0
 }
 
-// dbDetectCommaN is format(n, ",") for a Python number (an int; a float hands off).
-func dbDetectCommaN(n pyx.Num) string {
+// DbDetectCommaN is format(n, ",") for a Python number (an int; a float hands off).
+func DbDetectCommaN(n pyx.Num) string {
 	if n.IsF {
 		pyx.PtQFail("db_detect_comma_format_of_float")
 	}
 	return ledger.DbDetectComma(n.I)
 }
 
-// dbDetectFixed is format(f, ".Nf") (correctly rounded, like CPython's dtoa).
-func dbDetectFixed(f float64, prec int) string {
+// DbDetectFixed is format(f, ".Nf") (correctly rounded, like CPython's dtoa).
+func DbDetectFixed(f float64, prec int) string {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
 		pyx.PtQFail("db_detect_format_non_finite")
 	}
@@ -305,7 +305,7 @@ func dbDetectFixed(f float64, prec int) string {
 }
 
 // dbDetectPct0 is format(f, ".0%"): f * 100 (one float multiply), ".0f", then "%".
-func dbDetectPct0(f float64) string { return dbDetectFixed(float64(f*100), 0) + "%" }
+func dbDetectPct0(f float64) string { return DbDetectFixed(float64(f*100), 0) + "%" }
 
 // dbDetectFoldContains is `word in text.lower()` for an ASCII word. Only A-Z, U+212A (KELVIN
 // SIGN -> "k") and U+0130 (-> "i" + U+0307) lowercase to ASCII; every other non-ASCII character
@@ -374,24 +374,24 @@ func dbDetectStr(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return dbDetectRepr(v)
+	return DbDetectRepr(v)
 }
 
-// dbDetectRepr is repr(v) for a decoded JSON value, any text (checkpoint.UpsRepr's isprintable rules).
-func dbDetectRepr(v any) string {
+// DbDetectRepr is repr(v) for a decoded JSON value, any text (checkpoint.UpsRepr's isprintable rules).
+func DbDetectRepr(v any) string {
 	switch x := v.(type) {
 	case string:
 		return checkpoint.UpsRepr(x)
 	case []any:
 		parts := make([]string, len(x))
 		for i, e := range x {
-			parts[i] = dbDetectRepr(e)
+			parts[i] = DbDetectRepr(e)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
 	case pyx.JsonObj:
 		parts := make([]string, len(x))
 		for i, kv := range x {
-			parts[i] = checkpoint.UpsRepr(kv.K) + ": " + dbDetectRepr(kv.V)
+			parts[i] = checkpoint.UpsRepr(kv.K) + ": " + DbDetectRepr(kv.V)
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}

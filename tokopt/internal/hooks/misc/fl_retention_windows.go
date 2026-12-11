@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 // fl_retention_windows.go: the two opt-in retention steps of a flush,
 // plugin_env.reclaim_orphaned_plugin_data_dirs() and
@@ -29,13 +29,13 @@ import (
 func (c *flCtx) orphans() {
 	switch strings.ToLower(pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_RECLAIM_ORPHANED_DATA"))) {
 	case "1", "true", "yes", "on":
-		flSwallow(flReclaimOrphans)
+		flSwallow(FlReclaimOrphans)
 	}
 }
 
-// flReclaimOrphans removes plugin-data identities that are neither active nor
+// FlReclaimOrphans removes plugin-data identities that are neither active nor
 // registered and that nothing touched for the retention window (7 days least).
-func flReclaimOrphans() {
+func FlReclaimOrphans() {
 	days := int64(30)
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_ORPHAN_RETENTION_DAYS"); set {
 		n, valid, sure := pyx.IntStr(pyx.StripSpace(v))

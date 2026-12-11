@@ -1,4 +1,4 @@
-package main
+package dashboard
 
 // dm_regen.go: the regeneration plumbing of the generated dashboard-server.py:
 // daemon-regen.log, the per-path reject trace, the throttled background

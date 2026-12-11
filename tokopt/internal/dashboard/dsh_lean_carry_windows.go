@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 // dsh_lean_carry_windows.go: the resume_lean rows of lean_resume_carry.summary(days=30):
 // _score_event with lean_resume_threshold.threshold (_scan_file, no memo: summary's
@@ -13,6 +13,9 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -37,7 +40,7 @@ type dshLeanItem struct {
 
 // dshLeanCarryEvents finishes summary(): rows are _events(days=30); out is `empty`.
 func dshLeanCarryEvents(c *dbcore.DbCtx, out pyx.JsonObj, rows [][]any) pyx.JsonObj {
-	g := dbGapLeanState(c)
+	g := analytics.DbGapLeanState(c)
 	tier := dbcore.DbPricingTierData(c, "")
 	var observed, fallback, carryTokens, priced, withTranscript, missing, noTurns int64
 	carryCost := 0.0
@@ -88,17 +91,17 @@ func dshLeanCarryEvents(c *dbcore.DbCtx, out pyx.JsonObj, rows [][]any) pyx.Json
 }
 
 // carryScore is _score_event(row, m, tier_data); ok=false is an exception it lets escape.
-func carryScore(g *dbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
-	if _, raised := platform.CatchAs[dbGapLeanRaise](func() { item, it, ok = carryScoreRaw(g, r, tier) }); raised {
+func carryScore(g *analytics.DbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
+	if _, raised := platform.CatchAs[analytics.DbGapLeanRaise](func() { item, it, ok = carryScoreRaw(g, r, tier) }); raised {
 		return nil, dshLeanItem{}, false
 	}
 	return item, it, ok
 }
 
-func carryScoreRaw(g *dbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
-	row := dbGapLeanRow{id: r[0], ts: r[1], tokens: r[2], sessionID: r[4], sessionUUID: r[5], model: r[6], detail: r[7]}
-	sid := g.sidFor(row)
-	avoided := dbGapLeanInt(row.tokens)
+func carryScoreRaw(g *analytics.DbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
+	row := analytics.DbGapLeanRow{Id: r[0], Ts: r[1], Tokens: r[2], SessionID: r[4], SessionUUID: r[5], Model: r[6], Detail: r[7]}
+	sid := g.SidFor(row)
+	avoided := analytics.DbGapLeanInt(row.Tokens)
 	it.stopped = "no_transcript"
 	build := func() (pyx.JsonObj, dshLeanItem, bool) {
 		var session, source any
@@ -117,11 +120,11 @@ func carryScoreRaw(g *dbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonOb
 		it.stopped = "no_avoided_context"
 		return build()
 	}
-	path := g.transcriptFor(sid)
+	path := g.TranscriptFor(sid)
 	if path == "" {
 		return build()
 	}
-	ev, evOK := g.eventDT(row.ts)
+	ev, evOK := g.EventDT(row.Ts)
 	if !evOK {
 		it.stopped = "bad_timestamp"
 		return build()
@@ -133,7 +136,7 @@ func carryScoreRaw(g *dbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonOb
 		return build()
 	}
 	it.source = source
-	turns, stopped, walked := g.walk(path, floor, avoided, threshold, false)
+	turns, stopped, walked := g.Walk(path, floor, avoided, threshold, false)
 	if !walked {
 		it.stopped = "unreadable"
 		return build()
@@ -141,7 +144,7 @@ func carryScoreRaw(g *dbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonOb
 	it.stopped = stopped
 	cost := 0.0
 	for _, t := range turns {
-		rate := dshLeanCacheRead(g.c, tier, t.model, t.ctx, row.model)
+		rate := dshLeanCacheRead(g.C, tier, t.Model, t.Ctx, row.Model)
 		cost = float64(cost + float64(float64(avoided)*rate)/1e6)
 	}
 	n := int64(len(turns))
@@ -157,7 +160,7 @@ func carryScoreRaw(g *dbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonOb
 // carryThreshold is lean_resume_threshold.threshold(path, prompt_tokens, _resolver(m)) as an
 // integer bound for `ctx + avoided >= threshold` (a float preTokens rounds up); ok=false is
 // (None, None).
-func carryThreshold(g *dbGapLean, path string) (int64, string, bool) {
+func carryThreshold(g *analytics.DbGapLean, path string) (int64, string, bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return 0, "", false
@@ -180,37 +183,37 @@ func carryThreshold(g *dbGapLean, path string) (int64, string, bool) {
 			continue
 		}
 		rec, isDict := v.(pyx.JsonObj)
-		if !isDict || store.ColTruthy(colGet(rec, "isSidechain")) {
+		if !isDict || store.ColTruthy(collect.ColGet(rec, "isSidechain")) {
 			continue
 		}
-		meta, metaDict := colGet(rec, "compactMetadata").(pyx.JsonObj)
-		if ledger.ColCtdJSONEqStr(colGet(rec, "type"), "system") && ledger.ColCtdJSONEqStr(colGet(rec, "subtype"), "compact_boundary") &&
-			metaDict && ledger.ColCtdJSONEqStr(colGet(meta, "trigger"), "auto") {
-			if f, ok := dshLeanPreTokens(colGet(meta, "preTokens")); ok && (!seen || f < least) {
+		meta, metaDict := collect.ColGet(rec, "compactMetadata").(pyx.JsonObj)
+		if ledger.ColCtdJSONEqStr(collect.ColGet(rec, "type"), "system") && ledger.ColCtdJSONEqStr(collect.ColGet(rec, "subtype"), "compact_boundary") &&
+			metaDict && ledger.ColCtdJSONEqStr(collect.ColGet(meta, "trigger"), "auto") {
+			if f, ok := dshLeanPreTokens(collect.ColGet(meta, "preTokens")); ok && (!seen || f < least) {
 				least, seen = f, true
 			}
 			continue
 		}
-		if !ledger.ColCtdJSONEqStr(colGet(rec, "type"), "assistant") {
+		if !ledger.ColCtdJSONEqStr(collect.ColGet(rec, "type"), "assistant") {
 			continue
 		}
-		msg, isDict := colGet(rec, "message").(pyx.JsonObj)
+		msg, isDict := collect.ColGet(rec, "message").(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
-		usage, isDict := colGet(msg, "usage").(pyx.JsonObj)
+		usage, isDict := collect.ColGet(msg, "usage").(pyx.JsonObj)
 		if !isDict {
 			continue
 		}
-		largest = max(largest, dbGapLeanPrompt(usage))
-		if m := colGet(msg, "model"); store.ColTruthy(m) {
+		largest = max(largest, analytics.DbGapLeanPrompt(usage))
+		if m := collect.ColGet(msg, "model"); store.ColTruthy(m) {
 			model = m
 		}
 	}
 	if seen {
 		return int64(math.Ceil(least)), "observed_auto", true
 	}
-	return g.resolve(model, largest, "tokens"), "fallback", true
+	return g.Resolve(model, largest, "tokens"), "fallback", true
 }
 
 // dshLeanPreTokens is a preTokens value _scan_file keeps (an int or float above 0).

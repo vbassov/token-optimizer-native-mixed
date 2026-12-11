@@ -1,4 +1,4 @@
-package main
+package sessionstart
 
 // ss_budget.go: the "setup-budget observation" subcommand of the SessionStart
 // runner (hooks/sessionstart_runner.py _observe_setup_budget):

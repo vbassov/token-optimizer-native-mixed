@@ -1,10 +1,12 @@
-package main
+package preread
 
 import (
 	"bytes"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 
@@ -280,29 +282,29 @@ func TestCutTextSitesKeepCleanText(t *testing.T) {
 
 func TestCutIntelSummary(t *testing.T) {
 	rdIsolateHome(t)
-	re := ptIntelRegex()
+	re := posttool.PtIntelRegex()
 	if re == nil {
 		t.Fatal("intel regexes did not compile")
 	}
 	// The margin is not a guarantee: many hidden secrets shrink the kept text.
 	text := strings.Repeat(rcBig+" ", 2) + strings.Repeat("w", 56_000-2*len(rcBig)-22) + " /srv/" + rcToken + "/a.py"
-	rcAbsent(t, "summary margins", ptSummarize(re, "Bash", text), rcPart)
+	rcAbsent(t, "summary margins", posttool.PtSummarize(re, "Bash", text), rcPart)
 
 	filler := strings.Repeat("ok line about the build\n", 400)
 	for _, p := range ppPaths {
 		for _, line := range []string{"see %s\n", "TypeError: failed in %s\n", "WARN old file %s\n"} {
-			ppClean(t, "intel summary", ptSummarize(re, "Bash", strings.Replace(line, "%s", p, 1)+filler))
+			ppClean(t, "intel summary", posttool.PtSummarize(re, "Bash", strings.Replace(line, "%s", p, 1)+filler))
 		}
 	}
 	for _, pad := range []int{60, 90, 105, 115} {
-		out := ptSummarize(re, "Bash", "see /"+strings.Repeat("d", pad)+"/"+ppGH+"/x.py\n"+filler)
+		out := posttool.PtSummarize(re, "Bash", "see /"+strings.Repeat("d", pad)+"/"+ppGH+"/x.py\n"+filler)
 		if strings.Contains(out, "ghp_") {
 			t.Errorf("pad %d: a cut key was left as a prefix: %q", pad, out)
 		}
 	}
 	plain := "see " + ppNormal + "\nTypeError: failed in " + ppNormal + "\n" + filler
 	want := "Bash: 402 lines, " + pyx.Itoa(len(plain)) + " chars\nFiles: " + ppNormal + "\nERR: TypeError in " + ppNormal
-	if got := ptSummarize(re, "Bash", plain); got != want {
+	if got := posttool.PtSummarize(re, "Bash", plain); got != want {
 		t.Errorf("normal summary\n got %q\nwant %q", got, want)
 	}
 
@@ -310,7 +312,7 @@ func TestCutIntelSummary(t *testing.T) {
 	redact.RdWarnOut = &warn
 	t.Cleanup(func() { redact.RdWarnOut = os.Stderr })
 	t.Setenv(redact.RdCustomEnv, "relative-patterns.json")
-	out := ptSummarize(re, "Bash", plain)
+	out := posttool.PtSummarize(re, "Bash", plain)
 	if strings.Contains(out, ppNormal) || !strings.HasPrefix(out, "Bash: 402 lines") {
 		t.Errorf("no redactor: %q, want the counts only", out)
 	}

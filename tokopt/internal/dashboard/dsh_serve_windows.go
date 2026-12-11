@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 // dsh_serve_windows.go: `tokopt dashboard --serve [--host H] [--port P]`,
 // _measure/dashboard.py _serve_dashboard: one page over HTTP, served only at
@@ -46,6 +46,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -77,8 +80,8 @@ type dshServer struct {
 func dshServe(c *dbcore.DbCtx, file string, port int64, host string) int {
 	real := dmRealpath(file)
 	s := &dshServer{dir: filepath.Dir(real), name: filepath.Base(real),
-		tokenPath: filepath.Join(c.SnapshotDir, ssDmn2TokenName), claudeDir: c.ClaudeDir}
-	ssDmn2EnsureToken(&settings.SsCtx{Snap: c.SnapshotDir}) // _get_or_create_daemon_token()
+		tokenPath: filepath.Join(c.SnapshotDir, sessionstart.SsDmn2TokenName), claudeDir: c.ClaudeDir}
+	sessionstart.SsDmn2EnsureToken(&settings.SsCtx{Snap: c.SnapshotDir}) // _get_or_create_daemon_token()
 	var ln net.Listener
 	for p := port; p < port+20 && p <= 65535; p++ {
 		l, err := net.Listen("tcp4", net.JoinHostPort(host, strconv.FormatInt(p, 10)))
@@ -88,20 +91,20 @@ func dshServe(c *dbcore.DbCtx, file string, port int64, host string) int {
 		}
 	}
 	if ln == nil {
-		dshPrint(fmt.Sprintf("  Error: no available port in range %d-%d", port, port+19))
+		sessionstart.DshPrint(fmt.Sprintf("  Error: no available port in range %d-%d", port, port+19))
 		return 1
 	}
 	display := host
 	if host == "127.0.0.1" || host == "0.0.0.0" {
 		display = "localhost"
 	}
-	dshPrint("\n  Serving dashboard at:")
-	dshPrint(fmt.Sprintf("    http://%s:%d/", display, s.port))
+	sessionstart.DshPrint("\n  Serving dashboard at:")
+	sessionstart.DshPrint(fmt.Sprintf("    http://%s:%d/", display, s.port))
 	if host != "127.0.0.1" && host != "localhost" {
-		dshPrint("    (the page opens only at localhost, but a proxy on your network can still forward it.\n" +
+		sessionstart.DshPrint("    (the page opens only at localhost, but a proxy on your network can still forward it.\n" +
 			"     Use --host 127.0.0.1 to keep it on this machine; for another device use setup-daemon)")
 	}
-	dshPrint("\n  Press Ctrl+C to stop.\n")
+	sessionstart.DshPrint("\n  Press Ctrl+C to stop.\n")
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt)
@@ -111,7 +114,7 @@ func dshServe(c *dbcore.DbCtx, file string, port int64, host string) int {
 	go func() { failed <- srv.Serve(ln) }()
 	select {
 	case <-stop:
-		dshPrint("\n  Server stopped.")
+		sessionstart.DshPrint("\n  Server stopped.")
 		_ = srv.Close()
 		return 0
 	case err := <-failed:
@@ -227,7 +230,7 @@ func (s *dshServer) requireLoopbackPeer(w http.ResponseWriter, r *http.Request) 
 }
 
 // readToken is _read_daemon_token(); a file that is not UTF-8 drops the request.
-func (s *dshServer) readToken() string { return ssDmn2ReadStateFile(s.tokenPath) }
+func (s *dshServer) readToken() string { return sessionstart.SsDmn2ReadStateFile(s.tokenPath) }
 
 // ---- GET and HEAD -----------------------------------------------------------------------
 
@@ -352,7 +355,7 @@ func dshLiveSavings() (out pyx.JsonObj, ok bool) {
 	if why != "" {
 		return nil, false
 	}
-	built, err := dbBuild(c, dshUnitsFor(c, func(k string) bool {
+	built, err := analytics.DbBuild(c, dshUnitsFor(c, func(k string) bool {
 		return k == "cache_health" || k == "runway" || strings.HasPrefix(k, "savings.")
 	}))
 	if err != nil || len(built.Failed) > 0 {
@@ -471,7 +474,7 @@ func dshValidChoice(v any) bool {
 			return false
 		}
 		n, err := strconv.ParseInt(string(x), 10, 64)
-		return err == nil && n >= 1 && n <= dbMaxDays
+		return err == nil && n >= 1 && n <= analytics.DbMaxDays
 	}
 	return false
 }
@@ -490,9 +493,9 @@ func dshRegenNativeRaw(choice any, save bool) (out bool, why string) {
 	if why != "" {
 		return false, why
 	}
-	c.Days, c.Quiet, c.Force = dshResolveChoice(c, choice), true, true
-	path, err := dshGenerate(c, nil)
-	if errors.Is(err, errDbFallback) {
+	c.Days, c.Quiet, c.Force = sessionstart.DshResolveChoice(c, choice), true, true
+	path, err := sessionstart.DshGenerate(c, nil)
+	if errors.Is(err, analytics.ErrDbFallback) {
 		return false, err.Error()
 	}
 	if err != nil || path == "" {
@@ -638,10 +641,10 @@ func (s *dshServer) postV5Toggle(w http.ResponseWriter, r *http.Request, body, n
 		dmAbort() // `name not in V5_FEATURES` of an unhashable value
 	}
 	name, isStr := nameV.(string)
-	var feat *ssV5Feature
-	for i := range ssV5Features {
-		if ssV5Features[i].name == name {
-			feat = &ssV5Features[i]
+	var feat *analytics.SsV5Feature
+	for i := range analytics.SsV5Features {
+		if analytics.SsV5Features[i].Name == name {
+			feat = &analytics.SsV5Features[i]
 		}
 	}
 	if !isStr || (feat == nil && name != dmV5Keepwarm) {
@@ -676,14 +679,14 @@ func dshV5Msg(name, label string, ok, enabled bool) string {
 
 // dshV5Native toggles in this process; ok=false (nothing written) where the
 // port is unsure before the write.
-func dshV5Native(name string, feat *ssV5Feature, enabled bool) (code int, payload pyx.JsonObj, ok bool) {
+func dshV5Native(name string, feat *analytics.SsV5Feature, enabled bool) (code int, payload pyx.JsonObj, ok bool) {
 	if platform.CatchSkip(func() { code, payload, ok = dshV5NativeRaw(name, feat, enabled) }) != nil {
 		return 0, nil, false
 	}
 	return code, payload, ok
 }
 
-func dshV5NativeRaw(name string, feat *ssV5Feature, enabled bool) (code int, payload pyx.JsonObj, ok bool) {
+func dshV5NativeRaw(name string, feat *analytics.SsV5Feature, enabled bool) (code int, payload pyx.JsonObj, ok bool) {
 	e, live := quality.PtQualityEnvLive(time.Now())
 	if !live {
 		return 0, nil, false
@@ -691,15 +694,15 @@ func dshV5NativeRaw(name string, feat *ssV5Feature, enabled bool) (code int, pay
 	c := &settings.SsCtx{Env: e, Home: e.ClaudeDir}
 	envVar, label := "TOKEN_OPTIMIZER_KEEPWARM", "Keep-warm"
 	if feat != nil {
-		envVar, label = feat.envVar, feat.label
+		envVar, label = feat.EnvVar, feat.Label
 	}
-	dmV5Status(c) // a dry read: an unsure status hands off before the write
+	analytics.DmV5Status(c) // a dry read: an unsure status hands off before the write
 	if _, set := quality.ResolveFeatureEnv(c.Env, envVar); set {
 		return 409, dshV5Envmsg(label, envVar), true
 	}
 	done := false
 	if feat != nil { // keep-warm is paused: _set_v5_feature refuses it
-		c.WriteConfigFlag(feat.configKey, enabled)
+		c.WriteConfigFlag(feat.ConfigKey, enabled)
 		done = true
 	}
 	code = 500
@@ -712,7 +715,7 @@ func dshV5NativeRaw(name string, feat *ssV5Feature, enabled bool) (code int, pay
 // dshV5StatusAfter is the public status after a write; the `v5 status` command
 // gives it where this process is unsure.
 func dshV5StatusAfter(c *settings.SsCtx) pyx.JsonObj {
-	status, err := platform.SkipValue(func() pyx.JsonObj { return dshV5Public(dmV5Status(c)) })
+	status, err := platform.SkipValue(func() pyx.JsonObj { return dshV5Public(analytics.DmV5Status(c)) })
 	if err != nil {
 		return dshV5Public(dshV5StatusChild())
 	}
@@ -767,9 +770,9 @@ func dshV5Children(name string, enabled bool) (int, pyx.JsonObj) {
 	done := false
 	label := "Keep-warm"
 	if name != dmV5Keepwarm {
-		for _, f := range ssV5Features {
-			if f.name == name {
-				label = f.label
+		for _, f := range analytics.SsV5Features {
+			if f.Name == name {
+				label = f.Label
 			}
 		}
 		action := "disable"

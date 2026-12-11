@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package fleet
 
 // fa_price_windows.go: the rate cards and model names of the fleet auditor,
 // ported from skills/fleet-auditor/scripts/fleet.py (DEFAULT_PRICING, the
@@ -24,6 +24,9 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -174,7 +177,7 @@ func faBundledCards(path, section string) map[string]faCard {
 	if err != nil || !utf8.Valid(raw) {
 		return out // OSError, or a UnicodeDecodeError (a ValueError): {}
 	}
-	doc, err := pyx.JsonLoads(ssDmnUniversalNewlines(string(raw)))
+	doc, err := pyx.JsonLoads(analytics.SsDmnUniversalNewlines(string(raw)))
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("prices.json this port cannot judge")
 	}
@@ -286,12 +289,12 @@ var faKnownProviderPrefixes = map[string]bool{
 	"openrouter": true, "gateway": true, "litellm": true, "azure": true, "aws": true,
 }
 
-// faLower is str.lower() for model ids (mtLower refuses what it cannot judge).
+// faLower is str.lower() for model ids (maint.MtLower refuses what it cannot judge).
 func faLower(s string) string {
 	if !utf8.ValidString(s) {
 		pyx.PtQFail("model id that is not valid UTF-8")
 	}
-	return mtLower(s)
+	return maint.MtLower(s)
 }
 
 // faStripProviderPrefixes is shared._strip_provider_prefixes.
@@ -460,7 +463,7 @@ func (e *faEnv) unpricedSummary(runs []*faRun) pyx.JsonObj {
 			continue
 		}
 		if r.cost.Float() == 0 && r.tokens.total() > 0 && !e.loadPricing().isPriced(r.model) {
-			out = mtInc(out, r.model, 1)
+			out = maint.MtInc(out, r.model, 1)
 		}
 	}
 	return out

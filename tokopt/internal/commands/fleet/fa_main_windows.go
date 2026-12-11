@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package fleet
 
 // fa_main_windows.go: `tokopt fleet <detect|scan|audit|report|dashboard>`, the
 // port of the Fleet Auditor CLI (skills/fleet-auditor/scripts/fleet.py with
@@ -10,7 +10,7 @@ package main
 // Every command plans first: it reads (fleet.db read-only, session logs,
 // config files), computes its findings and its whole output, and only then
 // writes. Whatever this port cannot reproduce panics with pyx.PtQUnsure (or the
-// collector's store.ColHandoff) during planning; runFleet turns that into exit 75
+// collector's store.ColHandoff) during planning; RunFleet turns that into exit 75
 // with nothing printed and nothing written, and the caller runs Python.
 //
 // Files: fa_main (entry, arguments, formatting), fa_price (rate cards, model
@@ -28,6 +28,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -123,8 +125,8 @@ const faHelp = `
 
 `
 
-// runFleet is fleet_cli(args).
-func runFleet(args []string) int {
+// RunFleet is fleet_cli(args).
+func RunFleet(args []string) int {
 	res, ok := faGuard(func() *faResult {
 		e := faNewEnv()
 		if len(args) == 0 || args[0] == "--help" || args[0] == "-h" {
@@ -276,7 +278,7 @@ func faCommaF0(f float64) string {
 // faComma is format(n, ",") for a Python number (an int, or a float: ",").
 func faComma(n pyx.Num) string {
 	if !n.IsF {
-		return mtComma(n.I)
+		return maint.MtComma(n.I)
 	}
 	pyx.PtQFail("format(float, ',') of a column value")
 	return ""

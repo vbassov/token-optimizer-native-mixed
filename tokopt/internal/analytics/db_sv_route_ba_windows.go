@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_route_ba_windows.go: savings._estimate_before_after_savings and its pools for the
 // savings-routing unit (see db_sv_route_windows.go for the list of mirrored functions).
@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	ledgerpkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -290,7 +292,7 @@ func dbSvRouteProgressTry(c *dbcore.DbCtx) any {
 		}
 	}
 	inWindow := int64(len(ids))
-	now := dbSmallNaive(c)
+	now := DbSmallNaive(c)
 	ns := winEnd.Sub(now).Nanoseconds()
 	const day = int64(86400e9)
 	daysLeft := ns / day
@@ -310,7 +312,7 @@ func dbSvRouteProgressTry(c *dbcore.DbCtx) any {
 
 // dbSvRouteHasInstallAnchor is install_baseline.has_install_anchor(f).
 func dbSvRouteHasInstallAnchor(c *dbcore.DbCtx) bool {
-	v, ok := colTailReadJSON(filepath.Join(c.SnapshotDir, "baseline_state.json"), "db_sv_route_anchor_json")
+	v, ok := collect.ColTailReadJSON(filepath.Join(c.SnapshotDir, "baseline_state.json"), "db_sv_route_anchor_json")
 	if !ok {
 		return false
 	}
@@ -463,7 +465,7 @@ func dbSvRouteSubagentPoolTry(c *dbcore.DbCtx, key string, share pyx.Num, days i
 	env := dbDetectColEnv(c)
 	var slots dbSvRouteSlots
 	nSide := int64(0)
-	ledger := map[string]*colShare{}
+	ledger := map[string]*collect.ColShare{}
 	for _, cd := range cands {
 		if filepath.Base(filepath.Dir(cd.path)) != "subagents" {
 			if v, _ := store.ColClassifyJSONLIsSidechain(cd.path, 200); v == nil || !*v {
@@ -475,7 +477,7 @@ func dbSvRouteSubagentPoolTry(c *dbcore.DbCtx, key string, share pyx.Num, days i
 			continue
 		}
 		nSide++
-		parsed = colParsedNetOfLedger(parsed, ledger)
+		parsed = collect.ColParsedNetOfLedger(parsed, ledger)
 		slots.add(dbSvRouteDict(pyx.PtQGet(parsed, "model_usage_breakdown", nil)))
 	}
 	if len(slots.keys) == 0 {
@@ -506,7 +508,7 @@ func dbSvRouteReadPoolSidecar(c *dbcore.DbCtx, key string, now, ttl float64) pyx
 	if _, err := os.Stat(path); err != nil {
 		return nil
 	}
-	v, ok := colTailReadJSON(path, "db_sv_route_pool_sidecar_json")
+	v, ok := collect.ColTailReadJSON(path, "db_sv_route_pool_sidecar_json")
 	if !ok {
 		return nil
 	}
@@ -536,7 +538,7 @@ func dbSvRouteReadPoolSidecar(c *dbcore.DbCtx, key string, now, ttl float64) pyx
 func dbSvRouteWritePoolSidecar(c *dbcore.DbCtx, key string, payload pyx.JsonObj, now float64) {
 	path := filepath.Join(c.SnapshotDir, "subagent_pool.json")
 	store := pyx.JsonObj{}
-	if v, ok := colTailReadJSON(path, "db_sv_route_pool_sidecar_json"); ok {
+	if v, ok := collect.ColTailReadJSON(path, "db_sv_route_pool_sidecar_json"); ok {
 		if d, isDict := v.(pyx.JsonObj); isDict {
 			store = d
 		}
@@ -864,7 +866,7 @@ func dbSvRouteBATry(c *dbcore.DbCtx, days int64, since string, pools, routing py
 	premiumDeleg := dbSvRouteFloat(pyx.PtQGet(sub, "premium_delegation_usd", 0.0))
 	if wp != nil {
 		// The session-weight pool supersedes every other transformation pool.
-		mainT, actualMonthly, cfMonthly = wp.transformation, wp.actual, wp.cf
+		mainT, actualMonthly, cfMonthly = wp.Transformation, wp.actual, wp.cf
 		subActual, subCF, subDelta = 0.0, 0.0, 0.0
 		shortA, shortCF, shortDelta = 0.0, 0.0, 0.0
 		compAddback, verbosityAddback, evAddback = 0.0, 0.0, 0.0
@@ -957,7 +959,7 @@ func dbSvRouteBATry(c *dbcore.DbCtx, days int64, since string, pools, routing py
 	// agree. Decided before net_negative, so units pointing in opposite directions
 	// read as "can't tell yet", never as a regression. Without a work-unit pool, or
 	// without a covered second unit, nothing was compared.
-	if state := dbSvRouteVerdictState(wp); state != "" {
+	if state := DbSvRouteVerdictState(wp); state != "" {
 		return dbSvRouteWith(notHeadlined,
 			pyx.JsonKV{K: "transformation_state", V: state},
 			pyx.JsonKV{K: "reason", V: state})
@@ -984,7 +986,7 @@ func dbSvRouteBATry(c *dbcore.DbCtx, days int64, since string, pools, routing py
 	var levers []lever
 	if wp != nil {
 		unitLabel := "message"
-		if wp.unit == "api_call" {
+		if wp.Unit == "api_call" {
 			unitLabel = "API call"
 		}
 		levers = []lever{{"session_weight", "Lighter work (fewer tokens per " + unitLabel + ")",
@@ -1048,7 +1050,7 @@ func dbSvRouteBATry(c *dbcore.DbCtx, days int64, since string, pools, routing py
 		"per-session volume anchor is frozen, so workload size never inflates or zeroes " +
 		"the baseline."
 	if wp != nil {
-		caveat = dbSvRouteWeightPoolCaveat(wp.anchorMonth, provenance, wp.unit)
+		caveat = dbSvRouteWeightPoolCaveat(wp.anchorMonth, provenance, wp.Unit)
 	}
 	beforeSessions, afterSessions := bn, recentN
 	if wp != nil {

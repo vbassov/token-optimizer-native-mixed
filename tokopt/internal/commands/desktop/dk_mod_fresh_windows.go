@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package desktop
 
 // dk_mod_fresh_windows.go: mod_fresh_booking.record (fresh): an
 // estimated-only receipt for a Start fresh action. The transcript walk is

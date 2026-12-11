@@ -21,6 +21,12 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/report"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/preread"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/prompt"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -74,7 +80,7 @@ func fdKickBootstrap(root, binDir string) {
 }
 
 // fdSpawn starts the bootstrap (a variable for the tests).
-var fdSpawn = stSpawnDetached
+var fdSpawn = analytics.StSpawnDetached
 
 // fdRunHook is `tokopt hook --root DIR script [args]`. It returns the process
 // exit code (always 0). script is the dispatch key hooks.json passes.
@@ -90,7 +96,7 @@ func fdRunHook(args []string) (code int) {
 		return 0 // nothing to dispatch
 	}
 	settings.SsHookProcess = true
-	hookStartedAt = time.Now() // the runner budgets count from here (hookBudgetAfterStart)
+	posttool.HookStartedAt = time.Now() // the runner budgets count from here (posttool.HookBudgetAfterStart)
 	// hooks.json names its targets by verb; the handlers key on the script path (hk_targets.go).
 	root, scriptRel, scriptArgs := args[1], platform.HookTargetKey(args[2]), args[3:]
 	// The command line names the live plugin root (hooks.json looked for a
@@ -113,14 +119,14 @@ func fdRunHook(args []string) (code int) {
 	}
 	platform.PtPluginRoot = plan.Root // the one plugin root of this hook process
 	switch {
-	case postToolEligible(scriptRel, scriptArgs):
-		runPostTool(plan) // posttool.go
-	case prrEligible(scriptRel, scriptArgs):
-		runPreRead(plan) // prr_hook.go: PreToolUse:Read
-	case upsEligible(scriptRel, scriptArgs):
-		runUserPrompt(plan) // ups_run.go: UserPromptSubmit
+	case posttool.PostToolEligible(scriptRel, scriptArgs):
+		posttool.RunPostTool(plan) // posttool.go
+	case preread.PrrEligible(scriptRel, scriptArgs):
+		preread.RunPreRead(plan) // prr_hook.go: PreToolUse:Read
+	case prompt.UpsEligible(scriptRel, scriptArgs):
+		prompt.RunUserPrompt(plan) // ups_run.go: UserPromptSubmit
 	default:
-		if run := nativeHookFor(scriptRel, scriptArgs); run != nil {
+		if run := report.NativeHookFor(scriptRel, scriptArgs); run != nil {
 			run(plan, scriptArgs) // rg_handoff.go: guard, codemap, stop, session start, ...
 		}
 	}

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_est_windows.go: the estimated-tier lines of the savings payload (unit
 // "savings-estimators"): uncaptured_runtime, behavioral_estimate, contamination_exit,
@@ -39,7 +39,7 @@ package main
 // _dashboard_savings_data fall back to the bare summary: also a hand-off.
 //
 // Entry point for the later savings units (routing's before_after reads the pools, story and
-// runway the summary keys): dbSvEstMerged(c, days, since), memoized per build, in Python's
+// runway the summary keys): DbSvEstMerged(c, days, since), memoized per build, in Python's
 // key order.
 
 import (
@@ -48,6 +48,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
@@ -82,8 +84,8 @@ func init() {
 	})
 }
 
-// dbSvEstAutocompactLabel is autocompact_advice.LABEL.
-const dbSvEstAutocompactLabel = "Earlier auto-compact"
+// DbSvEstAutocompactLabel is autocompact_advice.LABEL.
+const DbSvEstAutocompactLabel = "Earlier auto-compact"
 
 func dbSvEstBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 	defer dbcore.DbGuard(dbcore.DbSvEstGuard)
@@ -91,17 +93,17 @@ func dbSvEstBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 	if _, err := c.Result("savings-core"); err != nil {
 		return nil, err
 	}
-	for _, kv := range dbSvEstMerged(c, c.SavingsDays(), "") {
+	for _, kv := range DbSvEstMerged(c, c.SavingsDays(), "") {
 		if kv.K == "cold_guard_estimated" {
-			kv.V = dbSvEstColdRefresh(c) // the payload takes it after cold_guard's savings refresh
+			kv.V = DbSvEstColdRefresh(c) // the payload takes it after cold_guard's savings refresh
 		}
 		out = append(out, pyx.JsonKV{K: "savings." + kv.K, V: kv.V})
 	}
 	return out, nil
 }
 
-// dbSvEstMerged is the estimator keys of _get_merged_savings(days, since), memoized per build.
-func dbSvEstMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+// DbSvEstMerged is the estimator keys of _get_merged_savings(days, since), memoized per build.
+func DbSvEstMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
 	defer dbcore.DbGuard(dbcore.DbSvEstGuard)
 	key := "db_sv_est.merged:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvEstMergedCompute(c, days, since) }).(pyx.JsonObj)
@@ -110,7 +112,7 @@ func dbSvEstMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
 func dbSvEstMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
 	sum := dbSvCoreSavingsSummary(c, days, since)
 	parts := dbSvEstSummaryParts(c, days, since)
-	comp := dbSvCoreCompressionSummary(c, days, since)
+	comp := DbSvCoreCompressionSummary(c, days, since)
 	part := func(k string) any { v, _ := pyx.JsonObjGet(parts, k); return v }
 
 	uncaptured := dbSvEstUncaptured(c, days, comp, sum.Out)
@@ -194,7 +196,7 @@ func dbSvEstSummaryCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonOb
 		if !isObj {
 			pyx.PtQFail("db_sv_est_summary_raises_autocompact_entry")
 		}
-		autocompact = quality.JsonObjSet(append(pyx.JsonObj(nil), e...), "label", dbSvEstAutocompactLabel)
+		autocompact = quality.JsonObjSet(append(pyx.JsonObj(nil), e...), "label", DbSvEstAutocompactLabel)
 	}
 	keepwarm := dbSvEstKeepwarm(c, sum.Cutoff)
 	return pyx.JsonObj{
@@ -478,12 +480,12 @@ func dbSvEstSummaryPool(c *dbcore.DbCtx, booked any) pyx.JsonObj {
 
 // dbSvEstLoadStudy is output_reread.load_study(): the stored study, nil for None.
 func dbSvEstLoadStudy(c *dbcore.DbCtx) pyx.JsonObj {
-	v, ok := colTailReadJSON(filepath.Join(c.SnapshotDir, "verbosity-study.json"), "output_reread_study_json")
+	v, ok := collect.ColTailReadJSON(filepath.Join(c.SnapshotDir, "verbosity-study.json"), "output_reread_study_json")
 	if !ok {
 		return nil
 	}
 	data, isDict := v.(pyx.JsonObj)
-	if !isDict || !ledger.ColCtdJSONEqInt(colGet(data, "version"), 1) {
+	if !isDict || !ledger.ColCtdJSONEqInt(collect.ColGet(data, "version"), 1) {
 		return nil
 	}
 	cv, has := pyx.JsonObjGet(data, "computed_at_utc")
@@ -495,7 +497,7 @@ func dbSvEstLoadStudy(c *dbcore.DbCtx) pyx.JsonObj {
 	if !ok || d.Aware {
 		return nil // ValueError, or naive minus aware: TypeError
 	}
-	if c.Now().UnixMicro()-d.WallUS > colTailStudyStaleUS {
+	if c.Now().UnixMicro()-d.WallUS > collect.ColTailStudyStaleUS {
 		return nil
 	}
 	return data

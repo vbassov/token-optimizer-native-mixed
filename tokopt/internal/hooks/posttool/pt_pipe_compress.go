@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_pipe_compress.go: Step 2 of bash_compress_hook's not-read-only branch,
 // pipe_file_compress.hook_try_pipe_compress: a safe read-only pipeline (or
@@ -8,6 +8,8 @@ package main
 
 import (
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 
@@ -33,7 +35,7 @@ type ptPipeJob struct {
 
 // ptPipePlan plans hook_try_pipe_compress; ok=false hands off.
 func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero bool, sessionEnv string) (*ptPipeJob, bool) {
-	re, fre, eg, vis := ptGateRegex(), ptFindRegex(), ptEmitGateRegex(), ptVisRegex()
+	re, fre, eg, vis := ptGateRegex(), ptFindRegex(), PtEmitGateRegex(), PtVisRegex()
 	if re == nil || fre == nil || eg == nil || vis == nil {
 		return nil, false
 	}
@@ -90,16 +92,16 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 		return j, true // no archive for a session id like this: leave the output alone
 	}
 	j.archive, j.sid = true, sid
-	j.key = ptSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
-	expand, ok := ptExpandCommand(j.key)
+	j.key = analytics.PtSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
+	expand, ok := PtExpandCommand(j.key)
 	if !ok {
 		return nil, false
 	}
 	if _, ok := redact.RedactCredentials(stdout, false); !ok {
 		return nil, false
 	}
-	wrapped := ptEnforceBaselineSafe(vis, ptBuildArchivePointer(comp, pyx.RuneLen(stdout), expand), stdout, true,
-		ptBuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
+	wrapped := ptEnforceBaselineSafe(vis, PtBuildArchivePointer(comp, pyx.RuneLen(stdout), expand), stdout, true,
+		PtBuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
 	j.candidate = ptGateOrNone(eg, stdout, wrapped, "pipe_compress", "Bash", command, exitCode, true)
 	if j.candidate == "" {
 		return j, true
@@ -127,7 +129,7 @@ func (j *ptPipeJob) run(r *quality.PtRun, covSID string) string {
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	ptLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "pipe_compress", SessionID: covSID, CommandPattern: j.logCommand,
+	PtLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "pipe_compress", SessionID: covSID, CommandPattern: j.logCommand,
 		Tier: "measured", Verified: true, QualityPreserved: true,
 		OriginalTokens: pyx.PtEstimateTokens(j.cleaned), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package fleet
 
 // fa_cmds_windows.go: fleet.py cmd_detect, cmd_scan, cmd_audit and
 // cmd_report. Each plans read-only (hand-offs happen there), then writes
@@ -15,6 +15,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -68,7 +71,7 @@ func (e *faEnv) cmdDetect(args []string) *faResult {
 		} else if conf >= 0.5 {
 			label = "MEDIUM"
 		}
-		l.p("  " + mcPadRight("Claude Code", 15) + "  [" + label + "]  " + detail)
+		l.p("  " + cmdmisc.McPadRight("Claude Code", 15) + "  [" + label + "]  " + detail)
 	} else {
 		l.p("  No agent systems detected.")
 		l.p("  Supported: Claude Code")
@@ -133,7 +136,7 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 	pricingPath := e.dbDir + `\pricing.json`
 	if len(unpriced) > 0 {
 		names := strings.Join(faSortedKeys(unpriced), ", ")
-		errs = append(errs, mtItoa(faSumCounts(unpriced))+" session(s) on "+faItoa(len(unpriced))+
+		errs = append(errs, maint.MtItoa(faSumCounts(unpriced))+" session(s) on "+faItoa(len(unpriced))+
 			" unpriced model(s) ("+names+"): cost shown as $0.00 is UNKNOWN, not free. Add rates to "+
 			pricingPath+" to price them.")
 	}
@@ -151,7 +154,7 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 		return &faResult{stdout: quality.JsonDumpsIndent(pyx.JsonObj{
 			{K: "total_new", V: newCount},
 			{K: "systems", V: systems},
-			{K: "errors", V: mtStrList(errs)},
+			{K: "errors", V: maint.MtStrList(errs)},
 			{K: "unpriced_models", V: unpriced},
 		}, true) + "\n"}
 	}
@@ -159,10 +162,10 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 		return &faResult{}
 	}
 	var l faLines
-	l.p("\n  Fleet Scan: " + mtItoa(newCount) + " new runs collected (" + mtItoa(days) + "-day window)")
+	l.p("\n  Fleet Scan: " + maint.MtItoa(newCount) + " new runs collected (" + maint.MtItoa(days) + "-day window)")
 	if scanned {
-		l.p("    " + mcPadRight("claude", 12) + "  " + mtPadL(mtItoa(newCount), 4) + " new / " +
-			mtPadL(faItoa(len(runs)), 4) + " scanned  (" + mtItoa(elapsedMS) + "ms)")
+		l.p("    " + cmdmisc.McPadRight("claude", 12) + "  " + maint.MtPadL(maint.MtItoa(newCount), 4) + " new / " +
+			maint.MtPadL(faItoa(len(runs)), 4) + " scanned  (" + maint.MtItoa(elapsedMS) + "ms)")
 	}
 	if len(errs) > 0 {
 		l.p("  Warnings: " + faItoa(len(errs)))
@@ -172,7 +175,7 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 	}
 	if len(unpriced) > 0 {
 		names := strings.Join(faSortedKeys(unpriced), ", ")
-		l.p("  ⚠ Unpriced: " + mtItoa(faSumCounts(unpriced)) + " session(s) on " + names + " priced at $0.00 (unknown, not free).")
+		l.p("  ⚠ Unpriced: " + maint.MtItoa(faSumCounts(unpriced)) + " session(s) on " + names + " priced at $0.00 (unknown, not free).")
 		l.p("    Add rates to " + pricingPath + ".")
 	}
 	l.p("")
@@ -341,7 +344,7 @@ func (e *faEnv) faAuditText(findings []*faFinding, unpriced pyx.JsonObj) string 
 	l.p("  " + strings.Repeat("=", 50))
 	if len(unpriced) > 0 {
 		names := strings.Join(faSortedKeys(unpriced), ", ")
-		l.p("  ⚠ Unpriced: " + mtItoa(faSumCounts(unpriced)) + " session(s) on " + names + " counted at $0.00 (unknown, not free).")
+		l.p("  ⚠ Unpriced: " + maint.MtItoa(faSumCounts(unpriced)) + " session(s) on " + names + " counted at $0.00 (unknown, not free).")
 		l.p("    Costs and waste figures below UNDERSTATE these. Add rates to " + e.dbDir + `\pricing.json` + ".")
 	}
 	if len(findings) == 0 {
@@ -363,13 +366,13 @@ func (e *faEnv) faAuditText(findings []*faFinding, unpriced pyx.JsonObj) string 
 	}
 	total := pyx.SumN(usds...)
 	for i, f := range sorted {
-		l.p("\n  " + faItoa(i+1) + ". [" + mcPadRight(strings.ToUpper(f.severity), 8) + "] " + f.description)
-		l.p("     System: " + f.system + " | Tier " + mtItoa(f.tier) + " | Confidence: " + faPct0(f.confidence))
+		l.p("\n  " + faItoa(i+1) + ". [" + cmdmisc.McPadRight(strings.ToUpper(f.severity), 8) + "] " + f.description)
+		l.p("     System: " + f.system + " | Tier " + maint.MtItoa(f.tier) + " | Confidence: " + faPct0(f.confidence))
 		if f.usd.Float() > 0 {
 			l.p("     Est. waste: $" + faF(f.usd.Float(), 2) + "/month")
 		}
 		if f.tokens > 0 {
-			l.p("     Tokens: " + mtComma(f.tokens) + "/month")
+			l.p("     Tokens: " + maint.MtComma(f.tokens) + "/month")
 		}
 		l.p("     Fix: " + f.recommendation)
 		if f.fix != "" {
@@ -479,7 +482,7 @@ func faReportText(days int64, stats, waste [][]any) string {
 	var l faLines
 	l.p("\n  Fleet Report")
 	l.p("  " + strings.Repeat("=", 60))
-	l.p("  Period: last " + mtItoa(days) + " days")
+	l.p("  Period: last " + maint.MtItoa(days) + " days")
 	totalCost := pyx.Fl(0.0)
 	totalRuns := int64(0)
 	for _, row := range stats {
@@ -495,7 +498,7 @@ func faReportText(days int64, stats, waste [][]any) string {
 			name = "Claude Code"
 		}
 		l.p("\n  " + name)
-		l.p("    Runs: " + mtItoa(runs) + " (" + faOr0(row[8]).Str() + " active days)")
+		l.p("    Runs: " + maint.MtItoa(runs) + " (" + faOr0(row[8]).Str() + " active days)")
 		l.p("    Tokens: " + faComma(faOr0(row[2])) + " input / " + faComma(faOr0(row[3])) + " output")
 		l.p("    Cost: $" + faF(cost.Float(), 2))
 		if empty.Truthy() {
@@ -510,7 +513,7 @@ func faReportText(days int64, stats, waste [][]any) string {
 		}
 	}
 	l.p("\n  " + strings.Repeat("=", 60))
-	l.p("  Total: " + mtItoa(totalRuns) + " runs, $" + faF(totalCost.Float(), 2))
+	l.p("  Total: " + maint.MtItoa(totalRuns) + " runs, $" + faF(totalCost.Float(), 2))
 	if len(waste) > 0 {
 		usds := make([]pyx.Num, len(waste))
 		for i, wr := range waste {

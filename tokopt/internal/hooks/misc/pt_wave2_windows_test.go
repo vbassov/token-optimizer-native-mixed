@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 import (
 	"os"
@@ -36,7 +36,7 @@ func TestPtDamagedRegistryReclaimsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	flReclaimOrphans()
+	FlReclaimOrphans()
 
 	if _, err := os.Stat(data); err != nil {
 		t.Errorf("a damaged registry removed plugin data: %v", err)

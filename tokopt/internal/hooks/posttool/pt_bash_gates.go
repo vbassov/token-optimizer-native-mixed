@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_bash_gates.go: the bash_compress_hook gates for 100+ character stdout
 // that end without compression (slice 1 of the bash_compress port):

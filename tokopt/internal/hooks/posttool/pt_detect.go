@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_detect.go: bash_compress slice 2, the command classifiers:
 // bash_compress._detect_pattern (with command_compress_extra.detect_pattern),

@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_structbeta.go: read_cache's structure-map beta telemetry. With
 // v5_structure_map_beta on, an unchanged re-read answered with its structure

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package report
 
 // rp_kwreport_windows.go: `keepwarm-report [--json]` (cli.py branch;
 // cache_policy.keepwarm_report, keepwarm_gate, _keepwarm_tripwire_health,
@@ -21,6 +21,10 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -115,7 +119,7 @@ func rpKWGate(c *dbcore.DbCtx, kw *keepwarm.DkModCtx, rows []pyx.JsonObj, keys m
 	reason := "live-resume-unverified"
 	if keepwarm.DbCacheTry(func() {
 		s := rpKWSpendSummary(c, rpKWVerifiedRows(rows, keys), int64(30), now)
-		if colPyInt(rpIdx(s, "pings")) != 0 && rpNum(rpIdx(s, "net_usd")).Float() < 0 {
+		if collect.ColPyInt(rpIdx(s, "pings")) != 0 && rpNum(rpIdx(s, "net_usd")).Float() < 0 {
 			reason = "negative-net"
 		}
 	}) {
@@ -182,8 +186,8 @@ func rpKWSchedulerStatus(kw *keepwarm.DkModCtx) pyx.JsonObj {
 	if home == "" {
 		pyx.PtQFail("home directory unknown")
 	}
-	plist := filepath.Join(home, "Library", "LaunchAgents", mcKwLabel+".plist")
-	markerFile := platform.PtQReadJSON(filepath.Join(kw.Snap, mcKwMarker), false)
+	plist := filepath.Join(home, "Library", "LaunchAgents", cmdmisc.McKwLabel+".plist")
+	markerFile := platform.PtQReadJSON(filepath.Join(kw.Snap, cmdmisc.McKwMarker), false)
 	_, markerDict := markerFile.V.(pyx.JsonObj)
 	hasMarker := markerFile.State == platform.JsonFileOK && markerDict
 	hasPlist := quality.PtQExists(plist)
@@ -191,9 +195,9 @@ func rpKWSchedulerStatus(kw *keepwarm.DkModCtx) pyx.JsonObj {
 	if reason == "" && kw.KwTripwireMode() == "off" {
 		reason = "tripwire-off"
 	}
-	status := pyx.JsonObj{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: mcKwLabel},
+	status := pyx.JsonObj{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: cmdmisc.McKwLabel},
 		{K: "plist_exists", V: hasPlist}, {K: "marker_exists", V: hasMarker},
-		{K: "last_tick_ok", V: mcKwLastTickOK(kw.Snap)}, {K: "last_tick_age", V: mcKwLastTickAge(kw.Snap)},
+		{K: "last_tick_ok", V: cmdmisc.McKwLastTickOK(kw.Snap)}, {K: "last_tick_age", V: cmdmisc.McKwLastTickAge(kw.Snap)},
 		{K: "consent", V: kw.KwConsent()}, {K: "billing_mode", V: kw.KwBillingMode()}, {K: "gate_allowed", V: reason == ""}}
 	if reason != "" {
 		status = append(status, pyx.JsonKV{K: "reason", V: reason})
@@ -243,11 +247,11 @@ func rpKWReport(c *dbcore.DbCtx, kw *keepwarm.DkModCtx, now float64) (rep pyx.Js
 	vrows := rpKWVerifiedRows(rows, keys)
 	s7 := rpKWSpendSummary(c, vrows, int64(7), now)
 	s30 := rpKWSpendSummary(c, vrows, int64(30), now) // measure.py binds keepwarm_report(days=30)
-	s30 = append(s30, pyx.JsonKV{K: "manual_pings", V: dbSvEstKeepwarmManual(rows, now-30*86400)})
+	s30 = append(s30, pyx.JsonKV{K: "manual_pings", V: analytics.DbSvEstKeepwarmManual(rows, now-30*86400)})
 	health := rpKWTripwireHealth(rows)
 	twRatio, _ := rpKWSidecarGet(filepath.Join(c.SnapshotDir, "keepwarm_tripwire.json"), "ratio_7d")
 	sched := rpKWSchedulerStatus(kw)
-	hasPings := colPyInt(rpIdx(s30, "pings")) > 0 || colPyInt(rpIdx(s30, "realized_count")) > 0
+	hasPings := collect.ColPyInt(rpIdx(s30, "pings")) > 0 || collect.ColPyInt(rpIdx(s30, "realized_count")) > 0
 
 	var quota any
 	samples := rpKWMeterSamples(c)
@@ -304,7 +308,7 @@ func rpPyFloorDivF(a, b float64) float64 {
 	return math.Copysign(0, a/b)
 }
 
-func runKeepwarmReport(args []string) int {
+func RunKeepwarmReport(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		asJSON := settings.ContainsStr(args, "--json")
 		c := rpDbCtx()
@@ -337,15 +341,15 @@ func runKeepwarmReport(args []string) int {
 			", consent=" + rpStr(rpIdx(rep, "consent")) + ", gate=" + rpStr(rpIdx(rep, "gate_reason")) + ")")
 		sched := rpIdx(rep, "scheduler")
 		line := "  scheduler: not installed"
-		if pyx.PtQTruthy(rpGet(sched, "installed", nil)) {
+		if pyx.PtQTruthy(cmdmisc.RpGet(sched, "installed", nil)) {
 			line = "  scheduler: installed"
 		}
-		if lbl := rpGet(sched, "label", nil); pyx.PtQTruthy(lbl) {
+		if lbl := cmdmisc.RpGet(sched, "label", nil); pyx.PtQTruthy(lbl) {
 			line += " (" + rpStr(lbl) + ")"
 		}
 		o.P(line)
 		ratio := "  ratio_7d=n/a"
-		if r := rpGet(rep, "tripwire_ratio_7d", nil); r != nil {
+		if r := cmdmisc.RpGet(rep, "tripwire_ratio_7d", nil); r != nil {
 			if _, isStr := r.(string); isStr {
 				pyx.PtQFail("tripwire ratio that is not a number")
 			}
@@ -364,17 +368,17 @@ func runKeepwarmReport(args []string) int {
 			w     any
 		}{{"7d", rpIdx(rep, "window_7d")}, {"30d", rpIdx(rep, "window_30d")}} {
 			w := lw.w
-			pings := colPyInt(rpIdx(w, "pings"))
-			o.P("  " + lw.label + ": " + rpStr(pings) + " pings (" + rpStr(rpGet(w, "ok_count", int64(0))) + " ok, " +
-				rpStr(rpGet(w, "error_count", int64(0))) + " error, " + rpStr(rpGet(w, "timeout_count", int64(0))) +
+			pings := collect.ColPyInt(rpIdx(w, "pings"))
+			o.P("  " + lw.label + ": " + rpStr(pings) + " pings (" + rpStr(cmdmisc.RpGet(w, "ok_count", int64(0))) + " ok, " +
+				rpStr(cmdmisc.RpGet(w, "error_count", int64(0))) + " error, " + rpStr(cmdmisc.RpGet(w, "timeout_count", int64(0))) +
 				" timeout), spend $" + rpF(rpIdx(w, "spend_usd"), ".2f") + ", realized $" + rpF(rpIdx(w, "realized_usd"), ".2f") +
-				", NET " + mcRecsUSD(rpNum(rpIdx(w, "net_usd")).Float(), false) + " (" + rpStr(rpIdx(w, "realized_count")) +
+				", NET " + cmdmisc.McRecsUSD(rpNum(rpIdx(w, "net_usd")).Float(), false) + " (" + rpStr(rpIdx(w, "realized_count")) +
 				" realized / " + rpStr(rpIdx(w, "loss_count")) + " loss)")
-			if orphans := rpGet(w, "orphan_firing_count", int64(0)); pyx.PtQTruthy(orphans) {
-				o.P("      WARN: " + rpStr(orphans) + " orphaned firing rows ($" + rpF(rpGet(w, "orphan_firing_usd", 0.0), ".2f") +
+			if orphans := cmdmisc.RpGet(w, "orphan_firing_count", int64(0)); pyx.PtQTruthy(orphans) {
+				o.P("      WARN: " + rpStr(orphans) + " orphaned firing rows ($" + rpF(cmdmisc.RpGet(w, "orphan_firing_usd", 0.0), ".2f") +
 					" spent, never resolved -- outcome booking may be broken)")
 			}
-			errs := colPyInt(rpGet(w, "error_count", int64(0))) + colPyInt(rpGet(w, "timeout_count", int64(0)))
+			errs := collect.ColPyInt(cmdmisc.RpGet(w, "error_count", int64(0))) + collect.ColPyInt(cmdmisc.RpGet(w, "timeout_count", int64(0)))
 			if pings > 0 && float64(errs) > float64(pings)*0.5 {
 				o.P("      ALARM: " + rpStr(errs) + "/" + rpStr(pings) + " pings failed -- every ping may be erroring (check model/auth/cwd)")
 			}
@@ -386,15 +390,15 @@ func runKeepwarmReport(args []string) int {
 		}
 		o.P("  health: pings-on-never-resumed " + rpStr(rpIdx(h, "pings_on_never_resumed")) + "/" + rpStr(rpIdx(h, "total_pings")) +
 			" (" + rpF(rpNum(rpIdx(h, "fraction")).Float()*100, ".0f") + "%" + alarm + ")")
-		if age := rpGet(rep, "last_tick_age", nil); age != nil {
+		if age := cmdmisc.RpGet(rep, "last_tick_age", nil); age != nil {
 			mins := int64(rpPyFloorDivF(rpNum(age).Float(), 60))
 			okStr := "ISSUE"
-			if pyx.PtQTruthy(rpGet(rep, "last_tick_ok", nil)) {
+			if pyx.PtQTruthy(cmdmisc.RpGet(rep, "last_tick_ok", nil)) {
 				okStr = "ok"
 			}
 			o.P("  last tick: " + rpStr(mins) + "m ago (" + okStr + ")")
 		}
-		if tops := rpListAny(rpGet(rep, "top_sessions", nil)); len(tops) > 0 {
+		if tops := rpListAny(cmdmisc.RpGet(rep, "top_sessions", nil)); len(tops) > 0 {
 			o.P("  top sessions by realized:")
 			for _, t := range tops {
 				sid, isStr := rpIdx(t, "session_id").(string)
@@ -405,21 +409,21 @@ func runKeepwarmReport(args []string) int {
 					"  spend $" + rpF(rpIdx(t, "spend_usd"), ".2f") + "  (" + rpStr(rpIdx(t, "pings")) + " pings)")
 			}
 		}
-		if qv := rpGet(rep, "quota_value", nil); pyx.PtQTruthy(qv) && !rpEq(rpGet(rep, "billing", nil), "api") {
-			m := rpGet(qv, "meters", nil)
+		if qv := cmdmisc.RpGet(rep, "quota_value", nil); pyx.PtQTruthy(qv) && !rpEq(cmdmisc.RpGet(rep, "billing", nil), "api") {
+			m := cmdmisc.RpGet(qv, "meters", nil)
 			if !pyx.PtQTruthy(m) {
 				m = pyx.JsonObj{}
 			}
-			fh, sd := rpGet(m, "five_hour_pct", nil), rpGet(m, "seven_day_pct", nil)
+			fh, sd := cmdmisc.RpGet(m, "five_hour_pct", nil), cmdmisc.RpGet(m, "seven_day_pct", nil)
 			meter := "unavailable"
 			_, fhNum := rpKWPyNumber(fh)
 			_, sdNum := rpKWPyNumber(sd)
 			if fhNum && sdNum {
 				meter = "5h=" + rpF(fh, ".0f") + "% 7d=" + rpF(sd, ".0f") + "%"
 			}
-			o.P("  quota (subscription): " + rpStr(rpGet(qv, "verdict", nil)) + " [" + rpStr(rpGet(qv, "confidence", nil)) +
+			o.P("  quota (subscription): " + rpStr(cmdmisc.RpGet(qv, "verdict", nil)) + " [" + rpStr(cmdmisc.RpGet(qv, "confidence", nil)) +
 				"]  meters: " + meter)
-			o.P("    " + rpStr(rpGet(qv, "recommendation", nil)))
+			o.P("    " + rpStr(cmdmisc.RpGet(qv, "recommendation", nil)))
 		}
 		return 0
 	})

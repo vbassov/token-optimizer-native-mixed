@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_struct_setup_windows.go: the setup observations structural_report.compute prices
 // next to the trim ledger.
@@ -522,7 +522,7 @@ func dbSvStructBudgetEvaluate(db *platform.SqlDB, cards *dbSvStructCards, start,
 						baseline = nil
 					}
 					identity := dbSvStructJSONScalars(p.raw, cur.sid, cur.stamp, previous.budget, budget)
-					active = &dbSvStructBudgetCand{id: ptSHA256Hex(identity), changedAt: cur.stamp,
+					active = &dbSvStructBudgetCand{id: PtSHA256Hex(identity), changedAt: cur.stamp,
 						oldBudget: previous.budget, newBudget: budget}
 					if !haveBaseline {
 						active.missing = 1

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_gap_lean_windows.go: the savings summary's resume_lean_verified line,
 // lean_resume_carry.verified_summary(days, since) (db_sv_core_extra_windows.go), with
@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
@@ -36,16 +38,16 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// dbGapLeanRaise is a Python exception inside verified_summary.
-type dbGapLeanRaise struct{ what string }
+// DbGapLeanRaise is a Python exception inside verified_summary.
+type DbGapLeanRaise struct{ what string }
 
-func dbGapLeanThrow(what string) { panic(dbGapLeanRaise{what}) }
+func dbGapLeanThrow(what string) { panic(DbGapLeanRaise{what}) }
 
 const dbGapLeanMargin = 86400 + 180 // lean_resume_receivers._MARGIN_S
 
-// dbGapLean holds what one build has read: transcript paths per session and per-file scans.
-type dbGapLean struct {
-	c       *dbcore.DbCtx
+// DbGapLean holds what one build has read: transcript paths per session and per-file scans.
+type DbGapLean struct {
+	C       *dbcore.DbCtx `json:"-"`
 	paths   map[string]string
 	scans   map[string]dbGapLeanScanned
 	history map[string][]dbGapLeanComp
@@ -59,19 +61,19 @@ func dbGapLeanVerified(c *dbcore.DbCtx, days int64, since string) any {
 		if d == 0 {
 			d = 30
 		}
-		cutoff = dbSvCoreCutoffISO(c, d)
+		cutoff = DbSvCoreCutoffISO(c, d)
 	}
-	g := dbGapLeanState(c)
+	g := DbGapLeanState(c)
 	return c.Memo("db_gap_lean.verified|"+cutoff, func() any { return g.verified(cutoff) })
 }
 
-// dbGapLeanState is what this build has read of the transcripts (shared with
+// DbGapLeanState is what this build has read of the transcripts (shared with
 // lean_resume_carry.summary, dsh_lean_carry_windows.go).
-func dbGapLeanState(c *dbcore.DbCtx) *dbGapLean {
+func DbGapLeanState(c *dbcore.DbCtx) *DbGapLean {
 	return c.Memo("db_gap_lean.state", func() any {
-		return &dbGapLean{c: c, paths: map[string]string{}, scans: map[string]dbGapLeanScanned{},
+		return &DbGapLean{C: c, paths: map[string]string{}, scans: map[string]dbGapLeanScanned{},
 			history: map[string][]dbGapLeanComp{}}
-	}).(*dbGapLean)
+	}).(*DbGapLean)
 }
 
 // dbGapLeanTry runs fn as verified_summary's `except Exception`: true when an
@@ -79,7 +81,7 @@ func dbGapLeanState(c *dbcore.DbCtx) *dbGapLean {
 func dbGapLeanTry(fn func()) bool {
 	exc, raised := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbGapLeanRaise, dbcore.DbSvCoreRaise, store.ColDBError, colTBExc, store.ColHandoff:
+		case DbGapLeanRaise, dbcore.DbSvCoreRaise, store.ColDBError, collect.ColTBExc, store.ColHandoff:
 			return true
 		}
 		return false
@@ -90,16 +92,16 @@ func dbGapLeanTry(fn func()) bool {
 	return raised
 }
 
-func (g *dbGapLean) verified(cutoff string) (res any) {
+func (g *DbGapLean) verified(cutoff string) (res any) {
 	if dbGapLeanTry(func() { res = g.verifiedRun(cutoff) }) {
 		return nil
 	}
 	return res
 }
 
-func (g *dbGapLean) verifiedRun(cutoff string) any {
+func (g *DbGapLean) verifiedRun(cutoff string) any {
 	links := g.resolved()
-	db := dbSvCoreDB(g.c)
+	db := dbSvCoreDB(g.C)
 	rows, err := db.Query("SELECT id, timestamp, tokens_saved, cost_saved_usd, session_id, "+
 		"session_uuid, model, detail FROM savings_events "+
 		"WHERE event_type = ? AND timestamp >= ? ORDER BY timestamp", "resume_lean", cutoff)
@@ -111,31 +113,31 @@ func (g *dbGapLean) verifiedRun(cutoff string) any {
 	var comps []dbGapLeanComp
 	haveComps := false
 	for _, r := range rows {
-		row := dbGapLeanRow{id: r[0], ts: r[1], tokens: r[2], sessionID: r[4], sessionUUID: r[5], model: r[6], detail: r[7]}
+		row := DbGapLeanRow{Id: r[0], Ts: r[1], Tokens: r[2], SessionID: r[4], SessionUUID: r[5], Model: r[6], Detail: r[7]}
 		for _, v := range r {
 			if _, isBlob := v.([]byte); isBlob {
 				pyx.PtQFail("db_gap_lean_blob_column")
 			}
 		}
 		if !haveComps {
-			ev, ok := g.eventDT(row.ts)
+			ev, ok := g.EventDT(row.Ts)
 			comps, haveComps = g.userHistory(ev, ok), true
 		}
-		detail := dbGapLeanDetail(row.detail)
+		detail := dbGapLeanDetail(row.Detail)
 		if !strings.Contains(detail, "receiver=") {
-			id, isInt := row.id.(int64)
+			id, isInt := row.Id.(int64)
 			receiver, linked := links[id]
 			if !isInt || !linked || receiver == "" {
 				continue
 			}
-			row.detail = detail + " receiver=" + receiver
+			row.Detail = detail + " receiver=" + receiver
 		}
 		s := g.memoScore(row, comps)
 		if !s.eligible {
 			continue
 		}
 		events++
-		saved := dbGapLeanInt(row.tokens)
+		saved := DbGapLeanInt(row.Tokens)
 		tokens = quality.PtQAddInt(tokens, quality.PtQAddInt(max(0, saved), s.carryTokens))
 		cost = float64(cost + float64(s.oneshot+s.carryCost))
 	}
@@ -143,9 +145,9 @@ func (g *dbGapLean) verifiedRun(cutoff string) any {
 		{K: "cost_saved_usd", V: pyx.RoundN(pyx.Fl(cost), 6).F}, {K: "evidence", V: "estimated"}}
 }
 
-// dbGapLeanRow is one savings_events row of _events().
-type dbGapLeanRow struct {
-	id, ts, tokens, sessionID, sessionUUID, model, detail any
+// DbGapLeanRow is one savings_events row of _events().
+type DbGapLeanRow struct {
+	Id, Ts, Tokens, SessionID, SessionUUID, Model, Detail any
 }
 
 // dbGapLeanDetail is row.get('detail') or the empty str, where Python then tests `in` or
@@ -169,8 +171,8 @@ func dbGapLeanDetail(v any) string {
 	return ""
 }
 
-// dbGapLeanInt is int(v or 0) for a savings_events value.
-func dbGapLeanInt(v any) int64 {
+// DbGapLeanInt is int(v or 0) for a savings_events value.
+func DbGapLeanInt(v any) int64 {
 	switch x := v.(type) {
 	case nil:
 		return 0
@@ -214,10 +216,10 @@ func dbGapLeanStr(v any) string {
 }
 
 // sidFor is _sid_for(row, m) ("" = None).
-func (g *dbGapLean) sidFor(row dbGapLeanRow) string {
-	raw := row.sessionUUID
+func (g *DbGapLean) SidFor(row DbGapLeanRow) string {
+	raw := row.SessionUUID
 	if !dbcore.DbPricingSQLTruthy(raw) {
-		raw = row.sessionID
+		raw = row.SessionID
 	}
 	if !dbcore.DbPricingSQLTruthy(raw) {
 		return ""
@@ -233,15 +235,15 @@ func (g *dbGapLean) sidFor(row dbGapLeanRow) string {
 }
 
 // eventDT is _event_dt(m, ts): naive UTC microseconds; ok=false is None.
-func (g *dbGapLean) eventDT(ts any) (int64, bool) {
+func (g *DbGapLean) EventDT(ts any) (int64, bool) {
 	if us, ok := ledger.ColCtdEventUTC(ts); ok {
 		return us, true
 	}
-	return colFVStrptime(ts)
+	return collect.ColFVStrptime(ts)
 }
 
 // transcriptFor is _transcript_for(sid, m) ("" = None), once per session and build.
-func (g *dbGapLean) transcriptFor(sid string) string {
+func (g *DbGapLean) TranscriptFor(sid string) string {
 	if p, seen := g.paths[sid]; seen {
 		return p
 	}
@@ -250,8 +252,8 @@ func (g *dbGapLean) transcriptFor(sid string) string {
 	return p
 }
 
-func (g *dbGapLean) transcriptLookup(sid string) string {
-	if db, err := g.c.DB(); err == nil {
+func (g *DbGapLean) transcriptLookup(sid string) string {
+	if db, err := g.C.DB(); err == nil {
 		r, qerr := db.QueryRow("SELECT jsonl_path FROM session_log WHERE session_uuid=? AND jsonl_path IS NOT NULL ORDER BY id DESC LIMIT 1", sid)
 		if qerr == nil && r != nil {
 			p, isStr := r[0].(string)
@@ -266,7 +268,7 @@ func (g *dbGapLean) transcriptLookup(sid string) string {
 	if strings.ContainsAny(sid, "*?[") {
 		pyx.PtQFail("db_gap_lean_glob_pattern_sid")
 	}
-	base := filepath.Join(g.c.ClaudeDir, "projects")
+	base := filepath.Join(g.C.ClaudeDir, "projects")
 	ents, err := os.ReadDir(base)
 	if err != nil {
 		return ""
@@ -298,15 +300,15 @@ func (g *dbGapLean) transcriptLookup(sid string) string {
 
 // resolved is lean_resume_receivers.resolved(conn) inside verified_summary's try: any
 // exception is {}.
-func (g *dbGapLean) resolved() (out map[int64]string) {
+func (g *DbGapLean) resolved() (out map[int64]string) {
 	if dbGapLeanTry(func() { out = g.resolvedRun() }) {
 		return map[int64]string{}
 	}
 	return out
 }
 
-func (g *dbGapLean) resolvedRun() map[int64]string {
-	db := dbSvCoreDB(g.c)
+func (g *DbGapLean) resolvedRun() map[int64]string {
+	db := dbSvCoreDB(g.C)
 	intOf := func(v any) int64 {
 		n, ok := v.(int64)
 		if !ok {
@@ -316,7 +318,7 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 	}
 	var order []int64
 	cands := map[int64]map[string]bool{}
-	for _, r := range colTBQuery(db, "SELECT event_id,receiver,path,size,mtime_ns FROM lean_receiver_candidates") {
+	for _, r := range collect.ColTBQuery(db, "SELECT event_id,receiver,path,size,mtime_ns FROM lean_receiver_candidates") {
 		path, isStr := r[2].(string)
 		if !isStr || strings.ContainsRune(path, 0) {
 			dbGapLeanThrow("TypeError: candidate path")
@@ -354,20 +356,20 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 		return map[int64]string{}
 	}
 	events, prefixes := map[int64]*float64{}, map[int64]string{}
-	for _, r := range colTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id) FROM savings_events WHERE event_type='resume_lean'") {
+	for _, r := range collect.ColTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id) FROM savings_events WHERE event_type='resume_lean'") {
 		ident := intOf(r[0])
 		if _, in := single[ident]; !in {
 			continue
 		}
 		var when *float64
-		if e, ok := colLREpoch(r[1]); ok {
+		if e, ok := collect.ColLREpoch(r[1]); ok {
 			when = &e
 		}
 		sid := ""
 		if dbcore.DbPricingSQLTruthy(r[2]) {
 			sid = dbGapLeanStr(r[2])
 		}
-		events[ident], prefixes[ident] = when, strings.ToLower(colTailRunePrefix(sid, 8))
+		events[ident], prefixes[ident] = when, strings.ToLower(collect.ColTailRunePrefix(sid, 8))
 	}
 	var kept []int64
 	for _, ident := range singleOrder {
@@ -383,7 +385,7 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 	covered := map[string]int64{}
 	var genRows [][]any
 	if r, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='lean_receiver_generations'"); err == nil && r != nil {
-		genRows = colTBQuery(db, "SELECT generation,max_event_id FROM lean_receiver_generations")
+		genRows = collect.ColTBQuery(db, "SELECT generation,max_event_id FROM lean_receiver_generations")
 	}
 	for _, r := range genRows {
 		gen, isStr := r[0].(string)
@@ -394,7 +396,7 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 	}
 	type scan struct{ size, mtime, top int64 }
 	scans := map[string][]scan{}
-	for _, r := range colTBQuery(db, "SELECT path,size,mtime_ns,generation FROM lean_receiver_scans") {
+	for _, r := range collect.ColTBQuery(db, "SELECT path,size,mtime_ns,generation FROM lean_receiver_scans") {
 		gen, isStr := r[3].(string)
 		if !isStr {
 			continue
@@ -516,7 +518,7 @@ func dbGapLeanCouldHold(start any, mtimeS float64, when *float64) bool {
 	if start == nil {
 		return true
 	}
-	begin, ok := colLREpoch(start)
+	begin, ok := collect.ColLREpoch(start)
 	return !ok || begin <= float64(*when+dbGapLeanMargin)
 }
 
@@ -528,7 +530,7 @@ type dbGapLeanSessionRow struct {
 }
 
 func dbGapLeanSessionRows(db *platform.SqlDB) []dbGapLeanSessionRow {
-	cols := colTBColumns(db, "session_log")
+	cols := collect.ColTBColumns(db, "session_log")
 	var days []string
 	for _, c := range []string{"first_activity_day", "date"} {
 		if cols[c] {
@@ -547,7 +549,7 @@ func dbGapLeanSessionRows(db *platform.SqlDB) []dbGapLeanSessionRow {
 		day = days[0]
 	}
 	var out []dbGapLeanSessionRow
-	for _, r := range colTBQuery(db, "SELECT session_uuid,jsonl_path,"+day+" FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id") {
+	for _, r := range collect.ColTBQuery(db, "SELECT session_uuid,jsonl_path,"+day+" FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id") {
 		path, ok := r[1].(string)
 		if !ok || strings.ContainsRune(path, 0) {
 			dbGapLeanThrow("TypeError: Path() of a jsonl_path that is not a str")
@@ -557,7 +559,7 @@ func dbGapLeanSessionRows(db *platform.SqlDB) []dbGapLeanSessionRow {
 		}
 		var start any
 		if dbcore.DbPricingSQLTruthy(r[2]) {
-			s := colTailRunePrefix(colTailStr(r[2], "lean_receivers_start_type"), 10)
+			s := collect.ColTailRunePrefix(collect.ColTailStr(r[2], "lean_receivers_start_type"), 10)
 			if s != "" {
 				if s[0] >= 0x80 {
 					pyx.PtQFail("db_gap_lean_receivers_start_unicode") // str.isdigit beyond ASCII
@@ -586,34 +588,34 @@ func dbGapLeanDeliveries(path string) ([]dbGapLeanDelivery, bool) {
 	}
 	var out []dbGapLeanDelivery
 	for _, lb := range ledger.ColRevLines(raw) {
-		if !strings.Contains(string(lb), colLRMark) {
+		if !strings.Contains(string(lb), collect.ColLRMark) {
 			continue
 		}
 		obj := dbGapLeanLoadsLine(lb)
 		if obj == nil {
 			continue
 		}
-		att := dbGapLeanOrDict(colGet(obj, "attachment"))
-		if !ledger.ColCtdJSONEqStr(colGet(obj, "type"), "attachment") || store.ColTruthy(colGet(obj, "isSidechain")) {
+		att := dbGapLeanOrDict(collect.ColGet(obj, "attachment"))
+		if !ledger.ColCtdJSONEqStr(collect.ColGet(obj, "type"), "attachment") || store.ColTruthy(collect.ColGet(obj, "isSidechain")) {
 			continue
 		}
 		attD := dbGapLeanMustDict(att)
-		if !ledger.ColCtdJSONEqStr(colGet(attD, "type"), "hook_additional_context") {
+		if !ledger.ColCtdJSONEqStr(collect.ColGet(attD, "type"), "hook_additional_context") {
 			continue
 		}
-		when, ok := colLREpoch(colGet(obj, "timestamp"))
+		when, ok := collect.ColLREpoch(collect.ColGet(obj, "timestamp"))
 		if !ok {
 			continue
 		}
 		text := pyx.JsonDumps(attD, true, false)
 		for i := 0; ; {
-			j := strings.Index(text[i:], colLRMark)
+			j := strings.Index(text[i:], collect.ColLRMark)
 			if j < 0 {
 				break
 			}
-			start := i + j + len(colLRMark)
+			start := i + j + len(collect.ColLRMark)
 			i = i + j + 1
-			if start+9 > len(text) || !colLRHex8(text[start:start+8]) || !strings.ContainsRune(", )", rune(text[start+8])) {
+			if start+9 > len(text) || !collect.ColLRHex8(text[start:start+8]) || !strings.ContainsRune(", )", rune(text[start+8])) {
 				continue
 			}
 			out = append(out, dbGapLeanDelivery{strings.ToLower(text[start : start+8]), when})

@@ -1,4 +1,4 @@
-package main
+package hookmisc
 
 // st_status.go: the read-modify-write of hook-status.json. The Stop hook and
 // the flush worker both set their own keys in it and run concurrently across

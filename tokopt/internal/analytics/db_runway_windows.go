@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_runway_windows.go: the subscription runway card (unit "runway", key "runway"), as
 // generate_standalone_dashboard computes it: savings.runway_snapshot(days=30,
@@ -11,7 +11,7 @@ package main
 //	_measure/savings.runway_snapshot (and its _window_overage_usd)  dbRunwaySnapshot / dbRunwayOverage
 //	_measure/savings._runway_routing_lever / _routing_direction     dbRunwayRoutingLever / dbRunwayDirection
 //	_measure/savings._weekly_full_savings / _positive_full_value    dbRunwayWeeklySignal
-//	_measure/cache_policy._keepwarm_read_meters                      dbRunwayReadMeters
+//	_measure/cache_policy._keepwarm_read_meters                      DbRunwayReadMeters
 //	_measure/savings_story.last_known_windows                        dbRunwayLastKnown
 //	_measure/headline.input_traffic, savings._runway_saved_tokens, runway_all_in.safe_extra_work /
 //	  extra_work, limit_units.plan_limits_summary / limit_units / model_card_ratios /
@@ -20,9 +20,9 @@ package main
 //	                                                                 db_runway_counted_windows.go
 //
 // Order: the runway is the last producer call. The savings units have run and savings-closes
-// resolved the held cold-guard prompts (dbSvEstColdRefresh), so:
+// resolved the held cold-guard prompts (DbSvEstColdRefresh), so:
 //   - safe_extra_work's _get_merged_savings(30) is the build memo's deep copy of the first
-//     30-day merged view: the cold_guard_estimated from before the refresh (dbSvEstMerged's
+//     30-day merged view: the cold_guard_estimated from before the refresh (DbSvEstMerged's
 //     memo);
 //   - plan_limits_summary's cold_guard.estimate(days=30) and the weekly window's merged view
 //     (skip_comparison: a new memo key) take the estimate afresh.
@@ -44,6 +44,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
@@ -99,7 +101,7 @@ func dbRunwayBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 	if !isDict {
 		pyx.PtQFail("db_runway_token_headline")
 	}
-	dbSvEstColdRefresh(c) // done by savings-closes: the markers are resolved by now
+	DbSvEstColdRefresh(c) // done by savings-closes: the markers are resolved by now
 	var snap any
 	if dbRunwayCatch(func() { snap = dbRunwaySnapshot(c, th) }) {
 		snap = nil
@@ -217,19 +219,19 @@ func dbRunwayWeekSince(c *dbcore.DbCtx, resets any) string {
 	if dbRunwayStampRange(ws) != dbRunwayStampOK {
 		return ""
 	}
-	return dbSvEstFromTimestampISO(ws, c.Loc)
+	return DbSvEstFromTimestampISO(ws, c.Loc)
 }
 
 // ---- _keepwarm_read_meters -----------------------------------------------------------------
 
 // dbRunwayMeters is the dict _keepwarm_read_meters returns (float64 or nil fields).
 type dbRunwayMeters struct {
-	available, stale          bool
-	fh, sd, sdResets, ts, age any
+	Available, Stale          bool
+	Fh, Sd, sdResets, ts, Age any
 }
 
-func dbRunwayReadMeters(c *dbcore.DbCtx, now float64) dbRunwayMeters {
-	out := dbRunwayMeters{stale: true}
+func DbRunwayReadMeters(c *dbcore.DbCtx, now float64) dbRunwayMeters {
+	out := dbRunwayMeters{Stale: true}
 	v, ok := dbRunwayReadJSON(filepath.Join(c.RuntimeDir, "token-optimizer", "rate-limits.json"))
 	if !ok {
 		return out
@@ -248,12 +250,12 @@ func dbRunwayReadMeters(c *dbcore.DbCtx, now float64) dbRunwayMeters {
 	}
 	if isNum {
 		age := pyx.MaxN(pyx.Fl(0.0), pyx.Fl(float64(now-ts.Float()))).F
-		out.age = age
-		out.stale = age > dbRunwayMeterStaleSeconds
+		out.Age = age
+		out.Stale = age > dbRunwayMeterStaleSeconds
 		out.ts = ts.Float()
 	}
-	out.available = fh != nil || sd != nil
-	out.fh, out.sd, out.sdResets = fh, sd, sdResets
+	out.Available = fh != nil || sd != nil
+	out.Fh, out.Sd, out.sdResets = fh, sd, sdResets
 	return out
 }
 
@@ -331,7 +333,7 @@ func dbRunwayWeeklySignal(c *dbcore.DbCtx, resets any, now float64) bool {
 		// disagree: the caller falls back to counted savings.
 		return false
 	}
-	saving := pyx.MaxN(pyx.Fl(0.0), pyx.MinN(pyx.Fl(pool.transformation), pyx.Fl(pool.actual))).F
+	saving := pyx.MaxN(pyx.Fl(0.0), pyx.MinN(pyx.Fl(pool.Transformation), pyx.Fl(pool.actual))).F
 	// The comparison covers only the days after the baseline; the subscription week
 	// (start/end, reset) is reported apart from what was compared.
 	compared := dbSvRouteActWin{startUS, endUS}
@@ -345,12 +347,12 @@ func dbRunwayWeeklySignal(c *dbcore.DbCtx, resets any, now float64) bool {
 		{K: "resets_at", V: r},
 		{K: "compared_start", V: dbCountedISOUTC(compared.startUS)}, {K: "compared_end", V: dbCountedISOUTC(compared.endUS)},
 		{K: "method", V: "full workload"},
-		{K: "uncapped_usd", V: dbRunwayRound(pool.transformation, 2)},
+		{K: "uncapped_usd", V: dbRunwayRound(pool.Transformation, 2)},
 		{K: "actual_usd", V: dbRunwayRound(pool.actual, 2)},
 		{K: "counterfactual_usd", V: dbRunwayRound(pool.cf, 2)},
-		{K: "units", V: pool.nUnits.Value()}, {K: "work_unit", V: pool.unit},
+		{K: "units", V: pool.nUnits.Value()}, {K: "work_unit", V: pool.Unit},
 	}
-	if pool.unit == "api_call" {
+	if pool.Unit == "api_call" {
 		value = append(value, pyx.JsonKV{K: "api_calls", V: pool.nUnits.Value()})
 	}
 	value = append(value, pyx.JsonKV{K: "anchor_month", V: pool.anchorMonth}, pyx.JsonKV{K: "coverage", V: pool.coverage},
@@ -363,7 +365,7 @@ func dbRunwayWeeklySignal(c *dbcore.DbCtx, resets any, now float64) bool {
 	if err != nil {
 		pyx.PtQFail("db_runway_version")
 	}
-	_ = colTailWriteBaselineState(cachePath, pyx.JsonObj{ // except OSError: pass
+	_ = collect.ColTailWriteBaselineState(cachePath, pyx.JsonObj{ // except OSError: pass
 		{K: "computed_at", V: float64(endUS) / 1e6}, {K: "start", V: startISO}, {K: "anchor_stamp", V: stamp},
 		{K: "activity_basis", V: int64(3)}, {K: "version", V: version}, {K: "value", V: value},
 	})
@@ -373,7 +375,7 @@ func dbRunwayWeeklySignal(c *dbcore.DbCtx, resets any, now float64) bool {
 // dbRunwayWeeklyPool is the weekly _session_weight_pool_savings(start.isoformat(), days=7,
 // activity_window=(start, end)); keyErr when a KeyError escaped it (caught by the caller). Any
 // other raise escaping the pool goes on to runway_snapshot's except Exception.
-func dbRunwayWeeklyPool(c *dbcore.DbCtx, startISO string, startUS, endUS int64) (pool *dbSvRoutePool, keyErr bool) {
+func dbRunwayWeeklyPool(c *dbcore.DbCtx, startISO string, startUS, endUS int64) (pool *DbSvRoutePool, keyErr bool) {
 	e, raised := platform.CatchAs[dbcore.DbSvRouteRaise](func() {
 		pool = dbSvRouteWeightPool(c, startISO, 7, &dbSvRouteActWin{startUS, endUS})
 	})
@@ -616,8 +618,8 @@ func (o *dbRunwayOverage) compute(since string) *dbRunwayWeek {
 // dbRunwaySnapshot is runway_snapshot(days=30, token_headline=th); nil is None.
 func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
 	now := dbcore.DbEpoch(c.Now())
-	m := dbRunwayReadMeters(c, now)
-	meterStale := m.stale || !m.available
+	m := DbRunwayReadMeters(c, now)
+	meterStale := m.Stale || !m.Available
 	weekly := dbRunwayWeeklySignal(c, m.sdResets, now)
 
 	traffic, saved, ok := dbRunwayLedger(c)
@@ -657,11 +659,11 @@ func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
 		key, label string
 		span       int64
 		used       any
-	}{{"five_hour", "5h", 5, m.fh}, {"seven_day", "7d", 168, m.sd}} {
+	}{{"five_hour", "5h", 5, m.Fh}, {"seven_day", "7d", 168, m.Sd}} {
 		if wd.used == nil {
 			continue
 		}
-		if m.age != nil && m.age.(float64) > float64(wd.span*3600) {
+		if m.Age != nil && m.Age.(float64) > float64(wd.span*3600) {
 			continue
 		}
 		used := wd.used.(float64)
@@ -755,10 +757,10 @@ func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
 		{K: "window_savings_basis", V: basis},
 		{K: "period_days", V: int64(dbRunwayDays)},
 		{K: "limit_units", V: plan},
-		{K: "meter_age_s", V: m.age},
+		{K: "meter_age_s", V: m.Age},
 		{K: "meter_ts", V: m.ts},
 		{K: "meter_stale", V: meterStale},
-		{K: "meter_available", V: m.available},
+		{K: "meter_available", V: m.Available},
 		{K: "proxy", V: dbRunwayProxy},
 	}
 }
@@ -772,7 +774,7 @@ func dbRunwayLastKnown(m dbRunwayMeters, mult float64, live []any) []any {
 	for _, w := range []struct {
 		key, label string
 		used       any
-	}{{"five_hour", "5h", m.fh}, {"seven_day", "7d", m.sd}} {
+	}{{"five_hour", "5h", m.Fh}, {"seven_day", "7d", m.Sd}} {
 		if w.used == nil {
 			continue
 		}

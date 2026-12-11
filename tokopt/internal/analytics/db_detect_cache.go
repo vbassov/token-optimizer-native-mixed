@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_detect_cache.go: detectors/cache_instability.py, the CLAUDE.md prefix signals (timestamps,
 // auto-generated sections, volatile @imports), the MCP server-set diff (which writes
@@ -291,7 +291,7 @@ func dbDetectStateDir(c *dbcore.DbCtx) string {
 		}
 		return p
 	}
-	if pd := fdPluginDataIdentity(c.ClaudeDir); pd != "" {
+	if pd := FdPluginDataIdentity(c.ClaudeDir); pd != "" {
 		return filepath.Join(pd, "data")
 	}
 	return filepath.Join(c.ClaudeDir, "token-optimizer", "data")

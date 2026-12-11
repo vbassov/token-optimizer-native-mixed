@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_trends_fcc_windows.go: trends["first_call_context"].
 //

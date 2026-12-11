@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 // Security checks of `dashboard --serve`. Everything lives under t.TempDir();
 // no server listens and no process is started.

@@ -1,4 +1,4 @@
-package main
+package dashboard
 
 // dm_post.go: Handler.do_POST of the generated dashboard-server.py. Layered
 // defence first (loopback peer, Host allowlist, Origin, per-install token),

@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_counted.go: the counted-ledger cards of the dashboard's savings payload (unit
 // "savings-counted", dashboard-contract.md 7.2): savings.counted_cumulative,
@@ -27,7 +27,7 @@ package main
 // action_savings (unit savings-story), so those keys stay unregistered.
 //
 // For later units: c.Result("savings-counted") gives the three paths above;
-// dbCountedSummary(c, days, true) is _counted_cumulative_summary(days=days) for any
+// DbCountedSummary(c, days, true) is _counted_cumulative_summary(days=days) for any
 // other window (since_install, runway_all_in, the status bar).
 
 import (
@@ -68,8 +68,8 @@ var dbCountedRowColumns = []string{"event_key", "source", "session_uuid", "event
 func dbCountedBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	// Each call is wrapped in `except Exception: {"available": False}`; the summary
 	// itself returns that for the exceptions it catches and hands off the rest.
-	cumulative := dbCountedSummary(c, 0, false)
-	period := dbCountedSummary(c, c.SavingsDays(), true)
+	cumulative := DbCountedSummary(c, 0, false)
+	period := DbCountedSummary(c, c.SavingsDays(), true)
 	breakdown, ok := dbcore.DbGet(period, "token_type_breakdown")
 	if !ok {
 		breakdown = pyx.JsonObj{}
@@ -99,10 +99,10 @@ func dbCountedGuard(out *pyx.JsonObj) {
 	}
 }
 
-// dbCountedSummary mirrors savings._counted_cumulative_summary(days, now=None): the
+// DbCountedSummary mirrors savings._counted_cumulative_summary(days, now=None): the
 // lifetime removal cohort (hasDays false) or the removals made in the last max(1, days)
 // days, with their later rereads. Reads stored rows only (never walks transcripts).
-func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
+func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
 	if st, err := os.Stat(c.TrendsDB); err != nil {
 		return pyx.JsonObj{{K: "available", V: false}} // not TRENDS_DB.exists()
 	} else if !st.Mode().IsRegular() {
@@ -118,7 +118,7 @@ func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 		}
 		startUS = endUS - n*86_400_000_000
 	}
-	dbCountedInitDB(c)
+	DbCountedInitDB(c)
 	db, err := c.DB()
 	if err != nil {
 		pyx.PtQFail("db_counted_trends_unreadable")
@@ -287,9 +287,9 @@ func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 	return out
 }
 
-// dbCountedInitDB is the summary's `conn = _init_trends_db()`: nothing on a current
+// DbCountedInitDB is the summary's `conn = _init_trends_db()`: nothing on a current
 // database, the native create/migrate otherwise (once per build: afterwards it is current).
-func dbCountedInitDB(c *dbcore.DbCtx) {
+func DbCountedInitDB(c *dbcore.DbCtx) {
 	ok := c.Memo("db_counted.init_trends_db", func() any {
 		if c.Env == nil || c.Env.TrendsDB == nil {
 			return false

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package advice
 
 // av_detc_detect_windows.go: deterministic_candidates.py detectors
 // (detect_sequences, detect_subagents, detect_polling, detect_check_turns)
@@ -13,6 +13,8 @@ import (
 	"encoding/binary"
 	"sort"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -415,34 +417,34 @@ func detcCheckTurns(traces []*detcTrace) []*detcCand {
 
 type detcPart struct {
 	model string
-	b     dbCoachBuckets // inp, out, cr, cc, cc_1h, cc_5m
+	b     analytics.DbCoachBuckets // inp, out, cr, cc, cc_1h, cc_5m
 }
 
 // turnParts is _turn_parts(t, split): the billed parts of one turn.
 func (s *detcScan) turnParts(t *detcTurn) []detcPart {
 	if t.usage != nil {
 		var out []detcPart
-		for _, p := range dbCoachBilledParts(s.x.db, t.usage, t.model, s.tier) {
-			out = append(out, detcPart{p.model, p.b})
+		for _, p := range analytics.DbCoachBilledParts(s.x.Db, t.usage, t.model, s.tier) {
+			out = append(out, detcPart{p.Model, p.B})
 		}
 		if len(out) > 0 {
 			return out
 		}
 	}
-	return []detcPart{{t.model, dbCoachBuckets{t.fresh, t.out, t.cr, t.cc, t.cc1h, t.cc5m}}}
+	return []detcPart{{t.model, analytics.DbCoachBuckets{t.fresh, t.out, t.cr, t.cc, t.cc1h, t.cc5m}}}
 }
 
 // price is the injected price(model, fresh, out, cache_read, cache_create, cc_1h, cc_5m)
 // of _deterministic_candidates_data; ok=false is None.
-func (s *detcScan) price(model string, b dbCoachBuckets) (float64, bool) {
+func (s *detcScan) price(model string, b analytics.DbCoachBuckets) (float64, bool) {
 	if model == "" || model == "unknown" {
 		return 0, false
 	}
 	if b[4] != 0 || b[5] != 0 {
 		c1, c5 := b[4], b[5]
-		return dbcore.DbPricingModelCost(s.x.db, model, b[0], b[1], b[2], b[3], s.tier, &c1, &c5, false), true
+		return dbcore.DbPricingModelCost(s.x.Db, model, b[0], b[1], b[2], b[3], s.tier, &c1, &c5, false), true
 	}
-	return dbcore.DbPricingModelCost(s.x.db, model, b[0], b[1], b[2], b[3], s.tier, nil, nil, false), true
+	return dbcore.DbPricingModelCost(s.x.Db, model, b[0], b[1], b[2], b[3], s.tier, nil, nil, false), true
 }
 
 type detcStats struct {

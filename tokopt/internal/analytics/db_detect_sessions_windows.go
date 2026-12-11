@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_detect_sessions_windows.go: the session-detector block of audit.generate_coach_data
 // (audit.py:4250-4295): the 10 newest transcripts of the last 7 days, each parsed
@@ -10,6 +10,8 @@ package main
 import (
 	"os"
 	"path/filepath"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -57,7 +59,7 @@ func dbDetectColEnv(c *dbcore.DbCtx) *store.ColEnv {
 func dbDetectRecentSessions(c *dbcore.DbCtx, components any) (res dbDetectSessionsResult) {
 	defer dbcore.DbGuard(dbcore.DbDetectGuard)
 	e := dbDetectColEnv(c)
-	files := colFindAllJSONLDays(e, 7)
+	files := collect.ColFindAllJSONLDays(e, 7)
 	if len(files) > 10 {
 		files = files[:10]
 	}

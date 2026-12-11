@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_health_windows.go: the session-health card (unit "health"). Mirrors the
 // Windows branch of skills/token-optimizer/scripts/_measure/daemon.py
@@ -112,7 +112,7 @@ func dbHealthCollect(c *dbcore.DbCtx) pyx.JsonObj {
 
 		elapsedHuman := "unknown"
 		if s.elapsed != 0 {
-			elapsedHuman = mcFormatElapsed(s.elapsed)
+			elapsedHuman = McFormatElapsed(s.elapsed)
 		}
 		command := s.image
 		if !strings.HasSuffix(strings.ToLower(s.image), ".exe") {
@@ -124,7 +124,7 @@ func dbHealthCollect(c *dbcore.DbCtx) pyx.JsonObj {
 		}
 		var idleSeconds, idleHuman any
 		if hasIdle {
-			idleSeconds, idleHuman = idle, mcFormatElapsed(idle)
+			idleSeconds, idleHuman = idle, McFormatElapsed(idle)
 		}
 		flagList := make([]any, len(flags))
 		for i, f := range flags {
@@ -171,11 +171,11 @@ func dbHealthCollect(c *dbcore.DbCtx) pyx.JsonObj {
 	}
 	recommendations := []any{}
 	if stale > 0 {
-		recommendations = append(recommendations, strconv.Itoa(stale)+" session"+mcPlural(stale, "", "s")+
+		recommendations = append(recommendations, strconv.Itoa(stale)+" session"+McPlural(stale, "", "s")+
 			" running 24+ hours. Check if still needed, long sessions accumulate context bloat.")
 	}
 	if unknownAge > 0 {
-		recommendations = append(recommendations, strconv.Itoa(unknownAge)+" session"+mcPlural(unknownAge, "", "s")+
+		recommendations = append(recommendations, strconv.Itoa(unknownAge)+" session"+McPlural(unknownAge, "", "s")+
 			" missing start time (wmic and PowerShell Get-CimInstance both unavailable). "+
 			"Install PowerShell 7+ (winget install Microsoft.PowerShell) or use Task "+
 			"Manager to identify orphaned processes; STALE/ZOMBIE detection needs a "+
@@ -221,7 +221,7 @@ func dbHealthBelow2170(v string) bool {
 		}
 		nums = append(nums, int(n))
 	}
-	return mcVersionBelow(nums, []int{2, 1, 70})
+	return McVersionBelow(nums, []int{2, 1, 70})
 }
 
 // ---- installed version -----------------------------------------------------------
@@ -260,7 +260,7 @@ func dbHealthRuntimeBin(c *dbcore.DbCtx) string {
 // dbHealthInstalledVersion is the `claude --version` probe: stdout's first
 // word on exit 0, else None.
 func dbHealthInstalledVersion(c *dbcore.DbCtx) (string, bool) {
-	out, ok := mcHidden(10*time.Second, dbHealthRuntimeBin(c), "--version")
+	out, ok := McHidden(10*time.Second, dbHealthRuntimeBin(c), "--version")
 	if !ok {
 		return "", false
 	}
@@ -296,7 +296,7 @@ func dbHealthSessions(c *dbcore.DbCtx) []dbHealthSession {
 	if err != nil {
 		return nil // the PowerShell listing failed: no sessions
 	}
-	cim := map[uint32]*mcDetail{}
+	cim := map[uint32]*McDetail{}
 	start := map[uint32]string{}
 	electron := map[uint32]bool{}
 	var claude []platform.Proc
@@ -305,20 +305,20 @@ func dbHealthSessions(c *dbcore.DbCtx) []dbHealthSession {
 			continue
 		}
 		claude = append(claude, p)
-		d := &mcDetail{ppid: p.Ppid}
+		d := &McDetail{Ppid: p.Ppid}
 		if h, ok := platform.OpenLimited(p.Pid); ok {
-			d.path, d.cmdline = pyx.StripSpace(platform.ImagePath(h)), pyx.StripSpace(platform.CommandLine(h))
+			d.Path, d.Cmdline = pyx.StripSpace(platform.ImagePath(h)), pyx.StripSpace(platform.CommandLine(h))
 			start[p.Pid] = platform.StartTimeUTC(h)
 			_ = syscall.CloseHandle(h)
 		}
 		cim[p.Pid] = d
-		if d.ppid != 0 && mcHasTypeArg(mcOptionArgs(d.cmdline)) {
-			electron[d.ppid] = true
+		if d.Ppid != 0 && McHasTypeArg(McOptionArgs(d.Cmdline)) {
+			electron[d.Ppid] = true
 		}
 	}
-	var names map[uint32]mcName
+	var names map[uint32]McName
 	if len(cim) > 0 {
-		names = mcProcessNames(list)
+		names = McProcessNames(list)
 	}
 	// Get-Process order: by name without extension, then id.
 	sort.SliceStable(claude, func(i, j int) bool {
@@ -338,7 +338,7 @@ func dbHealthSessions(c *dbcore.DbCtx) []dbHealthSession {
 		if p.Pid == 0 {
 			continue
 		}
-		identity := mcClassify(image, p.Pid, cim[p.Pid], electron, names)
+		identity := McClassify(image, p.Pid, cim[p.Pid], electron, names)
 		// Get-Process StartTime and CIM CreationDate come from one handle here:
 		// they agree whenever the start time is readable.
 		if identity == "terminal_cli" && start[p.Pid] == "" {
@@ -366,7 +366,7 @@ var dbHealthPSCreationRe = pyx.LazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:
 // dbHealthCreation is _windows_process_creation(pid): wmic, then PowerShell.
 func dbHealthCreation(c *dbcore.DbCtx, pid uint32) (string, int64, bool) {
 	id := strconv.FormatUint(uint64(pid), 10)
-	if out, ok := mcHidden(10*time.Second, "wmic", "process", "where", "ProcessId="+id, "get", "CreationDate", "/format:list"); ok {
+	if out, ok := McHidden(10*time.Second, "wmic", "process", "where", "ProcessId="+id, "get", "CreationDate", "/format:list"); ok {
 		for _, line := range pyx.SplitLines(out) {
 			v, found := strings.CutPrefix(pyx.StripSpace(line), "CreationDate=")
 			if !found {
@@ -377,7 +377,7 @@ func dbHealthCreation(c *dbcore.DbCtx, pid uint32) (string, int64, bool) {
 			}
 		}
 	}
-	out, ok := mcHidden(10*time.Second, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+	out, ok := McHidden(10*time.Second, "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
 		"(Get-CimInstance Win32_Process -Filter 'ProcessId="+id+"').CreationDate | ForEach-Object { $_.ToString('o') }")
 	if !ok || pyx.StripSpace(out) == "" {
 		return "", 0, false
@@ -505,7 +505,7 @@ func dbHealthActivity(c *dbcore.DbCtx, pid uint32, elapsed int64, now float64) (
 	if err != nil || !utf8.Valid(raw) {
 		return none("unreadable")
 	}
-	v, err := pyx.JsonLoads(ssDmnUniversalNewlines(string(raw)))
+	v, err := pyx.JsonLoads(SsDmnUniversalNewlines(string(raw)))
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("db_health_activity_json")
 	}
@@ -591,7 +591,7 @@ func dbHealthAutomatedTasks(c *dbcore.DbCtx, now time.Time) []string {
 			}
 		}
 	}
-	tasks, ok := mcAutomatedTasksOK()
+	tasks, ok := McAutomatedTasksOK()
 	if ok && path != "" {
 		if b, err := json.Marshal(dbHealthTasksCache{At: now.Unix(), Tasks: tasks}); err == nil {
 			_ = platform.WriteFileAtomic(path, b, 0o600)
@@ -600,10 +600,10 @@ func dbHealthAutomatedTasks(c *dbcore.DbCtx, now time.Time) []string {
 	return tasks
 }
 
-// dbHealthTasksForget drops the cached task list in snap: tokopt's own
+// DbHealthTasksForget drops the cached task list in snap: tokopt's own
 // schtasks /Create and /Delete call it, so the dashboard sees the change now,
 // not up to dbHealthTasksTTL later.
-func dbHealthTasksForget(snap string) {
+func DbHealthTasksForget(snap string) {
 	if snap != "" {
 		_ = os.Remove(filepath.Join(snap, dbHealthTasksFile))
 	}

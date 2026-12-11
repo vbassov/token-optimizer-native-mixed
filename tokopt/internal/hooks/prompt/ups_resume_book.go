@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_resume_book.go: the savings row of a lean resume
 // (continuity._log_resume_lean_savings -> trends._log_savings_event): the

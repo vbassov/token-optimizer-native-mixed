@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_tstream_windows.go: transcript_stream.records / open_transcript
 // (skills/token-optimizer/scripts/_measure/transcript_stream.py:16-41, 68-154,
@@ -32,10 +32,10 @@ import (
 
 // ---- the cursor ------------------------------------------------------------------------
 
-// colTSOpenRaw is transcript_stream.binary_lines(path) for a file over
+// ColTSOpenRaw is transcript_stream.binary_lines(path) for a file over
 // LARGE_BYTES: one records(path, raw=True) pass (binary_lines keeps no memo),
 // then each stored record text plus "\n". err != nil where records raises.
-func colTSOpenRaw(path string) (io.ReadCloser, error) {
+func ColTSOpenRaw(path string) (io.ReadCloser, error) {
 	key, ok := quality.ColTSKey(path)
 	if !ok {
 		return nil, quality.ErrColTSResolve

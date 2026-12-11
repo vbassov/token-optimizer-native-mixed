@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_filecache.go: what a dashboard scan extracted from one transcript, kept in
 // its own SQLite file (<cache root>/dashboard-cache.db) and served again while
@@ -26,17 +26,17 @@ import (
 )
 
 const (
-	dbFileCacheName = "dashboard-cache.db"
+	DbFileCacheName = "dashboard-cache.db"
 	dbFileCacheTTL  = 30 * 24 * time.Hour
 )
 
-// dbOpenFileCache opens (creating it when needed) the cache under root; nil when
+// DbOpenFileCache opens (creating it when needed) the cache under root; nil when
 // root is "" or the database cannot be used.
-func dbOpenFileCache(root string) *ledger.DbFileCache {
+func DbOpenFileCache(root string) *ledger.DbFileCache {
 	if root == "" || os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_CACHE") == "0" {
 		return nil
 	}
-	c := platform.CacheDBOpen(filepath.Join(root, dbFileCacheName), 2*time.Second)
+	c := platform.CacheDBOpen(filepath.Join(root, DbFileCacheName), 2*time.Second)
 	if c == nil {
 		return nil
 	}
@@ -59,7 +59,7 @@ func dbOpenFileCache(root string) *ledger.DbFileCache {
 		ok = err == nil
 	}
 	if !ok {
-		dbFileCacheClose(fc)
+		DbFileCacheClose(fc)
 		return nil
 	}
 	return fc
@@ -67,7 +67,7 @@ func dbOpenFileCache(root string) *ledger.DbFileCache {
 
 // close commits what the build stored, drops entries unused for 30 days and
 // closes the database.
-func dbFileCacheClose(fc *ledger.DbFileCache) {
+func DbFileCacheClose(fc *ledger.DbFileCache) {
 	if fc == nil {
 		return
 	}

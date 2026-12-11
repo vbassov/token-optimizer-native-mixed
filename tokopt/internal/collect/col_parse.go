@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_parse.go (P2): sessions._parse_session_jsonl(path) for `tokopt collect`,
 // in process: the native "session" projection + transcript.ComputeSession
@@ -36,8 +36,8 @@ func colEmptyModelBuckets() pyx.JsonObj {
 		{K: "cache_create_1h", V: int64(0)}, {K: "cache_create_5m", V: int64(0)}, {K: "output", V: int64(0)}}
 }
 
-// colPyInt is int(v or 0) for a decoded or Go-built number.
-func colPyInt(v any) int64 {
+// ColPyInt is int(v or 0) for a decoded or Go-built number.
+func ColPyInt(v any) int64 {
 	switch x := v.(type) {
 	case nil:
 		return 0
@@ -63,7 +63,7 @@ func colPyInt(v any) int64 {
 			}
 			return n
 		}
-		return colPyInt(pyx.FloatOf(x))
+		return ColPyInt(pyx.FloatOf(x))
 	}
 	store.ColFail("usage_int_of_type")
 	return 0
@@ -75,7 +75,7 @@ func colNetRequestIsEmpty(u pyx.JsonObj) bool {
 		return false
 	}
 	for _, f := range colBucketFields {
-		if colPyInt(pyx.PtQGet(u, f, nil)) != 0 {
+		if ColPyInt(pyx.PtQGet(u, f, nil)) != 0 {
 			return false
 		}
 	}
@@ -139,8 +139,8 @@ func colDailyUsageFromMerged(merged pyx.JsonObj) pyx.JsonObj {
 			combined = append(combined, pyx.JsonKV{K: day, V: nil})
 		}
 		b := colGetOrAdd(&ref.o, model, func() any { return colEmptyModelBuckets() }).(pyx.JsonObj)
-		colAddBuckets(b, colPyInt(pyx.PtQGet(u, "inp", nil)), colPyInt(pyx.PtQGet(u, "cr", nil)), colPyInt(pyx.PtQGet(u, "cc", nil)),
-			colPyInt(pyx.PtQGet(u, "cc_1h", nil)), colPyInt(pyx.PtQGet(u, "cc_5m", nil)), colPyInt(pyx.PtQGet(u, "out", nil)))
+		colAddBuckets(b, ColPyInt(pyx.PtQGet(u, "inp", nil)), ColPyInt(pyx.PtQGet(u, "cr", nil)), ColPyInt(pyx.PtQGet(u, "cc", nil)),
+			ColPyInt(pyx.PtQGet(u, "cc_1h", nil)), ColPyInt(pyx.PtQGet(u, "cc_5m", nil)), ColPyInt(pyx.PtQGet(u, "out", nil)))
 	}
 	for i := range combined {
 		combined[i].V = refs[combined[i].K].o

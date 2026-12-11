@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_struct_windows.go: the structural cards of the savings payload (unit
 // "savings-structural"): savings.structural_detail, savings.structural_potential and

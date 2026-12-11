@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // ups_quality.go: the `quality-cache --warn --quiet` subcommand of the
 // UserPromptSubmit runner (userpromptsubmit_runner._sub_quality_cache_warn):

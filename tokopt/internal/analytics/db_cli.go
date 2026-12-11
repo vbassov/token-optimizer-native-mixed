@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_cli.go: `tokopt dashboard-build`.
 //
@@ -24,7 +24,7 @@ import (
 
 const dbExitFallback = 75
 
-func runDashboardBuild(args []string) int {
+func RunDashboardBuild(args []string) int {
 	fl := flag.NewFlagSet("dashboard-build", flag.ContinueOnError)
 	out := fl.String("out", "", "write data.json and units.json here instead of the page")
 	days := fl.Int("days", 0, "history window (default: the persisted one)")
@@ -39,7 +39,7 @@ func runDashboardBuild(args []string) int {
 		return 2
 	}
 	var c *dbcore.DbCtx
-	if err := dbRecover(func() (err error) {
+	if err := DbRecover(func() (err error) {
 		c, err = dbcore.DbNewCtx(now)
 		return err
 	}); err != nil {
@@ -57,7 +57,7 @@ func runDashboardBuild(args []string) int {
 	}
 	path, err := dbGenerate(c)
 	switch {
-	case errors.Is(err, errDbFallback):
+	case errors.Is(err, ErrDbFallback):
 		fmt.Fprintln(os.Stderr, "dashboard-build:", err)
 		return dbExitFallback
 	case err != nil:
@@ -73,12 +73,12 @@ func runDashboardBuild(args []string) int {
 // dbDump is the A/B mode (the Python-era harness hook_equivalence_dashboard.py,
 // in git history: `git show a4a4ad61^:native/tests/hook_equivalence_dashboard.py`).
 func dbDump(c *dbcore.DbCtx, dir string) error {
-	built, err := dbBuild(c, nil)
+	built, err := DbBuild(c, nil)
 	if err != nil {
 		return err
 	}
 	var data, report string
-	if err := dbRecover(func() error {
+	if err := DbRecover(func() error {
 		data = pyx.JsonDumps(built.Data, true, false)
 		units, failed := map[string]any{}, map[string]any{}
 		for id, keys := range built.Units {

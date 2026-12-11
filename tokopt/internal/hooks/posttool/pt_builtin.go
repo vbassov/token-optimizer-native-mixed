@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_builtin.go: Grep/Glob results of 4096+ characters (archive_result's
 // builtin branch): builtin_tool_compress.maybe_emit_builtin_replacement with
@@ -135,7 +135,7 @@ func (b *ptBuiltinRegexps) isErrorOrWarning(vis *ptVisRegexps, line string) bool
 	if ptHasPrefixAny(st, []string{"rg:", "grep:", "Error:", "Warning:", "FATAL:", "ERROR:"}) {
 		return true
 	}
-	return ptIsErrorOrFailureLine(vis, st, false, true) || pyx.ReSearch(b.errWarn, st) != nil
+	return PtIsErrorOrFailureLine(vis, st, false, true) || pyx.ReSearch(b.errWarn, st) != nil
 }
 
 func (b *ptBuiltinRegexps) trimMatch(vis *ptVisRegexps, body string) string {
@@ -424,7 +424,7 @@ func ptBuiltinTotal(v any) (*int, bool) {
 // ptBuildBuiltinOutput is build_builtin_updated_output: (updated, origChars,
 // repChars, built, sure).
 func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, footer string) (pyx.JsonObj, int, int, bool, bool) {
-	b, vis, eg := ptBuiltinRegex(), ptVisRegex(), ptEmitGateRegex()
+	b, vis, eg := ptBuiltinRegex(), PtVisRegex(), PtEmitGateRegex()
 	if b == nil || vis == nil || eg == nil {
 		return nil, 0, 0, false, false
 	}
@@ -642,13 +642,13 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 	return true, true
 }
 
-var ptCostRe = pyx.LazyRe(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
+var PtCostRe = pyx.LazyRe(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
 
-// ptSavingsCostPerMtok is _estimate_savings_cost_per_mtok; ok=false when
+// PtSavingsCostPerMtok is _estimate_savings_cost_per_mtok; ok=false when
 // float() or str.lower() might read the environment differently.
-func ptSavingsCostPerMtok() (float64, bool) {
+func PtSavingsCostPerMtok() (float64, bool) {
 	if o := strings.TrimFunc(os.Getenv("TOKEN_OPTIMIZER_COST_PER_MTOK"), pyx.IsPySpace); o != "" {
-		if !ptCostRe().MatchString(o) {
+		if !PtCostRe().MatchString(o) {
 			return 0, false
 		}
 		if v, err := strconv.ParseFloat(o, 64); err == nil && v > 0 && !math.IsInf(v, 0) {
@@ -679,9 +679,9 @@ func ptSavingsCostPerMtok() (float64, bool) {
 	return 3.0, true
 }
 
-// ptLogSavingsEvent is archive_result._log_savings_event; inside a runner the
+// PtLogSavingsEvent is archive_result._log_savings_event; inside a runner the
 // row waits for the answer it is booked for (checkpoint.PtBook).
-func ptLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
+func PtLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
 	if tokens <= 0 {
 		return
 	}
@@ -725,7 +725,7 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 	}
 }
 
-const ptVerifySchema = "CREATE TABLE IF NOT EXISTS archive_verifications (tool_use_id TEXT, session_id TEXT, event_id INTEGER, " +
+const PtVerifySchema = "CREATE TABLE IF NOT EXISTS archive_verifications (tool_use_id TEXT, session_id TEXT, event_id INTEGER, " +
 	"tool_name TEXT, original_chars INTEGER, pointer_chars INTEGER, transcript_path TEXT, " +
 	"logged_at TEXT, verdict TEXT, checked_at TEXT, PRIMARY KEY(session_id, tool_use_id))"
 
@@ -881,9 +881,9 @@ func ptVerdictFor(length int, marker bool, original, pointer int64) string {
 	return ""
 }
 
-// ptPlanVerify plans archive_verify.verify(trends_db, sid) and the
+// PtPlanVerify plans archive_verify.verify(trends_db, sid) and the
 // rejection query after it: (verdicts to write, rejected, ok).
-func ptPlanVerify(snap, sid string) ([]ptVerdict, bool, bool) {
+func PtPlanVerify(snap, sid string) ([]ptVerdict, bool, bool) {
 	db, exists := platform.SqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
 	if !exists {
 		if _, err := os.Lstat(filepath.Join(snap, "trends.db")); err == nil {
@@ -1032,7 +1032,7 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if _, err := os.Lstat(j.marker); err == nil {
 		return nil, false // a marker that is not a regular file
 	}
-	verdicts, rejected, ok := ptPlanVerify(snap, sid)
+	verdicts, rejected, ok := PtPlanVerify(snap, sid)
 	if !ok {
 		return nil, false
 	}
@@ -1061,12 +1061,12 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if ti == nil {
 		ti = map[string]any{}
 	}
-	expand, ok := ptExpandCommand(key)
+	expand, ok := PtExpandCommand(key)
 	if !ok {
 		return nil, false
 	}
 	size := pyx.PtThousands(charCount) + " chars"
-	if charCount > ptArchiveMaxSize {
+	if charCount > PtArchiveMaxSize {
 		size += ", truncated to 5MB"
 	}
 	footer := fmt.Sprintf("\n\n[Full result archived (%s) — saved to disk, not lost.\nTo view the full archived result, run in Bash:\n    %s\n]",
@@ -1079,11 +1079,11 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 		return j, true
 	}
 	j.updated, j.origChars, j.repChars = updated, origChars, repChars
-	j.tokensSaved = max(0, int64(float64(origChars)/ptCodeCharsPerTok)-int64(float64(repChars)/ptCodeCharsPerTok))
+	j.tokensSaved = max(0, int64(float64(origChars)/PtCodeCharsPerTok)-int64(float64(repChars)/PtCodeCharsPerTok))
 	j.detail = fmt.Sprintf("replaced %s (%s chars -> %s chars)", tool, pyx.PtThousands(origChars), pyx.PtThousands(repChars))
 	j.eventType = map[string]string{"Grep": "builtin_grep", "Glob": "builtin_glob"}[tool]
 	if j.tokensSaved > 0 {
-		cost, ok := ptSavingsCostPerMtok()
+		cost, ok := PtSavingsCostPerMtok()
 		if !ok {
 			return nil, false
 		}
@@ -1099,9 +1099,9 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	return j, true
 }
 
-// ptRunVerify is archive_verify.verify's writes: _connect creates the table,
+// PtRunVerify is archive_verify.verify's writes: _connect creates the table,
 // the planned verdicts commit.
-func ptRunVerify(snap, sid string, verdicts []ptVerdict) {
+func PtRunVerify(snap, sid string, verdicts []ptVerdict) {
 	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
 	if err != nil {
 		return
@@ -1110,7 +1110,7 @@ func ptRunVerify(snap, sid string, verdicts []ptVerdict) {
 	if _, err := db.Exec("PRAGMA busy_timeout=500"); err != nil {
 		return
 	}
-	if _, err := db.Exec(ptVerifySchema); err != nil || len(verdicts) == 0 {
+	if _, err := db.Exec(PtVerifySchema); err != nil || len(verdicts) == 0 {
 		return
 	}
 	now := pyx.PtPyNowISO(time.Now())
@@ -1141,7 +1141,7 @@ func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript
 	if _, err := db.Exec("PRAGMA busy_timeout=500"); err != nil {
 		return
 	}
-	if _, err := db.Exec(ptVerifySchema); err != nil {
+	if _, err := db.Exec(PtVerifySchema); err != nil {
 		return
 	}
 	row, err := db.QueryRow("SELECT max(id) FROM savings_events WHERE event_type IN ('tool_archive','builtin_grep','builtin_glob') AND session_id=? AND detail=?",
@@ -1166,10 +1166,10 @@ func (j *ptBuiltinJob) run(r *quality.PtRun) string {
 	if j == nil || j.disabledMarker {
 		return ""
 	}
-	ptRunVerify(r.Snap, j.sid, j.verdicts)
+	PtRunVerify(r.Snap, j.sid, j.verdicts)
 	if j.rejected {
 		if os.MkdirAll(filepath.Dir(j.marker), 0o777) == nil {
-			if os.WriteFile(j.marker, []byte("disabled: host rejected builtin updatedToolOutput"+ptTextNewline()), 0o666) == nil {
+			if os.WriteFile(j.marker, []byte("disabled: host rejected builtin updatedToolOutput"+PtTextNewline()), 0o666) == nil {
 				_ = os.Chmod(j.marker, 0o600)
 			}
 		}
@@ -1179,7 +1179,7 @@ func (j *ptBuiltinJob) run(r *quality.PtRun) string {
 	if j.updated == nil {
 		return ""
 	}
-	ptLogSavingsEvent(r.Snap, j.eventType, j.tokensSaved, j.sid, j.detail, j.cost)
+	PtLogSavingsEvent(r.Snap, j.eventType, j.tokensSaved, j.sid, j.detail, j.cost)
 	if j.tokensSaved > 0 {
 		ptRunVerifyRecord(r.Snap, j.sid, j.rawTUID, j.tool, j.origChars, j.repChars, j.transcript, j.detail)
 	}

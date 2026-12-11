@@ -1,4 +1,4 @@
-package main
+package sessionstart
 
 // ss_envelope.go: the stdout envelope of the SessionStart runner
 // (_measure/continuity.py _collapse_hook_stdout / _emit_hook_stdout_envelope
@@ -17,7 +17,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-const ssEvent = "SessionStart"
+const SsEvent = "SessionStart"
 
 // ssSanitize is _sanitize_hook_output_payload(obj, event): ok=false for None.
 func ssSanitize(obj pyx.JsonObj) (pyx.JsonObj, bool) {
@@ -39,7 +39,7 @@ func ssSanitize(obj pyx.JsonObj) (pyx.JsonObj, bool) {
 		}
 	}
 	if hso, isObj := pyx.PtQGet(obj, "hookSpecificOutput", nil).(pyx.JsonObj); isObj {
-		clean := pyx.JsonObj{{K: "hookEventName", V: ssEvent}}
+		clean := pyx.JsonObj{{K: "hookEventName", V: SsEvent}}
 		if ctx, isStr := pyx.PtQGet(hso, "additionalContext", nil).(string); isStr && pyx.StripSpace(ctx) != "" {
 			clean = quality.JsonObjSet(clean, "additionalContext", ctx)
 		}
@@ -48,9 +48,9 @@ func ssSanitize(obj pyx.JsonObj) (pyx.JsonObj, bool) {
 	return out, len(out) > 0
 }
 
-// ssCollapse is _collapse_hook_stdout(text, "SessionStart"): ok=false for None
+// SsCollapse is _collapse_hook_stdout(text, "SessionStart"): ok=false for None
 // (nothing to print).
-func ssCollapse(text string) (pyx.JsonObj, bool) {
+func SsCollapse(text string) (pyx.JsonObj, bool) {
 	text = pyx.StripSpace(text)
 	if text == "" {
 		return nil, false
@@ -129,7 +129,7 @@ func ssCollapse(text string) (pyx.JsonObj, bool) {
 	}
 	if len(contexts) > 0 {
 		payload = append(payload, pyx.JsonKV{K: "hookSpecificOutput", V: pyx.JsonObj{
-			{K: "hookEventName", V: ssEvent},
+			{K: "hookEventName", V: SsEvent},
 			{K: "additionalContext", V: strings.Join(contexts, "\n\n")},
 		}})
 	}
@@ -155,7 +155,7 @@ func ssEnvelope(parts []string) string {
 	if pyx.StripSpace(combined) == "" {
 		return ""
 	}
-	payload, ok := ssCollapse(combined)
+	payload, ok := SsCollapse(combined)
 	if !ok {
 		return ""
 	}

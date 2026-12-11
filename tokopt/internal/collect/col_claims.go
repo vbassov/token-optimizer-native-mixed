@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_claims.go: per-request usage across a session's files and the claims
 // ledger that shares a request between sessions. Port of
@@ -67,8 +67,8 @@ func (r *colReqs) obj() pyx.JsonObj {
 	return out
 }
 
-// colReqsOf is a parsed "request_usage" dict as colReqs (nil for a falsy value).
-func colReqsOf(v any) *colReqs {
+// ColReqsOf is a parsed "request_usage" dict as colReqs (nil for a falsy value).
+func ColReqsOf(v any) *colReqs {
 	if !store.ColTruthy(v) {
 		return nil
 	}
@@ -101,9 +101,9 @@ func colMergeReqs(a, b *colReqs) *colReqs {
 	return out
 }
 
-// colShare is one entry of the claim maps: _empty_share() plus, for the
+// ColShare is one entry of the claim maps: _empty_share() plus, for the
 // session's own shares, the model and day it recorded.
-type colShare struct {
+type ColShare struct {
 	f     [6]int64
 	n     int64
 	model any
@@ -120,7 +120,7 @@ func colRequestBaseKey(key string) (string, bool) {
 
 // colUsageOwnerID is _usage_owner_id(path).
 func colUsageOwnerID(path string) string {
-	if u := colCanonicalUUID(path); u != "" {
+	if u := ColCanonicalUUID(path); u != "" {
 		return u
 	}
 	return path
@@ -130,11 +130,11 @@ func colUsageOwnerID(path string) string {
 func colHashText(v any) int64 {
 	switch x := v.(type) {
 	case string:
-		return colStableHash63(x)
+		return ColStableHash63(x)
 	case int64:
-		return colStableHash63(strconv.FormatInt(x, 10))
+		return ColStableHash63(strconv.FormatInt(x, 10))
 	case float64:
-		return colStableHash63(pyx.FloatStr(x))
+		return ColStableHash63(pyx.FloatStr(x))
 	}
 	store.ColFail("hash_of_blob")
 	return 0
@@ -164,7 +164,7 @@ func colLiveUsageOwners(db *platform.SqlDB) map[int64]bool {
 }
 
 // colClaimState is _claim_state(conn, owner_id, keys, live_owners) -> (others, own).
-func colClaimState(db *platform.SqlDB, ownerID string, keys []string, live map[int64]bool) (map[string]*colShare, map[string]*colShare) {
+func colClaimState(db *platform.SqlDB, ownerID string, keys []string, live map[int64]bool) (map[string]*ColShare, map[string]*ColShare) {
 	others, own, _ := colClaimStateUnknown(db, ownerID, keys, live)
 	return others, own
 }
@@ -172,20 +172,20 @@ func colClaimState(db *platform.SqlDB, ownerID string, keys []string, live map[i
 // colClaimStateUnknown is colClaimState that also says whether a claim of
 // another owner was skipped because that owner is not in live (dead, or
 // ingested by another collect after live was read).
-func colClaimStateUnknown(db *platform.SqlDB, ownerID string, keys []string, live map[int64]bool) (others, own map[string]*colShare, unknown bool) {
-	me := colStableHash63(ownerID)
+func colClaimStateUnknown(db *platform.SqlDB, ownerID string, keys []string, live map[int64]bool) (others, own map[string]*ColShare, unknown bool) {
+	me := ColStableHash63(ownerID)
 	byHash := map[int64]string{}
 	var hashes []int64
 	for _, k := range keys {
 		if base, ok := colRequestBaseKey(k); ok {
-			h := colStableHash63(base)
+			h := ColStableHash63(base)
 			if _, seen := byHash[h]; !seen {
 				hashes = append(hashes, h)
 			}
 			byHash[h] = base
 		}
 	}
-	others, own = map[string]*colShare{}, map[string]*colShare{}
+	others, own = map[string]*ColShare{}, map[string]*ColShare{}
 	for i := 0; i < len(hashes); i += 500 {
 		batch := hashes[i:min(i+500, len(hashes))]
 		args := make([]any, len(batch))
@@ -196,14 +196,14 @@ func colClaimStateUnknown(db *platform.SqlDB, ownerID string, keys []string, liv
 			"FROM usage_request_claims WHERE request_hash IN ("+strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+")", args...)
 		if err != nil {
 			if store.ColDBErr(err) != nil {
-				return map[string]*colShare{}, map[string]*colShare{}, false
+				return map[string]*ColShare{}, map[string]*ColShare{}, false
 			}
 			panic(err)
 		}
 		for _, r := range rows {
 			rh, _ := platform.SqlColInt(r[0])
 			oh, ok := r[1].(int64)
-			var target map[string]*colShare
+			var target map[string]*ColShare
 			isOwn := false
 			switch {
 			case ok && oh == me:
@@ -220,12 +220,12 @@ func colClaimStateUnknown(db *platform.SqlDB, ownerID string, keys []string, liv
 			}
 			sh := target[base]
 			if sh == nil {
-				sh = &colShare{}
+				sh = &ColShare{}
 				target[base] = sh
 			}
-			sh.n += colPyInt(r[2])
+			sh.n += ColPyInt(r[2])
 			for j := range colShareFields {
-				sh.f[j] += colPyInt(r[3+j])
+				sh.f[j] += ColPyInt(r[3+j])
 			}
 			if isOwn {
 				sh.model, sh.day = r[9], r[10]
@@ -236,11 +236,11 @@ func colClaimStateUnknown(db *platform.SqlDB, ownerID string, keys []string, liv
 }
 
 // colNetOfCounted is _net_of_counted(requests, counted, own).
-func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colReqs {
+func colNetOfCounted(requests *colReqs, counted, own map[string]*ColShare) *colReqs {
 	net := newColReqs()
 	for _, key := range requests.keys {
 		u := requests.m[key]
-		var share, prior *colShare
+		var share, prior *ColShare
 		if base, ok := colRequestBaseKey(key); ok {
 			share, prior = counted[base], own[base]
 		}
@@ -248,10 +248,10 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 		if share != nil || prior != nil {
 			p := prior
 			if p == nil {
-				p = &colShare{}
+				p = &ColShare{}
 			}
 			for j, name := range colShareFields {
-				raw := colPyInt(colGet(u, name))
+				raw := ColPyInt(ColGet(u, name))
 				sub := int64(0)
 				if share != nil {
 					sub = share.f[j]
@@ -264,7 +264,7 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 			}
 			entry = quality.JsonObjSet(entry, "n", max(p.n, calls))
 			if prior != nil {
-				entry = quality.JsonObjSet(entry, "day", ledger.ColOr(prior.day, colGet(u, "day")))
+				entry = quality.JsonObjSet(entry, "day", ledger.ColOr(prior.day, ColGet(u, "day")))
 				rec := prior.model
 				keep := false
 				if store.ColTruthy(rec) {
@@ -274,7 +274,7 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 				if keep {
 					entry = quality.JsonObjSet(entry, "model", rec)
 				} else {
-					entry = quality.JsonObjSet(entry, "model", ledger.ColOr(colGet(u, "model"), rec))
+					entry = quality.JsonObjSet(entry, "model", ledger.ColOr(ColGet(u, "model"), rec))
 				}
 			}
 		} else {
@@ -290,12 +290,12 @@ func colRetainedRequests(db *platform.SqlDB, ownerID string, keys []string) *col
 	present := map[int64]bool{}
 	for _, k := range keys {
 		if b, ok := colRequestBaseKey(k); ok {
-			present[colStableHash63(b)] = true
+			present[ColStableHash63(b)] = true
 		}
 	}
 	kept := newColReqs()
 	rows, err := db.Query("SELECT request_hash, calls, inp, out, cr, cc, cc_1h, cc_5m, model, day "+
-		"FROM usage_request_claims WHERE owner_hash = ?", colStableHash63(ownerID))
+		"FROM usage_request_claims WHERE owner_hash = ?", ColStableHash63(ownerID))
 	if err != nil {
 		if store.ColDBErr(err) != nil {
 			return kept
@@ -318,9 +318,9 @@ func colRetainedRequests(db *platform.SqlDB, ownerID string, keys []string) *col
 		}
 		entry := make(pyx.JsonObj, 0, 9)
 		for j, name := range colShareFields {
-			entry = append(entry, pyx.JsonKV{K: name, V: colPyInt(r[2+j])})
+			entry = append(entry, pyx.JsonKV{K: name, V: ColPyInt(r[2+j])})
 		}
-		entry = append(entry, pyx.JsonKV{K: "n", V: colPyInt(r[1])}, pyx.JsonKV{K: "model", V: ledger.ColOr(r[8], "unknown")}, pyx.JsonKV{K: "day", V: r[9]})
+		entry = append(entry, pyx.JsonKV{K: "n", V: ColPyInt(r[1])}, pyx.JsonKV{K: "model", V: ledger.ColOr(r[8], "unknown")}, pyx.JsonKV{K: "day", V: r[9]})
 		kept.set("__noreq__kept:"+pyx.PtQStr(r[0]), entry)
 	}
 	return kept
@@ -328,7 +328,7 @@ func colRetainedRequests(db *platform.SqlDB, ownerID string, keys []string) *col
 
 // colClaimRequests is _claim_requests(conn, owner_id, net_requests).
 func colClaimRequests(db *platform.SqlDB, ownerID string, net *colReqs) {
-	me := colStableHash63(ownerID)
+	me := ColStableHash63(ownerID)
 	var order []int64
 	rows := map[int64][]any{}
 	for _, key := range net.keys {
@@ -338,15 +338,15 @@ func colClaimRequests(db *platform.SqlDB, ownerID string, net *colReqs) {
 		}
 		u := net.m[key]
 		calls := int64(0)
-		if !store.ColTruthy(colGet(u, "advisor")) {
-			calls = colPyInt(colGetDef(u, "n", int64(1)))
+		if !store.ColTruthy(ColGet(u, "advisor")) {
+			calls = ColPyInt(ColGetDef(u, "n", int64(1)))
 		}
-		h := colStableHash63(base)
+		h := ColStableHash63(base)
 		row := []any{h, me, calls}
 		for _, name := range colShareFields {
-			row = append(row, colPyInt(colGet(u, name)))
+			row = append(row, ColPyInt(ColGet(u, name)))
 		}
-		row = append(row, colGet(u, "model"), colGet(u, "day"))
+		row = append(row, ColGet(u, "model"), ColGet(u, "day"))
 		if _, seen := rows[h]; !seen {
 			order = append(order, h)
 		}
@@ -373,7 +373,7 @@ func colClaimRequests(db *platform.SqlDB, ownerID string, net *colReqs) {
 		if stop {
 			break
 		}
-		batch = append(batch, colBindAll(r))
+		batch = append(batch, ColBindAll(r))
 	}
 	if len(batch) == 0 {
 		return
@@ -383,9 +383,9 @@ func colClaimRequests(db *platform.SqlDB, ownerID string, net *colReqs) {
 	}
 }
 
-// colNetAndRecord is _net_and_record(requests, ledger) -> (net, counted).
-func colNetAndRecord(requests *colReqs, ledger map[string]*colShare) (*colReqs, map[string]*colShare) {
-	counted := map[string]*colShare{}
+// ColNetAndRecord is _net_and_record(requests, ledger) -> (net, counted).
+func ColNetAndRecord(requests *colReqs, ledger map[string]*ColShare) (*colReqs, map[string]*ColShare) {
+	counted := map[string]*ColShare{}
 	for _, k := range requests.keys {
 		if b, ok := colRequestBaseKey(k); ok {
 			if sh, in := ledger[b]; in {
@@ -403,12 +403,12 @@ func colNetAndRecord(requests *colReqs, ledger map[string]*colShare) (*colReqs, 
 		u := net.m[k]
 		sh := ledger[b]
 		if sh == nil {
-			sh = &colShare{}
+			sh = &ColShare{}
 			ledger[b] = sh
 		}
-		sh.n += colPyInt(colGetDef(u, "n", int64(1)))
+		sh.n += ColPyInt(ColGetDef(u, "n", int64(1)))
 		for j, name := range colShareFields {
-			sh.f[j] += colPyInt(colGet(u, name))
+			sh.f[j] += ColPyInt(ColGet(u, name))
 		}
 	}
 	return net, counted
@@ -431,19 +431,19 @@ func colBucketsAdd(b pyx.JsonObj, u pyx.JsonObj, val func(pyx.JsonObj, string) i
 	add(5, val(u, "out"))
 }
 
-func colIntOrZero(u pyx.JsonObj, k string) int64 { return colPyInt(colGet(u, k)) }
+func colIntOrZero(u pyx.JsonObj, k string) int64 { return ColPyInt(ColGet(u, k)) }
 
-// colClaimDailyUsage is _daily_usage_from_merged(merged) (P2's port).
-func colClaimDailyUsage(merged *colReqs) pyx.JsonObj { return colDailyUsageFromMerged(merged.obj()) }
+// ColClaimDailyUsage is _daily_usage_from_merged(merged) (P2's port).
+func ColClaimDailyUsage(merged *colReqs) pyx.JsonObj { return colDailyUsageFromMerged(merged.obj()) }
 
-// colMergeDailyUsage is _merge_daily_usage(into, other).
-func colMergeDailyUsage(into pyx.JsonObj, other any) pyx.JsonObj {
+// ColMergeDailyUsage is _merge_daily_usage(into, other).
+func ColMergeDailyUsage(into pyx.JsonObj, other any) pyx.JsonObj {
 	for _, dkv := range colObjOrEmpty(other) {
 		models, ok := dkv.V.(pyx.JsonObj)
 		if !ok {
 			continue
 		}
-		dstDay, isObj := colGetDef(into, dkv.K, nil).(pyx.JsonObj)
+		dstDay, isObj := ColGetDef(into, dkv.K, nil).(pyx.JsonObj)
 		if _, has := pyx.JsonObjGet(into, dkv.K); has && !isObj {
 			store.ColFail("daily_usage_day_not_a_dict")
 		}
@@ -455,7 +455,7 @@ func colMergeDailyUsage(into pyx.JsonObj, other any) pyx.JsonObj {
 			if !ok {
 				continue
 			}
-			dst, isObj := colGetDef(dstDay, mkv.K, nil).(pyx.JsonObj)
+			dst, isObj := ColGetDef(dstDay, mkv.K, nil).(pyx.JsonObj)
 			if _, has := pyx.JsonObjGet(dstDay, mkv.K); has && !isObj {
 				store.ColFail("daily_usage_model_not_a_dict")
 			}
@@ -463,7 +463,7 @@ func colMergeDailyUsage(into pyx.JsonObj, other any) pyx.JsonObj {
 				dst = pyx.JsonObj{}
 			}
 			for _, p := range parts {
-				dst = quality.JsonObjSet(dst, p.K, colPyInt(colGet(dst, p.K))+colPyInt(p.V))
+				dst = quality.JsonObjSet(dst, p.K, ColPyInt(ColGet(dst, p.K))+ColPyInt(p.V))
 			}
 			dstDay = quality.JsonObjSet(dstDay, mkv.K, dst)
 		}
@@ -472,22 +472,22 @@ func colMergeDailyUsage(into pyx.JsonObj, other any) pyx.JsonObj {
 	return into
 }
 
-// colParse is _parse_session_jsonl(path) as a dict (nil = None).
-func colParse(e *store.ColEnv, path string) pyx.JsonObj { return colDepParseSession(e, path) }
+// ColParse is _parse_session_jsonl(path) as a dict (nil = None).
+func ColParse(e *store.ColEnv, path string) pyx.JsonObj { return ColDepParseSession(e, path) }
 
-// colSessionMergedRequests is _session_merged_requests(filepath, parsed,
+// ColSessionMergedRequests is _session_merged_requests(filepath, parsed,
 // subagent_files) (nil = None).
-func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, subs []string) *colReqs {
+func ColSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, subs []string) *colReqs {
 	type pf struct {
 		path string
 		p    pyx.JsonObj
 	}
 	perFile := []pf{{path, parsed}}
-	for _, c := range colDepSessionCopyFiles(e, path) {
-		perFile = append(perFile, pf{c, colParse(e, c)})
+	for _, c := range ColDepSessionCopyFiles(e, path) {
+		perFile = append(perFile, pf{c, ColParse(e, c)})
 	}
 	for _, s := range subs {
-		perFile = append(perFile, pf{s, colParse(e, s)})
+		perFile = append(perFile, pf{s, ColParse(e, s)})
 	}
 	for _, f := range perFile {
 		if f.p == nil {
@@ -499,7 +499,7 @@ func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, 
 	}
 	merged := newColReqs()
 	for _, f := range perFile {
-		reqs := colReqsOf(colGet(f.p, "request_usage"))
+		reqs := ColReqsOf(ColGet(f.p, "request_usage"))
 		if reqs == nil {
 			continue
 		}
@@ -514,10 +514,10 @@ func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, 
 				continue
 			}
 			for _, field := range colShareFields {
-				prev = quality.JsonObjSet(prev, field, max(colPyInt(colGet(prev, field)), colPyInt(colGet(u, field))))
+				prev = quality.JsonObjSet(prev, field, max(ColPyInt(ColGet(prev, field)), ColPyInt(ColGet(u, field))))
 			}
 			var days []string
-			for _, d := range []any{colGet(prev, "day"), colGet(u, "day")} {
+			for _, d := range []any{ColGet(prev, "day"), ColGet(u, "day")} {
 				if store.ColTruthy(d) {
 					s, ok := d.(string)
 					if !ok {
@@ -532,7 +532,7 @@ func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, 
 				prev = quality.JsonObjSet(prev, "day", nil)
 			}
 			var models []string
-			for _, m := range []any{colGet(prev, "model"), colGet(u, "model")} {
+			for _, m := range []any{ColGet(prev, "model"), ColGet(u, "model")} {
 				if store.ColTruthy(m) {
 					s, ok := m.(string)
 					if !ok {
@@ -547,7 +547,7 @@ func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, 
 				sort.Strings(models)
 				prev = quality.JsonObjSet(prev, "model", models[0])
 			} else {
-				prev = quality.JsonObjSet(prev, "model", ledger.ColOr(colGet(prev, "model"), colGet(u, "model")))
+				prev = quality.JsonObjSet(prev, "model", ledger.ColOr(ColGet(prev, "model"), ColGet(u, "model")))
 			}
 			merged.m[key] = prev
 		}
@@ -598,7 +598,7 @@ func colAggregateTotals(requests *colReqs) colAggTotals {
 		t.cacheCreate += cc
 		t.cc1h += colReqField(u, "cc_1h")
 		t.cc5m += colReqField(u, "cc_5m")
-		if !store.ColTruthy(colGet(u, "advisor")) && store.ColTruthy(colGetDef(u, "n", int64(1))) {
+		if !store.ColTruthy(ColGet(u, "advisor")) && store.ColTruthy(ColGetDef(u, "n", int64(1))) {
 			t.apiCalls++
 		}
 		mv, ok := pyx.JsonObjGet(u, "model")
@@ -609,9 +609,9 @@ func colAggregateTotals(requests *colReqs) colAggTotals {
 		if !ok {
 			store.ColFail("request_model_not_str")
 		}
-		prev, _ := colGet(t.modelUsage, model).(int64)
+		prev, _ := ColGet(t.modelUsage, model).(int64)
 		t.modelUsage = quality.JsonObjSet(t.modelUsage, model, prev+inp+cc+out)
-		bd, _ := colGet(t.breakdown, model).(pyx.JsonObj)
+		bd, _ := ColGet(t.breakdown, model).(pyx.JsonObj)
 		if bd == nil {
 			bd = colEmptyBuckets()
 		}
@@ -640,7 +640,7 @@ func colParsedWithRequests(parsed pyx.JsonObj, requests *colReqs) pyx.JsonObj {
 		{K: "cache_hit_rate", V: hit},
 		{K: "model_usage", V: agg.modelUsage},
 		{K: "model_usage_breakdown", V: agg.breakdown},
-		{K: "daily_usage", V: colClaimDailyUsage(requests)},
+		{K: "daily_usage", V: ColClaimDailyUsage(requests)},
 		{K: "api_calls", V: agg.apiCalls},
 		{K: "request_usage", V: requests.obj()},
 	} {
@@ -649,22 +649,22 @@ func colParsedWithRequests(parsed pyx.JsonObj, requests *colReqs) pyx.JsonObj {
 	return out
 }
 
-// colParsedNetOfCounted is _parsed_net_of_counted(parsed, counted, own).
-func colParsedNetOfCounted(parsed pyx.JsonObj, counted, own map[string]*colShare) pyx.JsonObj {
-	requests := colReqsOf(colGet(parsed, "request_usage"))
+// ColParsedNetOfCounted is _parsed_net_of_counted(parsed, counted, own).
+func ColParsedNetOfCounted(parsed pyx.JsonObj, counted, own map[string]*ColShare) pyx.JsonObj {
+	requests := ColReqsOf(ColGet(parsed, "request_usage"))
 	if requests == nil || (len(counted) == 0 && len(own) == 0) {
 		return parsed
 	}
 	return colParsedWithRequests(parsed, colNetOfCounted(requests, counted, own))
 }
 
-// colParsedNetOfLedger is _parsed_net_of_ledger(parsed, ledger).
-func colParsedNetOfLedger(parsed pyx.JsonObj, ledger map[string]*colShare) pyx.JsonObj {
-	requests := colReqsOf(colGet(parsed, "request_usage"))
+// ColParsedNetOfLedger is _parsed_net_of_ledger(parsed, ledger).
+func ColParsedNetOfLedger(parsed pyx.JsonObj, ledger map[string]*ColShare) pyx.JsonObj {
+	requests := ColReqsOf(ColGet(parsed, "request_usage"))
 	if requests == nil {
 		return parsed
 	}
-	net, counted := colNetAndRecord(requests, ledger)
+	net, counted := ColNetAndRecord(requests, ledger)
 	if len(counted) == 0 {
 		return parsed
 	}
@@ -707,12 +707,12 @@ func colStampUsageParserVersion(db *platform.SqlDB, path string) {
 		[]any{int64(colMessagesVersion), path}, nil)
 }
 
-// colSessionDailyMetrics is _session_daily_metrics(parsed, subagent_files).
-func colSessionDailyMetrics(e *store.ColEnv, parsed pyx.JsonObj, subs []string) pyx.JsonObj {
-	metrics := ledger.ColDeepCopy(colObjOrEmpty(colGet(parsed, "daily_metrics"))).(pyx.JsonObj)
+// ColSessionDailyMetrics is _session_daily_metrics(parsed, subagent_files).
+func ColSessionDailyMetrics(e *store.ColEnv, parsed pyx.JsonObj, subs []string) pyx.JsonObj {
+	metrics := ledger.ColDeepCopy(colObjOrEmpty(ColGet(parsed, "daily_metrics"))).(pyx.JsonObj)
 	for _, path := range subs {
-		child := colParse(e, path)
-		for _, dkv := range colObjOrEmpty(colGet(child, "daily_metrics")) {
+		child := ColParse(e, path)
+		for _, dkv := range colObjOrEmpty(ColGet(child, "daily_metrics")) {
 			values, ok := dkv.V.(pyx.JsonObj)
 			if !ok {
 				store.ColFail("daily_metrics_day_not_a_dict")
@@ -743,7 +743,7 @@ func colSessionDailyMetrics(e *store.ColEnv, parsed pyx.JsonObj, subs []string) 
 					if !ok {
 						store.ColFail("daily_metrics_counts_not_a_dict")
 					}
-					curObj = quality.JsonObjSet(curObj, ckv.K, colAddNum(colGetDef(curObj, ckv.K, int64(0)), ckv.V))
+					curObj = quality.JsonObjSet(curObj, ckv.K, colAddNum(ColGetDef(curObj, ckv.K, int64(0)), ckv.V))
 					tgt = quality.JsonObjSet(tgt, name, curObj)
 				}
 			}
@@ -753,9 +753,9 @@ func colSessionDailyMetrics(e *store.ColEnv, parsed pyx.JsonObj, subs []string) 
 	return metrics
 }
 
-// colActivityBounds is session_activity.activity_bounds(*maps): the sorted
+// ColActivityBounds is session_activity.activity_bounds(*maps): the sorted
 // set of valid days of every dict among maps.
-func colActivityBounds(maps ...any) []string {
+func ColActivityBounds(maps ...any) []string {
 	set := map[string]bool{}
 	for _, m := range maps {
 		if o, ok := m.(pyx.JsonObj); ok {
@@ -772,22 +772,22 @@ func colActivityBounds(maps ...any) []string {
 	return out
 }
 
-// colSessionDailyUsage is _session_daily_usage(filepath, parsed,
+// ColSessionDailyUsage is _session_daily_usage(filepath, parsed,
 // subagent_files, conn, live_owners). parsed nil: parsed here (Python's None);
 // subs nil with haveSubs false: _session_subagent_files; db nil: no claims.
-func colSessionDailyUsage(e *store.ColEnv, path string, parsed pyx.JsonObj, subs []string, haveSubs bool, db *platform.SqlDB, live map[int64]bool) pyx.JsonObj {
+func ColSessionDailyUsage(e *store.ColEnv, path string, parsed pyx.JsonObj, subs []string, haveSubs bool, db *platform.SqlDB, live map[int64]bool) pyx.JsonObj {
 	if parsed == nil {
-		parsed = colParse(e, path)
+		parsed = ColParse(e, path)
 	}
 	if !haveSubs {
-		subs = colDepSessionSubagentFiles(e, path)
+		subs = ColDepSessionSubagentFiles(e, path)
 	}
-	merged := colSessionMergedRequests(e, path, parsed, subs)
+	merged := ColSessionMergedRequests(e, path, parsed, subs)
 	if merged == nil {
 		combined := pyx.JsonObj{}
-		combined = colMergeDailyUsage(combined, colObjOrEmpty(colGet(parsed, "daily_usage")))
+		combined = ColMergeDailyUsage(combined, colObjOrEmpty(ColGet(parsed, "daily_usage")))
 		for _, s := range subs {
-			combined = colMergeDailyUsage(combined, colObjOrEmpty(colGet(colParse(e, s), "daily_usage")))
+			combined = ColMergeDailyUsage(combined, colObjOrEmpty(ColGet(ColParse(e, s), "daily_usage")))
 		}
 		return combined
 	}
@@ -800,11 +800,11 @@ func colSessionDailyUsage(e *store.ColEnv, path string, parsed pyx.JsonObj, subs
 		if len(counted) > 0 || len(own) > 0 {
 			merged = colNetOfCounted(merged, counted, own)
 		}
-		if live[colStableHash63(owner)] {
+		if live[ColStableHash63(owner)] {
 			merged = colMergeReqs(merged, colRetainedRequests(db, owner, merged.keys))
 		}
 	}
-	return colClaimDailyUsage(merged)
+	return ColClaimDailyUsage(merged)
 }
 
 // colEvidence is what _session_activity_evidence returns.
@@ -822,26 +822,26 @@ type colEvidence struct {
 // None; db nil means conn None.
 func colSessionActivityEvidence(e *store.ColEnv, path string, parsed pyx.JsonObj, subs []string, haveSubs bool, db *platform.SqlDB, live map[int64]bool) *colEvidence {
 	if parsed == nil {
-		parsed = colParse(e, path)
+		parsed = ColParse(e, path)
 		if parsed == nil {
 			return nil
 		}
 	}
 	if !haveSubs {
-		subs = colDepSessionSubagentFiles(e, path)
+		subs = ColDepSessionSubagentFiles(e, path)
 	}
-	metrics := colSessionDailyMetrics(e, parsed, subs)
-	merged := colSessionMergedRequests(e, path, parsed, subs)
+	metrics := ColSessionDailyMetrics(e, parsed, subs)
+	merged := ColSessionMergedRequests(e, path, parsed, subs)
 	parent := parsed
 	var dailyUsage pyx.JsonObj
 	var callReqs *colReqs
 	if merged == nil {
 		dailyUsage = pyx.JsonObj{}
-		dailyUsage = colMergeDailyUsage(dailyUsage, colObjOrEmpty(colGet(parsed, "daily_usage")))
+		dailyUsage = ColMergeDailyUsage(dailyUsage, colObjOrEmpty(ColGet(parsed, "daily_usage")))
 		for _, s := range subs {
-			dailyUsage = colMergeDailyUsage(dailyUsage, colObjOrEmpty(colGet(colParse(e, s), "daily_usage")))
+			dailyUsage = ColMergeDailyUsage(dailyUsage, colObjOrEmpty(ColGet(ColParse(e, s), "daily_usage")))
 		}
-		callReqs = colReqsOf(colGet(parsed, "request_usage"))
+		callReqs = ColReqsOf(ColGet(parsed, "request_usage"))
 	} else {
 		netMerged := merged
 		if db != nil {
@@ -852,49 +852,49 @@ func colSessionActivityEvidence(e *store.ColEnv, path string, parsed pyx.JsonObj
 			counted, own := colClaimState(db, owner, merged.keys, live)
 			if len(counted) > 0 || len(own) > 0 {
 				netMerged = colNetOfCounted(merged, counted, own)
-				parent = colParsedNetOfCounted(parsed, counted, own)
-				metrics = colNetReplayedMessages(metrics, colReqsOf(colGet(parsed, "request_usage")),
-					colReqsOf(colGet(parent, "request_usage")))
+				parent = ColParsedNetOfCounted(parsed, counted, own)
+				metrics = colNetReplayedMessages(metrics, ColReqsOf(ColGet(parsed, "request_usage")),
+					ColReqsOf(ColGet(parent, "request_usage")))
 			}
-			if live[colStableHash63(owner)] {
+			if live[ColStableHash63(owner)] {
 				retained := colRetainedRequests(db, owner, merged.keys)
 				if retained.len() > 0 {
 					netMerged = colMergeReqs(netMerged, retained)
-					base := colReqsOf(colGet(parent, "request_usage"))
+					base := ColReqsOf(ColGet(parent, "request_usage"))
 					parent = colParsedWithRequests(parent, colMergeReqs(base, retained))
 				}
 			}
 		}
-		dailyUsage = colClaimDailyUsage(netMerged)
+		dailyUsage = ColClaimDailyUsage(netMerged)
 		callReqs = netMerged
 	}
-	calls := colDailyCalls(parent, callReqs)
+	calls := ColDailyCalls(parent, callReqs)
 	return &colEvidence{
 		DailyUsage:  dailyUsage,
-		ParentUsage: colObjOrEmpty(colGet(parent, "daily_usage")),
+		ParentUsage: colObjOrEmpty(ColGet(parent, "daily_usage")),
 		Calls:       calls,
 		Metrics:     metrics,
-		Bounds:      colActivityBounds(dailyUsage, colGet(parent, "daily_usage"), metrics),
+		Bounds:      ColActivityBounds(dailyUsage, ColGet(parent, "daily_usage"), metrics),
 	}
 }
 
-// colDailyCalls is `calls = dict(parsed.get("daily_calls") or {})` plus one
+// ColDailyCalls is `calls = dict(parsed.get("daily_calls") or {})` plus one
 // per counted, dated, non-advisor request.
-func colDailyCalls(parsed pyx.JsonObj, reqs *colReqs) pyx.JsonObj {
-	calls := ledger.ColCopyObj(colObjOrEmpty(colGet(parsed, "daily_calls")))
+func ColDailyCalls(parsed pyx.JsonObj, reqs *colReqs) pyx.JsonObj {
+	calls := ledger.ColCopyObj(colObjOrEmpty(ColGet(parsed, "daily_calls")))
 	if reqs == nil {
 		return calls
 	}
 	for _, k := range reqs.keys {
 		u := reqs.m[k]
-		if store.ColTruthy(colGet(u, "advisor")) || !store.ColTruthy(colGetDef(u, "n", int64(1))) || !store.ColTruthy(colGet(u, "day")) {
+		if store.ColTruthy(ColGet(u, "advisor")) || !store.ColTruthy(ColGetDef(u, "n", int64(1))) || !store.ColTruthy(ColGet(u, "day")) {
 			continue
 		}
-		day, ok := colGet(u, "day").(string)
+		day, ok := ColGet(u, "day").(string)
 		if !ok {
 			store.ColFail("request_day_not_str")
 		}
-		calls = quality.JsonObjSet(calls, day, colAddNum(colGetDef(calls, day, int64(0)), int64(1)))
+		calls = quality.JsonObjSet(calls, day, colAddNum(ColGetDef(calls, day, int64(0)), int64(1)))
 	}
 	return calls
 }

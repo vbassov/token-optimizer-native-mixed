@@ -1,4 +1,4 @@
-package main
+package dashboard
 
 // dm_testenv_test.go: the shared fixture of the daemon server tests: a seeded
 // snapshot dir, a fake child runner (no Python, no real process) and an

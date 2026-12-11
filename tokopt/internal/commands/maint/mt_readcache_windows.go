@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package maint
 
 // mt_readcache_windows.go: `tokopt read-cache-clear [--session ID] [--quiet|-q]`
 // and `tokopt read-cache-stats [--session ID]` (cli.py "read-cache-clear" /
@@ -20,6 +20,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -116,7 +119,7 @@ func mtStoreSID(sid string) string {
 	return "fallback-" + hex.EncodeToString(buf[:])
 }
 
-func runReadCacheClear(args []string) int {
+func RunReadCacheClear(args []string) int {
 	sid := mtSessionArg(args, "all")
 	quiet := settings.ContainsStr(args, "--quiet") || settings.ContainsStr(args, "-q")
 	stderr := checkpoint.PtTextStdout(os.Stderr)
@@ -130,7 +133,7 @@ func runReadCacheClear(args []string) int {
 		case sid != "" && sid != "all":
 			storeSID := mtStoreSID(sid)
 			// Past here nothing hands off: the store is cleared first.
-			if !(&pcClearJob{snap: snap, sid: storeSID}).clearFileReads() {
+			if !(&hookmisc.PcClearJob{Snap: snap, Sid: storeSID}).ClearFileReads() {
 				_, _ = io.WriteString(stderr, "[read_cache] clear_file_entries failed: session store unavailable\n")
 				return 0
 			}
@@ -194,7 +197,7 @@ func runReadCacheClear(args []string) int {
 	})
 }
 
-func runReadCacheStats(args []string) int {
+func RunReadCacheStats(args []string) int {
 	sid := mtSessionArg(args, "unknown")
 	var out string
 	code := mtHandoff(func() int {
@@ -244,28 +247,28 @@ func runReadCacheStats(args []string) int {
 					// `except OSError` does not catch.
 					ledger.McFail("'utf-8' codec can't decode the decisions log " + lp)
 				}
-				for _, l := range pyx.SplitLines(ssDmnUniversalNewlines(string(raw))) {
-					v, ok := mtLoads(m, l)
+				for _, l := range pyx.SplitLines(analytics.SsDmnUniversalNewlines(string(raw))) {
+					v, ok := MtLoads(m, l)
 					if !ok {
 						continue
 					}
 					ev, ok := v.(pyx.JsonObj)
 					if !ok {
-						ledger.McFail(mtNoGet(v))
+						ledger.McFail(MtNoGet(v))
 					}
 					str := func(k string) string {
 						x := pyx.PtQGet(ev, k, "")
 						if !pyx.PtQTruthy(x) {
 							return ""
 						}
-						return mtPyStr(x, m)
+						return MtPyStr(x, m)
 					}
-					decisions = mtInc(decisions, str("decision"), 1)
+					decisions = MtInc(decisions, str("decision"), 1)
 					if rc := str("reason_code"); rc != "" {
-						reasons = mtInc(reasons, rc, 1)
+						reasons = MtInc(reasons, rc, 1)
 					}
 					if rt := pyx.PtQGet(ev, "replacement_type", nil); pyx.PtQTruthy(rt) {
-						replacements = mtInc(replacements, mtPyStr(rt, m), 1)
+						replacements = MtInc(replacements, MtPyStr(rt, m), 1)
 					}
 					if pyx.PtQTruthy(pyx.PtQGet(ev, "eligible", nil)) {
 						eligible++

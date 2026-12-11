@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_core_extra_windows.go: the opportunity and disclosure blocks of the merged view
 // (output_waste, cache_drop, stale_reads_reclaimable, progressive_disclosure,
@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -117,10 +119,10 @@ func dbSvCoreSumToolCalls(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 
 // ---- _estimate_cache_drop_savings + large_transcripts.count --------------------------------
 
-// dbSvCoreCacheDropSavings mirrors savings._estimate_cache_drop_savings(days) on the cache
+// DbSvCoreCacheDropSavings mirrors savings._estimate_cache_drop_savings(days) on the cache
 // unit's _cache_ttl_waste_cached(days) result (config_cache.cache_scan_skipped() is False in
 // the dashboard build).
-func dbSvCoreCacheDropSavings(c *dbcore.DbCtx, days int64) pyx.JsonObj {
+func DbSvCoreCacheDropSavings(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := pyx.JsonObj{{K: "drop_sessions", V: int64(0)}, {K: "est_drops", V: int64(0)}, {K: "prefix_tokens", V: int64(0)},
 		{K: "rebuilt_tokens", V: int64(0)}, {K: "ttl_seconds", V: nil}, {K: "cost_saved_usd", V: 0.0}, {K: "evidence", V: "opportunity"}}
 	health, ok := dbCacheDropCall(c, days)
@@ -316,7 +318,7 @@ func dbSvCoreProgressive(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	if !settings.SsStructExists(c.TrendsDB) {
 		return out
 	}
-	cutoff := dbSvCoreCutoffISO(c, days)
+	cutoff := DbSvCoreCutoffISO(c, days)
 	db := dbSvCoreDB(c)
 	var rows, reRows [][]any
 	var fullN, fullTok int64
@@ -394,7 +396,7 @@ func dbSvCoreFullBashFetchTotals(c *dbcore.DbCtx, db *platform.SqlDB, cutoff str
 			if !isStr {
 				pyx.PtQFail("db_sv_core_fetch_session_type")
 			}
-			if !colTBIsFixture(sid) {
+			if !collect.ColTBIsFixture(sid) {
 				fetched = append(fetched, r)
 			}
 		}

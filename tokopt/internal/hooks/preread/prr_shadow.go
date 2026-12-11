@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_shadow.go: read_cache._first_read_compress for the shadow cohorts, the
 // part that runs for a first whole-file read of a structure-supported file of
@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -81,7 +83,7 @@ func prrPlanShadow(job *checkpoint.PrrJob, content *string, filePath, language s
 	if content != nil {
 		text = *content
 	} else {
-		fc, _, ok := ptTextRead(filePath)
+		fc, _, ok := posttool.PtTextRead(filePath)
 		if !ok {
 			codemap.PrrHandOff("read")
 			return false
@@ -143,7 +145,7 @@ func prrPlanShadow(job *checkpoint.PrrJob, content *string, filePath, language s
 	cutPath := codesum.PrrRuneHead(safePath, 500)
 	id := "fr_shadow_" + prrHexSHA(job.Sid + "|" + filePath)[:16]
 	hash := prrHexSHA(codesum.PrrRuneHead(result.Text, 10000))[:16]
-	index, idxTrunc := ptBoundIndex(safeSkel)
+	index, idxTrunc := posttool.PtBoundIndex(safeSkel)
 	sh.ToolOutput = []any{id, "Read", "read", cutPath, hash, int64(pyx.RuneLen(result.Text)), skel, codesum.PrrRuneHead(safeSkel, 1500),
 		float64(0), cutPath, language, "first_read_skeleton", index, nil, idxTrunc}
 	job.Shadow = sh
@@ -188,7 +190,7 @@ func prrShadowRun(sh *checkpoint.PrrShadow, j *checkpoint.PrrJob, s *store.PtSto
 		_ = db.Rollback()
 		return
 	}
-	ptLogCompressionEvent(j.Snap, sh.Event)
+	posttool.PtLogCompressionEvent(j.Snap, sh.Event)
 	prrRecordControl(j.Snap, j.Sid, j.ToolUseID, j.FilePath, sh.Language, sh.Band)
 	sh.ToolOutput[8] = platform.PtNow()
 	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: sh.ToolOutput}})

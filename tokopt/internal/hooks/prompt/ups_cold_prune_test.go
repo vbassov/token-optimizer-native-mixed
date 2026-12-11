@@ -1,4 +1,4 @@
-package main
+package prompt
 
 // The cold-guard prune deletes files: only markers past the 14-day window go,
 // and only names the marker pattern matches. Everything lives under

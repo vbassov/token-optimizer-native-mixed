@@ -1,4 +1,4 @@
-package main
+package sessionstart
 
 // ss_qbar_prov.go: the provenance record setup_quality_bar writes after the
 // cache hook landed (skills/token-optimizer/scripts/hook_provenance.py):
@@ -89,8 +89,8 @@ func ssQBarIterContexts(settings any) [][]any {
 // ssQBarCtxKey is a context as a multiset key (tuple equality).
 func ssQBarCtxKey(ctx []any) string { return pyx.JsonDumps(ctx, true, false) }
 
-// ssQBarContextsOf is hook_provenance.contexts_of(settings).
-func ssQBarContextsOf(settings any) map[string]int {
+// SsQBarContextsOf is hook_provenance.contexts_of(settings).
+func SsQBarContextsOf(settings any) map[string]int {
 	counts := map[string]int{}
 	for _, ctx := range ssQBarIterContexts(settings) {
 		counts[ssQBarCtxKey(ctx)]++
@@ -98,8 +98,8 @@ func ssQBarContextsOf(settings any) map[string]int {
 	return counts
 }
 
-// ssQBarAddedContexts is hook_provenance.added_contexts(before, after, [cmd]).
-func ssQBarAddedContexts(before map[string]int, after any, cmd string) [][]any {
+// SsQBarAddedContexts is hook_provenance.added_contexts(before, after, [cmd]).
+func SsQBarAddedContexts(before map[string]int, after any, cmd string) [][]any {
 	remaining := map[string]int{}
 	for k, v := range before {
 		remaining[k] = v
@@ -124,36 +124,36 @@ type ssQBarRecord struct {
 	ledger   string  // ledger_path_for(facade)
 	key      string  // settings_key(SETTINGS_PATH)
 	settings string  // str(SETTINGS_PATH)
-	contexts [][]any // added_contexts(before, after, [hook_cmd])
-	source   string  // "" = setup_quality_bar
+	Contexts [][]any // added_contexts(before, after, [hook_cmd])
+	Source   string  // "" = setup_quality_bar
 }
 
-// ssQBarPlanRecord plans record_written(facade, before, after, [cmd],
+// SsQBarPlanRecord plans record_written(facade, before, after, [cmd],
 // "setup_quality_bar") before the settings write.
-func ssQBarPlanRecord(c *settings.SsCtx, before map[string]int, after pyx.JsonObj, cmd string) *ssQBarRecord {
+func SsQBarPlanRecord(c *settings.SsCtx, before map[string]int, after pyx.JsonObj, cmd string) *ssQBarRecord {
 	sp := settings.SsSettingsPath(c)
 	return &ssQBarRecord{
 		ledger:   filepath.Join(settings.SsHealDir(c), "hook_provenance.json"),
 		key:      strings.ReplaceAll(settings.SsPyLower(settings.SsResolveLoose(sp)), "/", `\`),
 		settings: sp,
-		contexts: ssQBarAddedContexts(before, after, cmd),
+		Contexts: SsQBarAddedContexts(before, after, cmd),
 	}
 }
 
-// ssQBarRecordWritten is hook_provenance.record_written after a landed
+// SsQBarRecordWritten is hook_provenance.record_written after a landed
 // write. It never raises (an aborted heal-log line is swallowed).
-func ssQBarRecordWritten(c *settings.SsCtx, r *ssQBarRecord) {
+func SsQBarRecordWritten(c *settings.SsCtx, r *ssQBarRecord) {
 	defer platform.SwallowAs[settings.SsHealAbort]()
 	if r == nil {
 		return
 	}
-	if len(r.contexts) == 0 {
+	if len(r.Contexts) == 0 {
 		if settings.SsLedgerHasPending(r.ledger) { // an earlier run's queued record lands now
 			ssQBarLedgerUpdate(r.ledger, nil)
 		}
 		return
 	}
-	source := r.source
+	source := r.Source
 	if source == "" {
 		source = ssQBarSource
 	}
@@ -161,7 +161,7 @@ func ssQBarRecordWritten(c *settings.SsCtx, r *ssQBarRecord) {
 	if settings.SsHealEnsureDir(c) != "" {
 		now := json.Number(strconv.FormatInt(time.Now().Unix(), 10))
 		entries := pyx.JsonObj{}
-		for _, ctx := range r.contexts {
+		for _, ctx := range r.Contexts {
 			entries = quality.JsonObjSet(entries, settings.SsSha256Hex(pyx.JsonDumps(ctx, true, false)),
 				pyx.JsonObj{{K: "source", V: source}, {K: "ts", V: now}, {K: "cmd", V: settings.SsSha256Hex(ctx[3].(string))}})
 		}
@@ -173,7 +173,7 @@ func ssQBarRecordWritten(c *settings.SsCtx, r *ssQBarRecord) {
 			reason = "queued beside the ledger; lands with the next ledger write"
 		}
 		settings.SsHealLog(c, "hook_provenance_record_failed", pyx.JsonObj{
-			{K: "source", V: source}, {K: "entries", V: len(r.contexts)}, {K: "queued", V: status == "queued"},
+			{K: "source", V: source}, {K: "entries", V: len(r.Contexts)}, {K: "queued", V: status == "queued"},
 			{K: "settings", V: r.settings}, {K: "reason", V: reason}})
 	}
 }

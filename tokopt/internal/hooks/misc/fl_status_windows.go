@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 // fl_status_windows.go: lifecycle._record_hook_status(key, result) for the
 // worker's "stop_flush" and "stop_capture" lines: read-modify-write of

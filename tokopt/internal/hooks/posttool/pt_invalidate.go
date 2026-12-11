@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_invalidate.go: read_cache.handle_invalidate for an edit to a file this
 // session has no read-cache row and no first-read marker for (the common
@@ -11,6 +11,8 @@ package main
 import (
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -58,7 +60,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	}
 	filePath, ok := platform.ResolveExisting(raw)
 	if !ok {
-		filePath, ok = prrResolveMissing(raw) // the file is gone again: resolve() still names it
+		filePath, ok = PrrResolveMissing(raw) // the file is gone again: resolve() still names it
 	}
 	if !ok {
 		platform.PtHandOff("edit_path")
@@ -93,7 +95,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 			return nil, false
 		}
 		if row != nil {
-			rj, ok := ptRefreshPlan(filePath)
+			rj, ok := PtRefreshPlan(filePath)
 			if !ok {
 				platform.PtHandOff("edit_refresh")
 				return nil, false
@@ -102,7 +104,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 		}
 		// A first-read marker is resolved natively (pt_invalidate_marker.go) when
 		// its Python outcome is exactly reproducible, else the edit goes to Python.
-		language := func() (string, bool) { return ptStructureLanguage(filePath) }
+		language := func() (string, bool) { return PtStructureLanguage(filePath) }
 		for _, mk := range ptMarkerKinds {
 			key := mk.kind + ":" + red
 			row, err := db.QueryRow("SELECT value FROM session_meta WHERE key = ?", key)
@@ -148,7 +150,7 @@ func (j *ptInvalidateJob) run(r *quality.PtRun) {
 		}
 		epoch = &n
 	}
-	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "file_edit"}, {K: "fingerprint", V: ptSHA256Hex(j.filePath)}})
+	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "file_edit"}, {K: "fingerprint", V: analytics.PtSHA256Hex(j.filePath)}})
 	// _resolve_first_read_shadow_on_edit: two redactions of the path, then the
 	// shadow and the active marker (pt_invalidate_marker.go).
 	r.RedactStatus()

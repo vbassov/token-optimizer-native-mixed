@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_bignoncode.go: big_noncode_read.try_big_noncode_read, the opt-in
 // (v5_big_noncode_read / TOKEN_OPTIMIZER_BIG_NONCODE_READ, default off)
@@ -28,6 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -364,7 +366,7 @@ func bnClip(line string, maxLen int) string {
 
 // bnIsErrorLine is _is_error_line.
 func bnIsErrorLine(line string, strict bool) bool {
-	if ptIsErrorOrFailureLine(ptVisRegex(), line, strict, true) {
+	if posttool.PtIsErrorOrFailureLine(posttool.PtVisRegex(), line, strict, true) {
 		return true
 	}
 	if strict {
@@ -1564,7 +1566,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*checkpo
 		codemap.PrrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
-	if bnRegex() == nil || ptVisRegex() == nil || ptEmitGateRegex() == nil {
+	if bnRegex() == nil || posttool.PtVisRegex() == nil || posttool.PtEmitGateRegex() == nil {
 		codemap.PrrHandOff("big_noncode_regex")
 		return nil, errBNUnsure
 	}
@@ -1611,20 +1613,20 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*checkpo
 		" lines, ~" + codemap.PrrThousands(orig) + " tokens, kind=" + kind + ")."
 	hint := redact.RdReadHint(filePath, next)
 	preview := header + "\n" + body + "\n\n" + hint
-	if missing := ptFindMissingCritical(ptVisRegex(), content, preview, false, false); len(missing) > 0 {
+	if missing := posttool.PtFindMissingCritical(posttool.PtVisRegex(), content, preview, false, false); len(missing) > 0 {
 		crit := make([]string, len(missing))
 		for i, m := range missing {
-			crit[i] = "  L" + strconv.Itoa(m.n) + ": " + m.line
+			crit[i] = "  L" + strconv.Itoa(m.N) + ": " + m.Line
 		}
 		preview = header + "\n" + body + "\nPreserved critical lines (" + strconv.Itoa(len(missing)) + "):\n" +
 			strings.Join(crit, "\n") + "\n\n" + hint
 	}
-	expand, ok := ptExpandCommand(key)
+	expand, ok := posttool.PtExpandCommand(key)
 	if !ok {
 		codemap.PrrHandOff("big_noncode_expand")
 		return nil, errBNUnsure
 	}
-	preview = ptBuildArchivePointer(preview, pyx.RuneLen(content), expand)
+	preview = posttool.PtBuildArchivePointer(preview, pyx.RuneLen(content), expand)
 	if pyx.RuneLen(preview) > maxChars {
 		return nil, nil
 	}
@@ -1635,7 +1637,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*checkpo
 	if preview == content {
 		return nil, nil
 	}
-	if ok, _ := ptClassifyOutput(ptEmitGateRegex(), content, preview, bnFeature, "Read", "", nil, true); !ok {
+	if ok, _ := posttool.PtClassifyOutput(posttool.PtEmitGateRegex(), content, preview, bnFeature, "Read", "", nil, true); !ok {
 		return nil, nil
 	}
 	reason := name + " is a large non-code " + kind + " (" + sizeKB + " KB, ~" + codemap.PrrThousands(orig) + " tokens); " +
@@ -1697,7 +1699,7 @@ func prrPlanBig(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode string, sav
 	case deltaContent != nil:
 		content = *deltaContent
 	default:
-		fc, _, ok := ptTextRead(filePath)
+		fc, _, ok := posttool.PtTextRead(filePath)
 		if !ok {
 			codemap.PrrHandOff("big_noncode_read")
 			return false
@@ -1751,21 +1753,21 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 	if store.MkdirLeafMode(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
 		return false
 	}
-	lock := ptArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
+	lock := posttool.PtArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
 	if !lock.Acquire() {
 		return false
 	}
 	meta := pyx.JsonObj{{K: "tool_name", V: "Read"}, {K: "tool_use_id", V: key}, {K: "args_hash", V: nil}, {K: "file_path", V: safePath}, {K: "language", V: language},
-		{K: "chars", V: pyx.RuneLen(safe)}, {K: "original_chars", V: origChars}, {K: "tokens_est", V: int64(float64(pyx.RuneLen(safe)) / ptCodeCharsPerTok)},
+		{K: "chars", V: pyx.RuneLen(safe)}, {K: "original_chars", V: origChars}, {K: "tokens_est", V: int64(float64(pyx.RuneLen(safe)) / posttool.PtCodeCharsPerTok)},
 		{K: "truncated", V: false}, {K: "timestamp", V: redact.RdPyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
 	written := func() bool {
 		defer lock.Release()
 		marker := filepath.Join(dir, ".active")
-		if err := ptTouch(marker); err == nil {
+		if err := posttool.PtTouch(marker); err == nil {
 			_ = os.Chmod(marker, 0o600)
 		}
 		entry := filepath.Join(dir, key+".json")
-		if ptUnsafeEntry(entry) {
+		if posttool.PtUnsafeEntry(entry) {
 			return false
 		}
 		if platform.WriteStringAtomic(entry, pyx.JsonDumps(append(append(pyx.JsonObj(nil), meta...), pyx.JsonKV{K: "response", V: safe}), true, false), 0o600) != nil {
@@ -1773,14 +1775,14 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 		}
 		_ = os.Chmod(entry, 0o600)
 		manifest := filepath.Join(dir, "manifest.jsonl")
-		if ptUnsafeEntry(manifest) {
+		if posttool.PtUnsafeEntry(manifest) {
 			return false
 		}
 		f, err := os.OpenFile(manifest, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 		if err != nil {
 			return false
 		}
-		_, werr := f.WriteString(pyx.JsonDumps(meta, true, false) + ptTextNewline())
+		_, werr := f.WriteString(pyx.JsonDumps(meta, true, false) + posttool.PtTextNewline())
 		if cerr := f.Close(); werr != nil || cerr != nil {
 			return false
 		}
@@ -1807,7 +1809,7 @@ func run(b *checkpoint.PrrBig, j *checkpoint.PrrJob, db *platform.SqlDB, stdout 
 	prrUpsertEntry(db, j.FilePath, &e, j.Epoch)
 	prrLogDecision(j.Snap, "block", j.FilePath, bnReplType, j.SessionID, b.Decision)
 	codemap.Write(b.Savings, j.Snap)
-	ptLogCompressionEvent(j.Snap, checkpoint.PtCompressionEvent{Feature: bnFeature, SessionID: j.Sid, CommandPattern: "Read:" + b.Kind + ":" + b.Name,
+	posttool.PtLogCompressionEvent(j.Snap, checkpoint.PtCompressionEvent{Feature: bnFeature, SessionID: j.Sid, CommandPattern: "Read:" + b.Kind + ":" + b.Name,
 		Tier: "measured", Verified: true, QualityPreserved: true,
 		Detail:         "kind=" + b.Kind + " size_bytes=" + strconv.FormatInt(b.Size, 10) + " archive=" + b.Key,
 		OriginalTokens: b.Res.OrigTokens, CompressedTokens: b.Res.PreviewTokens})

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_route_windows.go: the routing lines of the savings payload (unit "savings-routing"):
 // model_routing (with its baseline_provenance) and before_after, as
@@ -42,7 +42,7 @@ package main
 // would fall back to the bare savings summary).
 //
 // Entry points for the later savings units (story, runway): dbSvRouteRecipe(c, days, since)
-// (the memoized _routing_recipe) and dbSvRouteMerged(c, days, since) (model_routing with its
+// (the memoized _routing_recipe) and DbSvRouteMerged(c, days, since) (model_routing with its
 // provenance, then before_after), both memoized per build.
 
 import (
@@ -53,6 +53,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -84,7 +86,7 @@ func dbSvRouteBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 			return nil, err
 		}
 	}
-	for _, kv := range dbSvRouteMerged(c, c.SavingsDays(), "") {
+	for _, kv := range DbSvRouteMerged(c, c.SavingsDays(), "") {
 		out = append(out, pyx.JsonKV{K: "savings." + kv.K, V: kv.V})
 	}
 	return out, nil
@@ -197,16 +199,16 @@ var dbSvRouteRoutingClasses = []string{"fresh_input", "cache_create_5m", "cache_
 
 // ---- the merged view's routing keys -------------------------------------------------------
 
-// dbSvRouteMerged is model_routing and before_after of _get_merged_savings(days, since),
+// DbSvRouteMerged is model_routing and before_after of _get_merged_savings(days, since),
 // memoized per build.
-func dbSvRouteMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+func DbSvRouteMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
 	defer dbcore.DbGuard(dbcore.DbSvRouteGuard)
 	key := "db_sv_route.merged:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvRouteMergedCompute(c, days, since) }).(pyx.JsonObj)
 }
 
 func dbSvRouteMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
-	est := dbSvEstMerged(c, days, since)
+	est := DbSvEstMerged(c, days, since)
 	part := func(k string) any { v, _ := pyx.JsonObjGet(est, k); return v }
 	or := func(v any) any {
 		if pyx.PtQTruthy(v) {
@@ -807,7 +809,7 @@ func dbSvRouteCreditBaseline(c *dbcore.DbCtx) (any, any, bool) {
 	window := dbSvRouteDict(pyx.PtQGet(frozen, "window", nil))
 	coverage := pyx.PtQGet(window, "coverage", nil)
 	if !pyx.PtQTruthy(coverage) && pyx.PtQTruthy(pyx.PtQGet(window, "start", nil)) && pyx.PtQTruthy(pyx.PtQGet(window, "end", nil)) {
-		date, source := dbSvRouteInstallEvidence(c)
+		date, source := DbSvRouteInstallEvidence(c)
 		cov := dbSvRouteWindowCoverage(pyx.PtQGet(window, "start", nil), pyx.PtQGet(window, "end", nil), date, source)
 		coverage, _ = pyx.JsonObjGet(cov, "coverage")
 	}
@@ -824,7 +826,7 @@ func dbSvRouteCreditBaseline(c *dbcore.DbCtx) (any, any, bool) {
 	if hasEarly {
 		first, _ = pyx.PtQGet(early, "first_date", "").(string)
 	}
-	boundary, _ := dbSvRouteInstallEvidence(c)
+	boundary, _ := DbSvRouteInstallEvidence(c)
 	if boundary == "" {
 		if ts := pyx.PtQGet(snap, "timestamp", nil); pyx.PtQTruthy(ts) {
 			boundary = pyx.RuneHead(pyx.PtQStr(ts), 10)
@@ -852,7 +854,7 @@ func dbSvRouteCreditBaseline(c *dbcore.DbCtx) (any, any, bool) {
 
 // dbSvRouteReadJSON is baseline_provenance._read_json(path) or {}.
 func dbSvRouteReadJSON(path string) pyx.JsonObj {
-	v, ok := colTailReadJSON(path, "db_sv_route_read_json")
+	v, ok := collect.ColTailReadJSON(path, "db_sv_route_read_json")
 	if !ok {
 		return pyx.JsonObj{}
 	}
@@ -866,15 +868,15 @@ func dbSvRouteReadJSON(path string) pyx.JsonObj {
 // dbSvRouteDay is baseline_provenance._day(value): ok=false is None.
 func dbSvRouteDay(v any) (time.Time, bool) {
 	if s, isStr := v.(string); isStr {
-		return colBfDay(s)
+		return collect.ColBfDay(s)
 	}
 	return time.Time{}, false // str(<non-str>)[:10] never parses as a date
 }
 
-func dbSvRouteISO(t time.Time) string { return t.Format("2006-01-02") }
+func DbSvRouteISO(t time.Time) string { return t.Format("2006-01-02") }
 
-// dbSvRouteDaysBetween is (b - a).days for two midnight datetimes (any year range).
-func dbSvRouteDaysBetween(a, b time.Time) int64 {
+// DbSvRouteDaysBetween is (b - a).days for two midnight datetimes (any year range).
+func DbSvRouteDaysBetween(a, b time.Time) int64 {
 	d := b.Unix() - a.Unix()
 	q := d / 86400
 	if d%86400 != 0 && d < 0 {
@@ -883,8 +885,8 @@ func dbSvRouteDaysBetween(a, b time.Time) int64 {
 	return q
 }
 
-// dbSvRouteInstallEvidence is install_evidence(facade) -> (date, source) ("" = None).
-func dbSvRouteInstallEvidence(c *dbcore.DbCtx) (string, string) {
+// DbSvRouteInstallEvidence is install_evidence(facade) -> (date, source) ("" = None).
+func DbSvRouteInstallEvidence(c *dbcore.DbCtx) (string, string) {
 	var best time.Time
 	source := ""
 	snap := dbSvRouteReadJSON(filepath.Join(c.SnapshotDir, "snapshot_before.json"))
@@ -892,15 +894,15 @@ func dbSvRouteInstallEvidence(c *dbcore.DbCtx) (string, string) {
 		best, source = d, "snapshot"
 	}
 	if settings.SsStructExists(c.TrendsDB) {
-		if d, ok := colBfFirstEventDay(&store.ColEnv{TrendsPath: c.TrendsDB}); ok && (source == "" || d.Before(best)) {
+		if d, ok := collect.ColBfFirstEventDay(&store.ColEnv{TrendsPath: c.TrendsDB}); ok && (source == "" || d.Before(best)) {
 			best, source = d, "first_event"
 		}
 	}
 	if source != "" {
-		return dbSvRouteISO(best), source
+		return DbSvRouteISO(best), source
 	}
 	if d, ok := dbSvRouteEarliestSessionDay(c); ok {
-		return dbSvRouteISO(d), "earliest_session"
+		return DbSvRouteISO(d), "earliest_session"
 	}
 	return "", ""
 }
@@ -932,7 +934,7 @@ func dbSvRouteWindowCoverage(start, end any, date, source string) pyx.JsonObj {
 		if !ok {
 			return nil
 		}
-		return dbSvRouteISO(t)
+		return DbSvRouteISO(t)
 	}
 	out := pyx.JsonObj{{K: "start", V: isoOr(s, okS)}, {K: "end", V: isoOr(e, okE)}, {K: "coverage", V: "unknown"},
 		{K: "install_date", V: dbcore.DbPricingNullable(date)}, {K: "install_source", V: dbcore.DbPricingNullable(source)},
@@ -940,9 +942,9 @@ func dbSvRouteWindowCoverage(start, end any, date, source string) pyx.JsonObj {
 	if !okS || !okE || e.Before(s) {
 		return out
 	}
-	days := dbSvRouteDaysBetween(s, e) + 1
+	days := DbSvRouteDaysBetween(s, e) + 1
 	out = quality.JsonObjSet(out, "window_days", days)
-	d, okD := colBfDay(date)
+	d, okD := collect.ColBfDay(date)
 	if !okD || (source != "snapshot" && source != "first_event") {
 		return out
 	}
@@ -952,7 +954,7 @@ func dbSvRouteWindowCoverage(start, end any, date, source string) pyx.JsonObj {
 		if d.After(s) {
 			from = d
 		}
-		post = dbSvRouteDaysBetween(from, e) + 1
+		post = DbSvRouteDaysBetween(from, e) + 1
 	}
 	out = quality.JsonObjSet(out, "post_install_days", post)
 	switch {
@@ -1017,14 +1019,14 @@ func dbSvRoutePct(v any) string {
 
 // dbSvRouteTransformation is baseline_provenance.transformation(facade, baseline, weight_pool)
 // (nil for None; wp nil for no pool).
-func dbSvRouteTransformation(c *dbcore.DbCtx, baseline pyx.JsonObj, wp *dbSvRoutePool) (res any) {
+func dbSvRouteTransformation(c *dbcore.DbCtx, baseline pyx.JsonObj, wp *DbSvRoutePool) (res any) {
 	if dbSvRouteCatch(func() { res = dbSvRouteTransformationTry(c, baseline, wp) }, "*") {
 		return nil
 	}
 	return res
 }
 
-func dbSvRouteTransformationTry(c *dbcore.DbCtx, baseline pyx.JsonObj, wp *dbSvRoutePool) any {
+func dbSvRouteTransformationTry(c *dbcore.DbCtx, baseline pyx.JsonObj, wp *DbSvRoutePool) any {
 	window := dbSvRouteDict(pyx.PtQGet(baseline, "window", nil))
 	anchor, start, end := "frozen_session", pyx.PtQGet(window, "start", nil), pyx.PtQGet(window, "end", nil)
 	var pending any
@@ -1036,9 +1038,9 @@ func dbSvRouteTransformationTry(c *dbcore.DbCtx, baseline pyx.JsonObj, wp *dbSvR
 	}
 	unit := "session"
 	if wp != nil {
-		unit = dbSvRouteUnitWord(wp.unit, "request")
+		unit = DbSvRouteUnitWord(wp.Unit, "request")
 	}
-	date, source := dbSvRouteInstallEvidence(c)
+	date, source := DbSvRouteInstallEvidence(c)
 	cov := dbSvRouteWindowCoverage(start, end, date, source)
 	if ledger.ColCtdJSONEqStr(pyx.PtQGet(window, "coverage", nil), "post_install") {
 		cov = quality.JsonObjSet(cov, "coverage", "post_install")
@@ -1084,7 +1086,7 @@ func dbSvRouteRoutingWindow(c *dbcore.DbCtx, source string) (any, any) {
 	case "snapshot":
 		snap := dbSvRouteReadJSON(filepath.Join(c.SnapshotDir, "snapshot_before.json"))
 		if end, ok := dbSvRouteDay(pyx.PtQGet(snap, "timestamp", nil)); ok {
-			return dbSvRouteISO(end.AddDate(0, 0, -14)), dbSvRouteISO(end)
+			return DbSvRouteISO(end.AddDate(0, 0, -14)), DbSvRouteISO(end)
 		}
 	case "frozen_baseline":
 		state := dbSvRouteReadJSON(filepath.Join(c.SnapshotDir, "baseline_state.json"))
@@ -1093,7 +1095,7 @@ func dbSvRouteRoutingWindow(c *dbcore.DbCtx, source string) (any, any) {
 	case "history":
 		early, _ := dbcore.DbPricingEarliestModelMix(c, 14)
 		if first, ok := dbSvRouteDay(pyx.PtQGet(early, "first_date", nil)); ok {
-			return dbSvRouteISO(first), dbSvRouteISO(first.AddDate(0, 0, 14))
+			return DbSvRouteISO(first), DbSvRouteISO(first.AddDate(0, 0, 14))
 		}
 	}
 	return nil, nil
@@ -1135,7 +1137,7 @@ func dbSvRouteProvenanceTry(c *dbcore.DbCtx, result pyx.JsonObj) any {
 			{K: "short", V: "assuming " + pct + " Opus before Token Optimizer"},
 			{K: "ledger", V: "Estimated routing, at your stated " + pct + " Opus baseline"}}
 	}
-	date, isrc := dbSvRouteInstallEvidence(c)
+	date, isrc := DbSvRouteInstallEvidence(c)
 	var cov pyx.JsonObj
 	if source == "snapshot" && isrc == "snapshot" {
 		start, end := dbSvRouteRoutingWindow(c, source)
@@ -1180,7 +1182,7 @@ const dbSvRouteBaselineVersion = 5 // measure._BASELINE_VERSION
 // dbSvRouteBaselineState is _get_baseline_state() = install_baseline.get(True) (nil = None).
 func dbSvRouteBaselineState(c *dbcore.DbCtx) pyx.JsonObj {
 	path := filepath.Join(c.SnapshotDir, "baseline_state.json")
-	oldV, read := colTailReadJSON(path, "db_sv_route_baseline_json")
+	oldV, read := collect.ColTailReadJSON(path, "db_sv_route_baseline_json")
 	old, isDict := oldV.(pyx.JsonObj)
 	if read && isDict && ledger.ColCtdJSONEqInt(pyx.PtQGet(old, "version", nil), dbSvRouteBaselineVersion) &&
 		ledger.ColCtdJSONEqInt(pyx.PtQGet(old, "activity_basis", nil), 1) {
@@ -1195,7 +1197,7 @@ func dbSvRouteBaselineState(c *dbcore.DbCtx) pyx.JsonObj {
 	usableOld := read && isDict && ledger.ColCtdJSONEqInt(pyx.PtQGet(old, "activity_basis", nil), 1) &&
 		pyx.PtQTruthy(pyx.PtQGet(old, "typical_session", nil))
 	if usableOld {
-		if _, src := dbSvRouteInstallEvidence(c); src != "snapshot" && src != "first_event" {
+		if _, src := DbSvRouteInstallEvidence(c); src != "snapshot" && src != "first_event" {
 			return old
 		}
 	}
@@ -1221,10 +1223,10 @@ func dbSvRouteBaselineState(c *dbcore.DbCtx) pyx.JsonObj {
 	if usableOld && dbSvRouteShrinkMaterial(c, old, state) {
 		cand := append(append(pyx.JsonObj{}, state...),
 			pyx.JsonKV{K: "rejected_reason", V: "materially smaller than the existing baseline"},
-			pyx.JsonKV{K: "rejected_at", V: dbSmallISO(dbSmallNaive(c))},
+			pyx.JsonKV{K: "rejected_at", V: dbSmallISO(DbSmallNaive(c))},
 			pyx.JsonKV{K: "incumbent_cost_usd", V: pyx.RoundN(pyx.Fl(dbSvRouteBaselineCost(c, old)), 4).F},
 			pyx.JsonKV{K: "candidate_cost_usd", V: pyx.RoundN(pyx.Fl(dbSvRouteBaselineCost(c, state)), 4).F})
-		_ = colTailWriteBaselineState(filepath.Join(c.SnapshotDir, "baseline_state.candidate.json"), cand)
+		_ = collect.ColTailWriteBaselineState(filepath.Join(c.SnapshotDir, "baseline_state.candidate.json"), cand)
 		return old
 	}
 	if isDict {
@@ -1233,13 +1235,13 @@ func dbSvRouteBaselineState(c *dbcore.DbCtx) pyx.JsonObj {
 		ver, _ := pyx.PtQNumOf(pyx.PtQGet(old, "version", nil)) // a known version: a number
 		backup := filepath.Join(c.SnapshotDir, "baseline_state.v"+ver.Str()+".json")
 		if _, err := os.Stat(backup); err != nil {
-			if !os.IsNotExist(err) || mtCopy2(path, backup) != nil {
+			if !os.IsNotExist(err) || MtCopy2(path, backup) != nil {
 				return state
 			}
 		}
 	}
-	state = append(state, pyx.JsonKV{K: "captured_at", V: dbSmallISO(dbSmallNaive(c))}, pyx.JsonKV{K: "source", V: "frozen_from_history"})
-	_ = colTailWriteBaselineState(path, state) // OSError: pass
+	state = append(state, pyx.JsonKV{K: "captured_at", V: dbSmallISO(DbSmallNaive(c))}, pyx.JsonKV{K: "source", V: "frozen_from_history"})
+	_ = collect.ColTailWriteBaselineState(path, state) // OSError: pass
 	return state
 }
 
@@ -1342,7 +1344,7 @@ func dbSvRouteAdopt(c *dbcore.DbCtx) pyx.JsonObj {
 		return nil
 	}
 	for i := range cands {
-		ts, has := colLREpoch(pyx.PtQGet(cands[i].data, "captured_at", nil))
+		ts, has := collect.ColLREpoch(pyx.PtQGet(cands[i].data, "captured_at", nil))
 		if !has {
 			ts = math.Inf(1) // unknown capture time sorts last
 		}
@@ -1366,7 +1368,7 @@ func dbSvRouteAdopt(c *dbcore.DbCtx) pyx.JsonObj {
 		d = quality.JsonObjSet(d, "migrated_from_version", v)
 	}
 	d = quality.JsonObjSet(d, "adopted_from", best.path)
-	d = quality.JsonObjSet(d, "adopted_at", dbSmallISO(dbSmallNaive(c)))
+	d = quality.JsonObjSet(d, "adopted_at", dbSmallISO(DbSmallNaive(c)))
 	return quality.JsonObjSet(d, "adoption_rule", "oldest_captured_at")
 }
 
@@ -1389,7 +1391,7 @@ func dbSvRouteAdoptionCandidates(c *dbcore.DbCtx) []dbSvRouteCand {
 		if err != nil || !platform.IsRelativeTo(resolved, platform.ResolveLoose(base)) {
 			return
 		}
-		v, ok := colTailReadJSON(path, "db_sv_route_adopt_json")
+		v, ok := collect.ColTailReadJSON(path, "db_sv_route_adopt_json")
 		if !ok {
 			return
 		}
@@ -1541,7 +1543,7 @@ func dbSvRouteComputeBaselineTry(c *dbcore.DbCtx) pyx.JsonObj {
 	if len(rows) == 0 {
 		return nil
 	}
-	date, source := dbSvRouteInstallEvidence(c)
+	date, source := DbSvRouteInstallEvidence(c)
 	var start, end time.Time
 	hasEnd := false
 	if date != "" && (source == "snapshot" || source == "first_event") {
@@ -1692,7 +1694,7 @@ func dbSvRouteComputeBaselineTry(c *dbcore.DbCtx) pyx.JsonObj {
 		{K: "opus_share", V: pyx.RoundN(pyx.Fl(opus), 4).F}, {K: "opus_share_source", V: source2},
 		{K: "model_shares", V: modelShares},
 		{K: "window", V: pyx.JsonObj{{K: "start", V: startS}, {K: "end", V: end.AddDate(0, 0, -1).Format("2006-01-02")},
-			{K: "sessions_used", V: used}, {K: "sessions_total", V: used}, {K: "elapsed", V: !dbSmallNaive(c).Before(end)},
+			{K: "sessions_used", V: used}, {K: "sessions_total", V: used}, {K: "elapsed", V: !DbSmallNaive(c).Before(end)},
 			{K: "coverage", V: coverage}}},
 		{K: "method", V: "winsorized_mean"}, {K: "winsor_pct", V: winsor},
 		{K: "structural_overhead_tokens", V: overhead},

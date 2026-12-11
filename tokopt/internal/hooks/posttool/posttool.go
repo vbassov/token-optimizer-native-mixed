@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // tokopt hook, PostToolUse: the PostToolUse and PostToolUseFailure events
 // (both keyed hooks/posttooluse_runner.py). A call that certainly needs
@@ -61,12 +61,12 @@ var postToolHandlerNames = []string{"Bash", "PowerShell", "Read", "Glob", "Grep"
 // Session ids that are one plain file-name part on every platform.
 var safeSessionID = pyx.LazyRe(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,127}$`)
 
-func postToolEligible(scriptRel string, scriptArgs []string) bool {
+func PostToolEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == postToolRunnerRel && len(scriptArgs) == 0
 }
 
-// runPostTool is the hook for hooks/posttooluse_runner.py.
-func runPostTool(plan settings.HookPlan) int {
+// RunPostTool is the hook for hooks/posttooluse_runner.py.
+func RunPostTool(plan settings.HookPlan) int {
 	stdin := platform.HookStdin()
 	if stdin == nil {
 		return 0

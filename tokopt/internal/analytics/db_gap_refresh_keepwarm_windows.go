@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_gap_refresh_keepwarm_windows.go: keepwarm_auto.on_savings_refresh, the daily rebuild of the
 // return history the automatic keep-warm decision reads (keepwarm_return_history.json) and the
@@ -11,7 +11,7 @@ package main
 //	keepwarm_auto.on_savings_refresh / refresh_history / prune_markers  below
 //	keepwarm_auto._read_history                       keepwarm.DkModCtx.KwReadHistory (dk_kw_policy)
 //	keepwarm_economics.load_history(facade, None, True), GapHistory
-//	                                                  rpKWTurns / rpKWNewGapHistory (rp_kwreplay)
+//	                                                  RpKWTurns / RpKWNewGapHistory (rp_kwreplay)
 //	keepwarm_rearm.state_lock(SNAPSHOT_DIR, 0)        keepwarm.DkModOSLock (dk_mod_kw)
 //
 // The writer reads keepwarm_return_history.json the way keepwarm_auto.decide does (the same
@@ -25,6 +25,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
@@ -83,19 +85,19 @@ func dbGapRfHistoryFresh(c *dbcore.DbCtx, now float64) bool {
 func dbGapRfRefreshHistory(c *dbcore.DbCtx, now float64) {
 	e := dbDetectColEnv(c)
 	var sessions [][]float64
-	for _, f := range colFindAllJSONLDays(e, 30) {
+	for _, f := range collect.ColFindAllJSONLDays(e, 30) {
 		var month []float64
-		for _, t := range rpKWTurns(e, f.Path) {
+		for _, t := range RpKWTurns(e, f.Path) {
 			if ts := quality.KeepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil && now-30*dbGapRfDay <= *ts && *ts <= now {
 				month = append(month, *ts)
 			}
 		}
 		sessions = append(sessions, month)
 	}
-	history := rpKWNewGapHistory(sessions)
+	history := RpKWNewGapHistory(sessions)
 	buckets := pyx.JsonObj{}
 	for _, elapsed := range dbGapRfBuckets {
-		atRisk, returned := history.counts(now, float64(elapsed), 3600)
+		atRisk, returned := history.Counts(now, float64(elapsed), 3600)
 		buckets = append(buckets, pyx.JsonKV{K: strconv.FormatInt(elapsed, 10),
 			V: pyx.JsonObj{{K: "at_risk", V: int64(atRisk)}, {K: "returned", V: int64(returned)}}})
 	}

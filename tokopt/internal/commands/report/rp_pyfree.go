@@ -1,4 +1,4 @@
-package main
+package report
 
 // rp_pyfree.go: what tokopt uses in place of the plugin's Python files once
 // they are deleted (CUTOVER-PLAN.md steps 3-4, in git history:
@@ -9,17 +9,21 @@ package main
 import (
 	"path/filepath"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/preread"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/prompt"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
-// rpHookScriptPath is run.py's resolved script path for a hook command
+// RpHookScriptPath is run.py's resolved script path for a hook command
 // (`tokopt hook --root <root> <scriptRel> ...`). While the script ships it
 // must be a file below the root, as run.py requires. Once it is gone, a
 // script that tokopt serves natively keeps its place: its resolved directory
 // joined with its name. ok=false: nothing to dispatch.
-func rpHookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool) {
+func RpHookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool) {
 	candidate := filepath.Join(root, scriptRel)
 	if platform.IsFileFollow(candidate) {
 		p, err := platform.ResolveStrict(candidate)
@@ -44,6 +48,6 @@ func rpHookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool
 
 // rpServedNatively reports whether fdRunHook has a Go handler for the hook.
 func rpServedNatively(scriptRel string, scriptArgs []string) bool {
-	return postToolEligible(scriptRel, scriptArgs) || prrEligible(scriptRel, scriptArgs) ||
-		upsEligible(scriptRel, scriptArgs) || nativeHookFor(scriptRel, scriptArgs) != nil
+	return posttool.PostToolEligible(scriptRel, scriptArgs) || preread.PrrEligible(scriptRel, scriptArgs) ||
+		prompt.UpsEligible(scriptRel, scriptArgs) || NativeHookFor(scriptRel, scriptArgs) != nil
 }

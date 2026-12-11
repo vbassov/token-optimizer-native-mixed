@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_cache_windows.go: the dashboard's cache_health card (dashboard-contract.md,
 // unit "cache", key cache_health).
@@ -51,7 +51,7 @@ func dbCacheBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	defer dbcore.DbGuard(dbcore.DbCacheGuard)
 	dbCacheDropCall(c, 30)
 	var ch pyx.JsonObj
-	if keepwarm.DbCacheTry(func() { ch = dbCacheTTLWasteCached(c, 30, false) }) {
+	if keepwarm.DbCacheTry(func() { ch = DbCacheTTLWasteCached(c, 30, false) }) {
 		ch = pyx.JsonObj{{K: "available", V: false}, {K: "tier", V: "opportunity"}}
 	}
 	// keepwarm_cache_health_block and health_block never raise (both fail open inside).
@@ -72,7 +72,7 @@ type dbCacheDrop struct {
 func dbCacheDropCall(c *dbcore.DbCtx, days int64) (pyx.JsonObj, bool) {
 	d := c.Memo("db_cache.drop:"+strconv.FormatInt(days, 10), func() any {
 		var out pyx.JsonObj
-		if keepwarm.DbCacheTry(func() { out = dbCacheTTLWasteCached(c, days, false) }) {
+		if keepwarm.DbCacheTry(func() { out = DbCacheTTLWasteCached(c, days, false) }) {
 			return dbCacheDrop{raised: true}
 		}
 		return dbCacheDrop{out: out}
@@ -83,11 +83,11 @@ func dbCacheDropCall(c *dbcore.DbCtx, days int64) (pyx.JsonObj, bool) {
 	return dbcore.DbCopy(d.out).(pyx.JsonObj), true
 }
 
-// dbCacheTTLWasteCached mirrors ttl_period.cache_health(f, days, fresh) for the claude runtime:
+// DbCacheTTLWasteCached mirrors ttl_period.cache_health(f, days, fresh) for the claude runtime:
 // a fresh-enough entry of cache_health.json, else _get_cache_ttl_waste(days) stored back.
 // The process memo (_cache_health_memo) is left out: it only spares re-reading the file this
 // build wrote, whose content it equals.
-func dbCacheTTLWasteCached(c *dbcore.DbCtx, days int64, fresh bool) pyx.JsonObj {
+func DbCacheTTLWasteCached(c *dbcore.DbCtx, days int64, fresh bool) pyx.JsonObj {
 	path := filepath.Join(c.SnapshotDir, "cache_health.json")
 	key := strconv.FormatInt(days, 10) + ":claude"
 	payload := dbCacheReadSidecar(path)

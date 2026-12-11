@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_quality.go: the context-quality card (unit "quality"). Mirrors
 // skills/token-optimizer/scripts/_measure/quality_archive.py

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 // ss_misc2_dashboard_windows.go: dashboard_history.resolve_days("all",
 // TRENDS_DB) (skills/token-optimizer/scripts/_measure/dashboard_history.py)

@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_userconf.go: the user-configured knobs of archive_result and
 // refetch_fingerprint (extra exempt tools, extra live-state tools, the MCP
@@ -137,7 +137,7 @@ func ptPlanMCPCap(in map[string]any, tool string, chars int) (*ptCapEvent, bool)
 		}
 		sid = s
 	}
-	cost, ok := ptSavingsCostPerMtok()
+	cost, ok := PtSavingsCostPerMtok()
 	if !ok {
 		return nil, false
 	}

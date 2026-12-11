@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package hookmisc
 
 // fl_main_windows.go: `tokopt flush-worker`, the detached session-end flush
 // worker that every Stop and SessionEnd starts (st_run.go builds the command
@@ -110,8 +110,8 @@ func flParseArgs(argv []string) (*flCtx, bool) {
 	return c, c.root != ""
 }
 
-// runFlushWorker is the entry of `tokopt flush-worker`. It always exits 0.
-func runFlushWorker(argv []string) int {
+// RunFlushWorker is the entry of `tokopt flush-worker`. It always exits 0.
+func RunFlushWorker(argv []string) int {
 	if os.Getenv(flMarkerEnv) != "" {
 		flLog("respawn_refused") // started below a flush worker: never run a second one
 		return 0

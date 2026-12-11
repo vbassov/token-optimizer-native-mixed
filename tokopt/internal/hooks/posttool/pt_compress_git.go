@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_compress_git.go: bash_compress slice 4b-2, bash_compress.compress() for
 // the git patterns (git_status, git_log, git_log_basic, git_diff, git_ls) and
@@ -232,7 +232,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 	if pyx.ReSearch(re.ambiguous, output) != nil {
 		return output
 	}
-	inputHashes := ptMatchStrs(re.allHashes, output, 1)
+	inputHashes := PtMatchStrs(re.allHashes, output, 1)
 	if len(inputHashes) < 5 || len(inputHashes) > 50000 {
 		return output
 	}
@@ -373,7 +373,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		out = append(out, line)
 	}
 	bodyText := strings.Join(out, "\n")
-	outHashes := ptMatchStrs(re.outHash, bodyText, 1)
+	outHashes := PtMatchStrs(re.outHash, bodyText, 1)
 	if len(outHashes) != len(inputHashes) {
 		return output
 	}
@@ -401,7 +401,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 }
 
 func ptIsImportantLine(vis *ptVisRegexps, re *ptGitRegexps, ln string) bool {
-	return ptIsErrorOrFailureLine(vis, ln, false, true) || pyx.ReSearch(re.importantLine, ln) != nil || pyx.ReSearch(re.ghFailRow, ln) != nil
+	return PtIsErrorOrFailureLine(vis, ln, false, true) || pyx.ReSearch(re.importantLine, ln) != nil || pyx.ReSearch(re.ghFailRow, ln) != nil
 }
 
 func ptSplitStatDirBase(p string) (string, string) {
@@ -481,15 +481,15 @@ func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) s
 	var out []string
 	if len(pre) > 0 {
 		for _, p := range pre[:min(10, len(pre))] {
-			out = append(out, p.line)
+			out = append(out, p.Line)
 		}
 		if len(pre) > 10 {
 			var omitted []int
 			for _, p := range pre[10:] {
-				if ptIsImportantLine(vis, re, p.line) {
-					out = append(out, p.line)
-				} else if !ptBlank(p.line) {
-					omitted = append(omitted, p.n)
+				if ptIsImportantLine(vis, re, p.Line) {
+					out = append(out, p.Line)
+				} else if !ptBlank(p.Line) {
+					omitted = append(omitted, p.N)
 				}
 			}
 			if len(omitted) > 0 {
@@ -504,15 +504,15 @@ func ptCompressGitDiffStat(vis *ptVisRegexps, re *ptGitRegexps, output string) s
 	}
 	if len(extra) > 0 {
 		for _, e := range extra[:min(10, len(extra))] {
-			out = append(out, e.line)
+			out = append(out, e.Line)
 		}
 		if len(extra) > 10 {
 			var omitted []int
 			for _, e := range extra[10:] {
-				if ptIsImportantLine(vis, re, e.line) {
-					out = append(out, e.line)
+				if ptIsImportantLine(vis, re, e.Line) {
+					out = append(out, e.Line)
 				} else {
-					omitted = append(omitted, e.n)
+					omitted = append(omitted, e.N)
 				}
 			}
 			if len(omitted) > 0 {
@@ -707,7 +707,7 @@ var ptNativeCompressPatterns = map[string]bool{"git_status": true, "git_log": tr
 // stderr) for the ported patterns; ok=false for any other pattern or text
 // this port cannot judge (the caller hands off).
 func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stderr string) (string, bool) {
-	vis, gre, eg, rre := ptVisRegex(), ptGitRegex(), ptEmitGateRegex(), ptRunnerRegex()
+	vis, gre, eg, rre := PtVisRegex(), ptGitRegex(), PtEmitGateRegex(), ptRunnerRegex()
 	if vis == nil || gre == nil || eg == nil || rre == nil || !ptCoreRegex() || !ptErrGateRegex() {
 		return "", false
 	}

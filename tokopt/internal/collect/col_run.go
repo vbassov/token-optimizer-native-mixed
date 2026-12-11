@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_run.go: sessions.collect_sessions (sessions.py:2223-2703) without the
 // per-file loop (P3's colStepCore) and `_dispatch_collect` (lifecycle.py:547).

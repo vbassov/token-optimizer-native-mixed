@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package maint
 
 // mt_gitctx_windows.go: `tokopt git-context [--json]` (cli.py "git-context";
 // audit.py git_context): modified files from git, test companions, files
@@ -17,6 +17,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -67,7 +70,7 @@ func mtRunGit(exe string, args ...string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...)
-	dmHideWindow(cmd)
+	DmHideWindow(cmd)
 	cmd.WaitDelay = 2 * time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -84,7 +87,7 @@ func mtRunGit(exe string, args ...string) string {
 		// FileNotFoundError and TimeoutExpired are caught.
 		ledger.McFail("cannot start " + exe + ": " + err.Error())
 	}
-	return pyx.StripSpace(ssDmnUniversalNewlines(keepwarm.MtDecodeReplace(stdout.Bytes())))
+	return pyx.StripSpace(analytics.SsDmnUniversalNewlines(keepwarm.MtDecodeReplace(stdout.Bytes())))
 }
 
 type mtCoChange struct {
@@ -92,9 +95,9 @@ type mtCoChange struct {
 	times int64
 }
 
-func runGitContext(args []string) int {
+func RunGitContext(args []string) int {
 	asJSON := settings.ContainsStr(args, "--json")
-	return mcRun(func(e *platform.Env, out *strings.Builder) int {
+	return cmdmisc.McRun(func(e *platform.Env, out *strings.Builder) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		git := mtGitExe()
 		diff := mtRunGit(git, "diff", "--name-only")
@@ -138,10 +141,10 @@ func runGitContext(args []string) int {
 		type companion struct{ source, test string }
 		var companions []companion
 		for _, f := range sorted {
-			name := mtPathName(f)
-			stem, ext := mtStem(name), mtSuffix(name)
-			parent := mtPathParent(f)
-			low := mtLower(stem)
+			name := MtPathName(f)
+			stem, ext := MtStem(name), mtSuffix(name)
+			parent := MtPathParent(f)
+			low := MtLower(stem)
 			if strings.Contains(low, "test") || strings.Contains(low, "spec") {
 				continue
 			}
@@ -213,15 +216,15 @@ func runGitContext(args []string) int {
 			if !mtExists(f) {
 				continue
 			}
-			ext := mtSuffix(mtPathName(f))
+			ext := mtSuffix(MtPathName(f))
 			if !settings.ContainsStr([]string{".py", ".js", ".ts", ".jsx", ".tsx"}, ext) {
 				continue
 			}
-			raw, err := os.ReadFile(mtPathStr(f))
+			raw, err := os.ReadFile(cmdmisc.MtPathStr(f))
 			if err != nil {
 				continue
 			}
-			content := ssDmnUniversalNewlines(mtDecodeIgnore(raw))
+			content := analytics.SsDmnUniversalNewlines(mtDecodeIgnore(raw))
 			if r := []rune(content); len(r) > 5000 {
 				content = string(r[:5000])
 			}
@@ -234,7 +237,7 @@ func runGitContext(args []string) int {
 						mod := pyx.StripSpace(strings.Split(strings.Split(l, "from ")[1], " import")[0])
 						if strings.HasPrefix(mod, ".") {
 							rel := strings.TrimLeft(mod, ".")
-							cand := mtJoin(mtPathParent(f), strings.ReplaceAll(rel, ".", "/")) + ".py"
+							cand := mtJoin(MtPathParent(f), strings.ReplaceAll(rel, ".", "/")) + ".py"
 							if mtExists(cand) && !modified[cand] {
 								imports = append(imports, cand)
 							}
@@ -260,7 +263,7 @@ func runGitContext(args []string) int {
 					}
 					imp := strings.Split(l, q)[1]
 					if strings.HasPrefix(imp, ".") {
-						base := mtPathParent(f)
+						base := MtPathParent(f)
 						for _, tryExt := range []string{"", ".ts", ".tsx", ".js", ".jsx"} {
 							cand := mtJoin(base, imp) + tryExt
 							if mtExists(cand) && !modified[cand] {
@@ -288,16 +291,16 @@ func runGitContext(args []string) int {
 			}
 			ic := []any{}
 			for _, c := range chains {
-				ic = append(ic, pyx.JsonObj{{K: "source", V: c.source}, {K: "imports", V: mtStrList(c.imports)}})
+				ic = append(ic, pyx.JsonObj{{K: "source", V: c.source}, {K: "imports", V: MtStrList(c.imports)}})
 			}
-			line(quality.JsonDumpsIndent(pyx.JsonObj{{K: "modified", V: mtStrList(sorted)}, {K: "test_companions", V: tc},
+			line(quality.JsonDumpsIndent(pyx.JsonObj{{K: "modified", V: MtStrList(sorted)}, {K: "test_companions", V: tc},
 				{K: "co_changed", V: cc}, {K: "import_chain", V: ic}}, true))
 			return 0
 		}
 
 		line("\n  GIT CONTEXT SUGGESTIONS")
 		line("  " + strings.Repeat("=", 40))
-		line("  Modified files (" + mtItoa(int64(len(modified))) + "):")
+		line("  Modified files (" + MtItoa(int64(len(modified))) + "):")
 		for _, f := range sorted {
 			line("    " + f)
 		}
@@ -310,7 +313,7 @@ func runGitContext(args []string) int {
 		if len(top) > 0 {
 			line("\n  Frequently co-changed (consider adding):")
 			for _, c := range top {
-				line("    " + c.file + "  (" + mtItoa(c.times) + "x in last 50 commits)")
+				line("    " + c.file + "  (" + MtItoa(c.times) + "x in last 50 commits)")
 			}
 		}
 		total := len(companions) + len(top)
@@ -325,7 +328,7 @@ func runGitContext(args []string) int {
 			}
 		}
 		if total > 0 {
-			line("\n  Total: " + mtItoa(int64(total)) + " suggested files to add to context")
+			line("\n  Total: " + MtItoa(int64(total)) + " suggested files to add to context")
 		} else {
 			line("\n  No additional context suggestions. Modified files are self-contained.")
 		}

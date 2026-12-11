@@ -1,4 +1,4 @@
-package main
+package cmdmisc
 
 // ex_expand.go: `measure.py expand` (cli.py:2075, quality_archive.expand_archived
 // and its helpers) for `tokopt expand`: argument parsing, --list, the archive
@@ -20,6 +20,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
@@ -38,7 +41,7 @@ func exPyIntOf(v any) (*big.Int, bool) {
 		}
 		return big.NewInt(0), true
 	case string:
-		return exPyInt(x)
+		return ExPyInt(x)
 	case json.Number:
 		if pyx.NumberIsInt(x) {
 			n, ok := new(big.Int).SetString(string(x), 10)
@@ -92,7 +95,7 @@ func exFilterContextSize(args []string) ([]string, *exResult) {
 	var out []string
 	for i := 0; i < len(args); {
 		if args[i] == "--context-size" && i+1 < len(args) {
-			if _, ok := exPyInt(args[i+1]); !ok {
+			if _, ok := ExPyInt(args[i+1]); !ok {
 				return nil, (&exResult{}).fail(false, "[Error] Invalid --context-size value: "+args[i+1])
 			}
 			i += 2
@@ -148,7 +151,7 @@ func exParseArgs(args []string) (*exOptions, *exResult) {
 
 // exArchiveRoots is [snapshot_dir / "tool-archive" for each candidate], deduplicated.
 func exArchiveRoots() []string {
-	cands, ok := ptSnapshotCandidates()
+	cands, ok := posttool.PtSnapshotCandidates()
 	if !ok {
 		pyx.PtQFail("snapshot_dir_candidates")
 	}
@@ -442,7 +445,7 @@ func exArchived(o *exOptions) *exResult {
 		return r.fail(true, "[Error] No tool_use_id provided. Use: expand TOOL_USE_ID, expand --search QUERY, or expand --list")
 	}
 	id := strings.TrimSuffix(*o.toolID, "]")
-	if !ptExpandWord(id) {
+	if !posttool.PtExpandWord(id) {
 		return r.fail(true, "[Error] Invalid tool_use_id format.")
 	}
 	session := ""
@@ -552,7 +555,7 @@ func exArchived(o *exOptions) *exResult {
 // window, the entry's own session pinned. Without a plugin root there is no
 // measure.py to name: the running tokopt binary serves the command.
 func exWindowCommand(id, sdName, args string) string {
-	base, ok := exPointerCommand(id)
+	base, ok := posttool.ExPointerCommand(id)
 	if !ok {
 		if platform.PtPluginRoot != "" {
 			pyx.PtQFail("plugin scripts directory unresolved for the expand command")
@@ -589,7 +592,7 @@ func exHeader(data pyx.JsonObj, id, sdName, response string, totalLines int) str
 		"tool=" + str("tool_name"),
 		"origin=" + str("archived_from"),
 		"captured=" + str("timestamp"),
-		"sha256:" + ptSHA256Hex(response)[:16],
+		"sha256:" + analytics.PtSHA256Hex(response)[:16],
 		"total=" + strconv.Itoa(utf8.RuneCountInString(response)) + " chars / " + strconv.Itoa(totalLines) + " lines",
 		"stored_truncated=" + truncated,
 	}

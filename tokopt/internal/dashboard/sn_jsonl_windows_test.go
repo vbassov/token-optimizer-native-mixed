@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 import (
 	"encoding/json"
@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
 
 	"golang.org/x/sys/windows"
 )
@@ -53,7 +55,7 @@ func TestSnJsonlTrim(t *testing.T) {
 		p := snTranscript(t, claudeDir, lines)
 		before, _ := snRead(t, p)
 		var code int
-		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{p}) })
+		out, _ := snCapture(t, func() { code = maint.RunJsonlTrim([]string{p}) })
 		if code != 0 {
 			t.Fatalf("exit %d, out %q", code, out)
 		}
@@ -77,7 +79,7 @@ func TestSnJsonlTrim(t *testing.T) {
 		p := snTranscript(t, claudeDir, lines)
 		before, _ := snRead(t, p)
 		var code int
-		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{p, "--apply"}) })
+		out, _ := snCapture(t, func() { code = maint.RunJsonlTrim([]string{p, "--apply"}) })
 		if code != 0 {
 			t.Fatalf("exit %d, out %q", code, out)
 		}
@@ -128,11 +130,11 @@ func TestSnJsonlTrim(t *testing.T) {
 		_, claudeDir := snIsolate(t)
 		p := snTranscript(t, claudeDir, lines)
 		var code int
-		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{p, "--threshold", "2"}) })
+		out, _ := snCapture(t, func() { code = maint.RunJsonlTrim([]string{p, "--threshold", "2"}) })
 		if code != 0 || !strings.Contains(out, "Trimmable tool results: 2") {
 			t.Errorf("exit %d, out %s", code, out)
 		}
-		out, _ = snCapture(t, func() { code = runJsonlTrim([]string{p, "--threshold", "abc"}) })
+		out, _ = snCapture(t, func() { code = maint.RunJsonlTrim([]string{p, "--threshold", "abc"}) })
 		if code != 1 || !strings.Contains(out, "Invalid --threshold value: abc") {
 			t.Errorf("bad threshold: exit %d, out %s", code, out)
 		}
@@ -142,7 +144,7 @@ func TestSnJsonlTrim(t *testing.T) {
 		_, claudeDir := snIsolate(t)
 		p := snTranscript(t, claudeDir, []string{snAssistantLine, snToolResult("a", small)})
 		before, _ := snRead(t, p)
-		out, _ := snCapture(t, func() { runJsonlTrim([]string{p, "--apply"}) })
+		out, _ := snCapture(t, func() { maint.RunJsonlTrim([]string{p, "--apply"}) })
 		if !strings.Contains(out, "Nothing to trim") {
 			t.Errorf("out: %s", out)
 		}
@@ -157,7 +159,7 @@ func TestSnJsonlTrim(t *testing.T) {
 	t.Run("unknown session never creates files", func(t *testing.T) {
 		_, claudeDir := snIsolate(t)
 		var code int
-		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{"no-such-session", "--apply"}) })
+		out, _ := snCapture(t, func() { code = maint.RunJsonlTrim([]string{"no-such-session", "--apply"}) })
 		if code != 0 || !strings.Contains(out, "Session 'no-such-session' not found.") {
 			t.Errorf("exit %d, out %s", code, out)
 		}
@@ -170,7 +172,7 @@ func TestSnJsonlTrim(t *testing.T) {
 		_, claudeDir := snIsolate(t)
 		p := snTranscript(t, claudeDir, lines)
 		var code int
-		out, _ := snCapture(t, func() { code = runJsonlTrim([]string{"sess-0001"}) })
+		out, _ := snCapture(t, func() { code = maint.RunJsonlTrim([]string{"sess-0001"}) })
 		if code != 0 || !strings.Contains(out, "Trimmable tool results: 1") || !strings.Contains(out, p) {
 			t.Errorf("exit %d, out %s", code, out)
 		}
@@ -188,7 +190,7 @@ func TestSnJsonlTrimSidecarFailureLeavesTranscriptUnchanged(t *testing.T) {
 	p := filepath.Join(claudeDir, "projects", "p.jsonl.d", "sess-0001.jsonl")
 	snWrite(t, p, snToolResult("toolu_big", big)+"\n")
 	before, _ := snRead(t, p)
-	out, _ := snCapture(t, func() { runJsonlTrim([]string{p, "--apply"}) })
+	out, _ := snCapture(t, func() { maint.RunJsonlTrim([]string{p, "--apply"}) })
 	if !strings.Contains(out, "Trim failed") || !strings.Contains(out, "Original file is unchanged") {
 		t.Fatalf("expected the failure report, got:\n%s", out)
 	}
@@ -219,7 +221,7 @@ func TestSnJsonlTrimReplaceFailureLeavesTranscriptAndBackupIntact(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer held.Close()
-	out, _ := snCapture(t, func() { runJsonlTrim([]string{p, "--apply"}) })
+	out, _ := snCapture(t, func() { maint.RunJsonlTrim([]string{p, "--apply"}) })
 	if strings.Contains(out, "Trimmed ") {
 		t.Skip("the replace was not refused on this machine")
 	}
@@ -269,7 +271,7 @@ func TestSnJsonlTrimUnreadablePriorSidecarWritesNothing(t *testing.T) {
 		windows.CloseHandle(h)
 		t.Skip("the held sidecar is still readable on this machine")
 	}
-	out, _ := snCapture(t, func() { runJsonlTrim([]string{p, "--apply"}) })
+	out, _ := snCapture(t, func() { maint.RunJsonlTrim([]string{p, "--apply"}) })
 	windows.CloseHandle(h)
 	if !strings.Contains(out, "Trim failed") || !strings.Contains(out, "Original file is unchanged") {
 		t.Fatalf("expected the failure report, got:\n%s", out)
@@ -296,7 +298,7 @@ func TestSnJsonlDedup(t *testing.T) {
 		_, claudeDir := snIsolate(t)
 		p := snTranscript(t, claudeDir, lines)
 		before, _ := snRead(t, p)
-		out, _ := snCapture(t, func() { runJsonlDedup([]string{p}) })
+		out, _ := snCapture(t, func() { maint.RunJsonlDedup([]string{p}) })
 		if !strings.Contains(out, "Unique system reminders: 2") || !strings.Contains(out, "Duplicate injections: 3") {
 			t.Errorf("out: %s", out)
 		}
@@ -312,7 +314,7 @@ func TestSnJsonlDedup(t *testing.T) {
 		_, claudeDir := snIsolate(t)
 		p := snTranscript(t, claudeDir, lines)
 		before, _ := snRead(t, p)
-		out, _ := snCapture(t, func() { runJsonlDedup([]string{p, "--apply"}) })
+		out, _ := snCapture(t, func() { maint.RunJsonlDedup([]string{p, "--apply"}) })
 		if !strings.Contains(out, "Removed 3 duplicate system reminders.") {
 			t.Errorf("out: %s", out)
 		}
@@ -335,7 +337,7 @@ func TestSnJsonlDedup(t *testing.T) {
 		_, claudeDir := snIsolate(t)
 		p := snTranscript(t, claudeDir, []string{r1, snAssistantLine, r2})
 		before, _ := snRead(t, p)
-		out, _ := snCapture(t, func() { runJsonlDedup([]string{p, "--apply"}) })
+		out, _ := snCapture(t, func() { maint.RunJsonlDedup([]string{p, "--apply"}) })
 		if !strings.Contains(out, "File is clean.") {
 			t.Errorf("out: %s", out)
 		}
@@ -354,7 +356,7 @@ func TestSnJsonlInspectIsReadOnly(t *testing.T) {
 	before, _ := snRead(t, p)
 	st0, _ := os.Stat(p)
 	var code int
-	out, _ := snCapture(t, func() { code = runJsonlInspect([]string{p, "--json"}) })
+	out, _ := snCapture(t, func() { code = maint.RunJsonlInspect([]string{p, "--json"}) })
 	if code != 0 {
 		t.Fatalf("exit %d", code)
 	}

@@ -1,4 +1,4 @@
-package main
+package cmdmisc
 
 import (
 	"encoding/json"
@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -57,7 +59,7 @@ func TestHookTargetsReadAsTheirScripts(t *testing.T) {
 				}
 				switch event {
 				case "SessionStart", "Stop", "SessionEnd":
-					if !mcCompactionRunner(h.Command, event) || !dbHooksIsRunner(h.Command, event) {
+					if !mcCompactionRunner(h.Command, event) || !analytics.DbHooksIsRunner(h.Command, event) {
 						t.Errorf("%s runner not recognised: %s", event, h.Command)
 					}
 				}

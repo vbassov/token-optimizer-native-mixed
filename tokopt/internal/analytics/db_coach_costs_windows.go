@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_coach_costs_windows.go: the parts of generate_coach_data (db_coach_windows.go) outside
 // audit.py:
@@ -10,7 +10,7 @@ package main
 //	sessions._analyze_subagent_costs, _extract_costly_prompts (through transcript_stream's
 //	  raw line reader), runtime._usage_buckets, _billed_usage_parts, _price_usage_parts
 //	audit.py:4641-4698 (recent sessions' cost, subagent spend, costly prompts)
-//	cache_policy._recs_ensure_fresh (ssEHRecsFresh), _recs_block (ledger.McRecsBlock)
+//	cache_policy._recs_ensure_fresh (SsEHRecsFresh), _recs_block (ledger.McRecsBlock)
 
 import (
 	"bytes"
@@ -19,6 +19,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -244,11 +246,11 @@ type dbCoachCostResult struct {
 // dbCoachSessionCost is the parsed session's dominant-model cost (the same formula for the
 // session and for each subagent transcript).
 func dbCoachSessionCost(c *dbcore.DbCtx, parsed pyx.JsonObj, tier string) (dom string, totalIn, totalOut pyx.Num, cost float64) {
-	dom = dbCoachDominant(dbCoachMust(parsed, "model_usage"))
-	totalIn = dbCoachNum(dbCoachMust(parsed, "total_input_tokens"), "total_input_tokens")
-	hit := dbCoachNum(pyx.PtQGet(parsed, "cache_hit_rate", int64(0)), "cache_hit_rate")
+	dom = dbCoachDominant(DbCoachMust(parsed, "model_usage"))
+	totalIn = DbCoachNum(DbCoachMust(parsed, "total_input_tokens"), "total_input_tokens")
+	hit := DbCoachNum(pyx.PtQGet(parsed, "cache_hit_rate", int64(0)), "cache_hit_rate")
 	cacheRead := pyx.I(pyx.PtQSafeInt(pyx.MulN(totalIn, hit).Value()))
-	totalOut = dbCoachNum(dbCoachMust(parsed, "total_output_tokens"), "total_output_tokens")
+	totalOut = DbCoachNum(DbCoachMust(parsed, "total_output_tokens"), "total_output_tokens")
 	cost = dbcore.DbPricingModelCostN(c, dom, pyx.MaxN(pyx.I(0), pyx.SubN(totalIn, cacheRead)), totalOut, cacheRead, pyx.I(0),
 		tier, nil, nil, false)
 	return
@@ -259,14 +261,14 @@ func dbCoachParsedUsable(parsed pyx.JsonObj) bool {
 	if len(parsed) == 0 {
 		return false
 	}
-	return dbCoachNum(pyx.PtQGet(parsed, "total_input_tokens", int64(0)), "total_input_tokens").Truthy()
+	return DbCoachNum(pyx.PtQGet(parsed, "total_input_tokens", int64(0)), "total_input_tokens").Truthy()
 }
 
 // dbCoachCosts is audit.py:4641-4698: the five newest transcripts of the last 7 days, their
 // cost, their subagents' cost and their costliest prompts.
 func dbCoachCosts(c *dbcore.DbCtx, s *dbCoachState) dbCoachCostResult {
 	e := dbDetectColEnv(c)
-	files := colFindAllJSONLDays(e, 7)
+	files := collect.ColFindAllJSONLDays(e, 7)
 	if len(files) > 5 {
 		files = files[:5]
 	}
@@ -283,7 +285,7 @@ func dbCoachCosts(c *dbcore.DbCtx, s *dbCoachState) dbCoachCostResult {
 		sub := dbCoachSubagentCosts(c, e, f.Path, tier)
 		costs := make([]pyx.Num, len(sub))
 		for i, r := range sub {
-			costs[i] = dbCoachNum(pyx.PtQGet(r, "cost_usd", nil), "cost_usd")
+			costs[i] = DbCoachNum(pyx.PtQGet(r, "cost_usd", nil), "cost_usd")
 		}
 		totalSub = pyx.AddN(totalSub, pyx.SumN(costs...))
 		allSub = append(allSub, sub...)
@@ -303,9 +305,9 @@ func dbCoachCosts(c *dbcore.DbCtx, s *dbCoachState) dbCoachCostResult {
 		}
 		if pyx.GT(pct, pyx.I(30)) {
 			s.addBad("Heavy Subagent Spend", "medium",
-				"Subagents consumed $"+dbCoachFixed(totalSub, 2)+" ("+pct.Str()+"% of recent spend)",
+				"Subagents consumed $"+DbCoachFixed(totalSub, 2)+" ("+pct.Str()+"% of recent spend)",
 				"Route data-gathering subagents to Haiku. Reserve Opus for synthesis.",
-				"~$"+dbCoachFixed(pyx.MulN(totalSub, pyx.Fl(0.6)), 2)+" with Haiku routing")
+				"~$"+DbCoachFixed(pyx.MulN(totalSub, pyx.Fl(0.6)), 2)+" with Haiku routing")
 			s.score = max(0, s.score-5)
 		}
 	}
@@ -316,7 +318,7 @@ func dbCoachCosts(c *dbcore.DbCtx, s *dbCoachState) dbCoachCostResult {
 func dbCoachSortByCost(l []pyx.JsonObj) {
 	keys := make([]pyx.Num, len(l))
 	for i, r := range l {
-		keys[i] = dbCoachNum(pyx.PtQGet(r, "cost_usd", int64(0)), "cost_usd")
+		keys[i] = DbCoachNum(pyx.PtQGet(r, "cost_usd", int64(0)), "cost_usd")
 		if keys[i].IsF && keys[i].F != keys[i].F {
 			pyx.PtQFail("db_coach_nan_cost") // sorting NaN keys is not reproduced
 		}
@@ -344,7 +346,7 @@ func dbCoachSubagentCosts(c *dbcore.DbCtx, e *store.ColEnv, path, tier string) [
 	}
 	var order []string
 	byType := map[string]*entry{}
-	for _, sf := range colFindSubagentJSONL(path) {
+	for _, sf := range collect.ColFindSubagentJSONL(path) {
 		parsed := ledger.ColParseSession(e, sf)
 		if !dbCoachParsedUsable(parsed) {
 			continue
@@ -364,7 +366,7 @@ func dbCoachSubagentCosts(c *dbcore.DbCtx, e *store.ColEnv, path, tier string) [
 		en.tokens = pyx.AddN(en.tokens, pyx.AddN(totalIn, totalOut))
 		en.cost = float64(en.cost + cost)
 		en.count++
-		en.models = colCountKey(en.models, norm)
+		en.models = collect.ColCountKey(en.models, norm)
 	}
 	out := make([]pyx.JsonObj, 0, len(order))
 	for _, agent := range order {
@@ -407,7 +409,7 @@ func dbCoachCostlyPrompts(c *dbcore.DbCtx, e *store.ColEnv, path, tier string, t
 	defer f.Close()
 	var prompts []pyx.JsonObj
 	var pending pyx.JsonObj
-	_ = colEachRawLine(f, func(line []byte) {
+	_ = collect.ColEachRawLine(f, func(line []byte) {
 		// Only "user" and "assistant" records change anything; without a \u escape both words
 		// can only be spelled literally.
 		if !bytes.Contains(line, []byte(`\u`)) && !bytes.Contains(line, []byte("user")) &&
@@ -467,7 +469,7 @@ func dbCoachCostlyPrompts(c *dbcore.DbCtx, e *store.ColEnv, path, tier string, t
 				if m, isStr := pyx.PtQGet(msg, "model", nil).(string); isStr && m != "" {
 					model = m
 				}
-				cost := dbCoachPriceParts(c, dbCoachBilledParts(c, usage, model, tier), tier)
+				cost := dbCoachPriceParts(c, DbCoachBilledParts(c, usage, model, tier), tier)
 				norm := model
 				if n, ok := prices.ColNormalizeModelName(model); ok && n != "" {
 					norm = n
@@ -492,13 +494,13 @@ func dbCoachCostlyPrompts(c *dbcore.DbCtx, e *store.ColEnv, path, tier string, t
 	return prompts
 }
 
-// dbCoachBuckets is runtime._usage_buckets(usage): inp, out, cr, cc, cc_1h, cc_5m.
-type dbCoachBuckets [6]int64
+// DbCoachBuckets is runtime._usage_buckets(usage): inp, out, cr, cc, cc_1h, cc_5m.
+type DbCoachBuckets [6]int64
 
-func dbCoachUsageBuckets(u any) dbCoachBuckets {
+func dbCoachUsageBuckets(u any) DbCoachBuckets {
 	usage, ok := u.(pyx.JsonObj)
 	if !ok {
-		return dbCoachBuckets{}
+		return DbCoachBuckets{}
 	}
 	nested, ok := pyx.PtQGet(usage, "cache_creation", pyx.JsonObj{}).(pyx.JsonObj)
 	if !ok {
@@ -516,7 +518,7 @@ func dbCoachUsageBuckets(u any) dbCoachBuckets {
 	if cc == 0 {
 		cc = pyx.AddN(pyx.I(cc1h), pyx.I(cc5m)).I
 	}
-	return dbCoachBuckets{
+	return DbCoachBuckets{
 		max(0, pyx.PtQSafeInt(pyx.PtQGet(usage, "input_tokens", int64(0)))),
 		max(0, pyx.PtQSafeInt(pyx.PtQGet(usage, "output_tokens", int64(0)))),
 		max(0, pyx.PtQSafeInt(pyx.PtQGet(usage, "cache_read_input_tokens", int64(0)))),
@@ -525,20 +527,20 @@ func dbCoachUsageBuckets(u any) dbCoachBuckets {
 }
 
 type dbCoachPart struct {
-	model string
-	b     dbCoachBuckets
+	Model string
+	B     DbCoachBuckets
 }
 
-// dbCoachBilledParts is runtime._billed_usage_parts(usage, model, tier).
-func dbCoachBilledParts(c *dbcore.DbCtx, usage pyx.JsonObj, model, tier string) []dbCoachPart {
+// DbCoachBilledParts is runtime._billed_usage_parts(usage, model, tier).
+func DbCoachBilledParts(c *dbcore.DbCtx, usage pyx.JsonObj, model, tier string) []dbCoachPart {
 	agg := dbCoachUsageBuckets(usage)
 	iters, ok := pyx.PtQGet(usage, "iterations", nil).([]any)
 	if !ok {
 		return []dbCoachPart{{model, agg}}
 	}
-	var exSum, advSum dbCoachBuckets
+	var exSum, advSum DbCoachBuckets
 	var advisors []dbCoachPart
-	add := func(sum *dbCoachBuckets, b dbCoachBuckets) {
+	add := func(sum *DbCoachBuckets, b DbCoachBuckets) {
 		for k := range sum {
 			sum[k] = pyx.AddN(pyx.I(sum[k]), pyx.I(b[k])).I
 		}
@@ -553,7 +555,7 @@ func dbCoachBilledParts(c *dbcore.DbCtx, usage pyx.JsonObj, model, tier string) 
 			add(&exSum, dbCoachUsageBuckets(d))
 		case "advisor_message":
 			b := dbCoachUsageBuckets(d)
-			if b == (dbCoachBuckets{}) {
+			if b == (DbCoachBuckets{}) {
 				continue
 			}
 			adv, isStr := pyx.PtQGet(d, "model", nil).(string)
@@ -586,7 +588,7 @@ func dbCoachBilledParts(c *dbcore.DbCtx, usage pyx.JsonObj, model, tier string) 
 func dbCoachPriceParts(c *dbcore.DbCtx, parts []dbCoachPart, tier string) float64 {
 	total := 0.0
 	for _, p := range parts {
-		total = float64(total + dbcore.DbPricingModelCost(c, p.model, p.b[0], p.b[1], p.b[2], p.b[3], tier, nil, nil, true))
+		total = float64(total + dbcore.DbPricingModelCost(c, p.Model, p.B[0], p.B[1], p.B[2], p.B[3], tier, nil, nil, true))
 	}
 	return total
 }
@@ -594,10 +596,10 @@ func dbCoachPriceParts(c *dbcore.DbCtx, parts []dbCoachPart, tier string) float6
 // ---- usage recommendations ------------------------------------------------------------------
 
 // dbCoachUsageRecommendations is `_recs_ensure_fresh(); _recs_block()` (a local Claude host:
-// the block is never None). The refresh it may start is the native one (mcSelfJob).
+// the block is never None). The refresh it may start is the native one (McSelfJob).
 func dbCoachUsageRecommendations(c *dbcore.DbCtx) pyx.JsonObj {
 	sc := &settings.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
 		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env, Stderr: io.Discard}
-	ssEHRecsFresh(sc)
+	SsEHRecsFresh(sc)
 	return ledger.McRecsBlock(&keepwarm.McScEnv{C: sc})
 }

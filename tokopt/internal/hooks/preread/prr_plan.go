@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_plan.go: read_cache.main() / handle_read for a PreToolUse:Read call, as a
 // read-only plan. Nothing here writes; the plan looks at the payload, the
@@ -15,6 +15,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -261,14 +264,14 @@ func prrContextIgnored(filePath string) (hit, ok bool) {
 	}
 	name := codesum.PrrBaseName(filePath)
 	for _, pat := range patterns {
-		m1, ok1 := ptFnmatch(filePath, pat)
+		m1, ok1 := posttool.PtFnmatch(filePath, pat)
 		if !ok1 {
 			return false, false
 		}
 		if m1 {
 			return true, true
 		}
-		m2, ok2 := ptFnmatch(name, pat)
+		m2, ok2 := posttool.PtFnmatch(name, pat)
 		if !ok2 {
 			return false, false
 		}
@@ -597,7 +600,7 @@ func prrPlan(data []byte) *checkpoint.PrrJob {
 	}
 	filePath, ok := platform.ResolveExisting(raw)
 	if !ok {
-		filePath, ok = prrResolveMissing(raw) // prr_gone.go: a file that is not there (any more)
+		filePath, ok = posttool.PrrResolveMissing(raw) // prr_gone.go: a file that is not there (any more)
 	}
 	if !ok {
 		return prrNo("path")
@@ -615,7 +618,7 @@ func prrPlan(data []byte) *checkpoint.PrrJob {
 	if !ok {
 		return prrNo("suffix")
 	}
-	language, ok := ptStructureLanguage(filePath)
+	language, ok := posttool.PtStructureLanguage(filePath)
 	if !ok {
 		return prrNo("suffix")
 	}
@@ -797,8 +800,8 @@ func prrPlanFirst(job *checkpoint.PrrJob, mode, language string, saveCtx bool, f
 		ReadCount: 1, LastAccess: now, LastToolUseID: toolUseID}
 	size := st.Size()
 	var deltaContent, cachedContent *string // delta_content and entry["cached_content"]
-	if delta && offset == 0 && limit == 0 && ptDeltaEligible(filePath) {
-		fc, fst, ok := ptTextRead(filePath)
+	if delta && offset == 0 && limit == 0 && posttool.PtDeltaEligible(filePath) {
+		fc, fst, ok := posttool.PtTextRead(filePath)
 		if !ok {
 			return prrNo("read")
 		}
@@ -806,7 +809,7 @@ func prrPlanFirst(job *checkpoint.PrrJob, mode, language string, saveCtx bool, f
 		size = fst.Size()
 		tokens = codemap.PtTokensFromBytes(fst.Size())
 		e.MtimeNS, e.SizeBytes, e.TokensEst = fst.ModTime().UnixNano(), fst.Size(), tokens
-		if len(fc) <= ptMaxContentCacheBytes {
+		if len(fc) <= posttool.PtMaxContentCacheBytes {
 			if !prrNeedRedaction(job) {
 				return nil
 			}
@@ -815,8 +818,8 @@ func prrPlanFirst(job *checkpoint.PrrJob, mode, language string, saveCtx bool, f
 				return prrNo(redact.RdRefusalTag())
 			}
 			cachedContent = &safe
-			e.ContentHash = ptSHA256Hex(safe)
-			job.CacheOp, job.CacheText, job.CacheHash = prrCacheFirstDo, safe, ptSHA256Hex(safe)
+			e.ContentHash = analytics.PtSHA256Hex(safe)
+			job.CacheOp, job.CacheText, job.CacheHash = prrCacheFirstDo, safe, analytics.PtSHA256Hex(safe)
 		}
 	}
 	resetReplacement(e)
@@ -887,8 +890,8 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 		oldHash, oldContent = h, c
 	}
 	cacheAfter := false
-	if delta && whole && !mtimeMatch && oldHash != "" && oldContent != "" && ptDeltaEligible(filePath) {
-		fc, fst, ok := ptTextRead(filePath)
+	if delta && whole && !mtimeMatch && oldHash != "" && oldContent != "" && posttool.PtDeltaEligible(filePath) {
+		fc, fst, ok := posttool.PtTextRead(filePath)
 		if !ok {
 			return prrNo("read")
 		}
@@ -900,8 +903,8 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 		if !ok {
 			return prrNo(redact.RdRefusalTag())
 		}
-		if newHash := ptSHA256Hex(safe); newHash != oldHash {
-			if len(safe) <= ptMaxContentCacheBytes {
+		if newHash := analytics.PtSHA256Hex(safe); newHash != oldHash {
+			if len(safe) <= posttool.PtMaxContentCacheBytes {
 				job.CacheOp, job.CacheText, job.CacheHash = prrCacheAfter, safe, newHash
 			} else {
 				job.CacheOp = prrCacheClear
@@ -954,13 +957,13 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 	if !cacheAfter && delta && whole {
 		// the elif chain: a cached row that already carries the entry's hash needs nothing
 		match := view.Cached != nil && e.ContentHash != nil && view.Cached["content_hash"] == e.ContentHash
-		if !match && ptDeltaEligible(filePath) {
+		if !match && posttool.PtDeltaEligible(filePath) {
 			// current_stat is reassigned here, but the entry already holds the old one
-			fc, _, ok := ptTextRead(filePath)
+			fc, _, ok := posttool.PtTextRead(filePath)
 			if !ok {
 				return prrNo("read")
 			}
-			if len(fc) <= ptMaxContentCacheBytes {
+			if len(fc) <= posttool.PtMaxContentCacheBytes {
 				if !prrNeedRedaction(job) {
 					return nil
 				}
@@ -968,7 +971,7 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 				if !ok {
 					return prrNo(redact.RdRefusalTag())
 				}
-				job.CacheOp, job.CacheText, job.CacheHash = prrCacheReread, safe, ptSHA256Hex(safe)
+				job.CacheOp, job.CacheText, job.CacheHash = prrCacheReread, safe, analytics.PtSHA256Hex(safe)
 				e.ContentHash = job.CacheHash
 			}
 		}
@@ -1047,7 +1050,7 @@ func prrPlanRedundant(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode, lang
 		return prrNo("structure_support")
 	}
 	if supported {
-		content, _, ok := ptTextRead(filePath)
+		content, _, ok := posttool.PtTextRead(filePath)
 		if !ok {
 			return prrNo("read")
 		}

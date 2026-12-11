@@ -1,4 +1,4 @@
-package main
+package hookmisc
 
 // st_capture.go: the checkpoint step of the Stop hook, stop_runner's
 // _sub_compact_capture_stop: continuity.compact_capture(transcript_path=...,

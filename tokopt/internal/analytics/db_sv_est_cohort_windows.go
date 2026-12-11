@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_est_cohort_windows.go: the estimated pools _merged_savings_uncached computes from
 // trends.db (uncaptured runtime, loop prevention, and the three cohort comparisons), see
@@ -277,7 +277,7 @@ func dbSvEstContamination(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	if !settings.SsStructExists(c.TrendsDB) {
 		return zero()
 	}
-	cutoffISO := dbSvCoreCutoffISO(c, days)
+	cutoffISO := DbSvCoreCutoffISO(c, days)
 	cutoffDate := dbSvCoreCutoffDate(c, days)
 	db := dbSvCoreDB(c)
 	var fired, heeded, sl [][]any
@@ -367,7 +367,7 @@ func dbSvEstHandover(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	if !settings.SsStructExists(c.TrendsDB) {
 		return zero()
 	}
-	cutoffISO := dbSvCoreCutoffISO(c, days)
+	cutoffISO := DbSvCoreCutoffISO(c, days)
 	cutoffDate := dbSvCoreCutoffDate(c, days)
 	db := dbSvCoreDB(c)
 	var restored, sl [][]any
@@ -504,7 +504,7 @@ func dbSvEstRetrieval(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	if !settings.SsStructExists(c.TrendsDB) {
 		return zero()
 	}
-	cutoffISO := dbSvCoreCutoffISO(c, days)
+	cutoffISO := DbSvCoreCutoffISO(c, days)
 	cutoffDate := dbSvCoreCutoffDate(c, days)
 	db := dbSvCoreDB(c)
 	var served, sl [][]any

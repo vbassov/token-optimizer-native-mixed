@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sbar_savings_windows.go: the savings object of the status bar and the extras its
 // cache carries (unit "statusbar-compute"; it has no data-model key, so nothing is
@@ -50,7 +50,7 @@ import (
 
 const (
 	dbSbarDays       = 30
-	dbSbarNoSavings  = "no savings recorded yet"
+	DbSbarNoSavings  = "no savings recorded yet"
 	dbSbarBusy       = "savings database busy"
 	dbSbarUnreadable = "savings database unreadable"
 	dbSbarROTimeout  = 2 * time.Second // _open_trends_db_readonly's default
@@ -334,7 +334,7 @@ func dbSbarSavingsOrReason(c *dbcore.DbCtx, sid string) (pyx.JsonObj, string) {
 
 func dbSbarSavingsAttempt(c *dbcore.DbCtx, sid string, retried bool) (pyx.JsonObj, string) {
 	if !quality.PtQExists(c.TrendsDB) {
-		return nil, dbSbarNoSavings
+		return nil, DbSbarNoSavings
 	}
 	now := c.Now().In(c.Loc)
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
@@ -351,7 +351,7 @@ func dbSbarSavingsAttempt(c *dbcore.DbCtx, sid string, retried bool) (pyx.JsonOb
 			return nil, dbSbarBusy
 		case strings.Contains(msg, "no such column") || strings.Contains(msg, "no such table"):
 			// A database from before these columns: the normal writer migrates it once.
-			dbCountedInitDB(c)
+			DbCountedInitDB(c)
 			if retried {
 				return nil, dbSbarUnreadable
 			}
@@ -368,12 +368,12 @@ func dbSbarSavingsAttempt(c *dbcore.DbCtx, sid string, retried bool) (pyx.JsonOb
 	headline := dbSbarMerged(c)
 	counted := pyx.JsonObj{{K: "available", V: false}}
 	if r.hasCounted {
-		counted = dbCountedSummary(c, dbSbarDays, true)
+		counted = DbCountedSummary(c, dbSbarDays, true)
 	}
 	headline = quality.JsonObjSet(headline, "counted_period", counted)
-	headline = quality.JsonObjSet(headline, "token_headline", dbSvStoryTokenHeadline(headline))
-	headline = dbCountedApplyOneshotPricing(headline, counted)
-	headline = quality.JsonObjSet(headline, "action_savings", dbSvStoryAction(headline, counted))
+	headline = quality.JsonObjSet(headline, "token_headline", DbSvStoryTokenHeadline(headline))
+	headline = DbCountedApplyOneshotPricing(headline, counted)
+	headline = quality.JsonObjSet(headline, "action_savings", DbSvStoryAction(headline, counted))
 	status := dbSvStoryHeadline(headline)
 	kw, _ := pyx.JsonObjGet(headline, "keepwarm_estimated")
 	status, note := dbSbarKeepwarmNote(c, status, kw)
@@ -402,7 +402,7 @@ func dbSbarMerged(c *dbcore.DbCtx) pyx.JsonObj {
 	// skip_cache_scan: _estimate_cache_drop_savings sees health = {} (its zero block).
 	c.Memo("db_cache.drop:"+strconv.Itoa(dbSbarDays), func() any { return dbCacheDrop{out: pyx.JsonObj{}} })
 	parts := map[string]any{}
-	for _, kv := range dbSvCoreMerged(c, dbSbarDays, "") {
+	for _, kv := range DbSvCoreMerged(c, dbSbarDays, "") {
 		parts[kv.K] = kv.V
 	}
 	res, err := c.Result("savings-structural")
@@ -413,10 +413,10 @@ func dbSbarMerged(c *dbcore.DbCtx) pyx.JsonObj {
 	for _, kv := range structural {
 		parts[strings.TrimPrefix(kv.K, "savings.")] = kv.V
 	}
-	for _, kv := range dbSvEstMerged(c, dbSbarDays, "") {
+	for _, kv := range DbSvEstMerged(c, dbSbarDays, "") {
 		parts[kv.K] = kv.V
 	}
-	for _, kv := range dbSvRouteMerged(c, dbSbarDays, "") {
+	for _, kv := range DbSvRouteMerged(c, dbSbarDays, "") {
 		parts[kv.K] = kv.V
 	}
 	var s pyx.JsonObj
@@ -501,58 +501,58 @@ func dbSbarKeepwarmNote(c *dbcore.DbCtx, headline pyx.JsonObj, keepwarm any) (py
 
 // dbSbarSavedTokens mirrors _dashboard_saved_tokens(summary): (shown, measured).
 func dbSbarSavedTokens(s pyx.JsonObj) (int64, int64) {
-	_, aOK := dbSvStoryGet(s, "action_savings").(pyx.JsonObj)
-	_, hOK := dbSvStoryGet(s, "token_headline").(pyx.JsonObj)
+	_, aOK := DbSvStoryGet(s, "action_savings").(pyx.JsonObj)
+	_, hOK := DbSvStoryGet(s, "token_headline").(pyx.JsonObj)
 	if !aOK || !hOK {
 		pyx.PtQFail("db_sbar_saved_tokens_fallback") // never reached: both are always dicts here
 	}
-	return dbSbarStoryTokenTotal(s), max(0, dbSvStoryInt(dbSvStoryGet(s, "total_tokens")))
+	return dbSbarStoryTokenTotal(s), max(0, dbSvStoryInt(DbSvStoryGet(s, "total_tokens")))
 }
 
 // dbSbarStoryTokenTotal mirrors savings_story.story_token_total(s).
 func dbSbarStoryTokenTotal(s pyx.JsonObj) int64 {
-	a := dbSvStoryDict(dbSvStoryGet(s, "action_savings"))
-	h := dbSvStoryDict(dbSvStoryGet(s, "token_headline"))
-	d := dbSvStoryDict(dbSvStoryGet(s, "structural_detail"))
-	o := dbSvStoryDict(dbSvStoryGet(s, "output_reread"))
-	ledger := keepwarmpkg.DkModStrIs(dbSvStoryGet(d, "method"), "trim_ledger")
+	a := dbSvStoryDict(DbSvStoryGet(s, "action_savings"))
+	h := dbSvStoryDict(DbSvStoryGet(s, "token_headline"))
+	d := dbSvStoryDict(DbSvStoryGet(s, "structural_detail"))
+	o := dbSvStoryDict(DbSvStoryGet(s, "output_reread"))
+	ledger := keepwarmpkg.DkModStrIs(DbSvStoryGet(d, "method"), "trim_ledger")
 	var mt int64
 	mu := 0.0
 	if ledger {
-		mt = dbSvStoryNumber(dbSvStoryGet(d, "tokens_saved"))
-		mu = dbSvStoryFloat(dbSvStoryGet(d, "cost_saved_usd"))
+		mt = dbSvStoryNumber(DbSvStoryGet(d, "tokens_saved"))
+		mu = dbSvStoryFloat(DbSvStoryGet(d, "cost_saved_usd"))
 	}
 	var removed int64
-	if dbSvStoryGet(h, "context_removed_tokens") != nil {
-		removed = pyx.AddN(pyx.I(dbSvStoryNumber(dbSvStoryGet(h, "context_removed_tokens"))),
-			pyx.I(dbSvStoryNumber(dbSvStoryGet(h, "output_not_generated_tokens")))).I
+	if DbSvStoryGet(h, "context_removed_tokens") != nil {
+		removed = pyx.AddN(pyx.I(dbSvStoryNumber(DbSvStoryGet(h, "context_removed_tokens"))),
+			pyx.I(dbSvStoryNumber(DbSvStoryGet(h, "output_not_generated_tokens")))).I
 	} else {
-		removed = pyx.SubN(pyx.I(dbSvStoryNumber(dbSvStoryGet(h, "removed_tokens"))),
-			pyx.I(dbSvStoryNumber(dbSvStoryGet(h, "reload_avoided_tokens")))).I
+		removed = pyx.SubN(pyx.I(dbSvStoryNumber(DbSvStoryGet(h, "removed_tokens"))),
+			pyx.I(dbSvStoryNumber(DbSvStoryGet(h, "reload_avoided_tokens")))).I
 	}
 	var total int64
-	if float64(dbSvStoryFloat(dbSvStoryGet(a, "logged_usd"))-mu) != 0 {
+	if float64(dbSvStoryFloat(DbSvStoryGet(a, "logged_usd"))-mu) != 0 {
 		total = max(0, pyx.SubN(pyx.I(removed), pyx.I(mt)).I)
 	}
-	if ra := dbSvStoryGet(a, "reread_available"); ra != false && dbSvStoryGet(a, "reread_usd") != nil &&
-		dbSvStoryFloat(dbSvStoryGet(a, "reread_usd")) != 0 {
-		total = pyx.AddN(pyx.I(total), pyx.I(dbSvStoryNumber(dbSvStoryGet(h, "reread_tokens")))).I
+	if ra := DbSvStoryGet(a, "reread_available"); ra != false && DbSvStoryGet(a, "reread_usd") != nil &&
+		dbSvStoryFloat(DbSvStoryGet(a, "reread_usd")) != 0 {
+		total = pyx.AddN(pyx.I(total), pyx.I(dbSvStoryNumber(DbSvStoryGet(h, "reread_tokens")))).I
 	}
 	if ledger && mu > 0 {
 		total = pyx.AddN(pyx.I(total), pyx.I(mt)).I
 	}
 	if ledger {
-		estimate := dbSvStoryDict(dbSvStoryGet(d, "estimated"))
-		if dbSvStoryFloat(dbSvStoryGet(estimate, "cost_saved_usd")) > 0 {
-			total = pyx.AddN(pyx.I(total), pyx.I(dbSvStoryNumber(dbSvStoryGet(estimate, "tokens_saved")))).I
+		estimate := dbSvStoryDict(DbSvStoryGet(d, "estimated"))
+		if dbSvStoryFloat(DbSvStoryGet(estimate, "cost_saved_usd")) > 0 {
+			total = pyx.AddN(pyx.I(total), pyx.I(dbSvStoryNumber(DbSvStoryGet(estimate, "tokens_saved")))).I
 		}
 	}
-	if dbSvStoryFloat(dbSvStoryGet(o, "cost_saved_usd")) > 0 {
-		total = pyx.AddN(pyx.I(total), pyx.I(dbSvStoryNumber(dbSvStoryGet(o, "tokens_saved")))).I
+	if dbSvStoryFloat(DbSvStoryGet(o, "cost_saved_usd")) > 0 {
+		total = pyx.AddN(pyx.I(total), pyx.I(dbSvStoryNumber(DbSvStoryGet(o, "tokens_saved")))).I
 	}
-	ests := dbSvStoryDict(dbSvStoryGet(a, "estimates_usd"))
-	if float64(dbSvStoryFloat(dbSvStoryGet(a, "estimated_usd"))-dbSvStoryFloat(dbSvStoryGet(ests, "output_reread"))) >= 0.5 {
-		total = pyx.AddN(pyx.I(total), pyx.I(dbSvStoryNumber(dbSvStoryGet(h, "reload_avoided_tokens")))).I
+	ests := dbSvStoryDict(DbSvStoryGet(a, "estimates_usd"))
+	if float64(dbSvStoryFloat(DbSvStoryGet(a, "estimated_usd"))-dbSvStoryFloat(DbSvStoryGet(ests, "output_reread"))) >= 0.5 {
+		total = pyx.AddN(pyx.I(total), pyx.I(dbSvStoryNumber(DbSvStoryGet(h, "reload_avoided_tokens")))).I
 	}
 	return total
 }
@@ -573,10 +573,10 @@ func dbSbarCountedHeadline(c *dbcore.DbCtx) (out any) {
 	}
 	defer db.Close()
 	if _, raised := platform.CatchWhere(func() {
-		if overall := dbSvCloseTotalOverall(db); overall != nil {
-			out = dbSvCloseHeadlineOf(c, overall, true)
+		if overall := DbSvCloseTotalOverall(db); overall != nil {
+			out = DbSvCloseHeadlineOf(c, overall, true)
 		} else {
-			out = dbSvCloseHeadlineOf(c, dbSvCloseTotal(db, true), false)
+			out = DbSvCloseHeadlineOf(c, DbSvCloseTotal(db, true), false)
 		}
 	}, func(p any) bool {
 		switch p.(type) {

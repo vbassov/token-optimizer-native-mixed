@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_compress_extra.go: bash_compress slice 5f, command_compress_extra's
 // dedicated compressors (gh run view --log, gh ... list, terraform/tofu
@@ -165,7 +165,7 @@ func ptCompressGhList(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, 
 	var alerts []string
 	var others []row
 	for i, ln := range lines[12:] {
-		if ptIsErrorOrFailureLine(vis, ln, false, true) || pyx.ReSearch(re.ghAlert, ln) != nil || pyx.ReSearch(gre.ghFailRow, ln) != nil {
+		if PtIsErrorOrFailureLine(vis, ln, false, true) || pyx.ReSearch(re.ghAlert, ln) != nil || pyx.ReSearch(gre.ghFailRow, ln) != nil {
 			alerts = append(alerts, ln)
 		} else {
 			others = append(others, row{i + 13, ln})
@@ -392,7 +392,7 @@ func ptCompressMypy(re *ptExtraRegexps, vis *ptVisRegexps, gre *ptGitRegexps, ou
 // ptCompressNpmInstall is bash_compress._compress_npm_install; ok=false when
 // its regexps are unavailable.
 func ptCompressNpmInstall(output string) (string, bool) {
-	br, vis, gre := ptBuildRegex(), ptVisRegex(), ptGitRegex()
+	br, vis, gre := ptBuildRegex(), PtVisRegex(), ptGitRegex()
 	if br == nil || vis == nil || gre == nil {
 		return "", false
 	}
@@ -415,7 +415,7 @@ func ptCompressNpmInstall(output string) (string, bool) {
 // ptCompressForPattern is command_compress_extra.compress_for_pattern ("" =
 // None); ok=false for a pattern it does not know.
 func ptCompressForPattern(pattern, output, command string) (string, bool) {
-	re, vis, gre, eg, br := ptExtraRegex(), ptVisRegex(), ptGitRegex(), ptEmitGateRegex(), ptBuildRegex()
+	re, vis, gre, eg, br := ptExtraRegex(), PtVisRegex(), ptGitRegex(), PtEmitGateRegex(), ptBuildRegex()
 	if re == nil || vis == nil || gre == nil || eg == nil || br == nil {
 		return "", false
 	}

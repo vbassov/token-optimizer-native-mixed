@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // Two collects that ingest a session and its fork at the same time (the
 // dashboard regen, the flush worker and a manual `tokopt collect` can overlap)
@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -35,8 +37,8 @@ func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	orig := colFile{Path: filepath.Join(dir, fxUUID1+".jsonl"), Mtime: 2, Project: "p"}
-	fork := colFile{Path: filepath.Join(dir, fxUUID2+".jsonl"), Mtime: 3, Project: "p"}
+	orig := collect.ColFile{Path: filepath.Join(dir, fxUUID1+".jsonl"), Mtime: 2, Project: "p"}
+	fork := collect.ColFile{Path: filepath.Join(dir, fxUUID2+".jsonl"), Mtime: 3, Project: "p"}
 	for _, f := range []struct{ path, uuid string }{{orig.Path, fxUUID1}, {fork.Path, fxUUID2}} {
 		if err := os.WriteFile(f.path, []byte(claimsRaceTranscript(f.uuid)), 0o600); err != nil {
 			t.Fatal(err)
@@ -44,17 +46,17 @@ func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 	}
 
 	other := *e // collect A: its own connection, ingests the original
-	savedFind, savedCopies := colDepFindAllJSONL, colDepSessionCopyFiles
-	t.Cleanup(func() { colDepFindAllJSONL, colDepSessionCopyFiles = savedFind, savedCopies })
-	colDepFindAllJSONL = func(x *store.ColEnv) []colFile {
+	savedFind, savedCopies := collect.ColDepFindAllJSONL, collect.ColDepSessionCopyFiles
+	t.Cleanup(func() { collect.ColDepFindAllJSONL, collect.ColDepSessionCopyFiles = savedFind, savedCopies })
+	collect.ColDepFindAllJSONL = func(x *store.ColEnv) []collect.ColFile {
 		if x == &other {
-			return []colFile{orig}
+			return []collect.ColFile{orig}
 		}
-		return []colFile{fork}
+		return []collect.ColFile{fork}
 	}
 	var otherErr error
 	calls, ran := 0, false
-	colDepSessionCopyFiles = func(x *store.ColEnv, path string) []string {
+	collect.ColDepSessionCopyFiles = func(x *store.ColEnv, path string) []string {
 		if x != e || path != fork.Path {
 			return nil
 		}
@@ -70,7 +72,7 @@ func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 			}
 			defer dbA.Close()
 			other.DB = dbA
-			colCore(&other)
+			collect.ColCore(&other)
 			other.DB = nil
 			otherErr = dbA.Commit()
 		}
@@ -79,7 +81,7 @@ func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 
 	db := fxOpen(t, e)
 	e.DB = db
-	colCore(e)
+	collect.ColCore(e)
 	e.DB = nil
 	if err := db.Commit(); err != nil {
 		t.Fatal(err)

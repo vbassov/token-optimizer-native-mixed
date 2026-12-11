@@ -1,10 +1,10 @@
 //go:build windows
 
-package main
+package cmdmisc
 
 // mc_restore_windows.go: cli.py "compact-restore", "continue-last",
 // "checkpoint-trigger" and "compact-instructions" run by hand. The engines are
-// the hook ports: checkpoint.SsCompactRestore, checkpoint.SsNewSessionPointer and pfPlan.
+// the hook ports: checkpoint.SsCompactRestore, checkpoint.SsNewSessionPointer and hookmisc.PfPlan.
 
 import (
 	"io"
@@ -13,6 +13,10 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -39,7 +43,7 @@ func mcStdinPayload() (map[string]any, string) {
 	if err != nil || st.Mode()&os.ModeCharDevice != 0 {
 		return map[string]any{}, ""
 	}
-	raw := codemap.ReadHookInput(os.Stdin, pcMeasureStdinCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
+	raw := codemap.ReadHookInput(os.Stdin, hookmisc.PcMeasureStdinCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
 	if len(strings.TrimSpace(string(raw.Buf))) == 0 {
 		return map[string]any{}, ""
 	}
@@ -65,11 +69,11 @@ func mcEnvelope(text, event string) string {
 	if pyx.StripSpace(text) == "" {
 		return ""
 	}
-	payload, ok := ssCollapse(text)
+	payload, ok := sessionstart.SsCollapse(text)
 	if !ok {
 		return ""
 	}
-	if hso, isObj := pyx.PtQGet(payload, "hookSpecificOutput", nil).(pyx.JsonObj); isObj && event != ssEvent {
+	if hso, isObj := pyx.PtQGet(payload, "hookSpecificOutput", nil).(pyx.JsonObj); isObj && event != sessionstart.SsEvent {
 		payload = quality.JsonObjSet(payload, "hookSpecificOutput", quality.JsonObjSet(settingspkg.SsObjCopy(hso), "hookEventName", event))
 	}
 	return pyx.JsonDumps(payload, true, false) + "\n"
@@ -77,7 +81,7 @@ func mcEnvelope(text, event string) string {
 
 // ---- compact-restore and continue-last ---------------------------------------
 
-func runCompactRestoreCmd(args []string) int {
+func RunCompactRestoreCmd(args []string) int {
 	in, why := mcStdinPayload()
 	if why != "" {
 		return keepwarm.AvNoPort(why)
@@ -93,7 +97,7 @@ func runCompactRestoreCmd(args []string) int {
 		isCompact := pyx.PyTruthy(in["is_compact"]) || source == "compact" || settingspkg.ContainsStr(args, "--compact")
 		event := mcStrOf(in["hook_event_name"])
 		if event == "" {
-			event = ssEvent
+			event = sessionstart.SsEvent
 		}
 		once := newOnly && settingspkg.ContainsStr(args, "--once-mark")
 		perSession := !once && newOnly && settingspkg.ContainsStr(args, "--once-per-session")
@@ -156,7 +160,7 @@ func mcFlushWarnings(c *settingspkg.SsCtx) {
 	}
 }
 
-func runContinueLast([]string) int {
+func RunContinueLast([]string) int {
 	return mcWithContext(func(c *settingspkg.SsCtx, out *strings.Builder) int {
 		out.WriteString(checkpoint.SsNewSessionPointer(c, ""))
 		mcFlushWarnings(c)
@@ -166,12 +170,12 @@ func runContinueLast([]string) int {
 
 // ---- checkpoint-trigger ------------------------------------------------------
 
-// runCheckpointTriggerCmd is checkpoint_trigger(milestone, quiet). Any str is
+// RunCheckpointTriggerCmd is checkpoint_trigger(milestone, quiet). Any str is
 // a milestone: compact_capture's _sanitize_trigger turns a trigger it does not
 // accept into "auto" for the file name, while the cache and the printed line
 // keep "milestone-<name>"; Go's byte order sorts UTF-8 names in Python's code
 // point order.
-func runCheckpointTriggerCmd(args []string) (code int) {
+func RunCheckpointTriggerCmd(args []string) (code int) {
 	quiet := settingspkg.ContainsStr(args, "--quiet") || settingspkg.ContainsStr(args, "-q")
 	milestone := ""
 	for i, a := range args {
@@ -196,11 +200,11 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 	if milestone == "" {
 		milestone = "manual"
 	}
-	sid, exact := pfSessionID(in)
+	sid, exact := hookmisc.PfSessionID(in)
 	if !exact {
 		return keepwarm.AvNoPort("a payload session_id that is not a string")
 	}
-	j, ok := pfPlan(pyx.JsonObj{{K: "session_id", V: sid}}, milestone, time.Now())
+	j, ok := hookmisc.PfPlan(pyx.JsonObj{{K: "session_id", V: sid}}, milestone, time.Now())
 	if !ok {
 		return keepwarm.AvNoPort(platform.PtHandOffReason("a checkpoint this port cannot plan"))
 	}
@@ -209,9 +213,9 @@ func runCheckpointTriggerCmd(args []string) (code int) {
 	}
 	defer func() { _ = recover() }() // past the plan nothing can be handed off
 	redact.RdCustomReset()
-	if path := j.capture(); path != "" && !quiet {
+	if path := j.Capture(); path != "" && !quiet {
 		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout),
-			"[Token Optimizer] Captured "+j.trigger()+" checkpoint: "+path+"\n")
+			"[Token Optimizer] Captured "+j.Trigger()+" checkpoint: "+path+"\n")
 	}
 	return 0
 }
@@ -239,7 +243,7 @@ var mcInstrBullets = []string{
 // mcSplitInstructions is _split_compact_instructions: (user part, ours present).
 func mcSplitInstructions(text string) (string, bool) {
 	if before, _, found := strings.Cut(text, mcInstrMarker); found {
-		return stripSpaceRight(before), true
+		return posttool.StripSpaceRight(before), true
 	}
 	lines := strings.Split(pyx.StripSpace(text), "\n")
 	if len(lines) < 2 || lines[0] != mcInstrHead || lines[len(lines)-1] != mcInstrTail {
@@ -325,7 +329,7 @@ func mcInstructions(c *settingspkg.SsCtx) string {
 	return strings.Join(append(parts, mcInstrTail), "\n")
 }
 
-func runCompactInstructions(args []string) int {
+func RunCompactInstructions(args []string) int {
 	return mcWithContext(func(c *settingspkg.SsCtx, out *strings.Builder) int {
 		asJSON, install := settingspkg.ContainsStr(args, "--json"), settingspkg.ContainsStr(args, "--install")
 		// The install branch reads settings.json after the trends query in
@@ -429,7 +433,7 @@ func mcInstallInstructions(c *settingspkg.SsCtx, out *strings.Builder, st mcInst
 			line("\n  Appended:\n  " + text + "\n")
 			return
 		}
-		value = stripSpaceRight(existing) + mcInstrMarker + text
+		value = posttool.StripSpaceRight(existing) + mcInstrMarker + text
 	case dry:
 		line("\n  [Dry run] Would install compact instructions to " + path)
 		line("\n  Instructions:\n  " + text + "\n")

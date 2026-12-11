@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_core_windows.go: the merged savings view of the savings payload (unit "savings-core"):
 // the totals, by_category, labels, pricing and reprice disclosure, feature_net and round
@@ -11,7 +11,7 @@ package main
 //
 // Mirrors (skills/token-optimizer/scripts/):
 //
-//	_measure/savings._get_merged_savings / _merged_savings_uncached   dbSvCoreMerged
+//	_measure/savings._get_merged_savings / _merged_savings_uncached   DbSvCoreMerged
 //	_measure/savings._get_savings_summary / _savings_summary_uncached dbSvCoreSavingsSummary
 //	_measure/savings._net_realized_savings                            dbSvCoreNetRealized
 //	_measure/limit_units.net_positive_debit / net_delta_reread_compression /
@@ -24,22 +24,22 @@ package main
 //	  _measure/savings_story.full_bash_fetch_totals, large_transcripts.count,
 //	  lean_resume_carry.verified_summary                               db_sv_core_extra_windows.go,
 //	                                                                     db_gap_lean_windows.go
-//	_measure/savings._apply_counted_oneshot_pricing                    dbCountedApplyOneshotPricing
+//	_measure/savings._apply_counted_oneshot_pricing                    DbCountedApplyOneshotPricing
 //	measure._SAVINGS_CATEGORY_LABELS / _V5_COMPRESSION_CATEGORIES /
 //	  _COUNTED_SE_EVENT_TYPES / _COUNTED_CE_EXCLUDED_FEATURES / _AVOIDABLE_WRITE_*   below
 //
 // Entry points for the later savings units (estimators, routing, story, runway); each is
 // memoized per build and returns a private copy:
 //
-//	dbSvCoreMerged(c, days, since)             _get_merged_savings(days, since) restricted to this
+//	DbSvCoreMerged(c, days, since)             _get_merged_savings(days, since) restricted to this
 //	                                           unit's keys (oneshot_pricing before the counted
 //	                                           classes are applied), in Python's key order
 //	dbSvCoreSavingsSummary(c, days, since)     _get_savings_summary without its estimator keys,
 //	                                           plus the popped entries, the cutoff and whether the
 //	                                           except branch (zero summary) was taken
-//	dbSvCoreCompressionSummary(c, days, since) trends._get_compression_summary(days, since)
+//	DbSvCoreCompressionSummary(c, days, since) trends._get_compression_summary(days, since)
 //	dbSvCoreNetRealized, dbSvCoreMergeV5, dbSvCoreWindowInputRate,
-//	dbSvCoreCompressionCostPerMtok, dbSvCoreLabel, dbSvCoreApplyRoundTrip  the shared helpers
+//	dbSvCoreCompressionCostPerMtok, DbSvCoreLabel, dbSvCoreApplyRoundTrip  the shared helpers
 //
 // `since` is the effective since (savings_story.install_anchor() is None in the dashboard
 // build); "" is None.
@@ -93,8 +93,8 @@ func dbSvCoreBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 	defer dbcore.DbGuard(dbcore.DbSvCoreGuard)
 	// _get_merged_savings runs (and opens trends.db through _init_trends_db) before the
 	// counted summaries.
-	dbCountedInitDB(c)
-	merged := dbSvCoreMerged(c, c.SavingsDays(), "")
+	DbCountedInitDB(c)
+	merged := DbSvCoreMerged(c, c.SavingsDays(), "")
 	res, err := c.Result("savings-counted")
 	if err != nil {
 		return nil, err
@@ -102,7 +102,7 @@ func dbSvCoreBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 	period, _ := dbcore.DbGet(res, "savings.counted_period")
 	periodObj, _ := period.(pyx.JsonObj)
 	op, _ := pyx.JsonObjGet(merged, "oneshot_pricing")
-	applied := dbCountedApplyOneshotPricing(pyx.JsonObj{{K: "oneshot_pricing", V: op}}, periodObj)
+	applied := DbCountedApplyOneshotPricing(pyx.JsonObj{{K: "oneshot_pricing", V: op}}, periodObj)
 	op, _ = pyx.JsonObjGet(applied, "oneshot_pricing")
 	merged = quality.JsonObjSet(merged, "oneshot_pricing", op)
 	for _, kv := range merged {
@@ -139,11 +139,11 @@ func dbSvCoreNaiveCutoff(c *dbcore.DbCtx, days int64) time.Time {
 	if days > 2_000_000 || days < -2_000_000 {
 		pyx.PtQFail("db_sv_core_window_overflow") // datetime range: OverflowError
 	}
-	return dbSmallNaive(c).AddDate(0, 0, -int(days))
+	return DbSmallNaive(c).AddDate(0, 0, -int(days))
 }
 
-// dbSvCoreCutoffISO is (datetime.now() - timedelta(days=days)).isoformat().
-func dbSvCoreCutoffISO(c *dbcore.DbCtx, days int64) string {
+// DbSvCoreCutoffISO is (datetime.now() - timedelta(days=days)).isoformat().
+func DbSvCoreCutoffISO(c *dbcore.DbCtx, days int64) string {
 	return dbSmallISO(dbSvCoreNaiveCutoff(c, days))
 }
 
@@ -155,7 +155,7 @@ func dbSvCoreCutoffDate(c *dbcore.DbCtx, days int64) string {
 // dbSvCoreDB is _init_trends_db() for a reader: trends.db created or migrated, then the
 // build's read-only connection.
 func dbSvCoreDB(c *dbcore.DbCtx) *platform.SqlDB {
-	dbCountedInitDB(c)
+	DbCountedInitDB(c)
 	db, err := c.DB()
 	if err != nil {
 		pyx.PtQFail("db_sv_core_trends_unreadable")
@@ -205,9 +205,9 @@ func dbSvCoreDictGet(v any, key string, def any) any {
 
 // ---- _merged_savings_uncached --------------------------------------------------------------
 
-// dbSvCoreMerged is _get_merged_savings(days, since) for this unit's keys (see the file
+// DbSvCoreMerged is _get_merged_savings(days, since) for this unit's keys (see the file
 // comment), memoized per build.
-func dbSvCoreMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+func DbSvCoreMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
 	defer dbcore.DbGuard(dbcore.DbSvCoreGuard)
 	key := "db_sv_core.merged:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvCoreMergedCompute(c, days, since) }).(pyx.JsonObj)
@@ -218,7 +218,7 @@ func dbSvCoreMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonOb
 		pyx.PtQFail("db_sv_core_structural_window") // the structural unit is built for one window
 	}
 	sum := dbSvCoreSavingsSummary(c, days, since)
-	comp := dbSvCoreCompressionSummary(c, days, since)
+	comp := DbSvCoreCompressionSummary(c, days, since)
 	byCat, _ := pyx.PtQGet(sum.Out, "by_category", pyx.JsonObj{}).(pyx.JsonObj)
 	byCat = dbcore.DbCopy(byCat).(pyx.JsonObj)
 	totalTokens := dbcore.DbPricingPyInt(pyx.PtQGet(sum.Out, "total_tokens", nil))
@@ -266,7 +266,7 @@ func dbSvCoreMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonOb
 	}
 
 	outputWaste := dbSvCoreOutputWaste(c, days)
-	cacheDrop := quality.JsonObjSet(dbSvCoreCacheDropSavings(c, days), "unscanned_large_sessions", dbSvCoreLargeTranscripts(c, days))
+	cacheDrop := quality.JsonObjSet(DbSvCoreCacheDropSavings(c, days), "unscanned_large_sessions", dbSvCoreLargeTranscripts(c, days))
 	stale := dbSvCoreStaleReads(c, days)
 	verified := dbSvCoreVerifiedLean(c, days, since)
 
@@ -276,7 +276,7 @@ func dbSvCoreMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonOb
 			continue
 		}
 		if _, has := pyx.JsonObjGet(e, "label"); !has {
-			byCat[i].V = append(e[:len(e):len(e)], pyx.JsonKV{K: "label", V: dbSvCoreLabel(byCat[i].K)})
+			byCat[i].V = append(e[:len(e):len(e)], pyx.JsonKV{K: "label", V: DbSvCoreLabel(byCat[i].K)})
 		}
 	}
 	fnet := dbSvCoreApplyRoundTrip(pyx.JsonObj{
@@ -298,7 +298,7 @@ func dbSvCoreMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonOb
 	debit := sumKey("unpriced_debit_tokens")
 	labels := pyx.JsonObj{}
 	for _, kv := range byCat {
-		labels = append(labels, pyx.JsonKV{K: kv.K, V: dbSvCoreLabel(kv.K)})
+		labels = append(labels, pyx.JsonKV{K: kv.K, V: DbSvCoreLabel(kv.K)})
 	}
 	return pyx.JsonObj{
 		{K: "resume_lean_verified", V: verified},
@@ -329,8 +329,8 @@ func dbSvCoreMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonOb
 
 // ---- labels and category sets (measure.py) --------------------------------------------------
 
-// dbSvCoreLabels is _SAVINGS_CATEGORY_LABELS ({**legacy, **v5, **structural}).
-var dbSvCoreLabels = map[string]string{
+// DbSvCoreLabels is _SAVINGS_CATEGORY_LABELS ({**legacy, **v5, **structural}).
+var DbSvCoreLabels = map[string]string{
 	// _LEGACY_SAVINGS_LABELS
 	"setup_optimization": "Setup optimization", "checkpoint_restore": "Checkpoint restores [est]",
 	"resume_lean": "Lean resumes", "tool_archive": "Tool replacements",
@@ -366,16 +366,16 @@ var dbSvCoreLabels = map[string]string{
 	"structural_savings": "Structural (cumulative)",
 }
 
-// dbSvCoreLabel is _SAVINGS_CATEGORY_LABELS.get(k, k).
-func dbSvCoreLabel(k string) string {
-	if v, ok := dbSvCoreLabels[k]; ok {
+// DbSvCoreLabel is _SAVINGS_CATEGORY_LABELS.get(k, k).
+func DbSvCoreLabel(k string) string {
+	if v, ok := DbSvCoreLabels[k]; ok {
 		return v
 	}
 	return k
 }
 
-// dbSvCoreV5 is _V5_COMPRESSION_CATEGORIES (the v5 label keys minus quality_nudge).
-var dbSvCoreV5 = func() map[string]bool {
+// DbSvCoreV5 is _V5_COMPRESSION_CATEGORIES (the v5 label keys minus quality_nudge).
+var DbSvCoreV5 = func() map[string]bool {
 	out := map[string]bool{}
 	for _, k := range []string{
 		"delta_read", "bash_compress_git", "bash_compress_pytest", "bash_compress_jest", "bash_compress_npm",

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_plan_audits_windows.go: the pieces generate_auto_recommendations calls outside
 // audit.py, for the plan unit (db_plan_windows.go).
@@ -30,6 +30,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -139,8 +141,8 @@ var dbPlanOwnToolSkills = map[string]bool{
 	"token-optimizer:health": true, "token-optimizer:next": true, "token-optimizer:quick": true, "token-optimizer:apply-safe": true,
 }
 
-// dbPlanIsOwnToolSkill is audit._is_own_tool_skill(name).
-func dbPlanIsOwnToolSkill(name any) bool {
+// DbPlanIsOwnToolSkill is audit._is_own_tool_skill(name).
+func DbPlanIsOwnToolSkill(name any) bool {
 	if !pyx.PtQTruthy(name) {
 		return false
 	}
@@ -767,13 +769,13 @@ func dbPlanVerbosityNudges(c *dbcore.DbCtx, trends any) int64 {
 
 // ---- transcript_product ---------------------------------------------------------------------
 
-// dbPlanProductCheck is the part of transcript_product.scan's result the messages read.
-type dbPlanProductCheck struct {
+// DbPlanProductCheck is the part of transcript_product.scan's result the messages read.
+type DbPlanProductCheck struct {
 	atCap      any // nil (None) or bool
 	basis      string
 	incomplete bool
 	unused     []dbPlanConnector
-	obj        pyx.JsonObj // the whole dict, as `quick --json` prints it
+	Obj        pyx.JsonObj `json:"-"` // the whole dict, as `quick --json` prints it
 }
 
 type dbPlanConnector struct {
@@ -784,12 +786,12 @@ type dbPlanConnector struct {
 // dbPlanScanAbort is an OSError / ValueError / TypeError escaping scan: from_facade's except.
 type dbPlanScanAbort struct{}
 
-// dbPlanProductFromFacade is transcript_product.from_facade(facade, days=30). The scan reads
+// DbPlanProductFromFacade is transcript_product.from_facade(facade, days=30). The scan reads
 // every transcript of the last 30 days and both plan and coach ask for it, so one build runs
 // it once; each caller gets its own copy.
-func dbPlanProductFromFacade(c *dbcore.DbCtx) dbPlanProductCheck {
+func DbPlanProductFromFacade(c *dbcore.DbCtx) DbPlanProductCheck {
 	const key = "transcript_product"
-	v, ok := c.MemoStore[key].(dbPlanProductCheck)
+	v, ok := c.MemoStore[key].(DbPlanProductCheck)
 	if !ok {
 		v = dbPlanProductCompute(c)
 		if c.MemoStore == nil {
@@ -798,11 +800,11 @@ func dbPlanProductFromFacade(c *dbcore.DbCtx) dbPlanProductCheck {
 		c.MemoStore[key] = v
 	}
 	v.unused = slices.Clone(v.unused)
-	v.obj, _ = dbcore.DbCopy(v.obj).(pyx.JsonObj)
+	v.Obj, _ = dbcore.DbCopy(v.Obj).(pyx.JsonObj)
 	return v
 }
 
-func dbPlanProductCompute(c *dbcore.DbCtx) (check dbPlanProductCheck) {
+func dbPlanProductCompute(c *dbcore.DbCtx) (check DbPlanProductCheck) {
 	var budget any
 	if v := c.Getenv("SLASH_COMMAND_TOOL_CHAR_BUDGET"); v != "" {
 		budget = v
@@ -821,12 +823,12 @@ func dbPlanProductCompute(c *dbcore.DbCtx) (check dbPlanProductCheck) {
 	if _, aborted := platform.CatchAs[dbPlanScanAbort](func() {
 		e := dbDetectColEnv(c)
 		var paths []string
-		for _, f := range colFindAllJSONLDays(e, 30) {
+		for _, f := range collect.ColFindAllJSONLDays(e, 30) {
 			paths = append(paths, f.Path)
 		}
 		check = dbPlanProductScan(c, paths, budget, 30)
 	}); aborted {
-		return dbPlanProductCheck{atCap: nil, incomplete: true, obj: pyx.JsonObj{
+		return DbPlanProductCheck{atCap: nil, incomplete: true, Obj: pyx.JsonObj{
 			{K: "listing", V: pyx.JsonObj{{K: "at_cap", V: nil}}}, {K: "unused_connectors", V: []any{}}, {K: "incomplete", V: true}}}
 	}
 	return check
@@ -909,7 +911,7 @@ type dbPlanListing struct {
 // Each transcript is reduced to what it holds (dbPlanProductX, cached per file and read in
 // parallel); the windows and the cross-file call dedupe apply when they are merged, in the
 // order the reader loop met the records.
-func dbPlanProductScan(c *dbcore.DbCtx, paths []string, budget any, days int) dbPlanProductCheck {
+func dbPlanProductScan(c *dbcore.DbCtx, paths []string, budget any, days int) DbPlanProductCheck {
 	nowUS := c.Now().UTC().UnixMicro()
 	cutoff := nowUS - int64(days)*86_400_000_000
 	week := nowUS - 7*86_400_000_000
@@ -1011,7 +1013,7 @@ func dbPlanProductScan(c *dbcore.DbCtx, paths []string, budget any, days int) db
 		}
 	}
 
-	out := dbPlanProductCheck{incomplete: incomplete}
+	out := DbPlanProductCheck{incomplete: incomplete}
 	var median int64
 	hasMedian := len(listing) > 0
 	if hasMedian {
@@ -1078,7 +1080,7 @@ func dbPlanProductScan(c *dbcore.DbCtx, paths []string, budget any, days int) db
 	if hasBudget {
 		budgetChars = b
 	}
-	out.obj = pyx.JsonObj{{K: "listing", V: pyx.JsonObj{{K: "median_chars", V: medianChars}, {K: "samples", V: int64(len(listing))},
+	out.Obj = pyx.JsonObj{{K: "listing", V: pyx.JsonObj{{K: "median_chars", V: medianChars}, {K: "samples", V: int64(len(listing))},
 		{K: "budget_chars", V: budgetChars}, {K: "at_cap", V: out.atCap}, {K: "basis", V: out.basis}}},
 		{K: "unused_connectors", V: connectors}, {K: "incomplete", V: incomplete}}
 	return out
@@ -1247,8 +1249,8 @@ func dbPlanTagged(b []byte) bool {
 	}
 }
 
-// dbPlanListingMessage is transcript_product.listing_message(check).
-func dbPlanListingMessage(p dbPlanProductCheck) string {
+// DbPlanListingMessage is transcript_product.listing_message(check).
+func DbPlanListingMessage(p DbPlanProductCheck) string {
 	if v, ok := p.atCap.(bool); ok && v {
 		prefix := "Skill listing is at its character budget. "
 		if p.basis == "observed plateau" {
@@ -1263,8 +1265,8 @@ func dbPlanListingMessage(p dbPlanProductCheck) string {
 	return "Skill listing is below the observed character budget; archive savings require a before/after measurement."
 }
 
-// dbPlanConnectorMessage is transcript_product.connector_message(check).
-func dbPlanConnectorMessage(p dbPlanProductCheck) string {
+// DbPlanConnectorMessage is transcript_product.connector_message(check).
+func DbPlanConnectorMessage(p DbPlanProductCheck) string {
 	if p.incomplete {
 		return "Unused connectors unknown: some transcript records could not be read."
 	}
@@ -1299,7 +1301,7 @@ func dbPlanSkillRecommendations(comps pyx.JsonObj, trends any) []string {
 		pyx.PtQFail("db_plan_never_used_not_list")
 	}
 	for _, n := range list {
-		if !dbPlanIsOwnToolSkill(n) {
+		if !DbPlanIsOwnToolSkill(n) {
 			names = append(names, dbPlanStr(n))
 		}
 	}

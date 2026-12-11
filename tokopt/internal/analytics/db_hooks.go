@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_hooks.go: the hooks card (unit "hooks"). Mirrors
 // skills/token-optimizer/scripts/_measure/dashboard.py
@@ -56,7 +56,7 @@ func dbHooksBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
 	settings, _ := settingspkg.SsReadSettingsChecked(sc)
 	sessionEnd := dbHooksSessionEndInstalled(c, sc, settings)
-	detail := dbHooksSmartCompact(c, settings)
+	detail := DbHooksSmartCompact(c, settings)
 	cli := settingspkg.SsMeasureCLI(sc)
 	all, some := true, false
 	for _, kv := range detail {
@@ -114,8 +114,8 @@ func dbHooksCheckCmd(cmd string) {
 	}
 }
 
-// dbHooksIsRunner is _is_compaction_runner(cmd, event) for a str cmd.
-func dbHooksIsRunner(cmd, event string) bool {
+// DbHooksIsRunner is _is_compaction_runner(cmd, event) for a str cmd.
+func DbHooksIsRunner(cmd, event string) bool {
 	name := "stop_runner"
 	if event == "SessionStart" {
 		name = "sessionstart_runner"
@@ -136,7 +136,7 @@ func dbHooksIsRunner(cmd, event string) bool {
 // _is_compaction_runner(cmd, "SessionEnd")`.
 func dbHooksIsSessionEndCmd(cmd string) bool {
 	dbHooksCheckCmd(cmd)
-	return pyx.ReSearch(settingspkg.SsSessionEndCmdRe(), cmd) != nil || dbHooksIsRunner(cmd, "SessionEnd")
+	return pyx.ReSearch(settingspkg.SsSessionEndCmdRe(), cmd) != nil || DbHooksIsRunner(cmd, "SessionEnd")
 }
 
 // dbHooksPluginHookFiles is glob.glob(CLAUDE_DIR/plugins/cache/*/token-optimizer/*/hooks/hooks.json)
@@ -266,8 +266,8 @@ func dbHooksSessionEndInstalled(c *dbcore.DbCtx, sc *settingspkg.SsCtx, settings
 	return false
 }
 
-// dbHooksSmartCompact is _is_smart_compact_installed(settings): event -> bool.
-func dbHooksSmartCompact(c *dbcore.DbCtx, settings any) pyx.JsonObj {
+// DbHooksSmartCompact is _is_smart_compact_installed(settings): event -> bool.
+func DbHooksSmartCompact(c *dbcore.DbCtx, settings any) pyx.JsonObj {
 	d, ok := settings.(pyx.JsonObj)
 	if !ok {
 		pyx.PtQFail("db_hooks_settings_not_dict") // settings.get: AttributeError
@@ -334,7 +334,7 @@ func dbHooksSmartCompact(c *dbcore.DbCtx, settings any) pyx.JsonObj {
 					continue
 				}
 				cmd = platform.HookCmdLegacy(cmd) // a hooks.json verb reads as its script
-				if dbHooksIsRunner(cmd, event) || mcIsOurCompact(c.PluginRoot, cmd) || strings.Contains(cmd, "measure.py") && (strings.Contains(cmd, "compact-capture") ||
+				if DbHooksIsRunner(cmd, event) || McIsOurCompact(c.PluginRoot, cmd) || strings.Contains(cmd, "measure.py") && (strings.Contains(cmd, "compact-capture") ||
 					strings.Contains(cmd, "compact-restore") ||
 					(event == "SessionEnd" && (strings.Contains(cmd, "session-end-flush") || strings.Contains(cmd, "collect")))) {
 					installed = true

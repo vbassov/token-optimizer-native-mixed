@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package analytics
 
 // db_sv_story_trend_windows.go: savings.cost_per_message_trend (unit "savings-story").
 //

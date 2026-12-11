@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // The hook-write spool (trends_spool.go): a hook that finds trends.db locked
 // queues its row instead of dropping it, and collect's drain writes each

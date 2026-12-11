@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_agg.go: aggregates, one-time migrations and the session-copy dedupe.
 // Port of skills/token-optimizer/scripts/_measure/sessions.py:
@@ -23,9 +23,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// colRebuildAggregateTables is _rebuild_aggregate_tables(conn). It never
+// ColRebuildAggregateTables is _rebuild_aggregate_tables(conn). It never
 // commits (the caller's next commit is the only one: atomicity invariant).
-func colRebuildAggregateTables(db *platform.SqlDB) {
+func ColRebuildAggregateTables(db *platform.SqlDB) {
 	colDepEnsureActivitySchema(db)
 	for _, t := range []string{"daily_stats", "model_daily", "skill_daily", "subagent_daily"} {
 		_, err := db.Exec("DELETE FROM " + t)
@@ -54,7 +54,7 @@ func colRebuildAggregateTables(db *platform.SqlDB) {
 	for _, r := range rows {
 		date := r[0]
 		for _, kv := range store.ColSafeJSONDict(r[1]) {
-			skills = append(skills, []any{date, kv.K, int64(1), colPyInt(kv.V)})
+			skills = append(skills, []any{date, kv.K, int64(1), ColPyInt(kv.V)})
 		}
 		usage := store.ColSafeJSONDict(r[4])
 		if len(usage) == 0 {
@@ -65,10 +65,10 @@ func colRebuildAggregateTables(db *platform.SqlDB) {
 			if norm == "" {
 				continue
 			}
-			models = append(models, []any{date, norm, colPyInt(kv.V)})
+			models = append(models, []any{date, norm, ColPyInt(kv.V)})
 		}
 		for _, kv := range store.ColSafeJSONDict(r[2]) {
-			subagents = append(subagents, []any{date, kv.K, colPyInt(kv.V)})
+			subagents = append(subagents, []any{date, kv.K, ColPyInt(kv.V)})
 		}
 	}
 	colMust(colClaimExecMany(db, `INSERT INTO skill_daily (date, skill, session_count, invocations)
@@ -238,15 +238,15 @@ func colDedupeExactRows(db *platform.SqlDB, table, keyPrefix string) error {
 	return err
 }
 
-// colRank is _session_rank(message_count, input_tokens, output_tokens).
-type colRank [3]int64
+// ColRank is _session_rank(message_count, input_tokens, output_tokens).
+type ColRank [3]int64
 
-func colSessionRank(msgs, inp, out any) colRank {
-	return colRank{colPyInt(msgs), colPyInt(inp), colPyInt(out)}
+func ColSessionRank(msgs, inp, out any) ColRank {
+	return ColRank{ColPyInt(msgs), ColPyInt(inp), ColPyInt(out)}
 }
 
 // cmp compares two ranks as Python tuples.
-func (a colRank) cmp(b colRank) int {
+func (a ColRank) Cmp(b ColRank) int {
 	for i := range a {
 		if a[i] != b[i] {
 			if a[i] < b[i] {
@@ -258,9 +258,9 @@ func (a colRank) cmp(b colRank) int {
 	return 0
 }
 
-// colDedupeSessionRows is _dedupe_session_rows(conn): the number of rows
+// ColDedupeSessionRows is _dedupe_session_rows(conn): the number of rows
 // retired; 0 when a sqlite3.Error stops it.
-func colDedupeSessionRows(db *platform.SqlDB) int {
+func ColDedupeSessionRows(db *platform.SqlDB) int {
 	rows, err := db.Query(`SELECT id, session_uuid, message_count, input_tokens, output_tokens, jsonl_path, collected_at
                FROM session_log
                WHERE session_uuid IN (
@@ -274,7 +274,7 @@ func colDedupeSessionRows(db *platform.SqlDB) int {
 		panic(err)
 	}
 	type best struct {
-		rank   colRank
+		rank   ColRank
 		onDisk bool
 		rid    int64
 	}
@@ -305,11 +305,11 @@ func colDedupeSessionRows(db *platform.SqlDB) int {
 			_, serr := os.Stat(p)
 			onDisk = serr == nil
 		}
-		rank := colSessionRank(r[2], r[3], r[4])
+		rank := ColSessionRank(r[2], r[3], r[4])
 		b := bestBy[uuid]
 		better := b == nil
 		if b != nil {
-			c := rank.cmp(b.rank)
+			c := rank.Cmp(b.rank)
 			switch {
 			case c != 0:
 				better = c > 0

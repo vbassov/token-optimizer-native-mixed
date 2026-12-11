@@ -1,4 +1,4 @@
-package main
+package analytics
 
 // db_small_ttl_windows.go: the small-ttl unit (dashboard-contract.md, unit "small-ttl"):
 // ttl_period_summary, the 7- and 30-day cache-write TTL mix.

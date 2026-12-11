@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // ex_pointer.go: the command every archive pointer tells the model to run to
 // recover a stored tool result ("expand pointer"), and how a command that
@@ -37,9 +37,9 @@ func exBinPath() string {
 	return real
 }
 
-// exPointerCommand is the pointer's command for key. ok=false when no plugin
+// ExPointerCommand is the pointer's command for key. ok=false when no plugin
 // root is known (the caller hands off).
-func exPointerCommand(key string) (string, bool) {
+func ExPointerCommand(key string) (string, bool) {
 	if platform.PtPluginRoot == "" {
 		return "", false
 	}

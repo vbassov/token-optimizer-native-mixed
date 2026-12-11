@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_tail_evidence.go (P5b): the three evidence collectors collect_pass runs
 // after transcript_backfill.run: archive_void_evidence.collect (83-135, with
@@ -63,7 +63,7 @@ func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, dead
 	}
 	var groups []*group
 	byID := map[string]*group{}
-	for _, r := range colTBQuery(db, "SELECT id,timestamp,detail,COALESCE(session_uuid,session_id) FROM savings_events WHERE event_type='tool_archive' ORDER BY timestamp") {
+	for _, r := range ColTBQuery(db, "SELECT id,timestamp,detail,COALESCE(session_uuid,session_id) FROM savings_events WHERE event_type='tool_archive' ORDER BY timestamp") {
 		if !store.ColTruthy(r[3]) {
 			continue
 		}
@@ -81,7 +81,7 @@ func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, dead
 	}
 	scanned, proven, pending := 0, 0, 0
 	for _, g := range groups {
-		rows := colTBQuery(db, "SELECT jsonl_path FROM session_log WHERE session_uuid=? AND jsonl_path IS NOT NULL ORDER BY id DESC LIMIT 1", g.sid)
+		rows := ColTBQuery(db, "SELECT jsonl_path FROM session_log WHERE session_uuid=? AND jsonl_path IS NOT NULL ORDER BY id DESC LIMIT 1", g.sid)
 		if len(rows) == 0 {
 			continue
 		}
@@ -93,7 +93,7 @@ func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, dead
 		if fp == "" {
 			continue
 		}
-		if len(colTBQuery(db, "SELECT 1 FROM "+colAVScans+" WHERE session_id=? AND parent=? AND fingerprint=?", g.sid, parent, fp)) > 0 {
+		if len(ColTBQuery(db, "SELECT 1 FROM "+colAVScans+" WHERE session_id=? AND parent=? AND fingerprint=?", g.sid, parent, fp)) > 0 {
 			continue
 		}
 		if (maxSessions >= 0 && scanned >= maxSessions) || (deadline >= 0 && ledger.Monotonic(e)-started >= deadline) {
@@ -268,36 +268,36 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 		} else {
 			stamp = colTailLocalWall(colTailNaiveToUTC(d.WallUS))
 		}
-		if store.ColTruthy(colGet(obj, "isSidechain")) && !allowSidechain {
+		if store.ColTruthy(ColGet(obj, "isSidechain")) && !allowSidechain {
 			continue
 		}
-		msg, ok := ledger.ColRevDict(colGet(obj, "message"))
+		msg, ok := ledger.ColRevDict(ColGet(obj, "message"))
 		if !ok {
 			colTBRaise("AttributeError")
 		}
-		content, ok := colGet(msg, "content").([]any)
+		content, ok := ColGet(msg, "content").([]any)
 		if !ok {
 			continue
 		}
-		typ := colGet(obj, "type")
+		typ := ColGet(obj, "type")
 		for _, b := range content {
 			bo, ok := b.(pyx.JsonObj)
 			if !ok {
 				continue
 			}
-			if ledger.ColCtdJSONEqStr(typ, "assistant") && ledger.ColCtdJSONEqStr(colGet(bo, "type"), "tool_use") {
-				uses[colTBKey(colGet(bo, "id"))] = colGet(bo, "name")
+			if ledger.ColCtdJSONEqStr(typ, "assistant") && ledger.ColCtdJSONEqStr(ColGet(bo, "type"), "tool_use") {
+				uses[colTBKey(ColGet(bo, "id"))] = ColGet(bo, "name")
 				continue
 			}
-			if !ledger.ColCtdJSONEqStr(typ, "user") || !ledger.ColCtdJSONEqStr(colGet(bo, "type"), "tool_result") {
+			if !ledger.ColCtdJSONEqStr(typ, "user") || !ledger.ColCtdJSONEqStr(ColGet(bo, "type"), "tool_result") {
 				continue
 			}
-			value := colGet(bo, "content")
+			value := ColGet(bo, "content")
 			if l, isList := value.([]any); isList {
 				var parts []string
 				for _, x := range l {
 					xo, ok := x.(pyx.JsonObj)
-					if !ok || !ledger.ColCtdJSONEqStr(colGet(xo, "type"), "text") {
+					if !ok || !ledger.ColCtdJSONEqStr(ColGet(xo, "type"), "text") {
 						continue
 					}
 					t, has := pyx.JsonObjGet(xo, "text")
@@ -314,7 +314,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 				value = strings.Join(parts, "\n")
 			}
 			if text, ok := value.(string); ok {
-				results = append(results, colAVResult{us: stamp, name: uses[colTBKey(colGet(bo, "tool_use_id"))],
+				results = append(results, colAVResult{us: stamp, name: uses[colTBKey(ColGet(bo, "tool_use_id"))],
 					chars: int64(utf8.RuneCountInString(text))})
 			}
 		}
@@ -435,7 +435,7 @@ func colPyIntSetOrder(vals []int64) []int64 {
 
 const (
 	colLRMarginS = 86400 + 180
-	colLRMark    = "Cold-resume lean (session "
+	ColLRMark    = "Cold-resume lean (session "
 )
 
 type colLRTarget struct {
@@ -459,10 +459,10 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_state (id INTEGER PRIMARY KEY, complete INTEGER, generation TEXT)")
 	generation := colLRGeneration(db, true)
 	eventGeneration := colLRGeneration(db, false)
-	newest := colTBQuery(db, "SELECT COALESCE(MAX(id),0) FROM savings_events WHERE event_type='resume_lean'")[0][0]
+	newest := ColTBQuery(db, "SELECT COALESCE(MAX(id),0) FROM savings_events WHERE event_type='resume_lean'")[0][0]
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_generations (generation TEXT PRIMARY KEY, max_event_id INTEGER)")
 	covered := map[string]int64{}
-	for _, r := range colTBQuery(db, "SELECT generation,max_event_id FROM lean_receiver_generations") {
+	for _, r := range ColTBQuery(db, "SELECT generation,max_event_id FROM lean_receiver_generations") {
 		g, ok1 := r[0].(string)
 		top, ok2 := r[1].(int64)
 		if !ok1 || !ok2 {
@@ -473,7 +473,7 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 	colTBExec(db, "INSERT OR REPLACE INTO lean_receiver_generations VALUES (?,?)", eventGeneration, newest)
 	targets := map[string][]colLRTarget{}
 	var pending []colLRPending
-	for _, r := range colTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean'") {
+	for _, r := range ColTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean'") {
 		dt, hasDT := ledger.ColCtdEventUTC(r[1])
 		if !store.ColTruthy(r[2]) || !hasDT {
 			continue
@@ -498,9 +498,9 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 		if !ok {
 			store.ColFail("lean_receivers_id_type")
 		}
-		key := prices.ColPyLower(colTailRunePrefix(sid, 8))
+		key := prices.ColPyLower(ColTailRunePrefix(sid, 8))
 		targets[key] = append(targets[key], colLRTarget{ident, r[2], dt})
-		when, has := colLREpoch(r[1])
+		when, has := ColLREpoch(r[1])
 		pending = append(pending, colLRPending{ident, when, has})
 	}
 	if len(targets) == 0 {
@@ -524,7 +524,7 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 		}
 		b, seen := beginCache[s]
 		if !seen {
-			b.when, b.has = colLREpoch(s)
+			b.when, b.has = ColLREpoch(s)
 			beginCache[s] = b
 		}
 		return !b.has || b.when <= p.when+colLRMarginS
@@ -541,11 +541,11 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 			continue
 		}
 		size, mtimeNS := st.Size(), st.ModTime().UnixNano()
-		if len(colTBQuery(db, "SELECT 1 FROM lean_receiver_scans WHERE path=? AND size=? AND mtime_ns=? AND generation=?", path, size, mtimeNS, eventGeneration)) > 0 {
+		if len(ColTBQuery(db, "SELECT 1 FROM lean_receiver_scans WHERE path=? AND size=? AND mtime_ns=? AND generation=?", path, size, mtimeNS, eventGeneration)) > 0 {
 			continue
 		}
 		seen := int64(-1)
-		for _, r := range colTBQuery(db, "SELECT generation FROM lean_receiver_scans WHERE path=? AND size=? AND mtime_ns=?", path, size, mtimeNS) {
+		for _, r := range ColTBQuery(db, "SELECT generation FROM lean_receiver_scans WHERE path=? AND size=? AND mtime_ns=?", path, size, mtimeNS) {
 			top := int64(-1)
 			if g, ok := r[0].(string); ok {
 				if v, ok := covered[g]; ok {
@@ -613,7 +613,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 	seen := map[int64]bool{}
 	var sm pyx.SurMasker
 	for _, lb := range ledger.ColRevLines(raw) {
-		if !bytes.Contains(lb, []byte(colLRMark)) {
+		if !bytes.Contains(lb, []byte(ColLRMark)) {
 			continue
 		}
 		v, jerr := sm.Loads(pyx.CmDecodeUTF8Replace(lb))
@@ -643,25 +643,25 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 		if !d.Aware {
 			when = colTailNaiveToUTC(d.WallUS)
 		}
-		if !ledger.ColCtdJSONEqStr(colGet(obj, "type"), "attachment") || store.ColTruthy(colGet(obj, "isSidechain")) {
+		if !ledger.ColCtdJSONEqStr(ColGet(obj, "type"), "attachment") || store.ColTruthy(ColGet(obj, "isSidechain")) {
 			continue
 		}
-		att, ok := ledger.ColRevDict(colGet(obj, "attachment"))
+		att, ok := ledger.ColRevDict(ColGet(obj, "attachment"))
 		if !ok {
 			colTBRaise("AttributeError")
 		}
-		if !ledger.ColCtdJSONEqStr(colGet(att, "type"), "hook_additional_context") {
+		if !ledger.ColCtdJSONEqStr(ColGet(att, "type"), "hook_additional_context") {
 			continue
 		}
 		text := pyx.JsonDumps(att, true, false)
 		for i := 0; ; {
-			j := strings.Index(text[i:], colLRMark)
+			j := strings.Index(text[i:], ColLRMark)
 			if j < 0 {
 				break
 			}
-			start := i + j + len(colLRMark)
+			start := i + j + len(ColLRMark)
 			i = i + j + 1
-			if start+9 > len(text) || !colLRHex8(text[start:start+8]) || !strings.ContainsRune(", )", rune(text[start+8])) {
+			if start+9 > len(text) || !ColLRHex8(text[start:start+8]) || !strings.ContainsRune(", )", rune(text[start+8])) {
 				continue
 			}
 			var possible []int64
@@ -686,7 +686,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 	return found, true
 }
 
-func colLRHex8(s string) bool {
+func ColLRHex8(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
@@ -696,9 +696,9 @@ func colLRHex8(s string) bool {
 	return len(s) == 8
 }
 
-// colLREpoch is _epoch(stamp): datetime.fromisoformat(str(stamp)).timestamp()
+// ColLREpoch is _epoch(stamp): datetime.fromisoformat(str(stamp)).timestamp()
 // (naive = local time); has=false is None.
-func colLREpoch(stamp any) (float64, bool) {
+func ColLREpoch(stamp any) (float64, bool) {
 	switch x := stamp.(type) {
 	case nil:
 		return 0, false // "None"
@@ -721,7 +721,7 @@ func colLREpoch(stamp any) (float64, bool) {
 // colLRSessionRows is _session_rows(conn) folded into `sessions, starts`
 // dicts keyed by path (first-seen order, last row's values).
 func colLRSessionRows(db *platform.SqlDB) (order []string, receivers map[string]any, starts map[string]any) {
-	cols := colTBColumns(db, "session_log")
+	cols := ColTBColumns(db, "session_log")
 	var days []string
 	for _, c := range []string{"first_activity_day", "date"} {
 		if cols[c] {
@@ -740,14 +740,14 @@ func colLRSessionRows(db *platform.SqlDB) (order []string, receivers map[string]
 		day = days[0]
 	}
 	receivers, starts = map[string]any{}, map[string]any{}
-	for _, r := range colTBQuery(db, "SELECT session_uuid,jsonl_path,"+day+" FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id") {
+	for _, r := range ColTBQuery(db, "SELECT session_uuid,jsonl_path,"+day+" FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id") {
 		path, ok := r[1].(string)
 		if !ok {
 			store.ColFail("lean_receivers_path_type")
 		}
 		var start any
 		if store.ColTruthy(r[2]) {
-			s := colTailRunePrefix(colTailStr(r[2], "lean_receivers_start_type"), 10)
+			s := ColTailRunePrefix(ColTailStr(r[2], "lean_receivers_start_type"), 10)
 			if s != "" {
 				c, _ := utf8.DecodeRuneInString(s)
 				if c >= 0x80 {
@@ -768,8 +768,8 @@ func colLRSessionRows(db *platform.SqlDB) (order []string, receivers map[string]
 
 // colLRGeneration is _generation(conn, include_sessions): sha256 of the repr.
 func colLRGeneration(db *platform.SqlDB, includeSessions bool) string {
-	events := colTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean' ORDER BY id")
-	sessions := colTBQuery(db, "SELECT session_uuid,jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id")
+	events := ColTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean' ORDER BY id")
+	sessions := ColTBQuery(db, "SELECT session_uuid,jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id")
 	if !includeSessions {
 		sessions = nil
 	}

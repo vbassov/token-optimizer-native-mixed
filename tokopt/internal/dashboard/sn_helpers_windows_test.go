@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package dashboard
 
 // sn_*_test.go: the safety-net tests. They pin what the code that deletes or
 // rewrites user data does today (characterisation, not a spec), so a refactor

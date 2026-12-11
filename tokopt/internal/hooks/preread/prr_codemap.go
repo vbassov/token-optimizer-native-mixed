@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_codemap.go: _codemap("note_read", file_path) (read_cache.py 1463), i.e.
 // codemap_reread.note_read -> codemap_ledger.note_read. A code-map lookup that

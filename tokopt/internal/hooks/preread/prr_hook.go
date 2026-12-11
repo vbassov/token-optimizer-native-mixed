@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_hook.go: the PreToolUse:Read hook (hooks.json runs
 // `run.py skills/token-optimizer/scripts/read_cache.py --quiet` on every Read)
@@ -35,7 +35,7 @@ const (
 	prrBudgetS = 0.75
 )
 
-func prrEligible(scriptRel string, scriptArgs []string) bool {
+func PrrEligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == prrScriptRel && len(scriptArgs) == 1 && scriptArgs[0] == "--quiet"
 }
 
@@ -46,8 +46,8 @@ func prrHandOffReason(fallback string) string {
 	return fallback
 }
 
-// runPreRead is the Read hook.
-func runPreRead(plan settings.HookPlan) int {
+// RunPreRead is the Read hook.
+func RunPreRead(plan settings.HookPlan) int {
 	stdin := platform.HookStdin()
 	if stdin == nil {
 		return 0

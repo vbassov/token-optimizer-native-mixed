@@ -1,4 +1,4 @@
-package main
+package collect
 
 // col_msgs.go: message counts that follow the replay rule (upstream 39aba75d,
 // b58f17d9, 35c4e32c, 61d9f752).
@@ -9,10 +9,10 @@ package main
 // dollars nor messages. Rows stored before that rule carry no
 // messages_version stamp:
 //
-//   - current side (colMessagesSQL): an unstamped collector row counts as having
+//   - current side (ColMessagesSQL): an unstamped collector row counts as having
 //     no messages, because a replayed reply there makes today look cheaper per
 //     message and would raise a saving;
-//   - baseline side (colBaselineMessagesSQL): the stored count stands, because
+//   - baseline side (ColBaselineMessagesSQL): the stored count stands, because
 //     extra messages there make the past look cheaper and can only understate.
 //
 // Collect re-parses unstamped rows within its per-pass caps, and stamps at once
@@ -37,15 +37,15 @@ import (
 const colMessagesVersion = 1
 
 var (
-	colMessagesSQL = "CASE WHEN usage_parser_version IS NOT NULL AND COALESCE(messages_version,0)<" +
+	ColMessagesSQL = "CASE WHEN usage_parser_version IS NOT NULL AND COALESCE(messages_version,0)<" +
 		strconv.Itoa(colMessagesVersion) + " THEN 0 ELSE COALESCE(message_count,0) END"
-	colBaselineMessagesSQL = "COALESCE(message_count,0)"
+	ColBaselineMessagesSQL = "COALESCE(message_count,0)"
 )
 
-// colReplayedReplies is session_activity.replayed_replies(before, after): {day:
+// ColReplayedReplies is session_activity.replayed_replies(before, after): {day:
 // replies} of requests another transcript already counted (their net usage has
 // zero calls). before/after are the request maps around netting.
-func colReplayedReplies(before, after *colReqs) map[string]int64 {
+func ColReplayedReplies(before, after *colReqs) map[string]int64 {
 	out := map[string]int64{}
 	if before == nil || after == nil {
 		return out
@@ -54,18 +54,18 @@ func colReplayedReplies(before, after *colReqs) map[string]int64 {
 	for _, k := range before.keys {
 		u := before.m[k]
 		base, ok := colRequestBaseKey(k)
-		if !ok || seen[base] || store.ColTruthy(colGet(u, "advisor")) || !store.ColTruthy(colGet(u, "day")) {
+		if !ok || seen[base] || store.ColTruthy(ColGet(u, "advisor")) || !store.ColTruthy(ColGet(u, "day")) {
 			continue
 		}
 		net, has := after.m[k]
 		if !has {
 			continue
 		}
-		if n := colGetDef(net, "n", int64(1)); store.ColTruthy(n) && colPyInt(n) > 0 {
+		if n := ColGetDef(net, "n", int64(1)); store.ColTruthy(n) && ColPyInt(n) > 0 {
 			continue
 		}
 		seen[base] = true
-		out[pyx.PtQStr(colGet(u, "day"))]++
+		out[pyx.PtQStr(ColGet(u, "day"))]++
 	}
 	return out
 }
@@ -73,7 +73,7 @@ func colReplayedReplies(before, after *colReqs) map[string]int64 {
 // colNetReplayedMessages is session_activity.net_replayed_messages: a copy of
 // per-day metrics without the replies a copy replayed.
 func colNetReplayedMessages(metrics pyx.JsonObj, before, after *colReqs) pyx.JsonObj {
-	replayed := colReplayedReplies(before, after)
+	replayed := ColReplayedReplies(before, after)
 	if len(replayed) == 0 {
 		return metrics
 	}
@@ -86,8 +86,8 @@ func colNetReplayedMessages(metrics pyx.JsonObj, before, after *colReqs) pyx.Jso
 			continue
 		}
 		have := int64(0)
-		if v := colGet(row, "message_count"); store.ColTruthy(v) {
-			have = colPyInt(v)
+		if v := ColGet(row, "message_count"); store.ColTruthy(v) {
+			have = ColPyInt(v)
 		}
 		out[i].V = quality.JsonObjSet(ledger.ColCopyObj(row), "message_count", max(0, have-n))
 	}
@@ -103,17 +103,17 @@ func colBilledDays(reqs *colReqs) map[string]bool {
 	}
 	for _, k := range reqs.keys {
 		u := reqs.m[k]
-		if !store.ColTruthy(colGet(u, "day")) {
+		if !store.ColTruthy(ColGet(u, "day")) {
 			continue
 		}
 		var sum int64
 		for _, f := range []string{"inp", "out", "cr", "cc"} {
-			if v := colGet(u, f); store.ColTruthy(v) {
-				sum += colPyInt(v)
+			if v := ColGet(u, f); store.ColTruthy(v) {
+				sum += ColPyInt(v)
 			}
 		}
 		if sum > 0 {
-			out[pyx.PtQStr(colGet(u, "day"))] = true
+			out[pyx.PtQStr(ColGet(u, "day"))] = true
 		}
 	}
 	return out
@@ -125,16 +125,16 @@ func colBilledDays(reqs *colReqs) map[string]bool {
 // ok=false is a multiday one (missing, never the whole session).
 func colWindowMessages(parsed pyx.JsonObj, before, after *colReqs, start, end string) (int64, bool) {
 	billed := colBilledDays(after)
-	daily, isDict := colGet(parsed, "daily_metrics").(pyx.JsonObj)
+	daily, isDict := ColGet(parsed, "daily_metrics").(pyx.JsonObj)
 	if !isDict || len(daily) == 0 {
-		for d := range colBilledDays(colReqsOf(colGet(parsed, "request_usage"))) {
+		for d := range colBilledDays(ColReqsOf(ColGet(parsed, "request_usage"))) {
 			billed[d] = true
 		}
 		if len(billed) > 1 {
 			return 0, false
 		}
-		if v := colGet(parsed, "message_count"); store.ColTruthy(v) {
-			return colPyInt(v), true
+		if v := ColGet(parsed, "message_count"); store.ColTruthy(v) {
+			return ColPyInt(v), true
 		}
 		return 0, true
 	}
@@ -144,8 +144,8 @@ func colWindowMessages(parsed pyx.JsonObj, before, after *colReqs, start, end st
 			continue
 		}
 		if row, ok := kv.V.(pyx.JsonObj); ok {
-			if v := colGet(row, "message_count"); store.ColTruthy(v) {
-				sum += colPyInt(v)
+			if v := ColGet(row, "message_count"); store.ColTruthy(v) {
+				sum += ColPyInt(v)
 			}
 		}
 	}
@@ -196,7 +196,7 @@ func colStampUnsharedMessages(e *store.ColEnv, db *platform.SqlDB) int {
 	if _, err := db.Exec(colBfMetaTable); err != nil {
 		return 0
 	}
-	_, windowEnd, hasWindow := colTailPretoolWindow(e)
+	_, windowEnd, hasWindow := ColTailPretoolWindow(e)
 	bounded := e.Drain == ""
 	for {
 		cursor := int64(1) << 62
@@ -220,7 +220,7 @@ func colStampUnsharedMessages(e *store.ColEnv, db *platform.SqlDB) int {
 				left = true
 				break
 			}
-			last = colPyInt(r[0])
+			last = ColPyInt(r[0])
 			path, isStr := r[1].(string)
 			parser, parsed := platform.SqlColInt(r[2])
 			stamped, _ := platform.SqlColInt(r[3])
@@ -229,7 +229,7 @@ func colStampUnsharedMessages(e *store.ColEnv, db *platform.SqlDB) int {
 				(hasWindow && r[4] != nil && day != "" && pyx.RuneHead(day, 10) <= windowEnd) {
 				continue
 			}
-			proven, read, err := colSharesNothing(db, colStableHash63(colUsageOwnerID(path)))
+			proven, read, err := colSharesNothing(db, ColStableHash63(colUsageOwnerID(path)))
 			if err != nil {
 				return total
 			}

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package sessionstart
 
 // ss_misc2_vscode_windows.go: the due half of lifecycle._ensure_vscode_extension()
 // (skills/token-optimizer/scripts/_measure/lifecycle.py), called from
@@ -17,6 +17,8 @@ package main
 import (
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -69,7 +71,7 @@ func ssMisc2VSCodeDue(c *settings.SsCtx) {
 	if cli == "" {
 		return
 	}
-	c.WriteConfigFlag("vscode_ext_last_check", ssMiscNowS())
+	c.WriteConfigFlag("vscode_ext_last_check", analytics.SsMiscNowS())
 	exe, found := keepwarm.SsMisc2CreateProcessPath(c, cli)
 	if !found {
 		return // FileNotFoundError (an OSError)

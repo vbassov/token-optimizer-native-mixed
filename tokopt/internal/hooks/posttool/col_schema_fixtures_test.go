@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // Fixture tests for the trends.db migrations (audit D5). Each layout is built
 // from the CREATE statements of the release that wrote it, taken from git:
@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -447,7 +449,7 @@ func TestTrendsFixtureV2Init(t *testing.T) {
 		if n := fxInt(t, db, "SELECT SUM(input_tokens) FROM session_log"); n != 4000 {
 			t.Errorf("%s: session_log input = %d, want 4000", stage, n)
 		}
-		// Init leaves the v2 -> v3 recount to collect (colCore).
+		// Init leaves the v2 -> v3 recount to collect (collect.ColCore).
 		if v := fxInt(t, db, "PRAGMA user_version"); v != 2 {
 			t.Errorf("%s: user_version = %d, want 2", stage, v)
 		}
@@ -460,7 +462,7 @@ func TestTrendsFixtureV2Init(t *testing.T) {
 	}
 }
 
-// The v2 -> v3 recount (colMigrateStreamingDedup, reached from colCore)
+// The v2 -> v3 recount (colMigrateStreamingDedup, reached from collect.ColCore)
 // clears the session tables, keeps the hook-recorded savings and removes
 // their exact duplicates (the lowest id stays, with its counted row); a
 // second collect changes nothing.
@@ -490,14 +492,14 @@ func TestTrendsFixtureV2RecountKeepsSavings(t *testing.T) {
 	}
 	seed.Close()
 
-	saved := colDepFindAllJSONL
-	colDepFindAllJSONL = func(*store.ColEnv) []colFile { return nil }
-	t.Cleanup(func() { colDepFindAllJSONL = saved })
+	saved := collect.ColDepFindAllJSONL
+	collect.ColDepFindAllJSONL = func(*store.ColEnv) []collect.ColFile { return nil }
+	t.Cleanup(func() { collect.ColDepFindAllJSONL = saved })
 
 	for run := 1; run <= 2; run++ {
 		db := fxOpen(t, e)
 		e.DB = db
-		colCore(e)
+		collect.ColCore(e)
 		e.DB = nil
 		stage := fmt.Sprintf("collect %d", run)
 		fxWantCounts(t, stage, fxCounts(t, db, append([]string{"session_log"}, fxHookTables...)...),

@@ -1,4 +1,4 @@
-package main
+package posttool
 
 import (
 	"path/filepath"
@@ -17,7 +17,7 @@ func TestPtCaseGuardLetsMicroSignThrough(t *testing.T) {
 	if hit, ok := ptLooksLikeFailure(ptThrashRegex(), "", "error: "+s, nil, false, false); !hit || !ok {
 		t.Fatalf("failure detection: %v %v", hit, ok)
 	}
-	if hit, ok := ptFnmatch("mcp__µ__get", "mcp__*"); !hit || !ok {
+	if hit, ok := PtFnmatch("mcp__µ__get", "mcp__*"); !hit || !ok {
 		t.Fatalf("fnmatch: %v %v", hit, ok)
 	}
 	if ptIsDestructive("ls Å") {

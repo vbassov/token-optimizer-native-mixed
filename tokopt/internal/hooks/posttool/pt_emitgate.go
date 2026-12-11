@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_emitgate.go: bash_compress slice 4b-1b, emit_safety_gate.gate_or_raw
 // (classify_output, the replay-v2 "is anything critical hidden / is the
@@ -32,7 +32,7 @@ var (
 	ptDigits = pyx.LazyRe(`[0-9]+`)
 )
 
-func ptEmitGateRegex() *ptEmitRe {
+func PtEmitGateRegex() *ptEmitRe {
 	ptEGOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
@@ -308,7 +308,7 @@ func ptCheckDeclaration(re *ptEmitRe, comp string, hiddenNonempty, hiddenRaw int
 	case allZero && hiddenNonempty > 0:
 		rs = append(rs, "inaccurate_hidden_count")
 	default:
-		single := ptMatchStrs(re.singleOmit, comp, 1)
+		single := PtMatchStrs(re.singleOmit, comp, 1)
 		low := pyx.Lower(comp)
 		breakdown := false
 		for _, k := range []string{"more matches", "more files", "folded noisy", "[git log:"} {
@@ -337,9 +337,9 @@ func ptAbs(n int) int {
 	return n
 }
 
-// ptClassifyOutput is emit_safety_gate.classify_output: ok = VISIBLE_OK or
+// PtClassifyOutput is emit_safety_gate.classify_output: ok = VISIBLE_OK or
 // RECOVERABLE_DECLARED; reasons sorted.
-func ptClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command string, exitCode *int64, requireExpand bool) (bool, []string) {
+func PtClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command string, exitCode *int64, requireExpand bool) (bool, []string) {
 	if original == "" || compressed == "" {
 		return true, nil
 	}
@@ -424,7 +424,7 @@ func ptGateOrRaw(re *ptEmitRe, original, compressed, feature, tool, command stri
 	if compressed == "" || compressed == original {
 		return original
 	}
-	if ok, _ := ptClassifyOutput(re, original, compressed, feature, tool, command, exitCode, requireExpand); ok {
+	if ok, _ := PtClassifyOutput(re, original, compressed, feature, tool, command, exitCode, requireExpand); ok {
 		return compressed
 	}
 	return original

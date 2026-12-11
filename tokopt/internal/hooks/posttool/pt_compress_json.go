@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_compress_json.go: bash_compress slice 5e, the json and docker_output
 // handlers of bash_compress.compress(), with an order-preserving port of

@@ -1,4 +1,4 @@
-package main
+package analytics
 
 import (
 	"testing"
@@ -10,7 +10,7 @@ import (
 
 // The settings.json env block must not reach recommend's current window.
 func TestHwSettingsOnlyWindow(t *testing.T) {
-	settings := pyx.JsonObj{{K: "env", V: pyx.JsonObj{{K: avEnvWindow, V: "150000"}}}}
+	settings := pyx.JsonObj{{K: "env", V: pyx.JsonObj{{K: AvEnvWindow, V: "150000"}}}}
 	if got := avSettingsOnlyWindow("claude-opus-5-5[1m]", settings); got != quality.PtQCompactWindow1MDefault {
 		t.Errorf("env block read: %d", got)
 	}

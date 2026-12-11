@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_compress_search.go: bash_compress slice 5d-1, the search and generic
 // paths of bash_compress.compress(): "search_results" (_compress_search_results
@@ -284,7 +284,7 @@ func ptRenderSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, files []ptSea
 			switch {
 			case strings.HasPrefix(ln, "Binary file ") && strings.Contains(ln, " matches"):
 				binary = append(binary, ln)
-			case ptIsErrorOrFailureLine(vis, ln, false, true):
+			case PtIsErrorOrFailureLine(vis, ln, false, true):
 				errOther = append(errOther, ln)
 			default:
 				plain = append(plain, ln)

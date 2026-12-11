@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_run.go: the write phase of the native Read hook. Only reached with a job
 // prr_plan.go built, so every branch here is one the plan proved reproducible;
@@ -9,6 +9,8 @@ import (
 	"io"
 	"os"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
@@ -194,7 +196,7 @@ func runStore(j *checkpoint.PrrJob, stdout io.Writer) {
 		}
 		if j.DebitEv != nil {
 			codemap.Write(j.DebitSav, j.Snap)
-			ptLogCompressionEvent(j.Snap, *j.DebitEv)
+			posttool.PtLogCompressionEvent(j.Snap, *j.DebitEv)
 		}
 		prrUpsertEntry(db, j.FilePath, j.Entry, j.Epoch)
 	case prrOpNonblocking:
@@ -221,7 +223,7 @@ func runStore(j *checkpoint.PrrJob, stdout io.Writer) {
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 	case prrOpDelta:
 		codemap.Write(j.Savings, j.Snap)
-		ptLogCompressionEvent(j.Snap, *j.Comp)
+		posttool.PtLogCompressionEvent(j.Snap, *j.Comp)
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 	}
 }
@@ -282,7 +284,7 @@ func prrUpsertEntry(db *platform.SqlDB, path string, e *checkpoint.PrrEntry, epo
 		_ = db.Rollback()
 		return
 	}
-	if _, err := db.Exec(ptFileReadsUpsertSQL, path, e.MtimeNS, e.SizeBytes, rangesJSON(e), e.TokensEst, e.ReadCount,
+	if _, err := db.Exec(posttool.PtFileReadsUpsertSQL, path, e.MtimeNS, e.SizeBytes, rangesJSON(e), e.TokensEst, e.ReadCount,
 		e.ContentHash, e.LastAccess, e.Fingerprint, e.ReplType, e.Repeat, e.StructReason, e.StructConf, e.LastToolUseID, e.DeltaDebit); err != nil {
 		_ = db.Rollback()
 		return

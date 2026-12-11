@@ -1,4 +1,4 @@
-package main
+package sessionstart
 
 // ss_quality.go: the "quality-cache --force --quiet --once-mark" subcommand of
 // the SessionStart runner (hooks/sessionstart_runner.py

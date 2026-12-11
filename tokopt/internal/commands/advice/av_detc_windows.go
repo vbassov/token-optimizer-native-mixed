@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package advice
 
 // av_detc_windows.go: `tokopt deterministic-candidates [--days N] [--json]
 // [--budget SECONDS] [--max-sessions N] [--no-cache]`
@@ -34,6 +34,10 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
+	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -86,7 +90,7 @@ func (e detcExc) Error() string { return e.name + ": " + e.msg }
 // detcScan holds what one run shares: the context, the pricing tier, the
 // redactor, the key maker and seen_ids.
 type detcScan struct {
-	x    *avCtx
+	x    *analytics.AvCtx
 	tier string
 	red  *detcRedactor
 	keys *detcKeys
@@ -111,10 +115,10 @@ func (t *detcThrottle) call(msg string) {
 
 // ---- CLI ----------------------------------------------------------------------------
 
-func runDeterministicCandidates(args []string) int { return avRun(args, avDetcCLI) }
+func RunDeterministicCandidates(args []string) int { return cmdmisc.AvRun(args, avDetcCLI) }
 
 // avDetcCLI is _cmd_deterministic_candidates(args).
-func avDetcCLI(x *avCtx, args []string) int {
+func avDetcCLI(x *analytics.AvCtx, args []string) int {
 	asJSON := settings.ContainsStr(args, "--json")
 	days := max(1, avDetcOptInt(args, "--days", 30))
 	budget := avDetcOptFloat(args, "--budget", detcCLIBudgetS)
@@ -132,19 +136,19 @@ func avDetcCLI(x *avCtx, args []string) int {
 			tty, ttyKnown = avDetcStderrTTY(), true
 		}
 		if tty {
-			x.c.Warn("  " + msg + "\n")
+			x.C.Warn("  " + msg + "\n")
 		}
 	}
 	data := avDetcData(x, days, budget, maxSessions, !settings.ContainsStr(args, "--no-cache"), progress)
 	if asJSON {
-		x.c.Print(quality.JsonDumpsIndent(data, true))
+		x.C.Print(quality.JsonDumpsIndent(data, true))
 	} else {
 		avDetcText(x, data)
 	}
 	// Nothing can hand off any more: stderr (progress) goes out before stdout,
 	// in the order Python printed it.
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), x.c.Err.String())
-	x.c.Err.Reset()
+	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), x.C.Err.String())
+	x.C.Err.Reset()
 	return 0
 }
 
@@ -200,8 +204,8 @@ func avDetcOptFloat(args []string, flag string, def float64) float64 {
 }
 
 // avDetcText is the text output of _cmd_deterministic_candidates.
-func avDetcText(x *avCtx, data pyx.JsonObj) {
-	p := x.c.Print
+func avDetcText(x *analytics.AvCtx, data pyx.JsonObj) {
+	p := x.C.Print
 	p("")
 	p("  " + ledger.ColStripANSI(avDetcSummary(data)))
 	candsV := pyx.PtQGet(data, "candidates", nil)
@@ -218,18 +222,20 @@ func avDetcText(x *avCtx, data pyx.JsonObj) {
 		if !ok {
 			pyx.PtQFail("deterministic-candidates: candidate that is not a dict")
 		}
-		tok, ok := dbCoachMust(c, "tokens").(pyx.JsonObj)
+		tok, ok := analytics.DbCoachMust(c, "tokens").(pyx.JsonObj)
 		if !ok {
 			pyx.PtQFail("deterministic-candidates: tokens that are not a dict")
 		}
-		must := func(o pyx.JsonObj, k string) string { return pyx.PtQStr(dbCoachMust(o, k)) }
-		comma := func(k string) string { return dbCoachComma(dbCoachNum(dbCoachMust(tok, k), k)) }
+		must := func(o pyx.JsonObj, k string) string { return pyx.PtQStr(analytics.DbCoachMust(o, k)) }
+		comma := func(k string) string {
+			return analytics.DbCoachComma(analytics.DbCoachNum(analytics.DbCoachMust(tok, k), k))
+		}
 		p("\n  " + strconv.Itoa(i+1) + ". [" + must(c, "kind") + "] seen " + must(c, "times_seen") + "x in " +
 			must(c, "sessions_seen") + " session(s)")
 		p("     " + ledger.ColStripANSI(must(c, "example")))
 		p("     the turns that ran them used " + comma("total_tokens") + " tokens (" + comma("input_tokens") +
 			" in incl. " + comma("cache_read_tokens") + " cache read, " + comma("output_tokens") + " out), " +
-			"~$" + dbCoachFixed(dbCoachNum(dbCoachMust(c, "cost_usd"), "cost_usd"), 2) + " API-equivalent, " + detcBasis)
+			"~$" + analytics.DbCoachFixed(analytics.DbCoachNum(analytics.DbCoachMust(c, "cost_usd"), "cost_usd"), 2) + " API-equivalent, " + detcBasis)
 		p("     -> " + must(c, "suggestion"))
 	}
 	if pyx.PtQTruthy(candsV) {
@@ -244,11 +250,11 @@ func avDetcText(x *avCtx, data pyx.JsonObj) {
 // use_cache, progress); a nil progress is None. Where Python's own except
 // would turn an unexpected failure into a status "error" dict, this port hands
 // off instead (the failures it can name are reproduced).
-func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) pyx.JsonObj {
-	runtime := keepwarm.ColDetectRuntime(x.sc.E)
-	tier := dbcore.DbPricingTier(x.db)
-	var files []colFile
-	for _, f := range colFindAllJSONLDays(x.sc.E, days) {
+func avDetcData(x *analytics.AvCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) pyx.JsonObj {
+	runtime := keepwarm.ColDetectRuntime(x.Sc.E)
+	tier := dbcore.DbPricingTier(x.Db)
+	var files []collect.ColFile
+	for _, f := range collect.ColFindAllJSONLDays(x.Sc.E, days) {
 		if ledger.ColSidechainPathReason(f.Path) == "" {
 			files = append(files, f)
 		}
@@ -299,15 +305,15 @@ func detcSummaryLine(r pyx.JsonObj) string {
 	if !ok {
 		pyx.PtQFail("deterministic candidates summary: candidate that is not a dict")
 	}
-	example, ok := dbCoachMust(top, "example").(string)
+	example, ok := analytics.DbCoachMust(top, "example").(string)
 	if !ok {
 		pyx.PtQFail("deterministic candidates summary: example that is not a str")
 	}
 	return "Deterministic candidates: " + strconv.Itoa(len(cands)) + " workflow pattern(s) that could be plain code; " +
-		"the turns that ran them used " + dbCoachComma(dbCoachNum(pyx.PtQGet(tot, "total_tokens", int64(0)), "total_tokens")) +
-		" tokens (~$" + dbCoachFixed(dbCoachNum(pyx.PtQGet(tot, "cost_usd", int64(0)), "cost_usd"), 2) + " API-equivalent) (" +
-		window + "; " + detcBasis + "). Top: " + pyx.PtQStr(dbCoachMust(top, "kind")) + " x" +
-		pyx.PtQStr(dbCoachMust(top, "times_seen")) + ": " + pyx.RuneHead(example, 80) + suffix
+		"the turns that ran them used " + analytics.DbCoachComma(analytics.DbCoachNum(pyx.PtQGet(tot, "total_tokens", int64(0)), "total_tokens")) +
+		" tokens (~$" + analytics.DbCoachFixed(analytics.DbCoachNum(pyx.PtQGet(tot, "cost_usd", int64(0)), "cost_usd"), 2) + " API-equivalent) (" +
+		window + "; " + detcBasis + "). Top: " + pyx.PtQStr(analytics.DbCoachMust(top, "kind")) + " x" +
+		pyx.PtQStr(analytics.DbCoachMust(top, "times_seen")) + ": " + pyx.RuneHead(example, 80) + suffix
 }
 
 // detcRuntimeSupportTable is runtime_support_table() (RUNTIME_SUPPORT holds
@@ -321,7 +327,7 @@ func detcRuntimeSupportTable() []any {
 // detcRun is deterministic_candidates.run(runtime, files, price, days=...,
 // budget_s=..., max_sessions=..., cache_dir=SNAPSHOT_DIR, tier=..., use_cache=...,
 // progress=..., split_usage=_billed_usage_parts).
-func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, budgetS float64,
+func detcRun(x *analytics.AvCtx, runtime string, files []collect.ColFile, tier string, days int, budgetS float64,
 	maxSessions int, useCache bool, progress func(string)) (base pyx.JsonObj) {
 	started := detcMono()
 	base = pyx.JsonObj{
@@ -338,12 +344,12 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 		base = quality.JsonObjSet(base, "summary", detcSummaryLine(base))
 		return base
 	}
-	files = append([]colFile(nil), files...)
+	files = append([]collect.ColFile(nil), files...)
 	sort.SliceStable(files, func(a, b int) bool { return files[a].Mtime > files[b].Mtime })
 	considered := files[:min(len(files), max(1, maxSessions))]
 	key := detcCacheKey(runtime, days, maxSessions, tier, considered)
 	if useCache {
-		if hit := detcCacheLoad(x.c.Snap, key, detcNow()); hit != nil {
+		if hit := detcCacheLoad(x.C.Snap, key, detcNow()); hit != nil {
 			hit = append(pyx.JsonObj{}, hit...)
 			return quality.JsonObjSet(hit, "cached", true)
 		}
@@ -404,7 +410,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 		detcRedactStatus(x, red.firstAt)
 	}
 	if useCache {
-		if err := detcCacheStore(x.c.Snap, key, base, detcNow()); err != nil {
+		if err := detcCacheStore(x.C.Snap, key, base, detcNow()); err != nil {
 			// run()'s `except Exception as exc`: an error result
 			exc := err.(detcExc)
 			base = quality.JsonObjSet(base, "status", "error")
@@ -424,7 +430,7 @@ func detcNow() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 // redact_credentials call (the redaction status file, its stderr lines), now
 // that nothing can hand off. The stderr lines go where Python printed them:
 // after what was on stderr when the first redaction ran.
-func detcRedactStatus(x *avCtx, at int) {
+func detcRedactStatus(x *analytics.AvCtx, at int) {
 	var buf strings.Builder
 	prev := redact.RdWarnOut
 	redact.RdWarnOut = &buf
@@ -435,16 +441,16 @@ func detcRedactStatus(x *avCtx, at int) {
 	if buf.Len() == 0 {
 		return
 	}
-	s := x.c.Err.String()
+	s := x.C.Err.String()
 	at = min(max(at, 0), len(s))
-	x.c.Err.Reset()
-	x.c.Err.WriteString(s[:at] + buf.String() + s[at:])
+	x.C.Err.Reset()
+	x.C.Err.WriteString(s[:at] + buf.String() + s[at:])
 }
 
 // ---- cache ----------------------------------------------------------------------------
 
 // detcCacheKey is cache_key(runtime, days, cap, tier, files).
-func detcCacheKey(runtime string, days, maxSessions int, tier string, files []colFile) string {
+func detcCacheKey(runtime string, days, maxSessions int, tier string, files []collect.ColFile) string {
 	var newest int64
 	for _, f := range files {
 		newest = max(newest, int64(f.Mtime*1e9))

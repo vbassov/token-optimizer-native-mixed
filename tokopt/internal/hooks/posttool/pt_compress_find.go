@@ -1,4 +1,4 @@
-package main
+package posttool
 
 // pt_compress_find.go: bash_compress slice 5d-3a, the "find" pattern
 // (_compress_find: directory grouping, noise-tree collapse, the recount

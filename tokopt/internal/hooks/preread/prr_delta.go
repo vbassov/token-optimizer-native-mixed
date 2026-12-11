@@ -1,4 +1,4 @@
-package main
+package preread
 
 // prr_delta.go: delta_diff.compute_delta for the Read hook's delta mode, with a
 // port of difflib.unified_diff (SequenceMatcher with autojunk, grouped opcodes
