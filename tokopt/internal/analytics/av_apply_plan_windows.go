@@ -38,8 +38,9 @@ func AvRaise(name string) { panic(AvExc{name}) }
 
 // avCaught is an emulated Python exception the apply lanes' `except
 // Exception` catches, by its class name: AvExc, the runway and story
-// exceptions of the reused dashboard code, and dbcore.SsStructRaise.
-type avCaught interface{ avClass() string }
+// exceptions of the reused dashboard code, and dbcore.SsStructRaise. The
+// method is exported: dbcore's types cannot implement an unexported one.
+type avCaught interface{ AvClass() string }
 
 func (e AvExc) AvClass() string { return e.Name }
 
@@ -48,7 +49,7 @@ func (e AvExc) AvClass() string { return e.Name }
 // not exceptions and go on up.
 func AvCatch(fn func()) string {
 	if e, caught := platform.CatchAs[avCaught](fn); caught {
-		return e.avClass()
+		return e.AvClass()
 	}
 	return ""
 }
