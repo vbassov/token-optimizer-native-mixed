@@ -42,7 +42,7 @@ export const NO_BINARY = 'Token Optimizer has not downloaded its binary yet.'
 /** The installed Token Optimizer predates the status command this band reads. */
 export const OUTDATED = 'Update Token Optimizer to see savings.'
 
-/** The install has no `native/bin/tokopt.exe` yet, so nothing was run. */
+/** The install has no `tokopt/bin/tokopt.exe` yet, so nothing was run. */
 export class BinaryMissingError extends Error {
   constructor() {
     super('tokopt.exe is not downloaded yet')

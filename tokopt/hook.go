@@ -448,12 +448,20 @@ func sourceDigest(dir string) (string, bool) {
 	return hex.EncodeToString(h.Sum(nil)), true
 }
 
+// pluginExeRel is the binary under the plugin root: hooks/hooks.json runs it,
+// hooks/tokopt-bootstrap.ps1 installs it (git-ignored). Up to 6.0.x it was
+// legacyExeRel (legacy.go).
+const pluginExeRel = "tokopt/bin/tokopt.exe"
+
+// pluginExe is root's binary.
+func pluginExe(root string) string { return filepath.Join(root, filepath.FromSlash(pluginExeRel)) }
+
 // binaryMatchesSources: a release copy installed by hooks/tokopt-bootstrap.ps1
 // carries a "<exe>.digest" marker (the source digest the committed
 // tokopt/tokopt.lock.json names); it may only run while the plugin's Go sources
 // are the ones it was built from. A local build has no marker. The binary is
-// installed at <plugin>/native/bin/tokopt.exe and the sources are
-// <plugin>/tokopt.
+// installed at <plugin>/tokopt/bin/tokopt.exe and the sources are
+// <plugin>/tokopt, its parent's parent.
 func binaryMatchesSources() bool {
 	exe, err := os.Executable()
 	if err != nil {
@@ -463,7 +471,7 @@ func binaryMatchesSources() bool {
 	if err != nil {
 		return os.IsNotExist(err)
 	}
-	got, ok := cachedSourceDigest(filepath.Join(filepath.Dir(exe), "..", "..", "tokopt"))
+	got, ok := cachedSourceDigest(filepath.Dir(filepath.Dir(exe)))
 	hookCacheSave()
 	return ok && strings.TrimSpace(string(want)) == got
 }

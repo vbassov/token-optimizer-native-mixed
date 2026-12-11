@@ -91,7 +91,7 @@ func ssDmn2GoServeAction(c *ssCtx) (command, arguments string) {
 		"--snapshot-dir", `"` + c.snap + `"`,
 		"--port", strconv.Itoa(ssDmn2Port),
 		"--plugin-root", `"` + c.plan.root + `"`}
-	return filepath.Join(c.plan.root, "native", "bin", "tokopt.exe"), strings.Join(args, " ")
+	return pluginExe(c.plan.root), strings.Join(args, " ")
 }
 
 func ssDmn2DashboardExists(c *ssCtx) bool {
@@ -700,9 +700,10 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 // ---- the move to the Go daemon ----------------------------------------------------------
 
 // ssDmn2MoveTask re-registers an installed task that does not start this
-// plugin version's tokopt.exe: the Python daemon left by an older release, or an
-// older version's binary. It only moves forward, so sessions of two versions
-// cannot flip the task back and forth.
+// plugin version's tokopt.exe: the Python daemon left by an older release, an
+// older version's binary, or this version's root in the 6.0.x layout
+// (legacyExeRel). It only moves forward, so sessions of two versions cannot
+// flip the task back and forth.
 func ssDmn2MoveTask(c *ssCtx) {
 	if ssDmnResurrectionBlocked(c) {
 		return
@@ -718,7 +719,8 @@ func ssDmn2MoveTask(c *ssCtx) {
 	}
 	version := ssDmnVersion(c)
 	if isFileFollow(current) {
-		// <root>\native\bin\<binary>.exe, where <root> is named after the version.
+		// <root>\tokopt\bin\<binary>.exe (legacyExeRel up to 6.0.x: as deep),
+		// where <root> is named after the version.
 		have, ok := ssParseSemver(filepath.Base(filepath.Dir(filepath.Dir(filepath.Dir(current)))))
 		mine, okMine := ssParseSemver(version)
 		if ok && okMine && ssSemverGreater(have, mine) {

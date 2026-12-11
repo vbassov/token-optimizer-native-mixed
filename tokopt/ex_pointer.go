@@ -4,9 +4,11 @@ package main
 // recover a stored tool result ("expand pointer"), and how a command that
 // looks like one is recognised.
 //
-// A pointer is `<plugin>/native/bin/tokopt.exe expand <key>` (the running
+// A pointer is `<plugin>/tokopt/bin/tokopt.exe expand <key>` (the running
 // binary where the plugin has none: tests, CI). exIsBinExpand and the emit
-// gate recognise it.
+// gate recognise it. A pointer written by 6.0.x names the binary's former
+// folder (legacyExeRel) inside its own version folder, never this one, so it
+// was never this install's binary.
 
 import (
 	"os"
@@ -14,13 +16,13 @@ import (
 	"strings"
 )
 
-// exBinPath is <plugin root>/native/bin/tokopt.exe as written for a pointer
+// exBinPath is <plugin root>/tokopt/bin/tokopt.exe as written for a pointer
 // (resolved like Path.resolve), "" when there is no plugin root or no file.
 func exBinPath() string {
 	if ptPluginRoot == "" {
 		return ""
 	}
-	real, ok := resolveExisting(filepath.Join(ptPluginRoot, "native", "bin", "tokopt.exe"))
+	real, ok := resolveExisting(pluginExe(ptPluginRoot))
 	if !ok {
 		return ""
 	}
@@ -41,7 +43,7 @@ func exPointerCommand(key string) (string, bool) {
 
 // exIsBinExpand is: does `command` run THIS installation's `tokopt expand`?
 // The twin of recovery_output.is_expand_command for the binary's form: an
-// absolute path whose resolved form is <plugin>/native/bin/tokopt.exe, then
+// absolute path whose resolved form is <plugin>/tokopt/bin/tokopt.exe, then
 // `expand`, then <key> and --flag value pairs, no shell operator. (false,
 // false) = this port is not sure: hand off.
 func exIsBinExpand(command string) (isExpand, sure bool) {

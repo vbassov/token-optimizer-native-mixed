@@ -40,7 +40,8 @@ func TestSsQualityCacheHookPresentVerbNeedsFrontDoor(t *testing.T) {
 		want bool
 	}{
 		{"bash ~/.claude/hooks/user-prompt-submit.sh", false},
-		{`"C:/p/native/bin/tokopt.exe" hook --root "C:/p" user-prompt-submit; exit 0`, true},
+		{`"C:/p/` + pluginExeRel + `" hook --root "C:/p" user-prompt-submit; exit 0`, true},
+		{`"C:/p/` + legacyExeRel + `" hook --root "C:/p" user-prompt-submit; exit 0`, true},
 		{"tokopt.exe hook --root C:/p user-prompt-submit", true},
 		{"python3 hooks/userpromptsubmit_runner.py", true},
 		{"python3 measure.py quality-cache --quiet", true},

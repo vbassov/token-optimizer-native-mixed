@@ -1,6 +1,6 @@
 # CLI Reference
 
-`tokopt` below is the plugin's `native/bin/tokopt.exe`: run it from Bash as `"$X"` (SKILL.md Step 0 resolves it).
+`tokopt` below is the plugin's `tokopt/bin/tokopt.exe`: run it from Bash as `"$X"` (SKILL.md Step 0 resolves it).
 
 ## Core Commands
 

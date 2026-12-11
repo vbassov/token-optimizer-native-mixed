@@ -15,7 +15,7 @@ const NOW_MS = Date.parse('2026-10-03T10:00:00Z')
 const LEGACY_DIR = `${HOME}/.claude/token-optimizer`
 const DATA_DIR = `${HOME}/.claude/plugins/data/token-optimizer-alexgreensh-token-optimizer/token-optimizer`
 const TO_ROOT = '/home/me/.claude/plugins/cache/alexgreensh-token-optimizer/token-optimizer/5.13.26'
-const EXE = `${TO_ROOT}/native/bin/tokopt.exe`
+const EXE = `${TO_ROOT}/tokopt/bin/tokopt.exe`
 
 type Stored = {
   sessionId: string

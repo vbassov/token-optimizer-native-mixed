@@ -4,7 +4,7 @@
 // Row 1: model | effort | project | context bar used% | Quality grade(score)
 // Row 2: savings headline | warnings | duration | Agents | prompt cache | limits
 //
-// Install: <plugin>/native/bin/tokopt.exe setup-quality-bar
+// Install: <plugin>/tokopt/bin/tokopt.exe setup-quality-bar
 // The quality score is updated by a UserPromptSubmit hook every ~2 minutes.
 // Reads from the most recent per-session quality-cache-*.json for accuracy.
 // Effort level comes from the stdin payload (data.effort.level) when Claude

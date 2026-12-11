@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reached from hooks/hooks.json only when native/bin/tokopt.exe is missing (a
+# Reached from hooks/hooks.json only when tokopt/bin/tokopt.exe is missing (a
 # fresh install or a new plugin version). Starts hooks/tokopt-bootstrap.ps1 in
 # the background, at most once per ten minutes, and exits.
 #
@@ -24,8 +24,8 @@ system_root=${SYSTEMROOT:-${SystemRoot:-}}
 shell="$system_root/System32/WindowsPowerShell/v1.0/powershell.exe"
 [ -x "$shell" ] || exit 0
 
-marker="$root/native/bin/.bootstrap-attempt"
-mkdir -p "$root/native/bin" 2>/dev/null || exit 0
+marker="$root/tokopt/bin/.bootstrap-attempt"
+mkdir -p "$root/tokopt/bin" 2>/dev/null || exit 0
 printf -v now '%(%s)T' -1
 last=0
 [ -r "$marker" ] && read -r last < "$marker" 2>/dev/null

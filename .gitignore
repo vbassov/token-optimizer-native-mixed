@@ -47,7 +47,7 @@ tr-probe-out/
 
 # The installed binary (local build or the release named in
 # tokopt/tokopt.lock.json); runtime only, never tracked.
-native/bin/
+tokopt/bin/
 # CI and release build output
 tokopt/dist/
 # A plain `go build` in tokopt/

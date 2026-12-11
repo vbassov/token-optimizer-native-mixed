@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A fresh install has no native/bin/tokopt.exe yet: a hook command must still
+  # A fresh install has no tokopt/bin/tokopt.exe yet: a hook command must still
   # exit 0 (degrade, never block).
   no-binary-hook-safety:
     runs-on: windows-latest
@@ -27,7 +27,7 @@ jobs:
         env:
           TOKEN_OPTIMIZER_NATIVE_DOWNLOAD: '0'
         run: |
-          test ! -e native/bin/tokopt.exe
+          test ! -e tokopt/bin/tokopt.exe
           command=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' hooks/hooks.json | tr -d '\r')
           test -n "$command"
           CLAUDE_PLUGIN_ROOT="$(cygpath -m "$PWD")" bash -c "$command" </dev/null

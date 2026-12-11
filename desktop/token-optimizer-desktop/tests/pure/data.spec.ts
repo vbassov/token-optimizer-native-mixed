@@ -26,7 +26,7 @@ const NOW_MS = Date.parse('2026-10-03T10:00:00Z')
 const LEGACY_DIR = `${HOME}/.claude/token-optimizer`
 const DATA_DIR = `${HOME}/.claude/plugins/data/token-optimizer-alexgreensh-token-optimizer/token-optimizer`
 const TO_ROOT = `${HOME}/.claude/plugins/cache/alexgreensh-token-optimizer/token-optimizer/5.13.26`
-const EXE = `${TO_ROOT}/native/bin/tokopt.exe`
+const EXE = `${TO_ROOT}/tokopt/bin/tokopt.exe`
 const LAUNCHER = `${TO_ROOT}/hooks/tokopt-launch.sh`
 
 const quality = (score: number, compactions: number) =>
@@ -379,7 +379,7 @@ test('without Token Optimizer savings and checkpoint are null and everything els
 
 test('the script install under the Claude folder runs its own binary', async () => {
   const w = world()
-  const exe = `${HOME}/.claude/token-optimizer/native/bin/tokopt.exe`
+  const exe = `${HOME}/.claude/token-optimizer/tokopt/bin/tokopt.exe`
   w.files[exe] = [1, '#']
   await gather(fakeIo(w), null, { savings: true, transcript: '/t/s.jsonl' })
 
@@ -427,7 +427,7 @@ test('a registry entry outside the Claude folder is never run', async () => {
     1,
     JSON.stringify({ version: 2, plugins: { 'token-optimizer@x': [{ scope: 'user', installPath: '/tmp/elsewhere/5.13.29' }] } }),
   ]
-  w.files['/tmp/elsewhere/5.13.29/native/bin/tokopt.exe'] = [1, '#']
+  w.files['/tmp/elsewhere/5.13.29/tokopt/bin/tokopt.exe'] = [1, '#']
   const s = await gather(fakeIo(w), null, { savings: true })
   assert.equal(w.runs.some(r => r.argv.some(a => a.startsWith('/tmp/elsewhere'))), false)
   assert.equal(s.savingsReason, NOT_FOUND)
@@ -457,17 +457,17 @@ test('on Windows a registry install under the Claude folder is found, whatever t
   const root = `${win}\\.claude\\plugins\\cache\\alexgreensh-token-optimizer\\token-optimizer\\5.13.29`
   const w = world()
   w.files[`${win}/.claude/plugins/installed_plugins.json`] = [1, JSON.stringify({ version: 2, plugins: { 'token-optimizer@x': [{ scope: 'user', installPath: root }] } })]
-  w.files[`${root}/native/bin/tokopt.exe`] = [1, '#']
+  w.files[`${root}/tokopt/bin/tokopt.exe`] = [1, '#']
   const io = { ...fakeIo(w), envHome: async () => undefined, envUserProfile: async () => win }
   const found = await findTokenOptimizerRoot(io, win)
-  assert.equal(found?.exe, `${root}/native/bin/tokopt.exe`)
+  assert.equal(found?.exe, `${root}/tokopt/bin/tokopt.exe`)
 })
 
 test('shipped inside Token Optimizer, its own binary is used before any registry entry', async () => {
   const w = world()
   const other = `${HOME}/.claude/plugins/cache/alexgreensh-token-optimizer/token-optimizer/5.13.1`
   w.files[`${HOME}/.claude/plugins/installed_plugins.json`] = [1, JSON.stringify({ version: 2, plugins: { 'token-optimizer@x': [{ scope: 'user', installPath: other }] } })]
-  w.files[`${other}/native/bin/tokopt.exe`] = [1, '#']
+  w.files[`${other}/tokopt/bin/tokopt.exe`] = [1, '#']
   w.files[EXE] = [1, '#']
   const found = await findTokenOptimizerRoot({ ...fakeIo(w), pluginRoot: () => TO_ROOT }, HOME)
   assert.deepEqual(found, { dir: TO_ROOT, exe: EXE })
@@ -481,9 +481,9 @@ test('shipped inside Token Optimizer, its own binary is used before any registry
 test('loaded on its own from a checkout, the binary two folders up is used', async () => {
   const w = world()
   const repo = '/work/token-optimizer'
-  w.files[`${repo}/native/bin/tokopt.exe`] = [1, '#']
+  w.files[`${repo}/tokopt/bin/tokopt.exe`] = [1, '#']
   const found = await findTokenOptimizerRoot({ ...fakeIo(w), pluginRoot: () => `${repo}/desktop/token-optimizer-desktop` }, HOME)
-  assert.equal(found?.exe, `${repo}/native/bin/tokopt.exe`)
+  assert.equal(found?.exe, `${repo}/tokopt/bin/tokopt.exe`)
 })
 
 test('gather reads the auto-compaction ceiling and re-reads changes each refresh', async () => {

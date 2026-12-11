@@ -349,20 +349,39 @@ func mcCompactStatus(c *ssCtx, settings jsonObj) []bool {
 
 // mcOurCompactCommands is the four smart-compact hooks, run by the binary, in
 // mcCompactEvents order.
-func mcOurCompactCommands(root string) []string {
-	bin := ssHHealSh(rpBinPath(root))
+func mcOurCompactCommands(root string) []string { return mcCompactCommandsFor(rpBinPath(root)) }
+
+func mcCompactCommandsFor(exe string) []string {
+	bin := ssHHealSh(exe)
 	head := "[ -r " + bin + " ] || exit 0; " + bin + " "
 	return []string{head + "compact-capture --trigger auto", head + "compact-restore",
 		head + "compact-capture --trigger stop", head + "compact-capture --trigger end"}
 }
 
+// mcLegacyCompactExe is root's binary in the 6.0.x layout as those releases
+// wrote it into a compact line (resolved, like rpBinPath): the file may be
+// gone, so the root is resolved when the binary is not.
+func mcLegacyCompactExe(root string) string {
+	if real, ok := resolveExisting(legacyPluginExe(root)); ok {
+		return real
+	}
+	if real, ok := resolveExisting(root); ok {
+		return legacyPluginExe(real)
+	}
+	return legacyPluginExe(root)
+}
+
 // mcIsOurCompact reports a hook command exactly as this install wrote it,
-// under the binary's current or former name (LegacyBinName). Only script installs
-// write these lines, so the folder is the same before and after the rename.
+// under the binary's current or former name (LegacyBinName), in the current
+// layout or the 6.0.x one (legacyExeRel). Only script installs write these
+// lines, so the folder is the same before and after the rename.
 func mcIsOurCompact(root, cmd string) bool {
 	cmd = strings.TrimSuffix(cmd, " --new-session-only")
-	cmd = strings.ReplaceAll(cmd, "/native/bin/"+LegacyBinName+".exe", "/native/bin/tokopt.exe")
-	return containsStr(mcOurCompactCommands(root), cmd)
+	cmd = strings.ReplaceAll(cmd, "/"+legacyBinDirRel+"/"+LegacyBinName+".exe", "/"+legacyExeRel)
+	if containsStr(mcOurCompactCommands(root), cmd) {
+		return true
+	}
+	return root != "" && containsStr(mcCompactCommandsFor(mcLegacyCompactExe(root)), cmd)
 }
 
 func runSetupSmartCompact(args []string) int {

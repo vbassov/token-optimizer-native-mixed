@@ -59,13 +59,13 @@ export type UsageView = {
 export type TokenOptimizerRoot = {
   /** The install folder: a plugin version folder, a checkout or a script install. */
   dir: string
-  /** `native/bin/tokopt.exe` inside it. The install's first hook downloads it, so it may not exist yet. */
+  /** `tokopt/bin/tokopt.exe` inside it. The install's first hook downloads it, so it may not exist yet. */
   exe: string
 }
 
 export function tokenOptimizerRoot(dir: string): TokenOptimizerRoot {
   const clean = trimSlash(dir)
-  return { dir: clean, exe: `${clean}/native/bin/tokopt.exe` }
+  return { dir: clean, exe: `${clean}/tokopt/bin/tokopt.exe` }
 }
 
 /** Days of savings bars. */

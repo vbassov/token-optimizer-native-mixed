@@ -7,7 +7,7 @@ export const HOME = '/home/me'
 export const NOW_MS = Date.parse('2026-10-03T10:00:00Z')
 export const LEGACY_DIR = `${HOME}/.claude/token-optimizer`
 export const TO_ROOT = '/home/me/.claude/plugins/cache/alexgreensh-token-optimizer/token-optimizer/5.13.26'
-export const EXE = `${TO_ROOT}/native/bin/tokopt.exe`
+export const EXE = `${TO_ROOT}/tokopt/bin/tokopt.exe`
 
 export const BAND = {
   plugin: 'token-optimizer',

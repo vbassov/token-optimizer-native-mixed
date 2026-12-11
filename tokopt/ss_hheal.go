@@ -539,28 +539,32 @@ func ssHHealShippedContexts(c *ssCtx) []ssHHealCtx {
 }
 
 // ssHHealRenamed adds, for every shipped front-door line naming the binary's
-// former name (LegacyBinName, LegacyLauncher), the line naming tokopt, and keeps the old one so a copy of it in settings.json is
-// still ours. The module lists both itself; the copy in rp_shipped_hooks.go was
-// generated before the rename.
+// former name (LegacyBinName, LegacyLauncher), the line naming tokopt, and
+// keeps the old one so a copy of it in settings.json is still ours. The module
+// lists both itself; the copy in rp_shipped_hooks.go was generated before the
+// rename. Each of those also comes with the binary in its current folder
+// (pluginExeRel, 6.0.x lines named legacyExeRel) and naming its target by
+// verb (hk_targets.go), as hooks.json does now.
 func ssHHealRenamed(ctxs []ssHHealCtx) []ssHHealCtx {
 	have := make(map[ssHHealCtx]bool, len(ctxs))
 	for _, x := range ctxs {
 		have[x] = true
 	}
+	add := func(x ssHHealCtx) {
+		if !have[x] {
+			have[x] = true
+			ctxs = append(ctxs, x)
+		}
+	}
 	rename := strings.NewReplacer(LegacyLauncher, "hooks/tokopt-launch.sh",
-		"native/bin/"+LegacyBinName+".exe", "native/bin/tokopt.exe")
+		legacyBinDirRel+"/"+LegacyBinName+".exe", legacyExeRel)
 	for _, x := range ctxs {
 		x.cmd = rename.Replace(x.cmd)
-		if !have[x] {
-			have[x] = true
-			ctxs = append(ctxs, x)
-		}
-		// The same line naming its target by verb (hk_targets.go), as hooks.json does now.
-		x.cmd = hookCmdVerb(x.cmd)
-		if !have[x] {
-			have[x] = true
-			ctxs = append(ctxs, x)
-		}
+		add(x)
+		add(ssHHealCtx{x.event, x.matcher, x.typ, x.typNone, hookCmdVerb(x.cmd)})
+		x.cmd = strings.ReplaceAll(x.cmd, "/"+legacyExeRel, "/"+pluginExeRel)
+		add(x)
+		add(ssHHealCtx{x.event, x.matcher, x.typ, x.typNone, hookCmdVerb(x.cmd)})
 	}
 	return ctxs
 }

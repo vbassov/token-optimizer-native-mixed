@@ -7,8 +7,10 @@
 # tokopt itself (binary built from other sources). Trust: only the SHA-256 in
 # the committed tokopt\tokopt.lock.json; the download is never run before its
 # hash matches, and it is installed only when the lock also matches the Go
-# sources shipped here (tokopt\). A build you made yourself (native\bin\tokopt.exe with no
-# .digest marker) is never touched. Always exits 0.
+# sources shipped here (tokopt\). A build you made yourself (tokopt\bin\tokopt.exe with no
+# .digest marker) is never touched. Always exits 0. Each plugin version has its
+# own folder, so a binary an older release left in its former folder belongs to
+# that older folder; nothing here reads or removes it.
 param([Parameter(Mandatory = $true)][string]$Root)
 
 $ErrorActionPreference = 'Stop'
@@ -40,7 +42,7 @@ function Get-SourceDigest([string]$Exe, [string]$Sources) {
 
 $lockFile = $null
 try {
-    $bin = Join-Path $Root 'native\bin'
+    $bin = Join-Path $Root 'tokopt\bin'
     $exe = Join-Path $bin 'tokopt.exe'
     $marker = "$exe.digest"
     if ((Test-Path -LiteralPath $exe) -and -not (Test-Path -LiteralPath $marker)) { exit 0 } # a local build
@@ -119,10 +121,10 @@ try {
 } finally {
     if ($lockFile) {
         foreach ($partial in 'tokopt.exe.new', 'tokopt.verify.exe') {
-            Remove-Item -LiteralPath (Join-Path $Root "native\bin\$partial") -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $Root "tokopt\bin\$partial") -Force -ErrorAction SilentlyContinue
         }
         $lockFile.Close()
-        Remove-Item -LiteralPath (Join-Path $Root 'native\bin\.bootstrap.lock') -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath (Join-Path $Root 'tokopt\bin\.bootstrap.lock') -Force -ErrorAction SilentlyContinue
     }
 }
 exit 0

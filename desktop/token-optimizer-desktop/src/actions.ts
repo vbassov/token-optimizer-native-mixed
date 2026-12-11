@@ -295,7 +295,7 @@ export type HandoffPort = {
 export type HandoffResult = { ok: true; handoff: Handoff } | { ok: false; reason: string }
 
 /** Why Start fresh stopped before the install's binary was downloaded. */
-export const NO_BINARY_REASON = 'Token Optimizer has not downloaded its binary (native/bin/tokopt.exe) yet'
+export const NO_BINARY_REASON = 'Token Optimizer has not downloaded its binary (tokopt/bin/tokopt.exe) yet'
 
 /** The host's runner rejects with an error of this name when the binary is not there. */
 function isNoBinary(error: unknown): boolean {

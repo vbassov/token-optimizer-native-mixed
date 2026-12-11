@@ -10,9 +10,9 @@ Needs Claude Code 2.1.287 or newer and Anthropic's mods feature. Anthropic can s
 
 To check it is active, open a Claude desktop session with the Token Optimizer plugin enabled. Look for the Token Optimizer band above the prompt, with Clawd and the cache countdown. If it is absent, check that the plugin is enabled, mods are available, and `TOKEN_OPTIMIZER_STATUS_BAR` is not `0`, then restart the session. The plugin's `hooks/hooks.json` registers `desktop/token-optimizer-desktop/hooks/register.tsx`.
 
-To check booking without using your session, run `<plugin>/native/bin/tokopt.exe mod-action --selftest`. It prints `PASS` or `FAIL` and uses a temporary data directory. Failed action diagnostics are recorded in the Token Optimizer data directory as `mod-actions.log`.
+To check booking without using your session, run `<plugin>/tokopt/bin/tokopt.exe mod-action --selftest`. It prints `PASS` or `FAIL` and uses a temporary data directory. Failed action diagnostics are recorded in the Token Optimizer data directory as `mod-actions.log`.
 
-The bar runs `native/bin/tokopt.exe` from the Token Optimizer install. A new install or update downloads it on its first hook; until then the band says it has not been downloaded yet.
+The bar runs `tokopt/bin/tokopt.exe` from the Token Optimizer install. A new install or update downloads it on its first hook; until then the band says it has not been downloaded yet.
 
 ## What you get
 
@@ -39,7 +39,7 @@ See the [Token Optimizer README](../../README.md#desktop-status-bar) and the doc
 To reserve a Keep warm attempt through the CLI, send a JSON receipt on standard input:
 
 ```bash
-printf '%s' '{"action":"warm-prepare","action_id":"ATTEMPT_ID","session_id":"SESSION_ID","timestamp":UNIX_SECONDS,"transcript_path":"/path/to/SESSION_ID.jsonl","byte_size":FILE_SIZE,"transcript_mtime":FILE_MTIME}' | <plugin>/native/bin/tokopt.exe mod-action
+printf '%s' '{"action":"warm-prepare","action_id":"ATTEMPT_ID","session_id":"SESSION_ID","timestamp":UNIX_SECONDS,"transcript_path":"/path/to/SESSION_ID.jsonl","byte_size":FILE_SIZE,"transcript_mtime":FILE_MTIME}' | <plugin>/tokopt/bin/tokopt.exe mod-action
 ```
 
 Replace the placeholders with the current transcript's exact file size and modification time, a unique attempt ID, and the current Unix time. The response is JSON. This reserves the booking; the caller must perform the warm request and submit its usage as a `warm` receipt, or send `warm-cancel` if it does not run.

@@ -68,11 +68,11 @@ func rpEvalPluginScript(root, name string) (string, error) {
 }
 
 // rpBinPath is the binary a command hint names once measure.py is gone:
-// <root>/native/bin/tokopt.exe resolved, else the running executable.
+// <root>/tokopt/bin/tokopt.exe resolved, else the running executable.
 func rpBinPath(root string) string {
 	name := "tokopt.exe"
 	if root != "" {
-		if real, ok := resolveExisting(filepath.Join(root, "native", "bin", name)); ok && isFileFollow(real) {
+		if real, ok := resolveExisting(pluginExe(root)); ok && isFileFollow(real) {
 			return real
 		}
 	}

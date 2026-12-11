@@ -5,7 +5,7 @@ Rehearse the plugin without Python (CUTOVER-PLAN.md step 3, in git history at dc
 
 .DESCRIPTION
 Copies the tracked plugin files into a temporary directory without any .py file,
-puts the given tokopt.exe at native\bin, takes Python off PATH, then runs every
+puts the given tokopt.exe at tokopt\bin, takes Python off PATH, then runs every
 hook line of hooks/hooks.json, every commands/*.md bash block and every
 user-facing tokopt command against a throwaway home. It also lists callers
 (commands, skills, desktop mod) that still name a Python script, and runs one
@@ -226,7 +226,7 @@ function New-Sandbox([string]$Mode, [string]$Base, [string]$Stub, [string]$GitRo
         Project = Join-Path $root 'project'
         Stubs   = Join-Path $root 'stubs'
         Work    = Join-Path $root 'work'
-        Exe     = Join-Path $plugin 'native\bin\tokopt.exe'
+        Exe     = Join-Path $plugin 'tokopt\bin\tokopt.exe'
         Bash    = Join-Path $GitRoot 'bin\bash.exe'
         Git     = Join-Path $GitRoot 'cmd\git.exe'
         Env     = @{}
@@ -873,7 +873,7 @@ function Invoke-Case($Sandbox, $Case) {
     Assert-Sandbox $Sandbox $environment
     if ($Case.Setup) { & $Case.Setup $Sandbox }
 
-    $marker = Join-Path $Sandbox.Plugin 'native\bin\.bootstrap-attempt'
+    $marker = Join-Path $Sandbox.Plugin 'tokopt\bin\.bootstrap-attempt'
     Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
     $before = Get-State $Sandbox
     $callsBefore = @(Get-Calls $Sandbox).Count

@@ -30,26 +30,49 @@ func TestHwCompactCommandsWithoutPython(t *testing.T) {
 	}
 }
 
-// A line written under the former binary name is still ours to remove; the
-// same line pointing into another folder is not.
-func TestHwCompactRecognisesFormerBinaryName(t *testing.T) {
+// A line written by 6.0.x (the binary in legacyBinDirRel, under its current or
+// former name) is still ours to remove, whether or not that binary is still on
+// disk; the same line pointing into another folder is not.
+func TestHwCompactRecognisesFormerLayoutAndName(t *testing.T) {
 	root := t.TempDir()
-	exe := filepath.Join(root, "native", "bin", "tokopt.exe")
-	if err := os.MkdirAll(filepath.Dir(exe), 0o777); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(exe, nil, 0o666); err != nil {
-		t.Fatal(err)
-	}
-	for _, cmd := range mcOurCompactCommands(root) {
-		old := strings.ReplaceAll(cmd, "/tokopt.exe", "/"+LegacyBinName+".exe")
-		if old == cmd || !mcIsOurCompact(root, old) {
-			t.Errorf("former line not recognised: %q", old)
+	for _, exe := range []string{pluginExe(root), legacyPluginExe(root)} {
+		if err := os.MkdirAll(filepath.Dir(exe), 0o777); err != nil {
+			t.Fatal(err)
 		}
-		if mcIsOurCompact(root, strings.ReplaceAll(old, "/native/bin/", "/other/native/bin/")) {
-			t.Errorf("another folder's line is claimed: %q", old)
+		if err := os.WriteFile(exe, nil, 0o666); err != nil {
+			t.Fatal(err)
 		}
 	}
+	realRoot, ok := resolveExisting(root)
+	if !ok {
+		t.Fatal("temp root does not resolve")
+	}
+	current := mcOurCompactCommands(root)
+	if !strings.Contains(current[0], "/"+pluginExeRel) {
+		t.Fatalf("current line does not run %s: %q", pluginExeRel, current[0])
+	}
+	check := func(when string) {
+		t.Helper()
+		for i, cmd := range mcCompactCommandsFor(filepath.Join(realRoot, filepath.FromSlash(legacyExeRel))) {
+			if cmd == current[i] {
+				t.Fatalf("the two layouts write the same line: %q", cmd)
+			}
+			for _, old := range []string{cmd, strings.ReplaceAll(cmd, "/tokopt.exe", "/"+LegacyBinName+".exe")} {
+				if !mcIsOurCompact(root, old) || !mcIsOurCompact(root, old+" --new-session-only") {
+					t.Errorf("%s: former line not recognised: %q", when, old)
+				}
+				other := strings.ReplaceAll(old, "/"+legacyBinDirRel+"/", "/other/"+legacyBinDirRel+"/")
+				if mcIsOurCompact(root, other) {
+					t.Errorf("%s: another folder's line is claimed: %q", when, other)
+				}
+			}
+		}
+	}
+	check("former binary present")
+	if err := os.Remove(legacyPluginExe(root)); err != nil {
+		t.Fatal(err)
+	}
+	check("former binary gone")
 }
 
 // A SessionEnd line left by a script install is removed, never rewritten; the

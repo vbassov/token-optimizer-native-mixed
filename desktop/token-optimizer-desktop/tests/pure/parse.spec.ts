@@ -308,7 +308,7 @@ const INSTALLED = {
   },
 }
 
-const root = (dir: string) => ({ dir, exe: `${dir}/native/bin/tokopt.exe` })
+const root = (dir: string) => ({ dir, exe: `${dir}/tokopt/bin/tokopt.exe` })
 
 test('Token Optimizer root: newest plugin install first, then the script install', () => {
   const roots = resolveTokenOptimizerRoot(JSON.stringify(INSTALLED), '/home/me/.claude')
@@ -327,8 +327,8 @@ test('Token Optimizer root: a Windows home keeps its own separators out of the w
     { plugins: { 'token-optimizer@m': [{ installPath: 'C:\\Users\\me\\.claude\\plugins\\cache\\to\\5.13.26\\' }] } },
     'C:\\Users\\me/.claude',
   )
-  assert.equal(roots[0]?.exe, 'C:\\Users\\me\\.claude\\plugins\\cache\\to\\5.13.26/native/bin/tokopt.exe')
-  assert.equal(roots[1]?.exe, 'C:\\Users\\me/.claude/token-optimizer/native/bin/tokopt.exe')
+  assert.equal(roots[0]?.exe, 'C:\\Users\\me\\.claude\\plugins\\cache\\to\\5.13.26/tokopt/bin/tokopt.exe')
+  assert.equal(roots[1]?.exe, 'C:\\Users\\me/.claude/token-optimizer/tokopt/bin/tokopt.exe')
 })
 
 test('Token Optimizer root: no home gives only registry entries', () => {

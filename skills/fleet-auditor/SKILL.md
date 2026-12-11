@@ -20,7 +20,7 @@ Use when running many agents, spending $2-5/day on agents, suspecting idle heart
 # This plugin's copy; else the newest plugin-cache install.
 TO_ROOT="${CLAUDE_PLUGIN_ROOT}"; _cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 [ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || TO_ROOT="$(ls -d "$_cfg"/plugins/cache/*/token-optimizer/*/ 2>/dev/null | sort -V | tail -n 1)"
-TO_ROOT="${TO_ROOT%/}"; X="$TO_ROOT/native/bin/tokopt.exe"
+TO_ROOT="${TO_ROOT%/}"; X="$TO_ROOT/tokopt/bin/tokopt.exe"
 if [ ! -x "$X" ]; then
   [ -f "$TO_ROOT/hooks/tokopt-launch.sh" ] || { echo "[Error] Token Optimizer is not installed."; exit 1; }
   bash "$TO_ROOT/hooks/tokopt-launch.sh" "$TO_ROOT"

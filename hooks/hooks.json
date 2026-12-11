@@ -9,7 +9,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" read-cache --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" read-cache --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 10
           }
         ]
@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure checkpoint-trigger --milestone pre-fanout --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure checkpoint-trigger --milestone pre-fanout --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "async": true,
             "timeout": 20
           }
@@ -30,7 +30,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" refetch-guard --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" refetch-guard --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 10
           }
         ]
@@ -41,7 +41,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure dynamic-compact-instructions --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure dynamic-compact-instructions --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 20
           }
         ]
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure compact-capture --trigger auto --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure compact-capture --trigger auto --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "async": true,
             "timeout": 30
           }
@@ -60,7 +60,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" read-cache --clear --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" read-cache --clear --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 10
           }
         ]
@@ -71,7 +71,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" session-start; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" session-start; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 20
           }
         ]
@@ -82,7 +82,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" codemap-hint; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" codemap-hint; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 10
           }
         ]
@@ -93,7 +93,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" stop; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" stop; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 15
           }
         ]
@@ -104,7 +104,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" stop; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" stop; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 60
           }
         ]
@@ -115,7 +115,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure compact-capture --trigger stop-failure --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure compact-capture --trigger stop-failure --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 12
           }
         ]
@@ -126,7 +126,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" user-prompt-submit; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" user-prompt-submit; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 20
           }
         ]
@@ -138,7 +138,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" post-tool-use; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" post-tool-use; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 10
           }
         ]
@@ -150,7 +150,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" post-tool-use; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" post-tool-use; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 10
           }
         ]
@@ -161,7 +161,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure quality-cache --force --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" measure quality-cache --force --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 20
           }
         ]
@@ -172,7 +172,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/native/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" read-cache --clear --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
+            "command": "D=\"${CLAUDE_PLUGIN_ROOT}\"; [ -r \"$D/hooks/tokopt-launch.sh\" ] || { D=\"$(ls -d \"${D%[!0-9A-Za-z._+-]*}\"/*/ 2>/dev/null | grep -E \"/[0-9]+[.][0-9]+[.][0-9]+/$\" | sort -V | tail -n1)\"; D=\"${D%/}\"; }; X=\"$D/tokopt/bin/tokopt.exe\"; if [ -x \"$X\" ]; then \"$X\" hook --root \"$D\" read-cache --clear --quiet; elif [ -r \"$D/hooks/tokopt-launch.sh\" ]; then bash \"$D/hooks/tokopt-launch.sh\" \"$D\"; fi; exit 0",
             "timeout": 10
           }
         ]
