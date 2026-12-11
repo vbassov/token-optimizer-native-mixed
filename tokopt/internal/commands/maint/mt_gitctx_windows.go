@@ -18,7 +18,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -87,7 +86,7 @@ func mtRunGit(exe string, args ...string) string {
 		// FileNotFoundError and TimeoutExpired are caught.
 		ledger.McFail("cannot start " + exe + ": " + err.Error())
 	}
-	return pyx.StripSpace(analytics.SsDmnUniversalNewlines(keepwarm.MtDecodeReplace(stdout.Bytes())))
+	return pyx.StripSpace(pyx.SsDmnUniversalNewlines(keepwarm.MtDecodeReplace(stdout.Bytes())))
 }
 
 type mtCoChange struct {
@@ -224,7 +223,7 @@ func RunGitContext(args []string) int {
 			if err != nil {
 				continue
 			}
-			content := analytics.SsDmnUniversalNewlines(mtDecodeIgnore(raw))
+			content := pyx.SsDmnUniversalNewlines(mtDecodeIgnore(raw))
 			if r := []rune(content); len(r) > 5000 {
 				content = string(r[:5000])
 			}

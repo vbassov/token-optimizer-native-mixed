@@ -65,7 +65,7 @@ func SsEligible(scriptRel string, scriptArgs []string) bool {
 // RunSessionStart is the hook for hooks/sessionstart_runner.py.
 func RunSessionStart(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
-	in := codemap.RgNativeStdin(ssStdinCap)
+	in := platform.RgNativeStdin(ssStdinCap)
 	if in == nil {
 		return codemap.RgSkip("sessionstart", "no_stdin", now)
 	}
@@ -73,8 +73,8 @@ func RunSessionStart(plan settings.HookPlan, _ []string) int {
 	if !in.Eof {
 		return codemap.RgSkip("sessionstart", "stdin", now)
 	}
-	if ssNativeTo(in.Buf, plan, now, checkpoint.PtTextStdout(os.Stdout), os.Stderr) {
-		codemap.HookTrace("sessionstart-native")
+	if ssNativeTo(in.Buf, plan, now, platform.PtTextStdout(os.Stdout), os.Stderr) {
+		platform.HookTrace("sessionstart-native")
 		return 0
 	}
 	return codemap.RgSkip("sessionstart", platform.PtHandOffReason("plan"), now)
@@ -89,7 +89,7 @@ func ssNativeTo(data []byte, plan settings.HookPlan, now time.Time, stdout, stde
 	}
 	var answer *settings.PtAnswer
 	var dl *quality.PtDeadline
-	if !codemap.RgSafe(func() bool {
+	if !platform.RgSafe(func() bool {
 		var done bool
 		answer, dl, done = ssRun(in, plan, now, stdout, stderr)
 		return done

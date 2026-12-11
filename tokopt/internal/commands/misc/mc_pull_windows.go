@@ -18,7 +18,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -120,10 +119,10 @@ func RunPullCheckpoint(args []string) int {
 	prompt, cwd, sid, help, errMsg := mcPullArgs(args)
 	switch {
 	case help:
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), keepwarm.McCmdText(dbcore.ExFindPluginRoot(), mcPullHelp))
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), keepwarm.McCmdText(platform.ExFindPluginRoot(), mcPullHelp))
 		return 0
 	case errMsg != "":
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), keepwarm.McCmdText(dbcore.ExFindPluginRoot(), mcPullUsage+"pull_checkpoint.py: error: ")+errMsg+"\n")
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), keepwarm.McCmdText(platform.ExFindPluginRoot(), mcPullUsage+"pull_checkpoint.py: error: ")+errMsg+"\n")
 		return 2
 	}
 	return McRun(func(e *platform.Env, out *strings.Builder) int {

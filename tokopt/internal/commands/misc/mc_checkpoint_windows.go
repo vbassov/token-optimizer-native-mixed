@@ -18,17 +18,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/prompt"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -56,7 +53,7 @@ func McRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
 			return
 		}
 		if out.Len() > 0 {
-			_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
+			_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out.String())
 		}
 	}()
 	e, ok := quality.PtQualityEnvLive(time.Now())
@@ -94,7 +91,7 @@ func RunCompactCaptureCmd(args []string) (code int) {
 	}
 	in := map[string]any{}
 	if st, err := os.Stdin.Stat(); err == nil && st.Mode()&os.ModeCharDevice == 0 {
-		raw := codemap.ReadHookInput(os.Stdin, hookmisc.PcMeasureStdinCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
+		raw := platform.ReadHookInput(os.Stdin, hookmisc.PcMeasureStdinCap, platform.HookStdinSilence, platform.HookStdinTotal)
 		v, why := mcHookPayload(raw.Buf)
 		if why != "" {
 			return keepwarm.AvNoPort(why)
@@ -286,7 +283,7 @@ func mcCheckpointEvents(path string) []mcEvent {
 		return nil
 	}
 	var events []mcEvent
-	for _, line := range strings.Split(analytics.SsDmnUniversalNewlines(pyx.CmDecodeUTF8Replace(raw)), "\n") {
+	for _, line := range strings.Split(pyx.SsDmnUniversalNewlines(pyx.CmDecodeUTF8Replace(raw)), "\n") {
 		if line = pyx.StripSpace(line); line == "" {
 			continue
 		}
@@ -426,8 +423,8 @@ func RunCheckpointStats(args []string) int {
 		}
 		if len(lastObj) > 0 {
 			line("  Last event:")
-			line("    " + checkpoint.UpsFmtAny(pyx.PtQGet(lastObj, "timestamp", nil)) + "  " + checkpoint.UpsFmtAny(pyx.PtQGet(lastObj, "trigger", nil)) +
-				"  session=" + checkpoint.UpsFmtAny(pyx.PtQGet(lastObj, "session_id", nil)))
+			line("    " + pyx.UpsFmtAny(pyx.PtQGet(lastObj, "timestamp", nil)) + "  " + pyx.UpsFmtAny(pyx.PtQGet(lastObj, "trigger", nil)) +
+				"  session=" + pyx.UpsFmtAny(pyx.PtQGet(lastObj, "session_id", nil)))
 		}
 		return 0
 	})
@@ -635,10 +632,10 @@ func RunResumeLean(args []string) int {
 				if len(n) < 2 {
 					n = " " + n
 				}
-				out.WriteString("  " + n + ". [" + checkpoint.UpsFmtAny(c.date) + "] " +
+				out.WriteString("  " + n + ". [" + pyx.UpsFmtAny(c.date) + "] " +
 					McPadRight(pyx.RuneHead(quality.PtQStripANSI(topic), 60), 60) + " (" + cp + ", " + pyx.RuneHead(c.sid, 8) + ")\n")
 			}
-			out.WriteString(keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
+			out.WriteString(keepwarm.McCmdText(platform.ExFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
 				"  Seed a fresh session:  claude \"$(measure.py resume-lean <#> --print)\"\n"))
 			return 0
 		}

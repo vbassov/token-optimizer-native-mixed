@@ -17,7 +17,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -53,9 +52,9 @@ func rpRun(fn func(o *rpOut) int) int {
 		return rpHandoff
 	}
 	if o.err.Len() > 0 {
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), o.err.String())
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), o.err.String())
 	}
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), o.out.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), o.out.String())
 	return code
 }
 
@@ -75,7 +74,7 @@ func rpGlobalArgs(args []string) (filtered []string, exit int) {
 	for i := 0; i < len(args); {
 		if args[i] == "--context-size" && i+1 < len(args) {
 			if _, ok := cmdmisc.ExPyInt(args[i+1]); !ok {
-				_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+args[i+1]+"\n")
+				_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+args[i+1]+"\n")
 				return nil, 1
 			}
 			i += 2

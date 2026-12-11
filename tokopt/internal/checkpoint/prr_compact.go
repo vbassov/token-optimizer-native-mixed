@@ -478,7 +478,7 @@ func prrMarkContextReset(snap, sid string) {
 		return
 	}
 	stripe := sha256.Sum256([]byte(marker))[0] & 15
-	held, release := PrrExclusive(filepath.Join(root, fmt.Sprintf(".context-reset-guard-%x", stripe)), 2*time.Second)
+	held, release := platform.PrrExclusive(filepath.Join(root, fmt.Sprintf(".context-reset-guard-%x", stripe)), 2*time.Second)
 	if !held {
 		fail("lock busy")
 		return
@@ -534,7 +534,7 @@ func prrCleanResetTmp(dir string) {
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		if float64(fi.ModTime().UnixNano())/1e9 < platform.PtNow()-86400 && PrrOwnerIsGone(pid) {
+		if float64(fi.ModTime().UnixNano())/1e9 < platform.PtNow()-86400 && platform.PrrOwnerIsGone(pid) {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}

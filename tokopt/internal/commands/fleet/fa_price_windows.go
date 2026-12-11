@@ -25,7 +25,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -177,7 +176,7 @@ func faBundledCards(path, section string) map[string]faCard {
 	if err != nil || !utf8.Valid(raw) {
 		return out // OSError, or a UnicodeDecodeError (a ValueError): {}
 	}
-	doc, err := pyx.JsonLoads(analytics.SsDmnUniversalNewlines(string(raw)))
+	doc, err := pyx.JsonLoads(pyx.SsDmnUniversalNewlines(string(raw)))
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("prices.json this port cannot judge")
 	}

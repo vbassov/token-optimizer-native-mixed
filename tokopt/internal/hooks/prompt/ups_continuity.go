@@ -279,7 +279,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 			}
 			if pyx.PtQTruthy(task) {
 				if short := checkpoint.UpsSafeRecovered(task, 60); short != "" {
-					topic = ", topic: " + checkpoint.UpsRepr(short)
+					topic = ", topic: " + pyx.UpsRepr(short)
 				}
 			}
 		}
@@ -374,7 +374,7 @@ func upsTopicScore(e *platform.Env, text string, cp qualitypkg.PtQCheckpoint, cw
 			}
 			for _, item := range list {
 				if o, isObj := item.(pyx.JsonObj); isObj {
-					active = append(active, checkpoint.UpsScalarText(pyx.PtQGet(o, "path", nil)))
+					active = append(active, pyx.UpsScalarText(pyx.PtQGet(o, "path", nil)))
 				}
 			}
 		}
@@ -385,7 +385,7 @@ func upsTopicScore(e *platform.Env, text string, cp qualitypkg.PtQCheckpoint, cw
 			}
 			for _, p := range list {
 				if pyx.PtQTruthy(p) {
-					active = append(active, checkpoint.UpsScalarText(p))
+					active = append(active, pyx.UpsScalarText(p))
 				}
 			}
 		}
@@ -497,7 +497,7 @@ func upsCrossProjectDrop(p, cwd string) bool {
 
 // upsKeepItem is _keep_recovered_item(item_text, keep_tokens).
 func upsKeepItem(item any, keep map[string]bool) bool {
-	toks := upsRecoverTokens(checkpoint.UpsScalarText(item))
+	toks := upsRecoverTokens(pyx.UpsScalarText(item))
 	if len(toks) < 3 {
 		return true
 	}
@@ -552,7 +552,7 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 		"- Relevance: " + strconv.FormatFloat(top.score, 'f', 2, 64),
 	}
 	if pyx.PtQTruthy(activeTask) {
-		lines = append(lines, "- Prior active task: "+checkpoint.UpsRepr(checkpoint.UpsSafeRecovered(activeTask, 180)))
+		lines = append(lines, "- Prior active task: "+pyx.UpsRepr(checkpoint.UpsSafeRecovered(activeTask, 180)))
 	}
 	if pyx.PtQTruthy(quality) {
 		q, isObj := quality.(pyx.JsonObj)
@@ -574,8 +574,8 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 			cfd = co
 			fill = pyx.PtQGet(co, "fill_pct", nil)
 		}
-		grade := checkpoint.UpsFmtAny(pyx.PtQGet(q, "grade", "?"))
-		score := checkpoint.UpsFmtAny(pyx.PtQGet(q, "score", "?"))
+		grade := pyx.UpsFmtAny(pyx.PtQGet(q, "grade", "?"))
+		score := pyx.UpsFmtAny(pyx.PtQGet(q, "score", "?"))
 		lines = append(lines, "- Prior context quality: "+grade+" ("+score+"/100), fill "+qualitypkg.PtQFormatContextFill(fill, cfd))
 	}
 
@@ -629,7 +629,7 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 			var parts []string
 			for _, d := range safe {
 				if d != "" {
-					parts = append(parts, checkpoint.UpsRepr(d))
+					parts = append(parts, pyx.UpsRepr(d))
 				}
 			}
 			lines = append(lines, "- Decisions: "+strings.Join(parts, "; "))
@@ -643,7 +643,7 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 			if !isObj {
 				continue
 			}
-			p := checkpoint.UpsScalarText(pyx.PtQGet(o, "path", nil))
+			p := pyx.UpsScalarText(pyx.PtQGet(o, "path", nil))
 			if p != "" && upsCrossProjectDrop(p, cwd) {
 				droppedFiles++
 				continue
@@ -663,7 +663,7 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 		if len(paths) > 0 {
 			var parts []string
 			for _, p := range paths {
-				parts = append(parts, checkpoint.UpsRepr(checkpoint.UpsSafeRecovered(p, 140)))
+				parts = append(parts, pyx.UpsRepr(checkpoint.UpsSafeRecovered(p, 140)))
 			}
 			lines = append(lines, "- Files: "+strings.Join(parts, ", "))
 		}
@@ -687,8 +687,8 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 				ptr = pyx.PtQGet(entry, "tool_use_id", nil)
 			}
 			pointer := checkpoint.UpsSafeRecovered(ptr, 180)
-			chars := checkpoint.UpsFmtAny(pyx.PtQGet(entry, "chars", "?"))
-			summary = append(summary, tool+" ("+chars+" chars) -> "+checkpoint.UpsRepr(pointer))
+			chars := pyx.UpsFmtAny(pyx.PtQGet(entry, "chars", "?"))
+			summary = append(summary, tool+" ("+chars+" chars) -> "+pyx.UpsRepr(pointer))
 		}
 		if len(summary) > 0 {
 			lines = append(lines, "- Archived tool results: "+strings.Join(summary, "; "))

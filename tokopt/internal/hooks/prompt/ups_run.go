@@ -30,7 +30,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -61,15 +60,15 @@ func RunUserPrompt(plan settings.HookPlan) int {
 	if stdin == nil {
 		return 0
 	}
-	in := codemap.ReadHookInput(stdin, upsPayloadCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
+	in := platform.ReadHookInput(stdin, upsPayloadCap, platform.HookStdinSilence, platform.HookStdinTotal)
 	now := time.Now()
 	upsWhy = ""
-	if upsNativeTo(upsReadPayload(in), now, checkpoint.PtTextStdout(os.Stdout), io.Discard) {
-		codemap.HookTrace("prompt-native")
+	if upsNativeTo(upsReadPayload(in), now, platform.PtTextStdout(os.Stdout), io.Discard) {
+		platform.HookTrace("prompt-native")
 		return 0
 	}
 	upsRecordHandOff(upsHandOffReason("plan"), now)
-	redact.RdHandOffNotice(checkpoint.PtTextStdout(os.Stdout))
+	redact.RdHandOffNotice(platform.PtTextStdout(os.Stdout))
 	return 0
 }
 
@@ -79,7 +78,7 @@ func RunUserPrompt(plan settings.HookPlan) int {
 // are not a JSON object for any real payload, and a read the host left open
 // past the silence or total limit gives ""; both are {} there, and the runner
 // then goes on with an empty input.
-func upsReadPayload(in *codemap.HookInput) []byte {
+func upsReadPayload(in *platform.HookInput) []byte {
 	if in.Eof {
 		return in.Buf
 	}

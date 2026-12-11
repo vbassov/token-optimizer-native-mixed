@@ -102,14 +102,14 @@ func UpsSidecarPaths(sidecar pyx.JsonObj, strictList bool) []string {
 				p = pyx.PtQGet(o, "path", nil)
 			}
 			if pyx.PtQTruthy(p) {
-				paths = append(paths, UpsScalarText(p))
+				paths = append(paths, pyx.UpsScalarText(p))
 			}
 		}
 	}
 	if reads, isList := pyx.PtQGet(sidecar, "recent_reads", nil).([]any); isList {
 		for _, p := range reads {
 			if pyx.PtQTruthy(p) {
-				paths = append(paths, UpsScalarText(p))
+				paths = append(paths, pyx.UpsScalarText(p))
 			}
 		}
 	}
@@ -134,23 +134,6 @@ func UpsInProject(sidecar pyx.JsonObj, cwd string) bool {
 		}
 	}
 	return false
-}
-
-// UpsFmtAny is the f-string rendering of a JSON scalar.
-func UpsFmtAny(v any) string {
-	if s, ok := v.(string); ok {
-		return s
-	}
-	if b, ok := v.(bool); ok {
-		if b {
-			return "True"
-		}
-		return "False"
-	}
-	if v == nil {
-		return "None"
-	}
-	return pyx.PtQStr(v)
 }
 
 // UpsDescriptor is _checkpoint_descriptor(path).
@@ -190,11 +173,11 @@ func UpsDescriptor(e *platform.Env, path string) string {
 	branch, topic := "", ""
 	if sc != nil {
 		if g, isObj := pyx.PtQGet(sc, "git", nil).(pyx.JsonObj); isObj {
-			branch = pyx.StripSpace(UpsScalarText(pyx.PtQGet(g, "branch", nil)))
+			branch = pyx.StripSpace(pyx.UpsScalarText(pyx.PtQGet(g, "branch", nil)))
 		} else if pyx.PtQTruthy(pyx.PtQGet(sc, "git", nil)) {
 			pyx.PtQFail("git that is not a dict")
 		}
-		topic = pyx.StripSpace(UpsScalarText(pyx.PtQGet(sc, "topic", nil)))
+		topic = pyx.StripSpace(pyx.UpsScalarText(pyx.PtQGet(sc, "topic", nil)))
 	}
 	var bits []string
 	seen := map[string]bool{}

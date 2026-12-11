@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -37,7 +37,7 @@ func RunV5(args []string) (code int) {
 		return keepwarm.DmExitHandoff
 	}
 	// The root decides which program the printed command lines name (keepwarm.McCmdText).
-	c := &settings.SsCtx{Env: e, Home: e.ClaudeDir, Plan: settings.HookPlan{Root: dbcore.ExFindPluginRoot()}}
+	c := &settings.SsCtx{Env: e, Home: e.ClaudeDir, Plan: settings.HookPlan{Root: platform.ExFindPluginRoot()}}
 	defer func() {
 		if r := recover(); r != nil {
 			if _, is := r.(pyx.PtQUnsure); !is {
@@ -47,7 +47,7 @@ func RunV5(args []string) (code int) {
 		}
 	}()
 	code = dmV5Run(c, args)
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
 	return code
 }
 

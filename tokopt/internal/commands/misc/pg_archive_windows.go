@@ -23,7 +23,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -186,7 +185,7 @@ func RunArchiveCleanup(args []string) int {
 		return 0
 	})
 	if code != keepwarm.DmExitHandoff && warn != "" {
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), warn)
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), warn)
 	}
 	return code
 }

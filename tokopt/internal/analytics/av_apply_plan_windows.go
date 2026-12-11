@@ -508,7 +508,7 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 				continue
 			}
 			p := filepath.Join(x.C.Env.ClaudeDir, "skills", name)
-			if !DmIsDir(p) || !avOldEnough(p, now) || usedDirs[name] {
+			if !platform.DmIsDir(p) || !avOldEnough(p, now) || usedDirs[name] {
 				continue
 			}
 			d, _ := pyx.PtQGet(details, name, nil).(pyx.JsonObj)
@@ -518,7 +518,7 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 			}
 			dup := false
 			if pluginNames[name] {
-				if DmIsLink(p) {
+				if platform.DmIsLink(p) {
 					dup = true
 				} else {
 					entries, err := os.ReadDir(p)

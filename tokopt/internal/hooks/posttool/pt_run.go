@@ -371,7 +371,7 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 // ptNative answers a PostToolUse / PostToolUseFailure payload in Go when the
 // plan allows it; false = hand off (nothing was written).
 func ptNative(data []byte, now time.Time) bool {
-	return ptNativeTo(data, now, checkpoint.PtTextStdout(os.Stdout), os.Stderr)
+	return ptNativeTo(data, now, platform.PtTextStdout(os.Stdout), os.Stderr)
 }
 
 // ptNativeTo is ptNative writing to the given streams (stdout before the

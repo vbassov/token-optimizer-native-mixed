@@ -41,12 +41,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dashboard"
 	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
-
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -74,13 +71,13 @@ func main() {
 	if len(os.Args) > 1 {
 		done := func(code int) { advice.AvExit(os.Args[1], code) }
 		if os.Args[1] != "hook" {
-			platform.PtPluginRoot = dbcore.ExFindPluginRoot() // a hook takes its plan's root (fd_front.go)
+			platform.PtPluginRoot = platform.ExFindPluginRoot() // a hook takes its plan's root (fd_front.go)
 		}
 		switch os.Args[1] {
 		case "hook":
 			done(runHook(os.Args[2:]))
 		case "codemap": // codemap.py (cm_cmd.go)
-			os.Exit(codemap.CmMain(os.Args[2:], checkpoint.PtTextStdout(os.Stdout), checkpoint.PtTextStdout(os.Stderr)))
+			os.Exit(codemap.CmMain(os.Args[2:], platform.PtTextStdout(os.Stdout), platform.PtTextStdout(os.Stderr)))
 		case "expand": // recover an archived tool result (ex_run.go)
 			done(cmdmisc.RunExpand(os.Args[2:]))
 		case "serve": // the dashboard daemon (dm_serve.go)

@@ -19,7 +19,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -43,7 +42,7 @@ func mcStdinPayload() (map[string]any, string) {
 	if err != nil || st.Mode()&os.ModeCharDevice != 0 {
 		return map[string]any{}, ""
 	}
-	raw := codemap.ReadHookInput(os.Stdin, hookmisc.PcMeasureStdinCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
+	raw := platform.ReadHookInput(os.Stdin, hookmisc.PcMeasureStdinCap, platform.HookStdinSilence, platform.HookStdinTotal)
 	if len(strings.TrimSpace(string(raw.Buf))) == 0 {
 		return map[string]any{}, ""
 	}
@@ -155,7 +154,7 @@ func mcAfterWrite(fn func() int) int { return platform.SkipOr(0, fn) }
 
 func mcFlushWarnings(c *settingspkg.SsCtx) {
 	if c.Err.Len() > 0 {
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
 		c.Err.Reset()
 	}
 }
@@ -214,7 +213,7 @@ func RunCheckpointTriggerCmd(args []string) (code int) {
 	defer func() { _ = recover() }() // past the plan nothing can be handed off
 	redact.RdCustomReset()
 	if path := j.Capture(); path != "" && !quiet {
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout),
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout),
 			"[Token Optimizer] Captured "+j.Trigger()+" checkpoint: "+path+"\n")
 	}
 	return 0

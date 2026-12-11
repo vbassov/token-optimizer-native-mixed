@@ -3,7 +3,10 @@ package pyx
 import (
 	"math"
 	"strconv"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/valyala/fastjson"
 )
@@ -420,4 +423,128 @@ func DivideNearest(m, n int64) int64 {
 		q++
 	}
 	return q
+}
+
+// RpDigitValue is the decimal value of an Nd digit: Unicode encodes every
+// decimal digit set as a contiguous run from zero to nine (runs may abut, as
+// the mathematical digits do, always in whole sets of ten).
+func RpDigitValue(r rune) int {
+	if r <= '9' {
+		return int(r - '0')
+	}
+	start := r
+	for unicode.IsDigit(start - 1) {
+		start--
+	}
+	return int(r-start) % 10
+}
+
+// SsDmnUniversalNewlines is text-mode reading's newline translation.
+func SsDmnUniversalNewlines(s string) string {
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+}
+
+// UpsFmtAny is the f-string rendering of a JSON scalar.
+func UpsFmtAny(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	if b, ok := v.(bool); ok {
+		if b {
+			return "True"
+		}
+		return "False"
+	}
+	if v == nil {
+		return "None"
+	}
+	return PtQStr(v)
+}
+
+// UpsRepr is repr(s) for a str, with Python's quote choice and escapes. A
+// byte that is not valid UTF-8 is what os.fsdecode's surrogateescape keeps as
+// U+DC80..U+DCFF, so it prints as \udcXX.
+func UpsRepr(s string) string {
+	q := '\''
+	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
+		q = '"'
+	}
+	var b strings.Builder
+	b.WriteRune(q)
+	for i, r := range s {
+		if r == utf8.RuneError {
+			if _, n := utf8.DecodeRuneInString(s[i:]); n == 1 {
+				b.WriteString(`\udc` + hex2(int(s[i])))
+				continue
+			}
+		}
+		switch {
+		case r == q || r == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(r)
+		case r == '\t':
+			b.WriteString(`\t`)
+		case r == '\n':
+			b.WriteString(`\n`)
+		case r == '\r':
+			b.WriteString(`\r`)
+		case r < 0x20 || r == 0x7f:
+			b.WriteString(`\x` + hex2(int(r)))
+		case r < 0x7f:
+			b.WriteRune(r)
+		default:
+			if unicode.IsPrint(r) {
+				b.WriteRune(r)
+			} else if r < 0x100 {
+				b.WriteString(`\x` + hex2(int(r)))
+			} else if r < 0x10000 {
+				b.WriteString(`\u` + HexN(int(r), 4))
+			} else {
+				b.WriteString(`\U` + HexN(int(r), 8))
+			}
+		}
+	}
+	b.WriteRune(q)
+	return b.String()
+}
+
+func HexN(v, n int) string {
+	const digits = "0123456789abcdef"
+	out := make([]byte, n)
+	for i := n - 1; i >= 0; i-- {
+		out[i] = digits[v&15]
+		v >>= 4
+	}
+	return string(out)
+}
+
+func hex2(v int) string { return HexN(v, 2) }
+
+// UpsScalarText is str(value or "") for the scalars a sidecar holds.
+func UpsScalarText(v any) string {
+	if !PtQTruthy(v) {
+		return ""
+	}
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return PtQStr(v)
+}
+
+// Sum is CPython 3.12+ sum() of floats from start 0 (Neumaier compensation).
+func Sum(xs []float64) float64 {
+	f, c := 0.0, 0.0
+	for _, x := range xs {
+		t := float64(f + x)
+		if math.Abs(f) >= math.Abs(x) {
+			c = float64(c + float64(float64(f-t)+x))
+		} else {
+			c = float64(c + float64(float64(x-t)+f))
+		}
+		f = t
+	}
+	if c != 0 && !math.IsInf(c, 0) && !math.IsNaN(c) {
+		f = float64(f + c)
+	}
+	return f
 }

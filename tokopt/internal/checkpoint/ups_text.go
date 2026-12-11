@@ -3,8 +3,6 @@ package checkpoint
 import (
 	"strings"
 	"sync"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/dlclark/regexp2"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -131,65 +129,6 @@ var UpsResumeTopicStopwords = UpsSet("session", "sessions", "work", "working", "
 	"check", "discussed", "talked", "about", "where", "left", "back", "again",
 	"what", "that", "this", "with", "from", "into", "please", "yesterday")
 
-// UpsRepr is repr(s) for a str, with Python's quote choice and escapes. A
-// byte that is not valid UTF-8 is what os.fsdecode's surrogateescape keeps as
-// U+DC80..U+DCFF, so it prints as \udcXX.
-func UpsRepr(s string) string {
-	q := '\''
-	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
-		q = '"'
-	}
-	var b strings.Builder
-	b.WriteRune(q)
-	for i, r := range s {
-		if r == utf8.RuneError {
-			if _, n := utf8.DecodeRuneInString(s[i:]); n == 1 {
-				b.WriteString(`\udc` + hex2(int(s[i])))
-				continue
-			}
-		}
-		switch {
-		case r == q || r == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(r)
-		case r == '\t':
-			b.WriteString(`\t`)
-		case r == '\n':
-			b.WriteString(`\n`)
-		case r == '\r':
-			b.WriteString(`\r`)
-		case r < 0x20 || r == 0x7f:
-			b.WriteString(`\x` + hex2(int(r)))
-		case r < 0x7f:
-			b.WriteRune(r)
-		default:
-			if unicode.IsPrint(r) {
-				b.WriteRune(r)
-			} else if r < 0x100 {
-				b.WriteString(`\x` + hex2(int(r)))
-			} else if r < 0x10000 {
-				b.WriteString(`\u` + HexN(int(r), 4))
-			} else {
-				b.WriteString(`\U` + HexN(int(r), 8))
-			}
-		}
-	}
-	b.WriteRune(q)
-	return b.String()
-}
-
-func HexN(v, n int) string {
-	const digits = "0123456789abcdef"
-	out := make([]byte, n)
-	for i := n - 1; i >= 0; i-- {
-		out[i] = digits[v&15]
-		v >>= 4
-	}
-	return string(out)
-}
-
-func hex2(v int) string { return HexN(v, 2) }
-
 var (
 	upsRecoveredOnce sync.Once
 	upsRecoveredRe1  *regexp2.Regexp
@@ -210,24 +149,13 @@ func upsRecoveredRegexps() (*regexp2.Regexp, *regexp2.Regexp) {
 	return upsRecoveredRe1, upsRecoveredRe2
 }
 
-// UpsScalarText is str(value or "") for the scalars a sidecar holds.
-func UpsScalarText(v any) string {
-	if !pyx.PtQTruthy(v) {
-		return ""
-	}
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return pyx.PtQStr(v)
-}
-
 // UpsSafeRecovered is _safe_recovered_scalar(value, limit); limit redact.RdNoCut is
 // limit=None (no cut). Redacted BEFORE the cut and the whitespace collapse; no
 // redactor, no text (fail closed, one trace line). That covers text the
 // redactor is unsure of (redact.RdRedactForCut refuses it), so no guard is needed
 // here.
 func UpsSafeRecovered(value any, limit int) string {
-	raw := UpsScalarText(value)
+	raw := pyx.UpsScalarText(value)
 	red, ok := redact.RdRedactForCut(raw, limit, redact.RdCutMargin, nil)
 	if !ok {
 		return ""

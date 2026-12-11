@@ -31,7 +31,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -54,10 +53,10 @@ func init() { colStepDrainEnd = colUpgradeDrainEnd }
 // Seams for the unit tests.
 var (
 	colBfUnixNow      = func() float64 { return float64(time.Now().UnixNano()) / 1e9 } // time.time()
-	colBfOwnerIsGone  = checkpoint.PrrOwnerIsGone
+	colBfOwnerIsGone  = platform.PrrOwnerIsGone
 	colBfDrainArgv    = colBfDefaultDrainArgv
 	colBfStartDetach  = colBfStartDetached
-	colBfExclusiveFor = checkpoint.PrrExclusive
+	colBfExclusiveFor = platform.PrrExclusive
 )
 
 // colUpgradeDrainEnd is sessions.py:2688-2694 (never raises).

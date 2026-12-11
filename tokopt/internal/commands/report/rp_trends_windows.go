@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
@@ -432,7 +434,7 @@ func RunCompressionStats(args []string) int {
 					parts[i] = l[0].(string) + ":" + l[1].(string)
 				}
 				o.P("    demoted -> measure-only: " + strings.Join(parts, ", "))
-				o.P(keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "    re-promote via: measure.py cohorts promote <lang:band>"))
+				o.P(keepwarm.McCmdText(platform.ExFindPluginRoot(), "    re-promote via: measure.py cohorts promote <lang:band>"))
 			}
 		}
 		o.P("")

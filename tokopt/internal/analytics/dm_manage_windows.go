@@ -171,7 +171,7 @@ func dmArchivedSkills(c *settingspkg.SsCtx, cmd string) []any {
 	dirs := DmSortedNames(backups)
 	for i := len(dirs) - 1; i >= 0; i-- {
 		ad := filepath.Join(backups, dirs[i])
-		if !DmIsDir(ad) || !DmArchivePrefix(dirs[i]) {
+		if !platform.DmIsDir(ad) || !DmArchivePrefix(dirs[i]) {
 			continue
 		}
 		date := ""
@@ -180,7 +180,7 @@ func dmArchivedSkills(c *settingspkg.SsCtx, cmd string) []any {
 		}
 		for _, name := range DmSortedNames(ad) {
 			item := filepath.Join(ad, name)
-			if !DmIsDir(item) {
+			if !platform.DmIsDir(item) {
 				continue
 			}
 			skillMD := filepath.Join(item, "SKILL.md")
@@ -200,7 +200,7 @@ func dmArchivedSkills(c *settingspkg.SsCtx, cmd string) []any {
 				if !utf8.Valid(data) {
 					settingspkg.SsStructRaiseNow("UnicodeDecodeError")
 				}
-				desc = dmArchivedDesc(pyx.RuneHead(SsDmnUniversalNewlines(string(data)), 2000))
+				desc = dmArchivedDesc(pyx.RuneHead(pyx.SsDmnUniversalNewlines(string(data)), 2000))
 			}
 			out = append(out, pyx.JsonObj{
 				{K: "name", V: name}, {K: "archived_date", V: date}, {K: "archive_dir", V: dirs[i]},

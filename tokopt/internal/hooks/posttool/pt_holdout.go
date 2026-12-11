@@ -174,7 +174,7 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 	if store.MkdirLeafMode(root, 0o700) != nil {
 		return ptHoldoutPick{}, false
 	}
-	held, release := checkpoint.PrrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 250*time.Millisecond)
+	held, release := platform.PrrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 250*time.Millisecond)
 	if !held {
 		return ptHoldoutRead(snap, sid)
 	}
@@ -201,7 +201,7 @@ func ptHoldoutSweep(snap string, db *platform.SqlDB) {
 		return
 	}
 	deadline := time.Now().Add(10 * time.Millisecond)
-	held, release := checkpoint.PrrExclusive(filepath.Join(root, ".sweep.guard"), 0)
+	held, release := platform.PrrExclusive(filepath.Join(root, ".sweep.guard"), 0)
 	if !held {
 		return
 	}
@@ -229,7 +229,7 @@ func ptHoldoutSweep(snap string, db *platform.SqlDB) {
 				continue
 			}
 			pid, err := strconv.ParseInt(parts[0], 10, 64)
-			if err == nil && pid >= 0 && age > 24*time.Hour && checkpoint.PrrOwnerIsGone(pid) {
+			if err == nil && pid >= 0 && age > 24*time.Hour && platform.PrrOwnerIsGone(pid) {
 				_ = os.Remove(path)
 			}
 			continue
@@ -239,7 +239,7 @@ func ptHoldoutSweep(snap string, db *platform.SqlDB) {
 			continue
 		}
 		func() {
-			locked, unlock := checkpoint.PrrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 0)
+			locked, unlock := platform.PrrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 0)
 			if !locked {
 				return
 			}

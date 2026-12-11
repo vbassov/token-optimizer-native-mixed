@@ -9,6 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -70,7 +72,7 @@ func (r *AvApplyRun) ManageSkill(action, name string) bool {
 		}
 		err := os.MkdirAll(archive, 0o777)
 		if err == nil {
-			if analytics.DmIsLink(src) {
+			if platform.DmIsLink(src) {
 				var target string
 				if target, err = os.Readlink(src); err == nil {
 					if err = os.MkdirAll(dst, 0o777); err == nil {
@@ -96,7 +98,7 @@ func (r *AvApplyRun) ManageSkill(action, name string) bool {
 		dirs := analytics.DmSortedNames(backups)
 		for i := len(dirs) - 1; i >= 0; i-- {
 			ad := filepath.Join(backups, dirs[i])
-			if !analytics.DmIsDir(ad) || !analytics.DmArchivePrefix(dirs[i]) {
+			if !platform.DmIsDir(ad) || !analytics.DmArchivePrefix(dirs[i]) {
 				continue
 			}
 			src := filepath.Join(ad, name)
@@ -109,7 +111,7 @@ func (r *AvApplyRun) ManageSkill(action, name string) bool {
 				return false
 			}
 			marker := filepath.Join(src, analytics.DmSymlinkMarker)
-			if analytics.DmIsDir(src) && quality.PtQExists(marker) && !quality.PtQExists(filepath.Join(src, "SKILL.md")) {
+			if platform.DmIsDir(src) && quality.PtQExists(marker) && !quality.PtQExists(filepath.Join(src, "SKILL.md")) {
 				data, err := os.ReadFile(marker)
 				if err != nil {
 					c.Print("  [!] Failed to restore '" + name + "': " + avOSErrorText(err))

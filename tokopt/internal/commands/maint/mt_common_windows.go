@@ -18,7 +18,6 @@ import (
 
 	"github.com/dlclark/regexp2"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -211,7 +210,7 @@ func mtPyInt(v any) int64 {
 			pyx.PtQFail("int() of a str this port does not judge")
 		}
 		if !valid {
-			ledger.McFail("invalid literal for int() with base 10: " + checkpoint.UpsRepr(x)) // ValueError
+			ledger.McFail("invalid literal for int() with base 10: " + pyx.UpsRepr(x)) // ValueError
 		}
 		return n
 	}
@@ -430,9 +429,9 @@ func mtOSErrorText(err error, path string) (string, bool) {
 	}
 	switch errno {
 	case syscall.ERROR_FILE_NOT_FOUND, syscall.ERROR_PATH_NOT_FOUND:
-		return "[Errno 2] No such file or directory: " + checkpoint.UpsRepr(path), true
+		return "[Errno 2] No such file or directory: " + pyx.UpsRepr(path), true
 	case syscall.ERROR_ACCESS_DENIED, syscall.Errno(32): // ERROR_SHARING_VIOLATION
-		return "[Errno 13] Permission denied: " + checkpoint.UpsRepr(path), true
+		return "[Errno 13] Permission denied: " + pyx.UpsRepr(path), true
 	}
 	return "", false
 }
@@ -446,7 +445,7 @@ func MtPyStr(v any, m *pyx.SurMasker) string {
 	case pyx.JsonObj, []any:
 		return mtRepr(v, m)
 	}
-	return checkpoint.UpsFmtAny(v)
+	return pyx.UpsFmtAny(v)
 }
 
 // mtRepr is repr(v) for a decoded JSON value.
@@ -474,7 +473,7 @@ func mtRepr(v any, m *pyx.SurMasker) string {
 // written as the escape Python writes for the surrogate.
 func mtReprStr(s string, m *pyx.SurMasker) string {
 	if !m.Leaked(s) {
-		return checkpoint.UpsRepr(s)
+		return pyx.UpsRepr(s)
 	}
 	q := "'"
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
@@ -485,14 +484,14 @@ func mtReprStr(s string, m *pyx.SurMasker) string {
 	for _, r := range s {
 		switch {
 		case r >= pyx.SurMaskLo && r <= pyx.SurMaskHi:
-			b.WriteString(`\u` + checkpoint.HexN(int(0xD800+r-pyx.SurMaskLo), 4))
+			b.WriteString(`\u` + pyx.HexN(int(0xD800+r-pyx.SurMaskLo), 4))
 		case string(r) == q:
 			b.WriteString(`\` + q)
 		case r == '\'' || r == '"':
 			b.WriteRune(r)
 		default:
 			// One character as checkpoint.UpsRepr spells it (no quote involved).
-			one := checkpoint.UpsRepr(string(r))
+			one := pyx.UpsRepr(string(r))
 			b.WriteString(one[1 : len(one)-1])
 		}
 	}
@@ -517,7 +516,7 @@ func mtUnmaskDumped(s string, m *pyx.SurMasker) string {
 			hi, _ := pyx.SurHex4(s, i+2)
 			lo, _ := pyx.SurHex4(s, i+8)
 			u := 0xD800 + utf16.DecodeRune(hi, lo) - pyx.SurMaskLo
-			b.WriteString(`\u` + checkpoint.HexN(int(u), 4))
+			b.WriteString(`\u` + pyx.HexN(int(u), 4))
 			i += 11
 			continue
 		}
@@ -551,7 +550,7 @@ func mtReadText(p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return analytics.SsDmnUniversalNewlines(keepwarm.MtDecodeReplace(raw)), nil
+	return pyx.SsDmnUniversalNewlines(keepwarm.MtDecodeReplace(raw)), nil
 }
 
 // mtUnlink is Path.unlink(): a directory is an error, never removed.

@@ -92,7 +92,7 @@ func RunCompact(plan settings.HookPlan, args []string) int {
 	if kind == "" {
 		return codemap.RgSkip("compact", "unknown_args", now)
 	}
-	in := codemap.RgNativeStdin(pcStdinCap(kind))
+	in := platform.RgNativeStdin(pcStdinCap(kind))
 	if in == nil {
 		return codemap.RgSkip("compact", kind+":no_stdin", now)
 	}
@@ -100,8 +100,8 @@ func RunCompact(plan settings.HookPlan, args []string) int {
 	if !in.Eof {
 		return codemap.RgSkip("compact", kind+":stdin", now)
 	}
-	if pcNativeTo(kind, in.Buf, now, checkpoint.PtTextStdout(os.Stdout), os.Stderr) {
-		codemap.HookTrace(pcNativeLabel)
+	if pcNativeTo(kind, in.Buf, now, platform.PtTextStdout(os.Stdout), os.Stderr) {
+		platform.HookTrace(pcNativeLabel)
 		return 0
 	}
 	return codemap.RgSkip("compact", kind+":"+platform.PtHandOffReason("plan"), now)
@@ -114,7 +114,7 @@ func pcNativeTo(kind string, data []byte, now time.Time, stdout, stderr io.Write
 		platform.PtHandOff("payload")
 		return false
 	}
-	return codemap.RgSafe(func() bool {
+	return platform.RgSafe(func() bool {
 		done, err := platform.SkipValue(func() bool { return pcNativeKind(kind, in, now, stdout, stderr) })
 		if err != nil {
 			platform.PtHandOff(kind + "_" + quality.PtQWhyCode(platform.SkipWhy(err)))

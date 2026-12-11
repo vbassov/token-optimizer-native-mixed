@@ -19,7 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -216,7 +215,7 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 		return false
 	}
 	// quality.ColTSLoads: a lone surrogate stays a str, a huge int is a ValueError.
-	v, err := quality.ColTSLoads(analytics.SsDmnUniversalNewlines(string(raw)))
+	v, err := quality.ColTSLoads(pyx.SsDmnUniversalNewlines(string(raw)))
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("a session record nested deeper than this port reads")
 	}
@@ -407,7 +406,7 @@ func mcLastRestore(c *settings.SsCtx) string {
 	if err != nil || !utf8.Valid(raw) {
 		return "" // every exception is swallowed (UnicodeDecodeError included)
 	}
-	lines := strings.Split(pyx.StripSpace(analytics.SsDmnUniversalNewlines(string(raw))), "\n")
+	lines := strings.Split(pyx.StripSpace(pyx.SsDmnUniversalNewlines(string(raw))), "\n")
 	for i := len(lines) - 1; i >= 0; i-- {
 		if pyx.StripSpace(lines[i]) == "" {
 			continue
@@ -526,7 +525,7 @@ func mcWithContext(fn func(c *settings.SsCtx, out *strings.Builder) int) (code i
 			}
 			return
 		}
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out.String())
 	}()
 	c, ok := keepwarm.DmCLIContext("")
 	if !ok {
@@ -663,7 +662,7 @@ func RunKillStale(args []string) int {
 	}); code != 0 {
 		return code
 	}
-	w := checkpoint.PtTextStdout(os.Stdout)
+	w := platform.PtTextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 
 	// Capped: an overflow would turn "never" into "every session is stale".

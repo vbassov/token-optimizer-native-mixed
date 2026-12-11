@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -111,7 +112,7 @@ func RunConversation(args []string) (code int) {
 	if !ok {
 		return keepwarm.DmExitHandoff
 	}
-	out := checkpoint.PtTextStdout(os.Stdout)
+	out := platform.PtTextStdout(os.Stdout)
 	var path, missing string
 	if sid == "" {
 		path, missing = dmCurrentSession(e.ClaudeDir), "[Error] No session ID provided and no active session found."

@@ -25,8 +25,6 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
-
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -255,7 +253,7 @@ func exFindEntry(roots []string, id, sessionID string, strict bool) string {
 		}
 		for _, sd := range dirs {
 			entry := filepath.Join(sd, id+".json")
-			if !dbcore.ExExists(entry) {
+			if !platform.ExExists(entry) {
 				continue
 			}
 			if strict {
@@ -380,7 +378,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 			continue
 		}
 		mp := filepath.Join(d.path, "manifest.jsonl")
-		if !dbcore.ExExists(mp) {
+		if !platform.ExExists(mp) {
 			continue
 		}
 		manifest := exManifest(mp)

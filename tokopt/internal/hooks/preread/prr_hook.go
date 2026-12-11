@@ -17,7 +17,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -52,7 +51,7 @@ func RunPreRead(plan settings.HookPlan) int {
 	if stdin == nil {
 		return 0
 	}
-	in := codemap.ReadHookInput(stdin, prrStdinCap+1, codemap.HookStdinSilence, codemap.HookStdinTotal)
+	in := platform.ReadHookInput(stdin, prrStdinCap+1, platform.HookStdinSilence, platform.HookStdinTotal)
 	now := time.Now()
 	switch {
 	case !in.Eof:
@@ -60,11 +59,11 @@ func RunPreRead(plan settings.HookPlan) int {
 	case len(in.Buf) >= prrStdinCap:
 		platform.PrrRecordHandOff("stdin_big", now)
 	case prrNative(in.Buf, now):
-		codemap.HookTrace("preread-native")
+		platform.HookTrace("preread-native")
 		return 0
 	default:
 		platform.PrrRecordHandOff(prrHandOffReason("plan"), now)
 	}
-	redact.RdHandOffNotice(checkpoint.PtTextStdout(os.Stdout))
+	redact.RdHandOffNotice(platform.PtTextStdout(os.Stdout))
 	return 0
 }

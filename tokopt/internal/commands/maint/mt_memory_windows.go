@@ -24,7 +24,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -63,7 +62,7 @@ func mtMRParse(path string) (entries []*mtMREntry, links []mtMRLink, total int64
 	if err != nil {
 		ledger.McFail("cannot read " + path + ": " + mtErrText(err)) // open() is not guarded in Python
 	}
-	text := analytics.SsDmnUniversalNewlines(keepwarm.MtDecodeReplace(raw))
+	text := pyx.SsDmnUniversalNewlines(keepwarm.MtDecodeReplace(raw))
 	if text == "" {
 		return nil, nil, 0
 	}
@@ -441,9 +440,9 @@ func mtWithCtx(fn func(c *settings.SsCtx, out *strings.Builder) int) (code int) 
 			return
 		}
 		if c != nil {
-			_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
+			_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
 		}
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out.String())
 	}()
 	ctx, ok := keepwarm.DmCLIContext("")
 	if !ok {

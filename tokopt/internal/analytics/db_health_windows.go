@@ -505,7 +505,7 @@ func dbHealthActivity(c *dbcore.DbCtx, pid uint32, elapsed int64, now float64) (
 	if err != nil || !utf8.Valid(raw) {
 		return none("unreadable")
 	}
-	v, err := pyx.JsonLoads(SsDmnUniversalNewlines(string(raw)))
+	v, err := pyx.JsonLoads(pyx.SsDmnUniversalNewlines(string(raw)))
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("db_health_activity_json")
 	}

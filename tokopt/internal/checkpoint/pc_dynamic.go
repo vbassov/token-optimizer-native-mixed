@@ -602,7 +602,7 @@ func pcPyFloat(s string) (f float64, valid bool) {
 				return 0, false
 			}
 		case unicode.IsDigit(r):
-			plain = append(plain, '0'+rune(RpDigitValue(r)))
+			plain = append(plain, '0'+rune(pyx.RpDigitValue(r)))
 		case r < 0x80:
 			plain = append(plain, r)
 		default:

@@ -21,7 +21,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -403,7 +402,7 @@ func RunKeepwarmScheduler(args []string) (code int) {
 	if len(args) > 0 {
 		sub = args[0]
 	}
-	say := func(s string) { _, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), s+"\n") }
+	say := func(s string) { _, _ = io.WriteString(platform.PtTextStdout(os.Stdout), s+"\n") }
 	if sub != "install" && sub != "uninstall" && sub != "status" {
 		say("[Token Optimizer] usage: keepwarm-scheduler install|uninstall|status")
 		return 1

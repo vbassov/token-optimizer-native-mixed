@@ -85,7 +85,7 @@ func ssDmn2DashboardExists(c *settings.SsCtx) bool {
 // ssDmn2Decode is text=True, errors="replace" (UTF-8 stand-in for the locale
 // codec; the texts only reach stderr or an ASCII keyword test).
 func ssDmn2Decode(b []byte) string {
-	return analytics.SsDmnUniversalNewlines(strings.ToValidUTF8(string(b), "�"))
+	return pyx.SsDmnUniversalNewlines(strings.ToValidUTF8(string(b), "�"))
 }
 
 // ssDmn2Run runs name args with CREATE_NO_WINDOW and captured output;
@@ -235,7 +235,7 @@ func SsDmn2ReadStateFile(p string) string {
 	if !utf8.Valid(data) {
 		pyx.PtQFail("daemon state file that is not UTF-8") // UnicodeDecodeError escapes the helper
 	}
-	return pyx.StripSpace(analytics.SsDmnUniversalNewlines(string(data)))
+	return pyx.StripSpace(pyx.SsDmnUniversalNewlines(string(data)))
 }
 
 // SsDmn2EnsureToken is _get_or_create_daemon_token().

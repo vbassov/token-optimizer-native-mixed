@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -142,7 +144,7 @@ func TestDshSessionTurnsRefusesAJunctionOutOfProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	pgTestJunction(t, filepath.Join(projects, "link"), outside)
+	testkit.PgTestJunction(t, filepath.Join(projects, "link"), outside)
 
 	s := &dshServer{claudeDir: claude, tokenPath: token, port: 8080}
 	body := pyx.JsonDumps(pyx.JsonObj{{K: "jsonl_path", V: filepath.Join(projects, "link", "secret.jsonl")}}, true, false)
@@ -162,7 +164,7 @@ func TestDshSessionTurnsRefusesAJunctionOutOfProjects(t *testing.T) {
 	}
 	// A relocated projects directory (itself a junction) stays usable.
 	moved := filepath.Join(dir, "moved")
-	pgTestJunction(t, moved, projects)
+	testkit.PgTestJunction(t, moved, projects)
 	if !dshOpensUnder(filepath.Join(moved, "own", "a.jsonl"), moved) {
 		t.Error("a transcript under a junctioned projects directory was refused")
 	}

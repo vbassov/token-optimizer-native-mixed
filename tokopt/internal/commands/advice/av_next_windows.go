@@ -18,7 +18,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -280,7 +279,7 @@ func avNextStartRefresh(x *analytics.AvCtx) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	held, release := checkpoint.PrrExclusive(filepath.Join(dir, avNextLock), 0)
+	held, release := platform.PrrExclusive(filepath.Join(dir, avNextLock), 0)
 	if !held {
 		return
 	}
@@ -293,7 +292,7 @@ func avNextStartRefresh(x *analytics.AvCtx) {
 	start := pyx.PtQGet(pending, "start", nil)
 	inHandoff := false
 	if hasAt && 0 <= now-spawnedAt && now-spawnedAt < avNextHandoffSeconds && pyx.PtQTruthy(pidV) && pyx.PtQTruthy(start) {
-		if pid, ok := avPidInt(pidV); ok && pid > 0 && !checkpoint.PrrOwnerIsGone(pid) {
+		if pid, ok := avPidInt(pidV); ok && pid > 0 && !platform.PrrOwnerIsGone(pid) {
 			inHandoff = ledger.SsPyEq(avProcessStart(pid), start)
 		}
 	}
@@ -323,7 +322,7 @@ func avNextRefreshWorker(x *analytics.AvCtx) (code int) {
 	if os.MkdirAll(x.C.Snap, 0o777) != nil {
 		return 1
 	}
-	held, release := checkpoint.PrrExclusive(lock, 0)
+	held, release := platform.PrrExclusive(lock, 0)
 	if !held {
 		return 0
 	}

@@ -84,7 +84,7 @@ func DbNewCtx(now func() time.Time) (*DbCtx, error) {
 			root = r
 		}
 	} else {
-		root = ExFindPluginRoot()
+		root = platform.ExFindPluginRoot()
 	}
 	return &DbCtx{
 		Home:          home,

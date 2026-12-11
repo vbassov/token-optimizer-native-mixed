@@ -33,8 +33,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -71,9 +69,9 @@ func RunPostTool(plan settings.HookPlan) int {
 	if stdin == nil {
 		return 0
 	}
-	in := codemap.ReadHookInput(stdin, postToolAnswerCap, codemap.HookStdinSilence, codemap.HookStdinTotal)
+	in := platform.ReadHookInput(stdin, postToolAnswerCap, platform.HookStdinSilence, platform.HookStdinTotal)
 	if in.Eof && postToolNoOp(in.Buf, time.Now()) {
-		codemap.HookTrace("posttool")
+		platform.HookTrace("posttool")
 		return 0
 	}
 	now := time.Now()
@@ -81,12 +79,12 @@ func RunPostTool(plan settings.HookPlan) int {
 	case !in.Eof:
 		platform.PtRecordHandOff("stdin", now) // too large, or no EOF in time
 	case ptNative(in.Buf, now):
-		codemap.HookTrace("posttool-native")
+		platform.HookTrace("posttool-native")
 		return 0
 	default:
 		platform.PtRecordHandOff(platform.PtHandOffReason("plan"), now)
 	}
-	redact.RdHandOffNotice(checkpoint.PtTextStdout(os.Stdout))
+	redact.RdHandOffNotice(platform.PtTextStdout(os.Stdout))
 	return 0
 }
 

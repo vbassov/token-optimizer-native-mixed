@@ -39,7 +39,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -147,7 +146,7 @@ func avDetcCLI(x *analytics.AvCtx, args []string) int {
 	}
 	// Nothing can hand off any more: stderr (progress) goes out before stdout,
 	// in the order Python printed it.
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), x.C.Err.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), x.C.Err.String())
 	x.C.Err.Reset()
 	return 0
 }

@@ -31,7 +31,6 @@ import (
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -161,7 +160,7 @@ func rpSCResolveDate(word string, today time.Time) string {
 				return "" // strptime raises ValueError
 			}
 		}
-		ascii[i] = byte('0' + checkpoint.RpDigitValue(r))
+		ascii[i] = byte('0' + pyx.RpDigitValue(r))
 	}
 	w = string(ascii)
 	y, m, d := rpAtoi(w[:4]), rpAtoi(w[5:7]), rpAtoi(w[8:10])
@@ -1017,7 +1016,7 @@ func rpSCQuery(c *dbcore.DbCtx, argv []string) pyx.JsonObj {
 	if opts.id != "" {
 		if onDisk := rpSCUncollected(c, opts.id); len(onDisk) > 0 {
 			out = quality.JsonObjSet(out, "note", "That session has a transcript but is not collected yet. "+
-				"Collection runs when a session ends; run `"+keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "measure.py")+" collect` "+
+				"Collection runs when a session ends; run `"+keepwarm.McCmdText(platform.ExFindPluginRoot(), "measure.py")+" collect` "+
 				"to collect now, then ask again.")
 			return append(out, pyx.JsonKV{K: "uncollected_transcripts", V: rpStrList(onDisk)})
 		}

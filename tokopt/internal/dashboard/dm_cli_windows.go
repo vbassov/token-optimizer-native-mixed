@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -29,7 +28,7 @@ import (
 // exits 1.
 func dmCLICommand(name string, args []string, fn func(c *settings.SsCtx, args []string) int) int {
 	fail := func(why string) int {
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), "tokopt "+name+": cannot handle this ("+why+")\n")
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), "tokopt "+name+": cannot handle this ("+why+")\n")
 		return 1
 	}
 	root, rest := keepwarm.DmCLIFlags(args)
@@ -41,8 +40,8 @@ func dmCLICommand(name string, args []string, fn func(c *settings.SsCtx, args []
 	if why != "" {
 		return fail(why)
 	}
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String())
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
 	return code
 }
 
@@ -200,7 +199,7 @@ func dmDaemonRevive(c *settings.SsCtx, _ []string) int {
 // (exit 0), DAEMON_FOREIGN or DAEMON_NOT_RUNNING (exit 1).
 func RunDaemonStatus([]string) int {
 	status := dmProbeStatus([]string{"127.0.0.1", "::1"}, strconv.Itoa(sessionstart.SsDmn2Port))
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), status+"\n")
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), status+"\n")
 	if status == "DAEMON_RUNNING" {
 		return 0
 	}

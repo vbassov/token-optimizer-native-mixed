@@ -14,12 +14,10 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	settingspkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -46,7 +44,7 @@ func RunDaemonConsent(args []string) (code int) {
 	if !ok {
 		return keepwarm.AvNoPort("a snapshot directory that does not resolve")
 	}
-	out := checkpoint.PtTextStdout(os.Stdout)
+	out := platform.PtTextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(out, s+"\n") }
 	path := filepath.Join(snap, "daemon-consent.json")
 	if settingspkg.ContainsStr(args, "--get") {
@@ -101,7 +99,7 @@ func RunDaemonConsent(args []string) (code int) {
 		line(record)
 		return 0
 	}
-	line("Usage: " + settingspkg.PtShellPath(settingspkg.RpBinPath(dbcore.ExFindPluginRoot())) + " daemon-consent --get | --set yes|no|unset")
+	line("Usage: " + settingspkg.PtShellPath(settingspkg.RpBinPath(platform.ExFindPluginRoot())) + " daemon-consent --get | --set yes|no|unset")
 	return 1
 }
 

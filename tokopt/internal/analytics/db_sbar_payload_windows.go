@@ -988,9 +988,9 @@ func dbSbarChildEnv(token string) []string {
 // [--release-lock]] [--no-savings]`: one JSON object, exit 0 (2 on bad usage). Exit 75 (dbExitFallback)
 // when this binary cannot handle the call.
 func RunStatusBar(args []string) int {
-	stdout, stderr := checkpoint.PtTextStdout(os.Stdout), checkpoint.PtTextStdout(os.Stderr)
+	stdout, stderr := platform.PtTextStdout(os.Stdout), platform.PtTextStdout(os.Stderr)
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
-		_, _ = io.WriteString(stdout, keepwarm.McCmdText(dbcore.ExFindPluginRoot(), dbSbarHelp)+"\n")
+		_, _ = io.WriteString(stdout, keepwarm.McCmdText(platform.ExFindPluginRoot(), dbSbarHelp)+"\n")
 		return 0
 	}
 	opt := func(name string) (string, bool) {
@@ -1002,7 +1002,7 @@ func RunStatusBar(args []string) int {
 	}
 	session, _ := opt("--session")
 	if session == "" {
-		_, _ = io.WriteString(stderr, keepwarm.McCmdText(dbcore.ExFindPluginRoot(), dbSbarHelp)+"\n")
+		_, _ = io.WriteString(stderr, keepwarm.McCmdText(platform.ExFindPluginRoot(), dbSbarHelp)+"\n")
 		return 2
 	}
 	now, err := dbcore.DbClock(os.Getenv)

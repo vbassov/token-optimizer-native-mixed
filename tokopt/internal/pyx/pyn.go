@@ -696,3 +696,6 @@ func ptBigExp(z *big.Float) *big.Float {
 	}
 	return sum.SetMantExp(sum, int(k))
 }
+
+// AvWhy is the reason of the latest hand-off (PtQFail, colFail, avNoPort).
+var AvWhy string

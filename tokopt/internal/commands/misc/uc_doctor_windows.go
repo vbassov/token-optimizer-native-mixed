@@ -514,7 +514,7 @@ func (d *ucDoctor) healRows() {
 			return
 		}
 		var restores []pyx.JsonObj
-		for _, line := range strings.Split(pyx.StripSpace(analytics.SsDmnUniversalNewlines(string(raw))), "\n") {
+		for _, line := range strings.Split(pyx.StripSpace(pyx.SsDmnUniversalNewlines(string(raw))), "\n") {
 			if pyx.StripSpace(line) == "" {
 				continue
 			}

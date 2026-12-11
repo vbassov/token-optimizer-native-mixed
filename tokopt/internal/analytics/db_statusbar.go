@@ -21,7 +21,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
@@ -457,7 +456,7 @@ func dbSBSweep(dir string) {
 			continue
 		}
 		info, err := e.Info()
-		if err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > dbSBOrphanAge && checkpoint.PrrOwnerIsGone(pid) {
+		if err == nil && info.Mode().IsRegular() && time.Since(info.ModTime()) > dbSBOrphanAge && platform.PrrOwnerIsGone(pid) {
 			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
@@ -477,7 +476,7 @@ func dbStatusBarAcquire(c *dbcore.DbCtx) string {
 	dbSBSweep(filepath.Dir(lock))
 	if st, err := os.Stat(lock); err == nil {
 		_, pid := dbSBOwner(lock)
-		if time.Since(st.ModTime()) < dbSBLockStale || pid != 0 && !checkpoint.PrrOwnerIsGone(pid) {
+		if time.Since(st.ModTime()) < dbSBLockStale || pid != 0 && !platform.PrrOwnerIsGone(pid) {
 			return ""
 		}
 		if os.Remove(lock) != nil {

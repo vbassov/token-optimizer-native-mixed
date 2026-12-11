@@ -30,7 +30,6 @@ import (
 
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -145,7 +144,7 @@ func RunModAction(args []string) (code int) {
 		}
 		dkModCtxLog(c, append(pyx.JsonObj{{K: "action", V: action}}, result...))
 	}
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), b.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), b.String())
 	if okV == true {
 		return 0
 	}

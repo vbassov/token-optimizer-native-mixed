@@ -31,7 +31,6 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -154,12 +153,12 @@ func RunFleet(args []string) int {
 		}
 		return keepwarm.AvNoPort(why)
 	}
-	out := checkpoint.PtTextStdout(os.Stdout)
+	out := platform.PtTextStdout(os.Stdout)
 	if res.stdout != "" {
 		_, _ = io.WriteString(out, res.stdout)
 	}
 	if res.stderr != "" {
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), res.stderr)
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), res.stderr)
 	}
 	if res.post != nil {
 		return res.post(out)

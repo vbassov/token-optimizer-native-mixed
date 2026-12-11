@@ -32,7 +32,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -73,7 +72,7 @@ func ChEligible(scriptRel string, scriptArgs []string) bool {
 // RunCodemap is the hook for codemap_hint.py.
 func RunCodemap(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
-	in := RgNativeStdin(chStdinCap)
+	in := platform.RgNativeStdin(chStdinCap)
 	if in == nil {
 		return RgSkip("codemap", "no_stdin", now)
 	}
@@ -81,8 +80,8 @@ func RunCodemap(plan settings.HookPlan, _ []string) int {
 	if !in.Eof {
 		return RgSkip("codemap", "stdin", now)
 	}
-	if RgSafe(func() bool { return chNativeTo(in.Buf, now, checkpoint.PtTextStdout(os.Stdout)) }) {
-		HookTrace("codemap-native")
+	if platform.RgSafe(func() bool { return chNativeTo(in.Buf, now, platform.PtTextStdout(os.Stdout)) }) {
+		platform.HookTrace("codemap-native")
 		return 0
 	}
 	return RgSkip("codemap", platform.PtHandOffReason("plan"), now)

@@ -8,8 +8,15 @@ package hookmisc
 // trends.db (read-only), at least DEFAULT_DAYS.
 
 import (
+	"os"
+	"path/filepath"
+	"strconv"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -219,4 +226,33 @@ func ssMisc2DashDailyMap(raw any, see func(time.Time)) {
 		}
 		see(d)
 	}
+}
+
+// DshSpawnSelfheal is _spawn_detached_dashboard_selfheal(days=days, force=True)
+// as the armed callback runs it: claim, then the detached unbounded child
+// (this binary), the launch marker naming the child.
+func DshSpawnSelfheal(c *dbcore.DbCtx, days int) {
+	defer func() { _ = recover() }() // the callback's `except Exception: pass`
+	sc := &settings.SsCtx{In: map[string]any{}, Now: time.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
+		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
+	exe, err := os.Executable()
+	if err != nil || !SsDashClaim(sc) {
+		return
+	}
+	argv := []string{exe, "dashboard", "--quiet", "--days", strconv.Itoa(days), "--force"}
+	env := os.Environ()
+	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_INTERACTIVE", "1")
+	env = platform.SetEnv(env, "TOKEN_OPTIMIZER_DASHBOARD_SELFHEAL", "1")
+	env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
+	marker := filepath.Join(c.SnapshotDir, SsDashHealLock)
+	me := strconv.Itoa(os.Getpid())
+	pid, err := SsMiscSpawnFlags(argv, env, "", uint32(quality.PtQDetachedProcess|quality.PtQCreateNoWindow), nil)
+	if err != nil {
+		if data, rerr := os.ReadFile(marker); rerr == nil && pyx.StripSpace(string(data)) == me {
+			_ = os.Remove(marker)
+		}
+		analytics.StLogSpawnFailure(c.SnapshotDir, "dashboard self-heal spawn failed: OSError: "+err.Error())
+		return
+	}
+	SsDashReplacePid(marker, me, strconv.Itoa(pid))
 }

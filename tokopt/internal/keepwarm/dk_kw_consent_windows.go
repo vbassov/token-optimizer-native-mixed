@@ -19,7 +19,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -62,6 +63,6 @@ func RunKeepwarmConsent(cmd string, args []string) (code int) {
 	default:
 		return AvNoPort("an unknown keep-warm consent command")
 	}
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out)
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out)
 	return code
 }

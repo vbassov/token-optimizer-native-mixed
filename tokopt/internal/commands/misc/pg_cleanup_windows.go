@@ -30,12 +30,10 @@ import (
 	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -331,7 +329,7 @@ func pgStep(c *settings.SsCtx, started bool, warning string, fn func()) {
 }
 
 func RunCleanup(args []string) int {
-	w := checkpoint.PtTextStdout(os.Stdout)
+	w := platform.PtTextStdout(os.Stdout)
 	say := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 	// A typo of --dry-run must never run the real thing.
 	known := []string{"--dry-run", "--this-install-only", "--confirm"}
@@ -343,7 +341,7 @@ func RunCleanup(args []string) int {
 	}
 	if len(unknown) > 0 {
 		say("[Token Optimizer] Unknown flag(s): " + strings.Join(unknown, ", "))
-		say(keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "  Usage: measure.py cleanup [--dry-run] [--confirm] [--this-install-only]"))
+		say(keepwarm.McCmdText(platform.ExFindPluginRoot(), "  Usage: measure.py cleanup [--dry-run] [--confirm] [--this-install-only]"))
 		say("  Nothing was changed.")
 		return 2
 	}
@@ -352,7 +350,7 @@ func RunCleanup(args []string) int {
 	if !dry && !settings.ContainsStr(args, "--confirm") {
 		say("[Token Optimizer] cleanup removes installed components (daemon, statusLine, hooks, manifest entries).")
 		say("  Session data, checkpoints, and trends are PRESERVED.")
-		say(keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "  Preview first:  measure.py cleanup --dry-run\n"+
+		say(keepwarm.McCmdText(platform.ExFindPluginRoot(), "  Preview first:  measure.py cleanup --dry-run\n"+
 			"  Then run:       measure.py cleanup --confirm"))
 		say("  Nothing was changed.")
 		return 1
@@ -367,8 +365,8 @@ func RunCleanup(args []string) int {
 func pgCleanup(c *settings.SsCtx, dry, only bool) (code int) {
 	started := false
 	flush := func() {
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String())
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
 	}
 	defer func() {
 		if r := recover(); r != nil {

@@ -274,7 +274,7 @@ func UpsPyStr(v any) string {
 	case pyx.JsonObj, []any:
 		pyx.PtQFail("str() of a container in a checkpoint sidecar")
 	}
-	return checkpoint.UpsFmtAny(v)
+	return pyx.UpsFmtAny(v)
 }
 
 // upsLeanList is _lean_list(items, n, width) without keep tokens.
@@ -295,7 +295,7 @@ func upsLeanList(items any, n, width int) []string {
 func upsReprAll(items []string) []string {
 	out := make([]string, len(items))
 	for i, s := range items {
-		out[i] = checkpoint.UpsRepr(s)
+		out[i] = pyx.UpsRepr(s)
 	}
 	return out
 }
@@ -399,7 +399,7 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 	project := checkpoint.UpsSafeRecovered(strings.ReplaceAll(strings.TrimLeft(proj, "-"), "-", "/"), 160)
 	date := ""
 	if d := upsRowGet(log, "date"); pyx.PtQTruthy(d) {
-		date = checkpoint.UpsFmtAny(d)
+		date = pyx.UpsFmtAny(d)
 	} else if cp != nil {
 		date = cp.Created.Format("2006-01-02")
 	}
@@ -413,16 +413,16 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		body = append(body, "- Project: "+project)
 	}
 	if topic != "" {
-		body = append(body, "- Original ask: "+checkpoint.UpsRepr(topic))
+		body = append(body, "- Original ask: "+pyx.UpsRepr(topic))
 	}
 
 	if len(sidecar) > 0 {
 		active := checkpoint.UpsSafeRecovered(pyx.PtQGet(sidecar, "active_task", nil), 200)
 		if active != "" && active != topic {
-			body = append(body, "- Active task at pause: "+checkpoint.UpsRepr(active))
+			body = append(body, "- Active task at pause: "+pyx.UpsRepr(active))
 		}
 		if cont := checkpoint.UpsSafeRecovered(pyx.PtQGet(sidecar, "continuation", nil), 400); cont != "" {
-			body = append(body, "- Where it left off: "+checkpoint.UpsRepr(cont))
+			body = append(body, "- Where it left off: "+pyx.UpsRepr(cont))
 		}
 		if oq := upsLeanList(pyx.PtQGet(sidecar, "open_questions", []any{}), 3, 140); len(oq) > 0 {
 			body = append(body, "- Open questions: "+strings.Join(upsReprAll(oq), "; "))
@@ -519,7 +519,7 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		}
 		if q, isObj := pyx.PtQGet(sidecar, "quality", nil).(pyx.JsonObj); isObj {
 			if grade := pyx.PtQGet(q, "grade", nil); grade != nil {
-				body = append(body, "- Prior context quality: "+checkpoint.UpsFmtAny(grade)+" ("+checkpoint.UpsFmtAny(pyx.PtQGet(q, "score", nil))+"/100)")
+				body = append(body, "- Prior context quality: "+pyx.UpsFmtAny(grade)+" ("+pyx.UpsFmtAny(pyx.PtQGet(q, "score", nil))+"/100)")
 			}
 		}
 		if keep != nil && (droppedDecisions > 0 || droppedMod+droppedReads > 0) {
@@ -538,9 +538,9 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 			out := upsRowGet(log, "output_tokens")
 			outText := "0"
 			if pyx.PtQTruthy(out) {
-				outText = checkpoint.UpsFmtAny(out)
+				outText = pyx.UpsFmtAny(out)
 			}
-			body = append(body, "- Session size: "+checkpoint.UpsFmtAny(mc)+" messages, "+outText+" output tokens")
+			body = append(body, "- Session size: "+pyx.UpsFmtAny(mc)+" messages, "+outText+" output tokens")
 		}
 		if tc := upsRowGet(log, "tool_calls_json"); pyx.PtQTruthy(tc) {
 			if line, ok := upsToolsUsed(tc); ok {

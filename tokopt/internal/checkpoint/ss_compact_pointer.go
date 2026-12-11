@@ -182,7 +182,7 @@ func SsNewSessionPointer(c *settings.SsCtx, sid string) string {
 			text = "[Token Optimizer] Cross-session checkpoint (" + short + ")" + about + ": " + cp.Path +
 				". Not your session's work, load only if resuming that session.\n"
 		case short == "":
-			warn = "[Token Optimizer] WARNING: checkpoint filename " + UpsRepr(cp.Filename) + " did not match the expected " +
+			warn = "[Token Optimizer] WARNING: checkpoint filename " + pyx.UpsRepr(cp.Filename) + " did not match the expected " +
 				"<uuid>-<date>-<time> format; cross-session label cannot name the source session.\n"
 			text = "[Token Optimizer] Cross-session checkpoint" + about + ": " + cp.Path +
 				". Not your session's work, load only if resuming that session.\n"
@@ -337,7 +337,7 @@ func ssIsDigit(w string) bool {
 // ssPathWords is _path_topic_words(p).
 func ssPathWords(p any) []string {
 	var out []string
-	for _, w := range strings.FieldsFunc(UpsLower(UpsScalarText(p)), ssPathSep) {
+	for _, w := range strings.FieldsFunc(UpsLower(pyx.UpsScalarText(p)), ssPathSep) {
 		if upsTopicTokenKept(w) && !ssIsDigit(w) {
 			out = append(out, w)
 		}
@@ -347,7 +347,7 @@ func ssPathWords(p any) []string {
 
 // ssSanitizeSidecar is _sanitize_sidecar_text(v) (limit 400).
 func ssSanitizeSidecar(v any) string {
-	text := ssSidecarTagRe().ReplaceAllString(UpsScalarText(v), " ")
+	text := ssSidecarTagRe().ReplaceAllString(pyx.UpsScalarText(v), " ")
 	for _, s := range ssSidecarSentinels {
 		text = strings.ReplaceAll(text, s, " ")
 	}

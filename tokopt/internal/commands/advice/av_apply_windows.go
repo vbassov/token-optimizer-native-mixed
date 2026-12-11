@@ -20,7 +20,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -252,7 +251,7 @@ func avApplyRunMain(r *cmdmisc.AvApplyRun, args []string) int {
 			return 0 // not sys.stdin.isatty()
 		}
 		// The plan has to be on screen before the question.
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String()+"Apply these "+strconv.Itoa(len(selected))+" changes? [y/N] ")
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String()+"Apply these "+strconv.Itoa(len(selected))+" changes? [y/N] ")
 		c.Out.Reset()
 		answer, _ := bufio.NewReader(os.Stdin).ReadString('\n')
 		if strings.ToLower(strings.TrimSpace(answer)) != "y" {
@@ -375,7 +374,7 @@ func avArchivePaths(x *analytics.AvCtx, name string) map[string]bool {
 	}
 	for _, e := range entries {
 		p := filepath.Join(parent, e.Name())
-		if analytics.DmIsDir(p) && analytics.DmArchivePrefix(e.Name()) && cmdmisc.DmLexists(filepath.Join(p, name)) {
+		if platform.DmIsDir(p) && analytics.DmArchivePrefix(e.Name()) && cmdmisc.DmLexists(filepath.Join(p, name)) {
 			out[filepath.Join(p, name)] = true
 		}
 	}
@@ -749,7 +748,7 @@ func cleanupDuplicates(r *cmdmisc.AvApplyRun, names map[string]bool, token strin
 			if !quality.PtQExists(filepath.Join(item, "SKILL.md")) || !plugin[name] {
 				continue
 			}
-			if analytics.DmIsLink(item) {
+			if platform.DmIsLink(item) {
 				overlaps = append(overlaps, item)
 				continue
 			}
@@ -1101,7 +1100,7 @@ func Undo(r *cmdmisc.AvApplyRun, receiptID string) pyx.JsonObj {
 				var cands []string
 				for _, e := range entries {
 					p := filepath.Join(parent, e.Name())
-					if analytics.DmIsDir(p) && analytics.DmArchivePrefix(e.Name()) && quality.PtQExists(filepath.Join(p, name)) {
+					if platform.DmIsDir(p) && analytics.DmArchivePrefix(e.Name()) && quality.PtQExists(filepath.Join(p, name)) {
 						cands = append(cands, filepath.Join(p, name))
 					}
 				}

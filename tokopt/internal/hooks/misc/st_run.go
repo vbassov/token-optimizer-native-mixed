@@ -70,7 +70,7 @@ func StEligible(scriptRel string, scriptArgs []string) bool {
 // RunStop is the hook for stop_runner.py.
 func RunStop(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
-	in := codemap.RgNativeStdin(stStdinCap)
+	in := platform.RgNativeStdin(stStdinCap)
 	if in == nil {
 		return codemap.RgSkip("stop", "no_stdin", now)
 	}
@@ -78,8 +78,8 @@ func RunStop(plan settings.HookPlan, _ []string) int {
 	if !in.Eof {
 		return codemap.RgSkip("stop", "stdin", now)
 	}
-	if stNativeTo(in.Buf, plan, now, checkpoint.PtTextStdout(os.Stdout), os.Stderr) {
-		codemap.HookTrace("stop-native")
+	if stNativeTo(in.Buf, plan, now, platform.PtTextStdout(os.Stdout), os.Stderr) {
+		platform.HookTrace("stop-native")
 		return 0
 	}
 	return codemap.RgSkip("stop", platform.PtHandOffReason("plan"), now)
@@ -93,7 +93,7 @@ func stNativeTo(data []byte, plan settings.HookPlan, now time.Time, stdout, stde
 		return false
 	}
 	var j *stJob
-	if !codemap.RgSafe(func() bool { j, ok = stPlanJob(in, plan, now); return ok }) {
+	if !platform.RgSafe(func() bool { j, ok = stPlanJob(in, plan, now); return ok }) {
 		return false
 	}
 	func() {

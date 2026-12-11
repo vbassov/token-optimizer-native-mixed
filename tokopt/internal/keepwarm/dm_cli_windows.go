@@ -6,7 +6,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -37,7 +36,7 @@ func DmCLIContext(root string) (*settings.SsCtx, bool) {
 		return nil, false
 	}
 	if root == "" {
-		root = dbcore.ExFindPluginRoot()
+		root = platform.ExFindPluginRoot()
 	}
 	if root == "" {
 		return nil, false

@@ -22,7 +22,7 @@ func McPullKnobs(e *platform.Env) {
 		return max(lo, min(hi, v))
 	}
 	warn := func(key, raw, def string) {
-		_, _ = io.WriteString(PtTextStdout(os.Stderr), "[Token Optimizer] Warning: invalid "+key+"="+
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), "[Token Optimizer] Warning: invalid "+key+"="+
 			pyx.ReprStr(raw)+", using default "+def+"\n")
 	}
 	floatEnv := func(key string, def float64, defText string) float64 {

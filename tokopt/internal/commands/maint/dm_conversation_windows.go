@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 )
@@ -32,7 +34,7 @@ func DmFindSession(claudeDir, sid string) string {
 	projects := filepath.Join(claudeDir, "projects")
 	for _, name := range analytics.DmSortedNames(projects) {
 		dir := filepath.Join(projects, name)
-		if !analytics.DmIsDir(dir) {
+		if !platform.DmIsDir(dir) {
 			continue
 		}
 		if p := filepath.Join(dir, safe+".jsonl"); settings.SsStructExists(p) {

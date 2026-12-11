@@ -20,14 +20,13 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func RunHealthSelfcheck(args []string) int {
-	w := checkpoint.PtTextStdout(os.Stdout)
+	w := platform.PtTextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 	line("\nSESSION HEALTH SELF-CHECK  (platform: Windows)")
 	line(strings.Repeat("=", 60))

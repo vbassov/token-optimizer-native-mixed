@@ -22,7 +22,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -41,7 +40,7 @@ func RunPilotReport(args []string) int {
 		case "--json":
 			asJSON = true
 		case "-h", "--help":
-			return avPilotSay(keepwarm.McCmdText(dbcore.ExFindPluginRoot(), "Usage: python3 measure.py pilot-report [--json]\n")+
+			return avPilotSay(keepwarm.McCmdText(platform.ExFindPluginRoot(), "Usage: python3 measure.py pilot-report [--json]\n")+
 				"  Weekly pilot report for Slack. --json prints the same data as JSON.\n", 0)
 		default:
 			return avPilotSay("[Error] Unknown pilot-report option: "+a+"\n", 2)
@@ -61,7 +60,7 @@ func RunPilotReport(args []string) int {
 }
 
 func avPilotSay(out string, code int) int {
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out)
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out)
 	return code
 }
 

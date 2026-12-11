@@ -283,7 +283,7 @@ func SsNeutralize(text string, limit int) string {
 
 // ssMergeNorm is _merge_norm(x): " ".join(str(x or "").lower().split())[:160].
 func ssMergeNorm(x any) string {
-	return pyx.RuneHead(strings.Join(pyx.SplitSpace(UpsLower(UpsScalarText(x))), " "), 160)
+	return pyx.RuneHead(strings.Join(pyx.SplitSpace(UpsLower(pyx.UpsScalarText(x))), " "), 160)
 }
 
 // ssIterOrRaise is `for x in (v or [])` where Python would raise out of
@@ -319,7 +319,7 @@ func ssMergeEarlier(e *platform.Env, primary quality.PtQCheckpoint, older []qual
 		if outcome, _ := pyx.PtQGet(chk, "outcome", nil).(string); outcome != "completed" {
 			continue
 		}
-		succeeded[ssMergeNorm(UpsFmtAny(pyx.PtQGet(chk, "tool", ""))+" "+UpsFmtAny(pyx.PtQGet(chk, "target", "")))] = true
+		succeeded[ssMergeNorm(pyx.UpsFmtAny(pyx.PtQGet(chk, "tool", ""))+" "+pyx.UpsFmtAny(pyx.PtQGet(chk, "target", "")))] = true
 		succeeded[ssMergeNorm(pyx.PtQGet(chk, "target", ""))] = true
 	}
 	primaryNorm := map[string]bool{}
@@ -343,7 +343,7 @@ func ssMergeEarlier(e *platform.Env, primary quality.PtQCheckpoint, older []qual
 	seen := map[string]bool{}
 	counts := map[string]int{}
 	add := func(kind, stamp string, raw any) {
-		text := pyx.RuneHead(strings.Join(pyx.SplitSpace(UpsScalarText(raw)), " "), 300)
+		text := pyx.RuneHead(strings.Join(pyx.SplitSpace(pyx.UpsScalarText(raw)), " "), 300)
 		n := ssMergeNorm(text)
 		if n == "" || seen[n] || primaryNorm[n] {
 			return
@@ -376,7 +376,7 @@ func ssMergeEarlier(e *platform.Env, primary quality.PtQCheckpoint, older []qual
 			if !isObj {
 				continue
 			}
-			nt := ssMergeNorm(UpsFmtAny(pyx.PtQGet(de, "tool", "")) + " " + UpsFmtAny(pyx.PtQGet(de, "target", "")))
+			nt := ssMergeNorm(pyx.UpsFmtAny(pyx.PtQGet(de, "tool", "")) + " " + pyx.UpsFmtAny(pyx.PtQGet(de, "target", "")))
 			nt2 := ssMergeNorm(pyx.PtQGet(de, "target", ""))
 			if succeeded[nt] || (nt2 != "" && succeeded[nt2]) {
 				continue

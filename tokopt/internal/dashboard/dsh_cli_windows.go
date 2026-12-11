@@ -20,7 +20,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/fleet"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -116,7 +115,7 @@ func dshParse(args []string) (o dshOpts, code int, why string) {
 			case !sure:
 				return o, -1, "a --port value int() may read differently"
 			case !valid:
-				sessionstart.DshPrint("[Error] Invalid --port value: " + args[i+1])
+				analytics.DshPrint("[Error] Invalid --port value: " + args[i+1])
 				return o, 1, ""
 			}
 			o.port, o.serve = v, true
@@ -144,7 +143,7 @@ func dshParse(args []string) (o dshOpts, code int, why string) {
 			return o, -1, "a --days value int() may read differently"
 		}
 		if !valid || n < 1 || n > analytics.DbMaxDays {
-			sessionstart.DshPrint("[Error] --days must be a positive integer or all")
+			analytics.DshPrint("[Error] --days must be a positive integer or all")
 			return o, 1, ""
 		}
 		o.choice, o.explicit = n, true
@@ -177,7 +176,7 @@ func (r *dshRun) standalone(o dshOpts) (int, string) {
 	if why != "" {
 		return 0, why
 	}
-	days := sessionstart.DshResolveChoice(c, o.choice)
+	days := analytics.DshResolveChoice(c, o.choice)
 	c.Days, c.Quiet, c.Force = days, o.quiet, o.force || o.explicit
 	if !o.serve && dshUnderHook() {
 		budget := dshHookBudget()
@@ -198,9 +197,9 @@ func (r *dshRun) standalone(o dshOpts) (int, string) {
 	}
 	var arm func()
 	if w := r.watch; w != nil {
-		arm = func() { w.add(func() { sessionstart.DshSpawnSelfheal(c, days) }) }
+		arm = func() { w.add(func() { hookmisc.DshSpawnSelfheal(c, days) }) }
 	}
-	out, err := sessionstart.DshGenerate(c, arm)
+	out, err := analytics.DshGenerate(c, arm)
 	if errors.Is(err, analytics.ErrDbFallback) {
 		return 0, err.Error()
 	}
@@ -232,15 +231,15 @@ func dshOpen(path string) {
 	if analytics.DbTurnsDaemonRunning() {
 		url := "http://localhost:" + strconv.Itoa(quality.PtQDaemonPort) + "/token-optimizer"
 		if fleet.FaStartFile(url) == nil {
-			sessionstart.DshPrint("  Opened: " + url)
+			analytics.DshPrint("  Opened: " + url)
 		} else {
-			sessionstart.DshPrint("\n  Could not auto-open browser. Open manually:\n  " + url)
+			analytics.DshPrint("\n  Could not auto-open browser. Open manually:\n  " + url)
 		}
 		return
 	}
 	if fleet.FaStartFile(path) != nil {
-		sessionstart.DshPrint("\n  Could not auto-open browser. Open manually:")
-		sessionstart.DshPrint("  " + sessionstart.FaAsURI(path))
+		analytics.DshPrint("\n  Could not auto-open browser. Open manually:")
+		analytics.DshPrint("  " + platform.FaAsURI(path))
 	}
 }
 
@@ -294,7 +293,7 @@ func dshNoteHookBounded(args []string, budget float64) {
 	if settings.ContainsStr(args, "--quiet") || settings.ContainsStr(args, "-q") {
 		return
 	}
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), "[Token Optimizer] dashboard: stdin is not a terminal, so this run "+
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), "[Token Optimizer] dashboard: stdin is not a terminal, so this run "+
 		"is treated as a hook and the rebuild is capped at a "+strconv.FormatFloat(budget, 'g', 6, 64)+
 		"s budget; it may be killed before it finishes or opens. Pass --user to force an interactive run.\n")
 }
@@ -342,7 +341,7 @@ func (w *dshWatch) fire() {
 		case <-time.After(time.Second):
 		}
 	}
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), checkpoint.PtDeadlineNotice)
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), checkpoint.PtDeadlineNotice)
 	os.Exit(0)
 }
 
@@ -383,16 +382,16 @@ func dshOpenCached(c *dbcore.DbCtx, days int) int {
 		case running:
 			msg += " A refresh is already running: reload the page in a few minutes."
 		}
-		sessionstart.DshPrint(msg)
+		analytics.DshPrint(msg)
 		return 0
 	}
 	switch {
 	case started:
-		sessionstart.DshPrint("  Building the dashboard in the background. It opens in your browser when it is ready.")
+		analytics.DshPrint("  Building the dashboard in the background. It opens in your browser when it is ready.")
 	case running:
-		sessionstart.DshPrint("  The dashboard is already being built. It opens in your browser when it is ready.")
+		analytics.DshPrint("  The dashboard is already being built. It opens in your browser when it is ready.")
 	default:
-		sessionstart.DshPrint("  [Error] Could not start the dashboard build.")
+		analytics.DshPrint("  [Error] Could not start the dashboard build.")
 		return 1
 	}
 	return 0

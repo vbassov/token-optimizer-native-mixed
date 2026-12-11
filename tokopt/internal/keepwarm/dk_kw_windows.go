@@ -25,7 +25,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -135,10 +134,10 @@ func RunKeepwarmDecide(args []string) (code int) {
 	var out string
 	if class := DkModTry(func() { out, code = c.kwMain(args) }); class != "" {
 		// poc_commands.run: `except Exception` prints the class and exits 1.
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), "Token Optimizer: keepwarm-decide failed ("+class+").\n")
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), "Token Optimizer: keepwarm-decide failed ("+class+").\n")
 		return 1
 	}
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out)
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out)
 	return code
 }
 

@@ -21,10 +21,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -122,7 +120,7 @@ func mtStoreSID(sid string) string {
 func RunReadCacheClear(args []string) int {
 	sid := mtSessionArg(args, "all")
 	quiet := settings.ContainsStr(args, "--quiet") || settings.ContainsStr(args, "-q")
-	stderr := checkpoint.PtTextStdout(os.Stderr)
+	stderr := platform.PtTextStdout(os.Stderr)
 	return mtHandoff(func() int {
 		snap, present := mtReadCacheSetup()
 		if !present {
@@ -247,7 +245,7 @@ func RunReadCacheStats(args []string) int {
 					// `except OSError` does not catch.
 					ledger.McFail("'utf-8' codec can't decode the decisions log " + lp)
 				}
-				for _, l := range pyx.SplitLines(analytics.SsDmnUniversalNewlines(string(raw))) {
+				for _, l := range pyx.SplitLines(pyx.SsDmnUniversalNewlines(string(raw))) {
 					v, ok := MtLoads(m, l)
 					if !ok {
 						continue
@@ -299,7 +297,7 @@ func RunReadCacheStats(args []string) int {
 		return 0
 	})
 	if code == 0 && out != "" {
-		_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out)
+		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out)
 	}
 	return code
 }

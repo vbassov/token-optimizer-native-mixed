@@ -9,7 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -50,7 +51,7 @@ func AvGlobalArgs(argv []string) []string {
 			pyx.AvWhy = "a --context-size value int() may read differently"
 			AvExit("--context-size", keepwarm.DmExitHandoff)
 		case !valid:
-			_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+argv[i]+"\n")
+			_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+argv[i]+"\n")
 			os.Exit(1)
 		}
 		size = v

@@ -64,7 +64,7 @@ func RgEligible(scriptRel string, scriptArgs []string) bool {
 // RunGuard is the hook for refetch_guard.py.
 func RunGuard(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
-	in := codemap.RgNativeStdin(rgStdinCap)
+	in := platform.RgNativeStdin(rgStdinCap)
 	if in == nil {
 		return codemap.RgSkip("guard", "no_stdin", now)
 	}
@@ -72,8 +72,8 @@ func RunGuard(plan settings.HookPlan, _ []string) int {
 	if !in.Eof {
 		return codemap.RgSkip("guard", "stdin", now)
 	}
-	if codemap.RgSafe(func() bool { return rgNativeTo(in.Buf, now, checkpoint.PtTextStdout(os.Stdout)) }) {
-		codemap.HookTrace("guard-native")
+	if platform.RgSafe(func() bool { return rgNativeTo(in.Buf, now, platform.PtTextStdout(os.Stdout)) }) {
+		platform.HookTrace("guard-native")
 		return 0
 	}
 	return codemap.RgSkip("guard", platform.PtHandOffReason("plan"), now)

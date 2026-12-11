@@ -48,7 +48,7 @@ func prrBudget() float64 {
 // prrNative answers a PreToolUse:Read payload in Go when the plan allows it;
 // false = hand off (nothing was written).
 func prrNative(data []byte, now time.Time) bool {
-	return prrNativeTo(data, now, checkpoint.PtTextStdout(os.Stdout), checkpoint.PtTextStdout(os.Stderr))
+	return prrNativeTo(data, now, platform.PtTextStdout(os.Stdout), platform.PtTextStdout(os.Stderr))
 }
 
 // prrNativeTo is prrNative writing to the given streams (stdout and stderr

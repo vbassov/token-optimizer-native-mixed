@@ -10,6 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -135,7 +137,7 @@ func dmRestoreSkill(c *settingspkg.SsCtx, name string) bool {
 	dirs := analytics.DmSortedNames(backups)
 	for i := len(dirs) - 1; i >= 0; i-- {
 		ad := filepath.Join(backups, dirs[i])
-		if !analytics.DmIsDir(ad) || !analytics.DmArchivePrefix(dirs[i]) {
+		if !platform.DmIsDir(ad) || !analytics.DmArchivePrefix(dirs[i]) {
 			continue
 		}
 		src := filepath.Join(ad, name)
@@ -148,7 +150,7 @@ func dmRestoreSkill(c *settingspkg.SsCtx, name string) bool {
 			return false
 		}
 		marker := filepath.Join(src, analytics.DmSymlinkMarker)
-		if analytics.DmIsDir(src) && settingspkg.SsStructExists(marker) && !settingspkg.SsStructExists(filepath.Join(src, "SKILL.md")) {
+		if platform.DmIsDir(src) && settingspkg.SsStructExists(marker) && !settingspkg.SsStructExists(filepath.Join(src, "SKILL.md")) {
 			data, err := os.ReadFile(marker)
 			if err != nil || !utf8.Valid(data) {
 				return false

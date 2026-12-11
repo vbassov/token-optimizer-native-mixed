@@ -7,7 +7,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -50,7 +49,7 @@ func McScWith(args []string, fn func(x *McScEnv, rest []string) int) (code int) 
 		if r := recover(); r != nil {
 			switch v := r.(type) {
 			case McBroken:
-				_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String()+"[Token Optimizer] error: "+v.Why+"\n")
+				_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String()+"[Token Optimizer] error: "+v.Why+"\n")
 				code = 1
 			default:
 				code = AvNoPort(McPanicWhy(r))
@@ -58,7 +57,7 @@ func McScWith(args []string, fn func(x *McScEnv, rest []string) int) (code int) 
 		}
 	}()
 	code = fn(x, rest)
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String())
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
 	return code
 }

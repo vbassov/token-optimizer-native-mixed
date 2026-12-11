@@ -91,20 +91,20 @@ func dshServe(c *dbcore.DbCtx, file string, port int64, host string) int {
 		}
 	}
 	if ln == nil {
-		sessionstart.DshPrint(fmt.Sprintf("  Error: no available port in range %d-%d", port, port+19))
+		analytics.DshPrint(fmt.Sprintf("  Error: no available port in range %d-%d", port, port+19))
 		return 1
 	}
 	display := host
 	if host == "127.0.0.1" || host == "0.0.0.0" {
 		display = "localhost"
 	}
-	sessionstart.DshPrint("\n  Serving dashboard at:")
-	sessionstart.DshPrint(fmt.Sprintf("    http://%s:%d/", display, s.port))
+	analytics.DshPrint("\n  Serving dashboard at:")
+	analytics.DshPrint(fmt.Sprintf("    http://%s:%d/", display, s.port))
 	if host != "127.0.0.1" && host != "localhost" {
-		sessionstart.DshPrint("    (the page opens only at localhost, but a proxy on your network can still forward it.\n" +
+		analytics.DshPrint("    (the page opens only at localhost, but a proxy on your network can still forward it.\n" +
 			"     Use --host 127.0.0.1 to keep it on this machine; for another device use setup-daemon)")
 	}
-	sessionstart.DshPrint("\n  Press Ctrl+C to stop.\n")
+	analytics.DshPrint("\n  Press Ctrl+C to stop.\n")
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt)
@@ -114,7 +114,7 @@ func dshServe(c *dbcore.DbCtx, file string, port int64, host string) int {
 	go func() { failed <- srv.Serve(ln) }()
 	select {
 	case <-stop:
-		sessionstart.DshPrint("\n  Server stopped.")
+		analytics.DshPrint("\n  Server stopped.")
 		_ = srv.Close()
 		return 0
 	case err := <-failed:
@@ -493,8 +493,8 @@ func dshRegenNativeRaw(choice any, save bool) (out bool, why string) {
 	if why != "" {
 		return false, why
 	}
-	c.Days, c.Quiet, c.Force = sessionstart.DshResolveChoice(c, choice), true, true
-	path, err := sessionstart.DshGenerate(c, nil)
+	c.Days, c.Quiet, c.Force = analytics.DshResolveChoice(c, choice), true, true
+	path, err := analytics.DshGenerate(c, nil)
 	if errors.Is(err, analytics.ErrDbFallback) {
 		return false, err.Error()
 	}

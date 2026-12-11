@@ -21,7 +21,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/report"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -68,8 +67,8 @@ func (r *dshRun) coordPath(o dshOpts) (int, string) {
 func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
 	if _, err := os.Stat(coord); err != nil {
 		usage := "Usage: " + analytics.DbCoachMeasureCLI(c) + " dashboard --coord-path /tmp/token-optimizer-XXXXXXXXXX"
-		sessionstart.DshPrint("Error: coord-path does not exist: " + coord)
-		sessionstart.DshPrint(usage)
+		analytics.DshPrint("Error: coord-path does not exist: " + coord)
+		analytics.DshPrint(usage)
 		return "", 1, ""
 	}
 	var html, version string
@@ -81,7 +80,7 @@ func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
 	if err != nil {
 		return "", 0, err.Error()
 	}
-	sessionstart.DshPrint(strings.Join(lines, "\n"))
+	analytics.DshPrint(strings.Join(lines, "\n"))
 
 	outDir := dshPathlib(coord)
 	if !strings.HasSuffix(outDir, `\`) {
@@ -98,7 +97,7 @@ func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
 		fmt.Fprintln(os.Stderr, err)
 		return "", 1, ""
 	}
-	sessionstart.DshPrint("  Dashboard written to: " + outPath)
+	analytics.DshPrint("  Dashboard written to: " + outPath)
 
 	meta := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: version}, {K: "shape", V: analytics.DbShapeMarker}}, true, false)
 	wrote, skippedAll := false, true
@@ -112,7 +111,7 @@ func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
 		}
 	}
 	if !wrote && !skippedAll {
-		sessionstart.DshPrint("  [Warning] Could not mirror dashboard to daemon paths.")
+		analytics.DshPrint("  [Warning] Could not mirror dashboard to daemon paths.")
 	}
 	dshOpen(outPath)
 	return outPath, 0, ""
@@ -123,16 +122,16 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 	defer c.Close()
 	version, err = dbcore.DbVersion(c)
 	if err != nil {
-		return "", "", nil, sessionstart.DshFallback(err)
+		return "", "", nil, analytics.DshFallback(err)
 	}
 	built, err := analytics.DbBuild(c, dshUnitsFor(c, func(k string) bool {
 		return dbcore.DbInList(dshCoordKeys, k) || strings.HasPrefix(k, "savings.")
 	}))
 	if err != nil {
-		return "", "", nil, sessionstart.DshFallback(err)
+		return "", "", nil, analytics.DshFallback(err)
 	}
 	if len(built.Failed) > 0 {
-		return "", "", nil, sessionstart.DshFallback(errors.New(sessionstart.DshFailures(built)))
+		return "", "", nil, analytics.DshFallback(errors.New(analytics.DshFailures(built)))
 	}
 	need := func(k string) any {
 		v, ok := dbcore.DbGet(built.Data, k)
@@ -191,7 +190,7 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 		// standalone unit's plan (its rules do not read days).
 		if s, _ := need("plan").(string); s != "" {
 			planV, autoPlan = s, true
-			lines = append(lines, fmt.Sprintf("  Generated %d auto-recommendations as fallback", sessionstart.DshRecCount(s)))
+			lines = append(lines, fmt.Sprintf("  Generated %d auto-recommendations as fallback", analytics.DshRecCount(s)))
 		}
 	}
 
@@ -207,7 +206,7 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 	dbcore.DbSanitize(c, data) // the unit values are already sanitized: a no-op kept for the contract
 	html, err = analytics.DbRender(analytics.DbAssets(), data)
 	if err != nil {
-		return "", "", nil, sessionstart.DshFallback(err)
+		return "", "", nil, analytics.DshFallback(err)
 	}
 	return html, version, lines, nil
 }

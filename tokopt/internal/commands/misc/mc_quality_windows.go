@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -139,7 +138,7 @@ func RunQuality(args []string) int {
 
 func mcQualityReport(result pyx.JsonObj, line func(string)) {
 	if v, ok := pyx.PtQGet(result, "measured", nil).(bool); ok && !v {
-		line("\n  Context Quality: ~" + checkpoint.UpsFmtAny(mcKey(result, "score")) + " (unmeasured)\n")
+		line("\n  Context Quality: ~" + pyx.UpsFmtAny(mcKey(result, "score")) + " (unmeasured)\n")
 		return
 	}
 	scoreV := mcKey(result, "score")
@@ -164,18 +163,18 @@ func mcQualityReport(result pyx.JsonObj, line func(string)) {
 
 	line("\n  Context Quality Report")
 	line("  " + strings.Repeat("=", 40))
-	line("  Content quality:     " + checkpoint.UpsFmtAny(grade) + " (" + checkpoint.UpsFmtAny(scoreV) + "/100) (" + band + ")")
+	line("  Content quality:     " + pyx.UpsFmtAny(grade) + " (" + pyx.UpsFmtAny(scoreV) + "/100) (" + band + ")")
 	if fill := pyx.PtQGet(cfd, "band", ""); pyx.PtQTruthy(fill) {
-		line(fmt.Sprintf("  Degradation band:    %s (%.0f%% fill, ~%s/100 MRCR)", checkpoint.UpsFmtAny(fill),
+		line(fmt.Sprintf("  Degradation band:    %s (%.0f%% fill, ~%s/100 MRCR)", pyx.UpsFmtAny(fill),
 			pyx.PtQMustNum(pyx.PtQGet(cfd, "fill_pct", int64(0))).Float(),
-			checkpoint.UpsFmtAny(pyx.PtQGet(cfd, "quality_estimate", int64(0)))))
+			pyx.UpsFmtAny(pyx.PtQGet(cfd, "quality_estimate", int64(0)))))
 	}
 	if drag := pyx.PtQGet(result, "top_drag", nil); pyx.PtQTruthy(drag) {
-		line("  Biggest drag:        " + checkpoint.UpsFmtAny(mcKey(drag, "label")) + " (-" + checkpoint.UpsFmtAny(mcKey(drag, "points")) + " pts)")
+		line("  Biggest drag:        " + pyx.UpsFmtAny(mcKey(drag, "label")) + " (-" + pyx.UpsFmtAny(mcKey(drag, "points")) + " pts)")
 	}
 	decisions := mcKey(result, "decisions_found")
-	line("  Messages analyzed:   " + checkpoint.UpsFmtAny(mcKey(result, "total_messages")))
-	line("  Decisions captured:  " + checkpoint.UpsFmtAny(decisions))
+	line("  Messages analyzed:   " + pyx.UpsFmtAny(mcKey(result, "total_messages")))
+	line("  Decisions captured:  " + pyx.UpsFmtAny(decisions))
 	line("")
 
 	var issues []string
@@ -193,7 +192,7 @@ func mcQualityReport(result pyx.JsonObj, line func(string)) {
 	compactions := mcCount(mcKey(bd, "compactions"), "count")
 	if compactions > 0 {
 		issues = append(issues, fmt.Sprintf("  %3d compaction(s)  %s", compactions,
-			checkpoint.UpsFmtAny(mcKey(mcKey(bd, "compaction_recovery"), "detail"))))
+			pyx.UpsFmtAny(mcKey(mcKey(bd, "compaction_recovery"), "detail"))))
 	}
 	if len(issues) > 0 {
 		line("  Issues found:")
@@ -205,8 +204,8 @@ func mcQualityReport(result pyx.JsonObj, line func(string)) {
 
 	dd, ae := mcKey(bd, "decision_density"), mcKey(bd, "agent_efficiency")
 	line("  Signal-to-noise:")
-	line("    Decision density:  " + checkpoint.UpsFmtAny(mcKey(dd, "ratio")) + " (" + checkpoint.UpsFmtAny(mcKey(dd, "detail")) + ")")
-	line("    Agent efficiency:  " + checkpoint.UpsFmtAny(mcKey(ae, "detail")))
+	line("    Decision density:  " + pyx.UpsFmtAny(mcKey(dd, "ratio")) + " (" + pyx.UpsFmtAny(mcKey(dd, "detail")) + ")")
+	line("    Agent efficiency:  " + pyx.UpsFmtAny(mcKey(ae, "detail")))
 	line("")
 
 	waste := pyx.PtQMustNum(mcKey(bd, "total_estimated_waste_tokens"))
@@ -217,7 +216,7 @@ func mcQualityReport(result pyx.JsonObj, line func(string)) {
 			line("    Consider /clear with checkpoint if quality below 50")
 		}
 		if pyx.PtQMustNum(decisions).Float() > 0 {
-			line("    Smart Compact checkpoint would preserve " + checkpoint.UpsFmtAny(decisions) + " decision(s)")
+			line("    Smart Compact checkpoint would preserve " + pyx.UpsFmtAny(decisions) + " decision(s)")
 		}
 	} else if score >= 85 {
 		line("  Session is clean. No action needed.")

@@ -27,7 +27,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/preread"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/prompt"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -106,14 +105,14 @@ func fdRunHook(args []string) (code int) {
 		_ = os.Setenv("CLAUDE_PLUGIN_ROOT", root)
 	}
 	if !binaryMatchesSources() {
-		codemap.HookTrace("stale")
+		platform.HookTrace("stale")
 		if exe, err := os.Executable(); err == nil && root != "" {
 			fdKickBootstrap(root, filepath.Dir(exe))
 		}
 		return 0
 	}
 	plan := planHook(root, scriptRel, scriptArgs)
-	codemap.HookTrace([]string{"exit", "fast"}[plan.Kind])
+	platform.HookTrace([]string{"exit", "fast"}[plan.Kind])
 	if plan.Kind == planExit {
 		return 0
 	}

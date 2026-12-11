@@ -22,7 +22,6 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -773,6 +772,6 @@ func RunCompactAdvice(args []string) (code int) {
 	} else {
 		mcAdviceText(rep, days, func(s string) { out.WriteString(s + "\n") })
 	}
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out.String())
 	return 0
 }

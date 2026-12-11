@@ -111,7 +111,7 @@ func SsDmnInstallFailedReason(c *settings.SsCtx) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	text := pyx.StripSpace(analytics.SsDmnUniversalNewlines(pyx.CmDecodeUTF8Replace(data))) // errors="replace"
+	text := pyx.StripSpace(pyx.SsDmnUniversalNewlines(pyx.CmDecodeUTF8Replace(data))) // errors="replace"
 	lines := pyx.SplitLines(text)
 	if len(lines) == 0 {
 		return "", false
@@ -184,7 +184,7 @@ func ssDmnQueryTaskXML() (string, bool) {
 		<-done
 		return "", false
 	}
-	return analytics.SsDmnUniversalNewlines(ssDmnDecodeConsole(out.Bytes())), true
+	return pyx.SsDmnUniversalNewlines(ssDmnDecodeConsole(out.Bytes())), true
 }
 
 // ssDmnDecodeConsole reads schtasks output: UTF-16 LE (with or without a BOM),

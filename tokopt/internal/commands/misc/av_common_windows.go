@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -56,8 +55,8 @@ func AvRun(args []string, fn func(x *analytics.AvCtx, rest []string) int) (code 
 	d.Warn = func(s string) { c.Warn(s + "\n") }
 	platform.PtPluginRoot = d.PluginRoot // the reused ports read prices.json from it
 	code = fn(&analytics.AvCtx{C: c, Db: d, Sc: &keepwarm.McScEnv{C: c, E: e, Dk: &keepwarm.DkModCtx{E: e, Snap: e.SnapDir}}}, rest)
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String())
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
 	return code
 }
 

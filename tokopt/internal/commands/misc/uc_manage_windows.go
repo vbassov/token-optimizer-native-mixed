@@ -17,7 +17,6 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
@@ -45,8 +44,8 @@ func ucRun(fn func(c *settings.SsCtx) int) (code int) {
 	}
 	c.Stderr = nil
 	code = fn(c)
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), c.Out.String())
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stderr), c.Err.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
 	return code
 }
 

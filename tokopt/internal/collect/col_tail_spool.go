@@ -115,7 +115,7 @@ func colSpoolCleanupInterrupted(dir string, entry os.DirEntry) {
 	if err != nil {
 		return // beyond int64: OpenProcess cannot name it, owner_is_gone -> False
 	}
-	if checkpoint.PrrOwnerIsGone(pid) {
+	if platform.PrrOwnerIsGone(pid) {
 		_ = os.Remove(filepath.Join(dir, entry.Name()))
 	}
 }

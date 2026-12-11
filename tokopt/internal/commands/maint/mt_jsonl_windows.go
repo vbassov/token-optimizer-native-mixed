@@ -42,7 +42,6 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -66,7 +65,7 @@ func mtNewestTranscript(claudeDir string) string {
 	best, bestT, have := "", int64(0), false
 	for _, d := range analytics.DmSortedNames(base) {
 		dir := filepath.Join(base, d)
-		if !analytics.DmIsDir(dir) {
+		if !platform.DmIsDir(dir) {
 			continue
 		}
 		for _, n := range analytics.DmSortedNames(dir) {
@@ -176,7 +175,7 @@ func mtHashText(s string, m *pyx.SurMasker) string {
 		pos := 0
 		for _, r := range s {
 			if r >= pyx.SurMaskLo && r <= pyx.SurMaskHi {
-				ledger.McFail("'utf-8' codec can't encode character '\\u" + checkpoint.HexN(int(0xD800+r-pyx.SurMaskLo), 4) +
+				ledger.McFail("'utf-8' codec can't encode character '\\u" + pyx.HexN(int(0xD800+r-pyx.SurMaskLo), 4) +
 					"' in position " + MtItoa(int64(pos)) + ": surrogates not allowed")
 			}
 			pos++
@@ -537,7 +536,7 @@ func mtTrimBlocks(rec pyx.JsonObj, threshold int64, m *pyx.SurMasker, fn func(co
 // str: Python has printed the lines before it, then `len(t[1])`,
 // `t[1][:20]` or the ">20s" format raises.
 func mtTrimRowFail(out *strings.Builder, id any) {
-	_, _ = io.WriteString(checkpoint.PtTextStdout(os.Stdout), out.String())
+	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out.String())
 	out.Reset()
 	switch id.(type) {
 	case []any:
@@ -805,7 +804,7 @@ func MtTypeName(v any) string {
 }
 
 func mtStderr(s string) {
-	_, _ = checkpoint.PtTextStdout(os.Stderr).Write([]byte(s))
+	_, _ = platform.PtTextStdout(os.Stderr).Write([]byte(s))
 }
 
 // ---- jsonl-dedup ----------------------------------------------------------------------

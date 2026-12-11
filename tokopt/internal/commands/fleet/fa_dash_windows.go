@@ -14,9 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/maint"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -108,7 +106,7 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
 	} else {
 		res.post = func(out io.Writer) int {
 			if err := FaStartFile(path); err != nil {
-				_, _ = io.WriteString(out, "\n  Could not auto-open browser. Open manually:\n  "+sessionstart.FaAsURI(path)+"\n")
+				_, _ = io.WriteString(out, "\n  Could not auto-open browser. Open manually:\n  "+platform.FaAsURI(path)+"\n")
 			}
 			return 0
 		}
@@ -379,7 +377,7 @@ func FaStartFile(path string) error {
 // faServe is _serve_dashboard(host, port): that one page and nothing else,
 // refused when the Host header names another server.
 func faServe(out io.Writer, host string, port int64, allowed map[string]bool, page string) int {
-	errOut := checkpoint.PtTextStdout(os.Stderr)
+	errOut := platform.PtTextStdout(os.Stderr)
 	portS := strconv.FormatInt(port, 10)
 	ln, err := net.Listen("tcp4", net.JoinHostPort(host, portS))
 	if err != nil {

@@ -10,7 +10,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -27,7 +26,7 @@ func DmManageContext() (*settingspkg.SsCtx, bool) {
 	if !ok {
 		return nil, false
 	}
-	root := dbcore.ExFindPluginRoot()
+	root := platform.ExFindPluginRoot()
 	if root == "" {
 		return nil, false
 	}

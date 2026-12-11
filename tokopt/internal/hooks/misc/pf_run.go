@@ -58,7 +58,7 @@ func PfEligible(scriptRel string, scriptArgs []string) bool {
 // RunFanout is the pre-fanout checkpoint hook.
 func RunFanout(plan settings.HookPlan, _ []string) int {
 	now := time.Now()
-	in := codemap.RgNativeStdin(pfStdinCap)
+	in := platform.RgNativeStdin(pfStdinCap)
 	if in == nil {
 		return codemap.RgSkip("fanout", "no_stdin", now)
 	}
@@ -67,7 +67,7 @@ func RunFanout(plan settings.HookPlan, _ []string) int {
 		return codemap.RgSkip("fanout", "stdin", now)
 	}
 	if pfNativeTo(pfPayload(in.Buf), now) {
-		codemap.HookTrace("fanout-native")
+		platform.HookTrace("fanout-native")
 		return 0
 	}
 	return codemap.RgSkip("fanout", platform.PtHandOffReason("plan"), now)
@@ -85,7 +85,7 @@ func pfPayload(buf []byte) []byte {
 // pfNativeTo runs one payload; false = hand off (nothing was written).
 func pfNativeTo(data []byte, now time.Time) bool {
 	var j *pfJob
-	if !codemap.RgSafe(func() bool {
+	if !platform.RgSafe(func() bool {
 		var ok bool
 		j, ok = PfPlan(data, pfMilestone, now)
 		return ok

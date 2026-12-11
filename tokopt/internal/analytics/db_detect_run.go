@@ -32,7 +32,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
@@ -381,7 +380,7 @@ func dbDetectStr(v any) string {
 func DbDetectRepr(v any) string {
 	switch x := v.(type) {
 	case string:
-		return checkpoint.UpsRepr(x)
+		return pyx.UpsRepr(x)
 	case []any:
 		parts := make([]string, len(x))
 		for i, e := range x {
@@ -391,7 +390,7 @@ func DbDetectRepr(v any) string {
 	case pyx.JsonObj:
 		parts := make([]string, len(x))
 		for i, kv := range x {
-			parts[i] = checkpoint.UpsRepr(kv.K) + ": " + DbDetectRepr(kv.V)
+			parts[i] = pyx.UpsRepr(kv.K) + ": " + DbDetectRepr(kv.V)
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}

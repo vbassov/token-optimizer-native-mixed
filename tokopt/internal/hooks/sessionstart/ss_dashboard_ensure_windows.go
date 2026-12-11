@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
+	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -60,7 +62,7 @@ var ssDashGenerate = func(c *settings.SsCtx) error {
 		platform.PtPluginRoot = d.PluginRoot // the reused collect ports read it
 		defer func() { platform.PtPluginRoot = prev }()
 
-		days := DshResolveChoice(d, nil)
+		days := analytics.DshResolveChoice(d, nil)
 		d.Days, d.Quiet = days, true
 		var arm func()
 		if c.Dl != nil {
@@ -72,10 +74,10 @@ var ssDashGenerate = func(c *settings.SsCtx) error {
 			}()
 			arm = func() {
 				wait := time.Duration(max(0, c.Dl.Remaining()-1) * float64(time.Second))
-				timer = time.AfterFunc(wait, func() { DshSpawnSelfheal(d, days) })
+				timer = time.AfterFunc(wait, func() { hookmisc.DshSpawnSelfheal(d, days) })
 			}
 		}
-		_, err = DshGenerate(d, arm)
+		_, err = analytics.DshGenerate(d, arm)
 		return err
 	})
 }

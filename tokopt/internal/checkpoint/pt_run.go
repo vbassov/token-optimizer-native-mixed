@@ -1,7 +1,6 @@
 package checkpoint
 
 import (
-	"bytes"
 	"io"
 	"os"
 	"time"
@@ -37,16 +36,3 @@ func StartPtAnswerDeadline(total float64, stderr io.Writer, a *settings.PtAnswer
 var PtDeadlineExit = func() { os.Exit(0) }
 
 func Cancel(d *quality.PtDeadline) { d.Timer.Stop() }
-
-// ptTextWriter mirrors Python's text-mode stdout on Windows, which writes
-// every "\n" as "\r\n".
-type ptTextWriter struct{ w io.Writer }
-
-func (t ptTextWriter) Write(b []byte) (int, error) {
-	if _, err := t.w.Write(bytes.ReplaceAll(b, []byte("\n"), []byte("\r\n"))); err != nil {
-		return 0, err
-	}
-	return len(b), nil
-}
-
-func PtTextStdout(w io.Writer) io.Writer { return ptTextWriter{w} }
