@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -22,11 +24,11 @@ func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
 	}
 	savedFind, savedParse := colDepFindAllJSONL, colDepParseSession
 	t.Cleanup(func() { colDepFindAllJSONL, colDepParseSession = savedFind, savedParse })
-	colDepFindAllJSONL = func(*colEnv) []colFile { return files }
+	colDepFindAllJSONL = func(*store.ColEnv) []colFile { return files }
 
 	var hookErr error
 	hookRan := false
-	colDepParseSession = func(e *colEnv, path string) pyx.JsonObj {
+	colDepParseSession = func(e *store.ColEnv, path string) pyx.JsonObj {
 		// The first transcript parses to nothing; collect stamps its row (a
 		// write). While the second one is parsed, a hook writes a savings row
 		// with the 50 ms busy wait hooks use.

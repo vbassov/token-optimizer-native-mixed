@@ -14,6 +14,9 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 
 	"golang.org/x/sys/windows"
@@ -22,7 +25,7 @@ import (
 // colTSNeedsResume is transcript_stream.needs_resume(path).
 func colTSNeedsResume(path string) bool {
 	st, err := os.Stat(path)
-	if err != nil || st.Size() <= largeBytes {
+	if err != nil || st.Size() <= transcript.LargeBytes {
 		return false
 	}
 	return colTSIncomplete(path)
@@ -50,7 +53,7 @@ func colTSIncomplete(path string) bool {
 	}
 	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		colFail("transcript_index_snapshot_dir")
+		store.ColFail("transcript_index_snapshot_dir")
 	}
 	if os.MkdirAll(snap, 0o777) != nil {
 		return true
@@ -86,7 +89,7 @@ func colTSIncomplete(path string) bool {
 			return true
 		}
 	default:
-		colFail("transcript_index_skipped_type") // None > 0 raises TypeError
+		store.ColFail("transcript_index_skipped_type") // None > 0 raises TypeError
 	}
 	id, isStr := row[4].(string)
 	if !isStr {

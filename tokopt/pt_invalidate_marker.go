@@ -15,6 +15,8 @@ import (
 	"errors"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -67,7 +69,7 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 		}
 		text = x
 	default:
-		if !ptColTruthy(raw) {
+		if !store.PtColTruthy(raw) {
 			return ptMarkerOutcome{}, true
 		}
 		return ptMarkerOutcome{}, false // json.loads(int/bytes): TypeError or a decode
@@ -129,9 +131,9 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 }
 
 // resolveMarkers runs the planned markers in Python's order.
-func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *ptStore, db *platform.SqlDB) {
+func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *store.PtStore, db *platform.SqlDB) {
 	for _, m := range j.markers {
-		v, _, err := s.getMeta(m.key)
+		v, _, err := s.GetMeta(m.key)
 		if err != nil {
 			continue // the whole resolve is inside try/except
 		}

@@ -30,6 +30,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -466,12 +468,12 @@ func prrMarkContextReset(snap, sid string) {
 	fail := func(why string) {
 		fmt.Fprintln(os.Stderr, "[Session Store] Context reset marker not updated: "+why)
 	}
-	if err := mkdirLeafMode(filepath.Dir(marker), 0o700); err != nil {
+	if err := store.MkdirLeafMode(filepath.Dir(marker), 0o700); err != nil {
 		fail(err.Error())
 		return
 	}
 	root := filepath.Join(snap, "session-store")
-	if err := mkdirLeafMode(root, 0o700); err != nil {
+	if err := store.MkdirLeafMode(root, 0o700); err != nil {
 		fail(err.Error())
 		return
 	}
@@ -491,7 +493,7 @@ func prrMarkContextReset(snap, sid string) {
 	}
 	// The temp keeps the .context-reset-<pid>-<hex>.tmp name prrCleanResetTmp sweeps.
 	tmpName := func() string {
-		return filepath.Join(filepath.Dir(marker), ".context-reset-"+strconv.Itoa(os.Getpid())+"-"+ptUUID4Hex()+".tmp")
+		return filepath.Join(filepath.Dir(marker), ".context-reset-"+strconv.Itoa(os.Getpid())+"-"+store.PtUUID4Hex()+".tmp")
 	}
 	if err := platform.WriteFileAtomicVia(marker, tmpName, []byte(pyx.Repr(now)), 0o600, platform.PtSyncStrict); err != nil {
 		fail(err.Error())

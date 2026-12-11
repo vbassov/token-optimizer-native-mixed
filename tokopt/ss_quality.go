@@ -35,6 +35,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -291,8 +293,8 @@ func ssCheckpointRestoreCredited(e *platform.Env, sid string) bool {
 	if !ptQExists(path) {
 		return false
 	}
-	if !trendsReadyOr(e, "_checkpoint_restore_credited_recently would run _init_trends_db on an unmigrated trends.db",
-		trendsSQLite|trendsOSError) {
+	if !store.TrendsReadyOr(e, "_checkpoint_restore_credited_recently would run _init_trends_db on an unmigrated trends.db",
+		store.TrendsSQLite|store.TrendsOSError) {
 		return false // except (sqlite3.Error, OSError): return False
 	}
 	db, ok := platform.SqlConnectRO(path, 5*time.Second)

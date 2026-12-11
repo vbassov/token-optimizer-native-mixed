@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -60,10 +62,10 @@ func (w dbRunwayCounted) pricing() pyx.JsonObj {
 func dbRunwayCountedWindow(c *dbCtx, db *platform.SqlDB, startUS int64, startOK bool, endUS int64) (out dbRunwayCounted) {
 	if _, raised := platform.CatchWhere(func() { out = dbRunwayCountedRun(c, db, startUS, startOK, endUS) }, func(p any) bool {
 		switch x := p.(type) {
-		case colCtdAbort, colDBError, dbRunwayExc:
+		case colCtdAbort, store.ColDBError, dbRunwayExc:
 			return true
 		case error:
-			return colDBErr(x) != nil
+			return store.ColDBErr(x) != nil
 		}
 		return false
 	}); raised {
@@ -75,7 +77,7 @@ func dbRunwayCountedWindow(c *dbCtx, db *platform.SqlDB, startUS int64, startOK 
 func dbRunwayCountedRun(c *dbCtx, db *platform.SqlDB, startUS int64, startOK bool, endUS int64) dbRunwayCounted {
 	exists, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='counted_reread'")
 	if err != nil {
-		if colDBErr(err) != nil {
+		if store.ColDBErr(err) != nil {
 			colCtdRaise()
 		}
 		panic(err)
@@ -84,7 +86,7 @@ func dbRunwayCountedRun(c *dbCtx, db *platform.SqlDB, startUS int64, startOK boo
 		return dbRunwayCounted{}
 	}
 	td := dbPricingTierData(c, "")
-	tables := upsPriceTables{models: td.models, lc: td.lc}
+	tables := upsPriceTables{models: td.Models, lc: td.Lc}
 	e := dbDetectColEnv(c)
 	cands, direct := dbRunwayWindowEvents(e, db, colCtdCandidates(db))
 
@@ -180,10 +182,10 @@ func dbRunwayUUIDKey(uuid any) string {
 // dbRunwayWindowEvents is counted_orphans.window_events(facade, conn, events): the events,
 // with an unjoined one taking its stored session when the stored transcript prefix still
 // matches, and the proven transcript path of each such event.
-func dbRunwayWindowEvents(e *colEnv, db *platform.SqlDB, events []colCtdEvent) ([]colCtdEvent, map[string]string) {
+func dbRunwayWindowEvents(e *store.ColEnv, db *platform.SqlDB, events []colCtdEvent) ([]colCtdEvent, map[string]string) {
 	rows, err := db.Query("SELECT event_key, session_uuid, event_ts, tokens, pricing_detail FROM counted_reread")
 	if err != nil {
-		if colDBErr(err) != nil {
+		if store.ColDBErr(err) != nil {
 			colCtdRaise()
 		}
 		panic(err)
@@ -199,7 +201,7 @@ func dbRunwayWindowEvents(e *colEnv, db *platform.SqlDB, events []colCtdEvent) (
 	proofs := map[string]*colCtdProof{}
 	for _, ev := range events {
 		row, has := stored[ev.key]
-		if colTruthy(ev.uuid) || !has || !colTruthy(row[0]) || !colCtdEqDB(row[1], ev.ts) ||
+		if store.ColTruthy(ev.uuid) || !has || !store.ColTruthy(row[0]) || !colCtdEqDB(row[1], ev.ts) ||
 			colCtdIntOr0(row[2]) != colCtdIntOr0(ev.tok) {
 			out = append(out, ev)
 			continue
@@ -219,7 +221,7 @@ func dbRunwayWindowEvents(e *colEnv, db *platform.SqlDB, events []colCtdEvent) (
 // dbRunwayProvenPath is window_events' try block for one stored row: the transcript whose
 // old prefix still hashes to the stored file_sha256; ok=false where the block raises one of
 // the caught OSError / ValueError / TypeError / KeyError.
-func dbRunwayProvenPath(e *colEnv, db *platform.SqlDB, row []any, proofs map[string]*colCtdProof) (string, bool) {
+func dbRunwayProvenPath(e *store.ColEnv, db *platform.SqlDB, row []any, proofs map[string]*colCtdProof) (string, bool) {
 	src := row[3]
 	if !dbPricingSQLTruthy(src) {
 		src = "{}"

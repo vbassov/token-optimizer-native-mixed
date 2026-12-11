@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -579,7 +581,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if sid == "" {
 		sid = "unknown"
 	}
-	if !ptSessionIDOK(sid) {
+	if !store.PtSessionIDOK(sid) {
 		return nil, false
 	}
 	j.archive, j.sid = true, sid

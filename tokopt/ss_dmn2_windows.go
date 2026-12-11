@@ -46,6 +46,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -310,7 +312,7 @@ func ssDmn2EnsureToken(c *ssCtx) string {
 func ssDmn2EffectiveHost(c *ssCtx) string {
 	raw, ok := c.env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOST")
 	if !ok {
-		raw = envOr(c.env, "TOKEN_OPTIMIZER_HOST")
+		raw = store.EnvOr(c.env, "TOKEN_OPTIMIZER_HOST")
 	}
 	if raw = pyx.StripSpace(raw); raw != "" {
 		switch raw {
@@ -551,7 +553,7 @@ func ssDmn2SchedulerRefused(c *ssCtx) bool {
 	if ssDmnSandboxed(c) {
 		return true
 	}
-	if pyx.StripSpace(envOr(c.env, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
+	if pyx.StripSpace(store.EnvOr(c.env, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
 	return ssDmn2JobPointsElsewhere(c) != ""
@@ -561,15 +563,15 @@ func ssDmn2SchedulerRefused(c *ssCtx) bool {
 
 // ssDmn2UserID is _compose_windows_user_id() ("" = None).
 func ssDmn2UserID(c *ssCtx) string {
-	user := pyx.StripSpace(envOr(c.env, "USERNAME"))
+	user := pyx.StripSpace(store.EnvOr(c.env, "USERNAME"))
 	if user == "" {
-		parts := strings.Split(envOr(c.env, "USERPROFILE"), `\`)
+		parts := strings.Split(store.EnvOr(c.env, "USERPROFILE"), `\`)
 		user = pyx.StripSpace(parts[len(parts)-1])
 	}
 	if user == "" {
 		return ""
 	}
-	domain, computer := pyx.StripSpace(envOr(c.env, "USERDOMAIN")), pyx.StripSpace(envOr(c.env, "COMPUTERNAME"))
+	domain, computer := pyx.StripSpace(store.EnvOr(c.env, "USERDOMAIN")), pyx.StripSpace(store.EnvOr(c.env, "COMPUTERNAME"))
 	if domain != "" && strings.ToUpper(domain) != strings.ToUpper(computer) {
 		return domain + `\` + user
 	}
@@ -793,7 +795,7 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 var ssDmn2FloatRe = pyx.LazyRe(`^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
 
 func ssDmn2FloatEnv(c *ssCtx, key string, def float64, defRepr string) float64 {
-	raw := pyx.StripSpace(envOr(c.env, key))
+	raw := pyx.StripSpace(store.EnvOr(c.env, key))
 	if raw == "" {
 		return def
 	}

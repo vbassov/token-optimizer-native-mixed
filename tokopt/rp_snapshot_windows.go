@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -644,7 +646,7 @@ type rpSavingsCredit struct {
 // rate of its card. nil: _init_trends_db raises, which _log_savings_event's
 // own `except Exception: pass` swallows (no row).
 func rpPlanSavingsEvent(e *platform.Env, event string, tokens pyx.Num, detail string) *rpSavingsCredit {
-	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsAnyErr) {
+	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate", store.TrendsAnyErr) {
 		return nil
 	}
 	model := resolveSessionModel(e, "")

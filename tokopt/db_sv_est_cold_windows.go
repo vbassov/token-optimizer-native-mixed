@@ -15,6 +15,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -212,7 +214,7 @@ func dbSvEstColdOverlap(c *dbCtx, days int64, since string, handover pyx.JsonObj
 	if handoverCounted {
 		var restored, paths [][]any
 		if dbSvCoreTry(func() {
-			restored, err = db.Query("SELECT DISTINCT session_id FROM "+colCountedTable(db, "savings_events")+
+			restored, err = db.Query("SELECT DISTINCT session_id FROM "+store.ColCountedTable(db, "savings_events")+
 				" WHERE event_type='checkpoint_restore' AND timestamp >= ? AND session_id IS NOT NULL", cutoffISO)
 			if err != nil {
 				dbSvCoreThrow("sqlite3.Error")

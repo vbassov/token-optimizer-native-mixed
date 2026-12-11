@@ -20,6 +20,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -348,7 +351,7 @@ func mcAdviceReplay(s *mcAdviceSession, window, postCompact int64) (extra, avoid
 }
 
 // mcAdviceBands is _advice_quality_by_fill_band ({} where Python raises).
-func mcAdviceBands(e *colEnv) pyx.JsonObj {
+func mcAdviceBands(e *store.ColEnv) pyx.JsonObj {
 	dirs := []string{e.CacheDir, filepath.Join(e.ClaudeDir, "token-optimizer")}
 	if pd, ok := e.Getenv("CLAUDE_PLUGIN_DATA"); ok && pyx.StripSpace(pd) != "" {
 		dirs = append(dirs, filepath.Join(pyx.StripSpace(pd), "token-optimizer"))
@@ -454,19 +457,19 @@ type mcAdviceReport struct {
 }
 
 // mcCompactAdvice is compact_advice(days).
-func mcCompactAdvice(e *colEnv, days int) mcAdviceReport {
+func mcCompactAdvice(e *store.ColEnv, days int) mcAdviceReport {
 	return mcCompactAdviceDL(e, days, time.Time{})
 }
 
 // mcCompactAdviceDL is compact_advice(days, max_sessions=None,
 // deadline_seconds=...): a non-zero deadline stops the replay before the
 // next transcript once passed (truncated: true), as Python's monotonic check.
-func mcCompactAdviceDL(e *colEnv, days int, deadline time.Time) mcAdviceReport {
+func mcCompactAdviceDL(e *store.ColEnv, days int, deadline time.Time) mcAdviceReport {
 	return mcCompactAdviceCapped(e, days, -1, deadline)
 }
 
 // mcCompactAdviceCapped also takes max_sessions (the newest ones; -1 is None).
-func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time) mcAdviceReport {
+func mcCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time.Time) mcAdviceReport {
 	var rep mcAdviceReport
 	rep.billing = (&dkModCtx{e: e, snap: e.SnapDir}).kwBillingMode()
 	files := colFindAllJSONLDays(e, days)
@@ -528,7 +531,7 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 	}
 	slices.Sort(candidates)
 
-	tier := colLoadPrices(e).tier(pricingTier(e.Env))
+	tier := prices.ColLoadPrices(e).Tier(pricingTier(e.Env))
 	windows := []any{}
 	var unrounded []float64 // net USD of the rows below the user's window, ascending
 	var below []int64
@@ -550,8 +553,8 @@ func mcCompactAdviceCapped(e *colEnv, days, maxSessions int, deadline time.Time)
 				}
 				var in, read, write, out float64
 				if m := sessions[i].model; m != "" {
-					if key, ok := colClaudePriceKey(m, tier.models); ok && key != "" {
-						card := tier.models[key]
+					if key, ok := prices.ColClaudePriceKey(m, tier.Models); ok && key != "" {
+						card := tier.Models[key]
 						in, out = card["input"], card["output"]
 						read, write = in, in
 						if v, has := card["cache_read"]; has {

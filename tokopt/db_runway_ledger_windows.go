@@ -22,6 +22,8 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -39,7 +41,7 @@ var dbRunwayEstimatedTypes = map[string]bool{
 func dbRunwayQuery(db *platform.SqlDB, q string, args ...any) [][]any {
 	rows, err := db.Query(q, args...)
 	if err != nil {
-		if colDBErr(err) != nil {
+		if store.ColDBErr(err) != nil {
 			dbRunwayRaise("sqlite")
 		}
 		pyx.PtQFail("db_runway_query")
@@ -51,7 +53,7 @@ func dbRunwayQuery(db *platform.SqlDB, q string, args ...any) [][]any {
 func dbRunwayColumns(db *platform.SqlDB, table string) map[string]bool {
 	cols, err := dbPricingColumns(db, table)
 	if err != nil {
-		if colDBErr(err) != nil {
+		if store.ColDBErr(err) != nil {
 			dbRunwayRaise("sqlite")
 		}
 		pyx.PtQFail("db_runway_columns")
@@ -172,7 +174,7 @@ type dbRunwayEventTotal struct {
 
 // dbRunwaySavedTokens is _runway_saved_tokens(conn, cutoff).
 func dbRunwaySavedTokens(db *platform.SqlDB, cutoff string) int64 {
-	table := colCountedTable(db, "savings_events")
+	table := store.ColCountedTable(db, "savings_events")
 	expr := dbPricingReexpandType("")
 	if !dbRunwayColumns(db, table)["detail"] {
 		expr = "event_type"
@@ -231,7 +233,7 @@ func dbRunwaySavedTokens(db *platform.SqlDB, cutoff string) int64 {
 		dbCountedAdd(&saved, e.v)
 	}
 
-	ceTable := colCountedTable(db, "compression_events")
+	ceTable := store.ColCountedTable(db, "compression_events")
 	if !dbRunwayColumns(db, ceTable)["feature"] {
 		rows := dbRunwayQuery(db, "SELECT COALESCE(SUM(original_tokens-compressed_tokens),0) FROM "+ceTable+
 			" WHERE timestamp >= ? AND (tier IS NULL OR tier = 'measured')", cutoff)
@@ -564,7 +566,7 @@ func dbRunwayLimitUnits(c *dbCtx, model string, usage pyx.JsonObj) dbRunwayLU {
 	priced := false
 	var crRatio, outRatio float64
 	if model != "" {
-		card := dbPricingTables(c).card(model, dbPricingTier(c))
+		card := dbPricingTables(c).Card(model, dbPricingTier(c))
 		if card.Kind == "claude" && len(card.Rates) > 0 {
 			if inpRate := card.Rates["input"]; inpRate > 0 {
 				crRatio = float64(card.Rates["cache_read"] / inpRate)

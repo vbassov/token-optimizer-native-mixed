@@ -20,6 +20,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -44,7 +47,7 @@ func dbSvStoryModelKey(model string) string {
 	if stripped == "" {
 		return ""
 	}
-	key, ok := colNormalizeModelName(model)
+	key, ok := prices.ColNormalizeModelName(model)
 	if !ok {
 		key = ""
 	}
@@ -164,13 +167,13 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 	if err != nil {
 		return []any{}
 	}
-	if colEnsureActivityView(db) != nil {
+	if store.ColEnsureActivityView(db) != nil {
 		return []any{}
 	}
 	rows, err := db.Query("SELECT date, message_count, model_usage_breakdown_json FROM session_activity " +
 		"WHERE COALESCE(is_sidechain,0)=0 ORDER BY date")
 	if err != nil {
-		if colDBErr(err) == nil {
+		if store.ColDBErr(err) == nil {
 			panic(err)
 		}
 		return []any{}

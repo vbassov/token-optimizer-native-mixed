@@ -22,6 +22,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -63,22 +66,22 @@ func colSamePath(a, b string) bool {
 }
 
 // colFindAllJSONL is _find_all_jsonl_files(None): every transcript, newest first.
-func colFindAllJSONL(e *colEnv) []colFile { return colFindJSONLSince(e, math.Inf(-1)) }
+func colFindAllJSONL(e *store.ColEnv) []colFile { return colFindJSONLSince(e, math.Inf(-1)) }
 
 // colFindAllJSONLDays is _find_all_jsonl_files(days).
-func colFindAllJSONLDays(e *colEnv, days int) []colFile {
+func colFindAllJSONLDays(e *store.ColEnv, days int) []colFile {
 	now := float64(e.Now.UnixNano()) / 1e9
 	return colFindJSONLSince(e, now-float64(days)*86400)
 }
 
-func colFindJSONLSince(e *colEnv, cutoff float64) []colFile {
+func colFindJSONLSince(e *store.ColEnv, cutoff float64) []colFile {
 	base := filepath.Join(e.ClaudeDir, "projects")
 	if _, err := os.Stat(base); err != nil {
 		return nil
 	}
 	projects, err := colListDir(base)
 	if err != nil {
-		colFail("projects_dir_unreadable") // Path.iterdir() raises out of collect_sessions
+		store.ColFail("projects_dir_unreadable") // Path.iterdir() raises out of collect_sessions
 	}
 	var out []colFile
 	for _, pe := range projects {
@@ -168,7 +171,7 @@ var colSessionDirIdx struct {
 const colSessionDirIndexTTL = 60.0
 
 // colSessionDirIndex is _session_dir_index(projects_dir).
-func colSessionDirIndex(e *colEnv, projectsDir string) map[string][]string {
+func colSessionDirIndex(e *store.ColEnv, projectsDir string) map[string][]string {
 	now := monotonic(e)
 	c := &colSessionDirIdx
 	if c.set && c.key == projectsDir && now-c.at < colSessionDirIndexTTL {
@@ -209,7 +212,7 @@ func colProjectsDirOf(path string) (string, bool) {
 }
 
 // colSessionCopyFiles is _session_copy_files(path).
-func colSessionCopyFiles(e *colEnv, path string) []string {
+func colSessionCopyFiles(e *store.ColEnv, path string) []string {
 	pd, ok := colProjectsDirOf(path)
 	if !ok {
 		return nil
@@ -226,7 +229,7 @@ func colSessionCopyFiles(e *colEnv, path string) []string {
 }
 
 // colSessionSubagentFiles is _session_subagent_files(path).
-func colSessionSubagentFiles(e *colEnv, path string) []string {
+func colSessionSubagentFiles(e *store.ColEnv, path string) []string {
 	files := colFindSubagentJSONL(path)
 	seen := map[string]bool{}
 	for _, f := range files {
@@ -315,7 +318,7 @@ func colEachRawLine(r io.Reader, yield func(line []byte)) error {
 			}
 			line = big
 		}
-		if len(line) > 0 && len(line) <= lineBytes {
+		if len(line) > 0 && len(line) <= transcript.LineBytes {
 			yield(line)
 		}
 		if err == io.EOF {
@@ -340,14 +343,14 @@ func colCountKey(o pyx.JsonObj, k string) pyx.JsonObj {
 
 // colExtractSkillsAndAgentsFromSubagent is
 // _extract_skills_and_agents_from_subagent(path): {skill: n}, {agent type: n}.
-func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agents pyx.JsonObj) {
+func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills, agents pyx.JsonObj) {
 	skills, agents = pyx.JsonObj{}, pyx.JsonObj{}
 	st, err := os.Stat(path)
 	if err != nil {
 		return // open_transcript's stat raises OSError: caught
 	}
 	var f io.ReadCloser
-	if st.Size() > largeBytes {
+	if st.Size() > transcript.LargeBytes {
 		f, err = colTSOpenIndexed(path) // open_transcript reads the transcript index
 	} else {
 		f, err = os.Open(path)
@@ -366,14 +369,14 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 		}
 		if !utf8.Valid(line) {
 			// decode(errors="replace") feeds U+FFFD into the names; not reproduced.
-			colFail("subagent_line_invalid_utf8")
+			store.ColFail("subagent_line_invalid_utf8")
 		}
-		if utf8.RuneCount(line) > maxLineChars {
+		if utf8.RuneCount(line) > transcript.MaxLineChars {
 			return
 		}
 		v, err := sm.Loads(string(line))
 		if err == pyx.ErrPyJSONUnsure {
-			colFail("subagent_json_unsure")
+			store.ColFail("subagent_json_unsure")
 		}
 		rec, ok := v.(pyx.JsonObj)
 		if err != nil || !ok || pyx.PtQGet(rec, "type", nil) != "assistant" {
@@ -401,19 +404,19 @@ func colExtractSkillsAndAgentsFromSubagent(e *colEnv, path string) (skills, agen
 			case name == "Skill":
 				k, isStr := pyx.PtQGet(inp, "skill", "unknown").(string)
 				if !isStr {
-					colFail("subagent_skill_not_str") // a non-str dict key (or a TypeError)
+					store.ColFail("subagent_skill_not_str") // a non-str dict key (or a TypeError)
 				}
 				if sm.Leaked(k) {
-					colFail("subagent_lone_surrogate")
+					store.ColFail("subagent_lone_surrogate")
 				}
 				skills = colCountKey(skills, k)
 			case name == "Task" || name == "Agent":
 				k, isStr := pyx.PtQGet(inp, "subagent_type", "unknown").(string)
 				if !isStr {
-					colFail("subagent_agent_type_not_str")
+					store.ColFail("subagent_agent_type_not_str")
 				}
 				if sm.Leaked(k) {
-					colFail("subagent_lone_surrogate")
+					store.ColFail("subagent_lone_surrogate")
 				}
 				agents = colCountKey(agents, k)
 			}

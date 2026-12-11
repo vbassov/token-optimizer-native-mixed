@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
 // col_loop_deps.go: what package P3 (col_loop/col_claims/col_agg) calls in
@@ -10,14 +11,14 @@ import (
 
 var (
 	// P1 upgrade_drain_control.session_write (ok=false is None; a raised
-	// sqlite error panics with colDBFail, recovered by colSW).
-	colDepSessionWrite = colSessionWrite
+	// sqlite error panics with store.ColDBFail, recovered by colSW).
+	colDepSessionWrite = store.ColSessionWrite
 
 	// P1 session_activity.ensure_activity_schema(conn) (errors propagate).
-	colDepEnsureActivitySchema = func(db *platform.SqlDB) { colMust(colEnsureActivitySchema(db)) }
+	colDepEnsureActivitySchema = func(db *platform.SqlDB) { colMust(store.ColEnsureActivitySchema(db)) }
 
 	// P1 runtime_env.run_origin().
-	colDepRunOrigin = colRunOrigin
+	colDepRunOrigin = store.ColRunOrigin
 
 	// P2 _parse_session_jsonl(path) (memoized: never mutate the result; nil = None).
 	colDepParseSession           = colParseSession

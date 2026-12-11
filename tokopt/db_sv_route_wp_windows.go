@@ -33,6 +33,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -86,7 +88,7 @@ func dbSvRouteStr(v any, why string) string {
 // (col_msgs.go); the current side counts an unstamped row as having no messages. Only billed
 // row-days count as sessions.
 func dbSvRoutePriceWindow(c *dbCtx, db *platform.SqlDB, baseline bool, where string, params ...any) pyx.JsonObj {
-	if colEnsureActivityView(db) != nil {
+	if store.ColEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
 	}
 	messages := colMessagesSQL
@@ -125,7 +127,7 @@ func dbSvRoutePinned(c *dbCtx) (pyx.JsonObj, string, bool) {
 	data := v.(pyx.JsonObj)
 	m := colGet(data, "metrics").(pyx.JsonObj)
 	label := "your earliest tracked month"
-	if lv := colGet(data, "label"); colTruthy(lv) {
+	if lv := colGet(data, "label"); store.ColTruthy(lv) {
 		label = dbSvRouteStr(lv, "db_sv_route_pinned_label_type")
 	}
 	return m, strings.ReplaceAll(label, "your pre-install baseline", "your earliest tracked month"), true
@@ -188,7 +190,7 @@ func dbSvRouteStableAnchorTry(c *dbCtx, before pyx.JsonObj, month string) (pyx.J
 		}
 		if hasMetrics {
 			fm := ""
-			if mv := colGet(frozen, "month"); colTruthy(mv) {
+			if mv := colGet(frozen, "month"); store.ColTruthy(mv) {
 				fm = dbSvRouteStr(mv, "db_sv_route_workload_anchor_month_type")
 			}
 			if fm <= month && colTailFlatRatesEq(colGet(frozen, "rates")) &&
@@ -684,7 +686,7 @@ func dbSvRouteLendMessages(db *platform.SqlDB, frozen pyx.JsonObj, start, end st
 	if colCtdJSONEqInt(colGet(frozen, "messages_basis"), colMessagesBasis) {
 		return frozen
 	}
-	if colEnsureActivityView(db) != nil {
+	if store.ColEnsureActivityView(db) != nil {
 		return frozen
 	}
 	sql := colBaselineMessagesSQL

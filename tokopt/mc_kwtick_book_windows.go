@@ -24,6 +24,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -359,7 +362,7 @@ func (k *mcKwt) resumeIsWarm(turn pyx.JsonObj, prefixV any) (warm, known bool) {
 
 // cards is PRICING_TIERS["anthropic"]["claude_models"] (the _KEEPWARM_*
 // per-token tables are derived from it).
-func (k *mcKwt) cards() map[string]colCard { return k.dk.allPrices()["anthropic"].models }
+func (k *mcKwt) cards() map[string]prices.ColCard { return k.dk.allPrices()["anthropic"].Models }
 
 // modelNorm is _keepwarm_model_norm(model).
 func (k *mcKwt) modelNorm(model any) string {
@@ -370,7 +373,7 @@ func (k *mcKwt) modelNorm(model any) string {
 	if !ok {
 		pyx.PtQFail("a model id that is not a str")
 	}
-	if n, ok := colNormalizeModelName(s); ok {
+	if n, ok := prices.ColNormalizeModelName(s); ok {
 		if _, priced := k.cards()[n]; priced {
 			return n
 		}
@@ -485,7 +488,7 @@ func (k *mcKwt) prepareInsert(sid string, model any) mcKwtInsert {
 	}
 	p := mcKwtInsert{model: k.modelNorm(model)}
 	// _init_trends_db raising ends in the function's `except Exception: return 0`.
-	p.raised = !trendsReadyOr(k.x.e.Env, "trends.db that _init_trends_db cannot ready natively", trendsAnyErr)
+	p.raised = !store.TrendsReadyOr(k.x.e.Env, "trends.db that _init_trends_db cannot ready natively", store.TrendsAnyErr)
 	if u := pyx.PtExtractSessionUUID(sid); u != "" {
 		p.uuid = u
 	} else {
@@ -506,7 +509,7 @@ func (k *mcKwt) insertRealized(p mcKwtInsert, net float64, sid, pauseKey string)
 	if p.raised {
 		return 0
 	}
-	db, err := colConnectTrendsErr(k.x.e.TrendsPath)
+	db, err := store.ColConnectTrendsErr(k.x.e.TrendsPath)
 	if err != nil {
 		return 0
 	}

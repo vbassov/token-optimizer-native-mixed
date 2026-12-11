@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	storepkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -211,7 +213,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if err != nil || !st.Mode().IsRegular() || st.Size() < 500 {
 		return j, true, true
 	}
-	if !ptSessionIDOK(storeID) {
+	if !storepkg.PtSessionIDOK(storeID) {
 		return nil, false, false
 	}
 	snap, ok := platform.PtSnapshotDir()
@@ -219,10 +221,10 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 		return nil, false, false
 	}
 	j.store = true
-	store := newPtStore(snap, storeID)
+	store := storepkg.NewPtStore(snap, storeID)
 	var rawCursor any
 	haveCursor := false
-	db, exists := platform.SqlConnectRO(store.dbPath, 50*time.Millisecond)
+	db, exists := platform.SqlConnectRO(store.DbPath, 50*time.Millisecond)
 	if exists {
 		defer db.Close()
 		if row, err := db.QueryRow("SELECT value FROM session_meta WHERE key = ?", "compact_scan_cursor"); err == nil && row != nil {
@@ -288,7 +290,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 		filepath.Base(fp), lines, lines, st.Size())
 	// archive_and_wrap(command, stdout, note, session_id=sid)
 	sid := sessionEnv
-	if !ptSessionIDOK(sid) {
+	if !storepkg.PtSessionIDOK(sid) {
 		return nil, false, false
 	}
 	vis, eg := ptVisRegex(), ptEmitGateRegex()
@@ -402,8 +404,8 @@ func (j *ptCatJob) run(r *ptRun, covSID string) string {
 		return ""
 	}
 	if j.store {
-		s := newPtStore(r.snap, j.storeID)
-		if db, err := s.connect(); err == nil {
+		s := storepkg.NewPtStore(r.snap, j.storeID)
+		if db, err := s.Connect(); err == nil {
 			if j.cursor != "" {
 				if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", j.cursor); err == nil {
 					_ = db.Commit()
@@ -420,7 +422,7 @@ func (j *ptCatJob) run(r *ptRun, covSID string) string {
 				}
 			}
 		}
-		s.close()
+		s.Close()
 	}
 	if !j.archive {
 		return ""

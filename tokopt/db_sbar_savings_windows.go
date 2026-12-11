@@ -37,6 +37,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -70,7 +72,7 @@ func dbSbarMust(err error) {
 	if err == nil {
 		return
 	}
-	if pe := colDBErr(err); pe != nil {
+	if pe := store.ColDBErr(err); pe != nil {
 		panic(dbSbarSQL{pe})
 	}
 	pyx.PtQFail("db_sbar_query_error_not_sqlite")
@@ -80,7 +82,7 @@ func dbSbarMust(err error) {
 func dbSbarCatchSQL(fn func()) *platform.SqlError {
 	exc, _ := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbSbarSQL, colDBError:
+		case dbSbarSQL, store.ColDBError:
 			return true
 		}
 		return false
@@ -88,8 +90,8 @@ func dbSbarCatchSQL(fn func()) *platform.SqlError {
 	switch r := exc.(type) {
 	case dbSbarSQL:
 		return r.err
-	case colDBError:
-		pe := colDBErr(r.err)
+	case store.ColDBError:
+		pe := store.ColDBErr(r.Err)
 		if pe == nil {
 			pyx.PtQFail("db_sbar_db_error_not_sqlite")
 		}
@@ -172,8 +174,8 @@ func dbSbarBuckets(c *dbCtx, db *platform.SqlDB, cutoff string, sid *string, byD
 	if byDay {
 		day = "substr(timestamp, 1, 10)"
 	}
-	seTable := colCountedTable(db, "savings_events")
-	cols, err := dbPricingColumns(db, colCountedTable(db, "savings_events"))
+	seTable := store.ColCountedTable(db, "savings_events")
+	cols, err := dbPricingColumns(db, store.ColCountedTable(db, "savings_events"))
 	dbSbarMust(err)
 	kind := dbPricingReexpandType("")
 	if !cols["detail"] {
@@ -183,7 +185,7 @@ func dbSbarBuckets(c *dbCtx, db *platform.SqlDB, cutoff string, sid *string, byD
 		"SUM(cost_saved_usd) FROM " + seTable + " WHERE timestamp >= ? " + scope +
 		"GROUP BY 1, 2 ORDER BY 4 DESC"
 	ceSQL := "SELECT " + day + ", feature, COUNT(*), SUM(original_tokens), " +
-		"SUM(compressed_tokens), model, session_uuid, session_id FROM " + colCountedTable(db, "compression_events") + " " +
+		"SUM(compressed_tokens), model, session_uuid, session_id FROM " + store.ColCountedTable(db, "compression_events") + " " +
 		"WHERE timestamp >= ? " + scope +
 		"AND (tier IS NULL OR tier = 'measured') " +
 		"GROUP BY 1, feature, model, session_uuid, session_id"
@@ -575,7 +577,7 @@ func dbSbarCountedHeadline(c *dbCtx) (out any) {
 		switch p.(type) {
 		case runtime.Error: // a fault of the port goes on
 			return false
-		case error, dbSvStoryExc, colDBError:
+		case error, dbSvStoryExc, store.ColDBError:
 			return true
 		}
 		return false

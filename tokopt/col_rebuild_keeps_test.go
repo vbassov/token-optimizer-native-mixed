@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -22,7 +24,7 @@ func rkLedger(t *testing.T) *platform.SqlDB {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	if err := db.Script(colSchemaSQL); err != nil {
+	if err := db.Script(store.ColSchemaSQL); err != nil {
 		t.Fatal(err)
 	}
 	for _, q := range []string{
@@ -75,10 +77,10 @@ func TestRebuildWipeKeepsRecordedSavings(t *testing.T) {
 func TestRebuildWithoutTranscriptsChangesNothing(t *testing.T) {
 	db := rkLedger(t)
 	saved := colDepFindAllJSONL
-	colDepFindAllJSONL = func(*colEnv) []colFile { return nil }
+	colDepFindAllJSONL = func(*store.ColEnv) []colFile { return nil }
 	t.Cleanup(func() { colDepFindAllJSONL = saved })
 
-	out := colCore(&colEnv{DB: db, Rebuild: true, Quiet: true})
+	out := colCore(&store.ColEnv{DB: db, Rebuild: true, Quiet: true})
 	if !out.NoFiles {
 		t.Error("NoFiles not reported")
 	}

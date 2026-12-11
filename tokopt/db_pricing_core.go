@@ -9,7 +9,7 @@ package main
 // leaves it after import: the literal cards, the retired Sonnet date gate, the
 // long-context cards, pricing/prices.json and its TOKEN_OPTIMIZER_PRICES_FILE /
 // TOKEN_OPTIMIZER_BUNDLED_PRICES / TOKEN_OPTIMIZER_PRICING_AS_OF switches), loaded once
-// per build. The cost formula is compute.go's modelCost; the exact-card lookup is
+// per build. The cost formula is compute.go's transcript.ModelCost; the exact-card lookup is
 // ups_resume_book.go's upsExactCard.
 //
 // Mirrors (skills/token-optimizer/scripts/):
@@ -27,14 +27,18 @@ package main
 //	routing_advisor.py: platform_row / baseline (through ssRoutingBody)
 //
 // Conventions: a model or tier argument "" is Python's None (tier None =
-// _load_pricing_tier()). Hand-offs of the reused collect/compute code (colFail,
-// colDBFail, fb) become pyx.PtQFail("db_pricing_...").
+// _load_pricing_tier()). Hand-offs of the reused collect/compute code (store.ColFail,
+// store.ColDBFail, fb) become pyx.PtQFail("db_pricing_...").
 
 import (
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -44,7 +48,7 @@ import (
 // prices.json), built once per build from the environment the build sees. prices.json is
 // read from the build's plugin root (Python: next to measure.py); without one the
 // collect loader hands off.
-func dbPricingTables(c *dbCtx) colPrices {
+func dbPricingTables(c *dbCtx) prices.ColPrices {
 	return c.Memo("db_pricing.tables", func() any {
 		env := *c.Env
 		env.Lookup = func(k string) (string, bool) {
@@ -56,8 +60,8 @@ func dbPricingTables(c *dbCtx) colPrices {
 			platform.PtPluginRoot = c.PluginRoot
 			defer func() { platform.PtPluginRoot = saved }()
 		}
-		return colLoadPrices(&colEnv{Env: &env})
-	}).(colPrices)
+		return prices.ColLoadPrices(&store.ColEnv{Env: &env})
+	}).(prices.ColPrices)
 }
 
 // dbPricingTier mirrors pricing._load_pricing_tier() -> str (outside a status-bar
@@ -74,9 +78,9 @@ func dbPricingTierOr(c *dbCtx, tier string) string {
 
 // dbPricingTierData mirrors PRICING_TIERS.get(tier, PRICING_TIERS["anthropic"]) (tier "" = the
 // configured tier): its claude_models and claude_models_lc tables. Read only.
-func dbPricingTierData(c *dbCtx, tier string) *colTier {
+func dbPricingTierData(c *dbCtx, tier string) *prices.ColTier {
 	defer dbGuard(dbPricingGuard)
-	return dbPricingTables(c).tier(dbPricingTierOr(c, tier))
+	return dbPricingTables(c).Tier(dbPricingTierOr(c, tier))
 }
 
 // ---- _get_model_cost ---------------------------------------------------------------------
@@ -87,13 +91,13 @@ func dbPricingTierData(c *dbCtx, tier string) *colTier {
 // TTL split applies only when both are given).
 func dbPricingModelCost(c *dbCtx, model string, inp, out, cr, cc int64, tier string, cc1h, cc5m *int64, perRequest bool) float64 {
 	defer dbGuard(dbPricingGuard)
-	card := dbPricingTables(c).card(model, dbPricingTierOr(c, tier))
+	card := dbPricingTables(c).Card(model, dbPricingTierOr(c, tier))
 	split := cc1h != nil && cc5m != nil
-	b := buckets{inp: inp, out: out, cr: cr, cc: cc}
+	b := transcript.Buckets{Inp: inp, Out: out, Cr: cr, Cc: cc}
 	if split {
-		b.cc1h, b.cc5m = *cc1h, *cc5m
+		b.Cc1h, b.Cc5m = *cc1h, *cc5m
 	}
-	return modelCost(card, b, perRequest, split)
+	return transcript.ModelCost(card, b, perRequest, split)
 }
 
 // dbPricingModelCostN is dbPricingModelCost for Python numbers (an int or float token
@@ -108,9 +112,9 @@ func dbPricingModelCostN(c *dbCtx, model string, inp, out, cr, cc pyx.Num, tier 
 		}
 		return dbPricingModelCost(c, model, inp.I, out.I, cr.I, cc.I, tier, h, m, perRequest)
 	}
-	card := dbPricingTables(c).card(model, dbPricingTierOr(c, tier))
+	card := dbPricingTables(c).Card(model, dbPricingTierOr(c, tier))
 	if card.Kind != "claude" {
-		return modelCost(card, buckets{}, perRequest, false) // "none": 0.0
+		return transcript.ModelCost(card, transcript.Buckets{}, perRequest, false) // "none": 0.0
 	}
 	full := pyx.AddN(pyx.AddN(pyx.I(dbPricingIntN(inp)), pyx.I(dbPricingIntN(cr))), pyx.I(dbPricingIntN(cc)))
 	rates := card.Rates
@@ -118,7 +122,7 @@ func dbPricingModelCostN(c *dbCtx, model string, inp, out, cr, cc pyx.Num, tier 
 		rates = card.LC
 	}
 	term := func(n pyx.Num, k string) pyx.Num {
-		return pyx.DivN(pyx.MulN(n, pyx.Fl(rate(rates, k))), pyx.Fl(1e6))
+		return pyx.DivN(pyx.MulN(n, pyx.Fl(transcript.Rate(rates, k))), pyx.Fl(1e6))
 	}
 	var ccw pyx.Num
 	if split {
@@ -126,7 +130,7 @@ func dbPricingModelCostN(c *dbCtx, model string, inp, out, cr, cc pyx.Num, tier 
 		unsplit := pyx.MaxN(pyx.I(0), pyx.SubN(pyx.SubN(pyx.I(dbPricingIntN(cc)), s1h), s5m))
 		w1h, ok := rates["cache_write_1h"]
 		if !ok {
-			w1h = rate(rates, "cache_write")
+			w1h = transcript.Rate(rates, "cache_write")
 		}
 		ccw = pyx.AddN(pyx.DivN(pyx.MulN(s1h, pyx.Fl(w1h)), pyx.Fl(1e6)), term(pyx.AddN(s5m, unsplit), "cache_write"))
 	} else {
@@ -151,7 +155,7 @@ func dbPricingIntN(n pyx.Num) int64 {
 // tier has an exact rate card for the model id.
 func dbPricingIsPriced(c *dbCtx, model, tier string) bool {
 	defer dbGuard(dbPricingGuard)
-	return dbPricingTables(c).card(model, dbPricingTierOr(c, tier)).Priced
+	return dbPricingTables(c).Card(model, dbPricingTierOr(c, tier)).Priced
 }
 
 // dbPricingClaudeRates mirrors cache_policy._claude_rates_for_model(model, tier_data) ->
@@ -161,9 +165,9 @@ func dbPricingClaudeRates(c *dbCtx, model, tier string) map[string]float64 {
 	if model == "" {
 		return nil
 	}
-	td := dbPricingTables(c).tier(dbPricingTierOr(c, tier))
-	if key, ok := colClaudePriceKey(model, td.models); ok && key != "" {
-		return td.models[key]
+	td := dbPricingTables(c).Tier(dbPricingTierOr(c, tier))
+	if key, ok := prices.ColClaudePriceKey(model, td.Models); ok && key != "" {
+		return td.Models[key]
 	}
 	return nil
 }
@@ -172,8 +176,8 @@ func dbPricingClaudeRates(c *dbCtx, model, tier string) map[string]float64 {
 // dict | None (prompt nil = None: a card with a long-context twin is then unresolved).
 func dbPricingExactCard(c *dbCtx, model, tier string, prompt *int64) map[string]float64 {
 	defer dbGuard(dbPricingGuard)
-	td := dbPricingTables(c).tier(dbPricingTierOr(c, tier))
-	return upsExactCard(model, upsPriceTables{models: td.models, lc: td.lc}, prompt)
+	td := dbPricingTables(c).Tier(dbPricingTierOr(c, tier))
+	return upsExactCard(model, upsPriceTables{models: td.Models, lc: td.Lc}, prompt)
 }
 
 // dbPricingModelOutputRatePerMtok mirrors pricing._model_output_rate_per_mtok(model) ->
@@ -193,18 +197,18 @@ func dbPricingRoutingCardExact(c *dbCtx, model string) bool {
 		return false
 	}
 	p := dbPricingTables(c)
-	cards := map[string]colCard{}
-	for k, v := range p["anthropic"].models {
+	cards := map[string]prices.ColCard{}
+	for k, v := range p["anthropic"].Models {
 		cards[k] = v
 	}
 	if t, ok := p[dbPricingTier(c)]; ok {
-		for k, v := range t.models {
+		for k, v := range t.Models {
 			cards[k] = v
 		}
 	}
 	has := func(k string) bool { _, ok := cards[k]; return ok }
-	low := colPyLower(model)
-	if m := pyx.ReSearch(colLegacyIDRe(), low); m != nil {
+	low := prices.ColPyLower(model)
+	if m := pyx.ReSearch(prices.ColLegacyIDRe(), low); m != nil {
 		major, _ := pyx.PtQGroup(m, 1)
 		minor, hasMinor := pyx.PtQGroup(m, 2)
 		family, _ := pyx.PtQGroup(m, 3)
@@ -217,7 +221,7 @@ func dbPricingRoutingCardExact(c *dbCtx, model string) bool {
 		}
 		return has(key)
 	}
-	if m := pyx.ReSearch(colGenerationRe(), low); m != nil {
+	if m := pyx.ReSearch(prices.ColGenerationRe(), low); m != nil {
 		family, _ := pyx.PtQGroup(m, 1)
 		major, _ := pyx.PtQGroup(m, 2)
 		minor, hasMinor := pyx.PtQGroup(m, 3)
@@ -230,7 +234,7 @@ func dbPricingRoutingCardExact(c *dbCtx, model string) bool {
 		}
 		return has(key)
 	}
-	key, ok := colClaudePriceKey(model, cards)
+	key, ok := prices.ColClaudePriceKey(model, cards)
 	return ok && key != "" && has(key)
 }
 
@@ -301,7 +305,7 @@ func dbPricingStoredModelIsUnpriced(c *dbCtx, model any) bool {
 	if dbPricingRoutingCardExact(c, s) {
 		return false
 	}
-	_, known := dbPricingTierData(c, "").models[s]
+	_, known := dbPricingTierData(c, "").Models[s]
 	return !known
 }
 
@@ -310,7 +314,7 @@ var dbPricingGenerationKeyRe = pyx.LazyPy(`^(opus|sonnet|haiku|fable)_(\d+)(?:_(
 // dbPricingNewestGenerationModel mirrors pricing._newest_generation_model(family) -> str | None
 // ("" = None): the model id of the family's newest generation card in the configured tier.
 func dbPricingNewestGenerationModel(c *dbCtx, family string) string {
-	cards := dbPricingTierData(c, "").models
+	cards := dbPricingTierData(c, "").Models
 	keys := make([]string, 0, len(cards))
 	for k := range cards {
 		keys = append(keys, k)
@@ -445,7 +449,7 @@ func dbPricingCacheProfile(key string) pyx.JsonObj {
 // (profile_key, profile_dict).
 func dbPricingResolveCacheProfile(model, runtime string) (string, pyx.JsonObj) {
 	defer dbGuard(dbPricingGuard)
-	if n, ok := colNormalizeModelName(model); ok {
+	if n, ok := prices.ColNormalizeModelName(model); ok {
 		switch n {
 		case "fable", "opus", "sonnet", "haiku":
 			if runtime == "claude" {
@@ -506,7 +510,7 @@ func dbPricingResolveSessionModelUncached(c *dbCtx, sessionID string) string {
 			env = c.Getenv("ANTHROPIC_MODEL")
 		}
 		if env != "" {
-			if n, _ := colNormalizeModelName(env); n == "opus" || n == "sonnet" || n == "haiku" {
+			if n, _ := prices.ColNormalizeModelName(env); n == "opus" || n == "sonnet" || n == "haiku" {
 				result = n
 			}
 		}
@@ -542,7 +546,7 @@ func dbPricingRecentModel(c *dbCtx) string {
 	if err != nil {
 		return ""
 	}
-	if colEnsureActivityView(db) != nil {
+	if store.ColEnsureActivityView(db) != nil {
 		return ""
 	}
 	row, err := db.QueryRow("SELECT model_usage_json FROM session_activity " +
@@ -565,7 +569,7 @@ func dbPricingRecentModel(c *dbCtx) string {
 	var order []string
 	counts := map[string]int64{}
 	for _, kv := range mu {
-		nk, _ := colNormalizeModelName(kv.K)
+		nk, _ := prices.ColNormalizeModelName(kv.K)
 		if nk == "" {
 			nk = kv.K
 		}

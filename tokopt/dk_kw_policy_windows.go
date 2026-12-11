@@ -54,7 +54,7 @@ func dkKwOff(s string) bool {
 	return false
 }
 
-func (c *dkModCtx) env(key string) (string, bool) { return c.e.getenv(key) }
+func (c *dkModCtx) env(key string) (string, bool) { return c.e.LookupEnv(key) }
 
 // ---- values --------------------------------------------------------------------
 

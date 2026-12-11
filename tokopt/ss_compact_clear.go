@@ -26,6 +26,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -143,7 +145,7 @@ func ssPlanClear(c *ssCtx) *ssClearPlan {
 	if busy > math.MaxInt32 {
 		pyx.PtQFail("busy timeout beyond SQLite's int")
 	}
-	if !ptSessionIDOK(sid) {
+	if !store.PtSessionIDOK(sid) {
 		pyx.PtQFail("session id SessionStore would replace with a random fallback store")
 	}
 	p := &ssClearPlan{sid: sid, busyMS: int(busy), marker: !agent}
@@ -192,10 +194,10 @@ func (p *ssClearPlan) run(c *ssCtx) {
 		c.Warn(ssClearNoSID)
 		return
 	}
-	s := newPtStore(c.snap, p.sid)
-	s.busyMS = p.busyMS
+	s := store.NewPtStore(c.snap, p.sid)
+	s.BusyMS = p.busyMS
 	err := ssResetContextState(s)
-	s.close()
+	s.Close()
 	if err != nil {
 		if platform.IsOperational(err) {
 			c.Warn("[read_cache] --clear-compacted FAILED: " + ssExcText(err) + "; file_reads for " + p.sid +
@@ -220,8 +222,8 @@ func ssExcText(err error) string {
 }
 
 // ssResetContextState is SessionStore.reset_context_state(): one transaction.
-func ssResetContextState(s *ptStore) error {
-	db, err := s.connect()
+func ssResetContextState(s *store.PtStore) error {
+	db, err := s.Connect()
 	if err != nil {
 		return err
 	}
@@ -250,7 +252,7 @@ func ssResetContextState(s *ptStore) error {
 // ---- mark_context_reset ------------------------------------------------------------------------
 
 // ssMarkContextReset is session_store.mark_context_reset(sid) for an id that
-// passed ptSessionIDOK (so _context_reset_marker always names a file).
+// passed store.PtSessionIDOK (so _context_reset_marker always names a file).
 func ssMarkContextReset(c *ssCtx, sid string) {
 	marker := filepath.Join(c.snap, "tool-archive", sid, "context_reset_at")
 	held, err := ssPublishReset(marker, ptQEpoch(time.Now()))
@@ -266,11 +268,11 @@ func ssMarkContextReset(c *ssCtx, sid string) {
 // stripe lock stayed busy for 2 s, an error where Python raises OSError.
 func ssPublishReset(marker string, now float64) (bool, error) {
 	dir := filepath.Dir(marker)
-	if err := mkdirLeafMode(dir, 0o700); err != nil {
+	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return false, err
 	}
 	root := filepath.Join(filepath.Dir(filepath.Dir(dir)), "session-store")
-	if err := mkdirLeafMode(root, 0o700); err != nil {
+	if err := store.MkdirLeafMode(root, 0o700); err != nil {
 		return false, err
 	}
 	sum := sha256.Sum256([]byte(marker))

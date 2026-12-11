@@ -49,6 +49,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -231,7 +233,7 @@ func dbSvEstResumeFix(c *dbCtx, db *platform.SqlDB, cutoff string) dbSvEstFix {
 		if !cols["model_usage_breakdown_json"] {
 			return
 		}
-		table := colCountedTable(db, "savings_events")
+		table := store.ColCountedTable(db, "savings_events")
 		rows, err = db.Query("SELECT s.tokens_saved, s.cost_saved_usd, s.model, s.detail, "+
 			"  (SELECT l.model_usage_breakdown_json FROM session_log l "+
 			"   WHERE l.session_uuid = s.session_uuid ORDER BY l.id DESC LIMIT 1) "+

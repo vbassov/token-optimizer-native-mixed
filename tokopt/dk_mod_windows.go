@@ -33,6 +33,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -99,11 +103,11 @@ func dkModFail(reason string) pyx.JsonObj {
 
 // dkModCtx is the facade the booking modules use.
 type dkModCtx struct {
-	e      *colEnv
-	snap   string    // SNAPSHOT_DIR
-	prices colPrices // PRICING_TIERS (lazy)
-	tierN  string    // _load_pricing_tier() (lazy)
-	ready  bool      // trends.db checked: _init_trends_db would change nothing
+	e      *store.ColEnv
+	snap   string           // SNAPSHOT_DIR
+	prices prices.ColPrices // PRICING_TIERS (lazy)
+	tierN  string           // _load_pricing_tier() (lazy)
+	ready  bool             // trends.db checked: _init_trends_db would change nothing
 	// initErr: the class _init_trends_db raised (it raises the same again).
 	initErr string
 }
@@ -297,7 +301,7 @@ func ensureReady(c *dkModCtx) string {
 	if c.ready || c.initErr != "" {
 		return c.initErr
 	}
-	ok, class := trendsReadyClass(c.e.Env, "a trends.db the native _init_trends_db cannot create or migrate", trendsAnyErr)
+	ok, class := store.TrendsReadyClass(c.e.Env, "a trends.db the native _init_trends_db cannot create or migrate", store.TrendsAnyErr)
 	if ok {
 		c.ready = true
 		return ""
@@ -311,14 +315,14 @@ func connect(c *dkModCtx) *platform.SqlDB {
 	if class := ensureReady(c); class != "" {
 		dkModRaise(class)
 	}
-	db, err := colConnectTrendsErr(c.e.TrendsPath)
+	db, err := store.ColConnectTrendsErr(c.e.TrendsPath)
 	dkModDB(err)
 	return db
 }
 
-func (c *dkModCtx) allPrices() colPrices {
+func (c *dkModCtx) allPrices() prices.ColPrices {
 	if c.prices == nil {
-		c.prices = colLoadPrices(c.e)
+		c.prices = prices.ColLoadPrices(c.e)
 	}
 	return c.prices
 }
@@ -331,7 +335,9 @@ func (c *dkModCtx) tierName() string {
 }
 
 // card is the rate card _get_model_cost / _is_priced_model use for model.
-func (c *dkModCtx) card(model string) *priceCard { return c.allPrices().card(model, c.tierName()) }
+func (c *dkModCtx) card(model string) *transcript.PriceCard {
+	return c.allPrices().Card(model, c.tierName())
+}
 
 // modelStr is a model value for the pricing helpers: ok=false when it is
 // falsy (no card); a truthy non-str raises inside .lower(): not reproduced.
@@ -359,7 +365,7 @@ func (c *dkModCtx) cost(m any, inp, out, cr, cc, cc1h, cc5m int64) float64 {
 	if !ok {
 		return 0.0
 	}
-	return modelCost(c.card(s), buckets{inp: inp, out: out, cr: cr, cc: cc, cc1h: cc1h, cc5m: cc5m}, true, true)
+	return transcript.ModelCost(c.card(s), transcript.Buckets{Inp: inp, Out: out, Cr: cr, Cc: cc, Cc1h: cc1h, Cc5m: cc5m}, true, true)
 }
 
 // ---- sqlite ------------------------------------------------------------------

@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
 func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
@@ -41,10 +43,10 @@ func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 
 	// The archive hook found trends.db locked by collect and queued its row.
 	stamp := colTailLocalNaive("2026-12-10T10:00:01Z")
-	hook := &trendsRow{Table: "savings_events",
+	hook := &store.TrendsRow{Table: "savings_events",
 		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "detail", "origin"},
 		Vals: []any{stamp, "tool_archive", int64(29000), 0.087, fxUUID1, "replaced Read (120,000 chars -> 39 chars)", "local"}}
-	if !trendsSpool(e.SnapDir, hook) {
+	if !store.TrendsSpool(e.SnapDir, hook) {
 		t.Fatal("trendsSpool failed")
 	}
 
@@ -58,7 +60,7 @@ func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 	}
 	// The collect that held the lock scans the transcript before it drains.
 	pass("backfill with the hook row queued")
-	if n := trendsSpoolDrain(db, e.SnapDir, time.Minute); n != 1 {
+	if n := store.TrendsSpoolDrain(db, e.SnapDir, time.Minute); n != 1 {
 		t.Fatalf("drain wrote %d rows, want 1", n)
 	}
 	pass("backfill after the drain")

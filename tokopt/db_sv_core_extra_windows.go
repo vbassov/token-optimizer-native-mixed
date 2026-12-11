@@ -12,6 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -79,7 +83,7 @@ func dbSvCoreSumToolCalls(c *dbCtx, days int64) pyx.JsonObj {
 	db := dbSvCoreDB(c)
 	var rows [][]any
 	if dbSvCoreTry(func() {
-		if colEnsureActivityView(db) != nil {
+		if store.ColEnsureActivityView(db) != nil {
 			dbSvCoreThrow("sqlite3.Error")
 		}
 		res, err := db.Query("SELECT tool_calls_json FROM session_activity "+
@@ -92,7 +96,7 @@ func dbSvCoreSumToolCalls(c *dbCtx, days int64) pyx.JsonObj {
 		return out
 	}
 	for _, r := range rows {
-		for _, kv := range colSafeJSONDict(r[0]) {
+		for _, kv := range store.ColSafeJSONDict(r[0]) {
 			n, ok := dbPricingIntStrict(kv.V)
 			if !ok {
 				continue // TypeError / ValueError
@@ -209,7 +213,7 @@ func dbSvCoreLargeTranscripts(c *dbCtx, days int64) int64 {
 				continue
 			}
 			mtime := float64(st.ModTime().UnixNano()) / 1e9
-			if mtime >= cutoff && st.Size() > largeBytes && colTSIncomplete(p) {
+			if mtime >= cutoff && st.Size() > transcript.LargeBytes && colTSIncomplete(p) {
 				n++
 			}
 		}
@@ -257,11 +261,11 @@ func dbSvCoreStaleReads(c *dbCtx, days int64) pyx.JsonObj {
 // rate weighted by each priced model's share of the window's usage, else the session-model rate.
 func dbSvCoreWindowInputRate(c *dbCtx, days int64) float64 {
 	defer dbGuard(dbSvCoreGuard)
-	models := dbPricingTierData(c, "").models
+	models := dbPricingTierData(c, "").Models
 	shares, _ := pyx.PtQGet(dbPricingModelMixShares(c, int(days), "", ""), "shares", nil).(pyx.JsonObj)
 	weighted, priced := 0.0, 0.0
 	for _, kv := range shares {
-		key, ok := colClaudePriceKey(kv.K, models)
+		key, ok := prices.ColClaudePriceKey(kv.K, models)
 		if !ok || key == "" {
 			continue
 		}
@@ -286,7 +290,7 @@ func dbSvCoreWindowInputRate(c *dbCtx, days int64) float64 {
 // session model's input rate, else Sonnet's, else 3.0.
 func dbSvCoreCompressionCostPerMtok(c *dbCtx) float64 {
 	defer dbGuard(dbSvCoreGuard)
-	models := dbPricingTierData(c, "").models
+	models := dbPricingTierData(c, "").Models
 	card := models[dbPricingResolveSessionModel(c, "")]
 	if len(card) == 0 {
 		card = models["sonnet"]
@@ -311,7 +315,7 @@ func dbSvCoreProgressive(c *dbCtx, days int64) pyx.JsonObj {
 	var rows, reRows [][]any
 	var fullN, fullTok int64
 	if dbSvCoreTry(func() {
-		counted := colCountedTable(db, "savings_events")
+		counted := store.ColCountedTable(db, "savings_events")
 		var err error
 		rows, err = db.Query("SELECT event_type, COUNT(*), COALESCE(SUM(tokens_saved),0) "+
 			"FROM "+counted+" WHERE timestamp >= ? "+

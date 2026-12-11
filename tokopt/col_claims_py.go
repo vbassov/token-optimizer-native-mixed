@@ -6,8 +6,9 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"strconv"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -30,46 +31,14 @@ func colGetDef(o pyx.JsonObj, k string, def any) any {
 // colObjOrEmpty is `v or {}` for a value that must then be a dict (anything
 // else would raise AttributeError in Python: hand off).
 func colObjOrEmpty(v any) pyx.JsonObj {
-	if !colTruthy(v) {
+	if !store.ColTruthy(v) {
 		return pyx.JsonObj{}
 	}
 	o, ok := v.(pyx.JsonObj)
 	if !ok {
-		colFail("dict_expected")
+		store.ColFail("dict_expected")
 	}
 	return o
-}
-
-// colTruthy is bool(v).
-func colTruthy(v any) bool {
-	switch x := v.(type) {
-	case nil:
-		return false
-	case bool:
-		return x
-	case string:
-		return x != ""
-	case int:
-		return x != 0
-	case int64:
-		return x != 0
-	case float64:
-		return x != 0
-	case json.Number:
-		return pyx.TruthyAny(x)
-	case pyx.Num:
-		return x.Truthy()
-	case pyx.JsonObj:
-		return len(x) > 0
-	case []any:
-		return len(x) > 0
-	case []string:
-		return len(x) > 0
-	case map[string]any:
-		return len(x) > 0
-	}
-	colFail("truthiness_of_unexpected_type")
-	return false
 }
 
 // colNum is v as a Python number (bool counts); ok=false otherwise.
@@ -80,14 +49,14 @@ func colAddNum(a, b any) any {
 	x, ok1 := colNum(a)
 	y, ok2 := colNum(b)
 	if !ok1 || !ok2 {
-		colFail("add_of_non_numbers")
+		store.ColFail("add_of_non_numbers")
 	}
 	return pyx.AddN(x, y).Value()
 }
 
 // colOr is `v or def`.
 func colOr(v, def any) any {
-	if colTruthy(v) {
+	if store.ColTruthy(v) {
 		return v
 	}
 	return def
@@ -109,7 +78,7 @@ func colBind(v any) any {
 		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				colFail("bind_int_beyond_int64")
+				store.ColFail("bind_int_beyond_int64")
 			}
 			return n
 		}
@@ -117,7 +86,7 @@ func colBind(v any) any {
 	case pyx.Num:
 		return x.Value()
 	}
-	colFail("bind_unsupported_type")
+	store.ColFail("bind_unsupported_type")
 	return nil
 }
 
@@ -135,31 +104,22 @@ func colCopyObj(o pyx.JsonObj) pyx.JsonObj { return append(pyx.JsonObj(nil), o..
 // colDumps is json.dumps(v).
 func colDumps(v any) string {
 	if o, ok := v.(map[string]any); ok && len(o) > 1 {
-		colFail("dumps_of_unordered_map")
+		store.ColFail("dumps_of_unordered_map")
 	}
 	return pyx.JsonDumps(v, true, false)
-}
-
-// colDBErr is err as a *platform.SqlError (Python's sqlite3.Error), nil otherwise.
-func colDBErr(err error) *platform.SqlError {
-	var pe *platform.SqlError
-	if errors.As(err, &pe) {
-		return pe
-	}
-	return nil
 }
 
 // colMust is `conn.execute(...)` whose sqlite3.Error Python lets propagate.
 func colMust(err error) {
 	if err != nil {
-		colDBFail(err)
+		store.ColDBFail(err)
 	}
 }
 
 // colSW is upgrade_drain_control.session_write(conn, sql, params[, many]):
 // ok=false is None; err is a sqlite3.Error it raised.
 func colSW(db *platform.SqlDB, sql string, args []any, many [][]any) (rows int64, ok bool, err error) {
-	if err, caught := catchSQL(func() {
+	if err, caught := store.CatchSQL(func() {
 		if args != nil {
 			args = colBindAll(args)
 		}

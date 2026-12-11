@@ -21,6 +21,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -683,16 +685,16 @@ func ptLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string,
 }
 
 func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
-	if mkdirLeafMode(snap, 0o700) != nil || os.Chmod(snap, 0o700) != nil {
+	if store.MkdirLeafMode(snap, 0o700) != nil || os.Chmod(snap, 0o700) != nil {
 		return
 	}
-	row := &trendsRow{Table: "savings_events",
+	row := &store.TrendsRow{Table: "savings_events",
 		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "detail", "origin"},
 		Vals: []any{pyx.PtPyNowISO(time.Now()), eventType, tokens, float64(tokens) * costPerMtok / 1_000_000, sid, detail, platform.PtRunOrigin()}}
 	dbPath := filepath.Join(snap, "trends.db")
 	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
-		trendsSpoolOnBusy(snap, err, row)
+		store.TrendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	defer db.Close()
@@ -710,8 +712,8 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 	}
 	// A locked trends.db (collect committing) queues the row instead of
 	// dropping it; collect writes it in (trends_spool.go).
-	if err := trendsWriteRows(db, row); err != nil {
-		trendsSpoolOnBusy(snap, err, row)
+	if err := store.TrendsWriteRows(db, row); err != nil {
+		store.TrendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	for _, suf := range []string{"", "-wal", "-shm"} {

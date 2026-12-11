@@ -29,6 +29,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -205,7 +207,7 @@ func upsSavingsRowFor(e *platform.Env, eventType string, tokens int64, sid, deta
 	if !has {
 		rate = 15.0
 	}
-	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate or create", trendsAnyErr) {
+	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate or create", store.TrendsAnyErr) {
 		return nil // _log_savings_event's except Exception: no row
 	}
 	r := &upsSavingsRow{eventType: eventType, sid: sid, detail: detail, model: model, tokens: tokens,
@@ -235,14 +237,14 @@ func (r *upsSavingsRow) write(e *platform.Env) {
 	if !ok {
 		return
 	}
-	trendsWriteOrSpool(path, ptSavingsRow(r.eventType, r.tokens, r.cost, r.sid, r.uuid, r.detail, r.model,
+	store.TrendsWriteOrSpool(path, ptSavingsRow(r.eventType, r.tokens, r.cost, r.sid, r.uuid, r.detail, r.model,
 		r.unjoinable, platform.PtRunOrigin()))
 }
 
 // ptSavingsRow is one savings_events row of _log_savings_event, stamped now.
 func ptSavingsRow(eventType string, tokens int64, cost float64, sid string, uuid any, detail, model string,
-	unjoinable int64, origin string) *trendsRow {
-	return &trendsRow{Table: "savings_events",
+	unjoinable int64, origin string) *store.TrendsRow {
+	return &store.TrendsRow{Table: "savings_events",
 		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "session_uuid",
 			"detail", "model", "unjoinable", "origin"},
 		Vals: []any{pyx.PtPyNowISO(time.Now()), eventType, tokens, cost, sid, uuid, detail, model, unjoinable, origin}}
@@ -261,7 +263,7 @@ func upsCalibrate(e *platform.Env, rawSID, filepath string, outputs func() ([]in
 	if u := pyx.PtExtractSessionUUID(sid); u != "" {
 		uuid = u
 	}
-	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate or create", trendsAnyErr) {
+	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate or create", store.TrendsAnyErr) {
 		return nil // except Exception: return 0
 	}
 	path, ok := e.TrendsDB()
@@ -445,7 +447,7 @@ func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 
 	calSID := sessionID
 	if calSID == "" {
-		calSID = envOr(e, "CLAUDE_SESSION_ID")
+		calSID = store.EnvOr(e, "CLAUDE_SESSION_ID")
 	}
 	var before, outs []int64
 	read, readOK := false, false

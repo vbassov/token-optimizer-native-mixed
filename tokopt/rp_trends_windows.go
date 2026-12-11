@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -297,7 +299,7 @@ func rpCompressionCoverage(c *dbCtx, days int64) pyx.JsonObj {
 	if err != nil {
 		pyx.PtQFail("trends.db unreadable") // Python reports the exception text under "error"
 	}
-	table := colCountedTable(db, "compression_events")
+	table := store.ColCountedTable(db, "compression_events")
 	cutoff := dbSvCoreCutoffISO(c, days)
 	rows, err := db.Query("SELECT feature, tier, COUNT(*) as cnt, "+
 		"SUM(original_tokens) as orig, SUM(compressed_tokens) as comp, "+

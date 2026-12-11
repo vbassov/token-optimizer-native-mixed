@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	storepkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -111,13 +113,13 @@ func exRows(query, sid string) [][]any {
 	if !ok {
 		pyx.PtQFail("snapshot dir does not resolve")
 	}
-	store := newPtStore(snap, sid)
-	db, err := store.connect()
+	store := storepkg.NewPtStore(snap, sid)
+	db, err := store.Connect()
 	if err != nil {
 		pyx.PtQFail("session store does not open") // Python prints "Search failed: ..."
 	}
-	defer store.close()
-	if ptFTS5Available != nil && *ptFTS5Available {
+	defer store.Close()
+	if storepkg.PtFTS5Available != nil && *storepkg.PtFTS5Available {
 		rows, err := db.Query(exSearchFTS, query, exSearchLimit)
 		if err == nil {
 			return rows
@@ -154,7 +156,7 @@ func exSearch(o *exOptions) *exResult {
 		}
 		sid = env
 	}
-	if !ptSessionIDOK(sid) {
+	if !storepkg.PtSessionIDOK(sid) {
 		pyx.PtQFail("a random fallback store")
 	}
 	rows := exRows(query, sid)

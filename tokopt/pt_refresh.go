@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -173,7 +175,7 @@ func ptRefreshPlan(filePath string) (*ptRefreshJob, bool) {
 
 // run is the refresh after get_file_entry returned a row; epoch is what
 // snapshot_reset_epoch returned (nil = "unavailable").
-func (j *ptRefreshJob) run(s *ptStore, db *platform.SqlDB, filePath string, row map[string]any, epoch *int64) {
+func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string, row map[string]any, epoch *int64) {
 	purge := func() {
 		_, _ = db.Exec("DELETE FROM file_reads WHERE file_path = ?", filePath)
 		_ = db.Commit()
@@ -224,7 +226,7 @@ func (j *ptRefreshJob) run(s *ptStore, db *platform.SqlDB, filePath string, row 
 	now := platform.PtNow()
 	if haveNew {
 		contentHash = newHash
-		if !s.overSizeCap() {
+		if !s.OverSizeCap() {
 			if _, err := db.Exec(`INSERT INTO cached_content (file_path, content, content_hash, cached_at)
                VALUES (?, ?, ?, ?)
                ON CONFLICT(file_path) DO UPDATE SET

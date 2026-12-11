@@ -20,6 +20,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -144,7 +146,7 @@ func ptQTailRecords(path string, n int) (recs []any, ok bool) {
 // lines of the transcript index (a file over LARGE_BYTES is never read
 // directly). ok=false is an OSError.
 func ptQIndexedTail(path string, n int) (recs []any, ok bool) {
-	defer colAsSkip("transcript index: ")
+	defer store.ColAsSkip("transcript index: ")
 	src, err := colTSOpenIndexed(path)
 	if err != nil {
 		return nil, false

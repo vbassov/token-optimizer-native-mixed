@@ -30,6 +30,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -57,7 +59,7 @@ type ptQPulse struct {
 
 // homeRedirected is runtime._compute_home_redirected().
 func homeRedirected(e *platform.Env) bool {
-	if pyx.StripSpace(envOr(e, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
+	if pyx.StripSpace(store.EnvOr(e, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
 	real, err := windows.KnownFolderPath(windows.FOLDERID_Profile, 0)
@@ -94,7 +96,7 @@ func homeRedirected(e *platform.Env) bool {
 // write (noop-sandbox / -tombstoned / -disabled / -install-failed /
 // pulse-throttled).
 func planDaemonPulse(e *platform.Env, pluginRoot string) *ptQPulse {
-	if pyx.StripSpace(envOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(e) {
+	if pyx.StripSpace(store.EnvOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(e) {
 		return nil // noop-sandbox (frozen at measure import)
 	}
 	snap, ok := platform.PtSnapshotDir()

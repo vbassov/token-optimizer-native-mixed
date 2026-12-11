@@ -39,6 +39,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -90,7 +92,7 @@ func colTSKey(path string) (string, bool) {
 func colTSConnect() (*platform.SqlDB, error) {
 	snap, ok := platform.PtSnapshotDir()
 	if !ok {
-		colFail("transcript_index_snapshot_dir")
+		store.ColFail("transcript_index_snapshot_dir")
 	}
 	if err := os.MkdirAll(snap, 0o777); err != nil {
 		return nil, err
@@ -130,7 +132,7 @@ func colTSOpenIndexed(path string) (io.ReadCloser, error) {
 			// Python serves the lines it kept; they are re-read from the index here.
 			snap, ok := platform.PtSnapshotDir()
 			if !ok {
-				colFail("transcript_index_snapshot_dir")
+				store.ColFail("transcript_index_snapshot_dir")
 			}
 			if db, ok := platform.SqlConnectRO(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond); ok {
 				if r, err := colTSRows(db, key); err == nil {
@@ -367,13 +369,13 @@ func colTSResumePoint(db *platform.SqlDB, f *os.File, key, identity string, size
 	}
 	off, ok := row[1].(int64)
 	if !ok {
-		colFail("transcript_index_offset_type") // a float seeks with TypeError, None compares with TypeError
+		store.ColFail("transcript_index_offset_type") // a float seeks with TypeError, None compares with TypeError
 	}
 	switch {
 	case off > size:
 		return 0, 0, identity, true, nil
 	case off < 0:
-		colFail("transcript_index_offset_negative") // read(-n) hashes the whole file
+		store.ColFail("transcript_index_offset_negative") // read(-n) hashes the whole file
 	}
 	anchor, err := colTSAnchor(f, off)
 	if err != nil {
@@ -384,7 +386,7 @@ func colTSResumePoint(db *platform.SqlDB, f *os.File, key, identity string, size
 	}
 	sk, ok := row[5].(int64)
 	if !ok {
-		colFail("transcript_index_skipped_type")
+		store.ColFail("transcript_index_skipped_type")
 	}
 	return off, sk, identity, false, nil
 }
@@ -502,7 +504,7 @@ func colTSProjectLine(line []byte) (string, int) {
 	}
 	v, err := colTSLoads(string(b))
 	if err == pyx.ErrPyJSONUnsure {
-		colFail("transcript_index_deep_json")
+		store.ColFail("transcript_index_deep_json")
 	}
 	if err != nil {
 		return "", colTSSkipped
@@ -653,18 +655,18 @@ func (r *colTSReader) Read(p []byte) (int, error) {
 		}
 		if !r.st.Step() {
 			if r.st.Err() != nil {
-				colFail("transcript_index_read") // sqlite3.Error inside the reader's loop
+				store.ColFail("transcript_index_read") // sqlite3.Error inside the reader's loop
 			}
 			r.done = true
 			continue
 		}
 		if r.st.ColumnType(0) != sqlite3.TEXT {
-			colFail("transcript_index_record_type")
+			store.ColFail("transcript_index_record_type")
 		}
 		if r.raw {
 			text := r.st.ColumnText(0)
 			if !utf8.ValidString(text) {
-				colFail("transcript_index_record_utf8") // sqlite3 cannot decode the column
+				store.ColFail("transcript_index_record_utf8") // sqlite3 cannot decode the column
 			}
 			r.line = append(append(r.line[:0], text...), '\n')
 		} else {
@@ -731,11 +733,11 @@ func colTSCompact(dst []byte, data string) []byte {
 
 func colTSCompactSlow(dst []byte, data string) []byte {
 	if !utf8.ValidString(data) {
-		colFail("transcript_index_record_utf8") // sqlite3 cannot decode the column
+		store.ColFail("transcript_index_record_utf8") // sqlite3 cannot decode the column
 	}
 	v, err := pyx.JsonLoads(data)
 	if err != nil {
-		colFail("transcript_index_record_json")
+		store.ColFail("transcript_index_record_json")
 	}
 	var b strings.Builder
 	colTSDumpCompact(&b, v)
@@ -768,7 +770,7 @@ func colTSDumpCompact(b *strings.Builder, v any) {
 	case nil, bool, string, float64, json.Number:
 		pyx.JsonDumpTo(b, x, false, false)
 	default:
-		colFail("transcript_index_record_value")
+		store.ColFail("transcript_index_record_value")
 	}
 }
 

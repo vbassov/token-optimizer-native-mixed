@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -89,7 +91,7 @@ func prrTrendsModel() (string, bool) {
 		}
 		// _init_trends_db also creates a missing database, before the row is written.
 		// except (sqlite3.Error, json.JSONDecodeError, OSError): pass
-		if !trendsReadyOr(e, "trends model: _init_trends_db", trendsSQLite|trendsOSError) {
+		if !store.TrendsReadyOr(e, "trends model: _init_trends_db", store.TrendsSQLite|store.TrendsOSError) {
 			return "sonnet"
 		}
 		db, ok := platform.SqlConnectRO(path, 5*time.Second)
@@ -97,7 +99,7 @@ func prrTrendsModel() (string, bool) {
 			pyx.PtQFail("trends model: trends.db unreadable")
 		}
 		defer db.Close()
-		if colEnsureActivityView(db) != nil {
+		if store.ColEnsureActivityView(db) != nil {
 			return "sonnet" // sqlite3.Error: caught
 		}
 		row, err := db.QueryRow("SELECT model_usage_json FROM session_activity " +
@@ -326,7 +328,7 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 // prrSavingsBusy is the busy wait of the savings write. It was 5 s; a row
 // that finds trends.db locked longer is queued (trends_spool.go), so the Read
 // hook no longer waits out a collect.
-const prrSavingsBusy = trendsHookBusy
+const prrSavingsBusy = store.TrendsHookBusy
 
 // write is the body of _log_savings_event after the planning; true when the
 // row was read back, or queued for collect when trends.db was locked.
@@ -334,18 +336,18 @@ func write(s *prrSavings, snap string) bool {
 	if s == nil {
 		return false
 	}
-	if err := mkdirLeafMode(snap, 0o777); err != nil {
+	if err := store.MkdirLeafMode(snap, 0o777); err != nil {
 		return false
 	}
 	row := ptSavingsRow(s.eventType, s.tokens, s.cost, s.sessionID, s.uuid, s.detail, s.model, s.unjoinable,
 		platform.PtRunOrigin())
 	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
 	if err != nil {
-		return trendsSpoolOnBusy(snap, err, row)
+		return store.TrendsSpoolOnBusy(snap, err, row)
 	}
 	defer db.Close()
-	if err := trendsWriteRows(db, row); err != nil {
-		return trendsSpoolOnBusy(snap, err, row)
+	if err := store.TrendsWriteRows(db, row); err != nil {
+		return store.TrendsSpoolOnBusy(snap, err, row)
 	}
 	got, err := db.QueryRow("SELECT 1 FROM savings_events WHERE rowid = last_insert_rowid()")
 	return err == nil && got != nil

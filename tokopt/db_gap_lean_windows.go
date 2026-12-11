@@ -24,6 +24,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -67,17 +69,17 @@ func dbGapLeanState(c *dbCtx) *dbGapLean {
 }
 
 // dbGapLeanTry runs fn as verified_summary's `except Exception`: true when an
-// exception escaped it. A colFail of the reused collect code hands off.
+// exception escaped it. A store.ColFail of the reused collect code hands off.
 func dbGapLeanTry(fn func()) bool {
 	exc, raised := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbGapLeanRaise, dbSvCoreRaise, colDBError, colTBExc, colHandoff:
+		case dbGapLeanRaise, dbSvCoreRaise, store.ColDBError, colTBExc, store.ColHandoff:
 			return true
 		}
 		return false
 	})
-	if h, isHandoff := exc.(colHandoff); isHandoff {
-		pyx.PtQFail("db_gap_lean_" + colReasonSlug(h.why))
+	if h, isHandoff := exc.(store.ColHandoff); isHandoff {
+		pyx.PtQFail("db_gap_lean_" + colReasonSlug(h.Why))
 	}
 	return raised
 }
@@ -586,7 +588,7 @@ func dbGapLeanDeliveries(path string) ([]dbGapLeanDelivery, bool) {
 			continue
 		}
 		att := dbGapLeanOrDict(colGet(obj, "attachment"))
-		if !colCtdJSONEqStr(colGet(obj, "type"), "attachment") || colTruthy(colGet(obj, "isSidechain")) {
+		if !colCtdJSONEqStr(colGet(obj, "type"), "attachment") || store.ColTruthy(colGet(obj, "isSidechain")) {
 			continue
 		}
 		attD := dbGapLeanMustDict(att)
@@ -633,7 +635,7 @@ func dbGapLeanLoadsLine(lb []byte) pyx.JsonObj {
 
 // dbGapLeanOrDict is `v or {}` (still any: a truthy non-dict raises only where .get runs).
 func dbGapLeanOrDict(v any) any {
-	if !colTruthy(v) {
+	if !store.ColTruthy(v) {
 		return pyx.JsonObj{}
 	}
 	return v

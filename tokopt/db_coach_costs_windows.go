@@ -20,6 +20,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -324,7 +328,7 @@ func dbCoachSortByCost(l []pyx.JsonObj) {
 
 // dbCoachSubagentCosts is sessions._analyze_subagent_costs(path, tier): per agent type, the
 // tokens, cost and dominant model of the session's subagent transcripts.
-func dbCoachSubagentCosts(c *dbCtx, e *colEnv, path, tier string) []pyx.JsonObj {
+func dbCoachSubagentCosts(c *dbCtx, e *store.ColEnv, path, tier string) []pyx.JsonObj {
 	type entry struct {
 		tokens pyx.Num
 		cost   float64
@@ -341,7 +345,7 @@ func dbCoachSubagentCosts(c *dbCtx, e *colEnv, path, tier string) []pyx.JsonObj 
 		dom, totalIn, totalOut, cost := dbCoachSessionCost(c, parsed, tier)
 		agent := mcScAgentType(sf)
 		norm := dom
-		if n, ok := colNormalizeModelName(dom); ok && n != "" {
+		if n, ok := prices.ColNormalizeModelName(dom); ok && n != "" {
 			norm = n
 		}
 		en, seen := byType[agent]
@@ -379,13 +383,13 @@ func dbCoachSubagentCosts(c *dbCtx, e *colEnv, path, tier string) []pyx.JsonObj 
 // dbCoachCostlyPrompts is sessions._extract_costly_prompts(path, tier=tier, top_n=topN): each
 // real user prompt with the usage and cost of the assistant record that answers it, costliest
 // first. An OSError while reading keeps what was read.
-func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []pyx.JsonObj {
+func dbCoachCostlyPrompts(c *dbCtx, e *store.ColEnv, path, tier string, topN int) []pyx.JsonObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // open_transcript's stat / open raises OSError: caught
 	}
 	var f io.ReadCloser
-	if st.Size() > largeBytes {
+	if st.Size() > transcript.LargeBytes {
 		f, err = colTSOpenIndexed(path) // open_transcript reads the transcript index
 	} else {
 		f, err = os.Open(path)
@@ -404,7 +408,7 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []py
 			return
 		}
 		text := pyx.CmDecodeUTF8Replace(line)
-		if len(line) > maxLineChars && pyx.RuneLen(text) > maxLineChars {
+		if len(line) > transcript.MaxLineChars && pyx.RuneLen(text) > transcript.MaxLineChars {
 			return
 		}
 		v, jerr := pyx.JsonLoads(text)
@@ -458,7 +462,7 @@ func dbCoachCostlyPrompts(c *dbCtx, e *colEnv, path, tier string, topN int) []py
 				}
 				cost := dbCoachPriceParts(c, dbCoachBilledParts(c, usage, model, tier), tier)
 				norm := model
-				if n, ok := colNormalizeModelName(model); ok && n != "" {
+				if n, ok := prices.ColNormalizeModelName(model); ok && n != "" {
 					norm = n
 				}
 				pending = append(pending,

@@ -78,7 +78,7 @@ jobs:
             echo "The daily price refresh found changes."
             echo
             if [ "${{ steps.tests.outcome }}" != "success" ]; then
-              echo "**The price check failed with the new prices.** Update the literals in tokopt/col_ctx_price.go; see the workflow run log."
+              echo "**The price check failed with the new prices.** Update the literals in tokopt/internal/prices/col_ctx_price.go; see the workflow run log."
               echo
             fi
             echo "The full suite runs on this branch (Tests workflow); see the checks."

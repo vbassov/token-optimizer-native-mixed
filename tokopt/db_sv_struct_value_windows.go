@@ -13,7 +13,7 @@ package main
 //	  _completeness                              dbSvStructCanonical
 //	structural_listing.first_listing_chars / observe / apply_listing_check /
 //	  listing_growth                             dbSvStructListing*
-//	fixture_context.benchmark_path               colBenchTranscriptPatterns
+//	fixture_context.benchmark_path               store.ColBenchTranscriptPatterns
 //
 // Python exceptions travel as dbTrendsRaise / ssStructRaise panics (see
 // db_trends_windows.go); the callers in db_sv_struct_windows.go decide what
@@ -30,6 +30,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -122,7 +124,7 @@ func dbSvStructCloud(db *platform.SqlDB) map[string]bool {
 		if !names[table] {
 			continue
 		}
-		cols, err := colTableColumns(db, table)
+		cols, err := store.ColTableColumns(db, table)
 		if err != nil {
 			return out
 		}
@@ -147,7 +149,7 @@ func dbSvStructBenchmark(path any) bool {
 		return false
 	}
 	text := strings.ReplaceAll(dbSvStructStr(path, "path_not_str"), `\`, "/")
-	for _, pat := range colBenchTranscriptPatterns {
+	for _, pat := range store.ColBenchTranscriptPatterns {
 		if colFnmatchCase(text, pat) {
 			return true
 		}
@@ -700,7 +702,7 @@ func dbSvStructEpoch(t pyx.JsonObj, k string) float64 {
 // dbSvStructCoverage is structural_value.call_coverage(conn, start).
 func dbSvStructCoverage(db *platform.SqlDB, start string) pyx.JsonObj {
 	unknown := int64(0)
-	if colEnsureActivityView(db) == nil {
+	if store.ColEnsureActivityView(db) == nil {
 		if row, err := db.QueryRow("SELECT COALESCE(SUM(CASE WHEN COALESCE(api_calls_known,0)=0 THEN 1 ELSE 0 END),0) "+
 			"FROM session_activity WHERE date >= ?", start); err == nil && row != nil {
 			unknown = dbSvStructIntOr0(row[0])

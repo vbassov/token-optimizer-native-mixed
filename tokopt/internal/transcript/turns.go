@@ -1,4 +1,4 @@
-package main
+package transcript
 
 // Port of sessions.parse_session_turns (Claude transcripts), line for line.
 
@@ -88,7 +88,7 @@ func (t *turn) encode() []byte {
 	return o.Encode()
 }
 
-func computeTurns(j *jobState, lines func(func(pyx.Val) bool)) []byte {
+func ComputeTurns(j *JobState, lines func(func(pyx.Val) bool)) []byte {
 	var turns []*turn
 	byKey := map[string]*turn{}
 	partsByKey := map[string][]part{}

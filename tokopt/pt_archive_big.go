@@ -22,6 +22,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -195,7 +197,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	}
 	tuid, ok1 := tuidV.(string)
 	sid, ok2 := sidV.(string)
-	if !ok1 || !ok2 || !ptSessionIDOK(sid) {
+	if !ok1 || !ok2 || !store.PtSessionIDOK(sid) {
 		return nil, false
 	}
 	if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
@@ -415,7 +417,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 	if st, err := os.Lstat(archiveDir); err == nil && (st.Mode()&os.ModeSymlink != 0 || !st.IsDir()) {
 		return ""
 	}
-	if err := mkdirLeafMode(archiveDir, 0o700); err != nil {
+	if err := store.MkdirLeafMode(archiveDir, 0o700); err != nil {
 		return ""
 	}
 	if err := os.Chmod(archiveDir, 0o700); err != nil {
@@ -476,12 +478,12 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 		if j.truncated {
 			cut = 1
 		}
-		s := newPtStore(r.snap, j.sid)
-		_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: []any{
+		s := store.NewPtStore(r.snap, j.sid)
+		_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: []any{
 			j.key, j.tool, j.toolType, j.commandOrPath, j.outputHash, j.charCount, j.tokenEst, j.preview,
 			platform.PtNow(), j.sourceFile, j.language, "PostToolUse", index, cut, idxTrunc,
 		}}})
-		s.close()
+		s.Close()
 	}
 	if !entryExists {
 		return ""
@@ -507,7 +509,7 @@ func (j *ptArchiveJob) cleanupIfDue(r *ptRun) {
 		platform.PtNow()-float64(st.ModTime().UnixNano())/1e9 < float64(j.cleanupEvery) {
 		return
 	}
-	if err := mkdirLeafMode(filepath.Dir(marker), 0o700); err != nil {
+	if err := store.MkdirLeafMode(filepath.Dir(marker), 0o700); err != nil {
 		return
 	}
 	if err := ptTouch(marker); err != nil {
@@ -586,7 +588,7 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 	if model == "" {
 		model = "unknown"
 	}
-	if err := mkdirLeafMode(snap, 0o700); err != nil {
+	if err := store.MkdirLeafMode(snap, 0o700); err != nil {
 		return
 	}
 	b2i := func(b bool) int64 {
@@ -595,7 +597,7 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 		}
 		return 0
 	}
-	row := &trendsRow{Table: "compression_events",
+	row := &store.TrendsRow{Table: "compression_events",
 		Cols: []string{"timestamp", "session_id", "session_uuid", "feature", "command_pattern", "original_tokens",
 			"compressed_tokens", "compression_ratio", "quality_preserved", "verified", "detail", "model", "tier", "origin"},
 		Vals: []any{pyx.PtPyNowISO(time.Now()), session, uuid, feature, cmd, ev.originalTokens, ev.compressedTokens, ratio,
@@ -603,7 +605,7 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 	dbPath := filepath.Join(snap, "trends.db")
 	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
-		trendsSpoolOnBusy(snap, err, row)
+		store.TrendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	defer db.Close()
@@ -613,8 +615,8 @@ func ptWriteCompressionEvent(snap string, ev ptCompressionEvent) {
 		}
 	}
 	// A locked trends.db queues the row for collect (trends_spool.go).
-	if err := trendsWriteRows(db, row); err != nil {
-		trendsSpoolOnBusy(snap, err, row)
+	if err := store.TrendsWriteRows(db, row); err != nil {
+		store.TrendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	for _, suf := range []string{"", "-wal", "-shm"} {

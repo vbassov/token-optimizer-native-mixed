@@ -1,4 +1,4 @@
-package main
+package transcript
 
 import (
 	"bytes"
@@ -34,7 +34,7 @@ func computeTestInt(t *testing.T, s *computeStore, q string) int64 {
 // computeTestV1 writes a layout-1 compute-cache.db under root.
 func computeTestV1(t *testing.T, root string, projections map[string]string) {
 	t.Helper()
-	c := platform.CacheDBOpen(filepath.Join(root, computeCacheName), computeCacheBusy)
+	c := platform.CacheDBOpen(filepath.Join(root, ComputeCacheName), computeCacheBusy)
 	if c == nil {
 		t.Fatal("open")
 	}
@@ -58,8 +58,8 @@ func computeTestV1(t *testing.T, root string, projections map[string]string) {
 // left alone.
 func TestComputeStoreReplacesOldLayout(t *testing.T) {
 	root := t.TempDir()
-	path := filepath.Join(root, computeCacheName)
-	cur := "session|v" + pyx.Itoa64(int64(formatVersion)) + `|c:\p\a.jsonl`
+	path := filepath.Join(root, ComputeCacheName)
+	cur := "session|v" + pyx.Itoa64(int64(FormatVersion)) + `|c:\p\a.jsonl`
 	computeTestV1(t, root, map[string]string{cur: `{"x":1}` + "\n", `session|v0|c:\p\a.jsonl`: "old"})
 
 	s := computeTestStore(t, root)
@@ -72,7 +72,7 @@ func TestComputeStoreReplacesOldLayout(t *testing.T) {
 	if _, got, ok := s.lookup("projections", cur, 10, 20); !ok || string(got) != `{"x":1}`+"\n" {
 		t.Fatalf("migrated projection: ok=%v %q", ok, got)
 	}
-	if v := computeTestInt(t, s, "SELECT COUNT(*) FROM projections WHERE path = 'c:\\p\\a.jsonl' AND ver = "+pyx.Itoa64(int64(formatVersion))); v != 1 {
+	if v := computeTestInt(t, s, "SELECT COUNT(*) FROM projections WHERE path = 'c:\\p\\a.jsonl' AND ver = "+pyx.Itoa64(int64(FormatVersion))); v != 1 {
 		t.Fatalf("migrated row has %d matching path/ver", v)
 	}
 	if _, err := os.Stat(path + computeOldSuffix); !os.IsNotExist(err) {
@@ -83,7 +83,7 @@ func TestComputeStoreReplacesOldLayout(t *testing.T) {
 	// An old file already aside (its migration not run yet): the new old file
 	// is deleted, the one aside is left for the migration.
 	root = t.TempDir()
-	path = filepath.Join(root, computeCacheName)
+	path = filepath.Join(root, ComputeCacheName)
 	computeTestV1(t, root, nil)
 	if err := os.WriteFile(path+computeOldSuffix, []byte("aside"), 0o600); err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestComputeStoreReplacesOldLayout(t *testing.T) {
 
 	// A newer tokopt's layout: not opened, not deleted.
 	other := t.TempDir()
-	op := filepath.Join(other, computeCacheName)
+	op := filepath.Join(other, ComputeCacheName)
 	c := platform.CacheDBOpen(op, computeCacheBusy)
 	if err := c.Exec("CREATE TABLE x (a); PRAGMA user_version=3"); err != nil {
 		t.Fatal(err)
@@ -143,7 +143,7 @@ func TestComputeStoreRoundTrip(t *testing.T) {
 	if _, _, ok := s.lookup("results", "k1", 11, 20); ok {
 		t.Fatal("served for another size")
 	}
-	s.store("projections", computeRow{key: "p", kind: "session", ver: formatVersion, path: `c:\x.jsonl`}, 1, 2, nil, []byte{})
+	s.store("projections", computeRow{key: "p", kind: "session", ver: FormatVersion, path: `c:\x.jsonl`}, 1, 2, nil, []byte{})
 	if _, got, ok := s.lookup("projections", "p", 1, 2); !ok || len(got) != 0 {
 		t.Fatalf("empty projection: ok=%v len=%d", ok, len(got))
 	}
@@ -174,7 +174,7 @@ func TestComputeStoreMaintain(t *testing.T) {
 	now := time.Now()
 	for i := range 10 {
 		key := "r" + pyx.Itoa64(int64(i))
-		s.store("projections", computeRow{key: key, kind: "session", ver: formatVersion, path: live}, 1, 1, nil, blob(byte(i)))
+		s.store("projections", computeRow{key: key, kind: "session", ver: FormatVersion, path: live}, 1, 1, nil, blob(byte(i)))
 		// r0 is the least recently used, r9 the most.
 		if err := s.c.Exec("UPDATE projections SET used=" + pyx.Itoa64(now.Unix()-int64(100-i)) + " WHERE key='" + key + "'"); err != nil {
 			t.Fatal(err)
@@ -211,7 +211,7 @@ func TestComputeStoreMaintain(t *testing.T) {
 	// Rows of another version go once unused for the grace hour.
 	old := now.Unix() - 2*3600
 	s.store("results", computeRow{key: "v0", kind: "session", ver: 999, path: live}, 1, 1, nil, []byte("{}"))
-	s.store("results", computeRow{key: "v1", kind: "session", ver: scanVerSession, path: live}, 1, 1, nil, []byte("{}"))
+	s.store("results", computeRow{key: "v1", kind: "session", ver: ScanVerSession, path: live}, 1, 1, nil, []byte("{}"))
 	s.store("results", computeRow{key: "v2", kind: "session", ver: 999, path: live}, 1, 1, nil, []byte("{}"))
 	if err := s.c.Exec("UPDATE results SET used=" + pyx.Itoa64(old) + " WHERE key IN ('v0','v1');DELETE FROM meta WHERE k='pruned'"); err != nil {
 		t.Fatal(err)
@@ -259,9 +259,9 @@ func TestComputeStorePrune(t *testing.T) {
 	ins("results", "expired", "session", scanVersion("session"), now.Unix()-int64(computeCacheTTL/time.Second)-60)
 	want["expired"] = false
 	for i := range computePruneProjections + 30 {
-		ins("projections", "p"+pyx.Itoa64(int64(i)), "session", int64(formatVersion)+1, old)
+		ins("projections", "p"+pyx.Itoa64(int64(i)), "session", int64(FormatVersion)+1, old)
 	}
-	ins("projections", "cur", "session", int64(formatVersion), old)
+	ins("projections", "cur", "session", int64(FormatVersion), old)
 
 	if err := s.c.Exec("DELETE FROM meta WHERE k='pruned'"); err != nil {
 		t.Fatal(err)
@@ -312,8 +312,8 @@ func TestComputeStoreDropMissing(t *testing.T) {
 	}
 	s := computeTestStore(t, t.TempDir())
 	put := func(key, path string) {
-		s.store("results", computeRow{key: key, kind: "session", ver: scanVerSession, path: path}, 1, 1, nil, []byte("{}"))
-		s.store("projections", computeRow{key: key, kind: "session", ver: formatVersion, path: path}, 1, 1, nil, []byte("{}"))
+		s.store("results", computeRow{key: key, kind: "session", ver: ScanVerSession, path: path}, 1, 1, nil, []byte("{}"))
+		s.store("projections", computeRow{key: key, kind: "session", ver: FormatVersion, path: path}, 1, 1, nil, []byte("{}"))
 	}
 	put("live", live)
 	for _, name := range []string{"a", "b", "c"} {
@@ -359,19 +359,19 @@ func TestComputeStoreVacuum(t *testing.T) {
 			x ^= x << 5
 			b[j] = byte(x)
 		}
-		s.store("projections", computeRow{key: "p" + pyx.Itoa64(int64(i)), kind: "session", ver: formatVersion, path: "x"}, 1, 1, nil, b)
+		s.store("projections", computeRow{key: "p" + pyx.Itoa64(int64(i)), kind: "session", ver: FormatVersion, path: "x"}, 1, 1, nil, b)
 	}
 	if err := s.c.Exec("PRAGMA wal_checkpoint(TRUNCATE)"); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := os.Stat(filepath.Join(root, computeCacheName))
+	before, _ := os.Stat(filepath.Join(root, ComputeCacheName))
 	if err := s.c.Exec("DELETE FROM projections WHERE key != 'p0'"); err != nil {
 		t.Fatal(err)
 	}
 	if !s.vacuum() {
 		t.Fatal("no vacuum with most of the file free")
 	}
-	after, _ := os.Stat(filepath.Join(root, computeCacheName))
+	after, _ := os.Stat(filepath.Join(root, ComputeCacheName))
 	if after.Size()*4 > before.Size() {
 		t.Fatalf("file %d -> %d bytes", before.Size(), after.Size())
 	}

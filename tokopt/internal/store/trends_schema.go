@@ -1,7 +1,7 @@
-package main
+package store
 
 // trends_schema.go: the one definition of the trends.db tables that hooks
-// write directly. collect's schema script (colSchemaSQL), its migrations, the
+// write directly. collect's schema script (ColSchemaSQL), its migrations, the
 // hook writers and the spool drain (trends_spool.go) all take the DDL and the
 // late-added columns from here, so a hook can never create a table collect
 // does not expect.
@@ -52,9 +52,9 @@ CREATE TABLE IF NOT EXISTS compression_events (
 );
 `
 
-// trendsNudgeEventsSQL is nudge_followthrough's table (one statement: the
+// TrendsNudgeEventsSQL is nudge_followthrough's table (one statement: the
 // dashboard runs it with exec inside its own transaction).
-const trendsNudgeEventsSQL = `CREATE TABLE IF NOT EXISTS nudge_events (id INTEGER PRIMARY KEY, session_uuid TEXT NOT NULL, kind TEXT NOT NULL, ` +
+const TrendsNudgeEventsSQL = `CREATE TABLE IF NOT EXISTS nudge_events (id INTEGER PRIMARY KEY, session_uuid TEXT NOT NULL, kind TEXT NOT NULL, ` +
 	`ts TEXT NOT NULL, context_tokens INTEGER, model TEXT, transcript_path TEXT, status TEXT NOT NULL DEFAULT "pending", ` +
 	`action_ts TEXT, savings_event_id INTEGER)`
 
@@ -87,26 +87,26 @@ type trendsTable struct {
 	late   [][2]string
 }
 
-// trendsTables lists every table a hook writes and the spool may replay.
-var trendsTables = map[string]trendsTable{
+// TrendsTables lists every table a hook writes and the spool may replay.
+var TrendsTables = map[string]trendsTable{
 	"savings_events": {trendsSavingsEventsSQL, [][2]string{{"model", "TEXT"}, {"session_uuid", "TEXT"},
 		{"unjoinable", "INTEGER DEFAULT 0"}, {"pause_key", "TEXT"}, {"origin", "TEXT"}}},
 	"compression_events": {trendsCompressionEventsSQL, [][2]string{{"session_uuid", "TEXT"}, {"model", "TEXT"},
 		{"tier", "TEXT"}, {"origin", "TEXT"}}},
-	"nudge_events":              {trendsNudgeEventsSQL, nil},
+	"nudge_events":              {TrendsNudgeEventsSQL, nil},
 	"bash_coverage":             {trendsBashCoverageSQL, nil},
 	"setup_budget_observations": {trendsSetupBudgetSQL, nil},
 }
 
 var errTrendsUnknownTable = errors.New("trends: not a hook-written table")
 
-// trendsEnsureTable creates table when missing and adds its late columns that
+// TrendsEnsureTable creates table when missing and adds its late columns that
 // are missing. cols is the table's columns afterwards, nil for a table with
 // no late columns (nothing was read). An ALTER that fails stops there: cols
 // then holds what the table has and err says why (a locked database, say), so
 // a fail-open caller can still write the columns that exist.
-func trendsEnsureTable(db *platform.SqlDB, table string) (cols map[string]bool, err error) {
-	t, ok := trendsTables[table]
+func TrendsEnsureTable(db *platform.SqlDB, table string) (cols map[string]bool, err error) {
+	t, ok := TrendsTables[table]
 	if !ok {
 		return nil, errTrendsUnknownTable
 	}
@@ -116,7 +116,7 @@ func trendsEnsureTable(db *platform.SqlDB, table string) (cols map[string]bool, 
 	if len(t.late) == 0 {
 		return nil, nil
 	}
-	cols, err = colTableColumns(db, table)
+	cols, err = ColTableColumns(db, table)
 	if err != nil {
 		return nil, err
 	}

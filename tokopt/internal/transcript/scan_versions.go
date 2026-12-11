@@ -1,4 +1,4 @@
-package main
+package transcript
 
 // scan_versions.go: the logical version of every cached transcript scan.
 //
@@ -13,25 +13,25 @@ package main
 // updated together.
 
 const (
-	scanVerSession = 1 // computeSession: compute kind "session" (_parse_session_jsonl)
-	scanVerTurns   = 1 // computeTurns: compute kind "turns"
-	scanVerProduct = 1 // computeProduct: compute kind "product"
-	scanVerCounted = 1 // computeCounted: compute kind "counted" and the dashboard's counted / counted-sidechain entries
-	scanVerGapLean = 1 // dbGapLeanScanCompactions: the dashboard's gap-lean-compactions entries
+	ScanVerSession = 1 // ComputeSession: compute kind "session" (_parse_session_jsonl)
+	ScanVerTurns   = 1 // ComputeTurns: compute kind "turns"
+	ScanVerProduct = 1 // computeProduct: compute kind "product"
+	ScanVerCounted = 1 // ComputeCounted: compute kind "counted" and the dashboard's counted / counted-sidechain entries
+	ScanVerGapLean = 1 // dbGapLeanScanCompactions: the dashboard's gap-lean-compactions entries
 )
 
 // scanVersion is the version of a compute kind; 0 for an unknown kind (never
-// cached: computeOne answers it with a fallback).
+// cached: ComputeOne answers it with a fallback).
 func scanVersion(kind string) int64 {
 	switch kind {
 	case "session":
-		return scanVerSession
+		return ScanVerSession
 	case "turns":
-		return scanVerTurns
+		return ScanVerTurns
 	case "product":
-		return scanVerProduct
+		return ScanVerProduct
 	case "counted":
-		return scanVerCounted
+		return ScanVerCounted
 	}
 	return 0
 }

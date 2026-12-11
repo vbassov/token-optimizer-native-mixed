@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -252,7 +254,7 @@ func dbPlanProductDeltaFill(r *dbPlanXRec, a pyx.Val, deferred bool) {
 			}
 			name := ""
 			if pyx.StripSpace(s) != "" {
-				name = firstToken(s)
+				name = transcript.FirstToken(s)
 			}
 			if dbPlanServer(name) != "" {
 				r.Set = append(r.Set, dbPlanXSet{name, int64(pyx.RuneLen(s))})

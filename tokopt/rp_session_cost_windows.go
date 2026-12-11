@@ -25,6 +25,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -469,7 +471,7 @@ func rpSCPrice(c *dbCtx, r rpSCRow, tier string) rpSCPriced {
 	}
 	res := rpSCPriced{main: sessionCost, dom: dom, mb: mb, du: du, hasDaily: len(du) > 0}
 	valid := map[string]bool{}
-	for _, d := range colActivityDays(du) {
+	for _, d := range store.ColActivityDays(du) {
 		valid[d] = true
 	}
 	res.activityComplete = len(du) > 0 && len(valid) == len(du)
@@ -910,7 +912,7 @@ func rpSCQuery(c *dbCtx, argv []string) pyx.JsonObj {
 		if opts.date == "" {
 			return true
 		}
-		for _, d := range colActivityDays(dbPricingSafeJSONDict(r["daily_usage_json"])) {
+		for _, d := range store.ColActivityDays(dbPricingSafeJSONDict(r["daily_usage_json"])) {
 			if d == opts.date {
 				return true
 			}

@@ -1,4 +1,4 @@
-package main
+package store
 
 // col_schema_backfill.go: the one-time, cursor-batched backfills of
 // _init_trends_db.
@@ -9,7 +9,7 @@ package main
 //     sessions._osrc_prompt_text (sessions.py:401).
 //   - trends._backfill_reported_token_usage (trends.py:141, batch_limit 500):
 //     it parses each transcript with _parse_session_jsonl, P2's colParseSession,
-//     reached through colSchemaParseSession (wired by the lead).
+//     reached through ColSchemaParseSession (wired by the lead).
 
 import (
 	"bufio"
@@ -28,10 +28,10 @@ import (
 
 const colSchBackfillBatch = 500
 
-// colSchemaParseSession is sessions._parse_session_jsonl (P2's colParseSession);
+// ColSchemaParseSession is sessions._parse_session_jsonl (P2's colParseSession);
 // nil is Python's falsy result.
-var colSchemaParseSession = func(e *colEnv, path string) pyx.JsonObj {
-	colFail("schema_reported_backfill_parse_unwired")
+var ColSchemaParseSession = func(e *ColEnv, path string) pyx.JsonObj {
+	ColFail("schema_reported_backfill_parse_unwired")
 	return nil
 }
 
@@ -48,7 +48,7 @@ func colSchCursor(db *platform.SqlDB, key string) (int64, error) {
 	}
 	n, ok := platform.SqlColInt(row[0])
 	if !ok {
-		colFail("schema_backfill_cursor_not_int") // int(value) raises ValueError, uncaught in Python
+		ColFail("schema_backfill_cursor_not_int") // int(value) raises ValueError, uncaught in Python
 	}
 	return n, nil
 }
@@ -71,7 +71,7 @@ func colBackfillIsSidechain(db *platform.SqlDB) (changed, missing int, err error
 	if row, err := db.QueryRow("SELECT 1 FROM token_optimizer_meta WHERE key = 'sidechain_classifier_v2_done'"); err != nil || row != nil {
 		return 0, 0, err
 	}
-	cols, err := colTableColumns(db, "session_log")
+	cols, err := ColTableColumns(db, "session_log")
 	if err != nil {
 		return 0, 0, err
 	}
@@ -96,9 +96,9 @@ func colBackfillIsSidechain(db *platform.SqlDB) (changed, missing int, err error
 	for _, r := range rows {
 		path, ok := r[1].(string)
 		if !ok {
-			colFail("schema_sidechain_path_not_text")
+			ColFail("schema_sidechain_path_not_text")
 		}
-		verdict, reason := colClassifyJSONLIsSidechain(path, 200)
+		verdict, reason := ColClassifyJSONLIsSidechain(path, 200)
 		lastID = r[0]
 		if verdict == nil {
 			missing++
@@ -123,7 +123,7 @@ func colBackfillIsSidechain(db *platform.SqlDB) (changed, missing int, err error
 		if hasReason {
 			sql = "UPDATE session_log SET is_sidechain = ?, sidechain_reason = ? WHERE id = ?"
 		}
-		if _, err := colExecMany(db, sql, updates); err != nil {
+		if _, err := ColExecMany(db, sql, updates); err != nil {
 			return 0, 0, err
 		}
 	}
@@ -149,7 +149,7 @@ func colSchStr(v any) string {
 	case float64:
 		return pyx.Repr(x)
 	}
-	colFail("schema_backfill_cursor_id_type")
+	ColFail("schema_backfill_cursor_id_type")
 	return ""
 }
 
@@ -161,14 +161,14 @@ func colSchSidechainPathReason(path string) string {
 		}
 	}
 	name := filepath.Base(path)
-	if strings.HasPrefix(name, "agent-") && colSchSuffix(name) == ".jsonl" {
+	if strings.HasPrefix(name, "agent-") && ColSchSuffix(name) == ".jsonl" {
 		return "nested_path"
 	}
 	return ""
 }
 
-// colSchSuffix is PurePath.suffix of a name.
-func colSchSuffix(name string) string {
+// ColSchSuffix is PurePath.suffix of a name.
+func ColSchSuffix(name string) string {
 	i := strings.LastIndex(name, ".")
 	if i > 0 && i < len(name)-1 {
 		return name[i:]
@@ -176,9 +176,9 @@ func colSchSuffix(name string) string {
 	return ""
 }
 
-// colClassifyJSONLIsSidechain is _classify_jsonl_is_sidechain(path, max_lines):
+// ColClassifyJSONLIsSidechain is _classify_jsonl_is_sidechain(path, max_lines):
 // verdict nil is Python's None (the transcript could not be read).
-func colClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
+func ColClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
 	yes, no := true, false
 	if r := colSchSidechainPathReason(path); r != "" {
 		return &yes, r
@@ -214,7 +214,7 @@ func colClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
 				result, done = nil, true // int() ValueError: the whole scan returns (None, None)
 				return false
 			}
-			colFail("schema_sidechain_json_unsure")
+			ColFail("schema_sidechain_json_unsure")
 		}
 		if perr != nil {
 			return true
@@ -222,7 +222,7 @@ func colClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
 		parsed++
 		rec, ok := v.(pyx.JsonObj)
 		if !ok {
-			colFail("schema_sidechain_record_not_dict") // AttributeError, uncaught in Python
+			ColFail("schema_sidechain_record_not_dict") // AttributeError, uncaught in Python
 		}
 		if b, ok := pyx.PtQGet(rec, "isSidechain", nil).(bool); ok && b {
 			result, reason, done = &yes, "isSidechain", true
@@ -294,7 +294,7 @@ func colOsrcPromptText(rec pyx.JsonObj) string {
 					}
 					s, ok := txt.(string)
 					if !ok {
-						colFail("schema_osrc_text_not_str") // str.join TypeError, uncaught
+						ColFail("schema_osrc_text_not_str") // str.join TypeError, uncaught
 					}
 					parts[i] = s
 				}
@@ -343,7 +343,7 @@ func colSchEachLine(r io.Reader, fn func(string) bool) error {
 }
 
 // colBackfillReportedTokenUsage is _backfill_reported_token_usage(conn, batch_limit=500).
-func colBackfillReportedTokenUsage(e *colEnv, db *platform.SqlDB) (int, error) {
+func colBackfillReportedTokenUsage(e *ColEnv, db *platform.SqlDB) (int, error) {
 	if err := colSchMetaTable(db); err != nil {
 		return 0, err
 	}
@@ -370,9 +370,9 @@ func colBackfillReportedTokenUsage(e *colEnv, db *platform.SqlDB) (int, error) {
 	for _, r := range rows {
 		path, ok := r[1].(string)
 		if !ok {
-			colFail("schema_reported_path_not_text")
+			ColFail("schema_reported_path_not_text")
 		}
-		parsed := colSchemaParseSession(e, path)
+		parsed := ColSchemaParseSession(e, path)
 		lastID = r[0]
 		if len(parsed) == 0 {
 			continue
@@ -389,7 +389,7 @@ func colBackfillReportedTokenUsage(e *colEnv, db *platform.SqlDB) (int, error) {
 		})
 	}
 	if len(updates) > 0 {
-		if _, err := colExecMany(db, "UPDATE session_log SET reported_input_tokens = ?, "+
+		if _, err := ColExecMany(db, "UPDATE session_log SET reported_input_tokens = ?, "+
 			"reported_output_tokens = ?, reported_model_usage_json = ? WHERE id = ?", updates); err != nil {
 			return 0, err
 		}
@@ -420,7 +420,7 @@ func colSchIntOrZero(v any) int64 {
 		return x
 	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) || math.Abs(x) > 9e18 {
-			colFail("schema_reported_int_overflow")
+			ColFail("schema_reported_int_overflow")
 		}
 		return int64(math.Trunc(x))
 	case json.Number:
@@ -429,7 +429,7 @@ func colSchIntOrZero(v any) int64 {
 		}
 		f, err := strconv.ParseFloat(string(x), 64)
 		if err != nil || math.Abs(f) > 9e18 || !strings.ContainsAny(string(x), ".eE") {
-			colFail("schema_reported_int_overflow")
+			ColFail("schema_reported_int_overflow")
 		}
 		return int64(math.Trunc(f))
 	case string:
@@ -437,6 +437,6 @@ func colSchIntOrZero(v any) int64 {
 			return n
 		}
 	}
-	colFail("schema_reported_int_type")
+	ColFail("schema_reported_int_type")
 	return 0
 }

@@ -7,7 +7,7 @@ package main
 // Python reads the transcript in text mode (universal newlines, json.loads per line, lines that
 // are not JSON skipped), once for all five, or each detector on its own, or their native "detect"
 // projection: the records are the same in every case. Here one streaming pass feeds all five:
-// every physical line goes through detect.go's projectDetect (which keeps exactly the records and
+// every physical line goes through detect.go's transcript.ProjectDetect (which keeps exactly the records and
 // fields the five read, raw), and the result is decoded with pyx.JsonLoads (json.loads' rules). A
 // line Python would split at a lone "\r" is split the same way first; a line that is not valid
 // UTF-8 (errors="replace" is not reproduced) hands off.
@@ -38,6 +38,8 @@ import (
 	"strings"
 	"sync"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -92,7 +94,7 @@ func dbDetectCodeDigest() string {
 }
 
 func dbDetectFindingsDir(c *dbCtx) string {
-	return filepath.Join(cacheRoot(c.SnapshotDir), "detect", "findings")
+	return filepath.Join(transcript.CacheRoot(c.SnapshotDir), "detect", "findings")
 }
 
 // dbDetectEntryFile is detectors._entry_file(key).
@@ -398,7 +400,7 @@ func dbDetectTranscriptPass(c *dbCtx, session pyx.JsonObj) *dbDetectPassResult {
 
 // line feeds one physical ("\n"-terminated) line.
 func (p *dbDetectPassResult) line(line []byte) {
-	if textLineUnsafe(line) {
+	if transcript.TextLineUnsafe(line) {
 		if !utf8.Valid(line) {
 			pyx.PtQFail("db_detect_transcript_not_utf8")
 		}
@@ -407,7 +409,7 @@ func (p *dbDetectPassResult) line(line []byte) {
 		}
 		return
 	}
-	out, keep := projectDetect(line)
+	out, keep := transcript.ProjectDetect(line)
 	if keep {
 		p.decode(out)
 	}

@@ -23,6 +23,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -69,7 +71,7 @@ func pcPlanClear(in map[string]any) (*pcClearJob, bool) {
 	if sid == "" {
 		sid = "all"
 	}
-	if !ptSessionIDOK(sid) {
+	if !store.PtSessionIDOK(sid) {
 		platform.PtHandOff("session_id") // SessionStore would sanitize it into another name
 		return nil, false
 	}
@@ -92,7 +94,7 @@ func (j *pcClearJob) run() {
 	if j.sid == "all" {
 		if platform.IsDirFollow(cacheDir) {
 			pcClearAll(cacheDir)
-			ptCleanupOldStores(j.snap, "", time.Now().Add(pcStorePruneBudget))
+			store.PtCleanupOldStores(j.snap, "", time.Now().Add(pcStorePruneBudget))
 		}
 		return
 	}
@@ -107,7 +109,7 @@ func (j *pcClearJob) run() {
 		return
 	}
 	decisions := filepath.Join(cacheDir, "decisions")
-	if err := mkdirLeafMode(decisions, 0o700); err != nil {
+	if err := store.MkdirLeafMode(decisions, 0o700); err != nil {
 		return
 	}
 	_ = os.Remove(filepath.Join(decisions, safe+".jsonl"))
@@ -135,9 +137,9 @@ func pcClearAll(cacheDir string) {
 // clearFileReads is SessionStore.clear_file_entries(): false when the store
 // refused (busy, unreadable), as Python's uncaught OperationalError.
 func (j *pcClearJob) clearFileReads() bool {
-	s := newPtStore(j.snap, j.sid)
-	defer s.close()
-	db, err := s.connect()
+	s := store.NewPtStore(j.snap, j.sid)
+	defer s.Close()
+	db, err := s.Connect()
 	if err != nil {
 		return false
 	}

@@ -18,6 +18,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -37,16 +39,16 @@ func mcPanicWhy(r any) string {
 	switch v := r.(type) {
 	case pyx.PtQUnsure:
 		return v.Why
-	case colHandoff:
-		return v.why
+	case store.ColHandoff:
+		return v.Why
 	case mcBroken:
 		return v.why
 	case dkModExc:
 		return "a Python " + v.class + " this port does not word"
 	case ssStructRaise:
 		return "a Python exception (" + v.what + ") this port does not word"
-	case colDBError:
-		return "a trends.db error (" + v.err.Error() + ")"
+	case store.ColDBError:
+		return "a trends.db error (" + v.Err.Error() + ")"
 	case error:
 		return "an internal error (" + v.Error() + ")"
 	}
@@ -506,8 +508,8 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 	// in the query is Python's `except (sqlite3.Error, OSError, ValueError)`:
 	// no rows.
 	if ptQExists(path) {
-		ready, raised, class := trendsInitClass(e)
-		if !ready && (raised == trendsUnsure || raised == trendsOtherErr && class != "ValueError") {
+		ready, raised, class := store.TrendsInitClass(e)
+		if !ready && (raised == store.TrendsUnsure || raised == store.TrendsOtherErr && class != "ValueError") {
 			pyx.PtQFail("trends.db that _init_trends_db cannot ready natively")
 		}
 		if ready {

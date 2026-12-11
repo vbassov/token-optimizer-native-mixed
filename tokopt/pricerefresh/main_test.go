@@ -17,7 +17,7 @@ import (
 
 const (
 	shippedTable = "../../" + defaultPrices
-	goLiterals   = "../col_ctx_price.go"
+	goLiterals   = "../internal/prices/col_ctx_price.go"
 )
 
 const feedJSON = `{

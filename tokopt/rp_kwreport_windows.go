@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -63,7 +65,7 @@ func rpKWVerifiedRows(rows []pyx.JsonObj, keys map[string]bool) []pyx.JsonObj {
 }
 
 // rpKWFeatureEnabled is lifecycle._is_v5_feature_enabled("keepwarm").
-func rpKWFeatureEnabled(e *colEnv) bool {
+func rpKWFeatureEnabled(e *store.ColEnv) bool {
 	if v, set := resolveFeatureEnv(e.Env, "TOKEN_OPTIMIZER_KEEPWARM"); set {
 		if r, ok := ptQInterpretFlag(v); ok {
 			return r

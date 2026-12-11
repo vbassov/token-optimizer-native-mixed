@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -171,7 +173,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		{K: "quality_cache_days", V: unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
 		{K: "archive_hours", V: intEnv(c.env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
 		{K: "trends_days", V: unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
-		{K: "session_store_hours", V: ptStoreRetentionHours()},
+		{K: "session_store_hours", V: store.PtStoreRetentionHours()},
 		{K: "checkpoint_event_max", V: intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
 	}
 

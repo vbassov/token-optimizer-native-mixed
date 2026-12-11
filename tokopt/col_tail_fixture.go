@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -45,7 +47,7 @@ type colFVCall struct {
 
 // colTBFixtureVoid is compression_fixture_void.collect(conn, _counted_event_utc,
 // CLAUDE_DIR / "projects", deadline_seconds) (-1 = None).
-func colTBFixtureVoid(e *colEnv, db *platform.SqlDB, deadline float64) pyx.JsonObj {
+func colTBFixtureVoid(e *store.ColEnv, db *platform.SqlDB, deadline float64) pyx.JsonObj {
 	started := monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS compression_fixture_verdicts (event_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL)")
 	cand := colTBQuery(db, "SELECT c.id, c.timestamp, c.command_pattern FROM compression_events c "+
@@ -60,7 +62,7 @@ func colTBFixtureVoid(e *colEnv, db *platform.SqlDB, deadline float64) pyx.JsonO
 		}
 		cmd, isStr := r[2].(string)
 		if !isStr {
-			colFail("fixture_void_command_type")
+			store.ColFail("fixture_void_command_type")
 		}
 		rows = append(rows, colFVRow{r[0], when, cmd})
 	}
@@ -82,7 +84,7 @@ func colTBFixtureVoid(e *colEnv, db *platform.SqlDB, deadline float64) pyx.JsonO
 	}
 	low, high = low-colFVMatchUS, high+colFVMatchUS
 	var ck *colFVCheckpoint
-	if v, _ := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); v == "1" {
+	if v, _ := e.LookupEnv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); v == "1" {
 		ck = colFVNewCheckpoint(db, commands)
 	}
 	type span struct{ first, last int64 }
@@ -203,7 +205,7 @@ func colFVStrptime(stamp any) (int64, bool) {
 	s = colTailRunePrefix(s, 19)
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
-			colFail("fixture_void_first_ts_unicode") // \d matches Unicode digits
+			store.ColFail("fixture_void_first_ts_unicode") // \d matches Unicode digits
 		}
 	}
 	m := colFVStrptimeRX().FindStringSubmatch(s)
@@ -263,7 +265,7 @@ func colFVFirstTS(path string) (int64, bool) {
 		v, jerr := sm.Loads(pyx.CmDecodeUTF8Replace(buf))
 		if jerr != nil {
 			if errorsIsUnsureJSON(jerr) {
-				colFail("fixture_void_first_ts_json")
+				store.ColFail("fixture_void_first_ts_json")
 			}
 		} else {
 			var stamp any
@@ -429,36 +431,36 @@ func (c *colFVCheckpoint) calls(f colFVFile, before os.FileInfo, commands map[st
 	if len(row) > 0 {
 		text, isStr := row[0][0].(string)
 		if !isStr {
-			colFail("fixture_scan_calls_type")
+			store.ColFail("fixture_scan_calls_type")
 		}
 		v, err := pyx.JsonLoads(text)
 		if err != nil {
 			if errorsIsUnsureJSON(err) {
-				colFail("fixture_scan_calls_json")
+				store.ColFail("fixture_scan_calls_json")
 			}
 			return nil, false // ValueError
 		}
 		list, isList := v.([]any)
 		if !isList {
-			colFail("fixture_scan_calls_shape") // unpacking raises TypeError / ValueError
+			store.ColFail("fixture_scan_calls_shape") // unpacking raises TypeError / ValueError
 		}
 		var out []colFVCall
 		for _, item := range list {
 			pair, ok := item.([]any)
 			if !ok || len(pair) != 2 {
-				colFail("fixture_scan_calls_shape")
+				store.ColFail("fixture_scan_calls_shape")
 			}
 			cmd, ok1 := pair[0].(string)
 			stamp, ok2 := pair[1].(string)
 			if !ok1 || !ok2 {
-				colFail("fixture_scan_calls_shape")
+				store.ColFail("fixture_scan_calls_shape")
 			}
 			d, ok := colTailISO(stamp)
 			if !ok {
 				return nil, false // ValueError
 			}
 			if d.aware {
-				colFail("fixture_scan_calls_aware")
+				store.ColFail("fixture_scan_calls_aware")
 			}
 			out = append(out, colFVCall{cmd, d.wallUS})
 		}

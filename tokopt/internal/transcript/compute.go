@@ -1,9 +1,9 @@
-package main
+package transcript
 
 // Native ports of sessions.parse_session_turns and
 // sessions._parse_session_jsonl, run over the turns/session projections.
 //
-// A job (computeJob) yields one line: a JSON header, a tab, then the result
+// A job (ComputeJob) yields one line: a JSON header, a tab, then the result
 // JSON (or nothing). Header status is "ok", "fallback" (the file cannot be
 // handled) or "need_models" (resolve these model strings and rerun).
 
@@ -21,9 +21,9 @@ import (
 	"github.com/valyala/fastjson"
 )
 
-const largeBytes = 96 * 1024 * 1024 // transcript_stream.LARGE_BYTES
+const LargeBytes = 96 * 1024 * 1024 // transcript_stream.LARGE_BYTES
 
-type priceCard struct {
+type PriceCard struct {
 	Kind        string             `json:"kind"` // claude | flat | none | error
 	Priced      bool               `json:"priced"`
 	Rates       map[string]float64 `json:"rates"`
@@ -31,9 +31,9 @@ type priceCard struct {
 	LCThreshold float64            `json:"lc_threshold"`
 }
 
-type computeCtx struct {
+type ComputeCtx struct {
 	V      int                   `json:"v"`
-	Models map[string]*priceCard `json:"models"`
+	Models map[string]*PriceCard `json:"models"`
 	Skills struct {
 		OK        bool              `json:"ok"`
 		Names     []string          `json:"names"`
@@ -47,7 +47,7 @@ type computeCtx struct {
 	keyBase   map[string][]byte // kind -> context parts in its cache key
 }
 
-func (c *computeCtx) offsetAt(sec int64) (int64, bool) {
+func (c *ComputeCtx) offsetAt(sec int64) (int64, bool) {
 	if len(c.TZ) == 0 || sec < c.TZ[0][0] || sec >= c.TZMax {
 		return 0, false
 	}
@@ -56,7 +56,7 @@ func (c *computeCtx) offsetAt(sec int64) (int64, bool) {
 }
 
 // resolveSkill is sessions._resolve_installed_skill.
-func (c *computeCtx) resolveSkill(name string) (string, bool) {
+func (c *ComputeCtx) ResolveSkill(name string) (string, bool) {
 	if name == "" || !c.Skills.OK {
 		return "", false
 	}
@@ -80,49 +80,49 @@ func (c *computeCtx) resolveSkill(name string) (string, bool) {
 }
 
 // job state shared by the ports.
-type jobState struct {
-	ctx     *computeCtx
-	missing map[string]bool
+type JobState struct {
+	Ctx     *ComputeCtx
+	Missing map[string]bool
 	deps    computeDeps   // what the result read from the context (result cache)
-	sm      pyx.SurMasker // lone surrogate escapes of the projection (json_surrogate.go)
+	Sm      pyx.SurMasker // lone surrogate escapes of the projection (json_surrogate.go)
 }
 
-var noneCard = &priceCard{Kind: "none"}
+var NoneCard = &PriceCard{Kind: "none"}
 
-func (j *jobState) card(model string) *priceCard {
-	if m, ok := j.ctx.Models[model]; ok {
+func (j *JobState) card(model string) *PriceCard {
+	if m, ok := j.Ctx.Models[model]; ok {
 		j.deps.noteCard(model)
 		return m
 	}
-	j.missing[model] = true
-	return noneCard // result is discarded when anything is missing
+	j.Missing[model] = true
+	return NoneCard // result is discarded when anything is missing
 }
 
-// localDay is computeCtx.localDay, recording the second for the result cache.
-func (j *jobState) localDay(t pyx.DT) string {
+// localDay is ComputeCtx.localDay, recording the second for the result cache.
+func (j *JobState) localDay(t pyx.DT) string {
 	j.deps.noteSecond(pyx.DivideNearest(t.Us, 1_000_000))
-	return j.ctx.localDay(t)
+	return j.Ctx.localDay(t)
 }
 
 // ---- pricing (pricing._get_model_cost, runtime._price_usage_parts) ----------
 
-type buckets struct{ inp, out, cr, cc, cc1h, cc5m int64 }
+type Buckets struct{ Inp, Out, Cr, Cc, Cc1h, Cc5m int64 }
 
-func (b buckets) zero() bool {
-	return b.inp == 0 && b.out == 0 && b.cr == 0 && b.cc == 0 && b.cc1h == 0 && b.cc5m == 0
+func (b Buckets) zero() bool {
+	return b.Inp == 0 && b.Out == 0 && b.Cr == 0 && b.Cc == 0 && b.Cc1h == 0 && b.Cc5m == 0
 }
 
-func maxBuckets(a, b buckets) buckets {
-	return buckets{max(a.inp, b.inp), max(a.out, b.out), max(a.cr, b.cr),
-		max(a.cc, b.cc), max(a.cc1h, b.cc1h), max(a.cc5m, b.cc5m)}
+func maxBuckets(a, b Buckets) Buckets {
+	return Buckets{max(a.Inp, b.Inp), max(a.Out, b.Out), max(a.Cr, b.Cr),
+		max(a.Cc, b.Cc), max(a.Cc1h, b.Cc1h), max(a.Cc5m, b.Cc5m)}
 }
 
 type part struct {
 	model string
-	b     buckets
+	b     Buckets
 }
 
-func rate(rates map[string]float64, k string) float64 {
+func Rate(rates map[string]float64, k string) float64 {
 	v, ok := rates[k]
 	if !ok {
 		pyx.Fb("rate card without " + k) // Python raises KeyError here
@@ -136,9 +136,9 @@ func term(n int64, r float64) float64 {
 	return float64(p / 1e6)
 }
 
-// modelCost is _get_model_cost; split passes cache_create_1h/_5m (TTL tiers).
-func modelCost(m *priceCard, b buckets, perRequest, split bool) float64 {
-	full := b.inp + b.cr + b.cc
+// ModelCost is _get_model_cost; split passes cache_create_1h/_5m (TTL tiers).
+func ModelCost(m *PriceCard, b Buckets, perRequest, split bool) float64 {
+	full := b.Inp + b.Cr + b.Cc
 	switch m.Kind {
 	case "none":
 		return 0.0
@@ -148,10 +148,10 @@ func modelCost(m *priceCard, b buckets, perRequest, split bool) float64 {
 			rates = m.LC
 		}
 		cw := rates["cache_write"] // rates.get("cache_write", 0)
-		a := term(b.inp, rate(rates, "input"))
-		a = float64(a + term(b.out, rate(rates, "output")))
-		a = float64(a + term(b.cr, rate(rates, "cache_read")))
-		return float64(a + term(b.cc, cw))
+		a := term(b.Inp, Rate(rates, "input"))
+		a = float64(a + term(b.Out, Rate(rates, "output")))
+		a = float64(a + term(b.Cr, Rate(rates, "cache_read")))
+		return float64(a + term(b.Cc, cw))
 	case "claude":
 		rates := m.Rates
 		if perRequest && m.LC != nil && float64(full) > m.LCThreshold {
@@ -161,19 +161,19 @@ func modelCost(m *priceCard, b buckets, perRequest, split bool) float64 {
 		if split {
 			// split_1h * rates.get("cache_write_1h", rates["cache_write"]) / 1e6
 			//   + (split_5m + unsplit) * rates["cache_write"] / 1e6
-			unsplit := max(0, b.cc-b.cc1h-b.cc5m)
-			cw := rate(rates, "cache_write")
+			unsplit := max(0, b.Cc-b.Cc1h-b.Cc5m)
+			cw := Rate(rates, "cache_write")
 			cw1h, ok := rates["cache_write_1h"]
 			if !ok {
 				cw1h = cw
 			}
-			ccw = float64(term(b.cc1h, cw1h) + term(b.cc5m+unsplit, cw))
+			ccw = float64(term(b.Cc1h, cw1h) + term(b.Cc5m+unsplit, cw))
 		} else {
-			ccw = term(b.cc, rate(rates, "cache_write"))
+			ccw = term(b.Cc, Rate(rates, "cache_write"))
 		}
-		a := term(b.inp, rate(rates, "input"))
-		a = float64(a + term(b.out, rate(rates, "output")))
-		a = float64(a + term(b.cr, rate(rates, "cache_read")))
+		a := term(b.Inp, Rate(rates, "input"))
+		a = float64(a + term(b.Out, Rate(rates, "output")))
+		a = float64(a + term(b.Cr, Rate(rates, "cache_read")))
 		return float64(a + ccw)
 	}
 	pyx.Fb("price card " + m.Kind)
@@ -182,11 +182,11 @@ func modelCost(m *priceCard, b buckets, perRequest, split bool) float64 {
 
 // priceParts is _price_usage_parts as measure.py binds it: ttl_split defaults
 // to True, so a part with a 1h/5m split prices its cache writes by tier.
-func (j *jobState) priceParts(parts []part, perRequest bool) float64 {
+func (j *JobState) priceParts(parts []part, perRequest bool) float64 {
 	total := 0.0
 	for _, p := range parts {
-		split := p.b.cc1h != 0 || p.b.cc5m != 0
-		total = float64(total + modelCost(j.card(p.model), p.b, perRequest, split))
+		split := p.b.Cc1h != 0 || p.b.Cc5m != 0
+		total = float64(total + ModelCost(j.card(p.model), p.b, perRequest, split))
 	}
 	return total
 }
@@ -196,9 +196,9 @@ func (j *jobState) priceParts(parts []part, perRequest bool) float64 {
 // All take the decoded usage (or iteration) object; nil or a non-dict value
 // behaves like Python's non-dict branches.
 
-func usageBuckets(u pyx.Val) buckets {
+func usageBuckets(u pyx.Val) Buckets {
 	if !pyx.IsObj(u) {
-		return buckets{}
+		return Buckets{}
 	}
 	var nested pyx.Val
 	if cc := pyx.Get(u, "cache_creation"); pyx.IsObj(cc) {
@@ -210,25 +210,25 @@ func usageBuckets(u pyx.Val) buckets {
 	if cc == 0 {
 		cc = cc1h + cc5m
 	}
-	return buckets{max(0, pyx.SafeInt(pyx.Get(u, "input_tokens"))), max(0, pyx.SafeInt(pyx.Get(u, "output_tokens"))),
+	return Buckets{max(0, pyx.SafeInt(pyx.Get(u, "input_tokens"))), max(0, pyx.SafeInt(pyx.Get(u, "output_tokens"))),
 		max(0, pyx.SafeInt(pyx.Get(u, "cache_read_input_tokens"))), max(0, cc), max(0, cc1h), max(0, cc5m)}
 }
 
-func (j *jobState) billedUsageParts(usage pyx.Val, model string) []part {
+func (j *JobState) billedUsageParts(usage pyx.Val, model string) []part {
 	agg := usageBuckets(usage)
 	iters := pyx.Get(usage, "iterations")
 	if !pyx.IsArr(iters) {
 		return []part{{model, agg}}
 	}
-	var exSum, advSum buckets
+	var exSum, advSum Buckets
 	var advisors []part
-	add := func(s *buckets, b buckets) {
-		s.inp += b.inp
-		s.out += b.out
-		s.cr += b.cr
-		s.cc += b.cc
-		s.cc1h += b.cc1h
-		s.cc5m += b.cc5m
+	add := func(s *Buckets, b Buckets) {
+		s.Inp += b.Inp
+		s.Out += b.Out
+		s.Cr += b.Cr
+		s.Cc += b.Cc
+		s.Cc1h += b.Cc1h
+		s.Cc5m += b.Cc5m
 	}
 	for _, it := range pyx.Items(iters) {
 		if !pyx.IsObj(it) {
@@ -256,10 +256,10 @@ func (j *jobState) billedUsageParts(usage pyx.Val, model string) []part {
 		return []part{{model, agg}}
 	}
 	ex := agg
-	if agg.inp >= exSum.inp+advSum.inp && agg.out >= exSum.out+advSum.out && agg.cr >= exSum.cr+advSum.cr &&
-		agg.cc >= exSum.cc+advSum.cc && agg.cc1h >= exSum.cc1h+advSum.cc1h && agg.cc5m >= exSum.cc5m+advSum.cc5m {
-		ex = buckets{agg.inp - advSum.inp, agg.out - advSum.out, agg.cr - advSum.cr,
-			agg.cc - advSum.cc, agg.cc1h - advSum.cc1h, agg.cc5m - advSum.cc5m}
+	if agg.Inp >= exSum.Inp+advSum.Inp && agg.Out >= exSum.Out+advSum.Out && agg.Cr >= exSum.Cr+advSum.Cr &&
+		agg.Cc >= exSum.Cc+advSum.Cc && agg.Cc1h >= exSum.Cc1h+advSum.Cc1h && agg.Cc5m >= exSum.Cc5m+advSum.Cc5m {
+		ex = Buckets{agg.Inp - advSum.Inp, agg.Out - advSum.Out, agg.Cr - advSum.Cr,
+			agg.Cc - advSum.Cc, agg.Cc1h - advSum.Cc1h, agg.Cc5m - advSum.Cc5m}
 	}
 	return append([]part{{model, ex}}, advisors...)
 }
@@ -353,45 +353,45 @@ func usageRequestKey(rec, msg pyx.Val) string {
 
 // ---- driver -----------------------------------------------------------------
 
-type computeJob struct {
+type ComputeJob struct {
 	idx            int
-	kind, src      string
-	reason, ws, we string
+	Kind, Src      string
+	Reason, Ws, We string
 }
 
-func header(j computeJob, status string, extra pyx.Obj) []byte {
+func Header(j ComputeJob, status string, extra pyx.Obj) []byte {
 	o := pyx.Obj{{K: "i", V: pyx.JsonInt(int64(j.idx))}, {K: "status", V: pyx.JsonStr(status)}}
 	return append(o, extra...).Encode()
 }
 
-func computeOne(ctx *computeCtx, j computeJob, p *fastjson.Parser) (line []byte) {
-	profName := map[string]string{"turns": "turns", "session": "session", "product": "product"}[j.kind]
-	if profName == "" && j.kind != "counted" {
-		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("unknown kind")}})
+func ComputeOne(ctx *ComputeCtx, j ComputeJob, p *fastjson.Parser) (line []byte) {
+	profName := map[string]string{"turns": "turns", "session": "session", "product": "product"}[j.Kind]
+	if profName == "" && j.Kind != "counted" {
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("unknown kind")}})
 	}
-	st, err := os.Stat(j.src)
+	st, err := os.Stat(j.Src)
 	if err != nil {
-		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("stat")}})
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("stat")}})
 	}
 	// transcript_product.scan reads every transcript itself, whatever its size.
-	if j.kind != "product" && st.Size() > largeBytes {
-		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("large transcript")}})
+	if j.Kind != "product" && st.Size() > LargeBytes {
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("large transcript")}})
 	}
 	size, mtime := st.Size(), st.ModTime().UnixNano()
 	if b, ok := cachedResult(ctx, j, size, mtime); ok {
-		h := header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
+		h := Header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
 		return append(append(h, '\t'), b...)
 	}
-	if j.kind == "counted" {
+	if j.Kind == "counted" {
 		return computeCountedJob(ctx, j, size, mtime, p)
 	}
-	data, changed, err := projectionOf(profiles[profName], j.src, size, mtime)
+	data, changed, err := ProjectionOf(Profiles[profName], j.Src, size, mtime)
 	if err != nil || changed {
-		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("projection")}})
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("projection")}})
 	}
 	f := bytes.NewReader(data)
 
-	js := &jobState{ctx: ctx, missing: map[string]bool{}}
+	js := &JobState{Ctx: ctx, Missing: map[string]bool{}}
 	var result []byte
 	defer func() {
 		if r := recover(); r != nil {
@@ -399,23 +399,23 @@ func computeOne(ctx *computeCtx, j computeJob, p *fastjson.Parser) (line []byte)
 			if fe, ok := r.(pyx.FallbackErr); ok {
 				reason = fe.Reason
 			}
-			line = header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
+			line = Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
 		}
 	}()
-	switch j.kind {
+	switch j.Kind {
 	case "turns":
-		result = computeTurns(js, projectionLines(f, p, &js.sm))
+		result = ComputeTurns(js, ProjectionLines(f, p, &js.Sm))
 	case "product":
-		result = computeProduct(projectionRawLines(f, p, &js.sm))
+		result = computeProduct(projectionRawLines(f, p, &js.Sm))
 	default:
-		result = computeSession(js, sessionProjectionLines(f, p, &js.sm), j) // checks its own result
+		result = ComputeSession(js, SessionProjectionLines(f, p, &js.Sm), j) // checks its own result
 	}
-	if j.kind != "session" && js.sm.LeakedBytes(result) {
+	if j.Kind != "session" && js.Sm.LeakedBytes(result) {
 		pyx.Fb("surrogate escape") // a lone surrogate in a name or id Python carries on
 	}
-	if len(js.missing) > 0 {
-		names := make([]string, 0, len(js.missing))
-		for m := range js.missing {
+	if len(js.Missing) > 0 {
+		names := make([]string, 0, len(js.Missing))
+		for m := range js.Missing {
 			names = append(names, m)
 		}
 		sort.Strings(names)
@@ -423,52 +423,52 @@ func computeOne(ctx *computeCtx, j computeJob, p *fastjson.Parser) (line []byte)
 		for i, n := range names {
 			items[i] = pyx.JsonStr(n)
 		}
-		return header(j, "need_models", pyx.Obj{{K: "models", V: pyx.EncodeArr(items)}})
+		return Header(j, "need_models", pyx.Obj{{K: "models", V: pyx.EncodeArr(items)}})
 	}
 	storeResult(ctx, j, &js.deps, size, mtime, result)
-	h := header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
+	h := Header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
 	return append(append(h, '\t'), result...)
 }
 
 // computeCountedJob runs the "counted" kind (counted.go) over the raw file:
 // exactly the bytes the stat described, and only while it still has that
 // size and mtime.
-func computeCountedJob(ctx *computeCtx, j computeJob, size, mtime int64, p *fastjson.Parser) (line []byte) {
+func computeCountedJob(ctx *ComputeCtx, j ComputeJob, size, mtime int64, p *fastjson.Parser) (line []byte) {
 	defer func() {
 		if r := recover(); r != nil {
 			reason := fmt.Sprint(r)
 			if fe, ok := r.(pyx.FallbackErr); ok {
 				reason = fe.Reason
 			}
-			line = header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
+			line = Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
 		}
 	}()
-	f, err := os.Open(j.src)
+	f, err := os.Open(j.Src)
 	if err != nil {
-		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("open")}})
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("open")}})
 	}
 	defer f.Close()
-	result := computeCounted(io.LimitReader(f, size), j.reason == "1", p)
-	if st, err := os.Stat(j.src); err != nil || st.Size() != size || st.ModTime().UnixNano() != mtime {
-		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("changed")}})
+	result := ComputeCounted(io.LimitReader(f, size), j.Reason == "1", p)
+	if st, err := os.Stat(j.Src); err != nil || st.Size() != size || st.ModTime().UnixNano() != mtime {
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("changed")}})
 	}
 	storeResult(ctx, j, nil, size, mtime, result)
-	h := header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
+	h := Header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
 	return append(append(h, '\t'), result...)
 }
 
-// projectionLines yields each projection line as a decoded object. The value
+// ProjectionLines yields each projection line as a decoded object. The value
 // is only valid until the next line (the parser reuses its memory): copy
 // anything kept (pyx.RawOrNullV). A line that is not a valid JSON object is a
 // verbatim copy of something uncertain: Python must handle the whole file.
-func projectionLines(f io.Reader, p *fastjson.Parser, sm *pyx.SurMasker) func(yield func(pyx.Val) bool) {
+func ProjectionLines(f io.Reader, p *fastjson.Parser, sm *pyx.SurMasker) func(yield func(pyx.Val) bool) {
 	return projectionValues(projectionRawLines(f, p, sm))
 }
 
-// sessionProjectionLines is projectionLines for the "session" kind:
+// SessionProjectionLines is ProjectionLines for the "session" kind:
 // sessions._parse_session_jsonl skips a line json.loads rejects, so a line it
 // surely rejects (a truncated write, garbage) is skipped here too.
-func sessionProjectionLines(f io.Reader, p *fastjson.Parser, sm *pyx.SurMasker) func(yield func(pyx.Val) bool) {
+func SessionProjectionLines(f io.Reader, p *fastjson.Parser, sm *pyx.SurMasker) func(yield func(pyx.Val) bool) {
 	return projectionValues(scanProjection(f, p, true, sm))
 }
 
@@ -482,7 +482,7 @@ func projectionValues(lines func(yield func([]byte, pyx.Val) bool)) func(yield f
 	}
 }
 
-// projectionRawLines is projectionLines that also yields the line bytes.
+// projectionRawLines is ProjectionLines that also yields the line bytes.
 func projectionRawLines(f io.Reader, p *fastjson.Parser, sm *pyx.SurMasker) func(yield func([]byte, pyx.Val) bool) {
 	return scanProjection(f, p, false, sm)
 }
@@ -502,7 +502,7 @@ func scanProjection(f io.Reader, p *fastjson.Parser, skipNotJSON bool, sm *pyx.S
 				}
 				b = big
 			}
-			if len(b) > 0 && !(skipNotJSON && surelyNotJSON(b)) {
+			if len(b) > 0 && !(skipNotJSON && SurelyNotJSON(b)) {
 				b = pyx.CheckLine(sm, b)
 				v, perr := p.ParseBytes(b)
 				if perr != nil || v.Type() != fastjson.TypeObject {

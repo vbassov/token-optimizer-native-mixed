@@ -18,8 +18,8 @@ package main
 //	                                            raw reader for files up to LARGE_BYTES)
 //	session_best.verified_best                 dbEffectVerifiedBest
 //
-// Reused: _init_trends_db (colInitTrendsDB, on its own writable connection as Python
-// opens one), _ensure_counted_views (colEnsureCountedViews), _cost_from_model_breakdown
+// Reused: _init_trends_db (store.ColInitTrendsDB, on its own writable connection as Python
+// opens one), _ensure_counted_views (store.ColEnsureCountedViews), _cost_from_model_breakdown
 // (dbPricingCostFromBreakdown), _counted_session_path / _counted_walk_transcript
 // (colCtdSessionPath / colCtdWalk), transcript_stream.needs_resume (colTSNeedsResume),
 // token_estimate.estimate_tokens_from_bytes (colTailTokensFromBytes).
@@ -42,6 +42,9 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -75,7 +78,7 @@ func dbEffectThrow(class string) { panic(dbEffectRaise{class}) }
 
 // dbEffectDBFail raises the sqlite3 error class of err (anything else hands off).
 func dbEffectDBFail(err error) {
-	if pe := colDBErr(err); pe != nil {
+	if pe := store.ColDBErr(err); pe != nil {
 		dbEffectThrow(pe.Class)
 	}
 	pyx.PtQFail("db_effect_db_error")
@@ -121,8 +124,8 @@ func dbEffectSummary(c *dbCtx, days int) pyx.JsonObj {
 	e := *dbDetectColEnv(c)
 	e.DB = nil
 	var db *platform.SqlDB
-	if x, failed := platform.CatchAs[colDBError](func() { db = colInitTrendsDB(&e) }); failed {
-		dbEffectDBFail(x.err) // its sqlite3 class, or a hand-off
+	if x, failed := platform.CatchAs[store.ColDBError](func() { db = store.ColInitTrendsDB(&e) }); failed {
+		dbEffectDBFail(x.Err) // its sqlite3 class, or a hand-off
 	}
 	defer func() {
 		db.Close()
@@ -261,7 +264,7 @@ type dbEffectSession struct {
 
 // dbEffectCompute mirrors session_effect.compute(conn, start_ts, end_ts, scan_budget_s,
 // price=_cost_from_model_breakdown, facade).
-func dbEffectCompute(c *dbCtx, e *colEnv, db *platform.SqlDB, startTS, endTS string, budget float64) pyx.JsonObj {
+func dbEffectCompute(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, startTS, endTS string, budget float64) pyx.JsonObj {
 	startDay, endDay := startTS[:10], endTS[:10]
 	names := map[string]bool{}
 	for _, r := range dbEffectQuery(db, "SELECT name FROM sqlite_master WHERE type='table'") {
@@ -624,13 +627,13 @@ func dbEffectColumns(db *platform.SqlDB, table string) map[string]bool {
 // (whatever was read before an exception stays).
 func dbEffectExcluded(db *platform.SqlDB) map[string]bool {
 	out := map[string]bool{}
-	if !colEnsureCountedViews(db) {
+	if !store.ColEnsureCountedViews(db) {
 		return out
 	}
 	for _, t := range [][2]string{{"se", "savings_events"}, {"ce", "compression_events"}} {
 		rows, err := db.Query("SELECT '" + t[0] + ":'||id FROM main." + t[1] + " EXCEPT SELECT '" + t[0] + ":'||id FROM counted_" + t[1])
 		if err != nil {
-			if colDBErr(err) == nil {
+			if store.ColDBErr(err) == nil {
 				pyx.PtQFail("db_effect_excluded_query")
 			}
 			return out
@@ -726,7 +729,7 @@ func dbEffectOverhead(ev *dbEffectEv, startDay, endDay string) (inj, rr, exp, ex
 
 // dbEffectVerifiedBest mirrors session_best.verified_best(conn, facade, ranked); ranked is
 // already sorted best first.
-func dbEffectVerifiedBest(e *colEnv, db *platform.SqlDB, ranked []string, shares []float64) any {
+func dbEffectVerifiedBest(e *store.ColEnv, db *platform.SqlDB, ranked []string, shares []float64) any {
 	filtered := false
 	for i, su := range ranked {
 		path, ok := colCtdSessionPath(e, db, su)
@@ -765,20 +768,20 @@ type dbEffectEv struct {
 
 // dbEffectEvidence mirrors _evidence(conn, paths, budget_s): cached rows per (size, mtime,
 // scanner version), new or changed transcripts scanned until the budget runs out.
-func dbEffectEvidence(c *dbCtx, e *colEnv, db *platform.SqlDB, paths []string, budget float64) map[string]*dbEffectEv {
+func dbEffectEvidence(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, paths []string, budget float64) map[string]*dbEffectEv {
 	cached := map[string][]any{}
 	_, err := db.Exec("CREATE TABLE IF NOT EXISTS to_session_evidence (" +
 		"jsonl_path TEXT PRIMARY KEY, size INTEGER, mtime REAL, " +
 		"scanner_version INTEGER, markers INTEGER, injections INTEGER, " +
 		"restore_tokens INTEGER, days_json TEXT, scanned_at TEXT)")
 	writable := err == nil
-	if err != nil && colDBErr(err) == nil {
+	if err != nil && store.ColDBErr(err) == nil {
 		pyx.PtQFail("db_effect_cache_create")
 	}
 	if writable {
 		rows, err := db.Query("SELECT jsonl_path, size, mtime, scanner_version, markers, " +
 			"injections, restore_tokens, days_json FROM to_session_evidence")
-		if err != nil && colDBErr(err) == nil {
+		if err != nil && store.ColDBErr(err) == nil {
 			pyx.PtQFail("db_effect_cache_read")
 		}
 		for _, r := range rows {
@@ -825,7 +828,7 @@ func dbEffectEvidence(c *dbCtx, e *colEnv, db *platform.SqlDB, paths []string, b
 				pd.path, pd.size, pd.mtime, int64(dbEffectScannerVersion), scan.markers, scan.injections,
 				scan.restore, pyx.JsonDumps(days, true, false), dbSmallNaive(c).Format("2006-01-02T15:04:05"))
 			if err != nil {
-				if colDBErr(err) == nil {
+				if store.ColDBErr(err) == nil {
 					pyx.PtQFail("db_effect_cache_insert")
 				}
 				writable = false
@@ -925,7 +928,7 @@ func dbEffectScan(path string) *dbEffectScanOut {
 	seen := map[string]bool{}
 	expandSeen := map[string]bool{}
 	day := ""
-	if st.Size() > largeBytes {
+	if st.Size() > transcript.LargeBytes {
 		// binary_lines reads it through transcript_stream's index (records(raw=True)) while
 		// the scan iterates: an index error there is an OSError that propagates.
 		r, err := colTSOpenRaw(path)
@@ -958,7 +961,7 @@ func dbEffectScan(path string) *dbEffectScanOut {
 			break
 		}
 		eof := rerr == io.EOF
-		if len(raw) > lineBytes {
+		if len(raw) > transcript.LineBytes {
 			if eof {
 				break
 			}

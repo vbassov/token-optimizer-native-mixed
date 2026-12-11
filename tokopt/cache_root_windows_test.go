@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -48,21 +50,21 @@ func cacheJunction(t *testing.T, link, target string) {
 func TestCacheRootMovesTheOldFolder(t *testing.T) {
 	snap := t.TempDir()
 	old := filepath.Join(snap, platform.LegacyCacheDirName)
-	cacheWrite(t, filepath.Join(old, computeCacheName), "projections")
+	cacheWrite(t, filepath.Join(old, transcript.ComputeCacheName), "projections")
 	cacheWrite(t, filepath.Join(old, "detect", "findings", "a.json"), "{}")
 
-	root := cacheRoot(snap)
+	root := transcript.CacheRoot(snap)
 	if root != filepath.Join(snap, "tokopt") {
 		t.Fatalf("cacheRoot = %s", root)
 	}
-	cacheWant(t, filepath.Join(root, computeCacheName), "projections")
+	cacheWant(t, filepath.Join(root, transcript.ComputeCacheName), "projections")
 	cacheWant(t, filepath.Join(root, "detect", "findings", "a.json"), "{}")
 	cacheGone(t, old)
 
 	// Once per process: an old folder made again later stays for the build's
 	// delayed removal.
 	cacheWrite(t, filepath.Join(old, "late"), "x")
-	if cacheRoot(snap) != root {
+	if transcript.CacheRoot(snap) != root {
 		t.Fatal("cacheRoot changed")
 	}
 	cacheWant(t, filepath.Join(old, "late"), "x")
@@ -71,34 +73,34 @@ func TestCacheRootMovesTheOldFolder(t *testing.T) {
 func TestCacheRootKeepsAnExistingNewFolder(t *testing.T) {
 	snap := t.TempDir()
 	old := filepath.Join(snap, platform.LegacyCacheDirName)
-	cacheWrite(t, filepath.Join(old, computeCacheName), "old")
-	cacheWrite(t, filepath.Join(snap, "tokopt", computeCacheName), "new")
+	cacheWrite(t, filepath.Join(old, transcript.ComputeCacheName), "old")
+	cacheWrite(t, filepath.Join(snap, "tokopt", transcript.ComputeCacheName), "new")
 
-	if cacheMoveLegacy(snap) {
+	if transcript.CacheMoveLegacy(snap) {
 		t.Fatal("moved over an existing folder")
 	}
-	cacheWant(t, filepath.Join(snap, "tokopt", computeCacheName), "new")
-	cacheWant(t, filepath.Join(old, computeCacheName), "old")
+	cacheWant(t, filepath.Join(snap, "tokopt", transcript.ComputeCacheName), "new")
+	cacheWant(t, filepath.Join(old, transcript.ComputeCacheName), "old")
 }
 
 func TestCacheRootLeavesALinkedOldFolder(t *testing.T) {
 	snap, elsewhere := t.TempDir(), t.TempDir()
-	cacheWrite(t, filepath.Join(elsewhere, computeCacheName), "theirs")
+	cacheWrite(t, filepath.Join(elsewhere, transcript.ComputeCacheName), "theirs")
 	cacheJunction(t, filepath.Join(snap, platform.LegacyCacheDirName), elsewhere)
 
-	if cacheMoveLegacy(snap) {
+	if transcript.CacheMoveLegacy(snap) {
 		t.Fatal("moved a junction")
 	}
 	cacheGone(t, filepath.Join(snap, "tokopt"))
-	cacheWant(t, filepath.Join(snap, platform.LegacyCacheDirName, computeCacheName), "theirs")
-	cacheWant(t, filepath.Join(elsewhere, computeCacheName), "theirs")
+	cacheWant(t, filepath.Join(snap, platform.LegacyCacheDirName, transcript.ComputeCacheName), "theirs")
+	cacheWant(t, filepath.Join(elsewhere, transcript.ComputeCacheName), "theirs")
 
 	// Nor is it deleted, whatever its age.
 	if err := os.MkdirAll(filepath.Join(snap, "tokopt"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
-	cacheWant(t, filepath.Join(elsewhere, computeCacheName), "theirs")
+	transcript.CacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
+	cacheWant(t, filepath.Join(elsewhere, transcript.ComputeCacheName), "theirs")
 	if !pgIsReparse(filepath.Join(snap, platform.LegacyCacheDirName)) {
 		t.Fatal("the junction is gone")
 	}
@@ -111,29 +113,29 @@ func TestCacheRootHeldOldFolderStartsFresh(t *testing.T) {
 	old := filepath.Join(snap, platform.LegacyCacheDirName)
 	held := filepath.Join(old, "detect", "findings", "a.json")
 	cacheWrite(t, held, "{}")
-	cacheWrite(t, filepath.Join(old, computeCacheName), "projections")
+	cacheWrite(t, filepath.Join(old, transcript.ComputeCacheName), "projections")
 	f, err := os.Open(held)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
 
-	root := cacheRoot(snap)
+	root := transcript.CacheRoot(snap)
 	cacheGone(t, root) // nothing moved; users make it when they first write
-	c := platform.CacheDBOpen(filepath.Join(root, computeCacheName), time.Second)
+	c := platform.CacheDBOpen(filepath.Join(root, transcript.ComputeCacheName), time.Second)
 	if c == nil {
 		t.Fatal("no fresh cache in the new folder")
 	}
 	_ = c.Close()
-	cacheWant(t, filepath.Join(old, computeCacheName), "projections")
+	cacheWant(t, filepath.Join(old, transcript.ComputeCacheName), "projections")
 
 	// Past the grace, still held: the removal's rename fails as well.
-	cacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
+	transcript.CacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
 	cacheWant(t, held, "{}")
-	cacheWant(t, filepath.Join(old, computeCacheName), "projections")
+	cacheWant(t, filepath.Join(old, transcript.ComputeCacheName), "projections")
 
 	f.Close()
-	cacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
+	transcript.CacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
 	cacheGone(t, old)
 	if !platform.PgIsRealDir(root) {
 		t.Fatal("the new folder is gone")
@@ -146,13 +148,13 @@ func TestCacheRemoveLegacyWaitsForTheGrace(t *testing.T) {
 	cacheWrite(t, filepath.Join(old, "sub", "f"), "x")
 
 	// No new folder yet: never removed.
-	cacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
+	transcript.CacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
 	cacheWant(t, filepath.Join(old, "sub", "f"), "x")
 
 	if err := os.MkdirAll(filepath.Join(snap, "tokopt"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	cacheRemoveLegacy(snap, time.Now())
+	transcript.CacheRemoveLegacy(snap, time.Now())
 	cacheWant(t, filepath.Join(old, "sub", "f"), "x")
 
 	// One file written within the grace keeps the whole folder.
@@ -162,13 +164,13 @@ func TestCacheRemoveLegacyWaitsForTheGrace(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cacheRemoveLegacy(snap, time.Now())
+	transcript.CacheRemoveLegacy(snap, time.Now())
 	cacheWant(t, filepath.Join(old, "sub", "f"), "x")
 
 	if err := os.Chtimes(filepath.Join(old, "sub", "f"), stale, stale); err != nil {
 		t.Fatal(err)
 	}
-	cacheRemoveLegacy(snap, time.Now())
+	transcript.CacheRemoveLegacy(snap, time.Now())
 	cacheGone(t, old)
 	if entries, _ := os.ReadDir(snap); len(entries) != 1 {
 		t.Fatalf("left behind: %v", entries)
@@ -186,7 +188,7 @@ func TestCacheRemoveLegacyNeverFollowsALink(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
+	transcript.CacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
 	cacheGone(t, old)
 	cacheWant(t, filepath.Join(elsewhere, "keep"), "mine")
 }
@@ -194,16 +196,16 @@ func TestCacheRemoveLegacyNeverFollowsALink(t *testing.T) {
 func TestCacheRemoveLegacySweepsTrash(t *testing.T) {
 	snap, elsewhere := t.TempDir(), t.TempDir()
 	cacheWrite(t, filepath.Join(elsewhere, "keep"), "mine")
-	trash := filepath.Join(snap, platform.LegacyCacheDirName+cacheTrashInfix+"123")
+	trash := filepath.Join(snap, platform.LegacyCacheDirName+transcript.CacheTrashInfix+"123")
 	cacheWrite(t, filepath.Join(trash, "a", "b"), "x")
-	linked := filepath.Join(snap, platform.LegacyCacheDirName+cacheTrashInfix+"456")
+	linked := filepath.Join(snap, platform.LegacyCacheDirName+transcript.CacheTrashInfix+"456")
 	cacheJunction(t, linked, elsewhere)
-	cacheWrite(t, filepath.Join(snap, "unrelated"+cacheTrashInfix+"1", "f"), "x")
+	cacheWrite(t, filepath.Join(snap, "unrelated"+transcript.CacheTrashInfix+"1", "f"), "x")
 
-	cacheRemoveLegacy(snap, time.Now())
+	transcript.CacheRemoveLegacy(snap, time.Now())
 	cacheGone(t, trash)
 	cacheWant(t, filepath.Join(elsewhere, "keep"), "mine")
-	cacheWant(t, filepath.Join(snap, "unrelated"+cacheTrashInfix+"1", "f"), "x")
+	cacheWant(t, filepath.Join(snap, "unrelated"+transcript.CacheTrashInfix+"1", "f"), "x")
 }
 
 // An older binary still running keeps its open database through the move
@@ -221,8 +223,8 @@ func TestCacheRootOlderBinaryMeanwhile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	root := cacheRoot(snap)
-	cacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
+	root := transcript.CacheRoot(snap)
+	transcript.CacheRemoveLegacy(snap, time.Now().Add(48*time.Hour))
 	if err := conn.Exec("INSERT INTO t VALUES ('after')"); err != nil {
 		t.Fatalf("the old binary lost its database: %v", err)
 	}
@@ -242,7 +244,7 @@ func TestCacheRootOlderBinaryMeanwhile(t *testing.T) {
 	// The other order: the move wins, then the older binary writes again.
 	snap2 := t.TempDir()
 	cacheWrite(t, filepath.Join(snap2, platform.LegacyCacheDirName, "f"), "x")
-	root2 := cacheRoot(snap2)
+	root2 := transcript.CacheRoot(snap2)
 	cacheWant(t, filepath.Join(root2, "f"), "x")
 	conn = platform.CacheDBOpen(filepath.Join(snap2, platform.LegacyCacheDirName, dbFileCacheName), time.Second)
 	if conn == nil {

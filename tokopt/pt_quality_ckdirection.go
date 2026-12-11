@@ -18,6 +18,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -81,7 +83,7 @@ func ptQCommandTag(text string, pos int) (name string, end int, ok bool) {
 // installedSkill is "_resolve_installed_skill(name) is not None" for a name
 // without ":" (the built-in command names).
 func installedSkill(e *platform.Env, name string) bool {
-	ok, names, nameToDir := colScanSkills(&colEnv{Env: e})
+	ok, names, nameToDir := colScanSkills(&store.ColEnv{Env: e})
 	if !ok {
 		return false
 	}

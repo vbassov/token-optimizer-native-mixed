@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"golang.org/x/sys/windows"
@@ -66,7 +68,7 @@ func flAcquireLock(root string) *flLock {
 			return nil
 		}
 	}
-	owner := strconv.Itoa(os.Getpid()) + " " + ptUUID4Hex()
+	owner := strconv.Itoa(os.Getpid()) + " " + store.PtUUID4Hex()
 	if os.WriteFile(filepath.Join(marker, "owner"), []byte(owner), 0o666) != nil {
 		return nil
 	}

@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -39,7 +41,7 @@ func upsResumeAlreadyCredited(e *platform.Env, sidSafe string) (credited, haveDB
 	if !ptQExists(path) {
 		return false, false
 	}
-	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsSQLite|trendsOSError) {
+	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate", store.TrendsSQLite|store.TrendsOSError) {
 		return false, true
 	}
 	db, ok := platform.SqlConnectRO(path, 5*time.Second)
@@ -241,7 +243,7 @@ func upsCheckResumeCredit(e *platform.Env, target, block, receiver string) *upsR
 // read-only: a store that does not exist yet is created empty by Python (0);
 // one that exists is read as SessionStore.get_active_read_tokens does.
 func upsStoreActiveReadTokens(e *platform.Env, sidSafe string) int64 {
-	if !ptSessionIDOK(sidSafe) {
+	if !store.PtSessionIDOK(sidSafe) {
 		pyx.PtQFail("session store id Python would replace")
 	}
 	path := filepath.Join(snapshotDir(e), "session-store", sidSafe+".db")

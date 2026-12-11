@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -32,7 +34,7 @@ func avExit(command string, code int) {
 		}
 		_, _ = fmt.Fprintf(os.Stderr, "tokopt %s: cannot handle this (%s)\n", command, strings.ReplaceAll(why, "\n", " "))
 	}
-	closeComputeCache()
+	transcript.CloseComputeCache()
 	os.Exit(code)
 }
 

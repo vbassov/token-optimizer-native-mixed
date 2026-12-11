@@ -1,4 +1,4 @@
-package main
+package transcript
 
 // Result cache for "tokopt compute". A dashboard regen sends every transcript
 // of its window each time, and a job's result depends only on the job line,
@@ -35,7 +35,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-var computeDB *computeStore // nil = cache off
+var ComputeDB *computeStore // nil = cache off
 
 // computeCacheFormat changes when the key or the entry layout does.
 const computeCacheFormat = "3"
@@ -43,25 +43,25 @@ const computeCacheFormat = "3"
 // legacyCacheDirs held one file per entry before compute-cache.db.
 var (
 	legacyCacheDirs = []string{"compute", "session", "turns", "product"}
-	legacyCacheOnce sync.Once
+	LegacyCacheOnce sync.Once
 )
 
-func initComputeCache(cacheDir string) {
+func InitComputeCache(cacheDir string) {
 	if os.Getenv("TOKOPT_COMPUTE_CACHE") == "0" {
 		return
 	}
 	start := time.Now()
-	computeDB = openComputeStore(cacheDir)
+	ComputeDB = openComputeStore(cacheDir)
 	if os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMING") == "1" {
 		fmt.Fprintf(os.Stderr, "timing compute-cache-open %.1fms\n", float64(time.Since(start).Microseconds())/1000)
 	}
 }
 
-// removeLegacyCacheDirs deletes <root>/compute, session, turns and product, the
+// RemoveLegacyCacheDirs deletes <root>/compute, session, turns and product, the
 // file-per-entry caches compute-cache.db replaced; nothing else under root.
 // A link or junction in their place is left alone. The dashboard build calls
 // it (a running older tokopt may write them again: deleted at the next build).
-func removeLegacyCacheDirs(root string) {
+func RemoveLegacyCacheDirs(root string) {
 	if root == "" {
 		return
 	}
@@ -73,11 +73,11 @@ func removeLegacyCacheDirs(root string) {
 	}
 }
 
-// closeComputeCache closes the store before the process exits: the last
+// CloseComputeCache closes the store before the process exits: the last
 // connection to close folds the WAL back into the database, so the next
 // process to open it does not replay the WAL first (tens of ms).
-func closeComputeCache() {
-	if s := computeDB; s != nil {
+func CloseComputeCache() {
+	if s := ComputeDB; s != nil {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.close()
@@ -86,14 +86,14 @@ func closeComputeCache() {
 
 // ---- projections -----------------------------------------------------------------
 
-// projectionOf returns the p projection of src as the file was at size and
+// ProjectionOf returns the p projection of src as the file was at size and
 // mtime: cached, or built from the file and cached. changed: the file no
 // longer has that size and mtime (a running session appended), nothing built.
-func projectionOf(p profile, src string, size, mtime int64) (data []byte, changed bool, err error) {
+func ProjectionOf(p profile, src string, size, mtime int64) (data []byte, changed bool, err error) {
 	// The format version is part of the key: a tokopt that projects differently
-	// bumps formatVersion and never reads an older projection.
-	key := p.name + "|v" + pyx.Itoa64(int64(formatVersion)) + "|" + src
-	if _, b, ok := computeDB.lookup("projections", key, size, mtime); ok {
+	// bumps FormatVersion and never reads an older projection.
+	key := p.name + "|v" + pyx.Itoa64(int64(FormatVersion)) + "|" + src
+	if _, b, ok := ComputeDB.lookup("projections", key, size, mtime); ok {
 		return b, false, nil
 	}
 	f, err := os.Open(src)
@@ -111,7 +111,7 @@ func projectionOf(p profile, src string, size, mtime int64) (data []byte, change
 		return nil, true, nil
 	}
 	if len(data) <= projectionCacheMax {
-		computeDB.store("projections", computeRow{key: key, kind: p.name, ver: formatVersion, path: src},
+		ComputeDB.store("projections", computeRow{key: key, kind: p.name, ver: FormatVersion, path: src},
 			size, mtime, nil, data)
 	}
 	return data, false, nil
@@ -119,7 +119,7 @@ func projectionOf(p profile, src string, size, mtime int64) (data []byte, change
 
 // prepare fills the context's derived lookups: installed skill names,
 // card digests and the per-kind key bases.
-func (c *computeCtx) prepare() {
+func (c *ComputeCtx) Prepare() {
 	c.installed = map[string]bool{}
 	for _, n := range c.Skills.Names {
 		c.installed[n] = true
@@ -140,16 +140,16 @@ func (c *computeCtx) prepare() {
 	}
 }
 
-func computeCacheKey(c *computeCtx, j computeJob) string {
+func computeCacheKey(c *ComputeCtx, j ComputeJob) string {
 	h := sha256.New()
 	// The scan's logical version (scan_versions.go) and the projection format
 	// it reads, not the binary: a release that leaves the scan alone keeps it.
-	fmt.Fprintf(h, "%s\x00%d\x00%d\x00", computeCacheFormat, scanVersion(j.kind), formatVersion)
+	fmt.Fprintf(h, "%s\x00%d\x00%d\x00", computeCacheFormat, scanVersion(j.Kind), FormatVersion)
 	if c != nil {
-		h.Write(c.keyBase[j.kind])
+		h.Write(c.keyBase[j.Kind])
 	}
 	h.Write([]byte{0})
-	for _, s := range []string{j.kind, j.src, j.reason, j.ws, j.we} {
+	for _, s := range []string{j.Kind, j.Src, j.Reason, j.Ws, j.We} {
 		h.Write([]byte(s))
 		h.Write([]byte{0})
 	}
@@ -157,14 +157,14 @@ func computeCacheKey(c *computeCtx, j computeJob) string {
 }
 
 // computeResultRow is the row a job's result is stored as.
-func computeResultRow(c *computeCtx, j computeJob) computeRow {
-	return computeRow{key: computeCacheKey(c, j), kind: j.kind, ver: int(scanVersion(j.kind)), path: j.src}
+func computeResultRow(c *ComputeCtx, j ComputeJob) computeRow {
+	return computeRow{key: computeCacheKey(c, j), kind: j.Kind, ver: int(scanVersion(j.Kind)), path: j.Src}
 }
 
 // ---- dependencies --------------------------------------------------------------
 
 // computeDeps is what a job read from the price cards and the time-zone
-// table (jobState records it while the job runs).
+// table (JobState records it while the job runs).
 type computeDeps struct {
 	cards      map[string]bool
 	tzLo, tzHi int64
@@ -199,7 +199,7 @@ type depsRecord struct {
 
 // tzRange is the table entries offsetAt can return for a second in [lo, hi],
 // or ok=false when part of the range is outside the table.
-func (c *computeCtx) tzRange(lo, hi int64) ([][2]int64, bool) {
+func (c *ComputeCtx) tzRange(lo, hi int64) ([][2]int64, bool) {
 	if len(c.TZ) == 0 || lo > hi || lo < c.TZ[0][0] || hi >= c.TZMax {
 		return nil, false
 	}
@@ -208,7 +208,7 @@ func (c *computeCtx) tzRange(lo, hi int64) ([][2]int64, bool) {
 	return c.TZ[i : k+1], true
 }
 
-func encodeDeps(c *computeCtx, d *computeDeps) ([]byte, bool) {
+func encodeDeps(c *ComputeCtx, d *computeDeps) ([]byte, bool) {
 	rec := depsRecord{M: [][2]string{}}
 	if d != nil {
 		names := make([]string, 0, len(d.cards))
@@ -236,7 +236,7 @@ func encodeDeps(c *computeCtx, d *computeDeps) ([]byte, bool) {
 }
 
 // depsHold: the current context gives what the stored entry was built with.
-func depsHold(c *computeCtx, b []byte) bool {
+func depsHold(c *ComputeCtx, b []byte) bool {
 	var rec depsRecord
 	if json.Unmarshal(b, &rec) != nil {
 		return false
@@ -268,11 +268,11 @@ func depsHold(c *computeCtx, b []byte) bool {
 
 // ---- entries ---------------------------------------------------------------------
 
-func cachedResult(c *computeCtx, j computeJob, size, mtime int64) ([]byte, bool) {
-	if computeDB == nil {
+func cachedResult(c *ComputeCtx, j ComputeJob, size, mtime int64) ([]byte, bool) {
+	if ComputeDB == nil {
 		return nil, false
 	}
-	deps, result, ok := computeDB.lookup("results", computeCacheKey(c, j), size, mtime)
+	deps, result, ok := ComputeDB.lookup("results", computeCacheKey(c, j), size, mtime)
 	if !ok || !depsHold(c, deps) || !pyx.ValidJSON(result) {
 		return nil, false
 	}
@@ -281,8 +281,8 @@ func cachedResult(c *computeCtx, j computeJob, size, mtime int64) ([]byte, bool)
 
 // storeResult keeps an ok result; d is what the job read from the context
 // (nil for kinds that read none of it).
-func storeResult(c *computeCtx, j computeJob, d *computeDeps, size, mtime int64, result []byte) {
-	if computeDB == nil || !pyx.ValidJSON(result) {
+func storeResult(c *ComputeCtx, j ComputeJob, d *computeDeps, size, mtime int64, result []byte) {
+	if ComputeDB == nil || !pyx.ValidJSON(result) {
 		return
 	}
 	deps, ok := encodeDeps(c, d)
@@ -290,5 +290,5 @@ func storeResult(c *computeCtx, j computeJob, d *computeDeps, size, mtime int64,
 		return
 	}
 	// Replaces the result of an older version of the same transcript.
-	computeDB.store("results", computeResultRow(c, j), size, mtime, deps, result)
+	ComputeDB.store("results", computeResultRow(c, j), size, mtime, deps, result)
 }

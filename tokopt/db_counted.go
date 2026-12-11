@@ -37,6 +37,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -82,9 +84,9 @@ func dbCountedGuard(out *pyx.JsonObj) {
 	case nil:
 	case colCtdAbort:
 		*out = pyx.JsonObj{{K: "available", V: false}}
-	case colHandoff:
-		pyx.PtQFail("db_counted_" + colReasonSlug(r.why))
-	case colDBError:
+	case store.ColHandoff:
+		pyx.PtQFail("db_counted_" + colReasonSlug(r.Why))
+	case store.ColDBError:
 		pyx.PtQFail("db_counted_db_error")
 	case pyx.FallbackErr:
 		pyx.PtQFail("db_counted_" + colReasonSlug(r.Reason))
@@ -230,7 +232,7 @@ func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
 	row, err := db.QueryRow("SELECT value FROM token_optimizer_meta WHERE key = ?", colCtdMetaMarkerDone)
 	if err == nil && row != nil {
 		done = row[0] == "1"
-	} else if err != nil && colDBErr(err) == nil {
+	} else if err != nil && store.ColDBErr(err) == nil {
 		panic(err)
 	}
 
@@ -292,7 +294,7 @@ func dbCountedInitDB(c *dbCtx) {
 		if !ok || !strings.EqualFold(path, c.TrendsDB) {
 			return false
 		}
-		return trendsReady(c.Env)
+		return store.TrendsReady(c.Env)
 	}).(bool)
 	if !ok {
 		pyx.PtQFail("db_counted_init_trends_db")
@@ -310,7 +312,7 @@ type dbCountedSel struct {
 
 // dbCountedSelectedRows mirrors counted_closes.selected_rows(facade, conn).
 func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
-	if !colEnsureCountedViews(db) {
+	if !store.ColEnsureCountedViews(db) {
 		// Python's own connection creates the TEMP views; a failure here would only be
 		// this read-only connection's and would silently switch to the raw tables.
 		pyx.PtQFail("db_counted_views_unavailable")
@@ -320,7 +322,7 @@ func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
 		rs, err := db.Query("SELECT '" + t[0] + ":'||id FROM main." + t[1] + " EXCEPT " +
 			"SELECT '" + t[0] + ":'||id FROM counted_" + t[1])
 		if err != nil {
-			if colDBErr(err) == nil {
+			if store.ColDBErr(err) == nil {
 				panic(err)
 			}
 			colCtdRaise()
@@ -373,7 +375,7 @@ func dbCountedOrphanedKeys(db *platform.SqlDB, list []colCtdRow, candidates map[
 	for _, t := range [][2]string{{"se", "savings_events"}, {"ce", "compression_events"}} {
 		rs, err := db.Query("SELECT id FROM main." + t[1])
 		if err != nil {
-			if colDBErr(err) == nil {
+			if store.ColDBErr(err) == nil {
 				panic(err)
 			}
 			return map[string]bool{} // except Exception: return set()

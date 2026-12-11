@@ -13,6 +13,8 @@ import (
 	"math/big"
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -323,7 +325,7 @@ func warmBook(c *dkModCtx, ev pyx.JsonObj, sid, ident string, when float64) pyx.
 		return dkModFail("invalid-usage")
 	}
 	ensureReady(c) // _init_trends_db() below must find nothing to do
-	if err := mkdirLeafMode(c.snap, 0o777); err != nil {
+	if err := store.MkdirLeafMode(c.snap, 0o777); err != nil {
 		dkModRaiseOS(err, false)
 	}
 	w := c.writerLock()

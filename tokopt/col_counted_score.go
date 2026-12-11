@@ -20,6 +20,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -83,7 +86,7 @@ func colCtdEventUTC(ts any) (int64, bool) {
 	case string:
 		return colCtdParseISO(x)
 	}
-	colFail("counted_event_timestamp_type") // str() of a number may parse as a basic ISO date
+	store.ColFail("counted_event_timestamp_type") // str() of a number may parse as a basic ISO date
 	return 0, false
 }
 
@@ -95,7 +98,7 @@ func colCtdStrTS(ts any) string {
 	case string:
 		return x
 	}
-	colFail("counted_event_timestamp_type")
+	store.ColFail("counted_event_timestamp_type")
 	return ""
 }
 
@@ -128,7 +131,7 @@ func colCtdParseISO(raw string) (int64, bool) {
 	sec := colFloorDiv(d.wallUS, 1_000_000)
 	utc, ok := colCtdLocalToUTC(sec)
 	if !ok {
-		colFail("counted_event_timestamp_localtime_range")
+		store.ColFail("counted_event_timestamp_localtime_range")
 	}
 	return utc*1_000_000 + (d.wallUS - sec*1_000_000), true
 }
@@ -423,7 +426,7 @@ func colCtdModFeatures(db *platform.SqlDB) map[string]colCtdModFeature {
 	for _, r := range rows {
 		id, ok := r[0].(int64)
 		if !ok {
-			colFail("counted_mod_feature_id_type")
+			store.ColFail("counted_mod_feature_id_type")
 		}
 		action := "clean"
 		if r[1] == "mod_clean_first" {
@@ -509,7 +512,7 @@ func colCtdMediaResults(path string) []colCtdMedia {
 		return nil
 	}
 	var f io.ReadCloser
-	if st.Size() > largeBytes {
+	if st.Size() > transcript.LargeBytes {
 		if f, err = colTSOpenIndexed(path); err != nil { // open_transcript reads the transcript index
 			return nil
 		}
@@ -530,18 +533,18 @@ func colCtdMediaResults(path string) []colCtdMedia {
 			return "n", true
 		}
 		if !pyx.IsStr(v) {
-			colFail("counted_media_tool_id_type")
+			store.ColFail("counted_media_tool_id_type")
 		}
 		return "s:" + pyx.StrVal(v), true
 	}
 	var out []colCtdMedia
 	var p fastjson.Parser
 	var sm pyx.SurMasker // a stand-in only meets tool names here, compared with stored text
-	rerr := rawTranscriptLines(f, func(line []byte) {
+	rerr := transcript.RawTranscriptLines(f, func(line []byte) {
 		if !strings.Contains(string(line), `"tool_use"`) && !strings.Contains(string(line), `"tool_result"`) {
 			return
 		}
-		d, ok := countedParse(&p, line, &sm)
+		d, ok := transcript.CountedParse(&p, line, &sm)
 		if !ok {
 			return
 		}
@@ -565,7 +568,7 @@ func colCtdMediaResults(path string) []colCtdMedia {
 				name := ""
 				if nv := pyx.Get(block, "name"); pyx.Truthy(nv) {
 					if !pyx.IsStr(nv) {
-						colFail("counted_media_tool_name_type")
+						store.ColFail("counted_media_tool_name_type")
 					}
 					name = pyx.StrVal(nv)
 				}
@@ -594,7 +597,7 @@ func colCtdMediaResults(path string) []colCtdMedia {
 				tsDone = true
 				if ts := pyx.Get(d, "timestamp"); pyx.IsStr(ts) {
 					var sec int64
-					sec, _, tsOK = countedTS(ts)
+					sec, _, tsOK = transcript.CountedTS(ts)
 					tsUS = sec * 1_000_000
 				}
 			}
@@ -629,7 +632,7 @@ func colCtdMediaResults(path string) []colCtdMedia {
 				w, ok1 := colCtdAtoiASCII(g1)
 				h, ok2 := colCtdAtoiASCII(g2)
 				if !ok1 || !ok2 {
-					colFail("counted_media_dims_digits") // \d matched a non-ASCII digit
+					store.ColFail("counted_media_dims_digits") // \d matched a non-ASCII digit
 				}
 				r.w, r.h, r.hasDims = w, h, true
 			}
@@ -665,7 +668,7 @@ func colCtdMediaNetTokens(results []colCtdMedia, used map[int]bool, ev int64, de
 	case string:
 		text = x
 	default:
-		colFail("counted_media_detail_type")
+		store.ColFail("counted_media_detail_type")
 	}
 	tool := ""
 	if m := pyx.ReMatch(colCtdMediaToolRx(), text); m != nil {

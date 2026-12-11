@@ -10,7 +10,7 @@ package main
 // Every command plans first: it reads (fleet.db read-only, session logs,
 // config files), computes its findings and its whole output, and only then
 // writes. Whatever this port cannot reproduce panics with pyx.PtQUnsure (or the
-// collector's colHandoff) during planning; runFleet turns that into exit 75
+// collector's store.ColHandoff) during planning; runFleet turns that into exit 75
 // with nothing printed and nothing written, and the caller runs Python.
 //
 // Files: fa_main (entry, arguments, formatting), fa_price (rate cards, model
@@ -28,6 +28,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -72,7 +74,7 @@ func faGuard(plan func() *faResult) (res *faResult, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
-			case pyx.PtQUnsure, colHandoff:
+			case pyx.PtQUnsure, store.ColHandoff:
 				res, ok = nil, false
 				return
 			case mcBroken:
@@ -141,7 +143,7 @@ func runFleet(args []string) int {
 		return &faResult{stdout: "  Unknown command: " + args[0] + mcCmdText(platform.PtPluginRoot, "\n  Run 'fleet.py --help' for usage.\n"), code: 1}
 	})
 	if !ok {
-		why := pyx.AvWhy // pyx.PtQFail / colFail named the case
+		why := pyx.AvWhy // pyx.PtQFail / store.ColFail named the case
 		if why == "" {
 			why = "fleet case this port does not reproduce"
 		}

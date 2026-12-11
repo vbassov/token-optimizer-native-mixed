@@ -30,6 +30,8 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -51,7 +53,7 @@ var (
 	// ssDmnSandboxed is _daemon_snapshot_sandboxed(): the snapshot override
 	// or a redirected home (both frozen at measure import).
 	ssDmnSandboxed = func(c *ssCtx) bool {
-		return pyx.StripSpace(envOr(c.env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(c.env)
+		return pyx.StripSpace(store.EnvOr(c.env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(c.env)
 	}
 	ssDmnServiceInstalled = ptQServiceInstalled // _daemon_service_installed("Windows")
 	ssDmnVerifyPort       = ptQVerifyDaemonPort // _verify_daemon_port(timeout_seconds=1, retries=1, retry_sleep=0)
@@ -64,7 +66,7 @@ var (
 // remote_host() is "" or "remote" (ssRun skips a cloud / Cowork VM), where
 // is_claude_code_cloud() is False, so the answer is always False here.
 func ssDmnRemoteLean(c *ssCtx) bool {
-	switch strings.ToLower(pyx.StripSpace(envOr(c.env, "TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
+	switch strings.ToLower(pyx.StripSpace(store.EnvOr(c.env, "TOKEN_OPTIMIZER_REMOTE_LEAN"))) {
 	case "0", "false", "no", "off":
 		return false
 	}

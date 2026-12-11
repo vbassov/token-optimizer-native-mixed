@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -94,10 +96,10 @@ func mtCacheSafeID(sid string) string {
 // creates and opens it, so this port does too). An id with a trailing
 // newline (`$` matches before it) hands off.
 func mtStoreSID(sid string) string {
-	if ptSessionIDOK(sid) {
+	if store.PtSessionIDOK(sid) {
 		return sid
 	}
-	if strings.HasSuffix(sid, "\n") && ptSessionIDOK(sid[:len(sid)-1]) {
+	if strings.HasSuffix(sid, "\n") && store.PtSessionIDOK(sid[:len(sid)-1]) {
 		pyx.PtQFail("session id with a trailing newline (SessionStore keeps it)")
 	}
 	var buf [6]byte
@@ -134,7 +136,7 @@ func runReadCacheClear(args []string) int {
 				}
 			}
 			decisions := filepath.Join(cacheDir, "decisions")
-			if err := mkdirLeafMode(decisions, 0o700); err != nil {
+			if err := store.MkdirLeafMode(decisions, 0o700); err != nil {
 				_, _ = io.WriteString(stderr, "[read_cache] "+mtErrText(err)+"\n")
 				return 0
 			}
@@ -172,7 +174,7 @@ func runReadCacheClear(args []string) int {
 					_ = mtUnlink(p)
 				}
 			}
-			deleted := ptCleanupOldStores(snap, "", time.Now().Add(mtStorePruneBudget))
+			deleted := store.PtCleanupOldStores(snap, "", time.Now().Add(mtStorePruneBudget))
 			if !quiet {
 				extra := ""
 				if deleted > 0 {
@@ -193,9 +195,9 @@ func runReadCacheStats(args []string) int {
 		if !present {
 			return 0
 		}
-		s := newPtStore(snap, mtStoreSID(sid))
-		defer s.close()
-		db, err := s.connect()
+		s := store.NewPtStore(snap, mtStoreSID(sid))
+		defer s.Close()
+		db, err := s.Connect()
 		if err != nil {
 			pyx.PtQFail("session store connect failed")
 		}
@@ -224,7 +226,7 @@ func runReadCacheStats(args []string) int {
 		decisions, reasons, replacements := pyx.JsonObj{}, pyx.JsonObj{}, pyx.JsonObj{}
 		var eligible, repeats, avoided int64
 		decDir := filepath.Join(snap, "read-cache", "decisions")
-		if err := mkdirLeafMode(decDir, 0o700); err != nil {
+		if err := store.MkdirLeafMode(decDir, 0o700); err != nil {
 			mcFail("cannot create " + decDir + ": " + mtErrText(err)) // _decisions_log_path raises
 		}
 		m := &pyx.SurMasker{}

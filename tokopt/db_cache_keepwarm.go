@@ -29,6 +29,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -567,14 +569,14 @@ func dbCacheSpendSummary(c *dbCtx, rows []pyx.JsonObj, days int64, now float64) 
 // rates come from the anthropic tier's cards (_keepwarm_derive_pricing), keyed by
 // _keepwarm_model_norm(model).
 func dbCachePingCostEst(c *dbCtx, prefixTokens, model any) float64 {
-	cards := dbPricingTierData(c, "anthropic").models
+	cards := dbPricingTierData(c, "anthropic").Models
 	key := "sonnet"
 	if pyx.PtQTruthy(model) {
 		s, ok := model.(string)
 		if !ok {
 			pyx.PtQFail("db_cache_ping_model_not_str")
 		}
-		if n, ok := colNormalizeModelName(s); ok {
+		if n, ok := prices.ColNormalizeModelName(s); ok {
 			if _, priced := cards[n]; priced {
 				key = n
 			}

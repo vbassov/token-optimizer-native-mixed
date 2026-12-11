@@ -7,7 +7,7 @@ package main
 //   - fxV51360Schema: measure._SCHEMA of 5.13.60 (51aec921), whose
 //     usage_request_claims held only (request_hash, owner_hash).
 //
-// Each fixture is seeded with invented rows, opened through colInitTrendsDB
+// Each fixture is seeded with invented rows, opened through store.ColInitTrendsDB
 // twice, and checked for kept rows and the final schema. All data is made up;
 // every database lives under t.TempDir().
 
@@ -18,6 +18,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
@@ -212,7 +214,7 @@ const fxUUID2 = "66666666-7777-4888-9999-aaaaaaaaaaaa"
 
 // fxEnv is a collect environment whose home, snapshot dir and transcripts
 // folder are empty temp folders. A migration error fails the test.
-func fxEnv(t *testing.T) *colEnv {
+func fxEnv(t *testing.T) *store.ColEnv {
 	t.Helper()
 	dir := t.TempDir()
 	snap := filepath.Join(dir, "snap")
@@ -224,19 +226,19 @@ func fxEnv(t *testing.T) *colEnv {
 		Now:             time.Now(),
 		SkipRedactGuard: true,
 	}
-	e := &colEnv{Env: q, Home: dir, SnapDir: snap, TrendsPath: filepath.Join(snap, "trends.db"),
-		Days: 90, Quiet: true, t0: time.Now(),
+	e := &store.ColEnv{Env: q, Home: dir, SnapDir: snap, TrendsPath: filepath.Join(snap, "trends.db"),
+		Days: 90, Quiet: true, T0: time.Now(),
 		Warn: func(s string) { t.Errorf("warning: %s", s) }}
 	q.TrendsDB = func() (string, bool) { return e.TrendsPath, true }
-	e.CacheRoot = colCacheRoot(e)
+	e.CacheRoot = store.ColCacheRoot(e)
 	return e
 }
 
 // fxBuild creates the database at e.TrendsPath from ddl, runs the seed
 // statements and sets user_version.
-func fxBuild(t *testing.T, e *colEnv, ddl string, version int, seed ...string) {
+func fxBuild(t *testing.T, e *store.ColEnv, ddl string, version int, seed ...string) {
 	t.Helper()
-	if err := mkdirLeafMode(e.SnapDir, 0o777); err != nil {
+	if err := store.MkdirLeafMode(e.SnapDir, 0o777); err != nil {
 		t.Fatal(err)
 	}
 	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
@@ -264,10 +266,10 @@ func fxBuild(t *testing.T, e *colEnv, ddl string, version int, seed ...string) {
 	}
 }
 
-// fxInit runs colInitTrendsDB and closes the connection it returns.
-func fxInit(t *testing.T, e *colEnv) {
+// fxInit runs store.ColInitTrendsDB and closes the connection it returns.
+func fxInit(t *testing.T, e *store.ColEnv) {
 	t.Helper()
-	db := colInitTrendsDB(e)
+	db := store.ColInitTrendsDB(e)
 	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +277,7 @@ func fxInit(t *testing.T, e *colEnv) {
 	e.DB = nil
 }
 
-func fxOpen(t *testing.T, e *colEnv) *platform.SqlDB {
+func fxOpen(t *testing.T, e *store.ColEnv) *platform.SqlDB {
 	t.Helper()
 	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
@@ -324,7 +326,7 @@ func fxColumns(t *testing.T, db *platform.SqlDB) map[string][]string {
 	out := map[string][]string{}
 	for _, r := range rows {
 		name := r[0].(string)
-		cols, err := colTableColumns(db, name)
+		cols, err := store.ColTableColumns(db, name)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -336,7 +338,7 @@ func fxColumns(t *testing.T, db *platform.SqlDB) map[string][]string {
 	return out
 }
 
-// fxCurrentColumns is the layout colInitTrendsDB gives an empty database.
+// fxCurrentColumns is the layout store.ColInitTrendsDB gives an empty database.
 func fxCurrentColumns(t *testing.T) map[string][]string {
 	t.Helper()
 	e := fxEnv(t)
@@ -345,7 +347,7 @@ func fxCurrentColumns(t *testing.T) map[string][]string {
 }
 
 // fxWantSchema fails when a table or column of the current layout is missing.
-// skip lists table.column pairs added outside colInitTrendsDB.
+// skip lists table.column pairs added outside store.ColInitTrendsDB.
 func fxWantSchema(t *testing.T, got, want map[string][]string, skip ...string) {
 	t.Helper()
 	skipped := map[string]bool{}
@@ -489,7 +491,7 @@ func TestTrendsFixtureV2RecountKeepsSavings(t *testing.T) {
 	seed.Close()
 
 	saved := colDepFindAllJSONL
-	colDepFindAllJSONL = func(*colEnv) []colFile { return nil }
+	colDepFindAllJSONL = func(*store.ColEnv) []colFile { return nil }
 	t.Cleanup(func() { colDepFindAllJSONL = saved })
 
 	for run := 1; run <= 2; run++ {
@@ -598,11 +600,11 @@ func TestTrendsHookTablesMatchCollect(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	for table := range trendsTables {
-		if _, err := trendsEnsureTable(db, table); err != nil {
+	for table := range store.TrendsTables {
+		if _, err := store.TrendsEnsureTable(db, table); err != nil {
 			t.Fatalf("%s: %v", table, err)
 		}
-		if _, err := trendsEnsureTable(db, table); err != nil { // idempotent
+		if _, err := store.TrendsEnsureTable(db, table); err != nil { // idempotent
 			t.Fatalf("%s again: %v", table, err)
 		}
 	}

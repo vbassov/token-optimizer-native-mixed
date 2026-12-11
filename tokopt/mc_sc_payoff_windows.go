@@ -21,6 +21,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -139,9 +142,9 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 			mdl = model.(string)
 		}
 		card := x.dk.card(mdl)
-		w5 := modelCost(card, buckets{cc: tokens, cc1h: 0, cc5m: tokens}, false, true)
-		rd := modelCost(card, buckets{cr: tokens}, false, false)
-		w1 := modelCost(card, buckets{cc: tokens, cc1h: tokens, cc5m: 0}, false, true)
+		w5 := transcript.ModelCost(card, transcript.Buckets{Cc: tokens, Cc1h: 0, Cc5m: tokens}, false, true)
+		rd := transcript.ModelCost(card, transcript.Buckets{Cr: tokens}, false, false)
+		w1 := transcript.ModelCost(card, transcript.Buckets{Cc: tokens, Cc1h: tokens, Cc5m: 0}, false, true)
 		return w5, rd, w1
 	}
 
@@ -155,7 +158,7 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 		}
 		jf := cand.path
 		if filepath.Base(filepath.Dir(jf)) != "subagents" {
-			if v, _ := colClassifyJSONLIsSidechain(jf, 200); v == nil || !*v {
+			if v, _ := store.ColClassifyJSONLIsSidechain(jf, 200); v == nil || !*v {
 				continue
 			}
 		}

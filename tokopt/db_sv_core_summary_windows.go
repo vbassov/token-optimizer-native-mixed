@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -123,7 +125,7 @@ func dbSvCoreSummaryCompute(c *dbCtx, days int64, since string) dbSvCoreSum {
 // dbSvCoreSavingsRows is the summary's savings_events aggregate (counted view, re-expand
 // split when the table has a detail column). A sqlite3 error is thrown.
 func dbSvCoreSavingsRows(db *platform.SqlDB, cutoff string) []dbSvCoreRow {
-	table := colCountedTable(db, "savings_events")
+	table := store.ColCountedTable(db, "savings_events")
 	cols, err := dbPricingColumns(db, table)
 	if err != nil {
 		dbSvCoreThrow("sqlite3.Error")

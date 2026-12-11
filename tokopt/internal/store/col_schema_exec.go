@@ -1,14 +1,14 @@
-package main
+package store
 
 // col_schema_exec.go: the connection layer of trends.db as measure.py uses it.
 //
 //   - upgrade_drain_control.SessionLogConnection (upgrade_drain_control.py:161-191):
 //     every execute/executemany whose SQL writes session_log goes through
 //     session_write; a None result raises OperationalError("session_log write
-//     deferred: database is locked"). colSchExec/ colSchExecMany are that execute.
+//     deferred: database is locked"). ColSchExec/ colSchExecMany are that execute.
 //   - upgrade_drain_control.session_write (upgrade_drain_control.py:194-227):
-//     colSessionWrite / colSessionWriteErr.
-//   - sqlite3.Cursor.executemany in legacy transaction mode: colSchExecManyRaw.
+//     ColSessionWrite / ColSessionWriteErr.
+//   - sqlite3.Cursor.executemany in legacy transaction mode: ColSchExecManyRaw.
 //   - trends._log_migration_error (trends.py:400), trends._origin_insert_parts
 //     (trends.py:431), runtime_env.run_origin (runtime_env.py:534 with
 //     _resolve_remote_host).
@@ -26,16 +26,16 @@ import (
 // colSessionWriteRe is upgrade_drain_control._SESSION_WRITE.
 var colSessionWriteRe = pyx.LazyPy(`^\s*(?:INSERT(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+["`+"`"+`\[]?session_log(?=[\s(\]`+"`"+`";]|$)`, pyx.ReI)
 
-// colSessionWriteBudget is session_write's budget_seconds default.
-const colSessionWriteBudget = 300 * time.Millisecond
+// ColSessionWriteBudget is session_write's budget_seconds default.
+const ColSessionWriteBudget = 300 * time.Millisecond
 
 // colSchSleep is time.sleep (tests replace it).
 var colSchSleep = time.Sleep
 
-// colSchExecManyRaw is sqlite3.Connection.executemany(sql, rows) of the base class:
+// ColSchExecManyRaw is sqlite3.Connection.executemany(sql, rows) of the base class:
 // the legacy implicit BEGIN before a DML statement (even with no rows), then
 // one prepared statement stepped once per row. Returns the summed rowcount.
-func colSchExecManyRaw(db *platform.SqlDB, sql string, rows [][]any) (int64, error) {
+func ColSchExecManyRaw(db *platform.SqlDB, sql string, rows [][]any) (int64, error) {
 	if platform.IsDML(sql) && !db.InTransaction() {
 		if err := db.C.Exec("BEGIN "); err != nil {
 			return 0, platform.SqlErr(err)
@@ -65,11 +65,11 @@ func colSchExecManyRaw(db *platform.SqlDB, sql string, rows [][]any) (int64, err
 	return total, nil
 }
 
-// colSessionWriteErr is session_write(conn, sql, parameters, budget_seconds=0.3,
+// ColSessionWriteErr is session_write(conn, sql, parameters, budget_seconds=0.3,
 // many=...): many == nil runs sql once with args, otherwise once per row of
 // many inside a savepoint. ok=false is Python's None (still locked when the
 // budget ran out); err is an exception Python raises (a non-lock sqlite error).
-func colSessionWriteErr(db *platform.SqlDB, sql string, args []any, many [][]any, budget time.Duration) (n int64, ok bool, err error) {
+func ColSessionWriteErr(db *platform.SqlDB, sql string, args []any, many [][]any, budget time.Duration) (n int64, ok bool, err error) {
 	row, err := db.QueryRow("PRAGMA busy_timeout")
 	if err != nil {
 		return 0, false, err
@@ -118,7 +118,7 @@ func colSessionWriteMany(db *platform.SqlDB, sql string, rows [][]any) (int64, e
 	if _, err := db.Exec("SAVEPOINT to_session_write"); err != nil {
 		return 0, err
 	}
-	n, err := colSchExecManyRaw(db, sql, rows)
+	n, err := ColSchExecManyRaw(db, sql, rows)
 	if err != nil {
 		if _, rerr := db.Exec("ROLLBACK TO to_session_write"); rerr != nil {
 			return 0, rerr
@@ -134,13 +134,13 @@ func colSessionWriteMany(db *platform.SqlDB, sql string, rows [][]any) (int64, e
 	return n, nil
 }
 
-// colSessionWrite is upgrade_drain_control.session_write with the default
+// ColSessionWrite is upgrade_drain_control.session_write with the default
 // budget (the contract of the common brief). ok=false is Python's None. A
-// non-lock sqlite error, which Python raises, panics with colDBFail.
-func colSessionWrite(db *platform.SqlDB, sql string, args []any, many [][]any) (rowsAffected int64, ok bool) {
-	n, ok, err := colSessionWriteErr(db, sql, args, many, colSessionWriteBudget)
+// non-lock sqlite error, which Python raises, panics with ColDBFail.
+func ColSessionWrite(db *platform.SqlDB, sql string, args []any, many [][]any) (rowsAffected int64, ok bool) {
+	n, ok, err := ColSessionWriteErr(db, sql, args, many, ColSessionWriteBudget)
 	if err != nil {
-		colDBFail(err)
+		ColDBFail(err)
 	}
 	return n, ok
 }
@@ -153,12 +153,12 @@ func colErrSessionDeferred() error {
 
 // colSchExecis SessionLogConnection.execute(sql, args): a session_log write
 // goes through session_write, anything else is a plain execute.
-func colSchExec(db *platform.SqlDB, sql string, args ...any) (int64, error) {
+func ColSchExec(db *platform.SqlDB, sql string, args ...any) (int64, error) {
 	if pyx.ReMatch(colSessionWriteRe(), sql) != nil {
 		if args == nil {
 			args = []any{}
 		}
-		n, ok, err := colSessionWriteErr(db, sql, args, nil, colSessionWriteBudget)
+		n, ok, err := ColSessionWriteErr(db, sql, args, nil, ColSessionWriteBudget)
 		if err != nil {
 			return 0, err
 		}
@@ -170,13 +170,13 @@ func colSchExec(db *platform.SqlDB, sql string, args ...any) (int64, error) {
 	return db.Exec(sql, args...)
 }
 
-// colExecMany is SessionLogConnection.executemany(sql, rows).
-func colExecMany(db *platform.SqlDB, sql string, rows [][]any) (int64, error) {
+// ColExecMany is SessionLogConnection.executemany(sql, rows).
+func ColExecMany(db *platform.SqlDB, sql string, rows [][]any) (int64, error) {
 	if pyx.ReMatch(colSessionWriteRe(), sql) != nil {
 		if rows == nil {
 			rows = [][]any{}
 		}
-		n, ok, err := colSessionWriteErr(db, sql, nil, rows, colSessionWriteBudget)
+		n, ok, err := ColSessionWriteErr(db, sql, nil, rows, ColSessionWriteBudget)
 		if err != nil {
 			return 0, err
 		}
@@ -185,12 +185,12 @@ func colExecMany(db *platform.SqlDB, sql string, rows [][]any) (int64, error) {
 		}
 		return n, nil
 	}
-	return colSchExecManyRaw(db, sql, rows)
+	return ColSchExecManyRaw(db, sql, rows)
 }
 
 // colLogMigrationError is trends._log_migration_error(step, exc): benign
 // races ("duplicate column", "already exists") stay silent.
-func colLogMigrationError(e *colEnv, step string, err error) {
+func colLogMigrationError(e *ColEnv, step string, err error) {
 	msg := err.Error()
 	var pe *platform.SqlError
 	if errors.As(err, &pe) {
@@ -199,11 +199,11 @@ func colLogMigrationError(e *colEnv, step string, err error) {
 	if strings.Contains(msg, "duplicate column") || strings.Contains(msg, "already exists") {
 		return
 	}
-	e.warn("[Token Optimizer] trends DB migration '" + step + "' failed: " + msg + "\n")
+	e.Warning("[Token Optimizer] trends DB migration '" + step + "' failed: " + msg + "\n")
 }
 
-// colTableColumns is {r[1] for r in PRAGMA table_info(table)}.
-func colTableColumns(db *platform.SqlDB, table string) (map[string]bool, error) {
+// ColTableColumns is {r[1] for r in PRAGMA table_info(table)}.
+func ColTableColumns(db *platform.SqlDB, table string) (map[string]bool, error) {
 	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return nil, err
@@ -217,11 +217,11 @@ func colTableColumns(db *platform.SqlDB, table string) (map[string]bool, error) 
 	return cols, nil
 }
 
-// colRunOrigin is runtime_env.run_origin(): remote_host() or "local".
-func colRunOrigin(e *colEnv) string {
-	get := func(k string) string { v, _ := e.getenv(k); return v }
+// ColRunOrigin is runtime_env.run_origin(): remote_host() or "local".
+func ColRunOrigin(e *ColEnv) string {
+	get := func(k string) string { v, _ := e.LookupEnv(k); return v }
 	truthy := func(k string) bool {
-		v, ok := e.getenv(k)
+		v, ok := e.LookupEnv(k)
 		if !ok {
 			return false
 		}

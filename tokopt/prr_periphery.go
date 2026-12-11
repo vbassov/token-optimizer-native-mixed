@@ -32,6 +32,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -291,7 +293,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 		return
 	}
 	dir := filepath.Join(snap, "diagnostics")
-	if err := mkdirLeafMode(dir, 0o700); err != nil {
+	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
 	_ = platform.PtAppendLog(filepath.Join(dir, "periphery_exposures.jsonl"), []byte(b.String()), 0o600, platform.PtLogCapPeriphery)

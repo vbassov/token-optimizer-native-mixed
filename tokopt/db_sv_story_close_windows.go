@@ -49,6 +49,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -267,7 +269,7 @@ func dbSvCloseDays(a, b time.Time) int64 { return dbSvRouteDaysBetween(b, a) }
 // dbSvCloseExec is conn.execute for a statement on the refresh connection.
 func dbSvCloseExec(db *platform.SqlDB, sql string, args ...any) {
 	if _, err := db.Exec(sql, args...); err != nil {
-		if colDBErr(err) == nil {
+		if store.ColDBErr(err) == nil {
 			panic(err)
 		}
 		dbSvCloseRaise()
@@ -277,7 +279,7 @@ func dbSvCloseExec(db *platform.SqlDB, sql string, args ...any) {
 func dbSvCloseQuery(db *platform.SqlDB, sql string, args ...any) [][]any {
 	rows, err := db.Query(sql, args...)
 	if err != nil {
-		if colDBErr(err) == nil {
+		if store.ColDBErr(err) == nil {
 			panic(err)
 		}
 		dbSvCloseRaise()
@@ -351,7 +353,7 @@ func dbSvCloseRefresh(c *dbCtx, since pyx.JsonObj, estimate, window any) {
 		committed = true
 	}, func(p any) bool {
 		switch p.(type) {
-		case dbSvCloseAbort, colCtdAbort, dbSvStoryExc, colDBError:
+		case dbSvCloseAbort, colCtdAbort, dbSvStoryExc, store.ColDBError:
 			return true
 		}
 		return false
@@ -821,7 +823,7 @@ func dbSvCloseEvidence(c *dbCtx, db *platform.SqlDB, since string, now, current 
 
 // dbSvCloseRecordedCosts mirrors _recorded_costs(facade, conn, since, now).
 func dbSvCloseRecordedCosts(c *dbCtx, db *platform.SqlDB, since string, now float64) pyx.JsonObj {
-	table := colCountedTable(db, "savings_events")
+	table := store.ColCountedTable(db, "savings_events")
 	rows := dbSvCloseQuery(db, `SELECT COALESCE(-SUM(cost_saved_usd), 0)
         FROM `+table+` WHERE event_type = 'autocompact_window_estimated'
         AND timestamp >= ? AND cost_saved_usd < 0`, since)
@@ -940,7 +942,7 @@ func dbSvCloseCorrections(db *platform.SqlDB, today string) []any {
             WHERE substr(applied_at, 1, 10) BETWEEN date(?, '-90 days') AND ?
             ORDER BY applied_at DESC, id DESC`, today, today)
 	if err != nil {
-		if colDBErr(err) == nil {
+		if store.ColDBErr(err) == nil {
 			panic(err)
 		}
 		return out
@@ -969,7 +971,7 @@ func dbSvCloseTotal(db *platform.SqlDB, ok bool) pyx.JsonObj {
                 FROM counted_corrections ORDER BY applied_at DESC, id DESC LIMIT 1
             ) ON 1 = 1`, dbSvCloseHeldKey)
 	if err != nil {
-		if colDBErr(err) == nil {
+		if store.ColDBErr(err) == nil {
 			panic(err)
 		}
 		return empty
@@ -1011,7 +1013,7 @@ func dbSvCloseTotalOverall(db *platform.SqlDB) pyx.JsonObj {
             LEFT JOIN (SELECT applied_at, from_usd, to_usd, reason_text
                        FROM overall_corrections ORDER BY applied_at DESC, id DESC LIMIT 1) ON 1 = 1`)
 	if err != nil {
-		if colDBErr(err) == nil {
+		if store.ColDBErr(err) == nil {
 			panic(err)
 		}
 		return nil

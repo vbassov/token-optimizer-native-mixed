@@ -16,9 +16,9 @@ package main
 //	setup_step.collect                      db_trends_setup_windows.go
 //
 // generate_standalone_dashboard wraps _collect_trends_data in `except Exception: trends = None`.
-// Python exceptions are modelled as dbTrendsRaise panics (plus the ssStructRaise and colDBError
+// Python exceptions are modelled as dbTrendsRaise panics (plus the ssStructRaise and store.ColDBError
 // the reused helpers raise); dbTrendsTry catches them and names the class, so each except clause
-// is a class test. A hand-off (pyx.PtQFail, or the collect helpers' colHandoff / pyx.FallbackErr turned
+// is a class test. A hand-off (pyx.PtQFail, or the collect helpers' store.ColHandoff / pyx.FallbackErr turned
 // into one) is never caught there: the native build then falls back to Python.
 
 import (
@@ -33,6 +33,8 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -62,11 +64,11 @@ type dbTrendsRaise struct{ class string }
 func dbTrendsThrow(class string) { panic(dbTrendsRaise{class}) }
 
 // dbTrendsTry runs fn and returns the class of the Python exception that escaped it ("" when
-// none did). sqlite3 errors the collect helpers raise (colDBError) are "sqlite3.Error".
+// none did). sqlite3 errors the collect helpers raise (store.ColDBError) are "sqlite3.Error".
 func dbTrendsTry(fn func()) string {
 	exc, _ := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbTrendsRaise, ssStructRaise, colDBError:
+		case dbTrendsRaise, ssStructRaise, store.ColDBError:
 			return true
 		}
 		return false
@@ -83,7 +85,7 @@ func dbTrendsClass(p any) string {
 	case ssStructRaise:
 		class, _, _ := strings.Cut(r.what, ":")
 		return class
-	case colDBError:
+	case store.ColDBError:
 		return "sqlite3.Error"
 	}
 	return ""
@@ -144,7 +146,7 @@ func dbTrendsFromDB(c *dbCtx, days int) pyx.JsonObj {
 	e := *dbDetectColEnv(c)
 	e.DB = nil
 	var db *platform.SqlDB
-	switch cls := dbTrendsTry(func() { db = colInitTrendsDB(&e) }); cls {
+	switch cls := dbTrendsTry(func() { db = store.ColInitTrendsDB(&e) }); cls {
 	case "":
 	case "sqlite3.Error":
 		return nil // conn.close() then raises NameError, swallowed: None
@@ -175,7 +177,7 @@ func dbTrendsFromDB(c *dbCtx, days int) pyx.JsonObj {
 
 // dbTrendsUpkeep is sessions._read_path_upkeep(conn, days). The backfills read datetime.now()
 // through colBfWallNow, pointed at this build's clock while they run.
-func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *platform.SqlDB, days int) {
+func dbTrendsUpkeep(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, days int) {
 	if _, err := db.Query("PRAGMA busy_timeout=200"); err != nil {
 		dbTrendsThrow("sqlite3.Error")
 	}
@@ -188,22 +190,22 @@ func dbTrendsUpkeep(c *dbCtx, e *colEnv, db *platform.SqlDB, days int) {
 			colRebuildAggregateTables(db)
 		}
 		if err := db.Commit(); err != nil {
-			colDBFail(err)
+			store.ColDBFail(err)
 		}
 		colBackfillSessionMetrics(e, days, 50)
 		colBackfillDailyUsage(e, days, 3.0)
 	}, func(p any) bool {
 		switch p.(type) {
-		case colDBError, colHandoff:
+		case store.ColDBError, store.ColHandoff:
 			return true
 		}
 		return false
 	})
 	switch x := exc.(type) {
-	case colDBError: // except sqlite3.Error: the upkeep is skipped
+	case store.ColDBError: // except sqlite3.Error: the upkeep is skipped
 		_ = db.Rollback()
-	case colHandoff:
-		pyx.PtQFail("db_trends_upkeep_" + colReasonSlug(x.why))
+	case store.ColHandoff:
+		pyx.PtQFail("db_trends_upkeep_" + colReasonSlug(x.Why))
 	}
 	_, _ = db.Query("PRAGMA busy_timeout=5000")
 }
@@ -217,14 +219,14 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyx.JsonObj {
 	e.DB = nil
 	db, err := platform.SqlConnect(":memory:", 5*time.Second, false)
 	if err != nil {
-		colDBFail(err)
+		store.ColDBFail(err)
 	}
 	defer db.Close()
-	if err := db.Script(colSchemaSQL); err != nil {
-		colDBFail(err)
+	if err := db.Script(store.ColSchemaSQL); err != nil {
+		store.ColDBFail(err)
 	}
-	if err := colEnsureActivitySchema(db); err != nil {
-		colDBFail(err)
+	if err := store.ColEnsureActivitySchema(db); err != nil {
+		store.ColDBFail(err)
 	}
 	type best struct {
 		rank   colRank
@@ -235,7 +237,7 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyx.JsonObj {
 	bests := map[string]*best{}
 	for _, f := range colFindAllJSONL(&e) {
 		parsed := colParse(&e, f.Path)
-		if !colTruthy(parsed) {
+		if !store.ColTruthy(parsed) {
 			continue
 		}
 		key := colCanonicalUUID(f.Path)
@@ -276,7 +278,7 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyx.JsonObj {
 		}
 		score, grade := colScoreSessionQuality(&e, parsed)
 		sidechain := int64(0)
-		if colTruthy(colGet(parsed, "is_sidechain")) {
+		if store.ColTruthy(colGet(parsed, "is_sidechain")) {
 			sidechain = 1
 		}
 		values := []pyx.JsonKV{
@@ -311,7 +313,7 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyx.JsonObj {
 		}
 		if _, err := db.Exec("INSERT INTO session_log ("+strings.Join(cols, ",")+") VALUES ("+
 			strings.TrimSuffix(strings.Repeat("?,", len(cols)), ",")+")", colBindAll(args)...); err != nil {
-			colDBFail(err)
+			store.ColDBFail(err)
 		}
 	}
 	colRebuildAggregateTables(db)

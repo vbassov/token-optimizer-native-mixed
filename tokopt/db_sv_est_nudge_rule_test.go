@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -50,7 +52,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 	if err := os.WriteFile(badBytes, bad, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := colConnectTrendsErr(filepath.Join(dir, "trends.db"))
+	conn, err := store.ColConnectTrendsErr(filepath.Join(dir, "trends.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

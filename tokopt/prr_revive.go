@@ -23,6 +23,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -214,7 +216,7 @@ func prrReviveRun(r *prrRevive, j *prrJob, stdout io.Writer) bool {
 		`,"language":` + str(r.language) + `,"band":` + str(r.band) +
 		`,"timestamp":` + pyx.Repr(platform.PtNow()) + `,"arm":"legacy_skeleton","read_confirmed":false`
 	dir := filepath.Join(j.snap, "diagnostics")
-	if err := mkdirLeafMode(dir, 0o700); err != nil {
+	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return true
 	}
 	if err := prrAppendLineCapped(filepath.Join(dir, "periphery_exposures.jsonl"), row+"}", platform.PtLogCapPeriphery); err != nil {

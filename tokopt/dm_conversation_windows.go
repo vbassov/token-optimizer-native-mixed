@@ -19,6 +19,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -135,7 +138,7 @@ func runConversation(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch r.(type) {
-			case colHandoff, pyx.PtQUnsure:
+			case store.ColHandoff, pyx.PtQUnsure:
 				code = dmExitHandoff
 			default:
 				panic(r)
@@ -171,29 +174,29 @@ func runConversation(args []string) (code int) {
 }
 
 // dmTurns is parse_session_turns(path) as a JSON value.
-func dmTurns(e *colEnv, path string) (any, bool) { return colTurns(e, path) }
+func dmTurns(e *store.ColEnv, path string) (any, bool) { return colTurns(e, path) }
 
 // dmTurnsLarge is parse_session_turns(path) for a transcript over
 // LARGE_BYTES: native_compute.turns misses, so Python reads it through
 // transcript_stream.open_transcript (one pass of the transcript index, which
 // it advances). The indexed lines are projected with the "turns" profile into
-// a temporary file and computeTurns runs over that (no cache: the index may
+// a temporary file and transcript.ComputeTurns runs over that (no cache: the index may
 // still be catching up). What the index reader refuses is ok=false.
-func dmTurnsLarge(e *colEnv, path string) (v any, ok bool) {
-	if _, handed := platform.CatchAs[colHandoff](func() { v, ok = dmTurnsLargeRaw(e, path) }); handed {
+func dmTurnsLarge(e *store.ColEnv, path string) (v any, ok bool) {
+	if _, handed := platform.CatchAs[store.ColHandoff](func() { v, ok = dmTurnsLargeRaw(e, path) }); handed {
 		return nil, false
 	}
 	return v, ok
 }
 
-func dmTurnsLargeRaw(e *colEnv, path string) (v any, ok bool) {
+func dmTurnsLargeRaw(e *store.ColEnv, path string) (v any, ok bool) {
 	r, err := colTSOpenIndexed(path)
 	if err != nil {
 		return []any{}, true // except (PermissionError, OSError): no turns
 	}
-	proj := colProjectTemp(r, projectTurns)
+	proj := colProjectTemp(r, transcript.ProjectTurns)
 	defer os.Remove(proj)
-	job := computeJob{kind: "turns", src: colPathKey(path)}
+	job := transcript.ComputeJob{Kind: "turns", Src: colPathKey(path)}
 	var p fastjson.Parser
 	for rounds := 0; rounds < colModelRoundsMax; rounds++ {
 		line := colComputeProjFile(colBuildComputeCtx(e, nil), job, proj, &p)

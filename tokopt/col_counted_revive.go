@@ -15,6 +15,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -25,7 +27,7 @@ type colRevSession struct {
 	path any    // jsonl_path as stored
 }
 
-func colCtdReconcile(e *colEnv, db *platform.SqlDB) {
+func colCtdReconcile(e *store.ColEnv, db *platform.SqlDB) {
 	path := filepath.Join(e.SnapDir, "diagnostics", "first_read_pending.jsonl")
 	if !colIsFile(path) {
 		return
@@ -41,7 +43,7 @@ func colCtdReconcile(e *colEnv, db *platform.SqlDB) {
 		}
 		v, err := pyx.JsonLoads(line)
 		if errors.Is(err, pyx.ErrPyJSONUnsure) {
-			colFail("counted_first_read_pending_json")
+			store.ColFail("counted_first_read_pending_json")
 		}
 		if o, ok := v.(pyx.JsonObj); ok && err == nil {
 			pending = append(pending, o)
@@ -76,7 +78,7 @@ func colCtdReconcile(e *colEnv, db *platform.SqlDB) {
 		case int64:
 			s = strconv.FormatInt(x, 10)
 		default:
-			colFail("counted_first_read_uuid_type")
+			store.ColFail("counted_first_read_uuid_type")
 		}
 		h := colCtdSHA(s)
 		sessions[h] = append(sessions[h], colRevSession{r[0], s, r[1]})
@@ -91,12 +93,12 @@ func colCtdReconcile(e *colEnv, db *platform.SqlDB) {
 		case pyx.JsonObj, []any:
 			return // unhashable key: TypeError -> 0
 		}
-		if !colTruthy(ident) {
+		if !store.ColTruthy(ident) {
 			continue
 		}
 		id, isStr := ident.(string)
 		if !isStr {
-			colFail("counted_first_read_ident_type")
+			store.ColFail("counted_first_read_ident_type")
 		}
 		if done[id] || len(matches) != 1 {
 			continue
@@ -122,7 +124,7 @@ const (
 func colRevConfirm(db *platform.SqlDB, row pyx.JsonObj, ident string, m colRevSession) int {
 	transcript, ok := m.path.(string)
 	if !ok {
-		colFail("counted_first_read_path_type")
+		store.ColFail("counted_first_read_path_type")
 	}
 	sid := colCtdGet(row, "session_id")
 	sidStr, sidIsStr := sid.(string)
@@ -177,12 +179,12 @@ func colRevConfirm(db *platform.SqlDB, row pyx.JsonObj, ident string, m colRevSe
 	lang, okL := colRevKey(row, "language")
 	band, okB := colRevKey(row, "band")
 	if !okL || !okB {
-		colFail("counted_first_read_row_keys") // KeyError after SAVEPOINT leaves it open
+		store.ColFail("counted_first_read_row_keys") // KeyError after SAVEPOINT leaves it open
 	}
 	ls, ok1 := pyx.StrScalar(lang)
 	bs, ok2 := pyx.StrScalar(band)
 	if !ok1 || !ok2 {
-		colFail("counted_first_read_label_type")
+		store.ColFail("counted_first_read_label_type")
 	}
 	tid, _ := colRevKey(row, "tool_use_id") // inspect confirmed it is a str
 	abort := func() int {
@@ -275,7 +277,7 @@ func colRevContains(v any, needle string) bool {
 }
 
 func colRevStrOrEmpty(v any) any {
-	if !colTruthy(v) {
+	if !store.ColTruthy(v) {
 		return ""
 	}
 	return v
@@ -295,7 +297,7 @@ func colRevBlocks(row pyx.JsonObj) []any {
 // colRevDict is `(row.get(k) or {})` used with .get: ok=false is the
 // AttributeError of a truthy non-dict.
 func colRevDict(v any) (pyx.JsonObj, bool) {
-	if !colTruthy(v) {
+	if !store.ColTruthy(v) {
 		return pyx.JsonObj{}, true
 	}
 	o, ok := v.(pyx.JsonObj)
@@ -317,7 +319,7 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 	const window = 10
 	tokenV := colCtdGet(exposure, "tool_use_id")
 	arm, _ := colCtdGet(exposure, "arm").(string)
-	if !colTruthy(tokenV) || (arm != "map" && arm != "no_map" && arm != "legacy_skeleton") {
+	if !store.ColTruthy(tokenV) || (arm != "map" && arm != "no_map" && arm != "legacy_skeleton") {
 		return false, colRevWritten
 	}
 	token, isStr := tokenV.(string)
@@ -350,7 +352,7 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 		}
 		v, jerr := sm.Loads(pyx.CmDecodeUTF8Replace(line))
 		if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
-			colFail("counted_first_read_transcript_json")
+			store.ColFail("counted_first_read_transcript_json")
 		}
 		row, ok := v.(pyx.JsonObj)
 		if jerr != nil || !ok {
@@ -363,7 +365,7 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 			for _, b := range blocks {
 				bo, ok := b.(pyx.JsonObj)
 				if ok && colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") && colCtdJSONEqStr(colCtdGet(bo, "name"), "Read") &&
-					colTruthy(colCtdGet(bo, "id")) && hashEq(colCtdGet(bo, "id")) {
+					store.ColTruthy(colCtdGet(bo, "id")) && hashEq(colCtdGet(bo, "id")) {
 					started = true
 					break
 				}
@@ -397,7 +399,7 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 			if !ok {
 				return false, colRevAbort
 			}
-			if tu := colCtdGet(a, "toolUseID"); colTruthy(tu) && hashEq(tu) {
+			if tu := colCtdGet(a, "toolUseID"); store.ColTruthy(tu) && hashEq(tu) {
 				needle := "[Token Optimizer] Periphery skeletons"
 				if arm == "legacy_skeleton" {
 					needle = "large-file first read served as"
@@ -424,7 +426,7 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 			}
 			if colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_result") {
 				tid := colCtdGet(bo, "tool_use_id")
-				if colTruthy(tid) && colRevHashable(tid) && hashEq(tid) {
+				if store.ColTruthy(tid) && colRevHashable(tid) && hashEq(tid) {
 					if arm == "legacy_skeleton" {
 						readOK = readOK || colRevContains(colRevStrOrEmpty(colCtdGet(bo, "content")), "large-file first read served as")
 					} else {
@@ -436,7 +438,7 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 					return false, colRevNext // `tid in tests`: unhashable
 				}
 			}
-			if exposureTurn || !colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") || !colTruthy(colCtdGet(bo, "id")) {
+			if exposureTurn || !colCtdJSONEqStr(colCtdGet(bo, "type"), "tool_use") || !store.ColTruthy(colCtdGet(bo, "id")) {
 				continue
 			}
 			if !colRevHashable(colCtdGet(bo, "id")) {

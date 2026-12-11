@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -330,7 +332,7 @@ func (c *flCtx) stores() {
 		if !c.end.IsZero() && c.end.Before(stop) {
 			stop = c.end
 		}
-		if n := ptCleanupOldStores(c.snap, "", stop); n > 0 {
+		if n := store.PtCleanupOldStores(c.snap, "", stop); n > 0 {
 			flLog("stores: pruned " + strconv.Itoa(n) + " session stores")
 		}
 	})

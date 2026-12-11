@@ -27,6 +27,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -195,7 +197,7 @@ func dmPersistHost(c *ssCtx, persist bool) string {
 	host := ssDmn2EffectiveHost(c) // warns about an invalid value
 	raw, ok := c.env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOST")
 	if !ok {
-		raw = envOr(c.env, "TOKEN_OPTIMIZER_HOST")
+		raw = store.EnvOr(c.env, "TOKEN_OPTIMIZER_HOST")
 	}
 	switch raw = pyx.StripSpace(raw); raw {
 	case "127.0.0.1", "localhost", "0.0.0.0":

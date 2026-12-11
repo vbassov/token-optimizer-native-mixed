@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -118,7 +120,7 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 	if len(pat) > 40 {
 		pat = pat[:40]
 	}
-	if err := mkdirLeafMode(snap, 0o700); err != nil {
+	if err := store.MkdirLeafMode(snap, 0o700); err != nil {
 		return
 	}
 	var sess any
@@ -126,13 +128,13 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 		sess = sessionID
 	}
 	now := time.Now()
-	row := &trendsRow{Table: "bash_coverage",
+	row := &store.TrendsRow{Table: "bash_coverage",
 		Cols: []string{"timestamp", "session_uuid", "gate", "reason", "pattern", "tokens", "removed_tokens"},
 		Vals: []any{pyx.PtPyNowISO(now), sess, gate, reason, pat, ptTokensOf(text), max(0, removed)}}
 	dbPath := filepath.Join(snap, "trends.db")
 	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
-		trendsSpoolOnBusy(snap, err, row)
+		store.TrendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	defer db.Close()
@@ -143,8 +145,8 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 		return
 	}
 	// A locked trends.db queues the row for collect (trends_spool.go).
-	if err := trendsWriteRows(db, row); err != nil {
-		trendsSpoolOnBusy(snap, err, row)
+	if err := store.TrendsWriteRows(db, row); err != nil {
+		store.TrendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	if rand.IntN(200) == 0 {

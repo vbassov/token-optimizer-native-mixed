@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -757,7 +759,7 @@ func prrPlan(data []byte) *prrJob {
 		return prrNo("codemap_pending")
 	}
 	job.codemap = note
-	if !ptSessionIDOK(sid) {
+	if !store.PtSessionIDOK(sid) {
 		return prrNo("session_id")
 	}
 	return prrPlanStore(job, in, mode, language, saveCtx, filePath, sid, offset, limit, toolUseStr)
@@ -786,8 +788,8 @@ func prrNeedRedaction(job *prrJob) bool {
 func prrPlanStore(job *prrJob, in map[string]any, mode, language string, saveCtx bool, filePath, sid string, offset, limit int64, toolUseID string) *prrJob {
 	job.kind = prrStoreRun
 	job.sid = sid
-	store := newPtStore(job.snap, sid)
-	view, ok := prrReadView(store.dbPath, filePath)
+	store := store.NewPtStore(job.snap, sid)
+	view, ok := prrReadView(store.DbPath, filePath)
 	if !ok {
 		return prrNo("store_view")
 	}

@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -123,19 +125,19 @@ func ssBudgetRecord(e *platform.Env, dbPath string, sidAny any, project, transcr
 	sum := sha256.Sum256([]byte(identity))
 	eventID := hex.EncodeToString(sum[:])
 
-	row := &trendsRow{Table: "setup_budget_observations", OrIgnore: true,
+	row := &store.TrendsRow{Table: "setup_budget_observations", OrIgnore: true,
 		Cols: []string{"event_id", "session_id", "project", "transcript_path", "budget", "observed_at"},
 		Vals: []any{eventID, sid, project, transcript, budget, observedAt}}
 	snap := filepath.Dir(dbPath)
 	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
-		trendsSpoolOnBusy(snap, err, row)
+		store.TrendsSpoolOnBusy(snap, err, row)
 		return
 	}
 	defer db.Close()
 	// A locked trends.db queues the row for collect (trends_spool.go).
-	if err := trendsWriteRows(db, row); err != nil {
-		trendsSpoolOnBusy(snap, err, row)
+	if err := store.TrendsWriteRows(db, row); err != nil {
+		store.TrendsSpoolOnBusy(snap, err, row)
 	}
 	// The read-back SELECT only shapes the return value, which nobody reads.
 }

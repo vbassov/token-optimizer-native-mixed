@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/valyala/fastjson"
 )
 
@@ -57,19 +59,19 @@ var scanFixture = strings.Join([]string{
 	`{"type":"assistant","uuid":"a4b","parentUuid":"u6","sessionId":"s1","timestamp":"2026-11-03T09:00:21.000Z","requestId":"req_4","message":{"id":"msg_4","model":"claude-opus-4-1","role":"assistant","type":"message","content":[{"type":"text","text":"Done, really."}],"usage":{"input_tokens":3000,"output_tokens":950,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}`,
 }, "\n") + "\n"
 
-func scanFixtureCtx() *computeCtx {
-	card := func(in, out float64) *priceCard {
-		return &priceCard{Kind: "claude", Priced: true, Rates: map[string]float64{
+func scanFixtureCtx() *transcript.ComputeCtx {
+	card := func(in, out float64) *transcript.PriceCard {
+		return &transcript.PriceCard{Kind: "claude", Priced: true, Rates: map[string]float64{
 			"input": in, "output": out, "cache_read": in / 10, "cache_write": in * 1.25, "cache_write_1h": in * 2}}
 	}
-	c := &computeCtx{V: 2, Models: map[string]*priceCard{
-		"claude-sonnet-4-5": card(3, 15), "claude-opus-4-1": card(15, 75), "unknown": noneCard, "<synthetic>": noneCard}}
+	c := &transcript.ComputeCtx{V: 2, Models: map[string]*transcript.PriceCard{
+		"claude-sonnet-4-5": card(3, 15), "claude-opus-4-1": card(15, 75), "unknown": transcript.NoneCard, "<synthetic>": transcript.NoneCard}}
 	c.Skills.OK = true
 	c.Skills.Names = []string{"review", "plan"}
 	c.Skills.NameToDir = map[string]string{}
 	c.TZ = [][2]int64{{0, -3 * 3600}}
 	c.TZMax = 1 << 40
-	c.prepare()
+	c.Prepare()
 	return c
 }
 
@@ -77,9 +79,9 @@ func scanFixtureCtx() *computeCtx {
 // answer "ok", or the fixture no longer reaches the scan's code.
 func scanOutputs(t *testing.T) map[string][]byte {
 	t.Helper()
-	saved := computeDB
-	computeDB = nil // no cache: every scan runs
-	t.Cleanup(func() { computeDB = saved })
+	saved := transcript.ComputeDB
+	transcript.ComputeDB = nil // no cache: every scan runs
+	t.Cleanup(func() { transcript.ComputeDB = saved })
 	path := filepath.Join(t.TempDir(), "11111111-2222-3333-4444-555555555555.jsonl")
 	if err := os.WriteFile(path, []byte(scanFixture), 0o600); err != nil {
 		t.Fatal(err)
@@ -88,7 +90,7 @@ func scanOutputs(t *testing.T) map[string][]byte {
 	out := map[string][]byte{}
 	var p fastjson.Parser
 	compute := func(kind, reason, ws, we string) []byte {
-		line := computeOne(ctx, computeJob{kind: kind, src: path, reason: reason, ws: ws, we: we}, &p)
+		line := transcript.ComputeOne(ctx, transcript.ComputeJob{Kind: kind, Src: path, Reason: reason, Ws: ws, We: we}, &p)
 		head, body, _ := bytes.Cut(line, []byte{'\t'})
 		var h struct {
 			Status string `json:"status"`
@@ -110,7 +112,7 @@ func scanOutputs(t *testing.T) map[string][]byte {
 	if err != nil {
 		t.Fatal(err)
 	}
-	direct := computeCounted(f, false, &p)
+	direct := transcript.ComputeCounted(f, false, &p)
 	f.Close()
 	if !bytes.Equal(direct, bytes.Split(out["counted"], []byte{0})[0]) {
 		t.Fatal("the dashboard's counted entry and compute kind counted differ: give them separate versions")
@@ -141,8 +143,8 @@ func TestScanVersionsPinned(t *testing.T) {
 			t.Errorf("%s: no scanGolden entry", name)
 			continue
 		}
-		cur := map[string]int64{"session": scanVerSession, "turns": scanVerTurns, "product": scanVerProduct,
-			"counted": scanVerCounted, "gap-lean-compactions": scanVerGapLean, "product-extract": dbPlanProductXVersion}[name]
+		cur := map[string]int64{"session": transcript.ScanVerSession, "turns": transcript.ScanVerTurns, "product": transcript.ScanVerProduct,
+			"counted": transcript.ScanVerCounted, "gap-lean-compactions": transcript.ScanVerGapLean, "product-extract": dbPlanProductXVersion}[name]
 		switch {
 		case got == g.digest && cur == g.version:
 		case cur == g.version:

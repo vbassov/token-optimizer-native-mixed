@@ -12,34 +12,11 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
-
-// colSafeJSONDict is _safe_json_dict(raw) for a column value.
-func colSafeJSONDict(raw any) pyx.JsonObj {
-	if !colTruthy(raw) {
-		return pyx.JsonObj{}
-	}
-	s, ok := raw.(string)
-	if !ok {
-		if _, isBlob := raw.([]byte); isBlob {
-			colFail("json_dict_of_blob")
-		}
-		return pyx.JsonObj{} // json.loads(int/float) raises TypeError: caught
-	}
-	v, err := pyx.JsonLoads(s)
-	if err != nil {
-		if err == pyx.ErrPyJSONDecode {
-			return pyx.JsonObj{}
-		}
-		colFail("json_dict_unsure")
-	}
-	if o, ok := v.(pyx.JsonObj); ok {
-		return o
-	}
-	return pyx.JsonObj{}
-}
 
 // colRebuildAggregateTables is _rebuild_aggregate_tables(conn). It never
 // commits (the caller's next commit is the only one: atomicity invariant).
@@ -71,12 +48,12 @@ func colRebuildAggregateTables(db *platform.SqlDB) {
 	var skills, models, subagents [][]any
 	for _, r := range rows {
 		date := r[0]
-		for _, kv := range colSafeJSONDict(r[1]) {
+		for _, kv := range store.ColSafeJSONDict(r[1]) {
 			skills = append(skills, []any{date, kv.K, int64(1), colPyInt(kv.V)})
 		}
-		usage := colSafeJSONDict(r[4])
+		usage := store.ColSafeJSONDict(r[4])
 		if len(usage) == 0 {
-			usage = colSafeJSONDict(r[3])
+			usage = store.ColSafeJSONDict(r[3])
 		}
 		for _, kv := range usage {
 			norm := ptQNormalizeModelName(kv.K)
@@ -85,7 +62,7 @@ func colRebuildAggregateTables(db *platform.SqlDB) {
 			}
 			models = append(models, []any{date, norm, colPyInt(kv.V)})
 		}
-		for _, kv := range colSafeJSONDict(r[2]) {
+		for _, kv := range store.ColSafeJSONDict(r[2]) {
 			subagents = append(subagents, []any{date, kv.K, colPyInt(kv.V)})
 		}
 	}
@@ -109,7 +86,7 @@ func colRebuildAggregateTables(db *platform.SqlDB) {
 func colUserVersionBelow(db *platform.SqlDB, v int64) bool {
 	row, err := db.QueryRow("PRAGMA user_version")
 	if err != nil {
-		if colDBErr(err) != nil {
+		if store.ColDBErr(err) != nil {
 			return false
 		}
 		panic(err)
@@ -121,7 +98,7 @@ func colUserVersionBelow(db *platform.SqlDB, v int64) bool {
 // colMigrateModelDaily is _migrate_model_daily(conn, quiet). The non-quiet
 // message prints _hint(...) (a resolved command line, not ported): the caller
 // hands off before anything is written in that case.
-func colMigrateModelDaily(e *colEnv, db *platform.SqlDB) {
+func colMigrateModelDaily(e *store.ColEnv, db *platform.SqlDB) {
 	err := func() error {
 		if _, err := db.Exec("PRAGMA user_version = 3"); err != nil {
 			return err
@@ -135,11 +112,11 @@ func colMigrateModelDaily(e *colEnv, db *platform.SqlDB) {
 		return db.Commit()
 	}()
 	if err != nil {
-		pe := colDBErr(err)
+		pe := store.ColDBErr(err)
 		if pe == nil {
 			panic(err)
 		}
-		e.warn("  [Token Optimizer] model_daily migration failed: " + pe.Msg + "\n")
+		e.Warning("  [Token Optimizer] model_daily migration failed: " + pe.Msg + "\n")
 		return
 	}
 	if !e.Quiet {
@@ -180,7 +157,7 @@ func colMeasureHint(text string) string {
 // stays, the lowest id (colDedupeExactRows). counted_reread is keyed by
 // event_key and cannot hold an exact duplicate; its rows for a removed event
 // go with it.
-func colMigrateStreamingDedup(e *colEnv, db *platform.SqlDB) {
+func colMigrateStreamingDedup(e *store.ColEnv, db *platform.SqlDB) {
 	err := func() error {
 		if _, err := db.Exec("PRAGMA user_version = 3"); err != nil {
 			return err
@@ -211,11 +188,11 @@ func colMigrateStreamingDedup(e *colEnv, db *platform.SqlDB) {
 		return nil
 	}()
 	if err != nil {
-		pe := colDBErr(err)
+		pe := store.ColDBErr(err)
 		if pe == nil {
 			panic(err)
 		}
-		e.warn("  [Token Optimizer] migration failed: " + pe.Msg + "\n")
+		e.Warning("  [Token Optimizer] migration failed: " + pe.Msg + "\n")
 	}
 }
 
@@ -245,7 +222,7 @@ func colDedupeExactRows(db *platform.SqlDB, table, keyPrefix string) error {
 	sort.Strings(cols)
 	dupes := "SELECT rowid AS rid FROM " + table + " WHERE rowid NOT IN (SELECT MIN(rowid) FROM " + table +
 		" GROUP BY " + strings.Join(cols, ", ") + ")"
-	if have, err := colTableColumns(db, "counted_reread"); err != nil {
+	if have, err := store.ColTableColumns(db, "counted_reread"); err != nil {
 		return err
 	} else if have["event_key"] {
 		if _, err := db.Exec("DELETE FROM counted_reread WHERE event_key IN (SELECT ? || rid FROM ("+dupes+"))", keyPrefix); err != nil {
@@ -286,7 +263,7 @@ func colDedupeSessionRows(db *platform.SqlDB) int {
                    WHERE session_uuid IS NOT NULL AND session_uuid != ''
                    GROUP BY session_uuid HAVING COUNT(*) > 1)`)
 	if err != nil {
-		if colDBErr(err) != nil {
+		if store.ColDBErr(err) != nil {
 			return 0
 		}
 		panic(err)
@@ -305,20 +282,20 @@ func colDedupeSessionRows(db *platform.SqlDB) int {
 	for _, r := range rows {
 		uuid, ok := uuidOf(r[1])
 		if !ok {
-			colFail("session_uuid_not_str")
+			store.ColFail("session_uuid_not_str")
 		}
 		if pyx.PtExtractSessionUUID(uuid) == "" {
 			continue
 		}
 		rid, ok := r[0].(int64)
 		if !ok {
-			colFail("session_log_id_not_int")
+			store.ColFail("session_log_id_not_int")
 		}
 		onDisk := false
-		if colTruthy(r[5]) {
+		if store.ColTruthy(r[5]) {
 			p, ok := r[5].(string)
 			if !ok {
-				colFail("jsonl_path_not_str")
+				store.ColFail("jsonl_path_not_str")
 			}
 			_, serr := os.Stat(p)
 			onDisk = serr == nil
@@ -384,7 +361,7 @@ func colDedupeSessionRows(db *platform.SqlDB) int {
 		return nil
 	}()
 	if err != nil {
-		if colDBErr(err) != nil {
+		if store.ColDBErr(err) != nil {
 			return 0
 		}
 		panic(err)

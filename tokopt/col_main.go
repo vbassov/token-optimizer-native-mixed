@@ -17,13 +17,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 const colExitHandoff = 75
 
 // colHookPath is quality_archive._running_under_hook for the collect command.
-func colHookPath(args []string, e *colEnv) bool {
+func colHookPath(args []string, e *store.ColEnv) bool {
 	has := func(flag string) bool {
 		for _, a := range args {
 			if a == flag {
@@ -35,7 +37,7 @@ func colHookPath(args []string, e *colEnv) bool {
 	if has("--hook") {
 		return true
 	}
-	if v, ok := e.getenv("TOKEN_OPTIMIZER_HOOK"); ok {
+	if v, ok := e.LookupEnv("TOKEN_OPTIMIZER_HOOK"); ok {
 		switch strings.ToLower(pyx.StripSpace(v)) {
 		case "1", "true", "yes", "on":
 			return true
@@ -48,8 +50,8 @@ func colHookPath(args []string, e *colEnv) bool {
 }
 
 // colDrainMode is sessions._collect_drain_mode.
-func colDrainMode(args []string, e *colEnv) string {
-	if v, ok := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); ok && pyx.StripSpace(v) == "1" {
+func colDrainMode(args []string, e *store.ColEnv) string {
+	if v, ok := e.LookupEnv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); ok && pyx.StripSpace(v) == "1" {
 		return "full"
 	}
 	if colHookPath(args, e) {
@@ -58,7 +60,7 @@ func colDrainMode(args []string, e *colEnv) string {
 	return "inline"
 }
 
-func colLogHandoff(e *colEnv, msg string) {
+func colLogHandoff(e *store.ColEnv, msg string) {
 	dir := e.CacheRoot
 	if dir == "" {
 		return

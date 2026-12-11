@@ -57,6 +57,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -114,7 +116,7 @@ type dbSvCoreRaise struct{ what string }
 func dbSvCoreThrow(what string) { panic(dbSvCoreRaise{what}) }
 
 // dbSvCoreTry runs fn; raised=true when a sqlite3 error (dbSvCoreRaise or the collect
-// helpers' colDBError) escaped it.
+// helpers' store.ColDBError) escaped it.
 func dbSvCoreTry(fn func()) bool {
 	_, raised := platform.CatchWhere(fn, dbSvCoreSQL)
 	return raised
@@ -124,7 +126,7 @@ func dbSvCoreTry(fn func()) bool {
 // the collect helpers.
 func dbSvCoreSQL(p any) bool {
 	switch p.(type) {
-	case dbSvCoreRaise, colDBError:
+	case dbSvCoreRaise, store.ColDBError:
 		return true
 	}
 	return false
@@ -257,7 +259,7 @@ func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) pyx.JsonObj {
 	activeModel := dbPricingResolveSessionModel(c, "")
 	tier := dbPricingTier(c)
 	rate := 3.0
-	if card, ok := dbPricingTierData(c, "").models[activeModel]; ok {
+	if card, ok := dbPricingTierData(c, "").Models[activeModel]; ok {
 		if v, ok := card["input"]; ok {
 			rate = v
 		}

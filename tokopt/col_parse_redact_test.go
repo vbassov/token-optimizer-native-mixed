@@ -6,6 +6,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 )
 
@@ -18,7 +20,7 @@ func TestColTopicWithheldWhenCustomRedactionFails(t *testing.T) {
 	t.Cleanup(redact.RdCustomReset)
 	colRedactProblemOnce = sync.Once{}
 	var warn strings.Builder
-	e := &colEnv{Warn: func(s string) { warn.WriteString(s) }}
+	e := &store.ColEnv{Warn: func(s string) { warn.WriteString(s) }}
 	topic, ok := colExtractTopic(e, "# deploy with MYCO-12345678 now")
 	if ok || topic != "" {
 		t.Fatalf("topic = %q, %v; want none while the custom patterns cannot be applied", topic, ok)

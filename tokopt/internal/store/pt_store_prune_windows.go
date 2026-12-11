@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package store
 
 // pt_store_prune_windows.go: session_store.cleanup_old_stores() /
 // session_store_guard.prune_old_stores() for Windows. Python prunes nothing
@@ -51,10 +51,10 @@ const (
 
 var ptStoreRetentionRe = pyx.LazyRe(`^[+-]?[0-9]{1,18}$`)
 
-// ptStoreRetentionHours is session_store_guard.retention_hours():
+// PtStoreRetentionHours is session_store_guard.retention_hours():
 // TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS clamped to 1..720, 48 when it is not
 // a whole number of ASCII digits.
-func ptStoreRetentionHours() int64 {
+func PtStoreRetentionHours() int64 {
 	raw := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS"))
 	if !ptStoreRetentionRe().MatchString(raw) {
 		return ptStoreRetentionDefault
@@ -66,19 +66,19 @@ func ptStoreRetentionHours() int64 {
 	return max(1, min(ptStoreRetentionMax, n))
 }
 
-// ptCleanupOldStores is cleanup_old_stores() on snap's session-store, keeping
+// PtCleanupOldStores is cleanup_old_stores() on snap's session-store, keeping
 // skipSID's store, until stop. It returns the stores deleted.
-func ptCleanupOldStores(snap, skipSID string, stop time.Time) int {
+func PtCleanupOldStores(snap, skipSID string, stop time.Time) int {
 	if snap == "" {
 		return 0
 	}
 	now := time.Now()
-	cutoff := now.Add(-time.Duration(ptStoreRetentionHours()) * time.Hour)
-	return ptPruneOldStores(filepath.Join(snap, "session-store"), skipSID, now, cutoff, stop)
+	cutoff := now.Add(-time.Duration(PtStoreRetentionHours()) * time.Hour)
+	return PtPruneOldStores(filepath.Join(snap, "session-store"), skipSID, now, cutoff, stop)
 }
 
-// ptPruneOldStores is prune_old_stores(dir, cutoff).
-func ptPruneOldStores(dir, skipSID string, now, cutoff, stop time.Time) int {
+// PtPruneOldStores is prune_old_stores(dir, cutoff).
+func PtPruneOldStores(dir, skipSID string, now, cutoff, stop time.Time) int {
 	if !platform.PgIsRealDir(dir) {
 		return 0
 	}
@@ -98,7 +98,7 @@ func ptPruneOldStores(dir, skipSID string, now, cutoff, stop time.Time) int {
 			return deleted
 		}
 		stem, ok := strings.CutSuffix(e.Name(), ".db")
-		if !ok || stem == skipSID || !ptSessionIDOK(stem) {
+		if !ok || stem == skipSID || !PtSessionIDOK(stem) {
 			continue
 		}
 		base := filepath.Join(dir, stem)
@@ -122,7 +122,7 @@ func ptPruneOldStores(dir, skipSID string, now, cutoff, stop time.Time) int {
 		}
 		deleted++
 		ptStoreRemovePlain(base + ".db-shm")
-		ptStoreRemoveSpool(spool, cutoff)
+		PtStoreRemoveSpool(spool, cutoff)
 	}
 	// Queues left without a store follow the same rule.
 	for _, e := range entries {
@@ -130,12 +130,12 @@ func ptPruneOldStores(dir, skipSID string, now, cutoff, stop time.Time) int {
 			break
 		}
 		stem, ok := strings.CutSuffix(e.Name(), ".spool")
-		if !ok || stem == skipSID || !ptSessionIDOK(stem) {
+		if !ok || stem == skipSID || !PtSessionIDOK(stem) {
 			continue
 		}
 		base := filepath.Join(dir, stem)
 		if ptStoreSideMissing(base+".db") && ptSpoolPrunable(base+".spool", cutoff, hard) {
-			ptStoreRemoveSpool(base+".spool", cutoff)
+			PtStoreRemoveSpool(base+".spool", cutoff)
 		}
 	}
 	return deleted
@@ -311,12 +311,12 @@ func ptStoreRemovePlain(path string) {
 	}
 }
 
-// ptStoreRemoveSpool is _remove_spool(spool): the queue's plain files last
+// PtStoreRemoveSpool is _remove_spool(spool): the queue's plain files last
 // modified before cutoff, then the folder when it is empty. A file younger
 // than cutoff (an event a resumed session queued after ptSpoolPrunable looked,
 // or one still being written) stays, and so does the folder holding it. A
 // link or junction is never entered.
-func ptStoreRemoveSpool(spool string, cutoff time.Time) {
+func PtStoreRemoveSpool(spool string, cutoff time.Time) {
 	if !platform.PgIsRealDir(spool) {
 		return
 	}

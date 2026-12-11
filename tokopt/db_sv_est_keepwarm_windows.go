@@ -12,6 +12,8 @@ package main
 import (
 	"math"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -53,7 +55,7 @@ func dbSvEstKeepwarm(c *dbCtx, cutoff string) any {
 func dbSvEstKWTry(fn func()) bool {
 	_, raised := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbCacheRaise, dkModExc, dbSvCoreRaise, colDBError:
+		case dbCacheRaise, dkModExc, dbSvCoreRaise, store.ColDBError:
 			return true
 		}
 		return false

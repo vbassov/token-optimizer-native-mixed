@@ -54,6 +54,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -366,7 +369,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.Json
 	famOf := map[string]string{}
 	for _, m := range models {
 		if fromRows {
-			f, ok := colNormalizeModelName(m)
+			f, ok := prices.ColNormalizeModelName(m)
 			if !ok {
 				f = ""
 			}
@@ -887,7 +890,7 @@ func dbSvRouteInstallEvidence(c *dbCtx) (string, string) {
 		best, source = d, "snapshot"
 	}
 	if ssStructExists(c.TrendsDB) {
-		if d, ok := colBfFirstEventDay(&colEnv{TrendsPath: c.TrendsDB}); ok && (source == "" || d.Before(best)) {
+		if d, ok := colBfFirstEventDay(&store.ColEnv{TrendsPath: c.TrendsDB}); ok && (source == "" || d.Before(best)) {
 			best, source = d, "first_event"
 		}
 	}
@@ -907,7 +910,7 @@ func dbSvRouteEarliestSessionDay(c *dbCtx) (d time.Time, ok bool) {
 	}
 	dbSvRouteCatch(func() {
 		db := dbSvCoreDB(c)
-		if colEnsureActivityView(db) != nil {
+		if store.ColEnsureActivityView(db) != nil {
 			return
 		}
 		row, err := db.QueryRow("SELECT MIN(date) FROM session_activity WHERE date >= '2000'")
@@ -1262,9 +1265,9 @@ func dbSvRouteBaselineCost(c *dbCtx, data pyx.JsonObj) float64 {
 	if !has {
 		return 0
 	}
-	models := map[string]colCard{}
+	models := map[string]prices.ColCard{}
 	if td := dbPricingTierData(c, ""); td != nil {
-		models = td.models
+		models = td.Models
 	}
 	sharesV := pyx.PtQGet(data, "model_shares", nil)
 	if !pyx.PtQTruthy(sharesV) {
@@ -1283,7 +1286,7 @@ func dbSvRouteBaselineCost(c *dbCtx, data pyx.JsonObj) float64 {
 		if st != pyx.FloatOK {
 			return 0
 		}
-		norm, ok := colNormalizeModelName(kv.K)
+		norm, ok := prices.ColNormalizeModelName(kv.K)
 		if !ok || norm == "" {
 			norm = "sonnet"
 		}
@@ -1483,7 +1486,7 @@ func dbSvRouteFromISO(v any) time.Time {
 	if !dbSvRouteISODayRe().MatchString(s) {
 		pyx.PtQFail("db_sv_route_iso_day_shape") // fromisoformat's other shapes are not reproduced
 	}
-	if !colActivityDay(s) {
+	if !store.ColActivityDay(s) {
 		dbSvRouteThrow("value")
 	}
 	t, err := time.Parse("2006-01-02", s)
@@ -1524,7 +1527,7 @@ func dbSvRouteComputeBaseline(c *dbCtx) (state pyx.JsonObj) {
 
 func dbSvRouteComputeBaselineTry(c *dbCtx) pyx.JsonObj {
 	db := dbSvCoreDB(c)
-	if colEnsureActivityView(db) != nil {
+	if store.ColEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
 	}
 	rows, err := db.Query("SELECT date,id,input_tokens,output_tokens,cache_create_5m_tokens," +
@@ -1641,7 +1644,7 @@ func dbSvRouteComputeBaselineTry(c *dbCtx) pyx.JsonObj {
 			}
 			model = s
 		}
-		family, ok := colNormalizeModelName(model)
+		family, ok := prices.ColNormalizeModelName(model)
 		if !ok || family == "" || !pyx.PtQTruthy(mr[1]) {
 			continue
 		}

@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -53,7 +56,7 @@ func dbSvCoreCompressionCompute(c *dbCtx, days int64, since string) pyx.JsonObj 
 			"    THEN original_tokens - compressed_tokens ELSE 0 END) as gross_credit, "+
 			"SUM(CASE WHEN compressed_tokens > original_tokens "+
 			"    THEN compressed_tokens - original_tokens ELSE 0 END) as gross_debit "+
-			"FROM "+colCountedTable(db, "compression_events")+" WHERE timestamp >= ? "+
+			"FROM "+store.ColCountedTable(db, "compression_events")+" WHERE timestamp >= ? "+
 			"AND feature != 'quality_nudge' AND (tier IS NULL OR tier = 'measured') "+
 			"GROUP BY feature, model, session_uuid, session_id ORDER BY orig DESC", cutoff)
 		if err != nil {
@@ -180,17 +183,17 @@ func dbSvCoreKnownModel(c *dbCtx, model any) bool {
 	if !isStr || !dbPricingIsPriced(c, m, "") {
 		return false
 	}
-	low := colPyLower(m)
+	low := prices.ColPyLower(m)
 	var family, major, minor string
 	var hasMinor bool
-	if g := pyx.ReSearch(colLegacyIDRe(), low); g != nil {
+	if g := pyx.ReSearch(prices.ColLegacyIDRe(), low); g != nil {
 		major, _ = pyx.PtQGroup(g, 1)
 		minor, hasMinor = pyx.PtQGroup(g, 2)
 		family, _ = pyx.PtQGroup(g, 3)
 		if major == "3" && family == "sonnet" && (!hasMinor || minor == "5" || minor == "7") {
 			return true
 		}
-	} else if g := pyx.ReSearch(colGenerationRe(), low); g != nil {
+	} else if g := pyx.ReSearch(prices.ColGenerationRe(), low); g != nil {
 		family, _ = pyx.PtQGroup(g, 1)
 		major, _ = pyx.PtQGroup(g, 2)
 		minor, hasMinor = pyx.PtQGroup(g, 3)
@@ -204,7 +207,7 @@ func dbSvCoreKnownModel(c *dbCtx, model any) bool {
 	if hasMinor && minor != "" {
 		key += "_" + minor
 	}
-	_, ok := dbPricingTierData(c, "").models[key]
+	_, ok := dbPricingTierData(c, "").Models[key]
 	return ok
 }
 

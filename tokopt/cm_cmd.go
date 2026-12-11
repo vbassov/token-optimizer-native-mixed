@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -581,7 +583,7 @@ func cmWarmIndex(root, db string, now time.Time) {
 	if st, err := os.Stat(lock); err == nil && now.Sub(st.ModTime()).Seconds() < chLockFreshS {
 		return
 	}
-	if mkdirLeafMode(filepath.Dir(lock), 0o777) != nil || os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())), 0o666) != nil {
+	if store.MkdirLeafMode(filepath.Dir(lock), 0o777) != nil || os.WriteFile(lock, []byte(strconv.Itoa(os.Getpid())), 0o666) != nil {
 		return
 	}
 	self, err := os.Executable()

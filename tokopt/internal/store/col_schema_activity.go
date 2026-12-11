@@ -1,4 +1,4 @@
-package main
+package store
 
 // col_schema_activity.go: the activity-dating schema and its one-time
 // migration.
@@ -31,10 +31,10 @@ const colActivityDatingJournal = "activity_dating_v1_journal" // measure._ACTIVI
 // colActivityAggregateTables is measure._ACTIVITY_AGGREGATE_TABLES.
 var colActivityAggregateTables = []string{"daily_stats", "model_daily", "skill_daily", "subagent_daily"}
 
-// colEnsureActivitySchema is ensure_activity_schema(conn). Python lets every
+// ColEnsureActivitySchema is ensure_activity_schema(conn). Python lets every
 // error propagate (no try around the call in _init_trends_db).
-func colEnsureActivitySchema(db *platform.SqlDB) error {
-	cols, err := colTableColumns(db, "session_log")
+func ColEnsureActivitySchema(db *platform.SqlDB) error {
+	cols, err := ColTableColumns(db, "session_log")
 	if err != nil {
 		return err
 	}
@@ -48,7 +48,7 @@ func colEnsureActivitySchema(db *platform.SqlDB) error {
 			if !platform.IsOperational(err) {
 				return err
 			}
-			now, err2 := colTableColumns(db, "session_log")
+			now, err2 := ColTableColumns(db, "session_log")
 			if err2 != nil {
 				return err2
 			}
@@ -69,12 +69,12 @@ func colEnsureActivitySchema(db *platform.SqlDB) error {
 			return err
 		}
 	}
-	return colEnsureActivityView(db)
+	return ColEnsureActivityView(db)
 }
 
-// colEnsureActivityView is ensure_activity_view(conn): the connection-local
+// ColEnsureActivityView is ensure_activity_view(conn): the connection-local
 // session_activity projection.
-func colEnsureActivityView(db *platform.SqlDB) error {
+func ColEnsureActivityView(db *platform.SqlDB) error {
 	row, err := db.QueryRow("SELECT 1 FROM sqlite_temp_master WHERE type='view' AND name='session_activity'")
 	if err != nil {
 		return err
@@ -82,7 +82,7 @@ func colEnsureActivityView(db *platform.SqlDB) error {
 	if row != nil {
 		return nil
 	}
-	columns, err := colTableColumns(db, "session_log")
+	columns, err := ColTableColumns(db, "session_log")
 	if err != nil {
 		return err
 	}
@@ -184,9 +184,9 @@ func colActivityViewSQL(columns map[string]bool) string {
 		"               THEN json_extract(" + usage + ", '$.\"' || d.key || '\"') END IS NULL"
 }
 
-// colActivityDay: date.fromisoformat(day).isoformat() == day (a canonical
+// ColActivityDay: date.fromisoformat(day).isoformat() == day (a canonical
 // YYYY-MM-DD date of years 1-9999).
-func colActivityDay(day string) bool {
+func ColActivityDay(day string) bool {
 	if len(day) != 10 || day[4] != '-' || day[7] != '-' {
 		return false
 	}
@@ -211,12 +211,12 @@ func colActivityDay(day string) bool {
 	return d <= dim
 }
 
-// colActivityDays is activity_days(usage) for a dict: its valid day keys
+// ColActivityDays is activity_days(usage) for a dict: its valid day keys
 // holding a dict, sorted.
-func colActivityDays(usage pyx.JsonObj) []string {
+func ColActivityDays(usage pyx.JsonObj) []string {
 	var days []string
 	for _, kv := range usage {
-		if _, isDict := kv.V.(pyx.JsonObj); isDict && colActivityDay(kv.K) {
+		if _, isDict := kv.V.(pyx.JsonObj); isDict && ColActivityDay(kv.K) {
 			days = append(days, kv.K)
 		}
 	}
@@ -244,7 +244,7 @@ func colRepairActivityDates(db *platform.SqlDB) (bool, error) {
 	if row != nil {
 		return false, db.Commit()
 	}
-	columns, err := colTableColumns(db, "session_log")
+	columns, err := ColTableColumns(db, "session_log")
 	if err != nil {
 		return false, err
 	}
@@ -274,7 +274,7 @@ func colRepairActivityDates(db *platform.SqlDB) (bool, error) {
 					text = v
 				}
 			case []byte:
-				colFail("schema_activity_blob_json") // json.loads(bytes) detects UTF-16/32
+				ColFail("schema_activity_blob_json") // json.loads(bytes) detects UTF-16/32
 			default:
 				// json.loads(int/float) raises TypeError: usage None.
 				fullyDated = false
@@ -283,7 +283,7 @@ func colRepairActivityDates(db *platform.SqlDB) (bool, error) {
 			}
 			parsed, perr := pyx.JsonLoads(text)
 			if perr == pyx.ErrPyJSONUnsure {
-				colFail("schema_activity_json_unsure")
+				ColFail("schema_activity_json_unsure")
 			}
 			obj, isDict := parsed.(pyx.JsonObj)
 			if perr != nil || !isDict {
@@ -291,14 +291,14 @@ func colRepairActivityDates(db *platform.SqlDB) (bool, error) {
 				maps = append(maps, nil)
 				continue
 			}
-			if len(colActivityDays(obj)) != len(obj) {
+			if len(ColActivityDays(obj)) != len(obj) {
 				fullyDated = false
 			}
 			maps = append(maps, obj)
 		}
 		set := map[string]bool{}
 		for _, m := range maps {
-			for _, d := range colActivityDays(m) {
+			for _, d := range ColActivityDays(m) {
 				set[d] = true
 			}
 		}
@@ -329,11 +329,11 @@ func colRepairActivityDates(db *platform.SqlDB) (bool, error) {
 			callUpdates = append(callUpdates, []any{`{"` + days[0] + `": ` + strconv.FormatInt(calls, 10) + `}`, sid})
 		}
 	}
-	if _, err := colExecMany(db, "UPDATE session_log SET first_activity_day=?,last_activity_day=?,date=? WHERE id=?", updates); err != nil {
+	if _, err := ColExecMany(db, "UPDATE session_log SET first_activity_day=?,last_activity_day=?,date=? WHERE id=?", updates); err != nil {
 		return false, err
 	}
 	if len(callUpdates) > 0 {
-		if _, err := colExecMany(db, "UPDATE session_log SET daily_calls_json=? WHERE id=?", callUpdates); err != nil {
+		if _, err := ColExecMany(db, "UPDATE session_log SET daily_calls_json=? WHERE id=?", callUpdates); err != nil {
 			return false, err
 		}
 	}
@@ -353,7 +353,7 @@ func colSnapshotActivityDatingPrestate(db *platform.SqlDB, oldRows [][]any) erro
 	if oldRows == nil {
 		oldRows = [][]any{}
 	}
-	if _, err := colExecMany(db, "INSERT INTO "+colActivityDatingJournal+" "+
+	if _, err := ColExecMany(db, "INSERT INTO "+colActivityDatingJournal+" "+
 		"(jsonl_path, old_date, old_first_activity_day, old_last_activity_day, old_daily_calls_json) "+
 		"VALUES (?, ?, ?, ?, ?)", oldRows); err != nil {
 		return err
@@ -371,7 +371,7 @@ func colSnapshotActivityDatingPrestate(db *platform.SqlDB, oldRows [][]any) erro
 }
 
 // colArchivePreActivityStateFiles is _archive_pre_activity_state_files().
-func colArchivePreActivityStateFiles(e *colEnv) error {
+func colArchivePreActivityStateFiles(e *ColEnv) error {
 	for _, name := range []string{"baseline_state.json", "workload_anchor.json", "workload_anchor_pretool.json",
 		"weekly_full_value.json", "subagent_pool.json", "compact_advice_cache.json"} {
 		path := filepath.Join(e.SnapDir, name)
@@ -405,13 +405,13 @@ func colActivityBasisCurrent(path string) bool {
 	}
 	for _, b := range data {
 		if b >= 0x80 {
-			colFail("schema_activity_archive_nonascii_state_file")
+			ColFail("schema_activity_archive_nonascii_state_file")
 		}
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	v, err := pyx.JsonLoads(text)
 	if err == pyx.ErrPyJSONUnsure {
-		colFail("schema_activity_archive_json_unsure")
+		ColFail("schema_activity_archive_json_unsure")
 	}
 	obj, ok := v.(pyx.JsonObj)
 	if err != nil || !ok {

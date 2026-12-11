@@ -18,6 +18,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -30,10 +33,10 @@ var (
 
 // colTailPriceCtx is the pricing context of this collect (the facade's
 // environment, the configured tier).
-func colTailPriceCtx(e *colEnv) *dbCtx {
+func colTailPriceCtx(e *store.ColEnv) *dbCtx {
 	return &dbCtx{Home: e.Home, ClaudeDir: e.ClaudeDir, SnapshotDir: e.SnapDir, RuntimeDir: e.ClaudeDir,
 		TrendsDB: e.TrendsPath, Env: e.Env, Now: time.Now, Loc: time.Local,
-		Getenv: func(k string) string { v, _ := e.getenv(k); return v }, Warn: e.warn}
+		Getenv: func(k string) string { v, _ := e.LookupEnv(k); return v }, Warn: e.Warning}
 }
 
 // colTailFlatRatesObj is measure._WEIGHT_POOL_FLAT_RATES as a dict.
@@ -59,15 +62,15 @@ func colLFLNum(v any) float64 {
 		if x == "" {
 			return 0
 		}
-		colFail("like_for_like_num_of_str") // float(<str>) is not reproduced
+		store.ColFail("like_for_like_num_of_str") // float(<str>) is not reproduced
 	case pyx.JsonObj, []any:
 		return 0 // {} / [] are falsy; a non-empty container raises TypeError
 	case map[string]any:
-		colFail("like_for_like_num_of_map")
+		store.ColFail("like_for_like_num_of_map")
 	}
 	f, ok := colTailNum(v, "like_for_like_num")
 	if !ok {
-		colFail("like_for_like_num_type")
+		store.ColFail("like_for_like_num_type")
 	}
 	return f
 }
@@ -77,7 +80,7 @@ func colLFLModelKey(model string) string {
 	if pyx.StripSpace(model) == "" {
 		return ""
 	}
-	key, ok := colNormalizeModelName(model)
+	key, ok := prices.ColNormalizeModelName(model)
 	if key == "sonnet_legacy" {
 		key = "sonnet"
 	}
@@ -87,7 +90,7 @@ func colLFLModelKey(model string) string {
 	s := pyx.StripSpace(model)
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
-			colFail("like_for_like_model_key_lower") // str.lower() of non-ASCII
+			store.ColFail("like_for_like_model_key_lower") // str.lower() of non-ASCII
 		}
 	}
 	return strings.ToLower(s)
@@ -130,7 +133,7 @@ func colLFLAddParts(classes pyx.JsonObj, parts pyx.JsonObj) {
 func colLFLTotal(classes pyx.JsonObj) float64 {
 	for _, kv := range classes {
 		if _, isDict := kv.V.(pyx.JsonObj); isDict {
-			colFail("like_for_like_total_nested")
+			store.ColFail("like_for_like_total_nested")
 		}
 	}
 	items := make([]pyx.Num, len(colLFLClasses))
@@ -145,7 +148,7 @@ func colLFLMerge(into pyx.JsonObj, extra any, scale float64) pyx.JsonObj {
 	ex, ok := extra.(pyx.JsonObj)
 	if !ok {
 		if _, isMap := extra.(map[string]any); isMap {
-			colFail("like_for_like_merge_map")
+			store.ColFail("like_for_like_merge_map")
 		}
 		return into
 	}
@@ -158,7 +161,7 @@ func colLFLMerge(into pyx.JsonObj, extra any, scale float64) pyx.JsonObj {
 		if v, has := pyx.JsonObjGet(into, kv.K); has {
 			t, isDict := v.(pyx.JsonObj)
 			if !isDict {
-				colFail("like_for_like_merge_target") // target.get raises AttributeError
+				store.ColFail("like_for_like_merge_target") // target.get raises AttributeError
 			}
 			target = t
 		} else {
@@ -169,7 +172,7 @@ func colLFLMerge(into pyx.JsonObj, extra any, scale float64) pyx.JsonObj {
 			if v, has := pyx.JsonObjGet(target, key); has {
 				f, isNum := colTailNum(v, "like_for_like_merge_number")
 				if !isNum {
-					colFail("like_for_like_merge_value") // None/str + float raises TypeError
+					store.ColFail("like_for_like_merge_value") // None/str + float raises TypeError
 				}
 				cur = f
 			}
@@ -188,25 +191,25 @@ func colLFLScale(classes any, scale float64) pyx.JsonObj {
 // colLFLLoadsDict is `json.loads(raw) if raw else {}` with `except Exception: {}`:
 // the decoded dict, or nil for anything else.
 func colLFLLoadsDict(raw any) pyx.JsonObj {
-	if !colTruthy(raw) {
+	if !store.ColTruthy(raw) {
 		return nil
 	}
 	s, ok := raw.(string)
 	if !ok {
 		if _, isBlob := raw.([]byte); isBlob {
-			colFail("like_for_like_json_blob")
+			store.ColFail("like_for_like_json_blob")
 		}
 		return nil // json.loads(<number>) raises TypeError
 	}
 	v, err := pyx.JsonLoads(s)
 	if err != nil {
 		if errors.Is(err, pyx.ErrPyJSONUnsure) {
-			colFail("like_for_like_json")
+			store.ColFail("like_for_like_json")
 		}
 		return nil
 	}
 	if _, isMap := v.(map[string]any); isMap {
-		colFail("like_for_like_json_map")
+		store.ColFail("like_for_like_json_map")
 	}
 	o, _ := v.(pyx.JsonObj)
 	return o
@@ -330,7 +333,7 @@ func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyx.JsonObj
 			continue
 		}
 		billed++
-		if !colTruthy(r[8]) {
+		if !store.ColTruthy(r[8]) {
 			unmessaged += fi + cw + cr + out
 		}
 		tokens += fi + cw + cr + out
@@ -340,22 +343,22 @@ func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyx.JsonObj
 		colLFLAdd(classes, "cache_write", cw)
 		flat += (fi*5.0 + out*25.0 + cr*0.50 + cw*6.25) / 1_000_000
 		apiCalls += colPyInt(r[7])
-		if colTruthy(r[8]) {
+		if store.ColTruthy(r[8]) {
 			messages += colPyInt(r[8])
 		}
-		usage := colSafeJSONDict(r[5])
+		usage := store.ColSafeJSONDict(r[5])
 		if len(usage) == 0 {
-			usage = colSafeJSONDict(r[6])
+			usage = store.ColSafeJSONDict(r[6])
 		}
 		var grand int64
 		for _, kv := range usage {
-			if colTruthy(kv.V) {
+			if store.ColTruthy(kv.V) {
 				grand += colTailPriceInt(kv.V)
 			}
 		}
 		ifi, iout, icr, icw := pyx.TruncInt(fi), pyx.TruncInt(out), pyx.TruncInt(cr), pyx.TruncInt(cw)
 		var cost float64
-		if bd := colSafeJSONDict(r[9]); len(bd) > 0 {
+		if bd := store.ColSafeJSONDict(r[9]); len(bd) > 0 {
 			cost = dbPricingCostFromBreakdown(c, bd, "", nil, nil)
 		} else if grand > 0 {
 			cost = 0.0
@@ -396,9 +399,9 @@ func colMessagesComplete(arm pyx.JsonObj) bool {
 // colTailPriceInt is int(v or 0) for a usage share (int("<digits>") is not reproduced).
 func colTailPriceInt(v any) int64 {
 	if _, isStr := v.(string); isStr && v != "" {
-		colFail("price_rows_int_of_str")
+		store.ColFail("price_rows_int_of_str")
 	}
-	if !colTruthy(v) {
+	if !store.ColTruthy(v) {
 		return 0
 	}
 	return colPyInt(v)
@@ -427,7 +430,7 @@ func colTailNumAdd(a, b any, why string) any {
 	af, ok1 := colTailNum(a, why)
 	bf, ok2 := colTailNum(b, why)
 	if !ok1 || !ok2 {
-		colFail(why) // TypeError: the step ends in "error"
+		store.ColFail(why) // TypeError: the step ends in "error"
 	}
 	return af + bf
 }

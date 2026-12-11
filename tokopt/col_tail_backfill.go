@@ -19,6 +19,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -73,7 +76,7 @@ func colTBRaise(name string) { panic(colTBExc{name}) }
 func colTBTry(f func()) string {
 	exc, _ := platform.CatchWhere(f, func(p any) bool {
 		switch p.(type) {
-		case colTBExc, colDBError, colCtdAbort:
+		case colTBExc, store.ColDBError, colCtdAbort:
 			return true
 		}
 		return false
@@ -81,8 +84,8 @@ func colTBTry(f func()) string {
 	switch x := exc.(type) {
 	case colTBExc:
 		return x.name
-	case colDBError:
-		if pe := colDBErr(x.err); pe != nil {
+	case store.ColDBError:
+		if pe := store.ColDBErr(x.Err); pe != nil {
 			return pe.Class
 		}
 		return "OperationalError"
@@ -96,7 +99,7 @@ func colTBCheck(err error) {
 	if err == nil {
 		return
 	}
-	if pe := colDBErr(err); pe != nil {
+	if pe := store.ColDBErr(err); pe != nil {
 		colTBRaise(pe.Class)
 	}
 	colTBRaise("OSError")
@@ -138,8 +141,8 @@ func colTBColumns(db *platform.SqlDB, table string) map[string]bool {
 }
 
 // colTBCommitDrainSession is upgrade_drain_control.commit_drain_session(conn).
-func colTBCommitDrainSession(e *colEnv, db *platform.SqlDB) {
-	if v, _ := e.getenv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); pyx.StripSpace(v) == "1" {
+func colTBCommitDrainSession(e *store.ColEnv, db *platform.SqlDB) {
+	if v, _ := e.LookupEnv("TOKEN_OPTIMIZER_UPGRADE_DRAIN"); pyx.StripSpace(v) == "1" {
 		colTBCommit(db)
 	}
 }
@@ -149,7 +152,7 @@ func colTBCommitDrainSession(e *colEnv, db *platform.SqlDB) {
 // colTranscriptCollectPass is transcript_backfill.collect_pass(conn, m, drain,
 // budgets, quiet). Python's `except` blocks are reproduced; only a hand-off
 // or a Go bug escapes.
-func colTranscriptCollectPass(e *colEnv) colTBStats {
+func colTranscriptCollectPass(e *store.ColEnv) colTBStats {
 	db := e.DB
 	maxFiles, deadline := -1, -1.0 // None
 	switch e.Drain {
@@ -207,7 +210,7 @@ type colTBRunStats struct {
 	considered, filesScanned, toRanLedgerEmpty, mixed, rowsWritten, sizedMarkers, unsizedMarkers, noTranscript, pending int
 }
 
-func colTBRun(e *colEnv, db *platform.SqlDB, since string, maxFiles int, deadline float64, st *colTBRunStats) pyx.JsonObj {
+func colTBRun(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles int, deadline float64, st *colTBRunStats) pyx.JsonObj {
 	errName := colTBTry(func() { colTBRunBody(e, db, since, maxFiles, deadline, st) })
 	out := pyx.JsonObj{{K: "sessions_considered", V: st.considered}, {K: "files_scanned", V: st.filesScanned},
 		{K: "to_ran_ledger_empty", V: st.toRanLedgerEmpty}, {K: "mixed_sessions", V: st.mixed}, {K: "rows_written", V: st.rowsWritten},
@@ -219,7 +222,7 @@ func colTBRun(e *colEnv, db *platform.SqlDB, since string, maxFiles int, deadlin
 	return out
 }
 
-func colTBRunBody(e *colEnv, db *platform.SqlDB, since string, maxFiles int, deadline float64, st *colTBRunStats) {
+func colTBRunBody(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles int, deadline float64, st *colTBRunStats) {
 	for _, table := range []string{"compression_events", "savings_events"} {
 		cols := colTBColumns(db, table)
 		if !cols["origin"] {
@@ -245,7 +248,7 @@ func colTBRunBody(e *colEnv, db *platform.SqlDB, since string, maxFiles int, dea
 	}
 	cursor := colTBCursor(db)
 	local := colTBLocalEventSessions(db)
-	spool := newTrendsSpoolIndex(e.SnapDir)
+	spool := store.NewTrendsSpoolIndex(e.SnapDir)
 	started := monotonic(e)
 	uuids, paths := colTBCandidates(db, since)
 	for i, uuid := range uuids {
@@ -284,7 +287,7 @@ func colTBRunBody(e *colEnv, db *platform.SqlDB, since string, maxFiles int, dea
 		if ran && len(scan.sized) > 0 {
 			// Checked after the read: a marker in it has its hook row queued
 			// or, drained since `local` was read, in trends.db.
-			if spool.queued(uuid) {
+			if spool.Queued(uuid) {
 				// Scanned again (the cursor stays) once a drain wrote the row.
 				st.pending++
 				continue
@@ -344,17 +347,17 @@ func colTBCursor(db *platform.SqlDB) pyx.JsonObj {
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEXT PRIMARY KEY, value TEXT)")
 	rows := colTBQuery(db, "SELECT value FROM token_optimizer_meta WHERE key = ?", colTBMetaCursor)
 	value := pyx.JsonObj{}
-	if len(rows) > 0 && colTruthy(rows[0][0]) {
+	if len(rows) > 0 && store.ColTruthy(rows[0][0]) {
 		s, isStr := rows[0][0].(string)
 		if !isStr {
 			if _, isBytes := rows[0][0].([]byte); isBytes {
-				colFail("transcript_backfill_cursor_blob")
+				store.ColFail("transcript_backfill_cursor_blob")
 			}
 			colTBRaise("TypeError") // json.loads(<number>)
 		}
 		v, err := pyx.JsonLoads(s)
 		if errors.Is(err, pyx.ErrPyJSONUnsure) {
-			colFail("transcript_backfill_cursor_json")
+			store.ColFail("transcript_backfill_cursor_json")
 		}
 		if o, ok := v.(pyx.JsonObj); ok && err == nil {
 			value = o
@@ -365,7 +368,7 @@ func colTBCursor(db *platform.SqlDB) pyx.JsonObj {
 	for _, r := range colTBQuery(db, "SELECT session_uuid, size, mtime_ns FROM transcript_backfill_progress") {
 		sid, ok := r[0].(string)
 		if !ok {
-			colFail("transcript_backfill_progress_key_type")
+			store.ColFail("transcript_backfill_progress_key_type")
 		}
 		value = colTailObjSet(value, sid, []any{r[1], r[2]})
 	}
@@ -415,12 +418,12 @@ func colTBCandidates(db *platform.SqlDB, since string) ([]string, []any) {
 	var paths []any
 	pos := map[string]int{}
 	for _, r := range rows {
-		if !colTruthy(r[0]) {
+		if !store.ColTruthy(r[0]) {
 			continue
 		}
 		uuid, ok := r[0].(string)
 		if !ok {
-			colFail("transcript_backfill_uuid_type")
+			store.ColFail("transcript_backfill_uuid_type")
 		}
 		if colTBIsFixture(uuid) {
 			continue
@@ -431,7 +434,7 @@ func colTBCandidates(db *platform.SqlDB, since string) ([]string, []any) {
 		case string:
 			p = x
 		default:
-			colFail("transcript_backfill_path_type")
+			store.ColFail("transcript_backfill_path_type")
 		}
 		if !colCtdAllowedPath(p) {
 			continue
@@ -455,7 +458,7 @@ func colTBIsFixture(sid string) bool {
 	if sid == "" {
 		return false
 	}
-	for _, g := range colFixtureSessionGlobs {
+	for _, g := range store.ColFixtureSessionGlobs {
 		if colFnmatchCase(sid, g) {
 			return true
 		}
@@ -563,7 +566,7 @@ func colTBScanTranscript(path string) *colTBScan {
 	}
 	toolUses := map[string]colTBToolUse{}
 	var sm pyx.SurMasker
-	if info.Size() > largeBytes {
+	if info.Size() > transcript.LargeBytes {
 		// open_transcript reads it through the transcript index: valid UTF-8 lines.
 		r, err := colTSOpenIndexed(path)
 		if err != nil {
@@ -603,10 +606,10 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 	}
 	v, jerr := sm.Loads(line)
 	if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
-		colFail("transcript_backfill_json")
+		store.ColFail("transcript_backfill_json")
 	}
 	rec, ok := v.(pyx.JsonObj)
-	if jerr != nil || !ok || colTruthy(colGet(rec, "isSidechain")) {
+	if jerr != nil || !ok || store.ColTruthy(colGet(rec, "isSidechain")) {
 		return
 	}
 	if isHook && colCtdJSONEqStr(colGet(rec, "type"), "attachment") {
@@ -630,7 +633,7 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 		}
 		for _, b := range content {
 			bo, ok := b.(pyx.JsonObj)
-			if !ok || !colCtdJSONEqStr(colGet(bo, "type"), "tool_use") || !colTruthy(colGet(bo, "id")) {
+			if !ok || !colCtdJSONEqStr(colGet(bo, "type"), "tool_use") || !store.ColTruthy(colGet(bo, "id")) {
 				continue
 			}
 			var command any
@@ -659,12 +662,12 @@ func colTBScanLine(line string, toolUses map[string]colTBToolUse, out *colTBScan
 			use := toolUses[colTBKey(tid)]
 			n, err := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64)
 			if err != nil {
-				colFail("transcript_backfill_marker_chars") // Unicode digits or beyond int64
+				store.ColFail("transcript_backfill_marker_chars") // Unicode digits or beyond int64
 			}
 			ts := colGet(rec, "timestamp")
 			for _, x := range []any{tid, ts, use.name, use.model, use.command} {
 				if sm.LeakedValue(x) {
-					colFail("transcript_backfill_lone_surrogate")
+					store.ColFail("transcript_backfill_lone_surrogate")
 				}
 			}
 			out.sized = append(out.sized, colTBSized{tid: tid, ts: ts, tool: use.name,
@@ -711,7 +714,7 @@ func colTBUnmatched(db *platform.SqlDB, uuid string, sized []colTBSized) []colTB
 	// shlex.split(b) with ValueError -> False; shlex.split(<non-str>) raises
 	// AttributeError (no .read), which escapes to run's except.
 	sameCommand := func(a string, hasA bool, b any) bool {
-		if !hasA || a == "" || !colTruthy(b) {
+		if !hasA || a == "" || !store.ColTruthy(b) {
 			return true
 		}
 		bs, bStr := b.(string)
@@ -726,7 +729,7 @@ func colTBUnmatched(db *platform.SqlDB, uuid string, sized []colTBSized) []colTB
 			if _, isBytes := b.([]byte); !isBytes {
 				colTBRaise("AttributeError")
 			}
-			colFail("transcript_backfill_command_pattern_blob")
+			store.ColFail("transcript_backfill_command_pattern_blob")
 		}
 		y, err2 := ptShlexSplit(bs)
 		if err2 != nil {
@@ -745,7 +748,7 @@ func colTBUnmatched(db *platform.SqlDB, uuid string, sized []colTBSized) []colTB
 	var missing []colTBSized
 	for _, ev := range sized {
 		stamp := colTailLocalNaive(ev.ts)
-		if stamp == "" || !colTruthy(ev.tool) {
+		if stamp == "" || !store.ColTruthy(ev.tool) {
 			continue
 		}
 		tool, isStr := ev.tool.(string)
@@ -766,7 +769,7 @@ func colTBUnmatched(db *platform.SqlDB, uuid string, sized []colTBSized) []colTB
 				if !near(stamp, r[0]) {
 					continue
 				}
-				if !colTruthy(r[2]) {
+				if !store.ColTruthy(r[2]) {
 					match = true
 					break
 				}
@@ -794,7 +797,7 @@ func colTBUnmatched(db *platform.SqlDB, uuid string, sized []colTBSized) []colTB
 // colTBBuildRows is build_rows(session_uuid, scan, ...) without the skipped counts.
 func colTBBuildRows(uuid string, sized []colTBSized, inputRate func(any) any) (ce, se [][]any) {
 	for _, ev := range sized {
-		if !colTruthy(ev.tid) {
+		if !store.ColTruthy(ev.tid) {
 			continue
 		}
 		ts := colTailLocalNaive(ev.ts)
@@ -821,7 +824,7 @@ func colTBBuildRows(uuid string, sized []colTBSized, inputRate func(any) any) (c
 			cost = float64(saved) * r / 1e6
 		}
 		tool := "unknown tool"
-		if colTruthy(ev.tool) {
+		if store.ColTruthy(ev.tool) {
 			tool = colTailStr(ev.tool, "transcript_backfill_tool_name_type")
 		}
 		se = append(se, []any{ts, "tool_archive", saved, cost, uuid,

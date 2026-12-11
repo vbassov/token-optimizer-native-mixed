@@ -21,6 +21,8 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -337,7 +339,7 @@ func (m dbCountedMixMemo) terms(c *dbCtx, db *platform.SqlDB, uuid any, rateKey 
 	row, err := db.QueryRow("SELECT model_usage_breakdown_json FROM session_log "+
 		"WHERE session_uuid = ? ORDER BY id DESC LIMIT 1", uuid)
 	if err != nil {
-		if colDBErr(err) == nil {
+		if store.ColDBErr(err) == nil {
 			panic(err)
 		}
 	} else if row != nil && dbPricingSQLTruthy(row[0]) {

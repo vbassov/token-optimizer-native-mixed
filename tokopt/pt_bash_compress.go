@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -111,7 +113,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 	if sid == "" {
 		sid = "unknown"
 	}
-	if !ptSessionIDOK(sid) {
+	if !store.PtSessionIDOK(sid) {
 		j.helped = false // no archive for a session id like this: leave the output alone
 		return j, true
 	}
@@ -157,7 +159,7 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 	if st, err := os.Lstat(dir); err == nil && (st.Mode()&os.ModeSymlink != 0 || !st.IsDir()) {
 		return false
 	}
-	if mkdirLeafMode(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
+	if store.MkdirLeafMode(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
 		return false
 	}
 	lock := ptArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)

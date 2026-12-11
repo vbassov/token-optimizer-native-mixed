@@ -1,4 +1,4 @@
-package main
+package transcript
 
 // Python semantics for values decoded from transcript JSON.
 //
@@ -23,7 +23,7 @@ import (
 // localDay is _request_local_day: dt.astimezone().strftime("%Y-%m-%d"),
 // with the local offset taken from the table Python built with its own
 // time.localtime (see native_compute._tz_table).
-func (c *computeCtx) localDay(t pyx.DT) string {
+func (c *ComputeCtx) localDay(t pyx.DT) string {
 	sec := pyx.DivideNearest(t.Us, 1_000_000)
 	off, ok := c.offsetAt(sec)
 	if !ok {

@@ -20,24 +20,26 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // Cross-package wiring that a step file leaves to the lead.
-func init() { colSchemaParseSession = colParseSession }
+func init() { store.ColSchemaParseSession = colParseSession }
 
 // colSwallow runs f the way `try: f() except Exception: pass` does for a
-// database error; hand-offs (colHandoff) and everything else propagate.
+// database error; hand-offs (store.ColHandoff) and everything else propagate.
 func colSwallow(f func()) (swallowed bool) {
-	_, swallowed = platform.CatchAs[colDBError](f)
+	_, swallowed = platform.CatchAs[store.ColDBError](f)
 	return swallowed
 }
 
 // colCollectSessions is collect_sessions(days, quiet, rebuild); it returns the
 // number of newly collected sessions.
-func colCollectSessions(e *colEnv) int {
-	e.DB = colStepInit(e)
+func colCollectSessions(e *store.ColEnv) int {
+	e.DB = store.ColStepInit(e)
 	db := e.DB
 	closeDB := func() { db.Close(); e.DB = nil }
 	defer func() {
@@ -47,11 +49,11 @@ func colCollectSessions(e *colEnv) int {
 		}
 	}()
 	if err := db.Commit(); err != nil {
-		colDBFail(err)
+		store.ColDBFail(err)
 	}
 	// Hook rows queued while trends.db was locked go in first, so the counted
 	// ledger and the aggregates below see them.
-	trendsSpoolDrain(db, e.SnapDir, trendsSpoolDrainBudget)
+	store.TrendsSpoolDrain(db, e.SnapDir, store.TrendsSpoolDrainBudget)
 
 	// Capture the user's comparison baseline before historical rows refresh.
 	if !e.Rebuild {
@@ -88,7 +90,7 @@ func colCollectSessions(e *colEnv) int {
 	// Hook rows queued while the steps above held the lock go in before the
 	// transcript backfill looks for their markers (it skips a session whose
 	// row is still queued, so the next collect counts it once).
-	trendsSpoolDrain(db, e.SnapDir, trendsSpoolDrainBudget)
+	store.TrendsSpoolDrain(db, e.SnapDir, store.TrendsSpoolDrainBudget)
 
 	// The counted tail owns its own try/except (it returns max(1, partial) on error).
 	countedPending := colStepCountedTail(e)
@@ -101,18 +103,18 @@ func colCollectSessions(e *colEnv) int {
 	// ATOMICITY INVARIANT: the aggregate rebuild commits only on the next line.
 	// It is the one transaction kept whole: the DELETE-then-reINSERT of the
 	// aggregate tables must never be seen half done.
-	colStepAggregates(e)
+	store.ColStepAggregates(e)
 	if err := db.Commit(); err != nil {
-		colDBFail(err)
+		store.ColDBFail(err)
 	}
 	colSwallow(func() {
 		colStepDrainEnd(e, out.ParseTruncated, dailyTruncated, countedPending, rebuild)
 	})
 	if _, err := db.Exec("PRAGMA user_version = 3"); err != nil {
-		colDBFail(err)
+		store.ColDBFail(err)
 	}
 	if err := db.Commit(); err != nil { // PRAGMA write must be committed explicitly
-		colDBFail(err)
+		store.ColDBFail(err)
 	}
 	closeDB()
 
@@ -128,7 +130,7 @@ func colCollectSessions(e *colEnv) int {
 
 // colTotalSessions is sessions.conn_total_sessions: COUNT(*) of session_log,
 // 0 on any sqlite or OS error.
-func colTotalSessions(e *colEnv) int {
+func colTotalSessions(e *store.ColEnv) int {
 	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		return 0
@@ -154,7 +156,7 @@ func colTotalSessions(e *colEnv) int {
 // colDispatchCollect is lifecycle._dispatch_collect: the spool drain, then
 // collect_sessions. A locked/busy database ends quietly (Python logs it).
 // Returns false when Python must run the command instead (hand-off).
-func colDispatchCollect(e *colEnv, logf func(string)) (ok bool) {
+func colDispatchCollect(e *store.ColEnv, logf func(string)) (ok bool) {
 	return colDispatchRun(logf, func() {
 		if !e.Worker {
 			colStepSpoolDrain(e)
@@ -172,19 +174,19 @@ func colDispatchRun(logf func(string), f func()) (ok bool) {
 			return
 		}
 		switch x := r.(type) {
-		case colHandoff:
-			logf("collect handoff: " + x.why)
+		case store.ColHandoff:
+			logf("collect handoff: " + x.Why)
 			ok = false
 		case pyx.PtQUnsure:
 			logf("collect handoff: " + x.Why)
 			ok = false
-		case colDBError:
-			if platform.IsLockedOrBusy(x.err) {
+		case store.ColDBError:
+			if platform.IsLockedOrBusy(x.Err) {
 				logf("collect deferred after SQLite contention")
 				ok = true
 				return
 			}
-			logf("collect handoff: db error: " + x.err.Error())
+			logf("collect handoff: db error: " + x.Err.Error())
 			ok = false
 		default:
 			var pe *platform.SqlError

@@ -1,11 +1,11 @@
-package main
+package store
 
 // trends_spool.go: the durable fallback for hook writes to trends.db (audit
 // D1). A hook whose write finds trends.db locked past its busy wait (collect
 // holds the write lock while it commits a transcript) queues the row as
 // <snap>/trends-spool/<id>.pending (.pending2 for a guarded row) instead of
 // dropping it. collect replays
-// the queue into trends.db (trendsSpoolDrain), exactly once: in one
+// the queue into trends.db (TrendsSpoolDrain), exactly once: in one
 // transaction a receipt keyed by the file's id is inserted (INSERT OR IGNORE)
 // and the row is written only when the receipt is new; the file is removed
 // after the commit, the receipt once the file is gone. A crash between the
@@ -15,7 +15,7 @@ package main
 // The queue is the same pattern as the session-store spool (pt_store.go):
 // a uuid-named file written as <id>.<pid>.writing and renamed to <id>.pending.
 // It is not that spool: those events go into the per-session store, these
-// into trends.db tables, through trendsTables only.
+// into trends.db tables, through TrendsTables only.
 
 import (
 	"encoding/json"
@@ -37,8 +37,8 @@ const (
 	// was before the spool (a trends.db that stays locked or broken must not
 	// fill the disk).
 	trendsSpoolMax = 5000
-	// trendsSpoolDrainBudget bounds one drain inside collect.
-	trendsSpoolDrainBudget = 500 * time.Millisecond
+	// TrendsSpoolDrainBudget bounds one drain inside collect.
+	TrendsSpoolDrainBudget = 500 * time.Millisecond
 	// trendsSpoolBatch rows share one drain transaction (each one short).
 	trendsSpoolBatch = 64
 	// A queued row is <id>.pending, or <id>.pending2 when it has a Guard: a
@@ -50,9 +50,9 @@ const (
 	trendsSpoolGuardedExt = ".pending2"
 )
 
-// trendsSpoolID is the record id of a queued file's name; ok=false for a
+// TrendsSpoolID is the record id of a queued file's name; ok=false for a
 // name that is not a queued row.
-func trendsSpoolID(name string) (id string, ok bool) {
+func TrendsSpoolID(name string) (id string, ok bool) {
 	for _, ext := range []string{trendsSpoolExt, trendsSpoolGuardedExt} {
 		if id, ok := strings.CutSuffix(name, ext); ok && id != "" {
 			return id, true
@@ -66,15 +66,15 @@ func trendsSpoolPending(dir string) int {
 	names, _ := os.ReadDir(dir)
 	n := 0
 	for _, en := range names {
-		if _, ok := trendsSpoolID(en.Name()); ok {
+		if _, ok := TrendsSpoolID(en.Name()); ok {
 			n++
 		}
 	}
 	return n
 }
 
-// trendsRow is one row a hook writes to a table of trendsTables.
-type trendsRow struct {
+// TrendsRow is one row a hook writes to a table of TrendsTables.
+type TrendsRow struct {
 	Table string
 	Cols  []string
 	Vals  []any // nil, string, int64 or float64
@@ -120,7 +120,7 @@ type trendsSpoolVal struct {
 	V string `json:"v,omitempty"`
 }
 
-func trendsSpoolDir(snap string) string { return filepath.Join(snap, trendsSpoolDirName) }
+func TrendsSpoolDir(snap string) string { return filepath.Join(snap, trendsSpoolDirName) }
 
 // trendsIdent: a table or column name that may be spliced into SQL.
 func trendsIdent(s string) bool {
@@ -138,8 +138,8 @@ func trendsIdent(s string) bool {
 
 // valid says whether r names a known table with plain column names and one
 // value per column.
-func (r *trendsRow) valid() bool {
-	if _, ok := trendsTables[r.Table]; !ok || len(r.Cols) == 0 || len(r.Cols) != len(r.Vals) {
+func (r *TrendsRow) valid() bool {
+	if _, ok := TrendsTables[r.Table]; !ok || len(r.Cols) == 0 || len(r.Cols) != len(r.Vals) {
 		return false
 	}
 	seen := map[string]bool{}
@@ -169,7 +169,7 @@ func (r *trendsRow) valid() bool {
 }
 
 // trendsColVal is the row's value for column c.
-func (r *trendsRow) colVal(c string) any {
+func (r *TrendsRow) colVal(c string) any {
 	for i, name := range r.Cols {
 		if name == c {
 			return r.Vals[i]
@@ -181,7 +181,7 @@ func (r *trendsRow) colVal(c string) any {
 // trendsInsertRow inserts r (no commit). cols, when not nil, is the table's
 // columns: a column the table lacks is left out (a fail-open writer on a table
 // whose ALTER failed). The caller has ensured the table.
-func trendsInsertRow(db *platform.SqlDB, r *trendsRow, cols map[string]bool) error {
+func trendsInsertRow(db *platform.SqlDB, r *TrendsRow, cols map[string]bool) error {
 	if !r.valid() {
 		return errTrendsUnknownTable
 	}
@@ -226,16 +226,16 @@ func trendsInsertRow(db *platform.SqlDB, r *trendsRow, cols map[string]bool) err
 	return err
 }
 
-// trendsWriteRows ensures each table and inserts rows in one transaction,
+// TrendsWriteRows ensures each table and inserts rows in one transaction,
 // then commits. On an error the transaction is rolled back and the error
-// returned: platform.IsLockedOrBusy(err) means "queue them" (trendsSpoolOnBusy).
-func trendsWriteRows(db *platform.SqlDB, rows ...*trendsRow) error {
+// returned: platform.IsLockedOrBusy(err) means "queue them" (TrendsSpoolOnBusy).
+func TrendsWriteRows(db *platform.SqlDB, rows ...*TrendsRow) error {
 	colsOf := map[string]map[string]bool{}
 	for _, r := range rows {
 		if _, done := colsOf[r.Table]; done {
 			continue
 		}
-		cols, err := trendsEnsureTable(db, r.Table)
+		cols, err := TrendsEnsureTable(db, r.Table)
 		if trendsEnsureFatal(cols, err) {
 			return err
 		}
@@ -254,7 +254,7 @@ func trendsWriteRows(db *platform.SqlDB, rows ...*trendsRow) error {
 	return nil
 }
 
-// trendsEnsureFatal says whether a trendsEnsureTable result stops a write: a
+// trendsEnsureFatal says whether a TrendsEnsureTable result stops a write: a
 // locked database (queue the row) or a table that could not be created or
 // read (drop it). A late column that could not be added for another reason
 // is not: the row is written with the columns that exist.
@@ -262,47 +262,47 @@ func trendsEnsureFatal(cols map[string]bool, err error) bool {
 	return err != nil && (platform.IsLockedOrBusy(err) || cols == nil)
 }
 
-// trendsHookBusy is how long a hook's row waits for a locked trends.db before
+// TrendsHookBusy is how long a hook's row waits for a locked trends.db before
 // it is queued instead (it used to be 5 s for some writers).
-const trendsHookBusy = 250 * time.Millisecond
+const TrendsHookBusy = 250 * time.Millisecond
 
-// trendsWriteOrSpool writes rows to the trends.db at path in one transaction,
-// waiting at most trendsHookBusy for the lock, and queues them for collect when
+// TrendsWriteOrSpool writes rows to the trends.db at path in one transaction,
+// waiting at most TrendsHookBusy for the lock, and queues them for collect when
 // it stays locked. Any other error drops them, as before. True when written or
 // queued.
-func trendsWriteOrSpool(path string, rows ...*trendsRow) bool {
+func TrendsWriteOrSpool(path string, rows ...*TrendsRow) bool {
 	snap := filepath.Dir(path)
-	db, err := platform.SqlConnect(path, trendsHookBusy, false)
+	db, err := platform.SqlConnect(path, TrendsHookBusy, false)
 	if err != nil {
-		return trendsSpoolOnBusy(snap, err, rows...)
+		return TrendsSpoolOnBusy(snap, err, rows...)
 	}
 	defer db.Close()
-	if err := trendsWriteRows(db, rows...); err != nil {
-		return trendsSpoolOnBusy(snap, err, rows...)
+	if err := TrendsWriteRows(db, rows...); err != nil {
+		return TrendsSpoolOnBusy(snap, err, rows...)
 	}
 	return true
 }
 
-// trendsSpoolOnBusy queues rows when err says trends.db was locked; any other
+// TrendsSpoolOnBusy queues rows when err says trends.db was locked; any other
 // error drops them, as before. True when they were queued.
-func trendsSpoolOnBusy(snap string, err error, rows ...*trendsRow) bool {
+func TrendsSpoolOnBusy(snap string, err error, rows ...*TrendsRow) bool {
 	if err == nil || !platform.IsLockedOrBusy(err) {
 		return false
 	}
 	ok := true
 	for _, r := range rows {
-		ok = trendsSpool(snap, r) && ok
+		ok = TrendsSpool(snap, r) && ok
 	}
 	return ok
 }
 
-// trendsSpool writes r to the queue; false when it could not (the row is
+// TrendsSpool writes r to the queue; false when it could not (the row is
 // then lost, as it was before the spool).
-func trendsSpool(snap string, r *trendsRow) bool {
+func TrendsSpool(snap string, r *TrendsRow) bool {
 	if !r.valid() {
 		return false
 	}
-	rec := trendsSpoolRec{ID: ptUUID4Hex(), Table: r.Table, Cols: r.Cols, Unique: r.Unique, OrIgnore: r.OrIgnore,
+	rec := trendsSpoolRec{ID: PtUUID4Hex(), Table: r.Table, Cols: r.Cols, Unique: r.Unique, OrIgnore: r.OrIgnore,
 		Guard: r.Guard}
 	for _, v := range r.Vals {
 		sv, ok := trendsSpoolEncode(v)
@@ -315,8 +315,8 @@ func trendsSpool(snap string, r *trendsRow) bool {
 	if err != nil {
 		return false
 	}
-	dir := trendsSpoolDir(snap)
-	if mkdirLeafMode(dir, 0o700) != nil {
+	dir := TrendsSpoolDir(snap)
+	if MkdirLeafMode(dir, 0o700) != nil {
 		return false
 	}
 	if trendsSpoolPending(dir) >= trendsSpoolMax {
@@ -370,16 +370,16 @@ func trendsSpoolDecode(v trendsSpoolVal) (any, bool) {
 
 // trendsSpoolRead reads and checks one queued file; ok=false for a file that
 // is not a valid record of its own name (it is then removed).
-func trendsSpoolRead(path string) (rec trendsSpoolRec, row *trendsRow, ok bool, err error) {
+func trendsSpoolRead(path string) (rec trendsSpoolRec, row *TrendsRow, ok bool, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return rec, nil, false, err
 	}
-	id, named := trendsSpoolID(filepath.Base(path))
+	id, named := TrendsSpoolID(filepath.Base(path))
 	if json.Unmarshal(data, &rec) != nil || !named || rec.ID != id {
 		return rec, nil, false, nil
 	}
-	row = &trendsRow{Table: rec.Table, Cols: rec.Cols, Unique: rec.Unique, OrIgnore: rec.OrIgnore, Guard: rec.Guard}
+	row = &TrendsRow{Table: rec.Table, Cols: rec.Cols, Unique: rec.Unique, OrIgnore: rec.OrIgnore, Guard: rec.Guard}
 	for _, v := range rec.Vals {
 		x, ok := trendsSpoolDecode(v)
 		if !ok {
@@ -401,21 +401,21 @@ type trendsSpoolIndex struct {
 	byName map[string][]string // .pending name -> its session_id / session_uuid values
 }
 
-func newTrendsSpoolIndex(snap string) *trendsSpoolIndex {
+func NewTrendsSpoolIndex(snap string) *trendsSpoolIndex {
 	return &trendsSpoolIndex{snap: snap, byName: map[string][]string{}}
 }
 
 // queued reports whether session has a queued event row now; true too when a
 // queued file cannot be read (it may be that session's).
-func (x *trendsSpoolIndex) queued(session string) bool {
-	dir := trendsSpoolDir(x.snap)
+func (x *trendsSpoolIndex) Queued(session string) bool {
+	dir := TrendsSpoolDir(x.snap)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return false // no queue
 	}
 	for _, en := range entries {
 		name := en.Name()
-		if _, ok := trendsSpoolID(name); !ok || !en.Type().IsRegular() {
+		if _, ok := TrendsSpoolID(name); !ok || !en.Type().IsRegular() {
 			continue
 		}
 		ids, seen := x.byName[name]
@@ -446,14 +446,14 @@ func (x *trendsSpoolIndex) queued(session string) bool {
 	return false
 }
 
-// trendsSpoolDrain replays the queue into db (collect's connection, no
+// TrendsSpoolDrain replays the queue into db (collect's connection, no
 // transaction open), within budget. It returns the number of rows written.
 // Errors end it quietly: what is left stays queued for the next collect.
-func trendsSpoolDrain(db *platform.SqlDB, snap string, budget time.Duration) int {
+func TrendsSpoolDrain(db *platform.SqlDB, snap string, budget time.Duration) int {
 	if db.InTransaction() {
 		return 0
 	}
-	dir := trendsSpoolDir(snap)
+	dir := TrendsSpoolDir(snap)
 	d, err := os.Open(dir)
 	if err != nil {
 		return 0
@@ -464,7 +464,7 @@ func trendsSpoolDrain(db *platform.SqlDB, snap string, budget time.Duration) int
 	var paths []string
 	for _, en := range entries {
 		name := en.Name()
-		_, queued := trendsSpoolID(name)
+		_, queued := TrendsSpoolID(name)
 		switch {
 		case queued && en.Type().IsRegular():
 			paths = append(paths, filepath.Join(dir, name))
@@ -476,7 +476,7 @@ func trendsSpoolDrain(db *platform.SqlDB, snap string, budget time.Duration) int
 		}
 	}
 	if len(paths) == 0 {
-		trendsSpoolSweepReceipts(db, dir)
+		TrendsSpoolSweepReceipts(db, dir)
 		return 0
 	}
 	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
@@ -495,7 +495,7 @@ func trendsSpoolDrain(db *platform.SqlDB, snap string, budget time.Duration) int
 			_ = os.Remove(p) // a file that stays: its receipt keeps it from being written twice
 		}
 	}
-	trendsSpoolSweepReceipts(db, dir)
+	TrendsSpoolSweepReceipts(db, dir)
 	return written
 }
 
@@ -506,7 +506,7 @@ func trendsSpoolApply(db *platform.SqlDB, paths []string, ensured map[string]map
 	type item struct {
 		path string
 		id   string
-		row  *trendsRow
+		row  *TrendsRow
 	}
 	var items []item
 	for _, p := range paths {
@@ -519,7 +519,7 @@ func trendsSpoolApply(db *platform.SqlDB, paths []string, ensured map[string]map
 			continue
 		}
 		if _, seen := ensured[row.Table]; !seen {
-			cols, err := trendsEnsureTable(db, row.Table)
+			cols, err := TrendsEnsureTable(db, row.Table)
 			if trendsEnsureFatal(cols, err) {
 				return written, done, false
 			}
@@ -594,9 +594,9 @@ func trendsRowRefused(err error) bool {
 	return errors.Is(err, errTrendsUnknownTable)
 }
 
-// trendsSpoolSweepReceipts deletes the receipts whose file is gone: they are
+// TrendsSpoolSweepReceipts deletes the receipts whose file is gone: they are
 // only needed while a committed row's file still exists.
-func trendsSpoolSweepReceipts(db *platform.SqlDB, dir string) {
+func TrendsSpoolSweepReceipts(db *platform.SqlDB, dir string) {
 	rows, err := db.Query("SELECT id FROM trends_spool_receipts")
 	if err != nil || len(rows) == 0 {
 		return
@@ -616,7 +616,7 @@ func trendsSpoolSweepReceipts(db *platform.SqlDB, dir string) {
 	if len(gone) == 0 {
 		return
 	}
-	if _, err := colSchExecManyRaw(db, "DELETE FROM trends_spool_receipts WHERE id = ?", gone); err != nil {
+	if _, err := ColSchExecManyRaw(db, "DELETE FROM trends_spool_receipts WHERE id = ?", gone); err != nil {
 		_ = db.Rollback()
 		return
 	}

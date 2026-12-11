@@ -4,6 +4,7 @@ package main
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
 // db_gap_keepwarm_windows.go: cache_policy.keepwarm_detect_realized(now=now), the booking step
@@ -69,8 +70,8 @@ func dbGapKeepwarmOne(k *mcKwt, rec pyx.JsonObj, now float64, booked map[string]
 				exc = x.class
 			case pyx.PtQUnsure:
 				pyx.PtQFail("db_gap_keepwarm_" + colReasonSlug(x.Why))
-			case colHandoff:
-				pyx.PtQFail("db_gap_keepwarm_" + colReasonSlug(x.why))
+			case store.ColHandoff:
+				pyx.PtQFail("db_gap_keepwarm_" + colReasonSlug(x.Why))
 			default:
 				pyx.PtQFail("db_gap_keepwarm_record_unsure")
 			}

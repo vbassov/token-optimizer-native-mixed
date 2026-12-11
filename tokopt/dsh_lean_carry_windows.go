@@ -14,6 +14,9 @@ import (
 	"math"
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -79,14 +82,14 @@ func dshLeanCarryEvents(c *dbCtx, out pyx.JsonObj, rows [][]any) pyx.JsonObj {
 }
 
 // carryScore is _score_event(row, m, tier_data); ok=false is an exception it lets escape.
-func carryScore(g *dbGapLean, r []any, tier *colTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
+func carryScore(g *dbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
 	if _, raised := platform.CatchAs[dbGapLeanRaise](func() { item, it, ok = carryScoreRaw(g, r, tier) }); raised {
 		return nil, dshLeanItem{}, false
 	}
 	return item, it, ok
 }
 
-func carryScoreRaw(g *dbGapLean, r []any, tier *colTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
+func carryScoreRaw(g *dbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
 	row := dbGapLeanRow{id: r[0], ts: r[1], tokens: r[2], sessionID: r[4], sessionUUID: r[5], model: r[6], detail: r[7]}
 	sid := g.sidFor(row)
 	avoided := dbGapLeanInt(row.tokens)
@@ -171,7 +174,7 @@ func carryThreshold(g *dbGapLean, path string) (int64, string, bool) {
 			continue
 		}
 		rec, isDict := v.(pyx.JsonObj)
-		if !isDict || colTruthy(colGet(rec, "isSidechain")) {
+		if !isDict || store.ColTruthy(colGet(rec, "isSidechain")) {
 			continue
 		}
 		meta, metaDict := colGet(rec, "compactMetadata").(pyx.JsonObj)
@@ -194,7 +197,7 @@ func carryThreshold(g *dbGapLean, path string) (int64, string, bool) {
 			continue
 		}
 		largest = max(largest, dbGapLeanPrompt(usage))
-		if m := colGet(msg, "model"); colTruthy(m) {
+		if m := colGet(msg, "model"); store.ColTruthy(m) {
 			model = m
 		}
 	}
@@ -222,7 +225,7 @@ func dshLeanPreTokens(v any) (float64, bool) {
 }
 
 // dshLeanCacheRead is _cache_read_rate(_card_for(m, model, ctx, tier_data, fallback_key)).
-func dshLeanCacheRead(c *dbCtx, tier *colTier, model any, ctx int64, fallback any) float64 {
+func dshLeanCacheRead(c *dbCtx, tier *prices.ColTier, model any, ctx int64, fallback any) float64 {
 	var card map[string]float64
 	if s, isStr := model.(string); isStr && s != "" {
 		p := ctx
@@ -230,11 +233,11 @@ func dshLeanCacheRead(c *dbCtx, tier *colTier, model any, ctx int64, fallback an
 	}
 	if card == nil && dbPricingSQLTruthy(fallback) && tier != nil {
 		if s, isStr := fallback.(string); isStr {
-			card = tier.models[s]
+			card = tier.Models[s]
 		}
 	}
 	if card == nil && tier != nil {
-		card = tier.models["sonnet"]
+		card = tier.Models["sonnet"]
 	}
 	if rate, has := card["cache_read"]; has {
 		return rate

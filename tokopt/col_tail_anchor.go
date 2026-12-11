@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -42,7 +44,7 @@ var colTailFlatRates = [4]struct {
 func colTailReadJSON(path string, why string) (any, bool) {
 	f := platform.ReadJSONFile(path, platform.JsonFileOpts{})
 	if f.State == platform.JsonFileUnsure {
-		colFail(why)
+		store.ColFail(why)
 	}
 	return f.V, f.State == platform.JsonFileOK
 }
@@ -58,7 +60,7 @@ func colTailNum(v any, why string) (float64, bool) {
 		return 0, true
 	case json.Number:
 		if pyx.NumberIsInt(x) && len(strings.TrimLeft(string(x), "-0")) > 300 {
-			colFail(why) // math.isfinite(<huge int>) raises OverflowError
+			store.ColFail(why) // math.isfinite(<huge int>) raises OverflowError
 		}
 		return pyx.FloatOf(x), true
 	case float64:
@@ -96,7 +98,7 @@ var colTailYMDRX = pyx.LazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9
 func colTailStrptimeYMD(s string) bool {
 	for _, r := range s {
 		if r >= 0x80 {
-			colFail("tail_strptime_unicode") // \d matches Unicode digits
+			store.ColFail("tail_strptime_unicode") // \d matches Unicode digits
 		}
 	}
 	m := colTailYMDRX().FindStringSubmatch(s)
@@ -113,7 +115,7 @@ func colTailStrptimeYMD(s string) bool {
 }
 
 // colTailPretoolWindow is savings._pretool_window(): ok=false is None.
-func colTailPretoolWindow(e *colEnv) (start, end string, ok bool) {
+func colTailPretoolWindow(e *store.ColEnv) (start, end string, ok bool) {
 	v, read := colTailReadJSON(filepath.Join(e.SnapDir, "baseline_state.json"), "pretool_window_json")
 	if !read {
 		return "", "", false
@@ -124,7 +126,7 @@ func colTailPretoolWindow(e *colEnv) (start, end string, ok bool) {
 	}
 	wv := colGet(data, "window")
 	w := pyx.JsonObj{}
-	if colTruthy(wv) {
+	if store.ColTruthy(wv) {
 		o, isDict := wv.(pyx.JsonObj)
 		if !isDict {
 			return "", "", false
@@ -133,7 +135,7 @@ func colTailPretoolWindow(e *colEnv) (start, end string, ok bool) {
 	}
 	part := func(k string) (string, bool) {
 		x := colGet(w, k)
-		if !colTruthy(x) {
+		if !store.ColTruthy(x) {
 			return "", true
 		}
 		s, scalar := pyx.StrScalar(x)
@@ -152,7 +154,7 @@ func colTailPretoolWindow(e *colEnv) (start, end string, ok bool) {
 
 // colTailMetricsUsable is the six-key finite, non-negative check plus
 // sessions >= MIN, api_calls > 0, flat_usd > 0.
-func colTailMetricsUsable(e *colEnv, m pyx.JsonObj) bool {
+func colTailMetricsUsable(e *store.ColEnv, m pyx.JsonObj) bool {
 	vals := map[string]float64{}
 	for _, k := range []string{"sessions", "usd", "tokens", "flat_usd", "api_calls", "messages"} {
 		f, ok := colTailNum(colGet(m, k), "pinned_anchor_number")
@@ -166,7 +168,7 @@ func colTailMetricsUsable(e *colEnv, m pyx.JsonObj) bool {
 }
 
 // colTailPinnedAnchor is `bool(savings._pinned_workload_anchor())`.
-func colTailPinnedAnchor(e *colEnv) bool {
+func colTailPinnedAnchor(e *store.ColEnv) bool {
 	v, ok := colTailReadJSON(filepath.Join(e.SnapDir, colTailPretoolFile), "pinned_anchor_json")
 	if !ok {
 		return false
@@ -182,10 +184,10 @@ func colTailPinnedAnchor(e *colEnv) bool {
 	}
 	if start, end, has := colTailPretoolWindow(e); has {
 		label := ""
-		if lv := colGet(data, "label"); colTruthy(lv) {
+		if lv := colGet(data, "label"); store.ColTruthy(lv) {
 			s, scalar := pyx.StrScalar(lv)
 			if !scalar {
-				colFail("pinned_anchor_label_type")
+				store.ColFail("pinned_anchor_label_type")
 			}
 			label = s
 		}
@@ -197,9 +199,9 @@ func colTailPinnedAnchor(e *colEnv) bool {
 }
 
 // colTailWorkloadAnchor is the write decision of _session_weight_pool_savings.
-func colTailWorkloadAnchor(e *colEnv) {
+func colTailWorkloadAnchor(e *store.ColEnv) {
 	db := e.DB
-	if colEnsureActivityView(db) != nil {
+	if store.ColEnsureActivityView(db) != nil {
 		return // sqlite3.Error: return None
 	}
 	rows, err := db.Query("SELECT DISTINCT substr(date, 1, 7) AS ym FROM session_activity " +
@@ -209,7 +211,7 @@ func colTailWorkloadAnchor(e *colEnv) {
 	}
 	var months []string
 	for _, r := range rows {
-		if colTruthy(r[0]) {
+		if store.ColTruthy(r[0]) {
 			months = append(months, colTailStr(r[0], "weight_pool_month_type"))
 		}
 	}
@@ -221,12 +223,12 @@ func colTailWorkloadAnchor(e *colEnv) {
 	if v, ok := colTailReadJSON(filepath.Join(e.SnapDir, "baseline_state.json"), "weight_pool_baseline_json"); ok {
 		state, isDict := v.(pyx.JsonObj)
 		if !isDict {
-			colFail("weight_pool_baseline_state_type") // state.get raises AttributeError out of collect
+			store.ColFail("weight_pool_baseline_state_type") // state.get raises AttributeError out of collect
 		}
 		if colCtdJSONEqInt(colGet(state, "version"), colTailBaselineVer) {
-			if w := colGet(state, "window"); colTruthy(w) {
+			if w := colGet(state, "window"); store.ColTruthy(w) {
 				if _, isDict := w.(pyx.JsonObj); !isDict {
-					colFail("weight_pool_baseline_window_type")
+					store.ColFail("weight_pool_baseline_window_type")
 				}
 			}
 			return
@@ -239,7 +241,7 @@ func colTailWorkloadAnchor(e *colEnv) {
 	if r, err := db.Query("SELECT MIN(date) FROM session_activity WHERE input_tokens IS NOT NULL " +
 		"AND COALESCE(is_sidechain, 0) = 0"); err != nil {
 		return
-	} else if len(r) > 0 && colTruthy(r[0][0]) {
+	} else if len(r) > 0 && store.ColTruthy(r[0][0]) {
 		firstDay = colTailRunePrefix(colTailStr(r[0][0], "weight_pool_first_day_type"), 10)
 	}
 	thisMonth := colCtdISO(colTailLocalWall(time.Now().UnixMicro()))[:7]
@@ -265,7 +267,7 @@ func colTailWorkloadAnchor(e *colEnv) {
 	// (the step runs only then), so only the first-capture branch applies.
 	path := filepath.Join(e.SnapDir, "workload_anchor.json")
 	if _, err := os.Stat(path); err == nil {
-		colFail("weight_pool_anchor_appeared")
+		store.ColFail("weight_pool_anchor_appeared")
 	}
 	sessions, _ := colTailIntOf(colGet(before, "sessions"))
 	apiCalls, _ := colTailIntOf(colGet(before, "api_calls"))
@@ -278,8 +280,8 @@ func colTailWorkloadAnchor(e *colEnv) {
 
 // colTailPriceParentWindow is savings._price_parent_window(conn, "AND date LIKE ?",
 // (like,), tier, include_sidechains=True); ok=false is a sqlite3.Error.
-func colTailPriceParentWindow(e *colEnv, db *platform.SqlDB, like string) (pyx.JsonObj, bool) {
-	if colEnsureActivityView(db) != nil {
+func colTailPriceParentWindow(e *store.ColEnv, db *platform.SqlDB, like string) (pyx.JsonObj, bool) {
+	if store.ColEnsureActivityView(db) != nil {
 		return nil, false
 	}
 	const pop = "AND (COALESCE(is_sidechain, 0) = 0 OR COALESCE(usage_parser_version, 0) >= ?) "
@@ -331,7 +333,7 @@ func colTailTokenVector(r []any) (fi, cw, cr, out float64) {
 		case float64:
 			return x
 		}
-		colFail("token_vector_type") // float(<text>) is not reproduced
+		store.ColFail("token_vector_type") // float(<text>) is not reproduced
 		return 0
 	}
 	inp := num(r[0])
@@ -366,7 +368,7 @@ func colTailClassesOf(metrics any) bool {
 			return false // KeyError
 		}
 		if _, isStr := v.(string); isStr {
-			colFail("pretool_classes_str") // float(<str>) is not reproduced
+			store.ColFail("pretool_classes_str") // float(<str>) is not reproduced
 		}
 		f, isNum := colTailNum(v, "pretool_classes_number")
 		if !isNum {

@@ -23,6 +23,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -275,12 +277,12 @@ func detcTainted(v any) bool {
 // itself with lines over LINE_BYTES skipped (_raw_lines), or past LARGE_BYTES
 // every record transcript-index.db holds after one pass.
 func detcOpen(path string, size int64) (io.ReadCloser, int, error) {
-	if size > largeBytes {
+	if size > transcript.LargeBytes {
 		r, err := colTSOpenIndexed(path)
 		return r, math.MaxInt, err
 	}
 	f, err := os.Open(path)
-	return f, lineBytes, err
+	return f, transcript.LineBytes, err
 }
 
 // detcEachLine is _iter_lines(path, deadline) over those lines: split on "\n",

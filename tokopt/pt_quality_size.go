@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -53,8 +55,8 @@ func nudgeRows(e *platform.Env, sid string, kinds []string, tokens any, model, p
 		return nil
 	}
 	diag := ""
-	if ok, class := trendsReadyClass(e, "nudge_followthrough.record would run _init_trends_db on an unmigrated trends.db",
-		trendsAnyErr); !ok {
+	if ok, class := store.TrendsReadyClass(e, "nudge_followthrough.record would run _init_trends_db on an unmigrated trends.db",
+		store.TrendsAnyErr); !ok {
 		diag = class
 	}
 	rows := make([]ptQNudgeRow, 0, len(kinds))
@@ -100,15 +102,15 @@ func recordNudges(e *platform.Env, sid string, rows []ptQNudgeRow) {
 	if !ok {
 		return
 	}
-	var trows []*trendsRow
+	var trows []*store.TrendsRow
 	for _, r := range rows {
-		trows = append(trows, &trendsRow{Table: "nudge_events", Unique: []string{"session_uuid", "kind", "ts"},
+		trows = append(trows, &store.TrendsRow{Table: "nudge_events", Unique: []string{"session_uuid", "kind", "ts"},
 			Cols: []string{"session_uuid", "kind", "ts", "context_tokens", "model", "transcript_path"},
 			Vals: []any{sid, r.kind, ptQUTCISO(time.Now()), r.tokens, r.model, r.path}})
 	}
 	// The busy wait was 5 s; rows that find trends.db locked longer are queued
 	// for collect (trends_spool.go).
-	trendsWriteOrSpool(path, trows...)
+	store.TrendsWriteOrSpool(path, trows...)
 }
 
 // onceMarker is continuity._once_per_session_marker(tag, sid) (ok=false: None).

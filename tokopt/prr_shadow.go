@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -174,14 +176,14 @@ func prrRecordControl(snap, sessionID, toolUseID, path, language, band string) {
 		`,"language":` + str(language) + `,"band":` + str(band) +
 		`,"timestamp":` + pyx.Repr(platform.PtNow()) + `,"arm":"no_map","read_confirmed":false}`
 	dir := filepath.Join(snap, "diagnostics")
-	if err := mkdirLeafMode(dir, 0o700); err != nil {
+	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
 	_ = prrAppendLineCapped(filepath.Join(dir, "periphery_exposures.jsonl"), row, platform.PtLogCapPeriphery)
 }
 
 // run writes the shadow measurement in Python's order.
-func prrShadowRun(sh *prrShadow, j *prrJob, s *ptStore, db *platform.SqlDB) {
+func prrShadowRun(sh *prrShadow, j *prrJob, s *store.PtStore, db *platform.SqlDB) {
 	marker := append(pyx.JsonObj{{K: "ts", V: platform.PtNow()}}, sh.marker...)
 	if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", sh.markerKey, pyx.JsonDumps(marker, true, false)); err != nil {
 		_ = db.Rollback()
@@ -194,5 +196,5 @@ func prrShadowRun(sh *prrShadow, j *prrJob, s *ptStore, db *platform.SqlDB) {
 	ptLogCompressionEvent(j.snap, sh.event)
 	prrRecordControl(j.snap, j.sid, j.toolUseID, j.filePath, sh.language, sh.band)
 	sh.toolOutput[8] = platform.PtNow()
-	_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: sh.toolOutput}})
+	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: sh.toolOutput}})
 }

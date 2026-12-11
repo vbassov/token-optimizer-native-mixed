@@ -33,6 +33,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -428,7 +431,7 @@ func dbSvStoryStrongest(c *dbCtx, db *platform.SqlDB, expected float64, start st
 	}
 	rows, err := db.Query("SELECT daily_usage_json FROM session_log")
 	if err != nil {
-		if colDBErr(err) == nil {
+		if store.ColDBErr(err) == nil {
 			panic(err)
 		}
 		dbSvStoryRaise("sqlite")
@@ -469,7 +472,7 @@ func dbSvStoryStrongest(c *dbCtx, db *platform.SqlDB, expected float64, start st
 				continue
 			}
 			for _, mkv := range models {
-				family, _ := colNormalizeModelName(mkv.K)
+				family, _ := prices.ColNormalizeModelName(mkv.K)
 				parts, isParts := mkv.V.(pyx.JsonObj)
 				if !dbInList(dbSvStoryFamilies, family) || !isParts || dbPricingClassRates(c, mkv.K) == nil {
 					continue

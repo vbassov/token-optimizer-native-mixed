@@ -11,16 +11,18 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
 func TestDrainForReadPublishesQueuedEventsWithinItsBudget(t *testing.T) {
-	s := newPtStore(t.TempDir(), "synthetic-compact")
-	db, err := s.connect()
+	s := store.NewPtStore(t.TempDir(), "synthetic-compact")
+	db, err := s.Connect()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(s.close)
-	spool := filepath.Join(s.storeDir, s.sid+".spool")
+	t.Cleanup(s.Close)
+	spool := filepath.Join(s.StoreDir, s.Sid+".spool")
 	if err := os.MkdirAll(spool, 0o700); err != nil {
 		t.Fatal(err)
 	}

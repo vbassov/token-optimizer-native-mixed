@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"fmt"
@@ -38,7 +38,7 @@ func claimsDayIndexPlan(t *testing.T, db *platform.SqlDB) string {
 // is a scan of every claim ever made.
 func TestClaimsDayIndexServesTheWindowQuery(t *testing.T) {
 	db := claimsDayIndexDB(t)
-	if err := db.Script(colSchemaSQL); err != nil {
+	if err := db.Script(ColSchemaSQL); err != nil {
 		t.Fatal(err)
 	}
 	if err := colMigrateClaims(db); err != nil {
@@ -70,7 +70,7 @@ func TestClaimsDayIndexOnAnOldLayout(t *testing.T) {
 	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Script(colSchemaSQL); err != nil {
+	if err := db.Script(ColSchemaSQL); err != nil {
 		t.Fatalf("schema script on an old claims table: %v", err)
 	}
 	for i := 0; i < 2; i++ {

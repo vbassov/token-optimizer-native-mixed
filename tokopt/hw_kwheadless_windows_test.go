@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -55,7 +57,7 @@ func TestHwKwExtractCwdReplaceDecode(t *testing.T) {
 	if err := os.WriteFile(tp, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c := &dkModCtx{e: &colEnv{Env: &platform.Env{}}}
+	c := &dkModCtx{e: &store.ColEnv{Env: &platform.Env{}}}
 	if got := c.kwExtractCwd(tp); got != proj {
 		t.Errorf("kwExtractCwd = %q, want %q", got, proj)
 	}

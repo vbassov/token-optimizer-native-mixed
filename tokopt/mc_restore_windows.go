@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -252,7 +254,7 @@ func mcSplitInstructions(text string) (string, bool) {
 // not repeated here.
 func mcRecentSubagents(c *ssCtx) bool {
 	path := filepath.Join(c.snap, "trends.db")
-	if !ptQExists(path) || !trendsReadyOr(c.env, "trends.db that _init_trends_db cannot ready natively", trendsAnyErr) {
+	if !ptQExists(path) || !store.TrendsReadyOr(c.env, "trends.db that _init_trends_db cannot ready natively", store.TrendsAnyErr) {
 		return false
 	}
 	db, ok := platform.SqlConnectRO(path, 3*time.Second)

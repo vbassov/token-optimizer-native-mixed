@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -29,7 +31,7 @@ var ptQFeatures = map[string]ptQFeature{
 
 // configPath is measure.CONFIG_PATH.
 func configPath(e *platform.Env) string {
-	if ov := pyx.StripSpace(envOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+	if ov := pyx.StripSpace(store.EnvOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
 		p, ok := platform.PtPathOverride(ov)
 		if !ok {
 			pyx.PtQFail("snapshot override pathlib may resolve differently")

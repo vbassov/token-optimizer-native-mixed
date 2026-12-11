@@ -37,6 +37,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -259,7 +261,7 @@ type dbSvStructSQLRaise struct{ pe *platform.SqlError }
 
 // dbSvStructSQLThrow raises err as the sqlite3 exception it is.
 func dbSvStructSQLThrow(err error) {
-	if pe := colDBErr(err); pe != nil {
+	if pe := store.ColDBErr(err); pe != nil {
 		panic(dbSvStructSQLRaise{pe})
 	}
 	dbTrendsThrow("sqlite3.Error")
@@ -276,7 +278,7 @@ type dbSvStructExc struct {
 func dbSvStructTry(fn func()) *dbSvStructExc {
 	p, _ := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbSvStructSQLRaise, colDBError, dbTrendsRaise, ssStructRaise:
+		case dbSvStructSQLRaise, store.ColDBError, dbTrendsRaise, ssStructRaise:
 			return true
 		}
 		return false
@@ -284,8 +286,8 @@ func dbSvStructTry(fn func()) *dbSvStructExc {
 	switch r := p.(type) {
 	case dbSvStructSQLRaise:
 		return &dbSvStructExc{class: r.pe.Class, msg: r.pe.Msg, exact: true, hasMsg: true}
-	case colDBError:
-		if pe := colDBErr(r.err); pe != nil {
+	case store.ColDBError:
+		if pe := store.ColDBErr(r.Err); pe != nil {
 			return &dbSvStructExc{class: pe.Class, msg: pe.Msg, exact: true, hasMsg: true}
 		}
 		return &dbSvStructExc{class: "sqlite3.Error"}

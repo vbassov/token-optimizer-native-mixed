@@ -31,6 +31,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -919,7 +921,7 @@ func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanPro
 		groups[i] = append([]string{path}, dbPlanGlob(dir, ".jsonl")...)
 		all = append(all, groups[i]...)
 	}
-	extracted := dbPlanProductExtractAll(cacheRoot(c.SnapshotDir), all)
+	extracted := dbPlanProductExtractAll(transcript.CacheRoot(c.SnapshotDir), all)
 	next := 0
 	for _, files := range groups {
 		tools, instructions := map[string]int64{}, map[string]int64{}

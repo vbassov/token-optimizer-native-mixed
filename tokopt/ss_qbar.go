@@ -29,6 +29,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -64,7 +66,7 @@ func ssQBarStrHas(v any, marker string) bool {
 // ssQBarCloudKitOwnsHooks is _cloud_kit_owns_hooks(): the env pin, or a kit
 // runner command in settings.json. Any exception there is False.
 func ssQBarCloudKitOwnsHooks(c *ssCtx) bool {
-	if envOr(c.env, "TOKEN_OPTIMIZER_CLOUD_KIT_VERSION") != "" {
+	if store.EnvOr(c.env, "TOKEN_OPTIMIZER_CLOUD_KIT_VERSION") != "" {
 		return true
 	}
 	cur, _ := ssSettingsReadForWrite(c)

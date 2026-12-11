@@ -34,6 +34,9 @@ import (
 	"sort"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -54,7 +57,7 @@ type rpKWPrices struct {
 }
 
 func rpKWDerivePricing(c *dbCtx) *rpKWPrices {
-	cards := dbPricingTierData(c, "anthropic").models
+	cards := dbPricingTierData(c, "anthropic").Models
 	p := &rpKWPrices{input: map[string]float64{}, read: map[string]float64{}, premium: map[string]float64{}}
 	for k, r := range cards {
 		p.input[k] = r["input"] / 1_000_000
@@ -73,7 +76,7 @@ func rpKWDerivePricing(c *dbCtx) *rpKWPrices {
 // norm is _keepwarm_model_norm(model) ("" = None).
 func (p *rpKWPrices) norm(model string) string {
 	if model != "" {
-		if n, ok := colNormalizeModelName(model); ok {
+		if n, ok := prices.ColNormalizeModelName(model); ok {
 			if _, priced := p.input[n]; priced {
 				return n
 			}
@@ -164,7 +167,7 @@ type rpKWPause struct {
 }
 
 // rpKWReconstruct is _keepwarm_reconstruct_session_events(turns, now): events and the tail.
-func rpKWReconstruct(e *colEnv, turns []pyx.JsonObj, now float64) (events []rpKWPause, tail *rpKWPause) {
+func rpKWReconstruct(e *store.ColEnv, turns []pyx.JsonObj, now float64) (events []rpKWPause, tail *rpKWPause) {
 	type stamped struct {
 		ts float64
 		t  pyx.JsonObj
@@ -215,7 +218,7 @@ func rpKWDecision(p *rpKWPrices, h *rpKWGapHistory, pz *rpKWPause, pings []float
 	if pz.model == "" {
 		return "stop"
 	}
-	if _, ok := colNormalizeModelName(pz.model); !ok {
+	if _, ok := prices.ColNormalizeModelName(pz.model); !ok {
 		return "stop"
 	}
 	elapsed := math.Max(0.0, now-armTS)
@@ -330,12 +333,12 @@ func rpKWCovers(pings []float64, start, resume, cadence float64) bool {
 }
 
 // rpKWFiles is `[fp for fp, _m, _p in _find_all_jsonl_files(days)]`, [] where it raises.
-func rpKWFiles(e *colEnv, days int64) (files []string) {
+func rpKWFiles(e *store.ColEnv, days int64) (files []string) {
 	if days > 1e14 || days < -1e14 {
 		pyx.PtQFail("--days beyond the replay's range")
 	}
 	now := float64(e.Now.UnixNano()) / 1e9
-	if _, failed := platform.CatchAs[colHandoff](func() {
+	if _, failed := platform.CatchAs[store.ColHandoff](func() {
 		for _, f := range colFindJSONLSince(e, now-float64(days*86400)) {
 			files = append(files, f.Path)
 		}
@@ -346,7 +349,7 @@ func rpKWFiles(e *colEnv, days int64) (files []string) {
 }
 
 // rpKWTurns is parse_session_turns(path) as dicts.
-func rpKWTurns(e *colEnv, path string) []pyx.JsonObj {
+func rpKWTurns(e *store.ColEnv, path string) []pyx.JsonObj {
 	raw, ok := colTurns(e, path)
 	if !ok {
 		pyx.PtQFail("turns the native compute cannot answer")
@@ -370,7 +373,7 @@ func rpKWTurns(e *colEnv, path string) []pyx.JsonObj {
 }
 
 // rpKWBackfill is cache_policy.keepwarm_backfill(days, now).
-func rpKWBackfill(c *dbCtx, e *colEnv, days int64, now float64) pyx.JsonObj {
+func rpKWBackfill(c *dbCtx, e *store.ColEnv, days int64, now float64) pyx.JsonObj {
 	p := rpKWDerivePricing(c)
 	type recon struct {
 		events []rpKWPause
@@ -497,7 +500,7 @@ func rpKWWritePromotion(snap string, decision pyx.JsonObj, now float64) {
 }
 
 // rpKWReplayEnv is the dashboard context and the collector environment the replay reads.
-func rpKWReplayEnv() (*dbCtx, *colEnv) {
+func rpKWReplayEnv() (*dbCtx, *store.ColEnv) {
 	c := rpDbCtx()
 	e, ok := newColEnvLive(time.Now())
 	if !ok {

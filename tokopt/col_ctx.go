@@ -11,7 +11,7 @@ package main
 // that is set (platform.ColTZWall, mt_crttz_windows.go).
 //
 // One context per process (collect is one process): cards are added for the
-// model strings computeSession asks for, and computeCtx.prepare re-run.
+// model strings transcript.ComputeSession asks for, and transcript.ComputeCtx.prepare re-run.
 
 import (
 	"io"
@@ -22,40 +22,44 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // colCtxState is the process's context and what it was built from.
 type colCtxState struct {
-	e      *colEnv
-	ctx    *computeCtx
+	e      *store.ColEnv
+	ctx    *transcript.ComputeCtx
 	tier   string
-	cards  colPrices // PRICING_TIERS, loaded on the first card
+	cards  prices.ColPrices // PRICING_TIERS, loaded on the first card
 	loaded bool
 }
 
 var colCtxCur *colCtxState
 
-func (s *colCtxState) prices() colPrices {
+func (s *colCtxState) prices() prices.ColPrices {
 	if !s.loaded {
-		s.cards = colLoadPrices(s.e)
+		s.cards = prices.ColLoadPrices(s.e)
 		s.loaded = true
 	}
 	return s.cards
 }
 
 // colCtxFor is the context state of e (built on first use).
-func colCtxFor(e *colEnv) *colCtxState {
+func colCtxFor(e *store.ColEnv) *colCtxState {
 	if colCtxCur != nil && colCtxCur.e == e {
 		return colCtxCur
 	}
-	wall := platform.ColTZWall(e.getenv("TZ")) // a TZ the C runtime reads itself
+	wall := platform.ColTZWall(e.LookupEnv("TZ")) // a TZ the C runtime reads itself
 	s := &colCtxState{e: e, tier: pricingTier(e.Env)}
-	ctx := &computeCtx{V: 1, Models: map[string]*priceCard{}}
+	ctx := &transcript.ComputeCtx{V: 1, Models: map[string]*transcript.PriceCard{}}
 	ctx.Skills.OK, ctx.Skills.Names, ctx.Skills.NameToDir = colScanSkills(e)
 	ctx.TZ, ctx.TZMax = colTZTable(wall, e.Now)
-	ctx.prepare()
+	ctx.Prepare()
 	s.ctx = ctx
 	colCtxCur = s
 	return s
@@ -63,17 +67,17 @@ func colCtxFor(e *colEnv) *colCtxState {
 
 // colBuildComputeCtx is the context for e with cards for models (added to
 // the cards it already has).
-func colBuildComputeCtx(e *colEnv, models []string) *computeCtx {
+func colBuildComputeCtx(e *store.ColEnv, models []string) *transcript.ComputeCtx {
 	s := colCtxFor(e)
 	added := false
 	for _, m := range models {
 		if _, ok := s.ctx.Models[m]; !ok {
-			s.ctx.Models[m] = s.prices().card(m, s.tier)
+			s.ctx.Models[m] = s.prices().Card(m, s.tier)
 			added = true
 		}
 	}
 	if added {
-		s.ctx.prepare()
+		s.ctx.Prepare()
 	}
 	return s.ctx
 }
@@ -127,7 +131,7 @@ func colFloorDiv(a, b int64) int64 {
 // ---- installed skills -------------------------------------------------------------
 
 // colSkillScanDirs is runtime._skill_scan_dirs().
-func colSkillScanDirs(e *colEnv) []string {
+func colSkillScanDirs(e *store.ColEnv) []string {
 	dirs := []string{filepath.Join(e.ClaudeDir, "skills")}
 	if e.Cwd == "" {
 		return dirs
@@ -157,7 +161,7 @@ func colResolve(p string) string {
 // colScanSkills is measure_components()["skills"] names / name_to_dir.
 // ok=false is a scan that raises (an unlistable skills dir): Python's
 // _resolve_installed_skill then resolves nothing.
-func colScanSkills(e *colEnv) (ok bool, names []string, nameToDir map[string]string) {
+func colScanSkills(e *store.ColEnv) (ok bool, names []string, nameToDir map[string]string) {
 	nameToDir = map[string]string{}
 	seen := map[string]bool{}
 	for _, sdir := range colSkillScanDirs(e) {

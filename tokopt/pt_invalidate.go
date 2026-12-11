@@ -12,6 +12,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -71,7 +73,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 			break
 		}
 	}
-	if !ptSessionIDOK(sid) {
+	if !store.PtSessionIDOK(sid) {
 		return nil, false
 	}
 	red, ok := redact.RedactCredentials(filePath, false)
@@ -81,7 +83,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	// The read-only look: a first-read marker goes to Python; a row means the
 	// refresh path, whose uncertain parts are checked now.
 	job := &ptInvalidateJob{sid: sid, filePath: filePath}
-	dbPath := newPtStore(snap, sid).dbPath
+	dbPath := store.NewPtStore(snap, sid).DbPath
 	if db, exists := platform.SqlConnectRO(dbPath, 50*time.Millisecond); exists {
 		defer db.Close()
 		row, err := db.QueryRow("SELECT 1 FROM file_reads WHERE file_path = ?", filePath)
@@ -131,11 +133,11 @@ func (j *ptInvalidateJob) run(r *ptRun) {
 	if j == nil {
 		return
 	}
-	s := newPtStore(r.snap, j.sid)
-	defer s.close()
+	s := store.NewPtStore(r.snap, j.sid)
+	defer s.Close()
 	// snapshot_reset_epoch: get_reset_epoch() or "unavailable" (nil).
 	var epoch *int64
-	if v, present, err := s.getMeta("reset_epoch"); err == nil {
+	if v, present, err := s.GetMeta("reset_epoch"); err == nil {
 		var n int64
 		if present && v != nil {
 			if x, ok := platform.SqlColInt(v); ok {
@@ -144,11 +146,11 @@ func (j *ptInvalidateJob) run(r *ptRun) {
 		}
 		epoch = &n
 	}
-	_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "file_edit"}, {K: "fingerprint", V: ptSHA256Hex(j.filePath)}})
+	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "file_edit"}, {K: "fingerprint", V: ptSHA256Hex(j.filePath)}})
 	// _resolve_first_read_shadow_on_edit: two redactions of the path, then the
 	// shadow and the active marker (pt_invalidate_marker.go).
 	r.redactStatus()
-	db, err := s.connect()
+	db, err := s.Connect()
 	if err != nil {
 		return
 	}

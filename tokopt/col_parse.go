@@ -1,7 +1,7 @@
 package main
 
 // col_parse.go (P2): sessions._parse_session_jsonl(path) for `tokopt collect`,
-// in process: the native "session" projection + computeSession
+// in process: the native "session" projection + transcript.ComputeSession
 // (compute.go / session.go) with the context of col_ctx.go, the
 // need_models rounds of native_compute._prepare_specs (_MODEL_ROUNDS_MAX),
 // and the topic step of native_compute.session (native_compute.py:415-435)
@@ -30,6 +30,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -49,8 +52,6 @@ type colParseKey struct {
 // colParseMemo is _parse_session_jsonl_cache (per process).
 var colParseMemo = map[colParseKey]pyx.JsonObj{}
 
-var colComputeCacheOnce sync.Once
-
 // colPathKey is native_index._key(path): normcase(abspath(path)).
 func colPathKey(path string) string {
 	if a, err := filepath.Abs(path); err == nil {
@@ -61,18 +62,18 @@ func colPathKey(path string) string {
 
 // colParseSession is _parse_session_jsonl(path) (no window). nil is Python's
 // None. The result is the caller's own copy.
-func colParseSession(e *colEnv, path string) pyx.JsonObj {
+func colParseSession(e *store.ColEnv, path string) pyx.JsonObj {
 	return colParseSessionWindow(e, path, "", "")
 }
 
 // colParseSessionWindow is _parse_session_jsonl(path, window_start, window_end)
 // with the bounds as their isoformat() ("" = None), as native_compute passes them.
-func colParseSessionWindow(e *colEnv, path, ws, we string) pyx.JsonObj {
+func colParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // opening raises OSError / PermissionError: None
 	}
-	if st.Size() > largeBytes {
+	if st.Size() > transcript.LargeBytes {
 		return colParseLarge(e, path, ws, we)
 	}
 	mk := colParseKey{path, ws, we, st.Size(), st.ModTime().UnixNano()}
@@ -80,11 +81,11 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyx.JsonObj {
 		return colDeepCopy(v).(pyx.JsonObj)
 	}
 	key := colPathKey(path)
-	job := computeJob{kind: "session", src: key, reason: colSidechainPathReason(path), ws: ws, we: we}
+	job := transcript.ComputeJob{Kind: "session", Src: key, Reason: colSidechainPathReason(path), Ws: ws, We: we}
 	if e.CacheRoot == "" {
 		return colParseSnapshot(e, path, job) // no projection cache: Python parses the file itself
 	}
-	colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
+	transcript.ColComputeCacheOnce.Do(func() { transcript.InitComputeCache(e.CacheRoot) })
 	var p fastjson.Parser
 	var body []byte
 	var size, mtime int64
@@ -92,7 +93,7 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyx.JsonObj {
 	for body == nil {
 		runs++
 		ctx := colBuildComputeCtx(e, nil)
-		line := computeOne(ctx, job, &p)
+		line := transcript.ComputeOne(ctx, job, &p)
 		head, rest, _ := bytes.Cut(line, []byte{'\t'})
 		var h struct {
 			Status string   `json:"status"`
@@ -102,14 +103,14 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyx.JsonObj {
 			Mtime  int64    `json:"mtime_ns"`
 		}
 		if json.Unmarshal(head, &h) != nil {
-			colFail("parse_bad_header")
+			store.ColFail("parse_bad_header")
 		}
 		switch h.Status {
 		case "ok":
 			body, size, mtime = append([]byte(nil), rest...), h.Size, h.Mtime
 		case "need_models":
 			if runs-changed >= colModelRoundsMax {
-				colFail("parse_need_models") // Python: no result after 3 runs, it parses itself
+				store.ColFail("parse_need_models") // Python: no result after 3 runs, it parses itself
 			}
 			colBuildComputeCtx(e, h.Models)
 		default:
@@ -126,19 +127,19 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyx.JsonObj {
 				// reads what is there. Project the bytes the stat saw instead.
 				return colParseSnapshot(e, path, job)
 			}
-			colFail("parse_fallback_" + colReasonSlug(h.Reason))
+			store.ColFail("parse_fallback_" + colReasonSlug(h.Reason))
 		}
 	}
 	var sm pyx.SurMasker // the topic candidates carry lone surrogate escapes as the transcript did
 	v, err := sm.Loads(string(body))
 	if err != nil {
-		colFail("parse_result_json")
+		store.ColFail("parse_result_json")
 	}
 	var out pyx.JsonObj
 	if v != nil {
 		o, ok := v.(pyx.JsonObj)
 		if !ok {
-			colFail("parse_result_shape")
+			store.ColFail("parse_result_shape")
 		}
 		out = colApplyTopic(e, o, &sm, func() (string, bool) { return colTopicFromProjection(e, key, size, mtime) })
 	}
@@ -156,15 +157,15 @@ func colParseSessionWindow(e *colEnv, path, ws, we string) pyx.JsonObj {
 // LARGE_BYTES. Python reads it through transcript_stream.open_transcript (one
 // pass of the transcript index; the result is never memoized), so the
 // indexed lines are projected with the "session" profile into a temporary
-// file and computeSession runs over that projection.
-func colParseLarge(e *colEnv, path, ws, we string) pyx.JsonObj {
+// file and transcript.ComputeSession runs over that projection.
+func colParseLarge(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
 	r, err := colTSOpenIndexed(path)
 	if err != nil {
 		return nil // open_transcript raises OSError: None
 	}
-	proj := colProjectTemp(r, projectSession)
+	proj := colProjectTemp(r, transcript.ProjectSession)
 	defer os.Remove(proj)
-	job := computeJob{kind: "session", src: colPathKey(path), reason: colSidechainPathReason(path), ws: ws, we: we}
+	job := transcript.ComputeJob{Kind: "session", Src: colPathKey(path), Reason: colSidechainPathReason(path), Ws: ws, We: we}
 	return colParseProjected(e, job, proj)
 }
 
@@ -172,20 +173,20 @@ func colParseLarge(e *colEnv, path, ws, we string) pyx.JsonObj {
 // changing while the engine projected it (a running session appends after
 // every turn). Python reads whatever is in the file at that moment, so the
 // first size bytes the stat saw are projected into a temporary file and
-// computeSession runs over that. Everything else comes from the real path, as
+// transcript.ComputeSession runs over that. Everything else comes from the real path, as
 // for the cached projection: job.src (the path key), the sidechain reason
 // (subagent detection) and the window. Nothing is cached: the result cache is
 // keyed by a size and mtime that no longer describe the file, and the
 // per-process memo stays keyed by real stats.
-func colParseSnapshot(e *colEnv, path string, job computeJob) pyx.JsonObj {
+func colParseSnapshot(e *store.ColEnv, path string, job transcript.ComputeJob) pyx.JsonObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil
 	}
-	if st.Size() > largeBytes {
-		return colParseLarge(e, path, job.ws, job.we)
+	if st.Size() > transcript.LargeBytes {
+		return colParseLarge(e, path, job.Ws, job.We)
 	}
-	proj, ok := colSnapshotProject(path, st.Size(), projectSession)
+	proj, ok := colSnapshotProject(path, st.Size(), transcript.ProjectSession)
 	if !ok {
 		return nil // opening raises OSError: None
 	}
@@ -197,19 +198,19 @@ func colParseSnapshot(e *colEnv, path string, job computeJob) pyx.JsonObj {
 // a transcript still changing after the third projection is read as a
 // snapshot (colTurnsSnapshot) instead of handing off, as Python reads what is
 // there. ok=false is a transcript the native compute cannot answer.
-func colTurns(e *colEnv, path string) (any, bool) {
-	job := computeJob{kind: "turns", src: colPathKey(path)}
+func colTurns(e *store.ColEnv, path string) (any, bool) {
+	job := transcript.ComputeJob{Kind: "turns", Src: colPathKey(path)}
 	if e.CacheRoot == "" {
 		return colTurnsSnapshot(e, path, job) // no projection cache: Python parses the file itself
 	}
-	colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
-	if st, err := os.Stat(path); err == nil && st.Size() > largeBytes {
+	transcript.ColComputeCacheOnce.Do(func() { transcript.InitComputeCache(e.CacheRoot) })
+	if st, err := os.Stat(path); err == nil && st.Size() > transcript.LargeBytes {
 		return dmTurnsLarge(e, path)
 	}
 	var p fastjson.Parser
 	changed := 0
 	for rounds := 0; rounds < colModelRoundsMax+3; rounds++ {
-		line := computeOne(colBuildComputeCtx(e, nil), job, &p)
+		line := transcript.ComputeOne(colBuildComputeCtx(e, nil), job, &p)
 		head, body, _ := bytes.Cut(line, []byte{'\t'})
 		var h struct {
 			Status string   `json:"status"`
@@ -239,25 +240,25 @@ func colTurns(e *colEnv, path string) (any, bool) {
 }
 
 // colTurnsSnapshot is colParseSnapshot for the "turns" kind: the first size
-// bytes the stat saw, projected with projectTurns into a temporary file. A
+// bytes the stat saw, projected with transcript.ProjectTurns into a temporary file. A
 // file that cannot be stat'ed or opened has no turns (parse_session_turns
 // catches OSError and returns the empty list).
-func colTurnsSnapshot(e *colEnv, path string, job computeJob) (v any, ok bool) {
-	if _, handed := platform.CatchAs[colHandoff](func() { v, ok = colTurnsSnapshotRaw(e, path, job) }); handed {
+func colTurnsSnapshot(e *store.ColEnv, path string, job transcript.ComputeJob) (v any, ok bool) {
+	if _, handed := platform.CatchAs[store.ColHandoff](func() { v, ok = colTurnsSnapshotRaw(e, path, job) }); handed {
 		return nil, false
 	}
 	return v, ok
 }
 
-func colTurnsSnapshotRaw(e *colEnv, path string, job computeJob) (v any, ok bool) {
+func colTurnsSnapshotRaw(e *store.ColEnv, path string, job transcript.ComputeJob) (v any, ok bool) {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return []any{}, true
 	}
-	if st.Size() > largeBytes {
+	if st.Size() > transcript.LargeBytes {
 		return dmTurnsLarge(e, path)
 	}
-	proj, opened := colSnapshotProject(path, st.Size(), projectTurns)
+	proj, opened := colSnapshotProject(path, st.Size(), transcript.ProjectTurns)
 	if !opened {
 		return []any{}, true
 	}
@@ -287,9 +288,9 @@ func colTurnsSnapshotRaw(e *colEnv, path string, job computeJob) (v any, ok bool
 }
 
 // colSnapshotProject writes the projection (a binary-reader profile:
-// projectSession, projectTurns) of the first size bytes of path to a
+// transcript.ProjectSession, transcript.ProjectTurns) of the first size bytes of path to a
 // temporary file, the way projectReader reads the real file: split on "\n" only,
-// a line over lineBytes (newline included) skipped. The last line may be cut
+// a line over transcript.LineBytes (newline included) skipped. The last line may be cut
 // by a writer that is still appending: one without its newline that json.loads
 // surely rejects is dropped, as Python's parsers skip it. ok=false: path
 // cannot be opened. The caller removes the file; a hand-off leaves none.
@@ -301,7 +302,7 @@ func colSnapshotProject(path string, size int64, project func([]byte) ([]byte, b
 	defer f.Close()
 	tmp, err := os.CreateTemp("", "tokopt-snapshot-*.jsonl")
 	if err != nil {
-		colFail("parse_snapshot_projection")
+		store.ColFail("parse_snapshot_projection")
 	}
 	name = tmp.Name()
 	done := false
@@ -318,16 +319,16 @@ func colSnapshotProject(path string, size int64, project func([]byte) ([]byte, b
 	for {
 		chunk, rerr := r.ReadSlice('\n')
 		total += len(chunk)
-		if total <= lineBytes {
+		if total <= transcript.LineBytes {
 			acc = append(acc, chunk...)
 		}
 		if rerr == bufio.ErrBufferFull {
 			continue
 		}
 		if rerr != nil && rerr != io.EOF {
-			colFail("parse_snapshot_read")
+			store.ColFail("parse_snapshot_read")
 		}
-		if total > 0 && total <= lineBytes && !(rerr == io.EOF && colSnapshotCutLine(acc)) {
+		if total > 0 && total <= transcript.LineBytes && !(rerr == io.EOF && colSnapshotCutLine(acc)) {
 			if out, keep := project(acc); keep {
 				w.Write(out)
 				w.WriteByte('\n')
@@ -339,7 +340,7 @@ func colSnapshotProject(path string, size int64, project func([]byte) ([]byte, b
 		}
 	}
 	if w.Flush() != nil || tmp.Close() != nil {
-		colFail("parse_snapshot_projection")
+		store.ColFail("parse_snapshot_projection")
 	}
 	done = true
 	return name, true
@@ -362,12 +363,12 @@ func colSnapshotCutLine(line []byte) bool {
 			break
 		}
 	}
-	return surelyNotJSON(line)
+	return transcript.SurelyNotJSON(line)
 }
 
-// colParseProjected runs computeSession over an uncached session projection
+// colParseProjected runs transcript.ComputeSession over an uncached session projection
 // (the need_models rounds included) and applies the topic step from it.
-func colParseProjected(e *colEnv, job computeJob, proj string) pyx.JsonObj {
+func colParseProjected(e *store.ColEnv, job transcript.ComputeJob, proj string) pyx.JsonObj {
 	var p fastjson.Parser
 	var body []byte
 	for runs := 1; body == nil; runs++ {
@@ -379,49 +380,49 @@ func colParseProjected(e *colEnv, job computeJob, proj string) pyx.JsonObj {
 			Models []string `json:"models"`
 		}
 		if json.Unmarshal(head, &h) != nil {
-			colFail("parse_bad_header")
+			store.ColFail("parse_bad_header")
 		}
 		switch h.Status {
 		case "ok":
 			body = append([]byte(nil), rest...)
 		case "need_models":
 			if runs >= colModelRoundsMax {
-				colFail("parse_need_models")
+				store.ColFail("parse_need_models")
 			}
 			colBuildComputeCtx(e, h.Models)
 		default:
-			colFail("parse_fallback_" + colReasonSlug(h.Reason))
+			store.ColFail("parse_fallback_" + colReasonSlug(h.Reason))
 		}
 	}
 	var sm pyx.SurMasker
 	v, err := sm.Loads(string(body))
 	if err != nil {
-		colFail("parse_result_json")
+		store.ColFail("parse_result_json")
 	}
 	if v == nil {
 		return nil
 	}
 	o, ok := v.(pyx.JsonObj)
 	if !ok {
-		colFail("parse_result_shape")
+		store.ColFail("parse_result_shape")
 	}
 	return colApplyTopic(e, o, &sm, func() (string, bool) {
 		f, err := os.Open(proj)
 		if err != nil {
-			colFail("parse_topic_projection")
+			store.ColFail("parse_topic_projection")
 		}
 		defer f.Close()
 		return colTopicFromReader(e, f)
 	})
 }
 
-// colProjectTemp writes the projection (projectSession, projectTurns) of every
+// colProjectTemp writes the projection (transcript.ProjectSession, transcript.ProjectTurns) of every
 // line of r (closed here) to a temporary file and returns its path.
 func colProjectTemp(r io.ReadCloser, project func(line []byte) ([]byte, bool)) string {
 	defer r.Close()
 	tmp, err := os.CreateTemp("", "tokopt-session-*.jsonl")
 	if err != nil {
-		colFail("parse_large_projection")
+		store.ColFail("parse_large_projection")
 	}
 	name := tmp.Name()
 	done := false
@@ -439,43 +440,43 @@ func colProjectTemp(r io.ReadCloser, project func(line []byte) ([]byte, bool)) s
 		}
 	})
 	if w.Flush() != nil || tmp.Close() != nil {
-		colFail("parse_large_projection")
+		store.ColFail("parse_large_projection")
 	}
 	done = true
 	return name
 }
 
-// colComputeProjFile is computeOne's "session" or "turns" step over a
+// colComputeProjFile is transcript.ComputeOne's "session" or "turns" step over a
 // projection that is not cached (no result cache either: the index may still
 // be catching up).
-func colComputeProjFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.Parser) (line []byte) {
+func colComputeProjFile(ctx *transcript.ComputeCtx, j transcript.ComputeJob, proj string, p *fastjson.Parser) (line []byte) {
 	f, err := os.Open(proj)
 	if err != nil {
-		return header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("projection open")}})
+		return transcript.Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("projection open")}})
 	}
 	defer f.Close()
-	js := &jobState{ctx: ctx, missing: map[string]bool{}}
+	js := &transcript.JobState{Ctx: ctx, Missing: map[string]bool{}}
 	defer func() {
 		if r := recover(); r != nil {
 			reason := fmt.Sprint(r)
 			if fe, ok := r.(pyx.FallbackErr); ok {
 				reason = fe.Reason
 			}
-			line = header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
+			line = transcript.Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
 		}
 	}()
 	var result []byte
-	if j.kind == "turns" {
-		result = computeTurns(js, projectionLines(f, p, &js.sm))
-		if js.sm.LeakedBytes(result) {
-			pyx.Fb("surrogate escape") // as computeOne
+	if j.Kind == "turns" {
+		result = transcript.ComputeTurns(js, transcript.ProjectionLines(f, p, &js.Sm))
+		if js.Sm.LeakedBytes(result) {
+			pyx.Fb("surrogate escape") // as transcript.ComputeOne
 		}
 	} else {
-		result = computeSession(js, sessionProjectionLines(f, p, &js.sm), j)
+		result = transcript.ComputeSession(js, transcript.SessionProjectionLines(f, p, &js.Sm), j)
 	}
-	if len(js.missing) > 0 {
-		names := make([]string, 0, len(js.missing))
-		for m := range js.missing {
+	if len(js.Missing) > 0 {
+		names := make([]string, 0, len(js.Missing))
+		for m := range js.Missing {
 			names = append(names, m)
 		}
 		sort.Strings(names)
@@ -483,9 +484,9 @@ func colComputeProjFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.
 		for i, n := range names {
 			items[i] = pyx.JsonStr(n)
 		}
-		return header(j, "need_models", pyx.Obj{{K: "models", V: pyx.EncodeArr(items)}})
+		return transcript.Header(j, "need_models", pyx.Obj{{K: "models", V: pyx.EncodeArr(items)}})
 	}
-	return append(append(header(j, "ok", nil), '\t'), result...)
+	return append(append(transcript.Header(j, "ok", nil), '\t'), result...)
 }
 
 // colApplyTopic is the topic step of native_compute.session: pop the
@@ -495,7 +496,7 @@ func colComputeProjFile(ctx *computeCtx, j computeJob, proj string, p *fastjson.
 // remaining user records (the same lines Python's parser would read). A topic
 // holding a lone surrogate (sm: the stand-ins of the decoded result) hands
 // off: Python stores that str as it is.
-func colApplyTopic(e *colEnv, o pyx.JsonObj, sm *pyx.SurMasker, more func() (string, bool)) pyx.JsonObj {
+func colApplyTopic(e *store.ColEnv, o pyx.JsonObj, sm *pyx.SurMasker, more func() (string, bool)) pyx.JsonObj {
 	cands, _ := pyx.PtQGet(o, "__topic_candidates", nil).([]any)
 	haveMore, _ := pyx.PtQGet(o, "__topic_more", nil).(bool)
 	out := make(pyx.JsonObj, 0, len(o))
@@ -509,11 +510,11 @@ func colApplyTopic(e *colEnv, o pyx.JsonObj, sm *pyx.SurMasker, more func() (str
 	for _, c := range cands {
 		rec, ok := c.(pyx.JsonObj)
 		if !ok {
-			colFail("parse_topic_candidate")
+			store.ColFail("parse_topic_candidate")
 		}
 		if t, ok := colExtractTopic(e, colTaskUserText(e, rec)); ok {
 			if sm.Leaked(t) {
-				colFail("topic_lone_surrogate")
+				store.ColFail("topic_lone_surrogate")
 			}
 			topic, found = t, true
 			break
@@ -539,21 +540,21 @@ func jsonObjSetKey(o pyx.JsonObj, k string, v any) pyx.JsonObj {
 
 // colTopicFromProjection walks every user record of the session projection
 // the result was computed from (the file at size and mtime).
-func colTopicFromProjection(e *colEnv, key string, size, mtime int64) (string, bool) {
+func colTopicFromProjection(e *store.ColEnv, key string, size, mtime int64) (string, bool) {
 	if f, ok := colCachedProjection(key, size, mtime); ok {
 		return colTopicFromReader(e, f)
 	}
 	// No cached projection of that file state: the transcript grew since (a
 	// running session), or the cache cannot be used. Its first size bytes, the
 	// ones the result was computed from, are projected into a temporary file.
-	proj, ok := colSnapshotProject(key, size, projectSession)
+	proj, ok := colSnapshotProject(key, size, transcript.ProjectSession)
 	if !ok {
-		colFail("parse_topic_projection")
+		store.ColFail("parse_topic_projection")
 	}
 	defer os.Remove(proj)
 	f, err := os.Open(proj)
 	if err != nil {
-		colFail("parse_topic_projection")
+		store.ColFail("parse_topic_projection")
 	}
 	defer f.Close()
 	return colTopicFromReader(e, f)
@@ -562,7 +563,7 @@ func colTopicFromProjection(e *colEnv, key string, size, mtime int64) (string, b
 // colCachedProjection opens the cached session projection of key at size and
 // mtime, building it when the file still has that state.
 func colCachedProjection(key string, size, mtime int64) (io.Reader, bool) {
-	b, changed, err := projectionOf(profiles["session"], key, size, mtime)
+	b, changed, err := transcript.ProjectionOf(transcript.Profiles["session"], key, size, mtime)
 	if err != nil || changed {
 		return nil, false
 	}
@@ -570,21 +571,21 @@ func colCachedProjection(key string, size, mtime int64) (io.Reader, bool) {
 }
 
 // colTopicFromReader is colTopicFromProjection over an open projection.
-func colTopicFromReader(e *colEnv, f io.Reader) (string, bool) {
+func colTopicFromReader(e *store.ColEnv, f io.Reader) (string, bool) {
 	r := bufio.NewReaderSize(f, 1<<20)
 	var sm pyx.SurMasker
 	for {
 		line, err := r.ReadBytes('\n')
-		if len(bytes.TrimSpace(line)) > 0 && !surelyNotJSON(line) {
+		if len(bytes.TrimSpace(line)) > 0 && !transcript.SurelyNotJSON(line) {
 			v, jerr := sm.Loads(string(line))
 			rec, ok := v.(pyx.JsonObj)
 			if jerr != nil || !ok {
-				colFail("parse_topic_projection_line")
+				store.ColFail("parse_topic_projection_line")
 			}
 			if pyx.PtQGet(rec, "type", nil) == "user" {
 				if t, ok := colExtractTopic(e, colTaskUserText(e, rec)); ok {
 					if sm.Leaked(t) {
-						colFail("topic_lone_surrogate")
+						store.ColFail("topic_lone_surrogate")
 					}
 					return t, true
 				}
@@ -649,7 +650,7 @@ func colHasPrefixFold(text, prefix string) bool {
 }
 
 // colExtractTopic is sessions._extract_topic(text); ok=false is None.
-func colExtractTopic(e *colEnv, text string) (string, bool) {
+func colExtractTopic(e *store.ColEnv, text string) (string, bool) {
 	if text == "" {
 		return "", false
 	}
@@ -690,12 +691,12 @@ func colExtractTopic(e *colEnv, text string) (string, bool) {
 // text is ever stored that the user's patterns were not applied to; the
 // reason goes to stderr once (redact.RdCustomProblem), and a failed load is recorded
 // in the status file as Python does.
-func colRedact(e *colEnv, text string) (string, bool) {
+func colRedact(e *store.ColEnv, text string) (string, bool) {
 	if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
 		colRedactProblemOnce.Do(func() {
 			redact.WriteRedactStatus(time.Now())
 			if msg, blocked := redact.RdCustomProblem(); blocked {
-				e.warn(msg + "\n")
+				e.Warning(msg + "\n")
 			}
 		})
 		return "", false
@@ -709,7 +710,7 @@ func colRedact(e *colEnv, text string) (string, bool) {
 }
 
 // colCommandTaskText is quality_archive._command_task_text(text).
-func colCommandTaskText(e *colEnv, text string) string {
+func colCommandTaskText(e *store.ColEnv, text string) string {
 	fields := map[string]string{}
 	pos := 0
 	for pos < len(text) {
@@ -742,7 +743,7 @@ func colCommandTaskText(e *colEnv, text string) string {
 	}
 	args := pyx.StripSpace(fields["args"])
 	if args == "" && ptQLocalSlashCommands[lower] {
-		if _, installed := colBuildComputeCtx(e, nil).resolveSkill(name); !installed {
+		if _, installed := colBuildComputeCtx(e, nil).ResolveSkill(name); !installed {
 			return ""
 		}
 	}
@@ -753,7 +754,7 @@ func colCommandTaskText(e *colEnv, text string) string {
 }
 
 // colTaskUserText is quality_archive._task_user_text(record).
-func colTaskUserText(e *colEnv, rec pyx.JsonObj) string {
+func colTaskUserText(e *store.ColEnv, rec pyx.JsonObj) string {
 	if pyx.PtQTruthy(pyx.PtQGet(rec, "isMeta", nil)) || pyx.PtQTruthy(pyx.PtQGet(rec, "isCompactSummary", nil)) {
 		return ""
 	}
@@ -845,20 +846,20 @@ func colPyInt(v any) int64 {
 		return x
 	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) || math.Abs(x) >= 1<<63 {
-			colFail("usage_int_of_float")
+			store.ColFail("usage_int_of_float")
 		}
 		return int64(x)
 	case json.Number:
 		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				colFail("usage_int_overflow")
+				store.ColFail("usage_int_overflow")
 			}
 			return n
 		}
 		return colPyInt(pyx.FloatOf(x))
 	}
-	colFail("usage_int_of_type")
+	store.ColFail("usage_int_of_type")
 	return 0
 }
 
@@ -904,7 +905,7 @@ func colDailyUsageFromMerged(merged pyx.JsonObj) pyx.JsonObj {
 	for _, kv := range merged {
 		u, ok := kv.V.(pyx.JsonObj)
 		if !ok {
-			colFail("request_usage_not_dict")
+			store.ColFail("request_usage_not_dict")
 		}
 		if colNetRequestIsEmpty(u) {
 			continue
@@ -913,7 +914,7 @@ func colDailyUsageFromMerged(merged pyx.JsonObj) pyx.JsonObj {
 		if dv := pyx.PtQGet(u, "day", nil); pyx.PtQTruthy(dv) {
 			s, isStr := dv.(string)
 			if !isStr {
-				colFail("request_day_not_str")
+				store.ColFail("request_day_not_str")
 			}
 			day = s
 		}
@@ -921,7 +922,7 @@ func colDailyUsageFromMerged(merged pyx.JsonObj) pyx.JsonObj {
 		if mv := pyx.PtQGet(u, "model", nil); pyx.PtQTruthy(mv) {
 			s, isStr := mv.(string)
 			if !isStr {
-				colFail("request_model_not_str")
+				store.ColFail("request_model_not_str")
 			}
 			model = s
 		}

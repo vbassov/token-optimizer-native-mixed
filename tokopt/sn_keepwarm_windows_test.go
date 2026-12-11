@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -25,7 +27,7 @@ import (
 // environment (the lookup only knows what the test sets).
 type snKw struct {
 	dk   *dkModCtx
-	e    *colEnv
+	e    *store.ColEnv
 	snap string
 	env  map[string]string
 }
@@ -53,7 +55,7 @@ func newSnKw(t *testing.T, env map[string]string) *snKw {
 			return v, ok
 		},
 	}
-	k.e = &colEnv{Env: q, Home: filepath.Dir(claudeDir), SnapDir: snap, TrendsPath: filepath.Join(snap, "trends.db")}
+	k.e = &store.ColEnv{Env: q, Home: filepath.Dir(claudeDir), SnapDir: snap, TrendsPath: filepath.Join(snap, "trends.db")}
 	k.dk = &dkModCtx{e: k.e, snap: snap}
 	return k
 }

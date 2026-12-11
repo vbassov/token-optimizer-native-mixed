@@ -1,4 +1,4 @@
-package main
+package store
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -12,45 +12,45 @@ import (
 // skip with `if err != nil` instead of its own recover. Any other panic is a
 // bug and goes on to the one recover at the edge of the hook or command.
 
-// catchHandoff is platform.CatchSkip that also takes a colFail (colHandoff) of the
+// CatchHandoff is platform.CatchSkip that also takes a ColFail (ColHandoff) of the
 // reused collect code: either comes back as a platform.SkipError.
-func catchHandoff(fn func()) error {
+func CatchHandoff(fn func()) error {
 	var err error
-	if h, caught := platform.CatchAs[colHandoff](func() { err = platform.CatchSkip(fn) }); caught {
-		return platform.SkipError{Why: h.why}
+	if h, caught := platform.CatchAs[ColHandoff](func() { err = platform.CatchSkip(fn) }); caught {
+		return platform.SkipError{Why: h.Why}
 	}
 	return err
 }
 
-// colAsSkip is deferred where reused collect code runs inside a pyx.PtQFail unit:
-// a colFail (colHandoff) becomes pyx.PtQFail(prefix + why). It must be the
+// ColAsSkip is deferred where reused collect code runs inside a pyx.PtQFail unit:
+// a ColFail (ColHandoff) becomes pyx.PtQFail(prefix + why). It must be the
 // deferred call itself (recover only works there).
-func colAsSkip(prefix string) {
+func ColAsSkip(prefix string) {
 	r := recover()
 	if r == nil {
 		return
 	}
-	if h, ok := r.(colHandoff); ok {
-		pyx.PtQFail(prefix + h.why)
+	if h, ok := r.(ColHandoff); ok {
+		pyx.PtQFail(prefix + h.Why)
 	}
 	panic(r)
 }
 
-// catchSQL runs fn as `try: fn() except sqlite3.Error as e:`. A colDBFail
-// (colDBError) or a panic with an error colDBErr recognizes comes back as
+// CatchSQL runs fn as `try: fn() except sqlite3.Error as e:`. A ColDBFail
+// (ColDBError) or a panic with an error ColDBErr recognizes comes back as
 // (that error, true); hand-offs and every other panic go on.
-func catchSQL(fn func()) (err error, caught bool) {
+func CatchSQL(fn func()) (err error, caught bool) {
 	defer func() {
 		r := recover()
 		if r == nil {
 			return
 		}
 		switch x := r.(type) {
-		case colDBError:
-			err, caught = x.err, true
+		case ColDBError:
+			err, caught = x.Err, true
 			return
 		case error:
-			if pe := colDBErr(x); pe != nil {
+			if pe := ColDBErr(x); pe != nil {
 				err, caught = pe, true
 				return
 			}

@@ -10,6 +10,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -299,7 +301,7 @@ func dbCoachCompressionCoverage(c *dbCtx) (available bool, measured, opportunity
 	if err != nil {
 		pyx.PtQFail("db_coach_trends_db_unreadable")
 	}
-	if !colEnsureCountedViews(db) {
+	if !store.ColEnsureCountedViews(db) {
 		pyx.PtQFail("db_coach_counted_views_unavailable") // Python's own connection creates them
 	}
 	lt := c.Now().In(c.Loc)
@@ -310,7 +312,7 @@ func dbCoachCompressionCoverage(c *dbCtx) (available bool, measured, opportunity
 		"SUM(original_tokens) as orig, SUM(compressed_tokens) as comp, "+
 		"AVG(compression_ratio) as avg_ratio, "+
 		"SUM(CASE WHEN verified = 1 THEN 1 ELSE 0 END) as vcnt "+
-		"FROM "+colCountedSources["compression_events"][0]+" WHERE timestamp >= ? "+
+		"FROM "+store.ColCountedSources["compression_events"][0]+" WHERE timestamp >= ? "+
 		"GROUP BY feature, tier", cutoff)
 	if err != nil {
 		pyx.PtQFail("db_coach_compression_coverage_query") // Python's connection would report it as "error"

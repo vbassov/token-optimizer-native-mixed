@@ -43,6 +43,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -452,7 +455,7 @@ func rpAcAutoBoundaries(x *avCtx, path string) ([]rpAcBoundary, bool) {
 	}
 	var f io.ReadCloser
 	each := colEachRawLine
-	if st.Size() > largeBytes {
+	if st.Size() > transcript.LargeBytes {
 		// open_transcript reads it through the transcript index: every indexed record.
 		f, err = colTSOpenIndexed(path)
 		each = colTSEachLine
@@ -650,7 +653,7 @@ func rpAcRate(card map[string]float64, key string) float64 {
 // A database error, a failed verification or an exception the planner recorded stops it
 // (refresh_if_allowed swallows them); closing the connection rolls back an open transaction.
 func rpAcWrite(c *dbCtx, steps []rpAcStep) {
-	conn, err := colConnectTrendsErr(c.TrendsDB)
+	conn, err := store.ColConnectTrendsErr(c.TrendsDB)
 	if err != nil {
 		return
 	}

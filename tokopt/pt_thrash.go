@@ -13,6 +13,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	storepkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -333,8 +335,8 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 	if sessionID == "" {
 		return nil, true
 	}
-	if !ptSessionIDOK(sessionID) {
-		if strings.HasSuffix(sessionID, "\n") && ptSessionIDOK(strings.TrimSuffix(sessionID, "\n")) {
+	if !storepkg.PtSessionIDOK(sessionID) {
+		if strings.HasSuffix(sessionID, "\n") && storepkg.PtSessionIDOK(strings.TrimSuffix(sessionID, "\n")) {
 			return nil, true // `$` accepts a trailing newline: an odd store name, not tracked
 		}
 		return nil, true
@@ -343,7 +345,7 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 	if identity == "" {
 		identity = sessionID
 	}
-	if !ptSessionIDOK(identity) {
+	if !storepkg.PtSessionIDOK(identity) {
 		if strings.HasSuffix(identity, "\n") {
 			return nil, true
 		}
@@ -376,7 +378,7 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 
 // colIntOr is int(v or 0) for a column value.
 func colIntOr(v any) int64 {
-	if !ptColTruthy(v) {
+	if !storepkg.PtColTruthy(v) {
 		return 0
 	}
 	n, _ := platform.SqlColInt(v)
@@ -415,17 +417,17 @@ func (j *ptThrashJob) run(r *ptRun) (nudge string) {
 	}
 	r.redactStatus()
 	now := platform.PtNow()
-	store := newPtStore(r.snap, j.storeID)
+	store := storepkg.NewPtStore(r.snap, j.storeID)
 	activity := store
 	if j.storeID != j.sessionID {
-		activity = newPtStore(r.snap, j.sessionID)
-		defer activity.close()
+		activity = storepkg.NewPtStore(r.snap, j.sessionID)
+		defer activity.Close()
 	}
-	defer store.close()
-	if db, err := store.connect(); err == nil {
+	defer store.Close()
+	if db, err := store.Connect(); err == nil {
 		_ = db.Begin("BEGIN IMMEDIATE")
 	}
-	db, err := store.connect()
+	db, err := store.Connect()
 	if err != nil {
 		return ""
 	}
@@ -446,7 +448,7 @@ func (j *ptThrashJob) run(r *ptRun) (nudge string) {
 	sameOut := hasPrior && prior["output_hash"] == any(j.outHash)
 	workspaceChanged := false
 	if hasPrior && !fresh && sameOut {
-		if adb, err := activity.connect(); err == nil {
+		if adb, err := activity.Connect(); err == nil {
 			if row, err := adb.QueryRow("SELECT 1 FROM activity_log WHERE tool_bucket = 'edit' AND timestamp > ? LIMIT 1",
 				colFloatOr(prior["last_ts"])); err == nil && row != nil {
 				workspaceChanged = true
@@ -505,7 +507,7 @@ func (j *ptThrashJob) run(r *ptRun) (nudge string) {
 	if fireInline {
 		inlineNudgedOut = &inline
 	}
-	if store.overSizeCap() {
+	if store.OverSizeCap() {
 		if _, err := db.Exec("DELETE FROM command_run_streaks WHERE command_hash = ?", j.cmdHash); err == nil {
 			_ = db.Commit()
 		}

@@ -20,6 +20,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -64,7 +67,7 @@ func dbTrendsWindowPredicate(db *platform.SqlDB, cutoff string) (string, []any) 
 
 // dbTrendsEnsureView is ensure_activity_view(conn).
 func dbTrendsEnsureView(db *platform.SqlDB) {
-	if err := colEnsureActivityView(db); err != nil {
+	if err := store.ColEnsureActivityView(db); err != nil {
 		dbTrendsThrow("sqlite3.Error")
 	}
 }
@@ -156,14 +159,14 @@ func dbTrendsQuery(c *dbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 		raw, provenance := dbTrendsSpentDailyUsage(r[0], r[1])
 		usage := dbPricingSafeJSONDict(raw)
 		inWindow := false
-		for _, day := range colActivityDays(usage) {
+		for _, day := range store.ColActivityDays(usage) {
 			if day < cutoff {
 				continue
 			}
 			inWindow = true
 			models, _ := pyx.JsonObjGet(usage, day)
 			for _, kv := range models.(pyx.JsonObj) {
-				norm, ok := colNormalizeModelName(kv.K)
+				norm, ok := prices.ColNormalizeModelName(kv.K)
 				bucket, isDict := kv.V.(pyx.JsonObj)
 				if !ok || norm == "" || !isDict {
 					continue
@@ -348,7 +351,7 @@ func dbTrendsQuery(c *dbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 			windowUnpriced += sl.unpriced
 
 			model := priced.dom
-			if norm, ok := colNormalizeModelName(priced.dom); ok && norm != "" {
+			if norm, ok := prices.ColNormalizeModelName(priced.dom); ok && norm != "" {
 				model = norm
 			}
 			modelCount := int64(1)
@@ -796,7 +799,7 @@ func dbTrendsSpentBasis(c *dbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 		if !valid {
 			u = pyx.JsonObj{}
 		}
-		dated := colActivityDays(u)
+		dated := store.ColActivityDays(u)
 		isDated := map[string]bool{}
 		for _, d := range dated {
 			isDated[d] = true
@@ -936,7 +939,7 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 		return res
 	}
 	valid := map[string]bool{}
-	for _, d := range colActivityDays(du) {
+	for _, d := range store.ColActivityDays(du) {
 		valid[d] = true
 	}
 	byDay := map[string]pyx.JsonObj{}

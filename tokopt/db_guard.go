@@ -2,15 +2,16 @@ package main
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
 // db_guard.go: the one deferred guard of the dashboard units. A unit's entry
 // point defers dbGuard(spec): a hand-off of the reused collect / compute code
-// (colFail, colDBFail, fallback) or an emulated Python exception the unit lets
+// (store.ColFail, store.ColDBFail, fallback) or an emulated Python exception the unit lets
 // escape becomes pyx.PtQFail(spec.prefix + reason); every other panic goes on.
 
 // guardKind is a panic payload that a unit's guard translates besides the
-// three hand-offs every guard translates (colHandoff, pyx.FallbackErr, colDBError).
+// three hand-offs every guard translates (store.ColHandoff, pyx.FallbackErr, store.ColDBError).
 type guardKind uint
 
 const (
@@ -26,7 +27,7 @@ const (
 	gkStruct                        // ssStructRaise
 	gkMisc                          // ssMiscAbort
 	gkPlan                          // dbPlanRaise
-	gkDBError                       // colDBError: "db_error" (every guard translates it)
+	gkDBError                       // store.ColDBError: "db_error" (every guard translates it)
 )
 
 // guardSpec is what one unit's guard translates.
@@ -73,11 +74,11 @@ func (g guardSpec) why(r any) (string, bool) {
 	var k guardKind
 	why := "uncaught_exception"
 	switch r := r.(type) {
-	case colHandoff:
-		return colReasonSlug(r.why), true
+	case store.ColHandoff:
+		return colReasonSlug(r.Why), true
 	case pyx.FallbackErr:
 		return colReasonSlug(r.Reason), true
-	case colDBError:
+	case store.ColDBError:
 		k, why = gkDBError, "db_error"
 	case colCtdAbort:
 		k, why = gkCounted, "uncaught_counted"

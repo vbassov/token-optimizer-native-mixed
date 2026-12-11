@@ -9,6 +9,8 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -80,7 +82,7 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	if sid == "" {
 		sid = "unknown"
 	}
-	if !ptSessionIDOK(sid) {
+	if !store.PtSessionIDOK(sid) {
 		return j, true // no archive for a session id like this: leave the output alone
 	}
 	j.archive, j.sid = true, sid

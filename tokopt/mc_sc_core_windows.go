@@ -33,6 +33,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -40,7 +42,7 @@ import (
 // mcScEnv is what the subagent-cache and recommendations commands share.
 type mcScEnv struct {
 	c  *ssCtx
-	e  *colEnv
+	e  *store.ColEnv
 	dk *dkModCtx
 
 	// verdict, when set, is the verdict file as the pending scan will leave

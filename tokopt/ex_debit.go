@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -120,7 +122,7 @@ func exTrends() (snap, dbPath string, ready bool) {
 	if !ok {
 		pyx.PtQFail("trends.db path this port cannot resolve")
 	}
-	ready = trendsReadyOr(e, "trends.db is not ready", trendsAnyErr)
+	ready = store.TrendsReadyOr(e, "trends.db is not ready", store.TrendsAnyErr)
 	return filepath.Dir(dbPath), dbPath, ready
 }
 

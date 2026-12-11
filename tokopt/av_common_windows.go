@@ -11,6 +11,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -28,7 +30,7 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 	defer func() {
 		switch r := recover().(type) {
 		case nil:
-		case pyx.PtQUnsure, colHandoff: // they recorded their reason
+		case pyx.PtQUnsure, store.ColHandoff: // they recorded their reason
 			code = dmExitHandoff
 		default:
 			code = avNoPort(fmt.Sprint("internal error: ", r))

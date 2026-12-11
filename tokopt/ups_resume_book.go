@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -28,12 +31,12 @@ type upsPriceTables struct {
 // upsPriceTables is the cards of a tier as measure.py leaves them after
 // import: the built-in literals, then pricing/prices.json (or its override).
 func ptQEnvUpsPriceTables(e *platform.Env, tier string) upsPriceTables {
-	prices := colLoadPrices(&colEnv{Env: e})
+	prices := prices.ColLoadPrices(&store.ColEnv{Env: e})
 	t := prices[tier]
 	if t == nil {
 		t = prices["anthropic"]
 	}
-	return upsPriceTables{models: t.models, lc: t.lc}
+	return upsPriceTables{models: t.Models, lc: t.Lc}
 }
 
 var (
@@ -261,7 +264,7 @@ type upsResumeBook struct {
 // upsPlanResumeBook plans _log_resume_lean_savings once the decisions that
 // write nothing are past (ups_resume_credit.go).
 func upsPlanResumeBook(e *platform.Env, sidSafe, receiver string, saved int64, model, rateKey, basis string) *upsResumeBook {
-	if !trendsReady(e) {
+	if !store.TrendsReady(e) {
 		pyx.PtQFail("trends.db that _init_trends_db would still migrate or create")
 	}
 	if model == "" {
@@ -314,9 +317,9 @@ func (b *upsResumeBook) run(e *platform.Env) {
 	}
 	if b.storeSid != "" {
 		if trends, ok := e.TrendsDB(); ok {
-			s := newPtStore(filepath.Dir(trends), b.storeSid)
-			_, _ = s.connect() // an error is the floor in Python, nothing else
-			s.close()
+			s := store.NewPtStore(filepath.Dir(trends), b.storeSid)
+			_, _ = s.Connect() // an error is the floor in Python, nothing else
+			s.Close()
 		}
 	}
 	if b.noRow {
@@ -330,5 +333,5 @@ func (b *upsResumeBook) run(e *platform.Env) {
 	// written, by collect for a row queued because trends.db stayed locked).
 	row := ptSavingsRow("resume_lean", b.tokens, b.cost, b.sid, b.uuid, b.detail, b.model, b.unjoinable, "local")
 	row.Guard = "resume_lean_once"
-	trendsWriteOrSpool(path, row)
+	store.TrendsWriteOrSpool(path, row)
 }

@@ -1,4 +1,4 @@
-package main
+package transcript
 
 import (
 	"os"
@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// removeLegacyCacheDirs deletes only the four file-per-entry cache folders
+// RemoveLegacyCacheDirs deletes only the four file-per-entry cache folders
 // directly under the cache root.
 func TestRemoveLegacyCacheDirs(t *testing.T) {
 	root := t.TempDir()
@@ -44,7 +44,7 @@ func TestRemoveLegacyCacheDirs(t *testing.T) {
 	kept = append(kept, "product")
 	gone = gone[:3]
 
-	removeLegacyCacheDirs(root)
+	RemoveLegacyCacheDirs(root)
 
 	for _, rel := range gone {
 		if _, err := os.Lstat(filepath.Join(root, filepath.Dir(filepath.Dir(rel)))); !os.IsNotExist(err) {
@@ -57,7 +57,7 @@ func TestRemoveLegacyCacheDirs(t *testing.T) {
 		}
 	}
 
-	removeLegacyCacheDirs("") // no root: nothing happens
+	RemoveLegacyCacheDirs("") // no root: nothing happens
 	if _, err := os.Lstat(root); err != nil {
 		t.Fatal(err)
 	}

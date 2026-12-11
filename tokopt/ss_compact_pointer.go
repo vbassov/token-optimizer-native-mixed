@@ -26,6 +26,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -594,7 +596,7 @@ func ssWriteFlag(e *platform.Env, sid, cpPath string, relevant bool) {
 	if p == "" {
 		return
 	}
-	if err := mkdirLeafMode(e.CacheDir, 0o777); err != nil {
+	if err := store.MkdirLeafMode(e.CacheDir, 0o777); err != nil {
 		return
 	}
 	payload := pyx.JsonDumps(pyx.JsonObj{{K: "checkpoint", V: cpPath}, {K: "ts", V: int64(ptQEpoch(time.Now()) * 1000)}, {K: "relevant", V: relevant}}, true, false)

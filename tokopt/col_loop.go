@@ -6,12 +6,14 @@ package main
 // budgets) and _is_file_collected (1242), plus what the loop calls elsewhere:
 // sessions.score_session_quality (1134) -> quality_continuity.session_quality,
 // quality_archive._session_stale_waste_tokens (882), runtime_env.detect_runtime
-// (423). colStepAggregates (= _rebuild_aggregate_tables) is installed here too.
+// (423). store.ColStepAggregates (= _rebuild_aggregate_tables) is installed here too.
 
 import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -19,7 +21,7 @@ import (
 
 func init() {
 	colStepCore = colCore
-	colStepAggregates = func(e *colEnv) { colRebuildAggregateTables(e.DB) }
+	store.ColStepAggregates = func(e *store.ColEnv) { colRebuildAggregateTables(e.DB) }
 }
 
 // colLargeBytes is transcript_stream.LARGE_BYTES.
@@ -43,17 +45,17 @@ func (c colEpoch) notAfter(m float64) bool {
 	if m > c.v+c.margin {
 		return false
 	}
-	colFail("collected_at_local_time_unsure")
+	store.ColFail("collected_at_local_time_unsure")
 	return false
 }
 
 // colParseCollected parses a stored collected_at; ok=false where Python
 // raises ValueError/TypeError (_is_file_collected then returns False).
-func colParseCollected(e *colEnv, v any) (colEpoch, bool) {
+func colParseCollected(e *store.ColEnv, v any) (colEpoch, bool) {
 	s, isStr := v.(string)
 	if !isStr {
 		if _, blob := v.([]byte); blob {
-			colFail("collected_at_blob")
+			store.ColFail("collected_at_blob")
 		}
 		return colEpoch{}, false // fromisoformat(None/int/float): TypeError
 	}
@@ -75,7 +77,7 @@ func colParseCollected(e *colEnv, v any) (colEpoch, bool) {
 		// Near a DST change, or more than a year away (what isoEpoch leaves
 		// out): datetime.timestamp() is CPython's local_to_seconds (fold=0)
 		// over the C runtime's zone, ported as colCtdLocalToSeconds.
-		if _, set := e.getenv("TZ"); !set {
+		if _, set := e.LookupEnv("TZ"); !set {
 			if w, err := time.ParseInLocation(layout, s, time.UTC); err == nil && w.Nanosecond()%1000 == 0 {
 				if sec, ok := colCtdLocalToSeconds(w.Unix(), false); ok {
 					return colEpoch{v: float64(float64(sec) + float64(w.Nanosecond()/1000)/1e6)}, true
@@ -83,23 +85,23 @@ func colParseCollected(e *colEnv, v any) (colEpoch, bool) {
 			}
 		}
 		margin := 2 * 3600.0
-		if _, set := e.getenv("TZ"); set {
+		if _, set := e.LookupEnv("TZ"); set {
 			margin = 27 * 3600.0
 		}
 		return colEpoch{v: float64(t.UnixNano()) / 1e9, margin: margin}, true
 	}
-	colFail("collected_at_unusual_format")
+	store.ColFail("collected_at_unusual_format")
 	return colEpoch{}, false
 }
 
 // colIsFileCollected is _is_file_collected(conn, path, check_mtime=True).
-func colIsFileCollected(e *colEnv, db *platform.SqlDB, path string) bool {
+func colIsFileCollected(e *store.ColEnv, db *platform.SqlDB, path string) bool {
 	row, err := db.QueryRow("SELECT collected_at FROM session_log WHERE jsonl_path = ?", path)
 	colMust(err)
 	if row == nil {
 		r2, err := db.QueryRow("SELECT collected_at FROM session_log_aliases WHERE jsonl_path = ?", path)
 		if err != nil {
-			if colDBErr(err) == nil {
+			if store.ColDBErr(err) == nil {
 				panic(err)
 			}
 			r2 = nil
@@ -149,7 +151,7 @@ func colLoadCollectedRows(db *platform.SqlDB) *colCollectedRows {
 
 // colIsFileCollectedFast answers from the snapshot when it says collected;
 // otherwise it asks colIsFileCollected.
-func colIsFileCollectedFast(e *colEnv, db *platform.SqlDB, rows *colCollectedRows, path string) bool {
+func colIsFileCollectedFast(e *store.ColEnv, db *platform.SqlDB, rows *colCollectedRows, path string) bool {
 	if rows != nil {
 		if at, ok := rows.at[path]; ok {
 			obs, has := rows.observed[path]
@@ -168,7 +170,7 @@ func colIsFileCollectedFast(e *colEnv, db *platform.SqlDB, rows *colCollectedRow
 // colCollectedSince is the rest of _is_file_collected once the collected_at
 // of path is known: no file (or subagent file) changed after it. observed is
 // session_log.transcript_mtime when the caller has it (nil: queried).
-func colCollectedSince(e *colEnv, db *platform.SqlDB, path string, at any, observed *any) bool {
+func colCollectedSince(e *store.ColEnv, db *platform.SqlDB, path string, at any, observed *any) bool {
 	collected, ok := colParseCollected(e, at)
 	if !ok {
 		return false
@@ -217,7 +219,7 @@ func colSameMtime(v any, m float64) bool {
 
 // colScoreSessionQuality is score_session_quality(parsed): (quality_score
 // to store, quality_grade). Python stores sq["score"] only when measured.
-func colScoreSessionQuality(e *colEnv, parsed pyx.JsonObj) (any, any) {
+func colScoreSessionQuality(e *store.ColEnv, parsed pyx.JsonObj) (any, any) {
 	ct := colGet(parsed, "context_tokens")
 	var tokens *pyx.Num
 	switch ct.(type) {
@@ -236,25 +238,25 @@ func colScoreSessionQuality(e *colEnv, parsed pyx.JsonObj) (any, any) {
 	if m := colGet(parsed, "model"); m != nil {
 		s, ok := m.(string)
 		if !ok {
-			colFail("quality_model_not_str")
+			store.ColFail("quality_model_not_str")
 		}
 		qd.Model = &s
 	}
 	if w := colGet(parsed, "model_context_window"); w != nil {
 		n, ok := colNum(w)
 		if !ok || n.IsF {
-			colFail("quality_context_window_not_int")
+			store.ColFail("quality_context_window_not_int")
 		}
 		qd.ModelContextWindow = &n.I
 	}
 	c, ok := colNum(colGetDef(parsed, "compactions", int64(0)))
 	if !ok || c.IsF {
-		colFail("quality_compactions_not_int")
+		store.ColFail("quality_compactions_not_int")
 	}
 	qd.Compactions = c.I
 	res, ok := computeQualityScore(e.Env, qd, "")
 	if !ok {
-		colFail("quality_score_unsure")
+		store.ColFail("quality_score_unsure")
 	}
 	grade := colGet(res, "grade")
 	if m, _ := colGet(res, "measured").(bool); m {
@@ -264,10 +266,10 @@ func colScoreSessionQuality(e *colEnv, parsed pyx.JsonObj) (any, any) {
 }
 
 // colSessionStaleWasteTokens is _session_stale_waste_tokens(path).
-func colSessionStaleWasteTokens(e *colEnv, path string) int64 {
+func colSessionStaleWasteTokens(e *store.ColEnv, path string) int64 {
 	qd, reason, raised, ok := parseJSONLForQualityLenient(e.Env, path)
 	if !ok {
-		colFail("stale_waste_quality_parse_unsure")
+		store.ColFail("stale_waste_quality_parse_unsure")
 	}
 	if raised || reason != "" || qd == nil {
 		return 0 // ParseFailure, or an exception: caught, 0
@@ -280,13 +282,13 @@ var colRuntimeChecked bool
 
 // colDetectRuntime is runtime_env.detect_runtime() (lru_cached: the warning
 // for an unknown override is printed once per process).
-func colDetectRuntime(e *colEnv) string {
+func colDetectRuntime(e *store.ColEnv) string {
 	if !colRuntimeChecked {
 		colRuntimeChecked = true
-		v, _ := e.getenv("TOKEN_OPTIMIZER_RUNTIME")
+		v, _ := e.LookupEnv("TOKEN_OPTIMIZER_RUNTIME")
 		o := pyx.PtQLower(pyx.StripSpace(v))
 		if o != "" && o != "claude" {
-			e.warn("[Token Optimizer] ignoring TOKEN_OPTIMIZER_RUNTIME=" + pyx.ReprStr(pyx.RuneHead(o, 40)) +
+			e.Warning("[Token Optimizer] ignoring TOKEN_OPTIMIZER_RUNTIME=" + pyx.ReprStr(pyx.RuneHead(o, 40)) +
 				": accepted values are claude; this build supports Claude Code only.\n")
 		}
 	}
@@ -297,7 +299,7 @@ func colDetectRuntime(e *colEnv) string {
 func colMustKey(o pyx.JsonObj, k string) any {
 	v, ok := pyx.JsonObjGet(o, k)
 	if !ok {
-		colFail("parsed_key_error_" + k)
+		store.ColFail("parsed_key_error_" + k)
 	}
 	return v
 }
@@ -309,7 +311,7 @@ func colAddCounts(parsed pyx.JsonObj, key string, add pyx.JsonObj) pyx.JsonObj {
 	}
 	d, ok := colMustKey(parsed, key).(pyx.JsonObj)
 	if !ok {
-		colFail("parsed_counts_not_a_dict")
+		store.ColFail("parsed_counts_not_a_dict")
 	}
 	for _, kv := range add {
 		d = jsonObjSet(d, kv.K, colAddNum(colGetDef(d, kv.K, int64(0)), kv.V))
@@ -403,10 +405,10 @@ func colRebuildWipe(db *platform.SqlDB) {
 
 // colCore is sessions.py:2232-2621: migrations, rebuild wipe, dedupe and the
 // per-file loop. Leaves the transaction open for the steps that follow.
-func colCore(e *colEnv) colLoopOut {
+func colCore(e *store.ColEnv) colLoopOut {
 	db := e.DB
 	var out colLoopOut
-	cols, err := colTableColumns(db, "session_log")
+	cols, err := store.ColTableColumns(db, "session_log")
 	colMust(err)
 	opt := colLogCols{cols["origin"], cols["usage_parser_version"], cols["messages_version"]}
 
@@ -529,9 +531,9 @@ func (lv *colLive) refresh(db *platform.SqlDB) bool {
 // is retried as a session_log write is; false when it outlasts that budget.
 func colBeginWrite(db *platform.SqlDB) bool {
 	colCommitFile(db)
-	_, ok, err := colSessionWriteErr(db, "BEGIN IMMEDIATE", nil, nil, colSessionWriteBudget)
+	_, ok, err := store.ColSessionWriteErr(db, "BEGIN IMMEDIATE", nil, nil, store.ColSessionWriteBudget)
 	if err != nil {
-		colDBFail(err)
+		store.ColDBFail(err)
 	}
 	return ok
 }
@@ -540,7 +542,7 @@ func colBeginWrite(db *platform.SqlDB) bool {
 // transaction to the next commit (the batch commit of the Python loop ignored
 // it the same way).
 func colCommitFile(db *platform.SqlDB) {
-	if err := db.Commit(); err != nil && colDBErr(err) == nil {
+	if err := db.Commit(); err != nil && store.ColDBErr(err) == nil {
 		panic(err)
 	}
 }
@@ -550,11 +552,11 @@ type colLogCols struct{ origin, usageVersion, messagesVersion bool }
 
 // colIngest is one iteration of the loop after the budget checks; false when
 // the file was not counted (continue), with out.ParseTruncated set for a break.
-func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *colLive, rebuild bool, opt colLogCols) bool {
+func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *colLive, rebuild bool, opt colLogCols) bool {
 	path := f.Path
 	started := pyx.PtPyNowISO(time.Now())
 	raw := colParse(e, path)
-	if !colTruthy(raw) {
+	if !store.ColTruthy(raw) {
 		colStampUsageParserVersion(db, path)
 		return false
 	}
@@ -572,18 +574,18 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 
 	mu, ok := colMustKey(parsed, "model_usage").(pyx.JsonObj)
 	if !ok {
-		colFail("model_usage_not_a_dict")
+		store.ColFail("model_usage_not_a_dict")
 	}
 	allMU := colCopyObj(mu)
 	for _, s := range subs {
 		sp := colParse(e, s)
-		if !colTruthy(sp) {
+		if !store.ColTruthy(sp) {
 			continue
 		}
-		if smu := colGet(sp, "model_usage"); colTruthy(smu) {
+		if smu := colGet(sp, "model_usage"); store.ColTruthy(smu) {
 			o, ok := smu.(pyx.JsonObj)
 			if !ok {
-				colFail("model_usage_not_a_dict")
+				store.ColFail("model_usage_not_a_dict")
 			}
 			for _, kv := range o {
 				if strings.HasPrefix(kv.K, "<") {
@@ -609,7 +611,7 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 	score, grade := colScoreSessionQuality(e, parsed)
 	staleWaste := colSessionStaleWasteTokens(e, path)
 	platform := colGet(parsed, "runtime")
-	if !colTruthy(platform) {
+	if !store.ColTruthy(platform) {
 		platform = colDetectRuntime(e)
 	}
 
@@ -629,7 +631,7 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 		if live[ownerHash] {
 			retained = colRetainedRequests(db, owner, merged.keys)
 		} else if colOwnerHasClaims(db, ownerHash) {
-			if _, err := db.Exec("DELETE FROM usage_request_claims WHERE owner_hash = ?", ownerHash); err != nil && colDBErr(err) == nil {
+			if _, err := db.Exec("DELETE FROM usage_request_claims WHERE owner_hash = ?", ownerHash); err != nil && store.ColDBErr(err) == nil {
 				panic(err)
 			}
 		}
@@ -676,7 +678,7 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 				}
 				model, ok := colOr(colGet(u, "model"), "unknown").(string)
 				if !ok {
-					colFail("request_model_not_str")
+					store.ColFail("request_model_not_str")
 				}
 				if strings.HasPrefix(model, "<") {
 					continue
@@ -706,7 +708,7 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 		colMust(err)
 		row, err := db.QueryRow("SELECT 1 FROM session_log WHERE session_uuid = ? AND origin = 'cloud' LIMIT 1", uuid)
 		if err != nil {
-			if colDBErr(err) == nil {
+			if store.ColDBErr(err) == nil {
 				panic(err)
 			}
 		} else if row != nil {
@@ -724,7 +726,7 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 			_, ok, err := colSW(db, "UPDATE session_log SET daily_usage_json = NULL WHERE session_uuid = ? AND jsonl_path != ?",
 				[]any{uuid, path}, nil)
 			if err != nil {
-				colDBFail(err)
+				store.ColDBFail(err)
 			}
 			if !ok {
 				colAbort(db, out)
@@ -756,7 +758,7 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 		oUpd += ",\n               messages_version=excluded.messages_version"
 	}
 	sidechain := int64(0)
-	if colTruthy(colGet(parsed, "is_sidechain")) {
+	if store.ColTruthy(colGet(parsed, "is_sidechain")) {
 		sidechain = 1
 	}
 	var uuidArg any
@@ -803,7 +805,7 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 	sql := colSessionLogInsert + oCol + colSessionLogValues + oMark + colSessionLogUpdate + oUpd + colSessionLogWhere
 	n, ok, err := colSW(db, sql, args, nil)
 	if err != nil {
-		colDBFail(err)
+		store.ColDBFail(err)
 	}
 	if !ok {
 		colAbort(db, out)
@@ -826,7 +828,7 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 		"parent_daily_usage_json=?, daily_calls_json=?, daily_metrics_json=? WHERE jsonl_path=?",
 		[]any{first, last, f.Mtime, colDumps(parentDaily), colDumps(calls), colDumps(metrics), path}, nil)
 	if err != nil {
-		colDBFail(err)
+		store.ColDBFail(err)
 	}
 	if !ok {
 		colAbort(db, out)
@@ -854,7 +856,7 @@ func colIngest(e *colEnv, db *platform.SqlDB, f colFile, out *colLoopOut, lv *co
 			}
 			_, ok, err := colSW(db, "DELETE FROM session_log WHERE id = ?", nil, ids)
 			if err != nil {
-				colDBFail(err)
+				store.ColDBFail(err)
 			}
 			if !ok {
 				colAbort(db, out)

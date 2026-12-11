@@ -205,8 +205,8 @@ func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 		if !isS {
 			pyx.PtQFail("model id of an unusual type")
 		}
-		t := c.allPrices().tier(c.tierName())
-		card = upsExactCard(ms, upsPriceTables{models: t.models, lc: t.lc}, tokens)
+		t := c.allPrices().Tier(c.tierName())
+		card = upsExactCard(ms, upsPriceTables{models: t.Models, lc: t.Lc}, tokens)
 	}
 	switch model.(type) {
 	case nil, string:

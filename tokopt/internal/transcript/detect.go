@@ -1,4 +1,4 @@
-package main
+package transcript
 
 import (
 	"bytes"
@@ -61,8 +61,8 @@ func jsonDepthOver(b []byte, limit int) bool {
 	return false
 }
 
-func projectDetect(line []byte) ([]byte, bool) {
-	if textLineUnsafe(line) {
+func ProjectDetect(line []byte) ([]byte, bool) {
+	if TextLineUnsafe(line) {
 		return verbatim(line)
 	}
 	body := bytes.TrimRight(line, "\r\n")

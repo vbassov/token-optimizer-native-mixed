@@ -1,4 +1,4 @@
-package main
+package transcript
 
 // Port of sessions._parse_session_jsonl (Claude transcripts), line for line,
 // plus _aggregate_request_usage, _daily_usage_from_merged and
@@ -42,13 +42,13 @@ func (o *ordInt) encode() []byte {
 
 type modelBuckets struct{ fresh, cr, cc, cc1h, cc5m, out int64 }
 
-func (m *modelBuckets) addReq(b buckets) {
-	m.fresh += b.inp
-	m.cr += b.cr
-	m.cc += b.cc
-	m.cc1h += b.cc1h
-	m.cc5m += b.cc5m
-	m.out += b.out
+func (m *modelBuckets) addReq(b Buckets) {
+	m.fresh += b.Inp
+	m.cr += b.Cr
+	m.cc += b.Cc
+	m.cc1h += b.Cc1h
+	m.cc5m += b.Cc5m
+	m.out += b.Out
 }
 
 func (m *modelBuckets) encode() []byte {
@@ -100,7 +100,7 @@ func newTsInfo(v pyx.Val) tsInfo {
 }
 
 type reqEntry struct {
-	b       buckets
+	b       Buckets
 	model   string
 	ts      tsInfo
 	advisor bool
@@ -215,17 +215,17 @@ func taskTextCertainlyEmpty(rec pyx.Val) bool {
 	return true
 }
 
-func computeSession(j *jobState, lines func(func(pyx.Val) bool), job computeJob) []byte {
+func ComputeSession(j *JobState, lines func(func(pyx.Val) bool), job ComputeJob) []byte {
 	var ws, we *pyx.DT
-	if job.ws != "" {
-		t, ok := pyx.ParseISO(job.ws)
+	if job.Ws != "" {
+		t, ok := pyx.ParseISO(job.Ws)
 		if !ok {
 			pyx.Fb("window start")
 		}
 		ws = &t
 	}
-	if job.we != "" {
-		t, ok := pyx.ParseISO(job.we)
+	if job.We != "" {
+		t, ok := pyx.ParseISO(job.We)
 		if !ok {
 			pyx.Fb("window end")
 		}
@@ -233,8 +233,8 @@ func computeSession(j *jobState, lines func(func(pyx.Val) bool), job computeJob)
 	}
 	windowed := ws != nil || we != nil
 
-	isSidechain := job.reason != ""
-	sidechainReason := job.reason
+	isSidechain := job.Reason != ""
+	sidechainReason := job.Reason
 	firstUserSeen := false
 	var version, slug []byte
 	var candidates [][]byte
@@ -324,7 +324,7 @@ func computeSession(j *jobState, lines func(func(pyx.Val) bool), job computeJob)
 			// `if rec_type == "user" and topic is None`: Python takes the first hit.
 			if len(candidates) < topicCandidates {
 				c := pyx.RawJSON(nil, rec)
-				if j.sm.Masked {
+				if j.Sm.Masked {
 					c = pyx.UnmaskJSON(c) // json.loads gives the reader the surrogate back
 				}
 				candidates = append(candidates, c)
@@ -369,7 +369,7 @@ func computeSession(j *jobState, lines func(func(pyx.Val) bool), job computeJob)
 			lead := pyx.StripSpaceLeft(leadingUserText(rec))
 			if strings.HasPrefix(lead, "<command-name>") && strings.Contains(lead, "<command-args>") {
 				for _, m := range slashCommandRE().FindAllStringSubmatch(lead, -1) {
-					if sk, ok := j.ctx.resolveSkill(m[1]); ok {
+					if sk, ok := j.Ctx.ResolveSkill(m[1]); ok {
 						skills.add(sk, 1)
 						delta["skills"][sk]++
 					}
@@ -502,19 +502,19 @@ func computeSession(j *jobState, lines func(func(pyx.Val) bool), job computeJob)
 		if u.ts.parsed != nil {
 			u.day = j.localDay(*u.ts.parsed)
 		}
-		totIn += u.b.inp
-		totOut += u.b.out
-		totCR += u.b.cr
-		totCC += u.b.cc
-		totCC1h += u.b.cc1h
-		totCC5m += u.b.cc5m
+		totIn += u.b.Inp
+		totOut += u.b.Out
+		totCR += u.b.Cr
+		totCC += u.b.Cc
+		totCC1h += u.b.Cc1h
+		totCC5m += u.b.Cc5m
 		if !u.advisor {
 			apiCalls++
 			if u.ts.parsed != nil {
 				callTimes = append(callTimes, *u.ts.parsed)
 			}
 		}
-		modelUsage.add(u.model, u.b.inp+u.b.cc+u.b.out)
+		modelUsage.add(u.model, u.b.Inp+u.b.Cc+u.b.Out)
 		breakdown.get(u.model).addReq(u.b)
 		day := u.day
 		if day == "" {
@@ -567,8 +567,8 @@ func computeSession(j *jobState, lines func(func(pyx.Val) bool), job computeJob)
 	requestUsage := make(pyx.Obj, len(reqKeys))
 	for i, k := range reqKeys {
 		u := reqs[k]
-		e := pyx.Obj{{K: "inp", V: pyx.JsonInt(u.b.inp)}, {K: "out", V: pyx.JsonInt(u.b.out)}, {K: "cr", V: pyx.JsonInt(u.b.cr)},
-			{K: "cc", V: pyx.JsonInt(u.b.cc)}, {K: "cc_1h", V: pyx.JsonInt(u.b.cc1h)}, {K: "cc_5m", V: pyx.JsonInt(u.b.cc5m)},
+		e := pyx.Obj{{K: "inp", V: pyx.JsonInt(u.b.Inp)}, {K: "out", V: pyx.JsonInt(u.b.Out)}, {K: "cr", V: pyx.JsonInt(u.b.Cr)},
+			{K: "cc", V: pyx.JsonInt(u.b.Cc)}, {K: "cc_1h", V: pyx.JsonInt(u.b.Cc1h)}, {K: "cc_5m", V: pyx.JsonInt(u.b.Cc5m)},
 			{K: "model", V: pyx.JsonStr(u.model)}, {K: "ts", V: u.ts.raw}}
 		if u.advisor {
 			e = append(e, pyx.Kv{K: "advisor", V: pyx.JsonBool(true)})
@@ -631,7 +631,7 @@ func computeSession(j *jobState, lines func(func(pyx.Val) bool), job computeJob)
 	// A stand-in outside the candidates (which carry the escapes again) is a
 	// lone surrogate in a name, id or version that Python carries on.
 	for _, p := range res {
-		if p.K != "__topic_candidates" && j.sm.LeakedBytes(p.V) {
+		if p.K != "__topic_candidates" && j.Sm.LeakedBytes(p.V) {
 			pyx.Fb("surrogate escape")
 		}
 	}

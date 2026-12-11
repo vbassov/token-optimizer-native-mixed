@@ -1,4 +1,4 @@
-package main
+package transcript
 
 // Extraction for transcript_product.scan. Go does the per-line work (tag
 // filter, json.loads, the type checks) and emits, per record that matters,
@@ -57,8 +57,8 @@ func removedNames(a pyx.Val) []byte {
 	return pyx.EncodeArr(out)
 }
 
-// firstToken is `value.split(None, 1)[0]`, or "" when value.strip() is empty.
-func firstToken(s string) string {
+// FirstToken is `value.split(None, 1)[0]`, or "" when value.strip() is empty.
+func FirstToken(s string) string {
 	s = pyx.StripSpaceLeft(s)
 	for i, c := range s {
 		if pyx.IsPySpace(c) {
@@ -83,7 +83,7 @@ func productAttachment(kind string, a pyx.Val) []byte {
 			if !pyx.IsStr(v) {
 				continue
 			}
-			name := firstToken(pyx.StrVal(v))
+			name := FirstToken(pyx.StrVal(v))
 			if strings.HasPrefix(name, "mcp__") {
 				pairs = append(pairs, pyx.EncodeArr([][]byte{pyx.JsonStr(name), pyx.JsonInt(pyLen(v))}))
 			}

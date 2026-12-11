@@ -33,6 +33,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -178,7 +180,7 @@ func (t *pcPost) planFollow() {
 	// answers False.
 	initRaised := false
 	if path, ok := e.TrendsDB(); ok && ptQExists(path) {
-		initRaised = !trendsReadyOr(e, "_init_trends_db would migrate trends.db", trendsSQLite|trendsOSError)
+		initRaised = !store.TrendsReadyOr(e, "_init_trends_db would migrate trends.db", store.TrendsSQLite|store.TrendsOSError)
 	}
 	f := &pcFollow{candidate: pyx.GT(delta, pyx.I(pcFollowMinDropPct)) && within, initRaised: initRaised}
 	f.result = ptQPyObjDel(ptQPyObjDel(result, "_nudge_fill_pct_at_fire"), "_nudge_fire_epoch")

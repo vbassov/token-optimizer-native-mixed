@@ -23,6 +23,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -171,7 +173,7 @@ func prrCodemapNoteRun(n *prrCodemapNote, snap string) {
 		_ = os.Remove(n.pending)
 		return
 	}
-	if err := mkdirLeafMode(snap, 0o777); err != nil {
+	if err := store.MkdirLeafMode(snap, 0o777); err != nil {
 		return
 	}
 	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)

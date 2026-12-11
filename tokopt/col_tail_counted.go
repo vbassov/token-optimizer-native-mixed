@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
 // col_tail_counted.go (P5b): the counted-ledger block of collect_sessions
@@ -13,11 +14,11 @@ func init() {
 	colStepCountedTail = colTailCounted
 }
 
-func colTailCounted(e *colEnv) int {
+func colTailCounted(e *store.ColEnv) int {
 	counted := 1
 	if _, raised := platform.CatchWhere(func() { colTailCountedRun(e, &counted) }, func(p any) bool {
 		switch p.(type) {
-		case colDBError, colTBExc:
+		case store.ColDBError, colTBExc:
 			return true
 		}
 		return false
@@ -29,7 +30,7 @@ func colTailCounted(e *colEnv) int {
 
 // colTailCountedRun is the block's try body; *countedp is counted_pending as
 // it stands when an exception escapes.
-func colTailCountedRun(e *colEnv, countedp *int) {
+func colTailCountedRun(e *store.ColEnv, countedp *int) {
 	counted := *countedp
 	defer func() { *countedp = counted }()
 	stats := colTranscriptCollectPass(e)

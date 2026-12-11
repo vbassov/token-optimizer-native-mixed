@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -35,7 +37,7 @@ func colISOParse(s, why string) (colTailDT, bool) {
 	if s == "" || s[0] < '0' || s[0] > '9' {
 		return colTailDT{}, false
 	}
-	bad := func() { colFail(why + "_format") }
+	bad := func() { store.ColFail(why + "_format") }
 	if len(s) < 10 || s[4] != '-' || s[7] != '-' {
 		bad()
 	}
@@ -115,7 +117,7 @@ func colISOParse(s, why string) (colTailDT, bool) {
 		}
 	}
 	if h == 24 {
-		colFail(why + "_hour_24")
+		store.ColFail(why + "_hour_24")
 	}
 	if y < 1 || mo < 1 || mo > 12 || d < 1 || h > 23 || mi > 59 || sec > 59 {
 		return colTailDT{}, false
@@ -132,7 +134,7 @@ func colISOParse(s, why string) (colTailDT, bool) {
 func colTailStr(v any, why string) string {
 	s, ok := pyx.StrScalar(v)
 	if !ok {
-		colFail(why)
+		store.ColFail(why)
 	}
 	return s
 }
@@ -144,7 +146,7 @@ func colTailLocalWall(utcUS int64) int64 {
 	frac := utcUS - sec*1_000_000
 	lw, ok := colCtdLocal(sec) // TZ included (platform.ColTZWall)
 	if !ok {
-		colFail("tail_localtime_range") // OSError / OverflowError in Python
+		store.ColFail("tail_localtime_range") // OSError / OverflowError in Python
 	}
 	return lw*1_000_000 + frac
 }
@@ -155,7 +157,7 @@ func colTailNaiveToUTC(wallUS int64) int64 {
 	frac := wallUS - sec*1_000_000
 	u, ok := colCtdLocalToUTC(sec)
 	if !ok {
-		colFail("tail_localtime_range")
+		store.ColFail("tail_localtime_range")
 	}
 	return u*1_000_000 + frac
 }
@@ -167,7 +169,7 @@ func colTailLocalNaive(ts any) string {
 	}
 	s, isStr := ts.(string)
 	if !isStr {
-		colFail("transcript_backfill_timestamp_type") // str() of a number may be a basic ISO date
+		store.ColFail("transcript_backfill_timestamp_type") // str() of a number may be a basic ISO date
 	}
 	d, ok := colTailISO(strings.ReplaceAll(s, "Z", "+00:00"))
 	if !ok {
@@ -286,15 +288,15 @@ func colTailObjSet(o pyx.JsonObj, k string, v any) pyx.JsonObj {
 }
 
 // colTailIntEnv is measure._int_env(key, default).
-func colTailIntEnv(e *colEnv, key string, def int64) int64 {
-	raw, _ := e.getenv(key)
+func colTailIntEnv(e *store.ColEnv, key string, def int64) int64 {
+	raw, _ := e.LookupEnv(key)
 	raw = pyx.StripSpace(raw)
 	if raw == "" {
 		return def
 	}
 	n, valid, sure := pyx.IntStr(raw)
 	if !sure {
-		colFail("tail_env_int")
+		store.ColFail("tail_env_int")
 	}
 	if !valid {
 		return def

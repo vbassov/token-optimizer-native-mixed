@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -58,7 +60,7 @@ func prrLogDecision(snap, decision, filePath, reason, sessionID string, extra py
 		entry = jsonObjSet(entry, kv.K, kv.V)
 	}
 	dir := filepath.Join(snap, "read-cache", "decisions")
-	if err := mkdirLeafMode(dir, 0o700); err != nil {
+	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
 	_ = prrAppendLine(filepath.Join(dir, prrSafeID(sessionID)+".jsonl"), pyx.JsonDumps(entry, true, true))
@@ -152,7 +154,7 @@ func finish(f *prrFunnel, snap string) {
 		return
 	}
 	dir := filepath.Join(snap, "diagnostics")
-	if err := mkdirLeafMode(dir, 0o700); err != nil {
+	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
 	_ = prrAppendLineCapped(filepath.Join(dir, "structure_funnel.jsonl"), line(f), platform.PtLogCapFunnel)

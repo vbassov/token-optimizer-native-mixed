@@ -14,11 +14,13 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func init() {
-	colStepSpoolDrain = func(e *colEnv) { colSpoolDrain(e.SnapDir) }
+	colStepSpoolDrain = func(e *store.ColEnv) { colSpoolDrain(e.SnapDir) }
 }
 
 const colSpoolSIDChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
@@ -73,11 +75,11 @@ func colSpoolDrain(snapDir string) {
 		if !found {
 			continue
 		}
-		store := newPtStore(snapDir, sid)
-		if db, err := store.connect(); err == nil {
+		store := store.NewPtStore(snapDir, sid)
+		if db, err := store.Connect(); err == nil {
 			_ = colSpoolDrainStore(store, db, deadline) // (OSError, sqlite3.Error): pass
 		}
-		store.close()
+		store.Close()
 		count++
 	}
 }
@@ -92,7 +94,7 @@ func colSpoolCleanupInterrupted(dir string, entry os.DirEntry) {
 	for _, r := range parts[1] {
 		if r < '0' || r > '9' {
 			if unicode.IsNumber(r) {
-				colFail("spool_writing_unicode_pid") // str.isdigit() true, int() may raise
+				store.ColFail("spool_writing_unicode_pid") // str.isdigit() true, int() may raise
 			}
 			return
 		}
@@ -125,8 +127,8 @@ const ptStoreReadDrainBudget = 200 * time.Millisecond
 // the hook keeps its time, and stops when a pass makes no progress (an event
 // that cannot be applied stays queued); whatever is left stays on disk for the
 // next drain. Errors are swallowed: the capture reads what is there.
-func drainForRead(s *ptStore, db *platform.SqlDB, budget time.Duration) {
-	dir := filepath.Join(s.storeDir, s.sid+".spool")
+func drainForRead(s *store.PtStore, db *platform.SqlDB, budget time.Duration) {
+	dir := filepath.Join(s.StoreDir, s.Sid+".spool")
 	left := ptSpoolPending(dir)
 	if left == 0 {
 		return
@@ -164,11 +166,11 @@ func ptSpoolPending(dir string) int {
 
 // colSpoolDrainStore is drain(store, conn, deadline=deadline): pt_store's
 // drain with the caller's absolute deadline instead of now+0.1 s.
-func colSpoolDrainStore(s *ptStore, db *platform.SqlDB, deadline time.Time) error {
+func colSpoolDrainStore(s *store.PtStore, db *platform.SqlDB, deadline time.Time) error {
 	if db.InTransaction() {
 		return nil
 	}
-	dir := filepath.Join(s.storeDir, s.sid+".spool")
+	dir := filepath.Join(s.StoreDir, s.Sid+".spool")
 	if !platform.IsDirFollow(dir) {
 		return nil
 	}
@@ -191,7 +193,7 @@ func colSpoolDrainStore(s *ptStore, db *platform.SqlDB, deadline time.Time) erro
 		}
 	}
 	if len(paths) == 0 {
-		return s.sweepReceipts(db, dir, nil)
+		return s.SweepReceipts(db, dir, nil)
 	}
 	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS spool_receipts (id TEXT PRIMARY KEY)"); err == nil {
 		err = db.Commit()
@@ -215,7 +217,7 @@ func colSpoolDrainStore(s *ptStore, db *platform.SqlDB, deadline time.Time) erro
 		if idx > 0 && !time.Now().Before(deadline) {
 			break
 		}
-		id, err := s.applyEvent(db, path)
+		id, err := s.ApplyEvent(db, path)
 		if err == nil {
 			if id != "" {
 				unlinked = append(unlinked, id)
@@ -229,7 +231,7 @@ func colSpoolDrainStore(s *ptStore, db *platform.SqlDB, deadline time.Time) erro
 			}
 			break
 		}
-		if errors.Is(err, errPyTypeValue) || isOSError(err) {
+		if errors.Is(err, store.ErrPyTypeValue) || store.IsOSError(err) {
 			_ = db.Rollback()
 			continue
 		}
@@ -239,7 +241,7 @@ func colSpoolDrainStore(s *ptStore, db *platform.SqlDB, deadline time.Time) erro
 	if db.InTransaction() {
 		_ = db.Rollback()
 	}
-	if serr := s.sweepReceipts(db, dir, unlinked); outErr == nil {
+	if serr := s.SweepReceipts(db, dir, unlinked); outErr == nil {
 		outErr = serr
 	}
 	return outErr

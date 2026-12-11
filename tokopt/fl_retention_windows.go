@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -147,7 +149,7 @@ func flAnnounceReclaim(msg, active string) {
 		return
 	}
 	dir := filepath.Join(active, "data")
-	if mkdirLeafMode(dir, 0o700) != nil {
+	if store.MkdirLeafMode(dir, 0o700) != nil {
 		return
 	}
 	_ = platform.PtAppendLog(filepath.Join(dir, "orphan-reclamation.log"),
@@ -209,7 +211,7 @@ func flPruneTrends(path, iso string) {
 		{"DELETE FROM counted_reread WHERE session_uuid NOT IN " +
 			"(SELECT session_uuid FROM session_log WHERE session_uuid IS NOT NULL)", nil},
 	} {
-		if _, err := colSchExec(db, q.sql, q.args...); err != nil {
+		if _, err := store.ColSchExec(db, q.sql, q.args...); err != nil {
 			return
 		}
 	}

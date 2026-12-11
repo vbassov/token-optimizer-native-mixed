@@ -1,4 +1,4 @@
-package main
+package transcript
 
 // cache_root_windows.go: <snapshot>/tokopt, the folder of the rebuildable
 // caches (compute-cache.db, dashboard-cache.db, the detect findings, the
@@ -6,13 +6,13 @@ package main
 //
 // Moving it keeps the compute cache's projections, which save a cold build;
 // nothing in it is needed for correctness, so every failure starts fresh:
-//   - cacheRoot moves the old folder into place, once per process, when the
+//   - CacheRoot moves the old folder into place, once per process, when the
 //     new one is absent and the old one is a real directory (a link or a
 //     junction is left alone). On Windows a directory rename fails while any
 //     file inside is open, so a failed rename means "another process still
 //     uses it": the caches start empty in the new folder and rebuild. Two
 //     processes racing: one rename wins, the other finds the target there.
-//   - cacheRemoveLegacy, called by the dashboard build only, deletes an old
+//   - CacheRemoveLegacy, called by the dashboard build only, deletes an old
 //     folder that is left (the rename failed, or an older binary still running
 //     made it again) once nothing under it changed for computeStaleGrace, by
 //     renaming it aside first (the same probe) and deleting the renamed copy.
@@ -37,28 +37,28 @@ import (
 
 const (
 	cacheDirName = "tokopt"
-	// cacheTrashInfix names an old folder renamed aside to be deleted.
-	cacheTrashInfix = ".trash-"
+	// CacheTrashInfix names an old folder renamed aside to be deleted.
+	CacheTrashInfix = ".trash-"
 )
 
 // cacheMoveTried: snapshot dirs whose old cache folder this process already
 // tried to move.
 var cacheMoveTried sync.Map
 
-// cacheRoot is <snap>/tokopt (native_index._cache_root()). The first call for
-// a snapshot dir moves the old cache folder into place (cacheMoveLegacy).
-func cacheRoot(snap string) string {
+// CacheRoot is <snap>/tokopt (native_index._cache_root()). The first call for
+// a snapshot dir moves the old cache folder into place (CacheMoveLegacy).
+func CacheRoot(snap string) string {
 	if snap != "" {
 		if _, tried := cacheMoveTried.LoadOrStore(snap, true); !tried {
-			cacheMoveLegacy(snap)
+			CacheMoveLegacy(snap)
 		}
 	}
 	return filepath.Join(snap, cacheDirName)
 }
 
-// cacheMoveLegacy renames <snap>/<platform.LegacyCacheDirName> to <snap>/tokopt when
+// CacheMoveLegacy renames <snap>/<platform.LegacyCacheDirName> to <snap>/tokopt when
 // tokopt is absent and the old folder is a real directory. True when it moved.
-func cacheMoveLegacy(snap string) bool {
+func CacheMoveLegacy(snap string) bool {
 	dst := filepath.Join(snap, cacheDirName)
 	if _, err := os.Lstat(dst); !errors.Is(err, fs.ErrNotExist) {
 		return false // there already (or not knowable): nothing to move
@@ -70,10 +70,10 @@ func cacheMoveLegacy(snap string) bool {
 	return os.Rename(src, dst) == nil
 }
 
-// cacheRemoveLegacy deletes what is left of the old cache folder of snap once
+// CacheRemoveLegacy deletes what is left of the old cache folder of snap once
 // the new one exists and nothing under the old one changed since
 // now-computeStaleGrace. The dashboard build calls it (never a hook).
-func cacheRemoveLegacy(snap string, now time.Time) {
+func CacheRemoveLegacy(snap string, now time.Time) {
 	if snap == "" || !platform.PgIsRealDir(snap) {
 		return
 	}
@@ -85,7 +85,7 @@ func cacheRemoveLegacy(snap string, now time.Time) {
 	if cacheChangedSince(old, now.Add(-computeStaleGrace)) {
 		return // an older binary may still be using it
 	}
-	trash := old + cacheTrashInfix + strconv.Itoa(os.Getpid())
+	trash := old + CacheTrashInfix + strconv.Itoa(os.Getpid())
 	if os.Rename(old, trash) != nil {
 		return // a file inside is open
 	}
@@ -100,7 +100,7 @@ func cacheSweepTrash(snap string) {
 		return
 	}
 	for _, e := range entries {
-		if !strings.HasPrefix(e.Name(), platform.LegacyCacheDirName+cacheTrashInfix) {
+		if !strings.HasPrefix(e.Name(), platform.LegacyCacheDirName+CacheTrashInfix) {
 			continue
 		}
 		if p := filepath.Join(snap, e.Name()); platform.PgIsRealDir(p) {

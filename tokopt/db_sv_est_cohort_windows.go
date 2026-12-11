@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -103,7 +105,7 @@ func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyx.JsonObj) p
 	var count int64
 	var rows [][]any
 	if dbSvCoreTry(func() {
-		if colEnsureActivityView(db) != nil {
+		if store.ColEnsureActivityView(db) != nil {
 			dbSvCoreThrow("sqlite3.Error")
 		}
 		r, err := db.QueryRow("SELECT COUNT(DISTINCT id) FROM session_activity WHERE date >= ? "+
@@ -193,7 +195,7 @@ func dbSvEstBehavioral(c *dbCtx, days int64) pyx.JsonObj {
 	var row []any
 	var details [][]any
 	if dbSvCoreTry(func() {
-		source := colCountedTable(db, "compression_events")
+		source := store.ColCountedTable(db, "compression_events")
 		var err error
 		row, err = db.QueryRow("SELECT COUNT(*), COALESCE(SUM(original_tokens - compressed_tokens), 0) "+
 			"FROM "+source+" WHERE feature = 'loop_detection' AND timestamp >= ?", cutoff)
@@ -274,7 +276,7 @@ func dbSvEstContamination(c *dbCtx, days int64) pyx.JsonObj {
 	db := dbSvCoreDB(c)
 	var fired, heeded, sl [][]any
 	if dbSvCoreTry(func() {
-		source := colCountedTable(db, "compression_events")
+		source := store.ColCountedTable(db, "compression_events")
 		var err error
 		fired, err = db.Query("SELECT DISTINCT session_id FROM "+source+
 			" WHERE feature='quality_nudge' AND timestamp >= ? AND session_id IS NOT NULL", cutoffISO)
@@ -365,7 +367,7 @@ func dbSvEstHandover(c *dbCtx, days int64) pyx.JsonObj {
 	var restored, sl [][]any
 	if dbSvCoreTry(func() {
 		var err error
-		restored, err = db.Query("SELECT DISTINCT session_id FROM "+colCountedTable(db, "savings_events")+
+		restored, err = db.Query("SELECT DISTINCT session_id FROM "+store.ColCountedTable(db, "savings_events")+
 			" WHERE event_type='checkpoint_restore' AND timestamp >= ? AND session_id IS NOT NULL", cutoffISO)
 		if err != nil {
 			dbSvCoreThrow("sqlite3.Error")
@@ -501,11 +503,11 @@ func dbSvEstRetrieval(c *dbCtx, days int64) pyx.JsonObj {
 	db := dbSvCoreDB(c)
 	var served, sl [][]any
 	if dbSvCoreTry(func() {
-		if colEnsureActivityView(db) != nil {
+		if store.ColEnsureActivityView(db) != nil {
 			dbSvCoreThrow("sqlite3.Error")
 		}
 		var err error
-		served, err = db.Query("SELECT DISTINCT session_uuid, session_id FROM "+colCountedTable(db, "savings_events")+
+		served, err = db.Query("SELECT DISTINCT session_uuid, session_id FROM "+store.ColCountedTable(db, "savings_events")+
 			" WHERE event_type IN ('checkpoint_restore','tool_archive') AND timestamp >= ?", cutoffISO)
 		if err != nil {
 			dbSvCoreThrow("sqlite3.Error")

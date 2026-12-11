@@ -11,18 +11,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
 func spoolPending(t *testing.T, snap string) []string {
 	t.Helper()
-	entries, err := os.ReadDir(trendsSpoolDir(snap))
+	entries, err := os.ReadDir(store.TrendsSpoolDir(snap))
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 	var out []string
 	for _, e := range entries {
-		if _, ok := trendsSpoolID(e.Name()); ok {
+		if _, ok := store.TrendsSpoolID(e.Name()); ok {
 			out = append(out, e.Name())
 		}
 	}
@@ -36,8 +38,8 @@ func spoolDB(t *testing.T, snap string) *platform.SqlDB {
 		t.Fatal(err)
 	}
 	t.Cleanup(db.Close)
-	for table := range trendsTables {
-		if _, err := trendsEnsureTable(db, table); err != nil {
+	for table := range store.TrendsTables {
+		if _, err := store.TrendsEnsureTable(db, table); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,13 +70,13 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 	if took := time.Since(start); took > 2*time.Second {
 		t.Errorf("three locked hook writes took %v; they must not wait out the lock", took)
 	}
-	nudge := &trendsRow{Table: "nudge_events", Unique: []string{"session_uuid", "kind", "ts"},
+	nudge := &store.TrendsRow{Table: "nudge_events", Unique: []string{"session_uuid", "kind", "ts"},
 		Cols: []string{"session_uuid", "kind", "ts", "context_tokens", "model", "transcript_path"},
 		Vals: []any{fxUUID1, "compact_tip", "2026-12-10T10:00:00Z", int64(310000), "opus", nil}}
-	budget := &trendsRow{Table: "setup_budget_observations", OrIgnore: true,
+	budget := &store.TrendsRow{Table: "setup_budget_observations", OrIgnore: true,
 		Cols: []string{"event_id", "session_id", "project", "transcript_path", "budget", "observed_at"},
 		Vals: []any{"e1", fxUUID1, "p", "t.jsonl", nil, "2026-12-10T10:00:00Z"}}
-	if !trendsSpool(snap, nudge) || !trendsSpool(snap, budget) {
+	if !store.TrendsSpool(snap, nudge) || !store.TrendsSpool(snap, budget) {
 		t.Fatal("trendsSpool failed")
 	}
 	if got := spoolPending(t, snap); len(got) != 5 {
@@ -86,11 +88,11 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 
 	tables := []string{"savings_events", "bash_coverage", "nudge_events", "setup_budget_observations"}
 	want := map[string]int64{"savings_events": 2, "bash_coverage": 1, "nudge_events": 1, "setup_budget_observations": 1}
-	if n := trendsSpoolDrain(db, snap, time.Minute); n != 5 {
+	if n := store.TrendsSpoolDrain(db, snap, time.Minute); n != 5 {
 		t.Errorf("first drain wrote %d rows, want 5", n)
 	}
 	fxWantCounts(t, "first drain", fxCounts(t, db, tables...), want)
-	if n := trendsSpoolDrain(db, snap, time.Minute); n != 0 {
+	if n := store.TrendsSpoolDrain(db, snap, time.Minute); n != 0 {
 		t.Errorf("second drain wrote %d rows, want 0", n)
 	}
 	fxWantCounts(t, "second drain", fxCounts(t, db, tables...), want)
@@ -119,8 +121,8 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 func TestSpoolDrainAfterACrashWritesNothingTwice(t *testing.T) {
 	snap := t.TempDir()
 	db := spoolDB(t, snap)
-	row := &trendsRow{Table: "bash_coverage", Cols: []string{"timestamp", "gate"}, Vals: []any{"2026-12-10T10:00:00", "g"}}
-	if !trendsSpool(snap, row) {
+	row := &store.TrendsRow{Table: "bash_coverage", Cols: []string{"timestamp", "gate"}, Vals: []any{"2026-12-10T10:00:00", "g"}}
+	if !store.TrendsSpool(snap, row) {
 		t.Fatal("trendsSpool failed")
 	}
 	names := spoolPending(t, snap)
@@ -137,7 +139,7 @@ func TestSpoolDrainAfterACrashWritesNothingTwice(t *testing.T) {
 	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if n := trendsSpoolDrain(db, snap, time.Minute); n != 0 {
+	if n := store.TrendsSpoolDrain(db, snap, time.Minute); n != 0 {
 		t.Errorf("drain wrote %d rows for an applied receipt", n)
 	}
 	if n := fxInt(t, db, "SELECT COUNT(*) FROM bash_coverage"); n != 0 {
@@ -162,12 +164,12 @@ func TestSpoolDrainKeepsTheFilesWhenTheTransactionIsLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, gate := range []string{"a", "boom", "b"} {
-		if !trendsSpool(snap, &trendsRow{Table: "bash_coverage", Cols: []string{"timestamp", "gate"},
+		if !store.TrendsSpool(snap, &store.TrendsRow{Table: "bash_coverage", Cols: []string{"timestamp", "gate"},
 			Vals: []any{"2026-12-10T10:00:00", gate}}) {
 			t.Fatal("trendsSpool failed")
 		}
 	}
-	if n := trendsSpoolDrain(db, snap, time.Minute); n != 0 {
+	if n := store.TrendsSpoolDrain(db, snap, time.Minute); n != 0 {
 		t.Errorf("drain reported %d rows written from a rolled-back transaction", n)
 	}
 	if got := spoolPending(t, snap); len(got) != 3 {
@@ -183,7 +185,7 @@ func TestSpoolDrainKeepsTheFilesWhenTheTransactionIsLost(t *testing.T) {
 	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	if n := trendsSpoolDrain(db, snap, time.Minute); n != 3 {
+	if n := store.TrendsSpoolDrain(db, snap, time.Minute); n != 3 {
 		t.Errorf("the next drain wrote %d rows, want 3", n)
 	}
 	if got := spoolPending(t, snap); len(got) != 0 {
@@ -204,12 +206,12 @@ func TestSpoolDrainDropsARefusedRowOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, gate := range []string{"a", "bad", "b"} {
-		if !trendsSpool(snap, &trendsRow{Table: "bash_coverage", Cols: []string{"timestamp", "gate"},
+		if !store.TrendsSpool(snap, &store.TrendsRow{Table: "bash_coverage", Cols: []string{"timestamp", "gate"},
 			Vals: []any{"2026-12-10T10:00:00", gate}}) {
 			t.Fatal("trendsSpool failed")
 		}
 	}
-	if n := trendsSpoolDrain(db, snap, time.Minute); n != 2 {
+	if n := store.TrendsSpoolDrain(db, snap, time.Minute); n != 2 {
 		t.Errorf("drain wrote %d rows, want 2", n)
 	}
 	if got := spoolPending(t, snap); len(got) != 0 {
@@ -224,16 +226,16 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 	snap := t.TempDir()
 	db := spoolDB(t, snap)
 	path := filepath.Join(snap, "trends.db")
-	lean := func(sid string) *trendsRow {
+	lean := func(sid string) *store.TrendsRow {
 		r := ptSavingsRow("resume_lean", 900, 0.01, sid, nil, "d", "opus", 0, "local")
 		r.Guard = "resume_lean_once"
 		return r
 	}
 	// fxUUID2 was credited by a row that named it in session_uuid only.
-	if !trendsWriteOrSpool(path, ptSavingsRow("resume_lean", 5, 0, "other", fxUUID2, "d", "opus", 0, "local")) {
+	if !store.TrendsWriteOrSpool(path, ptSavingsRow("resume_lean", 5, 0, "other", fxUUID2, "d", "opus", 0, "local")) {
 		t.Fatal("seed row not written")
 	}
-	if !trendsWriteOrSpool(path, lean(fxUUID1)) || !trendsWriteOrSpool(path, lean(fxUUID1)) {
+	if !store.TrendsWriteOrSpool(path, lean(fxUUID1)) || !store.TrendsWriteOrSpool(path, lean(fxUUID1)) {
 		t.Fatal("unlocked guarded write failed")
 	}
 
@@ -247,7 +249,7 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 	}
 	start := time.Now()
 	for _, sid := range []string{fxUUID1, fxUUID2, "fresh", "fresh"} {
-		if !trendsWriteOrSpool(path, lean(sid)) {
+		if !store.TrendsWriteOrSpool(path, lean(sid)) {
 			t.Fatalf("locked write of %s was neither written nor queued", sid)
 		}
 	}
@@ -256,7 +258,7 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 	}
 	bad := lean("bad")
 	bad.Guard = "no_such_guard"
-	if trendsSpool(snap, bad) {
+	if store.TrendsSpool(snap, bad) {
 		t.Error("a row with an unknown guard was queued")
 	}
 	got := spoolPending(t, snap)
@@ -274,7 +276,7 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A receipt left by a crashed drain stays while its .pending2 file does.
-	gid, _ := trendsSpoolID(got[0])
+	gid, _ := store.TrendsSpoolID(got[0])
 	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +286,7 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	trendsSpoolSweepReceipts(db, trendsSpoolDir(snap))
+	store.TrendsSpoolSweepReceipts(db, store.TrendsSpoolDir(snap))
 	if n := fxInt(t, db, "SELECT COUNT(*) FROM trends_spool_receipts WHERE id = '"+gid+"'"); n != 1 {
 		t.Error("the receipt of a queued .pending2 file was swept")
 	}
@@ -294,8 +296,8 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 	if err := db.Commit(); err != nil {
 		t.Fatal(err)
 	}
-	trendsSpoolDrain(db, snap, time.Minute)
-	trendsSpoolDrain(db, snap, time.Minute)
+	store.TrendsSpoolDrain(db, snap, time.Minute)
+	store.TrendsSpoolDrain(db, snap, time.Minute)
 	for sid, want := range map[string]int64{fxUUID1: 1, fxUUID2: 0, "fresh": 1, "other": 1} {
 		if n := fxInt(t, db, "SELECT COUNT(*) FROM savings_events WHERE session_id = '"+sid+"'"); n != want {
 			t.Errorf("%s: %d resume_lean rows by session_id, want %d", sid, n, want)
@@ -311,7 +313,7 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 func TestSpoolDrainRefusesForeignRecords(t *testing.T) {
 	snap := t.TempDir()
 	db := spoolDB(t, snap)
-	dir := trendsSpoolDir(snap)
+	dir := store.TrendsSpoolDir(snap)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +328,7 @@ func TestSpoolDrainRefusesForeignRecords(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := trendsSpoolDrain(db, snap, time.Minute); n != 0 {
+	if n := store.TrendsSpoolDrain(db, snap, time.Minute); n != 0 {
 		t.Errorf("drain wrote %d foreign rows", n)
 	}
 	if got := spoolPending(t, snap); len(got) != 0 {

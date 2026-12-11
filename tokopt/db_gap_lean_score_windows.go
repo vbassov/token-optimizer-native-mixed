@@ -19,6 +19,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -167,7 +170,7 @@ func dbGapLeanHistory(projects string, floor *float64) []dbGapLeanComp {
 // raises is not stored, so it raises again next time.
 func dbGapLeanScanCompactionsCached(path string) ([]dbGapLeanComp, bool) {
 	fc := dbBuildFileCache
-	version := int64(scanVerGapLean)
+	version := int64(transcript.ScanVerGapLean)
 	size, mtime, statOK := dbFileStat(path)
 	if fc == nil || !statOK {
 		return dbGapLeanScanCompactions(path)
@@ -226,7 +229,7 @@ func dbGapLeanScanCompactions(path string) ([]dbGapLeanComp, bool) {
 			continue
 		}
 		rec, isDict := v.(pyx.JsonObj)
-		if !isDict || colTruthy(colGet(rec, "isSidechain")) || !colCtdJSONEqStr(colGet(rec, "type"), "system") ||
+		if !isDict || store.ColTruthy(colGet(rec, "isSidechain")) || !colCtdJSONEqStr(colGet(rec, "type"), "system") ||
 			!colCtdJSONEqStr(colGet(rec, "subtype"), "compact_boundary") {
 			continue
 		}
@@ -270,7 +273,7 @@ func dbGapLeanScanCompactions(path string) ([]dbGapLeanComp, bool) {
 		}
 		stampV := colGet(rec, "timestamp")
 		stamp := ""
-		if colTruthy(stampV) {
+		if store.ColTruthy(stampV) {
 			s, isStr := stampV.(string)
 			if !isStr {
 				pyx.PtQFail("db_gap_lean_compaction_stamp_type")
@@ -345,7 +348,7 @@ func (g *dbGapLean) scanWindow(path string) dbGapLeanScanned {
 				continue
 			}
 			rec, isDict := v.(pyx.JsonObj)
-			if !isDict || colTruthy(colGet(rec, "isSidechain")) || !colCtdJSONEqStr(colGet(rec, "type"), "assistant") {
+			if !isDict || store.ColTruthy(colGet(rec, "isSidechain")) || !colCtdJSONEqStr(colGet(rec, "type"), "assistant") {
 				continue
 			}
 			msg, isDict := colGet(rec, "message").(pyx.JsonObj)
@@ -359,7 +362,7 @@ func (g *dbGapLean) scanWindow(path string) dbGapLeanScanned {
 			if p := dbGapLeanPrompt(usage); p > s.largest {
 				s.largest = p
 			}
-			if m := colGet(msg, "model"); colTruthy(m) {
+			if m := colGet(msg, "model"); store.ColTruthy(m) {
 				s.model = m
 			}
 		}
@@ -375,7 +378,7 @@ func (g *dbGapLean) resolve(model any, largest int64, key string) int64 {
 		fallback = 967000
 	}
 	var mp *string
-	if colTruthy(model) {
+	if store.ColTruthy(model) {
 		s, isStr := model.(string)
 		if !isStr {
 			pyx.PtQFail("db_gap_lean_model_type") // str() of a non-str model
@@ -443,7 +446,7 @@ func (g *dbGapLean) walk(path string, floor, avoided, threshold int64, noCap boo
 			}
 			continue
 		}
-		if !colCtdJSONEqStr(rtype, "assistant") || colTruthy(colGet(rec, "isSidechain")) || !dtOK || dt < floor {
+		if !colCtdJSONEqStr(rtype, "assistant") || store.ColTruthy(colGet(rec, "isSidechain")) || !dtOK || dt < floor {
 			continue
 		}
 		msg, isDict := dbGapLeanOrDict(colGet(rec, "message")).(pyx.JsonObj)
@@ -460,9 +463,9 @@ func (g *dbGapLean) walk(path string, floor, avoided, threshold int64, noCap boo
 		}
 		model := colGet(msg, "model")
 		rid, hasRid := "", false
-		if x := colGet(rec, "requestId"); colTruthy(x) {
+		if x := colGet(rec, "requestId"); store.ColTruthy(x) {
 			rid, hasRid = dbGapLeanJSONStr(x), true
-		} else if x := colGet(msg, "id"); colTruthy(x) {
+		} else if x := colGet(msg, "id"); store.ColTruthy(x) {
 			rid, hasRid = dbGapLeanJSONStr(x), true
 		}
 		if hasRid {
@@ -473,7 +476,7 @@ func (g *dbGapLean) walk(path string, floor, avoided, threshold int64, noCap boo
 						stopped = "counterfactual_compaction"
 						break
 					}
-					if !colTruthy(model) {
+					if !store.ColTruthy(model) {
 						model = turns[i].model
 					}
 					turns[i] = dbGapLeanTurn{model, ctx}
@@ -564,12 +567,12 @@ func (g *dbGapLean) score(row dbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 			continue
 		}
 		stamp, stOK := colFVStrptime(colGet(obj, "timestamp"))
-		if !colCtdJSONEqStr(colGet(obj, "type"), "assistant") || colTruthy(colGet(obj, "isSidechain")) {
+		if !colCtdJSONEqStr(colGet(obj, "type"), "assistant") || store.ColTruthy(colGet(obj, "isSidechain")) {
 			continue
 		}
 		msg := dbGapLeanMustDict(dbGapLeanOrDict(colGet(obj, "message")))
 		usage := colGet(msg, "usage")
-		if !colTruthy(usage) || !stOK {
+		if !store.ColTruthy(usage) || !stOK {
 			continue
 		}
 		if stamp > ev {

@@ -22,6 +22,8 @@ package main
 import (
 	"strconv"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -48,14 +50,14 @@ func colReplayedReplies(before, after *colReqs) map[string]int64 {
 	for _, k := range before.keys {
 		u := before.m[k]
 		base, ok := colRequestBaseKey(k)
-		if !ok || seen[base] || colTruthy(colGet(u, "advisor")) || !colTruthy(colGet(u, "day")) {
+		if !ok || seen[base] || store.ColTruthy(colGet(u, "advisor")) || !store.ColTruthy(colGet(u, "day")) {
 			continue
 		}
 		net, has := after.m[k]
 		if !has {
 			continue
 		}
-		if n := colGetDef(net, "n", int64(1)); colTruthy(n) && colPyInt(n) > 0 {
+		if n := colGetDef(net, "n", int64(1)); store.ColTruthy(n) && colPyInt(n) > 0 {
 			continue
 		}
 		seen[base] = true
@@ -80,7 +82,7 @@ func colNetReplayedMessages(metrics pyx.JsonObj, before, after *colReqs) pyx.Jso
 			continue
 		}
 		have := int64(0)
-		if v := colGet(row, "message_count"); colTruthy(v) {
+		if v := colGet(row, "message_count"); store.ColTruthy(v) {
 			have = colPyInt(v)
 		}
 		out[i].V = jsonObjSet(colCopyObj(row), "message_count", max(0, have-n))
@@ -97,12 +99,12 @@ func colBilledDays(reqs *colReqs) map[string]bool {
 	}
 	for _, k := range reqs.keys {
 		u := reqs.m[k]
-		if !colTruthy(colGet(u, "day")) {
+		if !store.ColTruthy(colGet(u, "day")) {
 			continue
 		}
 		var sum int64
 		for _, f := range []string{"inp", "out", "cr", "cc"} {
-			if v := colGet(u, f); colTruthy(v) {
+			if v := colGet(u, f); store.ColTruthy(v) {
 				sum += colPyInt(v)
 			}
 		}
@@ -127,7 +129,7 @@ func colWindowMessages(parsed pyx.JsonObj, before, after *colReqs, start, end st
 		if len(billed) > 1 {
 			return 0, false
 		}
-		if v := colGet(parsed, "message_count"); colTruthy(v) {
+		if v := colGet(parsed, "message_count"); store.ColTruthy(v) {
 			return colPyInt(v), true
 		}
 		return 0, true
@@ -138,7 +140,7 @@ func colWindowMessages(parsed pyx.JsonObj, before, after *colReqs, start, end st
 			continue
 		}
 		if row, ok := kv.V.(pyx.JsonObj); ok {
-			if v := colGet(row, "message_count"); colTruthy(v) {
+			if v := colGet(row, "message_count"); store.ColTruthy(v) {
 				sum += colPyInt(v)
 			}
 		}
@@ -164,7 +166,7 @@ func colSharesNothing(db *platform.SqlDB, owner int64) (bool, int, error) {
 		return false, 0, err
 	}
 	for i, r := range rows {
-		if colTruthy(r[0]) {
+		if store.ColTruthy(r[0]) {
 			return false, i + 1, nil
 		}
 	}
@@ -179,7 +181,7 @@ func colSharesNothing(db *platform.SqlDB, owner int64) (bool, int, error) {
 // hook pass reads at most colMsgStampRows rows and colMsgStampClaims claims;
 // a drain runs to the end. The once marker is set only when no row is left.
 // Returns the number stamped; a database error stops it quietly.
-func colStampUnsharedMessages(e *colEnv, db *platform.SqlDB) int {
+func colStampUnsharedMessages(e *store.ColEnv, db *platform.SqlDB) int {
 	total := 0
 	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)"); err != nil {
 		return 0

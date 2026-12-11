@@ -1,4 +1,4 @@
-package main
+package store
 
 // col_schema_views.go: the per-connection counted views.
 //
@@ -45,21 +45,21 @@ const (
 )
 
 var (
-	colFixtureSessionGlobs = []string{"test-session-*", "test-failbuild-*", "failwire-*", "unit-c-never*",
+	ColFixtureSessionGlobs = []string{"test-session-*", "test-failbuild-*", "failwire-*", "unit-c-never*",
 		"torture-*", "f3bench-sess*", "sess_test*"}
 	colMediaToolGlobs           = []string{"*claude-in-chrome__computer*", "*computer_use__*", "*[Ss]creenshot*"}
 	colMediaArchiveEventTypes   = []string{"tool_archive", "tool_archive_refetch_block", "tool_archive_reexpand"}
-	colBenchTranscriptPatterns  = []string{"*/-private-var-folders-*-T-to-bench-M[0-9]-*/*.jsonl", "*/-var-folders-*-T-to-bench-M[0-9]-*/*.jsonl", "*/*-tmp-to-bench-M[0-9]-*/*.jsonl", "*/*-temp-to-bench-M[0-9]-*/*.jsonl", "*/*-Temp-to-bench-M[0-9]-*/*.jsonl", "*/*-TEMP-to-bench-M[0-9]-*/*.jsonl"}
-	colCountedSources           = map[string][2]string{"savings_events": {"counted_savings_events", "savings_events"}, "compression_events": {"counted_compression_events", "compression_events"}}
+	ColBenchTranscriptPatterns  = []string{"*/-private-var-folders-*-T-to-bench-M[0-9]-*/*.jsonl", "*/-var-folders-*-T-to-bench-M[0-9]-*/*.jsonl", "*/*-tmp-to-bench-M[0-9]-*/*.jsonl", "*/*-temp-to-bench-M[0-9]-*/*.jsonl", "*/*-Temp-to-bench-M[0-9]-*/*.jsonl", "*/*-TEMP-to-bench-M[0-9]-*/*.jsonl"}
+	ColCountedSources           = map[string][2]string{"savings_events": {"counted_savings_events", "savings_events"}, "compression_events": {"counted_compression_events", "compression_events"}}
 	colCountedViewSQL           = colCountedViewStatements()
-	colCountedMediaCandidateSQL = colCountedMediaCandidateStatement()
+	ColCountedMediaCandidateSQL = colCountedMediaCandidateStatement()
 )
 
 func colSQLQuote(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
 
 func colFixtureSessionSQL(col string) string {
-	parts := make([]string, len(colFixtureSessionGlobs))
-	for i, g := range colFixtureSessionGlobs {
+	parts := make([]string, len(ColFixtureSessionGlobs))
+	for i, g := range ColFixtureSessionGlobs {
 		parts[i] = col + " GLOB " + colSQLQuote(g)
 	}
 	return "(" + col + " IS NOT NULL AND (" + strings.Join(parts, " OR ") + "))"
@@ -75,8 +75,8 @@ func colMediaGlobSQL(alias string) string {
 
 // colExcludedSessionSQL is fixture_context.excluded_session_sql(alias).
 func colExcludedSessionSQL(alias string) string {
-	parts := make([]string, len(colBenchTranscriptPatterns))
-	for i, p := range colBenchTranscriptPatterns {
+	parts := make([]string, len(ColBenchTranscriptPatterns))
+	for i, p := range ColBenchTranscriptPatterns {
 		parts[i] = "replace(s.jsonl_path, char(92), '/') GLOB '" + p + "'"
 	}
 	return "COALESCE((SELECT CASE WHEN " + strings.Join(parts, " OR ") + " " +
@@ -157,13 +157,13 @@ func colCountedMediaCandidateStatement() string {
 		"AND NOT (e.tokens_saved > 0 AND COALESCE(e.session_id, '') != '' AND " + colSETwinSQL() + ")"
 }
 
-// colEnsureCountedViews is _ensure_counted_views(conn): true when the TEMP
+// ColEnsureCountedViews is _ensure_counted_views(conn): true when the TEMP
 // views counted_savings_events / counted_compression_events are usable.
-func colEnsureCountedViews(db *platform.SqlDB) bool {
+func ColEnsureCountedViews(db *platform.SqlDB) bool {
 	ok, err := colEnsureCountedViewsErr(db)
 	if err != nil {
 		if !colSchIsDBErr(err) {
-			colDBFail(err)
+			ColDBFail(err)
 		}
 		_, _ = db.Exec("DROP VIEW IF EXISTS temp.counted_savings_events")
 		_, _ = db.Exec("DROP VIEW IF EXISTS temp.counted_compression_events")
@@ -225,10 +225,10 @@ func colEnsureCountedViewsErr(db *platform.SqlDB) (bool, error) {
 	return true, nil
 }
 
-// colCountedTable is _counted_table(conn, table).
-func colCountedTable(db *platform.SqlDB, table string) string {
-	if colEnsureCountedViews(db) {
-		return colCountedSources[table][0]
+// ColCountedTable is _counted_table(conn, table).
+func ColCountedTable(db *platform.SqlDB, table string) string {
+	if ColEnsureCountedViews(db) {
+		return ColCountedSources[table][0]
 	}
 	return table
 }
@@ -246,10 +246,10 @@ func colSQLHasUsage(ctx sqlite3.Context, arg ...sqlite3.Value) {
 		ctx.ResultBool(false) // os.stat(None) TypeError; ints/bytes never reach here from jsonl_path
 		return
 	}
-	ctx.ResultBool(colHasUsage(arg[0].Text()))
+	ctx.ResultBool(ColHasUsage(arg[0].Text()))
 }
 
-func colHasUsage(path string) bool {
+func ColHasUsage(path string) bool {
 	if strings.ContainsRune(path, 0) {
 		return false
 	}
@@ -432,7 +432,7 @@ func colProofCurrent(path, size, mtimeNS, parent, fingerprint any) int {
 	if !ok || strings.ContainsRune(par, 0) {
 		return 0
 	}
-	fp, ok := colSessionFingerprint(par)
+	fp, ok := ColSessionFingerprint(par)
 	if !ok {
 		return 0 // ValueError (empty name, unencodable) -> 0
 	}
@@ -448,9 +448,9 @@ func colProofCurrent(path, size, mtimeNS, parent, fingerprint any) int {
 	return 0
 }
 
-// colWinPathStr is str(PureWindowsPath(s)): "/" folded to "\", empty and "."
+// ColWinPathStr is str(PureWindowsPath(s)): "/" folded to "\", empty and "."
 // parts dropped, ".." kept.
-func colWinPathStr(s string) string {
+func ColWinPathStr(s string) string {
 	s = strings.ReplaceAll(s, "/", `\`)
 	vol := filepath.VolumeName(s)
 	rest := s[len(vol):]
@@ -471,9 +471,9 @@ func colWinPathStr(s string) string {
 	return out
 }
 
-// colSessionFingerprint is archive_void_evidence.session_fingerprint(parent):
+// ColSessionFingerprint is archive_void_evidence.session_fingerprint(parent):
 // "" is None (an OSError); ok=false is a ValueError Python raises.
-func colSessionFingerprint(parent string) (fp string, ok bool) {
+func ColSessionFingerprint(parent string) (fp string, ok bool) {
 	now := time.Now()
 	colFingerprintMu.Lock()
 	if e, hit := colFingerprints[parent]; hit && now.Sub(e.at) < colFingerprintTTL {
@@ -509,12 +509,12 @@ var (
 )
 
 func colSessionFingerprintCompute(parent string) (fp string, ok bool) {
-	ps := colWinPathStr(parent)
+	ps := ColWinPathStr(parent)
 	name := filepath.Base(ps)
 	if ps == "." || strings.HasSuffix(ps, `\`) || name == "" {
 		return "", false // with_suffix('') of an empty name
 	}
-	stem := ps[:len(ps)-len(colSchSuffix(name))]
+	stem := ps[:len(ps)-len(ColSchSuffix(name))]
 	dir := stem + `\subagents`
 	files := []string{ps}
 	if entries, err := os.ReadDir(dir); err == nil {
@@ -547,7 +547,7 @@ func colSessionFingerprintCompute(parent string) (fp string, ok bool) {
 		if i > 0 {
 			b.WriteString(", ")
 		}
-		r, ok := colPyReprStr(f)
+		r, ok := ColPyReprStr(f)
 		if !ok {
 			return "", false
 		}
@@ -558,9 +558,9 @@ func colSessionFingerprintCompute(parent string) (fp string, ok bool) {
 	return hex.EncodeToString(sum[:]), true
 }
 
-// colPyReprStr is repr(str) (ok=false: the string is not valid UTF-8, which
+// ColPyReprStr is repr(str) (ok=false: the string is not valid UTF-8, which
 // Python's encode() would refuse).
-func colPyReprStr(s string) (string, bool) {
+func ColPyReprStr(s string) (string, bool) {
 	if !utf8.ValidString(s) {
 		return "", false
 	}

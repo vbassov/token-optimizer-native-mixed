@@ -25,6 +25,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -175,7 +177,7 @@ func faBundledCards(path, section string) map[string]faCard {
 		pyx.PtQFail("prices.json this port cannot judge")
 	}
 	root, ok := doc.(pyx.JsonObj)
-	if err != nil || !ok || !colEqualsOne(pyx.PtQGet(root, "schema", nil)) {
+	if err != nil || !ok || !prices.ColEqualsOne(pyx.PtQGet(root, "schema", nil)) {
 		return out
 	}
 	cards, ok := pyx.PtQGet(root, section, nil).(pyx.JsonObj)
@@ -184,7 +186,7 @@ func faBundledCards(path, section string) map[string]faCard {
 	}
 	for _, kv := range cards {
 		card, ok := kv.V.(pyx.JsonObj)
-		if !ok || pyx.ReMatch(colPriceKeyRe(), kv.K) == nil {
+		if !ok || pyx.ReMatch(prices.ColPriceKeyRe(), kv.K) == nil {
 			continue
 		}
 		rates := faCard{}
@@ -371,13 +373,13 @@ func faGenGroups(m string) (legacy bool, family, major, minor string, found bool
 	if pyx.UnicodeRisky(m) {
 		pyx.PtQFail("model id with characters newer than the Unicode tables")
 	}
-	if g := pyx.ReSearch(colLegacyIDRe(), m); g != nil {
+	if g := pyx.ReSearch(prices.ColLegacyIDRe(), m); g != nil {
 		major, _ = pyx.PtQGroup(g, 1)
 		minor, _ = pyx.PtQGroup(g, 2)
 		family, _ = pyx.PtQGroup(g, 3)
 		return true, family, major, minor, true
 	}
-	if g := pyx.ReSearch(colGenerationRe(), m); g != nil {
+	if g := pyx.ReSearch(prices.ColGenerationRe(), m); g != nil {
 		family, _ = pyx.PtQGroup(g, 1)
 		major, _ = pyx.PtQGroup(g, 2)
 		minor, _ = pyx.PtQGroup(g, 3)

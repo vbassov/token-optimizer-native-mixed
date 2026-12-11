@@ -25,6 +25,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -122,8 +124,8 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 	if !inject.normal {
 		c.Warn("[Token Optimizer] Suppressed intel_digest (context pressure: " + inject.level + ")\n")
 	}
-	s := newPtStore(c.snap, sidSafe)
-	db, err := s.connect()
+	s := store.NewPtStore(c.snap, sidSafe)
+	db, err := s.Connect()
 	digest, est := "", int64(0)
 	if err == nil {
 		drainForRead(s, db, ptStoreReadDrainBudget) // publish queued intel events first
@@ -132,7 +134,7 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 		}
 		est = ssActiveReadTokens(db)
 	}
-	s.close()
+	s.Close()
 	out.WriteString(digest)
 	ptBook(func() { credit.write(e, est) }) // booked once the restored text reached the host
 	return out.String()
@@ -548,7 +550,7 @@ type ssRestoreCredit struct {
 // `except Exception: pass` swallows (no row). A model only the trends view
 // resolves and a rate card the bundled prices do not give hand off.
 func ssPlanRestoreCredit(e *platform.Env, sid, trigger string) *ssRestoreCredit {
-	if !trendsReadyOr(e, "trends.db that _init_trends_db would still migrate", trendsAnyErr) {
+	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate", store.TrendsAnyErr) {
 		return nil
 	}
 	model := resolveSessionModel(e, sid)
@@ -583,6 +585,6 @@ func (cr *ssRestoreCredit) write(e *platform.Env, est int64) {
 	}
 	// A trends.db that stays locked past a short wait queues the row for
 	// collect (trends_spool.go) instead of holding SessionStart up to 5 s.
-	trendsWriteOrSpool(path, ptSavingsRow("checkpoint_restore", est, float64(est)*cr.rate/1e6, cr.sid, cr.uuid, detail,
+	store.TrendsWriteOrSpool(path, ptSavingsRow("checkpoint_restore", est, float64(est)*cr.rate/1e6, cr.sid, cr.uuid, detail,
 		cr.model, cr.unjoinable, platform.PtRunOrigin()))
 }

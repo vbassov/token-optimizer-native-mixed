@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -245,7 +247,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		return nil, true
 	}
 	sid, isStr := sidV.(string)
-	if !isStr || !ptSessionIDOK(sid) {
+	if !isStr || !store.PtSessionIDOK(sid) {
 		return nil, false // TypeError or a random fallback store
 	}
 	re := ptIntelRegex()
@@ -358,25 +360,25 @@ func (j *ptIntelJob) run(r *ptRun) {
 	if j == nil {
 		return
 	}
-	s := newPtStore(r.snap, j.sid)
-	defer s.close()
+	s := store.NewPtStore(r.snap, j.sid)
+	defer s.Close()
 	has := 0
 	if j.hasError {
 		has = 1
 	}
-	_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "activity"}, {K: "tool_name", V: j.tool}, {K: "bucket", V: j.bucket}, {K: "has_error", V: has}, {K: "timestamp", V: platform.PtNow()}})
+	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "activity"}, {K: "tool_name", V: j.tool}, {K: "bucket", V: j.bucket}, {K: "has_error", V: has}, {K: "timestamp", V: platform.PtNow()}})
 	if j.redacts {
 		r.redactStatus()
 	}
 	if len(j.decisions) > 0 {
-		_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "decisions"}, {K: "decisions", V: j.decisions}})
+		_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "decisions"}, {K: "decisions", V: j.decisions}})
 	}
 	if !j.considerIntel {
 		return
 	}
 	// _check_cooldown: any failure counts as "not cooling down".
 	allowed := true
-	if db, err := s.connect(); err == nil {
+	if db, err := s.Connect(); err == nil {
 		if row, err := db.QueryRow("SELECT COUNT(*) FROM context_intel_events WHERE timestamp > ?", platform.PtNow()-300); err == nil && row != nil {
 			if n, ok := row[0].(int64); ok {
 				allowed = n < 3
@@ -386,7 +388,7 @@ func (j *ptIntelJob) run(r *ptRun) {
 	if !allowed {
 		return
 	}
-	_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "intel"}, {K: "tool_name", V: j.fullTool}, {K: "tool_use_id", V: j.toolUseID},
+	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "intel"}, {K: "tool_name", V: j.fullTool}, {K: "tool_use_id", V: j.toolUseID},
 		{K: "summary", V: j.summary}, {K: "output_chars", V: j.outputChars}, {K: "timestamp", V: platform.PtNow()}})
 }
 

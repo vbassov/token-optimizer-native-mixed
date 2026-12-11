@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -24,7 +26,7 @@ const (
 	colTailStudyStaleUS  = 7 * 86400 * 1_000_000 // STUDY_STALE_DAYS
 )
 
-func colTailStudy(e *colEnv) {
+func colTailStudy(e *store.ColEnv) {
 	now := time.Now().UnixMicro() // datetime.now(timezone.utc), naive
 	if made, ok := colTailLoadStudy(e, now); ok && now-made < colTailStudyMaxAgeUS {
 		return
@@ -44,7 +46,7 @@ func colTailStudy(e *colEnv) {
 }
 
 // colTailLoadStudy is load_study(): the computed_at_utc of a usable study.
-func colTailLoadStudy(e *colEnv, now int64) (int64, bool) {
+func colTailLoadStudy(e *store.ColEnv, now int64) (int64, bool) {
 	v, ok := colTailReadJSON(filepath.Join(e.SnapDir, "verbosity-study.json"), "output_reread_study_json")
 	if !ok {
 		return 0, false

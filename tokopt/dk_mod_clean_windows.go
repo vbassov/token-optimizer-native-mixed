@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -86,7 +88,7 @@ func observe(c *dkModCtx, o dkModObs, reason string) bool {
 	if ensureReady(c) != "" {
 		return false // _init_trends_db raised: except Exception
 	}
-	db, err := colConnectTrendsErr(c.e.TrendsPath)
+	db, err := store.ColConnectTrendsErr(c.e.TrendsPath)
 	if err != nil {
 		return false
 	}

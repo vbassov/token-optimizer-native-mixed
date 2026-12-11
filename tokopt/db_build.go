@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -54,7 +56,7 @@ func buildOrder(r *dbRegistry) []string {
 // assembles whatever succeeded.
 func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	defer c.close()
-	root := cacheRoot(c.SnapshotDir)
+	root := transcript.CacheRoot(c.SnapshotDir)
 	if dbBuildFileCache == nil {
 		fc := dbOpenFileCache(root)
 		dbBuildFileCache = fc
@@ -63,24 +65,24 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	// The build is never a hook: it can spend the seconds that deleting the
 	// old file-per-entry caches and the old cache folder takes (in the
 	// background, resumed next time when the process ends first).
-	legacyCacheOnce.Do(func() {
+	transcript.LegacyCacheOnce.Do(func() {
 		go func() {
-			removeLegacyCacheDirs(root)
+			transcript.RemoveLegacyCacheDirs(root)
 			if c.SnapshotDir != "" {
-				cacheRemoveLegacy(c.SnapshotDir, time.Now())
+				transcript.CacheRemoveLegacy(c.SnapshotDir, time.Now())
 			}
 		}()
 	})
 	// The compute cache's migration from the old layout and its maintenance
 	// (size cap, rows of deleted transcripts, free pages) run here, never in a
 	// hook.
-	if start := time.Now(); computeMigrateOld(root) > 0 &&
+	if start := time.Now(); transcript.ComputeMigrateOld(root) > 0 &&
 		os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMING") == "1" {
 		fmt.Fprintf(os.Stderr, "timing compute-cache-migrate %.2fs\n", time.Since(start).Seconds())
 	}
 	defer func() {
 		start := time.Now()
-		computeCacheMaintain()
+		transcript.ComputeCacheMaintain()
 		if os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_TIMING") == "1" {
 			fmt.Fprintf(os.Stderr, "timing compute-cache-maintain %.2fs\n", time.Since(start).Seconds())
 		}

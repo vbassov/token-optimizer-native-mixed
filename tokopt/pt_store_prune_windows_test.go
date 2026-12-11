@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -90,7 +92,7 @@ func TestStorePruneDeletesOnlyOldIdleStoresOfThePlugin(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	n := ptPruneOldStores(dir, "live", now, now.Add(-48*time.Hour), now.Add(time.Minute))
+	n := store.PtPruneOldStores(dir, "live", now, now.Add(-48*time.Hour), now.Add(time.Minute))
 
 	if n != 2 {
 		t.Errorf("deleted %d stores, want 2 (gone, empty)", n)
@@ -123,7 +125,7 @@ func TestStorePruneKeepsAnEventQueuedDuringTheRemoval(t *testing.T) {
 	spFile(t, filepath.Join(spool, "new.pending"), []byte("{}"), now)
 	spFile(t, filepath.Join(spool, "new.123.writing"), []byte("{"), now)
 
-	ptStoreRemoveSpool(spool, cutoff)
+	store.PtStoreRemoveSpool(spool, cutoff)
 
 	if spExists(filepath.Join(spool, "e1.pending")) {
 		t.Error("the old event was kept")
@@ -141,7 +143,7 @@ func TestStorePruneKeepsAnEventQueuedDuringTheRemoval(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ptStoreRemoveSpool(spool, cutoff)
+	store.PtStoreRemoveSpool(spool, cutoff)
 	if spExists(spool) {
 		t.Error("an emptied queue folder was kept")
 	}
@@ -159,7 +161,7 @@ func TestStorePruneRefusesALinkedStoreFolder(t *testing.T) {
 	pgTestJunction(t, link, target)
 
 	now := time.Now()
-	if n := ptPruneOldStores(link, "", now, now.Add(-48*time.Hour), now.Add(time.Minute)); n != 0 {
+	if n := store.PtPruneOldStores(link, "", now, now.Add(-48*time.Hour), now.Add(time.Minute)); n != 0 {
 		t.Errorf("deleted %d stores through a junction", n)
 	}
 	if !spExists(filepath.Join(target, "gone.db")) {
@@ -201,7 +203,7 @@ func spStaleWAL(t *testing.T, dir, name string, mtime time.Time) {
 
 func spPrune(dir string) int {
 	now := time.Now()
-	return ptPruneOldStores(dir, "", now, now.Add(-48*time.Hour), now.Add(time.Minute))
+	return store.PtPruneOldStores(dir, "", now, now.Add(-48*time.Hour), now.Add(time.Minute))
 }
 
 func TestStorePruneFoldsAStaleWAL(t *testing.T) {
@@ -295,7 +297,7 @@ func TestStorePruneKeepsAStaleWALStoreWithAYoungPendingEvent(t *testing.T) {
 func TestStoreRetentionHoursKnob(t *testing.T) {
 	for raw, want := range map[string]int64{"": 48, "1_0": 48, "abc": 48, "0": 1, "-5": 1, "72": 72, "99999": 720} {
 		t.Setenv("TOKEN_OPTIMIZER_CACHE_RETENTION_HOURS", raw)
-		if got := ptStoreRetentionHours(); got != want {
+		if got := store.PtStoreRetentionHours(); got != want {
 			t.Errorf("%q: %d hours, want %d", raw, got, want)
 		}
 	}

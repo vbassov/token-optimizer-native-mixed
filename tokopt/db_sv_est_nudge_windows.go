@@ -30,6 +30,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -92,7 +94,7 @@ type dbSvEstNudgeOutcome struct {
 
 // dbSvEstNudgeResolve mirrors nudge_followthrough.resolve(facade, conn).
 func dbSvEstNudgeResolve(c *dbCtx) {
-	conn, err := colConnectTrendsErr(c.TrendsDB)
+	conn, err := store.ColConnectTrendsErr(c.TrendsDB)
 	if err != nil {
 		pyx.PtQFail("db_sv_est_nudge_conn") // the summary's own connection is open in Python
 	}
@@ -119,7 +121,7 @@ func dbSvEstNudgeClass(err error) string {
 }
 
 func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
-	_, err := conn.Exec(trendsNudgeEventsSQL)
+	_, err := conn.Exec(store.TrendsNudgeEventsSQL)
 	dbSvEstNudgeCheck(err)
 	dbSvEstNudgeCheck(conn.Commit())
 	n.revalidate(conn)

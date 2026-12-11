@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -43,7 +45,7 @@ func cmSessionIDFromEnv() string {
 
 // cmLedger is codemap_ledger._connect(): trends.db with the ledger tables.
 func cmLedger(snap string) (*platform.SqlDB, error) {
-	if err := mkdirLeafMode(snap, 0o777); err != nil {
+	if err := store.MkdirLeafMode(snap, 0o777); err != nil {
 		return nil, err
 	}
 	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
@@ -176,7 +178,7 @@ func cmDumpsCompact(b *strings.Builder, v any) {
 // cmWritePending is _write_pending(data); OSError is swallowed.
 func cmWritePending(snap string, data pyx.JsonObj) {
 	p := cmPendingPath(snap)
-	if mkdirLeafMode(filepath.Dir(p), 0o777) != nil {
+	if store.MkdirLeafMode(filepath.Dir(p), 0o777) != nil {
 		return
 	}
 	var b strings.Builder

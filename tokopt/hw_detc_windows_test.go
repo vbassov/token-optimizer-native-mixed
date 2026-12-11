@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 )
 
 // A transcript over LARGE_BYTES is read through transcript-index.db.
@@ -16,7 +18,7 @@ func TestHwDetcOpenLarge(t *testing.T) {
 	if err := os.WriteFile(path, []byte(line), 0o666); err != nil {
 		t.Fatal(err)
 	}
-	r, maxLine, err := detcOpen(path, largeBytes+1)
+	r, maxLine, err := detcOpen(path, transcript.LargeBytes+1)
 	if err != nil {
 		t.Fatal(err)
 	}

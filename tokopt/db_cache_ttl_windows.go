@@ -20,6 +20,8 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -62,8 +64,8 @@ func dbCacheStateOf(c *dbCtx) *dbCacheState {
 }
 
 // dbCacheFindFiles is `[fp for fp, _m, _p in _find_all_jsonl_files(days)]`, [] where it raises.
-func dbCacheFindFiles(e *colEnv, days int64) (files []string) {
-	if _, raised := platform.CatchAs[colHandoff](func() {
+func dbCacheFindFiles(e *store.ColEnv, days int64) (files []string) {
+	if _, raised := platform.CatchAs[store.ColHandoff](func() {
 		for _, f := range colFindAllJSONLDays(e, int(days)) {
 			files = append(files, f.Path)
 		}
@@ -74,7 +76,7 @@ func dbCacheFindFiles(e *colEnv, days int64) (files []string) {
 }
 
 // dbCacheFileSummary mirrors ttl_file_memo.summary for the claude runtime (candidate floor 300).
-func dbCacheFileSummary(c *dbCtx, e *colEnv, path string) *dbCacheFacts {
+func dbCacheFileSummary(c *dbCtx, e *store.ColEnv, path string) *dbCacheFacts {
 	st := dbCacheStateOf(c)
 	key := ""
 	if fi, err := os.Stat(path); err == nil {
@@ -93,7 +95,7 @@ func dbCacheFileSummary(c *dbCtx, e *colEnv, path string) *dbCacheFacts {
 // dbCacheSummarize mirrors ttl_file_memo._summarize(f, filepath, parse_session_turns, "claude",
 // tier_data, 300). A transcript the native compute cannot parse is handed off (Python parses it
 // itself, and its result is not known here).
-func dbCacheSummarize(c *dbCtx, e *colEnv, path string) *dbCacheFacts {
+func dbCacheSummarize(c *dbCtx, e *store.ColEnv, path string) *dbCacheFacts {
 	raw, ok := colTurns(e, path)
 	if !ok {
 		pyx.PtQFail("db_cache_turns_unavailable")

@@ -22,6 +22,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -220,7 +223,7 @@ func dbPricingSessionModelReprice(c *dbCtx, db *platform.SqlDB, cutoff string, s
 	if sessionUUID != nil {
 		params = append(params, *sessionUUID, *sessionUUID)
 	}
-	sql := dbPricingRepriceSQL(colCountedTable(db, "savings_events"), slCols["model_usage_json"],
+	sql := dbPricingRepriceSQL(store.ColCountedTable(db, "savings_events"), slCols["model_usage_json"],
 		slCols["all_model_usage_json"], byDay, sessionUUID != nil, seCols["model"])
 	rows, err := db.Query(sql, params...)
 	if err != nil {
@@ -395,7 +398,7 @@ func dbPricingFromISODate(s string) (time.Time, bool) {
 	if !shaped {
 		pyx.PtQFail("db_pricing_model_daily_date_shape")
 	}
-	if !colActivityDay(s) {
+	if !store.ColActivityDay(s) {
 		return time.Time{}, false // month / day out of range: ValueError
 	}
 	t, err := time.Parse("2006-01-02", s)
@@ -515,7 +518,7 @@ func dbPricingAddRoutingBuckets(dst *pyx.JsonObj, parts pyx.JsonObj) {
 
 // dbPricingNormalizes is bool(_normalize_model_name(model)).
 func dbPricingNormalizes(model string) bool {
-	n, ok := colNormalizeModelName(model)
+	n, ok := prices.ColNormalizeModelName(model)
 	return ok && n != ""
 }
 
@@ -528,7 +531,7 @@ func dbPricingRoutingUsageByModel(c *dbCtx, days int, since, until string) pyx.J
 	if err != nil {
 		return pyx.JsonObj{}
 	}
-	if colEnsureActivityView(db) != nil {
+	if store.ColEnsureActivityView(db) != nil {
 		return pyx.JsonObj{}
 	}
 	cols, err := dbPricingColumns(db, "session_log")
@@ -641,7 +644,7 @@ func dbPricingBillable(d pyx.JsonObj) int64 {
 // dbPricingSafeJSONDict mirrors sessions._safe_json_dict(raw) for a SQL cell.
 func dbPricingSafeJSONDict(raw any) pyx.JsonObj {
 	defer dbGuard(dbPricingGuard)
-	return colSafeJSONDict(raw)
+	return store.ColSafeJSONDict(raw)
 }
 
 // dbPricingRoutingPendingSessions mirrors pricing._routing_pending_sessions(days=30, since=None,
@@ -704,7 +707,7 @@ func dbPricingRoutingPendingSessions(c *dbCtx, days int, since, until string) in
 			lastDay = pyx.RuneHead(dbPricingSQLStr(r[3]), 10)
 		}
 		if lastDay == "" && dbPricingSQLTruthy(r[1]) {
-			if days := colActivityDays(dbPricingSafeJSONDict(r[1])); len(days) > 0 {
+			if days := store.ColActivityDays(dbPricingSafeJSONDict(r[1])); len(days) > 0 {
 				lastDay = days[len(days)-1]
 			}
 		}

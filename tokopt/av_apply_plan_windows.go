@@ -42,7 +42,7 @@ func (dbSvStoryExc) avClass() string    { return "Exception" }
 func (e ssStructRaise) avClass() string { return avExcClass(e.what) }
 
 // avCatch runs fn as `try: ... except Exception:`; name is the class of the
-// exception caught ("" when fn returned). Hand-offs (pyx.PtQFail, colFail) are
+// exception caught ("" when fn returned). Hand-offs (pyx.PtQFail, store.ColFail) are
 // not exceptions and go on up.
 func avCatch(fn func()) string {
 	if e, caught := platform.CatchAs[avCaught](fn); caught {
@@ -165,7 +165,7 @@ func avCard(x *avCtx, model any, perRequest bool, fullInput float64) map[string]
 	if !ok {
 		pyx.PtQFail("rate card of a model that is not a str")
 	}
-	card := dbPricingTables(x.db).card(m, dbPricingTier(x.db))
+	card := dbPricingTables(x.db).Card(m, dbPricingTier(x.db))
 	if card.Kind != "claude" || len(card.Rates) == 0 {
 		return nil
 	}

@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -73,10 +75,10 @@ func upsPlanServe(snap, sidSafe string, files []string) *upsServe {
 	if len(paths) > 25 {
 		paths = paths[:25]
 	}
-	s := newPtStore(snap, sidSafe)
+	s := store.NewPtStore(snap, sidSafe)
 	epoch := int64(0)
-	if platform.IsFileFollow(s.dbPath) {
-		db, ok := platform.SqlConnectRO(s.dbPath, 25*time.Millisecond)
+	if platform.IsFileFollow(s.DbPath) {
+		db, ok := platform.SqlConnectRO(s.DbPath, 25*time.Millisecond)
 		if !ok {
 			pyx.PtQFail("session store that hint_epoch cannot read")
 		}
@@ -101,11 +103,11 @@ func (v *upsServe) run(snap string) {
 	if v == nil {
 		return
 	}
-	s := newPtStore(snap, v.sid)
-	defer s.close()
+	s := store.NewPtStore(snap, v.sid)
+	defer s.Close()
 	list := make([]any, len(v.paths))
 	for i, p := range v.paths {
 		list[i] = p
 	}
-	_ = s.enqueue(pyx.JsonObj{{K: "kind", V: "hint_serves"}, {K: "paths", V: list}, {K: "timestamp", V: platform.PtNow()}, {K: "reset_epoch", V: v.epoch}})
+	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "hint_serves"}, {K: "paths", V: list}, {K: "timestamp", V: platform.PtNow()}, {K: "reset_epoch", V: v.epoch}})
 }

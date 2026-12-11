@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -63,18 +65,18 @@ func (r *colReqs) obj() pyx.JsonObj {
 
 // colReqsOf is a parsed "request_usage" dict as colReqs (nil for a falsy value).
 func colReqsOf(v any) *colReqs {
-	if !colTruthy(v) {
+	if !store.ColTruthy(v) {
 		return nil
 	}
 	o, ok := v.(pyx.JsonObj)
 	if !ok {
-		colFail("request_usage_not_a_dict")
+		store.ColFail("request_usage_not_a_dict")
 	}
 	r := newColReqs()
 	for _, kv := range o {
 		u, ok := kv.V.(pyx.JsonObj)
 		if !ok {
-			colFail("request_usage_entry_not_a_dict")
+			store.ColFail("request_usage_entry_not_a_dict")
 		}
 		r.set(kv.K, u)
 	}
@@ -130,7 +132,7 @@ func colHashText(v any) int64 {
 	case float64:
 		return colStableHash63(pyx.FloatStr(x))
 	}
-	colFail("hash_of_blob")
+	store.ColFail("hash_of_blob")
 	return 0
 }
 
@@ -140,16 +142,16 @@ func colLiveUsageOwners(db *platform.SqlDB) map[int64]bool {
 	for _, table := range []string{"session_log", "session_log_aliases"} {
 		rows, err := db.Query("SELECT session_uuid, jsonl_path FROM " + table)
 		if err != nil {
-			if colDBErr(err) != nil {
+			if store.ColDBErr(err) != nil {
 				continue
 			}
 			panic(err)
 		}
 		for _, r := range rows {
-			if colTruthy(r[0]) {
+			if store.ColTruthy(r[0]) {
 				live[colHashText(r[0])] = true
 			}
-			if colTruthy(r[1]) {
+			if store.ColTruthy(r[1]) {
 				live[colHashText(r[1])] = true
 			}
 		}
@@ -189,7 +191,7 @@ func colClaimStateUnknown(db *platform.SqlDB, ownerID string, keys []string, liv
 		rows, err := db.Query("SELECT request_hash, owner_hash, calls, inp, out, cr, cc, cc_1h, cc_5m, model, day "+
 			"FROM usage_request_claims WHERE request_hash IN ("+strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")+")", args...)
 		if err != nil {
-			if colDBErr(err) != nil {
+			if store.ColDBErr(err) != nil {
 				return map[string]*colShare{}, map[string]*colShare{}, false
 			}
 			panic(err)
@@ -210,7 +212,7 @@ func colClaimStateUnknown(db *platform.SqlDB, ownerID string, keys []string, liv
 			}
 			base, ok := byHash[rh]
 			if !ok {
-				colFail("claim_row_hash_not_requested")
+				store.ColFail("claim_row_hash_not_requested")
 			}
 			sh := target[base]
 			if sh == nil {
@@ -261,7 +263,7 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 				entry = jsonObjSet(entry, "day", colOr(prior.day, colGet(u, "day")))
 				rec := prior.model
 				keep := false
-				if colTruthy(rec) {
+				if store.ColTruthy(rec) {
 					s := pyx.PtQStr(rec)
 					keep = s != "unknown" && !strings.HasPrefix(s, "<")
 				}
@@ -291,7 +293,7 @@ func colRetainedRequests(db *platform.SqlDB, ownerID string, keys []string) *col
 	rows, err := db.Query("SELECT request_hash, calls, inp, out, cr, cc, cc_1h, cc_5m, model, day "+
 		"FROM usage_request_claims WHERE owner_hash = ?", colStableHash63(ownerID))
 	if err != nil {
-		if colDBErr(err) != nil {
+		if store.ColDBErr(err) != nil {
 			return kept
 		}
 		panic(err)
@@ -303,11 +305,11 @@ func colRetainedRequests(db *platform.SqlDB, ownerID string, keys []string) *col
 		}
 		anyField := false
 		for j := range colShareFields {
-			if colTruthy(r[2+j]) {
+			if store.ColTruthy(r[2+j]) {
 				anyField = true
 			}
 		}
-		if !colTruthy(r[1]) && !anyField {
+		if !store.ColTruthy(r[1]) && !anyField {
 			continue
 		}
 		entry := make(pyx.JsonObj, 0, 9)
@@ -332,7 +334,7 @@ func colClaimRequests(db *platform.SqlDB, ownerID string, net *colReqs) {
 		}
 		u := net.m[key]
 		calls := int64(0)
-		if !colTruthy(colGet(u, "advisor")) {
+		if !store.ColTruthy(colGet(u, "advisor")) {
 			calls = colPyInt(colGetDef(u, "n", int64(1)))
 		}
 		h := colStableHash63(base)
@@ -372,7 +374,7 @@ func colClaimRequests(db *platform.SqlDB, ownerID string, net *colReqs) {
 	if len(batch) == 0 {
 		return
 	}
-	if _, err := colSchExecManyRaw(db, q, batch); err != nil && colDBErr(err) == nil {
+	if _, err := store.ColSchExecManyRaw(db, q, batch); err != nil && store.ColDBErr(err) == nil {
 		panic(err)
 	}
 }
@@ -439,7 +441,7 @@ func colMergeDailyUsage(into pyx.JsonObj, other any) pyx.JsonObj {
 		}
 		dstDay, isObj := colGetDef(into, dkv.K, nil).(pyx.JsonObj)
 		if _, has := pyx.JsonObjGet(into, dkv.K); has && !isObj {
-			colFail("daily_usage_day_not_a_dict")
+			store.ColFail("daily_usage_day_not_a_dict")
 		}
 		if dstDay == nil {
 			dstDay = pyx.JsonObj{}
@@ -451,7 +453,7 @@ func colMergeDailyUsage(into pyx.JsonObj, other any) pyx.JsonObj {
 			}
 			dst, isObj := colGetDef(dstDay, mkv.K, nil).(pyx.JsonObj)
 			if _, has := pyx.JsonObjGet(dstDay, mkv.K); has && !isObj {
-				colFail("daily_usage_model_not_a_dict")
+				store.ColFail("daily_usage_model_not_a_dict")
 			}
 			if dst == nil {
 				dst = pyx.JsonObj{}
@@ -467,11 +469,11 @@ func colMergeDailyUsage(into pyx.JsonObj, other any) pyx.JsonObj {
 }
 
 // colParse is _parse_session_jsonl(path) as a dict (nil = None).
-func colParse(e *colEnv, path string) pyx.JsonObj { return colDepParseSession(e, path) }
+func colParse(e *store.ColEnv, path string) pyx.JsonObj { return colDepParseSession(e, path) }
 
 // colSessionMergedRequests is _session_merged_requests(filepath, parsed,
 // subagent_files) (nil = None).
-func colSessionMergedRequests(e *colEnv, path string, parsed pyx.JsonObj, subs []string) *colReqs {
+func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, subs []string) *colReqs {
 	type pf struct {
 		path string
 		p    pyx.JsonObj
@@ -512,10 +514,10 @@ func colSessionMergedRequests(e *colEnv, path string, parsed pyx.JsonObj, subs [
 			}
 			var days []string
 			for _, d := range []any{colGet(prev, "day"), colGet(u, "day")} {
-				if colTruthy(d) {
+				if store.ColTruthy(d) {
 					s, ok := d.(string)
 					if !ok {
-						colFail("request_day_not_str")
+						store.ColFail("request_day_not_str")
 					}
 					days = append(days, s)
 				}
@@ -527,10 +529,10 @@ func colSessionMergedRequests(e *colEnv, path string, parsed pyx.JsonObj, subs [
 			}
 			var models []string
 			for _, m := range []any{colGet(prev, "model"), colGet(u, "model")} {
-				if colTruthy(m) {
+				if store.ColTruthy(m) {
 					s, ok := m.(string)
 					if !ok {
-						colFail("request_model_not_str")
+						store.ColFail("request_model_not_str")
 					}
 					if s != "unknown" {
 						models = append(models, s)
@@ -569,11 +571,11 @@ type colAggTotals struct {
 func colReqField(u pyx.JsonObj, k string) int64 {
 	v, ok := pyx.JsonObjGet(u, k)
 	if !ok {
-		colFail("request_usage_key_error")
+		store.ColFail("request_usage_key_error")
 	}
 	n, isNum := colNum(v)
 	if !isNum || n.IsF {
-		colFail("request_usage_non_int")
+		store.ColFail("request_usage_non_int")
 	}
 	return n.I
 }
@@ -592,16 +594,16 @@ func colAggregateTotals(requests *colReqs) colAggTotals {
 		t.cacheCreate += cc
 		t.cc1h += colReqField(u, "cc_1h")
 		t.cc5m += colReqField(u, "cc_5m")
-		if !colTruthy(colGet(u, "advisor")) && colTruthy(colGetDef(u, "n", int64(1))) {
+		if !store.ColTruthy(colGet(u, "advisor")) && store.ColTruthy(colGetDef(u, "n", int64(1))) {
 			t.apiCalls++
 		}
 		mv, ok := pyx.JsonObjGet(u, "model")
 		if !ok {
-			colFail("request_usage_key_error")
+			store.ColFail("request_usage_key_error")
 		}
 		model, ok := mv.(string)
 		if !ok {
-			colFail("request_model_not_str")
+			store.ColFail("request_model_not_str")
 		}
 		prev, _ := colGet(t.modelUsage, model).(int64)
 		t.modelUsage = jsonObjSet(t.modelUsage, model, prev+inp+cc+out)
@@ -671,7 +673,7 @@ func colStaleUsageRowPaths(db *platform.SqlDB) map[string]bool {
 	rows, err := db.Query("SELECT jsonl_path FROM session_log WHERE jsonl_path IS NOT NULL "+
 		"AND (usage_parser_version IS NULL OR usage_parser_version < ?)", int64(colUsageParserVersion))
 	if err != nil {
-		if colDBErr(err) != nil {
+		if store.ColDBErr(err) != nil {
 			return map[string]bool{}
 		}
 		panic(err)
@@ -686,7 +688,7 @@ func colStaleUsageRowPaths(db *platform.SqlDB) map[string]bool {
 		for _, r := range rows {
 			out[pyx.PtQStr(r[0])] = true
 		}
-	} else if colDBErr(err) == nil {
+	} else if store.ColDBErr(err) == nil {
 		panic(err)
 	}
 	return out
@@ -702,14 +704,14 @@ func colStampUsageParserVersion(db *platform.SqlDB, path string) {
 }
 
 // colSessionDailyMetrics is _session_daily_metrics(parsed, subagent_files).
-func colSessionDailyMetrics(e *colEnv, parsed pyx.JsonObj, subs []string) pyx.JsonObj {
+func colSessionDailyMetrics(e *store.ColEnv, parsed pyx.JsonObj, subs []string) pyx.JsonObj {
 	metrics := colDeepCopy(colObjOrEmpty(colGet(parsed, "daily_metrics"))).(pyx.JsonObj)
 	for _, path := range subs {
 		child := colParse(e, path)
 		for _, dkv := range colObjOrEmpty(colGet(child, "daily_metrics")) {
 			values, ok := dkv.V.(pyx.JsonObj)
 			if !ok {
-				colFail("daily_metrics_day_not_a_dict")
+				store.ColFail("daily_metrics_day_not_a_dict")
 			}
 			target, has := pyx.JsonObjGet(metrics, dkv.K)
 			tgt, isObj := target.(pyx.JsonObj)
@@ -717,7 +719,7 @@ func colSessionDailyMetrics(e *colEnv, parsed pyx.JsonObj, subs []string) pyx.Js
 				tgt = pyx.JsonObj{{K: "message_count", V: int64(0)}, {K: "duration_minutes", V: int64(0)},
 					{K: "skills", V: pyx.JsonObj{}}, {K: "subagents", V: pyx.JsonObj{}}, {K: "tool_calls", V: pyx.JsonObj{}}}
 			} else if !isObj {
-				colFail("daily_metrics_day_not_a_dict")
+				store.ColFail("daily_metrics_day_not_a_dict")
 			}
 			for _, name := range []string{"skills", "subagents"} {
 				src, has := pyx.JsonObjGet(values, name)
@@ -726,7 +728,7 @@ func colSessionDailyMetrics(e *colEnv, parsed pyx.JsonObj, subs []string) pyx.Js
 				}
 				srcObj, ok := src.(pyx.JsonObj)
 				if !ok {
-					colFail("daily_metrics_counts_not_a_dict")
+					store.ColFail("daily_metrics_counts_not_a_dict")
 				}
 				for _, ckv := range srcObj {
 					cur, has := pyx.JsonObjGet(tgt, name)
@@ -735,7 +737,7 @@ func colSessionDailyMetrics(e *colEnv, parsed pyx.JsonObj, subs []string) pyx.Js
 					}
 					curObj, ok := cur.(pyx.JsonObj)
 					if !ok {
-						colFail("daily_metrics_counts_not_a_dict")
+						store.ColFail("daily_metrics_counts_not_a_dict")
 					}
 					curObj = jsonObjSet(curObj, ckv.K, colAddNum(colGetDef(curObj, ckv.K, int64(0)), ckv.V))
 					tgt = jsonObjSet(tgt, name, curObj)
@@ -753,7 +755,7 @@ func colActivityBounds(maps ...any) []string {
 	set := map[string]bool{}
 	for _, m := range maps {
 		if o, ok := m.(pyx.JsonObj); ok {
-			for _, d := range colActivityDays(o) {
+			for _, d := range store.ColActivityDays(o) {
 				set[d] = true
 			}
 		}
@@ -769,7 +771,7 @@ func colActivityBounds(maps ...any) []string {
 // colSessionDailyUsage is _session_daily_usage(filepath, parsed,
 // subagent_files, conn, live_owners). parsed nil: parsed here (Python's None);
 // subs nil with haveSubs false: _session_subagent_files; db nil: no claims.
-func colSessionDailyUsage(e *colEnv, path string, parsed pyx.JsonObj, subs []string, haveSubs bool, db *platform.SqlDB, live map[int64]bool) pyx.JsonObj {
+func colSessionDailyUsage(e *store.ColEnv, path string, parsed pyx.JsonObj, subs []string, haveSubs bool, db *platform.SqlDB, live map[int64]bool) pyx.JsonObj {
 	if parsed == nil {
 		parsed = colParse(e, path)
 	}
@@ -814,7 +816,7 @@ type colEvidence struct {
 // subagent_files, conn, live_owners); nil when the transcript does not parse.
 // parsed nil means None (parsed here); haveSubs false means subagent_files
 // None; db nil means conn None.
-func colSessionActivityEvidence(e *colEnv, path string, parsed pyx.JsonObj, subs []string, haveSubs bool, db *platform.SqlDB, live map[int64]bool) *colEvidence {
+func colSessionActivityEvidence(e *store.ColEnv, path string, parsed pyx.JsonObj, subs []string, haveSubs bool, db *platform.SqlDB, live map[int64]bool) *colEvidence {
 	if parsed == nil {
 		parsed = colParse(e, path)
 		if parsed == nil {
@@ -881,12 +883,12 @@ func colDailyCalls(parsed pyx.JsonObj, reqs *colReqs) pyx.JsonObj {
 	}
 	for _, k := range reqs.keys {
 		u := reqs.m[k]
-		if colTruthy(colGet(u, "advisor")) || !colTruthy(colGetDef(u, "n", int64(1))) || !colTruthy(colGet(u, "day")) {
+		if store.ColTruthy(colGet(u, "advisor")) || !store.ColTruthy(colGetDef(u, "n", int64(1))) || !store.ColTruthy(colGet(u, "day")) {
 			continue
 		}
 		day, ok := colGet(u, "day").(string)
 		if !ok {
-			colFail("request_day_not_str")
+			store.ColFail("request_day_not_str")
 		}
 		calls = jsonObjSet(calls, day, colAddNum(colGetDef(calls, day, int64(0)), int64(1)))
 	}

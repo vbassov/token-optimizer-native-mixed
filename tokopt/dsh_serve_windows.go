@@ -46,6 +46,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -119,7 +121,7 @@ func (s *dshServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// An exception escaping do_GET/do_POST drops the connection.
 		if p := recover(); p != nil {
 			switch p.(type) {
-			case pyx.PtQUnsure, colHandoff:
+			case pyx.PtQUnsure, store.ColHandoff:
 				panic(http.ErrAbortHandler)
 			}
 			panic(p)
@@ -551,7 +553,7 @@ func (s *dshServer) postSessionTurns(w http.ResponseWriter, r *http.Request, bod
 
 // dshTurns is parse_session_turns(path); ok=false where the port is unsure.
 func dshTurns(path string) (turns any, ok bool) {
-	if catchHandoff(func() {
+	if store.CatchHandoff(func() {
 		if e, live := newColEnvLive(time.Now()); live {
 			turns, ok = colTurns(e, path)
 		}

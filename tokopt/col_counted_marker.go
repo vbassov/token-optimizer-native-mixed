@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -28,7 +30,7 @@ type colCtdMarkStats struct {
 // deadline_seconds, quiet): it returns stats["done"]. maxFiles is a count,
 // colMarkerDefault (120) or colMarkerUnlimited (None); deadlineSeconds <= 0
 // is None. The Python default deadline is colCountedPassDeadline (6.0).
-func colCountedMarkerBackfill(e *colEnv, maxFiles int, deadlineSeconds float64) (done bool) {
+func colCountedMarkerBackfill(e *store.ColEnv, maxFiles int, deadlineSeconds float64) (done bool) {
 	st := &colCtdMarkStats{}
 	colCtdGuard(func() { colCtdMarkerPass(e, e.DB, maxFiles, deadlineSeconds, st) })
 	return st.done
@@ -41,13 +43,13 @@ func colCountedMarkerBackfill(e *colEnv, maxFiles int, deadlineSeconds float64) 
 // Python ends with _counted_rollup_rows(_counted_stored_rows(conn)) into
 // stats["pricing_coverage"], a pure read nobody on this path uses; it is left
 // out (it only matters when it raises, on malformed stored rows).
-func colCountedBackfillAll(e *colEnv) (pendingSessions int, markerDone bool) {
+func colCountedBackfillAll(e *store.ColEnv) (pendingSessions int, markerDone bool) {
 	db := e.DB
 	pendingSessions = colCountedUpdate(e, 1_000_000_000, 0)
 	cursor := func() (string, bool) {
 		row, err := db.QueryRow("SELECT value FROM token_optimizer_meta WHERE key=?", colCtdMetaMarkerCursor)
 		if err != nil {
-			if colDBErr(err) == nil {
+			if store.ColDBErr(err) == nil {
 				panic(err)
 			}
 			return "\x00none", true // None (sqlite3.Error)
@@ -65,7 +67,7 @@ func colCountedBackfillAll(e *colEnv) (pendingSessions int, markerDone bool) {
 	}
 	first, ok := cursor()
 	if !ok {
-		colFail("counted_marker_cursor_type")
+		store.ColFail("counted_marker_cursor_type")
 	}
 	seen := map[string]bool{first: true}
 	for i := 0; i < 1000; i++ {
@@ -77,7 +79,7 @@ func colCountedBackfillAll(e *colEnv) (pendingSessions int, markerDone bool) {
 		}
 		cur, ok := cursor()
 		if !ok {
-			colFail("counted_marker_cursor_type")
+			store.ColFail("counted_marker_cursor_type")
 		}
 		if seen[cur] {
 			break
@@ -95,7 +97,7 @@ func colCtdCommitMarkerCursor(db *platform.SqlDB, cursor string) {
 	colCtdCommit(db)
 }
 
-func colCtdMarkerPass(e *colEnv, db *platform.SqlDB, maxFiles int, deadline float64, st *colCtdMarkStats) {
+func colCtdMarkerPass(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadline float64, st *colCtdMarkStats) {
 	if maxFiles == colMarkerDefault {
 		maxFiles = colCtdMarkerFilesPerPass
 	}
@@ -118,7 +120,7 @@ func colCtdMarkerPass(e *colEnv, db *platform.SqlDB, maxFiles int, deadline floa
 		detail := colCtdRowDetail(old)
 		key, ok := old["event_key"].(string)
 		if !ok {
-			colFail("counted_row_key_type")
+			store.ColFail("counted_row_key_type")
 		}
 		var fst os.FileInfo
 		if p, ok := colCtdSessionPath(e, db, old["session_uuid"]); ok {
@@ -130,7 +132,7 @@ func colCtdMarkerPass(e *colEnv, db *platform.SqlDB, maxFiles int, deadline floa
 		case fst == nil:
 			colCtdMarkIncomplete(db, key, detail, nil)
 		case colCtdJSONEqStr(colCtdGet(detail, "version"), colCtdPricingVersion) &&
-			!colTruthy(colCtdGet(detail, "refresh_incomplete")) &&
+			!store.ColTruthy(colCtdGet(detail, "refresh_incomplete")) &&
 			colCtdEqDB(old["transcript_mtime"], colStatMtime(fst)) &&
 			colCtdJSONEqInt(colCtdGet(detail, "file_size"), fst.Size()):
 			continue
@@ -159,7 +161,7 @@ func colCtdMarkerPass(e *colEnv, db *platform.SqlDB, maxFiles int, deadline floa
 		case nil, []byte:
 			cursorStr = false // `sp <= cursor` raises TypeError
 		default:
-			colFail("counted_marker_cursor_type")
+			store.ColFail("counted_marker_cursor_type")
 		}
 	}
 	base := filepath.Join(e.ClaudeDir, "projects")
@@ -171,7 +173,7 @@ func colCtdMarkerPass(e *colEnv, db *platform.SqlDB, maxFiles int, deadline floa
 	eraLocal := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC).Unix()
 	eraUTC, ok := colCtdLocalToUTC(eraLocal)
 	if !ok {
-		colFail("counted_era_localtime")
+		store.ColFail("counted_era_localtime")
 	}
 	eraEpoch := float64(eraUTC)
 	started := monotonic(e)
@@ -255,7 +257,7 @@ func colCtdMarkerFile(db *platform.SqlDB, sp string, oldBySession map[string][]c
 	}
 	d := colCtdWalk(sp, false)
 	if !d.markersOK {
-		colFail("counted_marker_size") // int("") raises in Python's walk, or a size too long to port
+		store.ColFail("counted_marker_size") // int("") raises in Python's walk, or a size too long to port
 	}
 	turns, compacts, markers := d.turns, d.compacts, d.markers
 	if len(turns) == 0 || len(markers) == 0 {
@@ -322,7 +324,7 @@ func colCtdMarkerIdentity(old colCtdRow, turns []colCtdTurn, compacts []int64, m
 	}
 	index, valid, sure := pyx.IntStr(key[i+1:])
 	if !sure {
-		colFail("counted_marker_index")
+		store.ColFail("counted_marker_index")
 	}
 	if !valid {
 		return false

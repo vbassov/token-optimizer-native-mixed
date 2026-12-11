@@ -10,6 +10,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -103,9 +105,9 @@ func prrJobRun(j *prrJob, stdout, stderr io.Writer) {
 
 func runStore(j *prrJob, stdout io.Writer) {
 	prrCodemapNoteRun(j.codemap, j.snap) // _codemap("note_read"), before the store is opened
-	s := newPtStore(j.snap, j.sid)
-	defer s.close()
-	db, err := s.connect()
+	s := store.NewPtStore(j.snap, j.sid)
+	defer s.Close()
+	db, err := s.Connect()
 	if err != nil {
 		// Every store call in handle_read fails (or is swallowed) and the read
 		// returns before any exit reason is set.
@@ -222,8 +224,8 @@ func runStore(j *prrJob, stdout io.Writer) {
 }
 
 // prrUpsertCached is SessionStore.upsert_cached_content.
-func prrUpsertCached(s *ptStore, db *platform.SqlDB, path, content, hash string) {
-	if s.overSizeCap() {
+func prrUpsertCached(s *store.PtStore, db *platform.SqlDB, path, content, hash string) {
+	if s.OverSizeCap() {
 		return
 	}
 	if _, err := db.Exec(`INSERT INTO cached_content (file_path, content, content_hash, cached_at)

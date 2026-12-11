@@ -3,7 +3,7 @@ package main
 // pt_quality_fresh.go: _maybe_fresh_session_nudge's message (quality_archive.py
 // 4580-4727): the tokens a fresh session reclaims and the per-turn dollar
 // estimate with its break-even. The rate card is the collector's price table
-// (colLoadPrices: measure.py's literals with pricing/prices.json over them).
+// (prices.ColLoadPrices: measure.py's literals with pricing/prices.json over them).
 
 import (
 	"encoding/json"
@@ -16,6 +16,9 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -93,18 +96,18 @@ func pricingTierFromConfig(e *platform.Env) string {
 	return "anthropic"
 }
 
-// priceCard is PRICING_TIERS[tier]["claude_models"].get(model, ...get("sonnet", {}))
+// transcript.PriceCard is PRICING_TIERS[tier]["claude_models"].get(model, ...get("sonnet", {}))
 // reduced to in / cache_read / cache_write.
 func ptQEnvPriceCard(e *platform.Env, model, tier string) (rate ptQRate) {
-	defer colAsSkip("price table: ")
-	prices := colLoadPrices(&colEnv{Env: e}) // literals, prices.json and the TOKEN_OPTIMIZER_* overrides
+	defer store.ColAsSkip("price table: ")
+	prices := prices.ColLoadPrices(&store.ColEnv{Env: e}) // literals, prices.json and the TOKEN_OPTIMIZER_* overrides
 	t := prices[tier]
 	if t == nil {
 		t = prices["anthropic"]
 	}
-	card, ok := t.models[model]
+	card, ok := t.Models[model]
 	if !ok {
-		card = t.models["sonnet"]
+		card = t.Models["sonnet"]
 	}
 	in := card["input"]
 	cr, cw := in, in
@@ -156,7 +159,7 @@ func freshSavingsEstimate(e *platform.Env, fill, window any) int64 {
 // exist yet or that cannot be read counts as no such files.
 func checkpointRestoreRecoveryTokens(e *platform.Env, sid string, floor int64) int64 {
 	floor = max(0, floor)
-	if sid == "" || !ptSessionIDOK(sid) {
+	if sid == "" || !store.PtSessionIDOK(sid) {
 		return floor
 	}
 	trends, ok := e.TrendsDB() // TRENDS_DB lives in SNAPSHOT_DIR, where the session stores are

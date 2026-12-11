@@ -11,6 +11,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -23,7 +26,7 @@ type dbDetectSessionsResult struct {
 
 // dbDetectColEnv is the collect environment the reused parsers run in (one per build, so the
 // compute context is built once): this build's environment, clock and snapshot dir.
-func dbDetectColEnv(c *dbCtx) *colEnv {
+func dbDetectColEnv(c *dbCtx) *store.ColEnv {
 	return c.Memo("db_detect.colenv", func() any {
 		env := *c.Env
 		env.Lookup = func(k string) (string, bool) {
@@ -31,14 +34,14 @@ func dbDetectColEnv(c *dbCtx) *colEnv {
 			return v, v != ""
 		}
 		env.Now = c.Now()
-		e := &colEnv{Env: &env, Home: c.Home, SnapDir: c.SnapshotDir, TrendsPath: c.TrendsDB,
-			Days: 90, Warn: c.Warn, t0: c.Now()}
-		e.CacheRoot = colCacheRoot(e)
+		e := &store.ColEnv{Env: &env, Home: c.Home, SnapDir: c.SnapshotDir, TrendsPath: c.TrendsDB,
+			Days: 90, Warn: c.Warn, T0: c.Now()}
+		e.CacheRoot = store.ColCacheRoot(e)
 		if e.CacheRoot != "" {
-			colComputeCacheOnce.Do(func() { initComputeCache(e.CacheRoot) })
+			transcript.ColComputeCacheOnce.Do(func() { transcript.InitComputeCache(e.CacheRoot) })
 		}
 		return e
-	}).(*colEnv)
+	}).(*store.ColEnv)
 }
 
 // dbDetectRecentSessions mirrors audit.py:4252-4295 of generate_coach_data(components, trends) for

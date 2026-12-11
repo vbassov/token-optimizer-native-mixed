@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -349,8 +351,8 @@ func ssStructModelMix(c *ssCtx, days int) pyx.JsonObj {
 		return out
 	}
 	cutoff := ssMiscNow().AddDate(0, 0, -days).Format("2006-01-02")
-	if !trendsReadyOr(c.env, "_model_mix_shares would run _init_trends_db on an unmigrated trends.db",
-		trendsSQLite|trendsOSError) {
+	if !store.TrendsReadyOr(c.env, "_model_mix_shares would run _init_trends_db on an unmigrated trends.db",
+		store.TrendsSQLite|store.TrendsOSError) {
 		return out // except (sqlite3.Error, OSError): pass
 	}
 	db, ok := platform.SqlConnectRO(path, 5*time.Second)

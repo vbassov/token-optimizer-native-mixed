@@ -18,6 +18,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -45,7 +48,7 @@ type colAVResult struct {
 
 // colTBArchiveVoid is archive_void_evidence.collect(conn, max_sessions,
 // deadline_seconds) (-1 = None).
-func colTBArchiveVoid(e *colEnv, db *platform.SqlDB, maxSessions int, deadline float64) pyx.JsonObj {
+func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, deadline float64) pyx.JsonObj {
 	started := monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS archive_void_evidence_v2 (event_id INTEGER, path TEXT, size INTEGER, mtime_ns INTEGER, parent TEXT, fingerprint TEXT, PRIMARY KEY(event_id,path,size,mtime_ns,fingerprint))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS "+colAVScans+" (session_id TEXT, parent TEXT, fingerprint TEXT, PRIMARY KEY(session_id,parent,fingerprint))")
@@ -56,12 +59,12 @@ func colTBArchiveVoid(e *colEnv, db *platform.SqlDB, maxSessions int, deadline f
 	var groups []*group
 	byID := map[string]*group{}
 	for _, r := range colTBQuery(db, "SELECT id,timestamp,detail,COALESCE(session_uuid,session_id) FROM savings_events WHERE event_type='tool_archive' ORDER BY timestamp") {
-		if !colTruthy(r[3]) {
+		if !store.ColTruthy(r[3]) {
 			continue
 		}
 		sid, ok := r[3].(string)
 		if !ok {
-			colFail("archive_void_sid_type")
+			store.ColFail("archive_void_sid_type")
 		}
 		g := byID[sid]
 		if g == nil {
@@ -79,7 +82,7 @@ func colTBArchiveVoid(e *colEnv, db *platform.SqlDB, maxSessions int, deadline f
 		}
 		parent, ok := rows[0][0].(string)
 		if !ok {
-			colFail("archive_void_parent_type")
+			store.ColFail("archive_void_parent_type")
 		}
 		fp := colAVFingerprint(parent)
 		if fp == "" {
@@ -121,7 +124,7 @@ func colTBArchiveVoid(e *colEnv, db *platform.SqlDB, maxSessions int, deadline f
 			}
 			st, err := os.Stat(ps[0])
 			if err != nil {
-				colFail("archive_void_stat") // path.stat() raises out of collect
+				store.ColFail("archive_void_stat") // path.stat() raises out of collect
 			}
 			n := colTBExec(db, "INSERT OR IGNORE INTO archive_void_evidence_v2 VALUES (?,?,?,?,?,?)",
 				id, ps[0], st.Size(), st.ModTime().UnixNano(), parent, fp)
@@ -137,7 +140,7 @@ func colTBArchiveVoid(e *colEnv, db *platform.SqlDB, maxSessions int, deadline f
 // colAVFingerprint is session_fingerprint(parent): "" is None; its ValueError
 // (an empty file name) escapes to collect_pass.
 func colAVFingerprint(parent string) string {
-	fp, ok := colSessionFingerprint(parent)
+	fp, ok := store.ColSessionFingerprint(parent)
 	if !ok {
 		colTBRaise("ValueError")
 	}
@@ -145,14 +148,14 @@ func colAVFingerprint(parent string) string {
 }
 
 // colAVSessionFiles is [str(p) for p in session_files(parent)], listed the
-// way colSessionFingerprint lists them.
+// way store.ColSessionFingerprint lists them.
 func colAVSessionFiles(parent string) []string {
-	ps := colWinPathStr(parent)
+	ps := store.ColWinPathStr(parent)
 	name := filepath.Base(ps)
 	if ps == "." || strings.HasSuffix(ps, `\`) || name == "" {
 		colTBRaise("ValueError")
 	}
-	dir := ps[:len(ps)-len(colSchSuffix(name))] + `\subagents`
+	dir := ps[:len(ps)-len(store.ColSchSuffix(name))] + `\subagents`
 	files := []string{ps}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -184,7 +187,7 @@ func colAVExpected(events [][]any) []colAVExpect {
 	var out []colAVExpect
 	for _, ev := range events {
 		detail := ""
-		if colTruthy(ev[2]) {
+		if store.ColTruthy(ev[2]) {
 			s, ok := ev[2].(string)
 			if !ok {
 				colTBRaise("TypeError")
@@ -209,11 +212,11 @@ func colAVExpected(events [][]any) []colAVExpect {
 		}
 		size, err := strconv.ParseInt(digits, 10, 64)
 		if err != nil {
-			colFail("archive_void_size") // Unicode digits or beyond int64
+			store.ColFail("archive_void_size") // Unicode digits or beyond int64
 		}
 		id, ok := ev[0].(int64)
 		if !ok {
-			colFail("archive_void_id_type")
+			store.ColFail("archive_void_id_type")
 		}
 		out = append(out, colAVExpect{id: id, us: d.wallUS, aware: d.aware, tool: m[1], size: size})
 	}
@@ -236,7 +239,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 	for _, lb := range colRevLines(raw) {
 		v, jerr := sm.Loads(string(lb))
 		if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
-			colFail("archive_void_json")
+			store.ColFail("archive_void_json")
 		}
 		obj, isDict := v.(pyx.JsonObj)
 		if jerr != nil || !isDict {
@@ -260,7 +263,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 		} else {
 			stamp = colTailLocalWall(colTailNaiveToUTC(d.wallUS))
 		}
-		if colTruthy(colGet(obj, "isSidechain")) && !allowSidechain {
+		if store.ColTruthy(colGet(obj, "isSidechain")) && !allowSidechain {
 			continue
 		}
 		msg, ok := colRevDict(colGet(obj, "message"))
@@ -444,7 +447,7 @@ type colLRPending struct {
 
 // colTBLeanReceivers is lean_resume_receivers.collect(conn, _counted_event_utc,
 // max_files, deadline_seconds) (-1 = None).
-func colTBLeanReceivers(e *colEnv, db *platform.SqlDB, maxFiles int, deadline float64) pyx.JsonObj {
+func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadline float64) pyx.JsonObj {
 	started := monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_candidates (event_id INTEGER, receiver TEXT, path TEXT, size INTEGER, mtime_ns INTEGER, PRIMARY KEY(event_id,receiver,path,size,mtime_ns))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_scans (path TEXT, size INTEGER, mtime_ns INTEGER, generation TEXT, PRIMARY KEY(path,size,mtime_ns,generation))")
@@ -458,7 +461,7 @@ func colTBLeanReceivers(e *colEnv, db *platform.SqlDB, maxFiles int, deadline fl
 		g, ok1 := r[0].(string)
 		top, ok2 := r[1].(int64)
 		if !ok1 || !ok2 {
-			colFail("lean_receivers_generation_type")
+			store.ColFail("lean_receivers_generation_type")
 		}
 		covered[g] = top
 	}
@@ -467,10 +470,10 @@ func colTBLeanReceivers(e *colEnv, db *platform.SqlDB, maxFiles int, deadline fl
 	var pending []colLRPending
 	for _, r := range colTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean'") {
 		dt, hasDT := colCtdEventUTC(r[1])
-		if !colTruthy(r[2]) || !hasDT {
+		if !store.ColTruthy(r[2]) || !hasDT {
 			continue
 		}
-		if colTruthy(r[3]) {
+		if store.ColTruthy(r[3]) {
 			d, ok := r[3].(string)
 			if !ok {
 				colTBRaise("TypeError") // 'receiver=' in <non-str>
@@ -482,15 +485,15 @@ func colTBLeanReceivers(e *colEnv, db *platform.SqlDB, maxFiles int, deadline fl
 		sid, ok := r[2].(string)
 		if !ok {
 			if _, isBytes := r[2].([]byte); isBytes {
-				colFail("lean_receivers_sid_blob")
+				store.ColFail("lean_receivers_sid_blob")
 			}
 			colTBRaise("TypeError") // <int>[:8]
 		}
 		ident, ok := r[0].(int64)
 		if !ok {
-			colFail("lean_receivers_id_type")
+			store.ColFail("lean_receivers_id_type")
 		}
-		key := colPyLower(colTailRunePrefix(sid, 8))
+		key := prices.ColPyLower(colTailRunePrefix(sid, 8))
 		targets[key] = append(targets[key], colLRTarget{ident, r[2], dt})
 		when, has := colLREpoch(r[1])
 		pending = append(pending, colLRPending{ident, when, has})
@@ -544,7 +547,7 @@ func colTBLeanReceivers(e *colEnv, db *platform.SqlDB, maxFiles int, deadline fl
 					top = v
 				}
 			} else if r[0] != nil {
-				colFail("lean_receivers_generation_type")
+				store.ColFail("lean_receivers_generation_type")
 			}
 			seen = max(seen, top)
 		}
@@ -610,7 +613,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 		}
 		v, jerr := sm.Loads(pyx.CmDecodeUTF8Replace(lb))
 		if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
-			colFail("lean_receivers_json")
+			store.ColFail("lean_receivers_json")
 		}
 		if jerr != nil {
 			continue
@@ -635,7 +638,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 		if !d.aware {
 			when = colTailNaiveToUTC(d.wallUS)
 		}
-		if !colCtdJSONEqStr(colGet(obj, "type"), "attachment") || colTruthy(colGet(obj, "isSidechain")) {
+		if !colCtdJSONEqStr(colGet(obj, "type"), "attachment") || store.ColTruthy(colGet(obj, "isSidechain")) {
 			continue
 		}
 		att, ok := colRevDict(colGet(obj, "attachment"))
@@ -706,7 +709,7 @@ func colLREpoch(stamp any) (float64, bool) {
 		sec := colFloorDiv(u, 1_000_000)
 		return float64(sec) + float64(u-sec*1_000_000)/1e6, true
 	}
-	colFail("lean_receivers_epoch_type") // str() of a number may parse as a basic ISO date
+	store.ColFail("lean_receivers_epoch_type") // str() of a number may parse as a basic ISO date
 	return 0, false
 }
 
@@ -735,15 +738,15 @@ func colLRSessionRows(db *platform.SqlDB) (order []string, receivers map[string]
 	for _, r := range colTBQuery(db, "SELECT session_uuid,jsonl_path,"+day+" FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id") {
 		path, ok := r[1].(string)
 		if !ok {
-			colFail("lean_receivers_path_type")
+			store.ColFail("lean_receivers_path_type")
 		}
 		var start any
-		if colTruthy(r[2]) {
+		if store.ColTruthy(r[2]) {
 			s := colTailRunePrefix(colTailStr(r[2], "lean_receivers_start_type"), 10)
 			if s != "" {
 				c, _ := utf8.DecodeRuneInString(s)
 				if c >= 0x80 {
-					colFail("lean_receivers_start_unicode") // str.isdigit beyond ASCII
+					store.ColFail("lean_receivers_start_unicode") // str.isdigit beyond ASCII
 				}
 				if c >= '0' && c <= '9' && s < "9999" {
 					start = s
@@ -806,16 +809,16 @@ func colLRRepr(v any) string {
 		return strconv.Itoa(x)
 	case float64:
 		if x != x || x > 1.7976931348623157e308 || x < -1.7976931348623157e308 {
-			colFail("lean_receivers_repr_float")
+			store.ColFail("lean_receivers_repr_float")
 		}
 		return pyx.Repr(x)
 	case string:
-		s, ok := colPyReprStr(x)
+		s, ok := store.ColPyReprStr(x)
 		if !ok {
-			colFail("lean_receivers_repr_str")
+			store.ColFail("lean_receivers_repr_str")
 		}
 		return s
 	}
-	colFail("lean_receivers_repr_type") // bytes repr is not reproduced
+	store.ColFail("lean_receivers_repr_type") // bytes repr is not reproduced
 	return ""
 }

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -77,5 +79,5 @@ func prrStructBetaRun(b *prrStructBeta) {
 	if !ok {
 		return
 	}
-	trendsWriteOrSpool(path, ptQCompressionRow(b.ev, b.cmd))
+	store.TrendsWriteOrSpool(path, ptQCompressionRow(b.ev, b.cmd))
 }

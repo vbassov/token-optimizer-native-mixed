@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -44,7 +46,7 @@ func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 	other := *e // collect A: its own connection, ingests the original
 	savedFind, savedCopies := colDepFindAllJSONL, colDepSessionCopyFiles
 	t.Cleanup(func() { colDepFindAllJSONL, colDepSessionCopyFiles = savedFind, savedCopies })
-	colDepFindAllJSONL = func(x *colEnv) []colFile {
+	colDepFindAllJSONL = func(x *store.ColEnv) []colFile {
 		if x == &other {
 			return []colFile{orig}
 		}
@@ -52,7 +54,7 @@ func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 	}
 	var otherErr error
 	calls, ran := 0, false
-	colDepSessionCopyFiles = func(x *colEnv, path string) []string {
+	colDepSessionCopyFiles = func(x *store.ColEnv, path string) []string {
 		if x != e || path != fork.Path {
 			return nil
 		}

@@ -1,4 +1,4 @@
-package main
+package transcript
 
 // compute_store.go: compute-cache.db, the SQLite file behind the result cache
 // and the projections of compute_cache.go.
@@ -53,7 +53,7 @@ const (
 	// projectionCacheMax: a larger projection is rebuilt each time rather than
 	// held whole in SQLite (and copied whole out of it by every reader).
 	projectionCacheMax = 64 << 20
-	computeCacheName   = "compute-cache.db"
+	ComputeCacheName   = "compute-cache.db"
 	computeCacheBusy   = 250 * time.Millisecond // hooks must not wait longer for a write
 	computePruneEvery  = time.Hour
 	computePathsEvery  = 24 * time.Hour
@@ -124,7 +124,7 @@ func openComputeStore(root string) *computeStore {
 	if root == "" {
 		return nil
 	}
-	path := filepath.Join(root, computeCacheName)
+	path := filepath.Join(root, ComputeCacheName)
 	for range computeOpenAttempts {
 		c := platform.CacheDBOpen(path, computeCacheBusy)
 		if c == nil {
@@ -152,7 +152,7 @@ func openComputeStore(root string) *computeStore {
 	return nil
 }
 
-// computeOldSuffix names a layout-1 file put aside for computeMigrateOld.
+// computeOldSuffix names a layout-1 file put aside for ComputeMigrateOld.
 const computeOldSuffix = ".v1"
 
 // computeRetireOld puts the layout-1 file aside (renamed, for its projections:
@@ -172,24 +172,24 @@ func computeRetireOld(path string) bool {
 	return computeRemoveFile(path)
 }
 
-// computeMigrateOld copies the projections of a layout-1 file put aside by
+// ComputeMigrateOld copies the projections of a layout-1 file put aside by
 // computeRetireOld into the store (compressed, most recently used first, up
 // to 90% of the size cap or computeMigrateBudget), then deletes the old file.
 // The dashboard build calls it before its units run; a hook never does.
 // Results are not copied: they were keyed on the old binary's hash.
-func computeMigrateOld(root string) int {
+func ComputeMigrateOld(root string) int {
 	if root == "" || os.Getenv("TOKOPT_COMPUTE_CACHE") == "0" {
 		return 0
 	}
-	old := filepath.Join(root, computeCacheName) + computeOldSuffix
+	old := filepath.Join(root, ComputeCacheName) + computeOldSuffix
 	if _, err := os.Stat(old); err != nil {
 		return 0
 	}
-	colComputeCacheOnce.Do(func() { initComputeCache(root) })
-	return computeDB.migrateOld(old)
+	ColComputeCacheOnce.Do(func() { InitComputeCache(root) })
+	return ComputeDB.migrateOld(old)
 }
 
-// migrateOld is computeMigrateOld for the file old.
+// migrateOld is ComputeMigrateOld for the file old.
 func (s *computeStore) migrateOld(old string) (moved int) {
 	enc, _ := computeZ()
 	if s == nil || enc == nil {
@@ -231,7 +231,7 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 		keep = true
 		return 0
 	}
-	prefix := "|v" + pyx.Itoa64(int64(formatVersion)) + "|"
+	prefix := "|v" + pyx.Itoa64(int64(FormatVersion)) + "|"
 	budget := computeCacheMaxBytes() * 9 / 10
 	deadline := time.Now().Add(computeMigrateBudget)
 	var total int64
@@ -243,7 +243,7 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 		}
 		z := enc.EncodeAll(src.ColumnRawBlob(4), nil)
 		stored := int64(len(z) + len(key) + len(rest) + 64)
-		if put.BindText(1, key) != nil || put.BindText(2, profile) != nil || put.BindInt64(3, int64(formatVersion)) != nil ||
+		if put.BindText(1, key) != nil || put.BindText(2, profile) != nil || put.BindInt64(3, int64(FormatVersion)) != nil ||
 			put.BindText(4, rest) != nil || put.BindInt64(5, src.ColumnInt64(1)) != nil || put.BindInt64(6, src.ColumnInt64(2)) != nil ||
 			put.BindInt64(7, src.ColumnInt64(3)) != nil || put.BindInt64(8, stored) != nil ||
 			put.BindBlob(9, []byte{}) != nil || put.BindBlob(10, z) != nil || put.Exec() != nil {
@@ -262,7 +262,7 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 	return moved
 }
 
-// computeMigrateBudget bounds computeMigrateOld (about 300 MB of projections
+// computeMigrateBudget bounds ComputeMigrateOld (about 300 MB of projections
 // compress in a few seconds).
 const computeMigrateBudget = 30 * time.Second
 
@@ -353,7 +353,7 @@ func computeVerIndex(table string) string {
 // current one: the gaps between the current (ver, kind) points.
 func computeStaleRanges(table string) []string {
 	if table == "projections" {
-		f := strconv.Itoa(formatVersion)
+		f := strconv.Itoa(FormatVersion)
 		return []string{"ver < " + f, "ver > " + f}
 	}
 	type point struct {
@@ -537,11 +537,11 @@ func computeCacheMaxBytes() int64 {
 	return computeCacheMaxDefault
 }
 
-// computeCacheMaintain runs the maintenance of the store this process opened
+// ComputeCacheMaintain runs the maintenance of the store this process opened
 // (a dashboard build opens it while it detects sessions). Only the dashboard
 // build calls it: it can take a second or two, which a hook cannot spend.
-func computeCacheMaintain() {
-	if s := computeDB; s != nil {
+func ComputeCacheMaintain() {
+	if s := ComputeDB; s != nil {
 		s.maintain(time.Now(), computeCacheMaxBytes())
 	}
 }

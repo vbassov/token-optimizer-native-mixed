@@ -1,4 +1,4 @@
-package main
+package transcript
 
 // "counted" compute kind: counted_subagents.walk and
 // counted_subagents.index_results, the two transcript passes of the counted
@@ -51,17 +51,17 @@ var (
 	tagToolResult = []byte(`"tool_result"`)
 )
 
-// rawTranscriptLines is transcript_stream._raw_lines: lines split on "\n"
+// RawTranscriptLines is transcript_stream._raw_lines: lines split on "\n"
 // only, a line longer than LINE_BYTES (newline included) skipped. The slice
 // is only valid during the callback.
-func rawTranscriptLines(r io.Reader, yield func([]byte)) error {
+func RawTranscriptLines(r io.Reader, yield func([]byte)) error {
 	br := bufio.NewReaderSize(r, 1<<20)
 	var acc []byte
 	total := 0
 	for {
 		chunk, err := br.ReadSlice('\n')
 		total += len(chunk)
-		if total <= lineBytes {
+		if total <= LineBytes {
 			acc = append(acc, chunk...)
 		}
 		if err == bufio.ErrBufferFull {
@@ -70,7 +70,7 @@ func rawTranscriptLines(r io.Reader, yield func([]byte)) error {
 		if err != nil && err != io.EOF {
 			return err
 		}
-		if total > 0 && total <= lineBytes {
+		if total > 0 && total <= LineBytes {
 			yield(acc)
 		}
 		acc, total = acc[:0], 0
@@ -80,11 +80,11 @@ func rawTranscriptLines(r io.Reader, yield func([]byte)) error {
 	}
 }
 
-// countedParse is `json.loads(line)` with `except ValueError: continue`.
+// CountedParse is `json.loads(line)` with `except ValueError: continue`.
 // ok=false: Python surely fails to decode the line too. A lone surrogate
 // escape is read as its stand-in (json_surrogate.go); sm.leaked* tells the
 // caller whether one reached a value it keeps.
-func countedParse(p *fastjson.Parser, line []byte, sm *pyx.SurMasker) (pyx.Val, bool) {
+func CountedParse(p *fastjson.Parser, line []byte, sm *pyx.SurMasker) (pyx.Val, bool) {
 	if !utf8.Valid(line) {
 		pyx.Fb("invalid utf-8") // Python decodes with errors="replace" first
 	}
@@ -111,12 +111,12 @@ func countedParse(p *fastjson.Parser, line []byte, sm *pyx.SurMasker) (pyx.Val, 
 	return v, true
 }
 
-// surelyNotJSON: json.loads of this physical line raises JSONDecodeError for
+// SurelyNotJSON: json.loads of this physical line raises JSONDecodeError for
 // certain, so a reader that skips such lines can skip it too. Not certain for
 // invalid UTF-8 or a stray "\r" (Python decodes or splits the line first),
 // NaN / Infinity (accepted) and deep nesting (RecursionError).
-func surelyNotJSON(line []byte) bool {
-	return !textLineUnsafe(line) && !json.Valid(line) &&
+func SurelyNotJSON(line []byte) bool {
+	return !TextLineUnsafe(line) && !json.Valid(line) &&
 		!bytes.Contains(line, []byte("NaN")) && !bytes.Contains(line, []byte("Infinity")) &&
 		bytes.Count(line, []byte("["))+bytes.Count(line, []byte("{")) <= 900
 }
@@ -137,12 +137,12 @@ func longDigitRun(b []byte) bool {
 	return false
 }
 
-// countedTS is datetime.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S") for a
+// CountedTS is datetime.strptime(str(ts)[:19], "%Y-%m-%dT%H:%M:%S") for a
 // JSON string. ok=false means Python surely raises (empty, or not starting
 // with a digit). Only the canonical shape is parsed here; any other string
 // Python might still accept (strptime takes one-digit fields, Unicode
 // digits, a lowercase "t") falls back.
-func countedTS(v pyx.Val) (sec int64, iso string, ok bool) {
+func CountedTS(v pyx.Val) (sec int64, iso string, ok bool) {
 	s := pyx.StrVal(v)
 	if s == "" {
 		return 0, "", false
@@ -280,7 +280,7 @@ func (w *countedWalk) record(rec pyx.Val) {
 	var iso string
 	hasDT := false
 	if ts := pyx.Get(rec, "timestamp"); pyx.Truthy(ts) && pyx.IsStr(ts) {
-		sec, iso, hasDT = countedTS(ts) // a non-str timestamp never parses
+		sec, iso, hasDT = CountedTS(ts) // a non-str timestamp never parses
 	}
 	if hasDT {
 		w.lastISO, w.lastSet = iso, true
@@ -494,7 +494,7 @@ func (x *countedIndex) record(rec pyx.Val) {
 		if !tsDone { // strptime(str(record.get("timestamp"))[:19], ...)
 			tsDone = true
 			if ts := pyx.Get(rec, "timestamp"); pyx.IsStr(ts) {
-				_, iso, tsOK = countedTS(ts)
+				_, iso, tsOK = CountedTS(ts)
 			} // None and every other type: str() never parses
 		}
 		if !tsOK {
@@ -533,18 +533,18 @@ func (x *countedIndex) record(rec pyx.Val) {
 
 // ---- driver -------------------------------------------------------------------
 
-func computeCounted(r io.Reader, sidechain bool, p *fastjson.Parser) []byte {
+func ComputeCounted(r io.Reader, sidechain bool, p *fastjson.Parser) []byte {
 	w := &countedWalk{sidechain: sidechain, markersOK: true, seen: map[string]countedSeen{}}
 	x := &countedIndex{sidechain: sidechain, uses: map[string]countedUse{}}
 	var sm pyx.SurMasker
-	err := rawTranscriptLines(r, func(line []byte) {
+	err := RawTranscriptLines(r, func(line []byte) {
 		w.marker(line)
 		walkLine := bytes.Contains(line, tagAssistantQ) || bytes.Contains(line, tagCompact)
 		indexLine := bytes.Contains(line, tagToolUse) || bytes.Contains(line, tagToolResult)
 		if !walkLine && !indexLine {
 			return
 		}
-		rec, ok := countedParse(p, line, &sm)
+		rec, ok := CountedParse(p, line, &sm)
 		if !ok || !pyx.IsObj(rec) {
 			return
 		}

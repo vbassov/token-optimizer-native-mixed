@@ -40,6 +40,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -69,7 +71,7 @@ var pcModeHints = map[string]string{
 var errPcFallback = errors.New("dynamic compact instructions: static fallback")
 
 type pcDynamicJob struct {
-	store  *ptStore
+	store  *store.PtStore
 	e      *platform.Env
 	sid    string
 	text   string
@@ -81,7 +83,7 @@ type pcDynamicJob struct {
 
 func (j *pcDynamicJob) close() {
 	if j.store != nil {
-		j.store.close()
+		j.store.Close()
 	}
 }
 
@@ -112,7 +114,7 @@ func (j *pcDynamicJob) run(stdout io.Writer) {
 // writeAnchor is store.set_meta("compact_anchor", ...) inside try/except: a
 // failure is swallowed.
 func (j *pcDynamicJob) writeAnchor() {
-	db, err := j.store.connect()
+	db, err := j.store.Connect()
 	if err != nil {
 		return
 	}
@@ -140,7 +142,7 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 		j.text = pcStaticFallback
 		return true
 	}
-	if !ptSessionIDOK(sid) {
+	if !store.PtSessionIDOK(sid) {
 		platform.PtHandOff("session_id") // SessionStore would sanitize it into another name
 		return false
 	}
@@ -159,8 +161,8 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 		return false
 	}
 	j.e, j.sid = e, sid
-	j.store = newPtStore(snap, sid)
-	db, err := j.store.connect()
+	j.store = store.NewPtStore(snap, sid)
+	db, err := j.store.Connect()
 	if err != nil {
 		j.text = pcStaticFallback
 		return true
@@ -184,7 +186,7 @@ func (j *pcDynamicJob) rows(db *platform.SqlDB, sql string, args ...any) ([][]an
 
 // metaErr is store.get_meta(key): the error is the caller's to swallow or not.
 func (j *pcDynamicJob) metaErr(key string) (string, bool, error) {
-	v, has, err := j.store.getMeta(key)
+	v, has, err := j.store.GetMeta(key)
 	if err != nil || !has {
 		return "", false, err
 	}

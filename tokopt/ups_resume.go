@@ -23,6 +23,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -41,10 +43,10 @@ const (
 // _float_env / _int_env read them: a value that does not parse keeps the default.
 func upsResumeKnobs(e *platform.Env) (topicBar, recencyMin float64) {
 	topicBar, recencyMin = upsResumeTopicBar, upsResumeRecencyMin
-	if v, valid, sure := pyx.ParseFloatStr(envOr(e, "TOKEN_OPTIMIZER_RESUME_TOPIC_BAR")); valid && sure {
+	if v, valid, sure := pyx.ParseFloatStr(store.EnvOr(e, "TOKEN_OPTIMIZER_RESUME_TOPIC_BAR")); valid && sure {
 		topicBar = v
 	}
-	if v, valid, sure := pyx.IntStr(envOr(e, "TOKEN_OPTIMIZER_RESUME_RECENCY_MIN")); valid && sure {
+	if v, valid, sure := pyx.IntStr(store.EnvOr(e, "TOKEN_OPTIMIZER_RESUME_RECENCY_MIN")); valid && sure {
 		recencyMin = float64(v)
 	}
 	return topicBar, recencyMin

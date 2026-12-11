@@ -26,6 +26,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -677,10 +679,10 @@ func dkModPrefix(u pyx.JsonObj) int64 {
 // pingCostEst is facade._keepwarm_ping_cost_est(prefix, model): the
 // anthropic tier's rates, the model normalized or "sonnet".
 func (c *dkModCtx) pingCostEst(prefix int64, model string) float64 {
-	cards := c.allPrices()["anthropic"].models
+	cards := c.allPrices()["anthropic"].Models
 	key := "sonnet"
 	if model != "" {
-		if n, ok := colNormalizeModelName(model); ok {
+		if n, ok := prices.ColNormalizeModelName(model); ok {
 			if _, in := cards[n]; in {
 				key = n
 			}

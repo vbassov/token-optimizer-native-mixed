@@ -29,6 +29,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -1662,7 +1664,7 @@ type prrBig struct {
 // prrWasFileEdited is SessionStore.was_file_edited(path) on the store as the
 // plan sees it (a missing store has no edits).
 func prrWasFileEdited(snap, sid, filePath string) (bool, bool) {
-	db, exists := platform.SqlConnectRO(newPtStore(snap, sid).dbPath, 50*time.Millisecond)
+	db, exists := platform.SqlConnectRO(store.NewPtStore(snap, sid).DbPath, 50*time.Millisecond)
 	if !exists {
 		return false, true
 	}
@@ -1758,7 +1760,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 	if st, err := os.Lstat(dir); err == nil && (st.Mode()&os.ModeSymlink != 0 || !st.IsDir()) {
 		return false
 	}
-	if mkdirLeafMode(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
+	if store.MkdirLeafMode(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
 		return false
 	}
 	lock := ptArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)

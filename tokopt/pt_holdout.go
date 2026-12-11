@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -78,7 +80,7 @@ func ptHoldoutIsControl(snap, sid string) bool {
 }
 
 func ptHoldoutStored(snap, sid, decided string, share float64) (string, bool) {
-	if mkdirLeafMode(snap, 0o700) != nil {
+	if store.MkdirLeafMode(snap, 0o700) != nil {
 		return "", false
 	}
 	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
@@ -164,7 +166,7 @@ func ptHoldoutStripe(sid string) string {
 
 func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) {
 	root := filepath.Join(snap, ".holdout-pending")
-	if mkdirLeafMode(root, 0o700) != nil {
+	if store.MkdirLeafMode(root, 0o700) != nil {
 		return ptHoldoutPick{}, false
 	}
 	held, release := prrExclusive(filepath.Join(root, ptHoldoutStripe(sid)), 250*time.Millisecond)
@@ -178,7 +180,7 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 	pick := ptHoldoutPick{arm, share, pyx.PtPyNowISO(time.Now())}
 	// The temp keeps the .candidate-<pid>-<hex>.tmp name ptHoldoutSweep knows.
 	tmpName := func() string {
-		return filepath.Join(root, ".candidate-"+strconv.Itoa(os.Getpid())+"-"+ptUUID4Hex()+".tmp")
+		return filepath.Join(root, ".candidate-"+strconv.Itoa(os.Getpid())+"-"+store.PtUUID4Hex()+".tmp")
 	}
 	body := pyx.JsonDumps(pyx.JsonObj{{K: "arm", V: arm}, {K: "share", V: share}, {K: "assigned_at", V: pick.assignedAt}}, true, false)
 	if platform.WriteFileAtomicVia(filepath.Join(root, sid+".json"), tmpName, []byte(body), 0o600, platform.PtSyncStrict) != nil {

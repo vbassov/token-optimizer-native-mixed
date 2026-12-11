@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -44,7 +47,7 @@ func dbSvRouteFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0
 // dbSvRouteActivityDB is _init_trends_db() + ensure_activity_view(conn).
 func dbSvRouteActivityDB(c *dbCtx) *platform.SqlDB {
 	db := dbSvCoreDB(c)
-	if colEnsureActivityView(db) != nil {
+	if store.ColEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
 	}
 	return db
@@ -141,7 +144,7 @@ func dbSvRouteFloorConsented(c *dbCtx) bool {
 func dbSvRouteFamilyShare(shares pyx.JsonObj, family string) pyx.Num {
 	var items []pyx.Num
 	for _, kv := range shares {
-		if f, ok := colNormalizeModelName(kv.K); ok && f == family {
+		if f, ok := prices.ColNormalizeModelName(kv.K); ok && f == family {
 			items = append(items, pyx.Fl(dbSvRouteFloat(kv.V)))
 		}
 	}
@@ -456,7 +459,7 @@ func dbSvRouteSubagentPoolTry(c *dbCtx, key string, share pyx.Num, days int64, t
 	ledger := map[string]*colShare{}
 	for _, cd := range cands {
 		if filepath.Base(filepath.Dir(cd.path)) != "subagents" {
-			if v, _ := colClassifyJSONLIsSidechain(cd.path, 200); v == nil || !*v {
+			if v, _ := store.ColClassifyJSONLIsSidechain(cd.path, 200); v == nil || !*v {
 				continue
 			}
 		}

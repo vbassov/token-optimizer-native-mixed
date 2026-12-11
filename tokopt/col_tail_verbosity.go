@@ -10,7 +10,7 @@ package main
 // An exception refresh_study swallows (StudyDeadline, a TypeError on odd
 // stored data, a sqlite3.Error, an OSError while reading) is colStudyAbort:
 // no study is written and collect goes on. What this port cannot reproduce
-// hands off (colFail / pyx.PtQFail) as everywhere else.
+// hands off (store.ColFail / pyx.PtQFail) as everywhere else.
 
 import (
 	"bufio"
@@ -26,6 +26,9 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -80,7 +83,7 @@ func colVSDT(raw any) (int64, bool) { return colFVStrptime(raw) }
 
 // colVSIsUserPrompt is _is_user_prompt(entry).
 func colVSIsUserPrompt(entry pyx.JsonObj) bool {
-	if colTruthy(colGet(entry, "isSidechain")) || colTruthy(colGet(entry, "isMeta")) {
+	if store.ColTruthy(colGet(entry, "isSidechain")) || store.ColTruthy(colGet(entry, "isMeta")) {
 		return false
 	}
 	msg, _ := colGet(entry, "message").(pyx.JsonObj)
@@ -114,10 +117,10 @@ func colVSIsUserPrompt(entry pyx.JsonObj) bool {
 
 // colVSRequestKey is sessions._usage_request_key(record, msg) for a dict msg.
 func colVSRequestKey(rec, msg pyx.JsonObj) (string, bool) {
-	if v := colGet(rec, "requestId"); colTruthy(v) {
+	if v := colGet(rec, "requestId"); store.ColTruthy(v) {
 		return pyx.PtQStr(v), true
 	}
-	if v := colGet(msg, "id"); colTruthy(v) {
+	if v := colGet(msg, "id"); store.ColTruthy(v) {
 		return pyx.PtQStr(v), true
 	}
 	return "", false
@@ -131,7 +134,7 @@ func colVSWalkRequests(path string) *colVSWalk {
 		return w
 	}
 	var f io.ReadCloser
-	if st.Size() > largeBytes {
+	if st.Size() > transcript.LargeBytes {
 		f, err = colTSOpenIndexed(path) // open_transcript reads the transcript index
 	} else {
 		f, err = os.Open(path)
@@ -175,7 +178,7 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 	v, err := sm.Loads(line)
 	if err != nil {
 		if errors.Is(err, pyx.ErrPyJSONUnsure) {
-			colFail("verbosity_walk_json")
+			store.ColFail("verbosity_walk_json")
 		}
 		return
 	}
@@ -209,7 +212,7 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 	}
 	key, hasKey := colVSRequestKey(entry, msg)
 	if sm.Leaked(key) || sm.LeakedValue(colGet(msg, "model")) {
-		colFail("verbosity_walk_lone_surrogate")
+		store.ColFail("verbosity_walk_lone_surrogate")
 	}
 	produced := pyx.PtQSafeInt(pyx.PtQGet(usage, "output_tokens", int64(0)))
 	if produced > 0 {
@@ -228,7 +231,7 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 		*seenLines++
 	}
 	when, ok := colVSDT(colGet(entry, "timestamp"))
-	if colTruthy(colGet(entry, "isSidechain")) || !ok {
+	if store.ColTruthy(colGet(entry, "isSidechain")) || !ok {
 		return
 	}
 	prompt := ptQContextTokenCount(usage)
@@ -685,7 +688,7 @@ func (r *colMT) below(n int) int {
 		k++
 	}
 	if k > 32 {
-		colFail("verbosity_randbelow_wide")
+		store.ColFail("verbosity_randbelow_wide")
 	}
 	for {
 		v := int(r.uint32() >> (32 - k))
@@ -742,7 +745,7 @@ var colVSWordRe = pyx.LazyRe(`([0-9A-Za-z_]+)=([^ \t\n\r\f\v\x1c-\x1f]+)`)
 // colVSFields is _fields(detail): ok=false is the TypeError of a non-str detail.
 func colVSFields(detail any) (map[string]string, bool) {
 	s := ""
-	if colTruthy(detail) {
+	if store.ColTruthy(detail) {
 		var isStr bool
 		if s, isStr = detail.(string); !isStr {
 			return nil, false
@@ -750,7 +753,7 @@ func colVSFields(detail any) (map[string]string, bool) {
 	}
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
-			colFail("verbosity_fields_unicode") // \w and \S are Unicode-aware
+			store.ColFail("verbosity_fields_unicode") // \w and \S are Unicode-aware
 		}
 	}
 	out := map[string]string{}
@@ -764,7 +767,7 @@ func colVSFields(detail any) (map[string]string, bool) {
 func colVSIntStr(s string) (int64, bool) {
 	n, valid, sure := pyx.IntStr(s)
 	if !sure {
-		colFail("verbosity_int_field")
+		store.ColFail("verbosity_int_field")
 	}
 	return n, valid
 }
@@ -791,7 +794,7 @@ func colVSBooked(v any) int64 {
 		}
 		return n
 	}
-	colFail("verbosity_booked_type")
+	store.ColFail("verbosity_booked_type")
 	return 0
 }
 
@@ -883,7 +886,7 @@ type colVSMeta struct {
 
 // colVSStudy is verbosity_study(conn, start, end, tier_data, path_for, deadline,
 // cache_dir=cache_dir) (deadline < 0: None).
-func colVSStudy(e *colEnv, db *platform.SqlDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) pyx.JsonObj {
+func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) pyx.JsonObj {
 	check := func() {
 		if deadline >= 0 && monotonic(e) > deadline {
 			colVSAbort() // StudyDeadline
@@ -899,7 +902,7 @@ func colVSStudy(e *colEnv, db *platform.SqlDB, startUS, endUS int64, tables upsP
 	uuidStr := func(v any) string {
 		s, ok := v.(string)
 		if !ok {
-			colFail("verbosity_uuid_type")
+			store.ColFail("verbosity_uuid_type")
 		}
 		return s
 	}
@@ -947,7 +950,7 @@ func colVSStudy(e *colEnv, db *platform.SqlDB, startUS, endUS int64, tables upsP
 		if valid {
 			var src map[string]string
 			if src, valid = colVSFields(source[1]); valid {
-				if colTruthy(source[1]) {
+				if store.ColTruthy(source[1]) {
 					srcDetail = source[1].(string)
 				}
 				ps, has1 := src["pre_turns"]
@@ -981,7 +984,7 @@ func colVSStudy(e *colEnv, db *platform.SqlDB, startUS, endUS int64, tables upsP
 		var base int64
 		if strings.Contains(srcDetail, "unit=req") {
 			if pre < 0 {
-				colFail("verbosity_negative_pre_turns") // a slice from the end
+				store.ColFail("verbosity_negative_pre_turns") // a slice from the end
 			}
 			a, b := colVSSlice(len(walk.outputs), pre, pre+post)
 			chosen := walk.outputs[a:b]
@@ -1048,7 +1051,7 @@ func colVSStudy(e *colEnv, db *platform.SqlDB, startUS, endUS int64, tables upsP
 	seenLogged := map[string]bool{}
 	for _, r := range query("SELECT DISTINCT session_uuid FROM savings_events WHERE timestamp >= ? "+
 		"UNION SELECT DISTINCT session_uuid FROM compression_events WHERE timestamp >= ?", loose, loose) {
-		if !colTruthy(r[0]) {
+		if !store.ColTruthy(r[0]) {
 			continue
 		}
 		s := uuidStr(r[0])
