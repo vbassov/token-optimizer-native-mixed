@@ -641,7 +641,8 @@ function Get-ReleaseCopyCases($Sandbox, [object[]]$Lines) {
     $payload = ConvertTo-Line @{ session_id = $sid; transcript_path = (Join-Path $Sandbox.Transcripts "$sid.jsonl"); cwd = $Sandbox.Project
         hook_event_name = 'CwdChanged'; old_cwd = $Sandbox.Project; new_cwd = $Sandbox.Project }
     $common = @{ Kind = 'hook'; Script = $script; Stdin = $payload; Budget = $line.Timeout; Timeout = $line.Timeout + 30 }
-    New-Case (@{ Name = 'release copy: marker matches the sources'; Trace = 'fast'
+    # Matching: the usual hook checks (never 'stale', no bootstrap started).
+    New-Case (@{ Name = 'release copy: marker matches the sources'
             Setup = { param($sandbox) Set-ReleaseMarker $sandbox }
             Teardown = { param($sandbox) Reset-ReleaseCopy $sandbox '' } } + $common)
     New-Case (@{ Name = 'release copy: a changed .go file makes it stale'; Trace = 'stale'
