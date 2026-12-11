@@ -1,4 +1,4 @@
-package main
+package quality
 
 import (
 	"io"
@@ -21,14 +21,14 @@ func TestQualityRedactRefusalStoresNothing(t *testing.T) {
 	state := pyx.JsonObj{{K: "task_state", V: pyx.JsonObj{{K: "current_direction", V: []any{"use token sk-ant-api03-\xff here"}}}}}
 	var out any
 	var ok bool
-	if err := platform.CatchSkip(func() { out, ok = ptQRedactDeep(state) }); err != nil {
+	if err := platform.CatchSkip(func() { out, ok = PtQRedactDeep(state) }); err != nil {
 		t.Fatalf("ptQRedactDeep panicked into a skip: %v", err)
 	}
 	if ok || out != nil {
 		t.Errorf("ptQRedactDeep of a refused text = %v, %v; want nil, false", out, ok)
 	}
 	clean := pyx.JsonObj{{K: "note", V: "plain text"}}
-	if out, ok := ptQRedactDeep(clean); !ok || pyx.JsonDumps(out, false, false) != pyx.JsonDumps(clean, false, false) {
+	if out, ok := PtQRedactDeep(clean); !ok || pyx.JsonDumps(out, false, false) != pyx.JsonDumps(clean, false, false) {
 		t.Errorf("ptQRedactDeep of plain text = %v, %v", out, ok)
 	}
 }

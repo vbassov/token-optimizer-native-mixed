@@ -19,6 +19,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -26,7 +29,7 @@ import (
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "hooks", Keys: []string{"hooks"}, Build: dbHooksBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "hooks", Keys: []string{"hooks"}, Build: dbHooksBuild})
 }
 
 // dbHooksRunnerRe is the _is_compaction_runner pattern per runner name
@@ -43,7 +46,7 @@ var dbHooksRunnerRe = sync.OnceValues(func() (map[string]*regexp2.Regexp, error)
 	return out, nil
 })
 
-func dbHooksBuild(c *dbCtx) (pyx.JsonObj, error) {
+func dbHooksBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_hooks_plugin_root_unknown")
 	}
@@ -137,9 +140,9 @@ func dbHooksIsSessionEndCmd(cmd string) bool {
 // dbHooksPluginHookFiles is glob.glob(CLAUDE_DIR/plugins/cache/*/token-optimizer/*/hooks/hooks.json)
 // when the cache dir exists: hidden names never match "*", every level but
 // the last must be a directory.
-func dbHooksPluginHookFiles(c *dbCtx) []string {
+func dbHooksPluginHookFiles(c *dbcore.DbCtx) []string {
 	cache := filepath.Join(c.ClaudeDir, "plugins", "cache")
-	if !ptQExists(cache) {
+	if !quality.PtQExists(cache) {
 		return nil
 	}
 	var out []string
@@ -196,7 +199,7 @@ func dbHooksReadPluginHooks(p string) (any, bool) {
 }
 
 // dbHooksSessionEndInstalled is _is_hook_installed(settings).
-func dbHooksSessionEndInstalled(c *dbCtx, sc *ssCtx, settings any) bool {
+func dbHooksSessionEndInstalled(c *dbcore.DbCtx, sc *ssCtx, settings any) bool {
 	// owned_hooks.session_end_view(facade, settings)["hooks"]["SessionEnd"][0]["hooks"]
 	var groups any
 	if d, ok := settings.(pyx.JsonObj); ok {
@@ -262,7 +265,7 @@ func dbHooksSessionEndInstalled(c *dbCtx, sc *ssCtx, settings any) bool {
 }
 
 // dbHooksSmartCompact is _is_smart_compact_installed(settings): event -> bool.
-func dbHooksSmartCompact(c *dbCtx, settings any) pyx.JsonObj {
+func dbHooksSmartCompact(c *dbcore.DbCtx, settings any) pyx.JsonObj {
 	d, ok := settings.(pyx.JsonObj)
 	if !ok {
 		pyx.PtQFail("db_hooks_settings_not_dict") // settings.get: AttributeError
@@ -300,7 +303,7 @@ func dbHooksSmartCompact(c *dbCtx, settings any) pyx.JsonObj {
 		for _, kv := range ph {
 			cur, has := pyx.JsonObjGet(all, kv.K)
 			if !has {
-				all = jsonObjSet(all, kv.K, kv.V)
+				all = quality.JsonObjSet(all, kv.K, kv.V)
 				continue
 			}
 			a, ok1 := cur.([]any)
@@ -308,7 +311,7 @@ func dbHooksSmartCompact(c *dbCtx, settings any) pyx.JsonObj {
 			if !ok1 || !ok2 {
 				pyx.PtQFail("db_hooks_merge_not_lists")
 			}
-			all = jsonObjSet(all, kv.K, append(append([]any{}, a...), b...))
+			all = quality.JsonObjSet(all, kv.K, append(append([]any{}, a...), b...))
 		}
 	}
 	status := pyx.JsonObj{}

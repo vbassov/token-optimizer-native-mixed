@@ -18,20 +18,23 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbSvEstColdRefresh is the cold_guard_estimated value on_savings_refresh leaves in the
 // dashboard payload, memoized per build. The merged view must be computed first.
-func dbSvEstColdRefresh(c *dbCtx) pyx.JsonObj {
-	merged := dbSvEstMerged(c, c.savDays(), "")
+func dbSvEstColdRefresh(c *dbcore.DbCtx) pyx.JsonObj {
+	merged := dbSvEstMerged(c, c.SavingsDays(), "")
 	return c.Memo("db_sv_est.cold_refresh", func() any {
 		dbSvEstColdResolve(c)
 		handover, _ := pyx.JsonObjGet(merged, "handover_rerun")
 		modFresh, _ := pyx.JsonObjGet(merged, "mod_fresh_estimated")
 		h, _ := handover.(pyx.JsonObj)
-		return dbSvEstColdGuard(c, c.savDays(), "", h, modFresh)
+		return dbSvEstColdGuard(c, c.SavingsDays(), "", h, modFresh)
 	}).(pyx.JsonObj)
 }
 
@@ -106,8 +109,8 @@ func dbSvEstColdPrune(dir string, now float64) {
 }
 
 // dbSvEstColdResolve is cold_guard.resolve(facade, now).
-func dbSvEstColdResolve(c *dbCtx) {
-	now := float64(dbEpoch(c.Now()))
+func dbSvEstColdResolve(c *dbcore.DbCtx) {
+	now := float64(dbcore.DbEpoch(c.Now()))
 	dir := filepath.Join(c.SnapshotDir, "cold-guard")
 	dbSvEstColdPrune(dir, now)
 	var projects map[string]string
@@ -206,7 +209,7 @@ func dbSvEstColdRewrite(dir, path, before, after string) {
 }
 
 // dbSvEstColdProjects maps _project_id(p) to every real directory under projects/.
-func dbSvEstColdProjects(c *dbCtx) map[string]string {
+func dbSvEstColdProjects(c *dbcore.DbCtx) map[string]string {
 	out := map[string]string{}
 	root := filepath.Join(c.ClaudeDir, "projects")
 	entries, err := os.ReadDir(root)
@@ -228,7 +231,7 @@ func dbSvEstColdProjects(c *dbCtx) map[string]string {
 
 // dbSvEstColdRows is cold_guard._rows(facade, path): the main-session rows that carry a
 // timestamp, until yield returns false. An error is the OSError of the read.
-func dbSvEstColdRows(c *dbCtx, path string, yield func(stamp float64, row pyx.JsonObj) bool) error {
+func dbSvEstColdRows(c *dbcore.DbCtx, path string, yield func(stamp float64, row pyx.JsonObj) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -257,7 +260,7 @@ func dbSvEstColdRows(c *dbCtx, path string, yield func(stamp float64, row pyx.Js
 				pyx.PtQTruthy(pyx.PtQGet(row, "agentId", nil)) || pyx.PtQTruthy(pyx.PtQGet(row, "teamName", nil)) {
 				continue
 			}
-			stamp := keepwarmEpoch(c.Env, upsPyOr(pyx.PtQGet(row, "timestamp", nil), pyx.PtQGet(row, "ts", nil)))
+			stamp := quality.KeepwarmEpoch(c.Env, upsPyOr(pyx.PtQGet(row, "timestamp", nil), pyx.PtQGet(row, "ts", nil)))
 			if stamp != nil && !yield(*stamp, row) {
 				return nil
 			}
@@ -325,7 +328,7 @@ func dbSvEstColdHandover(usage pyx.JsonObj, model any) pyx.JsonObj {
 	}
 	return pyx.JsonObj{
 		{K: "model", V: id},
-		{K: "context", V: ptQContextTokenCount(usage)},
+		{K: "context", V: quality.PtQContextTokenCount(usage)},
 		{K: "write_1h", V: hour},
 		{K: "write_5m", V: short},
 		{K: "write_unknown", V: max(0, total-hour-short)},
@@ -334,7 +337,7 @@ func dbSvEstColdHandover(usage pyx.JsonObj, model any) pyx.JsonObj {
 
 // dbSvEstColdFresh is cold_guard._fresh_session(facade, project, old, block): the one new
 // session that re-sent the held prompt inside the choice window, nil for none or two.
-func dbSvEstColdFresh(c *dbCtx, project, old string, block pyx.JsonObj) pyx.JsonObj {
+func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) pyx.JsonObj {
 	fingerprint, isStr := pyx.PtQGet(block, "prompt_fingerprint", nil).(string)
 	if !isStr || !dbSvEstColdFingerprintRe().MatchString(fingerprint) {
 		return nil
@@ -404,7 +407,7 @@ func dbSvEstColdFresh(c *dbCtx, project, old string, block pyx.JsonObj) pyx.Json
 }
 
 // dbSvEstColdChoice is cold_guard._choice(facade, project, block); project "" is None.
-func dbSvEstColdChoice(c *dbCtx, project string, block pyx.JsonObj) pyx.JsonObj {
+func dbSvEstColdChoice(c *dbcore.DbCtx, project string, block pyx.JsonObj) pyx.JsonObj {
 	unknown := pyx.JsonObj{{K: "choice", V: "unknown"}}
 	sid, isStr := pyx.PtQGet(block, "session_id", nil).(string)
 	if project == "" || !isStr || !upsSessionIDRe().MatchString(sid) {

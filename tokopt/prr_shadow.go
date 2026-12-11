@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
@@ -123,7 +125,7 @@ func prrPlanShadow(job *prrJob, content *string, filePath, language string, size
 			return true
 		}
 	}
-	if !prrNeedRedaction(job) || !ptCompressionLogSure() {
+	if !prrNeedRedaction(job) || !quality.PtCompressionLogSure() {
 		prrHandOff("redact")
 		return false
 	}

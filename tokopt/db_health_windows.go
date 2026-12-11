@@ -36,15 +36,18 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "health", Keys: []string{"health"}, Build: dbHealthBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "health", Keys: []string{"health"}, Build: dbHealthBuild})
 }
 
-func dbHealthBuild(c *dbCtx) (pyx.JsonObj, error) {
+func dbHealthBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_health_plugin_root_unknown") // _measure_cli resolves measure.__file__
 	}
@@ -60,10 +63,10 @@ type dbHealthSession struct {
 	identity  string
 }
 
-func dbHealthCollect(c *dbCtx) pyx.JsonObj {
+func dbHealthCollect(c *dbcore.DbCtx) pyx.JsonObj {
 	installed, hasInstalled := dbHealthInstalledVersion(c)
 	sessions := dbHealthSessions(c)
-	now := dbEpoch(c.Now())
+	now := dbcore.DbEpoch(c.Now())
 
 	running := make([]any, 0, len(sessions))
 	var allFlags [][]string
@@ -220,7 +223,7 @@ func dbHealthBelow2170(v string) bool {
 // ---- installed version -----------------------------------------------------------
 
 // dbHealthRuntimeBin is _resolve_runtime_bin("claude").
-func dbHealthRuntimeBin(c *dbCtx) string {
+func dbHealthRuntimeBin(c *dbcore.DbCtx) string {
 	if p, err := exec.LookPath("claude"); err == nil || (errors.Is(err, exec.ErrDot) && p != "") {
 		return p // shutil.which also searches the current directory on Windows
 	}
@@ -252,7 +255,7 @@ func dbHealthRuntimeBin(c *dbCtx) string {
 
 // dbHealthInstalledVersion is the `claude --version` probe: stdout's first
 // word on exit 0, else None.
-func dbHealthInstalledVersion(c *dbCtx) (string, bool) {
+func dbHealthInstalledVersion(c *dbcore.DbCtx) (string, bool) {
 	out, ok := mcHidden(10*time.Second, dbHealthRuntimeBin(c), "--version")
 	if !ok {
 		return "", false
@@ -272,19 +275,19 @@ func dbHealthInstalledVersion(c *dbCtx) (string, bool) {
 // ---- the process inventory ---------------------------------------------------------
 
 // dbHealthStartLabel is _local_start_label for an aware time: astimezone() to local.
-func dbHealthStartLabel(c *dbCtx, t time.Time) string {
+func dbHealthStartLabel(c *dbcore.DbCtx, t time.Time) string {
 	return t.In(c.Loc).Format("Mon Jan 02 15:04:05 2006")
 }
 
 // dbHealthElapsed is max(0, int((now - started).total_seconds())) with the
 // build's clock (microsecond datetimes, truncated toward zero).
-func dbHealthElapsed(c *dbCtx, started time.Time) int64 {
+func dbHealthElapsed(c *dbcore.DbCtx, started time.Time) int64 {
 	d := c.Now().Truncate(time.Microsecond).Sub(started.Truncate(time.Microsecond))
 	return max(0, int64(d/time.Second))
 }
 
 // dbHealthSessions is _collect_windows_claude_sessions("claude", True).
-func dbHealthSessions(c *dbCtx) []dbHealthSession {
+func dbHealthSessions(c *dbcore.DbCtx) []dbHealthSession {
 	list, err := platform.Snapshot()
 	if err != nil {
 		return nil // the PowerShell listing failed: no sessions
@@ -357,7 +360,7 @@ func dbHealthSessions(c *dbCtx) []dbHealthSession {
 var dbHealthPSCreationRe = pyx.LazyRe(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})?$`)
 
 // dbHealthCreation is _windows_process_creation(pid): wmic, then PowerShell.
-func dbHealthCreation(c *dbCtx, pid uint32) (string, int64, bool) {
+func dbHealthCreation(c *dbcore.DbCtx, pid uint32) (string, int64, bool) {
 	id := strconv.FormatUint(uint64(pid), 10)
 	if out, ok := mcHidden(10*time.Second, "wmic", "process", "where", "ProcessId="+id, "get", "CreationDate", "/format:list"); ok {
 		for _, line := range pyx.SplitLines(out) {
@@ -403,7 +406,7 @@ func dbHealthCreation(c *dbCtx, pid uint32) (string, int64, bool) {
 }
 
 // dbHealthWMI is _parse_wmi_datetime: YYYYMMDDHHMMSS.ffffff<sign><MMM>.
-func dbHealthWMI(c *dbCtx, v string) (string, int64, bool) {
+func dbHealthWMI(c *dbcore.DbCtx, v string) (string, int64, bool) {
 	if len(v) < 14 {
 		return "", 0, false
 	}
@@ -484,14 +487,14 @@ func dbHealthPidIs(v any, pid uint32) bool {
 
 // dbHealthActivity is session_activity.activity(pid, now, elapsed_seconds=elapsed)
 // as the dashboard reads it: the dict and the fields the flags use.
-func dbHealthActivity(c *dbCtx, pid uint32, elapsed int64, now float64) (act pyx.JsonObj, source, status string, idle int64, hasIdle, tmux bool) {
+func dbHealthActivity(c *dbcore.DbCtx, pid uint32, elapsed int64, now float64) (act pyx.JsonObj, source, status string, idle int64, hasIdle, tmux bool) {
 	none := func(reason string) (pyx.JsonObj, string, string, int64, bool, bool) {
 		return pyx.JsonObj{{K: "status", V: nil}, {K: "last_active_ts", V: nil}, {K: "idle_seconds", V: nil}, {K: "tmux", V: nil},
 			{K: "source", V: "none"}, {K: "reason", V: reason}, {K: "verified", V: false}}, "none", "", 0, false, false
 	}
 	base := c.ClaudeDir
 	path := filepath.Join(base, "sessions", strconv.FormatUint(uint64(pid), 10)+".json")
-	if !ptQExists(path) {
+	if !quality.PtQExists(path) {
 		return none("missing")
 	}
 	raw, err := os.ReadFile(path)
@@ -571,7 +574,7 @@ type dbHealthTasksCache struct {
 
 // dbHealthAutomatedTasks is mcAutomatedTasks through a cache in the snapshot
 // dir, reused for dbHealthTasksTTL. A failed query is not cached.
-func dbHealthAutomatedTasks(c *dbCtx, now time.Time) []string {
+func dbHealthAutomatedTasks(c *dbcore.DbCtx, now time.Time) []string {
 	path := ""
 	if c.SnapshotDir != "" {
 		path = filepath.Join(c.SnapshotDir, dbHealthTasksFile)

@@ -15,6 +15,8 @@ import (
 	"errors"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -131,7 +133,7 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 }
 
 // resolveMarkers runs the planned markers in Python's order.
-func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *store.PtStore, db *platform.SqlDB) {
+func (j *ptInvalidateJob) resolveMarkers(r *quality.PtRun, s *store.PtStore, db *platform.SqlDB) {
 	for _, m := range j.markers {
 		v, _, err := s.GetMeta(m.key)
 		if err != nil {
@@ -145,7 +147,7 @@ func (j *ptInvalidateJob) resolveMarkers(r *ptRun, s *store.PtStore, db *platfor
 		case ptMarkerClear:
 			ptSetMeta(db, m.key, "")
 		case ptMarkerResolve:
-			ptLogCompressionEvent(r.snap, ptCompressionEvent{
+			ptLogCompressionEvent(r.Snap, ptCompressionEvent{
 				feature: ptFirstReadEditFollowup, sessionID: j.sid, commandPattern: out.pattern,
 				tier: m.tier, verified: m.tier == "measured", qualityPreserved: false, detail: m.detail,
 			})

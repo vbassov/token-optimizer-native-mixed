@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
@@ -23,25 +25,25 @@ import (
 
 type prrStructBeta struct {
 	e   *platform.Env
-	ev  *ptQPlannedEvent
+	ev  *quality.PtQPlannedEvent
 	cmd any // command_pattern after redaction
 }
 
 // prrPlanStructBeta resolves the row read-only (false: hand off).
 func prrPlanStructBeta(sid string, tokens int64, summary *codesum.PrrSummary, name, language string, repeat int64) (*prrStructBeta, bool) {
 	return prrTry(func() *prrStructBeta {
-		e, live := ptQualityEnvLive(time.Now())
+		e, live := quality.PtQualityEnvLive(time.Now())
 		if !live {
 			pyx.PtQFail("structure beta: no quality environment")
 		}
-		ev := planCompressionEvent(e, ptQCompressionEvent{
-			feature:        "structure_map",
-			originalText:   strings.Repeat(" ", int(tokens*4)), // proxy
-			compressedText: summary.Text,
-			sessionID:      sid,
-			detail: "type=" + summary.ReplacementType + " confidence=" + strconv.FormatFloat(summary.Confidence, 'f', 2, 64) +
+		ev := quality.PlanCompressionEvent(e, quality.PtQCompressionEvent{
+			Feature:        "structure_map",
+			OriginalText:   strings.Repeat(" ", int(tokens*4)), // proxy
+			CompressedText: summary.Text,
+			SessionID:      sid,
+			Detail: "type=" + summary.ReplacementType + " confidence=" + strconv.FormatFloat(summary.Confidence, 'f', 2, 64) +
 				" repeat=" + strconv.FormatInt(repeat, 10) + " lang=" + language,
-			verified: false, // we don't know if AI would have used full file
+			Verified: false, // we don't know if AI would have used full file
 		})
 		cmd, ok := redact.RedactCredentials("Read:"+name, false)
 		if !ok {
@@ -79,5 +81,5 @@ func prrStructBetaRun(b *prrStructBeta) {
 	if !ok {
 		return
 	}
-	store.TrendsWriteOrSpool(path, ptQCompressionRow(b.ev, b.cmd))
+	store.TrendsWriteOrSpool(path, quality.PtQCompressionRow(b.ev, b.cmd))
 }

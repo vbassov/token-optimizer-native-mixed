@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -365,13 +367,13 @@ func ssHHealMapGroups(hooks pyx.JsonObj, event string, fn func(group, hook pyx.J
 		case same:
 			newGroups = append(newGroups, g)
 		case len(out) > 0:
-			newGroups = append(newGroups, jsonObjSet(ssObjCopy(grp), "hooks", out))
+			newGroups = append(newGroups, quality.JsonObjSet(ssObjCopy(grp), "hooks", out))
 		}
 	}
 	if dropped > 0 || replaced > 0 {
 		hooks = ssObjCopy(hooks)
 		if len(newGroups) > 0 {
-			hooks = jsonObjSet(hooks, event, newGroups)
+			hooks = quality.JsonObjSet(hooks, event, newGroups)
 		} else {
 			hooks = ssObjDel(hooks, event)
 		}
@@ -463,7 +465,7 @@ func ssHHealApplyFossil(c *ssCtx, settings pyx.JsonObj, res *ssHHealFossilResult
 	if dropped == 0 && stopRemoved == 0 {
 		return settings, false
 	}
-	return jsonObjSet(ssObjCopy(settings), "hooks", hooks), true
+	return quality.JsonObjSet(ssObjCopy(settings), "hooks", hooks), true
 }
 
 // ssHHealSettingsLease is `with _settings_lock() as acquired` (not
@@ -471,7 +473,7 @@ func ssHHealApplyFossil(c *ssCtx, settings pyx.JsonObj, res *ssHHealFossilResult
 func ssHHealSettingsLease(c *ssCtx) (func(), bool) {
 	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(ssSettingsPath(c)), ".settings.lease"), 0.075, true)
 	if c.dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.dl.remaining)
+		l.Deadline = platform.PtLeaseDeadline(c.dl.Remaining)
 	}
 	if !l.Acquire() {
 		return func() {}, false
@@ -486,7 +488,7 @@ func ssHHealFossilBackup(c *ssCtx) {
 		return
 	}
 	src := ssSettingsPath(c)
-	if !ptQExists(src) {
+	if !quality.PtQExists(src) {
 		return
 	}
 	dst := filepath.Join(dir, "settings.json.pre-fossil-reconcile-"+time.Now().Format("20060102-150405"))

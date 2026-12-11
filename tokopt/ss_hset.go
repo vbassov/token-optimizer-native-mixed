@@ -30,6 +30,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -377,7 +379,7 @@ func (ev *ssHSetEvent) build() any {
 		for _, h := range g.hooks {
 			hs = append(hs, h.obj)
 		}
-		out = append(out, jsonObjSet(ssObjCopy(g.obj), "hooks", hs))
+		out = append(out, quality.JsonObjSet(ssObjCopy(g.obj), "hooks", hs))
 	}
 	return out
 }
@@ -539,11 +541,11 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 						continue // [skip] already present
 					}
 					// [replace] stale path updated: command, then every other field of the template.
-					eh.obj = jsonObjSet(ssObjCopy(eh.obj), "command", resolved)
+					eh.obj = quality.JsonObjSet(ssObjCopy(eh.obj), "command", resolved)
 					written = append(written, resolved)
 					for _, kv := range ho {
 						if kv.K != "command" {
-							eh.obj = jsonObjSet(eh.obj, kv.K, kv.V)
+							eh.obj = quality.JsonObjSet(eh.obj, kv.K, kv.V)
 						}
 					}
 					added++
@@ -567,7 +569,7 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 					}
 					ev.groups = append(ev.groups, target)
 				}
-				nh := &ssHSetHook{obj: jsonObjSet(ssObjCopy(ho), "command", resolved)}
+				nh := &ssHSetHook{obj: quality.JsonObjSet(ssObjCopy(ho), "command", resolved)}
 				written = append(written, resolved)
 				if target.raw {
 					ssHSetRaiseNow() // setdefault returned the str / dict: no .append
@@ -594,7 +596,7 @@ func ssHSetSetupAllHooksRaw(c *ssCtx) (res ssHSetResult) {
 			newHooks = append(newHooks, kv)
 		}
 	}
-	newSettings := jsonObjSet(ssObjCopy(current), "hooks", newHooks)
+	newSettings := quality.JsonObjSet(ssObjCopy(current), "hooks", newHooks)
 
 	// What could hand off inside the provenance record is decided before the
 	// settings write, so a hand-off never follows a landed write.

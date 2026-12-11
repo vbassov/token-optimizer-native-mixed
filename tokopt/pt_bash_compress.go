@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -142,7 +144,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 	}
 	j.logCommand = pyx.RuneHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(cleaned)-ptTokensOf(cand))
-	if !ptCompressionLogSure() {
+	if !quality.PtCompressionLogSure() {
 		return nil, false
 	}
 	return j, true
@@ -207,13 +209,13 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 
 // run performs the tail; it returns the stdout envelope ("" = none) and the
 // coverage row is written here.
-func (j *ptCompressJob) run(r *ptRun, stdout, stderr, nudge, covSID string) string {
+func (j *ptCompressJob) run(r *quality.PtRun, stdout, stderr, nudge, covSID string) string {
 	under := func() string {
-		ptCoverageFull(r.snap, "under_10pct", "read_only", j.pattern, stdout, 0, covSID)
+		ptCoverageFull(r.Snap, "under_10pct", "read_only", j.pattern, stdout, 0, covSID)
 		if nudge == "" {
 			return ""
 		}
-		r.redactStatus()
+		r.RedactStatus()
 		return ptUpdatedToolOutput(stdout, stderr, nudge)
 	}
 	if !j.helped {
@@ -221,14 +223,14 @@ func (j *ptCompressJob) run(r *ptRun, stdout, stderr, nudge, covSID string) stri
 	}
 	// The original is archived before the baseline invariant and the emit
 	// gate run, so it stays on disk when they fall back to raw stdout.
-	r.redactStatus()
-	if !ptArchiveOriginal(r.snap, j.sid, j.key, stdout) || j.candidate == "" {
+	r.RedactStatus()
+	if !ptArchiveOriginal(r.Snap, j.sid, j.key, stdout) || j.candidate == "" {
 		return under()
 	}
-	ptLogCompressionEvent(r.snap, ptCompressionEvent{feature: j.feature, sessionID: covSID, commandPattern: j.logCommand,
+	ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: j.feature, sessionID: covSID, commandPattern: j.logCommand,
 		tier: "measured", verified: true, qualityPreserved: true,
 		originalTokens: pyx.PtEstimateTokens(j.cleaned), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
-	ptCoverageFull(r.snap, "compressed", "read_only", j.pattern, stdout, j.removedToks, covSID)
+	ptCoverageFull(r.Snap, "compressed", "read_only", j.pattern, stdout, j.removedToks, covSID)
 	return ptUpdatedToolOutput(j.candidate, stderr, nudge)
 }
 

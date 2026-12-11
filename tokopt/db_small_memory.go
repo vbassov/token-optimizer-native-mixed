@@ -5,7 +5,7 @@ package main
 // (_measure/dashboard.py, the mr_data block) with audit._mr_parse_memory_index,
 // audit._mr_scan_topic_files and measure._MR_MEMORY_LINE_LIMIT /
 // _MR_LINK_RE. It reads components["memory_md"] of the snapshot unit.
-// target is returned raw: dbSanitize applies _display_path.
+// target is returned raw: dbcore.DbSanitize applies _display_path.
 
 import (
 	"os"
@@ -13,6 +13,9 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -29,7 +32,7 @@ var dbMRLinkRe = sync.OnceValues(func() (*regexp2.Regexp, error) {
 })
 
 func init() {
-	dbRegister(dbUnit{
+	dbcore.DbRegister(dbcore.DbUnit{
 		ID:    "small-memory",
 		Keys:  []string{"memory_review"},
 		Deps:  []string{"snapshot"},
@@ -37,13 +40,13 @@ func init() {
 	})
 }
 
-func dbSmallMemoryBuild(c *dbCtx) (pyx.JsonObj, error) {
+func dbSmallMemoryBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
 	}
-	snapshot, _ := dbGet(res, "snapshot")
-	components, _ := dbGet(snapshot, "components")
+	snapshot, _ := dbcore.DbGet(res, "snapshot")
+	components, _ := dbcore.DbGet(snapshot, "components")
 	return pyx.JsonObj{{K: "memory_review", V: dbSmallMemoryReview(components)}}, nil
 }
 
@@ -69,7 +72,7 @@ func dbSmallMemoryReviewRaw(components any) (out any) {
 	if !ok {
 		panic(dbMRAbort{})
 	}
-	if !dbTruthy(pyx.PtQGet(memObj, "exists", nil)) || !dbTruthy(pyx.PtQGet(memObj, "path", nil)) {
+	if !dbcore.DbTruthy(pyx.PtQGet(memObj, "exists", nil)) || !dbcore.DbTruthy(pyx.PtQGet(memObj, "path", nil)) {
 		return nil
 	}
 	raw, isStr := pyx.PtQGet(memObj, "path", nil).(string)
@@ -155,7 +158,7 @@ func dbMRPathName(t string) string {
 // dbMRParseIndex is _mr_parse_memory_index(filepath) reduced to what the card
 // reads: total_lines, len(entries) and every link target of links_all.
 func dbMRParseIndex(path string) (totalLines, entries int64, targets []string) {
-	if !ptQExists(path) {
+	if !quality.PtQExists(path) {
 		return 0, 0, nil
 	}
 	data, err := os.ReadFile(path)

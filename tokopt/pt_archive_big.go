@@ -22,6 +22,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -200,8 +202,8 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 	if !ok1 || !ok2 || !store.PtSessionIDOK(sid) {
 		return nil, false
 	}
-	if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
-		platform.PtHandOff(ptRedactStatusWhy())
+	if redact.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
+		platform.PtHandOff(quality.PtRedactStatusWhy())
 		return nil, false
 	}
 	snap, ok := platform.PtSnapshotDir()
@@ -283,7 +285,7 @@ func ptArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*ptA
 			would := int64(float64(pyx.RuneLen(head+tail)) / ptCodeCharsPerTok)
 			if orig > 0 && would < orig {
 				job.agentOrig, job.agentWould = orig, would
-				if !ptCompressionLogSure() {
+				if !quality.PtCompressionLogSure() {
 					return nil, false
 				}
 			}
@@ -398,12 +400,12 @@ func ptUnsafeEntry(p string) bool {
 func ptTextNewline() string { return "\r\n" }
 
 // run writes the archive; it returns the builtin replacement envelope ("" = none).
-func (j *ptArchiveJob) run(r *ptRun) string {
+func (j *ptArchiveJob) run(r *quality.PtRun) string {
 	if j == nil {
 		return ""
 	}
 	if c := j.mcpCap; c != nil {
-		ptLogSavingsEvent(r.snap, "mcp_cap", c.tokens, c.sid, c.detail, c.costPerMtok)
+		ptLogSavingsEvent(r.Snap, "mcp_cap", c.tokens, c.sid, c.detail, c.costPerMtok)
 	}
 	if j.capOnly {
 		return ""
@@ -411,8 +413,8 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 	if j.mcp != nil && j.mcp.runDecide(r) {
 		return ""
 	}
-	r.redactStatus()
-	archiveDir := filepath.Join(r.snap, "tool-archive", j.sid)
+	r.RedactStatus()
+	archiveDir := filepath.Join(r.Snap, "tool-archive", j.sid)
 	// _ensure_private_archive_dir
 	if st, err := os.Lstat(archiveDir); err == nil && (st.Mode()&os.ModeSymlink != 0 || !st.IsDir()) {
 		return ""
@@ -426,7 +428,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 	if j.noArchive {
 		return ""
 	}
-	lock := ptArchiveSessionLease(filepath.Join(r.snap, "tool-archive"), j.sid, 0.075, false)
+	lock := ptArchiveSessionLease(filepath.Join(r.Snap, "tool-archive"), j.sid, 0.075, false)
 	if !lock.Acquire() {
 		return ""
 	}
@@ -468,7 +470,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 	est, err := os.Lstat(filepath.Join(archiveDir, j.key+".json"))
 	entryExists := err == nil && est.Mode().IsRegular()
 	if j.agentOrig > 0 {
-		ptLogCompressionEvent(r.snap, ptCompressionEvent{feature: "agent_result_skeleton", sessionID: j.sid,
+		ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: "agent_result_skeleton", sessionID: j.sid,
 			commandPattern: "agent", tier: "opportunity", detail: "would-be head+tail; harm_proxy=39.1%",
 			originalTokens: j.agentOrig, compressedTokens: j.agentWould})
 	}
@@ -478,7 +480,7 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 		if j.truncated {
 			cut = 1
 		}
-		s := store.NewPtStore(r.snap, j.sid)
+		s := store.NewPtStore(r.Snap, j.sid)
 		_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: []any{
 			j.key, j.tool, j.toolType, j.commandOrPath, j.outputHash, j.charCount, j.tokenEst, j.preview,
 			platform.PtNow(), j.sourceFile, j.language, "PostToolUse", index, cut, idxTrunc,
@@ -495,16 +497,16 @@ func (j *ptArchiveJob) run(r *ptRun) string {
 }
 
 // cleanupIfDue is _cleanup_archives_if_due.
-func (j *ptArchiveJob) cleanupIfDue(r *ptRun) {
+func (j *ptArchiveJob) cleanupIfDue(r *quality.PtRun) {
 	// A critical section only (zero wait, so no reuse window): the OS lock
 	// first, the lease file for 6.0.x binaries (legacy lease: drop after 6.1).
 	// The once-per-interval throttle is the .archive-cleanup.last stamp.
-	lock := platform.NewPtLeaseOS(filepath.Join(r.snap, ".archive-cleanup.lease"), 0, true)
+	lock := platform.NewPtLeaseOS(filepath.Join(r.Snap, ".archive-cleanup.lease"), 0, true)
 	if !lock.Acquire() {
 		return
 	}
 	defer lock.Release()
-	marker := filepath.Join(r.snap, ".archive-cleanup.last")
+	marker := filepath.Join(r.Snap, ".archive-cleanup.last")
 	if st, err := os.Stat(marker); err == nil && j.cleanupEvery > 0 &&
 		platform.PtNow()-float64(st.ModTime().UnixNano())/1e9 < float64(j.cleanupEvery) {
 		return
@@ -525,10 +527,6 @@ type ptCompressionEvent struct {
 	originalTokens, compressedTokens                 int64
 	verified, qualityPreserved                       bool
 }
-
-// ptCompressionLogSure: the redactions inside log_compression_event are
-// certain (no custom patterns, status file path known).
-func ptCompressionLogSure() bool { return !redact.CustomRedactionInPlay() && ptRedactStatusSure() }
 
 // ptLogCompressionEvent is compression_log.log_compression_event with
 // explicit token counts; inside a runner the row waits for the answer it is

@@ -20,6 +20,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -42,7 +45,7 @@ func dbTrendsQ(db *platform.SqlDB, sql string, args ...any) [][]any {
 	return rows
 }
 
-func dbTrendsCutoff(c *dbCtx, days int) string {
+func dbTrendsCutoff(c *dbcore.DbCtx, days int) string {
 	return dbSmallNaive(c).AddDate(0, 0, -days).Format("2006-01-02")
 }
 
@@ -96,20 +99,20 @@ func dbTrendsKeyedRows(rows [][]any) pyx.JsonObj {
 		if !ok {
 			pyx.PtQFail("db_trends_non_text_key") // None / number keys: their JSON key text is not reproduced
 		}
-		out = jsonObjSet(out, k, dbTrendsRaw(r[1]))
+		out = quality.JsonObjSet(out, k, dbTrendsRaw(r[1]))
 	}
 	return out
 }
 
 // dbTrendsQuery is _query_trends_db(conn, days): the dict, or nil (None) when the window has no
 // session and every row is dated.
-func dbTrendsQuery(c *dbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
+func dbTrendsQuery(c *dbcore.DbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 	cutoff := dbTrendsCutoff(c, days)
 	dbTrendsEnsureView(db)
 	windowPred, windowParams := dbTrendsWindowPredicate(db, cutoff)
 	population := dbTrendsPopulation(c, db, days)
 	spent := dbTrendsSpentBasis(c, db, days)
-	coverage, err := ssStructActivityCoverage(db)
+	coverage, err := dbcore.SsStructActivityCoverage(db)
 	if err != nil {
 		dbTrendsThrow("sqlite3.Error")
 	}
@@ -157,7 +160,7 @@ func dbTrendsQuery(c *dbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 	for _, r := range dbTrendsQ(db, "SELECT parent_daily_usage_json,daily_usage_json FROM session_log "+
 		"WHERE COALESCE(is_sidechain,0)=0"+windowPred, windowParams...) {
 		raw, provenance := dbTrendsSpentDailyUsage(r[0], r[1])
-		usage := dbPricingSafeJSONDict(raw)
+		usage := dbcore.DbPricingSafeJSONDict(raw)
 		inWindow := false
 		for _, day := range store.ColActivityDays(usage) {
 			if day < cutoff {
@@ -173,9 +176,9 @@ func dbTrendsQuery(c *dbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 				}
 				cur, _ := pyx.JsonObjGet(reported, norm)
 				n, _ := cur.(int64)
-				n = pyx.AddN(pyx.AddN(pyx.I(n), pyx.I(dbPricingBucketInt(pyx.PtQGet(bucket, "fresh_input", nil)))),
-					pyx.I(dbPricingBucketInt(pyx.PtQGet(bucket, "output", nil)))).I
-				reported = jsonObjSet(reported, norm, n)
+				n = pyx.AddN(pyx.AddN(pyx.I(n), pyx.I(dbcore.DbPricingBucketInt(pyx.PtQGet(bucket, "fresh_input", nil)))),
+					pyx.I(dbcore.DbPricingBucketInt(pyx.PtQGet(bucket, "output", nil)))).I
+				reported = quality.JsonObjSet(reported, norm, n)
 			}
 		}
 		if provenance == "combined" && inWindow {
@@ -593,12 +596,12 @@ func dbTrendsUseDir(used map[string]bool, nameToDir pyx.JsonObj, s string) {
 }
 
 // dbTrendsSnapshot is the snapshot unit's dict (components, totals, ...).
-func dbTrendsSnapshot(c *dbCtx) pyx.JsonObj {
+func dbTrendsSnapshot(c *dbcore.DbCtx) pyx.JsonObj {
 	r, err := c.Result("snapshot")
 	if err != nil {
 		pyx.PtQFail("db_trends_snapshot_unavailable")
 	}
-	v, _ := dbGet(r, "snapshot")
+	v, _ := dbcore.DbGet(r, "snapshot")
 	snap, ok := v.(pyx.JsonObj)
 	if !ok {
 		pyx.PtQFail("db_trends_snapshot_not_dict")
@@ -662,7 +665,7 @@ func dbTrendsProject(v any) string {
 
 // dbTrendsQualityFields are the four quality keys of a session detail (the per-session quality
 // cache of the current score version, else unmeasured).
-func dbTrendsQualityFields(c *dbCtx, jsonlPath any) pyx.JsonObj {
+func dbTrendsQualityFields(c *dbcore.DbCtx, jsonlPath any) pyx.JsonObj {
 	qc := pyx.JsonObj{}
 	name := ""
 	switch p := jsonlPath.(type) {
@@ -671,7 +674,7 @@ func dbTrendsQualityFields(c *dbCtx, jsonlPath any) pyx.JsonObj {
 		if p == "" {
 			pyx.PtQFail("db_trends_empty_jsonl_path")
 		}
-		path := filepath.Join(c.Env.CacheDir, "quality-cache-"+ptQStemOf(p)+".json")
+		path := filepath.Join(c.Env.CacheDir, "quality-cache-"+quality.PtQStemOf(p)+".json")
 		f := platform.PtQReadJSON(path, false)
 		if f.State == platform.JsonFileOK {
 			if d, ok := f.V.(pyx.JsonObj); ok {
@@ -730,7 +733,7 @@ func dbTrendsBand(score any) string {
 // ---- _query_dashboard_population_metrics / _dashboard_spent_token_basis --------------------------
 
 // dbTrendsPopulation is _query_dashboard_population_metrics(conn, days).
-func dbTrendsPopulation(c *dbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
+func dbTrendsPopulation(c *dbcore.DbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 	dbTrendsEnsureView(db)
 	row := dbTrendsQ(db, `SELECT COUNT(*) AS all_n,
                   SUM(CASE WHEN COALESCE(is_sidechain,0)=0 THEN 1 ELSE 0 END) AS main_n,
@@ -765,7 +768,7 @@ func dbTrendsSpentDailyUsage(parent, combined any) (any, string) {
 }
 
 // dbTrendsSpentBasis is savings._dashboard_spent_token_basis(conn, days).
-func dbTrendsSpentBasis(c *dbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
+func dbTrendsSpentBasis(c *dbcore.DbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 	cutoff := dbTrendsCutoff(c, days)
 	cols := dbTrendsColumns(db)
 	parent, daily, side := "NULL", "NULL", "0"
@@ -823,8 +826,8 @@ func dbTrendsSpentBasis(c *dbCtx, db *platform.SqlDB, days int) pyx.JsonObj {
 			models, _ := pyx.JsonObjGet(u, day)
 			for _, kv := range models.(pyx.JsonObj) {
 				if bucket, ok := kv.V.(pyx.JsonObj); ok {
-					total = pyx.AddN(total, pyx.AddN(pyx.I(dbPricingBucketInt(pyx.PtQGet(bucket, "fresh_input", nil))),
-						pyx.I(dbPricingBucketInt(pyx.PtQGet(bucket, "output", nil)))))
+					total = pyx.AddN(total, pyx.AddN(pyx.I(dbcore.DbPricingBucketInt(pyx.PtQGet(bucket, "fresh_input", nil))),
+						pyx.I(dbcore.DbPricingBucketInt(pyx.PtQGet(bucket, "output", nil)))))
 				}
 			}
 		}
@@ -862,7 +865,7 @@ type dbTrendsPriced struct {
 }
 
 // dbTrendsPriceBuckets is sessions._session_price_buckets(mb, pricing_tier).
-func dbTrendsPriceBuckets(c *dbCtx, mb pyx.JsonObj, tier string) (priced, unpriced int64) {
+func dbTrendsPriceBuckets(c *dbcore.DbCtx, mb pyx.JsonObj, tier string) (priced, unpriced int64) {
 	for _, kv := range mb {
 		parts, ok := kv.V.(pyx.JsonObj)
 		if !ok {
@@ -872,7 +875,7 @@ func dbTrendsPriceBuckets(c *dbCtx, mb pyx.JsonObj, tier string) (priced, unpric
 		for _, k := range []string{"fresh_input", "cache_read", "cache_create", "output"} {
 			n = pyx.AddN(n, pyx.I(dbTrendsInt(pyx.PtQGet(parts, k, nil))))
 		}
-		if dbPricingIsPriced(c, kv.K, tier) {
+		if dbcore.DbPricingIsPriced(c, kv.K, tier) {
 			priced = pyx.AddN(pyx.I(priced), n).I
 		} else {
 			unpriced = pyx.AddN(pyx.I(unpriced), n).I
@@ -883,7 +886,7 @@ func dbTrendsPriceBuckets(c *dbCtx, mb pyx.JsonObj, tier string) (priced, unpric
 
 // dbTrendsPriceRow is sessions._price_session_row(sr, pricing_tier) for a session_rows row of
 // dbTrendsQuery (the parts the dashboard reads).
-func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
+func dbTrendsPriceRow(c *dbcore.DbCtx, sr []any, tier string) dbTrendsPriced {
 	inp := dbTrendsN(dbTrendsOr0(sr[3]))
 	out := dbTrendsN(dbTrendsOr0(sr[4]))
 	chr := dbTrendsN(dbTrendsOr0(sr[7]))
@@ -893,7 +896,7 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 	ccTotal := pyx.AddN(cc1h, cc5m)
 	uncached := pyx.MaxN(pyx.I(0), pyx.SubN(pyx.SubN(inp, cacheReadEst), ccTotal))
 
-	mu := dbPricingSafeJSONDict(sr[15])
+	mu := dbcore.DbPricingSafeJSONDict(sr[15])
 	dom := "unknown"
 	if len(mu) > 0 {
 		var best pyx.Num
@@ -911,10 +914,10 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 			}
 		}
 	}
-	mb := dbPricingSafeJSONDict(sr[19])
-	du := dbPricingSafeJSONDict(sr[20])
+	mb := dbcore.DbPricingSafeJSONDict(sr[19])
+	du := dbcore.DbPricingSafeJSONDict(sr[20])
 	if len(du) == 0 {
-		du = dbPricingSafeJSONDict(sr[21])
+		du = dbcore.DbPricingSafeJSONDict(sr[21])
 	}
 	if len(mb) > 0 {
 		dbTrendsPriceBuckets(c, mb, tier) // raises where Python's does
@@ -924,12 +927,12 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 	if split {
 		a1, a5 = cc1h.Value(), cc5m.Value()
 	}
-	sessionCost := dbPricingCostFromBreakdown(c, mb, tier, a1, a5)
+	sessionCost := dbcore.DbPricingCostFromBreakdown(c, mb, tier, a1, a5)
 	if sessionCost == 0.0 {
 		if split {
-			sessionCost = dbPricingModelCostN(c, dom, uncached, out, cacheReadEst, ccTotal, tier, &cc1h, &cc5m, false)
+			sessionCost = dbcore.DbPricingModelCostN(c, dom, uncached, out, cacheReadEst, ccTotal, tier, &cc1h, &cc5m, false)
 		} else {
-			sessionCost = dbPricingModelCostN(c, dom, uncached, out, cacheReadEst, ccTotal, tier, nil, nil, false)
+			sessionCost = dbcore.DbPricingModelCostN(c, dom, uncached, out, cacheReadEst, ccTotal, tier, nil, nil, false)
 		}
 	}
 
@@ -962,9 +965,9 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 			}
 			for _, p := range parts {
 				cur, _ := pyx.JsonObjGet(dd, p.K)
-				dd = jsonObjSet(dd, p.K, pyx.AddN(pyx.I(dbTrendsInt(cur)), pyx.I(dbTrendsInt(p.V))).I)
+				dd = quality.JsonObjSet(dd, p.K, pyx.AddN(pyx.I(dbTrendsInt(cur)), pyx.I(dbTrendsInt(p.V))).I)
 			}
-			merged = jsonObjSet(merged, m.K, dd)
+			merged = quality.JsonObjSet(merged, m.K, dd)
 		}
 		if _, seen := byDay[kv.K]; !seen {
 			days = append(days, kv.K)
@@ -974,7 +977,7 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 	sort.Strings(days)
 	for _, day := range days {
 		dayMB := byDay[day]
-		sl := dbTrendsSlice{date: day, cost: dbPricingCostFromBreakdown(c, dayMB, tier, nil, nil)}
+		sl := dbTrendsSlice{date: day, cost: dbcore.DbPricingCostFromBreakdown(c, dayMB, tier, nil, nil)}
 		sl.priced, sl.unpriced = dbTrendsPriceBuckets(c, dayMB, tier)
 		for _, kv := range dayMB {
 			p, ok := kv.V.(pyx.JsonObj)
@@ -991,7 +994,7 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 	var costs []pyx.Num
 	for _, kv := range du {
 		if models, ok := kv.V.(pyx.JsonObj); ok {
-			costs = append(costs, pyx.Fl(dbPricingCostFromBreakdown(c, models, tier, nil, nil)))
+			costs = append(costs, pyx.Fl(dbcore.DbPricingCostFromBreakdown(c, models, tier, nil, nil)))
 		}
 	}
 	res.total = pyx.SumN(costs...)
@@ -1002,7 +1005,7 @@ func dbTrendsPriceRow(c *dbCtx, sr []any, tier string) dbTrendsPriced {
 
 // dbTrendsSnapshots is sessions._load_overhead_snapshots(): SNAPSHOT_DIR/snapshot_*.json, sorted by
 // timestamp.
-func dbTrendsSnapshots(c *dbCtx) []any {
+func dbTrendsSnapshots(c *dbcore.DbCtx) []any {
 	out := []any{}
 	if !ssStructExists(c.SnapshotDir) {
 		return out

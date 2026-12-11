@@ -3,7 +3,9 @@
 package main
 
 import (
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
@@ -17,7 +19,7 @@ import (
 // nothing twice.
 
 // dbGapKeepwarmDetect mirrors keepwarm_detect_realized(now=now) with records=None.
-func dbGapKeepwarmDetect(c *dbCtx, now float64) {
+func dbGapKeepwarmDetect(c *dbcore.DbCtx, now float64) {
 	e := dbDetectColEnv(c)
 	dk := &dkModCtx{e: e, snap: c.SnapshotDir}
 	k := &mcKwt{x: &mcScEnv{e: e, dk: dk}, dk: dk, snap: c.SnapshotDir,
@@ -31,7 +33,7 @@ func dbGapKeepwarmDetect(c *dbCtx, now float64) {
 		for _, r := range rows {
 			if st := pyx.PtQGet(r, "status", nil); dkModStrIs(st, "realized") || dkModStrIs(st, "loss") {
 				if key := pyx.PtQGet(r, "pause_key", nil); pyx.PtQTruthy(key) {
-					booked[ptQPyStr(key)] = true
+					booked[quality.PtQPyStr(key)] = true
 				}
 			}
 		}
@@ -54,7 +56,7 @@ func dbGapKeepwarmDetect(c *dbCtx, now float64) {
 			func() {
 				defer func() { _ = recover() }()
 				k.logAppend(pyx.JsonObj{{K: "ts", V: now}, {K: "event", V: "detect_realized_error"},
-					{K: "session_id", V: dkModHead(ptQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
+					{K: "session_id", V: dkModHead(quality.PtQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
 			}()
 		}
 	}
@@ -66,12 +68,12 @@ func dbGapKeepwarmOne(k *mcKwt, rec pyx.JsonObj, now float64, booked map[string]
 	defer func() {
 		if r := recover(); r != nil {
 			switch x := r.(type) {
-			case dkModExc:
-				exc = x.class
+			case dbcore.DkModExc:
+				exc = x.Class
 			case pyx.PtQUnsure:
-				pyx.PtQFail("db_gap_keepwarm_" + colReasonSlug(x.Why))
+				pyx.PtQFail("db_gap_keepwarm_" + dbcore.ColReasonSlug(x.Why))
 			case store.ColHandoff:
-				pyx.PtQFail("db_gap_keepwarm_" + colReasonSlug(x.Why))
+				pyx.PtQFail("db_gap_keepwarm_" + dbcore.ColReasonSlug(x.Why))
 			default:
 				pyx.PtQFail("db_gap_keepwarm_record_unsure")
 			}

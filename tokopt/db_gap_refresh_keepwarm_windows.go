@@ -26,6 +26,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -36,8 +39,8 @@ const dbGapRfDay = 86400.0
 var dbGapRfBuckets = []int64{3300, 6900, 10500}
 
 // dbGapRfKeepwarm mirrors keepwarm_auto.on_savings_refresh(facade, summary).
-func dbGapRfKeepwarm(c *dbCtx) {
-	now := dbEpoch(c.Now())
+func dbGapRfKeepwarm(c *dbcore.DbCtx) {
+	now := dbcore.DbEpoch(c.Now())
 	if dbGapRfHistoryFresh(c, now) {
 		return
 	}
@@ -61,7 +64,7 @@ func dbGapRfKeepwarm(c *dbCtx) {
 }
 
 // dbGapRfHistoryFresh is `0 <= now - _read_history(facade).get('built_at', 0) < DAY`.
-func dbGapRfHistoryFresh(c *dbCtx, now float64) bool {
+func dbGapRfHistoryFresh(c *dbcore.DbCtx, now float64) bool {
 	history, isDict := (&dkModCtx{snap: c.SnapshotDir}).kwReadHistory().(pyx.JsonObj)
 	if !isDict {
 		dbGapRfRaise("AttributeError") // .get on a list, str, number or None
@@ -75,13 +78,13 @@ func dbGapRfHistoryFresh(c *dbCtx, now float64) bool {
 }
 
 // dbGapRfRefreshHistory mirrors keepwarm_auto.refresh_history(facade, now).
-func dbGapRfRefreshHistory(c *dbCtx, now float64) {
+func dbGapRfRefreshHistory(c *dbcore.DbCtx, now float64) {
 	e := dbDetectColEnv(c)
 	var sessions [][]float64
 	for _, f := range colFindAllJSONLDays(e, 30) {
 		var month []float64
 		for _, t := range rpKWTurns(e, f.Path) {
-			if ts := keepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil && now-30*dbGapRfDay <= *ts && *ts <= now {
+			if ts := quality.KeepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil && now-30*dbGapRfDay <= *ts && *ts <= now {
 				month = append(month, *ts)
 			}
 		}
@@ -101,7 +104,7 @@ func dbGapRfRefreshHistory(c *dbCtx, now float64) {
 
 // dbGapRfPruneMarkers mirrors keepwarm_auto.prune_markers(facade, now): regular kw2-ended-,
 // kw2-owner- and kw2-stop- files older than 14 days, at most 200, under the state lock.
-func dbGapRfPruneMarkers(c *dbCtx, now float64) {
+func dbGapRfPruneMarkers(c *dbcore.DbCtx, now float64) {
 	snap := c.SnapshotDir
 	if st, err := os.Stat(snap); err != nil || !st.IsDir() {
 		return

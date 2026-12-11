@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -33,7 +35,7 @@ func TestFlPruneTranscriptIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Script(colTSSchema); err != nil {
+	if err := db.Script(quality.ColTSSchema); err != nil {
 		t.Fatal(err)
 	}
 	big := strings.Repeat("r", 64<<10)

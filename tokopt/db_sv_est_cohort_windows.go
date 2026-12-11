@@ -10,13 +10,16 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbSvEstCohortMin is measure._CONTAMINATION_COHORT_MIN.
-func dbSvEstCohortMin(c *dbCtx) int64 {
+func dbSvEstCohortMin(c *dbcore.DbCtx) int64 {
 	return dbTurnsIntEnv(c, "TOKEN_OPTIMIZER_COHORT_MIN", 3)
 }
 
@@ -46,7 +49,7 @@ func dbSvEstStem(v any) (string, bool) {
 	if s == "" {
 		return "", true
 	}
-	return ptQStemOf(s), true
+	return quality.PtQStemOf(s), true
 }
 
 // dbSvEstWasteBySID is {Path(path).stem: int(waste or 0)} over session_log rows.
@@ -58,7 +61,7 @@ func dbSvEstWasteBySID(rows [][]any) (map[string]int64, []string) {
 		if !ok {
 			continue
 		}
-		n, ok := dbPricingIntOrSkip(r[1])
+		n, ok := dbcore.DbPricingIntOrSkip(r[1])
 		if !ok {
 			continue
 		}
@@ -75,7 +78,7 @@ func dbSvEstIDs(rows [][]any, cols ...int) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range rows {
 		for _, i := range cols {
-			if dbPricingSQLTruthy(r[i]) {
+			if dbcore.DbPricingSQLTruthy(r[i]) {
 				out[dbSvEstKey(r[i])] = true
 			}
 		}
@@ -94,7 +97,7 @@ func dbSvEstKey(v any) string {
 // ---- _estimate_uncaptured_runtime ------------------------------------------------------------
 
 // dbSvEstUncaptured mirrors savings._estimate_uncaptured_runtime(days, compression, savings).
-func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyx.JsonObj) pyx.JsonObj {
+func dbSvEstUncaptured(c *dbcore.DbCtx, days int64, compression, savings pyx.JsonObj) pyx.JsonObj {
 	zero := pyx.JsonObj{{K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}, {K: "subagent_dispatches", V: int64(0)},
 		{K: "evidence", V: "estimated"}}
 	if !ssStructExists(c.TrendsDB) {
@@ -149,7 +152,7 @@ func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyx.JsonObj) p
 			continue
 		}
 		for _, kv := range d {
-			n, ok := dbPricingIntStrict(kv.V)
+			n, ok := dbcore.DbPricingIntStrict(kv.V)
 			if !ok {
 				continue
 			}
@@ -159,8 +162,8 @@ func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyx.JsonObj) p
 	if count <= 0 || dispatches <= 0 {
 		return zero
 	}
-	measured := pyx.AddN(pyx.I(dbPricingPyInt(pyx.PtQGet(compression, "total_tokens", int64(0)))),
-		pyx.I(dbPricingPyInt(pyx.PtQGet(savings, "total_tokens", int64(0)))))
+	measured := pyx.AddN(pyx.I(dbcore.DbPricingPyInt(pyx.PtQGet(compression, "total_tokens", int64(0)))),
+		pyx.I(dbcore.DbPricingPyInt(pyx.PtQGet(savings, "total_tokens", int64(0)))))
 	perSession := pyx.DivN(measured, pyx.I(count))
 	est := pyx.MulN(pyx.MulN(pyx.I(dispatches), perSession), pyx.Fl(0.5))
 	if est.F != est.F || est.F-est.F != 0 {
@@ -184,7 +187,7 @@ func dbSvEstUncaptured(c *dbCtx, days int64, compression, savings pyx.JsonObj) p
 var dbSvEstCountRe = pyx.LazyRe(`count=(\p{Nd}+)`)
 
 // dbSvEstBehavioral mirrors savings._estimate_behavioral_savings(days).
-func dbSvEstBehavioral(c *dbCtx, days int64) pyx.JsonObj {
+func dbSvEstBehavioral(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := pyx.JsonObj{{K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}, {K: "loop_events", V: int64(0)},
 		{K: "prevented_iterations", V: 0.0}, {K: "evidence", V: "estimated"}}
 	if !ssStructExists(c.TrendsDB) {
@@ -210,8 +213,8 @@ func dbSvEstBehavioral(c *dbCtx, days int64) pyx.JsonObj {
 	}) {
 		return zero
 	}
-	events, ok1 := dbPricingIntOrSkip(row[0])
-	saved, ok2 := dbPricingIntOrSkip(row[1])
+	events, ok1 := dbcore.DbPricingIntOrSkip(row[0])
+	saved, ok2 := dbcore.DbPricingIntOrSkip(row[1])
 	if !ok1 || !ok2 {
 		return zero
 	}
@@ -221,7 +224,7 @@ func dbSvEstBehavioral(c *dbCtx, days int64) pyx.JsonObj {
 	var counts []pyx.Num
 	for _, r := range details {
 		text := ""
-		if dbPricingSQLTruthy(r[0]) {
+		if dbcore.DbPricingSQLTruthy(r[0]) {
 			if _, isBlob := r[0].([]byte); isBlob {
 				pyx.PtQFail("db_sv_est_loop_detail_blob") // str(bytes) is its repr
 			}
@@ -262,7 +265,7 @@ func dbSvEstBehavioral(c *dbCtx, days int64) pyx.JsonObj {
 // ---- _estimate_contamination_exit_savings ---------------------------------------------------
 
 // dbSvEstContamination mirrors savings._estimate_contamination_exit_savings(days).
-func dbSvEstContamination(c *dbCtx, days int64) pyx.JsonObj {
+func dbSvEstContamination(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := func() pyx.JsonObj {
 		return pyx.JsonObj{{K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}, {K: "heeded_sessions", V: int64(0)},
 			{K: "ignored_sessions", V: int64(0)}, {K: "delta_tokens_per_session", V: int64(0)},
@@ -326,8 +329,8 @@ func dbSvEstContamination(c *dbCtx, days int64) pyx.JsonObj {
 	min := dbSvEstCohortMin(c)
 	if nHeeded < min || nIgnored < min {
 		z := zero()
-		z = jsonObjSet(z, "heeded_sessions", nHeeded)
-		return jsonObjSet(z, "ignored_sessions", nIgnored)
+		z = quality.JsonObjSet(z, "heeded_sessions", nHeeded)
+		return quality.JsonObjSet(z, "ignored_sessions", nIgnored)
 	}
 	delta := pyx.MaxN(pyx.Fl(0.0), pyx.SubN(avgIgnored, avgHeeded))
 	tokens := pyx.TruncInt(pyx.MulN(delta, pyx.I(nHeeded)).F)
@@ -352,7 +355,7 @@ func min64(a, b int64) int64 {
 // ---- _estimate_handover_rerun_savings -------------------------------------------------------
 
 // dbSvEstHandover mirrors savings._estimate_handover_rerun_savings(days).
-func dbSvEstHandover(c *dbCtx, days int64) pyx.JsonObj {
+func dbSvEstHandover(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := func() pyx.JsonObj {
 		return pyx.JsonObj{{K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}, {K: "restored_sessions", V: int64(0)},
 			{K: "baseline_sessions", V: int64(0)}, {K: "delta_tokens_per_session", V: int64(0)},
@@ -393,8 +396,8 @@ func dbSvEstHandover(c *dbCtx, days int64) pyx.JsonObj {
 			}
 		}
 		z := zero()
-		z = jsonObjSet(z, "restored_sessions", all)
-		return jsonObjSet(z, "baseline_sessions", int64(len(sessions))-all)
+		z = quality.JsonObjSet(z, "restored_sessions", all)
+		return quality.JsonObjSet(z, "baseline_sessions", int64(len(sessions))-all)
 	}
 	tokens := int64(max(0, total))
 	return pyx.JsonObj{
@@ -425,7 +428,7 @@ func dbSvEstMonthWaste(rows [][]any) []dbSvEstSession {
 		if !ok {
 			continue
 		}
-		n, ok := dbPricingIntOrSkip(r[1])
+		n, ok := dbcore.DbPricingIntOrSkip(r[1])
 		if !ok {
 			continue
 		}
@@ -489,7 +492,7 @@ func dbSvEstSameEra(sessions []dbSvEstSession, treated func(stem string) bool, m
 // ---- _estimate_retrieval_serve_savings ------------------------------------------------------
 
 // dbSvEstRetrieval mirrors savings._estimate_retrieval_serve_savings(days).
-func dbSvEstRetrieval(c *dbCtx, days int64) pyx.JsonObj {
+func dbSvEstRetrieval(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := func() pyx.JsonObj {
 		return pyx.JsonObj{{K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}, {K: "served_sessions", V: int64(0)},
 			{K: "baseline_sessions", V: int64(0)}, {K: "avoided_reads_per_session", V: int64(0)},
@@ -548,7 +551,7 @@ func dbSvEstRetrieval(c *dbCtx, days int64) pyx.JsonObj {
 		if !isObj {
 			return zero() // .get on a list / number: AttributeError, the outer except
 		}
-		n, ok := dbPricingIntOrSkip(pyx.PtQGet(d, "Read", int64(0))) // int(inf) hands off
+		n, ok := dbcore.DbPricingIntOrSkip(pyx.PtQGet(d, "Read", int64(0))) // int(inf) hands off
 		if !ok {
 			continue
 		}
@@ -572,8 +575,8 @@ func dbSvEstRetrieval(c *dbCtx, days int64) pyx.JsonObj {
 	min := dbSvEstCohortMin(c)
 	if nS < min || nB < min {
 		z := zero()
-		z = jsonObjSet(z, "served_sessions", nS)
-		return jsonObjSet(z, "baseline_sessions", nB)
+		z = quality.JsonObjSet(z, "served_sessions", nS)
+		return quality.JsonObjSet(z, "baseline_sessions", nB)
 	}
 	avgS := pyx.DivN(pyx.SumN(sVals...), pyx.I(nS))
 	avgB := pyx.DivN(pyx.SumN(bVals...), pyx.I(nB))

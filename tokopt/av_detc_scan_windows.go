@@ -23,6 +23,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -278,7 +280,7 @@ func detcTainted(v any) bool {
 // every record transcript-index.db holds after one pass.
 func detcOpen(path string, size int64) (io.ReadCloser, int, error) {
 	if size > transcript.LargeBytes {
-		r, err := colTSOpenIndexed(path)
+		r, err := quality.ColTSOpenIndexed(path)
 		return r, math.MaxInt, err
 	}
 	f, err := os.Open(path)

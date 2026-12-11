@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -81,7 +83,7 @@ func colCtdWalk(path string, sidechain bool) *colCtdData {
 	if st.Size() > transcript.LargeBytes {
 		// walk_transcript / index_transcript_results each read it through
 		// open_transcript (one index pass per call) and are never memoized.
-		r, err := colTSOpenIndexed(path)
+		r, err := quality.ColTSOpenIndexed(path)
 		if err != nil {
 			return colCtdEmpty()
 		}
@@ -207,10 +209,10 @@ func colCtdDecode(raw []byte) *colCtdData {
 // in <path without suffix>/subagents, sorted as WindowsPaths (case-folded).
 func colCtdSubagentFiles(path string) []string {
 	folder := filepath.Join(colCtdWithoutSuffix(path), "subagents")
-	if !colIsDir(folder) {
+	if !quality.ColIsDir(folder) {
 		return nil
 	}
-	ents, err := colListDir(folder)
+	ents, err := quality.ColListDir(folder)
 	if err != nil {
 		return nil
 	}
@@ -665,7 +667,7 @@ func (s *colCtdScope) turnsFor(key string, turns []colCtdTurn, compacts []int64)
 
 // colCtdSameResolved is Path(a).resolve() == Path(b).resolve() on Windows.
 func colCtdSameResolved(a, b string) bool {
-	return strings.EqualFold(filepath.Clean(colResolve(a)), filepath.Clean(colResolve(b)))
+	return strings.EqualFold(filepath.Clean(quality.ColResolve(a)), filepath.Clean(quality.ColResolve(b)))
 }
 
 // applyScope is counted_orphans.apply_scope(scope, direct, parent).
@@ -676,7 +678,7 @@ func (s *colCtdScope) applyScope(direct map[string]string, parent string) {
 		switch {
 		case !colCtdSameResolved(par, parent):
 			s.unresolved[key] = true
-		case colSamePath(p, par):
+		case quality.ColSamePath(p, par):
 			delete(s.location, key)
 		default:
 			idx := -1
@@ -744,7 +746,7 @@ func (g *colCtdGroups) add(uuid any, ev colCtdEvent) {
 func colCtdGlobLevel(dirs []string, match func(string) bool, wantDir bool) []string {
 	var out []string
 	for _, d := range dirs {
-		ents, err := colListDir(d)
+		ents, err := quality.ColListDir(d)
 		if err != nil {
 			continue
 		}
@@ -753,7 +755,7 @@ func colCtdGlobLevel(dirs []string, match func(string) bool, wantDir bool) []str
 				continue
 			}
 			p := filepath.Join(d, en.Name())
-			if wantDir && !colIsDir(p) {
+			if wantDir && !quality.ColIsDir(p) {
 				continue
 			}
 			out = append(out, p)

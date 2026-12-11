@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -65,14 +67,14 @@ func dbFHUnavailable() pyx.JsonObj {
 }
 
 // dbSmallFeatureHealth is feature_health.collect(TRENDS_DB).
-func dbSmallFeatureHealth(c *dbCtx) (out pyx.JsonObj) {
+func dbSmallFeatureHealth(c *dbcore.DbCtx) (out pyx.JsonObj) {
 	if _, aborted := platform.CatchAs[dbFHAbort](func() { out = dbSmallFeatureHealthRaw(c) }); aborted {
 		return dbFHUnavailable()
 	}
 	return out
 }
 
-func dbSmallFeatureHealthRaw(c *dbCtx) (out pyx.JsonObj) {
+func dbSmallFeatureHealthRaw(c *dbcore.DbCtx) (out pyx.JsonObj) {
 	if !platform.IsFileFollow(c.TrendsDB) {
 		return dbFHUnavailable()
 	}

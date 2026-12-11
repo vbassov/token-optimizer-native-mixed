@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -18,7 +20,7 @@ import (
 func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
 	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
 	root := c.plan.root
-	if err := os.MkdirAll(filepath.Join(root, rpScriptsDirRel), 0o777); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, quality.RpScriptsDirRel), 0o777); err != nil {
 		t.Fatal(err)
 	}
 	realRoot, ok := platform.ResolveExisting(root)
@@ -76,7 +78,7 @@ func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
 // No settings.json string names the former folder: nothing is written.
 func TestSsHealExeLayoutLeavesCleanSettings(t *testing.T) {
 	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
-	if err := os.MkdirAll(filepath.Join(c.plan.root, rpScriptsDirRel), 0o777); err != nil {
+	if err := os.MkdirAll(filepath.Join(c.plan.root, quality.RpScriptsDirRel), 0o777); err != nil {
 		t.Fatal(err)
 	}
 	const body = `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}`

@@ -27,8 +27,8 @@ package main
 //   - plan_limits_summary's cold_guard.estimate(days=30) and the weekly window's merged view
 //     (skip_comparison: a new memo key) take the estimate afresh.
 //
-// runway_snapshot catches every exception (None): a raise these lines reproduce (dbRunwayExc,
-// the since-install helpers' dbSvStoryExc) gives a nil card. A hand-off of the reused code stays
+// runway_snapshot catches every exception (None): a raise these lines reproduce (dbcore.DbRunwayExc,
+// the since-install helpers' dbcore.DbSvStoryExc) gives a nil card. A hand-off of the reused code stays
 // a hand-off (pyx.PtQFail).
 //
 // Writes, as Python does: weekly_full_value.json (the 60-second weekly whole-workload cache,
@@ -45,6 +45,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -57,7 +60,7 @@ var dbRunwayDeps = []string{
 }
 
 func init() {
-	dbRegister(dbUnit{ID: "runway", Keys: []string{"runway"}, Deps: dbRunwayDeps, Build: dbRunwayBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "runway", Keys: []string{"runway"}, Deps: dbRunwayDeps, Build: dbRunwayBuild})
 }
 
 // dbRunwayDays is the days generate_standalone_dashboard passes.
@@ -77,8 +80,8 @@ const dbRunwayProxy = "Your window usage is measured; the “without” " +
 	"at input rates, plus a routing estimate) and are not derived " +
 	"from the throughput multipliers."
 
-func dbRunwayBuild(c *dbCtx) (out pyx.JsonObj, err error) {
-	defer dbGuard(dbRunwayGuard)
+func dbRunwayBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
+	defer dbcore.DbGuard(dbcore.DbRunwayGuard)
 	var story any
 	for _, dep := range dbRunwayDeps {
 		res, err := c.Result(dep)
@@ -89,7 +92,7 @@ func dbRunwayBuild(c *dbCtx) (out pyx.JsonObj, err error) {
 			story = res
 		}
 	}
-	headline, _ := dbGet(story, "savings.token_headline")
+	headline, _ := dbcore.DbGet(story, "savings.token_headline")
 	th, isDict := headline.(pyx.JsonObj)
 	if !isDict {
 		pyx.PtQFail("db_runway_token_headline")
@@ -104,16 +107,13 @@ func dbRunwayBuild(c *dbCtx) (out pyx.JsonObj, err error) {
 
 // ---- Python exceptions ---------------------------------------------------------------------
 
-// dbRunwayExc is a Python exception on its way to runway_snapshot's (or an inner) except clause.
-type dbRunwayExc struct{ what string }
-
-func dbRunwayRaise(what string) { panic(dbRunwayExc{what}) }
+func dbRunwayRaise(what string) { panic(dbcore.DbRunwayExc{What: what}) }
 
 // dbRunwayCatch runs fn as `try: ... except Exception:`; caught=true when it raised.
 func dbRunwayCatch(fn func()) bool {
 	_, caught := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbRunwayExc, dbSvStoryExc:
+		case dbcore.DbRunwayExc, dbcore.DbSvStoryExc:
 			return true
 		}
 		return false
@@ -146,7 +146,7 @@ func dbRunwayFloatOr0(v any) float64 {
 
 // dbRunwayIntOr0 is int(v or 0) with TypeError / ValueError raised.
 func dbRunwayIntOr0(v any) int64 {
-	n, ok := dbPricingIntOrSkip(v)
+	n, ok := dbcore.DbPricingIntOrSkip(v)
 	if !ok {
 		dbRunwayRaise("int")
 	}
@@ -207,7 +207,7 @@ func dbRunwayEpochUS(ep float64) int64 {
 
 // dbRunwayWeekSince is datetime.fromtimestamp(float(resets_at) - 7 * 24 * 3600).isoformat(),
 // "" where it raises ValueError / OSError (or resets_at is None).
-func dbRunwayWeekSince(c *dbCtx, resets any) string {
+func dbRunwayWeekSince(c *dbcore.DbCtx, resets any) string {
 	if resets == nil {
 		return ""
 	}
@@ -226,7 +226,7 @@ type dbRunwayMeters struct {
 	fh, sd, sdResets, ts, age any
 }
 
-func dbRunwayReadMeters(c *dbCtx, now float64) dbRunwayMeters {
+func dbRunwayReadMeters(c *dbcore.DbCtx, now float64) dbRunwayMeters {
 	out := dbRunwayMeters{stale: true}
 	v, ok := dbRunwayReadJSON(filepath.Join(c.RuntimeDir, "token-optimizer", "rate-limits.json"))
 	if !ok {
@@ -269,7 +269,7 @@ func dbRunwayPct(win any) any {
 }
 
 // dbRunwayResetsAt is _resets_at(win): epoch seconds of a number or an ISO string, or None.
-func dbRunwayResetsAt(c *dbCtx, win any) any {
+func dbRunwayResetsAt(c *dbcore.DbCtx, win any) any {
 	w, isDict := win.(pyx.JsonObj)
 	if !isDict {
 		return nil
@@ -285,11 +285,11 @@ func dbRunwayResetsAt(c *dbCtx, win any) any {
 	if !isStr {
 		return nil
 	}
-	ep, st := isoEpoch(c.Env, strings.ReplaceAll(s, "Z", "+00:00"), false)
+	ep, st := quality.IsoEpoch(c.Env, strings.ReplaceAll(s, "Z", "+00:00"), false)
 	switch st {
-	case ptQISOOK:
+	case quality.PtQISOOK:
 		return ep
-	case ptQISOInvalid:
+	case quality.PtQISOInvalid:
 		return nil
 	}
 	pyx.PtQFail("db_runway_resets_at_iso")
@@ -299,7 +299,7 @@ func dbRunwayResetsAt(c *dbCtx, win any) any {
 // ---- _weekly_full_savings ------------------------------------------------------------------
 
 // dbRunwayWeeklySignal is bool(_weekly_full_savings(resets_at, now=None)).
-func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
+func dbRunwayWeeklySignal(c *dbcore.DbCtx, resets any, now float64) bool {
 	if resets == nil {
 		return false
 	}
@@ -357,7 +357,7 @@ func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
 	if st, err := os.Stat(filepath.Join(c.SnapshotDir, "workload_anchor.json")); err == nil {
 		stamp = st.ModTime().UnixNano()
 	}
-	version, err := dbVersion(c)
+	version, err := dbcore.DbVersion(c)
 	if err != nil {
 		pyx.PtQFail("db_runway_version")
 	}
@@ -371,23 +371,23 @@ func dbRunwayWeeklySignal(c *dbCtx, resets any, now float64) bool {
 // dbRunwayWeeklyPool is the weekly _session_weight_pool_savings(start.isoformat(), days=7,
 // activity_window=(start, end)); keyErr when a KeyError escaped it (caught by the caller). Any
 // other raise escaping the pool goes on to runway_snapshot's except Exception.
-func dbRunwayWeeklyPool(c *dbCtx, startISO string, startUS, endUS int64) (pool *dbSvRoutePool, keyErr bool) {
-	e, raised := platform.CatchAs[dbSvRouteRaise](func() {
+func dbRunwayWeeklyPool(c *dbcore.DbCtx, startISO string, startUS, endUS int64) (pool *dbSvRoutePool, keyErr bool) {
+	e, raised := platform.CatchAs[dbcore.DbSvRouteRaise](func() {
 		pool = dbSvRouteWeightPool(c, startISO, 7, &dbSvRouteActWin{startUS, endUS})
 	})
 	switch {
 	case !raised:
 		return pool, false
-	case e.kind == "key":
+	case e.Kind == "key":
 		return nil, true
 	}
-	dbRunwayRaise(e.kind)
+	dbRunwayRaise(e.Kind)
 	return nil, false
 }
 
 // dbRunwayWeeklyCache is the 60-second weekly_full_value.json check; hit=false where Python
 // passes on to the pool (a miss, or OSError / ValueError / TypeError / KeyError).
-func dbRunwayWeeklyCache(c *dbCtx, path string, endUS int64, startISO string, anchor any) (bool, any) {
+func dbRunwayWeeklyCache(c *dbcore.DbCtx, path string, endUS int64, startISO string, anchor any) (bool, any) {
 	v, ok := dbRunwayReadJSON(path)
 	if !ok {
 		return false, nil
@@ -431,7 +431,7 @@ func dbRunwayWeeklyCache(c *dbCtx, path string, endUS int64, startISO string, an
 	if !has {
 		return false, nil
 	}
-	want, err := dbVersion(c)
+	want, err := dbcore.DbVersion(c)
 	if err != nil {
 		pyx.PtQFail("db_runway_version")
 	}
@@ -475,7 +475,7 @@ type dbRunwayRouting struct {
 	baselineCost, actualCost any
 }
 
-func dbRunwayRoutingLever(c *dbCtx) dbRunwayRouting {
+func dbRunwayRoutingLever(c *dbcore.DbCtx) dbRunwayRouting {
 	r := dbSvRouteRecipe(c, dbRunwayDays, "") // never raises: its guard hands off
 	list := func(k string) []any {
 		v := dbRunwayGet(r, k)
@@ -543,7 +543,7 @@ type dbRunwayWeek struct {
 // dbRunwayOverage holds _overage_cache and _overage_pricing. Only the weekly span reaches the
 // cache, so its key is the aligned since ("" is the rolling key 7).
 type dbRunwayOverage struct {
-	c       *dbCtx
+	c       *dbcore.DbCtx
 	cache   map[string]*dbRunwayWeek
 	pricing map[string]pyx.JsonObj
 }
@@ -612,8 +612,8 @@ func (o *dbRunwayOverage) compute(since string) *dbRunwayWeek {
 // ---- runway_snapshot -----------------------------------------------------------------------
 
 // dbRunwaySnapshot is runway_snapshot(days=30, token_headline=th); nil is None.
-func dbRunwaySnapshot(c *dbCtx, th pyx.JsonObj) any {
-	now := dbEpoch(c.Now())
+func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
+	now := dbcore.DbEpoch(c.Now())
 	m := dbRunwayReadMeters(c, now)
 	meterStale := m.stale || !m.available
 	weekly := dbRunwayWeeklySignal(c, m.sdResets, now)

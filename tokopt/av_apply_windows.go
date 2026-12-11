@@ -32,6 +32,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -51,8 +54,8 @@ func avPanicName(p any) string {
 	switch e := p.(type) {
 	case avExc:
 		return e.name
-	case ssStructRaise:
-		return avExcClass(e.what)
+	case dbcore.SsStructRaise:
+		return dbcore.AvExcClass(e.What)
 	}
 	return "RuntimeError"
 }
@@ -184,12 +187,12 @@ func avApplyRunMain(r *avApplyRun, args []string) int {
 		return 2
 	}
 	if o.list {
-		c.Print(jsonDumpsIndent(avItemsAny(avReceipts(r.x)), true))
+		c.Print(quality.JsonDumpsIndent(avItemsAny(avReceipts(r.x)), true))
 		return 0
 	}
 	if o.undo != nil && *o.undo != "" {
 		result := undo(r, *o.undo)
-		c.Print(jsonDumpsIndent(result, true))
+		c.Print(quality.JsonDumpsIndent(result, true))
 		if pyx.PtQTruthy(pyx.PtQGet(result, "ok", nil)) {
 			return 0
 		}
@@ -228,12 +231,12 @@ func avApplyRunMain(r *avApplyRun, args []string) int {
 			}
 		}
 		items = kept
-		plan = jsonObjSet(plan, "items", avItemsAny(items))
-		plan = jsonObjSet(plan, "total_net_usd_month", avTotalNet(items))
-		plan = jsonObjSet(plan, "token", avPlanToken(items))
+		plan = quality.JsonObjSet(plan, "items", avItemsAny(items))
+		plan = quality.JsonObjSet(plan, "total_net_usd_month", avTotalNet(items))
+		plan = quality.JsonObjSet(plan, "token", avPlanToken(items))
 	}
 	if o.json {
-		c.Print(jsonDumpsIndent(plan, true))
+		c.Print(quality.JsonDumpsIndent(plan, true))
 	} else {
 		for _, it := range items {
 			value := pyx.PtQGet(it, "net_usd_month", nil)
@@ -288,7 +291,7 @@ func avApplyRunMain(r *avApplyRun, args []string) int {
 		token = *o.token
 	}
 	result := apply(r, selected, token)
-	c.Print(jsonDumpsIndent(result, true))
+	c.Print(quality.JsonDumpsIndent(result, true))
 	if pyx.PtQTruthy(pyx.PtQGet(result, "ok", nil)) {
 		return 0
 	}
@@ -379,7 +382,7 @@ func avUUIDHex() string {
 	return hex.EncodeToString(b[:])
 }
 
-func avNowISO() string { return dbISOFormat(time.Now(), time.Local) }
+func avNowISO() string { return dbcore.DbISOFormat(time.Now(), time.Local) }
 
 // avArchivePaths is apply_safe._archive_paths(facade, name).
 func avArchivePaths(x *avCtx, name string) map[string]bool {
@@ -476,7 +479,7 @@ func backupSettings(r *avApplyRun) string {
 		return ""
 	}
 	dest := filepath.Join(dir, "settings.json")
-	for i := 1; ptQExists(dest); i++ {
+	for i := 1; quality.PtQExists(dest); i++ {
 		dest = filepath.Join(dir, "settings.json-"+pyx.Itoa64(int64(i)))
 	}
 	data, err := os.ReadFile(src)
@@ -576,7 +579,7 @@ func apply(r *avApplyRun, selectedIDs []string, token string) pyx.JsonObj {
 		}
 		set := func(kv ...pyx.JsonKV) {
 			for _, p := range kv {
-				row = jsonObjSet(row, p.K, p.V)
+				row = quality.JsonObjSet(row, p.K, p.V)
 			}
 		}
 		if exc := try(r, func() {
@@ -672,7 +675,7 @@ func apply(r *avApplyRun, selectedIDs []string, token string) pyx.JsonObj {
 	if rows == nil {
 		rows = []any{}
 	}
-	receipt = jsonObjSet(receipt, "items", rows)
+	receipt = quality.JsonObjSet(receipt, "items", rows)
 	data, err := os.ReadFile(ssSettingsPath(x.c))
 	if err != nil {
 		return pyx.JsonObj{{K: "ok", V: false}, {K: "error", V: "Changes were made but the receipt could not be completed."}, {K: "receipt", V: receipt}}
@@ -752,21 +755,21 @@ func cleanupDuplicates(r *avApplyRun, names map[string]bool, token string, selec
 		return !haveEnabled || pyx.PtQTruthy(pyx.PtQGet(enabled, key, false))
 	}) {
 		skills := filepath.Join(p, "skills")
-		if !ptQExists(p) || !platform.IsDirFollow(skills) {
+		if !quality.PtQExists(p) || !platform.IsDirFollow(skills) {
 			continue
 		}
 		for _, item := range mcSubdirs(skills) {
-			if ptQExists(filepath.Join(item, "SKILL.md")) {
+			if quality.PtQExists(filepath.Join(item, "SKILL.md")) {
 				plugin[filepath.Base(item)] = true
 			}
 		}
 	}
 	skillsDir := filepath.Join(c.env.ClaudeDir, "skills")
 	var overlaps []string
-	if ptQExists(skillsDir) && len(plugin) > 0 {
+	if quality.PtQExists(skillsDir) && len(plugin) > 0 {
 		for _, item := range mcSubdirs(skillsDir) {
 			name := filepath.Base(item)
-			if !ptQExists(filepath.Join(item, "SKILL.md")) || !plugin[name] {
+			if !quality.PtQExists(filepath.Join(item, "SKILL.md")) || !plugin[name] {
 				continue
 			}
 			if dmIsLink(item) {
@@ -789,7 +792,7 @@ func cleanupDuplicates(r *avApplyRun, names map[string]bool, token string, selec
 		}
 	}
 	var done []string
-	archive := filepath.Join(c.env.ClaudeDir, "_backups", "skills-deduped-"+localNaive(c.env, time.Now()).Format("20060102"))
+	archive := filepath.Join(c.env.ClaudeDir, "_backups", "skills-deduped-"+quality.LocalNaive(c.env, time.Now()).Format("20060102"))
 	for _, item := range overlaps {
 		name := filepath.Base(item)
 		if !names[name] {
@@ -800,7 +803,7 @@ func cleanupDuplicates(r *avApplyRun, names map[string]bool, token string, selec
 			continue
 		}
 		dest := filepath.Join(archive, name)
-		if ptQExists(dest) {
+		if quality.PtQExists(dest) {
 			continue
 		}
 		if mcArchiveSkill(item, dest) != nil {
@@ -886,7 +889,7 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 		return true
 	}
 	// restore
-	if ptQExists(backups) {
+	if quality.PtQExists(backups) {
 		dirs := dmSortedNames(backups)
 		for i := len(dirs) - 1; i >= 0; i-- {
 			ad := filepath.Join(backups, dirs[i])
@@ -903,7 +906,7 @@ func (r *avApplyRun) manageSkill(action, name string) bool {
 				return false
 			}
 			marker := filepath.Join(src, dmSymlinkMarker)
-			if dmIsDir(src) && ptQExists(marker) && !ptQExists(filepath.Join(src, "SKILL.md")) {
+			if dmIsDir(src) && quality.PtQExists(marker) && !quality.PtQExists(filepath.Join(src, "SKILL.md")) {
 				data, err := os.ReadFile(marker)
 				if err != nil {
 					c.Print("  [!] Failed to restore '" + name + "': " + avOSErrorText(err))
@@ -963,9 +966,9 @@ func manageMCP(r *avApplyRun, action, name string) bool {
 			return false
 		}
 		active = ssObjDel(active, name)
-		disabled = jsonObjSet(disabled, name, config)
-		settings = jsonObjSet(settings, dmDisabledMCPKey, disabled)
-		settings = jsonObjSet(settings, "mcpServers", active)
+		disabled = quality.JsonObjSet(disabled, name, config)
+		settings = quality.JsonObjSet(settings, dmDisabledMCPKey, disabled)
+		settings = quality.JsonObjSet(settings, "mcpServers", active)
 		if ssWriteSettingsUser(c, settings) {
 			c.Print("  Disabled MCP server: " + name)
 			return true
@@ -979,10 +982,10 @@ func manageMCP(r *avApplyRun, action, name string) bool {
 		return false
 	}
 	disabled = ssObjDel(disabled, name)
-	active = jsonObjSet(active, name, config)
-	settings = jsonObjSet(settings, "mcpServers", active)
+	active = quality.JsonObjSet(active, name, config)
+	settings = quality.JsonObjSet(settings, "mcpServers", active)
 	if len(disabled) > 0 {
-		settings = jsonObjSet(settings, dmDisabledMCPKey, disabled)
+		settings = quality.JsonObjSet(settings, dmDisabledMCPKey, disabled)
 	} else {
 		settings = ssObjDel(settings, dmDisabledMCPKey)
 	}
@@ -1048,7 +1051,7 @@ func restoreFormat(r *avApplyRun, backup string) bool {
 	}
 	name := tmp.Name()
 	defer func() {
-		if ptQExists(name) {
+		if quality.PtQExists(name) {
 			_ = os.Remove(name)
 		}
 	}()
@@ -1172,7 +1175,7 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 				if !ok {
 					pyx.PtQFail("receipt item id that is not a str")
 				}
-				byID = jsonObjSet(byID, s, ssObjCopy(it))
+				byID = quality.JsonObjSet(byID, s, ssObjCopy(it))
 			}
 		}
 		items := make([]any, 0, len(byID))
@@ -1203,14 +1206,14 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 					}
 				}
 				if len(added) == 1 {
-					it = jsonObjSet(it, "archive", added[0])
+					it = quality.JsonObjSet(it, "archive", added[0])
 				} else {
-					it = jsonObjSet(it, "ok", false)
+					it = quality.JsonObjSet(it, "ok", false)
 				}
 			}
 			items = append(items, it)
 		}
-		receipt = jsonObjSet(ssObjCopy(pending), "items", items)
+		receipt = quality.JsonObjSet(ssObjCopy(pending), "items", items)
 	}
 	bp, has := pyx.JsonObjGet(receipt, "backup_path")
 	backup, isStr := bp.(string)
@@ -1257,7 +1260,7 @@ func undo(r *avApplyRun, receiptID string) pyx.JsonObj {
 				var cands []string
 				for _, e := range entries {
 					p := filepath.Join(parent, e.Name())
-					if dmIsDir(p) && dmArchivePrefix(e.Name()) && ptQExists(filepath.Join(p, name)) {
+					if dmIsDir(p) && dmArchivePrefix(e.Name()) && quality.PtQExists(filepath.Join(p, name)) {
 						cands = append(cands, filepath.Join(p, name))
 					}
 				}

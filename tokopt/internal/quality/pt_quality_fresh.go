@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_fresh.go: _maybe_fresh_session_nudge's message (quality_archive.py
 // 4580-4727): the tokens a fresh session reclaims and the per-turn dollar
@@ -26,13 +26,13 @@ import (
 
 const (
 	ptQFreshLeanBlockTokens  = 1000    // measure._FRESH_NUDGE_LEAN_BLOCK_TOKENS
-	ptQCheckpointRecoveryCap = 200_000 // measure._CHECKPOINT_RECOVERY_TOKEN_CAP
+	PtQCheckpointRecoveryCap = 200_000 // measure._CHECKPOINT_RECOVERY_TOKEN_CAP
 )
 
 // ptQRate is the three rates the economics read (USD per million tokens).
-type ptQRate struct{ in, cacheRead, cacheWrite float64 }
+type ptQRate struct{ In, cacheRead, cacheWrite float64 }
 
-// pricingTier is _load_pricing_tier(): config.json's pricing_tier when it
+// PricingTier is _load_pricing_tier(): config.json's pricing_tier when it
 // names a known tier, else "anthropic".
 //
 // The dashboard asks once per priced session and turn, so the answer is kept
@@ -42,8 +42,8 @@ type ptQRate struct{ in, cacheRead, cacheWrite float64 }
 // cannot be statted for another reason than its absence. A missing file (the
 // usual case) is cached too, under its own signature. So a change made while
 // a long-running process lives, creating the file included, is seen at once.
-func pricingTier(e *platform.Env) string {
-	path := configPath(e)
+func PricingTier(e *platform.Env) string {
+	path := ConfigPath(e)
 	st, err := os.Stat(path)
 	var sig ptTierSig
 	cacheable := false
@@ -98,7 +98,7 @@ func pricingTierFromConfig(e *platform.Env) string {
 
 // transcript.PriceCard is PRICING_TIERS[tier]["claude_models"].get(model, ...get("sonnet", {}))
 // reduced to in / cache_read / cache_write.
-func ptQEnvPriceCard(e *platform.Env, model, tier string) (rate ptQRate) {
+func PtQEnvPriceCard(e *platform.Env, model, tier string) (rate ptQRate) {
 	defer store.ColAsSkip("price table: ")
 	prices := prices.ColLoadPrices(&store.ColEnv{Env: e}) // literals, prices.json and the TOKEN_OPTIMIZER_* overrides
 	t := prices[tier]
@@ -117,7 +117,7 @@ func ptQEnvPriceCard(e *platform.Env, model, tier string) (rate ptQRate) {
 	if v := card["cache_write"]; v != 0 {
 		cw = v
 	}
-	return ptQRate{in: in, cacheRead: cr, cacheWrite: cw}
+	return ptQRate{In: in, cacheRead: cr, cacheWrite: cw}
 }
 
 // freshSavingsEstimate is _fresh_session_savings_estimate(fill_pct, window).
@@ -140,7 +140,7 @@ func freshSavingsEstimate(e *platform.Env, fill, window any) int64 {
 		pyx.PtQFail("model_context_window of an unusual type")
 	}
 	if w <= 0 {
-		w, _ = detectContextWindow(e)
+		w, _ = DetectContextWindow(e)
 	}
 	pct := 0.0
 	if pyx.PtQTruthy(fill) {
@@ -181,16 +181,16 @@ func checkpointRestoreRecoveryTokens(e *platform.Env, sid string, floor int64) i
 			active += v
 		}
 	}
-	return min(ptQCheckpointRecoveryCap, max(floor, active))
+	return min(PtQCheckpointRecoveryCap, max(floor, active))
 }
 
 // freshTurnEconomics is _fresh_session_turn_economics: dollars saved per turn
 // and the turns that repay the one-time cost (0 = None).
 func freshTurnEconomics(e *platform.Env, saved int64, sid string) (perTurn float64, breakeven int64) {
-	rate := ptQEnvPriceCard(e, resolveSessionModel(e, sid), pricingTier(e))
+	rate := PtQEnvPriceCard(e, ResolveSessionModel(e, sid), PricingTier(e))
 	rebuild := checkpointRestoreRecoveryTokens(e, sid, ptQFreshLeanBlockTokens)
 	perTurn = math.Max(0.0, float64(max(0, saved)-rebuild)*rate.cacheRead/1_000_000)
-	oneTime := (float64(ptQFreshLeanBlockTokens)*rate.cacheWrite + float64(rebuild)*rate.in) / 1_000_000
+	oneTime := (float64(ptQFreshLeanBlockTokens)*rate.cacheWrite + float64(rebuild)*rate.In) / 1_000_000
 	if perTurn > 0 {
 		breakeven = max(1, int64(math.Ceil(oneTime/perTurn)))
 	}

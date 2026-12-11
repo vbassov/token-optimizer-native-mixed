@@ -20,6 +20,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -226,11 +228,6 @@ func exIterDir(dir string) []os.DirEntry {
 	return ents
 }
 
-func exExists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
-}
-
 // exFindEntry is _find_archive_entry: the first <root>/<session>/<id>.json.
 func exFindEntry(roots []string, id, sessionID string, strict bool) string {
 	for _, root := range roots {
@@ -253,7 +250,7 @@ func exFindEntry(roots []string, id, sessionID string, strict bool) string {
 		}
 		for _, sd := range dirs {
 			entry := filepath.Join(sd, id+".json")
-			if !exExists(entry) {
+			if !dbcore.ExExists(entry) {
 				continue
 			}
 			if strict {
@@ -378,7 +375,7 @@ func exList(r *exResult, o *exOptions) *exResult {
 			continue
 		}
 		mp := filepath.Join(d.path, "manifest.jsonl")
-		if !exExists(mp) {
+		if !dbcore.ExExists(mp) {
 			continue
 		}
 		manifest := exManifest(mp)

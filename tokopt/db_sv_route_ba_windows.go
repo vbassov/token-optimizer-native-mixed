@@ -13,6 +13,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -28,7 +31,7 @@ const (
 )
 
 // dbSvRouteQualityFilter is measure._SESSION_QUALITY_FILTER (or its _NEGATED form).
-func dbSvRouteQualityFilter(c *dbCtx, negated bool) string {
+func dbSvRouteQualityFilter(c *dbcore.DbCtx, negated bool) string {
 	inp := dbSvRouteIntEnv(c, "TOKEN_OPTIMIZER_MIN_INPUT_TOKENS", 1000)
 	dur := dbSvRouteFloatEnv(c, "TOKEN_OPTIMIZER_MIN_DURATION_MINUTES", 1.0, "1.0")
 	body := "COALESCE(input_tokens, 0) >= " + strconv.FormatInt(inp, 10) +
@@ -45,7 +48,7 @@ func dbSvRouteR4(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 4).F }
 func dbSvRouteFinite(f float64) bool { return !math.IsNaN(f) && !math.IsInf(f, 0) }
 
 // dbSvRouteActivityDB is _init_trends_db() + ensure_activity_view(conn).
-func dbSvRouteActivityDB(c *dbCtx) *platform.SqlDB {
+func dbSvRouteActivityDB(c *dbcore.DbCtx) *platform.SqlDB {
 	db := dbSvCoreDB(c)
 	if store.ColEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
@@ -75,9 +78,9 @@ func dbSvRouteDistinct(rows [][]any, i int) int64 {
 // dbSvRouteMixCost is the shared shape of _cost_per_session / _subagent_model_cost /
 // cw_session_cost: cost(default) with no positive share, else the share-weighted mean of
 // cost(model, or the runtime default when unpriced) over the total present share.
-func dbSvRouteMixCost(c *dbCtx, shares pyx.JsonObj, tier string, cost func(model string) float64) float64 {
+func dbSvRouteMixCost(c *dbcore.DbCtx, shares pyx.JsonObj, tier string, cost func(model string) float64) float64 {
 	items := dbSvRouteShares(shares)
-	def := dbPricingDefaultModel()
+	def := dbcore.DbPricingDefaultModel()
 	if len(items) == 0 {
 		return cost(def)
 	}
@@ -86,7 +89,7 @@ func dbSvRouteMixCost(c *dbCtx, shares pyx.JsonObj, tier string, cost func(model
 	for i, it := range items {
 		weights[i] = it.s
 		m := it.m
-		if !dbPricingIsPriced(c, m, tier) {
+		if !dbcore.DbPricingIsPriced(c, m, tier) {
 			m = def
 		}
 		terms[i] = pyx.MulN(it.s, pyx.Fl(cost(m)))
@@ -94,23 +97,23 @@ func dbSvRouteMixCost(c *dbCtx, shares pyx.JsonObj, tier string, cost func(model
 	return pyx.DivN(pyx.SumN(terms...), pyx.SumN(weights...)).F
 }
 
-func dbSvRouteIntOf(f float64) int64 { return dbPricingIntN(pyx.Fl(f)) }
+func dbSvRouteIntOf(f float64) int64 { return dbcore.DbPricingIntN(pyx.Fl(f)) }
 
 // dbSvRouteCostPerSession is _cost_per_session(fi, cw, cr, out, shares, tier).
-func dbSvRouteCostPerSession(c *dbCtx, fi, cw, cr, out float64, shares pyx.JsonObj, tier string) float64 {
+func dbSvRouteCostPerSession(c *dbcore.DbCtx, fi, cw, cr, out float64, shares pyx.JsonObj, tier string) float64 {
 	i, o, r, w := dbSvRouteIntOf(fi), dbSvRouteIntOf(out), dbSvRouteIntOf(cr), dbSvRouteIntOf(cw)
 	return dbSvRouteMixCost(c, shares, tier, func(m string) float64 {
-		return dbPricingModelCost(c, m, i, o, r, w, tier, nil, nil, false)
+		return dbcore.DbPricingModelCost(c, m, i, o, r, w, tier, nil, nil, false)
 	})
 }
 
 // dbSvRouteSubagentModelCost is _subagent_model_cost(model, fi, cr, out, cw, cw1h, cw5m,
 // shares, tier).
-func dbSvRouteSubagentModelCost(c *dbCtx, fi, cr, out, cw, cw1h, cw5m float64, shares pyx.JsonObj, tier string) float64 {
+func dbSvRouteSubagentModelCost(c *dbcore.DbCtx, fi, cr, out, cw, cw1h, cw5m float64, shares pyx.JsonObj, tier string) float64 {
 	i, o, r, w := dbSvRouteIntOf(fi), dbSvRouteIntOf(out), dbSvRouteIntOf(cr), dbSvRouteIntOf(cw)
 	h, m5 := dbSvRouteIntOf(cw1h), dbSvRouteIntOf(cw5m)
 	return dbSvRouteMixCost(c, shares, tier, func(m string) float64 {
-		return dbPricingModelCost(c, m, i, o, r, w, tier, &h, &m5, false)
+		return dbcore.DbPricingModelCost(c, m, i, o, r, w, tier, &h, &m5, false)
 	})
 }
 
@@ -129,7 +132,7 @@ func dbSvRouteOpusShares(share pyx.Num) pyx.JsonObj {
 
 // dbSvRouteFloorConsented is _opus_floor_consented() (an empty TOKEN_OPTIMIZER_PRETOOL_OPUS
 // reads as unset: c.Getenv cannot tell them apart).
-func dbSvRouteFloorConsented(c *dbCtx) bool {
+func dbSvRouteFloorConsented(c *dbcore.DbCtx) bool {
 	if env := c.Getenv("TOKEN_OPTIMIZER_PRETOOL_OPUS"); env != "" {
 		switch strings.ToLower(pyx.StripSpace(env)) {
 		case "1", "true", "yes", "on":
@@ -207,7 +210,7 @@ func dbSvRouteSharesEq(a, b pyx.JsonObj) bool {
 // ---- _mix_from_session_rows ------------------------------------------------------------------
 
 // dbSvRouteMixFromRows is _mix_from_session_rows(cutoff).
-func dbSvRouteMixFromRows(c *dbCtx, cutoff string) pyx.JsonObj {
+func dbSvRouteMixFromRows(c *dbcore.DbCtx, cutoff string) pyx.JsonObj {
 	var totals dbSvRouteOrdered
 	if !ssStructExists(c.TrendsDB) {
 		return pyx.JsonObj{}
@@ -217,9 +220,9 @@ func dbSvRouteMixFromRows(c *dbCtx, cutoff string) pyx.JsonObj {
 		rows := dbSvRouteQuery(db, "SELECT model_usage_json, all_model_usage_json FROM session_activity "+
 			"WHERE date >= ? AND COALESCE(is_sidechain, 0) = 0", cutoff)
 		for _, r := range rows {
-			usage := dbPricingSafeJSONDict(r[0])
+			usage := dbcore.DbPricingSafeJSONDict(r[0])
 			if len(usage) == 0 {
-				usage = dbPricingSafeJSONDict(r[1])
+				usage = dbcore.DbPricingSafeJSONDict(r[1])
 			}
 			for _, kv := range usage {
 				if kv.K == "" {
@@ -255,7 +258,7 @@ func dbSvRouteMixFromRows(c *dbCtx, cutoff string) pyx.JsonObj {
 // ---- _baseline_progress ----------------------------------------------------------------------
 
 // dbSvRouteProgress is _baseline_progress() (nil for None).
-func dbSvRouteProgress(c *dbCtx) (res any) {
+func dbSvRouteProgress(c *dbcore.DbCtx) (res any) {
 	if !ssStructExists(c.TrendsDB) {
 		return nil
 	}
@@ -265,7 +268,7 @@ func dbSvRouteProgress(c *dbCtx) (res any) {
 	return res
 }
 
-func dbSvRouteProgressTry(c *dbCtx) any {
+func dbSvRouteProgressTry(c *dbcore.DbCtx) any {
 	db := dbSvRouteActivityDB(c)
 	rows := dbSvRouteQuery(db, "SELECT date,id FROM session_activity WHERE input_tokens IS NOT NULL "+
 		"AND COALESCE(is_sidechain, 0) = 0 ORDER BY date, id")
@@ -293,7 +296,7 @@ func dbSvRouteProgressTry(c *dbCtx) any {
 	minStable := dbSvRouteIntEnv(c, "TOKEN_OPTIMIZER_BASELINE_MIN_SESSIONS", 30)
 	return pyx.JsonObj{
 		{K: "ready", V: inWindow >= minStable && !now.Before(winEnd)},
-		{K: "first_date", V: pyx.RuneHead(dbPricingSQLStr(rows[0][0]), 10)},
+		{K: "first_date", V: pyx.RuneHead(dbcore.DbPricingSQLStr(rows[0][0]), 10)},
 		{K: "sessions_in_window", V: inWindow},
 		{K: "sessions_needed", V: minStable},
 		{K: "early_window_days", V: windowDays},
@@ -302,7 +305,7 @@ func dbSvRouteProgressTry(c *dbCtx) any {
 }
 
 // dbSvRouteHasInstallAnchor is install_baseline.has_install_anchor(f).
-func dbSvRouteHasInstallAnchor(c *dbCtx) bool {
+func dbSvRouteHasInstallAnchor(c *dbcore.DbCtx) bool {
 	v, ok := colTailReadJSON(filepath.Join(c.SnapshotDir, "baseline_state.json"), "db_sv_route_anchor_json")
 	if !ok {
 		return false
@@ -354,7 +357,7 @@ func (s *dbSvRouteSlots) add(breakdown pyx.JsonObj) {
 }
 
 // price returns (actual, counterfactual, premium, by friendly model) of the slots.
-func (s *dbSvRouteSlots) price(c *dbCtx, share pyx.Num, tier string, avail bool) (float64, float64, float64, *dbSvRouteOrdered) {
+func (s *dbSvRouteSlots) price(c *dbcore.DbCtx, share pyx.Num, tier string, avail bool) (float64, float64, float64, *dbSvRouteOrdered) {
 	before := dbSvRouteOpusShares(share)
 	actual, cf, premium := 0.0, 0.0, 0.0
 	byModel := &dbSvRouteOrdered{}
@@ -374,7 +377,7 @@ func (s *dbSvRouteSlots) price(c *dbCtx, share pyx.Num, tier string, avail bool)
 		if cost < a {
 			premium = float64(premium + float64(a-cost))
 		}
-		byModel.add(dbPricingFriendlyModel(model), pyx.Fl(a))
+		byModel.add(dbcore.DbPricingFriendlyModel(model), pyx.Fl(a))
 	}
 	return actual, cf, premium, byModel
 }
@@ -399,7 +402,7 @@ func dbSvRoutePoolKey(days int64, share pyx.Num, tier string, avail bool) string
 
 // dbSvRouteSubagentPool is _subagent_pool_savings(share, days, tier,
 // baseline_mix_available=avail) (its module memo is the build memo).
-func dbSvRouteSubagentPool(c *dbCtx, share pyx.Num, days int64, tier string, avail bool) pyx.JsonObj {
+func dbSvRouteSubagentPool(c *dbcore.DbCtx, share pyx.Num, days int64, tier string, avail bool) pyx.JsonObj {
 	key := dbSvRoutePoolKey(days, share, tier, avail)
 	return c.Memo("db_sv_route.subagent_pool:"+key, func() any {
 		var out pyx.JsonObj
@@ -411,8 +414,8 @@ func dbSvRouteSubagentPool(c *dbCtx, share pyx.Num, days int64, tier string, ava
 	}).(pyx.JsonObj)
 }
 
-func dbSvRouteSubagentPoolTry(c *dbCtx, key string, share pyx.Num, days int64, tier string, avail bool) pyx.JsonObj {
-	now := dbEpoch(c.Now())
+func dbSvRouteSubagentPoolTry(c *dbcore.DbCtx, key string, share pyx.Num, days int64, tier string, avail bool) pyx.JsonObj {
+	now := dbcore.DbEpoch(c.Now())
 	ttl := dbSvRoutePoolTTL
 	if float64(days) > 31 {
 		ttl = dbSvRoutePoolTTLLong
@@ -425,7 +428,7 @@ func dbSvRouteSubagentPoolTry(c *dbCtx, key string, share pyx.Num, days int64, t
 		return dbSvRoutePoolZero()
 	}
 	cutoff := float64(now - float64(days*86400))
-	entries, err := colListDir(projects)
+	entries, err := quality.ColListDir(projects)
 	if err != nil {
 		dbSvRouteThrow("os")
 	}
@@ -472,7 +475,7 @@ func dbSvRouteSubagentPoolTry(c *dbCtx, key string, share pyx.Num, days int64, t
 		slots.add(dbSvRouteDict(pyx.PtQGet(parsed, "model_usage_breakdown", nil)))
 	}
 	if len(slots.keys) == 0 {
-		payload := jsonObjSet(dbSvRoutePoolZero(), "sessions", nSide)
+		payload := quality.JsonObjSet(dbSvRoutePoolZero(), "sessions", nSide)
 		dbSvRouteWritePoolSidecar(c, key, payload, now)
 		return payload
 	}
@@ -494,7 +497,7 @@ func dbSvRouteSubagentPoolTry(c *dbCtx, key string, share pyx.Num, days int64, t
 }
 
 // dbSvRouteReadPoolSidecar is _read_subagent_pool_sidecar(key, ttl) (nil for None).
-func dbSvRouteReadPoolSidecar(c *dbCtx, key string, now, ttl float64) pyx.JsonObj {
+func dbSvRouteReadPoolSidecar(c *dbcore.DbCtx, key string, now, ttl float64) pyx.JsonObj {
 	path := filepath.Join(c.SnapshotDir, "subagent_pool.json")
 	if _, err := os.Stat(path); err != nil {
 		return nil
@@ -526,7 +529,7 @@ func dbSvRouteReadPoolSidecar(c *dbCtx, key string, now, ttl float64) pyx.JsonOb
 
 // dbSvRouteWritePoolSidecar is _write_subagent_pool_sidecar(key, payload): merge, prune at
 // the long TTL, atomic replace. Best-effort.
-func dbSvRouteWritePoolSidecar(c *dbCtx, key string, payload pyx.JsonObj, now float64) {
+func dbSvRouteWritePoolSidecar(c *dbcore.DbCtx, key string, payload pyx.JsonObj, now float64) {
 	path := filepath.Join(c.SnapshotDir, "subagent_pool.json")
 	store := pyx.JsonObj{}
 	if v, ok := colTailReadJSON(path, "db_sv_route_pool_sidecar_json"); ok {
@@ -548,8 +551,8 @@ func dbSvRouteWritePoolSidecar(c *dbCtx, key string, payload pyx.JsonObj, now fl
 			kept = append(kept, kv)
 		}
 	}
-	entry := jsonObjSet(dbCopy(payload).(pyx.JsonObj), "_cached_ts", now)
-	kept = jsonObjSet(kept, key, entry)
+	entry := quality.JsonObjSet(dbcore.DbCopy(payload).(pyx.JsonObj), "_cached_ts", now)
+	kept = quality.JsonObjSet(kept, key, entry)
 	if err := os.MkdirAll(c.SnapshotDir, 0o755); err != nil {
 		return
 	}
@@ -563,7 +566,7 @@ func dbSvRouteShortZero() pyx.JsonObj {
 }
 
 // dbSvRouteShortPool is _short_session_pool_savings(cutoff, share, tier, avail).
-func dbSvRouteShortPool(c *dbCtx, cutoff string, share pyx.Num, tier string, avail bool) (out pyx.JsonObj) {
+func dbSvRouteShortPool(c *dbcore.DbCtx, cutoff string, share pyx.Num, tier string, avail bool) (out pyx.JsonObj) {
 	if dbSvRouteCatch(func() { out = dbSvRouteShortPoolTry(c, cutoff, share, tier, avail) },
 		"sqlite", "os", "value", "type", "key", "zerodiv", "overflow") {
 		return dbSvRouteShortZero()
@@ -571,7 +574,7 @@ func dbSvRouteShortPool(c *dbCtx, cutoff string, share pyx.Num, tier string, ava
 	return out
 }
 
-func dbSvRouteShortPoolTry(c *dbCtx, cutoff string, share pyx.Num, tier string, avail bool) pyx.JsonObj {
+func dbSvRouteShortPoolTry(c *dbcore.DbCtx, cutoff string, share pyx.Num, tier string, avail bool) pyx.JsonObj {
 	if !ssStructExists(c.TrendsDB) {
 		return dbSvRouteShortZero()
 	}
@@ -586,11 +589,11 @@ func dbSvRouteShortPoolTry(c *dbCtx, cutoff string, share pyx.Num, tier string, 
 	}
 	var slots dbSvRouteSlots
 	for _, r := range rows {
-		slots.add(dbPricingSafeJSONDict(r[0]))
+		slots.add(dbcore.DbPricingSafeJSONDict(r[0]))
 	}
 	n := dbSvRouteDistinct(rows, 1)
 	if len(slots.keys) == 0 {
-		return jsonObjSet(dbSvRouteShortZero(), "sessions", n)
+		return quality.JsonObjSet(dbSvRouteShortZero(), "sessions", n)
 	}
 	actual, cf, _, _ := slots.price(c, share, tier, avail)
 	return pyx.JsonObj{{K: "actual_usd", V: dbSvRouteR2(actual)}, {K: "counterfactual_usd", V: dbSvRouteR2(cf)}, {K: "sessions", V: n}}
@@ -666,9 +669,9 @@ func dbSvRouteBAZero() pyx.JsonObj {
 
 // dbSvRouteWith is {**base, k: v, ...}.
 func dbSvRouteWith(base pyx.JsonObj, kvs ...pyx.JsonKV) pyx.JsonObj {
-	out := dbCopy(base).(pyx.JsonObj)
+	out := dbcore.DbCopy(base).(pyx.JsonObj)
 	for _, kv := range kvs {
-		out = jsonObjSet(out, kv.K, kv.V)
+		out = quality.JsonObjSet(out, kv.K, kv.V)
 	}
 	return out
 }
@@ -686,7 +689,7 @@ var dbSvRoutePoolLabels = []struct{ key, label string }{
 
 // dbSvRouteBeforeAfter is _estimate_before_after_savings(days, estimated_pools=pools,
 // model_routing=routing, since).
-func dbSvRouteBeforeAfter(c *dbCtx, days int64, since string, pools, routing pyx.JsonObj) (out pyx.JsonObj) {
+func dbSvRouteBeforeAfter(c *dbcore.DbCtx, days int64, since string, pools, routing pyx.JsonObj) (out pyx.JsonObj) {
 	if dbSvRouteCatch(func() { out = dbSvRouteBATry(c, days, since, pools, routing) },
 		"sqlite", "os", "value", "type", "key", "zerodiv", "overflow") {
 		return dbSvRouteBAZero()
@@ -694,7 +697,7 @@ func dbSvRouteBeforeAfter(c *dbCtx, days int64, since string, pools, routing pyx
 	return out
 }
 
-func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyx.JsonObj) pyx.JsonObj {
+func dbSvRouteBATry(c *dbcore.DbCtx, days int64, since string, pools, routing pyx.JsonObj) pyx.JsonObj {
 	zero := dbSvRouteBAZero()
 	if !ssStructExists(c.TrendsDB) {
 		return zero
@@ -727,11 +730,11 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyx.JsonO
 		if !ok {
 			pyx.PtQFail("db_sv_route_model_shares_type") // dict(<non-dict>) is not reproduced
 		}
-		before = dbCopy(d).(pyx.JsonObj)
+		before = dbcore.DbCopy(d).(pyx.JsonObj)
 	case frozenOpus > 0:
 		before = pyx.JsonObj{{K: "opus", V: frozenOpus}, {K: "sonnet", V: dbSvRouteR4(float64(1.0 - frozenOpus))}}
 	default:
-		before = dbCopy(after).(pyx.JsonObj)
+		before = dbcore.DbCopy(after).(pyx.JsonObj)
 	}
 	baselineOpus := dbSvRouteFamilyShare(before, "opus")
 
@@ -754,7 +757,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyx.JsonO
 	}
 	F, CR, CW := 0.0, 0.0, 0.0
 	for _, r := range allHit {
-		v := dbPricingSessionTokenVector(r)
+		v := dbcore.DbPricingSessionTokenVector(r)
 		F = float64(F + v[0])
 		CW = float64(CW + v[1])
 		CR = float64(CR + v[2])
@@ -776,7 +779,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyx.JsonO
 				pyx.JsonKV{K: "reason", V: "no_mix"})
 		}
 		if !(frozenOpus > 0) && !dbSvRouteFloorConsented(c) {
-			before = dbCopy(after).(pyx.JsonObj)
+			before = dbcore.DbCopy(after).(pyx.JsonObj)
 		}
 	}
 	afterOpus := dbSvRouteFamilyShare(after, "opus")
@@ -785,7 +788,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyx.JsonO
 	} else {
 		baselineOpus = dbSvRouteFamilyShare(before, "opus")
 	}
-	tier := dbPricingTier(c)
+	tier := dbcore.DbPricingTier(c)
 	avail := frozenOpus > 0 || dbSvRouteFloorConsented(c)
 
 	sub := dbSvRouteSubagentPool(c, baselineOpus, days, tier, avail)
@@ -805,7 +808,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyx.JsonO
 	cwCost := func(shares pyx.JsonObj) float64 {
 		cwTok := max(0, dbSvRouteIntOf(bcw))
 		return dbSvRouteMixCost(c, shares, tier, func(m string) float64 {
-			return dbPricingModelCost(c, m, 0, 0, 0, cwTok, tier, nil, nil, false)
+			return dbcore.DbPricingModelCost(c, m, 0, 0, 0, cwTok, tier, nil, nil, false)
 		})
 	}
 	tPool := float64(bfi + bcr)
@@ -863,15 +866,15 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyx.JsonO
 		compAddback, verbosityAddback, evAddback = 0.0, 0.0, 0.0
 		for i := range evPools {
 			p := evPools[i].V.(pyx.JsonObj)
-			p = jsonObjSet(p, "superseded_by", "session_weight")
-			evPools[i].V = jsonObjSet(p, "transformation_usd", 0.0)
+			p = quality.JsonObjSet(p, "superseded_by", "session_weight")
+			evPools[i].V = quality.JsonObjSet(p, "transformation_usd", 0.0)
 		}
 	}
 	combinedActual := float64(float64(actualMonthly+subActual) + shortA)
 	combinedCF := float64(float64(float64(float64(float64(cfMonthly+subCF)+shortCF)+compAddback)+verbosityAddback) + evAddback)
 	net := float64(combinedCF - combinedActual)
 	provenance := dbSvRouteTransformation(c, baseline, wp)
-	beforeLabel, afterLabel := dbPricingMixLabel(before), dbPricingMixLabel(after)
+	beforeLabel, afterLabel := dbcore.DbPricingMixLabel(before), dbcore.DbPricingMixLabel(after)
 	tokens := pyx.TruncInt(float64(float64(tPool+bcw) + bout))
 	beforeHit := 0.0
 	if den := float64(float64(bfi+bcw) + bcr); den > 0 {
@@ -939,7 +942,7 @@ func dbSvRouteBATry(c *dbCtx, days int64, since string, pools, routing pyx.JsonO
 		pyx.JsonKV{K: "session_weight_pool", V: poolPayload},
 	)
 	for _, kv := range disclosures {
-		notHeadlined = jsonObjSet(notHeadlined, kv.K, kv.V)
+		notHeadlined = quality.JsonObjSet(notHeadlined, kv.K, kv.V)
 	}
 	if wp != nil && wp.flat(combinedCF) {
 		return dbSvRouteWith(notHeadlined,

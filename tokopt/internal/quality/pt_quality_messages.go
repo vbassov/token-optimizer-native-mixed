@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_messages.go: what quality_cache does after its first cache
 // write (quality_archive.py 5411-5590) for the PostToolUse tick: the fill and
@@ -24,35 +24,35 @@ import (
 )
 
 const (
-	ptQNudgeCooldownS     = 300
-	ptQNudgeSessionCap    = 3
-	ptQSizeNudgeMinTokens = 300_000
+	PtQNudgeCooldownS     = 300
+	PtQNudgeSessionCap    = 3
+	PtQSizeNudgeMinTokens = 300_000
 	ptQLoopSessionCap     = 2
 	ptQLoopLastMessages   = 4
 	ptQAdvisoryMaxAgeS    = 300
 )
 
-// ptQTickMessages is the decided outcome of the post-write part.
-type ptQTickMessages struct {
-	result      pyx.JsonObj        // result after the nudge/warning bookkeeping
-	secondWrite bool               // `if system_messages or fresh_msg`
-	stdout      string             // the print(), with its newline ("" for none)
-	stderr      string             // context_pressure.log_suppression
-	events      []*ptQPlannedEvent // trends compression events to insert
+// PtQTickMessages is the decided outcome of the post-write part.
+type PtQTickMessages struct {
+	Result      pyx.JsonObj        // result after the nudge/warning bookkeeping
+	SecondWrite bool               // `if system_messages or fresh_msg`
+	Stdout      string             // the print(), with its newline ("" for none)
+	Stderr      string             // context_pressure.log_suppression
+	Events      []*PtQPlannedEvent // trends compression events to insert
 	checkpoints func()             // the progressive / quality / milestone checkpoints, run after the print
-	markers     []ptQMarkerOp      // once-per-session markers to claim / write
-	nudges      []ptQNudgeRow      // nudge_events rows (record_emitted)
+	Markers     []PtQMarkerOp      // once-per-session markers to claim / write
+	Nudges      []PtQNudgeRow      // nudge_events rows (record_emitted)
 }
 
-// ptQAbsTokens is _absolute_context_tokens's {"tokens", "window", "source"} (nil = None).
-type ptQAbsTokens struct {
-	tokens int64
+// PtQAbsTokens is _absolute_context_tokens's {"tokens", "window", "source"} (nil = None).
+type PtQAbsTokens struct {
+	Tokens int64
 	window *int64 // nil: None
 	source string
 }
 
-// absoluteContextTokens is _absolute_context_tokens(quality_data, session_id).
-func absoluteContextTokens(e *platform.Env, qd *ptQualityData, sessionID string) *ptQAbsTokens {
+// AbsoluteContextTokens is _absolute_context_tokens(quality_data, session_id).
+func AbsoluteContextTokens(e *platform.Env, qd *PtQualityData, sessionID string) *PtQAbsTokens {
 	var window *int64
 	if qd.ModelContextWindow != nil && *qd.ModelContextWindow > 0 {
 		window = qd.ModelContextWindow
@@ -75,7 +75,7 @@ func absoluteContextTokens(e *platform.Env, qd *ptQualityData, sessionID string)
 			}
 		}
 		{
-			liveSID := pyx.PtSanitizeSessionID(ptQPyStr(ptQOr(pyx.PtQGet(live, "session_id", nil), "")))
+			liveSID := pyx.PtSanitizeSessionID(PtQPyStr(PtQOr(pyx.PtQGet(live, "session_id", nil), "")))
 			wantSID := pyx.PtSanitizeSessionID(sessionID)
 			tokens, isNum := pyx.PtQNumOf(pyx.PtQGet(live, "context_tokens", nil))
 			if age != nil && 0 <= *age && *age < ptQAdvisoryMaxAgeS && wantSID != "" && liveSID == wantSID &&
@@ -91,8 +91,8 @@ func absoluteContextTokens(e *platform.Env, qd *ptQualityData, sessionID string)
 					hasW = true
 				}
 				if hasW && pyx.GT(w, pyx.I(0)) && pyx.LE(tokens, pyx.MulN(w, pyx.Fl(1.02))) {
-					win := ptQIntTrunc(w)
-					return &ptQAbsTokens{ptQIntTrunc(tokens), &win, "host-live"}
+					win := PtQIntTrunc(w)
+					return &PtQAbsTokens{PtQIntTrunc(tokens), &win, "host-live"}
 				}
 				return nil
 			}
@@ -103,21 +103,21 @@ func absoluteContextTokens(e *platform.Env, qd *ptQualityData, sessionID string)
 transcript:
 	if qd.ContextTokens != nil && window != nil && pyx.GT(*qd.ContextTokens, pyx.I(0)) {
 		if pyx.LE(*qd.ContextTokens, pyx.MulN(pyx.I(*window), pyx.Fl(1.02))) {
-			return &ptQAbsTokens{ptQIntTrunc(*qd.ContextTokens), window, "transcript"}
+			return &PtQAbsTokens{PtQIntTrunc(*qd.ContextTokens), window, "transcript"}
 		}
 		return nil
 	}
 	return nil
 }
 
-func ptQOr(v, def any) any {
+func PtQOr(v, def any) any {
 	if pyx.PtQTruthy(v) {
 		return v
 	}
 	return def
 }
 
-func ptQIntTrunc(n pyx.Num) int64 {
+func PtQIntTrunc(n pyx.Num) int64 {
 	if n.IsF {
 		if n.F != n.F || n.F-n.F != 0 || n.F >= 9.2e18 || n.F <= -9.2e18 {
 			pyx.PtQFail("int() of a huge or non-finite float")
@@ -129,7 +129,7 @@ func ptQIntTrunc(n pyx.Num) int64 {
 
 // checkRealtimeLoops is _check_realtime_loops(quality_data): the best
 // warning's (type, confidence, count), or ok=false for none.
-func ptQCheckRealtimeLoops(qd *ptQualityData) (string, float64, int64, bool) {
+func ptQCheckRealtimeLoops(qd *PtQualityData) (string, float64, int64, bool) {
 	type warning struct {
 		kind  string
 		conf  float64
@@ -184,7 +184,7 @@ func ptQCheckRealtimeLoops(qd *ptQualityData) (string, float64, int64, bool) {
 				continue
 			}
 			nShort++
-			name := ptQOr(pyx.PtQGet(item, "tool_name", nil), "unknown")
+			name := PtQOr(pyx.PtQGet(item, "tool_name", nil), "unknown")
 			key, ok := name.(string)
 			if !ok {
 				pyx.PtQFail("non-str tool_name in a loop check")
@@ -216,11 +216,11 @@ func ptQCheckRealtimeLoops(qd *ptQualityData) (string, float64, int64, bool) {
 	return best.kind, best.conf, best.count, true
 }
 
-// planTickMessages decides the post-write part of quality_cache for plan p.
-func planTickMessages(e *platform.Env, p *ptQCachePlan) ptQTickMessages {
-	result := ptQDeepCopy(p.result).(pyx.JsonObj)
+// PlanTickMessages decides the post-write part of quality_cache for plan p.
+func PlanTickMessages(e *platform.Env, p *PtQCachePlan) PtQTickMessages {
+	result := PtQDeepCopy(p.Result).(pyx.JsonObj)
 	var msgs []string
-	set := func(k string, v any) { result = jsonObjSet(result, k, v) }
+	set := func(k string, v any) { result = JsonObjSet(result, k, v) }
 
 	for _, w := range [][2]string{{"fill_warning", "_last_fill_warn_level"}, {"tool_call_warning", "_last_tool_call_warn_level"}} {
 		warn, ok := pyx.PtQGet(result, w[0], nil).(pyx.JsonObj)
@@ -231,7 +231,7 @@ func planTickMessages(e *platform.Env, p *ptQCachePlan) ptQTickMessages {
 		if level != "WARNING" && level != "CRITICAL" {
 			continue
 		}
-		if prev, has := pyx.JsonObjGet(p.prev, w[1]); has && prev == level {
+		if prev, has := pyx.JsonObjGet(p.Prev, w[1]); has && prev == level {
 			continue
 		}
 		set(w[1], level)
@@ -246,10 +246,10 @@ func planTickMessages(e *platform.Env, p *ptQCachePlan) ptQTickMessages {
 	// stderr whatever the tick does).
 	for _, k := range []string{"TOKEN_OPTIMIZER_FRESH_NUDGE_QUALITY", "TOKEN_OPTIMIZER_FRESH_NUDGE_MIN_FILL",
 		"TOKEN_OPTIMIZER_CHECKPOINT_COOLDOWN_SECONDS"} {
-		intEnv(e, k, 0)
+		IntEnv(e, k, 0)
 	}
 	measured := pyx.PtQGet(result, "measured", nil) == true
-	tel := absoluteContextTokens(e, p.qd, p.sessionID)
+	tel := AbsoluteContextTokens(e, p.Qd, p.SessionID)
 	fx := &ptQTickEffects{}
 	// _maybe_fresh_session_nudge, then (only without it) _maybe_nudge.
 	nudgeMsg, freshMsg, remedyFired := "", "", false
@@ -275,16 +275,16 @@ func planTickMessages(e *platform.Env, p *ptQCachePlan) ptQTickMessages {
 	}
 	// The cache is written again when any message came out, or when only the
 	// fresh nudge fired (its once-per-session flag must survive).
-	out := ptQTickMessages{result: result, secondWrite: len(msgs) > 0 || freshMsg != "", events: fx.events, markers: fx.markers}
+	out := PtQTickMessages{Result: result, SecondWrite: len(msgs) > 0 || freshMsg != "", Events: fx.events, Markers: fx.markers}
 	emitMsgs := true
 	if len(msgs) > 0 {
-		stem := ptQStemOf(p.filepath)
+		stem := PtQStemOf(p.Filepath)
 		for _, r := range stem {
 			if !(r < 0x80 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')) {
 				pyx.PtQFail("context_pressure would read another cache file (isalnum sanitizer)")
 			}
 		}
-		fill, st := pyx.FloatAny(ptQOr(pyx.PtQGet(result, "fill_pct", int64(0)), int64(0)))
+		fill, st := pyx.FloatAny(PtQOr(pyx.PtQGet(result, "fill_pct", int64(0)), int64(0)))
 		pressure := "normal"
 		if st == pyx.FloatOK {
 			switch {
@@ -295,7 +295,7 @@ func planTickMessages(e *platform.Env, p *ptQCachePlan) ptQTickMessages {
 			}
 		}
 		if pressure != "normal" {
-			out.stderr = "[Token Optimizer] Suppressed quality_system_messages (context pressure: " + pressure + ")\n"
+			out.Stderr = "[Token Optimizer] Suppressed quality_system_messages (context pressure: " + pressure + ")\n"
 			emitMsgs = false
 		}
 	}
@@ -321,39 +321,39 @@ func planTickMessages(e *platform.Env, p *ptQCachePlan) ptQTickMessages {
 		if advisoryMsg != "" && emitMsgs {
 			kinds = append(kinds, "context_size")
 		}
-		model := resolveSessionModel(e, p.sessionID) // its trends tier has its own except
+		model := ResolveSessionModel(e, p.SessionID) // its trends tier has its own except
 		var tokens any
 		if tel != nil {
-			tokens = tel.tokens
+			tokens = tel.Tokens
 		}
-		out.nudges = nudgeRows(e, p.sessionID, kinds, tokens, model, p.filepath)
-		out.stdout = pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: strings.Join(emitted, "\n\n")}}, true, false) + "\n"
+		out.Nudges = NudgeRows(e, p.SessionID, kinds, tokens, model, p.Filepath)
+		out.Stdout = pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: strings.Join(emitted, "\n\n")}}, true, false) + "\n"
 	}
 	// _write_quality_cache(second write) only happens with messages: without
 	// it the file still holds the first write's result.
-	written := p.result
-	if out.secondWrite {
+	written := p.Result
+	if out.SecondWrite {
 		written = result
 	}
-	tickCheckpoints(e, p, result, written, true)
-	out.checkpoints = func() { tickCheckpoints(e, p, result, written, false) }
+	TickCheckpoints(e, p, result, written, true)
+	out.checkpoints = func() { TickCheckpoints(e, p, result, written, false) }
 	return out
 }
 
 // loopWarning is _maybe_loop_warning (feature already enabled).
-func loopWarning(e *platform.Env, result *pyx.JsonObj, p *ptQCachePlan) (string, *ptQPlannedEvent) {
+func loopWarning(e *platform.Env, result *pyx.JsonObj, p *PtQCachePlan) (string, *PtQPlannedEvent) {
 	count := pyx.PtQMustNum(pyx.PtQGet(*result, "_loop_warning_count", int64(0)))
 	if pyx.GE(count, pyx.I(ptQLoopSessionCap)) {
 		return "", nil
 	}
-	kind, conf, n, ok := ptQCheckRealtimeLoops(p.qd)
+	kind, conf, n, ok := ptQCheckRealtimeLoops(p.Qd)
 	if !ok || conf < 0.6 {
 		return "", nil
 	}
-	*result = jsonObjSet(*result, "_loop_warning_count", pyx.AddN(count, pyx.I(1)).Value())
+	*result = JsonObjSet(*result, "_loop_warning_count", pyx.AddN(count, pyx.I(1)).Value())
 	loopN := max(1, n)
 	var chars int64
-	if msgs := p.qd.Messages; len(msgs) > 0 {
+	if msgs := p.Qd.Messages; len(msgs) > 0 {
 		recent := msgs
 		if k := int(loopN * 2); len(recent) > k {
 			recent = recent[len(recent)-k:]
@@ -363,11 +363,11 @@ func loopWarning(e *platform.Env, result *pyx.JsonObj, p *ptQCachePlan) (string,
 		}
 	}
 	observed := int64(max(float64(chars)/4.0, 500))
-	ev := planCompressionEvent(e, ptQCompressionEvent{feature: "loop_detection",
-		originalText: strings.Repeat(" ", int(observed*4)), compressedText: "loop:" + kind,
-		sessionID: p.sessionID, detail: "type=" + kind + " confidence=" + strconv.FormatFloat(conf, 'f', 2, 64) +
+	ev := PlanCompressionEvent(e, PtQCompressionEvent{Feature: "loop_detection",
+		OriginalText: strings.Repeat(" ", int(observed*4)), CompressedText: "loop:" + kind,
+		SessionID: p.SessionID, Detail: "type=" + kind + " confidence=" + strconv.FormatFloat(conf, 'f', 2, 64) +
 			" count=" + pyx.Itoa64(loopN) + " observed_chars=" + pyx.Itoa64(chars) + " observed_tokens=" + pyx.Itoa64(observed),
-		tier: "estimated"})
+		Tier: "estimated"})
 	if kind == "message_loop" {
 		return "[Token Optimizer] Loop: " + pyx.Itoa64(n) + " similar messages in last 4 turns. Try a different approach.", ev
 	}

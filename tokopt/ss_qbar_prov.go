@@ -23,6 +23,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -158,7 +160,7 @@ func ssQBarRecordWritten(c *ssCtx, r *ssQBarRecord) {
 		now := json.Number(strconv.FormatInt(time.Now().Unix(), 10))
 		entries := pyx.JsonObj{}
 		for _, ctx := range r.contexts {
-			entries = jsonObjSet(entries, ssSha256Hex(pyx.JsonDumps(ctx, true, false)),
+			entries = quality.JsonObjSet(entries, ssSha256Hex(pyx.JsonDumps(ctx, true, false)),
 				pyx.JsonObj{{K: "source", V: source}, {K: "ts", V: now}, {K: "cmd", V: ssSha256Hex(ctx[3].(string))}})
 		}
 		status = ssQBarRecordEntries(r.ledger, "contexts", r.key, entries)
@@ -185,11 +187,11 @@ func ssQBarRecordEntries(ledger, section, key string, entries pyx.JsonObj) strin
 		changed := false
 		for _, kv := range entries {
 			if !ssObjHas(target, kv.K) {
-				target = jsonObjSet(target, kv.K, kv.V)
+				target = quality.JsonObjSet(target, kv.K, kv.V)
 				changed = true
 			}
 		}
-		return jsonObjSet(data, section, jsonObjSet(sec, key, target)), changed
+		return quality.JsonObjSet(data, section, quality.JsonObjSet(sec, key, target)), changed
 	}
 	if written, _ := ssQBarLedgerUpdate(ledger, mutate); written {
 		return "ok"
@@ -300,7 +302,7 @@ func ssQBarLoadLedger(path string) (pyx.JsonObj, string) {
 	data = ssObjCopy(data)
 	for _, s := range []string{"seeded", "reported", "contexts", "contexts_seeded"} {
 		if !ssObjHas(data, s) {
-			data = jsonObjSet(data, s, pyx.JsonObj{})
+			data = quality.JsonObjSet(data, s, pyx.JsonObj{})
 		}
 	}
 	return data, "ok"
@@ -363,10 +365,10 @@ func ssQBarMergePending(path string, data pyx.JsonObj) (pyx.JsonObj, []string) {
 		}
 		for _, kv := range entries.(pyx.JsonObj) {
 			if !ssObjHas(target, kv.K) {
-				target = jsonObjSet(target, kv.K, kv.V)
+				target = quality.JsonObjSet(target, kv.K, kv.V)
 			}
 		}
-		data = jsonObjSet(data, sec, jsonObjSet(secObj, k, target))
+		data = quality.JsonObjSet(data, sec, quality.JsonObjSet(secObj, k, target))
 		merged = append(merged, p)
 	}
 	return data, merged

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -308,7 +310,7 @@ func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*
 		return nil, true
 	}
 	red, ok := redact.RedactCredentials(command, false)
-	if !ok || !ptCompressionLogSure() {
+	if !ok || !quality.PtCompressionLogSure() {
 		return nil, false
 	}
 	tokens := ptTokensOf(stdout)

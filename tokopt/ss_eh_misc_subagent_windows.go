@@ -27,6 +27,8 @@ import (
 	"path/filepath"
 	"strconv"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -104,9 +106,9 @@ func ssSCEnable(c *ssCtx) {
 		if has && val != nil {
 			prev = val
 		}
-		marker = jsonObjSet(marker, "state", "user-declined")
-		marker = jsonObjSet(marker, "declined_ts", now)
-		marker = jsonObjSet(marker, "declined_previous", prev)
+		marker = quality.JsonObjSet(marker, "state", "user-declined")
+		marker = quality.JsonObjSet(marker, "declined_ts", now)
+		marker = quality.JsonObjSet(marker, "declined_previous", prev)
 		ssSCWriteMarker(c, marker)
 		return
 	}
@@ -237,7 +239,7 @@ func ssSCAutoGate(c *ssCtx, marker pyx.JsonObj, now float64) {
 				{K: "reason", V: "not enough data: the last payoff scan did not finish (" + r + ")"}}
 		}
 		ts, _ := pyx.JsonObjGet(rec, "ts")
-		decision = jsonObjSet(decision, "verdict_ts", ts)
+		decision = quality.JsonObjSet(decision, "verdict_ts", ts)
 	} else {
 		ssSCSpawnScan(c, now, nil)
 		decision = pyx.JsonObj{{K: "decision", V: "pending"}, {K: "verdict_ts", V: nil},
@@ -320,8 +322,8 @@ func ssSCRecordDecision(c *ssCtx, marker, decision pyx.JsonObj, now float64) {
 	}
 	rec := append(pyx.JsonObj{}, marker...)
 	ad := append(pyx.JsonObj{}, decision...)
-	ad = jsonObjSet(ad, "ts", now)
-	rec = jsonObjSet(rec, "auto_decision", ad)
+	ad = quality.JsonObjSet(ad, "ts", now)
+	rec = quality.JsonObjSet(rec, "auto_decision", ad)
 	ssSCWriteMarker(c, rec)
 }
 
@@ -403,7 +405,7 @@ func ssRecsReadRecord(c *ssCtx) pyx.JsonObj {
 // ---- Python value helpers ----------------------------------------------------------------
 
 // ssPyIntOr is int(v or def); a ValueError / TypeError / OverflowError
-// escapes the helper (ssMiscAbort).
+// escapes the helper (dbcore.SsMiscAbort).
 func ssPyIntOr(v any, def int64) int64 {
 	if !pyx.PtQTruthy(v) {
 		return def
@@ -445,7 +447,7 @@ func ssPyIntOfFloat(f float64) int64 {
 	return pyx.TruncInt(f)
 }
 
-// ssPyFloatOr is float(v or 0.0); errors escape (ssMiscAbort).
+// ssPyFloatOr is float(v or 0.0); errors escape (dbcore.SsMiscAbort).
 func ssPyFloatOr(v any) float64 {
 	if !pyx.PtQTruthy(v) {
 		return 0

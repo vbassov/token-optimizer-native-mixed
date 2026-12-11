@@ -41,6 +41,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -194,8 +196,8 @@ func stPlanStatus(home string, in map[string]any, now time.Time) (string, string
 		return "", "", nil, false
 	}
 	entry := pyx.JsonObj{{K: "at", V: redact.RdPyISOUTC(now.Truncate(time.Second))}, {K: "result", V: result}}
-	data = jsonObjSet(data, "stop_payload", entry)
-	return path, jsonDumpsIndent(data, true), entry, true
+	data = quality.JsonObjSet(data, "stop_payload", entry)
+	return path, quality.JsonDumpsIndent(data, true), entry, true
 }
 
 // run is main() after the plan: Python's order, with the runner deadline.
@@ -223,8 +225,8 @@ func (j *stJob) run(stdout, stderr io.Writer) {
 	}
 	// _sub_quality_cache_force skips a budget below 0.1 s: here, less than 0.1 s
 	// of the deadline left (too little to parse a transcript and score it).
-	if j.quality != nil && dl.remaining() >= 0.1 {
-		j.quality.run(&ptRun{snap: j.snap, stdout: stdout, stderr: stderr, dl: dl})
+	if j.quality != nil && dl.Remaining() >= 0.1 {
+		j.quality.run(&quality.PtRun{Snap: j.snap, Stdout: stdout, Stderr: stderr, Dl: dl})
 	}
 }
 
@@ -254,24 +256,24 @@ func stPlanQualityBoot(transcript, sid string, now time.Time) (b *stQualityBoot)
 	defer func() {
 		if r := recover(); r != nil {
 			if u, is := r.(pyx.PtQUnsure); is {
-				platform.RgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.Why), now)
+				platform.RgRecordHandOff("stop", "skip_quality:"+quality.PtQWhyCode(u.Why), now)
 			}
 			b = nil
 		}
 	}()
-	e, live := ptQualityEnvLive(now)
+	e, live := quality.PtQualityEnvLive(now)
 	if !live {
 		return nil
 	}
-	cachePath := cachePathFor(e, transcript)
-	if ptQExists(cachePath) {
+	cachePath := quality.CachePathFor(e, transcript)
+	if quality.PtQExists(cachePath) {
 		return nil
 	}
 	if st, err := os.Stat(transcript); err != nil || !st.Mode().IsRegular() {
 		return nil
 	}
-	marker, _ := onceMarker(e, "quality-cache-force", sid)
-	if marker != "" && ptQExists(marker) {
+	marker, _ := quality.OnceMarker(e, "quality-cache-force", sid)
+	if marker != "" && quality.PtQExists(marker) {
 		return nil
 	}
 	return &stQualityBoot{e: e, sj: transcript, cachePath: cachePath, marker: marker}
@@ -280,28 +282,28 @@ func stPlanQualityBoot(transcript, sid string, now time.Time) (b *stQualityBoot)
 // run plans the forced run against the state the capture left and runs it
 // (_run_safely: a failure never fails the hook). Its stdout follows the other
 // subcommands' (none), its diagnostics go to stderr.
-func (b *stQualityBoot) run(r *ptRun) {
+func (b *stQualityBoot) run(r *quality.PtRun) {
 	defer func() {
 		if rec := recover(); rec != nil {
 			if u, is := rec.(pyx.PtQUnsure); is {
-				platform.RgRecordHandOff("stop", "skip_quality:"+ptQWhyCode(u.Why), time.Now())
+				platform.RgRecordHandOff("stop", "skip_quality:"+quality.PtQWhyCode(u.Why), time.Now())
 			}
 		}
 	}()
 	b.e.Now = time.Now() // quality_cache stamps its own time.time()
 	f := planForced(b.e, b.sj, b.cachePath)
 	var out strings.Builder
-	f.run(r, &out, r.stderr)
+	f.run(r, &out, r.Stderr)
 	// `score is not None`: this run wrote the cache (its timestamp is in it).
-	if b.marker != "" && f.plan != nil && ptQExists(b.cachePath) {
-		got := pyx.PtQGet(ptQReadQualityCache(b.cachePath), "timestamp", nil)
-		if got != nil && got == pyx.PtQGet(f.plan.result, "timestamp", nil) {
+	if b.marker != "" && f.plan != nil && quality.PtQExists(b.cachePath) {
+		got := pyx.PtQGet(quality.PtQReadQualityCache(b.cachePath), "timestamp", nil)
+		if got != nil && got == pyx.PtQGet(f.plan.Result, "timestamp", nil) {
 			if os.MkdirAll(filepath.Dir(b.marker), 0o777) == nil {
 				_ = os.WriteFile(b.marker, []byte(`{"ts": `+pyx.Itoa64(time.Now().UnixMilli())+`}`), 0o666)
 			}
 		}
 	}
-	_, _ = io.WriteString(r.stdout, out.String())
+	_, _ = io.WriteString(r.Stdout, out.String())
 }
 
 // stSpawn starts the detached flush worker (tests replace it).
@@ -341,5 +343,5 @@ func stMarkEnded(dir, sid string) {
 		stAtomicWrite(path, stamp)
 		return
 	}
-	stAtomicWrite(filepath.Join(dir, "kw2-ends", filepath.Base(path)+"."+ptQRandHex(8)), stamp)
+	stAtomicWrite(filepath.Join(dir, "kw2-ends", filepath.Base(path)+"."+quality.PtQRandHex(8)), stamp)
 }

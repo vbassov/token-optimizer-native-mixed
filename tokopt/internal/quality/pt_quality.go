@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality.go: the quality-cache --throttle-only subcommand, delegated by
 // the runner to quality_cache_gate.main. Go
@@ -69,8 +69,8 @@ func ptQualityMarkerName(in map[string]any) (string, bool) {
 	return ".quality-cache-throttle-" + b.String(), true
 }
 
-// ptQualityIdle: the gate certainly returns without work.
-func ptQualityIdle(in map[string]any, now time.Time) bool {
+// PtQualityIdle: the gate certainly returns without work.
+func PtQualityIdle(in map[string]any, now time.Time) bool {
 	if !platform.PtLocalHost() {
 		return false // Cowork resolves the cache dir through plugin data
 	}

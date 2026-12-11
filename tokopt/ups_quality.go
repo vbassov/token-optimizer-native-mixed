@@ -26,6 +26,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -37,15 +39,15 @@ const (
 
 type upsTick struct {
 	e     *platform.Env
-	pulse *ptQPulse
-	plan  *ptQCachePlan // nil: quality_cache returns before writing anything
-	msgs  ptQTickMessages
+	pulse *quality.PtQPulse
+	plan  *quality.PtQCachePlan // nil: quality_cache returns before writing anything
+	msgs  quality.PtQTickMessages
 
 	warnFired   bool
 	warnResult  pyx.JsonObj // the result after _maybe_quality_warn (the third write)
 	warnStdout  string
 	warnStderr  string
-	warnRows    []ptQNudgeRow
+	warnRows    []quality.PtQNudgeRow
 	finalResult pyx.JsonObj // what the checkpoints see as `result`
 	finalWrite  pyx.JsonObj // the cache file's content when they run
 
@@ -60,7 +62,7 @@ type upsTick struct {
 // this call ("" = none): its fresh mtime throttles the tick.
 func upsPlanTick(e *platform.Env, in map[string]any, steerCache string) *upsTick {
 	t := &upsTick{e: e}
-	t.pulse = planDaemonPulse(e, platform.PtPluginRoot)
+	t.pulse = quality.PlanDaemonPulse(e, platform.PtPluginRoot)
 	t.selfHeal = upsSelfHealNoop(e, platform.PtPluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
@@ -83,11 +85,11 @@ func upsPlanTick(e *platform.Env, in map[string]any, steerCache string) *upsTick
 				pyx.PtQFail("session_id of an unusual type")
 			}
 		}
-		found, ok := pfCurrentTranscript(e, sid)
+		found, ok := quality.PfCurrentTranscript(e, sid)
 		if !ok {
 			return t // filepath None: both calls return None before writing anything
 		}
-		forced = !ptQExists(filepath.Join(e.CacheDir, "quality-cache.json"))
+		forced = !quality.PtQExists(filepath.Join(e.CacheDir, "quality-cache.json"))
 		sj, byID = found, true
 	}
 	tst, err := os.Stat(sj)
@@ -96,7 +98,7 @@ func upsPlanTick(e *platform.Env, in map[string]any, steerCache string) *upsTick
 		// writes anything, and so does the recovery run that follows.
 		return t
 	}
-	cachePath := cachePathFor(e, sj)
+	cachePath := quality.CachePathFor(e, sj)
 	if forced {
 		t.planBootByIdentity(in, sj, cachePath) // before the throttle: --force ignores it
 	}
@@ -116,12 +118,12 @@ func upsPlanTick(e *platform.Env, in map[string]any, steerCache string) *upsTick
 	} else {
 		age := e.Now.Sub(cst.ModTime()).Seconds()
 		unchanged := float64(tst.ModTime().UnixNano())/1e9 <= float64(cst.ModTime().UnixNano())/1e9
-		if age < ptQThrottleSeconds && unchanged {
+		if age < quality.PtQThrottleSeconds && unchanged {
 			return t // throttled: quality_cache returns None
 		}
 	}
-	t.plan = planQualityCacheBody(e, sj, cachePath)
-	t.msgs = planTickMessages(e, t.plan)
+	t.plan = quality.PlanQualityCacheBody(e, sj, cachePath)
+	t.msgs = quality.PlanTickMessages(e, t.plan)
 	t.planWarn()
 	if t.bootstrap && !byID { // by identity the recovery check reads the global cache (planned above)
 		t.planBootRetry(in)
@@ -137,7 +139,7 @@ func upsPlanTick(e *platform.Env, in map[string]any, steerCache string) *upsTick
 // phase runs the self-heal (upsRunSelfHeal; the quality-cache gate's version
 // of the self-heal differs, so selfHealIsNoop is not used).
 func upsSelfHealNoop(e *platform.Env, pluginRoot string) (run bool) {
-	resolved, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
+	resolved, err := quality.RpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
 		pyx.PtQFail("measure.py path that Path.resolve may spell differently")
 	}
@@ -179,7 +181,7 @@ func upsSelfHealNoop(e *platform.Env, pluginRoot string) (run bool) {
 	case platform.JsonFileBadUTF8:
 		return false // UnicodeDecodeError escapes _is_plugin_installed into the runner's try
 	}
-	if ptQExists(filepath.Join(e.ClaudeDir, "settings.json")) {
+	if quality.PtQExists(filepath.Join(e.ClaudeDir, "settings.json")) {
 		// A script install: the run phase repeats the whole self-heal
 		// (ssQualitySelfHeal, the same code as sessionstart_runner's) and may run
 		// setup_quality_bar there. Its port limit is checked now.
@@ -209,12 +211,12 @@ func (t *upsTick) upsRunSelfHeal(snap string) {
 // branch and the state the checkpoints then run on.
 func (t *upsTick) planWarn() {
 	e, p := t.e, t.plan
-	res := ptQDeepCopy(t.msgs.result).(pyx.JsonObj)
-	written := p.result
-	if t.msgs.secondWrite {
-		written = t.msgs.result
+	res := quality.PtQDeepCopy(t.msgs.Result).(pyx.JsonObj)
+	written := p.Result
+	if t.msgs.SecondWrite {
+		written = t.msgs.Result
 	}
-	t.finalResult, t.finalWrite = t.msgs.result, written
+	t.finalResult, t.finalWrite = t.msgs.Result, written
 	if pyx.PtQGet(res, "measured", nil) != true {
 		return
 	}
@@ -243,30 +245,30 @@ func (t *upsTick) planWarn() {
 			band--
 		}
 	}
-	if pyx.GE(warnCount, pyx.I(ptQNudgeSessionCap)) {
+	if pyx.GE(warnCount, pyx.I(quality.PtQNudgeSessionCap)) {
 		return
 	}
-	nowF := ptQEpoch(e.Now)
-	if pyx.LT(pyx.SubN(pyx.Fl(nowF), lastEpoch), pyx.I(ptQNudgeCooldownS)) {
+	nowF := quality.PtQEpoch(e.Now)
+	if pyx.LT(pyx.SubN(pyx.Fl(nowF), lastEpoch), pyx.I(quality.PtQNudgeCooldownS)) {
 		return
 	}
 	if lastBand != nil && pyx.GE(pyx.I(band), pyx.PtQMustNum(lastBand)) {
 		return
 	}
-	res = jsonObjSet(res, "_warn_count", pyx.AddN(warnCount, pyx.I(1)).Value())
-	res = jsonObjSet(res, "_warn_last_epoch", nowF)
-	res = jsonObjSet(res, "_warn_last_band", band)
+	res = quality.JsonObjSet(res, "_warn_count", pyx.AddN(warnCount, pyx.I(1)).Value())
+	res = quality.JsonObjSet(res, "_warn_last_epoch", nowF)
+	res = quality.JsonObjSet(res, "_warn_last_band", band)
 	t.warnFired = true
 	t.warnResult = res
 
 	// context_pressure.should_inject(informational): the cache just written.
-	stem := ptQStemOf(p.filepath)
+	stem := quality.PtQStemOf(p.Filepath)
 	for _, r := range stem {
 		if !(r < 0x80 && (r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-')) {
 			pyx.PtQFail("context_pressure would read another cache file (isalnum sanitizer)")
 		}
 	}
-	fill, st := pyx.FloatAny(ptQOr(pyx.PtQGet(res, "fill_pct", int64(0)), int64(0)))
+	fill, st := pyx.FloatAny(quality.PtQOr(pyx.PtQGet(res, "fill_pct", int64(0)), int64(0)))
 	pressure := "normal"
 	if st == pyx.FloatOK {
 		switch {
@@ -279,8 +281,8 @@ func (t *upsTick) planWarn() {
 	if pressure != "normal" {
 		t.warnStderr = "[Token Optimizer] Suppressed quality_warning (context pressure: " + pressure + ")\n"
 	} else {
-		tel := absoluteContextTokens(e, p.qd, p.sessionID)
-		sizeOK := tel != nil && tel.tokens >= ptQSizeNudgeMinTokens
+		tel := quality.AbsoluteContextTokens(e, p.Qd, p.SessionID)
+		sizeOK := tel != nil && tel.Tokens >= quality.PtQSizeNudgeMinTokens
 		scoreText := pyx.JsonDumps(res0(res, "score"), true, false)
 		switch {
 		case pyx.LT(sn, pyx.I(50)) && sizeOK:
@@ -302,31 +304,31 @@ func res0(o pyx.JsonObj, key string) any { return pyx.PtQGet(o, key, nil) }
 
 // upsNudgeRows is nudge_followthrough.record_emitted for one kind (the model
 // lookup and _init_trends_db run even when no row follows).
-func upsNudgeRows(e *platform.Env, p *ptQCachePlan, tel *ptQAbsTokens, kind string) []ptQNudgeRow {
-	model := resolveSessionModel(e, p.sessionID) // its trends tier has its own except
+func upsNudgeRows(e *platform.Env, p *quality.PtQCachePlan, tel *quality.PtQAbsTokens, kind string) []quality.PtQNudgeRow {
+	model := quality.ResolveSessionModel(e, p.SessionID) // its trends tier has its own except
 	var tokens any
 	if tel != nil {
-		tokens = tel.tokens
+		tokens = tel.Tokens
 	}
-	return nudgeRows(e, p.sessionID, []string{kind}, tokens, model, p.filepath)
+	return quality.NudgeRows(e, p.SessionID, []string{kind}, tokens, model, p.Filepath)
 }
 
 // run is _sub_quality_cache_warn's body: its stdout, and its stderr text
 // (which the runner routes to the diagnostics log).
-func (t *upsTick) run(r *ptRun, stderr *strings.Builder) string {
+func (t *upsTick) run(r *quality.PtRun, stderr *strings.Builder) string {
 	out := t.runWarn(r, stderr)
 	return out + t.runBootRetry(r, stderr)
 }
 
 // runWarn is the `quality-cache --warn` call itself.
-func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
+func (t *upsTick) runWarn(r *quality.PtRun, stderr *strings.Builder) string {
 	e := t.e
-	e.RedactStatus = r.redactStatus
-	remaining := r.dl.remaining
+	e.RedactStatus = r.RedactStatus
+	remaining := r.Dl.Remaining
 	if t.pulse != nil {
-		runDaemonPulse(e, t.pulse, remaining)
+		quality.RunDaemonPulse(e, t.pulse, remaining)
 	}
-	t.upsRunSelfHeal(r.snap)
+	t.upsRunSelfHeal(r.Snap)
 	if t.plan == nil {
 		return ""
 	}
@@ -339,33 +341,33 @@ func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 	if t.bootstrap && t.cacheWrittenByOther() {
 		return "" // double-checked locking: another process bootstrapped it while this one waited
 	}
-	if !ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, p.result) {
+	if !quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, p.Result) {
 		return ""
 	}
-	for _, m := range t.msgs.markers {
-		m.run()
+	for _, m := range t.msgs.Markers {
+		m.Run()
 	}
-	if len(t.msgs.events) > 0 {
-		r.redactStatus() // _log_compression_event's first redaction writes the status file
+	if len(t.msgs.Events) > 0 {
+		r.RedactStatus() // _log_compression_event's first redaction writes the status file
 	}
-	for _, ev := range t.msgs.events {
-		runCompressionEvent(e, ev)
+	for _, ev := range t.msgs.Events {
+		quality.RunCompressionEvent(e, ev)
 	}
-	if t.msgs.secondWrite {
-		ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, t.msgs.result)
+	if t.msgs.SecondWrite {
+		quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.msgs.Result)
 	}
-	recordNudges(e, p.sessionID, t.msgs.nudges)
-	stderr.WriteString(t.msgs.stderr)
-	out := t.msgs.stdout
+	quality.RecordNudges(e, p.SessionID, t.msgs.Nudges)
+	stderr.WriteString(t.msgs.Stderr)
+	out := t.msgs.Stdout
 	if t.warnFired {
 		stderr.WriteString(t.warnStderr)
 		out += t.warnStdout
-		recordNudges(e, p.sessionID, t.warnRows)
-		ptQWriteQualityCache(e.CacheDir, p.cachePath, p.markerPath, t.warnResult)
+		quality.RecordNudges(e, p.SessionID, t.warnRows)
+		quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.warnResult)
 	}
 	// Progressive and milestone checkpoints, after the prints, before the
 	// lease is released.
-	tickCheckpoints(e, p, t.finalResult, t.finalWrite, false)
+	quality.TickCheckpoints(e, p, t.finalResult, t.finalWrite, false)
 	return out
 }
 
@@ -373,7 +375,7 @@ func (t *upsTick) runWarn(r *ptRun, stderr *strings.Builder) string {
 // capture this port cannot build hands off before anything is written.
 func (t *upsTick) dryCheckpoints() {
 	if t.plan != nil {
-		tickCheckpoints(t.e, t.plan, t.finalResult, t.finalWrite, true)
+		quality.TickCheckpoints(t.e, t.plan, t.finalResult, t.finalWrite, true)
 	}
 }
 
@@ -392,5 +394,5 @@ func upsWriteDiagnostics(snap, text string) {
 	if !strings.HasSuffix(text, "\n") {
 		text += "\n"
 	}
-	_ = platform.PtAppendLog(path, []byte(ptQCRLF(text)), 0o666, upsDiagCap)
+	_ = platform.PtAppendLog(path, []byte(quality.PtQCRLF(text)), 0o666, upsDiagCap)
 }

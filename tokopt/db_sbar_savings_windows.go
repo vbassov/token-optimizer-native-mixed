@@ -4,7 +4,7 @@ package main
 
 // db_sbar_savings_windows.go: the savings object of the status bar and the extras its
 // cache carries (unit "statusbar-compute"; it has no data-model key, so nothing is
-// registered with dbRegister: the `status-bar` subcommand in db_sbar_payload_windows.go
+// registered with dbcore.DbRegister: the `status-bar` subcommand in db_sbar_payload_windows.go
 // calls these directly).
 //
 // Mirrors (skills/token-optimizer/scripts/):
@@ -36,6 +36,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -162,7 +165,7 @@ type dbSbarFeats struct {
 
 // dbSbarBuckets mirrors _realized_savings_buckets(conn, cutoff, session_uuid=sid,
 // by_day=byDay). A sqlite3.Error is raised as dbSbarSQL.
-func dbSbarBuckets(c *dbCtx, db *platform.SqlDB, cutoff string, sid *string, byDay bool) map[string]dbSbarBucket {
+func dbSbarBuckets(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string, sid *string, byDay bool) map[string]dbSbarBucket {
 	params := []any{cutoff}
 	scope := ""
 	if sid != nil {
@@ -175,9 +178,9 @@ func dbSbarBuckets(c *dbCtx, db *platform.SqlDB, cutoff string, sid *string, byD
 		day = "substr(timestamp, 1, 10)"
 	}
 	seTable := store.ColCountedTable(db, "savings_events")
-	cols, err := dbPricingColumns(db, store.ColCountedTable(db, "savings_events"))
+	cols, err := dbcore.DbPricingColumns(db, store.ColCountedTable(db, "savings_events"))
 	dbSbarMust(err)
-	kind := dbPricingReexpandType("")
+	kind := dbcore.DbPricingReexpandType("")
 	if !cols["detail"] {
 		kind = "event_type"
 	}
@@ -201,7 +204,7 @@ func dbSbarBuckets(c *dbCtx, db *platform.SqlDB, cutoff string, sid *string, byD
 	}
 	// _compression_session_rates ignores its session_ids argument.
 	rates := dbSvCoreSessionRates(c, db, uuids)
-	rep := dbPricingSessionModelReprice(c, db, cutoff, sid, true)
+	rep := dbcore.DbPricingSessionModelReprice(c, db, cutoff, sid, true)
 
 	se := map[string][]dbSvCoreRow{}
 	var keys []string
@@ -217,7 +220,7 @@ func dbSbarBuckets(c *dbCtx, db *platform.SqlDB, cutoff string, sid *string, byD
 		se[k] = append(se[k], dbSbarSERow(r))
 		note(k)
 	}
-	deltas := map[string][]dbPricingRepriceDelta{}
+	deltas := map[string][]dbcore.DbPricingRepriceDelta{}
 	for _, d := range rep.Deltas {
 		k := ""
 		if byDay {
@@ -233,7 +236,7 @@ func dbSbarBuckets(c *dbCtx, db *platform.SqlDB, cutoff string, sid *string, byD
 			}
 		}
 		if !found {
-			list = append(list, dbPricingRepriceDelta{EventType: d.EventType, USD: float64(0.0 + d.USD)})
+			list = append(list, dbcore.DbPricingRepriceDelta{EventType: d.EventType, USD: float64(0.0 + d.USD)})
 		}
 		deltas[k] = list
 	}
@@ -301,7 +304,7 @@ type dbSbarRead struct {
 }
 
 // dbSbarReadBuckets is the BEGIN ... COMMIT block on a read-only connection.
-func dbSbarReadBuckets(c *dbCtx, cutoff, sid string) (r dbSbarRead, pe *platform.SqlError) {
+func dbSbarReadBuckets(c *dbcore.DbCtx, cutoff, sid string) (r dbSbarRead, pe *platform.SqlError) {
 	db, ok := platform.SqlConnectRO(c.TrendsDB, dbSbarROTimeout)
 	if !ok {
 		return r, &platform.SqlError{Class: "OperationalError", Msg: "unable to open database file"}
@@ -322,13 +325,13 @@ func dbSbarReadBuckets(c *dbCtx, cutoff, sid string) (r dbSbarRead, pe *platform
 
 // dbSbarSavingsOrReason mirrors _status_bar_savings_or_reason(session_id): the savings
 // object, or nil and the reason.
-func dbSbarSavingsOrReason(c *dbCtx, sid string) (pyx.JsonObj, string) {
-	defer dbGuard(dbSbarGuard)
+func dbSbarSavingsOrReason(c *dbcore.DbCtx, sid string) (pyx.JsonObj, string) {
+	defer dbcore.DbGuard(dbcore.DbSbarGuard)
 	return dbSbarSavingsAttempt(c, sid, false)
 }
 
-func dbSbarSavingsAttempt(c *dbCtx, sid string, retried bool) (pyx.JsonObj, string) {
-	if !ptQExists(c.TrendsDB) {
+func dbSbarSavingsAttempt(c *dbcore.DbCtx, sid string, retried bool) (pyx.JsonObj, string) {
+	if !quality.PtQExists(c.TrendsDB) {
 		return nil, dbSbarNoSavings
 	}
 	now := c.Now().In(c.Loc)
@@ -365,10 +368,10 @@ func dbSbarSavingsAttempt(c *dbCtx, sid string, retried bool) (pyx.JsonObj, stri
 	if r.hasCounted {
 		counted = dbCountedSummary(c, dbSbarDays, true)
 	}
-	headline = jsonObjSet(headline, "counted_period", counted)
-	headline = jsonObjSet(headline, "token_headline", dbSvStoryTokenHeadline(headline))
+	headline = quality.JsonObjSet(headline, "counted_period", counted)
+	headline = quality.JsonObjSet(headline, "token_headline", dbSvStoryTokenHeadline(headline))
 	headline = dbCountedApplyOneshotPricing(headline, counted)
-	headline = jsonObjSet(headline, "action_savings", dbSvStoryAction(headline, counted))
+	headline = quality.JsonObjSet(headline, "action_savings", dbSvStoryAction(headline, counted))
 	status := dbSvStoryHeadline(headline)
 	kw, _ := pyx.JsonObjGet(headline, "keepwarm_estimated")
 	status, note := dbSbarKeepwarmNote(c, status, kw)
@@ -387,13 +390,13 @@ func dbSbarSavingsAttempt(c *dbCtx, sid string, retried bool) (pyx.JsonObj, stri
 		{K: "total_30d_measured_tokens", V: measured},
 		{K: "savings_headline", V: status},
 		{K: "keepwarm_note", V: note},
-		{K: "computed_at", V: dbEpoch(c.Now())},
+		{K: "computed_at", V: dbcore.DbEpoch(c.Now())},
 	}, ""
 }
 
 // dbSbarMerged is _get_merged_savings(days=30) inside skip_cache_scan(), in the savings
 // payload's key order (only the values are read).
-func dbSbarMerged(c *dbCtx) pyx.JsonObj {
+func dbSbarMerged(c *dbcore.DbCtx) pyx.JsonObj {
 	// skip_cache_scan: _estimate_cache_drop_savings sees health = {} (its zero block).
 	c.Memo("db_cache.drop:"+strconv.Itoa(dbSbarDays), func() any { return dbCacheDrop{out: pyx.JsonObj{}} })
 	parts := map[string]any{}
@@ -415,7 +418,7 @@ func dbSbarMerged(c *dbCtx) pyx.JsonObj {
 		parts[kv.K] = kv.V
 	}
 	var s pyx.JsonObj
-	for _, k := range dbSavingsKeys {
+	for _, k := range dbcore.DbSavingsKeys {
 		if v, ok := parts[k]; ok {
 			s = append(s, pyx.JsonKV{K: k, V: v})
 		}
@@ -427,7 +430,7 @@ func dbSbarMerged(c *dbCtx) pyx.JsonObj {
 
 // dbSbarKeepwarmNote mirrors keepwarm_auto.status_headline(facade, headline, keepwarm): the
 // headline with its display extended, and the note (nil is None).
-func dbSbarKeepwarmNote(c *dbCtx, headline pyx.JsonObj, keepwarm any) (pyx.JsonObj, any) {
+func dbSbarKeepwarmNote(c *dbcore.DbCtx, headline pyx.JsonObj, keepwarm any) (pyx.JsonObj, any) {
 	stopped := dbCacheHeadlessDisabled(c) == "headless-proof"
 	var kw pyx.JsonObj
 	activity := false
@@ -484,12 +487,12 @@ func dbSbarKeepwarmNote(c *dbCtx, headline pyx.JsonObj, keepwarm any) (pyx.JsonO
 		if !ok1 || !ok2 || !has1 || !has2 {
 			pyx.PtQFail("db_sbar_display_text") // KeyError or str + non-str
 		}
-		nd := dbCopy(d).(pyx.JsonObj)
-		nd = jsonObjSet(nd, "short", dShort+" · "+short)
-		nd = jsonObjSet(nd, "long", dLong+" · "+short)
-		return jsonObjSet(headline, "display", nd), note
+		nd := dbcore.DbCopy(d).(pyx.JsonObj)
+		nd = quality.JsonObjSet(nd, "short", dShort+" · "+short)
+		nd = quality.JsonObjSet(nd, "long", dLong+" · "+short)
+		return quality.JsonObjSet(headline, "display", nd), note
 	}
-	return jsonObjSet(headline, "display", pyx.JsonObj{{K: "kind", V: nil}, {K: "short", V: short}, {K: "long", V: short}, {K: "url", V: nil}}), note
+	return quality.JsonObjSet(headline, "display", pyx.JsonObj{{K: "kind", V: nil}, {K: "short", V: short}, {K: "long", V: short}, {K: "url", V: nil}}), note
 }
 
 // ---- _dashboard_saved_tokens / story_token_total ---------------------------------------------
@@ -555,13 +558,13 @@ func dbSbarStoryTokenTotal(s pyx.JsonObj) int64 {
 // ---- poc_commands.status_extras --------------------------------------------------------------
 
 // dbSbarStatusExtras mirrors poc_commands.status_extras(facade, session_id).
-func dbSbarStatusExtras(c *dbCtx) pyx.JsonObj {
+func dbSbarStatusExtras(c *dbcore.DbCtx) pyx.JsonObj {
 	return pyx.JsonObj{{K: "counted_headline", V: dbSbarCountedHeadline(c)}, {K: "next_action", V: dbSbarNextAction(c)}}
 }
 
 // dbSbarCountedHeadline mirrors counted_headline.cache_value: the since-install headline on a
 // 0.1 s read-only connection (any exception gives None).
-func dbSbarCountedHeadline(c *dbCtx) (out any) {
+func dbSbarCountedHeadline(c *dbcore.DbCtx) (out any) {
 	db, ok := platform.SqlConnectRO(c.TrendsDB, 100*time.Millisecond)
 	if !ok {
 		return nil
@@ -577,7 +580,7 @@ func dbSbarCountedHeadline(c *dbCtx) (out any) {
 		switch p.(type) {
 		case runtime.Error: // a fault of the port goes on
 			return false
-		case error, dbSvStoryExc, store.ColDBError:
+		case error, dbcore.DbSvStoryExc, store.ColDBError:
 			return true
 		}
 		return false
@@ -588,7 +591,7 @@ func dbSbarCountedHeadline(c *dbCtx) (out any) {
 }
 
 // dbSbarNextAction mirrors next_actions.status_action.
-func dbSbarNextAction(c *dbCtx) any {
+func dbSbarNextAction(c *dbcore.DbCtx) any {
 	v, ok := dbSBLoad(filepath.Join(c.SnapshotDir, "next_action.json"))
 	data, isObj := v.(pyx.JsonObj)
 	if !ok || !isObj {
@@ -606,7 +609,7 @@ func dbSbarNextAction(c *dbCtx) any {
 
 // dbSbarSessionBucket is the session figure for_session queries: a fresh read-only
 // connection, no transaction, every row of the session.
-func dbSbarSessionBucket(c *dbCtx, sid string) dbSBBucket {
+func dbSbarSessionBucket(c *dbcore.DbCtx, sid string) dbSBBucket {
 	return func() (int64, float64, error) {
 		db, ok := platform.SqlConnectRO(c.TrendsDB, dbSbarROTimeout)
 		if !ok {

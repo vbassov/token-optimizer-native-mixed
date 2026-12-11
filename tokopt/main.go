@@ -30,6 +30,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -56,7 +58,7 @@ func main() {
 	if len(os.Args) > 1 {
 		done := func(code int) { avExit(os.Args[1], code) }
 		if os.Args[1] != "hook" {
-			platform.PtPluginRoot = exFindPluginRoot() // a hook takes its plan's root (fd_front.go)
+			platform.PtPluginRoot = dbcore.ExFindPluginRoot() // a hook takes its plan's root (fd_front.go)
 		}
 		switch os.Args[1] {
 		case "hook":

@@ -1,11 +1,11 @@
-package main
+package quality
 
 // pt_quality_capture.go: continuity.compact_capture for the PostToolUse tick:
 // the progressive, quality and
 // milestone checkpoints a due quality tick can take. Hook-supplied transcript
 // path only (the _trusted_transcript branch belongs to other callers).
 //
-// compactCapture runs in two modes over the same code: dry builds every
+// CompactCapture runs in two modes over the same code: dry builds every
 // string it would write (so anything this port cannot judge hands the tick to
 // Python before a single write happens) and exec does the writes, the git
 // spawn, the cleanups and the event.
@@ -27,28 +27,28 @@ import (
 
 var ptQTriggerAllowedRe = pyx.LazyPy(`^[a-z0-9][a-z0-9-]{0,31}$`, 0)
 
-type ptQCaptureArgs struct {
-	transcript   string
-	sessionID    string // "" is None
-	trigger      string
+type PtQCaptureArgs struct {
+	Transcript   string
+	SessionID    string // "" is None
+	Trigger      string
 	cwd          string      // "" is None
-	fillPct      any         // nil is None
-	qualityScore any         // nil is None
-	cache        pyx.JsonObj // dry: the quality cache file as it would be on disk
-	parseCold    bool        // a cold quality cache is scored from the transcript (pf_cold.go) instead of handing off
+	FillPct      any         // nil is None
+	QualityScore any         // nil is None
+	Cache        pyx.JsonObj // dry: the quality cache file as it would be on disk
+	ParseCold    bool        // a cold quality cache is scored from the transcript (pf_cold.go) instead of handing off
 	// resolveMissing: a transcript path that does not exist yet resolves like Path.resolve()
 	// and takes the placeholder checkpoint (Stop, st_capture.go) instead of handing off.
-	resolveMissing bool
-	inferred       string // transcript == "": the transcript inferredCaptureArgs found ("" = none)
+	ResolveMissing bool
+	inferred       string // transcript == "": the transcript InferredCaptureArgs found ("" = none)
 }
 
-// inferredCaptureArgs is compact_capture without a transcript path: the
+// InferredCaptureArgs is compact_capture without a transcript path: the
 // session's own transcript by id, else the newest one (_current_jsonl_for_hook).
 // With neither, the placeholder checkpoint is written.
-func inferredCaptureArgs(e *platform.Env, sid, trigger string) ptQCaptureArgs {
-	a := ptQCaptureArgs{sessionID: sid, trigger: trigger, parseCold: true}
-	if found, has := pfCurrentTranscript(e, sid); has && ptQExists(found) {
-		a.inferred, a.cache = found, ptQReadQualityCache(cachePathFor(e, found))
+func InferredCaptureArgs(e *platform.Env, sid, trigger string) PtQCaptureArgs {
+	a := PtQCaptureArgs{SessionID: sid, Trigger: trigger, ParseCold: true}
+	if found, has := PfCurrentTranscript(e, sid); has && PtQExists(found) {
+		a.inferred, a.Cache = found, PtQReadQualityCache(CachePathFor(e, found))
 	}
 	return a
 }
@@ -61,11 +61,11 @@ func ptQSanitizeTrigger(trigger string) string {
 	return trigger
 }
 
-// confineTranscriptPathOpt is _confine_transcript_path(path): the resolved
+// ConfineTranscriptPathOpt is _confine_transcript_path(path): the resolved
 // path, or ok=false for None. missingOK resolves a path that does not exist yet
 // the way Path.resolve() does (ptQResolveMissing, st_capture.go) instead of
 // handing the call off.
-func confineTranscriptPathOpt(e *platform.Env, p string, missingOK bool) (string, bool) {
+func ConfineTranscriptPathOpt(e *platform.Env, p string, missingOK bool) (string, bool) {
 	p, ok := platform.ExpandUser(p)
 	if !ok {
 		return "", false // expanduser() raises: _confine_transcript_path gives None
@@ -100,10 +100,10 @@ func confineTranscriptPathOpt(e *platform.Env, p string, missingOK bool) (string
 	return resolved, true
 }
 
-// ptQRedactDeep is credential_patterns.redact_credentials_deep(value): every
+// PtQRedactDeep is credential_patterns.redact_credentials_deep(value): every
 // string redacted once per call, dict keys included, containers rebuilt.
 // ok=false: the redactor refused a string, and the caller stores nothing.
-func ptQRedactDeep(v any) (any, bool) {
+func PtQRedactDeep(v any) (any, bool) {
 	memo := map[string]string{}
 	refused := false
 	red := func(s string) string {
@@ -123,7 +123,7 @@ func ptQRedactDeep(v any) (any, bool) {
 		case pyx.JsonObj:
 			out := make(pyx.JsonObj, 0, len(t))
 			for _, kv := range t { // two keys that redact alike merge, as in Python
-				out = jsonObjSet(out, red(kv.K), walk(kv.V))
+				out = JsonObjSet(out, red(kv.K), walk(kv.V))
 			}
 			return out
 		case []any:
@@ -166,8 +166,8 @@ func ptQFmt1f(n pyx.Num) string {
 	return strconv.FormatFloat(f, 'f', 1, 64)
 }
 
-// snapshotDir is measure.SNAPSHOT_DIR (the directory of TRENDS_DB).
-func snapshotDir(e *platform.Env) string {
+// SnapshotDir is measure.SNAPSHOT_DIR (the directory of TRENDS_DB).
+func SnapshotDir(e *platform.Env) string {
 	db, ok := e.TrendsDB()
 	if !ok {
 		pyx.PtQFail("snapshot dir does not resolve")
@@ -177,7 +177,7 @@ func snapshotDir(e *platform.Env) string {
 
 // readArchiveManifest is the manifest.jsonl read of compact_capture.
 func readArchiveManifest(e *platform.Env, sid string) []pyx.JsonObj {
-	dir := filepath.Join(snapshotDir(e), "tool-archive", sid)
+	dir := filepath.Join(SnapshotDir(e), "tool-archive", sid)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return nil
 	}
@@ -198,7 +198,7 @@ func readArchiveManifest(e *platform.Env, sid string) []pyx.JsonObj {
 		pyx.PtQFail("archive manifest that is not UTF-8 (UnicodeDecodeError is not caught)")
 	}
 	var entries []pyx.JsonObj
-	for _, line := range ptQUniversalLines(data) {
+	for _, line := range PtQUniversalLines(data) {
 		s := pyx.StripSpace(string(line))
 		if s == "" {
 			continue
@@ -217,12 +217,12 @@ func readArchiveManifest(e *platform.Env, sid string) []pyx.JsonObj {
 	return entries
 }
 
-// compactCapture is continuity.compact_capture(transcript_path=..., session_id=...,
+// CompactCapture is continuity.compact_capture(transcript_path=..., session_id=...,
 // trigger=..., cwd=..., fill_pct=..., quality_score=...): the checkpoint path,
 // or "" for None.
-func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
-	trigger := ptQSanitizeTrigger(a.trigger)
-	dir := checkpointDir(e)
+func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
+	trigger := ptQSanitizeTrigger(a.Trigger)
+	dir := CheckpointDir(e)
 	if !dry {
 		_ = os.MkdirAll(dir, 0o777)
 	}
@@ -233,12 +233,12 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 	// datetime.now().astimezone() as the C runtime sees TZ
 	ln := now.In(time.FixedZone("", int(platform.MtEnvLocalNaive(e, now.Truncate(time.Second)).Unix()-now.Unix())))
 	ts := ln.Format("2006-01-02T15:04:05-0700")
-	tsFile := ln.Format("20060102-150405") + "-u" + ptQRandHex(8)
+	tsFile := ln.Format("20060102-150405") + "-u" + PtQRandHex(8)
 
 	filePath := a.inferred // an inferred transcript is not confined
-	if a.transcript != "" {
+	if a.Transcript != "" {
 		var ok bool
-		if filePath, ok = confineTranscriptPathOpt(e, a.transcript, a.resolveMissing); !ok {
+		if filePath, ok = ConfineTranscriptPathOpt(e, a.Transcript, a.ResolveMissing); !ok {
 			return ""
 		}
 	}
@@ -250,7 +250,7 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 		if fill == nil {
 			return ""
 		}
-		return " | Fill: " + ptQFmt0f(pyx.PtQMustNum(fill)) + "%"
+		return " | Fill: " + PtQFmt0f(pyx.PtQMustNum(fill)) + "%"
 	}
 	fmtQuality := func(q any) string {
 		if q == nil {
@@ -259,11 +259,11 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 		return " | Quality: " + ptQFmt1f(pyx.PtQMustNum(q))
 	}
 
-	if !ptQExists(filePath) {
-		sid := pyx.PtSanitizeSessionID(a.sessionID)
+	if !PtQExists(filePath) {
+		sid := pyx.PtSanitizeSessionID(a.SessionID)
 		cpPath := filepath.Join(dir, sid+"-"+tsFile+triggerSuffix+".md")
 		content := "# Session State Checkpoint\nGenerated: " + ts + " | Trigger: " + trigger +
-			fmtFill(a.fillPct) + fmtQuality(a.qualityScore) + " | Note: No transcript data available\n"
+			fmtFill(a.FillPct) + fmtQuality(a.QualityScore) + " | Note: No transcript data available\n"
 		if dry {
 			return cpPath
 		}
@@ -274,12 +274,12 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 		if trig == "" {
 			trig = "auto"
 		}
-		appendCheckpointEvent(e, false, sid, trig, cpPath, a.fillPct, a.qualityScore, true, false)
+		appendCheckpointEvent(e, false, sid, trig, cpPath, a.FillPct, a.QualityScore, true, false)
 		return cpPath
 	}
 
-	if !e.SkipRedactGuard && (redact.CustomRedactionInPlay() || !ptRedactStatusSure()) {
-		pyx.PtQFail("custom redaction or an unwritable redaction status: " + ptRedactStatusWhy())
+	if !e.SkipRedactGuard && (redact.CustomRedactionInPlay() || !PtRedactStatusSure()) {
+		pyx.PtQFail("custom redaction or an unwritable redaction status: " + PtRedactStatusWhy())
 	}
 	if !dry && e.RedactStatus != nil {
 		e.RedactStatus()
@@ -288,19 +288,19 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 	if !ok || len(state) == 0 {
 		return ""
 	}
-	sidSrc := a.sessionID
+	sidSrc := a.SessionID
 	if sidSrc == "" {
-		sidSrc = ptQStemOf(filePath)
+		sidSrc = PtQStemOf(filePath)
 	}
 	prevTask := ptQPreviousTaskState(dir, pyx.PtSanitizeSessionID(sidSrc))
-	task, _ := ptQOr(pyx.PtQGet(state, "task_state", nil), pyx.JsonObj{}).(pyx.JsonObj)
-	task = jsonObjSet(task, "user_constraints", ptQListOrEmpty(ptQMergeConstraints(
+	task, _ := PtQOr(pyx.PtQGet(state, "task_state", nil), pyx.JsonObj{}).(pyx.JsonObj)
+	task = JsonObjSet(task, "user_constraints", ptQListOrEmpty(ptQMergeConstraints(
 		pyx.PtQGet(task, "user_constraints", nil), pyx.PtQGet(prevTask, "user_constraints", nil))))
 	if !pyx.PtQTruthy(pyx.PtQGet(task, "current_direction", nil)) {
-		task = jsonObjSet(task, "current_direction", ptQOr(pyx.PtQGet(prevTask, "current_direction", nil), []any{}))
+		task = JsonObjSet(task, "current_direction", PtQOr(pyx.PtQGet(prevTask, "current_direction", nil), []any{}))
 	}
-	state = jsonObjSet(state, "task_state", task)
-	rs, ok := ptQRedactDeep(state)
+	state = JsonObjSet(state, "task_state", task)
+	rs, ok := PtQRedactDeep(state)
 	if !ok {
 		return "" // fail closed: no checkpoint
 	}
@@ -311,15 +311,15 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 	// quality summary
 	var qs pyx.JsonObj
 	qualityMeasured := true
-	fillPct, qualityScore := a.fillPct, a.qualityScore
+	fillPct, qualityScore := a.FillPct, a.QualityScore
 	var cached pyx.JsonObj
 	if dry {
-		cached = a.cache
+		cached = a.Cache
 	} else {
-		cached = ptQReadQualityCache(cachePathFor(e, filePath))
+		cached = PtQReadQualityCache(CachePathFor(e, filePath))
 	}
 	if len(cached) == 0 || pyx.PtQGet(cached, "score", nil) == nil {
-		if !a.parseCold {
+		if !a.ParseCold {
 			pyx.PtQFail("cold quality cache: compact_capture would parse the transcript")
 		}
 		cached = coldQualitySummary(e, filePath)
@@ -351,7 +351,7 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 		qs = nil // an AttributeError in Python's try block
 	}
 	if len(qs) > 0 {
-		rq, ok := ptQRedactDeep(qs)
+		rq, ok := PtQRedactDeep(qs)
 		if !ok {
 			return ""
 		}
@@ -383,17 +383,17 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 	for _, en := range last {
 		pointers = append(pointers, pyx.PtQStr(pyx.PtQGet(en, "tool_name", "?"))+":"+pyx.PtQStr(pyx.PtQGet(en, "tool_use_id", "?")))
 	}
-	rp, ok := ptQRedactDeep(pointers)
+	rp, ok := PtQRedactDeep(pointers)
 	if !ok {
 		return ""
 	}
 	pointers = ptQListOrEmpty(rp.([]any))
 	if ts2, ok := pyx.PtQGet(state, "task_state", nil).(pyx.JsonObj); ok {
-		state = jsonObjSet(state, "task_state", jsonObjSet(ts2, "archive_pointers", pointers))
+		state = JsonObjSet(state, "task_state", JsonObjSet(ts2, "archive_pointers", pointers))
 	}
 
 	sections := ptQCheckpointSections(state, qs, entries)
-	budget := intEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_RENDER_BUDGET", 12000)
+	budget := IntEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_RENDER_BUDGET", 12000)
 	body := ptQRenderCheckpointSections(sections, budget)
 	lines := []string{"# Session State Checkpoint",
 		"Generated: " + ts + " | Trigger: " + trigger + fmtFill(fillPct) + fmtQuality(qualityScore) + gitLine, ""}
@@ -401,7 +401,7 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 		lines = append(lines, body)
 	}
 	for i := range lines {
-		lines[i] = ptQStripANSI(lines[i])
+		lines[i] = PtQStripANSI(lines[i])
 	}
 	content := strings.Join(lines, "\n") + "\n"
 	cpPath := filepath.Join(dir, sid+"-"+tsFile+triggerSuffix+".md")
@@ -460,12 +460,12 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 		{K: "continuation", V: continuation},
 		{K: "task_state", V: pyx.PtQGet(state, "task_state", nil)},
 	}
-	sidecarJSON := jsonDumpsIndent(sidecar, true)
+	sidecarJSON := JsonDumpsIndent(sidecar, true)
 
 	if dry {
 		cleanupCheckpoints(e, true)
-		cleanupQualityCache(e, true)
-		rotateCheckpointEvents(e, true)
+		CleanupQualityCache(e, true)
+		RotateCheckpointEvents(e, true)
 		return cpPath
 	}
 	if !writeCheckpointAtomic(e, cpPath, content) {
@@ -473,8 +473,8 @@ func compactCapture(e *platform.Env, a ptQCaptureArgs, dry bool) string {
 	}
 	_ = writeCheckpointAtomic(e, strings.TrimSuffix(cpPath, filepath.Ext(cpPath))+".json", sidecarJSON)
 	cleanupCheckpoints(e, false)
-	cleanupQualityCache(e, false)
-	rotateCheckpointEvents(e, false)
+	CleanupQualityCache(e, false)
+	RotateCheckpointEvents(e, false)
 	var evScore any
 	if qualityMeasured {
 		evScore = qualityScore

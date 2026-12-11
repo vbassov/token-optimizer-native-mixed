@@ -1,4 +1,4 @@
-package main
+package quality
 
 import (
 	"os"
@@ -41,21 +41,21 @@ func TestQualityCheckpointRestoreFallsBack(t *testing.T) {
 	recEdit := func(k string, nv any) func(pyx.JsonObj) pyx.JsonObj {
 		return func(c pyx.JsonObj) pyx.JsonObj {
 			r, _ := pyx.JsonObjGet(c, "rec")
-			return jsonObjSet(c, "rec", jsonObjSet(r.(pyx.JsonObj), k, nv))
+			return JsonObjSet(c, "rec", JsonObjSet(r.(pyx.JsonObj), k, nv))
 		}
 	}
 	for name, cp := range map[string]pyx.JsonObj{
 		"completed is a dict": damaged(recEdit("completed", pyx.JsonObj{})),
 		"sig is a number":     damaged(recEdit("recent_sigs", []any{int64(3)})),
 		"bad hookseen item":   damaged(recEdit("hookseen", []any{[]any{"x"}})),
-		"offset is text":      damaged(func(c pyx.JsonObj) pyx.JsonObj { return jsonObjSet(c, "offset", "12") }),
+		"offset is text":      damaged(func(c pyx.JsonObj) pyx.JsonObj { return JsonObjSet(c, "offset", "12") }),
 	} {
 		var ok bool
 		if err := platform.CatchSkip(func() { _, _, ok = tr.restore(cp) }); err != nil || ok {
 			t.Errorf("%s: restore = %v, skip %v; want a plain false", name, ok, err)
 		}
 	}
-	noIdx := damaged(func(c pyx.JsonObj) pyx.JsonObj { return jsonObjSet(c, "idx", "two") })
+	noIdx := damaged(func(c pyx.JsonObj) pyx.JsonObj { return JsonObjSet(c, "idx", "two") })
 	if _, ok := ptQCkValuesOf(noIdx); ok {
 		t.Error("values with a non-int idx accepted")
 	}

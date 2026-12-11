@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -28,7 +31,7 @@ func mcPastWrite(step func()) { _ = platform.CatchSkip(step) }
 // mcSettingsForWrite is _read_settings_for_write(allow_missing=True).
 func mcSettingsForWrite(c *ssCtx) (pyx.JsonObj, bool) {
 	path := ssSettingsPath(c)
-	if ptQExists(path) {
+	if quality.PtQExists(path) {
 		return ssSettingsReadForWrite(c)
 	}
 	c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: pyx.JsonObj{}}
@@ -106,7 +109,7 @@ func runDaemonConsent(args []string) (code int) {
 		line(record)
 		return 0
 	}
-	line("Usage: " + ptShellPath(rpBinPath(exFindPluginRoot())) + " daemon-consent --get | --set yes|no|unset")
+	line("Usage: " + ptShellPath(rpBinPath(dbcore.ExFindPluginRoot())) + " daemon-consent --get | --set yes|no|unset")
 	return 1
 }
 
@@ -207,13 +210,13 @@ func mcQualityBarRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry b
 				}
 			}
 			if len(left) > 0 {
-				kept = append(kept, jsonObjSet(ssObjCopy(group), "hooks", left))
+				kept = append(kept, quality.JsonObjSet(ssObjCopy(group), "hooks", left))
 			} else {
 				removed++
 			}
 		}
 		if len(kept) > 0 {
-			hooks = jsonObjSet(hooks, "UserPromptSubmit", kept)
+			hooks = quality.JsonObjSet(hooks, "UserPromptSubmit", kept)
 		} else {
 			hooks = ssObjDel(hooks, "UserPromptSubmit")
 		}
@@ -233,7 +236,7 @@ func mcQualityBarRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry b
 		line("  Run without --dry-run to apply.\n")
 		return
 	}
-	mine = jsonObjSet(mine, "hooks", hooks)
+	mine = quality.JsonObjSet(mine, "hooks", hooks)
 	hint := mcHint(c, "  To re-enable later, run: python3 measure.py setup-quality-bar")
 	if !ssMisc2WriteRemovingAs(c, mine, "statusLine", true) {
 		c.Warn("[Error] settings.json write was refused; Quality Bar was not removed.\n")

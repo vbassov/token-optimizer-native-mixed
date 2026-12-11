@@ -22,12 +22,15 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
-	dbRegister(dbUnit{
+	dbcore.DbRegister(dbcore.DbUnit{
 		ID: "small",
 		Keys: []string{"archive_replacement_check", "feature_health", "coverage_funnel", "holdout",
 			"pricing_tier", "pricing_tier_label"},
@@ -35,7 +38,7 @@ func init() {
 	})
 }
 
-func dbSmallBuild(c *dbCtx) (pyx.JsonObj, error) {
+func dbSmallBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	tier := dbSmallPricingTier(c)
 	return pyx.JsonObj{
 		{K: "archive_replacement_check", V: dbSmallArchiveCheck(c)},
@@ -51,14 +54,14 @@ func dbSmallBuild(c *dbCtx) (pyx.JsonObj, error) {
 
 // dbSmallNaive is datetime.now(): the local wall clock, naive. It is kept as a
 // UTC time.Time so that Add/AddDate are timedelta arithmetic on the wall clock.
-func dbSmallNaive(c *dbCtx) time.Time {
+func dbSmallNaive(c *dbcore.DbCtx) time.Time {
 	t := c.Now().In(c.Loc)
 	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(),
 		t.Nanosecond()/1000*1000, time.UTC)
 }
 
 // dbSmallISO is naive.isoformat().
-func dbSmallISO(t time.Time) string { return dbISOFormat(t, time.UTC) }
+func dbSmallISO(t time.Time) string { return dbcore.DbISOFormat(t, time.UTC) }
 
 // dbSmallSQLTruthy is bool(v) for a value sqlite3 returned.
 func dbSmallSQLTruthy(v any) bool {
@@ -146,7 +149,7 @@ func dbSmallSQLInt(v any) (int64, bool) {
 // ---- archive_replacement_check -------------------------------------------------------
 
 // dbSmallArchiveCheck is archive_health.replacement_check(facade).
-func dbSmallArchiveCheck(c *dbCtx) pyx.JsonObj {
+func dbSmallArchiveCheck(c *dbcore.DbCtx) pyx.JsonObj {
 	unknown := pyx.JsonObj{{K: "status", V: "unknown"}, {K: "verified", V: int64(0)}, {K: "full", V: int64(0)}, {K: "full_streak", V: int64(0)}}
 	db, err := c.DB()
 	if err != nil {
@@ -211,7 +214,7 @@ func dbSmallUnavailable(why string) pyx.JsonObj {
 }
 
 // dbSmallCoverage is coverage_report.collect(TRENDS_DB) (days 30).
-func dbSmallCoverage(c *dbCtx) pyx.JsonObj {
+func dbSmallCoverage(c *dbcore.DbCtx) pyx.JsonObj {
 	if !platform.IsFileFollow(c.TrendsDB) {
 		return dbSmallUnavailable("no ledger")
 	}
@@ -366,11 +369,11 @@ func dbSmallSummarize(rows [][]any, windowDays int64) pyx.JsonObj {
 
 // dbSmallPricingTier is pricing._load_pricing_tier() outside a status-bar
 // refresh (config_cache.current_tier() is None).
-func dbSmallPricingTier(c *dbCtx) string { return pricingTier(c.Env) }
+func dbSmallPricingTier(c *dbcore.DbCtx) string { return quality.PricingTier(c.Env) }
 
 // dbSmallPricingTierLabel is pricing._pricing_tier_label(tier).
 func dbSmallPricingTierLabel(tier string) string {
-	if v, ok := dbGet(dbPricingTierLabels(), tier); ok {
+	if v, ok := dbcore.DbGet(dbcore.DbPricingTierLabels(), tier); ok {
 		return v.(string)
 	}
 	return "Anthropic API"

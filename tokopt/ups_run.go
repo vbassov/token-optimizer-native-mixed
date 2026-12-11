@@ -27,6 +27,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -168,7 +170,7 @@ func upsNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) (done boo
 func upsPlan(in map[string]any, now time.Time) *upsPlanned {
 	plan, err := platform.SkipValue(func() *upsPlanned { return upsPlanRaw(in, now) })
 	if err != nil {
-		upsHandOff(ptQWhyCode(platform.SkipWhy(err)))
+		upsHandOff(quality.PtQWhyCode(platform.SkipWhy(err)))
 		return nil
 	}
 	return plan
@@ -193,7 +195,7 @@ func upsPlanRaw(in map[string]any, now time.Time) (plan *upsPlanned) {
 	if !allowed {
 		return &upsPlanned{} // only ensure-health could run, and only in a harness
 	}
-	e, ok := ptQualityEnvLive(now)
+	e, ok := quality.PtQualityEnvLive(now)
 	if !ok {
 		upsHandOff("env")
 		return nil
@@ -224,12 +226,12 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 		return // opted out: the runner returns 0 before anything runs
 	}
 	redact.RdCustomReset() // one process = one run in Python
-	r := &ptRun{snap: p.snap, stdout: stdout, stderr: stderr}
+	r := &quality.PtRun{Snap: p.snap, Stdout: stdout, Stderr: stderr}
 	// One answer (pt_answer.go): at the end, or by the deadline from the
 	// handlers that finished; bookings wait for the answer they are for.
 	answer := newPtAnswer(upsEnvelope)
 	dl := startPtAnswerDeadline(hookBudgetAfterStart(upsRunnerTotal), stderr, answer, stdout)
-	r.dl = dl
+	r.Dl = dl
 	defer cancel(dl)
 	defer func() { ptHeld = nil }()
 	if p.cold != nil {

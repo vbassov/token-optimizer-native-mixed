@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -333,7 +335,7 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 	// (the whole text with custom patterns), past the plan's Unicode check.
 	red, ok := redact.RdRedactForCutStrict(text, ptDecisionRedactWindow, redact.RdCutMargin, nil)
 	if !ok {
-		return nil, ptRedactStatusSure()
+		return nil, quality.PtRedactStatusSure()
 	}
 	sample = pyx.RuneHead(red, 5000)
 	if pyx.HookTextUnsure(sample) {
@@ -356,11 +358,11 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 }
 
 // run performs the writes, in Python's order.
-func (j *ptIntelJob) run(r *ptRun) {
+func (j *ptIntelJob) run(r *quality.PtRun) {
 	if j == nil {
 		return
 	}
-	s := store.NewPtStore(r.snap, j.sid)
+	s := store.NewPtStore(r.Snap, j.sid)
 	defer s.Close()
 	has := 0
 	if j.hasError {
@@ -368,7 +370,7 @@ func (j *ptIntelJob) run(r *ptRun) {
 	}
 	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "activity"}, {K: "tool_name", V: j.tool}, {K: "bucket", V: j.bucket}, {K: "has_error", V: has}, {K: "timestamp", V: platform.PtNow()}})
 	if j.redacts {
-		r.redactStatus()
+		r.RedactStatus()
 	}
 	if len(j.decisions) > 0 {
 		_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "decisions"}, {K: "decisions", V: j.decisions}})

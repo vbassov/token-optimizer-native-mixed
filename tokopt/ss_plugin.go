@@ -19,6 +19,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -99,7 +101,7 @@ func ssPyLowerContains(s, needle string) bool { return strings.Contains(pyx.Hook
 // str) and a TypeError (a "plugins" value that is not iterable) escape.
 func ssPluginInstalled(c *ssCtx) (bool, error) {
 	registry := filepath.Join(c.env.ClaudeDir, "plugins", "installed_plugins.json")
-	if ptQExists(registry) {
+	if quality.PtQExists(registry) {
 		f := platform.PtQReadJSON(registry, false)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
@@ -227,7 +229,7 @@ func ssQualitySelfHeal(c *ssCtx) {
 	if err != nil || installed {
 		return
 	}
-	if cfgPath := configPath(c.env); ptQExists(cfgPath) {
+	if cfgPath := quality.ConfigPath(c.env); quality.PtQExists(cfgPath) {
 		f := platform.PtQReadJSON(cfgPath, false)
 		if f.State != platform.JsonFileOK {
 			return // read_text / json.loads raised: swallowed
@@ -241,7 +243,7 @@ func ssQualitySelfHeal(c *ssCtx) {
 		}
 	}
 	settings := filepath.Join(c.env.ClaudeDir, "settings.json")
-	if !ptQExists(settings) {
+	if !quality.PtQExists(settings) {
 		return
 	}
 	f := platform.PtQReadJSON(settings, false)

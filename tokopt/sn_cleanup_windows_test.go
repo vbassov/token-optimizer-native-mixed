@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// snFakePluginRoot makes a directory that exFindPluginRoot accepts and points
+// snFakePluginRoot makes a directory that dbcore.ExFindPluginRoot accepts and points
 // CLAUDE_PLUGIN_ROOT at it.
 func snFakePluginRoot(t *testing.T) string {
 	t.Helper()

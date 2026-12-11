@@ -18,6 +18,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -661,7 +663,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 			}
 			var possible []int64
 			for _, t := range targets[strings.ToLower(text[start:start+8])] {
-				if colCtdEqDB(receiver, t.sid) {
+				if quality.ColCtdEqDB(receiver, t.sid) {
 					continue
 				}
 				gap := when - t.us

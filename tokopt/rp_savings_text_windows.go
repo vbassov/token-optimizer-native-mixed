@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -31,7 +33,7 @@ func rpN(v any, one string, many ...string) string {
 }
 
 // rpSvText renders savings_report's text; trip is _headline_tripwire's message ("" is None).
-func rpSvText(c *dbCtx, s pyx.JsonObj, days int64, trip string) string {
+func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	var b strings.Builder
 	P := func(line string) { b.WriteString(line + "\n") }
 	g := rpSvG

@@ -14,6 +14,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -438,9 +440,9 @@ func (s *detcScan) price(model string, b dbCoachBuckets) (float64, bool) {
 	}
 	if b[4] != 0 || b[5] != 0 {
 		c1, c5 := b[4], b[5]
-		return dbPricingModelCost(s.x.db, model, b[0], b[1], b[2], b[3], s.tier, &c1, &c5, false), true
+		return dbcore.DbPricingModelCost(s.x.db, model, b[0], b[1], b[2], b[3], s.tier, &c1, &c5, false), true
 	}
-	return dbPricingModelCost(s.x.db, model, b[0], b[1], b[2], b[3], s.tier, nil, nil, false), true
+	return dbcore.DbPricingModelCost(s.x.db, model, b[0], b[1], b[2], b[3], s.tier, nil, nil, false), true
 }
 
 type detcStats struct {

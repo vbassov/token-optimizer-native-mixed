@@ -22,22 +22,14 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
-
-// colListDir is os.scandir order (no sorting); err is the OSError.
-func colListDir(dir string) ([]os.DirEntry, error) {
-	f, err := os.Open(dir)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	return f.ReadDir(-1)
-}
 
 // colGlobJSONL: pathlib's "*.jsonl" match on Windows (case-insensitive).
 func colGlobJSONL(name string) bool {
@@ -50,19 +42,9 @@ func colStatMtime(st os.FileInfo) float64 {
 	return float64(t.Unix()) + float64(t.Nanosecond())*1e-9
 }
 
-func colIsDir(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.IsDir()
-}
-
 func colIsFile(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.Mode().IsRegular()
-}
-
-// colSamePath is PureWindowsPath equality (case-insensitive).
-func colSamePath(a, b string) bool {
-	return strings.ToLower(filepath.Clean(a)) == strings.ToLower(filepath.Clean(b))
 }
 
 // colFindAllJSONL is _find_all_jsonl_files(None): every transcript, newest first.
@@ -79,17 +61,17 @@ func colFindJSONLSince(e *store.ColEnv, cutoff float64) []colFile {
 	if _, err := os.Stat(base); err != nil {
 		return nil
 	}
-	projects, err := colListDir(base)
+	projects, err := quality.ColListDir(base)
 	if err != nil {
 		store.ColFail("projects_dir_unreadable") // Path.iterdir() raises out of collect_sessions
 	}
 	var out []colFile
 	for _, pe := range projects {
 		pdir := filepath.Join(base, pe.Name())
-		if !colIsDir(pdir) {
+		if !quality.ColIsDir(pdir) {
 			continue
 		}
-		children, err := colListDir(pdir)
+		children, err := quality.ColListDir(pdir)
 		if err != nil {
 			continue // pathlib's glob ignores an unreadable directory
 		}
@@ -127,10 +109,10 @@ func colFindJSONLSince(e *store.ColEnv, cutoff float64) []colFile {
 
 // colSubagentGlob is "<dir>/*.jsonl" files with st_size > 0.
 func colSubagentGlob(subDir string) []string {
-	if !colIsDir(subDir) {
+	if !quality.ColIsDir(subDir) {
 		return nil
 	}
-	ents, err := colListDir(subDir)
+	ents, err := quality.ColListDir(subDir)
 	if err != nil {
 		return nil
 	}
@@ -178,13 +160,13 @@ func colSessionDirIndex(e *store.ColEnv, projectsDir string) map[string][]string
 		return c.idx
 	}
 	index := map[string][]string{}
-	ents, _ := colListDir(projectsDir)
+	ents, _ := quality.ColListDir(projectsDir)
 	for _, pe := range ents {
 		proj := filepath.Join(projectsDir, pe.Name())
-		if !colIsDir(proj) { // DirEntry.is_dir() follows symlinks
+		if !quality.ColIsDir(proj) { // DirEntry.is_dir() follows symlinks
 			continue
 		}
-		children, err := colListDir(proj)
+		children, err := quality.ColListDir(proj)
 		if err != nil {
 			continue
 		}
@@ -221,7 +203,7 @@ func colSessionCopyFiles(e *store.ColEnv, path string) []string {
 	parent, name := filepath.Dir(path), filepath.Base(path)
 	for _, sib := range colSessionDirIndex(e, pd)[platform.PathStem(path)] {
 		cp := filepath.Join(sib, name)
-		if !colSamePath(sib, parent) && colIsFile(cp) {
+		if !quality.ColSamePath(sib, parent) && colIsFile(cp) {
 			copies = append(copies, cp)
 		}
 	}
@@ -241,7 +223,7 @@ func colSessionSubagentFiles(e *store.ColEnv, path string) []string {
 	}
 	stem, parent := platform.PathStem(path), filepath.Dir(path)
 	for _, sib := range colSessionDirIndex(e, pd)[stem] {
-		if colSamePath(sib, parent) {
+		if quality.ColSamePath(sib, parent) {
 			continue
 		}
 		for _, jf := range colSubagentGlob(filepath.Join(sib, stem, "subagents")) {
@@ -351,7 +333,7 @@ func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills
 	}
 	var f io.ReadCloser
 	if st.Size() > transcript.LargeBytes {
-		f, err = colTSOpenIndexed(path) // open_transcript reads the transcript index
+		f, err = quality.ColTSOpenIndexed(path) // open_transcript reads the transcript index
 	} else {
 		f, err = os.Open(path)
 	}

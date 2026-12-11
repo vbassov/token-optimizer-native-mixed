@@ -18,6 +18,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -33,8 +36,8 @@ var (
 
 // colTailPriceCtx is the pricing context of this collect (the facade's
 // environment, the configured tier).
-func colTailPriceCtx(e *store.ColEnv) *dbCtx {
-	return &dbCtx{Home: e.Home, ClaudeDir: e.ClaudeDir, SnapshotDir: e.SnapDir, RuntimeDir: e.ClaudeDir,
+func colTailPriceCtx(e *store.ColEnv) *dbcore.DbCtx {
+	return &dbcore.DbCtx{Home: e.Home, ClaudeDir: e.ClaudeDir, SnapshotDir: e.SnapDir, RuntimeDir: e.ClaudeDir,
 		TrendsDB: e.TrendsPath, Env: e.Env, Now: time.Now, Loc: time.Local,
 		Getenv: func(k string) string { v, _ := e.LookupEnv(k); return v }, Warn: e.Warning}
 }
@@ -176,9 +179,9 @@ func colLFLMerge(into pyx.JsonObj, extra any, scale float64) pyx.JsonObj {
 				}
 				cur = f
 			}
-			target = jsonObjSet(target, key, cur+colLFLNum(colGet(parts, key))*scale)
+			target = quality.JsonObjSet(target, key, cur+colLFLNum(colGet(parts, key))*scale)
 		}
-		into = jsonObjSet(into, kv.K, target)
+		into = quality.JsonObjSet(into, kv.K, target)
 	}
 	return into
 }
@@ -219,17 +222,17 @@ func colLFLLoadsDict(raw any) pyx.JsonObj {
 func colLFLClassVector(row []any) pyx.JsonObj {
 	fresh, write, read, output := colTailTokenVector(row[:5])
 	classes := colLFLEmpty()
-	classes = jsonObjSet(classes, "fresh_input", fresh)
+	classes = quality.JsonObjSet(classes, "fresh_input", fresh)
 	write5, write1 := colLFLNum(row[2]), colLFLNum(row[3])
 	recorded := write5 + write1
 	if write > 0 && recorded > 0 {
-		classes = jsonObjSet(classes, "cache_create_5m", write*max(0.0, write5)/recorded)
-		classes = jsonObjSet(classes, "cache_create_1h", write*max(0.0, write1)/recorded)
+		classes = quality.JsonObjSet(classes, "cache_create_5m", write*max(0.0, write5)/recorded)
+		classes = quality.JsonObjSet(classes, "cache_create_1h", write*max(0.0, write1)/recorded)
 	} else {
-		classes = jsonObjSet(classes, "cache_create_5m", write)
+		classes = quality.JsonObjSet(classes, "cache_create_5m", write)
 	}
-	classes = jsonObjSet(classes, "cache_read", read)
-	return jsonObjSet(classes, "output", output)
+	classes = quality.JsonObjSet(classes, "cache_read", read)
+	return quality.JsonObjSet(classes, "output", output)
 }
 
 // colLFLRowsToModelClasses is rows_to_model_classes(facade, rows).
@@ -249,7 +252,7 @@ func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
 				target, has := colGet(out, key).(pyx.JsonObj)
 				if !has {
 					target = colLFLEmpty()
-					out = jsonObjSet(out, key, target)
+					out = quality.JsonObjSet(out, key, target)
 				}
 				colLFLAddParts(target, parts)
 				detailed = detailed || colLFLTotal(target) > before
@@ -267,7 +270,7 @@ func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
 			w := pyx.JsonObj{}
 			for _, kv := range raw {
 				if k := colLFLModelKey(kv.K); k != "" {
-					w = jsonObjSet(w, k, colLFLNum(kv.V))
+					w = quality.JsonObjSet(w, k, colLFLNum(kv.V))
 				}
 			}
 			weights = pyx.JsonObj{}
@@ -282,7 +285,7 @@ func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
 		}
 		vector := colLFLClassVector(row)
 		if len(weights) == 0 {
-			fallback := colLFLModelKey(dbPricingDefaultModel())
+			fallback := colLFLModelKey(dbcore.DbPricingDefaultModel())
 			if fallback == "" {
 				fallback = "unknown"
 			}
@@ -300,7 +303,7 @@ func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
 			target, has := colGet(out, kv.K).(pyx.JsonObj)
 			if !has {
 				target = colLFLEmpty()
-				out = jsonObjSet(out, kv.K, target)
+				out = quality.JsonObjSet(out, kv.K, target)
 			}
 			share := kv.V.(float64) / total
 			for _, key := range colLFLClasses {
@@ -315,11 +318,11 @@ func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
 
 // colTailPriceRows is price_rows(facade, rows, tier, api_calls_unknown) with the
 // configured tier (nil = None for no rows).
-func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyx.JsonObj {
+func colTailPriceRows(c *dbcore.DbCtx, rows [][]any, apiCallsUnknown int64) pyx.JsonObj {
 	if len(rows) == 0 {
 		return nil
 	}
-	def := dbPricingDefaultModel()
+	def := dbcore.DbPricingDefaultModel()
 	var usd, flat, tokens, unmessaged float64
 	var apiCalls, messages, billed int64
 	classes := pyx.JsonObj{{K: "input", V: 0.0}, {K: "output", V: 0.0}, {K: "cache_read", V: 0.0}, {K: "cache_write", V: 0.0}}
@@ -359,7 +362,7 @@ func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyx.JsonObj
 		ifi, iout, icr, icw := pyx.TruncInt(fi), pyx.TruncInt(out), pyx.TruncInt(cr), pyx.TruncInt(cw)
 		var cost float64
 		if bd := store.ColSafeJSONDict(r[9]); len(bd) > 0 {
-			cost = dbPricingCostFromBreakdown(c, bd, "", nil, nil)
+			cost = dbcore.DbPricingCostFromBreakdown(c, bd, "", nil, nil)
 		} else if grand > 0 {
 			cost = 0.0
 			for _, kv := range usage {
@@ -368,13 +371,13 @@ func colTailPriceRows(c *dbCtx, rows [][]any, apiCallsUnknown int64) pyx.JsonObj
 					continue
 				}
 				model := def
-				if dbPricingIsPriced(c, kv.K, "") {
+				if dbcore.DbPricingIsPriced(c, kv.K, "") {
 					model = kv.K
 				}
-				cost += share * dbPricingModelCost(c, model, ifi, iout, icr, icw, "", nil, nil, false)
+				cost += share * dbcore.DbPricingModelCost(c, model, ifi, iout, icr, icw, "", nil, nil, false)
 			}
 		} else {
-			cost = dbPricingModelCost(c, def, ifi, iout, icr, icw, "", nil, nil, false)
+			cost = dbcore.DbPricingModelCost(c, def, ifi, iout, icr, icw, "", nil, nil, false)
 		}
 		usd += cost
 	}
@@ -417,7 +420,7 @@ func colTailWriteBaselineState(path string, data pyx.JsonObj) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return platform.WriteStringAtomic(path, strings.ReplaceAll(jsonDumpsIndent(data, true), "\n", "\r\n"), 0o600)
+	return platform.WriteStringAtomic(path, strings.ReplaceAll(quality.JsonDumpsIndent(data, true), "\n", "\r\n"), 0o600)
 }
 
 // colTailNumAdd is `a + b` for two JSON numbers (int + int stays int).

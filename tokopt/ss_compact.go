@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -49,24 +51,24 @@ func ssSIDArg(v any) string {
 
 // restoreBudget is `_runner_budget(measure._int_env("TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)) >= 0.1`.
 func restoreBudget(c *ssCtx) bool {
-	def := intEnv(c.env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
+	def := quality.IntEnv(c.env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
 	return budget(c, float64(def), -1) >= 0.1
 }
 
 // ssCheckpoints is list_checkpoints() with each path spelled as
 // _safe_checkpoint_file returns it: CHECKPOINT_DIR.resolve() joined with the
 // file name (the name itself is never a link: _safe_checkpoint_file drops those).
-func ssCheckpoints(e *platform.Env) []ptQCheckpoint {
-	cps := listCheckpoints(e)
+func ssCheckpoints(e *platform.Env) []quality.PtQCheckpoint {
+	cps := quality.ListCheckpoints(e)
 	if len(cps) == 0 {
 		return nil
 	}
-	real, ok := platform.ResolveExisting(checkpointDir(e))
+	real, ok := platform.ResolveExisting(quality.CheckpointDir(e))
 	if !ok {
 		pyx.PtQFail("checkpoint dir whose realpath this port cannot spell")
 	}
 	for i := range cps {
-		cps[i].path = filepath.Join(real, cps[i].filename)
+		cps[i].Path = filepath.Join(real, cps[i].Filename)
 	}
 	return cps
 }

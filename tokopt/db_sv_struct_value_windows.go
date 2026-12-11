@@ -15,7 +15,7 @@ package main
 //	  listing_growth                             dbSvStructListing*
 //	fixture_context.benchmark_path               store.ColBenchTranscriptPatterns
 //
-// Python exceptions travel as dbTrendsRaise / ssStructRaise panics (see
+// Python exceptions travel as dbcore.DbTrendsRaise / dbcore.SsStructRaise panics (see
 // db_trends_windows.go); the callers in db_sv_struct_windows.go decide what
 // each except clause does with them.
 
@@ -31,6 +31,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -40,7 +43,7 @@ import (
 // ---- local time ------------------------------------------------------------------------------
 
 // dbSvStructFromTS is datetime.fromtimestamp(epoch) (local, microseconds rounded half-even).
-func dbSvStructFromTS(c *dbCtx, epoch float64) time.Time {
+func dbSvStructFromTS(c *dbcore.DbCtx, epoch float64) time.Time {
 	if math.IsNaN(epoch) || math.IsInf(epoch, 0) {
 		dbTrendsThrow("ValueError")
 	}
@@ -54,13 +57,13 @@ func dbSvStructFromTS(c *dbCtx, epoch float64) time.Time {
 }
 
 // dbSvStructNow is datetime.now() (naive local) and its .timestamp().
-func dbSvStructNow(c *dbCtx) (time.Time, float64) {
+func dbSvStructNow(c *dbcore.DbCtx) (time.Time, float64) {
 	now := c.Now().In(c.Loc)
 	return now, float64(now.UnixMicro()) / 1e6
 }
 
 // dbSvStructMidnight is datetime.strptime(day, "%Y-%m-%d").timestamp() (local midnight).
-func dbSvStructMidnight(c *dbCtx, day string) float64 {
+func dbSvStructMidnight(c *dbcore.DbCtx, day string) float64 {
 	t, err := time.ParseInLocation("2006-01-02", day, c.Loc)
 	if err != nil {
 		pyx.PtQFail("db_sv_struct_day_format") // strptime is laxer (one-digit fields)
@@ -69,7 +72,7 @@ func dbSvStructMidnight(c *dbCtx, day string) float64 {
 }
 
 // dbSvStructWindow is structural_value.window(days, now): (start, end) local days.
-func dbSvStructWindow(c *dbCtx, days int) (string, string) {
+func dbSvStructWindow(c *dbcore.DbCtx, days int) (string, string) {
 	now, _ := dbSvStructNow(c)
 	if days < 1 {
 		days = 1
@@ -315,7 +318,7 @@ func dbSvStructTupleGT(a, b [5]int64) bool {
 
 // dbSvStructSessionStart is structural_value._session_start(metrics_json, first_day):
 // ok=false is None.
-func dbSvStructSessionStart(c *dbCtx, metrics, firstDay any) (float64, bool) {
+func dbSvStructSessionStart(c *dbcore.DbCtx, metrics, firstDay any) (float64, bool) {
 	if start, ok := dbSvStructMetricsStart(metrics); ok {
 		return start, true
 	}
@@ -402,7 +405,7 @@ type dbSvStructSess struct {
 }
 
 // dbSvStructLoadSessions is structural_value.load_sessions(conn, canonical).
-func dbSvStructLoadSessions(c *dbCtx, canon *dbSvStructCanon) map[int64]dbSvStructSess {
+func dbSvStructLoadSessions(c *dbcore.DbCtx, canon *dbSvStructCanon) map[int64]dbSvStructSess {
 	out := map[int64]dbSvStructSess{}
 	for _, pk := range canon.canonKeys {
 		win := canon.canon[pk]
@@ -433,7 +436,7 @@ type dbSvStructLocal struct {
 }
 
 // dbSvStructLocalSessions is structural_report._local_sessions(conn, home, canonical).
-func dbSvStructLocalSessions(c *dbCtx, canon *dbSvStructCanon) []dbSvStructLocal {
+func dbSvStructLocalSessions(c *dbcore.DbCtx, canon *dbSvStructCanon) []dbSvStructLocal {
 	var out []dbSvStructLocal
 	for _, row := range canon.winners {
 		if row.foreign { // scope_matches("global", ...) is always True
@@ -467,12 +470,12 @@ func dbSvStructScopeMatches(scope, project string) bool {
 
 // dbSvStructCards is structural_value.card_resolver(): model, prompt size -> exact card (nil: None).
 type dbSvStructCards struct {
-	c     *dbCtx
+	c     *dbcore.DbCtx
 	tier  string
 	cache map[string]map[string]float64
 }
 
-func dbSvStructNewCards(c *dbCtx) *dbSvStructCards {
+func dbSvStructNewCards(c *dbcore.DbCtx) *dbSvStructCards {
 	return &dbSvStructCards{c: c, tier: dbSmallPricingTier(c), cache: map[string]map[string]float64{}}
 }
 
@@ -485,7 +488,7 @@ func (r *dbSvStructCards) card(model any, prompt int64) map[string]float64 {
 	}
 	var card map[string]float64
 	if s, ok := model.(string); ok && s != "" {
-		card = dbPricingExactCard(r.c, s, r.tier, &prompt)
+		card = dbcore.DbPricingExactCard(r.c, s, r.tier, &prompt)
 		if len(card) == 0 {
 			card = nil
 		}
@@ -554,7 +557,7 @@ func (v *dbSvStructValued) trim(t pyx.JsonObj) pyx.JsonObj {
 
 // dbSvStructValueTrims is structural_value.value_trims(conn, trims, start, end, card_fn, home,
 // projected, sessions).
-func dbSvStructValueTrims(c *dbCtx, db *platform.SqlDB, trims []pyx.JsonObj, start, end string, cards *dbSvStructCards,
+func dbSvStructValueTrims(c *dbcore.DbCtx, db *platform.SqlDB, trims []pyx.JsonObj, start, end string, cards *dbSvStructCards,
 	projected bool, sessions map[int64]dbSvStructSess) *dbSvStructValued {
 	rows := dbSvStructLoadRequests(db, start, end)
 	res := &dbSvStructValued{per: map[string]*dbSvStructAcc{}}
@@ -852,7 +855,7 @@ func dbSvStructObserve(sessions []dbSvStructLocal, ts float64) pyx.JsonObj {
 
 // dbSvStructApplyListing is structural_listing.apply_listing_check(trims, sessions,
 // CHARS_PER_TOKEN, SNAPSHOT_DIR): it updates the trims in place.
-func dbSvStructApplyListing(c *dbCtx, trims []pyx.JsonObj, sessions []dbSvStructLocal) {
+func dbSvStructApplyListing(c *dbcore.DbCtx, trims []pyx.JsonObj, sessions []dbSvStructLocal) {
 	cpath := filepath.Join(c.SnapshotDir, dbSvStructListingFile)
 	var cache any = pyx.JsonObj{}
 	if b, err := os.ReadFile(cpath); err == nil {
@@ -905,19 +908,19 @@ func dbSvStructApplyListing(c *dbCtx, trims []pyx.JsonObj, sessions []dbSvStruct
 			obs = dbSvStructObserve(sessions, dbSvStructEpoch(trims[group[0]], "ts_epoch"))
 			afterN, _ := pyx.PtQNumOf(ssStructObjVal(obs, "after"))
 			if ssStructObjVal(obs, "observed_tokens") != nil && pyx.GE(afterN, pyx.I(20)) {
-				cacheObj = jsonObjSet(cacheObj, ts, obs)
+				cacheObj = quality.JsonObjSet(cacheObj, ts, obs)
 				changed = true
 			}
 		}
 		for _, i := range group {
 			t := trims[i]
 			est := ssStructInt(ssStructItem(t, "tokens_before")) - ssStructInt(ssStructItem(t, "tokens_after"))
-			t = jsonObjSet(t, "tokens_estimated", est)
-			t = jsonObjSet(t, "listing_observation", obs)
+			t = quality.JsonObjSet(t, "tokens_estimated", est)
+			t = quality.JsonObjSet(t, "listing_observation", obs)
 			ot := ssStructObjVal(obs, "observed_tokens")
 			if ot == nil {
-				t = jsonObjSet(t, "listing_check", "pending")
-				t = jsonObjSet(t, "tokens", int64(0))
+				t = quality.JsonObjSet(t, "listing_check", "pending")
+				t = quality.JsonObjSet(t, "tokens", int64(0))
 				trims[i] = t
 				continue
 			}
@@ -933,9 +936,9 @@ func dbSvStructApplyListing(c *dbCtx, trims []pyx.JsonObj, sessions []dbSvStruct
 					factor = 1.0 // min(1.0, x) keeps 1.0 unless x is smaller
 				}
 			}
-			t = jsonObjSet(t, "listing_check", "measured")
-			t = jsonObjSet(t, "listing_factor", pyx.RoundN(pyx.Fl(factor), 4).Value())
-			t = jsonObjSet(t, "tokens", pyx.Round0(pyx.Fl(float64(float64(est)*factor))))
+			t = quality.JsonObjSet(t, "listing_check", "measured")
+			t = quality.JsonObjSet(t, "listing_factor", pyx.RoundN(pyx.Fl(factor), 4).Value())
+			t = quality.JsonObjSet(t, "tokens", pyx.Round0(pyx.Fl(float64(float64(est)*factor))))
 			trims[i] = t
 		}
 	}
@@ -996,7 +999,7 @@ func dbSvStructDumpIndent1(v any) string {
 
 // dbSvStructListingGrowth is structural_listing.listing_growth(sessions, now_epoch,
 // CHARS_PER_TOKEN): nil is None.
-func dbSvStructListingGrowth(c *dbCtx, sessions []dbSvStructLocal, now float64) pyx.JsonObj {
+func dbSvStructListingGrowth(c *dbcore.DbCtx, sessions []dbSvStructLocal, now float64) pyx.JsonObj {
 	currentMonth := dbSvStructFromTS(c, now).Format("2006-01")
 	var recent []pyx.Num
 	var monthOrder []string

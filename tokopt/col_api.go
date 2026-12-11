@@ -34,6 +34,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -98,7 +100,7 @@ func budgets(e *store.ColEnv) colBudgets {
 
 // newColEnvLive is the environment of this process (a local Claude host).
 func newColEnvLive(now time.Time) (*store.ColEnv, bool) {
-	q, ok := ptQualityEnvLive(now)
+	q, ok := quality.PtQualityEnvLive(now)
 	if !ok {
 		return nil, false
 	}

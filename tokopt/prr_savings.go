@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -48,7 +50,7 @@ func prrSessionModel(sessionID string) (string, bool) {
 			return matches[i] < matches[j]
 		})
 		if len(matches) > 0 {
-			model, ok := prrTry(func() string { return ptQDominantModel(matches[0]) })
+			model, ok := prrTry(func() string { return quality.PtQDominantModel(matches[0]) })
 			if !ok {
 				return "", false
 			}
@@ -64,7 +66,7 @@ func prrSessionModel(sessionID string) (string, bool) {
 		env = os.Getenv("ANTHROPIC_MODEL")
 	}
 	if env != "" {
-		n, ok := prrTry(func() string { return ptQNormalizeModelName(env) })
+		n, ok := prrTry(func() string { return quality.PtQNormalizeModelName(env) })
 		if !ok {
 			return "", false
 		}
@@ -81,7 +83,7 @@ func prrSessionModel(sessionID string) (string, bool) {
 // (_init_trends_db, then the connection-local view), else "sonnet".
 func prrTrendsModel() (string, bool) {
 	return prrTry(func() string {
-		e, live := ptQualityEnvLive(time.Now())
+		e, live := quality.PtQualityEnvLive(time.Now())
 		if !live {
 			pyx.PtQFail("trends model: no quality environment")
 		}
@@ -122,7 +124,7 @@ func prrTrendsModel() (string, bool) {
 		var keys []string
 		counts := map[string]int64{}
 		for _, kv := range mu {
-			nk := ptQNormalizeModelName(kv.K)
+			nk := quality.PtQNormalizeModelName(kv.K)
 			if nk == "" {
 				nk = kv.K
 			}
@@ -299,13 +301,13 @@ func prrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 		// A configured pricing tier (or a card the quick path does not read):
 		// the tier's card through the shared rate tables.
 		rate, ok = prrTry(func() float64 {
-			e, live := ptQualityEnvLive(time.Now())
+			e, live := quality.PtQualityEnvLive(time.Now())
 			if !live {
 				pyx.PtQFail("price: no quality environment")
 			}
-			tier := pricingTier(e)
-			key := upsClaudePriceKey(model, ptQEnvUpsPriceTables(e, tier).models)
-			return ptQEnvPriceCard(e, key, tier).in
+			tier := quality.PricingTier(e)
+			key := upsClaudePriceKey(model, ptQEnvUpsPriceTables(e, tier).Models)
+			return quality.PtQEnvPriceCard(e, key, tier).In
 		})
 	}
 	if !ok {

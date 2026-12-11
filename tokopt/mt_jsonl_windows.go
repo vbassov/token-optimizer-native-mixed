@@ -39,6 +39,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -432,7 +434,7 @@ func runJsonlInspect(args []string) int {
 			top = append(top, pyx.JsonObj{{K: "index", V: r.idx}, {K: "chars", V: r.chars}, {K: "type", V: r.cat}, {K: "est_tokens", V: mtTokens(r.chars)}})
 		}
 		if asJSON {
-			line(jsonDumpsIndent(pyx.JsonObj{
+			line(quality.JsonDumpsIndent(pyx.JsonObj{
 				{K: "file", V: path},
 				{K: "file_size_bytes", V: size},
 				{K: "total_records", V: total},
@@ -730,7 +732,7 @@ func mtTrimRewriteRun(path string, tmp *mtTemp, trimLines map[int64]bool, thresh
 				{K: "original_chars", V: n},
 				{K: "original_content", V: pyx.PtQGet(bo, "content", "")},
 			}, true, false), m)+"\n")
-			content[i] = jsonObjSet(bo, "content", "[trimmed - "+mtItoa(n)+" chars, "+mtItoa(mtTokens(n))+" tokens]")
+			content[i] = quality.JsonObjSet(bo, "content", "[trimmed - "+mtItoa(n)+" chars, "+mtItoa(mtTokens(n))+" tokens]")
 			trimmed++
 		})
 		werr = tmp.text(mtUnmaskDumped(pyx.JsonDumps(rec, true, false), m) + "\n")

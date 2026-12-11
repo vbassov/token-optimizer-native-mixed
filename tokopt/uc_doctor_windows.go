@@ -16,6 +16,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -44,10 +46,10 @@ func runDoctor(args []string) int { return avRun(args, ucDoctorRun) }
 func ucDoctorRun(x *avCtx, args []string) int {
 	d := &ucDoctor{x: x}
 	c := x.c
-	settings := readSettingsJSON(c.env)
+	settings := quality.ReadSettingsJSON(c.env)
 
 	isPlugin := ucPluginCached(c.env.ClaudeDir)
-	isSkill := ptQExists(filepath.Join(c.env.ClaudeDir, "skills", "token-optimizer"))
+	isSkill := quality.PtQExists(filepath.Join(c.env.ClaudeDir, "skills", "token-optimizer"))
 	switch {
 	case isPlugin:
 		d.add(true, "Install", "plugin mode")
@@ -57,7 +59,7 @@ func ucDoctorRun(x *avCtx, args []string) int {
 		d.add(false, "Install", "not detected (install the plugin)")
 	}
 	d.add(true, "tokopt", "native binary")
-	window, source := detectContextWindow(c.env)
+	window, source := quality.DetectContextWindow(c.env)
 	d.add(true, "Context window", avFmtWindow(window)+" detected ("+source+")")
 
 	switch {
@@ -116,7 +118,7 @@ func ucDoctorRun(x *avCtx, args []string) int {
 		if recs := mcRecsBlock(x.sc); recs != nil {
 			result = append(result, pyx.JsonKV{K: "usage_recommendations", V: recs})
 		}
-		c.Print(jsonDumpsIndent(result, true))
+		c.Print(quality.JsonDumpsIndent(result, true))
 		return 0
 	}
 	d.print()
@@ -563,7 +565,7 @@ func (d *ucDoctor) qualitySilence() {
 	e := d.x.c.env
 	settingsPath := filepath.Join(e.ClaudeDir, "settings.json")
 	var reasons []string
-	settings := readSettingsJSON(e)
+	settings := quality.ReadSettingsJSON(e)
 	if pyx.PtQGet(settings, "disableAllHooks", nil) == true {
 		reasons = append(reasons, "disableAllHooks is on in "+settingsPath)
 	}

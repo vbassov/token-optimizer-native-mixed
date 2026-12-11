@@ -37,6 +37,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -44,7 +46,7 @@ import (
 )
 
 func init() {
-	dbRegister(dbUnit{
+	dbcore.DbRegister(dbcore.DbUnit{
 		ID:    "savings-counted",
 		Keys:  []string{"savings.counted_cumulative", "savings.counted_period", "savings.token_type_breakdown"},
 		Build: dbCountedBuild,
@@ -61,35 +63,35 @@ const dbCountedMethod = "removals x deduped turns to next real compaction, " +
 var dbCountedRowColumns = []string{"event_key", "source", "session_uuid", "event_ts", "event_month", "tokens",
 	"oneshot_usd", "reread_tokens", "reread_usd", "turns_counted", "transcript_mtime", "computed_at"}
 
-func dbCountedBuild(c *dbCtx) (pyx.JsonObj, error) {
+func dbCountedBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	// Each call is wrapped in `except Exception: {"available": False}`; the summary
 	// itself returns that for the exceptions it catches and hands off the rest.
 	cumulative := dbCountedSummary(c, 0, false)
-	period := dbCountedSummary(c, c.savDays(), true)
-	breakdown, ok := dbGet(period, "token_type_breakdown")
+	period := dbCountedSummary(c, c.SavingsDays(), true)
+	breakdown, ok := dbcore.DbGet(period, "token_type_breakdown")
 	if !ok {
 		breakdown = pyx.JsonObj{}
 	}
 	return pyx.JsonObj{
 		{K: "savings.counted_cumulative", V: cumulative},
 		{K: "savings.counted_period", V: period},
-		{K: "savings.token_type_breakdown", V: dbCopy(breakdown)},
+		{K: "savings.token_type_breakdown", V: dbcore.DbCopy(breakdown)},
 	}, nil
 }
 
 // dbCountedGuard turns what the reused collect code raises into the summary's except
-// branch (colCtdAbort: a sqlite3.Error, TypeError or ValueError) or a hand-off.
+// branch (dbcore.ColCtdAbort: a sqlite3.Error, TypeError or ValueError) or a hand-off.
 func dbCountedGuard(out *pyx.JsonObj) {
 	switch r := recover().(type) {
 	case nil:
-	case colCtdAbort:
+	case dbcore.ColCtdAbort:
 		*out = pyx.JsonObj{{K: "available", V: false}}
 	case store.ColHandoff:
-		pyx.PtQFail("db_counted_" + colReasonSlug(r.Why))
+		pyx.PtQFail("db_counted_" + dbcore.ColReasonSlug(r.Why))
 	case store.ColDBError:
 		pyx.PtQFail("db_counted_db_error")
 	case pyx.FallbackErr:
-		pyx.PtQFail("db_counted_" + colReasonSlug(r.Reason))
+		pyx.PtQFail("db_counted_" + dbcore.ColReasonSlug(r.Reason))
 	default:
 		panic(r)
 	}
@@ -98,7 +100,7 @@ func dbCountedGuard(out *pyx.JsonObj) {
 // dbCountedSummary mirrors savings._counted_cumulative_summary(days, now=None): the
 // lifetime removal cohort (hasDays false) or the removals made in the last max(1, days)
 // days, with their later rereads. Reads stored rows only (never walks transcripts).
-func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
+func dbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
 	if st, err := os.Stat(c.TrendsDB); err != nil {
 		return pyx.JsonObj{{K: "available", V: false}} // not TRENDS_DB.exists()
 	} else if !st.Mode().IsRegular() {
@@ -153,7 +155,7 @@ func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
 		if ok {
 			month = dbCountedMonthKey{s: dbCountedMonthOf(us)}
 		}
-		n := dbPricingPyInt(e.tok)
+		n := dbcore.DbPricingPyInt(e.tok)
 		missing.add(month, n)
 		allMissing = append(allMissing, n)
 	}
@@ -164,7 +166,7 @@ func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
 
 	awaiting, sessions := 0, map[string]bool{}
 	for _, row := range rows {
-		if !dbPricingSQLTruthy(row["session_uuid"]) || !dbCountedAwaitsRescore(row) {
+		if !dbcore.DbPricingSQLTruthy(row["session_uuid"]) || !dbCountedAwaitsRescore(row) {
 			continue
 		}
 		uuid, isStr := row["session_uuid"].(string)
@@ -181,7 +183,7 @@ func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
 			continue
 		}
 		mediaRows++
-		if n := dbPricingPyInt(row["tokens"]); n > 0 {
+		if n := dbcore.DbPricingPyInt(row["tokens"]); n > 0 {
 			mediaPriced++
 			mediaTokens = pyx.AddN(pyx.I(mediaTokens), pyx.I(n)).I
 		}
@@ -239,7 +241,7 @@ func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
 	var computedAt any
 	for _, row := range rows {
 		v := row["computed_at"]
-		if !dbPricingSQLTruthy(v) {
+		if !dbcore.DbPricingSQLTruthy(v) {
 			continue
 		}
 		s, isStr := v.(string)
@@ -285,7 +287,7 @@ func dbCountedSummary(c *dbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
 
 // dbCountedInitDB is the summary's `conn = _init_trends_db()`: nothing on a current
 // database, the native create/migrate otherwise (once per build: afterwards it is current).
-func dbCountedInitDB(c *dbCtx) {
+func dbCountedInitDB(c *dbcore.DbCtx) {
 	ok := c.Memo("db_counted.init_trends_db", func() any {
 		if c.Env == nil || c.Env.TrendsDB == nil {
 			return false

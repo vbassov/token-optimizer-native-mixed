@@ -27,6 +27,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -209,24 +212,24 @@ func pgRemoveOurEntries(o *pgCleanupOwner, v any) (pyx.JsonObj, []string) {
 				}
 				n += ours
 				if len(kept) > 0 {
-					newGroups = append(newGroups, jsonObjSet(ssObjCopy(group), "hooks", kept))
+					newGroups = append(newGroups, quality.JsonObjSet(ssObjCopy(group), "hooks", kept))
 				}
 			}
 			if n > 0 {
 				removed = append(removed, pyx.Itoa64(int64(n))+" "+ev.K+" hook(s)")
 			}
 			if len(newGroups) > 0 {
-				out = jsonObjSet(out, ev.K, newGroups)
+				out = quality.JsonObjSet(out, ev.K, newGroups)
 			} else {
 				out = ssObjDel(out, ev.K)
 			}
 		}
-		d = jsonObjSet(d, "hooks", out)
+		d = quality.JsonObjSet(d, "hooks", out)
 	}
 	if text, isStr := pyx.PtQGet(d, "compactInstructions", nil).(string); isStr {
 		if user, ours := mcSplitInstructions(text); ours {
 			if user != "" {
-				d = jsonObjSet(d, "compactInstructions", user)
+				d = quality.JsonObjSet(d, "compactInstructions", user)
 			} else {
 				d = ssObjDel(d, "compactInstructions")
 			}
@@ -300,7 +303,7 @@ func pgCleanupPrepare(c *ssCtx, only bool) *pgCleanupPre {
 	pgReconcilePlan(c.env.ClaudeDir)
 	ssSCReadMarker(c)
 	p.retained = pgRetainedPaths(c)
-	localNaive(c.env, time.Now()) // TZ is refused here, not mid-run
+	quality.LocalNaive(c.env, time.Now()) // TZ is refused here, not mid-run
 	return p
 }
 
@@ -330,7 +333,7 @@ func runCleanup(args []string) int {
 	}
 	if len(unknown) > 0 {
 		say("[Token Optimizer] Unknown flag(s): " + strings.Join(unknown, ", "))
-		say(mcCmdText(exFindPluginRoot(), "  Usage: measure.py cleanup [--dry-run] [--confirm] [--this-install-only]"))
+		say(mcCmdText(dbcore.ExFindPluginRoot(), "  Usage: measure.py cleanup [--dry-run] [--confirm] [--this-install-only]"))
 		say("  Nothing was changed.")
 		return 2
 	}
@@ -339,7 +342,7 @@ func runCleanup(args []string) int {
 	if !dry && !containsStr(args, "--confirm") {
 		say("[Token Optimizer] cleanup removes installed components (daemon, statusLine, hooks, manifest entries).")
 		say("  Session data, checkpoints, and trends are PRESERVED.")
-		say(mcCmdText(exFindPluginRoot(), "  Preview first:  measure.py cleanup --dry-run\n"+
+		say(mcCmdText(dbcore.ExFindPluginRoot(), "  Preview first:  measure.py cleanup --dry-run\n"+
 			"  Then run:       measure.py cleanup --confirm"))
 		say("  Nothing was changed.")
 		return 1
@@ -477,7 +480,7 @@ func pgCleanup(c *ssCtx, dry, only bool) (code int) {
 	c.Print("  Retained by design (session data, checkpoints, trends):")
 	for _, r := range pre.retained {
 		tag := " (absent)"
-		if ptQExists(r.path) {
+		if quality.PtQExists(r.path) {
 			tag = " (present)"
 		}
 		c.Print("    " + r.label + ": " + r.path + tag)
@@ -507,7 +510,7 @@ func pgCleanupSettings(c *ssCtx, owner *pgCleanupOwner, dry bool) {
 		}
 		return
 	}
-	dir := filepath.Join(c.env.ClaudeDir, "_backups", "token-optimizer", localNaive(c.env, time.Now()).Format("20060102-150405"))
+	dir := filepath.Join(c.env.ClaudeDir, "_backups", "token-optimizer", quality.LocalNaive(c.env, time.Now()).Format("20060102-150405"))
 	backed := ""
 	if src := ssSettingsPath(c); platform.IsFileFollow(src) && os.MkdirAll(dir, 0o777) == nil {
 		backed = pgBackupFile(src, dir) // _backup_settings_file(dir)

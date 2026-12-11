@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -86,7 +88,7 @@ func ssMisc2VSCodeDue(c *ssCtx) {
 	ssMisc2Text(c, r.stderr)
 	if r.rc == 0 {
 		optOut := "measure.py setup-vscode-extension --uninstall"
-		if rpScriptGone(c.plan.root, "measure.py") {
+		if dbcore.RpScriptGone(c.plan.root, "measure.py") {
 			optOut = `set "vscode_ext_disabled": true in Token Optimizer's config.json`
 		}
 		c.Print("  [Token Optimizer] Installed the VS Code status-bar extension in " + label + ". " +

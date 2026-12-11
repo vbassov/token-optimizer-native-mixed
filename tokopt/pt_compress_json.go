@@ -10,55 +10,10 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
-
-// jsonDumpsIndent is json.dumps(v, indent=2, ensure_ascii=ea).
-func jsonDumpsIndent(v any, ea bool) string {
-	var b strings.Builder
-	jsonDumpIndentTo(&b, v, ea, 0)
-	return b.String()
-}
-
-func jsonDumpIndentTo(b *strings.Builder, v any, ea bool, level int) {
-	pad := func(n int) { b.WriteByte('\n'); b.WriteString(strings.Repeat("  ", n)) }
-	switch x := v.(type) {
-	case []any:
-		if len(x) == 0 {
-			b.WriteString("[]")
-			return
-		}
-		b.WriteByte('[')
-		for i, e := range x {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			pad(level + 1)
-			jsonDumpIndentTo(b, e, ea, level+1)
-		}
-		pad(level)
-		b.WriteByte(']')
-	case pyx.JsonObj:
-		if len(x) == 0 {
-			b.WriteString("{}")
-			return
-		}
-		b.WriteByte('{')
-		for i, kv := range x {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			pad(level + 1)
-			pyx.JsonDumpStr(b, kv.K, ea)
-			b.WriteString(": ")
-			jsonDumpIndentTo(b, kv.V, ea, level+1)
-		}
-		pad(level)
-		b.WriteByte('}')
-	default:
-		pyx.JsonDumpTo(b, v, ea, false)
-	}
-}
 
 func headRunes(s string, n int) string {
 	if pyx.RuneLen(s) <= n {
@@ -140,7 +95,7 @@ func ptCompressJSON(output string) (string, bool) {
 			}
 		}
 		if len(x) > 20 {
-			first := headRunes(jsonDumpsIndent(x[0], false), 500)
+			first := headRunes(quality.JsonDumpsIndent(x[0], false), 500)
 			return fmt.Sprintf("JSON array (%d items), first:\n%s\n... (%d more items)", len(x), first, len(x)-1), true
 		}
 		return output, true
@@ -170,7 +125,7 @@ func ptCompressDockerOutput(output string) (string, bool) {
 			switch x := data.(type) {
 			case []any:
 				if len(x) > 0 {
-					first := headRunes(jsonDumpsIndent(x[0], true), 500)
+					first := headRunes(quality.JsonDumpsIndent(x[0], true), 500)
 					return fmt.Sprintf("[%d items, first:\n%s\n...]", len(x), first), true
 				}
 			case pyx.JsonObj:

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -114,7 +116,7 @@ func exDebitName(toolName string) string {
 // leaves it. ready=false: _init_trends_db raises, which the caller's own
 // `except Exception` swallows (nothing more is written).
 func exTrends() (snap, dbPath string, ready bool) {
-	e, ok := ptQualityEnvLive(time.Now())
+	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
 		pyx.PtQFail("not a local Claude host")
 	}

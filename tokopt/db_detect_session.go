@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -364,7 +366,7 @@ func dbDetectOutputWaste(session pyx.JsonObj) ([]any, string) {
 // list[dict]: the always-shown config finding unless claude_home()/settings.json sets
 // "respondToBashCommands": false. The settings are read once per build (_load_settings is an
 // lru_cache in Python).
-func dbDetectRespondToBash(c *dbCtx) ([]any, string) {
+func dbDetectRespondToBash(c *dbcore.DbCtx) ([]any, string) {
 	path := filepath.Join(c.ClaudeDir, "settings.json")
 	state := c.Memo("db_detect.respond_settings", func() any {
 		f := platform.PtQReadJSON(path, false)

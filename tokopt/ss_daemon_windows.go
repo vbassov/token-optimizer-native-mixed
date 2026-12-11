@@ -30,6 +30,8 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -53,13 +55,13 @@ var (
 	// ssDmnSandboxed is _daemon_snapshot_sandboxed(): the snapshot override
 	// or a redirected home (both frozen at measure import).
 	ssDmnSandboxed = func(c *ssCtx) bool {
-		return pyx.StripSpace(store.EnvOr(c.env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(c.env)
+		return pyx.StripSpace(store.EnvOr(c.env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || quality.HomeRedirected(c.env)
 	}
-	ssDmnServiceInstalled = ptQServiceInstalled // _daemon_service_installed("Windows")
-	ssDmnVerifyPort       = ptQVerifyDaemonPort // _verify_daemon_port(timeout_seconds=1, retries=1, retry_sleep=0)
-	ssDmnSpawn            = stSpawnDetached     // spawn_utils.spawn_detached
-	ssDmnTaskXML          = ssDmnQueryTaskXML   // schtasks /Query /TN TokenOptimizerDashboard /XML ONE
-	ssDmnNow              = time.Now            // time.time()
+	ssDmnServiceInstalled = quality.PtQServiceInstalled // _daemon_service_installed("Windows")
+	ssDmnVerifyPort       = quality.PtQVerifyDaemonPort // _verify_daemon_port(timeout_seconds=1, retries=1, retry_sleep=0)
+	ssDmnSpawn            = stSpawnDetached             // spawn_utils.spawn_detached
+	ssDmnTaskXML          = ssDmnQueryTaskXML           // schtasks /Query /TN TokenOptimizerDashboard /XML ONE
+	ssDmnNow              = time.Now                    // time.time()
 )
 
 // ssDmnRemoteLean is runtime._remote_lean_profile(). The run only starts where
@@ -81,7 +83,7 @@ func ssDmnNowS() float64 { return float64(ssDmnNow().UnixNano()) / 1e9 }
 
 // ssDmnThrottleS is _daemon_ensure_throttle_seconds().
 func ssDmnThrottleS(c *ssCtx) float64 {
-	return float64(intEnv(c.env, "TOKEN_OPTIMIZER_DAEMON_ENSURE_THROTTLE", ssDmnEnsureThrottle))
+	return float64(quality.IntEnv(c.env, "TOKEN_OPTIMIZER_DAEMON_ENSURE_THROTTLE", ssDmnEnsureThrottle))
 }
 
 // ssDmnMeasurePy is str(MEASURE_PY_PATH) (Path(measure.__file__).resolve());
@@ -195,7 +197,7 @@ func ssDmnResurrectionBlocked(c *ssCtx) bool {
 // ssDmnThrottled is `time.time() - float(flag or 0) < throttle`, False where
 // float() raises (the callers' except (TypeError, ValueError): pass).
 func ssDmnThrottled(c *ssCtx, key string) bool {
-	last, ok := ptQFloatOrZero(c.readConfigFlag(key, int64(0)))
+	last, ok := quality.PtQFloatOrZero(c.readConfigFlag(key, int64(0)))
 	return ok && ssDmnNowS()-last < ssDmnThrottleS(c)
 }
 
@@ -211,8 +213,8 @@ func ssDmnUniversalNewlines(s string) string {
 // CREATE_NO_WINDOW), decoded. ok=false: the query failed (OSError, timeout,
 // non-zero exit).
 func ssDmnQueryTaskXML() (string, bool) {
-	cmd := exec.Command("schtasks", "/Query", "/TN", ptQDaemonTaskName, "/XML", "ONE")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
+	cmd := exec.Command("schtasks", "/Query", "/TN", quality.PtQDaemonTaskName, "/XML", "ONE")
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: quality.PtQCreateNoWindow}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, io.Discard
 	if err := cmd.Start(); err != nil {

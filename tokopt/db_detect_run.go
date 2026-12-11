@@ -20,7 +20,7 @@ package main
 // skipped; here a detector returns its findings and a non-empty exc ("TypeName: message") for
 // that case. Whatever this port cannot reproduce exactly (a str.lower() it cannot case-map, a
 // repr it cannot print, an exotic value type) calls pyx.PtQFail("db_detect_<reason>"), and the reused
-// collect / compute code's hand-offs become the same through dbDetectGuard.
+// collect / compute code's hand-offs become the same through dbcore.DbDetectGuard.
 //
 // Findings are pyx.JsonObj dicts in Python's key order; their numbers are int64 / float64 when computed
 // here and json.Number when they come back from the findings cache (as json.loads gives them).
@@ -31,6 +31,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -51,7 +53,7 @@ const dbDetectTriageMinTokens = 5000 // registry._TRIAGE_MIN_TOKENS
 // session dict (a _parse_session_jsonl result plus "jsonl_path", "claude_md_content" and "turns",
 // as generate_coach_data builds it): the findings with always_show or confidence > 0.3, sorted by
 // confidence (descending, stable), config findings (always_show) deduplicated by name.
-func dbDetectRunAll(c *dbCtx, session pyx.JsonObj) []pyx.JsonObj {
+func dbDetectRunAll(c *dbcore.DbCtx, session pyx.JsonObj) []pyx.JsonObj {
 	run := dbDetectBeginTranscript(c, session)
 	var pass *dbDetectPassResult
 	var findings []pyx.JsonObj
@@ -60,7 +62,7 @@ func dbDetectRunAll(c *dbCtx, session pyx.JsonObj) []pyx.JsonObj {
 		var exc string
 		if cached, ok := run.cached[name]; ok {
 			results = cached
-		} else if dbInList(dbDetectTranscriptNames, name) {
+		} else if dbcore.DbInList(dbDetectTranscriptNames, name) {
 			if pass == nil {
 				pass = dbDetectTranscriptPass(c, session)
 			}
@@ -109,7 +111,7 @@ func dbDetectRunAll(c *dbCtx, session pyx.JsonObj) []pyx.JsonObj {
 
 // dbDetectRunOne runs one of the detectors that read the session dict, the settings or the
 // working directory (not the transcript).
-func dbDetectRunOne(c *dbCtx, name string, session pyx.JsonObj) ([]any, string) {
+func dbDetectRunOne(c *dbcore.DbCtx, name string, session pyx.JsonObj) ([]any, string) {
 	switch name {
 	case "respond_to_bash_commands":
 		return dbDetectRespondToBash(c)

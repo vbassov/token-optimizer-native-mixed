@@ -10,6 +10,8 @@ import (
 	"sort"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -17,7 +19,7 @@ import (
 
 // dbCoachHistory is the `if trends and trends.get("daily")` block: the history dict; it adds
 // its patterns to s.
-func dbCoachHistory(c *dbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj {
+func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj {
 	history := pyx.JsonObj{}
 	daily := dbCoachList(dbCoachMust(t, "daily"), "daily")
 	qt := dbCoachList(pyx.PtQGet(t, "quality_trend", []any{}), "quality_trend")
@@ -295,7 +297,7 @@ var dbCoachNonSavingsFeatures = map[string]bool{
 // dbCoachCompressionCoverage is what generate_coach_data reads of
 // _get_compression_coverage(days=30): "available" and the tokens_saved sums of the measured and
 // opportunity tiers (each tier sorted by events, descending, as the summed lists are).
-func dbCoachCompressionCoverage(c *dbCtx) (available bool, measured, opportunity pyx.Num) {
+func dbCoachCompressionCoverage(c *dbcore.DbCtx) (available bool, measured, opportunity pyx.Num) {
 	dbCountedInitDB(c) // conn = _init_trends_db()
 	db, err := c.DB()
 	if err != nil {
@@ -307,7 +309,7 @@ func dbCoachCompressionCoverage(c *dbCtx) (available bool, measured, opportunity
 	lt := c.Now().In(c.Loc)
 	wall := time.Date(lt.Year(), lt.Month(), lt.Day(), lt.Hour(), lt.Minute(), lt.Second(),
 		lt.Nanosecond()/1000*1000, time.UTC).AddDate(0, 0, -30)
-	cutoff := dbISOFormat(wall, time.UTC) // (datetime.now() - timedelta(days=30)).isoformat()
+	cutoff := dbcore.DbISOFormat(wall, time.UTC) // (datetime.now() - timedelta(days=30)).isoformat()
 	rows, err := db.Query("SELECT feature, tier, COUNT(*) as cnt, "+
 		"SUM(original_tokens) as orig, SUM(compressed_tokens) as comp, "+
 		"AVG(compression_ratio) as avg_ratio, "+

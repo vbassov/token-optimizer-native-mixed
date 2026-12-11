@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -137,9 +139,9 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 		if has && val != nil {
 			prev = val
 		}
-		marker = jsonObjSet(marker, "state", "user-declined")
-		marker = jsonObjSet(marker, "declined_ts", now)
-		marker = jsonObjSet(marker, "declined_previous", prev)
+		marker = quality.JsonObjSet(marker, "state", "user-declined")
+		marker = quality.JsonObjSet(marker, "declined_ts", now)
+		marker = quality.JsonObjSet(marker, "declined_previous", prev)
 		ssSCWriteMarker(c, marker)
 		return false
 	}
@@ -155,7 +157,7 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 	if !ok {
 		return false // unknown-settings
 	}
-	missing := !ptQExists(ssSettingsPath(c))
+	missing := !quality.PtQExists(ssSettingsPath(c))
 	if ssObjHas(data, ssSCKey) {
 		ssSCWriteMarker(c, pyx.JsonObj{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
 		return false
@@ -169,7 +171,7 @@ func ssMisc2ForceOnEnable(c *ssCtx, now float64) bool {
 		what += " Created settings.json -- it did not exist."
 	}
 	notice := what + " Undo: " + ssDmnMeasureCLI(c) + " subagent-cache disable"
-	if !ssWriteSettingsAtomic(c, jsonObjSet(ssObjCopy(data), ssSCKey, "1h")) {
+	if !ssWriteSettingsAtomic(c, quality.JsonObjSet(ssObjCopy(data), ssSCKey, "1h")) {
 		return false // write-refused
 	}
 	ssSCWriteMarker(c, pyx.JsonObj{
@@ -242,7 +244,7 @@ func ssMisc2Tripwire(c *ssCtx, now float64) {
 		}
 	}
 	record := func() {
-		ssSCWriteMarker(c, jsonObjSet(marker, "judged_ts", now))
+		ssSCWriteMarker(c, quality.JsonObjSet(marker, "judged_ts", now))
 	}
 	vstate, rec := ssMisc2VerdictFor(c, now, setTS)
 	if vstate != "fresh" {

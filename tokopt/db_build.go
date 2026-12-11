@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -36,10 +38,10 @@ var dbCallOrder = []string{
 }
 
 // buildOrder lists the units by the earliest producer call they stand for.
-func buildOrder(r *dbRegistry) []string {
+func buildOrder(r *dbcore.DbRegistry) []string {
 	rank := func(id string) int {
 		best := len(dbCallOrder)
-		for _, key := range r.units[id].Keys {
+		for _, key := range r.Units[id].Keys {
 			top, _, _ := strings.Cut(key, ".")
 			if i := slices.Index(dbCallOrder, top); i >= 0 {
 				best = min(best, i)
@@ -47,15 +49,15 @@ func buildOrder(r *dbRegistry) []string {
 		}
 		return best
 	}
-	ids := r.ids()
+	ids := r.Ids()
 	slices.SortStableFunc(ids, func(a, b string) int { return rank(a) - rank(b) })
 	return ids
 }
 
 // dbBuild runs the units (all of them, or `only` and their dependencies) and
 // assembles whatever succeeded.
-func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
-	defer c.close()
+func dbBuild(c *dbcore.DbCtx, only []string) (*dbBuilt, error) {
+	defer c.Close()
 	root := transcript.CacheRoot(c.SnapshotDir)
 	if dbBuildFileCache == nil {
 		fc := dbOpenFileCache(root)
@@ -94,7 +96,7 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	}
 	ids := only
 	if len(ids) == 0 {
-		ids = buildOrder(c.registry())
+		ids = buildOrder(c.Registry())
 	}
 	if err := dbRecover(func() error { dbResolveDays(c); return nil }); err != nil {
 		return nil, err
@@ -102,25 +104,25 @@ func dbBuild(c *dbCtx, only []string) (*dbBuilt, error) {
 	built := &dbBuilt{Units: map[string][]string{}, Failed: map[string]string{}}
 	parts := map[string]any{}
 	for _, id := range ids {
-		r := c.run(id)
-		if r.err != nil {
-			built.Failed[id] = r.err.Error()
+		r := c.Run(id)
+		if r.Err != nil {
+			built.Failed[id] = r.Err.Error()
 			continue
 		}
-		for _, kv := range r.out {
-			parts[kv.K] = dbCopy(kv.V)
+		for _, kv := range r.Out {
+			parts[kv.K] = dbcore.DbCopy(kv.V)
 		}
-		built.Units[id] = append([]string{}, c.registry().units[id].Keys...)
+		built.Units[id] = append([]string{}, c.Registry().Units[id].Keys...)
 	}
 	if err := dbRecover(func() (err error) {
-		built.Data, err = dbAssemble(c, parts)
+		built.Data, err = dbcore.DbAssemble(c, parts)
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	for _, k := range dbFoundationKeys {
-		if _, ok := dbGet(built.Data, k); ok {
-			built.Units[dbFoundationID] = append(built.Units[dbFoundationID], k)
+	for _, k := range dbcore.DbFoundationKeys {
+		if _, ok := dbcore.DbGet(built.Data, k); ok {
+			built.Units[dbcore.DbFoundationID] = append(built.Units[dbcore.DbFoundationID], k)
 		}
 	}
 	return built, nil
@@ -142,8 +144,8 @@ func dbRecover(fn func() error) (err error) {
 
 // dbGenerate returns the page path. errDbFallback (wrapped) asks for the Python
 // build; any other error means no page, as Python's None.
-func dbGenerate(c *dbCtx) (string, error) {
-	if missing := c.registry().missing(); len(missing) > 0 {
+func dbGenerate(c *dbcore.DbCtx) (string, error) {
+	if missing := c.Registry().Missing(); len(missing) > 0 {
 		return "", fmt.Errorf("%w: not ported yet: %s", errDbFallback, strings.Join(missing, ", "))
 	}
 	var path string
@@ -155,18 +157,18 @@ func dbGenerate(c *dbCtx) (string, error) {
 }
 
 // dbResolveDays is `if days is None`.
-func dbResolveDays(c *dbCtx) {
+func dbResolveDays(c *dbcore.DbCtx) {
 	if c.Days == 0 {
 		c.Days = dbLoadDays(c)
 	}
 }
 
-func dbGeneratePage(c *dbCtx) (string, error) {
+func dbGeneratePage(c *dbcore.DbCtx) (string, error) {
 	dbResolveDays(c)
 	if dbThrottled(c) {
 		return c.DashboardPath, nil
 	}
-	version, err := dbVersion(c)
+	version, err := dbcore.DbVersion(c)
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", errDbFallback, err)
 	}

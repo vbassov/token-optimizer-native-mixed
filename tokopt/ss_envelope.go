@@ -12,6 +12,8 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -28,20 +30,20 @@ func ssSanitize(obj pyx.JsonObj) (pyx.JsonObj, bool) {
 		switch key {
 		case "continue", "suppressOutput":
 			if b, isBool := v.(bool); isBool {
-				out = jsonObjSet(out, key, b)
+				out = quality.JsonObjSet(out, key, b)
 			}
 		default:
 			if s, isStr := v.(string); isStr {
-				out = jsonObjSet(out, key, s)
+				out = quality.JsonObjSet(out, key, s)
 			}
 		}
 	}
 	if hso, isObj := pyx.PtQGet(obj, "hookSpecificOutput", nil).(pyx.JsonObj); isObj {
 		clean := pyx.JsonObj{{K: "hookEventName", V: ssEvent}}
 		if ctx, isStr := pyx.PtQGet(hso, "additionalContext", nil).(string); isStr && pyx.StripSpace(ctx) != "" {
-			clean = jsonObjSet(clean, "additionalContext", ctx)
+			clean = quality.JsonObjSet(clean, "additionalContext", ctx)
 		}
-		out = jsonObjSet(out, "hookSpecificOutput", clean)
+		out = quality.JsonObjSet(out, "hookSpecificOutput", clean)
 	}
 	return out, len(out) > 0
 }

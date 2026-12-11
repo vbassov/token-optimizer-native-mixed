@@ -31,6 +31,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -99,7 +101,7 @@ func pfNativeTo(data []byte, now time.Time) bool {
 type pfJob struct {
 	milestone   string
 	e           *platform.Env
-	args        ptQCaptureArgs
+	args        quality.PtQCaptureArgs
 	cachePath   string
 	result      pyx.JsonObj // the quality cache as read
 	captured    []string
@@ -113,7 +115,7 @@ func (j *pfJob) trigger() string { return "milestone-" + j.milestone }
 // is the hook's bytes, or the already decoded object of the command line.
 func pfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
 	if err := platform.CatchSkip(func() { j, ok = pfPlanRaw(payload, milestone, now) }); err != nil {
-		platform.PtHandOff("capture_" + ptQWhyCode(platform.SkipWhy(err)))
+		platform.PtHandOff("capture_" + quality.PtQWhyCode(platform.SkipWhy(err)))
 		return nil, false
 	}
 	return j, ok
@@ -140,27 +142,27 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 		platform.PtHandOff("payload")
 		return nil, false
 	}
-	e, live := ptQualityEnvLive(now)
+	e, live := quality.PtQualityEnvLive(now)
 	if !live {
 		platform.PtHandOff("capture_env")
 		return nil, false
 	}
 	file, found := pfPayloadTranscript(e, in, hookSID)
 	if !found {
-		file, found = pfCurrentTranscript(e, hookSID)
+		file, found = quality.PfCurrentTranscript(e, hookSID)
 	}
 	if !found {
 		return nil, true // checkpoint_trigger returns None
 	}
-	stem := ptQStemOf(file)
+	stem := quality.PtQStemOf(file)
 	sidSrc := hookSID
 	if sidSrc == "" {
 		sidSrc = stem
 	}
 	sid := pyx.PtSanitizeSessionID(sidSrc)
-	cachePath := cachePathFor(e, file)
-	result := ptQReadQualityCache(cachePath)
-	if cooldownRemaining(e, result, now) > 0 {
+	cachePath := quality.CachePathFor(e, file)
+	result := quality.PtQReadQualityCache(cachePath)
+	if quality.CooldownRemaining(e, result, now) > 0 {
 		return nil, true
 	}
 	capV := pyx.PtQGet(result, "milestones_captured", []any{})
@@ -197,9 +199,9 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 			pyx.RoundN(pyx.PtQMustNum(v), 1)
 		}
 	}
-	j.args = ptQCaptureArgs{transcript: file, sessionID: sid, trigger: j.trigger(),
-		fillPct: pfModelFill(result), qualityScore: j.score, cache: onDisk, parseCold: true}
-	if compactCapture(e, j.args, true) == "" {
+	j.args = quality.PtQCaptureArgs{Transcript: file, SessionID: sid, Trigger: j.trigger(),
+		FillPct: pfModelFill(result), QualityScore: j.score, Cache: onDisk, ParseCold: true}
+	if quality.CompactCapture(e, j.args, true) == "" {
 		return nil, true // compact_capture returned None: nothing is recorded
 	}
 	var once sync.Once
@@ -246,11 +248,11 @@ func (j *pfJob) run() {
 // capture takes the checkpoint, then updates the cache; "" when none was taken.
 func (j *pfJob) capture() string {
 	e := j.e
-	cp := compactCapture(e, j.args, false)
+	cp := quality.CompactCapture(e, j.args, false)
 	if cp == "" {
 		return ""
 	}
-	result := ptQDeepCopy(j.result).(pyx.JsonObj)
+	result := quality.PtQDeepCopy(j.result).(pyx.JsonObj)
 	names := append(slices.Clone(j.captured), j.milestone)
 	slices.Sort(names)
 	names = slices.Compact(names)
@@ -258,23 +260,23 @@ func (j *pfJob) capture() string {
 	for i, n := range names {
 		list[i] = n
 	}
-	result = jsonObjSet(result, "milestones_captured", list)
-	hist := append(slices.Clone(j.history), pyx.JsonObj{{K: "trigger", V: j.trigger()}, {K: "timestamp", V: ptQUTCISO(time.Now())}})
+	result = quality.JsonObjSet(result, "milestones_captured", list)
+	hist := append(slices.Clone(j.history), pyx.JsonObj{{K: "trigger", V: j.trigger()}, {K: "timestamp", V: quality.PtQUTCISO(time.Now())}})
 	if len(hist) > 10 {
 		hist = hist[len(hist)-10:]
 	}
-	result = jsonObjSet(result, "milestone_history", hist)
+	result = quality.JsonObjSet(result, "milestone_history", hist)
 	// _record_checkpoint_metadata
-	result = jsonObjSet(result, "last_checkpoint_epoch", time.Now().Unix())
-	result = jsonObjSet(result, "last_checkpoint_trigger", j.trigger())
-	result = jsonObjSet(result, "last_checkpoint_path", cp)
+	result = quality.JsonObjSet(result, "last_checkpoint_epoch", time.Now().Unix())
+	result = quality.JsonObjSet(result, "last_checkpoint_trigger", j.trigger())
+	result = quality.JsonObjSet(result, "last_checkpoint_path", cp)
 	if j.fill != nil {
-		result = jsonObjSet(result, "last_checkpoint_fill_pct", pyx.RoundN(pyx.PtQMustNum(j.fill), 1).Value())
+		result = quality.JsonObjSet(result, "last_checkpoint_fill_pct", pyx.RoundN(pyx.PtQMustNum(j.fill), 1).Value())
 	}
 	if j.score != nil {
-		result = jsonObjSet(result, "last_checkpoint_quality_score", pyx.RoundN(pyx.PtQMustNum(j.score), 1).Value())
+		result = quality.JsonObjSet(result, "last_checkpoint_quality_score", pyx.RoundN(pyx.PtQMustNum(j.score), 1).Value())
 	}
-	ptQWriteQualityCache(e.CacheDir, j.cachePath, throttleMarkerFor(e, j.cachePath), result)
+	quality.PtQWriteQualityCache(e.CacheDir, j.cachePath, quality.ThrottleMarkerFor(e, j.cachePath), result)
 	return cp
 }
 
@@ -296,7 +298,7 @@ func pfBudgetSeconds() (float64, bool) {
 }
 
 // pfPayloadTranscript is the hook payload's transcript_path when it is the
-// session's transcript as pfCurrentTranscript would find it by id: an existing
+// session's transcript as quality.PfCurrentTranscript would find it by id: an existing
 // <projects>/<dir>/<session id>.jsonl. It spares listing every project folder
 // (audit E9: the hooks grew with the number of projects). Anything else is
 // found=false and the search runs as before.
@@ -314,61 +316,4 @@ func pfPayloadTranscript(e *platform.Env, in map[string]any, hookSID string) (st
 		return "", false
 	}
 	return filepath.Join(e.ClaudeDir, "projects", filepath.Base(filepath.Dir(tp)), safe+".jsonl"), true
-}
-
-// pfCurrentTranscript is _current_jsonl_for_hook(session_id): the session's
-// transcript by id, else the newest one of all projects. found=false is None.
-func pfCurrentTranscript(e *platform.Env, hookSID string) (string, bool) {
-	projects := filepath.Join(e.ClaudeDir, "projects")
-	entries, err := os.ReadDir(projects)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return "", false
-		}
-		pyx.PtQFail("projects directory that cannot be listed")
-	}
-	var dirs []string
-	for _, en := range entries {
-		if st, err := os.Stat(filepath.Join(projects, en.Name())); err == nil && st.IsDir() {
-			dirs = append(dirs, en.Name())
-		}
-	}
-	if safe := pyx.PtSanitizeSessionID(hookSID); hookSID != "" && safe != "unknown" {
-		var hit string
-		var hitAt time.Time
-		for _, d := range dirs {
-			cand := filepath.Join(projects, d, safe+".jsonl")
-			// Several projects can hold the id: the newest copy is the session's.
-			if st, err := os.Stat(cand); err == nil && (hit == "" || st.ModTime().After(hitAt)) {
-				hit, hitAt = cand, st.ModTime()
-			}
-		}
-		if hit != "" {
-			return hit, true
-		}
-	}
-	var best string
-	var bestAt float64 // st_mtime: max() keeps the first of two equal floats
-	for _, d := range dirs {
-		files, err := os.ReadDir(filepath.Join(projects, d))
-		if err != nil {
-			pyx.PtQFail("project directory that cannot be listed")
-		}
-		for _, f := range files {
-			name := f.Name()
-			if len(name) < 6 || !strings.EqualFold(name[len(name)-6:], ".jsonl") || !pyx.PtQASCII(name[len(name)-6:]) {
-				continue // glob("*.jsonl"): case-insensitive on Windows
-			}
-			p := filepath.Join(projects, d, name)
-			st, err := os.Stat(p)
-			if err != nil {
-				pyx.PtQFail("transcript that cannot be stat'ed")
-			}
-			at := float64(st.ModTime().Unix()) + float64(st.ModTime().Nanosecond())*1e-9
-			if best == "" || at > bestAt {
-				best, bestAt = p, at
-			}
-		}
-	}
-	return best, best != ""
 }

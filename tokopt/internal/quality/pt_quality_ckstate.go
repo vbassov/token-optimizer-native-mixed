@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_ckstate.go: checkpoint_state.build_task_state and
 // result_excerpt (skills/token-optimizer/scripts/checkpoint_state.py), the
@@ -49,7 +49,7 @@ func ptQSrc(kind string, id any) pyx.JsonObj {
 	if id == nil {
 		return pyx.JsonObj{{K: "kind", V: kind}, {K: "id", V: nil}}
 	}
-	return pyx.JsonObj{{K: "kind", V: kind}, {K: "id", V: ptQPyStr(id)}}
+	return pyx.JsonObj{{K: "kind", V: kind}, {K: "id", V: PtQPyStr(id)}}
 }
 
 func ptQSentences(text string) []string {
@@ -133,7 +133,7 @@ func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCa
 	var tds []todo
 	for _, t := range todos {
 		if c := ptQClip(t.content, 160); c != "" {
-			tds = append(tds, todo{c, pyx.PtQPyLower(pyx.StripSpace(ptQPyStr(ptQOr(t.status, ""))))})
+			tds = append(tds, todo{c, pyx.PtQPyLower(pyx.StripSpace(PtQPyStr(PtQOr(t.status, ""))))})
 		}
 	}
 

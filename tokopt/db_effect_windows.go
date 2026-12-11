@@ -20,7 +20,7 @@ package main
 //
 // Reused: _init_trends_db (store.ColInitTrendsDB, on its own writable connection as Python
 // opens one), _ensure_counted_views (store.ColEnsureCountedViews), _cost_from_model_breakdown
-// (dbPricingCostFromBreakdown), _counted_session_path / _counted_walk_transcript
+// (dbcore.DbPricingCostFromBreakdown), _counted_session_path / _counted_walk_transcript
 // (colCtdSessionPath / colCtdWalk), transcript_stream.needs_resume (colTSNeedsResume),
 // token_estimate.estimate_tokens_from_bytes (colTailTokensFromBytes).
 //
@@ -30,7 +30,7 @@ package main
 // CLI entry point with 256+ unscanned transcripts and returns the same scans.
 //
 // A Python exception that escapes compute is attach's {"available": False, "reason":
-// <class>}: dbEffectRaise carries the class there.
+// <class>}: dbcore.DbEffectRaise carries the class there.
 
 import (
 	"bufio"
@@ -43,6 +43,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -51,7 +53,7 @@ import (
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "savings-effect", Keys: []string{"savings.session_effect"}, Build: dbEffectBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "savings-effect", Keys: []string{"savings.session_effect"}, Build: dbEffectBuild})
 }
 
 const (
@@ -59,22 +61,19 @@ const (
 	dbEffectDefaultBudget  = 20.0 // DEFAULT_SCAN_BUDGET_S
 )
 
-func dbEffectBuild(c *dbCtx) (pyx.JsonObj, error) {
-	defer dbGuard(dbEffectGuard)
+func dbEffectBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
+	defer dbcore.DbGuard(dbcore.DbEffectGuard)
 	// _dashboard_savings_data computes the merged view first, and its keep-warm detector books
 	// savings_events rows that put their sessions in the logged_no_ledger class.
 	if ssStructExists(c.TrendsDB) {
-		dbSvEstMerged(c, c.savDays(), "")
+		dbSvEstMerged(c, c.SavingsDays(), "")
 	}
-	return pyx.JsonObj{{K: "savings.session_effect", V: dbEffectAttach(c, int(c.savDays()))}}, nil
+	return pyx.JsonObj{{K: "savings.session_effect", V: dbEffectAttach(c, int(c.SavingsDays()))}}, nil
 }
 
 // ---- Python exceptions ------------------------------------------------------------------
 
-// dbEffectRaise is a Python exception of the named class on its way to attach's except.
-type dbEffectRaise struct{ class string }
-
-func dbEffectThrow(class string) { panic(dbEffectRaise{class}) }
+func dbEffectThrow(class string) { panic(dbcore.DbEffectRaise{Class: class}) }
 
 // dbEffectDBFail raises the sqlite3 error class of err (anything else hands off).
 func dbEffectDBFail(err error) {
@@ -94,9 +93,9 @@ func dbEffectQuery(db *platform.SqlDB, q string, args ...any) [][]any {
 
 // dbEffectAttach is the session_effect half of headline.attach: summary(days), or
 // {"available": False, "reason": type(err).__name__} for an exception.
-func dbEffectAttach(c *dbCtx, days int) (res pyx.JsonObj) {
-	if x, raised := platform.CatchAs[dbEffectRaise](func() { res = dbEffectSummary(c, days) }); raised {
-		return pyx.JsonObj{{K: "available", V: false}, {K: "reason", V: x.class}}
+func dbEffectAttach(c *dbcore.DbCtx, days int) (res pyx.JsonObj) {
+	if x, raised := platform.CatchAs[dbcore.DbEffectRaise](func() { res = dbEffectSummary(c, days) }); raised {
+		return pyx.JsonObj{{K: "available", V: false}, {K: "reason", V: x.Class}}
 	}
 	return res
 }
@@ -104,7 +103,7 @@ func dbEffectAttach(c *dbCtx, days int) (res pyx.JsonObj) {
 // ---- summary ----------------------------------------------------------------------------
 
 // dbEffectSummary mirrors session_effect.summary(days): the window ending now (naive local).
-func dbEffectSummary(c *dbCtx, days int) pyx.JsonObj {
+func dbEffectSummary(c *dbcore.DbCtx, days int) pyx.JsonObj {
 	if !ssStructExists(c.TrendsDB) {
 		return pyx.JsonObj{{K: "available", V: false}, {K: "reason", V: "counted ledger is Claude Code only"}}
 	}
@@ -264,7 +263,7 @@ type dbEffectSession struct {
 
 // dbEffectCompute mirrors session_effect.compute(conn, start_ts, end_ts, scan_budget_s,
 // price=_cost_from_model_breakdown, facade).
-func dbEffectCompute(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, startTS, endTS string, budget float64) pyx.JsonObj {
+func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, startTS, endTS string, budget float64) pyx.JsonObj {
 	startDay, endDay := startTS[:10], endTS[:10]
 	names := map[string]bool{}
 	for _, r := range dbEffectQuery(db, "SELECT name FROM sqlite_master WHERE type='table'") {
@@ -345,7 +344,7 @@ func dbEffectCompute(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, startTS, end
 	sessions := map[string]*dbEffectSession{}
 	var order []string
 	for _, r := range dbEffectQuery(db, "SELECT session_uuid, jsonl_path, input_tokens, "+parent+", "+daily+", "+side+" FROM session_log") {
-		if !dbPricingSQLTruthy(r[0]) {
+		if !dbcore.DbPricingSQLTruthy(r[0]) {
 			continue
 		}
 		su := dbEffectStrKey(r[0], "session_uuid")
@@ -356,14 +355,14 @@ func dbEffectCompute(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, startTS, end
 			order = append(order, su)
 		}
 		cur.input = max(cur.input, dbEffectInt(r[2]))
-		if dbPricingSQLTruthy(r[5]) {
+		if dbcore.DbPricingSQLTruthy(r[5]) {
 			continue
 		}
 		tokens, usd := dbEffectDayTraffic(c, dbEffectUsage(r[3], r[4]), startDay, endDay)
 		cur.traffic += tokens
 		cur.usd += usd
 		cur.side = false
-		if cur.path == "" && dbPricingSQLTruthy(r[1]) {
+		if cur.path == "" && dbcore.DbPricingSQLTruthy(r[1]) {
 			cur.path = dbEffectStrKey(r[1], "jsonl_path")
 		}
 	}
@@ -653,7 +652,7 @@ func dbEffectUsage(own, merged any) any {
 	raw := own
 	if own == nil {
 		raw = merged
-		if !dbPricingSQLTruthy(merged) {
+		if !dbcore.DbPricingSQLTruthy(merged) {
 			raw = "null"
 		}
 	}
@@ -675,7 +674,7 @@ func dbEffectUsage(own, merged any) any {
 
 // dbEffectDayTraffic is _day_traffic(usage, start_day, end_day, price): parent tokens and
 // dollars on the window's days.
-func dbEffectDayTraffic(c *dbCtx, usage any, startDay, endDay string) (int64, float64) {
+func dbEffectDayTraffic(c *dbcore.DbCtx, usage any, startDay, endDay string) (int64, float64) {
 	u, ok := usage.(pyx.JsonObj)
 	if !ok {
 		return 0, 0.0
@@ -696,7 +695,7 @@ func dbEffectDayTraffic(c *dbCtx, usage any, startDay, endDay string) (int64, fl
 				tokens += max(0, dbEffectInt(pyx.PtQGet(bucket, k, nil)))
 			}
 		}
-		usd += dbPricingCostFromBreakdown(c, models, "", nil, nil)
+		usd += dbcore.DbPricingCostFromBreakdown(c, models, "", nil, nil)
 	}
 	return tokens, usd
 }
@@ -768,7 +767,7 @@ type dbEffectEv struct {
 
 // dbEffectEvidence mirrors _evidence(conn, paths, budget_s): cached rows per (size, mtime,
 // scanner version), new or changed transcripts scanned until the budget runs out.
-func dbEffectEvidence(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, paths []string, budget float64) map[string]*dbEffectEv {
+func dbEffectEvidence(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, paths []string, budget float64) map[string]*dbEffectEv {
 	cached := map[string][]any{}
 	_, err := db.Exec("CREATE TABLE IF NOT EXISTS to_session_evidence (" +
 		"jsonl_path TEXT PRIMARY KEY, size INTEGER, mtime REAL, " +

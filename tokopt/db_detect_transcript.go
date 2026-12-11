@@ -39,6 +39,9 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -64,7 +67,7 @@ type dbDetectRun struct {
 }
 
 // dbDetectCacheEnabled is detectors._cache_enabled().
-func dbDetectCacheEnabled(c *dbCtx) bool {
+func dbDetectCacheEnabled(c *dbcore.DbCtx) bool {
 	return c.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") != "0" && c.Getenv("TOKEN_OPTIMIZER_DETECT_CACHE") != "0"
 }
 
@@ -93,12 +96,12 @@ func dbDetectCodeDigest() string {
 	return dbDetectDigest
 }
 
-func dbDetectFindingsDir(c *dbCtx) string {
+func dbDetectFindingsDir(c *dbcore.DbCtx) string {
 	return filepath.Join(transcript.CacheRoot(c.SnapshotDir), "detect", "findings")
 }
 
 // dbDetectEntryFile is detectors._entry_file(key).
-func dbDetectEntryFile(c *dbCtx, normPath string) string {
+func dbDetectEntryFile(c *dbcore.DbCtx, normPath string) string {
 	sum := sha1.Sum([]byte(normPath))
 	return filepath.Join(dbDetectFindingsDir(c), hex.EncodeToString(sum[:])[:24]+".json")
 }
@@ -137,7 +140,7 @@ func dbDetectKeyEqual(got any, key pyx.JsonObj) bool {
 }
 
 // dbDetectLookup is detectors._lookup(key): the five detectors' cached results, or nil.
-func dbDetectLookup(c *dbCtx, key pyx.JsonObj) map[string][]any {
+func dbDetectLookup(c *dbcore.DbCtx, key pyx.JsonObj) map[string][]any {
 	norm, _ := pyx.PtQGet(key, "path", "").(string)
 	data, err := os.ReadFile(dbDetectEntryFile(c, norm))
 	if err != nil || !utf8.Valid(data) {
@@ -155,7 +158,7 @@ func dbDetectLookup(c *dbCtx, key pyx.JsonObj) map[string][]any {
 	out := map[string][]any{}
 	for _, kv := range results {
 		l, isList := kv.V.([]any)
-		if !isList || !dbInList(dbDetectTranscriptNames, kv.K) {
+		if !isList || !dbcore.DbInList(dbDetectTranscriptNames, kv.K) {
 			return nil
 		}
 		out[kv.K] = l
@@ -220,7 +223,7 @@ func dbDetectDumpCompact(b *strings.Builder, v any) {
 }
 
 // dbDetectStore is detectors._store(key, results).
-func dbDetectStore(c *dbCtx, key pyx.JsonObj, fresh pyx.JsonObj) {
+func dbDetectStore(c *dbcore.DbCtx, key pyx.JsonObj, fresh pyx.JsonObj) {
 	if !dbDetectPlain(fresh) {
 		return
 	}
@@ -239,12 +242,12 @@ func dbDetectStore(c *dbCtx, key pyx.JsonObj, fresh pyx.JsonObj) {
 }
 
 // dbDetectPrune is detectors._prune(folder) (once per build, as once per Python process).
-func dbDetectPrune(c *dbCtx, dir string) {
+func dbDetectPrune(c *dbcore.DbCtx, dir string) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	now := dbEpoch(c.Now())
+	now := dbcore.DbEpoch(c.Now())
 	type aged struct {
 		age  float64
 		name string
@@ -278,7 +281,7 @@ func dbDetectPrune(c *dbCtx, dir string) {
 
 // dbDetectBeginTranscript is detectors.begin_transcript_run(session_data): the cached results, or
 // the state needed to store fresh ones.
-func dbDetectBeginTranscript(c *dbCtx, session pyx.JsonObj) *dbDetectRun {
+func dbDetectBeginTranscript(c *dbcore.DbCtx, session pyx.JsonObj) *dbDetectRun {
 	run := &dbDetectRun{}
 	path, _ := pyx.PtQGet(session, "jsonl_path", "").(string)
 	if path == "" {
@@ -303,7 +306,7 @@ func dbDetectBeginTranscript(c *dbCtx, session pyx.JsonObj) *dbDetectRun {
 
 // dbDetectEndTranscript is detectors.end_transcript_run: store the fresh results when all five ran
 // to completion over one unchanged transcript.
-func dbDetectEndTranscript(c *dbCtx, session pyx.JsonObj, run *dbDetectRun, pass *dbDetectPassResult) {
+func dbDetectEndTranscript(c *dbcore.DbCtx, session pyx.JsonObj, run *dbDetectRun, pass *dbDetectPassResult) {
 	if run.key == nil || run.cached != nil || pass.readErr {
 		return
 	}
@@ -370,7 +373,7 @@ func (p *dbDetectPassResult) raise(i int, exc string) {
 }
 
 // dbDetectTranscriptPass reads session["jsonl_path"] once for the five detectors.
-func dbDetectTranscriptPass(c *dbCtx, session pyx.JsonObj) *dbDetectPassResult {
+func dbDetectTranscriptPass(c *dbcore.DbCtx, session pyx.JsonObj) *dbDetectPassResult {
 	p := &dbDetectPassResult{rcCount: map[dbDetectRetryKey]int64{}, wtWasted: pyx.I(0)}
 	path, _ := pyx.PtQGet(session, "jsonl_path", "").(string)
 	if path == "" {
@@ -404,7 +407,7 @@ func (p *dbDetectPassResult) line(line []byte) {
 		if !utf8.Valid(line) {
 			pyx.PtQFail("db_detect_transcript_not_utf8")
 		}
-		for _, l := range ptQUniversalLines(line) {
+		for _, l := range quality.PtQUniversalLines(line) {
 			p.decode(l)
 		}
 		return

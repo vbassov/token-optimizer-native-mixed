@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -166,7 +169,7 @@ func dbDetectScanPrefixLines(lines []string, label string) []any {
 
 // dbDetectCacheInstability mirrors detectors.cache_instability.detect_cache_instability(session_data)
 // -> list[dict] (signals 1-3 over session_data["claude_md_content"], then 4 and 5 for the cwd).
-func dbDetectCacheInstability(c *dbCtx, session pyx.JsonObj) ([]any, string) {
+func dbDetectCacheInstability(c *dbcore.DbCtx, session pyx.JsonObj) ([]any, string) {
 	md, ok := pyx.PtQGet(session, "claude_md_content", "").(string)
 	if !ok {
 		pyx.PtQFail("db_detect_claude_md_not_str")
@@ -249,7 +252,7 @@ func dbDetectLoadJSONText(text string) (any, bool) {
 }
 
 // dbDetectMCPServerSet is _read_mcp_server_set(cwd), sorted.
-func dbDetectMCPServerSet(c *dbCtx, cwd string) []string {
+func dbDetectMCPServerSet(c *dbcore.DbCtx, cwd string) []string {
 	seen := map[string]bool{}
 	var names []string
 	for _, p := range []string{filepath.Join(cwd, ".mcp.json"), filepath.Join(cwd, ".claude.json"), filepath.Join(c.Home, ".claude.json")} {
@@ -278,7 +281,7 @@ func dbDetectMCPServerSet(c *dbCtx, cwd string) []string {
 }
 
 // dbDetectStateDir is cache_instability._state_dir().
-func dbDetectStateDir(c *dbCtx) string {
+func dbDetectStateDir(c *dbcore.DbCtx) string {
 	if ov := pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
 		p, ok := platform.PtPathOverride(ov)
 		if !ok {
@@ -303,7 +306,7 @@ func dbDetectSaveState(path string, state pyx.JsonObj) {
 
 // dbDetectScanMCP is _scan_mcp_servers(cwd) (signal 4) for the resolved key: it diffs the MCP
 // server set against the stored baseline and stores the new one.
-func dbDetectScanMCP(c *dbCtx, cwd, key string) []any {
+func dbDetectScanMCP(c *dbcore.DbCtx, cwd, key string) []any {
 	current := dbDetectMCPServerSet(c, cwd)
 	statePath := filepath.Join(dbDetectStateDir(c), dbDetectMCPStateName)
 	state := pyx.JsonObj{}
@@ -331,7 +334,7 @@ func dbDetectScanMCP(c *dbCtx, cwd, key string) []any {
 	for i, s := range current {
 		sortedCur[i] = s
 	}
-	state = jsonObjSet(state, key, pyx.JsonObj{{K: "servers", V: sortedCur}, {K: "ts", V: dbEpoch(c.Now())}})
+	state = quality.JsonObjSet(state, key, pyx.JsonObj{{K: "servers", V: sortedCur}, {K: "ts", V: dbcore.DbEpoch(c.Now())}})
 	dbDetectSaveState(statePath, state)
 	if prev == nil {
 		return []any{}
@@ -373,14 +376,14 @@ func dbDetectScanMCP(c *dbCtx, cwd, key string) []any {
 }
 
 // dbDetectProcessDirs is _process_prefix_dirs(cwd).
-func dbDetectProcessDirs(c *dbCtx, cwd string) []string {
+func dbDetectProcessDirs(c *dbcore.DbCtx, cwd string) []string {
 	dirs := []string{
 		filepath.Join(cwd, ".a5c", "processes"), filepath.Join(cwd, ".claude", "processes"),
 		filepath.Join(c.Home, ".a5c", "processes"), filepath.Join(c.Home, ".claude", "processes"),
 	}
 	conf := filepath.Join(c.ClaudeDir, "processes")
 	for _, d := range dirs {
-		if colSamePath(d, conf) {
+		if quality.ColSamePath(d, conf) {
 			return dirs
 		}
 	}
@@ -388,7 +391,7 @@ func dbDetectProcessDirs(c *dbCtx, cwd string) []string {
 }
 
 // dbDetectScanProcesses is _scan_process_prefixes(cwd) (signal 5).
-func dbDetectScanProcesses(c *dbCtx, cwd string) []any {
+func dbDetectScanProcesses(c *dbcore.DbCtx, cwd string) []any {
 	var unstable []string
 	scanned := 0
 scan:

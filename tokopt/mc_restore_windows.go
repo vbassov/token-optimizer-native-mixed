@@ -14,6 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -61,7 +64,7 @@ func mcEnvelope(text, event string) string {
 		return ""
 	}
 	if hso, isObj := pyx.PtQGet(payload, "hookSpecificOutput", nil).(pyx.JsonObj); isObj && event != ssEvent {
-		payload = jsonObjSet(payload, "hookSpecificOutput", jsonObjSet(ssObjCopy(hso), "hookEventName", event))
+		payload = quality.JsonObjSet(payload, "hookSpecificOutput", quality.JsonObjSet(ssObjCopy(hso), "hookEventName", event))
 	}
 	return pyx.JsonDumps(payload, true, false) + "\n"
 }
@@ -90,7 +93,7 @@ func runCompactRestoreCmd(args []string) int {
 		perSession := !once && newOnly && containsStr(args, "--once-per-session")
 		sidV := in["session_id"]
 		sid := ssSIDArg(sidV)
-		budget := intEnv(c.env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
+		budget := quality.IntEnv(c.env, "TOKEN_OPTIMIZER_COMPACT_RESTORE_BUDGET", 8)
 		if !(isCompact || source == "clear" || once || perSession) {
 			return mcRestoreText(c, out, newOnly, isCompact, sid, event, budget)
 		}
@@ -105,12 +108,12 @@ func runCompactRestoreCmd(args []string) int {
 			} else if perSession {
 				// The UserPromptSubmit copy: _ran_once_this_session claims the
 				// marker, or the session already ran it and nothing is printed.
-				var ops []ptQMarkerOp
-				if ranOnce(c.env, "compact-restore-new-session", sid, &ops) {
+				var ops []quality.PtQMarkerOp
+				if quality.RanOnce(c.env, "compact-restore-new-session", sid, &ops) {
 					return 0
 				}
 				for _, op := range ops {
-					op.run()
+					op.Run()
 				}
 			}
 			return mcRestoreText(c, out, newOnly, isCompact, sid, event, budget)
@@ -254,7 +257,7 @@ func mcSplitInstructions(text string) (string, bool) {
 // not repeated here.
 func mcRecentSubagents(c *ssCtx) bool {
 	path := filepath.Join(c.snap, "trends.db")
-	if !ptQExists(path) || !store.TrendsReadyOr(c.env, "trends.db that _init_trends_db cannot ready natively", store.TrendsAnyErr) {
+	if !quality.PtQExists(path) || !store.TrendsReadyOr(c.env, "trends.db that _init_trends_db cannot ready natively", store.TrendsAnyErr) {
 		return false
 	}
 	db, ok := platform.SqlConnectRO(path, 3*time.Second)
@@ -262,7 +265,7 @@ func mcRecentSubagents(c *ssCtx) bool {
 		return false
 	}
 	defer db.Close()
-	cutoff := localNaive(c.env, c.env.Now).AddDate(0, 0, -7).Format("2006-01-02")
+	cutoff := quality.LocalNaive(c.env, c.env.Now).AddDate(0, 0, -7).Format("2006-01-02")
 	sub, err := db.QueryRow("SELECT 1 FROM subagent_daily WHERE date >= ? LIMIT 1", cutoff)
 	if err != nil || sub == nil {
 		return false
@@ -274,7 +277,7 @@ func mcRecentSubagents(c *ssCtx) bool {
 	if row != nil {
 		return true
 	}
-	cov, err := ssStructActivityCoverage(db)
+	cov, err := dbcore.SsStructActivityCoverage(db)
 	if err != nil {
 		return false
 	}
@@ -330,7 +333,7 @@ func runCompactInstructions(args []string) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		switch {
 		case asJSON:
-			line(jsonDumpsIndent(pyx.JsonObj{
+			line(quality.JsonDumpsIndent(pyx.JsonObj{
 				{K: "compact_instructions", V: text},
 				{K: "install_location", V: "Add to .claude/settings.json under 'compactInstructions' key, or append to project CLAUDE.md"},
 			}, true))
@@ -367,7 +370,7 @@ type mcInstallSettings struct {
 func mcReadInstallSettings(c *ssCtx) mcInstallSettings {
 	path := ssSettingsPath(c)
 	st := mcInstallSettings{ok: true}
-	if ptQExists(path) {
+	if quality.PtQExists(path) {
 		st.settings, st.ok = ssSettingsReadForWrite(c)
 	} else {
 		c.settings.snapshot = &ssSettingsSnapshot{path: ssResolveLoose(path), base: pyx.JsonObj{}}
@@ -427,7 +430,7 @@ func mcInstallInstructions(c *ssCtx, out *strings.Builder, st mcInstallSettings,
 		return
 	}
 	update := existing != "" && ours
-	if !ssWriteSettingsUser(c, jsonObjSet(ssObjCopy(settings), "compactInstructions", value)) {
+	if !ssWriteSettingsUser(c, quality.JsonObjSet(ssObjCopy(settings), "compactInstructions", value)) {
 		verb := "installed"
 		if update {
 			verb = "updated"

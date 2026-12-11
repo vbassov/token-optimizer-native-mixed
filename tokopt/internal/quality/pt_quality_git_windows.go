@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package quality
 
 import (
 	"bytes"
@@ -19,7 +19,7 @@ func ptQGitState(cwd string) (branch, sha *string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "rev-parse", "HEAD", "--abbrev-ref", "HEAD")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: PtQCreateNoWindow}
 	if cwd != "" {
 		cmd.Dir = cwd
 	}

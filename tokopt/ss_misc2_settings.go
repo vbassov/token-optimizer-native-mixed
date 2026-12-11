@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -64,7 +66,7 @@ func ssMisc2WriteLockedSet(c *ssCtx, data pyx.JsonObj, allowed []string, expect 
 		}
 	}()
 	eol := ssExistingLineEnding(dest)
-	_, werr := tmp.WriteString(strings.ReplaceAll(jsonDumpsIndent(data, false), "\n", eol) + eol)
+	_, werr := tmp.WriteString(strings.ReplaceAll(quality.JsonDumpsIndent(data, false), "\n", eol) + eol)
 	if cerr := tmp.Close(); werr != nil || cerr != nil {
 		if werr == nil {
 			werr = cerr
@@ -92,7 +94,7 @@ func ssMisc2Merge(c *ssCtx, snap *ssSettingsSnapshot, mine pyx.JsonObj, allowed 
 	}
 	freshV, ok := ssReadSettingsChecked(c)
 	fresh, isObj := freshV.(pyx.JsonObj)
-	if !ok || !isObj || !ptQExists(ssSettingsPath(c)) {
+	if !ok || !isObj || !quality.PtQExists(ssSettingsPath(c)) {
 		return nil
 	}
 	if ssPyEqual(fresh, base) {
@@ -110,12 +112,12 @@ func ssMisc2Merge(c *ssCtx, snap *ssSettingsSnapshot, mine pyx.JsonObj, allowed 
 			env := ssObjCopy(freshEnv)
 			for _, ev := range val {
 				if bv, in := pyx.JsonObjGet(baseEnv, ev.K); !in || !ssPyEqual(bv, ev.V) {
-					env = jsonObjSet(env, ev.K, ev.V)
+					env = quality.JsonObjSet(env, ev.K, ev.V)
 				}
 			}
-			merged = jsonObjSet(merged, "env", env)
+			merged = quality.JsonObjSet(merged, "env", env)
 		} else {
-			merged = jsonObjSet(merged, kv.K, kv.V)
+			merged = quality.JsonObjSet(merged, kv.K, kv.V)
 		}
 	}
 	for _, k := range allowed {
@@ -151,7 +153,7 @@ func ssMisc2WriteRemovingSet(c *ssCtx, data pyx.JsonObj, allowed []string, user 
 	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
 	l.ReclaimReleased = user
 	if c.dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.dl.remaining)
+		l.Deadline = platform.PtLeaseDeadline(c.dl.Remaining)
 	}
 	if !l.Acquire() {
 		ssLogSettingsLeaseDenied(c)
@@ -210,7 +212,7 @@ func ssMisc2WriteRemovingSet(c *ssCtx, data pyx.JsonObj, allowed []string, user 
 		if bv, in := pyx.JsonObjGet(snap.base, kv.K); in && ssPyEqual(bv, kv.V) {
 			continue
 		}
-		merged = jsonObjSet(merged, kv.K, kv.V)
+		merged = quality.JsonObjSet(merged, kv.K, kv.V)
 	}
 	for _, k := range allowed {
 		if !ssObjHas(data, k) {

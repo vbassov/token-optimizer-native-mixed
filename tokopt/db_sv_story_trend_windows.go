@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -97,7 +99,7 @@ func dbSvStoryAddParts(b map[string]float64, parts pyx.JsonObj) {
 
 // dbSvStoryValue is like_for_like.value_model_classes(facade, classes): usd and coverage;
 // ok=false is None.
-func dbSvStoryValue(c *dbCtx, m *dbSvStoryClassMap) (usd, coverage float64, ok bool) {
+func dbSvStoryValue(c *dbcore.DbCtx, m *dbSvStoryClassMap) (usd, coverage float64, ok bool) {
 	priced, all := 0.0, 0.0
 	for _, key := range m.keys {
 		parts := m.vals[key]
@@ -110,7 +112,7 @@ func dbSvStoryValue(c *dbCtx, m *dbSvStoryClassMap) (usd, coverage float64, ok b
 			continue
 		}
 		all = float64(all + volume)
-		rates := dbPricingClassRates(c, dbPricingRoutingReferenceModel(c, key))
+		rates := dbcore.DbPricingClassRates(c, dbcore.DbPricingRoutingReferenceModel(c, key))
 		if len(rates) == 0 {
 			continue
 		}
@@ -162,7 +164,7 @@ func dbSvStoryMessages(v any) (int64, bool) {
 
 // dbSvStoryCostTrend mirrors cost_per_message_trend.query(conn) under the payload's
 // `except Exception: []`.
-func dbSvStoryCostTrend(c *dbCtx) []any {
+func dbSvStoryCostTrend(c *dbcore.DbCtx) []any {
 	db, err := c.DB()
 	if err != nil {
 		return []any{}
@@ -203,14 +205,14 @@ func dbSvStoryCostTrend(c *dbCtx) []any {
 				models = pyx.JsonObj{}
 			}
 		default:
-			if dbPricingSQLTruthy(raw) {
+			if dbcore.DbPricingSQLTruthy(raw) {
 				models = raw
 			} else {
 				models = pyx.JsonObj{}
 			}
 		}
 		obj, isDict := models.(pyx.JsonObj)
-		if !dbPricingSQLTruthy(day) || messages < 0 || !isDict {
+		if !dbcore.DbPricingSQLTruthy(day) || messages < 0 || !isDict {
 			continue
 		}
 		dayStr, isStr := day.(string)

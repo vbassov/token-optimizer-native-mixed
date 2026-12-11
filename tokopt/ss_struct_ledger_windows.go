@@ -25,6 +25,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -66,9 +68,9 @@ func ssStructItemize(comps pyx.JsonObj, claude string) pyx.JsonObj {
 		exists := pyx.PtQTruthy(ssStructObjVal(info, "exists"))
 		switch {
 		case kv.K == "claude_md_global" && exists:
-			out = jsonObjSet(out, kv.K, pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: pyx.JsonObj{{K: "CLAUDE.md", V: tok(info)}}}})
+			out = quality.JsonObjSet(out, kv.K, pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: pyx.JsonObj{{K: "CLAUDE.md", V: tok(info)}}}})
 		case kv.K == "claude_md_home" && exists:
-			out = jsonObjSet(out, kv.K, pyx.JsonObj{{K: "scope", V: "tree:" + upsEncodeProjectDir(ssStructDirname(str(info, "path")))},
+			out = quality.JsonObjSet(out, kv.K, pyx.JsonObj{{K: "scope", V: "tree:" + upsEncodeProjectDir(ssStructDirname(str(info, "path")))},
 				{K: "items", V: pyx.JsonObj{{K: "CLAUDE.md", V: tok(info)}}}})
 		case strings.HasPrefix(kv.K, "claude_md_project_") && exists:
 			p := str(info, "path")
@@ -76,11 +78,11 @@ func ssStructItemize(comps pyx.JsonObj, claude string) pyx.JsonObj {
 			if strings.HasSuffix(kv.K, "_dotclaude") {
 				d = ssStructDirname(d)
 			}
-			out = jsonObjSet(out, kv.K, pyx.JsonObj{{K: "scope", V: "tree:" + upsEncodeProjectDir(d)},
+			out = quality.JsonObjSet(out, kv.K, pyx.JsonObj{{K: "scope", V: "tree:" + upsEncodeProjectDir(d)},
 				{K: "items", V: pyx.JsonObj{{K: ssStructBasename(p), V: tok(info)}}}})
 		case kv.K == "memory_md" && exists && str(info, "path") != "":
 			proj := ssStructBasename(ssStructDirname(ssStructDirname(str(info, "path"))))
-			out = jsonObjSet(out, kv.K, pyx.JsonObj{{K: "scope", V: "project:" + proj}, {K: "items", V: pyx.JsonObj{{K: "MEMORY.md", V: tok(info)}}}})
+			out = quality.JsonObjSet(out, kv.K, pyx.JsonObj{{K: "scope", V: "project:" + proj}, {K: "items", V: pyx.JsonObj{{K: "MEMORY.md", V: tok(info)}}}})
 		}
 	}
 	names := func(comp string) []string {
@@ -97,9 +99,9 @@ func ssStructItemize(comps pyx.JsonObj, claude string) pyx.JsonObj {
 	for _, n := range names("skills") {
 		d, _ := ssStructObjVal(detail, n).(pyx.JsonObj)
 		ft, _ := ssStructObjVal(d, "frontmatter_tokens").(int64)
-		skills = jsonObjSet(skills, n, ft)
+		skills = quality.JsonObjSet(skills, n, ft)
 	}
-	out = jsonObjSet(out, "skills", pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: skills}})
+	out = quality.JsonObjSet(out, "skills", pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: skills}})
 	for _, cs := range []string{"commands", "agents"} {
 		items := pyx.JsonObj{}
 		base := ssStructNtJoin(claude, cs)
@@ -109,9 +111,9 @@ func ssStructItemize(comps pyx.JsonObj, claude string) pyx.JsonObj {
 			if ssStructIsFile(p) {
 				t = ssStructTokensFromFrontmatter(p)
 			}
-			items = jsonObjSet(items, n, t)
+			items = quality.JsonObjSet(items, n, t)
 		}
-		out = jsonObjSet(out, cs, pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: items}})
+		out = quality.JsonObjSet(out, cs, pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: items}})
 	}
 	rules, _ := ssStructObjVal(comps, "rules").(pyx.JsonObj)
 	rItems := pyx.JsonObj{}
@@ -120,13 +122,13 @@ func ssStructItemize(comps pyx.JsonObj, claude string) pyx.JsonObj {
 		fo := f.(pyx.JsonObj)
 		n, _ := ssStructObjVal(fo, "name").(string)
 		if n != "" {
-			rItems = jsonObjSet(rItems, n, tok(fo))
+			rItems = quality.JsonObjSet(rItems, n, tok(fo))
 		}
 	}
-	out = jsonObjSet(out, "rules", pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: rItems}})
+	out = quality.JsonObjSet(out, "rules", pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: rItems}})
 	for _, comp := range []string{"plugin_skills", "plugin_commands", "mcp_tools"} {
 		info, _ := ssStructObjVal(comps, comp).(pyx.JsonObj)
-		out = jsonObjSet(out, comp, pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: pyx.JsonObj{{K: "*", V: tok(info)}}}})
+		out = quality.JsonObjSet(out, comp, pyx.JsonObj{{K: "scope", V: "global"}, {K: "items", V: pyx.JsonObj{{K: "*", V: tok(info)}}}})
 	}
 	return out
 }

@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package quality
 
 // pt_quality_fstat_windows.go: os.fstat(handle.fileno()) as CPython 3.12+
 // reports it on Windows (Python/fileutils.c _Py_fstat_noraise and
@@ -34,9 +34,9 @@ type ptQFileIDInfo struct {
 	FileID             [16]byte
 }
 
-// ptQFstat returns (st_dev, st_ino, st_size) of an open file; ok=false where
+// PtQFstat returns (st_dev, st_ino, st_size) of an open file; ok=false where
 // os.fstat raises OSError.
-func ptQFstat(f *os.File) (dev, ino *big.Int, size int64, ok bool) {
+func PtQFstat(f *os.File) (dev, ino *big.Int, size int64, ok bool) {
 	h := windows.Handle(f.Fd())
 	typ, err := windows.GetFileType(h)
 	if err != nil || typ != windows.FILE_TYPE_DISK {

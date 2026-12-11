@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_flags.go: lifecycle._is_v5_feature_enabled (lifecycle.py 3654)
 // and _read_config_flag (lifecycle.py 3430) for the quality tick's v5
@@ -29,8 +29,8 @@ var ptQFeatures = map[string]ptQFeature{
 	"loop_detection":        {"TOKEN_OPTIMIZER_LOOP_DETECTION", "v5_loop_detection"},
 }
 
-// configPath is measure.CONFIG_PATH.
-func configPath(e *platform.Env) string {
+// ConfigPath is measure.CONFIG_PATH.
+func ConfigPath(e *platform.Env) string {
 	if ov := pyx.StripSpace(store.EnvOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
 		p, ok := platform.PtPathOverride(ov)
 		if !ok {
@@ -49,7 +49,7 @@ func configPath(e *platform.Env) string {
 }
 
 // ptPluginDataDirMemo is platform.PtPluginDataDir for callers that ask many times a
-// second (the dashboard prices every session and turn through pricingTier).
+// second (the dashboard prices every session and turn through PricingTier).
 // Resolving the directory costs a dozen file-system calls (symlink walks,
 // registry read). The answer is kept while the inputs it is computed from
 // (the environment) are unchanged, for at most ptPluginDataMemoTTL, so a
@@ -89,7 +89,7 @@ func ptPluginDataDirMemo() (string, bool) {
 
 // readConfig is config_cache.read(CONFIG_PATH): the dict, or {}.
 func readConfig(e *platform.Env) pyx.JsonObj {
-	f := platform.PtQReadJSON(configPath(e), false)
+	f := platform.PtQReadJSON(ConfigPath(e), false)
 	if f.State != platform.JsonFileOK {
 		return pyx.JsonObj{}
 	}
@@ -99,8 +99,8 @@ func readConfig(e *platform.Env) pyx.JsonObj {
 	return pyx.JsonObj{}
 }
 
-// readConfigFlag is _read_config_flag(key, def) on a local host.
-func readConfigFlag(e *platform.Env, key string, def any) any {
+// ReadConfigFlag is _read_config_flag(key, def) on a local host.
+func ReadConfigFlag(e *platform.Env, key string, def any) any {
 	if key == "pricing_tier" {
 		pyx.PtQFail("pricing_tier comes through the config_cache tier snapshot")
 	}
@@ -110,9 +110,9 @@ func readConfigFlag(e *platform.Env, key string, def any) any {
 	return def
 }
 
-// ptQInterpretFlag is plugin_env.interpret_flag_value (no tri-state): the
+// PtQInterpretFlag is plugin_env.interpret_flag_value (no tri-state): the
 // decision, and false when it falls through.
-func ptQInterpretFlag(v any) (bool, bool) {
+func PtQInterpretFlag(v any) (bool, bool) {
 	switch x := v.(type) {
 	case bool:
 		return x, true
@@ -144,13 +144,13 @@ func featureEnabled(e *platform.Env, name string) bool {
 	if !ok {
 		pyx.PtQFail("v5 feature not ported: " + name)
 	}
-	if v, set := resolveFeatureEnv(e, f.envVar); set {
-		if r, decisive := ptQInterpretFlag(v); decisive {
+	if v, set := ResolveFeatureEnv(e, f.envVar); set {
+		if r, decisive := PtQInterpretFlag(v); decisive {
 			return r
 		}
 	}
-	if v := readConfigFlag(e, f.configKey, nil); v != nil {
-		if r, decisive := ptQInterpretFlag(v); decisive {
+	if v := ReadConfigFlag(e, f.configKey, nil); v != nil {
+		if r, decisive := PtQInterpretFlag(v); decisive {
 			return r
 		}
 	}

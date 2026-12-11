@@ -39,6 +39,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -277,7 +279,7 @@ func flSwallow(f func()) (raised bool) {
 
 // flEnv is a fresh quality environment (measure's paths, os.environ, now).
 func flEnv() *platform.Env {
-	e, ok := ptQualityEnvLive(time.Now())
+	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
 		pyx.PtQFail("quality environment")
 	}

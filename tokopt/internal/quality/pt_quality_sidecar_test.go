@@ -1,4 +1,4 @@
-package main
+package quality
 
 import (
 	"os"
@@ -38,20 +38,20 @@ func TestReadCheckpointSidecarSlim(t *testing.T) {
 		{"empty", ``},
 	} {
 		write(c.text, time.Hour) // a new mtime for every case: the memo must not answer
-		full := readCheckpointSidecar(e, md)
+		full := ReadCheckpointSidecar(e, md)
 		want := ptQDropKey(full, "quality")
-		got := readCheckpointSidecarSlim(e, md)
+		got := ReadCheckpointSidecarSlim(e, md)
 		if !reflect.DeepEqual(got, want) || (got == nil) != (want == nil) {
 			t.Errorf("%s: slim %#v, want %#v", c.name, got, want)
 		}
-		if again := readCheckpointSidecarSlim(e, md); !reflect.DeepEqual(again, want) {
+		if again := ReadCheckpointSidecarSlim(e, md); !reflect.DeepEqual(again, want) {
 			t.Errorf("%s: second read %#v, want %#v", c.name, again, want)
 		}
 	}
 	if err := os.Remove(side); err != nil {
 		t.Fatal(err)
 	}
-	if got := readCheckpointSidecarSlim(e, md); got != nil {
+	if got := ReadCheckpointSidecarSlim(e, md); got != nil {
 		t.Errorf("missing sidecar: %#v, want nil", got)
 	}
 }

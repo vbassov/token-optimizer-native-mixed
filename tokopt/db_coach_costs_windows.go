@@ -20,6 +20,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
@@ -34,7 +37,7 @@ type dbCoachFinding struct{ severity, title, detail, fix string }
 
 // dbCoachAppendAuditFindings is append_coach_findings(components, trends, True, ...): an
 // audit that raises adds nothing.
-func dbCoachAppendAuditFindings(c *dbCtx, comps pyx.JsonObj, trends any, s *dbCoachState) {
+func dbCoachAppendAuditFindings(c *dbcore.DbCtx, comps pyx.JsonObj, trends any, s *dbCoachState) {
 	for _, fn := range []func() []dbCoachFinding{
 		func() []dbCoachFinding { return dbCoachAuditEffort(c, comps) },
 		func() []dbCoachFinding { return dbCoachAuditMonorepo(c, comps) },
@@ -55,7 +58,7 @@ func dbCoachAppendAuditFindings(c *dbCtx, comps pyx.JsonObj, trends any, s *dbCo
 }
 
 // dbCoachAuditEffort is audit_claude_effort(components, facade) (its coach fields).
-func dbCoachAuditEffort(c *dbCtx, comps pyx.JsonObj) []dbCoachFinding {
+func dbCoachAuditEffort(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 	var out []dbCoachFinding
 	var effort any
 	if sl, _ := pyx.JsonObjGet(comps, "settings_local"); pyx.PtQTruthy(sl) {
@@ -69,7 +72,7 @@ func dbCoachAuditEffort(c *dbCtx, comps pyx.JsonObj) []dbCoachFinding {
 		effort = dbPlanResolveSettings(c, "effortLevel", nil)
 	}
 	if pyx.PtQTruthy(effort) {
-		low := ssStructLower(pyx.StripSpace(ptQEnvStr(effort)))
+		low := ssStructLower(pyx.StripSpace(quality.PtQEnvStr(effort)))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbCoachFinding{"medium",
 				"Default `effortLevel` is set to \"" + low + "\"",
@@ -82,7 +85,7 @@ func dbCoachAuditEffort(c *dbCtx, comps pyx.JsonObj) []dbCoachFinding {
 				"effortLevel: \"high\" - deliberate quality choice. Uses ~15-25% more output tokens than \"medium\".", ""})
 		}
 	}
-	if env, ok := resolveFeatureEnv(c.Env, "CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
+	if env, ok := quality.ResolveFeatureEnv(c.Env, "CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
 		low := ssStructLower(pyx.StripSpace(env))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbCoachFinding{"medium",
@@ -124,7 +127,7 @@ func dbCoachAuditEffort(c *dbCtx, comps pyx.JsonObj) []dbCoachFinding {
 }
 
 // dbCoachAuditMonorepo is audit_monorepo_claude_md(components, facade) (its coach fields).
-func dbCoachAuditMonorepo(c *dbCtx, comps pyx.JsonObj) []dbCoachFinding {
+func dbCoachAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbCoachFinding {
 	type file struct {
 		path   string
 		tokens int64
@@ -208,7 +211,7 @@ func dbCoachAuditMonorepo(c *dbCtx, comps pyx.JsonObj) []dbCoachFinding {
 }
 
 // dbCoachAuditOutputStyle is audit_output_style(facade, trends) (its coach fields).
-func dbCoachAuditOutputStyle(c *dbCtx, trends any) []dbCoachFinding {
+func dbCoachAuditOutputStyle(c *dbcore.DbCtx, trends any) []dbCoachFinding {
 	if raw, ok := dbPlanResolveSettings(c, "outputStyle", nil).(string); ok {
 		cleaned := ssStructLower(pyx.StripSpace(raw))
 		for _, tok := range []string{"concise", "terse", "brief", "minimal"} {
@@ -236,13 +239,13 @@ type dbCoachCostResult struct {
 
 // dbCoachSessionCost is the parsed session's dominant-model cost (the same formula for the
 // session and for each subagent transcript).
-func dbCoachSessionCost(c *dbCtx, parsed pyx.JsonObj, tier string) (dom string, totalIn, totalOut pyx.Num, cost float64) {
+func dbCoachSessionCost(c *dbcore.DbCtx, parsed pyx.JsonObj, tier string) (dom string, totalIn, totalOut pyx.Num, cost float64) {
 	dom = dbCoachDominant(dbCoachMust(parsed, "model_usage"))
 	totalIn = dbCoachNum(dbCoachMust(parsed, "total_input_tokens"), "total_input_tokens")
 	hit := dbCoachNum(pyx.PtQGet(parsed, "cache_hit_rate", int64(0)), "cache_hit_rate")
 	cacheRead := pyx.I(pyx.PtQSafeInt(pyx.MulN(totalIn, hit).Value()))
 	totalOut = dbCoachNum(dbCoachMust(parsed, "total_output_tokens"), "total_output_tokens")
-	cost = dbPricingModelCostN(c, dom, pyx.MaxN(pyx.I(0), pyx.SubN(totalIn, cacheRead)), totalOut, cacheRead, pyx.I(0),
+	cost = dbcore.DbPricingModelCostN(c, dom, pyx.MaxN(pyx.I(0), pyx.SubN(totalIn, cacheRead)), totalOut, cacheRead, pyx.I(0),
 		tier, nil, nil, false)
 	return
 }
@@ -257,13 +260,13 @@ func dbCoachParsedUsable(parsed pyx.JsonObj) bool {
 
 // dbCoachCosts is audit.py:4641-4698: the five newest transcripts of the last 7 days, their
 // cost, their subagents' cost and their costliest prompts.
-func dbCoachCosts(c *dbCtx, s *dbCoachState) dbCoachCostResult {
+func dbCoachCosts(c *dbcore.DbCtx, s *dbCoachState) dbCoachCostResult {
 	e := dbDetectColEnv(c)
 	files := colFindAllJSONLDays(e, 7)
 	if len(files) > 5 {
 		files = files[:5]
 	}
-	tier := dbPricingTier(c)
+	tier := dbcore.DbPricingTier(c)
 	var allSub, allPrompts []pyx.JsonObj
 	totalSession, totalSub := pyx.I(0), pyx.I(0)
 	for _, f := range files {
@@ -328,7 +331,7 @@ func dbCoachSortByCost(l []pyx.JsonObj) {
 
 // dbCoachSubagentCosts is sessions._analyze_subagent_costs(path, tier): per agent type, the
 // tokens, cost and dominant model of the session's subagent transcripts.
-func dbCoachSubagentCosts(c *dbCtx, e *store.ColEnv, path, tier string) []pyx.JsonObj {
+func dbCoachSubagentCosts(c *dbcore.DbCtx, e *store.ColEnv, path, tier string) []pyx.JsonObj {
 	type entry struct {
 		tokens pyx.Num
 		cost   float64
@@ -383,14 +386,14 @@ func dbCoachSubagentCosts(c *dbCtx, e *store.ColEnv, path, tier string) []pyx.Js
 // dbCoachCostlyPrompts is sessions._extract_costly_prompts(path, tier=tier, top_n=topN): each
 // real user prompt with the usage and cost of the assistant record that answers it, costliest
 // first. An OSError while reading keeps what was read.
-func dbCoachCostlyPrompts(c *dbCtx, e *store.ColEnv, path, tier string, topN int) []pyx.JsonObj {
+func dbCoachCostlyPrompts(c *dbcore.DbCtx, e *store.ColEnv, path, tier string, topN int) []pyx.JsonObj {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // open_transcript's stat / open raises OSError: caught
 	}
 	var f io.ReadCloser
 	if st.Size() > transcript.LargeBytes {
-		f, err = colTSOpenIndexed(path) // open_transcript reads the transcript index
+		f, err = quality.ColTSOpenIndexed(path) // open_transcript reads the transcript index
 	} else {
 		f, err = os.Open(path)
 	}
@@ -523,7 +526,7 @@ type dbCoachPart struct {
 }
 
 // dbCoachBilledParts is runtime._billed_usage_parts(usage, model, tier).
-func dbCoachBilledParts(c *dbCtx, usage pyx.JsonObj, model, tier string) []dbCoachPart {
+func dbCoachBilledParts(c *dbcore.DbCtx, usage pyx.JsonObj, model, tier string) []dbCoachPart {
 	agg := dbCoachUsageBuckets(usage)
 	iters, ok := pyx.PtQGet(usage, "iterations", nil).([]any)
 	if !ok {
@@ -550,7 +553,7 @@ func dbCoachBilledParts(c *dbCtx, usage pyx.JsonObj, model, tier string) []dbCoa
 				continue
 			}
 			adv, isStr := pyx.PtQGet(d, "model", nil).(string)
-			if !isStr || adv == "" || !dbPricingIsPriced(c, adv, tier) {
+			if !isStr || adv == "" || !dbcore.DbPricingIsPriced(c, adv, tier) {
 				adv = model
 			}
 			advisors = append(advisors, dbCoachPart{adv, b})
@@ -576,10 +579,10 @@ func dbCoachBilledParts(c *dbCtx, usage pyx.JsonObj, model, tier string) []dbCoa
 }
 
 // dbCoachPriceParts is _price_usage_parts(parts, tier=tier, per_request=True, ttl_split=False).
-func dbCoachPriceParts(c *dbCtx, parts []dbCoachPart, tier string) float64 {
+func dbCoachPriceParts(c *dbcore.DbCtx, parts []dbCoachPart, tier string) float64 {
 	total := 0.0
 	for _, p := range parts {
-		total = float64(total + dbPricingModelCost(c, p.model, p.b[0], p.b[1], p.b[2], p.b[3], tier, nil, nil, true))
+		total = float64(total + dbcore.DbPricingModelCost(c, p.model, p.b[0], p.b[1], p.b[2], p.b[3], tier, nil, nil, true))
 	}
 	return total
 }
@@ -588,7 +591,7 @@ func dbCoachPriceParts(c *dbCtx, parts []dbCoachPart, tier string) float64 {
 
 // dbCoachUsageRecommendations is `_recs_ensure_fresh(); _recs_block()` (a local Claude host:
 // the block is never None). The refresh it may start is the native one (mcSelfJob).
-func dbCoachUsageRecommendations(c *dbCtx) pyx.JsonObj {
+func dbCoachUsageRecommendations(c *dbcore.DbCtx) pyx.JsonObj {
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env, stderr: io.Discard}
 	ssEHRecsFresh(sc)

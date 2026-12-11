@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -73,7 +75,7 @@ func colTBFixtureVoid(e *store.ColEnv, db *platform.SqlDB, deadline float64) pyx
 			{K: "uncovered", V: counts["uncovered"]}, {K: "pending", V: pending}}
 	}
 	projects := filepath.Join(e.ClaudeDir, "projects")
-	if len(rows) == 0 || !colIsDir(projects) {
+	if len(rows) == 0 || !quality.ColIsDir(projects) {
 		return out()
 	}
 	low, high := rows[0].when, rows[0].when

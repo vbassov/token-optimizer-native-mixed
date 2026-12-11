@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -225,7 +227,7 @@ func runAttentionScore(args []string) int {
 					{K: "critical_rules", V: mtStrList(s.rules)},
 				})
 			}
-			line(jsonDumpsIndent(pyx.JsonObj{
+			line(quality.JsonDumpsIndent(pyx.JsonObj{
 				{K: "file", V: fp},
 				{K: "sections", V: int64(len(sections))},
 				{K: "total_tokens", V: totalTokens},

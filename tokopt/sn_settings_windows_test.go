@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -80,7 +82,7 @@ func TestSnSettingsWritePreservesUnknownKeysAndOrder(t *testing.T) {
 	if !ok {
 		t.Fatal("read for write failed")
 	}
-	d = jsonObjSet(d, "model", "sonnet")
+	d = quality.JsonObjSet(d, "model", "sonnet")
 	if !ssWriteSettingsAtomic(c, d) {
 		t.Fatalf("write refused: %s", c.settings.lastRefusal)
 	}
@@ -117,7 +119,7 @@ func TestSnSettingsWriteKeepsCRLF(t *testing.T) {
 	if !ok {
 		t.Fatal("read for write failed")
 	}
-	if !ssWriteSettingsAtomic(c, jsonObjSet(d, "model", "sonnet")) {
+	if !ssWriteSettingsAtomic(c, quality.JsonObjSet(d, "model", "sonnet")) {
 		t.Fatalf("write refused: %s", c.settings.lastRefusal)
 	}
 	after, _ := snRead(t, p)
@@ -224,8 +226,8 @@ func TestSnSettingsConcurrentEditIsMerged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	d = jsonObjSet(d, "model", "sonnet")
-	d = jsonObjSet(d, "env", jsonObjSet(d[1].V.(pyx.JsonObj), "MINE", "y"))
+	d = quality.JsonObjSet(d, "model", "sonnet")
+	d = quality.JsonObjSet(d, "env", quality.JsonObjSet(d[1].V.(pyx.JsonObj), "MINE", "y"))
 	if !ssWriteSettingsAtomic(c, d) {
 		t.Fatalf("write refused: %s", c.settings.lastRefusal)
 	}
@@ -268,7 +270,7 @@ func TestSnSettingsSnapshotIsPerContext(t *testing.T) {
 	if err := os.Chtimes(p, time.Now().Add(time.Minute), time.Now().Add(time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if ssWriteSettingsAtomic(other, jsonObjSet(ssObjCopy(d), "model", "sonnet")) {
+	if ssWriteSettingsAtomic(other, quality.JsonObjSet(ssObjCopy(d), "model", "sonnet")) {
 		t.Fatal("a write without a snapshot dropped the new key")
 	}
 	if !strings.Contains(other.settings.lastRefusal, "would DROP top-level key(s): theirs") {
@@ -277,7 +279,7 @@ func TestSnSettingsSnapshotIsPerContext(t *testing.T) {
 	if c.settings.lastRefusal != "" || c.settings.snapshot == nil {
 		t.Errorf("the other context's write touched this one: %+v", c.settings)
 	}
-	if !ssWriteSettingsAtomic(c, jsonObjSet(d, "model", "sonnet")) {
+	if !ssWriteSettingsAtomic(c, quality.JsonObjSet(d, "model", "sonnet")) {
 		t.Fatalf("write refused: %s", c.settings.lastRefusal)
 	}
 	if c.settings.snapshot != nil {

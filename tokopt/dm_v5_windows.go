@@ -14,6 +14,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -40,12 +43,12 @@ func dmV5Interpret(v any, tv string) (bool, bool) {
 			return false, true
 		}
 	}
-	return ptQInterpretFlag(v)
+	return quality.PtQInterpretFlag(v)
 }
 
 // dmV5Enabled is _is_v5_feature_enabled(name): env, then config, then default.
 func dmV5Enabled(c *ssCtx, f ssV5Feature) bool {
-	if v, set := resolveFeatureEnv(c.env, f.envVar); set {
+	if v, set := quality.ResolveFeatureEnv(c.env, f.envVar); set {
 		if r, ok := dmV5Interpret(v, f.envTruthy); ok {
 			return r
 		}
@@ -59,12 +62,12 @@ func dmV5Enabled(c *ssCtx, f ssV5Feature) bool {
 }
 
 func runV5(args []string) (code int) {
-	e, ok := ptQualityEnvLive(time.Now())
+	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
 		return dmExitHandoff
 	}
 	// The root decides which program the printed command lines name (mcCmdText).
-	c := &ssCtx{env: e, home: e.ClaudeDir, plan: hookPlan{root: exFindPluginRoot()}}
+	c := &ssCtx{env: e, home: e.ClaudeDir, plan: hookPlan{root: dbcore.ExFindPluginRoot()}}
 	defer func() {
 		if r := recover(); r != nil {
 			if _, is := r.(pyx.PtQUnsure); !is {
@@ -106,7 +109,7 @@ func dmV5Run(c *ssCtx, args []string) int {
 func dmV5PrintStatus(c *ssCtx, asJSON bool) {
 	status := dmV5Status(c)
 	if asJSON {
-		c.Print(jsonDumpsIndent(status, true))
+		c.Print(quality.JsonDumpsIndent(status, true))
 		return
 	}
 	c.Print("\n  Token Optimizer v5: Active Compression Features")
@@ -181,7 +184,7 @@ func dmV5Info(c *ssCtx, args []string) int {
 // dmV5KeepwarmEnabled is _is_v5_feature_enabled("keepwarm"), which adds the
 // declined-consent rule.
 func dmV5KeepwarmEnabled(c *ssCtx) bool {
-	if v, set := resolveFeatureEnv(c.env, "TOKEN_OPTIMIZER_KEEPWARM"); set {
+	if v, set := quality.ResolveFeatureEnv(c.env, "TOKEN_OPTIMIZER_KEEPWARM"); set {
 		if r, ok := dmV5Interpret(v, ""); ok {
 			return r
 		}
@@ -239,7 +242,7 @@ func dmV5Toggle(c *ssCtx, args []string) int {
 		state = "ENABLED"
 	}
 	c.Print("  " + state + ": " + feat.label)
-	c.Print("  Stored in: " + configPath(c.env))
+	c.Print("  Stored in: " + quality.ConfigPath(c.env))
 	if enabled && feat.risk != "" && feat.risk != "None." {
 		c.Print("\n  Note: " + feat.risk)
 	}

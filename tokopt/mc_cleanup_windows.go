@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -30,7 +32,7 @@ var mcBlankRuns = pyx.LazyRe(`\n{3,}`)
 // block is cut out. It writes nothing and hands off where the removal could not
 // be done.
 func mcFindBlock(path, section string) (fresh string, found bool) {
-	if !ptQExists(path) {
+	if !quality.PtQExists(path) {
 		return "", false
 	}
 	data, err := os.ReadFile(path)
@@ -55,7 +57,7 @@ func mcRemoveBlock(path, section string) bool {
 	if !found {
 		return false
 	}
-	if platform.WriteStringAtomic(path, ptQCRLF(fresh), 0o666) != nil {
+	if platform.WriteStringAtomic(path, quality.PtQCRLF(fresh), 0o666) != nil {
 		pyx.PtQFail("instruction file that does not write")
 	}
 	return true
@@ -224,7 +226,7 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 
 	active := mcDirsAt(mcInstallPaths(registry, all))
 	stale, withSkills := 0, 0
-	if ptQExists(cache) {
+	if quality.PtQExists(cache) {
 		for _, marketplace := range mcSubdirs(cache) {
 			for _, plugin := range mcSubdirs(marketplace) {
 				for _, version := range mcSubdirs(plugin) {
@@ -273,11 +275,11 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 		return !haveEnabled || pyx.PtQTruthy(pyx.PtQGet(enabled, key, false))
 	}) {
 		skills := filepath.Join(p, "skills")
-		if !ptQExists(p) || !platform.IsDirFollow(skills) {
+		if !quality.PtQExists(p) || !platform.IsDirFollow(skills) {
 			continue
 		}
 		for _, item := range mcSubdirs(skills) {
-			if ptQExists(filepath.Join(item, "SKILL.md")) {
+			if quality.PtQExists(filepath.Join(item, "SKILL.md")) {
 				names[filepath.Base(item)] = true
 			}
 		}
@@ -285,10 +287,10 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 
 	skillsDir := filepath.Join(c.env.ClaudeDir, "skills")
 	var overlaps []string
-	if ptQExists(skillsDir) && len(names) > 0 {
+	if quality.PtQExists(skillsDir) && len(names) > 0 {
 		for _, item := range mcSubdirs(skillsDir) {
 			name := filepath.Base(item)
-			if !ptQExists(filepath.Join(item, "SKILL.md")) || !names[name] {
+			if !quality.PtQExists(filepath.Join(item, "SKILL.md")) || !names[name] {
 				continue
 			}
 			if st, err := os.Lstat(item); err == nil && st.Mode()&os.ModeSymlink != 0 {
@@ -320,7 +322,7 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 		line("  Local/plugin overlaps: none")
 	} else {
 		line("  Local/plugin overlaps: " + pyx.Itoa64(int64(len(overlaps))) + " skills loaded twice")
-		archiveName := "skills-deduped-" + localNaive(c.env, time.Now()).Format("20060102")
+		archiveName := "skills-deduped-" + quality.LocalNaive(c.env, time.Now()).Format("20060102")
 		archive := filepath.Join(backups, archiveName)
 		for _, item := range overlaps {
 			name := filepath.Base(item)
@@ -330,7 +332,7 @@ func mcPluginCleanup(c *ssCtx, line func(string), dry bool) {
 			}
 			dest := filepath.Join(archive, name)
 			err := os.MkdirAll(archive, 0o777)
-			if err == nil && ptQExists(dest) {
+			if err == nil && quality.PtQExists(dest) {
 				line("    [skip] " + name + ": already archived today")
 				continue
 			}
@@ -439,10 +441,10 @@ func runKeepwarmScheduler(args []string) (code int) {
 			return 1
 		}
 		var removed []string
-		if ptQExists(plist) && os.Remove(plist) == nil {
+		if quality.PtQExists(plist) && os.Remove(plist) == nil {
 			removed = append(removed, plist)
 		}
-		if ptQExists(marker) {
+		if quality.PtQExists(marker) {
 			_ = os.Remove(marker)
 			removed = append(removed, marker)
 		}
@@ -454,7 +456,7 @@ func runKeepwarmScheduler(args []string) (code int) {
 		return 0
 	}
 	hasMarker := mcKwReadDict(marker) != nil
-	hasPlist := ptQExists(plist)
+	hasPlist := quality.PtQExists(plist)
 	reason := gate()
 	status := pyx.JsonObj{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: mcKwLabel},
 		{K: "plist_exists", V: hasPlist}, {K: "marker_exists", V: hasMarker},
@@ -481,7 +483,7 @@ func mcKwReadDict(path string) pyx.JsonObj {
 	if err != nil || !utf8.Valid(data) {
 		return nil
 	}
-	v, jerr := colTSLoads(dkModUniversal(string(data)))
+	v, jerr := quality.ColTSLoads(dkModUniversal(string(data)))
 	if jerr == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail(filepath.Base(path) + " nested deeper than this port reads")
 	}

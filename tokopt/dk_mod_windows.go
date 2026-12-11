@@ -17,7 +17,7 @@ package main
 // _init_trends_db cannot create or migrate, and the value shapes named at the
 // pyx.PtQFail calls. An auto warm-prepare runs
 // keepwarm_auto.decide (dk_kw_policy_windows.go). Python exceptions inside
-// record() are dkModExc panics, caught where Python's `except Exception` is.
+// record() are dbcore.DkModExc panics, caught where Python's `except Exception` is.
 
 import (
 	"encoding/json"
@@ -32,6 +32,9 @@ import (
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -56,21 +59,18 @@ var dkModIDRe = pyx.LazyRe(`^[A-Za-z0-9._-]{1,128}$`)
 // dkModUsageKeys is mod_action_booking._USAGE.
 var dkModUsageKeys = [4]string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"}
 
-// dkModExc is a Python exception (its class name) raised inside record().
-type dkModExc struct{ class string }
-
-func dkModRaise(class string) { panic(dkModExc{class}) }
+func dkModRaise(class string) { panic(dbcore.DkModExc{Class: class}) }
 
 // dkModTry runs fn as `try: ... except Exception as exc:`: the class of the
-// dkModExc fn raised, "" when it returned. Hand-offs and every other panic go on.
+// dbcore.DkModExc fn raised, "" when it returned. Hand-offs and every other panic go on.
 func dkModTry(fn func()) string {
-	if x, raised := platform.CatchAs[dkModExc](fn); raised {
-		return x.class
+	if x, raised := platform.CatchAs[dbcore.DkModExc](fn); raised {
+		return x.Class
 	}
 	return ""
 }
 
-// dkModTryOnly is dkModTry for `except (classes...)`: a dkModExc of another
+// dkModTryOnly is dkModTry for `except (classes...)`: a dbcore.DkModExc of another
 // class goes on as it was raised.
 func dkModTryOnly(fn func(), classes ...string) string {
 	return dkModTryIf(fn, func(class string) bool { return containsStr(classes, class) })
@@ -80,7 +80,7 @@ func dkModTryOnly(fn func(), classes ...string) string {
 func dkModTryIf(fn func(), caught func(class string) bool) string {
 	class := dkModTry(fn)
 	if class != "" && !caught(class) {
-		panic(dkModExc{class})
+		panic(dbcore.DkModExc{Class: class})
 	}
 	return class
 }
@@ -89,11 +89,11 @@ func dkModTryIf(fn func(), caught func(class string) bool) string {
 // 'receipt-unavailable', 'exception_class': type(exc).__name__}` (deferred).
 func dkModCatch(res *pyx.JsonObj) {
 	if r := recover(); r != nil {
-		x, ok := r.(dkModExc)
+		x, ok := r.(dbcore.DkModExc)
 		if !ok {
 			panic(r)
 		}
-		*res = pyx.JsonObj{{K: "ok", V: false}, {K: "reason", V: "receipt-unavailable"}, {K: "exception_class", V: x.class}}
+		*res = pyx.JsonObj{{K: "ok", V: false}, {K: "reason", V: "receipt-unavailable"}, {K: "exception_class", V: x.Class}}
 	}
 }
 
@@ -144,14 +144,14 @@ func runModAction(args []string) (code int) {
 	if tooLarge || utf8.RuneCountInString(text) > dkModMaxChars {
 		result = dkModFail("invalid-receipt")
 	} else {
-		// colTSLoads: an int over 4300 digits is the ValueError main() catches.
-		v, jerr := colTSLoads(text)
+		// quality.ColTSLoads: an int over 4300 digits is the ValueError main() catches.
+		v, jerr := quality.ColTSLoads(text)
 		switch {
 		case notUTF8 && jerr != pyx.ErrPyJSONDecode:
 			return avNoPort("stdin bytes that are not UTF-8 inside a JSON string (Python keeps them as surrogate escapes)")
 		case jerr == pyx.ErrPyJSONUnsure:
 			return avNoPort("event JSON nested deeper than this port reads")
-		case jerr == nil && colTSHasSurrogate(v):
+		case jerr == nil && quality.ColTSHasSurrogate(v):
 			return avNoPort("a lone surrogate escape in the event (kept as a surrogate in a Python str)")
 		case jerr != nil:
 			result = dkModFail("invalid-receipt")
@@ -329,7 +329,7 @@ func (c *dkModCtx) allPrices() prices.ColPrices {
 
 func (c *dkModCtx) tierName() string {
 	if c.tierN == "" {
-		c.tierN = pricingTier(c.e.Env)
+		c.tierN = quality.PricingTier(c.e.Env)
 	}
 	return c.tierN
 }
@@ -833,7 +833,7 @@ func dkModFileID(path string) (*big.Int, *big.Int) {
 	}
 	f := os.NewFile(uintptr(h), path)
 	defer f.Close()
-	dev, ino, _, ok := ptQFstat(f)
+	dev, ino, _, ok := quality.PtQFstat(f)
 	if !ok {
 		pyx.PtQFail("file identity unavailable")
 	}

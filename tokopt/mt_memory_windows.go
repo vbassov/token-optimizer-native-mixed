@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -467,7 +469,7 @@ func runMemoryReview(args []string) int {
 			}
 		}
 		emit := func(v pyx.JsonObj) int {
-			line(jsonDumpsIndent(v, true))
+			line(quality.JsonDumpsIndent(v, true))
 			return 0
 		}
 

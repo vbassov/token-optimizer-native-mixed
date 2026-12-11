@@ -24,6 +24,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -44,7 +47,7 @@ const (
 func (k *mcKwt) detectRealized(now float64) (realized int64) {
 	defer func() {
 		if r := recover(); r != nil {
-			if _, ok := r.(dkModExc); ok {
+			if _, ok := r.(dbcore.DkModExc); ok {
 				panic(r)
 			}
 		}
@@ -58,7 +61,7 @@ func (k *mcKwt) detectRealized(now float64) (realized int64) {
 		for _, r := range rows {
 			if st := pyx.PtQGet(r, "status", nil); dkModStrIs(st, "realized") || dkModStrIs(st, "loss") {
 				if key := pyx.PtQGet(r, "pause_key", nil); pyx.PtQTruthy(key) {
-					booked[ptQPyStr(key)] = true
+					booked[quality.PtQPyStr(key)] = true
 				}
 			}
 		}
@@ -85,7 +88,7 @@ func (k *mcKwt) detectRealized(now float64) (realized int64) {
 			func() {
 				defer func() { _ = recover() }()
 				k.logAppend(pyx.JsonObj{{K: "ts", V: now}, {K: "event", V: "detect_realized_error"},
-					{K: "session_id", V: dkModHead(ptQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
+					{K: "session_id", V: dkModHead(quality.PtQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
 			}()
 		}
 		// unsure: this pause books nothing this tick
@@ -134,7 +137,7 @@ func (k *mcKwt) detectOne(rec pyx.JsonObj, now float64, booked map[string]bool, 
 	if turn == nil {
 		return false
 	}
-	resume := keepwarmEpoch(k.x.e.Env, pyx.PtQGet(turn, "timestamp", nil))
+	resume := quality.KeepwarmEpoch(k.x.e.Env, pyx.PtQGet(turn, "timestamp", nil))
 	ttl := int64(300)
 	if dkModStrIs(pyx.PtQGet(rec, "ttl_kind", nil), "1h") {
 		ttl = 3600
@@ -319,7 +322,7 @@ func (k *mcKwt) firstUsageAfter(tp, armTS any) pyx.JsonObj {
 		if !isD {
 			pyx.PtQFail("a parsed turn that is not a dict")
 		}
-		ep := keepwarmEpoch(k.x.e.Env, pyx.PtQGet(d, "timestamp", nil))
+		ep := quality.KeepwarmEpoch(k.x.e.Env, pyx.PtQGet(d, "timestamp", nil))
 		if ep == nil || *ep <= float64(boundary+0.001) {
 			continue
 		}
@@ -431,7 +434,7 @@ func (k *mcKwt) reloadValue(rec pyx.JsonObj) float64 {
 // pauseNet is savings_story.keepwarm_pause_net(facade, record, now, rows):
 // ok=false for its None.
 func (k *mcKwt) pauseNet(rec pyx.JsonObj, now float64, rows []pyx.JsonObj) (float64, bool) {
-	sid := ptQPyStr(dkModOr(pyx.PtQGet(rec, "session_id", nil), ""))
+	sid := quality.PtQPyStr(dkModOr(pyx.PtQGet(rec, "session_id", nil), ""))
 	start := dkModFloat(dkModOr(pyx.PtQGet(rec, "ts", nil), int64(0)))
 	var pauseKey any
 	hasKey := false
@@ -441,7 +444,7 @@ func (k *mcKwt) pauseNet(rec pyx.JsonObj, now float64, rows []pyx.JsonObj) (floa
 	}
 	var outcomes []pyx.JsonObj
 	for _, row := range rows {
-		if ptQPyStr(dkModOr(pyx.PtQGet(row, "session_id", nil), "")) != sid {
+		if quality.PtQPyStr(dkModOr(pyx.PtQGet(row, "session_id", nil), "")) != sid {
 			continue
 		}
 		if st := pyx.PtQGet(row, "status", nil); !dkModStrIs(st, "ok") && !dkModStrIs(st, "error") && !dkModStrIs(st, "timeout") {

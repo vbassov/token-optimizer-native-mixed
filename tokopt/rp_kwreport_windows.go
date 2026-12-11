@@ -22,6 +22,9 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -33,7 +36,7 @@ const rpKWDBMissing = "unable to open database file"
 
 // rpKWVerifiedKeys is the pause_key query of keepwarm_economics.verified_summary: the
 // hash keys, or errMsg when Python raises a message this port reproduces.
-func rpKWVerifiedKeys(c *dbCtx) (keys map[string]bool, errMsg string) {
+func rpKWVerifiedKeys(c *dbcore.DbCtx) (keys map[string]bool, errMsg string) {
 	if _, err := os.Stat(c.TrendsDB); err != nil && os.IsNotExist(err) {
 		return nil, rpKWDBMissing
 	}
@@ -66,19 +69,19 @@ func rpKWVerifiedRows(rows []pyx.JsonObj, keys map[string]bool) []pyx.JsonObj {
 
 // rpKWFeatureEnabled is lifecycle._is_v5_feature_enabled("keepwarm").
 func rpKWFeatureEnabled(e *store.ColEnv) bool {
-	if v, set := resolveFeatureEnv(e.Env, "TOKEN_OPTIMIZER_KEEPWARM"); set {
-		if r, ok := ptQInterpretFlag(v); ok {
+	if v, set := quality.ResolveFeatureEnv(e.Env, "TOKEN_OPTIMIZER_KEEPWARM"); set {
+		if r, ok := quality.PtQInterpretFlag(v); ok {
 			return r
 		}
 	}
-	cfg := readConfigFlag(e.Env, "v5_keepwarm", nil)
+	cfg := quality.ReadConfigFlag(e.Env, "v5_keepwarm", nil)
 	if cfg == nil {
-		if s, ok := readConfigFlag(e.Env, "keepwarm_consent", "unasked").(string); ok && s == "declined" {
+		if s, ok := quality.ReadConfigFlag(e.Env, "keepwarm_consent", "unasked").(string); ok && s == "declined" {
 			return false
 		}
 	}
 	if cfg != nil {
-		if r, ok := ptQInterpretFlag(cfg); ok {
+		if r, ok := quality.PtQInterpretFlag(cfg); ok {
 			return r
 		}
 	}
@@ -86,7 +89,7 @@ func rpKWFeatureEnabled(e *store.ColEnv) bool {
 }
 
 // rpKWGate is cache_policy.keepwarm_gate(): always (False, reason).
-func rpKWGate(c *dbCtx, kw *dkModCtx, rows []pyx.JsonObj, keys map[string]bool, keysErr string, now float64) string {
+func rpKWGate(c *dbcore.DbCtx, kw *dkModCtx, rows []pyx.JsonObj, keys map[string]bool, keysErr string, now float64) string {
 	if v, _ := kw.env("TOKEN_OPTIMIZER_KEEPWARM_PING"); v != "" {
 		return "ping-process"
 	}
@@ -180,7 +183,7 @@ func rpKWSchedulerStatus(kw *dkModCtx) pyx.JsonObj {
 	markerFile := platform.PtQReadJSON(filepath.Join(kw.snap, mcKwMarker), false)
 	_, markerDict := markerFile.V.(pyx.JsonObj)
 	hasMarker := markerFile.State == platform.JsonFileOK && markerDict
-	hasPlist := ptQExists(plist)
+	hasPlist := quality.PtQExists(plist)
 	reason := kw.kwHeadlessDisabled() // keepwarm_safety.scheduler_gate
 	if reason == "" && kw.kwTripwireMode() == "off" {
 		reason = "tripwire-off"
@@ -212,10 +215,10 @@ func rpKWSidecarGet(path, key string) (any, bool) {
 
 // rpKWReport is cache_policy.keepwarm_report(): the report, or errMsg where it raises a
 // message this port reproduces.
-func rpKWReport(c *dbCtx, kw *dkModCtx, now float64) (rep pyx.JsonObj, errMsg string) {
+func rpKWReport(c *dbcore.DbCtx, kw *dkModCtx, now float64) (rep pyx.JsonObj, errMsg string) {
 	billing := kw.kwBillingMode()
 	consent := kw.kwConsent()
-	limitsLab := pyx.PtQTruthy(readConfigFlag(kw.e.Env, "keepwarm_limits_lab", false))
+	limitsLab := pyx.PtQTruthy(quality.ReadConfigFlag(kw.e.Env, "keepwarm_limits_lab", false))
 	rows := dbCacheLedgerRows(c)
 	keys, keysErr := rpKWVerifiedKeys(c)
 	gateReason := rpKWGate(c, kw, rows, keys, keysErr, now)
@@ -302,7 +305,7 @@ func runKeepwarmReport(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		asJSON := containsStr(args, "--json")
 		c := rpDbCtx()
-		defer c.close()
+		defer c.Close()
 		ce, ok := newColEnvLive(time.Now())
 		if !ok {
 			pyx.PtQFail("remote host or unresolvable claude dir")
@@ -311,8 +314,8 @@ func runKeepwarmReport(args []string) int {
 		var rep pyx.JsonObj
 		var errMsg string
 		func() {
-			defer dbGuard(dbCacheGuard)
-			rep, errMsg = rpKWReport(c, kw, dbEpoch(time.Now()))
+			defer dbcore.DbGuard(dbcore.DbCacheGuard)
+			rep, errMsg = rpKWReport(c, kw, dbcore.DbEpoch(time.Now()))
 		}()
 		if errMsg != "" {
 			if asJSON {

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -20,7 +22,7 @@ const (
 )
 
 // dbLoadDays is resolve_days(load(runtime_dir), db_path): the window of a build.
-func dbLoadDays(c *dbCtx) int {
+func dbLoadDays(c *dbcore.DbCtx) int {
 	path := filepath.Join(c.RuntimeDir, "token-optimizer", "dashboard-history.json")
 	if st, err := os.Lstat(path); err != nil || st.Mode()&os.ModeSymlink != 0 || st.Size() > 1024 {
 		return dbDefaultDays
@@ -29,7 +31,7 @@ func dbLoadDays(c *dbCtx) int {
 	if f.State != platform.JsonFileOK {
 		return dbDefaultDays
 	}
-	v, _ := dbGet(f.V, "days")
+	v, _ := dbcore.DbGet(f.V, "days")
 	switch x := v.(type) {
 	case string:
 		if x == "all" {
@@ -45,7 +47,7 @@ func dbLoadDays(c *dbCtx) int {
 
 // dbAllDays is the "all" window: from the earliest activity day in trends.db
 // (1900-01-01 without one).
-func dbAllDays(c *dbCtx) int {
+func dbAllDays(c *dbcore.DbCtx) int {
 	var earliest time.Time
 	note := func(s string) bool { // date.fromisoformat; false = ValueError
 		for _, layout := range []string{"2006-01-02", "20060102"} {
@@ -68,7 +70,7 @@ func dbAllDays(c *dbCtx) int {
 	if earliest.IsZero() {
 		earliest = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 	}
-	days := int((dbDate(c.Now(), c.Loc).Unix()-earliest.Unix())/86400) + 1
+	days := int((dbcore.DbDate(c.Now(), c.Loc).Unix()-earliest.Unix())/86400) + 1
 	return max(dbDefaultDays, days)
 }
 

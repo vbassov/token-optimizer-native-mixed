@@ -29,6 +29,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -72,7 +74,7 @@ type upsVerbosity struct {
 // upsVerbosityMinFill is _VERBOSITY_NUDGE_MIN_FILL (computed when measure is
 // imported; a clamped value prints a warning to the real stderr then).
 func upsVerbosityMinFill(e *platform.Env) int64 {
-	raw := intEnv(e, "TOKEN_OPTIMIZER_VERBOSITY_MIN_FILL", 25)
+	raw := quality.IntEnv(e, "TOKEN_OPTIMIZER_VERBOSITY_MIN_FILL", 25)
 	if raw < 1 || raw > 74 {
 		pyx.PtQFail("TOKEN_OPTIMIZER_VERBOSITY_MIN_FILL outside 1-74 (a warning at measure import)")
 	}
@@ -82,8 +84,8 @@ func upsVerbosityMinFill(e *platform.Env) int64 {
 // upsConciseStyleActive is subscription_audits.is_concise_output_style_active.
 func upsConciseStyleActive(e *platform.Env) bool {
 	var raw any
-	for _, p := range settingsEnvPaths(e) {
-		loaded := loadSettingsFile(e, p)
+	for _, p := range quality.SettingsEnvPaths(e) {
+		loaded := quality.LoadSettingsFile(e, p)
 		if loaded == nil {
 			continue
 		}
@@ -185,7 +187,7 @@ func upsRequestOutputs(path string) (before, outs []int64, ok bool) {
 // upsSavingsRowFor is trends._log_savings_event's planning (model=None,
 // cost_per_mtok=None) for an output-class event.
 func upsSavingsRowFor(e *platform.Env, eventType string, tokens int64, sid, detail string) *upsSavingsRow {
-	model, ok := resolveSessionModelTier12(e, sid)
+	model, ok := quality.ResolveSessionModelTier12(e, sid)
 	if !ok {
 		m, ok := prrTrendsModel()
 		if !ok {
@@ -198,10 +200,10 @@ func upsSavingsRowFor(e *platform.Env, eventType string, tokens int64, sid, deta
 	default:
 		model = "sonnet"
 	}
-	tables := ptQEnvUpsPriceTables(e, pricingTier(e))
-	card, has := tables.models[model]
+	tables := ptQEnvUpsPriceTables(e, quality.PricingTier(e))
+	card, has := tables.Models[model]
 	if !has {
-		card = tables.models["sonnet"]
+		card = tables.Models["sonnet"]
 	}
 	rate, has := card["output"]
 	if !has {
@@ -252,7 +254,7 @@ func ptSavingsRow(eventType string, tokens int64, cost float64, sid string, uuid
 
 // upsCalibrate plans _calibrate_prior_verbosity_nudges(session_id, filepath).
 func upsCalibrate(e *platform.Env, rawSID, filepath string, outputs func() ([]int64, []int64, bool)) *upsSavingsRow {
-	if !ptQExists(filepath) {
+	if !quality.PtQExists(filepath) {
 		return nil
 	}
 	sid := pyx.StripSpace(rawSID)
@@ -388,7 +390,7 @@ func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 	filepath, guessed := "", false
 	switch tp := in["transcript_path"].(type) {
 	case string:
-		if tp != "" && ptQExists(tp) {
+		if tp != "" && quality.PtQExists(tp) {
 			filepath = tp
 		}
 	case nil:
@@ -399,22 +401,22 @@ func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 	}
 	if filepath == "" {
 		guessed = true
-		p, ok := pfCurrentTranscript(e, "") // _find_current_session_jsonl
+		p, ok := quality.PfCurrentTranscript(e, "") // _find_current_session_jsonl
 		if !ok {
 			return nil
 		}
 		filepath = p
 	}
-	v.cachePath = cachePathFor(e, filepath)
+	v.cachePath = quality.CachePathFor(e, filepath)
 	var cached pyx.JsonObj
-	if ptQExists(v.cachePath) {
-		cached = ptQReadQualityCache(v.cachePath)
+	if quality.PtQExists(v.cachePath) {
+		cached = quality.PtQReadQualityCache(v.cachePath)
 	}
 	if len(cached) == 0 {
 		return nil
 	}
-	fill := ptQOr(pyx.PtQGet(cached, "fill_pct", int64(0)), int64(0))
-	score := ptQOr(pyx.PtQGet(cached, "score", int64(100)), int64(100))
+	fill := quality.PtQOr(pyx.PtQGet(cached, "fill_pct", int64(0)), int64(0))
+	score := quality.PtQOr(pyx.PtQGet(cached, "score", int64(100)), int64(100))
 	eff := pyx.PtQGet(cached, "session_efficiency", int64(100))
 	if eff == nil {
 		eff = int64(100)
@@ -463,17 +465,17 @@ func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 	// From here a TypeError (a non-number in the cache) ends the call with "".
 	stop := func() *upsVerbosity { return v }
 	if pyx.PtQTruthy(pyx.PtQGet(cached, "context_window_contradicted", nil)) {
-		v.diag += "[Token Optimizer] Context window looks misdetected" + ptQFormatWindowNote(cached) +
+		v.diag += "[Token Optimizer] Context window looks misdetected" + quality.PtQFormatWindowNote(cached) +
 			": observed tokens exceed it, so the fill percentage is suppressed. " +
 			"Set TOKEN_OPTIMIZER_CONTEXT_SIZE to your real window.\n"
 		return v
 	}
-	now := ptQEpoch(e.Now)
-	count, ok := pyx.PtQNumOf(ptQOr(pyx.PtQGet(cached, "nudge_count", int64(0)), int64(0)))
+	now := quality.PtQEpoch(e.Now)
+	count, ok := pyx.PtQNumOf(quality.PtQOr(pyx.PtQGet(cached, "nudge_count", int64(0)), int64(0)))
 	if !ok {
 		return stop()
 	}
-	last, ok := pyx.PtQNumOf(ptQOr(pyx.PtQGet(cached, "last_nudge_time", int64(0)), int64(0)))
+	last, ok := pyx.PtQNumOf(quality.PtQOr(pyx.PtQGet(cached, "last_nudge_time", int64(0)), int64(0)))
 	if !ok {
 		return stop()
 	}
@@ -488,7 +490,7 @@ func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 		return stop()
 	}
 	if pyx.GE(fillN, pyx.I(90)) {
-		v.diag += "[Token Optimizer] Context at " + ptQFormatContextFill(fill, cached) +
+		v.diag += "[Token Optimizer] Context at " + quality.PtQFormatContextFill(fill, cached) +
 			" — consider /compact or /clear. Verbosity nudge suppressed to avoid adding tokens.\n"
 		return v
 	}
@@ -500,7 +502,7 @@ func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 	var nudge string
 	switch {
 	case strong:
-		nudge = "[Token Optimizer] Context " + ptQFormatContextFill(fill, cached) + ", resource health " + ptQFmt0f(scoreN) + "/100. " +
+		nudge = "[Token Optimizer] Context " + quality.PtQFormatContextFill(fill, cached) + ", resource health " + quality.PtQFmt0f(scoreN) + "/100. " +
 			"Answer in a focused and spartan way, as if the user has ADHD. Cut everything " +
 			"that is not the answer itself. Think as long as you need, and size code, " +
 			"diffs and file contents to the task."
@@ -510,8 +512,8 @@ func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 			return stop()
 		}
 		if pyx.LT(effN, pyx.I(upsVerbosityEfficiency)) {
-			nudge = "[Token Optimizer] Context " + ptQFormatContextFill(fill, cached) + ", " +
-				"session efficiency " + ptQFmt0f(effN) + "/100. " +
+			nudge = "[Token Optimizer] Context " + quality.PtQFormatContextFill(fill, cached) + ", " +
+				"session efficiency " + quality.PtQFmt0f(effN) + "/100. " +
 				"Answer in a focused and spartan way, as if the user has ADHD. " +
 				"Think as long as you need, and size code, diffs and file contents to the task."
 		}
@@ -524,7 +526,7 @@ func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 
 	// The nudge's own row: 0 tokens, the pre-nudge output stats.
 	var avg, turns int64
-	if ptQExists(filepath) {
+	if quality.PtQExists(filepath) {
 		if _, o, ok := outputs(); ok && len(o) > 0 {
 			var sum int64
 			for _, x := range o {
@@ -538,14 +540,14 @@ func upsPlanVerbosity(e *platform.Env, in map[string]any) *upsVerbosity {
 	if strong {
 		tier = "strong"
 	}
-	detail := "fill=" + ptQFmt0f(fillN) + "% score=" + ptQFmt0f(scoreN) + " tier=" + tier +
+	detail := "fill=" + quality.PtQFmt0f(fillN) + "% score=" + quality.PtQFmt0f(scoreN) + " tier=" + tier +
 		" pre_avg_out=" + strconv.FormatInt(avg, 10) + " pre_turns=" + strconv.FormatInt(turns, 10) + " unit=req"
 	v.steer = upsSavingsRowFor(e, "verbosity_steer", 0, calSID, detail)
 
 	// The cooldown fields, written back into the cache.
-	out := ptQDeepCopy(cached).(pyx.JsonObj)
-	out = jsonObjSet(out, "nudge_count", pyx.AddN(count, pyx.I(1)).Value())
-	out = jsonObjSet(out, "last_nudge_time", now)
+	out := quality.PtQDeepCopy(cached).(pyx.JsonObj)
+	out = quality.JsonObjSet(out, "nudge_count", pyx.AddN(count, pyx.I(1)).Value())
+	out = quality.JsonObjSet(out, "last_nudge_time", now)
 	v.cacheJSON = pyx.JsonDumps(out, true, false)
 	return v
 }

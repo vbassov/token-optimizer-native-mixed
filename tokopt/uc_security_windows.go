@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -122,7 +124,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		{K: "dashboard_html", V: ucFileInfo(filepath.Join(c.snap, "dashboard.html"))},
 		{K: "daemon_token", V: ucFileInfo(tokenPath)},
 		{K: "daemon_logs", V: ucDirInfo(logDir)},
-		{K: "config", V: ucFileInfo(configPath(c.env))},
+		{K: "config", V: ucFileInfo(quality.ConfigPath(c.env))},
 		{K: "checkpoint_events", V: ucFileInfo(filepath.Join(state, "checkpoint-events.jsonl"))},
 	}
 	consent := c.readConfigFlag("enterprise_consent_shown", false)
@@ -143,7 +145,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		}
 	}
 
-	period := pyx.PtQGet(readSettingsJSON(c.env), "cleanupPeriodDays", nil)
+	period := pyx.PtQGet(quality.ReadSettingsJSON(c.env), "cleanupPeriodDays", nil)
 
 	var pid any
 	running := false
@@ -157,7 +159,7 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		bind = "127.0.0.1"
 	}
 	token := ucFileInfo(tokenPath)
-	tokenExists := ptQExists(tokenPath)
+	tokenExists := quality.PtQExists(tokenPath)
 	version := ssDmnVersion(c)
 	generated := pyx.PtPyNowISO(time.Now())
 
@@ -168,17 +170,17 @@ func ucSecurityReport(c *ssCtx, asJSON bool) {
 		return none
 	}
 	retention := pyx.JsonObj{
-		{K: "checkpoint_days", V: intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
-		{K: "checkpoint_max", V: intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
-		{K: "quality_cache_days", V: unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
-		{K: "archive_hours", V: intEnv(c.env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
-		{K: "trends_days", V: unlimited(intEnv(c.env, "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
+		{K: "checkpoint_days", V: quality.IntEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
+		{K: "checkpoint_max", V: quality.IntEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
+		{K: "quality_cache_days", V: unlimited(quality.IntEnv(c.env, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
+		{K: "archive_hours", V: quality.IntEnv(c.env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
+		{K: "trends_days", V: unlimited(quality.IntEnv(c.env, "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
 		{K: "session_store_hours", V: store.PtStoreRetentionHours()},
-		{K: "checkpoint_event_max", V: intEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
+		{K: "checkpoint_event_max", V: quality.IntEnv(c.env, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},
 	}
 
 	if asJSON {
-		c.Print(jsonDumpsIndent(pyx.JsonObj{
+		c.Print(quality.JsonDumpsIndent(pyx.JsonObj{
 			{K: "report_version", V: int64(1)}, {K: "generated_at", V: generated}, {K: "token_optimizer_version", V: version},
 			{K: "runtime", V: pyx.JsonObj{{K: "name", V: "claude"}, {K: "label", V: "Claude Code"},
 				{K: "home", V: mtPathStr(c.env.ClaudeDir)}, {K: "plugin_data", V: mtPathStr(c.snap)}}},

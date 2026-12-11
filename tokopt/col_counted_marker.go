@@ -15,6 +15,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -133,7 +136,7 @@ func colCtdMarkerPass(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadlin
 			colCtdMarkIncomplete(db, key, detail, nil)
 		case colCtdJSONEqStr(colCtdGet(detail, "version"), colCtdPricingVersion) &&
 			!store.ColTruthy(colCtdGet(detail, "refresh_incomplete")) &&
-			colCtdEqDB(old["transcript_mtime"], colStatMtime(fst)) &&
+			quality.ColCtdEqDB(old["transcript_mtime"], colStatMtime(fst)) &&
 			colCtdJSONEqInt(colCtdGet(detail, "file_size"), fst.Size()):
 			continue
 		case !colCtdJSONEqStr(colCtdGet(detail, "attempted_version"), colCtdPricingVersion) ||
@@ -220,7 +223,7 @@ func colCtdMarkerPass(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadlin
 
 // colCtdMarkerFile is the body of the marker backfill's per-file loop.
 func colCtdMarkerFile(db *platform.SqlDB, sp string, oldBySession map[string][]colCtdRow, stored map[string]colCtdRow,
-	eraEpoch float64, tables upsPriceTables, st *colCtdMarkStats) {
+	eraEpoch float64, tables dbcore.UpsPriceTables, st *colCtdMarkStats) {
 	sid := platform.PathStem(sp)
 	oldRows := oldBySession[sid]
 	markAll := func(proof *colCtdProof) {
@@ -279,7 +282,7 @@ func colCtdMarkerFile(db *platform.SqlDB, sp string, oldBySession map[string][]c
 		if size := colCtdGet(detail, "file_size"); size != nil {
 			continuous = colCtdPrefixMatches(proof, size, colCtdGet(detail, "file_sha256"))
 		} else {
-			continuous = old["transcript_mtime"] == nil || colCtdEqDB(old["transcript_mtime"], colStatMtime(stat()))
+			continuous = old["transcript_mtime"] == nil || quality.ColCtdEqDB(old["transcript_mtime"], colStatMtime(stat()))
 			continuous = colCtdMarkerIdentity(old, turns, compacts, markers, tables, continuous)
 		}
 		if !continuous {
@@ -316,7 +319,7 @@ func colCtdMarkerFile(db *platform.SqlDB, sp string, oldBySession map[string][]c
 // colCtdMarkerIdentity is the try block that re-derives an old marker row
 // without a digest: (ValueError, IndexError, TypeError) -> False.
 func colCtdMarkerIdentity(old colCtdRow, turns []colCtdTurn, compacts []int64, markers []colCtdMarker,
-	tables upsPriceTables, continuous bool) bool {
+	tables dbcore.UpsPriceTables, continuous bool) bool {
 	key := old["event_key"].(string)
 	i := strings.LastIndex(key, ":")
 	if i < 0 {
@@ -345,7 +348,7 @@ func colCtdMarkerIdentity(old colCtdRow, turns []colCtdTurn, compacts []int64, m
 		tok = m.tok
 	}
 	prev := colCtdScoreDetail(turns, compacts, ev, tok, tables, false)
-	return continuous && colCtdEqDB(old["event_ts"], colCtdISO(ev)) && colCtdEqDB(old["tokens"], tok) &&
-		prev.observed && colCtdEqDB(old["reread_tokens"], prev.rereadTokens) &&
-		colCtdEqDB(old["turns_counted"], prev.turnsCounted)
+	return continuous && quality.ColCtdEqDB(old["event_ts"], colCtdISO(ev)) && quality.ColCtdEqDB(old["tokens"], tok) &&
+		prev.observed && quality.ColCtdEqDB(old["reread_tokens"], prev.rereadTokens) &&
+		quality.ColCtdEqDB(old["turns_counted"], prev.turnsCounted)
 }

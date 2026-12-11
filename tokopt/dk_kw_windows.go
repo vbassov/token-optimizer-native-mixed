@@ -25,6 +25,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -275,9 +277,9 @@ func dkKwFixed2(f float64) string {
 
 // kwSetFlag is keepwarm_auto._set_flag(facade, enabled).
 func (c *dkModCtx) kwSetFlag(on bool) {
-	_ = readConfigFlag(c.e.Env, "keepwarm_auto", false)
+	_ = quality.ReadConfigFlag(c.e.Env, "keepwarm_auto", false)
 	(&ssCtx{env: c.e.Env}).writeConfigFlag("keepwarm_auto", on)
-	if readConfigFlag(c.e.Env, "keepwarm_auto", nil) != on {
+	if quality.ReadConfigFlag(c.e.Env, "keepwarm_auto", nil) != on {
 		dkModRaise("OSError") // Keep-warm preference could not be saved
 	}
 }

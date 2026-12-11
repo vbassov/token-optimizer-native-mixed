@@ -1,4 +1,4 @@
-package main
+package quality
 
 import (
 	"testing"
@@ -11,7 +11,7 @@ import (
 // invalid text keeps the default, a huge number keeps everything.
 func TestPtRetentionKnobsNeverPruneMore(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
-	old := ptQCheckpoint{path: `C:\x\s-a.md`, filename: "s-a.md", created: now.AddDate(-1, 0, 0), mtime: now.AddDate(-1, 0, 0)}
+	old := PtQCheckpoint{Path: `C:\x\s-a.md`, Filename: "s-a.md", Created: now.AddDate(-1, 0, 0), Mtime: now.AddDate(-1, 0, 0)}
 	pruned := func(days string) int {
 		e := &platform.Env{Now: now, Lookup: func(k string) (string, bool) {
 			if k == "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS" {
@@ -19,7 +19,7 @@ func TestPtRetentionKnobsNeverPruneMore(t *testing.T) {
 			}
 			return "", false
 		}}
-		return len(checkpointsToPrune(e, []ptQCheckpoint{old}))
+		return len(checkpointsToPrune(e, []PtQCheckpoint{old}))
 	}
 	for _, huge := range []string{"200000", "700000000", "99999999999999999999"} {
 		if n := pruned(huge); n != 0 {

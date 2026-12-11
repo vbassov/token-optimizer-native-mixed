@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -76,7 +79,7 @@ type upsColdWarn struct {
 	gapKey, stateJSON string
 	told              float64
 	text              string
-	event             *ptQPlannedEvent
+	event             *quality.PtQPlannedEvent
 }
 
 // upsKeepwarmTTL is cache_policy._keepwarm_ttl_kind(usage) == "1h".
@@ -144,9 +147,9 @@ func upsColdTexts(e *platform.Env, context int64, model any, idle float64, ttl s
 	hours, mins := minutes/60, minutes%60
 	size := upsCommas(strconv.FormatFloat(float64(context)/1000, 'f', 0, 64)) + "K tokens at write price"
 	if m, isStr := model.(string); isStr {
-		tables := ptQEnvUpsPriceTables(e, pricingTier(e))
+		tables := ptQEnvUpsPriceTables(e, quality.PricingTier(e))
 		ctx := context
-		card := upsExactCard(m, tables, &ctx)
+		card := dbcore.UpsExactCard(m, tables, &ctx)
 		key := "cache_write"
 		if ttl == "1h" {
 			key = "cache_write_1h"
@@ -175,8 +178,8 @@ func upsPlanColdWarn(e *platform.Env, dir, marker, sid, projectDir, gapKey strin
 		`,"ttl":"` + ttl + `","session_id":` + pyx.JsonDumps(sid, true, false) + `,"project_id":"` + hex.EncodeToString(sum[:]) + `"}`
 	// The event's texts go through credential_patterns: where redaction cannot
 	// run, the warning is still told and no event row is written.
-	if ptCompressionLogSure() {
-		w.event = planCompressionEvent(e, ptQCompressionEvent{feature: "cold_guard", sessionID: sid, detail: "warn", tier: "estimated"})
+	if quality.PtCompressionLogSure() {
+		w.event = quality.PlanCompressionEvent(e, quality.PtQCompressionEvent{Feature: "cold_guard", SessionID: sid, Detail: "warn", Tier: "estimated"})
 	}
 	return w
 }
@@ -218,7 +221,7 @@ func (w *upsColdWarn) publish() bool {
 
 // run publishes the marker, logs the compression event and returns the
 // systemMessage line ("" when another hook told first).
-func (w *upsColdWarn) run(r *ptRun) string {
+func (w *upsColdWarn) run(r *quality.PtRun) string {
 	if w == nil {
 		return ""
 	}
@@ -228,9 +231,9 @@ func (w *upsColdWarn) run(r *ptRun) string {
 	if !w.publish() {
 		return ""
 	}
-	r.redactStatus() // _log_compression_event's first redaction writes the status file
+	r.RedactStatus() // _log_compression_event's first redaction writes the status file
 	if w.event != nil {
-		runCompressionEvent(w.e, w.event)
+		quality.RunCompressionEvent(w.e, w.event)
 	}
 	return pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: w.text}}, true, false) + "\n"
 }

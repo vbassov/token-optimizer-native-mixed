@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -34,7 +36,7 @@ func TestTranscriptIndexReadWhileLocked(t *testing.T) {
 	}
 	lines := func() (int, error) {
 		t.Helper()
-		r, err := colTSOpenIndexed(path)
+		r, err := quality.ColTSOpenIndexed(path)
 		if err != nil {
 			return 0, err
 		}

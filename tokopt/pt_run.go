@@ -16,8 +16,9 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -33,38 +34,6 @@ const (
 	ptDeadlineNotice = "[Token Optimizer] hook budget exceeded; skipping\n"
 )
 
-// ptRun is the state of one native run.
-type ptRun struct {
-	snap       string
-	statusOnce sync.Once
-	stdout     io.Writer
-	stderr     io.Writer
-	dl         *ptDeadline // the runner's deadline (leases wait at most its remaining time)
-}
-
-// redactStatus is the first credential_patterns._custom_state() call of the
-// process (its status file write).
-func (r *ptRun) redactStatus() {
-	r.statusOnce.Do(func() { redact.WriteRedactStatus(time.Now()) })
-}
-
-// ptRedactStatusSure: redact.WriteRedactStatus would write (it is certain of
-// Python's path and content, and of the custom pattern state redaction
-// uses), checked before any native run that redacts.
-func ptRedactStatusSure() bool {
-	_, why := redact.RdCustomLoad()
-	redact.RdNoteFailedLoad(why)
-	return why == ""
-}
-
-// ptRedactStatusWhy names why ptRedactStatusSure said no.
-func ptRedactStatusWhy() string {
-	if _, why := redact.RdCustomLoad(); why != "" {
-		return why
-	}
-	return redact.RdWhyStatus
-}
-
 func isAbsClean(p string) bool {
 	return len(p) > 0 && p == filepath.Clean(p) && filepath.IsAbs(p)
 }
@@ -73,7 +42,7 @@ func isAbsClean(p string) bool {
 type ptHandler struct {
 	name   string
 	budget float64 // the entry budget (before the fair share)
-	run    func(r *ptRun) string
+	run    func(r *quality.PtRun) string
 }
 
 // ptEntryBudgetFor is _entry_budget(...) for one subcommand.
@@ -194,9 +163,9 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 			needSnap, needStatus = true, true
 		}
 	}
-	var tick *ptQTickRun
-	if !ptQualityIdle(in, now) {
-		if tick = ptPlanQualityTick(in, now); tick == nil {
+	var tick *quality.PtQTickRun
+	if !quality.PtQualityIdle(in, now) {
+		if tick = quality.PtPlanQualityTick(in, now); tick == nil {
 			platform.PtHandOff("quality_due")
 			return nil
 		}
@@ -209,8 +178,8 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 		}
 		p.snap = snap
 	}
-	if needStatus && !ptRedactStatusSure() {
-		platform.PtHandOff(ptRedactStatusWhy())
+	if needStatus && !quality.PtRedactStatusSure() {
+		platform.PtHandOff(quality.PtRedactStatusWhy())
 		return nil
 	}
 	if has("Bash") {
@@ -220,37 +189,29 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 		p.handlers = append(p.handlers, ptHandler{"archive_result", ptEntryBudgetFor(ptEntryBudget), archive.run})
 	}
 	if has("Bash", "PowerShell", "Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "NotebookEdit", "mcp__") {
-		p.handlers = append(p.handlers, ptHandler{"context_intel", ptEntryBudgetFor(ptEntryBudget), func(r *ptRun) string { intel.run(r); return "" }})
+		p.handlers = append(p.handlers, ptHandler{"context_intel", ptEntryBudgetFor(ptEntryBudget), func(r *quality.PtRun) string { intel.run(r); return "" }})
 	}
 	if has("Edit", "Write", "MultiEdit", "NotebookEdit") {
-		p.handlers = append(p.handlers, ptHandler{"read_cache --invalidate", ptEntryBudgetFor(ptEntryBudget), func(r *ptRun) string { inval.run(r); return "" }})
+		p.handlers = append(p.handlers, ptHandler{"read_cache --invalidate", ptEntryBudgetFor(ptEntryBudget), func(r *quality.PtRun) string { inval.run(r); return "" }})
 	}
-	quality := func(*ptRun) string { return "" }
+	quality := func(*quality.PtRun) string { return "" }
 	if tick != nil {
-		quality = tick.run
+		quality = tick.Run
 	}
 	p.handlers = append(p.handlers, ptHandler{"quality-cache --throttle-only", ptEntryBudgetFor(ptQualityBudget), quality})
 	return p
 }
 
-// ptDeadline is the runner's HookDeadline: at expiry the process writes the
-// notice, gives the late answer (startPtAnswerDeadline) and exits 0.
-type ptDeadline struct {
-	start time.Time
-	total float64
-	timer *time.Timer
-}
-
-func startPtDeadline(total float64, stderr io.Writer) *ptDeadline {
+func startPtDeadline(total float64, stderr io.Writer) *quality.PtDeadline {
 	return startPtAnswerDeadline(total, stderr, nil, nil)
 }
 
 // startPtAnswerDeadline is startPtDeadline for a runner that buffers its
 // answer: at expiry what the finished handlers said is written to stdout
 // (ptAnswer.late) before the process exits.
-func startPtAnswerDeadline(total float64, stderr io.Writer, a *ptAnswer, stdout io.Writer) *ptDeadline {
-	d := &ptDeadline{start: time.Now(), total: total}
-	d.timer = time.AfterFunc(time.Duration(total*float64(time.Second)), func() {
+func startPtAnswerDeadline(total float64, stderr io.Writer, a *ptAnswer, stdout io.Writer) *quality.PtDeadline {
+	d := &quality.PtDeadline{Start: time.Now(), Total: total}
+	d.Timer = time.AfterFunc(time.Duration(total*float64(time.Second)), func() {
 		_, _ = io.WriteString(stderr, ptDeadlineNotice)
 		if a != nil {
 			late(a, stdout)
@@ -294,11 +255,7 @@ func hookBudgetAfterStart(total float64) float64 {
 	return max(1.0, total-spent)
 }
 
-func (d *ptDeadline) remaining() float64 {
-	return min(d.total, max(0, d.total-time.Since(d.start).Seconds()))
-}
-
-func cancel(d *ptDeadline) { d.timer.Stop() }
+func cancel(d *quality.PtDeadline) { d.Timer.Stop() }
 
 func ptReportBudget(w io.Writer, name string, seconds float64, skipped bool) {
 	if skipped {
@@ -315,7 +272,7 @@ func ptReportBudget(w io.Writer, name string, seconds float64, skipped bool) {
 // or by the deadline from the handlers that finished.
 func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 	redact.RdCustomReset() // one process = one run in Python: the custom pattern state is loaded per run
-	r := &ptRun{snap: p.snap, stdout: stdout, stderr: stderr}
+	r := &quality.PtRun{Snap: p.snap, Stdout: stdout, Stderr: stderr}
 	var answer *ptAnswer
 	if p.failure {
 		answer = newPtAnswer(func(parts []string) string { return strings.Join(parts, "") })
@@ -327,11 +284,11 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 		})
 	}
 	dl := startPtAnswerDeadline(ptRunnerTotal, stderr, answer, stdout)
-	r.dl = dl
+	r.Dl = dl
 	defer cancel(dl)
 	defer func() { ptHeld = nil }()
 	if p.failure {
-		budget := min(ptRunnerTotal, dl.remaining())
+		budget := min(ptRunnerTotal, dl.Remaining())
 		if budget < ptMinHandlerS {
 			budget = 0
 		}
@@ -350,7 +307,7 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 	for _, h := range p.handlers {
 		pending--
 		budget := h.budget
-		remaining := dl.remaining()
+		remaining := dl.Remaining()
 		fair := remaining / float64(max(1, pending+1))
 		switch {
 		case remaining <= 0, fair < ptMinHandlerS:
@@ -420,15 +377,15 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 		for _, kv := range pl.obj {
 			if hs, isObj := kv.V.(pyx.JsonObj); kv.K == "hookSpecificOutput" && isObj {
 				for _, h := range hs {
-					hookSpecific = jsonObjSet(hookSpecific, h.K, h.V)
+					hookSpecific = quality.JsonObjSet(hookSpecific, h.K, h.V)
 				}
 			} else {
-				merged = jsonObjSet(merged, kv.K, kv.V)
+				merged = quality.JsonObjSet(merged, kv.K, kv.V)
 			}
 		}
 	}
 	if len(hookSpecific) > 0 {
-		merged = jsonObjSet(merged, "hookSpecificOutput", hookSpecific)
+		merged = quality.JsonObjSet(merged, "hookSpecificOutput", hookSpecific)
 	}
 	_, _ = io.WriteString(w, pyx.JsonDumps(merged, true, false))
 	for _, t := range plain {

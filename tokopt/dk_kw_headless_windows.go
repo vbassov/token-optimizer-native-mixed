@@ -35,6 +35,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -1052,7 +1054,7 @@ func (c *dkModCtx) kwStatusBarState(path string) (lifetime, model string) {
 			return
 		}
 		if lastTS == nil {
-			lastTS = keepwarmEpoch(c.e.Env, pyx.PtQGet(rec, "timestamp", nil))
+			lastTS = quality.KeepwarmEpoch(c.e.Env, pyx.PtQGet(rec, "timestamp", nil))
 		}
 		if lifetime == "" {
 			kind := "unknown" // except (TypeError, ValueError, OverflowError)

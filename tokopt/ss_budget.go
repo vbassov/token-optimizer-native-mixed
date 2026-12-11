@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -47,7 +49,7 @@ func ssObserveBudget(c *ssCtx) {
 	if !platform.IsFileFollow(dbPath) {
 		return
 	}
-	observedAt := ptQUTCISO(time.Now())
+	observedAt := quality.PtQUTCISO(time.Now())
 	ssBudgetRecord(e, dbPath, c.in["session_id"], ssEncodeProject(cwd), transcript, observedAt)
 }
 

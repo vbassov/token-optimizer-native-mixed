@@ -13,6 +13,8 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	storepkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -411,16 +413,16 @@ func nullable(p *int64) any {
 }
 
 // run is the store part of check(); it returns the nudge ("" = None).
-func (j *ptThrashJob) run(r *ptRun) (nudge string) {
+func (j *ptThrashJob) run(r *quality.PtRun) (nudge string) {
 	if j == nil {
 		return ""
 	}
-	r.redactStatus()
+	r.RedactStatus()
 	now := platform.PtNow()
-	store := storepkg.NewPtStore(r.snap, j.storeID)
+	store := storepkg.NewPtStore(r.Snap, j.storeID)
 	activity := store
 	if j.storeID != j.sessionID {
-		activity = storepkg.NewPtStore(r.snap, j.sessionID)
+		activity = storepkg.NewPtStore(r.Snap, j.sessionID)
 		defer activity.Close()
 	}
 	defer store.Close()

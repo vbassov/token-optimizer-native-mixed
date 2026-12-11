@@ -21,6 +21,9 @@ import (
 	"math/big"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -52,11 +55,11 @@ func dbCountedAdd(a *int64, b int64) { *a = pyx.AddN(pyx.I(*a), pyx.I(b)).I }
 
 // dbCountedRollup mirrors _counted_rollup_rows(rows, conn, mix_memo) (for_close=False);
 // the coverage totals are derived when the result is laid out.
-func dbCountedRollup(c *dbCtx, db *platform.SqlDB, rows []colCtdRow, memo dbCountedMixMemo) *dbCountedTotals {
+func dbCountedRollup(c *dbcore.DbCtx, db *platform.SqlDB, rows []colCtdRow, memo dbCountedMixMemo) *dbCountedTotals {
 	r := &dbCountedTotals{}
 	for _, row := range rows {
 		r.events++
-		tokens, rereads := dbPricingPyInt(row["tokens"]), dbPricingPyInt(row["reread_tokens"])
+		tokens, rereads := dbcore.DbPricingPyInt(row["tokens"]), dbcore.DbPricingPyInt(row["reread_tokens"])
 		dbCountedAdd(&r.removed, tokens)
 		dbCountedAdd(&r.rereads, rereads)
 		detail := colCtdRowDetail(row)
@@ -65,7 +68,7 @@ func dbCountedRollup(c *dbCtx, db *platform.SqlDB, rows []colCtdRow, memo dbCoun
 			r.oneshotUSD += dbCountedFloatOr0(row["oneshot_usd"])
 			r.rereadUSD += dbCountedFloatOr0(row["reread_usd"])
 			r.classPrem += dbCountedFloatOr0(colCtdGet(detail, "oneshot_class_premium_usd"))
-			dbCountedAdd(&r.missTurns, dbPricingPyInt(colCtdGet(detail, "reread_miss_turns")))
+			dbCountedAdd(&r.missTurns, dbcore.DbPricingPyInt(colCtdGet(detail, "reread_miss_turns")))
 			r.missPremium += dbCountedFloatOr0(colCtdGet(detail, "reread_miss_premium_usd"))
 			for i := range cov {
 				dbCountedAdd(&r.cov[i], cov[i])
@@ -95,7 +98,7 @@ func dbCountedRollup(c *dbCtx, db *platform.SqlDB, rows []colCtdRow, memo dbCoun
 						r.rereadUSD += usd
 						dbCountedAdd(&r.mixTokens, priced)
 						r.mixEvents++
-						dbCountedAdd(&r.cov[ctdPricedReread], max(1, dbPricingPyInt(row["turns_counted"])))
+						dbCountedAdd(&r.cov[ctdPricedReread], max(1, dbcore.DbPricingPyInt(row["turns_counted"])))
 					}
 					amount = rest
 				}
@@ -322,7 +325,7 @@ type dbCountedMixMemo map[string]dbCountedMix
 
 // terms mirrors _counted_session_cache_mix(conn, session_uuid, tier_data, memo, rate_key):
 // nil is None.
-func (m dbCountedMixMemo) terms(c *dbCtx, db *platform.SqlDB, uuid any, rateKey string) []dbCountedTerm {
+func (m dbCountedMixMemo) terms(c *dbcore.DbCtx, db *platform.SqlDB, uuid any, rateKey string) []dbCountedTerm {
 	key := "\x00none"
 	switch x := uuid.(type) {
 	case nil:
@@ -342,7 +345,7 @@ func (m dbCountedMixMemo) terms(c *dbCtx, db *platform.SqlDB, uuid any, rateKey 
 		if store.ColDBErr(err) == nil {
 			panic(err)
 		}
-	} else if row != nil && dbPricingSQLTruthy(row[0]) {
+	} else if row != nil && dbcore.DbPricingSQLTruthy(row[0]) {
 		s, isStr := row[0].(string)
 		if !isStr {
 			pyx.PtQFail("db_counted_breakdown_not_text")
@@ -366,7 +369,7 @@ func (m dbCountedMixMemo) terms(c *dbCtx, db *platform.SqlDB, uuid any, rateKey 
 // dbCountedMixTerms mirrors counted_pricing_v5.session_cache_mix_terms(breakdown,
 // exact_card, rate_key) with exact_card = _counted_exact_card(model, tier_data): nil
 // when no term has a rate.
-func dbCountedMixTerms(c *dbCtx, breakdown pyx.JsonObj, rateKey string) []dbCountedTerm {
+func dbCountedMixTerms(c *dbcore.DbCtx, breakdown pyx.JsonObj, rateKey string) []dbCountedTerm {
 	var terms []dbCountedTerm
 	rated := false
 	for _, kv := range breakdown {
@@ -380,7 +383,7 @@ func dbCountedMixTerms(c *dbCtx, breakdown pyx.JsonObj, rateKey string) []dbCoun
 			continue
 		}
 		t := dbCountedTerm{weight: weight}
-		if card := dbPricingExactCard(c, kv.K, "", nil); card != nil {
+		if card := dbcore.DbPricingExactCard(c, kv.K, "", nil); card != nil {
 			if v, has := card[rateKey]; has && !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 {
 				t.rate, t.rated = v, true
 				rated = true
@@ -441,7 +444,7 @@ func dbCountedTokenTypes(rows []colCtdRow) pyx.JsonObj {
 	hasReread, hasWrite := false, false
 	for _, row := range rows {
 		raw := row["pricing_detail"]
-		if !dbPricingSQLTruthy(raw) {
+		if !dbcore.DbPricingSQLTruthy(raw) {
 			raw = "{}"
 		}
 		s, isStr := raw.(string)
@@ -460,9 +463,9 @@ func dbCountedTokenTypes(rows []colCtdRow) pyx.JsonObj {
 			pyx.PtQTruthy(colCtdGet(detail, "refresh_incomplete")) {
 			continue
 		}
-		tokens, ok1 := dbPricingIntOrSkip(row["tokens"])
-		turns, ok2 := dbPricingIntOrSkip(row["turns_counted"])
-		rereads, ok3 := dbPricingIntOrSkip(row["reread_tokens"])
+		tokens, ok1 := dbcore.DbPricingIntOrSkip(row["tokens"])
+		turns, ok2 := dbcore.DbPricingIntOrSkip(row["turns_counted"])
+		rereads, ok3 := dbcore.DbPricingIntOrSkip(row["reread_tokens"])
 		if !ok1 || !ok2 || !ok3 {
 			continue // ValueError / TypeError
 		}
@@ -504,12 +507,12 @@ func dbCountedApplyOneshotPricing(summary, counted pyx.JsonObj) pyx.JsonObj {
 		pyx.PtQFail("db_counted_oneshot_pricing_not_a_dict")
 	}
 	get := func(k string) any { v, _ := pyx.JsonObjGet(counted, k); return v }
-	pricing := dbCopy(src).(pyx.JsonObj)
-	pricing = jsonObjSet(pricing, "class_events", dbPricingPyInt(get("oneshot_class_events")))
-	pricing = jsonObjSet(pricing, "class_premium_usd", pyx.RoundN(pyx.Fl(dbCountedFloatOr0(get("oneshot_class_premium_usd"))), 4).F)
-	pricing = jsonObjSet(pricing, "floor_events", dbPricingPyInt(get("oneshot_floor_events")))
-	pricing = jsonObjSet(pricing, "floor_tokens", dbPricingPyInt(get("oneshot_floor_tokens")))
-	return jsonObjSet(summary, "oneshot_pricing", pricing)
+	pricing := dbcore.DbCopy(src).(pyx.JsonObj)
+	pricing = quality.JsonObjSet(pricing, "class_events", dbcore.DbPricingPyInt(get("oneshot_class_events")))
+	pricing = quality.JsonObjSet(pricing, "class_premium_usd", pyx.RoundN(pyx.Fl(dbCountedFloatOr0(get("oneshot_class_premium_usd"))), 4).F)
+	pricing = quality.JsonObjSet(pricing, "floor_events", dbcore.DbPricingPyInt(get("oneshot_floor_events")))
+	pricing = quality.JsonObjSet(pricing, "floor_tokens", dbcore.DbPricingPyInt(get("oneshot_floor_tokens")))
+	return quality.JsonObjSet(summary, "oneshot_pricing", pricing)
 }
 
 // dbCountedClassPremiumUSD mirrors counted_pricing_v5.class_premium_usd(counted): the

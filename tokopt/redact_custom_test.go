@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	redactpkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -120,7 +122,7 @@ func TestRdCustomLoadAndRedact(t *testing.T) {
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
 		t.Fatalf("loading must not write the probe cache: %v", err)
 	}
-	if redactpkg.CustomRedactionInPlay() || !ptRedactStatusSure() {
+	if redactpkg.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
 		t.Error("no probe cache: want native (!customRedactionInPlay, ptRedactStatusSure)")
 	}
 	var warn strings.Builder
@@ -165,7 +167,7 @@ func TestRdCustomLoadAndRedact(t *testing.T) {
 	if !st.Patterns[1].Keep || st.Patterns[0].Keep {
 		t.Error("keep group detection")
 	}
-	if redactpkg.CustomRedactionInPlay() || !ptRedactStatusSure() {
+	if redactpkg.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
 		t.Error("loaded natively: want !customRedactionInPlay and ptRedactStatusSure")
 	}
 
@@ -277,7 +279,7 @@ func TestRdCustomRejections(t *testing.T) {
 		if _, why := redactpkg.RdCustomLoad(); why != redactpkg.RdWhyCustomFailed {
 			t.Errorf("%s: why = %q, want %q", name, why, redactpkg.RdWhyCustomFailed)
 		}
-		if !redactpkg.CustomRedactionInPlay() || ptRedactStatusSure() || redactpkg.WriteRedactStatus(time.Now()) {
+		if !redactpkg.CustomRedactionInPlay() || quality.PtRedactStatusSure() || redactpkg.WriteRedactStatus(time.Now()) {
 			t.Errorf("%s: a failed load must keep redaction off the native path", name)
 		}
 		if _, ok := redactpkg.RedactCredentials("MYCO-12345678", false); ok {

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -110,7 +112,7 @@ func mcHookInstalledRaise(c *ssCtx, settings any) (bool, string) {
 		}
 	}
 	cache := filepath.Join(c.env.ClaudeDir, "plugins", "cache")
-	if !ptQExists(cache) {
+	if !quality.PtQExists(cache) {
 		return false, ""
 	}
 	for _, path := range ssQBarGlobPluginHooks(cache) {
@@ -158,9 +160,9 @@ func mcBackupSettings(c *ssCtx, prefix string) (string, bool) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return "", false
 	}
-	dest := filepath.Join(dir, "settings.json."+prefix+"-"+localNaive(c.env, time.Now()).Format("20060102-150405"))
+	dest := filepath.Join(dir, "settings.json."+prefix+"-"+quality.LocalNaive(c.env, time.Now()).Format("20060102-150405"))
 	path := ssSettingsPath(c)
-	if !ptQExists(path) {
+	if !quality.PtQExists(path) {
 		return dest, true
 	}
 	st, err := os.Stat(path)
@@ -191,7 +193,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
 	path := ssSettingsPath(c)
 	settings := pyx.JsonObj{}
-	if ptQExists(path) {
+	if quality.PtQExists(path) {
 		if !ssIsRegular(path) {
 			line("[Error] Could not read " + path + ": it is not a regular file.")
 			return 1
@@ -224,7 +226,7 @@ func mcSetupHook(c *ssCtx, out *strings.Builder, dry, uninstall bool) int {
 				return hook, !drop, false
 			})
 			removed = dropped
-			mine = jsonObjSet(mine, "hooks", kept)
+			mine = quality.JsonObjSet(mine, "hooks", kept)
 		}
 		n := pyx.Itoa64(int64(removed))
 		if dry {
@@ -304,7 +306,7 @@ func mcCompactStatus(c *ssCtx, settings pyx.JsonObj) []bool {
 		}
 	}
 	add(pyx.PtQGet(settings, "hooks", pyx.JsonObj{}))
-	if cache := filepath.Join(c.env.ClaudeDir, "plugins", "cache"); ptQExists(cache) {
+	if cache := filepath.Join(c.env.ClaudeDir, "plugins", "cache"); quality.PtQExists(cache) {
 		for _, path := range ssQBarGlobPluginHooks(cache) {
 			f := platform.PtQReadJSON(path, false)
 			if f.State == platform.JsonFileBadUTF8 {
@@ -516,7 +518,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 			if list == nil {
 				list = []any{}
 			}
-			hooks = jsonObjSet(hooks, event, list)
+			hooks = quality.JsonObjSet(hooks, event, list)
 			if added {
 				installed = append(installed, event)
 			} else {
@@ -529,10 +531,10 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 			continue
 		}
 		written = append(written, command)
-		hooks = jsonObjSet(hooks, event, append(eventList(event), group(command)))
+		hooks = quality.JsonObjSet(hooks, event, append(eventList(event), group(command)))
 		installed = append(installed, event)
 	}
-	mine = jsonObjSet(mine, "hooks", hooks)
+	mine = quality.JsonObjSet(mine, "hooks", hooks)
 
 	if dry {
 		line("\n  [Dry run] Smart Compaction hook preview")
@@ -589,7 +591,7 @@ func mcSmartCompact(c *ssCtx, out *strings.Builder, dry, uninstall, statusOnly b
 	line("    SessionStart hook:    Restores what was lost after compaction")
 	line("    Stop hook:            Saves checkpoint when session ends normally")
 	line("    SessionEnd hook:      Saves checkpoint on /clear or termination")
-	line("\n  Checkpoints stored in: " + checkpointDir(c.env))
+	line("\n  Checkpoints stored in: " + quality.CheckpointDir(c.env))
 	line(mcHint(c, "  To remove: python3 measure.py setup-smart-compact --uninstall"))
 	return 0
 }
@@ -610,7 +612,7 @@ func mcSmartCompactRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry
 			hooks = kept
 			removed += dropped
 		}
-		mine = jsonObjSet(mine, "hooks", hooks)
+		mine = quality.JsonObjSet(mine, "hooks", hooks)
 	}
 	n := pyx.Itoa64(int64(removed))
 	if dry {
@@ -625,7 +627,7 @@ func mcSmartCompactRemove(c *ssCtx, line func(string), settings pyx.JsonObj, dry
 			if user, ours := mcSplitInstructions(text); ours {
 				instructions = true
 				if user != "" {
-					mine = jsonObjSet(mine, "compactInstructions", user)
+					mine = quality.JsonObjSet(mine, "compactInstructions", user)
 				} else {
 					mine = ssObjDel(mine, "compactInstructions")
 				}

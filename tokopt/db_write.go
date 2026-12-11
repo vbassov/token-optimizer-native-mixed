@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -25,7 +27,7 @@ const (
 )
 
 // dbWritePaths is {DASHBOARD_PATH, legacy_dashboard}, DASHBOARD_PATH first.
-func dbWritePaths(c *dbCtx) []string {
+func dbWritePaths(c *dbcore.DbCtx) []string {
 	legacy := filepath.Join(c.RuntimeDir, "_backups", "token-optimizer", "dashboard.html")
 	if strings.EqualFold(filepath.Clean(legacy), filepath.Clean(c.DashboardPath)) {
 		return []string{c.DashboardPath}
@@ -49,7 +51,7 @@ func dbReplaceFile(path, pattern, content string) bool {
 
 // dbWriteDashboard writes the page and then the sidecars; ok=false when no
 // path could be written.
-func dbWriteDashboard(c *dbCtx, html, version string) (string, bool) {
+func dbWriteDashboard(c *dbcore.DbCtx, html, version string) (string, bool) {
 	text := strings.ReplaceAll(html, "\n", "\r\n")
 	paths := dbWritePaths(c)
 	wrote := false
@@ -105,13 +107,13 @@ func dbOnDiskIsNewer(html, version string) bool {
 	if f.State != platform.JsonFileOK {
 		return false
 	}
-	theirsRaw, _ := dbGet(f.V, "version")
+	theirsRaw, _ := dbcore.DbGet(f.V, "version")
 	theirs, ok := dbParseSemver(theirsRaw)
 	return ok && slices.Compare(theirs, mine) > 0
 }
 
 // dbThrottled: a quiet, unforced build skips a page younger than 60 s.
-func dbThrottled(c *dbCtx) bool {
+func dbThrottled(c *dbcore.DbCtx) bool {
 	if !c.Quiet || c.Force {
 		return false
 	}

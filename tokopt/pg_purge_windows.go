@@ -25,6 +25,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -46,7 +48,7 @@ type pgPurgePlan struct {
 }
 
 // pgExistsNotLink is `p.exists() and not p.is_symlink()`.
-func pgExistsNotLink(p string) bool { return ptQExists(p) && !pgIsLink(p) }
+func pgExistsNotLink(p string) bool { return quality.PtQExists(p) && !pgIsLink(p) }
 
 // pgChildLines is `[f"    - {c.name}" for c in sorted(p.iterdir())]` ([] when it raises).
 func pgChildLines(p string) []string {
@@ -118,7 +120,7 @@ func pgPurgeFind(c *ssCtx, force bool) *pgPurgePlan {
 	}
 
 	// Daemon guard: DAEMON_LOG_DIR/daemon.pid naming a live process.
-	if pidFile := filepath.Join(c.snap, "logs", "daemon.pid"); ptQExists(pidFile) {
+	if pidFile := filepath.Join(c.snap, "logs", "daemon.pid"); quality.PtQExists(pidFile) {
 		if data, err := os.ReadFile(pidFile); err == nil && utf8.Valid(data) {
 			v, valid, sure := pyx.IntStr(ssPyText(data))
 			if !sure {

@@ -20,11 +20,13 @@ import (
 	"math"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
-	dbRegister(dbUnit{
+	dbcore.DbRegister(dbcore.DbUnit{
 		ID:    "savings-story-capacity",
 		Keys:  []string{"savings.capacity_gain"},
 		Deps:  []string{"savings-core", "savings-routing", "savings-story", "savings-closes"},
@@ -32,8 +34,8 @@ func init() {
 	})
 }
 
-func dbSvCapBuild(c *dbCtx) (out pyx.JsonObj, err error) {
-	defer dbGuard(dbSvStoryGuard)
+func dbSvCapBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
+	defer dbcore.DbGuard(dbcore.DbSvStoryGuard)
 	s := pyx.JsonObj{}
 	for _, dep := range []string{"savings-core", "savings-routing", "savings-story", "savings-closes"} {
 		res, err := c.Result(dep)
@@ -70,13 +72,13 @@ func dbSvCapNum(v any) float64 {
 // dbSvCapWindowDays is capacity_gain._window_days(savings).
 func dbSvCapWindowDays(s pyx.JsonObj) int64 {
 	si := dbSvStoryOrDict(dbSvStoryGet(s, "since_install"))
-	tracked, ok := dbPricingIntOrSkip(dbSvStoryGet(si, "days"))
+	tracked, ok := dbcore.DbPricingIntOrSkip(dbSvStoryGet(si, "days"))
 	if !ok {
 		tracked = 0
 	}
 	period := int64(30)
 	if v := dbSvStoryGet(s, "period_days"); pyx.PtQTruthy(v) {
-		if n, ok := dbPricingIntStrict(v); ok {
+		if n, ok := dbcore.DbPricingIntStrict(v); ok {
 			period = n
 		}
 	}

@@ -19,6 +19,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -66,7 +69,7 @@ func dbGapLeanPrompt(u any) int64 {
 	if !ok {
 		return 0
 	}
-	return ptQContextTokenCount(ptQContextUsage(d))
+	return quality.PtQContextTokenCount(quality.PtQContextUsage(d))
 }
 
 // dbGapLeanStamp is dt.strftime("%Y-%m-%dT%H:%M:%S") of a naive microsecond time.
@@ -305,7 +308,7 @@ func (s dbGapLeanSurvival) atLeast(v int64) int {
 func (s dbGapLeanSurvival) usable() bool { return s.avoided > 0 && s.above >= dbGapLeanMinAbove }
 
 func (s dbGapLeanSurvival) weight(ctx int64) float64 {
-	return float64(s.atLeast(ptQAddInt(ctx, s.avoided))) / float64(s.above)
+	return float64(s.atLeast(quality.PtQAddInt(ctx, s.avoided))) / float64(s.above)
 }
 
 // dbGapLeanForEvent is for_event(compactions, event_utc, avoided).
@@ -385,17 +388,17 @@ func (g *dbGapLean) resolve(model any, largest int64, key string) int64 {
 		}
 		mp = &s
 	}
-	out := resolveCompactWindow(g.c.Env, mp)
-	if largest > 200000 && out.modelWindow < 1_000_000 && mp != nil && !strings.Contains(*mp, "[1m]") {
+	out := quality.ResolveCompactWindow(g.c.Env, mp)
+	if largest > 200000 && out.ModelWindow < 1_000_000 && mp != nil && !strings.Contains(*mp, "[1m]") {
 		s := *mp + "[1m]"
-		out = resolveCompactWindow(g.c.Env, &s)
+		out = quality.ResolveCompactWindow(g.c.Env, &s)
 	}
-	tokens, window := out.tokens, out.modelWindow
+	tokens, window := out.Tokens, out.ModelWindow
 	if largest > window {
 		// The session itself proves a larger window than the model table knows.
 		window = 1_000_000
-		if !out.userOverride {
-			tokens = ptQCompactWindow1MDefault
+		if !out.UserOverride {
+			tokens = quality.PtQCompactWindow1MDefault
 		}
 	}
 	v := tokens
@@ -421,7 +424,7 @@ func (g *dbGapLean) walk(path string, floor, avoided, threshold int64, noCap boo
 	seen := map[string]int{}
 	first, haveFirst := int64(0), false
 	stopped := "eof"
-	over := func(ctx int64) bool { return !noCap && ptQAddInt(ctx, avoided) >= threshold }
+	over := func(ctx int64) bool { return !noCap && quality.PtQAddInt(ctx, avoided) >= threshold }
 	for _, lb := range colRevLines(raw) {
 		if !bytes.Contains(lb, []byte(`"assistant"`)) && !bytes.Contains(lb, []byte("compact_boundary")) {
 			continue
@@ -662,7 +665,7 @@ func (g *dbGapLean) score(row dbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 	var oldCard map[string]float64
 	if s, isStr := latestModel.(string); isStr && s != "" {
 		p := latestPrompt
-		oldCard = dbPricingExactCard(g.c, s, "", &p)
+		oldCard = dbcore.DbPricingExactCard(g.c, s, "", &p)
 	}
 	rate, hasRate := oldCard[key]
 	if key == "" || len(oldCard) == 0 || !hasRate {
@@ -675,7 +678,7 @@ func (g *dbGapLean) score(row dbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 			return none
 		}
 		p := t.ctx
-		card := dbPricingExactCard(g.c, s, "", &p)
+		card := dbcore.DbPricingExactCard(g.c, s, "", &p)
 		cr, has := card["cache_read"]
 		if len(card) == 0 || !has {
 			return none

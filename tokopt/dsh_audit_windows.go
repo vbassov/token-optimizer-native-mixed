@@ -18,6 +18,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -58,7 +60,7 @@ func (r *dshRun) coordPath(o dshOpts) (int, string) {
 
 // dshCoordGenerate is generate_dashboard(coord): the page path, or an exit
 // code, or the reason to hand off (nothing printed or written then).
-func dshCoordGenerate(c *dbCtx, coord string) (string, int, string) {
+func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
 	if _, err := os.Stat(coord); err != nil {
 		usage := "Usage: " + dbCoachMeasureCLI(c) + " dashboard --coord-path /tmp/token-optimizer-XXXXXXXXXX"
 		dshPrint("Error: coord-path does not exist: " + coord)
@@ -112,14 +114,14 @@ func dshCoordGenerate(c *dbCtx, coord string) (string, int, string) {
 }
 
 // dshCoordPage builds the page and the progress lines Python prints on the way.
-func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string, err error) {
-	defer c.close()
-	version, err = dbVersion(c)
+func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []string, err error) {
+	defer c.Close()
+	version, err = dbcore.DbVersion(c)
 	if err != nil {
 		return "", "", nil, dshFallback(err)
 	}
 	built, err := dbBuild(c, dshUnitsFor(c, func(k string) bool {
-		return dbInList(dshCoordKeys, k) || strings.HasPrefix(k, "savings.")
+		return dbcore.DbInList(dshCoordKeys, k) || strings.HasPrefix(k, "savings.")
 	}))
 	if err != nil {
 		return "", "", nil, dshFallback(err)
@@ -128,7 +130,7 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 		return "", "", nil, dshFallback(errors.New(dshFailures(built)))
 	}
 	need := func(k string) any {
-		v, ok := dbGet(built.Data, k)
+		v, ok := dbcore.DbGet(built.Data, k)
 		if !ok {
 			pyx.PtQFail("dsh_coord_missing_" + k)
 		}
@@ -194,10 +196,10 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 		{K: "quality", V: need("quality")}, {K: "manage", V: need("manage")}, {K: "hooks", V: need("hooks")},
 		{K: "savings", V: savings}, {K: "compression_coverage", V: coverage}, {K: "cache_health", V: need("cache_health")},
 		{K: "feature_health", V: need("feature_health")}, {K: "coverage_funnel", V: need("coverage_funnel")},
-		{K: "holdout", V: need("holdout")}, {K: "auto_plan", V: autoPlan}, {K: "generated_at", V: dbISOFormat(c.Now(), c.Loc)},
+		{K: "holdout", V: need("holdout")}, {K: "auto_plan", V: autoPlan}, {K: "generated_at", V: dbcore.DbISOFormat(c.Now(), c.Loc)},
 		{K: "version", V: version}, {K: "runtime", V: "claude"}, {K: "runtime_label", V: "Claude Code"},
 	}
-	dbSanitize(c, data) // the unit values are already sanitized: a no-op kept for the contract
+	dbcore.DbSanitize(c, data) // the unit values are already sanitized: a no-op kept for the contract
 	html, err = dbRender(dbAssets(), data)
 	if err != nil {
 		return "", "", nil, dshFallback(err)
@@ -206,11 +208,11 @@ func dshCoordPage(c *dbCtx, coord string) (html, version string, lines []string,
 }
 
 // dshUnitsFor lists, in build order, the units delivering a key keep accepts.
-func dshUnitsFor(c *dbCtx, keep func(string) bool) []string {
-	reg := c.registry()
+func dshUnitsFor(c *dbcore.DbCtx, keep func(string) bool) []string {
+	reg := c.Registry()
 	var ids []string
 	for _, id := range buildOrder(reg) {
-		for _, k := range reg.units[id].Keys {
+		for _, k := range reg.Units[id].Keys {
 			if keep(k) {
 				ids = append(ids, id)
 				break
@@ -266,7 +268,7 @@ func dshPathlib(p string) string {
 
 // dshLeanCarry is lean_resume_carry.summary(days=30); the events are scored in
 // dsh_lean_carry_windows.go.
-func dshLeanCarry(c *dbCtx) pyx.JsonObj {
+func dshLeanCarry(c *dbcore.DbCtx) pyx.JsonObj {
 	out := pyx.JsonObj{
 		{K: "available", V: false}, {K: "evidence", V: "shadow"}, {K: "included_in_totals", V: false}, {K: "days", V: 30},
 		{K: "events", V: 0}, {K: "events_with_transcript", V: 0}, {K: "events_priced", V: 0}, {K: "missing_transcript", V: 0},

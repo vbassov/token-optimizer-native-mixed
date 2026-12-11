@@ -25,6 +25,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -79,24 +81,24 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 		return ""
 	}
 	sidSafe := pyx.PtSanitizeSessionID(sid)
-	now := localNaive(e, e.Now)
-	var mine []ptQCheckpoint
+	now := quality.LocalNaive(e, e.Now)
+	var mine []quality.PtQCheckpoint
 	for _, cp := range cps {
-		if ptQCheckpointSession(cp.filename) == sidSafe {
+		if quality.PtQCheckpointSession(cp.Filename) == sidSafe {
 			mine = append(mine, cp)
 		}
 	}
 	var anchor time.Time
 	haveAnchor := false
 	for _, cp := range mine {
-		if cp.trigger == "auto" && (!haveAnchor || cp.created.After(anchor)) {
-			anchor, haveAnchor = cp.created, true
+		if cp.Trigger == "auto" && (!haveAnchor || cp.Created.After(anchor)) {
+			anchor, haveAnchor = cp.Created, true
 		}
 	}
 	if haveAnchor && now.Sub(anchor) <= ssCompactAnchorMaxAge {
-		var kept []ptQCheckpoint
+		var kept []quality.PtQCheckpoint
 		for _, cp := range mine {
-			if !cp.created.After(anchor) {
+			if !cp.Created.After(anchor) {
 				kept = append(kept, cp)
 			}
 		}
@@ -104,9 +106,9 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 	}
 	// _order_checkpoints_for_restore: list_checkpoints is already newest
 	// first (a stable sort on the same key), filtered to restorable bodies.
-	var ordered []ptQCheckpoint
+	var ordered []quality.PtQCheckpoint
 	for _, cp := range mine {
-		if checkpointRestorable(e, cp.path) {
+		if quality.CheckpointRestorable(e, cp.Path) {
 			ordered = append(ordered, cp)
 		}
 	}
@@ -114,11 +116,11 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 		return ""
 	}
 	best := ordered[0]
-	label := "[Token Optimizer] Post-compact recovery (" + best.trigger + " checkpoint):"
+	label := "[Token Optimizer] Post-compact recovery (" + best.Trigger + " checkpoint):"
 	merged := ssMergeEarlier(e, best, ordered[1:min(4, len(ordered))])
 	var out strings.Builder
-	out.WriteString(ssCheckpointBody(e, best.path, label, merged))
-	credit := ssPlanRestoreCredit(e, sidSafe, best.trigger)
+	out.WriteString(ssCheckpointBody(e, best.Path, label, merged))
+	credit := ssPlanRestoreCredit(e, sidSafe, best.Trigger)
 
 	inject := ssPressureNormal(e, sidSafe)
 	if !inject.normal {
@@ -144,7 +146,7 @@ func ssCompactRestore(c *ssCtx, sid string) string {
 
 // ssCheckpointBody is _print_checkpoint_body(path, prefix, merged_body).
 func ssCheckpointBody(e *platform.Env, path, prefix, mergedBody string) string {
-	cp := safeCheckpointFile(e, path)
+	cp := quality.SafeCheckpointFile(e, path)
 	if cp == "" {
 		return ""
 	}
@@ -299,11 +301,11 @@ func ssTaskState(side pyx.JsonObj) pyx.JsonObj {
 }
 
 // ssMergeEarlier is _merge_earlier_checkpoint_context(primary, older).
-func ssMergeEarlier(e *platform.Env, primary ptQCheckpoint, older []ptQCheckpoint) string {
+func ssMergeEarlier(e *platform.Env, primary quality.PtQCheckpoint, older []quality.PtQCheckpoint) string {
 	if len(older) == 0 {
 		return ""
 	}
-	primarySide := readCheckpointSidecar(e, primary.path)
+	primarySide := quality.ReadCheckpointSidecar(e, primary.Path)
 	pts := ssTaskState(primarySide)
 
 	succeeded := map[string]bool{}
@@ -356,14 +358,14 @@ func ssMergeEarlier(e *platform.Env, primary ptQCheckpoint, older []ptQCheckpoin
 		if i >= ssMergeMaxSources {
 			break
 		}
-		side := readCheckpointSidecar(e, cp.path)
+		side := quality.ReadCheckpointSidecar(e, cp.Path)
 		if len(side) == 0 {
 			continue
 		}
 		stamp := "unknown-time"
 		if gen, isStr := pyx.PtQGet(side, "generated", nil).(string); isStr && pyx.StripSpace(gen) != "" {
 			stamp = pyx.RuneHead(pyx.StripSpace(gen), 16)
-		} else if m := pyx.ReSearch(ssStampRe(), cp.filename); m != nil {
+		} else if m := pyx.ReSearch(ssStampRe(), cp.Filename); m != nil {
 			stamp, _ = pyx.PtQGroup(m, 1)
 		}
 		cts := ssTaskState(side)
@@ -532,7 +534,7 @@ func ssActiveReadTokens(db *platform.SqlDB) int64 {
 			pyx.PtQFail("int() of a tokens_est blob")
 		}
 	}
-	return min(int64(ptQCheckpointRecoveryCap), max(0, sum))
+	return min(int64(quality.PtQCheckpointRecoveryCap), max(0, sum))
 }
 
 // ---- the savings row -----------------------------------------------------------------------
@@ -553,8 +555,8 @@ func ssPlanRestoreCredit(e *platform.Env, sid, trigger string) *ssRestoreCredit 
 	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate", store.TrendsAnyErr) {
 		return nil
 	}
-	model := resolveSessionModel(e, sid)
-	rate := ptQEnvPriceCard(e, model, pricingTier(e)).in
+	model := quality.ResolveSessionModel(e, sid)
+	rate := quality.PtQEnvPriceCard(e, model, quality.PricingTier(e)).In
 	cr := &ssRestoreCredit{sid: sid, trigger: trigger, model: model, rate: rate}
 	if u := pyx.PtExtractSessionUUID(sid); u != "" {
 		cr.uuid = u

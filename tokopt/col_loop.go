@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -59,14 +61,14 @@ func colParseCollected(e *store.ColEnv, v any) (colEpoch, bool) {
 		}
 		return colEpoch{}, false // fromisoformat(None/int/float): TypeError
 	}
-	f, st := isoEpoch(e.Env, s, true)
+	f, st := quality.IsoEpoch(e.Env, s, true)
 	switch st {
-	case ptQISOOK:
+	case quality.PtQISOOK:
 		return colEpoch{v: f}, true
-	case ptQISOInvalid:
+	case quality.PtQISOInvalid:
 		return colEpoch{}, false
 	}
-	// A naive value outside the window isoEpoch converts exactly: Go's zone
+	// A naive value outside the window quality.IsoEpoch converts exactly: Go's zone
 	// is the same Windows rule set the C runtime applies, within an hour of
 	// DST; TZ (honoured by the C runtime, not by Go) can shift it by a day.
 	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
@@ -74,7 +76,7 @@ func colParseCollected(e *store.ColEnv, v any) (colEpoch, bool) {
 		if err != nil || len(s) > 26 {
 			continue
 		}
-		// Near a DST change, or more than a year away (what isoEpoch leaves
+		// Near a DST change, or more than a year away (what quality.IsoEpoch leaves
 		// out): datetime.timestamp() is CPython's local_to_seconds (fold=0)
 		// over the C runtime's zone, ported as colCtdLocalToSeconds.
 		if _, set := e.LookupEnv("TZ"); !set {
@@ -234,7 +236,7 @@ func colScoreSessionQuality(e *store.ColEnv, parsed pyx.JsonObj) (any, any) {
 		// grades "?" and the score is never stored.
 		return nil, "?"
 	}
-	qd := &ptQualityData{ContextTokens: tokens}
+	qd := &quality.PtQualityData{ContextTokens: tokens}
 	if m := colGet(parsed, "model"); m != nil {
 		s, ok := m.(string)
 		if !ok {
@@ -254,7 +256,7 @@ func colScoreSessionQuality(e *store.ColEnv, parsed pyx.JsonObj) (any, any) {
 		store.ColFail("quality_compactions_not_int")
 	}
 	qd.Compactions = c.I
-	res, ok := computeQualityScore(e.Env, qd, "")
+	res, ok := quality.ComputeQualityScore(e.Env, qd, "")
 	if !ok {
 		store.ColFail("quality_score_unsure")
 	}
@@ -267,14 +269,14 @@ func colScoreSessionQuality(e *store.ColEnv, parsed pyx.JsonObj) (any, any) {
 
 // colSessionStaleWasteTokens is _session_stale_waste_tokens(path).
 func colSessionStaleWasteTokens(e *store.ColEnv, path string) int64 {
-	qd, reason, raised, ok := parseJSONLForQualityLenient(e.Env, path)
+	qd, reason, raised, ok := quality.ParseJSONLForQualityLenient(e.Env, path)
 	if !ok {
 		store.ColFail("stale_waste_quality_parse_unsure")
 	}
 	if raised || reason != "" || qd == nil {
 		return 0 // ParseFailure, or an exception: caught, 0
 	}
-	_, _, waste := ptDetectStaleReads(qd)
+	_, _, waste := quality.PtDetectStaleReads(qd)
 	return waste
 }
 
@@ -314,9 +316,9 @@ func colAddCounts(parsed pyx.JsonObj, key string, add pyx.JsonObj) pyx.JsonObj {
 		store.ColFail("parsed_counts_not_a_dict")
 	}
 	for _, kv := range add {
-		d = jsonObjSet(d, kv.K, colAddNum(colGetDef(d, kv.K, int64(0)), kv.V))
+		d = quality.JsonObjSet(d, kv.K, colAddNum(colGetDef(d, kv.K, int64(0)), kv.V))
 	}
-	return jsonObjSet(parsed, key, d)
+	return quality.JsonObjSet(parsed, key, d)
 }
 
 const colSessionLogInsert = `INSERT INTO session_log
@@ -446,7 +448,7 @@ func colCore(e *store.ColEnv) colLoopOut {
 	if hasDeadline {
 		deadline = monotonic(e) + budgets.ParseSeconds
 	}
-	maxPerRun := intEnv(e.Env, "TOKEN_OPTIMIZER_COLLECT_MAX_PER_RUN", colCollectMaxPerRun)
+	maxPerRun := quality.IntEnv(e.Env, "TOKEN_OPTIMIZER_COLLECT_MAX_PER_RUN", colCollectMaxPerRun)
 
 	// Every transcript commits its own writes before the next one is parsed
 	// (Python committed every 200), so the trends.db write lock is never held
@@ -591,11 +593,11 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 				if strings.HasPrefix(kv.K, "<") {
 					continue
 				}
-				allMU = jsonObjSet(allMU, kv.K, colAddNum(colGetDef(allMU, kv.K, int64(0)), kv.V))
+				allMU = quality.JsonObjSet(allMU, kv.K, colAddNum(colGetDef(allMU, kv.K, int64(0)), kv.V))
 			}
 		}
 		for _, k := range []string{"total_input_tokens", "total_output_tokens", "total_cache_create_1h", "total_cache_create_5m"} {
-			parsed = jsonObjSet(parsed, k, colAddNum(colOr(colGet(parsed, k), int64(0)), colOr(colGet(sp, k), int64(0))))
+			parsed = quality.JsonObjSet(parsed, k, colAddNum(colOr(colGet(parsed, k), int64(0)), colOr(colGet(sp, k), int64(0))))
 		}
 	}
 
@@ -667,10 +669,10 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 				c1h += colIntOrZero(u, "cc_1h")
 				c5m += colIntOrZero(u, "cc_5m")
 			}
-			parsed = jsonObjSet(parsed, "total_input_tokens", in)
-			parsed = jsonObjSet(parsed, "total_output_tokens", outTok)
-			parsed = jsonObjSet(parsed, "total_cache_create_1h", c1h)
-			parsed = jsonObjSet(parsed, "total_cache_create_5m", c5m)
+			parsed = quality.JsonObjSet(parsed, "total_input_tokens", in)
+			parsed = quality.JsonObjSet(parsed, "total_output_tokens", outTok)
+			parsed = quality.JsonObjSet(parsed, "total_cache_create_1h", c1h)
+			parsed = quality.JsonObjSet(parsed, "total_cache_create_5m", c5m)
 			for _, k := range merged.keys {
 				u := merged.m[k]
 				if colNetRequestIsEmpty(u) {
@@ -684,7 +686,7 @@ func colIngest(e *store.ColEnv, db *platform.SqlDB, f colFile, out *colLoopOut, 
 					continue
 				}
 				prev := colGetDef(allMU, model, int64(0))
-				allMU = jsonObjSet(allMU, model, colAddNum(prev, colIntOrZero(u, "inp")+colIntOrZero(u, "cc")+colIntOrZero(u, "out")))
+				allMU = quality.JsonObjSet(allMU, model, colAddNum(prev, colIntOrZero(u, "inp")+colIntOrZero(u, "cc")+colIntOrZero(u, "out")))
 			}
 		}
 	}

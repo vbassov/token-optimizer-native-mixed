@@ -19,6 +19,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -76,7 +79,7 @@ func colTBRaise(name string) { panic(colTBExc{name}) }
 func colTBTry(f func()) string {
 	exc, _ := platform.CatchWhere(f, func(p any) bool {
 		switch p.(type) {
-		case colTBExc, store.ColDBError, colCtdAbort:
+		case colTBExc, store.ColDBError, dbcore.ColCtdAbort:
 			return true
 		}
 		return false
@@ -89,7 +92,7 @@ func colTBTry(f func()) string {
 			return pe.Class
 		}
 		return "OperationalError"
-	case colCtdAbort:
+	case dbcore.ColCtdAbort:
 		return "Error"
 	}
 	return ""
@@ -240,7 +243,7 @@ func colTBRunBody(e *store.ColEnv, db *platform.SqlDB, since string, maxFiles in
 		if !ok || m == "" {
 			return nil
 		}
-		card := upsExactCard(m, tables, nil)
+		card := dbcore.UpsExactCard(m, tables, nil)
 		if r, ok := card["input"]; ok {
 			return r
 		}
@@ -568,7 +571,7 @@ func colTBScanTranscript(path string) *colTBScan {
 	var sm pyx.SurMasker
 	if info.Size() > transcript.LargeBytes {
 		// open_transcript reads it through the transcript index: valid UTF-8 lines.
-		r, err := colTSOpenIndexed(path)
+		r, err := quality.ColTSOpenIndexed(path)
 		if err != nil {
 			out.err = true
 			return out

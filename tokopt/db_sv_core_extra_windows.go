@@ -12,6 +12,9 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
@@ -23,16 +26,16 @@ import (
 // ---- _estimate_output_waste ----------------------------------------------------------------
 
 // dbSvCoreOutputWaste mirrors savings._estimate_output_waste(days).
-func dbSvCoreOutputWaste(c *dbCtx, days int64) pyx.JsonObj {
+func dbSvCoreOutputWaste(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := func() pyx.JsonObj {
 		return pyx.JsonObj{{K: "writes", V: int64(0)}, {K: "edits", V: int64(0)}, {K: "avoidable_writes", V: int64(0)},
 			{K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}, {K: "evidence", V: "opportunity"}}
 	}
 	tools := dbSvCoreSumToolCalls(c, days)
-	writes := dbPricingPyInt(pyx.PtQGet(tools, "Write", int64(0)))
-	edits := dbPricingPyInt(pyx.PtQGet(tools, "Edit", int64(0)))
+	writes := dbcore.DbPricingPyInt(pyx.PtQGet(tools, "Write", int64(0)))
+	edits := dbcore.DbPricingPyInt(pyx.PtQGet(tools, "Edit", int64(0)))
 	if writes <= 0 {
-		return jsonObjSet(zero(), "edits", edits)
+		return quality.JsonObjSet(zero(), "edits", edits)
 	}
 	product := float64(float64(writes) * dbSvCoreFloatEnv(c, "TOKEN_OPTIMIZER_AVOIDABLE_WRITE_FRACTION", 0.3, "0.3"))
 	if math.IsNaN(product) || math.IsInf(product, 0) {
@@ -40,11 +43,11 @@ func dbSvCoreOutputWaste(c *dbCtx, days int64) pyx.JsonObj {
 	}
 	avoidable := pyx.TruncInt(product)
 	if avoidable <= 0 {
-		return jsonObjSet(jsonObjSet(zero(), "writes", writes), "edits", edits)
+		return quality.JsonObjSet(quality.JsonObjSet(zero(), "writes", writes), "edits", edits)
 	}
 	per := dbTurnsIntEnv(c, "TOKEN_OPTIMIZER_AVOIDABLE_WRITE_TOKENS", 1500)
 	tokens := pyx.MulN(pyx.I(avoidable), pyx.I(per))
-	rate := dbPricingModelOutputRatePerMtok(c, dbPricingResolveSessionModel(c, ""))
+	rate := dbcore.DbPricingModelOutputRatePerMtok(c, dbcore.DbPricingResolveSessionModel(c, ""))
 	return pyx.JsonObj{
 		{K: "writes", V: writes},
 		{K: "edits", V: edits},
@@ -56,7 +59,7 @@ func dbSvCoreOutputWaste(c *dbCtx, days int64) pyx.JsonObj {
 }
 
 // dbSvCoreFloatEnv is quality_archive._float_env(key, default) (measure import time).
-func dbSvCoreFloatEnv(c *dbCtx, key string, def float64, defRepr string) float64 {
+func dbSvCoreFloatEnv(c *dbcore.DbCtx, key string, def float64, defRepr string) float64 {
 	raw := pyx.StripSpace(c.Getenv(key))
 	if raw == "" {
 		return def
@@ -74,7 +77,7 @@ func dbSvCoreFloatEnv(c *dbCtx, key string, def float64, defRepr string) float64
 
 // dbSvCoreSumToolCalls mirrors savings._sum_tool_calls(days): {tool: calls} over
 // session_activity.tool_calls_json since the cutoff date.
-func dbSvCoreSumToolCalls(c *dbCtx, days int64) pyx.JsonObj {
+func dbSvCoreSumToolCalls(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	out := pyx.JsonObj{}
 	if !ssStructExists(c.TrendsDB) {
 		return out
@@ -97,13 +100,13 @@ func dbSvCoreSumToolCalls(c *dbCtx, days int64) pyx.JsonObj {
 	}
 	for _, r := range rows {
 		for _, kv := range store.ColSafeJSONDict(r[0]) {
-			n, ok := dbPricingIntStrict(kv.V)
+			n, ok := dbcore.DbPricingIntStrict(kv.V)
 			if !ok {
 				continue // TypeError / ValueError
 			}
 			cur, _ := pyx.JsonObjGet(out, kv.K)
 			have, _ := cur.(int64)
-			out = jsonObjSet(out, kv.K, pyx.AddN(pyx.I(have), pyx.I(n)).I)
+			out = quality.JsonObjSet(out, kv.K, pyx.AddN(pyx.I(have), pyx.I(n)).I)
 		}
 	}
 	return out
@@ -114,7 +117,7 @@ func dbSvCoreSumToolCalls(c *dbCtx, days int64) pyx.JsonObj {
 // dbSvCoreCacheDropSavings mirrors savings._estimate_cache_drop_savings(days) on the cache
 // unit's _cache_ttl_waste_cached(days) result (config_cache.cache_scan_skipped() is False in
 // the dashboard build).
-func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyx.JsonObj {
+func dbSvCoreCacheDropSavings(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := pyx.JsonObj{{K: "drop_sessions", V: int64(0)}, {K: "est_drops", V: int64(0)}, {K: "prefix_tokens", V: int64(0)},
 		{K: "rebuilt_tokens", V: int64(0)}, {K: "ttl_seconds", V: nil}, {K: "cost_saved_usd", V: 0.0}, {K: "evidence", V: "opportunity"}}
 	health, ok := dbCacheDropCall(c, days)
@@ -129,8 +132,8 @@ func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyx.JsonObj {
 	if !isObj {
 		return zero // .get on a non-dict: AttributeError
 	}
-	events, ok1 := dbPricingIntOrSkip(pyx.PtQGet(rebuild, "events", int64(0)))
-	tokens, ok2 := dbPricingIntOrSkip(pyx.PtQGet(rebuild, "tokens", int64(0)))
+	events, ok1 := dbcore.DbPricingIntOrSkip(pyx.PtQGet(rebuild, "events", int64(0)))
+	tokens, ok2 := dbcore.DbPricingIntOrSkip(pyx.PtQGet(rebuild, "tokens", int64(0)))
 	if !ok1 || !ok2 {
 		return zero
 	}
@@ -152,7 +155,7 @@ func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyx.JsonObj {
 	}
 	byClass := pyx.JsonObj{}
 	for _, name := range []string{"cache_write_1h", "cache_write_5m"} {
-		n, ok := dbPricingIntOrSkip(pyx.PtQGet(classes, name, int64(0)))
+		n, ok := dbcore.DbPricingIntOrSkip(pyx.PtQGet(classes, name, int64(0)))
 		if !ok {
 			return zero
 		}
@@ -162,7 +165,7 @@ func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyx.JsonObj {
 		}
 	}
 	byClass = append(byClass, pyx.JsonKV{K: "cache_read_instead", V: pyx.JsonObj{{K: "tokens", V: tokens}, {K: "usd", V: pyx.RoundN(pyx.Fl(-readUSD), 4).F}}})
-	sessions, ok1 := dbPricingIntOrSkip(pyx.PtQGet(rebuild, "sessions", int64(0)))
+	sessions, ok1 := dbcore.DbPricingIntOrSkip(pyx.PtQGet(rebuild, "sessions", int64(0)))
 	cost, ok2 := dbSvCoreFloatOrSkip(pyx.PtQGet(rebuild, "cost_usd", 0.0))
 	if !ok1 || !ok2 {
 		return zero
@@ -185,12 +188,12 @@ func dbSvCoreCacheDropSavings(c *dbCtx, days int64) pyx.JsonObj {
 // dbSvCoreLargeTranscripts mirrors large_transcripts.count(CLAUDE_DIR, days): transcripts in
 // projects/*/*.jsonl over LARGE_BYTES, changed in the window, whose resumable scan is
 // unfinished.
-func dbSvCoreLargeTranscripts(c *dbCtx, days int64) int64 {
+func dbSvCoreLargeTranscripts(c *dbcore.DbCtx, days int64) int64 {
 	d := days
 	if d == 0 {
 		d = 30
 	}
-	cutoff := float64(dbEpoch(c.Now()) - float64(max(1, d)*86400))
+	cutoff := float64(dbcore.DbEpoch(c.Now()) - float64(max(1, d)*86400))
 	root := filepath.Join(c.ClaudeDir, "projects")
 	dirs, err := os.ReadDir(root)
 	if err != nil {
@@ -224,7 +227,7 @@ func dbSvCoreLargeTranscripts(c *dbCtx, days int64) int64 {
 // ---- _estimate_stale_reads_reclaimable -----------------------------------------------------
 
 // dbSvCoreStaleReads mirrors savings._estimate_stale_reads_reclaimable(days).
-func dbSvCoreStaleReads(c *dbCtx, days int64) pyx.JsonObj {
+func dbSvCoreStaleReads(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	zero := pyx.JsonObj{{K: "tokens", V: int64(0)}, {K: "cost_usd", V: 0.0}, {K: "sessions", V: int64(0)}, {K: "evidence", V: "opportunity"}}
 	if !ssStructExists(c.TrendsDB) {
 		return zero
@@ -243,8 +246,8 @@ func dbSvCoreStaleReads(c *dbCtx, days int64) pyx.JsonObj {
 	}) {
 		return zero
 	}
-	tokens := dbPricingPyInt(row[0])
-	sessions := dbPricingPyInt(row[1])
+	tokens := dbcore.DbPricingPyInt(row[0])
+	sessions := dbcore.DbPricingPyInt(row[1])
 	if tokens <= 0 {
 		return zero
 	}
@@ -259,10 +262,10 @@ func dbSvCoreStaleReads(c *dbCtx, days int64) pyx.JsonObj {
 
 // dbSvCoreWindowInputRate mirrors savings._window_input_rate_per_mtok(days): the fresh-input
 // rate weighted by each priced model's share of the window's usage, else the session-model rate.
-func dbSvCoreWindowInputRate(c *dbCtx, days int64) float64 {
-	defer dbGuard(dbSvCoreGuard)
-	models := dbPricingTierData(c, "").Models
-	shares, _ := pyx.PtQGet(dbPricingModelMixShares(c, int(days), "", ""), "shares", nil).(pyx.JsonObj)
+func dbSvCoreWindowInputRate(c *dbcore.DbCtx, days int64) float64 {
+	defer dbcore.DbGuard(dbcore.DbSvCoreGuard)
+	models := dbcore.DbPricingTierData(c, "").Models
+	shares, _ := pyx.PtQGet(dbcore.DbPricingModelMixShares(c, int(days), "", ""), "shares", nil).(pyx.JsonObj)
 	weighted, priced := 0.0, 0.0
 	for _, kv := range shares {
 		key, ok := prices.ColClaudePriceKey(kv.K, models)
@@ -288,10 +291,10 @@ func dbSvCoreWindowInputRate(c *dbCtx, days int64) float64 {
 
 // dbSvCoreCompressionCostPerMtok mirrors savings._estimate_compression_cost_per_mtok(None): the
 // session model's input rate, else Sonnet's, else 3.0.
-func dbSvCoreCompressionCostPerMtok(c *dbCtx) float64 {
-	defer dbGuard(dbSvCoreGuard)
-	models := dbPricingTierData(c, "").Models
-	card := models[dbPricingResolveSessionModel(c, "")]
+func dbSvCoreCompressionCostPerMtok(c *dbcore.DbCtx) float64 {
+	defer dbcore.DbGuard(dbcore.DbSvCoreGuard)
+	models := dbcore.DbPricingTierData(c, "").Models
+	card := models[dbcore.DbPricingResolveSessionModel(c, "")]
 	if len(card) == 0 {
 		card = models["sonnet"]
 	}
@@ -304,7 +307,7 @@ func dbSvCoreCompressionCostPerMtok(c *dbCtx) float64 {
 // ---- _progressive_disclosure_summary -------------------------------------------------------
 
 // dbSvCoreProgressive mirrors savings._progressive_disclosure_summary(days).
-func dbSvCoreProgressive(c *dbCtx, days int64) pyx.JsonObj {
+func dbSvCoreProgressive(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	out := pyx.JsonObj{{K: "archived", V: int64(0)}, {K: "reexpanded", V: int64(0)}, {K: "net_collapsed_tokens", V: int64(0)},
 		{K: "full_bash_fetches", V: int64(0)}, {K: "full_bash_tokens", V: int64(0)}}
 	if !ssStructExists(c.TrendsDB) {
@@ -335,7 +338,7 @@ func dbSvCoreProgressive(c *dbCtx, days int64) pyx.JsonObj {
 	var archN, archTok, reTok int64
 	for _, r := range rows {
 		et, _ := r[0].(string)
-		n, tok := dbPricingPyInt(r[1]), dbPricingPyInt(r[2])
+		n, tok := dbcore.DbPricingPyInt(r[1]), dbcore.DbPricingPyInt(r[2])
 		switch et {
 		case "tool_archive":
 			archN, archTok = n, tok
@@ -350,17 +353,17 @@ func dbSvCoreProgressive(c *dbCtx, days int64) pyx.JsonObj {
 			firsts[strings.SplitN(d, " ", 2)[0]] = true
 		}
 	}
-	out = jsonObjSet(out, "archived", archN)
-	out = jsonObjSet(out, "reexpanded", int64(len(firsts)))
-	out = jsonObjSet(out, "full_bash_fetches", fullN)
-	out = jsonObjSet(out, "full_bash_tokens", fullTok)
-	return jsonObjSet(out, "net_collapsed_tokens", max(0, pyx.SubN(pyx.I(archTok), pyx.I(reTok)).I))
+	out = quality.JsonObjSet(out, "archived", archN)
+	out = quality.JsonObjSet(out, "reexpanded", int64(len(firsts)))
+	out = quality.JsonObjSet(out, "full_bash_fetches", fullN)
+	out = quality.JsonObjSet(out, "full_bash_tokens", fullTok)
+	return quality.JsonObjSet(out, "net_collapsed_tokens", max(0, pyx.SubN(pyx.I(archTok), pyx.I(reTok)).I))
 }
 
 // dbSvCoreDetail is a truthy str detail (ok=false for a falsy one); a truthy non-str would
 // raise AttributeError / TypeError outside every except clause.
 func dbSvCoreDetail(v any) (string, bool) {
-	if !dbPricingSQLTruthy(v) {
+	if !dbcore.DbPricingSQLTruthy(v) {
 		return "", false
 	}
 	s, isStr := v.(string)
@@ -372,7 +375,7 @@ func dbSvCoreDetail(v any) (string, bool) {
 
 // dbSvCoreFullBashFetchTotals mirrors savings_story.full_bash_fetch_totals(conn, cutoff,
 // legacy_rows, _is_fixture_session_id, SNAPSHOT_DIR) -> (count, tokens).
-func dbSvCoreFullBashFetchTotals(c *dbCtx, db *platform.SqlDB, cutoff string, legacyRows [][]any) (int64, int64) {
+func dbSvCoreFullBashFetchTotals(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string, legacyRows [][]any) (int64, int64) {
 	exists, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='archive_full_fetches'")
 	if err != nil {
 		dbSvCoreThrow("sqlite3.Error")
@@ -405,7 +408,7 @@ func dbSvCoreFullBashFetchTotals(c *dbCtx, db *platform.SqlDB, cutoff string, le
 		if cur, in := first[pair]; !in || ts < cur {
 			first[pair] = ts
 		}
-		n, ok := dbPricingIntStrict(r[3])
+		n, ok := dbcore.DbPricingIntStrict(r[3])
 		if !ok {
 			pyx.PtQFail("db_sv_core_fetch_tokens_type") // int(row[3]) raises outside the except clauses
 		}
@@ -421,18 +424,18 @@ func dbSvCoreFullBashFetchTotals(c *dbCtx, db *platform.SqlDB, cutoff string, le
 		if !isStr {
 			return false // fromisoformat(non-str): TypeError
 		}
-		a, st := isoEpoch(c.Env, s, true)
-		if st == ptQISOUnsure {
+		a, st := quality.IsoEpoch(c.Env, s, true)
+		if st == quality.PtQISOUnsure {
 			pyx.PtQFail("db_sv_core_fetch_timestamp_unsure")
 		}
-		if st != ptQISOOK {
+		if st != quality.PtQISOOK {
 			return false
 		}
-		b, st := isoEpoch(c.Env, firstTS, true)
-		if st == ptQISOUnsure {
+		b, st := quality.IsoEpoch(c.Env, firstTS, true)
+		if st == quality.PtQISOUnsure {
 			pyx.PtQFail("db_sv_core_fetch_timestamp_unsure")
 		}
-		if st != ptQISOOK {
+		if st != quality.PtQISOOK {
 			return false
 		}
 		return a+2 < b
@@ -447,7 +450,7 @@ func dbSvCoreFullBashFetchTotals(c *dbCtx, db *platform.SqlDB, cutoff string, le
 		if !ok || !beforeNew(r[3], [2]string{session, key}) {
 			continue
 		}
-		n := dbPricingPyInt(r[1]) // int(tokens or 0): a raise escapes every except clause
+		n := dbcore.DbPricingPyInt(r[1]) // int(tokens or 0): a raise escapes every except clause
 		count++
 		tokens = pyx.AddN(pyx.I(tokens), pyx.I(n)).I
 	}
@@ -456,8 +459,8 @@ func dbSvCoreFullBashFetchTotals(c *dbCtx, db *platform.SqlDB, cutoff string, le
 
 // dbSvCoreVerifiedFull is full_bash_fetch_totals' verified_full(session, key): the archived
 // result is a Bash output that was stored whole.
-func dbSvCoreVerifiedFull(c *dbCtx, session any, key string) (string, bool) {
-	if c.SnapshotDir == "" || !dbPricingSQLTruthy(session) {
+func dbSvCoreVerifiedFull(c *dbcore.DbCtx, session any, key string) (string, bool) {
+	if c.SnapshotDir == "" || !dbcore.DbPricingSQLTruthy(session) {
 		return "", false
 	}
 	s, isStr := session.(string)
@@ -498,6 +501,6 @@ func dbSvCorePathNameIs(s string) bool {
 
 // dbSvCoreVerifiedLean mirrors lean_resume_carry.verified_summary(days, since)
 // (db_gap_lean_windows.go); None when it raises.
-func dbSvCoreVerifiedLean(c *dbCtx, days int64, since string) any {
+func dbSvCoreVerifiedLean(c *dbcore.DbCtx, days int64, since string) any {
 	return dbGapLeanVerified(c, days, since)
 }

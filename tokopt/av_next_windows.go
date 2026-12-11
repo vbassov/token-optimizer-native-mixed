@@ -23,6 +23,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -179,11 +182,11 @@ func avNextCachedSummary(x *avCtx) (pyx.JsonObj, any) {
 			stampV, skew = avStMtime(st), avNextMtimeSkew
 		}
 		if s, ok := stampV.(string); ok {
-			ep, state := isoEpoch(x.c.env, strings.ReplaceAll(s, "Z", "+00:00"), false)
+			ep, state := quality.IsoEpoch(x.c.env, strings.ReplaceAll(s, "Z", "+00:00"), false)
 			switch state {
-			case ptQISOOK:
+			case quality.PtQISOOK:
 				stampV = ep
-			case ptQISOInvalid:
+			case quality.PtQISOInvalid:
 				continue
 			default:
 				pyx.PtQFail("summary stamp this port does not judge")
@@ -240,7 +243,7 @@ func avNextCachedPlan(x *avCtx, path string, now time.Time) (pyx.JsonObj, any) {
 	case avISONaiveRe().MatchString(s):
 		return nil, nil // aware now minus a naive stamp: TypeError
 	default:
-		if _, st := isoEpoch(x.c.env, s, false); st == ptQISOInvalid {
+		if _, st := quality.IsoEpoch(x.c.env, s, false); st == quality.PtQISOInvalid {
 			return nil, nil
 		}
 		pyx.PtQFail("plan stamp this port does not judge")
@@ -516,8 +519,8 @@ func avProcessStart(pid int64) any {
 // avSpawnDetachedPid is spawn_detached(argv, stdio=DEVNULL): the child's pid and
 // process start, ok=false when neither CreateProcess worked.
 func avSpawnDetachedPid(argv []string) (int64, any, bool) {
-	flags := uint32(ptQDetachedProcess | ptQNewProcessGroup | ptQBreakawayFromJob | ptQCreateNoWindow)
-	for _, fl := range []uint32{flags, flags &^ ptQBreakawayFromJob} {
+	flags := uint32(quality.PtQDetachedProcess | quality.PtQNewProcessGroup | quality.PtQBreakawayFromJob | quality.PtQCreateNoWindow)
+	for _, fl := range []uint32{flags, flags &^ quality.PtQBreakawayFromJob} {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: fl}
 		if cmd.Start() != nil {
@@ -641,11 +644,11 @@ func avNextRefresh(x *avCtx) int {
 
 // avNextMerged is _get_merged_savings(30), the parts the report and the counted
 // closes read.
-func avNextMerged(d *dbCtx) pyx.JsonObj {
+func avNextMerged(d *dbcore.DbCtx) pyx.JsonObj {
 	var s pyx.JsonObj
 	add := func(o pyx.JsonObj) {
 		for _, kv := range o {
-			s = jsonObjSet(s, kv.K, kv.V)
+			s = quality.JsonObjSet(s, kv.K, kv.V)
 		}
 	}
 	add(dbSvCoreMerged(d, 30, ""))
@@ -653,8 +656,8 @@ func avNextMerged(d *dbCtx) pyx.JsonObj {
 	if err != nil {
 		pyx.PtQFail("savings_structural_unit_failed")
 	}
-	listing, _ := dbGet(res, "savings.skill_listing_budget")
-	s = jsonObjSet(s, "skill_listing_budget", listing)
+	listing, _ := dbcore.DbGet(res, "savings.skill_listing_budget")
+	s = quality.JsonObjSet(s, "skill_listing_budget", listing)
 	add(dbSvEstMerged(d, 30, ""))
 	add(dbSvRouteMerged(d, 30, ""))
 	return s
@@ -681,7 +684,7 @@ func avNext(x *avCtx, args []string) int {
 		path := filepath.Join(c.snap, "next_declined.json")
 		declined := avNextRead(path)
 		if args[0] == "decline" {
-			declined = jsonObjSet(declined, args[1], time.Now().UTC().Format("2006-01-02"))
+			declined = quality.JsonObjSet(declined, args[1], time.Now().UTC().Format("2006-01-02"))
 		} else {
 			declined = ssObjDel(declined, args[1])
 		}
@@ -754,7 +757,7 @@ func avNext(x *avCtx, args []string) int {
 	// shape this port does not judge hands off before the spawn.
 	var lines []string
 	if asJSON {
-		lines = []string{jsonDumpsIndent(result, true)}
+		lines = []string{quality.JsonDumpsIndent(result, true)}
 	} else {
 		var listed []string
 		if changes != nil {

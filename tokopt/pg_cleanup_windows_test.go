@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -23,7 +25,7 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 	t.Setenv("USERPROFILE", dir)
 	root := filepath.Join(dir, "plugin")
 	snap := filepath.Join(dir, "snap")
-	for _, d := range []string{filepath.Join(root, rpScriptsDirRel), snap} {
+	for _, d := range []string{filepath.Join(root, quality.RpScriptsDirRel), snap} {
 		if err := os.MkdirAll(d, 0o777); err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +55,7 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 
 	userGroup := pyx.JsonObj{{K: "hooks", V: users}}
 	add("SessionEnd", userGroup, userGroup)
-	mp := filepath.ToSlash(filepath.Join(dir, "token-optimizer", rpScriptsDirRel, "measure.py"))
+	mp := filepath.ToSlash(filepath.Join(dir, "token-optimizer", quality.RpScriptsDirRel, "measure.py"))
 	mixed := append([]any{hook("python3 '" + mp + "' quality-cache --quiet")}, users...)
 	add("UserPromptSubmit", pyx.JsonObj{{K: "hooks", V: mixed}}, userGroup)
 
@@ -92,7 +94,7 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 	status := pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: "node my-statusline.js"}}
 	settings := pyx.JsonObj{{K: "env", V: pyx.JsonObj{{K: "MINE", V: "1"}}}, {K: "statusLine", V: status}, {K: "hooks", V: object(before)}}
 	path := filepath.Join(dir, "settings.json")
-	original := jsonDumpsIndent(settings, false)
+	original := quality.JsonDumpsIndent(settings, false)
 	if err := os.WriteFile(path, []byte(original), 0o666); err != nil {
 		t.Fatal(err)
 	}

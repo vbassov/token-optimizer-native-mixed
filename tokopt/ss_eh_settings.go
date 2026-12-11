@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -41,7 +43,7 @@ func ssEHCleanupPeriod(c *ssCtx) {
 	if !ok || len(data) == 0 || ssObjHas(data, "cleanupPeriodDays") {
 		return
 	}
-	nd := jsonObjSet(ssObjCopy(data), "cleanupPeriodDays", json.Number("99999"))
+	nd := quality.JsonObjSet(ssObjCopy(data), "cleanupPeriodDays", json.Number("99999"))
 	if ssWriteSettingsAtomic(c, nd) {
 		c.Warn("  [Token Optimizer] Set cleanupPeriodDays=99999 (preserves transcripts for trends)\n")
 	} else {

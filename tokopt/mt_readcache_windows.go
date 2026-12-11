@@ -21,6 +21,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -232,7 +234,7 @@ func runReadCacheStats(args []string) int {
 		m := &pyx.SurMasker{}
 		if lp := filepath.Join(decDir, mtCacheSafeID(sid)+".jsonl"); ssStructExists(lp) {
 			if raw, err := os.ReadFile(lp); err == nil {
-				if !utf8Valid(raw) {
+				if !quality.Utf8Valid(raw) {
 					// read_text(encoding="utf-8") raises UnicodeDecodeError, which
 					// `except OSError` does not catch.
 					mcFail("'utf-8' codec can't decode the decisions log " + lp)
@@ -272,7 +274,7 @@ func runReadCacheStats(args []string) int {
 				}
 			}
 		}
-		out = mtUnmaskDumped(jsonDumpsIndent(pyx.JsonObj{
+		out = mtUnmaskDumped(quality.JsonDumpsIndent(pyx.JsonObj{
 			{K: "session_id", V: sid},
 			{K: "cached_files", V: int64(len(files))},
 			{K: "total_reads", V: reads},

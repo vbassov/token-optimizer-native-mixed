@@ -12,6 +12,8 @@ package main
 import (
 	"math"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -19,9 +21,9 @@ import (
 )
 
 // dbSvEstKeepwarm mirrors keepwarm_economics.headline_pool(facade, cutoff).
-func dbSvEstKeepwarm(c *dbCtx, cutoff string) any {
-	now := dbEpoch(c.Now())
-	startP := dbKeepwarmEpoch(c, cutoff)
+func dbSvEstKeepwarm(c *dbcore.DbCtx, cutoff string) any {
+	now := dbcore.DbEpoch(c.Now())
+	startP := dbcore.DbKeepwarmEpoch(c, cutoff)
 	if startP == nil {
 		return nil
 	}
@@ -55,7 +57,7 @@ func dbSvEstKeepwarm(c *dbCtx, cutoff string) any {
 func dbSvEstKWTry(fn func()) bool {
 	_, raised := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbCacheRaise, dkModExc, dbSvCoreRaise, store.ColDBError:
+		case dbcore.DbCacheRaise, dbcore.DkModExc, dbcore.DbSvCoreRaise, store.ColDBError:
 			return true
 		}
 		return false
@@ -65,7 +67,7 @@ func dbSvEstKWTry(fn func()) bool {
 
 // dbSvEstKeepwarmVerified is keepwarm_economics.verified_summary(facade, days, now): pings,
 // realized_count and net_usd of keepwarm_spend_summary.
-func dbSvEstKeepwarmVerified(c *dbCtx, days, now float64) (int64, int64, float64) {
+func dbSvEstKeepwarmVerified(c *dbcore.DbCtx, days, now float64) (int64, int64, float64) {
 	db, err := c.DB()
 	if err != nil {
 		dbCacheThrow("trends.db")
@@ -90,7 +92,7 @@ func dbSvEstKeepwarmVerified(c *dbCtx, days, now float64) (int64, int64, float64
 
 // dbSvEstKeepwarmSpend is cache_policy.keepwarm_spend_summary(days, now, rows) for a float days:
 // pings, realized_count, net_usd and spend_usd (the per-session table only for what it can raise).
-func dbSvEstKeepwarmSpend(c *dbCtx, rows []pyx.JsonObj, days, now float64) (int64, int64, float64, float64) {
+func dbSvEstKeepwarmSpend(c *dbcore.DbCtx, rows []pyx.JsonObj, days, now float64) (int64, int64, float64, float64) {
 	cutoff := float64(now - float64(days*86400.0))
 	tsOf := func(r pyx.JsonObj) float64 {
 		f, ok := dbCacheFloatOr0(pyx.PtQGet(r, "ts", int64(0)))

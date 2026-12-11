@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_recovery.go: the compaction-recovery panel of the quality score,
 // ported from
@@ -12,7 +12,7 @@ package main
 // The boundary dicts (quality_data["compaction_events"]) are pyx.JsonObj values
 // built by the transcript parser (slice B2). _assess_compaction_recovery
 // writes into them, as Python does (db_restore_deltas, restore_db, db_loops,
-// restore_evidence, status, score, flags), so the caller's ptQualityData sees
+// restore_evidence, status, score, flags), so the caller's PtQualityData sees
 // the same dicts Python's quality_data holds afterwards.
 
 import (
@@ -29,9 +29,9 @@ import (
 // ---- timestamps ----------------------------------------------------------------------
 
 const (
-	ptQISOOK = iota
-	ptQISOInvalid
-	ptQISOUnsure
+	PtQISOOK = iota
+	PtQISOInvalid
+	PtQISOUnsure
 )
 
 func ptQDigits(s string, i, n int) (int, bool) {
@@ -49,25 +49,25 @@ func ptQDigits(s string, i, n int) (int, bool) {
 	return v, true
 }
 
-// isoEpoch is datetime.fromisoformat(s).timestamp() under CPython 3.11+ for
+// IsoEpoch is datetime.fromisoformat(s).timestamp() under CPython 3.11+ for
 // "YYYY-MM-DD[T ]HH:MM:SS[.f{1,6}][Z|+HH:MM|-HH:MM]" (Z only when allowZ):
-// ptQISOInvalid where Python certainly raises ValueError, ptQISOUnsure for
+// PtQISOInvalid where Python certainly raises ValueError, PtQISOUnsure for
 // every other shape. A naive value is local time, converted as the C runtime
 // does it (TZ and DST gaps included).
-func isoEpoch(e *platform.Env, s string, allowZ bool) (float64, int) {
-	p, st := isoFixedParse(s, allowZ)
-	if st != ptQISOOK {
+func IsoEpoch(e *platform.Env, s string, allowZ bool) (float64, int) {
+	p, st := IsoFixedParse(s, allowZ)
+	if st != PtQISOOK {
 		return 0, st
 	}
-	if p.aware {
-		return p.epoch()
+	if p.Aware {
+		return p.Epoch()
 	}
 	if p.wall.Year() < 1971 || p.wall.Year() > 3000 {
-		return 0, ptQISOUnsure // the Windows C runtime raises there
+		return 0, PtQISOUnsure // the Windows C runtime raises there
 	}
 	tz, set := e.Getenv("TZ")
 	// datetime.timestamp() of a naive value: (seconds - EPOCH) + us / 1e6.
-	return float64(float64(platform.MtNaiveEpoch(p.wall.Unix(), tz, set)) + float64(p.frac)/1e6), ptQISOOK
+	return float64(float64(platform.MtNaiveEpoch(p.wall.Unix(), tz, set)) + float64(p.frac)/1e6), PtQISOOK
 }
 
 // isoFixed is a parsed "YYYY-MM-DD[T ]HH:MM:SS[.f{1,6}][Z|+HH:MM|-HH:MM]".
@@ -75,25 +75,25 @@ type isoFixed struct {
 	wall  time.Time // the wall time, read as UTC
 	frac  int       // microseconds
 	off   int       // UTC offset in seconds when aware
-	aware bool
+	Aware bool
 }
 
-// epoch is the aware value's timestamp(); ptQISOUnsure past float precision.
-func (p isoFixed) epoch() (float64, int) {
+// epoch is the aware value's timestamp(); PtQISOUnsure past float precision.
+func (p isoFixed) Epoch() (float64, int) {
 	us := p.wall.Unix()*1_000_000 + int64(p.frac) - int64(p.off)*1_000_000
 	if us >= pyx.ExactInt || us <= -pyx.ExactInt {
-		return 0, ptQISOUnsure
+		return 0, PtQISOUnsure
 	}
-	return float64(us) / 1e6, ptQISOOK
+	return float64(us) / 1e6, PtQISOOK
 }
 
-// isoFixedParse is datetime.fromisoformat (CPython 3.11+) for the fixed shape
-// isoFixed describes (Z only when allowZ): ptQISOInvalid where Python
-// certainly raises ValueError, ptQISOUnsure for every other shape. aware is
+// IsoFixedParse is datetime.fromisoformat (CPython 3.11+) for the fixed shape
+// isoFixed describes (Z only when allowZ): PtQISOInvalid where Python
+// certainly raises ValueError, PtQISOUnsure for every other shape. aware is
 // set whenever the shape got that far, invalid dates included.
-func isoFixedParse(s string, allowZ bool) (isoFixed, int) {
+func IsoFixedParse(s string, allowZ bool) (isoFixed, int) {
 	if len(s) < 19 || s[4] != '-' || s[7] != '-' || (s[10] != 'T' && s[10] != ' ') || s[13] != ':' || s[16] != ':' {
-		return isoFixed{}, ptQISOUnsure
+		return isoFixed{}, PtQISOUnsure
 	}
 	var f [6]int
 	for k, pos := range []int{0, 5, 8, 11, 14, 17} {
@@ -103,7 +103,7 @@ func isoFixedParse(s string, allowZ bool) (isoFixed, int) {
 		}
 		v, ok := ptQDigits(s, pos, n)
 		if !ok {
-			return isoFixed{}, ptQISOUnsure
+			return isoFixed{}, PtQISOUnsure
 		}
 		f[k] = v
 	}
@@ -116,7 +116,7 @@ func isoFixedParse(s string, allowZ bool) (isoFixed, int) {
 			n++
 		}
 		if n < 1 || n > 6 {
-			return isoFixed{}, ptQISOUnsure
+			return isoFixed{}, PtQISOUnsure
 		}
 		p.frac, _ = ptQDigits(s, i+1, n)
 		for range 6 - n {
@@ -125,35 +125,35 @@ func isoFixedParse(s string, allowZ bool) (isoFixed, int) {
 		i += 1 + n
 	}
 	rest := s[i:]
-	p.aware = true
+	p.Aware = true
 	switch {
 	case rest == "":
-		p.aware = false
+		p.Aware = false
 	case rest == "Z" && allowZ:
 	case len(rest) == 6 && (rest[0] == '+' || rest[0] == '-') && rest[3] == ':':
 		hh, ok1 := ptQDigits(rest, 1, 2)
 		mm, ok2 := ptQDigits(rest, 4, 2)
 		if !ok1 || !ok2 || hh > 23 || mm > 59 {
-			return isoFixed{aware: true}, ptQISOUnsure
+			return isoFixed{Aware: true}, PtQISOUnsure
 		}
 		p.off = hh*3600 + mm*60
 		if rest[0] == '-' {
 			p.off = -p.off
 		}
 	default:
-		return isoFixed{}, ptQISOUnsure
+		return isoFixed{}, PtQISOUnsure
 	}
 	if h > 23 || mi > 59 || sec > 59 {
-		return isoFixed{aware: p.aware}, ptQISOUnsure
+		return isoFixed{Aware: p.Aware}, PtQISOUnsure
 	}
 	if y < 1 || mo < 1 || mo > 12 || d < 1 || d > 31 {
-		return isoFixed{aware: p.aware}, ptQISOInvalid
+		return isoFixed{Aware: p.Aware}, PtQISOInvalid
 	}
 	p.wall = time.Date(y, time.Month(mo), d, h, mi, sec, 0, time.UTC)
 	if p.wall.Day() != d {
-		return isoFixed{aware: p.aware}, ptQISOInvalid // e.g. Feb 30: "day is out of range for month"
+		return isoFixed{Aware: p.Aware}, PtQISOInvalid // e.g. Feb 30: "day is out of range for month"
 	}
-	return p, ptQISOOK
+	return p, PtQISOOK
 }
 
 // ---- trends.db --------------------------------------------------------------------------
@@ -210,14 +210,14 @@ func sessionRecoveryDBEvents(e *platform.Env, sid string, since *pyx.Num) []ptQD
 			if ts == "" {
 				continue
 			}
-			v, st := isoEpoch(e, strings.ReplaceAll(ts, "Z", "+00:00"), false)
-			if st == ptQISOInvalid {
-				v, st = isoEpoch(e, ts, true)
-				if st == ptQISOInvalid {
+			v, st := IsoEpoch(e, strings.ReplaceAll(ts, "Z", "+00:00"), false)
+			if st == PtQISOInvalid {
+				v, st = IsoEpoch(e, ts, true)
+				if st == PtQISOInvalid {
 					continue
 				}
 			}
-			if st == ptQISOUnsure {
+			if st == PtQISOUnsure {
 				pyx.PtQFail("trends.db timestamp shape")
 			}
 			epoch = v
@@ -338,7 +338,7 @@ func ptRecoveryBoundaryEval(b pyx.JsonObj) (string, any, []any) {
 
 // assessCompactionRecovery is _assess_compaction_recovery(quality_data,
 // session_id). It writes into qd.CompactionEvents like Python does.
-func assessCompactionRecovery(e *platform.Env, qd *ptQualityData, sessionID string) ptQRecovery {
+func assessCompactionRecovery(e *platform.Env, qd *PtQualityData, sessionID string) ptQRecovery {
 	coverage := pyx.JsonObj{
 		{K: "errors", V: true}, {K: "rereads", V: true}, {K: "repeats", V: true},
 		{K: "loops_transcript", V: true}, {K: "loops_db", V: false}, {K: "restore_db", V: false},
@@ -351,7 +351,7 @@ func assessCompactionRecovery(e *platform.Env, qd *ptQualityData, sessionID stri
 	if len(events) == 0 {
 		return ptQRecovery{status: "observing", evidence: []any{}, coverage: coverage}
 	}
-	set := func(i int, k string, v any) { events[i] = jsonObjSet(events[i], k, v) }
+	set := func(i int, k string, v any) { events[i] = JsonObjSet(events[i], k, v) }
 	tsEpoch := func(i int) *pyx.Num {
 		v := pyx.PtQGet(events[i], "ts_epoch", nil)
 		if v == nil {
@@ -372,8 +372,8 @@ func assessCompactionRecovery(e *platform.Env, qd *ptQualityData, sessionID stri
 		dbEvents = sessionRecoveryDBEvents(e, sessionID, since)
 	}
 	if len(dbEvents) > 0 {
-		coverage = jsonObjSet(coverage, "loops_db", true)
-		coverage = jsonObjSet(coverage, "restore_db", true)
+		coverage = JsonObjSet(coverage, "loops_db", true)
+		coverage = JsonObjSet(coverage, "restore_db", true)
 	}
 	var loops []ptQDBEvent
 	for _, ev := range dbEvents {

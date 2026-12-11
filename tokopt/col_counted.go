@@ -10,7 +10,7 @@ package main
 //
 // Python wraps the pass in `try: ... except Exception: pass` and returns the
 // stats gathered so far; writes not yet committed stay in the open
-// transaction for the caller's next commit. colCtdAbort is that exception
+// transaction for the caller's next commit. dbcore.ColCtdAbort is that exception
 // (any sqlite3.Error, TypeError or OSError Python does not catch closer).
 
 import (
@@ -27,6 +27,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -60,18 +63,14 @@ var (
 		"big_read_preview"}
 )
 
-// colCtdAbort is an exception that ends the pass inside Python's
-// `except Exception: pass`.
-type colCtdAbort struct{}
-
-func colCtdRaise() { panic(colCtdAbort{}) }
+func colCtdRaise() { panic(dbcore.ColCtdAbort{}) }
 
 // colCtdGuard runs body as Python's try/except Exception: an abort or a
 // sqlite3.Error ends it quietly; a hand-off still hands off.
 func colCtdGuard(body func()) {
 	exc, _ := platform.CatchWhere(body, func(p any) bool {
 		switch x := p.(type) {
-		case colCtdAbort, store.ColDBError, pyx.FallbackErr:
+		case dbcore.ColCtdAbort, store.ColDBError, pyx.FallbackErr:
 			return true
 		case error:
 			return store.ColDBErr(x) != nil
@@ -79,7 +78,7 @@ func colCtdGuard(body func()) {
 		return false
 	})
 	if x, isFallback := exc.(pyx.FallbackErr); isFallback {
-		panic(store.ColHandoff{Why: "counted_" + colReasonSlug(x.Reason)})
+		panic(store.ColHandoff{Why: "counted_" + dbcore.ColReasonSlug(x.Reason)})
 	}
 }
 
@@ -106,43 +105,6 @@ func colCtdCommit(db *platform.SqlDB) {
 
 // ---- Python value semantics -------------------------------------------------------
 
-// colCtdIntEqFloat is n == f across int and float (exact).
-func colCtdIntEqFloat(n int64, f float64) bool {
-	if math.IsNaN(f) || math.IsInf(f, 0) || f != math.Trunc(f) || f >= 9.2e18 || f <= -9.2e18 {
-		return false
-	}
-	return int64(f) == n
-}
-
-// colCtdEqDB is a == b for two sqlite values (None, int, float, str, bytes).
-func colCtdEqDB(a, b any) bool {
-	switch x := a.(type) {
-	case nil:
-		return b == nil
-	case string:
-		y, ok := b.(string)
-		return ok && x == y
-	case []byte:
-		y, ok := b.([]byte)
-		return ok && string(x) == string(y)
-	case int64:
-		switch y := b.(type) {
-		case int64:
-			return x == y
-		case float64:
-			return colCtdIntEqFloat(x, y)
-		}
-	case float64:
-		switch y := b.(type) {
-		case float64:
-			return x == y
-		case int64:
-			return colCtdIntEqFloat(y, x)
-		}
-	}
-	return false
-}
-
 // colCtdJSONEqInt is v == n for a json.loads value.
 func colCtdJSONEqInt(v any, n int64) bool {
 	switch x := v.(type) {
@@ -151,9 +113,9 @@ func colCtdJSONEqInt(v any, n int64) bool {
 			m, err := strconv.ParseInt(string(x), 10, 64)
 			return err == nil && m == n
 		}
-		return colCtdIntEqFloat(n, pyx.FloatOf(x))
+		return quality.ColCtdIntEqFloat(n, pyx.FloatOf(x))
 	case float64:
-		return colCtdIntEqFloat(n, x)
+		return quality.ColCtdIntEqFloat(n, x)
 	case bool:
 		return (x && n == 1) || (!x && n == 0)
 	}
@@ -481,7 +443,7 @@ func colCtdSessionPath(e *store.ColEnv, db *platform.SqlDB, uuid any) (string, b
 		// the stat of <folder>/<name>.jsonl was).
 		e.CtdProjIndex = map[string][]string{}
 		for _, d := range colCtdGlobLevel([]string{base}, colCtdAny, true) {
-			ents, err := colListDir(d)
+			ents, err := quality.ColListDir(d)
 			if err != nil {
 				continue
 			}
@@ -639,7 +601,7 @@ func colCtdMarkIncomplete(db *platform.SqlDB, key string, detail pyx.JsonObj, pr
 // colCtdCanRelocate is counted_orphans.can_relocate(old, key, source, ts, tokens, proven).
 func colCtdCanRelocate(old colCtdRow, key, source string, ts any, tokens int64, proven bool) bool {
 	return proven && old != nil && old["event_key"] == key && old["source"] == source &&
-		!store.ColTruthy(old["session_uuid"]) && colCtdEqDB(old["event_ts"], ts) &&
+		!store.ColTruthy(old["session_uuid"]) && quality.ColCtdEqDB(old["event_ts"], ts) &&
 		colCtdIntOr0(old["tokens"]) == tokens && old["transcript_mtime"] == nil &&
 		colCtdIntOr0(old["turns_counted"]) == 0 && colCtdIntOr0(old["reread_tokens"]) == 0 &&
 		colCtdFloatOr0(old["reread_usd"]) == 0
@@ -666,12 +628,12 @@ func colCtdStoreScore(db *platform.SqlDB, key, source string, uuid, ts any, toke
 			if old["transcript_mtime"] == nil {
 				continuous = identityVerified && same
 			} else {
-				continuous = (colCtdEqDB(old["transcript_mtime"], mtime) && same) ||
+				continuous = (quality.ColCtdEqDB(old["transcript_mtime"], mtime) && same) ||
 					(appendCheck != nil && appendCheck(old))
 			}
 		}
-		identity := colCtdEqDB(old["source"], source) && colCtdEqDB(old["session_uuid"], uuid) &&
-			colCtdEqDB(old["event_ts"], ts)
+		identity := quality.ColCtdEqDB(old["source"], source) && quality.ColCtdEqDB(old["session_uuid"], uuid) &&
+			quality.ColCtdEqDB(old["event_ts"], ts)
 		previous := colCtdIntOr0(old["turns_counted"]) != 0 || colCtdFloatOr0(old["oneshot_usd"]) != 0 ||
 			store.ColTruthy(colCtdGet(detail, "priced_oneshot_events")) ||
 			store.ColTruthy(colCtdGet(detail, "oneshot_unpriced_credit_tokens")) ||
@@ -725,13 +687,13 @@ func colCtdStoreScore(db *platform.SqlDB, key, source string, uuid, ts any, toke
 func colCtdRound6(x float64) float64 { return pyx.RoundN(pyx.Fl(x), 6).Float() }
 
 // colCtdTables is PRICING_TIERS.get(_load_pricing_tier(), PRICING_TIERS["anthropic"]).
-func colCtdTables(e *store.ColEnv) upsPriceTables {
+func colCtdTables(e *store.ColEnv) dbcore.UpsPriceTables {
 	s := colCtxFor(e)
 	t := s.prices().Tier(s.tier)
 	if t == nil {
 		store.ColFail("counted_no_pricing_tier")
 	}
-	return upsPriceTables{models: t.Models, lc: t.Lc}
+	return dbcore.UpsPriceTables{Models: t.Models, Lc: t.Lc}
 }
 
 // ---- _update_counted_cumulative ---------------------------------------------------------
@@ -851,14 +813,14 @@ func colCtdFreshEvent(stored map[string]colCtdRow, direct map[string]string, key
 		return colCtdJSONEqStr(colCtdGet(detail, "attempted_version"), colCtdPricingVersion) &&
 			colCtdJSONEqPair(colCtdGet(detail, "attempted_source"), ns, size)
 	}
-	return colCtdEqDB(row["transcript_mtime"], colStatMtime(fst)) &&
+	return quality.ColCtdEqDB(row["transcript_mtime"], colStatMtime(fst)) &&
 		colCtdJSONEqInt(colCtdGet(detail, "file_size"), size) &&
 		colCtdJSONEqStr(colCtdGet(detail, "version"), colCtdPricingVersion)
 }
 
 // colCtdSession is one session of the todo loop.
 func colCtdSession(e *store.ColEnv, db *platform.SqlDB, t colCtdTodo, stored map[string]colCtdRow, direct map[string]string,
-	mod map[string]colCtdModFeature, tables upsPriceTables, st *colCtdUpdStats) {
+	mod map[string]colCtdModFeature, tables dbcore.UpsPriceTables, st *colCtdUpdStats) {
 	path, evs := t.path, t.grp.evs
 	var proof *colCtdProof
 	var turns []colCtdTurn
@@ -1026,7 +988,7 @@ func colCtdSession(e *store.ColEnv, db *platform.SqlDB, t colCtdTodo, stored map
 
 // colCtdLegacyAppend is _counted_legacy_append_continuous(old, turns,
 // compacts, ev_dt, tokens, tier_data).
-func colCtdLegacyAppend(old colCtdRow, turns []colCtdTurn, compacts []int64, ev, tokens int64, tables upsPriceTables) bool {
+func colCtdLegacyAppend(old colCtdRow, turns []colCtdTurn, compacts []int64, ev, tokens int64, tables dbcore.UpsPriceTables) bool {
 	var f float64
 	switch x := old["transcript_mtime"].(type) {
 	case nil:

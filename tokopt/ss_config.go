@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -17,9 +19,9 @@ import (
 // tick's ptQConfigLockTimeout, which lives in a Windows-only file).
 const ssConfigLockTimeout = 0.075
 
-// readConfigFlag is _read_config_flag(key, default) on a local host.
+// quality.ReadConfigFlag is _read_config_flag(key, default) on a local host.
 func (c *ssCtx) readConfigFlag(key string, def any) any {
-	return readConfigFlag(c.env, key, def)
+	return quality.ReadConfigFlag(c.env, key, def)
 }
 
 // ssHookProcess marks a `tokopt hook` run; every other process is a command.
@@ -44,14 +46,14 @@ func ssConfigLease(path string) *platform.PtLease {
 // says whether the flag reached config.json, for the callers that must not
 // report a dropped write as done.
 func (c *ssCtx) writeConfigFlag(key string, value any) bool {
-	cfgPath := configPath(c.env)
+	cfgPath := quality.ConfigPath(c.env)
 	dir := filepath.Dir(cfgPath)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return false
 	}
 	l := ssConfigLease(filepath.Join(dir, ".config.lease"))
 	if c.dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.dl.remaining)
+		l.Deadline = platform.PtLeaseDeadline(c.dl.Remaining)
 	}
 	if !l.Acquire() {
 		return false
@@ -68,6 +70,6 @@ func (c *ssCtx) writeConfigFlag(key string, value any) bool {
 		// cannot reproduce (a caller that stamps after the write would stamp here and not in Python).
 		pyx.PtQFail("config_not_utf8")
 	}
-	cfg = jsonObjSet(cfg, key, value)
-	return platform.WriteStringAtomic(cfgPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600) == nil
+	cfg = quality.JsonObjSet(cfg, key, value)
+	return platform.WriteStringAtomic(cfgPath, strings.ReplaceAll(quality.JsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600) == nil
 }

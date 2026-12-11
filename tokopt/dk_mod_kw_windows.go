@@ -26,6 +26,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -302,12 +304,12 @@ func dkModRows(data []byte, strict bool, what string) ([]pyx.JsonObj, bool) {
 		if pyx.StripSpace(line) == "" {
 			continue
 		}
-		// colTSLoads: a huge int is a ValueError (skipped, or raised when strict).
-		v, err := colTSLoads(line)
+		// quality.ColTSLoads: a huge int is a ValueError (skipped, or raised when strict).
+		v, err := quality.ColTSLoads(line)
 		if err == pyx.ErrPyJSONUnsure {
 			pyx.PtQFail(what + " JSON nested deeper than this port reads")
 		}
-		if err == nil && colTSHasSurrogate(v) {
+		if err == nil && quality.ColTSHasSurrogate(v) {
 			pyx.PtQFail("a lone surrogate escape in the " + what)
 		}
 		o, isD := v.(pyx.JsonObj)
@@ -363,11 +365,11 @@ func (c *dkModCtx) loadArms() []pyx.JsonObj {
 		if s == "" {
 			continue
 		}
-		v, err := colTSLoads(s) // a huge int is the ValueError the loop skips
+		v, err := quality.ColTSLoads(s) // a huge int is the ValueError the loop skips
 		if err == pyx.ErrPyJSONUnsure {
 			pyx.PtQFail("keep-warm sidecar JSON nested deeper than this port reads")
 		}
-		if err == nil && colTSHasSurrogate(v) {
+		if err == nil && quality.ColTSHasSurrogate(v) {
 			pyx.PtQFail("a lone surrogate escape in the keep-warm sidecar")
 		}
 		if err == nil && dkModValidArm(v) {
@@ -621,8 +623,8 @@ func (c *dkModCtx) lastUsage(path string) (pyx.JsonObj, any, any, bool) {
 
 // dkModUsageOf is one step of _keepwarm_last_usage's loop.
 func dkModUsageOf(line string) (pyx.JsonObj, any, any, bool) {
-	// colTSLoads: a huge int is the ValueError the loop skips.
-	v, err := colTSLoads(line)
+	// quality.ColTSLoads: a huge int is the ValueError the loop skips.
+	v, err := quality.ColTSLoads(line)
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("transcript JSON nested deeper than this port reads")
 	}
@@ -644,7 +646,7 @@ func dkModUsageOf(line string) (pyx.JsonObj, any, any, bool) {
 	}
 	model := dkModOr(pyx.PtQGet(msg, "model", nil), pyx.PtQGet(rec, "model", nil))
 	ts := dkModOr(pyx.PtQGet(rec, "timestamp", nil), pyx.PtQGet(rec, "ts", nil))
-	if colTSHasSurrogate(u) || colTSHasSurrogate(model) || colTSHasSurrogate(ts) {
+	if quality.ColTSHasSurrogate(u) || quality.ColTSHasSurrogate(model) || quality.ColTSHasSurrogate(ts) {
 		pyx.PtQFail("a lone surrogate escape in the transcript's last usage, model or time")
 	}
 	return u, model, ts, true
@@ -669,11 +671,11 @@ func dkModTTL(u pyx.JsonObj) string {
 
 // dkModPrefix is facade._keepwarm_prefix_proxy(usage).
 func dkModPrefix(u pyx.JsonObj) int64 {
-	cu, ok := ptQContextUsage(u).(pyx.JsonObj)
+	cu, ok := quality.PtQContextUsage(u).(pyx.JsonObj)
 	if !ok {
 		return 0
 	}
-	return ptQContextTokenCount(cu) - pyx.PtQSafeInt(pyx.PtQGet(cu, "input_tokens", nil))
+	return quality.PtQContextTokenCount(cu) - pyx.PtQSafeInt(pyx.PtQGet(cu, "input_tokens", nil))
 }
 
 // pingCostEst is facade._keepwarm_ping_cost_est(prefix, model): the

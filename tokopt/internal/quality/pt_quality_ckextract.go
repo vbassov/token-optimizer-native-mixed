@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_ckextract.go: continuity._extract_session_state and its helpers
 // (_iter_tail_lines, _tool_result_text, _tool_call_target,
@@ -35,10 +35,10 @@ var (
 		`using .+ over|settled on|sticking with)\b`, pyx.ReI)
 )
 
-// ptQUniversalLines splits b like io.StringIO(newline=None).readlines():
+// PtQUniversalLines splits b like io.StringIO(newline=None).readlines():
 // "\r\n" and a lone "\r" end a line like "\n"; every line but a final partial
 // one keeps its terminator (normalised to "\n").
-func ptQUniversalLines(b []byte) [][]byte {
+func PtQUniversalLines(b []byte) [][]byte {
 	var out [][]byte
 	var cur []byte
 	for i := 0; i < len(b); i++ {
@@ -110,7 +110,7 @@ func ptQTailRecords(path string, n int) (recs []any, ok bool) {
 		buf = append(chunk, buf...)
 		pos = start
 		grow *= 2
-		lines := ptQUniversalLines(buf)
+		lines := PtQUniversalLines(buf)
 		candidates := lines
 		if pos != 0 {
 			if len(lines) > 0 {
@@ -147,7 +147,7 @@ func ptQTailRecords(path string, n int) (recs []any, ok bool) {
 // directly). ok=false is an OSError.
 func ptQIndexedTail(path string, n int) (recs []any, ok bool) {
 	defer store.ColAsSkip("transcript index: ")
-	src, err := colTSOpenIndexed(path)
+	src, err := ColTSOpenIndexed(path)
 	if err != nil {
 		return nil, false
 	}
@@ -211,10 +211,10 @@ func ptQToolCallTarget(inp any) string {
 	if !ok {
 		return ""
 	}
-	if p := ptQOr(ptQOr(pyx.PtQGet(d, "file_path", nil), pyx.PtQGet(d, "path", nil)), ""); pyx.PtQTruthy(p) {
+	if p := PtQOr(PtQOr(pyx.PtQGet(d, "file_path", nil), pyx.PtQGet(d, "path", nil)), ""); pyx.PtQTruthy(p) {
 		return pyx.PtQStr(p)
 	}
-	if c := ptQOr(ptQOr(pyx.PtQGet(d, "command", nil), pyx.PtQGet(d, "cmd", nil)), ""); pyx.PtQTruthy(c) {
+	if c := PtQOr(PtQOr(pyx.PtQGet(d, "command", nil), pyx.PtQGet(d, "cmd", nil)), ""); pyx.PtQTruthy(c) {
 		return pyx.PtQStr(c)
 	}
 	return ""
@@ -279,7 +279,7 @@ func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, fo
 		if m, ok := pyx.PtQGet(rec, "message", nil).(pyx.JsonObj); ok {
 			mid = pyx.PtQGet(m, "id", nil)
 		}
-		return t, ptQOr(pyx.PtQGet(rec, "uuid", nil), mid), true
+		return t, PtQOr(pyx.PtQGet(rec, "uuid", nil), mid), true
 	}
 }
 
@@ -299,7 +299,7 @@ func ptQNeedStr(v any, what string) string {
 // default tail of 500 records. ok=false is Python's None.
 func extractSessionState(e *platform.Env, path string) (state pyx.JsonObj, ok bool) {
 	const tailLines = 500
-	maxFiles := intEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_FILES", 10)
+	maxFiles := IntEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_FILES", 10)
 	refused := false
 	redact := func(s string) string {
 		out, ok := ptQRedactIngest(s)
@@ -364,7 +364,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.JsonObj, ok bo
 						if !isBlk || pyx.PtQGet(blk, "type", nil) != "tool_result" {
 							continue
 						}
-						id := pyx.PtQStr(ptQOr(pyx.PtQGet(blk, "tool_use_id", nil), ""))
+						id := pyx.PtQStr(PtQOr(pyx.PtQGet(blk, "tool_use_id", nil), ""))
 						toolResults = append(toolResults, ptQToolResultObs{
 							toolUseID: id,
 							isError:   pyx.PtQTruthy(pyx.PtQGet(blk, "is_error", nil)),
@@ -428,7 +428,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.JsonObj, ok bo
 						if tuid := pyx.PtQGet(block, "id", nil); pyx.PtQTruthy(tuid) {
 							toolCalls = append(toolCalls, ptQToolCall{
 								id:     pyx.PtQStr(tuid),
-								name:   pyx.PtQStr(ptQOr(toolName, "")),
+								name:   pyx.PtQStr(PtQOr(toolName, "")),
 								target: pyx.RuneHead(redact(ptQToolCallTarget(inp)), 200),
 							})
 							if len(toolCalls) > 200 {
@@ -545,8 +545,8 @@ func extractSessionState(e *platform.Env, path string) (state pyx.JsonObj, ok bo
 		}
 	}
 	taskState := ptQBuildTaskState(userTexts, assistTexts, toolCalls, toolResults, todoList, changed, objective)
-	taskState = jsonObjSet(taskState, "current_direction", ptQListOrEmpty(direction))
-	taskState = jsonObjSet(taskState, "user_constraints", ptQListOrEmpty(constraints))
+	taskState = JsonObjSet(taskState, "current_direction", ptQListOrEmpty(direction))
+	taskState = JsonObjSet(taskState, "user_constraints", ptQListOrEmpty(constraints))
 
 	tail := func(l []any, n int64) []any {
 		out := l[pyx.SliceTailStart(len(l), n):]

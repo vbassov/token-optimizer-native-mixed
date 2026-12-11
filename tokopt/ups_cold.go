@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -194,7 +196,7 @@ func upsColdGuard(e *platform.Env, in map[string]any, now time.Time) *upsColdWar
 	mode := "warn"
 	if v, set := os.LookupEnv("TOKEN_OPTIMIZER_COLD_GUARD"); set && (v == "off" || v == "warn" || v == "ask") {
 		mode = v
-	} else if s, isS := readConfigFlag(e, "cold_guard_mode", "warn").(string); isS && (s == "off" || s == "warn" || s == "ask") {
+	} else if s, isS := quality.ReadConfigFlag(e, "cold_guard_mode", "warn").(string); isS && (s == "off" || s == "warn" || s == "ask") {
 		mode = s
 	}
 	if mode == "off" {
@@ -228,7 +230,7 @@ func upsColdGuard(e *platform.Env, in map[string]any, now time.Time) *upsColdWar
 	if !found {
 		return nil // context 0 < 300K
 	}
-	context := ptQContextTokenCount(usage)
+	context := quality.PtQContextTokenCount(usage)
 	var last float64
 	haveLast := false
 	if ts != nil {
@@ -236,11 +238,11 @@ func upsColdGuard(e *platform.Env, in map[string]any, now time.Time) *upsColdWar
 		if !isS {
 			pyx.PtQFail("timestamp of an unusual type")
 		}
-		ep, st := isoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
+		ep, st := quality.IsoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
 		switch st {
-		case ptQISOOK:
+		case quality.PtQISOOK:
 			last, haveLast = ep, true
-		case ptQISOUnsure:
+		case quality.PtQISOUnsure:
 			pyx.PtQFail("timestamp this port cannot parse")
 		}
 	}

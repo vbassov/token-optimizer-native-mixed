@@ -20,7 +20,7 @@ package main
 //	cold_guard.print_estimate, autocompact_advice.print_savings_line   rpSvText
 //	measure._SAVINGS_CATEGORY_LABELS (its order)             rpSvLabelOrder
 //
-// The data comes from the dashboard's savings units over the --days window (dbCtx.SavDays):
+// The data comes from the dashboard's savings units over the --days window (dbcore.DbCtx.SavDays):
 // dbSvCoreMerged, the savings-structural unit, dbSvEstMerged, dbSvRouteMerged,
 // dbCountedSummary, dbEffectAttach, dbSvStoryTokenHeadline / dbSvStoryAction /
 // dbSvStoryDisplay and dbSvCloseHeadline. They write what Python's merged view writes
@@ -41,6 +41,9 @@ import (
 	"strconv"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
 	"golang.org/x/text/cases"
@@ -60,12 +63,12 @@ func runSavingsCmd(args []string) int {
 			pyx.PtQFail("savings --days beyond the date range")
 		}
 		c := rpDbCtx()
-		defer c.close()
+		defer c.Close()
 		c.SavDays = days
 		rpSvAutocompactRefresh(c)
 		s := rpSvSummary(c, days)
 		if asJSON {
-			o.P(jsonDumpsIndent(s, true))
+			o.P(quality.JsonDumpsIndent(s, true))
 			return 0
 		}
 		rpSvTextRun(o, c, s, days)
@@ -74,7 +77,7 @@ func runSavingsCmd(args []string) int {
 }
 
 // rpSvSummary is the summary savings_report builds before it prints, in its key order.
-func rpSvSummary(c *dbCtx, days int64) pyx.JsonObj {
+func rpSvSummary(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	parts := map[string]any{}
 	add := func(o pyx.JsonObj) {
 		for _, kv := range o {
@@ -88,13 +91,13 @@ func rpSvSummary(c *dbCtx, days int64) pyx.JsonObj {
 		pyx.PtQFail("savings_structural_unit_failed")
 	}
 	for _, k := range []string{"structural_detail", "structural_potential"} {
-		v, _ := dbGet(res, "savings."+k)
+		v, _ := dbcore.DbGet(res, "savings."+k)
 		parts[k] = v
 	}
 	add(dbSvEstMerged(c, days, ""))
 	add(dbSvRouteMerged(c, days, ""))
 	var s pyx.JsonObj
-	for _, k := range dbSavingsKeys {
+	for _, k := range dbcore.DbSavingsKeys {
 		if v, ok := parts[k]; ok {
 			s = append(s, pyx.JsonKV{K: k, V: v})
 		}
@@ -103,7 +106,7 @@ func rpSvSummary(c *dbCtx, days int64) pyx.JsonObj {
 		pyx.PtQFail("savings_merged_keys")
 	}
 	// cold_guard.on_savings_refresh: the held prompts resolved, the estimate taken again.
-	s = jsonObjSet(s, "cold_guard_estimated", dbSvEstColdRefresh(c))
+	s = quality.JsonObjSet(s, "cold_guard_estimated", dbSvEstColdRefresh(c))
 	// _counted_cumulative_summary(days) (its except branch is inside dbCountedSummary).
 	counted := dbCountedSummary(c, days, true)
 	s = append(s, pyx.JsonKV{K: "counted_period", V: counted}, pyx.JsonKV{K: "reread_avoided", V: counted})
@@ -417,7 +420,7 @@ type rpSvTrip struct {
 }
 
 // rpSvTripPlan is _headline_tripwire(measured_usd, events, days) up to the write.
-func rpSvTripPlan(c *dbCtx, measured float64, events int64, days int64) *rpSvTrip {
+func rpSvTripPlan(c *dbcore.DbCtx, measured float64, events int64, days int64) *rpSvTrip {
 	path := filepath.Join(c.SnapshotDir, "headline_history.json")
 	hist := pyx.JsonObj{}
 	if _, err := os.Stat(path); err == nil {
@@ -471,7 +474,7 @@ func rpSvTripPlan(c *dbCtx, measured float64, events int64, days int64) *rpSvTri
 	if len(kept) > 14 {
 		kept = kept[len(kept)-14:]
 	}
-	hist = jsonObjSet(hist, key, kept)
+	hist = quality.JsonObjSet(hist, key, kept)
 	return &rpSvTrip{path: path, hist: hist, msg: rpSvTripMessage(prior, measured, events)}
 }
 
@@ -533,7 +536,7 @@ func rpSvTripMessage(prior pyx.JsonObj, measured float64, events int64) string {
 // rpSvTextRun renders the text, writes headline_history.json (the tripwire's write) and
 // prints. A failed write makes the tripwire return None: the text is rendered again
 // without its message.
-func rpSvTextRun(o *rpOut, c *dbCtx, s pyx.JsonObj, days int64) {
+func rpSvTextRun(o *rpOut, c *dbcore.DbCtx, s pyx.JsonObj, days int64) {
 	action := rpSvObj(rpIdx(s, "action_savings"))
 	totalCost := rpNum(pyx.PtQGet(s, "total_cost_usd", 0.0))
 	measured := pyx.AddN(totalCost, rpNum(rpIdx(action, "reread_usd"))).Float()

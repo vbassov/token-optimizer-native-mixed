@@ -25,6 +25,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -36,7 +39,7 @@ func dbGapRfRaise(name string) { panic(dbGapRfExc{name}) }
 
 // dbGapRfWriters runs keepwarm_auto's and next_actions' on_savings_refresh in that order, with
 // the summary as it stands after cold_guard's refresh.
-func dbGapRfWriters(c *dbCtx, summary pyx.JsonObj) {
+func dbGapRfWriters(c *dbcore.DbCtx, summary pyx.JsonObj) {
 	dbGapRfHook(func() { dbGapRfKeepwarm(c) })
 	dbGapRfHook(func() { dbGapRfNext(c, summary) })
 }
@@ -81,15 +84,15 @@ var (
 // dbGapRfAware is datetime.fromisoformat(v) where only an aware result is usable: ok=false for
 // the TypeError (not a str, or a naive value later subtracted from an aware now) and the
 // ValueError, which both callers catch alike. Other spellings CPython 3.11 accepts hand off.
-func dbGapRfAware(c *dbCtx, v any) (time.Time, bool) {
+func dbGapRfAware(c *dbcore.DbCtx, v any) (time.Time, bool) {
 	s, isStr := v.(string)
 	if !isStr {
 		return time.Time{}, false
 	}
 	switch {
 	case dbGapRfAwareRe().MatchString(s):
-		if _, st := isoEpoch(c.Env, s, true); st != ptQISOOK {
-			if st == ptQISOInvalid {
+		if _, st := quality.IsoEpoch(c.Env, s, true); st != quality.PtQISOOK {
+			if st == quality.PtQISOInvalid {
 				return time.Time{}, false
 			}
 			pyx.PtQFail("db_gap_refresh_iso_unsure")
@@ -102,7 +105,7 @@ func dbGapRfAware(c *dbCtx, v any) (time.Time, bool) {
 	case dbGapRfNaiveRe().MatchString(s):
 		return time.Time{}, false // naive (TypeError) or a bad field (ValueError): caught alike
 	}
-	if _, st := isoEpoch(c.Env, s, true); st == ptQISOInvalid {
+	if _, st := quality.IsoEpoch(c.Env, s, true); st == quality.PtQISOInvalid {
 		return time.Time{}, false
 	}
 	pyx.PtQFail("db_gap_refresh_iso_unsure")
@@ -110,4 +113,4 @@ func dbGapRfAware(c *dbCtx, v any) (time.Time, bool) {
 }
 
 // dbGapRfISO is datetime.isoformat() of an aware UTC datetime.
-func dbGapRfISO(t time.Time) string { return dbISOFormat(t, time.UTC) + "+00:00" }
+func dbGapRfISO(t time.Time) string { return dbcore.DbISOFormat(t, time.UTC) + "+00:00" }

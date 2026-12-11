@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_trends.go: trends._log_compression_event (trends.py 1516-1583)
 // for the quality tick's events (loop detection, quality and fresh-session
@@ -32,8 +32,8 @@ import (
 
 var ptQSonnetLegacyRe = pyx.LazyPy(`(?:^|[^0-9])(?:4[-._]?6|4[-._]?5|4[-._]?0|4|3[-._]?7|3[-._]?5|3)(?:[^0-9]|$)`, 0)
 
-// ptQNormalizeModelName is sessions._normalize_model_name ("" for None).
-func ptQNormalizeModelName(v any) string {
+// PtQNormalizeModelName is sessions._normalize_model_name ("" for None).
+func PtQNormalizeModelName(v any) string {
 	m, ok := v.(string)
 	if !ok || m == "" || strings.HasPrefix(m, "<") {
 		return ""
@@ -55,11 +55,11 @@ func ptQNormalizeModelName(v any) string {
 	return m
 }
 
-// resolveSessionModel is pricing._resolve_session_model(session_id): the
+// ResolveSessionModel is pricing._resolve_session_model(session_id): the
 // session transcript, CLAUDE_MODEL/ANTHROPIC_MODEL, the most recent day of the
 // trends session_activity view, else "sonnet".
-func resolveSessionModel(e *platform.Env, sessionID string) string {
-	if m, ok := resolveSessionModelTier12(e, sessionID); ok {
+func ResolveSessionModel(e *platform.Env, sessionID string) string {
+	if m, ok := ResolveSessionModelTier12(e, sessionID); ok {
 		return m
 	}
 	switch m := trendsSessionModel(e); m {
@@ -73,7 +73,7 @@ func resolveSessionModel(e *platform.Env, sessionID string) string {
 // database or JSON error.
 func trendsSessionModel(e *platform.Env) string {
 	path, ok := e.TrendsDB()
-	if !ok || !ptQExists(path) {
+	if !ok || !PtQExists(path) {
 		return ""
 	}
 	// except (sqlite3.Error, json.JSONDecodeError, OSError): pass
@@ -103,7 +103,7 @@ func trendsSessionModel(e *platform.Env) string {
 	counts := map[string]int64{}
 	var order []string
 	for _, kv := range usage {
-		name := ptQNormalizeModelName(kv.K)
+		name := PtQNormalizeModelName(kv.K)
 		if name == "" {
 			name = kv.K
 		}
@@ -136,9 +136,9 @@ func trendsSessionModel(e *platform.Env) string {
 	return best
 }
 
-// resolveSessionModelTier12 is the first two tiers; ok=false when Python
+// ResolveSessionModelTier12 is the first two tiers; ok=false when Python
 // would go on to the trends view.
-func resolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool) {
+func ResolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool) {
 	if sessionID != "" {
 		sid := pyx.PtSanitizeSessionID(sessionID)
 		matches, _ := filepath.Glob(filepath.Join(e.ClaudeDir, "projects", "*", sid+".jsonl"))
@@ -151,7 +151,7 @@ func resolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool)
 			return matches[i] < matches[j]
 		})
 		if len(matches) > 0 {
-			if model := ptQDominantModel(matches[0]); model != "" {
+			if model := PtQDominantModel(matches[0]); model != "" {
 				return model, true
 			}
 		}
@@ -161,7 +161,7 @@ func resolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool)
 		envModel = store.EnvOr(e, "ANTHROPIC_MODEL")
 	}
 	if envModel != "" {
-		switch n := ptQNormalizeModelName(envModel); n {
+		switch n := PtQNormalizeModelName(envModel); n {
 		case "opus", "sonnet", "haiku":
 			return n, true
 		}
@@ -169,9 +169,9 @@ func resolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool)
 	return "", false
 }
 
-// ptQDominantModel is tier 1: the most frequent normalized message.model of
+// PtQDominantModel is tier 1: the most frequent normalized message.model of
 // the transcript (first seen wins ties), "" when none or unreadable.
-func ptQDominantModel(path string) string {
+func PtQDominantModel(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return ""
@@ -203,7 +203,7 @@ func ptQDominantModel(path string) string {
 		if _, isStr := m.(string); !isStr {
 			continue // _normalize_model_name(non-str) is None
 		}
-		n := ptQNormalizeModelName(m)
+		n := PtQNormalizeModelName(m)
 		if n == "" {
 			continue
 		}
@@ -221,39 +221,39 @@ func ptQDominantModel(path string) string {
 	return best
 }
 
-// ptQCompressionEvent is one trends._log_compression_event call.
-type ptQCompressionEvent struct {
-	feature                      string
-	originalText, compressedText string
-	sessionID                    string // "" = None
-	detail                       string // "" = None
-	verified                     bool
-	tier                         string // "" = None
+// PtQCompressionEvent is one trends._log_compression_event call.
+type PtQCompressionEvent struct {
+	Feature                      string
+	OriginalText, CompressedText string
+	SessionID                    string // "" = None
+	Detail                       string // "" = None
+	Verified                     bool
+	Tier                         string // "" = None
 }
 
-// ptQPlannedEvent is the row the call inserts (timestamp added at run time).
-type ptQPlannedEvent struct {
+// PtQPlannedEvent is the row the call inserts (timestamp added at run time).
+type PtQPlannedEvent struct {
 	sessionID, sessionUUID, feature, detail, model, tier any
 	original, compressed                                 int64
 	ratio                                                any
 	verified                                             int64
 }
 
-// planCompressionEvent resolves everything _log_compression_event computes
+// PlanCompressionEvent resolves everything _log_compression_event computes
 // before the INSERT (read-only). nil: _init_trends_db raises, which the
 // function's own `except Exception` swallows (no row). nil too when the
 // credential redactor cannot run or refuses a field: the row is not stored
 // (fail closed), the hook goes on.
-func planCompressionEvent(e *platform.Env, ev ptQCompressionEvent) *ptQPlannedEvent {
+func PlanCompressionEvent(e *platform.Env, ev PtQCompressionEvent) *PtQPlannedEvent {
 	const refusedWhy = "the credential redactor cannot vouch for a compression event; the row is not stored"
-	if !ptCompressionLogSure() {
+	if !PtCompressionLogSure() {
 		redact.RdTrace(refusedWhy)
 		return nil
 	}
 	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate", store.TrendsAnyErr) {
 		return nil
 	}
-	orig, comp := pyx.PtEstimateTokens(ev.originalText), pyx.PtEstimateTokens(ev.compressedText)
+	orig, comp := pyx.PtEstimateTokens(ev.OriginalText), pyx.PtEstimateTokens(ev.CompressedText)
 	var ratio any = 0.0
 	if orig > 0 {
 		ratio = pyx.RoundN(pyx.Fl(1.0-float64(comp)/float64(orig)), 4).Value()
@@ -264,15 +264,15 @@ func planCompressionEvent(e *platform.Env, ev ptQCompressionEvent) *ptQPlannedEv
 		refused = refused || !ok
 		return r
 	}
-	p := &ptQPlannedEvent{original: orig, compressed: comp, ratio: ratio}
-	p.feature = red(ev.feature)
+	p := &PtQPlannedEvent{original: orig, compressed: comp, ratio: ratio}
+	p.feature = red(ev.Feature)
 	sid := ""
-	if ev.sessionID != "" {
-		sid = red(ev.sessionID)
+	if ev.SessionID != "" {
+		sid = red(ev.SessionID)
 		p.sessionID = sid
 	}
-	if ev.detail != "" {
-		p.detail = red(ev.detail)
+	if ev.Detail != "" {
+		p.detail = red(ev.Detail)
 	}
 	if refused {
 		redact.RdTrace(refusedWhy)
@@ -281,20 +281,20 @@ func planCompressionEvent(e *platform.Env, ev ptQCompressionEvent) *ptQPlannedEv
 	if u := pyx.PtExtractSessionUUID(sid); u != "" {
 		p.sessionUUID = u
 	}
-	p.model = resolveSessionModel(e, sid)
-	if ev.verified {
+	p.model = ResolveSessionModel(e, sid)
+	if ev.Verified {
 		p.verified = 1
 	}
-	if ev.tier != "" {
-		p.tier = ev.tier
+	if ev.Tier != "" {
+		p.tier = ev.Tier
 	}
 	return p
 }
 
-// runCompressionEvent is the INSERT (errors are swallowed, as in Python). A
+// RunCompressionEvent is the INSERT (errors are swallowed, as in Python). A
 // trends.db that stays locked past a short wait queues the row for collect
 // (trends_spool.go) instead of holding the hook up to 5 s.
-func runCompressionEvent(e *platform.Env, p *ptQPlannedEvent) {
+func RunCompressionEvent(e *platform.Env, p *PtQPlannedEvent) {
 	if p == nil {
 		return
 	}
@@ -302,13 +302,13 @@ func runCompressionEvent(e *platform.Env, p *ptQPlannedEvent) {
 	if !ok {
 		return
 	}
-	store.TrendsWriteOrSpool(path, ptQCompressionRow(p, nil))
+	store.TrendsWriteOrSpool(path, PtQCompressionRow(p, nil))
 }
 
-// ptQCompressionRow is the compression_events row of a planned event, with
+// PtQCompressionRow is the compression_events row of a planned event, with
 // the command pattern cmd (nil = NULL), stamped now. quality_preserved is the
 // facade's default, True.
-func ptQCompressionRow(p *ptQPlannedEvent, cmd any) *store.TrendsRow {
+func PtQCompressionRow(p *PtQPlannedEvent, cmd any) *store.TrendsRow {
 	return &store.TrendsRow{Table: "compression_events",
 		Cols: []string{"timestamp", "session_id", "session_uuid", "feature", "command_pattern", "original_tokens",
 			"compressed_tokens", "compression_ratio", "quality_preserved", "verified", "detail", "model", "tier", "origin"},

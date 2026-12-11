@@ -20,6 +20,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -27,7 +30,7 @@ import (
 var dbTrendsRelevantType = pyx.LazyPy(`"type"\s*:\s*"(?:assistant|user|attachment)"`, 0)
 
 // dbTrendsLazyCommands is _optimizer_commands() behind its lru_cache: read on first use only.
-func dbTrendsLazyCommands(c *dbCtx) func() map[string]bool {
+func dbTrendsLazyCommands(c *dbcore.DbCtx) func() map[string]bool {
 	var m map[string]bool
 	return func() map[string]bool {
 		if m == nil {
@@ -39,7 +42,7 @@ func dbTrendsLazyCommands(c *dbCtx) func() map[string]bool {
 
 // dbTrendsCommands is first_call_context._optimizer_commands(): the command strings registered in
 // the plugin's hooks/hooks.json.
-func dbTrendsCommands(c *dbCtx) map[string]bool {
+func dbTrendsCommands(c *dbcore.DbCtx) map[string]bool {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_trends_no_plugin_root")
 	}
@@ -216,7 +219,7 @@ func dbTrendsObserve(commands func() map[string]bool, rows func(func(pyx.JsonObj
 	add := func(name string, n int64) {
 		cur, _ := pyx.JsonObjGet(parts, name)
 		c, _ := cur.(int64)
-		parts = jsonObjSet(parts, name, pyx.AddN(pyx.I(c), pyx.I(n)).I)
+		parts = quality.JsonObjSet(parts, name, pyx.AddN(pyx.I(c), pyx.I(n)).I)
 	}
 	firstUser := false
 	var hookOutputs []dbTrendsHookOutput
@@ -237,7 +240,7 @@ func dbTrendsObserve(commands func() map[string]bool, rows func(func(pyx.JsonObj
 			}
 			total := pyx.I(0)
 			for _, k := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
-				n, ok := dbPricingIntOrSkip(pyx.PtQGet(ud, k, nil))
+				n, ok := dbcore.DbPricingIntOrSkip(pyx.PtQGet(ud, k, nil))
 				if !ok {
 					return nil // TypeError / ValueError
 				}
@@ -462,7 +465,7 @@ func dbTrendsSummarize(obs []*dbTrendsObservation) []any {
 }
 
 // dbTrendsFirstCallContext is first_call_context.collect(TRENDS_DB, SNAPSHOT_DIR).
-func dbTrendsFirstCallContext(c *dbCtx) pyx.JsonObj {
+func dbTrendsFirstCallContext(c *dbcore.DbCtx) pyx.JsonObj {
 	empty := func(missing int64) pyx.JsonObj {
 		return pyx.JsonObj{{K: "months", V: []any{}}, {K: "trim_dates", V: []any{}}, {K: "missing", V: missing}}
 	}

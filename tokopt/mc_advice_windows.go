@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -167,7 +169,7 @@ func (r *mcAdviceReader) line(line string) {
 	}
 	// open(errors="replace"), then json.loads with ValueError skipped.
 	line = pyx.CmDecodeUTF8Replace([]byte(line))
-	v, err := colTSLoads(line)
+	v, err := quality.ColTSLoads(line)
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("transcript JSON nested deeper than this port reads")
 	}
@@ -218,7 +220,7 @@ func (r *mcAdviceReader) line(line string) {
 		return
 	}
 	cr := pyx.PtQSafeInt(pyx.PtQGet(u, "cache_read_input_tokens", nil))
-	ctx := ptQContextTokenCount(ptQContextUsage(u))
+	ctx := quality.PtQContextTokenCount(quality.PtQContextUsage(u))
 	if ctx <= 0 {
 		return
 	}
@@ -522,8 +524,8 @@ func mcCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time
 	if modal != nil {
 		modalAny = *modal
 	}
-	resolved := resolveCompactWindow(e.Env, modal)
-	rep.defaultTokens, rep.defaultSource = resolved.tokens, resolved.source
+	resolved := quality.ResolveCompactWindow(e.Env, modal)
+	rep.defaultTokens, rep.defaultSource = resolved.Tokens, resolved.Source
 
 	candidates := slices.Clone(mcAdviceCandidates)
 	if !slices.Contains(candidates, rep.defaultTokens) {
@@ -531,7 +533,7 @@ func mcCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time
 	}
 	slices.Sort(candidates)
 
-	tier := prices.ColLoadPrices(e).Tier(pricingTier(e.Env))
+	tier := prices.ColLoadPrices(e).Tier(quality.PricingTier(e.Env))
 	windows := []any{}
 	var unrounded []float64 // net USD of the rows below the user's window, ascending
 	var below []int64
@@ -760,7 +762,7 @@ func runCompactAdvice(args []string) (code int) {
 	rep := mcCompactAdvice(e, days)
 	var out strings.Builder
 	if containsStr(args, "--json") {
-		out.WriteString(jsonDumpsIndent(rep.obj, true) + "\n")
+		out.WriteString(quality.JsonDumpsIndent(rep.obj, true) + "\n")
 	} else {
 		mcAdviceText(rep, days, func(s string) { out.WriteString(s + "\n") })
 	}

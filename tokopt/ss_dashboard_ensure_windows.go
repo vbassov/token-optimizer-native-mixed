@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -34,12 +36,12 @@ func ssDmn2EnsureDashboardFile(c *ssCtx) bool {
 // the persisted history window, and under a hook deadline a detached rebuild
 // armed just before the deadline ends the process. A test replaces it.
 var ssDashGenerate = func(c *ssCtx) error {
-	now, err := dbClock(os.Getenv)
+	now, err := dbcore.DbClock(os.Getenv)
 	if err != nil {
 		return err
 	}
 	return dbRecover(func() error {
-		d, err := dbNewCtx(now)
+		d, err := dbcore.DbNewCtx(now)
 		if err != nil {
 			return err
 		}
@@ -64,7 +66,7 @@ var ssDashGenerate = func(c *ssCtx) error {
 				}
 			}()
 			arm = func() {
-				wait := time.Duration(max(0, c.dl.remaining()-1) * float64(time.Second))
+				wait := time.Duration(max(0, c.dl.Remaining()-1) * float64(time.Second))
 				timer = time.AfterFunc(wait, func() { dshSpawnSelfheal(d, days) })
 			}
 		}

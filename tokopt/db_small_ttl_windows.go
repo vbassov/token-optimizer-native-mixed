@@ -15,15 +15,17 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "small-ttl", Keys: []string{"ttl_period_summary"}, Deps: []string{"snapshot"}, Build: dbSmallTTLBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "small-ttl", Keys: []string{"ttl_period_summary"}, Deps: []string{"snapshot"}, Build: dbSmallTTLBuild})
 }
 
-func dbSmallTTLBuild(c *dbCtx) (out pyx.JsonObj, err error) {
-	defer dbGuard(dbTrendsGuard)
+func dbSmallTTLBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
+	defer dbcore.DbGuard(dbcore.DbTrendsGuard)
 	var list []any
 	for _, period := range []int{7, 30} {
 		var summary pyx.JsonObj
@@ -46,7 +48,7 @@ func dbSmallTTLDict(label string, period int, mixed, five, hour int64) pyx.JsonO
 }
 
 // dbSmallTTLSummary is dashboard._build_ttl_period_summary(period_days).
-func dbSmallTTLSummary(c *dbCtx, period int) pyx.JsonObj {
+func dbSmallTTLSummary(c *dbcore.DbCtx, period int) pyx.JsonObj {
 	p := strconv.Itoa(period)
 	trends := dbTrendsBase(c, period)
 	if len(trends) == 0 {

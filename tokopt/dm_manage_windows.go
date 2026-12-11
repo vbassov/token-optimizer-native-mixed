@@ -20,6 +20,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -35,7 +38,7 @@ func dmArchivePrefix(name string) bool { // SKILL_ARCHIVE_DIR_PREFIXES
 
 func dmManageContext() (*ssCtx, bool) {
 	now := time.Now()
-	e, ok := ptQualityEnvLive(now)
+	e, ok := quality.PtQualityEnvLive(now)
 	if !ok {
 		return nil, false
 	}
@@ -43,7 +46,7 @@ func dmManageContext() (*ssCtx, bool) {
 	if !ok {
 		return nil, false
 	}
-	root := exFindPluginRoot()
+	root := dbcore.ExFindPluginRoot()
 	if root == "" {
 		return nil, false
 	}
@@ -250,7 +253,7 @@ func dmRecordSkillArchive(c *ssCtx, name, dst string) {
 		return
 	}
 	trim := ssStructMakeTrim("skills", name, "global", before, 0, ssStructNowISO(ssMiscNow()), "audit_action", dst)
-	trim = jsonObjSet(trim, "origin", "skill_archive")
+	trim = quality.JsonObjSet(trim, "origin", "skill_archive")
 	path := filepath.Join(c.snap, ssStructTrimsFile)
 	id := ssStructObjVal(trim, "id")
 	for _, r := range ssStructReadJSONL(path) {
@@ -303,9 +306,9 @@ func dmDisableMCP(c *ssCtx, name string) bool {
 		return false
 	}
 	active = ssObjDel(active, name)
-	disabled = jsonObjSet(disabled, name, config)
-	settings = jsonObjSet(settings, dmDisabledMCPKey, disabled)
-	settings = jsonObjSet(settings, "mcpServers", active)
+	disabled = quality.JsonObjSet(disabled, name, config)
+	settings = quality.JsonObjSet(settings, dmDisabledMCPKey, disabled)
+	settings = quality.JsonObjSet(settings, "mcpServers", active)
 	return ssWriteSettingsUser(c, settings)
 }
 
@@ -320,10 +323,10 @@ func dmEnableMCP(c *ssCtx, name string) bool {
 		return false
 	}
 	disabled = ssObjDel(disabled, name)
-	active = jsonObjSet(active, name, config)
-	settings = jsonObjSet(settings, "mcpServers", active)
+	active = quality.JsonObjSet(active, name, config)
+	settings = quality.JsonObjSet(settings, "mcpServers", active)
 	if len(disabled) > 0 {
-		settings = jsonObjSet(settings, dmDisabledMCPKey, disabled)
+		settings = quality.JsonObjSet(settings, dmDisabledMCPKey, disabled)
 	} else {
 		settings = ssObjDel(settings, dmDisabledMCPKey)
 	}
@@ -590,7 +593,7 @@ func dmV5Status(c *ssCtx) pyx.JsonObj {
 	for _, f := range ssV5Features {
 		more := dmV5Extra[f.name]
 		source, recommended := "default", f.recommended
-		if _, set := resolveFeatureEnv(c.env, f.envVar); set {
+		if _, set := quality.ResolveFeatureEnv(c.env, f.envVar); set {
 			source, recommended = "env", false
 		} else if c.readConfigFlag(f.configKey, nil) != nil {
 			source = "config"

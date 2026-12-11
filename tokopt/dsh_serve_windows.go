@@ -46,6 +46,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -68,7 +71,7 @@ type dshServer struct {
 }
 
 // dshServe serves file until Ctrl+C.
-func dshServe(c *dbCtx, file string, port int64, host string) int {
+func dshServe(c *dbcore.DbCtx, file string, port int64, host string) int {
 	real := dmRealpath(file)
 	s := &dshServer{dir: filepath.Dir(real), name: filepath.Base(real),
 		tokenPath: filepath.Join(c.SnapshotDir, ssDmn2TokenName), claudeDir: c.ClaudeDir}
@@ -352,11 +355,11 @@ func dshLiveSavings() (out pyx.JsonObj, ok bool) {
 	if err != nil || len(built.Failed) > 0 {
 		return nil, false
 	}
-	savings, _ := dbGet(built.Data, "savings")
-	cache, _ := dbGet(built.Data, "cache_health")
-	runway, _ := dbGet(built.Data, "runway")
+	savings, _ := dbcore.DbGet(built.Data, "savings")
+	cache, _ := dbcore.DbGet(built.Data, "cache_health")
+	runway, _ := dbcore.DbGet(built.Data, "runway")
 	return pyx.JsonObj{{K: "ok", V: true}, {K: "savings", V: savings}, {K: "cache_health", V: cache}, {K: "runway", V: runway},
-		{K: "generated_at", V: dbISOFormat(c.Now(), c.Loc)}}, true
+		{K: "generated_at", V: dbcore.DbISOFormat(c.Now(), c.Loc)}}, true
 }
 
 // ---- POST ----------------------------------------------------------------------------------
@@ -678,7 +681,7 @@ func dshV5Native(name string, feat *ssV5Feature, enabled bool) (code int, payloa
 }
 
 func dshV5NativeRaw(name string, feat *ssV5Feature, enabled bool) (code int, payload pyx.JsonObj, ok bool) {
-	e, live := ptQualityEnvLive(time.Now())
+	e, live := quality.PtQualityEnvLive(time.Now())
 	if !live {
 		return 0, nil, false
 	}
@@ -688,7 +691,7 @@ func dshV5NativeRaw(name string, feat *ssV5Feature, enabled bool) (code int, pay
 		envVar, label = feat.envVar, feat.label
 	}
 	dmV5Status(c) // a dry read: an unsure status hands off before the write
-	if _, set := resolveFeatureEnv(c.env, envVar); set {
+	if _, set := quality.ResolveFeatureEnv(c.env, envVar); set {
 		return 409, dshV5Envmsg(label, envVar), true
 	}
 	done := false

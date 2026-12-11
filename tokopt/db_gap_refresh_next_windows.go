@@ -27,12 +27,15 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // dbGapRfAvCtx is the facade the reused `tokopt next` / apply-safe ports read, on this build's
 // paths, environment and clock.
-func dbGapRfAvCtx(c *dbCtx) *avCtx {
+func dbGapRfAvCtx(c *dbcore.DbCtx) *avCtx {
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env, stderr: io.Discard}
 	e := dbDetectColEnv(c)
@@ -40,7 +43,7 @@ func dbGapRfAvCtx(c *dbCtx) *avCtx {
 }
 
 // dbGapRfNext mirrors next_actions.on_savings_refresh(facade, summary).
-func dbGapRfNext(c *dbCtx, summary pyx.JsonObj) {
+func dbGapRfNext(c *dbcore.DbCtx, summary pyx.JsonObj) {
 	if !dbGapRfIs30(pyx.PtQGet(summary, "period_days", int64(30))) {
 		return
 	}
@@ -88,7 +91,7 @@ func dbGapRfNext(c *dbCtx, summary pyx.JsonObj) {
 		if amount >= 2*old || age >= 37 {
 			record, age = fresh, 0
 		}
-		history = jsonObjSet(history, id, record)
+		history = quality.JsonObjSet(history, id, record)
 		if age < 7 {
 			short := "+$" + avCommaFixed(amount, 0) + "/mo ready: /token-optimizer:next"
 			output = pyx.JsonObj{{K: "id", V: id}, {K: "short", V: pyx.RuneHead(short, 40)}, {K: "net_usd_month", V: amount},
@@ -117,7 +120,7 @@ func dbGapRfIs30(v any) bool {
 
 // dbGapRfPool is _call('cold_guard', 'pool', facade): resolve(facade, now), then
 // _opportunity(facade, 30); nil where it raised.
-func dbGapRfPool(c *dbCtx) (pool any) {
+func dbGapRfPool(c *dbcore.DbCtx) (pool any) {
 	if avCatch(func() {
 		dbSvEstColdResolve(c)
 		drops := dbSvCoreCacheDropSavings(c, 30)
@@ -136,7 +139,7 @@ func dbGapRfPool(c *dbCtx) (pool any) {
 // dbGapRfRecordAge is the try block of on_savings_refresh: the age in days of record's
 // first_seen and float(record['net_usd_month']); ok=false where it raises KeyError,
 // ValueError or TypeError.
-func dbGapRfRecordAge(c *dbCtx, record any, now time.Time) (float64, float64, bool) {
+func dbGapRfRecordAge(c *dbcore.DbCtx, record any, now time.Time) (float64, float64, bool) {
 	rec, isDict := record.(pyx.JsonObj)
 	if !isDict {
 		return 0, 0, false // a list, str, number or None indexed by a str: TypeError

@@ -12,6 +12,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -111,7 +113,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 				continue
 			}
 			out, ok := ptPlanMarker(row[0], language)
-			if !ok || (out.action == ptMarkerResolve && !ptCompressionLogSure()) {
+			if !ok || (out.action == ptMarkerResolve && !quality.PtCompressionLogSure()) {
 				platform.PtHandOff("edit_first_read_marker")
 				return nil, false
 			}
@@ -129,11 +131,11 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	return job, true
 }
 
-func (j *ptInvalidateJob) run(r *ptRun) {
+func (j *ptInvalidateJob) run(r *quality.PtRun) {
 	if j == nil {
 		return
 	}
-	s := store.NewPtStore(r.snap, j.sid)
+	s := store.NewPtStore(r.Snap, j.sid)
 	defer s.Close()
 	// snapshot_reset_epoch: get_reset_epoch() or "unavailable" (nil).
 	var epoch *int64
@@ -149,7 +151,7 @@ func (j *ptInvalidateJob) run(r *ptRun) {
 	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "file_edit"}, {K: "fingerprint", V: ptSHA256Hex(j.filePath)}})
 	// _resolve_first_read_shadow_on_edit: two redactions of the path, then the
 	// shadow and the active marker (pt_invalidate_marker.go).
-	r.redactStatus()
+	r.RedactStatus()
 	db, err := s.Connect()
 	if err != nil {
 		return

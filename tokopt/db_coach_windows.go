@@ -39,15 +39,18 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	qualitypkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "coach", Keys: []string{"coach"}, Deps: []string{"snapshot", "trends"}, Build: dbCoachBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "coach", Keys: []string{"coach"}, Deps: []string{"snapshot", "trends"}, Build: dbCoachBuild})
 }
 
-func dbCoachBuild(c *dbCtx) (pyx.JsonObj, error) {
-	defer dbGuard(dbCoachGuard)
+func dbCoachBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
+	defer dbcore.DbGuard(dbcore.DbCoachGuard)
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
@@ -74,8 +77,8 @@ func dbCoachBuild(c *dbCtx) (pyx.JsonObj, error) {
 
 // dbCoachRecollectTrends is generate_coach_data's `if trends is None: try: trends =
 // _collect_trends_data(days=30) except Exception: pass`.
-func dbCoachRecollectTrends(c *dbCtx) (trends any) {
-	defer dbGuard(dbTrendsGuard)
+func dbCoachRecollectTrends(c *dbcore.DbCtx) (trends any) {
+	defer dbcore.DbGuard(dbcore.DbTrendsGuard)
 	if dbTrendsTry(func() { trends = dbTrendsCollectData(c, 30) }) != "" {
 		trends = nil
 	}
@@ -210,7 +213,7 @@ var dbCoachCompactionNames = map[string]bool{
 	"CLAUDE.md Could Be Leaner": true, "Oversized MEMORY.md": true,
 }
 
-func dbCoachGenerate(c *dbCtx, comps, totals pyx.JsonObj, cwRaw, trends any) pyx.JsonObj {
+func dbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends any) pyx.JsonObj {
 	cw := dbCoachNum(cwRaw, "context_window")
 	s := &dbCoachState{score: 75}
 	hasTrends := pyx.PtQTruthy(trends)
@@ -472,7 +475,7 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyx.JsonObj, cwRaw, trends any) pyx
 	// claude.ai cloud MCP servers.
 	// v.lower() != "false": a non-ASCII value never lowers to it (the only non-ASCII letter
 	// whose lowercase is ASCII is the Kelvin sign, "k"), so only an ASCII one is case-mapped.
-	if v, _ := resolveFeatureEnv(c.Env, "ENABLE_CLAUDEAI_MCP_SERVERS"); (!pyx.PtQASCII(v) || strings.ToLower(v) != "false") && pyx.GT(mcpServers, pyx.I(3)) {
+	if v, _ := qualitypkg.ResolveFeatureEnv(c.Env, "ENABLE_CLAUDEAI_MCP_SERVERS"); (!pyx.PtQASCII(v) || strings.ToLower(v) != "false") && pyx.GT(mcpServers, pyx.I(3)) {
 		s.questions = append(s.questions, "Cloud-synced MCP servers from claude.ai may be adding overhead. "+
 			"Have you reviewed which servers are cloud-synced vs local?")
 	}
@@ -523,8 +526,8 @@ func dbCoachGenerate(c *dbCtx, comps, totals pyx.JsonObj, cwRaw, trends any) pyx
 	est := dbCoachNum(dbCoachMust(totals, "estimated_total"), "estimated_total")
 	overheadPct := dbCoachPct(est, cw)
 	ceiling := pyx.SubN(cw, pyx.I(33000))
-	if w := resolveCompactWindow(c.Env, nil); w.userOverride && 0 < w.tokens && pyx.LT(pyx.I(w.tokens), ceiling) {
-		ceiling = pyx.I(w.tokens)
+	if w := qualitypkg.ResolveCompactWindow(c.Env, nil); w.UserOverride && 0 < w.Tokens && pyx.LT(pyx.I(w.Tokens), ceiling) {
+		ceiling = pyx.I(w.Tokens)
 	}
 	usable := pyx.SubN(ceiling, est)
 	scope := pyx.PtQGet(mem, "scope", "file")
@@ -613,7 +616,7 @@ func dbCoachContains(v any, needle string) bool {
 }
 
 // dbCoachMeasureCLI is _measure_cli() (what _hint puts in place of "python3 measure.py").
-func dbCoachMeasureCLI(c *dbCtx) string {
+func dbCoachMeasureCLI(c *dbcore.DbCtx) string {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_coach_plugin_root_unknown") // _measure_cli resolves measure.__file__
 	}
@@ -640,7 +643,7 @@ func dbCoachStrList(l []string) []any {
 
 // ---- session-level detectors (audit.py:4250-4344) ----------------------------------------
 
-func dbCoachDetectorPatterns(c *dbCtx, comps pyx.JsonObj, opusFired bool, s *dbCoachState) {
+func dbCoachDetectorPatterns(c *dbcore.DbCtx, comps pyx.JsonObj, opusFired bool, s *dbCoachState) {
 	res := dbDetectRecentSessions(c, comps)
 	for _, f := range res.Triaged {
 		always := pyx.PtQTruthy(pyx.PtQGet(f, "always_show", nil))
@@ -660,7 +663,7 @@ func dbCoachDetectorPatterns(c *dbCtx, comps pyx.JsonObj, opusFired bool, s *dbC
 		if overpowered && len(res.RecentFiles) > 0 {
 			latest := colParseSession(dbDetectColEnv(c), res.RecentFiles[0])
 			if pyx.PtQTruthy(latest) {
-				sim := dbPricingSimulateSwitch(c, latest, "sonnet")
+				sim := dbcore.DbPricingSimulateSwitch(c, latest, "sonnet")
 				if usd := dbCoachNum(dbCoachMust(sim, "savings_usd"), "savings_usd"); pyx.GT(usd, pyx.I(0)) {
 					detail += ". If Sonnet: ~$" + dbCoachFixed(usd, 2) + " saved (" +
 						dbCoachFixed(dbCoachNum(dbCoachMust(sim, "savings_pct"), "savings_pct"), 0) + "%)"

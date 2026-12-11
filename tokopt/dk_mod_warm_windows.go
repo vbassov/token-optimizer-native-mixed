@@ -13,6 +13,8 @@ import (
 	"math/big"
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -65,7 +67,7 @@ func (c *dkModCtx) snapshot(ev pyx.JsonObj, sid string) pyx.JsonObj {
 		}
 	}
 	var lastTurn any
-	if ep := keepwarmEpoch(c.e.Env, last); ep != nil {
+	if ep := quality.KeepwarmEpoch(c.e.Env, last); ep != nil {
 		lastTurn = *ep
 	}
 	return pyx.JsonObj{{K: "path", V: p.str}, {K: "byte_size", V: sizeV}, {K: "mtime", V: mtime},

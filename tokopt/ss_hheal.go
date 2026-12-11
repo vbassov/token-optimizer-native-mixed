@@ -32,6 +32,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -292,8 +294,8 @@ func ssHHealMergeInto(data pyx.JsonObj, section, key string, entries pyx.JsonObj
 			added = true
 		}
 	}
-	sec = jsonObjSet(sec, key, target)
-	return jsonObjSet(data, section, sec), added
+	sec = quality.JsonObjSet(sec, key, target)
+	return quality.JsonObjSet(data, section, sec), added
 }
 
 // ssHHealMergePending is _merge_pending(path, data): data and the record
@@ -414,7 +416,7 @@ func ssHHealContextsStatus(ledger, settingsPath string, contexts []ssHHealCtx, s
 	now := ssHHealNum(time.Now().Unix())
 	entries := pyx.JsonObj{}
 	for _, x := range contexts {
-		entries = jsonObjSet(entries, x.digest(), pyx.JsonObj{{K: "source", V: source}, {K: "ts", V: now}, {K: "cmd", V: ssSha256Hex(x.cmd)}})
+		entries = quality.JsonObjSet(entries, x.digest(), pyx.JsonObj{{K: "source", V: source}, {K: "ts", V: now}, {K: "cmd", V: ssSha256Hex(x.cmd)}})
 	}
 	return ssHHealRecordEntries(ledger, "contexts", ssHHealSettingsKey(settingsPath), entries)
 }
@@ -936,7 +938,7 @@ func (p *ssHHealProv) finish(present []ssHHealCtx, unproven []ssHHealUnprovenEnt
 				entries = append(entries, pyx.JsonKV{K: x.digest(), V: pyx.JsonObj{{K: "source", V: "migration-seed"}, {K: "ts", V: now}, {K: "cmd", V: ssSha256Hex(x.cmd)}}})
 			}
 			data, _ = ssHHealMergeInto(data, "contexts", p.key, entries)
-			data = jsonObjSet(data, "contexts_seeded", jsonObjSet(ssHHealObj(data, "contexts_seeded"), p.key, now))
+			data = quality.JsonObjSet(data, "contexts_seeded", quality.JsonObjSet(ssHHealObj(data, "contexts_seeded"), p.key, now))
 			changed = true
 		}
 		rep := ssHHealObj(data, "reported")
@@ -958,7 +960,7 @@ func (p *ssHHealProv) finish(present []ssHHealCtx, unproven []ssHHealUnprovenEnt
 		if done == nil {
 			done = []any{}
 		}
-		data = jsonObjSet(data, "reported", jsonObjSet(rep, p.key, done))
+		data = quality.JsonObjSet(data, "reported", quality.JsonObjSet(rep, p.key, done))
 		return data, changed
 	})
 	if reset {

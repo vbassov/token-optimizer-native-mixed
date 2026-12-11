@@ -20,14 +20,16 @@ import (
 	"sort"
 	"strconv"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "manage", Keys: []string{"manage", "v5_recommendation"}, Deps: []string{"snapshot"}, Build: dbManageBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "manage", Keys: []string{"manage", "v5_recommendation"}, Deps: []string{"snapshot"}, Build: dbManageBuild})
 }
 
-func dbManageBuild(c *dbCtx) (pyx.JsonObj, error) {
+func dbManageBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_manage_plugin_root_unknown") // _shell_script_path resolves measure.__file__
 	}

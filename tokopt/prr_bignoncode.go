@@ -29,6 +29,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
@@ -1716,7 +1718,7 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 		}
 		content = fc
 	}
-	if !prrNeedRedaction(job) || !ptCompressionLogSure() {
+	if !prrNeedRedaction(job) || !quality.PtCompressionLogSure() {
 		prrHandOff("big_noncode_redact")
 		return false
 	}
@@ -1744,7 +1746,7 @@ func prrPlanBig(job *prrJob, e *prrEntry, mode string, saveCtx bool, filePath st
 			return false
 		}
 		b.savings = sv
-		b.decision = jsonObjSet(prrDecisionExtra(mode, kind, true, bnReplType, offset, limit, bnReplType, res.origTokens,
+		b.decision = quality.JsonObjSet(prrDecisionExtra(mode, kind, true, bnReplType, offset, limit, bnReplType, res.origTokens,
 			res.previewTokens, net, key, 1, saveCtx, nil), "actual_substitution", true)
 		b.stdoutJSON = prrDenyJSON(res.reason, res.context)
 	}

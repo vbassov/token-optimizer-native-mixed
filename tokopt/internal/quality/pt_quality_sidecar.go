@@ -1,10 +1,10 @@
-package main
+package quality
 
 // pt_quality_sidecar.go: a checkpoint's JSON sidecar as the relevance scorers
 // read it (audit E9). A sidecar is up to 1.5 MB, and almost all of it is the
 // "quality" result; UserPromptSubmit and SessionStart score every recent
-// checkpoint, reading each sidecar up to three times. readCheckpointSidecarSlim
-// is readCheckpointSidecar without the "quality" key: the document is still
+// checkpoint, reading each sidecar up to three times. ReadCheckpointSidecarSlim
+// is ReadCheckpointSidecar without the "quality" key: the document is still
 // parsed and checked whole, but "quality" is never turned into Go values, and
 // the result is kept for the process (keyed on the file's size and mtime). A
 // reader that needs "quality" reads the full sidecar.
@@ -31,13 +31,13 @@ var ptQSidecarSlimMemo struct {
 	m map[string]ptQSidecarSlimEntry
 }
 
-// readCheckpointSidecarSlim is readCheckpointSidecar(path) minus its "quality"
+// ReadCheckpointSidecarSlim is ReadCheckpointSidecar(path) minus its "quality"
 // key. The returned value is shared: callers must not change it.
-func readCheckpointSidecarSlim(e *platform.Env, path string) pyx.JsonObj {
+func ReadCheckpointSidecarSlim(e *platform.Env, path string) pyx.JsonObj {
 	side := strings.TrimSuffix(path, filepath.Ext(path)) + ".json"
 	st, err := os.Stat(side)
 	if err != nil || !st.Mode().IsRegular() || st.Size() > platform.JsonFileMax {
-		return ptQDropKey(readCheckpointSidecar(e, path), "quality") // the full reader decides these cases
+		return ptQDropKey(ReadCheckpointSidecar(e, path), "quality") // the full reader decides these cases
 	}
 	size, mtime := st.Size(), st.ModTime().UnixNano()
 	ptQSidecarSlimMemo.Lock()
@@ -48,7 +48,7 @@ func readCheckpointSidecarSlim(e *platform.Env, path string) pyx.JsonObj {
 	}
 	v, fast := ptQSidecarSlimFast(side)
 	if !fast {
-		v = ptQDropKey(readCheckpointSidecar(e, path), "quality")
+		v = ptQDropKey(ReadCheckpointSidecar(e, path), "quality")
 	}
 	ptQSidecarSlimMemo.Lock()
 	if ptQSidecarSlimMemo.m == nil {

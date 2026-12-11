@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_parse.go: the transcript parser of the due quality tick, ported
 // from
@@ -11,7 +11,7 @@ package main
 // _valid_context_usage / _context_token_count / _safe_int, and
 // quality_checkpoint.save / restore / lines / ParseFailure.
 //
-// Read-only. It fills ptQualityData (pt_quality_score.go) and builds the
+// Read-only. It fills PtQualityData (pt_quality_score.go) and builds the
 // "_quality_checkpoint" dict exactly as Python stores it in the quality cache.
 // Whatever Python would crash on (a TypeError the parser does not catch,
 // aborting the tick) or decode differently (invalid UTF-8 under
@@ -126,8 +126,8 @@ func (m *ptQOMap[V]) each(fn func(k string, v V)) {
 	}
 }
 
-// ptQPyStr is str(v) for a decoded JSON value (repr for containers).
-func ptQPyStr(v any) string {
+// PtQPyStr is str(v) for a decoded JSON value (repr for containers).
+func PtQPyStr(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
@@ -301,8 +301,8 @@ func ptQValidContextUsage(u pyx.JsonObj) bool {
 	return true
 }
 
-// ptQContextTokenCount is runtime._context_token_count.
-func ptQContextTokenCount(v any) int64 {
+// PtQContextTokenCount is runtime._context_token_count.
+func PtQContextTokenCount(v any) int64 {
 	u, ok := v.(pyx.JsonObj)
 	if !ok {
 		return 0
@@ -318,13 +318,13 @@ func ptQContextTokenCount(v any) int64 {
 			if !pyx.PtQTruthy(x) {
 				x = pyx.PtQGet(u, k, nil)
 			}
-			creation = ptQAddInt(creation, pyx.PtQSafeInt(x))
+			creation = PtQAddInt(creation, pyx.PtQSafeInt(x))
 		}
 	}
-	return ptQAddInt(ptQAddInt(pyx.PtQSafeInt(pyx.PtQGet(u, "input_tokens", nil)), pyx.PtQSafeInt(pyx.PtQGet(u, "cache_read_input_tokens", nil))), creation)
+	return PtQAddInt(PtQAddInt(pyx.PtQSafeInt(pyx.PtQGet(u, "input_tokens", nil)), pyx.PtQSafeInt(pyx.PtQGet(u, "cache_read_input_tokens", nil))), creation)
 }
 
-func ptQAddInt(a, b int64) int64 {
+func PtQAddInt(a, b int64) int64 {
 	s := a + b
 	if (b > 0 && s < a) || (b < 0 && s > a) {
 		pyx.PtQFail("int overflow")
@@ -332,15 +332,15 @@ func ptQAddInt(a, b int64) int64 {
 	return s
 }
 
-// ptQContextUsage is runtime._context_usage.
-func ptQContextUsage(u pyx.JsonObj) any {
+// PtQContextUsage is runtime._context_usage.
+func PtQContextUsage(u pyx.JsonObj) any {
 	if its, ok := pyx.PtQGet(u, "iterations", nil).([]any); ok {
 		for i := len(its) - 1; i >= 0; i-- {
 			it, ok := its[i].(pyx.JsonObj)
 			if !ok || pyx.PtQGet(it, "type", nil) != "message" {
 				continue
 			}
-			if ptQValidContextUsage(it) && ptQContextTokenCount(it) > 0 {
+			if ptQValidContextUsage(it) && PtQContextTokenCount(it) > 0 {
 				return it
 			}
 			break
@@ -376,7 +376,7 @@ func ptQJoinBlockTexts(blocks []any) string {
 		if d, ok := b.(pyx.JsonObj); ok {
 			parts[i] = ptQGetStr(d, "text", "")
 		} else {
-			parts[i] = ptQPyStr(b)
+			parts[i] = PtQPyStr(b)
 		}
 	}
 	return strings.Join(parts, " ")
@@ -388,7 +388,7 @@ func ptQToolResultText(block pyx.JsonObj) string {
 	if l, ok := rc.([]any); ok {
 		return ptQJoinBlockTexts(l)
 	}
-	return ptQPyStr(rc)
+	return PtQPyStr(rc)
 }
 
 // ptQToolResultLooksFailed is _tool_result_looks_failed.
@@ -569,7 +569,7 @@ func (r *ptQRec) py() pyx.JsonObj {
 	}
 	bs := make([]any, len(r.boundaries))
 	for i, b := range r.boundaries {
-		bs[i] = ptQDeepCopy(b)
+		bs[i] = PtQDeepCopy(b)
 	}
 	var open any
 	if r.open != nil {
@@ -589,19 +589,19 @@ func (r *ptQRec) py() pyx.JsonObj {
 		{K: "boundaries", V: bs}, {K: "open", V: open}, {K: "notices", V: notices}, {K: "hookseen", V: hs}}
 }
 
-// ptQDeepCopy copies the containers of a JSON value (a json round trip).
-func ptQDeepCopy(v any) any {
+// PtQDeepCopy copies the containers of a JSON value (a json round trip).
+func PtQDeepCopy(v any) any {
 	switch x := v.(type) {
 	case pyx.JsonObj:
 		out := make(pyx.JsonObj, len(x))
 		for i, kv := range x {
-			out[i] = pyx.JsonKV{K: kv.K, V: ptQDeepCopy(kv.V)}
+			out[i] = pyx.JsonKV{K: kv.K, V: PtQDeepCopy(kv.V)}
 		}
 		return out
 	case []any:
 		out := make([]any, len(x))
 		for i, e := range x {
-			out[i] = ptQDeepCopy(e)
+			out[i] = PtQDeepCopy(e)
 		}
 		return out
 	}
@@ -831,7 +831,7 @@ func finalizeBoundary(e *platform.Env, r *ptQRec, b *ptQOpen) pyx.JsonObj {
 		post = r.windowMetrics(qc, b.ordinal, b.line+1, postHi)
 		var best *float64
 		for _, c := range qc {
-			if ep := keepwarmEpoch(e, c.resultTS); ep != nil && (best == nil || *ep > *best) {
+			if ep := KeepwarmEpoch(e, c.resultTS); ep != nil && (best == nil || *ep > *best) {
 				best = ep
 			}
 		}
@@ -848,26 +848,26 @@ func finalizeBoundary(e *platform.Env, r *ptQRec, b *ptQOpen) pyx.JsonObj {
 	out = append(out, pyx.JsonKV{K: "matched_calls", V: m}, pyx.JsonKV{K: "eligible", V: m >= ptQRecMinMatched},
 		pyx.JsonKV{K: "pre", V: pre}, pyx.JsonKV{K: "post", V: post}, pyx.JsonKV{K: "end_epoch", V: endEpoch})
 	var tsEpoch any
-	if ep := keepwarmEpoch(e, b.ts); ep != nil {
+	if ep := KeepwarmEpoch(e, b.ts); ep != nil {
 		tsEpoch = *ep
 	}
 	return append(out, pyx.JsonKV{K: "ts_epoch", V: tsEpoch})
 }
 
-// keepwarmEpoch is cache_policy._keepwarm_iso_to_epoch(ts) (nil: None).
-func keepwarmEpoch(e *platform.Env, ts any) *float64 {
+// KeepwarmEpoch is cache_policy._keepwarm_iso_to_epoch(ts) (nil: None).
+func KeepwarmEpoch(e *platform.Env, ts any) *float64 {
 	switch ts.(type) {
 	case nil:
 		return nil
 	case bool, []any, pyx.JsonObj:
 		return nil // "True"/"False", or a repr starting with [ or {: never ISO
 	}
-	s := ptQPyStr(ts)
-	v, st := isoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
+	s := PtQPyStr(ts)
+	v, st := IsoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
 	switch st {
-	case ptQISOOK:
+	case PtQISOOK:
 		return &v
-	case ptQISOInvalid:
+	case PtQISOInvalid:
 		return nil
 	}
 	if !strings.ContainsAny(s, "0123456789") {
@@ -939,8 +939,8 @@ func ptQInt64(v any) int64 {
 // parseJSONLForQuality is _parse_jsonl_for_quality(path, checkpoint). It
 // returns the quality data, or reason != "" for a ParseFailure ("too_large",
 // "unreadable"); ok=false hands the tick to Python.
-func parseJSONLForQuality(e *platform.Env, path string, checkpoint any) (qd *ptQualityData, reason string, ok bool) {
-	if platform.CatchSkip(func() { qd, reason = parseJSONLForQualityRaw(e, path, checkpoint) }) != nil {
+func parseJSONLForQuality(e *platform.Env, path string, checkpoint any) (qd *PtQualityData, reason string, ok bool) {
+	if platform.CatchSkip(func() { qd, reason = ParseJSONLForQualityRaw(e, path, checkpoint) }) != nil {
 		return nil, "", false
 	}
 	return qd, reason, true
@@ -952,7 +952,7 @@ func ptQReadTranscript(path string) (*ptQTranscript, bool) {
 		return nil, false
 	}
 	defer f.Close()
-	dev, ino, size, ok := ptQFstat(f)
+	dev, ino, size, ok := PtQFstat(f)
 	if !ok {
 		return nil, false
 	}
@@ -963,12 +963,12 @@ func ptQReadTranscript(path string) (*ptQTranscript, bool) {
 	return &ptQTranscript{data: data, dev: dev, ino: ino, size: size}, true
 }
 
-// parseJSONLForQualityLenient is the parse of quality_archive.
+// ParseJSONLForQualityLenient is the parse of quality_archive.
 // _session_stale_waste_tokens, which catches every exception: lone surrogate
 // escapes are read as stand-ins (json_surrogate.go), and raised=true where
 // Python raises on such a str (Python's caller then returns 0). ok=false
 // hands off.
-func parseJSONLForQualityLenient(e *platform.Env, path string) (qd *ptQualityData, reason string, raised, ok bool) {
+func ParseJSONLForQualityLenient(e *platform.Env, path string) (qd *PtQualityData, reason string, raised, ok bool) {
 	var exc bool
 	err := platform.CatchSkip(func() {
 		_, exc = platform.CatchAs[ptQRaised](func() { qd, reason = parseJSONLForQualityWith(e, path, nil, &pyx.SurMasker{}) })
@@ -982,18 +982,18 @@ func parseJSONLForQualityLenient(e *platform.Env, path string) (qd *ptQualityDat
 	return qd, reason, false, true
 }
 
-func parseJSONLForQualityRaw(e *platform.Env, path string, checkpoint any) (*ptQualityData, string) {
+func ParseJSONLForQualityRaw(e *platform.Env, path string, checkpoint any) (*PtQualityData, string) {
 	return parseJSONLForQualityWith(e, path, checkpoint, nil)
 }
 
 // parseJSONLForQualityWith is the parser; sm != nil reads lone surrogate
 // escapes (the lenient parse), nil hands them off as before.
-func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *pyx.SurMasker) (*ptQualityData, string) {
+func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *pyx.SurMasker) (*PtQualityData, string) {
 	t, ok := ptQReadTranscript(path)
 	if !ok {
 		return nil, "unreadable"
 	}
-	qd := &ptQualityData{}
+	qd := &PtQualityData{}
 	var contextTokens *pyx.Num
 	var currentModel any // None or str
 	rec := newPtQRec()
@@ -1149,7 +1149,7 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 		}
 
 		if recType == "system" {
-			msg := ptQPyStr(pyx.PtQGet(record, "message", ""))
+			msg := PtQPyStr(pyx.PtQGet(record, "message", ""))
 			if strings.Contains(msg, "system-reminder") {
 				if sm.Leaked(msg) {
 					panic(ptQRaised{"UnicodeEncodeError"}) // msg_content.encode()
@@ -1180,7 +1180,7 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 			var textLen int64
 			substantive := false
 			if usage, ok := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj); ok {
-				if tok := ptQContextTokenCount(ptQContextUsage(usage)); tok > 0 {
+				if tok := PtQContextTokenCount(PtQContextUsage(usage)); tok > 0 {
 					n := pyx.I(tok)
 					contextTokens = &n
 				}
@@ -1322,11 +1322,11 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 		pyx.PtQFail("lone surrogate in a timestamp or model") // ordered and parsed as text
 	}
 	if s, ok := firstTS.(string); ok && s != "" {
-		qd.FirstTS = keepwarmEpoch(e, s)
+		qd.FirstTS = KeepwarmEpoch(e, s)
 	}
 	if s, ok := lastTS.(string); ok && s != "" {
-		qd.LastTS = keepwarmEpoch(e, s)
+		qd.LastTS = KeepwarmEpoch(e, s)
 	}
-	qd.ModelContextWindow = contextWindowForModelStr(e, qd.Model)
+	qd.ModelContextWindow = ContextWindowForModelStr(e, qd.Model)
 	return qd, ""
 }

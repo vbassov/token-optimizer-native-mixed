@@ -21,6 +21,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -33,13 +35,10 @@ func avRaise(name string) { panic(avExc{name}) }
 
 // avCaught is an emulated Python exception the apply lanes' `except
 // Exception` catches, by its class name: avExc, the runway and story
-// exceptions of the reused dashboard code, and ssStructRaise.
+// exceptions of the reused dashboard code, and dbcore.SsStructRaise.
 type avCaught interface{ avClass() string }
 
-func (e avExc) avClass() string         { return e.name }
-func (dbRunwayExc) avClass() string     { return "Exception" }
-func (dbSvStoryExc) avClass() string    { return "Exception" }
-func (e ssStructRaise) avClass() string { return avExcClass(e.what) }
+func (e avExc) AvClass() string { return e.name }
 
 // avCatch runs fn as `try: ... except Exception:`; name is the class of the
 // exception caught ("" when fn returned). Hand-offs (pyx.PtQFail, store.ColFail) are
@@ -59,14 +58,6 @@ func avCatchOnly(fn func(), names ...string) string {
 		panic(e)
 	}
 	return e.name
-}
-
-// avExcClass is the class name a "Class: detail" message starts with.
-func avExcClass(what string) string {
-	if i := strings.IndexByte(what, ':'); i > 0 && !strings.ContainsAny(what[:i], " ") {
-		return what[:i]
-	}
-	return "Exception"
 }
 
 // avIntOf is int(v) for a value that is not None.
@@ -165,7 +156,7 @@ func avCard(x *avCtx, model any, perRequest bool, fullInput float64) map[string]
 	if !ok {
 		pyx.PtQFail("rate card of a model that is not a str")
 	}
-	card := dbPricingTables(x.db).Card(m, dbPricingTier(x.db))
+	card := dbcore.DbPricingTables(x.db).Card(m, dbcore.DbPricingTier(x.db))
 	if card.Kind != "claude" || len(card.Rates) == 0 {
 		return nil
 	}
@@ -661,7 +652,7 @@ func avBuildPlan(x *avCtx) pyx.JsonObj {
 			items = append(items, item)
 		}
 	}
-	plan := pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "generated_at", V: dbISOFormat(now, time.Local)}, {K: "window_days", V: int64(30)},
+	plan := pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "generated_at", V: dbcore.DbISOFormat(now, time.Local)}, {K: "window_days", V: int64(30)},
 		{K: "items", V: avItemsAny(items)}}
 	if advice != nil && pyx.PtQTruthy(pyx.PtQGet(advice, "blocked", nil)) {
 		plan = append(plan, pyx.JsonKV{K: "advice", V: pyx.PtQGet(advice, "text", nil)})

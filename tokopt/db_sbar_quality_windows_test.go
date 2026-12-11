@@ -7,6 +7,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -24,7 +27,7 @@ func TestDbSbarQualityLookup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c := &dbCtx{RuntimeDir: root, Env: &platform.Env{CacheDir: legacy}, Getenv: func(string) string { return "" }}
+	c := &dbcore.DbCtx{RuntimeDir: root, Env: &platform.Env{CacheDir: legacy}, Getenv: func(string) string { return "" }}
 	write := func(dir, name, body string, age time.Duration) {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
@@ -52,12 +55,12 @@ func TestDbSbarQualityLookup(t *testing.T) {
 	if got := dbSbarQuality(c, "sess-1", mine); got != nil {
 		t.Fatalf("unhashed transcript-named cache: got %v", got)
 	}
-	write(plugin, "quality-cache-abcdef-123.json", `{"score": 66, "transcript_hash": "`+ptQTranscriptHash(`C:\Users\me\.claude\projects\C--work-a\abcdef-123.jsonl`)+`"}`, 0)
+	write(plugin, "quality-cache-abcdef-123.json", `{"score": 66, "transcript_hash": "`+quality.PtQTranscriptHash(`C:\Users\me\.claude\projects\C--work-a\abcdef-123.jsonl`)+`"}`, 0)
 	if got := dbSbarQuality(c, "sess-1", mine); got != nil {
 		t.Fatalf("other project's cache: got %v", got)
 	}
 	// The same path spelled with other separators and case is this transcript.
-	write(plugin, "quality-cache-abcdef-123.json", `{"score": 66, "transcript_hash": "`+ptQTranscriptHash(`c:/users/ME/.claude/projects/C--work-b/abcdef-123.jsonl`)+`"}`, 0)
+	write(plugin, "quality-cache-abcdef-123.json", `{"score": 66, "transcript_hash": "`+quality.PtQTranscriptHash(`c:/users/ME/.claude/projects/C--work-b/abcdef-123.jsonl`)+`"}`, 0)
 	if got := score(dbSbarQuality(c, "sess-1", mine)); got != "66" {
 		t.Fatalf("own transcript-named cache: score %v", got)
 	}

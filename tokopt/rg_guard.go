@@ -35,6 +35,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -529,14 +531,14 @@ func rgISOEpoch(s string) (float64, int) {
 	if len(s) < 7 {
 		return 0, rgTSInvalid // the shortest accepted form is YYYYMMDD / YYYY-Www
 	}
-	p, st := isoFixedParse(s, true)
-	if st == ptQISOUnsure || !p.aware {
+	p, st := quality.IsoFixedParse(s, true)
+	if st == quality.PtQISOUnsure || !p.Aware {
 		return 0, rgUnsure // naive (local time), seconds in the offset, ...
 	}
-	if st == ptQISOInvalid {
+	if st == quality.PtQISOInvalid {
 		return 0, rgTSInvalid
 	}
-	if v, est := p.epoch(); est == ptQISOOK {
+	if v, est := p.Epoch(); est == quality.PtQISOOK {
 		return v, rgTSOK
 	}
 	return 0, rgUnsure

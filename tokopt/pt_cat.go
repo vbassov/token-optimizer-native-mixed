@@ -17,6 +17,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	storepkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -318,7 +320,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	}
 	j.logCommand = pyx.RuneHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(stdout)-ptTokensOf(j.candidate))
-	if !ptCompressionLogSure() {
+	if !quality.PtCompressionLogSure() {
 		return nil, false, false
 	}
 	return j, true, true
@@ -399,12 +401,12 @@ func pyIntZero(v any) bool {
 
 // run performs the store writes and the archive; it returns the emitted
 // output ("" = the not_read_only/cat_file_read row).
-func (j *ptCatJob) run(r *ptRun, covSID string) string {
+func (j *ptCatJob) run(r *quality.PtRun, covSID string) string {
 	if j == nil {
 		return ""
 	}
 	if j.store {
-		s := storepkg.NewPtStore(r.snap, j.storeID)
+		s := storepkg.NewPtStore(r.Snap, j.storeID)
 		if db, err := s.Connect(); err == nil {
 			if j.cursor != "" {
 				if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "compact_scan_cursor", j.cursor); err == nil {
@@ -412,7 +414,7 @@ func (j *ptCatJob) run(r *ptRun, covSID string) string {
 				}
 			}
 			if j.reset != nil {
-				j.reset.run(db, r.snap, j.resetSID)
+				j.reset.run(db, r.Snap, j.resetSID)
 			}
 			if j.upsert != nil {
 				if _, err := db.Exec(ptFileReadsUpsertSQL, j.upsert...); err == nil {
@@ -427,11 +429,11 @@ func (j *ptCatJob) run(r *ptRun, covSID string) string {
 	if !j.archive {
 		return ""
 	}
-	r.redactStatus()
-	if !ptArchiveOriginal(r.snap, j.sid, j.key, j.stdout) || j.candidate == "" {
+	r.RedactStatus()
+	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	ptLogCompressionEvent(r.snap, ptCompressionEvent{feature: "bash_reread_unchanged", sessionID: covSID, commandPattern: j.logCommand,
+	ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: "bash_reread_unchanged", sessionID: covSID, commandPattern: j.logCommand,
 		tier: "measured", verified: true, qualityPreserved: true,
 		originalTokens: pyx.PtEstimateTokens(j.stdout), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate

@@ -10,6 +10,9 @@ import (
 	"math"
 	"sort"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -42,7 +45,7 @@ type dbHoldoutRow struct {
 }
 
 // dbSmallHoldout is holdout_report.collect(TRENDS_DB).
-func dbSmallHoldout(c *dbCtx) pyx.JsonObj {
+func dbSmallHoldout(c *dbcore.DbCtx) pyx.JsonObj {
 	if !platform.IsFileFollow(c.TrendsDB) {
 		return dbHoldoutEmpty(false)
 	}
@@ -66,7 +69,7 @@ func dbSmallHoldout(c *dbCtx) pyx.JsonObj {
 	}
 	nc, nt := int64(len(arms["control"])), int64(len(arms["treatment"]))
 	out := dbHoldoutEmpty(true)
-	out = jsonObjSet(out, "arms", pyx.JsonObj{{K: "control", V: nc}, {K: "treatment", V: nt}})
+	out = quality.JsonObjSet(out, "arms", pyx.JsonObj{{K: "control", V: nc}, {K: "treatment", V: nt}})
 	if min(nc, nt) < dbHoldoutMinSessions {
 		return out
 	}
@@ -104,7 +107,7 @@ func dbSmallHoldout(c *dbCtx) pyx.JsonObj {
 		entry = append(entry, pyx.JsonKV{K: "difference", V: pyx.JsonObj{{K: "mean", V: m}, {K: "low", V: lo}, {K: "high", V: hi}}})
 		metrics = append(metrics, pyx.JsonKV{K: name, V: entry})
 	}
-	out = jsonObjSet(out, "ready", true)
+	out = quality.JsonObjSet(out, "ready", true)
 	out = append(out, pyx.JsonKV{K: "metrics", V: metrics}, pyx.JsonKV{K: "interval", V: dbHoldoutConfidence})
 	return out
 }

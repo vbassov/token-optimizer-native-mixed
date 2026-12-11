@@ -15,6 +15,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -61,12 +64,12 @@ func ucCohorts(c *ssCtx, args []string) int {
 			c.Print("  No matching demoted cohorts to promote.")
 		}
 	case "evaluate":
-		ptQEvaluateTripwire(c.snap, func() float64 { return 30 }, containsStr(args, "--force"))
-		c.Print(jsonDumpsIndent(rpCohortTripwireState(c.snap), true))
+		quality.PtQEvaluateTripwire(c.snap, func() float64 { return 30 }, containsStr(args, "--force"))
+		c.Print(quality.JsonDumpsIndent(rpCohortTripwireState(c.snap), true))
 	default:
 		state := rpCohortTripwireState(c.snap)
 		if containsStr(args, "--json") {
-			c.Print(jsonDumpsIndent(state, true))
+			c.Print(quality.JsonDumpsIndent(state, true))
 			return 0
 		}
 		c.Print("\n  First-read cohort tripwire")
@@ -88,14 +91,14 @@ func ucCohorts(c *ssCtx, args []string) int {
 
 // ucPromote is trends.cohorts_promote.
 func ucPromote(c *ssCtx, cohorts []string) (cleared int64) {
-	d, corrupt, ok := ptQTripwireSidecarRead(c.snap)
+	d, corrupt, ok := quality.PtQTripwireSidecarRead(c.snap)
 	if !ok {
 		pyx.PtQFail("tripwire sidecar this port cannot judge")
 	}
 	if corrupt {
 		d = pyx.JsonObj{}
 	}
-	demoted := ptQDemoted(d)
+	demoted := quality.PtQDemoted(d)
 	promoted, _ := pyx.PtQGet(d, "promoted_at", nil).(pyx.JsonObj)
 	promoted = append(pyx.JsonObj{}, promoted...)
 	now := platform.PtNow()
@@ -112,13 +115,13 @@ func ucPromote(c *ssCtx, cohorts []string) (cleared int64) {
 			}
 			demoted = append(demoted[:i], demoted[i+1:]...)
 			cleared++
-			promoted = jsonObjSet(promoted, cohort[0]+"|"+cohort[1], now)
-			promoted = jsonObjSet(promoted, "target_skeleton_v1|"+cohort[0]+"|"+cohort[1], now)
+			promoted = quality.JsonObjSet(promoted, cohort[0]+"|"+cohort[1], now)
+			promoted = quality.JsonObjSet(promoted, "target_skeleton_v1|"+cohort[0]+"|"+cohort[1], now)
 			break
 		}
 	}
 	if cleared > 0 {
-		ptQWriteTripwire(c.snap, demoted, promoted)
+		quality.PtQWriteTripwire(c.snap, demoted, promoted)
 	}
 	return cleared
 }
@@ -127,7 +130,7 @@ func ucPromote(c *ssCtx, cohorts []string) (cleared int64) {
 
 func runPricingTier(args []string) int {
 	return ucRun(func(c *ssCtx) int {
-		tiers := dbPricingTierLabels()
+		tiers := dbcore.DbPricingTierLabels()
 		if len(args) > 0 {
 			label, known := pyx.JsonObjGet(tiers, args[0])
 			if !known {
@@ -142,7 +145,7 @@ func runPricingTier(args []string) int {
 			c.Print("[Token Optimizer] Pricing tier set to: " + label.(string))
 			return 0
 		}
-		current := pricingTier(c.env) // _load_pricing_tier(): always a known tier
+		current := quality.PricingTier(c.env) // _load_pricing_tier(): always a known tier
 		label, _ := pyx.JsonObjGet(tiers, current)
 		c.Print("\n  Current pricing tier: " + label.(string))
 		c.Print("\n  Available tiers:")

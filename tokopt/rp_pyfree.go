@@ -7,29 +7,13 @@ package main
 // the binary's form takes over (decision 3 for the expand pointer).
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
-
-// rpScriptsDirRel is the plugin's Python scripts directory below the root.
-var rpScriptsDirRel = filepath.Join("skills", "token-optimizer", "scripts")
-
-// rpGone reports whether p does not exist at all (a dangling link or an
-// unreadable entry does not count).
-func rpGone(p string) bool {
-	_, err := os.Lstat(p)
-	return errors.Is(err, fs.ErrNotExist)
-}
-
-// rpScriptGone reports whether <root>/skills/token-optimizer/scripts/<name>
-// is gone.
-func rpScriptGone(root, name string) bool {
-	return root != "" && rpGone(filepath.Join(root, rpScriptsDirRel, name))
-}
 
 // rpPluginScript is str(Path(<root>/skills/token-optimizer/scripts/<name>).resolve()):
 // present=true when the file exists. A missing file keeps its place
@@ -40,11 +24,11 @@ func rpPluginScript(root, name string) (path string, present, ok bool) {
 	if root == "" {
 		return "", false, false
 	}
-	p := filepath.Join(root, rpScriptsDirRel, name)
+	p := filepath.Join(root, quality.RpScriptsDirRel, name)
 	if real, ok := platform.ResolveExisting(p); ok {
 		return real, true, true
 	}
-	if !rpGone(p) {
+	if !quality.RpGone(p) {
 		return "", false, false
 	}
 	if dir, ok := platform.ResolveExisting(filepath.Dir(p)); ok {
@@ -54,19 +38,6 @@ func rpPluginScript(root, name string) (path string, present, ok bool) {
 		return "", false, false
 	}
 	return p, false, true
-}
-
-// rpEvalPluginScript is filepath.EvalSymlinks of the plugin script; once the
-// file is gone, of its directory, joined with name.
-func rpEvalPluginScript(root, name string) (string, error) {
-	p := filepath.Join(root, rpScriptsDirRel, name)
-	real, err := filepath.EvalSymlinks(p)
-	if err != nil && rpGone(p) {
-		if dir, derr := filepath.EvalSymlinks(filepath.Dir(p)); derr == nil {
-			return filepath.Join(dir, name), nil
-		}
-	}
-	return real, err
 }
 
 // rpBinPath is the binary a command hint names once measure.py is gone:
@@ -115,7 +86,7 @@ func rpHookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool
 		}
 		return p, true
 	}
-	if !rpGone(candidate) || !rpServedNatively(scriptRel, scriptArgs) {
+	if !quality.RpGone(candidate) || !rpServedNatively(scriptRel, scriptArgs) {
 		return "", false
 	}
 	dir, err := platform.ResolveStrict(filepath.Dir(candidate))
@@ -142,12 +113,12 @@ func rpScriptSource(dir, name, embedded string) (string, bool) {
 	p := filepath.Join(dir, name)
 	b, err := os.ReadFile(p)
 	if err != nil {
-		if rpGone(p) {
+		if quality.RpGone(p) {
 			return embedded, true
 		}
 		return "", false
 	}
-	if !utf8Valid(b) {
+	if !quality.Utf8Valid(b) {
 		return "", false
 	}
 	return string(b), true

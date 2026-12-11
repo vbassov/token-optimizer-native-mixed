@@ -21,6 +21,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -71,7 +74,7 @@ func avUTCNaiveUS(x *avCtx, s string) (int64, bool) {
 			return t.UnixMicro(), true
 		}
 	}
-	if _, st := isoEpoch(x.c.env, s, false); st == ptQISOInvalid {
+	if _, st := quality.IsoEpoch(x.c.env, s, false); st == quality.PtQISOInvalid {
 		return 0, false
 	}
 	pyx.PtQFail("timestamp shape this port does not judge")
@@ -95,7 +98,7 @@ type avSession struct {
 
 // avParseTurns is facade.parse_session_turns(path) as dicts.
 func avParseTurns(x *avCtx, path string) []pyx.JsonObj {
-	if !ptQExists(path) {
+	if !quality.PtQExists(path) {
 		return nil
 	}
 	v, ok := dmTurns(x.sc.e, path)
@@ -181,7 +184,7 @@ func avRecentSessions(x *avCtx, days int) []avSession {
 
 // avMedianCompactionCost is autocompact_advice._median_compaction_cost: has=false is None.
 func avMedianCompactionCost(x *avCtx) (float64, bool) {
-	cutoff := dbISOFormat(avLocalDaysAgo(time.Now(), 30), time.Local)
+	cutoff := dbcore.DbISOFormat(avLocalDaysAgo(time.Now(), 30), time.Local)
 	db := avOpenTrendsRO(x, time.Second)
 	defer db.Close()
 	var costs []float64
@@ -242,7 +245,7 @@ func avRecommendBody(x *avCtx, pctText string) pyx.JsonObj {
 			model = m
 		}
 	}
-	if w := contextWindowForModelStr(x.c.env, &model); w == nil || *w != 1000000 {
+	if w := quality.ContextWindowForModelStr(x.c.env, &model); w == nil || *w != 1000000 {
 		return nil
 	}
 	var kept []avSession
@@ -257,7 +260,7 @@ func avRecommendBody(x *avCtx, pctText string) pyx.JsonObj {
 			kept = append(kept, avSession{turns: turns, bounds: s.bounds, path: s.path})
 		}
 	}
-	settings := readSettingsJSON(x.c.env)
+	settings := quality.ReadSettingsJSON(x.c.env)
 	envV := pyx.PtQGet(settings, "env", nil)
 	if !pyx.PtQTruthy(envV) {
 		envV = pyx.JsonObj{}
@@ -380,18 +383,18 @@ func avSettingsOnlyWindow(model string, settings pyx.JsonObj) int64 {
 	const modelWindow = 1_000_000
 	capped := func(n int64) int64 { return min(n, modelWindow) }
 	msAll, _ := pyx.JsonObjGet(settings, "modelSettings")
-	msVal, _, found := ptModelSettingsWindow(&model, msAll)
-	if parsed := ptParseCompactWindowValue(msVal, found); parsed != nil {
-		return capped(ptClampCompactWindow(parsed))
+	msVal, _, found := quality.PtModelSettingsWindow(&model, msAll)
+	if parsed := quality.PtParseCompactWindowValue(msVal, found); parsed != nil {
+		return capped(quality.PtClampCompactWindow(parsed))
 	}
 	if s, ok := msVal.(string); found && ok && s == "auto" {
-		return capped(ptQCompactWindow1MDefault)
+		return capped(quality.PtQCompactWindow1MDefault)
 	}
 	topVal, hasTop := pyx.JsonObjGet(settings, "autoCompactWindow")
-	if parsed := ptParseCompactWindowValue(topVal, hasTop); parsed != nil {
-		return capped(ptClampCompactWindow(parsed))
+	if parsed := quality.PtParseCompactWindowValue(topVal, hasTop); parsed != nil {
+		return capped(quality.PtClampCompactWindow(parsed))
 	}
-	return capped(ptQCompactWindow1MDefault)
+	return capped(quality.PtQCompactWindow1MDefault)
 }
 
 // avCompactPlanItem is autocompact_advice.plan_item(facade, advice) for advice that is not blocked.
@@ -404,7 +407,7 @@ func avCompactPlanItem(advice pyx.JsonObj) pyx.JsonObj {
 	for _, kv := range []pyx.JsonKV{{K: "id", V: "autocompact_window"}, {K: "kind", V: "autocompact_window"}, {K: "label", V: label},
 		{K: "tokens_per_request", V: int64(0)}, {K: "basis", V: pyx.PtQGet(advice, "text", nil)}, {K: "default_selected", V: true},
 		{K: "undo", V: mcCmdText(platform.PtPluginRoot, "measure.py apply-safe --undo <receipt_id>")}} {
-		item = jsonObjSet(item, kv.K, kv.V)
+		item = quality.JsonObjSet(item, kv.K, kv.V)
 	}
 	return item
 }
@@ -446,11 +449,11 @@ func avCompactApply(x *avCtx, item pyx.JsonObj, beforeWrite func(pyx.JsonObj)) p
 		beforeWrite(receipt)
 	}
 	if perModel {
-		modelSettings = jsonObjSet(modelSettings, "autoCompactWindow", target)
-		models = jsonObjSet(models, m, modelSettings)
-		settings = jsonObjSet(settings, "modelSettings", models)
+		modelSettings = quality.JsonObjSet(modelSettings, "autoCompactWindow", target)
+		models = quality.JsonObjSet(models, m, modelSettings)
+		settings = quality.JsonObjSet(settings, "modelSettings", models)
 	} else {
-		settings = jsonObjSet(settings, "autoCompactWindow", target)
+		settings = quality.JsonObjSet(settings, "autoCompactWindow", target)
 	}
 	if !ssWriteSettingsLocked(x.c, settings, false, &identity) {
 		return fail
@@ -498,13 +501,13 @@ func avCompactUndo(x *avCtx, receipt pyx.JsonObj) bool {
 		if !has {
 			avRaise("KeyError")
 		}
-		container = jsonObjSet(container, "autoCompactWindow", before)
+		container = quality.JsonObjSet(container, "autoCompactWindow", before)
 	} else {
 		container = ssObjDel(container, "autoCompactWindow")
 	}
 	if model != nil {
-		models = jsonObjSet(models, key, container)
-		settings = jsonObjSet(settings, "modelSettings", models)
+		models = quality.JsonObjSet(models, key, container)
+		settings = quality.JsonObjSet(settings, "modelSettings", models)
 	} else {
 		settings = container
 	}
@@ -704,13 +707,13 @@ func avKwBucket(elapsed float64) float64 {
 // avKwPricedValue is keepwarm_auto._priced_value(facade, tokens, model).
 func avKwPricedValue(x *avCtx, tokens int64, model string) (float64, float64) {
 	ping := dbCachePingCostEst(x.db, tokens, model)
-	full := dbPricingModelCost(x.db, model, 1000, 0, tokens, 0, "", nil, nil, true)
+	full := dbcore.DbPricingModelCost(x.db, model, 1000, 0, tokens, 0, "", nil, nil, true)
 	if full > ping {
 		ping = full
 	}
 	zero := int64(0)
-	write := dbPricingModelCost(x.db, model, 0, 0, 0, tokens, "", &tokens, &zero, true)
-	read := dbPricingModelCost(x.db, model, 0, 0, tokens, 0, "", nil, nil, true)
+	write := dbcore.DbPricingModelCost(x.db, model, 0, 0, 0, tokens, "", &tokens, &zero, true)
+	read := dbcore.DbPricingModelCost(x.db, model, 0, 0, tokens, 0, "", nil, nil, true)
 	return ping, write - read
 }
 
@@ -745,7 +748,7 @@ func avKwForecast(x *avCtx, days int, now float64) (positive bool, net, spend fl
 		}
 		var ordered []entry
 		for _, t := range avParseTurns(x, f.Path) {
-			ts := keepwarmEpoch(x.c.env, pyx.PtQGet(t, "timestamp", nil))
+			ts := quality.KeepwarmEpoch(x.c.env, pyx.PtQGet(t, "timestamp", nil))
 			if ts != nil && cutoff <= *ts && *ts <= now {
 				ordered = append(ordered, entry{*ts, t})
 			}
@@ -769,7 +772,7 @@ func avKwForecast(x *avCtx, days int, now float64) (positive bool, net, spend fl
 			if hasEnd {
 				end = ordered[i+1].ts
 			}
-			tokens := dbPricingTurnPrefixCached(e.t)
+			tokens := dbcore.DbPricingTurnPrefixCached(e.t)
 			if ttl != "1h" || tokens < 100_000 {
 				continue
 			}
@@ -777,7 +780,7 @@ func avKwForecast(x *avCtx, days int, now float64) (positive bool, net, spend fl
 			if !isStr {
 				pyx.PtQFail("keep-warm turn model that is not a str")
 			}
-			if !dbPricingIsPriced(x.db, model, "") {
+			if !dbcore.DbPricingIsPriced(x.db, model, "") {
 				continue
 			}
 			for number, elapsed := range avKwBuckets[:2] {
@@ -853,13 +856,13 @@ func avKwForecast(x *avCtx, days int, now float64) (positive bool, net, spend fl
 // avKeepwarmPlanItem is keepwarm_auto.plan_item(facade).
 func avKeepwarmPlanItem(x *avCtx) (item pyx.JsonObj) {
 	if avCatch(func() {
-		if avIsTrue(x.c.readConfigFlag("keepwarm_auto", false)) || !avKwModActive(x, dbEpoch(time.Now())) {
+		if avIsTrue(x.c.readConfigFlag("keepwarm_auto", false)) || !avKwModActive(x, dbcore.DbEpoch(time.Now())) {
 			return
 		}
 		var positive bool
 		var net, spend float64
 		var credited, pings int
-		if avCatch(func() { positive, net, spend, credited, pings = avKwForecast(x, 30, dbEpoch(time.Now())) }) != "" {
+		if avCatch(func() { positive, net, spend, credited, pings = avKwForecast(x, 30, dbcore.DbEpoch(time.Now())) }) != "" {
 			return // keepwarm_forecast never raises: an unavailable forecast is not positive
 		}
 		if !positive || net <= 0 {

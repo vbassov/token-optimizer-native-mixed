@@ -17,6 +17,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -184,14 +186,14 @@ func pgReconcilePlan(home string) *pgReconcile {
 
 // pgTimestamp is install_reconcile._timestamp(): %Y%m%d-%H%M%S-%f, local time.
 func pgTimestamp(c *ssCtx) string {
-	t := localNaive(c.env, time.Now())
+	t := quality.LocalNaive(c.env, time.Now())
 	us := pyx.Itoa64(int64(t.Nanosecond() / 1000))
 	return t.Format("20060102-150405") + "-" + strings.Repeat("0", 6-len(us)) + us
 }
 
 // pgBackupDirWritable is _backup_dir_writable(backup_root).
 func pgBackupDirWritable(c *ssCtx, root string) bool {
-	existed := ptQExists(root)
+	existed := quality.PtQExists(root)
 	defer func() {
 		if !existed {
 			_ = ssDmn2Rmdir(root) // only succeeds while still empty
@@ -228,7 +230,7 @@ func pgCopy2(src, dest string) bool {
 func pgBackupFile(src, parent string) string {
 	name := filepath.Base(src)
 	dest := filepath.Join(parent, name)
-	for i := 1; ptQExists(dest); i++ {
+	for i := 1; quality.PtQExists(dest); i++ {
 		dest = filepath.Join(parent, name+"-"+pyx.Itoa64(int64(i)))
 	}
 	if !pgCopy2(src, dest) {
@@ -244,7 +246,7 @@ func pgAtomicWriteJSON(path string, data pyx.JsonObj) bool {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return false
 	}
-	return platform.WriteStringAtomic(path, strings.ReplaceAll(jsonDumpsIndent(data, false)+"\n", "\n", "\r\n"), 0o600) == nil
+	return platform.WriteStringAtomic(path, strings.ReplaceAll(quality.JsonDumpsIndent(data, false)+"\n", "\n", "\r\n"), 0o600) == nil
 }
 
 // pgReconcileApply is the removal tail of reconcile_uninstall(remove=True).
@@ -288,7 +290,7 @@ func pgReconcileApply(c *ssCtx, r *pgReconcile, dry bool) {
 				r.removed = append(r.removed, r.installedPath+"::"+k)
 			}
 			if _, has := pyx.JsonObjGet(r.registry, "plugins"); has {
-				r.registry = jsonObjSet(r.registry, "plugins", plugins)
+				r.registry = quality.JsonObjSet(r.registry, "plugins", plugins)
 			}
 			if !pgAtomicWriteJSON(r.installedPath, r.registry) {
 				warn("[Token Optimizer] WARNING: failed to write " + r.installedPath + "; entries may remain.")

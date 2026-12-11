@@ -14,6 +14,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -64,7 +67,7 @@ func avInstructionTarget(c *ssCtx, args []string) string {
 	}
 	candidates := mcInstructionFiles(c)
 	for _, p := range candidates {
-		if ptQExists(p) {
+		if quality.PtQExists(p) {
 			return p
 		}
 	}
@@ -75,8 +78,8 @@ func avInstructionTarget(c *ssCtx, args []string) string {
 func avInjectBlock(path, section, content string, dry bool) (action, diff string) {
 	open, close := "<!-- TOKEN_OPTIMIZER:"+section+" -->", "<!-- /TOKEN_OPTIMIZER:"+section+" -->"
 	block := open + "\n" + content + "\n<!-- updated " + time.Now().Format("2006-01-02T15:04") + " -->\n" + close
-	if !ptQExists(path) {
-		if !dry && os.WriteFile(path, []byte(ptQCRLF(block+"\n")), 0o666) != nil {
+	if !quality.PtQExists(path) {
+		if !dry && os.WriteFile(path, []byte(quality.PtQCRLF(block+"\n")), 0o666) != nil {
 			pyx.PtQFail("instruction file that does not write")
 		}
 		return "inserted", "+++ " + block
@@ -102,7 +105,7 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 	if dry {
 		return action, diff
 	}
-	if platform.WriteStringAtomic(path, ptQCRLF(fresh), 0o666) != nil {
+	if platform.WriteStringAtomic(path, quality.PtQCRLF(fresh), 0o666) != nil {
 		pyx.PtQFail("instruction file that does not write")
 	}
 	return action, diff
@@ -112,9 +115,9 @@ func avInjectBlock(path, section, content string, dry bool) (action, diff string
 func avRoutingBlock(x *avCtx) string {
 	trends := dbCoachRecollectTrends(x.db)
 	if trends == nil {
-		return ssRoutingText(platform.PtPluginRoot)
+		return dbcore.SsRoutingText(platform.PtPluginRoot)
 	}
-	return dbPricingRoutingBlock(trends)
+	return dbcore.DbPricingRoutingBlock(trends)
 }
 
 // avCoachBlock is generate_coach_block(); "" is None.

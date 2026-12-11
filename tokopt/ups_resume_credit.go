@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -38,7 +40,7 @@ func upsResumeAlreadyCredited(e *platform.Env, sidSafe string) (credited, haveDB
 	if !ok {
 		pyx.PtQFail("snapshot dir this port cannot resolve")
 	}
-	if !ptQExists(path) {
+	if !quality.PtQExists(path) {
 		return false, false
 	}
 	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate", store.TrendsSQLite|store.TrendsOSError) {
@@ -137,7 +139,7 @@ func upsLastTurnOf(e *platform.Env, sidSafe string) (upsLastTurn, bool) {
 		if !bytes.Contains(raw, []byte(`"usage"`)) || !bytes.Contains(raw, []byte(`"assistant"`)) {
 			continue
 		}
-		if !utf8Valid(raw) || bytes.HasPrefix(raw, []byte("\xef\xbb\xbf")) || bytes.IndexByte(raw, 0) >= 0 {
+		if !quality.Utf8Valid(raw) || bytes.HasPrefix(raw, []byte("\xef\xbb\xbf")) || bytes.IndexByte(raw, 0) >= 0 {
 			pyx.PtQFail("transcript line json.loads(bytes) may decode differently")
 		}
 		v, err := pyx.JsonLoads(string(raw))
@@ -167,7 +169,7 @@ func upsLastTurnOf(e *platform.Env, sidSafe string) (upsLastTurn, bool) {
 			}
 			usage = o
 		}
-		ctx := ptQContextTokenCount(ptQContextUsage(usage))
+		ctx := quality.PtQContextTokenCount(quality.PtQContextUsage(usage))
 		if ctx <= 0 {
 			continue
 		}
@@ -176,7 +178,7 @@ func upsLastTurnOf(e *platform.Env, sidSafe string) (upsLastTurn, bool) {
 			if _, isStr := mv.(string); !isStr {
 				pyx.PtQFail("message.model of an unusual type")
 			}
-			turn.model = ptQNormalizeModelName(mv)
+			turn.model = quality.PtQNormalizeModelName(mv)
 		}
 		if ts := pyx.PtQGet(d, "timestamp", nil); pyx.PtQTruthy(ts) {
 			s, isStr := ts.(string)
@@ -246,7 +248,7 @@ func upsStoreActiveReadTokens(e *platform.Env, sidSafe string) int64 {
 	if !store.PtSessionIDOK(sidSafe) {
 		pyx.PtQFail("session store id Python would replace")
 	}
-	path := filepath.Join(snapshotDir(e), "session-store", sidSafe+".db")
+	path := filepath.Join(quality.SnapshotDir(e), "session-store", sidSafe+".db")
 	if _, err := os.Lstat(path); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
 			pyx.PtQFail("session store that cannot be inspected")

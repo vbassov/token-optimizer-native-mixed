@@ -28,6 +28,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -394,7 +396,7 @@ func fdConsent() (allowed bool) {
 	v5, hasV5 := pyx.JsonObjGet(cfg, "v5_welcome_shown")
 	if hasV5 && pyx.TruthyAny(v5) && !hasEnt {
 		// Backfill: existing users who saw the v5 welcome consented implicitly.
-		cfg = jsonObjSet(cfg, "enterprise_consent_shown", true)
+		cfg = quality.JsonObjSet(cfg, "enterprise_consent_shown", true)
 		fdWriteConsentBackfill(configPath, cfg)
 		return true
 	}
@@ -407,5 +409,5 @@ func fdConsent() (allowed bool) {
 // fdWriteConsentBackfill is run.py's atomic json.dump(config, indent=2) +
 // os.replace (text mode on Windows: CRLF, no trailing newline). Never fails.
 func fdWriteConsentBackfill(configPath string, cfg pyx.JsonObj) {
-	_ = platform.WriteStringAtomic(configPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n"), 0o600)
+	_ = platform.WriteStringAtomic(configPath, strings.ReplaceAll(quality.JsonDumpsIndent(cfg, true), "\n", "\r\n"), 0o600)
 }

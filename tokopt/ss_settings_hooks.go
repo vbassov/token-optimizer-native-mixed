@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -206,7 +208,7 @@ func ssFindPluginHooksJSON(c *ssCtx) string {
 		filepath.Join(c.env.ClaudeDir, "token-optimizer", "hooks", "hooks.json"),
 		filepath.Join(ssInstallRoot(c), "hooks", "hooks.json"),
 	} {
-		if ptQExists(p) {
+		if quality.PtQExists(p) {
 			return p
 		}
 	}
@@ -384,7 +386,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 				kept = append(kept, h)
 			}
 			if len(kept) > 0 {
-				newGroups = append(newGroups, jsonObjSet(ssObjCopy(grp), "hooks", kept))
+				newGroups = append(newGroups, quality.JsonObjSet(ssObjCopy(grp), "hooks", kept))
 			}
 		}
 		if len(newGroups) > 0 {
@@ -394,7 +396,7 @@ func ssCleanupDuplicatePluginHooks(c *ssCtx) (int, error) {
 	if removed == 0 {
 		return 0, nil
 	}
-	if !ssWriteSettingsAtomic(c, jsonObjSet(ssObjCopy(current), "hooks", newHooks)) {
+	if !ssWriteSettingsAtomic(c, quality.JsonObjSet(ssObjCopy(current), "hooks", newHooks)) {
 		return 0, nil
 	}
 	return removed, nil
@@ -502,12 +504,12 @@ func ssStableMarketplaceScriptPath(c *ssCtx, name string) string {
 	}
 	market := parts[idx+1]
 	baseRaw := filepath.Join(c.env.ClaudeDir, "plugins", "marketplaces")
-	if !ptQExists(baseRaw) {
+	if !quality.PtQExists(baseRaw) {
 		return "" // the strict resolve of a candidate under it raises
 	}
 	base := ssResolveLoose(baseRaw)
 	cand := filepath.Join(base, market, "skills", "token-optimizer", "scripts", name)
-	if !ptQExists(cand) {
+	if !quality.PtQExists(cand) {
 		return ""
 	}
 	resolved, ok := platform.ResolveExisting(cand)
@@ -588,7 +590,7 @@ func ssMigrateStatuslineToStable(c *ssCtx) (bool, error) {
 	if newCmd == cmd {
 		return false, nil
 	}
-	ns := jsonObjSet(ssObjCopy(settings), "statusLine", jsonObjSet(ssObjCopy(sl), "command", newCmd))
+	ns := quality.JsonObjSet(ssObjCopy(settings), "statusLine", quality.JsonObjSet(ssObjCopy(sl), "command", newCmd))
 	return ssWriteSettingsAtomic(c, ns), nil
 }
 
@@ -652,7 +654,7 @@ func ssHealDanglingStatusline(c *ssCtx) bool {
 	if !prevQuote && strings.IndexFunc(ours, pyx.IsPySpace) >= 0 {
 		newCmd = string(rs[:start]) + "'" + ours + "'" + string(rs[end:])
 	}
-	ns := jsonObjSet(ssObjCopy(settings), "statusLine", jsonObjSet(ssObjCopy(sl), "command", newCmd))
+	ns := quality.JsonObjSet(ssObjCopy(settings), "statusLine", quality.JsonObjSet(ssObjCopy(sl), "command", newCmd))
 	return ssWriteSettingsAtomic(c, ns)
 }
 

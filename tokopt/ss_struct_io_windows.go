@@ -10,7 +10,7 @@ package main
 // and the hash/equality keys of the values Python puts in sets and dicts.
 //
 // A Python exception that a caller's `except Exception` swallows is modelled
-// as a panic(ssStructRaise{}) recovered by ssStructCatch; whatever this port
+// as a panic(dbcore.SsStructRaise{}) recovered by ssStructCatch; whatever this port
 // cannot reproduce exactly is pyx.PtQFail (the hook goes to Python).
 
 import (
@@ -24,19 +24,18 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ssStructRaise is a Python exception that escapes to a swallowing except.
-type ssStructRaise struct{ what string }
+func ssStructRaiseNow(what string) { panic(dbcore.SsStructRaise{What: what}) }
 
-func ssStructRaiseNow(what string) { panic(ssStructRaise{what}) }
-
-// ssStructCatch runs fn; raised reports an ssStructRaise (other panics,
+// ssStructCatch runs fn; raised reports an dbcore.SsStructRaise (other panics,
 // pyx.PtQFail included, go on up).
 func ssStructCatch(fn func()) (raised bool) {
-	_, raised = platform.CatchAs[ssStructRaise](fn)
+	_, raised = platform.CatchAs[dbcore.SsStructRaise](fn)
 	return raised
 }
 

@@ -46,6 +46,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -120,7 +122,7 @@ func ssDmn2Run(name string, args []string, timeout time.Duration) (stdout []byte
 		panic("ss_dmn2: real " + name + " started from a unit test")
 	}
 	cmd := exec.Command(name, args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: quality.PtQCreateNoWindow}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	if err := cmd.Start(); err != nil {
@@ -542,7 +544,7 @@ func ssDmn2JobPointsElsewhere(c *ssCtx) string {
 	}
 	for _, p := range paths {
 		if _, err := os.Stat(p); err == nil {
-			return "task:" + ptQDaemonTaskName + " -> " + p
+			return "task:" + quality.PtQDaemonTaskName + " -> " + p
 		}
 	}
 	return ""
@@ -654,12 +656,12 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 			"[Error] schtasks.exe not found on this system.",
 			"  The dashboard daemon needs the Windows Task Scheduler CLI.")
 	}
-	if p := ssDmn2Schtasks([]string{"/End", "/TN", ptQDaemonTaskName}, 0); p.missing {
+	if p := ssDmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 0); p.missing {
 		return missing()
 	} else if p.err != nil {
 		return false, p.err
 	}
-	create := ssDmn2Schtasks([]string{"/Create", "/XML", xmlPath, "/TN", ptQDaemonTaskName, "/F"}, 0)
+	create := ssDmn2Schtasks([]string{"/Create", "/XML", xmlPath, "/TN", quality.PtQDaemonTaskName, "/F"}, 0)
 	if create.missing {
 		return missing()
 	} else if create.err != nil {
@@ -674,10 +676,10 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 			"[Error] schtasks /Create failed: "+pyx.StripSpace(create.stderr),
 			"  Common causes: locked-down enterprise policy blocking task",
 			"  creation, or schtasks.exe missing. Try manually with:",
-			`    schtasks /Create /XML "`+xmlPath+`" /TN `+ptQDaemonTaskName+` /F`)
+			`    schtasks /Create /XML "`+xmlPath+`" /TN `+quality.PtQDaemonTaskName+` /F`)
 	}
 	dbHealthTasksForget(c.snap)
-	if p := ssDmn2Schtasks([]string{"/Run", "/TN", ptQDaemonTaskName}, 0); p.err != nil {
+	if p := ssDmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 0); p.err != nil {
 		return false, p.err // not inside the FileNotFoundError guard: it raises
 	}
 	ssDmn2Sleep(time.Second)
@@ -697,7 +699,7 @@ func ssDmn2Install(c *ssCtx, host string) (ok bool, exc error) {
 		c.Print("  Give it 30s, then open: " + ssDmn2URL)
 		c.Print("  Do NOT run --uninstall while it is still coming up.")
 		c.Print("  If still unreachable, check daemon logs: " + logDir + `\stderr.log`)
-		c.Print("  and task status: schtasks /Query /TN " + ptQDaemonTaskName + " /V /FO LIST")
+		c.Print("  and task status: schtasks /Query /TN " + quality.PtQDaemonTaskName + " /V /FO LIST")
 	}
 	return true, nil
 }
@@ -738,7 +740,7 @@ func ssDmn2MoveTask(c *ssCtx) {
 	}
 	c.writeConfigFlag(stamp, ssDmnNow().Unix())
 	// The installer refuses a bound port, so the running daemon stops first.
-	ssDmn2Schtasks([]string{"/End", "/TN", ptQDaemonTaskName}, 5*time.Second)
+	ssDmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 	ssDmn2Sleep(2 * time.Second)
 	said := c.out.String()
 	ok, err := ssDmn2Install(c, ssDmn2EffectiveHost(c))
@@ -746,7 +748,7 @@ func ssDmn2MoveTask(c *ssCtx) {
 	c.out.Reset()
 	c.out.WriteString(said)
 	if !ok || err != nil {
-		ssDmn2Schtasks([]string{"/Run", "/TN", ptQDaemonTaskName}, 5*time.Second)
+		ssDmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 		return
 	}
 	c.writeConfigFlag(stamp, int64(0)) // the throttle holds back failures only
@@ -777,7 +779,7 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 		c.writeConfigFlag("last_daemon_flash_heal_attempt", ssDmnNow().Unix())
 	}
 	if stopFirst {
-		if p := ssDmn2Schtasks([]string{"/End", "/TN", ptQDaemonTaskName}, 5*time.Second); p.err == nil {
+		if p := ssDmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second); p.err == nil {
 			ssDmn2Sleep(2 * time.Second) // let the daemon release DAEMON_PORT
 		}
 	}
@@ -785,7 +787,7 @@ func ssDmn2HealTaskAction(c *ssCtx, stopFirst, throttle bool) bool {
 	if !ok && stopFirst {
 		// Restore the stopped daemon only when firing the task cannot flash.
 		if cur, has, _ := ssDmnTaskAction(); has && !ssDmnIsConsoleFlasher(cur) && !ssDmnIsDeadPath(cur) {
-			ssDmn2Schtasks([]string{"/Run", "/TN", ptQDaemonTaskName}, 5*time.Second)
+			ssDmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 		}
 	}
 	return ok
@@ -882,12 +884,12 @@ func ssDmn2Restart(c *ssCtx) string {
 	}
 	// _reclaim_posix_daemon_port(): `lsof` is not a Windows program, so the
 	// FileNotFoundError return is the whole reap here.
-	if p := ssDmn2Schtasks([]string{"/End", "/TN", ptQDaemonTaskName}, 5*time.Second); p.err != nil {
+	if p := ssDmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second); p.err != nil {
 		return "restart-failed"
 	}
 	ssDmn2Sleep(2 * time.Second)
 	ssDmn2HealTaskAction(c, false, false)
-	run := ssDmn2Schtasks([]string{"/Run", "/TN", ptQDaemonTaskName}, 5*time.Second)
+	run := ssDmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 	if run.err != nil {
 		return "restart-failed"
 	}

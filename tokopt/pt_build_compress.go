@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -611,7 +613,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	}
 	j.logCommand = pyx.RuneHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(stdout)-ptTokensOf(j.candidate))
-	if !ptCompressionLogSure() {
+	if !quality.PtCompressionLogSure() {
 		return nil, false
 	}
 	return j, true
@@ -620,15 +622,15 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 // run archives the original and logs the event; it returns the emitted
 // output, or "" when raw stdout stands (the caller then writes the
 // not_read_only coverage row).
-func (j *ptBuildJob) run(r *ptRun, covSID string) string {
+func (j *ptBuildJob) run(r *quality.PtRun, covSID string) string {
 	if !j.archive {
 		return ""
 	}
-	r.redactStatus()
-	if !ptArchiveOriginal(r.snap, j.sid, j.key, j.stdout) || j.candidate == "" {
+	r.RedactStatus()
+	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	ptLogCompressionEvent(r.snap, ptCompressionEvent{feature: j.feature, sessionID: covSID, commandPattern: j.logCommand,
+	ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: j.feature, sessionID: covSID, commandPattern: j.logCommand,
 		tier: "measured", verified: true, qualityPreserved: true,
 		originalTokens: pyx.PtEstimateTokens(j.cleaned), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate

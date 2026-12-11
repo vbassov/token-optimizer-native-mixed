@@ -18,6 +18,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -57,7 +59,7 @@ func prrSafeID(s string) string {
 func prrLogDecision(snap, decision, filePath, reason, sessionID string, extra pyx.JsonObj) {
 	entry := pyx.JsonObj{{K: "ts", V: platform.PtNow()}, {K: "decision", V: decision}, {K: "file", V: redact.RdSafePath(filePath)}, {K: "reason", V: reason}, {K: "session", V: sessionID}}
 	for _, kv := range extra {
-		entry = jsonObjSet(entry, kv.K, kv.V)
+		entry = quality.JsonObjSet(entry, kv.K, kv.V)
 	}
 	dir := filepath.Join(snap, "read-cache", "decisions")
 	if err := store.MkdirLeafMode(dir, 0o700); err != nil {

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -314,12 +316,12 @@ func colTailPriceParentWindow(e *store.ColEnv, db *platform.SqlDB, like string) 
 	if !ok {
 		return nil, false
 	}
-	result = jsonObjSet(result, "sessions", n)
+	result = quality.JsonObjSet(result, "sessions", n)
 	side, ok := count("AND COALESCE(is_sidechain, 0) != 0 ")
 	if !ok {
 		return nil, false
 	}
-	return jsonObjSet(result, "sidechain_sessions", side), true
+	return quality.JsonObjSet(result, "sidechain_sessions", side), true
 }
 
 // colTailTokenVector is savings._session_token_vector(row) for numeric columns.

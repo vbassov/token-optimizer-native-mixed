@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_cache.go: the cache, throttle and lease part of the due quality
 // tick, ported from
@@ -13,7 +13,7 @@ package main
 //
 // planQualityCache is read-only: it decides whether Python would write
 // anything and builds the exact result dict. The writes (lease, cache file,
-// throttle marker) happen in (*ptQCachePlan).write. Python computes under the
+// throttle marker) happen in (*PtQCachePlan).write. Python computes under the
 // lease; the port computes first and writes under it, which only changes
 // which of two concurrent ticks wins (each write is a complete result).
 
@@ -34,7 +34,7 @@ import (
 )
 
 const (
-	ptQThrottleSeconds    = 120
+	PtQThrottleSeconds    = 120
 	ptQCompactBumpWindowS = 60
 )
 
@@ -43,21 +43,21 @@ var ptQCarryKeys = []string{"_nudge_fill_pct_at_fire", "_nudge_fire_epoch", "_nu
 	"_last_fill_warn_level", "_last_tool_call_warn_level", "_warn_count", "_warn_last_epoch", "_warn_last_band",
 	"_context_advisory_fired"}
 
-// ptQCachePlan is a tick that writes: the result to store and where.
-type ptQCachePlan struct {
-	cachePath  string
-	markerPath string
-	leasePath  string
-	filepath   string         // the transcript (Path(session_jsonl))
-	sessionID  string         // Path(cache_path).stem without "quality-cache-"
-	prev       pyx.JsonObj    // prev_result
-	qd         *ptQualityData // quality_data after the score
-	result     pyx.JsonObj
+// PtQCachePlan is a tick that writes: the result to store and where.
+type PtQCachePlan struct {
+	CachePath  string
+	MarkerPath string
+	LeasePath  string
+	Filepath   string         // the transcript (Path(session_jsonl))
+	SessionID  string         // Path(cache_path).stem without "quality-cache-"
+	Prev       pyx.JsonObj    // prev_result
+	Qd         *PtQualityData // quality_data after the score
+	Result     pyx.JsonObj
 }
 
-// ptQStemOf is Path(p).stem for the paths this port resolves (refused when
+// PtQStemOf is Path(p).stem for the paths this port resolves (refused when
 // pathlib could split the suffix differently).
-func ptQStemOf(p string) string {
+func PtQStemOf(p string) string {
 	if strings.HasSuffix(p, ".") || strings.HasSuffix(p, "/") || strings.HasSuffix(p, `\`) {
 		pyx.PtQFail("path whose stem pathlib may split differently")
 	}
@@ -69,12 +69,12 @@ func ptQStemOf(p string) string {
 	return platform.PathStem(p)
 }
 
-func cachePathFor(e *platform.Env, transcript string) string {
-	return filepath.Join(e.CacheDir, "quality-cache-"+ptQStemOf(transcript)+".json")
+func CachePathFor(e *platform.Env, transcript string) string {
+	return filepath.Join(e.CacheDir, "quality-cache-"+PtQStemOf(transcript)+".json")
 }
 
-// throttleMarkerFor is _quality_cache_throttle_marker(cache_path=cache_path).
-func throttleMarkerFor(e *platform.Env, cachePath string) string {
+// ThrottleMarkerFor is _quality_cache_throttle_marker(cache_path=cache_path).
+func ThrottleMarkerFor(e *platform.Env, cachePath string) string {
 	identity := strings.TrimPrefix(platform.PathStem(cachePath), "quality-cache-")
 	if identity == "" {
 		return filepath.Join(e.CacheDir, ".quality-cache-throttle")
@@ -95,15 +95,15 @@ func throttleMarkerFor(e *platform.Env, cachePath string) string {
 	return filepath.Join(e.CacheDir, ".quality-cache-throttle-"+b.String())
 }
 
-// ptQExists is Path.exists().
-func ptQExists(p string) bool {
+// PtQExists is Path.exists().
+func PtQExists(p string) bool {
 	_, err := os.Stat(p)
 	return err == nil
 }
 
 // readQualityCache is _read_quality_cache: the decoded JSON, or {} (the
 // caller requires a dict, as quality_cache's .get calls do).
-func ptQReadQualityCache(path string) pyx.JsonObj {
+func PtQReadQualityCache(path string) pyx.JsonObj {
 	f := platform.PtQReadJSON(path, false)
 	switch f.State {
 	case platform.JsonFileMissing, platform.JsonFileNotRegular, platform.JsonFileReadError, platform.JsonFileBadJSON:
@@ -150,8 +150,8 @@ func ptQIntOrZero(v any) (int64, bool) {
 	return n.I, true
 }
 
-// ptQFloatOrZero is float(v or 0); ok=false where Python raises.
-func ptQFloatOrZero(v any) (float64, bool) {
+// PtQFloatOrZero is float(v or 0); ok=false where Python raises.
+func PtQFloatOrZero(v any) (float64, bool) {
 	if !pyx.PtQTruthy(v) {
 		return 0, true
 	}
@@ -162,7 +162,7 @@ func ptQFloatOrZero(v any) (float64, bool) {
 // settledCompactions is _settled_compactions(parsed, prev_result, post_compact).
 func settledCompactions(e *platform.Env, parsed int64, prev pyx.JsonObj, postCompact bool) int64 {
 	pc, ok1 := ptQIntOrZero(pyx.PtQGet(prev, "compactions", int64(0)))
-	last, ok2 := ptQFloatOrZero(pyx.PtQGet(prev, "_compact_bumped_at", nil))
+	last, ok2 := PtQFloatOrZero(pyx.PtQGet(prev, "_compact_bumped_at", nil))
 	if !ok1 || !ok2 {
 		return 0
 	}
@@ -196,8 +196,8 @@ func ptQScoresComparable(prev, result pyx.JsonObj) bool {
 	return !pyx.LT(a, b) && !pyx.LT(b, a)
 }
 
-// ptQUTCISO is datetime.now(timezone.utc).isoformat().
-func ptQUTCISO(t time.Time) string {
+// PtQUTCISO is datetime.now(timezone.utc).isoformat().
+func PtQUTCISO(t time.Time) string {
 	t = t.UTC()
 	s := t.Format("2006-01-02T15:04:05")
 	if us := t.Nanosecond() / 1000; us != 0 {
@@ -206,8 +206,8 @@ func ptQUTCISO(t time.Time) string {
 	return s + "+00:00"
 }
 
-// ptQPathName is Path(p).name on Windows.
-func ptQPathName(p string) string {
+// PtQPathName is Path(p).name on Windows.
+func PtQPathName(p string) string {
 	p = strings.TrimRight(p, `\/`)
 	if i := strings.LastIndexAny(p, `\/`); i >= 0 {
 		p = p[i+1:]
@@ -218,13 +218,13 @@ func ptQPathName(p string) string {
 	return p
 }
 
-// ptQTranscriptHash names one exact transcript without storing its path, so a
+// PtQTranscriptHash names one exact transcript without storing its path, so a
 // reader that finds a cache under the transcript's file name can tell it from a
 // same-named transcript in another project. The status line (statusline.js
 // transcriptHash) and status-bar's lookup for the desktop band (dbSbarQuality)
 // hash the path the host hands them the same way: separators as "/", ASCII letters in
 // lower case (Windows paths compare without case), SHA-256, first 32 hex digits.
-func ptQTranscriptHash(p string) string {
+func PtQTranscriptHash(p string) string {
 	b := []byte(p)
 	for i, c := range b {
 		switch {
@@ -241,22 +241,22 @@ func ptQTranscriptHash(p string) string {
 // planQualityCache is quality_cache(...) up to and including the result it
 // would write. write=false: Python returns before writing anything. ok=false:
 // hand the tick to Python.
-func planQualityCache(e *platform.Env, transcriptPath any) (plan *ptQCachePlan, write, ok bool) {
+func planQualityCache(e *platform.Env, transcriptPath any) (plan *PtQCachePlan, write, ok bool) {
 	if platform.CatchSkip(func() { plan, write = planQualityCacheRaw(e, transcriptPath) }) != nil {
 		return nil, false, false
 	}
 	return plan, write, true
 }
 
-func planQualityCacheRaw(e *platform.Env, transcriptPath any) (*ptQCachePlan, bool) {
+func planQualityCacheRaw(e *platform.Env, transcriptPath any) (*PtQCachePlan, bool) {
 	sj, isStr := transcriptPath.(string)
 	if !isStr || sj == "" {
 		pyx.PtQFail("no transcript_path: quality_cache would search the session jsonl by id")
 	}
-	if !ptQExists(sj) {
+	if !PtQExists(sj) {
 		return nil, false // filepath None: the global cache is never written by a throttle-only tick
 	}
-	cachePath := cachePathFor(e, sj)
+	cachePath := CachePathFor(e, sj)
 	cst, err := os.Stat(cachePath)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -264,41 +264,41 @@ func planQualityCacheRaw(e *platform.Env, transcriptPath any) (*ptQCachePlan, bo
 		}
 		return nil, false // a throttle-only tick never bootstraps the cache
 	}
-	if e.Now.Sub(cst.ModTime()).Seconds() < ptQThrottleSeconds {
+	if e.Now.Sub(cst.ModTime()).Seconds() < PtQThrottleSeconds {
 		return nil, false
 	}
-	return planQualityCacheBody(e, sj, cachePath), true
+	return PlanQualityCacheBody(e, sj, cachePath), true
 }
 
-// planQualityCacheBody is the recompute of quality_cache once its gate has let
+// PlanQualityCacheBody is the recompute of quality_cache once its gate has let
 // the call through (the transcript sj exists and cachePath is its cache file):
 // the result it would write. The PostToolUse tick gates on the cache's age
 // alone (planQualityCacheRaw); UserPromptSubmit gates on age OR a newer
 // transcript and calls this directly.
-func planQualityCacheBody(e *platform.Env, sj, cachePath string) *ptQCachePlan {
-	return planQualityCacheBodyOpts(e, sj, cachePath, false)
+func PlanQualityCacheBody(e *platform.Env, sj, cachePath string) *PtQCachePlan {
+	return PlanQualityCacheBodyOpts(e, sj, cachePath, false)
 }
 
-// planQualityCacheBodyOpts is planQualityCacheBody for quality_cache(post_compact=...):
+// PlanQualityCacheBodyOpts is PlanQualityCacheBody for quality_cache(post_compact=...):
 // the PostCompact hook counts the compaction it reports (pc_post.go).
-func planQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact bool) *ptQCachePlan {
+func PlanQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact bool) *PtQCachePlan {
 	now := e.Now
-	prev := ptQReadQualityCache(cachePath)
+	prev := PtQReadQualityCache(cachePath)
 	cp, _ := pyx.JsonObjGet(prev, "_quality_checkpoint")
 	var checkpoint any
 	if pyx.PtQTruthy(cp) {
 		checkpoint = cp
 	}
-	qd, reason := parseJSONLForQualityRaw(e, sj, checkpoint)
+	qd, reason := ParseJSONLForQualityRaw(e, sj, checkpoint)
 	var parsedCompactions int64
 	if qd == nil {
 		count, ok1 := ptQIntOrZero(pyx.PtQGet(prev, "compactions", int64(0)))
-		bumpedAt, ok2 := ptQFloatOrZero(pyx.PtQGet(prev, "_compact_bumped_at", int64(0)))
+		bumpedAt, ok2 := PtQFloatOrZero(pyx.PtQGet(prev, "_compact_bumped_at", int64(0)))
 		if !ok1 || !ok2 {
 			count, bumpedAt = 0, 0
 		}
 		count = max(0, count)
-		if postCompact && ptQEpoch(now)-bumpedAt > ptQCompactBumpWindowS {
+		if postCompact && PtQEpoch(now)-bumpedAt > ptQCompactBumpWindowS {
 			count++
 		}
 		if reason == "" {
@@ -308,7 +308,7 @@ func planQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 		if !has {
 			lms = pyx.PtQGet(prev, "score", int64(100))
 		}
-		qd = &ptQualityData{Compactions: count, Unmeasured: true, LastMeasuredScore: lms,
+		qd = &PtQualityData{Compactions: count, Unmeasured: true, LastMeasuredScore: lms,
 			HasLastMeasuredScore: true, ParseReason: &reason}
 	} else {
 		parsedCompactions = qd.Compactions
@@ -316,9 +316,9 @@ func planQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 		qd.Compactions = settledCompactions(e, qd.Compactions, prev, bump)
 	}
 	sessionID := strings.Replace(platform.PathStem(cachePath), "quality-cache-", "", 1)
-	result := computeQualityScoreRaw(e, qd, sessionID)
+	result := ComputeQualityScoreRaw(e, qd, sessionID)
 
-	set := func(k string, v any) { result = jsonObjSet(result, k, v) }
+	set := func(k string, v any) { result = JsonObjSet(result, k, v) }
 	set("_quality_checkpoint", qd.QualityCheckpoint)
 	if qd.ParseReason != nil {
 		set("parse_reason", *qd.ParseReason)
@@ -349,7 +349,7 @@ func planQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 			prevCompactions = 0
 		}
 		if pyx.GT(pyx.PtQMustNum(pyx.PtQGet(result, "compactions", nil)), pyx.I(max(parsedCompactions, prevCompactions))) {
-			set("_compact_bumped_at", ptQEpoch(now))
+			set("_compact_bumped_at", PtQEpoch(now))
 			bumped = true
 		}
 	}
@@ -363,9 +363,9 @@ func planQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 		}
 	}
 	set("turns", turns)
-	set("timestamp", ptQUTCISO(now))
-	set("session_file", ptQPathName(sj))
-	set("transcript_hash", ptQTranscriptHash(sj))
+	set("timestamp", PtQUTCISO(now))
+	set("session_file", PtQPathName(sj))
+	set("transcript_hash", PtQTranscriptHash(sj))
 	if qd.Model != nil {
 		set("model", *qd.Model)
 	} else {
@@ -378,19 +378,19 @@ func planQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 	set("fill_pct", pyx.PtQGet(cfd, "fill_pct", int64(0)))
 	mcw := pyx.PtQGet(cfd, "model_context_window", nil)
 	if !pyx.PtQTruthy(mcw) {
-		w, _ := detectContextWindow(e)
+		w, _ := DetectContextWindow(e)
 		mcw = w
 	}
 	set("model_context_window", mcw)
 	src := pyx.PtQGet(cfd, "model_context_window_source", nil)
 	if !pyx.PtQTruthy(src) {
-		_, s := detectContextWindow(e)
+		_, s := DetectContextWindow(e)
 		src = s
 	}
 	set("model_context_window_source", src)
 	set("context_window_contradicted", pyx.PtQTruthy(pyx.PtQGet(cfd, "window_contradicted", nil)))
 	if !ptQScoresComparable(prev, result) {
-		result = ptQPyObjDel(result, "_nudge_previous_score")
+		result = PtQPyObjDel(result, "_nudge_previous_score")
 	}
 	tel := statusTelemetryRaw(e, sj, pyx.PtQGet(prev, "_status_telemetry", nil))
 	set("_status_telemetry", tel)
@@ -402,13 +402,13 @@ func planQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 	} else {
 		set("cache_hit_rate", int64(0))
 	}
-	return &ptQCachePlan{cachePath: cachePath, markerPath: throttleMarkerFor(e, cachePath),
-		leasePath: strings.TrimSuffix(cachePath, filepath.Ext(cachePath)) + ".qlease", filepath: sj,
-		sessionID: sessionID, prev: prev, qd: qd, result: result}
+	return &PtQCachePlan{CachePath: cachePath, MarkerPath: ThrottleMarkerFor(e, cachePath),
+		LeasePath: strings.TrimSuffix(cachePath, filepath.Ext(cachePath)) + ".qlease", Filepath: sj,
+		SessionID: sessionID, Prev: prev, Qd: qd, Result: result}
 }
 
-// ptQPyObjDel is d.pop(key, None).
-func ptQPyObjDel(o pyx.JsonObj, key string) pyx.JsonObj {
+// PtQPyObjDel is d.pop(key, None).
+func PtQPyObjDel(o pyx.JsonObj, key string) pyx.JsonObj {
 	for i, kv := range o {
 		if kv.K == key {
 			return append(append(pyx.JsonObj(nil), o[:i]...), o[i+1:]...)
@@ -419,7 +419,7 @@ func ptQPyObjDel(o pyx.JsonObj, key string) pyx.JsonObj {
 
 // lock is _acquire_quality_lock(cache_path, acquire_timeout) for a refresh
 // (the cache exists): the lease, or nil with Python's stderr breadcrumb.
-func (p *ptQCachePlan) lock(e *platform.Env, remaining func() float64, stderr func(string)) *platform.PtLease {
+func (p *PtQCachePlan) Lock(e *platform.Env, remaining func() float64, stderr func(string)) *platform.PtLease {
 	timeout := 0.15
 	if raw, set := e.Getenv("TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT"); set && pyx.StripSpace(raw) != "" {
 		if f, valid, sure := pyx.ParseFloatStr(pyx.StripSpace(raw)); sure && valid {
@@ -428,12 +428,12 @@ func (p *ptQCachePlan) lock(e *platform.Env, remaining func() float64, stderr fu
 			stderr("[Token Optimizer] Warning: invalid TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT, using default 0.15\n")
 		}
 	}
-	l := platform.NewPtLeaseOS(p.leasePath, max(0, timeout), true)
+	l := platform.NewPtLeaseOS(p.LeasePath, max(0, timeout), true)
 	l.Deadline = platform.PtLeaseDeadline(remaining)
 	if l.Acquire() {
 		return l
 	}
-	stem := platform.PathStem(p.cachePath)
+	stem := platform.PathStem(p.CachePath)
 	if n := pyx.RuneLen(stem); n > 8 {
 		stem = pyx.RuneSliceFrom(stem, n-8)
 	}
@@ -448,7 +448,7 @@ func (p *ptQCachePlan) lock(e *platform.Env, remaining func() float64, stderr fu
 }
 
 // writeQualityCache is _write_quality_cache(cache_path, result).
-func ptQWriteQualityCache(cacheDir, cachePath, markerPath string, result pyx.JsonObj) bool {
+func PtQWriteQualityCache(cacheDir, cachePath, markerPath string, result pyx.JsonObj) bool {
 	if err := os.MkdirAll(cacheDir, 0o777); err != nil {
 		return false
 	}

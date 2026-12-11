@@ -13,7 +13,7 @@ package main
 // lifecycle._settings_env_value / _resolve_settings_value / _is_plugin_installed.
 // count_mcp_tools_and_servers is in ss_struct_mcp_windows.go.
 //
-// Read-only. An exception measure_components lets escape is ssStructRaise
+// Read-only. An exception measure_components lets escape is dbcore.SsStructRaise
 // (both callers swallow it).
 
 import (
@@ -22,6 +22,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -80,7 +82,7 @@ func (m *ssStructM) measure() pyx.JsonObj {
 	} {
 		real := realKey(nm.path)
 		if seen[real] {
-			comps = jsonObjSet(comps, nm.name, pyx.JsonObj{{K: "path", V: nm.path}, {K: "exists", V: false}, {K: "tokens", V: int64(0)},
+			comps = quality.JsonObjSet(comps, nm.name, pyx.JsonObj{{K: "path", V: nm.path}, {K: "exists", V: false}, {K: "tokens", V: int64(0)},
 				{K: "lines", V: int64(0)}, {K: "note", V: "duplicate (symlink)"}})
 			continue
 		}
@@ -93,7 +95,7 @@ func (m *ssStructM) measure() pyx.JsonObj {
 		if exists && raw > 0 {
 			tok = raw + ssStructClaudeMDOverhead
 		}
-		comps = jsonObjSet(comps, nm.name, ssStructFileComp(nm.path, exists, tok))
+		comps = quality.JsonObjSet(comps, nm.name, ssStructFileComp(nm.path, exists, tok))
 	}
 
 	// Project CLAUDE.md files in cwd and up to three parents.
@@ -116,7 +118,7 @@ func (m *ssStructM) measure() pyx.JsonObj {
 		if isHome {
 			continue
 		}
-		name := ptQPathName(parent)
+		name := quality.PtQPathName(parent)
 		for _, cand := range []struct{ key, path string }{
 			{"claude_md_project_" + name, filepath.Join(parent, "CLAUDE.md")},
 			{"claude_md_project_" + name + "_dotclaude", filepath.Join(parent, ".claude", "CLAUDE.md")},
@@ -134,7 +136,7 @@ func (m *ssStructM) measure() pyx.JsonObj {
 			if raw > 0 {
 				tok = raw + ssStructClaudeMDOverhead
 			}
-			comps = jsonObjSet(comps, cand.key, ssStructFileComp(cand.path, true, tok))
+			comps = quality.JsonObjSet(comps, cand.key, ssStructFileComp(cand.path, true, tok))
 		}
 	}
 
@@ -142,7 +144,7 @@ func (m *ssStructM) measure() pyx.JsonObj {
 	projectsBase := filepath.Join(m.claude, "projects")
 	homeProject := upsEncodeProjectDir(m.home)
 	cands := []string{filepath.Join(projectsBase, homeProject, "memory", "MEMORY.md")}
-	if pd, ok := m.findProjectsDir(false); ok && ptQPathName(pd) != homeProject {
+	if pd, ok := m.findProjectsDir(false); ok && quality.PtQPathName(pd) != homeProject {
 		cands = append(cands, filepath.Join(pd, "memory", "MEMORY.md"))
 	}
 	mem := pyx.JsonObj{{K: "path", V: ""}, {K: "exists", V: false}, {K: "tokens", V: int64(0)}, {K: "lines", V: int64(0)}}
@@ -152,13 +154,13 @@ func (m *ssStructM) measure() pyx.JsonObj {
 			break
 		}
 	}
-	comps = jsonObjSet(comps, "memory_md", mem)
+	comps = quality.JsonObjSet(comps, "memory_md", mem)
 
 	m.skills(&comps)
 	m.agents(&comps)
 	m.commands(&comps)
 	m.pluginComponents(&comps)
-	comps = jsonObjSet(comps, "mcp_tools", m.mcpComponent())
+	comps = quality.JsonObjSet(comps, "mcp_tools", m.mcpComponent())
 	m.settingsComponents(&comps)
 	return comps
 }
@@ -221,7 +223,7 @@ func (m *ssStructM) findProjectsDir(guess bool) (string, bool) {
 	if !have {
 		return "", false
 	}
-	m.c.Warn("  [Warning] Could not match cwd to project dir. Using most recent: " + ptQPathName(best) + "\n")
+	m.c.Warn("  [Warning] Could not match cwd to project dir. Using most recent: " + quality.PtQPathName(best) + "\n")
 	return best, true
 }
 
@@ -328,9 +330,9 @@ func ssStructSkillDetail(item, name string, fmTokens, descLen int64, nameToDir, 
 			if strings.HasPrefix(stripped, "name:") {
 				fmName := strings.Trim(strings.Trim(pyx.StripSpace(stripped[5:]), `"`), `'`)
 				if fmName != "" && fmName != name {
-					d = jsonObjSet(d, "skill_name", fmName)
-					*nameToDir = jsonObjSet(*nameToDir, fmName, name)
-					*dirToName = jsonObjSet(*dirToName, name, fmName)
+					d = quality.JsonObjSet(d, "skill_name", fmName)
+					*nameToDir = quality.JsonObjSet(*nameToDir, fmName, name)
+					*dirToName = quality.JsonObjSet(*dirToName, name, fmName)
 				}
 			} else if strings.HasPrefix(stripped, "description:") {
 				desc := pyx.StripSpace(strings.Trim(strings.Trim(pyx.StripSpace(stripped[12:]), "|"), ">"))
@@ -352,7 +354,7 @@ func ssStructSkillDetail(item, name string, fmTokens, descLen int64, nameToDir, 
 					}
 					desc = strings.Join(parts, " ")
 				}
-				d = jsonObjSet(d, "description", pyx.RuneHead(desc, 200))
+				d = quality.JsonObjSet(d, "description", pyx.RuneHead(desc, 200))
 			}
 		}
 	}
@@ -360,7 +362,7 @@ func ssStructSkillDetail(item, name string, fmTokens, descLen int64, nameToDir, 
 		for _, line := range strings.Split(content, "\n") {
 			stripped := pyx.StripSpace(line)
 			if stripped != "" && !strings.HasPrefix(stripped, "#") && !strings.HasPrefix(stripped, "---") {
-				d = jsonObjSet(d, "description", pyx.RuneHead(stripped, 200))
+				d = quality.JsonObjSet(d, "description", pyx.RuneHead(stripped, 200))
 				break
 			}
 		}
@@ -405,12 +407,12 @@ func (m *ssStructM) skills(comps *pyx.JsonObj) {
 			} else if desc > 200 {
 				verbose = append(verbose, pyx.JsonObj{{K: "name", V: n}, {K: "description_chars", V: desc}, {K: "truncated", V: false}})
 			}
-			detail = jsonObjSet(detail, n, ssStructSkillDetail(item, n, fm, desc, &nameToDir, &dirToName))
+			detail = quality.JsonObjSet(detail, n, ssStructSkillDetail(item, n, fm, desc, &nameToDir, &dirToName))
 		}
 	}
-	*comps = jsonObjSet(*comps, "skills", pyx.JsonObj{{K: "count", V: count}, {K: "tokens", V: tokens}, {K: "names", V: ssStructStrList(names)},
+	*comps = quality.JsonObjSet(*comps, "skills", pyx.JsonObj{{K: "count", V: count}, {K: "tokens", V: tokens}, {K: "names", V: ssStructStrList(names)},
 		{K: "name_to_dir", V: nameToDir}, {K: "dir_to_name", V: dirToName}})
-	*comps = jsonObjSet(*comps, "skills_detail", detail)
+	*comps = quality.JsonObjSet(*comps, "skills_detail", detail)
 	if verbose == nil {
 		verbose = []any{}
 	}
@@ -437,7 +439,7 @@ func (m *ssStructM) agents(comps *pyx.JsonObj) {
 			}
 		}
 	}
-	*comps = jsonObjSet(*comps, "agents", pyx.JsonObj{{K: "count", V: count}, {K: "tokens", V: tokens}, {K: "names", V: ssStructStrList(names)}})
+	*comps = quality.JsonObjSet(*comps, "agents", pyx.JsonObj{{K: "count", V: count}, {K: "tokens", V: tokens}, {K: "names", V: ssStructStrList(names)}})
 }
 
 // ssStructGlobMDNames is sorted(dir.glob("*.md")) names (errors: nothing).
@@ -484,7 +486,7 @@ func (m *ssStructM) commands(comps *pyx.JsonObj) {
 			}
 		}
 	}
-	*comps = jsonObjSet(*comps, "commands", pyx.JsonObj{{K: "count", V: count}, {K: "tokens", V: tokens}, {K: "names", V: ssStructStrList(names)}})
+	*comps = quality.JsonObjSet(*comps, "commands", pyx.JsonObj{{K: "count", V: count}, {K: "tokens", V: tokens}, {K: "names", V: ssStructStrList(names)}})
 }
 
 // ---- plugin skills and commands --------------------------------------------------------------
@@ -496,10 +498,10 @@ func (m *ssStructM) pluginComponents(comps *pyx.JsonObj) {
 	dupes := pyx.JsonObj{}
 	suspicious := []any{}
 	emit := func() {
-		*comps = jsonObjSet(*comps, "plugin_skills", pyx.JsonObj{{K: "count", V: skillCount}, {K: "tokens", V: skillTokens},
+		*comps = quality.JsonObjSet(*comps, "plugin_skills", pyx.JsonObj{{K: "count", V: skillCount}, {K: "tokens", V: skillTokens},
 			{K: "names", V: skillNames}, {K: "plugins", V: found}, {K: "disabled_plugins", V: skipped},
 			{K: "duplicate_skills", V: dupes}, {K: "suspicious_paths", V: suspicious}})
-		*comps = jsonObjSet(*comps, "plugin_commands", pyx.JsonObj{{K: "count", V: cmdCount}, {K: "tokens", V: cmdTokens}, {K: "names", V: cmdNames}})
+		*comps = quality.JsonObjSet(*comps, "plugin_commands", pyx.JsonObj{{K: "count", V: cmdCount}, {K: "tokens", V: cmdTokens}, {K: "names", V: cmdNames}})
 	}
 	registry := filepath.Join(m.claude, "plugins", "installed_plugins.json")
 	if !ssStructExists(registry) {
@@ -598,7 +600,7 @@ func (m *ssStructM) pluginComponents(comps *pyx.JsonObj) {
 							skillTokens += ssStructTokensFromFrontmatter(md)
 							prev, _ := pyx.JsonObjGet(sources, k)
 							list, _ := prev.([]any)
-							sources = jsonObjSet(sources, k, append(list, resolved))
+							sources = quality.JsonObjSet(sources, k, append(list, resolved))
 						}
 					}
 				}
@@ -717,7 +719,7 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 	cached := ssStructLoadSettings(settingsPath)
 	globalDeny := ssStructDenyRead(cached)
 	projectDeny := ssStructDenyRead(ssStructLoadSettings(filepath.Join(m.cwd, ".claude", "settings.json")))
-	*comps = jsonObjSet(*comps, "file_exclusion", pyx.JsonObj{{K: "global_deny_rules", V: globalDeny}, {K: "project_deny_rules", V: projectDeny},
+	*comps = quality.JsonObjSet(*comps, "file_exclusion", pyx.JsonObj{{K: "global_deny_rules", V: globalDeny}, {K: "project_deny_rules", V: projectDeny},
 		{K: "has_rules", V: len(globalDeny) > 0 || len(projectDeny) > 0}})
 
 	// Hooks.
@@ -823,7 +825,7 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 		sortedNames = append(sortedNames, n)
 	}
 	sort.Strings(sortedNames)
-	*comps = jsonObjSet(*comps, "hooks", pyx.JsonObj{{K: "configured", V: configured}, {K: "names", V: ssStructStrList(sortedNames)},
+	*comps = quality.JsonObjSet(*comps, "hooks", pyx.JsonObj{{K: "configured", V: configured}, {K: "names", V: ssStructStrList(sortedNames)},
 		{K: "warnings", V: warnings}, {K: "est_per_turn_tokens", V: perTurn}})
 
 	m.rules(comps)
@@ -835,7 +837,7 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 	if le {
 		lt, ll = ssStructTokensFromFile(local), ssStructCountLines(local)
 	}
-	*comps = jsonObjSet(*comps, "claude_local_md", pyx.JsonObj{{K: "path", V: local}, {K: "exists", V: le}, {K: "tokens", V: lt}, {K: "lines", V: ll}})
+	*comps = quality.JsonObjSet(*comps, "claude_local_md", pyx.JsonObj{{K: "path", V: local}, {K: "exists", V: le}, {K: "tokens", V: lt}, {K: "lines", V: ll}})
 
 	found := pyx.JsonObj{}
 	for _, v := range ssStructTokenEnvVars {
@@ -843,11 +845,11 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 			found = append(found, pyx.JsonKV{K: v, V: val})
 		}
 	}
-	*comps = jsonObjSet(*comps, "settings_env", pyx.JsonObj{{K: "found", V: found}, {K: "settings_exists", V: cachedTruthy || ssStructExists(settingsPath)}})
+	*comps = quality.JsonObjSet(*comps, "settings_env", pyx.JsonObj{{K: "found", V: found}, {K: "settings_exists", V: cachedTruthy || ssStructExists(settingsPath)}})
 
 	sl := filepath.Join(m.claude, "settings.local.json")
 	psl := filepath.Join(m.cwd, ".claude", "settings.local.json")
-	*comps = jsonObjSet(*comps, "settings_local", pyx.JsonObj{{K: "global_exists", V: ssStructExists(sl)}, {K: "project_exists", V: ssStructExists(psl)},
+	*comps = quality.JsonObjSet(*comps, "settings_local", pyx.JsonObj{{K: "global_exists", V: ssStructExists(sl)}, {K: "project_exists", V: ssStructExists(psl)},
 		{K: "exists", V: ssStructExists(sl) || ssStructExists(psl)},
 		{K: "includeGitInstructions", V: m.resolveSettingsValue("includeGitInstructions", true)},
 		{K: "effortLevel", V: m.resolveSettingsValue("effortLevel", nil)},
@@ -863,10 +865,10 @@ func (m *ssStructM) settingsComponents(comps *pyx.JsonObj) {
 	if ci != "" {
 		ciTok = int64(utf8.RuneCountInString(ci) / 4)
 	}
-	*comps = jsonObjSet(*comps, "compact_instructions", pyx.JsonObj{{K: "exists", V: ci != ""}, {K: "tokens", V: ciTok},
+	*comps = quality.JsonObjSet(*comps, "compact_instructions", pyx.JsonObj{{K: "exists", V: ci != ""}, {K: "tokens", V: ciTok},
 		{K: "note", V: "Injected at compaction time, not startup. Included for completeness."}})
-	*comps = jsonObjSet(*comps, "skill_frontmatter_quality", pyx.JsonObj{{K: "verbose_skills", V: m.verbose}})
-	*comps = jsonObjSet(*comps, "core_system", pyx.JsonObj{{K: "tokens", V: int64(12900)},
+	*comps = quality.JsonObjSet(*comps, "skill_frontmatter_quality", pyx.JsonObj{{K: "verbose_skills", V: m.verbose}})
+	*comps = quality.JsonObjSet(*comps, "core_system", pyx.JsonObj{{K: "tokens", V: int64(12900)},
 		{K: "note", V: "System prompt (~7,400) + built-in tools (~5,500). Fixed. Measured against v2.1.94+."}})
 }
 
@@ -905,8 +907,8 @@ func ssStructPluginHookFiles(cache string) []string {
 
 // settingsEnvValue is lifecycle._settings_env_value(var) (ok=false: None).
 func (m *ssStructM) settingsEnvValue(name string) (string, bool) {
-	for _, p := range settingsEnvPaths(m.e) {
-		loaded := loadSettingsFile(m.e, p)
+	for _, p := range quality.SettingsEnvPaths(m.e) {
+		loaded := quality.LoadSettingsFile(m.e, p)
 		if loaded == nil {
 			continue
 		}
@@ -927,8 +929,8 @@ func (m *ssStructM) settingsEnvValue(name string) (string, bool) {
 
 // resolveSettingsValue is lifecycle._resolve_settings_value(key, default).
 func (m *ssStructM) resolveSettingsValue(key string, def any) any {
-	for _, p := range settingsEnvPaths(m.e) {
-		loaded := loadSettingsFile(m.e, p)
+	for _, p := range quality.SettingsEnvPaths(m.e) {
+		loaded := quality.LoadSettingsFile(m.e, p)
 		if loaded == nil {
 			continue
 		}
@@ -1005,7 +1007,7 @@ func (m *ssStructM) rules(comps *pyx.JsonObj) {
 			files = append(files, pyx.JsonObj{{K: "name", V: rel}, {K: "tokens", V: t}, {K: "path_scoped", V: hp}, {K: "scope", V: rd.scope}})
 		}
 	}
-	*comps = jsonObjSet(*comps, "rules", pyx.JsonObj{{K: "count", V: count}, {K: "tokens", V: tokens}, {K: "always_loaded_tokens", V: always},
+	*comps = quality.JsonObjSet(*comps, "rules", pyx.JsonObj{{K: "count", V: count}, {K: "tokens", V: tokens}, {K: "always_loaded_tokens", V: always},
 		{K: "path_scoped_tokens", V: scoped}, {K: "files", V: files}, {K: "always_loaded", V: alwaysN}})
 }
 
@@ -1070,5 +1072,5 @@ func (m *ssStructM) imports(comps *pyx.JsonObj) {
 			found = append(found, imp)
 		}
 	}
-	*comps = jsonObjSet(*comps, "imports", pyx.JsonObj{{K: "count", V: int64(len(found))}, {K: "tokens", V: tokens}, {K: "files", V: found}})
+	*comps = quality.JsonObjSet(*comps, "imports", pyx.JsonObj{{K: "count", V: int64(len(found))}, {K: "tokens", V: tokens}, {K: "files", V: found}})
 }

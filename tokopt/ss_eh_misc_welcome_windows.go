@@ -9,6 +9,8 @@ package main
 
 import (
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 )
 
 type ssV5Feature struct {
@@ -61,7 +63,7 @@ func ssV5WelcomeText(c *ssCtx) string {
 		"    measure.py v5 enable <feature>",
 		"    measure.py v5 disable <feature>", ""}
 	for _, f := range ssV5Features {
-		_, envSet := resolveFeatureEnv(c.env, f.envVar)
+		_, envSet := quality.ResolveFeatureEnv(c.env, f.envVar)
 		mark := "[OFF]"
 		if dmV5Enabled(c, f) {
 			mark = "[ON]"

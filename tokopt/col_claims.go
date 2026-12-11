@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -252,15 +254,15 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 				if share != nil {
 					sub = share.f[j]
 				}
-				entry = jsonObjSet(entry, name, max(p.f[j], raw-sub, 0))
+				entry = quality.JsonObjSet(entry, name, max(p.f[j], raw-sub, 0))
 			}
 			calls := int64(1)
 			if share != nil && share.n >= 1 {
 				calls = 0
 			}
-			entry = jsonObjSet(entry, "n", max(p.n, calls))
+			entry = quality.JsonObjSet(entry, "n", max(p.n, calls))
 			if prior != nil {
-				entry = jsonObjSet(entry, "day", colOr(prior.day, colGet(u, "day")))
+				entry = quality.JsonObjSet(entry, "day", colOr(prior.day, colGet(u, "day")))
 				rec := prior.model
 				keep := false
 				if store.ColTruthy(rec) {
@@ -268,13 +270,13 @@ func colNetOfCounted(requests *colReqs, counted, own map[string]*colShare) *colR
 					keep = s != "unknown" && !strings.HasPrefix(s, "<")
 				}
 				if keep {
-					entry = jsonObjSet(entry, "model", rec)
+					entry = quality.JsonObjSet(entry, "model", rec)
 				} else {
-					entry = jsonObjSet(entry, "model", colOr(colGet(u, "model"), rec))
+					entry = quality.JsonObjSet(entry, "model", colOr(colGet(u, "model"), rec))
 				}
 			}
 		} else {
-			entry = jsonObjSet(entry, "n", int64(1))
+			entry = quality.JsonObjSet(entry, "n", int64(1))
 		}
 		net.set(key, entry)
 	}
@@ -459,11 +461,11 @@ func colMergeDailyUsage(into pyx.JsonObj, other any) pyx.JsonObj {
 				dst = pyx.JsonObj{}
 			}
 			for _, p := range parts {
-				dst = jsonObjSet(dst, p.K, colPyInt(colGet(dst, p.K))+colPyInt(p.V))
+				dst = quality.JsonObjSet(dst, p.K, colPyInt(colGet(dst, p.K))+colPyInt(p.V))
 			}
-			dstDay = jsonObjSet(dstDay, mkv.K, dst)
+			dstDay = quality.JsonObjSet(dstDay, mkv.K, dst)
 		}
-		into = jsonObjSet(into, dkv.K, dstDay)
+		into = quality.JsonObjSet(into, dkv.K, dstDay)
 	}
 	return into
 }
@@ -510,7 +512,7 @@ func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, 
 				continue
 			}
 			for _, field := range colShareFields {
-				prev = jsonObjSet(prev, field, max(colPyInt(colGet(prev, field)), colPyInt(colGet(u, field))))
+				prev = quality.JsonObjSet(prev, field, max(colPyInt(colGet(prev, field)), colPyInt(colGet(u, field))))
 			}
 			var days []string
 			for _, d := range []any{colGet(prev, "day"), colGet(u, "day")} {
@@ -523,9 +525,9 @@ func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, 
 				}
 			}
 			if len(days) > 0 {
-				prev = jsonObjSet(prev, "day", slicesMin(days))
+				prev = quality.JsonObjSet(prev, "day", slicesMin(days))
 			} else {
-				prev = jsonObjSet(prev, "day", nil)
+				prev = quality.JsonObjSet(prev, "day", nil)
 			}
 			var models []string
 			for _, m := range []any{colGet(prev, "model"), colGet(u, "model")} {
@@ -541,9 +543,9 @@ func colSessionMergedRequests(e *store.ColEnv, path string, parsed pyx.JsonObj, 
 			}
 			if len(models) > 0 {
 				sort.Strings(models)
-				prev = jsonObjSet(prev, "model", models[0])
+				prev = quality.JsonObjSet(prev, "model", models[0])
 			} else {
-				prev = jsonObjSet(prev, "model", colOr(colGet(prev, "model"), colGet(u, "model")))
+				prev = quality.JsonObjSet(prev, "model", colOr(colGet(prev, "model"), colGet(u, "model")))
 			}
 			merged.m[key] = prev
 		}
@@ -606,13 +608,13 @@ func colAggregateTotals(requests *colReqs) colAggTotals {
 			store.ColFail("request_model_not_str")
 		}
 		prev, _ := colGet(t.modelUsage, model).(int64)
-		t.modelUsage = jsonObjSet(t.modelUsage, model, prev+inp+cc+out)
+		t.modelUsage = quality.JsonObjSet(t.modelUsage, model, prev+inp+cc+out)
 		bd, _ := colGet(t.breakdown, model).(pyx.JsonObj)
 		if bd == nil {
 			bd = colEmptyBuckets()
 		}
 		colBucketsAdd(bd, u, colReqField)
-		t.breakdown = jsonObjSet(t.breakdown, model, bd)
+		t.breakdown = quality.JsonObjSet(t.breakdown, model, bd)
 	}
 	return t
 }
@@ -640,7 +642,7 @@ func colParsedWithRequests(parsed pyx.JsonObj, requests *colReqs) pyx.JsonObj {
 		{K: "api_calls", V: agg.apiCalls},
 		{K: "request_usage", V: requests.obj()},
 	} {
-		out = jsonObjSet(out, kv.K, kv.V)
+		out = quality.JsonObjSet(out, kv.K, kv.V)
 	}
 	return out
 }
@@ -739,11 +741,11 @@ func colSessionDailyMetrics(e *store.ColEnv, parsed pyx.JsonObj, subs []string) 
 					if !ok {
 						store.ColFail("daily_metrics_counts_not_a_dict")
 					}
-					curObj = jsonObjSet(curObj, ckv.K, colAddNum(colGetDef(curObj, ckv.K, int64(0)), ckv.V))
-					tgt = jsonObjSet(tgt, name, curObj)
+					curObj = quality.JsonObjSet(curObj, ckv.K, colAddNum(colGetDef(curObj, ckv.K, int64(0)), ckv.V))
+					tgt = quality.JsonObjSet(tgt, name, curObj)
 				}
 			}
-			metrics = jsonObjSet(metrics, dkv.K, tgt)
+			metrics = quality.JsonObjSet(metrics, dkv.K, tgt)
 		}
 	}
 	return metrics
@@ -890,7 +892,7 @@ func colDailyCalls(parsed pyx.JsonObj, reqs *colReqs) pyx.JsonObj {
 		if !ok {
 			store.ColFail("request_day_not_str")
 		}
-		calls = jsonObjSet(calls, day, colAddNum(colGetDef(calls, day, int64(0)), int64(1)))
+		calls = quality.JsonObjSet(calls, day, colAddNum(colGetDef(calls, day, int64(0)), int64(1)))
 	}
 	return calls
 }

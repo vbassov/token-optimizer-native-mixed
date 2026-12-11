@@ -16,6 +16,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -206,7 +208,7 @@ func fresh(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 			pyx.PtQFail("model id of an unusual type")
 		}
 		t := c.allPrices().Tier(c.tierName())
-		card = upsExactCard(ms, upsPriceTables{models: t.Models, lc: t.Lc}, tokens)
+		card = dbcore.UpsExactCard(ms, dbcore.UpsPriceTables{Models: t.Models, Lc: t.Lc}, tokens)
 	}
 	switch model.(type) {
 	case nil, string:

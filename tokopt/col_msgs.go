@@ -22,6 +22,8 @@ package main
 import (
 	"strconv"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -85,7 +87,7 @@ func colNetReplayedMessages(metrics pyx.JsonObj, before, after *colReqs) pyx.Jso
 		if v := colGet(row, "message_count"); store.ColTruthy(v) {
 			have = colPyInt(v)
 		}
-		out[i].V = jsonObjSet(colCopyObj(row), "message_count", max(0, have-n))
+		out[i].V = quality.JsonObjSet(colCopyObj(row), "message_count", max(0, have-n))
 	}
 	return out
 }

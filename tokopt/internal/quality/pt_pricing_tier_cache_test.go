@@ -1,4 +1,4 @@
-package main
+package quality
 
 import (
 	"os"
@@ -9,7 +9,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
-// pricingTier is cached per config file (path, size, mtime); a change made
+// PricingTier is cached per config file (path, size, mtime); a change made
 // while the process lives must still be seen.
 func TestPricingTierCacheSeesConfigChanges(t *testing.T) {
 	dir := t.TempDir()
@@ -36,7 +36,7 @@ func TestPricingTierCacheSeesConfigChanges(t *testing.T) {
 	check := func(want string) {
 		t.Helper()
 		for i := 0; i < 2; i++ { // the second call is the cached one
-			if got := pricingTier(e); got != want {
+			if got := PricingTier(e); got != want {
 				t.Fatalf("pricingTier() = %q, want %q", got, want)
 			}
 		}

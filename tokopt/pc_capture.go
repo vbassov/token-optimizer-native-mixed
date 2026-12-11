@@ -3,7 +3,7 @@ package main
 // pc_capture.go: `measure.py compact-capture --trigger auto|stop-failure --quiet`
 // (PreCompact and StopFailure). cli.py reads the hook payload (64 KB cap) and
 // calls continuity.compact_capture(transcript_path, session_id, trigger), which
-// the Stop/PostToolUse ports already carry as compactCapture. What this file
+// the Stop/PostToolUse ports already carry as quality.CompactCapture. What this file
 // adds around it:
 //
 //   - the identity: `hook_input.get("transcript_path") or None` and
@@ -17,7 +17,7 @@ package main
 //     file is in play, which the engine already hands off.
 //
 // Without a transcript_path the session's file is picked as
-// _current_jsonl_for_hook does (inferredCaptureArgs).
+// _current_jsonl_for_hook does (quality.InferredCaptureArgs).
 //
 // Hand-offs, each a branch of compact_capture or _redaction_skip_notice this
 // port does not carry: a transcript path that does not resolve yet
@@ -29,6 +29,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -38,7 +40,7 @@ import (
 // pcCaptureJob is a decided capture.
 type pcCaptureJob struct {
 	e       *platform.Env
-	args    ptQCaptureArgs
+	args    quality.PtQCaptureArgs
 	outside bool // the transcript is outside ~/.claude/projects: compact_capture returns None
 }
 
@@ -75,7 +77,7 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 		platform.PtHandOff("identity_type")
 		return nil
 	}
-	e, live := ptQualityEnvLive(now)
+	e, live := quality.PtQualityEnvLive(now)
 	if !live {
 		platform.PtHandOff("env")
 		return nil
@@ -84,10 +86,10 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
 	j := &pcCaptureJob{e: e}
 	if transcript == "" {
-		j.args = inferredCaptureArgs(e, sid, trigger)
+		j.args = quality.InferredCaptureArgs(e, sid, trigger)
 	} else {
 		// A transcript that does not exist yet takes the placeholder checkpoint.
-		file, inside := confineTranscriptPathOpt(e, transcript, true)
+		file, inside := quality.ConfineTranscriptPathOpt(e, transcript, true)
 		if !inside {
 			// compact_capture returns None before touching any redaction state;
 			// the notice then reads it (and writes the status file).
@@ -96,12 +98,12 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 			return j
 		}
 		var cache pyx.JsonObj
-		if ptQExists(file) {
-			cache = ptQReadQualityCache(cachePathFor(e, file))
+		if quality.PtQExists(file) {
+			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
-		j.args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cache, parseCold: true, resolveMissing: true}
+		j.args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache, ParseCold: true, ResolveMissing: true}
 	}
-	if compactCapture(e, j.args, true) == "" {
+	if quality.CompactCapture(e, j.args, true) == "" {
 		j.noticeGuard()
 	}
 	return j
@@ -111,8 +113,8 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *pcCaptureJ
 // It prints only when a custom pattern file is broken, and every such state is
 // handed off here.
 func (j *pcCaptureJob) noticeGuard() {
-	if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
-		pyx.PtQFail("redaction skip notice: " + ptRedactStatusWhy())
+	if redact.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
+		pyx.PtQFail("redaction skip notice: " + quality.PtRedactStatusWhy())
 	}
 }
 
@@ -121,11 +123,11 @@ func (j *pcCaptureJob) run(stderr io.Writer) {
 	dl := startPtDeadline(pcCaptureBudgetS, stderr)
 	defer cancel(dl)
 	if j.outside {
-		_ = os.MkdirAll(checkpointDir(j.e), 0o777) // compact_capture makes it before confining
-		j.e.RedactStatus()                         // only the notice's status read remains
+		_ = os.MkdirAll(quality.CheckpointDir(j.e), 0o777) // compact_capture makes it before confining
+		j.e.RedactStatus()                                 // only the notice's status read remains
 		return
 	}
-	if compactCapture(j.e, j.args, false) == "" {
+	if quality.CompactCapture(j.e, j.args, false) == "" {
 		j.e.RedactStatus()
 	}
 }

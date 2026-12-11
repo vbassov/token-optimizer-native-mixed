@@ -27,6 +27,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -135,7 +138,7 @@ func colVSWalkRequests(path string) *colVSWalk {
 	}
 	var f io.ReadCloser
 	if st.Size() > transcript.LargeBytes {
-		f, err = colTSOpenIndexed(path) // open_transcript reads the transcript index
+		f, err = quality.ColTSOpenIndexed(path) // open_transcript reads the transcript index
 	} else {
 		f, err = os.Open(path)
 	}
@@ -234,7 +237,7 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 	if store.ColTruthy(colGet(entry, "isSidechain")) || !ok {
 		return
 	}
-	prompt := ptQContextTokenCount(usage)
+	prompt := quality.PtQContextTokenCount(usage)
 	model, hasModel := colGet(msg, "model").(string)
 	if idx, seen := turnAt[key]; hasKey && seen {
 		old := w.turns[idx]
@@ -262,7 +265,7 @@ func colVSCachedWalk(path, cacheDir string) *colVSWalk {
 	if err != nil {
 		return colVSWalkRequests(path) // except OSError
 	}
-	dev, ino, ok := colTSStatIdentity(path)
+	dev, ino, ok := quality.ColTSStatIdentity(path)
 	if !ok {
 		return colVSWalkRequests(path)
 	}
@@ -283,7 +286,7 @@ func colVSCachedWalk(path, cacheDir string) *colVSWalk {
 	if err != nil {
 		return colVSWalkRequests(path)
 	}
-	dev2, ino2, ok := colTSStatIdentity(path)
+	dev2, ino2, ok := quality.ColTSStatIdentity(path)
 	if !ok {
 		return colVSWalkRequests(path)
 	}
@@ -479,16 +482,16 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 // ---- scoring --------------------------------------------------------------------------
 
 // colVSCard is _counted_exact_card(model, tier_data, prompt) (nil = None / {}).
-func colVSCard(tables upsPriceTables, model string, hasModel bool, prompt int64) map[string]float64 {
+func colVSCard(tables dbcore.UpsPriceTables, model string, hasModel bool, prompt int64) map[string]float64 {
 	if !hasModel || model == "" {
 		return nil
 	}
 	p := prompt
-	return upsExactCard(model, tables, &p)
+	return dbcore.UpsExactCard(model, tables, &p)
 }
 
 // colVSScore is score_rereads(walk, post_rows, reductions, rate_for_turn).
-func colVSScore(w *colVSWalk, rows []colVSOut, reductions []pyx.Num, tables upsPriceTables) (tokens pyx.Num, usd float64, unpriced pyx.Num, unmapped int64) {
+func colVSScore(w *colVSWalk, rows []colVSOut, reductions []pyx.Num, tables dbcore.UpsPriceTables) (tokens pyx.Num, usd float64, unpriced pyx.Num, unmapped int64) {
 	n := len(w.turns)
 	indexOf := map[string]int{}
 	for i, t := range w.turns {
@@ -886,7 +889,7 @@ type colVSMeta struct {
 
 // colVSStudy is verbosity_study(conn, start, end, tier_data, path_for, deadline,
 // cache_dir=cache_dir) (deadline < 0: None).
-func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, tables upsPriceTables, deadline float64, cacheDir string) pyx.JsonObj {
+func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, tables dbcore.UpsPriceTables, deadline float64, cacheDir string) pyx.JsonObj {
 	check := func() {
 		if deadline >= 0 && monotonic(e) > deadline {
 			colVSAbort() // StudyDeadline

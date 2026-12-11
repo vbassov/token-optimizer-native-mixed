@@ -32,6 +32,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -143,7 +146,7 @@ func mcRecsCovers(x *mcScEnv, id string) bool {
 func mcRecsWith(base pyx.JsonObj, kw ...pyx.JsonKV) pyx.JsonObj {
 	out := ssObjCopy(base)
 	for _, kv := range kw {
-		out = jsonObjSet(out, kv.K, kv.V)
+		out = quality.JsonObjSet(out, kv.K, kv.V)
 	}
 	return out
 }
@@ -231,7 +234,7 @@ func mcRecsCompactItem(x *mcScEnv) pyx.JsonObj {
 	best := eligible[0]
 	share := pyx.PtQGet(best.w, "avoided_share_pct", nil)
 	netUSD := pyx.PtQGet(best.w, "net_usd", nil)
-	numbers = jsonObjSet(numbers, "recommended", best.window)
+	numbers = quality.JsonObjSet(numbers, "recommended", best.window)
 	numbers = append(numbers, pyx.JsonKV{K: "avoided_share_pct", V: share}, pyx.JsonKV{K: "net_usd", V: netUSD},
 		pyx.JsonKV{K: "extra_compactions_per_day", V: pyx.RoundN(pyx.Fl(best.perDay), 2).Float()})
 	curK := "your current window"
@@ -321,18 +324,18 @@ func mcRecsSubagentItem(x *mcScEnv, now float64, scan **mcScScan) pyx.JsonObj {
 		line = s
 	}
 	cli := "python3 " + chShlexQuote(ssDmnMeasurePy(c))
-	if rpScriptGone(c.plan.root, "measure.py") {
+	if dbcore.RpScriptGone(c.plan.root, "measure.py") {
 		cli = chShlexQuote(rpBinPath(c.plan.root))
 	}
 	numbers := pyx.JsonObj{{K: "setting", V: current}, {K: "recommended", V: nil}, {K: "measure", V: nil}}
 	if payoff != nil {
-		numbers = jsonObjSet(numbers, "measure", pyx.PtQGet(payoff, "net_usd_est", nil))
+		numbers = quality.JsonObjSet(numbers, "measure", pyx.PtQGet(payoff, "net_usd_est", nil))
 		numbers = append(numbers, pyx.JsonKV{K: "subagent_requests", V: pyx.PtQGet(payoff, "subagent_requests", nil)},
 			pyx.JsonKV{K: "savings_usd_est", V: pyx.PtQGet(payoff, "savings_usd_est", nil)},
 			pyx.JsonKV{K: "premium_usd_est", V: pyx.PtQGet(payoff, "extra_write_cost_usd_est", nil)})
 	}
 	item := func(recommended any, kw ...pyx.JsonKV) pyx.JsonObj {
-		nums := jsonObjSet(ssObjCopy(numbers), "recommended", recommended)
+		nums := quality.JsonObjSet(ssObjCopy(numbers), "recommended", recommended)
 		return mcRecsWith(append(ssObjCopy(base), pyx.JsonKV{K: "numbers", V: nums}, pyx.JsonKV{K: "partial", V: partial}), kw...)
 	}
 	if payoff == nil {
@@ -803,7 +806,7 @@ func mcRecsRefresh(x *mcScEnv) pyx.JsonObj {
 	for _, it := range items {
 		nums, _ := pyx.PtQGet(it, "numbers", nil).(pyx.JsonObj)
 		id, _ := pyx.PtQGet(it, "id", nil).(string)
-		hist = jsonObjSet(hist, id, pyx.JsonObj{{K: "state", V: pyx.PtQGet(it, "state", nil)},
+		hist = quality.JsonObjSet(hist, id, pyx.JsonObj{{K: "state", V: pyx.PtQGet(it, "state", nil)},
 			{K: "setting", V: pyx.PtQGet(nums, "setting", nil)},
 			{K: "recommended", V: pyx.PtQGet(nums, "recommended", nil)},
 			{K: "measure", V: pyx.PtQGet(nums, "measure", nil)}})
@@ -867,7 +870,7 @@ func mcRecsCLI(x *mcScEnv, rest []string) int {
 	if sub == "refresh" {
 		rec := mcRecsRefresh(x)
 		if asJSON {
-			x.line(jsonDumpsIndent(mcScNoneObj(rec), true))
+			x.line(quality.JsonDumpsIndent(mcScNoneObj(rec), true))
 			return 0
 		}
 		switch {
@@ -882,7 +885,7 @@ func mcRecsCLI(x *mcScEnv, rest []string) int {
 	}
 	blk := mcRecsBlock(x)
 	if asJSON {
-		x.line(jsonDumpsIndent(blk, true))
+		x.line(quality.JsonDumpsIndent(blk, true))
 		return 0
 	}
 	x.line("\n[Token Optimizer] usage recommendations (measured daily; estimates only)")

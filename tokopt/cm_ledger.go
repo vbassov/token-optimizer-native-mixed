@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
@@ -263,8 +265,8 @@ func cmLogLookup(snap, command string, answerTokens int64, covered []cmCovered, 
 		known = known[len(known)-cmPendingMaxPaths:]
 	}
 	until := max(cmUntil(data), now+cmFollowupWindowS)
-	data = jsonObjSet(data, "paths", known)
-	data = jsonObjSet(data, "until", until)
+	data = quality.JsonObjSet(data, "paths", known)
+	data = quality.JsonObjSet(data, "until", until)
 	cmWritePending(snap, data)
 }
 

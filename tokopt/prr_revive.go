@@ -23,6 +23,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
@@ -152,7 +154,7 @@ func prrPlanRevive(job *prrJob, result *codesum.PrrSummary, filePath, language, 
 		orig = pyx.PtEstimateTokens(content)
 	}
 	orig = min(orig, pyx.PtEstimateTokens(fc))
-	if !prrNeedRedaction(job) || !ptCompressionLogSure() {
+	if !prrNeedRedaction(job) || !quality.PtCompressionLogSure() {
 		prrHandOff("first_read_revive_redact")
 		return false
 	}

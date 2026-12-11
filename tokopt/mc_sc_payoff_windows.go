@@ -12,7 +12,7 @@ package main
 //
 // The scan reads the user's own sidechain transcripts and prices them with
 // the active tier. A Python exception inside the payoff's try block is an
-// honest zero (ssMiscAbort); a value this port cannot judge hands off.
+// honest zero (dbcore.SsMiscAbort); a value this port cannot judge hands off.
 
 import (
 	"os"
@@ -20,6 +20,9 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
@@ -75,13 +78,13 @@ type mcScGroupKey struct{ project, agent, model string }
 // mcScPayoff is subagent_cache_payoff(days, now, since_ts, time_budget,
 // max_files): budget < 0 is time_budget=None, maxFiles < 0 is max_files=None.
 func mcScPayoff(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res pyx.JsonObj) {
-	if _, raised := platform.CatchAs[ssMiscAbort](func() { res = mcScPayoffScan(x, days, now, since, budget, maxFiles) }); raised {
+	if _, raised := platform.CatchAs[dbcore.SsMiscAbort](func() { res = mcScPayoffScan(x, days, now, since, budget, maxFiles) }); raised {
 		return mcScPayoffZero(days) // except Exception: return zero
 	}
 	return res
 }
 
-// mcScPayoffScan is subagent_cache_payoff's body; ssMiscAbort is the
+// mcScPayoffScan is subagent_cache_payoff's body; dbcore.SsMiscAbort is the
 // exception its caller turns into the zero payoff.
 func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) pyx.JsonObj {
 	zero := mcScPayoffZero(days)
@@ -91,7 +94,7 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 	}
 	outOfTime := func() bool { return !deadline.IsZero() && !time.Now().Before(deadline) }
 	partial := func(why string) pyx.JsonObj {
-		return append(jsonObjSet(zero, "partial", true), pyx.JsonKV{K: "partial_reason", V: why})
+		return append(quality.JsonObjSet(zero, "partial", true), pyx.JsonKV{K: "partial_reason", V: why})
 	}
 
 	projectsBase := filepath.Join(x.e.ClaudeDir, "projects")
@@ -100,7 +103,7 @@ func mcScPayoffScan(x *mcScEnv, days int64, now float64, since *float64, budget 
 	}
 	cutoff := now - float64(days)*86400
 
-	entries, err := colListDir(projectsBase)
+	entries, err := quality.ColListDir(projectsBase)
 	if err != nil {
 		return zero // iterdir() raised inside the try
 	}
@@ -408,7 +411,7 @@ func mcScRGlobJSONL(root string) []string {
 	for len(stack) > 0 {
 		dir := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		entries, err := colListDir(dir)
+		entries, err := quality.ColListDir(dir)
 		if err != nil {
 			continue
 		}
@@ -426,7 +429,7 @@ func mcScRGlobJSONL(root string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, dir := range dirs {
-		entries, err := colListDir(dir)
+		entries, err := quality.ColListDir(dir)
 		if err != nil {
 			continue
 		}
@@ -461,7 +464,7 @@ func mcScIsWalkDir(dir string, ent os.DirEntry) bool {
 }
 
 // mcScAgentType is sessions._extract_agent_type(path): "Auto-Compaction",
-// the .meta.json agentType, or "unknown". A decode error escapes (ssMiscAbort).
+// the .meta.json agentType, or "unknown". A decode error escapes (dbcore.SsMiscAbort).
 func mcScAgentType(path string) string {
 	stem := platform.PathStem(path)
 	if strings.Contains(stem, "acompact") {
@@ -531,10 +534,10 @@ func mcScScanCompute(x *mcScEnv, now float64, since *float64, token string) (sca
 		if !pyx.PtQTruthy(why) {
 			why = "partial scan"
 		}
-		rec = jsonObjSet(rec, "reason", why)
+		rec = quality.JsonObjSet(rec, "reason", why)
 	} else {
-		rec = jsonObjSet(rec, "complete", true)
-		rec = jsonObjSet(rec, "payoff", payoff)
+		rec = quality.JsonObjSet(rec, "complete", true)
+		rec = quality.JsonObjSet(rec, "payoff", payoff)
 	}
 	return &mcScScan{rec: rec, lock: lock, token: token}
 }

@@ -9,6 +9,8 @@ package main
 import (
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -113,7 +115,7 @@ func avColdReport(x *avCtx, status, asJSON bool) {
 		}
 	}
 	if asJSON {
-		x.c.Print(jsonDumpsIndent(result, true))
+		x.c.Print(quality.JsonDumpsIndent(result, true))
 		return
 	}
 	x.c.Print("Last 30 days: " + dbDetectComma(events) + " cold resumes, $" + avCommaFixed(dollars, 2) +

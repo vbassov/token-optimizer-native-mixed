@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -31,7 +33,7 @@ func rpKWStatus(r pyx.JsonObj) string {
 
 // rpKWSpendSummary is cache_policy.keepwarm_spend_summary(days, now, rows); days is
 // an int64 or nil (None: every row).
-func rpKWSpendSummary(c *dbCtx, rows []pyx.JsonObj, days any, now float64) pyx.JsonObj {
+func rpKWSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days any, now float64) pyx.JsonObj {
 	cutoff := math.Inf(-1)
 	if d, ok := days.(int64); ok {
 		cutoff = now - float64(d)*86400.0
@@ -193,7 +195,7 @@ func rpPySplitlines(s string) []string {
 }
 
 // rpKWMeterSamples is _keepwarm_load_meter_samples(): every line json.loads accepts.
-func rpKWMeterSamples(c *dbCtx) []any {
+func rpKWMeterSamples(c *dbcore.DbCtx) []any {
 	b, err := os.ReadFile(filepath.Join(c.SnapshotDir, "keepwarm_meter_samples.jsonl"))
 	if err != nil || !utf8.Valid(b) {
 		return nil
@@ -272,7 +274,7 @@ func rpKWMeasuredPingMeter(samples []any, window string) pyx.JsonObj {
 }
 
 // rpKWQuotaValue is keepwarm_quota_value_summary(days) with every input read here.
-func rpKWQuotaValue(c *dbCtx, days int64, now float64) pyx.JsonObj {
+func rpKWQuotaValue(c *dbcore.DbCtx, days int64, now float64) pyx.JsonObj {
 	rows := dbCacheLedgerRows(c)
 	ds := rpKWSpendSummary(c, rows, days, now)
 	return rpKWQuotaValueFrom(c, days, now, ds, rpKWMeterSamples(c))
@@ -280,7 +282,7 @@ func rpKWQuotaValue(c *dbCtx, days int64, now float64) pyx.JsonObj {
 
 // rpKWQuotaValueFrom is keepwarm_quota_value_summary(days, now, dollar_summary=ds,
 // meter_samples=samples); the meters are read here.
-func rpKWQuotaValueFrom(c *dbCtx, days int64, now float64, ds pyx.JsonObj, samples []any) pyx.JsonObj {
+func rpKWQuotaValueFrom(c *dbcore.DbCtx, days int64, now float64, ds pyx.JsonObj, samples []any) pyx.JsonObj {
 	m := dbRunwayReadMeters(c, now)
 
 	spend := rpNum(rpIdx(ds, "spend_usd")).Float()
@@ -342,11 +344,11 @@ func runKeepwarmQuotaValue(args []string) int {
 	return rpMain(args, func(o *rpOut, args []string) int {
 		asJSON := containsStr(args, "--json")
 		c := rpDbCtx()
-		defer c.close()
+		defer c.Close()
 		var qv pyx.JsonObj
 		func() {
-			defer dbGuard(dbCacheGuard)
-			qv = rpKWQuotaValue(c, 7, dbEpoch(time.Now()))
+			defer dbcore.DbGuard(dbcore.DbCacheGuard)
+			qv = rpKWQuotaValue(c, 7, dbcore.DbEpoch(time.Now()))
 		}()
 		if asJSON {
 			o.P(pyx.JsonDumps(qv, true, false))

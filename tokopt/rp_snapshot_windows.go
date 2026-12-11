@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -104,7 +106,7 @@ func runSnapshot(args []string) int {
 		if ssMiscExists(path) {
 			o.P("  [Note] Overwriting existing snapshot '" + label + "'")
 		}
-		body := strings.ReplaceAll(jsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
+		body := strings.ReplaceAll(quality.JsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
 		o.P("\n[Token Optimizer] Snapshot '" + label + "' saved to " + path)
 		o.P("  [Note] Snapshot contains system config details. Do not share publicly.")
 		rpSnapshotSummary(o, sc.env, snap)
@@ -289,7 +291,7 @@ func rpSnapshotSummary(o *rpOut, e *platform.Env, snapshot pyx.JsonObj) {
 	o.P("  " + strings.Repeat("=", 53))
 	est := rpGet(t, "estimated_total", rpGet(t, "total_overhead", int64(0)))
 	o.P("  " + rpF("ESTIMATED TOTAL", "<35s") + " " + rpF(est, ">6,") + " tokens")
-	window, _ := detectContextWindow(e)
+	window, _ := quality.DetectContextWindow(e)
 	var pct any = int64(0)
 	if window != 0 {
 		pct = pyx.MulN(pyx.DivN(rpNum(est), pyx.I(window)), pyx.I(100)).Value()
@@ -539,7 +541,7 @@ func runCompare(args []string) int {
 
 		var credit *rpSavingsCredit
 		if pyx.GT(totalSaved, pyx.I(0)) {
-			window, _ := detectContextWindow(e)
+			window, _ := quality.DetectContextWindow(e)
 			bp := pyx.MulN(pyx.DivN(pyx.AddN(totalBefore, pyx.I(15000)), pyx.I(window)), pyx.I(100))
 			ap := pyx.MulN(pyx.DivN(pyx.AddN(totalAfter, pyx.I(15000)), pyx.I(window)), pyx.I(100))
 			o.P("\n  Context budget: " + rpF(bp.Value(), ".1f") + "% -> " + rpF(ap.Value(), ".1f") + "% of " + rpFmtContextWindow(window) + " window")
@@ -649,8 +651,8 @@ func rpPlanSavingsEvent(e *platform.Env, event string, tokens pyx.Num, detail st
 	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate", store.TrendsAnyErr) {
 		return nil
 	}
-	model := resolveSessionModel(e, "")
-	rate := ptQEnvPriceCard(e, model, pricingTier(e)).in
+	model := quality.ResolveSessionModel(e, "")
+	rate := quality.PtQEnvPriceCard(e, model, quality.PricingTier(e)).In
 	cost := pyx.DivN(pyx.MulN(tokens, pyx.Fl(rate)), pyx.Fl(1e6))
 	return &rpSavingsCredit{event: event, detail: detail, model: model, tokens: tokens, cost: cost}
 }

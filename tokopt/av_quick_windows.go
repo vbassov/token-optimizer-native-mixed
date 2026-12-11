@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	qualitypkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -37,17 +39,17 @@ func runQuick(args []string) int { return avRun(args, avQuick) }
 func avQuick(x *avCtx, args []string) int {
 	comps := x.components()
 	totals := ssStructTotals(comps)
-	window, source := detectContextWindow(x.c.env)
+	window, source := qualitypkg.DetectContextWindow(x.c.env)
 	window = max(window, 1)
 
 	overhead := avInt(totals, "estimated_total")
 	overheadPct := float64(overhead) / float64(window) * 100
 	usable := max(0, window/2-overhead)
-	compact := resolveCompactWindow(x.c.env, nil)
-	messages := max(0, compact.tokens-overhead) / 5000
+	compact := qualitypkg.ResolveCompactWindow(x.c.env, nil)
+	messages := max(0, compact.Tokens-overhead) / 5000
 	fill := float64(overhead) / float64(window)
-	quality, curve := ptEstimateQualityWithCurve(pyx.Fl(fill))
-	band := ptDegradationBand(pyx.Fl(fill))
+	quality, curve := qualitypkg.PtEstimateQualityWithCurve(pyx.Fl(fill))
+	band := qualitypkg.PtDegradationBand(pyx.Fl(fill))
 
 	var offenders []avOffender
 	skills := dbCoachDict(comps, "skills")
@@ -122,7 +124,7 @@ func avQuick(x *avCtx, args []string) int {
 	if window >= 500_000 {
 		coaching = avQuickCoaching
 	}
-	grade := ptScoreToGrade(quality)
+	grade := qualitypkg.PtScoreToGrade(quality)
 
 	if containsStr(args, "--json") {
 		list := make([]any, len(top))
@@ -153,7 +155,7 @@ func avQuick(x *avCtx, args []string) int {
 			{K: "subagent_cache", V: subagentBlock(x)},
 			{K: "usage_recommendations", V: mcRecsBlock(x.sc)},
 		}
-		x.c.Print(jsonDumpsIndent(result, true))
+		x.c.Print(qualitypkg.JsonDumpsIndent(result, true))
 		// Written last, so that a hand-off above leaves no snapshot behind.
 		avAutoSnapshot(x, comps, totals, window)
 		return 0
@@ -173,10 +175,10 @@ func avQuick(x *avCtx, args []string) int {
 		" MRCR curve at this fill level; heuristic, not measured)")
 	x.c.Print("    Next danger zone:      " + dbDetectComma(window/2) + " (50%, \"lost in the middle\" begins)")
 	note := ""
-	if compact.userOverride {
-		note = " (" + compact.source + ")"
+	if compact.UserOverride {
+		note = " (" + compact.Source + ")"
 	}
-	x.c.Print("    Auto-compact fires at: ~" + dbDetectComma(compact.tokens) + note +
+	x.c.Print("    Auto-compact fires at: ~" + dbDetectComma(compact.Tokens) + note +
 		" (context is rewritten to a summary; Token Optimizer restores what the summary drops)")
 	if len(top) > 0 {
 		x.c.Print("\n  TOP OFFENDERS")
@@ -296,6 +298,6 @@ func avAutoSnapshot(x *avCtx, comps, totals pyx.JsonObj, window int64) {
 			}
 		}
 	}
-	body := strings.ReplaceAll(jsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
+	body := strings.ReplaceAll(qualitypkg.JsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
 	_ = os.WriteFile(filepath.Join(dir, "snap_"+now.Format("20060102_150405")+".json"), []byte(body), 0o600)
 }

@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -96,7 +98,7 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 		t, _ := v.(pyx.JsonObj)
 		num := func(key string) float64 {
 			x, _ := pyx.JsonObjGet(t, key)
-			f, _ := ptQFloatOrZero(x)
+			f, _ := quality.PtQFloatOrZero(x)
 			return f
 		}
 		count := func(key string) string { return dbDetectComma(int64(num(key))) }
@@ -106,7 +108,7 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 		}
 		total += cost
 		name, _ := pyx.JsonObjGet(t, "model")
-		model := ptQNormalizeModelName(name)
+		model := quality.PtQNormalizeModelName(name)
 		if model == "" {
 			s, _ := name.(string)
 			model = pyx.RuneHead(s, 12)
@@ -165,11 +167,11 @@ func runConversation(args []string) (code int) {
 		return dmExitHandoff
 	}
 	if containsStr(args, "--json") {
-		_, _ = io.WriteString(out, jsonDumpsIndent(turns, true)+"\n")
+		_, _ = io.WriteString(out, quality.JsonDumpsIndent(turns, true)+"\n")
 		return 0
 	}
 	list, _ := turns.([]any)
-	_, _ = io.WriteString(out, dmTurnsTable(list, dbSmallPricingTierLabel(pricingTier(e.Env))))
+	_, _ = io.WriteString(out, dmTurnsTable(list, dbSmallPricingTierLabel(quality.PricingTier(e.Env))))
 	return 0
 }
 
@@ -190,7 +192,7 @@ func dmTurnsLarge(e *store.ColEnv, path string) (v any, ok bool) {
 }
 
 func dmTurnsLargeRaw(e *store.ColEnv, path string) (v any, ok bool) {
-	r, err := colTSOpenIndexed(path)
+	r, err := quality.ColTSOpenIndexed(path)
 	if err != nil {
 		return []any{}, true // except (PermissionError, OSError): no turns
 	}

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -135,7 +137,7 @@ func (m *ssStructM) pluginConfigPaths(skipped *[]any) []string {
 		if co, ok := cand.(pyx.JsonObj); ok {
 			haveEnabled = true
 			for _, kv := range co {
-				enabled = jsonObjSet(enabled, kv.K, kv.V)
+				enabled = quality.JsonObjSet(enabled, kv.K, kv.V)
 			}
 		}
 	}
@@ -213,8 +215,8 @@ func (m *ssStructM) mcpComponent() pyx.JsonObj {
 		}
 		seenNames[name] = true
 		names = append(names, name)
-		scopes = jsonObjSet(scopes, name, scope)
-		sources = jsonObjSet(sources, name, source)
+		scopes = quality.JsonObjSet(scopes, name, scope)
+		sources = quality.JsonObjSet(sources, name, source)
 	}
 	drop := func(name string) {
 		delete(seenNames, name)

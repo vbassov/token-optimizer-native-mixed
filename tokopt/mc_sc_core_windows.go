@@ -33,6 +33,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -253,7 +256,7 @@ func mcScEnable(x *mcScEnv, now float64) pyx.JsonObj {
 		marker := ssSCReadMarker(c)
 		data, ok := ssSettingsReadForWrite(c)
 		if ok && len(marker) > 0 && ssSCState(marker) == "set" {
-			return jsonObjSet(mcScUndo(x, data, now, "opted-out", false), "state", "opted-out")
+			return quality.JsonObjSet(mcScUndo(x, data, now, "opted-out", false), "state", "opted-out")
 		}
 		return mcScResult("opted-out", false, ssSCEnv+" is set")
 	}
@@ -283,7 +286,7 @@ func mcScEnable(x *mcScEnv, now float64) pyx.JsonObj {
 	if !ok {
 		return mcScResult("unknown-settings", false, "settings.json unreadable or missing")
 	}
-	missing := !ptQExists(ssSettingsPath(c))
+	missing := !quality.PtQExists(ssSettingsPath(c))
 	if v, has := pyx.JsonObjGet(data, ssSCKey); has {
 		ssSCWriteMarker(c, pyx.JsonObj{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
 		return append(mcScResult("user-set", false, "the user already set the key"), pyx.JsonKV{K: "current", V: v})
@@ -295,7 +298,7 @@ func mcScEnable(x *mcScEnv, now float64) pyx.JsonObj {
 	if ssMisc2Less(ver, ssMisc2CCFloor) {
 		return mcScResult("version-unsupported", false, "Claude Code "+mcScSemver(ver)+" < "+mcScSemver(ssMisc2CCFloor))
 	}
-	if !ssWriteSettingsUser(c, jsonObjSet(ssObjCopy(data), ssSCKey, "1h")) {
+	if !ssWriteSettingsUser(c, quality.JsonObjSet(ssObjCopy(data), ssSCKey, "1h")) {
 		return mcScResult("write-refused", false, mcScRefusal(c))
 	}
 	ssSCWriteMarker(c, pyx.JsonObj{
@@ -395,7 +398,7 @@ func mcScStatus(x *mcScEnv, now float64, useCache bool) (pyx.JsonObj, error) {
 	}
 	var hint any
 	if mcScIs1h(current) && marker == nil {
-		if ptQExists(filepath.Join(c.snap, ssSCMarkerName)) {
+		if quality.PtQExists(filepath.Join(c.snap, ssSCMarkerName)) {
 			hint = "the Token Optimizer marker is corrupt or unreadable, so " +
 				"`subagent-cache disable` cannot prove this tool set the key; " +
 				"remove the key from settings.json by hand if Token Optimizer " +
@@ -520,7 +523,7 @@ func mcScStatusDecision(state string, marker, judgeWith pyx.JsonObj, forceOn boo
 // mcScJudgeStrict is _subagent_cache_judge_payoff(payoff) where its exception
 // escapes (a traceback in Python): a clear error here.
 func mcScJudgeStrict(payoff pyx.JsonObj) (res pyx.JsonObj) {
-	if _, raised := platform.CatchAs[ssMiscAbort](func() { res = ssSCJudge(payoff) }); raised {
+	if _, raised := platform.CatchAs[dbcore.SsMiscAbort](func() { res = ssSCJudge(payoff) }); raised {
 		mcFail("judging the subagent cache payoff failed on a malformed verdict value")
 	}
 	return res
@@ -529,7 +532,7 @@ func mcScJudgeStrict(payoff pyx.JsonObj) (res pyx.JsonObj) {
 // mcScRecommendation is _subagent_cache_recommendation(state, current,
 // payoff, billing, post_enable_days) (nil: None; payoff nil: None).
 func mcScRecommendation(x *mcScEnv, state string, current any, payoff pyx.JsonObj, billing string, postDays *int64) (res pyx.JsonObj) {
-	defer platform.SwallowAs[ssMiscAbort]() // except Exception: return None
+	defer platform.SwallowAs[dbcore.SsMiscAbort]() // except Exception: return None
 	switch state {
 	case "platform-gap", "opted-out", "env-override", "external-setting", "unknown-settings":
 		return nil
@@ -688,7 +691,7 @@ func mcScCLI(x *mcScEnv, rest []string) int {
 		billing := x.dk.kwBillingMode()
 		r := mcScEnable(x, mcScNow())
 		if asJSON {
-			x.line(jsonDumpsIndent(append(ssObjCopy(r), pyx.JsonKV{K: "payoff", V: p}), true))
+			x.line(quality.JsonDumpsIndent(append(ssObjCopy(r), pyx.JsonKV{K: "payoff", V: p}), true))
 			return 0
 		}
 		x.line(mcScPayoffLines(p, billing))
@@ -702,7 +705,7 @@ func mcScCLI(x *mcScEnv, rest []string) int {
 	case "disable":
 		r := mcScDisable(x, mcScNow())
 		if asJSON {
-			x.line(jsonDumpsIndent(r, true))
+			x.line(quality.JsonDumpsIndent(r, true))
 			return 0
 		}
 		state := pyx.PtQGet(r, "state", nil)
@@ -718,7 +721,7 @@ func mcScCLI(x *mcScEnv, rest []string) int {
 		mcFail(mcScStatusFailed(exc)) // a traceback in Python
 	}
 	if asJSON {
-		x.line(jsonDumpsIndent(r, true))
+		x.line(quality.JsonDumpsIndent(r, true))
 		return 0
 	}
 	p, _ := pyx.PtQGet(r, "payoff", nil).(pyx.JsonObj)

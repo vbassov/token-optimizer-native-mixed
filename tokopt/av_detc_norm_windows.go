@@ -20,6 +20,8 @@ import (
 	"sync"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -636,7 +638,7 @@ type detcRedactor struct {
 
 func (r *detcRedactor) redact(text string) string {
 	if !r.used {
-		if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
+		if redact.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
 			msg, blocked := redact.RdCustomProblem()
 			if !blocked {
 				msg = "the redaction status file cannot be written"

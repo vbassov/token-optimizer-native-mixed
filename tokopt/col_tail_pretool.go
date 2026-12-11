@@ -12,6 +12,9 @@ import (
 	"path/filepath"
 	"sort"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -158,7 +161,7 @@ func colTailPretoolRow(e *store.ColEnv, fp, start, end string, ledger *colTailLe
 
 // colTailWalk is own_price_card._walk(facade, progress, start, end, budget, tier):
 // the updated progress and whether every transcript is done.
-func colTailWalk(e *store.ColEnv, c *dbCtx, progress pyx.JsonObj, start, end string, budget float64) (pyx.JsonObj, bool) {
+func colTailWalk(e *store.ColEnv, c *dbcore.DbCtx, progress pyx.JsonObj, start, end string, budget float64) (pyx.JsonObj, bool) {
 	all := colDepFindAllJSONL(e)
 	files := make([]string, len(all))
 	for i, f := range all {
@@ -229,7 +232,7 @@ func colTailWalk(e *store.ColEnv, c *dbCtx, progress pyx.JsonObj, start, end str
 			if !store.ColTruthy(add) {
 				add = int64(0)
 			}
-			metrics = jsonObjSet(metrics, k, colTailNumAdd(cur, add, "pretool_metrics_add"))
+			metrics = quality.JsonObjSet(metrics, k, colTailNumAdd(cur, add, "pretool_metrics_add"))
 		}
 		classes, ok := colGet(metrics, "classes").(pyx.JsonObj)
 		if !ok {
@@ -241,19 +244,19 @@ func colTailWalk(e *store.ColEnv, c *dbCtx, progress pyx.JsonObj, start, end str
 			if !has {
 				store.ColFail("pretool_metrics_classes_key")
 			}
-			classes = jsonObjSet(classes, k, colTailNumAdd(cur, colGet(add, k), "pretool_classes_add"))
+			classes = quality.JsonObjSet(classes, k, colTailNumAdd(cur, colGet(add, k), "pretool_classes_add"))
 		}
-		metrics = jsonObjSet(metrics, "classes", classes)
+		metrics = quality.JsonObjSet(metrics, "classes", classes)
 		into, ok := colGet(metrics, "model_classes").(pyx.JsonObj)
 		if !ok {
 			store.ColFail("pretool_metrics_model_classes")
 		}
-		metrics = jsonObjSet(metrics, "model_classes", colLFLMerge(into, colGet(priced, "model_classes"), 1.0))
+		metrics = quality.JsonObjSet(metrics, "model_classes", colLFLMerge(into, colGet(priced, "model_classes"), 1.0))
 	}
 	if ledger != nil {
-		progress = jsonObjSet(progress, "requests", ledger.obj())
+		progress = quality.JsonObjSet(progress, "requests", ledger.obj())
 	}
-	progress = jsonObjSet(progress, "metrics", metrics)
+	progress = quality.JsonObjSet(progress, "metrics", metrics)
 	keys := make([]string, 0, len(seen))
 	for k := range seen {
 		keys = append(keys, k)
@@ -263,8 +266,8 @@ func colTailWalk(e *store.ColEnv, c *dbCtx, progress pyx.JsonObj, start, end str
 	for i, k := range keys {
 		list[i] = k
 	}
-	progress = jsonObjSet(progress, "cursor", cursor)
-	progress = jsonObjSet(progress, "seen", list)
+	progress = quality.JsonObjSet(progress, "cursor", cursor)
+	progress = quality.JsonObjSet(progress, "seen", list)
 	return progress, cursor >= int64(len(files))
 }
 
@@ -283,10 +286,10 @@ func colTailUsable(e *store.ColEnv, m pyx.JsonObj) bool {
 }
 
 // colTailFillClasses is own_price_card._fill_classes(facade, state, budget, tier).
-func colTailFillClasses(e *store.ColEnv, c *dbCtx, state pyx.JsonObj, budget float64) pyx.JsonObj {
+func colTailFillClasses(e *store.ColEnv, c *dbcore.DbCtx, state pyx.JsonObj, budget float64) pyx.JsonObj {
 	w, isList := colGet(state, "window").([]any)
 	if !isList || len(w) != 2 {
-		return jsonObjSet(state, "classes_status", "unavailable")
+		return quality.JsonObjSet(state, "classes_status", "unavailable")
 	}
 	fill, isDict := colGet(state, "class_fill").(pyx.JsonObj)
 	var fm pyx.JsonObj
@@ -309,7 +312,7 @@ func colTailFillClasses(e *store.ColEnv, c *dbCtx, state pyx.JsonObj, budget flo
 	}
 	fill, done := colTailWalk(e, c, fill, start, end, budget)
 	if !done {
-		return jsonObjSet(state, "class_fill", fill)
+		return quality.JsonObjSet(state, "class_fill", fill)
 	}
 	kept := make(pyx.JsonObj, 0, len(state))
 	for _, kv := range state {
@@ -343,12 +346,12 @@ func colTailFillClasses(e *store.ColEnv, c *dbCtx, state pyx.JsonObj, budget flo
 			}
 			classes = append(classes, pyx.JsonKV{K: k, V: f * scale})
 		}
-		sm = jsonObjSet(sm, "classes", classes)
-		sm = jsonObjSet(sm, "model_classes", colLFLScale(colGet(fm, "model_classes"), scale))
-		state = jsonObjSet(state, "metrics", sm)
-		return jsonObjSet(state, "classes_filled_at", colTailNowISO())
+		sm = quality.JsonObjSet(sm, "classes", classes)
+		sm = quality.JsonObjSet(sm, "model_classes", colLFLScale(colGet(fm, "model_classes"), scale))
+		state = quality.JsonObjSet(state, "metrics", sm)
+		return quality.JsonObjSet(state, "classes_filled_at", colTailNowISO())
 	}
-	return jsonObjSet(state, "classes_status", "unavailable")
+	return quality.JsonObjSet(state, "classes_status", "unavailable")
 }
 
 // colTailPretoolAnchor is own_price_card.anchor_step(facade, budget). Its

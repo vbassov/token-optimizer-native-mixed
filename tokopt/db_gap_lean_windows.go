@@ -24,6 +24,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -39,14 +42,14 @@ const dbGapLeanMargin = 86400 + 180 // lean_resume_receivers._MARGIN_S
 
 // dbGapLean holds what one build has read: transcript paths per session and per-file scans.
 type dbGapLean struct {
-	c       *dbCtx
+	c       *dbcore.DbCtx
 	paths   map[string]string
 	scans   map[string]dbGapLeanScanned
 	history map[string][]dbGapLeanComp
 }
 
 // dbGapLeanVerified mirrors verified_summary(days=days, since=since); nil when it raises.
-func dbGapLeanVerified(c *dbCtx, days int64, since string) any {
+func dbGapLeanVerified(c *dbcore.DbCtx, days int64, since string) any {
 	cutoff := since
 	if cutoff == "" {
 		d := days
@@ -61,7 +64,7 @@ func dbGapLeanVerified(c *dbCtx, days int64, since string) any {
 
 // dbGapLeanState is what this build has read of the transcripts (shared with
 // lean_resume_carry.summary, dsh_lean_carry_windows.go).
-func dbGapLeanState(c *dbCtx) *dbGapLean {
+func dbGapLeanState(c *dbcore.DbCtx) *dbGapLean {
 	return c.Memo("db_gap_lean.state", func() any {
 		return &dbGapLean{c: c, paths: map[string]string{}, scans: map[string]dbGapLeanScanned{},
 			history: map[string][]dbGapLeanComp{}}
@@ -73,13 +76,13 @@ func dbGapLeanState(c *dbCtx) *dbGapLean {
 func dbGapLeanTry(fn func()) bool {
 	exc, raised := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbGapLeanRaise, dbSvCoreRaise, store.ColDBError, colTBExc, store.ColHandoff:
+		case dbGapLeanRaise, dbcore.DbSvCoreRaise, store.ColDBError, colTBExc, store.ColHandoff:
 			return true
 		}
 		return false
 	})
 	if h, isHandoff := exc.(store.ColHandoff); isHandoff {
-		pyx.PtQFail("db_gap_lean_" + colReasonSlug(h.Why))
+		pyx.PtQFail("db_gap_lean_" + dbcore.ColReasonSlug(h.Why))
 	}
 	return raised
 }
@@ -130,7 +133,7 @@ func (g *dbGapLean) verifiedRun(cutoff string) any {
 		}
 		events++
 		saved := dbGapLeanInt(row.tokens)
-		tokens = ptQAddInt(tokens, ptQAddInt(max(0, saved), s.carryTokens))
+		tokens = quality.PtQAddInt(tokens, quality.PtQAddInt(max(0, saved), s.carryTokens))
 		cost = float64(cost + float64(s.oneshot+s.carryCost))
 	}
 	return pyx.JsonObj{{K: "events", V: events}, {K: "tokens_saved", V: tokens},
@@ -210,10 +213,10 @@ func dbGapLeanStr(v any) string {
 // sidFor is _sid_for(row, m) ("" = None).
 func (g *dbGapLean) sidFor(row dbGapLeanRow) string {
 	raw := row.sessionUUID
-	if !dbPricingSQLTruthy(raw) {
+	if !dbcore.DbPricingSQLTruthy(raw) {
 		raw = row.sessionID
 	}
-	if !dbPricingSQLTruthy(raw) {
+	if !dbcore.DbPricingSQLTruthy(raw) {
 		return ""
 	}
 	s := dbGapLeanStr(raw)
@@ -358,7 +361,7 @@ func (g *dbGapLean) resolvedRun() map[int64]string {
 			when = &e
 		}
 		sid := ""
-		if dbPricingSQLTruthy(r[2]) {
+		if dbcore.DbPricingSQLTruthy(r[2]) {
 			sid = dbGapLeanStr(r[2])
 		}
 		events[ident], prefixes[ident] = when, strings.ToLower(colTailRunePrefix(sid, 8))
@@ -550,7 +553,7 @@ func dbGapLeanSessionRows(db *platform.SqlDB) []dbGapLeanSessionRow {
 			pyx.PtQFail("db_gap_lean_receivers_empty_path") // Path('') is the working directory
 		}
 		var start any
-		if dbPricingSQLTruthy(r[2]) {
+		if dbcore.DbPricingSQLTruthy(r[2]) {
 			s := colTailRunePrefix(colTailStr(r[2], "lean_receivers_start_type"), 10)
 			if s != "" {
 				if s[0] >= 0x80 {

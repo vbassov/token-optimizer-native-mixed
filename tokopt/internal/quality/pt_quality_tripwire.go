@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_tripwire.go: measure.evaluate_cohort_tripwire(), the piggyback
 // quality_cache_gate runs after every due quality tick, ported from
@@ -27,9 +27,9 @@ const (
 	ptQTripwireTTL     = 300
 )
 
-// ptQTripwireSidecarRead is _read_tripwire_sidecar(return_corrupt=True):
+// PtQTripwireSidecarRead is _read_tripwire_sidecar(return_corrupt=True):
 // (data, corrupt). ok=false: the file holds JSON this port cannot judge.
-func ptQTripwireSidecarRead(snap string) (data pyx.JsonObj, corrupt, ok bool) {
+func PtQTripwireSidecarRead(snap string) (data pyx.JsonObj, corrupt, ok bool) {
 	path := filepath.Join(snap, ptQTripwireSidecar)
 	if _, err := os.Stat(path); err != nil {
 		return pyx.JsonObj{}, false, true
@@ -106,7 +106,7 @@ func ptQTripwireFresh(d pyx.JsonObj, now float64) bool {
 // planCohortTripwire: whether evaluate_cohort_tripwire would rewrite the
 // sidecar (ok=false: hand off).
 func ptQPlanCohortTripwire(snap string, now float64) (write, ok bool) {
-	d, corrupt, ok := ptQTripwireSidecarRead(snap)
+	d, corrupt, ok := PtQTripwireSidecarRead(snap)
 	if !ok {
 		return false, false
 	}
@@ -118,18 +118,18 @@ func ptQPlanCohortTripwire(snap string, now float64) (write, ok bool) {
 
 // runCohortTripwire is the recompute branch: lease, re-read, rewrite.
 func ptQRunCohortTripwire(snap string, remaining func() float64) {
-	ptQEvaluateTripwire(snap, remaining, false)
+	PtQEvaluateTripwire(snap, remaining, false)
 }
 
-// ptQEvaluateTripwire is runCohortTripwire; force skips the TTL fast path.
-func ptQEvaluateTripwire(snap string, remaining func() float64, force bool) {
+// PtQEvaluateTripwire is runCohortTripwire; force skips the TTL fast path.
+func PtQEvaluateTripwire(snap string, remaining func() float64, force bool) {
 	l := platform.NewPtLeaseOS(filepath.Join(snap, ptQTripwireLock), 0.075, true)
 	l.Deadline = platform.PtLeaseDeadline(remaining)
 	if !l.Acquire() {
 		return
 	}
 	defer l.Release()
-	d, corrupt, ok := ptQTripwireSidecarRead(snap)
+	d, corrupt, ok := PtQTripwireSidecarRead(snap)
 	if !ok || corrupt {
 		d = pyx.JsonObj{}
 	} else if !force && ptQTripwireFresh(d, platform.PtNow()) {
@@ -139,11 +139,11 @@ func ptQEvaluateTripwire(snap string, remaining func() float64, force bool) {
 	if !isDict {
 		promoted = pyx.JsonObj{}
 	}
-	ptQWriteTripwire(snap, ptQDemoted(d), promoted)
+	PtQWriteTripwire(snap, PtQDemoted(d), promoted)
 }
 
-// ptQDemoted is the sidecar's demoted cohorts, once each, sorted.
-func ptQDemoted(d pyx.JsonObj) [][2]string {
+// PtQDemoted is the sidecar's demoted cohorts, once each, sorted.
+func PtQDemoted(d pyx.JsonObj) [][2]string {
 	var demoted [][2]string
 	seen := map[[2]string]bool{}
 	if l, isList := pyx.PtQGet(d, "demoted", []any{}).([]any); isList {
@@ -167,8 +167,8 @@ func ptQDemoted(d pyx.JsonObj) [][2]string {
 	return demoted
 }
 
-// ptQWriteTripwire is _write_tripwire_sidecar(demoted, {}, promoted_at).
-func ptQWriteTripwire(snap string, demoted [][2]string, promoted pyx.JsonObj) {
+// PtQWriteTripwire is _write_tripwire_sidecar(demoted, {}, promoted_at).
+func PtQWriteTripwire(snap string, demoted [][2]string, promoted pyx.JsonObj) {
 	dem := make([]any, len(demoted))
 	for i, p := range demoted {
 		dem[i] = []any{p[0], p[1]}

@@ -33,6 +33,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -47,9 +49,6 @@ const (
 	// hook_io._STDIN_TIMEOUT and _STDIN_TOTAL_CAP: no EOF by then, skip.
 	hookStdinSilence = 500 * time.Millisecond
 	hookStdinTotal   = 5 * time.Second
-	// hook_fastpath._QUALITY_THROTTLE_S; a cache within the margin of due is
-	// left to the full run.
-	qualityThrottleS = 120.0
 	qualityMarginS   = 15.0
 )
 
@@ -287,5 +286,5 @@ func qualityTickIdle(sessionID string, now time.Time) bool {
 	if !st.Mode().IsRegular() {
 		return false
 	}
-	return now.Sub(st.ModTime()).Seconds() < qualityThrottleS-qualityMarginS
+	return now.Sub(st.ModTime()).Seconds() < quality.QualityThrottleS-qualityMarginS
 }

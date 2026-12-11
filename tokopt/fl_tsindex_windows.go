@@ -23,6 +23,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -100,9 +102,9 @@ func flPruneTranscriptIndex(dbPath string, stop, vacuumStop time.Time) int {
 		}
 		if flTSDeletePath(db, path, owned != nil) {
 			removed++
-			colTSMemoMu.Lock()
-			delete(colTSMemo, path)
-			colTSMemoMu.Unlock()
+			quality.ColTSMemoMu.Lock()
+			delete(quality.ColTSMemo, path)
+			quality.ColTSMemoMu.Unlock()
 		}
 	}
 	flTSReclaim(db, vacuumStop)
@@ -162,7 +164,7 @@ func flTSReclaim(db *platform.SqlDB, stop time.Time) {
 	}
 	// VACUUM writes the used pages once (through the WAL). It holds the write
 	// lock throughout; readers meanwhile serve what is already indexed
-	// (colTSRecordsPass falls back to a read when the lock is taken).
+	// (quality.ColTSRecordsPass falls back to a read when the lock is taken).
 	need := time.Duration(float64((pages-free)*pageSize) / flTSVacuumBytesPerS * float64(time.Second))
 	if time.Now().Add(need).After(stop) {
 		return // another day, with a fuller budget

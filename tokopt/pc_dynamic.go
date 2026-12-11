@@ -40,6 +40,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -155,7 +157,7 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 		platform.PtHandOff("snap_dir")
 		return false
 	}
-	e, live := ptQualityEnvLive(now)
+	e, live := quality.PtQualityEnvLive(now)
 	if !live {
 		platform.PtHandOff("env")
 		return false
@@ -393,13 +395,13 @@ func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string, er
 		}
 	}
 	errs = append([]string(nil), pcLast(errs, 5)...)
-	anchor = jsonObjSet(anchor, "errors", pcAnys(errs))
+	anchor = quality.JsonObjSet(anchor, "errors", pcAnys(errs))
 
 	dv, dHas := pyx.JsonObjGet(anchor, "decisions")
 	decisions = pcStrList(dv, dHas)
 	decisions = append(decisions, j.sessionDecisions(decisions, true)...)
 	decisions = append([]string(nil), pcLast(decisions, 5)...)
-	anchor = jsonObjSet(anchor, "decisions", pcAnys(decisions))
+	anchor = quality.JsonObjSet(anchor, "decisions", pcAnys(decisions))
 	j.anchor = pyx.JsonDumps(anchor, false, false)
 	return decisions, errs, nil
 }
@@ -438,18 +440,18 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 // ---- open work -----------------------------------------------------------------------------
 
 // bestCheckpoint is _best_checkpoint_for_session(sid, within_retention=True).
-func bestCheckpoint(e *platform.Env, sid string) *ptQCheckpoint {
+func bestCheckpoint(e *platform.Env, sid string) *quality.PtQCheckpoint {
 	safe := sid
 	if pyx.RuneLen(safe) < 6 {
 		safe = "unknown"
 	}
-	days := intEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)
-	cutoff := localNaive(e, e.Now).AddDate(0, 0, -int(max(-700000, min(700000, days))))
-	for _, cp := range listCheckpoints(e) {
-		if ptQCheckpointSession(cp.filename) != safe || cp.created.Before(cutoff) {
+	days := quality.IntEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)
+	cutoff := quality.LocalNaive(e, e.Now).AddDate(0, 0, -int(max(-700000, min(700000, days))))
+	for _, cp := range quality.ListCheckpoints(e) {
+		if quality.PtQCheckpointSession(cp.Filename) != safe || cp.Created.Before(cutoff) {
 			continue
 		}
-		if checkpointRestorable(e, cp.path) {
+		if quality.CheckpointRestorable(e, cp.Path) {
 			c := cp
 			return &c
 		}
@@ -462,7 +464,7 @@ func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, cl
 	protected = map[string]bool{}
 	var side pyx.JsonObj
 	if cp := bestCheckpoint(j.e, j.sid); cp != nil {
-		side = readCheckpointSidecar(j.e, cp.path)
+		side = quality.ReadCheckpointSidecar(j.e, cp.Path)
 	}
 	ts2, _ := pcGet(side, "task_state").(pyx.JsonObj)
 	if len(ts2) > 0 {

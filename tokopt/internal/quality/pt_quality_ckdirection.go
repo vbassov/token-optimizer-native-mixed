@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_ckdirection.go: checkpoint_direction.py (bounded recovery of the
 // recent user direction and the checkpoint constraints) plus the task-text
@@ -35,17 +35,17 @@ var (
 	ptQDirRuleRe = pyx.LazyPy(`(?:\b(?:never|always|must|don['’]t|do not|only|cap)\b|^no\s+(?!no\b)\w+)`, pyx.ReI)
 	ptQDirPingRe = pyx.LazyPy(`^(?:ok(?:ay)?|yes|yep|no|nope|thanks|thank you|continue|proceed|go on|remove|`+
 		`status(?:\s+(?:plz|please))?|/\S+)[.!?\s]*$`, pyx.ReI)
-	ptQSlashCommandRe = pyx.LazyPy(`<command-name>\s*/?\s*([A-Za-z0-9:_+.-]+)\s*</command-name>`, 0)
+	PtQSlashCommandRe = pyx.LazyPy(`<command-name>\s*/?\s*([A-Za-z0-9:_+.-]+)\s*</command-name>`, 0)
 
 	// measure._HARNESS_TASK_PREFIXES
-	ptQHarnessTaskPrefixes = []string{
+	PtQHarnessTaskPrefixes = []string{
 		"<local-command-caveat>", "<local-command-stdout>",
 		"<local-command-stderr>", "<task-notification>",
 		"[SYSTEM NOTIFICATION", "[Request interrupted by user",
 		"Your response above was cut off mid-stream",
 	}
 	// measure._LOCAL_SLASH_COMMANDS
-	ptQLocalSlashCommands = map[string]bool{
+	PtQLocalSlashCommands = map[string]bool{
 		"add-dir": true, "agents": true, "bug": true, "config": true, "context": true, "continue": true,
 		"cost": true, "doctor": true, "exit": true, "export": true, "fast": true, "feedback": true,
 		"help": true, "hooks": true, "ide": true, "init": true, "login": true, "logout": true,
@@ -58,7 +58,7 @@ var (
 
 // ptQCommandTagLen matches _COMMAND_TASK_TAG_RE (`\s*<command-(name|message|args)>`)
 // at byte offset pos: the tag name and the byte offset right after it.
-func ptQCommandTag(text string, pos int) (name string, end int, ok bool) {
+func PtQCommandTag(text string, pos int) (name string, end int, ok bool) {
 	i := pos
 	for i < len(text) {
 		r, n := utf8.DecodeRuneInString(text[i:])
@@ -83,7 +83,7 @@ func ptQCommandTag(text string, pos int) (name string, end int, ok bool) {
 // installedSkill is "_resolve_installed_skill(name) is not None" for a name
 // without ":" (the built-in command names).
 func installedSkill(e *platform.Env, name string) bool {
-	ok, names, nameToDir := colScanSkills(&store.ColEnv{Env: e})
+	ok, names, nameToDir := ColScanSkills(&store.ColEnv{Env: e})
 	if !ok {
 		return false
 	}
@@ -99,7 +99,7 @@ func commandTaskText(e *platform.Env, text string) string {
 		if pyx.StripSpace(text[pos:]) == "" {
 			break
 		}
-		name, tagEnd, ok := ptQCommandTag(text, pos)
+		name, tagEnd, ok := PtQCommandTag(text, pos)
 		if !ok {
 			return ""
 		}
@@ -115,7 +115,7 @@ func commandTaskText(e *platform.Env, text string) string {
 		fields[name] = text[tagEnd:end]
 		pos = end + len(closeTag)
 	}
-	m := pyx.ReFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
+	m := pyx.ReFullmatch(PtQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
 	if m == nil {
 		return ""
 	}
@@ -125,7 +125,7 @@ func commandTaskText(e *platform.Env, text string) string {
 		return ""
 	}
 	args := pyx.StripSpace(fields["args"])
-	if args == "" && ptQLocalSlashCommands[lower] && !installedSkill(e, name) {
+	if args == "" && PtQLocalSlashCommands[lower] && !installedSkill(e, name) {
 		return ""
 	}
 	if args != "" {
@@ -181,7 +181,7 @@ func taskUserText(e *platform.Env, rec pyx.JsonObj) string {
 			continue
 		}
 		harness := false
-		for _, pre := range ptQHarnessTaskPrefixes {
+		for _, pre := range PtQHarnessTaskPrefixes {
 			if strings.HasPrefix(text, pre) {
 				harness = true
 				break

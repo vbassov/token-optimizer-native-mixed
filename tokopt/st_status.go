@@ -13,6 +13,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -57,6 +59,6 @@ func stStatusUpdate(path, key string, entry pyx.JsonObj, onUnsure func() (pyx.Js
 			return
 		}
 	}
-	data = jsonObjSet(data, key, entry)
-	stWriteStatus(path, jsonDumpsIndent(data, true))
+	data = quality.JsonObjSet(data, key, entry)
+	stWriteStatus(path, quality.JsonDumpsIndent(data, true))
 }

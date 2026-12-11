@@ -31,6 +31,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -47,7 +49,7 @@ type upsBoot struct {
 func (t *upsTick) bootMarker(in map[string]any) (marker string, done bool) {
 	switch v := in["session_id"].(type) {
 	case string:
-		if m, ok := onceMarker(t.e, "quality-cache-force", v); ok {
+		if m, ok := quality.OnceMarker(t.e, "quality-cache-force", v); ok {
 			marker = m
 		}
 	case nil:
@@ -56,7 +58,7 @@ func (t *upsTick) bootMarker(in map[string]any) (marker string, done bool) {
 			pyx.PtQFail("session_id of an unusual type")
 		}
 	}
-	return marker, marker != "" && ptQExists(marker)
+	return marker, marker != "" && quality.PtQExists(marker)
 }
 
 // planBootRetry plans `_sub_quality_cache_force` for the case that the first
@@ -69,7 +71,7 @@ func (t *upsTick) planBootRetry(in map[string]any) {
 	}
 	f := &pcPost{e: t.e, plan: t.plan, bootstrap: true, msgs: t.msgs}
 	f.planFollow()
-	tickCheckpoints(t.e, t.plan, f.finalResult, f.finalWrite, true) // a capture this port cannot build hands off now
+	quality.TickCheckpoints(t.e, t.plan, f.finalResult, f.finalWrite, true) // a capture this port cannot build hands off now
 	t.retry = &upsBoot{run: f, marker: marker}
 }
 
@@ -86,11 +88,11 @@ func (t *upsTick) planBootByIdentity(in map[string]any, sj, cachePath string) {
 
 // planForced plans one `quality-cache --force` of sj against the current state.
 func planForced(e *platform.Env, sj, cachePath string) *pcPost {
-	f := &pcPost{e: e, bootstrap: !ptQExists(cachePath)}
-	f.plan = planQualityCacheBody(e, sj, cachePath)
-	f.msgs = planTickMessages(e, f.plan)
+	f := &pcPost{e: e, bootstrap: !quality.PtQExists(cachePath)}
+	f.plan = quality.PlanQualityCacheBody(e, sj, cachePath)
+	f.msgs = quality.PlanTickMessages(e, f.plan)
 	f.planFollow()
-	tickCheckpoints(e, f.plan, f.finalResult, f.finalWrite, true)
+	quality.TickCheckpoints(e, f.plan, f.finalResult, f.finalWrite, true)
 	return f
 }
 
@@ -98,7 +100,7 @@ func planForced(e *platform.Env, sj, cachePath string) *pcPost {
 // the cache is missing, the short refresh lease otherwise.
 func (t *upsTick) lockLease(remaining func() float64, stderr *strings.Builder) *platform.PtLease {
 	if !t.bootstrap {
-		return t.plan.lock(t.e, remaining, func(s string) { stderr.WriteString(s) })
+		return t.plan.Lock(t.e, remaining, func(s string) { stderr.WriteString(s) })
 	}
 	return (&pcPost{e: t.e, plan: t.plan, bootstrap: true}).lock(remaining, stderr)
 }
@@ -107,12 +109,12 @@ func (t *upsTick) lockLease(remaining func() float64, stderr *strings.Builder) *
 // waited for the lease finds the cache another process just wrote.
 func (t *upsTick) cacheWrittenByOther() bool {
 	p := t.plan
-	return ptQExists(p.cachePath) && len(ptQReadQualityCache(p.cachePath)) > 0
+	return quality.PtQExists(p.CachePath) && len(quality.PtQReadQualityCache(p.CachePath)) > 0
 }
 
 // runBootRetry is the runner's recovery branch: only when the cache it looks at
 // is still missing after the --warn call.
-func (t *upsTick) runBootRetry(r *ptRun, stderr *strings.Builder) string {
+func (t *upsTick) runBootRetry(r *quality.PtRun, stderr *strings.Builder) string {
 	b := t.retry
 	if b == nil {
 		return ""
@@ -123,9 +125,9 @@ func (t *upsTick) runBootRetry(r *ptRun, stderr *strings.Builder) string {
 		func() {
 			defer func() { _ = recover() }() // past the plan nothing can be handed off
 			t.e.Now = time.Now()             // the second call stamps its own timestamp
-			run = planForced(t.e, b.sj, cachePathFor(t.e, b.sj))
+			run = planForced(t.e, b.sj, quality.CachePathFor(t.e, b.sj))
 		}()
-	case t.plan == nil || ptQExists(t.plan.cachePath):
+	case t.plan == nil || quality.PtQExists(t.plan.CachePath):
 		return ""
 	}
 	if run == nil {
@@ -138,9 +140,9 @@ func (t *upsTick) runBootRetry(r *ptRun, stderr *strings.Builder) string {
 		stderr.WriteString("--- quality-cache --force (bootstrap) ---\n" + diag.String())
 	}
 	// `score is not None`: this run wrote the cache (its timestamp is in it).
-	if b.marker != "" && ptQExists(p.cachePath) {
-		got := pyx.PtQGet(ptQReadQualityCache(p.cachePath), "timestamp", nil)
-		if got != nil && got == pyx.PtQGet(p.result, "timestamp", nil) {
+	if b.marker != "" && quality.PtQExists(p.CachePath) {
+		got := pyx.PtQGet(quality.PtQReadQualityCache(p.CachePath), "timestamp", nil)
+		if got != nil && got == pyx.PtQGet(p.Result, "timestamp", nil) {
 			if os.MkdirAll(filepath.Dir(b.marker), 0o777) == nil {
 				_ = os.WriteFile(b.marker, []byte(`{"ts": `+pyx.Itoa64(time.Now().UnixMilli())+`}`), 0o666)
 			}

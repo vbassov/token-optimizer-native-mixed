@@ -16,6 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -23,20 +26,15 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// upsPriceTables is PRICING_TIERS[tier]["claude_models"] and ["claude_models_lc"].
-type upsPriceTables struct {
-	models, lc map[string]map[string]float64
-}
-
-// upsPriceTables is the cards of a tier as measure.py leaves them after
+// dbcore.UpsPriceTables is the cards of a tier as measure.py leaves them after
 // import: the built-in literals, then pricing/prices.json (or its override).
-func ptQEnvUpsPriceTables(e *platform.Env, tier string) upsPriceTables {
+func ptQEnvUpsPriceTables(e *platform.Env, tier string) dbcore.UpsPriceTables {
 	prices := prices.ColLoadPrices(&store.ColEnv{Env: e})
 	t := prices[tier]
 	if t == nil {
 		t = prices["anthropic"]
 	}
-	return upsPriceTables{models: t.Models, lc: t.Lc}
+	return dbcore.UpsPriceTables{Models: t.Models, Lc: t.Lc}
 }
 
 var (
@@ -63,7 +61,7 @@ func upsClaudePriceKey(model string, models map[string]map[string]float64) strin
 				return k
 			}
 		}
-		return ptQNormalizeModelName(model)
+		return quality.PtQNormalizeModelName(model)
 	}
 	if m := pyx.ReSearch(upsGenerationRe(), lower); m != nil {
 		family, _ := pyx.PtQGroup(m, 1)
@@ -94,71 +92,13 @@ func upsClaudePriceKey(model string, models map[string]map[string]float64) strin
 			return "fable"
 		}
 	}
-	return ptQNormalizeModelName(model)
-}
-
-var (
-	upsExactSuffixA = pyx.LazyRe(`(?:-v[0-9]+:[0-9]+|@[0-9]{8})$`)
-	upsExactSuffixB = pyx.LazyRe(`-(?:[0-9]{8}|[0-9]{4}-[0-9]{2}-[0-9]{2})$`)
-	upsExactLegacy  = pyx.LazyRe(`^([0-9]+)(?:[-.]([0-9]+))?-(opus|sonnet|haiku)$`)
-)
-
-// upsExactCard is savings._counted_exact_card(model, tier_data, prompt_tokens):
-// without a prompt length (nil) a card that also has a long-context table is
-// not resolved.
-func upsExactCard(model string, t upsPriceTables, prompt *int64) map[string]float64 {
-	if model == "" {
-		return nil
-	}
-	value := pyx.PtStripProviderPrefixes(model)
-	value = upsExactSuffixA().ReplaceAllString(value, "")
-	value = upsExactSuffixB().ReplaceAllString(value, "")
-	value = strings.TrimPrefix(value, "claude-")
-	if value == "mythos" {
-		value = "fable"
-	}
-	key := strings.ReplaceAll(strings.ReplaceAll(value, "-", "_"), ".", "_")
-	if strings.HasPrefix(key, "mythos_") {
-		key = "fable_" + key[len("mythos_"):]
-	}
-	pick := func(k string) (map[string]float64, bool) {
-		card, has := t.models[k]
-		if !has {
-			return nil, false
-		}
-		if lcCard, long := t.lc[k]; long {
-			if prompt == nil {
-				return nil, true // prompt_tokens is None: not resolved
-			}
-			if *prompt > 100_000 { // ANTHROPIC_LONG_CONTEXT_INPUT_THRESHOLD
-				return lcCard, true
-			}
-		}
-		return card, true
-	}
-	if card, has := pick(key); has {
-		return card
-	}
-	if m := upsExactLegacy().FindStringSubmatch(value); m != nil {
-		major, minor, family := m[1], m[2], m[3]
-		k := family + "_" + major
-		if minor != "" {
-			k += "_" + minor
-		}
-		if card, has := pick(k); has {
-			return card
-		}
-		if major == "3" && family == "sonnet" && (minor == "" || minor == "5" || minor == "7") {
-			return t.models["sonnet_legacy"]
-		}
-	}
-	return nil
+	return quality.PtQNormalizeModelName(model)
 }
 
 // upsExactRate is counted_pricing_v5.resume_lean_log_rate for an open
 // session_log: the rate on the exact card of the model the session recorded,
 // 0 for None.
-func upsExactRate(e *platform.Env, sidSafe, family, rateKey string, t upsPriceTables) float64 {
+func upsExactRate(e *platform.Env, sidSafe, family, rateKey string, t dbcore.UpsPriceTables) float64 {
 	path, ok := e.TrendsDB()
 	if !ok {
 		return 0
@@ -237,7 +177,7 @@ func upsExactRate(e *platform.Env, sidSafe, family, rateKey string, t upsPriceTa
 			best = it
 		}
 	}
-	card := upsExactCard(best.model, t, nil)
+	card := dbcore.UpsExactCard(best.model, t, nil)
 	rate, has := card[rateKey]
 	if rateKey == "cache_write_1h" && (!has || math.IsNaN(rate) || math.IsInf(rate, 0)) {
 		rate, has = card["cache_write"]
@@ -268,13 +208,13 @@ func upsPlanResumeBook(e *platform.Env, sidSafe, receiver string, saved int64, m
 		pyx.PtQFail("trends.db that _init_trends_db would still migrate or create")
 	}
 	if model == "" {
-		model = resolveSessionModel(e, sidSafe)
+		model = quality.ResolveSessionModel(e, sidSafe)
 	}
-	tier := pricingTier(e)
+	tier := quality.PricingTier(e)
 	tables := ptQEnvUpsPriceTables(e, tier)
-	card, has := tables.models[model]
+	card, has := tables.Models[model]
 	if !has {
-		card = tables.models["sonnet"]
+		card = tables.Models["sonnet"]
 	}
 	perMtok := card[rateKey]
 	if perMtok == 0 {
@@ -291,7 +231,7 @@ func upsPlanResumeBook(e *platform.Env, sidSafe, receiver string, saved int64, m
 	if receiver != "" {
 		detail += " receiver=" + pyx.PtSanitizeSessionID(receiver)
 	}
-	stored := upsClaudePriceKey(model, tables.models)
+	stored := upsClaudePriceKey(model, tables.Models)
 	if stored == "" {
 		stored = "sonnet"
 	}

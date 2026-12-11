@@ -16,11 +16,13 @@ package main
 //	  limit_units.limit_units / model_card_ratios / _resolve_card  dbRunwayPlanLimits
 //
 // SQL errors and the int() / float() raises these lines reproduce are Python exceptions
-// (dbRunwayExc): the caller's except clause decides what they do.
+// (dbcore.DbRunwayExc): the caller's except clause decides what they do.
 
 import (
 	"errors"
 	"strings"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -51,7 +53,7 @@ func dbRunwayQuery(db *platform.SqlDB, q string, args ...any) [][]any {
 
 // dbRunwayColumns is {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}.
 func dbRunwayColumns(db *platform.SqlDB, table string) map[string]bool {
-	cols, err := dbPricingColumns(db, table)
+	cols, err := dbcore.DbPricingColumns(db, table)
 	if err != nil {
 		if store.ColDBErr(err) != nil {
 			dbRunwayRaise("sqlite")
@@ -104,7 +106,7 @@ type dbRunwayTraffic struct {
 
 // dbRunwayLedger is runway_snapshot's first try block: (traffic, saved), ok=false where it
 // returned None.
-func dbRunwayLedger(c *dbCtx) (tr dbRunwayTraffic, saved int64, ok bool) {
+func dbRunwayLedger(c *dbcore.DbCtx) (tr dbRunwayTraffic, saved int64, ok bool) {
 	caught := dbRunwayCatch(func() {
 		db := dbSvCoreDB(c)
 		cutoff := dbSvCoreCutoffISO(c, dbRunwayDays)
@@ -134,7 +136,7 @@ func dbRunwayInputTraffic(db *platform.SqlDB, start, end string) dbRunwayTraffic
 		src := own
 		if own == nil {
 			src = merged
-			if !dbPricingSQLTruthy(merged) {
+			if !dbcore.DbPricingSQLTruthy(merged) {
 				src = "null"
 			}
 		}
@@ -175,7 +177,7 @@ type dbRunwayEventTotal struct {
 // dbRunwaySavedTokens is _runway_saved_tokens(conn, cutoff).
 func dbRunwaySavedTokens(db *platform.SqlDB, cutoff string) int64 {
 	table := store.ColCountedTable(db, "savings_events")
-	expr := dbPricingReexpandType("")
+	expr := dbcore.DbPricingReexpandType("")
 	if !dbRunwayColumns(db, table)["detail"] {
 		expr = "event_type"
 	}
@@ -293,14 +295,14 @@ func dbRunwaySavedTokens(db *platform.SqlDB, cutoff string) int64 {
 
 // dbRunwaySafeExtraWork is safe_extra_work(facade, conn, 30): a float64, or nil for None
 // (no priced usage, or any exception).
-func dbRunwaySafeExtraWork(c *dbCtx) (out any) {
+func dbRunwaySafeExtraWork(c *dbcore.DbCtx) (out any) {
 	if dbRunwayCatch(func() { out = dbRunwayExtraWork(c) }) {
 		return nil
 	}
 	return out
 }
 
-func dbRunwayExtraWork(c *dbCtx) any {
+func dbRunwayExtraWork(c *dbcore.DbCtx) any {
 	summary := dbRunwayMergedSummary(c)
 	db := dbSvCoreDB(c)
 	cutoff := dbSvCoreCutoffDate(c, dbRunwayDays)
@@ -309,7 +311,7 @@ func dbRunwayExtraWork(c *dbCtx) any {
 	actual := 0.0
 	for _, r := range dbRunwayQuery(db, "SELECT "+parent+" FROM session_log WHERE "+side) {
 		src := r[0]
-		if !dbPricingSQLTruthy(src) {
+		if !dbcore.DbPricingSQLTruthy(src) {
 			src = "{}"
 		}
 		v, ok := dbRunwayLoads(src)
@@ -343,7 +345,7 @@ func dbRunwayExtraWork(c *dbCtx) any {
 // dbRunwayRowCost adds one session row's priced usage to actual; a raise inside the row (an
 // AttributeError on a non-dict, int() of a bad value) skips the rest of the row, keeping what
 // it added before.
-func dbRunwayRowCost(c *dbCtx, daily pyx.JsonObj, cutoff, today string, actual float64) float64 {
+func dbRunwayRowCost(c *dbcore.DbCtx, daily pyx.JsonObj, cutoff, today string, actual float64) float64 {
 	for _, day := range daily {
 		if !(cutoff <= day.K && day.K <= today) {
 			continue
@@ -353,7 +355,7 @@ func dbRunwayRowCost(c *dbCtx, daily pyx.JsonObj, cutoff, today string, actual f
 			return actual
 		}
 		for _, mu := range models {
-			if !dbPricingIsPriced(c, mu.K, "") {
+			if !dbcore.DbPricingIsPriced(c, mu.K, "") {
 				continue
 			}
 			usage, isDict := mu.V.(pyx.JsonObj)
@@ -362,13 +364,13 @@ func dbRunwayRowCost(c *dbCtx, daily pyx.JsonObj, cutoff, today string, actual f
 			}
 			var n [4]int64
 			for i, k := range []string{"fresh_input", "output", "cache_read", "cache_create"} {
-				v, ok := dbPricingIntOrSkip(dbRunwayGet(usage, k))
+				v, ok := dbcore.DbPricingIntOrSkip(dbRunwayGet(usage, k))
 				if !ok {
 					return actual
 				}
 				n[i] = v
 			}
-			actual = float64(actual + dbPricingModelCost(c, mu.K, n[0], n[1], n[2], n[3], "", nil, nil, false))
+			actual = float64(actual + dbcore.DbPricingModelCost(c, mu.K, n[0], n[1], n[2], n[3], "", nil, nil, false))
 		}
 	}
 	return actual
@@ -379,7 +381,7 @@ func dbRunwayRowCost(c *dbCtx, daily pyx.JsonObj, cutoff, today string, actual f
 // computed (oneshot_pricing before the counted classes, the cold-guard estimate before the
 // refresh). savings.build_memo is off with either switch at "0" (the CI comparison runs so);
 // the view is then computed again, after cold_guard's refresh.
-func dbRunwayMergedSummary(c *dbCtx) pyx.JsonObj {
+func dbRunwayMergedSummary(c *dbcore.DbCtx) pyx.JsonObj {
 	parts := map[string]any{}
 	for _, kv := range dbSvCoreMerged(c, dbRunwayDays, "") {
 		parts[kv.K] = kv.V
@@ -402,7 +404,7 @@ func dbRunwayMergedSummary(c *dbCtx) pyx.JsonObj {
 		parts["cold_guard_estimated"] = dbSvEstColdRefresh(c)
 	}
 	var s pyx.JsonObj
-	for _, k := range dbSavingsKeys {
+	for _, k := range dbcore.DbSavingsKeys {
 		if v, ok := parts[k]; ok {
 			s = append(s, pyx.JsonKV{K: k, V: v})
 		}
@@ -427,7 +429,7 @@ var dbRunwayClasses = [5]string{"input", "cache_write_5m", "cache_write_1h", "ca
 
 // dbRunwayPlanLimits is plan_limits_summary(facade, conn, 30) (no try: a raise is
 // runway_snapshot's).
-func dbRunwayPlanLimits(c *dbCtx) pyx.JsonObj {
+func dbRunwayPlanLimits(c *dbcore.DbCtx) pyx.JsonObj {
 	db := dbSvCoreDB(c)
 	cutoff := dbSvCoreCutoffDate(c, dbRunwayDays)
 	today := dbSmallNaive(c).Format("2006-01-02")
@@ -442,7 +444,7 @@ func dbRunwayPlanLimits(c *dbCtx) pyx.JsonObj {
 	var weights []weight
 	for _, r := range dbRunwayQuery(db, "SELECT "+parent+" FROM session_log WHERE "+side) {
 		src := r[0]
-		if !dbPricingSQLTruthy(src) {
+		if !dbcore.DbPricingSQLTruthy(src) {
 			src = "{}"
 		}
 		v, ok := dbRunwayLoads(src)
@@ -536,7 +538,7 @@ func dbRunwayPlanLimits(c *dbCtx) pyx.JsonObj {
 }
 
 // dbRunwayLimitUnits is limit_units({"model": model, **usage}) (tier None, per_request False).
-func dbRunwayLimitUnits(c *dbCtx, model string, usage pyx.JsonObj) dbRunwayLU {
+func dbRunwayLimitUnits(c *dbcore.DbCtx, model string, usage pyx.JsonObj) dbRunwayLU {
 	if _, has := pyx.JsonObjGet(usage, "model"); has {
 		pyx.PtQFail("db_runway_usage_model_key") // **usage would replace the model
 	}
@@ -566,7 +568,7 @@ func dbRunwayLimitUnits(c *dbCtx, model string, usage pyx.JsonObj) dbRunwayLU {
 	priced := false
 	var crRatio, outRatio float64
 	if model != "" {
-		card := dbPricingTables(c).Card(model, dbPricingTier(c))
+		card := dbcore.DbPricingTables(c).Card(model, dbcore.DbPricingTier(c))
 		if card.Kind == "claude" && len(card.Rates) > 0 {
 			if inpRate := card.Rates["input"]; inpRate > 0 {
 				crRatio = float64(card.Rates["cache_read"] / inpRate)

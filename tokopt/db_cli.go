@@ -16,6 +16,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -31,14 +33,14 @@ func runDashboardBuild(args []string) int {
 	if err := fl.Parse(args); err != nil || fl.NArg() != 0 || *days < 0 {
 		return 2
 	}
-	now, err := dbClock(os.Getenv)
+	now, err := dbcore.DbClock(os.Getenv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard-build:", err)
 		return 2
 	}
-	var c *dbCtx
+	var c *dbcore.DbCtx
 	if err := dbRecover(func() (err error) {
-		c, err = dbNewCtx(now)
+		c, err = dbcore.DbNewCtx(now)
 		return err
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard-build:", err)
@@ -70,7 +72,7 @@ func runDashboardBuild(args []string) int {
 
 // dbDump is the A/B mode (the Python-era harness hook_equivalence_dashboard.py,
 // in git history: `git show a4a4ad61^:native/tests/hook_equivalence_dashboard.py`).
-func dbDump(c *dbCtx, dir string) error {
+func dbDump(c *dbcore.DbCtx, dir string) error {
 	built, err := dbBuild(c, nil)
 	if err != nil {
 		return err

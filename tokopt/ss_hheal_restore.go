@@ -20,6 +20,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -52,7 +54,7 @@ func ssHHealBackupScrubbed(c *ssCtx, destDir string) string {
 		return ""
 	}
 	dest := filepath.Join(destDir, "settings.json")
-	for i := 1; ptQExists(dest); i++ {
+	for i := 1; quality.PtQExists(dest); i++ {
 		dest = filepath.Join(destDir, "settings.json-"+strconv.Itoa(i))
 	}
 	clean, _ := ssScrub(c, live)
@@ -96,7 +98,7 @@ func ssHHealExtraKnownMarketplaces(c *ssCtx) pyx.JsonObj {
 			continue
 		}
 		if _, isStr := pyx.PtQGet(source, "source", nil).(string); isStr {
-			result = jsonObjSet(result, kv.K, pyx.JsonObj{{K: "source", V: source}})
+			result = quality.JsonObjSet(result, kv.K, pyx.JsonObj{{K: "source", V: source}})
 		}
 	}
 	if len(result) == 0 {
@@ -109,7 +111,7 @@ func ssHHealExtraKnownMarketplaces(c *ssCtx) pyx.JsonObj {
 // newest first (ok=false: Path.iterdir raised).
 func ssHHealFindJSONL(c *ssCtx, days int) ([]string, bool) {
 	base := filepath.Join(c.env.ClaudeDir, "projects")
-	if !ptQExists(base) {
+	if !quality.PtQExists(base) {
 		return nil, true
 	}
 	projects, err := os.ReadDir(base)
@@ -520,9 +522,9 @@ func ssHHealRestore(c *ssCtx, healDir string, data, highwater pyx.JsonObj, tombs
 		if v == nil {
 			continue
 		}
-		merged = jsonObjSet(merged, key, v)
+		merged = quality.JsonObjSet(merged, key, v)
 		restored = append(restored, key)
-		sources = jsonObjSet(sources, key, source)
+		sources = quality.JsonObjSet(sources, key, source)
 	}
 	if len(restored) == 0 {
 		return

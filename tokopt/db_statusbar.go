@@ -21,6 +21,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -37,10 +40,10 @@ const (
 // dbSBBucket is one session's realized savings (_realized_savings_buckets).
 type dbSBBucket func() (tokens int64, usd float64, err error)
 
-func dbSBDir(c *dbCtx) string             { return filepath.Join(c.SnapshotDir, "status-bar") }
-func dbSBCachePath(c *dbCtx) string       { return filepath.Join(dbSBDir(c), "global.json") }
-func dbSBLockPath(c *dbCtx) string        { return filepath.Join(dbSBDir(c), "global.refresh.lock") }
-func dbSBPendingGlob(dir string) []string { return dbSBList(dir, "global-pending-", ".json") }
+func dbSBDir(c *dbcore.DbCtx) string       { return filepath.Join(c.SnapshotDir, "status-bar") }
+func dbSBCachePath(c *dbcore.DbCtx) string { return filepath.Join(dbSBDir(c), "global.json") }
+func dbSBLockPath(c *dbcore.DbCtx) string  { return filepath.Join(dbSBDir(c), "global.refresh.lock") }
+func dbSBPendingGlob(dir string) []string  { return dbSBList(dir, "global-pending-", ".json") }
 
 // dbSBKey is _status_bar_key: a file-name-safe key for a session id.
 func dbSBKey(sid string) string {
@@ -115,7 +118,7 @@ func dbSBLoad(path string) (any, bool) {
 
 // dbSBStamp is data["computed_at"] when it is an int or float.
 func dbSBStamp(data any) (float64, bool) {
-	v, ok := dbGet(data, "computed_at")
+	v, ok := dbcore.DbGet(data, "computed_at")
 	if !ok {
 		return 0, false
 	}
@@ -123,12 +126,12 @@ func dbSBStamp(data any) (float64, bool) {
 	case nil, string, pyx.JsonObj, []any, map[string]any:
 		return 0, false
 	}
-	return dbNum(v).Float(), true
+	return dbcore.DbNum(v).Float(), true
 }
 
 // dbStatusBarReadCache is read_cache: the newest of global.json and the pending
 // copies, else the newest legacy per-session cache.
-func dbStatusBarReadCache(c *dbCtx) (pyx.JsonObj, bool) {
+func dbStatusBarReadCache(c *dbcore.DbCtx) (pyx.JsonObj, bool) {
 	type candidate struct {
 		data            pyx.JsonObj
 		stamp, attempt  float64
@@ -147,11 +150,11 @@ func dbStatusBarReadCache(c *dbCtx) (pyx.JsonObj, bool) {
 			continue
 		}
 		cand := &candidate{data: data, stamp: stamp}
-		if a, present := dbGet(data, "last_attempt"); present {
+		if a, present := dbcore.DbGet(data, "last_attempt"); present {
 			switch a.(type) {
 			case nil, string, pyx.JsonObj, []any, map[string]any:
 			default:
-				cand.attempt = dbNum(a).Float()
+				cand.attempt = dbcore.DbNum(a).Float()
 			}
 		}
 		if st, err := os.Stat(p); err == nil {
@@ -168,7 +171,7 @@ func dbStatusBarReadCache(c *dbCtx) (pyx.JsonObj, bool) {
 	return dbSBSeedLegacy(c)
 }
 
-func dbSBSeedLegacy(c *dbCtx) (pyx.JsonObj, bool) {
+func dbSBSeedLegacy(c *dbcore.DbCtx) (pyx.JsonObj, bool) {
 	var data pyx.JsonObj
 	var newest float64
 	for _, p := range dbSBList(dbSBDir(c), "", ".json") {
@@ -181,7 +184,7 @@ func dbSBSeedLegacy(c *dbCtx) (pyx.JsonObj, bool) {
 		if !ok || !isObj {
 			continue
 		}
-		savings, _ := dbGet(d, "savings")
+		savings, _ := dbcore.DbGet(d, "savings")
 		stamp, hasStamp := dbSBStamp(d)
 		if _, isDict := savings.(pyx.JsonObj); !isDict || !hasStamp {
 			continue
@@ -193,19 +196,19 @@ func dbSBSeedLegacy(c *dbCtx) (pyx.JsonObj, bool) {
 	if data == nil {
 		return nil, false
 	}
-	data = jsonObjSet(data, "stale", true)
-	data = jsonObjSet(data, "last_attempt", 0)
-	data = jsonObjSet(data, "failures", 0)
-	data = jsonObjSet(data, "refresh_failed", false)
+	data = quality.JsonObjSet(data, "stale", true)
+	data = quality.JsonObjSet(data, "last_attempt", 0)
+	data = quality.JsonObjSet(data, "failures", 0)
+	data = quality.JsonObjSet(data, "refresh_failed", false)
 	_ = dbSBAtomicWrite(dbSBCachePath(c), data)
 	return data, true
 }
 
 // dbSBFreshStamp keeps computed_at strictly increasing inside the 1 s tie window.
-func dbSBFreshStamp(c *dbCtx, prior pyx.JsonObj) float64 {
-	now := dbEpoch(c.Now())
+func dbSBFreshStamp(c *dbcore.DbCtx, prior pyx.JsonObj) float64 {
+	now := dbcore.DbEpoch(c.Now())
 	previous, ok := dbSBStamp(prior)
-	if v, present := dbGet(prior, "computed_at"); !ok && present {
+	if v, present := dbcore.DbGet(prior, "computed_at"); !ok && present {
 		if s, isStr := v.(string); isStr {
 			f, err := strconv.ParseFloat(pyx.StripSpace(s), 64)
 			previous, ok = f, err == nil
@@ -219,20 +222,20 @@ func dbSBFreshStamp(c *dbCtx, prior pyx.JsonObj) float64 {
 
 // dbStatusBarWriteCache is write_cache. savings nil = the computation failed;
 // extras is poc_commands.status_extras (nil when it raised or has nothing).
-func dbStatusBarWriteCache(c *dbCtx, savings any, reason string, extras pyx.JsonObj) error {
+func dbStatusBarWriteCache(c *dbcore.DbCtx, savings any, reason string, extras pyx.JsonObj) error {
 	dir := dbSBDir(c)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return err
 	}
 	prior, havePrior := dbStatusBarReadCache(c)
 	failed := savings == nil
-	priorSavings, _ := dbGet(prior, "savings")
+	priorSavings, _ := dbcore.DbGet(prior, "savings")
 	stale := failed && havePrior && priorSavings != nil
 	failures := int64(0)
 	if failed {
 		before := pyx.I(0)
-		if v, ok := dbGet(prior, "failures"); ok {
-			before = dbNum(v)
+		if v, ok := dbcore.DbGet(prior, "failures"); ok {
+			before = dbcore.DbNum(v)
 		}
 		whole := before.I
 		if before.IsF {
@@ -243,7 +246,7 @@ func dbStatusBarWriteCache(c *dbCtx, savings any, reason string, extras pyx.Json
 	var computed any
 	if stale {
 		savings = priorSavings
-		computed, _ = dbGet(prior, "computed_at")
+		computed, _ = dbcore.DbGet(prior, "computed_at")
 	} else {
 		computed = dbSBFreshStamp(c, prior)
 	}
@@ -257,7 +260,7 @@ func dbStatusBarWriteCache(c *dbCtx, savings any, reason string, extras pyx.Json
 	}
 	var lastAttempt any = 0
 	if failed {
-		lastAttempt = dbEpoch(c.Now())
+		lastAttempt = dbcore.DbEpoch(c.Now())
 	}
 	data := pyx.JsonObj{
 		{K: "schema", V: dbSBSchema}, {K: "computed_at", V: computed}, {K: "savings", V: savings}, {K: "reason", V: friendly},
@@ -265,7 +268,7 @@ func dbStatusBarWriteCache(c *dbCtx, savings any, reason string, extras pyx.Json
 		{K: "refresh_failed", V: failed && failures >= 2 && !noSavings},
 	}
 	for _, kv := range extras {
-		data = jsonObjSet(data, kv.K, kv.V)
+		data = quality.JsonObjSet(data, kv.K, kv.V)
 	}
 	err := dbSBAtomicWrite(dbSBCachePath(c), data)
 	switch {
@@ -276,7 +279,7 @@ func dbStatusBarWriteCache(c *dbCtx, savings any, reason string, extras pyx.Json
 	case err != nil:
 		return err
 	default:
-		dbSBDropOlderPending(dir, dbNum(computed).Float())
+		dbSBDropOlderPending(dir, dbcore.DbNum(computed).Float())
 	}
 	dbSBRetain(c, dir)
 	return nil
@@ -293,7 +296,7 @@ func dbSBDropOlderPending(dir string, computedAt float64) {
 	}
 }
 
-func dbSBRetain(c *dbCtx, dir string) {
+func dbSBRetain(c *dbcore.DbCtx, dir string) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -324,7 +327,7 @@ func dbHasAnySuffix(s string, suffixes ...string) bool {
 
 // ---- per-session figures -------------------------------------------------------
 
-func dbSBSessionPath(c *dbCtx, sid string) string {
+func dbSBSessionPath(c *dbcore.DbCtx, sid string) string {
 	return filepath.Join(dbSBDir(c), "session-"+dbSBKey(sid)+".session")
 }
 
@@ -341,8 +344,8 @@ func dbSBSessionValues(path string) (pyx.JsonObj, bool) {
 	if !ok {
 		return nil, false
 	}
-	tokens, ok1 := dbGet(v, "session_tokens")
-	usd, ok2 := dbGet(v, "session_usd")
+	tokens, ok1 := dbcore.DbGet(v, "session_tokens")
+	usd, ok2 := dbcore.DbGet(v, "session_usd")
 	if !ok1 || !ok2 {
 		return nil, false
 	}
@@ -352,14 +355,14 @@ func dbSBSessionValues(path string) (pyx.JsonObj, bool) {
 func dbSBMerge(savings, values pyx.JsonObj) pyx.JsonObj {
 	out := append(pyx.JsonObj{}, savings...)
 	for _, kv := range values {
-		out = jsonObjSet(out, kv.K, kv.V)
+		out = quality.JsonObjSet(out, kv.K, kv.V)
 	}
 	return out
 }
 
 // dbStatusBarForSession is for_session: the shared savings with this session's
 // own figures, reused for 300 s. nil savings stay nil.
-func dbStatusBarForSession(c *dbCtx, sid string, savings pyx.JsonObj, bucket dbSBBucket) pyx.JsonObj {
+func dbStatusBarForSession(c *dbcore.DbCtx, sid string, savings pyx.JsonObj, bucket dbSBBucket) pyx.JsonObj {
 	if savings == nil {
 		return nil
 	}
@@ -458,7 +461,7 @@ func dbSBSweep(dir string) {
 }
 
 // dbStatusBarAcquire takes the single refresh marker; "" = somebody else has it.
-func dbStatusBarAcquire(c *dbCtx) string {
+func dbStatusBarAcquire(c *dbcore.DbCtx) string {
 	lock := dbSBLockPath(c)
 	if os.MkdirAll(filepath.Dir(lock), 0o777) != nil {
 		return ""
@@ -486,16 +489,16 @@ func dbStatusBarAcquire(c *dbCtx) string {
 }
 
 // dbStatusBarAdopt: a detached child must still own the marker before it starts.
-func dbStatusBarAdopt(c *dbCtx, token string) bool {
+func dbStatusBarAdopt(c *dbcore.DbCtx, token string) bool {
 	return dbSBOwned(c, token, func(lock string) error { return dbSBPublish(lock, token) })
 }
 
 // dbStatusBarRelease removes the marker only while token still owns it.
-func dbStatusBarRelease(c *dbCtx, token string) bool {
+func dbStatusBarRelease(c *dbcore.DbCtx, token string) bool {
 	return dbSBOwned(c, token, os.Remove)
 }
 
-func dbSBOwned(c *dbCtx, token string, act func(lock string) error) bool {
+func dbSBOwned(c *dbcore.DbCtx, token string, act func(lock string) error) bool {
 	if token == "" {
 		return false
 	}

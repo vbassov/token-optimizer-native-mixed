@@ -20,6 +20,9 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -86,7 +89,7 @@ func runTrendsCmd(args []string) int {
 			return exit
 		}
 		c := rpDbCtx()
-		defer c.close()
+		defer c.Close()
 		c.Days = int(days)
 		res := dbTrendsCollectData(c, int(days))
 		if res == nil {
@@ -99,7 +102,7 @@ func runTrendsCmd(args []string) int {
 			pyx.PtQFail("trends that are not a dict")
 		}
 		if asJSON {
-			o.P(jsonDumpsIndent(ssStructObjDel(append(pyx.JsonObj{}, trends...), "trajectory"), true))
+			o.P(quality.JsonDumpsIndent(ssStructObjDel(append(pyx.JsonObj{}, trends...), "trajectory"), true))
 			return 0
 		}
 		rpTrendsText(o, trends, days)
@@ -293,7 +296,7 @@ func rpCoverageLabel(feature string) string {
 }
 
 // rpCompressionCoverage is trends._get_compression_coverage(days).
-func rpCompressionCoverage(c *dbCtx, days int64) pyx.JsonObj {
+func rpCompressionCoverage(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	dbCountedInitDB(c)
 	db, err := c.DB()
 	if err != nil {
@@ -452,12 +455,12 @@ func runCompressionStats(args []string) int {
 			pyx.PtQFail("--days beyond the date range")
 		}
 		c := rpDbCtx()
-		defer c.close()
+		defer c.Close()
 		summary := dbSvCoreCompressionSummary(c, days, "")
 		coverage := rpCompressionCoverage(c, days)
 		trip := rpCohortTripwireState(c.SnapshotDir)
 		if asJSON {
-			o.P(jsonDumpsIndent(pyx.JsonObj{{K: "summary", V: summary}, {K: "coverage", V: coverage}, {K: "cohort_tripwire", V: trip}}, true))
+			o.P(quality.JsonDumpsIndent(pyx.JsonObj{{K: "summary", V: summary}, {K: "coverage", V: coverage}, {K: "cohort_tripwire", V: trip}}, true))
 			return 0
 		}
 		o.P("\n  Compression Stats (" + rpStr(days) + "d)")
@@ -505,7 +508,7 @@ func runCompressionStats(args []string) int {
 					parts[i] = l[0].(string) + ":" + l[1].(string)
 				}
 				o.P("    demoted -> measure-only: " + strings.Join(parts, ", "))
-				o.P(mcCmdText(exFindPluginRoot(), "    re-promote via: measure.py cohorts promote <lang:band>"))
+				o.P(mcCmdText(dbcore.ExFindPluginRoot(), "    re-promote via: measure.py cohorts promote <lang:band>"))
 			}
 		}
 		o.P("")
@@ -527,10 +530,10 @@ func runCacheReport(args []string) int {
 			days = clamped
 		}
 		c := rpDbCtx()
-		defer c.close()
+		defer c.Close()
 		var report pyx.JsonObj
 		func() {
-			defer dbGuard(dbCacheGuard)
+			defer dbcore.DbGuard(dbcore.DbCacheGuard)
 			if verbose {
 				// --verbose: always fresh, never through the sidecar.
 				report = dbCacheTTLWasteDetail(c, days, true)
@@ -540,7 +543,7 @@ func runCacheReport(args []string) int {
 		}()
 		report = ssStructObjDel(append(pyx.JsonObj{}, report...), "_cached_ts")
 		if asJSON {
-			o.P(jsonDumpsIndent(report, true))
+			o.P(quality.JsonDumpsIndent(report, true))
 			return 0
 		}
 		o.P("\n  Cache Health — TTL/cache-expiry watchdog (" + rpStr(days) + "d)")

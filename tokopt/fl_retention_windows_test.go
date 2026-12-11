@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -84,7 +86,7 @@ func TestRetentionBeyondInt64SecondsDeletesNothing(t *testing.T) {
 	}
 
 	e := &platform.Env{CacheDir: dir, Now: time.Now(), Lookup: func(string) (string, bool) { return "999999999999999", true }}
-	cleanupQualityCache(e, false)
+	quality.CleanupQualityCache(e, false)
 	if _, err := os.Stat(cached); err != nil {
 		t.Errorf("the quality cache was removed: %v", err)
 	}

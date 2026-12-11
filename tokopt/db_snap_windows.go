@@ -24,14 +24,17 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "snapshot", Keys: []string{"snapshot"}, Build: dbSnapBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "snapshot", Keys: []string{"snapshot"}, Build: dbSnapBuild})
 }
 
-func dbSnapBuild(c *dbCtx) (pyx.JsonObj, error) {
+func dbSnapBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_snap_plugin_root_unknown") // _is_plugin_installed resolves measure.__file__
 	}
@@ -55,7 +58,7 @@ func dbSnapBuild(c *dbCtx) (pyx.JsonObj, error) {
 	}
 	totals := ssStructTotals(comps)
 	calibration := ssStructCalibration(totals, baselines)
-	window, source := detectContextWindow(c.Env)
+	window, source := quality.DetectContextWindow(c.Env)
 	return pyx.JsonObj{{K: "snapshot", V: pyx.JsonObj{
 		{K: "components", V: comps},
 		{K: "totals", V: totals},
@@ -68,7 +71,7 @@ func dbSnapBuild(c *dbCtx) (pyx.JsonObj, error) {
 
 // dbSnapForwardWarnings hands what the measurement wrote to sys.stderr (the
 // find_projects_dir mtime-guess warning) to the build's stderr.
-func dbSnapForwardWarnings(c *dbCtx, sc *ssCtx) {
+func dbSnapForwardWarnings(c *dbcore.DbCtx, sc *ssCtx) {
 	if c.Warn == nil {
 		return
 	}

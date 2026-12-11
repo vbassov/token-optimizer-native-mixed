@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -14,11 +16,11 @@ import (
 // are still answered.
 func TestDbSbarPayloadNoSavingsSkipsSavingsBlock(t *testing.T) {
 	snIsolate(t)
-	c, err := dbNewCtx(time.Now)
+	c, err := dbcore.DbNewCtx(time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer c.close()
+	defer c.Close()
 
 	// Without the flag the block runs: no trends.db and no cache say so (and
 	// start nothing).

@@ -21,6 +21,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -42,7 +44,7 @@ func ssEHDaemonReviveFirst(c *ssCtx) {
 	if ssDmnRemoteLean(c) || ssDmnSandboxed(c) {
 		return // noop-remote / noop-sandbox
 	}
-	argv := dmReviveArgv(c.plan.root)
+	argv := quality.DmReviveArgv(c.plan.root)
 	if argv == nil {
 		return
 	}
@@ -151,7 +153,7 @@ func ssEHConsoleFlash(c *ssCtx) {
 // ssDmnFlagFloat is float(_read_config_flag(key, 0) or 0), 0.0 where float()
 // raises.
 func ssDmnFlagFloat(c *ssCtx, key string) float64 {
-	if f, ok := ptQFloatOrZero(c.readConfigFlag(key, int64(0))); ok {
+	if f, ok := quality.PtQFloatOrZero(c.readConfigFlag(key, int64(0))); ok {
 		return f
 	}
 	return 0

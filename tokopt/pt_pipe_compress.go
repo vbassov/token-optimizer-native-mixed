@@ -9,6 +9,8 @@ package main
 import (
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -107,7 +109,7 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	}
 	j.logCommand = pyx.RuneHead(red, 100)
 	j.removedToks = max(0, ptTokensOf(cleaned)-ptTokensOf(j.candidate))
-	if !ptCompressionLogSure() {
+	if !quality.PtCompressionLogSure() {
 		return nil, false
 	}
 	return j, true
@@ -115,15 +117,15 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 
 // run archives the original and logs the event; it returns the emitted
 // output, or "" when the hook goes on to its next step.
-func (j *ptPipeJob) run(r *ptRun, covSID string) string {
+func (j *ptPipeJob) run(r *quality.PtRun, covSID string) string {
 	if j == nil || !j.archive {
 		return ""
 	}
-	r.redactStatus()
-	if !ptArchiveOriginal(r.snap, j.sid, j.key, j.stdout) || j.candidate == "" {
+	r.RedactStatus()
+	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	ptLogCompressionEvent(r.snap, ptCompressionEvent{feature: "pipe_compress", sessionID: covSID, commandPattern: j.logCommand,
+	ptLogCompressionEvent(r.Snap, ptCompressionEvent{feature: "pipe_compress", sessionID: covSID, commandPattern: j.logCommand,
 		tier: "measured", verified: true, qualityPreserved: true,
 		originalTokens: pyx.PtEstimateTokens(j.cleaned), compressedTokens: pyx.PtEstimateTokens(j.candidate)})
 	return j.candidate

@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -70,7 +72,7 @@ func ssHHealPlanRemovals(settings pyx.JsonObj, p *ssHHealProv) *ssHHealPlan {
 				kept = append(kept, hook)
 			}
 			if len(kept) > 0 {
-				newGroups = append(newGroups, jsonObjSet(ssObjCopy(grp), "hooks", kept))
+				newGroups = append(newGroups, quality.JsonObjSet(ssObjCopy(grp), "hooks", kept))
 			}
 		}
 		if len(newGroups) > 0 {
@@ -113,7 +115,7 @@ func ssHHealWriteBound(c *ssCtx, dest string, p *ssHHealProv) (int, *ssHHealPlan
 	if plan == nil || plan.removed == 0 || !ssHHealSameDest(c, dest) {
 		return 0, plan
 	}
-	ns := jsonObjSet(ssObjCopy(fresh), "hooks", plan.newHooks)
+	ns := quality.JsonObjSet(ssObjCopy(fresh), "hooks", plan.newHooks)
 	if !ssWriteSettingsLocked(c, ns, false, &identity) {
 		return 0, plan
 	}
@@ -123,7 +125,7 @@ func ssHHealWriteBound(c *ssCtx, dest string, p *ssHHealProv) (int, *ssHHealPlan
 // ssHHealFixMalformed is _fix_malformed_hook_commands() (hook_heal.heal_settings).
 func ssHHealFixMalformed(c *ssCtx) int {
 	sp := ssSettingsPath(c)
-	if !ptQExists(sp) {
+	if !quality.PtQExists(sp) {
 		return 0 // _read_settings_at: FileNotFoundError
 	}
 	dest := ssResolveLoose(sp)

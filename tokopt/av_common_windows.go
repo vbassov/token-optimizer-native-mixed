@@ -11,6 +11,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -18,9 +20,9 @@ import (
 )
 
 type avCtx struct {
-	c  *ssCtx   // paths, environment, buffered output
-	db *dbCtx   // the dashboard ports
-	sc *mcScEnv // subagent cache and usage recommendations
+	c  *ssCtx        // paths, environment, buffered output
+	db *dbcore.DbCtx // the dashboard ports
+	sc *mcScEnv      // subagent cache and usage recommendations
 }
 
 // avRun runs fn with the command context. Output is buffered and written only
@@ -50,11 +52,11 @@ func avRun(args []string, fn func(x *avCtx, rest []string) int) (code int) {
 	}
 	e.Warn = func(s string) { c.Warn(s) }
 	e.Out = nil
-	d, err := dbNewCtx(time.Now)
+	d, err := dbcore.DbNewCtx(time.Now)
 	if err != nil {
 		return avNoPort(err.Error())
 	}
-	defer d.close()
+	defer d.Close()
 	if d.PluginRoot == "" {
 		d.PluginRoot = c.plan.root
 	}

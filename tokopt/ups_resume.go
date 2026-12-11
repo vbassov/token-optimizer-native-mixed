@@ -23,6 +23,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -95,14 +97,14 @@ func upsResumeCuesOf(text string) upsCues {
 
 // upsPlanResume plans the resume branch for a prompt with a cwd: the job, or
 // nil for "no hint".
-func upsPlanResume(e *platform.Env, text, sid, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) *upsContJob {
+func upsPlanResume(e *platform.Env, text, sid, sidSafe, cwd string, cps []quality.PtQCheckpoint, cues upsCues) *upsContJob {
 	block, credit := upsResumeBlock(e, text, sidSafe, cwd, cps, cues)
 	if block == "" {
 		return nil
 	}
 	job := &upsContJob{hint: block, credit: credit, env: e}
 	tag := "resume-" + upsSHA1Hex(block)[:16]
-	if marker, ok := onceMarker(e, tag, sid); ok {
+	if marker, ok := quality.OnceMarker(e, tag, sid); ok {
 		if _, err := os.Lstat(marker); err == nil {
 			// An identical block was injected this session: only a credit is left.
 			if credit == nil {
@@ -119,7 +121,7 @@ func upsPlanResume(e *platform.Env, text, sid, sidSafe, cwd string, cps []ptQChe
 // upsResumeBlock is _continuity_resume_block(text, checkpoints, sid_safe, cwd):
 // the block ("" for none), after the savings credit of the session it
 // reconstructs was settled.
-func upsResumeBlock(e *platform.Env, text, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) (string, *upsResumeBook) {
+func upsResumeBlock(e *platform.Env, text, sidSafe, cwd string, cps []quality.PtQCheckpoint, cues upsCues) (string, *upsResumeBook) {
 	block, target := upsResumeBlockOf(e, text, sidSafe, cwd, cps, cues)
 	if block == "" {
 		return "", nil
@@ -127,7 +129,7 @@ func upsResumeBlock(e *platform.Env, text, sidSafe, cwd string, cps []ptQCheckpo
 	return block, upsCheckResumeCredit(e, target, block, sidSafe)
 }
 
-func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []ptQCheckpoint, cues upsCues) (string, string) {
+func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.PtQCheckpoint, cues upsCues) (string, string) {
 	if cwd == "" {
 		return "", ""
 	}
@@ -137,14 +139,14 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []ptQCheck
 			footer = "confident"
 		}
 		for _, cp := range cps {
-			fn := cp.filename
+			fn := cp.Filename
 			if sidSafe != "" && strings.Contains(fn, sidSafe) {
 				continue // same-session recovery is SessionStart/compact's job
 			}
 			if !strings.HasPrefix(upsLower(fn), cues.namedID) {
 				continue
 			}
-			if !upsInProject(readCheckpointSidecarSlim(e, cp.path), cwd) {
+			if !upsInProject(quality.ReadCheckpointSidecarSlim(e, cp.Path), cwd) {
 				continue
 			}
 			cpSid := upsFilenameSession(fn)
@@ -162,19 +164,19 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []ptQCheck
 
 	type scored struct {
 		score   float64
-		cp      ptQCheckpoint
+		cp      quality.PtQCheckpoint
 		sidecar pyx.JsonObj
 	}
 	var same []scored
 	for _, cp := range cps[:min(upsResumeScanLimit, len(cps))] {
-		if sidSafe != "" && sidSafe == ptQCheckpointSession(cp.filename) {
+		if sidSafe != "" && sidSafe == quality.PtQCheckpointSession(cp.Filename) {
 			continue
 		}
-		sidecar := readCheckpointSidecarSlim(e, cp.path)
+		sidecar := quality.ReadCheckpointSidecarSlim(e, cp.Path)
 		if !upsInProject(sidecar, cwd) {
 			continue
 		}
-		same = append(same, scored{upsResumeTopicScore(e, text, cp.path), cp, sidecar})
+		same = append(same, scored{upsResumeTopicScore(e, text, cp.Path), cp, sidecar})
 	}
 	if len(same) == 0 {
 		return "", ""
@@ -192,17 +194,17 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []ptQCheck
 			if same[i].score != same[j].score {
 				return same[i].score > same[j].score
 			}
-			return same[i].cp.created.After(same[j].cp.created)
+			return same[i].cp.Created.After(same[j].cp.Created)
 		})
 		chosen = same[0]
 	} else {
 		chosen = same[0]
 		for _, s := range same[1:] {
-			if s.cp.created.After(chosen.cp.created) {
+			if s.cp.Created.After(chosen.cp.Created) {
 				chosen = s
 			}
 		}
-		ageMin := localNaive(e, e.Now).Sub(chosen.cp.created).Seconds() / 60
+		ageMin := quality.LocalNaive(e, e.Now).Sub(chosen.cp.Created).Seconds() / 60
 		if ageMin > recencyMin {
 			return "", ""
 		}
@@ -215,7 +217,7 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []ptQCheck
 		}
 		sid = s
 	} else {
-		sid = upsFilenameSession(chosen.cp.filename)
+		sid = upsFilenameSession(chosen.cp.Filename)
 	}
 	if sid == "" {
 		return "", ""
@@ -303,7 +305,7 @@ func upsSessionLogRow(e *platform.Env, sidSafe string) map[string]any {
 	if !ok {
 		pyx.PtQFail("snapshot dir this port cannot resolve")
 	}
-	if !ptQExists(path) {
+	if !quality.PtQExists(path) {
 		return nil
 	}
 	db, ok := platform.SqlConnectRO(path, 5*time.Second)
@@ -337,12 +339,12 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 	if sidSafe == "" {
 		return ""
 	}
-	var cp *ptQCheckpoint
-	for _, c := range listCheckpoints(e) {
-		if ptQCheckpointSession(c.filename) != sidSafe {
+	var cp *quality.PtQCheckpoint
+	for _, c := range quality.ListCheckpoints(e) {
+		if quality.PtQCheckpointSession(c.Filename) != sidSafe {
 			continue
 		}
-		if checkpointRestorable(e, c.path) {
+		if quality.CheckpointRestorable(e, c.Path) {
 			cc := c
 			cp = &cc
 			break
@@ -354,20 +356,20 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 	}
 	var sidecar pyx.JsonObj
 	if cp != nil {
-		sidecar = readCheckpointSidecar(e, cp.path)
+		sidecar = quality.ReadCheckpointSidecar(e, cp.Path)
 	}
 	cwdKeep := text != "" && cwd != ""
 	var keep map[string]bool
 	if cwdKeep {
 		keep = upsRecoverTokens(text)
-		for w := range upsRecoverTokens(ptQPathName(cwd)) {
+		for w := range upsRecoverTokens(quality.PtQPathName(cwd)) {
 			keep[w] = true
 		}
 		for _, p := range upsSidecarPaths(sidecar, true) {
 			if !upsPathUnder(p, upsCwdRoots(cwd)) {
 				continue
 			}
-			name := ptQPathName(p)
+			name := quality.PtQPathName(p)
 			stem := platform.PathStem(name)
 			for w := range upsRecoverTokens(name) {
 				keep[w] = true
@@ -397,7 +399,7 @@ func upsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 	if d := upsRowGet(log, "date"); pyx.PtQTruthy(d) {
 		date = upsFmtAny(d)
 	} else if cp != nil {
-		date = cp.created.Format("2006-01-02")
+		date = cp.Created.Format("2006-01-02")
 	}
 
 	header := []string{

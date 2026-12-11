@@ -22,19 +22,22 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "session-turns", Keys: []string{"session_turns"}, Deps: []string{"trends"}, Build: dbTurnsBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "session-turns", Keys: []string{"session_turns"}, Deps: []string{"trends"}, Build: dbTurnsBuild})
 }
 
-func dbTurnsBuild(c *dbCtx) (pyx.JsonObj, error) {
+func dbTurnsBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	r, err := c.Result("trends")
 	if err != nil {
 		return nil, err
 	}
-	trends, _ := dbGet(r, "trends")
+	trends, _ := dbcore.DbGet(r, "trends")
 	td, _ := trends.(pyx.JsonObj) // (trends or {})
 	daily, _ := pyx.JsonObjGet(td, "daily")
 
@@ -106,7 +109,7 @@ func dbTurnsBuild(c *dbCtx) (pyx.JsonObj, error) {
 					pyx.PtQFail("db_turns_turns_unavailable") // Python parses the transcript itself
 				}
 				if pyx.PtQTruthy(turns) {
-					out = jsonObjSet(out, ks, turns)
+					out = quality.JsonObjSet(out, ks, turns)
 				}
 			}
 		}
@@ -115,7 +118,7 @@ func dbTurnsBuild(c *dbCtx) (pyx.JsonObj, error) {
 }
 
 // dbTurnsIntEnv is quality_archive._int_env(key, default).
-func dbTurnsIntEnv(c *dbCtx, key string, def int64) int64 {
+func dbTurnsIntEnv(c *dbcore.DbCtx, key string, def int64) int64 {
 	raw := pyx.StripSpace(c.Getenv(key))
 	if raw == "" {
 		return def
@@ -134,14 +137,14 @@ func dbTurnsIntEnv(c *dbCtx, key string, def int64) int64 {
 // dbTurnsDaemonRunning is dashboard._daemon_is_running(): the identity probe of the dashboard
 // daemon on 127.0.0.1 and [::1] (0.5 s each). A seam for the scenarios.
 var dbTurnsDaemonRunning = func() bool {
-	magic := []byte(ptQDaemonMagic)
+	magic := []byte(quality.PtQDaemonMagic)
 	client := &http.Client{
 		Timeout:   500 * time.Millisecond,
 		Transport: &http.Transport{Proxy: nil, DialContext: (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext},
 	}
 	defer client.CloseIdleConnections()
 	for _, host := range []string{"127.0.0.1", "[::1]"} {
-		resp, err := client.Get("http://" + host + ":" + strconv.Itoa(ptQDaemonPort) + "/__to_ping")
+		resp, err := client.Get("http://" + host + ":" + strconv.Itoa(quality.PtQDaemonPort) + "/__to_ping")
 		if err != nil {
 			continue
 		}

@@ -29,6 +29,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -258,7 +260,7 @@ func ssQBarInstalled(c *ssCtx, settings pyx.JsonObj) (ssQBarState, error) {
 		return st, nil
 	}
 	cache := filepath.Join(c.env.ClaudeDir, "plugins", "cache")
-	if !ptQExists(cache) {
+	if !quality.PtQExists(cache) {
 		return st, nil
 	}
 	for _, hj := range ssQBarGlobPluginHooks(cache) {
@@ -316,7 +318,7 @@ const ssWhyScriptInstall = "script installs are not supported; install the plugi
 // the write there), which then escapes setup_quality_bar too.
 func ssQBarClearDisabled(c *ssCtx) error {
 	c.writeConfigFlag("quality_bar_disabled", false)
-	if platform.PtQReadJSON(configPath(c.env), false).State == platform.JsonFileBadUTF8 {
+	if platform.PtQReadJSON(quality.ConfigPath(c.env), false).State == platform.JsonFileBadUTF8 {
 		return errSsUnicodeDecode
 	}
 	return nil
@@ -403,7 +405,7 @@ func ssQBarPlanInstall(c *ssCtx, settings pyx.JsonObj, cur ssQBarState, force bo
 			}
 		}
 		if set {
-			mine = jsonObjSet(mine, "statusLine", pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: ssQBarStatuslineCommand(slPath)}})
+			mine = quality.JsonObjSet(mine, "statusLine", pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: ssQBarStatuslineCommand(slPath)}})
 			installedSL = true
 		}
 	}

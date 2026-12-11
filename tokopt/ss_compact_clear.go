@@ -26,6 +26,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -255,7 +257,7 @@ func ssResetContextState(s *store.PtStore) error {
 // passed store.PtSessionIDOK (so _context_reset_marker always names a file).
 func ssMarkContextReset(c *ssCtx, sid string) {
 	marker := filepath.Join(c.snap, "tool-archive", sid, "context_reset_at")
-	held, err := ssPublishReset(marker, ptQEpoch(time.Now()))
+	held, err := ssPublishReset(marker, quality.PtQEpoch(time.Now()))
 	switch {
 	case err != nil:
 		c.Warn("[Session Store] Context reset marker not updated: " + err.Error() + "\n")
@@ -289,7 +291,7 @@ func ssPublishReset(marker string, now float64) (bool, error) {
 	}
 	// The temp keeps the .context-reset-<pid>-<hex>.tmp name prrCleanResetTmp sweeps.
 	tmpName := func() string {
-		return filepath.Join(dir, fmt.Sprintf(".context-reset-%d-%s.tmp", os.Getpid(), ptQRandHex(16)))
+		return filepath.Join(dir, fmt.Sprintf(".context-reset-%d-%s.tmp", os.Getpid(), quality.PtQRandHex(16)))
 	}
 	if err := platform.WriteFileAtomicVia(marker, tmpName, []byte(pyx.Repr(now)), 0o600, platform.PtSyncStrict); err != nil {
 		return false, err

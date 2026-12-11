@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_ckrender.go: the checkpoint markdown:
 // continuity._checkpoint_section,
@@ -36,8 +36,8 @@ var (
 
 const ptQWindowSourceMaxChars = 48
 
-// ptQStripANSI is runtime._strip_ansi for a str.
-func ptQStripANSI(s string) string {
+// PtQStripANSI is runtime._strip_ansi for a str.
+func PtQStripANSI(s string) string {
 	if !strings.ContainsRune(s, 0x1b) && !strings.ContainsRune(s, 7) {
 		return s
 	}
@@ -119,7 +119,7 @@ func ptQFormatReducedWindowNote(cached pyx.JsonObj, modelWindow int64, modelSize
 	if !pyx.PtQTruthy(pyx.PtQGet(cached, "compact_window_reduced", nil)) {
 		return ""
 	}
-	compact, ok := ptQPyInt(ptQOr(pyx.PtQGet(cached, "compact_window", nil), int64(0)))
+	compact, ok := ptQPyInt(PtQOr(pyx.PtQGet(cached, "compact_window", nil), int64(0)))
 	if !ok {
 		return ""
 	}
@@ -137,7 +137,7 @@ func ptQFormatReducedWindowNote(cached pyx.JsonObj, modelWindow int64, modelSize
 	}
 	share := ""
 	if haveFill {
-		share = ptQFmt0f(fillNum) + "% of "
+		share = PtQFmt0f(fillNum) + "% of "
 	}
 	source := ptQSafeNoteText(pyx.PtQGet(cached, "compact_window_source", nil), "=.[]'", 64)
 	origin := ""
@@ -147,8 +147,8 @@ func ptQFormatReducedWindowNote(cached pyx.JsonObj, modelWindow int64, modelSize
 	return " (of " + ptQFormatWindowSize(compact) + " compact window, " + share + modelSize + " model window" + origin + ")"
 }
 
-// ptQFmt0f is format(x, ".0f").
-func ptQFmt0f(n pyx.Num) string {
+// PtQFmt0f is format(x, ".0f").
+func PtQFmt0f(n pyx.Num) string {
 	f := n.Float()
 	if f != f || math.IsInf(f, 0) {
 		pyx.PtQFail("format of a non-finite float")
@@ -156,8 +156,8 @@ func ptQFmt0f(n pyx.Num) string {
 	return strconv.FormatFloat(f, 'f', 0, 64)
 }
 
-// ptQFormatWindowNote is _format_window_note(cached).
-func ptQFormatWindowNote(cached pyx.JsonObj) string {
+// PtQFormatWindowNote is _format_window_note(cached).
+func PtQFormatWindowNote(cached pyx.JsonObj) string {
 	w := pyx.PtQGet(cached, "model_context_window", nil)
 	if !pyx.PtQTruthy(w) {
 		return ""
@@ -186,8 +186,8 @@ func ptQFormatWindowNote(cached pyx.JsonObj) string {
 	return " (" + size + " window)"
 }
 
-// ptQFormatContextFill is _format_context_fill(fill_pct, cached).
-func ptQFormatContextFill(fillPct any, cachedAny any) string {
+// PtQFormatContextFill is _format_context_fill(fill_pct, cached).
+func PtQFormatContextFill(fillPct any, cachedAny any) string {
 	cached, _ := cachedAny.(pyx.JsonObj)
 	if cachedAny != nil && cached == nil {
 		if pyx.PtQTruthy(cachedAny) {
@@ -195,8 +195,8 @@ func ptQFormatContextFill(fillPct any, cachedAny any) string {
 		}
 	}
 	var modelWindow, compact int64
-	mw, ok1 := ptQPyInt(ptQOr(pyx.PtQGet(cached, "model_context_window", nil), int64(0)))
-	cw, ok2 := ptQPyInt(ptQOr(pyx.PtQGet(cached, "compact_window", nil), int64(0)))
+	mw, ok1 := ptQPyInt(PtQOr(pyx.PtQGet(cached, "model_context_window", nil), int64(0)))
+	cw, ok2 := ptQPyInt(PtQOr(pyx.PtQGet(cached, "compact_window", nil), int64(0)))
 	if ok1 && ok2 {
 		modelWindow, compact = mw, cw
 	}
@@ -211,13 +211,13 @@ func ptQFormatContextFill(fillPct any, cachedAny any) string {
 		if source != "" {
 			origin = ", source: " + source
 		}
-		return ptQFmt0f(modelFill) + "% of " + ptQFormatWindowSize(modelWindow) + " window (auto-compact at " +
-			ptQFormatWindowSize(compact) + ", " + ptQFmt0f(fill) + "% of the way there" + origin + ")"
+		return PtQFmt0f(modelFill) + "% of " + ptQFormatWindowSize(modelWindow) + " window (auto-compact at " +
+			ptQFormatWindowSize(compact) + ", " + PtQFmt0f(fill) + "% of the way there" + origin + ")"
 	}
 	if !fillIsNum {
 		return "?%"
 	}
-	return ptQFmt0f(fill) + "%" + ptQFormatWindowNote(cached)
+	return PtQFmt0f(fill) + "%" + PtQFormatWindowNote(cached)
 }
 
 // ---- sections ----------------------------------------------------------------------------
@@ -410,7 +410,7 @@ func ptQOrList(v any) []any {
 // ptQCheckpointSections is _checkpoint_sections(state, quality_summary,
 // archive_entries). qualitySummary is nil for None.
 func ptQCheckpointSections(state pyx.JsonObj, qualitySummary pyx.JsonObj, archiveEntries []pyx.JsonObj) []ptQSection {
-	tsTask, _ := ptQOr(pyx.PtQGet(state, "task_state", nil), pyx.JsonObj{}).(pyx.JsonObj)
+	tsTask, _ := PtQOr(pyx.PtQGet(state, "task_state", nil), pyx.JsonObj{}).(pyx.JsonObj)
 	var sections []ptQSection
 	add := func(title string, lines []string, tier string, maxChars, cut int) {
 		sections = append(sections, ptQSection{title, lines, tier, maxChars, cut})
@@ -425,16 +425,16 @@ func ptQCheckpointSections(state pyx.JsonObj, qualitySummary pyx.JsonObj, archiv
 		}
 		add("Current direction", lines, "hard", 0, 0)
 	}
-	if obj, ok := ptQOr(pyx.PtQGet(tsTask, "objective", nil), pyx.JsonObj{}).(pyx.JsonObj); ok && pyx.PtQTruthy(pyx.PtQGet(obj, "text", nil)) {
+	if obj, ok := PtQOr(pyx.PtQGet(tsTask, "objective", nil), pyx.JsonObj{}).(pyx.JsonObj); ok && pyx.PtQTruthy(pyx.PtQGet(obj, "text", nil)) {
 		add("Session began", []string{"## Session began", "Session began with: " + pyx.RuneHead(pyx.PtQStr(pyx.PtQGet(obj, "text", nil)), 200)}, "optional", 0, 999)
 	}
 	conLines := append([]string{"## User Constraints"}, ptQDictItemsText(pyx.PtQGet(tsTask, "user_constraints", nil))...)
 	if len(conLines) > 1 {
 		add("User Constraints", conLines, "hard", 0, 0)
 	}
-	if nxt, ok := ptQOr(pyx.PtQGet(tsTask, "next_action", nil), pyx.JsonObj{}).(pyx.JsonObj); ok && pyx.PtQTruthy(pyx.PtQGet(nxt, "text", nil)) {
+	if nxt, ok := PtQOr(pyx.PtQGet(tsTask, "next_action", nil), pyx.JsonObj{}).(pyx.JsonObj); ok && pyx.PtQTruthy(pyx.PtQGet(nxt, "text", nil)) {
 		srcKind := "?"
-		if src, isObj := ptQOr(pyx.PtQGet(nxt, "source", nil), pyx.JsonObj{}).(pyx.JsonObj); isObj {
+		if src, isObj := PtQOr(pyx.PtQGet(nxt, "source", nil), pyx.JsonObj{}).(pyx.JsonObj); isObj {
 			srcKind = pyx.PtQStr(pyx.PtQGet(src, "kind", "?"))
 		}
 		title := "Next Action"
@@ -442,7 +442,7 @@ func ptQCheckpointSections(state pyx.JsonObj, qualitySummary pyx.JsonObj, archiv
 			title = "Last assistant statement (no tracked next step)"
 		}
 		add(title, []string{"## " + title, "- " + pyx.PtQStr(pyx.PtQGet(nxt, "text", nil)),
-			"  (basis: " + pyx.PtQStr(ptQOr(pyx.PtQGet(nxt, "basis", nil), "unknown")) + "; source: " + srcKind + ")"}, "hard", 700, 0)
+			"  (basis: " + pyx.PtQStr(PtQOr(pyx.PtQGet(nxt, "basis", nil), "unknown")) + "; source: " + srcKind + ")"}, "hard", 700, 0)
 	}
 
 	lastUser := ptQNeedStr(pyx.PtQGet(currentStep, "last_user", ""), "last_user")
@@ -456,7 +456,7 @@ func ptQCheckpointSections(state pyx.JsonObj, qualitySummary pyx.JsonObj, archiv
 		if !ok || !pyx.PtQTruthy(pyx.PtQGet(d, "text", nil)) {
 			continue
 		}
-		st := pyx.PtQStr(ptQOr(pyx.PtQGet(d, "status", nil), ""))
+		st := pyx.PtQStr(PtQOr(pyx.PtQGet(d, "status", nil), ""))
 		mark, known := todoMarker[st]
 		if !known {
 			mark = "[?]"
@@ -571,10 +571,10 @@ func ptQCheckpointSections(state pyx.JsonObj, qualitySummary pyx.JsonObj, archiv
 		if len(signals) > 3 {
 			signals = signals[:3]
 		}
-		model := ptQOr(pyx.PtQGet(cfd, "model", nil), ptQOr(pyx.PtQGet(qualitySummary, "model", nil), "unknown"))
+		model := PtQOr(pyx.PtQGet(cfd, "model", nil), PtQOr(pyx.PtQGet(qualitySummary, "model", nil), "unknown"))
 		qLines := []string{"## Context Quality",
 			"- Score: " + pyx.PtQStr(pyx.PtQGet(qualitySummary, "grade", "?")) + " (" + pyx.PtQStr(pyx.PtQGet(qualitySummary, "score", "?")) + "/100)" +
-				" | Fill: " + ptQFormatContextFill(pyx.PtQGet(cfd, "fill_pct", nil), cfd) +
+				" | Fill: " + PtQFormatContextFill(pyx.PtQGet(cfd, "fill_pct", nil), cfd) +
 				" | Model: " + pyx.PtQStr(model)}
 		if curve := pyx.PtQGet(cfd, "quality_curve", nil); pyx.PtQTruthy(curve) {
 			qLines = append(qLines, "- Long-context curve: "+pyx.PtQStr(curve)+" ("+pyx.PtQStr(pyx.PtQGet(cfd, "detail", ""))+")")

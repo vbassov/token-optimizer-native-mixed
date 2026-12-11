@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_selfheal.go: quality_cache_gate._quality_cache_self_heal
 // (skills/token-optimizer/scripts/quality_cache_gate.py 290-316), run on a
@@ -25,7 +25,7 @@ import (
 // selfHealIsNoop reports whether _quality_cache_self_heal does nothing;
 // it hands off (pyx.PtQFail) where setup_quality_bar would run.
 func selfHealIsNoop(e *platform.Env, pluginRoot string) {
-	resolved, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
+	resolved, err := RpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
 		pyx.PtQFail("measure.py path that Path.resolve may spell differently")
 	}
@@ -73,8 +73,8 @@ func selfHealIsNoop(e *platform.Env, pluginRoot string) {
 	if strings.Contains(slashed, "/plugins/synced/") {
 		return
 	}
-	cfgPath := configPath(e)
-	if !ptQExists(cfgPath) {
+	cfgPath := ConfigPath(e)
+	if !PtQExists(cfgPath) {
 		return
 	}
 	cfg := platform.PtQReadJSON(cfgPath, false)

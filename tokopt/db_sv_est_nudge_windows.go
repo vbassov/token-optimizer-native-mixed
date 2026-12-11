@@ -30,6 +30,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -65,7 +68,7 @@ func dbSvEstNudgeRaise(class string) { panic(dbSvEstNudgeAbort{class}) }
 
 // dbSvEstNudge carries one resolve run.
 type dbSvEstNudge struct {
-	c   *dbCtx
+	c   *dbcore.DbCtx
 	now float64
 }
 
@@ -93,13 +96,13 @@ type dbSvEstNudgeOutcome struct {
 }
 
 // dbSvEstNudgeResolve mirrors nudge_followthrough.resolve(facade, conn).
-func dbSvEstNudgeResolve(c *dbCtx) {
+func dbSvEstNudgeResolve(c *dbcore.DbCtx) {
 	conn, err := store.ColConnectTrendsErr(c.TrendsDB)
 	if err != nil {
 		pyx.PtQFail("db_sv_est_nudge_conn") // the summary's own connection is open in Python
 	}
 	defer conn.Close()
-	n := &dbSvEstNudge{c: c, now: dbEpoch(c.Now())}
+	n := &dbSvEstNudge{c: c, now: dbcore.DbEpoch(c.Now())}
 	if a, aborted := platform.CatchAs[dbSvEstNudgeAbort](func() { n.run(conn) }); aborted {
 		_ = conn.Rollback()
 		n.diag(a.class)
@@ -129,7 +132,7 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 	dbSvEstNudgeCheck(err)
 	var events []*dbSvEstNudgeEvent
 	for _, r := range res {
-		if !dbPricingSQLTruthy(r[4]) {
+		if !dbcore.DbPricingSQLTruthy(r[4]) {
 			continue
 		}
 		ep, ok := n.epoch(r[2])
@@ -265,16 +268,16 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 		if pyx.PtQTruthy(out.action) {
 			claimed[key] = true
 		}
-		if out.status == "followed" && len(out.requests) > 0 && dbPricingSQLTruthy(e.before) && !duplicate {
+		if out.status == "followed" && len(out.requests) > 0 && dbcore.DbPricingSQLTruthy(e.before) && !duplicate {
 			after := dbSvEstNudgeContext(out.requests[0])
-			before, ok := dbPricingIntStrict(e.before)
+			before, ok := dbcore.DbPricingIntStrict(e.before)
 			if !ok {
 				dbSvEstNudgeRaise("ValueError") // int() of a str that is no int, or of NaN
 			}
 			delta := max(0, before-after)
 			for _, m := range out.requests {
 				if n.priced(pyx.PtQGet(m, "model", nil)) {
-					cost += dbPricingModelCost(n.c, pyx.PtQGet(m, "model", nil).(string), 0, 0, delta, 0, "", nil, nil, false)
+					cost += dbcore.DbPricingModelCost(n.c, pyx.PtQGet(m, "model", nil).(string), 0, 0, delta, 0, "", nil, nil, false)
 					tokens += delta
 				}
 			}
@@ -391,7 +394,7 @@ func (n *dbSvEstNudge) priced(model any) bool {
 	if !isStr {
 		pyx.PtQFail("db_sv_est_nudge_model_type")
 	}
-	return dbPricingIsPriced(n.c, s, "")
+	return dbcore.DbPricingIsPriced(n.c, s, "")
 }
 
 // oldCredit runs the "existing compaction credits take precedence" check: "credited" when a
@@ -435,11 +438,11 @@ func (n *dbSvEstNudge) epoch(v any) (float64, bool) {
 	case nil, bool, []any, pyx.JsonObj:
 		return 0, false // "None" / "True" / a repr: ValueError
 	case string:
-		ep, st := isoEpoch(n.c.Env, strings.ReplaceAll(x, "Z", "+00:00"), false)
+		ep, st := quality.IsoEpoch(n.c.Env, strings.ReplaceAll(x, "Z", "+00:00"), false)
 		switch st {
-		case ptQISOOK:
+		case quality.PtQISOOK:
 			return ep, true
-		case ptQISOInvalid:
+		case quality.PtQISOInvalid:
 			return 0, false
 		}
 		pyx.PtQFail("db_sv_est_nudge_timestamp_unsure")
@@ -463,7 +466,7 @@ func dbSvEstFromTimestampISO(ep float64, loc *time.Location) string {
 		us += 1e6
 		intpart--
 	}
-	return dbISOFormat(time.Unix(int64(intpart), int64(us)*1000), loc)
+	return dbcore.DbISOFormat(time.Unix(int64(intpart), int64(us)*1000), loc)
 }
 
 // ---- transcripts ---------------------------------------------------------------------------
@@ -643,7 +646,7 @@ func dbSvEstNudgeContext(message pyx.JsonObj) int64 {
 		if num, isNum := pyx.PtQNumOf(v); isNum && num.IsF && (num.F != num.F || math.IsInf(num.F, 0)) {
 			return 0 // ValueError / OverflowError
 		}
-		i, ok := dbPricingIntStrict(v)
+		i, ok := dbcore.DbPricingIntStrict(v)
 		if !ok {
 			return 0
 		}
@@ -807,5 +810,5 @@ func (n *dbSvEstNudge) diag(class string) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	ptNudgeResolveLog(filepath.Join(dir, "nudge-resolve.log"), class)
+	quality.PtNudgeResolveLog(filepath.Join(dir, "nudge-resolve.log"), class)
 }

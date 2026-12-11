@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -108,7 +110,7 @@ func dmBuildConfig(snap string, port int, dashboard, tokenPath, hostPath, thrash
 	}
 	if cfg.Version == "" {
 		if pluginRoot == "" {
-			pluginRoot = exFindPluginRoot()
+			pluginRoot = dbcore.ExFindPluginRoot()
 		}
 		cfg.Version = dmPluginVersion(pluginRoot)
 	}

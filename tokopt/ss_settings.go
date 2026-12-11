@@ -32,6 +32,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -127,7 +129,7 @@ func ssIntEqFloat(i *big.Int, f float64) bool {
 	return bf.Cmp(big.NewFloat(f)) == 0
 }
 
-// ssObjCopy is dict(o): a shallow copy (jsonObjSet changes its argument).
+// ssObjCopy is dict(o): a shallow copy (quality.JsonObjSet changes its argument).
 func ssObjCopy(o pyx.JsonObj) pyx.JsonObj {
 	return append(pyx.JsonObj{}, o...)
 }
@@ -177,7 +179,7 @@ func ssSettingsPath(c *ssCtx) string {
 // ssResolveLoose is str(Path(p).resolve(strict=False)) for an existing path
 // or a missing leaf under an existing directory.
 func ssResolveLoose(p string) string {
-	if ptQExists(p) {
+	if quality.PtQExists(p) {
 		r, ok := platform.ResolveExisting(p)
 		if !ok {
 			pyx.PtQFail("path_resolve")
@@ -246,7 +248,7 @@ func ssSettingsReadForWrite(c *ssCtx) (pyx.JsonObj, bool) {
 		return pyx.JsonObj{}, false
 	}
 	p := ssSettingsPath(c)
-	if !ptQExists(p) {
+	if !quality.PtQExists(p) {
 		return pyx.JsonObj{}, false
 	}
 	// A deep copy (copy.deepcopy): a caller that edits a nested object in place must still differ from the base,
@@ -419,7 +421,7 @@ func ssWriteSettingsLocked(c *ssCtx, data pyx.JsonObj, report bool, expect *ssFi
 		}
 	}()
 	eol := ssExistingLineEnding(dest)
-	_, werr := tmp.WriteString(strings.ReplaceAll(jsonDumpsIndent(data, false), "\n", eol) + eol)
+	_, werr := tmp.WriteString(strings.ReplaceAll(quality.JsonDumpsIndent(data, false), "\n", eol) + eol)
 	if cerr := tmp.Close(); werr != nil || cerr != nil {
 		if werr == nil {
 			werr = cerr
@@ -481,7 +483,7 @@ func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine pyx.Json
 	}
 	freshV, ok := ssReadSettingsChecked(c)
 	fresh, isObj := freshV.(pyx.JsonObj)
-	if !ok || !isObj || !ptQExists(ssSettingsPath(c)) {
+	if !ok || !isObj || !quality.PtQExists(ssSettingsPath(c)) {
 		return nil
 	}
 	if ssPyEqual(fresh, base) {
@@ -499,12 +501,12 @@ func ssMergeConcurrentSettings(c *ssCtx, snap *ssSettingsSnapshot, mine pyx.Json
 			env := ssObjCopy(freshEnv)
 			for _, ev := range val {
 				if bv, in := pyx.JsonObjGet(baseEnv, ev.K); !in || !ssPyEqual(bv, ev.V) {
-					env = jsonObjSet(env, ev.K, ev.V)
+					env = quality.JsonObjSet(env, ev.K, ev.V)
 				}
 			}
-			merged = jsonObjSet(merged, "env", env)
+			merged = quality.JsonObjSet(merged, "env", env)
 		} else {
-			merged = jsonObjSet(merged, kv.K, kv.V)
+			merged = quality.JsonObjSet(merged, kv.K, kv.V)
 		}
 	}
 	return merged
@@ -536,7 +538,7 @@ func ssWriteSettingsAs(c *ssCtx, data pyx.JsonObj, user bool) bool {
 	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(settings), ".settings.lease"), wait, !user)
 	l.ReclaimReleased = user
 	if c.dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.dl.remaining)
+		l.Deadline = platform.PtLeaseDeadline(c.dl.Remaining)
 	}
 	if !l.Acquire() {
 		ssLogSettingsLeaseDenied(c)
@@ -598,7 +600,7 @@ func ssWriteSettingsAs(c *ssCtx, data pyx.JsonObj, user bool) bool {
 		if bv, in := pyx.JsonObjGet(snap.base, kv.K); in && ssPyEqual(bv, kv.V) {
 			continue
 		}
-		merged = jsonObjSet(merged, kv.K, kv.V)
+		merged = quality.JsonObjSet(merged, kv.K, kv.V)
 	}
 	if ssWriteSettingsLocked(c, merged, false, &identity) {
 		return true

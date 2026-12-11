@@ -49,6 +49,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -99,7 +101,7 @@ func flLeftoverStateMinAge() time.Duration {
 func (c *flCtx) leftovers() {
 	flSwallow(func() {
 		cfg := ""
-		flSwallow(func() { cfg = filepath.Dir(configPath(flEnv())) })
+		flSwallow(func() { cfg = filepath.Dir(quality.ConfigPath(flEnv())) })
 		now := time.Now()
 		stop := now.Add(flLeftoverBudget)
 		if !c.end.IsZero() && c.end.Before(stop) {

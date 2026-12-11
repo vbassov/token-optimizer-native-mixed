@@ -24,6 +24,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -299,15 +302,15 @@ func dbSvStructMeasure(before []pyx.JsonObj, after func(func(pyx.JsonObj)) bool,
 		if delta <= 0 {
 			return
 		}
-		cr, ok1 := dbPricingIntOrSkip(ssStructObjVal(usage, "cache_read_input_tokens"))
-		cc, ok2 := dbPricingIntOrSkip(ssStructObjVal(usage, "cache_creation_input_tokens"))
+		cr, ok1 := dbcore.DbPricingIntOrSkip(ssStructObjVal(usage, "cache_read_input_tokens"))
+		cc, ok2 := dbcore.DbPricingIntOrSkip(ssStructObjVal(usage, "cache_creation_input_tokens"))
 		creation, ok3 := dbSvStructAttDict(ssStructObjVal(usage, "cache_creation"))
 		var oneHour, fiveMin, inp int64
 		ok4, ok5, ok6 := false, false, false
 		if ok3 {
-			oneHour, ok4 = dbPricingIntOrSkip(ssStructObjVal(creation, "ephemeral_1h_input_tokens"))
-			fiveMin, ok5 = dbPricingIntOrSkip(ssStructObjVal(creation, "ephemeral_5m_input_tokens"))
-			inp, ok6 = dbPricingIntOrSkip(ssStructObjVal(usage, "input_tokens"))
+			oneHour, ok4 = dbcore.DbPricingIntOrSkip(ssStructObjVal(creation, "ephemeral_1h_input_tokens"))
+			fiveMin, ok5 = dbcore.DbPricingIntOrSkip(ssStructObjVal(creation, "ephemeral_5m_input_tokens"))
+			inp, ok6 = dbcore.DbPricingIntOrSkip(ssStructObjVal(usage, "input_tokens"))
 		}
 		if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 {
 			res.unpriced++ // TypeError / ValueError
@@ -660,7 +663,7 @@ type dbSvStructStep struct {
 
 // dbSvStructStepped is setup_step.measured_epochs(TRENDS_DB, SNAPSHOT_DIR, CLAUDE_DIR,
 // card_resolver()): {trim epoch: step} for each visible step.
-func dbSvStructStepped(c *dbCtx) map[float64]*dbSvStructStep {
+func dbSvStructStepped(c *dbcore.DbCtx) map[float64]*dbSvStructStep {
 	out := map[float64]*dbSvStructStep{}
 	if !ssStructExists(c.TrendsDB) {
 		return out // stat OSError: {}
@@ -686,7 +689,7 @@ func dbSvStructStepped(c *dbCtx) map[float64]*dbSvStructStep {
 }
 
 // dbSvStructStepValue is structural_report._step_value(t, r, p, start, end).
-func dbSvStructStepValue(c *dbCtx, t pyx.JsonObj, st *dbSvStructStep, r, p pyx.JsonObj, start, end string) (pyx.JsonObj, pyx.JsonObj) {
+func dbSvStructStepValue(c *dbcore.DbCtx, t pyx.JsonObj, st *dbSvStructStep, r, p pyx.JsonObj, start, end string) (pyx.JsonObj, pyx.JsonObj) {
 	perCall := pyx.DivN(pyx.MulN(pyx.I(st.drop), pyx.I(ssStructInt(ssStructItem(t, "tokens")))), pyx.I(st.size)).F
 	lo := dbSvStructMidnight(c, start)
 	endDay, err := time.ParseInLocation("2006-01-02", end, c.Loc)
@@ -716,10 +719,10 @@ func dbSvStructStepValue(c *dbCtx, t pyx.JsonObj, st *dbSvStructStep, r, p pyx.J
 			r2 = append(r2, pyx.JsonKV{K: kv.K, V: 0.0})
 		}
 	}
-	r2 = jsonObjSet(r2, "requests", requests)
-	r2 = jsonObjSet(r2, "read_tokens", toks)
-	r2 = jsonObjSet(r2, "usd", usd)
-	r2 = jsonObjSet(r2, "read_usd", usd)
+	r2 = quality.JsonObjSet(r2, "requests", requests)
+	r2 = quality.JsonObjSet(r2, "read_tokens", toks)
+	r2 = quality.JsonObjSet(r2, "usd", usd)
+	r2 = quality.JsonObjSet(r2, "read_usd", usd)
 	p2 := make(pyx.JsonObj, 0, len(p))
 	for _, kv := range p {
 		v := kv.V

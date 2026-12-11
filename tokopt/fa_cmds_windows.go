@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -50,7 +52,7 @@ func (e *faEnv) cmdDetect(args []string) *faResult {
 			{K: "confidence", V: conf},
 			{K: "detail", V: detail},
 		}}
-		return &faResult{stdout: jsonDumpsIndent(v, true) + "\n"}
+		return &faResult{stdout: quality.JsonDumpsIndent(v, true) + "\n"}
 	}
 	var l faLines
 	l.p("\n  Fleet Auditor: System Detection")
@@ -142,7 +144,7 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 				{K: "elapsed_ms", V: elapsedMS},
 			})
 		}
-		return &faResult{stdout: jsonDumpsIndent(pyx.JsonObj{
+		return &faResult{stdout: quality.JsonDumpsIndent(pyx.JsonObj{
 			{K: "total_new", V: newCount},
 			{K: "systems", V: systems},
 			{K: "errors", V: mtStrList(errs)},
@@ -303,7 +305,7 @@ func (e *faEnv) cmdAudit(args []string) *faResult {
 		for _, f := range findings {
 			list = append(list, f.json())
 		}
-		stdout = jsonDumpsIndent(list, true) + "\n"
+		stdout = quality.JsonDumpsIndent(list, true) + "\n"
 	} else {
 		stdout = e.faAuditText(findings, unpriced)
 	}
@@ -452,7 +454,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 			})
 			totalWaste = pyx.AddN(totalWaste, usd)
 		}
-		stdout = jsonDumpsIndent(pyx.JsonObj{
+		stdout = quality.JsonDumpsIndent(pyx.JsonObj{
 			{K: "period_days", V: days},
 			{K: "systems", V: systems},
 			{K: "waste_findings", V: findings},

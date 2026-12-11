@@ -30,6 +30,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -127,7 +130,7 @@ func colParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
 				// reads what is there. Project the bytes the stat saw instead.
 				return colParseSnapshot(e, path, job)
 			}
-			store.ColFail("parse_fallback_" + colReasonSlug(h.Reason))
+			store.ColFail("parse_fallback_" + dbcore.ColReasonSlug(h.Reason))
 		}
 	}
 	var sm pyx.SurMasker // the topic candidates carry lone surrogate escapes as the transcript did
@@ -159,7 +162,7 @@ func colParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
 // indexed lines are projected with the "session" profile into a temporary
 // file and transcript.ComputeSession runs over that projection.
 func colParseLarge(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
-	r, err := colTSOpenIndexed(path)
+	r, err := quality.ColTSOpenIndexed(path)
 	if err != nil {
 		return nil // open_transcript raises OSError: None
 	}
@@ -391,7 +394,7 @@ func colParseProjected(e *store.ColEnv, job transcript.ComputeJob, proj string) 
 			}
 			colBuildComputeCtx(e, h.Models)
 		default:
-			store.ColFail("parse_fallback_" + colReasonSlug(h.Reason))
+			store.ColFail("parse_fallback_" + dbcore.ColReasonSlug(h.Reason))
 		}
 	}
 	var sm pyx.SurMasker
@@ -692,7 +695,7 @@ func colExtractTopic(e *store.ColEnv, text string) (string, bool) {
 // reason goes to stderr once (redact.RdCustomProblem), and a failed load is recorded
 // in the status file as Python does.
 func colRedact(e *store.ColEnv, text string) (string, bool) {
-	if redact.CustomRedactionInPlay() || !ptRedactStatusSure() {
+	if redact.CustomRedactionInPlay() || !quality.PtRedactStatusSure() {
 		colRedactProblemOnce.Do(func() {
 			redact.WriteRedactStatus(time.Now())
 			if msg, blocked := redact.RdCustomProblem(); blocked {
@@ -717,7 +720,7 @@ func colCommandTaskText(e *store.ColEnv, text string) string {
 		if pyx.StripSpace(text[pos:]) == "" {
 			break
 		}
-		name, tagEnd, ok := ptQCommandTag(text, pos)
+		name, tagEnd, ok := quality.PtQCommandTag(text, pos)
 		if !ok {
 			return ""
 		}
@@ -732,7 +735,7 @@ func colCommandTaskText(e *store.ColEnv, text string) string {
 		fields[name] = text[tagEnd : tagEnd+rel]
 		pos = tagEnd + rel + len(closeTag)
 	}
-	m := pyx.ReFullmatch(ptQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
+	m := pyx.ReFullmatch(quality.PtQSlashCommandRe(), "<command-name>"+fields["name"]+"</command-name>")
 	if m == nil {
 		return ""
 	}
@@ -742,7 +745,7 @@ func colCommandTaskText(e *store.ColEnv, text string) string {
 		return ""
 	}
 	args := pyx.StripSpace(fields["args"])
-	if args == "" && ptQLocalSlashCommands[lower] {
+	if args == "" && quality.PtQLocalSlashCommands[lower] {
 		if _, installed := colBuildComputeCtx(e, nil).ResolveSkill(name); !installed {
 			return ""
 		}
@@ -800,7 +803,7 @@ func colTaskUserText(e *store.ColEnv, rec pyx.JsonObj) string {
 			continue
 		}
 		harness := false
-		for _, pre := range ptQHarnessTaskPrefixes {
+		for _, pre := range quality.PtQHarnessTaskPrefixes {
 			if strings.HasPrefix(text, pre) {
 				harness = true
 				break

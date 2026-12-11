@@ -35,6 +35,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
@@ -51,21 +54,21 @@ var dbSvStoryDeps = []string{
 }
 
 func init() {
-	dbRegister(dbUnit{ID: "savings-story", Keys: dbSvStoryKeys, Deps: dbSvStoryDeps, Build: dbSvStoryBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "savings-story", Keys: dbSvStoryKeys, Deps: dbSvStoryDeps, Build: dbSvStoryBuild})
 }
 
-func dbSvStoryBuild(c *dbCtx) (out pyx.JsonObj, err error) {
-	defer dbGuard(dbSvStoryGuard)
+func dbSvStoryBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
+	defer dbcore.DbGuard(dbcore.DbSvStoryGuard)
 	s, err := dbSvStorySummary(c)
 	if err != nil {
 		return nil, err
 	}
 	trend := dbSvStoryCostTrend(c)
 	headline := dbSvStoryTokenHeadline(s)
-	s = jsonObjSet(s, "token_headline", headline)
+	s = quality.JsonObjSet(s, "token_headline", headline)
 	period, _ := pyx.JsonObjGet(s, "counted_period")
 	action := dbSvStoryAction(s, period)
-	s = jsonObjSet(s, "action_savings", action)
+	s = quality.JsonObjSet(s, "action_savings", action)
 	return pyx.JsonObj{
 		{K: "savings.cost_per_message_trend", V: trend},
 		{K: "savings.token_headline", V: headline},
@@ -77,7 +80,7 @@ func dbSvStoryBuild(c *dbCtx) (out pyx.JsonObj, err error) {
 
 // dbSvStorySummary is the 30-day savings payload as the earlier units built it, in
 // Python's key order (cold_guard_estimated is the post-refresh value).
-func dbSvStorySummary(c *dbCtx) (pyx.JsonObj, error) {
+func dbSvStorySummary(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	parts := map[string]any{}
 	for _, dep := range dbSvStoryDeps {
 		res, err := c.Result(dep)
@@ -90,7 +93,7 @@ func dbSvStorySummary(c *dbCtx) (pyx.JsonObj, error) {
 		}
 	}
 	var s pyx.JsonObj
-	for _, k := range dbSavingsKeys {
+	for _, k := range dbcore.DbSavingsKeys {
 		if v, ok := parts["savings."+k]; ok {
 			s = append(s, pyx.JsonKV{K: k, V: v})
 		}
@@ -388,12 +391,12 @@ func dbSvStoryDisplay(logged, routingMeasured, routingEstimated, repeat float64,
 	comps, compsUSD, ests, estsUSD = pyx.JsonObj{}, pyx.JsonObj{}, pyx.JsonObj{}, pyx.JsonObj{}
 	for i, name := range names {
 		if k, isEst := strings.CutPrefix(name, "estimate:"); isEst {
-			ests = jsonObjSet(ests, k, parts[i])
-			estsUSD = jsonObjSet(estsUSD, k, float64(parts[i])/100)
+			ests = quality.JsonObjSet(ests, k, parts[i])
+			estsUSD = quality.JsonObjSet(estsUSD, k, float64(parts[i])/100)
 			continue
 		}
-		comps = jsonObjSet(comps, name, parts[i])
-		compsUSD = jsonObjSet(compsUSD, name, float64(parts[i])/100)
+		comps = quality.JsonObjSet(comps, name, parts[i])
+		compsUSD = quality.JsonObjSet(compsUSD, name, float64(parts[i])/100)
 	}
 	return pyx.JsonObj{
 		{K: "total_cents", V: total},
@@ -600,6 +603,6 @@ func dbSvStoryHeadline(s pyx.JsonObj) pyx.JsonObj {
 // ---- keepwarm_billing_mode -----------------------------------------------------------------
 
 // dbSvStoryBillingMode is cache_policy.keepwarm_billing_mode().
-func dbSvStoryBillingMode(c *dbCtx) string {
+func dbSvStoryBillingMode(c *dbcore.DbCtx) string {
 	return (&dkModCtx{e: dbDetectColEnv(c), snap: c.SnapshotDir}).kwBillingMode()
 }

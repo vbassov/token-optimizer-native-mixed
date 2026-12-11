@@ -1,4 +1,4 @@
-package main
+package quality
 
 import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -17,17 +17,17 @@ import (
 //
 // A ParseFailure (empty or unreadable file, too large) is falsy: no summary,
 // and the checkpoint renders without a quality block. Only the pre-fanout
-// checkpoint takes this path natively (ptQCaptureArgs.parseCold); Stop and the
+// checkpoint takes this path natively (PtQCaptureArgs.ParseCold); Stop and the
 // PostToolUse tick still hand a cold cache to Python.
 
 // coldQualitySummary is the quality_summary of a cold cache, nil for none.
 func coldQualitySummary(e *platform.Env, file string) pyx.JsonObj {
-	qd, _ := parseJSONLForQualityRaw(e, file, nil)
+	qd, _ := ParseJSONLForQualityRaw(e, file, nil)
 	if qd == nil {
 		return nil
 	}
-	res := computeQualityScoreRaw(e, qd, "")
-	set := func(k string, v any) { res = jsonObjSet(res, k, v) }
+	res := ComputeQualityScoreRaw(e, qd, "")
+	set := func(k string, v any) { res = JsonObjSet(res, k, v) }
 	set("total_messages", int64(len(qd.Messages)))
 	set("decisions_found", int64(len(qd.Decisions)))
 	set("topic", nil) // quality_data has no "topic" key

@@ -19,6 +19,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -68,7 +71,7 @@ func ssStructCapture(c *ssCtx) (written bool) {
 	if err != nil {
 		return false
 	}
-	body := strings.ReplaceAll(jsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
+	body := strings.ReplaceAll(quality.JsonDumpsIndent(snap, true), "\n", ssStructFdopenNL)
 	_, err = f.WriteString(body)
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -87,9 +90,9 @@ func ssStructBuildSnapshot(c *ssCtx, label string) pyx.JsonObj {
 	totals := ssStructTotals(comps)
 	calibration := ssStructCalibration(totals, baselines)
 	ts := pyx.PtPyNowISO(ssMiscNow())
-	window, _ := detectContextWindow(c.env)
+	window, _ := quality.DetectContextWindow(c.env)
 	mix := ssStructModelMix(c, 14)
-	mix = jsonObjSet(mix, "activity_basis", int64(1))
+	mix = quality.JsonObjSet(mix, "activity_basis", int64(1))
 	return pyx.JsonObj{
 		{K: "label", V: label}, {K: "timestamp", V: ts}, {K: "components", V: comps}, {K: "session_baselines", V: baselines},
 		{K: "totals", V: totals}, {K: "calibration", V: calibration}, {K: "context_window", V: window}, {K: "model_mix", V: mix},
@@ -121,13 +124,13 @@ func ssStructTotals(comps pyx.JsonObj) pyx.JsonObj {
 			t = n
 		}
 		if kv.K == "core_system" {
-			fixed = ptQAddInt(fixed, t)
+			fixed = quality.PtQAddInt(fixed, t)
 		} else {
-			controllable = ptQAddInt(controllable, t)
+			controllable = quality.PtQAddInt(controllable, t)
 		}
 	}
 	return pyx.JsonObj{{K: "controllable_tokens", V: controllable}, {K: "fixed_tokens", V: fixed},
-		{K: "estimated_total", V: ptQAddInt(controllable, fixed)}}
+		{K: "estimated_total", V: quality.PtQAddInt(controllable, fixed)}}
 }
 
 // ssStructCalibration is detect_calibration_gap(components, totals, baselines).
@@ -137,7 +140,7 @@ func ssStructCalibration(totals pyx.JsonObj, baselines []any) pyx.JsonObj {
 	}
 	var sum int64
 	for _, b := range baselines {
-		sum = ptQAddInt(sum, ssStructObjVal(b.(pyx.JsonObj), "baseline_tokens").(int64))
+		sum = quality.PtQAddInt(sum, ssStructObjVal(b.(pyx.JsonObj), "baseline_tokens").(int64))
 	}
 	n := int64(len(baselines))
 	avg := pyx.I(sum).Float() / float64(n)
@@ -270,74 +273,7 @@ func ssStructUsageOf(line string) (int64, bool) {
 	if !ok {
 		return 0, true // _context_token_count of a non-dict: 0
 	}
-	return ptQContextTokenCount(ptQContextUsage(uo)), true
-}
-
-var ssStructISODateRe = pyx.LazyRe(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
-
-// ssStructIsDay is date.fromisoformat(day).isoformat() == day.
-func ssStructIsDay(day string) bool {
-	if !ssStructISODateRe().MatchString(day) {
-		return false
-	}
-	t, err := time.Parse("2006-01-02", day)
-	return err == nil && t.Year() >= 1
-}
-
-// ssStructActivityCoverage is session_activity.activity_coverage(conn).
-func ssStructActivityCoverage(db *platform.SqlDB) (pyx.JsonObj, error) {
-	info, err := db.Query("PRAGMA table_info(session_log)")
-	if err != nil {
-		return nil, err
-	}
-	cols := map[string]bool{}
-	for _, r := range info {
-		if n, ok := r[1].(string); ok {
-			cols[n] = true
-		}
-	}
-	if !cols["daily_usage_json"] {
-		return pyx.JsonObj{{K: "complete", V: false}, {K: "undated_sessions", V: int64(0)}}, nil
-	}
-	parent := "NULL"
-	if cols["parent_daily_usage_json"] {
-		parent = "parent_daily_usage_json"
-	}
-	rows, err := db.Query("SELECT daily_usage_json," + parent + " FROM session_log")
-	if err != nil {
-		return nil, err
-	}
-	var incomplete int64
-	for _, r := range rows {
-		var usage pyx.JsonObj
-		isDict := false
-		switch raw := r[0].(type) {
-		case string:
-			v, err := pyx.JsonLoads(raw)
-			if err == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("daily_usage_json this port cannot judge")
-			}
-			if err == nil {
-				usage, isDict = v.(pyx.JsonObj)
-			}
-		case []byte:
-			pyx.PtQFail("daily_usage_json stored as a blob")
-		}
-		if !isDict || (len(usage) == 0 && r[1] == nil) {
-			incomplete++
-			continue
-		}
-		days := 0
-		for _, kv := range usage {
-			if _, ok := kv.V.(pyx.JsonObj); ok && ssStructIsDay(kv.K) {
-				days++
-			}
-		}
-		if days != len(usage) {
-			incomplete++
-		}
-	}
-	return pyx.JsonObj{{K: "complete", V: incomplete == 0}, {K: "undated_sessions", V: incomplete}}, nil
+	return quality.PtQContextTokenCount(quality.PtQContextUsage(uo)), true
 }
 
 // ssStructModelMix is pricing._model_mix_shares(days=days).
@@ -347,7 +283,7 @@ func ssStructModelMix(c *ssCtx, days int) pyx.JsonObj {
 	if !ok {
 		pyx.PtQFail("trends.db path this port cannot resolve")
 	}
-	if !ptQExists(path) {
+	if !quality.PtQExists(path) {
 		return out
 	}
 	cutoff := ssMiscNow().AddDate(0, 0, -days).Format("2006-01-02")
@@ -360,11 +296,11 @@ func ssStructModelMix(c *ssCtx, days int) pyx.JsonObj {
 		pyx.PtQFail("trends.db unreadable")
 	}
 	defer db.Close()
-	cov, err := ssStructActivityCoverage(db)
+	cov, err := dbcore.SsStructActivityCoverage(db)
 	if err != nil {
 		return out // sqlite3.Error
 	}
-	out = jsonObjSet(out, "activity_coverage", cov)
+	out = quality.JsonObjSet(out, "activity_coverage", cov)
 	rows, err := db.Query("SELECT model, COALESCE(SUM(total_tokens),0) FROM model_daily "+
 		"WHERE date >= ? AND (? IS NULL OR date < ?) GROUP BY model", cutoff, nil, nil)
 	if err != nil {
@@ -384,7 +320,7 @@ func ssStructModelMix(c *ssCtx, days int) pyx.JsonObj {
 			pyx.PtQFail("model_daily total of an unexpected type")
 		}
 		toks[i] = n
-		total = ptQAddInt(total, n)
+		total = quality.PtQAddInt(total, n)
 	}
 	if total <= 0 {
 		return out
@@ -401,9 +337,9 @@ func ssStructModelMix(c *ssCtx, days int) pyx.JsonObj {
 		if model == "" {
 			continue
 		}
-		shares = jsonObjSet(shares, model, pyx.I(toks[i]).Float()/pyx.I(total).Float())
+		shares = quality.JsonObjSet(shares, model, pyx.I(toks[i]).Float()/pyx.I(total).Float())
 	}
-	out = jsonObjSet(out, "shares", shares)
-	out = jsonObjSet(out, "total_tokens", total)
+	out = quality.JsonObjSet(out, "shares", shares)
+	out = quality.JsonObjSet(out, "total_tokens", total)
 	return out
 }

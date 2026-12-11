@@ -20,14 +20,17 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	qualitypkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "plan", Keys: []string{"plan"}, Deps: []string{"snapshot", "trends"}, Build: dbPlanBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "plan", Keys: []string{"plan"}, Deps: []string{"snapshot", "trends"}, Build: dbPlanBuild})
 }
 
-func dbPlanBuild(c *dbCtx) (pyx.JsonObj, error) {
+func dbPlanBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 	if c.PluginRoot == "" {
 		pyx.PtQFail("db_plan_plugin_root_unknown") // _measure_cli resolves measure.__file__
 	}
@@ -125,7 +128,7 @@ func dbPlanMust(o pyx.JsonObj, key string) any {
 
 // ---- generate_auto_recommendations ----------------------------------------------------
 
-func dbPlanRecommendations(c *dbCtx, comps pyx.JsonObj, trends any) string {
+func dbPlanRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any) string {
 	b := &dbPlanBuckets{}
 	sc := &ssCtx{in: map[string]any{}, now: c.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
@@ -546,7 +549,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyx.JsonObj, trends any) string {
 
 	// Rule 14: git instructions.
 	includeGit := pyx.PtQTruthy(pyx.PtQGet(settingsLocal, "includeGitInstructions", true))
-	if v, ok := resolveFeatureEnv(c.Env, "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"); ok && v == "1" {
+	if v, ok := qualitypkg.ResolveFeatureEnv(c.Env, "CLAUDE_CODE_DISABLE_GIT_INSTRUCTIONS"); ok && v == "1" {
 		includeGit = false
 	}
 	if includeGit {
@@ -564,7 +567,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyx.JsonObj, trends any) string {
 	// v.lower() != "false": a non-ASCII value never lowers to it (the only
 	// non-ASCII letter whose lowercase is ASCII is the Kelvin sign, "k"; U+0130
 	// keeps a U+0307), as in db_coach_windows.go.
-	if v, _ := resolveFeatureEnv(c.Env, "ENABLE_CLAUDEAI_MCP_SERVERS"); !pyx.PtQASCII(v) || strings.ToLower(v) != "false" {
+	if v, _ := qualitypkg.ResolveFeatureEnv(c.Env, "ENABLE_CLAUDEAI_MCP_SERVERS"); !pyx.PtQASCII(v) || strings.ToLower(v) != "false" {
 		local := dbPlanItoa(dbPlanIntGet(mcp, "server_count", 0))
 		b.medium = append(b.medium,
 			"**Check for cloud-synced MCP servers (~300-500 tokens each)**: "+
@@ -581,8 +584,8 @@ func dbPlanRecommendations(c *dbCtx, comps pyx.JsonObj, trends any) string {
 	dbPlanAppendClaudeRecommendations(c, comps, trends, b)
 
 	// Rule 13: habits.
-	cw := resolveCompactWindow(c.Env, nil)
-	where := "Auto-compact fires at ~" + dbPlanComma(cw.tokens) + " tokens (" + cw.source + "). "
+	cw := qualitypkg.ResolveCompactWindow(c.Env, nil)
+	where := "Auto-compact fires at ~" + dbPlanComma(cw.Tokens) + " tokens (" + cw.Source + "). "
 	b.habits = append(b.habits,
 		"**Compact on your own schedule, not at the auto-compact line**: "+
 			"Output quality degrades as context fills, well before auto-compact runs. "+
@@ -618,7 +621,7 @@ func dbPlanRecommendations(c *dbCtx, comps pyx.JsonObj, trends any) string {
 }
 
 // dbPlanRoutingElsewhere is lifecycle._model_routing_handled_elsewhere().
-func dbPlanRoutingElsewhere(c *dbCtx) bool {
+func dbPlanRoutingElsewhere(c *dbcore.DbCtx) bool {
 	switch ssStructLower(pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_SKIP_MODEL_PIN_HINT"))) {
 	case "1", "true", "yes":
 		return true

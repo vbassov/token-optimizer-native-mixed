@@ -57,6 +57,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -78,7 +81,7 @@ func init() {
 	for i, k := range dbSvCoreMergedKeys {
 		keys[i] = "savings." + k
 	}
-	dbRegister(dbUnit{
+	dbcore.DbRegister(dbcore.DbUnit{
 		ID:    "savings-core",
 		Keys:  keys,
 		Deps:  []string{"savings-structural", "savings-counted"},
@@ -86,22 +89,22 @@ func init() {
 	})
 }
 
-func dbSvCoreBuild(c *dbCtx) (out pyx.JsonObj, err error) {
-	defer dbGuard(dbSvCoreGuard)
+func dbSvCoreBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
+	defer dbcore.DbGuard(dbcore.DbSvCoreGuard)
 	// _get_merged_savings runs (and opens trends.db through _init_trends_db) before the
 	// counted summaries.
 	dbCountedInitDB(c)
-	merged := dbSvCoreMerged(c, c.savDays(), "")
+	merged := dbSvCoreMerged(c, c.SavingsDays(), "")
 	res, err := c.Result("savings-counted")
 	if err != nil {
 		return nil, err
 	}
-	period, _ := dbGet(res, "savings.counted_period")
+	period, _ := dbcore.DbGet(res, "savings.counted_period")
 	periodObj, _ := period.(pyx.JsonObj)
 	op, _ := pyx.JsonObjGet(merged, "oneshot_pricing")
 	applied := dbCountedApplyOneshotPricing(pyx.JsonObj{{K: "oneshot_pricing", V: op}}, periodObj)
 	op, _ = pyx.JsonObjGet(applied, "oneshot_pricing")
-	merged = jsonObjSet(merged, "oneshot_pricing", op)
+	merged = quality.JsonObjSet(merged, "oneshot_pricing", op)
 	for _, kv := range merged {
 		out = append(out, pyx.JsonKV{K: "savings." + kv.K, V: kv.V})
 	}
@@ -110,12 +113,9 @@ func dbSvCoreBuild(c *dbCtx) (out pyx.JsonObj, err error) {
 
 // ---- Python exceptions ---------------------------------------------------------------------
 
-// dbSvCoreRaise is a Python exception (sqlite3.Error and the like) on its way to an except clause.
-type dbSvCoreRaise struct{ what string }
+func dbSvCoreThrow(what string) { panic(dbcore.DbSvCoreRaise{What: what}) }
 
-func dbSvCoreThrow(what string) { panic(dbSvCoreRaise{what}) }
-
-// dbSvCoreTry runs fn; raised=true when a sqlite3 error (dbSvCoreRaise or the collect
+// dbSvCoreTry runs fn; raised=true when a sqlite3 error (dbcore.DbSvCoreRaise or the collect
 // helpers' store.ColDBError) escaped it.
 func dbSvCoreTry(fn func()) bool {
 	_, raised := platform.CatchWhere(fn, dbSvCoreSQL)
@@ -126,7 +126,7 @@ func dbSvCoreTry(fn func()) bool {
 // the collect helpers.
 func dbSvCoreSQL(p any) bool {
 	switch p.(type) {
-	case dbSvCoreRaise, store.ColDBError:
+	case dbcore.DbSvCoreRaise, store.ColDBError:
 		return true
 	}
 	return false
@@ -135,7 +135,7 @@ func dbSvCoreSQL(p any) bool {
 // ---- shared helpers ------------------------------------------------------------------------
 
 // dbSvCoreNaiveCutoff is datetime.now() - timedelta(days=days) (naive local).
-func dbSvCoreNaiveCutoff(c *dbCtx, days int64) time.Time {
+func dbSvCoreNaiveCutoff(c *dbcore.DbCtx, days int64) time.Time {
 	if days > 2_000_000 || days < -2_000_000 {
 		pyx.PtQFail("db_sv_core_window_overflow") // datetime range: OverflowError
 	}
@@ -143,18 +143,18 @@ func dbSvCoreNaiveCutoff(c *dbCtx, days int64) time.Time {
 }
 
 // dbSvCoreCutoffISO is (datetime.now() - timedelta(days=days)).isoformat().
-func dbSvCoreCutoffISO(c *dbCtx, days int64) string {
+func dbSvCoreCutoffISO(c *dbcore.DbCtx, days int64) string {
 	return dbSmallISO(dbSvCoreNaiveCutoff(c, days))
 }
 
 // dbSvCoreCutoffDate is (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d").
-func dbSvCoreCutoffDate(c *dbCtx, days int64) string {
+func dbSvCoreCutoffDate(c *dbcore.DbCtx, days int64) string {
 	return dbSvCoreNaiveCutoff(c, days).Format("2006-01-02")
 }
 
 // dbSvCoreDB is _init_trends_db() for a reader: trends.db created or migrated, then the
 // build's read-only connection.
-func dbSvCoreDB(c *dbCtx) *platform.SqlDB {
+func dbSvCoreDB(c *dbcore.DbCtx) *platform.SqlDB {
 	dbCountedInitDB(c)
 	db, err := c.DB()
 	if err != nil {
@@ -174,7 +174,7 @@ func dbSvCoreFloatOr0(v any) float64 {
 
 // dbSvCoreFloatOrSkip is float(v or 0.0), ok=false where Python raises TypeError/ValueError.
 func dbSvCoreFloatOrSkip(v any) (float64, bool) {
-	if !dbPricingSQLTruthy(v) {
+	if !dbcore.DbPricingSQLTruthy(v) {
 		return 0.0, true
 	}
 	if _, isBlob := v.([]byte); isBlob {
@@ -207,23 +207,23 @@ func dbSvCoreDictGet(v any, key string, def any) any {
 
 // dbSvCoreMerged is _get_merged_savings(days, since) for this unit's keys (see the file
 // comment), memoized per build.
-func dbSvCoreMerged(c *dbCtx, days int64, since string) pyx.JsonObj {
-	defer dbGuard(dbSvCoreGuard)
+func dbSvCoreMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+	defer dbcore.DbGuard(dbcore.DbSvCoreGuard)
 	key := "db_sv_core.merged:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvCoreMergedCompute(c, days, since) }).(pyx.JsonObj)
 }
 
-func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) pyx.JsonObj {
-	if days != c.savDays() {
+func dbSvCoreMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+	if days != c.SavingsDays() {
 		pyx.PtQFail("db_sv_core_structural_window") // the structural unit is built for one window
 	}
 	sum := dbSvCoreSavingsSummary(c, days, since)
 	comp := dbSvCoreCompressionSummary(c, days, since)
 	byCat, _ := pyx.PtQGet(sum.Out, "by_category", pyx.JsonObj{}).(pyx.JsonObj)
-	byCat = dbCopy(byCat).(pyx.JsonObj)
-	totalTokens := dbPricingPyInt(pyx.PtQGet(sum.Out, "total_tokens", nil))
+	byCat = dbcore.DbCopy(byCat).(pyx.JsonObj)
+	totalTokens := dbcore.DbPricingPyInt(pyx.PtQGet(sum.Out, "total_tokens", nil))
 	totalCost := dbSvCoreFloatOr0(pyx.PtQGet(sum.Out, "total_cost_usd", nil))
-	totalEvents := dbPricingPyInt(pyx.PtQGet(sum.Out, "total_events", nil))
+	totalEvents := dbcore.DbPricingPyInt(pyx.PtQGet(sum.Out, "total_events", nil))
 
 	byFeature, _ := pyx.PtQGet(comp, "by_feature", pyx.JsonObj{}).(pyx.JsonObj)
 	addTok, addCost, addEvents := dbSvCoreMergeV5(&byCat, byFeature)
@@ -236,13 +236,13 @@ func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) pyx.JsonObj {
 	if err != nil {
 		pyx.PtQFail("db_sv_core_structural_unit_failed")
 	}
-	structural, _ := dbGet(res, "savings.structural_detail")
-	sTok := dbPricingPyInt(dbSvCoreDictGet(structural, "tokens_saved", nil))
+	structural, _ := dbcore.DbGet(res, "savings.structural_detail")
+	sTok := dbcore.DbPricingPyInt(dbSvCoreDictGet(structural, "tokens_saved", nil))
 	sCost := dbSvCoreFloatOr0(dbSvCoreDictGet(structural, "cost_saved_usd", nil))
-	sEvents := dbPricingPyInt(dbSvCoreDictGet(structural, "events", nil))
+	sEvents := dbcore.DbPricingPyInt(dbSvCoreDictGet(structural, "events", nil))
 	baseline := dbSvCoreDictGet(structural, "baseline_source", nil)
 	if sTok > 0 || pyx.PtQTruthy(baseline) {
-		byCat = jsonObjSet(byCat, "structural_savings", pyx.JsonObj{
+		byCat = quality.JsonObjSet(byCat, "structural_savings", pyx.JsonObj{
 			{K: "events", V: sEvents},
 			{K: "tokens_saved", V: sTok},
 			{K: "cost_saved_usd", V: sCost},
@@ -256,17 +256,17 @@ func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) pyx.JsonObj {
 	}
 
 	// Pricing detail: the rate of the active model's card.
-	activeModel := dbPricingResolveSessionModel(c, "")
-	tier := dbPricingTier(c)
+	activeModel := dbcore.DbPricingResolveSessionModel(c, "")
+	tier := dbcore.DbPricingTier(c)
 	rate := 3.0
-	if card, ok := dbPricingTierData(c, "").Models[activeModel]; ok {
+	if card, ok := dbcore.DbPricingTierData(c, "").Models[activeModel]; ok {
 		if v, ok := card["input"]; ok {
 			rate = v
 		}
 	}
 
 	outputWaste := dbSvCoreOutputWaste(c, days)
-	cacheDrop := jsonObjSet(dbSvCoreCacheDropSavings(c, days), "unscanned_large_sessions", dbSvCoreLargeTranscripts(c, days))
+	cacheDrop := quality.JsonObjSet(dbSvCoreCacheDropSavings(c, days), "unscanned_large_sessions", dbSvCoreLargeTranscripts(c, days))
 	stale := dbSvCoreStaleReads(c, days)
 	verified := dbSvCoreVerifiedLean(c, days, since)
 
@@ -280,7 +280,7 @@ func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) pyx.JsonObj {
 		}
 	}
 	fnet := dbSvCoreApplyRoundTrip(pyx.JsonObj{
-		{K: "by_category", V: dbCopy(byCat)}, {K: "total_tokens", V: totalTokens},
+		{K: "by_category", V: dbcore.DbCopy(byCat)}, {K: "total_tokens", V: totalTokens},
 		{K: "total_cost_usd", V: totalCost}, {K: "total_events", V: totalEvents},
 	})
 	featureNet, _ := pyx.JsonObjGet(fnet, "feature_net")
@@ -288,7 +288,7 @@ func dbSvCoreMergedCompute(c *dbCtx, days int64, since string) pyx.JsonObj {
 	sumKey := func(k string) int64 {
 		var n int64
 		for _, kv := range byCat {
-			n = pyx.AddN(pyx.I(n), pyx.I(dbPricingPyInt(dbSvCoreDictGet(kv.V, k, int64(0))))).I
+			n = pyx.AddN(pyx.I(n), pyx.I(dbcore.DbPricingPyInt(dbSvCoreDictGet(kv.V, k, int64(0))))).I
 		}
 		return n
 	}

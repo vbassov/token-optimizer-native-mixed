@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_ckpt_restore.go: quality_checkpoint.restore(f, checkpoint), the
 // resume point of the quality parser (pt_quality_parse.go).

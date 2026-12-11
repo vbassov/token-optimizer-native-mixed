@@ -29,6 +29,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -160,14 +163,14 @@ func dshParse(args []string) (o dshOpts, code int, why string) {
 }
 
 // dshContext is the build context of this process; why != "" hands off.
-func dshContext() (*dbCtx, string) {
-	now, err := dbClock(os.Getenv)
+func dshContext() (*dbcore.DbCtx, string) {
+	now, err := dbcore.DbClock(os.Getenv)
 	if err != nil {
 		return nil, "dashboard clock: " + err.Error()
 	}
-	var c *dbCtx
+	var c *dbcore.DbCtx
 	if err := dbRecover(func() (err error) {
-		c, err = dbNewCtx(now)
+		c, err = dbcore.DbNewCtx(now)
 		return err
 	}); err != nil {
 		return nil, err.Error()
@@ -181,7 +184,7 @@ func dshContext() (*dbCtx, string) {
 
 // dshResolveChoice is dashboard_history.resolve_days(choice, TRENDS_DB);
 // nil is load(RUNTIME_DIR) first.
-func dshResolveChoice(c *dbCtx, choice any) int {
+func dshResolveChoice(c *dbcore.DbCtx, choice any) int {
 	switch v := choice.(type) {
 	case nil:
 		return dbLoadDays(c)
@@ -251,8 +254,8 @@ func (r *dshRun) standalone(o dshOpts) (int, string) {
 // dshGenerate is generate_standalone_dashboard on the dashboard-build units:
 // the page path, "" for Python's None, errDbFallback (wrapped) for a hand-off.
 // arm runs where Python arms the self-heal of a hook run (after the throttle).
-func dshGenerate(c *dbCtx, arm func()) (string, error) {
-	if missing := c.registry().missing(); len(missing) > 0 {
+func dshGenerate(c *dbcore.DbCtx, arm func()) (string, error) {
+	if missing := c.Registry().Missing(); len(missing) > 0 {
 		return "", fmt.Errorf("%w: not ported yet: %s", errDbFallback, strings.Join(missing, ", "))
 	}
 	var path string
@@ -270,7 +273,7 @@ func dshFallback(err error) error {
 	return fmt.Errorf("%w: %v", errDbFallback, err)
 }
 
-func dshGeneratePage(c *dbCtx, arm func()) (string, error) {
+func dshGeneratePage(c *dbcore.DbCtx, arm func()) (string, error) {
 	dbResolveDays(c)
 	if dbThrottled(c) {
 		return c.DashboardPath, nil
@@ -278,7 +281,7 @@ func dshGeneratePage(c *dbCtx, arm func()) (string, error) {
 	if arm != nil {
 		arm()
 	}
-	version, err := dbVersion(c)
+	version, err := dbcore.DbVersion(c)
 	if err != nil {
 		return "", dshFallback(err)
 	}
@@ -303,12 +306,12 @@ func dshGeneratePage(c *dbCtx, arm func()) (string, error) {
 	if !c.Quiet {
 		// hint_python() and _display_path(Path(__file__).resolve()); unsure before the write
 		// Once measure.py is gone the hint names tokopt, and measure.py is never resolved.
-		if rpScriptGone(c.PluginRoot, "measure.py") {
+		if dbcore.RpScriptGone(c.PluginRoot, "measure.py") {
 			remote = c.DisplayPath(rpBinPath(c.PluginRoot)) + " dashboard --serve"
 		} else {
 			remote = "python " + c.DisplayPath(ssMeasurePy(&ssCtx{plan: hookPlan{root: c.PluginRoot}})) + " dashboard --serve"
 		}
-		plan, _ := dbGet(built.Data, "plan")
+		plan, _ := dbcore.DbGet(built.Data, "plan")
 		lines := []string{"  Measuring current token overhead...", "  Collecting usage trends...",
 			"  Checking session health...", "  Generating auto-recommendations..."}
 		if n := dshRecCount(plan); n > 0 {
@@ -352,7 +355,7 @@ func dshRecCount(plan any) int {
 // dshOpen is _open_dashboard(fallback_filepath=path).
 func dshOpen(path string) {
 	if dbTurnsDaemonRunning() {
-		url := "http://localhost:" + strconv.Itoa(ptQDaemonPort) + "/token-optimizer"
+		url := "http://localhost:" + strconv.Itoa(quality.PtQDaemonPort) + "/token-optimizer"
 		if faStartFile(url) == nil {
 			dshPrint("  Opened: " + url)
 		} else {
@@ -491,7 +494,7 @@ func (r *dshRun) stopWatch() {
 // dshSpawnSelfheal is _spawn_detached_dashboard_selfheal(days=days, force=True)
 // as the armed callback runs it: claim, then the detached unbounded child
 // (this binary), the launch marker naming the child.
-func dshSpawnSelfheal(c *dbCtx, days int) {
+func dshSpawnSelfheal(c *dbcore.DbCtx, days int) {
 	defer func() { _ = recover() }() // the callback's `except Exception: pass`
 	sc := &ssCtx{in: map[string]any{}, now: time.Now(), plan: hookPlan{root: c.PluginRoot},
 		home: c.ClaudeDir, snap: c.SnapshotDir, env: c.Env}
@@ -506,7 +509,7 @@ func dshSpawnSelfheal(c *dbCtx, days int) {
 	env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
 	marker := filepath.Join(c.SnapshotDir, ssDashHealLock)
 	me := strconv.Itoa(os.Getpid())
-	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
+	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(quality.PtQDetachedProcess|quality.PtQCreateNoWindow), nil)
 	if err != nil {
 		if data, rerr := os.ReadFile(marker); rerr == nil && pyx.StripSpace(string(data)) == me {
 			_ = os.Remove(marker)
@@ -524,7 +527,7 @@ const dshCachedMaxSeconds = "1800"
 // dshOpenCached is `dashboard --cached`, the desktop button: it never makes the caller wait
 // for a build. A saved page opens at once and a detached child rebuilds it (reload to see
 // the new one); with no saved page the child builds and opens it when done.
-func dshOpenCached(c *dbCtx, days int) int {
+func dshOpenCached(c *dbcore.DbCtx, days int) int {
 	st, err := os.Stat(c.DashboardPath)
 	saved := err == nil && st.Mode().IsRegular() && st.Size() >= dbMinValidBytes
 	started, running := dshSpawnRebuild(c, days, !saved)
@@ -568,7 +571,7 @@ func dshAge(d time.Duration) string {
 // dshSpawnRebuild starts the detached rebuild of a click. A person asked for it, so a
 // backoff left by a slow hook-started rebuild does not stop it. running: another rebuild
 // already holds the claim. open: the child opens the page when it is done.
-func dshSpawnRebuild(c *dbCtx, days int, open bool) (started, running bool) {
+func dshSpawnRebuild(c *dbcore.DbCtx, days int, open bool) (started, running bool) {
 	defer func() {
 		if recover() != nil {
 			started = false
@@ -597,7 +600,7 @@ func dshSpawnRebuild(c *dbCtx, days int, open bool) (started, running bool) {
 	env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
 	marker := filepath.Join(c.SnapshotDir, ssDashHealLock)
 	me := strconv.Itoa(os.Getpid())
-	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
+	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(quality.PtQDetachedProcess|quality.PtQCreateNoWindow), nil)
 	if err != nil {
 		if data, rerr := os.ReadFile(marker); rerr == nil && pyx.StripSpace(string(data)) == me {
 			_ = os.Remove(marker)

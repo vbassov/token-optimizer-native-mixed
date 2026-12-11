@@ -3,7 +3,7 @@ package main
 // st_capture.go: the checkpoint step of the Stop hook, stop_runner's
 // _sub_compact_capture_stop: continuity.compact_capture(transcript_path=...,
 // session_id=..., trigger="stop") for a payload that carries both identity
-// fields. The capture engine is the quality tick's compactCapture
+// fields. The capture engine is the quality tick's quality.CompactCapture
 // (pt_quality_capture.go), planned in a dry run first: whatever it cannot judge
 // hands the whole hook to Python before anything is written.
 //
@@ -20,10 +20,10 @@ package main
 // the engine itself writes.
 
 import (
-	"os"
-	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
@@ -31,72 +31,42 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ptQResolveMissing is Path(abs).resolve() for a path whose leaf does not
-// exist (ntpath.realpath, strict=False): the longest existing ancestor,
-// resolved, followed by the components that are missing; a root that does not
-// resolve either comes back as it is. ok=false is the OSError realpath raises
-// for an error outside its allowed list (hook_path.go). A missing component
-// that is a dangling symlink resolves differently in Python (the link is
-// followed textually), so it is refused.
-func ptQResolveMissing(abs string) (string, bool) {
-	var tail []string
-	cur := abs
-	for {
-		if _, err := os.Lstat(cur); err == nil {
-			pyx.PtQFail("dangling symlink in a transcript path")
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return filepath.Clean(abs), true
-		}
-		tail = append([]string{filepath.Base(cur)}, tail...)
-		cur = parent
-		r, err := filepath.EvalSymlinks(cur)
-		if err == nil {
-			return filepath.Join(append([]string{r}, tail...)...), true
-		}
-		if !platform.HookResolveSoftErr(err) {
-			return "", false
-		}
-	}
-}
-
 // stPlanCapture plans compact_capture(trigger="stop") for a Stop payload: the
 // live capture to run later, or nil when Python
 // would return None without writing (a transcript outside the projects dir).
 func stPlanCapture(transcript, sid string, now time.Time) (run func(), ok bool) {
 	if err := platform.CatchSkip(func() { run, ok = stPlanCaptureRaw(transcript, sid, now) }); err != nil {
-		platform.PtHandOff("capture_" + ptQWhyCode(platform.SkipWhy(err)))
+		platform.PtHandOff("capture_" + quality.PtQWhyCode(platform.SkipWhy(err)))
 		return nil, false
 	}
 	return run, ok
 }
 
 func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok bool) {
-	e, live := ptQualityEnvLive(now)
+	e, live := quality.PtQualityEnvLive(now)
 	if !live {
 		platform.PtHandOff("capture_env")
 		return nil, false
 	}
-	var args ptQCaptureArgs
+	var args quality.PtQCaptureArgs
 	if transcript == "" {
-		args = inferredCaptureArgs(e, sid, "stop")
+		args = quality.InferredCaptureArgs(e, sid, "stop")
 	} else {
-		file, inside := confineTranscriptPathOpt(e, transcript, true)
+		file, inside := quality.ConfineTranscriptPathOpt(e, transcript, true)
 		if !inside {
 			return nil, true
 		}
 		var cache pyx.JsonObj
-		if ptQExists(file) {
-			cache = ptQReadQualityCache(cachePathFor(e, file))
+		if quality.PtQExists(file) {
+			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
-		args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: "stop", cache: cache, parseCold: true, resolveMissing: true}
+		args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: "stop", Cache: cache, ParseCold: true, ResolveMissing: true}
 	}
-	compactCapture(e, args, true)
+	quality.CompactCapture(e, args, true)
 	var once sync.Once
 	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
 	return func() {
 		defer func() { _ = recover() }() // _run_safely: a failing capture never stops the flush
-		compactCapture(e, args, false)
+		quality.CompactCapture(e, args, false)
 	}, true
 }

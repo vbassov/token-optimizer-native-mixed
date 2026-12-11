@@ -20,6 +20,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -312,7 +315,7 @@ func colCtdRereadRate(card map[string]float64, t colCtdTurn, tokens int64, first
 	return r, true, true
 }
 
-func colCtdCard(t colCtdTurn, tables upsPriceTables) map[string]float64 {
+func colCtdCard(t colCtdTurn, tables dbcore.UpsPriceTables) map[string]float64 {
 	if !t.modelOK {
 		return nil
 	}
@@ -321,7 +324,7 @@ func colCtdCard(t colCtdTurn, tables upsPriceTables) map[string]float64 {
 		p := t.prompt
 		prompt = &p
 	}
-	return upsExactCard(t.model, tables, prompt)
+	return dbcore.UpsExactCard(t.model, tables, prompt)
 }
 
 // colCtdBisectRight is bisect.bisect_right(times, x).
@@ -331,7 +334,7 @@ func colCtdBisectRight(turns []colCtdTurn, x int64) int {
 
 // colCtdScoreDetail is _counted_score_detail(turns, compacts, ev_dt, tokens,
 // tier_data, oneshot_floor_only).
-func colCtdScoreDetail(turns []colCtdTurn, compacts []int64, ev int64, tokens int64, tables upsPriceTables, floorOnly bool) colCtdScore {
+func colCtdScoreDetail(turns []colCtdTurn, compacts []int64, ev int64, tokens int64, tables dbcore.UpsPriceTables, floorOnly bool) colCtdScore {
 	var out colCtdScore
 	first := colCtdBisectRight(turns, ev)
 	end := len(turns)
@@ -438,7 +441,7 @@ func colCtdModFeatures(db *platform.SqlDB) map[string]colCtdModFeature {
 }
 
 // colCtdAdjustScore is mod_compaction_booking.adjust_score.
-func colCtdAdjustScore(f colCtdModFeature, turns []colCtdTurn, ev int64, tokens int64, tables upsPriceTables, score colCtdScore) colCtdScore {
+func colCtdAdjustScore(f colCtdModFeature, turns []colCtdTurn, ev int64, tokens int64, tables dbcore.UpsPriceTables, score colCtdScore) colCtdScore {
 	if !score.observed {
 		return score
 	}
@@ -513,7 +516,7 @@ func colCtdMediaResults(path string) []colCtdMedia {
 	}
 	var f io.ReadCloser
 	if st.Size() > transcript.LargeBytes {
-		if f, err = colTSOpenIndexed(path); err != nil { // open_transcript reads the transcript index
+		if f, err = quality.ColTSOpenIndexed(path); err != nil { // open_transcript reads the transcript index
 			return nil
 		}
 	} else {

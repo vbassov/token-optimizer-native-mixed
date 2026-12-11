@@ -35,6 +35,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -67,14 +70,10 @@ var (
 	ssMiscSearchExe = ssWinSearchExe
 )
 
-// ssMiscAbort is raised where a Python exception escapes the helper into the
-// block's own `except Exception: pass` (the block just stops).
-type ssMiscAbort struct{}
+func ssMiscAbortNow() { panic(dbcore.SsMiscAbort{}) }
 
-func ssMiscAbortNow() { panic(ssMiscAbort{}) }
-
-// ssMiscGuard runs fn with ssMiscAbort turned into a silent return.
-func ssMiscGuard(fn func()) { platform.CatchAs[ssMiscAbort](fn) }
+// ssMiscGuard runs fn with dbcore.SsMiscAbort turned into a silent return.
+func ssMiscGuard(fn func()) { platform.CatchAs[dbcore.SsMiscAbort](fn) }
 
 func ssMiscNowS() float64 { return float64(ssMiscNow().UnixNano()) / 1e9 }
 
@@ -228,7 +227,7 @@ func ssEHWinWelcome(c *ssCtx) {
 		return
 	}
 	selfcheck := "python3 \"" + ssDmnMeasurePy(c) + "\""
-	if rpScriptGone(c.plan.root, "measure.py") {
+	if dbcore.RpScriptGone(c.plan.root, "measure.py") {
 		selfcheck = ptShellPath(rpBinPath(c.plan.root))
 	}
 	c.Warn("  [Token Optimizer v5.2.0] Windows support is now live.\n" +
@@ -277,7 +276,7 @@ func ssEHDataMigration(c *ssCtx) {
 	if ssMiscExists(marker) {
 		return
 	}
-	cfgDir := filepath.Dir(configPath(c.env))
+	cfgDir := filepath.Dir(quality.ConfigPath(c.env))
 	if os.MkdirAll(c.snap, 0o777) != nil || os.MkdirAll(cfgDir, 0o777) != nil {
 		return
 	}
@@ -407,7 +406,7 @@ func ssEHVSCode(c *ssCtx) {
 		return
 	}
 	last := c.readConfigFlag("vscode_ext_last_check", int64(0))
-	if f, ok := ptQFloatOrZero(last); ok && ssMiscNowS()-f < 86400 {
+	if f, ok := quality.PtQFloatOrZero(last); ok && ssMiscNowS()-f < 86400 {
 		return
 	}
 	ssMisc2VSCodeDue(c)

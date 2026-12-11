@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -544,33 +546,33 @@ func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, saf
 }
 
 // runDecide performs decide()'s writes; it reports whether archiving stops.
-func (j *ptMCPJob) runDecide(r *ptRun) bool {
+func (j *ptMCPJob) runDecide(r *quality.PtRun) bool {
 	if !j.decide {
 		return false
 	}
 	if d := j.demotion; d != nil {
-		ptTripwireExec(r.snap, "INSERT OR IGNORE INTO mcp_archive_net_demotions VALUES (?,?,?,?,?,?)",
+		ptTripwireExec(r.Snap, "INSERT OR IGNORE INTO mcp_archive_net_demotions VALUES (?,?,?,?,?,?)",
 			j.tool, d.created, d.samples, d.archived, d.reexpanded, d.overhead)
 	} else {
-		ptTripwireExec(r.snap, "")
+		ptTripwireExec(r.Snap, "")
 	}
 	return j.blocked
 }
 
 // run emits the replacement (after the archive landed and survived the
 // retention pass).
-func (j *ptMCPJob) run(r *ptRun) string {
+func (j *ptMCPJob) run(r *quality.PtRun) string {
 	if j.exempt || j.replacement == "" {
 		return ""
 	}
 	rep := pyx.RuneLen(j.replacement)
-	ptLogSavingsEvent(r.snap, "tool_archive", j.tokensSaved, j.sid, j.detail, j.cost)
-	ptRunVerify(r.snap, j.sid, j.verdicts)
+	ptLogSavingsEvent(r.Snap, "tool_archive", j.tokensSaved, j.sid, j.detail, j.cost)
+	ptRunVerify(r.Snap, j.sid, j.verdicts)
 	if j.tokensSaved > 0 {
-		ptRunVerifyRecord(r.snap, j.sid, j.rawTUID, j.tool, j.origChars, rep, j.transcript, j.detail)
+		ptRunVerifyRecord(r.Snap, j.sid, j.rawTUID, j.tool, j.origChars, rep, j.transcript, j.detail)
 	}
 	out := pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUse"}, {K: "updatedMCPToolOutput", V: j.replacement}}}}, true, false) + "\n"
-	ptTripwireExec(r.snap, "INSERT OR IGNORE INTO mcp_archive_net_observations VALUES (?,?,?,?,?)",
+	ptTripwireExec(r.Snap, "INSERT OR IGNORE INTO mcp_archive_net_observations VALUES (?,?,?,?,?)",
 		j.tool, j.sid, j.key, platform.PtNow(), j.tokensSaved)
 	return out
 }

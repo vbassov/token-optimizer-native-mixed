@@ -24,6 +24,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -43,29 +46,6 @@ const (
 	ssRoutingOpen  = "<!-- TOKEN_OPTIMIZER:MODEL_ROUTING -->"
 	ssRoutingClose = "<!-- /TOKEN_OPTIMIZER:MODEL_ROUTING -->"
 )
-
-// ssRoutingBody is pricing.generate_model_routing_block(trends={}) for the
-// only runtime there is (runtime_env.detect_runtime() == "claude"):
-// routing_advisor.ROUTING_TABLES["claude"] and baseline() of each
-// significance; trends={} adds no "last 30 days" line.
-var ssRoutingBody = strings.Join([]string{
-	"## Model & Effort Routing (by Token Optimizer)",
-	"For each task pick both a model and an effort level. Effort (low to max) sets how much the model thinks and spends on the task.",
-	"- Easy (typo, rename, format, grep, single-file): haiku at low effort.",
-	"- Standard (a bounded feature or fix): sonnet at medium effort.",
-	"- Hard (security, migrations, concurrency, architecture): opus at high effort.",
-	"- The cheapest models (haiku) and the lowest efforts are for easy work only. Never route a significant task there.",
-	"- For a specific task, run: `measure.py route --task \"...\"`.",
-}, "\n")
-
-// ssRoutingText is ssRoutingBody for the plugin at root. It goes into
-// CLAUDE.md, so it names `tokopt` and not a versioned path.
-func ssRoutingText(root string) string {
-	if !rpScriptGone(root, "measure.py") {
-		return ssRoutingBody
-	}
-	return strings.ReplaceAll(ssRoutingBody, "measure.py", "tokopt")
-}
 
 func init() {
 	ssStepRoutingDefault = ssRoutingDefault
@@ -143,7 +123,7 @@ func (p *ssRoutingPlan) planInject(c *ssCtx) {
 	if !has {
 		injected = ssRoutingToday()
 	}
-	block := ssRoutingOpen + "\n" + ssRoutingText(c.plan.root) + "\n<!-- updated " + injected + "T00:00 -->\n" + ssRoutingClose
+	block := ssRoutingOpen + "\n" + dbcore.SsRoutingText(c.plan.root) + "\n<!-- updated " + injected + "T00:00 -->\n" + ssRoutingClose
 	p.planBlock(block)
 }
 
@@ -225,12 +205,12 @@ func (p *ssRoutingPlan) commitInject(notices []string) []string {
 		if err := os.MkdirAll(filepath.Dir(p.target), 0o777); err != nil {
 			p.failure = platform.SsMisc2PyErrName(err)
 		} else if p.fresh {
-			if err := os.WriteFile(p.target, []byte(ptQCRLF(p.content)), 0o666); err != nil {
+			if err := os.WriteFile(p.target, []byte(quality.PtQCRLF(p.content)), 0o666); err != nil {
 				p.failure = platform.SsMisc2PyErrName(err)
 			}
 		} else {
 			// _write_atomic: a temp sibling then os.replace.
-			if err := platform.WriteStringAtomic(p.target, ptQCRLF(p.content), 0o666); err != nil {
+			if err := platform.WriteStringAtomic(p.target, quality.PtQCRLF(p.content), 0o666); err != nil {
 				p.failure = platform.SsMisc2PyErrName(err)
 			}
 		}
@@ -367,7 +347,7 @@ func ssWriteMarker(snap, name, value string) bool {
 	if os.MkdirAll(snap, 0o777) != nil {
 		return false
 	}
-	return os.WriteFile(filepath.Join(snap, name), []byte(ptQCRLF(value)), 0o666) == nil
+	return os.WriteFile(filepath.Join(snap, name), []byte(quality.PtQCRLF(value)), 0o666) == nil
 }
 
 // ssWriteMarkerOnce is _write_marker_once (O_EXCL; true when this call created it).
@@ -379,7 +359,7 @@ func ssWriteMarkerOnce(snap, name, value string) bool {
 	if err != nil {
 		return false
 	}
-	_, _ = f.WriteString(ptQCRLF(value))
+	_, _ = f.WriteString(quality.PtQCRLF(value))
 	_ = f.Close()
 	return true
 }

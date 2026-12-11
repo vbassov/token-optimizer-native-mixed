@@ -15,6 +15,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -38,7 +41,7 @@ type dbSvEstColdBlock struct {
 
 // dbSvEstColdMarkers is cold_guard._markers(facade): the dict markers of
 // SNAPSHOT_DIR/cold-guard in scandir order (NTFS: by name), unreadable ones skipped.
-func dbSvEstColdMarkers(c *dbCtx) []pyx.JsonObj {
+func dbSvEstColdMarkers(c *dbcore.DbCtx) []pyx.JsonObj {
 	dir := filepath.Join(c.SnapshotDir, "cold-guard")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -89,15 +92,15 @@ func dbSvEstColdBlocks(marker pyx.JsonObj) []dbSvEstColdBlock {
 }
 
 // dbSvEstColdGuard mirrors cold_guard.estimate(facade, days, since, handover=, mod_fresh=).
-func dbSvEstColdGuard(c *dbCtx, days int64, since string, handover pyx.JsonObj, modFresh any) pyx.JsonObj {
-	now := dbEpoch(c.Now())
+func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.JsonObj, modFresh any) pyx.JsonObj {
+	now := dbcore.DbEpoch(c.Now())
 	if days == 0 {
 		days = 30
 	}
 	var cutoff pyx.Num
 	haveCutoff := false
 	if since != "" {
-		if ep := dbKeepwarmEpoch(c, since); ep != nil {
+		if ep := dbcore.DbKeepwarmEpoch(c, since); ep != nil {
 			cutoff, haveCutoff = pyx.Fl(*ep), true
 		}
 	}
@@ -194,7 +197,7 @@ func dbSvEstColdGuard(c *dbCtx, days int64, since string, handover pyx.JsonObj, 
 // dbSvEstColdOverlap is cold_guard._overlapping_credits: the restored targets and the
 // mod_fresh start epochs (both keyed by dbCacheHashKey); ok=false where it raises OSError,
 // sqlite3.Error or ValueError.
-func dbSvEstColdOverlap(c *dbCtx, days int64, since string, handover pyx.JsonObj, modFresh any) (map[string]bool, map[string]float64, bool) {
+func dbSvEstColdOverlap(c *dbcore.DbCtx, days int64, since string, handover pyx.JsonObj, modFresh any) (map[string]bool, map[string]float64, bool) {
 	restores := map[string]bool{}
 	modStarts := map[string]float64{}
 	hc, okH := dbSvCoreFloatOrSkip(pyx.PtQGet(handover, "cost_saved_usd", nil))
@@ -231,14 +234,14 @@ func dbSvEstColdOverlap(c *dbCtx, days int64, since string, handover pyx.JsonObj
 			ids[dbSvEstKey(r[0])] = true
 		}
 		for _, r := range paths {
-			if !dbPricingSQLTruthy(r[0]) {
+			if !dbcore.DbPricingSQLTruthy(r[0]) {
 				continue
 			}
 			p, isStr := r[0].(string)
 			if !isStr {
 				pyx.PtQFail("db_sv_est_cold_path_type") // Path(non-str): TypeError, not caught
 			}
-			if k := "s" + ptQStemOf(p); ids[k] {
+			if k := "s" + quality.PtQStemOf(p); ids[k] {
 				restores[k] = true
 			}
 		}
@@ -258,11 +261,11 @@ func dbSvEstColdOverlap(c *dbCtx, days int64, since string, handover pyx.JsonObj
 			if !isStr {
 				pyx.PtQFail("db_sv_est_cold_mod_stamp_type") // fromisoformat(non-str): TypeError
 			}
-			ep, st := isoEpoch(c.Env, stamp, true)
+			ep, st := quality.IsoEpoch(c.Env, stamp, true)
 			switch st {
-			case ptQISOInvalid:
+			case quality.PtQISOInvalid:
 				return nil, nil, false // ValueError
-			case ptQISOUnsure:
+			case quality.PtQISOUnsure:
 				pyx.PtQFail("db_sv_est_cold_mod_stamp_unsure")
 			}
 			modStarts[dbSvEstKey(r[0])] = ep
@@ -272,7 +275,7 @@ func dbSvEstColdOverlap(c *dbCtx, days int64, since string, handover pyx.JsonObj
 }
 
 // dbSvEstResumeLeanCredited is continuity._resume_lean_already_credited(target).
-func dbSvEstResumeLeanCredited(c *dbCtx, target any) bool {
+func dbSvEstResumeLeanCredited(c *dbcore.DbCtx, target any) bool {
 	if !pyx.PtQTruthy(target) || !ssStructExists(c.TrendsDB) {
 		return false
 	}
@@ -305,7 +308,7 @@ func dbSvEstResumeLeanCredited(c *dbCtx, target any) bool {
 
 // dbSvEstColdNet is cold_guard._net_estimate(facade, block): ok=false for None and for the
 // KeyError / TypeError / ValueError estimate catches.
-func dbSvEstColdNet(c *dbCtx, block pyx.JsonObj) (gross, cost, units float64, ok bool) {
+func dbSvEstColdNet(c *dbcore.DbCtx, block pyx.JsonObj) (gross, cost, units float64, ok bool) {
 	handover, isObj := pyx.PtQGet(block, "handover", nil).(pyx.JsonObj)
 	if !isObj {
 		return 0, 0, 0, false // None, or a subscript TypeError
@@ -393,7 +396,7 @@ func dbSvEstColdRate(card map[string]float64, key string) (float64, bool) {
 
 // dbSvEstColdCard is cold_guard._price_card(facade, model, context) (nil = {}); ok=false where
 // _counted_exact_card raises (a context that does not compare with the threshold).
-func dbSvEstColdCard(c *dbCtx, model, context any) (map[string]float64, bool) {
+func dbSvEstColdCard(c *dbcore.DbCtx, model, context any) (map[string]float64, bool) {
 	m, isStr := model.(string)
 	if !isStr || m == "" {
 		return nil, true
@@ -412,5 +415,5 @@ func dbSvEstColdCard(c *dbCtx, model, context any) (map[string]float64, bool) {
 	default:
 		pyx.PtQFail("db_sv_est_cold_context_type")
 	}
-	return dbPricingExactCard(c, m, "", prompt), true
+	return dbcore.DbPricingExactCard(c, m, "", prompt), true
 }

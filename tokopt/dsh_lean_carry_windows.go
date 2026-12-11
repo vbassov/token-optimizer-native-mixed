@@ -14,6 +14,9 @@ import (
 	"math"
 	"os"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -30,9 +33,9 @@ type dshLeanItem struct {
 }
 
 // dshLeanCarryEvents finishes summary(): rows are _events(days=30); out is `empty`.
-func dshLeanCarryEvents(c *dbCtx, out pyx.JsonObj, rows [][]any) pyx.JsonObj {
+func dshLeanCarryEvents(c *dbcore.DbCtx, out pyx.JsonObj, rows [][]any) pyx.JsonObj {
 	g := dbGapLeanState(c)
-	tier := dbPricingTierData(c, "")
+	tier := dbcore.DbPricingTierData(c, "")
 	var observed, fallback, carryTokens, priced, withTranscript, missing, noTurns int64
 	carryCost := 0.0
 	details := []any{}
@@ -53,7 +56,7 @@ func dshLeanCarryEvents(c *dbCtx, out pyx.JsonObj, rows [][]any) pyx.JsonObj {
 		case "fallback":
 			fallback++
 		}
-		carryTokens = ptQAddInt(carryTokens, it.carry)
+		carryTokens = quality.PtQAddInt(carryTokens, it.carry)
 		carryCost = float64(carryCost + it.cost)
 		switch it.stopped {
 		case "no_transcript", "unreadable", "bad_timestamp":
@@ -225,13 +228,13 @@ func dshLeanPreTokens(v any) (float64, bool) {
 }
 
 // dshLeanCacheRead is _cache_read_rate(_card_for(m, model, ctx, tier_data, fallback_key)).
-func dshLeanCacheRead(c *dbCtx, tier *prices.ColTier, model any, ctx int64, fallback any) float64 {
+func dshLeanCacheRead(c *dbcore.DbCtx, tier *prices.ColTier, model any, ctx int64, fallback any) float64 {
 	var card map[string]float64
 	if s, isStr := model.(string); isStr && s != "" {
 		p := ctx
-		card = dbPricingExactCard(c, s, "", &p) // None for a model that is not a str
+		card = dbcore.DbPricingExactCard(c, s, "", &p) // None for a model that is not a str
 	}
-	if card == nil && dbPricingSQLTruthy(fallback) && tier != nil {
+	if card == nil && dbcore.DbPricingSQLTruthy(fallback) && tier != nil {
 		if s, isStr := fallback.(string); isStr {
 			card = tier.Models[s]
 		}

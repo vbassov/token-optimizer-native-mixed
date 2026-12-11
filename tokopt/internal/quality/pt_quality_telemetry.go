@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_telemetry.go: quality_checkpoint.status_telemetry(path,
 // previous) (skills/token-optimizer/scripts/_measure/quality_checkpoint.py
@@ -41,12 +41,12 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.JsonObj 
 				pyx.PtQFail("previous telemetry of an unexpected shape")
 			}
 			state = append(pyx.JsonObj(nil), prev...)
-			state = jsonObjSet(state, "_pending", append(pyx.JsonObj(nil), pending...))
-			state = jsonObjSet(state, "_completed", append([]any(nil), completed...))
+			state = JsonObjSet(state, "_pending", append(pyx.JsonObj(nil), pending...))
+			state = JsonObjSet(state, "_completed", append([]any(nil), completed...))
 		}
 	}
 	offset := ptQInt64(ptQMust(state, "offset"))
-	state = jsonObjSet(state, "read_from", offset)
+	state = JsonObjSet(state, "read_from", offset)
 	if offset < 0 || offset > int64(len(t.data)) {
 		pyx.PtQFail("telemetry offset outside the file")
 	}
@@ -96,11 +96,11 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.JsonObj 
 			if !isStr {
 				continue // AttributeError on .replace: the row is skipped
 			}
-			ep, st := isoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
+			ep, st := IsoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
 			switch st {
-			case ptQISOOK:
+			case PtQISOOK:
 				started = pyx.TruncInt(ep)
-			case ptQISOUnsure:
+			case PtQISOUnsure:
 				if strings.ContainsAny(s, "0123456789") {
 					pyx.PtQFail("telemetry timestamp shape")
 				}
@@ -156,8 +156,8 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.JsonObj 
 				if !pyx.PtQTruthy(desc) {
 					desc = ""
 				}
-				pending = jsonObjSet(pending, id, pyx.JsonObj{{K: "model", V: pyx.PtQGet(inp, "model", "")},
-					{K: "description", V: pyx.RuneHead(ptQPyStr(desc), 20)}, {K: "start_time", V: timestamp}, {K: "status", V: "running"}})
+				pending = JsonObjSet(pending, id, pyx.JsonObj{{K: "model", V: pyx.PtQGet(inp, "model", "")},
+					{K: "description", V: pyx.RuneHead(PtQPyStr(desc), 20)}, {K: "start_time", V: timestamp}, {K: "status", V: "running"}})
 			}
 			if btype == "tool_result" {
 				switch id := pyx.PtQGet(block, "tool_use_id", nil).(type) {
@@ -189,16 +189,16 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.JsonObj 
 	if agents == nil {
 		agents = []any{}
 	}
-	state = jsonObjSet(state, "total_input", totalInput.Value())
-	state = jsonObjSet(state, "cache_read", cacheRead.Value())
-	state = jsonObjSet(state, "started", started)
-	state = jsonObjSet(state, "_pending", pending)
-	state = jsonObjSet(state, "_completed", compl)
-	state = jsonObjSet(state, "agents", agents)
-	state = jsonObjSet(state, "offset", pos)
-	state = jsonObjSet(state, "device", json.Number(t.dev.String()))
-	state = jsonObjSet(state, "inode", json.Number(t.ino.String()))
-	return jsonObjSet(state, "anchor", t.anchor(pos))
+	state = JsonObjSet(state, "total_input", totalInput.Value())
+	state = JsonObjSet(state, "cache_read", cacheRead.Value())
+	state = JsonObjSet(state, "started", started)
+	state = JsonObjSet(state, "_pending", pending)
+	state = JsonObjSet(state, "_completed", compl)
+	state = JsonObjSet(state, "agents", agents)
+	state = JsonObjSet(state, "offset", pos)
+	state = JsonObjSet(state, "device", json.Number(t.dev.String()))
+	state = JsonObjSet(state, "inode", json.Number(t.ino.String()))
+	return JsonObjSet(state, "anchor", t.anchor(pos))
 }
 
 // telemetryPreviousValid is status_telemetry's check of `previous` (a

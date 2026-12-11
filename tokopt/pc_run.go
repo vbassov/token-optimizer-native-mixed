@@ -22,6 +22,8 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
@@ -113,7 +115,7 @@ func pcNativeTo(kind string, data []byte, now time.Time, stdout, stderr io.Write
 	return rgSafe(func() bool {
 		done, err := platform.SkipValue(func() bool { return pcNativeKind(kind, in, now, stdout, stderr) })
 		if err != nil {
-			platform.PtHandOff(kind + "_" + ptQWhyCode(platform.SkipWhy(err)))
+			platform.PtHandOff(kind + "_" + quality.PtQWhyCode(platform.SkipWhy(err)))
 			return false
 		}
 		return done

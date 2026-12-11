@@ -20,6 +20,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -47,7 +49,7 @@ func pgArchiveRetentionHours() (hours int64, warn string) {
 // JSON line, "chars" summed (_measure archive_cleanup's inner loop).
 func pgManifestTotals(dir string) (count, chars int64) {
 	path := filepath.Join(dir, "manifest.jsonl")
-	if !ptQExists(path) {
+	if !quality.PtQExists(path) {
 		return 0, 0
 	}
 	data, err := os.ReadFile(path)

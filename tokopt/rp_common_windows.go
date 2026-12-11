@@ -17,6 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -97,7 +100,7 @@ func rpMain(args []string, fn func(o *rpOut, args []string) int) (code int) {
 
 // rpQEnv is the quality environment of this process (nil on a remote host).
 func rpQEnv() *platform.Env {
-	e, ok := ptQualityEnvLive(time.Now())
+	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
 		pyx.PtQFail("remote host or unresolvable claude dir")
 	}
@@ -105,8 +108,8 @@ func rpQEnv() *platform.Env {
 }
 
 // rpDbCtx is the dashboard context the reused units read (paths, clock, trends.db).
-func rpDbCtx() *dbCtx {
-	c, err := dbNewCtx(time.Now)
+func rpDbCtx() *dbcore.DbCtx {
+	c, err := dbcore.DbNewCtx(time.Now)
 	if err != nil {
 		pyx.PtQFail(err.Error())
 	}

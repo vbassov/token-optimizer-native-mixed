@@ -35,6 +35,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -129,7 +132,7 @@ func avDetcCLI(x *avCtx, args []string) int {
 	}
 	data := avDetcData(x, days, budget, maxSessions, !containsStr(args, "--no-cache"), progress)
 	if asJSON {
-		x.c.Print(jsonDumpsIndent(data, true))
+		x.c.Print(quality.JsonDumpsIndent(data, true))
 	} else {
 		avDetcText(x, data)
 	}
@@ -238,7 +241,7 @@ func avDetcText(x *avCtx, data pyx.JsonObj) {
 // off instead (the failures it can name are reproduced).
 func avDetcData(x *avCtx, days int, budgetS float64, maxSessions int, useCache bool, progress func(string)) pyx.JsonObj {
 	runtime := colDetectRuntime(x.sc.e)
-	tier := dbPricingTier(x.db)
+	tier := dbcore.DbPricingTier(x.db)
 	var files []colFile
 	for _, f := range colFindAllJSONLDays(x.sc.e, days) {
 		if colSidechainPathReason(f.Path) == "" {
@@ -323,11 +326,11 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 	if runtime != "claude" {
 		nm := pyx.JsonObj{{K: "runtime", V: runtime}, {K: "measurable", V: false},
 			{K: "reason", V: "not measurable on " + runtime + ": " + detcNotMeasurableWhy}}
-		base = jsonObjSet(base, "status", "not_measurable")
-		base = jsonObjSet(base, "reason", nm[2].V)
-		base = jsonObjSet(base, "sessions_scanned", int64(0))
-		base = jsonObjSet(base, "not_measurable", []any{nm})
-		base = jsonObjSet(base, "summary", detcSummaryLine(base))
+		base = quality.JsonObjSet(base, "status", "not_measurable")
+		base = quality.JsonObjSet(base, "reason", nm[2].V)
+		base = quality.JsonObjSet(base, "sessions_scanned", int64(0))
+		base = quality.JsonObjSet(base, "not_measurable", []any{nm})
+		base = quality.JsonObjSet(base, "summary", detcSummaryLine(base))
 		return base
 	}
 	files = append([]colFile(nil), files...)
@@ -337,7 +340,7 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 	if useCache {
 		if hit := detcCacheLoad(x.c.snap, key, detcNow()); hit != nil {
 			hit = append(pyx.JsonObj{}, hit...)
-			return jsonObjSet(hit, "cached", true)
+			return quality.JsonObjSet(hit, "cached", true)
 		}
 	}
 	red := &detcRedactor{x: x}
@@ -383,15 +386,15 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 	if len(cands) > 0 {
 		status = "ok"
 	}
-	base = jsonObjSet(base, "status", status)
-	base = jsonObjSet(base, "candidates", cands)
-	base = jsonObjSet(base, "totals", totals)
-	base = jsonObjSet(base, "partial", partial)
-	base = jsonObjSet(base, "sessions_scanned", scanned)
-	base = jsonObjSet(base, "sessions_found", int64(len(files)))
-	base = jsonObjSet(base, "elapsed_s", pyx.RoundN(pyx.Fl(detcMono()-started), 2).F)
-	base = jsonObjSet(base, "cached", false)
-	base = jsonObjSet(base, "summary", detcSummaryLine(base))
+	base = quality.JsonObjSet(base, "status", status)
+	base = quality.JsonObjSet(base, "candidates", cands)
+	base = quality.JsonObjSet(base, "totals", totals)
+	base = quality.JsonObjSet(base, "partial", partial)
+	base = quality.JsonObjSet(base, "sessions_scanned", scanned)
+	base = quality.JsonObjSet(base, "sessions_found", int64(len(files)))
+	base = quality.JsonObjSet(base, "elapsed_s", pyx.RoundN(pyx.Fl(detcMono()-started), 2).F)
+	base = quality.JsonObjSet(base, "cached", false)
+	base = quality.JsonObjSet(base, "summary", detcSummaryLine(base))
 	if red.used {
 		detcRedactStatus(x, red.firstAt)
 	}
@@ -399,11 +402,11 @@ func detcRun(x *avCtx, runtime string, files []colFile, tier string, days int, b
 		if err := detcCacheStore(x.c.snap, key, base, detcNow()); err != nil {
 			// run()'s `except Exception as exc`: an error result
 			exc := err.(detcExc)
-			base = jsonObjSet(base, "status", "error")
-			base = jsonObjSet(base, "error", exc.name+": "+pyx.RuneHead(exc.msg, 120))
-			base = jsonObjSet(base, "partial", true)
-			base = jsonObjSet(base, "sessions_scanned", int64(0))
-			base = jsonObjSet(base, "summary", detcErrorSummary)
+			base = quality.JsonObjSet(base, "status", "error")
+			base = quality.JsonObjSet(base, "error", exc.name+": "+pyx.RuneHead(exc.msg, 120))
+			base = quality.JsonObjSet(base, "partial", true)
+			base = quality.JsonObjSet(base, "sessions_scanned", int64(0))
+			base = quality.JsonObjSet(base, "summary", detcErrorSummary)
 		}
 	}
 	return base
@@ -534,7 +537,7 @@ func detcCacheStore(dir, key string, result pyx.JsonObj, now float64) error {
 	if entries == nil {
 		entries = pyx.JsonObj{}
 	}
-	entries = jsonObjSet(entries, key, pyx.JsonObj{{K: "saved_at", V: now}, {K: "result", V: result}})
+	entries = quality.JsonObjSet(entries, key, pyx.JsonObj{{K: "saved_at", V: now}, {K: "result", V: result}})
 	if len(entries) > detcCacheMaxEntries {
 		type aged struct {
 			k string

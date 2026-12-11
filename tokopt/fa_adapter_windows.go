@@ -31,6 +31,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -691,9 +693,9 @@ func (e *faEnv) withMeasureCLI(text string) string {
 			var skills string
 			if fleetPy, ok := platform.ResolveExisting(fleetRaw); ok {
 				skills = filepath.Dir(filepath.Dir(filepath.Dir(fleetPy)))
-			} else if s, ok := platform.ResolveExisting(filepath.Join(platform.PtPluginRoot, "skills")); ok && rpGone(fleetRaw) {
+			} else if s, ok := platform.ResolveExisting(filepath.Join(platform.PtPluginRoot, "skills")); ok && quality.RpGone(fleetRaw) {
 				skills = s
-			} else if rpGone(fleetRaw) && rpGone(filepath.Join(platform.PtPluginRoot, "skills")) {
+			} else if quality.RpGone(fleetRaw) && quality.RpGone(filepath.Join(platform.PtPluginRoot, "skills")) {
 				h = ptShellPath(rpBinPath(platform.PtPluginRoot))
 				break
 			} else {
@@ -702,7 +704,7 @@ func (e *faEnv) withMeasureCLI(text string) string {
 			script := filepath.Join(skills, "token-optimizer", "scripts", "measure.py")
 			if platform.IsFileFollow(script) {
 				h = "python " + ptShellPath(script)
-			} else if rpGone(script) {
+			} else if quality.RpGone(script) {
 				h = ptShellPath(rpBinPath(platform.PtPluginRoot))
 			}
 		}

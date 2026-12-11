@@ -4,8 +4,8 @@ package main
 
 // mc_checkpoint_windows.go: the checkpoint commands that skills and the desktop
 // mod run by hand (cli.py "compact-capture", "resume-lean",
-// "list-checkpoints"). The engines are the hook ports: compactCapture,
-// upsBuildLean and listCheckpoints. Each command prints only at the end; what
+// "list-checkpoints"). The engines are the hook ports: quality.CompactCapture,
+// upsBuildLean and quality.ListCheckpoints. Each command prints only at the end; what
 // the port cannot judge exits 75 with nothing printed.
 
 import (
@@ -17,6 +17,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -43,10 +46,10 @@ func mcPanicWhy(r any) string {
 		return v.Why
 	case mcBroken:
 		return v.why
-	case dkModExc:
-		return "a Python " + v.class + " this port does not word"
-	case ssStructRaise:
-		return "a Python exception (" + v.what + ") this port does not word"
+	case dbcore.DkModExc:
+		return "a Python " + v.Class + " this port does not word"
+	case dbcore.SsStructRaise:
+		return "a Python exception (" + v.What + ") this port does not word"
 	case store.ColDBError:
 		return "a trends.db error (" + v.Err.Error() + ")"
 	case error:
@@ -58,7 +61,7 @@ func mcPanicWhy(r any) string {
 	return "an internal error"
 }
 
-// mcEnvWhy names why ptQualityEnvLive refused this process.
+// mcEnvWhy names why quality.PtQualityEnvLive refused this process.
 func mcEnvWhy() string {
 	if !platform.PtLocalHost() {
 		return avWhyRemoteHost
@@ -86,7 +89,7 @@ func mcRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
 			_, _ = io.WriteString(ptTextStdout(os.Stdout), out.String())
 		}
 	}()
-	e, ok := ptQualityEnvLive(time.Now())
+	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
 		return avNoPort(mcEnvWhy())
 	}
@@ -218,22 +221,22 @@ func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *pcCaptur
 	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
 	j := &pcCaptureJob{e: e}
 	if transcript == "" {
-		j.args = inferredCaptureArgs(e, sid, trigger)
+		j.args = quality.InferredCaptureArgs(e, sid, trigger)
 	} else {
-		file, inside := confineTranscriptPathOpt(e, transcript, true)
+		file, inside := quality.ConfineTranscriptPathOpt(e, transcript, true)
 		if !inside {
 			j.noticeGuard()
 			j.outside = true
 			return j
 		}
 		var cache pyx.JsonObj
-		if ptQExists(file) {
-			cache = ptQReadQualityCache(cachePathFor(e, file))
+		if quality.PtQExists(file) {
+			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
-		j.args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cache,
-			parseCold: true, resolveMissing: true}
+		j.args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache,
+			ParseCold: true, ResolveMissing: true}
 	}
-	if compactCapture(e, j.args, true) == "" {
+	if quality.CompactCapture(e, j.args, true) == "" {
 		j.noticeGuard()
 	}
 	return j
@@ -252,9 +255,9 @@ func mcCapture(j *pcCaptureJob, budget float64) (path string) {
 	dl := startPtDeadline(budget, io.Discard)
 	defer cancel(dl)
 	if j.outside {
-		_ = os.MkdirAll(checkpointDir(j.e), 0o777) // compact_capture makes it before confining
+		_ = os.MkdirAll(quality.CheckpointDir(j.e), 0o777) // compact_capture makes it before confining
 	} else {
-		path = compactCapture(j.e, j.args, false)
+		path = quality.CompactCapture(j.e, j.args, false)
 	}
 	if path == "" && j.e.RedactStatus != nil {
 		j.e.RedactStatus()
@@ -273,21 +276,21 @@ func mcPadRight(s string, width int) string {
 
 func runListCheckpoints(args []string) int {
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
-		cps := listCheckpoints(e)
+		cps := quality.ListCheckpoints(e)
 		if len(cps) == 0 {
 			out.WriteString("[Token Optimizer] No checkpoints found.\n")
 			return 0
 		}
 		out.WriteString("\n  Session Checkpoints (" + strconv.Itoa(len(cps)) + " found)\n")
 		out.WriteString("  " + strings.Repeat("=", 40) + "\n")
-		now := localNaive(e, time.Now())
+		now := quality.LocalNaive(e, time.Now())
 		for _, cp := range cps[:min(20, len(cps))] {
-			s := now.Sub(cp.created).Seconds()
+			s := now.Sub(cp.Created).Seconds()
 			age := strconv.Itoa(int(s/3600)) + "h ago"
 			if s < 3600 {
 				age = strconv.Itoa(int(s/60)) + "m ago"
 			}
-			out.WriteString("    " + mcPadRight(cp.filename, 50) + " " + age + "\n")
+			out.WriteString("    " + mcPadRight(cp.Filename, 50) + " " + age + "\n")
 		}
 		out.WriteString("\n")
 		return 0
@@ -366,7 +369,7 @@ func runCheckpointStats(args []string) int {
 		}
 	}
 	return mcRun(func(e *platform.Env, out *strings.Builder) int {
-		events := mcCheckpointEvents(checkpointEventLog(e))
+		events := mcCheckpointEvents(quality.CheckpointEventLog(e))
 		cutoff := time.Now().Add(-time.Duration(days) * 24 * time.Hour)
 		total, placeholders, unmeasured, recent := 0, 0, 0, 0
 		byTrigger := map[string]int{}
@@ -415,9 +418,9 @@ func runCheckpointStats(args []string) int {
 			for _, t := range triggers {
 				counts = append(counts, pyx.JsonKV{K: t, V: int64(byTrigger[t])})
 			}
-			out.WriteString(jsonDumpsIndent(pyx.JsonObj{
+			out.WriteString(quality.JsonDumpsIndent(pyx.JsonObj{
 				{K: "enabled", V: enabled},
-				{K: "event_log", V: checkpointEventLog(e)},
+				{K: "event_log", V: quality.CheckpointEventLog(e)},
 				{K: "days", V: int64(days)},
 				{K: "total_events", V: int64(total)},
 				{K: "recent_events", V: int64(recent)},
@@ -436,7 +439,7 @@ func runCheckpointStats(args []string) int {
 			yes = "yes"
 		}
 		line("  Enabled:       " + yes)
-		line("  Event log:     " + checkpointEventLog(e))
+		line("  Event log:     " + quality.CheckpointEventLog(e))
 		line("  Total events:  " + strconv.Itoa(total))
 		line("  Recent events: " + strconv.Itoa(recent))
 		if placeholders > 0 {
@@ -507,7 +510,7 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 	// _init_trends_db() first (an old schema is migrated); any failure there or
 	// in the query is Python's `except (sqlite3.Error, OSError, ValueError)`:
 	// no rows.
-	if ptQExists(path) {
+	if quality.PtQExists(path) {
 		ready, raised, class := store.TrendsInitClass(e)
 		if !ready && (raised == store.TrendsUnsure || raised == store.TrendsOtherErr && class != "ValueError") {
 			pyx.PtQFail("trends.db that _init_trends_db cannot ready natively")
@@ -516,9 +519,9 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 			rows = mcCandidateRows(path, days, limit)
 		}
 	}
-	bySID := map[string][]ptQCheckpoint{}
-	for _, cp := range listCheckpoints(e) {
-		if m := mcCheckpointSIDRe().FindStringSubmatch(cp.filename); m != nil {
+	bySID := map[string][]quality.PtQCheckpoint{}
+	for _, cp := range quality.ListCheckpoints(e) {
+		if m := mcCheckpointSIDRe().FindStringSubmatch(cp.Filename); m != nil {
 			bySID[m[1]] = append(bySID[m[1]], cp)
 		}
 	}
@@ -541,7 +544,7 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 		}
 		return v
 	}
-	now := localNaive(e, time.Now())
+	now := quality.LocalNaive(e, time.Now())
 	seen := map[string]bool{}
 	var out []mcCandidate
 	for _, r := range rows {
@@ -550,9 +553,9 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 			continue
 		}
 		seen[sid] = true
-		var cp *ptQCheckpoint
+		var cp *quality.PtQCheckpoint
 		for _, c := range bySID[sid] {
-			if checkpointRestorable(e, c.path) {
+			if quality.CheckpointRestorable(e, c.Path) {
 				cc := c
 				cp = &cc
 				break
@@ -564,7 +567,7 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 		}
 		t := pyx.StripSpace(text(topic))
 		if (t == "" || t == "-") && cp != nil {
-			v := pyx.PtQGet(readCheckpointSidecar(e, cp.path), "active_task", nil)
+			v := pyx.PtQGet(quality.ReadCheckpointSidecar(e, cp.Path), "active_task", nil)
 			t = ""
 			if pyx.PtQTruthy(v) {
 				t = pyx.StripSpace(upsPyStr(v))
@@ -574,8 +577,8 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 		c := mcCandidate{sid: sid, topic: t, date: or(r[1], ""), hasCP: cp != nil}
 		var cpPath, age any
 		if cp != nil {
-			c.ageMin = int64(now.Sub(cp.created).Seconds() / 60)
-			cpPath, age = cp.path, c.ageMin
+			c.ageMin = int64(now.Sub(cp.Created).Seconds() / 60)
+			cpPath, age = cp.Path, c.ageMin
 		}
 		c.obj = pyx.JsonObj{
 			{K: "session_id", V: sid},
@@ -663,9 +666,9 @@ func runResumeLean(args []string) int {
 					n = " " + n
 				}
 				out.WriteString("  " + n + ". [" + upsFmtAny(c.date) + "] " +
-					mcPadRight(pyx.RuneHead(ptQStripANSI(topic), 60), 60) + " (" + cp + ", " + pyx.RuneHead(c.sid, 8) + ")\n")
+					mcPadRight(pyx.RuneHead(quality.PtQStripANSI(topic), 60), 60) + " (" + cp + ", " + pyx.RuneHead(c.sid, 8) + ")\n")
 			}
-			out.WriteString(mcCmdText(exFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
+			out.WriteString(mcCmdText(dbcore.ExFindPluginRoot(), "  Reopen:  measure.py resume-lean <#|session_id> --print\n"+
 				"  Seed a fresh session:  claude \"$(measure.py resume-lean <#> --print)\"\n"))
 			return 0
 		}

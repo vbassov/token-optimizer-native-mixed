@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -174,7 +176,7 @@ func (c *flCtx) trends() {
 	if !flSure("trends", func() {
 		e := flEnv()
 		// A window past year 1 raises in Python and deletes nothing.
-		if days := intEnv(e, key, 0); days > 0 && days <= 700_000 {
+		if days := quality.IntEnv(e, key, 0); days > 0 && days <= 700_000 {
 			tz, set := e.Getenv("TZ")
 			cutoff = time.Unix(platform.MtWall(time.Now().Unix(), tz, set), 0).UTC().AddDate(0, 0, -int(days))
 		}

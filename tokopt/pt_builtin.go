@@ -21,6 +21,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -1158,26 +1160,26 @@ func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript
 }
 
 // run performs the tail; it returns the stdout envelope ("" = none).
-func (j *ptBuiltinJob) run(r *ptRun) string {
+func (j *ptBuiltinJob) run(r *quality.PtRun) string {
 	if j == nil || j.disabledMarker {
 		return ""
 	}
-	ptRunVerify(r.snap, j.sid, j.verdicts)
+	ptRunVerify(r.Snap, j.sid, j.verdicts)
 	if j.rejected {
 		if os.MkdirAll(filepath.Dir(j.marker), 0o777) == nil {
 			if os.WriteFile(j.marker, []byte("disabled: host rejected builtin updatedToolOutput"+ptTextNewline()), 0o666) == nil {
 				_ = os.Chmod(j.marker, 0o600)
 			}
 		}
-		fmt.Fprintf(r.stderr, "[Token Optimizer] Built-in tool output replacement was rejected by the host in session %s; disabling for the rest of this session.\n", j.sid)
+		fmt.Fprintf(r.Stderr, "[Token Optimizer] Built-in tool output replacement was rejected by the host in session %s; disabling for the rest of this session.\n", j.sid)
 		return ""
 	}
 	if j.updated == nil {
 		return ""
 	}
-	ptLogSavingsEvent(r.snap, j.eventType, j.tokensSaved, j.sid, j.detail, j.cost)
+	ptLogSavingsEvent(r.Snap, j.eventType, j.tokensSaved, j.sid, j.detail, j.cost)
 	if j.tokensSaved > 0 {
-		ptRunVerifyRecord(r.snap, j.sid, j.rawTUID, j.tool, j.origChars, j.repChars, j.transcript, j.detail)
+		ptRunVerifyRecord(r.Snap, j.sid, j.rawTUID, j.tool, j.origChars, j.repChars, j.transcript, j.detail)
 	}
 	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUse"}, {K: "updatedToolOutput", V: j.updated}}}}, true, false) + "\n"
 }

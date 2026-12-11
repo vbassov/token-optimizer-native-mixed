@@ -34,6 +34,9 @@ import (
 	"sort"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -56,8 +59,8 @@ type rpKWPrices struct {
 	premium     map[string]float64 // "1h", "5m", "unknown"
 }
 
-func rpKWDerivePricing(c *dbCtx) *rpKWPrices {
-	cards := dbPricingTierData(c, "anthropic").Models
+func rpKWDerivePricing(c *dbcore.DbCtx) *rpKWPrices {
+	cards := dbcore.DbPricingTierData(c, "anthropic").Models
 	p := &rpKWPrices{input: map[string]float64{}, read: map[string]float64{}, premium: map[string]float64{}}
 	for k, r := range cards {
 		p.input[k] = r["input"] / 1_000_000
@@ -174,16 +177,16 @@ func rpKWReconstruct(e *store.ColEnv, turns []pyx.JsonObj, now float64) (events 
 	}
 	var parsed []stamped
 	for _, t := range turns {
-		if ts := keepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil {
+		if ts := quality.KeepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil {
 			parsed = append(parsed, stamped{*ts, t})
 		}
 	}
 	if len(parsed) == 0 {
 		return nil, nil
 	}
-	model := dbPricingDominantTurnModel(turns)
+	model := dbcore.DbPricingDominantTurnModel(turns)
 	ttl := "unknown"
-	if k, _ := dbPricingResolveCacheProfile(model, "claude"); k == "claude_code" {
+	if k, _ := dbcore.DbPricingResolveCacheProfile(model, "claude"); k == "claude_code" {
 		ttl = "1h"
 	}
 	for i := 1; i < len(parsed); i++ {
@@ -192,17 +195,17 @@ func rpKWReconstruct(e *store.ColEnv, turns []pyx.JsonObj, now float64) (events 
 		if gap <= rpKW1hWindow {
 			continue
 		}
-		prevCached := dbPricingTurnPrefixCached(prev.t)
-		cc := dbPricingTurnResumeWrite(cur.t)
+		prevCached := dbcore.DbPricingTurnPrefixCached(prev.t)
+		cc := dbcore.DbPricingTurnResumeWrite(cur.t)
 		if prevCached <= 0 {
 			continue
 		}
-		rewrote := pyx.GE(pyx.I(cc), pyx.MulN(pyx.Fl(dbPricingRewritePrefixFraction), pyx.I(prevCached)))
+		rewrote := pyx.GE(pyx.I(cc), pyx.MulN(pyx.Fl(dbcore.DbPricingRewritePrefixFraction), pyx.I(prevCached)))
 		events = append(events, rpKWPause{start: prev.ts, resume: cur.ts, prefix: prevCached, model: model,
 			ttl: ttl, rewrote: rewrote})
 	}
 	last := parsed[len(parsed)-1]
-	if lc := dbPricingTurnPrefixCached(last.t); lc > 0 && now-last.ts > rpKW1hWindow {
+	if lc := dbcore.DbPricingTurnPrefixCached(last.t); lc > 0 && now-last.ts > rpKW1hWindow {
 		tail = &rpKWPause{start: last.ts, prefix: lc, model: model, ttl: ttl}
 	}
 	return events, tail
@@ -373,7 +376,7 @@ func rpKWTurns(e *store.ColEnv, path string) []pyx.JsonObj {
 }
 
 // rpKWBackfill is cache_policy.keepwarm_backfill(days, now).
-func rpKWBackfill(c *dbCtx, e *store.ColEnv, days int64, now float64) pyx.JsonObj {
+func rpKWBackfill(c *dbcore.DbCtx, e *store.ColEnv, days int64, now float64) pyx.JsonObj {
 	p := rpKWDerivePricing(c)
 	type recon struct {
 		events []rpKWPause
@@ -385,7 +388,7 @@ func rpKWBackfill(c *dbCtx, e *store.ColEnv, days int64, now float64) pyx.JsonOb
 		turns := rpKWTurns(e, fp)
 		var times []float64
 		for _, t := range turns {
-			if ts := keepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil {
+			if ts := quality.KeepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil {
 				times = append(times, *ts)
 			}
 		}
@@ -500,11 +503,11 @@ func rpKWWritePromotion(snap string, decision pyx.JsonObj, now float64) {
 }
 
 // rpKWReplayEnv is the dashboard context and the collector environment the replay reads.
-func rpKWReplayEnv() (*dbCtx, *store.ColEnv) {
+func rpKWReplayEnv() (*dbcore.DbCtx, *store.ColEnv) {
 	c := rpDbCtx()
 	e, ok := newColEnvLive(time.Now())
 	if !ok {
-		c.close()
+		c.Close()
 		pyx.PtQFail("remote host or unresolvable claude dir")
 	}
 	return c, e
@@ -518,11 +521,11 @@ func runKeepwarmBackfill(args []string) int {
 		writeFence := !containsStr(args, "--no-fence")
 		days := rpDaysLoose(args, 30)
 		c, e := rpKWReplayEnv()
-		defer c.close()
-		now := dbEpoch(time.Now())
+		defer c.Close()
+		now := dbcore.DbEpoch(time.Now())
 		var result pyx.JsonObj
 		func() {
-			defer dbGuard(dbCacheGuard)
+			defer dbcore.DbGuard(dbcore.DbCacheGuard)
 			result = rpKWBackfill(c, e, days, now)
 		}()
 		reconcile := rpKWReconcile(result)
@@ -578,11 +581,11 @@ func runKeepwarmForecast(args []string) int {
 		asJSON := containsStr(args, "--json")
 		days := rpDaysLoose(args, 30)
 		c, e := rpKWReplayEnv()
-		defer c.close()
-		now := dbEpoch(time.Now())
+		defer c.Close()
+		now := dbcore.DbEpoch(time.Now())
 		var result pyx.JsonObj
 		func() {
-			defer dbGuard(dbCacheGuard)
+			defer dbcore.DbGuard(dbcore.DbCacheGuard)
 			result = rpKWBackfill(c, e, days, now)
 		}()
 		probe := rpIdx(rpIdx(result, "modes"), "probe-only")

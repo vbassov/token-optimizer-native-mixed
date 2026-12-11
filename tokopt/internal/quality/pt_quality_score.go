@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_score.go: compute_quality_score, part of the due quality tick,
 // ported from
@@ -30,7 +30,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ptQualityData is the quality_data dict compute_quality_score reads: what
+// PtQualityData is the quality_data dict compute_quality_score reads: what
 // quality_archive._parse_jsonl_for_quality (465-793) returns, or
 // quality_cache's "unmeasured" fallback dict (5339-5344). Tuples become small
 // structs; Python ints are int64, floats float64.
@@ -57,7 +57,7 @@ import (
 //     context_tokens, model, model_context_window, compaction_events,
 //     safe_pause, first_ts/last_ts, _quality_checkpoint or
 //     _parsed_from_offset keys (the zero values here stand for "absent").
-type ptQualityData struct {
+type PtQualityData struct {
 	ParseReason       *string // "parse_reason": None, "no_messages", "unreadable", "too_large"
 	QualityCheckpoint any     // "_quality_checkpoint": opaque here (B2/B3), nil = None
 	ParsedFromOffset  int64   // "_parsed_from_offset"
@@ -124,9 +124,9 @@ type ptQDecision struct {
 	Snippet string
 }
 
-// computeQualityScore recovers the port's hand-off panics as ok=false.
-func computeQualityScore(e *platform.Env, qd *ptQualityData, sessionID string) (pyx.JsonObj, bool) {
-	res, err := platform.SkipValue(func() pyx.JsonObj { return computeQualityScoreRaw(e, qd, sessionID) })
+// ComputeQualityScore recovers the port's hand-off panics as ok=false.
+func ComputeQualityScore(e *platform.Env, qd *PtQualityData, sessionID string) (pyx.JsonObj, bool) {
+	res, err := platform.SkipValue(func() pyx.JsonObj { return ComputeQualityScoreRaw(e, qd, sessionID) })
 	return res, err == nil
 }
 
@@ -137,9 +137,9 @@ type ptQPathIdx struct {
 	idx  int64
 }
 
-// ptDetectStaleReads is detect_stale_reads: the (path, read index) pairs
+// PtDetectStaleReads is detect_stale_reads: the (path, read index) pairs
 // flagged, their count and estimated_waste_tokens.
-func ptDetectStaleReads(qd *ptQualityData) (map[ptQPathIdx]bool, int64, int64) {
+func PtDetectStaleReads(qd *PtQualityData) (map[ptQPathIdx]bool, int64, int64) {
 	writesBy := map[string][]int64{}
 	for _, w := range qd.Writes {
 		writesBy[w.Path] = append(writesBy[w.Path], w.Index)
@@ -200,7 +200,7 @@ func ptDetectStaleReads(qd *ptQualityData) (map[ptQPathIdx]bool, int64, int64) {
 
 // ptDetectRereadLoops is detect_reread_loops over the last `window` reads:
 // the paths read 3+ times (first-seen order), their count, the excess reads.
-func ptDetectRereadLoops(qd *ptQualityData, window int64) ([]string, int64) {
+func ptDetectRereadLoops(qd *PtQualityData, window int64) ([]string, int64) {
 	reads := qd.Reads[pyx.SliceTailStart(len(qd.Reads), window):]
 	counts := map[string]int64{}
 	var order []string
@@ -224,7 +224,7 @@ func ptDetectRereadLoops(qd *ptQualityData, window int64) ([]string, int64) {
 // ptDetectBloatedResults is detect_bloated_results: the indexes of results of
 // 4000+ characters with no substantive assistant message within the next
 // 10 entries, their count and estimated_waste_tokens.
-func ptDetectBloatedResults(qd *ptQualityData) (map[int64]bool, int64, int64) {
+func ptDetectBloatedResults(qd *PtQualityData) (map[int64]bool, int64, int64) {
 	bloated := map[int64]bool{}
 	var count, waste int64
 	for _, tr := range qd.ToolResults {
@@ -251,7 +251,7 @@ func ptDetectBloatedResults(qd *ptQualityData) (map[int64]bool, int64, int64) {
 }
 
 // ptDetectDuplicates is detect_duplicates: duplicates, estimated_waste_tokens.
-func ptDetectDuplicates(qd *ptQualityData) (int64, int64) {
+func ptDetectDuplicates(qd *PtQualityData) (int64, int64) {
 	seen := map[string]bool{}
 	var dups, waste int64
 	for _, r := range qd.SystemReminders {
@@ -359,7 +359,7 @@ var (
 	}{{0.85, "CRITICAL", "85% context fill, compact now"}, {0.75, "WARNING", "75% context fill, consider compacting"}}
 )
 
-const ptQualityScoreVersion = 3
+const PtQualityScoreVersion = 3
 
 func ptQNumPtr(n pyx.Num) *pyx.Num { return &n }
 
@@ -370,16 +370,16 @@ func ptQDetail(n int64, withN, without string) string {
 	return without
 }
 
-func computeQualityScoreRaw(e *platform.Env, qd *ptQualityData, sessionID string) pyx.JsonObj {
-	window := intEnv(e, "TOKEN_OPTIMIZER_QUALITY_WINDOW", 20)
-	densityMin := intEnv(e, "TOKEN_OPTIMIZER_DENSITY_MIN_MESSAGES", 6)
+func ComputeQualityScoreRaw(e *platform.Env, qd *PtQualityData, sessionID string) pyx.JsonObj {
+	window := IntEnv(e, "TOKEN_OPTIMIZER_QUALITY_WINDOW", 20)
+	densityMin := IntEnv(e, "TOKEN_OPTIMIZER_DENSITY_MIN_MESSAGES", 6)
 	if qd.ContextTokens != nil && qd.ContextTokens.IsF && (math.IsInf(qd.ContextTokens.F, 0) || math.IsNaN(qd.ContextTokens.F)) {
 		pyx.PtQFail("non-finite context_tokens")
 	}
 	totalMessages := int64(len(qd.Messages))
 
 	// 0. Context fill degradation.
-	ctxWindow, ctxSource := detectContextWindow(e)
+	ctxWindow, ctxSource := DetectContextWindow(e)
 	mcw, mcwSource := ctxWindow, ctxSource
 	sessionWindow := qd.ModelContextWindow != nil && *qd.ModelContextWindow != 0
 	if sessionWindow {
@@ -401,11 +401,11 @@ func computeQualityScoreRaw(e *platform.Env, qd *ptQualityData, sessionID string
 		}
 	}
 
-	cw := resolveCompactWindow(e, model)
-	reduced := cw.userOverride && 0 < cw.tokens && cw.tokens < mcw
+	cw := ResolveCompactWindow(e, model)
+	reduced := cw.UserOverride && 0 < cw.Tokens && cw.Tokens < mcw
 	fillDen := mcw
 	if reduced {
-		fillDen = cw.tokens
+		fillDen = cw.Tokens
 	}
 	effectiveFill := func(share pyx.Num, tokens *pyx.Num) pyx.Num {
 		if !reduced || fillDen == 0 {
@@ -493,11 +493,11 @@ func computeQualityScoreRaw(e *platform.Env, qd *ptQualityData, sessionID string
 	}
 	fp, mf := *fillPct, *modelFill
 
-	fillQuality, curveName := ptEstimateQualityWithCurve(mf)
+	fillQuality, curveName := PtEstimateQualityWithCurve(mf)
 	fillScore := pyx.MaxN(pyx.I(0), pyx.MinN(pyx.I(100), pyx.MulN(pyx.DivN(pyx.I(fillQuality-76), pyx.I(98-76)), pyx.I(100))))
 
 	// 1. Stale reads over the rolling window.
-	staleSet, staleCount, staleWaste := ptDetectStaleReads(qd)
+	staleSet, staleCount, staleWaste := PtDetectStaleReads(qd)
 	windowReads := qd.Reads[pyx.SliceTailStart(len(qd.Reads), window):]
 	var windowStale int64
 	staleScore := pyx.I(100)
@@ -673,7 +673,7 @@ func computeQualityScoreRaw(e *platform.Env, qd *ptQualityData, sessionID string
 	}
 	sessionEfficiency := pyx.SumN(seParts...)
 
-	bandName := ptDegradationBand(mf)
+	bandName := PtDegradationBand(mf)
 	cfdDetail := strconv.FormatInt(pyx.Round0(pyx.MulN(fp, pyx.I(100))), 10) + "% fill, " +
 		strings.ToLower(bandName) + " (" + curveName + ")"
 	if reduced {
@@ -728,8 +728,8 @@ func computeQualityScoreRaw(e *platform.Env, qd *ptQualityData, sessionID string
 			{K: "score", V: sv("context_fill_degradation")},
 			{K: "fill_pct", V: pyx.RoundN(pyx.MulN(fp, pyx.I(100)), 1).Value()},
 			{K: "model_fill_pct", V: pyx.RoundN(pyx.MulN(mf, pyx.I(100)), 1).Value()},
-			{K: "compact_window", V: cw.tokens},
-			{K: "compact_window_source", V: cw.source},
+			{K: "compact_window", V: cw.Tokens},
+			{K: "compact_window_source", V: cw.Source},
 			{K: "compact_window_reduced", V: reduced},
 			{K: "quality_estimate", V: fillQuality},
 			{K: "quality_curve", V: curveName},
@@ -861,9 +861,9 @@ func computeQualityScoreRaw(e *platform.Env, qd *ptQualityData, sessionID string
 	seRounded := pyx.RoundN(sessionEfficiency, 1)
 	rhGrade := "?"
 	if !qd.Unmeasured {
-		rhGrade = ptScoreToGrade(pyx.Round0(resourceHealth))
+		rhGrade = PtScoreToGrade(pyx.Round0(resourceHealth))
 	}
-	seGrade := ptScoreToGrade(pyx.Round0(sessionEfficiency))
+	seGrade := PtScoreToGrade(pyx.Round0(sessionEfficiency))
 
 	baseSource := fillSource
 	if totalMessages == 0 && qd.ContextTokens == nil && fillSource != "host-live" {
@@ -885,7 +885,7 @@ func computeQualityScoreRaw(e *platform.Env, qd *ptQualityData, sessionID string
 		{K: "effective_compactions", V: effective},
 		{K: "base_source", V: baseSource},
 		{K: "grade", V: rhGrade},
-		{K: "score_version", V: int64(ptQualityScoreVersion)},
+		{K: "score_version", V: int64(PtQualityScoreVersion)},
 		{K: "resource_health", V: rhRounded.Value()},
 		{K: "resource_health_grade", V: rhGrade},
 		{K: "session_efficiency", V: seRounded.Value()},
@@ -903,8 +903,8 @@ func computeQualityScoreRaw(e *platform.Env, qd *ptQualityData, sessionID string
 		{K: "regime_change", V: regimeChange},
 		{K: "tool_calls", V: tc},
 		{K: "fill_denominator", V: fillDen},
-		{K: "compact_window", V: cw.tokens},
-		{K: "compact_window_source", V: cw.source},
+		{K: "compact_window", V: cw.Tokens},
+		{K: "compact_window_source", V: cw.Source},
 		{K: "compact_window_reduced", V: reduced},
 		{K: "model_fill_pct", V: pyx.RoundN(pyx.MulN(mf, pyx.I(100)), 1).Value()},
 	}

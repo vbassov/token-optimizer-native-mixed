@@ -30,6 +30,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -493,8 +495,8 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 		s.reason = "unreadable" // read_text(encoding="utf-8") raises UnicodeDecodeError
 		return false
 	}
-	// colTSLoads: a lone surrogate stays a str, a huge int is a ValueError.
-	v, err := colTSLoads(ssDmnUniversalNewlines(string(raw)))
+	// quality.ColTSLoads: a lone surrogate stays a str, a huge int is a ValueError.
+	v, err := quality.ColTSLoads(ssDmnUniversalNewlines(string(raw)))
 	if err == pyx.ErrPyJSONUnsure {
 		pyx.PtQFail("a session record nested deeper than this port reads")
 	}
@@ -749,7 +751,7 @@ func mcLastRestore(c *ssCtx) string {
 		if pyx.StripSpace(lines[i]) == "" {
 			continue
 		}
-		v, err := colTSLoads(lines[i])
+		v, err := quality.ColTSLoads(lines[i])
 		if err == pyx.ErrPyJSONUnsure {
 			return "" // RecursionError: also swallowed
 		}
@@ -869,7 +871,7 @@ func mcWithContext(fn func(c *ssCtx, out *strings.Builder) int) (code int) {
 	}()
 	c, ok := dmCLIContext("")
 	if !ok {
-		if _, live := ptQualityEnvLive(time.Now()); !live {
+		if _, live := quality.PtQualityEnvLive(time.Now()); !live {
 			return avNoPort(mcEnvWhy())
 		}
 		if _, sure := platform.PtSnapshotDir(); !sure {

@@ -15,6 +15,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -56,7 +59,7 @@ func dbSvRouteMergeUsage(into pyx.JsonObj, extra any) pyx.JsonObj {
 			if v, has := pyx.JsonObjGet(into, kv.K); has {
 				cur = v.(float64)
 			}
-			into = jsonObjSet(into, kv.K, float64(cur+value))
+			into = quality.JsonObjSet(into, kv.K, float64(cur+value))
 		}
 	}
 	return into
@@ -94,7 +97,7 @@ func dbSvRouteMergeBreakdown(into pyx.JsonObj, extra any) pyx.JsonObj {
 					}
 					base = b
 				}
-				target = jsonObjSet(target, p.K, pyx.AddN(base, n).Value())
+				target = quality.JsonObjSet(target, p.K, pyx.AddN(base, n).Value())
 			case p.K == "requests":
 				if l, isList := p.V.([]any); isList {
 					var merged []any
@@ -105,17 +108,17 @@ func dbSvRouteMergeBreakdown(into pyx.JsonObj, extra any) pyx.JsonObj {
 						}
 						merged = append(merged, prev...)
 					}
-					target = jsonObjSet(target, p.K, append(append([]any{}, merged...), l...))
+					target = quality.JsonObjSet(target, p.K, append(append([]any{}, merged...), l...))
 					continue
 				}
 				if !has {
-					target = jsonObjSet(target, p.K, p.V)
+					target = quality.JsonObjSet(target, p.K, p.V)
 				}
 			case !has:
-				target = jsonObjSet(target, p.K, p.V)
+				target = quality.JsonObjSet(target, p.K, p.V)
 			}
 		}
-		into = jsonObjSet(into, kv.K, target)
+		into = quality.JsonObjSet(into, kv.K, target)
 	}
 	return into
 }
@@ -133,7 +136,7 @@ func dbSvRouteWindowEnd(path, we string, endUS int64) string {
 }
 
 // dbSvRouteActivityPrice is weekly_activity.price(facade, conn, start, end, tier) (nil = None).
-func dbSvRouteActivityPrice(c *dbCtx, db *platform.SqlDB, w *dbSvRouteActWin) pyx.JsonObj {
+func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteActWin) pyx.JsonObj {
 	env := dbDetectColEnv(c)
 	type entry struct{ name, date, last, cost any }
 	var paths []entry
@@ -209,7 +212,7 @@ func dbSvRouteActivityPrice(c *dbCtx, db *platform.SqlDB, w *dbSvRouteActWin) py
 			}
 			if replayed > 0 {
 				have := dbSvRouteKeyNum(parsed, "message_count")
-				parsed = jsonObjSet(colCopyObj(parsed), "message_count", max(0, dbSvRouteTrunc(have)-replayed))
+				parsed = quality.JsonObjSet(colCopyObj(parsed), "message_count", max(0, dbSvRouteTrunc(have)-replayed))
 			}
 		}
 		if len(parsed) == 0 {
@@ -285,7 +288,7 @@ func dbSvRouteActivityPrice(c *dbCtx, db *platform.SqlDB, w *dbSvRouteActWin) py
 	}
 	result := colTailPriceRows(c, rows, 0)
 	if result != nil {
-		result = jsonObjSet(result, "coverage", pyx.JsonObj{{K: "priced_sessions", V: int64(len(rows))},
+		result = quality.JsonObjSet(result, "coverage", pyx.JsonObj{{K: "priced_sessions", V: int64(len(rows))},
 			{K: "total_sessions", V: total}, {K: "missing_recorded_cost_share", V: costShare}})
 	}
 	return result

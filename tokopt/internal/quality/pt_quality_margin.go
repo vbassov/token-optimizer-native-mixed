@@ -1,4 +1,4 @@
-package main
+package quality
 
 // pt_quality_margin.go: the throttle marker inside the margin band. The runner
 // goes native when the marker is younger than 120 - ptQualityMarginS seconds
@@ -41,7 +41,7 @@ const (
 var ptQLateNow = time.Now
 
 // ptQualityMarkerState classifies the throttle marker of a call whose marker is
-// not certainly idle (ptQualityIdle said no). why names the reason of kind Other.
+// not certainly idle (PtQualityIdle said no). why names the reason of kind Other.
 func ptQualityMarkerState(in map[string]any, now time.Time) (kind ptQMarkerKind, marker, why string) {
 	home, ok := platform.ClaudeHome()
 	if !ok || !platform.PtLocalHost() {
@@ -56,15 +56,15 @@ func ptQualityMarkerState(in map[string]any, now time.Time) (kind ptQMarkerKind,
 	if err != nil {
 		return ptQMarkerOther, "", "marker_stat"
 	}
-	if now.Sub(st.ModTime()).Seconds() >= qualityThrottleS {
+	if now.Sub(st.ModTime()).Seconds() >= QualityThrottleS {
 		return ptQMarkerDue, marker, ""
 	}
 	return ptQMarkerMargin, marker, ""
 }
 
 // ptQMarginTick is the quality handler of a margin call: the late check.
-func ptQMarginTick(in map[string]any, marker string) *ptQTickRun {
-	return &ptQTickRun{late: func() (tick *ptQTickRun) {
+func ptQMarginTick(in map[string]any, marker string) *PtQTickRun {
+	return &PtQTickRun{late: func() (tick *PtQTickRun) {
 		defer func() {
 			if r := recover(); r != nil {
 				tick = nil // see the file comment: dropped, retried by the next call
@@ -72,7 +72,7 @@ func ptQMarginTick(in map[string]any, marker string) *ptQTickRun {
 		}()
 		now := ptQLateNow()
 		st, err := os.Stat(marker)
-		if err != nil || now.Sub(st.ModTime()).Seconds() < qualityThrottleS {
+		if err != nil || now.Sub(st.ModTime()).Seconds() < QualityThrottleS {
 			return nil // OSError or a young marker: _tick_due is False
 		}
 		return ptPlanDueTick(in, now)

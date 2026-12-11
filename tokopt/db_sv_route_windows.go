@@ -54,6 +54,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -62,7 +65,7 @@ import (
 )
 
 func init() {
-	dbRegister(dbUnit{
+	dbcore.DbRegister(dbcore.DbUnit{
 		ID:    "savings-routing",
 		Keys:  []string{"savings.model_routing", "savings.before_after"},
 		Deps:  []string{"savings-core", "savings-estimators"},
@@ -70,15 +73,15 @@ func init() {
 	})
 }
 
-func dbSvRouteBuild(c *dbCtx) (out pyx.JsonObj, err error) {
-	defer dbGuard(dbSvRouteGuard)
+func dbSvRouteBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
+	defer dbcore.DbGuard(dbcore.DbSvRouteGuard)
 	// The merged view fails as a whole: without its other parts there is nothing to add to.
 	for _, dep := range []string{"savings-core", "savings-estimators"} {
 		if _, err := c.Result(dep); err != nil {
 			return nil, err
 		}
 	}
-	for _, kv := range dbSvRouteMerged(c, c.savDays(), "") {
+	for _, kv := range dbSvRouteMerged(c, c.SavingsDays(), "") {
 		out = append(out, pyx.JsonKV{K: "savings." + kv.K, V: kv.V})
 	}
 	return out, nil
@@ -86,19 +89,15 @@ func dbSvRouteBuild(c *dbCtx) (out pyx.JsonObj, err error) {
 
 // ---- Python exceptions ---------------------------------------------------------------------
 
-// dbSvRouteRaise is a Python exception on its way to an except clause; kind is its class
-// ("sqlite", "os", "value", "type", "key", "attribute", "zerodiv", "overflow").
-type dbSvRouteRaise struct{ kind string }
-
-func dbSvRouteThrow(kind string) { panic(dbSvRouteRaise{kind}) }
+func dbSvRouteThrow(kind string) { panic(dbcore.DbSvRouteRaise{Kind: kind}) }
 
 // dbSvRouteCatch runs fn; caught=true when it raised one of kinds ("*" is except Exception).
 // The sqlite errors of the reused core / collect helpers count as "sqlite".
 func dbSvRouteCatch(fn func(), kinds ...string) bool {
 	_, caught := platform.CatchWhere(fn, func(p any) bool {
 		kind := "sqlite"
-		if x, ok := p.(dbSvRouteRaise); ok {
-			kind = x.kind
+		if x, ok := p.(dbcore.DbSvRouteRaise); ok {
+			kind = x.Kind
 		} else if !dbSvCoreSQL(p) {
 			return false
 		}
@@ -141,7 +140,7 @@ func dbSvRouteFloat(v any) float64 {
 
 // dbSvRouteInt is int(v or 0) (ValueError / TypeError raised as "value").
 func dbSvRouteInt(v any) int64 {
-	n, ok := dbPricingIntOrSkip(v)
+	n, ok := dbcore.DbPricingIntOrSkip(v)
 	if !ok {
 		dbSvRouteThrow("value")
 	}
@@ -182,11 +181,11 @@ func dbSvRouteShares(shares pyx.JsonObj) []dbSvRouteShare {
 }
 
 // dbSvRouteIntEnv / dbSvRouteFloatEnv are measure's _int_env / _float_env constants (read once).
-func dbSvRouteIntEnv(c *dbCtx, key string, def int64) int64 {
+func dbSvRouteIntEnv(c *dbcore.DbCtx, key string, def int64) int64 {
 	return c.Memo("db_sv_route.env:"+key, func() any { return dbTurnsIntEnv(c, key, def) }).(int64)
 }
 
-func dbSvRouteFloatEnv(c *dbCtx, key string, def float64, repr string) float64 {
+func dbSvRouteFloatEnv(c *dbcore.DbCtx, key string, def float64, repr string) float64 {
 	return c.Memo("db_sv_route.env:"+key, func() any { return dbSvCoreFloatEnv(c, key, def, repr) }).(float64)
 }
 
@@ -197,13 +196,13 @@ var dbSvRouteRoutingClasses = []string{"fresh_input", "cache_create_5m", "cache_
 
 // dbSvRouteMerged is model_routing and before_after of _get_merged_savings(days, since),
 // memoized per build.
-func dbSvRouteMerged(c *dbCtx, days int64, since string) pyx.JsonObj {
-	defer dbGuard(dbSvRouteGuard)
+func dbSvRouteMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+	defer dbcore.DbGuard(dbcore.DbSvRouteGuard)
 	key := "db_sv_route.merged:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvRouteMergedCompute(c, days, since) }).(pyx.JsonObj)
 }
 
-func dbSvRouteMergedCompute(c *dbCtx, days int64, since string) pyx.JsonObj {
+func dbSvRouteMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
 	est := dbSvEstMerged(c, days, since)
 	part := func(k string) any { v, _ := pyx.JsonObjGet(est, k); return v }
 	or := func(v any) any {
@@ -230,8 +229,8 @@ func dbSvRouteMergedCompute(c *dbCtx, days int64, since string) pyx.JsonObj {
 // ---- routing_savings.unrestricted ----------------------------------------------------------
 
 // dbSvRouteRecipe is _routing_recipe(days, since) (memoized; "" since is None).
-func dbSvRouteRecipe(c *dbCtx, days int64, since string) pyx.JsonObj {
-	defer dbGuard(dbSvRouteGuard)
+func dbSvRouteRecipe(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+	defer dbcore.DbGuard(dbcore.DbSvRouteGuard)
 	key := "db_sv_route.recipe:" + strconv.FormatInt(days, 10) + ":" + since
 	return c.Memo(key, func() any { return dbSvRouteUnrestricted(c, days, since) }).(pyx.JsonObj)
 }
@@ -260,7 +259,7 @@ func dbSvRouteRoutingZero() pyx.JsonObj {
 
 // dbSvRouteUnrestricted is routing_savings.unrestricted(days, since): every raise inside its
 // try returns `zero` as far as it was built.
-func dbSvRouteUnrestricted(c *dbCtx, days int64, since string) pyx.JsonObj {
+func dbSvRouteUnrestricted(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
 	zero := dbSvRouteRoutingZero()
 	var res pyx.JsonObj
 	if dbSvRouteCatch(func() { res = dbSvRouteUnrestrictedTry(c, days, since, &zero) }, "*") {
@@ -318,12 +317,12 @@ func (o *dbSvRouteOrdered) sum() pyx.Num {
 	return pyx.SumN(items...)
 }
 
-func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.JsonObj) pyx.JsonObj {
-	current := dbPricingModelMixShares(c, int(days), since, "")
+func dbSvRouteUnrestrictedTry(c *dbcore.DbCtx, days int64, since string, zero *pyx.JsonObj) pyx.JsonObj {
+	current := dbcore.DbPricingModelMixShares(c, int(days), since, "")
 	*zero = append(*zero, pyx.JsonKV{K: "activity_coverage",
 		V: pyx.PtQGet(current, "activity_coverage", pyx.JsonObj{{K: "complete", V: true}, {K: "undated_sessions", V: int64(0)}})})
 	curShares, _ := pyx.PtQGet(current, "shares", pyx.JsonObj{}).(pyx.JsonObj)
-	curTotal := dbPricingPyInt(pyx.PtQGet(current, "total_tokens", int64(0)))
+	curTotal := dbcore.DbPricingPyInt(pyx.PtQGet(current, "total_tokens", int64(0)))
 	if len(curShares) == 0 || curTotal <= 0 {
 		return *zero
 	}
@@ -335,16 +334,16 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.Json
 	if !isDict {
 		dbSvRouteThrow("attribute") // .items() / .get on a non-dict
 	}
-	withZero := func() pyx.JsonObj { return dbCopy(*zero).(pyx.JsonObj) }
+	withZero := func() pyx.JsonObj { return dbcore.DbCopy(*zero).(pyx.JsonObj) }
 
-	pending := dbPricingRoutingPendingSessions(c, int(days), since, "")
+	pending := dbcore.DbPricingRoutingPendingSessions(c, int(days), since, "")
 	if pending != 0 {
-		out := jsonObjSet(withZero(), "evidence", "pending")
-		out = jsonObjSet(out, "pending_sessions", pending)
-		return jsonObjSet(out, "baseline_source", baseSource)
+		out := quality.JsonObjSet(withZero(), "evidence", "pending")
+		out = quality.JsonObjSet(out, "pending_sessions", pending)
+		return quality.JsonObjSet(out, "baseline_source", baseSource)
 	}
 
-	usage := dbPricingRoutingUsageByModel(c, int(days), since, "")
+	usage := dbcore.DbPricingRoutingUsageByModel(c, int(days), since, "")
 	fromRows := len(usage) > 0
 	var models []string
 	classesOf := map[string]*dbSvRouteClassMap{}
@@ -384,7 +383,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.Json
 		if e, ok := ratesCache[model]; ok {
 			return e.r
 		}
-		r := dbPricingClassRates(c, model)
+		r := dbcore.DbPricingClassRates(c, model)
 		ratesCache[model] = ratesEntry{r}
 		return r
 	}
@@ -423,7 +422,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.Json
 		for _, k := range dbSvRouteRoutingClasses {
 			toks = append(toks, classes.get(k))
 		}
-		if dbPricingModelStatus(c, m) == "free" {
+		if dbcore.DbPricingModelStatus(c, m) == "free" {
 			freeBy.add(m, pyx.SumN(toks...))
 		} else {
 			unpricedBy.add(m, pyx.SumN(toks...))
@@ -478,7 +477,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.Json
 	if !pyx.GT(pooled, pyx.I(0)) {
 		out := withZero()
 		for _, kv := range coverageFields() {
-			out = jsonObjSet(out, kv.K, kv.V)
+			out = quality.JsonObjSet(out, kv.K, kv.V)
 		}
 		return out
 	}
@@ -490,7 +489,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.Json
 		if e, ok := famRateCache[fam]; ok {
 			return e.r
 		}
-		ref := dbPricingRoutingReferenceModel(c, fam)
+		ref := dbcore.DbPricingRoutingReferenceModel(c, fam)
 		out := rates(ref)
 		if out == nil && len(famModels[fam]) > 0 {
 			ms := append([]string(nil), famModels[fam]...)
@@ -648,7 +647,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.Json
 
 	// POTENTIAL
 	fraction := dbSvRouteFloatEnv(c, "TOKEN_OPTIMIZER_ROUTABLE_OPUS_FRACTION", 0.2, "0.2")
-	target := dbPricingRoutingTargetModel(c)
+	target := dbcore.DbPricingRoutingTargetModel(c)
 	targetRates := rates(target)
 	byTok := map[string]pyx.Num{}
 	byUSD := map[string]pyx.Num{}
@@ -680,7 +679,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.Json
 	potentialCost := pyx.MaxN(pyx.Fl(0.0), collect(byUSD, dbSvRouteRoutingClasses))
 	potentialTokens := pyx.Round0(collect(byTok, dbSvRouteRoutingClasses))
 	monthly := pyx.Round0(pyx.MulN(pyx.DivN(pyx.I(potentialTokens), pyx.I(max(days, 1))), pyx.I(30)))
-	billable := pyx.Round0(collect(byTok, dbPricingBillableClasses))
+	billable := pyx.Round0(collect(byTok, dbcore.DbPricingBillableClasses))
 	opusShare := pyx.PtQMustNum(pyx.PtQGet(curShares, "opus", 0.0))
 
 	tokenClasses := []any{}
@@ -739,7 +738,7 @@ func dbSvRouteUnrestrictedTry(c *dbCtx, days int64, since string, zero *pyx.Json
 	}
 	actZero, _ := pyx.JsonObjGet(*zero, "activity_coverage")
 	out := pyx.JsonObj{
-		{K: "activity_coverage", V: dbCopy(actZero)},
+		{K: "activity_coverage", V: dbcore.DbCopy(actZero)},
 		{K: "realized_cost_usd", V: pyx.RoundN(realized, 4).Value()},
 		{K: "potential_cost_usd", V: pyx.RoundN(potentialCost, 4).Value()},
 		{K: "potential_tokens", V: potentialTokens},
@@ -792,7 +791,7 @@ func dbSvRouteTrunc(n pyx.Num) int64 {
 
 // dbSvRouteCreditBaseline is routing_credit.baseline(f) -> (shares, source, stated, early_mix)
 // without early_mix (unused here); shares nil and source "" are None.
-func dbSvRouteCreditBaseline(c *dbCtx) (any, any, bool) {
+func dbSvRouteCreditBaseline(c *dbcore.DbCtx) (any, any, bool) {
 	frozen := pyx.JsonObj{}
 	if st := dbSvRouteBaselineState(c); st != nil {
 		frozen = st
@@ -817,7 +816,7 @@ func dbSvRouteCreditBaseline(c *dbCtx) (any, any, bool) {
 	if colCtdJSONEqInt(pyx.PtQGet(mix, "activity_basis", nil), 1) && pyx.PtQTruthy(pyx.PtQGet(mix, "shares", nil)) {
 		return pyx.PtQGet(mix, "shares", nil), "snapshot", false
 	}
-	early, hasEarly := dbPricingEarliestModelMix(c, 14)
+	early, hasEarly := dbcore.DbPricingEarliestModelMix(c, 14)
 	first := ""
 	if hasEarly {
 		first, _ = pyx.PtQGet(early, "first_date", "").(string)
@@ -829,12 +828,12 @@ func dbSvRouteCreditBaseline(c *dbCtx) (any, any, bool) {
 		}
 	}
 	if boundary == "" {
-		boundary = dbDate(c.Now(), c.Loc).Format("2006-01-02")
+		boundary = dbcore.DbDate(c.Now(), c.Loc).Format("2006-01-02")
 	}
 	if hasEarly && pyx.PtQTruthy(pyx.PtQGet(early, "shares", nil)) && (first == "" || first < boundary) {
 		return pyx.PtQGet(early, "shares", nil), "history", false
 	}
-	if stated, ok := dbPricingPretoolBaselineMix(c); ok {
+	if stated, ok := dbcore.DbPricingPretoolBaselineMix(c); ok {
 		return stated, "pretool_baseline", true
 	}
 	if pyx.PtQTruthy(shares) && statedFrozen {
@@ -882,7 +881,7 @@ func dbSvRouteDaysBetween(a, b time.Time) int64 {
 }
 
 // dbSvRouteInstallEvidence is install_evidence(facade) -> (date, source) ("" = None).
-func dbSvRouteInstallEvidence(c *dbCtx) (string, string) {
+func dbSvRouteInstallEvidence(c *dbcore.DbCtx) (string, string) {
 	var best time.Time
 	source := ""
 	snap := dbSvRouteReadJSON(filepath.Join(c.SnapshotDir, "snapshot_before.json"))
@@ -904,7 +903,7 @@ func dbSvRouteInstallEvidence(c *dbCtx) (string, string) {
 }
 
 // dbSvRouteEarliestSessionDay is baseline_provenance._earliest_session_day(facade).
-func dbSvRouteEarliestSessionDay(c *dbCtx) (d time.Time, ok bool) {
+func dbSvRouteEarliestSessionDay(c *dbcore.DbCtx) (d time.Time, ok bool) {
 	if !ssStructExists(c.TrendsDB) {
 		return time.Time{}, false
 	}
@@ -914,7 +913,7 @@ func dbSvRouteEarliestSessionDay(c *dbCtx) (d time.Time, ok bool) {
 			return
 		}
 		row, err := db.QueryRow("SELECT MIN(date) FROM session_activity WHERE date >= '2000'")
-		if err != nil || row == nil || !dbPricingSQLTruthy(row[0]) {
+		if err != nil || row == nil || !dbcore.DbPricingSQLTruthy(row[0]) {
 			return
 		}
 		d, ok = dbSvRouteDay(row[0])
@@ -933,13 +932,13 @@ func dbSvRouteWindowCoverage(start, end any, date, source string) pyx.JsonObj {
 		return dbSvRouteISO(t)
 	}
 	out := pyx.JsonObj{{K: "start", V: isoOr(s, okS)}, {K: "end", V: isoOr(e, okE)}, {K: "coverage", V: "unknown"},
-		{K: "install_date", V: dbPricingNullable(date)}, {K: "install_source", V: dbPricingNullable(source)},
+		{K: "install_date", V: dbcore.DbPricingNullable(date)}, {K: "install_source", V: dbcore.DbPricingNullable(source)},
 		{K: "window_days", V: nil}, {K: "post_install_days", V: nil}}
 	if !okS || !okE || e.Before(s) {
 		return out
 	}
 	days := dbSvRouteDaysBetween(s, e) + 1
-	out = jsonObjSet(out, "window_days", days)
+	out = quality.JsonObjSet(out, "window_days", days)
 	d, okD := colBfDay(date)
 	if !okD || (source != "snapshot" && source != "first_event") {
 		return out
@@ -952,14 +951,14 @@ func dbSvRouteWindowCoverage(start, end any, date, source string) pyx.JsonObj {
 		}
 		post = dbSvRouteDaysBetween(from, e) + 1
 	}
-	out = jsonObjSet(out, "post_install_days", post)
+	out = quality.JsonObjSet(out, "post_install_days", post)
 	switch {
 	case post <= max(1, pyx.TruncInt(float64(days)*0.10)):
-		out = jsonObjSet(out, "coverage", "pre_install")
+		out = quality.JsonObjSet(out, "coverage", "pre_install")
 	case !d.After(s):
-		out = jsonObjSet(out, "coverage", "post_install")
+		out = quality.JsonObjSet(out, "coverage", "post_install")
 	default:
-		out = jsonObjSet(out, "coverage", "partial")
+		out = quality.JsonObjSet(out, "coverage", "partial")
 	}
 	return out
 }
@@ -1015,14 +1014,14 @@ func dbSvRoutePct(v any) string {
 
 // dbSvRouteTransformation is baseline_provenance.transformation(facade, baseline, weight_pool)
 // (nil for None; wp nil for no pool).
-func dbSvRouteTransformation(c *dbCtx, baseline pyx.JsonObj, wp *dbSvRoutePool) (res any) {
+func dbSvRouteTransformation(c *dbcore.DbCtx, baseline pyx.JsonObj, wp *dbSvRoutePool) (res any) {
 	if dbSvRouteCatch(func() { res = dbSvRouteTransformationTry(c, baseline, wp) }, "*") {
 		return nil
 	}
 	return res
 }
 
-func dbSvRouteTransformationTry(c *dbCtx, baseline pyx.JsonObj, wp *dbSvRoutePool) any {
+func dbSvRouteTransformationTry(c *dbcore.DbCtx, baseline pyx.JsonObj, wp *dbSvRoutePool) any {
 	window := dbSvRouteDict(pyx.PtQGet(baseline, "window", nil))
 	anchor, start, end := "frozen_session", pyx.PtQGet(window, "start", nil), pyx.PtQGet(window, "end", nil)
 	var pending any
@@ -1039,7 +1038,7 @@ func dbSvRouteTransformationTry(c *dbCtx, baseline pyx.JsonObj, wp *dbSvRoutePoo
 	date, source := dbSvRouteInstallEvidence(c)
 	cov := dbSvRouteWindowCoverage(start, end, date, source)
 	if colCtdJSONEqStr(pyx.PtQGet(window, "coverage", nil), "post_install") {
-		cov = jsonObjSet(cov, "coverage", "post_install")
+		cov = quality.JsonObjSet(cov, "coverage", "post_install")
 	}
 	stated := colCtdJSONEqStr(pyx.PtQGet(baseline, "opus_share_source", nil), "pretool_baseline")
 	share := 0.0
@@ -1077,7 +1076,7 @@ func dbSvRouteTransformationTry(c *dbCtx, baseline pyx.JsonObj, wp *dbSvRoutePoo
 }
 
 // dbSvRouteRoutingWindow is _routing_window(facade, source) (nil = None).
-func dbSvRouteRoutingWindow(c *dbCtx, source string) (any, any) {
+func dbSvRouteRoutingWindow(c *dbcore.DbCtx, source string) (any, any) {
 	switch source {
 	case "snapshot":
 		snap := dbSvRouteReadJSON(filepath.Join(c.SnapshotDir, "snapshot_before.json"))
@@ -1089,7 +1088,7 @@ func dbSvRouteRoutingWindow(c *dbCtx, source string) (any, any) {
 		window := dbSvRouteDict(pyx.PtQGet(state, "window", nil))
 		return pyx.PtQGet(window, "start", nil), pyx.PtQGet(window, "end", nil)
 	case "history":
-		early, _ := dbPricingEarliestModelMix(c, 14)
+		early, _ := dbcore.DbPricingEarliestModelMix(c, 14)
 		if first, ok := dbSvRouteDay(pyx.PtQGet(early, "first_date", nil)); ok {
 			return dbSvRouteISO(first), dbSvRouteISO(first.AddDate(0, 0, 14))
 		}
@@ -1098,14 +1097,14 @@ func dbSvRouteRoutingWindow(c *dbCtx, source string) (any, any) {
 }
 
 // dbSvRouteProvenance is baseline_provenance.routing(facade, result) (nil for None).
-func dbSvRouteProvenance(c *dbCtx, result pyx.JsonObj) (res any) {
+func dbSvRouteProvenance(c *dbcore.DbCtx, result pyx.JsonObj) (res any) {
 	if dbSvRouteCatch(func() { res = dbSvRouteProvenanceTry(c, result) }, "*") {
 		return nil
 	}
 	return res
 }
 
-func dbSvRouteProvenanceTry(c *dbCtx, result pyx.JsonObj) any {
+func dbSvRouteProvenanceTry(c *dbcore.DbCtx, result pyx.JsonObj) any {
 	src := pyx.PtQGet(result, "baseline_source", nil)
 	if !pyx.PtQTruthy(src) {
 		return nil
@@ -1138,9 +1137,9 @@ func dbSvRouteProvenanceTry(c *dbCtx, result pyx.JsonObj) any {
 	if source == "snapshot" && isrc == "snapshot" {
 		start, end := dbSvRouteRoutingWindow(c, source)
 		cov = dbSvRouteWindowCoverage(start, end, "", "")
-		cov = jsonObjSet(cov, "coverage", "pre_install")
-		cov = jsonObjSet(cov, "install_date", date)
-		cov = jsonObjSet(cov, "install_source", "snapshot")
+		cov = quality.JsonObjSet(cov, "coverage", "pre_install")
+		cov = quality.JsonObjSet(cov, "install_date", date)
+		cov = quality.JsonObjSet(cov, "install_source", "snapshot")
 	} else {
 		start, end := dbSvRouteRoutingWindow(c, source)
 		cov = dbSvRouteWindowCoverage(start, end, date, isrc)
@@ -1176,7 +1175,7 @@ func dbSvRouteProvenanceTry(c *dbCtx, result pyx.JsonObj) any {
 const dbSvRouteBaselineVersion = 5 // measure._BASELINE_VERSION
 
 // dbSvRouteBaselineState is _get_baseline_state() = install_baseline.get(True) (nil = None).
-func dbSvRouteBaselineState(c *dbCtx) pyx.JsonObj {
+func dbSvRouteBaselineState(c *dbcore.DbCtx) pyx.JsonObj {
 	path := filepath.Join(c.SnapshotDir, "baseline_state.json")
 	oldV, read := colTailReadJSON(path, "db_sv_route_baseline_json")
 	old, isDict := oldV.(pyx.JsonObj)
@@ -1242,7 +1241,7 @@ func dbSvRouteBaselineState(c *dbCtx) pyx.JsonObj {
 }
 
 // dbSvRouteShrinkMaterial is _baseline_shrink_is_material(incumbent, candidate).
-func dbSvRouteShrinkMaterial(c *dbCtx, incumbent, candidate pyx.JsonObj) (material bool) {
+func dbSvRouteShrinkMaterial(c *dbcore.DbCtx, incumbent, candidate pyx.JsonObj) (material bool) {
 	costPct, readPct := 0.15, 0.25 // _BASELINE_SHRINK_COST_PCT, _BASELINE_SHRINK_CACHE_READ_PCT
 	incCost, candCost := dbSvRouteBaselineCost(c, incumbent), dbSvRouteBaselineCost(c, candidate)
 	if incCost > 0 && candCost < float64(incCost*(1-costPct)) {
@@ -1260,13 +1259,13 @@ func dbSvRouteShrinkMaterial(c *dbCtx, incumbent, candidate pyx.JsonObj) (materi
 
 // dbSvRouteBaselineCost is _baseline_priced_cost(data): one typical_session at the
 // baseline's own model shares (0.0 on a KeyError / TypeError / ValueError).
-func dbSvRouteBaselineCost(c *dbCtx, data pyx.JsonObj) float64 {
-	tsV, has := dbGet(data, "typical_session")
+func dbSvRouteBaselineCost(c *dbcore.DbCtx, data pyx.JsonObj) float64 {
+	tsV, has := dbcore.DbGet(data, "typical_session")
 	if !has {
 		return 0
 	}
 	models := map[string]prices.ColCard{}
-	if td := dbPricingTierData(c, ""); td != nil {
+	if td := dbcore.DbPricingTierData(c, ""); td != nil {
 		models = td.Models
 	}
 	sharesV := pyx.PtQGet(data, "model_shares", nil)
@@ -1306,7 +1305,7 @@ func dbSvRouteBaselineCost(c *dbCtx, data pyx.JsonObj) float64 {
 		}
 		var parts [4]float64
 		for i, k := range []string{"fresh_input", "output", "cache_read", "cache_write"} {
-			v, has := dbGet(ts, k)
+			v, has := dbcore.DbGet(ts, k)
 			if !has {
 				return 0
 			}
@@ -1334,7 +1333,7 @@ type dbSvRouteCand struct {
 
 // dbSvRouteAdopt is _adopt_orphaned_baseline(): the candidate with the oldest captured_at
 // (ties: the larger priced cost), migrated and stamped; nil is None. Nothing is written.
-func dbSvRouteAdopt(c *dbCtx) pyx.JsonObj {
+func dbSvRouteAdopt(c *dbcore.DbCtx) pyx.JsonObj {
 	cands := dbSvRouteAdoptionCandidates(c)
 	if len(cands) == 0 {
 		return nil
@@ -1357,20 +1356,20 @@ func dbSvRouteAdopt(c *dbCtx) pyx.JsonObj {
 	d := append(pyx.JsonObj{}, best.data...)
 	// _migrate_baseline: a well-formed candidate is version 3, 4 or 5.
 	if v := pyx.PtQGet(d, "version", nil); !colCtdJSONEqInt(v, dbSvRouteBaselineVersion) {
-		if _, has := dbGet(d, "structural_overhead_tokens"); !has {
+		if _, has := dbcore.DbGet(d, "structural_overhead_tokens"); !has {
 			d = append(d, pyx.JsonKV{K: "structural_overhead_tokens", V: int64(0)})
 		}
-		d = jsonObjSet(d, "version", int64(dbSvRouteBaselineVersion))
-		d = jsonObjSet(d, "migrated_from_version", v)
+		d = quality.JsonObjSet(d, "version", int64(dbSvRouteBaselineVersion))
+		d = quality.JsonObjSet(d, "migrated_from_version", v)
 	}
-	d = jsonObjSet(d, "adopted_from", best.path)
-	d = jsonObjSet(d, "adopted_at", dbSmallISO(dbSmallNaive(c)))
-	return jsonObjSet(d, "adoption_rule", "oldest_captured_at")
+	d = quality.JsonObjSet(d, "adopted_from", best.path)
+	d = quality.JsonObjSet(d, "adopted_at", dbSmallISO(dbSmallNaive(c)))
+	return quality.JsonObjSet(d, "adoption_rule", "oldest_captured_at")
 }
 
 // dbSvRouteAdoptionCandidates is _baseline_adoption_candidates(): the well-formed baselines of
 // the sibling plugin identities (data and data.* dirs), then the legacy backup dir's.
-func dbSvRouteAdoptionCandidates(c *dbCtx) []dbSvRouteCand {
+func dbSvRouteAdoptionCandidates(c *dbcore.DbCtx) []dbSvRouteCand {
 	if pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_BASELINE_ADOPT")) == "0" {
 		return nil
 	}
@@ -1412,7 +1411,7 @@ func dbSvRouteAdoptionCandidates(c *dbCtx) []dbSvRouteCand {
 
 // dbSvRouteSiblings is sorted(plugin_env.find_sibling_plugin_data_dirs(active=_RESOLVED_PLUGIN_DATA)):
 // the safe token-optimizer-* identities other than the active one, in Windows path order.
-func dbSvRouteSiblings(c *dbCtx, base string) []string {
+func dbSvRouteSiblings(c *dbcore.DbCtx, base string) []string {
 	var all []string
 	if platform.IsDirFollow(base) {
 		for _, p := range dbSvRouteGlobPrefix(base, "token-optimizer-") {
@@ -1482,7 +1481,7 @@ func dbSvRouteFromISO(v any) time.Time {
 	if v == nil {
 		dbSvRouteThrow("value") // "None"
 	}
-	s := pyx.RuneHead(dbPricingSQLStr(v), 10)
+	s := pyx.RuneHead(dbcore.DbPricingSQLStr(v), 10)
 	if !dbSvRouteISODayRe().MatchString(s) {
 		pyx.PtQFail("db_sv_route_iso_day_shape") // fromisoformat's other shapes are not reproduced
 	}
@@ -1518,14 +1517,14 @@ func dbSvRouteKey(v any) string {
 }
 
 // dbSvRouteComputeBaseline is install_baseline.compute() (nil = None).
-func dbSvRouteComputeBaseline(c *dbCtx) (state pyx.JsonObj) {
+func dbSvRouteComputeBaseline(c *dbcore.DbCtx) (state pyx.JsonObj) {
 	if dbSvRouteCatch(func() { state = dbSvRouteComputeBaselineTry(c) }, "sqlite", "os", "value", "type", "overflow") {
 		return nil
 	}
 	return state
 }
 
-func dbSvRouteComputeBaselineTry(c *dbCtx) pyx.JsonObj {
+func dbSvRouteComputeBaselineTry(c *dbcore.DbCtx) pyx.JsonObj {
 	db := dbSvCoreDB(c)
 	if store.ColEnsureActivityView(db) != nil {
 		dbSvRouteThrow("sqlite")
@@ -1574,7 +1573,7 @@ func dbSvRouteComputeBaselineTry(c *dbCtx) pyx.JsonObj {
 	var order []string
 	vectors := map[string]*acc{}
 	num := func(v any) pyx.Num {
-		if !dbPricingSQLTruthy(v) {
+		if !dbcore.DbPricingSQLTruthy(v) {
 			return pyx.I(0)
 		}
 		return dbSvRouteNum(v)
@@ -1624,9 +1623,9 @@ func dbSvRouteComputeBaselineTry(c *dbCtx) pyx.JsonObj {
 		if raw, err := db.Query("SELECT model_usage_json, all_model_usage_json FROM session_activity "+
 			"WHERE date >= ? AND date < ? AND COALESCE(is_sidechain,0)=0", startS, endS); err == nil {
 			for _, r := range raw {
-				usage := dbPricingSafeJSONDict(r[0])
+				usage := dbcore.DbPricingSafeJSONDict(r[0])
 				if len(usage) == 0 {
-					usage = dbPricingSafeJSONDict(r[1])
+					usage = dbcore.DbPricingSafeJSONDict(r[1])
 				}
 				for _, kv := range usage {
 					modelRows = append(modelRows, [2]any{kv.K, kv.V})
@@ -1637,7 +1636,7 @@ func dbSvRouteComputeBaselineTry(c *dbCtx) pyx.JsonObj {
 	var totals dbSvRouteOrdered
 	for _, mr := range modelRows {
 		model := ""
-		if dbPricingSQLTruthy(mr[0]) {
+		if dbcore.DbPricingSQLTruthy(mr[0]) {
 			s, isStr := mr[0].(string)
 			if !isStr {
 				pyx.PtQFail("db_sv_route_model_not_str")
@@ -1649,7 +1648,7 @@ func dbSvRouteComputeBaselineTry(c *dbCtx) pyx.JsonObj {
 			continue
 		}
 		tokens := dbSvRouteNum(mr[1])
-		if !pyx.GT(tokens, pyx.I(0)) || dbPricingClassRates(c, model) == nil {
+		if !pyx.GT(tokens, pyx.I(0)) || dbcore.DbPricingClassRates(c, model) == nil {
 			continue
 		}
 		totals.add(family, tokens)
@@ -1660,7 +1659,7 @@ func dbSvRouteComputeBaselineTry(c *dbCtx) pyx.JsonObj {
 		for _, k := range totals.keys {
 			shares = append(shares, pyx.JsonKV{K: k, V: pyx.DivN(totals.vals[k], grand).F})
 		}
-	} else if mix, ok := dbPricingPretoolBaselineMix(c); ok {
+	} else if mix, ok := dbcore.DbPricingPretoolBaselineMix(c); ok {
 		shares = mix
 	}
 	source2 := "unavailable"
@@ -1707,7 +1706,7 @@ func dbSvRouteWinsorized(rows [][]any, capPct float64) ([4]float64, int64) {
 	totals := make([]float64, n)
 	sum4 := func(v [4]float64) float64 { return pyx.SumN(pyx.Fl(v[0]), pyx.Fl(v[1]), pyx.Fl(v[2]), pyx.Fl(v[3])).F }
 	for i, r := range rows {
-		vecs[i] = dbPricingSessionTokenVector(r)
+		vecs[i] = dbcore.DbPricingSessionTokenVector(r)
 		totals[i] = sum4(vecs[i])
 		if totals[i] != totals[i] {
 			pyx.PtQFail("db_sv_route_winsor_nan") // sorting NaN is not reproduced

@@ -16,7 +16,7 @@ package main
 //	setup_step.collect                      db_trends_setup_windows.go
 //
 // generate_standalone_dashboard wraps _collect_trends_data in `except Exception: trends = None`.
-// Python exceptions are modelled as dbTrendsRaise panics (plus the ssStructRaise and store.ColDBError
+// Python exceptions are modelled as dbcore.DbTrendsRaise panics (plus the dbcore.SsStructRaise and store.ColDBError
 // the reused helpers raise); dbTrendsTry catches them and names the class, so each except clause
 // is a class test. A hand-off (pyx.PtQFail, or the collect helpers' store.ColHandoff / pyx.FallbackErr turned
 // into one) is never caught there: the native build then falls back to Python.
@@ -34,6 +34,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -41,11 +44,11 @@ import (
 )
 
 func init() {
-	dbRegister(dbUnit{ID: "trends", Keys: []string{"trends"}, Deps: []string{"snapshot"}, Build: dbTrendsBuild})
+	dbcore.DbRegister(dbcore.DbUnit{ID: "trends", Keys: []string{"trends"}, Deps: []string{"snapshot"}, Build: dbTrendsBuild})
 }
 
-func dbTrendsBuild(c *dbCtx) (out pyx.JsonObj, err error) {
-	defer dbGuard(dbTrendsGuard)
+func dbTrendsBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
+	defer dbcore.DbGuard(dbcore.DbTrendsGuard)
 	if c.Days <= 0 {
 		pyx.PtQFail("db_trends_days_unresolved")
 	}
@@ -58,17 +61,14 @@ func dbTrendsBuild(c *dbCtx) (out pyx.JsonObj, err error) {
 
 // ---- Python exceptions ----------------------------------------------------------------------
 
-// dbTrendsRaise is a Python exception of the named class on its way to an except clause.
-type dbTrendsRaise struct{ class string }
-
-func dbTrendsThrow(class string) { panic(dbTrendsRaise{class}) }
+func dbTrendsThrow(class string) { panic(dbcore.DbTrendsRaise{Class: class}) }
 
 // dbTrendsTry runs fn and returns the class of the Python exception that escaped it ("" when
 // none did). sqlite3 errors the collect helpers raise (store.ColDBError) are "sqlite3.Error".
 func dbTrendsTry(fn func()) string {
 	exc, _ := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbTrendsRaise, ssStructRaise, store.ColDBError:
+		case dbcore.DbTrendsRaise, dbcore.SsStructRaise, store.ColDBError:
 			return true
 		}
 		return false
@@ -80,10 +80,10 @@ func dbTrendsTry(fn func()) string {
 // exception the trends code catches.
 func dbTrendsClass(p any) string {
 	switch r := p.(type) {
-	case dbTrendsRaise:
-		return r.class
-	case ssStructRaise:
-		class, _, _ := strings.Cut(r.what, ":")
+	case dbcore.DbTrendsRaise:
+		return r.Class
+	case dbcore.SsStructRaise:
+		class, _, _ := strings.Cut(r.What, ":")
 		return class
 	case store.ColDBError:
 		return "sqlite3.Error"
@@ -109,27 +109,27 @@ func dbTrendsIsA(class string, bases ...string) bool {
 // ---- _collect_trends_data ----------------------------------------------------------------------
 
 // dbTrendsCollectData is _collect_trends_data(days): the dict, or nil (None).
-func dbTrendsCollectData(c *dbCtx, days int) any {
+func dbTrendsCollectData(c *dbcore.DbCtx, days int) any {
 	if res := dbTrendsFromDB(c, days); res != nil {
 		fcc := dbTrendsFirstCallContext(c)
-		res = jsonObjSet(res, "first_call_context", fcc)
-		res = jsonObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
+		res = quality.JsonObjSet(res, "first_call_context", fcc)
+		res = quality.JsonObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
 		var steps pyx.JsonObj
 		if dbTrendsTry(func() { steps = dbTrendsSetupSteps(c) }) == "" {
 			merged := append(pyx.JsonObj{}, fcc...)
-			merged = jsonObjSet(merged, "setup_steps", steps)
-			res = jsonObjSet(res, "first_call_context", merged)
+			merged = quality.JsonObjSet(merged, "setup_steps", steps)
+			res = quality.JsonObjSet(res, "first_call_context", merged)
 		} // except Exception: pass (the card renders without the measured steps)
 		return res
 	}
 	if res := dbTrendsFromJSONL(c, days); res != nil {
-		return jsonObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
+		return quality.JsonObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
 	}
 	return nil
 }
 
 // dbTrendsBase is ttl_period.base_trends(facade, days): the DB query, else the JSONL fallback.
-func dbTrendsBase(c *dbCtx, days int) pyx.JsonObj {
+func dbTrendsBase(c *dbcore.DbCtx, days int) pyx.JsonObj {
 	if res := dbTrendsFromDB(c, days); res != nil {
 		return res
 	}
@@ -139,7 +139,7 @@ func dbTrendsBase(c *dbCtx, days int) pyx.JsonObj {
 // dbTrendsFromDB is _collect_trends_from_db(days): nil when trends.db is missing, unusable or has
 // nothing for the window. It writes what Python writes: _init_trends_db's migrations and the
 // read-path upkeep (dedupe, metric and daily-usage backfills).
-func dbTrendsFromDB(c *dbCtx, days int) pyx.JsonObj {
+func dbTrendsFromDB(c *dbcore.DbCtx, days int) pyx.JsonObj {
 	if !ssStructExists(c.TrendsDB) {
 		return nil
 	}
@@ -177,7 +177,7 @@ func dbTrendsFromDB(c *dbCtx, days int) pyx.JsonObj {
 
 // dbTrendsUpkeep is sessions._read_path_upkeep(conn, days). The backfills read datetime.now()
 // through colBfWallNow, pointed at this build's clock while they run.
-func dbTrendsUpkeep(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, days int) {
+func dbTrendsUpkeep(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, days int) {
 	if _, err := db.Query("PRAGMA busy_timeout=200"); err != nil {
 		dbTrendsThrow("sqlite3.Error")
 	}
@@ -205,7 +205,7 @@ func dbTrendsUpkeep(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, days int) {
 	case store.ColDBError: // except sqlite3.Error: the upkeep is skipped
 		_ = db.Rollback()
 	case store.ColHandoff:
-		pyx.PtQFail("db_trends_upkeep_" + colReasonSlug(x.Why))
+		pyx.PtQFail("db_trends_upkeep_" + dbcore.ColReasonSlug(x.Why))
 	}
 	_, _ = db.Query("PRAGMA busy_timeout=5000")
 }
@@ -214,7 +214,7 @@ func dbTrendsUpkeep(c *dbCtx, e *store.ColEnv, db *platform.SqlDB, days int) {
 // every transcript parsed into an in-memory session_log (one row per session, the most complete
 // copy of each, request usage netted across sessions through an in-memory ledger), then the
 // same _query_trends_db. Nothing is written to disk. A sqlite3.Error propagates (as in Python).
-func dbTrendsFromJSONL(c *dbCtx, days int) pyx.JsonObj {
+func dbTrendsFromJSONL(c *dbcore.DbCtx, days int) pyx.JsonObj {
 	e := *dbDetectColEnv(c)
 	e.DB = nil
 	db, err := platform.SqlConnect(":memory:", 5*time.Second, false)
@@ -324,7 +324,7 @@ func dbTrendsFromJSONL(c *dbCtx, days int) pyx.JsonObj {
 
 // dbTrendsGitCommits is _collect_git_commits(days): {date: [{"repo", "commits"}]} from the git
 // repos behind the project directories and the skill folders.
-func dbTrendsGitCommits(c *dbCtx, days int) pyx.JsonObj {
+func dbTrendsGitCommits(c *dbcore.DbCtx, days int) pyx.JsonObj {
 	cutoff := dbSmallNaive(c).AddDate(0, 0, -days).Format("2006-01-02")
 	type repo struct{ path, name string }
 	var repos []repo
@@ -392,13 +392,13 @@ func dbTrendsGitCommits(c *dbCtx, days int) pyx.JsonObj {
 				entry = pyx.JsonObj{{K: "repo", V: r.name}, {K: "commits", V: []any{}}}
 			}
 			commits, _ := ssStructObjVal(entry, "commits").([]any)
-			entry = jsonObjSet(entry, "commits", append(commits, pyx.StripSpace(msg)))
+			entry = quality.JsonObjSet(entry, "commits", append(commits, pyx.StripSpace(msg)))
 			if idx >= 0 {
 				list[idx] = entry
 			} else {
 				list = append(list, entry)
 			}
-			result = jsonObjSet(result, date, list)
+			result = quality.JsonObjSet(result, date, list)
 		}
 	}
 	return result
@@ -409,7 +409,7 @@ var dbTrendsGitRun = func(dir, cutoff string) (stdout, stderr []byte, code int, 
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "-C", dir, "log", "--oneline", "--since="+cutoff, "--format=%ai|%s")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: quality.PtQCreateNoWindow}
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err = cmd.Run()
@@ -548,7 +548,7 @@ func dbTrendsN(v any) pyx.Num {
 
 // dbTrendsInt is int(v or 0) for a JSON or column value; TypeError / ValueError raise.
 func dbTrendsInt(v any) int64 {
-	n, ok := dbPricingIntOrSkip(v)
+	n, ok := dbcore.DbPricingIntOrSkip(v)
 	if !ok {
 		dbTrendsThrow("TypeError")
 	}

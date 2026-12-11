@@ -24,8 +24,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"testing"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -58,7 +60,7 @@ func dmCLIFlags(args []string) (root string, rest []string) {
 // dmCLIContext is the context the daemon helpers need outside a hook.
 func dmCLIContext(root string) (*ssCtx, bool) {
 	now := time.Now()
-	e, ok := ptQualityEnvLive(now)
+	e, ok := quality.PtQualityEnvLive(now)
 	if !ok {
 		return nil, false
 	}
@@ -67,7 +69,7 @@ func dmCLIContext(root string) (*ssCtx, bool) {
 		return nil, false
 	}
 	if root == "" {
-		root = exFindPluginRoot()
+		root = dbcore.ExFindPluginRoot()
 	}
 	if root == "" {
 		return nil, false
@@ -103,17 +105,6 @@ func dmCLIGuard(c *ssCtx, args []string, fn func(c *ssCtx, args []string) int) (
 		return 0, platform.SkipWhy(err)
 	}
 	return code, ""
-}
-
-// dmReviveArgv is the detached `daemon-revive` child of the SessionStart and
-// mid-session pulses: this binary (nil under `go test`: a test binary must never
-// start itself).
-func dmReviveArgv(root string) []string {
-	exe, err := os.Executable()
-	if err != nil || testing.Testing() {
-		return nil
-	}
-	return []string{exe, "daemon-revive", "--plugin-root", root}
 }
 
 // ---- setup-daemon -----------------------------------------------------------
@@ -233,7 +224,7 @@ func dmInstallDryRun(c *ssCtx, host string) {
 	c.Print("    - Uses ~2MB of memory\n")
 	c.Print("  Files it creates:")
 	c.Print("    " + filepath.Join(c.snap, ssDmn2TokenName))
-	c.Print("    Scheduled Task: " + ptQDaemonTaskName + "\n")
+	c.Print("    Scheduled Task: " + quality.PtQDaemonTaskName + "\n")
 	c.Print("  No changes written.")
 }
 
@@ -371,9 +362,9 @@ func dmUninstallDaemon(c *ssCtx, only, dry bool) {
 	dmTombstone(c, c.snap)          // first, so a racing respawn exits
 	var removed, failed []string
 	var per []dmSwept
-	ssDmn2Schtasks([]string{"/End", "/TN", ptQDaemonTaskName}, 10*time.Second)
-	if p := ssDmn2Schtasks([]string{"/Delete", "/TN", ptQDaemonTaskName, "/F"}, 10*time.Second); p.err == nil && !p.missing && p.rc == 0 {
-		removed = append(removed, "Scheduled Task: "+ptQDaemonTaskName)
+	ssDmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 10*time.Second)
+	if p := ssDmn2Schtasks([]string{"/Delete", "/TN", quality.PtQDaemonTaskName, "/F"}, 10*time.Second); p.err == nil && !p.missing && p.rc == 0 {
+		removed = append(removed, "Scheduled Task: "+quality.PtQDaemonTaskName)
 		dbHealthTasksForget(c.snap)
 		for _, dir := range dirs {
 			dbHealthTasksForget(dir)

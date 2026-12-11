@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -17,7 +19,7 @@ func TestPtRedactDeepRedactsKeys(t *testing.T) {
 	redact.RdCustomReset()
 	t.Cleanup(redact.RdCustomReset)
 	key := "ghp_" + strings.Repeat("B", 36)
-	v, redOK := ptQRedactDeep(pyx.JsonObj{{K: key, V: "v"}})
+	v, redOK := quality.PtQRedactDeep(pyx.JsonObj{{K: key, V: "v"}})
 	got, ok := v.(pyx.JsonObj)
 	if !redOK || !ok || len(got) != 1 || strings.Contains(got[0].K, key) {
 		t.Fatalf("key left in clear: %v", got)

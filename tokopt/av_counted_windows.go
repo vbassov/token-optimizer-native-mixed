@@ -10,6 +10,9 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -35,7 +38,7 @@ func runCountedTotal(args []string) int {
 			changes = dbSvCloseCorrections(db, x.db.Now().UTC().Format("2006-01-02"))
 		}
 		if asJSON {
-			x.c.Print(jsonDumpsIndent(jsonObjSet(data, "corrections", changes), true))
+			x.c.Print(quality.JsonDumpsIndent(quality.JsonObjSet(data, "corrections", changes), true))
 			return 0
 		}
 		money := func(v any) string {
@@ -49,7 +52,7 @@ func runCountedTotal(args []string) int {
 		line, _ := dbSvStoryGet(display, "long").(string)
 		if line == "" {
 			since := "install"
-			if v := dbSvStoryGet(data, "since"); dbPricingSQLTruthy(v) {
+			if v := dbSvStoryGet(data, "since"); dbcore.DbPricingSQLTruthy(v) {
 				since = pyx.PtQStr(v)
 			}
 			line = money(dbSvStoryGet(data, "usd")) + " counted since " + since

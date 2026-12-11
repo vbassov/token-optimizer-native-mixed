@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -177,7 +179,7 @@ func ssHSetContextsStatus(r ssHSetRecord, added []ssHSetEntry) string {
 	now := json.Number(strconv.FormatInt(ssHSetNow(), 10))
 	entries := pyx.JsonObj{}
 	for _, e := range added {
-		entries = jsonObjSet(entries, ssSha256Hex(e.key()), pyx.JsonObj{
+		entries = quality.JsonObjSet(entries, ssSha256Hex(e.key()), pyx.JsonObj{
 			{K: "source", V: "setup_all_hooks"}, {K: "ts", V: now}, {K: "cmd", V: ssSha256Hex(e.cmd)}})
 	}
 	mutate := func(data pyx.JsonObj) (pyx.JsonObj, bool) {
@@ -191,7 +193,7 @@ func ssHSetContextsStatus(r ssHSetRecord, added []ssHSetEntry) string {
 				changed = true
 			}
 		}
-		return jsonObjSet(data, "contexts", jsonObjSet(ssObjCopy(sec), r.key, target)), changed
+		return quality.JsonObjSet(data, "contexts", quality.JsonObjSet(ssObjCopy(sec), r.key, target)), changed
 	}
 	if ssHSetLedgerUpdate(r.ledger, mutate) {
 		return "ok"
@@ -282,7 +284,7 @@ func ssHSetMergePending(path string, data pyx.JsonObj) (pyx.JsonObj, []string) {
 				target = append(target, e)
 			}
 		}
-		data = jsonObjSet(data, section, jsonObjSet(ssObjCopy(sec), key, target))
+		data = quality.JsonObjSet(data, section, quality.JsonObjSet(ssObjCopy(sec), key, target))
 		done = append(done, p)
 	}
 	return data, done

@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -38,9 +40,6 @@ func avExit(command string, code int) {
 	os.Exit(code)
 }
 
-// avCLIContextSize is the global --context-size N (0: not given).
-var avCLIContextSize int64
-
 // avGlobalArgs takes --context-size N out of argv, wherever it stands, as
 // cli.main does for every measure.py command. The other scripts keep theirs.
 func avGlobalArgs(argv []string) []string {
@@ -69,6 +68,6 @@ func avGlobalArgs(argv []string) []string {
 			return argv
 		}
 	}
-	avCLIContextSize = size
+	quality.AvCLIContextSize = size
 	return out
 }

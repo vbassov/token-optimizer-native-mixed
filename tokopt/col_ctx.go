@@ -14,20 +14,15 @@ package main
 // model strings transcript.ComputeSession asks for, and transcript.ComputeCtx.prepare re-run.
 
 import (
-	"io"
-	"os"
-	"path/filepath"
-	"sort"
-	"strings"
 	"time"
-	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
 // colCtxState is the process's context and what it was built from.
@@ -55,9 +50,9 @@ func colCtxFor(e *store.ColEnv) *colCtxState {
 		return colCtxCur
 	}
 	wall := platform.ColTZWall(e.LookupEnv("TZ")) // a TZ the C runtime reads itself
-	s := &colCtxState{e: e, tier: pricingTier(e.Env)}
+	s := &colCtxState{e: e, tier: quality.PricingTier(e.Env)}
 	ctx := &transcript.ComputeCtx{V: 1, Models: map[string]*transcript.PriceCard{}}
-	ctx.Skills.OK, ctx.Skills.Names, ctx.Skills.NameToDir = colScanSkills(e)
+	ctx.Skills.OK, ctx.Skills.Names, ctx.Skills.NameToDir = quality.ColScanSkills(e)
 	ctx.TZ, ctx.TZMax = colTZTable(wall, e.Now)
 	ctx.Prepare()
 	s.ctx = ctx
@@ -129,158 +124,3 @@ func colFloorDiv(a, b int64) int64 {
 }
 
 // ---- installed skills -------------------------------------------------------------
-
-// colSkillScanDirs is runtime._skill_scan_dirs().
-func colSkillScanDirs(e *store.ColEnv) []string {
-	dirs := []string{filepath.Join(e.ClaudeDir, "skills")}
-	if e.Cwd == "" {
-		return dirs
-	}
-	proj := filepath.Join(e.Cwd, ".claude")
-	lst, lerr := os.Lstat(proj)
-	if !colIsDir(proj) || lerr != nil || lst.Mode()&os.ModeSymlink != 0 {
-		return dirs
-	}
-	if !colSamePath(colResolve(proj), colResolve(e.ClaudeDir)) {
-		dirs = append(dirs, filepath.Join(proj, "skills"))
-	}
-	return dirs
-}
-
-// colResolve is Path.resolve() (strict=False).
-func colResolve(p string) string {
-	if r, err := filepath.EvalSymlinks(p); err == nil {
-		p = r
-	}
-	if a, err := filepath.Abs(p); err == nil {
-		return a
-	}
-	return p
-}
-
-// colScanSkills is measure_components()["skills"] names / name_to_dir.
-// ok=false is a scan that raises (an unlistable skills dir): Python's
-// _resolve_installed_skill then resolves nothing.
-func colScanSkills(e *store.ColEnv) (ok bool, names []string, nameToDir map[string]string) {
-	nameToDir = map[string]string{}
-	seen := map[string]bool{}
-	for _, sdir := range colSkillScanDirs(e) {
-		if _, err := os.Stat(sdir); err != nil {
-			continue
-		}
-		ents, err := colListDir(sdir)
-		if err != nil {
-			return false, []string{}, map[string]string{}
-		}
-		// sorted(iterdir()): WindowsPath order compares lowered parts.
-		sort.SliceStable(ents, func(a, b int) bool {
-			return strings.ToLower(ents[a].Name()) < strings.ToLower(ents[b].Name())
-		})
-		for _, it := range ents {
-			item := filepath.Join(sdir, it.Name())
-			skillMD := filepath.Join(item, "SKILL.md")
-			if !colIsDir(item) {
-				continue
-			}
-			if _, err := os.Stat(skillMD); err != nil {
-				continue
-			}
-			if !seen[it.Name()] {
-				seen[it.Name()] = true
-				names = append(names, it.Name())
-			}
-			content, readable := colReadTextPrefix(skillMD, 4000)
-			if !readable || !strings.HasPrefix(content, "---") {
-				continue
-			}
-			end := strings.Index(content[3:], "---")
-			if end < 0 {
-				continue
-			}
-			for _, line := range strings.Split(content[3:3+end], "\n") {
-				stripped := pyx.StripSpace(line)
-				if !strings.HasPrefix(stripped, "name:") {
-					continue
-				}
-				fm := strings.Trim(strings.Trim(pyx.StripSpace(stripped[5:]), `"`), "'")
-				if fm != "" && fm != it.Name() {
-					nameToDir[fm] = it.Name()
-				}
-			}
-		}
-	}
-	sort.Strings(names)
-	if names == nil {
-		names = []string{}
-	}
-	return true, names, nameToDir
-}
-
-// colReadTextPrefix is open(p, encoding="utf-8").read(n) (universal
-// newlines): readable=false when Python raises OSError or
-// UnicodeDecodeError. TextIOWrapper decodes 8192-byte chunks until it holds
-// n characters, so only bytes in those chunks can raise.
-func colReadTextPrefix(p string, n int) (string, bool) {
-	f, err := os.Open(p)
-	if err != nil {
-		return "", false
-	}
-	defer f.Close()
-	var buf []byte
-	chunk := make([]byte, 8192)
-	good := 0 // bytes of buf that decode (a trailing partial sequence waits)
-	for {
-		k, err := io.ReadFull(f, chunk)
-		eof := k == 0
-		buf = append(buf, chunk[:k]...)
-		for good < len(buf) {
-			r, size := utf8.DecodeRune(buf[good:])
-			if r == utf8.RuneError && size <= 1 {
-				if !eof && !utf8.FullRune(buf[good:]) {
-					break // incomplete at the chunk end: decoded with the next chunk
-				}
-				return "", false
-			}
-			good += size
-		}
-		if eof {
-			if good < len(buf) {
-				return "", false
-			}
-			break
-		}
-		text := colUniversalNewlines(string(buf[:good]))
-		if strings.HasSuffix(text, "\n") && strings.HasSuffix(string(buf[:good]), "\r") {
-			text = text[:len(text)-1] // a trailing "\r" waits for a possible "\n"
-		}
-		if utf8.RuneCountInString(text) >= n {
-			break
-		}
-		if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
-			return "", false
-		}
-	}
-	return pyx.RuneHead(colUniversalNewlines(string(buf[:good])), n), true
-}
-
-// colUniversalNewlines is text-mode newline translation ("\r\n", "\r" -> "\n").
-func colUniversalNewlines(s string) string {
-	if !strings.Contains(s, "\r") {
-		return s
-	}
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
-}
-
-// colReasonSlug turns a fallback reason into a hand-off reason suffix.
-func colReasonSlug(s string) string {
-	b := []byte(strings.ToLower(s))
-	for i, c := range b {
-		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9') {
-			b[i] = '_'
-		}
-	}
-	if len(b) > 60 {
-		b = b[:60]
-	}
-	return string(b)
-}

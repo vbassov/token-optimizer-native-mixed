@@ -4,7 +4,7 @@ package main
 
 // av_pilot_windows.go: `tokopt pilot-report [--json]` (pilot_report.main,
 // collect, render). The savings figures come from the dashboard savings units,
-// built once per window (dbCtx.SavDays).
+// built once per window (dbcore.DbCtx.SavDays).
 
 import (
 	"io"
@@ -18,6 +18,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -30,7 +33,7 @@ func runPilotReport(args []string) int {
 		case "--json":
 			asJSON = true
 		case "-h", "--help":
-			return avPilotSay(mcCmdText(exFindPluginRoot(), "Usage: python3 measure.py pilot-report [--json]\n")+
+			return avPilotSay(mcCmdText(dbcore.ExFindPluginRoot(), "Usage: python3 measure.py pilot-report [--json]\n")+
 				"  Weekly pilot report for Slack. --json prints the same data as JSON.\n", 0)
 		default:
 			return avPilotSay("[Error] Unknown pilot-report option: "+a+"\n", 2)
@@ -39,7 +42,7 @@ func runPilotReport(args []string) int {
 	return avRun(args, func(x *avCtx, _ []string) int {
 		report := avPilotCollect(x)
 		if asJSON {
-			x.c.Print(jsonDumpsIndent(avPilotSorted(report), true))
+			x.c.Print(quality.JsonDumpsIndent(avPilotSorted(report), true))
 			return 0
 		}
 		for _, line := range avPilotRender(report) {
@@ -429,11 +432,11 @@ func avPilotWeeklyLimit(data pyx.JsonObj) any {
 
 // avPilotSavings is the part of _dashboard_savings_data(days) the report reads.
 func avPilotSavings(x *avCtx, days int64) pyx.JsonObj {
-	d, err := dbNewCtx(time.Now)
+	d, err := dbcore.DbNewCtx(time.Now)
 	if err != nil {
 		pyx.PtQFail("pilot savings context")
 	}
-	defer d.close()
+	defer d.Close()
 	d.PluginRoot, d.Warn, d.SavDays = x.db.PluginRoot, x.db.Warn, days
 	data := pyx.JsonObj{}
 	// The closes first: they must run before the cold-guard refresh.
@@ -531,7 +534,7 @@ func avPilotNudges(path string) pyx.JsonObj {
 
 // avPilotCollect is collect().
 func avPilotCollect(x *avCtx) pyx.JsonObj {
-	version, err := dbVersion(x.db)
+	version, err := dbcore.DbVersion(x.db)
 	if err != nil {
 		version = "unknown"
 	}
@@ -546,7 +549,7 @@ func avPilotCollect(x *avCtx) pyx.JsonObj {
 		if err != nil {
 			pyx.PtQFail("install date that is not a plain date")
 		}
-		days := max(1, int64(dbDate(time.Now(), x.db.Loc).Sub(at)/(24*time.Hour))+1)
+		days := max(1, int64(dbcore.DbDate(time.Now(), x.db.Loc).Sub(at)/(24*time.Hour))+1)
 		daysInstalled = days
 		capacityDays = min(30, days)
 	}

@@ -31,6 +31,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -79,7 +81,7 @@ func ssNativeTo(data []byte, plan hookPlan, now time.Time, stdout, stderr io.Wri
 		return false
 	}
 	var answer *ptAnswer
-	var dl *ptDeadline
+	var dl *quality.PtDeadline
 	if !rgSafe(func() bool {
 		var done bool
 		answer, dl, done = ssRun(in, plan, now, stdout, stderr)
@@ -104,7 +106,7 @@ type ssCtx struct {
 	home    string // measure.CLAUDE_DIR
 	snap    string // measure.SNAPSHOT_DIR
 	env     *platform.Env
-	dl      *ptDeadline
+	dl      *quality.PtDeadline
 	stderr  io.Writer // the process's real stderr (only the deadline notice goes there)
 	pending int       // _SUBCOMMANDS_PENDING
 	answer  *ptAnswer // _wrapped: every subcommand's stdout, in dispatch order, printed once (pt_answer.go)
@@ -132,7 +134,7 @@ func budget(c *ssCtx, def float64, hint int) float64 {
 	if c.dl == nil {
 		return def
 	}
-	remaining := c.dl.remaining()
+	remaining := c.dl.Remaining()
 	if remaining <= 0 {
 		return 0
 	}
@@ -211,7 +213,7 @@ func isolate(c *ssCtx, name string, fn ssStep) {
 			drop(c.answer, booked) // what fn booked goes with what it printed
 		}
 		c.Warn("[Token Optimizer] skipped " + name + ": " + why + "\n")
-		platform.RgRecordHandOff("sessionstart", "skip_"+ptQWhyCode(name)+":"+ptQWhyCode(why), c.now)
+		platform.RgRecordHandOff("sessionstart", "skip_"+quality.PtQWhyCode(name)+":"+quality.PtQWhyCode(why), c.now)
 		platform.PtWhy = ""
 	}()
 	fn(c)
@@ -233,7 +235,7 @@ func capture(c *ssCtx, name string, fn ssStep) {
 // ssRun is main(): the answer to print (ok=false: skip). stdout is for the
 // deadline's late answer only; the caller delivers the answer on time and
 // then cancels dl, which ssRun leaves armed when ok.
-func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer) (answer *ptAnswer, dl *ptDeadline, ok bool) {
+func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer) (answer *ptAnswer, dl *quality.PtDeadline, ok bool) {
 	defer func() {
 		if !ok && dl != nil {
 			cancel(dl) // a skip (or a panic) prints nothing: no late answer either
@@ -242,7 +244,7 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 	}()
 	defer func() { ptHeld = nil }()
 	if err := platform.CatchSkip(func() { answer, dl, ok = ssRunBody(in, plan, now, stdout, stderr, &dl) }); err != nil {
-		platform.PtHandOff(ptQWhyCode(platform.SkipWhy(err)))
+		platform.PtHandOff(quality.PtQWhyCode(platform.SkipWhy(err)))
 		return nil, dl, false
 	}
 	return answer, dl, ok
@@ -250,7 +252,7 @@ func ssRun(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Wr
 
 // ssRunBody is ssRun without the skip handling. It sets *dlOut as soon as the
 // deadline is armed, so a skip after that still cancels it.
-func ssRunBody(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer, dlOut **ptDeadline) (*ptAnswer, *ptDeadline, bool) {
+func ssRunBody(in map[string]any, plan hookPlan, now time.Time, stdout, stderr io.Writer, dlOut **quality.PtDeadline) (*ptAnswer, *quality.PtDeadline, bool) {
 	if !ssEnabled() {
 		platform.PtHandOff("not_ready")
 		return nil, nil, false
@@ -264,7 +266,7 @@ func ssRunBody(in map[string]any, plan hookPlan, now time.Time, stdout, stderr i
 		platform.PtHandOff("not_local") // Cowork, cloud: other homes and paths
 		return nil, nil, false
 	}
-	e, live := ptQualityEnvLive(now)
+	e, live := quality.PtQualityEnvLive(now)
 	if !live {
 		platform.PtHandOff("env")
 		return nil, nil, false
@@ -357,7 +359,7 @@ func ssWriteDiagnostics(snap, text string) {
 		text += "\n"
 	}
 	// Rotated to .1 at the cap (pt_logrotate.go), no longer cut in place.
-	_ = platform.PtAppendLog(filepath.Join(snap, ssDiagName), []byte(ptQCRLF(text)), 0o666, ssDiagCap)
+	_ = platform.PtAppendLog(filepath.Join(snap, ssDiagName), []byte(quality.PtQCRLF(text)), 0o666, ssDiagCap)
 }
 
 // ---- once-per-session markers -----------------------------------------------------------
@@ -375,7 +377,7 @@ func markRan(c *ssCtx, tag string, sid any) {
 	default:
 		pyx.PtQFail("session_id of an unusual type")
 	}
-	p, ok := onceMarker(c.env, tag, s)
+	p, ok := quality.OnceMarker(c.env, tag, s)
 	if !ok {
 		return
 	}

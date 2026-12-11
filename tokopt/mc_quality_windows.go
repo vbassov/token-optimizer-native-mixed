@@ -5,7 +5,7 @@ package main
 // mc_quality_windows.go: `quality [session-id|current] [--json]`
 // (quality_analyzer). The parse and the score are the PostToolUse quality port.
 // Remote hosts, which label the runtime differently, are refused by
-// ptQualityEnvLive.
+// quality.PtQualityEnvLive.
 
 import (
 	"fmt"
@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -22,7 +24,7 @@ import (
 // Python's traceback does.
 func mcTranscripts(e *platform.Env, visit func(dir string)) {
 	base := filepath.Join(e.ClaudeDir, "projects")
-	if !ptQExists(base) {
+	if !quality.PtQExists(base) {
 		return
 	}
 	dirs, err := os.ReadDir(base)
@@ -47,7 +49,7 @@ func mcQualityTranscript(e *platform.Env, sid string) string {
 			return ""
 		}
 		mcTranscripts(e, func(dir string) {
-			if p := filepath.Join(dir, safe+".jsonl"); best == "" && ptQExists(p) {
+			if p := filepath.Join(dir, safe+".jsonl"); best == "" && quality.PtQExists(p) {
 				best = p
 			}
 		})
@@ -126,18 +128,18 @@ func runQuality(args []string) int {
 		if file == "" {
 			return unmeasurable("No session logs found. Run a Claude Code session first.", "")
 		}
-		result := ptQReadQualityCache(cachePathFor(e, file))
+		result := quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		version, _ := pyx.PtQNumOf(pyx.PtQGet(result, "score_version", nil))
 		name, _ := pyx.PtQGet(result, "session_file", nil).(string)
-		if version.Float() != float64(ptQualityScoreVersion) || name != ptQPathName(file) {
-			qd, reason := parseJSONLForQualityRaw(e, file, nil)
+		if version.Float() != float64(quality.PtQualityScoreVersion) || name != quality.PtQPathName(file) {
+			qd, reason := quality.ParseJSONLForQualityRaw(e, file, nil)
 			if qd == nil {
 				return unmeasurable("Session log is unmeasurable.", reason)
 			}
-			result = computeQualityScoreRaw(e, qd, "")
-			result = jsonObjSet(result, "session_file", ptQPathName(file))
-			result = jsonObjSet(result, "total_messages", int64(len(qd.Messages)))
-			result = jsonObjSet(result, "decisions_found", int64(len(qd.Decisions)))
+			result = quality.ComputeQualityScoreRaw(e, qd, "")
+			result = quality.JsonObjSet(result, "session_file", quality.PtQPathName(file))
+			result = quality.JsonObjSet(result, "total_messages", int64(len(qd.Messages)))
+			result = quality.JsonObjSet(result, "decisions_found", int64(len(qd.Decisions)))
 		}
 		var kept pyx.JsonObj
 		for _, kv := range result {
@@ -145,10 +147,10 @@ func runQuality(args []string) int {
 				kept = append(kept, kv)
 			}
 		}
-		result = jsonObjSet(kept, "runtime", "claude")
-		result = jsonObjSet(result, "runtime_label", "Claude Code")
+		result = quality.JsonObjSet(kept, "runtime", "claude")
+		result = quality.JsonObjSet(result, "runtime_label", "Claude Code")
 		if asJSON {
-			line(jsonDumpsIndent(result, true))
+			line(quality.JsonDumpsIndent(result, true))
 			return 0
 		}
 		mcQualityReport(result, line)
@@ -177,7 +179,7 @@ func mcQualityReport(result pyx.JsonObj, line func(string)) {
 	cfd, _ := pyx.PtQGet(bdo, "context_fill_degradation", pyx.JsonObj{}).(pyx.JsonObj)
 	grade := pyx.PtQGet(result, "grade", nil)
 	if grade == nil {
-		grade = ptScoreToGrade(pyx.PtQMustNum(pyx.RoundN(pyx.PtQMustNum(scoreV), 0).Value()).I)
+		grade = quality.PtScoreToGrade(pyx.PtQMustNum(pyx.RoundN(pyx.PtQMustNum(scoreV), 0).Value()).I)
 	}
 	comma := func(d any, key string) string { return dbDetectCommaN(pyx.PtQMustNum(mcKey(d, key))) }
 

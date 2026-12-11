@@ -14,6 +14,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -430,7 +432,7 @@ func ptBashExtras(j *ptBashJob, command string, exitCode *int64, exitNonZero boo
 }
 
 // runLarge emits the large-output replacement, "" when raw stdout stands.
-func (j *ptBashJob) runLarge(r *ptRun, nudge string) string {
+func (j *ptBashJob) runLarge(r *quality.PtRun, nudge string) string {
 	if j.large == nil {
 		return ""
 	}
@@ -438,7 +440,7 @@ func (j *ptBashJob) runLarge(r *ptRun, nudge string) string {
 	if out == "" {
 		return ""
 	}
-	ptCoverageFull(r.snap, "compressed", j.large.feature, j.large.feature, j.stdout, j.large.removedToks, j.covSID)
+	ptCoverageFull(r.Snap, "compressed", j.large.feature, j.large.feature, j.stdout, j.large.removedToks, j.covSID)
 	return ptUpdatedToolOutput(out, j.stderr, nudge)
 }
 
@@ -454,14 +456,14 @@ func ptStrOr(d map[string]any, key string) (string, bool) {
 	return s, ok
 }
 
-func (j *ptBashJob) run(r *ptRun) string {
+func (j *ptBashJob) run(r *quality.PtRun) string {
 	if j == nil || !j.active {
 		return ""
 	}
 	nudge := j.thrash.run(r)
-	if j.holdout && ptHoldoutIsControl(r.snap, j.covSID) {
+	if j.holdout && ptHoldoutIsControl(r.Snap, j.covSID) {
 		if j.control != nil {
-			ptLogCompressionEvent(r.snap, *j.control)
+			ptLogCompressionEvent(r.Snap, *j.control)
 		}
 		return ""
 	}
@@ -469,10 +471,10 @@ func (j *ptBashJob) run(r *ptRun) string {
 	// without a custom file, which the plan rules out).
 	if j.noUpdated {
 		if nudge != "" {
-			r.redactStatus()
+			r.RedactStatus()
 			return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUse"}, {K: "additionalContext", V: nudge}}}}, true, false) + "\n"
 		}
-		r.redactStatus()
+		r.RedactStatus()
 		return ""
 	}
 	if j.comp != nil {
@@ -483,33 +485,33 @@ func (j *ptBashJob) run(r *ptRun) string {
 	}
 	if j.cat != nil {
 		if out := j.cat.run(r, j.covSID); out != "" {
-			ptCoverageFull(r.snap, "compressed", "bash_reread_unchanged", "cat", j.stdout, j.cat.removedToks, j.covSID)
+			ptCoverageFull(r.Snap, "compressed", "bash_reread_unchanged", "cat", j.stdout, j.cat.removedToks, j.covSID)
 			return ptUpdatedToolOutput(out, j.stderr, nudge)
 		}
 	}
 	if j.pipe != nil {
 		if out := j.pipe.run(r, j.covSID); out != "" {
-			ptCoverageFull(r.snap, "compressed", "pipe_compress", j.pipe.pattern, j.stdout, j.pipe.removedToks, j.covSID)
+			ptCoverageFull(r.Snap, "compressed", "pipe_compress", j.pipe.pattern, j.stdout, j.pipe.removedToks, j.covSID)
 			return ptUpdatedToolOutput(out, j.stderr, nudge)
 		}
 	}
 	if j.build != nil {
 		if out := j.build.run(r, j.covSID); out != "" {
-			ptCoverageFull(r.snap, "compressed", "build_output", "build_output", j.stdout, j.build.removedToks, j.covSID)
+			ptCoverageFull(r.Snap, "compressed", "build_output", "build_output", j.stdout, j.build.removedToks, j.covSID)
 			return ptUpdatedToolOutput(out, j.stderr, nudge)
 		}
 	}
 	if out := j.runLarge(r, nudge); out != "" {
 		return out
 	}
-	ptCoverage(r.snap, j.covGate, j.covReason, j.stdout, j.covSID)
+	ptCoverage(r.Snap, j.covGate, j.covReason, j.stdout, j.covSID)
 	if j.shadow != nil {
-		ptLogCompressionEvent(r.snap, *j.shadow)
+		ptLogCompressionEvent(r.Snap, *j.shadow)
 	}
 	if nudge == "" {
 		return ""
 	}
-	r.redactStatus()
+	r.RedactStatus()
 	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{
 		{K: "hookEventName", V: "PostToolUse"},
 		{K: "updatedToolOutput", V: pyx.JsonObj{{K: "stdout", V: j.stdout}, {K: "stderr", V: j.stderr}, {K: "interrupted", V: false}, {K: "isImage", V: false}}},
@@ -521,7 +523,7 @@ func (j *ptBashJob) run(r *ptRun) string {
 
 // ptPlanFailure is _handle_post_tool_use_failure as a plan.
 func ptPlanFailure(in map[string]any) *ptPlanned {
-	none := &ptPlanned{failure: true, handlers: []ptHandler{{"post-tool-use-failure", ptRunnerBudget, func(*ptRun) string { return "" }}}}
+	none := &ptPlanned{failure: true, handlers: []ptHandler{{"post-tool-use-failure", ptRunnerBudget, func(*quality.PtRun) string { return "" }}}}
 	tool, exact := pyx.StrOrEmpty(in, "tool_name")
 	if !exact {
 		return nil
@@ -580,12 +582,12 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 	var snap string
 	if job != nil {
 		s, ok := platform.PtSnapshotDir()
-		if !ok || !ptRedactStatusSure() {
+		if !ok || !quality.PtRedactStatusSure() {
 			return nil
 		}
 		snap = s
 	}
-	return &ptPlanned{failure: true, snap: snap, handlers: []ptHandler{{"post-tool-use-failure", ptRunnerBudget, func(r *ptRun) string {
+	return &ptPlanned{failure: true, snap: snap, handlers: []ptHandler{{"post-tool-use-failure", ptRunnerBudget, func(r *quality.PtRun) string {
 		nudge := job.run(r)
 		if nudge == "" {
 			return ""

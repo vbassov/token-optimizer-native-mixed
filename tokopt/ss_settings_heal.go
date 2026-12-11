@@ -24,6 +24,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -77,7 +79,7 @@ func ssJSONLoads(s string) (any, bool) {
 
 // ssHealDir is _settings_heal_dir(): CONFIG_DIR/settings_heal.
 func ssHealDir(c *ssCtx) string {
-	return filepath.Join(filepath.Dir(configPath(c.env)), "settings_heal")
+	return filepath.Join(filepath.Dir(quality.ConfigPath(c.env)), "settings_heal")
 }
 
 // ssHealEnsureDir is _settings_heal_ensure_dir ("" = None). The chmod 0o700
@@ -243,7 +245,7 @@ func ssHealWriteTombstone(c *ssCtx, key string) {
 		}
 	}
 	existing[key] = true
-	ssHealWriteSecure(p, jsonDumpsIndent(pyx.JsonObj{
+	ssHealWriteSecure(p, quality.JsonDumpsIndent(pyx.JsonObj{
 		{K: "tombstoned_keys", V: ssSortedList(existing)},
 		{K: "updated", V: pyx.PtPyNowISO(time.Now())},
 	}, true)+"\n")
@@ -538,7 +540,7 @@ func (s *ssScrubber) hooks(v any) (any, bool) {
 				good = append(good, e)
 			}
 			if len(good) > 0 {
-				kept = append(kept, jsonObjSet(ssObjCopy(grp), "hooks", good))
+				kept = append(kept, quality.JsonObjSet(ssObjCopy(grp), "hooks", good))
 			}
 		}
 		if len(kept) > 0 {
@@ -591,7 +593,7 @@ func ssScrub(c *ssCtx, data any) (pyx.JsonObj, *ssScrubber) {
 }
 
 // ssBackupDump is settings_backup._dump.
-func ssBackupDump(v any) string { return jsonDumpsIndent(v, false) + "\n" }
+func ssBackupDump(v any) string { return quality.JsonDumpsIndent(v, false) + "\n" }
 
 // ssBackupMeta is settings_backup._meta(clean, stats, timestamp).
 func ssBackupMeta(clean pyx.JsonObj, s *ssScrubber, timestamp any) pyx.JsonObj {

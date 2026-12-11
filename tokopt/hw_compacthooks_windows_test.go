@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -86,12 +88,12 @@ func TestHwFossilIsRemovedNotRewritten(t *testing.T) {
 	dir := t.TempDir()
 	root := filepath.Join(dir, "plugin")
 	snap := filepath.Join(dir, "snap")
-	for _, d := range []string{filepath.Join(root, rpScriptsDirRel), snap} {
+	for _, d := range []string{filepath.Join(root, quality.RpScriptsDirRel), snap} {
 		if err := os.MkdirAll(d, 0o777); err != nil {
 			t.Fatal(err)
 		}
 	}
-	mp := filepath.ToSlash(filepath.Join(dir, "token-optimizer", rpScriptsDirRel, "measure.py"))
+	mp := filepath.ToSlash(filepath.Join(dir, "token-optimizer", quality.RpScriptsDirRel, "measure.py"))
 	data, err := json.Marshal(map[string]any{"hooks": map[string]any{"SessionEnd": []any{
 		map[string]any{"hooks": []any{
 			map[string]any{"type": "command", "command": "python3 " + mp + " collect --quiet"},

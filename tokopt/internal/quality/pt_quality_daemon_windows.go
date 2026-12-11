@@ -1,6 +1,6 @@
 //go:build windows
 
-package main
+package quality
 
 // pt_quality_daemon_windows.go: measure._daemon_midsession_pulse() (daemon.py
 // 6082-6205), the dashboard-daemon liveness pulse quality_cache_gate runs
@@ -12,9 +12,9 @@ package main
 // _daemon_service_installed (5809: schtasks /Query) and the detached
 // `tokopt daemon-revive` spawn (spawn_utils.spawn_detached).
 //
-// planDaemonPulse is read-only and settles every early return (sandbox,
+// PlanDaemonPulse is read-only and settles every early return (sandbox,
 // tombstone, opt-out, install-failed marker, the 60 s probe throttle).
-// runDaemonPulse does the rest: stamp the probe time, probe the port, check
+// RunDaemonPulse does the rest: stamp the probe time, probe the port, check
 // the scheduled task, stamp the revive time and spawn the reviver.
 
 import (
@@ -39,26 +39,26 @@ import (
 )
 
 const (
-	ptQDaemonPort        = 24842
-	ptQDaemonMagic       = "token-optimizer-dashboard-v1"
-	ptQDaemonTaskName    = "TokenOptimizerDashboard"
-	ptQCreateNoWindow    = 0x08000000
-	ptQDetachedProcess   = 0x00000008
-	ptQNewProcessGroup   = 0x00000200
-	ptQBreakawayFromJob  = 0x01000000
+	PtQDaemonPort        = 24842
+	PtQDaemonMagic       = "token-optimizer-dashboard-v1"
+	PtQDaemonTaskName    = "TokenOptimizerDashboard"
+	PtQCreateNoWindow    = 0x08000000
+	PtQDetachedProcess   = 0x00000008
+	PtQNewProcessGroup   = 0x00000200
+	PtQBreakawayFromJob  = 0x01000000
 	ptQConfigLockTimeout = 0.075
 )
 
-// ptQPulse is a due probe (nil from planDaemonPulse: the pulse returns
+// PtQPulse is a due probe (nil from PlanDaemonPulse: the pulse returns
 // early and touches nothing).
-type ptQPulse struct {
+type PtQPulse struct {
 	snap          string
 	measurePy     string
 	reviveSeconds int64
 }
 
-// homeRedirected is runtime._compute_home_redirected().
-func homeRedirected(e *platform.Env) bool {
+// HomeRedirected is runtime._compute_home_redirected().
+func HomeRedirected(e *platform.Env) bool {
 	if pyx.StripSpace(store.EnvOr(e, "TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER")) == "1" {
 		return false
 	}
@@ -92,11 +92,11 @@ func homeRedirected(e *platform.Env) bool {
 	return true
 }
 
-// planDaemonPulse: nil when _daemon_midsession_pulse returns before any
+// PlanDaemonPulse: nil when _daemon_midsession_pulse returns before any
 // write (noop-sandbox / -tombstoned / -disabled / -install-failed /
 // pulse-throttled).
-func planDaemonPulse(e *platform.Env, pluginRoot string) *ptQPulse {
-	if pyx.StripSpace(store.EnvOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || homeRedirected(e) {
+func PlanDaemonPulse(e *platform.Env, pluginRoot string) *PtQPulse {
+	if pyx.StripSpace(store.EnvOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || HomeRedirected(e) {
 		return nil // noop-sandbox (frozen at measure import)
 	}
 	snap, ok := platform.PtSnapshotDir()
@@ -106,7 +106,7 @@ func planDaemonPulse(e *platform.Env, pluginRoot string) *ptQPulse {
 	if _, err := os.Stat(filepath.Join(snap, ".daemon-thrash")); err == nil {
 		return nil // noop-tombstoned
 	}
-	if pyx.PtQTruthy(readConfigFlag(e, "daemon_disabled", false)) {
+	if pyx.PtQTruthy(ReadConfigFlag(e, "daemon_disabled", false)) {
 		return nil
 	}
 	if _, err := os.Stat(filepath.Join(snap, ".daemon-install-failed")); err == nil {
@@ -114,26 +114,26 @@ func planDaemonPulse(e *platform.Env, pluginRoot string) *ptQPulse {
 	} else if !os.IsNotExist(err) {
 		return nil // "unknown" counts as present
 	}
-	probe := intEnv(e, "TOKEN_OPTIMIZER_DAEMON_PULSE_PROBE", 60)
-	if last, ok := ptQFloatOrZero(readConfigFlag(e, "last_daemon_midsession_probe", int64(0))); ok {
+	probe := IntEnv(e, "TOKEN_OPTIMIZER_DAEMON_PULSE_PROBE", 60)
+	if last, ok := PtQFloatOrZero(ReadConfigFlag(e, "last_daemon_midsession_probe", int64(0))); ok {
 		if float64(e.Now.UnixNano())/1e9-last < float64(probe) {
 			return nil // pulse-throttled
 		}
 	}
-	measurePy, err := rpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
+	measurePy, err := RpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
 		pyx.PtQFail("measure.py path")
 	}
 	if a, err := filepath.Abs(measurePy); err == nil {
 		measurePy = a
 	}
-	return &ptQPulse{snap: snap, measurePy: measurePy,
-		reviveSeconds: intEnv(e, "TOKEN_OPTIMIZER_DAEMON_PULSE_REVIVE", 300)}
+	return &PtQPulse{snap: snap, measurePy: measurePy,
+		reviveSeconds: IntEnv(e, "TOKEN_OPTIMIZER_DAEMON_PULSE_REVIVE", 300)}
 }
 
 // writeConfigFlag is _write_config_flag(key, value) (int values here).
 func writeConfigFlag(e *platform.Env, key string, value int64, remaining func() float64) {
-	cfgPath := configPath(e)
+	cfgPath := ConfigPath(e)
 	dir := filepath.Dir(cfgPath)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
@@ -153,14 +153,14 @@ func writeConfigFlag(e *platform.Env, key string, value int64, remaining func() 
 	} else if f.State == platform.JsonFileBadUTF8 {
 		return // UnicodeDecodeError is not caught there: the write is abandoned
 	}
-	cfg = jsonObjSet(cfg, key, value)
-	_ = platform.WriteStringAtomic(cfgPath, strings.ReplaceAll(jsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600)
+	cfg = JsonObjSet(cfg, key, value)
+	_ = platform.WriteStringAtomic(cfgPath, strings.ReplaceAll(JsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600)
 }
 
-// ptQVerifyDaemonPort is _verify_daemon_port(timeout_seconds=1, retries=1,
+// PtQVerifyDaemonPort is _verify_daemon_port(timeout_seconds=1, retries=1,
 // retry_sleep=0).
-func ptQVerifyDaemonPort() bool {
-	addr := "127.0.0.1:" + strconv.Itoa(ptQDaemonPort)
+func PtQVerifyDaemonPort() bool {
+	addr := "127.0.0.1:" + strconv.Itoa(PtQDaemonPort)
 	c, err := net.DialTimeout("tcp", addr, time.Second)
 	if err != nil {
 		return false
@@ -184,13 +184,13 @@ func ptQVerifyDaemonPort() bool {
 	if err != nil {
 		return false
 	}
-	return pyx.StripSpace(strings.ToValidUTF8(string(body), "�")) == ptQDaemonMagic
+	return pyx.StripSpace(strings.ToValidUTF8(string(body), "�")) == PtQDaemonMagic
 }
 
-// ptQServiceInstalled is _daemon_service_installed("Windows").
-func ptQServiceInstalled() bool {
-	cmd := exec.Command("schtasks", "/Query", "/TN", ptQDaemonTaskName)
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
+// PtQServiceInstalled is _daemon_service_installed("Windows").
+func PtQServiceInstalled() bool {
+	cmd := exec.Command("schtasks", "/Query", "/TN", PtQDaemonTaskName)
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: PtQCreateNoWindow}
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Start(); err != nil {
@@ -207,15 +207,15 @@ func ptQServiceInstalled() bool {
 	}
 }
 
-// runDaemonPulse is the probe-due part of the pulse.
-func runDaemonPulse(e *platform.Env, p *ptQPulse, remaining func() float64) {
+// RunDaemonPulse is the probe-due part of the pulse.
+func RunDaemonPulse(e *platform.Env, p *PtQPulse, remaining func() float64) {
 	now := time.Now()
 	writeConfigFlag(e, "last_daemon_midsession_probe", now.Unix(), remaining)
-	if ptQVerifyDaemonPort() {
+	if PtQVerifyDaemonPort() {
 		return
 	}
-	if ptQServiceInstalled() {
-		if last, ok := ptQFloatOrZero(readConfigFlag(e, "last_daemon_midsession_revive", int64(0))); ok &&
+	if PtQServiceInstalled() {
+		if last, ok := PtQFloatOrZero(ReadConfigFlag(e, "last_daemon_midsession_revive", int64(0))); ok &&
 			float64(now.UnixNano())/1e9-last < float64(p.reviveSeconds) {
 			return // revive-throttled
 		}
@@ -225,11 +225,11 @@ func runDaemonPulse(e *platform.Env, p *ptQPulse, remaining func() float64) {
 	for i := 0; i < 4; i++ {
 		root = filepath.Dir(root)
 	}
-	argv := dmReviveArgv(root)
+	argv := DmReviveArgv(root)
 	if argv == nil {
 		return
 	}
-	flags := uint32(ptQDetachedProcess | ptQNewProcessGroup | ptQBreakawayFromJob | ptQCreateNoWindow)
+	flags := uint32(PtQDetachedProcess | PtQNewProcessGroup | PtQBreakawayFromJob | PtQCreateNoWindow)
 	spawn := func(fl uint32) error {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: fl}
@@ -239,7 +239,7 @@ func runDaemonPulse(e *platform.Env, p *ptQPulse, remaining func() float64) {
 		return cmd.Process.Release()
 	}
 	if err := spawn(flags); err != nil {
-		if err2 := spawn(flags &^ ptQBreakawayFromJob); err2 != nil {
+		if err2 := spawn(flags &^ PtQBreakawayFromJob); err2 != nil {
 			logDir := filepath.Join(p.snap, "logs")
 			if os.MkdirAll(logDir, 0o777) == nil {
 				if f, err := os.OpenFile(filepath.Join(logDir, "spawn-failures.log"), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666); err == nil {

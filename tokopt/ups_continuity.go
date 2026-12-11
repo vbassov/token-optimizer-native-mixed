@@ -26,6 +26,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	qualitypkg "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
@@ -149,7 +151,7 @@ type upsContJob struct {
 
 type upsCand struct {
 	composite, score float64
-	cp               ptQCheckpoint
+	cp               qualitypkg.PtQCheckpoint
 	sidecar          pyx.JsonObj
 	sid              string
 	density          int
@@ -229,16 +231,16 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	fullThreshold := upsFloatEnv(e, "TOKEN_OPTIMIZER_RELEVANCE_FULL_THRESHOLD", upsRelevanceFull)
 
 	// Group by session (recent-first inside each), in first-seen order.
-	perSession := map[string][]ptQCheckpoint{}
+	perSession := map[string][]qualitypkg.PtQCheckpoint{}
 	var order []string
 	for _, cp := range checkpoints {
-		id := upsCheckpointSessionID(cp.filename)
+		id := upsCheckpointSessionID(cp.Filename)
 		if _, seen := perSession[id]; !seen {
 			order = append(order, id)
 		}
 		perSession[id] = append(perSession[id], cp)
 	}
-	scan := int(max(1, intEnv(e, "TOKEN_OPTIMIZER_CONTINUITY_PER_SESSION_SCAN", 3)))
+	scan := int(max(1, qualitypkg.IntEnv(e, "TOKEN_OPTIMIZER_CONTINUITY_PER_SESSION_SCAN", 3)))
 	var cands []*upsCand
 	for _, id := range order {
 		cps := perSession[id]
@@ -248,7 +250,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 		density := len(cps)
 		weight := 1.0 + 0.5*float64(min(density, 20))/20.0
 		for _, cp := range cps[:min(scan, len(cps))] {
-			if sidSafe != "" && sidSafe == ptQCheckpointSession(cp.filename) {
+			if sidSafe != "" && sidSafe == qualitypkg.PtQCheckpointSession(cp.Filename) {
 				continue
 			}
 			score, sidecar := upsTopicScore(e, text, cp, cwd, teaserFloor)
@@ -284,7 +286,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 		if a.composite != b.composite {
 			return a.composite > b.composite
 		}
-		return a.cp.mtime.After(b.cp.mtime)
+		return a.cp.Mtime.After(b.cp.Mtime)
 	})
 	top := ranked[0]
 
@@ -300,7 +302,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	job := &upsContJob{}
 	if !(form == "teaser" && extMemory) {
 		tag := "resume-" + upsSHA1Hex("hint:" + form + ":" + top.sid)[:16]
-		if marker, ok := onceMarker(e, tag, sid); ok {
+		if marker, ok := qualitypkg.OnceMarker(e, tag, sid); ok {
 			if _, err := os.Lstat(marker); err == nil {
 				return nil // already injected this session
 			} else if !os.IsNotExist(err) {
@@ -334,11 +336,11 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 }
 
 // upsRecentCheckpoints is list_checkpoints(max_age_minutes=10080).
-func upsRecentCheckpoints(e *platform.Env) []ptQCheckpoint {
-	all := listCheckpoints(e)
-	var out []ptQCheckpoint
+func upsRecentCheckpoints(e *platform.Env) []qualitypkg.PtQCheckpoint {
+	all := qualitypkg.ListCheckpoints(e)
+	var out []qualitypkg.PtQCheckpoint
 	for _, cp := range all {
-		if e.Now.Sub(cp.mtime).Seconds()/60 > upsHintMaxAgeMin {
+		if e.Now.Sub(cp.Mtime).Seconds()/60 > upsHintMaxAgeMin {
 			continue
 		}
 		out = append(out, cp)
@@ -383,7 +385,7 @@ func upsExternalMemory(e *platform.Env) bool {
 		}
 		marker = p
 	}
-	return ptQExists(marker)
+	return qualitypkg.PtQExists(marker)
 }
 
 // ---- scoring --------------------------------------------------------------------------
@@ -392,9 +394,9 @@ func upsExternalMemory(e *platform.Env) bool {
 // keeps a checkpoint only when the score reaches floor, and only then reads its
 // sidecar: when even the sidecar's cwd bonus could not lift the score to floor,
 // the sidecar is not read (nil) and the score is the same.
-func upsTopicScore(e *platform.Env, text string, cp ptQCheckpoint, cwd string, floor float64) (float64, pyx.JsonObj) {
-	score := upsKeywordRelevance(e, text, cp.path)
-	recent := e.Now.Sub(cp.mtime).Seconds()/60 < upsHintRecencyMinutes
+func upsTopicScore(e *platform.Env, text string, cp qualitypkg.PtQCheckpoint, cwd string, floor float64) (float64, pyx.JsonObj) {
+	score := upsKeywordRelevance(e, text, cp.Path)
+	recent := e.Now.Sub(cp.Mtime).Seconds()/60 < upsHintRecencyMinutes
 	if cwd != "" {
 		best := score + 0.12
 		if recent {
@@ -407,7 +409,7 @@ func upsTopicScore(e *platform.Env, text string, cp ptQCheckpoint, cwd string, f
 			return math.Min(score, 1.0), nil
 		}
 	}
-	sidecar := readCheckpointSidecarSlim(e, cp.path) // "quality" is read for the top candidate only (upsFullHint)
+	sidecar := qualitypkg.ReadCheckpointSidecarSlim(e, cp.Path) // "quality" is read for the top candidate only (upsFullHint)
 	if cwd != "" && len(sidecar) > 0 {
 		var active []string
 		if v, has := pyx.JsonObjGet(sidecar, "modified_files"); has {
@@ -432,7 +434,7 @@ func upsTopicScore(e *platform.Env, text string, cp ptQCheckpoint, cwd string, f
 				}
 			}
 		}
-		name := upsLower(ptQPathName(cwd))
+		name := upsLower(qualitypkg.PtQPathName(cwd))
 		if name != "" {
 			for _, p := range active {
 				if strings.Contains(upsLower(p), name) {
@@ -630,11 +632,11 @@ func upsKeepItem(item any, keep map[string]bool) bool {
 
 func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, sidSafe string) (string, *upsServe) {
 	sidecar := top.sidecar
-	path := top.cp.path
+	path := top.cp.Path
 	var quality, activeTask any
 	var decisions, modified []any
 	if sidecar != nil {
-		quality = pyx.PtQGet(readCheckpointSidecar(e, path), "quality", nil) // the scorers' copy leaves it out
+		quality = pyx.PtQGet(qualitypkg.ReadCheckpointSidecar(e, path), "quality", nil) // the scorers' copy leaves it out
 		activeTask = pyx.PtQGet(sidecar, "active_task", nil)
 		if v, ok := pyx.PtQGet(sidecar, "decisions", []any{}).([]any); ok {
 			decisions = v
@@ -693,21 +695,21 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 		}
 		grade := upsFmtAny(pyx.PtQGet(q, "grade", "?"))
 		score := upsFmtAny(pyx.PtQGet(q, "score", "?"))
-		lines = append(lines, "- Prior context quality: "+grade+" ("+score+"/100), fill "+ptQFormatContextFill(fill, cfd))
+		lines = append(lines, "- Prior context quality: "+grade+" ("+score+"/100), fill "+qualitypkg.PtQFormatContextFill(fill, cfd))
 	}
 
 	withKeep := text != "" && cwd != ""
 	var keep map[string]bool
 	if withKeep {
 		keep = upsRecoverTokens(text)
-		for w := range upsRecoverTokens(ptQPathName(cwd)) {
+		for w := range upsRecoverTokens(qualitypkg.PtQPathName(cwd)) {
 			keep[w] = true
 		}
 		for _, p := range upsSidecarPaths(sidecar, true) {
 			if !upsPathUnder(p, upsCwdRoots(cwd)) {
 				continue
 			}
-			name := ptQPathName(p)
+			name := qualitypkg.PtQPathName(p)
 			stem := platform.PathStem(name)
 			for w := range upsRecoverTokens(name) {
 				keep[w] = true
@@ -812,13 +814,13 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 		}
 	}
 
-	maxSessions := int(max(1, intEnv(e, "TOKEN_OPTIMIZER_CONTINUITY_MAX_SESSIONS", 5)))
+	maxSessions := int(max(1, qualitypkg.IntEnv(e, "TOKEN_OPTIMIZER_CONTINUITY_MAX_SESSIONS", 5)))
 	others := ranked[1:min(len(ranked), maxSessions)]
 	remaining := len(ranked) - maxSessions
 	if len(others) > 0 {
 		lines = append(lines, "- Other recent sessions (name a topic/file/branch to surface one):")
 		for _, c := range others {
-			label := upsDescriptor(e, c.cp.path)
+			label := upsDescriptor(e, c.cp.Path)
 			if label == "" {
 				label = "session"
 			}
@@ -828,7 +830,7 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 				oTask = " — " + upsSafeRecovered(pyx.PtQGet(c.sidecar, "active_task", nil), 80)
 			}
 			lines = append(lines, "  * "+label+" ["+oSid+"] — rel "+strconv.FormatFloat(c.score, 'f', 2, 64)+", "+
-				strconv.Itoa(c.density)+" checkpoint(s)"+oTask+"\n    "+c.cp.path)
+				strconv.Itoa(c.density)+" checkpoint(s)"+oTask+"\n    "+c.cp.Path)
 		}
 		if remaining > 0 {
 			lines = append(lines, "  * (+"+strconv.Itoa(remaining)+" more, name a topic/file/branch to surface one)")
@@ -875,7 +877,7 @@ func upsManifestTail(path string, limit int) []pyx.JsonObj {
 	if err != nil {
 		return nil
 	}
-	if !utf8Valid(data) {
+	if !qualitypkg.Utf8Valid(data) {
 		pyx.PtQFail("manifest that is not UTF-8")
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
@@ -903,14 +905,14 @@ func upsManifestTail(path string, limit int) []pyx.JsonObj {
 
 // upsDescriptor is _checkpoint_descriptor(path).
 func upsDescriptor(e *platform.Env, path string) string {
-	sc := readCheckpointSidecarSlim(e, path)
+	sc := qualitypkg.ReadCheckpointSidecarSlim(e, path)
 	paths := upsSidecarPaths(sc, true)
 	home, ok := platform.UserHome()
 	if !ok {
 		pyx.PtQFail("home dir this port cannot resolve")
 	}
 	generic := upsSet("Users", "home", ".claude", "projects", "src", "tests", "test", "scripts", "memory",
-		"assets", "skills", "commands", "docs", "node_modules", "dist", "lib", ptQPathName(home))
+		"assets", "skills", "commands", "docs", "node_modules", "dist", "lib", qualitypkg.PtQPathName(home))
 	if e.Cwd == "" {
 		pyx.PtQFail("current directory unknown")
 	}
@@ -1003,7 +1005,7 @@ func upsEncodeProjectDir(p string) string {
 }
 
 // run claims the once-per-session marker and returns the hint's stdout line.
-func (j *upsContJob) run(r *ptRun) string {
+func (j *upsContJob) run(r *qualitypkg.PtRun) string {
 	// Booked while the block is built, before the dedup claim; written once the
 	// hint reached the host, or at once when this prompt prints none (ptBook).
 	ptBook(func() { j.credit.run(j.env) })
@@ -1013,7 +1015,7 @@ func (j *upsContJob) run(r *ptRun) string {
 	if j.markerPath != "" && !upsClaimMarker(j.markerPath) {
 		return "" // another prompt claimed it first
 	}
-	j.serve.run(r.snap)
+	j.serve.run(r.Snap)
 	hint := pyx.StripSpace(j.hint)
 	if hint == "" {
 		return ""

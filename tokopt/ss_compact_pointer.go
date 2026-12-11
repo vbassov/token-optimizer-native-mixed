@@ -26,6 +26,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -101,13 +103,13 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 		pyx.PtQFail("current directory unknown (Path.cwd() raises)")
 	}
 	cur := e.Cwd
-	now := localNaive(e, e.Now)
-	var cands []ptQCheckpoint
+	now := quality.LocalNaive(e, e.Now)
+	var cands []quality.PtQCheckpoint
 	for _, cp := range cps {
-		if sidSafe != "" && sidSafe == ptQCheckpointSession(cp.filename) {
+		if sidSafe != "" && sidSafe == quality.PtQCheckpointSession(cp.Filename) {
 			continue
 		}
-		if now.Sub(cp.created) > ssPointerMaxAge {
+		if now.Sub(cp.Created) > ssPointerMaxAge {
 			continue
 		}
 		cands = append(cands, cp)
@@ -125,7 +127,7 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 		prefix := cur + string(os.PathSeparator)
 	outer:
 		for i, cp := range cands {
-			for _, p := range ssWorkPaths(e, cp.path) {
+			for _, p := range ssWorkPaths(e, cp.Path) {
 				if strings.HasPrefix(p, prefix) {
 					chosen = i
 					break outer
@@ -165,28 +167,28 @@ func ssNewSessionPointer(c *ssCtx, sid string) string {
 	if latest >= 0 {
 		cp := cands[latest]
 		about := ""
-		if desc := ssDescriptor(e, cp.path); desc != "" {
+		if desc := ssDescriptor(e, cp.Path); desc != "" {
 			about = " (prior work on " + desc + ")"
 		}
 		short := ""
-		if m := pyx.ReMatch(ssPointerFilenameRe(), cp.filename); m != nil {
+		if m := pyx.ReMatch(ssPointerFilenameRe(), cp.Filename); m != nil {
 			g, _ := pyx.PtQGroup(m, 1)
 			short = pyx.RuneHead(g, 8)
 		}
 		switch {
 		case short != "" && (sidSafe == "" || !strings.HasPrefix(sidSafe, short)):
-			text = "[Token Optimizer] Cross-session checkpoint (" + short + ")" + about + ": " + cp.path +
+			text = "[Token Optimizer] Cross-session checkpoint (" + short + ")" + about + ": " + cp.Path +
 				". Not your session's work, load only if resuming that session.\n"
 		case short == "":
-			warn = "[Token Optimizer] WARNING: checkpoint filename " + upsRepr(cp.filename) + " did not match the expected " +
+			warn = "[Token Optimizer] WARNING: checkpoint filename " + upsRepr(cp.Filename) + " did not match the expected " +
 				"<uuid>-<date>-<time> format; cross-session label cannot name the source session.\n"
-			text = "[Token Optimizer] Cross-session checkpoint" + about + ": " + cp.path +
+			text = "[Token Optimizer] Cross-session checkpoint" + about + ": " + cp.Path +
 				". Not your session's work, load only if resuming that session.\n"
 		default:
-			text = "[Token Optimizer] Checkpoint available" + about + ": " + cp.path + ". Load if relevant.\n"
+			text = "[Token Optimizer] Checkpoint available" + about + ": " + cp.Path + ". Load if relevant.\n"
 		}
 	}
-	ssWriteFlag(e, sidSafe, cands[target].path, relevant)
+	ssWriteFlag(e, sidSafe, cands[target].Path, relevant)
 	if warn != "" {
 		c.Warn(warn)
 	}
@@ -208,7 +210,7 @@ func ssPathOf(item any) any {
 // container cannot), so the others are left out. A field Python cannot
 // iterate raises inside the try: [].
 func ssWorkPaths(e *platform.Env, path string) []string {
-	sc := readCheckpointSidecarSlim(e, path)
+	sc := quality.ReadCheckpointSidecarSlim(e, path)
 	mods, ok1 := ssIter(pyx.PtQGet(sc, "modified_files", nil))
 	reads, ok2 := ssIter(pyx.PtQGet(sc, "recent_reads", nil))
 	if !ok1 || !ok2 {
@@ -232,7 +234,7 @@ func ssWorkPaths(e *platform.Env, path string) []string {
 // try/except returns "" are answered here, unusual path lists hand off, the
 // rest is upsDescriptor.
 func ssDescriptor(e *platform.Env, path string) string {
-	sc := readCheckpointSidecarSlim(e, path)
+	sc := quality.ReadCheckpointSidecarSlim(e, path)
 	if g := pyx.PtQGet(sc, "git", nil); pyx.PtQTruthy(g) {
 		gObj, isObj := g.(pyx.JsonObj)
 		if !isObj {
@@ -277,7 +279,7 @@ func ssDescriptor(e *platform.Env, path string) string {
 
 // ssOpeningContext is _opening_context_text(Path.cwd()).
 func ssOpeningContext(cwd string) string {
-	name := ptQPathName(cwd)
+	name := quality.PtQPathName(cwd)
 	if name == "" {
 		return ""
 	}
@@ -286,7 +288,7 @@ func ssOpeningContext(cwd string) string {
 		pyx.PtQFail("home dir this port cannot resolve")
 	}
 	generic := upsSet(ssOpeningGenericBase...)
-	generic[ptQPathName(home)] = true
+	generic[quality.PtQPathName(home)] = true
 	generic[strings.TrimLeft(upsEncodeProjectDir(ssStructUnvirtualize(cwd)), "-")] = true
 	if generic[name] || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "-") {
 		return ""
@@ -300,7 +302,7 @@ func ssOpeningContext(cwd string) string {
 // per-path doc tokens computed once (Python recomputes them; same result).
 type ssScorer struct {
 	e    *platform.Env
-	pool []ptQCheckpoint
+	pool []quality.PtQCheckpoint
 	docs map[string]map[string]bool
 }
 
@@ -362,7 +364,7 @@ func (s *ssScorer) doc(path string) map[string]bool {
 }
 
 func ssDocTokens(e *platform.Env, path string) map[string]bool {
-	sc := readCheckpointSidecarSlim(e, path)
+	sc := quality.ReadCheckpointSidecarSlim(e, path)
 	parts := []string{ssSanitizeSidecar(pyx.PtQGet(sc, "active_task", nil)), ssSanitizeSidecar(pyx.PtQGet(sc, "topic", nil)),
 		ssSanitizeSidecar(pyx.PtQGet(sc, "active_plan", nil))}
 	decs, ok := ssIter(pyx.PtQGet(sc, "decisions", nil))
@@ -410,7 +412,7 @@ func ssDocTokens(e *platform.Env, path string) map[string]bool {
 
 // ssPathTF is _checkpoint_path_tf(path) ({} when Python's loop raises).
 func ssPathTF(e *platform.Env, path string) map[string]int {
-	sc := readCheckpointSidecarSlim(e, path)
+	sc := quality.ReadCheckpointSidecarSlim(e, path)
 	tf := map[string]int{}
 	count := func(p any) {
 		seen := map[string]bool{}
@@ -488,12 +490,12 @@ func ssSortedKeys(m map[string]bool) []string {
 }
 
 // score is checkpoint_relevance_score(text, cp.path, pool=candidates, cwd=cwd).
-func (s *ssScorer) score(text string, cp ptQCheckpoint, cwd string) float64 {
-	st, err := os.Stat(cp.path)
+func (s *ssScorer) score(text string, cp quality.PtQCheckpoint, cwd string) float64 {
+	st, err := os.Stat(cp.Path)
 	if err != nil || !st.Mode().IsRegular() {
 		return 0
 	}
-	doc := s.doc(cp.path)
+	doc := s.doc(cp.Path)
 	prompt := map[string]bool{}
 	for t := range upsTopicTokens(text, upsResumeTopicStopwords) {
 		if !strings.ContainsAny(t, `\/-_.:`) {
@@ -511,7 +513,7 @@ func (s *ssScorer) score(text string, cp ptQCheckpoint, cwd string) float64 {
 	if len(prompt) > 0 && len(doc) > 0 {
 		df := map[string]int{}
 		for _, p := range s.pool {
-			for t := range s.doc(p.path) {
+			for t := range s.doc(p.Path) {
 				df[t]++
 			}
 		}
@@ -525,7 +527,7 @@ func (s *ssScorer) score(text string, cp ptQCheckpoint, cwd string) float64 {
 				hits[t] = true
 			}
 		}
-		tf := ssPathTF(s.e, cp.path)
+		tf := ssPathTF(s.e, cp.Path)
 		pw := func(t string) float64 {
 			v := tf[t]
 			if v <= 0 {
@@ -565,12 +567,12 @@ func (s *ssScorer) score(text string, cp ptQCheckpoint, cwd string) float64 {
 		if ssResumeIntent(text) {
 			score += ssRelevanceResumeBonus * (ssRelevanceBonusFloor + (1.0-ssRelevanceBonusFloor)*precision)
 		}
-		ageMin := (ptQEpoch(s.e.Now) - ptQEpoch(st.ModTime())) / 60
+		ageMin := (quality.PtQEpoch(s.e.Now) - quality.PtQEpoch(st.ModTime())) / 60
 		if 0 <= ageMin && ageMin < ssRelevanceRecencyMin {
 			score += ssRelevanceRecency
 		}
 	}
-	if cwd != "" && upsInProject(readCheckpointSidecarSlim(s.e, cp.path), cwd) {
+	if cwd != "" && upsInProject(quality.ReadCheckpointSidecarSlim(s.e, cp.Path), cwd) {
 		score += ssRelevanceCwdBonus
 	}
 	return math.Min(score, 1.0)
@@ -599,7 +601,7 @@ func ssWriteFlag(e *platform.Env, sid, cpPath string, relevant bool) {
 	if err := store.MkdirLeafMode(e.CacheDir, 0o777); err != nil {
 		return
 	}
-	payload := pyx.JsonDumps(pyx.JsonObj{{K: "checkpoint", V: cpPath}, {K: "ts", V: int64(ptQEpoch(time.Now()) * 1000)}, {K: "relevant", V: relevant}}, true, false)
+	payload := pyx.JsonDumps(pyx.JsonObj{{K: "checkpoint", V: cpPath}, {K: "ts", V: int64(quality.PtQEpoch(time.Now()) * 1000)}, {K: "relevant", V: relevant}}, true, false)
 	_ = platform.WriteStringAtomic(p, payload, 0o666)
 }
 

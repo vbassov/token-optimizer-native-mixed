@@ -29,20 +29,19 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// dbCacheRaise is an exception Python raises (and a caller up the stack catches).
-type dbCacheRaise struct{ why string }
+func dbCacheThrow(why string) { panic(dbcore.DbCacheRaise{Why: why}) }
 
-func dbCacheThrow(why string) { panic(dbCacheRaise{why}) }
-
-// dbCacheTry runs fn as a `try: ... except Exception:` block: raised reports a dbCacheRaise.
+// dbCacheTry runs fn as a `try: ... except Exception:` block: raised reports a dbcore.DbCacheRaise.
 func dbCacheTry(fn func()) (raised bool) {
-	_, raised = platform.CatchAs[dbCacheRaise](fn)
+	_, raised = platform.CatchAs[dbcore.DbCacheRaise](fn)
 	return raised
 }
 
@@ -78,10 +77,10 @@ func dbCacheCaps(pause, session, day int64) pyx.JsonObj {
 }
 
 // dbCacheKeepwarmAuto mirrors keepwarm_auto.health_block(facade).
-func dbCacheKeepwarmAuto(c *dbCtx) pyx.JsonObj {
+func dbCacheKeepwarmAuto(c *dbcore.DbCtx) pyx.JsonObj {
 	cfg := pyx.JsonObj{{K: "state", V: "off"}, {K: "reason", V: "off"}, {K: "pings_7d", V: int64(0)}, {K: "proof_failed_7d", V: int64(0)},
 		{K: "net_usd_7d", V: nil}, {K: "caps", V: dbCacheCaps(0, 0, 0)}}
-	set := func(k string, v any) { dbPricingSetKey(&cfg, k, v) }
+	set := func(k string, v any) { dbcore.DbPricingSetKey(&cfg, k, v) }
 	if dbCacheTry(func() {
 		enabled := dbCacheKWEnabled(c)
 		headless := dbCacheHeadlessDisabled(c)
@@ -104,7 +103,7 @@ func dbCacheKeepwarmAuto(c *dbCtx) pyx.JsonObj {
 		set("reason", reason)
 		set("headless_state", hs)
 		set("headless_reason", hr)
-		now := dbEpoch(c.Now())
+		now := dbcore.DbEpoch(c.Now())
 		rows := dbCacheLedgerRows(c)
 		pings, net := dbCacheVerifiedSummary(c, rows, 7, now)
 		failed := dbCacheFailedAttempts(rows, now, 7)
@@ -150,7 +149,7 @@ func dbCacheOffWord(s string) bool {
 
 // dbCacheLLMPingDisabled is cache_policy._keepwarm_llm_ping_disabled(os.environ). An unset
 // variable and an empty one decide the same way, so Getenv's "" stands for both.
-func dbCacheLLMPingDisabled(c *dbCtx) bool {
+func dbCacheLLMPingDisabled(c *dbcore.DbCtx) bool {
 	if dbCacheOffWord(c.Getenv("TOKEN_OPTIMIZER_KEEPWARM")) {
 		return true
 	}
@@ -162,12 +161,12 @@ func dbCacheLLMPingDisabled(c *dbCtx) bool {
 }
 
 // dbCacheKWEnabled is keepwarm_auto._enabled(facade).
-func dbCacheKWEnabled(c *dbCtx) bool {
+func dbCacheKWEnabled(c *dbcore.DbCtx) bool {
 	return c.Flag("keepwarm_auto", false) == true && !dbCacheLLMPingDisabled(c)
 }
 
 // dbCacheConsent is cache_policy.keepwarm_consent().
-func dbCacheConsent(c *dbCtx) string {
+func dbCacheConsent(c *dbcore.DbCtx) string {
 	if b, ok := c.Flag("v5_keepwarm", nil).(bool); ok {
 		if b {
 			return "enabled"
@@ -184,7 +183,7 @@ func dbCacheConsent(c *dbCtx) string {
 }
 
 // dbCacheHeadlessDisabled is keepwarm_safety.headless_disabled(facade) ("" = None).
-func dbCacheHeadlessDisabled(c *dbCtx) string {
+func dbCacheHeadlessDisabled(c *dbcore.DbCtx) string {
 	if c.Getenv("TOKEN_OPTIMIZER_KEEPWARM_PING") != "" {
 		return "ping-process"
 	}
@@ -208,7 +207,7 @@ func dbCacheLockedErr(err error) bool {
 }
 
 // dbCacheLatchReason is keepwarm_safety._headless_latch_reason(facade) on Windows ("" = None).
-func dbCacheLatchReason(c *dbCtx) string {
+func dbCacheLatchReason(c *dbcore.DbCtx) string {
 	path := filepath.Join(c.SnapshotDir, "keepwarm-headless-unproved")
 	if fi, err := os.Lstat(path); err == nil && fi.Mode()&os.ModeSymlink != 0 {
 		return "headless-proof"
@@ -255,7 +254,7 @@ func dbCacheLatchReason(c *dbCtx) string {
 		case err != nil:
 			return "accounting-unavailable"
 		}
-		if age := float64(dbEpoch(c.Now()) - colStatMtime(fi)); age >= 0 && age < 200 {
+		if age := float64(dbcore.DbEpoch(c.Now()) - colStatMtime(fi)); age >= 0 && age < 200 {
 			return "headless-busy"
 		}
 	}
@@ -266,7 +265,7 @@ func dbCacheLatchReason(c *dbCtx) string {
 
 // dbCacheLedgerRows is cache_policy._keepwarm_load_ledger_rows(): the dict rows of
 // SNAPSHOT_DIR/keepwarm_ledger.jsonl (read_ledger(strict=False)); [] on any OSError.
-func dbCacheLedgerRows(c *dbCtx) []pyx.JsonObj {
+func dbCacheLedgerRows(c *dbcore.DbCtx) []pyx.JsonObj {
 	path := filepath.Join(c.SnapshotDir, "keepwarm_ledger.jsonl")
 	var text string
 	var err error
@@ -438,7 +437,7 @@ func dbCacheCapCounts(rows []pyx.JsonObj, now float64) pyx.JsonObj {
 // dbCacheVerifiedSummary is keepwarm_economics.verified_summary(facade, days, now): pings and
 // net_usd of keepwarm_spend_summary over the ledger rows, a realized row only when trends.db
 // holds its keepwarm_estimated pause_key. rows is the ledger as already read.
-func dbCacheVerifiedSummary(c *dbCtx, rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
+func dbCacheVerifiedSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
 	db, err := c.DB()
 	if err != nil {
 		dbCacheThrow("trends.db")
@@ -480,7 +479,7 @@ func dbCacheMustFloatOr0(v any) float64 {
 
 // dbCacheSpendSummary is cache_policy.keepwarm_spend_summary(days, now, rows): its "pings" and
 // "net_usd" (the per-session table is built only for the exceptions it can raise).
-func dbCacheSpendSummary(c *dbCtx, rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
+func dbCacheSpendSummary(c *dbcore.DbCtx, rows []pyx.JsonObj, days int64, now float64) (int64, float64) {
 	cutoff := float64(now - float64(float64(days)*86400.0))
 	tsOf := func(r pyx.JsonObj) float64 {
 		f, ok := dbCacheFloatOr0(pyx.PtQGet(r, "ts", int64(0)))
@@ -568,8 +567,8 @@ func dbCacheSpendSummary(c *dbCtx, rows []pyx.JsonObj, days int64, now float64) 
 // dbCachePingCostEst is cache_policy._keepwarm_ping_cost_est(prefix_tokens, model): the per-token
 // rates come from the anthropic tier's cards (_keepwarm_derive_pricing), keyed by
 // _keepwarm_model_norm(model).
-func dbCachePingCostEst(c *dbCtx, prefixTokens, model any) float64 {
-	cards := dbPricingTierData(c, "anthropic").Models
+func dbCachePingCostEst(c *dbcore.DbCtx, prefixTokens, model any) float64 {
+	cards := dbcore.DbPricingTierData(c, "anthropic").Models
 	key := "sonnet"
 	if pyx.PtQTruthy(model) {
 		s, ok := model.(string)
@@ -588,7 +587,7 @@ func dbCachePingCostEst(c *dbCtx, prefixTokens, model any) float64 {
 	}
 	readRate := float64(card["cache_read"] / 1_000_000)
 	inputRate := float64(card["input"] / 1_000_000)
-	prefix, ok := dbPricingIntStrict(prefixTokens)
+	prefix, ok := dbcore.DbPricingIntStrict(prefixTokens)
 	if !ok {
 		prefix = 0
 	}
@@ -601,7 +600,7 @@ func dbCachePingCostEst(c *dbCtx, prefixTokens, model any) float64 {
 
 // dbCacheTripwireMode is cache_policy.keepwarm_tripwire_mode(): "sustain" without a sidecar,
 // "off" for one that does not parse or validate.
-func dbCacheTripwireMode(c *dbCtx) string {
+func dbCacheTripwireMode(c *dbcore.DbCtx) string {
 	path := filepath.Join(c.SnapshotDir, "keepwarm_tripwire.json")
 	if _, err := os.Stat(path); err != nil {
 		return "sustain"
@@ -631,7 +630,7 @@ func dbCacheTripwireMode(c *dbCtx) string {
 }
 
 // dbCacheTripReason is keepwarm_auto._trip_reason(facade, now, summary) ("" = None).
-func dbCacheTripReason(c *dbCtx, pings int64, net float64) string {
+func dbCacheTripReason(c *dbcore.DbCtx, pings int64, net float64) string {
 	if dbCacheTripwireMode(c) == "off" {
 		return "tripwire"
 	}

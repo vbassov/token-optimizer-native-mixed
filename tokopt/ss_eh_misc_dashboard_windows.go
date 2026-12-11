@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -145,7 +147,7 @@ func ssDashSpawnSelfheal(c *ssCtx) bool {
 	env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK")
 	marker := filepath.Join(c.snap, ssDashHealLock)
 	me := strconv.Itoa(os.Getpid())
-	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(ptQDetachedProcess|ptQCreateNoWindow), nil)
+	pid, err := ssMiscSpawnFlags(argv, env, "", uint32(quality.PtQDetachedProcess|quality.PtQCreateNoWindow), nil)
 	if err != nil {
 		if data, rerr := os.ReadFile(marker); rerr == nil && pyx.StripSpace(string(data)) == me {
 			_ = os.Remove(marker)

@@ -15,6 +15,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -37,7 +39,7 @@ func colCtdReconcile(e *store.ColEnv, db *platform.SqlDB) {
 		return // OSError / UnicodeDecodeError: `except Exception` -> 0
 	}
 	var pending []pyx.JsonObj
-	for _, line := range strings.SplitAfter(colUniversalNewlines(string(raw)), "\n") {
+	for _, line := range strings.SplitAfter(quality.ColUniversalNewlines(string(raw)), "\n") {
 		if line == "" {
 			continue
 		}
@@ -216,8 +218,8 @@ func colRevConfirm(db *platform.SqlDB, row pyx.JsonObj, ident string, m colRevSe
 		}
 	}
 	stored, err := db.QueryRow("SELECT original_tokens,compressed_tokens,tier FROM compression_events WHERE id=?", eventID)
-	if err != nil || rn != 1 || stored == nil || !colCtdEqDB(stored[0], original) || !colCtdEqDB(stored[1], compressed) ||
-		!colCtdEqDB(stored[2], "measured") {
+	if err != nil || rn != 1 || stored == nil || !quality.ColCtdEqDB(stored[0], original) || !quality.ColCtdEqDB(stored[1], compressed) ||
+		!quality.ColCtdEqDB(stored[2], "measured") {
 		return abort()
 	}
 	if _, err := db.Exec("RELEASE first_read_confirmation"); err != nil {

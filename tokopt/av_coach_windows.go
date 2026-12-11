@@ -12,6 +12,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -37,8 +40,8 @@ func avCoach(x *avCtx, args []string) int {
 	}
 	data := avCoachData(x, focus)
 	if containsStr(args, "--json") {
-		data = jsonObjSet(data, "subagent_cache", subagentBlock(x))
-		x.c.Print(jsonDumpsIndent(data, true))
+		data = quality.JsonObjSet(data, "subagent_cache", subagentBlock(x))
+		x.c.Print(quality.JsonDumpsIndent(data, true))
 		return 0
 	}
 	avCoachText(x, data)
@@ -48,10 +51,10 @@ func avCoach(x *avCtx, args []string) int {
 // avCoachData is generate_coach_data(focus, include_deterministic=True).
 func avCoachData(x *avCtx, focus any) pyx.JsonObj {
 	comps := x.components()
-	window, _ := detectContextWindow(x.c.env)
+	window, _ := quality.DetectContextWindow(x.c.env)
 	var base pyx.JsonObj
 	func() {
-		defer dbGuard(dbCoachGuard)
+		defer dbcore.DbGuard(dbcore.DbCoachGuard)
 		base = dbCoachGenerate(x.db, comps, ssStructTotals(comps), window, dbCoachRecollectTrends(x.db))
 	}()
 	extra := []pyx.JsonKV{{K: "deterministic_candidates",

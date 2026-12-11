@@ -1,4 +1,4 @@
-package main
+package quality
 
 import (
 	"os"
@@ -21,10 +21,10 @@ func TestHookDecodeQuirks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got string
-	if err := platform.CatchSkip(func() { got = ptQDominantModel(tr) }); err != nil {
+	if err := platform.CatchSkip(func() { got = PtQDominantModel(tr) }); err != nil {
 		t.Fatalf("ptQDominantModel skipped: %v", err)
 	}
-	if want := ptQNormalizeModelName("claude-opus-4-5"); got != want || got == "" {
+	if want := PtQNormalizeModelName("claude-opus-4-5"); got != want || got == "" {
 		t.Errorf("dominant model = %q, want %q", got, want)
 	}
 

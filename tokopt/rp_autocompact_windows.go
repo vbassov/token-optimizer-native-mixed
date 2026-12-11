@@ -43,6 +43,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -102,7 +105,7 @@ type rpAcStep struct {
 
 // rpSvAutocompactRefresh is autocompact_advice.refresh_if_allowed(facade, explicit=True):
 // refresh_bookings with every exception swallowed.
-func rpSvAutocompactRefresh(c *dbCtx) {
+func rpSvAutocompactRefresh(c *dbcore.DbCtx) {
 	x := dbGapRfAvCtx(c)
 	var steps []rpAcStep
 	run := false
@@ -117,7 +120,7 @@ func rpSvAutocompactRefresh(c *dbCtx) {
 
 // rpAcPlan is refresh_bookings up to its writes: run=false where it returns or raises
 // before _init_trends_db.
-func rpAcPlan(c *dbCtx, x *avCtx) (steps []rpAcStep, run bool) {
+func rpAcPlan(c *dbcore.DbCtx, x *avCtx) (steps []rpAcStep, run bool) {
 	apps := rpAcApplications(x)
 	if len(apps) == 0 {
 		return nil, false
@@ -147,7 +150,7 @@ func rpAcPlan(c *dbCtx, x *avCtx) (steps []rpAcStep, run bool) {
 // are appended as they are reached, so an exception keeps the ones before it.
 func rpAcPlanSessions(x *avCtx, apps []rpAcApp, sessions []avSession, steps *[]rpAcStep) {
 	for _, s := range sessions {
-		sid := ptQStemOf(s.path)
+		sid := quality.PtQStemOf(s.path)
 		uuid := pyx.PtExtractSessionUUID(sid) // (None, True) and (None, False) both skip
 		if uuid == "" {
 			continue
@@ -217,11 +220,11 @@ func rpAcPlanSessions(x *avCtx, apps []rpAcApp, sessions []avSession, steps *[]r
 			stamp := time.UnixMicro(ev.stamp).UTC()
 			boundaryID := ev.id
 			if boundaryID == "" {
-				sum := sha256.Sum256([]byte(sid + dbISOFormat(stamp, time.UTC) + strconv.FormatInt(ev.before, 10)))
+				sum := sha256.Sum256([]byte(sid + dbcore.DbISOFormat(stamp, time.UTC) + strconv.FormatInt(ev.before, 10)))
 				boundaryID = hex.EncodeToString(sum[:])
 			}
 			step := rpAcStep{sid: sid, uuid: uuid, rawID: ev.id, boundaryID: boundaryID,
-				stamp: dbISOFormat(stamp, x.db.Loc), model: dbSvEstSQLArg(pyx.PtQGet(prior.t, "model", nil))}
+				stamp: dbcore.DbISOFormat(stamp, x.db.Loc), model: dbSvEstSQLArg(pyx.PtQGet(prior.t, "model", nil))}
 			est, raised := rpAcEstimate(x, ev, after, app.window, app.previous, prior, later, med2)
 			step.est, step.raised = est, raised
 			if est != nil {
@@ -253,7 +256,7 @@ func rpAcApplications(x *avCtx) []rpAcApp {
 	if !rpAcAnyApplied(rows) {
 		return nil // [] or an exception: nothing is booked either way (settings.json unread)
 	}
-	settings := readSettingsJSON(x.c.env)
+	settings := quality.ReadSettingsJSON(x.c.env)
 	if pyx.PtQGet(rpAcOrDict(pyx.PtQGet(settings, "env", nil)), avEnvPct, nil) != nil {
 		return nil
 	}
@@ -424,12 +427,12 @@ func rpAcLocalISO(x *avCtx, v any) int64 {
 }
 
 // rpAcISO is datetime.fromisoformat(s) as naive UTC microseconds, a naive value read in loc.
-// ValueError raises; a shape isoEpoch does not judge hands off.
+// ValueError raises; a shape quality.IsoEpoch does not judge hands off.
 func rpAcISO(x *avCtx, s string, loc *time.Location) int64 {
-	switch _, st := isoEpoch(x.c.env, s, false); st {
-	case ptQISOInvalid:
+	switch _, st := quality.IsoEpoch(x.c.env, s, false); st {
+	case quality.PtQISOInvalid:
 		avRaise("ValueError")
-	case ptQISOOK:
+	case quality.PtQISOOK:
 	default:
 		pyx.PtQFail("autocompact timestamp this port does not judge")
 	}
@@ -457,7 +460,7 @@ func rpAcAutoBoundaries(x *avCtx, path string) ([]rpAcBoundary, bool) {
 	each := colEachRawLine
 	if st.Size() > transcript.LargeBytes {
 		// open_transcript reads it through the transcript index: every indexed record.
-		f, err = colTSOpenIndexed(path)
+		f, err = quality.ColTSOpenIndexed(path)
 		each = colTSEachLine
 	} else {
 		f, err = os.Open(path)
@@ -652,7 +655,7 @@ func rpAcRate(card map[string]float64, key string) float64 {
 // rpAcWrite is refresh_bookings from its CREATE TABLE on, on the _init_trends_db connection.
 // A database error, a failed verification or an exception the planner recorded stops it
 // (refresh_if_allowed swallows them); closing the connection rolls back an open transaction.
-func rpAcWrite(c *dbCtx, steps []rpAcStep) {
+func rpAcWrite(c *dbcore.DbCtx, steps []rpAcStep) {
 	conn, err := store.ColConnectTrendsErr(c.TrendsDB)
 	if err != nil {
 		return
@@ -769,7 +772,7 @@ func rpAcManualOverlap(conn *platform.SqlDB, sid, uuid, boundaryID string) (over
 	}
 	for _, r := range rows {
 		detail := ""
-		if dbPricingSQLTruthy(r[0]) {
+		if dbcore.DbPricingSQLTruthy(r[0]) {
 			s, isStr := r[0].(string)
 			if !isStr {
 				return false, false // TypeError

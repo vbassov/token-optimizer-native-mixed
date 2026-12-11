@@ -10,7 +10,7 @@ package main
 // _keepwarm_llm_ping_disabled and keepwarm_safety.headless_disabled (the
 // preference checks and the installation-wide proof latch).
 //
-// Python exceptions are dkModExc panics; decide and health_block catch them
+// Python exceptions are dbcore.DkModExc panics; decide and health_block catch them
 // where Python's `except Exception` is.
 
 import (
@@ -26,6 +26,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -475,7 +477,7 @@ func (c *dkModCtx) kwLLMPingDisabled() bool {
 
 // kwEnabled is keepwarm_auto._enabled(facade).
 func (c *dkModCtx) kwEnabled() bool {
-	return readConfigFlag(c.e.Env, "keepwarm_auto", false) == true && !c.kwLLMPingDisabled()
+	return quality.ReadConfigFlag(c.e.Env, "keepwarm_auto", false) == true && !c.kwLLMPingDisabled()
 }
 
 // dkKwJSONSaysAPI is _keepwarm_json_says_api(path): "api", "subscription" or "".
@@ -522,14 +524,14 @@ func (c *dkModCtx) kwBillingMode() string {
 
 // kwConsent is keepwarm_consent().
 func (c *dkModCtx) kwConsent() string {
-	v := readConfigFlag(c.e.Env, "v5_keepwarm", nil)
+	v := quality.ReadConfigFlag(c.e.Env, "v5_keepwarm", nil)
 	if b, isB := v.(bool); isB {
 		if b {
 			return "enabled"
 		}
 		return "declined"
 	}
-	if s, isS := readConfigFlag(c.e.Env, "keepwarm_consent", "unasked").(string); isS {
+	if s, isS := quality.ReadConfigFlag(c.e.Env, "keepwarm_consent", "unasked").(string); isS {
 		switch s {
 		case "unasked", "asked", "declined", "enabled":
 			return s
@@ -550,7 +552,7 @@ func (c *dkModCtx) kwPreferenceDisabled() string {
 	if !ok {
 		hl = "on"
 	}
-	if dkKwOff(strings.ToLower(pyx.StripSpace(hl))) || readConfigFlag(c.e.Env, "keepwarm_auto", nil) == false {
+	if dkKwOff(strings.ToLower(pyx.StripSpace(hl))) || quality.ReadConfigFlag(c.e.Env, "keepwarm_auto", nil) == false {
 		return "settings-disabled"
 	}
 	if c.kwConsent() == "declined" {

@@ -31,6 +31,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -41,23 +44,20 @@ import (
 
 // ---- Python exceptions ----------------------------------------------------------------
 
-// dbPlanRaise is a Python exception on its way to an `except Exception`.
-type dbPlanRaise struct{ what string }
-
-func dbPlanThrow(what string) { panic(dbPlanRaise{what}) }
+func dbPlanThrow(what string) { panic(dbcore.DbPlanRaise{What: what}) }
 
 // dbPlanTry runs fn; true when a Python exception escaped it.
 func dbPlanTry(fn func()) (raised bool) {
-	_, raised = platform.CatchAs[dbPlanRaise](fn)
+	_, raised = platform.CatchAs[dbcore.DbPlanRaise](fn)
 	return raised
 }
 
 // ---- small Python helpers ---------------------------------------------------------------
 
 // dbPlanResolveSettings is lifecycle._resolve_settings_value(key, default).
-func dbPlanResolveSettings(c *dbCtx, key string, def any) any {
-	for _, p := range settingsEnvPaths(c.Env) {
-		loaded := loadSettingsFile(c.Env, p)
+func dbPlanResolveSettings(c *dbcore.DbCtx, key string, def any) any {
+	for _, p := range quality.SettingsEnvPaths(c.Env) {
+		loaded := quality.LoadSettingsFile(c.Env, p)
 		if loaded == nil {
 			continue
 		}
@@ -197,7 +197,7 @@ type dbPlanFinding struct{ bucket, md string }
 
 // dbPlanAppendClaudeRecommendations is subscription_audits.append_claude_recommendations: an
 // audit that raises adds nothing.
-func dbPlanAppendClaudeRecommendations(c *dbCtx, comps pyx.JsonObj, trends any, b *dbPlanBuckets) {
+func dbPlanAppendClaudeRecommendations(c *dbcore.DbCtx, comps pyx.JsonObj, trends any, b *dbPlanBuckets) {
 	for _, fn := range []func() []dbPlanFinding{
 		func() []dbPlanFinding { return dbPlanAuditEffort(c, comps) },
 		func() []dbPlanFinding { return dbPlanAuditMonorepo(c, comps) },
@@ -216,7 +216,7 @@ func dbPlanAppendClaudeRecommendations(c *dbCtx, comps pyx.JsonObj, trends any, 
 var dbPlanHighEffort = map[string]bool{"xhigh": true, "max": true}
 
 // dbPlanAuditEffort is audit_claude_effort(components, facade).
-func dbPlanAuditEffort(c *dbCtx, comps pyx.JsonObj) []dbPlanFinding {
+func dbPlanAuditEffort(c *dbcore.DbCtx, comps pyx.JsonObj) []dbPlanFinding {
 	var out []dbPlanFinding
 	var effort any
 	if sl, _ := pyx.JsonObjGet(comps, "settings_local"); pyx.PtQTruthy(sl) {
@@ -230,7 +230,7 @@ func dbPlanAuditEffort(c *dbCtx, comps pyx.JsonObj) []dbPlanFinding {
 		effort = dbPlanResolveSettings(c, "effortLevel", nil)
 	}
 	if pyx.PtQTruthy(effort) {
-		low := ssStructLower(pyx.StripSpace(ptQEnvStr(effort))) // a repr never names a level
+		low := ssStructLower(pyx.StripSpace(quality.PtQEnvStr(effort))) // a repr never names a level
 		if dbPlanHighEffort[low] {
 			out = append(out, dbPlanFinding{"quick",
 				"**Lower default `effortLevel` from \"" + low + "\" to \"medium\" or \"high\"**: " +
@@ -251,7 +251,7 @@ func dbPlanAuditEffort(c *dbCtx, comps pyx.JsonObj) []dbPlanFinding {
 					"within the effort level based on task complexity."})
 		}
 	}
-	if env, ok := resolveFeatureEnv(c.Env, "CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
+	if env, ok := quality.ResolveFeatureEnv(c.Env, "CLAUDE_CODE_EFFORT_LEVEL"); ok && env != "" {
 		low := ssStructLower(pyx.StripSpace(env))
 		if dbPlanHighEffort[low] {
 			out = append(out, dbPlanFinding{"quick",
@@ -329,7 +329,7 @@ func (a dbPlanAgent) label() string {
 }
 
 // dbPlanScanAgents is _scan_claude_agents(facade, cwd=None).
-func dbPlanScanAgents(c *dbCtx) []dbPlanAgent {
+func dbPlanScanAgents(c *dbcore.DbCtx) []dbPlanAgent {
 	type root struct{ source, dir string }
 	claude := c.Env.ClaudeDir
 	roots := []root{{"global", filepath.Join(claude, "agents")}, {"project", filepath.Join(c.Env.Cwd, ".claude", "agents")}}
@@ -536,7 +536,7 @@ func dbPlanDomainHits(text string) []string {
 }
 
 // dbPlanAuditMonorepo is audit_monorepo_claude_md(components, facade).
-func dbPlanAuditMonorepo(c *dbCtx, comps pyx.JsonObj) []dbPlanFinding {
+func dbPlanAuditMonorepo(c *dbcore.DbCtx, comps pyx.JsonObj) []dbPlanFinding {
 	type file struct {
 		path   string
 		tokens int64
@@ -636,7 +636,7 @@ func dbPlanIntOr(v any) int64 {
 	if !pyx.PtQTruthy(v) {
 		return 0
 	}
-	n, ok := dbPricingIntStrict(v)
+	n, ok := dbcore.DbPricingIntStrict(v)
 	if !ok {
 		dbPlanThrow("TypeError")
 	}
@@ -693,7 +693,7 @@ func dbPlanScanNested(cwd string, existing map[string]bool) []int64 {
 }
 
 // dbPlanAuditOutputStyle is audit_output_style(facade, trends).
-func dbPlanAuditOutputStyle(c *dbCtx, trends any) []dbPlanFinding {
+func dbPlanAuditOutputStyle(c *dbcore.DbCtx, trends any) []dbPlanFinding {
 	if raw, ok := dbPlanResolveSettings(c, "outputStyle", nil).(string); ok {
 		cleaned := ssStructLower(pyx.StripSpace(raw))
 		for _, tok := range []string{"concise", "terse", "brief", "minimal"} {
@@ -733,7 +733,7 @@ func dbPlanPyInt(v any) (int64, bool) {
 }
 
 // dbPlanVerbosityNudges is count_recent_verbosity_nudges(facade, trends, days=30).
-func dbPlanVerbosityNudges(c *dbCtx, trends any) int64 {
+func dbPlanVerbosityNudges(c *dbcore.DbCtx, trends any) int64 {
 	if t, ok := trends.(pyx.JsonObj); ok {
 		if n, ok := dbPlanPyInt(pyx.PtQGet(t, "verbosity_steer_count", nil)); ok {
 			return max(0, n)
@@ -782,22 +782,22 @@ type dbPlanScanAbort struct{}
 // dbPlanProductFromFacade is transcript_product.from_facade(facade, days=30). The scan reads
 // every transcript of the last 30 days and both plan and coach ask for it, so one build runs
 // it once; each caller gets its own copy.
-func dbPlanProductFromFacade(c *dbCtx) dbPlanProductCheck {
+func dbPlanProductFromFacade(c *dbcore.DbCtx) dbPlanProductCheck {
 	const key = "transcript_product"
-	v, ok := c.memo[key].(dbPlanProductCheck)
+	v, ok := c.MemoStore[key].(dbPlanProductCheck)
 	if !ok {
 		v = dbPlanProductCompute(c)
-		if c.memo == nil {
-			c.memo = map[string]any{}
+		if c.MemoStore == nil {
+			c.MemoStore = map[string]any{}
 		}
-		c.memo[key] = v
+		c.MemoStore[key] = v
 	}
 	v.unused = slices.Clone(v.unused)
-	v.obj, _ = dbCopy(v.obj).(pyx.JsonObj)
+	v.obj, _ = dbcore.DbCopy(v.obj).(pyx.JsonObj)
 	return v
 }
 
-func dbPlanProductCompute(c *dbCtx) (check dbPlanProductCheck) {
+func dbPlanProductCompute(c *dbcore.DbCtx) (check dbPlanProductCheck) {
 	var budget any
 	if v := c.Getenv("SLASH_COMMAND_TOOL_CHAR_BUDGET"); v != "" {
 		budget = v
@@ -904,7 +904,7 @@ type dbPlanListing struct {
 // Each transcript is reduced to what it holds (dbPlanProductX, cached per file and read in
 // parallel); the windows and the cross-file call dedupe apply when they are merged, in the
 // order the reader loop met the records.
-func dbPlanProductScan(c *dbCtx, paths []string, budget any, days int) dbPlanProductCheck {
+func dbPlanProductScan(c *dbcore.DbCtx, paths []string, budget any, days int) dbPlanProductCheck {
 	nowUS := c.Now().UTC().UnixMicro()
 	cutoff := nowUS - int64(days)*86_400_000_000
 	week := nowUS - 7*86_400_000_000
@@ -1101,7 +1101,7 @@ func dbPlanMedian(values []int64) int64 {
 
 // dbPlanBudget is `int(budget)`, None when it raises or is <= 0.
 func dbPlanBudget(v any) (int64, bool) {
-	n, ok := dbPricingIntStrict(v)
+	n, ok := dbcore.DbPricingIntStrict(v)
 	if !ok || n <= 0 {
 		return 0, false
 	}

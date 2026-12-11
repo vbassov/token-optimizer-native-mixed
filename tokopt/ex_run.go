@@ -8,33 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
-
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
-
-// exFindPluginRoot is the plugin tree the binary lives in
-// (<root>/tokopt/bin/tokopt.exe, or another build below <root>/tokopt).
-func exFindPluginRoot() string {
-	isRoot := func(dir string) bool {
-		return exExists(filepath.Join(dir, "skills", "token-optimizer", "pricing", "prices.json"))
-	}
-	if exe, err := os.Executable(); err == nil {
-		if real, ok := platform.ResolveExisting(exe); ok {
-			exe = real
-		}
-		for dir := filepath.Dir(exe); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
-			if isRoot(dir) {
-				return dir
-			}
-		}
-	}
-	if env := os.Getenv("CLAUDE_PLUGIN_ROOT"); env != "" && isRoot(env) {
-		return env
-	}
-	return ""
-}
 
 // exPlan runs the command up to its side effects; why is set when it cannot
 // handle the call.

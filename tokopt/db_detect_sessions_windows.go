@@ -11,6 +11,9 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 
@@ -26,7 +29,7 @@ type dbDetectSessionsResult struct {
 
 // dbDetectColEnv is the collect environment the reused parsers run in (one per build, so the
 // compute context is built once): this build's environment, clock and snapshot dir.
-func dbDetectColEnv(c *dbCtx) *store.ColEnv {
+func dbDetectColEnv(c *dbcore.DbCtx) *store.ColEnv {
 	return c.Memo("db_detect.colenv", func() any {
 		env := *c.Env
 		env.Lookup = func(k string) (string, bool) {
@@ -48,8 +51,8 @@ func dbDetectColEnv(c *dbCtx) *store.ColEnv {
 // the Claude runtime: components is measure_components()'s dict (the snapshot unit's
 // "components"). It returns the triaged findings (each a run_all_detectors dict), the number of
 // messages scanned and the transcripts it read.
-func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResult) {
-	defer dbGuard(dbDetectGuard)
+func dbDetectRecentSessions(c *dbcore.DbCtx, components any) (res dbDetectSessionsResult) {
+	defer dbcore.DbGuard(dbcore.DbDetectGuard)
 	e := dbDetectColEnv(c)
 	files := colFindAllJSONLDays(e, 7)
 	if len(files) > 10 {
@@ -73,8 +76,8 @@ func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResul
 		if !pyx.GT(tin, pyx.I(0)) {
 			continue
 		}
-		parsed = jsonObjSet(parsed, "jsonl_path", path)
-		parsed = jsonObjSet(parsed, "claude_md_content", md)
+		parsed = quality.JsonObjSet(parsed, "jsonl_path", path)
+		parsed = quality.JsonObjSet(parsed, "claude_md_content", md)
 		turns, ok := colTurns(e, path)
 		if !ok {
 			pyx.PtQFail("db_detect_turns_unavailable") // Python parses the transcript itself
@@ -82,7 +85,7 @@ func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResul
 		if turns == nil {
 			turns = []any{}
 		}
-		parsed = jsonObjSet(parsed, "turns", turns)
+		parsed = quality.JsonObjSet(parsed, "turns", turns)
 		mc, ok := pyx.PtQNumOf(pyx.PtQGet(parsed, "message_count", int64(0)))
 		if !ok {
 			pyx.PtQFail("db_detect_message_count_not_number")
@@ -97,21 +100,21 @@ func dbDetectRecentSessions(c *dbCtx, components any) (res dbDetectSessionsResul
 // dbDetectClaudeMDContent is the CLAUDE.md text generate_coach_data hands cache_instability
 // (audit.py:4256-4273): the first existing component with content, else the first readable
 // CLAUDE.md of CLAUDE_DIR, home and cwd; at most 50,000 characters.
-func dbDetectClaudeMDContent(c *dbCtx, components any) string {
+func dbDetectClaudeMDContent(c *dbcore.DbCtx, components any) string {
 	if components == nil {
 		pyx.PtQFail("db_detect_no_components")
 	}
 	content := ""
 	for _, key := range []string{"claude_md_global", "claude_md_home", "claude_md_project", "claude_md_dotclaude"} {
-		comp, present := dbGet(components, key)
+		comp, present := dbcore.DbGet(components, key)
 		if !present {
 			continue
 		}
 		if _, isDict := comp.(pyx.JsonObj); !isDict {
 			pyx.PtQFail("db_detect_md_component_not_dict")
 		}
-		ex, _ := dbGet(comp, "exists")
-		ct, _ := dbGet(comp, "content")
+		ex, _ := dbcore.DbGet(comp, "exists")
+		ct, _ := dbcore.DbGet(comp, "content")
 		if pyx.PtQTruthy(ex) && pyx.PtQTruthy(ct) {
 			s, ok := ct.(string)
 			if !ok {

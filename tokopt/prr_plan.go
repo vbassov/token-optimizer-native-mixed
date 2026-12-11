@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codesum"
@@ -778,8 +780,8 @@ func prrStoreID(in map[string]any) (string, bool) {
 
 func prrNeedRedaction(job *prrJob) bool {
 	job.needStat = true
-	if !ptRedactStatusSure() {
-		prrHandOff(ptRedactStatusWhy())
+	if !quality.PtRedactStatusSure() {
+		prrHandOff(quality.PtRedactStatusWhy())
 		return false
 	}
 	return true
@@ -1061,7 +1063,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 	}
 	if reason == "post_delta_reread" && whole && e.deltaDebit > 0 {
 		// emit_reread_debit: the host paid the full read the delta was meant to avoid
-		if !ptCompressionLogSure() {
+		if !quality.PtCompressionLogSure() {
 			return prrNo("redact")
 		}
 		name := redact.RdSafePath(codesum.PrrBaseName(filePath))
@@ -1087,7 +1089,7 @@ func prrPlanChanged(job *prrJob, view *prrView, e *prrEntry, mode, language stri
 // marked delta_served so the next read reaches the host.
 func prrPlanDeltaServe(job *prrJob, e *prrEntry, d *prrDeltaResult, mode, language string, saveCtx bool, filePath string, offset, limit int64,
 	cur os.FileInfo, newHash, name string, oldTokens, deltaTokens int64, now float64) *prrJob {
-	if !ptCompressionLogSure() {
+	if !quality.PtCompressionLogSure() {
 		return prrNo("redact")
 	}
 	net := max(0, oldTokens-deltaTokens)
@@ -1111,7 +1113,7 @@ func prrPlanDeltaServe(job *prrJob, e *prrEntry, d *prrDeltaResult, mode, langua
 	job.decName, job.decReason = "block", "delta_read_"+strconv.FormatInt(e.readCount, 10)
 	job.decision = prrDecisionExtra(mode, language, true, "delta_diff", offset, limit, "delta", oldTokens, deltaTokens, net,
 		newHash[:16], 0, saveCtx, nil)
-	job.decision = jsonObjSet(job.decision, "actual_substitution", true)
+	job.decision = quality.JsonObjSet(job.decision, "actual_substitution", true)
 	job.stdoutJSON = prrDenyJSON(name+" was edited; showing diff (+"+strconv.Itoa(d.added)+"/-"+strconv.Itoa(d.removed)+
 		" lines) instead of full re-read. If the host refuses Edit because no full Read succeeded, read the file once more.", d.text)
 	if !prrNeedRedaction(job) {
@@ -1218,7 +1220,7 @@ func prrPlanOutlineDeny(job *prrJob, e *prrEntry, served *cmServed, mode, langua
 	job.decName, job.decReason = "block", readReason
 	job.decision = prrDecisionExtra(mode, language, true, cmServedType, offset, limit, cmServedType, tokens, served.outlineTokens,
 		max(0, tokens-served.outlineTokens), nil, 1, saveCtx, nil)
-	job.decision = jsonObjSet(job.decision, "actual_substitution", true)
+	job.decision = quality.JsonObjSet(job.decision, "actual_substitution", true)
 	job.stdoutJSON = prrDenyJSON(served.reason, served.context)
 	if !prrNeedRedaction(job) {
 		return nil
@@ -1286,7 +1288,7 @@ func prrPlanStructureDeny(job *prrJob, e *prrEntry, summary *codesum.PrrSummary,
 	conf := summary.Confidence
 	job.decision = prrDecisionExtra(mode, language, true, "structure_map_repeat_"+strconv.FormatInt(repeat, 10), offset, limit,
 		summary.ReplacementType, tokens, replTokens, netSaved, summary.Fingerprint, repeat, saveCtx, &conf)
-	job.decision = jsonObjSet(job.decision, "actual_substitution", true)
+	job.decision = quality.JsonObjSet(job.decision, "actual_substitution", true)
 	job.stdoutJSON = prrDenyJSON(reason, context)
 	if !prrNeedRedaction(job) {
 		return nil

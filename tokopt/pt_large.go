@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -253,7 +255,7 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		return nil, false
 	}
 	red, ok := redact.RedactCredentials(command, false)
-	if !ok || !ptCompressionLogSure() {
+	if !ok || !quality.PtCompressionLogSure() {
 		return nil, false
 	}
 	var zero int64
@@ -287,7 +289,7 @@ func ptShadowPlan(command, effective, stdout, stderr string, exitCode *int64, ex
 		return nil, true
 	}
 	red, ok := redact.RedactCredentials(command, false)
-	if !ok || !ptCompressionLogSure() {
+	if !ok || !quality.PtCompressionLogSure() {
 		return nil, false
 	}
 	return &ptCompressionEvent{feature: "post_run_classify_shadow", sessionID: sessionEnv, commandPattern: pyx.RuneHead(red, 100),

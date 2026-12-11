@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -56,7 +58,7 @@ func colRebuildAggregateTables(db *platform.SqlDB) {
 			usage = store.ColSafeJSONDict(r[3])
 		}
 		for _, kv := range usage {
-			norm := ptQNormalizeModelName(kv.K)
+			norm := quality.PtQNormalizeModelName(kv.K)
 			if norm == "" {
 				continue
 			}

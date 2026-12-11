@@ -9,7 +9,7 @@ package main
 // session_ended / terminal_turn / owner_alive (always False on Windows:
 // process_info needs ps).
 //
-// Python exceptions are dkModExc panics, caught where Python catches them.
+// Python exceptions are dbcore.DkModExc panics, caught where Python catches them.
 // A value this port cannot judge is a pyx.PtQUnsure panic; the callers in
 // mc_kwtick_windows.go turn it into the safe branch (see there).
 
@@ -26,6 +26,8 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -54,11 +56,11 @@ func (k *mcKwt) loadRecords(path string, strict bool) []pyx.JsonObj {
 		if s == "" {
 			continue
 		}
-		v, jerr := colTSLoads(s)
+		v, jerr := quality.ColTSLoads(s)
 		if jerr == pyx.ErrPyJSONUnsure {
 			pyx.PtQFail("keep-warm records JSON nested deeper than this port reads")
 		}
-		if jerr == nil && colTSHasSurrogate(v) {
+		if jerr == nil && quality.ColTSHasSurrogate(v) {
 			pyx.PtQFail("a lone surrogate escape in the keep-warm records")
 		}
 		if jerr == nil && dkModValidArm(v) {
@@ -194,7 +196,7 @@ func (k *mcKwt) classify(rec pyx.JsonObj, now float64) string {
 // sessionEnded is keepwarm_safety.session_ended(SNAPSHOT_DIR, sid, armed_at):
 // unknown is its None.
 func (k *mcKwt) sessionEnded(sid, armedAt any) (ended, unknown bool) {
-	sum := sha256.Sum256([]byte(ptQPyStr(sid)))
+	sum := sha256.Sum256([]byte(quality.PtQPyStr(sid)))
 	digest := hex.EncodeToString(sum[:])
 	name := "kw2-ended-" + digest
 	markers := []string{filepath.Join(k.snap, name), filepath.Join(k.snap, "keepwarm-ended-"+digest)}
@@ -490,7 +492,7 @@ func (k *mcKwt) importLegacy(now float64) {
 			}
 		}
 	}
-	if !stAtomicWrite(marker, jsonDumpsIndent(stamps, true)+"\n") {
+	if !stAtomicWrite(marker, quality.JsonDumpsIndent(stamps, true)+"\n") {
 		dkModRaise("OSError")
 	}
 }

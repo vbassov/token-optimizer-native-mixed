@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 
 	"golang.org/x/sys/windows"
@@ -25,7 +27,7 @@ import (
 // | CREATE_NO_WINDOW, retried once without the breakaway flag. false when
 // neither start worked (the caller logs the failure like _log_spawn_failure).
 func stSpawnDetached(argv, env []string, cwd string) bool {
-	flags := uint32(ptQDetachedProcess | ptQNewProcessGroup | ptQBreakawayFromJob | ptQCreateNoWindow)
+	flags := uint32(quality.PtQDetachedProcess | quality.PtQNewProcessGroup | quality.PtQBreakawayFromJob | quality.PtQCreateNoWindow)
 	spawn := func(fl uint32) error {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Env = env
@@ -39,7 +41,7 @@ func stSpawnDetached(argv, env []string, cwd string) bool {
 	if err := spawn(flags); err == nil {
 		return true
 	}
-	return spawn(flags&^ptQBreakawayFromJob) == nil
+	return spawn(flags&^quality.PtQBreakawayFromJob) == nil
 }
 
 // stLogSpawnFailure is trends._log_spawn_failure(msg): one line in

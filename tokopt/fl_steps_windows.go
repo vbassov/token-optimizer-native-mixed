@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -49,8 +51,8 @@ func (c *flCtx) collect() {
 		}
 		if deep {
 			e := flEnv()
-			days = intEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_DAYS", colInitialBackfillDays)
-			maxAttempts = intEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_MAX_ATTEMPTS", colInitialBackfillMax)
+			days = quality.IntEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_DAYS", colInitialBackfillDays)
+			maxAttempts = quality.IntEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_MAX_ATTEMPTS", colInitialBackfillMax)
 			attempts = flReadAttempts(attemptsPath)
 		}
 	}) || raised {
@@ -133,7 +135,7 @@ func flNativeCollect(days int64) bool {
 	}
 	cmd := exec.Command(bin, "collect", "--days", strconv.FormatInt(days, 10), "--quiet", "--hook", "--worker")
 	cmd.Env = flChildEnv()
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: ptQCreateNoWindow}
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: quality.PtQCreateNoWindow}
 	if err := cmd.Start(); err != nil {
 		return false
 	}
@@ -252,27 +254,27 @@ func (c *flCtx) checkpoint() {
 	if !flSure("checkpoint", func() {
 		e := flEnv()
 		cacheOf := func(file string) pyx.JsonObj {
-			if ptQExists(file) {
-				return ptQReadQualityCache(cachePathFor(e, file))
+			if quality.PtQExists(file) {
+				return quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 			}
 			return nil
 		}
-		var args ptQCaptureArgs
+		var args quality.PtQCaptureArgs
 		if transcript != "" {
-			file, inside := confineTranscriptPathOpt(e, transcript, true)
+			file, inside := quality.ConfineTranscriptPathOpt(e, transcript, true)
 			if !inside {
 				capture = func() string { return "" } // compact_capture returns None
 				return
 			}
-			args = ptQCaptureArgs{transcript: transcript, sessionID: sid, trigger: trigger, cache: cacheOf(file),
-				parseCold: true, resolveMissing: true}
+			args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cacheOf(file),
+				ParseCold: true, ResolveMissing: true}
 		} else {
-			args = inferredCaptureArgs(e, sid, trigger)
+			args = quality.InferredCaptureArgs(e, sid, trigger)
 		}
-		compactCapture(e, args, true)
+		quality.CompactCapture(e, args, true)
 		var once sync.Once
 		e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
-		capture = func() string { return compactCapture(e, args, false) }
+		capture = func() string { return quality.CompactCapture(e, args, false) }
 	}) {
 		return
 	}
@@ -292,15 +294,15 @@ func (c *flCtx) checkpoint() {
 
 // qualityCache is _cleanup_quality_cache() (pt_quality_ckretention.go).
 func (c *flCtx) qualityCache() {
-	if flSure("quality-cache", func() { cleanupQualityCache(flEnv(), true) }) {
-		flSwallow(func() { cleanupQualityCache(flEnv(), false) })
+	if flSure("quality-cache", func() { quality.CleanupQualityCache(flEnv(), true) }) {
+		flSwallow(func() { quality.CleanupQualityCache(flEnv(), false) })
 	}
 }
 
 // events is _rotate_checkpoint_events() (pt_quality_ckretention.go).
 func (c *flCtx) events() {
-	if flSure("events", func() { rotateCheckpointEvents(flEnv(), true) }) {
-		flSwallow(func() { rotateCheckpointEvents(flEnv(), false) })
+	if flSure("events", func() { quality.RotateCheckpointEvents(flEnv(), true) }) {
+		flSwallow(func() { quality.RotateCheckpointEvents(flEnv(), false) })
 	}
 }
 

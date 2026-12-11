@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -114,7 +116,7 @@ func runGitContext(args []string) int {
 		}
 		if len(modified) == 0 {
 			if asJSON {
-				line(jsonDumpsIndent(pyx.JsonObj{{K: "modified", V: []any{}}, {K: "test_companions", V: []any{}},
+				line(quality.JsonDumpsIndent(pyx.JsonObj{{K: "modified", V: []any{}}, {K: "test_companions", V: []any{}},
 					{K: "co_changed", V: []any{}}, {K: "import_chain", V: []any{}}}, true))
 			} else {
 				line("\n  GIT CONTEXT: No modified files detected.")
@@ -284,7 +286,7 @@ func runGitContext(args []string) int {
 			for _, c := range chains {
 				ic = append(ic, pyx.JsonObj{{K: "source", V: c.source}, {K: "imports", V: mtStrList(c.imports)}})
 			}
-			line(jsonDumpsIndent(pyx.JsonObj{{K: "modified", V: mtStrList(sorted)}, {K: "test_companions", V: tc},
+			line(quality.JsonDumpsIndent(pyx.JsonObj{{K: "modified", V: mtStrList(sorted)}, {K: "test_companions", V: tc},
 				{K: "co_changed", V: cc}, {K: "import_chain", V: ic}}, true))
 			return 0
 		}

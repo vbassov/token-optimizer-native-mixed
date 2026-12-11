@@ -18,6 +18,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -61,7 +64,7 @@ type dkModObs struct {
 }
 
 func observeInfo(c *dkModCtx, ev pyx.JsonObj) (o dkModObs) {
-	defer platform.SwallowAs[dkModExc]() // except Exception: return False
+	defer platform.SwallowAs[dbcore.DkModExc]() // except Exception: return False
 	tv, has := pyx.JsonObjGet(ev, "timestamp")
 	if !has {
 		return dkModObs{}
@@ -191,7 +194,7 @@ func dkModCompleteLines(data []byte) []string {
 	return dkModTextLines(string(data[:cut+1]))
 }
 
-// dkModScanRaises reports whether fn raises a Python exception (dkModExc).
+// dkModScanRaises reports whether fn raises a Python exception (dbcore.DkModExc).
 func dkModScanRaises(fn func()) bool { return dkModTry(fn) != "" }
 
 // scanBoundaries is _boundary's line loop.
@@ -202,8 +205,8 @@ func scanBoundaries(c *dkModCtx, lines []string, sid string, compactID any, star
 		if !strings.Contains(line, "compact_boundary") && !strings.Contains(line, `"assistant"`) {
 			continue
 		}
-		// colTSLoads: a huge int is the ValueError the loop skips.
-		v, jerr := colTSLoads(line)
+		// quality.ColTSLoads: a huge int is the ValueError the loop skips.
+		v, jerr := quality.ColTSLoads(line)
 		if jerr == pyx.ErrPyJSONUnsure {
 			pyx.PtQFail("transcript JSON nested deeper than this port reads")
 		}
@@ -231,11 +234,11 @@ func scanBoundaries(c *dkModCtx, lines []string, sid string, compactID any, star
 		if !dkModStrIs(pyx.PtQGet(meta, "trigger", nil), "manual") {
 			continue
 		}
-		stamp := keepwarmEpoch(c.e.Env, pyx.PtQGet(row, "timestamp", nil))
+		stamp := quality.KeepwarmEpoch(c.e.Env, pyx.PtQGet(row, "timestamp", nil))
 		rid, isS := pyx.PtQGet(row, "uuid", nil).(string)
 		if isS && dkModIDRe().MatchString(rid) && (!pyx.PtQTruthy(compactID) || dkModEq(rid, compactID)) &&
 			stamp != nil && started-1 <= *stamp && *stamp <= finished+120 {
-			if colTSHasSurrogate(lastModel) {
+			if quality.ColTSHasSurrogate(lastModel) {
 				pyx.PtQFail("a lone surrogate escape in the model before the boundary")
 			}
 			found = append(found, dkModBoundary{rid: rid, stamp: *stamp, model: lastModel})
@@ -431,7 +434,7 @@ func cleanVerified(c *dkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 
 // existingReceipt is _existing_receipt(facade, event) (nil: None).
 func existingReceipt(c *dkModCtx, ev pyx.JsonObj) (canon any) {
-	defer platform.SwallowAs[dkModExc]() // except Exception: return None
+	defer platform.SwallowAs[dbcore.DkModExc]() // except Exception: return None
 	sid, isS := pyx.PtQGet(ev, "session_id", nil).(string)
 	if !isS {
 		return nil // KeyError, (None, False) or AttributeError: None either way

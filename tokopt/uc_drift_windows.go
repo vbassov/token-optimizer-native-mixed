@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -64,7 +66,7 @@ func ucDrift(x *avCtx, args []string) int {
 
 	comps := x.components()
 	totals := ssStructTotals(comps)
-	window, _ := detectContextWindow(c.env)
+	window, _ := quality.DetectContextWindow(c.env)
 	part := func(name, key string) int64 {
 		d, _ := pyx.PtQGet(comps, name, nil).(pyx.JsonObj)
 		return avInt(d, key)
@@ -101,7 +103,7 @@ func ucDrift(x *avCtx, args []string) int {
 		part := func(before, after, tokens int64) pyx.JsonObj {
 			return pyx.JsonObj{{K: "before", V: before}, {K: "after", V: after}, {K: "delta_tokens", V: tokens}}
 		}
-		c.Print(jsonDumpsIndent(pyx.JsonObj{
+		c.Print(quality.JsonDumpsIndent(pyx.JsonObj{
 			{K: "baseline_date", V: stamp}, {K: "baseline_overhead", V: bOverhead}, {K: "current_overhead", V: overhead},
 			{K: "delta_tokens", V: delta}, {K: "delta_pct", V: jsonPct},
 			{K: "skills", V: part(bSkills, skills, skillTok-bSkillTok)},
