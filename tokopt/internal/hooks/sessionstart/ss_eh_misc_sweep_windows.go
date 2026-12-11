@@ -108,27 +108,27 @@ func ssSweepQleaseIsStale(path string, leaseCutoff float64, mtimeStale func() bo
 	}
 	raw = bytes3TrimBOM(raw)
 	if len(raw) >= 4 && (raw[0] == 0 || raw[1] == 0 || raw[2] == 0 || raw[3] == 0) {
-		pyx.PtQFail("qlease in a UTF-16/32 encoding")
+		pyx.Fail("qlease in a UTF-16/32 encoding")
 	}
 	if !utf8.Valid(raw) {
 		if bytes.IndexByte(raw, 0xED) >= 0 {
-			pyx.PtQFail("qlease that may hold surrogatepass bytes")
+			pyx.Fail("qlease that may hold surrogatepass bytes")
 		}
 		return mtimeStale(), false // UnicodeDecodeError is a ValueError: mtime gate
 	}
-	v, err := pyx.JsonLoads(string(raw))
+	v, err := pyx.Loads(string(raw))
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("qlease JSON this port cannot judge")
+		pyx.Fail("qlease JSON this port cannot judge")
 	}
 	if err != nil {
 		return mtimeStale(), false
 	}
-	owner, ok := v.(pyx.JsonObj)
+	owner, ok := v.(pyx.Dict)
 	if !ok {
 		return false, true // owner.get: AttributeError
 	}
-	expires, _ := pyx.JsonObjGet(owner, "expires_wall")
-	if n, isNum := pyx.PtQNumOf(expires); isNum && ssNumPositive(n) {
+	expires, _ := pyx.DictGet(owner, "expires_wall")
+	if n, isNum := pyx.NumOf(expires); isNum && ssNumPositive(n) {
 		return n.Float() < leaseCutoff, false
 	}
 	return mtimeStale(), false
@@ -194,7 +194,7 @@ func ssSweepCandidatePid(path string) (int64, bool) {
 	}
 	if !utf8.Valid(raw) {
 		if len(raw) > ssSweepCandReadCap {
-			pyx.PtQFail("lease candidate with bad UTF-8 past its 4096-char read")
+			pyx.Fail("lease candidate with bad UTF-8 past its 4096-char read")
 		}
 		return 0, true // UnicodeDecodeError (ValueError): reaped
 	}
@@ -210,18 +210,18 @@ func ssSweepCandidatePid(path string) (int64, bool) {
 			n++
 		}
 	}
-	v, err := pyx.JsonLoads(text)
+	v, err := pyx.Loads(text)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("lease candidate JSON this port cannot judge")
+		pyx.Fail("lease candidate JSON this port cannot judge")
 	}
 	if err != nil {
 		return 0, true
 	}
-	owner, ok := v.(pyx.JsonObj)
+	owner, ok := v.(pyx.Dict)
 	if !ok {
 		return 0, true
 	}
-	p, has := pyx.JsonObjGet(owner, "pid")
+	p, has := pyx.DictGet(owner, "pid")
 	if !has {
 		return 0, true
 	}
@@ -235,7 +235,7 @@ func ssSweepCandidatePid(path string) (int64, bool) {
 		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				pyx.PtQFail("lease candidate pid outside int64")
+				pyx.Fail("lease candidate pid outside int64")
 			}
 			return n, true
 		}
@@ -245,7 +245,7 @@ func ssSweepCandidatePid(path string) (int64, bool) {
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			pyx.PtQFail("int() of an unusual pid str")
+			pyx.Fail("int() of an unusual pid str")
 		}
 		if !valid {
 			return 0, true
@@ -260,7 +260,7 @@ func ssSweepIntOfFloat(f float64) int64 {
 		return 0 // ValueError: reaped
 	}
 	if math.IsInf(f, 0) {
-		pyx.PtQFail("int() of an infinite pid") // OverflowError escapes the sweep
+		pyx.Fail("int() of an infinite pid") // OverflowError escapes the sweep
 	}
 	return pyx.TruncInt(f)
 }

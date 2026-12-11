@@ -44,7 +44,7 @@ type avCaught interface{ avClass() string }
 func (e AvExc) AvClass() string { return e.Name }
 
 // AvCatch runs fn as `try: ... except Exception:`; name is the class of the
-// exception caught ("" when fn returned). Hand-offs (pyx.PtQFail, store.ColFail) are
+// exception caught ("" when fn returned). Hand-offs (pyx.Fail, store.ColFail) are
 // not exceptions and go on up.
 func AvCatch(fn func()) string {
 	if e, caught := platform.CatchAs[avCaught](fn); caught {
@@ -58,14 +58,14 @@ func AvIntOf(v any) int64 {
 	if s, ok := v.(string); ok {
 		n, valid, sure := pyx.IntStr(s)
 		if !sure {
-			pyx.PtQFail("int() of a str this port does not judge")
+			pyx.Fail("int() of a str this port does not judge")
 		}
 		if !valid {
 			AvRaise("ValueError")
 		}
 		return n
 	}
-	n, ok := pyx.PtQNumOf(v)
+	n, ok := pyx.NumOf(v)
 	if !ok {
 		AvRaise("TypeError")
 	}
@@ -76,7 +76,7 @@ func AvIntOf(v any) int64 {
 		AvRaise("ValueError")
 	}
 	if math.IsInf(n.F, 0) || math.Abs(n.F) >= 9.2e18 {
-		pyx.PtQFail("int() of a huge float")
+		pyx.Fail("int() of a huge float")
 	}
 	return pyx.TruncInt(n.F)
 }
@@ -110,10 +110,10 @@ func avNum(n pyx.Num) any {
 }
 
 // avQuery is conn.execute(sql, args).fetchall(); a sqlite3 error raises.
-func avQuery(db *platform.SqlDB, sql string, args ...any) [][]any {
+func avQuery(db *platform.SQLDB, sql string, args ...any) [][]any {
 	rows, err := db.Query(sql, args...)
 	if err != nil {
-		if e, ok := err.(*platform.SqlError); ok {
+		if e, ok := err.(*platform.SQLError); ok {
 			AvRaise(e.Class)
 		}
 		AvRaise("OperationalError")
@@ -123,8 +123,8 @@ func avQuery(db *platform.SqlDB, sql string, args ...any) [][]any {
 
 // avOpenTrendsRO is facade._open_trends_db_readonly(timeout): a missing or
 // unopenable database raises.
-func avOpenTrendsRO(x *AvCtx, timeout time.Duration) *platform.SqlDB {
-	db, ok := platform.SqlConnectRO(x.Db.TrendsDB, timeout)
+func avOpenTrendsRO(x *AvCtx, timeout time.Duration) *platform.SQLDB {
+	db, ok := platform.SQLConnectRO(x.Db.TrendsDB, timeout)
 	if !ok {
 		AvRaise("OperationalError")
 	}
@@ -145,9 +145,9 @@ func AvCard(x *AvCtx, model any, perRequest bool, fullInput float64) map[string]
 	}
 	m, ok := model.(string)
 	if !ok {
-		pyx.PtQFail("rate card of a model that is not a str")
+		pyx.Fail("rate card of a model that is not a str")
 	}
-	card := dbcore.DbPricingTables(x.Db).Card(m, dbcore.DbPricingTier(x.Db))
+	card := dbcore.PricingTables(x.Db).Card(m, dbcore.PricingTier(x.Db))
 	if card.Kind != "claude" || len(card.Rates) == 0 {
 		return nil
 	}
@@ -170,7 +170,7 @@ type avActivity struct {
 	totalRequests int64
 }
 
-func avLedgerActivity(x *AvCtx, db *platform.SqlDB, now time.Time, days int) avActivity {
+func avLedgerActivity(x *AvCtx, db *platform.SQLDB, now time.Time, days int) avActivity {
 	cutoff := avLocalDaysAgo(now, days).Format("2006-01-02")
 	today := now.In(time.Local).Format("2006-01-02")
 	cols := map[string]bool{}
@@ -195,31 +195,31 @@ func avLedgerActivity(x *AvCtx, db *platform.SqlDB, now time.Time, days int) avA
 		s, ok := raw.(string)
 		if !ok {
 			if _, blob := raw.([]byte); blob {
-				pyx.PtQFail("usage JSON stored as a blob")
+				pyx.Fail("usage JSON stored as a blob")
 			}
 			continue // json.loads(int / float): TypeError
 		}
-		dv, err := pyx.JsonLoads(s)
+		dv, err := pyx.Loads(s)
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("usage JSON this port does not judge")
+			pyx.Fail("usage JSON this port does not judge")
 		}
-		daily, isObj := dv.(pyx.JsonObj)
+		daily, isObj := dv.(pyx.Dict)
 		if err != nil || !isObj {
 			continue
 		}
-		calls := pyx.JsonObj{}
+		calls := pyx.Dict{}
 		if pyx.PtQTruthy(r[1]) {
 			cs, ok := r[1].(string)
 			if !ok {
 				if _, blob := r[1].([]byte); blob {
-					pyx.PtQFail("calls JSON stored as a blob")
+					pyx.Fail("calls JSON stored as a blob")
 				}
-			} else if cv, err := pyx.JsonLoads(cs); err == nil {
-				if o, ok := cv.(pyx.JsonObj); ok {
+			} else if cv, err := pyx.Loads(cs); err == nil {
+				if o, ok := cv.(pyx.Dict); ok {
 					calls = o
 				}
 			} else if err == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("calls JSON this port does not judge")
+				pyx.Fail("calls JSON this port does not judge")
 			}
 		}
 		started := false
@@ -230,22 +230,22 @@ func avLedgerActivity(x *AvCtx, db *platform.SqlDB, now time.Time, days int) avA
 		sort.SliceStable(keys, func(i, j int) bool { return daily[keys[i]].K < daily[keys[j]].K })
 		for _, ki := range keys {
 			day, modelsV := daily[ki].K, daily[ki].V
-			models, isObj := modelsV.(pyx.JsonObj)
+			models, isObj := modelsV.(pyx.Dict)
 			if !(cutoff <= day && day <= today && isObj) {
 				continue
 			}
-			dayCalls := AvIntOr0(pyx.PtQGet(calls, day, nil))
-			var items []pyx.JsonKV
+			dayCalls := AvIntOr0(pyx.DictGetOr(calls, day, nil))
+			var items []pyx.DictItem
 			for _, kv := range models {
-				if _, ok := kv.V.(pyx.JsonObj); ok {
+				if _, ok := kv.V.(pyx.Dict); ok {
 					items = append(items, kv)
 				}
 			}
 			for _, kv := range items {
-				model, usage := kv.K, kv.V.(pyx.JsonObj)
+				model, usage := kv.K, kv.V.(pyx.Dict)
 				dbRunwayLimitUnits(x.Db, model, usage) // raises where Python's limit_units does
 				var n int64
-				switch req := pyx.PtQGet(usage, "requests", nil); {
+				switch req := pyx.DictGetOr(usage, "requests", nil); {
 				case pyx.PtQTruthy(req):
 					n = AvIntOf(req)
 				case dayCalls != 0:
@@ -264,14 +264,14 @@ func avLedgerActivity(x *AvCtx, db *platform.SqlDB, now time.Time, days int) avA
 					starts = 0
 				}
 				started = true
-				cr := AvIntOr0(pyx.PtQGet(usage, "cache_read", nil))
-				cwV := pyx.PtQGet(usage, "cache_create", nil)
+				cr := AvIntOr0(pyx.DictGetOr(usage, "cache_read", nil))
+				cwV := pyx.DictGetOr(usage, "cache_create", nil)
 				if !pyx.PtQTruthy(cwV) {
-					cwV = pyx.PtQGet(usage, "cache_create_1h", nil)
+					cwV = pyx.DictGetOr(usage, "cache_create_1h", nil)
 				}
 				cw := AvIntOr0(cwV)
 				var cold int64
-				if v := pyx.PtQGet(usage, "cold_rewrites", nil); pyx.PtQTruthy(v) {
+				if v := pyx.DictGetOr(usage, "cold_rewrites", nil); pyx.PtQTruthy(v) {
 					cold = AvIntOf(v)
 				} else if cw > cr && cw > 0 {
 					cold = 1
@@ -304,7 +304,7 @@ func avPricePrefix(x *AvCtx, act avActivity, tokens int64) (float64, bool) {
 }
 
 // avNamesWithCount adds the names of d whose count is truthy.
-func avNamesWithCount(d pyx.JsonObj, into map[string]bool) {
+func avNamesWithCount(d pyx.Dict, into map[string]bool) {
 	for _, kv := range d {
 		if pyx.PtQTruthy(kv.V) {
 			into[kv.K] = true
@@ -315,18 +315,18 @@ func avNamesWithCount(d pyx.JsonObj, into map[string]bool) {
 // avLiveUsage is apply_safe._live_usage(facade, cutoff): ok=false is None.
 func avLiveUsage(x *AvCtx, cutoff string) (used, tools map[string]bool, ok bool) {
 	e := x.Sc.E
-	files := collect.ColFindAllJSONLDays(e, 30)
+	files := collect.FindAllJSONLDays(e, 30)
 	if len(files) == 0 {
 		return nil, nil, false
 	}
 	used, tools = map[string]bool{}, map[string]bool{}
 	for _, f := range files {
-		for _, t := range append([]string{f.Path}, collect.ColFindSubagentJSONL(f.Path)...) {
+		for _, t := range append([]string{f.Path}, collect.FindSubagentJSONL(f.Path)...) {
 			parsed := ledger.ColParseSession(e, t)
 			if parsed == nil {
 				return nil, nil, false
 			}
-			daily, isObj := pyx.PtQGet(parsed, "daily_metrics", nil).(pyx.JsonObj)
+			daily, isObj := pyx.DictGetOr(parsed, "daily_metrics", nil).(pyx.Dict)
 			if !isObj {
 				return nil, nil, false
 			}
@@ -334,11 +334,11 @@ func avLiveUsage(x *AvCtx, cutoff string) (used, tools map[string]bool, ok bool)
 				key    string
 				target map[string]bool
 			}{{"skills_used", used}, {"tool_calls", tools}} {
-				life := pyx.PtQGet(parsed, field.key, nil)
+				life := pyx.DictGetOr(parsed, field.key, nil)
 				if !pyx.PtQTruthy(life) {
-					life = pyx.JsonObj{}
+					life = pyx.Dict{}
 				}
-				d, isObj := life.(pyx.JsonObj)
+				d, isObj := life.(pyx.Dict)
 				if !isObj {
 					return nil, nil, false
 				}
@@ -348,9 +348,9 @@ func avLiveUsage(x *AvCtx, cutoff string) (used, tools map[string]bool, ok bool)
 				if kv.K < cutoff {
 					continue
 				}
-				m, isObj := kv.V.(pyx.JsonObj)
-				sk, ok1 := pyx.PtQGet(m, "skills", nil).(pyx.JsonObj)
-				tc, ok2 := pyx.PtQGet(m, "tool_calls", nil).(pyx.JsonObj)
+				m, isObj := kv.V.(pyx.Dict)
+				sk, ok1 := pyx.DictGetOr(m, "skills", nil).(pyx.Dict)
+				tc, ok2 := pyx.DictGetOr(m, "tool_calls", nil).(pyx.Dict)
 				if !isObj || !ok1 || !ok2 {
 					return nil, nil, false
 				}
@@ -375,7 +375,7 @@ func avOldEnough(p string, now time.Time) bool {
 // avAlnumLower is the plan's `normalized` lambda (str.isalnum / str.lower).
 func avAlnumLower(s string) string {
 	if pyx.UnicodeRisky(s) {
-		pyx.PtQFail("MCP name with characters Python's Unicode tables read differently")
+		pyx.Fail("MCP name with characters Python's Unicode tables read differently")
 	}
 	var b strings.Builder
 	for _, r := range s {
@@ -397,12 +397,12 @@ type avInvRow struct {
 }
 
 // AvBuildPlan is apply_safe.build_plan(facade).
-func AvBuildPlan(x *AvCtx) pyx.JsonObj {
+func AvBuildPlan(x *AvCtx) pyx.Dict {
 	now := time.Now()
 	comps := x.Components()
-	var management pyx.JsonObj
+	var management pyx.Dict
 	if settings.SsStructCatch(func() { management = DmManageData(x.C) }) {
-		pyx.PtQFail("_collect_management_data raised")
+		pyx.Fail("_collect_management_data raised")
 	}
 	db := avOpenTrendsRO(x, time.Second)
 	act := avLedgerActivity(x, db, now, 30)
@@ -421,16 +421,16 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 		s, ok := r[0].(string)
 		if !ok {
 			if _, blob := r[0].([]byte); blob {
-				pyx.PtQFail("metrics JSON stored as a blob")
+				pyx.Fail("metrics JSON stored as a blob")
 			}
 			toolsKnown = false // json.loads(None / int): TypeError
 			continue
 		}
-		v, err := pyx.JsonLoads(s)
+		v, err := pyx.Loads(s)
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("metrics JSON this port does not judge")
+			pyx.Fail("metrics JSON this port does not judge")
 		}
-		days, isObj := v.(pyx.JsonObj)
+		days, isObj := v.(pyx.Dict)
 		if err != nil || !isObj {
 			toolsKnown = false
 			continue
@@ -441,8 +441,8 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 			if kv.K < cutoff {
 				continue
 			}
-			vals, isObj := kv.V.(pyx.JsonObj)
-			tc, ok := pyx.PtQGet(vals, "tool_calls", nil).(pyx.JsonObj)
+			vals, isObj := kv.V.(pyx.Dict)
+			tc, ok := pyx.DictGetOr(vals, "tool_calls", nil).(pyx.Dict)
 			if !isObj || !ok {
 				bad = true
 				break
@@ -467,7 +467,7 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 		}
 	} else {
 		used = map[string]bool{}
-		names, _ := pyx.PtQGet(skillInfo, "names", nil).([]any)
+		names, _ := pyx.DictGetOr(skillInfo, "names", nil).([]any)
 		for _, n := range names {
 			if s, ok := n.(string); ok {
 				used[s] = true
@@ -482,26 +482,26 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 		atCapFalse = true
 	}
 	listingEligible := !product.incomplete && atCapFalse
-	aliases, _ := pyx.PtQGet(skillInfo, "name_to_dir", nil).(pyx.JsonObj)
+	aliases, _ := pyx.DictGetOr(skillInfo, "name_to_dir", nil).(pyx.Dict)
 	usedDirs := map[string]bool{}
 	for name := range used {
 		for _, part := range append([]string{name}, strings.Split(name, ":")...) {
 			usedDirs[part] = true
-			if a, ok := pyx.PtQGet(aliases, part, nil).(string); ok {
+			if a, ok := pyx.DictGetOr(aliases, part, nil).(string); ok {
 				usedDirs[a] = true
-			} else if _, has := pyx.JsonObjGet(aliases, part); has {
-				pyx.PtQFail("skill alias that is not a str")
+			} else if _, has := pyx.DictGet(aliases, part); has {
+				pyx.Fail("skill alias that is not a str")
 			} else {
 				usedDirs[part] = true
 			}
 		}
 	}
 	pluginNames := map[string]bool{}
-	pnames, _ := pyx.PtQGet(DbCoachDict(comps, "plugin_skills"), "names", nil).([]any)
+	pnames, _ := pyx.DictGetOr(DbCoachDict(comps, "plugin_skills"), "names", nil).([]any)
 	for _, n := range pnames {
 		s, ok := n.(string)
 		if !ok {
-			pyx.PtQFail("plugin skill name that is not a str")
+			pyx.Fail("plugin skill name that is not a str")
 		}
 		parts := strings.SplitN(s, ":", 2)
 		pluginNames[parts[len(parts)-1]] = true
@@ -509,7 +509,7 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 	details := DbCoachDict(comps, "skills_detail")
 	var inventory []avInvRow
 	if listingEligible {
-		names, _ := pyx.PtQGet(skillInfo, "names", nil).([]any)
+		names, _ := pyx.DictGetOr(skillInfo, "names", nil).([]any)
 		for _, n := range names {
 			name, ok := n.(string)
 			if !ok || name == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
@@ -519,8 +519,8 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 			if !platform.DmIsDir(p) || !avOldEnough(p, now) || usedDirs[name] {
 				continue
 			}
-			d, _ := pyx.PtQGet(details, name, nil).(pyx.JsonObj)
-			tokens := AvIntOr0(pyx.PtQGet(d, "frontmatter_tokens", nil))
+			d, _ := pyx.DictGetOr(details, name, nil).(pyx.Dict)
+			tokens := AvIntOr0(pyx.DictGetOr(d, "frontmatter_tokens", nil))
 			if tokens <= 0 {
 				continue
 			}
@@ -531,7 +531,7 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 				} else {
 					entries, err := os.ReadDir(p)
 					if err != nil {
-						pyx.PtQFail("skill directory that does not list")
+						pyx.Fail("skill directory that does not list")
 					}
 					dup = true
 					for _, e := range entries {
@@ -552,10 +552,10 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 				rows[dbPlanNormalize(u.server)] = u.tokens
 			}
 		}
-		active, _ := pyx.PtQGet(DbCoachDict(management, "mcp_servers"), "active", []any{}).([]any)
+		active, _ := pyx.DictGetOr(DbCoachDict(management, "mcp_servers"), "active", []any{}).([]any)
 		for _, sv := range active {
-			server, _ := sv.(pyx.JsonObj)
-			name, _ := pyx.PtQGet(server, "name", nil).(string)
+			server, _ := sv.(pyx.Dict)
+			name, _ := pyx.DictGetOr(server, "name", nil).(string)
 			called := false
 			if name != "" {
 				want := avAlnumLower(name)
@@ -585,7 +585,7 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 		evidence[row.kind+"\x00"+row.name] = row.tokens
 	}
 
-	var items []pyx.JsonObj
+	var items []pyx.Dict
 	if act.totalRequests > 0 {
 		for _, row := range inventory {
 			tokens := evidence[row.kind+"\x00"+row.name]
@@ -607,7 +607,7 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 			if kind == "unused_mcp" {
 				label = "Disable unused server "
 			}
-			items = append(items, pyx.JsonObj{
+			items = append(items, pyx.Dict{
 				{K: "id", V: kind + ":" + row.name}, {K: "kind", V: kind}, {K: "label", V: label + row.name},
 				{K: "tokens_per_request", V: tokens}, {K: "net_usd_month", V: net}, {K: "own_cost_usd_month", V: 0.0},
 				{K: "basis", V: "0 uses in 30 days; " + pyx.Itoa64(tokens) + " tokens on " + pyx.Itoa64(act.totalRequests) + " requests"},
@@ -617,36 +617,36 @@ func AvBuildPlan(x *AvCtx) pyx.JsonObj {
 	}
 	order := map[string]int{"duplicate_skill": 0, "unused_skill": 1, "unused_mcp": 2}
 	sort.SliceStable(items, func(i, j int) bool {
-		ki, kj := order[pyx.PtQGet(items[i], "kind", "").(string)], order[pyx.PtQGet(items[j], "kind", "").(string)]
+		ki, kj := order[pyx.DictGetOr(items[i], "kind", "").(string)], order[pyx.DictGetOr(items[j], "kind", "").(string)]
 		if ki != kj {
 			return ki < kj
 		}
-		return pyx.PtQGet(items[i], "id", "").(string) < pyx.PtQGet(items[j], "id", "").(string)
+		return pyx.DictGetOr(items[i], "id", "").(string) < pyx.DictGetOr(items[j], "id", "").(string)
 	})
 	advice := AvRecommend(x)
-	if advice != nil && !pyx.PtQTruthy(pyx.PtQGet(advice, "blocked", nil)) {
+	if advice != nil && !pyx.PtQTruthy(pyx.DictGetOr(advice, "blocked", nil)) {
 		items = append(items, avCompactPlanItem(advice))
 	}
-	for _, planner := range []func(*AvCtx) pyx.JsonObj{avColdPlanItem, avKeepwarmPlanItem} {
-		var item pyx.JsonObj
+	for _, planner := range []func(*AvCtx) pyx.Dict{avColdPlanItem, avKeepwarmPlanItem} {
+		var item pyx.Dict
 		if AvCatch(func() { item = planner(x) }) != "" || item == nil {
 			continue
 		}
-		net := pyx.PtQGet(item, "net_usd_month", nil)
+		net := pyx.DictGetOr(item, "net_usd_month", nil)
 		if net == nil || AvFloatOf(net) > 0 {
 			items = append(items, item)
 		}
 	}
-	plan := pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "generated_at", V: dbcore.DbISOFormat(now, time.Local)}, {K: "window_days", V: int64(30)},
+	plan := pyx.Dict{{K: "schema", V: int64(1)}, {K: "generated_at", V: dbcore.ISOFormat(now, time.Local)}, {K: "window_days", V: int64(30)},
 		{K: "items", V: AvItemsAny(items)}}
-	if advice != nil && pyx.PtQTruthy(pyx.PtQGet(advice, "blocked", nil)) {
-		plan = append(plan, pyx.JsonKV{K: "advice", V: pyx.PtQGet(advice, "text", nil)})
+	if advice != nil && pyx.PtQTruthy(pyx.DictGetOr(advice, "blocked", nil)) {
+		plan = append(plan, pyx.DictItem{K: "advice", V: pyx.DictGetOr(advice, "text", nil)})
 	}
-	plan = append(plan, pyx.JsonKV{K: "total_net_usd_month", V: AvTotalNet(items)}, pyx.JsonKV{K: "token", V: AvPlanToken(items)})
+	plan = append(plan, pyx.DictItem{K: "total_net_usd_month", V: AvTotalNet(items)}, pyx.DictItem{K: "token", V: AvPlanToken(items)})
 	return plan
 }
 
-func AvItemsAny(items []pyx.JsonObj) []any {
+func AvItemsAny(items []pyx.Dict) []any {
 	out := make([]any, 0, len(items))
 	for _, it := range items {
 		out = append(out, it)
@@ -655,10 +655,10 @@ func AvItemsAny(items []pyx.JsonObj) []any {
 }
 
 // AvTotalNet is sum(float(i['net_usd_month']) for i in items if not None).
-func AvTotalNet(items []pyx.JsonObj) any {
+func AvTotalNet(items []pyx.Dict) any {
 	var vals []pyx.Num
 	for _, it := range items {
-		if v := pyx.PtQGet(it, "net_usd_month", nil); v != nil {
+		if v := pyx.DictGetOr(it, "net_usd_month", nil); v != nil {
 			vals = append(vals, pyx.Fl(AvFloatOf(v)))
 		}
 	}
@@ -668,8 +668,8 @@ func AvTotalNet(items []pyx.JsonObj) any {
 // avSortedJSON is v with every dict's keys sorted (json.dumps(sort_keys=True)).
 func avSortedJSON(v any) any {
 	switch x := v.(type) {
-	case pyx.JsonObj:
-		out := make(pyx.JsonObj, len(x))
+	case pyx.Dict:
+		out := make(pyx.Dict, len(x))
 		copy(out, x)
 		sort.SliceStable(out, func(i, j int) bool { return out[i].K < out[j].K })
 		for i := range out {
@@ -691,27 +691,27 @@ func avSortedJSON(v any) any {
 }
 
 // AvPlanToken is apply_safe.plan_token(items).
-func AvPlanToken(items []pyx.JsonObj) string {
-	entries := make([]pyx.JsonObj, 0, len(items))
+func AvPlanToken(items []pyx.Dict) string {
+	entries := make([]pyx.Dict, 0, len(items))
 	for _, it := range items {
-		e := pyx.JsonObj{}
+		e := pyx.Dict{}
 		for _, k := range []string{"id", "kind", "tokens_per_request", "model", "per_model", "current", "target"} {
-			e = append(e, pyx.JsonKV{K: k, V: pyx.PtQGet(it, k, nil)})
+			e = append(e, pyx.DictItem{K: k, V: pyx.DictGetOr(it, k, nil)})
 		}
 		for _, k := range []string{"net_usd_month", "own_cost_usd_month"} {
 			var r any
-			if v := pyx.PtQGet(it, k, nil); v != nil {
+			if v := pyx.DictGetOr(it, k, nil); v != nil {
 				r = pyx.RoundN(pyx.Fl(AvFloatOf(v)), 2).F
 			}
-			e = append(e, pyx.JsonKV{K: k, V: r})
+			e = append(e, pyx.DictItem{K: k, V: r})
 		}
 		entries = append(entries, e)
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
-		a, ok1 := pyx.PtQGet(entries[i], "id", nil).(string)
-		b, ok2 := pyx.PtQGet(entries[j], "id", nil).(string)
+		a, ok1 := pyx.DictGetOr(entries[i], "id", nil).(string)
+		b, ok2 := pyx.DictGetOr(entries[j], "id", nil).(string)
 		if !ok1 || !ok2 {
-			pyx.PtQFail("plan item id that is not a str")
+			pyx.Fail("plan item id that is not a str")
 		}
 		return a < b
 	})
@@ -719,6 +719,6 @@ func AvPlanToken(items []pyx.JsonObj) string {
 	for i, e := range entries {
 		list[i] = avSortedJSON(e)
 	}
-	sum := sha256.Sum256([]byte(collect.ColTailDumpsCompact(list)))
+	sum := sha256.Sum256([]byte(collect.TailDumpsCompact(list)))
 	return hex.EncodeToString(sum[:])
 }

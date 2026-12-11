@@ -193,7 +193,7 @@ type PtStore struct {
 	Sid      string
 	StoreDir string
 	DbPath   string
-	db       *platform.SqlDB
+	db       *platform.SQLDB
 	guard    *os.File
 	BusyMS   int
 	// the .pending file enqueue just wrote, handed to the drain that follows
@@ -228,19 +228,19 @@ func MkdirLeafMode(dir string, mode os.FileMode) error {
 	return nil
 }
 
-func (s *PtStore) Connect() (*platform.SqlDB, error) {
+func (s *PtStore) Connect() (*platform.SQLDB, error) {
 	if s.db != nil {
 		return s.db, nil
 	}
 	if err := MkdirLeafMode(s.StoreDir, 0o700); err != nil {
-		return nil, &platform.SqlError{Class: "OSError", Msg: err.Error(), Err: err}
+		return nil, &platform.SQLError{Class: "OSError", Msg: err.Error(), Err: err}
 	}
 	timeout := time.Duration(max(50, s.BusyMS)) * time.Millisecond
-	guard, err := platform.PtOpenGuard(s.DbPath, timeout)
+	guard, err := platform.OpenGuard(s.DbPath, timeout)
 	if err != nil {
 		return nil, err
 	}
-	db, err := platform.SqlConnect(s.DbPath, timeout, true)
+	db, err := platform.SQLConnect(s.DbPath, timeout, true)
 	if err != nil {
 		if guard != nil {
 			guard.Close()
@@ -307,7 +307,7 @@ func (s *PtStore) readSchemaVersion() (int64, bool) {
 			return n, true
 		}
 	case float64:
-		if n, ok := platform.SqlColInt(v); ok {
+		if n, ok := platform.SQLColInt(v); ok {
 			return n, true
 		}
 	}
@@ -348,7 +348,7 @@ func (s *PtStore) ensureFTS(prior int64, hasPrior bool) error {
 	}
 	if PtFTS5Available == nil {
 		// Python probes with CREATE VIRTUAL TABLE _fts5_probe + DROP; this
-		// build registers fts5 on every store connection (platform.SqlConnect withFTS),
+		// build registers fts5 on every store connection (platform.SQLConnect withFTS),
 		// so the probe would always succeed and leaves no row or schema
 		// behind. A busy database fails the statements below instead, with
 		// the same outcome (the index is left for a later call).
@@ -440,7 +440,7 @@ func PtUUID4Hex() string {
 
 // enqueue is session_store_spool.enqueue(store, data): data is the record
 // without "id" (key order as Python builds it).
-func (s *PtStore) Enqueue(data pyx.JsonObj) error {
+func (s *PtStore) Enqueue(data pyx.Dict) error {
 	err := s.enqueueInner(data)
 	var pe *fs.PathError
 	var le *os.LinkError
@@ -450,15 +450,15 @@ func (s *PtStore) Enqueue(data pyx.JsonObj) error {
 	return err
 }
 
-func (s *PtStore) enqueueInner(data pyx.JsonObj) error {
+func (s *PtStore) enqueueInner(data pyx.Dict) error {
 	dir := filepath.Join(s.StoreDir, s.Sid+".spool")
 	if err := MkdirLeafMode(dir, 0o700); err != nil {
 		return err
 	}
 	id := PtUUID4Hex()
 	pending := filepath.Join(dir, id+".pending")
-	rec := append(append(pyx.JsonObj(nil), data...), pyx.JsonKV{K: "id", V: id})
-	payload := pyx.JsonDumps(rec, false, false)
+	rec := append(append(pyx.Dict(nil), data...), pyx.DictItem{K: "id", V: id})
+	payload := pyx.Dumps(rec, false, false)
 	// The temp keeps the <id>.<pid>.writing name the drain skips.
 	tmpName := func() string { return filepath.Join(dir, id+"."+strconv.Itoa(os.Getpid())+".writing") }
 	if err := platform.WriteFileAtomicVia(pending, tmpName, []byte(payload), 0o600, platform.PtSyncStrict); err != nil {
@@ -506,7 +506,7 @@ func pyArg(v any) (any, bool) {
 var ErrPyTypeValue = errors.New("python ValueError/KeyError/TypeError")
 
 // drain is session_store_spool.drain(store, conn) with its defaults.
-func (s *PtStore) drain(db *platform.SqlDB) error {
+func (s *PtStore) drain(db *platform.SQLDB) error {
 	if db.InTransaction() {
 		return nil
 	}
@@ -590,7 +590,7 @@ func (s *PtStore) drain(db *platform.SqlDB) error {
 func IsOSError(err error) bool {
 	var pe *fs.PathError
 	var le *os.LinkError
-	var pd *platform.SqlError
+	var pd *platform.SQLError
 	if errors.As(err, &pd) {
 		return pd.Class == "OSError"
 	}
@@ -599,7 +599,7 @@ func IsOSError(err error) bool {
 
 // applyEvent handles one pending file: ("", nil) when skipped without
 // unlinking, (id, nil) when applied and unlinked.
-func (s *PtStore) ApplyEvent(db *platform.SqlDB, path string) (string, error) {
+func (s *PtStore) ApplyEvent(db *platform.SQLDB, path string) (string, error) {
 	var raw []byte
 	if s.justWritten != nil && path == s.justWrittenPath {
 		raw = s.justWritten
@@ -665,7 +665,7 @@ func (s *PtStore) ApplyEvent(db *platform.SqlDB, path string) (string, error) {
 }
 
 func ptDecodeEvent(raw []byte) (map[string]any, bool) {
-	m, ok := platform.PtParsePayload(raw)
+	m, ok := platform.ParsePayload(raw)
 	if !ok || len(raw) == 0 {
 		return nil, false
 	}
@@ -681,14 +681,14 @@ func evArgs(data map[string]any, keys ...string) ([]any, error) {
 		}
 		a, ok := pyArg(v)
 		if !ok {
-			return nil, &platform.SqlError{Class: "ProgrammingError", Msg: "unsupported type"}
+			return nil, &platform.SQLError{Class: "ProgrammingError", Msg: "unsupported type"}
 		}
 		out = append(out, a)
 	}
 	return out, nil
 }
 
-func (s *PtStore) applyKind(db *platform.SqlDB, kind string, data map[string]any) error {
+func (s *PtStore) applyKind(db *platform.SQLDB, kind string, data map[string]any) error {
 	switch kind {
 	case "intel":
 		a, err := evArgs(data, "tool_name", "tool_use_id", "summary", "output_chars", "timestamp", "tool_use_id", "tool_use_id")
@@ -705,18 +705,18 @@ func (s *PtStore) applyKind(db *platform.SqlDB, kind string, data map[string]any
 			return ErrPyTypeValue
 		}
 		if !ok {
-			return &platform.SqlError{Class: "ProgrammingError", Msg: "values"}
+			return &platform.SQLError{Class: "ProgrammingError", Msg: "values"}
 		}
 		args := make([]any, 0, len(vals))
 		for _, v := range vals {
 			a, ok := pyArg(v)
 			if !ok {
-				return &platform.SqlError{Class: "ProgrammingError", Msg: "unsupported type"}
+				return &platform.SQLError{Class: "ProgrammingError", Msg: "unsupported type"}
 			}
 			args = append(args, a)
 		}
 		if len(args) != 15 {
-			return &platform.SqlError{Class: "ProgrammingError", Msg: "Incorrect number of bindings supplied"}
+			return &platform.SQLError{Class: "ProgrammingError", Msg: "Incorrect number of bindings supplied"}
 		}
 		_, err := db.Exec("INSERT OR IGNORE INTO tool_outputs (tool_use_id, tool_name, tool_type, command_or_path, "+
 			"output_hash, output_chars, output_tokens_est, compressed_preview, timestamp, source_file_path, "+
@@ -762,7 +762,7 @@ func (s *PtStore) applyKind(db *platform.SqlDB, kind string, data map[string]any
 		}
 		var current int64
 		if row != nil {
-			n, ok := platform.SqlColInt(row[0])
+			n, ok := platform.SQLColInt(row[0])
 			if !ok {
 				return ErrPyTypeValue
 			}
@@ -794,12 +794,12 @@ func (s *PtStore) applyKind(db *platform.SqlDB, kind string, data map[string]any
 		}
 		tsArg, ok := pyArg(ts)
 		if !ok {
-			return &platform.SqlError{Class: "ProgrammingError", Msg: "unsupported type"}
+			return &platform.SQLError{Class: "ProgrammingError", Msg: "unsupported type"}
 		}
 		for _, p := range paths {
 			pa, ok := pyArg(p)
 			if !ok {
-				return &platform.SqlError{Class: "ProgrammingError", Msg: "unsupported type"}
+				return &platform.SQLError{Class: "ProgrammingError", Msg: "unsupported type"}
 			}
 			if _, err := db.Exec("INSERT INTO hint_serves (file_path, served_at, credited) VALUES (?, ?, 0) "+
 				"ON CONFLICT(file_path) DO NOTHING", pa, tsArg); err != nil {
@@ -861,7 +861,7 @@ func (s *PtStore) applyKind(db *platform.SqlDB, kind string, data map[string]any
 				existing = append(existing, ds)
 			}
 		}
-		_, err = db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES ('session_decisions', ?)", pyx.JsonDumps(existing, false, false))
+		_, err = db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES ('session_decisions', ?)", pyx.Dumps(existing, false, false))
 		return err
 	}
 	return ErrPyTypeValue // ValueError("unknown spool record")
@@ -884,7 +884,7 @@ func PtColTruthy(v any) bool {
 }
 
 // sweepReceipts is _sweep_stranded_receipts.
-func (s *PtStore) SweepReceipts(db *platform.SqlDB, dir string, already []string) error {
+func (s *PtStore) SweepReceipts(db *platform.SQLDB, dir string, already []string) error {
 	toDelete := append([]string(nil), already...)
 	seen := map[string]bool{}
 	for _, id := range toDelete {

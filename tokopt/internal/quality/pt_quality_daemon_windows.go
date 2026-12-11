@@ -68,7 +68,7 @@ func HomeRedirected(e *platform.Env) bool {
 	}
 	home, _ := platform.UserHome()
 	if home == "" {
-		pyx.PtQFail("Path.home() without USERPROFILE")
+		pyx.Fail("Path.home() without USERPROFILE")
 	}
 	norm := func(p string) string {
 		if a, err := filepath.Abs(p); err == nil {
@@ -99,9 +99,9 @@ func PlanDaemonPulse(e *platform.Env, pluginRoot string) *PtQPulse {
 	if pyx.StripSpace(store.EnvOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || HomeRedirected(e) {
 		return nil // noop-sandbox (frozen at measure import)
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		pyx.PtQFail("snapshot dir this port cannot resolve")
+		pyx.Fail("snapshot dir this port cannot resolve")
 	}
 	if _, err := os.Stat(filepath.Join(snap, ".daemon-thrash")); err == nil {
 		return nil // noop-tombstoned
@@ -122,7 +122,7 @@ func PlanDaemonPulse(e *platform.Env, pluginRoot string) *PtQPulse {
 	}
 	measurePy, err := RpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
-		pyx.PtQFail("measure.py path")
+		pyx.Fail("measure.py path")
 	}
 	if a, err := filepath.Abs(measurePy); err == nil {
 		measurePy = a
@@ -139,15 +139,15 @@ func writeConfigFlag(e *platform.Env, key string, value int64, remaining func() 
 		return
 	}
 	l := platform.NewPtLeaseOS(filepath.Join(dir, ".config.lease"), ptQConfigLockTimeout, true)
-	l.Deadline = platform.PtLeaseDeadline(remaining)
+	l.Deadline = platform.LeaseDeadline(remaining)
 	if !l.Acquire() {
 		return
 	}
 	defer l.Release()
-	cfg := pyx.JsonObj{}
-	f := platform.PtQReadJSON(cfgPath, false)
+	cfg := pyx.Dict{}
+	f := platform.ReadJSONOrSkip(cfgPath, false)
 	if f.State == platform.JsonFileOK {
-		if o, ok := f.V.(pyx.JsonObj); ok {
+		if o, ok := f.V.(pyx.Dict); ok {
 			cfg = o
 		}
 	} else if f.State == platform.JsonFileBadUTF8 {

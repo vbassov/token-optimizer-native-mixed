@@ -62,19 +62,19 @@ var dbFHMessages = map[string]string{
 // the unavailable payload.
 type dbFHAbort struct{}
 
-func dbFHUnavailable() pyx.JsonObj {
-	return pyx.JsonObj{{K: "available", V: false}, {K: "features", V: []any{}}, {K: "warnings", V: int64(0)}}
+func dbFHUnavailable() pyx.Dict {
+	return pyx.Dict{{K: "available", V: false}, {K: "features", V: []any{}}, {K: "warnings", V: int64(0)}}
 }
 
 // dbSmallFeatureHealth is feature_health.collect(TRENDS_DB).
-func dbSmallFeatureHealth(c *dbcore.DbCtx) (out pyx.JsonObj) {
+func dbSmallFeatureHealth(c *dbcore.Ctx) (out pyx.Dict) {
 	if _, aborted := platform.CatchAs[dbFHAbort](func() { out = dbSmallFeatureHealthRaw(c) }); aborted {
 		return dbFHUnavailable()
 	}
 	return out
 }
 
-func dbSmallFeatureHealthRaw(c *dbcore.DbCtx) (out pyx.JsonObj) {
+func dbSmallFeatureHealthRaw(c *dbcore.Ctx) (out pyx.Dict) {
 	if !platform.IsFileFollow(c.TrendsDB) {
 		return dbFHUnavailable()
 	}
@@ -104,7 +104,7 @@ func dbSmallFeatureHealthRaw(c *dbcore.DbCtx) (out pyx.JsonObj) {
 	features := []any{}
 	warnings := int64(0)
 	for _, f := range dbFHFeatures {
-		row := pyx.JsonObj{{K: "feature", V: f.key}, {K: "label", V: f.label}, {K: "events", V: nil}, {K: "earlier_events", V: nil},
+		row := pyx.Dict{{K: "feature", V: f.key}, {K: "label", V: f.label}, {K: "events", V: nil}, {K: "earlier_events", V: nil},
 			{K: "expected", V: nil}, {K: "last_event", V: nil}, {K: "status", V: "unknown"}, {K: "warning", V: false}}
 		if !tables[f.table] {
 			features = append(features, row)
@@ -157,17 +157,17 @@ func dbSmallFeatureHealthRaw(c *dbcore.DbCtx) (out pyx.JsonObj) {
 			exp = *expected
 		}
 		warning := status == "quiet" || status == "no_effect"
-		row = pyx.JsonObj{{K: "feature", V: f.key}, {K: "label", V: f.label}, {K: "events", V: recent}, {K: "earlier_events", V: earlier},
+		row = pyx.Dict{{K: "feature", V: f.key}, {K: "label", V: f.label}, {K: "events", V: recent}, {K: "earlier_events", V: earlier},
 			{K: "expected", V: exp}, {K: "last_event", V: lastEvent}, {K: "status", V: status}, {K: "warning", V: warning}}
 		if msg, ok := dbFHMessages[status]; ok {
-			row = append(row, pyx.JsonKV{K: "message", V: msg})
+			row = append(row, pyx.DictItem{K: "message", V: msg})
 		}
 		if warning {
 			warnings++
 		}
 		features = append(features, row)
 	}
-	return pyx.JsonObj{{K: "available", V: true}, {K: "window_days", V: int64(30)}, {K: "active_days", V: recentActive},
+	return pyx.Dict{{K: "available", V: true}, {K: "window_days", V: int64(30)}, {K: "active_days", V: recentActive},
 		{K: "features", V: features}, {K: "warnings", V: warnings}}
 }
 
@@ -175,7 +175,7 @@ func dbSmallFeatureHealthRaw(c *dbcore.DbCtx) (out pyx.JsonObj) {
 func dbFHInt(v any) int64 {
 	n, ok := v.(int64)
 	if !ok {
-		pyx.PtQFail("db_small_feature_count_not_int")
+		pyx.Fail("db_small_feature_count_not_int")
 	}
 	return n
 }
@@ -205,7 +205,7 @@ func dbFHWhere(column string, names []string, prefix bool) (string, []any) {
 }
 
 // dbFHActiveDays is len(_active_days(conn, tables, start, end)).
-func dbFHActiveDays(db *platform.SqlDB, tables map[string]bool, start, end string) int {
+func dbFHActiveDays(db *platform.SQLDB, tables map[string]bool, start, end string) int {
 	var queries []string
 	if tables["session_log"] {
 		queries = append(queries, "SELECT DISTINCT substr(date, 1, 10) FROM session_log WHERE date >= ? AND date < ?")
@@ -224,7 +224,7 @@ func dbFHActiveDays(db *platform.SqlDB, tables map[string]bool, start, end strin
 		for _, r := range rows {
 			if dbSmallSQLTruthy(r[0]) {
 				if f, isF := r[0].(float64); isF && f == float64(int64(f)) {
-					pyx.PtQFail("db_small_feature_float_day") // hashes like the int
+					pyx.Fail("db_small_feature_float_day") // hashes like the int
 				}
 				days[dbFHDayKey(r[0])] = true
 			}
@@ -273,7 +273,7 @@ type dbFHKept struct {
 }
 
 // dbFHWithoutTwins is _without_twins(...); ok=false is its None.
-func dbFHWithoutTwins(db *platform.SqlDB, table, column string, names []string, twinName string, seconds float64,
+func dbFHWithoutTwins(db *platform.SQLDB, table, column string, names []string, twinName string, seconds float64,
 	since, recentStart string) (dbFHKept, bool) {
 	cols, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
@@ -353,7 +353,7 @@ func dbFHWithoutTwins(db *platform.SqlDB, table, column string, names []string, 
 func dbFHCmdKey(v any) string {
 	if f, isF := v.(float64); isF {
 		if f == float64(int64(f)) {
-			pyx.PtQFail("db_small_feature_float_key")
+			pyx.Fail("db_small_feature_float_key")
 		}
 		return "f" + pyx.FloatStr(f)
 	}
@@ -401,7 +401,7 @@ func dbFHEpoch(v any) (float64, bool) {
 // ok=false is a ValueError of every supported Python (a field out of range);
 // a shape only some versions read hands off.
 func dbFHParseNaive(s string) (time.Time, bool) {
-	unsure := func() { pyx.PtQFail("db_small_feature_isoformat") }
+	unsure := func() { pyx.Fail("db_small_feature_isoformat") }
 	num := func(i, n int) int {
 		v, ok := pyx.Digits(s, i, n)
 		if !ok {

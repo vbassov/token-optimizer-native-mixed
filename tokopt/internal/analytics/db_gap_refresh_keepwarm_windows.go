@@ -43,8 +43,8 @@ const dbGapRfDay = 86400.0
 var dbGapRfBuckets = []int64{3300, 6900, 10500}
 
 // dbGapRfKeepwarm mirrors keepwarm_auto.on_savings_refresh(facade, summary).
-func dbGapRfKeepwarm(c *dbcore.DbCtx) {
-	now := dbcore.DbEpoch(c.Now())
+func dbGapRfKeepwarm(c *dbcore.Ctx) {
+	now := dbcore.Epoch(c.Now())
 	if dbGapRfHistoryFresh(c, now) {
 		return
 	}
@@ -68,12 +68,12 @@ func dbGapRfKeepwarm(c *dbcore.DbCtx) {
 }
 
 // dbGapRfHistoryFresh is `0 <= now - _read_history(facade).get('built_at', 0) < DAY`.
-func dbGapRfHistoryFresh(c *dbcore.DbCtx, now float64) bool {
-	history, isDict := (&keepwarm.DkModCtx{Snap: c.SnapshotDir}).KwReadHistory().(pyx.JsonObj)
+func dbGapRfHistoryFresh(c *dbcore.Ctx, now float64) bool {
+	history, isDict := (&keepwarm.DkModCtx{Snap: c.SnapshotDir}).KwReadHistory().(pyx.Dict)
 	if !isDict {
 		dbGapRfRaise("AttributeError") // .get on a list, str, number or None
 	}
-	built, isNum := pyx.PtQNumOf(pyx.PtQGet(history, "built_at", int64(0)))
+	built, isNum := pyx.NumOf(pyx.DictGetOr(history, "built_at", int64(0)))
 	if !isNum {
 		dbGapRfRaise("TypeError")
 	}
@@ -82,33 +82,33 @@ func dbGapRfHistoryFresh(c *dbcore.DbCtx, now float64) bool {
 }
 
 // dbGapRfRefreshHistory mirrors keepwarm_auto.refresh_history(facade, now).
-func dbGapRfRefreshHistory(c *dbcore.DbCtx, now float64) {
+func dbGapRfRefreshHistory(c *dbcore.Ctx, now float64) {
 	e := dbDetectColEnv(c)
 	var sessions [][]float64
-	for _, f := range collect.ColFindAllJSONLDays(e, 30) {
+	for _, f := range collect.FindAllJSONLDays(e, 30) {
 		var month []float64
 		for _, t := range RpKWTurns(e, f.Path) {
-			if ts := quality.KeepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil && now-30*dbGapRfDay <= *ts && *ts <= now {
+			if ts := quality.KeepwarmEpoch(e.Env, pyx.DictGetOr(t, "timestamp", nil)); ts != nil && now-30*dbGapRfDay <= *ts && *ts <= now {
 				month = append(month, *ts)
 			}
 		}
 		sessions = append(sessions, month)
 	}
 	history := RpKWNewGapHistory(sessions)
-	buckets := pyx.JsonObj{}
+	buckets := pyx.Dict{}
 	for _, elapsed := range dbGapRfBuckets {
 		atRisk, returned := history.Counts(now, float64(elapsed), 3600)
-		buckets = append(buckets, pyx.JsonKV{K: strconv.FormatInt(elapsed, 10),
-			V: pyx.JsonObj{{K: "at_risk", V: int64(atRisk)}, {K: "returned", V: int64(returned)}}})
+		buckets = append(buckets, pyx.DictItem{K: strconv.FormatInt(elapsed, 10),
+			V: pyx.Dict{{K: "at_risk", V: int64(atRisk)}, {K: "returned", V: int64(returned)}}})
 	}
-	output := pyx.JsonObj{{K: "built_at", V: now}, {K: "buckets", V: buckets}}
+	output := pyx.Dict{{K: "built_at", V: now}, {K: "buckets", V: buckets}}
 	dbGapRfMustReplace(filepath.Join(c.SnapshotDir, "keepwarm_return_history.json"), ".keepwarm-history-",
-		pyx.JsonDumps(output, true, false))
+		pyx.Dumps(output, true, false))
 }
 
 // dbGapRfPruneMarkers mirrors keepwarm_auto.prune_markers(facade, now): regular kw2-ended-,
 // kw2-owner- and kw2-stop- files older than 14 days, at most 200, under the state lock.
-func dbGapRfPruneMarkers(c *dbcore.DbCtx, now float64) {
+func dbGapRfPruneMarkers(c *dbcore.Ctx, now float64) {
 	snap := c.SnapshotDir
 	if st, err := os.Stat(snap); err != nil || !st.IsDir() {
 		return

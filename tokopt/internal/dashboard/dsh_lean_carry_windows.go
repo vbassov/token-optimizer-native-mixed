@@ -39,16 +39,16 @@ type dshLeanItem struct {
 }
 
 // dshLeanCarryEvents finishes summary(): rows are _events(days=30); out is `empty`.
-func dshLeanCarryEvents(c *dbcore.DbCtx, out pyx.JsonObj, rows [][]any) pyx.JsonObj {
+func dshLeanCarryEvents(c *dbcore.Ctx, out pyx.Dict, rows [][]any) pyx.Dict {
 	g := analytics.DbGapLeanState(c)
-	tier := dbcore.DbPricingTierData(c, "")
+	tier := dbcore.PricingTierData(c, "")
 	var observed, fallback, carryTokens, priced, withTranscript, missing, noTurns int64
 	carryCost := 0.0
 	details := []any{}
 	for _, r := range rows {
 		for _, v := range r {
 			if _, isBlob := v.([]byte); isBlob {
-				pyx.PtQFail("dsh_lean_carry_blob_column")
+				pyx.Fail("dsh_lean_carry_blob_column")
 			}
 		}
 		item, it, ok := carryScore(g, r, tier)
@@ -78,8 +78,8 @@ func dshLeanCarryEvents(c *dbcore.DbCtx, out pyx.JsonObj, rows [][]any) pyx.Json
 			noTurns++
 		}
 	}
-	out = dshSet(out, "threshold_source_counts", pyx.JsonObj{{K: "observed_auto", V: observed}, {K: "fallback", V: fallback}})
-	out = append(out, pyx.JsonKV{K: "event_details", V: details})
+	out = dshSet(out, "threshold_source_counts", pyx.Dict{{K: "observed_auto", V: observed}, {K: "fallback", V: fallback}})
+	out = append(out, pyx.DictItem{K: "event_details", V: details})
 	out = dshSet(out, "available", true)
 	out = dshSet(out, "events", int64(len(rows)))
 	out = dshSet(out, "events_with_transcript", withTranscript)
@@ -91,19 +91,19 @@ func dshLeanCarryEvents(c *dbcore.DbCtx, out pyx.JsonObj, rows [][]any) pyx.Json
 }
 
 // carryScore is _score_event(row, m, tier_data); ok=false is an exception it lets escape.
-func carryScore(g *analytics.DbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
+func carryScore(g *analytics.DbGapLean, r []any, tier *prices.ColTier) (item pyx.Dict, it dshLeanItem, ok bool) {
 	if _, raised := platform.CatchAs[analytics.DbGapLeanRaise](func() { item, it, ok = carryScoreRaw(g, r, tier) }); raised {
 		return nil, dshLeanItem{}, false
 	}
 	return item, it, ok
 }
 
-func carryScoreRaw(g *analytics.DbGapLean, r []any, tier *prices.ColTier) (item pyx.JsonObj, it dshLeanItem, ok bool) {
+func carryScoreRaw(g *analytics.DbGapLean, r []any, tier *prices.ColTier) (item pyx.Dict, it dshLeanItem, ok bool) {
 	row := analytics.DbGapLeanRow{Id: r[0], Ts: r[1], Tokens: r[2], SessionID: r[4], SessionUUID: r[5], Model: r[6], Detail: r[7]}
 	sid := g.SidFor(row)
 	avoided := analytics.DbGapLeanInt(row.Tokens)
 	it.stopped = "no_transcript"
-	build := func() (pyx.JsonObj, dshLeanItem, bool) {
+	build := func() (pyx.Dict, dshLeanItem, bool) {
 		var session, source any
 		if sid != "" {
 			session = sid
@@ -111,7 +111,7 @@ func carryScoreRaw(g *analytics.DbGapLean, r []any, tier *prices.ColTier) (item 
 		if it.source != "" {
 			source = it.source
 		}
-		return pyx.JsonObj{{K: "event_id", V: r[0]}, {K: "session", V: session}, {K: "event_ts", V: r[1]}, {K: "avoided_tokens", V: avoided},
+		return pyx.Dict{{K: "event_id", V: r[0]}, {K: "session", V: session}, {K: "event_ts", V: r[1]}, {K: "avoided_tokens", V: avoided},
 			{K: "logged_cost_usd", V: r[3]}, {K: "turns", V: it.turns}, {K: "carry_tokens", V: it.carry},
 			{K: "carry_cost_usd", V: it.cost}, {K: "stopped_by", V: it.stopped}, {K: "priced", V: it.priced},
 			{K: "threshold_source", V: source}}, it, true
@@ -149,7 +149,7 @@ func carryScoreRaw(g *analytics.DbGapLean, r []any, tier *prices.ColTier) (item 
 	}
 	n := int64(len(turns))
 	if n > 0 && avoided > math.MaxInt64/n {
-		pyx.PtQFail("dsh_lean_carry_tokens_range")
+		pyx.Fail("dsh_lean_carry_tokens_range")
 	}
 	it.turns, it.carry = n, avoided*n
 	it.cost = pyx.RoundN(pyx.Fl(cost), 6).F
@@ -175,18 +175,18 @@ func carryThreshold(g *analytics.DbGapLean, path string) (int64, string, bool) {
 			!bytes.Contains(lb, []byte(`\u`)) {
 			continue
 		}
-		v, err := pyx.JsonLoads(pyx.CmDecodeUTF8Replace(lb))
+		v, err := pyx.Loads(pyx.CmDecodeUTF8Replace(lb))
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("dsh_lean_carry_json_unsure")
+			pyx.Fail("dsh_lean_carry_json_unsure")
 		}
 		if err != nil {
 			continue
 		}
-		rec, isDict := v.(pyx.JsonObj)
+		rec, isDict := v.(pyx.Dict)
 		if !isDict || store.ColTruthy(collect.ColGet(rec, "isSidechain")) {
 			continue
 		}
-		meta, metaDict := collect.ColGet(rec, "compactMetadata").(pyx.JsonObj)
+		meta, metaDict := collect.ColGet(rec, "compactMetadata").(pyx.Dict)
 		if ledger.ColCtdJSONEqStr(collect.ColGet(rec, "type"), "system") && ledger.ColCtdJSONEqStr(collect.ColGet(rec, "subtype"), "compact_boundary") &&
 			metaDict && ledger.ColCtdJSONEqStr(collect.ColGet(meta, "trigger"), "auto") {
 			if f, ok := dshLeanPreTokens(collect.ColGet(meta, "preTokens")); ok && (!seen || f < least) {
@@ -197,11 +197,11 @@ func carryThreshold(g *analytics.DbGapLean, path string) (int64, string, bool) {
 		if !ledger.ColCtdJSONEqStr(collect.ColGet(rec, "type"), "assistant") {
 			continue
 		}
-		msg, isDict := collect.ColGet(rec, "message").(pyx.JsonObj)
+		msg, isDict := collect.ColGet(rec, "message").(pyx.Dict)
 		if !isDict {
 			continue
 		}
-		usage, isDict := collect.ColGet(msg, "usage").(pyx.JsonObj)
+		usage, isDict := collect.ColGet(msg, "usage").(pyx.Dict)
 		if !isDict {
 			continue
 		}
@@ -222,25 +222,25 @@ func dshLeanPreTokens(v any) (float64, bool) {
 	case json.Number:
 		f, err := x.Float64()
 		if err != nil || f >= 9e15 {
-			pyx.PtQFail("dsh_lean_carry_pre_tokens_range")
+			pyx.Fail("dsh_lean_carry_pre_tokens_range")
 		}
 		return f, f > 0
 	case float64:
 		if x > 0 {
-			pyx.PtQFail("dsh_lean_carry_pre_tokens_infinite") // Infinity
+			pyx.Fail("dsh_lean_carry_pre_tokens_infinite") // Infinity
 		}
 	}
 	return 0, false
 }
 
 // dshLeanCacheRead is _cache_read_rate(_card_for(m, model, ctx, tier_data, fallback_key)).
-func dshLeanCacheRead(c *dbcore.DbCtx, tier *prices.ColTier, model any, ctx int64, fallback any) float64 {
+func dshLeanCacheRead(c *dbcore.Ctx, tier *prices.ColTier, model any, ctx int64, fallback any) float64 {
 	var card map[string]float64
 	if s, isStr := model.(string); isStr && s != "" {
 		p := ctx
-		card = dbcore.DbPricingExactCard(c, s, "", &p) // None for a model that is not a str
+		card = dbcore.PricingExactCard(c, s, "", &p) // None for a model that is not a str
 	}
-	if card == nil && dbcore.DbPricingSQLTruthy(fallback) && tier != nil {
+	if card == nil && dbcore.PricingSQLTruthy(fallback) && tier != nil {
 		if s, isStr := fallback.(string); isStr {
 			card = tier.Models[s]
 		}

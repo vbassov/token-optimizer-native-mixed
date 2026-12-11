@@ -62,7 +62,7 @@ func ucHits(text string, signals []string) (n int) {
 }
 
 // ucRoute is routing_advisor.recommend(task, "claude").
-func ucRoute(task string) pyx.JsonObj {
+func ucRoute(task string) pyx.Dict {
 	if r := []rune(task); len(r) > 8192 {
 		task = string(r[:8192])
 	}
@@ -112,10 +112,10 @@ func ucRoute(task string) pyx.JsonObj {
 		rank = min(rank+1, len(ucEfforts)-1)
 	}
 	effort := ucEfforts[rank]
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "significance", V: sig}, {K: "confidence", V: conf}, {K: "category", V: cat}, {K: "tier", V: tier},
 		{K: "model", V: model}, {K: "effort", V: effort}, {K: "effort_kind", V: "native"}, {K: "effort_knob", V: "effort level"},
-		{K: "floor", V: pyx.JsonObj{{K: "min_tier", V: minTier}, {K: "min_effort", V: minEffort}}},
+		{K: "floor", V: pyx.Dict{{K: "min_tier", V: minTier}, {K: "min_effort", V: minEffort}}},
 		{K: "why", V: sig + " task (" + conf + " confidence, " + cat + ") -> " + tier + " model at " + effort + " effort"},
 	}
 }
@@ -146,12 +146,12 @@ func ucRouteTask(args []string) string {
 
 func RunRoute(args []string) int {
 	rec := ucRoute(ucRouteTask(args))
-	out := platform.PtTextStdout(os.Stdout)
+	out := platform.TextStdout(os.Stdout)
 	if settings.ContainsStr(args, "--json") {
-		_, _ = io.WriteString(out, pyx.JsonDumps(rec, true, false)+"\n")
+		_, _ = io.WriteString(out, pyx.Dumps(rec, true, false)+"\n")
 		return 0
 	}
-	get := func(k string) string { v, _ := pyx.JsonObjGet(rec, k); s, _ := v.(string); return s }
+	get := func(k string) string { v, _ := pyx.DictGet(rec, k); s, _ := v.(string); return s }
 	_, _ = io.WriteString(out, "  model:  "+get("model")+"\n  effort: "+get("effort")+"  ("+get("effort_knob")+
 		")\n  why:    "+get("why")+"\n")
 	return 0

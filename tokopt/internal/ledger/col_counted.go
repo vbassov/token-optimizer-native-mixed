@@ -85,13 +85,13 @@ func colCtdGuard(body func()) {
 }
 
 // colCtdExec is conn.execute(...) whose sqlite3.Error ends the pass.
-func colCtdExec(db *platform.SqlDB, sql string, args ...any) {
+func colCtdExec(db *platform.SQLDB, sql string, args ...any) {
 	if _, err := db.Exec(sql, args...); err != nil {
 		ColCtdRaise()
 	}
 }
 
-func colCtdQueryRow(db *platform.SqlDB, sql string, args ...any) []any {
+func colCtdQueryRow(db *platform.SQLDB, sql string, args ...any) []any {
 	row, err := db.QueryRow(sql, args...)
 	if err != nil {
 		ColCtdRaise()
@@ -99,7 +99,7 @@ func colCtdQueryRow(db *platform.SqlDB, sql string, args ...any) []any {
 	return row
 }
 
-func colCtdCommit(db *platform.SqlDB) {
+func colCtdCommit(db *platform.SQLDB) {
 	if err := db.Commit(); err != nil {
 		ColCtdRaise()
 	}
@@ -177,7 +177,7 @@ func ColCtdIntConv(v any) (int64, int) {
 			return 0, ctdIntRaises
 		}
 		return n, CtdIntOK
-	case nil, pyx.JsonObj, []any:
+	case nil, pyx.Dict, []any:
 		return 0, ctdIntRaises
 	}
 	store.ColFail("counted_int_of_unexpected_type")
@@ -221,7 +221,7 @@ func colCtdFloatOr0(v any) float64 {
 type ColCtdRow map[string]any
 
 // ColCtdStoredRows is _counted_stored_rows(conn): rows in table order, by key.
-func ColCtdStoredRows(db *platform.SqlDB) ([]ColCtdRow, map[string]ColCtdRow) {
+func ColCtdStoredRows(db *platform.SQLDB) ([]ColCtdRow, map[string]ColCtdRow) {
 	st, _, err := db.C.Prepare("SELECT * FROM counted_reread")
 	if err != nil {
 		ColCtdRaise()
@@ -263,62 +263,62 @@ func ColCtdStoredRows(db *platform.SqlDB) ([]ColCtdRow, map[string]ColCtdRow) {
 }
 
 // colCtdDetail is _counted_pricing_detail(raw).
-func colCtdDetail(raw any) pyx.JsonObj {
+func colCtdDetail(raw any) pyx.Dict {
 	switch x := raw.(type) {
 	case nil:
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	case string:
 		if x == "" {
-			return pyx.JsonObj{}
+			return pyx.Dict{}
 		}
-		v, err := pyx.JsonLoads(x)
+		v, err := pyx.Loads(x)
 		if errors.Is(err, pyx.ErrPyJSONUnsure) {
 			store.ColFail("counted_pricing_detail_json")
 		}
-		if o, ok := v.(pyx.JsonObj); ok && err == nil {
+		if o, ok := v.(pyx.Dict); ok && err == nil {
 			return o
 		}
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	case int64, float64:
-		return pyx.JsonObj{} // json.loads(0 or "{}") / TypeError
+		return pyx.Dict{} // json.loads(0 or "{}") / TypeError
 	}
 	if b, ok := raw.([]byte); ok && len(b) == 0 {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	store.ColFail("counted_pricing_detail_blob")
 	return nil
 }
 
-func ColCtdRowDetail(r ColCtdRow) pyx.JsonObj { return colCtdDetail(r["pricing_detail"]) }
+func ColCtdRowDetail(r ColCtdRow) pyx.Dict { return colCtdDetail(r["pricing_detail"]) }
 
-func ColCtdGet(o pyx.JsonObj, k string) any {
-	v, _ := pyx.JsonObjGet(o, k)
+func ColCtdGet(o pyx.Dict, k string) any {
+	v, _ := pyx.DictGet(o, k)
 	return v
 }
 
 // colCtdGetDef is d.get(k, def).
-func colCtdGetDef(o pyx.JsonObj, k string, def any) any {
-	if v, ok := pyx.JsonObjGet(o, k); ok {
+func colCtdGetDef(o pyx.Dict, k string, def any) any {
+	if v, ok := pyx.DictGet(o, k); ok {
 		return v
 	}
 	return def
 }
 
 // colCtdSet is dict(o, k=v) for one key: a key already there keeps its place.
-func colCtdSet(o pyx.JsonObj, k string, v any) pyx.JsonObj {
+func colCtdSet(o pyx.Dict, k string, v any) pyx.Dict {
 	for i := range o {
 		if o[i].K == k {
 			o[i].V = v
 			return o
 		}
 	}
-	return append(o, pyx.JsonKV{K: k, V: v})
+	return append(o, pyx.DictItem{K: k, V: v})
 }
 
 // ---- schema / meta ----------------------------------------------------------------
 
 // colCtdReprice is _reprice_counted_rows_once(conn) (sqlite3.Error -> False).
-func colCtdReprice(db *platform.SqlDB) {
+func colCtdReprice(db *platform.SQLDB) {
 	run := func() error {
 		cols, err := db.Query("PRAGMA table_info(counted_reread)")
 		if err != nil {
@@ -359,7 +359,7 @@ func colCtdReprice(db *platform.SqlDB) {
 }
 
 // ColCtdCandidates is _counted_candidate_events(conn).
-func ColCtdCandidates(db *platform.SqlDB) []ColCtdEvent {
+func ColCtdCandidates(db *platform.SQLDB) []ColCtdEvent {
 	seT := store.ColCountedTable(db, "savings_events")
 	ceT := store.ColCountedTable(db, "compression_events")
 	sql := "SELECT 'se:'||id, session_uuid, timestamp, " +
@@ -403,7 +403,7 @@ func ColCtdCandidates(db *platform.SqlDB) []ColCtdEvent {
 }
 
 // ColCtdSessionPath is _counted_session_path(conn, session_uuid): ok=false is None.
-func ColCtdSessionPath(e *store.ColEnv, db *platform.SqlDB, uuid any) (string, bool) {
+func ColCtdSessionPath(e *store.ColEnv, db *platform.SQLDB, uuid any) (string, bool) {
 	row, err := db.QueryRow("SELECT jsonl_path FROM session_log WHERE session_uuid = ? ORDER BY id DESC LIMIT 1", ColBind(uuid))
 	if err != nil && store.ColDBErr(err) == nil {
 		panic(err)
@@ -588,7 +588,7 @@ func colCtdPrefixMatches(p *ColCtdProof, size, sha any) bool {
 }
 
 // colCtdMarkIncomplete is _counted_mark_incomplete(conn, key, detail, proof).
-func colCtdMarkIncomplete(db *platform.SqlDB, key string, detail pyx.JsonObj, proof *ColCtdProof) {
+func colCtdMarkIncomplete(db *platform.SQLDB, key string, detail pyx.Dict, proof *ColCtdProof) {
 	d := ColCopyObj(detail)
 	d = colCtdSet(d, "refresh_incomplete", true)
 	d = colCtdSet(d, "attempted_version", ColCtdPricingVersion)
@@ -610,10 +610,10 @@ func colCtdCanRelocate(old ColCtdRow, key, source string, ts any, tokens int64, 
 }
 
 // colCtdStoreScore is _counted_store_score(...).
-func colCtdStoreScore(db *platform.SqlDB, key, source string, uuid, ts any, tokens int64, score colCtdScore, mtime float64,
+func colCtdStoreScore(db *platform.SQLDB, key, source string, uuid, ts any, tokens int64, score colCtdScore, mtime float64,
 	proof *ColCtdProof, old ColCtdRow, basis string, allowUnobserved bool, appendCheck func(ColCtdRow) bool,
 	identityVerified bool) bool {
-	detail := pyx.JsonObj{}
+	detail := pyx.Dict{}
 	if old != nil {
 		detail = ColCtdRowDetail(old)
 	}
@@ -649,9 +649,9 @@ func colCtdStoreScore(db *platform.SqlDB, key, source string, uuid, ts any, toke
 	if !score.Observed && !allowUnobserved {
 		return false
 	}
-	nd := pyx.JsonObj{}
+	nd := pyx.Dict{}
 	for i, k := range ColCtdCoverage {
-		nd = append(nd, pyx.JsonKV{K: k, V: score.Cov[i]})
+		nd = append(nd, pyx.DictItem{K: k, V: score.Cov[i]})
 	}
 	scope := score.scope
 	if scope == "" {
@@ -666,22 +666,22 @@ func colCtdStoreScore(db *platform.SqlDB, key, source string, uuid, ts any, toke
 		mb = basis
 	}
 	nd = append(nd,
-		pyx.JsonKV{K: "oneshot_class_premium_usd", V: colCtdRound6(score.classPremium)},
-		pyx.JsonKV{K: "reread_miss_turns", V: score.missTurns},
-		pyx.JsonKV{K: "reread_miss_premium_usd", V: colCtdRound6(score.missPremium)},
-		pyx.JsonKV{K: "version", V: ColCtdPricingVersion},
-		pyx.JsonKV{K: "refresh_incomplete", V: false},
-		pyx.JsonKV{K: "scope", V: scope},
-		pyx.JsonKV{K: "resolved_agent", V: agent},
-		pyx.JsonKV{K: "magnitude_basis", V: mb},
-		pyx.JsonKV{K: "file_size", V: proof.size},
-		pyx.JsonKV{K: "file_sha256", V: proof.sha})
+		pyx.DictItem{K: "oneshot_class_premium_usd", V: colCtdRound6(score.classPremium)},
+		pyx.DictItem{K: "reread_miss_turns", V: score.missTurns},
+		pyx.DictItem{K: "reread_miss_premium_usd", V: colCtdRound6(score.missPremium)},
+		pyx.DictItem{K: "version", V: ColCtdPricingVersion},
+		pyx.DictItem{K: "refresh_incomplete", V: false},
+		pyx.DictItem{K: "scope", V: scope},
+		pyx.DictItem{K: "resolved_agent", V: agent},
+		pyx.DictItem{K: "magnitude_basis", V: mb},
+		pyx.DictItem{K: "file_size", V: proof.size},
+		pyx.DictItem{K: "file_sha256", V: proof.sha})
 	colCtdExec(db, "INSERT OR REPLACE INTO counted_reread (event_key,source,session_uuid,event_ts,"+
 		"event_month,tokens,oneshot_usd,reread_tokens,reread_usd,turns_counted,"+
 		"transcript_mtime,computed_at,pricing_detail) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
 		key, source, ColBind(uuid), ColBind(ts), pyx.RuneHead(colCtdStrTS(ts), 7), tokens, colCtdRound6(score.oneshotUSD),
 		score.rereadTokens, colCtdRound6(score.RereadUSD), score.turnsCounted, mtime,
-		pyx.PtPyNowISO(time.Now()), ColDumps(nd))
+		pyx.PyNowISO(time.Now()), ColDumps(nd))
 	return true
 }
 
@@ -722,7 +722,7 @@ func ColCountedUpdate(e *store.ColEnv, maxSessions int, deadlineSeconds float64)
 	return st.pending
 }
 
-func colCtdUpdate(e *store.ColEnv, db *platform.SqlDB, maxSessions int, deadline float64, st *colCtdUpdStats) {
+func colCtdUpdate(e *store.ColEnv, db *platform.SQLDB, maxSessions int, deadline float64, st *colCtdUpdStats) {
 	started := Monotonic(e)
 	colCtdReprice(db)
 	colCtdCommit(db) // the event grouping below reads transcripts' paths: not under the write lock
@@ -821,7 +821,7 @@ func colCtdFreshEvent(stored map[string]ColCtdRow, direct map[string]string, key
 }
 
 // colCtdSession is one session of the todo loop.
-func colCtdSession(e *store.ColEnv, db *platform.SqlDB, t colCtdTodo, stored map[string]ColCtdRow, direct map[string]string,
+func colCtdSession(e *store.ColEnv, db *platform.SQLDB, t colCtdTodo, stored map[string]ColCtdRow, direct map[string]string,
 	mod map[string]colCtdModFeature, tables dbcore.UpsPriceTables, st *colCtdUpdStats) {
 	path, evs := t.path, t.grp.evs
 	var proof *ColCtdProof
@@ -947,7 +947,7 @@ func colCtdSession(e *store.ColEnv, db *platform.SqlDB, t colCtdTodo, stored map
 				oldSize = v
 			}
 		}
-		pk := strings.ToLower(evPath) + "|" + pyx.JsonDumps(oldSize, true, false) + "|" +
+		pk := strings.ToLower(evPath) + "|" + pyx.Dumps(oldSize, true, false) + "|" +
 			strconv.FormatInt(before.ModTime().UnixNano(), 10) + "|" + strconv.FormatInt(before.Size(), 10)
 		evProof, have := proofs[pk]
 		if !have {

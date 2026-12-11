@@ -231,6 +231,6 @@ func FaAsURI(path string) string {
 	return b.String()
 }
 
-func PtNormcase(p string) string {
+func Normcase(p string) string {
 	return strings.ToLower(strings.ReplaceAll(p, "/", `\`))
 }

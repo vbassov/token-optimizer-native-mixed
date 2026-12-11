@@ -6,27 +6,27 @@ import (
 )
 
 // db_guard.go: the one deferred guard of the dashboard units. A unit's entry
-// point defers DbGuard(spec): a hand-off of the reused collect / compute code
+// point defers Guard(spec): a hand-off of the reused collect / compute code
 // (store.ColFail, store.ColDBFail, fallback) or an emulated Python exception the unit lets
-// escape becomes pyx.PtQFail(spec.prefix + reason); every other panic goes on.
+// escape becomes pyx.Fail(spec.prefix + reason); every other panic goes on.
 
 // guardKind is a panic payload that a unit's guard translates besides the
 // three hand-offs every guard translates (store.ColHandoff, pyx.FallbackErr, store.ColDBError).
 type guardKind uint
 
 const (
-	gkSvCore  guardKind = 1 << iota // DbSvCoreRaise: "uncaught_<what>"
-	gkCache                         // DbCacheRaise: "uncaught_<why>"
-	gkSvRoute                       // DbSvRouteRaise: "uncaught_<kind>"
-	gkEffect                        // DbEffectRaise: "uncaught_<class>"
-	gkRunway                        // DbRunwayExc: "uncaught_<what>"
-	gkSvStory                       // DbSvStoryExc: "uncaught_<what>"
+	gkSvCore  guardKind = 1 << iota // SvCoreRaise: "uncaught_<what>"
+	gkCache                         // CacheRaise: "uncaught_<why>"
+	gkSvRoute                       // SvRouteRaise: "uncaught_<kind>"
+	gkEffect                        // EffectRaise: "uncaught_<class>"
+	gkRunway                        // RunwayExc: "uncaught_<what>"
+	gkSvStory                       // SvStoryExc: "uncaught_<what>"
 	gkDkMod                         // DkModExc: "uncaught_<class>"
 	gkCounted                       // ColCtdAbort: "uncaught_counted"
-	gkTrends                        // DbTrendsRaise
+	gkTrends                        // TrendsRaise
 	gkStruct                        // SsStructRaise
 	gkMisc                          // SsMiscAbort
-	gkPlan                          // DbPlanRaise
+	gkPlan                          // PlanRaise
 	gkDBError                       // store.ColDBError: "db_error" (every guard translates it)
 )
 
@@ -39,7 +39,7 @@ type guardSpec struct {
 
 // The units' guards.
 var (
-	DbCacheGuard   = guardSpec{prefix: "db_cache_"}
+	CacheGuard     = guardSpec{prefix: "db_cache_"}
 	DbDetectGuard  = guardSpec{prefix: "db_detect_"}
 	DbEffectGuard  = guardSpec{prefix: "db_effect_"}
 	dbPricingGuard = guardSpec{prefix: "db_pricing_"}
@@ -55,15 +55,15 @@ var (
 		kinds: gkSvCore | gkCache | gkSvRoute | gkSvStory | gkDkMod | gkCounted}
 )
 
-// DbGuard is deferred by a unit's entry point (it must be the deferred call
+// Guard is deferred by a unit's entry point (it must be the deferred call
 // itself: recover only works there).
-func DbGuard(g guardSpec) {
+func Guard(g guardSpec) {
 	r := recover()
 	if r == nil {
 		return
 	}
 	if why, ok := g.why(r); ok {
-		pyx.PtQFail(g.prefix + why)
+		pyx.Fail(g.prefix + why)
 	}
 	panic(r)
 }
@@ -82,27 +82,27 @@ func (g guardSpec) why(r any) (string, bool) {
 		k, why = gkDBError, "db_error"
 	case ColCtdAbort:
 		k, why = gkCounted, "uncaught_counted"
-	case DbSvCoreRaise:
+	case SvCoreRaise:
 		k, why = gkSvCore, "uncaught_"+ColReasonSlug(r.What)
-	case DbCacheRaise:
+	case CacheRaise:
 		k, why = gkCache, "uncaught_"+ColReasonSlug(r.Why)
-	case DbSvRouteRaise:
+	case SvRouteRaise:
 		k, why = gkSvRoute, "uncaught_"+ColReasonSlug(r.Kind)
-	case DbEffectRaise:
+	case EffectRaise:
 		k, why = gkEffect, "uncaught_"+ColReasonSlug(r.Class)
-	case DbRunwayExc:
+	case RunwayExc:
 		k, why = gkRunway, "uncaught_"+ColReasonSlug(r.What)
-	case DbSvStoryExc:
+	case SvStoryExc:
 		k, why = gkSvStory, "uncaught_"+ColReasonSlug(r.What)
 	case DkModExc:
 		k, why = gkDkMod, "uncaught_"+ColReasonSlug(r.Class)
-	case DbTrendsRaise:
+	case TrendsRaise:
 		k = gkTrends
 	case SsStructRaise:
 		k = gkStruct
 	case SsMiscAbort:
 		k = gkMisc
-	case DbPlanRaise:
+	case PlanRaise:
 		k = gkPlan
 	default:
 		return "", false

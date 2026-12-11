@@ -17,9 +17,9 @@ import (
 
 var rkEvents = []string{"savings_events", "compression_events", "counted_reread"}
 
-func rkLedger(t *testing.T) *platform.SqlDB {
+func rkLedger(t *testing.T) *platform.SQLDB {
 	t.Helper()
-	db, err := platform.SqlConnect(filepath.Join(t.TempDir(), "trends.db"), 5*time.Second, false)
+	db, err := platform.SQLConnect(filepath.Join(t.TempDir(), "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func rkLedger(t *testing.T) *platform.SqlDB {
 	return db
 }
 
-func rkCounts(t *testing.T, db *platform.SqlDB) map[string]int64 {
+func rkCounts(t *testing.T, db *platform.SQLDB) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, table := range append([]string{"session_log"}, rkEvents...) {
@@ -55,7 +55,7 @@ func rkCounts(t *testing.T, db *platform.SqlDB) map[string]int64 {
 		if err != nil || row == nil {
 			t.Fatalf("count %s: %v", table, err)
 		}
-		out[table], _ = platform.SqlColInt(row[0])
+		out[table], _ = platform.SQLColInt(row[0])
 	}
 	return out
 }

@@ -27,7 +27,7 @@ func TestDbSbarQualityLookup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	c := &dbcore.DbCtx{RuntimeDir: root, Env: &platform.Env{CacheDir: legacy}, Getenv: func(string) string { return "" }}
+	c := &dbcore.Ctx{RuntimeDir: root, Env: &platform.Env{CacheDir: legacy}, Getenv: func(string) string { return "" }}
 	write := func(dir, name, body string, age time.Duration) {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
@@ -39,11 +39,11 @@ func TestDbSbarQualityLookup(t *testing.T) {
 		}
 	}
 	score := func(v any) string {
-		o, ok := v.(pyx.JsonObj)
+		o, ok := v.(pyx.Dict)
 		if !ok {
 			return "none"
 		}
-		return fmt.Sprint(pyx.PtQGet(o, "score", nil))
+		return fmt.Sprint(pyx.DictGetOr(o, "score", nil))
 	}
 	mine := `C:\Users\me\.claude\projects\C--work-b\abcdef-123.jsonl`
 

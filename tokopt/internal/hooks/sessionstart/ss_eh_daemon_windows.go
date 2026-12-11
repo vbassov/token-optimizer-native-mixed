@@ -14,7 +14,7 @@ package sessionstart
 //	keepwarm_plist      lifecycle._heal_keepwarm_plist_path
 //	console_flash       daemon._heal_windows_console_flash
 //
-// What these blocks cannot judge is skipped (pyx.PtQFail) before anything is
+// What these blocks cannot judge is skipped (pyx.Fail) before anything is
 // written.
 
 import (
@@ -47,7 +47,7 @@ func init() {
 // detached `tokopt daemon-revive` child (stdio DEVNULL, the hook process's
 // environment and cwd) unless remote-lean or sandboxed.
 func ssEHDaemonReviveFirst(c *settings.SsCtx) {
-	if keepwarm.SsDmnRemoteLean(c) || SsDmnSandboxed(c) {
+	if keepwarm.SsDmnRemoteLean(c) || DmnSandboxed(c) {
 		return // noop-remote / noop-sandbox
 	}
 	argv := quality.DmReviveArgv(c.Plan.Root)
@@ -66,7 +66,7 @@ func ssEHDaemonReviveFirst(c *settings.SsCtx) {
 // ssEHDaemonUpdate is the daemon auto-update: an installed task that does not
 // start this plugin version's binary is moved to it.
 func ssEHDaemonUpdate(c *settings.SsCtx) {
-	if SsDmnSandboxed(c) || c.Lean {
+	if DmnSandboxed(c) || c.Lean {
 		return
 	}
 	ssDmn2MoveTask(c)
@@ -77,22 +77,22 @@ func ssEHDaemonUpdate(c *settings.SsCtx) {
 // verified-live daemon, the noop-install-failed systemMessage and a due
 // install / restart.
 func ssEHDaemonEnsure(c *settings.SsCtx) {
-	if SsDmnSandboxed(c) || keepwarm.SsDmnRemoteLean(c) {
+	if DmnSandboxed(c) || keepwarm.SsDmnRemoteLean(c) {
 		return // noop-sandbox / noop-remote
 	}
 	if pyx.PtQTruthy(c.ReadConfigFlag("daemon_disabled", false)) {
 		return // noop-disabled
 	}
-	if SsDmnMarkerPresent(c) {
+	if DmnMarkerPresent(c) {
 		if SsDmnVerifyPort() {
-			SsDmnClearMarker(c)
+			DmnClearMarker(c)
 			return // noop-healthy
 		}
-		reason, ok := SsDmnInstallFailedReason(c)
+		reason, ok := DmnInstallFailedReason(c)
 		if !ok || reason == "" { // `_mk_reason or 'reason unknown'`
 			reason = "reason unknown"
 		}
-		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage",
+		c.Print(pyx.Dumps(pyx.Dict{{K: "systemMessage",
 			V: "  [Token Optimizer] Dashboard daemon self-heal disabled: " +
 				"install failed permanently (" + reason + "). " +
 				"Retry: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon"}}, true, false))
@@ -126,16 +126,16 @@ func ssEHKeepwarmRepair(c *settings.SsCtx) {}
 // com.token-optimizer.keepwarm.plist) never exists, so the heal is False;
 // one that does exist is not handled.
 func ssEHKeepwarmPlist(c *settings.SsCtx) {
-	if SsDmnSandboxed(c) {
+	if DmnSandboxed(c) {
 		return
 	}
 	home, ok := platform.UserHome()
 	if !ok {
-		pyx.PtQFail("home for the keep-warm plist")
+		pyx.Fail("home for the keep-warm plist")
 	}
 	plist := filepath.Join(home, "Library", "LaunchAgents", "com.token-optimizer.keepwarm.plist")
 	if st, err := os.Stat(plist); err == nil && st.Mode().IsRegular() {
-		pyx.PtQFail("keepwarm_plist_present")
+		pyx.Fail("keepwarm_plist_present")
 	}
 }
 
@@ -143,7 +143,7 @@ func ssEHKeepwarmPlist(c *settings.SsCtx) {
 // window, re-register a Scheduled Task whose action flashes a console (an old
 // Python launcher) or points at nothing.
 func ssEHConsoleFlash(c *settings.SsCtx) {
-	if SsDmnResurrectionBlocked(c) {
+	if DmnResurrectionBlocked(c) {
 		return
 	}
 	if ssDmnNowS()-ssDmnFlagFloat(c, "last_windows_task_action_check") < ssDmnThrottleS(c) {

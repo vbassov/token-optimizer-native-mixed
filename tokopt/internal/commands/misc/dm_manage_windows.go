@@ -22,7 +22,7 @@ func DmManageContext() (*settingspkg.SsCtx, bool) {
 	if !ok {
 		return nil, false
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		return nil, false
 	}
@@ -90,12 +90,12 @@ func DmRecordSkillRestore(c *settingspkg.SsCtx, name string) {
 	ts := settingspkg.SsStructNowISO(settingspkg.SsMiscNow())
 	for _, t := range settingspkg.SsStructLoadTrims(settingspkg.SsStructReadJSONL(path)) {
 		if settingspkg.SsStructObjVal(t.Row, "component") == "skills" && settingspkg.SsStructObjVal(t.Row, "item") == name && !pyx.PtQTruthy(t.ClosedAt) {
-			_ = settingspkg.SsStructAppend(path, pyx.JsonObj{{K: "kind", V: "close"}, {K: "trim_id", V: t.Id}, {K: "ts", V: ts}, {K: "reason", V: "skill restored"}})
+			_ = settingspkg.SsStructAppend(path, pyx.Dict{{K: "kind", V: "close"}, {K: "trim_id", V: t.Id}, {K: "ts", V: ts}, {K: "reason", V: "skill restored"}})
 		}
 	}
 }
 
-func dmMCPSettings(c *settingspkg.SsCtx) (pyx.JsonObj, bool) {
+func dmMCPSettings(c *settingspkg.SsCtx) (pyx.Dict, bool) {
 	settings, ok := settingspkg.SsSettingsReadForWrite(c)
 	return settings, ok && len(settings) > 0
 }
@@ -106,7 +106,7 @@ func DmDisableMCP(c *settingspkg.SsCtx, name string) bool {
 		return false
 	}
 	active, disabled := analytics.DmServers(settings, "mcpServers"), analytics.DmServers(settings, analytics.DmDisabledMCPKey)
-	config, has := pyx.JsonObjGet(active, name)
+	config, has := pyx.DictGet(active, name)
 	if !has {
 		return false
 	}
@@ -123,7 +123,7 @@ func DmEnableMCP(c *settingspkg.SsCtx, name string) bool {
 		return false
 	}
 	active, disabled := analytics.DmServers(settings, "mcpServers"), analytics.DmServers(settings, analytics.DmDisabledMCPKey)
-	config, has := pyx.JsonObjGet(disabled, name)
+	config, has := pyx.DictGet(disabled, name)
 	if !has {
 		return false
 	}

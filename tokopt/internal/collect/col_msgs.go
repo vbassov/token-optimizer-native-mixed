@@ -9,7 +9,7 @@ package collect
 // dollars nor messages. Rows stored before that rule carry no
 // messages_version stamp:
 //
-//   - current side (ColMessagesSQL): an unstamped collector row counts as having
+//   - current side (MessagesSQL): an unstamped collector row counts as having
 //     no messages, because a replayed reply there makes today look cheaper per
 //     message and would raise a saving;
 //   - baseline side (ColBaselineMessagesSQL): the stored count stands, because
@@ -37,15 +37,15 @@ import (
 const colMessagesVersion = 1
 
 var (
-	ColMessagesSQL = "CASE WHEN usage_parser_version IS NOT NULL AND COALESCE(messages_version,0)<" +
+	MessagesSQL = "CASE WHEN usage_parser_version IS NOT NULL AND COALESCE(messages_version,0)<" +
 		strconv.Itoa(colMessagesVersion) + " THEN 0 ELSE COALESCE(message_count,0) END"
 	ColBaselineMessagesSQL = "COALESCE(message_count,0)"
 )
 
-// ColReplayedReplies is session_activity.replayed_replies(before, after): {day:
+// ReplayedReplies is session_activity.replayed_replies(before, after): {day:
 // replies} of requests another transcript already counted (their net usage has
 // zero calls). before/after are the request maps around netting.
-func ColReplayedReplies(before, after *colReqs) map[string]int64 {
+func ReplayedReplies(before, after *colReqs) map[string]int64 {
 	out := map[string]int64{}
 	if before == nil || after == nil {
 		return out
@@ -61,33 +61,33 @@ func ColReplayedReplies(before, after *colReqs) map[string]int64 {
 		if !has {
 			continue
 		}
-		if n := ColGetDef(net, "n", int64(1)); store.ColTruthy(n) && ColPyInt(n) > 0 {
+		if n := GetDef(net, "n", int64(1)); store.ColTruthy(n) && PyInt(n) > 0 {
 			continue
 		}
 		seen[base] = true
-		out[pyx.PtQStr(ColGet(u, "day"))]++
+		out[pyx.Str(ColGet(u, "day"))]++
 	}
 	return out
 }
 
 // colNetReplayedMessages is session_activity.net_replayed_messages: a copy of
 // per-day metrics without the replies a copy replayed.
-func colNetReplayedMessages(metrics pyx.JsonObj, before, after *colReqs) pyx.JsonObj {
-	replayed := ColReplayedReplies(before, after)
+func colNetReplayedMessages(metrics pyx.Dict, before, after *colReqs) pyx.Dict {
+	replayed := ReplayedReplies(before, after)
 	if len(replayed) == 0 {
 		return metrics
 	}
-	out := make(pyx.JsonObj, len(metrics))
+	out := make(pyx.Dict, len(metrics))
 	for i, kv := range metrics {
 		out[i] = kv
-		row, isDict := kv.V.(pyx.JsonObj)
+		row, isDict := kv.V.(pyx.Dict)
 		n, hit := replayed[kv.K]
 		if !hit || !isDict {
 			continue
 		}
 		have := int64(0)
 		if v := ColGet(row, "message_count"); store.ColTruthy(v) {
-			have = ColPyInt(v)
+			have = PyInt(v)
 		}
 		out[i].V = quality.JsonObjSet(ledger.ColCopyObj(row), "message_count", max(0, have-n))
 	}
@@ -109,11 +109,11 @@ func colBilledDays(reqs *colReqs) map[string]bool {
 		var sum int64
 		for _, f := range []string{"inp", "out", "cr", "cc"} {
 			if v := ColGet(u, f); store.ColTruthy(v) {
-				sum += ColPyInt(v)
+				sum += PyInt(v)
 			}
 		}
 		if sum > 0 {
-			out[pyx.PtQStr(ColGet(u, "day"))] = true
+			out[pyx.Str(ColGet(u, "day"))] = true
 		}
 	}
 	return out
@@ -123,18 +123,18 @@ func colBilledDays(reqs *colReqs) map[string]bool {
 // start, end): the messages on billed days inside [start, end], net of copies.
 // An undated count is kept only when every billed request falls on one day;
 // ok=false is a multiday one (missing, never the whole session).
-func colWindowMessages(parsed pyx.JsonObj, before, after *colReqs, start, end string) (int64, bool) {
+func colWindowMessages(parsed pyx.Dict, before, after *colReqs, start, end string) (int64, bool) {
 	billed := colBilledDays(after)
-	daily, isDict := ColGet(parsed, "daily_metrics").(pyx.JsonObj)
+	daily, isDict := ColGet(parsed, "daily_metrics").(pyx.Dict)
 	if !isDict || len(daily) == 0 {
-		for d := range colBilledDays(ColReqsOf(ColGet(parsed, "request_usage"))) {
+		for d := range colBilledDays(ReqsOf(ColGet(parsed, "request_usage"))) {
 			billed[d] = true
 		}
 		if len(billed) > 1 {
 			return 0, false
 		}
 		if v := ColGet(parsed, "message_count"); store.ColTruthy(v) {
-			return ColPyInt(v), true
+			return PyInt(v), true
 		}
 		return 0, true
 	}
@@ -143,9 +143,9 @@ func colWindowMessages(parsed pyx.JsonObj, before, after *colReqs, start, end st
 		if !billed[kv.K] || kv.K < start || kv.K > end {
 			continue
 		}
-		if row, ok := kv.V.(pyx.JsonObj); ok {
+		if row, ok := kv.V.(pyx.Dict); ok {
 			if v := ColGet(row, "message_count"); store.ColTruthy(v) {
-				sum += ColPyInt(v)
+				sum += PyInt(v)
 			}
 		}
 	}
@@ -163,7 +163,7 @@ const (
 // colSharesNothing is upgrade_drain_control._shares_nothing(conn, owner): whether
 // the claims prove the owner shares no request (no claim proves nothing), and
 // the claims read.
-func colSharesNothing(db *platform.SqlDB, owner int64) (bool, int, error) {
+func colSharesNothing(db *platform.SQLDB, owner int64) (bool, int, error) {
 	rows, err := db.Query("SELECT EXISTS(SELECT 1 FROM usage_request_claims b WHERE b.request_hash=a.request_hash "+
 		"AND b.owner_hash<>a.owner_hash) FROM usage_request_claims a WHERE a.owner_hash=?", owner)
 	if err != nil {
@@ -185,7 +185,7 @@ func colSharesNothing(db *platform.SqlDB, owner int64) (bool, int, error) {
 // hook pass reads at most colMsgStampRows rows and colMsgStampClaims claims;
 // a drain runs to the end. The once marker is set only when no row is left.
 // Returns the number stamped; a database error stops it quietly.
-func colStampUnsharedMessages(e *store.ColEnv, db *platform.SqlDB) int {
+func colStampUnsharedMessages(e *store.ColEnv, db *platform.SQLDB) int {
 	total := 0
 	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY)"); err != nil {
 		return 0
@@ -196,14 +196,14 @@ func colStampUnsharedMessages(e *store.ColEnv, db *platform.SqlDB) int {
 	if _, err := db.Exec(colBfMetaTable); err != nil {
 		return 0
 	}
-	_, windowEnd, hasWindow := ColTailPretoolWindow(e)
+	_, windowEnd, hasWindow := TailPretoolWindow(e)
 	bounded := e.Drain == ""
 	for {
 		cursor := int64(1) << 62
 		if row, err := db.QueryRow("SELECT value FROM token_optimizer_meta WHERE key=?", colMsgStampCursor); err != nil {
 			return total
 		} else if row != nil {
-			if n, err := strconv.ParseInt(pyx.PtQStr(row[0]), 10, 64); err == nil {
+			if n, err := strconv.ParseInt(pyx.Str(row[0]), 10, 64); err == nil {
 				cursor = n
 			}
 		}
@@ -220,16 +220,16 @@ func colStampUnsharedMessages(e *store.ColEnv, db *platform.SqlDB) int {
 				left = true
 				break
 			}
-			last = ColPyInt(r[0])
+			last = PyInt(r[0])
 			path, isStr := r[1].(string)
-			parser, parsed := platform.SqlColInt(r[2])
-			stamped, _ := platform.SqlColInt(r[3])
-			day := pyx.PtQStr(r[4])
+			parser, parsed := platform.SQLColInt(r[2])
+			stamped, _ := platform.SQLColInt(r[3])
+			day := pyx.Str(r[4])
 			if !isStr || path == "" || !parsed || parser < colUsageParserVersion || stamped >= colMessagesVersion ||
 				(hasWindow && r[4] != nil && day != "" && pyx.RuneHead(day, 10) <= windowEnd) {
 				continue
 			}
-			proven, read, err := colSharesNothing(db, ColStableHash63(colUsageOwnerID(path)))
+			proven, read, err := colSharesNothing(db, StableHash63(colUsageOwnerID(path)))
 			if err != nil {
 				return total
 			}

@@ -44,13 +44,13 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
 		}
 	}
 	if !settings.SsStructExists(e.dbPath) {
-		return &faResult{stdout: keepwarm.McCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
+		return &faResult{stdout: keepwarm.McCmdText(platform.PluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	tz, tzSet := os.LookupEnv("TZ")
 	now := platform.MtLocalNaive(time.Now(), tz, tzSet) // datetime.now(), as the CRT reads TZ
 	var allowed map[string]bool
 	if serve {
-		allowed = map[string]bool{"127.0.0.1": true, "localhost": true, "[::1]": true, maint.MtLower(host): true}
+		allowed = map[string]bool{"127.0.0.1": true, "localhost": true, "[::1]": true, maint.Lower(host): true}
 	}
 
 	ro := e.faOpenRO()
@@ -88,14 +88,14 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
     `)
 	ro.close()
 
-	unpriced := pyx.JsonObj{} // model -> sessions; GROUP BY model keeps the keys distinct
+	unpriced := pyx.Dict{} // model -> sessions; GROUP BY model keeps the keys distinct
 	for _, r := range unpricedRows {
 		model, ok := faColStr(r[0])
 		if !ok {
 			continue
 		}
 		if pyx.GT(faOr0(r[2]), pyx.I(0)) && !e.loadPricing().isPriced(model) {
-			unpriced = append(unpriced, pyx.JsonKV{K: model, V: faColInt(r[1])})
+			unpriced = append(unpriced, pyx.DictItem{K: model, V: faColInt(r[1])})
 		}
 	}
 
@@ -113,7 +113,7 @@ func (e *faEnv) cmdDashboard(args []string) *faResult {
 		res.post = func(out io.Writer) int { return faServe(out, host, port, allowed, path) }
 	} else {
 		res.post = func(out io.Writer) int {
-			if err := FaStartFile(path); err != nil {
+			if err := StartFile(path); err != nil {
 				_, _ = io.WriteString(out, "\n  Could not auto-open browser. Open manually:\n  "+platform.FaAsURI(path)+"\n")
 			}
 			return 0
@@ -135,7 +135,7 @@ func faWriteAtomic(path, text string) error {
 var faHTMLEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&#x27;")
 
 // faEsc is the page's esc(s): html.escape(str(s)).
-func faEsc(v any) string { return faHTMLEscaper.Replace(pyx.PtQStr(v)) }
+func faEsc(v any) string { return faHTMLEscaper.Replace(pyx.Str(v)) }
 
 // faSysName is sys_names.get(system, system).
 func faSysName(v any) any {
@@ -173,10 +173,10 @@ var faSeverityColors = map[string]string{
 
 // faDashboardHTML is _generate_dashboard_html(...); unpriced is the
 // unpriced_models dict (model -> sessions).
-func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRows [][]any, unpriced pyx.JsonObj, now time.Time) string {
+func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRows [][]any, unpriced pyx.Dict, now time.Time) string {
 	daily := make([]any, 0, len(dailyRows))
 	for _, r := range dailyRows {
-		daily = append(daily, pyx.JsonObj{
+		daily = append(daily, pyx.Dict{
 			{K: "date", V: faColAny(r[0])},
 			{K: "system", V: faColAny(r[1])},
 			{K: "runs", V: faColAny(r[2])},
@@ -188,20 +188,20 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 	}
 
 	// Waste cards and the severity tally.
-	sevCounts := pyx.JsonObj{{K: "critical", V: int64(0)}, {K: "high", V: int64(0)}, {K: "medium", V: int64(0)}, {K: "low", V: int64(0)}}
+	sevCounts := pyx.Dict{{K: "critical", V: int64(0)}, {K: "high", V: int64(0)}, {K: "medium", V: int64(0)}, {K: "low", V: int64(0)}}
 	usds := make([]pyx.Num, 0, len(wasteRows))
 	var wasteHTML strings.Builder
 	for _, r := range wasteRows {
 		sev, ok := faColAny(r[3]).(string)
 		if !ok {
-			pyx.PtQFail("fleet_waste severity that is not text")
+			pyx.Fail("fleet_waste severity that is not text")
 		}
 		usd := faOr0(r[6])
 		fix := faColAny(r[9])
 		if !pyx.PtQTruthy(fix) {
 			fix = ""
 		}
-		sevCounts = maint.MtInc(sevCounts, sev, 1)
+		sevCounts = maint.Inc(sevCounts, sev, 1)
 		usds = append(usds, usd)
 
 		savings := ""
@@ -257,7 +257,7 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
       <div class="card">
         <div class="card-header"><span>` + faEsc(faSysName(system)) + `</span><span class="label">` + faEsc(system) + `</span></div>
         <div class="metric-large">` + faFmtCost(cost) + `</div>
-        <div class="metric-sub">` + maint.MtComma(n) + ` runs over ` + days.Str() + ` days</div>
+        <div class="metric-sub">` + maint.Comma(n) + ` runs over ` + days.Str() + ` days</div>
         <div class="mini-stats">
           <div class="mini-stat-item"><span class="mini-val">` + faF(pyx.DivN(avgDur, pyx.I(60)).Float(), 0) + `m</span><span class="mini-label">avg duration</span></div>
           <div class="mini-stat-item"><span class="mini-val">` + faF(pctEmpty.Float(), 0) + `%</span><span class="mini-label">empty runs</span></div>
@@ -267,19 +267,19 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 	}
 
 	// Model mix grouped by system, in first-seen order.
-	models := pyx.JsonObj{}
+	models := pyx.Dict{}
 	at := map[string]int{}
 	for _, r := range mixRows {
 		system, ok := faColAny(r[0]).(string)
 		if !ok {
-			pyx.PtQFail("fleet_runs system that is not text")
+			pyx.Fail("fleet_runs system that is not text")
 		}
-		entry := pyx.JsonObj{{K: "model", V: faColAny(r[1])}, {K: "runs", V: faColAny(r[2])}, {K: "cost", V: faOr0(r[3]).Value()}}
+		entry := pyx.Dict{{K: "model", V: faColAny(r[1])}, {K: "runs", V: faColAny(r[2])}, {K: "cost", V: faOr0(r[3]).Value()}}
 		i, seen := at[system]
 		if !seen {
 			i = len(models)
 			at[system] = i
-			models = append(models, pyx.JsonKV{K: system, V: []any{}})
+			models = append(models, pyx.DictItem{K: system, V: []any{}})
 		}
 		models[i].V = append(models[i].V.([]any), entry)
 	}
@@ -297,7 +297,7 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 		projHTML.WriteString(`
         <div class="proj-row">
           <span class="proj-name">` + faEsc(project) + `</span>
-          <span class="proj-stat">` + maint.MtComma(n) + ` runs</span>
+          <span class="proj-stat">` + maint.Comma(n) + ` runs</span>
           <span class="proj-stat">` + faFmtTokens(tokens) + ` tok</span>
           <span class="proj-cost">` + faFmtCost(cost) + `</span>
         </div>`)
@@ -319,7 +319,7 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 		banner = `
       <div class="unpriced-banner">
         <strong>&#9888; Cost is understated.</strong>
-        ` + maint.MtItoa(faSumCounts(unpriced)) + ` session(s) ran on ` + strconv.Itoa(len(unpriced)) + ` model(s) with no pricing data
+        ` + maint.Itoa(faSumCounts(unpriced)) + ` session(s) ran on ` + strconv.Itoa(len(unpriced)) + ` model(s) with no pricing data
         (` + strings.Join(esc, ", ") + `), counted here as <strong>$0.00 &mdash; unknown, not free</strong>.
         Add rates to <code>` + faEsc(e.dbDir+`\pricing.json`) + `</code> to price them.
       </div>`
@@ -340,7 +340,7 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 		if !ok {
 			color = "var(--c-text-dim)"
 		}
-		sevHTML.WriteString(`<div style="margin-bottom:4px;"><span style="color:` + color + `">` + maint.MtItoa(n) + `</span> ` + kv.K + `</div>`)
+		sevHTML.WriteString(`<div style="margin-bottom:4px;"><span style="color:` + color + `">` + maint.Itoa(n) + `</span> ` + kv.K + `</div>`)
 	}
 
 	or := func(s, empty string) string {
@@ -361,20 +361,20 @@ func (e *faEnv) faDashboardHTML(dailyRows, wasteRows, statRows, mixRows, projRow
 		"@@COST_UNDERSTATED@@", understated,
 		"@@SYSTEM_COUNT@@", strconv.Itoa(len(statRows)),
 		"@@TOTAL_WASTE@@", faFmtCost(totalWaste),
-		"@@SYS_OVERVIEW@@", or(sys, keepwarm.McCmdText(platform.PtPluginRoot, `<div class="empty-state">No systems scanned yet.<br>Run: python3 fleet.py scan</div>`)),
-		"@@WASTE_HTML@@", or(wasteHTML.String(), keepwarm.McCmdText(platform.PtPluginRoot, `<div class="empty-state">No waste patterns detected.<br>Run: python3 fleet.py audit</div>`)),
+		"@@SYS_OVERVIEW@@", or(sys, keepwarm.McCmdText(platform.PluginRoot, `<div class="empty-state">No systems scanned yet.<br>Run: python3 fleet.py scan</div>`)),
+		"@@WASTE_HTML@@", or(wasteHTML.String(), keepwarm.McCmdText(platform.PluginRoot, `<div class="empty-state">No waste patterns detected.<br>Run: python3 fleet.py audit</div>`)),
 		"@@SYS_SYSTEMS@@", or(sys, `<div class="empty-state">No data yet.</div>`),
 		"@@PROJ_HTML@@", or(projHTML.String(), `<div class="empty-state" style="padding: var(--s-3);">No project data.</div>`),
 		"@@ACTIVE_DAYS@@", activeDays.Str(),
 		"@@SEV_BREAKDOWN@@", or(sevHTML.String(), `<span style="color:var(--c-success)">Clean fleet</span>`),
-		"@@DAILY_JSON@@", pyx.JsonDumps(daily, true, false),
-		"@@MODEL_JSON@@", pyx.JsonDumps(models, true, false),
-	).Replace(keepwarm.McCmdText(platform.PtPluginRoot, faDashTpl)) // its Quick Commands
+		"@@DAILY_JSON@@", pyx.Dumps(daily, true, false),
+		"@@MODEL_JSON@@", pyx.Dumps(models, true, false),
+	).Replace(keepwarm.McCmdText(platform.PluginRoot, faDashTpl)) // its Quick Commands
 }
 
-// FaStartFile is os.startfile(path): ShellExecuteW with the path as an
+// StartFile is os.startfile(path): ShellExecuteW with the path as an
 // argument (no command line, no console).
-func FaStartFile(path string) error {
+func StartFile(path string) error {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return err
@@ -385,7 +385,7 @@ func FaStartFile(path string) error {
 // faServe is _serve_dashboard(host, port): that one page and nothing else,
 // refused when the Host header names another server.
 func faServe(out io.Writer, host string, port int64, allowed map[string]bool, page string) int {
-	errOut := platform.PtTextStdout(os.Stderr)
+	errOut := platform.TextStdout(os.Stderr)
 	portS := strconv.FormatInt(port, 10)
 	ln, err := net.Listen("tcp4", net.JoinHostPort(host, portS))
 	if err != nil {

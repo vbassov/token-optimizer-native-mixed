@@ -15,7 +15,7 @@ import (
 // settings.json path.
 func ssTestCtx(t *testing.T, root string) (*SsCtx, string) {
 	t.Helper()
-	_, claudeDir := testkit.SnIsolate(t, &platform.PtPluginRoot)
+	_, claudeDir := testkit.Isolate(t, &platform.PluginRoot)
 	snap := filepath.Join(t.TempDir(), "snap")
 	c := &SsCtx{Plan: HookPlan{Root: root}, Home: claudeDir, Snap: snap, Now: time.Now(), Env: &platform.Env{
 		ClaudeDir: claudeDir,
@@ -35,7 +35,7 @@ func ssTestCtx(t *testing.T, root string) (*SsCtx, string) {
 // user-prompt-submit` line is.
 func TestSsQualityCacheHookPresentVerbNeedsFrontDoor(t *testing.T) {
 	group := func(cmd string) []any {
-		return []any{pyx.JsonObj{{K: "hooks", V: []any{pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: cmd}}}}}}
+		return []any{pyx.Dict{{K: "hooks", V: []any{pyx.Dict{{K: "type", V: "command"}, {K: "command", V: cmd}}}}}}
 	}
 	for _, tc := range []struct {
 		cmd  string
@@ -66,9 +66,9 @@ func TestSsEHQualityBarKeepsUserStatuslineBesideLookalikeHook(t *testing.T) {
   }
 }
 `
-	testkit.SnWrite(t, settings, body)
+	testkit.WriteFile(t, settings, body)
 	SsEHQualityBar(c)
-	got, _ := testkit.SnRead(t, settings)
+	got, _ := testkit.ReadFile(t, settings)
 	if got != body {
 		t.Fatalf("settings.json changed:\n%s", got)
 	}

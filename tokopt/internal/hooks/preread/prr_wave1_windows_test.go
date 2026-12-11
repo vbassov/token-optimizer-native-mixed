@@ -24,7 +24,7 @@ func prrW1File(t *testing.T, name, content string) string {
 // A file that is not UTF-8 is read like errors="replace", not handed off.
 func TestPtTextReadReplacesInvalidUTF8(t *testing.T) {
 	p := prrW1File(t, "a.py", "a\xffb\r\n")
-	if got, _, ok := posttool.PtTextRead(p); !ok || got != "a�b\n" {
+	if got, _, ok := posttool.TextRead(p); !ok || got != "a�b\n" {
 		t.Fatalf("got %q %v", got, ok)
 	}
 	if _, ok := prrSummarizeFile(p, prrNewRelatedBudget()); !ok {
@@ -61,7 +61,7 @@ func TestPrrResolveMissingAndRefreshGone(t *testing.T) {
 	if _, ok := posttool.PrrResolveMissing(p + "."); ok {
 		t.Fatal("a trailing dot must not be judged")
 	}
-	if job, ok := posttool.PtRefreshPlan(p); !ok || job == nil {
+	if job, ok := posttool.RefreshPlan(p); !ok || job == nil {
 		t.Fatal("refresh plan of a vanished file")
 	}
 }

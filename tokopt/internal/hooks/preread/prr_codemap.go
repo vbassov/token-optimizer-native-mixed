@@ -59,19 +59,19 @@ func prrPlanCodemap(snap, filePath string) (*checkpoint.PrrCodemapNote, bool) {
 	if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
 		return nil, false // a BOM: json.loads refuses it, not followed here
 	}
-	v, jerr := pyx.JsonLoads(string(raw))
+	v, jerr := pyx.Loads(string(raw))
 	if jerr == pyx.ErrPyJSONUnsure {
 		return nil, false
 	}
-	data, isObj := v.(pyx.JsonObj)
+	data, isObj := v.(pyx.Dict)
 	if jerr != nil || !isObj || len(data) == 0 {
 		return nil, true // {} (a non-object counts as {} too)
 	}
 	// paths = data.get("paths") or {}; .get on anything but a dict raises: swallowed
-	pv, _ := pyx.JsonObjGet(data, "paths")
-	var paths pyx.JsonObj
+	pv, _ := pyx.DictGet(data, "paths")
+	var paths pyx.Dict
 	if pyx.TruthyAny(pv) {
-		po, isMap := pv.(pyx.JsonObj)
+		po, isMap := pv.(pyx.Dict)
 		if !isMap {
 			return nil, true
 		}
@@ -84,7 +84,7 @@ func prrPlanCodemap(snap, filePath string) (*checkpoint.PrrCodemapNote, bool) {
 		}
 	}
 	// float(data.get("until") or 0) < now
-	uv, _ := pyx.JsonObjGet(data, "until")
+	uv, _ := pyx.DictGet(data, "until")
 	until := 0.0
 	if pyx.TruthyAny(uv) {
 		switch x := uv.(type) {
@@ -108,7 +108,7 @@ func prrPlanCodemap(snap, filePath string) (*checkpoint.PrrCodemapNote, bool) {
 			return nil, true // TypeError, swallowed
 		}
 	}
-	if until < platform.PtNow() {
+	if until < platform.Now() {
 		return &checkpoint.PrrCodemapNote{Pending: pending, Expired: true}, true
 	}
 	if !pyx.TruthyAny(ids) {
@@ -145,7 +145,7 @@ func prrCodemapNoteRun(n *checkpoint.PrrCodemapNote, snap string) {
 	if err := store.MkdirLeafMode(snap, 0o777); err != nil {
 		return
 	}
-	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
+	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
 	if err != nil {
 		return
 	}
@@ -173,7 +173,7 @@ func prrCodemapNoteRun(n *checkpoint.PrrCodemapNote, snap string) {
 			}
 		}
 	}
-	now := platform.PtNow()
+	now := platform.Now()
 	for _, id := range n.Ids {
 		if _, err := db.Exec("INSERT INTO codemap_reads VALUES (?,?,?)", id, n.Path, now); err != nil {
 			_ = db.Rollback()

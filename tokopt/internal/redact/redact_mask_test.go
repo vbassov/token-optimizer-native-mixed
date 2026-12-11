@@ -94,7 +94,7 @@ var rdMaskCommandFamilies = []struct{ text, frag string }{
 // letter newer than Unicode 15.0 is redacted, for every pattern family.
 func TestRedactNewerLetterGluedSecrets(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	check := func(fams []struct{ text, frag string }, command bool) {
 		for _, l := range rdNewerLetters {
 			for _, c := range fams {
@@ -113,7 +113,7 @@ func TestRedactNewerLetterGluedSecrets(t *testing.T) {
 	check(rdMaskCommandFamilies, true)
 
 	// The masked pass is what catches these: Go's tables alone miss them.
-	e, err := RdEngineGet()
+	e, err := EngineGet()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,12 +134,12 @@ func TestRedactNewerLetterGluedSecrets(t *testing.T) {
 // the Go-table reading takes whole and the non-word one only in part).
 func TestRedactNewerLetterNeverLess(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	for _, in := range []string{"password=1234Ɤabcdef", "user\U00010D70name:pw1234@host.example.com"} {
 		py, native := rdTestReadings(t, in, true)
-		got, ok := RedactCredentials(in, true)
+		got, ok := Credentials(in, true)
 		if !ok {
-			t.Fatalf("redact(%q) refused: %s", in, RdRefusalTag())
+			t.Fatalf("redact(%q) refused: %s", in, RefusalTag())
 		}
 		if got != native {
 			t.Errorf("redact(%q) = %q, want the Go-table result %q (non-word reading %q)", in, got, native, py)
@@ -154,11 +154,11 @@ func TestRedactNewerLetterNeverLess(t *testing.T) {
 // (CPython's: newer letters are non-word) and the Go-table pass.
 func rdTestReadings(t *testing.T, in string, command bool) (py, native string) {
 	t.Helper()
-	e, err := RdEngineGet()
+	e, err := EngineGet()
 	if err != nil {
 		t.Fatal(err)
 	}
-	py, _, err = RdMaskedPass(in, nil, func(s string) (string, []int32, error) { return e.RedactT(s, command, true) })
+	py, _, err = MaskedPass(in, nil, func(s string) (string, []int32, error) { return e.RedactT(s, command, true) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func rdLeakedWindow(out string, refs []string, secret string) string {
 // first) are redacted in full or refused, never stored with secret text.
 func TestRedactNewerLetterAnchorConsumed(t *testing.T) {
 	home := rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	cases := []struct {
 		in      string
 		secrets []string
@@ -216,7 +216,7 @@ func TestRedactNewerLetterAnchorConsumed(t *testing.T) {
 		if !hit {
 			t.Errorf("%q: neither reading redacts the secrets (py %q, go %q): the case shows nothing", in, py, native)
 		}
-		out, why := RedactCredentialsWhy(in, command)
+		out, why := CredentialsWhy(in, command)
 		if why != "" {
 			if why != RdRefuseDisagree {
 				t.Errorf("%q refused with %q", in, why)
@@ -234,13 +234,13 @@ func TestRedactNewerLetterAnchorConsumed(t *testing.T) {
 	}
 
 	rdSeedPatterns(t, filepath.Join(home, ".claude"), `{"patterns": [{"regex": "\\bMYCO-[A-Za-z0-9.]{8,}\\b", "label": "myco"}]}`, "")
-	if st, why := RdCustomLoad(); why != "" || len(st.Patterns) != 1 {
+	if st, why := CustomLoad(); why != "" || len(st.Patterns) != 1 {
 		t.Fatalf("load: why=%q", why)
 	}
 	in := "x MYCO-abcdefgh.SECRETTAILzzꟋ y"
 	check(in, []string{"abcdefgh.SECRETTAILzz"}, false)
 	long := strings.Repeat("filler words here ", 4) + in + " and " + strings.Repeat("more text ", 10)
-	out, why := RdRedactForCutWhy(long, 20, 10, nil)
+	out, why := ForCutWhy(long, 20, 10, nil)
 	if strings.Contains(out, "SECRETTAIL") || (why != "" && why != "the redactor refused ("+RdRefuseDisagree+")") {
 		t.Errorf("rdRedactForCutWhy: %q %q", out, why)
 	}
@@ -251,8 +251,8 @@ func TestRedactNewerLetterAnchorConsumed(t *testing.T) {
 // pass gives the untracked text, and its origins point at equal runes, in order.
 func TestRedactNewerLetterFuzz(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
-	e, err := RdEngineGet()
+	t.Cleanup(CustomReset)
+	e, err := EngineGet()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestRedactNewerLetterFuzz(t *testing.T) {
 			}
 			last = o
 		}
-		out, why := RedactCredentialsWhy(in, command)
+		out, why := CredentialsWhy(in, command)
 		if why != "" {
 			if why != RdRefuseDisagree {
 				t.Fatalf("%q refused with %q", in, why)
@@ -348,8 +348,8 @@ func unicodeDisagreePct(n, of int) string {
 // Go-table pass, and the tracked pass gives the same text.
 func TestRedactNoNewerLetterUnchanged(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
-	e, err := RdEngineGet()
+	t.Cleanup(CustomReset)
+	e, err := EngineGet()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,7 +380,7 @@ func TestRedactNoNewerLetterUnchanged(t *testing.T) {
 // for "i" in a keyword. Without U+0130 Python's str.find path does not.
 func TestRedactDottedCapitalI(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	const ph = "[CREDENTIAL REDACTED: Secret assignment]"
 	for in, want := range map[string]string{
 		"İİİ token=FAKEtokVal7 İ":         "İİİ token=" + ph + " İ",
@@ -400,7 +400,7 @@ func TestRedactDottedCapitalI(t *testing.T) {
 // comes back byte for byte.
 func TestRedactNewerLetterPassThrough(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	benign := "Garay \U00010D50\U00010D70 Sunuwar \U00011BC0 digits \U00010D40\U00010D41 rams Ɤ, " +
 		"café 世界 \U0001F389, the token count is 500, key: 5, Ɤbearer of news,\n" +
 		"https://example.com/list?page=2Ɤ and \U000F0000 private use \U00011DB0"
@@ -415,7 +415,7 @@ func TestRedactNewerLetterPassThrough(t *testing.T) {
 // multi-byte text (and private-use code points the mask must avoid) before it.
 func TestRedactNewerLetterSpans(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	pre := "Привет, 世界 \U0001F389 é \U000F0000\U000F0001Ɤ"
 	post := "\U00010D50 конец ✓ Ɤ\U000F0002"
 	ghp := "ghp_" + strings.Repeat("Q", 36)
@@ -435,19 +435,19 @@ func TestRedactNewerLetterSpans(t *testing.T) {
 // the refusal says why.
 func TestRedactRefusalReasons(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	for _, s := range []string{"a\xffb token=x", "Ɤ\xfe Bearer abcdefghijklmnop1234", "\xed\xa0\x80"} {
-		if out, why := RedactCredentialsWhy(s, false); why != RdRefuseUTF8 || out != "" {
-			t.Errorf("redactCredentialsWhy(%q) = %q, %q; want refusal %q", s, out, why, RdRefuseUTF8)
+		if out, why := CredentialsWhy(s, false); why != RefuseUTF8 || out != "" {
+			t.Errorf("redactCredentialsWhy(%q) = %q, %q; want refusal %q", s, out, why, RefuseUTF8)
 		}
-		if _, ok := RedactCredentials(s, false); ok {
+		if _, ok := Credentials(s, false); ok {
 			t.Errorf("redactCredentials(%q) ok=true", s)
 		}
-		if got := RdRefusalTag(); got != "redact:"+RdRefuseUTF8 {
+		if got := RefusalTag(); got != "redact:"+RefuseUTF8 {
 			t.Errorf("rdRefusalTag() = %q", got)
 		}
 	}
-	if _, why := RdRedactForCutWhy("a\xffb", RdNoCut, RdCutMargin, nil); why != "the redactor refused ("+RdRefuseUTF8+")" {
+	if _, why := ForCutWhy("a\xffb", RdNoCut, CutMargin, nil); why != "the redactor refused ("+RefuseUTF8+")" {
 		t.Errorf("rdRedactForCutWhy reason = %q", why)
 	}
 }
@@ -456,7 +456,7 @@ func TestRedactRefusalReasons(t *testing.T) {
 // points that were not in the text or the labels, and map back exactly.
 func TestRdMaskBijection(t *testing.T) {
 	s := "\U000F0000aꟋ\U00010D50Ɤ\U000F0001\U00010D40"
-	masked, back, err := RdMask(s, []string{"\U000F0002 label"})
+	masked, back, err := Mask(s, []string{"\U000F0002 label"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +472,7 @@ func TestRdMaskBijection(t *testing.T) {
 		case !swapped && r != orig[i]:
 			t.Errorf("rune %d changed: %U -> %U", i, orig[i], r)
 		}
-		if RdHasNewer(string(r)) {
+		if HasNewer(string(r)) {
 			t.Errorf("rune %d still newer: %U", i, r)
 		}
 	}
@@ -484,9 +484,9 @@ func TestRdMaskBijection(t *testing.T) {
 func TestRdCustomNewerLetters(t *testing.T) {
 	home := rdIsolateHome(t)
 	claude := filepath.Join(home, ".claude")
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	rdSeedPatterns(t, claude, `{"patterns": [{"regex": "\\bMYCO-[0-9]{8}\\b", "label": "Ɤ id"}]}`, "")
-	if st, why := RdCustomLoad(); why != "" || len(st.Patterns) != 1 {
+	if st, why := CustomLoad(); why != "" || len(st.Patterns) != 1 {
 		t.Fatalf("load: why=%q", why)
 	}
 	in := "xꟋMYCO-12345678\U00010D50y"
@@ -494,7 +494,7 @@ func TestRdCustomNewerLetters(t *testing.T) {
 		t.Errorf("redact(%q)\n got %q\nwant %q", in, got, want)
 	}
 	long := strings.Repeat("filler words here ", 4) + in + " and " + strings.Repeat("more text ", 10)
-	out, why := RdRedactForCutWhy(long, 20, 10, nil)
+	out, why := ForCutWhy(long, 20, 10, nil)
 	if why != "" || strings.Contains(out, "12345678") {
 		t.Errorf("rdRedactForCutWhy: %q %q", out, why)
 	}

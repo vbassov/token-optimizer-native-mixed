@@ -44,7 +44,7 @@ const (
 	colBfDrainAttemptsMeta = "upgrade_drain_attempts" // measure._UPGRADE_DRAIN_ATTEMPTS_META
 	colBfDrainLockName     = "upgrade-drain.lock"     // measure._UPGRADE_DRAIN_LOCK_NAME
 	colBfPricingVersion    = "9"                      // measure._COUNTED_PRICING_VERSION
-	ColBfAppendLogMax      = 1 << 20                  // measure._APPEND_LOG_MAX_BYTES
+	BfAppendLogMax         = 1 << 20                  // measure._APPEND_LOG_MAX_BYTES
 	colBfTempChars         = "abcdefghijklmnopqrstuvwxyz0123456789_"
 )
 
@@ -78,7 +78,7 @@ const colBfMetaTable = "CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEX
 
 // colUpgradeMetaGet is _upgrade_meta_get(conn, key): the stored value, nil
 // for None (no row, or any sqlite error).
-func colUpgradeMetaGet(db *platform.SqlDB, key string) any {
+func colUpgradeMetaGet(db *platform.SQLDB, key string) any {
 	if _, err := db.Exec(colBfMetaTable); err != nil {
 		return nil
 	}
@@ -90,7 +90,7 @@ func colUpgradeMetaGet(db *platform.SqlDB, key string) any {
 }
 
 // colUpgradeMetaSet is _upgrade_meta_set(conn, key, value) (sqlite errors ignored).
-func colUpgradeMetaSet(db *platform.SqlDB, key, value string) {
+func colUpgradeMetaSet(db *platform.SQLDB, key, value string) {
 	if _, err := db.Exec(colBfMetaTable); err != nil {
 		return
 	}
@@ -101,14 +101,14 @@ func colUpgradeMetaSet(db *platform.SqlDB, key, value string) {
 }
 
 // colUpgradeDrainMarkDone is _upgrade_drain_mark_done(conn).
-func colUpgradeDrainMarkDone(db *platform.SqlDB) {
+func colUpgradeDrainMarkDone(db *platform.SQLDB) {
 	colUpgradeMetaSet(db, colBfDrainMeta, colUpgradeDrainKey())
 }
 
 // colUpgradeDrainAfterPass is _upgrade_drain_after_pass(conn, backlog): true
 // when a drain child was started. The steady state (the key already stored)
 // reads token_optimizer_meta and writes nothing.
-func colUpgradeDrainAfterPass(e *store.ColEnv, db *platform.SqlDB, backlog bool) (started bool) {
+func colUpgradeDrainAfterPass(e *store.ColEnv, db *platform.SQLDB, backlog bool) (started bool) {
 	// except Exception: return False (a sqlite error)
 	if _, caught := store.CatchSQL(func() { started = colUpgradeDrainAfterPassRaw(e, db, backlog) }); caught {
 		return false
@@ -116,7 +116,7 @@ func colUpgradeDrainAfterPass(e *store.ColEnv, db *platform.SqlDB, backlog bool)
 	return started
 }
 
-func colUpgradeDrainAfterPassRaw(e *store.ColEnv, db *platform.SqlDB, backlog bool) (started bool) {
+func colUpgradeDrainAfterPassRaw(e *store.ColEnv, db *platform.SQLDB, backlog bool) (started bool) {
 	key := colUpgradeDrainKey()
 	if v, ok := colUpgradeMetaGet(db, colBfDrainMeta).(string); ok && v == key {
 		return false
@@ -456,19 +456,19 @@ func colSpawnUpgradeDrain(e *store.ColEnv) bool {
 	if errors.As(err, &x) {
 		typ = x.typ
 	}
-	ColBfLogSpawnFailure(e.SnapDir, "upgrade drain spawn failed: "+typ+": "+err.Error())
+	BfLogSpawnFailure(e.SnapDir, "upgrade drain spawn failed: "+typ+": "+err.Error())
 	return false
 }
 
-// ColBfLogSpawnFailure is trends._log_spawn_failure(msg): one text-mode line
+// BfLogSpawnFailure is trends._log_spawn_failure(msg): one text-mode line
 // in DAEMON_LOG_DIR/spawn-failures.log, capped like _cap_append_log.
-func ColBfLogSpawnFailure(snap, msg string) {
+func BfLogSpawnFailure(snap, msg string) {
 	dir := filepath.Join(snap, "logs")
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
 	p := filepath.Join(dir, "spawn-failures.log")
-	settings.SsCapAppendLog(p, ColBfAppendLogMax)
+	settings.SsCapAppendLog(p, BfAppendLogMax)
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
 		return
@@ -478,12 +478,12 @@ func ColBfLogSpawnFailure(snap, msg string) {
 }
 
 // colBackfillPending is upgrade_drain_control.backfill_pending(stats).
-func colBackfillPending(stats pyx.JsonObj) bool {
+func colBackfillPending(stats pyx.Dict) bool {
 	if store.ColTruthy(ColGet(stats, "pending")) {
 		return true
 	}
 	for _, kv := range stats {
-		if o, isDict := kv.V.(pyx.JsonObj); isDict {
+		if o, isDict := kv.V.(pyx.Dict); isDict {
 			if store.ColTruthy(ColGet(o, "pending")) {
 				return true
 			}
@@ -518,7 +518,7 @@ func colRunUpgradeDrain(e *store.ColEnv, days int) (n int, ran bool) {
 			panic(x)
 		}
 		// except sqlite3.OperationalError (locked / busy): the drain waits for the next run
-		ColBfLogSpawnFailure(e.SnapDir, "upgrade drain deferred after SQLite contention")
+		BfLogSpawnFailure(e.SnapDir, "upgrade drain deferred after SQLite contention")
 		return 0, true
 	}
 	return n, ran
@@ -546,7 +546,7 @@ func colUpgradeDrainDays(e *store.ColEnv) int {
 	if !ok {
 		return 3650
 	}
-	now := ColBfWallNow()
+	now := BfWallNow()
 	nowWall := time.Date(now.Year(), now.Month(), now.Day(), now.Hour(), now.Minute(), now.Second(), now.Nanosecond(), time.UTC)
 	days := int(math.Floor(nowWall.Sub(d).Hours() / 24))
 	return max(90, min(3650, days+2))
@@ -554,8 +554,8 @@ func colUpgradeDrainDays(e *store.ColEnv) int {
 
 var colBfDayRe = pyx.LazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])$`)
 
-// ColBfDay is baseline_provenance._day(value) for a str (a naive date as UTC midnight).
-func ColBfDay(v any) (time.Time, bool) {
+// BfDay is baseline_provenance._day(value) for a str (a naive date as UTC midnight).
+func BfDay(v any) (time.Time, bool) {
 	s, ok := v.(string)
 	if !ok {
 		return time.Time{}, false
@@ -582,11 +582,11 @@ func colBfInstallDate(e *store.ColEnv) (time.Time, bool) {
 	found := false
 	if raw, err := os.ReadFile(filepath.Join(e.SnapDir, "snapshot_before.json")); err == nil && utf8.Valid(raw) {
 		text := strings.ReplaceAll(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\r", "\n")
-		if d, ok := ColBfDay(colBfSnapshotTimestamp(text)); ok {
+		if d, ok := BfDay(colBfSnapshotTimestamp(text)); ok {
 			best, found = d, true
 		}
 	}
-	if d, ok := ColBfFirstEventDay(e); ok && (!found || d.Before(best)) {
+	if d, ok := BfFirstEventDay(e); ok && (!found || d.Before(best)) {
 		best, found = d, true
 	}
 	if found {
@@ -613,15 +613,15 @@ func colBfHasHugeInt(text string) bool {
 }
 
 // colBfSnapshotTimestamp is (_read_json(snapshot_before.json) or {}).get("timestamp")
-// (nil when the file is not a JSON object). pyx.JsonLoads is unsure about a lone
+// (nil when the file is not a JSON object). pyx.Loads is unsure about a lone
 // surrogate escape (Python decodes it), an int past str_digits_check_threshold
 // (Python raises ValueError: None) and deep nesting (RecursionError, swallowed
 // by install_evidence: None); the first is read with encoding/json, which
 // keeps every other character of a str the same.
 func colBfSnapshotTimestamp(text string) any {
-	v, err := pyx.JsonLoads(text)
+	v, err := pyx.Loads(text)
 	if err == nil {
-		if o, ok := v.(pyx.JsonObj); ok {
+		if o, ok := v.(pyx.Dict); ok {
 			return ColGet(o, "timestamp")
 		}
 		return nil
@@ -649,7 +649,7 @@ func colBfSnapshotTimestamp(text string) any {
 			depth--
 		}
 	}
-	if maxDepth >= pyx.PtJSONMaxDepth {
+	if maxDepth >= pyx.JSONMaxDepth {
 		store.ColFail("install_date_snapshot_json_depth")
 	}
 	var m map[string]json.RawMessage
@@ -683,12 +683,12 @@ func colBfEarliestSessionDayRaw(e *store.ColEnv) (d time.Time, ok bool) {
 	if err != nil || row == nil || !store.ColTruthy(row[0]) {
 		return time.Time{}, false
 	}
-	return ColBfDay(row[0])
+	return BfDay(row[0])
 }
 
-// ColBfFirstEventDay is baseline_provenance._first_event_day(facade).
-func ColBfFirstEventDay(e *store.ColEnv) (time.Time, bool) {
-	db, ok := platform.SqlConnectRO(e.TrendsPath, time.Second)
+// BfFirstEventDay is baseline_provenance._first_event_day(facade).
+func BfFirstEventDay(e *store.ColEnv) (time.Time, bool) {
+	db, ok := platform.SQLConnectRO(e.TrendsPath, time.Second)
 	if !ok {
 		return time.Time{}, false
 	}
@@ -700,7 +700,7 @@ func ColBfFirstEventDay(e *store.ColEnv) (time.Time, bool) {
 		if err != nil || row == nil || !store.ColTruthy(row[0]) {
 			continue
 		}
-		if d, ok := ColBfDay(row[0]); ok && (!found || d.Before(best)) {
+		if d, ok := BfDay(row[0]); ok && (!found || d.Before(best)) {
 			best, found = d, true
 		}
 	}

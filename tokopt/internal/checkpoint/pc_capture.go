@@ -67,23 +67,23 @@ func PcCaptureText(in map[string]any, key string) (string, bool) {
 }
 
 func pcPlanCapture(in map[string]any, trigger string, now time.Time) *PcCaptureJob {
-	if !platform.PtLocalHost() {
-		platform.PtHandOff("not_local")
+	if !platform.LocalHost() {
+		platform.HandOff("not_local")
 		return nil
 	}
 	transcript, ok1 := PcCaptureText(in, "transcript_path")
 	sid, ok2 := PcCaptureText(in, "session_id")
 	if !ok1 || !ok2 {
-		platform.PtHandOff("identity_type")
+		platform.HandOff("identity_type")
 		return nil
 	}
 	e, live := quality.PtQualityEnvLive(now)
 	if !live {
-		platform.PtHandOff("env")
+		platform.HandOff("env")
 		return nil
 	}
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteStatus(time.Now()) }) }
 	j := &PcCaptureJob{E: e}
 	if transcript == "" {
 		j.Args = quality.InferredCaptureArgs(e, sid, trigger)
@@ -97,7 +97,7 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *PcCaptureJ
 			j.Outside = true
 			return j
 		}
-		var cache pyx.JsonObj
+		var cache pyx.Dict
 		if quality.PtQExists(file) {
 			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
@@ -113,13 +113,13 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *PcCaptureJ
 // It prints only when a custom pattern file is broken, and every such state is
 // handed off here.
 func (j *PcCaptureJob) NoticeGuard() {
-	if redact.CustomRedactionInPlay() || !redact.PtRedactStatusSure() {
-		pyx.PtQFail("redaction skip notice: " + redact.PtRedactStatusWhy())
+	if redact.CustomInPlay() || !redact.StatusSure() {
+		pyx.Fail("redaction skip notice: " + redact.StatusWhy())
 	}
 }
 
 func (j *PcCaptureJob) run(stderr io.Writer) {
-	redact.RdCustomReset() // one process = one run in Python
+	redact.CustomReset() // one process = one run in Python
 	dl := StartPtDeadline(PcCaptureBudgetS, stderr)
 	defer Cancel(dl)
 	if j.Outside {

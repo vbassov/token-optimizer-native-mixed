@@ -31,31 +31,31 @@ func TestQualityCheckpointRestoreFallsBack(t *testing.T) {
 		t.Fatal("values of a fresh checkpoint refused")
 	}
 
-	damaged := func(edit func(pyx.JsonObj) pyx.JsonObj) pyx.JsonObj {
-		v, err := pyx.JsonLoads(pyx.JsonDumps(good, false, false))
+	damaged := func(edit func(pyx.Dict) pyx.Dict) pyx.Dict {
+		v, err := pyx.Loads(pyx.Dumps(good, false, false))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return edit(v.(pyx.JsonObj))
+		return edit(v.(pyx.Dict))
 	}
-	recEdit := func(k string, nv any) func(pyx.JsonObj) pyx.JsonObj {
-		return func(c pyx.JsonObj) pyx.JsonObj {
-			r, _ := pyx.JsonObjGet(c, "rec")
-			return JsonObjSet(c, "rec", JsonObjSet(r.(pyx.JsonObj), k, nv))
+	recEdit := func(k string, nv any) func(pyx.Dict) pyx.Dict {
+		return func(c pyx.Dict) pyx.Dict {
+			r, _ := pyx.DictGet(c, "rec")
+			return JsonObjSet(c, "rec", JsonObjSet(r.(pyx.Dict), k, nv))
 		}
 	}
-	for name, cp := range map[string]pyx.JsonObj{
-		"completed is a dict": damaged(recEdit("completed", pyx.JsonObj{})),
+	for name, cp := range map[string]pyx.Dict{
+		"completed is a dict": damaged(recEdit("completed", pyx.Dict{})),
 		"sig is a number":     damaged(recEdit("recent_sigs", []any{int64(3)})),
 		"bad hookseen item":   damaged(recEdit("hookseen", []any{[]any{"x"}})),
-		"offset is text":      damaged(func(c pyx.JsonObj) pyx.JsonObj { return JsonObjSet(c, "offset", "12") }),
+		"offset is text":      damaged(func(c pyx.Dict) pyx.Dict { return JsonObjSet(c, "offset", "12") }),
 	} {
 		var ok bool
 		if err := platform.CatchSkip(func() { _, _, ok = tr.restore(cp) }); err != nil || ok {
 			t.Errorf("%s: restore = %v, skip %v; want a plain false", name, ok, err)
 		}
 	}
-	noIdx := damaged(func(c pyx.JsonObj) pyx.JsonObj { return JsonObjSet(c, "idx", "two") })
+	noIdx := damaged(func(c pyx.Dict) pyx.Dict { return JsonObjSet(c, "idx", "two") })
 	if _, ok := ptQCkValuesOf(noIdx); ok {
 		t.Error("values with a non-int idx accepted")
 	}

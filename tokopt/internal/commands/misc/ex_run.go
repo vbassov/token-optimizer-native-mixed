@@ -45,7 +45,7 @@ func exWrite(w io.Writer, s string) error {
 	if s == "" {
 		return nil
 	}
-	_, err := io.WriteString(w, strings.ReplaceAll(s, "\n", posttool.PtTextNewline()))
+	_, err := io.WriteString(w, strings.ReplaceAll(s, "\n", posttool.TextNewline()))
 	return err
 }
 

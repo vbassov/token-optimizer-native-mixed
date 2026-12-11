@@ -79,22 +79,22 @@ func appendStr(b []byte, s string) []byte {
 	return append(b, '"')
 }
 
-func JsonStr(s string) []byte { return appendStr(nil, s) }
+func JSONStr(s string) []byte { return appendStr(nil, s) }
 
-func JsonInt(i int64) []byte { return strconv.AppendInt(nil, i, 10) }
+func JSONInt(i int64) []byte { return strconv.AppendInt(nil, i, 10) }
 
-func JsonBool(v bool) []byte {
+func JSONBool(v bool) []byte {
 	if v {
 		return []byte("true")
 	}
 	return []byte("false")
 }
 
-var JsonNull = []byte("null")
+var JSONNull = []byte("null")
 
-// JsonFloat writes a float the way Python's json.dumps (float.__repr__) does,
+// JSONFloat writes a float the way Python's json.dumps (float.__repr__) does,
 // so the value keeps its Python type (float, never int) when read back.
-func JsonFloat(f float64) []byte {
+func JSONFloat(f float64) []byte {
 	if math.IsInf(f, 0) || math.IsNaN(f) {
 		Fb("non-finite float")
 	}

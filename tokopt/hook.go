@@ -86,7 +86,7 @@ func planHook(root, scriptRel string, scriptArgs []string) settings.HookPlan {
 	}
 	// The script must be a file below the root; once the Python script is
 	// gone, one that tokopt serves keeps its place (rp_pyfree.go).
-	scriptPath, ok := report.RpHookScriptPath(rootResolved, scriptRel, scriptArgs)
+	scriptPath, ok := report.HookScriptPath(rootResolved, scriptRel, scriptArgs)
 	if !ok {
 		return exit
 	}

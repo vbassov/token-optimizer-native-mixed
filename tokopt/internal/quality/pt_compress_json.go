@@ -31,7 +31,7 @@ func jsonDumpIndentTo(b *strings.Builder, v any, ea bool, level int) {
 		}
 		pad(level)
 		b.WriteByte(']')
-	case pyx.JsonObj:
+	case pyx.Dict:
 		if len(x) == 0 {
 			b.WriteString("{}")
 			return
@@ -42,13 +42,13 @@ func jsonDumpIndentTo(b *strings.Builder, v any, ea bool, level int) {
 				b.WriteByte(',')
 			}
 			pad(level + 1)
-			pyx.JsonDumpStr(b, kv.K, ea)
+			pyx.DumpStr(b, kv.K, ea)
 			b.WriteString(": ")
 			jsonDumpIndentTo(b, kv.V, ea, level+1)
 		}
 		pad(level)
 		b.WriteByte('}')
 	default:
-		pyx.JsonDumpTo(b, v, ea, false)
+		pyx.DumpTo(b, v, ea, false)
 	}
 }

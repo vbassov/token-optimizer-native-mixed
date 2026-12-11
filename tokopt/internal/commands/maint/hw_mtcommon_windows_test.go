@@ -20,14 +20,14 @@ func TestHwReadCacheSetupNoRoot(t *testing.T) {
 		"CLAUDE_CODE_REMOTE", "CLAUDE_PLUGIN_DATA"} {
 		t.Setenv(k, "")
 	}
-	saved := platform.PtPluginRoot
-	defer func() { platform.PtPluginRoot = saved }()
-	platform.PtPluginRoot = "" // no plugin root found at process start
+	saved := platform.PluginRoot
+	defer func() { platform.PluginRoot = saved }()
+	platform.PluginRoot = "" // no plugin root found at process start
 	var got string
 	handed := func() (handed bool) {
 		defer func() {
 			if r := recover(); r != nil {
-				if _, ok := r.(pyx.PtQUnsure); !ok {
+				if _, ok := r.(pyx.Unsure); !ok {
 					panic(r)
 				}
 				handed = true

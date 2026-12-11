@@ -30,7 +30,7 @@ import (
 )
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{
+	dbcore.Register(dbcore.Unit{
 		ID: "small",
 		Keys: []string{"archive_replacement_check", "feature_health", "coverage_funnel", "holdout",
 			"pricing_tier", "pricing_tier_label"},
@@ -38,9 +38,9 @@ func init() {
 	})
 }
 
-func dbSmallBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
+func dbSmallBuild(c *dbcore.Ctx) (pyx.Dict, error) {
 	tier := DbSmallPricingTier(c)
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "archive_replacement_check", V: DbSmallArchiveCheck(c)},
 		{K: "feature_health", V: dbSmallFeatureHealth(c)},
 		{K: "coverage_funnel", V: dbSmallCoverage(c)},
@@ -54,14 +54,14 @@ func dbSmallBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 
 // DbSmallNaive is datetime.now(): the local wall clock, naive. It is kept as a
 // UTC time.Time so that Add/AddDate are timedelta arithmetic on the wall clock.
-func DbSmallNaive(c *dbcore.DbCtx) time.Time {
+func DbSmallNaive(c *dbcore.Ctx) time.Time {
 	t := c.Now().In(c.Loc)
 	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), t.Second(),
 		t.Nanosecond()/1000*1000, time.UTC)
 }
 
 // dbSmallISO is naive.isoformat().
-func dbSmallISO(t time.Time) string { return dbcore.DbISOFormat(t, time.UTC) }
+func dbSmallISO(t time.Time) string { return dbcore.ISOFormat(t, time.UTC) }
 
 // dbSmallSQLTruthy is bool(v) for a value sqlite3 returned.
 func dbSmallSQLTruthy(v any) bool {
@@ -92,14 +92,14 @@ func dbSmallSQLStr(v any) string {
 	case string:
 		return x
 	}
-	pyx.PtQFail("db_small_blob_value")
+	pyx.Fail("db_small_blob_value")
 	return ""
 }
 
 // dbSmallSQLJSON is a value sqlite3 returned, as json.dumps(default=str) would write it.
 func dbSmallSQLJSON(v any) any {
 	if _, isBlob := v.([]byte); isBlob {
-		pyx.PtQFail("db_small_blob_value")
+		pyx.Fail("db_small_blob_value")
 	}
 	return v
 }
@@ -118,7 +118,7 @@ func dbSmallSQLKey(v any) string {
 	case []byte:
 		return "b" + string(x)
 	}
-	pyx.PtQFail("db_small_float_key")
+	pyx.Fail("db_small_float_key")
 	return ""
 }
 
@@ -138,19 +138,19 @@ func dbSmallSQLInt(v any) (int64, bool) {
 		return pyx.TruncInt(x), true
 	case string:
 		if !pyx.PtQASCII(x) {
-			pyx.PtQFail("db_small_int_of_non_ascii")
+			pyx.Fail("db_small_int_of_non_ascii")
 		}
 		return platform.PyParseIntStr(x)
 	}
-	pyx.PtQFail("db_small_int_of_blob")
+	pyx.Fail("db_small_int_of_blob")
 	return 0, false
 }
 
 // ---- archive_replacement_check -------------------------------------------------------
 
 // DbSmallArchiveCheck is archive_health.replacement_check(facade).
-func DbSmallArchiveCheck(c *dbcore.DbCtx) pyx.JsonObj {
-	unknown := pyx.JsonObj{{K: "status", V: "unknown"}, {K: "verified", V: int64(0)}, {K: "full", V: int64(0)}, {K: "full_streak", V: int64(0)}}
+func DbSmallArchiveCheck(c *dbcore.Ctx) pyx.Dict {
+	unknown := pyx.Dict{{K: "status", V: "unknown"}, {K: "verified", V: int64(0)}, {K: "full", V: int64(0)}, {K: "full_streak", V: int64(0)}}
 	db, err := c.DB()
 	if err != nil {
 		return unknown
@@ -188,10 +188,10 @@ func DbSmallArchiveCheck(c *dbcore.DbCtx) pyx.JsonObj {
 	if len(rows) > 0 {
 		last = dbSmallSQLJSON(rows[0][1])
 	}
-	out := pyx.JsonObj{{K: "status", V: status}, {K: "verified", V: int64(len(rows))}, {K: "full", V: full}, {K: "full_streak", V: streak},
+	out := pyx.Dict{{K: "status", V: status}, {K: "verified", V: int64(len(rows))}, {K: "full", V: full}, {K: "full_streak", V: streak},
 		{K: "last_checked", V: last}}
 	if status == "warning" {
-		out = append(out, pyx.JsonKV{K: "message", V: "The last " + strconv.FormatInt(streak, 10) +
+		out = append(out, pyx.DictItem{K: "message", V: "The last " + strconv.FormatInt(streak, 10) +
 			" archived tool results stayed in full in the transcript: the host is not " +
 			"applying archive replacements, and those savings are not counted."})
 	}
@@ -209,12 +209,12 @@ var dbSmallGates = [][2]string{
 	{"error_or_short", "Error words, failed command, or under 100 chars"},
 }
 
-func dbSmallUnavailable(why string) pyx.JsonObj {
-	return pyx.JsonObj{{K: "available", V: false}, {K: "why", V: why}}
+func dbSmallUnavailable(why string) pyx.Dict {
+	return pyx.Dict{{K: "available", V: false}, {K: "why", V: why}}
 }
 
 // dbSmallCoverage is coverage_report.collect(TRENDS_DB) (days 30).
-func dbSmallCoverage(c *dbcore.DbCtx) pyx.JsonObj {
+func dbSmallCoverage(c *dbcore.Ctx) pyx.Dict {
 	if !platform.IsFileFollow(c.TrendsDB) {
 		return dbSmallUnavailable("no ledger")
 	}
@@ -278,7 +278,7 @@ func dbSmallCountKey(v any, fallback string) string {
 	}
 	s, ok := v.(string)
 	if !ok {
-		pyx.PtQFail("db_small_coverage_key_not_str")
+		pyx.Fail("db_small_coverage_key_not_str")
 	}
 	return s
 }
@@ -292,7 +292,7 @@ func dbSmallShare(t, total int64) float64 {
 }
 
 // dbSmallSummarize is coverage_report.summarize(rows, window_days).
-func dbSmallSummarize(rows [][]any, windowDays int64) pyx.JsonObj {
+func dbSmallSummarize(rows [][]any, windowDays int64) pyx.Dict {
 	type acc struct{ results, tokens, removed int64 }
 	accs := map[string]*acc{}
 	for _, g := range dbSmallGates {
@@ -308,7 +308,7 @@ func dbSmallSummarize(rows [][]any, windowDays int64) pyx.JsonObj {
 		tokens, ok1 := dbSmallSQLInt(r[3])
 		removed, ok2 := dbSmallSQLInt(r[4])
 		if !ok1 || !ok2 {
-			pyx.PtQFail("db_small_coverage_int_raises") // ValueError escapes collect: the build crashes
+			pyx.Fail("db_small_coverage_int_raises") // ValueError escapes collect: the build crashes
 		}
 		a.results++
 		a.tokens = dbSmallAddInt(a.tokens, tokens)
@@ -330,28 +330,28 @@ func dbSmallSummarize(rows [][]any, windowDays int64) pyx.JsonObj {
 	gates := []any{}
 	for _, g := range dbSmallGates {
 		a := accs[g[0]]
-		gates = append(gates, pyx.JsonObj{{K: "gate", V: g[0]}, {K: "label", V: g[1]}, {K: "results", V: a.results},
+		gates = append(gates, pyx.Dict{{K: "gate", V: g[0]}, {K: "label", V: g[1]}, {K: "results", V: a.results},
 			{K: "tokens", V: a.tokens}, {K: "removed_tokens", V: a.removed}, {K: "share", V: dbSmallShare(a.tokens, total)}})
 	}
 	var topReject any
 	if top := rejects.mostCommon(1); len(top) > 0 && total != 0 {
 		t := rejects.n[top[0]]
-		topReject = pyx.JsonObj{{K: "reason", V: top[0]}, {K: "tokens", V: t}, {K: "share", V: pyx.DivN(pyx.I(t), pyx.I(total)).F}}
+		topReject = pyx.Dict{{K: "reason", V: top[0]}, {K: "tokens", V: t}, {K: "share", V: pyx.DivN(pyx.I(t), pyx.I(total)).F}}
 	}
 	rejectList := []any{}
 	for _, r := range rejects.mostCommon(8) {
-		rejectList = append(rejectList, pyx.JsonObj{{K: "reason", V: r}, {K: "tokens", V: rejects.n[r]},
+		rejectList = append(rejectList, pyx.Dict{{K: "reason", V: r}, {K: "tokens", V: rejects.n[r]},
 			{K: "share", V: dbSmallShare(rejects.n[r], total)}})
 	}
 	shortList := []any{}
 	for _, r := range shorts.mostCommon(-1) {
-		shortList = append(shortList, pyx.JsonObj{{K: "reason", V: r}, {K: "tokens", V: shorts.n[r]}})
+		shortList = append(shortList, pyx.Dict{{K: "reason", V: r}, {K: "tokens", V: shorts.n[r]}})
 	}
 	patternList := []any{}
 	for _, p := range patterns.mostCommon(8) {
-		patternList = append(patternList, pyx.JsonObj{{K: "pattern", V: p}, {K: "removed_tokens", V: patterns.n[p]}})
+		patternList = append(patternList, pyx.Dict{{K: "pattern", V: p}, {K: "removed_tokens", V: patterns.n[p]}})
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "available", V: true}, {K: "empty", V: results == 0}, {K: "window_days", V: windowDays},
 		{K: "results", V: results}, {K: "tokens", V: total},
 		{K: "gates", V: gates},
@@ -369,11 +369,11 @@ func dbSmallSummarize(rows [][]any, windowDays int64) pyx.JsonObj {
 
 // DbSmallPricingTier is pricing._load_pricing_tier() outside a status-bar
 // refresh (config_cache.current_tier() is None).
-func DbSmallPricingTier(c *dbcore.DbCtx) string { return quality.PricingTier(c.Env) }
+func DbSmallPricingTier(c *dbcore.Ctx) string { return quality.PricingTier(c.Env) }
 
 // DbSmallPricingTierLabel is pricing._pricing_tier_label(tier).
 func DbSmallPricingTierLabel(tier string) string {
-	if v, ok := dbcore.DbGet(dbcore.DbPricingTierLabels(), tier); ok {
+	if v, ok := dbcore.DbGet(dbcore.PricingTierLabels(), tier); ok {
 		return v.(string)
 	}
 	return "Anthropic API"

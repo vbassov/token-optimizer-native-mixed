@@ -241,7 +241,7 @@ func fxBuild(t *testing.T, e *store.ColEnv, ddl string, version int, seed ...str
 	if err := store.MkdirLeafMode(e.SnapDir, 0o777); err != nil {
 		t.Fatal(err)
 	}
-	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := platform.SQLConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,9 +277,9 @@ func fxInit(t *testing.T, e *store.ColEnv) {
 	e.DB = nil
 }
 
-func fxOpen(t *testing.T, e *store.ColEnv) *platform.SqlDB {
+func fxOpen(t *testing.T, e *store.ColEnv) *platform.SQLDB {
 	t.Helper()
-	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := platform.SQLConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func fxOpen(t *testing.T, e *store.ColEnv) *platform.SqlDB {
 	return db
 }
 
-func fxScalar(t *testing.T, db *platform.SqlDB, q string) any {
+func fxScalar(t *testing.T, db *platform.SQLDB, q string) any {
 	t.Helper()
 	row, err := db.QueryRow(q)
 	if err != nil || row == nil {
@@ -296,14 +296,14 @@ func fxScalar(t *testing.T, db *platform.SqlDB, q string) any {
 	return row[0]
 }
 
-func fxInt(t *testing.T, db *platform.SqlDB, q string) int64 {
+func fxInt(t *testing.T, db *platform.SQLDB, q string) int64 {
 	t.Helper()
-	n, _ := platform.SqlColInt(fxScalar(t, db, q))
+	n, _ := platform.SQLColInt(fxScalar(t, db, q))
 	return n
 }
 
 // fxMaster is the schema as sqlite_master holds it, sorted.
-func fxMaster(t *testing.T, db *platform.SqlDB) string {
+func fxMaster(t *testing.T, db *platform.SQLDB) string {
 	t.Helper()
 	rows, err := db.Query("SELECT type, name, COALESCE(sql, '') FROM sqlite_master ORDER BY type, name")
 	if err != nil {
@@ -317,7 +317,7 @@ func fxMaster(t *testing.T, db *platform.SqlDB) string {
 }
 
 // fxColumns is table -> sorted column names, for every table.
-func fxColumns(t *testing.T, db *platform.SqlDB) map[string][]string {
+func fxColumns(t *testing.T, db *platform.SQLDB) map[string][]string {
 	t.Helper()
 	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
 	if err != nil {
@@ -372,7 +372,7 @@ func fxWantSchema(t *testing.T, got, want map[string][]string, skip ...string) {
 }
 
 // fxCounts is the row count of each table.
-func fxCounts(t *testing.T, db *platform.SqlDB, tables ...string) map[string]int64 {
+func fxCounts(t *testing.T, db *platform.SQLDB, tables ...string) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, table := range tables {
@@ -595,7 +595,7 @@ func TestTrendsFixture5xInit(t *testing.T) {
 // A table a hook creates first has the columns collect gives it.
 func TestTrendsHookTablesMatchCollect(t *testing.T) {
 	want := fxCurrentColumns(t)
-	db, err := platform.SqlConnect(filepath.Join(t.TempDir(), "trends.db"), time.Second, false)
+	db, err := platform.SQLConnect(filepath.Join(t.TempDir(), "trends.db"), time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

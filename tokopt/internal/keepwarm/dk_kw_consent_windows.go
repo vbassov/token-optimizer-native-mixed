@@ -12,7 +12,7 @@ package keepwarm
 //	keepwarm-consent-asked   unasked -> asked; the state unless --quiet
 //
 // args are the words after the command. Exit 75 before anything is printed
-// or written for the value shapes named at the pyx.PtQFail calls.
+// or written for the value shapes named at the pyx.Fail calls.
 
 import (
 	"io"
@@ -49,7 +49,7 @@ func RunKeepwarmConsent(cmd string, args []string) (code int) {
 				"Re-run keepwarm-enable any time to opt back in.\n"
 		case "keepwarm-consent-status":
 			mode := c.KwBillingMode()
-			out = pyx.JsonDumps(pyx.JsonObj{{K: "billing_mode", V: mode}, {K: "consent", V: c.KwConsent()}, {K: "should_ask", V: false}}, true, false) + "\n"
+			out = pyx.Dumps(pyx.Dict{{K: "billing_mode", V: mode}, {K: "consent", V: c.KwConsent()}, {K: "should_ask", V: false}}, true, false) + "\n"
 		default:
 			state := c.KwConsent()
 			if state == "unasked" {
@@ -63,6 +63,6 @@ func RunKeepwarmConsent(cmd string, args []string) (code int) {
 	default:
 		return AvNoPort("an unknown keep-warm consent command")
 	}
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out)
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), out)
 	return code
 }

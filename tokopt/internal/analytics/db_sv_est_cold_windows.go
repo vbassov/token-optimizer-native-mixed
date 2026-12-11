@@ -38,19 +38,19 @@ var (
 
 // dbSvEstColdBlock is one block of cold_guard._blocks(marker) with its numeric told_at.
 type dbSvEstColdBlock struct {
-	O      pyx.JsonObj
+	O      pyx.Dict
 	toldAt pyx.Num
 }
 
 // DbSvEstColdMarkers is cold_guard._markers(facade): the dict markers of
 // SNAPSHOT_DIR/cold-guard in scandir order (NTFS: by name), unreadable ones skipped.
-func DbSvEstColdMarkers(c *dbcore.DbCtx) []pyx.JsonObj {
+func DbSvEstColdMarkers(c *dbcore.Ctx) []pyx.Dict {
 	dir := filepath.Join(c.SnapshotDir, "cold-guard")
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
-	var out []pyx.JsonObj
+	var out []pyx.Dict
 	for _, e := range entries {
 		if !dbSvEstColdMarkerRe().MatchString(e.Name()) || !e.Type().IsRegular() {
 			continue
@@ -63,11 +63,11 @@ func DbSvEstColdMarkers(c *dbcore.DbCtx) []pyx.JsonObj {
 		if strings.HasPrefix(text, "\xef\xbb\xbf") {
 			continue // json.loads: "Unexpected UTF-8 BOM"
 		}
-		v, jerr := pyx.JsonLoads(text)
+		v, jerr := pyx.Loads(text)
 		if jerr == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("db_sv_est_cold_marker_json_unsure")
+			pyx.Fail("db_sv_est_cold_marker_json_unsure")
 		}
-		if o, isObj := v.(pyx.JsonObj); jerr == nil && isObj {
+		if o, isObj := v.(pyx.Dict); jerr == nil && isObj {
 			out = append(out, o)
 		}
 	}
@@ -75,19 +75,19 @@ func DbSvEstColdMarkers(c *dbcore.DbCtx) []pyx.JsonObj {
 }
 
 // DbSvEstColdBlocks is cold_guard._blocks(marker).
-func DbSvEstColdBlocks(marker pyx.JsonObj) []dbSvEstColdBlock {
+func DbSvEstColdBlocks(marker pyx.Dict) []dbSvEstColdBlock {
 	var out []dbSvEstColdBlock
-	if prior, isList := pyx.PtQGet(marker, "previous_blocks", []any{}).([]any); isList {
+	if prior, isList := pyx.DictGetOr(marker, "previous_blocks", []any{}).([]any); isList {
 		for _, b := range prior {
-			if o, isObj := b.(pyx.JsonObj); isObj {
-				if n, isNum := pyx.PtQNumOf(pyx.PtQGet(o, "told_at", nil)); isNum {
+			if o, isObj := b.(pyx.Dict); isObj {
+				if n, isNum := pyx.NumOf(pyx.DictGetOr(o, "told_at", nil)); isNum {
 					out = append(out, dbSvEstColdBlock{o, n})
 				}
 			}
 		}
 	}
-	if pyx.PtQGet(marker, "kind", nil) == "block" {
-		if n, isNum := pyx.PtQNumOf(pyx.PtQGet(marker, "told_at", nil)); isNum {
+	if pyx.DictGetOr(marker, "kind", nil) == "block" {
+		if n, isNum := pyx.NumOf(pyx.DictGetOr(marker, "told_at", nil)); isNum {
 			out = append(out, dbSvEstColdBlock{marker, n})
 		}
 	}
@@ -95,15 +95,15 @@ func DbSvEstColdBlocks(marker pyx.JsonObj) []dbSvEstColdBlock {
 }
 
 // dbSvEstColdGuard mirrors cold_guard.estimate(facade, days, since, handover=, mod_fresh=).
-func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.JsonObj, modFresh any) pyx.JsonObj {
-	now := dbcore.DbEpoch(c.Now())
+func dbSvEstColdGuard(c *dbcore.Ctx, days int64, since string, handover pyx.Dict, modFresh any) pyx.Dict {
+	now := dbcore.Epoch(c.Now())
 	if days == 0 {
 		days = 30
 	}
 	var cutoff pyx.Num
 	haveCutoff := false
 	if since != "" {
-		if ep := dbcore.DbKeepwarmEpoch(c, since); ep != nil {
+		if ep := dbcore.KeepwarmEpoch(c, since); ep != nil {
 			cutoff, haveCutoff = pyx.Fl(*ep), true
 		}
 	}
@@ -113,16 +113,16 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 	var fresh []dbSvEstColdBlock
 	for _, m := range DbSvEstColdMarkers(c) {
 		for _, b := range DbSvEstColdBlocks(m) {
-			fp, isStr := pyx.PtQGet(b.O, "prompt_fingerprint", nil).(string)
-			if pyx.PtQGet(b.O, "choice", nil) == "fresh" && pyx.PtQTruthy(pyx.PtQGet(b.O, "fresh_session_id", nil)) &&
-				pyx.PtQTruthy(pyx.PtQGet(b.O, "session_id", nil)) && isStr && dbSvEstColdFingerprintRe().MatchString(fp) {
+			fp, isStr := pyx.DictGetOr(b.O, "prompt_fingerprint", nil).(string)
+			if pyx.DictGetOr(b.O, "choice", nil) == "fresh" && pyx.PtQTruthy(pyx.DictGetOr(b.O, "fresh_session_id", nil)) &&
+				pyx.PtQTruthy(pyx.DictGetOr(b.O, "session_id", nil)) && isStr && dbSvEstColdFingerprintRe().MatchString(fp) {
 				fresh = append(fresh, b)
 			}
 		}
 	}
 	for _, b := range fresh {
 		if b.toldAt.IsF && b.toldAt.F != b.toldAt.F {
-			pyx.PtQFail("db_sv_est_cold_nan_told_at") // sorted() with NaN keys
+			pyx.Fail("db_sv_est_cold_nan_told_at") // sorted() with NaN keys
 		}
 	}
 	sort.SliceStable(fresh, func(i, j int) bool {
@@ -133,10 +133,10 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 		if pyx.LT(b.toldAt, a.toldAt) {
 			return false
 		}
-		sa, okA := pyx.PtQGet(a.O, "session_id", nil).(string)
-		sb, okB := pyx.PtQGet(b.O, "session_id", nil).(string)
+		sa, okA := pyx.DictGetOr(a.O, "session_id", nil).(string)
+		sb, okB := pyx.DictGetOr(b.O, "session_id", nil).(string)
 		if !okA || !okB {
-			pyx.PtQFail("db_sv_est_cold_sort_session_id") // a tuple tie on a non-str session_id
+			pyx.Fail("db_sv_est_cold_sort_session_id") // a tuple tie on a non-str session_id
 		}
 		return sa < sb
 	})
@@ -154,7 +154,7 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 	var priced, unpriced int64
 	seen := map[string]bool{}
 	for _, b := range fresh {
-		target := keepwarm.DbCacheHashKey(pyx.PtQGet(b.O, "fresh_session_id", nil))
+		target := keepwarm.DbCacheHashKey(pyx.DictGetOr(b.O, "fresh_session_id", nil))
 		if seen[target] {
 			continue
 		}
@@ -162,7 +162,7 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 		if !(pyx.LE(cutoff, b.toldAt) && pyx.LE(b.toldAt, pyx.Fl(now))) {
 			continue
 		}
-		sid := pyx.PtQGet(b.O, "session_id", nil)
+		sid := pyx.DictGetOr(b.O, "session_id", nil)
 		modAt, hasMod := modStarts[keepwarm.DbCacheHashKey(sid)]
 		if restores[target] || (hasMod && pyx.LE(b.toldAt, pyx.Fl(modAt)) &&
 			pyx.LE(pyx.Fl(modAt), pyx.AddN(b.toldAt, pyx.I(dbSvEstColdChoiceWindow)))) {
@@ -183,10 +183,10 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 	}
 	for _, f := range []float64{gross, cost, units} {
 		if f != f || f-f != 0 {
-			pyx.PtQFail("db_sv_est_cold_not_finite") // json.dumps would write Infinity / NaN
+			pyx.Fail("db_sv_est_cold_not_finite") // json.dumps would write Infinity / NaN
 		}
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "label", V: DbSvEstColdLabel},
 		{K: "events", V: priced},
 		{K: "unpriced_events", V: unpriced},
@@ -200,12 +200,12 @@ func dbSvEstColdGuard(c *dbcore.DbCtx, days int64, since string, handover pyx.Js
 // dbSvEstColdOverlap is cold_guard._overlapping_credits: the restored targets and the
 // mod_fresh start epochs (both keyed by keepwarm.DbCacheHashKey); ok=false where it raises OSError,
 // sqlite3.Error or ValueError.
-func dbSvEstColdOverlap(c *dbcore.DbCtx, days int64, since string, handover pyx.JsonObj, modFresh any) (map[string]bool, map[string]float64, bool) {
+func dbSvEstColdOverlap(c *dbcore.Ctx, days int64, since string, handover pyx.Dict, modFresh any) (map[string]bool, map[string]float64, bool) {
 	restores := map[string]bool{}
 	modStarts := map[string]float64{}
-	hc, okH := dbSvCoreFloatOrSkip(pyx.PtQGet(handover, "cost_saved_usd", nil))
+	hc, okH := dbSvCoreFloatOrSkip(pyx.DictGetOr(handover, "cost_saved_usd", nil))
 	if !okH {
-		pyx.PtQFail("db_sv_est_cold_handover_cost")
+		pyx.Fail("db_sv_est_cold_handover_cost")
 	}
 	handoverCounted := hc > 0
 	modCounted := dbSvEstModFreshAdditive(modFresh, handover) > 0
@@ -237,12 +237,12 @@ func dbSvEstColdOverlap(c *dbcore.DbCtx, days int64, since string, handover pyx.
 			ids[dbSvEstKey(r[0])] = true
 		}
 		for _, r := range paths {
-			if !dbcore.DbPricingSQLTruthy(r[0]) {
+			if !dbcore.PricingSQLTruthy(r[0]) {
 				continue
 			}
 			p, isStr := r[0].(string)
 			if !isStr {
-				pyx.PtQFail("db_sv_est_cold_path_type") // Path(non-str): TypeError, not caught
+				pyx.Fail("db_sv_est_cold_path_type") // Path(non-str): TypeError, not caught
 			}
 			if k := "s" + quality.PtQStemOf(p); ids[k] {
 				restores[k] = true
@@ -262,14 +262,14 @@ func dbSvEstColdOverlap(c *dbcore.DbCtx, days int64, since string, handover pyx.
 		for _, r := range rows {
 			stamp, isStr := r[1].(string)
 			if !isStr {
-				pyx.PtQFail("db_sv_est_cold_mod_stamp_type") // fromisoformat(non-str): TypeError
+				pyx.Fail("db_sv_est_cold_mod_stamp_type") // fromisoformat(non-str): TypeError
 			}
 			ep, st := quality.IsoEpoch(c.Env, stamp, true)
 			switch st {
 			case quality.PtQISOInvalid:
 				return nil, nil, false // ValueError
 			case quality.PtQISOUnsure:
-				pyx.PtQFail("db_sv_est_cold_mod_stamp_unsure")
+				pyx.Fail("db_sv_est_cold_mod_stamp_unsure")
 			}
 			modStarts[dbSvEstKey(r[0])] = ep
 		}
@@ -278,7 +278,7 @@ func dbSvEstColdOverlap(c *dbcore.DbCtx, days int64, since string, handover pyx.
 }
 
 // dbSvEstResumeLeanCredited is continuity._resume_lean_already_credited(target).
-func dbSvEstResumeLeanCredited(c *dbcore.DbCtx, target any) bool {
+func dbSvEstResumeLeanCredited(c *dbcore.Ctx, target any) bool {
 	if !pyx.PtQTruthy(target) || !settings.SsStructExists(c.TrendsDB) {
 		return false
 	}
@@ -289,7 +289,7 @@ func dbSvEstResumeLeanCredited(c *dbcore.DbCtx, target any) bool {
 	case bool:
 		arg = int64(1) // truthy
 	case json.Number:
-		n, _ := pyx.PtQNumOf(x)
+		n, _ := pyx.NumOf(x)
 		arg = n.Value()
 	default:
 		return false // a list or dict does not bind: sqlite3.Error
@@ -311,22 +311,22 @@ func dbSvEstResumeLeanCredited(c *dbcore.DbCtx, target any) bool {
 
 // dbSvEstColdNet is cold_guard._net_estimate(facade, block): ok=false for None and for the
 // KeyError / TypeError / ValueError estimate catches.
-func dbSvEstColdNet(c *dbcore.DbCtx, block pyx.JsonObj) (gross, cost, units float64, ok bool) {
-	handover, isObj := pyx.PtQGet(block, "handover", nil).(pyx.JsonObj)
+func dbSvEstColdNet(c *dbcore.Ctx, block pyx.Dict) (gross, cost, units float64, ok bool) {
+	handover, isObj := pyx.DictGetOr(block, "handover", nil).(pyx.Dict)
 	if !isObj {
 		return 0, 0, 0, false // None, or a subscript TypeError
 	}
-	wu, has := pyx.JsonObjGet(handover, "write_unknown")
+	wu, has := pyx.DictGet(handover, "write_unknown")
 	if !has || pyx.PtQTruthy(wu) {
 		return 0, 0, 0, false
 	}
-	model, hasM := pyx.JsonObjGet(block, "model")
-	ctx, hasC := pyx.JsonObjGet(block, "context")
+	model, hasM := pyx.DictGet(block, "model")
+	ctx, hasC := pyx.DictGet(block, "context")
 	if !hasM || !hasC {
 		return 0, 0, 0, false
 	}
 	old, okOld := dbSvEstColdCard(c, model, ctx)
-	ttl, hasT := pyx.JsonObjGet(block, "ttl")
+	ttl, hasT := pyx.DictGet(block, "ttl")
 	if !okOld || !hasT {
 		return 0, 0, 0, false
 	}
@@ -335,13 +335,13 @@ func dbSvEstColdNet(c *dbcore.DbCtx, block pyx.JsonObj) (gross, cost, units floa
 	if !okW || !okR {
 		return 0, 0, 0, false
 	}
-	ctxN, isNum := pyx.PtQNumOf(ctx)
+	ctxN, isNum := pyx.NumOf(ctx)
 	if !isNum {
 		return 0, 0, 0, false // str * float: TypeError
 	}
 	g := pyx.MulN(ctxN, pyx.SubN(pyx.Fl(oldWrite), pyx.Fl(oldRead)))
-	hm, hasHM := pyx.JsonObjGet(handover, "model")
-	hc, hasHC := pyx.JsonObjGet(handover, "context")
+	hm, hasHM := pyx.DictGet(handover, "model")
+	hc, hasHC := pyx.DictGet(handover, "context")
 	if !hasHM || !hasHC {
 		return 0, 0, 0, false
 	}
@@ -351,7 +351,7 @@ func dbSvEstColdNet(c *dbcore.DbCtx, block pyx.JsonObj) (gross, cost, units floa
 	}
 	k := pyx.Fl(0.0)
 	for _, t := range []string{"1h", "5m"} {
-		tokens, hasTok := pyx.JsonObjGet(handover, "write_"+t)
+		tokens, hasTok := pyx.DictGet(handover, "write_"+t)
 		if !hasTok {
 			return 0, 0, 0, false
 		}
@@ -362,7 +362,7 @@ func dbSvEstColdNet(c *dbcore.DbCtx, block pyx.JsonObj) (gross, cost, units floa
 		if !okWr {
 			return 0, 0, 0, false
 		}
-		n, isNum := pyx.PtQNumOf(tokens)
+		n, isNum := pyx.NumOf(tokens)
 		if !isNum {
 			return 0, 0, 0, false // TypeError
 		}
@@ -399,7 +399,7 @@ func dbSvEstColdRate(card map[string]float64, key string) (float64, bool) {
 
 // dbSvEstColdCard is cold_guard._price_card(facade, model, context) (nil = {}); ok=false where
 // _counted_exact_card raises (a context that does not compare with the threshold).
-func dbSvEstColdCard(c *dbcore.DbCtx, model, context any) (map[string]float64, bool) {
+func dbSvEstColdCard(c *dbcore.Ctx, model, context any) (map[string]float64, bool) {
 	m, isStr := model.(string)
 	if !isStr || m == "" {
 		return nil, true
@@ -409,14 +409,14 @@ func dbSvEstColdCard(c *dbcore.DbCtx, model, context any) (map[string]float64, b
 	case nil:
 	case json.Number:
 		if !pyx.NumberIsInt(x) {
-			pyx.PtQFail("db_sv_est_cold_float_context")
+			pyx.Fail("db_sv_est_cold_float_context")
 		}
-		n, _ := pyx.PtQNumOf(x)
+		n, _ := pyx.NumOf(x)
 		prompt = &n.I
 	case int64:
 		prompt = &x
 	default:
-		pyx.PtQFail("db_sv_est_cold_context_type")
+		pyx.Fail("db_sv_est_cold_context_type")
 	}
-	return dbcore.DbPricingExactCard(c, m, "", prompt), true
+	return dbcore.PricingExactCard(c, m, "", prompt), true
 }

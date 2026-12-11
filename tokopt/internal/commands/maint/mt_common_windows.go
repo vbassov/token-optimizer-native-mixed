@@ -60,7 +60,7 @@ func mtRe(pattern string, flags int) *regexp2.Regexp {
 	}
 	re, err := pyx.ReCompile(pattern, flags)
 	if err != nil {
-		pyx.PtQFail("regex translation: " + pattern)
+		pyx.Fail("regex translation: " + pattern)
 	}
 	mtReClassy.Store(re, mtPatternClassy(pattern))
 	mtReCache.Store(key, re)
@@ -113,11 +113,11 @@ func mtRegexSubjectRisky(re *regexp2.Regexp, s string) bool {
 // mtSearch is bool(re.search(s)).
 func mtSearch(re *regexp2.Regexp, s string) bool {
 	if mtRegexSubjectRisky(re, s) {
-		pyx.PtQFail("regex subject with characters newer than the Unicode tables")
+		pyx.Fail("regex subject with characters newer than the Unicode tables")
 	}
 	m, err := pyx.PyreFindAt(re, []rune(s), 0)
 	if err != nil {
-		pyx.PtQFail("regex search failed")
+		pyx.Fail("regex search failed")
 	}
 	return m != nil
 }
@@ -125,11 +125,11 @@ func mtSearch(re *regexp2.Regexp, s string) bool {
 // mtMatch is bool(re.match(s)).
 func mtMatch(re *regexp2.Regexp, s string) bool {
 	if mtRegexSubjectRisky(re, s) {
-		pyx.PtQFail("regex subject with characters newer than the Unicode tables")
+		pyx.Fail("regex subject with characters newer than the Unicode tables")
 	}
 	m, err := pyx.PyreMatchAt(re, []rune(s), 0)
 	if err != nil {
-		pyx.PtQFail("regex match failed")
+		pyx.Fail("regex match failed")
 	}
 	return m != nil
 }
@@ -137,35 +137,35 @@ func mtMatch(re *regexp2.Regexp, s string) bool {
 // mtFindAll is re.finditer(s).
 func mtFindAll(re *regexp2.Regexp, s string) []*regexp2.Match {
 	if mtRegexSubjectRisky(re, s) {
-		pyx.PtQFail("regex subject with characters newer than the Unicode tables")
+		pyx.Fail("regex subject with characters newer than the Unicode tables")
 	}
 	ms, err := pyx.PyreFindAllRunes(re, []rune(s))
 	if err != nil {
-		pyx.PtQFail("regex finditer failed")
+		pyx.Fail("regex finditer failed")
 	}
 	return ms
 }
 
-// MtLower is str.lower() (pyx.Lower); text that is not UTF-8 hands off.
-func MtLower(s string) string {
+// Lower is str.lower() (pyx.Lower); text that is not UTF-8 hands off.
+func Lower(s string) string {
 	if !utf8.ValidString(s) {
-		pyx.PtQFail("str.lower() of text that is not UTF-8")
+		pyx.Fail("str.lower() of text that is not UTF-8")
 	}
 	return pyx.Lower(s)
 }
 
-// MtPadL is format(s, ">w"): right-aligned in w code points.
-func MtPadL(s string, w int) string {
+// PadL is format(s, ">w"): right-aligned in w code points.
+func PadL(s string, w int) string {
 	if n := w - pyx.RuneLen(s); n > 0 {
 		return strings.Repeat(" ", n) + s
 	}
 	return s
 }
 
-func MtItoa(n int64) string { return strconv.FormatInt(n, 10) }
+func Itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
-// MtComma is format(n, ",").
-func MtComma(n int64) string { return pyx.PtThousands(int(n)) }
+// Comma is format(n, ",").
+func Comma(n int64) string { return pyx.Thousands(int(n)) }
 
 // mtF1 is format(f, ".1f").
 func mtF1(f float64) string { return strconv.FormatFloat(f, 'f', 1, 64) }
@@ -178,15 +178,15 @@ func mtPlural(n int64) string {
 	return ""
 }
 
-// MtInc is d[k] = d.get(k, 0) + by on an insertion-ordered dict of ints.
-func MtInc(o pyx.JsonObj, k string, by int64) pyx.JsonObj {
+// Inc is d[k] = d.get(k, 0) + by on an insertion-ordered dict of ints.
+func Inc(o pyx.Dict, k string, by int64) pyx.Dict {
 	for i := range o {
 		if o[i].K == k {
 			o[i].V = o[i].V.(int64) + by
 			return o
 		}
 	}
-	return append(o, pyx.JsonKV{K: k, V: by})
+	return append(o, pyx.DictItem{K: k, V: by})
 }
 
 // mtPyInt is int(v) for the value of `int(x or 0)` (a falsy value is 0). A
@@ -208,7 +208,7 @@ func mtPyInt(v any) int64 {
 		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				pyx.PtQFail("int outside int64")
+				pyx.Fail("int outside int64")
 			}
 			return n
 		}
@@ -216,19 +216,19 @@ func mtPyInt(v any) int64 {
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			pyx.PtQFail("int() of a str this port does not judge")
+			pyx.Fail("int() of a str this port does not judge")
 		}
 		if !valid {
 			ledger.McFail("invalid literal for int() with base 10: " + pyx.UpsRepr(x)) // ValueError
 		}
 		return n
 	}
-	pyx.PtQFail("int() of an unexpected type")
+	pyx.Fail("int() of an unexpected type")
 	return 0
 }
 
-// MtStrList is a []string as a JSON list.
-func MtStrList(xs []string) []any {
+// StrList is a []string as a JSON list.
+func StrList(xs []string) []any {
 	out := make([]any, len(xs))
 	for i, x := range xs {
 		out[i] = x
@@ -246,8 +246,8 @@ func mtFirstPositional(args []string) (string, bool) {
 	return "", false
 }
 
-// MtPathName is Path(p).name.
-func MtPathName(p string) string {
+// PathName is Path(p).name.
+func PathName(p string) string {
 	_, _, parts := cmdmisc.MtPure(p)
 	if len(parts) == 0 {
 		return ""
@@ -255,8 +255,8 @@ func MtPathName(p string) string {
 	return parts[len(parts)-1]
 }
 
-// MtPathParent is str(Path(p).parent).
-func MtPathParent(p string) string {
+// PathParent is str(Path(p).parent).
+func PathParent(p string) string {
 	d, r, parts := cmdmisc.MtPure(p)
 	if len(parts) == 0 {
 		return cmdmisc.MtJoinPure(d, r, nil)
@@ -267,7 +267,7 @@ func MtPathParent(p string) string {
 // mtJoin is str(Path(a) / b) for a relative b.
 func mtJoin(a, b string) string {
 	if d, r, _ := cmdmisc.MtPure(b); d != "" || r != "" {
-		pyx.PtQFail("joining an absolute path")
+		pyx.Fail("joining an absolute path")
 	}
 	return cmdmisc.MtPathStr(a + `\` + b)
 }
@@ -276,7 +276,7 @@ func mtJoin(a, b string) string {
 // suffix changed between CPython versions.
 func mtSuffix(name string) string {
 	if strings.HasSuffix(name, ".") {
-		pyx.PtQFail("name ending in a dot")
+		pyx.Fail("name ending in a dot")
 	}
 	i := strings.LastIndex(name, ".")
 	if i > 0 && i < len(name)-1 {
@@ -285,8 +285,8 @@ func mtSuffix(name string) string {
 	return ""
 }
 
-// MtStem is PurePath.stem of a name.
-func MtStem(name string) string {
+// Stem is PurePath.stem of a name.
+func Stem(name string) string {
 	return strings.TrimSuffix(name, mtSuffix(name))
 }
 
@@ -294,7 +294,7 @@ func MtStem(name string) string {
 func mtHome() string {
 	h, ok := platform.UserHome()
 	if !ok {
-		pyx.PtQFail("Path.home() without a profile folder")
+		pyx.Fail("Path.home() without a profile folder")
 	}
 	return cmdmisc.MtPathStr(h)
 }
@@ -307,7 +307,7 @@ func mtExpandUser(p string) string {
 	}
 	h, ok := platform.ExpandUser(cmdmisc.MtJoinPure(d, r, parts))
 	if !ok {
-		pyx.PtQFail("Path.expanduser() without a profile folder")
+		pyx.Fail("Path.expanduser() without a profile folder")
 	}
 	return cmdmisc.MtPathStr(h)
 }
@@ -379,14 +379,14 @@ func mtResolvePath(p, cwd string) (string, bool) {
 // mtExists is Path(p).exists().
 func mtExists(p string) bool { return settings.SsStructExists(cmdmisc.MtPathStr(p)) }
 
-// MtEachLine iterates p as a file opened with encoding="utf-8",
+// EachLine iterates p as a file opened with encoding="utf-8",
 // errors="replace" in text mode: universal newlines ("\r\n", "\r" and "\n"
 // each end a line). Lines are decoded one by one: a line break byte is never
 // part of an ill-formed sequence, so this is the decoding of the whole file,
 // without holding it in memory. fn gets the 0-based index, the text without
 // its newline and whether a newline ended it. err is what opening or reading
 // raised.
-func MtEachLine(p string, fn func(idx int, text string, nl bool)) error {
+func EachLine(p string, fn func(idx int, text string, nl bool)) error {
 	f, err := os.Open(p)
 	if err != nil {
 		return err
@@ -445,13 +445,13 @@ func mtOSErrorText(err error, path string) (string, bool) {
 	return "", false
 }
 
-// MtPyStr is str(v) for a decoded JSON value: a str itself, repr() for a
+// PyStr is str(v) for a decoded JSON value: a str itself, repr() for a
 // container, Python's spelling for the scalars. m (nil-safe) is the file's
 // surrogate masker: a stand-in it made is a lone surrogate, which repr()
 // writes as \udXXX.
-func MtPyStr(v any, m *pyx.SurMasker) string {
+func PyStr(v any, m *pyx.SurMasker) string {
 	switch v.(type) {
-	case pyx.JsonObj, []any:
+	case pyx.Dict, []any:
 		return mtRepr(v, m)
 	}
 	return pyx.UpsFmtAny(v)
@@ -468,7 +468,7 @@ func mtRepr(v any, m *pyx.SurMasker) string {
 			parts[i] = mtRepr(e, m)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case pyx.JsonObj:
+	case pyx.Dict:
 		parts := make([]string, len(x))
 		for i, kv := range x {
 			parts[i] = mtReprStr(kv.K, m) + ": " + mtRepr(kv.V, m)
@@ -509,7 +509,7 @@ func mtReprStr(s string, m *pyx.SurMasker) string {
 }
 
 // mtUnmaskDumped is json.dumps output (ensure_ascii) with each stand-in of a
-// lone surrogate, which pyx.JsonDumps escapes as a surrogate pair, written back as
+// lone surrogate, which pyx.Dumps escapes as a surrogate pair, written back as
 // the single \udXXX escape Python writes for the surrogate.
 func mtUnmaskDumped(s string, m *pyx.SurMasker) string {
 	if m == nil || !m.Masked || !strings.Contains(s, `\udb8`) {
@@ -580,7 +580,7 @@ func mtUnlink(p string) error {
 func mtBackup(src, dst string) {
 	if err := analytics.MtCopy2(src, dst); err != nil {
 		_ = os.Remove(dst)
-		pyx.PtQFail("backup copy failed")
+		pyx.Fail("backup copy failed")
 	}
 }
 
@@ -645,19 +645,19 @@ func mtErrText(err error) string {
 	return err.Error()
 }
 
-// MtMeasureHint is dashboard._hint(text) on Windows: "python3 measure.py"
+// MeasureHint is dashboard._hint(text) on Windows: "python3 measure.py"
 // becomes _measure_cli(), `python "<resolved measure.py>"`. Without a plugin
 // root there is no measure.py to name: the tokopt binary takes its place.
-func MtMeasureHint(text string) string {
+func MeasureHint(text string) string {
 	if strings.Contains(text, "TOKEN_OPTIMIZER_RUNTIME=") {
-		pyx.PtQFail("runtime-prefixed hint")
+		pyx.Fail("runtime-prefixed hint")
 	}
-	if platform.PtPluginRoot == "" {
+	if platform.PluginRoot == "" {
 		return strings.ReplaceAll(text, "python3 measure.py", settings.PtShellPath(settings.RpBinPath("")))
 	}
-	cli, ok := settings.RpMeasureCLI(platform.PtPluginRoot) // the tokopt binary once measure.py is gone
+	cli, ok := settings.RpMeasureCLI(platform.PluginRoot) // the tokopt binary once measure.py is gone
 	if !ok {
-		pyx.PtQFail("measure.py path unresolved")
+		pyx.Fail("measure.py path unresolved")
 	}
 	return strings.ReplaceAll(text, "python3 measure.py", cli)
 }

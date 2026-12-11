@@ -57,7 +57,7 @@ func ColTurns(e *store.ColEnv, path string) (any, bool) {
 		}
 		switch {
 		case h.Status == "ok":
-			v, err := pyx.JsonLoads(string(body))
+			v, err := pyx.Loads(string(body))
 			return v, err == nil
 		case h.Status == "need_models":
 			ColBuildComputeCtx(e, h.Models)
@@ -111,7 +111,7 @@ func colTurnsSnapshotRaw(e *store.ColEnv, path string, job transcript.ComputeJob
 		}
 		switch h.Status {
 		case "ok":
-			v, err := pyx.JsonLoads(string(body))
+			v, err := pyx.Loads(string(body))
 			return v, err == nil
 		case "need_models":
 			ColBuildComputeCtx(e, h.Models)
@@ -237,7 +237,7 @@ func ColProjectTemp(r io.ReadCloser, project func(line []byte) ([]byte, bool)) s
 func ColComputeProjFile(ctx *transcript.ComputeCtx, j transcript.ComputeJob, proj string, p *fastjson.Parser) (line []byte) {
 	f, err := os.Open(proj)
 	if err != nil {
-		return transcript.Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("projection open")}})
+		return transcript.Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr("projection open")}})
 	}
 	defer f.Close()
 	js := &transcript.JobState{Ctx: ctx, Missing: map[string]bool{}}
@@ -247,7 +247,7 @@ func ColComputeProjFile(ctx *transcript.ComputeCtx, j transcript.ComputeJob, pro
 			if fe, ok := r.(pyx.FallbackErr); ok {
 				reason = fe.Reason
 			}
-			line = transcript.Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
+			line = transcript.Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr(reason)}})
 		}
 	}()
 	var result []byte
@@ -267,7 +267,7 @@ func ColComputeProjFile(ctx *transcript.ComputeCtx, j transcript.ComputeJob, pro
 		sort.Strings(names)
 		items := make([][]byte, len(names))
 		for i, n := range names {
-			items[i] = pyx.JsonStr(n)
+			items[i] = pyx.JSONStr(n)
 		}
 		return transcript.Header(j, "need_models", pyx.Obj{{K: "models", V: pyx.EncodeArr(items)}})
 	}

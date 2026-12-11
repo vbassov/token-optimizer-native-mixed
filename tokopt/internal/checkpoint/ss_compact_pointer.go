@@ -99,10 +99,10 @@ func SsNewSessionPointer(c *settings.SsCtx, sid string) string {
 	}
 	sidSafe := ""
 	if sid != "" {
-		sidSafe = pyx.PtSanitizeSessionID(sid)
+		sidSafe = pyx.SanitizeSessionID(sid)
 	}
 	if e.Cwd == "" {
-		pyx.PtQFail("current directory unknown (Path.cwd() raises)")
+		pyx.Fail("current directory unknown (Path.cwd() raises)")
 	}
 	cur := e.Cwd
 	now := quality.LocalNaive(e, e.Now)
@@ -122,7 +122,7 @@ func SsNewSessionPointer(c *settings.SsCtx, sid string) string {
 	}
 	home, ok := platform.UserHome()
 	if !ok {
-		pyx.PtQFail("home dir this port cannot resolve")
+		pyx.Fail("home dir this port cannot resolve")
 	}
 	chosen := -1
 	if cur != home {
@@ -174,7 +174,7 @@ func SsNewSessionPointer(c *settings.SsCtx, sid string) string {
 		}
 		short := ""
 		if m := pyx.ReMatch(ssPointerFilenameRe(), cp.Filename); m != nil {
-			g, _ := pyx.PtQGroup(m, 1)
+			g, _ := pyx.ModelGroup(m, 1)
 			short = pyx.RuneHead(g, 8)
 		}
 		switch {
@@ -201,8 +201,8 @@ func SsNewSessionPointer(c *settings.SsCtx, sid string) string {
 
 // SsPathOf is `mf.get("path") if isinstance(mf, dict) else mf`.
 func SsPathOf(item any) any {
-	if o, isObj := item.(pyx.JsonObj); isObj {
-		return pyx.PtQGet(o, "path", nil)
+	if o, isObj := item.(pyx.Dict); isObj {
+		return pyx.DictGetOr(o, "path", nil)
 	}
 	return item
 }
@@ -213,8 +213,8 @@ func SsPathOf(item any) any {
 // iterate raises inside the try: [].
 func ssWorkPaths(e *platform.Env, path string) []string {
 	sc := quality.ReadCheckpointSidecarSlim(e, path)
-	mods, ok1 := ssIter(pyx.PtQGet(sc, "modified_files", nil))
-	reads, ok2 := ssIter(pyx.PtQGet(sc, "recent_reads", nil))
+	mods, ok1 := ssIter(pyx.DictGetOr(sc, "modified_files", nil))
+	reads, ok2 := ssIter(pyx.DictGetOr(sc, "recent_reads", nil))
 	if !ok1 || !ok2 {
 		return nil
 	}
@@ -237,30 +237,30 @@ func ssWorkPaths(e *platform.Env, path string) []string {
 // rest is UpsDescriptor.
 func SsDescriptor(e *platform.Env, path string) string {
 	sc := quality.ReadCheckpointSidecarSlim(e, path)
-	if g := pyx.PtQGet(sc, "git", nil); pyx.PtQTruthy(g) {
-		gObj, isObj := g.(pyx.JsonObj)
+	if g := pyx.DictGetOr(sc, "git", nil); pyx.PtQTruthy(g) {
+		gObj, isObj := g.(pyx.Dict)
 		if !isObj {
 			return "" // (sc.get("git") or {}).get: AttributeError
 		}
-		if b := pyx.PtQGet(gObj, "branch", nil); pyx.PtQTruthy(b) {
+		if b := pyx.DictGetOr(gObj, "branch", nil); pyx.PtQTruthy(b) {
 			if _, isStr := b.(string); !isStr {
 				return "" // .strip() of a non-str
 			}
 		}
 	}
-	if t := pyx.PtQGet(sc, "topic", nil); pyx.PtQTruthy(t) {
+	if t := pyx.DictGetOr(sc, "topic", nil); pyx.PtQTruthy(t) {
 		if _, isStr := t.(string); !isStr {
 			return ""
 		}
 	}
 	for _, key := range []string{"modified_files", "recent_reads"} {
-		v := pyx.PtQGet(sc, key, nil)
+		v := pyx.DictGetOr(sc, key, nil)
 		if !pyx.PtQTruthy(v) {
 			continue
 		}
 		list, isList := v.([]any)
 		if !isList {
-			pyx.PtQFail("descriptor work paths that are not a list")
+			pyx.Fail("descriptor work paths that are not a list")
 		}
 		for _, item := range list {
 			p := item
@@ -269,7 +269,7 @@ func SsDescriptor(e *platform.Env, path string) string {
 			}
 			if pyx.PtQTruthy(p) {
 				if _, isStr := p.(string); !isStr {
-					pyx.PtQFail("descriptor work path that is not a str")
+					pyx.Fail("descriptor work path that is not a str")
 				}
 			}
 		}
@@ -287,7 +287,7 @@ func ssOpeningContext(cwd string) string {
 	}
 	home, ok := platform.UserHome()
 	if !ok {
-		pyx.PtQFail("home dir this port cannot resolve")
+		pyx.Fail("home dir this port cannot resolve")
 	}
 	generic := UpsSet(ssOpeningGenericBase...)
 	generic[quality.PtQPathName(home)] = true
@@ -328,7 +328,7 @@ func ssIsDigit(w string) bool {
 		}
 		allASCIIDigits = false
 		if unicode.IsNumber(r) {
-			pyx.PtQFail("str.isdigit() of a non-ASCII number character")
+			pyx.Fail("str.isdigit() of a non-ASCII number character")
 		}
 	}
 	return allASCIIDigits
@@ -367,9 +367,9 @@ func (s *SsScorer) doc(path string) map[string]bool {
 
 func ssDocTokens(e *platform.Env, path string) map[string]bool {
 	sc := quality.ReadCheckpointSidecarSlim(e, path)
-	parts := []string{ssSanitizeSidecar(pyx.PtQGet(sc, "active_task", nil)), ssSanitizeSidecar(pyx.PtQGet(sc, "topic", nil)),
-		ssSanitizeSidecar(pyx.PtQGet(sc, "active_plan", nil))}
-	decs, ok := ssIter(pyx.PtQGet(sc, "decisions", nil))
+	parts := []string{ssSanitizeSidecar(pyx.DictGetOr(sc, "active_task", nil)), ssSanitizeSidecar(pyx.DictGetOr(sc, "topic", nil)),
+		ssSanitizeSidecar(pyx.DictGetOr(sc, "active_plan", nil))}
+	decs, ok := ssIter(pyx.DictGetOr(sc, "decisions", nil))
 	if !ok {
 		return map[string]bool{}
 	}
@@ -387,7 +387,7 @@ func ssDocTokens(e *platform.Env, path string) map[string]bool {
 	if pyx.StripSpace(doc) != "" {
 		tokens = UpsTopicTokens(doc, nil)
 	}
-	mods, ok := ssIter(pyx.PtQGet(sc, "modified_files", nil))
+	mods, ok := ssIter(pyx.DictGetOr(sc, "modified_files", nil))
 	if !ok {
 		return map[string]bool{}
 	}
@@ -398,7 +398,7 @@ func ssDocTokens(e *platform.Env, path string) map[string]bool {
 			}
 		}
 	}
-	reads, ok := ssIter(pyx.PtQGet(sc, "recent_reads", nil))
+	reads, ok := ssIter(pyx.DictGetOr(sc, "recent_reads", nil))
 	if !ok {
 		return map[string]bool{}
 	}
@@ -425,7 +425,7 @@ func ssPathTF(e *platform.Env, path string) map[string]int {
 			}
 		}
 	}
-	mods, ok := ssIter(pyx.PtQGet(sc, "modified_files", nil))
+	mods, ok := ssIter(pyx.DictGetOr(sc, "modified_files", nil))
 	if !ok {
 		return map[string]int{}
 	}
@@ -434,7 +434,7 @@ func ssPathTF(e *platform.Env, path string) map[string]int {
 			count(p)
 		}
 	}
-	reads, ok := ssIter(pyx.PtQGet(sc, "recent_reads", nil))
+	reads, ok := ssIter(pyx.DictGetOr(sc, "recent_reads", nil))
 	if !ok {
 		return map[string]int{}
 	}
@@ -452,7 +452,7 @@ func ssResumeIntent(text string) bool {
 	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
 	// two-way case pairs.
 	if pyx.HookTextUnsure(text) {
-		pyx.PtQFail("opening text that is not UTF-8")
+		pyx.Fail("opening text that is not UTF-8")
 	}
 	for _, cue := range []string{"继续", "이어서", "계속", "続ける"} {
 		if strings.Contains(text, cue) {
@@ -603,7 +603,7 @@ func ssWriteFlag(e *platform.Env, sid, cpPath string, relevant bool) {
 	if err := store.MkdirLeafMode(e.CacheDir, 0o777); err != nil {
 		return
 	}
-	payload := pyx.JsonDumps(pyx.JsonObj{{K: "checkpoint", V: cpPath}, {K: "ts", V: int64(quality.PtQEpoch(time.Now()) * 1000)}, {K: "relevant", V: relevant}}, true, false)
+	payload := pyx.Dumps(pyx.Dict{{K: "checkpoint", V: cpPath}, {K: "ts", V: int64(quality.PtQEpoch(time.Now()) * 1000)}, {K: "relevant", V: relevant}}, true, false)
 	_ = platform.WriteStringAtomic(p, payload, 0o666)
 }
 

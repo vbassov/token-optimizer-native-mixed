@@ -108,7 +108,7 @@ func colSpoolCleanupInterrupted(dir string, entry os.DirEntry) {
 	if err != nil {
 		return
 	}
-	if keepwarm.ColStatMtime(info) >= platform.PtNow()-86400 {
+	if keepwarm.ColStatMtime(info) >= platform.Now()-86400 {
 		return
 	}
 	pid, err := strconv.ParseInt(parts[1], 10, 64)

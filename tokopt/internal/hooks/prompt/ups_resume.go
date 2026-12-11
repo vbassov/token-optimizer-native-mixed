@@ -71,7 +71,7 @@ func upsResumeCuesOf(text string) upsCues {
 	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
 	// two-way case pairs.
 	if pyx.HookTextUnsure(text) {
-		pyx.PtQFail("prompt text that is not UTF-8")
+		pyx.Fail("prompt text that is not UTF-8")
 	}
 	var c upsCues
 	for _, cue := range []string{"继续", "이어서", "계속", "続ける"} {
@@ -83,8 +83,8 @@ func upsResumeCuesOf(text string) upsCues {
 		c.intent = true
 	}
 	if m := pyx.ReSearch(sessionRe, text); m != nil {
-		g1, _ := pyx.PtQGroup(m, 1)
-		g2, _ := pyx.PtQGroup(m, 2)
+		g1, _ := pyx.ModelGroup(m, 1)
+		g2, _ := pyx.ModelGroup(m, 2)
 		id := g1
 		if id == "" {
 			id = g2
@@ -155,7 +155,7 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 			if cpSid == "" {
 				continue
 			}
-			if block := UpsBuildLean(e, cpSid, text, cwd, footer); block != "" {
+			if block := BuildLean(e, cpSid, text, cwd, footer); block != "" {
 				return block, cpSid
 			}
 		}
@@ -167,7 +167,7 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 	type scored struct {
 		score   float64
 		cp      quality.PtQCheckpoint
-		sidecar pyx.JsonObj
+		sidecar pyx.Dict
 	}
 	var same []scored
 	for _, cp := range cps[:min(upsResumeScanLimit, len(cps))] {
@@ -212,10 +212,10 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 		}
 	}
 	sid := ""
-	if v := pyx.PtQGet(chosen.sidecar, "session_id", nil); pyx.PtQTruthy(v) {
+	if v := pyx.DictGetOr(chosen.sidecar, "session_id", nil); pyx.PtQTruthy(v) {
 		s, isStr := v.(string)
 		if !isStr {
-			pyx.PtQFail("sidecar session_id that is not a str")
+			pyx.Fail("sidecar session_id that is not a str")
 		}
 		sid = s
 	} else {
@@ -224,13 +224,13 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 	if sid == "" {
 		return "", ""
 	}
-	return UpsBuildLean(e, sid, text, cwd, "conditional"), sid
+	return BuildLean(e, sid, text, cwd, "conditional"), sid
 }
 
 // upsFilenameSession is re.match(r"([0-9a-fA-F-]{8,})-\d{8}-\d{6}-", filename).group(1) ("" = None).
 func upsFilenameSession(filename string) string {
 	if !pyx.PtQASCII(filename) {
-		pyx.PtQFail("checkpoint file name with non-ASCII characters")
+		pyx.Fail("checkpoint file name with non-ASCII characters")
 	}
 	if m := upsCPSessionRe().FindStringSubmatch(filename); m != nil {
 		return m[1]
@@ -268,11 +268,11 @@ func upsResumeTopicScore(e *platform.Env, text, path string) float64 {
 
 // ---- build_lean_resume_context -------------------------------------------------------------
 
-// UpsPyStr is str(v) for the scalars a sidecar holds (containers hand off).
-func UpsPyStr(v any) string {
+// PyStr is str(v) for the scalars a sidecar holds (containers hand off).
+func PyStr(v any) string {
 	switch v.(type) {
-	case pyx.JsonObj, []any:
-		pyx.PtQFail("str() of a container in a checkpoint sidecar")
+	case pyx.Dict, []any:
+		pyx.Fail("str() of a container in a checkpoint sidecar")
 	}
 	return pyx.UpsFmtAny(v)
 }
@@ -305,14 +305,14 @@ func upsReprAll(items []string) []string {
 func upsSessionLogRow(e *platform.Env, sidSafe string) map[string]any {
 	path, ok := e.TrendsDB()
 	if !ok {
-		pyx.PtQFail("snapshot dir this port cannot resolve")
+		pyx.Fail("snapshot dir this port cannot resolve")
 	}
 	if !quality.PtQExists(path) {
 		return nil
 	}
-	db, ok := platform.SqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SQLConnectRO(path, 5*time.Second)
 	if !ok {
-		pyx.PtQFail("trends.db this port cannot open")
+		pyx.Fail("trends.db this port cannot open")
 	}
 	defer db.Close()
 	row, err := db.QueryRowMap("SELECT * FROM session_log WHERE session_uuid = ? ORDER BY date DESC LIMIT 1", sidSafe)
@@ -328,16 +328,16 @@ func upsRowGet(row map[string]any, key string) any {
 	}
 	v := row[key]
 	if b, isBytes := v.([]byte); isBytes {
-		pyx.PtQFail("session_log column holding a blob")
+		pyx.Fail("session_log column holding a blob")
 		_ = b
 	}
 	return v
 }
 
-// UpsBuildLean is build_lean_resume_context(session_id, prompt_text=text, cwd=cwd,
+// BuildLean is build_lean_resume_context(session_id, prompt_text=text, cwd=cwd,
 // footer_mode=footer) with the bound max_chars=3500.
-func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) string {
-	sidSafe := pyx.PtSanitizeSessionID(sessionID)
+func BuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) string {
+	sidSafe := pyx.SanitizeSessionID(sessionID)
 	if sidSafe == "" {
 		return ""
 	}
@@ -356,7 +356,7 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 	if cp == nil && len(log) == 0 {
 		return ""
 	}
-	var sidecar pyx.JsonObj
+	var sidecar pyx.Dict
 	if cp != nil {
 		sidecar = quality.ReadCheckpointSidecar(e, cp.Path)
 	}
@@ -384,7 +384,7 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 
 	topicSrc := upsRowGet(log, "topic")
 	if !pyx.PtQTruthy(topicSrc) {
-		topicSrc = pyx.PtQGet(sidecar, "active_task", nil)
+		topicSrc = pyx.DictGetOr(sidecar, "active_task", nil)
 	}
 	topic := checkpoint.UpsSafeRecovered(topicSrc, 200)
 	projSrc := upsRowGet(log, "project")
@@ -392,7 +392,7 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 	if pyx.PtQTruthy(projSrc) {
 		s, isStr := projSrc.(string)
 		if !isStr {
-			pyx.PtQFail("session_log project that is not a str")
+			pyx.Fail("session_log project that is not a str")
 		}
 		proj = s
 	}
@@ -417,18 +417,18 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 	}
 
 	if len(sidecar) > 0 {
-		active := checkpoint.UpsSafeRecovered(pyx.PtQGet(sidecar, "active_task", nil), 200)
+		active := checkpoint.UpsSafeRecovered(pyx.DictGetOr(sidecar, "active_task", nil), 200)
 		if active != "" && active != topic {
 			body = append(body, "- Active task at pause: "+pyx.UpsRepr(active))
 		}
-		if cont := checkpoint.UpsSafeRecovered(pyx.PtQGet(sidecar, "continuation", nil), 400); cont != "" {
+		if cont := checkpoint.UpsSafeRecovered(pyx.DictGetOr(sidecar, "continuation", nil), 400); cont != "" {
 			body = append(body, "- Where it left off: "+pyx.UpsRepr(cont))
 		}
-		if oq := upsLeanList(pyx.PtQGet(sidecar, "open_questions", []any{}), 3, 140); len(oq) > 0 {
+		if oq := upsLeanList(pyx.DictGetOr(sidecar, "open_questions", []any{}), 3, 140); len(oq) > 0 {
 			body = append(body, "- Open questions: "+strings.Join(upsReprAll(oq), "; "))
 		}
 		droppedDecisions := 0
-		rawDecisions := pyx.PtQGet(sidecar, "decisions", []any{})
+		rawDecisions := pyx.DictGetOr(sidecar, "decisions", []any{})
 		multi := false
 		if cwd != "" {
 			for _, p := range checkpoint.UpsSidecarPaths(sidecar, true) {
@@ -457,15 +457,15 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 
 		droppedMod := 0
 		var keptMod []any
-		modRaw, _ := pyx.PtQGet(sidecar, "modified_files", nil).([]any)
+		modRaw, _ := pyx.DictGetOr(sidecar, "modified_files", nil).([]any)
 		for _, item := range modRaw {
 			var p any = item
-			if o, isObj := item.(pyx.JsonObj); isObj {
-				p = pyx.PtQGet(o, "path", nil)
+			if o, isObj := item.(pyx.Dict); isObj {
+				p = pyx.DictGetOr(o, "path", nil)
 			}
 			ps := ""
 			if p != nil {
-				ps = UpsPyStr(p)
+				ps = PyStr(p)
 			}
 			if keep != nil && ps != "" && upsCrossProjectDrop(ps, cwd) {
 				droppedMod++
@@ -488,14 +488,14 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		}
 
 		droppedReads := 0
-		rawReads, _ := pyx.PtQGet(sidecar, "recent_reads", nil).([]any)
+		rawReads, _ := pyx.DictGetOr(sidecar, "recent_reads", nil).([]any)
 		var reads []string
 		if keep != nil {
 			var kept []any
 			for _, r := range rawReads {
 				rs := ""
 				if r != nil {
-					rs = UpsPyStr(r)
+					rs = PyStr(r)
 				}
 				if rs != "" && upsCrossProjectDrop(rs, cwd) {
 					continue
@@ -513,13 +513,13 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 		if len(reads) > 0 {
 			body = append(body, "- Recently read: "+strings.Join(upsReprAll(reads), ", "))
 		}
-		git, _ := pyx.PtQGet(sidecar, "git", nil).(pyx.JsonObj)
-		if branch, sha := pyx.PtQGet(git, "branch", nil), pyx.PtQGet(git, "sha", nil); pyx.PtQTruthy(branch) || pyx.PtQTruthy(sha) {
+		git, _ := pyx.DictGetOr(sidecar, "git", nil).(pyx.Dict)
+		if branch, sha := pyx.DictGetOr(git, "branch", nil), pyx.DictGetOr(git, "sha", nil); pyx.PtQTruthy(branch) || pyx.PtQTruthy(sha) {
 			body = append(body, "- Git: "+checkpoint.UpsSafeRecovered(branch, 60)+"@"+checkpoint.UpsSafeRecovered(sha, 12))
 		}
-		if q, isObj := pyx.PtQGet(sidecar, "quality", nil).(pyx.JsonObj); isObj {
-			if grade := pyx.PtQGet(q, "grade", nil); grade != nil {
-				body = append(body, "- Prior context quality: "+pyx.UpsFmtAny(grade)+" ("+pyx.UpsFmtAny(pyx.PtQGet(q, "score", nil))+"/100)")
+		if q, isObj := pyx.DictGetOr(sidecar, "quality", nil).(pyx.Dict); isObj {
+			if grade := pyx.DictGetOr(q, "grade", nil); grade != nil {
+				body = append(body, "- Prior context quality: "+pyx.UpsFmtAny(grade)+" ("+pyx.UpsFmtAny(pyx.DictGetOr(q, "score", nil))+"/100)")
 			}
 		}
 		if keep != nil && (droppedDecisions > 0 || droppedMod+droppedReads > 0) {
@@ -577,16 +577,16 @@ func UpsBuildLean(e *platform.Env, sessionID, text, cwd, footerMode string) stri
 func upsToolsUsed(raw any) (string, bool) {
 	s, isStr := raw.(string)
 	if !isStr {
-		pyx.PtQFail("tool_calls_json that is not text")
+		pyx.Fail("tool_calls_json that is not text")
 	}
-	v, err := pyx.JsonLoads(s)
+	v, err := pyx.Loads(s)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("tool_calls_json this port cannot judge")
+		pyx.Fail("tool_calls_json this port cannot judge")
 	}
 	if err != nil {
 		return "", false // JSONDecodeError
 	}
-	counts, isObj := v.(pyx.JsonObj)
+	counts, isObj := v.(pyx.Dict)
 	if !isObj || len(counts) == 0 {
 		return "", false
 	}
@@ -601,15 +601,15 @@ func upsToolsUsed(raw any) (string, bool) {
 		case nil:
 		case json.Number:
 			if !pyx.NumberIsInt(x) {
-				pyx.PtQFail("tool_calls_json count that is not an int")
+				pyx.Fail("tool_calls_json count that is not an int")
 			}
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				pyx.PtQFail("tool_calls_json count outside int64")
+				pyx.Fail("tool_calls_json count outside int64")
 			}
 			it.n, it.shown = n, pyx.IntRepr(x)
 		default:
-			pyx.PtQFail("tool_calls_json count of an unusual type")
+			pyx.Fail("tool_calls_json count of an unusual type")
 		}
 		items = append(items, it)
 	}

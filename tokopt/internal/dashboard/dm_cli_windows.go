@@ -24,11 +24,11 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// dmCLICommand runs fn; a pyx.PtQFail anywhere discards its output, says why and
+// dmCLICommand runs fn; a pyx.Fail anywhere discards its output, says why and
 // exits 1.
 func dmCLICommand(name string, args []string, fn func(c *settings.SsCtx, args []string) int) int {
 	fail := func(why string) int {
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), "tokopt "+name+": cannot handle this ("+why+")\n")
+		_, _ = io.WriteString(platform.TextStdout(os.Stderr), "tokopt "+name+": cannot handle this ("+why+")\n")
 		return 1
 	}
 	root, rest := keepwarm.DmCLIFlags(args)
@@ -40,8 +40,8 @@ func dmCLICommand(name string, args []string, fn func(c *settings.SsCtx, args []
 	if why != "" {
 		return fail(why)
 	}
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stderr), c.Err.String())
 	return code
 }
 
@@ -63,14 +63,14 @@ func dmSetupDaemon(c *settings.SsCtx, args []string) int {
 
 	refused := false
 	if uninstall {
-		refused = sessionstart.SsDmnSandboxed(c)
+		refused = sessionstart.DmnSandboxed(c)
 	} else {
-		refused = sessionstart.SsDmn2SchedulerRefused(c)
+		refused = sessionstart.Dmn2SchedulerRefused(c)
 	}
 	if refused {
 		detail := ""
-		if !uninstall && !sessionstart.SsDmnSandboxed(c) {
-			detail = sessionstart.SsDmn2JobPointsElsewhere(c)
+		if !uninstall && !sessionstart.DmnSandboxed(c) {
+			detail = sessionstart.Dmn2JobPointsElsewhere(c)
 		}
 		if detail != "" {
 			detail = " (existing job: " + detail + ")"
@@ -98,13 +98,13 @@ func dmSetupDaemon(c *settings.SsCtx, args []string) int {
 	}
 	// An explicit install is an explicit opt-in.
 	c.WriteConfigFlag("daemon_disabled", false)
-	_ = os.Remove(filepath.Join(c.Snap, sessionstart.SsDmnThrash))
+	_ = os.Remove(filepath.Join(c.Snap, sessionstart.DmnThrash))
 
-	// sessionstart.SsDmn2Install is the soft_fail=True installer: its failures are on c.err,
+	// sessionstart.Dmn2Install is the soft_fail=True installer: its failures are on c.err,
 	// and the one silent failure is a held install lock. Here (soft_fail=False)
 	// they go to stdout and exit 1.
 	before := c.Err.Len()
-	ok, exc := sessionstart.SsDmn2Install(c, host)
+	ok, exc := sessionstart.Dmn2Install(c, host)
 	if exc != nil {
 		c.Warn("[Token Optimizer] setup-daemon failed: " + exc.Error() + "\n")
 		return 1
@@ -113,7 +113,7 @@ func dmSetupDaemon(c *settings.SsCtx, args []string) int {
 		failure := c.Err.String()[before:]
 		if failure == "" {
 			failure = "[Error] Another setup-daemon is already running.\n" +
-				"  Lock file: " + filepath.Join(c.Snap, sessionstart.SsDmn2LockName) + "\n" +
+				"  Lock file: " + filepath.Join(c.Snap, sessionstart.Dmn2LockName) + "\n" +
 				"  If you're sure no other run is active, remove the lock and retry.\n"
 		}
 		rest := c.Err.String()[:before]
@@ -122,13 +122,13 @@ func dmSetupDaemon(c *settings.SsCtx, args []string) int {
 		c.Out.WriteString(failure)
 		return 1
 	}
-	sessionstart.SsDmnClearMarker(c)
+	sessionstart.DmnClearMarker(c)
 	return 0
 }
 
 // dmPersistHost is _persist_dashboard_host(persist).
 func dmPersistHost(c *settings.SsCtx, persist bool) string {
-	host := sessionstart.SsDmn2EffectiveHost(c) // warns about an invalid value
+	host := sessionstart.Dmn2EffectiveHost(c) // warns about an invalid value
 	raw, ok := c.Env.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOST")
 	if !ok {
 		raw = store.EnvOr(c.Env, "TOKEN_OPTIMIZER_HOST")
@@ -179,18 +179,18 @@ func dmDaemonRevive(c *settings.SsCtx, _ []string) int {
 	status := func() (status string) {
 		defer func() {
 			if r := recover(); r != nil {
-				if _, is := r.(pyx.PtQUnsure); is {
+				if _, is := r.(pyx.Unsure); is {
 					panic(r) // dmCLICommand says why
 				}
 				status = "exception:panic"
 			}
 		}()
-		return sessionstart.SsDmn2EnsureDashboardDaemon(c, true)
+		return sessionstart.Dmn2EnsureDashboardDaemon(c, true)
 	}()
 	// The last outcome, one overwritten line.
 	if os.MkdirAll(c.Snap, 0o777) == nil {
 		_ = os.WriteFile(filepath.Join(c.Snap, "daemon-revive-last.json"),
-			[]byte(pyx.JsonDumps(pyx.JsonObj{{K: "ts", V: sessionstart.SsDmnNow().Unix()}, {K: "status", V: status}}, true, false)), 0o666)
+			[]byte(pyx.Dumps(pyx.Dict{{K: "ts", V: sessionstart.SsDmnNow().Unix()}, {K: "status", V: status}}, true, false)), 0o666)
 	}
 	return 0
 }
@@ -198,8 +198,8 @@ func dmDaemonRevive(c *settings.SsCtx, _ []string) int {
 // RunDaemonStatus is the identity probe of the daemon port: DAEMON_RUNNING
 // (exit 0), DAEMON_FOREIGN or DAEMON_NOT_RUNNING (exit 1).
 func RunDaemonStatus([]string) int {
-	status := dmProbeStatus([]string{"127.0.0.1", "::1"}, strconv.Itoa(sessionstart.SsDmn2Port))
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), status+"\n")
+	status := dmProbeStatus([]string{"127.0.0.1", "::1"}, strconv.Itoa(sessionstart.Dmn2Port))
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), status+"\n")
 	if status == "DAEMON_RUNNING" {
 		return 0
 	}

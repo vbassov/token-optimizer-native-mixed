@@ -226,21 +226,21 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 	// quality.ColTSLoads: a lone surrogate stays a str, a huge int is a ValueError.
 	v, err := quality.ColTSLoads(pyx.SsDmnUniversalNewlines(string(raw)))
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("a session record nested deeper than this port reads")
+		pyx.Fail("a session record nested deeper than this port reads")
 	}
-	record, isObj := v.(pyx.JsonObj)
+	record, isObj := v.(pyx.Dict)
 	if err != nil || !isObj {
 		s.reason = "unreadable"
 		return false
 	}
-	recPID := pyx.PtQGet(record, "pid", nil)
+	recPID := pyx.DictGetOr(record, "pid", nil)
 	// Compared as the number itself: (pid/1000)*1000 is not pid for every pid.
 	pidMatches := keepwarm.DkModEq(recPID, int64(s.pid))
 	if recPID != nil && !pidMatches {
 		s.reason = "pid_mismatch"
 		return false
 	}
-	started, hasStarted := mcMillis(pyx.PtQGet(record, "startedAt", nil))
+	started, hasStarted := mcMillis(pyx.DictGetOr(record, "startedAt", nil))
 	lifetime := float64(s.elapsed)
 	if hasStarted && math.Abs(now-lifetime-started) > mcStartTolerance {
 		s.reason = "start_mismatch"
@@ -248,12 +248,12 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 	}
 	var stamps []float64
 	for _, key := range []string{"statusUpdatedAt", "updatedAt"} {
-		if ts, ok := mcMillis(pyx.PtQGet(record, key, nil)); ok {
+		if ts, ok := mcMillis(pyx.DictGetOr(record, key, nil)); ok {
 			stamps = append(stamps, ts)
 		}
 	}
-	sid, _ := pyx.PtQGet(record, "sessionId", nil).(string)
-	cwd, _ := pyx.PtQGet(record, "cwd", nil).(string)
+	sid, _ := pyx.DictGetOr(record, "sessionId", nil).(string)
+	cwd, _ := pyx.DictGetOr(record, "cwd", nil).(string)
 	if sid != "" && cwd != "" {
 		name := mcNonAlnumRe().ReplaceAllString(cwd, "-")
 		if st, err := os.Stat(filepath.Join(claudeDir, "projects", name, sid+".jsonl")); err == nil {
@@ -267,10 +267,10 @@ func mcActivity(claudeDir string, s *mcSession, now float64) (verified bool) {
 		}
 		s.idle, s.hasIdle = int64(min(max(0, now-last), lifetime)), true
 	}
-	if status, _ := pyx.PtQGet(record, "status", nil).(string); status == "busy" || status == "idle" {
+	if status, _ := pyx.DictGetOr(record, "status", nil).(string); status == "busy" || status == "idle" {
 		s.status = status
 	}
-	tmux, _ := pyx.PtQGet(record, "tmux", nil).(string)
+	tmux, _ := pyx.DictGetOr(record, "tmux", nil).(string)
 	s.tmux = tmux != ""
 	s.source, s.reason = "record", "ok"
 	return pidMatches && hasStarted
@@ -424,21 +424,21 @@ func mcLastRestore(c *settings.SsCtx) string {
 		if err == pyx.ErrPyJSONUnsure {
 			return "" // RecursionError: also swallowed
 		}
-		entry, isObj := v.(pyx.JsonObj)
+		entry, isObj := v.(pyx.Dict)
 		if err != nil || !isObj {
 			return ""
 		}
-		if a, _ := pyx.PtQGet(entry, "action", nil).(string); a != "restore" {
+		if a, _ := pyx.DictGetOr(entry, "action", nil).(string); a != "restore" {
 			continue
 		}
-		ts, _ := pyx.PtQGet(entry, "timestamp", nil).(string)
+		ts, _ := pyx.DictGetOr(entry, "timestamp", nil).(string)
 		when, err := time.ParseInLocation("2006-01-02T15:04:05.999999999", ts, time.Local)
 		if err != nil || time.Since(when) > 14*24*time.Hour {
 			return ""
 		}
-		line, _ := pyx.PtQGet(entry, "notice", nil).(string)
+		line, _ := pyx.DictGetOr(entry, "notice", nil).(string)
 		if line == "" {
-			list, _ := pyx.PtQGet(entry, "restored_keys", nil).([]any)
+			list, _ := pyx.DictGetOr(entry, "restored_keys", nil).([]any)
 			var keys []string
 			for _, k := range list {
 				s, isStr := k.(string)
@@ -466,8 +466,8 @@ func mcHealLines(c *settings.SsCtx) []string {
 	if !ok {
 		return lines
 	}
-	obj, _ := data.(pyx.JsonObj)
-	hooks, isObj := pyx.PtQGet(obj, "hooks", nil).(pyx.JsonObj)
+	obj, _ := data.(pyx.Dict)
+	hooks, isObj := pyx.DictGetOr(obj, "hooks", nil).(pyx.Dict)
 	if !isObj {
 		return lines
 	}
@@ -479,17 +479,17 @@ func mcHealLines(c *settings.SsCtx) []string {
 	for _, ev := range hooks {
 		groups, _ := ev.V.([]any)
 		for _, g := range groups {
-			group, isObj := g.(pyx.JsonObj)
+			group, isObj := g.(pyx.Dict)
 			if !isObj {
 				continue
 			}
-			list, _ := pyx.PtQGet(group, "hooks", nil).([]any)
+			list, _ := pyx.DictGetOr(group, "hooks", nil).([]any)
 			for _, item := range list {
-				hook, isObj := item.(pyx.JsonObj)
+				hook, isObj := item.(pyx.Dict)
 				if !isObj {
 					continue
 				}
-				cmd, isStr := pyx.PtQGet(hook, "command", nil).(string)
+				cmd, isStr := pyx.DictGetOr(hook, "command", nil).(string)
 				if !isStr {
 					continue
 				}
@@ -524,7 +524,7 @@ func mcWithContext(fn func(c *settings.SsCtx, out *strings.Builder) int) (code i
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
-			case pyx.PtQUnsure:
+			case pyx.Unsure:
 				code = keepwarm.AvNoPort(b.Why)
 			case keepwarm.McBroken:
 				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.Why+"\n")
@@ -534,14 +534,14 @@ func mcWithContext(fn func(c *settings.SsCtx, out *strings.Builder) int) (code i
 			}
 			return
 		}
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out.String())
+		_, _ = io.WriteString(platform.TextStdout(os.Stdout), out.String())
 	}()
 	c, ok := keepwarm.DmCLIContext("")
 	if !ok {
 		if _, live := quality.PtQualityEnvLive(time.Now()); !live {
 			return keepwarm.AvNoPort(keepwarm.McEnvWhy())
 		}
-		if _, sure := platform.PtSnapshotDir(); !sure {
+		if _, sure := platform.SnapshotDir(); !sure {
 			return keepwarm.AvNoPort("a snapshot directory that does not resolve")
 		}
 		return keepwarm.AvNoPort("no plugin root found")
@@ -671,7 +671,7 @@ func RunKillStale(args []string) int {
 	}); code != 0 {
 		return code
 	}
-	w := platform.PtTextStdout(os.Stdout)
+	w := platform.TextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 
 	// Capped: an overflow would turn "never" into "every session is stale".

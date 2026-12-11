@@ -16,7 +16,7 @@ func NewColEnvLive(now time.Time) (*store.ColEnv, bool) {
 	if !ok {
 		return nil, false
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		return nil, false
 	}

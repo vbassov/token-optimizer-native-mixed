@@ -21,19 +21,19 @@ func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
 		{Path: filepath.Join(dir, fxUUID1+".jsonl"), Mtime: 3, Project: "p"},
 		{Path: filepath.Join(dir, fxUUID2+".jsonl"), Mtime: 2, Project: "p"},
 	}
-	savedFind, savedParse := ColDepFindAllJSONL, ColDepParseSession
-	t.Cleanup(func() { ColDepFindAllJSONL, ColDepParseSession = savedFind, savedParse })
+	savedFind, savedParse := ColDepFindAllJSONL, DepParseSession
+	t.Cleanup(func() { ColDepFindAllJSONL, DepParseSession = savedFind, savedParse })
 	ColDepFindAllJSONL = func(*store.ColEnv) []ColFile { return files }
 
 	var hookErr error
 	hookRan := false
-	ColDepParseSession = func(e *store.ColEnv, path string) pyx.JsonObj {
+	DepParseSession = func(e *store.ColEnv, path string) pyx.Dict {
 		// The first transcript parses to nothing; collect stamps its row (a
 		// write). While the second one is parsed, a hook writes a savings row
 		// with the 50 ms busy wait hooks use.
 		if path == files[1].Path {
 			hookRan = true
-			hook, err := platform.SqlConnect(e.TrendsPath, 50*time.Millisecond, false)
+			hook, err := platform.SQLConnect(e.TrendsPath, 50*time.Millisecond, false)
 			if err != nil {
 				hookErr = err
 				return nil
@@ -47,7 +47,7 @@ func TestCollectReleasesTheWriteLockBetweenTranscripts(t *testing.T) {
 		return nil
 	}
 
-	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := platform.SQLConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

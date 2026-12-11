@@ -22,7 +22,7 @@ func McPullKnobs(e *platform.Env) {
 		return max(lo, min(hi, v))
 	}
 	warn := func(key, raw, def string) {
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), "[Token Optimizer] Warning: invalid "+key+"="+
+		_, _ = io.WriteString(platform.TextStdout(os.Stderr), "[Token Optimizer] Warning: invalid "+key+"="+
 			pyx.ReprStr(raw)+", using default "+def+"\n")
 	}
 	floatEnv := func(key string, def float64, defText string) float64 {
@@ -32,7 +32,7 @@ func McPullKnobs(e *platform.Env) {
 		}
 		v, valid, sure := pyx.ParseFloatStr(raw)
 		if !sure {
-			pyx.PtQFail("a relevance knob float() may read differently")
+			pyx.Fail("a relevance knob float() may read differently")
 		}
 		if !valid {
 			warn(key, raw, defText)
@@ -54,7 +54,7 @@ func McPullKnobs(e *platform.Env) {
 				capV = 1
 			}
 		case !sure:
-			pyx.PtQFail("a relevance knob int() may read differently")
+			pyx.Fail("a relevance knob int() may read differently")
 		case !valid:
 			warn("TOKEN_OPTIMIZER_RELEVANCE_PATH_TF_CAP", pyx.StripSpace(raw), "8")
 		default:

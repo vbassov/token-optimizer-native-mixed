@@ -23,11 +23,11 @@ import (
 )
 
 // selfHealIsNoop reports whether _quality_cache_self_heal does nothing;
-// it hands off (pyx.PtQFail) where setup_quality_bar would run.
+// it hands off (pyx.Fail) where setup_quality_bar would run.
 func selfHealIsNoop(e *platform.Env, pluginRoot string) {
 	resolved, err := RpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
-		pyx.PtQFail("measure.py path that Path.resolve may spell differently")
+		pyx.Fail("measure.py path that Path.resolve may spell differently")
 	}
 	if abs, err := filepath.Abs(resolved); err == nil {
 		resolved = abs
@@ -36,17 +36,17 @@ func selfHealIsNoop(e *platform.Env, pluginRoot string) {
 	if strings.Contains(slashed, "/plugins/cache/") {
 		return
 	}
-	reg := platform.PtQReadJSON(filepath.Join(e.ClaudeDir, "plugins", "installed_plugins.json"), false)
+	reg := platform.ReadJSONOrSkip(filepath.Join(e.ClaudeDir, "plugins", "installed_plugins.json"), false)
 	switch reg.State {
 	case platform.JsonFileOK:
 		// An AttributeError/TypeError here escapes _is_plugin_installed and
 		// the gate swallows it: the self-heal does nothing.
-		d, ok := reg.V.(pyx.JsonObj)
+		d, ok := reg.V.(pyx.Dict)
 		if !ok {
 			return
 		}
-		switch p := pyx.PtQGet(d, "plugins", pyx.JsonObj{}).(type) {
-		case pyx.JsonObj:
+		switch p := pyx.DictGetOr(d, "plugins", pyx.Dict{}).(type) {
+		case pyx.Dict:
 			for _, kv := range p {
 				if strings.Contains(pyx.PtQLower(kv.K), "token-optimizer") {
 					return
@@ -77,13 +77,13 @@ func selfHealIsNoop(e *platform.Env, pluginRoot string) {
 	if !PtQExists(cfgPath) {
 		return
 	}
-	cfg := platform.PtQReadJSON(cfgPath, false)
+	cfg := platform.ReadJSONOrSkip(cfgPath, false)
 	if cfg.State == platform.JsonFileOK {
-		d, ok := cfg.V.(pyx.JsonObj)
+		d, ok := cfg.V.(pyx.Dict)
 		if !ok {
 			return // .get on a non-dict raises; the gate swallows it
 		}
-		if pyx.PtQTruthy(pyx.PtQGet(d, "quality_bar_disabled", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(d, "quality_bar_disabled", nil)) {
 			return
 		}
 	}
@@ -91,9 +91,9 @@ func selfHealIsNoop(e *platform.Env, pluginRoot string) {
 	if st, err := os.Stat(settings); err != nil || !st.Mode().IsRegular() {
 		return
 	}
-	s := platform.PtQReadJSON(settings, false)
+	s := platform.ReadJSONOrSkip(settings, false)
 	if s.State != platform.JsonFileOK {
 		return
 	}
-	pyx.PtQFail("setup_quality_bar would rewrite settings.json (script install self-heal)")
+	pyx.Fail("setup_quality_bar would rewrite settings.json (script install self-heal)")
 }

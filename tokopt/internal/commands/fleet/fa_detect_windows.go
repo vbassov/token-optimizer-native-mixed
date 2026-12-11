@@ -39,12 +39,12 @@ type faFinding struct {
 	usd                          pyx.Num // monthly_waste_usd
 	tokens                       int64   // monthly_waste_tokens
 	recommendation, fix          string
-	evidence                     pyx.JsonObj
+	evidence                     pyx.Dict
 }
 
 func faNewFinding(system, wasteType string, tier int64) *faFinding {
 	return &faFinding{system: system, wasteType: wasteType, tier: tier,
-		severity: "medium", confidence: 0.8, usd: pyx.Fl(0.0), evidence: pyx.JsonObj{}}
+		severity: "medium", confidence: 0.8, usd: pyx.Fl(0.0), evidence: pyx.Dict{}}
 }
 
 // faDays is max(1, len({r.timestamp.strftime("%Y-%m-%d") for r in runs})).
@@ -89,7 +89,7 @@ func faItoa(n int) string { return strconv.Itoa(n) }
 // config of a system no adapter answers to.
 func (e *faEnv) detectWaste(runs []*faRun, cfg *faConfig, system string) []*faFinding {
 	if cfg == nil {
-		cfg = &faConfig{hooks: pyx.JsonObj{}}
+		cfg = &faConfig{hooks: pyx.Dict{}}
 	}
 	var out []*faFinding
 	add := func(fs ...*faFinding) { out = append(out, fs...) }
@@ -152,7 +152,7 @@ func (e *faEnv) faHeartbeatModelWaste(runs []*faRun, system string) []*faFinding
 	f.tokens = faSumTotal(expensive)
 	f.recommendation = "Route heartbeat/cron tasks to Haiku. Saves ~$" + faF(savings, 2) + "/month."
 	f.fix = "# In your agent config, set heartbeat model:\nmodel: \"haiku\"  # was: " + strings.Join(models, "/")
-	f.evidence = pyx.JsonObj{{K: "expensive_count", V: int64(len(expensive))}, {K: "models_used", V: maint.MtStrList(models)}}
+	f.evidence = pyx.Dict{{K: "expensive_count", V: int64(len(expensive))}, {K: "models_used", V: maint.StrList(models)}}
 	return []*faFinding{f}
 }
 
@@ -198,19 +198,19 @@ func faHeartbeatOverFrequency(runs []*faRun, system string) []*faFinding {
 	f.usd = pyx.Fl(waste)
 	f.recommendation = "Increase heartbeat interval to 5+ minutes. Current average: " + faF(avg, 0) + "s."
 	f.fix = "# Increase heartbeat interval in agent config:\nheartbeat_interval: 300  # 5 minutes"
-	f.evidence = pyx.JsonObj{{K: "avg_interval_seconds", V: avg}, {K: "short_count", V: int64(len(short))}}
+	f.evidence = pyx.Dict{{K: "avg_interval_seconds", V: avg}, {K: "short_count", V: int64(len(short))}}
 	return []*faFinding{f}
 }
 
 // faHooks is config.get("hooks", {}) for `if not hooks: return []` followed
 // by hooks.items(): nil when falsy; a non-dict raises (hand-off).
-func faHooks(cfg *faConfig) pyx.JsonObj {
+func faHooks(cfg *faConfig) pyx.Dict {
 	if !pyx.PtQTruthy(cfg.hooks) {
 		return nil
 	}
-	h, ok := cfg.hooks.(pyx.JsonObj)
+	h, ok := cfg.hooks.(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("hooks that is not a dict (.items() raises)")
+		pyx.Fail("hooks that is not a dict (.items() raises)")
 	}
 	return h
 }
@@ -226,21 +226,21 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 		}
 		for _, entry := range list {
 			var cmds []any
-			if d, ok := entry.(pyx.JsonObj); ok {
-				if v, present := pyx.JsonObjGet(d, "command"); present {
+			if d, ok := entry.(pyx.Dict); ok {
+				if v, present := pyx.DictGet(d, "command"); present {
 					cmds = append(cmds, v)
 				}
-				switch inner := pyx.PtQGet(d, "hooks", []any{}).(type) {
+				switch inner := pyx.DictGetOr(d, "hooks", []any{}).(type) {
 				case []any:
 					for _, in := range inner {
-						if di, ok := in.(pyx.JsonObj); ok {
-							cmds = append(cmds, pyx.PtQGet(di, "command", ""))
+						if di, ok := in.(pyx.Dict); ok {
+							cmds = append(cmds, pyx.DictGetOr(di, "command", ""))
 						}
 					}
-				case string, pyx.JsonObj:
+				case string, pyx.Dict:
 					// iterating a str or a dict yields str: never a dict
 				default:
-					pyx.PtQFail("hook entry 'hooks' that is not iterable")
+					pyx.Fail("hook entry 'hooks' that is not iterable")
 				}
 			}
 			for _, c := range cmds {
@@ -249,7 +249,7 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 				}
 				cmd, ok := c.(string)
 				if !ok {
-					pyx.PtQFail("hook command that is not a str")
+					pyx.Fail("hook command that is not a str")
 				}
 				if strings.Contains(cmd, `"decision"`) && strings.Contains(cmd, `"block"`) {
 					// datetime.now(timezone.utc) - r.timestamp: the runs audit
@@ -264,7 +264,7 @@ func faBlockingHook(cfg *faConfig, system string) []*faFinding {
 						f.confidence = 0.6
 						f.description = kv.K + " hook calls external API on every invocation"
 						f.recommendation = "Consider caching API responses or moving to an async pattern."
-						f.evidence = pyx.JsonObj{{K: "hook_event", V: kv.K}, {K: "command_preview", V: pyx.RuneHead(cmd, 80)}}
+						f.evidence = pyx.Dict{{K: "hook_event", V: kv.K}, {K: "command_preview", V: pyx.RuneHead(cmd, 80)}}
 						out = append(out, f)
 						break
 					}
@@ -296,12 +296,12 @@ func (e *faEnv) faSkillBloat(cfg *faConfig, system string) []*faFinding {
 		f.severity = "medium"
 	}
 	f.confidence = 0.8
-	f.description = faItoa(n) + " skills loaded (" + maint.MtComma(total) + " tokens overhead per API call)"
+	f.description = faItoa(n) + " skills loaded (" + maint.Comma(total) + " tokens overhead per API call)"
 	f.usd = pyx.Fl(cost)
 	f.tokens = waste
 	f.recommendation = "Archive unused skills. Each removed skill saves ~100 tokens per API call across all sessions."
 	f.fix = fix
-	f.evidence = pyx.JsonObj{{K: "skill_count", V: int64(n)}, {K: "skill_names", V: maint.MtStrList(names)}}
+	f.evidence = pyx.Dict{{K: "skill_count", V: int64(n)}, {K: "skill_names", V: maint.StrList(names)}}
 	return []*faFinding{f}
 }
 
@@ -325,8 +325,8 @@ func faToolDefinitionBloat(cfg *faConfig, system string) []*faFinding {
 		f.severity = "high"
 	}
 	f.confidence = 0.6
-	f.description = "~" + maint.MtItoa(n) + " MCP servers with ~" + maint.MtItoa(totalTools) + " tools consuming ~" +
-		maint.MtComma(toolTokens) + " tokens (" + faF(pct, 0) + "% of 200K context)"
+	f.description = "~" + maint.Itoa(n) + " MCP servers with ~" + maint.Itoa(totalTools) + " tools consuming ~" +
+		maint.Comma(toolTokens) + " tokens (" + faF(pct, 0) + "% of 200K context)"
 	f.tokens = toolTokens * 20 * 30
 	f.usd = pyx.I(0)
 	f.recommendation = "Disable unused MCP servers. Use ToolSearch (deferred loading) for large tool sets."
@@ -335,7 +335,7 @@ func faToolDefinitionBloat(cfg *faConfig, system string) []*faFinding {
 	if len(servers) > 10 {
 		servers = servers[:10]
 	}
-	f.evidence = pyx.JsonObj{{K: "mcp_count", V: n}, {K: "servers", V: maint.MtStrList(servers)}}
+	f.evidence = pyx.Dict{{K: "mcp_count", V: n}, {K: "servers", V: maint.StrList(servers)}}
 	return []*faFinding{f}
 }
 
@@ -350,23 +350,23 @@ func faMemoryConfigOverhead(cfg *faConfig, system string) []*faFinding {
 			f.severity = "medium"
 		}
 		f.confidence = 0.9
-		f.description = label + " is " + maint.MtComma(cm) + " tokens (injected every API call)"
+		f.description = label + " is " + maint.Comma(cm) + " tokens (injected every API call)"
 		f.tokens = cm * 20 * 30
 		f.usd = pyx.I(0)
 		f.recommendation = "Slim " + label + " to <2,000 tokens. Move reference material to files loaded on demand."
 		f.fix = "# Run token-optimizer for guided " + label + " optimization"
-		f.evidence = pyx.JsonObj{{K: "claude_md_tokens", V: cm}}
+		f.evidence = pyx.Dict{{K: "claude_md_tokens", V: cm}}
 		out = append(out, f)
 	}
 	if mem := cfg.memoryMD; mem > 5000 {
 		f := faNewFinding(system, "memory_config_overhead", 1)
 		f.severity = "medium"
 		f.confidence = 0.9
-		f.description = "MEMORY.md is " + maint.MtComma(mem) + " tokens (injected every API call)"
+		f.description = "MEMORY.md is " + maint.Comma(mem) + " tokens (injected every API call)"
 		f.tokens = mem * 20 * 30
 		f.usd = pyx.I(0)
 		f.recommendation = "Prune MEMORY.md. Keep it under 200 lines. Move details to individual memory files."
-		f.evidence = pyx.JsonObj{{K: "memory_md_tokens", V: mem}}
+		f.evidence = pyx.Dict{{K: "memory_md_tokens", V: mem}}
 		out = append(out, f)
 	}
 	return out
@@ -382,17 +382,17 @@ func faStaleCron(cfg *faConfig, system string) []*faFinding {
 			continue
 		}
 		for _, h := range list {
-			d, ok := h.(pyx.JsonObj)
+			d, ok := h.(pyx.Dict)
 			if !ok {
 				continue
 			}
-			c := pyx.PtQGet(d, "command", "")
+			c := pyx.DictGetOr(d, "command", "")
 			if !pyx.PtQTruthy(c) {
 				continue
 			}
 			cmd, ok := c.(string)
 			if !ok {
-				pyx.PtQFail("hook command that is not a str (.split() raises)")
+				pyx.Fail("hook command that is not a str (.split() raises)")
 			}
 			for _, part := range pyx.SplitSpace(cmd) {
 				if !strings.HasPrefix(part, "/") || strings.HasPrefix(part, "/usr") || strings.HasPrefix(part, "/bin") {
@@ -406,7 +406,7 @@ func faStaleCron(cfg *faConfig, system string) []*faFinding {
 				f.confidence = 0.5
 				f.description = "Hook '" + kv.K + "' references non-existent path: " + part
 				f.recommendation = "Remove or fix the hook referencing a dead path."
-				f.evidence = pyx.JsonObj{{K: "hook", V: kv.K}, {K: "command", V: cmd}, {K: "missing_path", V: part}}
+				f.evidence = pyx.Dict{{K: "hook", V: kv.K}, {K: "command", V: cmd}, {K: "missing_path", V: part}}
 				out = append(out, f)
 			}
 		}
@@ -447,7 +447,7 @@ func faEmptyHeartbeat(runs []*faRun, system string) []*faFinding {
 	f.tokens = faSumTotal(confirmed)
 	f.recommendation = "Add guard conditions to skip runs when there's nothing to do. Route idle checks to Haiku."
 	f.fix = "# Add early-exit check in heartbeat script:\nif ! has_pending_work; then exit 0; fi"
-	f.evidence = pyx.JsonObj{
+	f.evidence = pyx.Dict{
 		{K: "empty_count", V: int64(len(confirmed))},
 		{K: "avg_input", V: faAvgInt(in, len(confirmed))},
 		{K: "avg_output", V: faAvgInt(out, len(confirmed))},
@@ -479,7 +479,7 @@ func (e *faEnv) faSessionHistoryBloat(runs []*faRun, system string) []*faFinding
 	f.recommendation = "Compact earlier than the auto-compact line (about 967K tokens on 1M models unless you set /autocompact): run /compact when the conversation is long or changes topic. " +
 		"Set up Smart Compaction for automatic protection."
 	f.fix = fix
-	f.evidence = pyx.JsonObj{{K: "long_session_count", V: int64(len(long))}, {K: "total_input_tokens", V: bloat}}
+	f.evidence = pyx.Dict{{K: "long_session_count", V: int64(len(long))}, {K: "total_input_tokens", V: bloat}}
 	return []*faFinding{f}
 }
 
@@ -514,7 +514,7 @@ func faLoopDetection(runs []*faRun, system string) []*faFinding {
 	f.usd = pyx.Fl(monthly)
 	f.tokens = faSumTotal(sus)
 	f.recommendation = "Check these sessions for retry storms or stuck tool calls. Consider adding timeout/loop-break logic."
-	f.evidence = pyx.JsonObj{
+	f.evidence = pyx.Dict{
 		{K: "suspect_count", V: int64(len(sus))},
 		{K: "avg_messages", V: faAvgInt(msgs, len(sus))},
 		{K: "avg_output", V: faAvgInt(out, len(sus))},
@@ -549,13 +549,13 @@ func faAbandonedSessions(runs []*faRun, system string) []*faFinding {
 	f.usd = pyx.Fl(monthly)
 	f.tokens = faSumTotal(ab)
 	f.recommendation = "Consider batching quick questions into fewer sessions to amortize startup cost."
-	f.evidence = pyx.JsonObj{{K: "abandoned_count", V: int64(len(ab))}, {K: "avg_input", V: faAvgInt(in, len(ab))}}
+	f.evidence = pyx.Dict{{K: "abandoned_count", V: int64(len(ab))}, {K: "avg_input", V: faAvgInt(in, len(ab))}}
 	return []*faFinding{f}
 }
 
 // json is the finding as cmd_audit's --json entry.
-func (f *faFinding) json() pyx.JsonObj {
-	return pyx.JsonObj{
+func (f *faFinding) json() pyx.Dict {
+	return pyx.Dict{
 		{K: "system", V: f.system},
 		{K: "waste_type", V: f.wasteType},
 		{K: "tier", V: f.tier},

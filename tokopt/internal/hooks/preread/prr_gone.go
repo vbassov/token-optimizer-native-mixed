@@ -39,7 +39,7 @@ func prrPlanGone(job *checkpoint.PrrJob, view *checkpoint.PrrView, mode, languag
 
 // prrDeleteEntry is SessionStore.delete_file_entry; false when the DELETE or the
 // commit failed (Python lets that exception end the call before the decision line).
-func prrDeleteEntry(db *platform.SqlDB, path string) bool {
+func prrDeleteEntry(db *platform.SQLDB, path string) bool {
 	if _, err := db.Exec("DELETE FROM file_reads WHERE file_path = ?", path); err != nil {
 		_ = db.Rollback()
 		return false

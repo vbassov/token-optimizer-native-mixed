@@ -79,7 +79,7 @@ func SsHookCommandIdentity(cmd string) string {
 		return ""
 	}
 	if pyx.HookTextUnsure(cmd) {
-		pyx.PtQFail("hook_identity_unicode")
+		pyx.Fail("hook_identity_unicode")
 	}
 	// A hooks.json verb has the identity of the script it replaced, so an old
 	// settings.json copy and the current line are still one hook.
@@ -193,7 +193,7 @@ func ssIdentityOf(v any) string {
 	}
 	s, ok := v.(string)
 	if !ok {
-		pyx.PtQFail("hook_identity_non_str_command")
+		pyx.Fail("hook_identity_non_str_command")
 	}
 	return SsHookCommandIdentity(s)
 }
@@ -249,7 +249,7 @@ func ssIterHooks(v any) ([]any, error) {
 	switch x := v.(type) {
 	case []any:
 		return x, nil
-	case string, pyx.JsonObj:
+	case string, pyx.Dict:
 		return nil, nil
 	}
 	return nil, ssPyExc{"'" + ssPyTypeName(v) + "' object is not iterable"}
@@ -285,15 +285,15 @@ func ssCleanupDuplicatePluginHooks(c *SsCtx) (int, error) {
 	if !ok {
 		return 0, nil
 	}
-	ph, isObj := v.(pyx.JsonObj)
+	ph, isObj := v.(pyx.Dict)
 	if !isObj {
 		return 0, ssNoAttr(v, "get")
 	}
-	desired := pyx.PtQGet(ph, "hooks", pyx.JsonObj{})
+	desired := pyx.DictGetOr(ph, "hooks", pyx.Dict{})
 	if !pyx.PtQTruthy(desired) {
 		return 0, nil
 	}
-	dd, isObj := desired.(pyx.JsonObj)
+	dd, isObj := desired.(pyx.Dict)
 	if !isObj {
 		return 0, ssNoAttr(desired, "items")
 	}
@@ -304,24 +304,24 @@ func ssCleanupDuplicatePluginHooks(c *SsCtx) (int, error) {
 			continue
 		}
 		for _, g := range groups {
-			grp, isObj := g.(pyx.JsonObj)
+			grp, isObj := g.(pyx.Dict)
 			if !isObj {
 				continue
 			}
-			matcher, isStr := pyx.PtQGet(grp, "matcher", "").(string)
+			matcher, isStr := pyx.DictGetOr(grp, "matcher", "").(string)
 			if !isStr {
-				pyx.PtQFail("plugin_hook_matcher_non_str")
+				pyx.Fail("plugin_hook_matcher_non_str")
 			}
-			hs, err := ssIterHooks(pyx.PtQGet(grp, "hooks", []any{}))
+			hs, err := ssIterHooks(pyx.DictGetOr(grp, "hooks", []any{}))
 			if err != nil {
 				return 0, err
 			}
 			for _, h := range hs {
-				ho, isObj := h.(pyx.JsonObj)
+				ho, isObj := h.(pyx.Dict)
 				if !isObj {
 					continue
 				}
-				if id := ssIdentityOf(pyx.PtQGet(ho, "command", "")); id != "" {
+				if id := ssIdentityOf(pyx.DictGetOr(ho, "command", "")); id != "" {
 					ids[ssDupKey(ev.K, matcher, id)] = true
 				}
 			}
@@ -332,18 +332,18 @@ func ssCleanupDuplicatePluginHooks(c *SsCtx) (int, error) {
 	}
 	current, ok := SsSettingsReadForWrite(c)
 	if !ok {
-		current = pyx.JsonObj{}
+		current = pyx.Dict{}
 	}
-	ch := pyx.PtQGet(current, "hooks", nil)
+	ch := pyx.DictGetOr(current, "hooks", nil)
 	if !pyx.PtQTruthy(ch) {
 		return 0, nil
 	}
-	chd, isObj := ch.(pyx.JsonObj)
+	chd, isObj := ch.(pyx.Dict)
 	if !isObj {
 		return 0, ssNoAttr(ch, "items")
 	}
 	removed := 0
-	newHooks := pyx.JsonObj{}
+	newHooks := pyx.Dict{}
 	for _, ev := range chd {
 		groups, isList := ev.V.([]any)
 		if !isList {
@@ -352,30 +352,30 @@ func ssCleanupDuplicatePluginHooks(c *SsCtx) (int, error) {
 		}
 		var newGroups []any
 		for _, g := range groups {
-			grp, isObj := g.(pyx.JsonObj)
+			grp, isObj := g.(pyx.Dict)
 			if !isObj {
 				newGroups = append(newGroups, g)
 				continue
 			}
-			mv := pyx.PtQGet(grp, "matcher", "")
+			mv := pyx.DictGetOr(grp, "matcher", "")
 			matcher, isStr := mv.(string)
-			list, isList := pyx.PtQGet(grp, "hooks", []any{}).([]any)
+			list, isList := pyx.DictGetOr(grp, "hooks", []any{}).([]any)
 			if !isList {
 				newGroups = append(newGroups, g)
 				continue
 			}
 			kept := make([]any, 0, len(list))
 			for _, h := range list {
-				ho, isObj := h.(pyx.JsonObj)
+				ho, isObj := h.(pyx.Dict)
 				if !isObj {
 					kept = append(kept, h)
 					continue
 				}
-				id := ssIdentityOf(pyx.PtQGet(ho, "command", ""))
+				id := ssIdentityOf(pyx.DictGetOr(ho, "command", ""))
 				if id != "" {
 					// Python hashes (event, matcher, identity) only for a hook that has an identity.
 					switch mv.(type) {
-					case []any, pyx.JsonObj:
+					case []any, pyx.Dict:
 						return 0, ssPyExc{"unhashable type: '" + ssPyTypeName(mv) + "'"}
 					}
 				}
@@ -390,7 +390,7 @@ func ssCleanupDuplicatePluginHooks(c *SsCtx) (int, error) {
 			}
 		}
 		if len(newGroups) > 0 {
-			newHooks = append(newHooks, pyx.JsonKV{K: ev.K, V: newGroups})
+			newHooks = append(newHooks, pyx.DictItem{K: ev.K, V: newGroups})
 		}
 	}
 	if removed == 0 {
@@ -425,7 +425,7 @@ func ssFixStaleSettingsPaths(c *SsCtx) int {
 	if !ok || len(settings) == 0 {
 		return 0
 	}
-	text := pyx.JsonDumps(settings, true, false)
+	text := pyx.Dumps(settings, true, false)
 	current := strings.ReplaceAll(ssInstallRoot(c), `\`, "/")
 	norm := strings.ReplaceAll(text, `\\`, "/")
 	if !strings.Contains(norm, "/plugins/cache/") || !strings.Contains(norm, "token-optimizer") {
@@ -445,7 +445,7 @@ var (
 // SsStatuslineJSInCommand is _statusline_js_in_command: rune offsets.
 func SsStatuslineJSInCommand(cmd string) (start, end int, path string, ok bool) {
 	if pyx.HookTextUnsure(cmd) {
-		pyx.PtQFail("statusline_cmd_unicode")
+		pyx.Fail("statusline_cmd_unicode")
 	}
 	m := pyx.ReSearch(ssStatuslineJSRe(), cmd)
 	if m == nil {
@@ -514,7 +514,7 @@ func ssStableMarketplaceScriptPath(c *SsCtx, name string) string {
 	}
 	resolved, ok := platform.ResolveExisting(cand)
 	if !ok {
-		pyx.PtQFail("stable_script_resolve")
+		pyx.Fail("stable_script_resolve")
 	}
 	if !platform.IsFileFollow(resolved) || !ssIsRelativeTo(resolved, base) {
 		return ""
@@ -546,19 +546,19 @@ func ssMigrateStatuslineToStable(c *SsCtx) (bool, error) {
 	if !ok || len(settings) == 0 {
 		return false, nil
 	}
-	slv := pyx.PtQGet(settings, "statusLine", nil)
+	slv := pyx.DictGetOr(settings, "statusLine", nil)
 	if !pyx.PtQTruthy(slv) {
-		slv = pyx.JsonObj{}
+		slv = pyx.Dict{}
 	}
-	sl, isObj := slv.(pyx.JsonObj)
+	sl, isObj := slv.(pyx.Dict)
 	if !isObj {
 		return false, ssNoAttr(slv, "get")
 	}
-	cv := pyx.PtQGet(sl, "command", "")
+	cv := pyx.DictGetOr(sl, "command", "")
 	cmd, isStr := cv.(string)
 	if !isStr {
 		switch cv.(type) {
-		case []any, pyx.JsonObj, nil:
+		case []any, pyx.Dict, nil:
 			return false, nil // falsy, or `in` on a container: no match
 		}
 		if !pyx.PtQTruthy(cv) {
@@ -570,7 +570,7 @@ func ssMigrateStatuslineToStable(c *SsCtx) (bool, error) {
 		return false, nil
 	}
 	if pyx.HookTextUnsure(cmd) {
-		pyx.PtQFail("statusline_cmd_unicode")
+		pyx.Fail("statusline_cmd_unicode")
 	}
 	m := pyx.ReSearch(ssStatuslineMigrRe(), strings.ReplaceAll(cmd, `\`, "/"))
 	if m == nil {
@@ -607,7 +607,7 @@ func ssExpandUser(c *SsCtx, p string) string {
 func ssNormAbs(p string) string {
 	a, err := filepath.Abs(p)
 	if err != nil {
-		pyx.PtQFail("abspath")
+		pyx.Fail("abspath")
 	}
 	return strings.ReplaceAll(SsPyLower(a), "/", `\`)
 }
@@ -622,11 +622,11 @@ func ssHealDanglingStatusline(c *SsCtx) bool {
 	if !ok || len(settings) == 0 {
 		return false
 	}
-	sl, isObj := pyx.PtQGet(settings, "statusLine", nil).(pyx.JsonObj)
+	sl, isObj := pyx.DictGetOr(settings, "statusLine", nil).(pyx.Dict)
 	if !isObj {
 		return false
 	}
-	cv := pyx.PtQGet(sl, "command", nil)
+	cv := pyx.DictGetOr(sl, "command", nil)
 	if !SsStatuslineCmdIsOurs(cv) {
 		return false
 	}
@@ -691,17 +691,17 @@ type ssProvLedger struct {
 }
 
 func SsRecordsOK(v any) bool {
-	d, ok := v.(pyx.JsonObj)
+	d, ok := v.(pyx.Dict)
 	if !ok {
 		return false
 	}
 	for _, kv := range d {
-		entries, ok := kv.V.(pyx.JsonObj)
+		entries, ok := kv.V.(pyx.Dict)
 		if !ok {
 			return false
 		}
 		for _, e := range entries {
-			if _, ok := e.V.(pyx.JsonObj); !ok {
+			if _, ok := e.V.(pyx.Dict); !ok {
 				return false
 			}
 		}
@@ -725,28 +725,28 @@ func ssLoadLedger(path, key string) ssProvLedger {
 		out.status = "unreadable"
 		return out
 	}
-	f := platform.PtQReadJSON(path, false)
+	f := platform.ReadJSONOrSkip(path, false)
 	switch f.State {
-	case platform.JsonFileReadError, platform.JsonFileNotRegular, platform.JsonFileMissing:
+	case platform.JsonFileReadError, platform.JsonFileNotRegular, platform.JSONFileMissing:
 		out.status = "unreadable"
 		return out
 	case platform.JsonFileBadUTF8, platform.JsonFileBadJSON:
 		out.status = "corrupt"
 		return out
 	}
-	data, isObj := f.V.(pyx.JsonObj)
+	data, isObj := f.V.(pyx.Dict)
 	if isObj {
-		if n, ok := pyx.PtQGet(data, "version", nil).(json.Number); ok && pyx.NumberIsInt(n) && pyx.IntRepr(n) != "1" {
+		if n, ok := pyx.DictGetOr(data, "version", nil).(json.Number); ok && pyx.NumberIsInt(n) && pyx.IntRepr(n) != "1" {
 			out.status = "unreadable"
 			return out
 		}
 	}
-	valid := isObj && SsPyEqual(pyx.PtQGet(data, "version", nil), json.Number("1")) &&
-		SsRecordsOK(pyx.PtQGet(data, "files", nil)) && SsRecordsOK(pyx.PtQGet(data, "contexts", pyx.JsonObj{}))
+	valid := isObj && SsPyEqual(pyx.DictGetOr(data, "version", nil), json.Number("1")) &&
+		SsRecordsOK(pyx.DictGetOr(data, "files", nil)) && SsRecordsOK(pyx.DictGetOr(data, "contexts", pyx.Dict{}))
 	if valid {
-		_, ok1 := pyx.PtQGet(data, "contexts_seeded", pyx.JsonObj{}).(pyx.JsonObj)
-		_, ok2 := pyx.PtQGet(data, "seeded", pyx.JsonObj{}).(pyx.JsonObj)
-		rep, ok3 := pyx.PtQGet(data, "reported", pyx.JsonObj{}).(pyx.JsonObj)
+		_, ok1 := pyx.DictGetOr(data, "contexts_seeded", pyx.Dict{}).(pyx.Dict)
+		_, ok2 := pyx.DictGetOr(data, "seeded", pyx.Dict{}).(pyx.Dict)
+		rep, ok3 := pyx.DictGetOr(data, "reported", pyx.Dict{}).(pyx.Dict)
 		valid = ok1 && ok2 && ok3
 		if valid {
 			for _, kv := range rep {
@@ -768,13 +768,13 @@ func ssLoadLedger(path, key string) ssProvLedger {
 		return out
 	}
 	out.status = "ok"
-	if recs, ok := pyx.PtQGet(pyx.PtQGet(data, "contexts", pyx.JsonObj{}).(pyx.JsonObj), key, pyx.JsonObj{}).(pyx.JsonObj); ok {
+	if recs, ok := pyx.DictGetOr(pyx.DictGetOr(data, "contexts", pyx.Dict{}).(pyx.Dict), key, pyx.Dict{}).(pyx.Dict); ok {
 		for _, kv := range recs {
 			out.recorded[kv.K] = true
 		}
 	}
-	_, out.seeded = pyx.JsonObjGet(pyx.PtQGet(data, "contexts_seeded", pyx.JsonObj{}).(pyx.JsonObj), key)
-	if list, ok := pyx.PtQGet(pyx.PtQGet(data, "reported", pyx.JsonObj{}).(pyx.JsonObj), key, []any{}).([]any); ok {
+	_, out.seeded = pyx.DictGet(pyx.DictGetOr(data, "contexts_seeded", pyx.Dict{}).(pyx.Dict), key)
+	if list, ok := pyx.DictGetOr(pyx.DictGetOr(data, "reported", pyx.Dict{}).(pyx.Dict), key, []any{}).([]any); ok {
 		for _, d := range list {
 			out.reported[d.(string)] = true
 		}
@@ -810,17 +810,17 @@ func ssLiveHookCommands(hj string) []string {
 	if !ok {
 		return nil
 	}
-	d, _ := v.(pyx.JsonObj)
-	hooks, _ := pyx.PtQGet(d, "hooks", nil).(pyx.JsonObj)
+	d, _ := v.(pyx.Dict)
+	hooks, _ := pyx.DictGetOr(d, "hooks", nil).(pyx.Dict)
 	var out []string
 	for _, ev := range hooks {
 		groups, _ := ev.V.([]any)
 		for _, g := range groups {
-			grp, ok := g.(pyx.JsonObj)
+			grp, ok := g.(pyx.Dict)
 			if !ok {
 				continue
 			}
-			hv := pyx.PtQGet(grp, "hooks", nil)
+			hv := pyx.DictGetOr(grp, "hooks", nil)
 			if !pyx.PtQTruthy(hv) {
 				continue
 			}
@@ -829,17 +829,17 @@ func ssLiveHookCommands(hj string) []string {
 				if _, isStr := hv.(string); isStr {
 					continue
 				}
-				if _, isObj := hv.(pyx.JsonObj); isObj {
+				if _, isObj := hv.(pyx.Dict); isObj {
 					continue
 				}
-				pyx.PtQFail("plugin_hooks_not_iterable")
+				pyx.Fail("plugin_hooks_not_iterable")
 			}
 			for _, h := range list {
-				ho, ok := h.(pyx.JsonObj)
+				ho, ok := h.(pyx.Dict)
 				if !ok {
 					continue
 				}
-				if s, ok := pyx.PtQGet(ho, "command", nil).(string); ok && s != "" {
+				if s, ok := pyx.DictGetOr(ho, "command", nil).(string); ok && s != "" {
 					out = append(out, s)
 				}
 			}

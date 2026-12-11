@@ -40,8 +40,8 @@ const (
 
 // ssMisc2Undo is _subagent_cache_undo(data, now, why): remove the key (only
 // while it is still "1h") and record why; true when it changed settings.json.
-func ssMisc2Undo(c *settings.SsCtx, data pyx.JsonObj, now float64, why string) bool {
-	val, has := pyx.JsonObjGet(data, ledger.SsSCKey)
+func ssMisc2Undo(c *settings.SsCtx, data pyx.Dict, now float64, why string) bool {
+	val, has := pyx.DictGet(data, ledger.SsSCKey)
 	if !has {
 		return false // key already absent
 	}
@@ -51,13 +51,13 @@ func ssMisc2Undo(c *settings.SsCtx, data pyx.JsonObj, now float64, why string) b
 	if !settings.SsMisc2WriteSettingsRemoving(c, settings.SsObjDel(data, ledger.SsSCKey), ledger.SsSCKey) {
 		return false // write-refused
 	}
-	ledger.SsSCWriteMarker(c, pyx.JsonObj{{K: "state", V: why}, {K: "ts", V: now}, {K: "set_by", V: "token-optimizer"}})
+	ledger.SsSCWriteMarker(c, pyx.Dict{{K: "state", V: why}, {K: "ts", V: now}, {K: "set_by", V: "token-optimizer"}})
 	return true
 }
 
 // ssMisc2Notice prints one _subagent_cache_session_start_lines() line.
 func ssMisc2Notice(c *settings.SsCtx, line string) {
-	c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: line}}, true, false))
+	c.Print(pyx.Dumps(pyx.Dict{{K: "systemMessage", V: line}}, true, false))
 }
 
 // ssMisc2ForceOn is _subagent_cache_session_start_lines() with the force-on
@@ -84,7 +84,7 @@ func ssMisc2ForceOnEnable(c *settings.SsCtx, now float64) bool {
 		if !ok {
 			return false // unknown-settings
 		}
-		val, has := pyx.JsonObjGet(data, ledger.SsSCKey)
+		val, has := pyx.DictGet(data, ledger.SsSCKey)
 		if s, isStr := val.(string); has && isStr && s == "1h" {
 			return false // set
 		}
@@ -112,7 +112,7 @@ func ssMisc2ForceOnEnable(c *settings.SsCtx, now float64) bool {
 	}
 	missing := !quality.PtQExists(settings.SsSettingsPath(c))
 	if settings.SsObjHas(data, ledger.SsSCKey) {
-		ledger.SsSCWriteMarker(c, pyx.JsonObj{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
+		ledger.SsSCWriteMarker(c, pyx.Dict{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
 		return false
 	}
 	ver, known := ledger.SsMisc2ClaudeVersion(c)
@@ -127,12 +127,12 @@ func ssMisc2ForceOnEnable(c *settings.SsCtx, now float64) bool {
 	if !settings.SsWriteSettingsAtomic(c, quality.JsonObjSet(settings.SsObjCopy(data), ledger.SsSCKey, "1h")) {
 		return false // write-refused
 	}
-	ledger.SsSCWriteMarker(c, pyx.JsonObj{
+	ledger.SsSCWriteMarker(c, pyx.Dict{
 		{K: "state", V: "set"},
 		{K: "set_ts", V: now},
-		{K: "previous", V: pyx.JsonObj{{K: "present", V: false}}},
+		{K: "previous", V: pyx.Dict{{K: "present", V: false}}},
 		{K: "set_by", V: "token-optimizer"},
-		{K: "auto_decision", V: pyx.JsonObj{{K: "decision", V: "forced-on"},
+		{K: "auto_decision", V: pyx.Dict{{K: "decision", V: "forced-on"},
 			{K: "reason", V: ledger.SsSCEnv + "=1 (always on)"}, {K: "ts", V: now}}},
 	})
 	ssMisc2Notice(c, notice)
@@ -140,16 +140,16 @@ func ssMisc2ForceOnEnable(c *settings.SsCtx, now float64) bool {
 }
 
 // ssMisc2VerdictFor is _subagent_cache_verdict_for(now, since_ts) for a float window.
-func ssMisc2VerdictFor(c *settings.SsCtx, now, since float64) (string, pyx.JsonObj) {
-	f := platform.PtQReadJSON(filepath.Join(c.Snap, ledger.SsSCVerdictName), false)
+func ssMisc2VerdictFor(c *settings.SsCtx, now, since float64) (string, pyx.Dict) {
+	f := platform.ReadJSONOrSkip(filepath.Join(c.Snap, ledger.SsSCVerdictName), false)
 	if f.State != platform.JsonFileOK {
 		return "missing", nil
 	}
-	rec, ok := f.V.(pyx.JsonObj)
+	rec, ok := f.V.(pyx.Dict)
 	if !ok {
 		return "missing", nil
 	}
-	have, _ := pyx.JsonObjGet(rec, "since_ts")
+	have, _ := pyx.DictGet(rec, "since_ts")
 	same := false
 	if have != nil {
 		h, st := pyx.FloatAny(have)
@@ -159,7 +159,7 @@ func ssMisc2VerdictFor(c *settings.SsCtx, now, since float64) (string, pyx.JsonO
 		d := h - since
 		same = d < 1e-6 && d > -1e-6
 	}
-	ts, _ := pyx.JsonObjGet(rec, "ts")
+	ts, _ := pyx.DictGet(rec, "ts")
 	tf, st := pyx.FloatAny(ts)
 	if st != pyx.FloatOK {
 		return "missing", nil
@@ -182,7 +182,7 @@ func ssMisc2Tripwire(c *settings.SsCtx, now float64) {
 	if len(marker) == 0 || ledger.SsSCState(marker) != "set" {
 		return
 	}
-	setV, _ := pyx.JsonObjGet(marker, "set_ts")
+	setV, _ := pyx.DictGet(marker, "set_ts")
 	setTS, st := pyx.FloatAny(setV)
 	if st != pyx.FloatOK {
 		return
@@ -191,7 +191,7 @@ func ssMisc2Tripwire(c *settings.SsCtx, now float64) {
 	if elapsedDays < ssMisc2TripMinDays {
 		return
 	}
-	if j, _ := pyx.JsonObjGet(marker, "judged_ts"); j != nil {
+	if j, _ := pyx.DictGet(marker, "judged_ts"); j != nil {
 		if jf, st := pyx.FloatAny(j); st == pyx.FloatOK && now-jf < ssMisc2TripRejudge {
 			return
 		}
@@ -205,18 +205,18 @@ func ssMisc2Tripwire(c *settings.SsCtx, now float64) {
 		ssSCSpawnScan(c, now, &since)
 		return
 	}
-	complete, _ := pyx.JsonObjGet(rec, "complete")
-	payoffV, _ := pyx.JsonObjGet(rec, "payoff")
-	payoff, isObj := payoffV.(pyx.JsonObj)
+	complete, _ := pyx.DictGet(rec, "complete")
+	payoffV, _ := pyx.DictGet(rec, "payoff")
+	payoff, isObj := payoffV.(pyx.Dict)
 	if !pyx.PtQTruthy(complete) || !isObj {
 		record()
 		return
 	}
 	var sample any = int64(0)
-	if v, _ := pyx.JsonObjGet(payoff, "subagent_requests"); pyx.PtQTruthy(v) {
+	if v, _ := pyx.DictGet(payoff, "subagent_requests"); pyx.PtQTruthy(v) {
 		sample = v
 	}
-	sn, isNum := pyx.PtQNumOf(sample)
+	sn, isNum := pyx.NumOf(sample)
 	if !isNum {
 		ledger.SsMiscAbortNow() // str / list / dict < int: TypeError
 	}
@@ -224,8 +224,8 @@ func ssMisc2Tripwire(c *settings.SsCtx, now float64) {
 		record()
 		return
 	}
-	netV, _ := pyx.JsonObjGet(payoff, "net_usd_est")
-	net, isNum := pyx.PtQNumOf(netV)
+	netV, _ := pyx.DictGet(payoff, "net_usd_est")
+	net, isNum := pyx.NumOf(netV)
 	if !isNum || !(net.Float() < 0 || net.Float() != net.Float()) {
 		record() // judged and kept (NaN >= 0 is False: it goes on to the revert)
 		return

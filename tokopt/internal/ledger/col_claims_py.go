@@ -45,12 +45,12 @@ func ColBind(v any) any {
 }
 
 // ColCopyObj is dict(o) (a shallow copy).
-func ColCopyObj(o pyx.JsonObj) pyx.JsonObj { return append(pyx.JsonObj(nil), o...) }
+func ColCopyObj(o pyx.Dict) pyx.Dict { return append(pyx.Dict(nil), o...) }
 
 // ColDumps is json.dumps(v).
 func ColDumps(v any) string {
 	if o, ok := v.(map[string]any); ok && len(o) > 1 {
 		store.ColFail("dumps_of_unordered_map")
 	}
-	return pyx.JsonDumps(v, true, false)
+	return pyx.Dumps(v, true, false)
 }

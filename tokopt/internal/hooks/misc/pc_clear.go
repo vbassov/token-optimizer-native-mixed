@@ -65,23 +65,23 @@ func pcSessionOf(in map[string]any) (string, bool) {
 func pcPlanClear(in map[string]any) (*PcClearJob, bool) {
 	sid, ok := pcSessionOf(in)
 	if !ok {
-		platform.PtHandOff("session_type")
+		platform.HandOff("session_type")
 		return nil, false
 	}
 	if sid == "" {
 		sid = "all"
 	}
 	if !store.PtSessionIDOK(sid) {
-		platform.PtHandOff("session_id") // SessionStore would sanitize it into another name
+		platform.HandOff("session_id") // SessionStore would sanitize it into another name
 		return nil, false
 	}
-	if !platform.PtLocalHost() {
-		platform.PtHandOff("not_local")
+	if !platform.LocalHost() {
+		platform.HandOff("not_local")
 		return nil, false
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		platform.PtHandOff("snap_dir")
+		platform.HandOff("snap_dir")
 		return nil, false
 	}
 	return &PcClearJob{Snap: snap, Sid: sid}, true

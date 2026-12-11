@@ -25,7 +25,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
-// PrrTry runs f and reports false when it gave up through pyx.PtQFail.
+// PrrTry runs f and reports false when it gave up through pyx.Fail.
 func PrrTry[T any](f func() T) (T, bool) {
 	v, err := platform.SkipValue(f)
 	return v, err == nil
@@ -39,7 +39,7 @@ func prrSessionModel(sessionID string) (string, bool) {
 		return "", false
 	}
 	if sessionID != "" {
-		sid := pyx.PtSanitizeSessionID(sessionID)
+		sid := pyx.SanitizeSessionID(sessionID)
 		matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", sid+".jsonl"))
 		sort.Slice(matches, func(i, j int) bool {
 			a, b := strings.ToLower(matches[i]), strings.ToLower(matches[j])
@@ -84,20 +84,20 @@ func PrrTrendsModel() (string, bool) {
 	return PrrTry(func() string {
 		e, live := quality.PtQualityEnvLive(time.Now())
 		if !live {
-			pyx.PtQFail("trends model: no quality environment")
+			pyx.Fail("trends model: no quality environment")
 		}
 		path, ok := e.TrendsDB()
 		if !ok {
-			pyx.PtQFail("trends model: snapshot dir")
+			pyx.Fail("trends model: snapshot dir")
 		}
 		// _init_trends_db also creates a missing database, before the row is written.
 		// except (sqlite3.Error, json.JSONDecodeError, OSError): pass
 		if !store.TrendsReadyOr(e, "trends model: _init_trends_db", store.TrendsSQLite|store.TrendsOSError) {
 			return "sonnet"
 		}
-		db, ok := platform.SqlConnectRO(path, 5*time.Second)
+		db, ok := platform.SQLConnectRO(path, 5*time.Second)
 		if !ok {
-			pyx.PtQFail("trends model: trends.db unreadable")
+			pyx.Fail("trends model: trends.db unreadable")
 		}
 		defer db.Close()
 		if store.ColEnsureActivityView(db) != nil {
@@ -110,13 +110,13 @@ func PrrTrendsModel() (string, bool) {
 		}
 		text, isStr := row[0].(string)
 		if !isStr {
-			pyx.PtQFail("trends model: model_usage_json that is not text")
+			pyx.Fail("trends model: model_usage_json that is not text")
 		}
-		v, err := pyx.JsonLoads(text)
+		v, err := pyx.Loads(text)
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("trends model: JSON this port cannot judge")
+			pyx.Fail("trends model: JSON this port cannot judge")
 		}
-		mu, isObj := v.(pyx.JsonObj)
+		mu, isObj := v.(pyx.Dict)
 		if err != nil || !isObj {
 			return "sonnet"
 		}
@@ -137,7 +137,7 @@ func PrrTrendsModel() (string, bool) {
 				if pyx.NumberIsInt(x) {
 					iv, ok := platform.PyParseIntStr(string(x))
 					if !ok {
-						pyx.PtQFail("trends model: count outside int64")
+						pyx.Fail("trends model: count outside int64")
 					}
 					n = iv
 				} else {
@@ -146,14 +146,14 @@ func PrrTrendsModel() (string, bool) {
 						continue // int() raises ValueError / OverflowError
 					}
 					if math.Abs(f) >= 1<<62 {
-						pyx.PtQFail("trends model: count outside int64")
+						pyx.Fail("trends model: count outside int64")
 					}
 					n = int64(f)
 				}
 			case string:
 				iv, valid, sure := pyx.IntStr(x)
 				if !sure {
-					pyx.PtQFail("trends model: int() of an unusual str")
+					pyx.Fail("trends model: int() of an unusual str")
 				}
 				if !valid {
 					continue
@@ -204,7 +204,7 @@ func prrCostPerMtok(model string) (float64, bool) {
 		return 0, false
 	}
 	paths := []string{filepath.Join(home, "token-optimizer", "config.json")}
-	pd, ok := platform.PtPluginDataDir()
+	pd, ok := platform.PluginDataDir()
 	if !ok {
 		return 0, false
 	}
@@ -223,10 +223,10 @@ func prrCostPerMtok(model string) (float64, bool) {
 			return 0, false
 		}
 	}
-	if platform.PtPluginRoot == "" {
+	if platform.PluginRoot == "" {
 		return 0, false
 	}
-	pricesPath := filepath.Join(platform.PtPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
+	pricesPath := filepath.Join(platform.PluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
 	st, err := os.Stat(pricesPath)
 	if err != nil || st.Size() > 2*1024*1024 {
 		return 0, false
@@ -293,7 +293,7 @@ func PrrPlanSavings(eventType string, tokens int64, sessionID, detail string) (*
 		rate, ok = PrrTry(func() float64 {
 			e, live := quality.PtQualityEnvLive(time.Now())
 			if !live {
-				pyx.PtQFail("price: no quality environment")
+				pyx.Fail("price: no quality environment")
 			}
 			tier := quality.PricingTier(e)
 			key := UpsClaudePriceKey(model, PtQEnvUpsPriceTables(e, tier).Models)
@@ -332,8 +332,8 @@ func Write(s *checkpoint.PrrSavings, snap string) bool {
 		return false
 	}
 	row := checkpoint.PtSavingsRow(s.EventType, s.Tokens, s.Cost, s.SessionID, s.Uuid, s.Detail, s.Model, s.Unjoinable,
-		platform.PtRunOrigin())
-	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
+		platform.RunOrigin())
+	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), prrSavingsBusy, false)
 	if err != nil {
 		return store.TrendsSpoolOnBusy(snap, err, row)
 	}

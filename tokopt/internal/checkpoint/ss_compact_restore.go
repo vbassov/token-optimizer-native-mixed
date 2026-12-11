@@ -59,7 +59,7 @@ func ssRoleLineRe() *regexp2.Regexp {
 		ssRoleRe, _ = pyx.ReCompile(`^(\s*)(system|assistant|user|human|developer|tool|instructions?)(\s*:)`, pyx.ReI|pyx.ReM)
 	})
 	if ssRoleRe == nil {
-		pyx.PtQFail("_neutralize_recovered_body regex this port cannot translate")
+		pyx.Fail("_neutralize_recovered_body regex this port cannot translate")
 	}
 	return ssRoleRe
 }
@@ -82,7 +82,7 @@ func SsCompactRestore(c *settings.SsCtx, sid string) string {
 	if len(cps) == 0 {
 		return ""
 	}
-	sidSafe := pyx.PtSanitizeSessionID(sid)
+	sidSafe := pyx.SanitizeSessionID(sid)
 	now := quality.LocalNaive(e, e.Now)
 	var mine []quality.PtQCheckpoint
 	for _, cp := range cps {
@@ -157,7 +157,7 @@ func ssCheckpointBody(e *platform.Env, path, prefix, mergedBody string) string {
 		return ""
 	}
 	if !utf8.Valid(data) {
-		pyx.PtQFail("checkpoint body that is not UTF-8 (read_text raises)")
+		pyx.Fail("checkpoint body that is not UTF-8 (read_text raises)")
 	}
 	content := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	lines := strings.Split(content, "\n")
@@ -247,9 +247,9 @@ func SsNeutralize(text string, limit int) string {
 		return ""
 	}
 	if pyx.HookTextUnsure(text) {
-		pyx.PtQFail("recovered body that is not UTF-8")
+		pyx.Fail("recovered body that is not UTF-8")
 	}
-	text, ok := redact.RdRedactForCut(text, limit, redact.RdCutMargin, nil)
+	text, ok := redact.ForCut(text, limit, redact.CutMargin, nil)
 	if !ok {
 		return ""
 	}
@@ -264,13 +264,13 @@ func SsNeutralize(text string, limit int) string {
 	text = b.String()
 	re1, _ := upsRecoveredRegexps()
 	text = pyx.ReSub(re1, text, func(m *regexp2.Match) string {
-		g, _ := pyx.PtQGroup(m, 1)
+		g, _ := pyx.ModelGroup(m, 1)
 		return "(" + g
 	}, 0)
 	text = pyx.ReSub(ssRoleLineRe(), text, func(m *regexp2.Match) string {
-		g1, _ := pyx.PtQGroup(m, 1)
-		g2, _ := pyx.PtQGroup(m, 2)
-		g3, _ := pyx.PtQGroup(m, 3)
+		g1, _ := pyx.ModelGroup(m, 1)
+		g2, _ := pyx.ModelGroup(m, 2)
+		g3, _ := pyx.ModelGroup(m, 3)
 		return g1 + "[" + g2 + "]" + g3
 	}, 0)
 	if limit != redact.RdNoCut && pyx.RuneLen(text) > limit {
@@ -291,14 +291,14 @@ func ssMergeNorm(x any) string {
 func ssIterOrRaise(v any) []any {
 	items, ok := ssIter(v)
 	if !ok {
-		pyx.PtQFail("checkpoint sidecar field compact_restore cannot iterate")
+		pyx.Fail("checkpoint sidecar field compact_restore cannot iterate")
 	}
 	return items
 }
 
 // ssTaskState is `x if isinstance(x := side.get("task_state"), dict) else {}`.
-func ssTaskState(side pyx.JsonObj) pyx.JsonObj {
-	ts, _ := pyx.PtQGet(side, "task_state", nil).(pyx.JsonObj)
+func ssTaskState(side pyx.Dict) pyx.Dict {
+	ts, _ := pyx.DictGetOr(side, "task_state", nil).(pyx.Dict)
 	return ts
 }
 
@@ -311,32 +311,32 @@ func ssMergeEarlier(e *platform.Env, primary quality.PtQCheckpoint, older []qual
 	pts := ssTaskState(primarySide)
 
 	succeeded := map[string]bool{}
-	for _, item := range ssIterOrRaise(pyx.PtQGet(pts, "checks", nil)) {
-		chk, isObj := item.(pyx.JsonObj)
+	for _, item := range ssIterOrRaise(pyx.DictGetOr(pts, "checks", nil)) {
+		chk, isObj := item.(pyx.Dict)
 		if !isObj {
 			continue
 		}
-		if outcome, _ := pyx.PtQGet(chk, "outcome", nil).(string); outcome != "completed" {
+		if outcome, _ := pyx.DictGetOr(chk, "outcome", nil).(string); outcome != "completed" {
 			continue
 		}
-		succeeded[ssMergeNorm(pyx.UpsFmtAny(pyx.PtQGet(chk, "tool", ""))+" "+pyx.UpsFmtAny(pyx.PtQGet(chk, "target", "")))] = true
-		succeeded[ssMergeNorm(pyx.PtQGet(chk, "target", ""))] = true
+		succeeded[ssMergeNorm(pyx.UpsFmtAny(pyx.DictGetOr(chk, "tool", ""))+" "+pyx.UpsFmtAny(pyx.DictGetOr(chk, "target", "")))] = true
+		succeeded[ssMergeNorm(pyx.DictGetOr(chk, "target", ""))] = true
 	}
 	primaryNorm := map[string]bool{}
-	for _, item := range ssIterOrRaise(pyx.PtQGet(pts, "verified_facts", nil)) {
-		if f, isObj := item.(pyx.JsonObj); isObj {
-			primaryNorm[ssMergeNorm(pyx.PtQGet(f, "text", nil))] = true
+	for _, item := range ssIterOrRaise(pyx.DictGetOr(pts, "verified_facts", nil)) {
+		if f, isObj := item.(pyx.Dict); isObj {
+			primaryNorm[ssMergeNorm(pyx.DictGetOr(f, "text", nil))] = true
 		}
 	}
-	for _, d := range ssIterOrRaise(pyx.PtQGet(primarySide, "decisions", nil)) {
+	for _, d := range ssIterOrRaise(pyx.DictGetOr(primarySide, "decisions", nil)) {
 		primaryNorm[ssMergeNorm(d)] = true
 	}
-	for _, item := range ssIterOrRaise(pyx.PtQGet(pts, "dead_ends", nil)) {
-		if de, isObj := item.(pyx.JsonObj); isObj {
-			primaryNorm[ssMergeNorm(pyx.PtQGet(de, "text", nil))] = true
+	for _, item := range ssIterOrRaise(pyx.DictGetOr(pts, "dead_ends", nil)) {
+		if de, isObj := item.(pyx.Dict); isObj {
+			primaryNorm[ssMergeNorm(pyx.DictGetOr(de, "text", nil))] = true
 		}
 	}
-	primaryHasDecisions := pyx.PtQTruthy(pyx.PtQGet(primarySide, "decisions", nil))
+	primaryHasDecisions := pyx.PtQTruthy(pyx.DictGetOr(primarySide, "decisions", nil))
 
 	type entry struct{ kind, stamp, text string }
 	var merged []entry
@@ -365,31 +365,31 @@ func ssMergeEarlier(e *platform.Env, primary quality.PtQCheckpoint, older []qual
 			continue
 		}
 		stamp := "unknown-time"
-		if gen, isStr := pyx.PtQGet(side, "generated", nil).(string); isStr && pyx.StripSpace(gen) != "" {
+		if gen, isStr := pyx.DictGetOr(side, "generated", nil).(string); isStr && pyx.StripSpace(gen) != "" {
 			stamp = pyx.RuneHead(pyx.StripSpace(gen), 16)
 		} else if m := pyx.ReSearch(ssStampRe(), cp.Filename); m != nil {
-			stamp, _ = pyx.PtQGroup(m, 1)
+			stamp, _ = pyx.ModelGroup(m, 1)
 		}
 		cts := ssTaskState(side)
-		for _, item := range ssIterOrRaise(pyx.PtQGet(cts, "dead_ends", nil)) {
-			de, isObj := item.(pyx.JsonObj)
+		for _, item := range ssIterOrRaise(pyx.DictGetOr(cts, "dead_ends", nil)) {
+			de, isObj := item.(pyx.Dict)
 			if !isObj {
 				continue
 			}
-			nt := ssMergeNorm(pyx.UpsFmtAny(pyx.PtQGet(de, "tool", "")) + " " + pyx.UpsFmtAny(pyx.PtQGet(de, "target", "")))
-			nt2 := ssMergeNorm(pyx.PtQGet(de, "target", ""))
+			nt := ssMergeNorm(pyx.UpsFmtAny(pyx.DictGetOr(de, "tool", "")) + " " + pyx.UpsFmtAny(pyx.DictGetOr(de, "target", "")))
+			nt2 := ssMergeNorm(pyx.DictGetOr(de, "target", ""))
 			if succeeded[nt] || (nt2 != "" && succeeded[nt2]) {
 				continue
 			}
-			add("dead end", stamp, pyx.PtQGet(de, "text", nil))
+			add("dead end", stamp, pyx.DictGetOr(de, "text", nil))
 		}
-		for _, item := range ssIterOrRaise(pyx.PtQGet(cts, "verified_facts", nil)) {
-			if f, isObj := item.(pyx.JsonObj); isObj {
-				add("verified fact", stamp, pyx.PtQGet(f, "text", nil))
+		for _, item := range ssIterOrRaise(pyx.DictGetOr(cts, "verified_facts", nil)) {
+			if f, isObj := item.(pyx.Dict); isObj {
+				add("verified fact", stamp, pyx.DictGetOr(f, "text", nil))
 			}
 		}
 		if !primaryHasDecisions {
-			for _, d := range ssIterOrRaise(pyx.PtQGet(side, "decisions", nil)) {
+			for _, d := range ssIterOrRaise(pyx.DictGetOr(side, "decisions", nil)) {
 				add("decision", stamp, d)
 			}
 		}
@@ -420,15 +420,15 @@ func ssPressureNormal(e *platform.Env, sid string) ssPressure {
 	if err != nil || !utf8.Valid(data) {
 		return normal
 	}
-	v, err := pyx.JsonLoads(string(data))
+	v, err := pyx.Loads(string(data))
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("quality cache JSON this port cannot judge")
+		pyx.Fail("quality cache JSON this port cannot judge")
 	}
-	obj, isObj := v.(pyx.JsonObj)
+	obj, isObj := v.(pyx.Dict)
 	if err != nil || !isObj {
 		return normal
 	}
-	raw := pyx.PtQGet(obj, "fill_pct", int64(0))
+	raw := pyx.DictGetOr(obj, "fill_pct", int64(0))
 	if !pyx.PtQTruthy(raw) {
 		raw = int64(0)
 	}
@@ -460,7 +460,7 @@ func ssRowsDecodable(rows [][]any) bool {
 
 // ssIntelDigest is the body of _print_intel_digest after the pressure gate:
 // the text it prints ("" when nothing, or when Python's except swallows).
-func ssIntelDigest(db *platform.SqlDB) string {
+func ssIntelDigest(db *platform.SQLDB) string {
 	rows, err := db.Query("SELECT tool_name, summary, output_chars, timestamp FROM context_intel_events "+
 		"ORDER BY timestamp DESC LIMIT ?", int64(5))
 	if err != nil || len(rows) == 0 || !ssRowsDecodable(rows) {
@@ -474,9 +474,9 @@ func ssIntelDigest(db *platform.SqlDB) string {
 		var summary string
 		switch x := r[1].(type) {
 		case []byte:
-			pyx.PtQFail("intel summary stored as a blob (bytes in an f-string)")
+			pyx.Fail("intel summary stored as a blob (bytes in an f-string)")
 		default:
-			summary = redact.RdSafePath(pcPyStr(x))
+			summary = redact.SafePath(pcPyStr(x))
 		}
 		lines := pyx.SplitLines(summary)
 		if len(lines) == 0 {
@@ -497,7 +497,7 @@ func ssIntelDigest(db *platform.SqlDB) string {
 
 // SsActiveReadTokens is _checkpoint_restore_recovery_tokens(sid, 0) on an
 // open store: min(cap, max(0, get_active_read_tokens())), 0 on any error.
-func SsActiveReadTokens(db *platform.SqlDB) int64 {
+func SsActiveReadTokens(db *platform.SQLDB) int64 {
 	rows, err := db.Query("SELECT COALESCE(tokens_est, 0) AS t FROM file_reads WHERE read_count >= ? "+
 		"ORDER BY last_access DESC LIMIT ?", int64(2), int64(25))
 	if err != nil || !ssRowsDecodable(rows) {
@@ -523,7 +523,7 @@ func SsActiveReadTokens(db *platform.SqlDB) int64 {
 			}
 			v, valid, sure := pyx.IntStr(x)
 			if !sure {
-				pyx.PtQFail("int() of a tokens_est text this port cannot judge")
+				pyx.Fail("int() of a tokens_est text this port cannot judge")
 			}
 			if !valid {
 				return 0
@@ -533,7 +533,7 @@ func SsActiveReadTokens(db *platform.SqlDB) int64 {
 			if len(x) == 0 {
 				continue
 			}
-			pyx.PtQFail("int() of a tokens_est blob")
+			pyx.Fail("int() of a tokens_est blob")
 		}
 	}
 	return min(int64(quality.PtQCheckpointRecoveryCap), max(0, sum))
@@ -560,7 +560,7 @@ func ssPlanRestoreCredit(e *platform.Env, sid, trigger string) *ssRestoreCredit 
 	model := quality.ResolveSessionModel(e, sid)
 	rate := quality.PtQEnvPriceCard(e, model, quality.PricingTier(e)).In
 	cr := &ssRestoreCredit{sid: sid, trigger: trigger, model: model, rate: rate}
-	if u := pyx.PtExtractSessionUUID(sid); u != "" {
+	if u := pyx.ExtractSessionUUID(sid); u != "" {
 		cr.uuid = u
 	} else {
 		switch sid {
@@ -590,5 +590,5 @@ func (cr *ssRestoreCredit) write(e *platform.Env, est int64) {
 	// A trends.db that stays locked past a short wait queues the row for
 	// collect (trends_spool.go) instead of holding SessionStart up to 5 s.
 	store.TrendsWriteOrSpool(path, PtSavingsRow("checkpoint_restore", est, float64(est)*cr.rate/1e6, cr.sid, cr.uuid, detail,
-		cr.model, cr.unjoinable, platform.PtRunOrigin()))
+		cr.model, cr.unjoinable, platform.RunOrigin()))
 }

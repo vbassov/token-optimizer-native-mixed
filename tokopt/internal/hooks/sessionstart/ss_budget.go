@@ -46,7 +46,7 @@ func ssObserveBudget(c *settings.SsCtx) {
 	}
 	dbPath, ok := e.TrendsDB()
 	if !ok {
-		pyx.PtQFail("trends.db path this port cannot resolve")
+		pyx.Fail("trends.db path this port cannot resolve")
 	}
 	if !platform.IsFileFollow(dbPath) {
 		return
@@ -124,8 +124,8 @@ func ssBudgetRecord(e *platform.Env, dbPath string, sidAny any, project, transcr
 		budgetJSON = pyx.Itoa64(n)
 	}
 	// json.dumps([...], separators=(",", ":")), ensure_ascii on.
-	identity := "[" + pyx.JsonDumps(sid, true, false) + "," + pyx.JsonDumps(project, true, false) + "," +
-		pyx.JsonDumps(transcript, true, false) + "," + budgetJSON + "," + pyx.JsonDumps(observedAt, true, false) + "]"
+	identity := "[" + pyx.Dumps(sid, true, false) + "," + pyx.Dumps(project, true, false) + "," +
+		pyx.Dumps(transcript, true, false) + "," + budgetJSON + "," + pyx.Dumps(observedAt, true, false) + "]"
 	sum := sha256.Sum256([]byte(identity))
 	eventID := hex.EncodeToString(sum[:])
 
@@ -133,7 +133,7 @@ func ssBudgetRecord(e *platform.Env, dbPath string, sidAny any, project, transcr
 		Cols: []string{"event_id", "session_id", "project", "transcript_path", "budget", "observed_at"},
 		Vals: []any{eventID, sid, project, transcript, budget, observedAt}}
 	snap := filepath.Dir(dbPath)
-	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
+	db, err := platform.SQLConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		store.TrendsSpoolOnBusy(snap, err, row)
 		return

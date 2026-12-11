@@ -36,7 +36,7 @@ func upsExactRate(e *platform.Env, sidSafe, family, rateKey string, t dbcore.Ups
 	if !ok {
 		return 0
 	}
-	db, ok := platform.SqlConnectRO(path, time.Second)
+	db, ok := platform.SQLConnectRO(path, time.Second)
 	if !ok {
 		return 0 // _open_trends_db_readonly raised: the family card stays
 	}
@@ -47,13 +47,13 @@ func upsExactRate(e *platform.Env, sidSafe, family, rateKey string, t dbcore.Ups
 	}
 	text, isStr := row[0].(string)
 	if !isStr {
-		pyx.PtQFail("model_usage_breakdown_json that is not text")
+		pyx.Fail("model_usage_breakdown_json that is not text")
 	}
-	v, err := pyx.JsonLoads(text)
+	v, err := pyx.Loads(text)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("model_usage_breakdown_json this port cannot judge")
+		pyx.Fail("model_usage_breakdown_json this port cannot judge")
 	}
-	breakdown, isObj := v.(pyx.JsonObj)
+	breakdown, isObj := v.(pyx.Dict)
 	if err != nil || !isObj {
 		return 0
 	}
@@ -67,7 +67,7 @@ func upsExactRate(e *platform.Env, sidSafe, family, rateKey string, t dbcore.Ups
 			continue
 		}
 		var total int64
-		if parts, isParts := kv.V.(pyx.JsonObj); isParts {
+		if parts, isParts := kv.V.(pyx.Dict); isParts {
 			for _, p := range parts {
 				n, isNum := p.V.(json.Number)
 				if !isNum || !pyx.NumberIsInt(n) {
@@ -75,7 +75,7 @@ func upsExactRate(e *platform.Env, sidSafe, family, rateKey string, t dbcore.Ups
 				}
 				x, err := strconv.ParseInt(string(n), 10, 64)
 				if err != nil {
-					pyx.PtQFail("breakdown token count outside int64")
+					pyx.Fail("breakdown token count outside int64")
 				}
 				if x > 0 {
 					total += x
@@ -138,7 +138,7 @@ type upsResumeBook struct {
 // write nothing are past (ups_resume_credit.go).
 func upsPlanResumeBook(e *platform.Env, sidSafe, receiver string, saved int64, model, rateKey, basis string) *upsResumeBook {
 	if !store.TrendsReady(e) {
-		pyx.PtQFail("trends.db that _init_trends_db would still migrate or create")
+		pyx.Fail("trends.db that _init_trends_db would still migrate or create")
 	}
 	if model == "" {
 		model = quality.ResolveSessionModel(e, sidSafe)
@@ -162,14 +162,14 @@ func upsPlanResumeBook(e *platform.Env, sidSafe, receiver string, saved int64, m
 	}
 	detail := "lean resume vs --resume reload of last-turn context (" + basis + ", $" + pyx.FloatStr(perMtok) + "/MTok)"
 	if receiver != "" {
-		detail += " receiver=" + pyx.PtSanitizeSessionID(receiver)
+		detail += " receiver=" + pyx.SanitizeSessionID(receiver)
 	}
 	stored := codemap.UpsClaudePriceKey(model, tables.Models)
 	if stored == "" {
 		stored = "sonnet"
 	}
 	b := &upsResumeBook{sid: sidSafe, detail: detail, model: stored, tokens: saved, cost: float64(saved) * perMtok / 1e6}
-	if u := pyx.PtExtractSessionUUID(sidSafe); u != "" {
+	if u := pyx.ExtractSessionUUID(sidSafe); u != "" {
 		b.uuid = u
 	} else {
 		switch sidSafe {

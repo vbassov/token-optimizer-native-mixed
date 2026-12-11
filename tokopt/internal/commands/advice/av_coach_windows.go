@@ -55,20 +55,20 @@ func avCoach(x *analytics.AvCtx, args []string) int {
 }
 
 // avCoachData is generate_coach_data(focus, include_deterministic=True).
-func avCoachData(x *analytics.AvCtx, focus any) pyx.JsonObj {
+func avCoachData(x *analytics.AvCtx, focus any) pyx.Dict {
 	comps := x.Components()
 	window, _ := quality.DetectContextWindow(x.C.Env)
-	var base pyx.JsonObj
+	var base pyx.Dict
 	func() {
-		defer dbcore.DbGuard(dbcore.DbCoachGuard)
+		defer dbcore.Guard(dbcore.DbCoachGuard)
 		base = analytics.DbCoachGenerate(x.Db, comps, settings.SsStructTotals(comps), window, analytics.DbCoachRecollectTrends(x.Db))
 	}()
-	extra := []pyx.JsonKV{{K: "deterministic_candidates",
+	extra := []pyx.DictItem{{K: "deterministic_candidates",
 		V: avDetcData(x, 30, avDetcCoachBudgetS, avDetcCoachMaxSessions, true, nil)}}
 	if advice := avCoachCompactAdvice(x); len(advice) > 0 {
-		extra = append(extra, pyx.JsonKV{K: "compact_advice", V: advice})
+		extra = append(extra, pyx.DictItem{K: "compact_advice", V: advice})
 	}
-	out := pyx.JsonObj{}
+	out := pyx.Dict{}
 	for _, kv := range base {
 		switch kv.K {
 		case "focus_area":
@@ -82,15 +82,15 @@ func avCoachData(x *analytics.AvCtx, focus any) pyx.JsonObj {
 }
 
 // avCoachCompactAdvice is _coach_compact_advice_block(days=30).
-func avCoachCompactAdvice(x *analytics.AvCtx) pyx.JsonObj {
+func avCoachCompactAdvice(x *analytics.AvCtx) pyx.Dict {
 	path := filepath.Join(x.C.Snap, "compact_advice_cache.json")
-	if f := platform.PtQReadJSON(path, false); f.State == platform.JsonFileOK {
-		cached, _ := f.V.(pyx.JsonObj)
-		ts, status := pyx.FloatAny(pyx.PtQGet(cached, "_cached_ts", int64(0)))
-		if cached != nil && ledger.SsPyEq(pyx.PtQGet(cached, "days", nil), int64(avAdviceCoachDays)) &&
-			ledger.SsPyEq(pyx.PtQGet(cached, "_schema", nil), int64(2)) && status == pyx.FloatOK &&
+	if f := platform.ReadJSONOrSkip(path, false); f.State == platform.JsonFileOK {
+		cached, _ := f.V.(pyx.Dict)
+		ts, status := pyx.FloatAny(pyx.DictGetOr(cached, "_cached_ts", int64(0)))
+		if cached != nil && ledger.SsPyEq(pyx.DictGetOr(cached, "days", nil), int64(avAdviceCoachDays)) &&
+			ledger.SsPyEq(pyx.DictGetOr(cached, "_schema", nil), int64(2)) && status == pyx.FloatOK &&
 			ledger.McScNow()-ts < avAdviceCoachCacheTTL {
-			out := pyx.JsonObj{}
+			out := pyx.Dict{}
 			for _, kv := range cached {
 				if !strings.HasPrefix(kv.K, "_") {
 					out = append(out, kv)
@@ -101,43 +101,43 @@ func avCoachCompactAdvice(x *analytics.AvCtx) pyx.JsonObj {
 	}
 	rep := cmdmisc.McCompactAdviceCapped(x.Sc.E, avAdviceCoachDays, avAdviceCoachMaxSessions, time.Now().Add(avAdviceCoachBudget)).Obj
 	block := avAdviceCoachView(rep)
-	record := append(append(pyx.JsonObj{}, block...), pyx.JsonKV{K: "_cached_ts", V: ledger.McScNow()}, pyx.JsonKV{K: "_schema", V: int64(2)})
+	record := append(append(pyx.Dict{}, block...), pyx.DictItem{K: "_cached_ts", V: ledger.McScNow()}, pyx.DictItem{K: "_schema", V: int64(2)})
 	ledger.SsMiscWriteJSONAtomic(path, record, ".compact_advice.")
 	return block
 }
 
 // avAdviceCoachView is _advice_coach_view(rep).
-func avAdviceCoachView(rep pyx.JsonObj) pyx.JsonObj {
-	get := func(k string) any { return pyx.PtQGet(rep, k, nil) }
-	window, _ := get("default_window").(pyx.JsonObj)
+func avAdviceCoachView(rep pyx.Dict) pyx.Dict {
+	get := func(k string) any { return pyx.DictGetOr(rep, k, nil) }
+	window, _ := get("default_window").(pyx.Dict)
 	tooThin := pyx.PtQTruthy(get("too_thin"))
 	rows := []any{}
 	if !tooThin {
 		list, _ := get("windows").([]any)
 		for _, v := range list {
-			e, ok := v.(pyx.JsonObj)
+			e, ok := v.(pyx.Dict)
 			if !ok {
-				pyx.PtQFail("compact advice window that is not a dict")
+				pyx.Fail("compact advice window that is not a dict")
 			}
-			row := pyx.JsonObj{}
+			row := pyx.Dict{}
 			for _, k := range []string{"label", "window", "is_default", "extra_compactions", "cache_read_tokens_avoided",
 				"avoided_share_pct", "compaction_cost_tokens", "net_tokens", "net_usd"} {
-				row = append(row, pyx.JsonKV{K: k, V: pyx.PtQGet(e, k, nil)})
+				row = append(row, pyx.DictItem{K: k, V: pyx.DictGetOr(e, k, nil)})
 			}
 			rows = append(rows, row)
 		}
 	}
-	measured, _ := get("measurements").(pyx.JsonObj)
+	measured, _ := get("measurements").(pyx.Dict)
 	if measured == nil {
-		measured = pyx.JsonObj{}
+		measured = pyx.Dict{}
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "estimate", V: true},
 		{K: "days", V: get("days")},
 		{K: "billing", V: get("billing")},
 		{K: "dollars", V: "API-equivalent list-price estimates, not a bill"},
-		{K: "resolved_window", V: pyx.JsonObj{{K: "tokens", V: pyx.PtQGet(window, "tokens", nil)}, {K: "source", V: pyx.PtQGet(window, "source", nil)},
-			{K: "model", V: pyx.PtQGet(window, "model", nil)}}},
+		{K: "resolved_window", V: pyx.Dict{{K: "tokens", V: pyx.DictGetOr(window, "tokens", nil)}, {K: "source", V: pyx.DictGetOr(window, "source", nil)},
+			{K: "model", V: pyx.DictGetOr(window, "model", nil)}}},
 		{K: "sessions_replayed", V: get("sessions_replayed")},
 		{K: "recorded_compactions", V: get("recorded_compactions")},
 		{K: "truncated", V: pyx.PtQTruthy(get("truncated"))},
@@ -148,17 +148,17 @@ func avAdviceCoachView(rep pyx.JsonObj) pyx.JsonObj {
 	}
 }
 
-func avCoachText(x *analytics.AvCtx, data pyx.JsonObj) {
-	num := func(o pyx.JsonObj, k string) pyx.Num { return analytics.DbCoachNum(analytics.DbCoachMust(o, k), k) }
-	comma := func(o pyx.JsonObj, k string) string { return analytics.DbCoachComma(num(o, k)) }
-	text := func(o pyx.JsonObj, k string) string { return pyx.PtQStr(analytics.DbCoachMust(o, k)) }
-	list := func(o pyx.JsonObj, k string) []pyx.JsonObj {
-		var out []pyx.JsonObj
-		l, _ := pyx.PtQGet(o, k, nil).([]any)
+func avCoachText(x *analytics.AvCtx, data pyx.Dict) {
+	num := func(o pyx.Dict, k string) pyx.Num { return analytics.DbCoachNum(analytics.DbCoachMust(o, k), k) }
+	comma := func(o pyx.Dict, k string) string { return analytics.DbCoachComma(num(o, k)) }
+	text := func(o pyx.Dict, k string) string { return pyx.Str(analytics.DbCoachMust(o, k)) }
+	list := func(o pyx.Dict, k string) []pyx.Dict {
+		var out []pyx.Dict
+		l, _ := pyx.DictGetOr(o, k, nil).([]any)
 		for _, v := range l {
-			d, ok := v.(pyx.JsonObj)
+			d, ok := v.(pyx.Dict)
 			if !ok {
-				pyx.PtQFail("coach row that is not a dict: " + k)
+				pyx.Fail("coach row that is not a dict: " + k)
 			}
 			out = append(out, d)
 		}
@@ -171,8 +171,8 @@ func avCoachText(x *analytics.AvCtx, data pyx.JsonObj) {
 		analytics.DbPlanItoa(cmdmisc.AvInt(snap, "context_window")/1000) + "K)")
 	p("  Usable context: ~" + comma(snap, "usable_tokens") + " tokens (after overhead + autocompact buffer)")
 	p("  Skills: " + text(snap, "skill_count") + " (" + comma(snap, "skill_tokens") + " tokens)")
-	if basis := pyx.PtQGet(snap, "skills_basis", nil); pyx.PtQTruthy(basis) {
-		p("          (" + pyx.PtQStr(basis) + ")")
+	if basis := pyx.DictGetOr(snap, "skills_basis", nil); pyx.PtQTruthy(basis) {
+		p("          (" + pyx.Str(basis) + ")")
 	}
 	p("  CLAUDE.md: " + comma(snap, "claude_md_tokens") + " tokens")
 	p("  MCP: " + text(snap, "mcp_server_count") + " servers (" + comma(snap, "mcp_tokens") + " tokens)")
@@ -195,7 +195,7 @@ func avCoachText(x *analytics.AvCtx, data pyx.JsonObj) {
 		}
 		p("")
 	}
-	if sc, _ := pyx.PtQGet(data, "subagent_costs", nil).(pyx.JsonObj); len(sc) > 0 {
+	if sc, _ := pyx.DictGetOr(data, "subagent_costs", nil).(pyx.Dict); len(sc) > 0 {
 		p("  Subagent spend: $" + analytics.DbCoachFixed(num(sc, "total_usd"), 2) + " (" + text(sc, "pct_of_spend") + "% of recent sessions)")
 		top := list(sc, "top_subagents")
 		for _, s := range top[:min(3, len(top))] {
@@ -214,9 +214,9 @@ func avCoachText(x *analytics.AvCtx, data pyx.JsonObj) {
 		}
 		p("")
 	}
-	if det, _ := pyx.PtQGet(data, "deterministic_candidates", nil).(pyx.JsonObj); len(det) > 0 {
+	if det, _ := pyx.DictGetOr(data, "deterministic_candidates", nil).(pyx.Dict); len(det) > 0 {
 		p("  " + ledger.ColStripANSI(avDetcSummary(det)))
-		if pyx.PtQTruthy(pyx.PtQGet(det, "candidates", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(det, "candidates", nil)) {
 			p("    Details: " + analytics.DbCoachMeasureCLI(x.Db) + " deterministic-candidates")
 		}
 		p("")
@@ -234,10 +234,10 @@ func avCoachText(x *analytics.AvCtx, data pyx.JsonObj) {
 			p("")
 		}
 	}
-	if qs, _ := pyx.PtQGet(data, "questions", nil).([]any); len(qs) > 0 {
+	if qs, _ := pyx.DictGetOr(data, "questions", nil).([]any); len(qs) > 0 {
 		p("  Coaching questions:")
 		for _, q := range qs {
-			p("    ? " + pyx.PtQStr(q))
+			p("    ? " + pyx.Str(q))
 		}
 		p("")
 	}

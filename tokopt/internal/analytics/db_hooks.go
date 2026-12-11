@@ -11,7 +11,7 @@ package analytics
 //
 // None of these readers catches an AttributeError or TypeError (and the
 // plugin-cache readers not a UnicodeDecodeError): where Python's build would
-// crash, the unit hands off with pyx.PtQFail.
+// crash, the unit hands off with pyx.Fail.
 
 import (
 	"os"
@@ -31,7 +31,7 @@ import (
 )
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{ID: "hooks", Keys: []string{"hooks"}, Build: dbHooksBuild})
+	dbcore.Register(dbcore.Unit{ID: "hooks", Keys: []string{"hooks"}, Build: dbHooksBuild})
 }
 
 // dbHooksRunnerRe is the _is_compaction_runner pattern per runner name
@@ -48,9 +48,9 @@ var dbHooksRunnerRe = sync.OnceValues(func() (map[string]*regexp2.Regexp, error)
 	return out, nil
 })
 
-func dbHooksBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
+func dbHooksBuild(c *dbcore.Ctx) (pyx.Dict, error) {
 	if c.PluginRoot == "" {
-		pyx.PtQFail("db_hooks_plugin_root_unknown")
+		pyx.Fail("db_hooks_plugin_root_unknown")
 	}
 	sc := &settingspkg.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settingspkg.HookPlan{Root: c.PluginRoot},
 		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
@@ -64,15 +64,15 @@ func dbHooksBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 		all = all && b
 		some = some || b
 	}
-	return pyx.JsonObj{{K: "hooks", V: pyx.JsonObj{
-		{K: "session_end", V: pyx.JsonObj{
+	return pyx.Dict{{K: "hooks", V: pyx.Dict{
+		{K: "session_end", V: pyx.Dict{
 			{K: "installed", V: sessionEnd},
 			{K: "label", V: "Session Tracking"},
 			{K: "description", V: "Collects usage data after each session. Powers Trends and Health tabs."},
 			{K: "install_cmd", V: cli + " setup-hook"},
 			{K: "uninstall_cmd", V: cli + " setup-hook --uninstall"},
 		}},
-		{K: "smart_compact", V: pyx.JsonObj{
+		{K: "smart_compact", V: pyx.Dict{
 			{K: "installed", V: all},
 			{K: "partial", V: some && !all},
 			{K: "detail", V: detail},
@@ -90,7 +90,7 @@ func dbHooksIter(v any) []any {
 	switch x := v.(type) {
 	case []any:
 		return x
-	case pyx.JsonObj:
+	case pyx.Dict:
 		out := make([]any, len(x))
 		for i, kv := range x {
 			out[i] = kv.K
@@ -103,14 +103,14 @@ func dbHooksIter(v any) []any {
 		}
 		return out
 	}
-	pyx.PtQFail("db_hooks_not_iterable")
+	pyx.Fail("db_hooks_not_iterable")
 	return nil
 }
 
 // dbHooksCheckCmd hands off where Python's \b / \s may classify a character differently.
 func dbHooksCheckCmd(cmd string) {
 	if pyx.UnicodeRisky(cmd) {
-		pyx.PtQFail("db_hooks_command_unicode")
+		pyx.Fail("db_hooks_command_unicode")
 	}
 }
 
@@ -127,7 +127,7 @@ func DbHooksIsRunner(cmd, event string) bool {
 	cmd = platform.HookCmdLegacy(cmd)
 	res, err := dbHooksRunnerRe()
 	if err != nil {
-		pyx.PtQFail("db_hooks_runner_regex")
+		pyx.Fail("db_hooks_runner_regex")
 	}
 	return pyx.ReSearch(res[name], cmd) != nil
 }
@@ -142,7 +142,7 @@ func dbHooksIsSessionEndCmd(cmd string) bool {
 // dbHooksPluginHookFiles is glob.glob(CLAUDE_DIR/plugins/cache/*/token-optimizer/*/hooks/hooks.json)
 // when the cache dir exists: hidden names never match "*", every level but
 // the last must be a directory.
-func dbHooksPluginHookFiles(c *dbcore.DbCtx) []string {
+func dbHooksPluginHookFiles(c *dbcore.Ctx) []string {
 	cache := filepath.Join(c.ClaudeDir, "plugins", "cache")
 	if !quality.PtQExists(cache) {
 		return nil
@@ -190,43 +190,43 @@ func dbHooksSubdirs(dir string) []string {
 // under `except (JSONDecodeError, PermissionError, OSError): continue`:
 // ok=false skips the file; a UnicodeDecodeError escapes.
 func dbHooksReadPluginHooks(p string) (any, bool) {
-	f := platform.PtQReadJSON(p, false)
+	f := platform.ReadJSONOrSkip(p, false)
 	switch f.State {
 	case platform.JsonFileOK:
 		return f.V, true
 	case platform.JsonFileBadUTF8:
-		pyx.PtQFail("db_hooks_plugin_hooks_not_utf8")
+		pyx.Fail("db_hooks_plugin_hooks_not_utf8")
 	}
 	return nil, false
 }
 
 // dbHooksSessionEndInstalled is _is_hook_installed(settings).
-func dbHooksSessionEndInstalled(c *dbcore.DbCtx, sc *settingspkg.SsCtx, settings any) bool {
+func dbHooksSessionEndInstalled(c *dbcore.Ctx, sc *settingspkg.SsCtx, settings any) bool {
 	// owned_hooks.session_end_view(facade, settings)["hooks"]["SessionEnd"][0]["hooks"]
 	var groups any
-	if d, ok := settings.(pyx.JsonObj); ok {
-		if hooks, ok := pyx.PtQGet(d, "hooks", nil).(pyx.JsonObj); ok {
-			groups = pyx.PtQGet(hooks, "SessionEnd", nil)
+	if d, ok := settings.(pyx.Dict); ok {
+		if hooks, ok := pyx.DictGetOr(d, "hooks", nil).(pyx.Dict); ok {
+			groups = pyx.DictGetOr(hooks, "SessionEnd", nil)
 		}
 	}
 	o := &settingspkg.SsHHealOwner{C: sc, Shapes: settingspkg.SsHHealSessionEndShapes}
-	var mine []pyx.JsonObj
+	var mine []pyx.Dict
 	if list, ok := groups.([]any); ok {
 		for _, g := range list {
-			grp, ok := g.(pyx.JsonObj)
+			grp, ok := g.(pyx.Dict)
 			if !ok {
 				continue
 			}
-			entries, _ := pyx.PtQGet(grp, "hooks", nil).([]any)
+			entries, _ := pyx.DictGetOr(grp, "hooks", nil).([]any)
 			for _, h := range entries {
-				if hook, ok := h.(pyx.JsonObj); ok && o.Owns("SessionEnd", grp, hook) {
+				if hook, ok := h.(pyx.Dict); ok && o.Owns("SessionEnd", grp, hook) {
 					mine = append(mine, hook)
 				}
 			}
 		}
 	}
 	for _, hook := range mine {
-		if cmd, ok := pyx.PtQGet(hook, "command", "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
+		if cmd, ok := pyx.DictGetOr(hook, "command", "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
 			return true
 		}
 	}
@@ -235,29 +235,29 @@ func dbHooksSessionEndInstalled(c *dbcore.DbCtx, sc *settingspkg.SsCtx, settings
 		if !ok {
 			continue
 		}
-		d, isObj := v.(pyx.JsonObj)
+		d, isObj := v.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("db_hooks_plugin_hooks_not_dict") // .get: AttributeError
+			pyx.Fail("db_hooks_plugin_hooks_not_dict") // .get: AttributeError
 		}
-		hooks, isObj := pyx.PtQGet(d, "hooks", pyx.JsonObj{}).(pyx.JsonObj)
+		hooks, isObj := pyx.DictGetOr(d, "hooks", pyx.Dict{}).(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("db_hooks_plugin_hooks_key_not_dict")
+			pyx.Fail("db_hooks_plugin_hooks_key_not_dict")
 		}
-		ph, isList := pyx.PtQGet(hooks, "SessionEnd", []any{}).([]any)
+		ph, isList := pyx.DictGetOr(hooks, "SessionEnd", []any{}).([]any)
 		if !isList {
 			continue
 		}
 		for _, e := range ph {
-			entry, isObj := e.(pyx.JsonObj)
+			entry, isObj := e.(pyx.Dict)
 			if !isObj {
 				continue
 			}
-			for _, h := range dbHooksIter(pyx.PtQGet(entry, "hooks", []any{})) {
-				hook, isObj := h.(pyx.JsonObj)
+			for _, h := range dbHooksIter(pyx.DictGetOr(entry, "hooks", []any{})) {
+				hook, isObj := h.(pyx.Dict)
 				if !isObj {
 					continue
 				}
-				if cmd, ok := pyx.PtQGet(hook, "command", "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
+				if cmd, ok := pyx.DictGetOr(hook, "command", "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
 					return true
 				}
 			}
@@ -267,43 +267,43 @@ func dbHooksSessionEndInstalled(c *dbcore.DbCtx, sc *settingspkg.SsCtx, settings
 }
 
 // DbHooksSmartCompact is _is_smart_compact_installed(settings): event -> bool.
-func DbHooksSmartCompact(c *dbcore.DbCtx, settings any) pyx.JsonObj {
-	d, ok := settings.(pyx.JsonObj)
+func DbHooksSmartCompact(c *dbcore.Ctx, settings any) pyx.Dict {
+	d, ok := settings.(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("db_hooks_settings_not_dict") // settings.get: AttributeError
+		pyx.Fail("db_hooks_settings_not_dict") // settings.get: AttributeError
 	}
-	var all pyx.JsonObj
-	switch h := pyx.PtQGet(d, "hooks", pyx.JsonObj{}).(type) {
-	case pyx.JsonObj:
-		all = append(pyx.JsonObj{}, h...)
+	var all pyx.Dict
+	switch h := pyx.DictGetOr(d, "hooks", pyx.Dict{}).(type) {
+	case pyx.Dict:
+		all = append(pyx.Dict{}, h...)
 	case []any:
 		if len(h) > 0 {
-			pyx.PtQFail("db_hooks_dict_of_list") // dict([...]) of pairs, or a raise
+			pyx.Fail("db_hooks_dict_of_list") // dict([...]) of pairs, or a raise
 		}
-		all = pyx.JsonObj{}
+		all = pyx.Dict{}
 	case string:
 		if h != "" {
-			pyx.PtQFail("db_hooks_dict_of_str")
+			pyx.Fail("db_hooks_dict_of_str")
 		}
-		all = pyx.JsonObj{}
+		all = pyx.Dict{}
 	default:
-		pyx.PtQFail("db_hooks_dict_of_scalar") // dict(None / number / bool): TypeError
+		pyx.Fail("db_hooks_dict_of_scalar") // dict(None / number / bool): TypeError
 	}
 	for _, p := range dbHooksPluginHookFiles(c) {
 		v, ok := dbHooksReadPluginHooks(p)
 		if !ok {
 			continue
 		}
-		pd, isObj := v.(pyx.JsonObj)
+		pd, isObj := v.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("db_hooks_plugin_hooks_not_dict")
+			pyx.Fail("db_hooks_plugin_hooks_not_dict")
 		}
-		ph, isObj := pyx.PtQGet(pd, "hooks", pyx.JsonObj{}).(pyx.JsonObj)
+		ph, isObj := pyx.DictGetOr(pd, "hooks", pyx.Dict{}).(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("db_hooks_plugin_hooks_key_not_dict") // .items(): AttributeError
+			pyx.Fail("db_hooks_plugin_hooks_key_not_dict") // .items(): AttributeError
 		}
 		for _, kv := range ph {
-			cur, has := pyx.JsonObjGet(all, kv.K)
+			cur, has := pyx.DictGet(all, kv.K)
 			if !has {
 				all = quality.JsonObjSet(all, kv.K, kv.V)
 				continue
@@ -311,25 +311,25 @@ func DbHooksSmartCompact(c *dbcore.DbCtx, settings any) pyx.JsonObj {
 			a, ok1 := cur.([]any)
 			b, ok2 := kv.V.([]any)
 			if !ok1 || !ok2 {
-				pyx.PtQFail("db_hooks_merge_not_lists")
+				pyx.Fail("db_hooks_merge_not_lists")
 			}
 			all = quality.JsonObjSet(all, kv.K, append(append([]any{}, a...), b...))
 		}
 	}
-	status := pyx.JsonObj{}
+	status := pyx.Dict{}
 	for _, event := range []string{"PreCompact", "SessionStart", "Stop", "SessionEnd"} {
 		installed := false
-		for _, g := range dbHooksIter(pyx.PtQGet(all, event, []any{})) {
-			grp, isObj := g.(pyx.JsonObj)
+		for _, g := range dbHooksIter(pyx.DictGetOr(all, event, []any{})) {
+			grp, isObj := g.(pyx.Dict)
 			if !isObj {
-				pyx.PtQFail("db_hooks_group_not_dict") // hook_group.get: AttributeError
+				pyx.Fail("db_hooks_group_not_dict") // hook_group.get: AttributeError
 			}
-			for _, h := range dbHooksIter(pyx.PtQGet(grp, "hooks", []any{})) {
-				hook, isObj := h.(pyx.JsonObj)
+			for _, h := range dbHooksIter(pyx.DictGetOr(grp, "hooks", []any{})) {
+				hook, isObj := h.(pyx.Dict)
 				if !isObj {
-					pyx.PtQFail("db_hooks_hook_not_dict")
+					pyx.Fail("db_hooks_hook_not_dict")
 				}
-				cmd, isStr := pyx.PtQGet(hook, "command", "").(string)
+				cmd, isStr := pyx.DictGetOr(hook, "command", "").(string)
 				if !isStr {
 					continue
 				}
@@ -342,7 +342,7 @@ func DbHooksSmartCompact(c *dbcore.DbCtx, settings any) pyx.JsonObj {
 				}
 			}
 		}
-		status = append(status, pyx.JsonKV{K: event, V: installed})
+		status = append(status, pyx.DictItem{K: event, V: installed})
 	}
 	return status
 }

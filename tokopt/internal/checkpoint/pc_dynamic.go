@@ -21,7 +21,7 @@ package checkpoint
 // (the anchor write, which comes first, stays); those paths are modelled with
 // errPcFallback. Hand-offs, each a branch this port does not carry: a session id the
 // store would sanitize into another name, a host that is not local, and the
-// shapes pyx.PtQFail names (non-ASCII special casing in str.lower, unusual path
+// shapes pyx.Fail names (non-ASCII special casing in str.lower, unusual path
 // forms, JSON of unexpected types in the anchor or the checkpoint sidecar).
 
 import (
@@ -145,21 +145,21 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 		return true
 	}
 	if !store.PtSessionIDOK(sid) {
-		platform.PtHandOff("session_id") // SessionStore would sanitize it into another name
+		platform.HandOff("session_id") // SessionStore would sanitize it into another name
 		return false
 	}
-	if !platform.PtLocalHost() {
-		platform.PtHandOff("not_local")
+	if !platform.LocalHost() {
+		platform.HandOff("not_local")
 		return false
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		platform.PtHandOff("snap_dir")
+		platform.HandOff("snap_dir")
 		return false
 	}
 	e, live := quality.PtQualityEnvLive(now)
 	if !live {
-		platform.PtHandOff("env")
+		platform.HandOff("env")
 		return false
 	}
 	j.e, j.sid = e, sid
@@ -178,7 +178,7 @@ func (j *pcDynamicJob) plan(in map[string]any, now time.Time) bool {
 
 // ---- store reads -----------------------------------------------------------------------
 
-func (j *pcDynamicJob) rows(db *platform.SqlDB, sql string, args ...any) ([][]any, error) {
+func (j *pcDynamicJob) rows(db *platform.SQLDB, sql string, args ...any) ([][]any, error) {
 	rows, err := db.Query(sql, args...)
 	if err != nil {
 		return nil, errPcFallback
@@ -194,7 +194,7 @@ func (j *pcDynamicJob) metaErr(key string) (string, bool, error) {
 	}
 	s, isStr := v.(string)
 	if !isStr {
-		pyx.PtQFail("session_meta value that is not text")
+		pyx.Fail("session_meta value that is not text")
 	}
 	return s, true, nil
 }
@@ -219,7 +219,7 @@ func (j *pcDynamicJob) wasFileEdited(fp string) (bool, error) {
 func pcText(v any) string {
 	s, ok := v.(string)
 	if !ok {
-		pyx.PtQFail("column value that is not text")
+		pyx.Fail("column value that is not text")
 	}
 	return s
 }
@@ -236,7 +236,7 @@ func pcPyStr(v any) string {
 	case float64:
 		return pyx.FloatStr(x)
 	}
-	pyx.PtQFail("column value of an unexpected type")
+	pyx.Fail("column value of an unexpected type")
 	return ""
 }
 
@@ -258,7 +258,7 @@ func pcIntOr(v any, def int64) (int64, error) {
 			return 0, errPcFallback
 		}
 		if x > 9.2e18 || x < -9.2e18 {
-			pyx.PtQFail("int() of a huge float")
+			pyx.Fail("int() of a huge float")
 		}
 		return int64(x), nil
 	case string:
@@ -267,19 +267,19 @@ func pcIntOr(v any, def int64) (int64, error) {
 		}
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			pyx.PtQFail("int() of an unusual string")
+			pyx.Fail("int() of an unusual string")
 		}
 		if !valid {
 			return 0, errPcFallback
 		}
 		return n, nil
 	}
-	pyx.PtQFail("int() of an unexpected type")
+	pyx.Fail("int() of an unexpected type")
 	return 0, nil
 }
 
-func pcGet(o pyx.JsonObj, k string) any {
-	v, _ := pyx.JsonObjGet(o, k)
+func pcGet(o pyx.Dict, k string) any {
+	v, _ := pyx.DictGet(o, k)
 	return v
 }
 
@@ -290,7 +290,7 @@ func pcList(v any) []any {
 	}
 	l, ok := v.([]any)
 	if !ok {
-		pyx.PtQFail("iterating a JSON value that is not a list")
+		pyx.Fail("iterating a JSON value that is not a list")
 	}
 	return l
 }
@@ -300,7 +300,7 @@ func pcStrOr(v any) string {
 	if !pyx.PtQTruthy(v) {
 		return ""
 	}
-	return pyx.PtQStr(v)
+	return pyx.Str(v)
 }
 
 // pcStrList is a JSON list of str (absent = empty).
@@ -310,13 +310,13 @@ func pcStrList(v any, present bool) []string {
 	}
 	l, ok := v.([]any)
 	if !ok {
-		pyx.PtQFail("anchor field that is not a list")
+		pyx.Fail("anchor field that is not a list")
 	}
 	out := make([]string, len(l))
 	for i, x := range l {
 		s, isStr := x.(string)
 		if !isStr {
-			pyx.PtQFail("anchor entry that is not text")
+			pyx.Fail("anchor entry that is not text")
 		}
 		out[i] = s
 	}
@@ -354,7 +354,7 @@ func pcLower(s string) string { return pyx.HookLower(s) }
 // with each other, so UNC and drive-relative paths need no exact ntpath form.
 func pcNormpath(p string) string {
 	if strings.ContainsRune(p, 0) {
-		pyx.PtQFail("unusual path")
+		pyx.Fail("unusual path")
 	}
 	return filepath.Clean(p)
 }
@@ -364,26 +364,26 @@ func pcNormpath(p string) string {
 // buildAnchor is _build_anchor_state(store, intel_events, active_files); it
 // records the JSON to persist and returns the decisions and errors.
 func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string, err error) {
-	anchor := pyx.JsonObj{}
+	anchor := pyx.Dict{}
 	raw, has, err := j.meta("compact_anchor")
 	if err != nil {
 		return nil, nil, err
 	}
 	if has && raw != "" {
-		v, err := pyx.JsonLoads(raw)
+		v, err := pyx.Loads(raw)
 		switch {
 		case err == nil:
-			o, isObj := v.(pyx.JsonObj)
+			o, isObj := v.(pyx.Dict)
 			if !isObj {
 				return nil, nil, errPcFallback // AttributeError: .get on a non-dict
 			}
 			anchor = o
 		case errors.Is(err, pyx.ErrPyJSONDecode):
 		default:
-			pyx.PtQFail("compact_anchor JSON this port cannot judge")
+			pyx.Fail("compact_anchor JSON this port cannot judge")
 		}
 	}
-	ev, evHas := pyx.JsonObjGet(anchor, "errors")
+	ev, evHas := pyx.DictGet(anchor, "errors")
 	errs = pcStrList(ev, evHas)
 	for _, summary := range intel {
 		for _, line := range strings.Split(summary, "\n") {
@@ -397,12 +397,12 @@ func (j *pcDynamicJob) buildAnchor(intel []string) (decisions, errs []string, er
 	errs = append([]string(nil), pcLast(errs, 5)...)
 	anchor = quality.JsonObjSet(anchor, "errors", pcAnys(errs))
 
-	dv, dHas := pyx.JsonObjGet(anchor, "decisions")
+	dv, dHas := pyx.DictGet(anchor, "decisions")
 	decisions = pcStrList(dv, dHas)
 	decisions = append(decisions, j.sessionDecisions(decisions, true)...)
 	decisions = append([]string(nil), pcLast(decisions, 5)...)
 	anchor = quality.JsonObjSet(anchor, "decisions", pcAnys(decisions))
-	j.anchor = pyx.JsonDumps(anchor, false, false)
+	j.anchor = pyx.Dumps(anchor, false, false)
 	return decisions, errs, nil
 }
 
@@ -413,10 +413,10 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 	if err != nil || !has || raw == "" {
 		return nil
 	}
-	v, err := pyx.JsonLoads(raw)
+	v, err := pyx.Loads(raw)
 	if err != nil {
 		if !errors.Is(err, pyx.ErrPyJSONDecode) {
-			pyx.PtQFail("session_decisions JSON this port cannot judge")
+			pyx.Fail("session_decisions JSON this port cannot judge")
 		}
 		return nil
 	}
@@ -424,7 +424,7 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 	case []any:
 		var out []string
 		for _, d := range x {
-			s := pyx.PtQStr(d)
+			s := pyx.Str(d)
 			if !dedup || !pcHas(existing, s) && !pcHas(out, s) {
 				out = append(out, s)
 			}
@@ -433,7 +433,7 @@ func (j *pcDynamicJob) sessionDecisions(existing []string, dedup bool) []string 
 	case nil, bool, json.Number, float64:
 		return nil // not iterable: TypeError, swallowed
 	}
-	pyx.PtQFail("session_decisions that is a string or an object")
+	pyx.Fail("session_decisions that is a string or an object")
 	return nil
 }
 
@@ -462,22 +462,22 @@ func bestCheckpoint(e *platform.Env, sid string) *quality.PtQCheckpoint {
 // openWork is _open_work_signals(session_id).
 func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, closed []string) {
 	protected = map[string]bool{}
-	var side pyx.JsonObj
+	var side pyx.Dict
 	if cp := bestCheckpoint(j.e, j.sid); cp != nil {
 		side = quality.ReadCheckpointSidecar(j.e, cp.Path)
 	}
-	ts2, _ := pcGet(side, "task_state").(pyx.JsonObj)
+	ts2, _ := pcGet(side, "task_state").(pyx.Dict)
 	if len(ts2) > 0 {
-		if obj, ok := pcGet(ts2, "objective").(pyx.JsonObj); ok && pyx.PtQTruthy(pcGet(obj, "text")) {
-			texts = append(texts, pyx.PtQStr(pcGet(obj, "text")))
+		if obj, ok := pcGet(ts2, "objective").(pyx.Dict); ok && pyx.PtQTruthy(pcGet(obj, "text")) {
+			texts = append(texts, pyx.Str(pcGet(obj, "text")))
 		}
 		for _, c := range pcList(pcGet(ts2, "user_constraints")) {
-			if o, ok := c.(pyx.JsonObj); ok && pyx.PtQTruthy(pcGet(o, "text")) {
-				texts = append(texts, pyx.PtQStr(pcGet(o, "text")))
+			if o, ok := c.(pyx.Dict); ok && pyx.PtQTruthy(pcGet(o, "text")) {
+				texts = append(texts, pyx.Str(pcGet(o, "text")))
 			}
 		}
 		for _, r := range pcList(pcGet(ts2, "requirements")) {
-			o, ok := r.(pyx.JsonObj)
+			o, ok := r.(pyx.Dict)
 			if !ok {
 				continue
 			}
@@ -489,7 +489,7 @@ func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, cl
 			}
 		}
 		for _, d := range pcList(pcGet(ts2, "dead_ends")) {
-			if o, ok := d.(pyx.JsonObj); ok {
+			if o, ok := d.(pyx.Dict); ok {
 				t := pcGet(o, "target")
 				if !pyx.PtQTruthy(t) {
 					t = pcGet(o, "text")
@@ -497,33 +497,33 @@ func (j *pcDynamicJob) openWork() (texts []string, protected map[string]bool, cl
 				closed = append(closed, pcStrOr(t))
 			}
 		}
-		if na, ok := pcGet(ts2, "next_action").(pyx.JsonObj); ok && pyx.PtQTruthy(pcGet(na, "text")) {
-			texts = append(texts, pyx.PtQStr(pcGet(na, "text")))
+		if na, ok := pcGet(ts2, "next_action").(pyx.Dict); ok && pyx.PtQTruthy(pcGet(na, "text")) {
+			texts = append(texts, pyx.Str(pcGet(na, "text")))
 		}
 	} else {
 		for _, k := range []string{"active_task", "continuation"} {
 			if v := pcGet(side, k); pyx.PtQTruthy(v) {
-				texts = append(texts, pyx.PtQStr(v))
+				texts = append(texts, pyx.Str(v))
 			}
 		}
 	}
 	for _, q := range pcList(pcGet(side, "open_questions")) {
-		texts = append(texts, pyx.PtQStr(q))
+		texts = append(texts, pyx.Str(q))
 	}
 	for _, d := range pcList(pcGet(side, "decisions")) {
-		texts = append(texts, pyx.PtQStr(d))
+		texts = append(texts, pyx.Str(d))
 	}
 	for _, mf := range pcList(pcGet(side, "modified_files")) {
 		p := mf
-		if o, ok := mf.(pyx.JsonObj); ok {
+		if o, ok := mf.(pyx.Dict); ok {
 			p = pcGet(o, "path")
 		}
 		if pyx.PtQTruthy(p) {
-			protected[pyx.PtQStr(p)] = true
+			protected[pyx.Str(p)] = true
 		}
 	}
 	if v := pcGet(side, "active_plan"); pyx.PtQTruthy(v) {
-		protected[pyx.PtQStr(v)] = true
+		protected[pyx.Str(v)] = true
 	}
 	return texts, protected, closed
 }
@@ -648,7 +648,7 @@ type pcActive struct {
 
 // build composes the guidance into j.text; an error is the static fallback
 // (the anchor buildAnchor recorded stays).
-func (j *pcDynamicJob) build(db *platform.SqlDB) error {
+func (j *pcDynamicJob) build(db *platform.SQLDB) error {
 	var active []pcActive
 	reads, err := j.rows(db, "SELECT file_path, read_count, last_access FROM file_reads WHERE read_count >= ? ORDER BY last_access DESC LIMIT ?", int64(2), int64(8))
 	if err != nil {
@@ -668,7 +668,7 @@ func (j *pcDynamicJob) build(db *platform.SqlDB) error {
 	}
 	for _, r := range events {
 		// get_intel_events: path_privacy.shown_rows(rows, "summary"), the stored row untouched
-		intel = append(intel, redact.RdSafePath(pcPyStr(r[1])))
+		intel = append(intel, redact.SafePath(pcPyStr(r[1])))
 	}
 	if len(active) == 0 && len(intel) == 0 && len(high) == 0 {
 		j.text = pcStaticFallback
@@ -722,7 +722,7 @@ func (j *pcDynamicJob) build(db *platform.SqlDB) error {
 	home := func() string {
 		h, ok := platform.UserHome()
 		if !ok {
-			pyx.PtQFail("Path.home()")
+			pyx.Fail("Path.home()")
 		}
 		return h
 	}
@@ -822,7 +822,7 @@ func (j *pcDynamicJob) build(db *platform.SqlDB) error {
 		}
 	}
 	// path_privacy.redacted(...) or _STATIC_COMPACT_FALLBACK
-	text, ok := redact.RdRedacted(strings.Join(parts, "\n"))
+	text, ok := redact.Redacted(strings.Join(parts, "\n"))
 	if !ok || text == "" {
 		text = pcStaticFallback
 	}

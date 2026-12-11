@@ -13,10 +13,10 @@ import (
 // A broken custom pattern file must never let a secret through: the heal log
 // shows no command, and the settings backup still flags built-in shapes.
 func TestSsRedactionBrokenPatternsHide(t *testing.T) {
-	home := testkit.IsolateHome(t, redact.RdCustomEnv)
+	home := testkit.IsolateHome(t, redact.CustomEnv)
 	testkit.SeedPatterns(t, filepath.Join(home, ".claude"), `{"patterns": `, "")
-	redact.RdCustomReset()
-	t.Cleanup(redact.RdCustomReset)
+	redact.CustomReset()
+	t.Cleanup(redact.CustomReset)
 	secret := "AKIA" + strings.Repeat("A", 16)
 
 	c := &SsCtx{Env: &platform.Env{}}

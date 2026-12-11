@@ -28,7 +28,7 @@ package dbcore
 //
 // Conventions: a model or tier argument "" is Python's None (tier None =
 // _load_pricing_tier()). Hand-offs of the reused collect/compute code (store.ColFail,
-// store.ColDBFail, fb) become pyx.PtQFail("db_pricing_...").
+// store.ColDBFail, fb) become pyx.Fail("db_pricing_...").
 
 import (
 	"path/filepath"
@@ -46,11 +46,11 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// DbPricingTables is measure.PRICING_TIERS after import (literals, Sonnet card,
+// PricingTables is measure.PRICING_TIERS after import (literals, Sonnet card,
 // prices.json), built once per build from the environment the build sees. prices.json is
 // read from the build's plugin root (Python: next to measure.py); without one the
 // collect loader hands off.
-func DbPricingTables(c *DbCtx) prices.ColPrices {
+func PricingTables(c *Ctx) prices.ColPrices {
 	return c.Memo("db_pricing.tables", func() any {
 		env := *c.Env
 		env.Lookup = func(k string) (string, bool) {
@@ -58,42 +58,42 @@ func DbPricingTables(c *DbCtx) prices.ColPrices {
 			return v, v != ""
 		}
 		if c.PluginRoot != "" {
-			saved := platform.PtPluginRoot
-			platform.PtPluginRoot = c.PluginRoot
-			defer func() { platform.PtPluginRoot = saved }()
+			saved := platform.PluginRoot
+			platform.PluginRoot = c.PluginRoot
+			defer func() { platform.PluginRoot = saved }()
 		}
 		return prices.ColLoadPrices(&store.ColEnv{Env: &env})
 	}).(prices.ColPrices)
 }
 
-// DbPricingTier mirrors pricing._load_pricing_tier() -> str (outside a status-bar
+// PricingTier mirrors pricing._load_pricing_tier() -> str (outside a status-bar
 // refresh, like db_small.go).
-func DbPricingTier(c *DbCtx) string { return quality.PricingTier(c.Env) }
+func PricingTier(c *Ctx) string { return quality.PricingTier(c.Env) }
 
 // dbPricingTierOr is `tier if tier is not None else _load_pricing_tier()`.
-func dbPricingTierOr(c *DbCtx, tier string) string {
+func dbPricingTierOr(c *Ctx, tier string) string {
 	if tier == "" {
-		return DbPricingTier(c)
+		return PricingTier(c)
 	}
 	return tier
 }
 
-// DbPricingTierData mirrors PRICING_TIERS.get(tier, PRICING_TIERS["anthropic"]) (tier "" = the
+// PricingTierData mirrors PRICING_TIERS.get(tier, PRICING_TIERS["anthropic"]) (tier "" = the
 // configured tier): its claude_models and claude_models_lc tables. Read only.
-func DbPricingTierData(c *DbCtx, tier string) *prices.ColTier {
-	defer DbGuard(dbPricingGuard)
-	return DbPricingTables(c).Tier(dbPricingTierOr(c, tier))
+func PricingTierData(c *Ctx, tier string) *prices.ColTier {
+	defer Guard(dbPricingGuard)
+	return PricingTables(c).Tier(dbPricingTierOr(c, tier))
 }
 
 // ---- _get_model_cost ---------------------------------------------------------------------
 
-// DbPricingModelCost mirrors pricing._get_model_cost(model, input_tokens, output_tokens,
+// PricingModelCost mirrors pricing._get_model_cost(model, input_tokens, output_tokens,
 // cache_read, cache_create, tier, cache_create_1h, cache_create_5m, per_request) for int
 // token counts -> float USD (0.0 for a model with no card). cc1h / cc5m nil are None (the
 // TTL split applies only when both are given).
-func DbPricingModelCost(c *DbCtx, model string, inp, out, cr, cc int64, tier string, cc1h, cc5m *int64, perRequest bool) float64 {
-	defer DbGuard(dbPricingGuard)
-	card := DbPricingTables(c).Card(model, dbPricingTierOr(c, tier))
+func PricingModelCost(c *Ctx, model string, inp, out, cr, cc int64, tier string, cc1h, cc5m *int64, perRequest bool) float64 {
+	defer Guard(dbPricingGuard)
+	card := PricingTables(c).Card(model, dbPricingTierOr(c, tier))
 	split := cc1h != nil && cc5m != nil
 	b := transcript.Buckets{Inp: inp, Out: out, Cr: cr, Cc: cc}
 	if split {
@@ -102,23 +102,23 @@ func DbPricingModelCost(c *DbCtx, model string, inp, out, cr, cc int64, tier str
 	return transcript.ModelCost(card, b, perRequest, split)
 }
 
-// DbPricingModelCostN is DbPricingModelCost for Python numbers (an int or float token
+// PricingModelCostN is PricingModelCost for Python numbers (an int or float token
 // count, as callers that scale tokens pass them). All-int calls take the int path.
-func DbPricingModelCostN(c *DbCtx, model string, inp, out, cr, cc pyx.Num, tier string, cc1h, cc5m *pyx.Num, perRequest bool) float64 {
-	defer DbGuard(dbPricingGuard)
+func PricingModelCostN(c *Ctx, model string, inp, out, cr, cc pyx.Num, tier string, cc1h, cc5m *pyx.Num, perRequest bool) float64 {
+	defer Guard(dbPricingGuard)
 	split := cc1h != nil && cc5m != nil
 	if !inp.IsF && !out.IsF && !cr.IsF && !cc.IsF && (!split || (!cc1h.IsF && !cc5m.IsF)) {
 		var h, m *int64
 		if split {
 			h, m = &cc1h.I, &cc5m.I
 		}
-		return DbPricingModelCost(c, model, inp.I, out.I, cr.I, cc.I, tier, h, m, perRequest)
+		return PricingModelCost(c, model, inp.I, out.I, cr.I, cc.I, tier, h, m, perRequest)
 	}
-	card := DbPricingTables(c).Card(model, dbPricingTierOr(c, tier))
+	card := PricingTables(c).Card(model, dbPricingTierOr(c, tier))
 	if card.Kind != "claude" {
 		return transcript.ModelCost(card, transcript.Buckets{}, perRequest, false) // "none": 0.0
 	}
-	full := pyx.AddN(pyx.AddN(pyx.I(DbPricingIntN(inp)), pyx.I(DbPricingIntN(cr))), pyx.I(DbPricingIntN(cc)))
+	full := pyx.AddN(pyx.AddN(pyx.I(PricingIntN(inp)), pyx.I(PricingIntN(cr))), pyx.I(PricingIntN(cc)))
 	rates := card.Rates
 	if perRequest && card.LC != nil && pyx.GT(full, pyx.Fl(card.LCThreshold)) {
 		rates = card.LC
@@ -128,64 +128,64 @@ func DbPricingModelCostN(c *DbCtx, model string, inp, out, cr, cc pyx.Num, tier 
 	}
 	var ccw pyx.Num
 	if split {
-		s1h, s5m := pyx.I(DbPricingIntN(*cc1h)), pyx.I(DbPricingIntN(*cc5m))
-		unsplit := pyx.MaxN(pyx.I(0), pyx.SubN(pyx.SubN(pyx.I(DbPricingIntN(cc)), s1h), s5m))
+		s1h, s5m := pyx.I(PricingIntN(*cc1h)), pyx.I(PricingIntN(*cc5m))
+		unsplit := pyx.MaxN(pyx.I(0), pyx.SubN(pyx.SubN(pyx.I(PricingIntN(cc)), s1h), s5m))
 		w1h, ok := rates["cache_write_1h"]
 		if !ok {
 			w1h = transcript.Rate(rates, "cache_write")
 		}
 		ccw = pyx.AddN(pyx.DivN(pyx.MulN(s1h, pyx.Fl(w1h)), pyx.Fl(1e6)), term(pyx.AddN(s5m, unsplit), "cache_write"))
 	} else {
-		ccw = term(pyx.I(DbPricingIntN(cc)), "cache_write")
+		ccw = term(pyx.I(PricingIntN(cc)), "cache_write")
 	}
 	cost := pyx.AddN(pyx.AddN(pyx.AddN(term(inp, "input"), term(out, "output")), term(cr, "cache_read")), ccw)
 	return cost.Float()
 }
 
-// DbPricingIntN is int(n or 0) for a number (inf / NaN raise in Python: handed off).
-func DbPricingIntN(n pyx.Num) int64 {
+// PricingIntN is int(n or 0) for a number (inf / NaN raise in Python: handed off).
+func PricingIntN(n pyx.Num) int64 {
 	if !n.IsF {
 		return n.I
 	}
 	if n.F != n.F || n.F-n.F != 0 {
-		pyx.PtQFail("db_pricing_int_of_non_finite")
+		pyx.Fail("db_pricing_int_of_non_finite")
 	}
 	return pyx.TruncInt(n.F)
 }
 
-// DbPricingIsPriced mirrors pricing._is_priced_model(model, tier=None) -> bool: the
+// PricingIsPriced mirrors pricing._is_priced_model(model, tier=None) -> bool: the
 // tier has an exact rate card for the model id.
-func DbPricingIsPriced(c *DbCtx, model, tier string) bool {
-	defer DbGuard(dbPricingGuard)
-	return DbPricingTables(c).Card(model, dbPricingTierOr(c, tier)).Priced
+func PricingIsPriced(c *Ctx, model, tier string) bool {
+	defer Guard(dbPricingGuard)
+	return PricingTables(c).Card(model, dbPricingTierOr(c, tier)).Priced
 }
 
 // dbPricingClaudeRates mirrors cache_policy._claude_rates_for_model(model, tier_data) ->
 // dict | None: the card _claude_price_key resolves in the tier, nil when unknown. Read only.
-func dbPricingClaudeRates(c *DbCtx, model, tier string) map[string]float64 {
-	defer DbGuard(dbPricingGuard)
+func dbPricingClaudeRates(c *Ctx, model, tier string) map[string]float64 {
+	defer Guard(dbPricingGuard)
 	if model == "" {
 		return nil
 	}
-	td := DbPricingTables(c).Tier(dbPricingTierOr(c, tier))
+	td := PricingTables(c).Tier(dbPricingTierOr(c, tier))
 	if key, ok := prices.ColClaudePriceKey(model, td.Models); ok && key != "" {
 		return td.Models[key]
 	}
 	return nil
 }
 
-// DbPricingExactCard mirrors savings._counted_exact_card(model, tier_data, prompt_tokens) ->
+// PricingExactCard mirrors savings._counted_exact_card(model, tier_data, prompt_tokens) ->
 // dict | None (prompt nil = None: a card with a long-context twin is then unresolved).
-func DbPricingExactCard(c *DbCtx, model, tier string, prompt *int64) map[string]float64 {
-	defer DbGuard(dbPricingGuard)
-	td := DbPricingTables(c).Tier(dbPricingTierOr(c, tier))
+func PricingExactCard(c *Ctx, model, tier string, prompt *int64) map[string]float64 {
+	defer Guard(dbPricingGuard)
+	td := PricingTables(c).Tier(dbPricingTierOr(c, tier))
 	return UpsExactCard(model, UpsPriceTables{Models: td.Models, Lc: td.Lc}, prompt)
 }
 
-// DbPricingModelOutputRatePerMtok mirrors pricing._model_output_rate_per_mtok(model) ->
+// PricingModelOutputRatePerMtok mirrors pricing._model_output_rate_per_mtok(model) ->
 // float: the output rate in $/MTok (0.0 unpriced).
-func DbPricingModelOutputRatePerMtok(c *DbCtx, model string) float64 {
-	return DbPricingModelCost(c, model, 0, 1_000_000, 0, 0, "", nil, nil, false)
+func PricingModelOutputRatePerMtok(c *Ctx, model string) float64 {
+	return PricingModelCost(c, model, 0, 1_000_000, 0, 0, "", nil, nil, false)
 }
 
 // ---- routing cards -------------------------------------------------------------------------
@@ -193,17 +193,17 @@ func DbPricingModelOutputRatePerMtok(c *DbCtx, model string) float64 {
 // dbPricingRoutingCardExact mirrors pricing._routing_card_exact(model) -> bool: the id names
 // a generation (or a bare family label) whose own card exists in the anthropic tier merged
 // with the configured tier.
-func dbPricingRoutingCardExact(c *DbCtx, model string) bool {
-	defer DbGuard(dbPricingGuard)
+func dbPricingRoutingCardExact(c *Ctx, model string) bool {
+	defer Guard(dbPricingGuard)
 	if model == "" {
 		return false
 	}
-	p := DbPricingTables(c)
+	p := PricingTables(c)
 	cards := map[string]prices.ColCard{}
 	for k, v := range p["anthropic"].Models {
 		cards[k] = v
 	}
-	if t, ok := p[DbPricingTier(c)]; ok {
+	if t, ok := p[PricingTier(c)]; ok {
 		for k, v := range t.Models {
 			cards[k] = v
 		}
@@ -211,9 +211,9 @@ func dbPricingRoutingCardExact(c *DbCtx, model string) bool {
 	has := func(k string) bool { _, ok := cards[k]; return ok }
 	low := prices.ColPyLower(model)
 	if m := pyx.ReSearch(prices.ColLegacyIDRe(), low); m != nil {
-		major, _ := pyx.PtQGroup(m, 1)
-		minor, hasMinor := pyx.PtQGroup(m, 2)
-		family, _ := pyx.PtQGroup(m, 3)
+		major, _ := pyx.ModelGroup(m, 1)
+		minor, hasMinor := pyx.ModelGroup(m, 2)
+		family, _ := pyx.ModelGroup(m, 3)
 		if major == "3" && family == "sonnet" && (!hasMinor || minor == "5" || minor == "7") {
 			return has("sonnet_legacy")
 		}
@@ -224,9 +224,9 @@ func dbPricingRoutingCardExact(c *DbCtx, model string) bool {
 		return has(key)
 	}
 	if m := pyx.ReSearch(prices.ColGenerationRe(), low); m != nil {
-		family, _ := pyx.PtQGroup(m, 1)
-		major, _ := pyx.PtQGroup(m, 2)
-		minor, hasMinor := pyx.PtQGroup(m, 3)
+		family, _ := pyx.ModelGroup(m, 1)
+		major, _ := pyx.ModelGroup(m, 2)
+		minor, hasMinor := pyx.ModelGroup(m, 3)
 		if family == "mythos" {
 			family = "fable"
 		}
@@ -240,8 +240,8 @@ func dbPricingRoutingCardExact(c *DbCtx, model string) bool {
 	return ok && key != "" && has(key)
 }
 
-// DbPricingModelStatus mirrors pricing._routing_model_status(model) -> "priced" | "free" | "unpriced".
-func DbPricingModelStatus(c *DbCtx, model string) string {
+// PricingModelStatus mirrors pricing._routing_model_status(model) -> "priced" | "free" | "unpriced".
+func PricingModelStatus(c *Ctx, model string) string {
 	if dbPricingRoutingCardExact(c, model) {
 		return "priced"
 	}
@@ -251,11 +251,11 @@ func DbPricingModelStatus(c *DbCtx, model string) string {
 	return "unpriced"
 }
 
-// DbPricingClassRates mirrors pricing._routing_class_rates(model) -> dict | None: $/MTok per
+// PricingClassRates mirrors pricing._routing_class_rates(model) -> dict | None: $/MTok per
 // token class (keys fresh_input, output, cache_read, cache_create_5m, cache_create_1h and
 // unsplit = fresh_input) from the id's own
 // generation card; nil when the id has no exact card or every rate is 0.
-func DbPricingClassRates(c *DbCtx, model string) map[string]float64 {
+func PricingClassRates(c *Ctx, model string) map[string]float64 {
 	cached := c.Memo("db_pricing.class_rates:"+model, func() any { return dbPricingClassRatesUncached(c, model) }).(map[string]float64)
 	if cached == nil {
 		return nil
@@ -267,7 +267,7 @@ func DbPricingClassRates(c *DbCtx, model string) map[string]float64 {
 	return out
 }
 
-func dbPricingClassRatesUncached(c *DbCtx, model string) map[string]float64 {
+func dbPricingClassRatesUncached(c *Ctx, model string) map[string]float64 {
 	probe := model
 	if model == "sonnet_legacy" {
 		probe = "claude-sonnet-4-6"
@@ -277,11 +277,11 @@ func dbPricingClassRatesUncached(c *DbCtx, model string) map[string]float64 {
 	}
 	one, zero := int64(1), int64(0)
 	rates := map[string]float64{
-		"fresh_input":     DbPricingModelCost(c, probe, 1, 0, 0, 0, "", nil, nil, false),
-		"output":          DbPricingModelCost(c, probe, 0, 1, 0, 0, "", nil, nil, false),
-		"cache_read":      DbPricingModelCost(c, probe, 0, 0, 1, 0, "", nil, nil, false),
-		"cache_create_5m": DbPricingModelCost(c, probe, 0, 0, 0, 1, "", &zero, &one, false),
-		"cache_create_1h": DbPricingModelCost(c, probe, 0, 0, 0, 1, "", &one, &zero, false),
+		"fresh_input":     PricingModelCost(c, probe, 1, 0, 0, 0, "", nil, nil, false),
+		"output":          PricingModelCost(c, probe, 0, 1, 0, 0, "", nil, nil, false),
+		"cache_read":      PricingModelCost(c, probe, 0, 0, 1, 0, "", nil, nil, false),
+		"cache_create_5m": PricingModelCost(c, probe, 0, 0, 0, 1, "", &zero, &one, false),
+		"cache_create_1h": PricingModelCost(c, probe, 0, 0, 0, 1, "", &one, &zero, false),
 	}
 	anyPos := false
 	for k, v := range rates {
@@ -299,7 +299,7 @@ func dbPricingClassRatesUncached(c *DbCtx, model string) map[string]float64 {
 
 // dbPricingStoredModelIsUnpriced mirrors pricing._stored_model_is_unpriced(model) -> bool for a
 // savings row's model column (nil, a non-str or a blank str is not unpriced).
-func dbPricingStoredModelIsUnpriced(c *DbCtx, model any) bool {
+func dbPricingStoredModelIsUnpriced(c *Ctx, model any) bool {
 	s, ok := model.(string)
 	if !ok || pyx.StripSpace(s) == "" {
 		return false
@@ -307,7 +307,7 @@ func dbPricingStoredModelIsUnpriced(c *DbCtx, model any) bool {
 	if dbPricingRoutingCardExact(c, s) {
 		return false
 	}
-	_, known := DbPricingTierData(c, "").Models[s]
+	_, known := PricingTierData(c, "").Models[s]
 	return !known
 }
 
@@ -315,8 +315,8 @@ var dbPricingGenerationKeyRe = pyx.LazyPy(`^(opus|sonnet|haiku|fable)_(\d+)(?:_(
 
 // dbPricingNewestGenerationModel mirrors pricing._newest_generation_model(family) -> str | None
 // ("" = None): the model id of the family's newest generation card in the configured tier.
-func dbPricingNewestGenerationModel(c *DbCtx, family string) string {
-	cards := DbPricingTierData(c, "").Models
+func dbPricingNewestGenerationModel(c *Ctx, family string) string {
+	cards := PricingTierData(c, "").Models
 	keys := make([]string, 0, len(cards))
 	for k := range cards {
 		keys = append(keys, k)
@@ -330,11 +330,11 @@ func dbPricingNewestGenerationModel(c *DbCtx, family string) string {
 		if m == nil {
 			continue
 		}
-		if f, _ := pyx.PtQGroup(m, 1); f != family {
+		if f, _ := pyx.ModelGroup(m, 1); f != family {
 			continue
 		}
-		ma, _ := pyx.PtQGroup(m, 2)
-		mi, hasMinor := pyx.PtQGroup(m, 3)
+		ma, _ := pyx.ModelGroup(m, 2)
+		mi, hasMinor := pyx.ModelGroup(m, 3)
 		g := gen{dbPricingAtoi(ma), 0}
 		if hasMinor {
 			g.minor = dbPricingAtoi(mi)
@@ -350,7 +350,7 @@ func dbPricingNewestGenerationModel(c *DbCtx, family string) string {
 		return ""
 	}
 	if tie {
-		pyx.PtQFail("db_pricing_generation_tie")
+		pyx.Fail("db_pricing_generation_tie")
 	}
 	if strings.Count(bestKey, "_") == 2 {
 		return "claude-" + family + "-" + strconv.FormatInt(best.major, 10) + "-" + strconv.FormatInt(best.minor, 10)
@@ -361,21 +361,21 @@ func dbPricingNewestGenerationModel(c *DbCtx, family string) string {
 func dbPricingAtoi(s string) int64 {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
-		pyx.PtQFail("db_pricing_generation_number")
+		pyx.Fail("db_pricing_generation_number")
 	}
 	return n
 }
 
-// DbPricingRoutingTargetModel mirrors pricing._routing_target_model() -> str.
-func DbPricingRoutingTargetModel(c *DbCtx) string {
+// PricingRoutingTargetModel mirrors pricing._routing_target_model() -> str.
+func PricingRoutingTargetModel(c *Ctx) string {
 	if m := dbPricingNewestGenerationModel(c, "sonnet"); m != "" {
 		return m
 	}
 	return "sonnet"
 }
 
-// DbPricingRoutingReferenceModel mirrors pricing._routing_reference_model(family) -> str.
-func DbPricingRoutingReferenceModel(c *DbCtx, family string) string {
+// PricingRoutingReferenceModel mirrors pricing._routing_reference_model(family) -> str.
+func PricingRoutingReferenceModel(c *Ctx, family string) string {
 	if family == "sonnet_legacy" {
 		family = "sonnet"
 	}
@@ -387,12 +387,12 @@ func DbPricingRoutingReferenceModel(c *DbCtx, family string) string {
 
 // ---- labels ----------------------------------------------------------------------------------
 
-// DbPricingDefaultModel mirrors pricing._default_model_for_runtime() -> str.
-func DbPricingDefaultModel() string { return "sonnet" }
+// PricingDefaultModel mirrors pricing._default_model_for_runtime() -> str.
+func PricingDefaultModel() string { return "sonnet" }
 
-// DbPricingFriendlyModel mirrors pricing._friendly_model(model) -> str ("" for None).
-func DbPricingFriendlyModel(model string) string {
-	m := pyx.PtStripProviderPrefixes(model)
+// PricingFriendlyModel mirrors pricing._friendly_model(model) -> str ("" for None).
+func PricingFriendlyModel(model string) string {
+	m := pyx.StripProviderPrefixes(model)
 	if m == "" {
 		m = model
 	}
@@ -403,9 +403,9 @@ func DbPricingFriendlyModel(model string) string {
 	return m
 }
 
-// DbPricingMixLabel mirrors pricing._mix_label(shares) -> str for a {model: share} dict
+// PricingMixLabel mirrors pricing._mix_label(shares) -> str for a {model: share} dict
 // (nil = None): "95% Opus", or "mixed".
-func DbPricingMixLabel(shares pyx.JsonObj) string {
+func PricingMixLabel(shares pyx.Dict) string {
 	var top string
 	var best pyx.Num
 	found := false
@@ -413,7 +413,7 @@ func DbPricingMixLabel(shares pyx.JsonObj) string {
 		if !pyx.PtQTruthy(kv.V) {
 			continue
 		}
-		s := pyx.PtQMustNum(kv.V)
+		s := pyx.MustNum(kv.V)
 		if !pyx.GT(s, pyx.I(0)) {
 			continue
 		}
@@ -424,33 +424,33 @@ func DbPricingMixLabel(shares pyx.JsonObj) string {
 	if !found {
 		return "mixed"
 	}
-	return strconv.FormatInt(pyx.Round0(pyx.MulN(best, pyx.I(100))), 10) + "% " + DbPricingFriendlyModel(top)
+	return strconv.FormatInt(pyx.Round0(pyx.MulN(best, pyx.I(100))), 10) + "% " + PricingFriendlyModel(top)
 }
 
 // ---- cache profiles ----------------------------------------------------------------------------
 
 // dbPricingCacheProfile mirrors measure.PROVIDER_CACHE_PROFILES[key] (a fresh copy).
-func dbPricingCacheProfile(key string) pyx.JsonObj {
+func dbPricingCacheProfile(key string) pyx.Dict {
 	switch key {
 	case "anthropic_api":
-		return pyx.JsonObj{{K: "label", V: "Anthropic (API / SDK / agent harness)"}, {K: "cache_kind", V: "explicit_ttl"},
+		return pyx.Dict{{K: "label", V: "Anthropic (API / SDK / agent harness)"}, {K: "cache_kind", V: "explicit_ttl"},
 			{K: "effective_ttl_seconds", V: int64(300)}, {K: "write_premium", V: 1.25}, {K: "extended_ttl_seconds", V: int64(3600)},
 			{K: "extended_write_premium", V: 2.0}, {K: "cached_discount", V: 0.1}, {K: "min_cacheable_tokens", V: int64(1024)},
 			{K: "remedy_key", V: "anthropic_api"}, {K: "recoverable_kind", V: "recoverable_1h"}, {K: "confidence", V: "verified"}}
 	case "claude_code":
-		return pyx.JsonObj{{K: "label", V: "Claude Code"}, {K: "cache_kind", V: "explicit_ttl"}, {K: "effective_ttl_seconds", V: int64(3600)},
+		return pyx.Dict{{K: "label", V: "Claude Code"}, {K: "cache_kind", V: "explicit_ttl"}, {K: "effective_ttl_seconds", V: int64(3600)},
 			{K: "write_premium", V: 2.0}, {K: "cached_discount", V: 0.1}, {K: "min_cacheable_tokens", V: int64(1024)},
 			{K: "remedy_key", V: "claude_code"}, {K: "recoverable_kind", V: "avoidable_behavioral"}, {K: "confidence", V: "verified"}}
 	}
-	return pyx.JsonObj{{K: "label", V: "Unknown / no documented cache"}, {K: "cache_kind", V: "none"}, {K: "effective_ttl_seconds", V: nil},
+	return pyx.Dict{{K: "label", V: "Unknown / no documented cache"}, {K: "cache_kind", V: "none"}, {K: "effective_ttl_seconds", V: nil},
 		{K: "write_premium", V: 1.0}, {K: "cached_discount", V: nil}, {K: "min_cacheable_tokens", V: nil}, {K: "remedy_key", V: "none"},
 		{K: "recoverable_kind", V: "none"}, {K: "confidence", V: "verified"}}
 }
 
-// DbPricingResolveCacheProfile mirrors pricing._resolve_cache_profile(model, runtime) ->
+// PricingResolveCacheProfile mirrors pricing._resolve_cache_profile(model, runtime) ->
 // (profile_key, profile_dict).
-func DbPricingResolveCacheProfile(model, runtime string) (string, pyx.JsonObj) {
-	defer DbGuard(dbPricingGuard)
+func PricingResolveCacheProfile(model, runtime string) (string, pyx.Dict) {
+	defer Guard(dbPricingGuard)
 	if n, ok := prices.ColNormalizeModelName(model); ok {
 		switch n {
 		case "fable", "opus", "sonnet", "haiku":
@@ -463,8 +463,8 @@ func DbPricingResolveCacheProfile(model, runtime string) (string, pyx.JsonObj) {
 	return "unknown", dbPricingCacheProfile("unknown")
 }
 
-// DbPricingCacheRemedyText mirrors pricing._cache_remedy_text(remedy_key) -> str.
-func DbPricingCacheRemedyText(key string) string {
+// PricingCacheRemedyText mirrors pricing._cache_remedy_text(remedy_key) -> str.
+func PricingCacheRemedyText(key string) string {
 	switch key {
 	case "anthropic_api":
 		return `Anthropic API/SDK/agent harness: set cache_control {"type":"ephemeral","ttl":"1h"} on stable prefixes. ` +
@@ -476,17 +476,17 @@ func DbPricingCacheRemedyText(key string) string {
 	return "This model has no prompt cache; prefix churn does not affect its cost. There is no cache-TTL waste to remedy here."
 }
 
-// DbPricingCacheCoverageGaps mirrors pricing._cache_coverage_gaps(runtime) -> list
+// PricingCacheCoverageGaps mirrors pricing._cache_coverage_gaps(runtime) -> list
 // (_CACHE_COVERAGE_GAP_REASONS is empty: always []).
-func DbPricingCacheCoverageGaps(runtime string) []any { return []any{} }
+func PricingCacheCoverageGaps(runtime string) []any { return []any{} }
 
 // ---- _resolve_session_model ----------------------------------------------------------------------
 
-// DbPricingResolveSessionModel mirrors pricing._resolve_session_model(session_id=None) -> str
+// PricingResolveSessionModel mirrors pricing._resolve_session_model(session_id=None) -> str
 // ("opus" | "sonnet" | "haiku"; platform.SessionID "" = None): the session transcript's dominant
 // model, then CLAUDE_MODEL / ANTHROPIC_MODEL, then the newest session_activity row of
 // trends.db, else "sonnet". Memoized per build like _RESOLVED_MODEL_CACHE.
-func DbPricingResolveSessionModel(c *DbCtx, sessionID string) string {
+func PricingResolveSessionModel(c *Ctx, sessionID string) string {
 	key := sessionID
 	if key == "" {
 		key = "__env_or_recent__"
@@ -494,11 +494,11 @@ func DbPricingResolveSessionModel(c *DbCtx, sessionID string) string {
 	return c.Memo("db_pricing.session_model:"+key, func() any { return dbPricingResolveSessionModelUncached(c, sessionID) }).(string)
 }
 
-func dbPricingResolveSessionModelUncached(c *DbCtx, sessionID string) string {
-	defer DbGuard(dbPricingGuard)
+func dbPricingResolveSessionModelUncached(c *Ctx, sessionID string) string {
+	defer Guard(dbPricingGuard)
 	result := ""
 	if sessionID != "" {
-		sid := pyx.PtSanitizeSessionID(sessionID)
+		sid := pyx.SanitizeSessionID(sessionID)
 		matches := dbPricingTranscripts(c.ClaudeDir, sid)
 		// find_projects_dir() only names a directory under projects/, which the glob
 		// already covered: the fallback finds nothing new.
@@ -543,7 +543,7 @@ func dbPricingTranscripts(claudeDir, sid string) []string {
 
 // dbPricingRecentModel is tier 3 of _resolve_session_model: the dominant normalized model
 // of the newest session_activity row ("" when none or on a caught error).
-func dbPricingRecentModel(c *DbCtx) string {
+func dbPricingRecentModel(c *Ctx) string {
 	db, err := c.DB()
 	if err != nil {
 		return ""
@@ -553,18 +553,18 @@ func dbPricingRecentModel(c *DbCtx) string {
 	}
 	row, err := db.QueryRow("SELECT model_usage_json FROM session_activity " +
 		"WHERE model_usage_json IS NOT NULL AND model_usage_json != '' ORDER BY date DESC LIMIT 1")
-	if err != nil || row == nil || !DbPricingSQLTruthy(row[0]) {
+	if err != nil || row == nil || !PricingSQLTruthy(row[0]) {
 		return ""
 	}
 	raw, ok := row[0].(string)
 	if !ok {
-		pyx.PtQFail("db_pricing_model_usage_not_text") // json.loads of a non-str raises outside the except
+		pyx.Fail("db_pricing_model_usage_not_text") // json.loads of a non-str raises outside the except
 	}
-	v, err := pyx.JsonLoads(raw)
+	v, err := pyx.Loads(raw)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("db_pricing_model_usage_json_unsure")
+		pyx.Fail("db_pricing_model_usage_json_unsure")
 	}
-	mu, isDict := v.(pyx.JsonObj)
+	mu, isDict := v.(pyx.Dict)
 	if err != nil || !isDict || len(mu) == 0 {
 		return ""
 	}
@@ -575,7 +575,7 @@ func dbPricingRecentModel(c *DbCtx) string {
 		if nk == "" {
 			nk = kv.K
 		}
-		n, ok := DbPricingIntStrict(kv.V)
+		n, ok := PricingIntStrict(kv.V)
 		if !ok {
 			continue
 		}
@@ -595,37 +595,37 @@ func dbPricingRecentModel(c *DbCtx) string {
 
 // ---- _simulate_model_switch ----------------------------------------------------------------------
 
-// DbPricingSimulateSwitch mirrors pricing._simulate_model_switch(session_data, target_model) ->
+// PricingSimulateSwitch mirrors pricing._simulate_model_switch(session_data, target_model) ->
 // {current_cost, target_cost, savings_usd, savings_pct} for a session dict (target "" = None).
-func DbPricingSimulateSwitch(c *DbCtx, session pyx.JsonObj, target string) pyx.JsonObj {
-	usage := pyx.PtQGet(session, "model_usage", pyx.JsonObj{})
-	totalIn := pyx.PtQMustNum(pyx.PtQGet(session, "total_input_tokens", int64(0)))
-	totalOut := pyx.PtQMustNum(pyx.PtQGet(session, "total_output_tokens", int64(0)))
-	hit := pyx.PtQMustNum(pyx.PtQGet(session, "cache_hit_rate", int64(0)))
+func PricingSimulateSwitch(c *Ctx, session pyx.Dict, target string) pyx.Dict {
+	usage := pyx.DictGetOr(session, "model_usage", pyx.Dict{})
+	totalIn := pyx.MustNum(pyx.DictGetOr(session, "total_input_tokens", int64(0)))
+	totalOut := pyx.MustNum(pyx.DictGetOr(session, "total_output_tokens", int64(0)))
+	hit := pyx.MustNum(pyx.DictGetOr(session, "cache_hit_rate", int64(0)))
 	cacheRead := pyx.I(pyx.PtQSafeInt(pyx.MulN(totalIn, hit).Value()))
 	uncached := pyx.MaxN(pyx.I(0), pyx.SubN(totalIn, cacheRead))
 	dom := "unknown"
 	if pyx.PtQTruthy(usage) {
-		mu, ok := usage.(pyx.JsonObj)
+		mu, ok := usage.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("db_pricing_model_usage_not_dict")
+			pyx.Fail("db_pricing_model_usage_not_dict")
 		}
 		var best pyx.Num
 		for i, kv := range mu {
-			n := pyx.PtQMustNum(kv.V)
+			n := pyx.MustNum(kv.V)
 			if i == 0 || pyx.GT(n, best) {
 				dom, best = kv.K, n
 			}
 		}
 	}
-	current := DbPricingModelCostN(c, dom, uncached, totalOut, cacheRead, pyx.I(0), "", nil, nil, false)
-	targetCost := DbPricingModelCostN(c, target, uncached, totalOut, cacheRead, pyx.I(0), "", nil, nil, false)
+	current := PricingModelCostN(c, dom, uncached, totalOut, cacheRead, pyx.I(0), "", nil, nil, false)
+	targetCost := PricingModelCostN(c, target, uncached, totalOut, cacheRead, pyx.I(0), "", nil, nil, false)
 	savings := float64(current - targetCost)
 	var pct any = int64(0)
 	if current > 0 {
 		pct = pyx.RoundN(pyx.MulN(pyx.DivN(pyx.Fl(savings), pyx.Fl(current)), pyx.I(100)), 1).Value()
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "current_cost", V: pyx.RoundN(pyx.Fl(current), 4).Value()},
 		{K: "target_cost", V: pyx.RoundN(pyx.Fl(targetCost), 4).Value()},
 		{K: "savings_usd", V: pyx.RoundN(pyx.MaxN(pyx.I(0), pyx.Fl(savings)), 4).Value()},
@@ -637,66 +637,66 @@ func DbPricingSimulateSwitch(c *DbCtx, session pyx.JsonObj, target string) pyx.J
 
 var dbPricingBreakdownKeys = []string{"fresh_input", "cache_read", "output", "cache_create", "cache_create_1h", "cache_create_5m"}
 
-// DbPricingCostFromBreakdown mirrors pricing._cost_from_model_breakdown(model_usage_breakdown,
+// PricingCostFromBreakdown mirrors pricing._cost_from_model_breakdown(model_usage_breakdown,
 // tier=None, cache_create_1h=None, cache_create_5m=None) -> float for a decoded
 // {model: {fresh_input, ..., requests?}} dict (cc1h / cc5m: raw values, nil = None).
-func DbPricingCostFromBreakdown(c *DbCtx, breakdown any, tier string, cc1h, cc5m any) float64 {
-	defer DbGuard(dbPricingGuard)
+func PricingCostFromBreakdown(c *Ctx, breakdown any, tier string, cc1h, cc5m any) float64 {
+	defer Guard(dbPricingGuard)
 	return dbPricingBreakdown(c, breakdown, tier, cc1h, cc5m)
 }
 
-func dbPricingBreakdown(c *DbCtx, breakdown any, tier string, cc1h, cc5m any) float64 {
-	bd, ok := breakdown.(pyx.JsonObj)
+func dbPricingBreakdown(c *Ctx, breakdown any, tier string, cc1h, cc5m any) float64 {
+	bd, ok := breakdown.(pyx.Dict)
 	if !ok {
 		if _, isMap := breakdown.(map[string]any); isMap {
-			pyx.PtQFail("db_pricing_breakdown_unordered_map")
+			pyx.Fail("db_pricing_breakdown_unordered_map")
 		}
 		return 0.0
 	}
 	total := 0.0
 	for _, kv := range bd {
-		parts, ok := kv.V.(pyx.JsonObj)
+		parts, ok := kv.V.(pyx.Dict)
 		if !ok {
 			continue
 		}
-		if reqs, ok := pyx.PtQGet(parts, "requests", nil).([]any); ok && len(reqs) > 0 {
+		if reqs, ok := pyx.DictGetOr(parts, "requests", nil).([]any); ok && len(reqs) > 0 {
 			var subs []pyx.Num
 			for _, r := range reqs {
-				if rd, ok := r.(pyx.JsonObj); ok {
-					subs = append(subs, pyx.Fl(dbPricingBreakdown(c, pyx.JsonObj{{K: kv.K, V: rd}}, tier, nil, nil)))
+				if rd, ok := r.(pyx.Dict); ok {
+					subs = append(subs, pyx.Fl(dbPricingBreakdown(c, pyx.Dict{{K: kv.K, V: rd}}, tier, nil, nil)))
 				}
 			}
 			total = float64(total + pyx.SumN(subs...).Float())
-			rem := pyx.JsonObj{}
+			rem := pyx.Dict{}
 			anyRem := false
 			for _, key := range dbPricingBreakdownKeys {
 				sum := pyx.I(0)
 				for _, r := range reqs {
-					if rd, ok := r.(pyx.JsonObj); ok {
-						sum = pyx.AddN(sum, pyx.I(DbPricingPyInt(pyx.PtQGet(rd, key, nil))))
+					if rd, ok := r.(pyx.Dict); ok {
+						sum = pyx.AddN(sum, pyx.I(PricingPyInt(pyx.DictGetOr(rd, key, nil))))
 					}
 				}
-				v := pyx.MaxN(pyx.I(0), pyx.SubN(pyx.I(DbPricingPyInt(pyx.PtQGet(parts, key, nil))), sum))
-				rem = append(rem, pyx.JsonKV{K: key, V: v.I})
+				v := pyx.MaxN(pyx.I(0), pyx.SubN(pyx.I(PricingPyInt(pyx.DictGetOr(parts, key, nil))), sum))
+				rem = append(rem, pyx.DictItem{K: key, V: v.I})
 				anyRem = anyRem || v.I != 0
 			}
 			if anyRem {
-				total = float64(total + dbPricingBreakdown(c, pyx.JsonObj{{K: kv.K, V: rem}}, tier, nil, nil))
+				total = float64(total + dbPricingBreakdown(c, pyx.Dict{{K: kv.K, V: rem}}, tier, nil, nil))
 			}
 			continue
 		}
-		p1h, p5m := pyx.PtQGet(parts, "cache_create_1h", nil), pyx.PtQGet(parts, "cache_create_5m", nil)
+		p1h, p5m := pyx.DictGetOr(parts, "cache_create_1h", nil), pyx.DictGetOr(parts, "cache_create_5m", nil)
 		if p1h == nil && p5m == nil && len(bd) == 1 {
 			p1h, p5m = cc1h, cc5m
 		}
 		var h, m *int64
 		if p1h != nil && p5m != nil {
-			hv, mv := DbPricingPyInt(p1h), DbPricingPyInt(p5m)
+			hv, mv := PricingPyInt(p1h), PricingPyInt(p5m)
 			h, m = &hv, &mv
 		}
-		total = float64(total + DbPricingModelCost(c, kv.K,
-			DbPricingPyInt(pyx.PtQGet(parts, "fresh_input", nil)), DbPricingPyInt(pyx.PtQGet(parts, "output", nil)),
-			DbPricingPyInt(pyx.PtQGet(parts, "cache_read", nil)), DbPricingPyInt(pyx.PtQGet(parts, "cache_create", nil)),
+		total = float64(total + PricingModelCost(c, kv.K,
+			PricingPyInt(pyx.DictGetOr(parts, "fresh_input", nil)), PricingPyInt(pyx.DictGetOr(parts, "output", nil)),
+			PricingPyInt(pyx.DictGetOr(parts, "cache_read", nil)), PricingPyInt(pyx.DictGetOr(parts, "cache_create", nil)),
 			tier, h, m, false))
 	}
 	return total
@@ -704,15 +704,15 @@ func dbPricingBreakdown(c *DbCtx, breakdown any, tier string, cc1h, cc5m any) fl
 
 // ---- generate_model_routing_block ----------------------------------------------------------------
 
-// DbPricingRoutingBlock mirrors pricing.generate_model_routing_block(trends) -> str for the
+// PricingRoutingBlock mirrors pricing.generate_model_routing_block(trends) -> str for the
 // only runtime ("claude"). Python collects 30 days of trends itself when given None; callers
 // pass that collected result (dbCoachRecollectTrends, the trends unit), so nil here is a
 // collection that found nothing: no "last 30 days" line, as in Python.
-func DbPricingRoutingBlock(trends any) string {
+func PricingRoutingBlock(trends any) string {
 	if line, ok := dbPricingRoutingMixLine(trends); ok {
-		return SsRoutingText(platform.PtPluginRoot) + "\n" + line
+		return SsRoutingText(platform.PluginRoot) + "\n" + line
 	}
-	return SsRoutingText(platform.PtPluginRoot)
+	return SsRoutingText(platform.PluginRoot)
 }
 
 // dbPricingRoutingMixLine is the "Your last 30 days" line; ok=false where Python adds none
@@ -721,11 +721,11 @@ func dbPricingRoutingMixLine(trends any) (string, bool) {
 	if !pyx.PtQTruthy(trends) {
 		return "", false
 	}
-	t, ok := trends.(pyx.JsonObj)
+	t, ok := trends.(pyx.Dict)
 	if !ok {
 		return "", false // .get on a non-dict: AttributeError, swallowed
 	}
-	mix, ok := pyx.PtQGet(t, "model_mix", pyx.JsonObj{}).(pyx.JsonObj)
+	mix, ok := pyx.DictGetOr(t, "model_mix", pyx.Dict{}).(pyx.Dict)
 	if !ok {
 		return "", false
 	}
@@ -736,12 +736,12 @@ func dbPricingRoutingMixLine(trends any) (string, bool) {
 	items := make([]item, 0, len(mix))
 	var vals []pyx.Num
 	for _, kv := range mix {
-		n, isNum := pyx.PtQNumOf(kv.V)
+		n, isNum := pyx.NumOf(kv.V)
 		if !isNum {
 			return "", false // sum() TypeError, swallowed
 		}
 		if n.IsF && n.F != n.F {
-			pyx.PtQFail("db_pricing_routing_mix_nan")
+			pyx.Fail("db_pricing_routing_mix_nan")
 		}
 		items = append(items, item{kv.K, n})
 		vals = append(vals, n)
@@ -767,31 +767,31 @@ func dbPricingRoutingMixLine(trends any) (string, bool) {
 
 // ---- value helpers -------------------------------------------------------------------------------
 
-// DbPricingPyInt is int(v or 0) for a decoded JSON or SQL value; whatever raises in
+// PricingPyInt is int(v or 0) for a decoded JSON or SQL value; whatever raises in
 // Python (TypeError, ValueError, OverflowError) is handed off.
-func DbPricingPyInt(v any) int64 {
-	n, ok := DbPricingIntOrSkip(v)
+func PricingPyInt(v any) int64 {
+	n, ok := PricingIntOrSkip(v)
 	if !ok {
-		pyx.PtQFail("db_pricing_int_raises")
+		pyx.Fail("db_pricing_int_raises")
 	}
 	return n
 }
 
-// DbPricingIntOrSkip is int(v or 0) with ok=false where Python raises TypeError or
+// PricingIntOrSkip is int(v or 0) with ok=false where Python raises TypeError or
 // ValueError (an OverflowError, which callers never catch, is handed off).
-func DbPricingIntOrSkip(v any) (int64, bool) {
+func PricingIntOrSkip(v any) (int64, bool) {
 	if _, isBlob := v.([]byte); isBlob {
-		pyx.PtQFail("db_pricing_int_of_blob")
+		pyx.Fail("db_pricing_int_of_blob")
 	}
 	if !pyx.PtQTruthy(v) {
 		return 0, true
 	}
-	return DbPricingIntStrict(v)
+	return PricingIntStrict(v)
 }
 
-// DbPricingIntStrict is int(v), with ok=false where Python raises TypeError or ValueError
+// PricingIntStrict is int(v), with ok=false where Python raises TypeError or ValueError
 // (None, a str that is no int, a list or dict, NaN); OverflowError is handed off.
-func DbPricingIntStrict(v any) (int64, bool) {
+func PricingIntStrict(v any) (int64, bool) {
 	switch x := v.(type) {
 	case nil:
 		return 0, false
@@ -814,13 +814,13 @@ func DbPricingIntStrict(v any) (int64, bool) {
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			pyx.PtQFail("db_pricing_int_of_unusual_str")
+			pyx.Fail("db_pricing_int_of_unusual_str")
 		}
 		return n, valid
 	case []byte:
-		pyx.PtQFail("db_pricing_int_of_blob")
+		pyx.Fail("db_pricing_int_of_blob")
 	}
-	if n, isNum := pyx.PtQNumOf(v); isNum { // json.Number
+	if n, isNum := pyx.NumOf(v); isNum { // json.Number
 		if !n.IsF {
 			return n.I, true
 		}
@@ -834,13 +834,13 @@ func dbPricingTruncOrSkip(f float64) (int64, bool) {
 		return 0, false // ValueError
 	}
 	if f-f != 0 {
-		pyx.PtQFail("db_pricing_int_of_inf") // OverflowError
+		pyx.Fail("db_pricing_int_of_inf") // OverflowError
 	}
 	return pyx.TruncInt(f), true
 }
 
-// DbPricingSQLTruthy is bool(v) for a value sqlite3 returned.
-func DbPricingSQLTruthy(v any) bool {
+// PricingSQLTruthy is bool(v) for a value sqlite3 returned.
+func PricingSQLTruthy(v any) bool {
 	if b, ok := v.([]byte); ok {
 		return len(b) > 0
 	}
@@ -865,7 +865,7 @@ func UpsExactCard(model string, t UpsPriceTables, prompt *int64) map[string]floa
 	if model == "" {
 		return nil
 	}
-	value := pyx.PtStripProviderPrefixes(model)
+	value := pyx.StripProviderPrefixes(model)
 	value = upsExactSuffixA().ReplaceAllString(value, "")
 	value = upsExactSuffixB().ReplaceAllString(value, "")
 	value = strings.TrimPrefix(value, "claude-")

@@ -58,23 +58,23 @@ func (h *RpKWGapHistory) Counts(now, elapsed, horizon float64) (int, int) {
 }
 
 // RpKWTurns is parse_session_turns(path) as dicts.
-func RpKWTurns(e *store.ColEnv, path string) []pyx.JsonObj {
+func RpKWTurns(e *store.ColEnv, path string) []pyx.Dict {
 	raw, ok := keepwarm.ColTurns(e, path)
 	if !ok {
-		pyx.PtQFail("turns the native compute cannot answer")
+		pyx.Fail("turns the native compute cannot answer")
 	}
 	if !pyx.PtQTruthy(raw) {
 		return nil
 	}
 	list, ok := raw.([]any)
 	if !ok {
-		pyx.PtQFail("turns that are not a list")
+		pyx.Fail("turns that are not a list")
 	}
-	turns := make([]pyx.JsonObj, len(list))
+	turns := make([]pyx.Dict, len(list))
 	for i, t := range list {
-		d, ok := t.(pyx.JsonObj)
+		d, ok := t.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("turn that is not a dict")
+			pyx.Fail("turn that is not a dict")
 		}
 		turns[i] = d
 	}

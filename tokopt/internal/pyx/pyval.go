@@ -470,7 +470,7 @@ func UpsFmtAny(v any) string {
 	if v == nil {
 		return "None"
 	}
-	return PtQStr(v)
+	return Str(v)
 }
 
 // UpsRepr is repr(s) for a str, with Python's quote choice and escapes. A
@@ -540,7 +540,7 @@ func UpsScalarText(v any) string {
 	if s, ok := v.(string); ok {
 		return s
 	}
-	return PtQStr(v)
+	return Str(v)
 }
 
 // Sum is CPython 3.12+ sum() of floats from start 0 (Neumaier compensation).

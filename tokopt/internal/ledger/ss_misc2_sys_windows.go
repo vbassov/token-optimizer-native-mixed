@@ -92,7 +92,7 @@ func ssMisc2ResolveRuntimeBin(c *settings.SsCtx, name string) string {
 	}
 	home, _ := c.Env.Getenv("USERPROFILE")
 	if home == "" {
-		pyx.PtQFail("Path.home() without USERPROFILE") // HOMEDRIVE/HOMEPATH or RuntimeError
+		pyx.Fail("Path.home() without USERPROFILE") // HOMEDRIVE/HOMEPATH or RuntimeError
 	}
 	cands := []string{
 		filepath.Join(home, ".local", "bin", name),

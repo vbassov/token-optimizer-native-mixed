@@ -135,14 +135,14 @@ func commandTaskText(e *platform.Env, text string) string {
 }
 
 // taskUserText is quality_archive._task_user_text(record).
-func taskUserText(e *platform.Env, rec pyx.JsonObj) string {
-	if pyx.PtQTruthy(pyx.PtQGet(rec, "isMeta", nil)) || pyx.PtQTruthy(pyx.PtQGet(rec, "isCompactSummary", nil)) {
+func taskUserText(e *platform.Env, rec pyx.Dict) string {
+	if pyx.PtQTruthy(pyx.DictGetOr(rec, "isMeta", nil)) || pyx.PtQTruthy(pyx.DictGetOr(rec, "isCompactSummary", nil)) {
 		return ""
 	}
-	message := pyx.PtQGet(rec, "message", pyx.JsonObj{})
+	message := pyx.DictGetOr(rec, "message", pyx.Dict{})
 	content := message
-	if m, ok := message.(pyx.JsonObj); ok {
-		content = pyx.PtQGet(m, "content", nil)
+	if m, ok := message.(pyx.Dict); ok {
+		content = pyx.DictGetOr(m, "content", nil)
 	}
 	var parts []any
 	switch c := content.(type) {
@@ -153,9 +153,9 @@ func taskUserText(e *platform.Env, rec pyx.JsonObj) string {
 			switch blk := b.(type) {
 			case string:
 				parts = append(parts, blk)
-			case pyx.JsonObj:
-				if pyx.PtQGet(blk, "type", nil) == "text" {
-					parts = append(parts, pyx.PtQGet(blk, "text", ""))
+			case pyx.Dict:
+				if pyx.DictGetOr(blk, "type", nil) == "text" {
+					parts = append(parts, pyx.DictGetOr(blk, "text", ""))
 				}
 			}
 		}
@@ -203,12 +203,12 @@ func taskUserText(e *platform.Env, rec pyx.JsonObj) string {
 }
 
 // ptQRedactIngest is credential_patterns.redact_credentials(text) (no custom
-// patterns: the callers check redact.CustomRedactionInPlay once). ok=false: the
+// patterns: the callers check redact.CustomInPlay once). ok=false: the
 // redactor refused the text, and the caller stores nothing (fail closed).
 func ptQRedactIngest(text string) (string, bool) {
-	out, ok := redact.RedactCredentials(text, false)
+	out, ok := redact.Credentials(text, false)
 	if !ok {
-		redact.RdTrace("the credential redactor refused a transcript text; no checkpoint is written")
+		redact.Trace("the credential redactor refused a transcript text; no checkpoint is written")
 	}
 	return out, ok
 }
@@ -229,7 +229,7 @@ func ptQLineRecord(line []byte) (any, bool) {
 		// (ED A0..BF xx) parses in Python; anything else is a UnicodeDecodeError.
 		for i := 0; i+1 < len(line); i++ {
 			if line[i] == 0xED && line[i+1] >= 0xA0 {
-				pyx.PtQFail("transcript line with an encoded surrogate")
+				pyx.Fail("transcript line with an encoded surrogate")
 			}
 		}
 		return nil, false
@@ -279,28 +279,28 @@ func ptQMergeConstraints(recent, cached any) []any {
 		switch x := v.(type) {
 		case []any:
 			return x
-		case pyx.JsonObj:
+		case pyx.Dict:
 			// list(dict) is its keys: never a dict item.
 			return make([]any, len(x))
 		case string:
 			return make([]any, pyx.RuneLen(x))
 		}
-		pyx.PtQFail("list() of a non-list constraints value")
+		pyx.Fail("list() of a non-list constraints value")
 		return nil
 	}
 	items := append(append([]any{}, asList(cached)...), asList(recent)...)
 	var result []any
 	seen := map[string]bool{}
 	for i := len(items) - 1; i >= 0; i-- {
-		item, ok := items[i].(pyx.JsonObj)
+		item, ok := items[i].(pyx.Dict)
 		if !ok {
 			continue
 		}
-		text, ok := pyx.PtQGet(item, "text", nil).(string)
+		text, ok := pyx.DictGetOr(item, "text", nil).(string)
 		if !ok {
 			continue
 		}
-		key := strings.Join(strings.FieldsFunc(pyx.PtQPyLower(text), pyx.IsPySpace), " ")
+		key := strings.Join(strings.FieldsFunc(pyx.PyLower(text), pyx.IsPySpace), " ")
 		if key != "" && !seen[key] {
 			seen[key] = true
 			result = append(result, item)
@@ -333,8 +333,8 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 		if !ok {
 			return true
 		}
-		rec, isDict := v.(pyx.JsonObj)
-		if !isDict || pyx.PtQGet(rec, "type", nil) != "user" || pyx.PtQTruthy(pyx.PtQGet(rec, "isSidechain", nil)) {
+		rec, isDict := v.(pyx.Dict)
+		if !isDict || pyx.DictGetOr(rec, "type", nil) != "user" || pyx.PtQTruthy(pyx.DictGetOr(rec, "isSidechain", nil)) {
 			return true
 		}
 		raw := taskUserText(e, rec)
@@ -347,9 +347,9 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 			return false
 		}
 		text := pyx.StripSpace(red)
-		ident := pyx.PtQGet(rec, "uuid", nil)
+		ident := pyx.DictGetOr(rec, "uuid", nil)
 		if len(recent) < 3 && pyx.ReFullmatch(ptQDirPingRe(), text) == nil && ptQWordCount(text) >= 2 {
-			recent = append(recent, pyx.JsonObj{{K: "text", V: pyx.RuneHead(text, 400)}, {K: "source", V: pyx.JsonObj{{K: "kind", V: "user_message"}, {K: "id", V: ident}}}})
+			recent = append(recent, pyx.Dict{{K: "text", V: pyx.RuneHead(text, 400)}, {K: "source", V: pyx.Dict{{K: "kind", V: "user_message"}, {K: "id", V: ident}}}})
 		}
 		sents := ptQSentences(text)
 		for i := len(sents) - 1; i >= 0; i-- {
@@ -370,7 +370,7 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 			key := ptQNorm(excerpt)
 			if !seen[key] && len(cons) < 8 {
 				seen[key] = true
-				cons = append(cons, pyx.JsonObj{{K: "text", V: excerpt}, {K: "source", V: pyx.JsonObj{{K: "kind", V: "user_message"}, {K: "id", V: ident}}}})
+				cons = append(cons, pyx.Dict{{K: "text", V: excerpt}, {K: "source", V: pyx.Dict{{K: "kind", V: "user_message"}, {K: "id", V: ident}}}})
 			}
 		}
 		return !(len(recent) == 3 && len(cons) == 8)
@@ -391,13 +391,13 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 // ptQPreviousTaskState is checkpoint_direction.previous_state(directory, sid):
 // the task_state of the newest bounded sidecar of this session, or an empty
 // dict.
-func ptQPreviousTaskState(dir, sessionID string) pyx.JsonObj {
+func ptQPreviousTaskState(dir, sessionID string) pyx.Dict {
 	if sessionID == "" || sessionID == "unknown" {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	type cand struct {
 		path  string
@@ -415,7 +415,7 @@ func ptQPreviousTaskState(dir, sessionID string) pyx.JsonObj {
 		}
 		info, err := os.Stat(filepath.Join(dir, name))
 		if err != nil {
-			return pyx.JsonObj{}
+			return pyx.Dict{}
 		}
 		paths = append(paths, cand{filepath.Join(dir, name), info.ModTime().UnixNano(), info.IsDir()})
 	}
@@ -423,34 +423,34 @@ func ptQPreviousTaskState(dir, sessionID string) pyx.JsonObj {
 	for _, c := range paths {
 		info, err := os.Stat(c.path)
 		if err != nil {
-			return pyx.JsonObj{}
+			return pyx.Dict{}
 		}
 		if info.Size() > 512*1024 {
 			continue
 		}
 		if c.isDir {
-			return pyx.JsonObj{} // read_text: IsADirectoryError
+			return pyx.Dict{} // read_text: IsADirectoryError
 		}
 		data, err := os.ReadFile(c.path)
 		if err != nil || !utf8.Valid(data) {
-			return pyx.JsonObj{}
+			return pyx.Dict{}
 		}
-		v, jerr := pyx.JsonLoads(string(data))
+		v, jerr := pyx.Loads(string(data))
 		if jerr != nil {
 			if jerr == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("sidecar JSON this port cannot judge")
+				pyx.Fail("sidecar JSON this port cannot judge")
 			}
-			return pyx.JsonObj{}
+			return pyx.Dict{}
 		}
-		d, isDict := v.(pyx.JsonObj)
+		d, isDict := v.(pyx.Dict)
 		if !isDict {
-			return pyx.JsonObj{} // AttributeError on .get
+			return pyx.Dict{} // AttributeError on .get
 		}
-		if sid, ok := pyx.PtQGet(d, "session_id", nil).(string); ok && sid == sessionID {
-			if ts, ok := pyx.PtQGet(d, "task_state", nil).(pyx.JsonObj); ok {
+		if sid, ok := pyx.DictGetOr(d, "session_id", nil).(string); ok && sid == sessionID {
+			if ts, ok := pyx.DictGetOr(d, "task_state", nil).(pyx.Dict); ok {
 				return ts
 			}
 		}
 	}
-	return pyx.JsonObj{}
+	return pyx.Dict{}
 }

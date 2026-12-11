@@ -101,14 +101,14 @@ func TestClaudeConfigDirRule(t *testing.T) {
 		}
 		// platform.ClaudeHome and the redaction reader agree with it.
 		ch, ok := platform.ClaudeHome()
-		rd, why := redact.RdClaudeHome()
+		rd, why := redact.ClaudeHome()
 		switch {
 		case c.err != nil:
 			if !ok || ch != filepath.Join(home, ".claude") {
 				t.Errorf("CLAUDE_CONFIG_DIR=%q: claudeHome = %q, %v; want the fallback", c.raw, ch, ok)
 			}
-			if why != redact.RdWhyHome {
-				t.Errorf("CLAUDE_CONFIG_DIR=%q: redaction why = %q, want %q (fail closed)", c.raw, why, redact.RdWhyHome)
+			if why != redact.WhyHome {
+				t.Errorf("CLAUDE_CONFIG_DIR=%q: redaction why = %q, want %q (fail closed)", c.raw, why, redact.WhyHome)
 			}
 		case c.want != "":
 			if ch != c.want || rd != c.want || why != "" {

@@ -23,10 +23,10 @@ func avSettingsLock(c *settingspkg.SsCtx) (release func(), ok bool) {
 }
 
 // avCompactApply is autocompact_advice.apply_item(facade, item, before_write).
-func avCompactApply(x *analytics.AvCtx, item pyx.JsonObj, beforeWrite func(pyx.JsonObj)) pyx.JsonObj {
-	fail := pyx.JsonObj{{K: "ok", V: false}}
-	target, model := pyx.PtQGet(item, "target", nil), pyx.PtQGet(item, "model", nil)
-	n, isNum := pyx.PtQNumOf(target)
+func avCompactApply(x *analytics.AvCtx, item pyx.Dict, beforeWrite func(pyx.Dict)) pyx.Dict {
+	fail := pyx.Dict{{K: "ok", V: false}}
+	target, model := pyx.DictGetOr(item, "target", nil), pyx.DictGetOr(item, "model", nil)
+	n, isNum := pyx.NumOf(target)
 	m, isStr := model.(string)
 	if !isNum || n.Float() != analytics.AvRecommendedWindow || !isStr || m == "" {
 		return fail
@@ -41,20 +41,20 @@ func avCompactApply(x *analytics.AvCtx, item pyx.JsonObj, beforeWrite func(pyx.J
 	if !ok {
 		return fail
 	}
-	models, _ := pyx.PtQGet(settings, "modelSettings", nil).(pyx.JsonObj)
-	modelSettings, isDict := pyx.PtQGet(models, m, nil).(pyx.JsonObj)
-	_, hasKey := pyx.JsonObjGet(modelSettings, "autoCompactWindow")
+	models, _ := pyx.DictGetOr(settings, "modelSettings", nil).(pyx.Dict)
+	modelSettings, isDict := pyx.DictGetOr(models, m, nil).(pyx.Dict)
+	_, hasKey := pyx.DictGet(modelSettings, "autoCompactWindow")
 	perModel := isDict && hasKey
 	container := settings
 	if perModel {
 		container = modelSettings
 	}
-	previous, existed := pyx.JsonObjGet(container, "autoCompactWindow")
+	previous, existed := pyx.DictGet(container, "autoCompactWindow")
 	var recModel any
 	if perModel {
 		recModel = m
 	}
-	receipt := pyx.JsonObj{{K: "ok", V: true}, {K: "before", V: previous}, {K: "before_exists", V: existed}, {K: "after", V: target}, {K: "model", V: recModel}}
+	receipt := pyx.Dict{{K: "ok", V: true}, {K: "before", V: previous}, {K: "before_exists", V: existed}, {K: "after", V: target}, {K: "model", V: recModel}}
 	if beforeWrite != nil {
 		beforeWrite(receipt)
 	}
@@ -72,7 +72,7 @@ func avCompactApply(x *analytics.AvCtx, item pyx.JsonObj, beforeWrite func(pyx.J
 }
 
 // avCompactUndo is autocompact_advice.undo_item(facade, receipt).
-func avCompactUndo(x *analytics.AvCtx, receipt pyx.JsonObj) bool {
+func avCompactUndo(x *analytics.AvCtx, receipt pyx.Dict) bool {
 	release, ok := avSettingsLock(x.C)
 	if !ok {
 		return false
@@ -83,18 +83,18 @@ func avCompactUndo(x *analytics.AvCtx, receipt pyx.JsonObj) bool {
 	if !ok {
 		return false
 	}
-	model := pyx.PtQGet(receipt, "model", nil)
-	var container pyx.JsonObj
-	var models pyx.JsonObj
+	model := pyx.DictGetOr(receipt, "model", nil)
+	var container pyx.Dict
+	var models pyx.Dict
 	var key string
 	if model != nil {
-		models, _ = pyx.PtQGet(settings, "modelSettings", nil).(pyx.JsonObj)
+		models, _ = pyx.DictGetOr(settings, "modelSettings", nil).(pyx.Dict)
 		k, isStr := model.(string)
 		if !isStr {
-			pyx.PtQFail("receipt model that is not a str")
+			pyx.Fail("receipt model that is not a str")
 		}
 		key = k
-		c, isDict := pyx.PtQGet(models, k, nil).(pyx.JsonObj)
+		c, isDict := pyx.DictGetOr(models, k, nil).(pyx.Dict)
 		if !isDict {
 			return false
 		}
@@ -102,12 +102,12 @@ func avCompactUndo(x *analytics.AvCtx, receipt pyx.JsonObj) bool {
 	} else {
 		container = settings
 	}
-	if !settingspkg.SsPyEqual(pyx.PtQGet(container, "autoCompactWindow", nil), pyx.PtQGet(receipt, "after", nil)) {
+	if !settingspkg.SsPyEqual(pyx.DictGetOr(container, "autoCompactWindow", nil), pyx.DictGetOr(receipt, "after", nil)) {
 		return false
 	}
-	beforeExists := pyx.PtQTruthy(pyx.PtQGet(receipt, "before_exists", nil))
+	beforeExists := pyx.PtQTruthy(pyx.DictGetOr(receipt, "before_exists", nil))
 	if beforeExists {
-		before, has := pyx.JsonObjGet(receipt, "before")
+		before, has := pyx.DictGet(receipt, "before")
 		if !has {
 			analytics.AvRaise("KeyError")
 		}
@@ -136,16 +136,16 @@ func avColdSetMode(x *analytics.AvCtx, mode string) {
 }
 
 // avColdApply is cold_guard.apply_item(facade, item).
-func avColdApply(x *analytics.AvCtx) pyx.JsonObj {
+func avColdApply(x *analytics.AvCtx) pyx.Dict {
 	previous := analytics.AvColdConfigured(x)
 	avColdSetMode(x, "ask")
-	return pyx.JsonObj{{K: "ok", V: true}, {K: "before", V: previous}, {K: "after", V: "ask"}}
+	return pyx.Dict{{K: "ok", V: true}, {K: "before", V: previous}, {K: "after", V: "ask"}}
 }
 
 // avColdUndo is cold_guard.undo_item(facade, receipt).
-func avColdUndo(x *analytics.AvCtx, receipt pyx.JsonObj) bool {
-	before := pyx.PtQGet(receipt, "before", nil)
-	if !analytics.AvIsColdMode(before) || !settingspkg.SsPyEqual(analytics.AvColdConfigured(x), pyx.PtQGet(receipt, "after", nil)) {
+func avColdUndo(x *analytics.AvCtx, receipt pyx.Dict) bool {
+	before := pyx.DictGetOr(receipt, "before", nil)
+	if !analytics.AvIsColdMode(before) || !settingspkg.SsPyEqual(analytics.AvColdConfigured(x), pyx.DictGetOr(receipt, "after", nil)) {
 		return false
 	}
 	avColdSetMode(x, before.(string))
@@ -163,16 +163,16 @@ func avKwSetFlag(x *analytics.AvCtx, enabled bool) any {
 }
 
 // avKwApply is keepwarm_auto.apply_item(facade, item).
-func avKwApply(x *analytics.AvCtx, item pyx.JsonObj) pyx.JsonObj {
-	if pyx.PtQGet(item, "id", nil) != "keepwarm_auto:on" {
+func avKwApply(x *analytics.AvCtx, item pyx.Dict) pyx.Dict {
+	if pyx.DictGetOr(item, "id", nil) != "keepwarm_auto:on" {
 		analytics.AvRaise("ValueError")
 	}
 	previous := avKwSetFlag(x, true)
-	return pyx.JsonObj{{K: "ok", V: true}, {K: "before", V: previous}, {K: "after", V: true}}
+	return pyx.Dict{{K: "ok", V: true}, {K: "before", V: previous}, {K: "after", V: true}}
 }
 
 // avKwUndo is keepwarm_auto.undo_item(facade, receipt).
-func avKwUndo(x *analytics.AvCtx, receipt pyx.JsonObj) bool {
+func avKwUndo(x *analytics.AvCtx, receipt pyx.Dict) bool {
 	// `flag is not receipt.get('after')`: the same bool, or both None.
 	same := func(a, b any) bool {
 		if a == nil && b == nil {
@@ -182,10 +182,10 @@ func avKwUndo(x *analytics.AvCtx, receipt pyx.JsonObj) bool {
 		bb, ok2 := b.(bool)
 		return ok1 && ok2 && ab == bb
 	}
-	if !analytics.AvIsTrue(pyx.PtQGet(receipt, "ok", nil)) || !same(x.C.ReadConfigFlag("keepwarm_auto", false), pyx.PtQGet(receipt, "after", nil)) {
+	if !analytics.AvIsTrue(pyx.DictGetOr(receipt, "ok", nil)) || !same(x.C.ReadConfigFlag("keepwarm_auto", false), pyx.DictGetOr(receipt, "after", nil)) {
 		return false
 	}
-	before, isBool := pyx.PtQGet(receipt, "before", nil).(bool)
+	before, isBool := pyx.DictGetOr(receipt, "before", nil).(bool)
 	if !isBool {
 		before = false
 	}

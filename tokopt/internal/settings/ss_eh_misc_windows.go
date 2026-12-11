@@ -39,9 +39,9 @@ func SsStructuralLastEpoch(path string) (float64, bool, bool) {
 		if line == "" {
 			continue
 		}
-		v, err := pyx.JsonLoads(line)
+		v, err := pyx.Loads(line)
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("structural history line this port cannot judge")
+			pyx.Fail("structural history line this port cannot judge")
 		}
 		if err != nil {
 			continue
@@ -51,11 +51,11 @@ func SsStructuralLastEpoch(path string) (float64, bool, bool) {
 	if !have {
 		return 0, false, true
 	}
-	row, isObj := last.(pyx.JsonObj)
+	row, isObj := last.(pyx.Dict)
 	if !isObj {
 		return 0, false, false // rows[-1].get: AttributeError
 	}
-	ts, _ := pyx.JsonObjGet(row, "ts")
+	ts, _ := pyx.DictGet(row, "ts")
 	return SsStructuralToEpoch(ts)
 }
 
@@ -66,13 +66,13 @@ func SsStructuralToEpoch(ts any) (float64, bool, bool) {
 	switch x := ts.(type) {
 	case nil:
 		return 0, false, true
-	case []any, pyx.JsonObj:
+	case []any, pyx.Dict:
 		return 0, false, true // str(container) is no ISO date: ValueError -> None
 	case string:
 		s := strings.ReplaceAll(x, "Z", "+00:00")
 		m := ssISORe().FindStringSubmatch(s)
 		if m == nil {
-			pyx.PtQFail("structural history ts this port does not parse")
+			pyx.Fail("structural history ts this port does not parse")
 		}
 		atoi := func(t string) int {
 			n := 0
@@ -89,7 +89,7 @@ func SsStructuralToEpoch(ts any) (float64, bool, bool) {
 		loc := time.UTC
 		if m[8] != "" {
 			if atoi(m[10]) > 59 {
-				pyx.PtQFail("structural history ts with an offset minute past 59")
+				pyx.Fail("structural history ts with an offset minute past 59")
 			}
 			if atoi(m[9]) > 23 {
 				return 0, false, true // offset not strictly inside a day: ValueError -> None
@@ -112,7 +112,7 @@ func SsStructuralToEpoch(ts any) (float64, bool, bool) {
 	}
 	f, st := pyx.FloatAny(ts) // int / float / bool
 	if st != pyx.FloatOK {
-		pyx.PtQFail("structural history ts of an unexpected type")
+		pyx.Fail("structural history ts of an unexpected type")
 	}
 	return f, true, true
 }

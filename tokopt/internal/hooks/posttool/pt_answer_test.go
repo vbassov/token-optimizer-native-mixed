@@ -39,7 +39,7 @@ func (l *paLedger) got() string {
 func paHandler(a *settings.PtAnswer, l *paLedger, row, out string) {
 	Start(a)
 	checkpoint.PtBook(l.book(row))
-	PtAnswerFinish(a, out)
+	AnswerFinish(a, out)
 }
 
 func TestAnswerOnTimeBooksAfterTheWrite(t *testing.T) {
@@ -83,7 +83,7 @@ func TestAnswerAtTheDeadlineKeepsWhatFinishedHandlersSaid(t *testing.T) {
 	if l.got() != "archive" {
 		t.Errorf("bookings %q: the finished handler's only", l.got())
 	}
-	PtAnswerFinish(a, "late words") // the cut-off handler returns as the process ends
+	AnswerFinish(a, "late words") // the cut-off handler returns as the process ends
 	Deliver(a, &out)
 	if out.String() != "MCP" || l.got() != "archive" {
 		t.Errorf("after the deadline: answer %q, bookings %q", out.String(), l.got())
@@ -133,15 +133,15 @@ func TestAnswerLateBookingPanicIsContained(t *testing.T) {
 	l := &paLedger{}
 	a := NewPtAnswer(paJoin)
 	Start(a)
-	checkpoint.PtBook(func() { pyx.PtQFail("booking refused") })
+	checkpoint.PtBook(func() { pyx.Fail("booking refused") })
 	checkpoint.PtBook(l.book("after-panic"))
-	PtAnswerFinish(a, "A")
+	AnswerFinish(a, "A")
 	// The overrunning handler keeps working on the main goroutine meanwhile.
 	Start(a)
 	checkpoint.PtBook(l.book("cut-off"))
 	var out strings.Builder
 	checkpoint.Late(a, &out)
-	PtAnswerFinish(a, "")
+	AnswerFinish(a, "")
 	if out.String() != "A" || !strings.Contains(l.got(), "after-panic") {
 		t.Errorf("answer %q, bookings %q", out.String(), l.got())
 	}
@@ -156,7 +156,7 @@ func TestAnswerDropsTheBookingsOfAStepWhoseOutputWasThrownAway(t *testing.T) {
 	m := Mark(a)
 	checkpoint.PtBook(l.book("dropped"))
 	Drop(a, m)
-	PtAnswerFinish(a, "text")
+	AnswerFinish(a, "text")
 	var out strings.Builder
 	Deliver(a, &out)
 	if l.got() != "kept" {

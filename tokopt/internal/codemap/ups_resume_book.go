@@ -34,9 +34,9 @@ func UpsClaudePriceKey(model string, models map[string]map[string]float64) strin
 	}
 	lower := pyx.PtQLower(model)
 	if m := pyx.ReSearch(upsLegacyIDRe(), lower); m != nil {
-		major, _ := pyx.PtQGroup(m, 1)
-		minor, _ := pyx.PtQGroup(m, 2)
-		family, _ := pyx.PtQGroup(m, 3)
+		major, _ := pyx.ModelGroup(m, 1)
+		minor, _ := pyx.ModelGroup(m, 2)
+		family, _ := pyx.ModelGroup(m, 3)
 		keys := []string{family + "_" + major}
 		if minor != "" {
 			keys = []string{family + "_" + major + "_" + minor, family + "_" + major}
@@ -49,9 +49,9 @@ func UpsClaudePriceKey(model string, models map[string]map[string]float64) strin
 		return quality.PtQNormalizeModelName(model)
 	}
 	if m := pyx.ReSearch(upsGenerationRe(), lower); m != nil {
-		family, _ := pyx.PtQGroup(m, 1)
-		major, _ := pyx.PtQGroup(m, 2)
-		minor, _ := pyx.PtQGroup(m, 3)
+		family, _ := pyx.ModelGroup(m, 1)
+		major, _ := pyx.ModelGroup(m, 2)
+		minor, _ := pyx.ModelGroup(m, 3)
 		families := []string{family}
 		if family == "mythos" {
 			families = []string{"mythos", "fable"}

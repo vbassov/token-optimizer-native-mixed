@@ -23,10 +23,10 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-const PtMaxContentCacheBytes = 50 * 1024
+const MaxContentCacheBytes = 50 * 1024
 
-// PtDeltaEligible is delta_diff.is_delta_eligible.
-func PtDeltaEligible(p string) bool {
+// DeltaEligible is delta_diff.is_delta_eligible.
+func DeltaEligible(p string) bool {
 	name := strings.ToLower(filepath.Base(p))
 	switch name {
 	case "makefile", "dockerfile", "gemfile", "rakefile", "procfile", "jenkinsfile", ".gitignore", ".dockerignore":
@@ -49,9 +49,9 @@ func PtDeltaEligible(p string) bool {
 	return false
 }
 
-// PtTextRead is open(p, encoding="utf-8", errors="replace").read() with
+// TextRead is open(p, encoding="utf-8", errors="replace").read() with
 // universal newlines; ok=false when the file cannot be read.
-func PtTextRead(p string) (string, os.FileInfo, bool) {
+func TextRead(p string) (string, os.FileInfo, bool) {
 	f, err := os.Open(p)
 	if err != nil {
 		return "", nil, false
@@ -75,22 +75,22 @@ type ptRefreshJob struct {
 	delta bool
 }
 
-// PtRefreshPlan: the parts of the refresh that must be certain up front.
-func PtRefreshPlan(filePath string) (*ptRefreshJob, bool) {
+// RefreshPlan: the parts of the refresh that must be certain up front.
+func RefreshPlan(filePath string) (*ptRefreshJob, bool) {
 	delta, ok := codemap.PtV5Flag("v5_delta_mode", "TOKEN_OPTIMIZER_READ_CACHE_DELTA", true)
 	if !ok {
 		return nil, false
 	}
-	if delta && PtDeltaEligible(filePath) {
-		fc, _, ok := PtTextRead(filePath)
+	if delta && DeltaEligible(filePath) {
+		fc, _, ok := TextRead(filePath)
 		if !ok {
 			if _, err := os.Stat(filePath); err == nil {
 				return nil, false
 			}
 			return &ptRefreshJob{delta: delta}, true // gone: run() drops the row
 		}
-		if len(fc) <= PtMaxContentCacheBytes {
-			if _, ok := redact.RedactCredentials(fc, false); !ok {
+		if len(fc) <= MaxContentCacheBytes {
+			if _, ok := redact.Credentials(fc, false); !ok {
 				return nil, false
 			}
 		}
@@ -100,7 +100,7 @@ func PtRefreshPlan(filePath string) (*ptRefreshJob, bool) {
 
 // run is the refresh after get_file_entry returned a row; epoch is what
 // snapshot_reset_epoch returned (nil = "unavailable").
-func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string, row map[string]any, epoch *int64) {
+func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SQLDB, filePath string, row map[string]any, epoch *int64) {
 	purge := func() {
 		_, _ = db.Exec("DELETE FROM file_reads WHERE file_path = ?", filePath)
 		_ = db.Commit()
@@ -122,8 +122,8 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string
 			return
 		}
 		if cached != nil {
-			if PtDeltaEligible(filePath) {
-				fc, fst, ok := PtTextRead(filePath)
+			if DeltaEligible(filePath) {
+				fc, fst, ok := TextRead(filePath)
 				if !ok {
 					if _, err := os.Stat(filePath); err != nil {
 						purge()
@@ -131,8 +131,8 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string
 					}
 				} else {
 					st = fst
-					if len(fc) <= PtMaxContentCacheBytes {
-						if safe, ok := redact.RedactCredentials(fc, false); ok {
+					if len(fc) <= MaxContentCacheBytes {
+						if safe, ok := redact.Credentials(fc, false); ok {
 							newFC, newHash, haveNew = safe, analytics.PtSHA256Hex(safe), true
 						}
 					} else {
@@ -148,7 +148,7 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string
 			}
 		}
 	}
-	now := platform.PtNow()
+	now := platform.Now()
 	if haveNew {
 		contentHash = newHash
 		if !s.OverSizeCap() {
@@ -158,7 +158,7 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string
                  content=excluded.content,
                  content_hash=excluded.content_hash,
                  cached_at=excluded.cached_at
-            `, filePath, newFC, newHash, platform.PtNow()); err != nil {
+            `, filePath, newFC, newHash, platform.Now()); err != nil {
 				purge()
 				return
 			}
@@ -178,7 +178,7 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string
 			_ = db.Commit()
 		}
 	}
-	readCount, ok := platform.SqlColInt(row["read_count"])
+	readCount, ok := platform.SQLColInt(row["read_count"])
 	if !ok {
 		purge()
 		return
@@ -197,7 +197,7 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SqlDB, filePath string
 	}
 	var current int64
 	if cur != nil && cur[0] != nil {
-		n, ok := platform.SqlColInt(cur[0])
+		n, ok := platform.SQLColInt(cur[0])
 		if !ok {
 			_ = db.Rollback()
 			return

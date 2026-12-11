@@ -19,10 +19,10 @@ package analytics
 // Python exceptions: a detector that raises inside run_all_detectors is printed to stderr and
 // skipped; here a detector returns its findings and a non-empty exc ("TypeName: message") for
 // that case. Whatever this port cannot reproduce exactly (a str.lower() it cannot case-map, a
-// repr it cannot print, an exotic value type) calls pyx.PtQFail("db_detect_<reason>"), and the reused
+// repr it cannot print, an exotic value type) calls pyx.Fail("db_detect_<reason>"), and the reused
 // collect / compute code's hand-offs become the same through dbcore.DbDetectGuard.
 //
-// Findings are pyx.JsonObj dicts in Python's key order; their numbers are int64 / float64 when computed
+// Findings are pyx.Dict dicts in Python's key order; their numbers are int64 / float64 when computed
 // here and json.Number when they come back from the findings cache (as json.loads gives them).
 
 import (
@@ -55,16 +55,16 @@ const dbDetectTriageMinTokens = 5000 // registry._TRIAGE_MIN_TOKENS
 // session dict (a _parse_session_jsonl result plus "jsonl_path", "claude_md_content" and "turns",
 // as generate_coach_data builds it): the findings with always_show or confidence > 0.3, sorted by
 // confidence (descending, stable), config findings (always_show) deduplicated by name.
-func dbDetectRunAll(c *dbcore.DbCtx, session pyx.JsonObj) []pyx.JsonObj {
+func dbDetectRunAll(c *dbcore.Ctx, session pyx.Dict) []pyx.Dict {
 	run := dbDetectBeginTranscript(c, session)
 	var pass *dbDetectPassResult
-	var findings []pyx.JsonObj
+	var findings []pyx.Dict
 	for _, name := range dbDetectNames {
 		var results []any
 		var exc string
 		if cached, ok := run.cached[name]; ok {
 			results = cached
-		} else if dbcore.DbInList(dbDetectTranscriptNames, name) {
+		} else if dbcore.InList(dbDetectTranscriptNames, name) {
 			if pass == nil {
 				pass = dbDetectTranscriptPass(c, session)
 			}
@@ -83,25 +83,25 @@ func dbDetectRunAll(c *dbcore.DbCtx, session pyx.JsonObj) []pyx.JsonObj {
 		dbDetectEndTranscript(c, session, run, pass)
 	}
 	for _, f := range findings {
-		if n, ok := pyx.PtQNumOf(pyx.PtQGet(f, "confidence", int64(0))); ok && n.IsF && n.F != n.F {
-			pyx.PtQFail("db_detect_nan_confidence") // sort with NaN keys: not reproduced
+		if n, ok := pyx.NumOf(pyx.DictGetOr(f, "confidence", int64(0))); ok && n.IsF && n.F != n.F {
+			pyx.Fail("db_detect_nan_confidence") // sort with NaN keys: not reproduced
 		}
 	}
 	sort.SliceStable(findings, func(i, j int) bool {
-		return pyx.GT(dbDetectNumOf(pyx.PtQGet(findings[i], "confidence", int64(0))),
-			dbDetectNumOf(pyx.PtQGet(findings[j], "confidence", int64(0))))
+		return pyx.GT(dbDetectNumOf(pyx.DictGetOr(findings[i], "confidence", int64(0))),
+			dbDetectNumOf(pyx.DictGetOr(findings[j], "confidence", int64(0))))
 	})
 	seen := map[string]bool{}
-	out := make([]pyx.JsonObj, 0, len(findings))
+	out := make([]pyx.Dict, 0, len(findings))
 	for _, f := range findings {
-		if !pyx.PtQTruthy(pyx.PtQGet(f, "always_show", nil)) {
+		if !pyx.PtQTruthy(pyx.DictGetOr(f, "always_show", nil)) {
 			out = append(out, f)
 			continue
 		}
-		name := pyx.PtQGet(f, "name", nil)
+		name := pyx.DictGetOr(f, "name", nil)
 		s, ok := name.(string)
 		if !ok {
-			pyx.PtQFail("db_detect_config_finding_name_not_str")
+			pyx.Fail("db_detect_config_finding_name_not_str")
 		}
 		if !seen[s] {
 			seen[s] = true
@@ -113,7 +113,7 @@ func dbDetectRunAll(c *dbcore.DbCtx, session pyx.JsonObj) []pyx.JsonObj {
 
 // dbDetectRunOne runs one of the detectors that read the session dict, the settings or the
 // working directory (not the transcript).
-func dbDetectRunOne(c *dbcore.DbCtx, name string, session pyx.JsonObj) ([]any, string) {
+func dbDetectRunOne(c *dbcore.Ctx, name string, session pyx.Dict) ([]any, string) {
 	switch name {
 	case "respond_to_bash_commands":
 		return dbDetectRespondToBash(c)
@@ -126,24 +126,24 @@ func dbDetectRunOne(c *dbcore.DbCtx, name string, session pyx.JsonObj) ([]any, s
 	case "cache_instability":
 		return dbDetectCacheInstability(c, session)
 	}
-	pyx.PtQFail("db_detect_unknown_detector")
+	pyx.Fail("db_detect_unknown_detector")
 	return nil, ""
 }
 
 // dbDetectKeep is the `for r in (results or [])` loop of run_all_detectors: it appends what passes
 // the filter and returns the exception a malformed result raises (the findings appended before it
 // stay, as in Python).
-func dbDetectKeep(results []any, findings *[]pyx.JsonObj) string {
+func dbDetectKeep(results []any, findings *[]pyx.Dict) string {
 	for _, r := range results {
-		f, ok := r.(pyx.JsonObj)
+		f, ok := r.(pyx.Dict)
 		if !ok {
 			return "AttributeError: result has no attribute 'get'"
 		}
-		if pyx.PtQTruthy(pyx.PtQGet(f, "always_show", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(f, "always_show", nil)) {
 			*findings = append(*findings, f)
 			continue
 		}
-		n, ok := pyx.PtQNumOf(pyx.PtQGet(f, "confidence", int64(0)))
+		n, ok := pyx.NumOf(pyx.DictGetOr(f, "confidence", int64(0)))
 		if !ok {
 			return "TypeError: '>' not supported between the confidence and 'float'"
 		}
@@ -156,16 +156,16 @@ func dbDetectKeep(results []any, findings *[]pyx.JsonObj) string {
 
 // dbDetectTriage mirrors detectors.registry.triage(findings) -> list: the findings with
 // always_show, or with savings_tokens above 5000.
-func dbDetectTriage(findings []pyx.JsonObj) []pyx.JsonObj {
-	out := []pyx.JsonObj{}
+func dbDetectTriage(findings []pyx.Dict) []pyx.Dict {
+	out := []pyx.Dict{}
 	for _, f := range findings {
-		if pyx.PtQTruthy(pyx.PtQGet(f, "always_show", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(f, "always_show", nil)) {
 			out = append(out, f)
 			continue
 		}
-		n, ok := pyx.PtQNumOf(pyx.PtQGet(f, "savings_tokens", int64(0)))
+		n, ok := pyx.NumOf(pyx.DictGetOr(f, "savings_tokens", int64(0)))
 		if !ok {
-			pyx.PtQFail("db_detect_triage_savings_not_number")
+			pyx.Fail("db_detect_triage_savings_not_number")
 		}
 		if pyx.GT(n, pyx.I(dbDetectTriageMinTokens)) {
 			out = append(out, f)
@@ -176,14 +176,14 @@ func dbDetectTriage(findings []pyx.JsonObj) []pyx.JsonObj {
 
 // dbDetectBestByName is the best_by_name loop of generate_coach_data (audit.py:4289-4293): per
 // finding name (first-seen order), the finding with the highest confidence (the earlier one on a tie).
-func dbDetectBestByName(all []pyx.JsonObj) []pyx.JsonObj {
+func dbDetectBestByName(all []pyx.Dict) []pyx.Dict {
 	var order []string
-	best := map[string]pyx.JsonObj{}
+	best := map[string]pyx.Dict{}
 	for _, f := range all {
-		nv := pyx.PtQGet(f, "name", "")
+		nv := pyx.DictGetOr(f, "name", "")
 		name, ok := nv.(string)
 		if !ok {
-			pyx.PtQFail("db_detect_finding_name_not_str")
+			pyx.Fail("db_detect_finding_name_not_str")
 		}
 		cur, seen := best[name]
 		if !seen {
@@ -191,11 +191,11 @@ func dbDetectBestByName(all []pyx.JsonObj) []pyx.JsonObj {
 			best[name] = f
 			continue
 		}
-		if pyx.GT(dbDetectNumOf(pyx.PtQGet(f, "confidence", int64(0))), dbDetectNumOf(pyx.PtQGet(cur, "confidence", int64(0)))) {
+		if pyx.GT(dbDetectNumOf(pyx.DictGetOr(f, "confidence", int64(0))), dbDetectNumOf(pyx.DictGetOr(cur, "confidence", int64(0)))) {
 			best[name] = f
 		}
 	}
-	out := make([]pyx.JsonObj, len(order))
+	out := make([]pyx.Dict, len(order))
 	for i, n := range order {
 		out[i] = best[n]
 	}
@@ -209,42 +209,42 @@ var dbDetectWebTools = []string{"WebSearch", "WebFetch", "mcp__tavily__tavily_cr
 // dbDetectWebsearchRouting mirrors detectors.websearch_routing.detect_websearch_routing(trends) ->
 // list[dict] for the trends dict (_collect_trends_data's result): one "websearch_routing" finding
 // when the web search/fetch calls of the window are heavy, else [].
-func dbDetectWebsearchRouting(trends any) []pyx.JsonObj {
-	t, ok := trends.(pyx.JsonObj)
+func dbDetectWebsearchRouting(trends any) []pyx.Dict {
+	t, ok := trends.(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("db_detect_websearch_trends_not_dict")
+		pyx.Fail("db_detect_websearch_trends_not_dict")
 	}
-	tc, ok := pyx.PtQGet(t, "tool_calls", pyx.JsonObj{}).(pyx.JsonObj)
+	tc, ok := pyx.DictGetOr(t, "tool_calls", pyx.Dict{}).(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("db_detect_websearch_tool_calls_not_dict")
+		pyx.Fail("db_detect_websearch_tool_calls_not_dict")
 	}
 	var web int64
 	for _, name := range dbDetectWebTools {
-		web = pyx.AddN(pyx.I(web), pyx.I(dbDetectStrictInt(pyx.PtQGet(tc, name, int64(0)), "websearch_calls"))).I
+		web = pyx.AddN(pyx.I(web), pyx.I(dbDetectStrictInt(pyx.DictGetOr(tc, name, int64(0)), "websearch_calls"))).I
 	}
 	est := pyx.MulN(pyx.I(web), pyx.I(5000)).I
-	sessions := pyx.PtQGet(t, "session_count", int64(1))
-	days := pyx.PtQGet(t, "days", int64(30))
+	sessions := pyx.DictGetOr(t, "session_count", int64(1))
+	days := pyx.DictGetOr(t, "days", int64(30))
 	if web < 5 || est < 50_000 {
-		return []pyx.JsonObj{}
+		return []pyx.Dict{}
 	}
-	sn, ok := pyx.PtQNumOf(sessions)
+	sn, ok := pyx.NumOf(sessions)
 	if !ok {
-		pyx.PtQFail("db_detect_websearch_session_count")
+		pyx.Fail("db_detect_websearch_session_count")
 	}
 	avg := pyx.DivN(pyx.I(web), pyx.MaxN(sn, pyx.I(1))).F
 	if avg < 1.0 {
-		return []pyx.JsonObj{}
+		return []pyx.Dict{}
 	}
 	conf := 0.5
 	if avg >= 3 {
 		conf = 0.7
 	}
-	return []pyx.JsonObj{{
+	return []pyx.Dict{{
 		{K: "name", V: "websearch_routing"},
 		{K: "confidence", V: conf},
-		{K: "evidence", V: strconv.FormatInt(web, 10) + " web search/fetch calls across " + pyx.PtQStr(sessions) +
-			" sessions (" + pyx.PtQStr(days) + "d), ~" + ledger.DbDetectComma(est) + " tokens of web content"},
+		{K: "evidence", V: strconv.FormatInt(web, 10) + " web search/fetch calls across " + pyx.Str(sessions) +
+			" sessions (" + pyx.Str(days) + "d), ~" + ledger.DbDetectComma(est) + " tokens of web content"},
 		{K: "savings_tokens", V: est},
 		{K: "suggestion", V: "Web results consumed ~" + ledger.DbDetectComma(est) + " tokens (" + DbDetectFixed(avg, 1) +
 			" calls/session avg). Run research in subagents so web content stays in their context (not yours). " +
@@ -259,25 +259,25 @@ func dbDetectWebsearchRouting(trends any) []pyx.JsonObj {
 
 // dbDetectNumOf is a finding's number (a non-number hands off: Python's comparison would raise).
 func dbDetectNumOf(v any) pyx.Num {
-	n, ok := pyx.PtQNumOf(v)
+	n, ok := pyx.NumOf(v)
 	if !ok {
-		pyx.PtQFail("db_detect_compare_non_number")
+		pyx.Fail("db_detect_compare_non_number")
 	}
 	return n
 }
 
 // dbDetectStrictInt is a value Python adds as an int; a float or another type hands off.
 func dbDetectStrictInt(v any, what string) int64 {
-	n, ok := pyx.PtQNumOf(v)
+	n, ok := pyx.NumOf(v)
 	if !ok || n.IsF {
-		pyx.PtQFail("db_detect_" + what + "_not_int")
+		pyx.Fail("db_detect_" + what + "_not_int")
 	}
 	return n.I
 }
 
 // dbDetectIsZero is `v == 0` for a decoded JSON value (a non-number is never equal).
 func dbDetectIsZero(v any) bool {
-	n, ok := pyx.PtQNumOf(v)
+	n, ok := pyx.NumOf(v)
 	if !ok {
 		return false
 	}
@@ -290,7 +290,7 @@ func dbDetectIsZero(v any) bool {
 // DbDetectCommaN is format(n, ",") for a Python number (an int; a float hands off).
 func DbDetectCommaN(n pyx.Num) string {
 	if n.IsF {
-		pyx.PtQFail("db_detect_comma_format_of_float")
+		pyx.Fail("db_detect_comma_format_of_float")
 	}
 	return ledger.DbDetectComma(n.I)
 }
@@ -298,7 +298,7 @@ func DbDetectCommaN(n pyx.Num) string {
 // DbDetectFixed is format(f, ".Nf") (correctly rounded, like CPython's dtoa).
 func DbDetectFixed(f float64, prec int) string {
 	if math.IsNaN(f) || math.IsInf(f, 0) {
-		pyx.PtQFail("db_detect_format_non_finite")
+		pyx.Fail("db_detect_format_non_finite")
 	}
 	return strconv.FormatFloat(f, 'f', prec, 64)
 }
@@ -339,7 +339,7 @@ func dbDetectLower(s string) string {
 		return strings.ToLower(s)
 	}
 	if !utf8.ValidString(s) || pyx.UnicodeRisky(s) {
-		pyx.PtQFail("db_detect_lower_unicode")
+		pyx.Fail("db_detect_lower_unicode")
 	}
 	return pyx.Lower(s)
 }
@@ -387,7 +387,7 @@ func DbDetectRepr(v any) string {
 			parts[i] = DbDetectRepr(e)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case pyx.JsonObj:
+	case pyx.Dict:
 		parts := make([]string, len(x))
 		for i, kv := range x {
 			parts[i] = pyx.UpsRepr(kv.K) + ": " + DbDetectRepr(kv.V)
@@ -399,7 +399,7 @@ func DbDetectRepr(v any) string {
 		if f, isF := v.(float64); isF {
 			return pyx.FloatStr(f)
 		}
-		pyx.PtQFail("db_detect_repr_type")
+		pyx.Fail("db_detect_repr_type")
 	}
 	return s
 }
@@ -416,8 +416,8 @@ func dbDetectText(data []byte) string {
 
 // dbDetectFinding builds one finding dict (name, confidence, evidence, savings_tokens, suggestion,
 // occurrence_count), the shape of every session detector.
-func dbDetectFinding(name string, conf float64, evidence string, savings any, suggestion string, occurrences any) pyx.JsonObj {
-	return pyx.JsonObj{
+func dbDetectFinding(name string, conf float64, evidence string, savings any, suggestion string, occurrences any) pyx.Dict {
+	return pyx.Dict{
 		{K: "name", V: name}, {K: "confidence", V: conf}, {K: "evidence", V: evidence}, {K: "savings_tokens", V: savings},
 		{K: "suggestion", V: suggestion}, {K: "occurrence_count", V: occurrences},
 	}

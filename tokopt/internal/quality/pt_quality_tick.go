@@ -43,7 +43,7 @@ func PtPlanQualityTick(in map[string]any, now time.Time) *PtQTickRun {
 	case ptQMarkerMargin:
 		return ptQMarginTick(in, marker)
 	case ptQMarkerOther:
-		platform.PtHandOff("quality_due_" + why)
+		platform.HandOff("quality_due_" + why)
 		return nil
 	}
 	return ptPlanDueTick(in, now)
@@ -53,7 +53,7 @@ func PtPlanQualityTick(in map[string]any, now time.Time) *PtQTickRun {
 func ptPlanDueTick(in map[string]any, now time.Time) *PtQTickRun {
 	run, err := platform.SkipValue(func() *PtQTickRun { return ptPlanDueTickRaw(in, now) })
 	if err != nil {
-		platform.PtHandOff("quality_due_" + PtQWhyCode(platform.SkipWhy(err)))
+		platform.HandOff("quality_due_" + PtQWhyCode(platform.SkipWhy(err)))
 		return nil
 	}
 	return run
@@ -62,12 +62,12 @@ func ptPlanDueTick(in map[string]any, now time.Time) *PtQTickRun {
 func ptPlanDueTickRaw(in map[string]any, now time.Time) (run *PtQTickRun) {
 	e, ok := PtQualityEnvLive(now)
 	if !ok {
-		platform.PtHandOff("quality_due_env")
+		platform.HandOff("quality_due_env")
 		return nil
 	}
 	t := &PtQTickRun{e: e}
-	t.pulse = PlanDaemonPulse(e, platform.PtPluginRoot)
-	selfHealIsNoop(e, platform.PtPluginRoot)
+	t.pulse = PlanDaemonPulse(e, platform.PluginRoot)
+	selfHealIsNoop(e, platform.PluginRoot)
 
 	var transcript any
 	if s, isStr := in["transcript_path"].(string); isStr {
@@ -75,21 +75,21 @@ func ptPlanDueTickRaw(in map[string]any, now time.Time) (run *PtQTickRun) {
 	}
 	plan, write, ok := planQualityCache(e, transcript)
 	if !ok {
-		platform.PtHandOff("quality_due_plan")
+		platform.HandOff("quality_due_plan")
 		return nil
 	}
 	if write {
 		t.plan = plan
 		t.msgs = PlanTickMessages(e, plan)
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		pyx.PtQFail("snapshot dir this port cannot resolve")
+		pyx.Fail("snapshot dir this port cannot resolve")
 	}
 	t.snap = snap
-	tw, ok := ptQPlanCohortTripwire(snap, platform.PtNow())
+	tw, ok := ptQPlanCohortTripwire(snap, platform.Now())
 	if !ok {
-		pyx.PtQFail("cohort tripwire sidecar this port cannot judge")
+		pyx.Fail("cohort tripwire sidecar this port cannot judge")
 	}
 	t.tripwire = tw
 	return t

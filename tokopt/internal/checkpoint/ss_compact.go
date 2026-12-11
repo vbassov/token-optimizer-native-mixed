@@ -11,7 +11,7 @@ package checkpoint
 // compact_restore prints into a redirect_stdout buffer the runner appends to
 // the envelope parts; an exception inside it loses that buffer and lands in
 // the diagnostics log. Every shape that would raise there hands off instead
-// (pyx.PtQFail), so the native output is always the complete buffer. The steps
+// (pyx.Fail), so the native output is always the complete buffer. The steps
 // decide before they write wherever Python's own order allows it.
 
 import (
@@ -47,7 +47,7 @@ func SsSIDArg(v any) string {
 	if !pyx.PyTruthy(v) {
 		return ""
 	}
-	pyx.PtQFail("session_id of an unusual type")
+	pyx.Fail("session_id of an unusual type")
 	return ""
 }
 
@@ -67,7 +67,7 @@ func SsCheckpoints(e *platform.Env) []quality.PtQCheckpoint {
 	}
 	real, ok := platform.ResolveExisting(quality.CheckpointDir(e))
 	if !ok {
-		pyx.PtQFail("checkpoint dir whose realpath this port cannot spell")
+		pyx.Fail("checkpoint dir whose realpath this port cannot spell")
 	}
 	for i := range cps {
 		cps[i].Path = filepath.Join(real, cps[i].Filename)
@@ -91,7 +91,7 @@ func ssIter(v any) ([]any, bool) {
 			out = append(out, string(r))
 		}
 		return out, true
-	case pyx.JsonObj:
+	case pyx.Dict:
 		out := make([]any, 0, len(x))
 		for _, kv := range x {
 			out = append(out, kv.K)

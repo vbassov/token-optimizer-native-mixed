@@ -12,7 +12,7 @@ package fleet
 // generation keys ("opus-5-5") and a pricing.json override next to fleet.db,
 // not measure.py's PRICING_TIERS (col_ctx_price.go).
 //
-// What this port does not reproduce hands off (pyx.PtQFail) before any write: a
+// What this port does not reproduce hands off (pyx.Fail) before any write: a
 // pricing.json that is not UTF-8 (UnicodeDecodeError escapes the except), a
 // user rate that is not a finite number (Python's arithmetic on it raises or
 // is not reproduced), model ids whose lowercase this port does not judge.
@@ -87,14 +87,14 @@ func (e *faEnv) loadPricing() *faPricing {
 	}
 	override := filepath.Join(e.dbDir, "pricing.json")
 	if settings.SsStructExists(override) {
-		f := platform.PtQReadJSON(override, false)
+		f := platform.ReadJSONOrSkip(override, false)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
-			pyx.PtQFail("pricing.json that is not UTF-8 (UnicodeDecodeError is not caught)")
+			pyx.Fail("pricing.json that is not UTF-8 (UnicodeDecodeError is not caught)")
 		case platform.JsonFileOK:
-			if obj, ok := f.V.(pyx.JsonObj); ok {
+			if obj, ok := f.V.(pyx.Dict); ok {
 				for _, kv := range obj {
-					rates, ok := kv.V.(pyx.JsonObj)
+					rates, ok := kv.V.(pyx.Dict)
 					if !ok {
 						continue
 					}
@@ -112,10 +112,10 @@ func (e *faEnv) loadPricing() *faPricing {
 // bundledPricesPath is _BUNDLED_PRICES_PATH (the token-optimizer skill's
 // pricing/prices.json next to the fleet-auditor skill).
 func (e *faEnv) bundledPricesPath() string {
-	if platform.PtPluginRoot == "" {
-		pyx.PtQFail("no plugin root to find pricing/prices.json")
+	if platform.PluginRoot == "" {
+		pyx.Fail("no plugin root to find pricing/prices.json")
 	}
-	return filepath.Join(platform.PtPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
+	return filepath.Join(platform.PluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
 }
 
 // faUserRate is a user rate as calculate_cost multiplies it: a finite number
@@ -124,21 +124,21 @@ func faUserRate(v any) float64 {
 	switch v.(type) {
 	case json.Number, float64:
 	default:
-		pyx.PtQFail("pricing.json rate that is not a number")
+		pyx.Fail("pricing.json rate that is not a number")
 	}
-	n, _ := pyx.PtQNumOf(v)
+	n, _ := pyx.NumOf(v)
 	f := n.Float()
 	if math.IsNaN(f) || math.IsInf(f, 0) {
-		pyx.PtQFail("pricing.json rate that is not finite")
+		pyx.Fail("pricing.json rate that is not finite")
 	}
 	return f
 }
 
 // applyOverride is one `for model, rates in user_pricing.items()` step.
-func (p *faPricing) applyOverride(rawKey string, rates pyx.JsonObj) {
+func (p *faPricing) applyOverride(rawKey string, rates pyx.Dict) {
 	user := faCard{}
 	for _, f := range faRateFields {
-		if v, ok := pyx.JsonObjGet(rates, f); ok {
+		if v, ok := pyx.DictGet(rates, f); ok {
 			user[f] = faUserRate(v)
 		}
 	}
@@ -176,26 +176,26 @@ func faBundledCards(path, section string) map[string]faCard {
 	if err != nil || !utf8.Valid(raw) {
 		return out // OSError, or a UnicodeDecodeError (a ValueError): {}
 	}
-	doc, err := pyx.JsonLoads(pyx.SsDmnUniversalNewlines(string(raw)))
+	doc, err := pyx.Loads(pyx.SsDmnUniversalNewlines(string(raw)))
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("prices.json this port cannot judge")
+		pyx.Fail("prices.json this port cannot judge")
 	}
-	root, ok := doc.(pyx.JsonObj)
-	if err != nil || !ok || !prices.ColEqualsOne(pyx.PtQGet(root, "schema", nil)) {
+	root, ok := doc.(pyx.Dict)
+	if err != nil || !ok || !prices.ColEqualsOne(pyx.DictGetOr(root, "schema", nil)) {
 		return out
 	}
-	cards, ok := pyx.PtQGet(root, section, nil).(pyx.JsonObj)
+	cards, ok := pyx.DictGetOr(root, section, nil).(pyx.Dict)
 	if !ok {
 		return out
 	}
 	for _, kv := range cards {
-		card, ok := kv.V.(pyx.JsonObj)
+		card, ok := kv.V.(pyx.Dict)
 		if !ok || pyx.ReMatch(prices.ColPriceKeyRe(), kv.K) == nil {
 			continue
 		}
 		rates := faCard{}
 		for _, f := range faRateFields {
-			v := pyx.PtQGet(card, f, nil)
+			v := pyx.DictGetOr(card, f, nil)
 			if v == nil {
 				continue
 			}
@@ -288,12 +288,12 @@ var faKnownProviderPrefixes = map[string]bool{
 	"openrouter": true, "gateway": true, "litellm": true, "azure": true, "aws": true,
 }
 
-// faLower is str.lower() for model ids (maint.MtLower refuses what it cannot judge).
+// faLower is str.lower() for model ids (maint.Lower refuses what it cannot judge).
 func faLower(s string) string {
 	if !utf8.ValidString(s) {
-		pyx.PtQFail("model id that is not valid UTF-8")
+		pyx.Fail("model id that is not valid UTF-8")
 	}
-	return maint.MtLower(s)
+	return maint.Lower(s)
 }
 
 // faStripProviderPrefixes is shared._strip_provider_prefixes.
@@ -375,18 +375,18 @@ func faNormOr(id string) string {
 // legacy (major, minor, family) first, then (family, major, minor).
 func faGenGroups(m string) (legacy bool, family, major, minor string, found bool) {
 	if pyx.UnicodeRisky(m) {
-		pyx.PtQFail("model id with characters newer than the Unicode tables")
+		pyx.Fail("model id with characters newer than the Unicode tables")
 	}
 	if g := pyx.ReSearch(prices.ColLegacyIDRe(), m); g != nil {
-		major, _ = pyx.PtQGroup(g, 1)
-		minor, _ = pyx.PtQGroup(g, 2)
-		family, _ = pyx.PtQGroup(g, 3)
+		major, _ = pyx.ModelGroup(g, 1)
+		minor, _ = pyx.ModelGroup(g, 2)
+		family, _ = pyx.ModelGroup(g, 3)
 		return true, family, major, minor, true
 	}
 	if g := pyx.ReSearch(prices.ColGenerationRe(), m); g != nil {
-		family, _ = pyx.PtQGroup(g, 1)
-		major, _ = pyx.PtQGroup(g, 2)
-		minor, _ = pyx.PtQGroup(g, 3)
+		family, _ = pyx.ModelGroup(g, 1)
+		major, _ = pyx.ModelGroup(g, 2)
+		minor, _ = pyx.ModelGroup(g, 3)
 		return false, family, major, minor, true
 	}
 	return false, "", "", "", false
@@ -455,14 +455,14 @@ func (p *faPricing) pricingKey(id string) string {
 
 // faUnpriced is unpriced_summary(runs): model -> session count, in the order
 // the models first appear.
-func (e *faEnv) unpricedSummary(runs []*faRun) pyx.JsonObj {
-	out := pyx.JsonObj{}
+func (e *faEnv) unpricedSummary(runs []*faRun) pyx.Dict {
+	out := pyx.Dict{}
 	for _, r := range runs {
 		if r.model == "" {
 			continue
 		}
 		if r.cost.Float() == 0 && r.tokens.total() > 0 && !e.loadPricing().isPriced(r.model) {
-			out = maint.MtInc(out, r.model, 1)
+			out = maint.Inc(out, r.model, 1)
 		}
 	}
 	return out

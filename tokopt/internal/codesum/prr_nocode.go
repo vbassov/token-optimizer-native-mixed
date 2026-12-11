@@ -31,7 +31,7 @@ var PrrNonCodeCap = map[string]int{"outline": 800, "key_tree": 800, "section_lis
 func prrCut(rendered, kind string) string {
 	cap := PrrNonCodeCap[kind]
 	if pyx.RuneLen(rendered) > cap {
-		return redact.RdCutText(rendered, cap-3, "...")
+		return redact.CutText(rendered, cap-3, "...")
 	}
 	return rendered
 }
@@ -51,7 +51,7 @@ func PrrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 	if source != "" {
 		lineCount++
 	}
-	name := redact.RdSafePath(PrrBaseName(filePath)) // safe_path(Path(file_path).name) in each heading
+	name := redact.SafePath(PrrBaseName(filePath)) // safe_path(Path(file_path).name) in each heading
 	fb := func(reason string, conf float64) (*PrrSummary, bool) {
 		s := prrFallback(filePath, source, reason, conf, sizeBytes)
 		s.FileTokens = tokensEst
@@ -66,7 +66,7 @@ func PrrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 				title := pyx.StripSpace(strings.TrimLeft(stripped, "#"))
 				level := len(stripped) - len(strings.TrimLeft(stripped, "#"))
 				if level >= 1 && level <= 4 && title != "" {
-					headings = append(headings, strings.Repeat("  ", level-1)+redact.RdCutText(title, prrMaxMDHeadingChars, ""))
+					headings = append(headings, strings.Repeat("  ", level-1)+redact.CutText(title, prrMaxMDHeadingChars, ""))
 				}
 			}
 			if len(headings) >= prrMaxMDHeadings {
@@ -86,7 +86,7 @@ func PrrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 			return fb("too_large_to_parse", 0.10)
 		}
 		// JSON this port cannot judge exactly takes the same plain digest.
-		data, err := pyx.JsonLoads(source)
+		data, err := pyx.Loads(source)
 		if err != nil {
 			return fb("parse_error", 0.10)
 		}
@@ -177,7 +177,7 @@ func PrrSummarizeNonCode(filePath, suffix, source string, tokensEst, sizeBytes i
 // does not build.
 func prrJSONHint(v any) (string, bool) {
 	switch x := v.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return "object(" + strconv.Itoa(len(x)) + " keys)", true
 	case []any:
 		return "array(" + strconv.Itoa(len(x)) + ")", true
@@ -211,7 +211,7 @@ func prrJSONKeys(data any, depth, maxDepth, maxKeys int) ([]string, bool) {
 		return result, true
 	}
 	switch x := data.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		n := maxKeys - len(result)
 		if n < 0 {
 			return nil, false // a negative slice: not reachable, not followed
@@ -222,7 +222,7 @@ func prrJSONKeys(data any, depth, maxDepth, maxKeys int) ([]string, bool) {
 				return nil, false
 			}
 			result = append(result, strings.Repeat("  ", depth)+kv.K+": "+hint)
-			if sub, isObj := kv.V.(pyx.JsonObj); isObj && depth < maxDepth {
+			if sub, isObj := kv.V.(pyx.Dict); isObj && depth < maxDepth {
 				inner, ok := prrJSONKeys(sub, depth+1, maxDepth, maxKeys-len(result))
 				if !ok {
 					return nil, false

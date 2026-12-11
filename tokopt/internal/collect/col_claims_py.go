@@ -1,7 +1,7 @@
 package collect
 
 // col_claims_py.go: Python value helpers shared by col_claims/col_loop/col_agg
-// (parsed transcripts are pyx.JsonObj trees whose numbers may be json.Number, int64
+// (parsed transcripts are pyx.Dict trees whose numbers may be json.Number, int64
 // or float64).
 
 import (
@@ -14,14 +14,14 @@ import (
 )
 
 // ColGet is d.get(k) (nil for a missing key or None).
-func ColGet(o pyx.JsonObj, k string) any {
-	v, _ := pyx.JsonObjGet(o, k)
+func ColGet(o pyx.Dict, k string) any {
+	v, _ := pyx.DictGet(o, k)
 	return v
 }
 
-// ColGetDef is d.get(k, def).
-func ColGetDef(o pyx.JsonObj, k string, def any) any {
-	if v, ok := pyx.JsonObjGet(o, k); ok {
+// GetDef is d.get(k, def).
+func GetDef(o pyx.Dict, k string, def any) any {
+	if v, ok := pyx.DictGet(o, k); ok {
 		return v
 	}
 	return def
@@ -29,11 +29,11 @@ func ColGetDef(o pyx.JsonObj, k string, def any) any {
 
 // colObjOrEmpty is `v or {}` for a value that must then be a dict (anything
 // else would raise AttributeError in Python: hand off).
-func colObjOrEmpty(v any) pyx.JsonObj {
+func colObjOrEmpty(v any) pyx.Dict {
 	if !store.ColTruthy(v) {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok {
 		store.ColFail("dict_expected")
 	}
@@ -41,7 +41,7 @@ func colObjOrEmpty(v any) pyx.JsonObj {
 }
 
 // colNum is v as a Python number (bool counts); ok=false otherwise.
-func colNum(v any) (pyx.Num, bool) { return pyx.PtQNumOf(v) }
+func colNum(v any) (pyx.Num, bool) { return pyx.NumOf(v) }
 
 // colAddNum is a + b for two Python numbers.
 func colAddNum(a, b any) any {
@@ -53,7 +53,7 @@ func colAddNum(a, b any) any {
 	return pyx.AddN(x, y).Value()
 }
 
-func ColBindAll(args []any) []any {
+func BindAll(args []any) []any {
 	out := make([]any, len(args))
 	for i, a := range args {
 		out[i] = ledger.ColBind(a)
@@ -70,13 +70,13 @@ func colMust(err error) {
 
 // colSW is upgrade_drain_control.session_write(conn, sql, params[, many]):
 // ok=false is None; err is a sqlite3.Error it raised.
-func colSW(db *platform.SqlDB, sql string, args []any, many [][]any) (rows int64, ok bool, err error) {
+func colSW(db *platform.SQLDB, sql string, args []any, many [][]any) (rows int64, ok bool, err error) {
 	if err, caught := store.CatchSQL(func() {
 		if args != nil {
-			args = ColBindAll(args)
+			args = BindAll(args)
 		}
 		for i := range many {
-			many[i] = ColBindAll(many[i])
+			many[i] = BindAll(many[i])
 		}
 		rows, ok = colDepSessionWrite(db, sql, args, many)
 	}); caught {
@@ -88,12 +88,12 @@ func colSW(db *platform.SqlDB, sql string, args []any, many [][]any) (rows int64
 // colSessionLogDeferred is the OperationalError SessionLogConnection raises
 // when session_write returns None for a direct session_log write.
 func colSessionLogDeferred() error {
-	return &platform.SqlError{Class: "OperationalError", Msg: "session_log write deferred: database is locked"}
+	return &platform.SQLError{Class: "OperationalError", Msg: "session_log write deferred: database is locked"}
 }
 
 // colSLExec is SessionLogConnection.execute/executemany for a statement that
 // writes session_log: session_write, None raising OperationalError.
-func colSLExec(db *platform.SqlDB, sql string, args []any, many [][]any) (int64, error) {
+func colSLExec(db *platform.SQLDB, sql string, args []any, many [][]any) (int64, error) {
 	n, ok, err := colSW(db, sql, args, many)
 	if err != nil {
 		return 0, err
@@ -106,9 +106,9 @@ func colSLExec(db *platform.SqlDB, sql string, args []any, many [][]any) (int64,
 
 // colClaimExecMany is Connection.executemany for a statement that does not
 // touch session_log: rows run in order, the first error stops it.
-func colClaimExecMany(db *platform.SqlDB, sql string, rows [][]any) error {
+func colClaimExecMany(db *platform.SQLDB, sql string, rows [][]any) error {
 	for _, r := range rows {
-		if _, err := db.Exec(sql, ColBindAll(r)...); err != nil {
+		if _, err := db.Exec(sql, BindAll(r)...); err != nil {
 			return err
 		}
 	}

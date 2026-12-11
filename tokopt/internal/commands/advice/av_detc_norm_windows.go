@@ -120,7 +120,7 @@ func detcRe() *detcRegexps {
 		detcReVal = r
 	})
 	if detcReErr != "" {
-		pyx.PtQFail("deterministic_candidates pattern not translated: " + detcReErr)
+		pyx.Fail("deterministic_candidates pattern not translated: " + detcReErr)
 	}
 	return detcReVal
 }
@@ -148,7 +148,7 @@ func detcLower(s string) string {
 // detcLowerOut is str.lower() for text that ends up in a key or example.
 func detcLowerOut(s string) string {
 	if pyx.UnicodeRisky(s) {
-		pyx.PtQFail("deterministic_candidates: str.lower() of case-risky text")
+		pyx.Fail("deterministic_candidates: str.lower() of case-risky text")
 	}
 	if !strings.ContainsRune(s, 'Σ') {
 		return detcLower(s)
@@ -199,9 +199,9 @@ func detcLastSplit(re *regexp2.Regexp, s string) string {
 
 // detcScrubSyntax is credential_patterns.scrub_command_syntax(text, _SHAPE_MARKS).
 func detcScrubSyntax(text string) string {
-	e, err := redact.RdEngineGet()
+	e, err := redact.EngineGet()
 	if err != nil {
-		pyx.PtQFail("deterministic_candidates: command-syntax patterns unavailable")
+		pyx.Fail("deterministic_candidates: command-syntax patterns unavailable")
 	}
 	const (
 		creds  = "<creds>"
@@ -243,7 +243,7 @@ func detcScrubSyntax(text string) string {
 	step(e.WinUser, func(m *regexp2.Match) string { return detcGroup(m, 1) + usr })
 	step(e.BareUserinfo, func(m *regexp2.Match) string { return creds + "@" })
 	if failed {
-		pyx.PtQFail("deterministic_candidates: command-syntax scrub failed")
+		pyx.Fail("deterministic_candidates: command-syntax scrub failed")
 	}
 	return string(rs)
 }
@@ -375,7 +375,7 @@ func detcUnquote(body string) string {
 func detcMatchAt(re *regexp2.Regexp, rs []rune, pos int) *regexp2.Match {
 	m, err := pyx.PyreMatchAt(re, rs, pos)
 	if err != nil {
-		pyx.PtQFail("deterministic_candidates: match failed")
+		pyx.Fail("deterministic_candidates: match failed")
 	}
 	return m
 }
@@ -386,7 +386,7 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 	rs := []rune(text)
 	ms, err := pyx.PyreFindAllRunes(re.interpTok, rs)
 	if err != nil {
-		pyx.PtQFail("deterministic_candidates: finditer failed")
+		pyx.Fail("deterministic_candidates: finditer failed")
 	}
 	for _, m := range ms {
 		family := detcInterpFamily(detcGroup(m, 1))
@@ -418,7 +418,7 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 	}
 	h, err := pyx.PyreFindAt(re.heredocFull, rs, 0)
 	if err != nil {
-		pyx.PtQFail("deterministic_candidates: search failed")
+		pyx.Fail("deterministic_candidates: search failed")
 	}
 	if h == nil {
 		return "", "", false
@@ -624,7 +624,7 @@ func detcStrOr(v any) string {
 	if !pyx.PtQTruthy(v) {
 		return ""
 	}
-	return pyx.PtQStr(v)
+	return pyx.Str(v)
 }
 
 // detcRedactor is Redactor(redact_credentials). A redaction this port cannot
@@ -639,19 +639,19 @@ type detcRedactor struct {
 
 func (r *detcRedactor) redact(text string) string {
 	if !r.used {
-		if redact.CustomRedactionInPlay() || !redact.PtRedactStatusSure() {
-			msg, blocked := redact.RdCustomProblem()
+		if redact.CustomInPlay() || !redact.StatusSure() {
+			msg, blocked := redact.CustomProblem()
 			if !blocked {
 				msg = "the redaction status file cannot be written"
 			}
-			pyx.PtQFail("deterministic_candidates: " + msg)
+			pyx.Fail("deterministic_candidates: " + msg)
 		}
 		r.used = true
 		r.firstAt = r.x.C.Err.Len()
 	}
-	out, ok := redact.RedactCredentials(text, false)
+	out, ok := redact.Credentials(text, false)
 	if !ok {
-		pyx.PtQFail("deterministic_candidates: redaction this port cannot reproduce")
+		pyx.Fail("deterministic_candidates: redaction this port cannot reproduce")
 	}
 	return out
 }
@@ -660,9 +660,9 @@ func (r *detcRedactor) redact(text string) string {
 // redact=self.redact, strict=True): redacted before the caller's cut. A
 // failure raises (hands off), as redact itself does.
 func (r *detcRedactor) redactForCut(text string, limit, margin int) string {
-	out, ok := redact.RdRedactForCutStrict(text, limit, margin, func(s string) (string, bool) { return r.redact(s), true })
+	out, ok := redact.ForCutStrict(text, limit, margin, func(s string) (string, bool) { return r.redact(s), true })
 	if !ok {
-		pyx.PtQFail("deterministic_candidates: redaction this port cannot reproduce")
+		pyx.Fail("deterministic_candidates: redaction this port cannot reproduce")
 	}
 	return out
 }
@@ -685,7 +685,7 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 		return hit
 	}
 	re := detcRe()
-	clean := pyx.RuneHead(k.red.redactForCut(raw, detcInlineReadChars, redact.RdCutMargin), detcInlineReadChars)
+	clean := pyx.RuneHead(k.red.redactForCut(raw, detcInlineReadChars, redact.CutMargin), detcInlineReadChars)
 	var key, shape string
 	if head, body, ok := detcSplitInline(clean); ok {
 		norm := detcNormalise(head, 600)
@@ -705,11 +705,11 @@ func (k *detcKeys) command(raw string) detcCmdHit {
 
 // prompt is _KeyMaker.prompt(raw).
 func (k *detcKeys) prompt(raw string) string {
-	return detcNormalise(pyx.RuneHead(k.red.redactForCut(raw, 1500, redact.RdCutMargin), 1500), detcPromptKeyChars)
+	return detcNormalise(pyx.RuneHead(k.red.redactForCut(raw, 1500, redact.CutMargin), 1500), detcPromptKeyChars)
 }
 
 // generic is _KeyMaker.generic(name, inp).
-func (k *detcKeys) generic(name string, inp pyx.JsonObj) (string, string) {
+func (k *detcKeys) generic(name string, inp pyx.Dict) (string, string) {
 	keys := make([]string, 0, len(inp))
 	for _, kv := range inp {
 		keys = append(keys, kv.K)
@@ -717,7 +717,7 @@ func (k *detcKeys) generic(name string, inp pyx.JsonObj) (string, string) {
 	sort.Strings(keys) // UTF-8 byte order is code point order
 	parts := make([]string, 0, len(keys))
 	for _, key := range keys {
-		v, _ := pyx.JsonObjGet(inp, key)
+		v, _ := pyx.DictGet(inp, key)
 		switch x := v.(type) {
 		case bool:
 			if x {
@@ -731,7 +731,7 @@ func (k *detcKeys) generic(name string, inp pyx.JsonObj) (string, string) {
 			parts = append(parts, key+"=<NoneType>")
 		case []any:
 			parts = append(parts, key+"=<list>")
-		case pyx.JsonObj:
+		case pyx.Dict:
 			parts = append(parts, key+"=<dict>")
 		default: // int / float (json.Number, float64)
 			parts = append(parts, key+"=<n>")
@@ -748,8 +748,8 @@ type detcBuilt struct {
 }
 
 // build is _KeyMaker.build(name, inp).
-func (k *detcKeys) build(name string, inp pyx.JsonObj) detcBuilt {
-	get := func(key string) any { return pyx.PtQGet(inp, key, nil) }
+func (k *detcKeys) build(name string, inp pyx.Dict) detcBuilt {
+	get := func(key string) any { return pyx.DictGetOr(inp, key, nil) }
 	switch name {
 	case "Bash":
 		cmd, ok := get("command").(string)

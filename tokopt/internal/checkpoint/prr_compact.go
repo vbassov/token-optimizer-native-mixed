@@ -86,16 +86,16 @@ func prrLoadCompactCursor(raw any, have bool) (c prrCompactCursor, ok bool) {
 	if !have || !isStr || s == "" {
 		return c, true
 	}
-	v, err := pyx.JsonLoads(s)
+	v, err := pyx.Loads(s)
 	if err == pyx.ErrPyJSONUnsure {
 		return c, false
 	}
-	cur, isObj := v.(pyx.JsonObj)
+	cur, isObj := v.(pyx.Dict)
 	if err != nil || !isObj {
 		return c, true
 	}
-	pv, _ := pyx.JsonObjGet(cur, "paths")
-	if po, isMap := pv.(pyx.JsonObj); isMap {
+	pv, _ := pyx.DictGet(cur, "paths")
+	if po, isMap := pv.(pyx.Dict); isMap {
 		dup := map[string]bool{}
 		for _, kv := range po {
 			if dup[kv.K] {
@@ -111,10 +111,10 @@ func prrLoadCompactCursor(raw any, have bool) (c prrCompactCursor, ok bool) {
 			}
 			c.paths = append(c.paths, prrPathOff{kv.K, max(0, n)})
 		}
-	} else if _, legacy := pyx.JsonObjGet(cur, "path"); legacy {
+	} else if _, legacy := pyx.DictGet(cur, "path"); legacy {
 		return c, false // the pre-map single-slot shape
 	}
-	sv, _ := pyx.JsonObjGet(cur, "seen")
+	sv, _ := pyx.DictGet(cur, "seen")
 	if sl, isList := sv.([]any); isList {
 		for _, x := range sl {
 			if s, isStr := x.(string); isStr {
@@ -124,8 +124,8 @@ func prrLoadCompactCursor(raw any, have bool) (c prrCompactCursor, ok bool) {
 	} else if pyx.TruthyAny(sv) {
 		return c, false // iterating a non-list
 	}
-	cv, _ := pyx.JsonObjGet(cur, "cm")
-	if co, isMap := cv.(pyx.JsonObj); isMap {
+	cv, _ := pyx.DictGet(cur, "cm")
+	if co, isMap := cv.(pyx.Dict); isMap {
 	entries:
 		for _, kv := range co {
 			l, isList := kv.V.([]any)
@@ -184,22 +184,22 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 	if !BytesValidUTF8(line) {
 		return "", false // errors="replace" decoding not followed
 	}
-	v, err := pyx.JsonLoads(string(line))
+	v, err := pyx.Loads(string(line))
 	if err == pyx.ErrPyJSONUnsure {
 		return "", false
 	}
 	if err != nil {
 		return "", true
 	}
-	row, isObj := v.(pyx.JsonObj)
+	row, isObj := v.(pyx.Dict)
 	if !isObj {
 		return "", true
 	}
-	typ, _ := pyx.JsonObjGet(row, "type")
-	sub, _ := pyx.JsonObjGet(row, "subtype")
-	ics, _ := pyx.JsonObjGet(row, "isCompactSummary")
+	typ, _ := pyx.DictGet(row, "type")
+	sub, _ := pyx.DictGet(row, "subtype")
+	ics, _ := pyx.DictGet(row, "isCompactSummary")
 	if typ == "system" && (sub == "compact_boundary" || sub == "microcompact_boundary") || ics == true {
-		uv, _ := pyx.JsonObjGet(row, "uuid")
+		uv, _ := pyx.DictGet(row, "uuid")
 		if us, isStr := uv.(string); isStr && us != "" {
 			return "u:" + codesum.PrrRuneHead(us, 80), true
 		}
@@ -208,30 +208,30 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 		return "h:" + hex.EncodeToString(sum[:])[:20], true
 	}
 	// context_management_totals
-	msg, _ := pyx.JsonObjGet(row, "message")
-	mo, isObj := msg.(pyx.JsonObj)
+	msg, _ := pyx.DictGet(row, "message")
+	mo, isObj := msg.(pyx.Dict)
 	if !isObj {
 		return "", true
 	}
-	cmv, _ := pyx.JsonObjGet(mo, "context_management")
-	cm, isObj := cmv.(pyx.JsonObj)
+	cmv, _ := pyx.DictGet(mo, "context_management")
+	cm, isObj := cmv.(pyx.Dict)
 	if !isObj {
 		return "", true
 	}
-	cut, _ := pyx.JsonObjGet(cm, "client_cut_tool_uses")
+	cut, _ := pyx.DictGet(cm, "client_cut_tool_uses")
 	c, ok := ptNonnegInt(cut)
 	if !ok {
 		return "", false
 	}
 	var uses, tokens int64
-	if edits, has := pyx.JsonObjGet(cm, "applied_edits"); has {
+	if edits, has := pyx.DictGet(cm, "applied_edits"); has {
 		if list, isList := edits.([]any); isList {
 			for _, e := range list {
-				eo, isObj := e.(pyx.JsonObj)
+				eo, isObj := e.(pyx.Dict)
 				if !isObj {
 					continue
 				}
-				t, _ := pyx.JsonObjGet(eo, "type")
+				t, _ := pyx.DictGet(eo, "type")
 				ts, isStr := t.(string)
 				if !isStr && pyx.TruthyAny(t) {
 					return "", false // str() of a non-str type
@@ -239,8 +239,8 @@ func prrCompactBoundaryID(line []byte, where string) (id string, sure bool) {
 				if !strings.HasPrefix(ts, "clear_tool_uses") {
 					continue
 				}
-				u, _ := pyx.JsonObjGet(eo, "cleared_tool_uses")
-				k, _ := pyx.JsonObjGet(eo, "cleared_input_tokens")
+				u, _ := pyx.DictGet(eo, "cleared_tool_uses")
+				k, _ := pyx.DictGet(eo, "cleared_input_tokens")
 				un, ok1 := ptNonnegInt(u)
 				kn, ok2 := ptNonnegInt(k)
 				if !ok1 || !ok2 {
@@ -396,23 +396,23 @@ func PrrScanCompaction(rawCursor any, haveCursor bool, transcript string) (curso
 	if len(seen) > prrCompactMaxSeen {
 		seen = seen[len(seen)-prrCompactMaxSeen:]
 	}
-	po := pyx.JsonObj{}
+	po := pyx.Dict{}
 	for _, p := range paths {
-		po = append(po, pyx.JsonKV{K: p.path, V: p.off})
+		po = append(po, pyx.DictItem{K: p.path, V: p.off})
 	}
 	sl := make([]any, len(seen))
 	for i, s := range seen {
 		sl[i] = s
 	}
-	payload := pyx.JsonObj{{K: "v", V: int64(2)}, {K: "paths", V: po}, {K: "seen", V: sl}}
+	payload := pyx.Dict{{K: "v", V: int64(2)}, {K: "paths", V: po}, {K: "seen", V: sl}}
 	if len(cm) > 0 {
-		co := pyx.JsonObj{}
+		co := pyx.Dict{}
 		for _, m := range cm {
-			co = append(co, pyx.JsonKV{K: m.path, V: []any{m.w[0], m.w[1], m.w[2]}})
+			co = append(co, pyx.DictItem{K: m.path, V: []any{m.w[0], m.w[1], m.w[2]}})
 		}
-		payload = append(payload, pyx.JsonKV{K: "cm", V: co})
+		payload = append(payload, pyx.DictItem{K: "cm", V: co})
 	}
-	return pyx.JsonDumps(payload, true, false), found, true
+	return pyx.Dumps(payload, true, false), found, true
 }
 
 // ---- the reset -------------------------------------------------------------------
@@ -436,7 +436,7 @@ func PrrPlanReset(job *PrrJob, view *PrrView, in map[string]any) {
 
 // run executes the reset in one transaction (conn.__exit__ commits or rolls
 // back); false = the store refused it.
-func (r *PrrResetPlan) Run(db *platform.SqlDB, snap, sid string) bool {
+func (r *PrrResetPlan) Run(db *platform.SQLDB, snap, sid string) bool {
 	stmts := []string{"DELETE FROM file_reads"}
 	if r.Full {
 		stmts = append(stmts, "DELETE FROM cached_content", "DELETE FROM command_outputs", "DELETE FROM command_run_streaks",
@@ -485,7 +485,7 @@ func prrMarkContextReset(snap, sid string) {
 	}
 	defer release()
 	prrCleanResetTmp(filepath.Dir(marker))
-	now := platform.PtNow()
+	now := platform.Now()
 	if raw, err := os.ReadFile(marker); err == nil && BytesValidUTF8(raw) {
 		if prev, err := strconv.ParseFloat(pyx.StripSpace(string(raw)), 64); err == nil && !math.IsNaN(prev) && !math.IsInf(prev, 0) {
 			now = max(now, prev)
@@ -534,7 +534,7 @@ func prrCleanResetTmp(dir string) {
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
 		}
-		if float64(fi.ModTime().UnixNano())/1e9 < platform.PtNow()-86400 && platform.PrrOwnerIsGone(pid) {
+		if float64(fi.ModTime().UnixNano())/1e9 < platform.Now()-86400 && platform.PrrOwnerIsGone(pid) {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}

@@ -73,25 +73,25 @@ type ptPlanned struct {
 func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	if v, present := in["tool_name"]; present && v != nil {
 		if _, ok := v.(string); !ok {
-			platform.PtHandOff("payload")
+			platform.HandOff("payload")
 			return nil
 		}
 	}
-	if !platform.PtLocalHost() {
-		platform.PtHandOff("not_local")
+	if !platform.LocalHost() {
+		platform.HandOff("not_local")
 		return nil
 	}
 	ptWarmRegexps(in)
 	if ev, ok := in["hook_event_name"].(string); ok && ev == "PostToolUseFailure" {
 		p := ptPlanFailure(in)
 		if p == nil {
-			platform.PtHandOff("failure")
+			platform.HandOff("failure")
 		}
 		return p
 	}
 	toolName, exact := pyx.StrOrEmpty(in, "tool_name")
 	if !exact {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return nil
 	}
 	has := func(names ...string) bool {
@@ -111,12 +111,12 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	var intel *ptIntelJob
 	var inval *ptInvalidateJob
 	var bash *ptBashJob
-	var archive *PtArchiveJob
+	var archive *ArchiveJob
 
 	if has("Bash") {
 		job, ok := ptBashPlan(in)
 		if !ok {
-			platform.PtHandOff("bash")
+			platform.HandOff("bash")
 			return nil
 		}
 		bash = job
@@ -128,7 +128,7 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	if has("Bash", "PowerShell", "Read", "Glob", "Grep", "Agent", "mcp__") {
 		job, ok := ptArchivePlan(in, now)
 		if !ok {
-			platform.PtHandOff("archive")
+			platform.HandOff("archive")
 			return nil
 		}
 		archive = job
@@ -139,7 +139,7 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	if has("Bash", "PowerShell", "Read", "Grep", "Glob", "Edit", "Write", "MultiEdit", "NotebookEdit", "mcp__") {
 		job, ok := ptIntelPlan(in)
 		if !ok {
-			platform.PtHandOff("intel")
+			platform.HandOff("intel")
 			return nil
 		}
 		intel = job
@@ -149,14 +149,14 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 		}
 	}
 	if has("Edit", "Write", "MultiEdit", "NotebookEdit") && len(in) > 0 {
-		snap, ok := platform.PtSnapshotDir()
+		snap, ok := platform.SnapshotDir()
 		if !ok {
-			platform.PtHandOff("snap_dir")
+			platform.HandOff("snap_dir")
 			return nil
 		}
 		job, ok := ptInvalidatePlan(in, snap)
 		if !ok {
-			platform.PtHandOff("edit")
+			platform.HandOff("edit")
 			return nil
 		}
 		inval = job
@@ -167,20 +167,20 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	var tick *quality.PtQTickRun
 	if !quality.PtQualityIdle(in, now) {
 		if tick = quality.PtPlanQualityTick(in, now); tick == nil {
-			platform.PtHandOff("quality_due")
+			platform.HandOff("quality_due")
 			return nil
 		}
 	}
 	if needSnap {
-		snap, ok := platform.PtSnapshotDir()
+		snap, ok := platform.SnapshotDir()
 		if !ok {
-			platform.PtHandOff("snap_dir")
+			platform.HandOff("snap_dir")
 			return nil
 		}
 		p.snap = snap
 	}
-	if needStatus && !redact.PtRedactStatusSure() {
-		platform.PtHandOff(redact.PtRedactStatusWhy())
+	if needStatus && !redact.StatusSure() {
+		platform.HandOff(redact.StatusWhy())
 		return nil
 	}
 	if has("Bash") {
@@ -246,7 +246,7 @@ func ptReportBudget(w io.Writer, name string, seconds float64, skipped bool) {
 // row is never due). The answer is printed once (pt_answer.go): at the end,
 // or by the deadline from the handlers that finished.
 func (p *ptPlanned) execute(stdout, stderr io.Writer) {
-	redact.RdCustomReset() // one process = one run in Python: the custom pattern state is loaded per run
+	redact.CustomReset() // one process = one run in Python: the custom pattern state is loaded per run
 	r := &quality.PtRun{Snap: p.snap, Stdout: stdout, Stderr: stderr}
 	var answer *settings.PtAnswer
 	if p.failure {
@@ -270,7 +270,7 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 		if budget > 0 {
 			t0 := time.Now()
 			Start(answer)
-			PtAnswerFinish(answer, p.handlers[0].run(r))
+			AnswerFinish(answer, p.handlers[0].run(r))
 			Deliver(answer, stdout)
 			if time.Since(t0).Seconds() >= budget {
 				ptReportBudget(stderr, "post-tool-use-failure", budget, false)
@@ -297,7 +297,7 @@ func (p *ptPlanned) execute(stdout, stderr io.Writer) {
 		t0 := time.Now()
 		Start(answer)
 		out := h.run(r)
-		PtAnswerFinish(answer, out)
+		AnswerFinish(answer, out)
 		if time.Since(t0).Seconds() >= budget {
 			ptReportBudget(stderr, h.name, budget, false)
 		}
@@ -321,15 +321,15 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 	}
 	type payload struct {
 		text string
-		obj  pyx.JsonObj
+		obj  pyx.Dict
 	}
 	var payloads []payload
 	var plain []string
 	for _, text := range texts {
 		stripped := pyx.StripSpace(text)
 		if strings.HasPrefix(stripped, "{") || strings.HasPrefix(stripped, "[") {
-			v, err := pyx.JsonLoads(stripped)
-			if obj, isObj := v.(pyx.JsonObj); err == nil && isObj {
+			v, err := pyx.Loads(stripped)
+			if obj, isObj := v.(pyx.Dict); err == nil && isObj {
 				payloads = append(payloads, payload{text, obj})
 				continue
 			}
@@ -346,11 +346,11 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 		_, _ = io.WriteString(w, payloads[0].text)
 		return
 	}
-	merged := pyx.JsonObj{}
-	hookSpecific := pyx.JsonObj{}
+	merged := pyx.Dict{}
+	hookSpecific := pyx.Dict{}
 	for _, pl := range payloads {
 		for _, kv := range pl.obj {
-			if hs, isObj := kv.V.(pyx.JsonObj); kv.K == "hookSpecificOutput" && isObj {
+			if hs, isObj := kv.V.(pyx.Dict); kv.K == "hookSpecificOutput" && isObj {
 				for _, h := range hs {
 					hookSpecific = quality.JsonObjSet(hookSpecific, h.K, h.V)
 				}
@@ -362,7 +362,7 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 	if len(hookSpecific) > 0 {
 		merged = quality.JsonObjSet(merged, "hookSpecificOutput", hookSpecific)
 	}
-	_, _ = io.WriteString(w, pyx.JsonDumps(merged, true, false))
+	_, _ = io.WriteString(w, pyx.Dumps(merged, true, false))
 	for _, t := range plain {
 		_, _ = io.WriteString(stderr, t)
 	}
@@ -371,16 +371,16 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 // ptNative answers a PostToolUse / PostToolUseFailure payload in Go when the
 // plan allows it; false = hand off (nothing was written).
 func ptNative(data []byte, now time.Time) bool {
-	return ptNativeTo(data, now, platform.PtTextStdout(os.Stdout), os.Stderr)
+	return ptNativeTo(data, now, platform.TextStdout(os.Stdout), os.Stderr)
 }
 
 // ptNativeTo is ptNative writing to the given streams (stdout before the
 // text-mode newline translation); the golden fixture test calls it in-process.
 func ptNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
-	platform.PtWhy = ""
-	in, ok := platform.PtParsePayload(data)
+	platform.Why = ""
+	in, ok := platform.ParsePayload(data)
 	if !ok {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return false
 	}
 	ptRawPayload = data

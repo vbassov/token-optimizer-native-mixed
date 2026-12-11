@@ -39,16 +39,16 @@ func mcCompactionRunner(cmd, event string) bool {
 }
 
 // mcHookEntries is owned_hooks._entries(groups): (group, hook) for every dict.
-func mcHookEntries(groups any, visit func(group, hook pyx.JsonObj)) {
+func mcHookEntries(groups any, visit func(group, hook pyx.Dict)) {
 	list, _ := groups.([]any)
 	for _, g := range list {
-		group, isObj := g.(pyx.JsonObj)
+		group, isObj := g.(pyx.Dict)
 		if !isObj {
 			continue
 		}
-		hooks, _ := pyx.PtQGet(group, "hooks", nil).([]any)
+		hooks, _ := pyx.DictGetOr(group, "hooks", nil).([]any)
 		for _, h := range hooks {
-			if hook, ok := h.(pyx.JsonObj); ok {
+			if hook, ok := h.(pyx.Dict); ok {
 				visit(group, hook)
 			}
 		}
@@ -56,12 +56,12 @@ func mcHookEntries(groups any, visit func(group, hook pyx.JsonObj)) {
 }
 
 // mcOwnSessionEnd is session_end_view: our own SessionEnd hooks.
-func mcOwnSessionEnd(c *settingspkg.SsCtx, settings any) []pyx.JsonObj {
-	o, _ := settings.(pyx.JsonObj)
-	hooks, _ := pyx.PtQGet(o, "hooks", nil).(pyx.JsonObj)
+func mcOwnSessionEnd(c *settingspkg.SsCtx, settings any) []pyx.Dict {
+	o, _ := settings.(pyx.Dict)
+	hooks, _ := pyx.DictGetOr(o, "hooks", nil).(pyx.Dict)
 	owner := &settingspkg.SsHHealOwner{C: c, Shapes: settingspkg.SsHHealSessionEndShapes}
-	var mine []pyx.JsonObj
-	mcHookEntries(pyx.PtQGet(hooks, "SessionEnd", nil), func(group, hook pyx.JsonObj) {
+	var mine []pyx.Dict
+	mcHookEntries(pyx.DictGetOr(hooks, "SessionEnd", nil), func(group, hook pyx.Dict) {
 		if owner.Owns("SessionEnd", group, hook) {
 			mine = append(mine, hook)
 		}
@@ -79,7 +79,7 @@ func mcRegularSettings(c *settingspkg.SsCtx) (any, bool) {
 	if !settingspkg.SsIsRegular(settingspkg.SsSettingsPath(c)) {
 		return nil, false
 	}
-	f := platform.PtQReadJSON(settingspkg.SsSettingsPath(c), true)
+	f := platform.ReadJSONOrSkip(settingspkg.SsSettingsPath(c), true)
 	if f.State != platform.JsonFileOK {
 		return nil, false
 	}
@@ -91,7 +91,7 @@ func mcRegularSettings(c *settingspkg.SsCtx) (any, bool) {
 func mcHookInstalled(c *settingspkg.SsCtx, settings any) bool {
 	found, raise := mcHookInstalledRaise(c, settings)
 	if raise != "" {
-		pyx.PtQFail(raise)
+		pyx.Fail(raise)
 	}
 	return found
 }
@@ -110,7 +110,7 @@ func mcHookInstalledCLI(c *settingspkg.SsCtx, settings any) bool {
 // Python raises on (it stops at the first plugin hooks.json that has the hook).
 func mcHookInstalledRaise(c *settingspkg.SsCtx, settings any) (bool, string) {
 	for _, hook := range mcOwnSessionEnd(c, settings) {
-		if cmd, ok := pyx.PtQGet(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
+		if cmd, ok := pyx.DictGetOr(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
 			return true, ""
 		}
 	}
@@ -119,21 +119,21 @@ func mcHookInstalledRaise(c *settingspkg.SsCtx, settings any) (bool, string) {
 		return false, ""
 	}
 	for _, path := range settingspkg.SsQBarGlobPluginHooks(cache) {
-		f := platform.PtQReadJSON(path, false)
+		f := platform.ReadJSONOrSkip(path, false)
 		if f.State == platform.JsonFileBadUTF8 {
 			return false, "a plugin hooks.json is not UTF-8: " + path // UnicodeDecodeError is not caught
 		}
 		if f.State != platform.JsonFileOK {
 			continue
 		}
-		d, isObj := f.V.(pyx.JsonObj)
-		hooks, isHooks := pyx.PtQGet(d, "hooks", pyx.JsonObj{}).(pyx.JsonObj)
+		d, isObj := f.V.(pyx.Dict)
+		hooks, isHooks := pyx.DictGetOr(d, "hooks", pyx.Dict{}).(pyx.Dict)
 		if !isObj || !isHooks {
 			return false, "a plugin hooks.json is not a JSON object with a \"hooks\" object: " + path // .get raises AttributeError
 		}
 		found := false
-		mcHookEntries(pyx.PtQGet(hooks, "SessionEnd", nil), func(_, hook pyx.JsonObj) {
-			if cmd, ok := pyx.PtQGet(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
+		mcHookEntries(pyx.DictGetOr(hooks, "SessionEnd", nil), func(_, hook pyx.Dict) {
+			if cmd, ok := pyx.DictGetOr(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
 				found = true
 			}
 		})
@@ -146,7 +146,7 @@ func mcHookInstalledRaise(c *settingspkg.SsCtx, settings any) (bool, string) {
 
 func RunCheckHook([]string) int {
 	return mcWithContext(func(c *settingspkg.SsCtx, _ *strings.Builder) int {
-		if settingspkg.SsIsRegular(settingspkg.SsSettingsPath(c)) && platform.PtQReadJSON(settingspkg.SsSettingsPath(c), true).State == platform.JsonFileBadUTF8 {
+		if settingspkg.SsIsRegular(settingspkg.SsSettingsPath(c)) && platform.ReadJSONOrSkip(settingspkg.SsSettingsPath(c), true).State == platform.JsonFileBadUTF8 {
 			ledger.McFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
 		}
 		settings, _ := mcRegularSettings(c)
@@ -193,24 +193,24 @@ func RunSetupHook(args []string) int {
 func mcSetupHook(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
 	path := settingspkg.SsSettingsPath(c)
-	settings := pyx.JsonObj{}
+	settings := pyx.Dict{}
 	if quality.PtQExists(path) {
 		if !settingspkg.SsIsRegular(path) {
 			line("[Error] Could not read " + path + ": it is not a regular file.")
 			return 1
 		}
-		f := platform.PtQReadJSON(path, true)
+		f := platform.ReadJSONOrSkip(path, true)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
 			ledger.McFail("settings.json is not UTF-8") // UnicodeDecodeError is not caught: a traceback
 		case platform.JsonFileOK:
 		default:
 			// Python prints the JSONDecodeError / OSError text, not reproduced.
-			pyx.PtQFail("a settings.json that does not read or decode (Python prints the exception text)")
+			pyx.Fail("a settings.json that does not read or decode (Python prints the exception text)")
 		}
-		o, isObj := f.V.(pyx.JsonObj)
+		o, isObj := f.V.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("a settings.json that is not a JSON object")
+			pyx.Fail("a settings.json that is not a JSON object")
 		}
 		settings = o
 	}
@@ -219,10 +219,10 @@ func mcSetupHook(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall bool
 	if uninstall {
 		mine := settingspkg.SsObjCopy(settings)
 		removed := 0
-		if hooks, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj); isObj {
+		if hooks, isObj := pyx.DictGetOr(settings, "hooks", nil).(pyx.Dict); isObj {
 			owner := &settingspkg.SsHHealOwner{C: c, Shapes: settingspkg.SsHHealSessionEndShapes}
-			kept, dropped, _ := settingspkg.SsHHealMapGroups(hooks, "SessionEnd", func(group, hook pyx.JsonObj) (any, bool, bool) {
-				cmd, ok := pyx.PtQGet(hook, "command", "").(string)
+			kept, dropped, _ := settingspkg.SsHHealMapGroups(hooks, "SessionEnd", func(group, hook pyx.Dict) (any, bool, bool) {
+				cmd, ok := pyx.DictGetOr(hook, "command", "").(string)
 				drop := ok && pyx.ReSearch(settingspkg.SsSessionEndCmdRe(), cmd) != nil && owner.Owns("SessionEnd", group, hook)
 				return hook, !drop, false
 			})
@@ -262,7 +262,7 @@ func mcSetupHook(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall bool
 		}
 		return 0
 	}
-	line("[Token Optimizer] No hook written: " + sessionstart.SsWhyScriptInstall + ".")
+	line("[Token Optimizer] No hook written: " + sessionstart.WhyScriptInstall + ".")
 	line(settingspkg.McHint(c, "  To remove an old one: python3 measure.py setup-hook --uninstall"))
 	return 0
 }
@@ -286,12 +286,12 @@ func mcCompactShapes() []func(py, mp string) string {
 }
 
 // mcCompactStatus is _is_smart_compact_installed(settings), in mcCompactEvents order.
-func mcCompactStatus(c *settingspkg.SsCtx, settings pyx.JsonObj) []bool {
+func mcCompactStatus(c *settingspkg.SsCtx, settings pyx.Dict) []bool {
 	all := map[string][]any{}
 	add := func(v any) {
-		hooks, isObj := v.(pyx.JsonObj)
+		hooks, isObj := v.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("hooks that is not a dict")
+			pyx.Fail("hooks that is not a dict")
 		}
 		for _, kv := range hooks {
 			if !settingspkg.ContainsStr(mcCompactEvents, kv.K) {
@@ -299,42 +299,42 @@ func mcCompactStatus(c *settingspkg.SsCtx, settings pyx.JsonObj) []bool {
 			}
 			list, isList := kv.V.([]any)
 			if !isList {
-				pyx.PtQFail("hook event that is not a list")
+				pyx.Fail("hook event that is not a list")
 			}
 			all[kv.K] = append(all[kv.K], list...)
 		}
 	}
-	add(pyx.PtQGet(settings, "hooks", pyx.JsonObj{}))
+	add(pyx.DictGetOr(settings, "hooks", pyx.Dict{}))
 	if cache := filepath.Join(c.Env.ClaudeDir, "plugins", "cache"); quality.PtQExists(cache) {
 		for _, path := range settingspkg.SsQBarGlobPluginHooks(cache) {
-			f := platform.PtQReadJSON(path, false)
+			f := platform.ReadJSONOrSkip(path, false)
 			if f.State == platform.JsonFileBadUTF8 {
-				pyx.PtQFail("plugin hooks.json that does not decode")
+				pyx.Fail("plugin hooks.json that does not decode")
 			}
 			if f.State != platform.JsonFileOK {
 				continue
 			}
-			d, isObj := f.V.(pyx.JsonObj)
+			d, isObj := f.V.(pyx.Dict)
 			if !isObj {
-				pyx.PtQFail("plugin hooks.json that is not a dict")
+				pyx.Fail("plugin hooks.json that is not a dict")
 			}
-			add(pyx.PtQGet(d, "hooks", pyx.JsonObj{}))
+			add(pyx.DictGetOr(d, "hooks", pyx.Dict{}))
 		}
 	}
 	status := make([]bool, len(mcCompactEvents))
 	for i, event := range mcCompactEvents {
 		for _, g := range all[event] {
-			group, isObj := g.(pyx.JsonObj)
-			hooks, isList := pyx.PtQGet(group, "hooks", []any{}).([]any)
+			group, isObj := g.(pyx.Dict)
+			hooks, isList := pyx.DictGetOr(group, "hooks", []any{}).([]any)
 			if !isObj || !isList {
-				pyx.PtQFail("hook group of an unusual shape")
+				pyx.Fail("hook group of an unusual shape")
 			}
 			for _, h := range hooks {
-				hook, isObj := h.(pyx.JsonObj)
+				hook, isObj := h.(pyx.Dict)
 				if !isObj {
-					pyx.PtQFail("hook entry that is not a dict")
+					pyx.Fail("hook entry that is not a dict")
 				}
-				cmd, ok := pyx.PtQGet(hook, "command", "").(string)
+				cmd, ok := pyx.DictGetOr(hook, "command", "").(string)
 				if !ok {
 					continue
 				}
@@ -365,10 +365,10 @@ func RunSetupSmartCompact(args []string) int {
 func mcSmartCompact(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, statusOnly bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
 	path := settingspkg.SsSettingsPath(c)
-	var settings pyx.JsonObj
+	var settings pyx.Dict
 	if statusOnly {
 		v, _ := settingspkg.SsReadSettingsChecked(c)
-		settings, _ = v.(pyx.JsonObj)
+		settings, _ = v.(pyx.Dict)
 	} else {
 		var ok bool
 		if settings, ok = ledger.McSettingsForWrite(c); !ok {
@@ -420,26 +420,26 @@ func mcSmartCompact(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, 
 
 	// Only a script install writes hooks, so only it builds the commands.
 	commands := analytics.McOurCompactCommands(c.Plan.Root)
-	before := sessionstart.SsQBarContextsOf(settings)
-	mine := settingspkg.SsDeepCopy(settings).(pyx.JsonObj)
-	hooks := pyx.JsonObj{}
-	if v, has := pyx.JsonObjGet(mine, "hooks"); has {
-		h, isObj := v.(pyx.JsonObj)
+	before := sessionstart.QBarContextsOf(settings)
+	mine := settingspkg.SsDeepCopy(settings).(pyx.Dict)
+	hooks := pyx.Dict{}
+	if v, has := pyx.DictGet(mine, "hooks"); has {
+		h, isObj := v.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("hooks that is not a dict")
+			pyx.Fail("hooks that is not a dict")
 		}
 		hooks = h
 	}
 	eventList := func(event string) []any {
-		v, has := pyx.JsonObjGet(hooks, event)
+		v, has := pyx.DictGet(hooks, event)
 		list, isList := v.([]any)
 		if has && !isList {
-			pyx.PtQFail("hook event that is not a list")
+			pyx.Fail("hook event that is not a list")
 		}
 		return list
 	}
-	group := func(command string) pyx.JsonObj {
-		return pyx.JsonObj{{K: "hooks", V: []any{pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: command}}}}}
+	group := func(command string) pyx.Dict {
+		return pyx.Dict{{K: "hooks", V: []any{pyx.Dict{{K: "type", V: "command"}, {K: "command", V: command}}}}}
 	}
 	var installed, skipped, written []string
 	for i, event := range mcCompactEvents {
@@ -448,17 +448,17 @@ func mcSmartCompact(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, 
 			list := eventList(event)
 			hasCompact, hasNew := false, false
 			for _, g := range list {
-				grp, isObj := g.(pyx.JsonObj)
+				grp, isObj := g.(pyx.Dict)
 				if !isObj {
-					pyx.PtQFail("hook group that is not a dict")
+					pyx.Fail("hook group that is not a dict")
 				}
-				_, matched := pyx.JsonObjGet(grp, "matcher")
-				mcHookEntries([]any{grp}, func(_, hook pyx.JsonObj) {
-					cmd, ok := pyx.PtQGet(hook, "command", "").(string)
+				_, matched := pyx.DictGet(grp, "matcher")
+				mcHookEntries([]any{grp}, func(_, hook pyx.Dict) {
+					cmd, ok := pyx.DictGetOr(hook, "command", "").(string)
 					if !ok {
-						pyx.PtQFail("hook command that is not a string")
+						pyx.Fail("hook command that is not a string")
 					}
-					if m, _ := pyx.PtQGet(grp, "matcher", nil).(string); m == "compact" && strings.Contains(cmd, "compact-restore") {
+					if m, _ := pyx.DictGetOr(grp, "matcher", nil).(string); m == "compact" && strings.Contains(cmd, "compact-restore") {
 						hasCompact = true
 					}
 					if !matched && strings.Contains(cmd, "--new-session-only") {
@@ -468,7 +468,7 @@ func mcSmartCompact(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, 
 			}
 			added := false
 			if !hasCompact {
-				list = append(list, append(pyx.JsonObj{{K: "matcher", V: "compact"}}, group(command)...))
+				list = append(list, append(pyx.Dict{{K: "matcher", V: "compact"}}, group(command)...))
 				written = append(written, command)
 				added = true
 			}
@@ -522,14 +522,14 @@ func mcSmartCompact(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, 
 		return 0
 	}
 
-	rec := sessionstart.SsQBarPlanRecord(c, before, mine, written[0])
+	rec := sessionstart.QBarPlanRecord(c, before, mine, written[0])
 	rec.Source = "setup_smart_compact"
 	for _, command := range written[1:] {
-		rec.Contexts = append(rec.Contexts, sessionstart.SsQBarAddedContexts(before, mine, command)...)
+		rec.Contexts = append(rec.Contexts, sessionstart.QBarAddedContexts(before, mine, command)...)
 	}
 	// Built before the write: past it nothing can be handed off.
 	instructions := mcInstructions(c)
-	if v := pyx.PtQGet(mine, "compactInstructions", ""); pyx.PyTruthy(v) {
+	if v := pyx.DictGetOr(mine, "compactInstructions", ""); pyx.PyTruthy(v) {
 		if _, isStr := v.(string); !isStr {
 			// Python writes the hooks, then crashes on existing.rstrip().
 			ledger.McFail("compactInstructions in settings.json is not a string; fix or remove it first")
@@ -539,7 +539,7 @@ func mcSmartCompact(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, 
 		c.Warn("[Error] settings.json write was refused; smart compact hooks were not installed.\n")
 		return 0
 	}
-	mcPastWrite(func() { sessionstart.SsQBarRecordWritten(c, rec) })
+	mcPastWrite(func() { sessionstart.QBarRecordWritten(c, rec) })
 	line("[Token Optimizer] Smart Compaction installed.")
 	line("  Hooks added: " + strings.Join(installed, ", "))
 	if len(skipped) > 0 {
@@ -559,14 +559,14 @@ func mcSmartCompact(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, 
 }
 
 // mcSmartCompactRemove is the --uninstall branch.
-func mcSmartCompactRemove(c *settingspkg.SsCtx, line func(string), settings pyx.JsonObj, dry bool) {
+func mcSmartCompactRemove(c *settingspkg.SsCtx, line func(string), settings pyx.Dict, dry bool) {
 	mine := settingspkg.SsObjCopy(settings)
 	removed := 0
-	if hooks, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj); isObj {
+	if hooks, isObj := pyx.DictGetOr(settings, "hooks", nil).(pyx.Dict); isObj {
 		owner := &settingspkg.SsHHealOwner{C: c, Shapes: mcCompactShapes()}
 		for _, event := range mcCompactEvents {
-			kept, dropped, _ := settingspkg.SsHHealMapGroups(hooks, event, func(group, hook pyx.JsonObj) (any, bool, bool) {
-				cmd, ok := pyx.PtQGet(hook, "command", nil).(string)
+			kept, dropped, _ := settingspkg.SsHHealMapGroups(hooks, event, func(group, hook pyx.Dict) (any, bool, bool) {
+				cmd, ok := pyx.DictGetOr(hook, "command", nil).(string)
 				drop := ok && (strings.Contains(cmd, "compact-capture") || strings.Contains(cmd, "compact-restore")) &&
 					(analytics.McIsOurCompact(c.Plan.Root, cmd) || owner.Owns(event, group, hook))
 				return hook, !drop, false
@@ -584,7 +584,7 @@ func mcSmartCompactRemove(c *settingspkg.SsCtx, line func(string), settings pyx.
 	}
 	// _remove_our_compact_instructions
 	instructions := false
-	if v, has := pyx.JsonObjGet(mine, "compactInstructions"); has {
+	if v, has := pyx.DictGet(mine, "compactInstructions"); has {
 		if text, isStr := v.(string); isStr {
 			if user, ours := mcSplitInstructions(text); ours {
 				instructions = true

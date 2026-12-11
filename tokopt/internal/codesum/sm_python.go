@@ -479,7 +479,7 @@ func SmShortDocstring(doc string) string {
 		return compact
 	}
 	// Redacted before the whitespace collapse and the cut; no redactor, no text.
-	safe, _ := redact.RdRedactForCut(pyx.StripSpace(doc), smMaxDocstringChars, redact.RdCutMargin, nil)
+	safe, _ := redact.ForCut(pyx.StripSpace(doc), smMaxDocstringChars, redact.CutMargin, nil)
 	return pyx.RuneHead(strings.Join(pyx.SplitSpace(safe), " "), smMaxDocstringChars-1) + "…"
 }
 
@@ -910,7 +910,7 @@ func smSummarizePython(source, path string, offset, limit, fileTokens, size int6
 	}
 	conf := smScorePyConfidence(replType, lineCount, fileTokens, len(st.classes), len(st.functions), totalMethods, pyx.RuneLen(rendered), true, false)
 	return &smResult{
-		filePath: path, language: "python", replType: replType, text: rendered, tokens: pyx.PtEstimateTokens(rendered),
+		filePath: path, language: "python", replType: replType, text: rendered, tokens: pyx.EstimateTokens(rendered),
 		confidence: conf, fingerprint: prrFingerprint(path, replType, rendered, lineCount, size), eligible: eligible, reason: reason,
 		parseOK: true, lineCount: lineCount, fileTokens: fileTokens, fileSize: size,
 	}

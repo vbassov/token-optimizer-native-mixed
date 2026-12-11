@@ -43,37 +43,37 @@ func ucDrift(x *analytics.AvCtx, args []string) int {
 		}
 		st, err := os.Stat(filepath.Join(dir, e.Name()))
 		if err != nil {
-			pyx.PtQFail("snapshot stat")
+			pyx.Fail("snapshot stat")
 		}
 		snaps = append(snaps, snap{filepath.Join(dir, e.Name()), st.ModTime()})
 	}
 	if len(snaps) == 0 {
 		if asJSON {
-			c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "error", V: "No snapshots found. Run 'quick' first to create a baseline."}}, true, false))
+			c.Print(pyx.Dumps(pyx.Dict{{K: "error", V: "No snapshots found. Run 'quick' first to create a baseline."}}, true, false))
 		} else {
 			c.Print(settings.McHint(c, "\n  No snapshots found. Run 'python3 measure.py quick' first to create a baseline."))
 		}
 		return 0
 	}
 	sort.SliceStable(snaps, func(i, j int) bool { return snaps[i].mod.Before(snaps[j].mod) })
-	file := platform.PtQReadJSON(snaps[len(snaps)-1].path, false)
+	file := platform.ReadJSONOrSkip(snaps[len(snaps)-1].path, false)
 	if file.State == platform.JsonFileBadUTF8 {
-		pyx.PtQFail("snapshot that does not decode")
+		pyx.Fail("snapshot that does not decode")
 	}
 	if file.State != platform.JsonFileOK {
 		c.Print("[Error] Could not read baseline snapshot.")
 		return 0
 	}
-	base, isObj := file.V.(pyx.JsonObj)
+	base, isObj := file.V.(pyx.Dict)
 	if !isObj {
-		pyx.PtQFail("snapshot that is not an object")
+		pyx.Fail("snapshot that is not an object")
 	}
 
 	comps := x.Components()
 	totals := settings.SsStructTotals(comps)
 	window, _ := quality.DetectContextWindow(c.Env)
 	part := func(name, key string) int64 {
-		d, _ := pyx.PtQGet(comps, name, nil).(pyx.JsonObj)
+		d, _ := pyx.DictGetOr(comps, name, nil).(pyx.Dict)
 		return AvInt(d, key)
 	}
 	overhead := AvInt(totals, "estimated_total")
@@ -81,7 +81,7 @@ func ucDrift(x *analytics.AvCtx, args []string) int {
 	mcp, mcpTok := part("mcp_tools", "count"), part("mcp_tools", "tokens")
 	var claudeMD int64
 	for _, kv := range comps {
-		if d, _ := kv.V.(pyx.JsonObj); strings.HasPrefix(kv.K, "claude_md") && pyx.PtQTruthy(pyx.PtQGet(d, "exists", nil)) {
+		if d, _ := kv.V.(pyx.Dict); strings.HasPrefix(kv.K, "claude_md") && pyx.PtQTruthy(pyx.DictGetOr(d, "exists", nil)) {
 			claudeMD += AvInt(d, "tokens")
 		}
 	}
@@ -93,9 +93,9 @@ func ucDrift(x *analytics.AvCtx, args []string) int {
 	if bOverhead > 0 {
 		pct = float64(delta) / float64(bOverhead) * 100
 	}
-	stamp, isStr := pyx.PtQGet(base, "timestamp", "").(string)
+	stamp, isStr := pyx.DictGetOr(base, "timestamp", "").(string)
 	if !isStr {
-		pyx.PtQFail("snapshot timestamp that is not a string")
+		pyx.Fail("snapshot timestamp that is not a string")
 	}
 	peak := window / 2
 	peakDelta := max(0, peak-overhead) - max(0, peak-bOverhead)
@@ -105,10 +105,10 @@ func ucDrift(x *analytics.AvCtx, args []string) int {
 		if bOverhead > 0 {
 			jsonPct = pyx.RoundN(pyx.Fl(pct), 1).Value()
 		}
-		part := func(before, after, tokens int64) pyx.JsonObj {
-			return pyx.JsonObj{{K: "before", V: before}, {K: "after", V: after}, {K: "delta_tokens", V: tokens}}
+		part := func(before, after, tokens int64) pyx.Dict {
+			return pyx.Dict{{K: "before", V: before}, {K: "after", V: after}, {K: "delta_tokens", V: tokens}}
 		}
-		c.Print(quality.JsonDumpsIndent(pyx.JsonObj{
+		c.Print(quality.JsonDumpsIndent(pyx.Dict{
 			{K: "baseline_date", V: stamp}, {K: "baseline_overhead", V: bOverhead}, {K: "current_overhead", V: overhead},
 			{K: "delta_tokens", V: delta}, {K: "delta_pct", V: jsonPct},
 			{K: "skills", V: part(bSkills, skills, skillTok-bSkillTok)},

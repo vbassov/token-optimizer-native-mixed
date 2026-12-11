@@ -4,7 +4,7 @@ package fleet
 
 // fa_db_windows.go: fleet.db (fleet.py _FLEET_SCHEMA, _init_fleet_db,
 // _insert_run, _insert_waste, _update_daily_aggregates; shared.init_sqlite_db)
-// over the package's sqlite driver (platform.SqlDB keeps CPython's legacy transaction
+// over the package's sqlite driver (platform.SQLDB keeps CPython's legacy transaction
 // behaviour). The CREATE statements are byte-for-byte fleet.py's, so
 // sqlite_master holds the same schema text whichever side created the file.
 //
@@ -92,7 +92,7 @@ const faDBTimeout = 5 * time.Second
 // does not exist; tables lists what is there (Python's init would create the
 // rest empty).
 type faRO struct {
-	db     *platform.SqlDB
+	db     *platform.SQLDB
 	tables map[string]bool
 }
 
@@ -103,14 +103,14 @@ func (e *faEnv) faOpenRO() *faRO {
 	if !settings.SsStructExists(e.dbPath) {
 		return ro
 	}
-	db, ok := platform.SqlConnectRO(e.dbPath, faDBTimeout)
+	db, ok := platform.SQLConnectRO(e.dbPath, faDBTimeout)
 	if !ok {
-		pyx.PtQFail("fleet.db this port cannot open read-only")
+		pyx.Fail("fleet.db this port cannot open read-only")
 	}
 	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type = 'table'")
 	if err != nil {
 		db.Close()
-		pyx.PtQFail("fleet.db that is not a readable SQLite database")
+		pyx.Fail("fleet.db that is not a readable SQLite database")
 	}
 	for _, r := range rows {
 		if s, ok := r[0].(string); ok {
@@ -135,7 +135,7 @@ func (ro *faRO) query(table, sql string, args ...any) [][]any {
 	}
 	rows, err := ro.db.Query(sql, args...)
 	if err != nil {
-		pyx.PtQFail("fleet.db planning query failed: " + err.Error())
+		pyx.Fail("fleet.db planning query failed: " + err.Error())
 	}
 	return rows
 }
@@ -150,15 +150,15 @@ func (ro *faRO) collected() faCollectedDB {
 
 // faInitDB is _init_fleet_db() (init_sqlite_db with WAL, busy_timeout, the
 // schema, schema_version, the token_source migration).
-func (e *faEnv) faInitDB() (*platform.SqlDB, error) {
+func (e *faEnv) faInitDB() (*platform.SQLDB, error) {
 	if err := os.MkdirAll(e.dbDir, 0o777); err != nil {
 		return nil, err
 	}
-	db, err := platform.SqlConnect(e.dbPath, faDBTimeout, false)
+	db, err := platform.SQLConnect(e.dbPath, faDBTimeout, false)
 	if err != nil {
 		return nil, err
 	}
-	fail := func(err error) (*platform.SqlDB, error) {
+	fail := func(err error) (*platform.SQLDB, error) {
 		db.Close()
 		return nil, err
 	}
@@ -202,14 +202,14 @@ func (e *faEnv) faInitDB() (*platform.SqlDB, error) {
 }
 
 // faIsCollected is _is_run_collected on the write connection.
-func faIsCollected(db *platform.SqlDB, system, source, sid string) (bool, error) {
+func faIsCollected(db *platform.SQLDB, system, source, sid string) (bool, error) {
 	row, err := db.QueryRow("SELECT 1 FROM fleet_runs WHERE system = ? AND source_path = ? AND session_id = ?",
 		system, source, sid)
 	return row != nil, err
 }
 
 // faInsertRun is _insert_run(conn, run).
-func faInsertRun(db *platform.SqlDB, r *faRun) error {
+func faInsertRun(db *platform.SQLDB, r *faRun) error {
 	_, err := db.Exec(`INSERT OR IGNORE INTO fleet_runs
         (source_path, system, session_id, date, agent_name, project,
          duration_seconds, input_tokens, output_tokens, cache_read_tokens,
@@ -226,10 +226,10 @@ func faInsertRun(db *platform.SqlDB, r *faRun) error {
 }
 
 // faInsertWaste is _insert_waste(conn, finding).
-func faInsertWaste(db *platform.SqlDB, f *faFinding) error {
+func faInsertWaste(db *platform.SQLDB, f *faFinding) error {
 	var evidence any
 	if len(f.evidence) > 0 {
-		evidence = pyx.JsonDumps(f.evidence, true, false)
+		evidence = pyx.Dumps(f.evidence, true, false)
 	}
 	_, err := db.Exec(`INSERT INTO fleet_waste
         (system, agent_name, waste_type, tier, severity, confidence,
@@ -243,7 +243,7 @@ func faInsertWaste(db *platform.SqlDB, f *faFinding) error {
 }
 
 // faUpdateDaily is _update_daily_aggregates(conn).
-func faUpdateDaily(db *platform.SqlDB) error {
+func faUpdateDaily(db *platform.SQLDB) error {
 	if _, err := db.Exec("DELETE FROM fleet_daily"); err != nil {
 		return err
 	}

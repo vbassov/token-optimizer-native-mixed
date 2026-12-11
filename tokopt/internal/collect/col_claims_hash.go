@@ -32,11 +32,11 @@ var colB2Sigma = [12][16]byte{
 
 // colBlake2b is BLAKE2b with no key and an outLen-byte digest (1..64).
 func colBlake2b(data []byte, outLen int) []byte {
-	return ColBlake2bKeyed(data, nil, outLen)
+	return Blake2bKeyed(data, nil, outLen)
 }
 
-// ColBlake2bKeyed is colBlake2b with a key of at most 64 bytes (nil: unkeyed).
-func ColBlake2bKeyed(data, key []byte, outLen int) []byte {
+// Blake2bKeyed is colBlake2b with a key of at most 64 bytes (nil: unkeyed).
+func Blake2bKeyed(data, key []byte, outLen int) []byte {
 	h := colB2IV
 	h[0] ^= 0x01010000 ^ uint64(len(key))<<8 ^ uint64(outLen) // parameter block: fanout 1, depth 1
 	if len(key) > 0 {                                         // the key is a first block of its own
@@ -98,7 +98,7 @@ func ColBlake2bKeyed(data, key []byte, outLen int) []byte {
 	return out[:outLen]
 }
 
-// ColStableHash63 is _stable_hash63(text) for a str.
-func ColStableHash63(s string) int64 {
+// StableHash63 is _stable_hash63(text) for a str.
+func StableHash63(s string) int64 {
 	return int64(binary.BigEndian.Uint64(colBlake2b([]byte(s), 8)) >> 1)
 }

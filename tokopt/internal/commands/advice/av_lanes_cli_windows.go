@@ -89,32 +89,32 @@ func RunColdGuard(args []string) int {
 func avColdReport(x *analytics.AvCtx, status, asJSON bool) {
 	analytics.DbSvEstColdResolve(x.Db)
 	drops := analytics.DbSvCoreCacheDropSavings(x.Db, 30)
-	events := analytics.AvIntOr0(pyx.PtQGet(drops, "est_drops", nil))
+	events := analytics.AvIntOr0(pyx.DictGetOr(drops, "est_drops", nil))
 	dollars := 0.0
-	if v := pyx.PtQGet(drops, "cost_saved_usd", nil); pyx.PtQTruthy(v) {
+	if v := pyx.DictGetOr(drops, "cost_saved_usd", nil); pyx.PtQTruthy(v) {
 		dollars = analytics.AvFloatOf(v)
 	}
-	result := pyx.JsonObj{{K: "days", V: int64(30)}, {K: "events", V: events}, {K: "cost_saved_usd", V: dollars}}
+	result := pyx.Dict{{K: "days", V: int64(30)}, {K: "events", V: events}, {K: "cost_saved_usd", V: dollars}}
 	if status {
 		choices := []string{"continue", "compact", "fresh", "unknown"}
 		counts := map[string]int64{}
 		for _, marker := range analytics.DbSvEstColdMarkers(x.Db) {
 			for _, block := range analytics.DbSvEstColdBlocks(marker) {
-				if choice, ok := pyx.PtQGet(block.O, "choice", nil).(string); ok {
+				if choice, ok := pyx.DictGetOr(block.O, "choice", nil).(string); ok {
 					counts[choice]++
 				}
 			}
 		}
-		tally, line := pyx.JsonObj{}, ""
+		tally, line := pyx.Dict{}, ""
 		for i, choice := range choices {
-			tally = append(tally, pyx.JsonKV{K: choice, V: counts[choice]})
+			tally = append(tally, pyx.DictItem{K: choice, V: counts[choice]})
 			if i > 0 {
 				line += ", "
 			}
 			line += choice + " " + pyx.Itoa64(counts[choice])
 		}
 		mode := avColdMode(x)
-		result = pyx.JsonObj{{K: "mode", V: mode}, {K: "pool", V: result}, {K: "counts", V: tally}}
+		result = pyx.Dict{{K: "mode", V: mode}, {K: "pool", V: result}, {K: "counts", V: tally}}
 		if !asJSON {
 			x.C.Print(avColdLabel + " mode: " + mode)
 			x.C.Print("Choices: " + line)
@@ -144,19 +144,19 @@ func RunAutocompactAdvice(args []string) int {
 			case asJSON && advice == nil:
 				x.C.Print("null")
 			case asJSON:
-				x.C.Print(pyx.JsonDumps(advice, true, false))
+				x.C.Print(pyx.Dumps(advice, true, false))
 			case advice == nil:
 				x.C.Print("No compact-window recommendation is available.")
-			case pyx.PtQTruthy(pyx.PtQGet(advice, "blocked", nil)):
-				x.C.Print(pyx.PtQStr(pyx.PtQGet(advice, "text", nil)))
+			case pyx.PtQTruthy(pyx.DictGetOr(advice, "blocked", nil)):
+				x.C.Print(pyx.Str(pyx.DictGetOr(advice, "text", nil)))
 			default:
 				location := "top-level setting"
-				if pyx.PtQTruthy(pyx.PtQGet(advice, "per_model", nil)) {
+				if pyx.PtQTruthy(pyx.DictGetOr(advice, "per_model", nil)) {
 					location = "model-specific setting"
 				}
-				x.C.Print("Recommended window: " + ledger.DbDetectComma(analytics.AvIntOr0(pyx.PtQGet(advice, "target", nil))) + " (" + location +
-					", estimated net $" + analytics.DbDetectFixed(analytics.AvFloatOf(pyx.PtQGet(advice, "net_usd_month", nil)), 2) + "/month).")
-				x.C.Print(pyx.PtQStr(pyx.PtQGet(advice, "text", nil)))
+				x.C.Print("Recommended window: " + ledger.DbDetectComma(analytics.AvIntOr0(pyx.DictGetOr(advice, "target", nil))) + " (" + location +
+					", estimated net $" + analytics.DbDetectFixed(analytics.AvFloatOf(pyx.DictGetOr(advice, "net_usd_month", nil)), 2) + "/month).")
+				x.C.Print(pyx.Str(pyx.DictGetOr(advice, "text", nil)))
 			}
 			return 0
 		})

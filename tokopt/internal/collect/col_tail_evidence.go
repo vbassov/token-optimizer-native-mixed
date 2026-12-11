@@ -53,7 +53,7 @@ type colAVResult struct {
 
 // colTBArchiveVoid is archive_void_evidence.collect(conn, max_sessions,
 // deadline_seconds) (-1 = None).
-func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, deadline float64) pyx.JsonObj {
+func colTBArchiveVoid(e *store.ColEnv, db *platform.SQLDB, maxSessions int, deadline float64) pyx.Dict {
 	started := ledger.Monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS archive_void_evidence_v2 (event_id INTEGER, path TEXT, size INTEGER, mtime_ns INTEGER, parent TEXT, fingerprint TEXT, PRIMARY KEY(event_id,path,size,mtime_ns,fingerprint))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS "+colAVScans+" (session_id TEXT, parent TEXT, fingerprint TEXT, PRIMARY KEY(session_id,parent,fingerprint))")
@@ -63,7 +63,7 @@ func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, dead
 	}
 	var groups []*group
 	byID := map[string]*group{}
-	for _, r := range ColTBQuery(db, "SELECT id,timestamp,detail,COALESCE(session_uuid,session_id) FROM savings_events WHERE event_type='tool_archive' ORDER BY timestamp") {
+	for _, r := range TBQuery(db, "SELECT id,timestamp,detail,COALESCE(session_uuid,session_id) FROM savings_events WHERE event_type='tool_archive' ORDER BY timestamp") {
 		if !store.ColTruthy(r[3]) {
 			continue
 		}
@@ -81,7 +81,7 @@ func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, dead
 	}
 	scanned, proven, pending := 0, 0, 0
 	for _, g := range groups {
-		rows := ColTBQuery(db, "SELECT jsonl_path FROM session_log WHERE session_uuid=? AND jsonl_path IS NOT NULL ORDER BY id DESC LIMIT 1", g.sid)
+		rows := TBQuery(db, "SELECT jsonl_path FROM session_log WHERE session_uuid=? AND jsonl_path IS NOT NULL ORDER BY id DESC LIMIT 1", g.sid)
 		if len(rows) == 0 {
 			continue
 		}
@@ -93,7 +93,7 @@ func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, dead
 		if fp == "" {
 			continue
 		}
-		if len(ColTBQuery(db, "SELECT 1 FROM "+colAVScans+" WHERE session_id=? AND parent=? AND fingerprint=?", g.sid, parent, fp)) > 0 {
+		if len(TBQuery(db, "SELECT 1 FROM "+colAVScans+" WHERE session_id=? AND parent=? AND fingerprint=?", g.sid, parent, fp)) > 0 {
 			continue
 		}
 		if (maxSessions >= 0 && scanned >= maxSessions) || (deadline >= 0 && ledger.Monotonic(e)-started >= deadline) {
@@ -139,7 +139,7 @@ func colTBArchiveVoid(e *store.ColEnv, db *platform.SqlDB, maxSessions int, dead
 		colTBCommitDrainSession(e, db)
 	}
 	colTBCommit(db)
-	return pyx.JsonObj{{K: "scanned", V: scanned}, {K: "proven", V: proven}, {K: "pending", V: pending}}
+	return pyx.Dict{{K: "scanned", V: scanned}, {K: "proven", V: proven}, {K: "pending", V: pending}}
 }
 
 // colAVFingerprint is session_fingerprint(parent): "" is None; its ValueError
@@ -246,11 +246,11 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 		if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
 			store.ColFail("archive_void_json")
 		}
-		obj, isDict := v.(pyx.JsonObj)
+		obj, isDict := v.(pyx.Dict)
 		if jerr != nil || !isDict {
 			continue
 		}
-		tsv, has := pyx.JsonObjGet(obj, "timestamp")
+		tsv, has := pyx.DictGet(obj, "timestamp")
 		if !has {
 			continue
 		}
@@ -281,7 +281,7 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 		}
 		typ := ColGet(obj, "type")
 		for _, b := range content {
-			bo, ok := b.(pyx.JsonObj)
+			bo, ok := b.(pyx.Dict)
 			if !ok {
 				continue
 			}
@@ -296,11 +296,11 @@ func colAVFullResultIDs(path string, expected []colAVExpect, allowSidechain bool
 			if l, isList := value.([]any); isList {
 				var parts []string
 				for _, x := range l {
-					xo, ok := x.(pyx.JsonObj)
+					xo, ok := x.(pyx.Dict)
 					if !ok || !ledger.ColCtdJSONEqStr(ColGet(xo, "type"), "text") {
 						continue
 					}
-					t, has := pyx.JsonObjGet(xo, "text")
+					t, has := pyx.DictGet(xo, "text")
 					if !has {
 						parts = append(parts, "")
 						continue
@@ -435,7 +435,7 @@ func colPyIntSetOrder(vals []int64) []int64 {
 
 const (
 	colLRMarginS = 86400 + 180
-	ColLRMark    = "Cold-resume lean (session "
+	LRMark       = "Cold-resume lean (session "
 )
 
 type colLRTarget struct {
@@ -452,17 +452,17 @@ type colLRPending struct {
 
 // colTBLeanReceivers is lean_resume_receivers.collect(conn, _counted_event_utc,
 // max_files, deadline_seconds) (-1 = None).
-func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadline float64) pyx.JsonObj {
+func colTBLeanReceivers(e *store.ColEnv, db *platform.SQLDB, maxFiles int, deadline float64) pyx.Dict {
 	started := ledger.Monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_candidates (event_id INTEGER, receiver TEXT, path TEXT, size INTEGER, mtime_ns INTEGER, PRIMARY KEY(event_id,receiver,path,size,mtime_ns))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_scans (path TEXT, size INTEGER, mtime_ns INTEGER, generation TEXT, PRIMARY KEY(path,size,mtime_ns,generation))")
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_state (id INTEGER PRIMARY KEY, complete INTEGER, generation TEXT)")
 	generation := colLRGeneration(db, true)
 	eventGeneration := colLRGeneration(db, false)
-	newest := ColTBQuery(db, "SELECT COALESCE(MAX(id),0) FROM savings_events WHERE event_type='resume_lean'")[0][0]
+	newest := TBQuery(db, "SELECT COALESCE(MAX(id),0) FROM savings_events WHERE event_type='resume_lean'")[0][0]
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS lean_receiver_generations (generation TEXT PRIMARY KEY, max_event_id INTEGER)")
 	covered := map[string]int64{}
-	for _, r := range ColTBQuery(db, "SELECT generation,max_event_id FROM lean_receiver_generations") {
+	for _, r := range TBQuery(db, "SELECT generation,max_event_id FROM lean_receiver_generations") {
 		g, ok1 := r[0].(string)
 		top, ok2 := r[1].(int64)
 		if !ok1 || !ok2 {
@@ -473,7 +473,7 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 	colTBExec(db, "INSERT OR REPLACE INTO lean_receiver_generations VALUES (?,?)", eventGeneration, newest)
 	targets := map[string][]colLRTarget{}
 	var pending []colLRPending
-	for _, r := range ColTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean'") {
+	for _, r := range TBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean'") {
 		dt, hasDT := ledger.ColCtdEventUTC(r[1])
 		if !store.ColTruthy(r[2]) || !hasDT {
 			continue
@@ -498,15 +498,15 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 		if !ok {
 			store.ColFail("lean_receivers_id_type")
 		}
-		key := prices.ColPyLower(ColTailRunePrefix(sid, 8))
+		key := prices.ColPyLower(TailRunePrefix(sid, 8))
 		targets[key] = append(targets[key], colLRTarget{ident, r[2], dt})
-		when, has := ColLREpoch(r[1])
+		when, has := LREpoch(r[1])
 		pending = append(pending, colLRPending{ident, when, has})
 	}
 	if len(targets) == 0 {
 		colTBExec(db, "INSERT OR REPLACE INTO lean_receiver_state VALUES (1, 1, ?)", generation)
 		colTBCommit(db)
-		return pyx.JsonObj{{K: "scanned", V: 0}, {K: "matches", V: 0}, {K: "pending", V: 0}, {K: "unavailable", V: 0}}
+		return pyx.Dict{{K: "scanned", V: 0}, {K: "matches", V: 0}, {K: "pending", V: 0}, {K: "unavailable", V: 0}}
 	}
 	paths, receivers, starts := colLRSessionRows(db)
 	scanned, matches, pend, unavailable := 0, 0, 0, 0
@@ -524,7 +524,7 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 		}
 		b, seen := beginCache[s]
 		if !seen {
-			b.when, b.has = ColLREpoch(s)
+			b.when, b.has = LREpoch(s)
 			beginCache[s] = b
 		}
 		return !b.has || b.when <= p.when+colLRMarginS
@@ -541,11 +541,11 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 			continue
 		}
 		size, mtimeNS := st.Size(), st.ModTime().UnixNano()
-		if len(ColTBQuery(db, "SELECT 1 FROM lean_receiver_scans WHERE path=? AND size=? AND mtime_ns=? AND generation=?", path, size, mtimeNS, eventGeneration)) > 0 {
+		if len(TBQuery(db, "SELECT 1 FROM lean_receiver_scans WHERE path=? AND size=? AND mtime_ns=? AND generation=?", path, size, mtimeNS, eventGeneration)) > 0 {
 			continue
 		}
 		seen := int64(-1)
-		for _, r := range ColTBQuery(db, "SELECT generation FROM lean_receiver_scans WHERE path=? AND size=? AND mtime_ns=?", path, size, mtimeNS) {
+		for _, r := range TBQuery(db, "SELECT generation FROM lean_receiver_scans WHERE path=? AND size=? AND mtime_ns=?", path, size, mtimeNS) {
 			top := int64(-1)
 			if g, ok := r[0].(string); ok {
 				if v, ok := covered[g]; ok {
@@ -598,7 +598,7 @@ func colTBLeanReceivers(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadl
 	}
 	colTBExec(db, "INSERT OR REPLACE INTO lean_receiver_state VALUES (1, ?, ?)", complete, generation)
 	colTBCommit(db)
-	return pyx.JsonObj{{K: "scanned", V: scanned}, {K: "matches", V: matches}, {K: "pending", V: pend}, {K: "unavailable", V: unavailable}}
+	return pyx.Dict{{K: "scanned", V: scanned}, {K: "matches", V: matches}, {K: "pending", V: pend}, {K: "unavailable", V: unavailable}}
 }
 
 // colLRScan reads one transcript for delivered markers: the event ids of
@@ -613,7 +613,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 	seen := map[int64]bool{}
 	var sm pyx.SurMasker
 	for _, lb := range ledger.ColRevLines(raw) {
-		if !bytes.Contains(lb, []byte(ColLRMark)) {
+		if !bytes.Contains(lb, []byte(LRMark)) {
 			continue
 		}
 		v, jerr := sm.Loads(pyx.CmDecodeUTF8Replace(lb))
@@ -623,11 +623,11 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 		if jerr != nil {
 			continue
 		}
-		obj, isDict := v.(pyx.JsonObj)
+		obj, isDict := v.(pyx.Dict)
 		if !isDict {
 			colTBRaise("AttributeError") // obj.get on a non-dict
 		}
-		tsv, has := pyx.JsonObjGet(obj, "timestamp")
+		tsv, has := pyx.DictGet(obj, "timestamp")
 		if !has {
 			continue // fromisoformat('') -> ValueError
 		}
@@ -653,15 +653,15 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 		if !ledger.ColCtdJSONEqStr(ColGet(att, "type"), "hook_additional_context") {
 			continue
 		}
-		text := pyx.JsonDumps(att, true, false)
+		text := pyx.Dumps(att, true, false)
 		for i := 0; ; {
-			j := strings.Index(text[i:], ColLRMark)
+			j := strings.Index(text[i:], LRMark)
 			if j < 0 {
 				break
 			}
-			start := i + j + len(ColLRMark)
+			start := i + j + len(LRMark)
 			i = i + j + 1
-			if start+9 > len(text) || !ColLRHex8(text[start:start+8]) || !strings.ContainsRune(", )", rune(text[start+8])) {
+			if start+9 > len(text) || !LRHex8(text[start:start+8]) || !strings.ContainsRune(", )", rune(text[start+8])) {
 				continue
 			}
 			var possible []int64
@@ -686,7 +686,7 @@ func colLRScan(path string, receiver any, targets map[string][]colLRTarget) ([]i
 	return found, true
 }
 
-func ColLRHex8(s string) bool {
+func LRHex8(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
@@ -696,9 +696,9 @@ func ColLRHex8(s string) bool {
 	return len(s) == 8
 }
 
-// ColLREpoch is _epoch(stamp): datetime.fromisoformat(str(stamp)).timestamp()
+// LREpoch is _epoch(stamp): datetime.fromisoformat(str(stamp)).timestamp()
 // (naive = local time); has=false is None.
-func ColLREpoch(stamp any) (float64, bool) {
+func LREpoch(stamp any) (float64, bool) {
 	switch x := stamp.(type) {
 	case nil:
 		return 0, false // "None"
@@ -720,8 +720,8 @@ func ColLREpoch(stamp any) (float64, bool) {
 
 // colLRSessionRows is _session_rows(conn) folded into `sessions, starts`
 // dicts keyed by path (first-seen order, last row's values).
-func colLRSessionRows(db *platform.SqlDB) (order []string, receivers map[string]any, starts map[string]any) {
-	cols := ColTBColumns(db, "session_log")
+func colLRSessionRows(db *platform.SQLDB) (order []string, receivers map[string]any, starts map[string]any) {
+	cols := TBColumns(db, "session_log")
 	var days []string
 	for _, c := range []string{"first_activity_day", "date"} {
 		if cols[c] {
@@ -740,14 +740,14 @@ func colLRSessionRows(db *platform.SqlDB) (order []string, receivers map[string]
 		day = days[0]
 	}
 	receivers, starts = map[string]any{}, map[string]any{}
-	for _, r := range ColTBQuery(db, "SELECT session_uuid,jsonl_path,"+day+" FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id") {
+	for _, r := range TBQuery(db, "SELECT session_uuid,jsonl_path,"+day+" FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id") {
 		path, ok := r[1].(string)
 		if !ok {
 			store.ColFail("lean_receivers_path_type")
 		}
 		var start any
 		if store.ColTruthy(r[2]) {
-			s := ColTailRunePrefix(ColTailStr(r[2], "lean_receivers_start_type"), 10)
+			s := TailRunePrefix(TailStr(r[2], "lean_receivers_start_type"), 10)
 			if s != "" {
 				c, _ := utf8.DecodeRuneInString(s)
 				if c >= 0x80 {
@@ -767,9 +767,9 @@ func colLRSessionRows(db *platform.SqlDB) (order []string, receivers map[string]
 }
 
 // colLRGeneration is _generation(conn, include_sessions): sha256 of the repr.
-func colLRGeneration(db *platform.SqlDB, includeSessions bool) string {
-	events := ColTBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean' ORDER BY id")
-	sessions := ColTBQuery(db, "SELECT session_uuid,jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id")
+func colLRGeneration(db *platform.SQLDB, includeSessions bool) string {
+	events := TBQuery(db, "SELECT id,timestamp,COALESCE(session_uuid,session_id),detail FROM savings_events WHERE event_type='resume_lean' ORDER BY id")
+	sessions := TBQuery(db, "SELECT session_uuid,jsonl_path FROM session_log WHERE session_uuid IS NOT NULL AND jsonl_path IS NOT NULL ORDER BY id")
 	if !includeSessions {
 		sessions = nil
 	}

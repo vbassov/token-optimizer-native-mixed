@@ -27,8 +27,8 @@ func RunColUpgradeDrain(args []string) int {
 	}
 	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
-		if snap, ok := platform.PtSnapshotDir(); ok {
-			ColBfLogSpawnFailure(snap, "upgrade drain: no home or data dir")
+		if snap, ok := platform.SnapshotDir(); ok {
+			BfLogSpawnFailure(snap, "upgrade drain: no home or data dir")
 		}
 		return 1
 	}

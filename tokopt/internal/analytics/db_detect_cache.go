@@ -67,7 +67,7 @@ func dbDetectCIRegexps() ([]*regexp2.Regexp, *regexp2.Regexp) {
 		dbDetectTimestamps, dbDetectImportRe = res, imp
 	})
 	if dbDetectImportRe == nil {
-		pyx.PtQFail("db_detect_cache_instability_regex")
+		pyx.Fail("db_detect_cache_instability_regex")
 	}
 	return dbDetectTimestamps, dbDetectImportRe
 }
@@ -76,7 +76,7 @@ func dbDetectCIRegexps() ([]*regexp2.Regexp, *regexp2.Regexp) {
 // whose classification may differ between Go and CPython hands off).
 func dbDetectHasTimestamp(text string) bool {
 	if pyx.UnicodeRisky(text) {
-		pyx.PtQFail("db_detect_timestamp_unicode")
+		pyx.Fail("db_detect_timestamp_unicode")
 	}
 	pats, _ := dbDetectCIRegexps()
 	for _, re := range pats {
@@ -171,10 +171,10 @@ func dbDetectScanPrefixLines(lines []string, label string) []any {
 
 // dbDetectCacheInstability mirrors detectors.cache_instability.detect_cache_instability(session_data)
 // -> list[dict] (signals 1-3 over session_data["claude_md_content"], then 4 and 5 for the cwd).
-func dbDetectCacheInstability(c *dbcore.DbCtx, session pyx.JsonObj) ([]any, string) {
-	md, ok := pyx.PtQGet(session, "claude_md_content", "").(string)
+func dbDetectCacheInstability(c *dbcore.Ctx, session pyx.Dict) ([]any, string) {
+	md, ok := pyx.DictGetOr(session, "claude_md_content", "").(string)
 	if !ok {
-		pyx.PtQFail("db_detect_claude_md_not_str")
+		pyx.Fail("db_detect_claude_md_not_str")
 	}
 	var lines []string
 	if md != "" && pyx.RuneLen(md) >= 200 {
@@ -188,7 +188,7 @@ func dbDetectCacheInstability(c *dbcore.DbCtx, session pyx.JsonObj) ([]any, stri
 		var paths []string
 		for _, line := range lines[:dbDetectPrefixCutoff(len(lines), 0.6)] {
 			if pyx.UnicodeRisky(line) {
-				pyx.PtQFail("db_detect_import_unicode") // \s follows the Unicode tables
+				pyx.Fail("db_detect_import_unicode") // \s follows the Unicode tables
 			}
 			m := pyx.ReSearch(imp, line)
 			if m == nil {
@@ -211,11 +211,11 @@ func dbDetectCacheInstability(c *dbcore.DbCtx, session pyx.JsonObj) ([]any, stri
 
 	cwd := c.Env.Cwd
 	if cwd == "" {
-		pyx.PtQFail("db_detect_no_cwd") // Path.cwd() raises
+		pyx.Fail("db_detect_no_cwd") // Path.cwd() raises
 	}
 	key, ok := platform.ResolveExisting(cwd)
 	if !ok {
-		pyx.PtQFail("db_detect_cwd_resolve")
+		pyx.Fail("db_detect_cwd_resolve")
 	}
 	for _, f := range c.Memo("db_detect.mcp:"+key, func() any { return dbDetectScanMCP(c, cwd, key) }).([]any) {
 		findings = append(findings, f)
@@ -246,15 +246,15 @@ func dbDetectSafeRead(path string) (string, bool) {
 
 // dbDetectLoadJSONText is json.loads(text) with JSONDecodeError / ValueError as ok=false.
 func dbDetectLoadJSONText(text string) (any, bool) {
-	v, err := pyx.JsonLoads(text)
+	v, err := pyx.Loads(text)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("db_detect_json_unsure")
+		pyx.Fail("db_detect_json_unsure")
 	}
 	return v, err == nil
 }
 
 // dbDetectMCPServerSet is _read_mcp_server_set(cwd), sorted.
-func dbDetectMCPServerSet(c *dbcore.DbCtx, cwd string) []string {
+func dbDetectMCPServerSet(c *dbcore.Ctx, cwd string) []string {
 	seen := map[string]bool{}
 	var names []string
 	for _, p := range []string{filepath.Join(cwd, ".mcp.json"), filepath.Join(cwd, ".claude.json"), filepath.Join(c.Home, ".claude.json")} {
@@ -263,16 +263,16 @@ func dbDetectMCPServerSet(c *dbcore.DbCtx, cwd string) []string {
 			continue
 		}
 		v, ok := dbDetectLoadJSONText(text)
-		d, isDict := v.(pyx.JsonObj)
+		d, isDict := v.(pyx.Dict)
 		if !ok || !isDict {
 			continue
 		}
-		servers, ok := pyx.PtQGet(d, "mcpServers", nil).(pyx.JsonObj)
+		servers, ok := pyx.DictGetOr(d, "mcpServers", nil).(pyx.Dict)
 		if !ok {
 			continue
 		}
 		for _, kv := range servers {
-			if _, isDict := kv.V.(pyx.JsonObj); isDict && !seen[kv.K] {
+			if _, isDict := kv.V.(pyx.Dict); isDict && !seen[kv.K] {
 				seen[kv.K] = true
 				names = append(names, kv.K)
 			}
@@ -283,11 +283,11 @@ func dbDetectMCPServerSet(c *dbcore.DbCtx, cwd string) []string {
 }
 
 // dbDetectStateDir is cache_instability._state_dir().
-func dbDetectStateDir(c *dbcore.DbCtx) string {
+func dbDetectStateDir(c *dbcore.Ctx) string {
 	if ov := pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
-		p, ok := platform.PtPathOverride(ov)
+		p, ok := platform.PathOverride(ov)
 		if !ok {
-			pyx.PtQFail("db_detect_state_dir_override")
+			pyx.Fail("db_detect_state_dir_override")
 		}
 		return p
 	}
@@ -298,35 +298,35 @@ func dbDetectStateDir(c *dbcore.DbCtx) string {
 }
 
 // dbDetectSaveState is _save_mcp_state(state_path, state): mkstemp + os.replace, fail-open.
-func dbDetectSaveState(path string, state pyx.JsonObj) {
+func dbDetectSaveState(path string, state pyx.Dict) {
 	dir := filepath.Dir(path)
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	_ = platform.WriteStringAtomic(path, pyx.JsonDumps(state, true, false), 0o600)
+	_ = platform.WriteStringAtomic(path, pyx.Dumps(state, true, false), 0o600)
 }
 
 // dbDetectScanMCP is _scan_mcp_servers(cwd) (signal 4) for the resolved key: it diffs the MCP
 // server set against the stored baseline and stores the new one.
-func dbDetectScanMCP(c *dbcore.DbCtx, cwd, key string) []any {
+func dbDetectScanMCP(c *dbcore.Ctx, cwd, key string) []any {
 	current := dbDetectMCPServerSet(c, cwd)
 	statePath := filepath.Join(dbDetectStateDir(c), dbDetectMCPStateName)
-	state := pyx.JsonObj{}
+	state := pyx.Dict{}
 	if text, ok := dbDetectSafeRead(statePath); ok {
 		if v, ok := dbDetectLoadJSONText(text); ok {
-			if d, isDict := v.(pyx.JsonObj); isDict {
+			if d, isDict := v.(pyx.Dict); isDict {
 				state = d
 			}
 		}
 	}
 	var prev map[string]bool
-	if entry, ok := pyx.PtQGet(state, key, nil).(pyx.JsonObj); ok {
-		if ps, ok := pyx.PtQGet(entry, "servers", nil).([]any); ok {
+	if entry, ok := pyx.DictGetOr(state, key, nil).(pyx.Dict); ok {
+		if ps, ok := pyx.DictGetOr(entry, "servers", nil).([]any); ok {
 			prev = map[string]bool{}
 			for _, s := range ps {
 				name, isStr := s.(string)
 				if !isStr {
-					pyx.PtQFail("db_detect_mcp_state_server_not_str")
+					pyx.Fail("db_detect_mcp_state_server_not_str")
 				}
 				prev[name] = true
 			}
@@ -336,7 +336,7 @@ func dbDetectScanMCP(c *dbcore.DbCtx, cwd, key string) []any {
 	for i, s := range current {
 		sortedCur[i] = s
 	}
-	state = quality.JsonObjSet(state, key, pyx.JsonObj{{K: "servers", V: sortedCur}, {K: "ts", V: dbcore.DbEpoch(c.Now())}})
+	state = quality.JsonObjSet(state, key, pyx.Dict{{K: "servers", V: sortedCur}, {K: "ts", V: dbcore.Epoch(c.Now())}})
 	dbDetectSaveState(statePath, state)
 	if prev == nil {
 		return []any{}
@@ -378,7 +378,7 @@ func dbDetectScanMCP(c *dbcore.DbCtx, cwd, key string) []any {
 }
 
 // dbDetectProcessDirs is _process_prefix_dirs(cwd).
-func dbDetectProcessDirs(c *dbcore.DbCtx, cwd string) []string {
+func dbDetectProcessDirs(c *dbcore.Ctx, cwd string) []string {
 	dirs := []string{
 		filepath.Join(cwd, ".a5c", "processes"), filepath.Join(cwd, ".claude", "processes"),
 		filepath.Join(c.Home, ".a5c", "processes"), filepath.Join(c.Home, ".claude", "processes"),
@@ -393,7 +393,7 @@ func dbDetectProcessDirs(c *dbcore.DbCtx, cwd string) []string {
 }
 
 // dbDetectScanProcesses is _scan_process_prefixes(cwd) (signal 5).
-func dbDetectScanProcesses(c *dbcore.DbCtx, cwd string) []any {
+func dbDetectScanProcesses(c *dbcore.Ctx, cwd string) []any {
 	var unstable []string
 	scanned := 0
 scan:

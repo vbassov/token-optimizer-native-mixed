@@ -20,7 +20,7 @@ const fdConsentLogCap = 256 * 1024
 // fdConsentDiag is _consent_log_diagnostics for an unexpected error (best
 // effort; the file lives in the snapshot dir, capped like run.py's).
 func fdConsentDiag(why string) {
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok || snap == "" {
 		return
 	}
@@ -28,7 +28,7 @@ func fdConsentDiag(why string) {
 	if os.MkdirAll(filepath.Dir(p), 0o777) != nil {
 		return
 	}
-	_ = platform.PtAppendLog(p, []byte("[Token Optimizer] _check_consent unexpected error, failing open: "+why+"\n"),
+	_ = platform.AppendLog(p, []byte("[Token Optimizer] _check_consent unexpected error, failing open: "+why+"\n"),
 		0o666, fdConsentLogCap) // rotated at the cap (pt_logrotate.go)
 }
 
@@ -90,20 +90,20 @@ func FdConsent() (allowed bool) {
 		fdConsentDiag("config.json is not UTF-8")
 		return true
 	}
-	v, err := pyx.JsonLoads(string(data))
+	v, err := pyx.Loads(string(data))
 	if err != nil {
 		return true // JSONDecodeError (and anything deeper) fails open
 	}
-	cfg, isObj := v.(pyx.JsonObj)
+	cfg, isObj := v.(pyx.Dict)
 	if !isObj {
 		fdConsentDiag("config.json is not an object")
 		return true
 	}
-	ent, hasEnt := pyx.JsonObjGet(cfg, "enterprise_consent_shown")
+	ent, hasEnt := pyx.DictGet(cfg, "enterprise_consent_shown")
 	if hasEnt && pyx.TruthyAny(ent) {
 		return true
 	}
-	v5, hasV5 := pyx.JsonObjGet(cfg, "v5_welcome_shown")
+	v5, hasV5 := pyx.DictGet(cfg, "v5_welcome_shown")
 	if hasV5 && pyx.TruthyAny(v5) && !hasEnt {
 		// Backfill: existing users who saw the v5 welcome consented implicitly.
 		cfg = quality.JsonObjSet(cfg, "enterprise_consent_shown", true)
@@ -118,6 +118,6 @@ func FdConsent() (allowed bool) {
 
 // fdWriteConsentBackfill is run.py's atomic json.dump(config, indent=2) +
 // os.replace (text mode on Windows: CRLF, no trailing newline). Never fails.
-func fdWriteConsentBackfill(configPath string, cfg pyx.JsonObj) {
+func fdWriteConsentBackfill(configPath string, cfg pyx.Dict) {
 	_ = platform.WriteStringAtomic(configPath, strings.ReplaceAll(quality.JsonDumpsIndent(cfg, true), "\n", "\r\n"), 0o600)
 }

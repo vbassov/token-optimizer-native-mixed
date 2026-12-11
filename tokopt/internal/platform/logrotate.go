@@ -7,7 +7,7 @@ package platform
 // The rename is atomic (the POSIX-semantics rename of pt_atomic_windows.go):
 // a reader sees the whole old file or the new one, never a file cut in the
 // middle of a line, and a writer that still has the old file open finishes
-// its line in <name>.1, so no line is lost (PtAppendLog's own handles share
+// its line in <name>.1, so no line is lost (AppendLog's own handles share
 // delete, so they never block a rotation either). The caps used to rewrite the
 // file's tail in place, which a concurrent append could interleave with.
 // When the file cannot be renamed now (another process holds it open without
@@ -17,15 +17,15 @@ import "os"
 
 // Caps of the logs that rotate.
 const (
-	PtLogCapFunnel     = 8 << 20 // diagnostics/structure_funnel.jsonl: one line per Read hook call
+	LogCapFunnel       = 8 << 20 // diagnostics/structure_funnel.jsonl: one line per Read hook call
 	PtLogCapPeriphery  = 4 << 20 // diagnostics/periphery_exposures.jsonl
 	PtLogCapDiagnostic = 1 << 20 // the other diagnostics jsonl files
 )
 
-// PtAppendLog appends data to the log at path (created with perm), rotating
+// AppendLog appends data to the log at path (created with perm), rotating
 // it first when it has reached maxBytes (0 or less: never).
-func PtAppendLog(path string, data []byte, perm os.FileMode, maxBytes int64) error {
-	PtRotateLog(path, maxBytes)
+func AppendLog(path string, data []byte, perm os.FileMode, maxBytes int64) error {
+	RotateLog(path, maxBytes)
 	f, err := ptOpenAppend(path, perm)
 	if err != nil {
 		return err

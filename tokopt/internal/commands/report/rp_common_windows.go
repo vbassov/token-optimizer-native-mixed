@@ -8,7 +8,7 @@ package report
 // -arm; dispatch in _measure/cli.py main()).
 //
 // Every command buffers its stdout and stderr and writes them only when it
-// finishes: a pyx.PtQFail (or any other panic) before that is exit 75 with nothing
+// finishes: a pyx.Fail (or any other panic) before that is exit 75 with nothing
 // printed. A command that writes a file does it last, after its text is built.
 
 import (
@@ -52,9 +52,9 @@ func rpRun(fn func(o *rpOut) int) int {
 		return rpHandoff
 	}
 	if o.err.Len() > 0 {
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), o.err.String())
+		_, _ = io.WriteString(platform.TextStdout(os.Stderr), o.err.String())
 	}
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), o.out.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), o.out.String())
 	return code
 }
 
@@ -69,12 +69,12 @@ func rpTry(fn func() int) (code int, ok bool) {
 
 // rpGlobalArgs is the global --context-size N filter of cli.main. A value that
 // int() rejects prints the error and exits 1 (exit >= 0). The value itself is
-// kept by advice.AvGlobalArgs, which main runs first.
+// kept by advice.GlobalArgs, which main runs first.
 func rpGlobalArgs(args []string) (filtered []string, exit int) {
 	for i := 0; i < len(args); {
 		if args[i] == "--context-size" && i+1 < len(args) {
 			if _, ok := cmdmisc.ExPyInt(args[i+1]); !ok {
-				_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+args[i+1]+"\n")
+				_, _ = io.WriteString(platform.TextStdout(os.Stdout), "[Error] Invalid --context-size value: "+args[i+1]+"\n")
 				return nil, 1
 			}
 			i += 2
@@ -105,24 +105,24 @@ func rpMain(args []string, fn func(o *rpOut, args []string) int) (code int) {
 func rpQEnv() *platform.Env {
 	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
-		pyx.PtQFail("remote host or unresolvable claude dir")
+		pyx.Fail("remote host or unresolvable claude dir")
 	}
 	return e
 }
 
 // rpDbCtx is the dashboard context the reused units read (paths, clock, trends.db).
-func rpDbCtx() *dbcore.DbCtx {
-	c, err := dbcore.DbNewCtx(time.Now)
+func rpDbCtx() *dbcore.Ctx {
+	c, err := dbcore.NewCtx(time.Now)
 	if err != nil {
-		pyx.PtQFail(err.Error())
+		pyx.Fail(err.Error())
 	}
 	if c.PluginRoot == "" {
-		c.PluginRoot = platform.PtPluginRoot
+		c.PluginRoot = platform.PluginRoot
 	}
 	if c.PluginRoot == "" {
-		pyx.PtQFail("plugin root unknown")
+		pyx.Fail("plugin root unknown")
 	}
-	platform.PtPluginRoot = c.PluginRoot
+	platform.PluginRoot = c.PluginRoot
 	o := rpCur
 	c.Warn = func(s string) { o.E(s) }
 	return c
@@ -131,21 +131,21 @@ func rpDbCtx() *dbcore.DbCtx {
 // rpSSCtx is the SessionStart context the reused measurement code reads.
 func rpSSCtx() *settings.SsCtx {
 	e := rpQEnv()
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		pyx.PtQFail("snapshot dir")
+		pyx.Fail("snapshot dir")
 	}
-	if platform.PtPluginRoot == "" {
-		pyx.PtQFail("plugin root unknown") // _is_plugin_installed resolves measure.__file__
+	if platform.PluginRoot == "" {
+		pyx.Fail("plugin root unknown") // _is_plugin_installed resolves measure.__file__
 	}
-	return &settings.SsCtx{In: map[string]any{}, Now: time.Now(), Plan: settings.HookPlan{Root: platform.PtPluginRoot},
+	return &settings.SsCtx{In: map[string]any{}, Now: time.Now(), Plan: settings.HookPlan{Root: platform.PluginRoot},
 		Home: e.ClaudeDir, Snap: snap, Env: e}
 }
 
 // rpForwardSS hands what the reused code wrote to its stdout / stderr on.
 func rpForwardSS(o *rpOut, sc *settings.SsCtx) {
 	if sc.Out.Len() > 0 {
-		pyx.PtQFail("measurement printed to stdout")
+		pyx.Fail("measurement printed to stdout")
 	}
 	o.err.WriteString(sc.Err.String())
 	sc.Err.Reset()

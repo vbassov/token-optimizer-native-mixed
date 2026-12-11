@@ -211,7 +211,7 @@ func bnClassify(filePath string) (string, bool) {
 // bnRepr is repr(v) of a parsed JSON value (ASCII strings only).
 func bnRepr(v any) (string, error) {
 	if s, isStr := v.(string); isStr {
-		if !pyx.PtASCII(s) {
+		if !pyx.ASCII(s) {
 			return "", errBNUnsure
 		}
 		return pyx.ReprStr(s), nil
@@ -237,7 +237,7 @@ func bnStr(v any) (string, error) {
 			parts[i] = r
 		}
 		return "[" + strings.Join(parts, ", ") + "]", nil
-	case pyx.JsonObj:
+	case pyx.Dict:
 		parts := make([]string, len(x))
 		for i, kv := range x {
 			k, err := bnRepr(kv.K)
@@ -273,7 +273,7 @@ func bnTypeLabel(v any) string {
 		return "str"
 	case []any:
 		return "list[" + codemap.PrrThousands(int64(len(x))) + "]"
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return "dict[" + codemap.PrrThousands(int64(len(x))) + "]"
 	}
 	return "object"
@@ -281,11 +281,11 @@ func bnTypeLabel(v any) string {
 
 // bnGet is d.get(key, def) on a value that must be a dict (AttributeError otherwise).
 func bnGet(v any, key string, def any) (any, error) {
-	d, ok := v.(pyx.JsonObj)
+	d, ok := v.(pyx.Dict)
 	if !ok {
 		return nil, errBNExc
 	}
-	if x, has := pyx.JsonObjGet(d, key); has {
+	if x, has := pyx.DictGet(d, key); has {
 		return x, nil
 	}
 	return def, nil
@@ -296,7 +296,7 @@ func bnOrDict(v any) any {
 	if pyx.TruthyAny(v) {
 		return v
 	}
-	return pyx.JsonObj{}
+	return pyx.Dict{}
 }
 
 // bnIter is iter(v): list items, str characters, dict keys; TypeError otherwise.
@@ -310,7 +310,7 @@ func bnIter(v any) ([]any, error) {
 			out = append(out, string(r))
 		}
 		return out, nil
-	case pyx.JsonObj:
+	case pyx.Dict:
 		out := make([]any, len(x))
 		for i, kv := range x {
 			out[i] = kv.K
@@ -366,7 +366,7 @@ func bnClip(line string, maxLen int) string {
 
 // bnIsErrorLine is _is_error_line.
 func bnIsErrorLine(line string, strict bool) bool {
-	if posttool.PtIsErrorOrFailureLine(posttool.PtVisRegex(), line, strict, true) {
+	if posttool.IsErrorOrFailureLine(posttool.VisRegex(), line, strict, true) {
 		return true
 	}
 	if strict {
@@ -429,7 +429,7 @@ func bnHeadTail(lines []string, headN, tailN, lineCap int, place string, strictE
 // bnLoads is json.loads with the port's hand-off: (nil, errBNExc) for a
 // decode error, errBNUnsure when the port cannot judge.
 func bnLoads(s string) (any, error) {
-	v, err := pyx.JsonLoads(s)
+	v, err := pyx.Loads(s)
 	if err == pyx.ErrPyJSONUnsure {
 		return nil, errBNUnsure
 	}
@@ -460,22 +460,22 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 			if err != nil {
 				return err
 			}
-			d, isDict := data.(pyx.JsonObj)
+			d, isDict := data.(pyx.Dict)
 			if !isDict {
 				return nil
 			}
-			lfVer, hasVer := pyx.JsonObjGet(d, "lockfileVersion")
-			rootName, hasName := pyx.JsonObjGet(d, "name")
+			lfVer, hasVer := pyx.DictGet(d, "lockfileVersion")
+			rootName, hasName := pyx.DictGet(d, "name")
 			if !hasName {
 				rootName = ""
 			}
-			packages, _ := pyx.JsonObjGet(d, "packages")
-			deps, _ := pyx.JsonObjGet(d, "dependencies")
-			nodes, _ := pyx.JsonObjGet(d, "nodes")
+			packages, _ := pyx.DictGet(d, "packages")
+			deps, _ := pyx.DictGet(d, "dependencies")
+			nodes, _ := pyx.DictGet(d, "nodes")
 			count := int64(-1)
-			if p, ok := packages.(pyx.JsonObj); ok {
+			if p, ok := packages.(pyx.Dict); ok {
 				count = int64(len(p))
-				if _, has := pyx.JsonObjGet(p, ""); has {
+				if _, has := pyx.DictGet(p, ""); has {
 					count--
 				}
 				count = max(0, count)
@@ -485,12 +485,12 @@ func bnPreviewLockfile(in *bnInput) (string, int, error) {
 						pkgNames = append(pkgNames, parts[len(parts)-1])
 					}
 				}
-			} else if dd, ok := deps.(pyx.JsonObj); ok {
+			} else if dd, ok := deps.(pyx.Dict); ok {
 				count = int64(len(dd))
 				for _, kv := range dd {
 					pkgNames = append(pkgNames, kv.K)
 				}
-			} else if nd, ok := nodes.(pyx.JsonObj); ok {
+			} else if nd, ok := nodes.(pyx.Dict); ok {
 				count = int64(len(nd))
 				for _, kv := range nd {
 					pkgNames = append(pkgNames, kv.K)
@@ -934,7 +934,7 @@ func bnPreviewJSONL(in *bnInput) (string, int, error) {
 			nonJSON = append(nonJSON, numLine{idx, bnClip(s, 180)})
 			continue
 		}
-		d, isDict := obj.(pyx.JsonObj)
+		d, isDict := obj.(pyx.Dict)
 		if !isDict {
 			continue
 		}
@@ -1040,7 +1040,7 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		keys := newBNCounter()
 		ktypes := map[string]map[string]bool{}
 		for _, it := range first {
-			d, ok := it.(pyx.JsonObj)
+			d, ok := it.(pyx.Dict)
 			if !ok {
 				continue
 			}
@@ -1070,17 +1070,17 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 		if len(x) > 0 {
 			out = append(out, "First items:")
 			for i := 0; i < len(x) && i < 3; i++ {
-				out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyx.JsonDumps(x[i], false, false), 240))
+				out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyx.Dumps(x[i], false, false), 240))
 			}
 			if len(x) > 5 {
 				out = append(out, "  ... ("+codemap.PrrThousands(int64(len(x)-5))+" items omitted in middle) ...")
 				out = append(out, "Last items:")
 				for i := len(x) - 2; i < len(x); i++ {
-					out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyx.JsonDumps(x[i], false, false), 240))
+					out = append(out, "  ["+strconv.Itoa(i)+"]: "+bnClip(pyx.Dumps(x[i], false, false), 240))
 				}
 			}
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		out = append(out, "Shape: JSON object, top_level_keys="+codemap.PrrThousands(int64(len(x)))+", lines="+codemap.PrrThousands(int64(len(in.lines))))
 		var ks []string
 		for i, kv := range x {
@@ -1104,7 +1104,7 @@ func bnPreviewJSONData(in *bnInput) (string, int, error) {
 				if err != nil {
 					return "", 0, err
 				}
-				out = append(out, "Field "+r+": "+bnClip(pyx.JsonDumps(kv.V, false, false), 600))
+				out = append(out, "Field "+r+": "+bnClip(pyx.Dumps(kv.V, false, false), 600))
 			}
 		}
 		if len(in.lines) > 3 {
@@ -1127,7 +1127,7 @@ func bnPyLen(v any) (int, error) {
 		return len(x), nil
 	case string:
 		return pyx.RuneLen(x), nil
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return len(x), nil
 	}
 	return 0, errBNExc
@@ -1146,12 +1146,12 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 			if err != nil {
 				return false, err
 			}
-			d, isDict := data.(pyx.JsonObj)
+			d, isDict := data.(pyx.Dict)
 			if !isDict {
 				return false, nil
 			}
 			or := func(k string) any {
-				v, _ := pyx.JsonObjGet(d, k)
+				v, _ := pyx.DictGet(d, k)
 				if !pyx.TruthyAny(v) {
 					return []any{}
 				}
@@ -1208,7 +1208,7 @@ func bnPreviewMinified(in *bnInput) (string, int, error) {
 				if ns > 15 {
 					more = " (+" + codemap.PrrThousands(int64(ns-15)) + " more)"
 				}
-				out = append(out, "Sources in "+redact.RdShownPlace(in.filePath)+": "+strings.Join(strs, ", ")+more)
+				out = append(out, "Sources in "+redact.ShownPlace(in.filePath)+": "+strings.Join(strs, ", ")+more)
 			}
 			return true, nil
 		}()
@@ -1566,14 +1566,14 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*checkpo
 		codemap.PrrHandOff(bnHandOffUnicode)
 		return nil, errBNUnsure
 	}
-	if bnRegex() == nil || posttool.PtVisRegex() == nil || posttool.PtEmitGateRegex() == nil {
+	if bnRegex() == nil || posttool.VisRegex() == nil || posttool.EmitGateRegex() == nil {
 		codemap.PrrHandOff("big_noncode_regex")
 		return nil, errBNUnsure
 	}
 	// The builder is handed the real file_path: its kind checks read the real
 	// name, and only the text it emits is redacted (upstream 4263a8eb).
 	bname := codesum.PrrBaseName(filePath)
-	name := redact.RdSafePath(bname)
+	name := redact.SafePath(bname)
 	lname, shownLName := bnLower(bname), bnLower(name)
 	in := &bnInput{content: content, filePath: filePath, name: bname, lname: lname, shownName: name, shownLName: shownLName, lines: lines}
 	var body string
@@ -1604,16 +1604,16 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*checkpo
 		}
 		return nil, nil // an uncaught builder exception: try_big_noncode_read returns False
 	}
-	orig := pyx.PtEstimateTokens(content)
+	orig := pyx.EstimateTokens(content)
 	if orig <= 0 {
 		return nil, nil
 	}
 	sizeKB := strconv.FormatFloat(float64(rawBytes)/1024.0, 'f', 1, 64)
 	header := "[Token Optimizer] Structured preview of " + name + " (" + sizeKB + " KB, " + codemap.PrrThousands(int64(len(lines))) +
 		" lines, ~" + codemap.PrrThousands(orig) + " tokens, kind=" + kind + ")."
-	hint := redact.RdReadHint(filePath, next)
+	hint := redact.ReadHint(filePath, next)
 	preview := header + "\n" + body + "\n\n" + hint
-	if missing := posttool.PtFindMissingCritical(posttool.PtVisRegex(), content, preview, false, false); len(missing) > 0 {
+	if missing := posttool.FindMissingCritical(posttool.VisRegex(), content, preview, false, false); len(missing) > 0 {
 		crit := make([]string, len(missing))
 		for i, m := range missing {
 			crit[i] = "  L" + strconv.Itoa(m.N) + ": " + m.Line
@@ -1621,12 +1621,12 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*checkpo
 		preview = header + "\n" + body + "\nPreserved critical lines (" + strconv.Itoa(len(missing)) + "):\n" +
 			strings.Join(crit, "\n") + "\n\n" + hint
 	}
-	expand, ok := posttool.PtExpandCommand(key)
+	expand, ok := posttool.ExpandCommand(key)
 	if !ok {
 		codemap.PrrHandOff("big_noncode_expand")
 		return nil, errBNUnsure
 	}
-	preview = posttool.PtBuildArchivePointer(preview, pyx.RuneLen(content), expand)
+	preview = posttool.BuildArchivePointer(preview, pyx.RuneLen(content), expand)
 	if pyx.RuneLen(preview) > maxChars {
 		return nil, nil
 	}
@@ -1637,12 +1637,12 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*checkpo
 	if preview == content {
 		return nil, nil
 	}
-	if ok, _ := posttool.PtClassifyOutput(posttool.PtEmitGateRegex(), content, preview, bnFeature, "Read", "", nil, true); !ok {
+	if ok, _ := posttool.ClassifyOutput(posttool.EmitGateRegex(), content, preview, bnFeature, "Read", "", nil, true); !ok {
 		return nil, nil
 	}
 	reason := name + " is a large non-code " + kind + " (" + sizeKB + " KB, ~" + codemap.PrrThousands(orig) + " tokens); " +
 		"served structured preview. Call Read with offset/limit, use expand, or re-Read for full file."
-	previewTokens := pyx.PtEstimateTokens(reason) + pyx.PtEstimateTokens(preview)
+	previewTokens := pyx.EstimateTokens(reason) + pyx.EstimateTokens(preview)
 	if 1.0-float64(previewTokens)/float64(orig) < bnMinSavings {
 		return nil, nil
 	}
@@ -1654,7 +1654,7 @@ func bnBuildPreview(filePath, content, kind, key string, maxChars int) (*checkpo
 // prrWasFileEdited is SessionStore.was_file_edited(path) on the store as the
 // plan sees it (a missing store has no edits).
 func prrWasFileEdited(snap, sid, filePath string) (bool, bool) {
-	db, exists := platform.SqlConnectRO(store.NewPtStore(snap, sid).DbPath, 50*time.Millisecond)
+	db, exists := platform.SQLConnectRO(store.NewPtStore(snap, sid).DbPath, 50*time.Millisecond)
 	if !exists {
 		return false, true
 	}
@@ -1699,7 +1699,7 @@ func prrPlanBig(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode string, sav
 	case deltaContent != nil:
 		content = *deltaContent
 	default:
-		fc, _, ok := posttool.PtTextRead(filePath)
+		fc, _, ok := posttool.TextRead(filePath)
 		if !ok {
 			codemap.PrrHandOff("big_noncode_read")
 			return false
@@ -1710,8 +1710,8 @@ func prrPlanBig(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode string, sav
 		codemap.PrrHandOff("big_noncode_redact")
 		return false
 	}
-	safe, ok1 := redact.RedactCredentials(content, false)
-	safePath, ok2 := redact.RedactCredentials(filePath, false)
+	safe, ok1 := redact.Credentials(content, false)
+	safePath, ok2 := redact.Credentials(filePath, false)
 	if !ok1 || !ok2 {
 		codemap.PrrHandOff("big_noncode_redact")
 		return false
@@ -1725,7 +1725,7 @@ func prrPlanBig(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode string, sav
 	if err != nil {
 		return false
 	}
-	name := redact.RdSafePath(codesum.PrrBaseName(filePath)) // the savings detail and the compression row
+	name := redact.SafePath(codesum.PrrBaseName(filePath)) // the savings detail and the compression row
 	b := &checkpoint.PrrBig{Kind: kind, Key: key, SafeContent: safe, SafePath: safePath, Name: name, OrigChars: pyx.RuneLen(content), Size: size, Res: res}
 	if res != nil {
 		net := max(0, res.OrigTokens-res.PreviewTokens)
@@ -1753,36 +1753,36 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 	if store.MkdirLeafMode(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
 		return false
 	}
-	lock := posttool.PtArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
+	lock := posttool.ArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
 	if !lock.Acquire() {
 		return false
 	}
-	meta := pyx.JsonObj{{K: "tool_name", V: "Read"}, {K: "tool_use_id", V: key}, {K: "args_hash", V: nil}, {K: "file_path", V: safePath}, {K: "language", V: language},
-		{K: "chars", V: pyx.RuneLen(safe)}, {K: "original_chars", V: origChars}, {K: "tokens_est", V: int64(float64(pyx.RuneLen(safe)) / posttool.PtCodeCharsPerTok)},
-		{K: "truncated", V: false}, {K: "timestamp", V: redact.RdPyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
+	meta := pyx.Dict{{K: "tool_name", V: "Read"}, {K: "tool_use_id", V: key}, {K: "args_hash", V: nil}, {K: "file_path", V: safePath}, {K: "language", V: language},
+		{K: "chars", V: pyx.RuneLen(safe)}, {K: "original_chars", V: origChars}, {K: "tokens_est", V: int64(float64(pyx.RuneLen(safe)) / posttool.CodeCharsPerTok)},
+		{K: "truncated", V: false}, {K: "timestamp", V: redact.PyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
 	written := func() bool {
 		defer lock.Release()
 		marker := filepath.Join(dir, ".active")
-		if err := posttool.PtTouch(marker); err == nil {
+		if err := posttool.Touch(marker); err == nil {
 			_ = os.Chmod(marker, 0o600)
 		}
 		entry := filepath.Join(dir, key+".json")
-		if posttool.PtUnsafeEntry(entry) {
+		if posttool.UnsafeEntry(entry) {
 			return false
 		}
-		if platform.WriteStringAtomic(entry, pyx.JsonDumps(append(append(pyx.JsonObj(nil), meta...), pyx.JsonKV{K: "response", V: safe}), true, false), 0o600) != nil {
+		if platform.WriteStringAtomic(entry, pyx.Dumps(append(append(pyx.Dict(nil), meta...), pyx.DictItem{K: "response", V: safe}), true, false), 0o600) != nil {
 			return false
 		}
 		_ = os.Chmod(entry, 0o600)
 		manifest := filepath.Join(dir, "manifest.jsonl")
-		if posttool.PtUnsafeEntry(manifest) {
+		if posttool.UnsafeEntry(manifest) {
 			return false
 		}
 		f, err := os.OpenFile(manifest, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 		if err != nil {
 			return false
 		}
-		_, werr := f.WriteString(pyx.JsonDumps(meta, true, false) + posttool.PtTextNewline())
+		_, werr := f.WriteString(pyx.Dumps(meta, true, false) + posttool.TextNewline())
 		if cerr := f.Close(); werr != nil || cerr != nil {
 			return false
 		}
@@ -1798,7 +1798,7 @@ func prrArchiveRead(snap, sid, key, safe string, origChars int, safePath, langua
 
 // run archives the original and, when the preview is planned, serves it in
 // Python's order. true = the read was answered (the caller stops).
-func run(b *checkpoint.PrrBig, j *checkpoint.PrrJob, db *platform.SqlDB, stdout io.Writer) bool {
+func run(b *checkpoint.PrrBig, j *checkpoint.PrrJob, db *platform.SQLDB, stdout io.Writer) bool {
 	if !prrArchiveRead(j.Snap, j.Sid, b.Key, b.SafeContent, b.OrigChars, b.SafePath, b.Kind) || b.Res == nil {
 		return false
 	}
@@ -1809,7 +1809,7 @@ func run(b *checkpoint.PrrBig, j *checkpoint.PrrJob, db *platform.SqlDB, stdout 
 	prrUpsertEntry(db, j.FilePath, &e, j.Epoch)
 	prrLogDecision(j.Snap, "block", j.FilePath, bnReplType, j.SessionID, b.Decision)
 	codemap.Write(b.Savings, j.Snap)
-	posttool.PtLogCompressionEvent(j.Snap, checkpoint.PtCompressionEvent{Feature: bnFeature, SessionID: j.Sid, CommandPattern: "Read:" + b.Kind + ":" + b.Name,
+	posttool.LogCompressionEvent(j.Snap, checkpoint.PtCompressionEvent{Feature: bnFeature, SessionID: j.Sid, CommandPattern: "Read:" + b.Kind + ":" + b.Name,
 		Tier: "measured", Verified: true, QualityPreserved: true,
 		Detail:         "kind=" + b.Kind + " size_bytes=" + strconv.FormatInt(b.Size, 10) + " archive=" + b.Key,
 		OriginalTokens: b.Res.OrigTokens, CompressedTokens: b.Res.PreviewTokens})

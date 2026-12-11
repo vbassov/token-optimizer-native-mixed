@@ -43,14 +43,14 @@ func TestPtLeaseOSExcludesLegacyBothWays(t *testing.T) {
 	if !old.Acquire() {
 		t.Fatal("legacy acquire failed")
 	}
-	waiter := PtArchiveSessionLease(root, "s1", 0.075, false)
+	waiter := ArchiveSessionLease(root, "s1", 0.075, false)
 	if waiter.Acquire() {
 		t.Fatal("the new lease was taken while a legacy holder had the lease file")
 	}
 	if waiter.Held != nil {
 		t.Fatal("a failed acquire kept its OS lock")
 	}
-	if lk, busy := platform.PtOSLockTake(path+".lock", 0); lk == nil || busy {
+	if lk, busy := platform.OSLockTake(path+".lock", 0); lk == nil || busy {
 		t.Fatalf("OS lock after a failed acquire = %v, busy %v; want free", lk, busy)
 	} else {
 		lk.Release()
@@ -59,7 +59,7 @@ func TestPtLeaseOSExcludesLegacyBothWays(t *testing.T) {
 
 	// The new binary holds both: an old binary is kept out by the lease
 	// file, a new one by the OS lock before it touches the lease file.
-	mine := PtArchiveSessionLease(root, "s1", 0.075, false)
+	mine := ArchiveSessionLease(root, "s1", 0.075, false)
 	if !mine.Acquire() {
 		t.Fatal("new acquire after the legacy release failed")
 	}
@@ -70,7 +70,7 @@ func TestPtLeaseOSExcludesLegacyBothWays(t *testing.T) {
 		t.Fatal("a legacy acquire took the lease while the new holder had it")
 	}
 	before := ptLeaseCandidates(t, locks)
-	if PtArchiveSessionLease(root, "s1", 0, false).Acquire() {
+	if ArchiveSessionLease(root, "s1", 0, false).Acquire() {
 		t.Fatal("a second new acquire took the lease while the first held it")
 	}
 	if after := ptLeaseCandidates(t, locks); after != before {
@@ -87,7 +87,7 @@ func TestPtLeaseOSExcludesLegacyBothWays(t *testing.T) {
 		t.Fatal("legacy acquire after the new release failed")
 	}
 	again.Release()
-	last := PtArchiveSessionLease(root, "s1", 0, false)
+	last := ArchiveSessionLease(root, "s1", 0, false)
 	if !last.Acquire() {
 		t.Fatal("new acquire after the legacy release failed")
 	}

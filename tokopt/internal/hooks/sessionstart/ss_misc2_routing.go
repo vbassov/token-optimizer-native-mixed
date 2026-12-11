@@ -24,35 +24,35 @@ import (
 // share a hash: not reproduced).
 func ssMisc2Hashable(v any) (string, bool) {
 	switch x := v.(type) {
-	case []any, pyx.JsonObj, map[string]any:
+	case []any, pyx.Dict, map[string]any:
 		return "", false
 	case nil:
 		return "n", true
 	case string:
 		return "s" + x, true
 	}
-	pyx.PtQFail("trims ledger id or batch that is a number")
+	pyx.Fail("trims ledger id or batch that is a number")
 	return "", false
 }
 
 // ssMisc2TrimsAny is bool(load_trims_from(rows)) with an exception counted True.
 func ssMisc2TrimsAny(rows []any) bool {
-	objs := make([]pyx.JsonObj, 0, len(rows))
+	objs := make([]pyx.Dict, 0, len(rows))
 	for _, r := range rows {
-		o, ok := r.(pyx.JsonObj)
+		o, ok := r.(pyx.Dict)
 		if !ok {
 			return true
 		}
 		objs = append(objs, o)
 	}
-	kind := func(o pyx.JsonObj) string {
-		k, _ := pyx.JsonObjGet(o, "kind")
+	kind := func(o pyx.Dict) string {
+		k, _ := pyx.DictGet(o, "kind")
 		s, _ := k.(string)
 		return s
 	}
 	voided := map[string]bool{}
 	for _, o := range objs {
-		if b, _ := pyx.JsonObjGet(o, "batch"); kind(o) == "void" && pyx.PtQTruthy(b) {
+		if b, _ := pyx.DictGet(o, "batch"); kind(o) == "void" && pyx.PtQTruthy(b) {
 			key, ok := ssMisc2Hashable(b)
 			if !ok {
 				return true
@@ -61,8 +61,8 @@ func ssMisc2TrimsAny(rows []any) bool {
 		}
 	}
 	for _, o := range objs {
-		if tid, _ := pyx.JsonObjGet(o, "trim_id"); kind(o) == "close" && pyx.PtQTruthy(tid) {
-			ts, _ := pyx.JsonObjGet(o, "ts")
+		if tid, _ := pyx.DictGet(o, "trim_id"); kind(o) == "close" && pyx.PtQTruthy(tid) {
+			ts, _ := pyx.DictGet(o, "ts")
 			if _, has, _ := settings.SsStructuralToEpoch(ts); has {
 				if _, ok := ssMisc2Hashable(tid); !ok {
 					return true
@@ -75,7 +75,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 		if kind(o) != "trim" {
 			continue
 		}
-		id, _ := pyx.JsonObjGet(o, "id")
+		id, _ := pyx.DictGet(o, "id")
 		key, ok := ssMisc2Hashable(id)
 		if !ok {
 			return true
@@ -84,7 +84,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 			continue
 		}
 		seen[key] = true
-		if b, _ := pyx.JsonObjGet(o, "batch"); pyx.PtQTruthy(b) {
+		if b, _ := pyx.DictGet(o, "batch"); pyx.PtQTruthy(b) {
 			bk, ok := ssMisc2Hashable(b)
 			if !ok {
 				return true
@@ -93,7 +93,7 @@ func ssMisc2TrimsAny(rows []any) bool {
 				continue
 			}
 		}
-		ts, _ := pyx.JsonObjGet(o, "ts")
+		ts, _ := pyx.DictGet(o, "ts")
 		if _, has, _ := settings.SsStructuralToEpoch(ts); has {
 			return true
 		}

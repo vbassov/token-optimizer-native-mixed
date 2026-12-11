@@ -15,5 +15,5 @@ func SsQRedactOnce(e *platform.Env) {
 		return
 	}
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteStatus(time.Now()) }) }
 }

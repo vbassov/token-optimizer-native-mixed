@@ -27,13 +27,13 @@ func AvRun(args []string, fn func(x *analytics.AvCtx, rest []string) int) (code 
 	defer func() {
 		switch r := recover().(type) {
 		case nil:
-		case pyx.PtQUnsure, store.ColHandoff: // they recorded their reason
+		case pyx.Unsure, store.ColHandoff: // they recorded their reason
 			code = keepwarm.DmExitHandoff
 		default:
 			code = keepwarm.AvNoPort(fmt.Sprint("internal error: ", r))
 		}
 	}()
-	if !platform.PtLocalHost() {
+	if !platform.LocalHost() {
 		return keepwarm.AvNoPort(keepwarm.AvWhyRemoteHost)
 	}
 	root, rest := keepwarm.DmCLIFlags(args)
@@ -47,7 +47,7 @@ func AvRun(args []string, fn func(x *analytics.AvCtx, rest []string) int) (code 
 	}
 	e.Warn = func(s string) { c.Warn(s) }
 	e.Out = nil
-	d, err := dbcore.DbNewCtx(time.Now)
+	d, err := dbcore.NewCtx(time.Now)
 	if err != nil {
 		return keepwarm.AvNoPort(err.Error())
 	}
@@ -56,22 +56,22 @@ func AvRun(args []string, fn func(x *analytics.AvCtx, rest []string) int) (code 
 		d.PluginRoot = c.Plan.Root
 	}
 	d.Warn = func(s string) { c.Warn(s + "\n") }
-	platform.PtPluginRoot = d.PluginRoot // the reused ports read prices.json from it
+	platform.PluginRoot = d.PluginRoot // the reused ports read prices.json from it
 	code = fn(&analytics.AvCtx{C: c, Db: d, Sc: &keepwarm.McScEnv{C: c, E: e, Dk: &keepwarm.DkModCtx{E: e, Snap: e.SnapDir}}}, rest)
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stderr), c.Err.String())
 	return code
 }
 
 // SubagentBlock is subagent_cache_block().
-func SubagentBlock(x *analytics.AvCtx) pyx.JsonObj {
+func SubagentBlock(x *analytics.AvCtx) pyx.Dict {
 	st, err := ledger.McScStatus(x.Sc, ledger.McScNow(), true)
 	if err != nil {
-		return pyx.JsonObj{{K: "state", V: "unknown"}, {K: "set_by", V: nil}, {K: "payoff", V: nil}, {K: "recommendation", V: nil},
+		return pyx.Dict{{K: "state", V: "unknown"}, {K: "set_by", V: nil}, {K: "payoff", V: nil}, {K: "recommendation", V: nil},
 			{K: "hint", V: nil}, {K: "reason", V: "status unavailable: " + err.Error()}}
 	}
-	for _, kv := range []pyx.JsonKV{{K: "estimate", V: true}, {K: "recommendation", V: nil}, {K: "hint", V: nil}} {
-		if _, has := pyx.JsonObjGet(st, kv.K); !has {
+	for _, kv := range []pyx.DictItem{{K: "estimate", V: true}, {K: "recommendation", V: nil}, {K: "hint", V: nil}} {
+		if _, has := pyx.DictGet(st, kv.K); !has {
 			st = append(st, kv)
 		}
 	}
@@ -79,10 +79,10 @@ func SubagentBlock(x *analytics.AvCtx) pyx.JsonObj {
 }
 
 // AvInt is o.get(key, 0) for a value the measurement stores as an int.
-func AvInt(o pyx.JsonObj, key string) int64 {
-	n, ok := pyx.PtQNumOf(pyx.PtQGet(o, key, int64(0)))
+func AvInt(o pyx.Dict, key string) int64 {
+	n, ok := pyx.NumOf(pyx.DictGetOr(o, key, int64(0)))
 	if !ok || n.IsF {
-		pyx.PtQFail("measured value that is not an int: " + key)
+		pyx.Fail("measured value that is not an int: " + key)
 	}
 	return n.I
 }

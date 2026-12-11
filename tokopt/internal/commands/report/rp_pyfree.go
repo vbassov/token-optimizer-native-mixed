@@ -18,12 +18,12 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
-// RpHookScriptPath is run.py's resolved script path for a hook command
+// HookScriptPath is run.py's resolved script path for a hook command
 // (`tokopt hook --root <root> <scriptRel> ...`). While the script ships it
 // must be a file below the root, as run.py requires. Once it is gone, a
 // script that tokopt serves natively keeps its place: its resolved directory
 // joined with its name. ok=false: nothing to dispatch.
-func RpHookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool) {
+func HookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool) {
 	candidate := filepath.Join(root, scriptRel)
 	if platform.IsFileFollow(candidate) {
 		p, err := platform.ResolveStrict(candidate)
@@ -48,6 +48,6 @@ func RpHookScriptPath(root, scriptRel string, scriptArgs []string) (string, bool
 
 // rpServedNatively reports whether fdRunHook has a Go handler for the hook.
 func rpServedNatively(scriptRel string, scriptArgs []string) bool {
-	return posttool.PostToolEligible(scriptRel, scriptArgs) || preread.PrrEligible(scriptRel, scriptArgs) ||
-		prompt.UpsEligible(scriptRel, scriptArgs) || NativeHookFor(scriptRel, scriptArgs) != nil
+	return posttool.PostToolEligible(scriptRel, scriptArgs) || preread.Eligible(scriptRel, scriptArgs) ||
+		prompt.Eligible(scriptRel, scriptArgs) || NativeHookFor(scriptRel, scriptArgs) != nil
 }

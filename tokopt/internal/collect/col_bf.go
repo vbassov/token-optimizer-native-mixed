@@ -24,7 +24,7 @@ import (
 )
 
 func init() {
-	colStepBackfillMetrics = func(e *store.ColEnv) { ColBackfillSessionMetrics(e, e.Days, 50) }
+	colStepBackfillMetrics = func(e *store.ColEnv) { BackfillSessionMetrics(e, e.Days, 50) }
 	colStepBackfillDaily = func(e *store.ColEnv) bool {
 		days := e.Days
 		if e.Drain != "full" {
@@ -32,22 +32,22 @@ func init() {
 		}
 		budget := budgets(e).DailySeconds
 		started := ledger.Monotonic(e)
-		ColBackfillDailyUsage(e, days, budget)
+		BackfillDailyUsage(e, days, budget)
 		return ledger.Monotonic(e)-started >= budget
 	}
 }
 
 // Seams for the unit tests; they point at P2/P3's functions.
 var (
-	colBfParse         = func(e *store.ColEnv, path string) pyx.JsonObj { return ColParse(e, path) }
-	colBfScore         = func(e *store.ColEnv, parsed pyx.JsonObj) (score, grade any) { return ColScoreSessionQuality(e, parsed) }
+	colBfParse         = func(e *store.ColEnv, path string) pyx.Dict { return Parse(e, path) }
+	colBfScore         = func(e *store.ColEnv, parsed pyx.Dict) (score, grade any) { return ScoreSessionQuality(e, parsed) }
 	colBfLiveOwners    = colLiveUsageOwners
 	colBfCanonicalUUID = colCanonicalSessionUUID
-	colBfEvidence      = func(e *store.ColEnv, path string, db *platform.SqlDB, live map[int64]bool) *colEvidence {
+	colBfEvidence      = func(e *store.ColEnv, path string, db *platform.SQLDB, live map[int64]bool) *colEvidence {
 		return colSessionActivityEvidence(e, path, nil, nil, false, db, live)
 	}
-	colBfSleep   = time.Sleep
-	ColBfWallNow = time.Now // datetime.now()
+	colBfSleep = time.Sleep
+	BfWallNow  = time.Now // datetime.now()
 )
 
 // colBfRetry is _retry_db_operation(conn, op): a "database is locked" /
@@ -96,11 +96,11 @@ const colBfMetricsUpdate = `UPDATE session_log
                    quality_grade = COALESCE(quality_grade, ?)
                WHERE jsonl_path = ?`
 
-// ColBackfillSessionMetrics is _backfill_session_metrics(conn, days, limit):
+// BackfillSessionMetrics is _backfill_session_metrics(conn, days, limit):
 // the number of rows updated.
-func ColBackfillSessionMetrics(e *store.ColEnv, days, limit int) int {
+func BackfillSessionMetrics(e *store.ColEnv, days, limit int) int {
 	db := e.DB
-	cutoff := ColBfWallNow().AddDate(0, 0, -days).Format("2006-01-02")
+	cutoff := BfWallNow().AddDate(0, 0, -days).Format("2006-01-02")
 	var rows [][]any
 	if !colBfRetry(func() (err error) { rows, err = db.Query(colBfMetricsSelect, cutoff, limit); return }) {
 		return 0
@@ -121,8 +121,8 @@ func ColBackfillSessionMetrics(e *store.ColEnv, days, limit int) int {
 		if len(parsed) == 0 {
 			continue
 		}
-		ttl1h := ColPyInt(ledger.ColOr(ColGetDef(parsed, "total_cache_create_1h", int64(0)), int64(0)))
-		ttl5m := ColPyInt(ledger.ColOr(ColGetDef(parsed, "total_cache_create_5m", int64(0)), int64(0)))
+		ttl1h := PyInt(ledger.ColOr(GetDef(parsed, "total_cache_create_1h", int64(0)), int64(0)))
+		ttl5m := PyInt(ledger.ColOr(GetDef(parsed, "total_cache_create_5m", int64(0)), int64(0)))
 		score, grade := colBfScore(e, parsed)
 		updates = append(updates, []any{ttl1h, ttl5m,
 			ledger.ColBind(ColGet(parsed, "avg_call_gap_seconds")),
@@ -152,7 +152,7 @@ const colBfDailyUpdate = "UPDATE session_log SET daily_usage_json=?, session_uui
 // colBfDailyUpdates is upgrade_drain_control.DailyUpdates: one commit per
 // session in the full drain, one batch on the other passes.
 type colBfDailyUpdates struct {
-	db        *platform.SqlDB
+	db        *platform.SQLDB
 	pending   [][]any
 	count     int
 	immediate bool
@@ -161,7 +161,7 @@ type colBfDailyUpdates struct {
 func (u *colBfDailyUpdates) append(row []any) {
 	u.pending = append(u.pending, row)
 	if u.immediate && !colBfRetry(u.flush) {
-		store.ColDBFail(&platform.SqlError{Class: "OperationalError", Msg: "daily backfill remained locked"})
+		store.ColDBFail(&platform.SQLError{Class: "OperationalError", Msg: "daily backfill remained locked"})
 	}
 }
 
@@ -172,7 +172,7 @@ func (u *colBfDailyUpdates) flush() error {
 		return err
 	}
 	if !ok {
-		return &platform.SqlError{Class: "OperationalError", Msg: "database is locked"}
+		return &platform.SQLError{Class: "OperationalError", Msg: "database is locked"}
 	}
 	if err := u.db.Commit(); err != nil {
 		return err
@@ -184,7 +184,7 @@ func (u *colBfDailyUpdates) flush() error {
 
 // colBfSafeEvidence is `try: _session_activity_evidence(...) except Exception: None`
 // (a sqlite error inside counts as None; a hand-off still hands off).
-func colBfSafeEvidence(e *store.ColEnv, path string, db *platform.SqlDB, live map[int64]bool) *colEvidence {
+func colBfSafeEvidence(e *store.ColEnv, path string, db *platform.SQLDB, live map[int64]bool) *colEvidence {
 	var ev *colEvidence
 	if _, caught := store.CatchSQL(func() { ev = colBfEvidence(e, path, db, live) }); caught {
 		return nil
@@ -192,9 +192,9 @@ func colBfSafeEvidence(e *store.ColEnv, path string, db *platform.SqlDB, live ma
 	return ev
 }
 
-// ColBackfillDailyUsage is _backfill_daily_usage(conn, days, budget_seconds):
+// BackfillDailyUsage is _backfill_daily_usage(conn, days, budget_seconds):
 // the number of rows settled. `days` is unused, as in Python.
-func ColBackfillDailyUsage(e *store.ColEnv, days int, budgetSeconds float64) int {
+func BackfillDailyUsage(e *store.ColEnv, days int, budgetSeconds float64) int {
 	_ = days
 	db := e.DB
 	var rows [][]any
@@ -241,15 +241,15 @@ func ColBackfillDailyUsage(e *store.ColEnv, days int, budgetSeconds float64) int
 			colBfDumpObj(ev.ParentUsage), colBfDumpObj(ev.Calls), colBfDumpObj(ev.Metrics), path})
 	}
 	if len(u.pending) > 0 && !colBfRetry(u.flush) {
-		store.ColDBFail(&platform.SqlError{Class: "OperationalError", Msg: "database is locked"})
+		store.ColDBFail(&platform.SQLError{Class: "OperationalError", Msg: "database is locked"})
 	}
 	return u.count
 }
 
 // colBfDumpObj is json.dumps(d) of a dict (a nil one is {}).
-func colBfDumpObj(o pyx.JsonObj) string {
+func colBfDumpObj(o pyx.Dict) string {
 	if o == nil {
-		o = pyx.JsonObj{}
+		o = pyx.Dict{}
 	}
 	return ledger.ColDumps(o)
 }

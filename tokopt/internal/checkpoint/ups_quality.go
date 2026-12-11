@@ -19,7 +19,7 @@ import (
 func UpsSelfHealNoop(e *platform.Env, pluginRoot string) (run bool) {
 	resolved, err := quality.RpEvalPluginScript(pluginRoot, "measure.py") // its directory once it is gone
 	if err != nil {
-		pyx.PtQFail("measure.py path that Path.resolve may spell differently")
+		pyx.Fail("measure.py path that Path.resolve may spell differently")
 	}
 	if abs, err := filepath.Abs(resolved); err == nil {
 		resolved = abs
@@ -27,15 +27,15 @@ func UpsSelfHealNoop(e *platform.Env, pluginRoot string) (run bool) {
 	if strings.Contains(strings.ReplaceAll(resolved, `\`, "/"), "/plugins/cache/") {
 		return false
 	}
-	reg := platform.PtQReadJSON(filepath.Join(e.ClaudeDir, "plugins", "installed_plugins.json"), false)
+	reg := platform.ReadJSONOrSkip(filepath.Join(e.ClaudeDir, "plugins", "installed_plugins.json"), false)
 	switch reg.State {
 	case platform.JsonFileOK:
-		d, ok := reg.V.(pyx.JsonObj)
+		d, ok := reg.V.(pyx.Dict)
 		if !ok {
 			return false // an AttributeError the runner's try swallows
 		}
-		switch p := pyx.PtQGet(d, "plugins", pyx.JsonObj{}).(type) {
-		case pyx.JsonObj:
+		switch p := pyx.DictGetOr(d, "plugins", pyx.Dict{}).(type) {
+		case pyx.Dict:
 			for _, kv := range p {
 				if strings.Contains(pyx.PtQLower(kv.K), "token-optimizer") {
 					return false
@@ -64,7 +64,7 @@ func UpsSelfHealNoop(e *platform.Env, pluginRoot string) (run bool) {
 		// (settings.SsQualitySelfHeal, the same code as sessionstart_runner's) and may run
 		// setup_quality_bar there. Its port limit is checked now.
 		if strings.ContainsAny(e.ClaudeDir, "*?[") {
-			pyx.PtQFail("qbar_glob_magic_in_claude_dir")
+			pyx.Fail("qbar_glob_magic_in_claude_dir")
 		}
 		return true
 	}

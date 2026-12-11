@@ -27,7 +27,7 @@ package analytics
 // (`tokopt status-bar --session <sid> --sync --release-lock`).
 //
 // Python's `except Exception` blocks are dbSbarTry: a dbSbarRaise is an exception this
-// port reproduces; pyx.PtQFail is one it does not (exit 75: the caller runs measure.py).
+// port reproduces; pyx.Fail is one it does not (exit 75: the caller runs measure.py).
 
 import (
 	"bufio"
@@ -168,7 +168,7 @@ func dbSbarInt(v any) (n int64, ok bool) {
 }
 
 // dbSbarAny is v as a JSON value: a nil dict is None.
-func dbSbarAny(v pyx.JsonObj) any {
+func dbSbarAny(v pyx.Dict) any {
 	if v == nil {
 		return nil
 	}
@@ -181,26 +181,26 @@ func dbSbarAny(v pyx.JsonObj) any {
 // Python's except (ValueError, UnicodeDecodeError) skips it.
 func dbSbarJSONLine(raw []byte) (any, bool) {
 	if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF || bytes.IndexByte(raw[:min(4, len(raw))], 0) >= 0 {
-		pyx.PtQFail("db_sbar_json_bytes_encoding")
+		pyx.Fail("db_sbar_json_bytes_encoding")
 	}
 	if !utf8.Valid(raw) {
 		for i := 0; i+1 < len(raw); i++ {
 			if raw[i] == 0xED && raw[i+1] >= 0xA0 && raw[i+1] <= 0xBF {
-				pyx.PtQFail("db_sbar_json_surrogatepass")
+				pyx.Fail("db_sbar_json_surrogatepass")
 			}
 		}
 		return nil, false // UnicodeDecodeError
 	}
-	v, err := pyx.JsonLoads(string(raw))
+	v, err := pyx.Loads(string(raw))
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("db_sbar_json_unsure")
+		pyx.Fail("db_sbar_json_unsure")
 	}
 	return v, err == nil
 }
 
 // dbSbarTranscriptState mirrors _status_bar_transcript_state(path): (last_request_epoch,
 // cache_lifetime, model), each nil for None.
-func dbSbarTranscriptState(c *dbcore.DbCtx, path string) (any, any, any) {
+func dbSbarTranscriptState(c *dbcore.Ctx, path string) (any, any, any) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, nil, nil
@@ -217,28 +217,28 @@ func dbSbarTranscriptState(c *dbcore.DbCtx, path string) (any, any, any) {
 			return
 		}
 		v, ok := dbSbarJSONLine(raw)
-		rec, isD := v.(pyx.JsonObj)
-		if !ok || !isD || !keepwarm.DkModStrIs(pyx.PtQGet(rec, "type", nil), "assistant") {
+		rec, isD := v.(pyx.Dict)
+		if !ok || !isD || !keepwarm.DkModStrIs(pyx.DictGetOr(rec, "type", nil), "assistant") {
 			return
 		}
-		if pyx.PtQGet(rec, "isSidechain", nil) == true || pyx.PtQTruthy(pyx.PtQGet(rec, "agentId", nil)) {
+		if pyx.DictGetOr(rec, "isSidechain", nil) == true || pyx.PtQTruthy(pyx.DictGetOr(rec, "agentId", nil)) {
 			return
 		}
-		msg, isD := pyx.PtQGet(rec, "message", nil).(pyx.JsonObj)
-		if !isD || keepwarm.DkModStrIs(pyx.PtQGet(msg, "model", nil), "<synthetic>") {
+		msg, isD := pyx.DictGetOr(rec, "message", nil).(pyx.Dict)
+		if !isD || keepwarm.DkModStrIs(pyx.DictGetOr(msg, "model", nil), "<synthetic>") {
 			return
 		}
 		if model == "" {
-			if m, isS := pyx.PtQGet(msg, "model", nil).(string); isS && m != "" {
+			if m, isS := pyx.DictGetOr(msg, "model", nil).(string); isS && m != "" {
 				model = m
 			}
 		}
-		u, isD := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj)
+		u, isD := pyx.DictGetOr(msg, "usage", nil).(pyx.Dict)
 		if !isD || len(u) == 0 {
 			return
 		}
 		if lastTS == nil {
-			lastTS = quality.KeepwarmEpoch(c.Env, pyx.PtQGet(rec, "timestamp", nil))
+			lastTS = quality.KeepwarmEpoch(c.Env, pyx.DictGetOr(rec, "timestamp", nil))
 		}
 		if lifetime == "" {
 			var kind string
@@ -305,20 +305,20 @@ func dbSbarCompactMemo(memo, path string, size int64) (int64, int64) {
 	if !ok {
 		return 0, 0 // OSError / ValueError
 	}
-	m, isObj := v.(pyx.JsonObj)
+	m, isObj := v.(pyx.Dict)
 	if !isObj {
 		panic(dbSbarRaise{"compactions_memo_not_a_dict"}) // m.get: AttributeError escapes
 	}
-	if p, isStr := pyx.PtQGet(m, "path", nil).(string); !isStr || p != path {
+	if p, isStr := pyx.DictGetOr(m, "path", nil).(string); !isStr || p != path {
 		return 0, 0
 	}
-	n, ok := dbSbarInt(pyx.PtQGet(m, "size", int64(-1)))
+	n, ok := dbSbarInt(pyx.DictGetOr(m, "size", int64(-1)))
 	if !ok || n < 0 || n > size {
 		return 0, 0
 	}
-	sv, _ := pyx.JsonObjGet(m, "size")
+	sv, _ := pyx.DictGet(m, "size")
 	start, ok1 := dbSbarInt(sv)
-	cv, has := pyx.JsonObjGet(m, "count")
+	cv, has := pyx.DictGet(m, "count")
 	if !has {
 		return 0, 0 // KeyError
 	}
@@ -332,8 +332,8 @@ func dbSbarCompactMemo(memo, path string, size int64) (int64, int64) {
 // dbSbarCompactRow is 1 when a line holding the mark parses to a system compact_boundary row.
 func dbSbarCompactRow(line []byte) int64 {
 	v, ok := dbSbarJSONLine(line)
-	row, isD := v.(pyx.JsonObj)
-	if ok && isD && keepwarm.DkModStrIs(pyx.PtQGet(row, "type", nil), "system") && keepwarm.DkModStrIs(pyx.PtQGet(row, "subtype", nil), "compact_boundary") {
+	row, isD := v.(pyx.Dict)
+	if ok && isD && keepwarm.DkModStrIs(pyx.DictGetOr(row, "type", nil), "system") && keepwarm.DkModStrIs(pyx.DictGetOr(row, "subtype", nil), "compact_boundary") {
 		return 1
 	}
 	return 0
@@ -341,10 +341,10 @@ func dbSbarCompactRow(line []byte) int64 {
 
 // dbSbarCompactions mirrors _status_bar_compactions(path, session_id): compact_boundary rows
 // in the transcript (nil for None), resumed from the memo beside the status cache.
-func dbSbarCompactions(c *dbcore.DbCtx, path, sid string) any {
+func dbSbarCompactions(c *dbcore.Ctx, path, sid string) any {
 	memo := ""
 	if sid != "" {
-		memo = filepath.Join(dbSBDir(c), "compactions-"+dbSBKey(pyx.PtSanitizeSessionID(sid))+".json")
+		memo = filepath.Join(dbSBDir(c), "compactions-"+dbSBKey(pyx.SanitizeSessionID(sid))+".json")
 	}
 	st, err := os.Stat(path)
 	if err != nil {
@@ -396,17 +396,17 @@ func dbSbarCompactions(c *dbcore.DbCtx, path, sid string) any {
 		// Never written backwards: a slower reader that ended earlier leaves a newer memo alone.
 		newer := false
 		if v, ok := dbSBLoad(memo); ok {
-			cur, isObj := v.(pyx.JsonObj)
+			cur, isObj := v.(pyx.Dict)
 			if !isObj {
 				panic(dbSbarRaise{"compactions_memo_not_a_dict"})
 			}
-			if p, isStr := pyx.PtQGet(cur, "path", nil).(string); isStr && p == path {
-				n, ok := dbSbarInt(pyx.PtQGet(cur, "size", int64(-1)))
+			if p, isStr := pyx.DictGetOr(cur, "path", nil).(string); isStr && p == path {
+				n, ok := dbSbarInt(pyx.DictGetOr(cur, "size", int64(-1)))
 				newer = ok && n > end
 			}
 		}
 		if !newer && os.MkdirAll(filepath.Dir(memo), 0o777) == nil {
-			data := pyx.JsonDumps(pyx.JsonObj{{K: "path", V: path}, {K: "size", V: end}, {K: "count", V: count}}, true, false)
+			data := pyx.Dumps(pyx.Dict{{K: "path", V: path}, {K: "size", V: end}, {K: "count", V: count}}, true, false)
 			_ = platform.WriteStringAtomic(memo, data, 0o666)
 		}
 	}
@@ -416,7 +416,7 @@ func dbSbarCompactions(c *dbcore.DbCtx, path, sid string) any {
 // ---- Token Optimizer's storage dirs ----------------------------------------------------------
 
 // dbSbarQualityDirs mirrors _status_bar_quality_cache_dirs().
-func dbSbarQualityDirs(c *dbcore.DbCtx) []string {
+func dbSbarQualityDirs(c *dbcore.Ctx) []string {
 	dirs := []string{c.Env.CacheDir, settings.SsStructNtJoin(c.RuntimeDir, "token-optimizer")}
 	if pd := pyx.StripSpace(c.Getenv("CLAUDE_PLUGIN_DATA")); pd != "" {
 		dirs = append(dirs, settings.SsStructNtJoin(settings.SsStructPathlib(pd), "token-optimizer"))
@@ -440,7 +440,7 @@ func dbSbarQualityDirs(c *dbcore.DbCtx) []string {
 }
 
 // dbSbarFreshest mirrors _status_bar_freshest(name): "" is None.
-func dbSbarFreshest(c *dbcore.DbCtx, name string) string {
+func dbSbarFreshest(c *dbcore.Ctx, name string) string {
 	best, bestMT := "", -1.0
 	for _, d := range dbSbarQualityDirs(c) {
 		f := settings.SsStructNtJoin(d, name)
@@ -456,7 +456,7 @@ func dbSbarFreshest(c *dbcore.DbCtx, name string) string {
 }
 
 // dbSbarCheckpointEpoch mirrors _status_bar_checkpoint_epoch(session_id).
-func dbSbarCheckpointEpoch(c *dbcore.DbCtx, sid string) any {
+func dbSbarCheckpointEpoch(c *dbcore.Ctx, sid string) any {
 	var newest *int64
 	pre := strings.ToLower(sid + "-")
 	for _, d := range dbSbarQualityDirs(c) {
@@ -488,30 +488,30 @@ func dbSbarCheckpointEpoch(c *dbcore.DbCtx, sid string) any {
 	case newest == nil:
 		return cached
 	}
-	if pyx.LT(dbcore.DbNum(cached), pyx.I(*newest)) {
+	if pyx.LT(dbcore.Num(cached), pyx.I(*newest)) {
 		return *newest
 	}
 	return cached
 }
 
 // dbSbarCachedCheckpointEpoch mirrors _status_bar_cached_checkpoint_epoch(session_id).
-func dbSbarCachedCheckpointEpoch(c *dbcore.DbCtx, sid string) any {
+func dbSbarCachedCheckpointEpoch(c *dbcore.Ctx, sid string) any {
 	best := dbSbarFreshest(c, "quality-cache-"+sid+".json")
 	if best == "" {
 		return nil
 	}
 	v, ok := dbSBLoad(best)
-	cache, isObj := v.(pyx.JsonObj)
+	cache, isObj := v.(pyx.Dict)
 	if !ok || !isObj {
 		return nil
 	}
-	val := pyx.PtQGet(cache, "last_checkpoint_epoch", nil)
+	val := pyx.DictGetOr(cache, "last_checkpoint_epoch", nil)
 	switch val.(type) {
 	case int64, float64, json.Number:
 	default:
 		return nil
 	}
-	saved, isStr := pyx.PtQGet(cache, "last_checkpoint_path", nil).(string)
+	saved, isStr := pyx.DictGetOr(cache, "last_checkpoint_path", nil).(string)
 	if !isStr || saved == "" || !platform.IsFileFollow(saved) {
 		return nil
 	}
@@ -527,10 +527,10 @@ var dbSbarQualityStemRe = pyx.LazyRe(`^[A-Za-z0-9_-]{6,128}$`)
 // when no dir has one, the cache named after the transcript counts, but only
 // when its transcript_hash names this very transcript: two projects can hold
 // transcripts of one name (#377). nil when there is none or it is not an object.
-func dbSbarQuality(c *dbcore.DbCtx, sid, transcript string) any {
-	load := func(p string) pyx.JsonObj {
+func dbSbarQuality(c *dbcore.Ctx, sid, transcript string) any {
+	load := func(p string) pyx.Dict {
 		v, ok := dbSBLoad(p)
-		if o, isObj := v.(pyx.JsonObj); ok && isObj {
+		if o, isObj := v.(pyx.Dict); ok && isObj {
 			return o
 		}
 		return nil
@@ -554,7 +554,7 @@ func dbSbarQuality(c *dbcore.DbCtx, sid, transcript string) any {
 		return nil
 	}
 	o := load(best)
-	if h, isStr := pyx.PtQGet(o, "transcript_hash", nil).(string); o == nil || !isStr || h != quality.PtQTranscriptHash(transcript) {
+	if h, isStr := pyx.DictGetOr(o, "transcript_hash", nil).(string); o == nil || !isStr || h != quality.PtQTranscriptHash(transcript) {
 		return nil
 	}
 	return o
@@ -569,18 +569,18 @@ func dbSbarSuffix(name string) string {
 }
 
 // dbSbarEarlierCheckpoint mirrors _status_bar_earlier_checkpoint(session_id).
-func dbSbarEarlierCheckpoint(c *dbcore.DbCtx, sid string) any {
+func dbSbarEarlierCheckpoint(c *dbcore.Ctx, sid string) any {
 	best := dbSbarFreshest(c, "resumable-"+sid+".json")
 	if best == "" {
 		return nil
 	}
 	v, ok := dbSBLoad(best)
-	flag, isObj := v.(pyx.JsonObj)
-	if !ok || !isObj || pyx.PtQGet(flag, "relevant", nil) != true {
+	flag, isObj := v.(pyx.Dict)
+	if !ok || !isObj || pyx.DictGetOr(flag, "relevant", nil) != true {
 		return nil
 	}
 	text := ""
-	if raw := pyx.PtQGet(flag, "checkpoint", nil); pyx.PtQTruthy(raw) {
+	if raw := pyx.DictGetOr(flag, "checkpoint", nil); pyx.PtQTruthy(raw) {
 		text = quality.PtQPyStr(raw)
 	}
 	cp := settings.SsStructPathlib(text)
@@ -604,37 +604,37 @@ func dbSbarEarlierCheckpoint(c *dbcore.DbCtx, sid string) any {
 	if s := checkpoint.SsDescriptor(c.Env, cp); s != "" {
 		about = s
 	}
-	return pyx.JsonObj{{K: "epoch", V: epoch}, {K: "about", V: about}}
+	return pyx.Dict{{K: "epoch", V: epoch}, {K: "about", V: about}}
 }
 
 // dbSbarPromptCache mirrors _status_bar_prompt_cache(session_id): nil is None.
-func dbSbarPromptCache(c *dbcore.DbCtx, sid string) pyx.JsonObj {
+func dbSbarPromptCache(c *dbcore.Ctx, sid string) pyx.Dict {
 	best := dbSbarFreshest(c, "prompt-cache-"+sid+".json")
 	if best == "" {
 		return nil
 	}
 	v, ok := dbSBLoad(best)
-	data, isObj := v.(pyx.JsonObj)
+	data, isObj := v.(pyx.Dict)
 	if !ok || !isObj {
 		return nil
 	}
-	ts, st := pyx.FloatAny(pyx.PtQGet(data, "timestamp", int64(0)))
-	if st != pyx.FloatOK || dbcore.DbEpoch(c.Now())-ts/1000 > dbSbarSidecarMaxAge {
+	ts, st := pyx.FloatAny(pyx.DictGetOr(data, "timestamp", int64(0)))
+	if st != pyx.FloatOK || dbcore.Epoch(c.Now())-ts/1000 > dbSbarSidecarMaxAge {
 		return nil
 	}
 	var ttl, expires, warm any
-	if s, isStr := pyx.PtQGet(data, "ttl", nil).(string); isStr && (s == "5m" || s == "1h") {
+	if s, isStr := pyx.DictGetOr(data, "ttl", nil).(string); isStr && (s == "5m" || s == "1h") {
 		ttl = s
 	}
-	if e := pyx.PtQGet(data, "expires_at", nil); e != nil {
+	if e := pyx.DictGetOr(data, "expires_at", nil); e != nil {
 		if n, ok := dbSbarInt(e); ok {
 			expires = n
 		}
 	}
-	if b, isBool := pyx.PtQGet(data, "warm", nil).(bool); isBool {
+	if b, isBool := pyx.DictGetOr(data, "warm", nil).(bool); isBool {
 		warm = b
 	}
-	return pyx.JsonObj{{K: "ttl", V: ttl}, {K: "expires_at", V: expires}, {K: "warm", V: warm}}
+	return pyx.Dict{{K: "ttl", V: ttl}, {K: "expires_at", V: expires}, {K: "warm", V: warm}}
 }
 
 // ---- session lookup --------------------------------------------------------------------------
@@ -652,7 +652,7 @@ func dbSbarPrefix(s string) string {
 }
 
 // dbSbarFindTranscript is _find_session_jsonl_by_id(sid) for a sanitized id ("" = None).
-func dbSbarFindTranscript(c *dbcore.DbCtx, sid string) string {
+func dbSbarFindTranscript(c *dbcore.Ctx, sid string) string {
 	best := ""
 	McTranscripts(c.Env, func(dir string) {
 		if p := filepath.Join(dir, sid+".jsonl"); best == "" && quality.PtQExists(p) {
@@ -663,7 +663,7 @@ func dbSbarFindTranscript(c *dbcore.DbCtx, sid string) string {
 }
 
 // dbSbarPrefixMatches mirrors _session_id_prefix_matches(prefix).
-func dbSbarPrefixMatches(c *dbcore.DbCtx, prefix string) []string {
+func dbSbarPrefixMatches(c *dbcore.Ctx, prefix string) []string {
 	base := filepath.Join(c.Env.ClaudeDir, "projects")
 	if st, err := os.Stat(base); err != nil || !st.IsDir() {
 		return nil
@@ -698,8 +698,8 @@ func dbSbarPrefixMatches(c *dbcore.DbCtx, prefix string) []string {
 // DbSbarPayload mirrors status_bar_payload(session_id, transcript, sync). transcript nil
 // is None. noSavings (--no-savings) leaves out the savings block: nothing reads the
 // savings cache or starts the detached refresh.
-func DbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, noSavings bool) pyx.JsonObj {
-	sid := pyx.PtSanitizeSessionID(session)
+func DbSbarPayload(c *dbcore.Ctx, session string, transcript *string, sync, noSavings bool) pyx.Dict {
+	sid := pyx.SanitizeSessionID(session)
 	note := ""
 	prefix := dbSbarPrefix(session)
 	path, hasPath := "", false
@@ -723,7 +723,7 @@ func DbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, no
 			note = fmt.Sprintf("no session id matches '%s'", prefix)
 		}
 	}
-	out := pyx.JsonObj{
+	out := pyx.Dict{
 		{K: "schema", V: int64(dbSBSchema)},
 		{K: "session_id", V: sid},
 		{K: "savings", V: nil},
@@ -737,7 +737,7 @@ func DbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, no
 		{K: "cache_expires_at", V: nil},
 		{K: "cache_warm", V: nil},
 		{K: "cache_source", V: nil},
-		{K: "compactWindow", V: pyx.JsonObj{{K: "tokens", V: nil}, {K: "source", V: "unresolved"}}},
+		{K: "compactWindow", V: pyx.Dict{{K: "tokens", V: nil}, {K: "source", V: "unresolved"}}},
 		{K: "last_checkpoint_epoch", V: nil},
 		{K: "earlier_checkpoint", V: nil},
 		{K: "compactions", V: nil},
@@ -765,13 +765,13 @@ func DbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, no
 		// The native prompt_cache object is authoritative when statusline.js bridged it
 		// recently; the transcript-derived lifetime stays as the fallback.
 		if pc := dbSbarPromptCache(c, sid); pc != nil {
-			if ttl := pyx.PtQGet(pc, "ttl", nil); pyx.PtQTruthy(ttl) {
+			if ttl := pyx.DictGetOr(pc, "ttl", nil); pyx.PtQTruthy(ttl) {
 				out = quality.JsonObjSet(out, "cache_lifetime", ttl)
 			}
-			out = quality.JsonObjSet(out, "cache_expires_at", pyx.PtQGet(pc, "expires_at", nil))
-			out = quality.JsonObjSet(out, "cache_warm", pyx.PtQGet(pc, "warm", nil))
+			out = quality.JsonObjSet(out, "cache_expires_at", pyx.DictGetOr(pc, "expires_at", nil))
+			out = quality.JsonObjSet(out, "cache_warm", pyx.DictGetOr(pc, "warm", nil))
 			out = quality.JsonObjSet(out, "cache_source", "prompt_cache")
-		} else if pyx.PtQGet(out, "cache_lifetime", nil) != nil {
+		} else if pyx.DictGetOr(out, "cache_lifetime", nil) != nil {
 			out = quality.JsonObjSet(out, "cache_source", "transcript")
 		}
 		if model == "" {
@@ -789,7 +789,7 @@ func DbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, no
 		if w.UserOverride {
 			tokens = w.Tokens
 		}
-		out = quality.JsonObjSet(out, "compactWindow", pyx.JsonObj{{K: "tokens", V: tokens}, {K: "source", V: w.Source}})
+		out = quality.JsonObjSet(out, "compactWindow", pyx.Dict{{K: "tokens", V: tokens}, {K: "source", V: w.Source}})
 	})
 	dbSbarTry(func() { out = quality.JsonObjSet(out, "last_checkpoint_epoch", dbSbarCheckpointEpoch(c, sid)) })
 	dbSbarTry(func() { out = quality.JsonObjSet(out, "earlier_checkpoint", dbSbarEarlierCheckpoint(c, sid)) })
@@ -811,7 +811,7 @@ func DbSbarPayload(c *dbcore.DbCtx, session string, transcript *string, sync, no
 }
 
 // dbSbarSavingsBlock is the last try block of status_bar_payload.
-func dbSbarSavingsBlock(c *dbcore.DbCtx, sid string, out pyx.JsonObj, sync bool) pyx.JsonObj {
+func dbSbarSavingsBlock(c *dbcore.Ctx, sid string, out pyx.Dict, sync bool) pyx.Dict {
 	if sync {
 		return dbSbarSync(c, sid, out)
 	}
@@ -825,21 +825,21 @@ func dbSbarSavingsBlock(c *dbcore.DbCtx, sid string, out pyx.JsonObj, sync bool)
 		return quality.JsonObjSet(out, "refresh_started", dbSbarStartRefresh(c, sid))
 	}
 	stamp, _ := dbSBStamp(cached)
-	age := max(0.0, float64(dbcore.DbEpoch(c.Now())-stamp))
-	savings := dbSbarForSession(c, sid, pyx.PtQGet(cached, "savings", nil))
+	age := max(0.0, float64(dbcore.Epoch(c.Now())-stamp))
+	savings := dbSbarForSession(c, sid, pyx.DictGetOr(cached, "savings", nil))
 	out = quality.JsonObjSet(out, "savings", savings)
 	var reason any
 	if savings == nil {
-		reason = pyx.PtQGet(cached, "reason", nil)
+		reason = pyx.DictGetOr(cached, "reason", nil)
 	}
 	out = quality.JsonObjSet(out, "savings_reason", reason)
 	out = quality.JsonObjSet(out, "savings_age_s", pyx.RoundN(pyx.Fl(age), 1).F)
-	out = quality.JsonObjSet(out, "savings_refresh_failed", pyx.PtQTruthy(pyx.PtQGet(cached, "refresh_failed", pyx.PtQGet(cached, "stale", nil))))
+	out = quality.JsonObjSet(out, "savings_refresh_failed", pyx.PtQTruthy(pyx.DictGetOr(cached, "refresh_failed", pyx.DictGetOr(cached, "stale", nil))))
 	dbExists := quality.PtQExists(c.TrendsDB)
 	// The cached "no savings" reason only means the database was missing at that refresh;
 	// decide on the database as it is now, or it sticks forever.
-	noDB := keepwarm.DkModStrIs(pyx.PtQGet(cached, "reason", nil), DbSbarNoSavings)
-	stale := pyx.PtQTruthy(pyx.PtQGet(cached, "stale", nil)) || age > dbSbarCacheMaxAge || !dbExists
+	noDB := keepwarm.DkModStrIs(pyx.DictGetOr(cached, "reason", nil), DbSbarNoSavings)
+	stale := pyx.PtQTruthy(pyx.DictGetOr(cached, "stale", nil)) || age > dbSbarCacheMaxAge || !dbExists
 	if savings == nil {
 		state := "loading"
 		if noDB && !dbExists {
@@ -860,16 +860,16 @@ func dbSbarSavingsBlock(c *dbcore.DbCtx, sid string, out pyx.JsonObj, sync bool)
 	if !noDB {
 		start = false
 		if stale {
-			last, st := pyx.FloatAny(pyx.PtQGet(cached, "last_attempt", int64(0)))
+			last, st := pyx.FloatAny(pyx.DictGetOr(cached, "last_attempt", int64(0)))
 			if st != pyx.FloatOK {
 				panic(dbSbarRaise{"last_attempt"})
 			}
-			failures, ok := dbSbarInt(pyx.PtQGet(cached, "failures", int64(0)))
+			failures, ok := dbSbarInt(pyx.DictGetOr(cached, "failures", int64(0)))
 			if !ok {
 				panic(dbSbarRaise{"failures"})
 			}
 			failures = min(max(failures, -100), 100) // retry_delay clamps the exponent to [0, 6]
-			start = float64(dbcore.DbEpoch(c.Now())-last) >= float64(dbSBRetryDelay(int(failures)))
+			start = float64(dbcore.Epoch(c.Now())-last) >= float64(dbSBRetryDelay(int(failures)))
 		}
 	}
 	if start {
@@ -879,44 +879,44 @@ func dbSbarSavingsBlock(c *dbcore.DbCtx, sid string, out pyx.JsonObj, sync bool)
 }
 
 // dbSbarForSession is status_bar_refresh.for_session(session_id, savings): nil is None.
-func dbSbarForSession(c *dbcore.DbCtx, sid string, savings any) any {
+func dbSbarForSession(c *dbcore.Ctx, sid string, savings any) any {
 	if savings == nil {
 		return nil
 	}
-	s, isObj := savings.(pyx.JsonObj)
+	s, isObj := savings.(pyx.Dict)
 	if !isObj {
-		pyx.PtQFail("db_sbar_cached_savings_not_a_dict") // {**savings}: TypeError after the session write
+		pyx.Fail("db_sbar_cached_savings_not_a_dict") // {**savings}: TypeError after the session write
 	}
 	if s == nil {
-		s = pyx.JsonObj{}
+		s = pyx.Dict{}
 	}
 	return dbSbarAny(dbStatusBarForSession(c, sid, s, dbSbarSessionBucket(c, sid)))
 }
 
 // dbSbarSync mirrors status_bar_refresh.sync(facade, session_id, out).
-func dbSbarSync(c *dbcore.DbCtx, sid string, out pyx.JsonObj) pyx.JsonObj {
+func dbSbarSync(c *dbcore.Ctx, sid string, out pyx.Dict) pyx.Dict {
 	savings, reason := dbSbarSavingsOrReason(c, sid)
 	if savings == nil {
-		collect.ColBfLogSpawnFailure(c.SnapshotDir, "status-bar savings refresh failed: "+reason)
+		collect.BfLogSpawnFailure(c.SnapshotDir, "status-bar savings refresh failed: "+reason)
 	}
 	_ = dbStatusBarWriteCache(c, dbSbarAny(savings), reason, dbSbarStatusExtras(c))
-	var cached pyx.JsonObj
+	var cached pyx.Dict
 	have := false
 	if savings == nil {
 		cached, have = dbStatusBarReadCache(c)
-		if cs := pyx.PtQGet(cached, "savings", nil); have && cs != nil {
+		if cs := pyx.DictGetOr(cached, "savings", nil); have && cs != nil {
 			stamp, _ := dbSBStamp(cached)
 			out = quality.JsonObjSet(out, "savings", dbSbarForSession(c, sid, cs))
 			out = quality.JsonObjSet(out, "savings_state", "stale")
 			out = quality.JsonObjSet(out, "savings_reason", nil)
-			out = quality.JsonObjSet(out, "savings_age_s", pyx.RoundN(pyx.Fl(max(0.0, float64(dbcore.DbEpoch(c.Now())-stamp))), 1).F)
-			return quality.JsonObjSet(out, "savings_refresh_failed", pyx.PtQTruthy(pyx.PtQGet(cached, "refresh_failed", nil)))
+			out = quality.JsonObjSet(out, "savings_age_s", pyx.RoundN(pyx.Fl(max(0.0, float64(dbcore.Epoch(c.Now())-stamp))), 1).F)
+			return quality.JsonObjSet(out, "savings_refresh_failed", pyx.PtQTruthy(pyx.DictGetOr(cached, "refresh_failed", nil)))
 		}
 	}
 	if savings != nil {
-		dbSBSaveSession(dbSBSessionPath(c, sid), pyx.JsonObj{
-			{K: "session_tokens", V: pyx.PtQGet(savings, "session_tokens", nil)},
-			{K: "session_usd", V: pyx.PtQGet(savings, "session_usd", nil)},
+		dbSBSaveSession(dbSBSessionPath(c, sid), pyx.Dict{
+			{K: "session_tokens", V: pyx.DictGetOr(savings, "session_tokens", nil)},
+			{K: "session_usd", V: pyx.DictGetOr(savings, "session_usd", nil)},
 		})
 	}
 	state, why := "fresh", any(nil)
@@ -930,16 +930,16 @@ func dbSbarSync(c *dbcore.DbCtx, sid string, out pyx.JsonObj) pyx.JsonObj {
 	out = quality.JsonObjSet(out, "savings_state", state)
 	out = quality.JsonObjSet(out, "savings_reason", why)
 	out = quality.JsonObjSet(out, "savings_age_s", 0.0)
-	return quality.JsonObjSet(out, "savings_refresh_failed", savings == nil && have && pyx.PtQTruthy(pyx.PtQGet(cached, "refresh_failed", nil)))
+	return quality.JsonObjSet(out, "savings_refresh_failed", savings == nil && have && pyx.PtQTruthy(pyx.DictGetOr(cached, "refresh_failed", nil)))
 }
 
 // dbSbarFailedPayload mirrors status_bar_refresh.failed_payload(facade, session_id, out).
-func dbSbarFailedPayload(c *dbcore.DbCtx, sid string, out pyx.JsonObj) pyx.JsonObj {
-	savings := pyx.PtQGet(out, "savings", nil)
+func dbSbarFailedPayload(c *dbcore.Ctx, sid string, out pyx.Dict) pyx.Dict {
+	savings := pyx.DictGetOr(out, "savings", nil)
 	if savings == nil {
 		dbSbarTry(func() {
 			if cached, ok := dbStatusBarReadCache(c); ok {
-				savings = dbSbarForSession(c, sid, pyx.PtQGet(cached, "savings", nil))
+				savings = dbSbarForSession(c, sid, pyx.DictGetOr(cached, "savings", nil))
 			}
 		})
 	}
@@ -955,7 +955,7 @@ func dbSbarFailedPayload(c *dbcore.DbCtx, sid string, out pyx.JsonObj) pyx.JsonO
 
 // dbSbarStartRefresh mirrors _status_bar_start_refresh(session_id): ONE detached
 // `status-bar --sync` child of this binary, holding the refresh lock's token.
-func dbSbarStartRefresh(c *dbcore.DbCtx, sid string) bool {
+func dbSbarStartRefresh(c *dbcore.Ctx, sid string) bool {
 	token := dbStatusBarAcquire(c)
 	if token == "" {
 		return false
@@ -963,7 +963,7 @@ func dbSbarStartRefresh(c *dbcore.DbCtx, sid string) bool {
 	exe, err := os.Executable()
 	if err != nil || !StSpawnDetached([]string{exe, "status-bar", "--session", sid, "--sync", "--release-lock"},
 		dbSbarChildEnv(token), "") {
-		collect.ColBfLogSpawnFailure(c.SnapshotDir, "status-bar refresh spawn failed")
+		collect.BfLogSpawnFailure(c.SnapshotDir, "status-bar refresh spawn failed")
 		dbStatusBarRelease(c, token)
 		return false
 	}
@@ -988,7 +988,7 @@ func dbSbarChildEnv(token string) []string {
 // [--release-lock]] [--no-savings]`: one JSON object, exit 0 (2 on bad usage). Exit 75 (dbExitFallback)
 // when this binary cannot handle the call.
 func RunStatusBar(args []string) int {
-	stdout, stderr := platform.PtTextStdout(os.Stdout), platform.PtTextStdout(os.Stderr)
+	stdout, stderr := platform.TextStdout(os.Stdout), platform.TextStdout(os.Stderr)
 	if slices.Contains(args, "--help") || slices.Contains(args, "-h") {
 		_, _ = io.WriteString(stdout, keepwarm.McCmdText(platform.ExFindPluginRoot(), dbSbarHelp)+"\n")
 		return 0
@@ -1005,27 +1005,27 @@ func RunStatusBar(args []string) int {
 		_, _ = io.WriteString(stderr, keepwarm.McCmdText(platform.ExFindPluginRoot(), dbSbarHelp)+"\n")
 		return 2
 	}
-	now, err := dbcore.DbClock(os.Getenv)
+	now, err := dbcore.Clock(os.Getenv)
 	if err != nil {
 		fmt.Fprintln(stderr, "status-bar:", err)
 		return 2
 	}
-	var c *dbcore.DbCtx
+	var c *dbcore.Ctx
 	if err := DbRecover(func() (err error) {
-		c, err = dbcore.DbNewCtx(now)
+		c, err = dbcore.NewCtx(now)
 		return err
 	}); err != nil {
 		fmt.Fprintln(stderr, "status-bar:", err)
 		return dbExitFallback
 	}
 	defer c.Close()
-	platform.PtPluginRoot = c.PluginRoot // the reused ports read it (prices.json)
+	platform.PluginRoot = c.PluginRoot // the reused ports read it (prices.json)
 
 	// --no-savings wins over --sync: a clock or quality read never computes savings.
 	noSavings := slices.Contains(args, "--no-savings")
 	sync := slices.Contains(args, "--sync") && !noSavings
 	child := sync && slices.Contains(args, "--release-lock")
-	sid := pyx.PtSanitizeSessionID(session)
+	sid := pyx.SanitizeSessionID(session)
 	token := ""
 	if child && !dbStatusBarAdopt(c, c.Getenv(dbSbarTokenEnv)) {
 		sync = false
@@ -1048,13 +1048,13 @@ func RunStatusBar(args []string) int {
 		held := token
 		budget = time.AfterFunc(dbSbarChildBudget, func() { dbSbarOutOfTime(now, sid, held, stderr) })
 	}
-	var payload pyx.JsonObj
+	var payload pyx.Dict
 	code := 0
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
 				why := fmt.Sprint(r)
-				if u, ok := r.(pyx.PtQUnsure); ok {
+				if u, ok := r.(pyx.Unsure); ok {
 					why = u.Why
 				}
 				fmt.Fprintln(stderr, "status-bar: native hand-off:", why)
@@ -1077,7 +1077,7 @@ func RunStatusBar(args []string) int {
 		return code
 	}
 	// Always one JSON object: JSON has no Infinity or NaN, so those read as null.
-	_, _ = io.WriteString(stdout, pyx.JsonDumps(dbSBFinite(payload), true, false)+"\n")
+	_, _ = io.WriteString(stdout, pyx.Dumps(dbSBFinite(payload), true, false)+"\n")
 	return 0
 }
 
@@ -1088,14 +1088,14 @@ func dbSbarOutOfTime(now func() time.Time, sid, token string, stderr io.Writer) 
 	go func() {
 		defer close(done)
 		defer func() { _ = recover() }()
-		c, err := dbcore.DbNewCtx(now)
+		c, err := dbcore.NewCtx(now)
 		if err != nil {
 			return
 		}
 		defer c.Close()
 		_ = dbStatusBarWriteCache(c, nil, "still counting savings", dbSbarStatusExtras(c))
 		dbStatusBarRelease(c, token)
-		collect.ColBfLogSpawnFailure(c.SnapshotDir, "status-bar refresh child ran out of time")
+		collect.BfLogSpawnFailure(c.SnapshotDir, "status-bar refresh child ran out of time")
 	}()
 	select {
 	case <-done:

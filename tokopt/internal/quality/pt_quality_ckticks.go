@@ -34,13 +34,13 @@ func progressiveEnabled(e *platform.Env) bool {
 func PtQEpoch(t time.Time) float64 { return float64(t.UnixNano()) / 1e9 }
 
 // CooldownRemaining is _checkpoint_cooldown_remaining(result).
-func CooldownRemaining(e *platform.Env, result pyx.JsonObj, now time.Time) int64 {
+func CooldownRemaining(e *platform.Env, result pyx.Dict, now time.Time) int64 {
 	cd := IntEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_COOLDOWN_SECONDS", 90)
-	last := pyx.PtQGet(result, "last_checkpoint_epoch", nil)
+	last := pyx.DictGetOr(result, "last_checkpoint_epoch", nil)
 	if !pyx.PtQTruthy(last) {
 		return 0
 	}
-	n, ok := pyx.PtQNumOf(last)
+	n, ok := pyx.NumOf(last)
 	if !ok {
 		return 0 // TypeError
 	}
@@ -50,7 +50,7 @@ func CooldownRemaining(e *platform.Env, result pyx.JsonObj, now time.Time) int64
 		return 0 // ValueError
 	}
 	if f-f != 0 {
-		pyx.PtQFail("int() of an infinite cooldown (OverflowError is not caught)")
+		pyx.Fail("int() of an infinite cooldown (OverflowError is not caught)")
 	}
 	r := PtQIntTrunc(v)
 	return max(0, r)
@@ -59,9 +59,9 @@ func CooldownRemaining(e *platform.Env, result pyx.JsonObj, now time.Time) int64
 // TickCheckpoints is the tail of quality_cache for result (the dict as the
 // last statement before the progressive checkpoint left it) and written (the
 // quality cache file's content at that point).
-func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonObj, dry bool) {
-	result = PtQDeepCopy(result).(pyx.JsonObj)
-	cur := PtQDeepCopy(written).(pyx.JsonObj)
+func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.Dict, dry bool) {
+	result = PtQDeepCopy(result).(pyx.Dict)
+	cur := PtQDeepCopy(written).(pyx.Dict)
 	now := func() time.Time {
 		if dry {
 			return e.Now
@@ -71,7 +71,7 @@ func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonO
 	set := func(k string, v any) { result = JsonObjSet(result, k, v) }
 	write := func() {
 		if dry {
-			cur = PtQDeepCopy(result).(pyx.JsonObj)
+			cur = PtQDeepCopy(result).(pyx.Dict)
 			return
 		}
 		PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, result)
@@ -81,10 +81,10 @@ func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonO
 		set("last_checkpoint_trigger", trigger)
 		set("last_checkpoint_path", cpPath)
 		if fill != nil {
-			set("last_checkpoint_fill_pct", pyx.RoundN(pyx.PtQMustNum(fill), 1).Value())
+			set("last_checkpoint_fill_pct", pyx.RoundN(pyx.MustNum(fill), 1).Value())
 		}
 		if score != nil {
-			set("last_checkpoint_quality_score", pyx.RoundN(pyx.PtQMustNum(score), 1).Value())
+			set("last_checkpoint_quality_score", pyx.RoundN(pyx.MustNum(score), 1).Value())
 		}
 		write()
 	}
@@ -94,18 +94,18 @@ func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonO
 			FillPct: fill, QualityScore: score, Cache: cur}, dry)
 	}
 	listOf := func(key string) []any {
-		v := pyx.PtQGet(result, key, []any{})
+		v := pyx.DictGetOr(result, key, []any{})
 		l, ok := v.([]any)
 		if !ok {
-			pyx.PtQFail(key + " that is not a list")
+			pyx.Fail(key + " that is not a list")
 		}
 		return l
 	}
 
 	// Progressive checkpoints (v3.0)
-	if progressiveEnabled(e) && pyx.GT(pyx.PtQMustNum(pyx.PtQGet(result, "fill_pct", int64(0))), pyx.I(0)) {
-		fill := pyx.PtQGet(result, "fill_pct", nil)
-		fillN := pyx.PtQMustNum(fill)
+	if progressiveEnabled(e) && pyx.GT(pyx.MustNum(pyx.DictGetOr(result, "fill_pct", int64(0))), pyx.I(0)) {
+		fill := pyx.DictGetOr(result, "fill_pct", nil)
+		fillN := pyx.MustNum(fill)
 		if p.Filepath != "" && !pyx.LE(fillN, pyx.I(0)) {
 			captured := listOf("progressive_bands_captured")
 			if CooldownRemaining(e, result, now()) <= 0 {
@@ -133,7 +133,7 @@ func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonO
 							}
 						}
 						slices.SortStableFunc(bands, func(a, b any) int {
-							x, y := pyx.PtQMustNum(a), pyx.PtQMustNum(b)
+							x, y := pyx.MustNum(a), pyx.MustNum(b)
 							switch {
 							case pyx.LT(x, y):
 								return -1
@@ -145,7 +145,7 @@ func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonO
 						set("progressive_bands_captured", bands)
 						set("progressive_last_checkpoint", cp)
 						set("progressive_capture_ms", elapsed)
-						record(trigger, cp, fill, pyx.PtQGet(result, "score", nil))
+						record(trigger, cp, fill, pyx.DictGetOr(result, "score", nil))
 					}
 				}
 			}
@@ -156,12 +156,12 @@ func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonO
 	if p.Filepath == "" {
 		return
 	}
-	score := pyx.PtQGet(result, "score", nil)
-	fill := pyx.PtQGet(result, "fill_pct", nil)
+	score := pyx.DictGetOr(result, "score", nil)
+	fill := pyx.DictGetOr(result, "fill_pct", nil)
 	cooldown := CooldownRemaining(e, result, now())
 	qualityCaptured := listOf("quality_thresholds_captured")
 	if score != nil && cooldown <= 0 {
-		sn := pyx.PtQMustNum(score)
+		sn := pyx.MustNum(score)
 		for _, th := range ptQQualityCheckpointThresholds {
 			if pyx.LT(sn, pyx.I(th)) && !ptQListHasInt(qualityCaptured, th) {
 				trigger := "quality-" + strconv.FormatInt(th, 10)
@@ -169,7 +169,7 @@ func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonO
 				if cp != "" {
 					qc := append(append([]any(nil), qualityCaptured...), th)
 					slices.SortStableFunc(qc, func(a, b any) int {
-						x, y := pyx.PtQMustNum(a), pyx.PtQMustNum(b)
+						x, y := pyx.MustNum(a), pyx.MustNum(b)
 						switch {
 						case pyx.LT(y, x):
 							return -1
@@ -195,14 +195,14 @@ func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonO
 		}
 	}
 	unique := int64(len(files))
-	marker, ok := pyx.PtQGet(result, "edit_batch_marker", pyx.JsonObj{}).(pyx.JsonObj)
+	marker, ok := pyx.DictGetOr(result, "edit_batch_marker", pyx.Dict{}).(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("edit_batch_marker that is not a dict")
+		pyx.Fail("edit_batch_marker that is not a dict")
 	}
-	markerWrites, ok1 := ptQIntOrZero(pyx.PtQGet(marker, "write_count", int64(0)))
-	markerFiles, ok2 := ptQIntOrZero(pyx.PtQGet(marker, "unique_file_count", int64(0)))
+	markerWrites, ok1 := ptQIntOrZero(pyx.DictGetOr(marker, "write_count", int64(0)))
+	markerFiles, ok2 := ptQIntOrZero(pyx.DictGetOr(marker, "unique_file_count", int64(0)))
 	if !ok1 || !ok2 {
-		pyx.PtQFail("edit_batch_marker with a non-integer count")
+		pyx.Fail("edit_batch_marker with a non-integer count")
 	}
 	writeDelta, fileDelta := writes-markerWrites, unique-markerFiles
 	if cooldown <= 0 && (writeDelta >= IntEnv(e, "TOKEN_OPTIMIZER_EDIT_BATCH_WRITE_THRESHOLD", 4) ||
@@ -210,10 +210,10 @@ func TickCheckpoints(e *platform.Env, p *PtQCachePlan, result, written pyx.JsonO
 		trigger := "milestone-edit-batch"
 		cp := capture(trigger, fill, score)
 		if cp != "" {
-			stats := pyx.JsonObj{{K: "write_count", V: writes}, {K: "unique_file_count", V: unique}}
+			stats := pyx.Dict{{K: "write_count", V: writes}, {K: "unique_file_count", V: unique}}
 			set("edit_batch_marker", stats)
 			log := append([]any(nil), listOf("milestone_history")...)
-			log = append(log, pyx.JsonObj{{K: "trigger", V: trigger}, {K: "write_count", V: writes}, {K: "unique_file_count", V: unique},
+			log = append(log, pyx.Dict{{K: "trigger", V: trigger}, {K: "write_count", V: writes}, {K: "unique_file_count", V: unique},
 				{K: "timestamp", V: PtQUTCISO(now())}})
 			if len(log) > 10 {
 				log = log[len(log)-10:]

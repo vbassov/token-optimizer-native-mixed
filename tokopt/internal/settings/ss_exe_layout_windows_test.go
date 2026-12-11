@@ -43,12 +43,12 @@ func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
   "permissions": {"allow": ["Bash(` + oldBack + ` expand:*)"]}
 }
 `
-	testkit.SnWrite(t, settings, body)
+	testkit.WriteFile(t, settings, body)
 
 	if n := SsHealExeLayout(c); n != 4 {
 		t.Fatalf("re-pointed %d paths, want 4", n)
 	}
-	got, _ := testkit.SnRead(t, settings)
+	got, _ := testkit.ReadFile(t, settings)
 	newExe := fwd + "/" + platform.PluginExeRel
 	for _, want := range []string{
 		jsonQuoteInner("[ -r " + newExe + " ] || exit 0; " + newExe + " compact-capture --trigger auto"),
@@ -68,7 +68,7 @@ func TestSsHealExeLayoutRepointsThisInstall(t *testing.T) {
 	if n := SsHealExeLayout(c); n != 0 {
 		t.Errorf("second run re-pointed %d paths", n)
 	}
-	if again, _ := testkit.SnRead(t, settings); again != got {
+	if again, _ := testkit.ReadFile(t, settings); again != got {
 		t.Errorf("second run rewrote settings.json:\n%s", again)
 	}
 }
@@ -80,11 +80,11 @@ func TestSsHealExeLayoutLeavesCleanSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	const body = `{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "echo mine"}]}]}}`
-	testkit.SnWrite(t, settings, body)
+	testkit.WriteFile(t, settings, body)
 	if n := SsHealExeLayout(c); n != 0 {
 		t.Fatalf("re-pointed %d paths", n)
 	}
-	if got, _ := testkit.SnRead(t, settings); got != body {
+	if got, _ := testkit.ReadFile(t, settings); got != body {
 		t.Fatalf("settings.json rewritten:\n%s", got)
 	}
 }

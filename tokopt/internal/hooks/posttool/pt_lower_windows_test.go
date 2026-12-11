@@ -17,7 +17,7 @@ func TestPtCaseGuardLetsMicroSignThrough(t *testing.T) {
 	if hit, ok := ptLooksLikeFailure(ptThrashRegex(), "", "error: "+s, nil, false, false); !hit || !ok {
 		t.Fatalf("failure detection: %v %v", hit, ok)
 	}
-	if hit, ok := PtFnmatch("mcp__µ__get", "mcp__*"); !hit || !ok {
+	if hit, ok := Fnmatch("mcp__µ__get", "mcp__*"); !hit || !ok {
 		t.Fatalf("fnmatch: %v %v", hit, ok)
 	}
 	if ptIsDestructive("ls Å") {
@@ -29,11 +29,11 @@ func TestPtCaseGuardLetsMicroSignThrough(t *testing.T) {
 func TestPtResolveBashPathTilde(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("USERPROFILE", home)
-	p, found, ok := platform.PtResolveBashPath("~/notes/a.txt", `C:\work`)
+	p, found, ok := platform.ResolveBashPath("~/notes/a.txt", `C:\work`)
 	if want := filepath.Join(home, "notes", "a.txt"); p != want || !found || !ok {
 		t.Fatalf("got %q %v %v, want %q", p, found, ok, want)
 	}
-	if _, _, ok := platform.PtResolveBashPath("~other/a.txt", `C:\work`); ok {
+	if _, _, ok := platform.ResolveBashPath("~other/a.txt", `C:\work`); ok {
 		t.Fatal("~user must not be judged")
 	}
 }

@@ -68,35 +68,35 @@ func prrReviveEnabled(snap, language, band string) (enabled, ok bool) {
 	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
 		return false, true // ValueError
 	}
-	v, err := pyx.JsonLoads(string(raw))
+	v, err := pyx.Loads(string(raw))
 	if err != nil {
 		if err == pyx.ErrPyJSONUnsure {
 			return false, false
 		}
 		return false, true
 	}
-	d, isDict := v.(pyx.JsonObj)
+	d, isDict := v.(pyx.Dict)
 	if !isDict {
 		return false, true // TypeError
 	}
-	pv, has := pyx.JsonObjGet(d, "promoted_at")
+	pv, has := pyx.DictGet(d, "promoted_at")
 	if !has {
 		return false, true
 	}
-	demoted, has := pyx.JsonObjGet(d, "demoted")
+	demoted, has := pyx.DictGet(d, "demoted")
 	if !has {
 		return false, true
 	}
-	promoted, isDict := pv.(pyx.JsonObj)
+	promoted, isDict := pv.(pyx.Dict)
 	if !isDict {
 		return false, true
 	}
 	key := language + "|" + band
-	stamp, has := pyx.JsonObjGet(promoted, key)
+	stamp, has := pyx.DictGet(promoted, key)
 	if !has {
 		return false, true
 	}
-	marker, _ := pyx.JsonObjGet(promoted, "target_skeleton_v1|"+key)
+	marker, _ := pyx.DictGet(promoted, "target_skeleton_v1|"+key)
 	list, isList := demoted.([]any)
 	if !isList {
 		return false, true
@@ -135,7 +135,7 @@ func prrReviveEnabled(snap, language, band string) (enabled, ok bool) {
 // serve() returns before archiving (the file changed since handle_read's stat).
 func prrPlanRevive(job *checkpoint.PrrJob, result *codesum.PrrSummary, filePath, language, band, content, toolUseID string) bool {
 	e := job.Entry
-	fc, fst, ok := posttool.PtTextRead(filePath)
+	fc, fst, ok := posttool.TextRead(filePath)
 	if !ok {
 		codemap.PrrHandOff("first_read_revive_read")
 		return false
@@ -145,34 +145,34 @@ func prrPlanRevive(job *checkpoint.PrrJob, result *codesum.PrrSummary, filePath,
 	}
 	orig := result.FileTokens
 	if orig == 0 {
-		orig = pyx.PtEstimateTokens(content)
+		orig = pyx.EstimateTokens(content)
 	}
-	orig = min(orig, pyx.PtEstimateTokens(fc))
+	orig = min(orig, pyx.EstimateTokens(fc))
 	if !prrNeedRedaction(job) || !quality.PtCompressionLogSure() {
 		codemap.PrrHandOff("first_read_revive_redact")
 		return false
 	}
-	safe, ok1 := redact.RedactCredentials(fc, false)
-	safePath, ok2 := redact.RedactCredentials(filePath, false)
+	safe, ok1 := redact.Credentials(fc, false)
+	safePath, ok2 := redact.Credentials(filePath, false)
 	if !ok1 || !ok2 {
 		codemap.PrrHandOff("first_read_revive_redact")
 		return false
 	}
 	key := prrHexSHA(job.Sid + "|" + filePath + "|" + strconv.FormatInt(e.MtimeNS, 10))[:16]
-	expand, ok := posttool.PtExpandCommand(key)
+	expand, ok := posttool.ExpandCommand(key)
 	if !ok {
 		codemap.PrrHandOff("first_read_revive_expand")
 		return false
 	}
 	r := &checkpoint.PrrRevive{Key: key, SafeContent: safe, SafePath: safePath, Language: language, Band: band, OrigChars: pyx.RuneLen(fc),
 		MtimeNS: e.MtimeNS, Size: e.SizeBytes, OrigTokens: orig, ToolUseID: toolUseID, ParentSID: job.ParentSID}
-	context := "[Token Optimizer] First-read code outline.\n" + posttool.PtBuildArchivePointer(result.Text, pyx.RuneLen(fc), expand)
+	context := "[Token Optimizer] First-read code outline.\n" + posttool.BuildArchivePointer(result.Text, pyx.RuneLen(fc), expand)
 	limit := prrMaxAddlContext
 	if prrHookContextSaved() {
 		limit = prrStrictAddlContext
 	}
 	if pyx.RuneLen(context) <= limit {
-		r.ReplTokens = pyx.PtEstimateTokens(prrReviveReason) + pyx.PtEstimateTokens(context)
+		r.ReplTokens = pyx.EstimateTokens(prrReviveReason) + pyx.EstimateTokens(context)
 		r.Serve = r.ReplTokens > 0 && r.ReplTokens < orig
 	}
 	if r.Serve {
@@ -200,17 +200,17 @@ func prrReviveRun(r *checkpoint.PrrRevive, j *checkpoint.PrrJob, stdout io.Write
 	compact := func(items ...string) string {
 		parts := make([]string, len(items))
 		for i, it := range items {
-			parts[i] = pyx.JsonDumps(it, true, false)
+			parts[i] = pyx.Dumps(it, true, false)
 		}
 		return "[" + strings.Join(parts, ",") + "]"
 	}
-	str := func(s string) string { return pyx.JsonDumps(s, true, false) }
+	str := func(s string) string { return pyx.Dumps(s, true, false) }
 	row := `{"exposure_id":` + str(prrHexSHA(compact(j.Sid, r.ToolUseID, j.FilePath, "legacy_skeleton"))) +
 		`,"session_id":` + str(prrHexSHA(j.Sid)) +
 		`,"tool_use_id":` + str(prrHexSHA(r.ToolUseID)) +
 		`,"path_id":` + str(prrHexSHA(compact(j.Sid, j.FilePath))) +
 		`,"language":` + str(r.Language) + `,"band":` + str(r.Band) +
-		`,"timestamp":` + pyx.Repr(platform.PtNow()) + `,"arm":"legacy_skeleton","read_confirmed":false`
+		`,"timestamp":` + pyx.Repr(platform.Now()) + `,"arm":"legacy_skeleton","read_confirmed":false`
 	dir := filepath.Join(j.Snap, "diagnostics")
 	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return true
@@ -222,7 +222,7 @@ func prrReviveRun(r *checkpoint.PrrRevive, j *checkpoint.PrrJob, stdout io.Write
 	if parent == "" {
 		parent = j.Sid
 	}
-	pending := row + `,"timestamp_local":` + str(pyx.PtPyNowISO(time.Now())) +
+	pending := row + `,"timestamp_local":` + str(pyx.PyNowISO(time.Now())) +
 		`,"original_tokens":` + strconv.FormatInt(r.OrigTokens, 10) +
 		`,"compressed_tokens":` + strconv.FormatInt(r.ReplTokens, 10) +
 		`,"parent_session_id":` + str(prrHexSHA(parent)) + "}"

@@ -15,7 +15,7 @@ import (
 // rdHome isolates the home and the redaction pattern override.
 func rdHome(t *testing.T) string {
 	t.Helper()
-	return testkit.IsolateHome(t, redact.RdCustomEnv)
+	return testkit.IsolateHome(t, redact.CustomEnv)
 }
 
 // rdSeed writes custom patterns (and their probe verdicts) and resets
@@ -23,7 +23,7 @@ func rdHome(t *testing.T) string {
 func rdSeed(t *testing.T, claude, patterns, verdicts string) string {
 	t.Helper()
 	hash := testkit.SeedPatterns(t, claude, patterns, verdicts)
-	redact.RdCustomReset()
+	redact.CustomReset()
 	return hash
 }
 

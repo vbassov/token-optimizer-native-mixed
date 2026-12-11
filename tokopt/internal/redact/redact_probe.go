@@ -18,7 +18,7 @@ package redact
 // pass on one machine and time out on a slower one. They are kept per file
 // hash for the rest of the process (planning loads the state several times)
 // and written to redact-probe-cache.json, in Python's format, by
-// WriteRedactStatus: the first point of a run where it can no longer hand
+// WriteStatus: the first point of a run where it can no longer hand
 // off. Planning only reads.
 
 import (
@@ -37,7 +37,7 @@ import (
 )
 
 const (
-	RdProbePassBudget = 2 * time.Second // _CUSTOM_PROBE_TIMEOUT_SECONDS
+	ProbePassBudget   = 2 * time.Second // _CUSTOM_PROBE_TIMEOUT_SECONDS
 	RdProbeMaxPasses  = 3               // _CUSTOM_PROBE_MAX_PASSES
 	rdProbeCacheMax   = 8               // "retain the newest few file hashes"
 	RdProbeTimedOut   = "safety probe timed out; pattern may backtrack catastrophically"
@@ -122,7 +122,7 @@ func rdVerdictText(v any, present bool) (string, bool) {
 	}
 	// str() of a list, dict or non-finite float in a hand-edited cache: the
 	// rejection is certain, only the text may differ from Python's repr.
-	return pyx.JsonDumps(v, true, false), true
+	return pyx.Dumps(v, true, false), true
 }
 
 // rdCachedProbeVerdicts is _cached_probe_verdicts: ok=false when Python
@@ -132,24 +132,24 @@ func rdCachedProbeVerdicts(dir, hash string) (map[int]any, bool) {
 	if err != nil || !utf8.Valid(data) {
 		return nil, false
 	}
-	v, err := pyx.JsonLoads(string(data))
+	v, err := pyx.Loads(string(data))
 	if err != nil {
 		return nil, false // a document this port does not follow is probed again
 	}
-	top, ok := v.(pyx.JsonObj)
+	top, ok := v.(pyx.Dict)
 	if !ok {
 		return nil, false
 	}
-	rv, _ := pyx.JsonObjGet(top, hash)
-	rec, ok := rv.(pyx.JsonObj)
+	rv, _ := pyx.DictGet(top, hash)
+	rec, ok := rv.(pyx.Dict)
 	if !ok {
 		return nil, false
 	}
-	if c, _ := pyx.JsonObjGet(rec, "complete"); !pyx.TruthyAny(c) {
+	if c, _ := pyx.DictGet(rec, "complete"); !pyx.TruthyAny(c) {
 		return nil, false
 	}
-	vv, _ := pyx.JsonObjGet(rec, "verdicts")
-	vm, ok := vv.(pyx.JsonObj)
+	vv, _ := pyx.DictGet(rec, "verdicts")
+	vm, ok := vv.(pyx.Dict)
 	if !ok {
 		return nil, false
 	}
@@ -203,7 +203,7 @@ func rdProbeCandidates(cands []rdCandidate) ([]rdVerdict, error) {
 	out := make([]rdVerdict, 0, len(cands))
 	pending := cands
 	for pass := 0; pass < RdProbeMaxPasses && len(pending) > 0; pass++ {
-		deadline := time.Now().Add(RdProbePassBudget)
+		deadline := time.Now().Add(ProbePassBudget)
 		var rest []rdCandidate
 		for k, c := range pending {
 			timedOut, err := rdProbeOne(c.pat.Re.String(), deadline)
@@ -258,14 +258,14 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return
 	}
-	var data pyx.JsonObj
+	var data pyx.Dict
 	fi, err := os.Stat(path)
 	switch {
 	case err == nil && fi.Mode().IsRegular():
 		// Any read or parse problem starts from an empty dict, as in Python.
 		if raw, err := os.ReadFile(path); err == nil && utf8.Valid(raw) {
-			if v, err := pyx.JsonLoads(string(raw)); err == nil {
-				if obj, ok := v.(pyx.JsonObj); ok {
+			if v, err := pyx.Loads(string(raw)); err == nil {
+				if obj, ok := v.(pyx.Dict); ok {
 					data = obj
 				}
 			}
@@ -273,15 +273,15 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 	case err != nil && !os.IsNotExist(err):
 		return // is_file() raises inside Python's try: nothing is written
 	}
-	verdicts := make(pyx.JsonObj, 0, len(probed))
+	verdicts := make(pyx.Dict, 0, len(probed))
 	for _, v := range probed {
 		var val any
 		if v.err != "" {
 			val = v.err
 		}
-		verdicts = append(verdicts, pyx.JsonKV{K: strconv.Itoa(v.index), V: val})
+		verdicts = append(verdicts, pyx.DictItem{K: strconv.Itoa(v.index), V: val})
 	}
-	rec := pyx.JsonObj{{K: "verdicts", V: verdicts}, {K: "complete", V: true}, {K: "probed_at", V: RdPyISOUTC(now)}}
+	rec := pyx.Dict{{K: "verdicts", V: verdicts}, {K: "complete", V: true}, {K: "probed_at", V: PyISOUTC(now)}}
 	replaced := false
 	for i := range data {
 		if data[i].K == hash {
@@ -290,11 +290,11 @@ func rdCacheProbeVerdicts(dir, hash string, probed []rdVerdict, now time.Time) {
 		}
 	}
 	if !replaced {
-		data = append(data, pyx.JsonKV{K: hash, V: rec})
+		data = append(data, pyx.DictItem{K: hash, V: rec})
 	}
 	for len(data) > rdProbeCacheMax {
 		data = data[1:]
 	}
-	body := pyx.JsonDumps(data, true, false)
+	body := pyx.Dumps(data, true, false)
 	_ = platform.WriteStringAtomic(path, body, 0o600)
 }

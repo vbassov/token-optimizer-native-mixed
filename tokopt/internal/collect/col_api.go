@@ -23,7 +23,7 @@ package collect
 // (exit 75, nothing printed). Every Python write is idempotent, so a hand-off
 // after native writes is safe: Python's collect then skips what is stored.
 //
-// Hand-off rule (same as pyx.PtQFail elsewhere): whatever a port cannot reproduce
+// Hand-off rule (same as pyx.Fail elsewhere): whatever a port cannot reproduce
 // EXACTLY calls store.ColFail("short_snake_case_reason"); the reason is logged and
 // the Python `measure.py collect` runs instead. List every reason in the
 // FALLBACK ledger of collect-spec.md.
@@ -65,10 +65,10 @@ var colDrainBudgets = map[string]colBudgets{
 
 // Constants of measure.py (env-tunable there).
 const (
-	colUsageParserVersion  = 3 // measure._USAGE_PARSER_VERSION
-	colCollectMaxPerRun    = 150
-	ColInitialBackfillDays = 365
-	ColInitialBackfillMax  = 5
+	colUsageParserVersion = 3 // measure._USAGE_PARSER_VERSION
+	colCollectMaxPerRun   = 150
+	InitialBackfillDays   = 365
+	ColInitialBackfillMax = 5
 )
 
 // budgets is _COLLECT_DRAIN_BUDGETS.get(drain, the None entry).

@@ -33,7 +33,7 @@ func NativeHookFor(scriptRel string, scriptArgs []string) nativeHookRun {
 		return codemap.RunCodemap
 	case hookmisc.StEligible(scriptRel, scriptArgs):
 		return hookmisc.RunStop
-	case sessionstart.SsEligible(scriptRel, scriptArgs):
+	case sessionstart.Eligible(scriptRel, scriptArgs):
 		return sessionstart.RunSessionStart
 	case hookmisc.PfEligible(scriptRel, scriptArgs):
 		return hookmisc.RunFanout

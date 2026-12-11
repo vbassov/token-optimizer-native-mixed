@@ -30,7 +30,7 @@ func AvFmtWindow(size int64) string {
 }
 
 // AvAutoSnapshot is _auto_snapshot: kept for drift detection, never fails.
-func AvAutoSnapshot(x *analytics.AvCtx, comps, totals pyx.JsonObj, window int64) {
+func AvAutoSnapshot(x *analytics.AvCtx, comps, totals pyx.Dict, window int64) {
 	dir := filepath.Join(x.C.Snap, "auto-snapshots")
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
@@ -41,21 +41,21 @@ func AvAutoSnapshot(x *analytics.AvCtx, comps, totals pyx.JsonObj, window int64)
 		stamp += fmt.Sprintf(".%06d", us)
 	}
 	get := func(comp, key string, def any) any {
-		d, _ := pyx.PtQGet(comps, comp, nil).(pyx.JsonObj)
-		return pyx.PtQGet(d, key, def)
+		d, _ := pyx.DictGetOr(comps, comp, nil).(pyx.Dict)
+		return pyx.DictGetOr(d, key, def)
 	}
 	var claudeMD int64
 	for _, kv := range comps {
-		if d, _ := kv.V.(pyx.JsonObj); strings.HasPrefix(kv.K, "claude_md") && pyx.PtQTruthy(pyx.PtQGet(d, "exists", nil)) {
+		if d, _ := kv.V.(pyx.Dict); strings.HasPrefix(kv.K, "claude_md") && pyx.PtQTruthy(pyx.DictGetOr(d, "exists", nil)) {
 			claudeMD += AvInt(d, "tokens")
 		}
 	}
-	snap := pyx.JsonObj{
+	snap := pyx.Dict{
 		{K: "timestamp", V: stamp},
 		{K: "context_window", V: window},
-		{K: "total_overhead", V: pyx.PtQGet(totals, "estimated_total", nil)},
-		{K: "controllable_tokens", V: pyx.PtQGet(totals, "controllable_tokens", nil)},
-		{K: "fixed_tokens", V: pyx.PtQGet(totals, "fixed_tokens", nil)},
+		{K: "total_overhead", V: pyx.DictGetOr(totals, "estimated_total", nil)},
+		{K: "controllable_tokens", V: pyx.DictGetOr(totals, "controllable_tokens", nil)},
+		{K: "fixed_tokens", V: pyx.DictGetOr(totals, "fixed_tokens", nil)},
 		{K: "skill_count", V: get("skills", "count", int64(0))},
 		{K: "skill_tokens", V: get("skills", "tokens", int64(0))},
 		{K: "mcp_server_count", V: get("mcp_tools", "count", int64(0))},
@@ -66,7 +66,7 @@ func AvAutoSnapshot(x *analytics.AvCtx, comps, totals pyx.JsonObj, window int64)
 		{K: "memory_md_scope", V: get("memory_md", "scope", "file")},
 		{K: "memory_md_truncated", V: pyx.PtQTruthy(get("memory_md", "truncated", nil))},
 	}
-	old := sessionstart.SsMiscGlob(dir, "snap_", ".json")
+	old := sessionstart.MiscGlob(dir, "snap_", ".json")
 	sort.Slice(old, func(i, j int) bool { return strings.ToLower(old[i]) < strings.ToLower(old[j]) })
 	if len(old) >= 30 {
 		for _, p := range old[:len(old)-29] {

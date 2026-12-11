@@ -42,7 +42,7 @@ func PtQFstat(f *os.File) (dev, ino *big.Int, size int64, ok bool) {
 	if err != nil || typ != windows.FILE_TYPE_DISK {
 		// A non-disk handle is st_dev = st_ino = st_size = 0 in CPython; a
 		// transcript never is one, so this port does not model it.
-		pyx.PtQFail("fstat of a non-disk handle")
+		pyx.Fail("fstat of a non-disk handle")
 	}
 	var info windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(h, &info); err != nil {

@@ -66,18 +66,18 @@ import (
 
 func main() {
 	if len(os.Args) > 1 {
-		os.Args = advice.AvGlobalArgs(os.Args)
+		os.Args = advice.GlobalArgs(os.Args)
 	}
 	if len(os.Args) > 1 {
-		done := func(code int) { advice.AvExit(os.Args[1], code) }
+		done := func(code int) { advice.Exit(os.Args[1], code) }
 		if os.Args[1] != "hook" {
-			platform.PtPluginRoot = platform.ExFindPluginRoot() // a hook takes its plan's root (fd_front.go)
+			platform.PluginRoot = platform.ExFindPluginRoot() // a hook takes its plan's root (fd_front.go)
 		}
 		switch os.Args[1] {
 		case "hook":
 			done(runHook(os.Args[2:]))
 		case "codemap": // codemap.py (cm_cmd.go)
-			os.Exit(codemap.CmMain(os.Args[2:], platform.PtTextStdout(os.Stdout), platform.PtTextStdout(os.Stderr)))
+			os.Exit(codemap.CmMain(os.Args[2:], platform.TextStdout(os.Stdout), platform.TextStdout(os.Stderr)))
 		case "expand": // recover an archived tool result (ex_run.go)
 			done(cmdmisc.RunExpand(os.Args[2:]))
 		case "serve": // the dashboard daemon (dm_serve.go)

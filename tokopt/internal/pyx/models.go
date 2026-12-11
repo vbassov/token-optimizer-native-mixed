@@ -11,7 +11,7 @@ import (
 
 // PtQLower is str.lower().
 func PtQLower(s string) string {
-	return PtQPyLower(s)
+	return PyLower(s)
 }
 
 var ptQKnownProviderPrefixes = map[string]bool{
@@ -26,14 +26,14 @@ var ptQDottedProviderTokens = map[string]bool{
 	"cn": true, "global": true, "jp": true, "sa": true, "me": true, "af": true, "il": true,
 }
 
-// PtQGroup is m.group(n) ("" and false for None).
-func PtQGroup(m *regexp2.Match, n int) (string, bool) {
+// ModelGroup is m.group(n) ("" and false for None).
+func ModelGroup(m *regexp2.Match, n int) (string, bool) {
 	s, _, _, ok := PyreGroup(m, n)
 	return s, ok
 }
 
-// PtStripProviderPrefixes is pricing._strip_provider_prefixes.
-func PtStripProviderPrefixes(model string) string {
+// StripProviderPrefixes is pricing._strip_provider_prefixes.
+func StripProviderPrefixes(model string) string {
 	value := PtQLower(StripSpace(model))
 	for {
 		// _DOTTED_PROVIDER_PREFIX_RE: a chain of "<token>." with known tokens.

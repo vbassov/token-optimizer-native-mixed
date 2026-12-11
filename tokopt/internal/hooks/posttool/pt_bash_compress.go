@@ -27,9 +27,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// PtExpandCommand is the command an archive pointer tells the model to run
+// ExpandCommand is the command an archive pointer tells the model to run
 // (ex_pointer.go).
-func PtExpandCommand(key string) (string, bool) { return ExPointerCommand(key) }
+func ExpandCommand(key string) (string, bool) { return ExPointerCommand(key) }
 
 // ptCompressJob is the planned compression tail.
 type ptCompressJob struct {
@@ -64,9 +64,9 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 		return nil, false
 	}
 	j := &ptCompressJob{pattern: pattern, cleaned: cleaned, sid: sessionEnv}
-	orig := pyx.PtEstimateTokens(cleaned)
+	orig := pyx.EstimateTokens(cleaned)
 	j.helped = compressed != "" && compressed != cleaned &&
-		(orig == 0 || 1.0-float64(pyx.PtEstimateTokens(compressed))/float64(orig) >= 0.10)
+		(orig == 0 || 1.0-float64(pyx.EstimateTokens(compressed))/float64(orig) >= 0.10)
 	if !j.helped {
 		return j, true
 	}
@@ -78,7 +78,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 		feat = f
 	}
 	j.feature = feat
-	vis, eg := PtVisRegex(), PtEmitGateRegex()
+	vis, eg := VisRegex(), EmitGateRegex()
 	compressed = ptEnforceVisibility(vis, cleaned, compressed, isSearch, ptIn(feat, "cmd_git_diff_stat", "cmd_git_ls"))
 	sid := sessionEnv
 	if sid == "" {
@@ -90,15 +90,15 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 	}
 	j.sid = sid
 	j.key = analytics.PtSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
-	expand, ok := PtExpandCommand(j.key)
+	expand, ok := ExpandCommand(j.key)
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redact.RedactCredentials(stdout, false); !ok {
+	if _, ok := redact.Credentials(stdout, false); !ok {
 		return nil, false
 	}
-	withPointer := PtBuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
-	pointerOnly := PtBuildArchivePointer("", pyx.RuneLen(stdout), expand)
+	withPointer := BuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
+	pointerOnly := BuildArchivePointer("", pyx.RuneLen(stdout), expand)
 	cand := ptEnforceBaselineSafe(vis, withPointer, stdout, true, pointerOnly, false, 2206)
 	if cand != stdout {
 		cand = ptGateOrRaw(eg, stdout, cand, feat, "Bash", command, exitCode, true)
@@ -107,7 +107,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 		return j, true // under_10pct after the gates
 	}
 	j.candidate = cand
-	red, ok := redact.RedactCredentials(command, false)
+	red, ok := redact.Credentials(command, false)
 	if !ok {
 		return nil, false
 	}
@@ -122,7 +122,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 // ptArchiveOriginal is archive_result.archive_original(content, sid, key,
 // "Bash") followed by archive_entry_exists.
 func ptArchiveOriginal(snap, sid, key, content string) bool {
-	safe, ok := redact.RedactCredentials(content, false)
+	safe, ok := redact.Credentials(content, false)
 	if !ok {
 		return false
 	}
@@ -133,36 +133,36 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 	if store.MkdirLeafMode(dir, 0o700) != nil || os.Chmod(dir, 0o700) != nil {
 		return false
 	}
-	lock := PtArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
+	lock := ArchiveSessionLease(filepath.Join(snap, "tool-archive"), sid, 0.075, false)
 	if !lock.Acquire() {
 		return false
 	}
-	meta := pyx.JsonObj{{K: "tool_name", V: "Bash"}, {K: "tool_use_id", V: key}, {K: "args_hash", V: nil}, {K: "file_path", V: nil}, {K: "language", V: nil},
-		{K: "chars", V: pyx.RuneLen(safe)}, {K: "original_chars", V: pyx.RuneLen(content)}, {K: "tokens_est", V: int64(float64(pyx.RuneLen(safe)) / PtCodeCharsPerTok)},
-		{K: "truncated", V: false}, {K: "timestamp", V: redact.RdPyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
+	meta := pyx.Dict{{K: "tool_name", V: "Bash"}, {K: "tool_use_id", V: key}, {K: "args_hash", V: nil}, {K: "file_path", V: nil}, {K: "language", V: nil},
+		{K: "chars", V: pyx.RuneLen(safe)}, {K: "original_chars", V: pyx.RuneLen(content)}, {K: "tokens_est", V: int64(float64(pyx.RuneLen(safe)) / CodeCharsPerTok)},
+		{K: "truncated", V: false}, {K: "timestamp", V: redact.PyISOUTC(time.Now())}, {K: "archived_from", V: "compress_with_preservation"}}
 	written := func() bool {
 		defer lock.Release()
 		marker := filepath.Join(dir, ".active")
-		if err := PtTouch(marker); err == nil {
+		if err := Touch(marker); err == nil {
 			_ = os.Chmod(marker, 0o600)
 		}
 		entry := filepath.Join(dir, key+".json")
-		if PtUnsafeEntry(entry) {
+		if UnsafeEntry(entry) {
 			return false
 		}
-		if platform.WriteStringAtomic(entry, pyx.JsonDumps(append(append(pyx.JsonObj(nil), meta...), pyx.JsonKV{K: "response", V: safe}), true, false), 0o600) != nil {
+		if platform.WriteStringAtomic(entry, pyx.Dumps(append(append(pyx.Dict(nil), meta...), pyx.DictItem{K: "response", V: safe}), true, false), 0o600) != nil {
 			return false
 		}
 		_ = os.Chmod(entry, 0o600)
 		manifest := filepath.Join(dir, "manifest.jsonl")
-		if PtUnsafeEntry(manifest) {
+		if UnsafeEntry(manifest) {
 			return false
 		}
 		f, err := os.OpenFile(manifest, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 		if err != nil {
 			return false
 		}
-		_, werr := f.WriteString(pyx.JsonDumps(meta, true, false) + PtTextNewline())
+		_, werr := f.WriteString(pyx.Dumps(meta, true, false) + TextNewline())
 		if cerr := f.Close(); werr != nil || cerr != nil {
 			return false
 		}
@@ -196,9 +196,9 @@ func (j *ptCompressJob) run(r *quality.PtRun, stdout, stderr, nudge, covSID stri
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, stdout) || j.candidate == "" {
 		return under()
 	}
-	PtLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: j.feature, SessionID: covSID, CommandPattern: j.logCommand,
+	LogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: j.feature, SessionID: covSID, CommandPattern: j.logCommand,
 		Tier: "measured", Verified: true, QualityPreserved: true,
-		OriginalTokens: pyx.PtEstimateTokens(j.cleaned), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
+		OriginalTokens: pyx.EstimateTokens(j.cleaned), CompressedTokens: pyx.EstimateTokens(j.candidate)})
 	ptCoverageFull(r.Snap, "compressed", "read_only", j.pattern, stdout, j.removedToks, covSID)
 	return ptUpdatedToolOutput(j.candidate, stderr, nudge)
 }
@@ -206,10 +206,10 @@ func (j *ptCompressJob) run(r *quality.PtRun, stdout, stderr, nudge, covSID stri
 // ptUpdatedToolOutput is _emit_updated_tool_output (no redaction warning:
 // custom patterns are ruled out by the plan).
 func ptUpdatedToolOutput(stdout, stderr, nudge string) string {
-	hso := pyx.JsonObj{{K: "hookEventName", V: "PostToolUse"},
-		{K: "updatedToolOutput", V: pyx.JsonObj{{K: "stdout", V: stdout}, {K: "stderr", V: stderr}, {K: "interrupted", V: false}, {K: "isImage", V: false}}}}
+	hso := pyx.Dict{{K: "hookEventName", V: "PostToolUse"},
+		{K: "updatedToolOutput", V: pyx.Dict{{K: "stdout", V: stdout}, {K: "stderr", V: stderr}, {K: "interrupted", V: false}, {K: "isImage", V: false}}}}
 	if nudge != "" {
-		hso = append(hso, pyx.JsonKV{K: "additionalContext", V: nudge})
+		hso = append(hso, pyx.DictItem{K: "additionalContext", V: nudge})
 	}
-	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: hso}}, true, false) + "\n"
+	return pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: hso}}, true, false) + "\n"
 }

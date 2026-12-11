@@ -27,7 +27,7 @@ func RunConsent(args []string) int {
 	switch sub {
 	case "--show", "--reset", "--grant":
 	default:
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), "Usage: consent [--show|--reset|--grant]\n")
+		_, _ = io.WriteString(platform.TextStdout(os.Stderr), "Usage: consent [--show|--reset|--grant]\n")
 		return 1
 	}
 	return mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
@@ -70,6 +70,6 @@ func RunConsent(args []string) int {
 }
 
 func consentWriteFailed(what string) int {
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), what+": config.json is busy or not writable. Run it again.\n")
+	_, _ = io.WriteString(platform.TextStdout(os.Stderr), what+": config.json is busy or not writable. Run it again.\n")
 	return 1
 }

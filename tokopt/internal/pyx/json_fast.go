@@ -1,6 +1,6 @@
 package pyx
 
-// json_fast.go: the fast path of JsonLoads. The exact parser
+// json_fast.go: the fast path of Loads. The exact parser
 // (pt_compress_json.go) turns the whole text into []rune and walks it a rune at
 // a time, which dominated the dashboard's transcript scans. Here fastjson
 // parses the text and the result is converted to the same Go values.
@@ -14,7 +14,7 @@ package pyx
 //     \uD800-\uDFFF (pairs and lone surrogates have their own rules);
 //   - a number that is not strict JSON (NaN, Infinity, 1., 01) or an integer of
 //     more than 4300 digits;
-//   - nesting deeper than PtJSONMaxDepth;
+//   - nesting deeper than JSONMaxDepth;
 //   - anything fastjson rejects.
 // Duplicate keys keep their first position and take the last value, as
 // json.loads does.
@@ -27,25 +27,25 @@ import (
 	"github.com/valyala/fastjson"
 )
 
-var JsonFastParsers = sync.Pool{New: func() any { return new(fastjson.Parser) }}
+var JSONFastParsers = sync.Pool{New: func() any { return new(fastjson.Parser) }}
 
-// jsonLoadsFast is JsonLoads for text the fast path takes; ok=false means
+// jsonLoadsFast is Loads for text the fast path takes; ok=false means
 // "ask the exact parser", never an error of its own.
 func jsonLoadsFast(s string) (any, bool) {
-	if s == "" || !JsonFastSafe(s) {
+	if s == "" || !JSONFastSafe(s) {
 		return nil, false
 	}
-	p := JsonFastParsers.Get().(*fastjson.Parser)
-	defer JsonFastParsers.Put(p)
+	p := JSONFastParsers.Get().(*fastjson.Parser)
+	defer JSONFastParsers.Put(p)
 	v, err := p.Parse(s)
 	if err != nil {
 		return nil, false
 	}
-	return JsonFromFast(v, 0)
+	return JSONFromFast(v, 0)
 }
 
-// JsonFastSafe scans the text once for what the fast path leaves to the exact parser.
-func JsonFastSafe(s string) bool {
+// JSONFastSafe scans the text once for what the fast path leaves to the exact parser.
+func JSONFastSafe(s string) bool {
 	if !utf8.ValidString(s) {
 		return false
 	}
@@ -87,8 +87,8 @@ func JsonFastSafe(s string) bool {
 	return true
 }
 
-// JsonFromFast copies a fastjson value out of the parser as JsonLoads values.
-func JsonFromFast(v *fastjson.Value, depth int) (any, bool) {
+// JSONFromFast copies a fastjson value out of the parser as Loads values.
+func JSONFromFast(v *fastjson.Value, depth int) (any, bool) {
 	switch v.Type() {
 	case fastjson.TypeNull:
 		return nil, true
@@ -106,13 +106,13 @@ func JsonFromFast(v *fastjson.Value, depth int) (any, bool) {
 		}
 		return json.Number(raw), true
 	case fastjson.TypeArray:
-		if depth+1 > PtJSONMaxDepth {
+		if depth+1 > JSONMaxDepth {
 			return nil, false
 		}
 		arr, _ := v.Array()
 		out := make([]any, len(arr))
 		for i, it := range arr {
-			x, ok := JsonFromFast(it, depth+1)
+			x, ok := JSONFromFast(it, depth+1)
 			if !ok {
 				return nil, false
 			}
@@ -120,18 +120,18 @@ func JsonFromFast(v *fastjson.Value, depth int) (any, bool) {
 		}
 		return out, true
 	case fastjson.TypeObject:
-		if depth+1 > PtJSONMaxDepth {
+		if depth+1 > JSONMaxDepth {
 			return nil, false
 		}
 		o, _ := v.Object()
-		out := make(JsonObj, 0, o.Len())
+		out := make(Dict, 0, o.Len())
 		var pos map[string]int
 		ok := true
 		o.Visit(func(k []byte, item *fastjson.Value) {
 			if !ok {
 				return
 			}
-			x, good := JsonFromFast(item, depth+1)
+			x, good := JSONFromFast(item, depth+1)
 			if !good {
 				ok = false
 				return
@@ -145,7 +145,7 @@ func JsonFromFast(v *fastjson.Value, depth int) (any, bool) {
 				return
 			}
 			pos[key] = len(out)
-			out = append(out, JsonKV{key, x})
+			out = append(out, DictItem{key, x})
 		})
 		return out, ok
 	}

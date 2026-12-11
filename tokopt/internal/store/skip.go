@@ -6,7 +6,7 @@ import (
 )
 
 // skip.go: a hand-off as a value. Deep in the ported code a case this port
-// cannot judge calls pyx.PtQFail(why), which panics with pyx.PtQUnsure. The boundary
+// cannot judge calls pyx.Fail(why), which panics with pyx.Unsure. The boundary
 // of a unit (a scorer, a planner, one hook step) turns that back into an
 // ordinary error with platform.CatchSkip / platform.SkipValue, so the code around it handles a
 // skip with `if err != nil` instead of its own recover. Any other panic is a
@@ -22,8 +22,8 @@ func CatchHandoff(fn func()) error {
 	return err
 }
 
-// ColAsSkip is deferred where reused collect code runs inside a pyx.PtQFail unit:
-// a ColFail (ColHandoff) becomes pyx.PtQFail(prefix + why). It must be the
+// ColAsSkip is deferred where reused collect code runs inside a pyx.Fail unit:
+// a ColFail (ColHandoff) becomes pyx.Fail(prefix + why). It must be the
 // deferred call itself (recover only works there).
 func ColAsSkip(prefix string) {
 	r := recover()
@@ -31,7 +31,7 @@ func ColAsSkip(prefix string) {
 		return
 	}
 	if h, ok := r.(ColHandoff); ok {
-		pyx.PtQFail(prefix + h.Why)
+		pyx.Fail(prefix + h.Why)
 	}
 	panic(r)
 }

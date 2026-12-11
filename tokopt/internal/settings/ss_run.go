@@ -17,7 +17,7 @@ type SsCtx struct {
 	Home    string // measure.CLAUDE_DIR
 	Snap    string // measure.SNAPSHOT_DIR
 	Env     *platform.Env
-	Dl      *platform.PtDeadline
+	Dl      *platform.Deadline
 	Stderr  io.Writer // the process's real stderr (only the deadline notice goes there)
 	Pending int       // _SUBCOMMANDS_PENDING
 	Answer  *PtAnswer // _wrapped: every subcommand's stdout, in dispatch order, printed once (pt_answer.go)
@@ -36,5 +36,5 @@ func (c *SsCtx) Print(text string) { c.Out.WriteString(text + "\n") }
 func (c *SsCtx) Warn(text string) { c.Err.WriteString(text) }
 
 // SsStep is one subcommand: it prints to c.out and writes diagnostics to c.err.
-// A step it cannot reproduce exactly calls pyx.PtQFail (the step is skipped).
+// A step it cannot reproduce exactly calls pyx.Fail (the step is skipped).
 type SsStep func(c *SsCtx)

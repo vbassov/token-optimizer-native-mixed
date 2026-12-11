@@ -63,7 +63,7 @@ type exWindow struct {
 func ExPyInt(s string) (*big.Int, bool) {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
-			pyx.PtQFail("int() of a non-ASCII str")
+			pyx.Fail("int() of a non-ASCII str")
 		}
 	}
 	s = pyx.StripSpace(s)
@@ -272,7 +272,7 @@ func (t *exText) lineWindow(spec string) (exWindow, error) {
 	s := pyx.StripSpace(spec)
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
-			pyx.PtQFail("--lines with a non-ASCII character (\\d matches other digits)")
+			pyx.Fail("--lines with a non-ASCII character (\\d matches other digits)")
 		}
 	}
 	m := exLineSpecRe().FindStringSubmatch(s)

@@ -5,7 +5,7 @@ package cmdmisc
 // mc_checkpoint_windows.go: the checkpoint commands that skills and the desktop
 // mod run by hand (cli.py "compact-capture", "resume-lean",
 // "list-checkpoints"). The engines are the hook ports: quality.CompactCapture,
-// prompt.UpsBuildLean and quality.ListCheckpoints. Each command prints only at the end; what
+// prompt.BuildLean and quality.ListCheckpoints. Each command prints only at the end; what
 // the port cannot judge exits 75 with nothing printed.
 
 import (
@@ -42,7 +42,7 @@ func McRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
-			case pyx.PtQUnsure:
+			case pyx.Unsure:
 				code = keepwarm.AvNoPort(b.Why)
 			case keepwarm.McBroken:
 				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.Why+"\n")
@@ -53,7 +53,7 @@ func McRun(fn func(e *platform.Env, out *strings.Builder) int) (code int) {
 			return
 		}
 		if out.Len() > 0 {
-			_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out.String())
+			_, _ = io.WriteString(platform.TextStdout(os.Stdout), out.String())
 		}
 	}()
 	e, ok := quality.PtQualityEnvLive(time.Now())
@@ -101,7 +101,7 @@ func RunCompactCaptureCmd(args []string) (code int) {
 	return McRun(func(e *platform.Env, out *strings.Builder) int {
 		j := mcPlanCapture(e, in, trigger)
 		if j == nil {
-			return keepwarm.AvNoPort(platform.PtHandOffReason("a hook payload this port cannot judge"))
+			return keepwarm.AvNoPort(platform.HandOffReason("a hook payload this port cannot judge"))
 		}
 		path := mcCapture(j, mcCaptureBudget(args))
 		if path != "" && !settings.ContainsStr(args, "--quiet") {
@@ -116,17 +116,17 @@ func RunCompactCaptureCmd(args []string) (code int) {
 // not an object read as {} after the stderr warning. why is set for a
 // document json.loads may read differently (deep nesting, lone surrogates).
 func mcHookPayload(raw []byte) (map[string]any, string) {
-	if v, ok := platform.PtParsePayload(raw); ok {
+	if v, ok := platform.ParsePayload(raw); ok {
 		return v, ""
 	}
-	v, err := pyx.JsonLoads(pyx.CmDecodeUTF8Replace(raw))
+	v, err := pyx.Loads(pyx.CmDecodeUTF8Replace(raw))
 	switch {
 	case err == pyx.ErrPyJSONUnsure:
 		return nil, "a hook payload json.loads may read differently"
 	case err != nil:
 		return map[string]any{}, ""
 	}
-	obj, isObj := v.(pyx.JsonObj)
+	obj, isObj := v.(pyx.Dict)
 	if !isObj {
 		_, _ = io.WriteString(os.Stderr, "[hook_io] stdin JSON is "+mcPyTypeName(v)+
 			", not a dict; treating as empty (hook will no-op)\n")
@@ -136,7 +136,7 @@ func mcHookPayload(raw []byte) (map[string]any, string) {
 	in := map[string]any{}
 	for _, kv := range obj {
 		switch t := kv.V.(type) {
-		case pyx.JsonObj:
+		case pyx.Dict:
 			if len(t) == 0 {
 				in[kv.K] = map[string]any{}
 			} else {
@@ -167,7 +167,7 @@ func mcPyTypeName(v any) string {
 		return "int"
 	case []any:
 		return "list"
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return "dict"
 	}
 	return "object"
@@ -181,11 +181,11 @@ func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *checkpoi
 	transcript, ok1 := checkpoint.PcCaptureText(in, "transcript_path")
 	sid, ok2 := checkpoint.PcCaptureText(in, "session_id")
 	if !ok1 || !ok2 {
-		platform.PtHandOff("a transcript_path or session_id that is not a str")
+		platform.HandOff("a transcript_path or session_id that is not a str")
 		return nil
 	}
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteStatus(time.Now()) }) }
 	j := &checkpoint.PcCaptureJob{E: e}
 	if transcript == "" {
 		j.Args = quality.InferredCaptureArgs(e, sid, trigger)
@@ -196,7 +196,7 @@ func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *checkpoi
 			j.Outside = true
 			return j
 		}
-		var cache pyx.JsonObj
+		var cache pyx.Dict
 		if quality.PtQExists(file) {
 			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
@@ -213,7 +213,7 @@ func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *checkpoi
 // nothing is handed off: cli.py swallows every error and exits 0.
 func mcCapture(j *checkpoint.PcCaptureJob, budget float64) (path string) {
 	defer func() { _ = recover() }()
-	redact.RdCustomReset()
+	redact.CustomReset()
 	var once sync.Once
 	status := j.E.RedactStatus
 	if status != nil {
@@ -268,7 +268,7 @@ func RunListCheckpoints(args []string) int {
 
 type mcEvent struct {
 	ts  time.Time
-	obj pyx.JsonObj
+	obj pyx.Dict
 }
 
 // mcCheckpointEvents reads the telemetry log, dropping what Python drops.
@@ -287,15 +287,15 @@ func mcCheckpointEvents(path string) []mcEvent {
 		if line = pyx.StripSpace(line); line == "" {
 			continue
 		}
-		v, err := pyx.JsonLoads(line)
+		v, err := pyx.Loads(line)
 		if err != nil {
 			continue
 		}
-		obj, isObj := v.(pyx.JsonObj)
+		obj, isObj := v.(pyx.Dict)
 		if !isObj {
 			continue
 		}
-		s, isStr := pyx.PtQGet(obj, "timestamp", nil).(string)
+		s, isStr := pyx.DictGetOr(obj, "timestamp", nil).(string)
 		if !isStr {
 			continue
 		}
@@ -342,7 +342,7 @@ func RunCheckpointStats(args []string) int {
 		byTrigger := map[string]int{}
 		var window []mcEvent
 		for _, ev := range events {
-			placeholder := pyx.PtQTruthy(pyx.PtQGet(ev.obj, "placeholder", nil))
+			placeholder := pyx.PtQTruthy(pyx.DictGetOr(ev.obj, "placeholder", nil))
 			if !placeholder {
 				total++
 			}
@@ -355,21 +355,21 @@ func RunCheckpointStats(args []string) int {
 				continue
 			}
 			recent++
-			trigger, isStr := pyx.PtQGet(ev.obj, "trigger", "unknown").(string)
+			trigger, isStr := pyx.DictGetOr(ev.obj, "trigger", "unknown").(string)
 			if !isStr {
 				ledger.McFail("checkpoint event log entry whose trigger is not a string")
 			}
 			byTrigger[trigger]++
-			if pyx.PtQTruthy(pyx.PtQGet(ev.obj, "quality_unmeasured", nil)) {
+			if pyx.PtQTruthy(pyx.DictGetOr(ev.obj, "quality_unmeasured", nil)) {
 				unmeasured++
 			}
 		}
 		var last any
-		var lastObj pyx.JsonObj
+		var lastObj pyx.Dict
 		if len(window) > 0 {
 			sort.SliceStable(window, func(i, j int) bool { return window[i].ts.After(window[j].ts) })
 			for _, k := range []string{"timestamp", "session_id", "trigger", "fill_pct", "quality_score"} {
-				lastObj = append(lastObj, pyx.JsonKV{K: k, V: pyx.PtQGet(window[0].obj, k, nil)})
+				lastObj = append(lastObj, pyx.DictItem{K: k, V: pyx.DictGetOr(window[0].obj, k, nil)})
 			}
 			last = lastObj
 		}
@@ -381,11 +381,11 @@ func RunCheckpointStats(args []string) int {
 		raw, _ := e.Getenv("TOKEN_OPTIMIZER_CHECKPOINT_TELEMETRY")
 		enabled := settings.ContainsStr([]string{"1", "true", "yes", "on"}, strings.ToLower(raw))
 		if asJSON {
-			counts := pyx.JsonObj{}
+			counts := pyx.Dict{}
 			for _, t := range triggers {
-				counts = append(counts, pyx.JsonKV{K: t, V: int64(byTrigger[t])})
+				counts = append(counts, pyx.DictItem{K: t, V: int64(byTrigger[t])})
 			}
-			out.WriteString(quality.JsonDumpsIndent(pyx.JsonObj{
+			out.WriteString(quality.JsonDumpsIndent(pyx.Dict{
 				{K: "enabled", V: enabled},
 				{K: "event_log", V: quality.CheckpointEventLog(e)},
 				{K: "days", V: int64(days)},
@@ -423,8 +423,8 @@ func RunCheckpointStats(args []string) int {
 		}
 		if len(lastObj) > 0 {
 			line("  Last event:")
-			line("    " + pyx.UpsFmtAny(pyx.PtQGet(lastObj, "timestamp", nil)) + "  " + pyx.UpsFmtAny(pyx.PtQGet(lastObj, "trigger", nil)) +
-				"  session=" + pyx.UpsFmtAny(pyx.PtQGet(lastObj, "session_id", nil)))
+			line("    " + pyx.UpsFmtAny(pyx.DictGetOr(lastObj, "timestamp", nil)) + "  " + pyx.UpsFmtAny(pyx.DictGetOr(lastObj, "trigger", nil)) +
+				"  session=" + pyx.UpsFmtAny(pyx.DictGetOr(lastObj, "session_id", nil)))
 		}
 		return 0
 	})
@@ -437,7 +437,7 @@ type mcCandidate struct {
 	date       any
 	ageMin     int64
 	hasCP      bool
-	obj        pyx.JsonObj
+	obj        pyx.Dict
 }
 
 var mcCheckpointSIDRe = pyx.LazyRe(`^([0-9a-fA-F-]{8,})-\d{8}-\d{6}-`)
@@ -445,7 +445,7 @@ var mcCheckpointSIDRe = pyx.LazyRe(`^([0-9a-fA-F-]{8,})-\d{8}-\d{6}-`)
 // mcCandidateRows is the session_log query of resume_lean_candidates; nil
 // (Python's rows = []) when the database does not open or the query fails.
 func mcCandidateRows(path string, days, limit int) [][]any {
-	db, ok := platform.SqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SQLConnectRO(path, 5*time.Second)
 	if !ok {
 		return nil
 	}
@@ -472,7 +472,7 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 	var rows [][]any
 	path, ok := e.TrendsDB()
 	if !ok {
-		pyx.PtQFail("snapshot dir this port cannot resolve")
+		pyx.Fail("snapshot dir this port cannot resolve")
 	}
 	// _init_trends_db() first (an old schema is migrated); any failure there or
 	// in the query is Python's `except (sqlite3.Error, OSError, ValueError)`:
@@ -480,7 +480,7 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 	if quality.PtQExists(path) {
 		ready, raised, class := store.TrendsInitClass(e)
 		if !ready && (raised == store.TrendsUnsure || raised == store.TrendsOtherErr && class != "ValueError") {
-			pyx.PtQFail("trends.db that _init_trends_db cannot ready natively")
+			pyx.Fail("trends.db that _init_trends_db cannot ready natively")
 		}
 		if ready {
 			rows = mcCandidateRows(path, days, limit)
@@ -498,7 +498,7 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 		}
 		s, isStr := v.(string)
 		if !isStr {
-			pyx.PtQFail("session_log text column that is not a str")
+			pyx.Fail("session_log text column that is not a str")
 		}
 		return s
 	}
@@ -507,7 +507,7 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 			return def
 		}
 		if _, isBytes := v.([]byte); isBytes {
-			pyx.PtQFail("session_log column holding a blob")
+			pyx.Fail("session_log column holding a blob")
 		}
 		return v
 	}
@@ -534,10 +534,10 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 		}
 		t := pyx.StripSpace(text(topic))
 		if (t == "" || t == "-") && cp != nil {
-			v := pyx.PtQGet(quality.ReadCheckpointSidecar(e, cp.Path), "active_task", nil)
+			v := pyx.DictGetOr(quality.ReadCheckpointSidecar(e, cp.Path), "active_task", nil)
 			t = ""
 			if pyx.PtQTruthy(v) {
-				t = pyx.StripSpace(prompt.UpsPyStr(v))
+				t = pyx.StripSpace(prompt.PyStr(v))
 			}
 		}
 		t = pyx.RuneHead(strings.Join(pyx.SplitSpace(t), " "), 90)
@@ -547,7 +547,7 @@ func mcCandidates(e *platform.Env, days int) []mcCandidate {
 			c.ageMin = int64(now.Sub(cp.Created).Seconds() / 60)
 			cpPath, age = cp.Path, c.ageMin
 		}
-		c.obj = pyx.JsonObj{
+		c.obj = pyx.Dict{
 			{K: "session_id", V: sid},
 			{K: "date", V: c.date},
 			{K: "project", V: strings.ReplaceAll(strings.TrimLeft(text(r[2]), "-"), "-", "/")},
@@ -593,7 +593,7 @@ func RunResumeLean(args []string) int {
 	return McRun(func(e *platform.Env, out *strings.Builder) int {
 		fail := func(jsonMsg, text string) int {
 			if asJSON {
-				out.WriteString(pyx.JsonDumps(pyx.JsonObj{{K: "error", V: jsonMsg}}, true, false) + "\n")
+				out.WriteString(pyx.Dumps(pyx.Dict{{K: "error", V: jsonMsg}}, true, false) + "\n")
 			} else {
 				out.WriteString(text + "\n")
 			}
@@ -607,7 +607,7 @@ func RunResumeLean(args []string) int {
 				for _, c := range cands {
 					list = append(list, c.obj)
 				}
-				out.WriteString(pyx.JsonDumps(pyx.JsonObj{{K: "candidates", V: list}}, true, false) + "\n")
+				out.WriteString(pyx.Dumps(pyx.Dict{{K: "candidates", V: list}}, true, false) + "\n")
 				return 0
 			}
 			if len(cands) == 0 {
@@ -649,7 +649,7 @@ func RunResumeLean(args []string) int {
 			}
 			sid = cands[idx-1].sid
 		}
-		block := prompt.UpsBuildLean(e, sid, "", "", "confident")
+		block := prompt.BuildLean(e, sid, "", "", "confident")
 		if block == "" {
 			short := "?"
 			if sid != "" {
@@ -658,7 +658,7 @@ func RunResumeLean(args []string) int {
 			return fail("session not found", "[Token Optimizer] resume-lean: no checkpoint or session_log data for "+short+".")
 		}
 		if asJSON {
-			out.WriteString(pyx.JsonDumps(pyx.JsonObj{{K: "session_id", V: sid}, {K: "context", V: block}}, true, false) + "\n")
+			out.WriteString(pyx.Dumps(pyx.Dict{{K: "session_id", V: sid}, {K: "context", V: block}}, true, false) + "\n")
 		} else {
 			out.WriteString(block + "\n")
 		}

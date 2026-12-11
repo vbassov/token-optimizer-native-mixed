@@ -122,11 +122,11 @@ func exDebitName(toolName string) string {
 func exTrends() (snap, dbPath string, ready bool) {
 	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
-		pyx.PtQFail("not a local Claude host")
+		pyx.Fail("not a local Claude host")
 	}
 	dbPath, ok = e.TrendsDB()
 	if !ok {
-		pyx.PtQFail("trends.db path this port cannot resolve")
+		pyx.Fail("trends.db path this port cannot resolve")
 	}
 	ready = store.TrendsReadyOr(e, "trends.db is not ready", store.TrendsAnyErr)
 	return filepath.Dir(dbPath), dbPath, ready
@@ -146,20 +146,20 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	}
 	wanted = exMergeRanges(wanted)
 	// A cloud or Cowork VM has no local savings ledger: read, do not debit.
-	if total <= 0 || len(wanted) == 0 || !platform.PtLocalHost() {
+	if total <= 0 || len(wanted) == 0 || !platform.LocalHost() {
 		return nil
 	}
-	sid := pyx.PtSanitizeSessionID(sdName)
+	sid := pyx.SanitizeSessionID(sdName)
 	if strings.HasPrefix(sid, "rollout-") {
-		pyx.PtQFail("rollout session uuid")
+		pyx.Fail("rollout session uuid")
 	}
 	snap, dbPath, ready := exTrends()
 	var writes []func()
 	if strings.Contains(toolName, "__") {
 		writes = append(writes, func() {
-			posttool.PtTripwireExec(snap, "INSERT INTO mcp_archive_expand_calls SELECT ?,?,? WHERE EXISTS "+
+			posttool.TripwireExec(snap, "INSERT INTO mcp_archive_expand_calls SELECT ?,?,? WHERE EXISTS "+
 				"(SELECT 1 FROM mcp_archive_net_observations WHERE session=? AND archive_id=?)",
-				sid, id, platform.PtNow(), sid, id)
+				sid, id, platform.Now(), sid, id)
 		})
 	}
 	// From here _record_expand_debit's `except Exception: pass` ends the call
@@ -169,7 +169,7 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	if !ready {
 		return writes
 	}
-	db, ok := platform.SqlConnectRO(dbPath, 5*time.Second)
+	db, ok := platform.SQLConnectRO(dbPath, 5*time.Second)
 	if !ok {
 		return writes
 	}
@@ -185,8 +185,8 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	var covered [][2]int
 	for _, row := range rows {
 		detail, isStr := row[0].(string)
-		if !isStr || !pyx.PtASCII(detail) {
-			pyx.PtQFail("prior debit detail")
+		if !isStr || !pyx.ASCII(detail) {
+			pyx.Fail("prior debit detail")
 		}
 		prior := exDetailRanges(detail, total)
 		if prior == nil {
@@ -205,7 +205,7 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 		fresh.WriteString(string(t.runes[r[0]:r[1]]))
 		spec = append(spec, strconv.Itoa(r[0])+"-"+strconv.Itoa(r[1]))
 	}
-	tokens := pyx.PtEstimateTokens(fresh.String())
+	tokens := pyx.EstimateTokens(fresh.String())
 	if tokens <= 0 {
 		return writes
 	}
@@ -223,7 +223,7 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	}
 	row, ok := codemap.PrrPlanSavings("tool_archive_reexpand", tokens, sid, detail)
 	if !ok {
-		pyx.PtQFail("session model or price")
+		pyx.Fail("session model or price")
 	}
 	writes = append(writes, func() { codemap.Write(row, snap) })
 
@@ -232,11 +232,11 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	// ends in the "unknown" marker.
 	cols, err := db.Query("PRAGMA table_info(session_log)")
 	if err != nil {
-		pyx.PtQFail("session_log columns")
+		pyx.Fail("session_log columns")
 	}
 	for _, c := range cols {
 		if c[1] == "session_id" {
-			pyx.PtQFail("session_log has a session_id column")
+			pyx.Fail("session_log has a session_id column")
 		}
 	}
 	feature := name
@@ -245,23 +245,23 @@ func exPlanDebit(sdName, id string, t *exText, toolName string, ranges [][2]int,
 	}
 	marker, ok := codemap.PrrPlanSavings("expand_round_trip", 1, sid, id+" ("+feature+") round_trip_unknown")
 	if !ok {
-		pyx.PtQFail("session model or price")
+		pyx.Fail("session model or price")
 	}
 	marker.Tokens, marker.Cost = 0, 0
 	return append(writes, func() { codemap.Write(marker, snap) })
 }
 
 func exPlanFullFetch(sdName, id, response string) func() {
-	if !platform.PtLocalHost() {
+	if !platform.LocalHost() {
 		return func() {}
 	}
 	_, dbPath, ready := exTrends()
 	if !ready {
 		return func() {} // record_full_bash_fetch's except Exception: pass
 	}
-	tokens := pyx.PtEstimateTokens(response)
+	tokens := pyx.EstimateTokens(response)
 	return func() {
-		db, err := platform.SqlConnect(dbPath, 5*time.Second, false)
+		db, err := platform.SQLConnect(dbPath, 5*time.Second, false)
 		if err != nil {
 			return
 		}
@@ -275,7 +275,7 @@ func exPlanFullFetch(sdName, id, response string) func() {
 			return
 		}
 		if _, err := db.Exec("INSERT INTO archive_full_fetches VALUES (?, ?, ?, ?)",
-			pyx.PtPyNowISO(time.Now()), sdName, id, tokens); err != nil {
+			pyx.PyNowISO(time.Now()), sdName, id, tokens); err != nil {
 			_ = db.Rollback()
 			return
 		}

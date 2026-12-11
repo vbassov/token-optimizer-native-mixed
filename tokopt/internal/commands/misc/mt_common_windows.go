@@ -17,18 +17,18 @@ func MtPure(p string) (drive, root string, parts []string) {
 	if strings.HasPrefix(s, `\\`) {
 		d, rest, ok := keepwarm.MtUNCDrive(s)
 		if !ok {
-			pyx.PtQFail("device path or incomplete UNC path")
+			pyx.Fail("device path or incomplete UNC path")
 		}
 		drive, root, s = d, `\`, rest
 	} else if len(s) >= 2 && s[1] == ':' {
 		c := s[0]
 		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
-			pyx.PtQFail("drive that is not a letter")
+			pyx.Fail("drive that is not a letter")
 		}
 		drive, s = s[:2], s[2:]
 	}
 	if strings.Contains(s, ":") {
-		pyx.PtQFail("':' inside a path")
+		pyx.Fail("':' inside a path")
 	}
 	if strings.HasPrefix(s, `\`) {
 		root, s = `\`, strings.TrimLeft(s, `\`)

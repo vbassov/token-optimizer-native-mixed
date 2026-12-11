@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-func (DbRunwayExc) AvClass() string { return "Exception" }
+func (RunwayExc) AvClass() string { return "Exception" }
 
-func (DbSvStoryExc) AvClass() string { return "Exception" }
+func (SvStoryExc) AvClass() string { return "Exception" }
 
 func (e SsStructRaise) AvClass() string { return AvExcClass(e.What) }
 
@@ -27,30 +27,30 @@ func AvExcClass(what string) string {
 // `except Exception: pass`.
 type ColCtdAbort struct{}
 
-// DbCacheRaise is an exception Python raises (and a caller up the stack catches).
-type DbCacheRaise struct{ Why string }
+// CacheRaise is an exception Python raises (and a caller up the stack catches).
+type CacheRaise struct{ Why string }
 
-// DbEffectRaise is a Python exception of the named class on its way to attach's except.
-type DbEffectRaise struct{ Class string }
+// EffectRaise is a Python exception of the named class on its way to attach's except.
+type EffectRaise struct{ Class string }
 
-// DbPlanRaise is a Python exception on its way to an `except Exception`.
-type DbPlanRaise struct{ What string }
+// PlanRaise is a Python exception on its way to an `except Exception`.
+type PlanRaise struct{ What string }
 
-// DbRunwayExc is a Python exception on its way to runway_snapshot's (or an inner) except clause.
-type DbRunwayExc struct{ What string }
+// RunwayExc is a Python exception on its way to runway_snapshot's (or an inner) except clause.
+type RunwayExc struct{ What string }
 
-// DbSvCoreRaise is a Python exception (sqlite3.Error and the like) on its way to an except clause.
-type DbSvCoreRaise struct{ What string }
+// SvCoreRaise is a Python exception (sqlite3.Error and the like) on its way to an except clause.
+type SvCoreRaise struct{ What string }
 
-// DbSvRouteRaise is a Python exception on its way to an except clause; kind is its class
+// SvRouteRaise is a Python exception on its way to an except clause; kind is its class
 // ("sqlite", "os", "value", "type", "key", "attribute", "zerodiv", "overflow").
-type DbSvRouteRaise struct{ Kind string }
+type SvRouteRaise struct{ Kind string }
 
-// DbSvStoryExc is a Python exception on its way to one of since_install's except clauses.
-type DbSvStoryExc struct{ What string }
+// SvStoryExc is a Python exception on its way to one of since_install's except clauses.
+type SvStoryExc struct{ What string }
 
-// DbTrendsRaise is a Python exception of the named class on its way to an except clause.
-type DbTrendsRaise struct{ Class string }
+// TrendsRaise is a Python exception of the named class on its way to an except clause.
+type TrendsRaise struct{ Class string }
 
 // DkModExc is a Python exception (its class name) raised inside record().
 type DkModExc struct{ Class string }

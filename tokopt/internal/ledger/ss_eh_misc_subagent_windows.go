@@ -46,70 +46,70 @@ func SsSCEnvWord(c *settings.SsCtx, key string) (string, bool) {
 }
 
 // SsSCState is (marker or {}).get("state") as a str ("" for anything else).
-func SsSCState(marker pyx.JsonObj) string {
-	v, _ := pyx.JsonObjGet(marker, "state")
+func SsSCState(marker pyx.Dict) string {
+	v, _ := pyx.DictGet(marker, "state")
 	s, _ := v.(string)
 	return s
 }
 
 // SsSCReadMarker is _subagent_cache_read_marker() (nil: None).
-func SsSCReadMarker(c *settings.SsCtx) pyx.JsonObj {
-	f := platform.PtQReadJSON(filepath.Join(c.Snap, ssSCMarkerName), false)
+func SsSCReadMarker(c *settings.SsCtx) pyx.Dict {
+	f := platform.ReadJSONOrSkip(filepath.Join(c.Snap, ssSCMarkerName), false)
 	if f.State != platform.JsonFileOK {
 		return nil
 	}
-	o, _ := f.V.(pyx.JsonObj)
+	o, _ := f.V.(pyx.Dict)
 	return o
 }
 
 // SsSCWriteMarker is _subagent_cache_write_marker(record): json.dump to a
 // mkstemp sibling, then os.replace. Never raises.
-func SsSCWriteMarker(c *settings.SsCtx, rec pyx.JsonObj) {
+func SsSCWriteMarker(c *settings.SsCtx, rec pyx.Dict) {
 	SsMiscWriteJSONAtomic(filepath.Join(c.Snap, ssSCMarkerName), rec, ".subagent_cache.")
 }
 
 // SsMiscWriteJSONAtomic is _subagent_cache_write_json_atomic(path, record, prefix)
 // (the mkstemp prefix is Python's; the temp name is platform.WriteFileAtomic's).
-func SsMiscWriteJSONAtomic(path string, rec pyx.JsonObj, prefix string) {
+func SsMiscWriteJSONAtomic(path string, rec pyx.Dict, prefix string) {
 	_ = prefix
 	if os.MkdirAll(filepath.Dir(path), 0o777) != nil {
 		return
 	}
-	_ = platform.WriteStringAtomic(path, pyx.JsonDumps(rec, true, false), 0o600)
+	_ = platform.WriteStringAtomic(path, pyx.Dumps(rec, true, false), 0o600)
 }
 
 // SsSCJudge is _subagent_cache_judge_payoff(payoff).
-func SsSCJudge(payoff pyx.JsonObj) pyx.JsonObj {
-	get := func(k string) any { v, _ := pyx.JsonObjGet(payoff, k); return v }
+func SsSCJudge(payoff pyx.Dict) pyx.Dict {
+	get := func(k string) any { v, _ := pyx.DictGet(payoff, k); return v }
 	n := SsPyIntOr(get("subagent_requests"), 0)
 	days := SsPyIntOr(get("window_days"), 30)
 	if n < SsSCMinRequests {
-		return pyx.JsonObj{{K: "decision", V: "not-enough-data"}, {K: "reason", V: "not enough data: " + strconv.FormatInt(n, 10) +
+		return pyx.Dict{{K: "decision", V: "not-enough-data"}, {K: "reason", V: "not enough data: " + strconv.FormatInt(n, 10) +
 			" subagent requests in the last " + strconv.FormatInt(days, 10) + " days, need " + strconv.Itoa(SsSCMinRequests)}}
 	}
 	saved := SsPyFloatOr(get("savings_usd_est"))
 	premium := SsPyFloatOr(get("extra_write_cost_usd_est"))
 	if saved > 0 && saved >= ssSCMargin*premium {
 		tokens := SsPyIntOr(get("missed_read_tokens"), 0) + SsPyIntOr(get("realized_read_tokens"), 0)
-		return pyx.JsonObj{{K: "decision", V: "recommend"}, {K: "tokens", V: tokens}, {K: "days", V: days},
+		return pyx.Dict{{K: "decision", V: "recommend"}, {K: "tokens", V: tokens}, {K: "days", V: days},
 			{K: "reason", V: "pays: saved $" + SsFmt2(saved) + " vs premium $" + SsFmt2(premium)}}
 	}
-	return pyx.JsonObj{{K: "decision", V: "would-not-pay"},
+	return pyx.Dict{{K: "decision", V: "would-not-pay"},
 		{K: "reason", V: "would not pay: saved $" + SsFmt2(saved) + " vs premium $" + SsFmt2(premium)}}
 }
 
 // SsRecsReadRecord is _recs_read_record() (nil: None).
-func SsRecsReadRecord(c *settings.SsCtx) pyx.JsonObj {
-	f := platform.PtQReadJSON(filepath.Join(c.Snap, SsRecsRecordName), false)
+func SsRecsReadRecord(c *settings.SsCtx) pyx.Dict {
+	f := platform.ReadJSONOrSkip(filepath.Join(c.Snap, SsRecsRecordName), false)
 	if f.State != platform.JsonFileOK {
 		return nil
 	}
-	rec, ok := f.V.(pyx.JsonObj)
+	rec, ok := f.V.(pyx.Dict)
 	if !ok {
 		return nil
 	}
-	schema, _ := pyx.JsonObjGet(rec, "schema")
-	items, _ := pyx.JsonObjGet(rec, "items")
+	schema, _ := pyx.DictGet(rec, "schema")
+	items, _ := pyx.DictGet(rec, "items")
 	if _, isList := items.([]any); !isList || !SsPyEq(schema, int64(1)) {
 		return nil
 	}
@@ -129,7 +129,7 @@ func SsPyIntOr(v any, def int64) int64 {
 		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				pyx.PtQFail("int outside int64")
+				pyx.Fail("int outside int64")
 			}
 			return n
 		}
@@ -141,7 +141,7 @@ func SsPyIntOr(v any, def int64) int64 {
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			pyx.PtQFail("int() of an unusual str")
+			pyx.Fail("int() of an unusual str")
 		}
 		if !valid {
 			SsMiscAbortNow()
@@ -199,21 +199,21 @@ func SsPyEq(a, b any) bool {
 	}
 	isCont := func(v any) bool {
 		switch v.(type) {
-		case []any, pyx.JsonObj, map[string]any:
+		case []any, pyx.Dict, map[string]any:
 			return true
 		}
 		return false
 	}
 	switch ca, cb := isCont(a), isCont(b); {
 	case ca && cb:
-		pyx.PtQFail("== on two containers")
+		pyx.Fail("== on two containers")
 	case ca || cb:
 		return false // a list / dict never equals a number or bool
 	}
-	na, oka := pyx.PtQNumOf(a)
-	nb, okb := pyx.PtQNumOf(b)
+	na, oka := pyx.NumOf(a)
+	nb, okb := pyx.NumOf(b)
 	if !oka || !okb {
-		pyx.PtQFail("== on an unexpected type")
+		pyx.Fail("== on an unexpected type")
 	}
 	if !na.IsF && !nb.IsF {
 		return na.I == nb.I

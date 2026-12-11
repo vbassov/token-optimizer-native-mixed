@@ -19,7 +19,7 @@ import (
 const (
 	cmMinFileTokens   = 1500
 	cmMaxOutlineRatio = 0.33
-	CmServedType      = "codemap_outline"
+	ServedType        = "codemap_outline"
 )
 
 func cmDeclinedReason(r string) bool {
@@ -127,9 +127,9 @@ func cmBuildOutline(filePath string, maxChars int) (out string) {
 	return strings.Join(kept, "\n")
 }
 
-// CmTryOutline is try_outline(...). On success the entry is marked so the next
+// TryOutline is try_outline(...). On success the entry is marked so the next
 // Read of this file version gets the full file.
-func CmTryOutline(filePath string, e *checkpoint.PrrEntry, offset, limit, tokensEst int64, reasonCode, mode string, st os.FileInfo, maxContextChars int) *checkpoint.CmServed {
+func TryOutline(filePath string, e *checkpoint.PrrEntry, offset, limit, tokensEst int64, reasonCode, mode string, st os.FileInfo, maxContextChars int) *checkpoint.CmServed {
 	if mode != "soft_block" || offset != 0 || limit != 0 {
 		return nil
 	}
@@ -155,7 +155,7 @@ func CmTryOutline(filePath string, e *checkpoint.PrrEntry, offset, limit, tokens
 	if !cmRereadOutlineEnabled() {
 		return nil
 	}
-	name = redact.RdSafePath(name) // shown: redacted (the suffix test above used the raw name)
+	name = redact.SafePath(name) // shown: redacted (the suffix test above used the raw name)
 	header := "[Token Optimizer] " + name + " is unchanged since your full Read earlier in this session " +
 		"(no compaction since), so its outline is shown instead of a second full copy. " +
 		"Read with offset/limit for exact lines, Edit it directly, or Read it again for the full file."
@@ -164,10 +164,10 @@ func CmTryOutline(filePath string, e *checkpoint.PrrEntry, offset, limit, tokens
 		return nil
 	}
 	context := header + "\n" + body
-	tokens := pyx.PtEstimateTokens(context)
+	tokens := pyx.EstimateTokens(context)
 	if float64(tokens) > float64(tokensEst)*cmMaxOutlineRatio || pyx.RuneLen(context) > maxContextChars {
 		return nil
 	}
-	e.Fingerprint, e.ReplType = marker, CmServedType
+	e.Fingerprint, e.ReplType = marker, ServedType
 	return &checkpoint.CmServed{Reason: name + " is unchanged and already in context; using its code map outline.", Context: context, OutlineTokens: tokens}
 }

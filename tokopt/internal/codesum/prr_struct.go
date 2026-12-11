@@ -63,7 +63,7 @@ func PrrSuffix(p string) (string, bool) {
 		return "", true
 	}
 	suffix := name[i:]
-	if !pyx.PtASCII(suffix) {
+	if !pyx.ASCII(suffix) {
 		return "", false
 	}
 	return strings.ToLower(suffix), true
@@ -108,21 +108,21 @@ func PrrRuneHead(s string, n int) string {
 }
 
 // prrEstimateFallbackTokens is token_estimate.estimate_tokens.
-func prrEstimateFallbackTokens(text string) int64 { return pyx.PtEstimateTokens(text) }
+func prrEstimateFallbackTokens(text string) int64 { return pyx.EstimateTokens(text) }
 
 // PrrRenderDigest is structure_map._render_digest: a source holding a private
 // key is redacted whole first (its tail lines would show the key body), and
 // every cut is redacted before it is made.
 func PrrRenderDigest(source, filePath string, lineCount int) string {
 	if strings.Contains(source, "PRIVATE KEY-----") {
-		source, _ = redact.RdRedactForCut(source, redact.RdNoCut, redact.RdCutMargin, nil) // no redactor: no lines
+		source, _ = redact.ForCut(source, redact.RdNoCut, redact.CutMargin, nil) // no redactor: no lines
 	}
 	lines := pyx.SplitLines(source)
 	name := PrrBaseName(filePath)
 	if name == "" {
 		name = filePath
 	}
-	name = redact.RdSafePath(name) // safe_path(Path(file_path).name or file_path)
+	name = redact.SafePath(name) // safe_path(Path(file_path).name or file_path)
 	if len(lines) == 0 {
 		return "digest fallback for " + name + "\nlines: 0"
 	}
@@ -141,20 +141,20 @@ func PrrRenderDigest(source, filePath string, lineCount int) string {
 	if len(head) > 0 {
 		parts = append(parts, "head:")
 		for _, l := range head {
-			parts = append(parts, "  - "+redact.RdCutText(l, 160, ""))
+			parts = append(parts, "  - "+redact.CutText(l, 160, ""))
 		}
 	}
 	if len(tail) > 0 {
 		parts = append(parts, "tail:")
 		for _, l := range tail {
-			parts = append(parts, "  - "+redact.RdCutText(l, 160, ""))
+			parts = append(parts, "  - "+redact.CutText(l, 160, ""))
 		}
 	}
 	rendered := strings.Join(parts, "\n")
 	if pyx.RuneLen(rendered) <= prrDigestCap {
 		return rendered
 	}
-	return redact.RdCutText(rendered, max(0, prrDigestCap-1), "…")
+	return redact.CutText(rendered, max(0, prrDigestCap-1), "…")
 }
 
 // prrFingerprint is structure_map._fingerprint.

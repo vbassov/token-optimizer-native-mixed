@@ -13,7 +13,7 @@ import (
 func RgSkip(kind, reason string, now time.Time) int {
 	platform.RgRecordHandOff(kind, reason, now)
 	if kind == "sessionstart" { // the others do not show a hook's systemMessage reliably
-		redact.RdHandOffNotice(platform.PtTextStdout(os.Stdout))
+		redact.HandOffNotice(platform.TextStdout(os.Stdout))
 	}
 	return 0
 }

@@ -16,7 +16,7 @@ package quality
 //
 // Model strings and settings keys are handled for ASCII only (str.lower() and
 // Python's Unicode \d are not reproduced for anything else): non-ASCII hands
-// off, like every other pyx.PtQUnsure.
+// off, like every other pyx.Unsure.
 
 import (
 	"encoding/json"
@@ -38,7 +38,7 @@ import (
 // PtQualityEnvLive is the environment of this process, for a local Claude
 // host (Cowork resolves QUALITY_CACHE_DIR through plugin data: not ported).
 func PtQualityEnvLive(now time.Time) (*platform.Env, bool) {
-	if !platform.PtLocalHost() {
+	if !platform.LocalHost() {
 		return nil, false
 	}
 	home, ok := platform.ClaudeHome()
@@ -54,7 +54,7 @@ func PtQualityEnvLive(now time.Time) (*platform.Env, bool) {
 		ClaudeDir: home,
 		CacheDir:  filepath.Join(home, "token-optimizer"),
 		TrendsDB: func() (string, bool) {
-			snap, ok := platform.PtSnapshotDir()
+			snap, ok := platform.SnapshotDir()
 			if !ok {
 				return "", false
 			}
@@ -69,27 +69,27 @@ func PtQualityEnvLive(now time.Time) (*platform.Env, bool) {
 
 // JsonObjSet is d[key] = v: an existing key keeps its position (and the dict
 // is changed in place, as in Python); a new key goes last.
-func JsonObjSet(o pyx.JsonObj, key string, v any) pyx.JsonObj {
+func JsonObjSet(o pyx.Dict, key string, v any) pyx.Dict {
 	for i := range o {
 		if o[i].K == key {
 			o[i].V = v
 			return o
 		}
 	}
-	out := make(pyx.JsonObj, len(o), len(o)+4)
+	out := make(pyx.Dict, len(o), len(o)+4)
 	copy(out, o)
-	return append(out, pyx.JsonKV{K: key, V: v})
+	return append(out, pyx.DictItem{K: key, V: v})
 }
 
 // ---- settings env (lifecycle._settings_env_value) ---------------------------------
 
 // LoadSettingsFile is _load_settings_file: the dict, or nil.
-func LoadSettingsFile(e *platform.Env, path string) pyx.JsonObj {
-	f := platform.PtQReadJSON(path, false)
+func LoadSettingsFile(e *platform.Env, path string) pyx.Dict {
+	f := platform.ReadJSONOrSkip(path, false)
 	if f.State != platform.JsonFileOK {
 		return nil
 	}
-	o, _ := f.V.(pyx.JsonObj)
+	o, _ := f.V.(pyx.Dict)
 	return o
 }
 
@@ -109,10 +109,10 @@ func SettingsEnvPaths(e *platform.Env) []string {
 // truthy), so "[" stands in for it.
 func PtQEnvStr(v any) string {
 	switch v.(type) {
-	case []any, pyx.JsonObj, map[string]any:
+	case []any, pyx.Dict, map[string]any:
 		return "["
 	}
-	return pyx.PtQStr(v)
+	return pyx.Str(v)
 }
 
 // settingsEnvValue is _settings_env_value(var) (ok=false: None).
@@ -122,12 +122,12 @@ func settingsEnvValue(e *platform.Env, name string) (string, bool) {
 		if loaded == nil {
 			continue
 		}
-		envBlock, _ := pyx.JsonObjGet(loaded, "env")
-		eb, isObj := envBlock.(pyx.JsonObj)
+		envBlock, _ := pyx.DictGet(loaded, "env")
+		eb, isObj := envBlock.(pyx.Dict)
 		if !isObj {
 			continue
 		}
-		if val, has := pyx.JsonObjGet(eb, name); has {
+		if val, has := pyx.DictGet(eb, name); has {
 			if val == nil {
 				return "", false
 			}
@@ -165,7 +165,7 @@ func IntEnv(e *platform.Env, key string, def int64) int64 {
 		fmt.Fprintf(os.Stderr, "[Token Optimizer] Warning: invalid %s=%s, using default %d\n", key, pyx.ReprStr(raw), def)
 		return def
 	}
-	pyx.PtQFail("int() of non-ASCII text") // may be a number to Python: never guess a retention limit
+	pyx.Fail("int() of non-ASCII text") // may be a number to Python: never guess a retention limit
 	return def
 }
 
@@ -194,14 +194,14 @@ func ptQLastSlashPart(s string) string {
 func ptQSmallInt(s string) int64 {
 	n, err := strconv.ParseInt(s, 10, 64)
 	if err != nil {
-		pyx.PtQFail("model version number outside int64")
+		pyx.Fail("model version number outside int64")
 	}
 	return n
 }
 
 // claudeModelWindow is _claude_model_window(model_str) for a str.
 func ptClaudeModelWindow(modelStr string) int64 {
-	m := pyx.PtStripProviderPrefixes(ptQLastSlashPart(modelStr))
+	m := pyx.StripProviderPrefixes(ptQLastSlashPart(modelStr))
 	if m == "" {
 		return 200_000
 	}
@@ -215,12 +215,12 @@ func ptClaudeModelWindow(modelStr string) int64 {
 		}
 		return 1_000_000
 	}
-	family, _ := pyx.PtQGroup(match, 1)
+	family, _ := pyx.ModelGroup(match, 1)
 	if family == "fable" || family == "mythos" {
 		return 1_000_000
 	}
-	majorRaw, hasMajor := pyx.PtQGroup(match, 2)
-	minorRaw, hasMinor := pyx.PtQGroup(match, 3)
+	majorRaw, hasMajor := pyx.ModelGroup(match, 2)
+	minorRaw, hasMinor := pyx.ModelGroup(match, 3)
 	var major, minor int64
 	if hasMajor && majorRaw != "" {
 		major = ptQSmallInt(majorRaw)
@@ -280,11 +280,11 @@ func ContextWindowForModelStr(e *platform.Env, model *string) *int64 {
 	if raw = pyx.StripSpace(raw); raw != "" {
 		v, valid, sure := pyx.IntStr(raw)
 		if !sure {
-			pyx.PtQFail("TOKEN_OPTIMIZER_CONTEXT_SIZE int() not judged")
+			pyx.Fail("TOKEN_OPTIMIZER_CONTEXT_SIZE int() not judged")
 		}
 		if valid {
 			if v > pyx.ExactInt || v < -pyx.ExactInt {
-				pyx.PtQFail("context size beyond 2**53")
+				pyx.Fail("context size beyond 2**53")
 			}
 			return &v
 		}
@@ -317,7 +317,7 @@ func DetectContextWindow(e *platform.Env) (int64, string) {
 		return e.CtxWin.Size, e.CtxWinSrc
 	}
 	size, src := detectContextWindowUncached(e)
-	e.CtxWin, e.CtxWinSrc = &platform.PtQCtxWindow{Size: size}, src
+	e.CtxWin, e.CtxWinSrc = &platform.CtxWindow{Size: size}, src
 	return size, src
 }
 
@@ -342,14 +342,14 @@ func detectContextWindowUncached(e *platform.Env) (int64, string) {
 	if ctxRaw != "" {
 		v, valid, sure := pyx.IntStr(ctxRaw)
 		if !sure && !valid {
-			pyx.PtQFail("TOKEN_OPTIMIZER_CONTEXT_SIZE int() not judged")
+			pyx.Fail("TOKEN_OPTIMIZER_CONTEXT_SIZE int() not judged")
 		}
 		if valid && !sure {
-			pyx.PtQFail("TOKEN_OPTIMIZER_CONTEXT_SIZE outside int64")
+			pyx.Fail("TOKEN_OPTIMIZER_CONTEXT_SIZE outside int64")
 		}
 		if valid && v > 0 {
 			if v > pyx.ExactInt {
-				pyx.PtQFail("context size beyond 2**53")
+				pyx.Fail("context size beyond 2**53")
 			}
 			return v, "env: TOKEN_OPTIMIZER_CONTEXT_SIZE"
 		}
@@ -369,26 +369,26 @@ func detectContextWindowUncached(e *platform.Env) (int64, string) {
 		return w, reason + " (" + ptQWindowLabel(w) + ")"
 	}
 	for _, name := range []string{"config.json", "settings.json"} {
-		f := platform.PtQReadJSON(filepath.Join(e.ClaudeDir, name), false)
+		f := platform.ReadJSONOrSkip(filepath.Join(e.ClaudeDir, name), false)
 		switch f.State {
-		case platform.JsonFileMissing, platform.JsonFileNotRegular, platform.JsonFileReadError, platform.JsonFileBadJSON:
+		case platform.JSONFileMissing, platform.JsonFileNotRegular, platform.JsonFileReadError, platform.JsonFileBadJSON:
 			continue
 		case platform.JsonFileBadUTF8:
-			pyx.PtQFail("UnicodeDecodeError escapes detect_context_window")
+			pyx.Fail("UnicodeDecodeError escapes detect_context_window")
 		}
-		cfg, isObj := f.V.(pyx.JsonObj)
+		cfg, isObj := f.V.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("cfg.get on a non-dict escapes detect_context_window")
+			pyx.Fail("cfg.get on a non-dict escapes detect_context_window")
 		}
 		var m any = ""
-		if v, _ := pyx.JsonObjGet(cfg, "model"); pyx.PtQTruthy(v) {
+		if v, _ := pyx.DictGet(cfg, "model"); pyx.PtQTruthy(v) {
 			m = v
-		} else if v, _ := pyx.JsonObjGet(cfg, "primaryModel"); pyx.PtQTruthy(v) {
+		} else if v, _ := pyx.DictGet(cfg, "primaryModel"); pyx.PtQTruthy(v) {
 			m = v
 		}
 		ms, isStr := m.(string)
 		if !isStr {
-			pyx.PtQFail(".lower() on a non-str model escapes detect_context_window")
+			pyx.Fail(".lower() on a non-str model escapes detect_context_window")
 		}
 		ms = pyx.PtQLower(ms)
 		if ms == "" {
@@ -420,18 +420,18 @@ func configuredModelString(e *platform.Env) string {
 		}
 	}
 	for _, name := range []string{"config.json", "settings.json"} {
-		f := platform.PtQReadJSON(filepath.Join(e.ClaudeDir, name), false)
+		f := platform.ReadJSONOrSkip(filepath.Join(e.ClaudeDir, name), false)
 		if f.State != platform.JsonFileOK {
 			continue // not a file, OSError, UnicodeDecodeError, JSONDecodeError
 		}
-		cfg, isObj := f.V.(pyx.JsonObj)
+		cfg, isObj := f.V.(pyx.Dict)
 		if !isObj {
 			continue // AttributeError
 		}
 		var m any = ""
-		if v, _ := pyx.JsonObjGet(cfg, "model"); pyx.PtQTruthy(v) {
+		if v, _ := pyx.DictGet(cfg, "model"); pyx.PtQTruthy(v) {
 			m = v
-		} else if v, _ := pyx.JsonObjGet(cfg, "primaryModel"); pyx.PtQTruthy(v) {
+		} else if v, _ := pyx.DictGet(cfg, "primaryModel"); pyx.PtQTruthy(v) {
 			m = v
 		}
 		if s, isStr := m.(string); isStr && pyx.StripSpace(s) != "" {
@@ -447,7 +447,7 @@ func ptPlain46Family(model *string) string {
 	if model != nil {
 		s = *model
 	}
-	m := pyx.PtStripProviderPrefixes(ptQLastSlashPart(s))
+	m := pyx.StripProviderPrefixes(ptQLastSlashPart(s))
 	if m == "" || strings.Contains(m, "[1m]") || strings.Contains(m, "1000k") {
 		return ""
 	}
@@ -456,9 +456,9 @@ func ptPlain46Family(model *string) string {
 	if match == nil {
 		return ""
 	}
-	family, _ := pyx.PtQGroup(match, 1)
-	major, okMajor := pyx.PtQGroup(match, 2)
-	minor, okMinor := pyx.PtQGroup(match, 3)
+	family, _ := pyx.ModelGroup(match, 1)
+	major, okMajor := pyx.ModelGroup(match, 2)
+	minor, okMinor := pyx.ModelGroup(match, 3)
 	if (family == "opus" || family == "sonnet") && okMajor && major == "4" && okMinor && minor == "6" {
 		return family
 	}
@@ -475,7 +475,7 @@ func promotePlain46Window(e *platform.Env, model *string, window int64, contextT
 	withSuffix := pyx.StripSpace(*model) + "[1m]"
 	pp := ContextWindowForModelStr(e, &withSuffix)
 	if pp == nil {
-		pyx.PtQFail("unreachable: no window for a non-empty model")
+		pyx.Fail("unreachable: no window for a non-empty model")
 	}
 	promoted := *pp
 	if promoted <= window {
@@ -485,9 +485,9 @@ func promotePlain46Window(e *platform.Env, model *string, window int64, contextT
 	if strings.Contains(configured, "[1m]") {
 		c := pyx.ReMatch(ptQModelIDRe(), ptQDropDateSuffix(pyx.StripSpace(strings.ReplaceAll(configured, "[1m]", ""))))
 		if c != nil {
-			g1, _ := pyx.PtQGroup(c, 1)
-			g2, ok2 := pyx.PtQGroup(c, 2)
-			g3, ok3 := pyx.PtQGroup(c, 3)
+			g1, _ := pyx.ModelGroup(c, 1)
+			g2, ok2 := pyx.ModelGroup(c, 2)
+			g3, ok3 := pyx.ModelGroup(c, 3)
 			if g1 == family && (!ok2 || (g2 == "4" && ok3 && g3 == "6")) {
 				return promoted, "settings/env model [1m]: " + configured, false
 			}
@@ -529,7 +529,7 @@ func ptHostParseInt(raw string) *big.Int {
 			f, err := strconv.ParseFloat(text, 64)
 			if err != nil {
 				if ne, ok := err.(*strconv.NumError); !ok || ne.Err != strconv.ErrRange {
-					pyx.PtQFail("float() of a matched host number")
+					pyx.Fail("float() of a matched host number")
 				}
 			}
 			if math.IsInf(f, 0) || math.IsNaN(f) || f != math.Trunc(f) {
@@ -541,7 +541,7 @@ func ptHostParseInt(raw string) *big.Int {
 			digits := pyx.ReSub(ptQHostSeparatorRe(), text, func(*regexp2.Match) string { return "" }, 0)
 			z, ok := new(big.Int).SetString(digits, 10)
 			if !ok {
-				pyx.PtQFail("grouped host number")
+				pyx.Fail("grouped host number")
 			}
 			return z
 		}
@@ -552,11 +552,11 @@ func ptHostParseInt(raw string) *big.Int {
 	}
 	digits := m.String()
 	if len(strings.TrimLeft(digits, "+-")) > 4300 {
-		pyx.PtQFail("int() above the str-digits limit raises")
+		pyx.Fail("int() above the str-digits limit raises")
 	}
 	z, ok := new(big.Int).SetString(digits, 10)
 	if !ok {
-		pyx.PtQFail("host int prefix")
+		pyx.Fail("host int prefix")
 	}
 	return z
 }
@@ -575,13 +575,13 @@ func PtParseCompactWindowValue(value any, present bool) *big.Int {
 			return p
 		}
 		return nil
-	case []any, pyx.JsonObj, map[string]any:
+	case []any, pyx.Dict, map[string]any:
 		return nil // str(container) starts with "[" or "{": no host parser matches
 	case json.Number:
 		if pyx.NumberIsInt(x) {
 			z, ok := new(big.Int).SetString(string(x), 10)
 			if !ok {
-				pyx.PtQFail("JSON int")
+				pyx.Fail("JSON int")
 			}
 			if z.Sign() <= 0 {
 				return nil
@@ -595,7 +595,7 @@ func PtParseCompactWindowValue(value any, present bool) *big.Int {
 		}
 		return ptQBigOfFloat(x)
 	}
-	pyx.PtQFail("compact window value of an unexpected type")
+	pyx.Fail("compact window value of an unexpected type")
 	return nil
 }
 
@@ -616,7 +616,7 @@ func ptCanonicalCompactModelID(model string) string {
 	if m == "" {
 		return ""
 	}
-	m = pyx.PtStripProviderPrefixes(ptQLastSlashPart(m))
+	m = pyx.StripProviderPrefixes(ptQLastSlashPart(m))
 	m = pyx.StripSpace(strings.ReplaceAll(m, "[1m]", ""))
 	m = ptQDropDateSuffix(m)
 	if m != "" && !strings.HasPrefix(m, "claude-") {
@@ -627,7 +627,7 @@ func ptCanonicalCompactModelID(model string) string {
 
 // PtModelSettingsWindow is _model_settings_window: (value, key, found).
 func PtModelSettingsWindow(model *string, modelSettings any) (any, string, bool) {
-	ms, isObj := modelSettings.(pyx.JsonObj)
+	ms, isObj := modelSettings.(pyx.Dict)
 	if !isObj || model == nil || *model == "" {
 		return nil, "", false
 	}
@@ -635,15 +635,15 @@ func PtModelSettingsWindow(model *string, modelSettings any) (any, string, bool)
 	canon := ptCanonicalCompactModelID(*model)
 	family := ""
 	if fm := pyx.ReMatch(ptQModelIDRe(), canon); fm != nil {
-		family, _ = pyx.PtQGroup(fm, 1)
+		family, _ = pyx.ModelGroup(fm, 1)
 	}
 	for _, matchFamily := range []bool{false, true} {
 		for _, kv := range ms {
-			entry, isEntry := kv.V.(pyx.JsonObj)
+			entry, isEntry := kv.V.(pyx.Dict)
 			if !isEntry {
 				continue
 			}
-			val, has := pyx.JsonObjGet(entry, "autoCompactWindow")
+			val, has := pyx.DictGet(entry, "autoCompactWindow")
 			if !has {
 				continue
 			}
@@ -667,10 +667,10 @@ func ptQRepr(v any) string {
 	switch x := v.(type) {
 	case string:
 		return pyx.ReprStr(x)
-	case []any, pyx.JsonObj, map[string]any:
-		pyx.PtQFail("repr of a container")
+	case []any, pyx.Dict, map[string]any:
+		pyx.Fail("repr of a container")
 	}
-	return pyx.PtQStr(v)
+	return pyx.Str(v)
 }
 
 type ptQCompactWindow struct {
@@ -688,15 +688,15 @@ func compactWindowEnv(e *platform.Env) (win string, hasWin bool, pct string, has
 }
 
 // ReadSettingsJSON is _read_settings_json()[0], made a dict.
-func ReadSettingsJSON(e *platform.Env) pyx.JsonObj {
-	f := platform.PtQReadJSON(filepath.Join(e.ClaudeDir, "settings.json"), true)
+func ReadSettingsJSON(e *platform.Env) pyx.Dict {
+	f := platform.ReadJSONOrSkip(filepath.Join(e.ClaudeDir, "settings.json"), true)
 	if f.State != platform.JsonFileOK {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	if o, ok := f.V.(pyx.JsonObj); ok {
+	if o, ok := f.V.(pyx.Dict); ok {
 		return o
 	}
-	return pyx.JsonObj{}
+	return pyx.Dict{}
 }
 
 // ResolveCompactWindow is _resolve_compact_window(model) with the live env
@@ -739,11 +739,11 @@ func ResolveCompactWindow(e *platform.Env, model *string) ptQCompactWindow {
 		override = true
 	} else {
 		prefix := ""
-		msAll, _ := pyx.JsonObjGet(settings, "modelSettings")
+		msAll, _ := pyx.DictGet(settings, "modelSettings")
 		msVal, msKey, found := PtModelSettingsWindow(model, msAll)
 		if parsedMs := PtParseCompactWindowValue(msVal, found); parsedMs != nil {
 			tokens = PtClampCompactWindow(parsedMs)
-			source = "modelSettings[" + msKey + "].autoCompactWindow=" + pyx.PtQStr(msVal)
+			source = "modelSettings[" + msKey + "].autoCompactWindow=" + pyx.Str(msVal)
 			override = true
 		} else if s, isStr := msVal.(string); found && isStr && s == "auto" {
 			tokens = defaultTokens
@@ -753,10 +753,10 @@ func ResolveCompactWindow(e *platform.Env, model *string) ptQCompactWindow {
 			if found && msVal != nil {
 				prefix = "modelSettings[" + msKey + "].autoCompactWindow=" + ptQRepr(msVal) + " (not a window, ignored); "
 			}
-			topVal, hasTop := pyx.JsonObjGet(settings, "autoCompactWindow")
+			topVal, hasTop := pyx.DictGet(settings, "autoCompactWindow")
 			if parsedTop := PtParseCompactWindowValue(topVal, hasTop); parsedTop != nil {
 				tokens = PtClampCompactWindow(parsedTop)
-				source = prefix + "autoCompactWindow=" + pyx.PtQStr(topVal)
+				source = prefix + "autoCompactWindow=" + pyx.Str(topVal)
 				override = true
 			} else {
 				tokens = defaultTokens
@@ -775,7 +775,7 @@ func ResolveCompactWindow(e *platform.Env, model *string) ptQCompactWindow {
 			pct, err := strconv.ParseFloat(m.String(), 64)
 			if err != nil {
 				if ne, ok := err.(*strconv.NumError); !ok || ne.Err != strconv.ErrRange {
-					pyx.PtQFail("float() of a matched percentage")
+					pyx.Fail("float() of a matched percentage")
 				}
 			}
 			if !math.IsInf(pct, 0) && !math.IsNaN(pct) && pct >= 1 && pct < 100 {
@@ -866,10 +866,10 @@ type ptQThreshold struct {
 func toolCallWarnThresholds(e *platform.Env) []ptQThreshold {
 	ctx, _ := DetectContextWindow(e)
 	if ctx > 1_000_000_000_000 {
-		pyx.PtQFail("context window too large for the threshold scaling")
+		pyx.Fail("context window too large for the threshold scaling")
 	}
 	base := pyx.DivN(pyx.I(ctx), pyx.I(200_000)).F
-	scale := pyx.MaxN(pyx.Fl(1.0), pyx.Fl(pyx.PtPyPow(base, 1.3)))
+	scale := pyx.MaxN(pyx.Fl(1.0), pyx.Fl(pyx.PyPow(base, 1.3)))
 	warn := IntEnv(e, "TOKEN_OPTIMIZER_TOOL_CALL_WARN", pyx.TruncInt(pyx.MulN(pyx.I(25), scale).F))
 	crit := IntEnv(e, "TOKEN_OPTIMIZER_TOOL_CALL_CRITICAL", pyx.TruncInt(pyx.MulN(pyx.I(40), scale).F))
 	return []ptQThreshold{

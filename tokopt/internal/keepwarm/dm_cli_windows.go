@@ -31,7 +31,7 @@ func DmCLIContext(root string) (*settings.SsCtx, bool) {
 	if !ok {
 		return nil, false
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		return nil, false
 	}
@@ -41,7 +41,7 @@ func DmCLIContext(root string) (*settings.SsCtx, bool) {
 	if root == "" {
 		return nil, false
 	}
-	platform.PtPluginRoot = root
+	platform.PluginRoot = root
 	return &settings.SsCtx{In: map[string]any{}, Now: now, Plan: settings.HookPlan{Root: root},
 		Home: e.ClaudeDir, Snap: snap, Env: e, Stderr: os.Stderr}, true
 }

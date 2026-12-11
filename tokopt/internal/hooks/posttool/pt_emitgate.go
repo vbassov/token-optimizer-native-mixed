@@ -32,7 +32,7 @@ var (
 	ptDigits = pyx.LazyRe(`[0-9]+`)
 )
 
-func PtEmitGateRegex() *ptEmitRe {
+func EmitGateRegex() *ptEmitRe {
 	ptEGOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
@@ -308,7 +308,7 @@ func ptCheckDeclaration(re *ptEmitRe, comp string, hiddenNonempty, hiddenRaw int
 	case allZero && hiddenNonempty > 0:
 		rs = append(rs, "inaccurate_hidden_count")
 	default:
-		single := PtMatchStrs(re.singleOmit, comp, 1)
+		single := MatchStrs(re.singleOmit, comp, 1)
 		low := pyx.Lower(comp)
 		breakdown := false
 		for _, k := range []string{"more matches", "more files", "folded noisy", "[git log:"} {
@@ -337,9 +337,9 @@ func ptAbs(n int) int {
 	return n
 }
 
-// PtClassifyOutput is emit_safety_gate.classify_output: ok = VISIBLE_OK or
+// ClassifyOutput is emit_safety_gate.classify_output: ok = VISIBLE_OK or
 // RECOVERABLE_DECLARED; reasons sorted.
-func PtClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command string, exitCode *int64, requireExpand bool) (bool, []string) {
+func ClassifyOutput(re *ptEmitRe, original, compressed, feature, tool, command string, exitCode *int64, requireExpand bool) (bool, []string) {
 	if original == "" || compressed == "" {
 		return true, nil
 	}
@@ -424,7 +424,7 @@ func ptGateOrRaw(re *ptEmitRe, original, compressed, feature, tool, command stri
 	if compressed == "" || compressed == original {
 		return original
 	}
-	if ok, _ := PtClassifyOutput(re, original, compressed, feature, tool, command, exitCode, requireExpand); ok {
+	if ok, _ := ClassifyOutput(re, original, compressed, feature, tool, command, exitCode, requireExpand); ok {
 		return compressed
 	}
 	return original

@@ -43,12 +43,12 @@ type ssHSetEntry struct {
 
 // key is json.dumps(list(context)): the tuple's identity and context_digest's input.
 func (e ssHSetEntry) key() string {
-	return pyx.JsonDumps([]any{e.event, e.matcher, e.typ, e.cmd}, true, false)
+	return pyx.Dumps([]any{e.event, e.matcher, e.typ, e.cmd}, true, false)
 }
 
 // ssHSetIterContexts is iter_contexts(settings).
-func ssHSetIterContexts(settings pyx.JsonObj) []ssHSetEntry {
-	hooks, ok := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj)
+func ssHSetIterContexts(settings pyx.Dict) []ssHSetEntry {
+	hooks, ok := pyx.DictGetOr(settings, "hooks", nil).(pyx.Dict)
 	if !ok {
 		return nil
 	}
@@ -59,25 +59,25 @@ func ssHSetIterContexts(settings pyx.JsonObj) []ssHSetEntry {
 			continue
 		}
 		for _, g := range groups {
-			grp, ok := g.(pyx.JsonObj)
+			grp, ok := g.(pyx.Dict)
 			if !ok {
 				continue
 			}
-			entries, ok := pyx.PtQGet(grp, "hooks", nil).([]any)
+			entries, ok := pyx.DictGetOr(grp, "hooks", nil).([]any)
 			if !ok {
 				continue
 			}
-			matcher, mOK := pyx.PtQGet(grp, "matcher", "").(string)
+			matcher, mOK := pyx.DictGetOr(grp, "matcher", "").(string)
 			for _, h := range entries {
-				ho, ok := h.(pyx.JsonObj)
+				ho, ok := h.(pyx.Dict)
 				if !ok || !mOK {
 					continue
 				}
-				cmd, ok := pyx.PtQGet(ho, "command", nil).(string)
+				cmd, ok := pyx.DictGetOr(ho, "command", nil).(string)
 				if !ok || cmd == "" {
 					continue
 				}
-				tv := pyx.PtQGet(ho, "type", nil)
+				tv := pyx.DictGetOr(ho, "type", nil)
 				if _, isStr := tv.(string); tv != nil && !isStr {
 					continue
 				}
@@ -89,7 +89,7 @@ func ssHSetIterContexts(settings pyx.JsonObj) []ssHSetEntry {
 }
 
 // ssHSetContextsOf is contexts_of(settings): the multiset, keyed by key().
-func ssHSetContextsOf(settings pyx.JsonObj) map[string]int {
+func ssHSetContextsOf(settings pyx.Dict) map[string]int {
 	out := map[string]int{}
 	for _, e := range ssHSetIterContexts(settings) {
 		out[e.key()]++
@@ -112,11 +112,11 @@ func ssHSetPrepareRecord(c *SsCtx) ssHSetRecord {
 		ledger: filepath.Join(SsHealDir(c), "hook_provenance.json"),
 		key:    strings.ReplaceAll(SsPyLower(SsResolveLoose(SsSettingsPath(c))), "/", `\`),
 	}
-	if f := platform.PtQReadJSON(r.ledger, false); f.State == platform.JsonFileOK {
+	if f := platform.ReadJSONOrSkip(r.ledger, false); f.State == platform.JsonFileOK {
 		_ = ssHSetDumpLedger(f.V)
 	}
 	for _, p := range ssHSetQueued(r.ledger) {
-		if f := platform.PtQReadJSON(p, false); f.State == platform.JsonFileOK {
+		if f := platform.ReadJSONOrSkip(p, false); f.State == platform.JsonFileOK {
 			_ = ssHSetDumpLedger(f.V)
 		}
 	}
@@ -125,7 +125,7 @@ func ssHSetPrepareRecord(c *SsCtx) ssHSetRecord {
 
 // ssHSetRecordWritten is record_written(facade, before, after, commands,
 // "setup_all_hooks").
-func ssHSetRecordWritten(c *SsCtx, r ssHSetRecord, before map[string]int, after pyx.JsonObj, commands []any) {
+func ssHSetRecordWritten(c *SsCtx, r ssHSetRecord, before map[string]int, after pyx.Dict, commands []any) {
 	defer platform.SwallowAs[SsHealAbort]() // _settings_heal_log raising: swallowed
 	wanted := map[string]bool{}
 	for _, cmd := range commands {
@@ -165,7 +165,7 @@ func ssHSetRecordWritten(c *SsCtx, r ssHSetRecord, before map[string]int, after 
 	if status == "queued" {
 		reason = "queued beside the ledger; lands with the next ledger write"
 	}
-	SsHealLog(c, "hook_provenance_record_failed", pyx.JsonObj{
+	SsHealLog(c, "hook_provenance_record_failed", pyx.Dict{
 		{K: "source", V: "setup_all_hooks"},
 		{K: "entries", V: json.Number(pyx.Itoa(len(added)))},
 		{K: "queued", V: status == "queued"},
@@ -177,14 +177,14 @@ func ssHSetRecordWritten(c *SsCtx, r ssHSetRecord, before map[string]int, after 
 // ssHSetContextsStatus is _contexts_status: "ok", "queued" or "failed".
 func ssHSetContextsStatus(r ssHSetRecord, added []ssHSetEntry) string {
 	now := json.Number(strconv.FormatInt(ssHSetNow(), 10))
-	entries := pyx.JsonObj{}
+	entries := pyx.Dict{}
 	for _, e := range added {
-		entries = quality.JsonObjSet(entries, SsSha256Hex(e.key()), pyx.JsonObj{
+		entries = quality.JsonObjSet(entries, SsSha256Hex(e.key()), pyx.Dict{
 			{K: "source", V: "setup_all_hooks"}, {K: "ts", V: now}, {K: "cmd", V: SsSha256Hex(e.cmd)}})
 	}
-	mutate := func(data pyx.JsonObj) (pyx.JsonObj, bool) {
-		sec, _ := pyx.PtQGet(data, "contexts", pyx.JsonObj{}).(pyx.JsonObj)
-		target, _ := pyx.PtQGet(sec, r.key, pyx.JsonObj{}).(pyx.JsonObj)
+	mutate := func(data pyx.Dict) (pyx.Dict, bool) {
+		sec, _ := pyx.DictGetOr(data, "contexts", pyx.Dict{}).(pyx.Dict)
+		target, _ := pyx.DictGetOr(sec, r.key, pyx.Dict{}).(pyx.Dict)
 		target = SsObjCopy(target)
 		changed := false
 		for _, kv := range entries {
@@ -206,25 +206,25 @@ func ssHSetContextsStatus(r ssHSetRecord, added []ssHSetEntry) string {
 
 // ---- the ledger ----------------------------------------------------------------------
 
-func ssHSetEmptyLedger() pyx.JsonObj {
-	return pyx.JsonObj{{K: "version", V: json.Number("1")}, {K: "files", V: pyx.JsonObj{}}, {K: "seeded", V: pyx.JsonObj{}},
-		{K: "reported", V: pyx.JsonObj{}}, {K: "contexts", V: pyx.JsonObj{}}, {K: "contexts_seeded", V: pyx.JsonObj{}}}
+func ssHSetEmptyLedger() pyx.Dict {
+	return pyx.Dict{{K: "version", V: json.Number("1")}, {K: "files", V: pyx.Dict{}}, {K: "seeded", V: pyx.Dict{}},
+		{K: "reported", V: pyx.Dict{}}, {K: "contexts", V: pyx.Dict{}}, {K: "contexts_seeded", V: pyx.Dict{}}}
 }
 
 // ssHSetLoadLedger is load_ledger(path): (data, status).
-func ssHSetLoadLedger(path string) (pyx.JsonObj, string) {
+func ssHSetLoadLedger(path string) (pyx.Dict, string) {
 	led := ssLoadLedger(path, "")
 	if led.status != "ok" {
 		return ssHSetEmptyLedger(), led.status
 	}
-	f := platform.PtQReadJSON(path, false)
-	d, ok := f.V.(pyx.JsonObj)
+	f := platform.ReadJSONOrSkip(path, false)
+	d, ok := f.V.(pyx.Dict)
 	if f.State != platform.JsonFileOK || !ok {
 		return ssHSetEmptyLedger(), "unreadable" // changed between the two reads
 	}
 	for _, s := range []string{"seeded", "reported", "contexts", "contexts_seeded"} {
 		if !SsObjHas(d, s) {
-			d = append(d, pyx.JsonKV{K: s, V: pyx.JsonObj{}})
+			d = append(d, pyx.DictItem{K: s, V: pyx.Dict{}})
 		}
 	}
 	return d, "ok"
@@ -251,35 +251,35 @@ func ssHSetQueued(path string) []string {
 // ssHSetMergePending is _merge_pending(path, data): data with every
 // well-formed queued record folded in, and the files to delete once the
 // ledger write lands (merged ones and ones that can never merge).
-func ssHSetMergePending(path string, data pyx.JsonObj) (pyx.JsonObj, []string) {
+func ssHSetMergePending(path string, data pyx.Dict) (pyx.Dict, []string) {
 	var done []string
 	for _, p := range ssHSetQueued(path) {
-		f := platform.PtQReadJSON(p, false)
+		f := platform.ReadJSONOrSkip(p, false)
 		switch f.State {
-		case platform.JsonFileMissing, platform.JsonFileNotRegular, platform.JsonFileReadError:
+		case platform.JSONFileMissing, platform.JsonFileNotRegular, platform.JsonFileReadError:
 			continue // unreadable now; retried on the next write
 		case platform.JsonFileBadUTF8, platform.JsonFileBadJSON:
 			done = append(done, p)
 			continue
 		}
-		body, isObj := f.V.(pyx.JsonObj)
-		sv, ok1 := pyx.JsonObjGet(body, "section")
-		kv, ok2 := pyx.JsonObjGet(body, "key")
-		entries, ok3 := pyx.JsonObjGet(body, "entries")
+		body, isObj := f.V.(pyx.Dict)
+		sv, ok1 := pyx.DictGet(body, "section")
+		kv, ok2 := pyx.DictGet(body, "key")
+		entries, ok3 := pyx.DictGet(body, "entries")
 		if !isObj || !ok1 || !ok2 || !ok3 {
 			done = append(done, p) // TypeError / KeyError
 			continue
 		}
 		section, sOK := sv.(string)
 		key, kOK := kv.(string)
-		if !sOK || (section != "files" && section != "contexts") || !kOK || !SsRecordsOK(pyx.JsonObj{{K: key, V: entries}}) {
+		if !sOK || (section != "files" && section != "contexts") || !kOK || !SsRecordsOK(pyx.Dict{{K: key, V: entries}}) {
 			done = append(done, p)
 			continue
 		}
-		sec, _ := pyx.PtQGet(data, section, pyx.JsonObj{}).(pyx.JsonObj)
-		target, _ := pyx.PtQGet(sec, key, pyx.JsonObj{}).(pyx.JsonObj)
+		sec, _ := pyx.DictGetOr(data, section, pyx.Dict{}).(pyx.Dict)
+		target, _ := pyx.DictGetOr(sec, key, pyx.Dict{}).(pyx.Dict)
 		target = SsObjCopy(target)
-		for _, e := range entries.(pyx.JsonObj) {
+		for _, e := range entries.(pyx.Dict) {
 			if !SsObjHas(target, e.K) {
 				target = append(target, e)
 			}
@@ -292,7 +292,7 @@ func ssHSetMergePending(path string, data pyx.JsonObj) (pyx.JsonObj, []string) {
 
 // ssHSetLedgerUpdate is _update(path, mutate)[0] (written). mutate nil is
 // `lambda data: False`.
-func ssHSetLedgerUpdate(path string, mutate func(pyx.JsonObj) (pyx.JsonObj, bool)) bool {
+func ssHSetLedgerUpdate(path string, mutate func(pyx.Dict) (pyx.Dict, bool)) bool {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		return false
 	}
@@ -330,23 +330,23 @@ func ssHSetLedgerUpdate(path string, mutate func(pyx.JsonObj) (pyx.JsonObj, bool
 }
 
 // ssHSetWriteLedger is _write_atomic(path, data).
-func ssHSetWriteLedger(path string, data pyx.JsonObj) bool {
+func ssHSetWriteLedger(path string, data pyx.Dict) bool {
 	return platform.WriteFileAtomicSyncLoose(path, []byte(strings.ReplaceAll(ssHSetDumpLedger(data), "\n", "\r\n")), 0o600) == nil
 }
 
 // ssHSetQueue is _queue(path, section, key, entries).
-func ssHSetQueue(path, section, key string, entries pyx.JsonObj) bool {
+func ssHSetQueue(path, section, key string, entries pyx.Dict) bool {
 	digests := make([]string, 0, len(entries))
 	for _, kv := range entries {
 		digests = append(digests, kv.K)
 	}
 	sort.Strings(digests)
-	name := SsSha256Hex(pyx.JsonDumps([]any{section, key, ssStrList(digests)}, true, false))
+	name := SsSha256Hex(pyx.Dumps([]any{section, key, ssStrList(digests)}, true, false))
 	qdir := path + ".pending"
 	if err := os.MkdirAll(qdir, 0o700); err != nil {
 		return false
 	}
-	body := pyx.JsonDumps(pyx.JsonObj{{K: "section", V: section}, {K: "key", V: key}, {K: "entries", V: entries}}, true, false)
+	body := pyx.Dumps(pyx.Dict{{K: "section", V: section}, {K: "key", V: key}, {K: "entries", V: entries}}, true, false)
 	// The temp stays outside the queue folder, which the merge lists.
 	return platform.WriteFileAtomicVia(filepath.Join(qdir, name), platform.TempNameLike(filepath.Dir(qdir), ".hook_provenance-q-*.tmp"),
 		[]byte(body), 0o600, platform.PtSyncStrict) == nil
@@ -377,12 +377,12 @@ func ssHSetDumpSorted(b *strings.Builder, v any, level int) {
 		}
 		pad(level)
 		b.WriteByte(']')
-	case pyx.JsonObj:
+	case pyx.Dict:
 		if len(x) == 0 {
 			b.WriteString("{}")
 			return
 		}
-		kvs := append(pyx.JsonObj{}, x...)
+		kvs := append(pyx.Dict{}, x...)
 		sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].K < kvs[j].K })
 		b.WriteByte('{')
 		for i, kv := range kvs {
@@ -390,13 +390,13 @@ func ssHSetDumpSorted(b *strings.Builder, v any, level int) {
 				b.WriteByte(',')
 			}
 			pad(level + 1)
-			pyx.JsonDumpStr(b, kv.K, true)
+			pyx.DumpStr(b, kv.K, true)
 			b.WriteString(": ")
 			ssHSetDumpSorted(b, kv.V, level+1)
 		}
 		pad(level)
 		b.WriteByte('}')
 	default:
-		pyx.JsonDumpTo(b, v, true, false)
+		pyx.DumpTo(b, v, true, false)
 	}
 }

@@ -12,7 +12,7 @@ import (
 func SsDmnMeasureCLI(c *settings.SsCtx) string {
 	s, ok := settings.RpMeasureCLI(c.Plan.Root)
 	if !ok {
-		pyx.PtQFail("measure.py path")
+		pyx.Fail("measure.py path")
 	}
 	return s
 }

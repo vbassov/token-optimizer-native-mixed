@@ -32,10 +32,10 @@ import (
 
 // ---- the cursor ------------------------------------------------------------------------
 
-// ColTSOpenRaw is transcript_stream.binary_lines(path) for a file over
+// TSOpenRaw is transcript_stream.binary_lines(path) for a file over
 // LARGE_BYTES: one records(path, raw=True) pass (binary_lines keeps no memo),
 // then each stored record text plus "\n". err != nil where records raises.
-func ColTSOpenRaw(path string) (io.ReadCloser, error) {
+func TSOpenRaw(path string) (io.ReadCloser, error) {
 	key, ok := quality.ColTSKey(path)
 	if !ok {
 		return nil, quality.ErrColTSResolve

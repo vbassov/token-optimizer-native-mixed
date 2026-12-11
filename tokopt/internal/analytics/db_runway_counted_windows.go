@@ -43,17 +43,17 @@ type dbRunwayCounted struct {
 }
 
 // pricing is runway_snapshot's _overage_pricing entry for this window.
-func (w dbRunwayCounted) pricing() pyx.JsonObj {
+func (w dbRunwayCounted) pricing() pyx.Dict {
 	if !w.available {
-		return pyx.JsonObj{
+		return pyx.Dict{
 			{K: "reread_pricing_complete", V: true}, {K: "reread_unpriced_tokens", V: int64(0)},
 			{K: "reread_pricing_note", V: ""}, {K: "unmeasured_events", V: int64(0)},
 			{K: "unmeasured_removed_tokens", V: int64(0)},
 		}
 	}
 	o := w.totals.obj()
-	pick := func(k string) any { v, _ := pyx.JsonObjGet(o, k); return v }
-	return pyx.JsonObj{
+	pick := func(k string) any { v, _ := pyx.DictGet(o, k); return v }
+	return pyx.Dict{
 		{K: "reread_pricing_complete", V: pick("reread_pricing_complete")},
 		{K: "reread_unpriced_tokens", V: pick("reread_unpriced_tokens")},
 		{K: "reread_pricing_note", V: pick("reread_pricing_note")},
@@ -64,10 +64,10 @@ func (w dbRunwayCounted) pricing() pyx.JsonObj {
 
 // dbRunwayCountedWindow is _counted_window_summary(conn, start, end) for naive UTC
 // microseconds (startOK=false: the start is None, so .tzinfo raises AttributeError).
-func dbRunwayCountedWindow(c *dbcore.DbCtx, db *platform.SqlDB, startUS int64, startOK bool, endUS int64) (out dbRunwayCounted) {
+func dbRunwayCountedWindow(c *dbcore.Ctx, db *platform.SQLDB, startUS int64, startOK bool, endUS int64) (out dbRunwayCounted) {
 	if _, raised := platform.CatchWhere(func() { out = dbRunwayCountedRun(c, db, startUS, startOK, endUS) }, func(p any) bool {
 		switch x := p.(type) {
-		case dbcore.ColCtdAbort, store.ColDBError, dbcore.DbRunwayExc:
+		case dbcore.ColCtdAbort, store.ColDBError, dbcore.RunwayExc:
 			return true
 		case error:
 			return store.ColDBErr(x) != nil
@@ -79,7 +79,7 @@ func dbRunwayCountedWindow(c *dbcore.DbCtx, db *platform.SqlDB, startUS int64, s
 	return out
 }
 
-func dbRunwayCountedRun(c *dbcore.DbCtx, db *platform.SqlDB, startUS int64, startOK bool, endUS int64) dbRunwayCounted {
+func dbRunwayCountedRun(c *dbcore.Ctx, db *platform.SQLDB, startUS int64, startOK bool, endUS int64) dbRunwayCounted {
 	exists, err := db.QueryRow("SELECT 1 FROM sqlite_master WHERE type='table' AND name='counted_reread'")
 	if err != nil {
 		if store.ColDBErr(err) != nil {
@@ -90,7 +90,7 @@ func dbRunwayCountedRun(c *dbcore.DbCtx, db *platform.SqlDB, startUS int64, star
 	if exists == nil || !startOK || endUS < startUS {
 		return dbRunwayCounted{}
 	}
-	td := dbcore.DbPricingTierData(c, "")
+	td := dbcore.PricingTierData(c, "")
 	tables := dbcore.UpsPriceTables{Models: td.Models, Lc: td.Lc}
 	e := dbDetectColEnv(c)
 	cands, direct := dbRunwayWindowEvents(e, db, ledger.ColCtdCandidates(db))
@@ -180,14 +180,14 @@ func dbRunwayUUIDKey(uuid any) string {
 	case string:
 		return "s:" + x
 	}
-	pyx.PtQFail("db_runway_uuid_type")
+	pyx.Fail("db_runway_uuid_type")
 	return ""
 }
 
 // dbRunwayWindowEvents is counted_orphans.window_events(facade, conn, events): the events,
 // with an unjoined one taking its stored session when the stored transcript prefix still
 // matches, and the proven transcript path of each such event.
-func dbRunwayWindowEvents(e *store.ColEnv, db *platform.SqlDB, events []ledger.ColCtdEvent) ([]ledger.ColCtdEvent, map[string]string) {
+func dbRunwayWindowEvents(e *store.ColEnv, db *platform.SQLDB, events []ledger.ColCtdEvent) ([]ledger.ColCtdEvent, map[string]string) {
 	rows, err := db.Query("SELECT event_key, session_uuid, event_ts, tokens, pricing_detail FROM counted_reread")
 	if err != nil {
 		if store.ColDBErr(err) != nil {
@@ -226,9 +226,9 @@ func dbRunwayWindowEvents(e *store.ColEnv, db *platform.SqlDB, events []ledger.C
 // dbRunwayProvenPath is window_events' try block for one stored row: the transcript whose
 // old prefix still hashes to the stored file_sha256; ok=false where the block raises one of
 // the caught OSError / ValueError / TypeError / KeyError.
-func dbRunwayProvenPath(e *store.ColEnv, db *platform.SqlDB, row []any, proofs map[string]*ledger.ColCtdProof) (string, bool) {
+func dbRunwayProvenPath(e *store.ColEnv, db *platform.SQLDB, row []any, proofs map[string]*ledger.ColCtdProof) (string, bool) {
 	src := row[3]
-	if !dbcore.DbPricingSQLTruthy(src) {
+	if !dbcore.PricingSQLTruthy(src) {
 		src = "{}"
 	}
 	v, ok := dbRunwayLoads(src)
@@ -236,7 +236,7 @@ func dbRunwayProvenPath(e *store.ColEnv, db *platform.SqlDB, row []any, proofs m
 		return "", false
 	}
 	parent, hasParent := ledger.ColCtdSessionPath(e, db, row[0])
-	detail, isDict := v.(pyx.JsonObj)
+	detail, isDict := v.(pyx.Dict)
 	if !isDict {
 		dbRunwayRaise("attribute") // detail.get: AttributeError leaves window_events
 	}
@@ -259,7 +259,7 @@ func dbRunwayProvenPath(e *store.ColEnv, db *platform.SqlDB, row []any, proofs m
 		}
 		path = filepath.Join(ledger.ColCtdWithoutSuffix(parent), "subagents", name)
 	}
-	sizeV, has := pyx.JsonObjGet(detail, "file_size")
+	sizeV, has := pyx.DictGet(detail, "file_size")
 	if !has {
 		return "", false // KeyError
 	}

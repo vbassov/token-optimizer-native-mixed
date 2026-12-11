@@ -18,10 +18,10 @@ import (
 
 const ptArchiveThreshold = 4096
 
-const PtArchiveMaxSize = 5_242_880 // archive_result._ARCHIVE_MAX_SIZE
+const ArchiveMaxSize = 5_242_880 // archive_result._ARCHIVE_MAX_SIZE
 
-// PtIsRecoveryTool is recovery_output.is_recovery_tool for a str.
-func PtIsRecoveryTool(name string) bool {
+// IsRecoveryTool is recovery_output.is_recovery_tool for a str.
+func IsRecoveryTool(name string) bool {
 	if strings.HasPrefix(name, "mcp__") {
 		parts := strings.Split(name, "__")
 		if len(parts) != 3 || parts[1] == "" {
@@ -36,7 +36,7 @@ func PtIsRecoveryTool(name string) bool {
 // A shell command is this installation's `measure.py expand` when
 // ptIsExpandCommand says so; what it cannot judge hands off.
 func ptRecovery(tool string, in map[string]any) (bool, bool) {
-	if PtIsRecoveryTool(tool) {
+	if IsRecoveryTool(tool) {
 		return true, true
 	}
 	if tool != "Bash" && tool != "PowerShell" {
@@ -52,7 +52,7 @@ func ptRecovery(tool string, in map[string]any) (bool, bool) {
 	}
 	isExpand, sure := ptIsExpandCommand(cmd) // pt_recovery.go
 	if !sure {
-		platform.PtHandOff("expand_recovery")
+		platform.HandOff("expand_recovery")
 		return false, false
 	}
 	return isExpand, true
@@ -154,14 +154,14 @@ func ptResponseText(v any) string {
 		if len(parts) > 0 {
 			return strings.Join(parts, "\n\n")
 		}
-		return pyx.JsonDumps(x, false, true)
+		return pyx.Dumps(x, false, true)
 	}
 	return ""
 }
 
 // ptArchivePlan: ok=false hands off; job=nil with ok=true means
 // archive_result writes and prints nothing for this payload.
-func ptArchivePlan(in map[string]any, now time.Time) (*PtArchiveJob, bool) {
+func ptArchivePlan(in map[string]any, now time.Time) (*ArchiveJob, bool) {
 	if len(in) == 0 {
 		return nil, true
 	}
@@ -188,14 +188,14 @@ func ptArchivePlan(in map[string]any, now time.Time) (*PtArchiveJob, bool) {
 	if strings.Contains(tool, "__") {
 		ev, ok := ptPlanMCPCap(in, tool, pyx.RuneLen(text))
 		if !ok {
-			platform.PtHandOff("mcp_cap")
+			platform.HandOff("mcp_cap")
 			return nil, false
 		}
 		capEvent = ev
 	}
-	var job *PtArchiveJob
+	var job *ArchiveJob
 	if pyx.RuneLen(text) >= ptArchiveThreshold {
-		j, ok := PtArchiveBigPlan(in, tool, text, now)
+		j, ok := ArchiveBigPlan(in, tool, text, now)
 		if !ok {
 			return nil, false
 		}
@@ -203,7 +203,7 @@ func ptArchivePlan(in map[string]any, now time.Time) (*PtArchiveJob, bool) {
 	}
 	if capEvent != nil {
 		if job == nil {
-			job = &PtArchiveJob{capOnly: true}
+			job = &ArchiveJob{capOnly: true}
 		}
 		job.mcpCap = capEvent
 	}

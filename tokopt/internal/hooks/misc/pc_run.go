@@ -96,28 +96,28 @@ func RunCompact(plan settings.HookPlan, args []string) int {
 	if in == nil {
 		return codemap.RgSkip("compact", kind+":no_stdin", now)
 	}
-	platform.PtWhy = ""
+	platform.Why = ""
 	if !in.Eof {
 		return codemap.RgSkip("compact", kind+":stdin", now)
 	}
-	if pcNativeTo(kind, in.Buf, now, platform.PtTextStdout(os.Stdout), os.Stderr) {
+	if pcNativeTo(kind, in.Buf, now, platform.TextStdout(os.Stdout), os.Stderr) {
 		platform.HookTrace(pcNativeLabel)
 		return 0
 	}
-	return codemap.RgSkip("compact", kind+":"+platform.PtHandOffReason("plan"), now)
+	return codemap.RgSkip("compact", kind+":"+platform.HandOffReason("plan"), now)
 }
 
 // pcNativeTo answers one payload (true) or skips it (false, nothing written).
 func pcNativeTo(kind string, data []byte, now time.Time, stdout, stderr io.Writer) bool {
-	in, ok := platform.PtParsePayload(data)
+	in, ok := platform.ParsePayload(data)
 	if !ok {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return false
 	}
 	return platform.RgSafe(func() bool {
 		done, err := platform.SkipValue(func() bool { return pcNativeKind(kind, in, now, stdout, stderr) })
 		if err != nil {
-			platform.PtHandOff(kind + "_" + quality.PtQWhyCode(platform.SkipWhy(err)))
+			platform.HandOff(kind + "_" + quality.PtQWhyCode(platform.SkipWhy(err)))
 			return false
 		}
 		return done
@@ -137,6 +137,6 @@ func pcNativeKind(kind string, in map[string]any, now time.Time, stdout, stderr 
 	case "failure":
 		return checkpoint.PcCaptureNativeTo(in, "stop-failure", now, stderr)
 	}
-	platform.PtHandOff("unknown_kind")
+	platform.HandOff("unknown_kind")
 	return false
 }

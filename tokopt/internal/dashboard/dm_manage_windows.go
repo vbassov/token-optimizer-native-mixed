@@ -25,7 +25,7 @@ func RunAPIManage(args []string) (code int) {
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(pyx.PtQUnsure); !is {
+			if _, is := r.(pyx.Unsure); !is {
 				panic(r)
 			}
 			code = keepwarm.DmExitHandoff
@@ -35,13 +35,13 @@ func RunAPIManage(args []string) (code int) {
 	if !ok {
 		return keepwarm.DmExitHandoff
 	}
-	_, _ = io.WriteString(os.Stdout, pyx.JsonDumps(res, true, false))
+	_, _ = io.WriteString(os.Stdout, pyx.Dumps(res, true, false))
 	return 0
 }
 
-func dmAPIManage(endpoint, name string) (pyx.JsonObj, bool) {
-	reply := func(ok bool, msg string, manage any) pyx.JsonObj {
-		return pyx.JsonObj{{K: "ok", V: ok}, {K: "message", V: msg}, {K: "manage", V: manage}}
+func dmAPIManage(endpoint, name string) (pyx.Dict, bool) {
+	reply := func(ok bool, msg string, manage any) pyx.Dict {
+		return pyx.Dict{{K: "ok", V: ok}, {K: "message", V: msg}, {K: "manage", V: manage}}
 	}
 	if strings.ContainsRune(name, 0) || slices.Contains(strings.Split(strings.ReplaceAll(name, `\`, "/"), "/"), "..") {
 		return reply(false, "Rejected unsafe name: "+name, nil), true

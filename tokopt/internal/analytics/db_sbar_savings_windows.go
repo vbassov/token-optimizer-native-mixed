@@ -4,7 +4,7 @@ package analytics
 
 // db_sbar_savings_windows.go: the savings object of the status bar and the extras its
 // cache carries (unit "statusbar-compute"; it has no data-model key, so nothing is
-// registered with dbcore.DbRegister: the `status-bar` subcommand in db_sbar_payload_windows.go
+// registered with dbcore.Register: the `status-bar` subcommand in db_sbar_payload_windows.go
 // calls these directly).
 //
 // Mirrors (skills/token-optimizer/scripts/):
@@ -24,7 +24,7 @@ package analytics
 // empty. The cold-guard estimate is the one before any refresh, as Python's first merged
 // call computes it.
 //
-// Hand-offs (pyx.PtQFail): a value Python would raise on outside its sqlite3 except clause
+// Hand-offs (pyx.Fail): a value Python would raise on outside its sqlite3 except clause
 // (status_bar_refresh.sync would then log str(exc), which is not reproduced), and the
 // reused code's own hand-offs.
 
@@ -71,7 +71,7 @@ type dbSbarBucket struct {
 // ---- sqlite3 errors of the bucket queries ---------------------------------------------------
 
 // dbSbarSQL is a sqlite3.Error the bucket queries raised.
-type dbSbarSQL struct{ err *platform.SqlError }
+type dbSbarSQL struct{ err *platform.SQLError }
 
 func dbSbarMust(err error) {
 	if err == nil {
@@ -80,11 +80,11 @@ func dbSbarMust(err error) {
 	if pe := store.ColDBErr(err); pe != nil {
 		panic(dbSbarSQL{pe})
 	}
-	pyx.PtQFail("db_sbar_query_error_not_sqlite")
+	pyx.Fail("db_sbar_query_error_not_sqlite")
 }
 
 // dbSbarCatchSQL runs fn; the sqlite3.Error it raised, or nil.
-func dbSbarCatchSQL(fn func()) *platform.SqlError {
+func dbSbarCatchSQL(fn func()) *platform.SQLError {
 	exc, _ := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
 		case dbSbarSQL, store.ColDBError:
@@ -98,7 +98,7 @@ func dbSbarCatchSQL(fn func()) *platform.SqlError {
 	case store.ColDBError:
 		pe := store.ColDBErr(r.Err)
 		if pe == nil {
-			pyx.PtQFail("db_sbar_db_error_not_sqlite")
+			pyx.Fail("db_sbar_db_error_not_sqlite")
 		}
 		return pe
 	}
@@ -115,7 +115,7 @@ func dbSbarBucketKey(v any) string {
 	case string:
 		return x
 	}
-	pyx.PtQFail("db_sbar_bucket_not_text")
+	pyx.Fail("db_sbar_bucket_not_text")
 	return ""
 }
 
@@ -124,11 +124,11 @@ func dbSbarBucketKey(v any) string {
 func dbSbarSERow(r []any) dbSvCoreRow {
 	et, ok := r[1].(string)
 	if !ok {
-		pyx.PtQFail("db_sbar_event_type_not_text") // a None (or other) dict key: not reproduced
+		pyx.Fail("db_sbar_event_type_not_text") // a None (or other) dict key: not reproduced
 	}
 	cnt, isInt := r[2].(int64)
 	if !isInt {
-		pyx.PtQFail("db_sbar_event_count_type")
+		pyx.Fail("db_sbar_event_count_type")
 	}
 	row := dbSvCoreRow{EventType: et, Events: cnt, Cost: pyx.Fl(0.0)}
 	switch x := r[3].(type) {
@@ -136,7 +136,7 @@ func dbSbarSERow(r []any) dbSvCoreRow {
 	case int64:
 		row.Tokens = x
 	default:
-		pyx.PtQFail("db_sbar_tokens_not_int")
+		pyx.Fail("db_sbar_tokens_not_int")
 	}
 	switch x := r[4].(type) {
 	case nil:
@@ -149,7 +149,7 @@ func dbSbarSERow(r []any) dbSvCoreRow {
 			row.Cost = pyx.Fl(x)
 		}
 	default:
-		pyx.PtQFail("db_sbar_cost_type")
+		pyx.Fail("db_sbar_cost_type")
 	}
 	return row
 }
@@ -167,7 +167,7 @@ type dbSbarFeats struct {
 
 // dbSbarBuckets mirrors _realized_savings_buckets(conn, cutoff, session_uuid=sid,
 // by_day=byDay). A sqlite3.Error is raised as dbSbarSQL.
-func dbSbarBuckets(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string, sid *string, byDay bool) map[string]dbSbarBucket {
+func dbSbarBuckets(c *dbcore.Ctx, db *platform.SQLDB, cutoff string, sid *string, byDay bool) map[string]dbSbarBucket {
 	params := []any{cutoff}
 	scope := ""
 	if sid != nil {
@@ -180,9 +180,9 @@ func dbSbarBuckets(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string, sid *stri
 		day = "substr(timestamp, 1, 10)"
 	}
 	seTable := store.ColCountedTable(db, "savings_events")
-	cols, err := dbcore.DbPricingColumns(db, store.ColCountedTable(db, "savings_events"))
+	cols, err := dbcore.PricingColumns(db, store.ColCountedTable(db, "savings_events"))
 	dbSbarMust(err)
-	kind := dbcore.DbPricingReexpandType("")
+	kind := dbcore.PricingReexpandType("")
 	if !cols["detail"] {
 		kind = "event_type"
 	}
@@ -206,7 +206,7 @@ func dbSbarBuckets(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string, sid *stri
 	}
 	// _compression_session_rates ignores its session_ids argument.
 	rates := dbSvCoreSessionRates(c, db, uuids)
-	rep := dbcore.DbPricingSessionModelReprice(c, db, cutoff, sid, true)
+	rep := dbcore.PricingSessionModelReprice(c, db, cutoff, sid, true)
 
 	se := map[string][]dbSvCoreRow{}
 	var keys []string
@@ -222,7 +222,7 @@ func dbSbarBuckets(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string, sid *stri
 		se[k] = append(se[k], dbSbarSERow(r))
 		note(k)
 	}
-	deltas := map[string][]dbcore.DbPricingRepriceDelta{}
+	deltas := map[string][]dbcore.PricingRepriceDelta{}
 	for _, d := range rep.Deltas {
 		k := ""
 		if byDay {
@@ -238,7 +238,7 @@ func dbSbarBuckets(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string, sid *stri
 			}
 		}
 		if !found {
-			list = append(list, dbcore.DbPricingRepriceDelta{EventType: d.EventType, USD: float64(0.0 + d.USD)})
+			list = append(list, dbcore.PricingRepriceDelta{EventType: d.EventType, USD: float64(0.0 + d.USD)})
 		}
 		deltas[k] = list
 	}
@@ -277,11 +277,11 @@ func dbSbarBuckets(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string, sid *stri
 	for _, k := range keys {
 		net := dbSvCoreNetRealized(se[k], deltas[k])
 		byCat := net.ByCategory
-		feats := pyx.JsonObj{}
+		feats := pyx.Dict{}
 		if fs := ce[k]; fs != nil {
 			for _, f := range fs.order {
 				e := fs.by[f]
-				feats = append(feats, pyx.JsonKV{K: f, V: pyx.JsonObj{
+				feats = append(feats, pyx.DictItem{K: f, V: pyx.Dict{
 					{K: "events", V: e.events}, {K: "tokens_saved", V: e.saved}, {K: "cost_saved_usd", V: e.cost.Value()},
 				}})
 			}
@@ -306,10 +306,10 @@ type dbSbarRead struct {
 }
 
 // dbSbarReadBuckets is the BEGIN ... COMMIT block on a read-only connection.
-func dbSbarReadBuckets(c *dbcore.DbCtx, cutoff, sid string) (r dbSbarRead, pe *platform.SqlError) {
-	db, ok := platform.SqlConnectRO(c.TrendsDB, dbSbarROTimeout)
+func dbSbarReadBuckets(c *dbcore.Ctx, cutoff, sid string) (r dbSbarRead, pe *platform.SQLError) {
+	db, ok := platform.SQLConnectRO(c.TrendsDB, dbSbarROTimeout)
 	if !ok {
-		return r, &platform.SqlError{Class: "OperationalError", Msg: "unable to open database file"}
+		return r, &platform.SQLError{Class: "OperationalError", Msg: "unable to open database file"}
 	}
 	defer db.Close()
 	pe = dbSbarCatchSQL(func() {
@@ -327,12 +327,12 @@ func dbSbarReadBuckets(c *dbcore.DbCtx, cutoff, sid string) (r dbSbarRead, pe *p
 
 // dbSbarSavingsOrReason mirrors _status_bar_savings_or_reason(session_id): the savings
 // object, or nil and the reason.
-func dbSbarSavingsOrReason(c *dbcore.DbCtx, sid string) (pyx.JsonObj, string) {
-	defer dbcore.DbGuard(dbcore.DbSbarGuard)
+func dbSbarSavingsOrReason(c *dbcore.Ctx, sid string) (pyx.Dict, string) {
+	defer dbcore.Guard(dbcore.DbSbarGuard)
 	return dbSbarSavingsAttempt(c, sid, false)
 }
 
-func dbSbarSavingsAttempt(c *dbcore.DbCtx, sid string, retried bool) (pyx.JsonObj, string) {
+func dbSbarSavingsAttempt(c *dbcore.Ctx, sid string, retried bool) (pyx.Dict, string) {
 	if !quality.PtQExists(c.TrendsDB) {
 		return nil, DbSbarNoSavings
 	}
@@ -363,10 +363,10 @@ func dbSbarSavingsAttempt(c *dbcore.DbCtx, sid string, retried bool) (pyx.JsonOb
 	for i := range daily {
 		d := first.AddDate(0, 0, i).Format("2006-01-02")
 		b := r.days[d]
-		daily[i] = pyx.JsonObj{{K: "date", V: d}, {K: "tokens", V: b.tokens}, {K: "usd", V: b.usd}}
+		daily[i] = pyx.Dict{{K: "date", V: d}, {K: "tokens", V: b.tokens}, {K: "usd", V: b.usd}}
 	}
 	headline := dbSbarMerged(c)
-	counted := pyx.JsonObj{{K: "available", V: false}}
+	counted := pyx.Dict{{K: "available", V: false}}
 	if r.hasCounted {
 		counted = DbCountedSummary(c, dbSbarDays, true)
 	}
@@ -375,14 +375,14 @@ func dbSbarSavingsAttempt(c *dbcore.DbCtx, sid string, retried bool) (pyx.JsonOb
 	headline = DbCountedApplyOneshotPricing(headline, counted)
 	headline = quality.JsonObjSet(headline, "action_savings", DbSvStoryAction(headline, counted))
 	status := dbSvStoryHeadline(headline)
-	kw, _ := pyx.JsonObjGet(headline, "keepwarm_estimated")
+	kw, _ := pyx.DictGet(headline, "keepwarm_estimated")
 	status, note := dbSbarKeepwarmNote(c, status, kw)
 	shown, measured := dbSbarSavedTokens(headline)
 	if measured == 0 && r.window.tokens > 0 {
 		return nil, dbSbarBusy
 	}
-	total, _ := pyx.JsonObjGet(headline, "total_cost_usd")
-	return pyx.JsonObj{
+	total, _ := pyx.DictGet(headline, "total_cost_usd")
+	return pyx.Dict{
 		{K: "unit", V: "tokens"},
 		{K: "session_tokens", V: r.sess.tokens},
 		{K: "session_usd", V: r.sess.usd},
@@ -392,24 +392,24 @@ func dbSbarSavingsAttempt(c *dbcore.DbCtx, sid string, retried bool) (pyx.JsonOb
 		{K: "total_30d_measured_tokens", V: measured},
 		{K: "savings_headline", V: status},
 		{K: "keepwarm_note", V: note},
-		{K: "computed_at", V: dbcore.DbEpoch(c.Now())},
+		{K: "computed_at", V: dbcore.Epoch(c.Now())},
 	}, ""
 }
 
 // dbSbarMerged is _get_merged_savings(days=30) inside skip_cache_scan(), in the savings
 // payload's key order (only the values are read).
-func dbSbarMerged(c *dbcore.DbCtx) pyx.JsonObj {
+func dbSbarMerged(c *dbcore.Ctx) pyx.Dict {
 	// skip_cache_scan: _estimate_cache_drop_savings sees health = {} (its zero block).
-	c.Memo("db_cache.drop:"+strconv.Itoa(dbSbarDays), func() any { return dbCacheDrop{out: pyx.JsonObj{}} })
+	c.Memo("db_cache.drop:"+strconv.Itoa(dbSbarDays), func() any { return dbCacheDrop{out: pyx.Dict{}} })
 	parts := map[string]any{}
 	for _, kv := range DbSvCoreMerged(c, dbSbarDays, "") {
 		parts[kv.K] = kv.V
 	}
 	res, err := c.Result("savings-structural")
 	if err != nil {
-		pyx.PtQFail("db_sbar_structural_unit_failed")
+		pyx.Fail("db_sbar_structural_unit_failed")
 	}
-	structural, _ := res.(pyx.JsonObj)
+	structural, _ := res.(pyx.Dict)
 	for _, kv := range structural {
 		parts[strings.TrimPrefix(kv.K, "savings.")] = kv.V
 	}
@@ -419,10 +419,10 @@ func dbSbarMerged(c *dbcore.DbCtx) pyx.JsonObj {
 	for _, kv := range DbSvRouteMerged(c, dbSbarDays, "") {
 		parts[kv.K] = kv.V
 	}
-	var s pyx.JsonObj
-	for _, k := range dbcore.DbSavingsKeys {
+	var s pyx.Dict
+	for _, k := range dbcore.SavingsKeys {
 		if v, ok := parts[k]; ok {
-			s = append(s, pyx.JsonKV{K: k, V: v})
+			s = append(s, pyx.DictItem{K: k, V: v})
 		}
 	}
 	return s
@@ -432,33 +432,33 @@ func dbSbarMerged(c *dbcore.DbCtx) pyx.JsonObj {
 
 // dbSbarKeepwarmNote mirrors keepwarm_auto.status_headline(facade, headline, keepwarm): the
 // headline with its display extended, and the note (nil is None).
-func dbSbarKeepwarmNote(c *dbcore.DbCtx, headline pyx.JsonObj, keepwarm any) (pyx.JsonObj, any) {
+func dbSbarKeepwarmNote(c *dbcore.Ctx, headline pyx.Dict, keepwarm any) (pyx.Dict, any) {
 	stopped := keepwarmpkg.DbCacheHeadlessDisabled(c) == "headless-proof"
-	var kw pyx.JsonObj
+	var kw pyx.Dict
 	activity := false
 	if pyx.PtQTruthy(keepwarm) {
-		d, isDict := keepwarm.(pyx.JsonObj)
+		d, isDict := keepwarm.(pyx.Dict)
 		if !isDict {
-			pyx.PtQFail("db_sbar_keepwarm_not_a_dict") // .get: AttributeError
+			pyx.Fail("db_sbar_keepwarm_not_a_dict") // .get: AttributeError
 		}
 		kw = d
-		activity = pyx.PtQTruthy(pyx.PtQGet(kw, "events", nil))
+		activity = pyx.PtQTruthy(pyx.DictGetOr(kw, "events", nil))
 	}
 	if !stopped && !activity {
 		return headline, nil
 	}
 	money := ""
 	if activity {
-		v, ok := pyx.JsonObjGet(kw, "cost_saved_usd")
+		v, ok := pyx.DictGet(kw, "cost_saved_usd")
 		if !ok {
-			pyx.PtQFail("db_sbar_keepwarm_cost_missing") // KeyError
+			pyx.Fail("db_sbar_keepwarm_cost_missing") // KeyError
 		}
 		net, st := pyx.FloatAny(v)
 		if st != pyx.FloatOK {
-			pyx.PtQFail("db_sbar_keepwarm_cost_type")
+			pyx.Fail("db_sbar_keepwarm_cost_type")
 		}
 		if math.IsNaN(net) || math.IsInf(net, 0) {
-			pyx.PtQFail("db_sbar_keepwarm_cost_not_finite") // f"{nan:.2f}" spelling
+			pyx.Fail("db_sbar_keepwarm_cost_not_finite") // f"{nan:.2f}" spelling
 		}
 		sign := "+"
 		if net < 0 {
@@ -477,40 +477,40 @@ func dbSbarKeepwarmNote(c *dbcore.DbCtx, headline pyx.JsonObj, keepwarm any) (py
 	if stopped {
 		note = keepwarmpkg.DkKwHeadlessStop
 	}
-	if display, _ := pyx.JsonObjGet(headline, "display"); pyx.PtQTruthy(display) {
-		d, isDict := display.(pyx.JsonObj)
+	if display, _ := pyx.DictGet(headline, "display"); pyx.PtQTruthy(display) {
+		d, isDict := display.(pyx.Dict)
 		if !isDict {
-			pyx.PtQFail("db_sbar_display_not_a_dict")
+			pyx.Fail("db_sbar_display_not_a_dict")
 		}
-		dShort, ok1 := pyx.PtQGet(d, "short", nil).(string)
-		dLong, ok2 := pyx.PtQGet(d, "long", nil).(string)
-		_, has1 := pyx.JsonObjGet(d, "short")
-		_, has2 := pyx.JsonObjGet(d, "long")
+		dShort, ok1 := pyx.DictGetOr(d, "short", nil).(string)
+		dLong, ok2 := pyx.DictGetOr(d, "long", nil).(string)
+		_, has1 := pyx.DictGet(d, "short")
+		_, has2 := pyx.DictGet(d, "long")
 		if !ok1 || !ok2 || !has1 || !has2 {
-			pyx.PtQFail("db_sbar_display_text") // KeyError or str + non-str
+			pyx.Fail("db_sbar_display_text") // KeyError or str + non-str
 		}
-		nd := dbcore.DbCopy(d).(pyx.JsonObj)
+		nd := dbcore.Copy(d).(pyx.Dict)
 		nd = quality.JsonObjSet(nd, "short", dShort+" · "+short)
 		nd = quality.JsonObjSet(nd, "long", dLong+" · "+short)
 		return quality.JsonObjSet(headline, "display", nd), note
 	}
-	return quality.JsonObjSet(headline, "display", pyx.JsonObj{{K: "kind", V: nil}, {K: "short", V: short}, {K: "long", V: short}, {K: "url", V: nil}}), note
+	return quality.JsonObjSet(headline, "display", pyx.Dict{{K: "kind", V: nil}, {K: "short", V: short}, {K: "long", V: short}, {K: "url", V: nil}}), note
 }
 
 // ---- _dashboard_saved_tokens / story_token_total ---------------------------------------------
 
 // dbSbarSavedTokens mirrors _dashboard_saved_tokens(summary): (shown, measured).
-func dbSbarSavedTokens(s pyx.JsonObj) (int64, int64) {
-	_, aOK := DbSvStoryGet(s, "action_savings").(pyx.JsonObj)
-	_, hOK := DbSvStoryGet(s, "token_headline").(pyx.JsonObj)
+func dbSbarSavedTokens(s pyx.Dict) (int64, int64) {
+	_, aOK := DbSvStoryGet(s, "action_savings").(pyx.Dict)
+	_, hOK := DbSvStoryGet(s, "token_headline").(pyx.Dict)
 	if !aOK || !hOK {
-		pyx.PtQFail("db_sbar_saved_tokens_fallback") // never reached: both are always dicts here
+		pyx.Fail("db_sbar_saved_tokens_fallback") // never reached: both are always dicts here
 	}
 	return dbSbarStoryTokenTotal(s), max(0, dbSvStoryInt(DbSvStoryGet(s, "total_tokens")))
 }
 
 // dbSbarStoryTokenTotal mirrors savings_story.story_token_total(s).
-func dbSbarStoryTokenTotal(s pyx.JsonObj) int64 {
+func dbSbarStoryTokenTotal(s pyx.Dict) int64 {
 	a := dbSvStoryDict(DbSvStoryGet(s, "action_savings"))
 	h := dbSvStoryDict(DbSvStoryGet(s, "token_headline"))
 	d := dbSvStoryDict(DbSvStoryGet(s, "structural_detail"))
@@ -560,14 +560,14 @@ func dbSbarStoryTokenTotal(s pyx.JsonObj) int64 {
 // ---- poc_commands.status_extras --------------------------------------------------------------
 
 // dbSbarStatusExtras mirrors poc_commands.status_extras(facade, session_id).
-func dbSbarStatusExtras(c *dbcore.DbCtx) pyx.JsonObj {
-	return pyx.JsonObj{{K: "counted_headline", V: dbSbarCountedHeadline(c)}, {K: "next_action", V: dbSbarNextAction(c)}}
+func dbSbarStatusExtras(c *dbcore.Ctx) pyx.Dict {
+	return pyx.Dict{{K: "counted_headline", V: dbSbarCountedHeadline(c)}, {K: "next_action", V: dbSbarNextAction(c)}}
 }
 
 // dbSbarCountedHeadline mirrors counted_headline.cache_value: the since-install headline on a
 // 0.1 s read-only connection (any exception gives None).
-func dbSbarCountedHeadline(c *dbcore.DbCtx) (out any) {
-	db, ok := platform.SqlConnectRO(c.TrendsDB, 100*time.Millisecond)
+func dbSbarCountedHeadline(c *dbcore.Ctx) (out any) {
+	db, ok := platform.SQLConnectRO(c.TrendsDB, 100*time.Millisecond)
 	if !ok {
 		return nil
 	}
@@ -582,7 +582,7 @@ func dbSbarCountedHeadline(c *dbcore.DbCtx) (out any) {
 		switch p.(type) {
 		case runtime.Error: // a fault of the port goes on
 			return false
-		case error, dbcore.DbSvStoryExc, store.ColDBError:
+		case error, dbcore.SvStoryExc, store.ColDBError:
 			return true
 		}
 		return false
@@ -593,27 +593,27 @@ func dbSbarCountedHeadline(c *dbcore.DbCtx) (out any) {
 }
 
 // dbSbarNextAction mirrors next_actions.status_action.
-func dbSbarNextAction(c *dbcore.DbCtx) any {
+func dbSbarNextAction(c *dbcore.Ctx) any {
 	v, ok := dbSBLoad(filepath.Join(c.SnapshotDir, "next_action.json"))
-	data, isObj := v.(pyx.JsonObj)
+	data, isObj := v.(pyx.Dict)
 	if !ok || !isObj {
 		return nil
 	}
-	id, _ := pyx.PtQGet(data, "id", nil).(string)
-	short, isStr := pyx.PtQGet(data, "short", nil).(string)
+	id, _ := pyx.DictGetOr(data, "id", nil).(string)
+	short, isStr := pyx.DictGetOr(data, "short", nil).(string)
 	if !dbSbarNextIDs[id] || !isStr {
 		return nil
 	}
-	return pyx.JsonObj{{K: "id", V: id}, {K: "short", V: pyx.RuneHead(short, 40)}}
+	return pyx.Dict{{K: "id", V: id}, {K: "short", V: pyx.RuneHead(short, 40)}}
 }
 
 // ---- status_bar_refresh.for_session's query --------------------------------------------------
 
 // dbSbarSessionBucket is the session figure for_session queries: a fresh read-only
 // connection, no transaction, every row of the session.
-func dbSbarSessionBucket(c *dbcore.DbCtx, sid string) dbSBBucket {
+func dbSbarSessionBucket(c *dbcore.Ctx, sid string) dbSBBucket {
 	return func() (int64, float64, error) {
-		db, ok := platform.SqlConnectRO(c.TrendsDB, dbSbarROTimeout)
+		db, ok := platform.SQLConnectRO(c.TrendsDB, dbSbarROTimeout)
 		if !ok {
 			return 0, 0, errors.New("unable to open database file")
 		}

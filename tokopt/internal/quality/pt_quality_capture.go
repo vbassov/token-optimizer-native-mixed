@@ -31,11 +31,11 @@ type PtQCaptureArgs struct {
 	Transcript   string
 	SessionID    string // "" is None
 	Trigger      string
-	cwd          string      // "" is None
-	FillPct      any         // nil is None
-	QualityScore any         // nil is None
-	Cache        pyx.JsonObj // dry: the quality cache file as it would be on disk
-	ParseCold    bool        // a cold quality cache is scored from the transcript (pf_cold.go) instead of handing off
+	cwd          string   // "" is None
+	FillPct      any      // nil is None
+	QualityScore any      // nil is None
+	Cache        pyx.Dict // dry: the quality cache file as it would be on disk
+	ParseCold    bool     // a cold quality cache is scored from the transcript (pf_cold.go) instead of handing off
 	// resolveMissing: a transcript path that does not exist yet resolves like Path.resolve()
 	// and takes the placeholder checkpoint (Stop, st_capture.go) instead of handing off.
 	ResolveMissing bool
@@ -72,7 +72,7 @@ func ConfineTranscriptPathOpt(e *platform.Env, p string, missingOK bool) (string
 	}
 	abs, err := filepath.Abs(p)
 	if err != nil {
-		pyx.PtQFail("transcript path that does not resolve")
+		pyx.Fail("transcript path that does not resolve")
 	}
 	if li, err := os.Lstat(abs); err == nil && li.Mode()&os.ModeSymlink != 0 {
 		return "", false
@@ -83,7 +83,7 @@ func ConfineTranscriptPathOpt(e *platform.Env, p string, missingOK bool) (string
 			return "", false // OSError in resolve(): None
 		}
 		if !missingOK {
-			pyx.PtQFail("transcript path that does not exist yet")
+			pyx.Fail("transcript path that does not exist yet")
 		}
 		if resolved, ok = ptQResolveMissing(abs); !ok {
 			return "", false
@@ -91,7 +91,7 @@ func ConfineTranscriptPathOpt(e *platform.Env, p string, missingOK bool) (string
 	}
 	root, err := platform.HookResolveNonStrict(filepath.Join(e.ClaudeDir, "projects"))
 	if err != nil {
-		pyx.PtQFail("projects directory that does not resolve") // an OSError Python does not catch
+		pyx.Fail("projects directory that does not resolve") // an OSError Python does not catch
 	}
 	rel, err := filepath.Rel(root, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
@@ -120,8 +120,8 @@ func PtQRedactDeep(v any) (any, bool) {
 		switch t := x.(type) {
 		case string:
 			return red(t)
-		case pyx.JsonObj:
-			out := make(pyx.JsonObj, 0, len(t))
+		case pyx.Dict:
+			out := make(pyx.Dict, 0, len(t))
 			for _, kv := range t { // two keys that redact alike merge, as in Python
 				out = JsonObjSet(out, red(kv.K), walk(kv.V))
 			}
@@ -161,7 +161,7 @@ func ptQJSONVal(v any) any {
 func ptQFmt1f(n pyx.Num) string {
 	f := n.Float()
 	if f != f || f-f != 0 {
-		pyx.PtQFail("format of a non-finite float")
+		pyx.Fail("format of a non-finite float")
 	}
 	return strconv.FormatFloat(f, 'f', 1, 64)
 }
@@ -170,13 +170,13 @@ func ptQFmt1f(n pyx.Num) string {
 func SnapshotDir(e *platform.Env) string {
 	db, ok := e.TrendsDB()
 	if !ok {
-		pyx.PtQFail("snapshot dir does not resolve")
+		pyx.Fail("snapshot dir does not resolve")
 	}
 	return filepath.Dir(db)
 }
 
 // readArchiveManifest is the manifest.jsonl read of compact_capture.
-func readArchiveManifest(e *platform.Env, sid string) []pyx.JsonObj {
+func readArchiveManifest(e *platform.Env, sid string) []pyx.Dict {
 	dir := filepath.Join(SnapshotDir(e), "tool-archive", sid)
 	if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 		return nil
@@ -195,22 +195,22 @@ func readArchiveManifest(e *platform.Env, sid string) []pyx.JsonObj {
 		return nil
 	}
 	if !utf8.Valid(data) {
-		pyx.PtQFail("archive manifest that is not UTF-8 (UnicodeDecodeError is not caught)")
+		pyx.Fail("archive manifest that is not UTF-8 (UnicodeDecodeError is not caught)")
 	}
-	var entries []pyx.JsonObj
+	var entries []pyx.Dict
 	for _, line := range PtQUniversalLines(data) {
 		s := pyx.StripSpace(string(line))
 		if s == "" {
 			continue
 		}
-		v, err := pyx.JsonLoads(s)
+		v, err := pyx.Loads(s)
 		if err != nil {
 			if err == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("manifest JSON this port cannot judge")
+				pyx.Fail("manifest JSON this port cannot judge")
 			}
 			continue
 		}
-		if d, ok := v.(pyx.JsonObj); ok {
+		if d, ok := v.(pyx.Dict); ok {
 			entries = append(entries, d)
 		}
 	}
@@ -250,17 +250,17 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 		if fill == nil {
 			return ""
 		}
-		return " | Fill: " + PtQFmt0f(pyx.PtQMustNum(fill)) + "%"
+		return " | Fill: " + PtQFmt0f(pyx.MustNum(fill)) + "%"
 	}
 	fmtQuality := func(q any) string {
 		if q == nil {
 			return ""
 		}
-		return " | Quality: " + ptQFmt1f(pyx.PtQMustNum(q))
+		return " | Quality: " + ptQFmt1f(pyx.MustNum(q))
 	}
 
 	if !PtQExists(filePath) {
-		sid := pyx.PtSanitizeSessionID(a.SessionID)
+		sid := pyx.SanitizeSessionID(a.SessionID)
 		cpPath := filepath.Join(dir, sid+"-"+tsFile+triggerSuffix+".md")
 		content := "# Session State Checkpoint\nGenerated: " + ts + " | Trigger: " + trigger +
 			fmtFill(a.FillPct) + fmtQuality(a.QualityScore) + " | Note: No transcript data available\n"
@@ -278,8 +278,8 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 		return cpPath
 	}
 
-	if !e.SkipRedactGuard && (redact.CustomRedactionInPlay() || !redact.PtRedactStatusSure()) {
-		pyx.PtQFail("custom redaction or an unwritable redaction status: " + redact.PtRedactStatusWhy())
+	if !e.SkipRedactGuard && (redact.CustomInPlay() || !redact.StatusSure()) {
+		pyx.Fail("custom redaction or an unwritable redaction status: " + redact.StatusWhy())
 	}
 	if !dry && e.RedactStatus != nil {
 		e.RedactStatus()
@@ -292,61 +292,61 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 	if sidSrc == "" {
 		sidSrc = PtQStemOf(filePath)
 	}
-	prevTask := ptQPreviousTaskState(dir, pyx.PtSanitizeSessionID(sidSrc))
-	task, _ := PtQOr(pyx.PtQGet(state, "task_state", nil), pyx.JsonObj{}).(pyx.JsonObj)
+	prevTask := ptQPreviousTaskState(dir, pyx.SanitizeSessionID(sidSrc))
+	task, _ := PtQOr(pyx.DictGetOr(state, "task_state", nil), pyx.Dict{}).(pyx.Dict)
 	task = JsonObjSet(task, "user_constraints", ptQListOrEmpty(ptQMergeConstraints(
-		pyx.PtQGet(task, "user_constraints", nil), pyx.PtQGet(prevTask, "user_constraints", nil))))
-	if !pyx.PtQTruthy(pyx.PtQGet(task, "current_direction", nil)) {
-		task = JsonObjSet(task, "current_direction", PtQOr(pyx.PtQGet(prevTask, "current_direction", nil), []any{}))
+		pyx.DictGetOr(task, "user_constraints", nil), pyx.DictGetOr(prevTask, "user_constraints", nil))))
+	if !pyx.PtQTruthy(pyx.DictGetOr(task, "current_direction", nil)) {
+		task = JsonObjSet(task, "current_direction", PtQOr(pyx.DictGetOr(prevTask, "current_direction", nil), []any{}))
 	}
 	state = JsonObjSet(state, "task_state", task)
 	rs, ok := PtQRedactDeep(state)
 	if !ok {
 		return "" // fail closed: no checkpoint
 	}
-	state = rs.(pyx.JsonObj)
+	state = rs.(pyx.Dict)
 
-	sid := pyx.PtSanitizeSessionID(sidSrc)
+	sid := pyx.SanitizeSessionID(sidSrc)
 
 	// quality summary
-	var qs pyx.JsonObj
+	var qs pyx.Dict
 	qualityMeasured := true
 	fillPct, qualityScore := a.FillPct, a.QualityScore
-	var cached pyx.JsonObj
+	var cached pyx.Dict
 	if dry {
 		cached = a.Cache
 	} else {
 		cached = PtQReadQualityCache(CachePathFor(e, filePath))
 	}
-	if len(cached) == 0 || pyx.PtQGet(cached, "score", nil) == nil {
+	if len(cached) == 0 || pyx.DictGetOr(cached, "score", nil) == nil {
 		if !a.ParseCold {
-			pyx.PtQFail("cold quality cache: compact_capture would parse the transcript")
+			pyx.Fail("cold quality cache: compact_capture would parse the transcript")
 		}
 		cached = coldQualitySummary(e, filePath)
 	}
 	qs = cached
 	if qualityScore == nil {
-		qualityScore = pyx.PtQGet(qs, "score", nil)
+		qualityScore = pyx.DictGetOr(qs, "score", nil)
 	}
 	failed := false // an AttributeError inside Python's try block
 	if fillPct == nil {
-		var cfd pyx.JsonObj
-		if v, has := pyx.JsonObjGet(qs, "breakdown"); has {
-			b, isObj := v.(pyx.JsonObj)
+		var cfd pyx.Dict
+		if v, has := pyx.DictGet(qs, "breakdown"); has {
+			b, isObj := v.(pyx.Dict)
 			if !isObj {
 				failed = true
-			} else if c, has := pyx.JsonObjGet(b, "context_fill_degradation"); has {
-				if cfd, isObj = c.(pyx.JsonObj); !isObj {
+			} else if c, has := pyx.DictGet(b, "context_fill_degradation"); has {
+				if cfd, isObj = c.(pyx.Dict); !isObj {
 					failed = true
 				}
 			}
 		}
 		if !failed {
-			fillPct = pyx.PtQGet(cfd, "fill_pct", nil)
+			fillPct = pyx.DictGetOr(cfd, "fill_pct", nil)
 		}
 	}
 	if !failed {
-		qualityMeasured = pyx.PtQGet(qs, "measured", nil) != false
+		qualityMeasured = pyx.DictGetOr(qs, "measured", nil) != false
 	} else {
 		qs = nil // an AttributeError in Python's try block
 	}
@@ -355,7 +355,7 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 		if !ok {
 			return ""
 		}
-		qs = rq.(pyx.JsonObj)
+		qs = rq.(pyx.Dict)
 	}
 
 	var gitBranch, gitSHA *string
@@ -381,14 +381,14 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 		last = last[len(last)-10:]
 	}
 	for _, en := range last {
-		pointers = append(pointers, pyx.PtQStr(pyx.PtQGet(en, "tool_name", "?"))+":"+pyx.PtQStr(pyx.PtQGet(en, "tool_use_id", "?")))
+		pointers = append(pointers, pyx.Str(pyx.DictGetOr(en, "tool_name", "?"))+":"+pyx.Str(pyx.DictGetOr(en, "tool_use_id", "?")))
 	}
 	rp, ok := PtQRedactDeep(pointers)
 	if !ok {
 		return ""
 	}
 	pointers = ptQListOrEmpty(rp.([]any))
-	if ts2, ok := pyx.PtQGet(state, "task_state", nil).(pyx.JsonObj); ok {
+	if ts2, ok := pyx.DictGetOr(state, "task_state", nil).(pyx.Dict); ok {
 		state = JsonObjSet(state, "task_state", JsonObjSet(ts2, "archive_pointers", pointers))
 	}
 
@@ -406,27 +406,27 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 	content := strings.Join(lines, "\n") + "\n"
 	cpPath := filepath.Join(dir, sid+"-"+tsFile+triggerSuffix+".md")
 
-	currentStep, _ := pyx.PtQGet(state, "current_step", nil).(pyx.JsonObj)
-	lastUser := ptQNeedStr(pyx.PtQGet(currentStep, "last_user", ""), "last_user")
-	lastAssistant := ptQNeedStr(pyx.PtQGet(currentStep, "last_assistant", ""), "last_assistant")
+	currentStep, _ := pyx.DictGetOr(state, "current_step", nil).(pyx.Dict)
+	lastUser := ptQNeedStr(pyx.DictGetOr(currentStep, "last_user", ""), "last_user")
+	lastAssistant := ptQNeedStr(pyx.DictGetOr(currentStep, "last_assistant", ""), "last_assistant")
 	pairsOf := func(key string, k1, k2 string) []any {
 		var out []any
-		for _, it := range ptQOrList(pyx.PtQGet(state, key, nil)) {
+		for _, it := range ptQOrList(pyx.DictGetOr(state, key, nil)) {
 			p, ok := it.([]any)
 			if !ok || len(p) != 2 {
-				pyx.PtQFail(key + " entry that is not a pair")
+				pyx.Fail(key + " entry that is not a pair")
 			}
-			out = append(out, pyx.JsonObj{{K: k1, V: p[0]}, {K: k2, V: p[1]}})
+			out = append(out, pyx.Dict{{K: k1, V: p[0]}, {K: k2, V: p[1]}})
 		}
 		return ptQListOrEmpty(out)
 	}
 	var modified []any
-	for _, it := range ptQOrList(pyx.PtQGet(state, "active_files", nil)) {
+	for _, it := range ptQOrList(pyx.DictGetOr(state, "active_files", nil)) {
 		p, ok := it.([]any)
 		if !ok || len(p) != 3 {
-			pyx.PtQFail("active_files entry that is not a triple")
+			pyx.Fail("active_files entry that is not a triple")
 		}
-		modified = append(modified, pyx.JsonObj{{K: "path", V: p[0]}, {K: "action", V: p[1]}, {K: "range", V: p[2]}})
+		modified = append(modified, pyx.Dict{{K: "path", V: p[0]}, {K: "action", V: p[1]}, {K: "range", V: p[2]}})
 	}
 	var activeTask, continuation any
 	if lastUser != "" {
@@ -439,7 +439,7 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 	if qs != nil {
 		qsAny = qs
 	}
-	sidecar := pyx.JsonObj{
+	sidecar := pyx.Dict{
 		{K: "version", V: int64(2)},
 		{K: "generated", V: ts},
 		{K: "trigger", V: trigger},
@@ -447,18 +447,18 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 		{K: "quality_score", V: ptQJSONVal(qualityScore)},
 		{K: "quality", V: qsAny},
 		{K: "session_id", V: sid},
-		{K: "git", V: pyx.JsonObj{{K: "branch", V: ptQOptStr(gitBranch)}, {K: "sha", V: ptQOptStr(gitSHA)}}},
+		{K: "git", V: pyx.Dict{{K: "branch", V: ptQOptStr(gitBranch)}, {K: "sha", V: ptQOptStr(gitSHA)}}},
 		{K: "active_task", V: activeTask},
-		{K: "active_plan", V: pyx.PtQGet(state, "active_plan", nil)},
+		{K: "active_plan", V: pyx.DictGetOr(state, "active_plan", nil)},
 		{K: "todos", V: pairsOf("todos", "content", "status")},
 		{K: "modified_files", V: ptQListOrEmpty(modified)},
-		{K: "recent_reads", V: ptQListOrEmpty(ptQOrList(pyx.PtQGet(state, "recent_reads", nil)))},
-		{K: "decisions", V: pyx.PtQGet(state, "decisions", []any{})},
-		{K: "open_questions", V: pyx.PtQGet(state, "open_questions", []any{})},
+		{K: "recent_reads", V: ptQListOrEmpty(ptQOrList(pyx.DictGetOr(state, "recent_reads", nil)))},
+		{K: "decisions", V: pyx.DictGetOr(state, "decisions", []any{})},
+		{K: "open_questions", V: pyx.DictGetOr(state, "open_questions", []any{})},
 		{K: "error_context", V: pairsOf("error_context", "error", "fix")},
 		{K: "agent_state", V: pairsOf("agent_state", "type", "desc")},
 		{K: "continuation", V: continuation},
-		{K: "task_state", V: pyx.PtQGet(state, "task_state", nil)},
+		{K: "task_state", V: pyx.DictGetOr(state, "task_state", nil)},
 	}
 	sidecarJSON := JsonDumpsIndent(sidecar, true)
 

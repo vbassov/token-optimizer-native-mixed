@@ -58,7 +58,7 @@ func AvInject(command string, args []string) int {
 			x.C.Print("  Block will auto-remove after 48h if not refreshed.")
 			x.C.Print(keepwarm.McCmdText(x.C.Plan.Root, "  Uninstall: measure.py setup-coach-injection --uninstall"))
 		case "inject-routing":
-			sessionstart.SsRoutingRecordInjection(x.C.Snap)
+			sessionstart.RoutingRecordInjection(x.C.Snap)
 		}
 		return 0
 	})
@@ -86,13 +86,13 @@ func AvInjectBlock(path, section, content string, dry bool) (action, diff string
 	block := open + "\n" + content + "\n<!-- updated " + time.Now().Format("2006-01-02T15:04") + " -->\n" + close
 	if !quality.PtQExists(path) {
 		if !dry && os.WriteFile(path, []byte(quality.PtQCRLF(block+"\n")), 0o666) != nil {
-			pyx.PtQFail("instruction file that does not write")
+			pyx.Fail("instruction file that does not write")
 		}
 		return "inserted", "+++ " + block
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
-		pyx.PtQFail("instruction file that does not read")
+		pyx.Fail("instruction file that does not read")
 	}
 	original := analytics.SsPyText(data)
 	var fresh string
@@ -112,7 +112,7 @@ func AvInjectBlock(path, section, content string, dry bool) (action, diff string
 		return action, diff
 	}
 	if platform.WriteStringAtomic(path, quality.PtQCRLF(fresh), 0o666) != nil {
-		pyx.PtQFail("instruction file that does not write")
+		pyx.Fail("instruction file that does not write")
 	}
 	return action, diff
 }
@@ -121,9 +121,9 @@ func AvInjectBlock(path, section, content string, dry bool) (action, diff string
 func avRoutingBlock(x *analytics.AvCtx) string {
 	trends := analytics.DbCoachRecollectTrends(x.Db)
 	if trends == nil {
-		return dbcore.SsRoutingText(platform.PtPluginRoot)
+		return dbcore.SsRoutingText(platform.PluginRoot)
 	}
-	return dbcore.DbPricingRoutingBlock(trends)
+	return dbcore.PricingRoutingBlock(trends)
 }
 
 // avCoachBlock is generate_coach_block(); "" is None.
@@ -131,31 +131,31 @@ func avCoachBlock(x *analytics.AvCtx) string {
 	trends := analytics.DbCoachRecollectTrends(x.Db)
 	lines := []string{"## Session Coaching (by Token Optimizer)"}
 	if pyx.PtQTruthy(trends) {
-		t, ok := trends.(pyx.JsonObj)
+		t, ok := trends.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("trends that are not a dict")
+			pyx.Fail("trends that are not a dict")
 		}
 		if d := analytics.DbCoachGetNum(t, "avg_duration_minutes"); pyx.GT(d, pyx.I(20)) {
 			lines = append(lines, "- Sessions average "+analytics.DbCoachFixed(d, 0)+" min. Use /compact proactively around the midpoint.")
 		}
-		if never := analytics.DbCoachList(pyx.PtQGet(analytics.DbCoachDict(t, "skills"), "never_used", []any{}), "never_used"); len(never) > 5 {
+		if never := analytics.DbCoachList(pyx.DictGetOr(analytics.DbCoachDict(t, "skills"), "never_used", []any{}), "never_used"); len(never) > 5 {
 			lines = append(lines, "- "+analytics.DbPlanItoa(int64(len(never)))+
 				" skills not invoked (Skill call or slash command) in 30 days. Review for archiving.")
 		}
-		if v := pyx.PtQGet(t, "daily", []any{}); pyx.PtQTruthy(v) {
+		if v := pyx.DictGetOr(t, "daily", []any{}); pyx.PtQTruthy(v) {
 			var rates []pyx.Num
 			daily := analytics.DbCoachList(v, "daily")
 			for _, dv := range daily[:min(7, len(daily))] {
-				day, ok := dv.(pyx.JsonObj)
+				day, ok := dv.(pyx.Dict)
 				if !ok {
-					pyx.PtQFail("trends day that is not a dict")
+					pyx.Fail("trends day that is not a dict")
 				}
-				for _, sv := range analytics.DbCoachList(pyx.PtQGet(day, "session_details", []any{}), "session_details") {
-					s, ok := sv.(pyx.JsonObj)
+				for _, sv := range analytics.DbCoachList(pyx.DictGetOr(day, "session_details", []any{}), "session_details") {
+					s, ok := sv.(pyx.Dict)
 					if !ok {
-						pyx.PtQFail("session detail that is not a dict")
+						pyx.Fail("session detail that is not a dict")
 					}
-					if !pyx.PtQTruthy(pyx.PtQGet(s, "continuation", nil)) {
+					if !pyx.PtQTruthy(pyx.DictGetOr(s, "continuation", nil)) {
 						rates = append(rates, analytics.DbCoachGetNum(s, "cache_hit_rate"))
 					}
 				}

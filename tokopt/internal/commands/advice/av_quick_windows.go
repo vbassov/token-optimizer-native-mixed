@@ -70,7 +70,7 @@ func avQuick(x *analytics.AvCtx, args []string) int {
 	var keys []string
 	for _, kv := range comps {
 		if strings.HasPrefix(kv.K, "claude_md") {
-			if d, _ := kv.V.(pyx.JsonObj); pyx.PtQTruthy(pyx.PtQGet(d, "exists", nil)) {
+			if d, _ := kv.V.(pyx.Dict); pyx.PtQTruthy(pyx.DictGetOr(d, "exists", nil)) {
 				keys = append(keys, kv.K)
 			}
 		}
@@ -80,7 +80,7 @@ func avQuick(x *analytics.AvCtx, args []string) int {
 	for _, k := range keys {
 		d := analytics.DbCoachDict(comps, k)
 		path := k
-		if p, ok := pyx.PtQGet(d, "path", "").(string); ok && p != "" {
+		if p, ok := pyx.DictGetOr(d, "path", "").(string); ok && p != "" {
 			path = p
 		}
 		f := avOffender{"claude_md", cmdmisc.AvInt(d, "lines"), cmdmisc.AvInt(d, "tokens"), strings.ReplaceAll(path, x.Db.Home, "~")}
@@ -130,13 +130,13 @@ func avQuick(x *analytics.AvCtx, args []string) int {
 	if settings.ContainsStr(args, "--json") {
 		list := make([]any, len(top))
 		for i, o := range top {
-			list[i] = pyx.JsonObj{{K: "name", V: o.name}, {K: "count", V: o.count}, {K: "tokens", V: o.tokens}, {K: "detail", V: o.detail}}
+			list[i] = pyx.Dict{{K: "name", V: o.name}, {K: "count", V: o.count}, {K: "tokens", V: o.tokens}, {K: "detail", V: o.detail}}
 		}
 		var quickWin any
 		if win != nil {
-			quickWin = pyx.JsonObj{{K: "action", V: win.action}, {K: "savings", V: win.savings}, {K: "detail", V: win.detail}, {K: "extend", V: win.extend}}
+			quickWin = pyx.Dict{{K: "action", V: win.action}, {K: "savings", V: win.savings}, {K: "detail", V: win.detail}, {K: "extend", V: win.extend}}
 		}
-		result := pyx.JsonObj{
+		result := pyx.Dict{
 			{K: "context_window", V: window},
 			{K: "context_source", V: source},
 			{K: "overhead_tokens", V: overhead},
@@ -217,12 +217,12 @@ func avQuick(x *analytics.AvCtx, args []string) int {
 }
 
 // avUnusedSkillsWin is transcript_product.quick_win; every exception is None.
-func avUnusedSkillsWin(x *analytics.AvCtx, skills pyx.JsonObj, product analytics.DbPlanProductCheck) *avWin {
-	trends, _ := analytics.DbCoachRecollectTrends(x.Db).(pyx.JsonObj)
-	ts, _ := pyx.PtQGet(trends, "skills", nil).(pyx.JsonObj)
-	never, _ := pyx.PtQGet(ts, "never_used", nil).([]any)
+func avUnusedSkillsWin(x *analytics.AvCtx, skills pyx.Dict, product analytics.DbPlanProductCheck) *avWin {
+	trends, _ := analytics.DbCoachRecollectTrends(x.Db).(pyx.Dict)
+	ts, _ := pyx.DictGetOr(trends, "skills", nil).(pyx.Dict)
+	never, _ := pyx.DictGetOr(ts, "never_used", nil).([]any)
 	names := map[string]bool{}
-	list, _ := pyx.PtQGet(skills, "names", nil).([]any)
+	list, _ := pyx.DictGetOr(skills, "names", nil).([]any)
 	for _, v := range list {
 		if s, ok := v.(string); ok {
 			names[s] = true

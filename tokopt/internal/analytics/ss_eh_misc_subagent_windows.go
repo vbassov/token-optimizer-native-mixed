@@ -27,10 +27,10 @@ func SsEHRecsFresh(c *settings.SsCtx) {
 		}
 		if rec := ledger.SsRecsReadRecord(c); rec != nil {
 			limit := float64(ssRecsRefreshS)
-			if p, _ := pyx.JsonObjGet(rec, "provisional"); pyx.PtQTruthy(p) {
+			if p, _ := pyx.DictGet(rec, "provisional"); pyx.PtQTruthy(p) {
 				limit = SsRecsLockStale
 			}
-			mts, _ := pyx.JsonObjGet(rec, "measured_ts")
+			mts, _ := pyx.DictGet(rec, "measured_ts")
 			var m any = int64(0)
 			if pyx.PtQTruthy(mts) {
 				m = mts

@@ -95,14 +95,14 @@ func ColCountedBackfillAll(e *store.ColEnv) (pendingSessions int, markerDone boo
 }
 
 // colCtdCommitMarkerCursor is upgrade_drain_control.commit_marker_cursor(conn, key, cursor).
-func colCtdCommitMarkerCursor(db *platform.SqlDB, cursor string) {
+func colCtdCommitMarkerCursor(db *platform.SQLDB, cursor string) {
 	colCtdExec(db, "INSERT INTO token_optimizer_meta (key, value) VALUES (?, ?) "+
 		"ON CONFLICT(key) DO UPDATE SET value=excluded.value "+
 		"WHERE token_optimizer_meta.value < excluded.value", colCtdMetaMarkerCursor, cursor)
 	colCtdCommit(db)
 }
 
-func colCtdMarkerPass(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadline float64, st *colCtdMarkStats) {
+func colCtdMarkerPass(e *store.ColEnv, db *platform.SQLDB, maxFiles int, deadline float64, st *colCtdMarkStats) {
 	if maxFiles == ColMarkerDefault {
 		maxFiles = ColCtdMarkerFilesPerPass
 	}
@@ -224,7 +224,7 @@ func colCtdMarkerPass(e *store.ColEnv, db *platform.SqlDB, maxFiles int, deadlin
 }
 
 // colCtdMarkerFile is the body of the marker backfill's per-file loop.
-func colCtdMarkerFile(db *platform.SqlDB, sp string, oldBySession map[string][]ColCtdRow, stored map[string]ColCtdRow,
+func colCtdMarkerFile(db *platform.SQLDB, sp string, oldBySession map[string][]ColCtdRow, stored map[string]ColCtdRow,
 	eraEpoch float64, tables dbcore.UpsPriceTables, st *colCtdMarkStats) {
 	sid := platform.PathStem(sp)
 	oldRows := oldBySession[sid]

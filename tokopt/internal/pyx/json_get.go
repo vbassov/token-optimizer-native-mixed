@@ -24,13 +24,13 @@ func TruthyAny(v any) bool {
 		return x != 0
 	case []any:
 		return len(x) > 0
-	case JsonObj:
+	case Dict:
 		return len(x) > 0
 	}
 	return true
 }
 
-func JsonObjGet(o JsonObj, k string) (any, bool) {
+func DictGet(o Dict, k string) (any, bool) {
 	for _, kv := range o {
 		if kv.K == k {
 			return kv.V, true
@@ -48,7 +48,7 @@ func PtQSafeInt(v any) int64 {
 	if s, ok := v.(string); ok {
 		f, valid, sure := ParseFloatStr(s)
 		if !sure {
-			PtQFail("float() of an unusual str")
+			Fail("float() of an unusual str")
 		}
 		if !valid {
 			return 0
@@ -69,14 +69,14 @@ func ptQTruncFloat(f float64) int64 {
 		return 0 // nan: ValueError, inf: OverflowError
 	}
 	if f >= 9.2e18 || f <= -9.2e18 {
-		PtQFail("int() beyond int64")
+		Fail("int() beyond int64")
 	}
 	return TruncInt(f)
 }
 
-// PtQGet is d.get(key, def) on a boundary dict.
-func PtQGet(o JsonObj, key string, def any) any {
-	if v, ok := JsonObjGet(o, key); ok {
+// DictGetOr is d.get(key, def) on a boundary dict.
+func DictGetOr(o Dict, key string, def any) any {
+	if v, ok := DictGet(o, key); ok {
 		return v
 	}
 	return def

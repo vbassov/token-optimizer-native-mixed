@@ -25,11 +25,11 @@ func sortStrings(a []string) {
 	}
 }
 
-func DshPrint(s string) { _, _ = io.WriteString(platform.PtTextStdout(os.Stdout), s+"\n") }
+func DshPrint(s string) { _, _ = io.WriteString(platform.TextStdout(os.Stdout), s+"\n") }
 
 // DshResolveChoice is dashboard_history.resolve_days(choice, TRENDS_DB);
 // nil is load(RUNTIME_DIR) first.
-func DshResolveChoice(c *dbcore.DbCtx, choice any) int {
+func DshResolveChoice(c *dbcore.Ctx, choice any) int {
 	switch v := choice.(type) {
 	case nil:
 		return DbLoadDays(c)
@@ -42,7 +42,7 @@ func DshResolveChoice(c *dbcore.DbCtx, choice any) int {
 // DshGenerate is generate_standalone_dashboard on the dashboard-build units:
 // the page path, "" for Python's None, analytics.ErrDbFallback (wrapped) for a hand-off.
 // arm runs where Python arms the self-heal of a hook run (after the throttle).
-func DshGenerate(c *dbcore.DbCtx, arm func()) (string, error) {
+func DshGenerate(c *dbcore.Ctx, arm func()) (string, error) {
 	if missing := c.Registry().Missing(); len(missing) > 0 {
 		return "", fmt.Errorf("%w: not ported yet: %s", ErrDbFallback, strings.Join(missing, ", "))
 	}
@@ -61,7 +61,7 @@ func DshFallback(err error) error {
 	return fmt.Errorf("%w: %v", ErrDbFallback, err)
 }
 
-func dshGeneratePage(c *dbcore.DbCtx, arm func()) (string, error) {
+func dshGeneratePage(c *dbcore.Ctx, arm func()) (string, error) {
 	DbResolveDays(c)
 	if DbThrottled(c) {
 		return c.DashboardPath, nil
@@ -69,7 +69,7 @@ func dshGeneratePage(c *dbcore.DbCtx, arm func()) (string, error) {
 	if arm != nil {
 		arm()
 	}
-	version, err := dbcore.DbVersion(c)
+	version, err := dbcore.Version(c)
 	if err != nil {
 		return "", DshFallback(err)
 	}

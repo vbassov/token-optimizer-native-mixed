@@ -25,7 +25,7 @@ const (
 	spUUID2 = "66666666-7777-4888-9999-aaaaaaaaaaaa"
 )
 
-func spScalar(t *testing.T, db *platform.SqlDB, q string) any {
+func spScalar(t *testing.T, db *platform.SQLDB, q string) any {
 	t.Helper()
 	row, err := db.QueryRow(q)
 	if err != nil || row == nil {
@@ -34,14 +34,14 @@ func spScalar(t *testing.T, db *platform.SqlDB, q string) any {
 	return row[0]
 }
 
-func spInt(t *testing.T, db *platform.SqlDB, q string) int64 {
+func spInt(t *testing.T, db *platform.SQLDB, q string) int64 {
 	t.Helper()
-	n, _ := platform.SqlColInt(spScalar(t, db, q))
+	n, _ := platform.SQLColInt(spScalar(t, db, q))
 	return n
 }
 
 // spCounts is the row count of each table.
-func spCounts(t *testing.T, db *platform.SqlDB, tables ...string) map[string]int64 {
+func spCounts(t *testing.T, db *platform.SQLDB, tables ...string) map[string]int64 {
 	t.Helper()
 	out := map[string]int64{}
 	for _, table := range tables {
@@ -74,9 +74,9 @@ func spoolPending(t *testing.T, snap string) []string {
 	return out
 }
 
-func spoolDB(t *testing.T, snap string) *platform.SqlDB {
+func spoolDB(t *testing.T, snap string) *platform.SQLDB {
 	t.Helper()
-	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
+	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 	db := spoolDB(t, snap)
 
 	// Another connection holds the write lock, as collect does while it commits.
-	holder, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), time.Second, false)
+	holder, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestHookWritesSpoolWhileLockedAndDrainOnce(t *testing.T) {
 	if err != nil || row == nil {
 		t.Fatalf("tool_archive row: %v", err)
 	}
-	if n, _ := platform.SqlColInt(row[0]); n != 3000 || row[1] != "real" || row[2] != nil || row[3] != "local" {
+	if n, _ := platform.SQLColInt(row[0]); n != 3000 || row[1] != "real" || row[2] != nil || row[3] != "local" {
 		t.Errorf("tool_archive row = %v", row)
 	}
 	if v := spScalar(t, db, "SELECT session_uuid FROM savings_events WHERE event_type = 'read_dedup'"); v != spUUID1 {
@@ -282,7 +282,7 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 		t.Fatal("unlocked guarded write failed")
 	}
 
-	holder, err := platform.SqlConnect(path, time.Second, false)
+	holder, err := platform.SQLConnect(path, time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

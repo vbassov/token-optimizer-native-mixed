@@ -19,7 +19,7 @@ func colTailCounted(e *store.ColEnv) int {
 	counted := 1
 	if _, raised := platform.CatchWhere(func() { colTailCountedRun(e, &counted) }, func(p any) bool {
 		switch p.(type) {
-		case store.ColDBError, ColTBExc:
+		case store.ColDBError, TBExc:
 			return true
 		}
 		return false

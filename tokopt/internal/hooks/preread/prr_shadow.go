@@ -83,14 +83,14 @@ func prrPlanShadow(job *checkpoint.PrrJob, content *string, filePath, language s
 	if content != nil {
 		text = *content
 	} else {
-		fc, _, ok := posttool.PtTextRead(filePath)
+		fc, _, ok := posttool.TextRead(filePath)
 		if !ok {
 			codemap.PrrHandOff("read")
 			return false
 		}
 		text = fc
 	}
-	result, ok := codesum.PrrSummarize(filePath, text, 0, 0, pyx.PtEstimateTokens(text), size)
+	result, ok := codesum.PrrSummarize(filePath, text, 0, 0, pyx.EstimateTokens(text), size)
 	if !ok {
 		codemap.PrrHandOff("first_read_structure")
 		return false
@@ -100,7 +100,7 @@ func prrPlanShadow(job *checkpoint.PrrJob, content *string, filePath, language s
 	}
 	orig := result.FileTokens
 	if orig == 0 {
-		orig = pyx.PtEstimateTokens(text)
+		orig = pyx.EstimateTokens(text)
 	}
 	skel := result.Tokens
 	if orig <= 0 {
@@ -124,20 +124,20 @@ func prrPlanShadow(job *checkpoint.PrrJob, content *string, filePath, language s
 		codemap.PrrHandOff("redact")
 		return false
 	}
-	safePath, ok1 := redact.RedactCredentials(filePath, false)
-	safeSkel, ok2 := redact.RedactCredentials(result.Text, false)
+	safePath, ok1 := redact.Credentials(filePath, false)
+	safeSkel, ok2 := redact.Credentials(result.Text, false)
 	if !ok1 || !ok2 {
-		codemap.PrrHandOff(redact.RdRefusalTag())
+		codemap.PrrHandOff(redact.RefusalTag())
 		return false
 	}
-	if _, ok := redact.RedactCredentials(language, false); !ok {
-		codemap.PrrHandOff(redact.RdRefusalTag())
+	if _, ok := redact.Credentials(language, false); !ok {
+		codemap.PrrHandOff(redact.RefusalTag())
 		return false
 	}
 	roundedRatio := pyx.RoundN(pyx.Fl(ratio), 4).Value()
 	sh := &checkpoint.PrrShadow{
 		MarkerKey: "shadow_fr:" + safePath,
-		Marker:    pyx.JsonObj{{K: "lang", V: language}, {K: "band", V: band}, {K: "ratio", V: roundedRatio}, {K: "resolved", V: int64(0)}},
+		Marker:    pyx.Dict{{K: "lang", V: language}, {K: "band", V: band}, {K: "ratio", V: roundedRatio}, {K: "resolved", V: int64(0)}},
 		Event: checkpoint.PtCompressionEvent{Feature: "first_read_skeleton", SessionID: job.Sid, CommandPattern: language, Tier: "opportunity",
 			Detail: "shadow size_bytes=" + strconv.FormatInt(size, 10), OriginalTokens: orig, CompressedTokens: skel, QualityPreserved: true},
 		Language: language, Band: band,
@@ -145,7 +145,7 @@ func prrPlanShadow(job *checkpoint.PrrJob, content *string, filePath, language s
 	cutPath := codesum.PrrRuneHead(safePath, 500)
 	id := "fr_shadow_" + prrHexSHA(job.Sid + "|" + filePath)[:16]
 	hash := prrHexSHA(codesum.PrrRuneHead(result.Text, 10000))[:16]
-	index, idxTrunc := posttool.PtBoundIndex(safeSkel)
+	index, idxTrunc := posttool.BoundIndex(safeSkel)
 	sh.ToolOutput = []any{id, "Read", "read", cutPath, hash, int64(pyx.RuneLen(result.Text)), skel, codesum.PrrRuneHead(safeSkel, 1500),
 		float64(0), cutPath, language, "first_read_skeleton", index, nil, idxTrunc}
 	job.Shadow = sh
@@ -161,17 +161,17 @@ func prrRecordControl(snap, sessionID, toolUseID, path, language, band string) {
 	compact := func(items ...string) string {
 		parts := make([]string, len(items))
 		for i, it := range items {
-			parts[i] = pyx.JsonDumps(it, true, false)
+			parts[i] = pyx.Dumps(it, true, false)
 		}
 		return "[" + strings.Join(parts, ",") + "]"
 	}
-	str := func(s string) string { return pyx.JsonDumps(s, true, false) }
+	str := func(s string) string { return pyx.Dumps(s, true, false) }
 	row := `{"exposure_id":` + str(prrHexSHA(compact(sessionID, toolUseID, path, "no_map"))) +
 		`,"session_id":` + str(prrHexSHA(sessionID)) +
 		`,"tool_use_id":` + str(prrHexSHA(toolUseID)) +
 		`,"path_id":` + str(prrHexSHA(compact(sessionID, path))) +
 		`,"language":` + str(language) + `,"band":` + str(band) +
-		`,"timestamp":` + pyx.Repr(platform.PtNow()) + `,"arm":"no_map","read_confirmed":false}`
+		`,"timestamp":` + pyx.Repr(platform.Now()) + `,"arm":"no_map","read_confirmed":false}`
 	dir := filepath.Join(snap, "diagnostics")
 	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return
@@ -180,9 +180,9 @@ func prrRecordControl(snap, sessionID, toolUseID, path, language, band string) {
 }
 
 // run writes the shadow measurement in Python's order.
-func prrShadowRun(sh *checkpoint.PrrShadow, j *checkpoint.PrrJob, s *store.PtStore, db *platform.SqlDB) {
-	marker := append(pyx.JsonObj{{K: "ts", V: platform.PtNow()}}, sh.Marker...)
-	if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", sh.MarkerKey, pyx.JsonDumps(marker, true, false)); err != nil {
+func prrShadowRun(sh *checkpoint.PrrShadow, j *checkpoint.PrrJob, s *store.PtStore, db *platform.SQLDB) {
+	marker := append(pyx.Dict{{K: "ts", V: platform.Now()}}, sh.Marker...)
+	if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", sh.MarkerKey, pyx.Dumps(marker, true, false)); err != nil {
 		_ = db.Rollback()
 		return
 	}
@@ -190,8 +190,8 @@ func prrShadowRun(sh *checkpoint.PrrShadow, j *checkpoint.PrrJob, s *store.PtSto
 		_ = db.Rollback()
 		return
 	}
-	posttool.PtLogCompressionEvent(j.Snap, sh.Event)
+	posttool.LogCompressionEvent(j.Snap, sh.Event)
 	prrRecordControl(j.Snap, j.Sid, j.ToolUseID, j.FilePath, sh.Language, sh.Band)
-	sh.ToolOutput[8] = platform.PtNow()
-	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "tool_output"}, {K: "values", V: sh.ToolOutput}})
+	sh.ToolOutput[8] = platform.Now()
+	_ = s.Enqueue(pyx.Dict{{K: "kind", V: "tool_output"}, {K: "values", V: sh.ToolOutput}})
 }

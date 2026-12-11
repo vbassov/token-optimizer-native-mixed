@@ -75,7 +75,7 @@ func flPruneTranscriptIndex(dbPath string, stop, vacuumStop time.Time) int {
 	if !platform.IsFileFollow(dbPath) {
 		return 0
 	}
-	db, err := platform.SqlConnect(dbPath, 100*time.Millisecond, false)
+	db, err := platform.SQLConnect(dbPath, 100*time.Millisecond, false)
 	if err != nil {
 		return 0
 	}
@@ -114,7 +114,7 @@ func flPruneTranscriptIndex(dbPath string, stop, vacuumStop time.Time) int {
 // flTSDeletePath deletes path's rows in one write transaction, checking again
 // inside it that the transcript is still gone (owned) or the records still
 // have no files row (orphan).
-func flTSDeletePath(db *platform.SqlDB, path string, owned bool) bool {
+func flTSDeletePath(db *platform.SQLDB, path string, owned bool) bool {
 	if err := db.Begin("BEGIN IMMEDIATE"); err != nil {
 		return false
 	}
@@ -137,13 +137,13 @@ func flTSDeletePath(db *platform.SqlDB, path string, owned bool) bool {
 // flTSReclaim gives free pages back to the file system: incremental steps
 // once the file uses incremental auto-vacuum, else one VACUUM that switches
 // it, when there is enough to free and it fits before stop.
-func flTSReclaim(db *platform.SqlDB, stop time.Time) {
+func flTSReclaim(db *platform.SQLDB, stop time.Time) {
 	pragma := func(q string) int64 {
 		row, err := db.QueryRow(q)
 		if err != nil || row == nil {
 			return -1
 		}
-		n, _ := platform.SqlColInt(row[0])
+		n, _ := platform.SQLColInt(row[0])
 		return n
 	}
 	pageSize, pages, free := pragma("PRAGMA page_size"), pragma("PRAGMA page_count"), pragma("PRAGMA freelist_count")

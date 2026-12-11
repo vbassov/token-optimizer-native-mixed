@@ -23,7 +23,7 @@ import (
 
 type ptQSidecarSlimEntry struct {
 	size, mtime int64
-	v           pyx.JsonObj
+	v           pyx.Dict
 }
 
 var ptQSidecarSlimMemo struct {
@@ -33,10 +33,10 @@ var ptQSidecarSlimMemo struct {
 
 // ReadCheckpointSidecarSlim is ReadCheckpointSidecar(path) minus its "quality"
 // key. The returned value is shared: callers must not change it.
-func ReadCheckpointSidecarSlim(e *platform.Env, path string) pyx.JsonObj {
+func ReadCheckpointSidecarSlim(e *platform.Env, path string) pyx.Dict {
 	side := strings.TrimSuffix(path, filepath.Ext(path)) + ".json"
 	st, err := os.Stat(side)
-	if err != nil || !st.Mode().IsRegular() || st.Size() > platform.JsonFileMax {
+	if err != nil || !st.Mode().IsRegular() || st.Size() > platform.JSONFileMax {
 		return ptQDropKey(ReadCheckpointSidecar(e, path), "quality") // the full reader decides these cases
 	}
 	size, mtime := st.Size(), st.ModTime().UnixNano()
@@ -62,17 +62,17 @@ func ReadCheckpointSidecarSlim(e *platform.Env, path string) pyx.JsonObj {
 // ptQSidecarSlimFast reads side through the fast JSON path, converting every
 // top-level value but "quality"; fast=false hands the file to the full reader
 // (anything the fast path does not take, read errors included).
-func ptQSidecarSlimFast(side string) (pyx.JsonObj, bool) {
+func ptQSidecarSlimFast(side string) (pyx.Dict, bool) {
 	data, err := platform.ReadFileShared(side)
 	if err != nil || len(data) == 0 {
 		return nil, false
 	}
 	s := string(data)
-	if !pyx.JsonFastSafe(s) {
+	if !pyx.JSONFastSafe(s) {
 		return nil, false
 	}
-	p := pyx.JsonFastParsers.Get().(*fastjson.Parser)
-	defer pyx.JsonFastParsers.Put(p)
+	p := pyx.JSONFastParsers.Get().(*fastjson.Parser)
+	defer pyx.JSONFastParsers.Put(p)
 	v, err := p.Parse(s)
 	if err != nil {
 		return nil, false
@@ -81,7 +81,7 @@ func ptQSidecarSlimFast(side string) (pyx.JsonObj, bool) {
 		return nil, true // a sidecar that is not a dict reads as None
 	}
 	o, _ := v.Object()
-	out := make(pyx.JsonObj, 0, o.Len())
+	out := make(pyx.Dict, 0, o.Len())
 	var pos map[string]int
 	ok := true
 	o.Visit(func(k []byte, item *fastjson.Value) {
@@ -92,7 +92,7 @@ func ptQSidecarSlimFast(side string) (pyx.JsonObj, bool) {
 		if key == "quality" {
 			return
 		}
-		x, good := pyx.JsonFromFast(item, 1)
+		x, good := pyx.JSONFromFast(item, 1)
 		if !good {
 			ok = false
 			return
@@ -105,7 +105,7 @@ func ptQSidecarSlimFast(side string) (pyx.JsonObj, bool) {
 			return
 		}
 		pos[key] = len(out)
-		out = append(out, pyx.JsonKV{K: key, V: x})
+		out = append(out, pyx.DictItem{K: key, V: x})
 	})
 	if !ok {
 		return nil, false
@@ -114,14 +114,14 @@ func ptQSidecarSlimFast(side string) (pyx.JsonObj, bool) {
 }
 
 // ptQDropKey is o without key (o itself when key is absent).
-func ptQDropKey(o pyx.JsonObj, key string) pyx.JsonObj {
+func ptQDropKey(o pyx.Dict, key string) pyx.Dict {
 	if o == nil {
 		return nil
 	}
-	if _, has := pyx.JsonObjGet(o, key); !has {
+	if _, has := pyx.DictGet(o, key); !has {
 		return o
 	}
-	out := make(pyx.JsonObj, 0, len(o)-1)
+	out := make(pyx.Dict, 0, len(o)-1)
 	for _, kv := range o {
 		if kv.K != key {
 			out = append(out, kv)

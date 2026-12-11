@@ -16,18 +16,18 @@ var (
 	colDepSessionWrite = store.ColSessionWrite
 
 	// P1 session_activity.ensure_activity_schema(conn) (errors propagate).
-	colDepEnsureActivitySchema = func(db *platform.SqlDB) { colMust(store.ColEnsureActivitySchema(db)) }
+	colDepEnsureActivitySchema = func(db *platform.SQLDB) { colMust(store.ColEnsureActivitySchema(db)) }
 
 	// P1 runtime_env.run_origin().
 	colDepRunOrigin = store.ColRunOrigin
 
 	// P2 _parse_session_jsonl(path) (memoized: never mutate the result; nil = None).
-	ColDepParseSession           = ledger.ColParseSession
-	ColDepFindAllJSONL           = ColFindAllJSONL                       // P2 _find_all_jsonl_files(None)
+	DepParseSession              = ledger.ColParseSession
+	ColDepFindAllJSONL           = FindAllJSONL                          // P2 _find_all_jsonl_files(None)
 	ColDepSessionSubagentFiles   = colSessionSubagentFiles               // P2 _session_subagent_files
 	ColDepSessionCopyFiles       = colSessionCopyFiles                   // P2 _session_copy_files
 	colDepExtractSkillsAndAgents = colExtractSkillsAndAgentsFromSubagent // P2
 )
 
-// ColCanonicalUUID is sessions._canonical_session_uuid(path) ("" = None).
-func ColCanonicalUUID(path string) string { return colCanonicalSessionUUID(path) }
+// CanonicalUUID is sessions._canonical_session_uuid(path) ("" = None).
+func CanonicalUUID(path string) string { return colCanonicalSessionUUID(path) }

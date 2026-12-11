@@ -86,15 +86,15 @@ func ColTSKey(path string) (string, bool) {
 }
 
 // colTSConnect is transcript_stream._connect().
-func colTSConnect() (*platform.SqlDB, error) {
-	snap, ok := platform.PtSnapshotDir()
+func colTSConnect() (*platform.SQLDB, error) {
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		store.ColFail("transcript_index_snapshot_dir")
 	}
 	if err := os.MkdirAll(snap, 0o777); err != nil {
 		return nil, err
 	}
-	db, err := platform.SqlConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
+	db, err := platform.SQLConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
 	if err != nil {
 		return nil, err
 	}
@@ -127,11 +127,11 @@ func ColTSOpenIndexed(path string) (io.ReadCloser, error) {
 		ColTSMemoMu.Unlock()
 		if hit && have == stamp {
 			// Python serves the lines it kept; they are re-read from the index here.
-			snap, ok := platform.PtSnapshotDir()
+			snap, ok := platform.SnapshotDir()
 			if !ok {
 				store.ColFail("transcript_index_snapshot_dir")
 			}
-			if db, ok := platform.SqlConnectRO(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond); ok {
+			if db, ok := platform.SQLConnectRO(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond); ok {
 				if r, err := ColTSRows(db, key); err == nil {
 					return r, nil
 				}
@@ -160,7 +160,7 @@ func ColTSOpenIndexed(path string) (io.ReadCloser, error) {
 
 // ColTSRecordsPass is the indexing half of records(path): it returns the open
 // connection (the cursor runs on it) and info's indexed/source bytes.
-func ColTSRecordsPass(key string) (db *platform.SqlDB, indexed, source int64, err error) {
+func ColTSRecordsPass(key string) (db *platform.SQLDB, indexed, source int64, err error) {
 	db, err = colTSConnect()
 	if err != nil {
 		return nil, 0, 0, err
@@ -223,25 +223,25 @@ func ColTSRecordsPass(key string) (db *platform.SqlDB, indexed, source int64, er
 	}
 	ins, _, err := db.C.Prepare("INSERT OR REPLACE INTO records VALUES (?,?,?)")
 	if err != nil {
-		return nil, 0, 0, platform.SqlErr(err)
+		return nil, 0, 0, platform.SQLErr(err)
 	}
 	defer ins.Close()
 	insert := func(start int64, data string) error {
 		if err := ins.BindText(1, key); err != nil {
-			return platform.SqlErr(err)
+			return platform.SQLErr(err)
 		}
 		if err := ins.BindInt64(2, start); err != nil {
-			return platform.SqlErr(err)
+			return platform.SQLErr(err)
 		}
 		if err := ins.BindText(3, data); err != nil {
-			return platform.SqlErr(err)
+			return platform.SQLErr(err)
 		}
 		ins.Step()
 		err := ins.Err()
 		if rerr := ins.Reset(); err == nil && rerr != nil {
 			err = rerr
 		}
-		return platform.SqlErr(err)
+		return platform.SQLErr(err)
 	}
 
 	lr := &colTSLineReader{f: f, pos: offset}
@@ -339,7 +339,7 @@ func ColTSRecordsPass(key string) (db *platform.SqlDB, indexed, source int64, er
 // and says where a pass resumes: restart when there is no row or it no longer
 // describes this file (another identity, a shorter file, another anchor, a
 // rewrite of the same size). identity comes back as the row spells it.
-func colTSResumePoint(db *platform.SqlDB, f *os.File, key, identity string, size, mtime int64) (offset, skipped int64, id string, restart bool, err error) {
+func colTSResumePoint(db *platform.SQLDB, f *os.File, key, identity string, size, mtime int64) (offset, skipped int64, id string, restart bool, err error) {
 	row, err := db.QueryRow("SELECT identity,offset,size,mtime,anchor,skipped FROM files WHERE path=?", key)
 	if err != nil {
 		return 0, 0, identity, false, err
@@ -506,7 +506,7 @@ func colTSProjectLine(line []byte) (string, int) {
 	if err != nil {
 		return "", colTSSkipped
 	}
-	rec, ok := v.(pyx.JsonObj)
+	rec, ok := v.(pyx.Dict)
 	if !ok {
 		return "", colTSNone
 	}
@@ -517,13 +517,13 @@ func colTSProjectLine(line []byte) (string, int) {
 	if ColTSHasSurrogate(compact) {
 		return "", colTSSkipped // sqlite3 cannot encode a lone surrogate (UnicodeEncodeError)
 	}
-	return pyx.JsonDumps(compact, false, false), colTSStored
+	return pyx.Dumps(compact, false, false), colTSStored
 }
 
 // ColTSLoads is json.loads(str) keeping a lone surrogate escape as its WTF-8
 // bytes and reading an int over 4300 digits as the ValueError it raises.
 func ColTSLoads(s string) (any, error) {
-	p := &pyx.JsonParser{S: []rune(s), Wtf8: true}
+	p := &pyx.JSONParser{S: []rune(s), Wtf8: true}
 	p.Ws()
 	v, err := p.Value()
 	if err != nil {
@@ -537,27 +537,27 @@ func ColTSLoads(s string) (any, error) {
 }
 
 // colTSProject is _project(record).
-func colTSProject(rec pyx.JsonObj) pyx.JsonObj {
+func colTSProject(rec pyx.Dict) pyx.Dict {
 	conversation := false
-	if t, ok := pyx.PtQGet(rec, "type", nil).(string); ok {
+	if t, ok := pyx.DictGetOr(rec, "type", nil).(string); ok {
 		switch t {
 		case "assistant", "user", "system", "attachment", "tool_result":
 			conversation = true
 		}
 	}
 	if !conversation {
-		if !pyx.PtQTruthy(pyx.PtQGet(rec, "timestamp", nil)) {
+		if !pyx.PtQTruthy(pyx.DictGetOr(rec, "timestamp", nil)) {
 			return nil
 		}
-		out := pyx.JsonObj{}
+		out := pyx.Dict{}
 		for _, k := range []string{"type", "timestamp", "isSidechain", "version", "slug"} {
-			if v, has := pyx.JsonObjGet(rec, k); has {
-				out = append(out, pyx.JsonKV{K: k, V: v})
+			if v, has := pyx.DictGet(rec, k); has {
+				out = append(out, pyx.DictItem{K: k, V: v})
 			}
 		}
 		return out
 	}
-	out := make(pyx.JsonObj, 0, len(rec))
+	out := make(pyx.Dict, 0, len(rec))
 	for _, kv := range rec {
 		switch kv.K {
 		case "toolUseResult", "snapshot", "fileHistorySnapshot", "data":
@@ -581,7 +581,7 @@ func ColTSHasSurrogate(v any) bool {
 	switch x := v.(type) {
 	case string:
 		return has(x)
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if has(kv.K) || ColTSHasSurrogate(kv.V) {
 				return true
@@ -601,7 +601,7 @@ func ColTSHasSurrogate(v any) bool {
 // each row as its _indexed_lines line (raw: the stored text as it is, as
 // binary_lines yields it).
 type ColTSReader struct {
-	db   *platform.SqlDB
+	db   *platform.SQLDB
 	st   *sqlite3.Stmt
 	line []byte
 	off  int
@@ -609,16 +609,16 @@ type ColTSReader struct {
 	Raw  bool
 }
 
-func ColTSRows(db *platform.SqlDB, key string) (io.ReadCloser, error) {
+func ColTSRows(db *platform.SQLDB, key string) (io.ReadCloser, error) {
 	st, _, err := db.C.Prepare("SELECT data FROM records WHERE path=? ORDER BY offset")
 	if err != nil {
 		db.Close()
-		return nil, platform.SqlErr(err)
+		return nil, platform.SQLErr(err)
 	}
 	if err := st.BindText(1, key); err != nil {
 		st.Close()
 		db.Close()
-		return nil, platform.SqlErr(err)
+		return nil, platform.SQLErr(err)
 	}
 	return &ColTSReader{db: db, st: st}, nil
 }
@@ -710,7 +710,7 @@ func colTSCompactSlow(dst []byte, data string) []byte {
 	if !utf8.ValidString(data) {
 		store.ColFail("transcript_index_record_utf8") // sqlite3 cannot decode the column
 	}
-	v, err := pyx.JsonLoads(data)
+	v, err := pyx.Loads(data)
 	if err != nil {
 		store.ColFail("transcript_index_record_json")
 	}
@@ -731,19 +731,19 @@ func colTSDumpCompact(b *strings.Builder, v any) {
 			colTSDumpCompact(b, e)
 		}
 		b.WriteByte(']')
-	case pyx.JsonObj:
+	case pyx.Dict:
 		b.WriteByte('{')
 		for i, kv := range x {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			pyx.JsonDumpStr(b, kv.K, false)
+			pyx.DumpStr(b, kv.K, false)
 			b.WriteByte(':')
 			colTSDumpCompact(b, kv.V)
 		}
 		b.WriteByte('}')
 	case nil, bool, string, float64, json.Number:
-		pyx.JsonDumpTo(b, x, false, false)
+		pyx.DumpTo(b, x, false, false)
 	default:
 		store.ColFail("transcript_index_record_value")
 	}

@@ -28,34 +28,34 @@ import (
 )
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{ID: "manage", Keys: []string{"manage", "v5_recommendation"}, Deps: []string{"snapshot"}, Build: dbManageBuild})
+	dbcore.Register(dbcore.Unit{ID: "manage", Keys: []string{"manage", "v5_recommendation"}, Deps: []string{"snapshot"}, Build: dbManageBuild})
 }
 
-func dbManageBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
+func dbManageBuild(c *dbcore.Ctx) (pyx.Dict, error) {
 	if c.PluginRoot == "" {
-		pyx.PtQFail("db_manage_plugin_root_unknown") // _shell_script_path resolves measure.__file__
+		pyx.Fail("db_manage_plugin_root_unknown") // _shell_script_path resolves measure.__file__
 	}
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
 	}
-	snap, _ := res.(pyx.JsonObj)
+	snap, _ := res.(pyx.Dict)
 	comps := dmObj(dmObj(snap, "snapshot"), "components")
 	sc := &settingspkg.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settingspkg.HookPlan{Root: c.PluginRoot},
 		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
 
-	var manage, rec pyx.JsonObj
+	var manage, rec pyx.Dict
 	if settingspkg.SsStructCatch(func() {
 		manage = dbManageData(sc, comps)
 		rec = dbManageV5Recommendation(DmV5Status(sc))
 	}) {
-		pyx.PtQFail("db_manage_raised")
+		pyx.Fail("db_manage_raised")
 	}
-	return pyx.JsonObj{{K: "manage", V: manage}, {K: "v5_recommendation", V: rec}}, nil
+	return pyx.Dict{{K: "manage", V: manage}, {K: "v5_recommendation", V: rec}}, nil
 }
 
 // dbManageData is _collect_management_data(components=comps).
-func dbManageData(sc *settingspkg.SsCtx, comps pyx.JsonObj) pyx.JsonObj {
+func dbManageData(sc *settingspkg.SsCtx, comps pyx.Dict) pyx.Dict {
 	cmd := settingspkg.SsMeasureCLI(sc) + " "
 
 	activeSkills := []any{}
@@ -64,18 +64,18 @@ func dbManageData(sc *settingspkg.SsCtx, comps pyx.JsonObj) pyx.JsonObj {
 		for _, n := range list {
 			s, ok := n.(string)
 			if !ok {
-				pyx.PtQFail("db_manage_skill_name_not_str")
+				pyx.Fail("db_manage_skill_name_not_str")
 			}
 			names = append(names, s)
 		}
 	} else {
-		pyx.PtQFail("db_manage_skill_names_not_list")
+		pyx.Fail("db_manage_skill_names_not_list")
 	}
 	sort.Strings(names)
 	detail := dmObj(comps, "skills_detail")
 	for _, n := range names {
 		d := dmObj(detail, n)
-		activeSkills = append(activeSkills, pyx.JsonObj{
+		activeSkills = append(activeSkills, pyx.Dict{
 			{K: "name", V: n},
 			{K: "skill_name", V: dmGetOr(d, "skill_name", n)},
 			{K: "tokens", V: dmGetOr(d, "frontmatter_tokens", int64(100))},
@@ -86,7 +86,7 @@ func dbManageData(sc *settingspkg.SsCtx, comps pyx.JsonObj) pyx.JsonObj {
 	archived := dmArchivedSkills(sc, cmd)
 
 	settingsV, _ := settingspkg.SsReadSettingsChecked(sc)
-	settings, ok := settingsV.(pyx.JsonObj)
+	settings, ok := settingsV.(pyx.Dict)
 	if !ok {
 		settingspkg.SsStructRaiseNow("AttributeError: get")
 	}
@@ -99,14 +99,14 @@ func dbManageData(sc *settingspkg.SsCtx, comps pyx.JsonObj) pyx.JsonObj {
 		switch t := dmGetOr(cfg, "tools", []any{}).(type) {
 		case []any:
 			tools = len(t)
-		case pyx.JsonObj:
+		case pyx.Dict:
 			tools = len(t)
 		case string:
 			tools = pyx.RuneLen(t)
 		default:
 			settingspkg.SsStructRaiseNow("TypeError: len")
 		}
-		activeMCPs = append(activeMCPs, pyx.JsonObj{
+		activeMCPs = append(activeMCPs, pyx.Dict{
 			{K: "name", V: n}, {K: "source", V: "local"}, {K: "tool_count", V: int64(tools)},
 			{K: "command", V: dmGetOr(cfg, "command", "")},
 			{K: "disable_cmd", V: cmd + "mcp disable " + dmShlexQuote(n)},
@@ -114,33 +114,33 @@ func dbManageData(sc *settingspkg.SsCtx, comps pyx.JsonObj) pyx.JsonObj {
 	}
 	disabledMCPs := []any{}
 	for _, n := range dmSortedKeys(disabled) {
-		disabledMCPs = append(disabledMCPs, pyx.JsonObj{{K: "name", V: n}, {K: "source", V: "local"}, {K: "enable_cmd", V: cmd + "mcp enable " + dmShlexQuote(n)}})
+		disabledMCPs = append(disabledMCPs, pyx.Dict{{K: "name", V: n}, {K: "source", V: "local"}, {K: "enable_cmd", V: cmd + "mcp enable " + dmShlexQuote(n)}})
 	}
 
-	return pyx.JsonObj{
-		{K: "skills", V: pyx.JsonObj{{K: "active", V: activeSkills}, {K: "archived", V: archived}}},
-		{K: "mcp_servers", V: pyx.JsonObj{{K: "active", V: activeMCPs}, {K: "disabled", V: disabledMCPs}, {K: "cloud", V: dmCloudMCPs(servers, disabled)}}},
+	return pyx.Dict{
+		{K: "skills", V: pyx.Dict{{K: "active", V: activeSkills}, {K: "archived", V: archived}}},
+		{K: "mcp_servers", V: pyx.Dict{{K: "active", V: activeMCPs}, {K: "disabled", V: disabledMCPs}, {K: "cloud", V: dmCloudMCPs(servers, disabled)}}},
 		{K: "v5_features", V: DmV5Status(sc)},
 	}
 }
 
 // dbManageV5Recommendation is _get_v5_savings_recommendation() over the
 // status table.
-func dbManageV5Recommendation(status pyx.JsonObj) pyx.JsonObj {
+func dbManageV5Recommendation(status pyx.Dict) pyx.Dict {
 	disabled, enabled := []any{}, []any{}
 	var total, additional, moderate int64
 	recommendedOff := 0
 	for _, kv := range status {
-		info := kv.V.(pyx.JsonObj)
-		get := func(k string) any { v, _ := pyx.JsonObjGet(info, k); return v }
+		info := kv.V.(pyx.Dict)
+		get := func(k string) any { v, _ := pyx.DictGet(info, k); return v }
 		if get("enabled").(bool) {
-			enabled = append(enabled, pyx.JsonObj{{K: "name", V: kv.K}, {K: "label", V: get("label")}})
+			enabled = append(enabled, pyx.Dict{{K: "name", V: kv.K}, {K: "label", V: get("label")}})
 			continue
 		}
 		impact := get("impact_pct").(int64)
 		recommended := get("recommended").(bool)
 		level := get("risk_level").(string)
-		disabled = append(disabled, pyx.JsonObj{
+		disabled = append(disabled, pyx.Dict{
 			{K: "name", V: kv.K}, {K: "label", V: get("label")}, {K: "impact_pct", V: impact}, {K: "value", V: get("value")},
 			{K: "risk_level", V: level}, {K: "recommended", V: recommended}, {K: "source", V: get("source")},
 		})
@@ -165,7 +165,7 @@ func dbManageV5Recommendation(status pyx.JsonObj) pyx.JsonObj {
 	default:
 		text = "All v5 features enabled. You're running at maximum token efficiency."
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "total_disabled_impact_pct", V: total},
 		{K: "aggressive_impact_pct", V: aggressive},
 		{K: "disabled_features", V: disabled},

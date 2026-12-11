@@ -135,7 +135,7 @@ func (b *ptBuiltinRegexps) isErrorOrWarning(vis *ptVisRegexps, line string) bool
 	if ptHasPrefixAny(st, []string{"rg:", "grep:", "Error:", "Warning:", "FATAL:", "ERROR:"}) {
 		return true
 	}
-	return PtIsErrorOrFailureLine(vis, st, false, true) || pyx.ReSearch(b.errWarn, st) != nil
+	return IsErrorOrFailureLine(vis, st, false, true) || pyx.ReSearch(b.errWarn, st) != nil
 }
 
 func (b *ptBuiltinRegexps) trimMatch(vis *ptVisRegexps, body string) string {
@@ -236,7 +236,7 @@ func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, 
 		totalMatches = max(parsed, *numMatches)
 	}
 	out := []string{fmt.Sprintf("[Grep results: %s matches across %s files (all file:line locations preserved; long lines trimmed).]",
-		pyx.PtThousands(totalMatches), pyx.PtThousands(totalFiles))}
+		pyx.Thousands(totalMatches), pyx.Thousands(totalFiles))}
 	for _, f := range order {
 		out = append(out, fmt.Sprintf("%s (%d):", f, len(files[f])))
 		for _, h := range files[f] {
@@ -315,7 +315,7 @@ func ptCompressGrepCount(b *ptBuiltinRegexps, text string) (string, bool) {
 		if !ok {
 			return "", true
 		}
-		if ok, _ := pyx.PtASCIIDigits(g2); !ok {
+		if ok, _ := pyx.ASCIIDigits(g2); !ok {
 			return "", false
 		}
 		cnt, err := strconv.Atoi(g2)
@@ -333,7 +333,7 @@ func ptCompressGrepCount(b *ptBuiltinRegexps, text string) (string, bool) {
 		return "", true
 	}
 	out := []string{fmt.Sprintf("[Grep counts: %s matches across %s files (%s dirs; all files preserved).]",
-		pyx.PtThousands(totalMatches), pyx.PtThousands(totalFiles), pyx.PtThousands(len(order)))}
+		pyx.Thousands(totalMatches), pyx.Thousands(totalFiles), pyx.Thousands(len(order)))}
 	for _, p := range order {
 		var parts []string
 		for _, it := range groups[p] {
@@ -381,15 +381,15 @@ func ptCompressGlobPaths(paths []string, totalMatches *int, truncated bool, labe
 		groups[prefix] = append(groups[prefix], base)
 	}
 	listed := len(paths)
-	note := pyx.PtThousands(listed)
+	note := pyx.Thousands(listed)
 	if totalMatches != nil && *totalMatches > listed {
-		note = pyx.PtThousands(listed) + " of " + pyx.PtThousands(*totalMatches)
+		note = pyx.Thousands(listed) + " of " + pyx.Thousands(*totalMatches)
 	}
 	trunc := ""
 	if truncated {
 		trunc = " (truncated)"
 	}
-	out := []string{fmt.Sprintf("[%s: %s files across %s dirs%s; all paths preserved]", label, note, pyx.PtThousands(len(order)), trunc)}
+	out := []string{fmt.Sprintf("[%s: %s files across %s dirs%s; all paths preserved]", label, note, pyx.Thousands(len(order)), trunc)}
 	for _, p := range order {
 		j := strings.Join(groups[p], ", ")
 		if p != "" {
@@ -423,12 +423,12 @@ func ptBuiltinTotal(v any) (*int, bool) {
 
 // ptBuildBuiltinOutput is build_builtin_updated_output: (updated, origChars,
 // repChars, built, sure).
-func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, footer string) (pyx.JsonObj, int, int, bool, bool) {
-	b, vis, eg := ptBuiltinRegex(), PtVisRegex(), PtEmitGateRegex()
+func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer string) (pyx.Dict, int, int, bool, bool) {
+	b, vis, eg := ptBuiltinRegex(), VisRegex(), EmitGateRegex()
 	if b == nil || vis == nil || eg == nil {
 		return nil, 0, 0, false, false
 	}
-	redact := func(s string) (string, bool) { return redact.RedactCredentials(s, false) }
+	redact := func(s string) (string, bool) { return redact.Credentials(s, false) }
 	names := func(v any) ([]string, []string, bool) {
 		list, _ := v.([]any)
 		var orig, safe []string
@@ -445,17 +445,17 @@ func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, foote
 		}
 		return orig, safe, true
 	}
-	replace := func(k string, v any) pyx.JsonObj {
-		out := append(pyx.JsonObj(nil), raw...)
+	replace := func(k string, v any) pyx.Dict {
+		out := append(pyx.Dict(nil), raw...)
 		for i := range out {
 			if out[i].K == k {
 				out[i].V = v
 				return out
 			}
 		}
-		return append(out, pyx.JsonKV{K: k, V: v})
+		return append(out, pyx.DictItem{K: k, V: v})
 	}
-	listResult := func(orig, safe, summary []string, feature, gateTool string) (pyx.JsonObj, int, int, bool, bool) {
+	listResult := func(orig, safe, summary []string, feature, gateTool string) (pyx.Dict, int, int, bool, bool) {
 		newNames := append(append([]string(nil), summary...), pyx.StripSpace(footer))
 		origChars, repChars := 0, 0
 		for _, f := range orig {
@@ -487,9 +487,9 @@ func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, foote
 		if ptGrepPassthrough(ti) {
 			return nil, 0, 0, false, true
 		}
-		mode, _ := pyx.JsonObjGet(raw, "mode")
-		filenames, _ := pyx.JsonObjGet(raw, "filenames")
-		numFilesV, _ := pyx.JsonObjGet(raw, "numFiles")
+		mode, _ := pyx.DictGet(raw, "mode")
+		filenames, _ := pyx.DictGet(raw, "filenames")
+		numFilesV, _ := pyx.DictGet(raw, "numFiles")
 		fl, isList := filenames.([]any)
 		if !isList || !ptIsPyInt(numFilesV) {
 			return nil, 0, 0, false, true
@@ -498,7 +498,7 @@ func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, foote
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		contentV, _ := pyx.JsonObjGet(raw, "content")
+		contentV, _ := pyx.DictGet(raw, "content")
 		if content, isStr := contentV.(string); isStr && pyx.RuneLen(content) >= 4096 {
 			safeContent, ok := redact(content)
 			if !ok {
@@ -512,7 +512,7 @@ func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, foote
 				minRatio = 0.25
 			} else {
 				var nm *int
-				if v, _ := pyx.JsonObjGet(raw, "numMatches"); v != nil {
+				if v, _ := pyx.DictGet(raw, "numMatches"); v != nil {
 					n, ok := ptPyIntOf(v)
 					if !ok {
 						return nil, 0, 0, false, false
@@ -544,7 +544,7 @@ func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, foote
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		tf, _ := pyx.JsonObjGet(raw, "totalFiles")
+		tf, _ := pyx.DictGet(raw, "totalFiles")
 		var total *int
 		if pyx.TruthyAny(tf) {
 			t, ok := ptBuiltinTotal(tf)
@@ -561,10 +561,10 @@ func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, foote
 		}
 		return listResult(orig, safe, summary, "builtin_grep", "Grep")
 	case "Glob":
-		filenames, _ := pyx.JsonObjGet(raw, "filenames")
-		nf, _ := pyx.JsonObjGet(raw, "numFiles")
-		tr, _ := pyx.JsonObjGet(raw, "truncated")
-		dur, _ := pyx.JsonObjGet(raw, "durationMs")
+		filenames, _ := pyx.DictGet(raw, "filenames")
+		nf, _ := pyx.DictGet(raw, "numFiles")
+		tr, _ := pyx.DictGet(raw, "truncated")
+		dur, _ := pyx.DictGet(raw, "durationMs")
 		fl, isList := filenames.([]any)
 		_, trBool := tr.(bool)
 		_, durNum := dur.(json.Number)
@@ -576,7 +576,7 @@ func ptBuildBuiltinOutput(tool string, raw pyx.JsonObj, ti map[string]any, foote
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		tmV, _ := pyx.JsonObjGet(raw, "totalMatches")
+		tmV, _ := pyx.DictGet(raw, "totalMatches")
 		total, ok := ptBuiltinTotal(tmV)
 		if !ok {
 			return nil, 0, 0, false, false
@@ -612,7 +612,7 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 		if raw == "" {
 			continue
 		}
-		if !pyx.PtASCII(raw) {
+		if !pyx.ASCII(raw) {
 			return false, false
 		}
 		if m := ptSemverRe().FindStringSubmatch(raw); m != nil {
@@ -620,7 +620,7 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 		}
 	}
 	if ag := pyx.StripSpace(os.Getenv("AI_AGENT")); ag != "" {
-		if !pyx.PtASCII(ag) {
+		if !pyx.ASCII(ag) {
 			return false, false
 		}
 		if m := ptAIAgentRe().FindStringSubmatch(ag); m != nil {
@@ -632,7 +632,7 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 		if !ok || pyx.StripSpace(raw) == "" {
 			continue
 		}
-		if !pyx.PtASCII(raw) {
+		if !pyx.ASCII(raw) {
 			return false, false
 		}
 		if m := ptSemverRe().FindStringSubmatch(raw); m != nil {
@@ -642,13 +642,13 @@ func ptVersionSupported(in map[string]any) (bool, bool) {
 	return true, true
 }
 
-var PtCostRe = pyx.LazyRe(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
+var CostRe = pyx.LazyRe(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
 
-// PtSavingsCostPerMtok is _estimate_savings_cost_per_mtok; ok=false when
+// SavingsCostPerMtok is _estimate_savings_cost_per_mtok; ok=false when
 // float() or str.lower() might read the environment differently.
-func PtSavingsCostPerMtok() (float64, bool) {
+func SavingsCostPerMtok() (float64, bool) {
 	if o := strings.TrimFunc(os.Getenv("TOKEN_OPTIMIZER_COST_PER_MTOK"), pyx.IsPySpace); o != "" {
-		if !PtCostRe().MatchString(o) {
+		if !CostRe().MatchString(o) {
 			return 0, false
 		}
 		if v, err := strconv.ParseFloat(o, 64); err == nil && v > 0 && !math.IsInf(v, 0) {
@@ -664,7 +664,7 @@ func PtSavingsCostPerMtok() (float64, bool) {
 			break
 		}
 	}
-	if !pyx.PtASCII(model) {
+	if !pyx.ASCII(model) {
 		return 0, false
 	}
 	model = strings.ToLower(model)
@@ -679,9 +679,9 @@ func PtSavingsCostPerMtok() (float64, bool) {
 	return 3.0, true
 }
 
-// PtLogSavingsEvent is archive_result._log_savings_event; inside a runner the
+// LogSavingsEvent is archive_result._log_savings_event; inside a runner the
 // row waits for the answer it is booked for (checkpoint.PtBook).
-func PtLogSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
+func LogSavingsEvent(snap, eventType string, tokens int64, sid, detail string, costPerMtok float64) {
 	if tokens <= 0 {
 		return
 	}
@@ -694,9 +694,9 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 	}
 	row := &store.TrendsRow{Table: "savings_events",
 		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "detail", "origin"},
-		Vals: []any{pyx.PtPyNowISO(time.Now()), eventType, tokens, float64(tokens) * costPerMtok / 1_000_000, sid, detail, platform.PtRunOrigin()}}
+		Vals: []any{pyx.PyNowISO(time.Now()), eventType, tokens, float64(tokens) * costPerMtok / 1_000_000, sid, detail, platform.RunOrigin()}}
 	dbPath := filepath.Join(snap, "trends.db")
-	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
+	db, err := platform.SQLConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		store.TrendsSpoolOnBusy(snap, err, row)
 		return
@@ -725,7 +725,7 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 	}
 }
 
-const PtVerifySchema = "CREATE TABLE IF NOT EXISTS archive_verifications (tool_use_id TEXT, session_id TEXT, event_id INTEGER, " +
+const VerifySchema = "CREATE TABLE IF NOT EXISTS archive_verifications (tool_use_id TEXT, session_id TEXT, event_id INTEGER, " +
 	"tool_name TEXT, original_chars INTEGER, pointer_chars INTEGER, transcript_path TEXT, " +
 	"logged_at TEXT, verdict TEXT, checked_at TEXT, PRIMARY KEY(session_id, tool_use_id))"
 
@@ -798,56 +798,56 @@ func ptTailResults(path string, wanted map[string]bool) (map[string][2]int, erro
 			}
 			continue
 		}
-		rec, err := pyx.JsonLoads(string(line))
+		rec, err := pyx.Loads(string(line))
 		if err == pyx.ErrPyJSONUnsure {
 			return nil, err
 		}
 		if err != nil {
 			continue
 		}
-		obj, isObj := rec.(pyx.JsonObj)
+		obj, isObj := rec.(pyx.Dict)
 		if !isObj {
 			continue
 		}
-		msg, _ := pyx.JsonObjGet(obj, "message")
+		msg, _ := pyx.DictGet(obj, "message")
 		var content any
 		if pyx.TruthyAny(msg) {
-			mo, ok := msg.(pyx.JsonObj)
+			mo, ok := msg.(pyx.Dict)
 			if !ok {
 				return nil, errPtVerifyAbort // AttributeError: .get on a non-dict
 			}
-			content, _ = pyx.JsonObjGet(mo, "content")
+			content, _ = pyx.DictGet(mo, "content")
 		}
 		blocks, _ := content.([]any)
 		for _, bv := range blocks {
-			blk, ok := bv.(pyx.JsonObj)
+			blk, ok := bv.(pyx.Dict)
 			if !ok {
 				continue
 			}
-			if t, _ := pyx.JsonObjGet(blk, "type"); t != "tool_result" {
+			if t, _ := pyx.DictGet(blk, "type"); t != "tool_result" {
 				continue
 			}
-			idv, _ := pyx.JsonObjGet(blk, "tool_use_id")
+			idv, _ := pyx.DictGet(blk, "tool_use_id")
 			switch idv.(type) {
-			case []any, pyx.JsonObj:
+			case []any, pyx.Dict:
 				return nil, errPtVerifyAbort // unhashable in a set lookup
 			}
 			id, isStr := idv.(string)
 			if !isStr || !wanted[id] {
 				continue
 			}
-			value, _ := pyx.JsonObjGet(blk, "content")
+			value, _ := pyx.DictGet(blk, "content")
 			if list, ok := value.([]any); ok {
 				var parts []string
 				for _, it := range list {
-					io, ok := it.(pyx.JsonObj)
+					io, ok := it.(pyx.Dict)
 					if !ok {
 						continue
 					}
-					if t, _ := pyx.JsonObjGet(io, "type"); t != "text" {
+					if t, _ := pyx.DictGet(io, "type"); t != "text" {
 						continue
 					}
-					tv, present := pyx.JsonObjGet(io, "text")
+					tv, present := pyx.DictGet(io, "text")
 					if !present {
 						tv = ""
 					}
@@ -881,10 +881,10 @@ func ptVerdictFor(length int, marker bool, original, pointer int64) string {
 	return ""
 }
 
-// PtPlanVerify plans archive_verify.verify(trends_db, sid) and the
+// PlanVerify plans archive_verify.verify(trends_db, sid) and the
 // rejection query after it: (verdicts to write, rejected, ok).
-func PtPlanVerify(snap, sid string) ([]ptVerdict, bool, bool) {
-	db, exists := platform.SqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
+func PlanVerify(snap, sid string) ([]ptVerdict, bool, bool) {
+	db, exists := platform.SQLConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
 	if !exists {
 		if _, err := os.Lstat(filepath.Join(snap, "trends.db")); err == nil {
 			return nil, false, false // there but unreadable
@@ -992,7 +992,7 @@ type ptBuiltinJob struct {
 	verdicts       []ptVerdict
 	rejected       bool
 	marker         string
-	updated        pyx.JsonObj // nil: build_builtin_updated_output returned None
+	updated        pyx.Dict // nil: build_builtin_updated_output returned None
 	tokensSaved    int64
 	eventType      string
 	detail         string
@@ -1032,7 +1032,7 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if _, err := os.Lstat(j.marker); err == nil {
 		return nil, false // a marker that is not a regular file
 	}
-	verdicts, rejected, ok := PtPlanVerify(snap, sid)
+	verdicts, rejected, ok := PlanVerify(snap, sid)
 	if !ok {
 		return nil, false
 	}
@@ -1044,16 +1044,16 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if len(ptRawPayload) == 0 {
 		return nil, false
 	}
-	doc, err := pyx.JsonLoads(string(ptRawPayload))
+	doc, err := pyx.Loads(string(ptRawPayload))
 	if err != nil {
 		return nil, false
 	}
-	top, ok := doc.(pyx.JsonObj)
+	top, ok := doc.(pyx.Dict)
 	if !ok {
 		return nil, false
 	}
-	rv, _ := pyx.JsonObjGet(top, "tool_response")
-	raw, isObj := rv.(pyx.JsonObj)
+	rv, _ := pyx.DictGet(top, "tool_response")
+	raw, isObj := rv.(pyx.Dict)
 	if !isObj {
 		return j, true // not a dict: build_builtin_updated_output returns None
 	}
@@ -1061,12 +1061,12 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if ti == nil {
 		ti = map[string]any{}
 	}
-	expand, ok := PtExpandCommand(key)
+	expand, ok := ExpandCommand(key)
 	if !ok {
 		return nil, false
 	}
-	size := pyx.PtThousands(charCount) + " chars"
-	if charCount > PtArchiveMaxSize {
+	size := pyx.Thousands(charCount) + " chars"
+	if charCount > ArchiveMaxSize {
 		size += ", truncated to 5MB"
 	}
 	footer := fmt.Sprintf("\n\n[Full result archived (%s) — saved to disk, not lost.\nTo view the full archived result, run in Bash:\n    %s\n]",
@@ -1079,11 +1079,11 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 		return j, true
 	}
 	j.updated, j.origChars, j.repChars = updated, origChars, repChars
-	j.tokensSaved = max(0, int64(float64(origChars)/PtCodeCharsPerTok)-int64(float64(repChars)/PtCodeCharsPerTok))
-	j.detail = fmt.Sprintf("replaced %s (%s chars -> %s chars)", tool, pyx.PtThousands(origChars), pyx.PtThousands(repChars))
+	j.tokensSaved = max(0, int64(float64(origChars)/CodeCharsPerTok)-int64(float64(repChars)/CodeCharsPerTok))
+	j.detail = fmt.Sprintf("replaced %s (%s chars -> %s chars)", tool, pyx.Thousands(origChars), pyx.Thousands(repChars))
 	j.eventType = map[string]string{"Grep": "builtin_grep", "Glob": "builtin_glob"}[tool]
 	if j.tokensSaved > 0 {
-		cost, ok := PtSavingsCostPerMtok()
+		cost, ok := SavingsCostPerMtok()
 		if !ok {
 			return nil, false
 		}
@@ -1099,10 +1099,10 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	return j, true
 }
 
-// PtRunVerify is archive_verify.verify's writes: _connect creates the table,
+// RunVerify is archive_verify.verify's writes: _connect creates the table,
 // the planned verdicts commit.
-func PtRunVerify(snap, sid string, verdicts []ptVerdict) {
-	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
+func RunVerify(snap, sid string, verdicts []ptVerdict) {
+	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
 	if err != nil {
 		return
 	}
@@ -1110,10 +1110,10 @@ func PtRunVerify(snap, sid string, verdicts []ptVerdict) {
 	if _, err := db.Exec("PRAGMA busy_timeout=500"); err != nil {
 		return
 	}
-	if _, err := db.Exec(PtVerifySchema); err != nil || len(verdicts) == 0 {
+	if _, err := db.Exec(VerifySchema); err != nil || len(verdicts) == 0 {
 		return
 	}
-	now := pyx.PtPyNowISO(time.Now())
+	now := pyx.PyNowISO(time.Now())
 	for _, v := range verdicts {
 		if _, err := db.Exec("UPDATE archive_verifications SET verdict=?, checked_at=? WHERE session_id=? AND tool_use_id=?",
 			v.verdict, now, sid, v.tuid); err != nil {
@@ -1133,7 +1133,7 @@ func ptRunVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, 
 }
 
 func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript, detail string) {
-	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
+	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), 500*time.Millisecond, false)
 	if err != nil {
 		return
 	}
@@ -1141,7 +1141,7 @@ func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript
 	if _, err := db.Exec("PRAGMA busy_timeout=500"); err != nil {
 		return
 	}
-	if _, err := db.Exec(PtVerifySchema); err != nil {
+	if _, err := db.Exec(VerifySchema); err != nil {
 		return
 	}
 	row, err := db.QueryRow("SELECT max(id) FROM savings_events WHERE event_type IN ('tool_archive','builtin_grep','builtin_glob') AND session_id=? AND detail=?",
@@ -1155,7 +1155,7 @@ func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript
 	}
 	if _, err := db.Exec("INSERT OR IGNORE INTO archive_verifications (tool_use_id, session_id, event_id, tool_name, original_chars, "+
 		"pointer_chars, transcript_path, logged_at) VALUES (?,?,?,?,?,?,?,?)",
-		tuid, sid, eventID, tool, int64(orig), int64(rep), transcript, pyx.PtPyNowISO(time.Now())); err != nil {
+		tuid, sid, eventID, tool, int64(orig), int64(rep), transcript, pyx.PyNowISO(time.Now())); err != nil {
 		return
 	}
 	_ = db.Commit()
@@ -1166,10 +1166,10 @@ func (j *ptBuiltinJob) run(r *quality.PtRun) string {
 	if j == nil || j.disabledMarker {
 		return ""
 	}
-	PtRunVerify(r.Snap, j.sid, j.verdicts)
+	RunVerify(r.Snap, j.sid, j.verdicts)
 	if j.rejected {
 		if os.MkdirAll(filepath.Dir(j.marker), 0o777) == nil {
-			if os.WriteFile(j.marker, []byte("disabled: host rejected builtin updatedToolOutput"+PtTextNewline()), 0o666) == nil {
+			if os.WriteFile(j.marker, []byte("disabled: host rejected builtin updatedToolOutput"+TextNewline()), 0o666) == nil {
 				_ = os.Chmod(j.marker, 0o600)
 			}
 		}
@@ -1179,9 +1179,9 @@ func (j *ptBuiltinJob) run(r *quality.PtRun) string {
 	if j.updated == nil {
 		return ""
 	}
-	PtLogSavingsEvent(r.Snap, j.eventType, j.tokensSaved, j.sid, j.detail, j.cost)
+	LogSavingsEvent(r.Snap, j.eventType, j.tokensSaved, j.sid, j.detail, j.cost)
 	if j.tokensSaved > 0 {
 		ptRunVerifyRecord(r.Snap, j.sid, j.rawTUID, j.tool, j.origChars, j.repChars, j.transcript, j.detail)
 	}
-	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUse"}, {K: "updatedToolOutput", V: j.updated}}}}, true, false) + "\n"
+	return pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{{K: "hookEventName", V: "PostToolUse"}, {K: "updatedToolOutput", V: j.updated}}}}, true, false) + "\n"
 }

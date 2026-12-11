@@ -9,7 +9,7 @@ package quality
 // trends._extract_session_uuid, cache_policy._keepwarm_iso_to_epoch and
 // quality_continuity.continuity.
 //
-// The boundary dicts (quality_data["compaction_events"]) are pyx.JsonObj values
+// The boundary dicts (quality_data["compaction_events"]) are pyx.Dict values
 // built by the transcript parser (slice B2). _assess_compaction_recovery
 // writes into them, as Python does (db_restore_deltas, restore_db, db_loops,
 // restore_evidence, status, score, flags), so the caller's PtQualityData sees
@@ -176,15 +176,15 @@ type ptQDBEvent struct {
 // sessionRecoveryDBEvents is _session_recovery_db_events(sid, since).
 // Python returns [] on any exception; so does this port.
 func sessionRecoveryDBEvents(e *platform.Env, sid string, since *pyx.Num) []ptQDBEvent {
-	uuid := pyx.PtExtractSessionUUID(sid)
+	uuid := pyx.ExtractSessionUUID(sid)
 	if uuid == "" {
 		return nil
 	}
 	path, ok := e.TrendsDB()
 	if !ok {
-		pyx.PtQFail("TRENDS_DB not resolved")
+		pyx.Fail("TRENDS_DB not resolved")
 	}
-	db, ok := platform.SqlConnectRO(path, 5*time.Second) // a plain path, no URI escaping needed
+	db, ok := platform.SQLConnectRO(path, 5*time.Second) // a plain path, no URI escaping needed
 	if !ok {
 		return nil // missing or not openable
 	}
@@ -218,11 +218,11 @@ func sessionRecoveryDBEvents(e *platform.Env, sid string, since *pyx.Num) []ptQD
 				}
 			}
 			if st == PtQISOUnsure {
-				pyx.PtQFail("trends.db timestamp shape")
+				pyx.Fail("trends.db timestamp shape")
 			}
 			epoch = v
 		default:
-			pyx.PtQFail("non-text trends.db timestamp")
+			pyx.Fail("non-text trends.db timestamp")
 		}
 		if since != nil && pyx.LT(pyx.Fl(epoch), pyx.SubN(*since, pyx.I(900))) {
 			continue
@@ -239,14 +239,14 @@ type ptQRecovery struct {
 	status   any // None or str
 	score    any // always None (shadow-only thresholds)
 	evidence []any
-	coverage pyx.JsonObj
+	coverage pyx.Dict
 }
 
 // ptQMust is d[key] (a KeyError crashes the scorer: hand off).
-func ptQMust(o pyx.JsonObj, key string) any {
-	v, ok := pyx.JsonObjGet(o, key)
+func ptQMust(o pyx.Dict, key string) any {
+	v, ok := pyx.DictGet(o, key)
 	if !ok {
-		pyx.PtQFail("KeyError in a recovery dict")
+		pyx.Fail("KeyError in a recovery dict")
 	}
 	return v
 }
@@ -257,14 +257,14 @@ func ptQIntOf(v any) int64 {
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !valid || !sure {
-			pyx.PtQFail("int() of a str in a recovery dict")
+			pyx.Fail("int() of a str in a recovery dict")
 		}
 		return n
 	}
-	n := pyx.PtQMustNum(v)
+	n := pyx.MustNum(v)
 	if n.IsF {
 		if math.IsInf(n.F, 0) || math.IsNaN(n.F) {
-			pyx.PtQFail("int() of a non-finite float")
+			pyx.Fail("int() of a non-finite float")
 		}
 		return pyx.TruncInt(n.F)
 	}
@@ -272,24 +272,24 @@ func ptQIntOf(v any) int64 {
 }
 
 // ptQDict is isinstance(v, dict) for a nested boundary value.
-func ptQDict(v any) (pyx.JsonObj, bool) {
+func ptQDict(v any) (pyx.Dict, bool) {
 	switch x := v.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return x, true
 	case map[string]any:
-		pyx.PtQFail("unordered dict in a recovery value")
+		pyx.Fail("unordered dict in a recovery value")
 	}
 	return nil, false
 }
 
 // ptRecoveryBoundaryEval is _recovery_boundary_eval(boundary).
-func ptRecoveryBoundaryEval(b pyx.JsonObj) (string, any, []any) {
-	pre, preOK := ptQDict(pyx.PtQGet(b, "pre", nil))
-	post, postOK := ptQDict(pyx.PtQGet(b, "post", nil))
-	if !pyx.PtQTruthy(pyx.PtQGet(b, "eligible", nil)) || !preOK || !postOK {
+func ptRecoveryBoundaryEval(b pyx.Dict) (string, any, []any) {
+	pre, preOK := ptQDict(pyx.DictGetOr(b, "pre", nil))
+	post, postOK := ptQDict(pyx.DictGetOr(b, "post", nil))
+	if !pyx.PtQTruthy(pyx.DictGetOr(b, "eligible", nil)) || !preOK || !postOK {
 		return "unmeasurable", nil, []any{}
 	}
-	num := func(o pyx.JsonObj, k string) pyx.Num { return pyx.PtQMustNum(ptQMust(o, k)) }
+	num := func(o pyx.Dict, k string) pyx.Num { return pyx.MustNum(ptQMust(o, k)) }
 	flags := []any{}
 	postRAE := num(post, "repeat_after_error")
 	if pyx.GE(postRAE, pyx.I(2)) {
@@ -301,23 +301,23 @@ func ptRecoveryBoundaryEval(b pyx.JsonObj) (string, any, []any) {
 	}
 	postCalls := ptQMust(post, "calls")
 	if pyx.PtQTruthy(postCalls) && pyx.PtQTruthy(ptQMust(pre, "calls")) {
-		preErrors := pyx.SubN(num(pre, "errors"), pyx.PtQMustNum(pyx.PtQGet(pre, "test_errors_with_edits", int64(0))))
-		postErrors := pyx.SubN(num(post, "errors"), pyx.PtQMustNum(pyx.PtQGet(post, "test_errors_with_edits", int64(0))))
-		errDelta := pyx.SubN(pyx.DivN(postErrors, pyx.PtQMustNum(postCalls)), pyx.DivN(preErrors, num(pre, "calls")))
+		preErrors := pyx.SubN(num(pre, "errors"), pyx.MustNum(pyx.DictGetOr(pre, "test_errors_with_edits", int64(0))))
+		postErrors := pyx.SubN(num(post, "errors"), pyx.MustNum(pyx.DictGetOr(post, "test_errors_with_edits", int64(0))))
+		errDelta := pyx.SubN(pyx.DivN(postErrors, pyx.MustNum(postCalls)), pyx.DivN(preErrors, num(pre, "calls")))
 		if pyx.GE(postErrors, pyx.I(3)) && pyx.GE(errDelta, pyx.Fl(0.10)) {
 			flags = append(flags, "error_rate_increase")
 		}
 	}
 	var dbLoops int64
-	if v := pyx.PtQGet(b, "db_loops", nil); pyx.PtQTruthy(v) {
+	if v := pyx.DictGetOr(b, "db_loops", nil); pyx.PtQTruthy(v) {
 		dbLoops = ptQIntOf(v)
 	}
 	loops := pyx.AddN(num(post, "loop_notices"), pyx.I(dbLoops))
 	if pyx.GE(loops, pyx.I(1)) {
 		flags = append(flags, "loop_events")
 	}
-	re, _ := pyx.PtQGet(b, "restore_evidence", nil).(string)
-	restoreGap := re == "none" && pyx.PtQTruthy(pyx.PtQGet(b, "capture_notice", nil))
+	re, _ := pyx.DictGetOr(b, "restore_evidence", nil).(string)
+	restoreGap := re == "none" && pyx.PtQTruthy(pyx.DictGetOr(b, "capture_notice", nil))
 	if restoreGap {
 		flags = append(flags, "restore_not_delivered")
 	}
@@ -339,7 +339,7 @@ func ptRecoveryBoundaryEval(b pyx.JsonObj) (string, any, []any) {
 // assessCompactionRecovery is _assess_compaction_recovery(quality_data,
 // session_id). It writes into qd.CompactionEvents like Python does.
 func assessCompactionRecovery(e *platform.Env, qd *PtQualityData, sessionID string) ptQRecovery {
-	coverage := pyx.JsonObj{
+	coverage := pyx.Dict{
 		{K: "errors", V: true}, {K: "rereads", V: true}, {K: "repeats", V: true},
 		{K: "loops_transcript", V: true}, {K: "loops_db", V: false}, {K: "restore_db", V: false},
 		{K: "corrections", V: false}, {K: "state_sections", V: "not_applicable_v1"},
@@ -353,11 +353,11 @@ func assessCompactionRecovery(e *platform.Env, qd *PtQualityData, sessionID stri
 	}
 	set := func(i int, k string, v any) { events[i] = JsonObjSet(events[i], k, v) }
 	tsEpoch := func(i int) *pyx.Num {
-		v := pyx.PtQGet(events[i], "ts_epoch", nil)
+		v := pyx.DictGetOr(events[i], "ts_epoch", nil)
 		if v == nil {
 			return nil
 		}
-		n := pyx.PtQMustNum(v)
+		n := pyx.MustNum(v)
 		return &n
 	}
 
@@ -399,13 +399,13 @@ func assessCompactionRecovery(e *platform.Env, qd *PtQualityData, sessionID stri
 			}
 		}
 		if best >= 0 {
-			deltas, has := pyx.JsonObjGet(events[best], "db_restore_deltas")
+			deltas, has := pyx.DictGet(events[best], "db_restore_deltas")
 			if !has {
 				deltas = []any{}
 			}
 			list, isList := deltas.([]any)
 			if !isList {
-				pyx.PtQFail("db_restore_deltas is not a list")
+				pyx.Fail("db_restore_deltas is not a list")
 			}
 			set(best, "db_restore_deltas", append(list, pyx.RoundN(bestD, 1).Value()))
 			set(best, "restore_db", true)
@@ -414,8 +414,8 @@ func assessCompactionRecovery(e *platform.Env, qd *PtQualityData, sessionID stri
 	for i := range events {
 		start := tsEpoch(i)
 		var end *pyx.Num
-		if v := pyx.PtQGet(events[i], "end_epoch", nil); v != nil {
-			n := pyx.PtQMustNum(v)
+		if v := pyx.DictGetOr(events[i], "end_epoch", nil); v != nil {
+			n := pyx.MustNum(v)
 			end = &n
 		}
 		var dbLoops int64
@@ -427,8 +427,8 @@ func assessCompactionRecovery(e *platform.Env, qd *PtQualityData, sessionID stri
 			}
 		}
 		set(i, "db_loops", dbLoops)
-		rt := pyx.PtQTruthy(pyx.PtQGet(events[i], "restore_transcript", nil))
-		rd := pyx.PtQTruthy(pyx.PtQGet(events[i], "restore_db", nil))
+		rt := pyx.PtQTruthy(pyx.DictGetOr(events[i], "restore_transcript", nil))
+		rd := pyx.PtQTruthy(pyx.DictGetOr(events[i], "restore_db", nil))
 		re := "none"
 		switch {
 		case rt && rd:
@@ -446,10 +446,10 @@ func assessCompactionRecovery(e *platform.Env, qd *PtQualityData, sessionID stri
 	}
 	// The latest boundary with an unfinished window is still being observed.
 	last := len(events) - 1
-	if st, _ := pyx.PtQGet(events[last], "status", nil).(string); st == "unmeasurable" &&
-		pyx.PtQTruthy(pyx.PtQGet(events[last], "window_data", true)) {
+	if st, _ := pyx.DictGetOr(events[last], "status", nil).(string); st == "unmeasurable" &&
+		pyx.PtQTruthy(pyx.DictGetOr(events[last], "window_data", true)) {
 		var psc int64
-		if v := pyx.PtQGet(events[last], "post_seg_calls", nil); pyx.PtQTruthy(v) {
+		if v := pyx.DictGetOr(events[last], "post_seg_calls", nil); pyx.PtQTruthy(v) {
 			psc = ptQIntOf(v)
 		}
 		if psc < 10 {
@@ -459,7 +459,7 @@ func assessCompactionRecovery(e *platform.Env, qd *PtQualityData, sessionID stri
 	}
 	evidence := []any{}
 	for _, b := range events[pyx.SliceTailStart(len(events), 40):] {
-		c := make(pyx.JsonObj, 0, len(b))
+		c := make(pyx.Dict, 0, len(b))
 		for _, kv := range b {
 			if kv.K != "pre_tail" && kv.K != "post_calls" {
 				c = append(c, kv)
@@ -479,24 +479,24 @@ func ptRecoveryPanelDetail(compactions int64, rec ptQRecovery) string {
 	if s, ok := rec.status.(string); ok && s != "" {
 		status = s
 	}
-	latest := pyx.JsonObj{}
+	latest := pyx.Dict{}
 	if len(rec.evidence) > 0 {
 		l, ok := ptQDict(rec.evidence[len(rec.evidence)-1])
 		if !ok {
-			pyx.PtQFail("evidence entry is not a dict")
+			pyx.Fail("evidence entry is not a dict")
 		}
 		latest = l
 	}
-	post := pyx.JsonObj{}
-	if v := pyx.PtQGet(latest, "post", nil); pyx.PtQTruthy(v) {
+	post := pyx.Dict{}
+	if v := pyx.DictGetOr(latest, "post", nil); pyx.PtQTruthy(v) {
 		p, ok := ptQDict(v)
 		if !ok {
-			pyx.PtQFail(".get on a non-dict post window")
+			pyx.Fail(".get on a non-dict post window")
 		}
 		post = p
 	}
 	label := "restore unknown"
-	switch r := pyx.PtQGet(latest, "restore_evidence", "none").(type) {
+	switch r := pyx.DictGetOr(latest, "restore_evidence", "none").(type) {
 	case string:
 		switch r {
 		case "transcript", "both":
@@ -506,14 +506,14 @@ func ptRecoveryPanelDetail(compactions int64, rec ptQRecovery) string {
 		case "none":
 			label = "no restore observed"
 		}
-	case []any, pyx.JsonObj, map[string]any:
-		pyx.PtQFail("unhashable restore_evidence")
+	case []any, pyx.Dict, map[string]any:
+		pyx.Fail("unhashable restore_evidence")
 	}
 	parts := []string{strconv.FormatInt(compactions, 10) + " compaction(s)", label}
-	if pyx.PtQTruthy(pyx.PtQGet(post, "calls", nil)) {
-		parts = append(parts, pyx.PtQStr(ptQMust(post, "calls"))+" calls observed",
-			pyx.PtQStr(ptQMust(post, "errors"))+" tool error(s)")
-		if pyx.PtQTruthy(pyx.PtQGet(post, "repeat_after_error", nil)) {
+	if pyx.PtQTruthy(pyx.DictGetOr(post, "calls", nil)) {
+		parts = append(parts, pyx.Str(ptQMust(post, "calls"))+" calls observed",
+			pyx.Str(ptQMust(post, "errors"))+" tool error(s)")
+		if pyx.PtQTruthy(pyx.DictGetOr(post, "repeat_after_error", nil)) {
 			parts = append(parts, "repeated failed action")
 		} else {
 			parts = append(parts, "no repeated failed action")
@@ -536,7 +536,7 @@ func ptContinuity(count int64, events []any) (float64, float64) {
 	if count < 0 {
 		count = 0
 	}
-	var dicts []pyx.JsonObj
+	var dicts []pyx.Dict
 	for _, ev := range events {
 		if d, ok := ptQDict(ev); ok {
 			dicts = append(dicts, d)
@@ -548,17 +548,17 @@ func ptContinuity(count int64, events []any) (float64, float64) {
 	effective := pyx.Fl(pyx.I(count - int64(len(dicts))).Float())
 	for _, ev := range dicts {
 		size := pyx.Fl(1.0)
-		pre, preNum := pyx.PtQNumOf(pyx.PtQGet(ev, "pre_tokens", nil))
-		post, postNum := pyx.PtQNumOf(pyx.PtQGet(ev, "post_tokens", nil))
+		pre, preNum := pyx.NumOf(pyx.DictGetOr(ev, "pre_tokens", nil))
+		post, postNum := pyx.NumOf(pyx.DictGetOr(ev, "post_tokens", nil))
 		if preNum && postNum {
 			size = pyx.MaxN(pyx.Fl(.25), pyx.MinN(pyx.Fl(1.), pyx.DivN(pyx.SubN(pre, post), pyx.Fl(150000.))))
 		}
-		re, _ := pyx.PtQGet(ev, "restore_evidence", nil).(string)
+		re, _ := pyx.DictGetOr(ev, "restore_evidence", nil).(string)
 		restored := re == "both" || re == "transcript" || re == "db"
-		status, _ := pyx.PtQGet(ev, "status", nil).(string)
+		status, _ := pyx.DictGetOr(ev, "status", nil).(string)
 		var evidence float64
 		switch {
-		case status == "needs_attention" || (pyx.PtQTruthy(pyx.PtQGet(ev, "capture_notice", nil)) && re == "none"):
+		case status == "needs_attention" || (pyx.PtQTruthy(pyx.DictGetOr(ev, "capture_notice", nil)) && re == "none"):
 			evidence = 1.5
 		case status == "no_concerning_signal_observed":
 			evidence = .75
@@ -574,9 +574,9 @@ func ptContinuity(count int64, events []any) (float64, float64) {
 		effective = pyx.AddN(effective, pyx.MulN(size, pyx.Fl(evidence)))
 	}
 	if effective.F > 6000 {
-		pyx.PtQFail("continuity exponent beyond the normal float range")
+		pyx.Fail("continuity exponent beyond the normal float range")
 	}
 	floor, rho := 0.45, 0.90
-	mult := pyx.AddN(pyx.Fl(floor), pyx.MulN(pyx.SubN(pyx.I(1), pyx.Fl(floor)), pyx.Fl(pyx.PtPyPow(rho, effective.F))))
+	mult := pyx.AddN(pyx.Fl(floor), pyx.MulN(pyx.SubN(pyx.I(1), pyx.Fl(floor)), pyx.Fl(pyx.PyPow(rho, effective.F))))
 	return mult.F, effective.F
 }

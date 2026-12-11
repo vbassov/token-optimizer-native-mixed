@@ -39,12 +39,12 @@ func mtGitExe() string {
 		return err == nil && !st.IsDir()
 	}
 	if isFile("git.exe") {
-		pyx.PtQFail("git.exe in the current directory")
+		pyx.Fail("git.exe in the current directory")
 	}
 	if win := os.Getenv("SystemRoot"); win != "" {
 		for _, d := range []string{filepath.Join(win, "System32"), filepath.Join(win, "System"), win} {
 			if isFile(filepath.Join(d, "git.exe")) {
-				pyx.PtQFail("git.exe in a system directory")
+				pyx.Fail("git.exe in a system directory")
 			}
 		}
 	}
@@ -122,7 +122,7 @@ func RunGitContext(args []string) int {
 		}
 		if len(modified) == 0 {
 			if asJSON {
-				line(quality.JsonDumpsIndent(pyx.JsonObj{{K: "modified", V: []any{}}, {K: "test_companions", V: []any{}},
+				line(quality.JsonDumpsIndent(pyx.Dict{{K: "modified", V: []any{}}, {K: "test_companions", V: []any{}},
 					{K: "co_changed", V: []any{}}, {K: "import_chain", V: []any{}}}, true))
 			} else {
 				line("\n  GIT CONTEXT: No modified files detected.")
@@ -140,10 +140,10 @@ func RunGitContext(args []string) int {
 		type companion struct{ source, test string }
 		var companions []companion
 		for _, f := range sorted {
-			name := MtPathName(f)
-			stem, ext := MtStem(name), mtSuffix(name)
-			parent := MtPathParent(f)
-			low := MtLower(stem)
+			name := PathName(f)
+			stem, ext := Stem(name), mtSuffix(name)
+			parent := PathParent(f)
+			low := Lower(stem)
 			if strings.Contains(low, "test") || strings.Contains(low, "spec") {
 				continue
 			}
@@ -215,7 +215,7 @@ func RunGitContext(args []string) int {
 			if !mtExists(f) {
 				continue
 			}
-			ext := mtSuffix(MtPathName(f))
+			ext := mtSuffix(PathName(f))
 			if !settings.ContainsStr([]string{".py", ".js", ".ts", ".jsx", ".tsx"}, ext) {
 				continue
 			}
@@ -236,7 +236,7 @@ func RunGitContext(args []string) int {
 						mod := pyx.StripSpace(strings.Split(strings.Split(l, "from ")[1], " import")[0])
 						if strings.HasPrefix(mod, ".") {
 							rel := strings.TrimLeft(mod, ".")
-							cand := mtJoin(MtPathParent(f), strings.ReplaceAll(rel, ".", "/")) + ".py"
+							cand := mtJoin(PathParent(f), strings.ReplaceAll(rel, ".", "/")) + ".py"
 							if mtExists(cand) && !modified[cand] {
 								imports = append(imports, cand)
 							}
@@ -262,7 +262,7 @@ func RunGitContext(args []string) int {
 					}
 					imp := strings.Split(l, q)[1]
 					if strings.HasPrefix(imp, ".") {
-						base := MtPathParent(f)
+						base := PathParent(f)
 						for _, tryExt := range []string{"", ".ts", ".tsx", ".js", ".jsx"} {
 							cand := mtJoin(base, imp) + tryExt
 							if mtExists(cand) && !modified[cand] {
@@ -282,24 +282,24 @@ func RunGitContext(args []string) int {
 		if asJSON {
 			tc := []any{}
 			for _, c := range companions {
-				tc = append(tc, pyx.JsonObj{{K: "source", V: c.source}, {K: "test", V: c.test}})
+				tc = append(tc, pyx.Dict{{K: "source", V: c.source}, {K: "test", V: c.test}})
 			}
 			cc := []any{}
 			for _, c := range top {
-				cc = append(cc, pyx.JsonObj{{K: "file", V: c.file}, {K: "times", V: c.times}})
+				cc = append(cc, pyx.Dict{{K: "file", V: c.file}, {K: "times", V: c.times}})
 			}
 			ic := []any{}
 			for _, c := range chains {
-				ic = append(ic, pyx.JsonObj{{K: "source", V: c.source}, {K: "imports", V: MtStrList(c.imports)}})
+				ic = append(ic, pyx.Dict{{K: "source", V: c.source}, {K: "imports", V: StrList(c.imports)}})
 			}
-			line(quality.JsonDumpsIndent(pyx.JsonObj{{K: "modified", V: MtStrList(sorted)}, {K: "test_companions", V: tc},
+			line(quality.JsonDumpsIndent(pyx.Dict{{K: "modified", V: StrList(sorted)}, {K: "test_companions", V: tc},
 				{K: "co_changed", V: cc}, {K: "import_chain", V: ic}}, true))
 			return 0
 		}
 
 		line("\n  GIT CONTEXT SUGGESTIONS")
 		line("  " + strings.Repeat("=", 40))
-		line("  Modified files (" + MtItoa(int64(len(modified))) + "):")
+		line("  Modified files (" + Itoa(int64(len(modified))) + "):")
 		for _, f := range sorted {
 			line("    " + f)
 		}
@@ -312,7 +312,7 @@ func RunGitContext(args []string) int {
 		if len(top) > 0 {
 			line("\n  Frequently co-changed (consider adding):")
 			for _, c := range top {
-				line("    " + c.file + "  (" + MtItoa(c.times) + "x in last 50 commits)")
+				line("    " + c.file + "  (" + Itoa(c.times) + "x in last 50 commits)")
 			}
 		}
 		total := len(companions) + len(top)
@@ -327,7 +327,7 @@ func RunGitContext(args []string) int {
 			}
 		}
 		if total > 0 {
-			line("\n  Total: " + MtItoa(int64(total)) + " suggested files to add to context")
+			line("\n  Total: " + Itoa(int64(total)) + " suggested files to add to context")
 		} else {
 			line("\n  No additional context suggestions. Modified files are self-contained.")
 		}

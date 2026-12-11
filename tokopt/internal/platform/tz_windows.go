@@ -233,7 +233,7 @@ func MtWall(sec int64, tz string, set bool) int64 {
 	if set && tz != "" {
 		offset, daylight, ok := mtCRTParseTZ(tz)
 		if !ok {
-			pyx.PtQFail("a TZ value this port does not read like the C runtime")
+			pyx.Fail("a TZ value this port does not read like the C runtime")
 		}
 		lt := sec - offset
 		if daylight && mtCRTIsDST(time.Unix(lt, 0).UTC()) {

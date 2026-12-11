@@ -21,9 +21,9 @@ func upsResolveNonStrict(abs string) (string, bool) {
 	return r, err == nil
 }
 
-// UpsConfineTranscript is _confine_transcript_path(path): the resolved path,
+// ConfineTranscript is _confine_transcript_path(path): the resolved path,
 // or ok=false for None (a symlink, or a path outside <claude dir>/projects).
-func UpsConfineTranscript(e *platform.Env, p string) (string, bool) {
+func ConfineTranscript(e *platform.Env, p string) (string, bool) {
 	p, expanded := platform.ExpandUser(p)
 	if !expanded {
 		return "", false // expanduser() raises: None
@@ -41,7 +41,7 @@ func UpsConfineTranscript(e *platform.Env, p string) (string, bool) {
 	}
 	root, ok := upsResolveNonStrict(filepath.Join(e.ClaudeDir, "projects"))
 	if !ok {
-		pyx.PtQFail("projects directory that does not resolve") // an OSError Python does not catch
+		pyx.Fail("projects directory that does not resolve") // an OSError Python does not catch
 	}
 	rel, err := filepath.Rel(root, resolved)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {

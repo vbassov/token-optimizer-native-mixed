@@ -12,7 +12,7 @@ var ssStructMSIXRe = pyx.LazyRe(`(?i)^([A-Za-z]:[\\/]Users[\\/][^\\/]+)[\\/]AppD
 // LocalCache path back to the logical AppData path.
 func SsStructUnvirtualize(text string) string {
 	if strings.Contains(text, "\n") {
-		pyx.PtQFail("path with a newline")
+		pyx.Fail("path with a newline")
 	}
 	g := ssStructMSIXRe().FindStringSubmatch(text)
 	if g == nil {

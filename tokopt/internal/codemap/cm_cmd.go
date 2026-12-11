@@ -147,7 +147,7 @@ func cmShow(idx *cmIndex, symbol, within string, maxLines int, out *cmOut) ([]st
 			return nil, nil
 		}
 	}
-	text, rerr := CmReadText(absPath)
+	text, rerr := ReadText(absPath)
 	if rerr != nil {
 		out.add(d.path + " is no longer readable.")
 		return nil, nil
@@ -564,7 +564,7 @@ func cmPyBool(b bool) string {
 // cmLog is codemap._log: best-effort.
 func cmLog(idx *cmIndex, command, text string, covered []string) {
 	defer func() { _ = recover() }()
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		return
 	}
@@ -572,7 +572,7 @@ func cmLog(idx *cmIndex, command, text string, covered []string) {
 	for _, rel := range covered {
 		cov = append(cov, cmCovered{filepath.Join(idx.root, filepath.FromSlash(rel)), idx.fileTokens(rel)})
 	}
-	cmLogLookup(snap, command, pyx.PtEstimateTokens(text), cov, cmRootHash(idx.root))
+	cmLogLookup(snap, command, pyx.EstimateTokens(text), cov, cmRootHash(idx.root))
 	cmResolvePending(snap)
 }
 
@@ -628,7 +628,7 @@ func CmMain(argv []string, stdout, stderr io.Writer) (code int) {
 		errCode := cmSQLiteName(err)
 		message := err.Error()
 		if !strings.HasPrefix(message, "query failed at ") {
-			kind := CmDBClass(err)
+			kind := DBClass(err)
 			if kind == "" {
 				kind = "OSError"
 				var ce *cmError

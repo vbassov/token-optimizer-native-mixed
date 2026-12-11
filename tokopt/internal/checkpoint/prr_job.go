@@ -31,7 +31,7 @@ type PrrBig struct {
 	Size                                   int64
 	Res                                    *BnResult
 	Savings                                *PrrSavings
-	Decision                               pyx.JsonObj
+	Decision                               pyx.Dict
 	StdoutJSON                             string
 }
 
@@ -101,8 +101,8 @@ type PrrJob struct {
 	StdoutJSON string // prrBinary
 
 	// prrBinary and prrStoreRun
-	SessionID string      // the decision's session (agent id or session id)
-	Decision  pyx.JsonObj // extra keys of the decision line ("" decision = none)
+	SessionID string   // the decision's session (agent id or session id)
+	Decision  pyx.Dict // extra keys of the decision line ("" decision = none)
 	DecName   string
 	DecReason string
 	FilePath  string
@@ -172,7 +172,7 @@ type PrrSavings struct {
 // PrrShadow is what the shadow measurement writes.
 type PrrShadow struct {
 	MarkerKey  string
-	Marker     pyx.JsonObj // the stored JSON, without its timestamp
+	Marker     pyx.Dict // the stored JSON, without its timestamp
 	Event      PtCompressionEvent
 	Language   string
 	Band       string

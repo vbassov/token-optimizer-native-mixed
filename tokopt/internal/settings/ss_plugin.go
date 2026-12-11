@@ -30,7 +30,7 @@ import (
 func SsMeasurePy(c *SsCtx) string {
 	p, _, ok := RpPluginScript(c.Plan.Root, "measure.py")
 	if !ok {
-		pyx.PtQFail("measure_py_resolve")
+		pyx.Fail("measure_py_resolve")
 	}
 	return p
 }
@@ -40,7 +40,7 @@ func SsMeasurePy(c *SsCtx) string {
 func SsMeasureCLI(c *SsCtx) string {
 	s, ok := RpMeasureCLI(c.Plan.Root)
 	if !ok {
-		pyx.PtQFail("measure_py_resolve")
+		pyx.Fail("measure_py_resolve")
 	}
 	return s
 }
@@ -80,7 +80,7 @@ func ssPyTypeName(v any) string {
 		return "str"
 	case []any:
 		return "list"
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return "dict"
 	case float64:
 		return "float"
@@ -102,17 +102,17 @@ func SsPyLowerContains(s, needle string) bool { return strings.Contains(pyx.Hook
 func SsPluginInstalled(c *SsCtx) (bool, error) {
 	registry := filepath.Join(c.Env.ClaudeDir, "plugins", "installed_plugins.json")
 	if quality.PtQExists(registry) {
-		f := platform.PtQReadJSON(registry, false)
+		f := platform.ReadJSONOrSkip(registry, false)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
 			return false, errSsUnicodeDecode
 		case platform.JsonFileOK:
-			d, ok := f.V.(pyx.JsonObj)
+			d, ok := f.V.(pyx.Dict)
 			if !ok {
 				return false, ssPyRaised{"'" + ssPyTypeName(f.V) + "' object has no attribute 'get'"}
 			}
-			switch p := pyx.PtQGet(d, "plugins", pyx.JsonObj{}).(type) {
-			case pyx.JsonObj:
+			switch p := pyx.DictGetOr(d, "plugins", pyx.Dict{}).(type) {
+			case pyx.Dict:
 				for _, kv := range p {
 					if SsPyLowerContains(kv.K, "token-optimizer") {
 						return true, nil
@@ -144,7 +144,7 @@ func SsPluginInstalled(c *SsCtx) (bool, error) {
 func SsIsPluginInstalled(c *SsCtx) bool {
 	ok, err := SsPluginInstalled(c)
 	if err != nil {
-		pyx.PtQFail("is_plugin_installed_raises")
+		pyx.Fail("is_plugin_installed_raises")
 	}
 	return ok
 }
@@ -178,7 +178,7 @@ func ssStrHasMarker(v any) bool {
 				return true
 			}
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if ssStrHasMarker(kv.K) || ssStrHasMarker(kv.V) {
 				return true
@@ -204,7 +204,7 @@ func SsQualityCacheHookPresent(groups any) (bool, error) {
 			}
 		}
 		return false, nil
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range g {
 			if ssStrHasMarker(kv.K) {
 				return true, nil
@@ -230,15 +230,15 @@ func SsQualitySelfHeal(c *SsCtx) {
 		return
 	}
 	if cfgPath := quality.ConfigPath(c.Env); quality.PtQExists(cfgPath) {
-		f := platform.PtQReadJSON(cfgPath, false)
+		f := platform.ReadJSONOrSkip(cfgPath, false)
 		if f.State != platform.JsonFileOK {
 			return // read_text / json.loads raised: swallowed
 		}
-		d, ok := f.V.(pyx.JsonObj)
+		d, ok := f.V.(pyx.Dict)
 		if !ok {
 			return // .get on a non-dict: AttributeError, swallowed
 		}
-		if pyx.PtQTruthy(pyx.PtQGet(d, "quality_bar_disabled", false)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(d, "quality_bar_disabled", false)) {
 			return
 		}
 	}
@@ -246,19 +246,19 @@ func SsQualitySelfHeal(c *SsCtx) {
 	if !quality.PtQExists(settings) {
 		return
 	}
-	f := platform.PtQReadJSON(settings, false)
+	f := platform.ReadJSONOrSkip(settings, false)
 	if f.State != platform.JsonFileOK {
 		return
 	}
-	d, ok := f.V.(pyx.JsonObj)
+	d, ok := f.V.(pyx.Dict)
 	if !ok {
 		return
 	}
-	hooks, ok := pyx.PtQGet(d, "hooks", pyx.JsonObj{}).(pyx.JsonObj)
+	hooks, ok := pyx.DictGetOr(d, "hooks", pyx.Dict{}).(pyx.Dict)
 	if !ok {
 		return
 	}
-	present, err := SsQualityCacheHookPresent(pyx.PtQGet(hooks, "UserPromptSubmit", []any{}))
+	present, err := SsQualityCacheHookPresent(pyx.DictGetOr(hooks, "UserPromptSubmit", []any{}))
 	if err != nil || present {
 		return
 	}

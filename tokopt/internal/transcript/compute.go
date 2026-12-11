@@ -360,26 +360,26 @@ type ComputeJob struct {
 }
 
 func Header(j ComputeJob, status string, extra pyx.Obj) []byte {
-	o := pyx.Obj{{K: "i", V: pyx.JsonInt(int64(j.idx))}, {K: "status", V: pyx.JsonStr(status)}}
+	o := pyx.Obj{{K: "i", V: pyx.JSONInt(int64(j.idx))}, {K: "status", V: pyx.JSONStr(status)}}
 	return append(o, extra...).Encode()
 }
 
 func ComputeOne(ctx *ComputeCtx, j ComputeJob, p *fastjson.Parser) (line []byte) {
 	profName := map[string]string{"turns": "turns", "session": "session", "product": "product"}[j.Kind]
 	if profName == "" && j.Kind != "counted" {
-		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("unknown kind")}})
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr("unknown kind")}})
 	}
 	st, err := os.Stat(j.Src)
 	if err != nil {
-		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("stat")}})
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr("stat")}})
 	}
 	// transcript_product.scan reads every transcript itself, whatever its size.
 	if j.Kind != "product" && st.Size() > LargeBytes {
-		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("large transcript")}})
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr("large transcript")}})
 	}
 	size, mtime := st.Size(), st.ModTime().UnixNano()
 	if b, ok := cachedResult(ctx, j, size, mtime); ok {
-		h := Header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
+		h := Header(j, "ok", pyx.Obj{{K: "size", V: pyx.JSONInt(size)}, {K: "mtime_ns", V: pyx.JSONInt(mtime)}})
 		return append(append(h, '\t'), b...)
 	}
 	if j.Kind == "counted" {
@@ -387,7 +387,7 @@ func ComputeOne(ctx *ComputeCtx, j ComputeJob, p *fastjson.Parser) (line []byte)
 	}
 	data, changed, err := ProjectionOf(Profiles[profName], j.Src, size, mtime)
 	if err != nil || changed {
-		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("projection")}})
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr("projection")}})
 	}
 	f := bytes.NewReader(data)
 
@@ -399,7 +399,7 @@ func ComputeOne(ctx *ComputeCtx, j ComputeJob, p *fastjson.Parser) (line []byte)
 			if fe, ok := r.(pyx.FallbackErr); ok {
 				reason = fe.Reason
 			}
-			line = Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
+			line = Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr(reason)}})
 		}
 	}()
 	switch j.Kind {
@@ -421,12 +421,12 @@ func ComputeOne(ctx *ComputeCtx, j ComputeJob, p *fastjson.Parser) (line []byte)
 		sort.Strings(names)
 		items := make([][]byte, len(names))
 		for i, n := range names {
-			items[i] = pyx.JsonStr(n)
+			items[i] = pyx.JSONStr(n)
 		}
 		return Header(j, "need_models", pyx.Obj{{K: "models", V: pyx.EncodeArr(items)}})
 	}
 	storeResult(ctx, j, &js.deps, size, mtime, result)
-	h := Header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
+	h := Header(j, "ok", pyx.Obj{{K: "size", V: pyx.JSONInt(size)}, {K: "mtime_ns", V: pyx.JSONInt(mtime)}})
 	return append(append(h, '\t'), result...)
 }
 
@@ -440,20 +440,20 @@ func computeCountedJob(ctx *ComputeCtx, j ComputeJob, size, mtime int64, p *fast
 			if fe, ok := r.(pyx.FallbackErr); ok {
 				reason = fe.Reason
 			}
-			line = Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr(reason)}})
+			line = Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr(reason)}})
 		}
 	}()
 	f, err := os.Open(j.Src)
 	if err != nil {
-		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("open")}})
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr("open")}})
 	}
 	defer f.Close()
 	result := ComputeCounted(io.LimitReader(f, size), j.Reason == "1", p)
 	if st, err := os.Stat(j.Src); err != nil || st.Size() != size || st.ModTime().UnixNano() != mtime {
-		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JsonStr("changed")}})
+		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr("changed")}})
 	}
 	storeResult(ctx, j, nil, size, mtime, result)
-	h := Header(j, "ok", pyx.Obj{{K: "size", V: pyx.JsonInt(size)}, {K: "mtime_ns", V: pyx.JsonInt(mtime)}})
+	h := Header(j, "ok", pyx.Obj{{K: "size", V: pyx.JSONInt(size)}, {K: "mtime_ns", V: pyx.JSONInt(mtime)}})
 	return append(append(h, '\t'), result...)
 }
 

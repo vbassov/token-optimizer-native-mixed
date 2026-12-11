@@ -43,12 +43,12 @@ const mtStorePruneBudget = 5 * time.Second
 // either way (the Python file is deleted at cut-over), so it needs no plugin
 // root: the snapshot dir and the session stores do not depend on it.
 func mtReadCacheSetup() (snap string, present bool) {
-	if !platform.PtLocalHost() {
-		pyx.PtQFail(keepwarm.AvWhyRemoteHost)
+	if !platform.LocalHost() {
+		pyx.Fail(keepwarm.AvWhyRemoteHost)
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		pyx.PtQFail("snapshot dir")
+		pyx.Fail("snapshot dir")
 	}
 	return snap, true
 }
@@ -64,14 +64,14 @@ func mtSessionArg(args []string, def string) string {
 	return sid
 }
 
-// mtHandoff runs fn, turning a pyx.PtQFail into exit 75. An ledger.McFail is the
+// mtHandoff runs fn, turning a pyx.Fail into exit 75. An ledger.McFail is the
 // traceback of the read_cache.py child: measure.py ignores the child's exit
 // status, so the message goes to stderr and the exit stays 0.
 func mtHandoff(fn func() int) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch b := r.(type) {
-			case pyx.PtQUnsure:
+			case pyx.Unsure:
 				code = keepwarm.DmExitHandoff
 			case keepwarm.McBroken:
 				_, _ = io.WriteString(os.Stderr, "[Token Optimizer] error: "+b.Why+"\n")
@@ -108,11 +108,11 @@ func mtStoreSID(sid string) string {
 		return sid
 	}
 	if strings.HasSuffix(sid, "\n") && store.PtSessionIDOK(sid[:len(sid)-1]) {
-		pyx.PtQFail("session id with a trailing newline (SessionStore keeps it)")
+		pyx.Fail("session id with a trailing newline (SessionStore keeps it)")
 	}
 	var buf [6]byte
 	if _, err := rand.Read(buf[:]); err != nil {
-		pyx.PtQFail("no random source for the fallback session store")
+		pyx.Fail("no random source for the fallback session store")
 	}
 	return "fallback-" + hex.EncodeToString(buf[:])
 }
@@ -120,7 +120,7 @@ func mtStoreSID(sid string) string {
 func RunReadCacheClear(args []string) int {
 	sid := mtSessionArg(args, "all")
 	quiet := settings.ContainsStr(args, "--quiet") || settings.ContainsStr(args, "-q")
-	stderr := platform.PtTextStdout(os.Stderr)
+	stderr := platform.TextStdout(os.Stderr)
 	return mtHandoff(func() int {
 		snap, present := mtReadCacheSetup()
 		if !present {
@@ -207,21 +207,21 @@ func RunReadCacheStats(args []string) int {
 		defer s.Close()
 		db, err := s.Connect()
 		if err != nil {
-			pyx.PtQFail("session store connect failed")
+			pyx.Fail("session store connect failed")
 		}
 		rows, err := db.Query("SELECT file_path, read_count, tokens_est, ranges_seen FROM file_reads")
 		if err != nil {
-			pyx.PtQFail("file_reads query failed")
+			pyx.Fail("file_reads query failed")
 		}
 		type entry struct{ reads, tokens any }
 		files := map[string]entry{}
 		for _, r := range rows {
 			fp, ok := r[0].(string)
 			if !ok {
-				pyx.PtQFail("file_path that is not a str")
+				pyx.Fail("file_path that is not a str")
 			}
 			if b, isBlob := r[3].([]byte); isBlob && len(b) > 0 {
-				pyx.PtQFail("ranges_seen blob")
+				pyx.Fail("ranges_seen blob")
 			}
 			files[fp] = entry{r[1], r[2]}
 		}
@@ -231,7 +231,7 @@ func RunReadCacheStats(args []string) int {
 			tokens += mtPyInt(e.tokens)
 		}
 
-		decisions, reasons, replacements := pyx.JsonObj{}, pyx.JsonObj{}, pyx.JsonObj{}
+		decisions, reasons, replacements := pyx.Dict{}, pyx.Dict{}, pyx.Dict{}
 		var eligible, repeats, avoided int64
 		decDir := filepath.Join(snap, "read-cache", "decisions")
 		if err := store.MkdirLeafMode(decDir, 0o700); err != nil {
@@ -246,47 +246,47 @@ func RunReadCacheStats(args []string) int {
 					ledger.McFail("'utf-8' codec can't decode the decisions log " + lp)
 				}
 				for _, l := range pyx.SplitLines(pyx.SsDmnUniversalNewlines(string(raw))) {
-					v, ok := MtLoads(m, l)
+					v, ok := Loads(m, l)
 					if !ok {
 						continue
 					}
-					ev, ok := v.(pyx.JsonObj)
+					ev, ok := v.(pyx.Dict)
 					if !ok {
-						ledger.McFail(MtNoGet(v))
+						ledger.McFail(NoGet(v))
 					}
 					str := func(k string) string {
-						x := pyx.PtQGet(ev, k, "")
+						x := pyx.DictGetOr(ev, k, "")
 						if !pyx.PtQTruthy(x) {
 							return ""
 						}
-						return MtPyStr(x, m)
+						return PyStr(x, m)
 					}
-					decisions = MtInc(decisions, str("decision"), 1)
+					decisions = Inc(decisions, str("decision"), 1)
 					if rc := str("reason_code"); rc != "" {
-						reasons = MtInc(reasons, rc, 1)
+						reasons = Inc(reasons, rc, 1)
 					}
-					if rt := pyx.PtQGet(ev, "replacement_type", nil); pyx.PtQTruthy(rt) {
-						replacements = MtInc(replacements, MtPyStr(rt, m), 1)
+					if rt := pyx.DictGetOr(ev, "replacement_type", nil); pyx.PtQTruthy(rt) {
+						replacements = Inc(replacements, PyStr(rt, m), 1)
 					}
-					if pyx.PtQTruthy(pyx.PtQGet(ev, "eligible", nil)) {
+					if pyx.PtQTruthy(pyx.DictGetOr(ev, "eligible", nil)) {
 						eligible++
 					}
-					if mtPyInt(pyx.PtQGet(ev, "repeat_replacement_count", int64(0))) > 1 {
+					if mtPyInt(pyx.DictGetOr(ev, "repeat_replacement_count", int64(0))) > 1 {
 						repeats++
 					}
-					if pyx.PtQTruthy(pyx.PtQGet(ev, "actual_substitution", nil)) {
-						avoided += mtPyInt(pyx.PtQGet(ev, "net_saved_tokens_est", int64(0)))
+					if pyx.PtQTruthy(pyx.DictGetOr(ev, "actual_substitution", nil)) {
+						avoided += mtPyInt(pyx.DictGetOr(ev, "net_saved_tokens_est", int64(0)))
 					}
 				}
 			}
 		}
-		out = mtUnmaskDumped(quality.JsonDumpsIndent(pyx.JsonObj{
+		out = mtUnmaskDumped(quality.JsonDumpsIndent(pyx.Dict{
 			{K: "session_id", V: sid},
 			{K: "cached_files", V: int64(len(files))},
 			{K: "total_reads", V: reads},
 			{K: "total_tokens_cached", V: tokens},
 			{K: "decisions", V: decisions},
-			{K: "structure", V: pyx.JsonObj{
+			{K: "structure", V: pyx.Dict{
 				{K: "eligible_events", V: eligible},
 				{K: "repeat_replacement_events", V: repeats},
 				{K: "actual_tokens_avoided", V: avoided},
@@ -297,7 +297,7 @@ func RunReadCacheStats(args []string) int {
 		return 0
 	})
 	if code == 0 && out != "" {
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out)
+		_, _ = io.WriteString(platform.TextStdout(os.Stdout), out)
 	}
 	return code
 }

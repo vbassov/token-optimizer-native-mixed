@@ -61,7 +61,7 @@ func ptParseUnrangedCat(command, cwd string) (string, bool, bool) {
 	if len(stmts) == 0 {
 		return "", false, true
 	}
-	base, ok := platform.PtCatBaseDir(cwd)
+	base, ok := platform.CatBaseDir(cwd)
 	if !ok {
 		return "", false, false
 	}
@@ -73,7 +73,7 @@ func ptParseUnrangedCat(command, cwd string) (string, bool, bool) {
 		}
 		if len(remaining) == 0 && ptIsHarmlessPrefix(clean) {
 			if len(clean) == 2 && clean[0] == "cd" {
-				p, found, ok := platform.PtResolveBashPath(clean[1], base)
+				p, found, ok := platform.ResolveBashPath(clean[1], base)
 				if !ok {
 					return "", false, false
 				}
@@ -105,7 +105,7 @@ func ptParseUnrangedCat(command, cwd string) (string, bool, bool) {
 		strings.HasPrefix(target, "/dev/") {
 		return "", false, true
 	}
-	p, found, ok := platform.PtResolveBashPath(target, base)
+	p, found, ok := platform.ResolveBashPath(target, base)
 	if !ok {
 		return "", false, false
 	}
@@ -176,7 +176,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !ok {
 		return nil, false, false
 	}
-	if !found || fp == "" || platform.PtCatPathUnusable(fp) || transcript == "" {
+	if !found || fp == "" || platform.CatPathUnusable(fp) || transcript == "" {
 		return j, true, true
 	}
 	if tst, err := os.Stat(transcript); err != nil || !tst.Mode().IsRegular() {
@@ -189,7 +189,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !storepkg.PtSessionIDOK(storeID) {
 		return nil, false, false
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		return nil, false, false
 	}
@@ -197,7 +197,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	store := storepkg.NewPtStore(snap, storeID)
 	var rawCursor any
 	haveCursor := false
-	db, exists := platform.SqlConnectRO(store.DbPath, 50*time.Millisecond)
+	db, exists := platform.SQLConnectRO(store.DbPath, 50*time.Millisecond)
 	if exists {
 		defer db.Close()
 		if row, err := db.QueryRow("SELECT value FROM session_meta WHERE key = ?", "compact_scan_cursor"); err == nil && row != nil {
@@ -240,7 +240,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 			return nil, false, false
 		}
 	}
-	now := platform.PtNow()
+	now := platform.Now()
 	proves, ok := ptCatEntryProves(entry, st, tuid, now)
 	if !ok {
 		return nil, false, false
@@ -248,7 +248,7 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !proves {
 		readCount := int64(0)
 		if entry != nil {
-			n, ok := platform.SqlColInt(entry["read_count"])
+			n, ok := platform.SQLColInt(entry["read_count"])
 			if entry["read_count"] != nil && !ok {
 				return nil, false, false
 			}
@@ -266,26 +266,26 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !storepkg.PtSessionIDOK(sid) {
 		return nil, false, false
 	}
-	vis, eg := PtVisRegex(), PtEmitGateRegex()
+	vis, eg := VisRegex(), EmitGateRegex()
 	if vis == nil || eg == nil {
 		return nil, false, false
 	}
 	j.archive, j.sid = true, sid
 	j.key = analytics.PtSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
-	expand, ok := PtExpandCommand(j.key)
+	expand, ok := ExpandCommand(j.key)
 	if !ok {
 		return nil, false, false
 	}
-	if _, ok := redact.RedactCredentials(stdout, false); !ok {
+	if _, ok := redact.Credentials(stdout, false); !ok {
 		return nil, false, false
 	}
-	wrapped := ptEnforceBaselineSafe(vis, PtBuildArchivePointer(note, pyx.RuneLen(stdout), expand), stdout, true,
-		PtBuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
+	wrapped := ptEnforceBaselineSafe(vis, BuildArchivePointer(note, pyx.RuneLen(stdout), expand), stdout, true,
+		BuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
 	j.candidate = ptGateOrNone(eg, stdout, wrapped, "bash_reread_unchanged", "Bash", command, exitCode, true)
 	if j.candidate == "" {
 		return j, true, true
 	}
-	red, ok := redact.RedactCredentials(command, false)
+	red, ok := redact.Credentials(command, false)
 	if !ok {
 		return nil, false, false
 	}
@@ -308,7 +308,7 @@ func ptCatEntryProves(entry map[string]any, st os.FileInfo, tuid string, now flo
 		if v == nil {
 			return 0, true
 		}
-		return platform.SqlColInt(v)
+		return platform.SQLColInt(v)
 	}
 	mt, ok1 := num("mtime_ns")
 	sz, ok2 := num("size_bytes")
@@ -323,7 +323,7 @@ func ptCatEntryProves(entry map[string]any, st os.FileInfo, tuid string, now flo
 	}
 	full := false
 	if rs, ok := entry["ranges_seen"].(string); ok && rs != "" {
-		v, err := pyx.JsonLoads(rs)
+		v, err := pyx.Loads(rs)
 		if err == pyx.ErrPyJSONUnsure {
 			return false, false
 		}
@@ -388,7 +388,7 @@ func (j *ptCatJob) run(r *quality.PtRun, covSID string) string {
 				j.reset.Run(db, r.Snap, j.resetSID)
 			}
 			if j.upsert != nil {
-				if _, err := db.Exec(PtFileReadsUpsertSQL, j.upsert...); err == nil {
+				if _, err := db.Exec(FileReadsUpsertSQL, j.upsert...); err == nil {
 					_ = db.Commit()
 				} else {
 					_ = db.Rollback()
@@ -404,13 +404,13 @@ func (j *ptCatJob) run(r *quality.PtRun, covSID string) string {
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	PtLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "bash_reread_unchanged", SessionID: covSID, CommandPattern: j.logCommand,
+	LogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "bash_reread_unchanged", SessionID: covSID, CommandPattern: j.logCommand,
 		Tier: "measured", Verified: true, QualityPreserved: true,
-		OriginalTokens: pyx.PtEstimateTokens(j.stdout), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
+		OriginalTokens: pyx.EstimateTokens(j.stdout), CompressedTokens: pyx.EstimateTokens(j.candidate)})
 	return j.candidate
 }
 
-const PtFileReadsUpsertSQL = `INSERT INTO file_reads
+const FileReadsUpsertSQL = `INSERT INTO file_reads
                (file_path, mtime_ns, size_bytes, ranges_seen, tokens_est,
                 read_count, content_hash, last_access,
                 last_replacement_fingerprint, last_replacement_type,

@@ -63,7 +63,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 		filePath, ok = PrrResolveMissing(raw) // the file is gone again: resolve() still names it
 	}
 	if !ok {
-		platform.PtHandOff("edit_path")
+		platform.HandOff("edit_path")
 		return nil, false
 	}
 	sid := "unknown"
@@ -80,7 +80,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	if !store.PtSessionIDOK(sid) {
 		return nil, false
 	}
-	red, ok := redact.RedactCredentials(filePath, false)
+	red, ok := redact.Credentials(filePath, false)
 	if !ok {
 		return nil, false
 	}
@@ -88,23 +88,23 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	// refresh path, whose uncertain parts are checked now.
 	job := &ptInvalidateJob{sid: sid, filePath: filePath}
 	dbPath := store.NewPtStore(snap, sid).DbPath
-	if db, exists := platform.SqlConnectRO(dbPath, 50*time.Millisecond); exists {
+	if db, exists := platform.SQLConnectRO(dbPath, 50*time.Millisecond); exists {
 		defer db.Close()
 		row, err := db.QueryRow("SELECT 1 FROM file_reads WHERE file_path = ?", filePath)
 		if err != nil {
 			return nil, false
 		}
 		if row != nil {
-			rj, ok := PtRefreshPlan(filePath)
+			rj, ok := RefreshPlan(filePath)
 			if !ok {
-				platform.PtHandOff("edit_refresh")
+				platform.HandOff("edit_refresh")
 				return nil, false
 			}
 			job.refresh = rj
 		}
 		// A first-read marker is resolved natively (pt_invalidate_marker.go) when
 		// its Python outcome is exactly reproducible, else the edit goes to Python.
-		language := func() (string, bool) { return PtStructureLanguage(filePath) }
+		language := func() (string, bool) { return StructureLanguage(filePath) }
 		for _, mk := range ptMarkerKinds {
 			key := mk.kind + ":" + red
 			row, err := db.QueryRow("SELECT value FROM session_meta WHERE key = ?", key)
@@ -116,12 +116,12 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 			}
 			out, ok := ptPlanMarker(row[0], language)
 			if !ok || (out.action == ptMarkerResolve && !quality.PtCompressionLogSure()) {
-				platform.PtHandOff("edit_first_read_marker")
+				platform.HandOff("edit_first_read_marker")
 				return nil, false
 			}
 			if out.action != ptMarkerNothing {
-				if _, ok := redact.RedactCredentials(sid, false); !ok {
-					platform.PtHandOff("edit_first_read_marker")
+				if _, ok := redact.Credentials(sid, false); !ok {
+					platform.HandOff("edit_first_read_marker")
 					return nil, false
 				}
 				job.markers = append(job.markers, ptMarkerJob{key: key, tier: mk.tier, detail: mk.detail})
@@ -144,13 +144,13 @@ func (j *ptInvalidateJob) run(r *quality.PtRun) {
 	if v, present, err := s.GetMeta("reset_epoch"); err == nil {
 		var n int64
 		if present && v != nil {
-			if x, ok := platform.SqlColInt(v); ok {
+			if x, ok := platform.SQLColInt(v); ok {
 				n = x
 			}
 		}
 		epoch = &n
 	}
-	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "file_edit"}, {K: "fingerprint", V: analytics.PtSHA256Hex(j.filePath)}})
+	_ = s.Enqueue(pyx.Dict{{K: "kind", V: "file_edit"}, {K: "fingerprint", V: analytics.PtSHA256Hex(j.filePath)}})
 	// _resolve_first_read_shadow_on_edit: two redactions of the path, then the
 	// shadow and the active marker (pt_invalidate_marker.go).
 	r.RedactStatus()

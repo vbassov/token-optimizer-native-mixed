@@ -28,7 +28,7 @@ func SsMiscBaseEnv(c *settings.SsCtx) []string {
 func ssMiscRandHex(n int) string {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
-		pyx.PtQFail("os.urandom")
+		pyx.Fail("os.urandom")
 	}
 	return hex.EncodeToString(b)
 }
@@ -93,7 +93,7 @@ func SsMiscLockRelease(lock, token string) {
 	if err != nil {
 		return
 	}
-	if !pyx.PtASCII(string(data)) {
+	if !pyx.ASCII(string(data)) {
 		SsMiscAbortNow()
 	}
 	if pyx.StripSpace(strings.ReplaceAll(string(data), "\r\n", "\n")) == token {

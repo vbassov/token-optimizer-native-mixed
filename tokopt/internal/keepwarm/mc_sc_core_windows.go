@@ -21,7 +21,7 @@ type McScEnv struct {
 
 	// verdict, when set, is the verdict file as the pending scan will leave
 	// it (the recommendations refresh judges before it writes).
-	Verdict     pyx.JsonObj
+	Verdict     pyx.Dict
 	HaveVerdict bool
 }
 
@@ -30,7 +30,7 @@ func (x *McScEnv) Line(s string) { x.C.Out.WriteString(s + "\n") }
 // McScWith runs fn with the command context; every panic is a hand-off.
 // Output is buffered and written only when fn returns.
 func McScWith(args []string, fn func(x *McScEnv, rest []string) int) (code int) {
-	if !platform.PtLocalHost() {
+	if !platform.LocalHost() {
 		return AvNoPort(AvWhyRemoteHost) // _subagent_cache_claude_only() is False
 	}
 	root, rest := DmCLIFlags(args)
@@ -49,7 +49,7 @@ func McScWith(args []string, fn func(x *McScEnv, rest []string) int) (code int) 
 		if r := recover(); r != nil {
 			switch v := r.(type) {
 			case McBroken:
-				_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String()+"[Token Optimizer] error: "+v.Why+"\n")
+				_, _ = io.WriteString(platform.TextStdout(os.Stderr), c.Err.String()+"[Token Optimizer] error: "+v.Why+"\n")
 				code = 1
 			default:
 				code = AvNoPort(McPanicWhy(r))
@@ -57,7 +57,7 @@ func McScWith(args []string, fn func(x *McScEnv, rest []string) int) (code int) 
 		}
 	}()
 	code = fn(x, rest)
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stderr), c.Err.String())
 	return code
 }

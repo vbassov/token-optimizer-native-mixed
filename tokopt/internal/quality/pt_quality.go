@@ -71,7 +71,7 @@ func ptQualityMarkerName(in map[string]any) (string, bool) {
 
 // PtQualityIdle: the gate certainly returns without work.
 func PtQualityIdle(in map[string]any, now time.Time) bool {
-	if !platform.PtLocalHost() {
+	if !platform.LocalHost() {
 		return false // Cowork resolves the cache dir through plugin data
 	}
 	home, ok := platform.ClaudeHome()

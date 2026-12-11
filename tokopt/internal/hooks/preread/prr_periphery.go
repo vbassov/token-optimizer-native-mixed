@@ -130,19 +130,19 @@ func prrDemotedCohorts(snap string) (demoted map[[2]string]bool, all, ok bool) {
 	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
 		return nil, true, true // UnicodeDecodeError, or json.loads' "Unexpected UTF-8 BOM"
 	}
-	v, err := pyx.JsonLoads(string(raw))
+	v, err := pyx.Loads(string(raw))
 	if err != nil {
 		if err == pyx.ErrPyJSONUnsure {
 			return nil, false, false
 		}
 		return nil, true, true
 	}
-	d, isDict := v.(pyx.JsonObj)
+	d, isDict := v.(pyx.Dict)
 	if !isDict {
 		return nil, true, true
 	}
 	demoted = map[[2]string]bool{}
-	if dem, has := pyx.JsonObjGet(d, "demoted"); has {
+	if dem, has := pyx.DictGet(d, "demoted"); has {
 		l, isList := dem.([]any)
 		if !isList {
 			return nil, true, true
@@ -160,8 +160,8 @@ func prrDemotedCohorts(snap string) (demoted map[[2]string]bool, all, ok bool) {
 			demoted[[2]string{a, b}] = true
 		}
 	}
-	if rates, has := pyx.JsonObjGet(d, "edit_rates"); has {
-		if _, isDict := rates.(pyx.JsonObj); !isDict {
+	if rates, has := pyx.DictGet(d, "edit_rates"); has {
+		if _, isDict := rates.(pyx.Dict); !isDict {
 			return nil, true, true
 		}
 	}
@@ -183,11 +183,11 @@ func prrPlanPeriphery(job *checkpoint.PrrJob, filePath, language, band, content,
 	if !ok {
 		return nil, false
 	}
-	block, ok = redact.RdRedacted(block) // the outbound backstop; a refusal skips the block
+	block, ok = redact.Redacted(block) // the outbound backstop; a refusal skips the block
 	if !ok || block == "" {
 		return nil, true
 	}
-	text := "[Token Optimizer] Periphery skeletons for " + redact.RdSafePath(codesum.PrrBaseName(filePath)) +
+	text := "[Token Optimizer] Periphery skeletons for " + redact.SafePath(codesum.PrrBaseName(filePath)) +
 		" (one-hop relations: " + strconv.Itoa(len(related)) + "). The file you opened is served " +
 		"in full; these are bounded maps of related files." + "\n\n" + block
 	limit := prrMaxAddlContext
@@ -201,11 +201,11 @@ func prrPlanPeriphery(job *checkpoint.PrrJob, filePath, language, band, content,
 		return nil, false
 	}
 	p := &checkpoint.PrrPeriphery{Shown: shown, Language: language, Band: band, ToolUseID: toolUseID}
-	p.StdoutJSON = pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: text}}}}, true, false)
+	p.StdoutJSON = pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: text}}}}, true, false)
 	for _, s := range shown {
-		safe, ok := redact.RedactCredentials(s, false)
+		safe, ok := redact.Credentials(s, false)
 		if !ok {
-			codemap.PrrHandOff(redact.RdRefusalTag())
+			codemap.PrrHandOff(redact.RefusalTag())
 			return nil, false
 		}
 		p.Keys = append(p.Keys, "active_fr:"+safe)
@@ -214,7 +214,7 @@ func prrPlanPeriphery(job *checkpoint.PrrJob, filePath, language, band, content,
 }
 
 // run writes what _inject_periphery_skeletons writes after its checks.
-func prrPeripheryRun(p *checkpoint.PrrPeriphery, j *checkpoint.PrrJob, db *platform.SqlDB, stdout io.Writer) {
+func prrPeripheryRun(p *checkpoint.PrrPeriphery, j *checkpoint.PrrJob, db *platform.SQLDB, stdout io.Writer) {
 	_, _ = io.WriteString(stdout, p.StdoutJSON+"\n")
 	writeMarkers(p, db)
 	prrRecordExposures(j.Snap, j.Sid, p.ToolUseID, p.Shown, p.Language, p.Band)
@@ -225,9 +225,9 @@ func prrPeripheryRun(p *checkpoint.PrrPeriphery, j *checkpoint.PrrJob, db *platf
 // When the transaction cannot start (the store stays locked past its busy
 // timeout), SQLite rolls it back on an error, or the commit fails, each key
 // is tried on its own, as the per-key commits did before.
-func writeMarkers(p *checkpoint.PrrPeriphery, db *platform.SqlDB) {
+func writeMarkers(p *checkpoint.PrrPeriphery, db *platform.SQLDB) {
 	put := func(key string) error {
-		value := pyx.JsonDumps(pyx.JsonObj{{K: "ts", V: platform.PtNow()}, {K: "lang", V: p.Language}, {K: "band", V: p.Band}, {K: "resolved", V: int64(0)}}, true, false)
+		value := pyx.Dumps(pyx.Dict{{K: "ts", V: platform.Now()}, {K: "lang", V: p.Language}, {K: "band", V: p.Band}, {K: "resolved", V: int64(0)}}, true, false)
 		_, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value)
 		return err
 	}
@@ -261,7 +261,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 	if sessionID == "" || toolUseID == "" {
 		return
 	}
-	str := func(s string) string { return pyx.JsonDumps(s, true, false) }
+	str := func(s string) string { return pyx.Dumps(s, true, false) }
 	compact := func(items ...string) string {
 		parts := make([]string, len(items))
 		for i, it := range items {
@@ -282,7 +282,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 			`,"tool_use_id":` + str(prrHexSHA(toolUseID)) +
 			`,"path_id":` + str(prrHexSHA(compact(sessionID, path))) +
 			`,"language":` + str(language) + `,"band":` + str(band) +
-			`,"timestamp":` + pyx.Repr(platform.PtNow()) + `,"arm":"map","read_confirmed":false}` + prrNewline())
+			`,"timestamp":` + pyx.Repr(platform.Now()) + `,"arm":"map","read_confirmed":false}` + prrNewline())
 	}
 	if b.Len() == 0 {
 		return
@@ -291,7 +291,7 @@ func prrRecordExposures(snap, sessionID, toolUseID string, shown []string, langu
 	if err := store.MkdirLeafMode(dir, 0o700); err != nil {
 		return
 	}
-	_ = platform.PtAppendLog(filepath.Join(dir, "periphery_exposures.jsonl"), []byte(b.String()), 0o600, platform.PtLogCapPeriphery)
+	_ = platform.AppendLog(filepath.Join(dir, "periphery_exposures.jsonl"), []byte(b.String()), 0o600, platform.PtLogCapPeriphery)
 }
 
 // ---- structure_map.resolve_one_hop_relationships --------------------------------------
@@ -491,7 +491,7 @@ func prrModuleCandidates(module, base string) ([]string, bool) {
 	}
 	b := base
 	for _, p := range parts {
-		if !pyx.PtASCII(p) || !prrPlainComponent(p) {
+		if !pyx.ASCII(p) || !prrPlainComponent(p) {
 			codemap.PrrHandOff("periphery_module") // a name the parser may have normalized, or Windows may respell
 			return nil, false
 		}
@@ -587,7 +587,7 @@ func prrJSSpecCandidates(spec, base string) ([]string, bool) {
 		target = prrPathJoin(target, part)
 	}
 	suffix := prrNameSuffix(codesum.PrrBaseName(target))
-	if !pyx.PtASCII(suffix) {
+	if !pyx.ASCII(suffix) {
 		codemap.PrrHandOff("periphery_spec")
 		return nil, false
 	}
@@ -632,7 +632,7 @@ func prrPeripheryBlock(related []string) (string, []string, bool) {
 		if s == nil || s.Text == "" {
 			continue
 		}
-		chunk := "# periphery: " + redact.RdSafePath(codesum.PrrBaseName(raw)) + " (" + s.ReplacementType + ")\n" + s.Text
+		chunk := "# periphery: " + redact.SafePath(codesum.PrrBaseName(raw)) + " (" + s.ReplacementType + ")\n" + s.Text
 		n := pyx.RuneLen(chunk)
 		if total+n > prrPeripheryBudget {
 			break
@@ -691,7 +691,7 @@ func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*codesum.PrrSummary
 		return nil, true
 	}
 	rawText := strings.ReplaceAll(strings.ReplaceAll(pyx.CmDecodeUTF8Replace(b), "\r\n", "\n"), "\r", "\n")
-	safe, ok := redact.RdRedactForCut(rawText, redact.RdNoCut, redact.RdCutMargin, nil)
+	safe, ok := redact.ForCut(rawText, redact.RdNoCut, redact.CutMargin, nil)
 	if !ok {
 		return nil, true
 	}
@@ -707,7 +707,7 @@ func prrSummarizeFile(raw string, budget *prrRelatedBudget) (*codesum.PrrSummary
 
 // prrSummarizeText is summarize_code_file(path, content=text).
 func prrSummarizeText(raw, text string) (*codesum.PrrSummary, bool) {
-	s, ok := codesum.PrrSummarize(raw, text, 0, 0, pyx.PtEstimateTokens(text), int64(len(text)))
+	s, ok := codesum.PrrSummarize(raw, text, 0, 0, pyx.EstimateTokens(text), int64(len(text)))
 	if !ok {
 		codemap.PrrHandOff("periphery_structure")
 		return nil, false
@@ -795,7 +795,7 @@ func prrRawMapShowsNone(removed []string, mapText string, budget *prrRelatedBudg
 			return false
 		}
 		piece := cases.Fold().String(r)
-		words := append(posttool.PtMatchStrs(prrWordRe(), piece, 0), posttool.PtMatchStrs(prrPunctWordRe(), piece, 0)...)
+		words := append(posttool.MatchStrs(prrWordRe(), piece, 0), posttool.MatchStrs(prrPunctWordRe(), piece, 0)...)
 		for _, w := range words {
 			if strings.Contains(text, w) {
 				return false
@@ -820,7 +820,7 @@ func prrNothingToHide(text string, budget *prrRelatedBudget) bool {
 	var held []string
 	seen := map[string]bool{}
 	size := int64(len(text))
-	for _, p := range posttool.PtMatchStrs(re, text, 0) {
+	for _, p := range posttool.MatchStrs(re, text, 0) {
 		if !seen[p] {
 			seen[p] = true
 			held = append(held, p)
@@ -830,12 +830,12 @@ func prrNothingToHide(text string, budget *prrRelatedBudget) bool {
 	if budget != nil && !budget.spend(size) {
 		return false
 	}
-	safe, ok := redact.RdRedactForCut(text, redact.RdNoCut, redact.RdCutMargin, nil)
+	safe, ok := redact.ForCut(text, redact.RdNoCut, redact.CutMargin, nil)
 	if !ok {
 		return false
 	}
 	for _, p := range held {
-		if s, ok := redact.RdRedactForCut(p, redact.RdNoCut, redact.RdCutMargin, nil); !ok || s != p {
+		if s, ok := redact.ForCut(p, redact.RdNoCut, redact.CutMargin, nil); !ok || s != p {
 			return false
 		}
 	}

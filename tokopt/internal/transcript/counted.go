@@ -257,11 +257,11 @@ func (w *countedWalk) marker(line []byte) {
 	if !bytes.Contains(line, tagArchived) {
 		return
 	}
-	ts := pyx.JsonNull
+	ts := pyx.JSONNull
 	if w.lastSet {
-		ts = pyx.JsonStr(w.lastISO)
+		ts = pyx.JSONStr(w.lastISO)
 	}
-	tok := pyx.JsonNull
+	tok := pyx.JSONNull
 	if m := countedMarkerRx().FindSubmatchIndex(line); m != nil && m[2] >= 0 {
 		ds := strings.ReplaceAll(string(line[m[2]:m[3]]), ",", "")
 		if ds == "" || len(ds) > 18 {
@@ -269,7 +269,7 @@ func (w *countedWalk) marker(line []byte) {
 			return
 		}
 		n, _ := strconv.ParseInt(ds, 10, 64)
-		tok = pyx.JsonInt(max(1, n/4))
+		tok = pyx.JSONInt(max(1, n/4))
 	}
 	w.markers = append(w.markers, pyx.EncodeArr([][]byte{ts, tok}))
 }
@@ -370,10 +370,10 @@ func (w *countedWalk) record(rec pyx.Val) {
 	if rid != "" {
 		w.seen[rid] = countedSeen{len(w.turns), parts}
 	}
-	nt.model = pyx.JsonNull
+	nt.model = pyx.JSONNull
 	if pyx.IsStr(rawModel) {
 		if s := pyx.StrVal(rawModel); !strings.HasPrefix(s, "<") {
-			nt.model, nt.modelTrue = pyx.JsonStr(s), s != ""
+			nt.model, nt.modelTrue = pyx.JSONStr(s), s != ""
 		}
 	}
 	w.turns = append(w.turns, nt)
@@ -384,18 +384,18 @@ func (w *countedWalk) encode() (turns, compacts, markers []byte) {
 	sort.SliceStable(w.compacts, func(a, b int) bool { return w.compacts[a].sec < w.compacts[b].sec })
 	items := make([][]byte, len(w.turns))
 	for i, t := range w.turns {
-		prompt, cc := pyx.JsonNull, pyx.JsonNull
+		prompt, cc := pyx.JSONNull, pyx.JSONNull
 		if t.hasPrompt {
-			prompt = pyx.JsonInt(t.prompt)
-			cc = pyx.EncodeArr([][]byte{pyx.JsonInt(t.cc[0]), pyx.JsonInt(t.cc[1]), pyx.JsonInt(t.cc[2]), pyx.JsonInt(t.cc[3])})
+			prompt = pyx.JSONInt(t.prompt)
+			cc = pyx.EncodeArr([][]byte{pyx.JSONInt(t.cc[0]), pyx.JSONInt(t.cc[1]), pyx.JSONInt(t.cc[2]), pyx.JSONInt(t.cc[3])})
 		}
-		items[i] = pyx.EncodeArr([][]byte{pyx.JsonStr(t.iso), t.model, prompt, cc})
+		items[i] = pyx.EncodeArr([][]byte{pyx.JSONStr(t.iso), t.model, prompt, cc})
 	}
 	cs := make([][]byte, len(w.compacts))
 	for i, c := range w.compacts {
-		cs[i] = pyx.JsonStr(c.iso)
+		cs[i] = pyx.JSONStr(c.iso)
 	}
-	markers = pyx.JsonNull
+	markers = pyx.JSONNull
 	if w.markersOK {
 		markers = pyx.EncodeArr(w.markers)
 	}
@@ -479,10 +479,10 @@ func (x *countedIndex) record(rec pyx.Val) {
 			if !pyx.IsStr(id) {
 				pyx.Fb("non-string tool id") // dict key semantics of other types are not ported
 			}
-			command := pyx.JsonNull
+			command := pyx.JSONNull
 			if in := pyx.Get(block, "input"); pyx.IsObj(in) && pyx.Truthy(in) {
 				if c := pyx.Get(in, "command"); pyx.IsStr(c) {
-					command = pyx.JsonStr(pyx.StrVal(c))
+					command = pyx.JSONStr(pyx.StrVal(c))
 				}
 			}
 			x.uses[pyx.StrVal(id)] = countedUse{pyx.RawOrNullV(pyx.Get(block, "name")), command}
@@ -501,18 +501,18 @@ func (x *countedIndex) record(rec pyx.Val) {
 			continue
 		}
 		tid := pyx.Get(block, "tool_use_id")
-		tidOut := pyx.JsonNull
-		name, command := pyx.JsonNull, pyx.JsonNull
+		tidOut := pyx.JSONNull
+		name, command := pyx.JSONNull, pyx.JSONNull
 		if !pyx.IsNone(tid) {
 			if !pyx.IsStr(tid) {
 				pyx.Fb("non-string tool_use_id")
 			}
-			tidOut = pyx.JsonStr(pyx.StrVal(tid))
+			tidOut = pyx.JSONStr(pyx.StrVal(tid))
 			if u, ok := x.uses[pyx.StrVal(tid)]; ok {
 				name, command = u.name, u.command
 			}
 		}
-		size := pyx.JsonNull
+		size := pyx.JSONNull
 		if text := strings.Join(countedTexts(pyx.Get(block, "content")), "\n"); strings.Contains(text, "Full result archived") {
 			window := lastRunes(text, 2000)
 			if !pointerWindowSafe(window) {
@@ -524,10 +524,10 @@ func (x *countedIndex) record(rec pyx.Val) {
 					pyx.Fb("pointer size")
 				}
 				n, _ := strconv.ParseInt(ds, 10, 64)
-				size = pyx.JsonInt(n)
+				size = pyx.JSONInt(n)
 			}
 		}
-		x.results = append(x.results, pyx.EncodeArr([][]byte{pyx.JsonStr(iso), tidOut, name, command, size}))
+		x.results = append(x.results, pyx.EncodeArr([][]byte{pyx.JSONStr(iso), tidOut, name, command, size}))
 	}
 }
 

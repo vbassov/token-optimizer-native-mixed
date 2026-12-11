@@ -29,15 +29,15 @@ import (
 
 // DbSvEstColdRefresh is the cold_guard_estimated value on_savings_refresh leaves in the
 // dashboard payload, memoized per build. The merged view must be computed first.
-func DbSvEstColdRefresh(c *dbcore.DbCtx) pyx.JsonObj {
+func DbSvEstColdRefresh(c *dbcore.Ctx) pyx.Dict {
 	merged := DbSvEstMerged(c, c.SavingsDays(), "")
 	return c.Memo("db_sv_est.cold_refresh", func() any {
 		DbSvEstColdResolve(c)
-		handover, _ := pyx.JsonObjGet(merged, "handover_rerun")
-		modFresh, _ := pyx.JsonObjGet(merged, "mod_fresh_estimated")
-		h, _ := handover.(pyx.JsonObj)
+		handover, _ := pyx.DictGet(merged, "handover_rerun")
+		modFresh, _ := pyx.DictGet(merged, "mod_fresh_estimated")
+		h, _ := handover.(pyx.Dict)
 		return dbSvEstColdGuard(c, c.SavingsDays(), "", h, modFresh)
-	}).(pyx.JsonObj)
+	}).(pyx.Dict)
 }
 
 // dbSvEstColdMarkerNames is cold_guard._marker_paths(directory).
@@ -57,7 +57,7 @@ func dbSvEstColdMarkerNames(dir string) []string {
 
 // dbSvEstColdReadMarker is cold_guard._read_marker(path); missing reports
 // FileNotFoundError, ok=false any other OSError / ValueError.
-func dbSvEstColdReadMarker(path string) (marker pyx.JsonObj, missing, ok bool) {
+func dbSvEstColdReadMarker(path string) (marker pyx.Dict, missing, ok bool) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return nil, os.IsNotExist(err), false
@@ -65,11 +65,11 @@ func dbSvEstColdReadMarker(path string) (marker pyx.JsonObj, missing, ok bool) {
 	if !utf8.Valid(raw) || strings.HasPrefix(string(raw), "\xef\xbb\xbf") {
 		return nil, false, false
 	}
-	v, jerr := pyx.JsonLoads(string(raw))
+	v, jerr := pyx.Loads(string(raw))
 	if jerr == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("db_sv_est_cold_marker_json_unsure")
+		pyx.Fail("db_sv_est_cold_marker_json_unsure")
 	}
-	o, isObj := v.(pyx.JsonObj)
+	o, isObj := v.(pyx.Dict)
 	if jerr != nil || !isObj {
 		return nil, false, false
 	}
@@ -77,7 +77,7 @@ func dbSvEstColdReadMarker(path string) (marker pyx.JsonObj, missing, ok bool) {
 }
 
 // dbSvEstColdLease is cold_guard._marker_lock(facade, directory).
-func dbSvEstColdLease(dir string) *platform.PtLease { return PtColdMarkersLease(dir) }
+func dbSvEstColdLease(dir string) *platform.Lease { return PtColdMarkersLease(dir) }
 
 // dbSvEstColdPrune is cold_guard._prune(facade, directory, now).
 func dbSvEstColdPrune(dir string, now float64) {
@@ -111,8 +111,8 @@ func dbSvEstColdPrune(dir string, now float64) {
 }
 
 // DbSvEstColdResolve is cold_guard.resolve(facade, now).
-func DbSvEstColdResolve(c *dbcore.DbCtx) {
-	now := float64(dbcore.DbEpoch(c.Now()))
+func DbSvEstColdResolve(c *dbcore.Ctx) {
+	now := float64(dbcore.Epoch(c.Now()))
 	dir := filepath.Join(c.SnapshotDir, "cold-guard")
 	dbSvEstColdPrune(dir, now)
 	var projects map[string]string
@@ -123,24 +123,24 @@ func DbSvEstColdResolve(c *dbcore.DbCtx) {
 			continue
 		}
 		// The pending blocks, by position: previous_blocks[i], or -1 for the marker itself.
-		pending := func(b any) (pyx.JsonObj, bool) {
-			o, isObj := b.(pyx.JsonObj)
+		pending := func(b any) (pyx.Dict, bool) {
+			o, isObj := b.(pyx.Dict)
 			if !isObj {
 				return nil, false
 			}
-			told, isNum := pyx.PtQNumOf(pyx.PtQGet(o, "told_at", nil))
-			choice := pyx.PtQGet(o, "choice", nil)
+			told, isNum := pyx.NumOf(pyx.DictGetOr(o, "told_at", nil))
+			choice := pyx.DictGetOr(o, "choice", nil)
 			return o, isNum && pyx.LE(pyx.I(dbSvEstColdChoiceWindow), pyx.SubN(pyx.Fl(now), told)) &&
 				choice != "continue" && choice != "compact"
 		}
-		prior, _ := pyx.PtQGet(marker, "previous_blocks", []any{}).([]any)
+		prior, _ := pyx.DictGetOr(marker, "previous_blocks", []any{}).([]any)
 		var at []int
 		for i, b := range prior {
 			if _, yes := pending(b); yes {
 				at = append(at, i)
 			}
 		}
-		if pyx.PtQGet(marker, "kind", nil) == "block" {
+		if pyx.DictGetOr(marker, "kind", nil) == "block" {
 			if _, yes := pending(marker); yes {
 				at = append(at, -1)
 			}
@@ -151,41 +151,41 @@ func DbSvEstColdResolve(c *dbcore.DbCtx) {
 		if projects == nil {
 			projects = dbSvEstColdProjects(c)
 		}
-		before := collect.ColTailDumpsCompact(marker)
+		before := collect.TailDumpsCompact(marker)
 		prior = append([]any(nil), prior...)
 		for _, i := range at {
 			block := marker
 			if i >= 0 {
-				block = prior[i].(pyx.JsonObj)
+				block = prior[i].(pyx.Dict)
 			}
 			var project string
-			switch id := pyx.PtQGet(block, "project_id", nil).(type) {
+			switch id := pyx.DictGetOr(block, "project_id", nil).(type) {
 			case string:
 				project = projects[id]
-			case []any, pyx.JsonObj:
-				pyx.PtQFail("db_sv_est_cold_project_id") // dict.get(unhashable): TypeError
+			case []any, pyx.Dict:
+				pyx.Fail("db_sv_est_cold_project_id") // dict.get(unhashable): TypeError
 			}
 			outcome := dbSvEstColdChoice(c, project, block)
-			var next pyx.JsonObj
+			var next pyx.Dict
 			for _, kv := range block {
 				if kv.K == "fresh_session_id" || kv.K == "handover" {
-					if _, has := pyx.JsonObjGet(outcome, kv.K); !has {
+					if _, has := pyx.DictGet(outcome, kv.K); !has {
 						continue
 					}
 				}
 				next = append(next, kv)
 			}
 			for _, kv := range outcome {
-				next = collect.ColTailObjSet(next, kv.K, kv.V)
+				next = collect.TailObjSet(next, kv.K, kv.V)
 			}
 			if i >= 0 {
 				prior[i] = next
-				marker = collect.ColTailObjSet(append(pyx.JsonObj(nil), marker...), "previous_blocks", prior)
+				marker = collect.TailObjSet(append(pyx.Dict(nil), marker...), "previous_blocks", prior)
 			} else {
 				marker = next
 			}
 		}
-		after := collect.ColTailDumpsCompact(marker)
+		after := collect.TailDumpsCompact(marker)
 		if after != before {
 			dbSvEstColdRewrite(dir, path, before, after)
 		}
@@ -204,14 +204,14 @@ func dbSvEstColdRewrite(dir, path, before, after string) {
 	if !ok && !missing {
 		return
 	}
-	if collect.ColTailDumpsCompact(current) != before {
+	if collect.TailDumpsCompact(current) != before {
 		return
 	}
 	_ = platform.WriteFileAtomicSync(path, []byte(after), 0o600)
 }
 
 // dbSvEstColdProjects maps _project_id(p) to every real directory under projects/.
-func dbSvEstColdProjects(c *dbcore.DbCtx) map[string]string {
+func dbSvEstColdProjects(c *dbcore.Ctx) map[string]string {
 	out := map[string]string{}
 	root := filepath.Join(c.ClaudeDir, "projects")
 	entries, err := os.ReadDir(root)
@@ -233,7 +233,7 @@ func dbSvEstColdProjects(c *dbcore.DbCtx) map[string]string {
 
 // dbSvEstColdRows is cold_guard._rows(facade, path): the main-session rows that carry a
 // timestamp, until yield returns false. An error is the OSError of the read.
-func dbSvEstColdRows(c *dbcore.DbCtx, path string, yield func(stamp float64, row pyx.JsonObj) bool) error {
+func dbSvEstColdRows(c *dbcore.Ctx, path string, yield func(stamp float64, row pyx.Dict) bool) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
@@ -248,21 +248,21 @@ func dbSvEstColdRows(c *dbcore.DbCtx, path string, yield func(stamp float64, row
 		// Text mode: "\r\n" and a lone "\r" end a line too.
 		for _, line := range strings.Split(strings.TrimSuffix(strings.TrimSuffix(chunk, "\n"), "\r"), "\r") {
 			if !utf8.ValidString(line) {
-				pyx.PtQFail("db_sv_est_cold_transcript_bytes") // errors="replace"
+				pyx.Fail("db_sv_est_cold_transcript_bytes") // errors="replace"
 			}
 			if strings.HasPrefix(line, "\xef\xbb\xbf") {
 				continue
 			}
-			v, jerr := pyx.JsonLoads(line)
+			v, jerr := pyx.Loads(line)
 			if jerr == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("db_sv_est_cold_transcript_json")
+				pyx.Fail("db_sv_est_cold_transcript_json")
 			}
-			row, isObj := v.(pyx.JsonObj)
-			if jerr != nil || !isObj || pyx.PtQTruthy(pyx.PtQGet(row, "isSidechain", nil)) ||
-				pyx.PtQTruthy(pyx.PtQGet(row, "agentId", nil)) || pyx.PtQTruthy(pyx.PtQGet(row, "teamName", nil)) {
+			row, isObj := v.(pyx.Dict)
+			if jerr != nil || !isObj || pyx.PtQTruthy(pyx.DictGetOr(row, "isSidechain", nil)) ||
+				pyx.PtQTruthy(pyx.DictGetOr(row, "agentId", nil)) || pyx.PtQTruthy(pyx.DictGetOr(row, "teamName", nil)) {
 				continue
 			}
-			stamp := quality.KeepwarmEpoch(c.Env, UpsPyOr(pyx.PtQGet(row, "timestamp", nil), pyx.PtQGet(row, "ts", nil)))
+			stamp := quality.KeepwarmEpoch(c.Env, UpsPyOr(pyx.DictGetOr(row, "timestamp", nil), pyx.DictGetOr(row, "ts", nil)))
 			if stamp != nil && !yield(*stamp, row) {
 				return nil
 			}
@@ -274,24 +274,24 @@ func dbSvEstColdRows(c *dbcore.DbCtx, path string, yield func(stamp float64, row
 }
 
 // dbSvEstColdUsage is cold_guard._assistant_usage(row).
-func dbSvEstColdUsage(row pyx.JsonObj) (usage pyx.JsonObj, model any, ok bool) {
-	msg, isMsg := pyx.PtQGet(row, "message", nil).(pyx.JsonObj)
-	if pyx.PtQGet(row, "type", nil) != "assistant" || !isMsg {
+func dbSvEstColdUsage(row pyx.Dict) (usage pyx.Dict, model any, ok bool) {
+	msg, isMsg := pyx.DictGetOr(row, "message", nil).(pyx.Dict)
+	if pyx.DictGetOr(row, "type", nil) != "assistant" || !isMsg {
 		return nil, nil, false
 	}
-	usage, isUsage := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj)
-	model = UpsPyOr(pyx.PtQGet(msg, "model", nil), pyx.PtQGet(row, "model", nil))
+	usage, isUsage := pyx.DictGetOr(msg, "usage", nil).(pyx.Dict)
+	model = UpsPyOr(pyx.DictGetOr(msg, "model", nil), pyx.DictGetOr(row, "model", nil))
 	return usage, model, isUsage && len(usage) > 0 && model != "<synthetic>"
 }
 
 // dbSvEstColdUserText is cold_guard._user_text(row); ok=false is None.
-func dbSvEstColdUserText(row pyx.JsonObj) (string, bool) {
-	msg, isMsg := pyx.PtQGet(row, "message", nil).(pyx.JsonObj)
-	if pyx.PtQGet(row, "type", nil) != "user" || pyx.PtQTruthy(pyx.PtQGet(row, "isMeta", nil)) ||
-		pyx.PtQTruthy(pyx.PtQGet(row, "isCompactSummary", nil)) || !isMsg || pyx.PtQGet(msg, "role", nil) != "user" {
+func dbSvEstColdUserText(row pyx.Dict) (string, bool) {
+	msg, isMsg := pyx.DictGetOr(row, "message", nil).(pyx.Dict)
+	if pyx.DictGetOr(row, "type", nil) != "user" || pyx.PtQTruthy(pyx.DictGetOr(row, "isMeta", nil)) ||
+		pyx.PtQTruthy(pyx.DictGetOr(row, "isCompactSummary", nil)) || !isMsg || pyx.DictGetOr(msg, "role", nil) != "user" {
 		return "", false
 	}
-	switch content := pyx.PtQGet(msg, "content", nil).(type) {
+	switch content := pyx.DictGetOr(msg, "content", nil).(type) {
 	case string:
 		head := pyx.StripSpaceLeft(content)
 		if strings.HasPrefix(head, "<command-name>") || strings.HasPrefix(head, "<local-command-stdout>") {
@@ -301,11 +301,11 @@ func dbSvEstColdUserText(row pyx.JsonObj) (string, bool) {
 	case []any:
 		texts := make([]string, 0, len(content))
 		for _, part := range content {
-			o, isObj := part.(pyx.JsonObj)
-			if !isObj || pyx.PtQGet(o, "type", nil) != "text" {
+			o, isObj := part.(pyx.Dict)
+			if !isObj || pyx.DictGetOr(o, "type", nil) != "text" {
 				return "", true
 			}
-			text, isStr := pyx.PtQGet(o, "text", nil).(string)
+			text, isStr := pyx.DictGetOr(o, "text", nil).(string)
 			if !isStr {
 				return "", true
 			}
@@ -317,18 +317,18 @@ func dbSvEstColdUserText(row pyx.JsonObj) (string, bool) {
 }
 
 // dbSvEstColdHandover is cold_guard._handover(facade, usage, model).
-func dbSvEstColdHandover(usage pyx.JsonObj, model any) pyx.JsonObj {
-	splits, _ := pyx.PtQGet(usage, "cache_creation", nil).(pyx.JsonObj)
+func dbSvEstColdHandover(usage pyx.Dict, model any) pyx.Dict {
+	splits, _ := pyx.DictGetOr(usage, "cache_creation", nil).(pyx.Dict)
 	count := func(key string) int64 {
-		return max(0, pyx.PtQSafeInt(UpsPyOr(pyx.PtQGet(splits, key, nil), pyx.PtQGet(usage, key, nil))))
+		return max(0, pyx.PtQSafeInt(UpsPyOr(pyx.DictGetOr(splits, key, nil), pyx.DictGetOr(usage, key, nil))))
 	}
 	hour, short := count("ephemeral_1h_input_tokens"), count("ephemeral_5m_input_tokens")
-	total := pyx.PtQSafeInt(pyx.PtQGet(usage, "cache_creation_input_tokens", nil))
+	total := pyx.PtQSafeInt(pyx.DictGetOr(usage, "cache_creation_input_tokens", nil))
 	var id any // _model_id(model)
 	if s, isStr := model.(string); isStr && UpsColdModelRe().MatchString(s) {
 		id = s
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "model", V: id},
 		{K: "context", V: quality.PtQContextTokenCount(usage)},
 		{K: "write_1h", V: hour},
@@ -339,8 +339,8 @@ func dbSvEstColdHandover(usage pyx.JsonObj, model any) pyx.JsonObj {
 
 // dbSvEstColdFresh is cold_guard._fresh_session(facade, project, old, block): the one new
 // session that re-sent the held prompt inside the choice window, nil for none or two.
-func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) pyx.JsonObj {
-	fingerprint, isStr := pyx.PtQGet(block, "prompt_fingerprint", nil).(string)
+func dbSvEstColdFresh(c *dbcore.Ctx, project, old string, block pyx.Dict) pyx.Dict {
+	fingerprint, isStr := pyx.DictGetOr(block, "prompt_fingerprint", nil).(string)
 	if !isStr || !dbSvEstColdFingerprintRe().MatchString(fingerprint) {
 		return nil
 	}
@@ -349,14 +349,14 @@ func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) p
 	if err != nil {
 		return nil
 	}
-	told, _ := pyx.PtQNumOf(pyx.PtQGet(block, "told_at", nil))
+	told, _ := pyx.NumOf(pyx.DictGetOr(block, "told_at", nil))
 	until := pyx.AddN(told, pyx.I(dbSvEstColdChoiceWindow))
 	inWindow := func(stamp float64) bool { return pyx.LE(told, pyx.Fl(stamp)) && pyx.LE(pyx.Fl(stamp), until) }
 	entries, err := os.ReadDir(project)
 	if err != nil {
 		return nil
 	}
-	var candidate pyx.JsonObj
+	var candidate pyx.Dict
 	for _, e := range entries {
 		name := e.Name()
 		stem, isLog := strings.CutSuffix(strings.ToLower(name), ".jsonl")
@@ -370,8 +370,8 @@ func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) p
 			continue
 		}
 		matched, twice := false, false
-		var handover pyx.JsonObj
-		readErr := dbSvEstColdRows(c, path, func(stamp float64, row pyx.JsonObj) bool {
+		var handover pyx.Dict
+		readErr := dbSvEstColdRows(c, path, func(stamp float64, row pyx.Dict) bool {
 			usage, model, isReply := dbSvEstColdUsage(row)
 			if matched { // the first reply after the re-sent prompt prices the handover
 				if isReply {
@@ -387,7 +387,7 @@ func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) p
 			if !isPrompt {
 				return true
 			}
-			digest := collect.ColBlake2bKeyed([]byte(pyx.StripSpace(prompt)), key, 32)
+			digest := collect.Blake2bKeyed([]byte(pyx.StripSpace(prompt)), key, 32)
 			if salt+":"+hex.EncodeToString(digest) != fingerprint {
 				return false
 			}
@@ -399,9 +399,9 @@ func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) p
 		}
 		if matched {
 			// A read error while looking for the reply keeps the candidate without one.
-			candidate = pyx.JsonObj{{K: "fresh_session_id", V: stem}}
+			candidate = pyx.Dict{{K: "fresh_session_id", V: stem}}
 			if handover != nil && readErr == nil {
-				candidate = append(candidate, pyx.JsonKV{K: "handover", V: handover})
+				candidate = append(candidate, pyx.DictItem{K: "handover", V: handover})
 			}
 		}
 	}
@@ -409,9 +409,9 @@ func dbSvEstColdFresh(c *dbcore.DbCtx, project, old string, block pyx.JsonObj) p
 }
 
 // dbSvEstColdChoice is cold_guard._choice(facade, project, block); project "" is None.
-func dbSvEstColdChoice(c *dbcore.DbCtx, project string, block pyx.JsonObj) pyx.JsonObj {
-	unknown := pyx.JsonObj{{K: "choice", V: "unknown"}}
-	sid, isStr := pyx.PtQGet(block, "session_id", nil).(string)
+func dbSvEstColdChoice(c *dbcore.Ctx, project string, block pyx.Dict) pyx.Dict {
+	unknown := pyx.Dict{{K: "choice", V: "unknown"}}
+	sid, isStr := pyx.DictGetOr(block, "session_id", nil).(string)
 	if project == "" || !isStr || !UpsSessionIDRe().MatchString(sid) {
 		return unknown
 	}
@@ -419,14 +419,14 @@ func dbSvEstColdChoice(c *dbcore.DbCtx, project string, block pyx.JsonObj) pyx.J
 	if info, err := os.Lstat(old); err == nil && info.Mode()&os.ModeSymlink != 0 {
 		return unknown
 	}
-	told, _ := pyx.PtQNumOf(pyx.PtQGet(block, "told_at", nil))
+	told, _ := pyx.NumOf(pyx.DictGetOr(block, "told_at", nil))
 	until := pyx.AddN(told, pyx.I(dbSvEstColdChoiceWindow))
 	compact, answered := false, false
-	err := dbSvEstColdRows(c, old, func(stamp float64, row pyx.JsonObj) bool {
+	err := dbSvEstColdRows(c, old, func(stamp float64, row pyx.Dict) bool {
 		if !pyx.LE(told, pyx.Fl(stamp)) || !pyx.LE(pyx.Fl(stamp), until) {
 			return true
 		}
-		if pyx.PtQGet(row, "type", nil) == "system" && pyx.PtQGet(row, "subtype", nil) == "compact_boundary" {
+		if pyx.DictGetOr(row, "type", nil) == "system" && pyx.DictGetOr(row, "subtype", nil) == "compact_boundary" {
 			compact = true
 		}
 		_, _, answered = dbSvEstColdUsage(row)
@@ -434,14 +434,14 @@ func dbSvEstColdChoice(c *dbcore.DbCtx, project string, block pyx.JsonObj) pyx.J
 	})
 	switch {
 	case answered && compact:
-		return pyx.JsonObj{{K: "choice", V: "compact"}}
+		return pyx.Dict{{K: "choice", V: "compact"}}
 	case answered:
-		return pyx.JsonObj{{K: "choice", V: "continue"}}
+		return pyx.Dict{{K: "choice", V: "continue"}}
 	case err != nil:
 		return unknown
 	}
 	if fresh := dbSvEstColdFresh(c, project, sid+".jsonl", block); fresh != nil {
-		return append(pyx.JsonObj{{K: "choice", V: "fresh"}}, fresh...)
+		return append(pyx.Dict{{K: "choice", V: "fresh"}}, fresh...)
 	}
 	return unknown
 }

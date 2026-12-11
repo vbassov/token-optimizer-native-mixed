@@ -25,7 +25,7 @@ func ssEHDashboardStale(c *settings.SsCtx) {
 	if !settings.SsMiscExists(html) || c.Lean {
 		return
 	}
-	version := SsDmnVersion(c)
+	version := DmnVersion(c)
 	if ssDashFresh(html, version) {
 		return
 	}
@@ -38,7 +38,7 @@ func ssEHDashboardStale(c *settings.SsCtx) {
 func ssDashFresh(html, version string) bool {
 	meta := strings.TrimSuffix(html, filepath.Ext(html)) + ".meta.json"
 	if settings.SsMiscExists(meta) {
-		f := platform.PtQReadJSON(meta, false)
+		f := platform.ReadJSONOrSkip(meta, false)
 		if f.State != platform.JsonFileOK {
 			return false
 		}
@@ -49,24 +49,24 @@ func ssDashFresh(html, version string) bool {
 		return false
 	}
 	if strings.ContainsAny(version, "\r\n�") {
-		pyx.PtQFail("version text the legacy dashboard scan cannot match byte-wise")
+		pyx.Fail("version text the legacy dashboard scan cannot match byte-wise")
 	}
 	return bytes.Contains(data, []byte(`"version": "`+version+`"`)) && bytes.Contains(data, []byte(ssDashShape))
 }
 
 // ssDashMetaIsFresh is runtime._dashboard_meta_is_fresh(meta).
 func ssDashMetaIsFresh(v any, version string) bool {
-	meta, ok := v.(pyx.JsonObj)
+	meta, ok := v.(pyx.Dict)
 	if !ok {
 		return false
 	}
-	mv, _ := pyx.JsonObjGet(meta, "version")
+	mv, _ := pyx.DictGet(meta, "version")
 	existing, okE := ssParseSemver(mv)
 	mine, okM := ssParseSemver(version)
 	if okE && okM && ssSemverGreater(existing, mine) {
 		return true
 	}
-	ms, _ := pyx.JsonObjGet(meta, "shape")
+	ms, _ := pyx.DictGet(meta, "shape")
 	return ledger.SsPyEq(mv, version) && ledger.SsPyEq(ms, ssDashShape)
 }
 
@@ -76,14 +76,14 @@ func ssParseSemver(v any) ([3]int64, bool) {
 	switch x := v.(type) {
 	case string:
 		s = x
-	case nil, bool, []any, pyx.JsonObj:
+	case nil, bool, []any, pyx.Dict:
 		return [3]int64{}, false // "None" / "True" / a repr: int() fails
 	case json.Number:
-		s = pyx.PtQStr(x)
+		s = pyx.Str(x)
 	case float64:
 		s = pyx.FloatStr(x)
 	default:
-		pyx.PtQFail("_parse_semver of an unexpected type")
+		pyx.Fail("_parse_semver of an unexpected type")
 	}
 	core := strings.TrimLeft(pyx.StripSpace(s), "vV")
 	core, _, _ = strings.Cut(core, "+")

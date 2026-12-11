@@ -21,7 +21,7 @@ import (
 // PostToolUse tick still hand a cold cache to Python.
 
 // coldQualitySummary is the quality_summary of a cold cache, nil for none.
-func coldQualitySummary(e *platform.Env, file string) pyx.JsonObj {
+func coldQualitySummary(e *platform.Env, file string) pyx.Dict {
 	qd, _ := ParseJSONLForQualityRaw(e, file, nil)
 	if qd == nil {
 		return nil

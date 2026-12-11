@@ -20,7 +20,7 @@ import (
 )
 
 // DbBuildFileCache is the cache of the dashboard build in progress (nil outside
-// one): dbBuild opens it once, and scans that have no dbcore.DbCtx at hand (the
+// one): dbBuild opens it once, and scans that have no dbcore.Ctx at hand (the
 // counted walk) use it through here. One SQLite file instead of a file per
 // entry: on Windows each file open costs about 2 ms.
 var DbBuildFileCache *DbFileCache

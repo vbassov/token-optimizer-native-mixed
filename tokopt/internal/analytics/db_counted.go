@@ -48,7 +48,7 @@ import (
 )
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{
+	dbcore.Register(dbcore.Unit{
 		ID:    "savings-counted",
 		Keys:  []string{"savings.counted_cumulative", "savings.counted_period", "savings.token_type_breakdown"},
 		Build: dbCountedBuild,
@@ -65,35 +65,35 @@ const dbCountedMethod = "removals x deduped turns to next real compaction, " +
 var dbCountedRowColumns = []string{"event_key", "source", "session_uuid", "event_ts", "event_month", "tokens",
 	"oneshot_usd", "reread_tokens", "reread_usd", "turns_counted", "transcript_mtime", "computed_at"}
 
-func dbCountedBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
+func dbCountedBuild(c *dbcore.Ctx) (pyx.Dict, error) {
 	// Each call is wrapped in `except Exception: {"available": False}`; the summary
 	// itself returns that for the exceptions it catches and hands off the rest.
 	cumulative := DbCountedSummary(c, 0, false)
 	period := DbCountedSummary(c, c.SavingsDays(), true)
 	breakdown, ok := dbcore.DbGet(period, "token_type_breakdown")
 	if !ok {
-		breakdown = pyx.JsonObj{}
+		breakdown = pyx.Dict{}
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "savings.counted_cumulative", V: cumulative},
 		{K: "savings.counted_period", V: period},
-		{K: "savings.token_type_breakdown", V: dbcore.DbCopy(breakdown)},
+		{K: "savings.token_type_breakdown", V: dbcore.Copy(breakdown)},
 	}, nil
 }
 
 // dbCountedGuard turns what the reused collect code raises into the summary's except
 // branch (dbcore.ColCtdAbort: a sqlite3.Error, TypeError or ValueError) or a hand-off.
-func dbCountedGuard(out *pyx.JsonObj) {
+func dbCountedGuard(out *pyx.Dict) {
 	switch r := recover().(type) {
 	case nil:
 	case dbcore.ColCtdAbort:
-		*out = pyx.JsonObj{{K: "available", V: false}}
+		*out = pyx.Dict{{K: "available", V: false}}
 	case store.ColHandoff:
-		pyx.PtQFail("db_counted_" + dbcore.ColReasonSlug(r.Why))
+		pyx.Fail("db_counted_" + dbcore.ColReasonSlug(r.Why))
 	case store.ColDBError:
-		pyx.PtQFail("db_counted_db_error")
+		pyx.Fail("db_counted_db_error")
 	case pyx.FallbackErr:
-		pyx.PtQFail("db_counted_" + dbcore.ColReasonSlug(r.Reason))
+		pyx.Fail("db_counted_" + dbcore.ColReasonSlug(r.Reason))
 	default:
 		panic(r)
 	}
@@ -102,11 +102,11 @@ func dbCountedGuard(out *pyx.JsonObj) {
 // DbCountedSummary mirrors savings._counted_cumulative_summary(days, now=None): the
 // lifetime removal cohort (hasDays false) or the removals made in the last max(1, days)
 // days, with their later rereads. Reads stored rows only (never walks transcripts).
-func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonObj) {
+func DbCountedSummary(c *dbcore.Ctx, days int64, hasDays bool) (out pyx.Dict) {
 	if st, err := os.Stat(c.TrendsDB); err != nil {
-		return pyx.JsonObj{{K: "available", V: false}} // not TRENDS_DB.exists()
+		return pyx.Dict{{K: "available", V: false}} // not TRENDS_DB.exists()
 	} else if !st.Mode().IsRegular() {
-		pyx.PtQFail("db_counted_trends_db_not_a_file")
+		pyx.Fail("db_counted_trends_db_not_a_file")
 	}
 	defer dbCountedGuard(&out)
 	endUS := c.Now().UnixMicro()
@@ -114,14 +114,14 @@ func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 	if hasDays {
 		n := max(1, days)
 		if n > 700_000 {
-			pyx.PtQFail("db_counted_window_overflow") // timedelta / datetime range
+			pyx.Fail("db_counted_window_overflow") // timedelta / datetime range
 		}
 		startUS = endUS - n*86_400_000_000
 	}
 	DbCountedInitDB(c)
 	db, err := c.DB()
 	if err != nil {
-		pyx.PtQFail("db_counted_trends_unreadable")
+		pyx.Fail("db_counted_trends_unreadable")
 	}
 	sel := dbCountedSelectedRows(db)
 
@@ -157,7 +157,7 @@ func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 		if ok {
 			month = dbCountedMonthKey{s: dbCountedMonthOf(us)}
 		}
-		n := dbcore.DbPricingPyInt(e.Tok)
+		n := dbcore.PricingPyInt(e.Tok)
 		missing.add(month, n)
 		allMissing = append(allMissing, n)
 	}
@@ -168,12 +168,12 @@ func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 
 	awaiting, sessions := 0, map[string]bool{}
 	for _, row := range rows {
-		if !dbcore.DbPricingSQLTruthy(row["session_uuid"]) || !dbCountedAwaitsRescore(row) {
+		if !dbcore.PricingSQLTruthy(row["session_uuid"]) || !dbCountedAwaitsRescore(row) {
 			continue
 		}
 		uuid, isStr := row["session_uuid"].(string)
 		if !isStr {
-			pyx.PtQFail("db_counted_session_uuid_type")
+			pyx.Fail("db_counted_session_uuid_type")
 		}
 		awaiting++
 		sessions[uuid] = true
@@ -185,7 +185,7 @@ func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 			continue
 		}
 		mediaRows++
-		if n := dbcore.DbPricingPyInt(row["tokens"]); n > 0 {
+		if n := dbcore.PricingPyInt(row["tokens"]); n > 0 {
 			mediaPriced++
 			mediaTokens = pyx.AddN(pyx.I(mediaTokens), pyx.I(n)).I
 		}
@@ -209,12 +209,12 @@ func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 		case string:
 			key = dbCountedMonthKey{s: m}
 		default:
-			pyx.PtQFail("db_counted_event_month_type") // sorted() would compare mixed types
+			pyx.Fail("db_counted_event_month_type") // sorted() would compare mixed types
 		}
 		byMonth.add(key, row)
 	}
 	keys := dbCountedSortedMonths(byMonth.order, missing.order)
-	months, monthly := pyx.JsonObj{}, pyx.JsonObj{}
+	months, monthly := pyx.Dict{}, pyx.Dict{}
 	firstMonth, haveFirst := "", false
 	for _, k := range keys {
 		r := dbCountedRollup(c, db, byMonth.rows[k], memo)
@@ -223,10 +223,10 @@ func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 		if k.none {
 			name = "null" // json.dumps writes the None key as "null"
 		} else if k.s == "null" && byMonth.has(dbCountedMonthKey{none: true}, missing) {
-			pyx.PtQFail("db_counted_month_key_collision")
+			pyx.Fail("db_counted_month_key_collision")
 		}
-		months = append(months, pyx.JsonKV{K: name, V: pyx.RoundN(pyx.Fl(r.totalUSD), 2).F})
-		monthly = append(monthly, pyx.JsonKV{K: name, V: r.obj()})
+		months = append(months, pyx.DictItem{K: name, V: pyx.RoundN(pyx.Fl(r.totalUSD), 2).F})
+		monthly = append(monthly, pyx.DictItem{K: name, V: r.obj()})
 		if !k.none && k.s != "" && (!haveFirst || k.s < firstMonth) {
 			firstMonth, haveFirst = k.s, true
 		}
@@ -243,12 +243,12 @@ func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 	var computedAt any
 	for _, row := range rows {
 		v := row["computed_at"]
-		if !dbcore.DbPricingSQLTruthy(v) {
+		if !dbcore.PricingSQLTruthy(v) {
 			continue
 		}
 		s, isStr := v.(string)
 		if !isStr {
-			pyx.PtQFail("db_counted_computed_at_type")
+			pyx.Fail("db_counted_computed_at_type")
 		}
 		if cur, ok := computedAt.(string); !ok || s > cur {
 			computedAt = s
@@ -264,32 +264,32 @@ func DbCountedSummary(c *dbcore.DbCtx, days int64, hasDays bool) (out pyx.JsonOb
 	}
 	out = totals.obj()
 	out = append(out,
-		pyx.JsonKV{K: "available", V: true},
-		pyx.JsonKV{K: "attribution", V: "removal_time"},
-		pyx.JsonKV{K: "token_type_breakdown", V: dbCountedTokenTypes(rows)},
-		pyx.JsonKV{K: "period_start", V: periodStart},
-		pyx.JsonKV{K: "period_end", V: dbCountedISOUTC(endUS)},
-		pyx.JsonKV{K: "window_start", V: windowStart},
-		pyx.JsonKV{K: "months", V: months},
-		pyx.JsonKV{K: "monthly_coverage", V: monthly},
-		pyx.JsonKV{K: "marker_backfill_done", V: done},
-		pyx.JsonKV{K: "computed_at", V: computedAt},
-		pyx.JsonKV{K: "remeasuring", V: len(sessions) > 0},
-		pyx.JsonKV{K: "remeasuring_sessions", V: int64(len(sessions))},
-		pyx.JsonKV{K: "remeasuring_events", V: int64(awaiting)},
-		pyx.JsonKV{K: "media_archive_events", V: mediaRows},
-		pyx.JsonKV{K: "media_priced_events", V: mediaPriced},
-		pyx.JsonKV{K: "media_removed_tokens", V: mediaTokens},
-		pyx.JsonKV{K: "media_note", V: mediaNote},
-		pyx.JsonKV{K: "orphaned_rows_excluded", V: int64(sel.orphaned)},
-		pyx.JsonKV{K: "method", V: dbCountedMethod},
+		pyx.DictItem{K: "available", V: true},
+		pyx.DictItem{K: "attribution", V: "removal_time"},
+		pyx.DictItem{K: "token_type_breakdown", V: dbCountedTokenTypes(rows)},
+		pyx.DictItem{K: "period_start", V: periodStart},
+		pyx.DictItem{K: "period_end", V: dbCountedISOUTC(endUS)},
+		pyx.DictItem{K: "window_start", V: windowStart},
+		pyx.DictItem{K: "months", V: months},
+		pyx.DictItem{K: "monthly_coverage", V: monthly},
+		pyx.DictItem{K: "marker_backfill_done", V: done},
+		pyx.DictItem{K: "computed_at", V: computedAt},
+		pyx.DictItem{K: "remeasuring", V: len(sessions) > 0},
+		pyx.DictItem{K: "remeasuring_sessions", V: int64(len(sessions))},
+		pyx.DictItem{K: "remeasuring_events", V: int64(awaiting)},
+		pyx.DictItem{K: "media_archive_events", V: mediaRows},
+		pyx.DictItem{K: "media_priced_events", V: mediaPriced},
+		pyx.DictItem{K: "media_removed_tokens", V: mediaTokens},
+		pyx.DictItem{K: "media_note", V: mediaNote},
+		pyx.DictItem{K: "orphaned_rows_excluded", V: int64(sel.orphaned)},
+		pyx.DictItem{K: "method", V: dbCountedMethod},
 	)
 	return out
 }
 
 // DbCountedInitDB is the summary's `conn = _init_trends_db()`: nothing on a current
 // database, the native create/migrate otherwise (once per build: afterwards it is current).
-func DbCountedInitDB(c *dbcore.DbCtx) {
+func DbCountedInitDB(c *dbcore.Ctx) {
 	ok := c.Memo("db_counted.init_trends_db", func() any {
 		if c.Env == nil || c.Env.TrendsDB == nil {
 			return false
@@ -301,7 +301,7 @@ func DbCountedInitDB(c *dbcore.DbCtx) {
 		return store.TrendsReady(c.Env)
 	}).(bool)
 	if !ok {
-		pyx.PtQFail("db_counted_init_trends_db")
+		pyx.Fail("db_counted_init_trends_db")
 	}
 }
 
@@ -315,11 +315,11 @@ type dbCountedSel struct {
 }
 
 // dbCountedSelectedRows mirrors counted_closes.selected_rows(facade, conn).
-func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
+func dbCountedSelectedRows(db *platform.SQLDB) dbCountedSel {
 	if !store.ColEnsureCountedViews(db) {
 		// Python's own connection creates the TEMP views; a failure here would only be
 		// this read-only connection's and would silently switch to the raw tables.
-		pyx.PtQFail("db_counted_views_unavailable")
+		pyx.Fail("db_counted_views_unavailable")
 	}
 	excluded := map[string]bool{}
 	for _, t := range [][2]string{{"se", "savings_events"}, {"ce", "compression_events"}} {
@@ -334,7 +334,7 @@ func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
 		for _, r := range rs {
 			s, isStr := r[0].(string)
 			if !isStr {
-				pyx.PtQFail("db_counted_excluded_key_type")
+				pyx.Fail("db_counted_excluded_key_type")
 			}
 			excluded[s] = true
 		}
@@ -343,7 +343,7 @@ func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
 	if len(list) > 0 {
 		for _, col := range dbCountedRowColumns {
 			if _, ok := list[0][col]; !ok {
-				pyx.PtQFail("db_counted_row_without_" + col) // KeyError
+				pyx.Fail("db_counted_row_without_" + col) // KeyError
 			}
 		}
 	}
@@ -368,13 +368,13 @@ func dbCountedSelectedRows(db *platform.SqlDB) dbCountedSel {
 func dbCountedKey(row ledger.ColCtdRow) string {
 	s, isStr := row["event_key"].(string)
 	if !isStr {
-		pyx.PtQFail("db_counted_event_key_type")
+		pyx.Fail("db_counted_event_key_type")
 	}
 	return s
 }
 
 // dbCountedOrphanedKeys mirrors counted_pricing_v5.orphaned_keys(stored, candidate_keys, conn).
-func dbCountedOrphanedKeys(db *platform.SqlDB, list []ledger.ColCtdRow, candidates map[string]bool) map[string]bool {
+func dbCountedOrphanedKeys(db *platform.SQLDB, list []ledger.ColCtdRow, candidates map[string]bool) map[string]bool {
 	present := map[string]bool{}
 	for _, t := range [][2]string{{"se", "savings_events"}, {"ce", "compression_events"}} {
 		rs, err := db.Query("SELECT id FROM main." + t[1])
@@ -387,7 +387,7 @@ func dbCountedOrphanedKeys(db *platform.SqlDB, list []ledger.ColCtdRow, candidat
 		for _, r := range rs {
 			id, isInt := r[0].(int64)
 			if !isInt {
-				pyx.PtQFail("db_counted_event_id_type")
+				pyx.Fail("db_counted_event_id_type")
 			}
 			present[t[0]+":"+strconv.FormatInt(id, 10)] = true
 		}
@@ -431,7 +431,7 @@ func dbCountedMarkerStamp(v any) (int64, bool) {
 		}
 		return ledger.ColCtdParseISO(s)
 	}
-	pyx.PtQFail("db_counted_marker_timestamp_type") // str() of a number may parse as a basic ISO date
+	pyx.Fail("db_counted_marker_timestamp_type") // str() of a number may parse as a basic ISO date
 	return 0, false
 }
 
@@ -442,7 +442,7 @@ func dbCountedISOUTC(us int64) string { return ledger.ColCtdISO(us) + "+00:00" }
 func dbCountedMonthOf(us int64) string {
 	t := time.UnixMicro(us).UTC()
 	if t.Year() < 1000 {
-		pyx.PtQFail("db_counted_strftime_short_year")
+		pyx.Fail("db_counted_strftime_short_year")
 	}
 	m := strconv.Itoa(int(t.Month()))
 	if len(m) == 1 {
@@ -516,7 +516,7 @@ func dbCountedSortedMonths(a, b []dbCountedMonthKey) []dbCountedMonthKey {
 		}
 	}
 	if seen[dbCountedMonthKey{none: true}] && seen[dbCountedMonthKey{s: ""}] {
-		pyx.PtQFail("db_counted_month_none_and_empty")
+		pyx.Fail("db_counted_month_none_and_empty")
 	}
 	sort.SliceStable(keys, func(i, j int) bool { return keys[i].s < keys[j].s })
 	return keys

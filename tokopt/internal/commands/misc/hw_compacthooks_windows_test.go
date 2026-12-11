@@ -117,10 +117,10 @@ func TestHwFossilIsRemovedNotRewritten(t *testing.T) {
 	}}
 
 	v, _ := settingspkg.SsReadSettingsChecked(c)
-	settings, _ := v.(pyx.JsonObj)
+	settings, _ := v.(pyx.Dict)
 	res := &settingspkg.SsHHealFossilResult{}
 	out, changed := settingspkg.SsHHealApplyFossil(c, settings, res)
-	got := pyx.JsonDumps(out, true, false)
+	got := pyx.Dumps(out, true, false)
 	if !changed || res.Removed != 1 {
 		t.Fatalf("changed=%v removed=%d", changed, res.Removed)
 	}

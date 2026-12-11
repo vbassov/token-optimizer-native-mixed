@@ -21,7 +21,7 @@ import (
 // nothing twice.
 
 // dbGapKeepwarmDetect mirrors keepwarm_detect_realized(now=now) with records=None.
-func dbGapKeepwarmDetect(c *dbcore.DbCtx, now float64) {
+func dbGapKeepwarmDetect(c *dbcore.Ctx, now float64) {
 	e := dbDetectColEnv(c)
 	dk := &keepwarm.DkModCtx{E: e, Snap: c.SnapshotDir}
 	k := &keepwarm.McKwt{X: &keepwarm.McScEnv{E: e, Dk: dk}, Dk: dk, Snap: c.SnapshotDir,
@@ -33,17 +33,17 @@ func dbGapKeepwarmDetect(c *dbcore.DbCtx, now float64) {
 		rows := dk.LoadLedgerRows()
 		booked = map[string]bool{}
 		for _, r := range rows {
-			if st := pyx.PtQGet(r, "status", nil); keepwarm.DkModStrIs(st, "realized") || keepwarm.DkModStrIs(st, "loss") {
-				if key := pyx.PtQGet(r, "pause_key", nil); pyx.PtQTruthy(key) {
+			if st := pyx.DictGetOr(r, "status", nil); keepwarm.DkModStrIs(st, "realized") || keepwarm.DkModStrIs(st, "loss") {
+				if key := pyx.DictGetOr(r, "pause_key", nil); pyx.PtQTruthy(key) {
 					booked[quality.PtQPyStr(key)] = true
 				}
 			}
 		}
 		proved = map[string][]any{}
 		for _, r := range rows {
-			if keepwarm.DkModStrIs(pyx.PtQGet(r, "source", nil), "keepwarm-headless") && keepwarm.DkModStrIs(pyx.PtQGet(r, "status", nil), "ok") &&
-				pyx.PtQGet(r, "proof", nil) == true {
-				key := keepwarm.DkKwKey(pyx.PtQGet(r, "pause_key", nil))
+			if keepwarm.DkModStrIs(pyx.DictGetOr(r, "source", nil), "keepwarm-headless") && keepwarm.DkModStrIs(pyx.DictGetOr(r, "status", nil), "ok") &&
+				pyx.DictGetOr(r, "proof", nil) == true {
+				key := keepwarm.DkKwKey(pyx.DictGetOr(r, "pause_key", nil))
 				proved[key] = append(proved[key], keepwarm.DkKwGet(r, "ts"))
 			}
 		}
@@ -57,8 +57,8 @@ func dbGapKeepwarmDetect(c *dbcore.DbCtx, now float64) {
 			// except Exception: one scrubbed scheduler log line, then continue.
 			func() {
 				defer func() { _ = recover() }()
-				k.LogAppend(pyx.JsonObj{{K: "ts", V: now}, {K: "event", V: "detect_realized_error"},
-					{K: "session_id", V: keepwarm.DkModHead(quality.PtQPyStr(pyx.PtQGet(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
+				k.LogAppend(pyx.Dict{{K: "ts", V: now}, {K: "event", V: "detect_realized_error"},
+					{K: "session_id", V: keepwarm.DkModHead(quality.PtQPyStr(pyx.DictGetOr(rec, "session_id", nil)), 64)}, {K: "error", V: exc}})
 			}()
 		}
 	}
@@ -66,18 +66,18 @@ func dbGapKeepwarmDetect(c *dbcore.DbCtx, now float64) {
 
 // dbGapKeepwarmOne runs one pass of the record loop: the exception class Python's per-record
 // except would catch, "" when the pass ended normally. A value the port cannot judge hands off.
-func dbGapKeepwarmOne(k *keepwarm.McKwt, rec pyx.JsonObj, now float64, booked map[string]bool, proved map[string][]any) (exc string) {
+func dbGapKeepwarmOne(k *keepwarm.McKwt, rec pyx.Dict, now float64, booked map[string]bool, proved map[string][]any) (exc string) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch x := r.(type) {
 			case dbcore.DkModExc:
 				exc = x.Class
-			case pyx.PtQUnsure:
-				pyx.PtQFail("db_gap_keepwarm_" + dbcore.ColReasonSlug(x.Why))
+			case pyx.Unsure:
+				pyx.Fail("db_gap_keepwarm_" + dbcore.ColReasonSlug(x.Why))
 			case store.ColHandoff:
-				pyx.PtQFail("db_gap_keepwarm_" + dbcore.ColReasonSlug(x.Why))
+				pyx.Fail("db_gap_keepwarm_" + dbcore.ColReasonSlug(x.Why))
 			default:
-				pyx.PtQFail("db_gap_keepwarm_record_unsure")
+				pyx.Fail("db_gap_keepwarm_record_unsure")
 			}
 		}
 	}()

@@ -81,9 +81,9 @@ func ssMiscRemoveFile(p string) bool {
 	return os.Remove(p) == nil
 }
 
-// SsMiscGlob is Path(dir).glob(prefix + "*" + suffix) on Windows (case
+// MiscGlob is Path(dir).glob(prefix + "*" + suffix) on Windows (case
 // insensitive), in os.scandir order. A missing directory yields nothing.
-func SsMiscGlob(dir, prefix, suffix string) []string {
+func MiscGlob(dir, prefix, suffix string) []string {
 	entries, err := settings.PtReadDirUnsorted(dir)
 	if err != nil {
 		return nil
@@ -104,7 +104,7 @@ func ssEHWinWelcome(c *settings.SsCtx) {
 	if pyx.PtQTruthy(c.ReadConfigFlag("v52_windows_welcome_shown", false)) {
 		return
 	}
-	selfcheck := "python3 \"" + SsDmnMeasurePy(c) + "\""
+	selfcheck := "python3 \"" + DmnMeasurePy(c) + "\""
 	if dbcore.RpScriptGone(c.Plan.Root, "measure.py") {
 		selfcheck = settings.PtShellPath(settings.RpBinPath(c.Plan.Root))
 	}
@@ -120,7 +120,7 @@ func ssEHV5Welcome(c *settings.SsCtx) {
 	if c.Lean || pyx.PtQTruthy(c.ReadConfigFlag("v5_welcome_shown", false)) {
 		return
 	}
-	c.Warn(SsV5WelcomeText(c))
+	c.Warn(V5WelcomeText(c))
 	c.WriteConfigFlag("v5_welcome_shown", true)
 }
 
@@ -129,7 +129,7 @@ func ssEHAutoupdateNudge(c *settings.SsCtx) {
 	alreadyShown := c.ReadConfigFlag("autoupdate_nudge_shown", false)
 	qbDisabled := c.ReadConfigFlag("quality_bar_disabled", false)
 	if !c.Lean && settings.SsIsRunningFromPluginCache(c) && !pyx.PtQTruthy(alreadyShown) && !pyx.PtQTruthy(qbDisabled) {
-		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage",
+		c.Print(pyx.Dumps(pyx.Dict{{K: "systemMessage",
 			V: "  [Token Optimizer] First-run tip: enable auto-update for this marketplace\n" +
 				"  so you get bug fixes automatically. In Claude Code:\n\n" +
 				"      /plugin  ->  Marketplaces  ->  alexgreensh-token-optimizer\n" +
@@ -141,9 +141,9 @@ func ssEHAutoupdateNudge(c *settings.SsCtx) {
 // ssEHDataMigration is the one-time copy of the legacy data into the plugin
 // data dir, marked by <plugin data>/.migrated.
 func ssEHDataMigration(c *settings.SsCtx) {
-	target, ok := platform.PtPluginDataDir()
+	target, ok := platform.PluginDataDir()
 	if !ok {
-		pyx.PtQFail("plugin data dir this port cannot resolve")
+		pyx.Fail("plugin data dir this port cannot resolve")
 	}
 	if target == "" {
 		return
@@ -212,7 +212,7 @@ func ssEHTmpCleanup(c *settings.SsCtx) {
 		{c.Home, ".settings-", ".json"},
 		{filepath.Join(c.Env.CacheDir, "checkpoints"), ".checkpoint-", ".md"},
 	} {
-		for _, f := range SsMiscGlob(dir[0], dir[1], dir[2]) {
+		for _, f := range MiscGlob(dir[0], dir[1], dir[2]) {
 			st, err := os.Stat(f)
 			if err != nil {
 				continue
@@ -229,7 +229,7 @@ func ssEHTmpCleanup(c *settings.SsCtx) {
 func ssEHPrune(c *settings.SsCtx) {
 	cutoff := analytics.SsMiscNowS() - 7*86400
 	func() {
-		files := SsMiscGlob(c.Env.CacheDir, "quality-cache-", ".json")
+		files := MiscGlob(c.Env.CacheDir, "quality-cache-", ".json")
 		mt := make([]float64, len(files))
 		for i, f := range files {
 			st, err := os.Stat(f)
@@ -251,7 +251,7 @@ func ssEHPrune(c *settings.SsCtx) {
 	}()
 	decisions := filepath.Join(c.Snap, "read-cache", "decisions")
 	if platform.IsDirFollow(decisions) {
-		for _, f := range SsMiscGlob(decisions, "", ".jsonl") {
+		for _, f := range MiscGlob(decisions, "", ".jsonl") {
 			if st, err := os.Stat(f); err == nil && hookmisc.SsMiscMtime(st) < cutoff {
 				ssMiscRemoveFile(f)
 			}

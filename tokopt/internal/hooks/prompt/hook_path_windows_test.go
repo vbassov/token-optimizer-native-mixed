@@ -23,7 +23,7 @@ func TestHookResolveNonStrictRefusesDanglingLink(t *testing.T) {
 		}
 	}
 	link := filepath.Join(proj, "link")
-	testkit.SnLinkDir(t, link, outside)
+	testkit.LinkDir(t, link, outside)
 	in := filepath.Join(link, "x.jsonl")
 	if _, err := platform.HookResolveNonStrict(in); err != nil {
 		t.Fatalf("a live link was refused: %v", err)
@@ -35,7 +35,7 @@ func TestHookResolveNonStrictRefusesDanglingLink(t *testing.T) {
 		t.Errorf("hookResolveNonStrict(%q) = %q, %v; want errHookDanglingLink", in, got, err)
 	}
 	e := &platform.Env{ClaudeDir: dir}
-	if got, ok := UpsConfineTranscript(e, in); ok {
+	if got, ok := ConfineTranscript(e, in); ok {
 		t.Errorf("upsConfineTranscript accepted a path through a dangling link: %q", got)
 	}
 }

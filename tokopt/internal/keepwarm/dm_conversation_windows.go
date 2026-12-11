@@ -52,7 +52,7 @@ func dmTurnsLargeRaw(e *store.ColEnv, path string) (v any, ok bool) {
 		}
 		switch h.Status {
 		case "ok":
-			v, err := pyx.JsonLoads(string(body))
+			v, err := pyx.Loads(string(body))
 			return v, err == nil
 		case "need_models":
 			ColBuildComputeCtx(e, h.Models)

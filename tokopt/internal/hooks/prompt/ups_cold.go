@@ -84,7 +84,7 @@ func upsColdPrune(dir string, now time.Time) {
 // upsColdLastUsage is _bounded_last_usage(path): the last main-session
 // assistant row of the final 1 MiB with a non-empty usage, with its model
 // (message.model or row.model) and timestamp.
-func upsColdLastUsage(path string) (usage pyx.JsonObj, model any, ts any, found bool) {
+func upsColdLastUsage(path string) (usage pyx.Dict, model any, ts any, found bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, nil, nil, false
@@ -110,44 +110,44 @@ func upsColdLastUsage(path string) (usage pyx.JsonObj, model any, ts any, found 
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := lines[i]
 		if !utf8.ValidString(line) || strings.HasPrefix(line, "\xef\xbb\xbf") || strings.ContainsRune(line, 0) {
-			pyx.PtQFail("transcript line json.loads(bytes) may decode differently")
+			pyx.Fail("transcript line json.loads(bytes) may decode differently")
 		}
-		v, err := pyx.JsonLoads(line)
+		v, err := pyx.Loads(line)
 		if err != nil {
 			if err == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("transcript JSON this port cannot judge")
+				pyx.Fail("transcript JSON this port cannot judge")
 			}
 			continue
 		}
-		row, isDict := v.(pyx.JsonObj)
+		row, isDict := v.(pyx.Dict)
 		if !isDict {
 			continue
 		}
-		if pyx.PtQTruthy(pyx.PtQGet(row, "isSidechain", nil)) || pyx.PtQTruthy(pyx.PtQGet(row, "agentId", nil)) || pyx.PtQTruthy(pyx.PtQGet(row, "teamName", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(row, "isSidechain", nil)) || pyx.PtQTruthy(pyx.DictGetOr(row, "agentId", nil)) || pyx.PtQTruthy(pyx.DictGetOr(row, "teamName", nil)) {
 			continue
 		}
-		msg, isMsg := pyx.PtQGet(row, "message", nil).(pyx.JsonObj)
-		if pyx.PtQGet(row, "type", nil) != "assistant" || !isMsg {
+		msg, isMsg := pyx.DictGetOr(row, "message", nil).(pyx.Dict)
+		if pyx.DictGetOr(row, "type", nil) != "assistant" || !isMsg {
 			continue
 		}
-		u, isU := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj)
-		m := analytics.UpsPyOr(pyx.PtQGet(msg, "model", nil), pyx.PtQGet(row, "model", nil))
+		u, isU := pyx.DictGetOr(msg, "usage", nil).(pyx.Dict)
+		m := analytics.UpsPyOr(pyx.DictGetOr(msg, "model", nil), pyx.DictGetOr(row, "model", nil))
 		if !isU || len(u) == 0 || m == "<synthetic>" {
 			continue
 		}
-		return u, m, analytics.UpsPyOr(pyx.PtQGet(row, "timestamp", nil), pyx.PtQGet(row, "ts", nil)), true
+		return u, m, analytics.UpsPyOr(pyx.DictGetOr(row, "timestamp", nil), pyx.DictGetOr(row, "ts", nil)), true
 	}
 	return nil, nil, nil, false
 }
 
 // upsColdGuard is cold_guard.evaluate on this port: nil is {"kind": "pass"}
 // without touching anything, a *upsColdWarn the "warn" decision; it hands off
-// (pyx.PtQFail) when Python might do something else (the "ask" mode, ask-mode
+// (pyx.Fail) when Python might do something else (the "ask" mode, ask-mode
 // marker history, state it cannot read).
 func upsColdGuard(e *platform.Env, in map[string]any, now time.Time) *upsColdWarn {
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		pyx.PtQFail("snapshot dir this port cannot resolve")
+		pyx.Fail("snapshot dir this port cannot resolve")
 	}
 	dir := filepath.Join(snap, "cold-guard")
 	upsColdPrune(dir, now)
@@ -183,18 +183,18 @@ func upsColdGuard(e *platform.Env, in map[string]any, now time.Time) *upsColdWar
 		if in["transcript_path"] == nil || !pyx.PyTruthy(in["transcript_path"]) {
 			return nil // Path(None) raises TypeError: no transcript
 		}
-		pyx.PtQFail("transcript_path of an unusual type")
+		pyx.Fail("transcript_path of an unusual type")
 	}
 	if tp == "" {
 		return nil
 	}
-	path, ok := UpsConfineTranscript(e, tp)
+	path, ok := ConfineTranscript(e, tp)
 	if !ok {
 		return nil
 	}
 	projects, ok := upsResolveNonStrict(filepath.Join(e.ClaudeDir, "projects"))
 	if !ok {
-		pyx.PtQFail("projects directory that does not resolve")
+		pyx.Fail("projects directory that does not resolve")
 	}
 	if !platform.SamePath(filepath.Dir(filepath.Dir(path)), projects) || filepath.Base(path) != sid+".jsonl" {
 		return nil
@@ -210,14 +210,14 @@ func upsColdGuard(e *platform.Env, in map[string]any, now time.Time) *upsColdWar
 	if ts != nil {
 		s, isS := ts.(string)
 		if !isS {
-			pyx.PtQFail("timestamp of an unusual type")
+			pyx.Fail("timestamp of an unusual type")
 		}
 		ep, st := quality.IsoEpoch(e, strings.ReplaceAll(s, "Z", "+00:00"), false)
 		switch st {
 		case quality.PtQISOOK:
 			last, haveLast = ep, true
 		case quality.PtQISOUnsure:
-			pyx.PtQFail("timestamp this port cannot parse")
+			pyx.Fail("timestamp this port cannot parse")
 		}
 	}
 	if context < upsColdMinContext || !haveLast {
@@ -229,19 +229,19 @@ func upsColdGuard(e *platform.Env, in map[string]any, now time.Time) *upsColdWar
 	}
 	// Idle for an hour on a big context: told already for this gap?
 	marker := upsColdMarkerPath(dir, sid)
-	cur := platform.PtQReadJSON(marker, false)
+	cur := platform.ReadJSONOrSkip(marker, false)
 	switch cur.State {
-	case platform.JsonFileMissing:
+	case platform.JSONFileMissing:
 	case platform.JsonFileOK:
-		o, isO := cur.V.(pyx.JsonObj)
+		o, isO := cur.V.(pyx.Dict)
 		if !isO {
-			pyx.PtQFail("cold-guard marker that is not a dict")
+			pyx.Fail("cold-guard marker that is not a dict")
 		}
-		if gk, isS := pyx.PtQGet(o, "gap_key", nil).(string); isS && gk == ts.(string) {
+		if gk, isS := pyx.DictGetOr(o, "gap_key", nil).(string); isS && gk == ts.(string) {
 			return nil
 		}
 	default:
-		pyx.PtQFail("cold-guard marker this port cannot read")
+		pyx.Fail("cold-guard marker this port cannot read")
 	}
 	// mode "ask": the hold needs keepwarm_safety.session_owner, whose
 	// process_info answers None off POSIX, so on Windows no checkpoint is

@@ -33,7 +33,7 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 		}
 	}
 
-	hook := func(cmd string) any { return pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: cmd}} }
+	hook := func(cmd string) any { return pyx.Dict{{K: "type", V: "command"}, {K: "command", V: cmd}} }
 	var users []any
 	for _, cmd := range []string{
 		"curl -fsS http://localhost:8080/ensure-health", "mytool ensure-health --all",
@@ -55,21 +55,21 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 		}
 	}
 
-	userGroup := pyx.JsonObj{{K: "hooks", V: users}}
+	userGroup := pyx.Dict{{K: "hooks", V: users}}
 	add("SessionEnd", userGroup, userGroup)
 	mp := filepath.ToSlash(filepath.Join(dir, "token-optimizer", quality.RpScriptsDirRel, "measure.py"))
 	mixed := append([]any{hook("python3 '" + mp + "' quality-cache --quiet")}, users...)
-	add("UserPromptSubmit", pyx.JsonObj{{K: "hooks", V: mixed}}, userGroup)
+	add("UserPromptSubmit", pyx.Dict{{K: "hooks", V: mixed}}, userGroup)
 
 	starter, ok := settingspkg.SsHHealParseContexts(rpStarterHookContextsSrc, "STARTER_HOOK_CONTEXTS")
 	if !ok || len(starter) < 40 {
 		t.Fatalf("starter contexts: ok=%v n=%d", ok, len(starter))
 	}
 	for _, x := range starter {
-		group := func(matcher, cmd string) pyx.JsonObj {
-			g := pyx.JsonObj{{K: "hooks", V: []any{pyx.JsonObj{{K: "type", V: x.Typ}, {K: "command", V: cmd}}}}}
+		group := func(matcher, cmd string) pyx.Dict {
+			g := pyx.Dict{{K: "hooks", V: []any{pyx.Dict{{K: "type", V: x.Typ}, {K: "command", V: cmd}}}}}
 			if matcher != "" {
-				g = append(pyx.JsonObj{{K: "matcher", V: matcher}}, g...)
+				g = append(pyx.Dict{{K: "matcher", V: matcher}}, g...)
 			}
 			return g
 		}
@@ -84,17 +84,17 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 		add(x.Event, tweaked, tweaked)
 	}
 
-	object := func(m map[string][]any) pyx.JsonObj {
-		o := pyx.JsonObj{}
+	object := func(m map[string][]any) pyx.Dict {
+		o := pyx.Dict{}
 		for _, ev := range events {
 			if len(m[ev]) > 0 {
-				o = append(o, pyx.JsonKV{K: ev, V: m[ev]})
+				o = append(o, pyx.DictItem{K: ev, V: m[ev]})
 			}
 		}
 		return o
 	}
-	status := pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: "node my-statusline.js"}}
-	settings := pyx.JsonObj{{K: "env", V: pyx.JsonObj{{K: "MINE", V: "1"}}}, {K: "statusLine", V: status}, {K: "hooks", V: object(before)}}
+	status := pyx.Dict{{K: "type", V: "command"}, {K: "command", V: "node my-statusline.js"}}
+	settings := pyx.Dict{{K: "env", V: pyx.Dict{{K: "MINE", V: "1"}}}, {K: "statusLine", V: status}, {K: "hooks", V: object(before)}}
 	path := filepath.Join(dir, "settings.json")
 	original := quality.JsonDumpsIndent(settings, false)
 	if err := os.WriteFile(path, []byte(original), 0o666); err != nil {
@@ -109,12 +109,12 @@ func TestPgCleanupRemovesOursAndKeepsLookalikes(t *testing.T) {
 	pgCleanupSettings(c, newPgCleanupOwner(c), false)
 
 	v, ok := settingspkg.SsReadSettingsChecked(c)
-	got, isObj := v.(pyx.JsonObj)
+	got, isObj := v.(pyx.Dict)
 	if !ok || !isObj {
 		t.Fatalf("settings unreadable after cleanup: %s", c.Out.String())
 	}
-	expected := pyx.JsonObj{{K: "env", V: pyx.JsonObj{{K: "MINE", V: "1"}}}, {K: "statusLine", V: status}, {K: "hooks", V: object(want)}}
-	if g, w := pyx.JsonDumps(got, false, true), pyx.JsonDumps(expected, false, true); g != w {
+	expected := pyx.Dict{{K: "env", V: pyx.Dict{{K: "MINE", V: "1"}}}, {K: "statusLine", V: status}, {K: "hooks", V: object(want)}}
+	if g, w := pyx.Dumps(got, false, true), pyx.Dumps(expected, false, true); g != w {
 		t.Errorf("settings after cleanup:\n got  %s\n want %s\n output: %s", g, w, c.Out.String())
 	}
 	backups, _ := filepath.Glob(filepath.Join(dir, "_backups", "token-optimizer", "*", "settings.json"))

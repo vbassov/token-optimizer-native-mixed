@@ -79,7 +79,7 @@ func pgChildLines(p string) []string {
 func pgHomeDisplay(p string) string {
 	home, _ := platform.UserHome()
 	if home == "" || !filepath.IsAbs(home) {
-		pyx.PtQFail("Path.home() this port cannot resolve")
+		pyx.Fail("Path.home() this port cannot resolve")
 	}
 	h, q := filepath.Clean(home), filepath.Clean(p)
 	prefix := strings.TrimSuffix(h, `\`) + `\` // a drive root already ends with it
@@ -103,7 +103,7 @@ func pgPurgeFind(c *settings.SsCtx, force bool) *pgPurgePlan {
 	plan := &pgPurgePlan{}
 	home, found := platform.ClaudeHome()
 	if !found {
-		pyx.PtQFail("claude home")
+		pyx.Fail("claude home")
 	}
 	add := func(path, label string, details []string, owner string) {
 		plan.cands = append(plan.cands, pgPurgeCand{path, label, details, owner, PgInside(path, owner)})
@@ -116,9 +116,9 @@ func pgPurgeFind(c *settings.SsCtx, force bool) *pgPurgePlan {
 		add(dir, "~/.claude/_backups/token-optimizer/", nil, home)
 	}
 	// Plugin data (trends.db, session-store/, tool-archive/, dashboard, logs, daemon).
-	ident, found := platform.PtPluginDataDir()
+	ident, found := platform.PluginDataDir()
 	if !found {
-		pyx.PtQFail("plugin data dir")
+		pyx.Fail("plugin data dir")
 	}
 	if ident != "" {
 		if dir := filepath.Join(ident, "data"); pgExistsNotLink(dir) {
@@ -131,9 +131,9 @@ func pgPurgeFind(c *settings.SsCtx, force bool) *pgPurgePlan {
 		if data, err := os.ReadFile(pidFile); err == nil && utf8.Valid(data) {
 			v, valid, sure := pyx.IntStr(analytics.SsPyText(data))
 			if !sure {
-				pyx.PtQFail("daemon.pid this port cannot parse")
+				pyx.Fail("daemon.pid this port cannot parse")
 			}
-			if valid && v > 0 && sessionstart.SsDmn2WinPidRunning(v) {
+			if valid && v > 0 && sessionstart.Dmn2WinPidRunning(v) {
 				plan.running = v
 			}
 		}
@@ -141,7 +141,7 @@ func pgPurgeFind(c *settings.SsCtx, force bool) *pgPurgePlan {
 	plan.killCLI = ledger.SsDmnMeasureCLI(c) + " kill-stale"
 	if plan.running != 0 && force {
 		if plan.running > 0xFFFFFFFF {
-			pyx.PtQFail("daemon PID beyond a DWORD") // os.kill raises OverflowError
+			pyx.Fail("daemon PID beyond a DWORD") // os.kill raises OverflowError
 		}
 		name := ""
 		if list, err := platform.Snapshot(); err == nil {
@@ -202,7 +202,7 @@ func RunPurge(args []string) int {
 	if !ok {
 		return keepwarm.DmExitHandoff
 	}
-	w := platform.PtTextStdout(os.Stdout)
+	w := platform.TextStdout(os.Stdout)
 	say := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 	pid := pyx.Itoa64(plan.running)
 

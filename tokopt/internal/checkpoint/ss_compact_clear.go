@@ -67,7 +67,7 @@ func SsClearResumeDedup(e *platform.Env, v any) {
 	if sid == "" {
 		return
 	}
-	safe := pyx.PtSanitizeSessionID(sid)
+	safe := pyx.SanitizeSessionID(sid)
 	if safe == "unknown" {
 		return
 	}
@@ -80,7 +80,7 @@ func SsClearResumeDedup(e *platform.Env, v any) {
 			continue
 		}
 		if en.Type()&fs.ModeSymlink != 0 {
-			pyx.PtQFail("resume dedup marker that is a link")
+			pyx.Fail("resume dedup marker that is a link")
 		}
 		if en.IsDir() {
 			continue // unlink() of a directory fails, ignored
@@ -129,7 +129,7 @@ func ssPlanClear(c *settings.SsCtx) *ssClearPlan {
 	}
 	sid, isStr := raw.(string)
 	if !isStr {
-		pyx.PtQFail("agent_id or session_id of an unusual type")
+		pyx.Fail("agent_id or session_id of an unusual type")
 	}
 	if sid == "" || sid == "unknown" {
 		return &ssClearPlan{noSID: true}
@@ -140,17 +140,17 @@ func ssPlanClear(c *settings.SsCtx) *ssClearPlan {
 	}
 	busy, valid, sure := pyx.IntStr(busyRaw)
 	if !sure {
-		pyx.PtQFail("busy timeout int() this port cannot judge")
+		pyx.Fail("busy timeout int() this port cannot judge")
 	}
 	if !valid {
 		busy = 5000
 	}
 	busy = max(0, busy)
 	if busy > math.MaxInt32 {
-		pyx.PtQFail("busy timeout beyond SQLite's int")
+		pyx.Fail("busy timeout beyond SQLite's int")
 	}
 	if !store.PtSessionIDOK(sid) {
-		pyx.PtQFail("session id SessionStore would replace with a random fallback store")
+		pyx.Fail("session id SessionStore would replace with a random fallback store")
 	}
 	p := &ssClearPlan{sid: sid, busyMS: int(busy), marker: !agent}
 	if p.marker {
@@ -176,13 +176,13 @@ func ssPlanPublish(dir string) {
 				continue
 			}
 			if !pyx.PtQASCII(parts[0]) {
-				pyx.PtQFail("context-reset temp name with a non-ASCII pid")
+				pyx.Fail("context-reset temp name with a non-ASCII pid")
 			}
 		}
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "context_reset_at")); err == nil && utf8.Valid(data) {
 		if _, _, sure := pyx.ParseFloatStr(ssMarkerText(data)); !sure {
-			pyx.PtQFail("context reset marker float() this port cannot judge")
+			pyx.Fail("context reset marker float() this port cannot judge")
 		}
 	}
 }
@@ -218,7 +218,7 @@ func (p *ssClearPlan) run(c *settings.SsCtx) {
 
 // ssExcText is str(exc) of a sqlite3 error.
 func ssExcText(err error) string {
-	var pe *platform.SqlError
+	var pe *platform.SQLError
 	if errors.As(err, &pe) {
 		return pe.Msg
 	}

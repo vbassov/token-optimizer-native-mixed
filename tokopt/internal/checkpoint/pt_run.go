@@ -12,15 +12,15 @@ import (
 
 const PtDeadlineNotice = "[Token Optimizer] hook budget exceeded; skipping\n"
 
-func StartPtDeadline(total float64, stderr io.Writer) *platform.PtDeadline {
+func StartPtDeadline(total float64, stderr io.Writer) *platform.Deadline {
 	return StartPtAnswerDeadline(total, stderr, nil, nil)
 }
 
 // StartPtAnswerDeadline is StartPtDeadline for a runner that buffers its
 // answer: at expiry what the finished handlers said is written to stdout
 // (settings.PtAnswer.late) before the process exits.
-func StartPtAnswerDeadline(total float64, stderr io.Writer, a *settings.PtAnswer, stdout io.Writer) *platform.PtDeadline {
-	d := &platform.PtDeadline{Start: time.Now(), Total: total}
+func StartPtAnswerDeadline(total float64, stderr io.Writer, a *settings.PtAnswer, stdout io.Writer) *platform.Deadline {
+	d := &platform.Deadline{Start: time.Now(), Total: total}
 	d.Timer = time.AfterFunc(time.Duration(total*float64(time.Second)), func() {
 		_, _ = io.WriteString(stderr, PtDeadlineNotice)
 		if a != nil {
@@ -36,4 +36,4 @@ func StartPtAnswerDeadline(total float64, stderr io.Writer, a *settings.PtAnswer
 // exit the test binary from inside a native run.
 var PtDeadlineExit = func() { os.Exit(0) }
 
-func Cancel(d *platform.PtDeadline) { d.Timer.Stop() }
+func Cancel(d *platform.Deadline) { d.Timer.Stop() }

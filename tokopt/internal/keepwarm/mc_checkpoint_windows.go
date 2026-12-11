@@ -16,7 +16,7 @@ type McBroken struct{ Why string }
 // McPanicWhy is the hand-off reason of a recovered panic.
 func McPanicWhy(r any) string {
 	switch v := r.(type) {
-	case pyx.PtQUnsure:
+	case pyx.Unsure:
 		return v.Why
 	case store.ColHandoff:
 		return v.Why
@@ -39,7 +39,7 @@ func McPanicWhy(r any) string {
 
 // McEnvWhy names why quality.PtQualityEnvLive refused this process.
 func McEnvWhy() string {
-	if !platform.PtLocalHost() {
+	if !platform.LocalHost() {
 		return AvWhyRemoteHost
 	}
 	return "a Claude home that does not resolve"

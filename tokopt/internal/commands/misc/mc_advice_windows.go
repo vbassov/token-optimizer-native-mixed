@@ -100,18 +100,18 @@ func mcAdviceDelimiter(r rune) bool {
 
 // mcAdviceTargets is _advice_tool_targets(name, input).
 func mcAdviceTargets(name, input any) []string {
-	inp, isObj := input.(pyx.JsonObj)
+	inp, isObj := input.(pyx.Dict)
 	if !isObj {
 		return nil
 	}
 	var cands []any
 	switch name {
 	case "Read":
-		cands = []any{pyx.PtQGet(inp, "file_path", nil), pyx.PtQGet(inp, "path", nil)}
+		cands = []any{pyx.DictGetOr(inp, "file_path", nil), pyx.DictGetOr(inp, "path", nil)}
 	case "Grep", "Glob":
-		cands = []any{pyx.PtQGet(inp, "path", nil)}
+		cands = []any{pyx.DictGetOr(inp, "path", nil)}
 	case "Bash":
-		if cmd, isStr := pyx.PtQGet(inp, "command", nil).(string); isStr {
+		if cmd, isStr := pyx.DictGetOr(inp, "command", nil).(string); isStr {
 			for _, tok := range strings.FieldsFunc(pyx.RuneHead(cmd, 4000), mcAdviceDelimiter) {
 				if strings.ContainsAny(tok, `/\`) {
 					cands = append(cands, tok)
@@ -138,8 +138,8 @@ func mcAdviceResultText(content any) string {
 	case []any:
 		var parts []string
 		for _, b := range c {
-			if o, isObj := b.(pyx.JsonObj); isObj {
-				if s, isStr := pyx.PtQGet(o, "text", nil).(string); isStr {
+			if o, isObj := b.(pyx.Dict); isObj {
+				if s, isStr := pyx.DictGetOr(o, "text", nil).(string); isStr {
 					parts = append(parts, s)
 				}
 			} else if s, isStr := b.(string); isStr {
@@ -155,7 +155,7 @@ func mcAdviceResultText(content any) string {
 func mcAdviceKey(v any) string {
 	s, isStr := v.(string)
 	if !isStr && v != nil {
-		pyx.PtQFail("transcript id that is not a string")
+		pyx.Fail("transcript id that is not a string")
 	}
 	return s
 }
@@ -177,14 +177,14 @@ func (r *mcAdviceReader) line(line string) {
 	line = pyx.CmDecodeUTF8Replace([]byte(line))
 	v, err := quality.ColTSLoads(line)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("transcript JSON nested deeper than this port reads")
+		pyx.Fail("transcript JSON nested deeper than this port reads")
 	}
-	rec, isObj := v.(pyx.JsonObj)
+	rec, isObj := v.(pyx.Dict)
 	if err != nil || !isObj {
 		return
 	}
-	rtype := pyx.PtQGet(rec, "type", nil)
-	if rtype == "system" && pyx.PtQGet(rec, "subtype", nil) == "compact_boundary" {
+	rtype := pyx.DictGetOr(rec, "type", nil)
+	if rtype == "system" && pyx.DictGetOr(rec, "subtype", nil) == "compact_boundary" {
 		idx := len(r.d.turns)
 		if !r.d.boundaries[idx] {
 			r.d.boundaries[idx] = true
@@ -196,46 +196,46 @@ func (r *mcAdviceReader) line(line string) {
 		}
 		return
 	}
-	if pyx.PtQGet(rec, "isSidechain", nil) == true || pyx.PtQTruthy(pyx.PtQGet(rec, "agentId", nil)) {
+	if pyx.DictGetOr(rec, "isSidechain", nil) == true || pyx.PtQTruthy(pyx.DictGetOr(rec, "agentId", nil)) {
 		return
 	}
-	msg, isObj := pyx.PtQGet(rec, "message", nil).(pyx.JsonObj)
+	msg, isObj := pyx.DictGetOr(rec, "message", nil).(pyx.Dict)
 	if !isObj {
 		return
 	}
-	content, isList := pyx.PtQGet(msg, "content", nil).([]any)
+	content, isList := pyx.DictGetOr(msg, "content", nil).([]any)
 	if rtype == "user" {
 		for _, b := range content {
-			blk, isObj := b.(pyx.JsonObj)
-			if !isObj || pyx.PtQGet(blk, "type", nil) != "tool_result" {
+			blk, isObj := b.(pyx.Dict)
+			if !isObj || pyx.DictGetOr(blk, "type", nil) != "tool_result" {
 				continue
 			}
-			id := mcAdviceKey(pyx.PtQGet(blk, "tool_use_id", nil))
+			id := mcAdviceKey(pyx.DictGetOr(blk, "tool_use_id", nil))
 			if ent := r.pending[id]; ent != nil {
 				delete(r.pending, id)
-				ent.reread += pyx.PtEstimateTokens(mcAdviceResultText(pyx.PtQGet(blk, "content", nil)))
+				ent.reread += pyx.EstimateTokens(mcAdviceResultText(pyx.DictGetOr(blk, "content", nil)))
 			}
 		}
 		return
 	}
-	if rtype != "assistant" || pyx.PtQGet(msg, "model", nil) == "<synthetic>" {
+	if rtype != "assistant" || pyx.DictGetOr(msg, "model", nil) == "<synthetic>" {
 		return
 	}
-	u, isObj := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj)
+	u, isObj := pyx.DictGetOr(msg, "usage", nil).(pyx.Dict)
 	if !isObj {
 		return
 	}
-	cr := pyx.PtQSafeInt(pyx.PtQGet(u, "cache_read_input_tokens", nil))
+	cr := pyx.PtQSafeInt(pyx.DictGetOr(u, "cache_read_input_tokens", nil))
 	ctx := quality.PtQContextTokenCount(quality.PtQContextUsage(u))
 	if ctx <= 0 {
 		return
 	}
-	if m, isStr := pyx.PtQGet(msg, "model", nil).(string); isStr && m != "" {
+	if m, isStr := pyx.DictGetOr(msg, "model", nil).(string); isStr && m != "" {
 		r.d.model = m
 	}
-	reqV := pyx.PtQGet(rec, "requestId", nil)
+	reqV := pyx.DictGetOr(rec, "requestId", nil)
 	if !pyx.PtQTruthy(reqV) {
-		reqV = pyx.PtQGet(msg, "id", nil)
+		reqV = pyx.DictGetOr(msg, "id", nil)
 	}
 	req := mcAdviceKey(reqV)
 	if n := len(r.d.turns); reqV != nil && req == r.prevReq && n > 0 {
@@ -260,15 +260,15 @@ func (r *mcAdviceReader) line(line string) {
 		}
 	}
 	for _, b := range content {
-		blk, isObj := b.(pyx.JsonObj)
-		if !isObj || pyx.PtQGet(blk, "type", nil) != "tool_use" {
+		blk, isObj := b.(pyx.Dict)
+		if !isObj || pyx.DictGetOr(blk, "type", nil) != "tool_use" {
 			continue
 		}
-		targets := mcAdviceTargets(pyx.PtQGet(blk, "name", nil), pyx.PtQGet(blk, "input", nil))
+		targets := mcAdviceTargets(pyx.DictGetOr(blk, "name", nil), pyx.DictGetOr(blk, "input", nil))
 		if len(targets) == 0 {
 			continue
 		}
-		if id := pyx.PtQGet(blk, "id", nil); owner != nil && pyx.PtQTruthy(id) {
+		if id := pyx.DictGetOr(blk, "id", nil); owner != nil && pyx.PtQTruthy(id) {
 			if slices.ContainsFunc(targets, func(t string) bool { return owner.seen[t] }) {
 				r.pending[mcAdviceKey(id)] = owner
 			}
@@ -313,7 +313,7 @@ func mcAdviceSessionData(file string) mcAdviceSession {
 
 // mcAdvicePick is the median of the measured values, or the default below the
 // minimum count; the second result is the printed record.
-func mcAdvicePick(values []int64, def int64) (int64, pyx.JsonObj) {
+func mcAdvicePick(values []int64, def int64) (int64, pyx.Dict) {
 	n, value, source := len(values), def, mcAdviceAssumedTag
 	if n >= mcAdviceMinMeasured {
 		v := slices.Clone(values)
@@ -325,7 +325,7 @@ func mcAdvicePick(values []int64, def int64) (int64, pyx.JsonObj) {
 		}
 		source = "measured"
 	}
-	return value, pyx.JsonObj{{K: "value", V: value}, {K: "n", V: int64(n)}, {K: "source", V: source}}
+	return value, pyx.Dict{{K: "value", V: value}, {K: "n", V: int64(n)}, {K: "source", V: source}}
 }
 
 // mcAdviceReplay is _advice_replay: (extra compactions, avoided tokens).
@@ -359,7 +359,7 @@ func mcAdviceReplay(s *mcAdviceSession, window, postCompact int64) (extra, avoid
 }
 
 // mcAdviceBands is _advice_quality_by_fill_band ({} where Python raises).
-func mcAdviceBands(e *store.ColEnv) pyx.JsonObj {
+func mcAdviceBands(e *store.ColEnv) pyx.Dict {
 	dirs := []string{e.CacheDir, filepath.Join(e.ClaudeDir, "token-optimizer")}
 	if pd, ok := e.Getenv("CLAUDE_PLUGIN_DATA"); ok && pyx.StripSpace(pd) != "" {
 		dirs = append(dirs, filepath.Join(pyx.StripSpace(pd), "token-optimizer"))
@@ -391,32 +391,32 @@ func mcAdviceBands(e *store.ColEnv) pyx.JsonObj {
 				continue
 			}
 			seen[file] = true
-			f := platform.PtQReadJSON(file, false)
-			q, isObj := f.V.(pyx.JsonObj)
+			f := platform.ReadJSONOrSkip(file, false)
+			q, isObj := f.V.(pyx.Dict)
 			if f.State != platform.JsonFileOK || !isObj {
 				continue
 			}
-			cfd := pyx.JsonObj{}
-			if bd := pyx.PtQGet(q, "breakdown", nil); pyx.PtQTruthy(bd) {
-				o, isObj := bd.(pyx.JsonObj)
+			cfd := pyx.Dict{}
+			if bd := pyx.DictGetOr(q, "breakdown", nil); pyx.PtQTruthy(bd) {
+				o, isObj := bd.(pyx.Dict)
 				if !isObj {
-					return pyx.JsonObj{}
+					return pyx.Dict{}
 				}
-				if c := pyx.PtQGet(o, "context_fill_degradation", nil); pyx.PtQTruthy(c) {
-					if cfd, isObj = c.(pyx.JsonObj); !isObj {
-						return pyx.JsonObj{}
+				if c := pyx.DictGetOr(o, "context_fill_degradation", nil); pyx.PtQTruthy(c) {
+					if cfd, isObj = c.(pyx.Dict); !isObj {
+						return pyx.Dict{}
 					}
 				}
 			}
-			fill := pyx.PtQGet(cfd, "model_fill_pct", nil)
+			fill := pyx.DictGetOr(cfd, "model_fill_pct", nil)
 			if fill == nil {
-				fill = pyx.PtQGet(cfd, "fill_pct", nil)
+				fill = pyx.DictGetOr(cfd, "fill_pct", nil)
 			}
-			score := pyx.PtQGet(q, "score", nil)
+			score := pyx.DictGetOr(q, "score", nil)
 			_, scoreBool := score.(bool)
 			_, fillBool := fill.(bool)
-			sn, sok := pyx.PtQNumOf(score)
-			fn, fok := pyx.PtQNumOf(fill)
+			sn, sok := pyx.NumOf(score)
+			fn, fok := pyx.NumOf(fill)
 			if !sok || !fok || scoreBool || fillBool {
 				continue
 			}
@@ -433,13 +433,13 @@ func mcAdviceBands(e *store.ColEnv) pyx.JsonObj {
 			counts[band]++
 		}
 	}
-	out := pyx.JsonObj{}
+	out := pyx.Dict{}
 	for i, name := range names {
 		var avg any
 		if counts[i] > 0 {
 			avg = pyx.RoundN(pyx.Fl(sums[i]/float64(counts[i])), 1).F
 		}
-		out = append(out, pyx.JsonKV{K: name, V: pyx.JsonObj{{K: "sessions", V: counts[i]}, {K: "avg_score", V: avg}}})
+		out = append(out, pyx.DictItem{K: name, V: pyx.Dict{{K: "sessions", V: counts[i]}, {K: "avg_score", V: avg}}})
 	}
 	return out
 }
@@ -452,15 +452,15 @@ type mcAdviceRow struct {
 }
 
 type mcAdviceReport struct {
-	Obj                         pyx.JsonObj
+	Obj                         pyx.Dict
 	rows                        []mcAdviceRow
-	bands                       pyx.JsonObj
+	bands                       pyx.Dict
 	billing                     string
 	defaultTokens               int64
 	defaultSource               string
 	scanned, replayed, compacts int64
 	totalCacheRead, smallest    int64
-	postCtx, reread             pyx.JsonObj
+	postCtx, reread             pyx.Dict
 	tooThin                     bool
 }
 
@@ -480,7 +480,7 @@ func mcCompactAdviceDL(e *store.ColEnv, days int, deadline time.Time) mcAdviceRe
 func McCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time.Time) mcAdviceReport {
 	var rep mcAdviceReport
 	rep.billing = (&keepwarm.DkModCtx{E: e, Snap: e.SnapDir}).KwBillingMode()
-	files := collect.ColFindAllJSONLDays(e, days)
+	files := collect.FindAllJSONLDays(e, days)
 	rep.scanned = int64(len(files))
 	truncated := false
 	if maxSessions >= 0 && len(files) > maxSessions {
@@ -598,7 +598,7 @@ func McCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time
 		}
 		allZeroExtra = allZeroExtra && row.extra == 0
 		rep.rows = append(rep.rows, row)
-		windows = append(windows, pyx.JsonObj{{K: "window", V: w}, {K: "label", V: row.label}, {K: "is_default", V: isDefault},
+		windows = append(windows, pyx.Dict{{K: "window", V: w}, {K: "label", V: row.label}, {K: "is_default", V: isDefault},
 			{K: "reference", V: reference}, {K: "extra_compactions", V: row.extra}, {K: "affected_sessions", V: row.affected},
 			{K: "affected_share", V: affectedShare}, {K: "cache_read_tokens_avoided", V: row.avoided},
 			{K: "avoided_share_pct", V: row.share}, {K: "compaction_cost_tokens", V: row.cost}, {K: "net_tokens", V: row.net},
@@ -614,18 +614,18 @@ func McCompactAdviceCapped(e *store.ColEnv, days, maxSessions int, deadline time
 	}
 	rep.tooThin = len(sessions) < mcAdviceMinSessions || (rep.compacts == 0 && allZeroExtra)
 	rep.bands = mcAdviceBands(e)
-	rep.Obj = pyx.JsonObj{{K: "schema", V: int64(2)}, {K: "days", V: int64(days)}, {K: "estimate", V: true}, {K: "billing", V: rep.billing},
+	rep.Obj = pyx.Dict{{K: "schema", V: int64(2)}, {K: "days", V: int64(days)}, {K: "estimate", V: true}, {K: "billing", V: rep.billing},
 		{K: "sessions_scanned", V: rep.scanned}, {K: "sessions_replayed", V: rep.replayed},
 		{K: "recorded_compactions", V: rep.compacts}, {K: "total_cache_read_tokens", V: rep.totalCacheRead},
 		{K: "truncated", V: truncated}, {K: "too_thin", V: rep.tooThin},
-		{K: "default_window", V: pyx.JsonObj{{K: "tokens", V: rep.defaultTokens}, {K: "source", V: rep.defaultSource}, {K: "model", V: modalAny}}},
+		{K: "default_window", V: pyx.Dict{{K: "tokens", V: rep.defaultTokens}, {K: "source", V: rep.defaultSource}, {K: "model", V: modalAny}}},
 		{K: "smallest_positive_window", V: smallest},
-		{K: "assumptions", V: pyx.JsonObj{{K: "post_compact_context_tokens", V: post}, {K: "reread_tokens_per_compaction", V: reread},
+		{K: "assumptions", V: pyx.Dict{{K: "post_compact_context_tokens", V: post}, {K: "reread_tokens_per_compaction", V: reread},
 			{K: "summary_output_tokens", V: int64(mcAdviceSummaryTokens)},
 			{K: "summary_output_tokens_source", V: mcAdviceSummarySource},
 			{K: "avoided_tokens_priced_as", V: "cache_read of the session's model card"},
 			{K: "compaction_cost_priced_as", V: mcAdviceCostPricedAs}, {K: "note", V: mcAdviceNote}}},
-		{K: "measurements", V: pyx.JsonObj{{K: "reread_tokens_per_compaction", V: rereadObj}, {K: "post_compact_context_tokens", V: postObj}}},
+		{K: "measurements", V: pyx.Dict{{K: "reread_tokens_per_compaction", V: rereadObj}, {K: "post_compact_context_tokens", V: postObj}}},
 		{K: "windows", V: windows}, {K: "quality_by_fill_band", V: rep.bands}}
 	return rep
 }
@@ -635,7 +635,7 @@ func mcAdviceUSD(v float64) string {
 	whole, cents, _ := strings.Cut(strconv.FormatFloat(math.Abs(v), 'f', 2, 64), ".")
 	n, err := strconv.ParseInt(whole, 10, 64)
 	if err != nil {
-		pyx.PtQFail("dollar amount beyond int64")
+		pyx.Fail("dollar amount beyond int64")
 	}
 	sign := ""
 	if v < 0 {
@@ -698,8 +698,8 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 		}
 		header := false
 		for _, kv := range rep.bands {
-			v := kv.V.(pyx.JsonObj)
-			n := pyx.PtQGet(v, "sessions", int64(0)).(int64)
+			v := kv.V.(pyx.Dict)
+			n := pyx.DictGetOr(v, "sessions", int64(0)).(int64)
 			if n == 0 {
 				continue
 			}
@@ -708,7 +708,7 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 				line("\n  Average quality score by model-fill band (recorded caches):")
 			}
 			line(fmt.Sprintf("    %-7s avg %5s  (%d sessions)", kv.K,
-				pyx.JsonDumps(pyx.PtQGet(v, "avg_score", nil), true, false), n))
+				pyx.Dumps(pyx.DictGetOr(v, "avg_score", nil), true, false), n))
 		}
 		line("  Compaction can drop early instructions; the quality score does not measure that.")
 		line("  Half of the score is context fill itself, so read this as the scoring")
@@ -717,10 +717,10 @@ func mcAdviceText(rep mcAdviceReport, days int, line func(string)) {
 	line("\n  Assumptions (measured from your own recorded compactions where possible):")
 	for _, m := range []struct {
 		name string
-		obj  pyx.JsonObj
+		obj  pyx.Dict
 	}{{"reread_tokens_per_compaction", rep.reread}, {"post_compact_context_tokens", rep.postCtx}} {
-		line(fmt.Sprintf("    %s: %s (%s, n=%d)", m.name, ledger.DbDetectComma(pyx.PtQGet(m.obj, "value", int64(0)).(int64)),
-			pyx.PtQGet(m.obj, "source", ""), pyx.PtQGet(m.obj, "n", int64(0))))
+		line(fmt.Sprintf("    %s: %s (%s, n=%d)", m.name, ledger.DbDetectComma(pyx.DictGetOr(m.obj, "value", int64(0)).(int64)),
+			pyx.DictGetOr(m.obj, "source", ""), pyx.DictGetOr(m.obj, "n", int64(0))))
 	}
 	line("    summary_output_tokens: " + ledger.DbDetectComma(mcAdviceSummaryTokens) + " (" + mcAdviceSummarySource + ")")
 	for _, ln := range mcAdviceWrap("compaction_cost_priced_as: "+mcAdviceCostPricedAs, 88, "    ", "      ") {
@@ -772,6 +772,6 @@ func RunCompactAdvice(args []string) (code int) {
 	} else {
 		mcAdviceText(rep, days, func(s string) { out.WriteString(s + "\n") })
 	}
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), out.String())
 	return 0
 }

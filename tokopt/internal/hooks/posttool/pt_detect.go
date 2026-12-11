@@ -86,7 +86,7 @@ func ptDetectPattern(command string) (string, bool) {
 		// `|&` is a pipe too, and `f|sed` is one when written without spaces:
 		// re-tokenize with punctuation split off (quoted `|` stays inside its
 		// token).
-		punct, err := pyx.PtShlexPunct(command)
+		punct, err := pyx.ShlexPunct(command)
 		if err != nil {
 			return "", true // ValueError: None
 		}
@@ -121,7 +121,7 @@ func ptDetectTokens(tokens []string, command string) (string, bool) {
 			hasPipe = true
 		}
 		if t == "|&" {
-			platform.PtHandOff("bash_pipe_in_token")
+			platform.HandOff("bash_pipe_in_token")
 			return "", false // a quoted `|&` word in a stage: Python's re-tokenizing reads it as a pipe
 		}
 	}
@@ -541,7 +541,7 @@ func ptShapeEligible(command string) (bool, bool) {
 	for _, ext := range []string{".sh", ".py", ".bash", ".zsh"} {
 		cmd = strings.TrimSuffix(cmd, ext) // each suffix stripped once, in order
 	}
-	if !pyx.PtASCII(cmd) {
+	if !pyx.ASCII(cmd) {
 		return false, false
 	}
 	parts := strings.FieldsFunc(pyx.Lower(cmd), func(r rune) bool {

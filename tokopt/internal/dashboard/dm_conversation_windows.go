@@ -62,9 +62,9 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 	row("---", "--------", "--------", "--------", "--------", "--------", "----------")
 	total := 0.0
 	for _, v := range turns {
-		t, _ := v.(pyx.JsonObj)
+		t, _ := v.(pyx.Dict)
 		num := func(key string) float64 {
-			x, _ := pyx.JsonObjGet(t, key)
+			x, _ := pyx.DictGet(t, key)
 			f, _ := quality.PtQFloatOrZero(x)
 			return f
 		}
@@ -74,13 +74,13 @@ func dmTurnsTable(turns []any, tierLabel string) string {
 			costText = "$" + analytics.DbDetectFixed(cost, 4)
 		}
 		total += cost
-		name, _ := pyx.JsonObjGet(t, "model")
+		name, _ := pyx.DictGet(t, "model")
 		model := quality.PtQNormalizeModelName(name)
 		if model == "" {
 			s, _ := name.(string)
 			model = pyx.RuneHead(s, 12)
 		}
-		used, _ := pyx.JsonObjGet(t, "tools_used")
+		used, _ := pyx.DictGet(t, "tools_used")
 		if list, _ := used.([]any); len(list) > 0 {
 			var tools []string
 			for _, x := range list[:min(3, len(list))] {
@@ -107,7 +107,7 @@ func RunConversation(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
 			switch r.(type) {
-			case store.ColHandoff, pyx.PtQUnsure:
+			case store.ColHandoff, pyx.Unsure:
 				code = keepwarm.DmExitHandoff
 			default:
 				panic(r)
@@ -118,7 +118,7 @@ func RunConversation(args []string) (code int) {
 	if !ok {
 		return keepwarm.DmExitHandoff
 	}
-	out := platform.PtTextStdout(os.Stdout)
+	out := platform.TextStdout(os.Stdout)
 	var path, missing string
 	if sid == "" {
 		path, missing = dmCurrentSession(e.ClaudeDir), "[Error] No session ID provided and no active session found."

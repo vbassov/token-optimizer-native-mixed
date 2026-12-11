@@ -31,7 +31,7 @@ func dmUTF8Valid(b []byte) bool     { return utf8.Valid(b) }
 // capLog is _cap_log: a log past max bytes is rotated to .1 (pt_logrotate.go)
 // instead of having its older half cut in place. Never fails.
 func dmCapLog(path string, max int64) {
-	platform.PtRotateLog(path, max+1)
+	platform.RotateLog(path, max+1)
 }
 
 // logRegen is _log_regen(msg). Never raises.

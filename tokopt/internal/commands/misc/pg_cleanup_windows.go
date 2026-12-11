@@ -74,7 +74,7 @@ func (o *pgCleanupOwner) starterSet() map[settings.SsHHealCtx]bool {
 	}
 	ctxs, ok := pgStarterContexts(filepath.Dir(settings.SsMeasurePy(o.c)))
 	if !ok {
-		pyx.PtQFail("shipped_starter_hooks unparsed")
+		pyx.Fail("shipped_starter_hooks unparsed")
 	}
 	o.starter = map[settings.SsHHealCtx]bool{}
 	for _, x := range ctxs {
@@ -149,7 +149,7 @@ func pgCacheRootsNamed(c *settings.SsCtx, command string) []string {
 				continue
 			}
 			if rest[1] == ".." || strings.ContainsRune(rest[1], ':') || strings.ContainsRune(version, ':') {
-				pyx.PtQFail("cache root pathlib would join differently")
+				pyx.Fail("cache root pathlib would join differently")
 			}
 			roots = append(roots, filepath.Join(cache, rest[1], "token-optimizer", version))
 		}
@@ -177,17 +177,17 @@ func (o *pgCleanupOwner) owns(event string, group, hook any) bool {
 // The SessionEnd pass Python runs after the hooks sweep
 // (_remove_token_optimizer_session_end_hooks) owns a subset of what the sweep
 // owns, so it never finds anything left and is not repeated here.
-func pgRemoveOurEntries(o *pgCleanupOwner, v any) (pyx.JsonObj, []string) {
-	d, isObj := settings.SsDeepCopy(v).(pyx.JsonObj)
+func pgRemoveOurEntries(o *pgCleanupOwner, v any) (pyx.Dict, []string) {
+	d, isObj := settings.SsDeepCopy(v).(pyx.Dict)
 	if !isObj {
 		return nil, nil
 	}
 	var removed []string
-	if sl, ok := pyx.PtQGet(d, "statusLine", nil).(pyx.JsonObj); ok && settings.SsStatuslineCmdIsOurs(pyx.PtQGet(sl, "command", "")) {
+	if sl, ok := pyx.DictGetOr(d, "statusLine", nil).(pyx.Dict); ok && settings.SsStatuslineCmdIsOurs(pyx.DictGetOr(sl, "command", "")) {
 		d = settings.SsObjDel(d, "statusLine")
 		removed = append(removed, "statusLine (token-optimizer)")
 	}
-	if hooks, ok := pyx.PtQGet(d, "hooks", nil).(pyx.JsonObj); ok {
+	if hooks, ok := pyx.DictGetOr(d, "hooks", nil).(pyx.Dict); ok {
 		out := settings.SsObjCopy(hooks)
 		for _, ev := range hooks {
 			groups, isList := ev.V.([]any)
@@ -197,12 +197,12 @@ func pgRemoveOurEntries(o *pgCleanupOwner, v any) (pyx.JsonObj, []string) {
 			var newGroups []any
 			n := 0
 			for _, g := range groups {
-				group, isObj := g.(pyx.JsonObj)
+				group, isObj := g.(pyx.Dict)
 				if !isObj {
 					newGroups = append(newGroups, g)
 					continue
 				}
-				entries, isList := pyx.PtQGet(group, "hooks", nil).([]any)
+				entries, isList := pyx.DictGetOr(group, "hooks", nil).([]any)
 				if !isList {
 					newGroups = append(newGroups, g)
 					continue
@@ -234,7 +234,7 @@ func pgRemoveOurEntries(o *pgCleanupOwner, v any) (pyx.JsonObj, []string) {
 		}
 		d = quality.JsonObjSet(d, "hooks", out)
 	}
-	if text, isStr := pyx.PtQGet(d, "compactInstructions", nil).(string); isStr {
+	if text, isStr := pyx.DictGetOr(d, "compactInstructions", nil).(string); isStr {
 		if user, ours := mcSplitInstructions(text); ours {
 			if user != "" {
 				d = quality.JsonObjSet(d, "compactInstructions", user)
@@ -297,13 +297,13 @@ type pgCleanupPre struct {
 }
 
 func pgCleanupPrepare(c *settings.SsCtx, only bool) *pgCleanupPre {
-	p := &pgCleanupPre{sandboxed: sessionstart.SsDmnSandboxed(c), owner: newPgCleanupOwner(c)}
+	p := &pgCleanupPre{sandboxed: sessionstart.DmnSandboxed(c), owner: newPgCleanupOwner(c)}
 	if !p.sandboxed {
 		p.dirs = dmIdentityDirs(c, only)
 	}
 	home, ok := platform.UserHome()
 	if !ok {
-		pyx.PtQFail("home for the LaunchAgent plist")
+		pyx.Fail("home for the LaunchAgent plist")
 	}
 	p.plist = filepath.Join(home, "Library", "LaunchAgents", "com.token-optimizer.dashboard.plist")
 	settings, _ := settings.SsReadSettingsChecked(c)
@@ -329,7 +329,7 @@ func pgStep(c *settings.SsCtx, started bool, warning string, fn func()) {
 }
 
 func RunCleanup(args []string) int {
-	w := platform.PtTextStdout(os.Stdout)
+	w := platform.TextStdout(os.Stdout)
 	say := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 	// A typo of --dry-run must never run the real thing.
 	known := []string{"--dry-run", "--this-install-only", "--confirm"}
@@ -365,12 +365,12 @@ func RunCleanup(args []string) int {
 func pgCleanup(c *settings.SsCtx, dry, only bool) (code int) {
 	started := false
 	flush := func() {
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
+		_, _ = io.WriteString(platform.TextStdout(os.Stdout), c.Out.String())
+		_, _ = io.WriteString(platform.TextStdout(os.Stderr), c.Err.String())
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(pyx.PtQUnsure); !is {
+			if _, is := r.(pyx.Unsure); !is {
 				panic(r)
 			}
 			if !started {
@@ -529,7 +529,7 @@ func pgCleanupSettings(c *settings.SsCtx, owner *pgCleanupOwner, dry bool) {
 	}
 	// Re-read under the backup: a failed re-read is "unknown", never "empty".
 	freshV, ok := settings.SsReadSettingsChecked(c)
-	if _, isObj := freshV.(pyx.JsonObj); !ok || !isObj {
+	if _, isObj := freshV.(pyx.Dict); !ok || !isObj {
 		c.Print("    WARNING: settings.json became unreadable (malformed or permission denied) after the backup; refusing to write.\n" +
 			"    Entries left in place. Backup: " + backed)
 		return
@@ -553,7 +553,7 @@ func pgCleanupSettings(c *settings.SsCtx, owner *pgCleanupOwner, dry bool) {
 
 // pgCleanupSubagent is cleanup's step 2b (not a dry run).
 func pgCleanupSubagent(c *settings.SsCtx) {
-	var r pyx.JsonObj
+	var r pyx.Dict
 	unsure := platform.CatchSkip(func() { r = ledger.McScDisable(&keepwarm.McScEnv{C: c}, ledger.McScNow()) }) != nil
 	switch {
 	case unsure && c.Settings.OsError:
@@ -561,11 +561,11 @@ func pgCleanupSubagent(c *settings.SsCtx) {
 	case unsure:
 		c.Print(keepwarm.McCmdText(c.Plan.Root, "    WARNING: subagent cache undo could not be checked natively; nothing was changed. "+
 			"Check with: measure.py subagent-cache status"))
-	case pyx.PtQTruthy(pyx.PtQGet(r, "changed", nil)):
+	case pyx.PtQTruthy(pyx.DictGetOr(r, "changed", nil)):
 		c.Print("    Removed: subagentPromptCacheTtl (was set by Token Optimizer)")
-	case pyx.PtQStr(pyx.PtQGet(r, "state", nil)) == "platform-gap":
+	case pyx.Str(pyx.DictGetOr(r, "state", nil)) == "platform-gap":
 		c.Print("    Skipped: not Claude Code")
 	default:
-		c.Print("    Nothing to remove (" + pyx.PtQStr(pyx.PtQGet(r, "state", nil)) + ")")
+		c.Print("    Nothing to remove (" + pyx.Str(pyx.DictGetOr(r, "state", nil)) + ")")
 	}
 }

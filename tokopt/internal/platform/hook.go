@@ -61,7 +61,7 @@ func IsRelativeTo(child, base string) bool {
 // in encoding/json shapes; ok=false for anything else (missing, over
 // maxBytes, invalid UTF-8, a BOM, bad JSON, not an object).
 func LoadJSONObject(p string, maxBytes int64) (map[string]any, bool) {
-	f := ReadJSONFile(p, JsonFileOpts{MaxBytes: maxBytes})
+	f := ReadJSONFile(p, JSONFileOpts{MaxBytes: maxBytes})
 	if f.State != JsonFileOK {
 		return nil, false
 	}

@@ -41,17 +41,17 @@ type colParseKey struct {
 }
 
 // colParseMemo is _parse_session_jsonl_cache (per process).
-var colParseMemo = map[colParseKey]pyx.JsonObj{}
+var colParseMemo = map[colParseKey]pyx.Dict{}
 
 // ColParseSession is _parse_session_jsonl(path) (no window). nil is Python's
 // None. The result is the caller's own copy.
-func ColParseSession(e *store.ColEnv, path string) pyx.JsonObj {
+func ColParseSession(e *store.ColEnv, path string) pyx.Dict {
 	return ColParseSessionWindow(e, path, "", "")
 }
 
 // ColParseSessionWindow is _parse_session_jsonl(path, window_start, window_end)
 // with the bounds as their isoformat() ("" = None), as native_compute passes them.
-func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
+func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.Dict {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // opening raises OSError / PermissionError: None
@@ -61,7 +61,7 @@ func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
 	}
 	mk := colParseKey{path, ws, we, st.Size(), st.ModTime().UnixNano()}
 	if v, ok := colParseMemo[mk]; ok {
-		return ColDeepCopy(v).(pyx.JsonObj)
+		return ColDeepCopy(v).(pyx.Dict)
 	}
 	key := keepwarm.ColPathKey(path)
 	job := transcript.ComputeJob{Kind: "session", Src: key, Reason: ColSidechainPathReason(path), Ws: ws, We: we}
@@ -118,9 +118,9 @@ func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
 	if err != nil {
 		store.ColFail("parse_result_json")
 	}
-	var out pyx.JsonObj
+	var out pyx.Dict
 	if v != nil {
-		o, ok := v.(pyx.JsonObj)
+		o, ok := v.(pyx.Dict)
 		if !ok {
 			store.ColFail("parse_result_shape")
 		}
@@ -133,7 +133,7 @@ func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
 	if out == nil {
 		return nil
 	}
-	return ColDeepCopy(out).(pyx.JsonObj)
+	return ColDeepCopy(out).(pyx.Dict)
 }
 
 // colParseLarge is _parse_session_jsonl(path) for a transcript over
@@ -141,7 +141,7 @@ func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
 // pass of the transcript index; the result is never memoized), so the
 // indexed lines are projected with the "session" profile into a temporary
 // file and transcript.ComputeSession runs over that projection.
-func colParseLarge(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
+func colParseLarge(e *store.ColEnv, path, ws, we string) pyx.Dict {
 	r, err := quality.ColTSOpenIndexed(path)
 	if err != nil {
 		return nil // open_transcript raises OSError: None
@@ -161,7 +161,7 @@ func colParseLarge(e *store.ColEnv, path, ws, we string) pyx.JsonObj {
 // (subagent detection) and the window. Nothing is cached: the result cache is
 // keyed by a size and mtime that no longer describe the file, and the
 // per-process memo stays keyed by real stats.
-func colParseSnapshot(e *store.ColEnv, path string, job transcript.ComputeJob) pyx.JsonObj {
+func colParseSnapshot(e *store.ColEnv, path string, job transcript.ComputeJob) pyx.Dict {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil
@@ -179,7 +179,7 @@ func colParseSnapshot(e *store.ColEnv, path string, job transcript.ComputeJob) p
 
 // colParseProjected runs transcript.ComputeSession over an uncached session projection
 // (the need_models rounds included) and applies the topic step from it.
-func colParseProjected(e *store.ColEnv, job transcript.ComputeJob, proj string) pyx.JsonObj {
+func colParseProjected(e *store.ColEnv, job transcript.ComputeJob, proj string) pyx.Dict {
 	var p fastjson.Parser
 	var body []byte
 	for runs := 1; body == nil; runs++ {
@@ -213,7 +213,7 @@ func colParseProjected(e *store.ColEnv, job transcript.ComputeJob, proj string) 
 	if v == nil {
 		return nil
 	}
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok {
 		store.ColFail("parse_result_shape")
 	}
@@ -234,10 +234,10 @@ func colParseProjected(e *store.ColEnv, job transcript.ComputeJob, proj string) 
 // remaining user records (the same lines Python's parser would read). A topic
 // holding a lone surrogate (sm: the stand-ins of the decoded result) hands
 // off: Python stores that str as it is.
-func colApplyTopic(e *store.ColEnv, o pyx.JsonObj, sm *pyx.SurMasker, more func() (string, bool)) pyx.JsonObj {
-	cands, _ := pyx.PtQGet(o, "__topic_candidates", nil).([]any)
-	haveMore, _ := pyx.PtQGet(o, "__topic_more", nil).(bool)
-	out := make(pyx.JsonObj, 0, len(o))
+func colApplyTopic(e *store.ColEnv, o pyx.Dict, sm *pyx.SurMasker, more func() (string, bool)) pyx.Dict {
+	cands, _ := pyx.DictGetOr(o, "__topic_candidates", nil).([]any)
+	haveMore, _ := pyx.DictGetOr(o, "__topic_more", nil).(bool)
+	out := make(pyx.Dict, 0, len(o))
 	for _, kv := range o {
 		if kv.K != "__topic_candidates" && kv.K != "__topic_more" {
 			out = append(out, kv)
@@ -246,7 +246,7 @@ func colApplyTopic(e *store.ColEnv, o pyx.JsonObj, sm *pyx.SurMasker, more func(
 	var topic any
 	found := false
 	for _, c := range cands {
-		rec, ok := c.(pyx.JsonObj)
+		rec, ok := c.(pyx.Dict)
 		if !ok {
 			store.ColFail("parse_topic_candidate")
 		}
@@ -266,14 +266,14 @@ func colApplyTopic(e *store.ColEnv, o pyx.JsonObj, sm *pyx.SurMasker, more func(
 	return jsonObjSetKey(out, "topic", topic)
 }
 
-func jsonObjSetKey(o pyx.JsonObj, k string, v any) pyx.JsonObj {
+func jsonObjSetKey(o pyx.Dict, k string, v any) pyx.Dict {
 	for i := range o {
 		if o[i].K == k {
 			o[i].V = v
 			return o
 		}
 	}
-	return append(o, pyx.JsonKV{K: k, V: v})
+	return append(o, pyx.DictItem{K: k, V: v})
 }
 
 // colTopicFromProjection walks every user record of the session projection
@@ -316,11 +316,11 @@ func colTopicFromReader(e *store.ColEnv, f io.Reader) (string, bool) {
 		line, err := r.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 && !transcript.SurelyNotJSON(line) {
 			v, jerr := sm.Loads(string(line))
-			rec, ok := v.(pyx.JsonObj)
+			rec, ok := v.(pyx.Dict)
 			if jerr != nil || !ok {
 				store.ColFail("parse_topic_projection_line")
 			}
-			if pyx.PtQGet(rec, "type", nil) == "user" {
+			if pyx.DictGetOr(rec, "type", nil) == "user" {
 				if t, ok := ColExtractTopic(e, ColTaskUserText(e, rec)); ok {
 					if sm.Leaked(t) {
 						store.ColFail("topic_lone_surrogate")
@@ -425,20 +425,20 @@ func ColExtractTopic(e *store.ColEnv, text string) (string, bool) {
 // load (Python raises RedactionConfigError, and _extract_topic returns None)
 // or a custom setup this port cannot run exactly. Both give no topic, so no
 // text is ever stored that the user's patterns were not applied to; the
-// reason goes to stderr once (redact.RdCustomProblem), and a failed load is recorded
+// reason goes to stderr once (redact.CustomProblem), and a failed load is recorded
 // in the status file as Python does.
 func colRedact(e *store.ColEnv, text string) (string, bool) {
-	if redact.CustomRedactionInPlay() || !redact.PtRedactStatusSure() {
+	if redact.CustomInPlay() || !redact.StatusSure() {
 		ColRedactProblemOnce.Do(func() {
-			redact.WriteRedactStatus(time.Now())
-			if msg, blocked := redact.RdCustomProblem(); blocked {
+			redact.WriteStatus(time.Now())
+			if msg, blocked := redact.CustomProblem(); blocked {
 				e.Warning(msg + "\n")
 			}
 		})
 		return "", false
 	}
-	ColRedactStatusOnce.Do(func() { redact.WriteRedactStatus(time.Now()) })
-	out, ok := redact.RedactCredentials(text, false)
+	ColRedactStatusOnce.Do(func() { redact.WriteStatus(time.Now()) })
+	out, ok := redact.Credentials(text, false)
 	if !ok {
 		return "", false // text redaction cannot judge is withheld
 	}
@@ -490,14 +490,14 @@ func colCommandTaskText(e *store.ColEnv, text string) string {
 }
 
 // ColTaskUserText is quality_archive._task_user_text(record).
-func ColTaskUserText(e *store.ColEnv, rec pyx.JsonObj) string {
-	if pyx.PtQTruthy(pyx.PtQGet(rec, "isMeta", nil)) || pyx.PtQTruthy(pyx.PtQGet(rec, "isCompactSummary", nil)) {
+func ColTaskUserText(e *store.ColEnv, rec pyx.Dict) string {
+	if pyx.PtQTruthy(pyx.DictGetOr(rec, "isMeta", nil)) || pyx.PtQTruthy(pyx.DictGetOr(rec, "isCompactSummary", nil)) {
 		return ""
 	}
-	message := pyx.PtQGet(rec, "message", pyx.JsonObj{})
+	message := pyx.DictGetOr(rec, "message", pyx.Dict{})
 	content := message
-	if m, ok := message.(pyx.JsonObj); ok {
-		content = pyx.PtQGet(m, "content", nil)
+	if m, ok := message.(pyx.Dict); ok {
+		content = pyx.DictGetOr(m, "content", nil)
 	}
 	var parts []any
 	switch c := content.(type) {
@@ -508,9 +508,9 @@ func ColTaskUserText(e *store.ColEnv, rec pyx.JsonObj) string {
 			switch blk := b.(type) {
 			case string:
 				parts = append(parts, blk)
-			case pyx.JsonObj:
-				if pyx.PtQGet(blk, "type", nil) == "text" {
-					parts = append(parts, pyx.PtQGet(blk, "text", ""))
+			case pyx.Dict:
+				if pyx.DictGetOr(blk, "type", nil) == "text" {
+					parts = append(parts, pyx.DictGetOr(blk, "text", ""))
 				}
 			}
 		}
@@ -559,13 +559,13 @@ func ColTaskUserText(e *store.ColEnv, rec pyx.JsonObj) string {
 // ColDeepCopy is copy.deepcopy for decoded values.
 func ColDeepCopy(v any) any {
 	switch x := v.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		if x == nil {
-			return pyx.JsonObj(nil)
+			return pyx.Dict(nil)
 		}
-		out := make(pyx.JsonObj, len(x))
+		out := make(pyx.Dict, len(x))
 		for i, kv := range x {
-			out[i] = pyx.JsonKV{K: kv.K, V: ColDeepCopy(kv.V)}
+			out[i] = pyx.DictItem{K: kv.K, V: ColDeepCopy(kv.V)}
 		}
 		return out
 	case []any:

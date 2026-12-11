@@ -1,7 +1,7 @@
 package dbcore
 
 // db_core.go: the dashboard unit registry (dashboard-contract.md,
-// sections 7 and 9). A unit session adds db_<unit>_*.go and calls DbRegister
+// sections 7 and 9). A unit session adds db_<unit>_*.go and calls Register
 // from init(); nothing else in the foundation has to change.
 
 import (
@@ -12,34 +12,34 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// DbUnit builds some keys of the data model.
-type DbUnit struct {
+// Unit builds some keys of the data model.
+type Unit struct {
 	ID    string   // "snapshot"
 	Keys  []string // output paths: "snapshot", or "savings.model_routing" for a fragment
 	Deps  []string // unit IDs this unit reads through c.Result
-	Build func(c *DbCtx) (pyx.JsonObj, error)
-	// Build returns one pyx.JsonKV per entry of Keys, named by the path ("savings.model_routing"),
+	Build func(c *Ctx) (pyx.Dict, error)
+	// Build returns one pyx.DictItem per entry of Keys, named by the path ("savings.model_routing"),
 	// in Python's insertion order. A "savings." fragment may be left out when Python does
 	// not set the key; a top-level key may not.
 }
 
-type DbRegistry struct {
-	Units map[string]DbUnit `json:"-"`
+type Registry struct {
+	Units map[string]Unit   `json:"-"`
 	keys  map[string]string // path -> unit ID
 }
 
-func newDbRegistry() *DbRegistry {
-	return &DbRegistry{Units: map[string]DbUnit{}, keys: map[string]string{}}
+func newDbRegistry() *Registry {
+	return &Registry{Units: map[string]Unit{}, keys: map[string]string{}}
 }
 
 // dbUnits is the registry of the running binary.
 var dbUnits = newDbRegistry()
 
-// DbRegister adds a unit; a bad registration is a programming error and panics at start-up.
-func DbRegister(u DbUnit) { dbUnits.add(u) }
+// Register adds a unit; a bad registration is a programming error and panics at start-up.
+func Register(u Unit) { dbUnits.add(u) }
 
-func (r *DbRegistry) add(u DbUnit) {
-	if u.ID == "" || u.ID == DbFoundationID || u.Build == nil || len(u.Keys) == 0 {
+func (r *Registry) add(u Unit) {
+	if u.ID == "" || u.ID == FoundationID || u.Build == nil || len(u.Keys) == 0 {
 		panic("dbRegister: incomplete or reserved unit " + u.ID)
 	}
 	if _, dup := r.Units[u.ID]; dup {
@@ -58,7 +58,7 @@ func (r *DbRegistry) add(u DbUnit) {
 }
 
 // ids lists the registered units in a fixed order.
-func (r *DbRegistry) Ids() []string {
+func (r *Registry) Ids() []string {
 	out := make([]string, 0, len(r.Units))
 	for id := range r.Units {
 		out = append(out, id)
@@ -68,11 +68,11 @@ func (r *DbRegistry) Ids() []string {
 }
 
 // missing lists the model paths no registered unit owns: a full build needs none.
-func (r *DbRegistry) Missing() []string {
+func (r *Registry) Missing() []string {
 	var out []string
 	for _, k := range dbModelKeys {
 		if k == "savings" {
-			for _, s := range DbSavingsKeys {
+			for _, s := range SavingsKeys {
 				if _, ok := r.keys["savings."+s]; !ok {
 					out = append(out, "savings."+s)
 				}
@@ -88,13 +88,13 @@ func (r *DbRegistry) Missing() []string {
 
 func dbUnitKeyAllowed(path string) bool {
 	if sub, ok := strings.CutPrefix(path, "savings."); ok {
-		return DbInList(DbSavingsKeys, sub)
+		return InList(SavingsKeys, sub)
 	}
 	// "savings" is only built from fragments, foundation keys only by db_model.go.
-	return path != "savings" && !dbFoundationKey(path) && DbInList(dbModelKeys, path)
+	return path != "savings" && !dbFoundationKey(path) && InList(dbModelKeys, path)
 }
 
-func DbInList(list []string, s string) bool {
+func InList(list []string, s string) bool {
 	for _, x := range list {
 		if x == s {
 			return true
@@ -103,13 +103,13 @@ func DbInList(list []string, s string) bool {
 	return false
 }
 
-// DbCopy is copy.deepcopy for the JSON-like values units exchange.
-func DbCopy(v any) any {
+// Copy is copy.deepcopy for the JSON-like values units exchange.
+func Copy(v any) any {
 	switch x := v.(type) {
-	case pyx.JsonObj:
-		out := make(pyx.JsonObj, len(x))
+	case pyx.Dict:
+		out := make(pyx.Dict, len(x))
 		for i, kv := range x {
-			out[i] = pyx.JsonKV{K: kv.K, V: DbCopy(kv.V)}
+			out[i] = pyx.DictItem{K: kv.K, V: Copy(kv.V)}
 		}
 		return out
 	case []any:
@@ -118,7 +118,7 @@ func DbCopy(v any) any {
 		}
 		out := make([]any, len(x))
 		for i, e := range x {
-			out[i] = DbCopy(e)
+			out[i] = Copy(e)
 		}
 		return out
 	case []string:
@@ -126,7 +126,7 @@ func DbCopy(v any) any {
 	case map[string]any:
 		out := make(map[string]any, len(x))
 		for k, e := range x {
-			out[k] = DbCopy(e)
+			out[k] = Copy(e)
 		}
 		return out
 	}
@@ -136,7 +136,7 @@ func DbCopy(v any) any {
 // DbGet is d.get(key) on a dict value; ok=false when v is not a dict or has no such key.
 func DbGet(v any, key string) (any, bool) {
 	switch x := v.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if kv.K == key {
 				return kv.V, true

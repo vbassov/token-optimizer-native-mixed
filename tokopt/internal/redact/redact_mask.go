@@ -43,9 +43,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// Why RedactCredentialsWhy refused (also the suffix of RdRefusalTag).
+// Why CredentialsWhy refused (also the suffix of RefusalTag).
 const (
-	RdRefuseUTF8     = "invalid_utf8"     // the text is not valid UTF-8: fail closed
+	RefuseUTF8       = "invalid_utf8"     // the text is not valid UTF-8: fail closed
 	rdRefuseCustom   = "custom_patterns"  // custom pattern state failed or is not loaded exactly
 	rdRefuseEngine   = "engine_error"     // a built-in pattern did not compile or a match failed
 	rdRefuseMask     = "mask_exhausted"   // no free private-use code point left to mask with
@@ -70,8 +70,8 @@ func rdInMaskPool(r rune) bool {
 	return false
 }
 
-// RdHasNewer reports whether s holds a letter or number newer than Unicode 15.0.
-func RdHasNewer(s string) bool {
+// HasNewer reports whether s holds a letter or number newer than Unicode 15.0.
+func HasNewer(s string) bool {
 	for _, r := range s {
 		if r >= 0x80 && pyx.PyreVersionRiskyRune(r) {
 			return true
@@ -80,10 +80,10 @@ func RdHasNewer(s string) bool {
 	return false
 }
 
-// RdMask returns s with each newer letter or number swapped for a private-use
+// Mask returns s with each newer letter or number swapped for a private-use
 // code point found neither in s nor in avoid, and the map back. The same
 // letter always gets the same code point, two letters never share one.
-func RdMask(s string, avoid []string) (string, map[rune]rune, error) {
+func Mask(s string, avoid []string) (string, map[rune]rune, error) {
 	used := map[rune]bool{}
 	note := func(t string) {
 		for _, r := range t {
@@ -137,10 +137,10 @@ func RdMask(s string, avoid []string) (string, map[rune]rune, error) {
 // result, the rune index in its input it was copied from (-1: inserted).
 type rdTrackedPass func(s string) (string, []int32, error)
 
-// RdMaskedPass is the Py reading: pass run on the masked copy of s, mapped
+// MaskedPass is the Py reading: pass run on the masked copy of s, mapped
 // back. The origin indexes s (the mask keeps every rune in its place).
-func RdMaskedPass(s string, avoid []string, pass rdTrackedPass) (string, []int32, error) {
-	masked, back, err := RdMask(s, avoid)
+func MaskedPass(s string, avoid []string, pass rdTrackedPass) (string, []int32, error) {
+	masked, back, err := Mask(s, avoid)
 	if err != nil {
 		return "", nil, err
 	}
@@ -202,7 +202,7 @@ func rdBothReadings(text string, avoid []string, pass rdTrackedPass) (string, er
 	if err != nil {
 		return "", err
 	}
-	py, pyOrg, err := RdMaskedPass(text, avoid, pass)
+	py, pyOrg, err := MaskedPass(text, avoid, pass)
 	if err != nil {
 		return "", err
 	}
@@ -213,7 +213,7 @@ func rdBothReadings(text string, avoid []string, pass rdTrackedPass) (string, er
 	if chain == goOut || rdCovered(rdCompose(chOrg, pyOrg), rdKept(goOrg, n)) {
 		return chain, nil
 	}
-	rev, revOrg, err := RdMaskedPass(goOut, avoid, pass)
+	rev, revOrg, err := MaskedPass(goOut, avoid, pass)
 	if err != nil {
 		return "", err
 	}
@@ -235,22 +235,22 @@ func rdLabelsOf(st *rdCustomState) []string {
 	return out
 }
 
-// RedactCredentialsWhy is RedactCredentials with the reason of a refusal
+// CredentialsWhy is Credentials with the reason of a refusal
 // (one of the rdRefuse* names; "" when the text was redacted).
-func RedactCredentialsWhy(text string, command bool) (string, string) {
+func CredentialsWhy(text string, command bool) (string, string) {
 	if !utf8.ValidString(text) {
-		return "", RdRefuseUTF8
+		return "", RefuseUTF8
 	}
-	e, err := RdEngineGet()
+	e, err := EngineGet()
 	if err != nil {
 		return "", rdRefuseEngine
 	}
 	e = e.budgeted(len(text))
 	var out string
-	if !RdHasNewer(text) {
+	if !HasNewer(text) {
 		out, err = e.Redact(text, command)
 	} else {
-		st, _ := RdCustomCached()
+		st, _ := CustomCached()
 		out, err = rdBothReadings(text, rdLabelsOf(st), func(s string) (string, []int32, error) {
 			return e.RedactT(s, command, true)
 		})
@@ -258,11 +258,11 @@ func RedactCredentialsWhy(text string, command bool) (string, string) {
 	if err == nil {
 		return out, ""
 	}
-	return "", RdRefuseWhy(err)
+	return "", RefuseWhy(err)
 }
 
-// RdRefuseWhy names a redaction error (one of the rdRefuse* names).
-func RdRefuseWhy(err error) string {
+// RefuseWhy names a redaction error (one of the rdRefuse* names).
+func RefuseWhy(err error) string {
 	switch {
 	case errors.Is(err, errRdCustomUnsure):
 		return rdRefuseCustom
@@ -270,19 +270,19 @@ func RdRefuseWhy(err error) string {
 		return rdRefuseMask
 	case errors.Is(err, errRdDisagree):
 		return RdRefuseDisagree
-	case errors.Is(err, pyx.ErrPyreTimeout): // ErrRdTimeout wraps it
+	case errors.Is(err, pyx.ErrPyreTimeout): // ErrTimeout wraps it
 		return RdRefuseTimeout
 	}
 	return rdRefuseEngine
 }
 
-// rdLastRefusal holds the reason of the latest refusal of RedactCredentials in
+// rdLastRefusal holds the reason of the latest refusal of Credentials in
 // this process (diagnostics only: callers that log a hand-off read it).
 var rdLastRefusal atomic.Value
 
-// RdRefusalTag is the hand-off reason for a refused redaction: "redact:" plus
+// RefusalTag is the hand-off reason for a refused redaction: "redact:" plus
 // why the latest refusal fired.
-func RdRefusalTag() string {
+func RefusalTag() string {
 	why, _ := rdLastRefusal.Load().(string)
 	if why == "" {
 		return "redact"

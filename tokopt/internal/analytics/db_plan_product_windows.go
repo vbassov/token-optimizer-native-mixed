@@ -97,7 +97,7 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 		todo = append(todo, i)
 	}
 
-	// A panic in a worker (pyx.PtQFail, a carriage return) is raised again here, the
+	// A panic in a worker (pyx.Fail, a carriage return) is raised again here, the
 	// first one in path order, as the sequential loop would have raised it.
 	panics := make([]any, len(paths))
 	work := make(chan int)
@@ -209,7 +209,7 @@ func dbPlanProductRecord(x *dbPlanProductX, rec pyx.Val) {
 			switch id := callID.(type) {
 			case string:
 				r.ID = id
-			case []any, pyx.JsonObj:
+			case []any, pyx.Dict:
 				r.Fail = dbPlanXAbort
 			default:
 				r.Fail = dbPlanXQFail
@@ -239,7 +239,7 @@ func dbPlanProductDeltaFill(r *dbPlanXRec, a pyx.Val, deferred bool) {
 		switch s := n.(type) {
 		case string:
 			r.Removed = append(r.Removed, s)
-		case []any, pyx.JsonObj:
+		case []any, pyx.Dict:
 			panic(dbPlanScanAbort{}) // target.pop(<unhashable>)
 		}
 	}

@@ -68,15 +68,15 @@ func RunGuard(plan settings.HookPlan, _ []string) int {
 	if in == nil {
 		return codemap.RgSkip("guard", "no_stdin", now)
 	}
-	platform.PtWhy = ""
+	platform.Why = ""
 	if !in.Eof {
 		return codemap.RgSkip("guard", "stdin", now)
 	}
-	if platform.RgSafe(func() bool { return rgNativeTo(in.Buf, now, platform.PtTextStdout(os.Stdout)) }) {
+	if platform.RgSafe(func() bool { return rgNativeTo(in.Buf, now, platform.TextStdout(os.Stdout)) }) {
 		platform.HookTrace("guard-native")
 		return 0
 	}
-	return codemap.RgSkip("guard", platform.PtHandOffReason("plan"), now)
+	return codemap.RgSkip("guard", platform.HandOffReason("plan"), now)
 }
 
 // rgNativeTo answers one payload; false = hand off (nothing was written).
@@ -93,7 +93,7 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 		"archived on disk (id " + d.id + ") — re-fetching would re-inflate context with data " +
 		"you already have. Do NOT call " + d.tool + " again. Read the saved result by running this " +
 		"in Bash:\n    " + d.expand
-	out := pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{
+	out := pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{
 		{K: "hookEventName", V: "PreToolUse"},
 		{K: "permissionDecision", V: "deny"},
 		{K: "permissionDecisionReason", V: reason},
@@ -112,7 +112,7 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 		defer func() { _ = recover() }() // off codemap.RgSafe's goroutine: a refused credit is no crash
 		// The denial goes back into the conversation, so the credit is net of it.
 		if credit := rgRefetchCredit(d.snap, d.sid, d.id, d.response, d.tokens, reason); credit > 0 {
-			posttool.PtLogSavingsEvent(d.snap, "tool_archive_refetch_block", credit, d.sid,
+			posttool.LogSavingsEvent(d.snap, "tool_archive_refetch_block", credit, d.sid,
 				"blocked re-fetch of "+d.tool+" (archived "+d.id+")", d.cost)
 		}
 		return true
@@ -152,9 +152,9 @@ var rgIDRe = pyx.LazyRe(`^[A-Za-z0-9_-]+$`)
 // off.
 func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	allow := &rgDecision{}
-	in, ok := platform.PtParsePayload(data)
+	in, ok := platform.ParsePayload(data)
 	if !ok {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return nil, false
 	}
 	if len(in) == 0 {
@@ -162,22 +162,22 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	}
 	tool, exact := rgTruthyStr(in["tool_name"])
 	if !exact {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return nil, false
 	}
 	// Only MCP tools loop this way; live-state and recovery tools never block.
 	if !strings.Contains(tool, "__") {
 		return allow, true
 	}
-	if !platform.PtLocalHost() {
-		platform.PtHandOff("not_local")
+	if !platform.LocalHost() {
+		platform.HandOff("not_local")
 		return nil, false
 	}
-	live, ok := posttool.PtLiveState(tool)
+	live, ok := posttool.LiveState(tool)
 	if !ok {
 		return nil, false
 	}
-	if live || posttool.PtIsRecoveryTool(tool) {
+	if live || posttool.IsRecoveryTool(tool) {
 		return allow, true
 	}
 	var toolInput any = map[string]any{}
@@ -185,10 +185,10 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		toolInput = v
 	}
 	if rgHugeInt(data) {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return nil, false
 	}
-	fp := posttool.PtToolFingerprint(tool, toolInput)
+	fp := posttool.ToolFingerprint(tool, toolInput)
 	sidv := in["session_id"]
 	if !pyx.PyTruthy(sidv) {
 		return allow, true
@@ -200,15 +200,15 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	if !rgIDRe().MatchString(sid) {
 		return allow, true // sanitize_sid gives a random fallback dir that cannot exist
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		platform.PtHandOff("snap_dir")
+		platform.HandOff("snap_dir")
 		return nil, false
 	}
 	archiveDir := filepath.Join(snap, "tool-archive", sid)
 	manifest := filepath.Join(archiveDir, "manifest.jsonl")
 	if len(manifest) >= 240 {
-		platform.PtHandOff("long_path")
+		platform.HandOff("long_path")
 		return nil, false
 	}
 	st, err := os.Lstat(manifest)
@@ -216,7 +216,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if os.IsNotExist(err) {
 			return allow, true
 		}
-		platform.PtHandOff("manifest_stat")
+		platform.HandOff("manifest_stat")
 		return nil, false
 	}
 	if st.Mode()&os.ModeSymlink != 0 {
@@ -226,7 +226,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if st.IsDir() {
 			return allow, true // is_file() is False
 		}
-		platform.PtHandOff("manifest_irregular")
+		platform.HandOff("manifest_irregular")
 		return nil, false
 	}
 	entries, verdict := rgReadManifestTail(manifest, st.Size())
@@ -246,32 +246,32 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	}
 	nowS := float64(now.UnixNano()) / 1e9
 	for i := len(entries) - 1; i >= 0; i-- {
-		entry, isObj := entries[i].(pyx.JsonObj)
+		entry, isObj := entries[i].(pyx.Dict)
 		if !isObj {
 			return allow, true // entry.get(...) raises AttributeError: the lookup gives up
 		}
-		if et, _ := pyx.JsonObjGet(entry, "tool_name"); et != tool {
+		if et, _ := pyx.DictGet(entry, "tool_name"); et != tool {
 			continue
 		}
-		if eh, _ := pyx.JsonObjGet(entry, "args_hash"); eh != fp {
+		if eh, _ := pyx.DictGet(entry, "args_hash"); eh != fp {
 			continue
 		}
-		tsv, _ := pyx.JsonObjGet(entry, "timestamp")
+		tsv, _ := pyx.DictGet(entry, "timestamp")
 		within, tsStatus := rgWithinWindow(tsv, nowS, resetAt, window)
 		if tsStatus == rgUnsure {
-			platform.PtHandOff("timestamp")
+			platform.HandOff("timestamp")
 			return nil, false
 		}
 		if !within {
 			return allow, true // the newest match is too old: so is every older one
 		}
-		idv, _ := pyx.JsonObjGet(entry, "tool_use_id")
+		idv, _ := pyx.DictGet(entry, "tool_use_id")
 		if !rgTruthy(idv) {
 			continue
 		}
 		id, isStr := idv.(string)
 		if !isStr || !rgIDRe().MatchString(id) {
-			platform.PtHandOff("tool_use_id")
+			platform.HandOff("tool_use_id")
 			return nil, false
 		}
 		renderable, response, ok := rgEntryRenderable(archiveDir, id)
@@ -281,24 +281,24 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if !renderable {
 			continue
 		}
-		tokensv, _ := pyx.JsonObjGet(entry, "tokens_est")
+		tokensv, _ := pyx.DictGet(entry, "tokens_est")
 		tokens, verdict := rgTokens(tokensv)
 		switch verdict {
 		case rgReadUnsure:
-			platform.PtHandOff("tokens_est")
+			platform.HandOff("tokens_est")
 			return nil, false
 		case rgReadRaises:
 			return allow, true // int(...) raised: caught by the lookup's except
 		}
 		d := &rgDecision{deny: true, id: id, tokens: tokens, sid: sid, tool: tool, snap: snap, response: response}
 		if tokens > 0 {
-			if d.cost, ok = posttool.PtSavingsCostPerMtok(); !ok {
-				platform.PtHandOff("cost")
+			if d.cost, ok = posttool.SavingsCostPerMtok(); !ok {
+				platform.HandOff("cost")
 				return nil, false
 			}
 		}
-		if d.expand, ok = posttool.PtExpandCommand(id); !ok {
-			platform.PtHandOff("expand_path")
+		if d.expand, ok = posttool.ExpandCommand(id); !ok {
+			platform.HandOff("expand_path")
 			return nil, false
 		}
 		return d, true
@@ -333,7 +333,7 @@ func rgHugeInt(b []byte) bool {
 	return false
 }
 
-// rgTruthy is bool(v) for a value pyx.JsonLoads built.
+// rgTruthy is bool(v) for a value pyx.Loads built.
 func rgTruthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
@@ -348,7 +348,7 @@ func rgTruthy(v any) bool {
 		return x != 0
 	case []any:
 		return len(x) > 0
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return len(x) > 0
 	}
 	return true
@@ -368,7 +368,7 @@ const (
 // shapes that matter are judged, newest last.
 func rgReadManifestTail(path string, size int64) ([]any, int) {
 	if size > rgManifestMax {
-		platform.PtHandOff("manifest_big")
+		platform.HandOff("manifest_big")
 		return nil, rgReadUnsure
 	}
 	data, err := os.ReadFile(path)
@@ -376,7 +376,7 @@ func rgReadManifestTail(path string, size int64) ([]any, int) {
 		if os.IsNotExist(err) {
 			return nil, rgReadRaises
 		}
-		platform.PtHandOff("manifest_read")
+		platform.HandOff("manifest_read")
 		return nil, rgReadUnsure
 	}
 	if !utf8.Valid(data) {
@@ -395,12 +395,12 @@ func rgReadManifestTail(path string, size int64) ([]any, int) {
 	}
 	out := make([]any, 0, len(lines))
 	for _, ln := range lines {
-		v, err := pyx.JsonLoads(ln)
+		v, err := pyx.Loads(ln)
 		switch err {
 		case nil:
 			out = append(out, v)
 		case pyx.ErrPyJSONUnsure:
-			platform.PtHandOff("manifest_json")
+			platform.HandOff("manifest_json")
 			return nil, rgReadUnsure
 		}
 	}
@@ -417,14 +417,14 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 		if os.IsNotExist(err) {
 			return 0, true
 		}
-		platform.PtHandOff("reset_marker")
+		platform.HandOff("reset_marker")
 		return 0, false
 	}
 	if st.IsDir() {
 		return 0, true // read_text raises OSError
 	}
 	if !st.Mode().IsRegular() || st.Size() > 4096 {
-		platform.PtHandOff("reset_marker")
+		platform.HandOff("reset_marker")
 		return 0, false
 	}
 	raw, err := os.ReadFile(p)
@@ -437,15 +437,15 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 	s := pyx.StripSpace(string(raw))
 	for _, r := range s {
 		if r > 0x7e {
-			platform.PtHandOff("reset_marker")
+			platform.HandOff("reset_marker")
 			return 0, false
 		}
 	}
-	if posttool.PtCostRe().MatchString(s) {
+	if posttool.CostRe().MatchString(s) {
 		f, err := strconv.ParseFloat(s, 64)
 		if err != nil {
 			if ne, isNum := err.(*strconv.NumError); !isNum || ne.Err != strconv.ErrRange {
-				platform.PtHandOff("reset_marker")
+				platform.HandOff("reset_marker")
 				return 0, false
 			}
 		}
@@ -453,7 +453,7 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 	}
 	low := strings.ToLower(s)
 	if strings.Contains(low, "inf") || strings.Contains(low, "nan") || strings.Contains(low, "_") {
-		platform.PtHandOff("reset_marker")
+		platform.HandOff("reset_marker")
 		return 0, false
 	}
 	return 0, true // float() raises ValueError
@@ -471,7 +471,7 @@ func rgWindowSeconds() (float64, bool) {
 		// digit string is a number to Python: only a plain ASCII text is judged.
 		for _, r := range raw {
 			if r > 0x7e {
-				platform.PtHandOff("window_env")
+				platform.HandOff("window_env")
 				return 0, false
 			}
 		}
@@ -559,18 +559,18 @@ func rgEntryRenderable(archiveDir, id string) (renderable bool, response string,
 		if os.IsNotExist(err) {
 			return false, "", true
 		}
-		platform.PtHandOff("entry_stat")
+		platform.HandOff("entry_stat")
 		return false, "", false
 	}
 	if st.Mode()&os.ModeSymlink != 0 || st.IsDir() {
 		return false, "", true
 	}
 	if !st.Mode().IsRegular() {
-		platform.PtHandOff("entry_irregular")
+		platform.HandOff("entry_irregular")
 		return false, "", false
 	}
 	if st.Size() > rgEntryMax {
-		platform.PtHandOff("entry_big")
+		platform.HandOff("entry_big")
 		return false, "", false
 	}
 	raw, err := os.ReadFile(p)
@@ -583,31 +583,31 @@ func rgEntryRenderable(archiveDir, id string) (renderable bool, response string,
 	// json.loads(bytes) sniffs a BOM and UTF-16/32 by the NUL pattern.
 	if raw[0] == 0 || (len(raw) > 1 && raw[1] == 0) || (len(raw) > 1 && (raw[0] == 0xFF || raw[0] == 0xFE)) ||
 		(len(raw) > 2 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF) {
-		platform.PtHandOff("entry_encoding")
+		platform.HandOff("entry_encoding")
 		return false, "", false
 	}
 	if !utf8.Valid(raw) {
 		for i := 0; i+1 < len(raw); i++ {
 			if raw[i] == 0xED && raw[i+1] >= 0xA0 {
-				platform.PtHandOff("entry_surrogate") // surrogatepass decodes it
+				platform.HandOff("entry_surrogate") // surrogatepass decodes it
 				return false, "", false
 			}
 		}
 		return false, "", true // UnicodeDecodeError
 	}
-	v, err := pyx.JsonLoads(string(raw))
+	v, err := pyx.Loads(string(raw))
 	if err == pyx.ErrPyJSONUnsure {
-		platform.PtHandOff("entry_json")
+		platform.HandOff("entry_json")
 		return false, "", false
 	}
 	if err != nil {
 		return false, "", true
 	}
-	obj, isObj := v.(pyx.JsonObj)
+	obj, isObj := v.(pyx.Dict)
 	if !isObj {
 		return false, "", true
 	}
-	resp, _ := pyx.JsonObjGet(obj, "response")
+	resp, _ := pyx.DictGet(obj, "response")
 	s, isStr := resp.(string)
 	if !isStr || s == "" {
 		return false, "", true
@@ -632,9 +632,9 @@ func rgRefetchCredit(snap, sid, id, response string, full int64, denial string) 
 		if chars <= 0 {
 			chars = rgRebuiltPreviewChars(response, id)
 		}
-		kept = min(full, int64(float64(chars)/posttool.PtCodeCharsPerTok))
+		kept = min(full, int64(float64(chars)/posttool.CodeCharsPerTok))
 	}
-	return max(0, kept-int64(float64(pyx.RuneLen(denial))/posttool.PtCodeCharsPerTok))
+	return max(0, kept-int64(float64(pyx.RuneLen(denial))/posttool.CodeCharsPerTok))
 }
 
 // rgVerifiedReplacement judges the session's pending replacements against the
@@ -642,10 +642,10 @@ func rgRefetchCredit(snap, sid, id, response string, full int64, denial string) 
 // the recorded replacement size and verdict for id; 0 and "" when there is no
 // record or the ledger cannot be read.
 func rgVerifiedReplacement(snap, sid, id string) (int64, string) {
-	if verdicts, _, ok := posttool.PtPlanVerify(snap, sid); ok && len(verdicts) > 0 {
-		posttool.PtRunVerify(snap, sid, verdicts)
+	if verdicts, _, ok := posttool.PlanVerify(snap, sid); ok && len(verdicts) > 0 {
+		posttool.RunVerify(snap, sid, verdicts)
 	}
-	db, exists := platform.SqlConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
+	db, exists := platform.SQLConnectRO(filepath.Join(snap, "trends.db"), 500*time.Millisecond)
 	if !exists {
 		return 0, ""
 	}
@@ -663,12 +663,12 @@ func rgVerifiedReplacement(snap, sid, id string) (int64, string) {
 // shown for response when no record of it exists: the structured preview and
 // a short footer (the real footer is a little longer, so this errs low).
 func rgRebuiltPreviewChars(response, id string) int64 {
-	if !posttool.PtMCPRegex() {
+	if !posttool.MCPRegex() {
 		return 0
 	}
-	expand, _ := posttool.PtExpandCommand(id)
+	expand, _ := posttool.ExpandCommand(id)
 	footer := "\n\n[Full result archived: saved to disk, not lost.\n" + expand + "\n]"
-	return int64(pyx.RuneLen(posttool.PtStructuredPreview(response)) + pyx.RuneLen(footer))
+	return int64(pyx.RuneLen(posttool.StructuredPreview(response)) + pyx.RuneLen(footer))
 }
 
 // rgTokens is int(entry.get("tokens_est") or 0).

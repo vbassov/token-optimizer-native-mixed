@@ -37,7 +37,7 @@ func rpN(v any, one string, many ...string) string {
 }
 
 // rpSvText renders savings_report's text; trip is _headline_tripwire's message ("" is None).
-func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
+func rpSvText(c *dbcore.Ctx, s pyx.Dict, days int64, trip string) string {
 	var b strings.Builder
 	P := func(line string) { b.WriteString(line + "\n") }
 	g := rpSvG
@@ -57,9 +57,9 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	// Young-install guard: under 30 tracked days print cumulative sums ("so far").
 	tracked := days
 	if inst, _ := analytics.DbSvRouteInstallEvidence(c); inst != "" {
-		day, ok := collect.ColBfDay(inst)
+		day, ok := collect.BfDay(inst)
 		if !ok || analytics.DbSvRouteISO(day) != inst {
-			pyx.PtQFail("savings_install_date") // install_evidence returns a canonical date
+			pyx.Fail("savings_install_date") // install_evidence returns a canonical date
 		}
 		tracked = min(days, max(1, analytics.DbSvRouteDaysBetween(day, now)+1))
 	}
@@ -82,16 +82,16 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	}
 
 	// Every dollar line below is a whole-cent share of the same total.
-	estMo := pyx.JsonObj{}
+	estMo := pyx.Dict{}
 	for _, kv := range rpSvObj(rpIdx(act, "estimates_usd")) {
-		estMo = append(estMo, pyx.JsonKV{K: kv.K, V: mo(f64(kv.V))})
+		estMo = append(estMo, pyx.DictItem{K: kv.K, V: mo(f64(kv.V))})
 	}
 	clamped, ok := rpIdx(act, "total_clamped").(bool)
 	if !ok {
-		pyx.PtQFail("savings total_clamped that is not a bool")
+		pyx.Fail("savings total_clamped that is not a bool")
 	}
 	shown := analytics.DbSvStoryDisplay(mo(f64(rpIdx(act, "logged_usd"))), 0.0, 0.0, mo(f64(rpIdx(act, "reread_usd"))), estMo,
-		clamped, mo(f64(pyx.PtQGet(act, "class_premium_usd", 0.0))))
+		clamped, mo(f64(pyx.DictGetOr(act, "class_premium_usd", 0.0))))
 	cents := rpSvObj(rpIdx(shown, "components_cents"))
 	estCents := rpSvObj(rpIdx(shown, "estimates_cents"))
 	money := rpSvMoney
@@ -119,7 +119,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 			n = rpLen(trims)
 		}
 		P("  Setup trims: " + rpStr(int64(n)) + " recorded since " + pyx.RuneHead(rpSvStrOrEmpty(g(st, "baseline_date")), 10) +
-			" (" + rpF(pyx.PtQGet(st, "overhead_delta", int64(0)), ",") + " tokens per call still trimmed)")
+			" (" + rpF(pyx.DictGetOr(st, "overhead_delta", int64(0)), ",") + " tokens per call still trimmed)")
 	} else {
 		P("  Setup trims: " + rpStr(rpOr(g(st, "message"), "no trims recorded yet")))
 	}
@@ -129,52 +129,52 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	P("  " + rpF("Category", "<28s") + " " + rpF("Events", ">8s") + " " + rpF("Tokens Saved", ">14s") + " " + rpF("Cost Saved", ">11s"))
 	P(sep)
 
-	byCat := rpSvObj(pyx.PtQGet(s, "by_category", pyx.JsonObj{}))
+	byCat := rpSvObj(pyx.DictGetOr(s, "by_category", pyx.Dict{}))
 	if len(rpSvLabelOrder) != len(analytics.DbSvCoreLabels) {
-		pyx.PtQFail("savings_label_order_drift")
+		pyx.Fail("savings_label_order_drift")
 	}
 	type tableRow struct {
 		label string
-		data  pyx.JsonObj
+		data  pyx.Dict
 	}
 	var rows []tableRow
 	for _, k := range rpSvLabelOrder {
 		if rpSvRelocated[k] {
 			continue
 		}
-		rows = append(rows, tableRow{analytics.DbSvCoreLabel(k), rpSvObj(pyx.PtQGet(byCat, k, pyx.JsonObj{}))})
+		rows = append(rows, tableRow{analytics.DbSvCoreLabel(k), rpSvObj(pyx.DictGetOr(byCat, k, pyx.Dict{}))})
 	}
 	for _, kv := range byCat {
 		if _, known := analytics.DbSvCoreLabels[kv.K]; !known {
 			rows = append(rows, tableRow{kv.K, rpSvObj(kv.V)})
 		}
 	}
-	var tableTotal any = pyx.PtQGet(s, "total_cost_usd", 0.0)
+	var tableTotal any = pyx.DictGetOr(s, "total_cost_usd", 0.0)
 	if mo(1.0) == 1.0 && !clamped {
 		tableTotal = float64(rpSvCentsAt(cents, "logged")) / 100
 	}
 	amounts := make([]any, len(rows))
 	for i, r := range rows {
-		amounts[i] = pyx.PtQGet(r.data, "cost_saved_usd", 0.0)
+		amounts[i] = pyx.DictGetOr(r.data, "cost_saved_usd", 0.0)
 	}
 	rowCents, tableTotalCents := rpSvAllocate(amounts, tableTotal, tableTotal != nil)
 	for i, r := range rows {
-		P("  " + rpF(r.label, "<28s") + " " + rpF(pyx.PtQGet(r.data, "events", int64(0)), ">8,") + " " +
-			rpF(pyx.PtQGet(r.data, "tokens_saved", int64(0)), ">14,") + " " + rpF("$"+money(rowCents[i]), ">11s"))
+		P("  " + rpF(r.label, "<28s") + " " + rpF(pyx.DictGetOr(r.data, "events", int64(0)), ">8,") + " " +
+			rpF(pyx.DictGetOr(r.data, "tokens_saved", int64(0)), ">14,") + " " + rpF("$"+money(rowCents[i]), ">11s"))
 	}
 	P(sep)
 
-	totalEvents := pyx.PtQGet(s, "total_events", int64(0))
-	totalTokens := pyx.PtQGet(s, "total_tokens", int64(0))
+	totalEvents := pyx.DictGetOr(s, "total_events", int64(0))
+	totalTokens := pyx.DictGetOr(s, "total_tokens", int64(0))
 	rr := rpDict(g(s, "reread_avoided"))
 	rrUSD := f64(rpIdx(act, "reread_usd"))
-	dailyAvg := pyx.PtQGet(s, "daily_avg_usd", 0.0)
+	dailyAvg := pyx.DictGetOr(s, "daily_avg_usd", 0.0)
 
 	P("  " + rpF("TOTAL (measured)", "<28s") + " " + rpF(totalEvents, ">8,") + " " + rpF(totalTokens, ">14,") + " " +
 		rpF("$"+money(tableTotalCents), ">11s"))
-	if unpriced := rpInt(pyx.PtQGet(s, "compression_unpriced_tokens", int64(0))); unpriced != 0 {
-		credit := rpInt(pyx.PtQGet(s, "compression_unpriced_credit_tokens", int64(0)))
-		debit := rpInt(pyx.PtQGet(s, "compression_unpriced_debit_tokens", int64(0)))
+	if unpriced := rpInt(pyx.DictGetOr(s, "compression_unpriced_tokens", int64(0))); unpriced != 0 {
+		credit := rpInt(pyx.DictGetOr(s, "compression_unpriced_credit_tokens", int64(0)))
+		debit := rpInt(pyx.DictGetOr(s, "compression_unpriced_debit_tokens", int64(0)))
 		split := ""
 		if credit != 0 || debit != 0 {
 			split = " (" + rpF(credit, ",") + " credits, " + rpF(debit, ",") + " debits)"
@@ -182,7 +182,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 		P("  " + rpF(unpriced, ",") + " compression tokens are counted but have no known model rate" + split + ";")
 		P("  their dollar value is not included.")
 	}
-	if n := rpInt(pyx.PtQGet(rpDict(g(s, "reprice_detail")), "unpriced_tokens", int64(0))); n != 0 {
+	if n := rpInt(pyx.DictGetOr(rpDict(g(s, "reprice_detail")), "unpriced_tokens", int64(0))); n != 0 {
 		P("  " + rpF(n, ",") + " logged tokens ran on models with no known rate; their dollar value is not included.")
 	}
 	oneshot := rpDict(g(s, "oneshot_pricing"))
@@ -190,7 +190,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 		P("  Initial removals above are priced at the input rate, a minimum.")
 		if rpSvCentsAt(cents, "class_premium") != 0 {
 			P("  The next call billed new context at a cache-write rate for " +
-				rpN(pyx.PtQGet(oneshot, "class_events", int64(0)), "removal") + "; that premium is its own line below.")
+				rpN(pyx.DictGetOr(oneshot, "class_events", int64(0)), "removal") + "; that premium is its own line below.")
 		}
 	}
 	if trip != "" {
@@ -207,24 +207,24 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 		P("  Total so far (" + rpStr(tracked) + " day" + rpPlural(tracked) + " tracked): $" + money(rpSvCentsAt(cents, "logged")) + " (measured)")
 	}
 	if cp := rpSvCentsAt(cents, "class_premium"); cp != 0 {
-		P("  + write-class premium: ~$" + money(cp) + per + " (" + rpN(pyx.PtQGet(act, "class_premium_events", int64(0)), "removal") +
+		P("  + write-class premium: ~$" + money(cp) + per + " (" + rpN(pyx.DictGetOr(act, "class_premium_events", int64(0)), "removal") +
 			" whose next call wrote to the cache, priced at that write rate) [measured]")
 	}
 
 	// Model routing is an assumption, shown on its own line and kept out of ALL IN.
 	routing := rpDict(g(s, "model_routing"))
-	routingRealized := rpFloat(pyx.PtQGet(routing, "realized_cost_usd", 0.0))
+	routingRealized := rpFloat(pyx.DictGetOr(routing, "realized_cost_usd", 0.0))
 	routingPending := int64(0)
 	if g(routing, "evidence") == "pending" {
-		routingPending = rpInt(pyx.PtQGet(routing, "pending_sessions", int64(0)))
+		routingPending = rpInt(pyx.DictGetOr(routing, "pending_sessions", int64(0)))
 	}
 	if routingPending != 0 {
 		P("  i  model routing: re-measuring (" + rpF(routingPending, ",") + " session" + rpPlural(routingPending) + " left), not in ALL IN")
 	}
 	if routingRealized > 0 {
 		rc, _ := rpSvAllocate([]any{mo(routingRealized)}, nil, false)
-		bShare := pyx.MulN(rpNum(pyx.PtQGet(routing, "baseline_opus_share", 0.0)), pyx.I(100))
-		cShare := pyx.MulN(rpNum(pyx.PtQGet(routing, "current_opus_share", 0.0)), pyx.I(100))
+		bShare := pyx.MulN(rpNum(pyx.DictGetOr(routing, "baseline_opus_share", 0.0)), pyx.I(100))
+		cShare := pyx.MulN(rpNum(pyx.DictGetOr(routing, "current_opus_share", 0.0)), pyx.I(100))
 		label := "measured"
 		if g(routing, "evidence") == "estimated" {
 			label = "estimated"
@@ -252,7 +252,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 			P("  i  routing compares your earlier and current mix on one price list, the newest card of each family (" +
 				strings.Join(refPriced, ", ") + "), because your earlier mix records no model generations, so this figure is an estimate")
 		}
-		gen := rpFloat(pyx.PtQGet(routing, "generation_price_delta_usd", 0.0))
+		gen := rpFloat(pyx.DictGetOr(routing, "generation_price_delta_usd", 0.0))
 		if math.Abs(mo(gen)) >= 0.01 {
 			dir := "less"
 			if gen > 0 {
@@ -262,18 +262,18 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 				" than on that price list; that gap is model generation pricing, not routing")
 		}
 	}
-	if rpFloat(pyx.PtQGet(routing, "premium_share", 0.0)) > 0 {
+	if rpFloat(pyx.DictGetOr(routing, "premium_share", 0.0)) > 0 {
 		var names []string
 		for _, x := range rpList(g(routing, "premium_models")) {
 			names = append(names, rpSvCap(x))
 		}
 		P("  i  premium models you chose (" + strings.Join(names, ", ") + ", " + rpF(rpSvFloat(rpIdx(routing, "premium_share"))*100, ".0f") +
-			"% of tokens, ~$" + rpF(mo(rpFloat(pyx.PtQGet(routing, "premium_cost_usd", 0.0))), ".2f") + per +
+			"% of tokens, ~$" + rpF(mo(rpFloat(pyx.DictGetOr(routing, "premium_cost_usd", 0.0))), ".2f") + per +
 			" at API rates) are left out of the routing comparison")
 	}
 	// free_tokens is read either way: in the condition or in the line.
-	unpricedTok := rpInt(pyx.PtQGet(routing, "unpriced_tokens", int64(0)))
-	freeTok := rpInt(pyx.PtQGet(routing, "free_tokens", int64(0)))
+	unpricedTok := rpInt(pyx.DictGetOr(routing, "unpriced_tokens", int64(0)))
+	freeTok := rpInt(pyx.DictGetOr(routing, "free_tokens", int64(0)))
 	if unpricedTok > 0 || freeTok > 0 {
 		var leftOut []string
 		for _, x := range append(rpList(g(routing, "unpriced_models")), rpList(g(routing, "free_models"))...) {
@@ -286,63 +286,63 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 		P("  i  models without a known price (" + shownNames + "; " + rpF(pyx.AddN(pyx.I(unpricedTok), pyx.I(freeTok)).I, ",") +
 			" tokens) are left out of the routing comparison, not counted as free")
 	}
-	if n := rpInt(pyx.PtQGet(routing, "unsplit_tokens", int64(0))); n > 0 {
+	if n := rpInt(pyx.DictGetOr(routing, "unsplit_tokens", int64(0))); n > 0 {
 		P("  i  " + rpF(n, ",") + " tokens without a token-class split are left out of model routing")
 	}
 	allIn := money(rpSvCentsAt(shown, "total_cents"))
 	if rrUSD != 0 {
 		P("  + repeat reads avoided: ~$" + money(rpSvCentsAt(cents, "reread")) + per + " (" +
-			rpF(rpInt(pyx.PtQGet(rr, "reread_tokens", int64(0))), ",") + " tokens of removed context not re-read before the next compaction) [modeled]")
+			rpF(rpInt(pyx.DictGetOr(rr, "reread_tokens", int64(0))), ",") + " tokens of removed context not re-read before the next compaction) [modeled]")
 	} else if !pyx.PtQTruthy(rpIdx(act, "reread_available")) {
 		P("  i  repeat reads avoided: unavailable (counted ledger unavailable)")
 	}
 	if note := g(rr, "reread_pricing_note"); pyx.PtQTruthy(note) {
 		ns, isStr := note.(string)
 		if !isStr {
-			pyx.PtQFail("savings reread_pricing_note that is not a str")
+			pyx.Fail("savings reread_pricing_note that is not a str")
 		}
 		P("  i  " + ns)
 	}
 
 	// Estimated tier.
 	unc := rpDict(g(s, "uncaptured_runtime"))
-	if rpFloat(pyx.PtQGet(unc, "cost_saved_usd", 0.0)) > 0 {
+	if rpFloat(pyx.DictGetOr(unc, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. uncaptured runtime: ~$" + money(rpSvCentsAt(estCents, "uncaptured_runtime")) + per +
-			" (sub-agent compression, " + rpN(pyx.PtQGet(unc, "subagent_dispatches", int64(0)), "dispatch", "dispatches") + ") [estimated]")
+			" (sub-agent compression, " + rpN(pyx.DictGetOr(unc, "subagent_dispatches", int64(0)), "dispatch", "dispatches") + ") [estimated]")
 	}
 	beh := rpDict(g(s, "behavioral_estimate"))
-	if rpFloat(pyx.PtQGet(beh, "cost_saved_usd", 0.0)) > 0 {
+	if rpFloat(pyx.DictGetOr(beh, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. behavioral (loops prevented): ~$" + money(rpSvCentsAt(estCents, "behavioral_estimate")) + per +
-			" (" + rpN(pyx.PtQGet(beh, "loop_events", int64(0)), "loop") + " caught, repeated ~" +
-			rpStr(pyx.PtQGet(beh, "prevented_iterations", int64(0))) + "x before catch; avoided continuation estimated at one more span) [estimated]")
+			" (" + rpN(pyx.DictGetOr(beh, "loop_events", int64(0)), "loop") + " caught, repeated ~" +
+			rpStr(pyx.DictGetOr(beh, "prevented_iterations", int64(0))) + "x before catch; avoided continuation estimated at one more span) [estimated]")
 	}
 	cre := rpDict(g(s, "checkpoint_restore_estimated"))
-	if rpFloat(pyx.PtQGet(cre, "cost_saved_usd", 0.0)) > 0 {
+	if rpFloat(pyx.DictGetOr(cre, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. checkpoint restores: ~$" + money(rpSvCentsAt(estCents, "checkpoint_restore_estimated")) + per +
-			" (" + rpN(pyx.PtQGet(cre, "events", int64(0)), "restore") + ", inferred working-set re-reads) [estimated]")
+			" (" + rpN(pyx.DictGetOr(cre, "events", int64(0)), "restore") + ", inferred working-set re-reads) [estimated]")
 	}
 	ce := rpDict(g(s, "contamination_exit"))
-	if rpFloat(pyx.PtQGet(ce, "cost_saved_usd", 0.0)) > 0 {
+	if rpFloat(pyx.DictGetOr(ce, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. avoided rework (heeded nudges): ~$" + money(rpSvCentsAt(estCents, "contamination_exit")) + per +
-			" (" + rpF(pyx.PtQGet(ce, "heeded_sessions", int64(0)), ",") + " heeded vs " + rpF(pyx.PtQGet(ce, "ignored_sessions", int64(0)), ",") +
-			" ignored, ~" + rpF(pyx.PtQGet(ce, "delta_tokens_per_session", int64(0)), ",") + " tok/session less rework, confidence: " +
-			rpStr(pyx.PtQGet(ce, "confidence", "?")) + ") [estimated]")
+			" (" + rpF(pyx.DictGetOr(ce, "heeded_sessions", int64(0)), ",") + " heeded vs " + rpF(pyx.DictGetOr(ce, "ignored_sessions", int64(0)), ",") +
+			" ignored, ~" + rpF(pyx.DictGetOr(ce, "delta_tokens_per_session", int64(0)), ",") + " tok/session less rework, confidence: " +
+			rpStr(pyx.DictGetOr(ce, "confidence", "?")) + ") [estimated]")
 	}
 	hr := rpDict(g(s, "handover_rerun"))
-	if rpFloat(pyx.PtQGet(hr, "cost_saved_usd", 0.0)) > 0 {
+	if rpFloat(pyx.DictGetOr(hr, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. avoided rework (continuity handover): ~$" + money(rpSvCentsAt(estCents, "handover_rerun")) + per +
-			" (" + rpF(pyx.PtQGet(hr, "restored_sessions", int64(0)), ",") + " restored vs " + rpF(pyx.PtQGet(hr, "baseline_sessions", int64(0)), ",") +
-			" baseline, confidence: " + rpStr(pyx.PtQGet(hr, "confidence", "?")) + ") [estimated]")
+			" (" + rpF(pyx.DictGetOr(hr, "restored_sessions", int64(0)), ",") + " restored vs " + rpF(pyx.DictGetOr(hr, "baseline_sessions", int64(0)), ",") +
+			" baseline, confidence: " + rpStr(pyx.DictGetOr(hr, "confidence", "?")) + ") [estimated]")
 	}
 	avoidedSource, ok := rpIdx(act, "avoided_search_source").(string)
 	if !ok {
-		pyx.PtQFail("savings avoided_search_source that is not a str")
+		pyx.Fail("savings avoided_search_source that is not a str")
 	}
 	avoided := rpDict(g(s, avoidedSource))
 	if f64(rpIdx(rpSvObj(rpIdx(act, "estimates_usd")), avoidedSource)) > 0 {
-		detail, label := rpN(pyx.PtQGet(avoided, "served_sessions", int64(0)), "served session"), "retrieval"
+		detail, label := rpN(pyx.DictGetOr(avoided, "served_sessions", int64(0)), "served session"), "retrieval"
 		if avoidedSource == "hint_followed" {
-			detail, label = rpN(pyx.PtQGet(avoided, "events", int64(0)), "hint used", "hints used"), "hints"
+			detail, label = rpN(pyx.DictGetOr(avoided, "events", int64(0)), "hint used", "hints used"), "hints"
 		}
 		P("  + est. avoided search (" + label + "): ~$" + money(rpSvCentsAt(estCents, avoidedSource)) + per + " (" + detail + ") [estimated]")
 	}
@@ -350,10 +350,10 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	cold := rpDict(g(s, "cold_guard_estimated"))
 	if pyx.PtQTruthy(g(cold, "events")) {
 		amount := int64(0)
-		if v, has := pyx.JsonObjGet(estCents, "cold_guard_estimated"); has {
+		if v, has := pyx.DictGet(estCents, "cold_guard_estimated"); has {
 			amount, ok = v.(int64)
 			if !ok {
-				pyx.PtQFail("savings cold-guard cents that are not an int")
+				pyx.Fail("savings cold-guard cents that are not an int")
 			}
 		}
 		sign, abs := "", amount
@@ -369,10 +369,10 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	// autocompact_advice.print_savings_line(summary, cents, period, money)
 	if pyx.PtQTruthy(g(rpDict(g(s, "autocompact_window_estimated")), "events")) {
 		amount := int64(0)
-		if v, has := pyx.JsonObjGet(estCents, "autocompact_window_estimated"); has {
+		if v, has := pyx.DictGet(estCents, "autocompact_window_estimated"); has {
 			amount, ok = v.(int64)
 			if !ok {
-				pyx.PtQFail("savings auto-compact cents that are not an int")
+				pyx.Fail("savings auto-compact cents that are not an int")
 			}
 		}
 		P("  + est. " + analytics.DbSvEstAutocompactLabel + ": ~$" + money(amount) + per + " [estimated]")
@@ -381,7 +381,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	if routingPending != 0 {
 		P("  i  ALL IN leaves out model routing; the assumption stays separate.")
 	}
-	if v, has := pyx.JsonObjGet(act, "reread_pricing_complete"); has && v == false {
+	if v, has := pyx.DictGet(act, "reread_pricing_complete"); has && v == false {
 		P("  i  ALL IN is a priced subtotal; unpriced repeat-read credits and debits are not included.")
 	}
 	if clamped {
@@ -389,14 +389,14 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 			"; the headline has a $0 floor")
 	}
 	oneTime := rpDict(g(s, "one_time_setup"))
-	if rpInt(pyx.PtQGet(oneTime, "tokens_saved", int64(0))) > 0 {
-		P("  i  first-trim (one-time): " + rpF(pyx.PtQGet(oneTime, "tokens_saved", int64(0)), ",") +
+	if rpInt(pyx.DictGetOr(oneTime, "tokens_saved", int64(0))) > 0 {
+		P("  i  first-trim (one-time): " + rpF(pyx.DictGetOr(oneTime, "tokens_saved", int64(0)), ",") +
 			" tokens off your prefix (counted as ongoing structural savings above, shown here once)")
 	}
 	pd := rpDict(g(s, "progressive_disclosure"))
-	if rpInt(pyx.PtQGet(pd, "archived", int64(0))) > 0 {
-		P("  i  progressive disclosure: " + rpN(pyx.PtQGet(pd, "archived", int64(0)), "tool result") + " archived, " +
-			rpF(pyx.PtQGet(pd, "reexpanded", int64(0)), ",") + " re-expanded, " + rpF(pyx.PtQGet(pd, "net_collapsed_tokens", int64(0)), ",") +
+	if rpInt(pyx.DictGetOr(pd, "archived", int64(0))) > 0 {
+		P("  i  progressive disclosure: " + rpN(pyx.DictGetOr(pd, "archived", int64(0)), "tool result") + " archived, " +
+			rpF(pyx.DictGetOr(pd, "reexpanded", int64(0)), ",") + " re-expanded, " + rpF(pyx.DictGetOr(pd, "net_collapsed_tokens", int64(0)), ",") +
 			" tokens stayed collapsed")
 	}
 
@@ -405,7 +405,7 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 	P("  " + strings.Repeat("=", 58))
 	P("  Tiers are separate: measured (billed events), estimated (your own")
 	P("  cohorts), opportunity (not yet realized). They are never summed.")
-	if n, isNum := pyx.PtQNumOf(totalEvents); isNum && n.Float() == 0 {
+	if n, isNum := pyx.NumOf(totalEvents); isNum && n.Float() == 0 {
 		P("")
 		P("  No savings events recorded yet. Savings are tracked when you:")
 		P("    - Run 'compare' after optimizing your setup")
@@ -416,14 +416,14 @@ func rpSvText(c *dbcore.DbCtx, s pyx.JsonObj, days int64, trip string) string {
 }
 
 // rpSvTransformation is the YOUR TRANSFORMATION block of savings_report.
-func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
+func rpSvTransformation(P func(string), ba pyx.Dict, days int64) {
 	g := rpSvG
 	wrap := func(v any, width int, indent string) {
 		for _, line := range rpSvWrapStr(v, width) {
 			P(indent + line)
 		}
 	}
-	if rpFloat(pyx.PtQGet(ba, "monthly_savings_usd", 0.0)) > 0 {
+	if rpFloat(pyx.DictGetOr(ba, "monthly_savings_usd", 0.0)) > 0 {
 		wpV := g(ba, "session_weight_pool")
 		P("")
 		P("  YOUR TRANSFORMATION: ~$" + rpF(rpIdx(ba, "monthly_savings_usd"), ",.0f") + " over " + rpN(days, "day") + ", range not measured")
@@ -445,12 +445,12 @@ func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
 				unit = "API call"
 			}
 			P("    Each " + unit + " now carries less billed context than in " + rpStr(g(wp, "anchor_month")) + ": $" +
-				rpF(pyx.PtQGet(wp, "after_cost_per_unit", int64(0)), ".4f") + " vs $" + rpF(pyx.PtQGet(wp, "before_cost_per_unit", int64(0)), ".4f") +
-				" at constant token prices, x " + rpF(rpSvInt(pyx.PtQGet(wp, "now_units", int64(0))), ",") + " " + unit + "s this period (est. $" +
-				rpF(pyx.PtQGet(ba, "actual_monthly_usd", int64(0)), ",.0f") + " now vs $" + rpF(pyx.PtQGet(ba, "counterfactual_monthly_usd", int64(0)), ",.0f") +
+				rpF(pyx.DictGetOr(wp, "after_cost_per_unit", int64(0)), ".4f") + " vs $" + rpF(pyx.DictGetOr(wp, "before_cost_per_unit", int64(0)), ".4f") +
+				" at constant token prices, x " + rpF(rpSvInt(pyx.DictGetOr(wp, "now_units", int64(0))), ",") + " " + unit + "s this period (est. $" +
+				rpF(pyx.DictGetOr(ba, "actual_monthly_usd", int64(0)), ",.0f") + " now vs $" + rpF(pyx.DictGetOr(ba, "counterfactual_monthly_usd", int64(0)), ",.0f") +
 				" the old way) [estimated]")
 			wrap(rpOr(g(rpDict(g(ba, "baseline_provenance")), "note"), ""), 72, "    ")
-			drift := rpFloat(pyx.PtQGet(wp, "price_mix_drift_usd", 0.0))
+			drift := rpFloat(pyx.DictGetOr(wp, "price_mix_drift_usd", 0.0))
 			if math.Abs(drift) >= 1.0 {
 				dir := "costlier"
 				if drift >= 0 {
@@ -467,7 +467,7 @@ func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
 					crossUnit = "API calls"
 				}
 				gapTxt := ""
-				if gap, isNum := pyx.PtQNumOf(g(cross, "gap_pct")); isNum {
+				if gap, isNum := pyx.NumOf(g(cross, "gap_pct")); isNum {
 					gapTxt = ", " + rpF(gap.Float(), ".1f") + "% apart"
 				}
 				verdict := "does not agree"
@@ -480,27 +480,27 @@ func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
 			P("    A difference between two periods, not attributed to Token Optimizer.")
 		} else {
 			P("    At the model mix and context of your baseline (~" +
-				rpF(pyx.MulN(rpNum(pyx.PtQGet(ba, "before_opus", int64(0))), pyx.I(100)).Value(), ".0f") + "% Opus main work), you'd have paid ~$" +
-				rpF(rpIdx(ba, "monthly_savings_usd"), ",.0f") + " more (est. $" + rpF(pyx.PtQGet(ba, "actual_monthly_usd", int64(0)), ",.0f") +
-				" now vs $" + rpF(pyx.PtQGet(ba, "counterfactual_monthly_usd", int64(0)), ",.0f") + " the old way) [estimated]")
+				rpF(pyx.MulN(rpNum(pyx.DictGetOr(ba, "before_opus", int64(0))), pyx.I(100)).Value(), ".0f") + "% Opus main work), you'd have paid ~$" +
+				rpF(rpIdx(ba, "monthly_savings_usd"), ",.0f") + " more (est. $" + rpF(pyx.DictGetOr(ba, "actual_monthly_usd", int64(0)), ",.0f") +
+				" now vs $" + rpF(pyx.DictGetOr(ba, "counterfactual_monthly_usd", int64(0)), ",.0f") + " the old way) [estimated]")
 		}
 		if breakdown := rpList(g(ba, "breakdown")); len(breakdown) > 0 {
 			P("    Where it comes from:")
 			for _, x := range breakdown {
 				lev := rpSvObj(x)
-				amt := rpFloat(pyx.PtQGet(lev, "monthly_usd", int64(0)))
+				amt := rpFloat(pyx.DictGetOr(lev, "monthly_usd", int64(0)))
 				sign := " "
 				if amt < 0 {
 					sign = "-"
 				}
-				label := pyx.PtQGet(lev, "label", pyx.PtQGet(lev, "key", ""))
+				label := pyx.DictGetOr(lev, "label", pyx.DictGetOr(lev, "key", ""))
 				P("      " + sign + "$" + rpF(math.Abs(amt), ">8,.0f") + " this period  " + rpStr(label))
 			}
 			if caveat := rpOr(g(ba, "breakdown_caveat"), ""); pyx.PtQTruthy(caveat) {
 				wrap(caveat, 72, "      ")
 			}
 		}
-		if prem := rpFloat(pyx.PtQGet(ba, "premium_delegation_cost_usd", 0.0)); prem > 0 {
+		if prem := rpFloat(pyx.DictGetOr(ba, "premium_delegation_cost_usd", 0.0)); prem > 0 {
 			tail := "Included in the sidechain net above."
 			if pyx.PtQTruthy(wpV) {
 				tail = "Not added again above (delegated work is already in the work-normalized arms)."
@@ -509,7 +509,7 @@ func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
 		}
 		return
 	}
-	money := func(k string) string { return rpF(pyx.PtQGet(ba, k, int64(0)), ",.0f") }
+	money := func(k string) string { return rpF(pyx.DictGetOr(ba, k, int64(0)), ",.0f") }
 	switch g(ba, "reason") {
 	case "net_negative":
 		unit := "session"
@@ -532,7 +532,7 @@ func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
 			"counting work has complete coverage, so there is nothing to check it against.")
 		if len(wp) > 0 {
 			P("    Available evidence (" + analytics.DbSvRouteUnitWord(rpStr(g(wp, "work_unit")), "message") + "s only): " +
-				rpSvSignedUSD(rpFloat(pyx.PtQGet(wp, "transformation_usd", 0.0))) + " this period (est. $" + money("actual_monthly_usd") +
+				rpSvSignedUSD(rpFloat(pyx.DictGetOr(wp, "transformation_usd", 0.0))) + " this period (est. $" + money("actual_monthly_usd") +
 				" now vs $" + money("counterfactual_monthly_usd") + " at the baseline's cost per unit), not headlined.")
 		}
 		P("    The measured savings below are real and counted.")
@@ -547,8 +547,8 @@ func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
 	case "methods_disagree":
 		wp := rpDict(g(ba, "session_weight_pool"))
 		cross := rpDict(g(wp, "crosscheck"))
-		mainUSD := rpFloat(pyx.PtQGet(wp, "transformation_usd", 0.0))
-		crossUSD := rpFloat(pyx.PtQGet(cross, "transformation_usd", 0.0))
+		mainUSD := rpFloat(pyx.DictGetOr(wp, "transformation_usd", 0.0))
+		crossUSD := rpFloat(pyx.DictGetOr(cross, "transformation_usd", 0.0))
 		mainUnit, crossUnit := "per-message", "per-message"
 		if g(wp, "work_unit") == "api_call" {
 			mainUnit = "per-API-call"
@@ -567,7 +567,7 @@ func rpSvTransformation(P func(string), ba pyx.JsonObj, days int64) {
 
 // rpSvOtherUnits is pilot_report.print_other_units(ba): the same comparison under every
 // other unit, printed wherever the headline unit is.
-func rpSvOtherUnits(P func(string), ba pyx.JsonObj) {
+func rpSvOtherUnits(P func(string), ba pyx.Dict) {
 	wp := rpDict(rpSvG(ba, "session_weight_pool"))
 	for _, x := range rpList(rpSvG(wp, "other_units")) {
 		other := rpDict(x)
@@ -580,24 +580,24 @@ func rpSvOtherUnits(P func(string), ba pyx.JsonObj) {
 		if pyx.PtQTruthy(rpSvG(other, "partial")) {
 			tail = " (some days have no call counts)."
 		}
-		P("    Same comparison per " + unit + ": " + rpF(rpFloat(pyx.PtQGet(other, "capacity_pct", 0.0)), "+.0f") +
+		P("    Same comparison per " + unit + ": " + rpF(rpFloat(pyx.DictGetOr(other, "capacity_pct", 0.0)), "+.0f") +
 			"% work for the same budget" + tail)
 	}
 }
 
 // rpSvOpportunity is the COULD SAVE block of savings_report.
-func rpSvOpportunity(P func(string), s, routing pyx.JsonObj, mo func(float64) float64, moN func(pyx.Num) pyx.Num, per string) {
+func rpSvOpportunity(P func(string), s, routing pyx.Dict, mo func(float64) float64, moN func(pyx.Num) pyx.Num, per string) {
 	g := rpSvG
 	potential := rpDict(g(s, "structural_potential"))
-	potCost := rpFloat(pyx.PtQGet(potential, "cost_saved_usd", 0.0))
-	routingPotential := rpFloat(pyx.PtQGet(routing, "potential_cost_usd", 0.0))
+	potCost := rpFloat(pyx.DictGetOr(potential, "cost_saved_usd", 0.0))
+	routingPotential := rpFloat(pyx.DictGetOr(routing, "potential_cost_usd", 0.0))
 	recl := rpDict(g(s, "stale_reads_reclaimable"))
-	reclCost := rpFloat(pyx.PtQGet(recl, "cost_usd", 0.0))
+	reclCost := rpFloat(pyx.DictGetOr(recl, "cost_usd", 0.0))
 	cacheDrop := rpDict(g(s, "cache_drop"))
-	cdTokens := pyx.MulN(pyx.I(rpInt(pyx.PtQGet(cacheDrop, "est_drops", int64(0)))), pyx.I(rpInt(pyx.PtQGet(cacheDrop, "prefix_tokens", int64(0)))))
-	cdCost := rpFloat(pyx.PtQGet(cacheDrop, "cost_saved_usd", 0.0))
+	cdTokens := pyx.MulN(pyx.I(rpInt(pyx.DictGetOr(cacheDrop, "est_drops", int64(0)))), pyx.I(rpInt(pyx.DictGetOr(cacheDrop, "prefix_tokens", int64(0)))))
+	cdCost := rpFloat(pyx.DictGetOr(cacheDrop, "cost_saved_usd", 0.0))
 	ow := rpDict(g(s, "output_waste"))
-	owCost := rpFloat(pyx.PtQGet(ow, "cost_saved_usd", 0.0))
+	owCost := rpFloat(pyx.DictGetOr(ow, "cost_saved_usd", 0.0))
 	if !(potCost > 0 || routingPotential > 0 || reclCost > 0 || pyx.GT(cdTokens, pyx.I(0)) || owCost > 0) {
 		return
 	}
@@ -614,20 +614,20 @@ func rpSvOpportunity(P func(string), s, routing pyx.JsonObj, mo func(float64) fl
 	next := 0
 	item := func() string { t := rpSvMoney(itemCents[next]); next++; return t }
 	if potCost > 0 {
-		P("    ~$" + item() + per + " structural: prune " + rpN(pyx.PtQGet(potential, "unused_skills", int64(0)), "unused skill") + " (~" +
-			rpF(pyx.PtQGet(potential, "recoverable_tokens", int64(0)), ",") + " tokens), compounds every session.")
+		P("    ~$" + item() + per + " structural: prune " + rpN(pyx.DictGetOr(potential, "unused_skills", int64(0)), "unused skill") + " (~" +
+			rpF(pyx.DictGetOr(potential, "recoverable_tokens", int64(0)), ",") + " tokens), compounds every session.")
 	}
 	if owCost > 0 {
 		edits := "targeted Edits"
-		if n, isNum := pyx.PtQNumOf(pyx.PtQGet(ow, "avoidable_writes", nil)); isNum && n.Float() == 1 {
+		if n, isNum := pyx.NumOf(pyx.DictGetOr(ow, "avoidable_writes", nil)); isNum && n.Float() == 1 {
 			edits = "a targeted Edit"
 		}
-		P("    ~$" + item() + per + " output: " + rpF(pyx.PtQGet(ow, "avoidable_writes", int64(0)), ",") + " of " +
-			rpN(pyx.PtQGet(ow, "writes", int64(0)), "full-file Write") + " could be " + edits + ".")
+		P("    ~$" + item() + per + " output: " + rpF(pyx.DictGetOr(ow, "avoidable_writes", int64(0)), ",") + " of " +
+			rpN(pyx.DictGetOr(ow, "writes", int64(0)), "full-file Write") + " could be " + edits + ".")
 	}
 	if reclCost > 0 {
-		P("    ~$" + item() + per + " reclaimable: " + rpN(pyx.PtQGet(recl, "tokens", int64(0)), "token") + " of stale re-reads across " +
-			rpN(pyx.PtQGet(recl, "sessions", int64(0)), "session") + " — avoid re-reading or use .contextignore.")
+		P("    ~$" + item() + per + " reclaimable: " + rpN(pyx.DictGetOr(recl, "tokens", int64(0)), "token") + " of stale re-reads across " +
+			rpN(pyx.DictGetOr(recl, "sessions", int64(0)), "session") + " — avoid re-reading or use .contextignore.")
 	}
 	if len(items) > 1 {
 		P("    = ~$" + rpSvMoney(itemsTotal) + per + " from the items above (API-rate equivalent)")
@@ -649,22 +649,22 @@ func rpSvOpportunity(P func(string), s, routing pyx.JsonObj, mo func(float64) fl
 		tok := moTok.I
 		if moTok.IsF {
 			if math.IsNaN(moTok.F) || math.IsInf(moTok.F, 0) {
-				pyx.PtQFail("savings int() of a non-finite float")
+				pyx.Fail("savings int() of a non-finite float")
 			}
 			tok = pyx.TruncInt(moTok.F)
 		}
 		P("")
-		P("    Cache drops (an opportunity, not a measurement): " + rpN(pyx.PtQGet(cacheDrop, "drop_sessions", int64(0)), "session") +
+		P("    Cache drops (an opportunity, not a measurement): " + rpN(pyx.DictGetOr(cacheDrop, "drop_sessions", int64(0)), "session") +
 			" idled past " + cacheName + " and re-wrote ~" + rpF(tok, ",") + " tokens" + per + " of prefix" + dollars +
 			". Resume within " + resume + ", or batch related work before stepping away.")
 	}
 	if routingPotential > 0 {
-		frac := pyx.RoundN(pyx.Fl(rpSvFloat(pyx.PtQGet(routing, "routable_fraction", 0.2))*100), 2).F
+		frac := pyx.RoundN(pyx.Fl(rpSvFloat(pyx.DictGetOr(routing, "routable_fraction", 0.2))*100), 2).F
 		if math.IsNaN(frac) || math.IsInf(frac, 0) {
-			pyx.PtQFail("savings :g of a non-finite float")
+			pyx.Fail("savings :g of a non-finite float")
 		}
 		target := rpStr(rpOr(g(routing, "target_model"), "Sonnet"))
-		unsplitN := moN(pyx.I(rpInt(pyx.PtQGet(routing, "potential_unsplit_excluded_tokens", int64(0)))))
+		unsplitN := moN(pyx.I(rpInt(pyx.DictGetOr(routing, "potential_unsplit_excluded_tokens", int64(0)))))
 		unsplit := unsplitN.I
 		if unsplitN.IsF {
 			unsplit = pyx.TruncInt(unsplitN.F)

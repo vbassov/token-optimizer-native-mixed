@@ -17,11 +17,11 @@ import (
 
 var ptGitBashDriveRe = pyx.LazyRe(`^/([A-Za-z])(/|$)`)
 
-// PtResolveBashPath is pipe_file_compress._resolve_bash_path on Windows
+// ResolveBashPath is pipe_file_compress._resolve_bash_path on Windows
 // (~ expanded, Git Bash /c/... drives, shell-root paths kept POSIX); ok=false
 // for the shapes whose ntpath semantics are not reproduced (~user, UNC,
 // drive-relative, a bare backslash root).
-func PtResolveBashPath(target, cwd string) (string, bool, bool) {
+func ResolveBashPath(target, cwd string) (string, bool, bool) {
 	if strings.HasPrefix(target, "~") {
 		// ntpath.expanduser of "~" before a separator; "~user" is not followed.
 		rest := target[1:]
@@ -59,13 +59,13 @@ func PtResolveBashPath(target, cwd string) (string, bool, bool) {
 	return filepath.Clean(filepath.Join(cwd, target)), true, true
 }
 
-// PtCatBaseDir is parse_unranged_cat's starting directory: on Windows a
+// CatBaseDir is parse_unranged_cat's starting directory: on Windows a
 // Git Bash cwd is resolved first (`_resolve_bash_path(cwd, "") or cwd`).
-func PtCatBaseDir(cwd string) (string, bool) {
+func CatBaseDir(cwd string) (string, bool) {
 	if cwd == "" {
 		return "", true
 	}
-	p, found, ok := PtResolveBashPath(cwd, "")
+	p, found, ok := ResolveBashPath(cwd, "")
 	if !ok {
 		return "", false
 	}
@@ -75,11 +75,11 @@ func PtCatBaseDir(cwd string) (string, bool) {
 	return cwd, true
 }
 
-// PtCatPathUnusable: try_bash_reread_unchanged gives up on a POSIX-rooted
+// CatPathUnusable: try_bash_reread_unchanged gives up on a POSIX-rooted
 // path on Windows (a Git Bash shell root such as /tmp).
-func PtCatPathUnusable(p string) bool { return strings.HasPrefix(p, "/") }
+func CatPathUnusable(p string) bool { return strings.HasPrefix(p, "/") }
 
-// ptResolveExisting is str(Path(p).resolve()) for an existing file or folder
+// ResolveExisting is str(Path(p).resolve()) for an existing file or folder
 // on Windows: ntpath.realpath normalises the path (a relative one against the
 // cwd, "." and ".." collapsed), takes GetFinalPathNameByHandleW (normalized,
 // DOS volume name) and drops the \\?\ prefix, so \\?\UNC\server becomes

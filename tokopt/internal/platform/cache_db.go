@@ -23,7 +23,7 @@ func CacheDBOpen(path string, busy time.Duration) *sqlite3.Conn {
 		return nil
 	}
 	// journal_size_limit: large blobs grow the WAL; a checkpoint cuts it back.
-	c, err := SqlOpen(path, SqlOpenOpts{Busy: busy, wal: true, syncNormal: true, sizeLimit: true})
+	c, err := SQLOpen(path, SQLOpenOpts{Busy: busy, wal: true, syncNormal: true, sizeLimit: true})
 	if err != nil {
 		return nil
 	}

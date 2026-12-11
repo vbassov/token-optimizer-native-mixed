@@ -22,11 +22,11 @@ package redact
 //
 // Each call has a time budget (rdBudgetFor): past it the call refuses.
 //
-// RedactCredentials returns ok=false (fail closed) for invalid UTF-8, a custom
+// Credentials returns ok=false (fail closed) for invalid UTF-8, a custom
 // pattern state that failed to load (Python raises RedactionConfigError:
 // nothing redacted may be produced) or that this port cannot load exactly
-// (redact_custom.go: callers also hand off when CustomRedactionInPlay() is
-// true), or an internal error; RedactCredentialsWhy names which. Text with a
+// (redact_custom.go: callers also hand off when CustomInPlay() is
+// true), or an internal error; CredentialsWhy names which. Text with a
 // letter or number newer than Unicode 15.0 is read with such letters as word
 // and as non-word characters (redact_mask.go): the result keeps nothing either
 // reading removes, or the text is refused. Custom patterns it does load run
@@ -45,7 +45,7 @@ import (
 	"github.com/dlclark/regexp2"
 )
 
-type RdPattern struct {
+type Pattern struct {
 	Label   string
 	Src     string
 	Flags   int
@@ -60,14 +60,14 @@ type RdPattern struct {
 }
 
 const (
-	RdPlaceholderOpen = "[CREDENTIAL REDACTED: "
-	rdAssignPH        = "[CREDENTIAL REDACTED: Secret assignment]"
-	rdArg             = `(?:\"[^\"]*\"|'[^']*'|[^\s\"']+)`
+	PlaceholderOpen = "[CREDENTIAL REDACTED: "
+	rdAssignPH      = "[CREDENTIAL REDACTED: Secret assignment]"
+	rdArg           = `(?:\"[^\"]*\"|'[^']*'|[^\s\"']+)`
 )
 
-// RdBuiltins is CREDENTIAL_PATTERNS in order (URL_CREDENTIAL_PATTERNS spliced
+// Builtins is CREDENTIAL_PATTERNS in order (URL_CREDENTIAL_PATTERNS spliced
 // in after "PEM private key"). Sources are the Python raw strings verbatim.
-var RdBuiltins = []RdPattern{
+var Builtins = []Pattern{
 	{Label: "AWS access key", Src: `AKIA[0-9A-Z]{16}`, lits: []string{"AKIA"}},
 	{Label: "Anthropic key", Src: `sk-ant-[a-zA-Z0-9_\-]{20,}`, lits: []string{"sk-ant-"}},
 	{Label: "OpenAI/Anthropic key", Src: `sk-[a-zA-Z0-9_\-]{20,}`, lits: []string{"sk-"}},
@@ -170,8 +170,8 @@ var rdAssignQualifiers = []string{
 	"encryption", "license", "ssh", "gpg", "jwt", "oauth", "service", "webhook",
 }
 
-type RdEngine struct {
-	Pats          []RdPattern
+type Engine struct {
+	Pats          []Pattern
 	Placeholder   *regexp2.Regexp
 	assign        *regexp2.Regexp
 	locatorSuffix *regexp2.Regexp
@@ -186,11 +186,11 @@ type RdEngine struct {
 	WinPass       *regexp2.Regexp
 	UidGid        *regexp2.Regexp
 	// deadline is the time budget of one redaction call (zero: none): the
-	// shared engine has none, RdEngine.budgeted gives a call its own copy.
+	// shared engine has none, Engine.budgeted gives a call its own copy.
 	deadline time.Time
 }
 
-// The time budget of one redaction call: RdBudgetBase plus RdBudgetPerMB for
+// The time budget of one redaction call: BudgetBase plus RdBudgetPerMB for
 // each MiB of text, checked before every regex search; a single search is cut
 // at rdMatchTimeout (regexp2's MatchTimeout, ~100 ms clock). Past either the
 // call refuses (RdRefuseTimeout): nothing redacted is stored. 1.5 MB of dense
@@ -198,46 +198,46 @@ type RdEngine struct {
 // stays far inside; crafted text that backtracks badly is refused within
 // about budget + rdMatchTimeout.
 var (
-	RdBudgetBase   = 3 * time.Second
+	BudgetBase     = 3 * time.Second
 	RdBudgetPerMB  = 12 * time.Second
 	rdMatchTimeout = 3 * time.Second
 )
 
-var ErrRdTimeout = fmt.Errorf("redact: time budget exhausted: %w", pyx.ErrPyreTimeout)
+var ErrTimeout = fmt.Errorf("redact: time budget exhausted: %w", pyx.ErrPyreTimeout)
 
 // rdBudgetFor is the budget of a call on n bytes of text.
 func rdBudgetFor(n int) time.Duration {
-	return RdBudgetBase + time.Duration(float64(RdBudgetPerMB)*float64(n)/(1<<20))
+	return BudgetBase + time.Duration(float64(RdBudgetPerMB)*float64(n)/(1<<20))
 }
 
 // budgeted is a copy of e whose searches stop at the budget of n bytes.
-func (e *RdEngine) budgeted(n int) *RdEngine {
+func (e *Engine) budgeted(n int) *Engine {
 	c := *e
 	c.deadline = time.Now().Add(rdBudgetFor(n))
 	return &c
 }
 
 // expired reports a spent budget.
-func (e *RdEngine) expired() error {
+func (e *Engine) expired() error {
 	if !e.deadline.IsZero() && time.Now().After(e.deadline) {
-		return ErrRdTimeout
+		return ErrTimeout
 	}
 	return nil
 }
 
 var (
 	rdOnce   sync.Once
-	rdEng    *RdEngine
+	rdEng    *Engine
 	rdEngErr error
 )
 
-func RdEngineGet() (*RdEngine, error) {
+func EngineGet() (*Engine, error) {
 	rdOnce.Do(func() { rdEng, rdEngErr = rdBuild() })
 	return rdEng, rdEngErr
 }
 
-func rdBuild() (*RdEngine, error) {
-	e := &RdEngine{}
+func rdBuild() (*Engine, error) {
+	e := &Engine{}
 	var firstErr error
 	c := func(src string, flags int) *regexp2.Regexp {
 		re, err := pyx.ReCompile(src, flags)
@@ -249,7 +249,7 @@ func rdBuild() (*RdEngine, error) {
 		}
 		return re
 	}
-	for _, p := range RdBuiltins {
+	for _, p := range Builtins {
 		p.Re = c(p.Src, p.Flags)
 		p.Keep = strings.Contains(p.Src, "(?P<keep>")
 		if p.starts != "" {
@@ -302,7 +302,7 @@ func (t *rdText) runes() []rune {
 	if t.rs == nil {
 		t.rs = []rune(t.s)
 		if t.track {
-			t.org = RdIota(len(t.rs))
+			t.org = Iota(len(t.rs))
 		}
 	}
 	return t.rs
@@ -316,8 +316,8 @@ func (t *rdText) set(rs []rune, org []int32) {
 	t.s = ""
 }
 
-// RdIota is the origin of an untouched text of n runes: 0, 1, ..., n-1.
-func RdIota(n int) []int32 {
+// Iota is the origin of an untouched text of n runes: 0, 1, ..., n-1.
+func Iota(n int) []int32 {
 	o := make([]int32, n)
 	for i := range o {
 		o[i] = int32(i)
@@ -364,7 +364,7 @@ func rdNewLineMemo(skip *regexp2.Regexp) *rdLineMemo {
 
 // search is pyx.PyreSearchFrom(re, rs, pos, adv) within e's budget; skip non-nil
 // is re's start finder (lineSearch), memo its findings so far on rs.
-func (e *RdEngine) search(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int, adv bool) (*regexp2.Match, error) {
+func (e *Engine) search(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int, adv bool) (*regexp2.Match, error) {
 	if err := e.expired(); err != nil {
 		return nil, err
 	}
@@ -385,7 +385,7 @@ func (e *RdEngine) search(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune,
 // kind whose .*? begins inside that span sees only those positions, so it
 // fails too and is not tried. The match returned is the backtracking one.
 // memo keeps the spans across the searches of one substitution (same rs).
-func (e *RdEngine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int) (*regexp2.Match, error) {
+func (e *Engine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []rune, pos int) (*regexp2.Match, error) {
 	kinds, lo, hi := len(memo.lo), memo.lo, memo.hi
 	for at := pos; at <= len(rs); {
 		if err := e.expired(); err != nil {
@@ -425,7 +425,7 @@ func (e *RdEngine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []r
 // origin org (nil: not tracked) follows the runes. The text is the same as
 // pyx.PyreSubRunes with the pieces joined. Nothing matched: rs and org as they are.
 // skip: as search.
-func (e *RdEngine) sub(re, skip *regexp2.Regexp, rs []rune, org []int32, repl func(m *regexp2.Match) []rdPiece) ([]rune, []int32, error) {
+func (e *Engine) sub(re, skip *regexp2.Regexp, rs []rune, org []int32, repl func(m *regexp2.Match) []rdPiece) ([]rune, []int32, error) {
 	var out []rune
 	var oo []int32
 	memo := rdNewLineMemo(skip)
@@ -492,10 +492,10 @@ func (t *rdText) str() string {
 	return t.s
 }
 
-// RedactCredentials is credential_patterns.redact_credentials(text, command=command).
-// ok=false: nothing redacted may be stored; RdRefusalTag says why.
-func RedactCredentials(text string, command bool) (string, bool) {
-	out, why := RedactCredentialsWhy(text, command)
+// Credentials is credential_patterns.redact_credentials(text, command=command).
+// ok=false: nothing redacted may be stored; RefusalTag says why.
+func Credentials(text string, command bool) (string, bool) {
+	out, why := CredentialsWhy(text, command)
 	if why != "" {
 		rdLastRefusal.Store(why)
 		return "", false
@@ -505,8 +505,8 @@ func RedactCredentials(text string, command bool) (string, bool) {
 
 func rdPyLower(s string) string { return pyx.Lower(s) }
 
-// RdMayContainCredentials is _text_may_contain_credentials.
-func RdMayContainCredentials(text string) bool {
+// MayContainCredentials is _text_may_contain_credentials.
+func MayContainCredentials(text string) bool {
 	for _, p := range rdCredentialPrefixes {
 		if strings.Contains(text, p) {
 			return true
@@ -521,11 +521,11 @@ func RdMayContainCredentials(text string) bool {
 	return false
 }
 
-// RdSentinelNonce picks the 16 hex digits of the sentinel so that they occur
+// SentinelNonce picks the 16 hex digits of the sentinel so that they occur
 // nowhere in text (Python draws them at random and retries on a collision;
 // any absent nonce yields the same output): the lowest %016x value that is
 // not a substring. One scan collects every run of 16 lowercase hex digits.
-func RdSentinelNonce(text string) string {
+func SentinelNonce(text string) string {
 	seen := map[uint64]bool{}
 	var v uint64
 	run := 0
@@ -557,13 +557,13 @@ var errRdCustomUnsure = fmt.Errorf("custom redaction state not loaded exactly")
 
 // redactCustom is _redact_custom: every custom pattern in turn, each applied to
 // the segments between the placeholders already in the text.
-func (e *RdEngine) redactCustom(rs []rune, pats []RdPattern) ([]rune, error) {
+func (e *Engine) redactCustom(rs []rune, pats []Pattern) ([]rune, error) {
 	out, _, err := e.redactCustomT(rs, nil, pats)
 	return out, err
 }
 
 // redactCustomT is redactCustom carrying the origin org along (nil: untracked).
-func (e *RdEngine) redactCustomT(rs []rune, org []int32, pats []RdPattern) ([]rune, []int32, error) {
+func (e *Engine) redactCustomT(rs []rune, org []int32, pats []Pattern) ([]rune, []int32, error) {
 	for i := range pats {
 		p := &pats[i]
 		if !rdHasPlaceholder(rs) {
@@ -617,7 +617,7 @@ func rdHasPlaceholder(rs []rune) bool {
 	return rdFind(rs, "[CREDENTIAL REDACTED:", 0) >= 0
 }
 
-func (e *RdEngine) Redact(text string, command bool) (string, error) {
+func (e *Engine) Redact(text string, command bool) (string, error) {
 	out, _, err := e.RedactT(text, command, false)
 	return out, err
 }
@@ -625,8 +625,8 @@ func (e *RdEngine) Redact(text string, command bool) (string, error) {
 // redactT is redact; with track it also returns the origin of each rune of the
 // result (an index into text, or -1 for inserted text). The text returned is
 // the same either way.
-func (e *RdEngine) RedactT(text string, command, track bool) (string, []int32, error) {
-	custom, why := RdCustomCached()
+func (e *Engine) RedactT(text string, command, track bool) (string, []int32, error) {
+	custom, why := CustomCached()
 	if why != "" {
 		return "", nil, errRdCustomUnsure
 	}
@@ -647,7 +647,7 @@ func (e *RdEngine) RedactT(text string, command, track bool) (string, []int32, e
 	var ferr error
 	var sentinel string // only needed (and built) when a placeholder may occur
 	if strings.Contains(text, "[CREDENTIAL REDACTED:") {
-		sentinel = "\x00\x01REDACTED" + RdSentinelNonce(text) + "\x00\x01"
+		sentinel = "\x00\x01REDACTED" + SentinelNonce(text) + "\x00\x01"
 		src, srcOrg := cur.runes(), cur.org
 		rs, org, err := e.sub(e.Placeholder, nil, src, srcOrg, func(m *regexp2.Match) []rdPiece {
 			a, b := m.Index, m.Index+m.Length
@@ -670,10 +670,10 @@ func (e *RdEngine) RedactT(text string, command, track bool) (string, []int32, e
 	lowered := rdPyLower(base)
 	for i := range e.Pats {
 		p := &e.Pats[i]
-		if len(p.anchors) > 0 && !RdContainsAny(lowered, p.anchors) {
+		if len(p.anchors) > 0 && !ContainsAny(lowered, p.anchors) {
 			continue
 		}
-		if len(p.lits) > 0 && !RdContainsAny(base, p.lits) {
+		if len(p.lits) > 0 && !ContainsAny(base, p.lits) {
 			continue
 		}
 		rs, org, err := e.SubWithPlaceholder(p, cur.runes(), cur.org)
@@ -692,7 +692,7 @@ func (e *RdEngine) RedactT(text string, command, track bool) (string, []int32, e
 	// Nothing changed: the keyword gate can use the lowered text as is, unless
 	// it holds U+0130 (Python then searches the keywords with re.I, which the
 	// lowered text does not show: assignments).
-	if cur.rs != nil || RdContainsAny(lowered, rdAssignKeywords) || strings.ContainsRune(base, 0x130) {
+	if cur.rs != nil || ContainsAny(lowered, rdAssignKeywords) || strings.ContainsRune(base, 0x130) {
 		rs, org, err := e.assignments(cur.runes(), cur.org)
 		if err != nil {
 			return "", nil, err
@@ -749,7 +749,7 @@ func (e *RdEngine) RedactT(text string, command, track bool) (string, []int32, e
 	return b.String(), nil, nil
 }
 
-func RdContainsAny(s string, subs []string) bool {
+func ContainsAny(s string, subs []string) bool {
 	for _, x := range subs {
 		if strings.Contains(s, x) {
 			return true
@@ -761,13 +761,13 @@ func RdContainsAny(s string, subs []string) bool {
 // cleanInteriorT is redact_credentials._clean_interior on the placeholder ph
 // (runes, origin pho or nil); every pattern runs, the custom ones first
 // (ordered = custom + built-ins).
-func (e *RdEngine) cleanInteriorT(ph []rune, pho []int32, custom []RdPattern) ([]rune, []int32, error) {
-	open := len(RdPlaceholderOpen) // ASCII: bytes are runes
+func (e *Engine) cleanInteriorT(ph []rune, pho []int32, custom []Pattern) ([]rune, []int32, error) {
+	open := len(PlaceholderOpen) // ASCII: bytes are runes
 	interior, io := ph[open:len(ph)-1], rdSlice(pho, open, len(ph)-1)
-	if !RdMayContainCredentials(string(interior)) {
+	if !MayContainCredentials(string(interior)) {
 		return ph, pho, nil
 	}
-	ordered := make([]*RdPattern, 0, len(custom)+len(e.Pats))
+	ordered := make([]*Pattern, 0, len(custom)+len(e.Pats))
 	for i := range custom {
 		ordered = append(ordered, &custom[i])
 	}
@@ -798,8 +798,8 @@ func (e *RdEngine) cleanInteriorT(ph []rune, pho []int32, custom []RdPattern) ([
 }
 
 // subWithPlaceholder is _sub_with_placeholder (org: as sub).
-func (e *RdEngine) SubWithPlaceholder(p *RdPattern, rs []rune, org []int32) ([]rune, []int32, error) {
-	placeholder := RdPlaceholderOpen + p.Label + "]"
+func (e *Engine) SubWithPlaceholder(p *Pattern, rs []rune, org []int32) ([]rune, []int32, error) {
+	placeholder := PlaceholderOpen + p.Label + "]"
 	if !p.Keep {
 		return e.sub(p.Re, p.Skip, rs, org, func(m *regexp2.Match) []rdPiece {
 			if m.Length == 0 {
@@ -839,7 +839,7 @@ func rdGroupStr(m *regexp2.Match, n int) string {
 }
 
 // scrubCommand is scrub_command_syntax(text) with _REDACT_MARKS (org: as sub).
-func (e *RdEngine) scrubCommand(rs []rune, org []int32) ([]rune, []int32, error) {
+func (e *Engine) scrubCommand(rs []rune, org []int32) ([]rune, []int32, error) {
 	const (
 		creds  = "[CREDENTIAL REDACTED: user:password]"
 		arg    = "[CREDENTIAL REDACTED: piped value]"
@@ -925,7 +925,7 @@ func rdIsPyLower(r rune) bool {
 // way (U+0130 lowers to "i", as it matches under re.I); with U+0130 present
 // the search copy also folds U+0131 and U+017F. The "key" test is Python's;
 // the qualifier test may redact where Python does not (rdEndsWithQualifier).
-func (e *RdEngine) assignments(text []rune, org []int32) ([]rune, []int32, error) {
+func (e *Engine) assignments(text []rune, org []int32) ([]rune, []int32, error) {
 	low := rdLowerRunes(text)
 	find := low
 	if slices.Contains(text, 0x130) {
@@ -1052,9 +1052,9 @@ func rdEndsWithQualifier(low []rune) bool {
 
 // ---- custom pattern state ------------------------------------------------------
 
-const RdCustomEnv = "TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE"
+const CustomEnv = "TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE"
 
-// CustomRedactionInPlay reports whether the custom pattern state is one
+// CustomInPlay reports whether the custom pattern state is one
 // redaction must not run natively with (see redact_custom.go): a failed load
 // (Python's RedactionConfigError; handing off keeps every redacted write
 // withheld) or a state this port cannot reproduce exactly (a regex pyre
@@ -1062,30 +1062,30 @@ const RdCustomEnv = "TOKEN_OPTIMIZER_REDACT_PATTERNS_FILE"
 // that did not fail (no custom file, rejected entries skipped, the safety
 // probe run in process when its verdicts are not cached) is answered
 // natively and reports false.
-func CustomRedactionInPlay() bool {
-	_, why := RdCustomLoad()
-	RdNoteFailedLoad(why)
+func CustomInPlay() bool {
+	_, why := CustomLoad()
+	NoteFailedLoad(why)
 	return why == RdWhyCustom || why == RdWhyCustomFailed
 }
 
-// RdNoteFailedLoad says why a redacted write is withheld.
-func RdNoteFailedLoad(why string) {
+// NoteFailedLoad says why a redacted write is withheld.
+func NoteFailedLoad(why string) {
 	switch {
 	case why == "":
 	case why == RdWhyCustomFailed:
-		WriteRedactStatus(time.Now())
+		WriteStatus(time.Now())
 	default:
 		rdProblemOnce.Do(func() {
-			msg, _ := RdCustomProblem()
-			_, _ = fmt.Fprintln(RdWarnOut, msg)
+			msg, _ := CustomProblem()
+			_, _ = fmt.Fprintln(WarnOut, msg)
 		})
 	}
 }
 
 var rdProblemOnce sync.Once
 
-// RdPyISOUTC is datetime.now(timezone.utc).isoformat().
-func RdPyISOUTC(t time.Time) string {
+// PyISOUTC is datetime.now(timezone.utc).isoformat().
+func PyISOUTC(t time.Time) string {
 	t = t.UTC()
 	s := t.Format("2006-01-02T15:04:05")
 	if us := t.Nanosecond() / 1000; us != 0 {
@@ -1094,8 +1094,8 @@ func RdPyISOUTC(t time.Time) string {
 	return s + "+00:00"
 }
 
-// RdPyJSONString is json.dumps(s) (ensure_ascii=True).
-func RdPyJSONString(s string) string {
+// PyJSONString is json.dumps(s) (ensure_ascii=True).
+func PyJSONString(s string) string {
 	var b strings.Builder
 	b.WriteByte('"')
 	for _, r := range s {
@@ -1127,18 +1127,18 @@ func RdPyJSONString(s string) string {
 	return b.String()
 }
 
-// PtRedactStatusSure: redact.WriteRedactStatus would write (it is certain of
+// StatusSure: WriteStatus would write (it is certain of
 // Python's path and content, and of the custom pattern state redaction
 // uses), checked before any native run that redacts.
-func PtRedactStatusSure() bool {
-	_, why := RdCustomLoad()
-	RdNoteFailedLoad(why)
+func StatusSure() bool {
+	_, why := CustomLoad()
+	NoteFailedLoad(why)
 	return why == ""
 }
 
-// PtRedactStatusWhy names why PtRedactStatusSure said no.
-func PtRedactStatusWhy() string {
-	if _, why := RdCustomLoad(); why != "" {
+// StatusWhy names why StatusSure said no.
+func StatusWhy() string {
+	if _, why := CustomLoad(); why != "" {
 		return why
 	}
 	return RdWhyStatus

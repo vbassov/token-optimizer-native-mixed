@@ -194,7 +194,7 @@ func SmNormalizeJSSignature(raw, fallback string) string {
 	if pyx.RuneLen(compact) <= 120 {
 		return compact
 	}
-	return redact.RdCutText(compact, 119, "…") // path_privacy.cut_text: redacted before the cut
+	return redact.CutText(compact, 119, "…") // path_privacy.cut_text: redacted before the cut
 }
 
 func smSplitNames(body string) []string {
@@ -683,7 +683,7 @@ func smSummarizeJS(source, path string, offset, limit, fileTokens, size int64) *
 		reason = "fallback_digest"
 	}
 	return &smResult{
-		filePath: path, language: language, replType: replType, text: rendered, tokens: pyx.PtEstimateTokens(rendered),
+		filePath: path, language: language, replType: replType, text: rendered, tokens: pyx.EstimateTokens(rendered),
 		confidence: conf, fingerprint: prrFingerprint(path, replType, rendered, lineCount, size), eligible: eligible, reason: reason,
 		lineCount: lineCount, fileTokens: fileTokens, fileSize: size,
 	}

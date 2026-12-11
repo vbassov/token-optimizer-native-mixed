@@ -42,21 +42,21 @@ func TestSsDmn2MoveTask(t *testing.T) {
 	write(filepath.Join(root, "skills", "token-optimizer", "scripts", "keep"), "")
 	write(filepath.Join(snap, ssDmn2DashboardName), "<html></html>")
 
-	oldSandbox, oldXML := SsDmnSandboxed, ssDmnTaskXML
-	oldRun, oldNet, oldVerify := SsDmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull
+	oldSandbox, oldXML := DmnSandboxed, ssDmnTaskXML
+	oldRun, oldNet, oldVerify := Dmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull
 	oldSleep, oldToken := ssDmn2Sleep, ssDmn2NewToken
 	t.Cleanup(func() {
-		SsDmnSandboxed, ssDmnTaskXML = oldSandbox, oldXML
-		SsDmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull = oldRun, oldNet, oldVerify
+		DmnSandboxed, ssDmnTaskXML = oldSandbox, oldXML
+		Dmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull = oldRun, oldNet, oldVerify
 		ssDmn2Sleep, ssDmn2NewToken = oldSleep, oldToken
 	})
 
 	command := filepath.Join(dir, "pythonw.exe")
 	var calls []string
 	var created string // the <Command> of the last /Create
-	SsDmnSandboxed = func(*settings.SsCtx) bool { return false }
+	DmnSandboxed = func(*settings.SsCtx) bool { return false }
 	ssDmnTaskXML = func() (string, bool) { return "<Command>" + command + "</Command>", true }
-	SsDmn2Schtasks = func(args []string, _ time.Duration) ssDmn2Proc {
+	Dmn2Schtasks = func(args []string, _ time.Duration) ssDmn2Proc {
 		calls = append(calls, args[0])
 		if args[0] == "/Create" {
 			created = ssDmn2TestXMLCommand(t, args[2])

@@ -57,7 +57,7 @@ func UpsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 			`\bsession(?:[\s_-]*id)?[\s:#]+(`+upsUUIDSrc+`|[0-9a-f]{8,40})\b|\b(`+upsUUIDSrc+`)\b`, pyx.ReI)
 	})
 	if upsResumeIntentRe == nil || upsPTResumeRe == nil || upsSessionIDRe2 == nil {
-		pyx.PtQFail("resume-cue regex this port cannot translate")
+		pyx.Fail("resume-cue regex this port cannot translate")
 	}
 	return upsResumeIntentRe, upsPTResumeRe, upsSessionIDRe2
 }
@@ -93,20 +93,20 @@ func UpsCwdRoots(cwd string) []string {
 }
 
 // UpsSidecarPaths is the modified_files paths then the recent_reads of a sidecar.
-func UpsSidecarPaths(sidecar pyx.JsonObj, strictList bool) []string {
+func UpsSidecarPaths(sidecar pyx.Dict, strictList bool) []string {
 	var paths []string
-	if mod, isList := pyx.PtQGet(sidecar, "modified_files", nil).([]any); isList {
+	if mod, isList := pyx.DictGetOr(sidecar, "modified_files", nil).([]any); isList {
 		for _, item := range mod {
 			var p any = item
-			if o, isObj := item.(pyx.JsonObj); isObj {
-				p = pyx.PtQGet(o, "path", nil)
+			if o, isObj := item.(pyx.Dict); isObj {
+				p = pyx.DictGetOr(o, "path", nil)
 			}
 			if pyx.PtQTruthy(p) {
 				paths = append(paths, pyx.UpsScalarText(p))
 			}
 		}
 	}
-	if reads, isList := pyx.PtQGet(sidecar, "recent_reads", nil).([]any); isList {
+	if reads, isList := pyx.DictGetOr(sidecar, "recent_reads", nil).([]any); isList {
 		for _, p := range reads {
 			if pyx.PtQTruthy(p) {
 				paths = append(paths, pyx.UpsScalarText(p))
@@ -117,7 +117,7 @@ func UpsSidecarPaths(sidecar pyx.JsonObj, strictList bool) []string {
 }
 
 // UpsInProject is _checkpoint_in_project(sidecar, cwd).
-func UpsInProject(sidecar pyx.JsonObj, cwd string) bool {
+func UpsInProject(sidecar pyx.Dict, cwd string) bool {
 	if cwd == "" || sidecar == nil {
 		return false
 	}
@@ -142,12 +142,12 @@ func UpsDescriptor(e *platform.Env, path string) string {
 	paths := UpsSidecarPaths(sc, true)
 	home, ok := platform.UserHome()
 	if !ok {
-		pyx.PtQFail("home dir this port cannot resolve")
+		pyx.Fail("home dir this port cannot resolve")
 	}
 	generic := UpsSet("Users", "home", ".claude", "projects", "src", "tests", "test", "scripts", "memory",
 		"assets", "skills", "commands", "docs", "node_modules", "dist", "lib", qualitypkg.PtQPathName(home))
 	if e.Cwd == "" {
-		pyx.PtQFail("current directory unknown")
+		pyx.Fail("current directory unknown")
 	}
 	generic[strings.TrimLeft(settings.UpsEncodeProjectDir(settings.SsStructUnvirtualize(e.Cwd)), "-")] = true
 	proj := ""
@@ -172,12 +172,12 @@ func UpsDescriptor(e *platform.Env, path string) string {
 	}
 	branch, topic := "", ""
 	if sc != nil {
-		if g, isObj := pyx.PtQGet(sc, "git", nil).(pyx.JsonObj); isObj {
-			branch = pyx.StripSpace(pyx.UpsScalarText(pyx.PtQGet(g, "branch", nil)))
-		} else if pyx.PtQTruthy(pyx.PtQGet(sc, "git", nil)) {
-			pyx.PtQFail("git that is not a dict")
+		if g, isObj := pyx.DictGetOr(sc, "git", nil).(pyx.Dict); isObj {
+			branch = pyx.StripSpace(pyx.UpsScalarText(pyx.DictGetOr(g, "branch", nil)))
+		} else if pyx.PtQTruthy(pyx.DictGetOr(sc, "git", nil)) {
+			pyx.Fail("git that is not a dict")
 		}
-		topic = pyx.StripSpace(pyx.UpsScalarText(pyx.PtQGet(sc, "topic", nil)))
+		topic = pyx.StripSpace(pyx.UpsScalarText(pyx.DictGetOr(sc, "topic", nil)))
 	}
 	var bits []string
 	seen := map[string]bool{}
@@ -201,7 +201,7 @@ func upsWinParts(p string) []string {
 	// PureWindowsPath only splits on the two separators, so non-ASCII
 	// components pass through unchanged; invalid UTF-8 is Python's.
 	if !utf8.ValidString(p) {
-		pyx.PtQFail("path that is not valid UTF-8 in a descriptor")
+		pyx.Fail("path that is not valid UTF-8 in a descriptor")
 	}
 	s := strings.ReplaceAll(p, "/", `\`)
 	var parts []string
@@ -217,7 +217,7 @@ func upsWinParts(p string) []string {
 			parts = append(parts, drive)
 		}
 	case strings.HasPrefix(s, `\\`):
-		pyx.PtQFail("UNC path in a descriptor")
+		pyx.Fail("UNC path in a descriptor")
 	case strings.HasPrefix(s, `\`):
 		parts = append(parts, `\`)
 		rest = strings.TrimLeft(s, `\`)

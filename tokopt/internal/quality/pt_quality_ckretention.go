@@ -50,7 +50,7 @@ func writeCheckpointAtomic(e *platform.Env, path, content string) bool {
 		return false
 	}
 	// The temp keeps the .checkpoint-*.md name the hourly tmp_cleanup knows.
-	return platform.WriteFileAtomicVia(path, platform.TempNameLike(dir, ".checkpoint-*.md"), []byte(PtQCRLF(content)), 0o600, platform.PtSyncNone) == nil
+	return platform.WriteFileAtomicVia(path, platform.TempNameLike(dir, ".checkpoint-*.md"), []byte(PtQCRLF(content)), 0o600, platform.SyncNone) == nil
 }
 
 // ---- listing and retention ---------------------------------------------------------------
@@ -64,7 +64,7 @@ type PtQCheckpoint struct {
 	size     int64     // bytes of the .md and its .json sidecar, from the directory listing
 }
 
-// ptQLocalNaive is datetime.fromtimestamp(t) (naive local time) as a UTC value
+// LocalNaive is datetime.fromtimestamp(t) (naive local time) as a UTC value
 // that compares like the naive datetime, with the C runtime's reading of TZ.
 func LocalNaive(e *platform.Env, t time.Time) time.Time {
 	return platform.MtEnvLocalNaive(e, t)
@@ -131,9 +131,9 @@ func ListCheckpoints(e *platform.Env) []PtQCheckpoint {
 		}
 		trigger := "auto"
 		if m := pyx.ReSearch(ptQCheckpointTrigRe(), name); m != nil {
-			if g, ok := pyx.PtQGroup(m, 1); ok && g != "" {
+			if g, ok := pyx.ModelGroup(m, 1); ok && g != "" {
 				trigger = g
-			} else if g, ok := pyx.PtQGroup(m, 2); ok && g != "" {
+			} else if g, ok := pyx.ModelGroup(m, 2); ok && g != "" {
 				trigger = g
 			}
 		}
@@ -147,7 +147,7 @@ func ListCheckpoints(e *platform.Env) []PtQCheckpoint {
 // checkpointSession is _checkpoint_session(filename).
 func PtQCheckpointSession(filename string) string {
 	if m := pyx.ReMatch(ptQCheckpointNameRe(), filename); m != nil {
-		if g, ok := pyx.PtQGroup(m, 1); ok {
+		if g, ok := pyx.ModelGroup(m, 1); ok {
 			return g
 		}
 	}
@@ -241,11 +241,11 @@ func CheckpointRestorable(e *platform.Env, path string) bool {
 }
 
 // ReadCheckpointSidecar is _read_checkpoint_sidecar(path).
-func ReadCheckpointSidecar(e *platform.Env, path string) pyx.JsonObj {
+func ReadCheckpointSidecar(e *platform.Env, path string) pyx.Dict {
 	side := strings.TrimSuffix(path, filepath.Ext(path)) + ".json"
-	f := platform.PtQReadJSON(side, false)
+	f := platform.ReadJSONOrSkip(side, false)
 	if f.State == platform.JsonFileOK {
-		if o, ok := f.V.(pyx.JsonObj); ok {
+		if o, ok := f.V.(pyx.Dict); ok {
 			return o
 		}
 	}
@@ -493,24 +493,24 @@ func appendCheckpointEvent(e *platform.Env, dry bool, sessionID, trigger, checkp
 	if !dry {
 		ts = time.Now()
 	}
-	event := pyx.JsonObj{
+	event := pyx.Dict{
 		{K: "timestamp", V: PtQUTCISO(ts)},
 		{K: "platform", V: "claude-code"},
-		{K: "session_id", V: pyx.PtSanitizeSessionID(sessionID)},
+		{K: "session_id", V: pyx.SanitizeSessionID(sessionID)},
 		{K: "trigger", V: trigger},
 		{K: "checkpoint_path", V: checkpointPath},
 	}
 	if fillPct != nil {
-		event = append(event, pyx.JsonKV{K: "fill_pct", V: pyx.RoundN(pyx.PtQMustNum(fillPct), 1).Value()})
+		event = append(event, pyx.DictItem{K: "fill_pct", V: pyx.RoundN(pyx.MustNum(fillPct), 1).Value()})
 	}
 	if qualityScore != nil {
-		event = append(event, pyx.JsonKV{K: "quality_score", V: pyx.RoundN(pyx.PtQMustNum(qualityScore), 1).Value()})
+		event = append(event, pyx.DictItem{K: "quality_score", V: pyx.RoundN(pyx.MustNum(qualityScore), 1).Value()})
 	}
 	if placeholder {
-		event = append(event, pyx.JsonKV{K: "placeholder", V: true})
+		event = append(event, pyx.DictItem{K: "placeholder", V: true})
 	}
 	if qualityUnmeasured {
-		event = append(event, pyx.JsonKV{K: "quality_unmeasured", V: true})
+		event = append(event, pyx.DictItem{K: "quality_unmeasured", V: true})
 	}
 	if dry {
 		return
@@ -522,6 +522,6 @@ func appendCheckpointEvent(e *platform.Env, dry bool, sessionID, trigger, checkp
 	if err != nil {
 		return
 	}
-	_, _ = f.WriteString(PtQCRLF(pyx.JsonDumps(event, true, false) + "\n"))
+	_, _ = f.WriteString(PtQCRLF(pyx.Dumps(event, true, false) + "\n"))
 	_ = f.Close()
 }

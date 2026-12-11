@@ -39,19 +39,19 @@ func upsPlanServe(snap, sidSafe string, files []string) *upsServe {
 	s := store.NewPtStore(snap, sidSafe)
 	epoch := int64(0)
 	if platform.IsFileFollow(s.DbPath) {
-		db, ok := platform.SqlConnectRO(s.DbPath, 25*time.Millisecond)
+		db, ok := platform.SQLConnectRO(s.DbPath, 25*time.Millisecond)
 		if !ok {
-			pyx.PtQFail("session store that hint_epoch cannot read")
+			pyx.Fail("session store that hint_epoch cannot read")
 		}
 		row, err := db.QueryRow("SELECT value FROM session_meta WHERE key='reset_epoch'")
 		db.Close()
 		if err != nil {
-			pyx.PtQFail("hint_epoch query failed")
+			pyx.Fail("hint_epoch query failed")
 		}
 		if row != nil {
-			n, ok := platform.SqlColInt(row[0])
+			n, ok := platform.SQLColInt(row[0])
 			if !ok {
-				pyx.PtQFail("reset_epoch that int() refuses")
+				pyx.Fail("reset_epoch that int() refuses")
 			}
 			epoch = n
 		}
@@ -70,5 +70,5 @@ func (v *upsServe) run(snap string) {
 	for i, p := range v.paths {
 		list[i] = p
 	}
-	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "hint_serves"}, {K: "paths", V: list}, {K: "timestamp", V: platform.PtNow()}, {K: "reset_epoch", V: v.epoch}})
+	_ = s.Enqueue(pyx.Dict{{K: "kind", V: "hint_serves"}, {K: "paths", V: list}, {K: "timestamp", V: platform.Now()}, {K: "reset_epoch", V: v.epoch}})
 }

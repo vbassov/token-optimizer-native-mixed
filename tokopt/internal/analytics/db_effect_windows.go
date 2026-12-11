@@ -20,9 +20,9 @@ package analytics
 //
 // Reused: _init_trends_db (store.ColInitTrendsDB, on its own writable connection as Python
 // opens one), _ensure_counted_views (store.ColEnsureCountedViews), _cost_from_model_breakdown
-// (dbcore.DbPricingCostFromBreakdown), _counted_session_path / _counted_walk_transcript
+// (dbcore.PricingCostFromBreakdown), _counted_session_path / _counted_walk_transcript
 // (ledger.ColCtdSessionPath / ledger.ColCtdWalk), transcript_stream.needs_resume (ledger.ColTSNeedsResume),
-// token_estimate.estimate_tokens_from_bytes (collect.ColTailTokensFromBytes).
+// token_estimate.estimate_tokens_from_bytes (collect.TailTokensFromBytes).
 //
 // Writes what Python writes: _init_trends_db's create/migrate, the TEMP counted views and
 // the to_session_evidence scan cache (table created if missing, one row per newly scanned
@@ -30,7 +30,7 @@ package analytics
 // CLI entry point with 256+ unscanned transcripts and returns the same scans.
 //
 // A Python exception that escapes compute is attach's {"available": False, "reason":
-// <class>}: dbcore.DbEffectRaise carries the class there.
+// <class>}: dbcore.EffectRaise carries the class there.
 
 import (
 	"bufio"
@@ -59,7 +59,7 @@ import (
 )
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{ID: "savings-effect", Keys: []string{"savings.session_effect"}, Build: dbEffectBuild})
+	dbcore.Register(dbcore.Unit{ID: "savings-effect", Keys: []string{"savings.session_effect"}, Build: dbEffectBuild})
 }
 
 const (
@@ -67,29 +67,29 @@ const (
 	dbEffectDefaultBudget  = 20.0 // DEFAULT_SCAN_BUDGET_S
 )
 
-func dbEffectBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
-	defer dbcore.DbGuard(dbcore.DbEffectGuard)
+func dbEffectBuild(c *dbcore.Ctx) (pyx.Dict, error) {
+	defer dbcore.Guard(dbcore.DbEffectGuard)
 	// _dashboard_savings_data computes the merged view first, and its keep-warm detector books
 	// savings_events rows that put their sessions in the logged_no_ledger class.
 	if settings.SsStructExists(c.TrendsDB) {
 		DbSvEstMerged(c, c.SavingsDays(), "")
 	}
-	return pyx.JsonObj{{K: "savings.session_effect", V: DbEffectAttach(c, int(c.SavingsDays()))}}, nil
+	return pyx.Dict{{K: "savings.session_effect", V: DbEffectAttach(c, int(c.SavingsDays()))}}, nil
 }
 
 // ---- Python exceptions ------------------------------------------------------------------
 
-func dbEffectThrow(class string) { panic(dbcore.DbEffectRaise{Class: class}) }
+func dbEffectThrow(class string) { panic(dbcore.EffectRaise{Class: class}) }
 
 // dbEffectDBFail raises the sqlite3 error class of err (anything else hands off).
 func dbEffectDBFail(err error) {
 	if pe := store.ColDBErr(err); pe != nil {
 		dbEffectThrow(pe.Class)
 	}
-	pyx.PtQFail("db_effect_db_error")
+	pyx.Fail("db_effect_db_error")
 }
 
-func dbEffectQuery(db *platform.SqlDB, q string, args ...any) [][]any {
+func dbEffectQuery(db *platform.SQLDB, q string, args ...any) [][]any {
 	rows, err := db.Query(q, args...)
 	if err != nil {
 		dbEffectDBFail(err)
@@ -99,9 +99,9 @@ func dbEffectQuery(db *platform.SqlDB, q string, args ...any) [][]any {
 
 // DbEffectAttach is the session_effect half of headline.attach: summary(days), or
 // {"available": False, "reason": type(err).__name__} for an exception.
-func DbEffectAttach(c *dbcore.DbCtx, days int) (res pyx.JsonObj) {
-	if x, raised := platform.CatchAs[dbcore.DbEffectRaise](func() { res = dbEffectSummary(c, days) }); raised {
-		return pyx.JsonObj{{K: "available", V: false}, {K: "reason", V: x.Class}}
+func DbEffectAttach(c *dbcore.Ctx, days int) (res pyx.Dict) {
+	if x, raised := platform.CatchAs[dbcore.EffectRaise](func() { res = dbEffectSummary(c, days) }); raised {
+		return pyx.Dict{{K: "available", V: false}, {K: "reason", V: x.Class}}
 	}
 	return res
 }
@@ -109,9 +109,9 @@ func DbEffectAttach(c *dbcore.DbCtx, days int) (res pyx.JsonObj) {
 // ---- summary ----------------------------------------------------------------------------
 
 // dbEffectSummary mirrors session_effect.summary(days): the window ending now (naive local).
-func dbEffectSummary(c *dbcore.DbCtx, days int) pyx.JsonObj {
+func dbEffectSummary(c *dbcore.Ctx, days int) pyx.Dict {
 	if !settings.SsStructExists(c.TrendsDB) {
-		return pyx.JsonObj{{K: "available", V: false}, {K: "reason", V: "counted ledger is Claude Code only"}}
+		return pyx.Dict{{K: "available", V: false}, {K: "reason", V: "counted ledger is Claude Code only"}}
 	}
 	nowUS := DbSmallNaive(c).UnixMicro()
 	n := int64(max(1, days))
@@ -120,7 +120,7 @@ func dbEffectSummary(c *dbcore.DbCtx, days int) pyx.JsonObj {
 	if s := c.Getenv("TOKEN_OPTIMIZER_EFFECT_SCAN_BUDGET_S"); s != "" {
 		f, valid, sure := pyx.ParseFloatStr(s)
 		if !sure {
-			pyx.PtQFail("db_effect_scan_budget_str")
+			pyx.Fail("db_effect_scan_budget_str")
 		}
 		if valid {
 			budget = f
@@ -128,7 +128,7 @@ func dbEffectSummary(c *dbcore.DbCtx, days int) pyx.JsonObj {
 	}
 	e := *dbDetectColEnv(c)
 	e.DB = nil
-	var db *platform.SqlDB
+	var db *platform.SQLDB
 	if x, failed := platform.CatchAs[store.ColDBError](func() { db = store.ColInitTrendsDB(&e) }); failed {
 		dbEffectDBFail(x.Err) // its sqlite3 class, or a hand-off
 	}
@@ -147,7 +147,7 @@ func dbEffectInt(v any) int64 {
 		if len(b) == 0 {
 			return 0
 		}
-		pyx.PtQFail("db_effect_int_of_blob") // float(bytes) parses
+		pyx.Fail("db_effect_int_of_blob") // float(bytes) parses
 	}
 	if !pyx.PtQTruthy(v) {
 		return 0
@@ -157,7 +157,7 @@ func dbEffectInt(v any) int64 {
 		return 0
 	}
 	if math.Abs(f) >= 9.2e18 {
-		pyx.PtQFail("db_effect_int_huge")
+		pyx.Fail("db_effect_int_huge")
 	}
 	return pyx.TruncInt(f)
 }
@@ -168,7 +168,7 @@ func dbEffectFloat(v any) float64 {
 		if len(b) == 0 {
 			return 0
 		}
-		pyx.PtQFail("db_effect_float_of_blob")
+		pyx.Fail("db_effect_float_of_blob")
 	}
 	if !pyx.PtQTruthy(v) {
 		return 0
@@ -210,7 +210,7 @@ func dbEffectEqFloat(v any, f float64) bool {
 func dbEffectStrKey(v any, what string) string {
 	s, ok := v.(string)
 	if !ok {
-		pyx.PtQFail("db_effect_" + what + "_type")
+		pyx.Fail("db_effect_" + what + "_type")
 	}
 	return s
 }
@@ -235,13 +235,13 @@ func dbEffectPercentile(values []float64, num, den int) any {
 // the scanner catches.
 func dbEffectLoads(line []byte) (any, bool) {
 	if (len(line) > 0 && line[0] == 0) || (len(line) > 1 && line[1] == 0) {
-		pyx.PtQFail("db_effect_json_encoding_sniff") // json.detect_encoding picks UTF-16/32
+		pyx.Fail("db_effect_json_encoding_sniff") // json.detect_encoding picks UTF-16/32
 	}
 	line = bytes.TrimPrefix(line, []byte("\xef\xbb\xbf")) // bytes input: utf-8-sig
-	v, err := pyx.JsonLoads(string(line))
+	v, err := pyx.Loads(string(line))
 	if err != nil {
 		if errors.Is(err, pyx.ErrPyJSONUnsure) {
-			pyx.PtQFail("db_effect_json")
+			pyx.Fail("db_effect_json")
 		}
 		return nil, false
 	}
@@ -269,7 +269,7 @@ type dbEffectSession struct {
 
 // dbEffectCompute mirrors session_effect.compute(conn, start_ts, end_ts, scan_budget_s,
 // price=_cost_from_model_breakdown, facade).
-func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, startTS, endTS string, budget float64) pyx.JsonObj {
+func dbEffectCompute(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, startTS, endTS string, budget float64) pyx.Dict {
 	startDay, endDay := startTS[:10], endTS[:10]
 	names := map[string]bool{}
 	for _, r := range dbEffectQuery(db, "SELECT name FROM sqlite_master WHERE type='table'") {
@@ -278,7 +278,7 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 		}
 	}
 	if !names["counted_reread"] || !names["session_log"] {
-		return pyx.JsonObj{{K: "available", V: false}, {K: "reason", V: "counted ledger or session log missing"}}
+		return pyx.Dict{{K: "available", V: false}, {K: "reason", V: "counted ledger or session log missing"}}
 	}
 	excluded := dbEffectExcluded(db)
 
@@ -350,7 +350,7 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 	sessions := map[string]*dbEffectSession{}
 	var order []string
 	for _, r := range dbEffectQuery(db, "SELECT session_uuid, jsonl_path, input_tokens, "+parent+", "+daily+", "+side+" FROM session_log") {
-		if !dbcore.DbPricingSQLTruthy(r[0]) {
+		if !dbcore.PricingSQLTruthy(r[0]) {
 			continue
 		}
 		su := dbEffectStrKey(r[0], "session_uuid")
@@ -361,14 +361,14 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 			order = append(order, su)
 		}
 		cur.input = max(cur.input, dbEffectInt(r[2]))
-		if dbcore.DbPricingSQLTruthy(r[5]) {
+		if dbcore.PricingSQLTruthy(r[5]) {
 			continue
 		}
 		tokens, usd := dbEffectDayTraffic(c, dbEffectUsage(r[3], r[4]), startDay, endDay)
 		cur.traffic += tokens
 		cur.usd += usd
 		cur.side = false
-		if cur.path == "" && dbcore.DbPricingSQLTruthy(r[1]) {
+		if cur.path == "" && dbcore.PricingSQLTruthy(r[1]) {
 			cur.path = dbEffectStrKey(r[1], "jsonl_path")
 		}
 	}
@@ -491,12 +491,12 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 	}
 	sort.Float64s(gross)
 	sort.Float64s(net)
-	byPlace := pyx.JsonObj{}
+	byPlace := pyx.Dict{}
 	for _, key := range []string{"local", "cloud"} {
 		p := places[key]
 		sort.Float64s(p.g)
 		sort.Float64s(p.n)
-		byPlace = append(byPlace, pyx.JsonKV{K: key, V: pyx.JsonObj{{K: "sessions", V: int64(len(p.g))}, {K: "median", V: dbEffectPercentile(p.g, 1, 2)},
+		byPlace = append(byPlace, pyx.DictItem{K: key, V: pyx.Dict{{K: "sessions", V: int64(len(p.g))}, {K: "median", V: dbEffectPercentile(p.g, 1, 2)},
 			{K: "p75", V: dbEffectPercentile(p.g, 3, 4)}, {K: "net_median", V: dbEffectPercentile(p.n, 1, 2)},
 			{K: "net_p75", V: dbEffectPercentile(p.n, 3, 4)}}})
 	}
@@ -512,9 +512,9 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 	for i, r := range localRanked {
 		ranked[i], shares[i] = r.su, r.share
 	}
-	local := byPlace[0].V.(pyx.JsonObj)
-	byPlace[0].V = append(local, pyx.JsonKV{K: "best", V: dbEffectVerifiedBest(e, db, ranked, shares)})
-	byPlace = append(byPlace, pyx.JsonKV{K: "basis", V: "cloud = the session's ledger rows were rebuilt from its transcript " +
+	local := byPlace[0].V.(pyx.Dict)
+	byPlace[0].V = append(local, pyx.DictItem{K: "best", V: dbEffectVerifiedBest(e, db, ranked, shares)})
+	byPlace = append(byPlace, pyx.DictItem{K: "basis", V: "cloud = the session's ledger rows were rebuilt from its transcript " +
 		"(origin transcript_backfill: hooks ran elsewhere); local = logged on this machine"})
 
 	oneRate, rrRate := 0.0, 0.0
@@ -532,11 +532,11 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 		totalTraffic += cov[k].traffic
 		totalSessions += cov[k].sessions
 	}
-	classesObj := pyx.JsonObj{}
+	classesObj := pyx.Dict{}
 	shareOf := map[string]any{}
 	for _, k := range classes {
 		shareOf[k] = dbEffectShare(pyx.I(cov[k].traffic), pyx.I(totalTraffic))
-		classesObj = append(classesObj, pyx.JsonKV{K: k, V: pyx.JsonObj{{K: "sessions", V: cov[k].sessions},
+		classesObj = append(classesObj, pyx.DictItem{K: k, V: pyx.Dict{{K: "sessions", V: cov[k].sessions},
 			{K: "traffic_tokens", V: cov[k].traffic}, {K: "traffic_share", V: shareOf[k]}}})
 	}
 	ran := []string{"ledger", "logged_no_ledger", "ran_unlogged"}
@@ -566,10 +566,10 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 	if len(net) > 0 {
 		maxN = net[len(net)-1]
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "available", V: true},
-		{K: "window", V: pyx.JsonObj{{K: "start", V: startTS}, {K: "end", V: endTS}}},
-		{K: "per_session", V: pyx.JsonObj{
+		{K: "window", V: pyx.Dict{{K: "start", V: startTS}, {K: "end", V: endTS}}},
+		{K: "per_session", V: pyx.Dict{
 			{K: "sessions", V: int64(len(gross))},
 			{K: "median", V: dbEffectPercentile(gross, 1, 2)}, {K: "p75", V: dbEffectPercentile(gross, 3, 4)},
 			{K: "p90", V: dbEffectPercentile(gross, 9, 10)}, {K: "max", V: maxG},
@@ -581,7 +581,7 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 				"counted ledger rows in the window; net subtracts TO injections and their rereads"},
 			{K: "tier", V: "measured"},
 		}},
-		{K: "coverage", V: pyx.JsonObj{
+		{K: "coverage", V: pyx.Dict{
 			{K: "sessions", V: totalSessions}, {K: "traffic_tokens", V: totalTraffic}, {K: "classes", V: classesObj},
 			{K: "ran_sessions", V: ranSessions},
 			{K: "ran_traffic_share", V: dbEffectShare(pyx.I(ranTraffic), pyx.I(totalTraffic))},
@@ -590,7 +590,7 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 			{K: "unknown_sessions", V: cov["unknown"].sessions},
 			{K: "evidence", V: "ledger rows, logged events, or a \"[Token Optimizer\" hook injection in the transcript"},
 		}},
-		{K: "fleet", V: pyx.JsonObj{
+		{K: "fleet", V: pyx.Dict{
 			{K: "sessions", V: fSessions}, {K: "traffic_tokens", V: fTraffic},
 			{K: "saved_tokens", V: fSavedTok}, {K: "saved_usd", V: pyx.RoundN(pyx.Fl(fSavedUSD), 4).Float()},
 			{K: "actual_usd", V: actual},
@@ -604,7 +604,7 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 			{K: "basis", V: "sessions where TO ran; traffic = fresh input, cache writes, cache reads and output " +
 				"on the window days; cost = API-equivalent dollars, a proxy for limit weighting"},
 		}},
-		{K: "overhead", V: pyx.JsonObj{
+		{K: "overhead", V: pyx.Dict{
 			{K: "injections", V: ohInj}, {K: "injected_tokens", V: ohInjTok},
 			{K: "reread_tokens", V: ohRR}, {K: "usd", V: pyx.RoundN(pyx.Fl(ohUSD), 4).Float()},
 			{K: "expand_tokens", V: ohExp}, {K: "expand_reread_tokens", V: ohExpRR},
@@ -618,7 +618,7 @@ func dbEffectCompute(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, start
 }
 
 // dbEffectColumns is {row[1] for row in PRAGMA table_info(table)}.
-func dbEffectColumns(db *platform.SqlDB, table string) map[string]bool {
+func dbEffectColumns(db *platform.SQLDB, table string) map[string]bool {
 	out := map[string]bool{}
 	for _, r := range dbEffectQuery(db, "PRAGMA table_info("+table+")") {
 		if s, ok := r[1].(string); ok {
@@ -630,7 +630,7 @@ func dbEffectColumns(db *platform.SqlDB, table string) map[string]bool {
 
 // dbEffectExcluded is _counted_excluded(conn, facade): event keys the counted views drop
 // (whatever was read before an exception stays).
-func dbEffectExcluded(db *platform.SqlDB) map[string]bool {
+func dbEffectExcluded(db *platform.SQLDB) map[string]bool {
 	out := map[string]bool{}
 	if !store.ColEnsureCountedViews(db) {
 		return out
@@ -639,7 +639,7 @@ func dbEffectExcluded(db *platform.SqlDB) map[string]bool {
 		rows, err := db.Query("SELECT '" + t[0] + ":'||id FROM main." + t[1] + " EXCEPT SELECT '" + t[0] + ":'||id FROM counted_" + t[1])
 		if err != nil {
 			if store.ColDBErr(err) == nil {
-				pyx.PtQFail("db_effect_excluded_query")
+				pyx.Fail("db_effect_excluded_query")
 			}
 			return out
 		}
@@ -658,50 +658,50 @@ func dbEffectUsage(own, merged any) any {
 	raw := own
 	if own == nil {
 		raw = merged
-		if !dbcore.DbPricingSQLTruthy(merged) {
+		if !dbcore.PricingSQLTruthy(merged) {
 			raw = "null"
 		}
 	}
 	switch x := raw.(type) {
 	case string:
-		v, err := pyx.JsonLoads(x)
+		v, err := pyx.Loads(x)
 		if err != nil {
 			if errors.Is(err, pyx.ErrPyJSONUnsure) {
-				pyx.PtQFail("db_effect_usage_json")
+				pyx.Fail("db_effect_usage_json")
 			}
 			return nil
 		}
 		return v
 	case []byte:
-		pyx.PtQFail("db_effect_usage_blob") // json.loads(bytes) decodes it
+		pyx.Fail("db_effect_usage_blob") // json.loads(bytes) decodes it
 	}
 	return nil // a number: TypeError
 }
 
 // dbEffectDayTraffic is _day_traffic(usage, start_day, end_day, price): parent tokens and
 // dollars on the window's days.
-func dbEffectDayTraffic(c *dbcore.DbCtx, usage any, startDay, endDay string) (int64, float64) {
-	u, ok := usage.(pyx.JsonObj)
+func dbEffectDayTraffic(c *dbcore.Ctx, usage any, startDay, endDay string) (int64, float64) {
+	u, ok := usage.(pyx.Dict)
 	if !ok {
 		return 0, 0.0
 	}
 	var tokens int64
 	usd := 0.0
 	for _, kv := range u {
-		models, ok := kv.V.(pyx.JsonObj)
+		models, ok := kv.V.(pyx.Dict)
 		if !(startDay <= kv.K && kv.K <= endDay) || !ok {
 			continue
 		}
 		for _, m := range models {
-			bucket, ok := m.V.(pyx.JsonObj)
+			bucket, ok := m.V.(pyx.Dict)
 			if !ok {
 				continue
 			}
 			for _, k := range []string{"fresh_input", "cache_create", "cache_read", "output"} {
-				tokens += max(0, dbEffectInt(pyx.PtQGet(bucket, k, nil)))
+				tokens += max(0, dbEffectInt(pyx.DictGetOr(bucket, k, nil)))
 			}
 		}
-		usd += dbcore.DbPricingCostFromBreakdown(c, models, "", nil, nil)
+		usd += dbcore.PricingCostFromBreakdown(c, models, "", nil, nil)
 	}
 	return tokens, usd
 }
@@ -711,7 +711,7 @@ func dbEffectOverhead(ev *dbEffectEv, startDay, endDay string) (inj, rr, exp, ex
 	if !pyx.PtQTruthy(ev.days) {
 		return
 	}
-	days, ok := ev.days.(pyx.JsonObj)
+	days, ok := ev.days.(pyx.Dict)
 	if !ok {
 		dbEffectThrow("AttributeError") // .items() of a non-dict
 	}
@@ -734,7 +734,7 @@ func dbEffectOverhead(ev *dbEffectEv, startDay, endDay string) (inj, rr, exp, ex
 
 // dbEffectVerifiedBest mirrors session_best.verified_best(conn, facade, ranked); ranked is
 // already sorted best first.
-func dbEffectVerifiedBest(e *store.ColEnv, db *platform.SqlDB, ranked []string, shares []float64) any {
+func dbEffectVerifiedBest(e *store.ColEnv, db *platform.SQLDB, ranked []string, shares []float64) any {
 	filtered := false
 	for i, su := range ranked {
 		path, ok := ledger.ColCtdSessionPath(e, db, su)
@@ -757,7 +757,7 @@ func dbEffectVerifiedBest(e *store.ColEnv, db *platform.SqlDB, ranked []string, 
 			filtered = true
 		}
 		if !filtered || len(turns) >= 20 {
-			return pyx.JsonObj{{K: "net_max", V: shares[i]}, {K: "filtered", V: filtered},
+			return pyx.Dict{{K: "net_max", V: shares[i]}, {K: "filtered", V: filtered},
 				{K: "turns", V: int64(len(turns))}, {K: "context_tokens", V: peak}}
 		}
 	}
@@ -773,7 +773,7 @@ type dbEffectEv struct {
 
 // dbEffectEvidence mirrors _evidence(conn, paths, budget_s): cached rows per (size, mtime,
 // scanner version), new or changed transcripts scanned until the budget runs out.
-func dbEffectEvidence(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, paths []string, budget float64) map[string]*dbEffectEv {
+func dbEffectEvidence(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, paths []string, budget float64) map[string]*dbEffectEv {
 	cached := map[string][]any{}
 	_, err := db.Exec("CREATE TABLE IF NOT EXISTS to_session_evidence (" +
 		"jsonl_path TEXT PRIMARY KEY, size INTEGER, mtime REAL, " +
@@ -781,13 +781,13 @@ func dbEffectEvidence(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, path
 		"restore_tokens INTEGER, days_json TEXT, scanned_at TEXT)")
 	writable := err == nil
 	if err != nil && store.ColDBErr(err) == nil {
-		pyx.PtQFail("db_effect_cache_create")
+		pyx.Fail("db_effect_cache_create")
 	}
 	if writable {
 		rows, err := db.Query("SELECT jsonl_path, size, mtime, scanner_version, markers, " +
 			"injections, restore_tokens, days_json FROM to_session_evidence")
 		if err != nil && store.ColDBErr(err) == nil {
-			pyx.PtQFail("db_effect_cache_read")
+			pyx.Fail("db_effect_cache_read")
 		}
 		for _, r := range rows {
 			if s, ok := r[0].(string); ok {
@@ -831,10 +831,10 @@ func dbEffectEvidence(c *dbcore.DbCtx, e *store.ColEnv, db *platform.SqlDB, path
 		if writable && !ledger.ColTSNeedsResume(pd.path) {
 			_, err := db.Exec("INSERT OR REPLACE INTO to_session_evidence VALUES (?,?,?,?,?,?,?,?,?)",
 				pd.path, pd.size, pd.mtime, int64(dbEffectScannerVersion), scan.markers, scan.injections,
-				scan.restore, pyx.JsonDumps(days, true, false), DbSmallNaive(c).Format("2006-01-02T15:04:05"))
+				scan.restore, pyx.Dumps(days, true, false), DbSmallNaive(c).Format("2006-01-02T15:04:05"))
 			if err != nil {
 				if store.ColDBErr(err) == nil {
-					pyx.PtQFail("db_effect_cache_insert")
+					pyx.Fail("db_effect_cache_insert")
 				}
 				writable = false
 			}
@@ -852,24 +852,24 @@ func dbEffectCachedDays(v any) (any, bool) {
 	switch x := v.(type) {
 	case []byte:
 		if len(x) > 0 {
-			pyx.PtQFail("db_effect_cached_days_blob")
+			pyx.Fail("db_effect_cached_days_blob")
 		}
-		return pyx.JsonObj{}, true
+		return pyx.Dict{}, true
 	case string:
 		if x == "" {
-			return pyx.JsonObj{}, true
+			return pyx.Dict{}, true
 		}
-		d, err := pyx.JsonLoads(x)
+		d, err := pyx.Loads(x)
 		if err != nil {
 			if errors.Is(err, pyx.ErrPyJSONUnsure) {
-				pyx.PtQFail("db_effect_cached_days_json")
+				pyx.Fail("db_effect_cached_days_json")
 			}
 			return nil, false
 		}
 		return d, true
 	}
 	if !pyx.PtQTruthy(v) {
-		return pyx.JsonObj{}, true
+		return pyx.Dict{}, true
 	}
 	dbEffectThrow("TypeError") // json.loads(<number>)
 	return nil, false
@@ -913,11 +913,11 @@ func (s *dbEffectScanOut) add(day string, i int, n int64) {
 	d[i] += n
 }
 
-func (s *dbEffectScanOut) daysObj() pyx.JsonObj {
-	out := make(pyx.JsonObj, 0, len(s.dayOrder))
+func (s *dbEffectScanOut) daysObj() pyx.Dict {
+	out := make(pyx.Dict, 0, len(s.dayOrder))
 	for _, day := range s.dayOrder {
 		d := s.days[day]
-		out = append(out, pyx.JsonKV{K: day, V: []any{d[0], d[1], d[2], d[3]}})
+		out = append(out, pyx.DictItem{K: day, V: []any{d[0], d[1], d[2], d[3]}})
 	}
 	return out
 }
@@ -936,15 +936,15 @@ func dbEffectScan(path string) *dbEffectScanOut {
 	if st.Size() > transcript.LargeBytes {
 		// binary_lines reads it through transcript_stream's index (records(raw=True)) while
 		// the scan iterates: an index error there is an OSError that propagates.
-		r, err := collect.ColTSOpenRaw(path)
+		r, err := collect.TSOpenRaw(path)
 		if err != nil {
-			pyx.PtQFail("db_effect_transcript_read")
+			pyx.Fail("db_effect_transcript_read")
 		}
 		defer r.Close()
 		if keepwarm.ColTSEachLine(r, func(line []byte) {
 			dbEffectScanLine(line, out, seen, expandSeen, &day, &active, &unseen, &activeExp, &unseenExp)
 		}) != nil {
-			pyx.PtQFail("db_effect_transcript_read")
+			pyx.Fail("db_effect_transcript_read")
 		}
 		return out
 	}
@@ -960,7 +960,7 @@ func dbEffectScan(path string) *dbEffectScanOut {
 	for {
 		raw, rerr := br.ReadBytes('\n')
 		if rerr != nil && rerr != io.EOF {
-			pyx.PtQFail("db_effect_transcript_read") // OSError mid-file propagates in Python
+			pyx.Fail("db_effect_transcript_read") // OSError mid-file propagates in Python
 		}
 		if len(raw) == 0 {
 			break
@@ -1010,7 +1010,7 @@ func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[st
 			if !bytes.Contains(line, []byte(`"hook_additional_context"`)) {
 				break // shown to the user, not sent to the model
 			}
-			tokens := collect.ColTailTokensFromBytes(int64(len(text)))
+			tokens := collect.TailTokensFromBytes(int64(len(text)))
 			lead := pyx.StripSpaceLeft(text)
 			restore := false
 			for _, p := range dbEffectRestorePrefixes {
@@ -1058,18 +1058,18 @@ func dbEffectInjection(line []byte) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	obj, ok := v.(pyx.JsonObj)
+	obj, ok := v.(pyx.Dict)
 	if !ok {
 		return "", false
 	}
-	att, ok := pyx.PtQGet(obj, "attachment", nil).(pyx.JsonObj)
+	att, ok := pyx.DictGetOr(obj, "attachment", nil).(pyx.Dict)
 	if !ok {
 		return "", false
 	}
-	if t := pyx.PtQGet(att, "type", nil); !dbEffectIsStr(t, "hook_additional_context") && !dbEffectIsStr(t, "hook_system_message") {
+	if t := pyx.DictGetOr(att, "type", nil); !dbEffectIsStr(t, "hook_additional_context") && !dbEffectIsStr(t, "hook_system_message") {
 		return "", false
 	}
-	content := pyx.PtQGet(att, "content", nil)
+	content := pyx.DictGetOr(att, "content", nil)
 	parts, isList := content.([]any)
 	if !isList {
 		parts = []any{content}
@@ -1095,30 +1095,30 @@ func dbEffectExpand(line []byte, out *dbEffectScanOut, expandSeen map[string]boo
 	if !ok {
 		return
 	}
-	obj, ok := v.(pyx.JsonObj)
+	obj, ok := v.(pyx.Dict)
 	if !ok {
 		return
 	}
-	var msg pyx.JsonObj
-	if m := pyx.PtQGet(obj, "message", nil); pyx.PtQTruthy(m) {
-		if msg, ok = m.(pyx.JsonObj); !ok {
+	var msg pyx.Dict
+	if m := pyx.DictGetOr(obj, "message", nil); pyx.PtQTruthy(m) {
+		if msg, ok = m.(pyx.Dict); !ok {
 			return
 		}
 	}
-	content, _ := pyx.PtQGet(msg, "content", nil).([]any)
+	content, _ := pyx.DictGetOr(msg, "content", nil).([]any)
 	for _, b := range content {
-		block, ok := b.(pyx.JsonObj)
-		if !ok || !dbEffectIsStr(pyx.PtQGet(block, "type", nil), "tool_use") || !dbEffectIsStr(pyx.PtQGet(block, "name", nil), "Bash") {
+		block, ok := b.(pyx.Dict)
+		if !ok || !dbEffectIsStr(pyx.DictGetOr(block, "type", nil), "tool_use") || !dbEffectIsStr(pyx.DictGetOr(block, "name", nil), "Bash") {
 			continue
 		}
-		ident := pyx.PtQGet(block, "id", nil)
-		var input pyx.JsonObj
-		if in := pyx.PtQGet(block, "input", nil); pyx.PtQTruthy(in) {
-			if input, ok = in.(pyx.JsonObj); !ok {
+		ident := pyx.DictGetOr(block, "id", nil)
+		var input pyx.Dict
+		if in := pyx.DictGetOr(block, "input", nil); pyx.PtQTruthy(in) {
+			if input, ok = in.(pyx.Dict); !ok {
 				return
 			}
 		}
-		command := pyx.PtQGet(input, "command", nil)
+		command := pyx.DictGetOr(input, "command", nil)
 		if !pyx.PtQTruthy(command) {
 			command = ""
 		}
@@ -1128,10 +1128,10 @@ func dbEffectExpand(line []byte, out *dbEffectScanOut, expandSeen map[string]boo
 		id, isStr := ident.(string)
 		if !isStr {
 			switch ident.(type) {
-			case []any, pyx.JsonObj:
+			case []any, pyx.Dict:
 				return // unhashable: TypeError
 			}
-			pyx.PtQFail("db_effect_expand_id_type")
+			pyx.Fail("db_effect_expand_id_type")
 		}
 		if expandSeen[id] {
 			continue
@@ -1145,7 +1145,7 @@ func dbEffectExpand(line []byte, out *dbEffectScanOut, expandSeen map[string]boo
 		}
 		expandSeen[id] = true
 		out.markers++
-		tokens := collect.ColTailTokensFromBytes(int64(len(cmd)))
+		tokens := collect.TailTokensFromBytes(int64(len(cmd)))
 		out.injections++
 		*active += tokens
 		*unseen += tokens

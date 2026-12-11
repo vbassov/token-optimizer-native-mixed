@@ -36,7 +36,7 @@ import (
 // would return None without writing (a transcript outside the projects dir).
 func stPlanCapture(transcript, sid string, now time.Time) (run func(), ok bool) {
 	if err := platform.CatchSkip(func() { run, ok = stPlanCaptureRaw(transcript, sid, now) }); err != nil {
-		platform.PtHandOff("capture_" + quality.PtQWhyCode(platform.SkipWhy(err)))
+		platform.HandOff("capture_" + quality.PtQWhyCode(platform.SkipWhy(err)))
 		return nil, false
 	}
 	return run, ok
@@ -45,7 +45,7 @@ func stPlanCapture(transcript, sid string, now time.Time) (run func(), ok bool) 
 func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok bool) {
 	e, live := quality.PtQualityEnvLive(now)
 	if !live {
-		platform.PtHandOff("capture_env")
+		platform.HandOff("capture_env")
 		return nil, false
 	}
 	var args quality.PtQCaptureArgs
@@ -56,7 +56,7 @@ func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok boo
 		if !inside {
 			return nil, true
 		}
-		var cache pyx.JsonObj
+		var cache pyx.Dict
 		if quality.PtQExists(file) {
 			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
@@ -64,7 +64,7 @@ func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok boo
 	}
 	quality.CompactCapture(e, args, true)
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteStatus(time.Now()) }) }
 	return func() {
 		defer func() { _ = recover() }() // _run_safely: a failing capture never stops the flush
 		quality.CompactCapture(e, args, false)

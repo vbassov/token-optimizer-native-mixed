@@ -25,7 +25,7 @@ import (
 )
 
 func UcModSelftest() int {
-	out := platform.PtTextStdout(os.Stdout)
+	out := platform.TextStdout(os.Stdout)
 	if err := ucModSelftestRun(); err != nil {
 		_, _ = io.WriteString(out, "FAIL: "+err.Error()+"\n")
 		return 1
@@ -60,7 +60,7 @@ func ucModSelftestRun() error {
 	env := append(os.Environ(), "HOME="+root, "USERPROFILE="+root, "CLAUDE_CONFIG_DIR="+root,
 		"TOKEN_OPTIMIZER_SNAPSHOT_DIR="+data, "TOKEN_OPTIMIZER_RUNTIME=claude")
 	for _, action := range []string{"warm-prepare", "warm-cancel"} {
-		event := pyx.JsonDumps(pyx.JsonObj{{K: "action", V: action}, {K: "action_id", V: "selftest"}, {K: "session_id", V: "selftest-session"},
+		event := pyx.Dumps(pyx.Dict{{K: "action", V: action}, {K: "action_id", V: "selftest"}, {K: "session_id", V: "selftest-session"},
 			{K: "timestamp", V: seconds(time.Now())}, {K: "transcript_path", V: transcript}, {K: "byte_size", V: st.Size()},
 			{K: "transcript_mtime", V: seconds(st.ModTime())}}, true, false)
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -73,9 +73,9 @@ func ucModSelftestRun() error {
 		if err != nil {
 			return fmt.Errorf("%s failed: %w", action, err)
 		}
-		reply, err := pyx.JsonLoads(pyx.StripSpace(stdout.String()))
-		obj, _ := reply.(pyx.JsonObj)
-		if err != nil || !pyx.PtQTruthy(pyx.PtQGet(obj, "ok", nil)) {
+		reply, err := pyx.Loads(pyx.StripSpace(stdout.String()))
+		obj, _ := reply.(pyx.Dict)
+		if err != nil || !pyx.PtQTruthy(pyx.DictGetOr(obj, "ok", nil)) {
 			return errors.New(action + " failed")
 		}
 	}
@@ -85,12 +85,12 @@ func ucModSelftestRun() error {
 	}
 	var statuses []string
 	for _, row := range pyx.SplitLines(string(raw)) {
-		v, err := pyx.JsonLoads(row)
+		v, err := pyx.Loads(row)
 		if err != nil {
 			return err
 		}
-		obj, _ := v.(pyx.JsonObj)
-		s, _ := pyx.PtQGet(obj, "status", nil).(string)
+		obj, _ := v.(pyx.Dict)
+		s, _ := pyx.DictGetOr(obj, "status", nil).(string)
 		statuses = append(statuses, s)
 	}
 	if !slices.Equal(statuses, []string{"firing", "cancelled"}) {

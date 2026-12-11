@@ -89,7 +89,7 @@ func SsHealExeLayout(c *SsCtx) int {
 	if !ok || len(settings) == 0 {
 		return 0
 	}
-	text := pyx.JsonDumps(settings, true, false)
+	text := pyx.Dumps(settings, true, false)
 	if !strings.Contains(strings.ReplaceAll(text, `\\`, "/"), "/"+platform.LegacyBinDirRel+"/") {
 		return 0
 	}
@@ -101,7 +101,7 @@ func SsHealExeLayout(c *SsCtx) int {
 	if !ok {
 		return 0
 	}
-	ns, isObj := v.(pyx.JsonObj)
+	ns, isObj := v.(pyx.Dict)
 	if !isObj {
 		return 0
 	}

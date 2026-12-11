@@ -27,9 +27,9 @@ package analytics
 //   - plan_limits_summary's cold_guard.estimate(days=30) and the weekly window's merged view
 //     (skip_comparison: a new memo key) take the estimate afresh.
 //
-// runway_snapshot catches every exception (None): a raise these lines reproduce (dbcore.DbRunwayExc,
-// the since-install helpers' dbcore.DbSvStoryExc) gives a nil card. A hand-off of the reused code stays
-// a hand-off (pyx.PtQFail).
+// runway_snapshot catches every exception (None): a raise these lines reproduce (dbcore.RunwayExc,
+// the since-install helpers' dbcore.SvStoryExc) gives a nil card. A hand-off of the reused code stays
+// a hand-off (pyx.Fail).
 //
 // Writes, as Python does: weekly_full_value.json (the 60-second weekly whole-workload cache,
 // atomic replace, no lock) when the weekly work-unit pool is priced and the methods agree, and
@@ -64,7 +64,7 @@ var dbRunwayDeps = []string{
 }
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{ID: "runway", Keys: []string{"runway"}, Deps: dbRunwayDeps, Build: dbRunwayBuild})
+	dbcore.Register(dbcore.Unit{ID: "runway", Keys: []string{"runway"}, Deps: dbRunwayDeps, Build: dbRunwayBuild})
 }
 
 // dbRunwayDays is the days generate_standalone_dashboard passes.
@@ -84,8 +84,8 @@ const dbRunwayProxy = "Your window usage is measured; the “without” " +
 	"at input rates, plus a routing estimate) and are not derived " +
 	"from the throughput multipliers."
 
-func dbRunwayBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
-	defer dbcore.DbGuard(dbcore.DbRunwayGuard)
+func dbRunwayBuild(c *dbcore.Ctx) (out pyx.Dict, err error) {
+	defer dbcore.Guard(dbcore.DbRunwayGuard)
 	var story any
 	for _, dep := range dbRunwayDeps {
 		res, err := c.Result(dep)
@@ -97,27 +97,27 @@ func dbRunwayBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 		}
 	}
 	headline, _ := dbcore.DbGet(story, "savings.token_headline")
-	th, isDict := headline.(pyx.JsonObj)
+	th, isDict := headline.(pyx.Dict)
 	if !isDict {
-		pyx.PtQFail("db_runway_token_headline")
+		pyx.Fail("db_runway_token_headline")
 	}
 	DbSvEstColdRefresh(c) // done by savings-closes: the markers are resolved by now
 	var snap any
 	if dbRunwayCatch(func() { snap = dbRunwaySnapshot(c, th) }) {
 		snap = nil
 	}
-	return pyx.JsonObj{{K: "runway", V: snap}}, nil
+	return pyx.Dict{{K: "runway", V: snap}}, nil
 }
 
 // ---- Python exceptions ---------------------------------------------------------------------
 
-func dbRunwayRaise(what string) { panic(dbcore.DbRunwayExc{What: what}) }
+func dbRunwayRaise(what string) { panic(dbcore.RunwayExc{What: what}) }
 
 // dbRunwayCatch runs fn as `try: ... except Exception:`; caught=true when it raised.
 func dbRunwayCatch(fn func()) bool {
 	_, caught := platform.CatchWhere(fn, func(p any) bool {
 		switch p.(type) {
-		case dbcore.DbRunwayExc, dbcore.DbSvStoryExc:
+		case dbcore.RunwayExc, dbcore.SvStoryExc:
 			return true
 		}
 		return false
@@ -128,15 +128,15 @@ func dbRunwayCatch(fn func()) bool {
 // ---- value helpers -------------------------------------------------------------------------
 
 // dbRunwayGet is d.get(k) (nil when absent).
-func dbRunwayGet(d pyx.JsonObj, k string) any {
-	v, _ := pyx.JsonObjGet(d, k)
+func dbRunwayGet(d pyx.Dict, k string) any {
+	v, _ := pyx.DictGet(d, k)
 	return v
 }
 
 // dbRunwayFloatOr0 is float(v or 0.0) with TypeError / ValueError raised.
 func dbRunwayFloatOr0(v any) float64 {
 	if _, isBlob := v.([]byte); isBlob {
-		pyx.PtQFail("db_runway_float_of_blob")
+		pyx.Fail("db_runway_float_of_blob")
 	}
 	if !pyx.PtQTruthy(v) {
 		return 0.0
@@ -150,7 +150,7 @@ func dbRunwayFloatOr0(v any) float64 {
 
 // dbRunwayIntOr0 is int(v or 0) with TypeError / ValueError raised.
 func dbRunwayIntOr0(v any) int64 {
-	n, ok := dbcore.DbPricingIntOrSkip(v)
+	n, ok := dbcore.PricingIntOrSkip(v)
 	if !ok {
 		dbRunwayRaise("int")
 	}
@@ -163,9 +163,9 @@ func dbRunwayRound(f float64, nd int) float64 { return pyx.RoundN(pyx.Fl(f), nd)
 // dbRunwayReadJSON is json.loads(Path(path).read_text(encoding="utf-8")); ok=false where that
 // raises OSError or ValueError (a missing file, a directory, bad UTF-8, a BOM, bad JSON).
 func dbRunwayReadJSON(path string) (any, bool) {
-	f := platform.ReadJSONFile(path, platform.JsonFileOpts{})
+	f := platform.ReadJSONFile(path, platform.JSONFileOpts{})
 	if f.State == platform.JsonFileUnsure {
-		pyx.PtQFail("db_runway_json_unsure")
+		pyx.Fail("db_runway_json_unsure")
 	}
 	return f.V, f.State == platform.JsonFileOK
 }
@@ -183,7 +183,7 @@ const (
 func dbRunwayStampRange(r float64) int {
 	switch {
 	case r != r:
-		pyx.PtQFail("db_runway_timestamp_nan")
+		pyx.Fail("db_runway_timestamp_nan")
 	case math.IsInf(r, 0) || math.Abs(r) >= 9.3e18:
 		dbRunwayRaise("overflow")
 	case r >= 172800 && r <= 32503680000:
@@ -191,7 +191,7 @@ func dbRunwayStampRange(r float64) int {
 	case (r < -1 && r > -9e18) || (r >= 32537000000 && r < 9e18):
 		return dbRunwayStampOSError
 	}
-	pyx.PtQFail("db_runway_timestamp_range")
+	pyx.Fail("db_runway_timestamp_range")
 	return 0
 }
 
@@ -211,7 +211,7 @@ func dbRunwayEpochUS(ep float64) int64 {
 
 // dbRunwayWeekSince is datetime.fromtimestamp(float(resets_at) - 7 * 24 * 3600).isoformat(),
 // "" where it raises ValueError / OSError (or resets_at is None).
-func dbRunwayWeekSince(c *dbcore.DbCtx, resets any) string {
+func dbRunwayWeekSince(c *dbcore.Ctx, resets any) string {
 	if resets == nil {
 		return ""
 	}
@@ -230,13 +230,13 @@ type dbRunwayMeters struct {
 	Fh, Sd, sdResets, ts, Age any
 }
 
-func DbRunwayReadMeters(c *dbcore.DbCtx, now float64) dbRunwayMeters {
+func DbRunwayReadMeters(c *dbcore.Ctx, now float64) dbRunwayMeters {
 	out := dbRunwayMeters{Stale: true}
 	v, ok := dbRunwayReadJSON(filepath.Join(c.RuntimeDir, "token-optimizer", "rate-limits.json"))
 	if !ok {
 		return out
 	}
-	data, isDict := v.(pyx.JsonObj)
+	data, isDict := v.(pyx.Dict)
 	if !isDict {
 		return out
 	}
@@ -244,7 +244,7 @@ func DbRunwayReadMeters(c *dbcore.DbCtx, now float64) dbRunwayMeters {
 	fh := dbRunwayPct(fiveHour)
 	sd := dbRunwayPct(sevenDay)
 	sdResets := dbRunwayResetsAt(c, sevenDay)
-	ts, isNum := pyx.PtQNumOf(dbRunwayGet(data, "timestamp"))
+	ts, isNum := pyx.NumOf(dbRunwayGet(data, "timestamp"))
 	if isNum && pyx.GT(ts, pyx.Fl(1e12)) {
 		ts = pyx.DivN(ts, pyx.Fl(1000.0)) // ms epoch -> s
 	}
@@ -261,11 +261,11 @@ func DbRunwayReadMeters(c *dbcore.DbCtx, now float64) dbRunwayMeters {
 
 // dbRunwayPct is _pct(win): max(0.0, min(100.0, float(used_percentage))) or None.
 func dbRunwayPct(win any) any {
-	w, isDict := win.(pyx.JsonObj)
+	w, isDict := win.(pyx.Dict)
 	if !isDict {
 		return nil
 	}
-	n, isNum := pyx.PtQNumOf(dbRunwayGet(w, "used_percentage"))
+	n, isNum := pyx.NumOf(dbRunwayGet(w, "used_percentage"))
 	if !isNum || (n.IsF && n.F != n.F) {
 		return nil
 	}
@@ -273,13 +273,13 @@ func dbRunwayPct(win any) any {
 }
 
 // dbRunwayResetsAt is _resets_at(win): epoch seconds of a number or an ISO string, or None.
-func dbRunwayResetsAt(c *dbcore.DbCtx, win any) any {
-	w, isDict := win.(pyx.JsonObj)
+func dbRunwayResetsAt(c *dbcore.Ctx, win any) any {
+	w, isDict := win.(pyx.Dict)
 	if !isDict {
 		return nil
 	}
 	ra := dbRunwayGet(w, "resets_at")
-	if n, isNum := pyx.PtQNumOf(ra); isNum {
+	if n, isNum := pyx.NumOf(ra); isNum {
 		if pyx.GT(n, pyx.I(0)) {
 			return n.Float() // NaN fails the > 0 test
 		}
@@ -296,14 +296,14 @@ func dbRunwayResetsAt(c *dbcore.DbCtx, win any) any {
 	case quality.PtQISOInvalid:
 		return nil
 	}
-	pyx.PtQFail("db_runway_resets_at_iso")
+	pyx.Fail("db_runway_resets_at_iso")
 	return nil
 }
 
 // ---- _weekly_full_savings ------------------------------------------------------------------
 
 // dbRunwayWeeklySignal is bool(_weekly_full_savings(resets_at, now=None)).
-func dbRunwayWeeklySignal(c *dbcore.DbCtx, resets any, now float64) bool {
+func dbRunwayWeeklySignal(c *dbcore.Ctx, resets any, now float64) bool {
 	if resets == nil {
 		return false
 	}
@@ -342,7 +342,7 @@ func dbRunwayWeeklySignal(c *dbcore.DbCtx, resets any, now float64) bool {
 			compared = w
 		}
 	}
-	value := pyx.JsonObj{
+	value := pyx.Dict{
 		{K: "saved_usd", V: dbRunwayRound(saving, 2)}, {K: "start", V: startISO}, {K: "end", V: endISO},
 		{K: "resets_at", V: r},
 		{K: "compared_start", V: dbCountedISOUTC(compared.startUS)}, {K: "compared_end", V: dbCountedISOUTC(compared.endUS)},
@@ -353,19 +353,19 @@ func dbRunwayWeeklySignal(c *dbcore.DbCtx, resets any, now float64) bool {
 		{K: "units", V: pool.nUnits.Value()}, {K: "work_unit", V: pool.Unit},
 	}
 	if pool.Unit == "api_call" {
-		value = append(value, pyx.JsonKV{K: "api_calls", V: pool.nUnits.Value()})
+		value = append(value, pyx.DictItem{K: "api_calls", V: pool.nUnits.Value()})
 	}
-	value = append(value, pyx.JsonKV{K: "anchor_month", V: pool.anchorMonth}, pyx.JsonKV{K: "coverage", V: pool.coverage},
-		pyx.JsonKV{K: "other_units", V: pool.otherUnitsList()})
+	value = append(value, pyx.DictItem{K: "anchor_month", V: pool.anchorMonth}, pyx.DictItem{K: "coverage", V: pool.coverage},
+		pyx.DictItem{K: "other_units", V: pool.otherUnitsList()})
 	var stamp any
 	if st, err := os.Stat(filepath.Join(c.SnapshotDir, "workload_anchor.json")); err == nil {
 		stamp = st.ModTime().UnixNano()
 	}
-	version, err := dbcore.DbVersion(c)
+	version, err := dbcore.Version(c)
 	if err != nil {
-		pyx.PtQFail("db_runway_version")
+		pyx.Fail("db_runway_version")
 	}
-	_ = collect.ColTailWriteBaselineState(cachePath, pyx.JsonObj{ // except OSError: pass
+	_ = collect.TailWriteBaselineState(cachePath, pyx.Dict{ // except OSError: pass
 		{K: "computed_at", V: float64(endUS) / 1e6}, {K: "start", V: startISO}, {K: "anchor_stamp", V: stamp},
 		{K: "activity_basis", V: int64(3)}, {K: "version", V: version}, {K: "value", V: value},
 	})
@@ -375,8 +375,8 @@ func dbRunwayWeeklySignal(c *dbcore.DbCtx, resets any, now float64) bool {
 // dbRunwayWeeklyPool is the weekly _session_weight_pool_savings(start.isoformat(), days=7,
 // activity_window=(start, end)); keyErr when a KeyError escaped it (caught by the caller). Any
 // other raise escaping the pool goes on to runway_snapshot's except Exception.
-func dbRunwayWeeklyPool(c *dbcore.DbCtx, startISO string, startUS, endUS int64) (pool *DbSvRoutePool, keyErr bool) {
-	e, raised := platform.CatchAs[dbcore.DbSvRouteRaise](func() {
+func dbRunwayWeeklyPool(c *dbcore.Ctx, startISO string, startUS, endUS int64) (pool *DbSvRoutePool, keyErr bool) {
+	e, raised := platform.CatchAs[dbcore.SvRouteRaise](func() {
 		pool = dbSvRouteWeightPool(c, startISO, 7, &dbSvRouteActWin{startUS, endUS})
 	})
 	switch {
@@ -391,16 +391,16 @@ func dbRunwayWeeklyPool(c *dbcore.DbCtx, startISO string, startUS, endUS int64) 
 
 // dbRunwayWeeklyCache is the 60-second weekly_full_value.json check; hit=false where Python
 // passes on to the pool (a miss, or OSError / ValueError / TypeError / KeyError).
-func dbRunwayWeeklyCache(c *dbcore.DbCtx, path string, endUS int64, startISO string, anchor any) (bool, any) {
+func dbRunwayWeeklyCache(c *dbcore.Ctx, path string, endUS int64, startISO string, anchor any) (bool, any) {
 	v, ok := dbRunwayReadJSON(path)
 	if !ok {
 		return false, nil
 	}
-	cached, isDict := v.(pyx.JsonObj)
+	cached, isDict := v.(pyx.Dict)
 	if !isDict {
 		return false, nil // cached["computed_at"] on a non-dict: TypeError
 	}
-	computed, has := pyx.JsonObjGet(cached, "computed_at")
+	computed, has := pyx.DictGet(cached, "computed_at")
 	if !has {
 		return false, nil
 	}
@@ -412,11 +412,11 @@ func dbRunwayWeeklyCache(c *dbcore.DbCtx, path string, endUS int64, startISO str
 	if !(age >= 0 && age < 60) {
 		return false, nil
 	}
-	start, has := pyx.JsonObjGet(cached, "start")
+	start, has := pyx.DictGet(cached, "start")
 	if !has || !ledger.ColCtdJSONEqStr(start, startISO) {
 		return false, nil
 	}
-	stamp, has := pyx.JsonObjGet(cached, "anchor_stamp")
+	stamp, has := pyx.DictGet(cached, "anchor_stamp")
 	if !has {
 		return false, nil
 	}
@@ -431,18 +431,18 @@ func dbRunwayWeeklyCache(c *dbcore.DbCtx, path string, endUS int64, startISO str
 	if !ledger.ColCtdJSONEqInt(dbRunwayGet(cached, "activity_basis"), 3) {
 		return false, nil
 	}
-	version, has := pyx.JsonObjGet(cached, "version")
+	version, has := pyx.DictGet(cached, "version")
 	if !has {
 		return false, nil
 	}
-	want, err := dbcore.DbVersion(c)
+	want, err := dbcore.Version(c)
 	if err != nil {
-		pyx.PtQFail("db_runway_version")
+		pyx.Fail("db_runway_version")
 	}
 	if !ledger.ColCtdJSONEqStr(version, want) {
 		return false, nil
 	}
-	value, has := pyx.JsonObjGet(cached, "value")
+	value, has := pyx.DictGet(cached, "value")
 	if !has {
 		return false, nil
 	}
@@ -454,7 +454,7 @@ func dbRunwayPositive(value any) bool {
 	if !pyx.PtQTruthy(value) {
 		return false
 	}
-	d, isDict := value.(pyx.JsonObj)
+	d, isDict := value.(pyx.Dict)
 	if !isDict {
 		dbRunwayRaise("attribute") // (value or {}).get on a truthy non-dict escapes every except
 	}
@@ -473,13 +473,13 @@ type dbRunwayRouting struct {
 	state                    string
 	factor                   any // float64 or nil
 	basis, baselineSource    any
-	excluded                 pyx.JsonObj
+	excluded                 pyx.Dict
 	coverage                 any
 	unsplit, pending         int64
 	baselineCost, actualCost any
 }
 
-func dbRunwayRoutingLever(c *dbcore.DbCtx) dbRunwayRouting {
+func dbRunwayRoutingLever(c *dbcore.Ctx) dbRunwayRouting {
 	r := dbSvRouteRecipe(c, dbRunwayDays, "") // never raises: its guard hands off
 	list := func(k string) []any {
 		v := dbRunwayGet(r, k)
@@ -496,13 +496,13 @@ func dbRunwayRoutingLever(c *dbcore.DbCtx) dbRunwayRouting {
 			}
 			return out
 		}
-		pyx.PtQFail("db_runway_routing_models_not_a_list")
+		pyx.Fail("db_runway_routing_models_not_a_list")
 		return nil
 	}
 	out := dbRunwayRouting{state: "unavailable"}
 	out.basis = dbRunwayGet(r, "realized_basis")
 	out.baselineSource = dbRunwayGet(r, "baseline_source")
-	out.excluded = pyx.JsonObj{{K: "premium", V: list("premium_models")}, {K: "unpriced", V: list("unpriced_models")}, {K: "free", V: list("free_models")}}
+	out.excluded = pyx.Dict{{K: "premium", V: list("premium_models")}, {K: "unpriced", V: list("unpriced_models")}, {K: "free", V: list("free_models")}}
 	out.coverage = dbRunwayGet(r, "compared_share")
 	out.unsplit = dbRunwayIntOr0(dbRunwayGet(r, "unsplit_tokens"))
 	out.pending = dbRunwayIntOr0(dbRunwayGet(r, "pending_sessions"))
@@ -547,9 +547,9 @@ type dbRunwayWeek struct {
 // dbRunwayOverage holds _overage_cache and _overage_pricing. Only the weekly span reaches the
 // cache, so its key is the aligned since ("" is the rolling key 7).
 type dbRunwayOverage struct {
-	c       *dbcore.DbCtx
+	c       *dbcore.Ctx
 	cache   map[string]*dbRunwayWeek
-	pricing map[string]pyx.JsonObj
+	pricing map[string]pyx.Dict
 }
 
 // usd is _window_overage_usd(span_h, resets_at): (round(total, 2), tier) or (None, None).
@@ -582,8 +582,8 @@ func (o *dbRunwayOverage) compute(since string) *dbRunwayWeek {
 		// _get_merged_savings(days=7, since=since_iso) under skip_comparison: a new memo key,
 		// so its cold-guard estimate is taken after the markers were resolved.
 		wm := dbSvStoryInstallFull(c, 7, since, true)
-		mergedCtx = dbSvStoryFloatExc(pyx.PtQGet(wm, "total_cost_usd", 0.0))
-		w.rt = dbSvStoryFloatExc(pyx.PtQGet(dbSvStoryOrDict(dbRunwayGet(wm, "model_routing")), "realized_cost_usd", 0.0))
+		mergedCtx = dbSvStoryFloatExc(pyx.DictGetOr(wm, "total_cost_usd", 0.0))
+		w.rt = dbSvStoryFloatExc(pyx.DictGetOr(dbSvStoryOrDict(dbRunwayGet(wm, "model_routing")), "realized_cost_usd", 0.0))
 		w.repriced = pyx.PtQTruthy(dbRunwayGet(wm, "repriced_to_session_mix"))
 		lean := dbSvStoryFloatExc(dbRunwayGet(dbSvStoryOrDict(dbRunwayGet(wm, "resume_lean_verified")), "cost_saved_usd"))
 		cold := dbSvStoryFloatExc(dbRunwayGet(dbSvStoryOrDict(dbRunwayGet(wm, "cold_guard_estimated")), "cost_saved_usd"))
@@ -616,8 +616,8 @@ func (o *dbRunwayOverage) compute(since string) *dbRunwayWeek {
 // ---- runway_snapshot -----------------------------------------------------------------------
 
 // dbRunwaySnapshot is runway_snapshot(days=30, token_headline=th); nil is None.
-func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
-	now := dbcore.DbEpoch(c.Now())
+func dbRunwaySnapshot(c *dbcore.Ctx, th pyx.Dict) any {
+	now := dbcore.Epoch(c.Now())
 	m := DbRunwayReadMeters(c, now)
 	meterStale := m.Stale || !m.Available
 	weekly := dbRunwayWeeklySignal(c, m.sdResets, now)
@@ -629,13 +629,13 @@ func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
 	consumed := traffic.tokens
 	direct := dbRunwaySafeExtraWork(c)
 	plan := dbRunwayPlanLimits(c)
-	ctxSavedV, has := pyx.JsonObjGet(th, "total_tokens")
+	ctxSavedV, has := pyx.DictGet(th, "total_tokens")
 	if !has {
 		dbRunwayRaise("key")
 	}
-	ctxSaved, isNum := pyx.PtQNumOf(ctxSavedV)
+	ctxSaved, isNum := pyx.NumOf(ctxSavedV)
 	if !isNum || ctxSaved.IsF {
-		pyx.PtQFail("db_runway_headline_total_type")
+		pyx.Fail("db_runway_headline_total_type")
 	}
 	ctxMult := pyx.DivN(pyx.AddN(pyx.I(consumed), ctxSaved), pyx.I(consumed)).F
 
@@ -653,7 +653,7 @@ func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
 		return nil
 	}
 
-	ov := &dbRunwayOverage{c: c, cache: map[string]*dbRunwayWeek{}, pricing: map[string]pyx.JsonObj{}}
+	ov := &dbRunwayOverage{c: c, cache: map[string]*dbRunwayWeek{}, pricing: map[string]pyx.Dict{}}
 	windows := []any{}
 	for _, wd := range []struct {
 		key, label string
@@ -679,7 +679,7 @@ func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
 		if headCF > 0.5 {
 			multiple = dbRunwayRound(float64(headNow/headCF), 1)
 		}
-		windows = append(windows, pyx.JsonObj{
+		windows = append(windows, pyx.Dict{
 			{K: "key", V: wd.key}, {K: "label", V: wd.label}, {K: "span_hours", V: wd.span},
 			{K: "used_pct", V: dbRunwayRound(used, 1)},
 			{K: "headroom_pct", V: dbRunwayRound(headNow, 1)},
@@ -712,7 +712,7 @@ func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
 	}
 	counted, ok := ov.pricing[wkSince]
 	if !ok {
-		counted = pyx.JsonObj{}
+		counted = pyx.Dict{}
 	}
 	basis := "flat savings ledger fallback"
 	if wk.counted {
@@ -722,7 +722,7 @@ func dbRunwaySnapshot(c *dbcore.DbCtx, th pyx.JsonObj) any {
 	if routing.factor != nil {
 		routingMult = dbRunwayRound(factor, 3)
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "available", V: true},
 		{K: "tier", V: "estimated"},
 		{K: "multiplier", V: dbRunwayRound(mult, 2)},
@@ -780,7 +780,7 @@ func dbRunwayLastKnown(m dbRunwayMeters, mult float64, live []any) []any {
 		}
 		used := w.used.(float64)
 		without := pyx.MinN(pyx.Fl(100.0), pyx.Fl(float64(used*mult))).F
-		out = append(out, pyx.JsonObj{
+		out = append(out, pyx.Dict{
 			{K: "key", V: w.key}, {K: "label", V: w.label}, {K: "used_pct", V: dbRunwayRound(used, 1)},
 			{K: "without_used_pct", V: dbRunwayRound(without, 1)}, {K: "would_be_capped", V: without >= 99.5},
 		})

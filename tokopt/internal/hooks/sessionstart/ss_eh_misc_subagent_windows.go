@@ -47,7 +47,7 @@ func ssSCEnable(c *settings.SsCtx) {
 		if !ok {
 			return // unknown-settings
 		}
-		val, has := pyx.JsonObjGet(data, ledger.SsSCKey)
+		val, has := pyx.DictGet(data, ledger.SsSCKey)
 		if s, isStr := val.(string); has && isStr && s == "1h" {
 			ssSCJudgeInPlace(c)
 			return
@@ -74,8 +74,8 @@ func ssSCEnable(c *settings.SsCtx) {
 	if !ok {
 		return
 	}
-	if val, has := pyx.JsonObjGet(data, ledger.SsSCKey); has {
-		ledger.SsSCWriteMarker(c, pyx.JsonObj{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
+	if val, has := pyx.DictGet(data, ledger.SsSCKey); has {
+		ledger.SsSCWriteMarker(c, pyx.Dict{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
 		if s, isStr := val.(string); isStr && s == "1h" {
 			ssSCJudgeInPlace(c)
 		}
@@ -100,13 +100,13 @@ func ssSCExternalHolder(c *settings.SsCtx) bool {
 		filepath.Join(c.Env.Cwd, ".claude", "settings.json"),
 		filepath.Join(c.Env.Cwd, ".claude", "settings.local.json"),
 	} {
-		f := platform.PtQReadJSON(src, true)
+		f := platform.ReadJSONOrSkip(src, true)
 		switch f.State {
-		case platform.JsonFileMissing:
+		case platform.JSONFileMissing:
 			continue
 		case platform.JsonFileOK:
-			if o, isObj := f.V.(pyx.JsonObj); isObj {
-				if _, has := pyx.JsonObjGet(o, ledger.SsSCKey); has {
+			if o, isObj := f.V.(pyx.Dict); isObj {
+				if _, has := pyx.DictGet(o, ledger.SsSCKey); has {
 					return true
 				}
 			}
@@ -125,7 +125,7 @@ func ssSCJudgeInPlace(c *settings.SsCtx) {
 	marker := ledger.SsSCReadMarker(c)
 	var since *float64
 	if ledger.SsSCState(marker) == "set" {
-		v, has := pyx.JsonObjGet(marker, "set_ts")
+		v, has := pyx.DictGet(marker, "set_ts")
 		if !has {
 			ledger.SsMiscAbortNow() // marker["set_ts"]: KeyError
 		}
@@ -137,46 +137,46 @@ func ssSCJudgeInPlace(c *settings.SsCtx) {
 }
 
 // ssSCAutoGate is _subagent_cache_auto_gate(marker, now).
-func ssSCAutoGate(c *settings.SsCtx, marker pyx.JsonObj, now float64) {
+func ssSCAutoGate(c *settings.SsCtx, marker pyx.Dict, now float64) {
 	state, rec := ssSCVerdictFor(c, now)
-	var decision pyx.JsonObj
+	var decision pyx.Dict
 	if state == "fresh" {
-		complete, _ := pyx.JsonObjGet(rec, "complete")
-		payoffV, _ := pyx.JsonObjGet(rec, "payoff")
-		payoff, isObj := payoffV.(pyx.JsonObj)
+		complete, _ := pyx.DictGet(rec, "complete")
+		payoffV, _ := pyx.DictGet(rec, "payoff")
+		payoff, isObj := payoffV.(pyx.Dict)
 		if pyx.PtQTruthy(complete) && isObj {
 			decision = ledger.SsSCJudge(payoff)
 		} else {
-			reason, _ := pyx.JsonObjGet(rec, "reason")
+			reason, _ := pyx.DictGet(rec, "reason")
 			r := "partial"
 			if pyx.PtQTruthy(reason) {
-				r = pyx.PtQStr(reason)
+				r = pyx.Str(reason)
 			}
-			decision = pyx.JsonObj{{K: "decision", V: "not-enough-data"},
+			decision = pyx.Dict{{K: "decision", V: "not-enough-data"},
 				{K: "reason", V: "not enough data: the last payoff scan did not finish (" + r + ")"}}
 		}
-		ts, _ := pyx.JsonObjGet(rec, "ts")
+		ts, _ := pyx.DictGet(rec, "ts")
 		decision = quality.JsonObjSet(decision, "verdict_ts", ts)
 	} else {
 		ssSCSpawnScan(c, now, nil)
-		decision = pyx.JsonObj{{K: "decision", V: "pending"}, {K: "verdict_ts", V: nil},
+		decision = pyx.Dict{{K: "decision", V: "pending"}, {K: "verdict_ts", V: nil},
 			{K: "reason", V: "payoff scan runs in the background; it is judged at a later session start"}}
 	}
 	ssSCRecordDecision(c, marker, decision, now)
 }
 
 // ssSCVerdictFor is _subagent_cache_verdict_for(now, since_ts=None).
-func ssSCVerdictFor(c *settings.SsCtx, now float64) (string, pyx.JsonObj) {
-	f := platform.PtQReadJSON(filepath.Join(c.Snap, ledger.SsSCVerdictName), false)
+func ssSCVerdictFor(c *settings.SsCtx, now float64) (string, pyx.Dict) {
+	f := platform.ReadJSONOrSkip(filepath.Join(c.Snap, ledger.SsSCVerdictName), false)
 	if f.State != platform.JsonFileOK {
 		return "missing", nil
 	}
-	rec, ok := f.V.(pyx.JsonObj)
+	rec, ok := f.V.(pyx.Dict)
 	if !ok {
 		return "missing", nil
 	}
-	have, _ := pyx.JsonObjGet(rec, "since_ts")
-	ts, _ := pyx.JsonObjGet(rec, "ts")
+	have, _ := pyx.DictGet(rec, "since_ts")
+	ts, _ := pyx.DictGet(rec, "ts")
 	tf, st := pyx.FloatAny(ts)
 	if st != pyx.FloatOK {
 		return "missing", nil
@@ -192,33 +192,33 @@ func ssSCVerdictFor(c *settings.SsCtx, now float64) (string, pyx.JsonObj) {
 }
 
 // ssSCRecordDecision is _subagent_cache_record_decision(marker, decision, now).
-func ssSCRecordDecision(c *settings.SsCtx, marker, decision pyx.JsonObj, now float64) {
+func ssSCRecordDecision(c *settings.SsCtx, marker, decision pyx.Dict, now float64) {
 	var priorV any
 	if marker != nil {
-		priorV, _ = pyx.JsonObjGet(marker, "auto_decision")
+		priorV, _ = pyx.DictGet(marker, "auto_decision")
 	}
-	prior := pyx.JsonObj{}
+	prior := pyx.Dict{}
 	if pyx.PtQTruthy(priorV) {
-		o, isObj := priorV.(pyx.JsonObj)
+		o, isObj := priorV.(pyx.Dict)
 		if !isObj {
 			ledger.SsMiscAbortNow() // prior.get: AttributeError
 		}
 		prior = o
 	}
-	pd, _ := pyx.JsonObjGet(prior, "decision")
-	dd, _ := pyx.JsonObjGet(decision, "decision")
+	pd, _ := pyx.DictGet(prior, "decision")
+	dd, _ := pyx.DictGet(decision, "decision")
 	if ledger.SsPyEq(pd, dd) {
-		pv, _ := pyx.JsonObjGet(prior, "verdict_ts")
-		dv, _ := pyx.JsonObjGet(decision, "verdict_ts")
+		pv, _ := pyx.DictGet(prior, "verdict_ts")
+		dv, _ := pyx.DictGet(decision, "verdict_ts")
 		if ledger.SsPyEq(pv, dv) {
-			pts, _ := pyx.JsonObjGet(prior, "ts")
+			pts, _ := pyx.DictGet(prior, "ts")
 			if f, st := pyx.FloatAny(pts); st == pyx.FloatOK && now-f < 86400 {
 				return
 			}
 		}
 	}
-	rec := append(pyx.JsonObj{}, marker...)
-	ad := append(pyx.JsonObj{}, decision...)
+	rec := append(pyx.Dict{}, marker...)
+	ad := append(pyx.Dict{}, decision...)
 	ad = quality.JsonObjSet(ad, "ts", now)
 	rec = quality.JsonObjSet(rec, "auto_decision", ad)
 	ledger.SsSCWriteMarker(c, rec)

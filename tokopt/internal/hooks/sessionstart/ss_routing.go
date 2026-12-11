@@ -32,9 +32,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 )
 
-const SsRoutingInjected = "routing_injected_at"
+const RoutingInjected = "routing_injected_at"
 
-const SsRoutingRemoved = "routing_removed_at"
+const RoutingRemoved = "routing_removed_at"
 
 const ssRoutingAuditOffer = "once-audit-offer.json"
 
@@ -64,7 +64,7 @@ func ssRoutingDefault(c *settings.SsCtx) {
 		return
 	}
 	for _, n := range p.commit(c) {
-		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "systemMessage", V: n}}, true, false))
+		c.Print(pyx.Dumps(pyx.Dict{{K: "systemMessage", V: n}}, true, false))
 	}
 }
 
@@ -85,7 +85,7 @@ type ssRoutingPlan struct {
 }
 
 // ssRoutingPlanFor decides the step; nil = nothing to do (PYTEST_CURRENT_TEST).
-// It may hand off (pyx.PtQFail) but never writes.
+// It may hand off (pyx.Fail) but never writes.
 func ssRoutingPlanFor(c *settings.SsCtx) *ssRoutingPlan {
 	if os.Getenv("PYTEST_CURRENT_TEST") != "" {
 		return nil
@@ -105,7 +105,7 @@ func ssRoutingPlanFor(c *settings.SsCtx) *ssRoutingPlan {
 
 // planInject is _inject_once up to its writes.
 func (p *ssRoutingPlan) planInject(c *settings.SsCtx) {
-	if _, removed := analytics.SsReadMarker(c.Snap, SsRoutingRemoved); removed {
+	if _, removed := analytics.SsReadMarker(c.Snap, RoutingRemoved); removed {
 		return // uninstalled on purpose; never re-add
 	}
 	// managed_instruction_candidates evaluates Path.cwd(): a vanished cwd
@@ -115,10 +115,10 @@ func (p *ssRoutingPlan) planInject(c *settings.SsCtx) {
 	}
 	p.inject = true
 	p.target = filepath.Join(c.Home, "CLAUDE.md")
-	injected, has := analytics.SsReadMarker(c.Snap, SsRoutingInjected)
+	injected, has := analytics.SsReadMarker(c.Snap, RoutingInjected)
 	p.hasInjected = has
 	if !has {
-		injected = SsRoutingToday()
+		injected = RoutingToday()
 	}
 	block := ssRoutingOpen + "\n" + dbcore.SsRoutingText(c.Plan.Root) + "\n<!-- updated " + injected + "T00:00 -->\n" + ssRoutingClose
 	p.planBlock(block)
@@ -131,7 +131,7 @@ func (p *ssRoutingPlan) planInject(c *settings.SsCtx) {
 func (p *ssRoutingPlan) planBlock(block string) {
 	if dir := filepath.Dir(p.target); !platform.IsDirFollow(dir) {
 		if _, err := os.Stat(dir); err == nil || !os.IsNotExist(err) {
-			pyx.PtQFail("routing_target_dir") // mkdir(exist_ok=True) raises FileExistsError / OSError
+			pyx.Fail("routing_target_dir") // mkdir(exist_ok=True) raises FileExistsError / OSError
 		}
 		// missing: created by commit (target.parent.mkdir(parents=True))
 	}
@@ -185,7 +185,7 @@ func (p *ssRoutingPlan) commit(c *settings.SsCtx) []string {
 		notices = p.commitInject(notices)
 	}
 	if p.auditMarker {
-		ssWriteMarkerOnce(p.snap, ssRoutingAuditOffer, SsRoutingToday())
+		ssWriteMarkerOnce(p.snap, ssRoutingAuditOffer, RoutingToday())
 		if p.auditNotice {
 			notices = append(notices, ssRoutingAuditText)
 		}
@@ -213,7 +213,7 @@ func (p *ssRoutingPlan) commitInject(notices []string) []string {
 		}
 	}
 	if p.failure != "" {
-		SsWriteMarker(p.snap, ssRoutingFailure, p.failure)
+		WriteMarker(p.snap, ssRoutingFailure, p.failure)
 		return notices
 	}
 	// _marker_path(f, FAILURE_MARKER).unlink(missing_ok=True); OSError ignored
@@ -222,7 +222,7 @@ func (p *ssRoutingPlan) commitInject(notices []string) []string {
 	if st, err := os.Lstat(failure); err == nil && !st.IsDir() {
 		_ = os.Remove(failure)
 	}
-	if !p.hasInjected && !SsRoutingRecordInjection(p.snap) {
+	if !p.hasInjected && !RoutingRecordInjection(p.snap) {
 		return notices // record_injection raised: session_start swallows it, no notice
 	}
 	if p.action == "inserted" || p.action == "replaced" {
@@ -231,11 +231,11 @@ func (p *ssRoutingPlan) commitInject(notices []string) []string {
 	return notices
 }
 
-// SsRoutingRecordInjection is record_injection(f); false = it raised.
-func SsRoutingRecordInjection(snap string) bool {
-	today := SsRoutingToday()
-	injected, hasI := analytics.SsReadMarker(snap, SsRoutingInjected)
-	removed, hasR := analytics.SsReadMarker(snap, SsRoutingRemoved)
+// RoutingRecordInjection is record_injection(f); false = it raised.
+func RoutingRecordInjection(snap string) bool {
+	today := RoutingToday()
+	injected, hasI := analytics.SsReadMarker(snap, RoutingInjected)
+	removed, hasR := analytics.SsReadMarker(snap, RoutingRemoved)
 	if !hasI || hasR {
 		var inj, rem *string
 		if hasI {
@@ -244,25 +244,25 @@ func SsRoutingRecordInjection(snap string) bool {
 		if hasR {
 			rem = &removed
 		}
-		if !SsRoutingAppendInterval(snap, pyx.JsonObj{{K: "injected_at", V: today}}, inj, rem) {
+		if !RoutingAppendInterval(snap, pyx.Dict{{K: "injected_at", V: today}}, inj, rem) {
 			return false
 		}
 	}
-	if _, has := analytics.SsReadMarker(snap, SsRoutingRemoved); has {
-		SsWriteMarker(snap, SsRoutingInjected, today)
+	if _, has := analytics.SsReadMarker(snap, RoutingRemoved); has {
+		WriteMarker(snap, RoutingInjected, today)
 	} else {
-		ssWriteMarkerOnce(snap, SsRoutingInjected, today)
+		ssWriteMarkerOnce(snap, RoutingInjected, today)
 	}
-	removedPath := filepath.Join(snap, SsRoutingRemoved)
+	removedPath := filepath.Join(snap, RoutingRemoved)
 	if st, err := os.Lstat(removedPath); err == nil && !st.IsDir() {
 		_ = os.Remove(removedPath)
 	}
 	return true
 }
 
-// SsRoutingAppendInterval is _append_interval(directory, event, injected,
+// RoutingAppendInterval is _append_interval(directory, event, injected,
 // removed) (text-mode appends: CRLF); false = it raised.
-func SsRoutingAppendInterval(dir string, event pyx.JsonObj, injected, removed *string) bool {
+func RoutingAppendInterval(dir string, event pyx.Dict, injected, removed *string) bool {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return false
 	}
@@ -273,13 +273,13 @@ func SsRoutingAppendInterval(dir string, event pyx.JsonObj, injected, removed *s
 			return false // Path.exists() re-raises anything but "missing"
 		}
 		if injected != nil {
-			lines = append(lines, pyx.JsonDumps(pyx.JsonObj{{K: "injected_at", V: *injected}}, true, false))
+			lines = append(lines, pyx.Dumps(pyx.Dict{{K: "injected_at", V: *injected}}, true, false))
 			if removed != nil {
-				lines = append(lines, pyx.JsonDumps(pyx.JsonObj{{K: "removed_at", V: *removed}}, true, false))
+				lines = append(lines, pyx.Dumps(pyx.Dict{{K: "removed_at", V: *removed}}, true, false))
 			}
 		}
 	}
-	lines = append(lines, pyx.JsonDumps(event, true, false))
+	lines = append(lines, pyx.Dumps(event, true, false))
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
 		return false
@@ -307,9 +307,9 @@ func ssRoutingTrimsRecorded(snap string) bool {
 		if line == "" {
 			continue
 		}
-		v, err := pyx.JsonLoads(line)
+		v, err := pyx.Loads(line)
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("routing_trim_ledger")
+			pyx.Fail("routing_trim_ledger")
 		}
 		if err == nil {
 			rows = append(rows, v)
@@ -318,11 +318,11 @@ func ssRoutingTrimsRecorded(snap string) bool {
 	return ssMisc2TrimsAny(rows) // load_trims_from (ss_misc2_routing.go)
 }
 
-// SsRoutingToday is _utc_today().
-func SsRoutingToday() string { return time.Now().UTC().Format("2006-01-02") }
+// RoutingToday is _utc_today().
+func RoutingToday() string { return time.Now().UTC().Format("2006-01-02") }
 
-// SsWriteMarker is _write_marker (overwrite; errors swallowed).
-func SsWriteMarker(snap, name, value string) bool {
+// WriteMarker is _write_marker (overwrite; errors swallowed).
+func WriteMarker(snap, name, value string) bool {
 	if os.MkdirAll(snap, 0o777) != nil {
 		return false
 	}

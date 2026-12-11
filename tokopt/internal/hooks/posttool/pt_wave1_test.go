@@ -13,13 +13,13 @@ func TestPtPreviewCutAndTrailingDot(t *testing.T) {
 	if got := ptPreviewSlice(text); got != text[:ptArchivePreview] {
 		t.Fatalf("preview length %d", len(got))
 	}
-	if !PtMCPRegex() { // the caller compiles them before asking for a preview
+	if !MCPRegex() { // the caller compiles them before asking for a preview
 		t.Fatal("preview regexes do not compile")
 	}
-	if got := PtStructuredPreview(strings.Repeat("\U00020000", 4000)); !strings.Contains(got, "middle omitted") {
+	if got := StructuredPreview(strings.Repeat("\U00020000", 4000)); !strings.Contains(got, "middle omitted") {
 		t.Fatal("structured preview")
 	}
-	if lang, ok := PtStructureLanguage(`C:\p\a.py.`); lang != "unknown" || !ok {
+	if lang, ok := StructureLanguage(`C:\p\a.py.`); lang != "unknown" || !ok {
 		t.Fatalf("language: %q %v", lang, ok)
 	}
 }

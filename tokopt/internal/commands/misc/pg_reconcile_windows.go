@@ -41,7 +41,7 @@ type pgRecReport struct {
 type pgReconcile struct {
 	home                       string
 	installedPath, marketsPath string
-	registry, markets          pyx.JsonObj
+	registry, markets          pyx.Dict
 	reported                   []pgRecReport
 	rmInstalled, rmMarkets     []string
 	// results
@@ -52,25 +52,25 @@ type pgReconcile struct {
 
 // pgLoadManifest is _load_installed_plugins / _load_known_marketplaces: the
 // parsed dict, or {} on any failure.
-func pgLoadManifest(path string) pyx.JsonObj {
+func pgLoadManifest(path string) pyx.Dict {
 	if !platform.IsFileFollow(path) {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	st, err := os.Stat(path)
 	if err != nil || st.Size() > pgMaxManifestBytes {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	v, err := pyx.JsonLoads(analytics.SsPyText(data))
+	v, err := pyx.Loads(analytics.SsPyText(data))
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("manifest JSON this port cannot decode")
+		pyx.Fail("manifest JSON this port cannot decode")
 	}
-	o, isObj := v.(pyx.JsonObj)
+	o, isObj := v.(pyx.Dict)
 	if err != nil || !isObj {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	return o
 }
@@ -88,7 +88,7 @@ func pgPyStrPath(v any) string {
 		}
 		return "False"
 	}
-	pyx.PtQFail("manifest path that is not a string")
+	pyx.Fail("manifest path that is not a string")
 	return ""
 }
 
@@ -112,7 +112,7 @@ func pgReconcilePlan(home string) *pgReconcile {
 		installedPath: filepath.Join(home, "plugins", "installed_plugins.json"),
 		marketsPath:   filepath.Join(home, "plugins", "known_marketplaces.json")}
 	r.registry = pgLoadManifest(r.installedPath)
-	plugins, _ := pyx.PtQGet(r.registry, "plugins", pyx.JsonObj{}).(pyx.JsonObj)
+	plugins, _ := pyx.DictGetOr(r.registry, "plugins", pyx.Dict{}).(pyx.Dict)
 	var ourKeys []string
 	for _, kv := range plugins {
 		if strings.HasPrefix(kv.K, pgPluginName+"@") {
@@ -121,19 +121,19 @@ func pgReconcilePlan(home string) *pgReconcile {
 	}
 	sort.Strings(ourKeys)
 	for _, key := range ourKeys {
-		installs, isList := pyx.PtQGet(plugins, key, []any{}).([]any)
+		installs, isList := pyx.DictGetOr(plugins, key, []any{}).([]any)
 		if !isList || len(installs) == 0 {
 			r.rmInstalled = append(r.rmInstalled, key) // stale, not reported
 			continue
 		}
 		allGone, anyDict := true, false
 		for _, inst := range installs {
-			o, isObj := inst.(pyx.JsonObj)
+			o, isObj := inst.(pyx.Dict)
 			if !isObj {
 				continue
 			}
 			anyDict = true
-			if !pgEntryIsStale(pgPyStrPath(pyx.PtQGet(o, "installPath", ""))) {
+			if !pgEntryIsStale(pgPyStrPath(pyx.DictGetOr(o, "installPath", ""))) {
 				allGone = false
 			}
 		}
@@ -157,8 +157,8 @@ func pgReconcilePlan(home string) *pgReconcile {
 			mktKeys = append(mktKeys, kv.K)
 			continue
 		}
-		if e, isObj := kv.V.(pyx.JsonObj); isObj {
-			if loc, isStr := pyx.PtQGet(e, "installLocation", "").(string); isStr && loc != "" {
+		if e, isObj := kv.V.(pyx.Dict); isObj {
+			if loc, isStr := pyx.DictGetOr(e, "installLocation", "").(string); isStr && loc != "" {
 				if pgPathSegmentsLower(loc)[pgPluginName] {
 					mktKeys = append(mktKeys, kv.K)
 				}
@@ -167,22 +167,22 @@ func pgReconcilePlan(home string) *pgReconcile {
 	}
 	sort.Strings(mktKeys)
 	for _, key := range mktKeys {
-		entry := pyx.PtQGet(r.markets, key, pyx.JsonObj{})
+		entry := pyx.DictGetOr(r.markets, key, pyx.Dict{})
 		var loc any = ""
-		e, isObj := entry.(pyx.JsonObj)
+		e, isObj := entry.(pyx.Dict)
 		if isObj {
-			loc = pyx.PtQGet(e, "installLocation", "")
+			loc = pyx.DictGetOr(e, "installLocation", "")
 		}
 		stale := false
 		if pyx.PtQTruthy(loc) {
 			s, isStr := loc.(string)
 			if !isStr {
-				pyx.PtQFail("installLocation that is not a string") // Path(loc) raises
+				pyx.Fail("installLocation that is not a string") // Path(loc) raises
 			}
 			stale = !platform.IsDirFollow(s)
 		}
 		r.reported = append(r.reported, pgRecReport{r.marketsPath, key, stale})
-		if isObj && pgEntryIsStale(pgPyStrPath(pyx.PtQGet(e, "installLocation", ""))) {
+		if isObj && pgEntryIsStale(pgPyStrPath(pyx.DictGetOr(e, "installLocation", ""))) {
 			r.rmMarkets = append(r.rmMarkets, key)
 		}
 	}
@@ -246,7 +246,7 @@ func pgBackupFile(src, parent string) string {
 
 // pgAtomicWriteJSON is _atomic_write_json(path, data): json.dump(indent=2,
 // ensure_ascii=False) and "\n" in text mode (CRLF), via a temp file.
-func pgAtomicWriteJSON(path string, data pyx.JsonObj) bool {
+func pgAtomicWriteJSON(path string, data pyx.Dict) bool {
 	dir := filepath.Dir(path)
 	if os.MkdirAll(dir, 0o777) != nil {
 		return false
@@ -289,12 +289,12 @@ func pgReconcileApply(c *settings.SsCtx, r *pgReconcile, dry bool) {
 		if pgBackupFile(r.installedPath, dest) == "" {
 			warn("[Token Optimizer] ABORT: could not back up " + r.installedPath + "; installed_plugins entries left in place.")
 		} else {
-			plugins, _ := pyx.PtQGet(r.registry, "plugins", pyx.JsonObj{}).(pyx.JsonObj)
+			plugins, _ := pyx.DictGetOr(r.registry, "plugins", pyx.Dict{}).(pyx.Dict)
 			for _, k := range r.rmInstalled {
 				plugins = settings.SsObjDel(plugins, k)
 				r.removed = append(r.removed, r.installedPath+"::"+k)
 			}
-			if _, has := pyx.JsonObjGet(r.registry, "plugins"); has {
+			if _, has := pyx.DictGet(r.registry, "plugins"); has {
 				r.registry = quality.JsonObjSet(r.registry, "plugins", plugins)
 			}
 			if !pgAtomicWriteJSON(r.installedPath, r.registry) {

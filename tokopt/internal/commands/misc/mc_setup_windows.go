@@ -33,26 +33,26 @@ func mcPastWrite(step func()) { _ = platform.CatchSkip(step) }
 func RunDaemonConsent(args []string) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			u, is := r.(pyx.PtQUnsure)
+			u, is := r.(pyx.Unsure)
 			if !is {
 				panic(r)
 			}
 			code = keepwarm.AvNoPort(u.Why) // only --get reads JSON: nothing is written
 		}
 	}()
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		return keepwarm.AvNoPort("a snapshot directory that does not resolve")
 	}
-	out := platform.PtTextStdout(os.Stdout)
+	out := platform.TextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(out, s+"\n") }
 	path := filepath.Join(snap, "daemon-consent.json")
 	if settingspkg.ContainsStr(args, "--get") {
-		f := platform.PtQReadJSON(path, false)
+		f := platform.ReadJSONOrSkip(path, false)
 		switch f.State {
 		case platform.JsonFileOK:
-			if o, isObj := f.V.(pyx.JsonObj); isObj {
-				line(pyx.JsonDumps(o, true, false))
+			if o, isObj := f.V.(pyx.Dict); isObj {
+				line(pyx.Dumps(o, true, false))
 				return 0
 			}
 		case platform.JsonFileBadUTF8:
@@ -86,8 +86,8 @@ func RunDaemonConsent(args []string) (code int) {
 			line("[Error] --set requires yes|no|unset, got " + pyx.ReprStr(value))
 			return 1
 		}
-		record := pyx.JsonDumps(pyx.JsonObj{{K: "prompted", V: true}, {K: "consent", V: consent},
-			{K: "ts", V: pyx.PtPyNowISO(time.Now())}, {K: "platform", V: "Windows"}}, true, false)
+		record := pyx.Dumps(pyx.Dict{{K: "prompted", V: true}, {K: "consent", V: consent},
+			{K: "ts", V: pyx.PyNowISO(time.Now())}, {K: "platform", V: "Windows"}}, true, false)
 		err := os.MkdirAll(snap, 0o777)
 		if err == nil {
 			err = platform.WriteStringAtomic(path, record+"\r\n", 0o666) // write_text: text mode
@@ -118,10 +118,10 @@ func RunSetupQualityBar(args []string) int {
 
 func mcQualityBar(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, status bool) int {
 	line := func(s string) { out.WriteString(s + "\n") }
-	var settings pyx.JsonObj
+	var settings pyx.Dict
 	if status { // _read_settings_json: anything unreadable is {}
 		v, _ := settingspkg.SsReadSettingsChecked(c)
-		settings, _ = v.(pyx.JsonObj)
+		settings, _ = v.(pyx.Dict)
 	} else {
 		var ok bool
 		if settings, ok = ledger.McSettingsForWrite(c); !ok {
@@ -133,7 +133,7 @@ func mcQualityBar(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, st
 	}
 	cur, err := settingspkg.SsQBarInstalled(c, settings)
 	if err != nil {
-		pyx.PtQFail("quality bar state that raises")
+		pyx.Fail("quality bar state that raises")
 	}
 
 	switch {
@@ -166,34 +166,34 @@ func mcQualityBar(c *settingspkg.SsCtx, out *strings.Builder, dry, uninstall, st
 }
 
 // mcQualityBarRemove is the --uninstall branch.
-func mcQualityBarRemove(c *settingspkg.SsCtx, line func(string), settings pyx.JsonObj, dry bool) {
-	hooks := pyx.JsonObj{}
-	if v, has := pyx.JsonObjGet(settings, "hooks"); has {
-		h, isObj := v.(pyx.JsonObj)
+func mcQualityBarRemove(c *settingspkg.SsCtx, line func(string), settings pyx.Dict, dry bool) {
+	hooks := pyx.Dict{}
+	if v, has := pyx.DictGet(settings, "hooks"); has {
+		h, isObj := v.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("hooks that is not a dict")
+			pyx.Fail("hooks that is not a dict")
 		}
 		hooks = settingspkg.SsObjCopy(h)
 	}
 	removed := 0
-	if v, has := pyx.JsonObjGet(hooks, "UserPromptSubmit"); has {
+	if v, has := pyx.DictGet(hooks, "UserPromptSubmit"); has {
 		groups, isList := v.([]any)
 		if !isList {
-			pyx.PtQFail("UserPromptSubmit that is not a list")
+			pyx.Fail("UserPromptSubmit that is not a list")
 		}
 		kept := []any{}
 		for _, g := range groups {
-			group, isObj := g.(pyx.JsonObj)
-			list, isHooks := pyx.PtQGet(group, "hooks", []any{}).([]any)
+			group, isObj := g.(pyx.Dict)
+			list, isHooks := pyx.DictGetOr(group, "hooks", []any{}).([]any)
 			if !isObj || !isHooks {
-				pyx.PtQFail("hook group of an unusual shape")
+				pyx.Fail("hook group of an unusual shape")
 			}
 			left := []any{}
 			for _, h := range list {
-				hook, isObj := h.(pyx.JsonObj)
-				cmd, isStr := pyx.PtQGet(hook, "command", "").(string)
+				hook, isObj := h.(pyx.Dict)
+				cmd, isStr := pyx.DictGetOr(hook, "command", "").(string)
 				if !isObj || !isStr {
-					pyx.PtQFail("hook entry of an unusual shape")
+					pyx.Fail("hook entry of an unusual shape")
 				}
 				if !strings.Contains(cmd, "quality-cache") {
 					left = append(left, hook)
@@ -212,11 +212,11 @@ func mcQualityBarRemove(c *settingspkg.SsCtx, line func(string), settings pyx.Js
 		}
 	}
 	mine := settingspkg.SsObjCopy(settings)
-	sl, isObj := pyx.PtQGet(settings, "statusLine", pyx.JsonObj{}).(pyx.JsonObj)
+	sl, isObj := pyx.DictGetOr(settings, "statusLine", pyx.Dict{}).(pyx.Dict)
 	if !isObj {
-		pyx.PtQFail("statusLine that is not a dict")
+		pyx.Fail("statusLine that is not a dict")
 	}
-	if settingspkg.SsStatuslineCmdIsOurs(pyx.PtQGet(sl, "command", "")) {
+	if settingspkg.SsStatuslineCmdIsOurs(pyx.DictGetOr(sl, "command", "")) {
 		mine = settingspkg.SsObjDel(mine, "statusLine")
 		removed++
 	}
@@ -262,13 +262,13 @@ func mcRuntimeBase(c *settingspkg.SsCtx) string {
 			return "os.homedir(), '" + filepath.ToSlash(rel) + "'"
 		}
 	}
-	return pyx.JsonDumps(filepath.ToSlash(c.Env.ClaudeDir), true, false)
+	return pyx.Dumps(filepath.ToSlash(c.Env.ClaudeDir), true, false)
 }
 
-func mcQualityBarInstall(c *settingspkg.SsCtx, line func(string), settings pyx.JsonObj, cur settingspkg.SsQBarState, dry bool) int {
+func mcQualityBarInstall(c *settingspkg.SsCtx, line func(string), settings pyx.Dict, cur settingspkg.SsQBarState, dry bool) int {
 	p, err := settingspkg.SsQBarPlanInstall(c, settings, cur, false)
 	if err != nil {
-		pyx.PtQFail("quality bar setup that raises")
+		pyx.Fail("quality bar setup that raises")
 	}
 	var installed, skipped []string
 	switch {
@@ -279,7 +279,7 @@ func mcQualityBarInstall(c *settingspkg.SsCtx, line func(string), settings pyx.J
 	case cur.Hook:
 		skipped = append(skipped, "cache hook")
 	default:
-		skipped = append(skipped, "cache hook ("+sessionstart.SsWhyScriptInstall+")")
+		skipped = append(skipped, "cache hook ("+sessionstart.WhyScriptInstall+")")
 	}
 	switch {
 	case cur.Statusline:
@@ -312,7 +312,7 @@ func mcQualityBarInstall(c *settingspkg.SsCtx, line func(string), settings pyx.J
 	}
 	if len(installed) == 0 && !p.Warned {
 		if settingspkg.SsQBarClearDisabled(c) != nil {
-			pyx.PtQFail("config.json that does not decode")
+			pyx.Fail("config.json that does not decode")
 		}
 		line("[Token Optimizer] Quality bar already fully installed.")
 		return 0

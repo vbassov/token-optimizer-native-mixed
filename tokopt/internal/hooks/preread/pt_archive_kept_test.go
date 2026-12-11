@@ -13,20 +13,20 @@ import (
 // stays. The plan is checked; nothing is written. All data is invented.
 
 const (
-	akCap  = posttool.PtArchiveMaxSize
+	akCap  = posttool.ArchiveMaxSize
 	akSize = akCap + 100_000
 	akSID  = "33333333-3333-3333-3333-333333333333"
 )
 
 var akToken = "ghp_" + "Q7r8T9u0V1w2X3y4Z5a6B7c8D9e0F1g2H3i4"
 
-func akPlan(t *testing.T, body string) *posttool.PtArchiveJob {
+func akPlan(t *testing.T, body string) *posttool.ArchiveJob {
 	t.Helper()
 	rdHome(t)
 	t.Setenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR", t.TempDir())
 	in := map[string]any{"tool_name": "Bash", "tool_use_id": "toolu_kept1", "session_id": akSID,
 		"tool_input": map[string]any{"command": "dump"}, "tool_response": body}
-	job, ok := posttool.PtArchiveBigPlan(in, "Bash", body, time.Now())
+	job, ok := posttool.ArchiveBigPlan(in, "Bash", body, time.Now())
 	if !ok || job == nil {
 		t.Fatalf("plan: job=%v ok=%v", job, ok)
 	}

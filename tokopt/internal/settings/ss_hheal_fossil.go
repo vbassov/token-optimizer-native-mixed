@@ -30,7 +30,7 @@ var ssHHealFlushRe = pyx.LazyPy(`\bmeasure\.py['"]?\s+session-end-flush\b`, 0)
 // character differently.
 func ssHHealRiskyCmd(cmd string) {
 	if pyx.HookTextUnsure(cmd) {
-		pyx.PtQFail("fossil_command_unicode")
+		pyx.Fail("fossil_command_unicode")
 	}
 }
 
@@ -212,7 +212,7 @@ func ssHHealOurInterpreter(token string) bool {
 		}
 		for _, r := range v {
 			if r >= 0x80 {
-				pyx.PtQFail("interp_version_unicode") // str.isdigit beyond ASCII
+				pyx.Fail("interp_version_unicode") // str.isdigit beyond ASCII
 			}
 			if !(r >= '0' && r <= '9') && r != '.' {
 				return false
@@ -325,19 +325,19 @@ func (o *SsHHealOwner) Owns(event string, group, hook any) bool {
 // SsHHealMapGroups is owned_hooks._map_groups(hooks, event, fn): fn returns
 // (hook, keep) with keep=false a drop; a replaced hook is reported by
 // replaced=true. Returns the new hooks and (dropped, replaced).
-func SsHHealMapGroups(hooks pyx.JsonObj, event string, fn func(group, hook pyx.JsonObj) (any, bool, bool)) (pyx.JsonObj, int, int) {
-	groups, isList := pyx.PtQGet(hooks, event, nil).([]any)
+func SsHHealMapGroups(hooks pyx.Dict, event string, fn func(group, hook pyx.Dict) (any, bool, bool)) (pyx.Dict, int, int) {
+	groups, isList := pyx.DictGetOr(hooks, event, nil).([]any)
 	if !isList {
 		return hooks, 0, 0
 	}
 	dropped, replaced := 0, 0
 	var newGroups []any
 	for _, g := range groups {
-		grp, isObj := g.(pyx.JsonObj)
+		grp, isObj := g.(pyx.Dict)
 		var entries []any
 		ok := false
 		if isObj {
-			entries, ok = pyx.PtQGet(grp, "hooks", nil).([]any)
+			entries, ok = pyx.DictGetOr(grp, "hooks", nil).([]any)
 		}
 		if !ok {
 			newGroups = append(newGroups, g)
@@ -346,7 +346,7 @@ func SsHHealMapGroups(hooks pyx.JsonObj, event string, fn func(group, hook pyx.J
 		var out []any
 		same := true
 		for _, h := range entries {
-			ho, isHook := h.(pyx.JsonObj)
+			ho, isHook := h.(pyx.Dict)
 			if !isHook {
 				out = append(out, h)
 				continue
@@ -387,7 +387,7 @@ func ssHHealProvidesStopFlush(c *SsCtx) bool {
 	if err != nil || !inst {
 		return false
 	}
-	var plugin any = pyx.JsonObj{}
+	var plugin any = pyx.Dict{}
 	if path := ssFindPluginHooksJSON(c); path != "" {
 		text, err := ssReadText(path)
 		if err != nil {
@@ -399,27 +399,27 @@ func ssHHealProvidesStopFlush(c *SsCtx) bool {
 		}
 		plugin = v
 	}
-	d, isObj := plugin.(pyx.JsonObj)
+	d, isObj := plugin.(pyx.Dict)
 	if !isObj {
 		return false
 	}
-	hv := pyx.PtQGet(d, "hooks", nil)
+	hv := pyx.DictGetOr(d, "hooks", nil)
 	if !pyx.PtQTruthy(hv) {
-		hv = pyx.JsonObj{}
+		hv = pyx.Dict{}
 	}
-	hooks, isObj := hv.(pyx.JsonObj)
+	hooks, isObj := hv.(pyx.Dict)
 	if !isObj {
 		return false
 	}
-	groups, _ := pyx.PtQGet(hooks, "Stop", nil).([]any)
+	groups, _ := pyx.DictGetOr(hooks, "Stop", nil).([]any)
 	for _, g := range groups {
-		grp, isObj := g.(pyx.JsonObj)
+		grp, isObj := g.(pyx.Dict)
 		if !isObj {
 			continue
 		}
-		entries, _ := pyx.PtQGet(grp, "hooks", nil).([]any)
+		entries, _ := pyx.DictGetOr(grp, "hooks", nil).([]any)
 		for _, h := range entries {
-			if ho, ok := h.(pyx.JsonObj); ok && ssHHealIsFlush(pyx.PtQGet(ho, "command", "")) {
+			if ho, ok := h.(pyx.Dict); ok && ssHHealIsFlush(pyx.DictGetOr(ho, "command", "")) {
 				return true
 			}
 		}
@@ -432,16 +432,16 @@ type SsHHealFossilResult struct{ Removed, stopRemoved int }
 // SsHHealApplyFossil is owned_hooks.apply_fossil_reconcile(facade, settings,
 // result): the new settings and whether anything changed. Unlike Python it
 // only removes: script installs are dropped, so no hook is rewritten.
-func SsHHealApplyFossil(c *SsCtx, settings pyx.JsonObj, res *SsHHealFossilResult) (pyx.JsonObj, bool) {
-	hooks, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj)
+func SsHHealApplyFossil(c *SsCtx, settings pyx.Dict, res *SsHHealFossilResult) (pyx.Dict, bool) {
+	hooks, isObj := pyx.DictGetOr(settings, "hooks", nil).(pyx.Dict)
 	if !isObj {
 		return settings, false
 	}
 	o := &SsHHealOwner{C: c, Shapes: SsHHealSessionEndShapes}
-	ours := func(event string, group, hook pyx.JsonObj, shape func(any) bool) bool {
-		return shape(pyx.PtQGet(hook, "command", "")) && o.Owns(event, group, hook)
+	ours := func(event string, group, hook pyx.Dict, shape func(any) bool) bool {
+		return shape(pyx.DictGetOr(hook, "command", "")) && o.Owns(event, group, hook)
 	}
-	hooks, dropped, _ := SsHHealMapGroups(hooks, "SessionEnd", func(group, hook pyx.JsonObj) (any, bool, bool) {
+	hooks, dropped, _ := SsHHealMapGroups(hooks, "SessionEnd", func(group, hook pyx.Dict) (any, bool, bool) {
 		if !ours("SessionEnd", group, hook, ssHHealIsCollectFossil) {
 			return hook, true, false
 		}
@@ -449,7 +449,7 @@ func SsHHealApplyFossil(c *SsCtx, settings pyx.JsonObj, res *SsHHealFossilResult
 		return nil, false, false
 	})
 	provides, seen := ssHHealProvidesStopFlush(c), false
-	hooks, stopRemoved, _ := SsHHealMapGroups(hooks, "Stop", func(group, hook pyx.JsonObj) (any, bool, bool) {
+	hooks, stopRemoved, _ := SsHHealMapGroups(hooks, "Stop", func(group, hook pyx.Dict) (any, bool, bool) {
 		if ours("Stop", group, hook, ssHHealIsCollectFossil) {
 			return nil, false, false
 		}
@@ -473,7 +473,7 @@ func SsHHealApplyFossil(c *SsCtx, settings pyx.JsonObj, res *SsHHealFossilResult
 func ssHHealSettingsLease(c *SsCtx) (func(), bool) {
 	l := platform.NewPtLeaseOS(filepath.Join(filepath.Dir(SsSettingsPath(c)), ".settings.lease"), 0.075, true)
 	if c.Dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.Dl.Remaining)
+		l.Deadline = platform.LeaseDeadline(c.Dl.Remaining)
 	}
 	if !l.Acquire() {
 		return func() {}, false
@@ -523,11 +523,11 @@ func ssHHealReconcileInto(c *SsCtx, res *SsHHealFossilResult) {
 	if !ok || !pyx.PtQTruthy(v) {
 		return
 	}
-	settings, isObj := v.(pyx.JsonObj)
+	settings, isObj := v.(pyx.Dict)
 	if !isObj {
 		return // AttributeError: fail_open
 	}
-	if _, isObj := pyx.PtQGet(settings, "hooks", nil).(pyx.JsonObj); !isObj {
+	if _, isObj := pyx.DictGetOr(settings, "hooks", nil).(pyx.Dict); !isObj {
 		return
 	}
 	if _, changed := SsHHealApplyFossil(c, settings, res); !changed {
@@ -546,11 +546,11 @@ func ssHHealReconcileInto(c *SsCtx, res *SsHHealFossilResult) {
 	if !readOK || !pyx.PtQTruthy(fv) {
 		return
 	}
-	fresh, isObj := fv.(pyx.JsonObj)
+	fresh, isObj := fv.(pyx.Dict)
 	if !isObj {
 		return
 	}
-	if _, isObj := pyx.PtQGet(fresh, "hooks", nil).(pyx.JsonObj); !isObj {
+	if _, isObj := pyx.DictGetOr(fresh, "hooks", nil).(pyx.Dict); !isObj {
 		return
 	}
 	if fresh, changed := SsHHealApplyFossil(c, fresh, res); changed {

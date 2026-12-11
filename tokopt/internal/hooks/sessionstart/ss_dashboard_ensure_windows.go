@@ -43,12 +43,12 @@ func ssDmn2EnsureDashboardFile(c *settings.SsCtx) bool {
 // the persisted history window, and under a hook deadline a detached rebuild
 // armed just before the deadline ends the process. A test replaces it.
 var ssDashGenerate = func(c *settings.SsCtx) error {
-	now, err := dbcore.DbClock(os.Getenv)
+	now, err := dbcore.Clock(os.Getenv)
 	if err != nil {
 		return err
 	}
 	return analytics.DbRecover(func() error {
-		d, err := dbcore.DbNewCtx(now)
+		d, err := dbcore.NewCtx(now)
 		if err != nil {
 			return err
 		}
@@ -58,9 +58,9 @@ var ssDashGenerate = func(c *settings.SsCtx) error {
 		d.SnapshotDir = c.Snap
 		d.TrendsDB = filepath.Join(c.Snap, "trends.db")
 		d.DashboardPath = filepath.Join(c.Snap, ssDmn2DashboardName)
-		prev := platform.PtPluginRoot
-		platform.PtPluginRoot = d.PluginRoot // the reused collect ports read it
-		defer func() { platform.PtPluginRoot = prev }()
+		prev := platform.PluginRoot
+		platform.PluginRoot = d.PluginRoot // the reused collect ports read it
+		defer func() { platform.PluginRoot = prev }()
 
 		days := analytics.DshResolveChoice(d, nil)
 		d.Days, d.Quiet = days, true

@@ -24,7 +24,7 @@ import (
 // returns the context, the settings.json path and the snapshot dir.
 func snManageCtx(t *testing.T) (c *settings.SsCtx, settingsPath, snap string) {
 	t.Helper()
-	_, claudeDir := testkit.SnIsolate(t, &platform.PtPluginRoot)
+	_, claudeDir := testkit.Isolate(t, &platform.PluginRoot)
 	snap = filepath.Join(t.TempDir(), "snap")
 	c = &settings.SsCtx{Home: claudeDir, Snap: snap, Now: time.Now(), Env: &platform.Env{
 		ClaudeDir: claudeDir,
@@ -40,7 +40,7 @@ func snManageNoTemps(t *testing.T, settingsPath string) {
 	t.Helper()
 	dir := filepath.Dir(settingsPath)
 	for _, pat := range []string{".settings-*.json", ".apply-safe-*"} {
-		if m := testkit.SnGlob(t, filepath.Join(dir, pat)); len(m) != 0 {
+		if m := testkit.Glob(t, filepath.Join(dir, pat)); len(m) != 0 {
 			t.Errorf("leftover temp files: %v", m)
 		}
 	}
@@ -53,7 +53,7 @@ func snSkill(t *testing.T, claudeDir, name string, files map[string]string) stri
 	t.Helper()
 	dir := filepath.Join(claudeDir, "skills", name)
 	for rel, content := range files {
-		testkit.SnWrite(t, filepath.Join(dir, rel), content)
+		testkit.WriteFile(t, filepath.Join(dir, rel), content)
 	}
 	return dir
 }
@@ -101,7 +101,7 @@ func TestSnSkillArchiveRestoreRoundTrip(t *testing.T) {
 	if _, err := os.Lstat(src); !os.IsNotExist(err) {
 		t.Error("skill is still in skills/ after the archive")
 	}
-	archives := testkit.SnGlob(t, filepath.Join(claude, "_backups", "skills-archived-*", "demo"))
+	archives := testkit.Glob(t, filepath.Join(claude, "_backups", "skills-archived-*", "demo"))
 	if len(archives) != 1 {
 		t.Fatalf("archives: %v", archives)
 	}
@@ -115,7 +115,7 @@ func TestSnSkillArchiveRestoreRoundTrip(t *testing.T) {
 	if !snSameTree(snTree(t, src), before) {
 		t.Errorf("restored skill differs from the original: %v", snTree(t, src))
 	}
-	if m := testkit.SnGlob(t, filepath.Join(claude, "_backups", "skills-archived-*")); len(m) != 0 {
+	if m := testkit.Glob(t, filepath.Join(claude, "_backups", "skills-archived-*")); len(m) != 0 {
 		t.Errorf("empty archive dir left behind: %v", m)
 	}
 }
@@ -126,7 +126,7 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 		if dmArchiveSkill(c, "ghost") {
 			t.Error("archived a skill that does not exist")
 		}
-		if m := testkit.SnGlob(t, filepath.Join(c.Env.ClaudeDir, "_backups", "skills-archived-*")); len(m) != 0 {
+		if m := testkit.Glob(t, filepath.Join(c.Env.ClaudeDir, "_backups", "skills-archived-*")); len(m) != 0 {
 			t.Errorf("archive dir created: %v", m)
 		}
 	})
@@ -140,21 +140,21 @@ func TestSnSkillArchiveNeverLosesTheSkill(t *testing.T) {
 		if dmArchiveSkill(c, "demo") {
 			t.Error("a second archive overwrote the first")
 		}
-		if got, _ := testkit.SnRead(t, filepath.Join(src, "SKILL.md")); got != "new version" {
+		if got, _ := testkit.ReadFile(t, filepath.Join(src, "SKILL.md")); got != "new version" {
 			t.Errorf("live skill touched: %q", got)
 		}
-		arch := testkit.SnGlob(t, filepath.Join(c.Env.ClaudeDir, "_backups", "skills-archived-*", "demo", "SKILL.md"))
+		arch := testkit.Glob(t, filepath.Join(c.Env.ClaudeDir, "_backups", "skills-archived-*", "demo", "SKILL.md"))
 		if len(arch) != 1 {
 			t.Fatalf("archives: %v", arch)
 		}
-		if got, _ := testkit.SnRead(t, arch[0]); got != snSkillMD {
+		if got, _ := testkit.ReadFile(t, arch[0]); got != snSkillMD {
 			t.Errorf("first archive was overwritten: %q", got)
 		}
 	})
 	t.Run("unsafe names", func(t *testing.T) {
 		c, _, _ := snManageCtx(t)
 		outside := filepath.Join(c.Env.ClaudeDir, "keepme.txt")
-		testkit.SnWrite(t, outside, "x")
+		testkit.WriteFile(t, outside, "x")
 		snSkill(t, c.Env.ClaudeDir, "demo", map[string]string{"SKILL.md": snSkillMD})
 		for _, name := range []string{"", "..", "../keepme.txt", `..\keepme.txt`, "a/b", "C:evil", "demo.", "demo ", ".. "} {
 			if dmArchiveSkill(c, name) || dmRestoreSkill(c, name) {
@@ -181,10 +181,10 @@ func TestSnSkillRestoreNeverOverwrites(t *testing.T) {
 	if dmRestoreSkill(c, "demo") {
 		t.Fatal("restore over an existing skill")
 	}
-	if got, _ := testkit.SnRead(t, filepath.Join(src, "SKILL.md")); got != "user rewrote it" {
+	if got, _ := testkit.ReadFile(t, filepath.Join(src, "SKILL.md")); got != "user rewrote it" {
 		t.Errorf("live skill overwritten: %q", got)
 	}
-	if arch := testkit.SnGlob(t, filepath.Join(claude, "_backups", "skills-archived-*", "demo", "SKILL.md")); len(arch) != 1 {
+	if arch := testkit.Glob(t, filepath.Join(claude, "_backups", "skills-archived-*", "demo", "SKILL.md")); len(arch) != 1 {
 		t.Errorf("archive was consumed: %v", arch)
 	}
 	// nothing archived under that name
@@ -197,7 +197,7 @@ func TestSnSkillSymlinkIsArchivedAsMarker(t *testing.T) {
 	c, _, _ := snManageCtx(t)
 	claude := c.Env.ClaudeDir
 	target := filepath.Join(t.TempDir(), "real-skill")
-	testkit.SnWrite(t, filepath.Join(target, "SKILL.md"), snSkillMD)
+	testkit.WriteFile(t, filepath.Join(target, "SKILL.md"), snSkillMD)
 	if err := os.MkdirAll(filepath.Join(claude, "skills"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +225,7 @@ func TestSnSkillSymlinkIsArchivedAsMarker(t *testing.T) {
 // apply-safe has its own copy of the archive/restore flow (with printed lines).
 func TestSnApplySafeManageSkillRoundTrip(t *testing.T) {
 	c, _, _ := snManageCtx(t)
-	r := &cmdmisc.AvApplyRun{X: &analytics.AvCtx{C: c}}
+	r := &cmdmisc.ApplyRun{X: &analytics.AvCtx{C: c}}
 	files := map[string]string{"SKILL.md": snSkillMD, "x/y.txt": "why"}
 	src := snSkill(t, c.Env.ClaudeDir, "demo", files)
 	before := snTree(t, src)
@@ -270,25 +270,25 @@ const snMCPSettings = `{
 
 func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 	c, p, _ := snManageCtx(t)
-	testkit.SnWrite(t, p, snMCPSettings)
+	testkit.WriteFile(t, p, snMCPSettings)
 
 	if !cmdmisc.DmDisableMCP(c, "alpha") {
 		t.Fatalf("disable refused: %s", c.Settings.LastRefusal)
 	}
-	mid := testkit.SnParse(t, testkit.MustRead(t, p))
-	servers, _ := pyx.JsonObjGet(mid, "mcpServers")
-	disabled, _ := pyx.JsonObjGet(mid, analytics.DmDisabledMCPKey)
-	if _, has := pyx.JsonObjGet(servers.(pyx.JsonObj), "alpha"); has {
+	mid := testkit.Parse(t, testkit.MustRead(t, p))
+	servers, _ := pyx.DictGet(mid, "mcpServers")
+	disabled, _ := pyx.DictGet(mid, analytics.DmDisabledMCPKey)
+	if _, has := pyx.DictGet(servers.(pyx.Dict), "alpha"); has {
 		t.Error("alpha still active")
 	}
-	if _, has := pyx.JsonObjGet(servers.(pyx.JsonObj), "beta"); !has {
+	if _, has := pyx.DictGet(servers.(pyx.Dict), "beta"); !has {
 		t.Error("beta lost")
 	}
-	if _, has := pyx.JsonObjGet(disabled.(pyx.JsonObj), "alpha"); !has {
+	if _, has := pyx.DictGet(disabled.(pyx.Dict), "alpha"); !has {
 		t.Error("alpha not in the disabled list")
 	}
 	for _, k := range []string{"theme", "futureThing", "hooks"} {
-		if _, has := pyx.JsonObjGet(mid, k); !has {
+		if _, has := pyx.DictGet(mid, k); !has {
 			t.Errorf("key %q lost", k)
 		}
 	}
@@ -296,23 +296,23 @@ func TestSnMCPDisableEnableRoundTrip(t *testing.T) {
 	if !cmdmisc.DmEnableMCP(c, "alpha") {
 		t.Fatalf("enable refused: %s", c.Settings.LastRefusal)
 	}
-	end := testkit.SnParse(t, testkit.MustRead(t, p))
-	if _, has := pyx.JsonObjGet(end, analytics.DmDisabledMCPKey); has {
+	end := testkit.Parse(t, testkit.MustRead(t, p))
+	if _, has := pyx.DictGet(end, analytics.DmDisabledMCPKey); has {
 		t.Error("empty disabled list was kept")
 	}
-	orig := testkit.SnParse(t, snMCPSettings)
+	orig := testkit.Parse(t, snMCPSettings)
 	for _, k := range []string{"theme", "futureThing", "hooks"} {
-		a, _ := pyx.JsonObjGet(orig, k)
-		b, _ := pyx.JsonObjGet(end, k)
-		if pyx.JsonDumps(a, true, true) != pyx.JsonDumps(b, true, true) {
+		a, _ := pyx.DictGet(orig, k)
+		b, _ := pyx.DictGet(end, k)
+		if pyx.Dumps(a, true, true) != pyx.Dumps(b, true, true) {
 			t.Errorf("key %q changed", k)
 		}
 	}
-	a, _ := pyx.JsonObjGet(orig, "mcpServers")
-	b, _ := pyx.JsonObjGet(end, "mcpServers")
+	a, _ := pyx.DictGet(orig, "mcpServers")
+	b, _ := pyx.DictGet(end, "mcpServers")
 	// same servers and configs; order may differ (alpha moved to the end)
 	if !settings.SsPyEqual(a, b) {
-		t.Errorf("servers after round trip:\n%s\nwant\n%s", pyx.JsonDumps(b, true, true), pyx.JsonDumps(a, true, true))
+		t.Errorf("servers after round trip:\n%s\nwant\n%s", pyx.Dumps(b, true, true), pyx.Dumps(a, true, true))
 	}
 	snManageNoTemps(t, p)
 }
@@ -325,11 +325,11 @@ func TestSnMCPNeverWritesWhenItCannotRead(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, p, _ := snManageCtx(t)
-			testkit.SnWrite(t, p, content)
+			testkit.WriteFile(t, p, content)
 			if cmdmisc.DmDisableMCP(c, "alpha") || cmdmisc.DmEnableMCP(c, "alpha") {
 				t.Error("changed an unreadable or empty settings.json")
 			}
-			if after, _ := testkit.SnRead(t, p); after != content {
+			if after, _ := testkit.ReadFile(t, p); after != content {
 				t.Errorf("file changed: %q", after)
 			}
 			snManageNoTemps(t, p)
@@ -337,11 +337,11 @@ func TestSnMCPNeverWritesWhenItCannotRead(t *testing.T) {
 	}
 	t.Run("unknown server", func(t *testing.T) {
 		c, p, _ := snManageCtx(t)
-		testkit.SnWrite(t, p, snMCPSettings)
+		testkit.WriteFile(t, p, snMCPSettings)
 		if cmdmisc.DmDisableMCP(c, "nope") || cmdmisc.DmEnableMCP(c, "alpha") {
 			t.Error("acted on a server that is not there")
 		}
-		if after, _ := testkit.SnRead(t, p); after != snMCPSettings {
+		if after, _ := testkit.ReadFile(t, p); after != snMCPSettings {
 			t.Errorf("file changed: %q", after)
 		}
 	})
@@ -353,25 +353,25 @@ func TestSnApplySafeArgs(t *testing.T) {
 	str := func(s string) *string { return &s }
 	cases := []struct {
 		args    []string
-		want    advice.AvApplyOpts
+		want    advice.ApplyOpts
 		help    bool
 		problem string
 	}{
-		{nil, advice.AvApplyOpts{}, false, ""},
-		{[]string{"--json", "--yes"}, advice.AvApplyOpts{Json: true, Yes: true}, false, ""},
-		{[]string{"--yes", "--token", "abc"}, advice.AvApplyOpts{Yes: true, Token: str("abc")}, false, ""},
-		{[]string{"--token=abc", "--only", "a,b"}, advice.AvApplyOpts{Token: str("abc"), Only: str("a,b")}, false, ""},
-		{[]string{"--undo", "r1"}, advice.AvApplyOpts{Undo: str("r1")}, false, ""},
-		{[]string{"--li"}, advice.AvApplyOpts{List: true}, false, ""}, // argparse abbreviation
-		{[]string{"-h"}, advice.AvApplyOpts{}, true, ""},
-		{[]string{"--token"}, advice.AvApplyOpts{}, false, "argument --token: expected one argument"},
-		{[]string{"--token", "--yes"}, advice.AvApplyOpts{}, false, "argument --token: expected one argument"},
-		{[]string{"--json=1"}, advice.AvApplyOpts{}, false, "argument --json: ignored explicit argument '1'"},
-		{[]string{"--bogus"}, advice.AvApplyOpts{}, false, "unrecognized arguments: --bogus"},
-		{[]string{"stray"}, advice.AvApplyOpts{}, false, "unrecognized arguments: stray"},
+		{nil, advice.ApplyOpts{}, false, ""},
+		{[]string{"--json", "--yes"}, advice.ApplyOpts{Json: true, Yes: true}, false, ""},
+		{[]string{"--yes", "--token", "abc"}, advice.ApplyOpts{Yes: true, Token: str("abc")}, false, ""},
+		{[]string{"--token=abc", "--only", "a,b"}, advice.ApplyOpts{Token: str("abc"), Only: str("a,b")}, false, ""},
+		{[]string{"--undo", "r1"}, advice.ApplyOpts{Undo: str("r1")}, false, ""},
+		{[]string{"--li"}, advice.ApplyOpts{List: true}, false, ""}, // argparse abbreviation
+		{[]string{"-h"}, advice.ApplyOpts{}, true, ""},
+		{[]string{"--token"}, advice.ApplyOpts{}, false, "argument --token: expected one argument"},
+		{[]string{"--token", "--yes"}, advice.ApplyOpts{}, false, "argument --token: expected one argument"},
+		{[]string{"--json=1"}, advice.ApplyOpts{}, false, "argument --json: ignored explicit argument '1'"},
+		{[]string{"--bogus"}, advice.ApplyOpts{}, false, "unrecognized arguments: --bogus"},
+		{[]string{"stray"}, advice.ApplyOpts{}, false, "unrecognized arguments: stray"},
 	}
 	for _, tc := range cases {
-		got, help, problem := advice.AvApplyArgs(tc.args)
+		got, help, problem := advice.ApplyArgs(tc.args)
 		if help != tc.help || problem != tc.problem {
 			t.Errorf("%v: help=%v problem=%q, want help=%v problem=%q", tc.args, help, problem, tc.help, tc.problem)
 			continue
@@ -388,18 +388,18 @@ func TestSnApplySafeArgs(t *testing.T) {
 
 func TestSnApplySafeReceiptsAndBackup(t *testing.T) {
 	c, p, snap := snManageCtx(t)
-	r := &cmdmisc.AvApplyRun{X: &analytics.AvCtx{C: c}}
+	r := &cmdmisc.ApplyRun{X: &analytics.AvCtx{C: c}}
 
-	if rows := advice.AvReceipts(r.X); len(rows) != 0 {
+	if rows := advice.Receipts(r.X); len(rows) != 0 {
 		t.Errorf("receipts before any write: %v", rows)
 	}
-	advice.AppendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r1"}, {K: "status", V: "pending"}})
-	advice.AppendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r1"}, {K: "status", V: "complete"}})
-	rows := advice.AvReceipts(r.X)
+	advice.AppendReceipt(r, pyx.Dict{{K: "receipt_id", V: "r1"}, {K: "status", V: "pending"}})
+	advice.AppendReceipt(r, pyx.Dict{{K: "receipt_id", V: "r1"}, {K: "status", V: "complete"}})
+	rows := advice.Receipts(r.X)
 	if len(rows) != 2 {
 		t.Fatalf("receipts: %v", rows)
 	}
-	if id, _ := pyx.JsonObjGet(rows[1], "status"); id != "complete" {
+	if id, _ := pyx.DictGet(rows[1], "status"); id != "complete" {
 		t.Errorf("order not kept: %v", rows)
 	}
 	// a damaged line does not hide the others
@@ -409,7 +409,7 @@ func TestSnApplySafeReceiptsAndBackup(t *testing.T) {
 	}
 	_, _ = f.WriteString("{not json\n")
 	f.Close()
-	if rows := advice.AvReceipts(r.X); len(rows) != 2 {
+	if rows := advice.Receipts(r.X); len(rows) != 2 {
 		t.Errorf("a bad line changed the receipts: %d rows", len(rows))
 	}
 
@@ -417,17 +417,17 @@ func TestSnApplySafeReceiptsAndBackup(t *testing.T) {
 	if got := advice.BackupSettings(r); got != "" {
 		t.Errorf("backup of a missing file: %q", got)
 	}
-	testkit.SnWrite(t, p, snMCPSettings)
+	testkit.WriteFile(t, p, snMCPSettings)
 	first := advice.BackupSettings(r)
-	testkit.SnWrite(t, p, `{"changed": true}`)
+	testkit.WriteFile(t, p, `{"changed": true}`)
 	second := advice.BackupSettings(r)
 	if first == "" || second == "" || first == second {
 		t.Fatalf("backups: %q %q", first, second)
 	}
-	if got, _ := testkit.SnRead(t, first); got != snMCPSettings {
+	if got, _ := testkit.ReadFile(t, first); got != snMCPSettings {
 		t.Errorf("first backup is not a copy of the original: %q", got)
 	}
-	if got, _ := testkit.SnRead(t, second); got != `{"changed": true}` {
+	if got, _ := testkit.ReadFile(t, second); got != `{"changed": true}` {
 		t.Errorf("second backup: %q", got)
 	}
 	if filepath.Base(second) != "settings.json-1" {
@@ -441,8 +441,8 @@ func TestSnApplySafeUndoRestoresOriginalBytes(t *testing.T) {
 	c, p, _ := snManageCtx(t)
 	// tab-indented, no trailing newline: nothing the writer would produce
 	original := "{\n\t\"mcpServers\": {\n\t\t\"alpha\": {\"command\": \"node\"}\n\t},\n\t\"keep\": 1\n}"
-	testkit.SnWrite(t, p, original)
-	r := &cmdmisc.AvApplyRun{X: &analytics.AvCtx{C: c}}
+	testkit.WriteFile(t, p, original)
+	r := &cmdmisc.ApplyRun{X: &analytics.AvCtx{C: c}}
 
 	backup := advice.BackupSettings(r)
 	if backup == "" {
@@ -451,49 +451,49 @@ func TestSnApplySafeUndoRestoresOriginalBytes(t *testing.T) {
 	if !advice.ManageMCP(r, "disable", "alpha") {
 		t.Fatalf("disable refused: %s %s", c.Out.String(), c.Err.String())
 	}
-	if now, _ := testkit.SnRead(t, p); now == original || !strings.Contains(now, analytics.DmDisabledMCPKey) {
+	if now, _ := testkit.ReadFile(t, p); now == original || !strings.Contains(now, analytics.DmDisabledMCPKey) {
 		t.Fatalf("settings not changed: %q", now)
 	}
-	advice.AppendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r1"}, {K: "status", V: "complete"}, {K: "backup_path", V: backup},
-		{K: "items", V: []any{pyx.JsonObj{{K: "id", V: "unused_mcp:alpha"}, {K: "kind", V: "unused_mcp"}, {K: "ok", V: true}, {K: "undo_action", V: "enable"}}}}})
+	advice.AppendReceipt(r, pyx.Dict{{K: "receipt_id", V: "r1"}, {K: "status", V: "complete"}, {K: "backup_path", V: backup},
+		{K: "items", V: []any{pyx.Dict{{K: "id", V: "unused_mcp:alpha"}, {K: "kind", V: "unused_mcp"}, {K: "ok", V: true}, {K: "undo_action", V: "enable"}}}}})
 
 	res := advice.Undo(r, "r1")
-	if ok, _ := pyx.JsonObjGet(res, "ok"); ok != true {
-		t.Fatalf("undo failed: %s", pyx.JsonDumps(res, true, true))
+	if ok, _ := pyx.DictGet(res, "ok"); ok != true {
+		t.Fatalf("undo failed: %s", pyx.Dumps(res, true, true))
 	}
-	if after, _ := testkit.SnRead(t, p); after != original {
+	if after, _ := testkit.ReadFile(t, p); after != original {
 		t.Errorf("settings.json after undo:\n%q\nwant\n%q", after, original)
 	}
 	snManageNoTemps(t, p)
 
 	// a second undo of the same receipt is refused and changes nothing
 	again := advice.Undo(r, "r1")
-	if e, _ := pyx.JsonObjGet(again, "error"); e != "This receipt was already undone." {
-		t.Errorf("second undo: %s", pyx.JsonDumps(again, true, true))
+	if e, _ := pyx.DictGet(again, "error"); e != "This receipt was already undone." {
+		t.Errorf("second undo: %s", pyx.Dumps(again, true, true))
 	}
-	if after, _ := testkit.SnRead(t, p); after != original {
+	if after, _ := testkit.ReadFile(t, p); after != original {
 		t.Error("second undo touched settings.json")
 	}
 }
 
 func TestSnApplySafeUndoRefusals(t *testing.T) {
 	c, p, snap := snManageCtx(t)
-	testkit.SnWrite(t, p, `{"a": 1}`)
-	r := &cmdmisc.AvApplyRun{X: &analytics.AvCtx{C: c}}
+	testkit.WriteFile(t, p, `{"a": 1}`)
+	r := &cmdmisc.ApplyRun{X: &analytics.AvCtx{C: c}}
 
-	if res := advice.Undo(r, "nope"); pyx.JsonDumps(res, true, true) != `{"error": "Receipt not found.", "ok": false}` {
-		t.Errorf("unknown receipt: %s", pyx.JsonDumps(res, true, true))
+	if res := advice.Undo(r, "nope"); pyx.Dumps(res, true, true) != `{"error": "Receipt not found.", "ok": false}` {
+		t.Errorf("unknown receipt: %s", pyx.Dumps(res, true, true))
 	}
 
 	// a backup outside <snap>/apply-safe-backups is never trusted
 	outside := filepath.Join(t.TempDir(), "evil.json")
-	testkit.SnWrite(t, outside, `{"hacked": true}`)
-	advice.AppendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r2"}, {K: "status", V: "complete"}, {K: "backup_path", V: outside}, {K: "items", V: []any{}}})
+	testkit.WriteFile(t, outside, `{"hacked": true}`)
+	advice.AppendReceipt(r, pyx.Dict{{K: "receipt_id", V: "r2"}, {K: "status", V: "complete"}, {K: "backup_path", V: outside}, {K: "items", V: []any{}}})
 	res := advice.Undo(r, "r2")
-	if e, _ := pyx.JsonObjGet(res, "error"); e != "Settings backup is unavailable." {
-		t.Errorf("outside backup: %s", pyx.JsonDumps(res, true, true))
+	if e, _ := pyx.DictGet(res, "error"); e != "Settings backup is unavailable." {
+		t.Errorf("outside backup: %s", pyx.Dumps(res, true, true))
 	}
-	if after, _ := testkit.SnRead(t, p); after != `{"a": 1}` {
+	if after, _ := testkit.ReadFile(t, p); after != `{"a": 1}` {
 		t.Errorf("settings.json changed: %q", after)
 	}
 	// and a missing backup inside the directory (when the directory itself is
@@ -501,11 +501,11 @@ func TestSnApplySafeUndoRefusals(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(snap, "apply-safe-backups"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	advice.AppendReceipt(r, pyx.JsonObj{{K: "receipt_id", V: "r3"}, {K: "status", V: "complete"},
+	advice.AppendReceipt(r, pyx.Dict{{K: "receipt_id", V: "r3"}, {K: "status", V: "complete"},
 		{K: "backup_path", V: filepath.Join(snap, "apply-safe-backups", "settings.json")}, {K: "items", V: []any{}}})
 	res = advice.Undo(r, "r3")
-	if e, _ := pyx.JsonObjGet(res, "error"); e != "Settings backup is unavailable." {
-		t.Errorf("missing backup: %s", pyx.JsonDumps(res, true, true))
+	if e, _ := pyx.DictGet(res, "error"); e != "Settings backup is unavailable." {
+		t.Errorf("missing backup: %s", pyx.Dumps(res, true, true))
 	}
 }
 
@@ -513,23 +513,23 @@ func TestSnApplySafeUndoRefusals(t *testing.T) {
 // meant; a semantic change by someone else is never overwritten.
 func TestSnApplySafeRestoreFormat(t *testing.T) {
 	c, p, snap := snManageCtx(t)
-	r := &cmdmisc.AvApplyRun{X: &analytics.AvCtx{C: c}}
+	r := &cmdmisc.ApplyRun{X: &analytics.AvCtx{C: c}}
 	backup := filepath.Join(snap, "apply-safe-backups", "settings.json")
-	testkit.SnWrite(t, backup, "{\"a\":   1,\r\n \"b\": [1,2]}")
+	testkit.WriteFile(t, backup, "{\"a\":   1,\r\n \"b\": [1,2]}")
 
 	// same meaning, other formatting: the backup's bytes come back
-	testkit.SnWrite(t, p, "{\n  \"a\": 1,\n  \"b\": [\n    1,\n    2\n  ]\n}\n")
+	testkit.WriteFile(t, p, "{\n  \"a\": 1,\n  \"b\": [\n    1,\n    2\n  ]\n}\n")
 	if !advice.RestoreFormat(r, backup) {
 		t.Fatal("restoreFormat returned false")
 	}
-	if got, _ := testkit.SnRead(t, p); got != "{\"a\":   1,\r\n \"b\": [1,2]}" {
+	if got, _ := testkit.ReadFile(t, p); got != "{\"a\":   1,\r\n \"b\": [1,2]}" {
 		t.Errorf("format not restored: %q", got)
 	}
 
 	// different meaning: left alone
-	testkit.SnWrite(t, p, `{"a": 2}`)
+	testkit.WriteFile(t, p, `{"a": 2}`)
 	_ = advice.RestoreFormat(r, backup)
-	if got, _ := testkit.SnRead(t, p); got != `{"a": 2}` {
+	if got, _ := testkit.ReadFile(t, p); got != `{"a": 2}` {
 		t.Errorf("a changed file was overwritten: %q", got)
 	}
 	snManageNoTemps(t, p)

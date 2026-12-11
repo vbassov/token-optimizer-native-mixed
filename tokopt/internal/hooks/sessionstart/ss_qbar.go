@@ -15,7 +15,7 @@ package sessionstart
 // quiet=False chatter) have no native caller and are not ported.
 //
 // The quiet guard's _remote_lean_profile() and is_claude_code_cloud() are
-// False here: ssRun only runs on a local host (platform.PtLocalHost), and that also
+// False here: ssRun only runs on a local host (platform.LocalHost), and that also
 // rules out a non-blank TOKEN_OPTIMIZER_CLOUD_KIT_VERSION (a whitespace-only
 // value is still truthy for os.environ.get and is checked below).
 //
@@ -28,7 +28,7 @@ const (
 	ssQBarSource = "setup_quality_bar"
 )
 
-// SsWhyScriptInstall: why setup-hook writes nothing outside a plugin install.
-const SsWhyScriptInstall = "script installs are not supported; install the plugin"
+// WhyScriptInstall: why setup-hook writes nothing outside a plugin install.
+const WhyScriptInstall = "script installs are not supported; install the plugin"
 
 // ---- run_ensure_health's quality_bar block ------------------------------------------

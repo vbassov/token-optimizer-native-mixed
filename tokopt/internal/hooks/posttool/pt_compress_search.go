@@ -284,7 +284,7 @@ func ptRenderSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, files []ptSea
 			switch {
 			case strings.HasPrefix(ln, "Binary file ") && strings.Contains(ln, " matches"):
 				binary = append(binary, ln)
-			case PtIsErrorOrFailureLine(vis, ln, false, true):
+			case IsErrorOrFailureLine(vis, ln, false, true):
 				errOther = append(errOther, ln)
 			default:
 				plain = append(plain, ln)

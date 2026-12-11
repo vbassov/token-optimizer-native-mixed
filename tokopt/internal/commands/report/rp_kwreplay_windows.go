@@ -62,8 +62,8 @@ type rpKWPrices struct {
 	premium     map[string]float64 // "1h", "5m", "unknown"
 }
 
-func rpKWDerivePricing(c *dbcore.DbCtx) *rpKWPrices {
-	cards := dbcore.DbPricingTierData(c, "anthropic").Models
+func rpKWDerivePricing(c *dbcore.Ctx) *rpKWPrices {
+	cards := dbcore.PricingTierData(c, "anthropic").Models
 	p := &rpKWPrices{input: map[string]float64{}, read: map[string]float64{}, premium: map[string]float64{}}
 	for k, r := range cards {
 		p.input[k] = r["input"] / 1_000_000
@@ -71,7 +71,7 @@ func rpKWDerivePricing(c *dbcore.DbCtx) *rpKWPrices {
 	}
 	s, ok := cards["sonnet"]
 	if !ok {
-		pyx.PtQFail("no sonnet card in the anthropic tier")
+		pyx.Fail("no sonnet card in the anthropic tier")
 	}
 	p.premium["5m"] = s["cache_write"] / s["input"]
 	p.premium["1h"] = s["cache_write_1h"] / s["input"]
@@ -126,23 +126,23 @@ type rpKWPause struct {
 }
 
 // rpKWReconstruct is _keepwarm_reconstruct_session_events(turns, now): events and the tail.
-func rpKWReconstruct(e *store.ColEnv, turns []pyx.JsonObj, now float64) (events []rpKWPause, tail *rpKWPause) {
+func rpKWReconstruct(e *store.ColEnv, turns []pyx.Dict, now float64) (events []rpKWPause, tail *rpKWPause) {
 	type stamped struct {
 		ts float64
-		t  pyx.JsonObj
+		t  pyx.Dict
 	}
 	var parsed []stamped
 	for _, t := range turns {
-		if ts := quality.KeepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil {
+		if ts := quality.KeepwarmEpoch(e.Env, pyx.DictGetOr(t, "timestamp", nil)); ts != nil {
 			parsed = append(parsed, stamped{*ts, t})
 		}
 	}
 	if len(parsed) == 0 {
 		return nil, nil
 	}
-	model := dbcore.DbPricingDominantTurnModel(turns)
+	model := dbcore.PricingDominantTurnModel(turns)
 	ttl := "unknown"
-	if k, _ := dbcore.DbPricingResolveCacheProfile(model, "claude"); k == "claude_code" {
+	if k, _ := dbcore.PricingResolveCacheProfile(model, "claude"); k == "claude_code" {
 		ttl = "1h"
 	}
 	for i := 1; i < len(parsed); i++ {
@@ -151,17 +151,17 @@ func rpKWReconstruct(e *store.ColEnv, turns []pyx.JsonObj, now float64) (events 
 		if gap <= rpKW1hWindow {
 			continue
 		}
-		prevCached := dbcore.DbPricingTurnPrefixCached(prev.t)
-		cc := dbcore.DbPricingTurnResumeWrite(cur.t)
+		prevCached := dbcore.PricingTurnPrefixCached(prev.t)
+		cc := dbcore.PricingTurnResumeWrite(cur.t)
 		if prevCached <= 0 {
 			continue
 		}
-		rewrote := pyx.GE(pyx.I(cc), pyx.MulN(pyx.Fl(dbcore.DbPricingRewritePrefixFraction), pyx.I(prevCached)))
+		rewrote := pyx.GE(pyx.I(cc), pyx.MulN(pyx.Fl(dbcore.PricingRewritePrefixFraction), pyx.I(prevCached)))
 		events = append(events, rpKWPause{start: prev.ts, resume: cur.ts, prefix: prevCached, model: model,
 			ttl: ttl, rewrote: rewrote})
 	}
 	last := parsed[len(parsed)-1]
-	if lc := dbcore.DbPricingTurnPrefixCached(last.t); lc > 0 && now-last.ts > rpKW1hWindow {
+	if lc := dbcore.PricingTurnPrefixCached(last.t); lc > 0 && now-last.ts > rpKW1hWindow {
 		tail = &rpKWPause{start: last.ts, prefix: lc, model: model, ttl: ttl}
 	}
 	return events, tail
@@ -294,11 +294,11 @@ func rpKWCovers(pings []float64, start, resume, cadence float64) bool {
 // rpKWFiles is `[fp for fp, _m, _p in _find_all_jsonl_files(days)]`, [] where it raises.
 func rpKWFiles(e *store.ColEnv, days int64) (files []string) {
 	if days > 1e14 || days < -1e14 {
-		pyx.PtQFail("--days beyond the replay's range")
+		pyx.Fail("--days beyond the replay's range")
 	}
 	now := float64(e.Now.UnixNano()) / 1e9
 	if _, failed := platform.CatchAs[store.ColHandoff](func() {
-		for _, f := range collect.ColFindJSONLSince(e, now-float64(days*86400)) {
+		for _, f := range collect.FindJSONLSince(e, now-float64(days*86400)) {
 			files = append(files, f.Path)
 		}
 	}); failed {
@@ -308,7 +308,7 @@ func rpKWFiles(e *store.ColEnv, days int64) (files []string) {
 }
 
 // rpKWBackfill is cache_policy.keepwarm_backfill(days, now).
-func rpKWBackfill(c *dbcore.DbCtx, e *store.ColEnv, days int64, now float64) pyx.JsonObj {
+func rpKWBackfill(c *dbcore.Ctx, e *store.ColEnv, days int64, now float64) pyx.Dict {
 	p := rpKWDerivePricing(c)
 	type recon struct {
 		events []rpKWPause
@@ -320,7 +320,7 @@ func rpKWBackfill(c *dbcore.DbCtx, e *store.ColEnv, days int64, now float64) pyx
 		turns := analytics.RpKWTurns(e, fp)
 		var times []float64
 		for _, t := range turns {
-			if ts := quality.KeepwarmEpoch(e.Env, pyx.PtQGet(t, "timestamp", nil)); ts != nil {
+			if ts := quality.KeepwarmEpoch(e.Env, pyx.DictGetOr(t, "timestamp", nil)); ts != nil {
 				times = append(times, *ts)
 			}
 		}
@@ -361,24 +361,24 @@ func rpKWBackfill(c *dbcore.DbCtx, e *store.ColEnv, days int64, now float64) pyx
 		}
 	}
 	r4 := func(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 4).F }
-	modes := pyx.JsonObj{}
+	modes := pyx.Dict{}
 	for _, label := range []string{"probe-only", "predictor-sustain", "oracle-sustain"} {
-		modes = append(modes, pyx.JsonKV{K: label, V: pyx.JsonObj{
+		modes = append(modes, pyx.DictItem{K: label, V: pyx.Dict{
 			{K: "pings", V: pings}, {K: "ping_cost_usd", V: r4(cost)}, {K: "tail_cost_usd", V: r4(tailCost)},
 			{K: "avoided_writes", V: avoided}, {K: "tokens_saved", V: tokens}, {K: "saving_usd", V: r4(saving)},
 			{K: "net_usd", V: r4(saving - cost)},
 		}})
 	}
-	return pyx.JsonObj{{K: "period_days", V: days}, {K: "scanned_sessions", V: int64(len(sessions))}, {K: "modes", V: modes}}
+	return pyx.Dict{{K: "period_days", V: days}, {K: "scanned_sessions", V: int64(len(sessions))}, {K: "modes", V: modes}}
 }
 
 // rpKWModeNet is float(result["modes"][label]["net_usd"]).
-func rpKWModeNet(result pyx.JsonObj, label string) float64 {
+func rpKWModeNet(result pyx.Dict, label string) float64 {
 	return rpNum(rpIdx(rpIdx(rpIdx(result, "modes"), label), "net_usd")).Float()
 }
 
 // rpKWReconcile is keepwarm_backfill_reconcile(result).
-func rpKWReconcile(result pyx.JsonObj) pyx.JsonObj {
+func rpKWReconcile(result pyx.Dict) pyx.Dict {
 	probe := rpKWModeNet(result, "probe-only")
 	oracle := rpKWModeNet(result, "oracle-sustain")
 	probeTarget, probeTol := 13.0, 15.0
@@ -389,7 +389,7 @@ func rpKWReconcile(result pyx.JsonObj) pyx.JsonObj {
 	if probeIn {
 		notes = "probe within sim band"
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "probe_net", V: pyx.RoundN(pyx.Fl(probe), 4).F},
 		{K: "oracle_net", V: pyx.RoundN(pyx.Fl(oracle), 4).F},
 		{K: "probe_in_band", V: probeIn},
@@ -399,11 +399,11 @@ func rpKWReconcile(result pyx.JsonObj) pyx.JsonObj {
 }
 
 // rpKWPromotionDecide is keepwarm_promotion_decide(result).
-func rpKWPromotionDecide(result pyx.JsonObj) pyx.JsonObj {
+func rpKWPromotionDecide(result pyx.Dict) pyx.Dict {
 	probe := rpKWModeNet(result, "probe-only")
 	pred := rpKWModeNet(result, "predictor-sustain")
 	oracle := rpKWModeNet(result, "oracle-sustain")
-	basis := pyx.JsonObj{
+	basis := pyx.Dict{
 		{K: "probe_net_usd", V: pyx.RoundN(pyx.Fl(probe), 4).F},
 		{K: "predictor_net_usd", V: pyx.RoundN(pyx.Fl(pred), 4).F},
 		{K: "oracle_net_usd", V: pyx.RoundN(pyx.Fl(oracle), 4).F},
@@ -412,35 +412,35 @@ func rpKWPromotionDecide(result pyx.JsonObj) pyx.JsonObj {
 	}
 	switch {
 	case probe <= 0:
-		return pyx.JsonObj{{K: "sustain_allowed", V: false}, {K: "reason", V: "probe-only-not-positive"}, {K: "basis", V: basis}}
+		return pyx.Dict{{K: "sustain_allowed", V: false}, {K: "reason", V: "probe-only-not-positive"}, {K: "basis", V: basis}}
 	case pred <= probe:
-		return pyx.JsonObj{{K: "sustain_allowed", V: false}, {K: "reason", V: "predictor-not-better-than-probe"}, {K: "basis", V: basis}}
+		return pyx.Dict{{K: "sustain_allowed", V: false}, {K: "reason", V: "predictor-not-better-than-probe"}, {K: "basis", V: basis}}
 	}
-	return pyx.JsonObj{{K: "sustain_allowed", V: true}, {K: "reason", V: "predictor-beats-probe"}, {K: "basis", V: basis}}
+	return pyx.Dict{{K: "sustain_allowed", V: true}, {K: "reason", V: "predictor-beats-probe"}, {K: "basis", V: basis}}
 }
 
 // rpKWWritePromotion is _keepwarm_write_promotion_sidecar(decision, now): mkstemp in
 // SNAPSHOT_DIR + os.replace; every failure is swallowed.
-func rpKWWritePromotion(snap string, decision pyx.JsonObj, now float64) {
+func rpKWWritePromotion(snap string, decision pyx.Dict, now float64) {
 	allowed := pyx.PtQTruthy(rpIdx(decision, "sustain_allowed"))
-	record := pyx.JsonObj{{K: "sustain_allowed", V: allowed}, {K: "reason", V: rpIdx(decision, "reason")},
+	record := pyx.Dict{{K: "sustain_allowed", V: allowed}, {K: "reason", V: rpIdx(decision, "reason")},
 		{K: "basis", V: rpIdx(decision, "basis")}, {K: "_cached_ts", V: now}}
 	if allowed {
-		record = append(record, pyx.JsonKV{K: "promoted_at", V: now})
+		record = append(record, pyx.DictItem{K: "promoted_at", V: now})
 	}
 	if os.MkdirAll(snap, 0o777) != nil {
 		return
 	}
-	_ = platform.WriteStringAtomic(filepath.Join(snap, "keepwarm_promotion.json"), pyx.JsonDumps(record, true, false), 0o600)
+	_ = platform.WriteStringAtomic(filepath.Join(snap, "keepwarm_promotion.json"), pyx.Dumps(record, true, false), 0o600)
 }
 
 // rpKWReplayEnv is the dashboard context and the collector environment the replay reads.
-func rpKWReplayEnv() (*dbcore.DbCtx, *store.ColEnv) {
+func rpKWReplayEnv() (*dbcore.Ctx, *store.ColEnv) {
 	c := rpDbCtx()
 	e, ok := keepwarm.NewColEnvLive(time.Now())
 	if !ok {
 		c.Close()
-		pyx.PtQFail("remote host or unresolvable claude dir")
+		pyx.Fail("remote host or unresolvable claude dir")
 	}
 	return c, e
 }
@@ -452,17 +452,17 @@ func RunKeepwarmBackfill(args []string) int {
 		days := rpDaysLoose(args, 30)
 		c, e := rpKWReplayEnv()
 		defer c.Close()
-		now := dbcore.DbEpoch(time.Now())
-		var result pyx.JsonObj
+		now := dbcore.Epoch(time.Now())
+		var result pyx.Dict
 		func() {
-			defer dbcore.DbGuard(dbcore.DbCacheGuard)
+			defer dbcore.Guard(dbcore.CacheGuard)
 			result = rpKWBackfill(c, e, days, now)
 		}()
 		reconcile := rpKWReconcile(result)
 		decision := rpKWPromotionDecide(result)
-		run := pyx.JsonObj{{K: "result", V: result}, {K: "reconcile", V: reconcile}, {K: "decision", V: decision}, {K: "wrote_fence", V: writeFence}}
+		run := pyx.Dict{{K: "result", V: result}, {K: "reconcile", V: reconcile}, {K: "decision", V: decision}, {K: "wrote_fence", V: writeFence}}
 		if asJSON {
-			o.P(pyx.JsonDumps(run, true, false))
+			o.P(pyx.Dumps(run, true, false))
 		} else {
 			modes := rpIdx(result, "modes")
 			o.P("[Token Optimizer] keep-warm backfill (" + rpStr(days) + "d, " + rpStr(rpIdx(result, "scanned_sessions")) + " sessions):")
@@ -510,10 +510,10 @@ func RunKeepwarmForecast(args []string) int {
 		days := rpDaysLoose(args, 30)
 		c, e := rpKWReplayEnv()
 		defer c.Close()
-		now := dbcore.DbEpoch(time.Now())
-		var result pyx.JsonObj
+		now := dbcore.Epoch(time.Now())
+		var result pyx.Dict
 		func() {
-			defer dbcore.DbGuard(dbcore.DbCacheGuard)
+			defer dbcore.Guard(dbcore.CacheGuard)
 			result = rpKWBackfill(c, e, days, now)
 		}()
 		probe := rpIdx(rpIdx(result, "modes"), "probe-only")
@@ -521,7 +521,7 @@ func RunKeepwarmForecast(args []string) int {
 		cost := rpNum(rpIdx(probe, "ping_cost_usd")).Float()
 		net := rpNum(rpIdx(probe, "net_usd")).Float()
 		r2 := func(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 2).F }
-		fc := pyx.JsonObj{
+		fc := pyx.Dict{
 			{K: "period_days", V: rpIdx(result, "period_days")},
 			{K: "sessions", V: rpIdx(result, "scanned_sessions")},
 			{K: "avoided_writes", V: rpIdx(probe, "avoided_writes")},
@@ -533,13 +533,13 @@ func RunKeepwarmForecast(args []string) int {
 			{K: "available", V: true},
 		}
 		if asJSON {
-			o.P(pyx.JsonDumps(fc, true, false))
+			o.P(pyx.Dumps(fc, true, false))
 			return 0
 		}
 		netR := r2(net)
 		o.P("[Token Optimizer] keep-warm -- what it would save YOU (last " + rpStr(rpIdx(fc, "period_days")) + "d, " +
 			rpStr(rpIdx(fc, "sessions")) + " sessions):")
-		o.P("  ~" + rpKWHumanTokens(collect.ColPyInt(rpIdx(fc, "tokens_saved"))) + " cache-write tokens spared  (" +
+		o.P("  ~" + rpKWHumanTokens(collect.PyInt(rpIdx(fc, "tokens_saved"))) + " cache-write tokens spared  (" +
 			rpStr(rpIdx(fc, "avoided_writes")) + " cold re-writes avoided)")
 		o.P("  API-equivalent: $" + rpF(r2(saving), ".2f") + " saved  -  $" + rpF(r2(cost), ".2f") +
 			" keep-warm cost  =  " + cmdmisc.McRecsUSD(netR, true) + "/month net")

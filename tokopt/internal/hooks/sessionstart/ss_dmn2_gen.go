@@ -3,7 +3,7 @@ package sessionstart
 // ss_dmn2_gen.go: the pure text generators of the Windows daemon install:
 //
 //	_generate_schtasks_xml    ssDmn2SchtasksXML
-//	repr(str)                 SsDmn2PyRepr
+//	repr(str)                 Dmn2PyRepr
 //
 // No I/O here; the Windows glue is ss_dmn2_windows.go.
 
@@ -19,16 +19,16 @@ import (
 )
 
 const (
-	SsDmn2Port  = 24842                          // DAEMON_PORT
+	Dmn2Port    = 24842                          // DAEMON_PORT
 	SsDmn2Magic = "token-optimizer-dashboard-v1" // DAEMON_IDENTITY_MAGIC
 )
 
-// SsDmn2PyRepr is repr(s) for a str. Non-printable characters (Python's
+// Dmn2PyRepr is repr(s) for a str. Non-printable characters (Python's
 // str.isprintable: everything but the C*, Z* categories, space excepted)
 // take \x / \u / \U escapes; invalid UTF-8 (a lone surrogate) is refused.
-func SsDmn2PyRepr(s string) string {
+func Dmn2PyRepr(s string) string {
 	if !utf8.ValidString(s) {
-		pyx.PtQFail("repr of a str with a lone surrogate")
+		pyx.Fail("repr of a str with a lone surrogate")
 	}
 	q := '\''
 	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
@@ -82,7 +82,7 @@ func ssDmn2SchtasksXML(userID, command, arguments string) string {
 	return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n" +
 		"<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n" +
 		"  <RegistrationInfo>\n" +
-		"    <Description>Serves the Token Optimizer dashboard on http://localhost:" + strconv.Itoa(SsDmn2Port) + "/token-optimizer</Description>\n" +
+		"    <Description>Serves the Token Optimizer dashboard on http://localhost:" + strconv.Itoa(Dmn2Port) + "/token-optimizer</Description>\n" +
 		"  </RegistrationInfo>\n" +
 		"  <Triggers>\n" +
 		"    <LogonTrigger>\n" +

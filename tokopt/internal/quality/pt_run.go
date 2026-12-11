@@ -16,11 +16,11 @@ type PtRun struct {
 	statusOnce sync.Once
 	Stdout     io.Writer
 	Stderr     io.Writer
-	Dl         *platform.PtDeadline // the runner's deadline (leases wait at most its remaining time)
+	Dl         *platform.Deadline // the runner's deadline (leases wait at most its remaining time)
 }
 
 // redactStatus is the first credential_patterns._custom_state() call of the
 // process (its status file write).
 func (r *PtRun) RedactStatus() {
-	r.statusOnce.Do(func() { redact.WriteRedactStatus(time.Now()) })
+	r.statusOnce.Do(func() { redact.WriteStatus(time.Now()) })
 }

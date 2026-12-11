@@ -44,7 +44,7 @@ func pgArchiveRetentionHours() (hours int64, warn string) {
 	}
 	v, valid, sure := pyx.IntStr(raw)
 	if !sure {
-		pyx.PtQFail("retention hours this port cannot parse")
+		pyx.Fail("retention hours this port cannot parse")
 	}
 	if !valid {
 		return 24, "[Token Optimizer] Warning: invalid " + key + "=" + pyx.ReprStr(raw) + ", using default 24\n"
@@ -64,26 +64,26 @@ func pgManifestTotals(dir string) (count, chars int64) {
 		return 0, 0 // OSError: pass
 	}
 	if !utf8.Valid(data) {
-		pyx.PtQFail("manifest.jsonl that is not UTF-8") // UnicodeDecodeError escapes in Python
+		pyx.Fail("manifest.jsonl that is not UTF-8") // UnicodeDecodeError escapes in Python
 	}
 	for _, line := range strings.Split(analytics.SsPyText(data), "\n") {
 		line = pyx.StripSpace(line)
 		if line == "" {
 			continue
 		}
-		v, err := pyx.JsonLoads(line)
+		v, err := pyx.Loads(line)
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("manifest line this port cannot decode")
+			pyx.Fail("manifest line this port cannot decode")
 		}
 		if err != nil {
 			continue // JSONDecodeError
 		}
-		entry, isObj := v.(pyx.JsonObj)
+		entry, isObj := v.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("manifest entry that is not a dict") // AttributeError escapes
+			pyx.Fail("manifest entry that is not a dict") // AttributeError escapes
 		}
 		count++
-		switch x := pyx.PtQGet(entry, "chars", int64(0)).(type) {
+		switch x := pyx.DictGetOr(entry, "chars", int64(0)).(type) {
 		case int64:
 			chars += x
 		case bool:
@@ -93,11 +93,11 @@ func pgManifestTotals(dir string) (count, chars int64) {
 		case json.Number:
 			n, valid, sure := pyx.IntStr(string(x))
 			if !valid || !sure || !pyx.NumberIsInt(x) {
-				pyx.PtQFail("manifest chars that is not a plain int")
+				pyx.Fail("manifest chars that is not a plain int")
 			}
 			chars += n
 		default:
-			pyx.PtQFail("manifest chars that is not an int")
+			pyx.Fail("manifest chars that is not an int")
 		}
 	}
 	return count, chars
@@ -128,7 +128,7 @@ func RunArchiveCleanup(args []string) int {
 		}
 
 		if haveSID && sid != "" {
-			clean := pyx.PtSanitizeSessionID(sid)
+			clean := pyx.SanitizeSessionID(sid)
 			target := filepath.Join(root, clean)
 			if PgIsReparse(target) {
 				line("[Tool Archive] Skipping symlink: " + clean)
@@ -149,7 +149,7 @@ func RunArchiveCleanup(args []string) int {
 		cutoff := float64(time.Now().UnixNano())/1e9 - float64(hours*3600)
 		entries, err := os.ReadDir(root)
 		if err != nil {
-			pyx.PtQFail("tool-archive that does not list") // iterdir raises in Python
+			pyx.Fail("tool-archive that does not list") // iterdir raises in Python
 		}
 		var stale []string
 		var cleaned, cleanedChars int64
@@ -185,7 +185,7 @@ func RunArchiveCleanup(args []string) int {
 		return 0
 	})
 	if code != keepwarm.DmExitHandoff && warn != "" {
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), warn)
+		_, _ = io.WriteString(platform.TextStdout(os.Stderr), warn)
 	}
 	return code
 }

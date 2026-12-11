@@ -147,10 +147,10 @@ func colApplyBundledPrices(e *store.ColEnv, p ColPrices) {
 			path = p
 		}
 	} else {
-		if platform.PtPluginRoot == "" {
+		if platform.PluginRoot == "" {
 			store.ColFail("prices_no_plugin_root") // Path(measure.__file__) is not known here
 		}
-		path = filepath.Join(platform.PtPluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
+		path = filepath.Join(platform.PluginRoot, "skills", "token-optimizer", "pricing", "prices.json")
 	}
 	if v, _ := e.LookupEnv("TOKEN_OPTIMIZER_BUNDLED_PRICES"); pyx.StripSpace(v) == "0" {
 		return
@@ -165,12 +165,12 @@ func colApplyBundledPrices(e *store.ColEnv, p ColPrices) {
 	}
 	// read_text turns "\r\n" and "\r" into "\n": only JSON whitespace or
 	// invalid control characters inside strings either way.
-	doc, err := pyx.JsonLoads(string(raw))
+	doc, err := pyx.Loads(string(raw))
 	if err == pyx.ErrPyJSONUnsure {
 		store.ColFail("prices_json_unsure")
 	}
-	root, ok := doc.(pyx.JsonObj)
-	if err != nil || !ok || !ColEqualsOne(pyx.PtQGet(root, "schema", nil)) {
+	root, ok := doc.(pyx.Dict)
+	if err != nil || !ok || !ColEqualsOne(pyx.DictGetOr(root, "schema", nil)) {
 		return
 	}
 	defaults := func(cards map[string]ColCard) {
@@ -186,9 +186,9 @@ func colApplyBundledPrices(e *store.ColEnv, p ColPrices) {
 			}
 		}
 	}
-	claude := colCleanPriceCards(pyx.PtQGet(root, "anthropic", nil))
+	claude := colCleanPriceCards(pyx.DictGetOr(root, "anthropic", nil))
 	defaults(claude)
-	claudeLC := colCleanPriceCards(pyx.PtQGet(root, "anthropic_long_context", nil))
+	claudeLC := colCleanPriceCards(pyx.DictGetOr(root, "anthropic_long_context", nil))
 	defaults(claudeLC)
 	for _, t := range colPricingTierNames {
 		tier, m := p[t], colTierMult(t)
@@ -216,19 +216,19 @@ func ColEqualsOne(v any) bool {
 // colCleanPriceCards is _clean_price_cards(section).
 func colCleanPriceCards(section any) map[string]ColCard {
 	out := map[string]ColCard{}
-	sec, ok := section.(pyx.JsonObj)
+	sec, ok := section.(pyx.Dict)
 	if !ok {
 		return out
 	}
 	for _, kv := range sec {
-		card, ok := kv.V.(pyx.JsonObj)
+		card, ok := kv.V.(pyx.Dict)
 		if !ok || pyx.ReMatch(ColPriceKeyRe(), kv.K) == nil {
 			continue
 		}
 		clean := ColCard{}
 		bad := false
 		for _, f := range []string{"input", "output", "cache_read", "cache_write", "cache_write_1h"} {
-			v := pyx.PtQGet(card, f, nil)
+			v := pyx.DictGetOr(card, f, nil)
 			if v == nil {
 				continue
 			}
@@ -316,9 +316,9 @@ func ColClaudePriceKey(model string, cards map[string]ColCard) (string, bool) {
 	has := func(k string) bool { _, ok := cards[k]; return ok }
 	lower := ColPyLower(model)
 	if m := pyx.ReSearch(ColLegacyIDRe(), lower); m != nil {
-		major, _ := pyx.PtQGroup(m, 1)
-		minor, hasMinor := pyx.PtQGroup(m, 2)
-		family, _ := pyx.PtQGroup(m, 3)
+		major, _ := pyx.ModelGroup(m, 1)
+		minor, hasMinor := pyx.ModelGroup(m, 2)
+		family, _ := pyx.ModelGroup(m, 3)
 		keys := []string{family + "_" + major}
 		if hasMinor && minor != "" {
 			keys = []string{family + "_" + major + "_" + minor, family + "_" + major}
@@ -331,9 +331,9 @@ func ColClaudePriceKey(model string, cards map[string]ColCard) (string, bool) {
 		return ColNormalizeModelName(model)
 	}
 	if m := pyx.ReSearch(ColGenerationRe(), lower); m != nil {
-		family, _ := pyx.PtQGroup(m, 1)
-		major, _ := pyx.PtQGroup(m, 2)
-		minor, hasMinor := pyx.PtQGroup(m, 3)
+		family, _ := pyx.ModelGroup(m, 1)
+		major, _ := pyx.ModelGroup(m, 2)
+		minor, hasMinor := pyx.ModelGroup(m, 3)
 		families := []string{family}
 		if family == "mythos" {
 			families = []string{"mythos", "fable"}

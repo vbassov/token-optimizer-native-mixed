@@ -34,7 +34,7 @@ package analytics
 //
 // Python's rule that a raise in an estimator part of the summary zeroes the whole summary
 // (its `except Exception` branch) cannot be expressed next to savings-core's summary, so
-// every such raise hands off (pyx.PtQFail "db_sv_est_summary_raises_*"). A raise in an estimator
+// every such raise hands off (pyx.Fail "db_sv_est_summary_raises_*"). A raise in an estimator
 // of the merged view (cold_guard.estimate is outside every try) would make
 // _dashboard_savings_data fall back to the bare summary: also a hand-off.
 //
@@ -76,7 +76,7 @@ func init() {
 	for i, k := range dbSvEstKeys {
 		keys[i] = "savings." + k
 	}
-	dbcore.DbRegister(dbcore.DbUnit{
+	dbcore.Register(dbcore.Unit{
 		ID:    "savings-estimators",
 		Keys:  keys,
 		Deps:  []string{"savings-core"},
@@ -87,8 +87,8 @@ func init() {
 // DbSvEstAutocompactLabel is autocompact_advice.LABEL.
 const DbSvEstAutocompactLabel = "Earlier auto-compact"
 
-func dbSvEstBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
-	defer dbcore.DbGuard(dbcore.DbSvEstGuard)
+func dbSvEstBuild(c *dbcore.Ctx) (out pyx.Dict, err error) {
+	defer dbcore.Guard(dbcore.DbSvEstGuard)
 	// The merged view fails as a whole: without savings-core there is nothing to add to.
 	if _, err := c.Result("savings-core"); err != nil {
 		return nil, err
@@ -97,23 +97,23 @@ func dbSvEstBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
 		if kv.K == "cold_guard_estimated" {
 			kv.V = DbSvEstColdRefresh(c) // the payload takes it after cold_guard's savings refresh
 		}
-		out = append(out, pyx.JsonKV{K: "savings." + kv.K, V: kv.V})
+		out = append(out, pyx.DictItem{K: "savings." + kv.K, V: kv.V})
 	}
 	return out, nil
 }
 
 // DbSvEstMerged is the estimator keys of _get_merged_savings(days, since), memoized per build.
-func DbSvEstMerged(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
-	defer dbcore.DbGuard(dbcore.DbSvEstGuard)
+func DbSvEstMerged(c *dbcore.Ctx, days int64, since string) pyx.Dict {
+	defer dbcore.Guard(dbcore.DbSvEstGuard)
 	key := "db_sv_est.merged:" + strconv.FormatInt(days, 10) + ":" + since
-	return c.Memo(key, func() any { return dbSvEstMergedCompute(c, days, since) }).(pyx.JsonObj)
+	return c.Memo(key, func() any { return dbSvEstMergedCompute(c, days, since) }).(pyx.Dict)
 }
 
-func dbSvEstMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+func dbSvEstMergedCompute(c *dbcore.Ctx, days int64, since string) pyx.Dict {
 	sum := dbSvCoreSavingsSummary(c, days, since)
 	parts := dbSvEstSummaryParts(c, days, since)
 	comp := DbSvCoreCompressionSummary(c, days, since)
-	part := func(k string) any { v, _ := pyx.JsonObjGet(parts, k); return v }
+	part := func(k string) any { v, _ := pyx.DictGet(parts, k); return v }
 
 	uncaptured := dbSvEstUncaptured(c, days, comp, sum.Out)
 	behavioral := dbSvEstBehavioral(c, days)
@@ -121,7 +121,7 @@ func dbSvEstMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj
 	handover := dbSvEstHandover(c, days)
 	retrieval := dbSvEstRetrieval(c, days)
 	cold := dbSvEstColdGuard(c, days, since, handover, part("mod_fresh_estimated"))
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "uncaptured_runtime", V: uncaptured},
 		{K: "behavioral_estimate", V: behavioral},
 		{K: "contamination_exit", V: contamination},
@@ -146,10 +146,10 @@ func dbSvEstMergedCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj
 
 // dbSvEstSummaryParts is the estimator keys of _get_savings_summary(days, since) in the
 // summary's order (memoized with it): every value None on the except branch.
-func dbSvEstSummaryParts(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
-	defer dbcore.DbGuard(dbcore.DbSvEstGuard)
+func dbSvEstSummaryParts(c *dbcore.Ctx, days int64, since string) pyx.Dict {
+	defer dbcore.Guard(dbcore.DbSvEstGuard)
 	key := "db_sv_est.summary:" + strconv.FormatInt(days, 10) + ":" + since
-	return c.Memo(key, func() any { return dbSvEstSummaryCompute(c, days, since) }).(pyx.JsonObj)
+	return c.Memo(key, func() any { return dbSvEstSummaryCompute(c, days, since) }).(pyx.Dict)
 }
 
 var dbSvEstSummaryKeys = []string{
@@ -159,30 +159,30 @@ var dbSvEstSummaryKeys = []string{
 	"verbosity_output_estimated",
 }
 
-func dbSvEstSummaryCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
+func dbSvEstSummaryCompute(c *dbcore.Ctx, days int64, since string) pyx.Dict {
 	sum := dbSvCoreSavingsSummary(c, days, since)
 	if sum.Failed {
-		out := make(pyx.JsonObj, len(dbSvEstSummaryKeys))
+		out := make(pyx.Dict, len(dbSvEstSummaryKeys))
 		for i, k := range dbSvEstSummaryKeys {
-			out[i] = pyx.JsonKV{K: k, V: nil}
+			out[i] = pyx.DictItem{K: k, V: nil}
 		}
 		return out
 	}
-	popped := func(k string) any { v, _ := pyx.JsonObjGet(sum.Popped, k); return v }
+	popped := func(k string) any { v, _ := pyx.DictGet(sum.Popped, k); return v }
 	db := dbSvCoreDB(c)
 	// Inside the summary's connection block, after the reprice.
 	fix := dbSvEstResumeFix(c, db, sum.Cutoff)
 
 	resumeLean := popped("resume_lean")
 	if pyx.PtQTruthy(resumeLean) && fix.repriced != 0 {
-		e, isObj := resumeLean.(pyx.JsonObj)
+		e, isObj := resumeLean.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("db_sv_est_summary_raises_resume_entry")
+			pyx.Fail("db_sv_est_summary_raises_resume_entry")
 		}
-		cur, has := pyx.JsonObjGet(e, "cost_saved_usd")
-		n, isNum := pyx.PtQNumOf(cur)
+		cur, has := pyx.DictGet(e, "cost_saved_usd")
+		n, isNum := pyx.NumOf(cur)
 		if !has || !isNum {
-			pyx.PtQFail("db_sv_est_summary_raises_resume_cost") // KeyError / TypeError
+			pyx.Fail("db_sv_est_summary_raises_resume_cost") // KeyError / TypeError
 		}
 		v := pyx.MaxN(pyx.Fl(0.0), pyx.AddN(n, pyx.RoundN(pyx.Fl(fix.delta), 6))) // resume_fix["delta_usd"] is rounded
 		e = quality.JsonObjSet(e, "cost_saved_usd", pyx.RoundN(v, 4).Value())
@@ -192,14 +192,14 @@ func dbSvEstSummaryCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonOb
 
 	var autocompact any
 	if v := popped("autocompact_window_estimated"); pyx.PtQTruthy(v) {
-		e, isObj := v.(pyx.JsonObj)
+		e, isObj := v.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("db_sv_est_summary_raises_autocompact_entry")
+			pyx.Fail("db_sv_est_summary_raises_autocompact_entry")
 		}
-		autocompact = quality.JsonObjSet(append(pyx.JsonObj(nil), e...), "label", DbSvEstAutocompactLabel)
+		autocompact = quality.JsonObjSet(append(pyx.Dict(nil), e...), "label", DbSvEstAutocompactLabel)
 	}
 	keepwarm := dbSvEstKeepwarm(c, sum.Cutoff)
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "one_time_setup", V: popped("setup_optimization")},
 		{K: "keepwarm_estimated", V: keepwarm},
 		{K: "autocompact_window_estimated", V: autocompact},
@@ -222,18 +222,18 @@ type dbSvEstFix struct {
 	repriced, unresolved, tokens int64
 }
 
-func (f dbSvEstFix) obj() pyx.JsonObj {
-	return pyx.JsonObj{{K: "delta_usd", V: pyx.RoundN(pyx.Fl(f.delta), 6).F}, {K: "repriced_events", V: f.repriced},
+func (f dbSvEstFix) obj() pyx.Dict {
+	return pyx.Dict{{K: "delta_usd", V: pyx.RoundN(pyx.Fl(f.delta), 6).F}, {K: "repriced_events", V: f.repriced},
 		{K: "unresolved_events", V: f.unresolved}, {K: "tokens", V: f.tokens}}
 }
 
 // dbSvEstResumeFix mirrors resume_lean_reprice(conn, _counted_table(conn, "savings_events"),
 // cutoff, exact_card) with the summary's exact card (_counted_exact_card on the active tier).
-func dbSvEstResumeFix(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string) dbSvEstFix {
+func dbSvEstResumeFix(c *dbcore.Ctx, db *platform.SQLDB, cutoff string) dbSvEstFix {
 	var out dbSvEstFix
 	var rows [][]any
 	if dbSvCoreTry(func() {
-		cols, err := dbcore.DbPricingColumns(db, "session_log")
+		cols, err := dbcore.PricingColumns(db, "session_log")
 		if err != nil {
 			dbSvCoreThrow("sqlite3.Error")
 		}
@@ -252,7 +252,7 @@ func dbSvEstResumeFix(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string) dbSvEs
 		return dbSvEstFix{}
 	}
 	for _, r := range rows {
-		tokens, ok1 := dbcore.DbPricingIntOrSkip(r[0])
+		tokens, ok1 := dbcore.PricingIntOrSkip(r[0])
 		cost, ok2 := dbSvCoreFloatOrSkip(r[1])
 		if !ok1 || !ok2 {
 			continue
@@ -275,11 +275,11 @@ func dbSvEstResumeFix(c *dbcore.DbCtx, db *platform.SqlDB, cutoff string) dbSvEs
 // dbSvEstResumeRateKey is resume_rate_key(detail) ("" = None).
 func dbSvEstResumeRateKey(detail any) string {
 	text := ""
-	if dbcore.DbPricingSQLTruthy(detail) {
+	if dbcore.PricingSQLTruthy(detail) {
 		if _, isBlob := detail.([]byte); isBlob {
-			pyx.PtQFail("db_sv_est_resume_detail_blob")
+			pyx.Fail("db_sv_est_resume_detail_blob")
 		}
-		text = pyx.PtQStr(detail)
+		text = pyx.Str(detail)
 	}
 	for _, m := range [][2]string{{"cold 1h cache-write", "cache_write_1h"}, {"warm cache-read", "cache_read"},
 		{"working-set fallback", "cache_read"}} {
@@ -292,7 +292,7 @@ func dbSvEstResumeRateKey(detail any) string {
 
 // dbSvEstResumeExactRate is resume_exact_rate(breakdown_json, family, rate_key, exact_card):
 // ok=false for (None, None).
-func dbSvEstResumeExactRate(c *dbcore.DbCtx, breakdownJSON, family any, rateKey string) (float64, bool) {
+func dbSvEstResumeExactRate(c *dbcore.Ctx, breakdownJSON, family any, rateKey string) (float64, bool) {
 	if rateKey == "" {
 		return 0, false
 	}
@@ -300,7 +300,7 @@ func dbSvEstResumeExactRate(c *dbcore.DbCtx, breakdownJSON, family any, rateKey 
 	if model == "" {
 		return 0, false
 	}
-	card := dbcore.DbPricingExactCard(c, model, "", nil)
+	card := dbcore.PricingExactCard(c, model, "", nil)
 	rate, has := card[rateKey]
 	finite := func(v float64, has bool) bool { return has && !math.IsNaN(v) && !math.IsInf(v, 0) }
 	if rateKey == "cache_write_1h" && !finite(rate, has) {
@@ -318,11 +318,11 @@ func dbSvEstResumeExactModel(breakdownJSON, family any) string {
 	if !isStr {
 		return "" // not a dict once loaded (sqlite3 gives str, int, float, bytes or None)
 	}
-	v, err := pyx.JsonLoads(text)
+	v, err := pyx.Loads(text)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("db_sv_est_breakdown_json_unsure")
+		pyx.Fail("db_sv_est_breakdown_json_unsure")
 	}
-	breakdown, isObj := v.(pyx.JsonObj)
+	breakdown, isObj := v.(pyx.Dict)
 	if err != nil || !isObj {
 		return ""
 	}
@@ -336,13 +336,13 @@ func dbSvEstResumeExactModel(breakdownJSON, family any) string {
 			continue
 		}
 		var total int64
-		if parts, isParts := kv.V.(pyx.JsonObj); isParts {
+		if parts, isParts := kv.V.(pyx.Dict); isParts {
 			for _, p := range parts {
 				x, isNum := p.V.(json.Number)
 				if !isNum || !pyx.NumberIsInt(x) {
 					continue // bool, float, str, ... are left out
 				}
-				if num := pyx.PtQMustNum(x); num.I > 0 {
+				if num := pyx.MustNum(x); num.I > 0 {
 					total = pyx.AddN(pyx.I(total), num).I
 				}
 			}
@@ -353,9 +353,9 @@ func dbSvEstResumeExactModel(breakdownJSON, family any) string {
 	}
 	if pyx.PtQTruthy(family) {
 		if _, isBlob := family.([]byte); isBlob {
-			pyx.PtQFail("db_sv_est_resume_family_blob")
+			pyx.Fail("db_sv_est_resume_family_blob")
 		}
-		fam := pyx.PtQLower(pyx.PtQStr(family))
+		fam := pyx.PtQLower(pyx.Str(family))
 		var same []sized
 		for _, it := range all {
 			if strings.Contains(pyx.PtQLower(it.model), fam) {
@@ -384,80 +384,80 @@ func dbSvEstResumeExactModel(breakdownJSON, family any) string {
 // ---- output_reread.summary_pool ------------------------------------------------------------
 
 // dbSvEstSummaryPool mirrors output_reread.summary_pool(booked_entry) with the stored study.
-func dbSvEstSummaryPool(c *dbcore.DbCtx, booked any) pyx.JsonObj {
-	entry := pyx.JsonObj{}
+func dbSvEstSummaryPool(c *dbcore.Ctx, booked any) pyx.Dict {
+	entry := pyx.Dict{}
 	if pyx.PtQTruthy(booked) {
-		e, isObj := booked.(pyx.JsonObj)
+		e, isObj := booked.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("db_sv_est_summary_raises_verbosity_entry")
+			pyx.Fail("db_sv_est_summary_raises_verbosity_entry")
 		}
 		entry = e
 	}
 	mustInt := func(v any) int64 {
-		n, ok := dbcore.DbPricingIntOrSkip(v)
+		n, ok := dbcore.PricingIntOrSkip(v)
 		if !ok {
-			pyx.PtQFail("db_sv_est_summary_raises_int")
+			pyx.Fail("db_sv_est_summary_raises_int")
 		}
 		return n
 	}
-	events := mustInt(pyx.PtQGet(entry, "events", int64(0)))
-	bookedUSD, ok := dbSvCoreFloatOrSkip(pyx.PtQGet(entry, "cost_saved_usd", 0.0))
+	events := mustInt(pyx.DictGetOr(entry, "events", int64(0)))
+	bookedUSD, ok := dbSvCoreFloatOrSkip(pyx.DictGetOr(entry, "cost_saved_usd", 0.0))
 	if !ok {
-		pyx.PtQFail("db_sv_est_summary_raises_float")
+		pyx.Fail("db_sv_est_summary_raises_float")
 	}
-	pool := pyx.JsonObj{
+	pool := pyx.Dict{
 		{K: "events", V: events}, {K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0},
-		{K: "booked_tokens", V: mustInt(pyx.PtQGet(entry, "tokens_saved", int64(0)))},
+		{K: "booked_tokens", V: mustInt(pyx.DictGetOr(entry, "tokens_saved", int64(0)))},
 		{K: "booked_usd", V: pyx.RoundN(pyx.Fl(bookedUSD), 4).F},
 		{K: "output_tokens", V: int64(0)}, {K: "reread_tokens", V: int64(0)}, {K: "reread_usd", V: 0.0},
 		{K: "basis", V: "not_measured"}, {K: "tier", V: "estimated"},
 	}
 	study := dbSvEstLoadStudy(c)
-	if study == nil || !pyx.PtQTruthy(pyx.PtQGet(study, "matched", nil)) {
+	if study == nil || !pyx.PtQTruthy(pyx.DictGetOr(study, "matched", nil)) {
 		return pool
 	}
 	key := func(o any, k string) any {
-		d, isObj := o.(pyx.JsonObj)
+		d, isObj := o.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("db_sv_est_summary_raises_study_shape")
+			pyx.Fail("db_sv_est_summary_raises_study_shape")
 		}
-		v, has := pyx.JsonObjGet(d, k)
+		v, has := pyx.DictGet(d, k)
 		if !has {
-			pyx.PtQFail("db_sv_est_summary_raises_study_key")
+			pyx.Fail("db_sv_est_summary_raises_study_key")
 		}
 		return v
 	}
 	getOf := func(o any, k string) any {
-		d, isObj := o.(pyx.JsonObj)
+		d, isObj := o.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("db_sv_est_summary_raises_study_shape")
+			pyx.Fail("db_sv_est_summary_raises_study_shape")
 		}
-		return pyx.PtQGet(d, k, nil)
+		return pyx.DictGetOr(d, k, nil)
 	}
-	matched, ok := dbcore.DbPricingIntStrict(key(study, "matched"))
+	matched, ok := dbcore.PricingIntStrict(key(study, "matched"))
 	if !ok {
-		pyx.PtQFail("db_sv_est_summary_raises_int")
+		pyx.Fail("db_sv_est_summary_raises_int")
 	}
 	perEvent := key(study, "per_event")
 	net := key(perEvent, "net")
-	boundaries, ok := dbcore.DbPricingIntStrict(pyx.PtQGet(study, "control_boundaries", int64(0)))
+	boundaries, ok := dbcore.PricingIntStrict(pyx.DictGetOr(study, "control_boundaries", int64(0)))
 	if !ok {
-		pyx.PtQFail("db_sv_est_summary_raises_int")
+		pyx.Fail("db_sv_est_summary_raises_int")
 	}
 	pool = quality.JsonObjSet(pool, "basis", "net_of_control")
 	pool = append(pool,
-		pyx.JsonKV{K: "study_window_utc", V: pyx.PtQGet(study, "window_utc", nil)},
-		pyx.JsonKV{K: "study_events", V: matched},
-		pyx.JsonKV{K: "control_boundaries", V: boundaries},
-		pyx.JsonKV{K: "net_per_event_tokens", V: getOf(net, "mean")},
-		pyx.JsonKV{K: "net_per_event_ci95", V: getOf(net, "ci95")},
-		pyx.JsonKV{K: "booked_per_event_tokens", V: getOf(key(perEvent, "booked"), "mean")},
-		pyx.JsonKV{K: "control_per_event_tokens", V: getOf(key(perEvent, "control"), "mean")},
+		pyx.DictItem{K: "study_window_utc", V: pyx.DictGetOr(study, "window_utc", nil)},
+		pyx.DictItem{K: "study_events", V: matched},
+		pyx.DictItem{K: "control_boundaries", V: boundaries},
+		pyx.DictItem{K: "net_per_event_tokens", V: getOf(net, "mean")},
+		pyx.DictItem{K: "net_per_event_ci95", V: getOf(net, "ci95")},
+		pyx.DictItem{K: "booked_per_event_tokens", V: getOf(key(perEvent, "booked"), "mean")},
+		pyx.DictItem{K: "control_per_event_tokens", V: getOf(key(perEvent, "control"), "mean")},
 	)
 	per := func(v any) pyx.Num {
 		f, st := pyx.FloatAny(v)
 		if st != pyx.FloatOK {
-			pyx.PtQFail("db_sv_est_summary_raises_float")
+			pyx.Fail("db_sv_est_summary_raises_float")
 		}
 		return pyx.DivN(pyx.MaxN(pyx.Fl(0.0), pyx.Fl(f)), pyx.I(matched))
 	}
@@ -479,16 +479,16 @@ func dbSvEstSummaryPool(c *dbcore.DbCtx, booked any) pyx.JsonObj {
 }
 
 // dbSvEstLoadStudy is output_reread.load_study(): the stored study, nil for None.
-func dbSvEstLoadStudy(c *dbcore.DbCtx) pyx.JsonObj {
-	v, ok := collect.ColTailReadJSON(filepath.Join(c.SnapshotDir, "verbosity-study.json"), "output_reread_study_json")
+func dbSvEstLoadStudy(c *dbcore.Ctx) pyx.Dict {
+	v, ok := collect.TailReadJSON(filepath.Join(c.SnapshotDir, "verbosity-study.json"), "output_reread_study_json")
 	if !ok {
 		return nil
 	}
-	data, isDict := v.(pyx.JsonObj)
+	data, isDict := v.(pyx.Dict)
 	if !isDict || !ledger.ColCtdJSONEqInt(collect.ColGet(data, "version"), 1) {
 		return nil
 	}
-	cv, has := pyx.JsonObjGet(data, "computed_at_utc")
+	cv, has := pyx.DictGet(data, "computed_at_utc")
 	s, isStr := cv.(string)
 	if !has || !isStr {
 		return nil // KeyError / TypeError
@@ -497,7 +497,7 @@ func dbSvEstLoadStudy(c *dbcore.DbCtx) pyx.JsonObj {
 	if !ok || d.Aware {
 		return nil // ValueError, or naive minus aware: TypeError
 	}
-	if c.Now().UnixMicro()-d.WallUS > collect.ColTailStudyStaleUS {
+	if c.Now().UnixMicro()-d.WallUS > collect.TailStudyStaleUS {
 		return nil
 	}
 	return data
@@ -506,26 +506,26 @@ func dbSvEstLoadStudy(c *dbcore.DbCtx) pyx.JsonObj {
 // ---- mod_fresh_booking.summary / mod_compaction_booking.summary -----------------------------
 
 // dbSvEstModFresh mirrors mod_fresh_booking.summary(facade, cutoff): nil for None.
-func dbSvEstModFresh(c *dbcore.DbCtx, cutoff string) any {
+func dbSvEstModFresh(c *dbcore.Ctx, cutoff string) any {
 	db, err := c.DB()
 	if err != nil {
 		return nil
 	}
 	row, err := db.QueryRow("SELECT count(*), sum(estimated_usd), sum(estimated_usd IS NULL) "+
 		"FROM mod_fresh_receipts WHERE timestamp >= ?", cutoff)
-	if err != nil || row == nil || !dbcore.DbPricingSQLTruthy(row[0]) {
+	if err != nil || row == nil || !dbcore.PricingSQLTruthy(row[0]) {
 		return nil
 	}
 	usd, ok1 := dbSvCoreFloatOrSkip(row[1])
-	unpriced, ok2 := dbcore.DbPricingIntOrSkip(row[2])
+	unpriced, ok2 := dbcore.PricingIntOrSkip(row[2])
 	if !ok1 || !ok2 {
 		return nil
 	}
-	return pyx.JsonObj{{K: "events", V: row[0]}, {K: "cost_saved_usd", V: usd}, {K: "unpriced_events", V: unpriced}, {K: "evidence", V: "estimated"}}
+	return pyx.Dict{{K: "events", V: row[0]}, {K: "cost_saved_usd", V: usd}, {K: "unpriced_events", V: unpriced}, {K: "evidence", V: "estimated"}}
 }
 
 // dbSvEstModCompaction mirrors mod_compaction_booking.summary(facade, cutoff): nil for None.
-func dbSvEstModCompaction(c *dbcore.DbCtx, cutoff string) any {
+func dbSvEstModCompaction(c *dbcore.Ctx, cutoff string) any {
 	db, err := c.DB()
 	if err != nil {
 		return nil
@@ -540,28 +540,28 @@ func dbSvEstModCompaction(c *dbcore.DbCtx, cutoff string) any {
 	}
 	row, err := db.QueryRow("SELECT count(*),"+unpriced+" FROM mod_action_observations o "+join+
 		" WHERE o.timestamp >= ?", cutoff)
-	if err != nil || row == nil || !dbcore.DbPricingSQLTruthy(row[0]) {
+	if err != nil || row == nil || !dbcore.PricingSQLTruthy(row[0]) {
 		return nil
 	}
-	n, ok := dbcore.DbPricingIntOrSkip(row[1])
+	n, ok := dbcore.PricingIntOrSkip(row[1])
 	if !ok {
 		return nil
 	}
-	return pyx.JsonObj{{K: "events", V: row[0]}, {K: "unpriced_events", V: n}}
+	return pyx.Dict{{K: "events", V: row[0]}, {K: "unpriced_events", V: n}}
 }
 
 // dbSvEstModFreshAdditive is mod_fresh_booking.additive(pool, handover).
 func dbSvEstModFreshAdditive(pool, handover any) float64 {
 	cost := func(d any) (float64, bool) {
-		o := pyx.JsonObj{}
+		o := pyx.Dict{}
 		if pyx.PtQTruthy(d) {
-			x, isObj := d.(pyx.JsonObj)
+			x, isObj := d.(pyx.Dict)
 			if !isObj {
-				pyx.PtQFail("db_sv_est_additive_not_a_dict") // .get: AttributeError, not caught
+				pyx.Fail("db_sv_est_additive_not_a_dict") // .get: AttributeError, not caught
 			}
 			o = x
 		}
-		return dbSvCoreFloatOrSkip(pyx.PtQGet(o, "cost_saved_usd", int64(0)))
+		return dbSvCoreFloatOrSkip(pyx.DictGetOr(o, "cost_saved_usd", int64(0)))
 	}
 	h, ok := cost(handover)
 	if !ok {

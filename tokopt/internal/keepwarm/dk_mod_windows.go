@@ -104,7 +104,7 @@ func dkModModelStr(m any) (string, bool) {
 	}
 	s, ok := m.(string)
 	if !ok {
-		pyx.PtQFail("model id of an unusual type")
+		pyx.Fail("model id of an unusual type")
 	}
 	return s, true
 }
@@ -130,11 +130,11 @@ func DkModDB(err error) {
 	if err == nil {
 		return
 	}
-	var pe *platform.SqlError
+	var pe *platform.SQLError
 	if errors.As(err, &pe) {
 		DkModRaise(pe.Class)
 	}
-	pyx.PtQFail("database error this port does not classify")
+	pyx.Fail("database error this port does not classify")
 }
 
 // dkModOSClass is the OSError subclass Python raises for err (from its
@@ -169,7 +169,7 @@ func DkModRaiseOS(err error, late bool) {
 	cls, ok := dkModOSClass(err)
 	if !ok {
 		if !late {
-			pyx.PtQFail("an OS error this port does not classify")
+			pyx.Fail("an OS error this port does not classify")
 		}
 		cls = "OSError"
 	}
@@ -215,10 +215,10 @@ func DkModPyInt(v any) (int64, bool) {
 		}
 		n, ok := new(big.Int).SetString(string(x), 10)
 		if !ok {
-			pyx.PtQFail("an int literal this port cannot read")
+			pyx.Fail("an int literal this port cannot read")
 		}
 		if n.BitLen() > 53 {
-			pyx.PtQFail("int beyond 2**53")
+			pyx.Fail("int beyond 2**53")
 		}
 		return n.Int64(), true
 	}
@@ -234,7 +234,7 @@ func DkModTruncFloat(f float64) int64 {
 		DkModRaise("OverflowError")
 	}
 	if math.Abs(f) >= 9.2e18 {
-		pyx.PtQFail("int() beyond int64")
+		pyx.Fail("int() beyond int64")
 	}
 	return int64(f)
 }
@@ -253,7 +253,7 @@ func DkModIntOf(v any) int64 {
 		if pyx.NumberIsInt(x) {
 			n, ok := new(big.Int).SetString(string(x), 10)
 			if !ok || !n.IsInt64() {
-				pyx.PtQFail("int beyond int64")
+				pyx.Fail("int beyond int64")
 			}
 			return n.Int64()
 		}
@@ -263,16 +263,16 @@ func DkModIntOf(v any) int64 {
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			pyx.PtQFail("int() of an unusual str")
+			pyx.Fail("int() of an unusual str")
 		}
 		if !valid {
 			DkModRaise("ValueError")
 		}
 		return n
-	case nil, []any, pyx.JsonObj:
+	case nil, []any, pyx.Dict:
 		DkModRaise("TypeError")
 	}
-	pyx.PtQFail("int() of an unexpected type")
+	pyx.Fail("int() of an unexpected type")
 	return 0
 }
 
@@ -298,17 +298,17 @@ func DkModNumOf(v any) (DkModN, bool) {
 		return DkModN{F: x, IsF: true}, true
 	case *big.Int:
 		return DkModN{R: new(big.Rat).SetInt(x)}, true
-	case pyx.JsonRaw:
+	case pyx.JSONRaw:
 		z, ok := new(big.Int).SetString(string(x), 10)
 		if !ok {
-			pyx.PtQFail("a raw value that is not an int")
+			pyx.Fail("a raw value that is not an int")
 		}
 		return DkModN{R: new(big.Rat).SetInt(z)}, true
 	case json.Number:
 		if pyx.NumberIsInt(x) {
 			z, ok := new(big.Int).SetString(string(x), 10)
 			if !ok {
-				pyx.PtQFail("an int literal this port cannot read")
+				pyx.Fail("an int literal this port cannot read")
 			}
 			return DkModN{R: new(big.Rat).SetInt(z)}, true
 		}
@@ -354,7 +354,7 @@ func dkModFloatN(n DkModN) float64 {
 		return n.F
 	}
 	if !n.R.IsInt() || n.R.Num().BitLen() > 53 {
-		pyx.PtQFail("int beyond 2**53 in float arithmetic")
+		pyx.Fail("int beyond 2**53 in float arithmetic")
 	}
 	return float64(n.R.Num().Int64())
 }
@@ -386,13 +386,13 @@ func DkModEq(a, b any) bool {
 			}
 		}
 		return true
-	case pyx.JsonObj:
-		y, ok := b.(pyx.JsonObj)
+	case pyx.Dict:
+		y, ok := b.(pyx.Dict)
 		if !ok || len(x) != len(y) {
 			return false
 		}
 		for _, kv := range x {
-			w, has := pyx.JsonObjGet(y, kv.K)
+			w, has := pyx.DictGet(y, kv.K)
 			if !has || !DkModEq(kv.V, w) {
 				return false
 			}
@@ -415,7 +415,7 @@ func dkModFinite(v any) bool {
 				return false
 			}
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if !dkModFinite(kv.V) {
 				return false
@@ -462,17 +462,17 @@ type DkModPath struct{ Str, Name string }
 // components drop. UNC / device paths and NUL characters hand off.
 func DkModPathOf(s string) DkModPath {
 	if strings.ContainsRune(s, 0) {
-		pyx.PtQFail("NUL in a path")
+		pyx.Fail("NUL in a path")
 	}
 	t := strings.ReplaceAll(s, "/", `\`)
 	if strings.HasPrefix(t, `\\`) {
-		pyx.PtQFail("UNC or device path")
+		pyx.Fail("UNC or device path")
 	}
 	drive := ""
 	if len(t) >= 2 && t[1] == ':' {
 		ch := t[0]
 		if !(ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z') {
-			pyx.PtQFail("unusual drive")
+			pyx.Fail("unusual drive")
 		}
 		drive, t = t[:2], t[2:]
 	}
@@ -507,7 +507,7 @@ func DkModTranscriptPath(s string) DkModPath {
 	}
 	drive, rest, ok := MtUNCDrive(t)
 	if !ok {
-		pyx.PtQFail("device path or incomplete UNC path")
+		pyx.Fail("device path or incomplete UNC path")
 	}
 	var parts []string
 	for _, p := range strings.Split(rest, `\`) {
@@ -532,19 +532,19 @@ func dkModMtime(st os.FileInfo) float64 {
 func dkModFileID(path string) (*big.Int, *big.Int) {
 	p16, err := windows.UTF16PtrFromString(path)
 	if err != nil {
-		pyx.PtQFail("path the Windows API cannot take")
+		pyx.Fail("path the Windows API cannot take")
 	}
 	h, err := windows.CreateFile(p16, windows.FILE_READ_ATTRIBUTES,
 		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
 		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
 	if err != nil {
-		pyx.PtQFail("file identity unavailable")
+		pyx.Fail("file identity unavailable")
 	}
 	f := os.NewFile(uintptr(h), path)
 	defer f.Close()
 	dev, ino, _, ok := quality.PtQFstat(f)
 	if !ok {
-		pyx.PtQFail("file identity unavailable")
+		pyx.Fail("file identity unavailable")
 	}
 	return dev, ino
 }

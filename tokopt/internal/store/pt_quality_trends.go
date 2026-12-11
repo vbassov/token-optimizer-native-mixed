@@ -43,14 +43,14 @@ func trendsCurrent(e *platform.Env) bool {
 	if _, err := os.Stat(path); err != nil {
 		return false // _init_trends_db would create everything
 	}
-	db, ok := platform.SqlConnectRO(path, 500*time.Millisecond)
+	db, ok := platform.SQLConnectRO(path, 500*time.Millisecond)
 	if !ok {
 		return false
 	}
 	defer db.Close()
 	// Not in WAL: the init's connection switches it, except on a network drive
-	// (platform.SqlWALAllowed), where the database stays in its mode and is current.
-	if row, err := db.QueryRow("PRAGMA journal_mode"); err != nil || row == nil || (row[0] != "wal" && platform.SqlWALAllowed(path)) {
+	// (platform.SQLWALAllowed), where the database stays in its mode and is current.
+	if row, err := db.QueryRow("PRAGMA journal_mode"); err != nil || row == nil || (row[0] != "wal" && platform.SQLWALAllowed(path)) {
 		return false
 	}
 	rows, err := db.Query("SELECT type, name FROM sqlite_master")
@@ -118,7 +118,7 @@ func trendsCurrent(e *platform.Env) bool {
 		if stem == "" || stem == "unknown" {
 			continue
 		}
-		want := pyx.PtExtractSessionUUID(stem)
+		want := pyx.ExtractSessionUUID(stem)
 		if want == "" {
 			want = stem
 		}
@@ -142,7 +142,7 @@ func trendsCurrent(e *platform.Env) bool {
 		if !ok {
 			return false
 		}
-		if pyx.PtExtractSessionUUID(sid) != "" {
+		if pyx.ExtractSessionUUID(sid) != "" {
 			return false
 		}
 		switch sid {
@@ -161,7 +161,7 @@ func trendsCurrent(e *platform.Env) bool {
 	}
 	for _, r := range ceRows {
 		sid, ok := r[0].(string)
-		if !ok || pyx.PtExtractSessionUUID(sid) != "" {
+		if !ok || pyx.ExtractSessionUUID(sid) != "" {
 			return false
 		}
 	}

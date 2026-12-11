@@ -30,16 +30,16 @@ import (
 )
 
 // faDBFail rolls back what is not committed and hands off.
-func faDBFail(db *platform.SqlDB, err error) {
+func faDBFail(db *platform.SQLDB, err error) {
 	if db != nil {
 		_ = db.Rollback()
 		db.Close()
 	}
-	pyx.PtQFail("fleet.db write failed before commit: " + err.Error())
+	pyx.Fail("fleet.db write failed before commit: " + err.Error())
 }
 
 // faAfterCommitFail is the result of a database error once rows are committed.
-func faAfterCommitFail(db *platform.SqlDB, err error) *faResult {
+func faAfterCommitFail(db *platform.SQLDB, err error) *faResult {
 	if db != nil {
 		_ = db.Rollback()
 		db.Close()
@@ -52,7 +52,7 @@ func faAfterCommitFail(db *platform.SqlDB, err error) *faResult {
 func (e *faEnv) cmdDetect(args []string) *faResult {
 	found, conf, detail := e.detectClaude()
 	if settings.ContainsStr(args, "--json") {
-		v := []any{pyx.JsonObj{
+		v := []any{pyx.Dict{
 			{K: "system", V: "claude"},
 			{K: "display_name", V: "Claude Code"},
 			{K: "found", V: found},
@@ -136,14 +136,14 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 	pricingPath := e.dbDir + `\pricing.json`
 	if len(unpriced) > 0 {
 		names := strings.Join(faSortedKeys(unpriced), ", ")
-		errs = append(errs, maint.MtItoa(faSumCounts(unpriced))+" session(s) on "+faItoa(len(unpriced))+
+		errs = append(errs, maint.Itoa(faSumCounts(unpriced))+" session(s) on "+faItoa(len(unpriced))+
 			" unpriced model(s) ("+names+"): cost shown as $0.00 is UNKNOWN, not free. Add rates to "+
 			pricingPath+" to price them.")
 	}
 	if asJSON {
 		systems := []any{}
 		if scanned {
-			systems = append(systems, pyx.JsonObj{
+			systems = append(systems, pyx.Dict{
 				{K: "system", V: "claude"},
 				{K: "scanned", V: int64(len(runs))},
 				{K: "new", V: newCount},
@@ -151,10 +151,10 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 				{K: "elapsed_ms", V: elapsedMS},
 			})
 		}
-		return &faResult{stdout: quality.JsonDumpsIndent(pyx.JsonObj{
+		return &faResult{stdout: quality.JsonDumpsIndent(pyx.Dict{
 			{K: "total_new", V: newCount},
 			{K: "systems", V: systems},
-			{K: "errors", V: maint.MtStrList(errs)},
+			{K: "errors", V: maint.StrList(errs)},
 			{K: "unpriced_models", V: unpriced},
 		}, true) + "\n"}
 	}
@@ -162,10 +162,10 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 		return &faResult{}
 	}
 	var l faLines
-	l.p("\n  Fleet Scan: " + maint.MtItoa(newCount) + " new runs collected (" + maint.MtItoa(days) + "-day window)")
+	l.p("\n  Fleet Scan: " + maint.Itoa(newCount) + " new runs collected (" + maint.Itoa(days) + "-day window)")
 	if scanned {
-		l.p("    " + cmdmisc.McPadRight("claude", 12) + "  " + maint.MtPadL(maint.MtItoa(newCount), 4) + " new / " +
-			maint.MtPadL(faItoa(len(runs)), 4) + " scanned  (" + maint.MtItoa(elapsedMS) + "ms)")
+		l.p("    " + cmdmisc.McPadRight("claude", 12) + "  " + maint.PadL(maint.Itoa(newCount), 4) + " new / " +
+			maint.PadL(faItoa(len(runs)), 4) + " scanned  (" + maint.Itoa(elapsedMS) + "ms)")
 	}
 	if len(errs) > 0 {
 		l.p("  Warnings: " + faItoa(len(errs)))
@@ -175,7 +175,7 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 	}
 	if len(unpriced) > 0 {
 		names := strings.Join(faSortedKeys(unpriced), ", ")
-		l.p("  ⚠ Unpriced: " + maint.MtItoa(faSumCounts(unpriced)) + " session(s) on " + names + " priced at $0.00 (unknown, not free).")
+		l.p("  ⚠ Unpriced: " + maint.Itoa(faSumCounts(unpriced)) + " session(s) on " + names + " priced at $0.00 (unknown, not free).")
 		l.p("    Add rates to " + pricingPath + ".")
 	}
 	l.p("")
@@ -189,17 +189,17 @@ func (e *faEnv) cmdScan(args []string) *faResult {
 // 3.11+ also reads) and invalid dates hand off.
 func faParseDBDate(s string) int64 {
 	if len(s) != 10 || s[4] != '-' || s[7] != '-' {
-		pyx.PtQFail("fleet_runs.date that is not YYYY-MM-DD")
+		pyx.Fail("fleet_runs.date that is not YYYY-MM-DD")
 	}
 	y, ok1 := ledger.ColCtdDigits(s, 0, 4)
 	m, ok2 := ledger.ColCtdDigits(s, 5, 2)
 	d, ok3 := ledger.ColCtdDigits(s, 8, 2)
 	if !ok1 || !ok2 || !ok3 || y < 1000 || m < 1 || m > 12 || d < 1 {
-		pyx.PtQFail("fleet_runs.date that fromisoformat rejects or strftime pads differently")
+		pyx.Fail("fleet_runs.date that fromisoformat rejects or strftime pads differently")
 	}
 	t := time.Date(y, time.Month(m), d, 0, 0, 0, 0, time.UTC)
 	if t.Day() != d {
-		pyx.PtQFail("fleet_runs.date that is not a calendar date")
+		pyx.Fail("fleet_runs.date that is not a calendar date")
 	}
 	return t.UnixMicro()
 }
@@ -211,7 +211,7 @@ func faColText(v any, def, what string) string {
 	}
 	s, ok := v.(string)
 	if !ok {
-		pyx.PtQFail(what + " that is not text")
+		pyx.Fail(what + " that is not text")
 	}
 	s, _ = faColStr(s)
 	if s == "" {
@@ -239,11 +239,11 @@ func (e *faEnv) faAuditRuns(days int64, system string, hasSystem bool) ([]string
 	for _, row := range rows {
 		sys, ok := faColStr(row[0])
 		if !ok {
-			pyx.PtQFail("fleet_runs.system that is NULL")
+			pyx.Fail("fleet_runs.system that is NULL")
 		}
 		date, ok := faColStr(row[1])
 		if !ok || date == "" {
-			pyx.PtQFail("fleet_runs.date that is empty")
+			pyx.Fail("fleet_runs.date that is empty")
 		}
 		model := ""
 		if row[7] != nil {
@@ -284,7 +284,7 @@ func (e *faEnv) cmdAudit(args []string) *faResult {
 		return r
 	}
 	if !settings.SsStructExists(e.dbPath) {
-		return &faResult{stdout: keepwarm.McCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
+		return &faResult{stdout: keepwarm.McCmdText(platform.PluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	order, by := e.faAuditRuns(days, system, hasSystem)
 	var all []*faRun
@@ -338,13 +338,13 @@ func (e *faEnv) cmdAudit(args []string) *faResult {
 
 // faAuditText is cmd_audit's text report (it sorts the findings in place,
 // as Python does, after the --json branch would have printed them unsorted).
-func (e *faEnv) faAuditText(findings []*faFinding, unpriced pyx.JsonObj) string {
+func (e *faEnv) faAuditText(findings []*faFinding, unpriced pyx.Dict) string {
 	var l faLines
 	l.p("\n  Fleet Audit: Waste Pattern Analysis")
 	l.p("  " + strings.Repeat("=", 50))
 	if len(unpriced) > 0 {
 		names := strings.Join(faSortedKeys(unpriced), ", ")
-		l.p("  ⚠ Unpriced: " + maint.MtItoa(faSumCounts(unpriced)) + " session(s) on " + names + " counted at $0.00 (unknown, not free).")
+		l.p("  ⚠ Unpriced: " + maint.Itoa(faSumCounts(unpriced)) + " session(s) on " + names + " counted at $0.00 (unknown, not free).")
 		l.p("    Costs and waste figures below UNDERSTATE these. Add rates to " + e.dbDir + `\pricing.json` + ".")
 	}
 	if len(findings) == 0 {
@@ -367,12 +367,12 @@ func (e *faEnv) faAuditText(findings []*faFinding, unpriced pyx.JsonObj) string 
 	total := pyx.SumN(usds...)
 	for i, f := range sorted {
 		l.p("\n  " + faItoa(i+1) + ". [" + cmdmisc.McPadRight(strings.ToUpper(f.severity), 8) + "] " + f.description)
-		l.p("     System: " + f.system + " | Tier " + maint.MtItoa(f.tier) + " | Confidence: " + faPct0(f.confidence))
+		l.p("     System: " + f.system + " | Tier " + maint.Itoa(f.tier) + " | Confidence: " + faPct0(f.confidence))
 		if f.usd.Float() > 0 {
 			l.p("     Est. waste: $" + faF(f.usd.Float(), 2) + "/month")
 		}
 		if f.tokens > 0 {
-			l.p("     Tokens: " + maint.MtComma(f.tokens) + "/month")
+			l.p("     Tokens: " + maint.Comma(f.tokens) + "/month")
 		}
 		l.p("     Fix: " + f.recommendation)
 		if f.fix != "" {
@@ -398,7 +398,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 		return r
 	}
 	if !settings.SsStructExists(e.dbPath) {
-		return &faResult{stdout: keepwarm.McCmdText(platform.PtPluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
+		return &faResult{stdout: keepwarm.McCmdText(platform.PluginRoot, "  No fleet.db found. Run 'fleet.py scan' first.\n"), code: 1}
 	}
 	cutoff := faYMD(faSince(time.Now(), days))
 	where := "WHERE date >= ?"
@@ -436,7 +436,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 		totalCost, totalWaste := pyx.I(0), pyx.I(0)
 		for _, row := range stats {
 			cost := faOr0(row[4])
-			systems = append(systems, pyx.JsonObj{
+			systems = append(systems, pyx.Dict{
 				{K: "system", V: faColAny(row[0])},
 				{K: "runs", V: faColAny(row[1])},
 				{K: "total_input", V: faOr0(row[2]).Value()},
@@ -451,7 +451,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 		}
 		for _, wr := range waste {
 			usd := faOr0(wr[4])
-			findings = append(findings, pyx.JsonObj{
+			findings = append(findings, pyx.Dict{
 				{K: "system", V: faColAny(wr[0])},
 				{K: "type", V: faColAny(wr[1])},
 				{K: "severity", V: faColAny(wr[2])},
@@ -461,7 +461,7 @@ func (e *faEnv) cmdReport(args []string) *faResult {
 			})
 			totalWaste = pyx.AddN(totalWaste, usd)
 		}
-		stdout = quality.JsonDumpsIndent(pyx.JsonObj{
+		stdout = quality.JsonDumpsIndent(pyx.Dict{
 			{K: "period_days", V: days},
 			{K: "systems", V: systems},
 			{K: "waste_findings", V: findings},
@@ -482,11 +482,11 @@ func faReportText(days int64, stats, waste [][]any) string {
 	var l faLines
 	l.p("\n  Fleet Report")
 	l.p("  " + strings.Repeat("=", 60))
-	l.p("  Period: last " + maint.MtItoa(days) + " days")
+	l.p("  Period: last " + maint.Itoa(days) + " days")
 	totalCost := pyx.Fl(0.0)
 	totalRuns := int64(0)
 	for _, row := range stats {
-		system := pyx.PtQStr(faColAny(row[0]))
+		system := pyx.Str(faColAny(row[0]))
 		runs := faColInt(row[1])
 		cost := faOr0(row[4])
 		empty, abandoned := faOr0(row[5]), faOr0(row[6])
@@ -498,7 +498,7 @@ func faReportText(days int64, stats, waste [][]any) string {
 			name = "Claude Code"
 		}
 		l.p("\n  " + name)
-		l.p("    Runs: " + maint.MtItoa(runs) + " (" + faOr0(row[8]).Str() + " active days)")
+		l.p("    Runs: " + maint.Itoa(runs) + " (" + faOr0(row[8]).Str() + " active days)")
 		l.p("    Tokens: " + faComma(faOr0(row[2])) + " input / " + faComma(faOr0(row[3])) + " output")
 		l.p("    Cost: $" + faF(cost.Float(), 2))
 		if empty.Truthy() {
@@ -513,14 +513,14 @@ func faReportText(days int64, stats, waste [][]any) string {
 		}
 	}
 	l.p("\n  " + strings.Repeat("=", 60))
-	l.p("  Total: " + maint.MtItoa(totalRuns) + " runs, $" + faF(totalCost.Float(), 2))
+	l.p("  Total: " + maint.Itoa(totalRuns) + " runs, $" + faF(totalCost.Float(), 2))
 	if len(waste) > 0 {
 		usds := make([]pyx.Num, len(waste))
 		for i, wr := range waste {
 			usds[i] = faOr0(wr[4])
 		}
 		l.p("\n  Waste detected: $" + faF(pyx.SumN(usds...).Float(), 2) + "/month potential savings")
-		l.p(keepwarm.McCmdText(platform.PtPluginRoot, "  Run 'fleet.py audit' for detailed recommendations."))
+		l.p(keepwarm.McCmdText(platform.PluginRoot, "  Run 'fleet.py audit' for detailed recommendations."))
 	}
 	l.p("")
 	return l.String()

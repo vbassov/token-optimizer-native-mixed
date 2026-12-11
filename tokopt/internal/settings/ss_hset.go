@@ -108,7 +108,7 @@ func ssHSetIter(v any) ([]any, bool) {
 	switch x := v.(type) {
 	case []any:
 		return x, true
-	case pyx.JsonObj:
+	case pyx.Dict:
 		out := make([]any, len(x))
 		for i, kv := range x {
 			out[i] = kv.K
@@ -139,7 +139,7 @@ func ssHSetCmdIsOurs(v any) bool {
 	case nil, bool, json.Number, float64:
 		return false
 	}
-	pyx.PtQFail("hook_heal_command_repr")
+	pyx.Fail("hook_heal_command_repr")
 	return false
 }
 
@@ -151,7 +151,7 @@ func ssHSetHasAnyTOHooks(c *SsCtx) bool {
 	if len(current) == 0 {
 		return false
 	}
-	hooks, ok := pyx.PtQGet(current, "hooks", pyx.JsonObj{}).(pyx.JsonObj)
+	hooks, ok := pyx.DictGetOr(current, "hooks", pyx.Dict{}).(pyx.Dict)
 	if !ok {
 		return false // .items() on a non-dict
 	}
@@ -161,20 +161,20 @@ func ssHSetHasAnyTOHooks(c *SsCtx) bool {
 			return false
 		}
 		for _, g := range groups {
-			grp, ok := g.(pyx.JsonObj)
+			grp, ok := g.(pyx.Dict)
 			if !ok {
 				return false
 			}
-			hs, ok := ssHSetIter(pyx.PtQGet(grp, "hooks", []any{}))
+			hs, ok := ssHSetIter(pyx.DictGetOr(grp, "hooks", []any{}))
 			if !ok {
 				return false
 			}
 			for _, h := range hs {
-				ho, ok := h.(pyx.JsonObj)
+				ho, ok := h.(pyx.Dict)
 				if !ok {
 					return false
 				}
-				if ssHSetCmdIsOurs(pyx.PtQGet(ho, "command", "")) {
+				if ssHSetCmdIsOurs(pyx.DictGetOr(ho, "command", "")) {
 					return true
 				}
 			}
@@ -213,7 +213,7 @@ func ssHSetReprHas(v any, needle string) bool {
 				return true
 			}
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if strings.Contains(kv.K, needle) || ssHSetReprHas(kv.V, needle) {
 				return true
@@ -229,11 +229,11 @@ func ssHSetCloudKitOwnsHooks(c *SsCtx) bool {
 		return true
 	}
 	current, _ := SsSettingsReadForWrite(c)
-	hv := pyx.PtQGet(current, "hooks", nil)
+	hv := pyx.DictGetOr(current, "hooks", nil)
 	if !pyx.PtQTruthy(hv) {
 		return false
 	}
-	hooks, ok := hv.(pyx.JsonObj)
+	hooks, ok := hv.(pyx.Dict)
 	if !ok {
 		return false
 	}
@@ -243,11 +243,11 @@ func ssHSetCloudKitOwnsHooks(c *SsCtx) bool {
 			continue
 		}
 		for _, g := range groups {
-			grp, isObj := g.(pyx.JsonObj)
+			grp, isObj := g.(pyx.Dict)
 			if !isObj {
 				continue
 			}
-			inner := pyx.PtQGet(grp, "hooks", nil)
+			inner := pyx.DictGetOr(grp, "hooks", nil)
 			if !pyx.PtQTruthy(inner) {
 				continue
 			}
@@ -256,7 +256,7 @@ func ssHSetCloudKitOwnsHooks(c *SsCtx) bool {
 				return false // a truthy number / True is not iterable: caught
 			}
 			for _, h := range hs {
-				if ho, isObj := h.(pyx.JsonObj); isObj && ssHSetReprHas(pyx.PtQGet(ho, "command", ""), ssHSetCloudKitMarker) {
+				if ho, isObj := h.(pyx.Dict); isObj && ssHSetReprHas(pyx.DictGetOr(ho, "command", ""), ssHSetCloudKitMarker) {
 					return true
 				}
 			}
@@ -282,11 +282,11 @@ type ssHSetResult struct {
 
 // ssHSetHook is one hook dict of current_hooks: shared by the group that
 // holds it and the identity index, so an in-place replace is seen by both.
-type ssHSetHook struct{ obj pyx.JsonObj }
+type ssHSetHook struct{ obj pyx.Dict }
 
 // ssHSetGroup is one handler group of an event setup_all_hooks touches.
 type ssHSetGroup struct {
-	obj     pyx.JsonObj // the group's keys in order ("hooks" is rebuilt from hooks)
+	obj     pyx.Dict // the group's keys in order ("hooks" is rebuilt from hooks)
 	matcher string
 	hooks   []*ssHSetHook
 	listed  bool // "hooks" holds a list (or setdefault made one)
@@ -300,17 +300,17 @@ type ssHSetEvent struct {
 	groups []*ssHSetGroup
 }
 
-func ssHSetConvertGroup(grp pyx.JsonObj) *ssHSetGroup {
+func ssHSetConvertGroup(grp pyx.Dict) *ssHSetGroup {
 	g := &ssHSetGroup{obj: SsObjCopy(grp)}
-	switch m := pyx.PtQGet(grp, "matcher", "").(type) {
+	switch m := pyx.DictGetOr(grp, "matcher", "").(type) {
 	case string:
 		g.matcher = m
-	case []any, pyx.JsonObj:
+	case []any, pyx.Dict:
 		ssHSetRaiseNow() // existing_ids.setdefault: unhashable
 	default:
-		pyx.PtQFail("hook_heal_matcher_non_str")
+		pyx.Fail("hook_heal_matcher_non_str")
 	}
-	hv, has := pyx.JsonObjGet(grp, "hooks")
+	hv, has := pyx.DictGet(grp, "hooks")
 	if !has {
 		return g
 	}
@@ -318,7 +318,7 @@ func ssHSetConvertGroup(grp pyx.JsonObj) *ssHSetGroup {
 	case []any:
 		g.listed = true
 		for _, h := range x {
-			ho, ok := h.(pyx.JsonObj)
+			ho, ok := h.(pyx.Dict)
 			if !ok {
 				ssHSetRaiseNow() // h.get on a non-dict
 			}
@@ -330,7 +330,7 @@ func ssHSetConvertGroup(grp pyx.JsonObj) *ssHSetGroup {
 			g.raw = true
 			return g
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		if len(x) == 0 {
 			g.raw = true
 			return g
@@ -345,7 +345,7 @@ func ssHSetConvertEvent(v any) *ssHSetEvent {
 	case []any:
 		ev := &ssHSetEvent{list: true}
 		for _, g := range x {
-			grp, ok := g.(pyx.JsonObj)
+			grp, ok := g.(pyx.Dict)
 			if !ok {
 				ssHSetRaiseNow()
 			}
@@ -356,7 +356,7 @@ func ssHSetConvertEvent(v any) *ssHSetEvent {
 		if x == "" {
 			return &ssHSetEvent{raw: v}
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		if len(x) == 0 {
 			return &ssHSetEvent{raw: v}
 		}
@@ -385,22 +385,22 @@ func (ev *ssHSetEvent) build() any {
 }
 
 // ssHSetHooksDict is dict(current.get("hooks", {})).
-func ssHSetHooksDict(current pyx.JsonObj) pyx.JsonObj {
-	hv, has := pyx.JsonObjGet(current, "hooks")
+func ssHSetHooksDict(current pyx.Dict) pyx.Dict {
+	hv, has := pyx.DictGet(current, "hooks")
 	if !has {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	switch x := hv.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return SsObjCopy(x)
 	case []any:
 		if len(x) == 0 {
-			return pyx.JsonObj{}
+			return pyx.Dict{}
 		}
-		pyx.PtQFail("hook_heal_hooks_pairs") // dict() of a list of pairs
+		pyx.Fail("hook_heal_hooks_pairs") // dict() of a list of pairs
 	case string:
 		if x == "" {
-			return pyx.JsonObj{}
+			return pyx.Dict{}
 		}
 	}
 	ssHSetRaiseNow() // TypeError / ValueError
@@ -439,15 +439,15 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 	if !ok {
 		return failed
 	}
-	ph, isObj := pv.(pyx.JsonObj)
+	ph, isObj := pv.(pyx.Dict)
 	if !isObj {
 		return failed
 	}
-	dv := pyx.PtQGet(ph, "hooks", pyx.JsonObj{})
+	dv := pyx.DictGetOr(ph, "hooks", pyx.Dict{})
 	if !pyx.PtQTruthy(dv) {
 		return ssHSetResult{}
 	}
-	desired, isObj := dv.(pyx.JsonObj)
+	desired, isObj := dv.(pyx.Dict)
 	if !isObj {
 		return failed // .items() on a list / str
 	}
@@ -455,7 +455,7 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 	sp := SsSettingsPath(c)
 	current, ok := SsSettingsReadForWrite(c)
 	if !ok {
-		current = pyx.JsonObj{}
+		current = pyx.Dict{}
 	}
 	if len(current) == 0 {
 		if st, err := os.Stat(sp); err == nil && st.Size() > 0 {
@@ -471,9 +471,9 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 	var written []any
 	for _, dev := range desired {
 		if !SsObjHas(curHooks, dev.K) {
-			curHooks = append(curHooks, pyx.JsonKV{K: dev.K, V: []any{}})
+			curHooks = append(curHooks, pyx.DictItem{K: dev.K, V: []any{}})
 		}
-		ev := ssHSetConvertEvent(pyx.PtQGet(curHooks, dev.K, nil))
+		ev := ssHSetConvertEvent(pyx.DictGetOr(curHooks, dev.K, nil))
 		events[dev.K] = ev
 		index := map[string]map[string]*ssHSetHook{} // matcher -> identity -> (last) hook
 		for _, g := range ev.groups {
@@ -481,7 +481,7 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 				index[g.matcher] = map[string]*ssHSetHook{}
 			}
 			for _, h := range g.hooks {
-				if id := ssIdentityOf(pyx.PtQGet(h.obj, "command", "")); id != "" {
+				if id := ssIdentityOf(pyx.DictGetOr(h.obj, "command", "")); id != "" {
 					index[g.matcher][id] = h
 				}
 			}
@@ -491,24 +491,24 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 			ssHSetRaiseNow()
 		}
 		for _, dg := range dgroups {
-			grp, isObj := dg.(pyx.JsonObj)
+			grp, isObj := dg.(pyx.Dict)
 			if !isObj {
 				ssHSetRaiseNow()
 			}
-			matcher, isStr := pyx.PtQGet(grp, "matcher", "").(string)
+			matcher, isStr := pyx.DictGetOr(grp, "matcher", "").(string)
 			if !isStr {
-				pyx.PtQFail("hook_heal_plugin_matcher_non_str")
+				pyx.Fail("hook_heal_plugin_matcher_non_str")
 			}
-			hl, isList := pyx.PtQGet(grp, "hooks", []any{}).([]any)
+			hl, isList := pyx.DictGetOr(grp, "hooks", []any{}).([]any)
 			if !isList {
-				pyx.PtQFail("hook_heal_plugin_hooks_not_list")
+				pyx.Fail("hook_heal_plugin_hooks_not_list")
 			}
 			for _, h := range hl {
-				ho, isObj := h.(pyx.JsonObj)
+				ho, isObj := h.(pyx.Dict)
 				if !isObj {
 					ssHSetRaiseNow()
 				}
-				tv := pyx.PtQGet(ho, "command", "")
+				tv := pyx.DictGetOr(ho, "command", "")
 				resolved := tv
 				if pyx.PtQTruthy(tv) {
 					s, isStr := tv.(string)
@@ -519,13 +519,13 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 				}
 				ident := ssIdentityOf(resolved)
 				if eh := index[matcher][ident]; ident != "" && eh != nil {
-					existing, isStr := pyx.PtQGet(eh.obj, "command", "").(string)
+					existing, isStr := pyx.DictGetOr(eh.obj, "command", "").(string)
 					if !isStr {
-						pyx.PtQFail("hook_heal_existing_command_non_str")
+						pyx.Fail("hook_heal_existing_command_non_str")
 					}
 					rs := resolved.(string)
 					if pyx.HookTextUnsure(existing) {
-						pyx.PtQFail("hook_heal_command_unicode")
+						pyx.Fail("hook_heal_command_unicode")
 					}
 					// a front-door verb line names its root, as a script path did
 					hasPath := strings.Contains(existing, ".py") || strings.Contains(rs, ".py") ||
@@ -563,9 +563,9 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 					}
 				}
 				if target == nil {
-					target = &ssHSetGroup{obj: pyx.JsonObj{{K: "hooks", V: []any{}}}, matcher: matcher, listed: true}
+					target = &ssHSetGroup{obj: pyx.Dict{{K: "hooks", V: []any{}}}, matcher: matcher, listed: true}
 					if matcher != "" {
-						target.obj = append(target.obj, pyx.JsonKV{K: "matcher", V: matcher})
+						target.obj = append(target.obj, pyx.DictItem{K: "matcher", V: matcher})
 					}
 					ev.groups = append(ev.groups, target)
 				}
@@ -588,10 +588,10 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 		return ssHSetResult{}
 	}
 
-	newHooks := make(pyx.JsonObj, 0, len(curHooks))
+	newHooks := make(pyx.Dict, 0, len(curHooks))
 	for _, kv := range curHooks {
 		if ev, ok := events[kv.K]; ok {
-			newHooks = append(newHooks, pyx.JsonKV{K: kv.K, V: ev.build()})
+			newHooks = append(newHooks, pyx.DictItem{K: kv.K, V: ev.build()})
 		} else {
 			newHooks = append(newHooks, kv)
 		}

@@ -104,8 +104,8 @@ func TestWriteFileAtomicRemovesTempOnFailure(t *testing.T) {
 	if err == nil {
 		t.Fatal("replace over a held file succeeded")
 	}
-	if d > platform.PtAtomicReplaceWait+100*time.Millisecond {
-		t.Fatalf("waited %v, budget %v", d, platform.PtAtomicReplaceWait)
+	if d > platform.AtomicReplaceWait+100*time.Millisecond {
+		t.Fatalf("waited %v, budget %v", d, platform.AtomicReplaceWait)
 	}
 	if got, _ := os.ReadFile(p); string(got) != "old" {
 		t.Fatalf("target changed to %q", got)
@@ -165,7 +165,7 @@ func TestWriteFileAtomicViaNamedTemp(t *testing.T) {
 		}
 		return name()
 	}
-	if err := platform.WriteFileAtomicVia(dest, clashFirst, []byte("two"), 0o600, platform.PtSyncNone); err != nil {
+	if err := platform.WriteFileAtomicVia(dest, clashFirst, []byte("two"), 0o600, platform.SyncNone); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := os.ReadFile(dest); string(got) != "two" {
@@ -313,7 +313,7 @@ func TestWriteFileAtomicLongPath(t *testing.T) {
 }
 
 func TestAtomicTempName(t *testing.T) {
-	name := filepath.Base(platform.PtAtomicTempName(`C:\x\hook-status.json`))
+	name := filepath.Base(platform.AtomicTempName(`C:\x\hook-status.json`))
 	if !platform.IsAtomicTempName(name) {
 		t.Fatalf("%q not recognised", name)
 	}

@@ -7,5 +7,5 @@ import (
 // PtCompressionLogSure: the redactions inside log_compression_event are
 // certain (no custom patterns, status file path known).
 func PtCompressionLogSure() bool {
-	return !redact.CustomRedactionInPlay() && redact.PtRedactStatusSure()
+	return !redact.CustomInPlay() && redact.StatusSure()
 }

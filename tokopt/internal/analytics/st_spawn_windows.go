@@ -49,6 +49,6 @@ func StLogSpawnFailure(snap, msg string) {
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
-	_ = platform.PtAppendLog(filepath.Join(dir, "spawn-failures.log"),
-		[]byte(time.Now().Format("2006-01-02T15:04:05")+" "+msg+"\r\n"), 0o666, collect.ColBfAppendLogMax+1)
+	_ = platform.AppendLog(filepath.Join(dir, "spawn-failures.log"),
+		[]byte(time.Now().Format("2006-01-02T15:04:05")+" "+msg+"\r\n"), 0o666, collect.BfAppendLogMax+1)
 }

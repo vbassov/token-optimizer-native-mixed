@@ -27,20 +27,20 @@ type dbSvCoreSum struct {
 	// verbosity_steer_estimated, resume_lean_estimated, checkpoint_restore_estimated,
 	// verbosity_output_estimated): Python puts them between period_days and
 	// repriced_to_session_mix. On the except branch it is the zero summary.
-	Out pyx.JsonObj
+	Out pyx.Dict
 	// Popped is _net_realized_savings' popped dict: name -> entry (nil for None), in pop order.
-	Popped pyx.JsonObj
+	Popped pyx.Dict
 	Cutoff string
 	Failed bool // the except branch: every estimator key is None
 }
 
 // dbSvCoreSavingsSummary is _get_savings_summary(days, since), memoized per build.
-func dbSvCoreSavingsSummary(c *dbcore.DbCtx, days int64, since string) dbSvCoreSum {
-	defer dbcore.DbGuard(dbcore.DbSvCoreGuard)
+func dbSvCoreSavingsSummary(c *dbcore.Ctx, days int64, since string) dbSvCoreSum {
+	defer dbcore.Guard(dbcore.DbSvCoreGuard)
 	key := "db_sv_core.summary:" + strconv.FormatInt(days, 10) + ":" + since
 	s := c.Memo(key, func() any { return dbSvCoreSummaryCompute(c, days, since) }).(dbSvCoreSum)
-	s.Out = dbcore.DbCopy(s.Out).(pyx.JsonObj)
-	s.Popped = dbcore.DbCopy(s.Popped).(pyx.JsonObj)
+	s.Out = dbcore.Copy(s.Out).(pyx.Dict)
+	s.Popped = dbcore.Copy(s.Popped).(pyx.Dict)
 	return s
 }
 
@@ -60,7 +60,7 @@ var dbSvCorePopNames = []string{
 	"autocompact_window_estimated", "nudge_followed",
 }
 
-func dbSvCoreSummaryCompute(c *dbcore.DbCtx, days int64, since string) dbSvCoreSum {
+func dbSvCoreSummaryCompute(c *dbcore.Ctx, days int64, since string) dbSvCoreSum {
 	// autocompact_advice.refresh_if_allowed only runs inside dashboard-server.py.
 	db := dbSvCoreDB(c)
 	dbSvEstNudgeResolve(c) // nudge_followthrough.resolve(facade, conn): db_sv_est_nudge_windows.go
@@ -68,20 +68,20 @@ func dbSvCoreSummaryCompute(c *dbcore.DbCtx, days int64, since string) dbSvCoreS
 	if cutoff == "" {
 		cutoff = DbSvCoreCutoffISO(c, days)
 	}
-	zero := dbSvCoreSum{Cutoff: cutoff, Failed: true, Popped: pyx.JsonObj{}, Out: pyx.JsonObj{
+	zero := dbSvCoreSum{Cutoff: cutoff, Failed: true, Popped: pyx.Dict{}, Out: pyx.Dict{
 		{K: "total_tokens", V: int64(0)}, {K: "total_cost_usd", V: 0.0}, {K: "total_events", V: int64(0)},
-		{K: "by_category", V: pyx.JsonObj{}}, {K: "daily_avg_usd", V: 0.0}, {K: "period_days", V: days},
+		{K: "by_category", V: pyx.Dict{}}, {K: "daily_avg_usd", V: 0.0}, {K: "period_days", V: days},
 		{K: "repriced_to_session_mix", V: false}, {K: "reprice_detail", V: nil},
 	}}
 	var rows []dbSvCoreRow
-	var rep dbcore.DbPricingReprice
+	var rep dbcore.PricingReprice
 	if dbSvCoreTry(func() {
 		rows = dbSvCoreSavingsRows(db, cutoff)
-		rep = dbcore.DbPricingSessionModelReprice(c, db, cutoff, nil, false)
+		rep = dbcore.PricingSessionModelReprice(c, db, cutoff, nil, false)
 	}) {
 		return zero
 	}
-	var deltas []dbcore.DbPricingRepriceDelta
+	var deltas []dbcore.PricingRepriceDelta
 	for _, d := range rep.Deltas {
 		if d.EventType != "nudge_followed" && d.EventType != "autocompact_window_estimated" {
 			deltas = append(deltas, d)
@@ -93,9 +93,9 @@ func dbSvCoreSummaryCompute(c *dbcore.DbCtx, days int64, since string) dbSvCoreS
 	if days > 0 {
 		daily = pyx.DivN(pyx.Fl(net.TotalCost), pyx.I(days))
 	}
-	labels := pyx.JsonObj{}
+	labels := pyx.Dict{}
 	for _, kv := range net.ByCategory {
-		labels = append(labels, pyx.JsonKV{K: kv.K, V: DbSvCoreLabel(kv.K)})
+		labels = append(labels, pyx.DictItem{K: kv.K, V: DbSvCoreLabel(kv.K)})
 	}
 	unpriced := int64(0)
 	if rep.HasUnpriced {
@@ -105,7 +105,7 @@ func dbSvCoreSummaryCompute(c *dbcore.DbCtx, days int64, since string) dbSvCoreS
 	for i, d := range deltas {
 		usd[i] = pyx.Fl(d.USD)
 	}
-	out := pyx.JsonObj{
+	out := pyx.Dict{
 		{K: "total_tokens", V: net.TotalTokens},
 		{K: "total_cost_usd", V: pyx.RoundN(pyx.Fl(net.TotalCost), 4).F},
 		{K: "total_events", V: net.TotalEvents},
@@ -114,7 +114,7 @@ func dbSvCoreSummaryCompute(c *dbcore.DbCtx, days int64, since string) dbSvCoreS
 		{K: "daily_avg_usd", V: pyx.RoundN(daily, 4).F},
 		{K: "period_days", V: days},
 		{K: "repriced_to_session_mix", V: net.Repriced},
-		{K: "reprice_detail", V: pyx.JsonObj{
+		{K: "reprice_detail", V: pyx.Dict{
 			{K: "repriced_tokens", V: rep.Repriced},
 			{K: "unmeasured_tokens", V: rep.Unmeasured},
 			{K: "unpriced_tokens", V: unpriced},
@@ -127,15 +127,15 @@ func dbSvCoreSummaryCompute(c *dbcore.DbCtx, days int64, since string) dbSvCoreS
 
 // dbSvCoreSavingsRows is the summary's savings_events aggregate (counted view, re-expand
 // split when the table has a detail column). A sqlite3 error is thrown.
-func dbSvCoreSavingsRows(db *platform.SqlDB, cutoff string) []dbSvCoreRow {
+func dbSvCoreSavingsRows(db *platform.SQLDB, cutoff string) []dbSvCoreRow {
 	table := store.ColCountedTable(db, "savings_events")
-	cols, err := dbcore.DbPricingColumns(db, table)
+	cols, err := dbcore.PricingColumns(db, table)
 	if err != nil {
 		dbSvCoreThrow("sqlite3.Error")
 	}
 	expr := "event_type"
 	if cols["detail"] {
-		expr = dbcore.DbPricingReexpandType("")
+		expr = dbcore.PricingReexpandType("")
 	}
 	res, err := db.Query("SELECT "+expr+", "+
 		"SUM(CASE WHEN event_type = 'checkpoint_restore' AND COALESCE(tokens_saved, 0) <= 0 THEN 0 ELSE 1 END) as cnt, "+
@@ -146,13 +146,13 @@ func dbSvCoreSavingsRows(db *platform.SqlDB, cutoff string) []dbSvCoreRow {
 	}
 	out := make([]dbSvCoreRow, 0, len(res))
 	for _, r := range res {
-		et, ok := dbcore.DbPricingSQLText(r[0], "savings_event_type")
+		et, ok := dbcore.PricingSQLText(r[0], "savings_event_type")
 		if !ok {
-			pyx.PtQFail("db_sv_core_event_type_null") // a None dict key: not reproduced
+			pyx.Fail("db_sv_core_event_type_null") // a None dict key: not reproduced
 		}
 		cnt, isInt := r[1].(int64)
 		if !isInt {
-			pyx.PtQFail("db_sv_core_event_count_type")
+			pyx.Fail("db_sv_core_event_count_type")
 		}
 		row := dbSvCoreRow{EventType: et, Events: cnt, Cost: pyx.Fl(0.0)}
 		switch x := r[2].(type) {
@@ -160,7 +160,7 @@ func dbSvCoreSavingsRows(db *platform.SqlDB, cutoff string) []dbSvCoreRow {
 		case int64:
 			row.Tokens = x
 		default:
-			pyx.PtQFail("db_sv_core_tokens_not_int") // REAL tokens_saved: float totals not reproduced
+			pyx.Fail("db_sv_core_tokens_not_int") // REAL tokens_saved: float totals not reproduced
 		}
 		switch x := r[3].(type) {
 		case nil:
@@ -173,7 +173,7 @@ func dbSvCoreSavingsRows(db *platform.SqlDB, cutoff string) []dbSvCoreRow {
 				row.Cost = pyx.Fl(x)
 			}
 		default:
-			pyx.PtQFail("db_sv_core_cost_type")
+			pyx.Fail("db_sv_core_cost_type")
 		}
 		out = append(out, row)
 	}
@@ -185,22 +185,22 @@ func dbSvCoreSavingsRows(db *platform.SqlDB, cutoff string) []dbSvCoreRow {
 // dbSvCoreNet is the (by_category, total_tokens, total_cost, total_events, popped,
 // repriced_to_session_mix) tuple of _net_realized_savings.
 type dbSvCoreNet struct {
-	ByCategory  pyx.JsonObj
+	ByCategory  pyx.Dict
 	TotalTokens int64
 	TotalCost   float64
 	TotalEvents int64
-	Popped      pyx.JsonObj
+	Popped      pyx.Dict
 	Repriced    bool
 }
 
 // dbSvCoreNetRealized mirrors savings._net_realized_savings(rows, reprice_deltas); deltas are
 // the reprice dict's (event_type, usd) items in order (by_day off).
-func dbSvCoreNetRealized(rows []dbSvCoreRow, deltas []dbcore.DbPricingRepriceDelta) dbSvCoreNet {
-	byCat := pyx.JsonObj{}
+func dbSvCoreNetRealized(rows []dbSvCoreRow, deltas []dbcore.PricingRepriceDelta) dbSvCoreNet {
+	byCat := pyx.Dict{}
 	tt, te := int64(0), int64(0)
 	tc := pyx.Fl(0.0)
 	for _, r := range rows {
-		byCat = quality.JsonObjSet(byCat, r.EventType, pyx.JsonObj{
+		byCat = quality.JsonObjSet(byCat, r.EventType, pyx.Dict{
 			{K: "events", V: r.Events}, {K: "tokens_saved", V: r.Tokens}, {K: "cost_saved_usd", V: pyx.RoundN(r.Cost, 4).Value()},
 		})
 		tt = pyx.AddN(pyx.I(tt), pyx.I(r.Tokens)).I
@@ -211,38 +211,38 @@ func dbSvCoreNetRealized(rows []dbSvCoreRow, deltas []dbcore.DbPricingRepriceDel
 
 	repriced := false
 	for _, d := range deltas {
-		v, ok := pyx.JsonObjGet(byCat, d.EventType)
+		v, ok := pyx.DictGet(byCat, d.EventType)
 		if !ok || !pyx.PtQTruthy(v) {
 			continue
 		}
 		cur := dbSvCoreFloatOr0(dbSvCoreDictGet(v, "cost_saved_usd", 0.0))
-		byCat = quality.JsonObjSet(byCat, d.EventType, quality.JsonObjSet(v.(pyx.JsonObj), "cost_saved_usd", pyx.RoundN(pyx.Fl(float64(cur+d.USD)), 4).F))
+		byCat = quality.JsonObjSet(byCat, d.EventType, quality.JsonObjSet(v.(pyx.Dict), "cost_saved_usd", pyx.RoundN(pyx.Fl(float64(cur+d.USD)), 4).F))
 		total = float64(total + d.USD)
 		repriced = true
 	}
 
-	popped := pyx.JsonObj{}
+	popped := pyx.Dict{}
 	for _, name := range dbSvCorePopNames {
-		v, ok := pyx.JsonObjGet(byCat, name)
+		v, ok := pyx.DictGet(byCat, name)
 		if ok {
 			byCat = dbSvCoreDel(byCat, name)
 		}
-		popped = append(popped, pyx.JsonKV{K: name, V: v})
+		popped = append(popped, pyx.DictItem{K: name, V: v})
 		if ok && pyx.PtQTruthy(v) {
-			tt = pyx.SubN(pyx.I(tt), pyx.I(dbcore.DbPricingPyInt(dbSvCoreDictGet(v, "tokens_saved", nil)))).I
+			tt = pyx.SubN(pyx.I(tt), pyx.I(dbcore.PricingPyInt(dbSvCoreDictGet(v, "tokens_saved", nil)))).I
 			total = float64(total - dbSvCoreFloatOr0(dbSvCoreDictGet(v, "cost_saved_usd", nil)))
-			te = pyx.SubN(pyx.I(te), pyx.I(dbcore.DbPricingPyInt(dbSvCoreDictGet(v, "events", nil)))).I
+			te = pyx.SubN(pyx.I(te), pyx.I(dbcore.PricingPyInt(dbSvCoreDictGet(v, "events", nil)))).I
 		}
 	}
 
 	// Bash archive expansions reverse Bash output savings, not MCP replacements.
-	if v, ok := pyx.JsonObjGet(byCat, "bash_archive_reexpand"); ok && pyx.PtQTruthy(v) {
-		bt := dbcore.DbPricingPyInt(dbSvCoreDictGet(v, "tokens_saved", nil))
+	if v, ok := pyx.DictGet(byCat, "bash_archive_reexpand"); ok && pyx.PtQTruthy(v) {
+		bt := dbcore.PricingPyInt(dbSvCoreDictGet(v, "tokens_saved", nil))
 		bc := dbSvCoreFloatOr0(dbSvCoreDictGet(v, "cost_saved_usd", nil))
 		tt = pyx.SubN(pyx.I(tt), pyx.MulN(pyx.I(2), pyx.I(bt))).I
 		total = float64(total - float64(2*bc))
-		te = pyx.SubN(pyx.I(te), pyx.I(dbcore.DbPricingPyInt(dbSvCoreDictGet(v, "events", nil)))).I
-		e := quality.JsonObjSet(v.(pyx.JsonObj), "tokens_saved", pyx.SubN(pyx.I(0), pyx.I(bt)).I)
+		te = pyx.SubN(pyx.I(te), pyx.I(dbcore.PricingPyInt(dbSvCoreDictGet(v, "events", nil)))).I
+		e := quality.JsonObjSet(v.(pyx.Dict), "tokens_saved", pyx.SubN(pyx.I(0), pyx.I(bt)).I)
 		byCat = quality.JsonObjSet(byCat, "bash_archive_reexpand", quality.JsonObjSet(e, "cost_saved_usd", -bc))
 	}
 
@@ -257,25 +257,25 @@ func dbSvCoreNetRealized(rows []dbSvCoreRow, deltas []dbcore.DbPricingRepriceDel
 }
 
 // dbSvCoreNetPositiveDebit mirrors limit_units.net_positive_debit(by_category, debit, credit).
-func dbSvCoreNetPositiveDebit(byCat *pyx.JsonObj, debitKey, creditKey string) (int64, float64, int64) {
-	v, ok := pyx.JsonObjGet(*byCat, debitKey)
+func dbSvCoreNetPositiveDebit(byCat *pyx.Dict, debitKey, creditKey string) (int64, float64, int64) {
+	v, ok := pyx.DictGet(*byCat, debitKey)
 	if ok {
 		*byCat = dbSvCoreDel(*byCat, debitKey)
 	}
 	if !ok || !pyx.PtQTruthy(v) {
 		return 0, 0.0, 0
 	}
-	dTok := dbcore.DbPricingPyInt(dbSvCoreDictGet(v, "tokens_saved", int64(0)))
+	dTok := dbcore.PricingPyInt(dbSvCoreDictGet(v, "tokens_saved", int64(0)))
 	dCost := dbSvCoreFloatOr0(dbSvCoreDictGet(v, "cost_saved_usd", 0.0))
-	dEvents := dbcore.DbPricingPyInt(dbSvCoreDictGet(v, "events", int64(0)))
-	cv, has := pyx.JsonObjGet(*byCat, creditKey)
+	dEvents := dbcore.PricingPyInt(dbSvCoreDictGet(v, "events", int64(0)))
+	cv, has := pyx.DictGet(*byCat, creditKey)
 	if !has {
-		cv = pyx.JsonObj{{K: "events", V: int64(0)}, {K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}}
-		*byCat = append(*byCat, pyx.JsonKV{K: creditKey, V: cv})
+		cv = pyx.Dict{{K: "events", V: int64(0)}, {K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}}
+		*byCat = append(*byCat, pyx.DictItem{K: creditKey, V: cv})
 	}
-	cTok := dbcore.DbPricingPyInt(dbSvCoreDictGet(cv, "tokens_saved", int64(0)))
+	cTok := dbcore.PricingPyInt(dbSvCoreDictGet(cv, "tokens_saved", int64(0)))
 	cCost := dbSvCoreFloatOr0(dbSvCoreDictGet(cv, "cost_saved_usd", 0.0))
-	credit := quality.JsonObjSet(cv.(pyx.JsonObj), "tokens_saved", pyx.SubN(pyx.I(cTok), pyx.I(dTok)).I)
+	credit := quality.JsonObjSet(cv.(pyx.Dict), "tokens_saved", pyx.SubN(pyx.I(cTok), pyx.I(dTok)).I)
 	credit = quality.JsonObjSet(credit, "cost_saved_usd", pyx.RoundN(pyx.Fl(float64(cCost-dCost)), 4).F)
 	*byCat = quality.JsonObjSet(*byCat, creditKey, credit)
 	return pyx.MulN(pyx.I(-2), pyx.I(dTok)).I, float64(-2 * dCost), pyx.SubN(pyx.I(0), pyx.I(dEvents)).I
@@ -290,12 +290,12 @@ type dbSvCoreRT struct {
 
 // dbSvCoreApplyRoundTrip mirrors limit_units.apply_round_trip_and_feature_net(summary,
 // counted=None, labels=_SAVINGS_CATEGORY_LABELS, conn=None) and returns the summary.
-func dbSvCoreApplyRoundTrip(summary pyx.JsonObj) pyx.JsonObj {
-	byCat, isObj := pyx.PtQGet(summary, "by_category", nil).(pyx.JsonObj)
+func dbSvCoreApplyRoundTrip(summary pyx.Dict) pyx.Dict {
+	byCat, isObj := pyx.DictGetOr(summary, "by_category", nil).(pyx.Dict)
 	if !isObj {
-		byCat = pyx.JsonObj{}
+		byCat = pyx.Dict{}
 	}
-	rtV, hasRT := pyx.JsonObjGet(byCat, "expand_round_trip")
+	rtV, hasRT := pyx.DictGet(byCat, "expand_round_trip")
 	if hasRT {
 		byCat = dbSvCoreDel(byCat, "expand_round_trip")
 	}
@@ -303,20 +303,20 @@ func dbSvCoreApplyRoundTrip(summary pyx.JsonObj) pyx.JsonObj {
 	var rtKeys []string
 	rtBy := map[string]dbSvCoreRT{}
 	if hasRT && pyx.PtQTruthy(rtV) {
-		rtTok := dbcore.DbPricingPyInt(dbSvCoreDictGet(rtV, "tokens_saved", nil))
+		rtTok := dbcore.PricingPyInt(dbSvCoreDictGet(rtV, "tokens_saved", nil))
 		rtCost := dbSvCoreFloatOr0(dbSvCoreDictGet(rtV, "cost_saved_usd", nil))
 		if rtTok > 0 {
 			rtBy["tool_archive"] = dbSvCoreRT{rtTok, rtCost}
 			rtKeys = append(rtKeys, "tool_archive")
 		} else {
-			rtUnknown = pyx.AddN(pyx.I(rtUnknown), pyx.I(dbcore.DbPricingPyInt(dbSvCoreDictGet(rtV, "events", nil)))).I
+			rtUnknown = pyx.AddN(pyx.I(rtUnknown), pyx.I(dbcore.PricingPyInt(dbSvCoreDictGet(rtV, "events", nil)))).I
 		}
-		rtEv := dbcore.DbPricingPyInt(dbSvCoreDictGet(rtV, "events", nil))
-		tt := dbcore.DbPricingPyInt(pyx.PtQGet(summary, "total_tokens", nil))
+		rtEv := dbcore.PricingPyInt(dbSvCoreDictGet(rtV, "events", nil))
+		tt := dbcore.PricingPyInt(pyx.DictGetOr(summary, "total_tokens", nil))
 		summary = quality.JsonObjSet(summary, "total_tokens", pyx.SubN(pyx.I(tt), pyx.MulN(pyx.I(2), pyx.I(rtTok))).I)
-		tc := dbSvCoreFloatOr0(pyx.PtQGet(summary, "total_cost_usd", nil))
+		tc := dbSvCoreFloatOr0(pyx.DictGetOr(summary, "total_cost_usd", nil))
 		summary = quality.JsonObjSet(summary, "total_cost_usd", pyx.RoundN(pyx.Fl(float64(tc-float64(2*rtCost))), 4).F)
-		te := pyx.SubN(pyx.I(dbcore.DbPricingPyInt(pyx.PtQGet(summary, "total_events", nil))), pyx.I(rtEv))
+		te := pyx.SubN(pyx.I(dbcore.PricingPyInt(pyx.DictGetOr(summary, "total_events", nil))), pyx.I(rtEv))
 		summary = quality.JsonObjSet(summary, "total_events", pyx.MaxN(pyx.I(0), te).I)
 	}
 
@@ -325,24 +325,24 @@ func dbSvCoreApplyRoundTrip(summary pyx.JsonObj) pyx.JsonObj {
 		keys = append(keys, kv.K)
 	}
 	for _, k := range rtKeys {
-		if _, in := pyx.JsonObjGet(byCat, k); !in {
+		if _, in := pyx.DictGet(byCat, k); !in {
 			keys = append(keys, k)
 		}
 	}
-	featureNet := pyx.JsonObj{}
+	featureNet := pyx.Dict{}
 	rr := 0.0 // repeat-read usd: counted=None
 	for _, feat := range keys {
-		ev, inCat := pyx.JsonObjGet(byCat, feat)
-		entry := pyx.JsonObj{}
+		ev, inCat := pyx.DictGet(byCat, feat)
+		entry := pyx.Dict{}
 		if pyx.PtQTruthy(ev) {
-			e, isObj := ev.(pyx.JsonObj)
+			e, isObj := ev.(pyx.Dict)
 			if !isObj {
-				pyx.PtQFail("db_sv_core_entry_not_a_dict")
+				pyx.Fail("db_sv_core_entry_not_a_dict")
 			}
 			entry = e
 		}
-		fwTok := dbcore.DbPricingPyInt(pyx.PtQGet(entry, "tokens_saved", nil))
-		fwUSD := dbSvCoreFloatOr0(pyx.PtQGet(entry, "cost_saved_usd", nil))
+		fwTok := dbcore.PricingPyInt(pyx.DictGetOr(entry, "tokens_saved", nil))
+		fwUSD := dbSvCoreFloatOr0(pyx.DictGetOr(entry, "cost_saved_usd", nil))
 		rt := rtBy[feat]
 		if rt.tok != 0 && inCat {
 			entry = quality.JsonObjSet(entry, "tokens_saved", pyx.SubN(pyx.I(fwTok), pyx.I(rt.tok)).I)
@@ -353,7 +353,7 @@ func dbSvCoreApplyRoundTrip(summary pyx.JsonObj) pyx.JsonObj {
 		if !known {
 			label = dbSvCoreTitle(feat)
 		}
-		featureNet = append(featureNet, pyx.JsonKV{K: feat, V: pyx.JsonObj{
+		featureNet = append(featureNet, pyx.DictItem{K: feat, V: pyx.Dict{
 			{K: "label", V: label},
 			{K: "first_write_tokens", V: fwTok},
 			{K: "repeat_read_tokens", V: int64(0)},

@@ -77,14 +77,14 @@ func RunPostTool(plan settings.HookPlan) int {
 	now := time.Now()
 	switch {
 	case !in.Eof:
-		platform.PtRecordHandOff("stdin", now) // too large, or no EOF in time
+		platform.RecordHandOff("stdin", now) // too large, or no EOF in time
 	case ptNative(in.Buf, now):
 		platform.HookTrace("posttool-native")
 		return 0
 	default:
-		platform.PtRecordHandOff(platform.PtHandOffReason("plan"), now)
+		platform.RecordHandOff(platform.HandOffReason("plan"), now)
 	}
-	redact.RdHandOffNotice(platform.PtTextStdout(os.Stdout))
+	redact.HandOffNotice(platform.TextStdout(os.Stdout))
 	return 0
 }
 

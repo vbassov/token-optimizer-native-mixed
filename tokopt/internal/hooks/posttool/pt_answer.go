@@ -55,7 +55,7 @@ func Drop(a *settings.PtAnswer, mark int) {
 // finish ends the running handler with what it said ("" = nothing). Its
 // bookings are written now when it said nothing, or wait for the answer that
 // carries its words.
-func PtAnswerFinish(a *settings.PtAnswer, out string) {
+func AnswerFinish(a *settings.PtAnswer, out string) {
 	held := a.Pending
 	a.Pending, checkpoint.PtHeld = nil, nil
 	if out == "" {

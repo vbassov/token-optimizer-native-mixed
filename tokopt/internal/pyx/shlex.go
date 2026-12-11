@@ -8,9 +8,9 @@ import (
 	"strings"
 )
 
-// PtShlexOpts tokenizes s. comments: "#" starts a comment to end of line.
+// ShlexOpts tokenizes s. comments: "#" starts a comment to end of line.
 // punct: punctuation characters (runs of them form their own tokens).
-func PtShlexOpts(s string, comments bool, punct string) ([]string, error) {
+func ShlexOpts(s string, comments bool, punct string) ([]string, error) {
 	rs := []rune(s)
 	isWS := func(r rune) bool { return r == ' ' || r == '\t' || r == '\r' || r == '\n' }
 	isPunct := func(r rune) bool { return punct != "" && strings.ContainsRune(punct, r) }
@@ -159,13 +159,13 @@ func ptShlexWordChar(r rune) bool {
 		(r >= 0xc0 && r <= 0xff && r != 0xd7 && r != 0xf7)
 }
 
-// PtShlexPunct returns the tokens of list(lexer), or errShlexPunct for the
+// ShlexPunct returns the tokens of list(lexer), or errShlexPunct for the
 // ValueErrors ("No closing quotation", "No escaped character").
-func PtShlexPunct(s string) ([]string, error) { return PtShlexLex(s, ptShlexPunctChars, true) }
+func ShlexPunct(s string) ([]string, error) { return ShlexLex(s, ptShlexPunctChars, true) }
 
-// PtShlexLex is list(shlex.shlex(s, posix=True, punctuation_chars=punct)),
+// ShlexLex is list(shlex.shlex(s, posix=True, punctuation_chars=punct)),
 // with whitespace_split = split.
-func PtShlexLex(s, punct string, split bool) ([]string, error) {
+func ShlexLex(s, punct string, split bool) ([]string, error) {
 	ptShlexPunctIs := func(r rune) bool { return strings.ContainsRune(punct, r) }
 	rs := []rune(s)
 	pos := 0

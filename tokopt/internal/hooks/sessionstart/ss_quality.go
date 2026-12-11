@@ -66,7 +66,7 @@ func ssQualityForce(c *settings.SsCtx) {
 	case nil, string:
 	default:
 		// _mark_ran_this_session of a non-str id: refused before anything runs
-		pyx.PtQFail("session_id of an unusual type")
+		pyx.Fail("session_id of an unusual type")
 	}
 	sj := ssQTranscript(c.In)
 	settings.SsQRedactOnce(c.Env)
@@ -98,18 +98,18 @@ func ssQualityForce(c *settings.SsCtx) {
 func ssQTranscript(in map[string]any) string {
 	switch v := in["transcript_path"].(type) {
 	case nil:
-		pyx.PtQFail("no transcript_path: quality_cache would search the session jsonl by id")
+		pyx.Fail("no transcript_path: quality_cache would search the session jsonl by id")
 	case string:
 		if v == "" {
-			pyx.PtQFail("no transcript_path: quality_cache would search the session jsonl by id")
+			pyx.Fail("no transcript_path: quality_cache would search the session jsonl by id")
 		}
 		return v
 	case bool:
 		if !v {
-			pyx.PtQFail("no transcript_path: quality_cache would search the session jsonl by id")
+			pyx.Fail("no transcript_path: quality_cache would search the session jsonl by id")
 		}
 	}
-	pyx.PtQFail("transcript_path that is not a str")
+	pyx.Fail("transcript_path that is not a str")
 	return ""
 }
 
@@ -133,11 +133,11 @@ type ssQForce struct {
 
 	// The follow-through block (force and fill_pct > 0).
 	ftRun    bool                     // the fire-state is popped and the cache written ("consume")
-	ftResult pyx.JsonObj              // result after the pops
+	ftResult pyx.Dict                 // result after the pops
 	ftEvent  *quality.PtQPlannedEvent // the quality_nudge credit (nil: none)
 
-	finalResult pyx.JsonObj // what the checkpoints see as `result`
-	finalWrite  pyx.JsonObj // the cache file's content when they run
+	finalResult pyx.Dict // what the checkpoints see as `result`
+	finalWrite  pyx.Dict // the cache file's content when they run
 }
 
 // ssPlanQualityForce plans quality_cache(force=True) for transcript sj; nil
@@ -150,7 +150,7 @@ func ssPlanQualityForce(e *platform.Env, sj string) *ssQForce {
 	bootstrap := false
 	if _, err := os.Stat(cachePath); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			pyx.PtQFail("quality cache stat error")
+			pyx.Fail("quality cache stat error")
 		}
 		bootstrap = true
 	}
@@ -188,7 +188,7 @@ func ssQFloatEnv(e *platform.Env, key string, def float64) float64 {
 // would raise there ends the block with no effect.
 func (t *ssQForce) planFollowthrough() {
 	e, p := t.e, t.plan
-	res := quality.PtQDeepCopy(t.msgs.Result).(pyx.JsonObj)
+	res := quality.PtQDeepCopy(t.msgs.Result).(pyx.Dict)
 	written := p.Result
 	if t.msgs.SecondWrite {
 		written = t.msgs.Result
@@ -196,27 +196,27 @@ func (t *ssQForce) planFollowthrough() {
 	t.finalResult, t.finalWrite = res, written
 
 	// Outside the try: a non-number fill_pct raises out of quality_cache.
-	fill := pyx.PtQMustNum(pyx.PtQGet(res, "fill_pct", int64(0)))
+	fill := pyx.MustNum(pyx.DictGetOr(res, "fill_pct", int64(0)))
 	if !pyx.GT(fill, pyx.I(0)) {
 		return
 	}
-	nudgeFill := pyx.PtQGet(res, "_nudge_fill_pct_at_fire", nil)
+	nudgeFill := pyx.DictGetOr(res, "_nudge_fill_pct_at_fire", nil)
 	if !pyx.PtQTruthy(nudgeFill) {
-		nudgeFill = pyx.PtQGet(p.Prev, "_nudge_fill_pct_at_fire", int64(0))
+		nudgeFill = pyx.DictGetOr(p.Prev, "_nudge_fill_pct_at_fire", int64(0))
 	}
-	nf, isNum := pyx.PtQNumOf(nudgeFill)
+	nf, isNum := pyx.NumOf(nudgeFill)
 	if !isNum || !pyx.GT(nf, pyx.I(0)) {
 		return // TypeError (swallowed) or no nudge fired
 	}
-	currentFill := pyx.PtQGet(res, "fill_pct", nil)
+	currentFill := pyx.DictGetOr(res, "fill_pct", nil)
 	delta := pyx.SubN(nf, fill)
-	fireEpoch := pyx.PtQGet(res, "_nudge_fire_epoch", nil)
+	fireEpoch := pyx.DictGetOr(res, "_nudge_fire_epoch", nil)
 	if !pyx.PtQTruthy(fireEpoch) {
-		fireEpoch = pyx.PtQGet(p.Prev, "_nudge_fire_epoch", int64(0))
+		fireEpoch = pyx.DictGetOr(p.Prev, "_nudge_fire_epoch", int64(0))
 	}
 	within := false
 	if pyx.PtQTruthy(fireEpoch) {
-		fe, ok := pyx.PtQNumOf(fireEpoch)
+		fe, ok := pyx.NumOf(fireEpoch)
 		if !ok {
 			return // time.time() - fire_epoch raises TypeError
 		}
@@ -238,11 +238,11 @@ func (t *ssQForce) planFollowthrough() {
 		return // int() raises: swallowed after the consume write
 	}
 	if math.Abs(tf) >= 9.2e18 {
-		pyx.PtQFail("follow-through estimate beyond int64")
+		pyx.Fail("follow-through estimate beyond int64")
 	}
 	tokens := pyx.TruncInt(tf)
 	if tokens*4 > ssQMaxOriginalChars {
-		pyx.PtQFail("follow-through estimate too large to build")
+		pyx.Fail("follow-through estimate too large to build")
 	}
 	nfs, cfs := ssQNumStr(nudgeFill), ssQNumStr(currentFill)
 	t.ftEvent = quality.PlanCompressionEvent(e, quality.PtQCompressionEvent{
@@ -257,7 +257,7 @@ func (t *ssQForce) planFollowthrough() {
 	})
 }
 
-// ssQNumStr is str(v) (an f-string field) for a value pyx.PtQNumOf accepts.
+// ssQNumStr is str(v) (an f-string field) for a value pyx.NumOf accepts.
 func ssQNumStr(v any) string {
 	if b, ok := v.(bool); ok {
 		if b {
@@ -265,7 +265,7 @@ func ssQNumStr(v any) string {
 		}
 		return "False"
 	}
-	n := pyx.PtQMustNum(v)
+	n := pyx.MustNum(v)
 	if n.IsF {
 		return pyx.FloatStr(n.F)
 	}
@@ -280,7 +280,7 @@ func ssCheckpointRestoreCredited(e *platform.Env, sid string) bool {
 	}
 	path, ok := e.TrendsDB()
 	if !ok {
-		pyx.PtQFail("trends.db path this port cannot resolve")
+		pyx.Fail("trends.db path this port cannot resolve")
 	}
 	if !quality.PtQExists(path) {
 		return false
@@ -289,12 +289,12 @@ func ssCheckpointRestoreCredited(e *platform.Env, sid string) bool {
 		store.TrendsSQLite|store.TrendsOSError) {
 		return false // except (sqlite3.Error, OSError): return False
 	}
-	db, ok := platform.SqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SQLConnectRO(path, 5*time.Second)
 	if !ok {
 		return false // sqlite3.Error / OSError
 	}
 	defer db.Close()
-	cutoff := pyx.PtPyNowISO(e.Now.Local().Add(-ssQFollowthroughWindowS * time.Second))
+	cutoff := pyx.PyNowISO(e.Now.Local().Add(-ssQFollowthroughWindowS * time.Second))
 	row, err := db.QueryRow("SELECT 1 FROM savings_events WHERE event_type='checkpoint_restore' "+
 		"AND session_id = ? AND timestamp >= ? AND tokens_saved > 0 LIMIT 1", sid, cutoff)
 	return err == nil && row != nil
@@ -303,13 +303,13 @@ func ssCheckpointRestoreCredited(e *platform.Env, sid string) bool {
 // lock is _acquire_quality_lock with the timeout Python picks: the 2 s
 // bootstrap lease, or the 0.15 s refresh lease (quality.PtQCachePlan.lock). nil:
 // busy, with Python's stderr breadcrumb.
-func (t *ssQForce) lock(remaining func() float64, warn func(string)) *platform.PtLease {
+func (t *ssQForce) lock(remaining func() float64, warn func(string)) *platform.Lease {
 	p := t.plan
 	if !t.bootstrap {
 		return p.Lock(t.e, remaining, warn)
 	}
 	l := platform.NewPtLeaseOS(p.LeasePath, max(0, t.lockWait), true)
-	l.Deadline = platform.PtLeaseDeadline(remaining)
+	l.Deadline = platform.LeaseDeadline(remaining)
 	if l.Acquire() {
 		return l
 	}
@@ -355,10 +355,10 @@ func (t *ssQForce) run(c *settings.SsCtx, remaining func() float64) bool {
 	if t.bootstrap && quality.PtQExists(p.CachePath) {
 		// Double-checked locking: another process bootstrapped the cache
 		// while this one waited; quiet returns None.
-		f := platform.PtQReadJSON(p.CachePath, false)
+		f := platform.ReadJSONOrSkip(p.CachePath, false)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
-			pyx.PtQFail("quality cache that is not UTF-8") // UnicodeDecodeError escapes quality_cache
+			pyx.Fail("quality cache that is not UTF-8") // UnicodeDecodeError escapes quality_cache
 		case platform.JsonFileOK:
 			if pyx.PtQTruthy(f.V) {
 				return false

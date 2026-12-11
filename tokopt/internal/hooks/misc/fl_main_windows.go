@@ -125,21 +125,21 @@ func RunFlushWorker(argv []string) int {
 		flLog("worker " + why)
 		return 0
 	}
-	platform.PtPluginRoot = c.root
+	platform.PluginRoot = c.root
 	c.run()
 	return 0
 }
 
 // blocker is why the whole worker is skipped ("" = it runs).
 func (c *flCtx) blocker() string {
-	if !platform.PtLocalHost() {
+	if !platform.LocalHost() {
 		return "not_local" // _remote_lean_profile and the cloud paths
 	}
 	var ok bool
 	if c.home, ok = platform.ClaudeHome(); !ok {
 		return "claude_home"
 	}
-	if c.snap, ok = platform.PtSnapshotDir(); !ok {
+	if c.snap, ok = platform.SnapshotDir(); !ok {
 		return "snap_dir"
 	}
 	return ""
@@ -215,7 +215,7 @@ func (c *flCtx) run() {
 
 func flPanicName(r any) string {
 	switch x := r.(type) {
-	case pyx.PtQUnsure:
+	case pyx.Unsure:
 		return "native port unsure: " + x.Why
 	case error:
 		return x.Error()
@@ -229,7 +229,7 @@ func flRefreshDue(snap string) bool {
 	st, err := os.Stat(marker)
 	switch {
 	case err == nil:
-		if platform.PtNow()-float64(st.ModTime().UnixNano())/1e9 < flRefreshAge {
+		if platform.Now()-float64(st.ModTime().UnixNano())/1e9 < flRefreshAge {
 			return false
 		}
 	case !os.IsNotExist(err):
@@ -256,7 +256,7 @@ func flTouch(path string) error {
 }
 
 // flSure runs a planning step; false when the port cannot judge it (any
-// panic, a pyx.PtQFail included). Nothing it calls may write.
+// panic, a pyx.Fail included). Nothing it calls may write.
 func flSure(name string, f func()) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -283,7 +283,7 @@ func flSwallow(f func()) (raised bool) {
 func flEnv() *platform.Env {
 	e, ok := quality.PtQualityEnvLive(time.Now())
 	if !ok {
-		pyx.PtQFail("quality environment")
+		pyx.Fail("quality environment")
 	}
 	return e
 }

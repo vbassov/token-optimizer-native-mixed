@@ -10,7 +10,7 @@ package collect
 // An exception refresh_study swallows (StudyDeadline, a TypeError on odd
 // stored data, a sqlite3.Error, an OSError while reading) is colStudyAbort:
 // no study is written and collect goes on. What this port cannot reproduce
-// hands off (store.ColFail / pyx.PtQFail) as everywhere else.
+// hands off (store.ColFail / pyx.Fail) as everywhere else.
 
 import (
 	"bufio"
@@ -84,14 +84,14 @@ type colVSWalk struct {
 // ---- walk_requests -----------------------------------------------------------------
 
 // colVSDT is output_reread._dt(raw): ok=false is None.
-func colVSDT(raw any) (int64, bool) { return ColFVStrptime(raw) }
+func colVSDT(raw any) (int64, bool) { return FVStrptime(raw) }
 
 // colVSIsUserPrompt is _is_user_prompt(entry).
-func colVSIsUserPrompt(entry pyx.JsonObj) bool {
+func colVSIsUserPrompt(entry pyx.Dict) bool {
 	if store.ColTruthy(ColGet(entry, "isSidechain")) || store.ColTruthy(ColGet(entry, "isMeta")) {
 		return false
 	}
-	msg, _ := ColGet(entry, "message").(pyx.JsonObj)
+	msg, _ := ColGet(entry, "message").(pyx.Dict)
 	var content any
 	if msg != nil {
 		content = ColGet(msg, "content")
@@ -103,12 +103,12 @@ func colVSIsUserPrompt(entry pyx.JsonObj) bool {
 	case []any:
 		hasText, hasResult := false, false
 		for _, b := range c {
-			bo, ok := b.(pyx.JsonObj)
+			bo, ok := b.(pyx.Dict)
 			if !ok {
 				continue
 			}
 			switch t := ColGet(bo, "type").(type) {
-			case pyx.JsonObj, []any:
+			case pyx.Dict, []any:
 				colVSAbort() // an unhashable "type": TypeError
 			case string:
 				hasText = hasText || t == "text"
@@ -121,12 +121,12 @@ func colVSIsUserPrompt(entry pyx.JsonObj) bool {
 }
 
 // colVSRequestKey is sessions._usage_request_key(record, msg) for a dict msg.
-func colVSRequestKey(rec, msg pyx.JsonObj) (string, bool) {
+func colVSRequestKey(rec, msg pyx.Dict) (string, bool) {
 	if v := ColGet(rec, "requestId"); store.ColTruthy(v) {
-		return pyx.PtQStr(v), true
+		return pyx.Str(v), true
 	}
 	if v := ColGet(msg, "id"); store.ColTruthy(v) {
-		return pyx.PtQStr(v), true
+		return pyx.Str(v), true
 	}
 	return "", false
 }
@@ -187,7 +187,7 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 		}
 		return
 	}
-	entry, ok := v.(pyx.JsonObj)
+	entry, ok := v.(pyx.Dict)
 	if !ok {
 		return
 	}
@@ -207,11 +207,11 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 	if !ledger.ColCtdJSONEqStr(kind, "assistant") {
 		return
 	}
-	msg, ok := ColGet(entry, "message").(pyx.JsonObj)
+	msg, ok := ColGet(entry, "message").(pyx.Dict)
 	if !ok {
 		return
 	}
-	usage, ok := ColGet(msg, "usage").(pyx.JsonObj)
+	usage, ok := ColGet(msg, "usage").(pyx.Dict)
 	if !ok {
 		return
 	}
@@ -219,7 +219,7 @@ func colVSWalkLine(w *colVSWalk, line string, byKey, turnAt map[string]int, seen
 	if sm.Leaked(key) || sm.LeakedValue(ColGet(msg, "model")) {
 		store.ColFail("verbosity_walk_lone_surrogate")
 	}
-	produced := pyx.PtQSafeInt(pyx.PtQGet(usage, "output_tokens", int64(0)))
+	produced := pyx.PtQSafeInt(pyx.DictGetOr(usage, "output_tokens", int64(0)))
 	if produced > 0 {
 		okey := key
 		if !hasKey {
@@ -345,9 +345,9 @@ func colVSSaveCache(cacheDir, target string, identity []string, w *colVSWalk) {
 	}
 	ident := make([]any, len(identity))
 	for i, s := range identity {
-		ident[i] = pyx.JsonRaw(s)
+		ident[i] = pyx.JSONRaw(s)
 	}
-	text := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: int64(1)}, {K: "identity", V: ident}, {K: "walk", V: pyx.JsonObj{{K: "outputs", V: outputs},
+	text := pyx.Dumps(pyx.Dict{{K: "version", V: int64(1)}, {K: "identity", V: ident}, {K: "walk", V: pyx.Dict{{K: "outputs", V: outputs},
 		{K: "turns", V: turns}, {K: "compacts", V: compacts}, {K: "prompts", V: prompts}, {K: "lines", V: lines}}}}, true, false)
 	_ = platform.WriteStringAtomic(target, text, 0o600)
 }
@@ -359,8 +359,8 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 	if err != nil || !utf8.Valid(raw) {
 		return nil, false
 	}
-	v, err := pyx.JsonLoads(string(raw))
-	saved, ok := v.(pyx.JsonObj)
+	v, err := pyx.Loads(string(raw))
+	saved, ok := v.(pyx.Dict)
 	if err != nil || !ok || !ledger.ColCtdJSONEqInt(ColGet(saved, "version"), 1) {
 		return nil, false
 	}
@@ -374,7 +374,7 @@ func colVSLoadCache(target string, identity []string) (*colVSWalk, bool) {
 			return nil, false
 		}
 	}
-	wo, ok := ColGet(saved, "walk").(pyx.JsonObj)
+	wo, ok := ColGet(saved, "walk").(pyx.Dict)
 	if !ok {
 		return nil, false
 	}
@@ -705,7 +705,7 @@ func (r *colMT) below(n int) int {
 
 // colVSInterval is cluster_interval(groups, values) with resamples=1000, seed=7
 // (values: nil entries are None).
-func colVSInterval(groups []string, values []*pyx.Num) pyx.JsonObj {
+func colVSInterval(groups []string, values []*pyx.Num) pyx.Dict {
 	var order []string
 	by := map[string][]pyx.Num{}
 	for i := 0; i < len(groups) && i < len(values); i++ {
@@ -722,7 +722,7 @@ func colVSInterval(groups []string, values []*pyx.Num) pyx.JsonObj {
 		flat = append(flat, by[g]...)
 	}
 	if len(flat) == 0 {
-		return pyx.JsonObj{{K: "events", V: int64(0)}, {K: "sessions", V: int64(0)}, {K: "mean", V: nil}, {K: "ci95", V: nil}}
+		return pyx.Dict{{K: "events", V: int64(0)}, {K: "sessions", V: int64(0)}, {K: "mean", V: nil}, {K: "ci95", V: nil}}
 	}
 	keys := append([]string(nil), order...)
 	sort.Strings(keys)
@@ -737,7 +737,7 @@ func colVSInterval(groups []string, values []*pyx.Num) pyx.JsonObj {
 	}
 	sort.Float64s(means)
 	lo, hi := 0.025, 0.975
-	return pyx.JsonObj{{K: "events", V: int64(len(flat))}, {K: "sessions", V: int64(len(keys))},
+	return pyx.Dict{{K: "events", V: int64(len(flat))}, {K: "sessions", V: int64(len(keys))},
 		{K: "mean", V: pyx.DivN(pyx.SumN(flat...), pyx.I(int64(len(flat)))).Float()},
 		{K: "ci95", V: []any{means[int(lo*float64(colVSResamples))], means[int(hi*float64(colVSResamples))-1]}}}
 }
@@ -891,7 +891,7 @@ type colVSMeta struct {
 
 // colVSStudy is verbosity_study(conn, start, end, tier_data, path_for, deadline,
 // cache_dir=cache_dir) (deadline < 0: None).
-func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, tables dbcore.UpsPriceTables, deadline float64, cacheDir string) pyx.JsonObj {
+func colVSStudy(e *store.ColEnv, db *platform.SQLDB, startUS, endUS int64, tables dbcore.UpsPriceTables, deadline float64, cacheDir string) pyx.Dict {
 	check := func() {
 		if deadline >= 0 && ledger.Monotonic(e) > deadline {
 			colVSAbort() // StudyDeadline
@@ -1163,21 +1163,21 @@ func colVSStudy(e *store.ColEnv, db *platform.SqlDB, startUS, endUS int64, table
 		}
 	}
 	r6 := func(x float64) float64 { return pyx.RoundN(pyx.Fl(x), 6).Float() }
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "window_utc", V: []any{ledger.ColCtdISO(startUS), ledger.ColCtdISO(endUS)}},
-		{K: "status", V: pyx.JsonObj{{K: "events", V: nEvents}, {K: "verified", V: verified}, {K: "verified_line_unit", V: verifiedLine},
+		{K: "status", V: pyx.Dict{{K: "events", V: nEvents}, {K: "verified", V: verified}, {K: "verified_line_unit", V: verifiedLine},
 			{K: "no_source", V: noSource}, {K: "no_transcript", V: noTranscript}, {K: "not_reproducible", V: notRepro}}},
 		{K: "treated", V: int64(len(treated))},
 		{K: "control_sessions", V: controlSessions},
 		{K: "control_boundaries", V: int64(len(controls))},
 		{K: "matched", V: matched},
-		{K: "output_tokens", V: pyx.JsonObj{{K: "booked", V: tokBooked}, {K: "signed", V: tokSigned}, {K: "net", V: pyx.Round0(pyx.Fl(tokNet))}}},
-		{K: "output_usd", V: pyx.JsonObj{{K: "booked", V: r6(usdBooked)}, {K: "signed", V: r6(usdSigned)}, {K: "net", V: r6(usdNet)}}},
-		{K: "reread_tokens", V: pyx.JsonObj{{K: "signed", V: pyx.Round0(rrSigned[0])}, {K: "net", V: pyx.Round0(rrNet[0])}}},
-		{K: "reread_usd", V: pyx.JsonObj{{K: "signed", V: r6(rrSigned[1].Float())}, {K: "net", V: r6(rrNet[1].Float())}}},
-		{K: "reread_unpriced_tokens", V: pyx.JsonObj{{K: "signed", V: pyx.Round0(rrSigned[2])}, {K: "net", V: pyx.Round0(rrNet[2])}}},
+		{K: "output_tokens", V: pyx.Dict{{K: "booked", V: tokBooked}, {K: "signed", V: tokSigned}, {K: "net", V: pyx.Round0(pyx.Fl(tokNet))}}},
+		{K: "output_usd", V: pyx.Dict{{K: "booked", V: r6(usdBooked)}, {K: "signed", V: r6(usdSigned)}, {K: "net", V: r6(usdNet)}}},
+		{K: "reread_tokens", V: pyx.Dict{{K: "signed", V: pyx.Round0(rrSigned[0])}, {K: "net", V: pyx.Round0(rrNet[0])}}},
+		{K: "reread_usd", V: pyx.Dict{{K: "signed", V: r6(rrSigned[1].Float())}, {K: "net", V: r6(rrNet[1].Float())}}},
+		{K: "reread_unpriced_tokens", V: pyx.Dict{{K: "signed", V: pyx.Round0(rrSigned[2])}, {K: "net", V: pyx.Round0(rrNet[2])}}},
 		{K: "replies_without_parent_call", V: unmapped},
-		{K: "per_event", V: pyx.JsonObj{
+		{K: "per_event", V: pyx.Dict{
 			{K: "booked", V: colVSInterval(groups, bookedVals)},
 			{K: "signed", V: colVSInterval(groups, signedVals)},
 			{K: "control", V: colVSInterval(groups, controlVals)},
@@ -1211,7 +1211,7 @@ func colVSIndentTo(b *strings.Builder, v any, level int) {
 		}
 		pad(level)
 		b.WriteByte(']')
-	case pyx.JsonObj:
+	case pyx.Dict:
 		if len(x) == 0 {
 			b.WriteString("{}")
 			return
@@ -1222,13 +1222,13 @@ func colVSIndentTo(b *strings.Builder, v any, level int) {
 				b.WriteByte(',')
 			}
 			pad(level + 1)
-			pyx.JsonDumpStr(b, kv.K, true)
+			pyx.DumpStr(b, kv.K, true)
 			b.WriteString(": ")
 			colVSIndentTo(b, kv.V, level+1)
 		}
 		pad(level)
 		b.WriteByte('}')
 	default:
-		pyx.JsonDumpTo(b, v, true, false)
+		pyx.DumpTo(b, v, true, false)
 	}
 }

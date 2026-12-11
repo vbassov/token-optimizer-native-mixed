@@ -26,7 +26,7 @@ func UpsPyOr(vals ...any) any {
 // released lease (reclaim_released), so its reuse window never holds anyone
 // back: a critical section only. The OS lock .markers.lease.lock comes first,
 // the lease file stays for 6.0.x binaries (legacy lease: drop after 6.1).
-func PtColdMarkersLease(dir string) *platform.PtLease {
+func PtColdMarkersLease(dir string) *platform.Lease {
 	lease := platform.NewPtLeaseOS(filepath.Join(dir, ".markers.lease"), 0.025, true)
 	lease.ReclaimReleased = true
 	return lease

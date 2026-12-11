@@ -49,7 +49,7 @@ func removedNames(a pyx.Val) []byte {
 	for _, n := range listOrEmpty(pyx.Get(a, "removedNames")) {
 		switch pyx.Jkind(n) {
 		case '"':
-			out = append(out, pyx.JsonStr(pyx.StrVal(n)))
+			out = append(out, pyx.JSONStr(pyx.StrVal(n)))
 		case '[', '{':
 			pyx.Fb("unhashable removed name")
 		}
@@ -73,9 +73,9 @@ func productAttachment(kind string, a pyx.Val) []byte {
 	case "skill_listing":
 		c := pyx.Get(a, "content")
 		if !pyx.Truthy(pyx.Get(a, "isInitial")) || !pyx.IsStr(c) {
-			return pyx.JsonNull
+			return pyx.JSONNull
 		}
-		return pyx.EncodeArr([][]byte{pyx.JsonInt(pyLen(c)), pyx.RawOrNullV(pyx.Get(a, "skillCount"))})
+		return pyx.EncodeArr([][]byte{pyx.JSONInt(pyLen(c)), pyx.RawOrNullV(pyx.Get(a, "skillCount"))})
 	case "deferred_tools_delta":
 		removed := removedNames(a)
 		var pairs [][]byte
@@ -85,7 +85,7 @@ func productAttachment(kind string, a pyx.Val) []byte {
 			}
 			name := FirstToken(pyx.StrVal(v))
 			if strings.HasPrefix(name, "mcp__") {
-				pairs = append(pairs, pyx.EncodeArr([][]byte{pyx.JsonStr(name), pyx.JsonInt(pyLen(v))}))
+				pairs = append(pairs, pyx.EncodeArr([][]byte{pyx.JSONStr(name), pyx.JSONInt(pyLen(v))}))
 			}
 		}
 		return pyx.EncodeArr([][]byte{removed, pyx.EncodeArr(pairs)})
@@ -99,11 +99,11 @@ func productAttachment(kind string, a pyx.Val) []byte {
 	if !mismatch {
 		for i, n := range names {
 			if pyx.IsStr(n) && pyx.IsStr(values[i]) {
-				pairs = append(pairs, pyx.EncodeArr([][]byte{pyx.JsonStr(pyx.StrVal(n)), pyx.JsonInt(pyLen(values[i]))}))
+				pairs = append(pairs, pyx.EncodeArr([][]byte{pyx.JSONStr(pyx.StrVal(n)), pyx.JSONInt(pyLen(values[i]))}))
 			}
 		}
 	}
-	return pyx.EncodeArr([][]byte{removed, pyx.EncodeArr(pairs), pyx.JsonBool(mismatch)})
+	return pyx.EncodeArr([][]byte{removed, pyx.EncodeArr(pairs), pyx.JSONBool(mismatch)})
 }
 
 func computeProduct(lines func(func([]byte, pyx.Val) bool)) []byte {
@@ -130,7 +130,7 @@ func computeProduct(lines func(func([]byte, pyx.Val) bool)) []byte {
 				kind = s
 			}
 		}
-		var data []byte = pyx.JsonNull
+		var data []byte = pyx.JSONNull
 		if kind != "" {
 			data = productAttachment(kind, att)
 		}
@@ -146,27 +146,27 @@ func computeProduct(lines func(func([]byte, pyx.Val) bool)) []byte {
 						continue // _server(name) is None: the item is ignored
 					}
 					id := pyx.Get(it, "id")
-					idOut := pyx.JsonNull
+					idOut := pyx.JSONNull
 					if pyx.Truthy(id) {
 						if !pyx.IsStr(id) {
 							pyx.Fb("non-string call id")
 						}
-						idOut = pyx.JsonStr(pyx.StrVal(id))
+						idOut = pyx.JSONStr(pyx.StrVal(id))
 					}
-					uses = append(uses, pyx.EncodeArr([][]byte{pyx.JsonStr(pyx.StrVal(name)), idOut}))
+					uses = append(uses, pyx.EncodeArr([][]byte{pyx.JSONStr(pyx.StrVal(name)), idOut}))
 				}
 			}
 		}
 		if kind == "" && len(uses) == 0 {
 			continue
 		}
-		ts := pyx.JsonNull
+		ts := pyx.JSONNull
 		if t := pyx.Get(rec, "timestamp"); pyx.IsStr(t) {
-			ts = pyx.JsonStr(pyx.StrVal(t))
+			ts = pyx.JSONStr(pyx.StrVal(t))
 		}
-		k := pyx.JsonNull
+		k := pyx.JSONNull
 		if kind != "" {
-			k = pyx.JsonStr(kind)
+			k = pyx.JSONStr(kind)
 		}
 		events = append(events, pyx.EncodeArr([][]byte{ts, k, data, pyx.EncodeArr(uses)}))
 	}

@@ -35,7 +35,7 @@ import (
 // dbCacheFacts is ttl_file_memo._summarize's dict for one transcript.
 type dbCacheFacts struct {
 	profKey   string
-	profile   pyx.JsonObj
+	profile   pyx.Dict
 	kind      string
 	cacheRead int64
 	fullInput int64
@@ -54,7 +54,7 @@ type dbCacheSplit struct {
 type dbCacheStamped struct {
 	ts    float64
 	hasTS bool
-	ev    pyx.JsonObj
+	ev    pyx.Dict
 }
 
 // dbCacheState is the per-build part of ttl_file_memo's process memo: transcripts are
@@ -63,7 +63,7 @@ type dbCacheState struct {
 	facts map[string]*dbCacheFacts
 }
 
-func dbCacheStateOf(c *dbcore.DbCtx) *dbCacheState {
+func dbCacheStateOf(c *dbcore.Ctx) *dbCacheState {
 	return c.Memo("db_cache.state", func() any {
 		return &dbCacheState{facts: map[string]*dbCacheFacts{}}
 	}).(*dbCacheState)
@@ -72,7 +72,7 @@ func dbCacheStateOf(c *dbcore.DbCtx) *dbCacheState {
 // dbCacheFindFiles is `[fp for fp, _m, _p in _find_all_jsonl_files(days)]`, [] where it raises.
 func dbCacheFindFiles(e *store.ColEnv, days int64) (files []string) {
 	if _, raised := platform.CatchAs[store.ColHandoff](func() {
-		for _, f := range collect.ColFindAllJSONLDays(e, int(days)) {
+		for _, f := range collect.FindAllJSONLDays(e, int(days)) {
 			files = append(files, f.Path)
 		}
 	}); raised {
@@ -82,7 +82,7 @@ func dbCacheFindFiles(e *store.ColEnv, days int64) (files []string) {
 }
 
 // dbCacheFileSummary mirrors ttl_file_memo.summary for the claude runtime (candidate floor 300).
-func dbCacheFileSummary(c *dbcore.DbCtx, e *store.ColEnv, path string) *dbCacheFacts {
+func dbCacheFileSummary(c *dbcore.Ctx, e *store.ColEnv, path string) *dbCacheFacts {
 	st := dbCacheStateOf(c)
 	key := ""
 	if fi, err := os.Stat(path); err == nil {
@@ -101,34 +101,34 @@ func dbCacheFileSummary(c *dbcore.DbCtx, e *store.ColEnv, path string) *dbCacheF
 // dbCacheSummarize mirrors ttl_file_memo._summarize(f, filepath, parse_session_turns, "claude",
 // tier_data, 300). A transcript the native compute cannot parse is handed off (Python parses it
 // itself, and its result is not known here).
-func dbCacheSummarize(c *dbcore.DbCtx, e *store.ColEnv, path string) *dbCacheFacts {
+func dbCacheSummarize(c *dbcore.Ctx, e *store.ColEnv, path string) *dbCacheFacts {
 	raw, ok := keepwarm.ColTurns(e, path)
 	if !ok {
-		pyx.PtQFail("db_cache_turns_unavailable")
+		pyx.Fail("db_cache_turns_unavailable")
 	}
 	if !pyx.PtQTruthy(raw) {
 		return nil
 	}
 	list, ok := raw.([]any)
 	if !ok {
-		pyx.PtQFail("db_cache_turns_not_list")
+		pyx.Fail("db_cache_turns_not_list")
 	}
-	turns := make([]pyx.JsonObj, len(list))
+	turns := make([]pyx.Dict, len(list))
 	for i, t := range list {
-		d, ok := t.(pyx.JsonObj)
+		d, ok := t.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("db_cache_turn_not_dict")
+			pyx.Fail("db_cache_turn_not_dict")
 		}
 		turns[i] = d
 	}
-	model := dbcore.DbPricingDominantTurnModel(turns)
-	profKey, profile := dbcore.DbPricingResolveCacheProfile(model, "claude")
-	kind, _ := pyx.PtQGet(profile, "cache_kind", nil).(string)
+	model := dbcore.PricingDominantTurnModel(turns)
+	profKey, profile := dbcore.PricingResolveCacheProfile(model, "claude")
+	kind, _ := pyx.DictGetOr(profile, "cache_kind", nil).(string)
 	f := &dbCacheFacts{profKey: profKey, profile: profile, kind: kind}
 	for _, t := range turns {
-		cr := dbcore.DbPricingPyInt(pyx.PtQGet(t, "cache_read", int64(0)))
-		cc := dbcore.DbPricingPyInt(pyx.PtQGet(t, "cache_creation", int64(0)))
-		in := dbcore.DbPricingPyInt(pyx.PtQGet(t, "input_tokens", int64(0)))
+		cr := dbcore.PricingPyInt(pyx.DictGetOr(t, "cache_read", int64(0)))
+		cc := dbcore.PricingPyInt(pyx.DictGetOr(t, "cache_creation", int64(0)))
+		in := dbcore.PricingPyInt(pyx.DictGetOr(t, "input_tokens", int64(0)))
 		f.cacheRead = pyx.AddN(pyx.I(f.cacheRead), pyx.I(cr)).I
 		f.fullInput = pyx.AddN(pyx.I(f.fullInput), pyx.AddN(pyx.AddN(pyx.I(cr), pyx.I(cc)), pyx.I(in))).I
 	}
@@ -136,26 +136,26 @@ func dbCacheSummarize(c *dbcore.DbCtx, e *store.ColEnv, path string) *dbCacheFac
 		return f
 	}
 	for _, t := range turns {
-		h1 := dbcore.DbPricingPyInt(pyx.PtQGet(t, "cache_creation_1h", int64(0)))
-		m5 := dbcore.DbPricingPyInt(pyx.PtQGet(t, "cache_creation_5m", int64(0)))
+		h1 := dbcore.PricingPyInt(pyx.DictGetOr(t, "cache_creation_1h", int64(0)))
+		m5 := dbcore.PricingPyInt(pyx.DictGetOr(t, "cache_creation_5m", int64(0)))
 		if h1 != 0 || m5 != 0 {
-			ts, has := dbcore.DbPricingTurnEpoch(pyx.PtQGet(t, "timestamp", nil))
+			ts, has := dbcore.PricingTurnEpoch(pyx.DictGetOr(t, "timestamp", nil))
 			f.split = append(f.split, dbCacheSplit{ts, has, h1, m5})
 		}
 	}
 	// boundary=min(candidate_floor, profile.get('effective_ttl_seconds') or candidate_floor)
 	var boundary any = int64(300)
-	if eff := pyx.PtQGet(profile, "effective_ttl_seconds", nil); pyx.PtQTruthy(eff) && pyx.LT(pyx.PtQMustNum(eff), pyx.I(300)) {
+	if eff := pyx.DictGetOr(profile, "effective_ttl_seconds", nil); pyx.PtQTruthy(eff) && pyx.LT(pyx.MustNum(eff), pyx.I(300)) {
 		boundary = eff
 	}
 	var dominant *string
 	if model != "" {
 		dominant = &model
 	}
-	var events []pyx.JsonObj
-	dbcore.DbPricingDetectExplicitTTL(c, turns, "", profile, dominant, nil, boundary, nil, &events)
+	var events []pyx.Dict
+	dbcore.PricingDetectExplicitTTL(c, turns, "", profile, dominant, nil, boundary, nil, &events)
 	for _, ev := range events {
-		ts, has := dbcore.DbPricingTurnEpoch(pyx.PtQGet(ev, "timestamp", nil))
+		ts, has := dbcore.PricingTurnEpoch(pyx.DictGetOr(ev, "timestamp", nil))
 		f.events = append(f.events, dbCacheStamped{ts, has, ev})
 	}
 	return f
@@ -172,25 +172,25 @@ type dbCacheEv struct {
 	session, recKind              string
 }
 
-func dbCacheEvOf(e pyx.JsonObj, session, recKind string) *dbCacheEv {
+func dbCacheEvOf(e pyx.Dict, session, recKind string) *dbCacheEv {
 	fl := func(k string) float64 {
-		f, ok := pyx.PtQGet(e, k, nil).(float64)
+		f, ok := pyx.DictGetOr(e, k, nil).(float64)
 		if !ok {
-			pyx.PtQFail("db_cache_event_field_" + k)
+			pyx.Fail("db_cache_event_field_" + k)
 		}
 		return f
 	}
 	in := func(k string) int64 {
-		n, ok := pyx.PtQGet(e, k, nil).(int64)
+		n, ok := pyx.DictGetOr(e, k, nil).(int64)
 		if !ok {
-			pyx.PtQFail("db_cache_event_field_" + k)
+			pyx.Fail("db_cache_event_field_" + k)
 		}
 		return n
 	}
 	return &dbCacheEv{
-		rid: pyx.PtQGet(e, "request_id", nil), ts: pyx.PtQGet(e, "timestamp", nil), gap: pyx.PtQGet(e, "gap_seconds", nil),
+		rid: pyx.DictGetOr(e, "request_id", nil), ts: pyx.DictGetOr(e, "timestamp", nil), gap: pyx.DictGetOr(e, "gap_seconds", nil),
 		prevCached: in("prev_cached"), resume: in("resume_write"), tokens: in("tokens"),
-		share: pyx.PtQGet(e, "share_1h", nil), writeRate: fl("write_rate"), write1h: fl("write_1h"),
+		share: pyx.DictGetOr(e, "share_1h", nil), writeRate: fl("write_rate"), write1h: fl("write_1h"),
 		write5m: fl("write_5m"), readRate: fl("read_rate"), cost: fl("cost_usd"), repeat: fl("repeat_write_usd"),
 		first: fl("first_premium_usd"), session: session, recKind: recKind,
 	}
@@ -205,45 +205,45 @@ type dbCacheProv struct {
 }
 
 // dbCacheTTLWaste mirrors cache_policy._get_cache_ttl_waste(days) for the claude runtime.
-func dbCacheTTLWaste(c *dbcore.DbCtx, days int64) pyx.JsonObj {
+func dbCacheTTLWaste(c *dbcore.Ctx, days int64) pyx.Dict {
 	return DbCacheTTLWasteDetail(c, days, false)
 }
 
 // DbCacheTTLWasteDetail is _get_cache_ttl_waste(days, collect_sessions): with collect the
 // result gains "session_detail" (cache-report --verbose; the dashboard never asks for it).
-func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonObj {
+func DbCacheTTLWasteDetail(c *dbcore.Ctx, days int64, collect bool) pyx.Dict {
 	const runtime = "claude"
-	base := pyx.JsonObj{
+	base := pyx.Dict{
 		{K: "available", V: false}, {K: "tier", V: "opportunity"}, {K: "period_days", V: days},
 		{K: "wasted_tokens", V: int64(0)}, {K: "wasted_cost_usd", V: 0.0}, {K: "would_be_savings_1h_usd", V: 0.0},
 		{K: "avoidable_behavioral_usd", V: 0.0}, {K: "affected_sessions", V: int64(0)}, {K: "scanned_sessions", V: int64(0)},
 		{K: "no_cache_economics_sessions", V: int64(0)}, {K: "overall_cache_hit_rate", V: 0.0}, {K: "platform", V: runtime},
-		{K: "by_provider", V: []any{}}, {K: "coverage_gaps", V: dbcore.DbPricingCacheCoverageGaps(runtime)},
+		{K: "by_provider", V: []any{}}, {K: "coverage_gaps", V: dbcore.PricingCacheCoverageGaps(runtime)},
 	}
 	e := dbDetectColEnv(c)
 	files := dbCacheFindFiles(e, days)
 	if len(files) == 0 {
-		return append(base, pyx.JsonKV{K: "recommendation", V: dbcore.DbPricingCacheRemedyText("none")})
+		return append(base, pyx.DictItem{K: "recommendation", V: dbcore.PricingCacheRemedyText("none")})
 	}
-	cutoff := float64(dbcore.DbEpoch(c.Now()) - float64(days*86400))
+	cutoff := float64(dbcore.Epoch(c.Now()) - float64(days*86400))
 
 	var provOrder []string
 	provs := map[string]*dbCacheProv{}
-	prov := func(key string, profile pyx.JsonObj) *dbCacheProv {
+	prov := func(key string, profile pyx.Dict) *dbCacheProv {
 		if p, ok := provs[key]; ok {
 			return p
 		}
 		str := func(k, def string, required bool) string {
-			v, has := pyx.JsonObjGet(profile, k)
+			v, has := pyx.DictGet(profile, k)
 			if !has {
 				if required {
-					pyx.PtQFail("db_cache_profile_" + k) // KeyError
+					pyx.Fail("db_cache_profile_" + k) // KeyError
 				}
 				return def
 			}
 			s, ok := v.(string)
 			if !ok {
-				pyx.PtQFail("db_cache_profile_" + k + "_not_str")
+				pyx.Fail("db_cache_profile_" + k + "_not_str")
 			}
 			return s
 		}
@@ -290,13 +290,13 @@ func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonOb
 			sp[1] = pyx.AddN(pyx.I(sp[1]), pyx.I(s.m5)).I
 		}
 		if _, ok := rebuildTTL[facts.profKey]; !ok {
-			eff := pyx.PtQGet(facts.profile, "effective_ttl_seconds", nil)
+			eff := pyx.DictGetOr(facts.profile, "effective_ttl_seconds", nil)
 			if !pyx.PtQTruthy(eff) {
 				eff = int64(3600)
 			}
 			rebuildTTL[facts.profKey] = eff
 		}
-		kind, _ := pyx.PtQGet(facts.profile, "recoverable_kind", "avoidable_behavioral").(string)
+		kind, _ := pyx.DictGetOr(facts.profile, "recoverable_kind", "avoidable_behavioral").(string)
 		if _, ok := rebuildEvents[facts.profKey]; !ok {
 			rebuildOrder = append(rebuildOrder, facts.profKey)
 			rebuildEvents[facts.profKey] = nil
@@ -317,7 +317,7 @@ func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonOb
 	var rbTTL any
 	rbSessions := map[string]bool{}
 	type detailRow struct {
-		row pyx.JsonObj
+		row pyx.Dict
 		est float64
 	}
 	var detail []detailRow
@@ -339,7 +339,7 @@ func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonOb
 			if !ok {
 				v = int64(3600)
 			}
-			boundary = pyx.PtQMustNum(v)
+			boundary = pyx.MustNum(v)
 		}
 		p.ttl = boundary.Value()
 		evs := append([]*dbCacheEv{}, rebuildEvents[key]...)
@@ -347,7 +347,7 @@ func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonOb
 		var sessOrder []string
 		bySess := map[string][]*dbCacheEv{}
 		for _, ev := range evs {
-			if ev.gap == nil || pyx.LE(pyx.PtQMustNum(ev.gap), boundary) {
+			if ev.gap == nil || pyx.LE(pyx.MustNum(ev.gap), boundary) {
 				continue
 			}
 			hasRID := pyx.PtQTruthy(ev.rid)
@@ -407,21 +407,21 @@ func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonOb
 				rbCost = float64(rbCost + ev.cost)
 				rbWrite = float64(rbWrite + pyx.DivN(pyx.MulN(pyx.I(ev.tokens), pyx.Fl(ev.writeRate)), pyx.Fl(1e6)).F)
 				rbRead = float64(rbRead + pyx.DivN(pyx.MulN(pyx.I(ev.tokens), pyx.Fl(ev.readRate)), pyx.Fl(1e6)).F)
-				t1h := pyx.Round0(pyx.MulN(pyx.I(ev.tokens), pyx.PtQMustNum(ev.share)))
+				t1h := pyx.Round0(pyx.MulN(pyx.I(ev.tokens), pyx.MustNum(ev.share)))
 				rb1h = pyx.AddN(pyx.I(rb1h), pyx.I(t1h)).I
 				rb5m = pyx.AddN(pyx.I(rb5m), pyx.SubN(pyx.I(ev.tokens), pyx.I(t1h))).I
 			}
 			if collect {
-				gap := pyx.PtQMustNum(kept[0].gap)
+				gap := pyx.MustNum(kept[0].gap)
 				for _, ev := range kept[1:] {
-					gap = pyx.MaxN(gap, pyx.PtQMustNum(ev.gap))
+					gap = pyx.MaxN(gap, pyx.MustNum(ev.gap))
 				}
 				gapInt := gap.I
 				if gap.IsF {
 					gapInt = pyx.TruncInt(gap.F)
 				}
 				est := dbCacheRound4(sCost)
-				detail = append(detail, detailRow{pyx.JsonObj{{K: "session", V: filepath.Base(s)}, {K: "gap_seconds", V: gapInt},
+				detail = append(detail, detailRow{pyx.Dict{{K: "session", V: filepath.Base(s)}, {K: "gap_seconds", V: gapInt},
 					{K: "rewritten_tokens", V: sTokens}, {K: "est_cost_usd", V: est}}, est})
 			}
 		}
@@ -430,12 +430,12 @@ func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonOb
 			rbTTL = boundary.Value()
 		}
 	}
-	rebuild := pyx.JsonObj{
+	rebuild := pyx.Dict{
 		{K: "events", V: rbEvents}, {K: "tokens", V: rbTokens},
 		{K: "cost_usd", V: dbCacheRound4(rbCost)}, {K: "write_usd", V: dbCacheRound4(rbWrite)},
 		{K: "read_instead_usd", V: dbCacheRound4(rbRead)}, {K: "sessions", V: int64(len(rbSessions))},
 		{K: "ttl_seconds", V: rbTTL},
-		{K: "tokens_by_class", V: pyx.JsonObj{{K: "cache_write_1h", V: rb1h}, {K: "cache_write_5m", V: rb5m}}},
+		{K: "tokens_by_class", V: pyx.Dict{{K: "cache_write_1h", V: rb1h}, {K: "cache_write_5m", V: rb5m}}},
 	}
 
 	hitRate := 0.0
@@ -457,15 +457,15 @@ func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonOb
 			recoverable = float64(recoverable + p.recoverable)
 		}
 		affected = pyx.AddN(pyx.I(affected), pyx.I(p.affected)).I
-		byProvider = append(byProvider, pyx.JsonObj{
+		byProvider = append(byProvider, pyx.Dict{
 			{K: "provider", V: key}, {K: "label", V: p.label}, {K: "cache_kind", V: p.cacheKind}, {K: "confidence", V: p.confidence},
 			{K: "recoverable_kind", V: p.recKind}, {K: "sessions", V: p.sessions}, {K: "affected_sessions", V: p.affected},
 			{K: "wasted_tokens", V: p.wastedTokens}, {K: "wasted_cost_usd", V: dbCacheRound4(p.wastedCost)},
 			{K: "recoverable_usd", V: dbCacheRound4(p.recoverable)}, {K: "ttl_seconds", V: p.ttl},
-			{K: "remedy", V: dbcore.DbPricingCacheRemedyText(p.remedyKey)},
+			{K: "remedy", V: dbcore.PricingCacheRemedyText(p.remedyKey)},
 		})
 	}
-	set := func(k string, v any) { dbcore.DbPricingSetKey(&base, k, v) }
+	set := func(k string, v any) { dbcore.PricingSetKey(&base, k, v) }
 	set("available", scanned > 0)
 	set("wasted_tokens", wasteTokens)
 	set("wasted_cost_usd", dbCacheRound4(wasteCost))
@@ -486,11 +486,11 @@ func DbCacheTTLWasteDetail(c *dbcore.DbCtx, days int64, collect bool) pyx.JsonOb
 		}
 		set("session_detail", rows)
 	}
-	remedy := dbcore.DbPricingCacheRemedyText("claude_code")
+	remedy := dbcore.PricingCacheRemedyText("claude_code")
 	if len(byProvider) > 0 {
-		top := byProvider[0].(pyx.JsonObj)
-		if pyx.PtQGet(top, "wasted_cost_usd", 0.0).(float64) > 0 {
-			remedy = pyx.PtQGet(top, "remedy", "").(string)
+		top := byProvider[0].(pyx.Dict)
+		if pyx.DictGetOr(top, "wasted_cost_usd", 0.0).(float64) > 0 {
+			remedy = pyx.DictGetOr(top, "remedy", "").(string)
 		}
 	}
 	set("recommendation", remedy)

@@ -34,7 +34,7 @@ const (
 	prrBudgetS = 0.75
 )
 
-func PrrEligible(scriptRel string, scriptArgs []string) bool {
+func Eligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == prrScriptRel && len(scriptArgs) == 1 && scriptArgs[0] == "--quiet"
 }
 
@@ -64,6 +64,6 @@ func RunPreRead(plan settings.HookPlan) int {
 	default:
 		platform.PrrRecordHandOff(prrHandOffReason("plan"), now)
 	}
-	redact.RdHandOffNotice(platform.PtTextStdout(os.Stdout))
+	redact.HandOffNotice(platform.TextStdout(os.Stdout))
 	return 0
 }

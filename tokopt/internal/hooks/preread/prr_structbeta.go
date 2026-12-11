@@ -31,7 +31,7 @@ func prrPlanStructBeta(sid string, tokens int64, summary *codesum.PrrSummary, na
 	return codemap.PrrTry(func() *checkpoint.PrrStructBeta {
 		e, live := quality.PtQualityEnvLive(time.Now())
 		if !live {
-			pyx.PtQFail("structure beta: no quality environment")
+			pyx.Fail("structure beta: no quality environment")
 		}
 		ev := quality.PlanCompressionEvent(e, quality.PtQCompressionEvent{
 			Feature:        "structure_map",
@@ -42,9 +42,9 @@ func prrPlanStructBeta(sid string, tokens int64, summary *codesum.PrrSummary, na
 				" repeat=" + strconv.FormatInt(repeat, 10) + " lang=" + language,
 			Verified: false, // we don't know if AI would have used full file
 		})
-		cmd, ok := redact.RedactCredentials("Read:"+name, false)
+		cmd, ok := redact.Credentials("Read:"+name, false)
 		if !ok {
-			redact.RdTrace("the credential redactor refused a file name; no structure-map telemetry row is written")
+			redact.Trace("the credential redactor refused a file name; no structure-map telemetry row is written")
 			return nil // fail closed: the row is not stored, the Read is still answered
 		}
 		return &checkpoint.PrrStructBeta{E: e, Ev: ev, Cmd: cmd}
@@ -59,12 +59,12 @@ func prrLogUnexpectedTool(snap, toolName string) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return
 	}
-	line := pyx.JsonDumps(pyx.JsonObj{
+	line := pyx.Dumps(pyx.Dict{
 		{K: "ts", V: float64(time.Now().UnixNano()) / 1e9},
 		{K: "tool_name", V: toolName},
 		{K: "event", V: "read_cache_invoked_for_non_read_tool"},
 	}, true, true) + "\n"
-	_ = platform.PtAppendLog(filepath.Join(dir, "unexpected_tool_invocations.jsonl"), []byte(line), 0o600, platform.PtLogCapDiagnostic)
+	_ = platform.AppendLog(filepath.Join(dir, "unexpected_tool_invocations.jsonl"), []byte(line), 0o600, platform.PtLogCapDiagnostic)
 }
 
 // run is the INSERT of trends._log_compression_event (errors are swallowed).

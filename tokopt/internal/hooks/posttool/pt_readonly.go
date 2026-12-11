@@ -288,7 +288,7 @@ func ptIsReadOnlyPipeline(command string) (bool, string) {
 	case strings.Contains(command, "<(") || strings.Contains(command, ">("):
 		return false, "contains-process-substitution"
 	}
-	tokens, err := pyx.PtShlexOpts(command, true, "")
+	tokens, err := pyx.ShlexOpts(command, true, "")
 	if err != nil {
 		return false, "unparseable-quoting"
 	}
@@ -352,7 +352,7 @@ func ptRejectCategory(reason string) (string, bool) {
 	}
 	text, _, _ = strings.Cut(text, ":")
 	text = pyx.StripSpace(text)
-	if !pyx.PtASCII(text) {
+	if !pyx.ASCII(text) {
 		return "", false
 	}
 	text = pyx.Lower(text)
@@ -443,7 +443,7 @@ func ptPRClassify(command string) string {
 	}
 	var remaining []string
 	for _, s := range stmts {
-		toks, err := pyx.PtShlexOpts(s, true, "|")
+		toks, err := pyx.ShlexOpts(s, true, "|")
 		if err != nil {
 			return ""
 		}

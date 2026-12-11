@@ -22,7 +22,7 @@ func UpsNormalizeHintPath(p string) string {
 	// on Windows, and a missing tail is joined back unchanged. Only text that is
 	// not valid UTF-8 (a lone surrogate in Python) is left to Python.
 	if strings.HasPrefix(p, "~") || !utf8.ValidString(p) || !posttool.IsAbsClean(p) || strings.HasPrefix(p, `\\`) {
-		pyx.PtQFail("hint path that realpath may spell differently")
+		pyx.Fail("hint path that realpath may spell differently")
 	}
 	tail := ""
 	cur := p
@@ -30,7 +30,7 @@ func UpsNormalizeHintPath(p string) string {
 		if _, err := os.Lstat(cur); err == nil {
 			real, ok := platform.ResolveExisting(cur)
 			if !ok {
-				pyx.PtQFail("hint path this port cannot resolve")
+				pyx.Fail("hint path this port cannot resolve")
 			}
 			if tail != "" {
 				real = filepath.Join(real, tail)

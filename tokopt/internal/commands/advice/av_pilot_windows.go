@@ -4,7 +4,7 @@ package advice
 
 // av_pilot_windows.go: `tokopt pilot-report [--json]` (pilot_report.main,
 // collect, render). The savings figures come from the dashboard savings units,
-// built once per window (dbcore.DbCtx.SavDays).
+// built once per window (dbcore.Ctx.SavDays).
 
 import (
 	"io"
@@ -60,32 +60,32 @@ func RunPilotReport(args []string) int {
 }
 
 func avPilotSay(out string, code int) int {
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out)
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), out)
 	return code
 }
 
 // avPilotSorted is json.dumps(sort_keys=True) key order.
 func avPilotSorted(v any) any {
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok {
 		return v
 	}
-	out := make(pyx.JsonObj, len(o))
+	out := make(pyx.Dict, len(o))
 	for i, kv := range o {
-		out[i] = pyx.JsonKV{K: kv.K, V: avPilotSorted(kv.V)}
+		out[i] = pyx.DictItem{K: kv.K, V: avPilotSorted(kv.V)}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].K < out[j].K })
 	return out
 }
 
 // avPilotDict is `v or {}` for a value Python then calls .get on.
-func avPilotDict(v any) pyx.JsonObj {
+func avPilotDict(v any) pyx.Dict {
 	if !pyx.PtQTruthy(v) {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	d, ok := v.(pyx.JsonObj)
+	d, ok := v.(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("pilot report value that is not a dict")
+		pyx.Fail("pilot report value that is not a dict")
 	}
 	return d
 }
@@ -102,7 +102,7 @@ func avPilotNum(v any) float64 {
 // avPilotPct is int(round(f)).
 func avPilotPct(f float64) int64 {
 	if math.IsNaN(f) || math.Abs(f) > 1e15 {
-		pyx.PtQFail("pilot percentage out of range")
+		pyx.Fail("pilot percentage out of range")
 	}
 	return int64(math.RoundToEven(f))
 }
@@ -121,8 +121,8 @@ func (s avPilotSplitT) value(f float64) any {
 	return f
 }
 
-func (s avPilotSplitT) parts() pyx.JsonObj {
-	return pyx.JsonObj{{K: "measured_usd", V: s.value(s.measured)}, {K: "estimated_usd", V: s.value(s.estimated)},
+func (s avPilotSplitT) parts() pyx.Dict {
+	return pyx.Dict{{K: "measured_usd", V: s.value(s.measured)}, {K: "estimated_usd", V: s.value(s.estimated)},
 		{K: "routing_usd", V: s.value(s.route)}}
 }
 
@@ -137,11 +137,11 @@ func avPilotSplit(measured, estimated, routing float64) avPilotSplitT {
 			continue
 		}
 		if math.Abs(f) > 1e15 {
-			pyx.PtQFail("pilot amount beyond the cent range")
+			pyx.Fail("pilot amount beyond the cent range")
 		}
 		// Decimal(repr(f)) * 100
 		if _, ok := exact[i].SetString(strconv.FormatFloat(f, 'g', -1, 64)); !ok {
-			pyx.PtQFail("pilot amount that does not parse")
+			pyx.Fail("pilot amount that does not parse")
 		}
 		exact[i].Mul(exact[i], big.NewRat(100, 1))
 		sum.Add(sum, exact[i])
@@ -174,7 +174,7 @@ func avPilotSplit(measured, estimated, routing float64) avPilotSplitT {
 }
 
 // avPilotSum is sum(_num(v) for v in d.values()).
-func avPilotSum(d pyx.JsonObj) float64 {
+func avPilotSum(d pyx.Dict) float64 {
 	total := 0.0
 	for _, kv := range d {
 		total += avPilotNum(kv.V)
@@ -183,14 +183,14 @@ func avPilotSum(d pyx.JsonObj) float64 {
 }
 
 // avPilotMeasured is _measured_components_usd(container).
-func avPilotMeasured(container pyx.JsonObj) (float64, bool) {
-	components, ok := pyx.PtQGet(container, "components_usd", nil).(pyx.JsonObj)
+func avPilotMeasured(container pyx.Dict) (float64, bool) {
+	components, ok := pyx.DictGetOr(container, "components_usd", nil).(pyx.Dict)
 	if !ok {
 		return 0, false
 	}
 	total, found := 0.0, false
 	for _, k := range []string{"logged", "class_premium", "reread"} {
-		v, has := pyx.JsonObjGet(components, k)
+		v, has := pyx.DictGet(components, k)
 		found = found || has
 		total += avPilotNum(v)
 	}
@@ -198,44 +198,44 @@ func avPilotMeasured(container pyx.JsonObj) (float64, bool) {
 }
 
 // avPilotBlocked is _routing_evidence_blocks_credit(routing).
-func avPilotBlocked(routing pyx.JsonObj) bool {
-	e := pyx.PtQGet(routing, "evidence", nil)
+func avPilotBlocked(routing pyx.Dict) bool {
+	e := pyx.DictGetOr(routing, "evidence", nil)
 	return e == "pending" || e == "unavailable"
 }
 
 // avPilotActionEstimated is _action_estimated_usd(action).
-func avPilotActionEstimated(action pyx.JsonObj) float64 {
-	display := avPilotDict(pyx.PtQGet(action, "display", nil))
-	if d, ok := pyx.PtQGet(display, "estimates_usd", nil).(pyx.JsonObj); ok {
+func avPilotActionEstimated(action pyx.Dict) float64 {
+	display := avPilotDict(pyx.DictGetOr(action, "display", nil))
+	if d, ok := pyx.DictGetOr(display, "estimates_usd", nil).(pyx.Dict); ok {
 		return avPilotSum(d)
 	}
-	if v := pyx.PtQGet(action, "estimated_usd", nil); v != nil {
+	if v := pyx.DictGetOr(action, "estimated_usd", nil); v != nil {
 		return avPilotNum(v)
 	}
-	v := pyx.PtQGet(action, "estimates_usd", nil)
-	if d, ok := v.(pyx.JsonObj); ok {
+	v := pyx.DictGetOr(action, "estimates_usd", nil)
+	if d, ok := v.(pyx.Dict); ok {
 		return avPilotSum(d)
 	}
 	return 0
 }
 
 // avPilotActionMeasured is _action_measured_usd(action, estimated).
-func avPilotActionMeasured(action pyx.JsonObj, estimated float64) (float64, bool) {
-	if m, ok := avPilotMeasured(avPilotDict(pyx.PtQGet(action, "display", nil))); ok {
+func avPilotActionMeasured(action pyx.Dict, estimated float64) (float64, bool) {
+	if m, ok := avPilotMeasured(avPilotDict(pyx.DictGetOr(action, "display", nil))); ok {
 		return m, true
 	}
 	total, found := 0.0, false
 	for _, k := range []string{"logged_usd", "class_premium_usd", "reread_usd"} {
-		v, has := pyx.JsonObjGet(action, k)
+		v, has := pyx.DictGet(action, k)
 		found = found || has
 		total += avPilotNum(v)
 	}
 	if found {
 		return total, true
 	}
-	v := pyx.PtQGet(action, "net_total_usd", nil)
+	v := pyx.DictGetOr(action, "net_total_usd", nil)
 	if v == nil {
-		v = pyx.PtQGet(action, "total_usd", nil)
+		v = pyx.DictGetOr(action, "total_usd", nil)
 	}
 	if v == nil {
 		return 0, false
@@ -244,8 +244,8 @@ func avPilotActionMeasured(action pyx.JsonObj, estimated float64) (float64, bool
 }
 
 // avPilotWindow is _window_split(data).
-func avPilotWindow(data pyx.JsonObj) avPilotSplitT {
-	action := avPilotDict(pyx.PtQGet(data, "action_savings", nil))
+func avPilotWindow(data pyx.Dict) avPilotSplitT {
+	action := avPilotDict(pyx.DictGetOr(data, "action_savings", nil))
 	if len(action) == 0 {
 		return avPilotSplitT{}
 	}
@@ -254,43 +254,43 @@ func avPilotWindow(data pyx.JsonObj) avPilotSplitT {
 	if !ok {
 		return avPilotSplitT{}
 	}
-	routing := avPilotDict(pyx.PtQGet(data, "model_routing", nil))
+	routing := avPilotDict(pyx.DictGetOr(data, "model_routing", nil))
 	credit := 0.0
 	if !avPilotBlocked(routing) {
-		credit = avPilotNum(pyx.PtQGet(routing, "realized_cost_usd", nil))
+		credit = avPilotNum(pyx.DictGetOr(routing, "realized_cost_usd", nil))
 	}
 	return avPilotSplit(measured, estimated, credit)
 }
 
 // avPilotSinceInstall is _since_install(data).
-func avPilotSinceInstall(data pyx.JsonObj) avPilotSplitT {
-	si := avPilotDict(pyx.PtQGet(data, "since_install", nil))
-	blocked := avPilotBlocked(avPilotDict(pyx.PtQGet(data, "model_routing", nil)))
-	excludedRouting := func() any { return pyx.PtQGet(avPilotDict(pyx.PtQGet(si, "excluded_usd", nil)), "routing", nil) }
-	if allIn, ok := pyx.PtQGet(si, "all_in", nil).(pyx.JsonObj); ok && len(allIn) > 0 {
+func avPilotSinceInstall(data pyx.Dict) avPilotSplitT {
+	si := avPilotDict(pyx.DictGetOr(data, "since_install", nil))
+	blocked := avPilotBlocked(avPilotDict(pyx.DictGetOr(data, "model_routing", nil)))
+	excludedRouting := func() any { return pyx.DictGetOr(avPilotDict(pyx.DictGetOr(si, "excluded_usd", nil)), "routing", nil) }
+	if allIn, ok := pyx.DictGetOr(si, "all_in", nil).(pyx.Dict); ok && len(allIn) > 0 {
 		// _routing_credit_usd(si, all_in): the first non-zero source
-		components := avPilotDict(pyx.PtQGet(allIn, "components_usd", nil))
+		components := avPilotDict(pyx.DictGetOr(allIn, "components_usd", nil))
 		routing := 0.0
-		for _, v := range []any{pyx.PtQGet(components, "routing_estimated", nil), excludedRouting(),
-			pyx.PtQGet(allIn, "routing_usd", nil)} {
+		for _, v := range []any{pyx.DictGetOr(components, "routing_estimated", nil), excludedRouting(),
+			pyx.DictGetOr(allIn, "routing_usd", nil)} {
 			if f := avPilotNum(v); f != 0 {
 				routing = f
 				break
 			}
 		}
-		if blocked || pyx.PtQTruthy(pyx.PtQGet(allIn, "routing_pending", nil)) {
+		if blocked || pyx.PtQTruthy(pyx.DictGetOr(allIn, "routing_pending", nil)) {
 			routing = 0
 		}
 		measured, found := avPilotMeasured(allIn)
-		for _, from := range []pyx.JsonObj{allIn, si} {
-			if v := pyx.PtQGet(from, "measured_usd", nil); !found && v != nil {
+		for _, from := range []pyx.Dict{allIn, si} {
+			if v := pyx.DictGetOr(from, "measured_usd", nil); !found && v != nil {
 				measured, found = avPilotNum(v), true
 			}
 		}
 		if !found {
 			return avPilotSplitT{}
 		}
-		return avPilotSplit(measured, avPilotNum(pyx.PtQGet(allIn, "estimated_usd", nil)), routing)
+		return avPilotSplit(measured, avPilotNum(pyx.DictGetOr(allIn, "estimated_usd", nil)), routing)
 	}
 	if len(si) == 0 {
 		return avPilotSplitT{}
@@ -299,20 +299,20 @@ func avPilotSinceInstall(data pyx.JsonObj) avPilotSplitT {
 	if !blocked {
 		routing = avPilotNum(excludedRouting())
 	}
-	return avPilotSplit(avPilotNum(pyx.PtQGet(si, "measured_usd", nil)), avPilotNum(pyx.PtQGet(si, "estimated_usd", nil)), routing)
+	return avPilotSplit(avPilotNum(pyx.DictGetOr(si, "measured_usd", nil)), avPilotNum(pyx.DictGetOr(si, "estimated_usd", nil)), routing)
 }
 
 // avPilotCapacity is _capacity(before_after).
 func avPilotCapacity(v any) (pct, basis any) {
-	ba, _ := v.(pyx.JsonObj)
-	actual := avPilotNum(pyx.PtQGet(ba, "actual_monthly_usd", nil))
-	before := avPilotNum(pyx.PtQGet(ba, "counterfactual_monthly_usd", nil))
-	if pyx.PtQGet(ba, "transformation_state", nil) != "ok" || !(actual > 0 && before > actual) {
+	ba, _ := v.(pyx.Dict)
+	actual := avPilotNum(pyx.DictGetOr(ba, "actual_monthly_usd", nil))
+	before := avPilotNum(pyx.DictGetOr(ba, "counterfactual_monthly_usd", nil))
+	if pyx.DictGetOr(ba, "transformation_state", nil) != "ok" || !(actual > 0 && before > actual) {
 		return nil, nil
 	}
-	prov := avPilotDict(pyx.PtQGet(ba, "baseline_provenance", nil))
+	prov := avPilotDict(pyx.DictGetOr(ba, "baseline_provenance", nil))
 	basis = "your earliest tracked month (fallback window)"
-	if pyx.PtQGet(prov, "coverage", nil) == "pre_install" {
+	if pyx.DictGetOr(prov, "coverage", nil) == "pre_install" {
 		basis = "your 30 days before install"
 	}
 	return avPilotPct((before/actual - 1) * 100), basis
@@ -321,9 +321,9 @@ func avPilotCapacity(v any) (pct, basis any) {
 // avPilotCapacityAlt is _capacity_alt(data, days): the window's itemized saving over that
 // same window's pooled spend, never scaled up, and nothing when the baseline clipped the
 // compared days (dbSvCapAlt has the same rule).
-func avPilotCapacityAlt(data pyx.JsonObj, days int64) any {
-	ba := avPilotDict(pyx.PtQGet(data, "before_after", nil))
-	actual := avPilotNum(pyx.PtQGet(ba, "actual_monthly_usd", nil))
+func avPilotCapacityAlt(data pyx.Dict, days int64) any {
+	ba := avPilotDict(pyx.DictGetOr(data, "before_after", nil))
+	actual := avPilotNum(pyx.DictGetOr(ba, "actual_monthly_usd", nil))
 	split := avPilotWindow(data)
 	if actual <= 0 || !split.ok || split.saved <= 0 || analytics.DbSvCapClipped(ba, days, time.Now()) {
 		return nil
@@ -337,29 +337,29 @@ func avPilotCapacityAlt(data pyx.JsonObj, days int64) any {
 	if !(share > 0 && share < 1) {
 		return nil
 	}
-	return pyx.JsonObj{{K: "capacity_pct", V: avPilotPct((1/(1-share) - 1) * 100)}, {K: "basis", V: "same budget, 1/(1-s) the work"},
+	return pyx.Dict{{K: "capacity_pct", V: avPilotPct((1/(1-share) - 1) * 100)}, {K: "basis", V: "same budget, 1/(1-s) the work"},
 		{K: "window_days", V: days}}
 }
 
 // avPilotUnitTail is pilot_report._unit_tail(report): the other units of the capacity
 // figure, " (same comparison: ...)", or "" when there are none.
-func avPilotUnitTail(units pyx.JsonObj) string {
-	list, _ := pyx.PtQGet(units, "other_units", nil).([]any)
+func avPilotUnitTail(units pyx.Dict) string {
+	list, _ := pyx.DictGetOr(units, "other_units", nil).([]any)
 	var parts []string
 	for _, x := range list {
-		o, _ := x.(pyx.JsonObj)
-		name := analytics.DbSvRouteUnitWord(pyx.PtQStr(pyx.PtQGet(o, "unit", nil)), "message")
-		if pyx.PtQTruthy(pyx.PtQGet(o, "missing", nil)) {
+		o, _ := x.(pyx.Dict)
+		name := analytics.DbSvRouteUnitWord(pyx.Str(pyx.DictGetOr(o, "unit", nil)), "message")
+		if pyx.PtQTruthy(pyx.DictGetOr(o, "missing", nil)) {
 			parts = append(parts, "per "+name+": not recorded in both periods")
 			continue
 		}
-		n, _ := pyx.PtQGet(o, "capacity_pct", nil).(int64)
+		n, _ := pyx.DictGetOr(o, "capacity_pct", nil).(int64)
 		text := strconv.FormatInt(n, 10)
 		if n >= 0 {
 			text = "+" + text
 		}
 		text += "% per " + name
-		if pyx.PtQTruthy(pyx.PtQGet(o, "partial", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(o, "partial", nil)) {
 			text += " (some days have no call counts)"
 		}
 		parts = append(parts, text)
@@ -402,14 +402,14 @@ func avPilotTidyText(v any) string {
 // (weekly_limit_card.js) from the same savings payload, nil for None. Saved is the hero's
 // stored since-install balance (overall_headline.usd) when positive, else
 // since_install.total_usd; spend is since_install.spend_usd.
-func avPilotWeeklyLimit(data pyx.JsonObj) any {
-	since := avPilotDict(pyx.PtQGet(data, "since_install", nil))
-	headline := avPilotDict(pyx.PtQGet(data, "overall_headline", nil))
-	saved := avPilotFiniteNum(pyx.PtQGet(headline, "usd", nil))
+func avPilotWeeklyLimit(data pyx.Dict) any {
+	since := avPilotDict(pyx.DictGetOr(data, "since_install", nil))
+	headline := avPilotDict(pyx.DictGetOr(data, "overall_headline", nil))
+	saved := avPilotFiniteNum(pyx.DictGetOr(headline, "usd", nil))
 	if saved <= 0 {
-		saved = avPilotFiniteNum(pyx.PtQGet(since, "total_usd", nil))
+		saved = avPilotFiniteNum(pyx.DictGetOr(since, "total_usd", nil))
 	}
-	spend := avPilotFiniteNum(pyx.PtQGet(since, "spend_usd", nil))
+	spend := avPilotFiniteNum(pyx.DictGetOr(since, "spend_usd", nil))
 	if !(saved > 0 && spend > 0) {
 		return nil
 	}
@@ -433,19 +433,19 @@ func avPilotWeeklyLimit(data pyx.JsonObj) any {
 			unit = "hour"
 		}
 	}
-	return pyx.JsonObj{{K: "hours", V: hours}, {K: "pct", V: avPilotTidy(avPilotJSRound(more*1000) / 10)},
+	return pyx.Dict{{K: "hours", V: hours}, {K: "pct", V: avPilotTidy(avPilotJSRound(more*1000) / 10)},
 		{K: "label", V: "+" + avPilotTidyText(amount) + " " + unit}}
 }
 
 // avPilotSavings is the part of _dashboard_savings_data(days) the report reads.
-func avPilotSavings(x *analytics.AvCtx, days int64) pyx.JsonObj {
-	d, err := dbcore.DbNewCtx(time.Now)
+func avPilotSavings(x *analytics.AvCtx, days int64) pyx.Dict {
+	d, err := dbcore.NewCtx(time.Now)
 	if err != nil {
-		pyx.PtQFail("pilot savings context")
+		pyx.Fail("pilot savings context")
 	}
 	defer d.Close()
 	d.PluginRoot, d.Warn, d.SavDays = x.Db.PluginRoot, x.Db.Warn, days
-	data := pyx.JsonObj{}
+	data := pyx.Dict{}
 	// The closes first: they must run before the cold-guard refresh.
 	for _, u := range []struct {
 		unit string
@@ -457,12 +457,12 @@ func avPilotSavings(x *analytics.AvCtx, days int64) pyx.JsonObj {
 	} {
 		res, err := d.Result(u.unit)
 		if err != nil {
-			pyx.PtQFail(err.Error())
+			pyx.Fail(err.Error())
 		}
-		out, _ := res.(pyx.JsonObj)
+		out, _ := res.(pyx.Dict)
 		for _, k := range u.keys {
-			if v, ok := pyx.JsonObjGet(out, "savings."+k); ok {
-				data = append(data, pyx.JsonKV{K: k, V: v})
+			if v, ok := pyx.DictGet(out, "savings."+k); ok {
+				data = append(data, pyx.DictItem{K: k, V: v})
 			}
 		}
 	}
@@ -470,21 +470,21 @@ func avPilotSavings(x *analytics.AvCtx, days int64) pyx.JsonObj {
 }
 
 // avPilotRouting is _routing(facade).
-func avPilotRouting(snap string) pyx.JsonObj {
-	off := pyx.JsonObj{{K: "on", V: false}, {K: "since", V: nil}}
+func avPilotRouting(snap string) pyx.Dict {
+	off := pyx.Dict{{K: "on", V: false}, {K: "since", V: nil}}
 	if data, err := os.ReadFile(filepath.Join(snap, "routing_injection_failure")); err == nil {
 		if !utf8.Valid(data) {
 			return off // UnicodeDecodeError: collect's except
 		}
 		if failure := pyx.StripSpace(analytics.SsPyText(data)); failure != "" {
-			return append(off, pyx.JsonKV{K: "failure", V: pyx.RuneHead(failure, 200)})
+			return append(off, pyx.DictItem{K: "failure", V: pyx.RuneHead(failure, 200)})
 		}
 	}
 	injected, has := analytics.SsReadMarker(snap, "routing_injected_at")
 	if _, removed := analytics.SsReadMarker(snap, "routing_removed_at"); !has || removed {
 		return off
 	}
-	return pyx.JsonObj{{K: "on", V: true}, {K: "since", V: injected}}
+	return pyx.Dict{{K: "on", V: true}, {K: "since", V: injected}}
 }
 
 // avPilotTrims is _trims(facade, data): the open trims, None on any exception.
@@ -503,14 +503,14 @@ func avPilotTrims(snap string) any {
 }
 
 // avPilotNudges is nudge_followthrough.weekly_counts(facade).
-func avPilotNudges(path string) pyx.JsonObj {
-	counts := func(followed, total any) pyx.JsonObj {
-		return pyx.JsonObj{{K: "followed", V: followed}, {K: "total", V: total}}
+func avPilotNudges(path string) pyx.Dict {
+	counts := func(followed, total any) pyx.Dict {
+		return pyx.Dict{{K: "followed", V: followed}, {K: "total", V: total}}
 	}
 	if !settings.SsStructExists(path) {
 		return counts(int64(0), int64(0))
 	}
-	db, ok := platform.SqlConnectRO(path, time.Second)
+	db, ok := platform.SQLConnectRO(path, time.Second)
 	if !ok {
 		return counts(nil, nil)
 	}
@@ -529,7 +529,7 @@ func avPilotNudges(path string) pyx.JsonObj {
 	}
 	var followed, total int64
 	for _, r := range rows {
-		if at, ok := collect.ColLREpoch(r[0]); ok && at >= cutoff {
+		if at, ok := collect.LREpoch(r[0]); ok && at >= cutoff {
 			total++
 			if r[1] == "followed" {
 				followed++
@@ -540,8 +540,8 @@ func avPilotNudges(path string) pyx.JsonObj {
 }
 
 // avPilotCollect is collect().
-func avPilotCollect(x *analytics.AvCtx) pyx.JsonObj {
-	version, err := dbcore.DbVersion(x.Db)
+func avPilotCollect(x *analytics.AvCtx) pyx.Dict {
+	version, err := dbcore.Version(x.Db)
 	if err != nil {
 		version = "unknown"
 	}
@@ -554,25 +554,25 @@ func avPilotCollect(x *analytics.AvCtx) pyx.JsonObj {
 		}
 		at, err := time.Parse("2006-01-02", date)
 		if err != nil {
-			pyx.PtQFail("install date that is not a plain date")
+			pyx.Fail("install date that is not a plain date")
 		}
-		days := max(1, int64(dbcore.DbDate(time.Now(), x.Db.Loc).Sub(at)/(24*time.Hour))+1)
+		days := max(1, int64(dbcore.Date(time.Now(), x.Db.Loc).Sub(at)/(24*time.Hour))+1)
 		daysInstalled = days
 		capacityDays = min(30, days)
 	}
 
 	data := avPilotSavings(x, capacityDays)
 	weekly := avPilotWeeklyLimit(data)
-	ba := pyx.PtQGet(data, "before_after", nil)
+	ba := pyx.DictGetOr(data, "before_after", nil)
 	pct, basis := avPilotCapacity(ba)
 	var alt any
-	units := pyx.JsonObj{}
+	units := pyx.Dict{}
 	if pct == nil {
 		alt = avPilotCapacityAlt(data, capacityDays)
 	} else {
 		units = analytics.DbSvCapUnitDisclosure(ba)
 	}
-	state := pyx.PtQGet(avPilotDict(ba), "transformation_state", nil)
+	state := pyx.DictGetOr(avPilotDict(ba), "transformation_state", nil)
 	routing := avPilotRouting(x.C.Snap)
 	since := avPilotSinceInstall(data)
 
@@ -582,8 +582,8 @@ func avPilotCollect(x *analytics.AvCtx) pyx.JsonObj {
 	}
 	seven := avPilotWindow(data7)
 	var routingBasis any
-	for _, d := range []pyx.JsonObj{data7, data} {
-		if v := pyx.PtQGet(avPilotDict(pyx.PtQGet(d, "model_routing", nil)), "realized_basis", nil); pyx.PtQTruthy(v) {
+	for _, d := range []pyx.Dict{data7, data} {
+		if v := pyx.DictGetOr(avPilotDict(pyx.DictGetOr(d, "model_routing", nil)), "realized_basis", nil); pyx.PtQTruthy(v) {
 			routingBasis = v
 			break
 		}
@@ -592,13 +592,13 @@ func avPilotCollect(x *analytics.AvCtx) pyx.JsonObj {
 	routingNote := ""
 	if since.ok {
 		installed, _ := daysInstalled.(int64)
-		allIn := avPilotDict(pyx.PtQGet(avPilotDict(pyx.PtQGet(data, "since_install", nil)), "all_in", nil))
+		allIn := avPilotDict(pyx.DictGetOr(avPilotDict(pyx.DictGetOr(data, "since_install", nil)), "all_in", nil))
 		analytics.AvCatch(func() {
-			routingNote = analytics.DbSvRouteWindowNote(avPilotDict(pyx.PtQGet(data7, "model_routing", nil)), 7, allIn, installed, since.route)
+			routingNote = analytics.DbSvRouteWindowNote(avPilotDict(pyx.DictGetOr(data7, "model_routing", nil)), 7, allIn, installed, since.route)
 		})
 	}
 
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "version", V: version}, {K: "install_date", V: installDate}, {K: "install_source", V: installSource},
 		{K: "days_installed", V: daysInstalled},
 		{K: "capacity_pct", V: pct}, {K: "capacity_basis", V: basis}, {K: "capacity_alt", V: alt},
@@ -619,9 +619,9 @@ func avPilotCollect(x *analytics.AvCtx) pyx.JsonObj {
 }
 
 // avPilotRender is render(report): plain lines, under 12, never a path.
-func avPilotRender(report pyx.JsonObj) []string {
-	get := func(o pyx.JsonObj, k string) any { return pyx.PtQGet(o, k, nil) }
-	obj := func(k string) pyx.JsonObj { d, _ := get(report, k).(pyx.JsonObj); return d }
+func avPilotRender(report pyx.Dict) []string {
+	get := func(o pyx.Dict, k string) any { return pyx.DictGetOr(o, k, nil) }
+	obj := func(k string) pyx.Dict { d, _ := get(report, k).(pyx.Dict); return d }
 	money := func(v any) (string, bool) {
 		if v == nil {
 			return "", false
@@ -640,7 +640,7 @@ func avPilotRender(report pyx.JsonObj) []string {
 	if s, ok := get(report, "install_date").(string); ok {
 		install = s
 	}
-	lines := []string{"Token Optimizer " + pyx.PtQStr(get(report, "version")) + ", installed " + install}
+	lines := []string{"Token Optimizer " + pyx.Str(get(report, "version")) + ", installed " + install}
 
 	if pct := get(report, "capacity_pct"); pct != nil {
 		// A before/after figure: shown only when messages and API calls agree.
@@ -664,9 +664,9 @@ func avPilotRender(report pyx.JsonObj) []string {
 		if alt := obj("capacity_alt"); alt != nil {
 			days, _ := get(alt, "window_days").(int64)
 			lines = append(lines, "Capacity, last "+analytics.DbPlanItoa(days)+" days: "+signed(get(alt, "capacity_pct"))+
-				"% more work for the same budget ("+pyx.PtQStr(get(alt, "basis"))+")")
+				"% more work for the same budget ("+pyx.Str(get(alt, "basis"))+")")
 		} else if weekly := obj("weekly_limit"); weekly != nil {
-			lines = append(lines, "Weekly limit since install: "+pyx.PtQStr(get(weekly, "label"))+
+			lines = append(lines, "Weekly limit since install: "+pyx.Str(get(weekly, "label"))+
 				" of work in every weekly limit (about +"+avPilotTidyText(get(weekly, "pct"))+"% more work, estimated)")
 		} else {
 			lines = append(lines, "Capacity since install: not measured yet")
@@ -693,7 +693,7 @@ func avPilotRender(report pyx.JsonObj) []string {
 	if v := get(report, "routing_basis"); v != nil {
 		basis, ok := v.(string)
 		if !ok {
-			pyx.PtQFail("routing basis that is not a str")
+			pyx.Fail("routing basis that is not a str")
 		}
 		words := strings.ReplaceAll(basis, "_", " ")
 		if basis == "standardized_reference_card" {
@@ -726,7 +726,7 @@ func avPilotRender(report pyx.JsonObj) []string {
 	routing := obj("routing")
 	switch {
 	case pyx.PtQTruthy(get(routing, "failure")):
-		lines = append(lines, "Routing guidance: failed ("+pyx.PtQStr(get(routing, "failure"))+")")
+		lines = append(lines, "Routing guidance: failed ("+pyx.Str(get(routing, "failure"))+")")
 	case pyx.PtQTruthy(get(routing, "on")):
 		since := ""
 		if s, ok := get(routing, "since").(string); ok && s != "" {

@@ -40,7 +40,7 @@ const (
 func upsResumeAlreadyCredited(e *platform.Env, sidSafe string) (credited, haveDB bool) {
 	path, ok := e.TrendsDB()
 	if !ok {
-		pyx.PtQFail("snapshot dir this port cannot resolve")
+		pyx.Fail("snapshot dir this port cannot resolve")
 	}
 	if !quality.PtQExists(path) {
 		return false, false
@@ -48,9 +48,9 @@ func upsResumeAlreadyCredited(e *platform.Env, sidSafe string) (credited, haveDB
 	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate", store.TrendsSQLite|store.TrendsOSError) {
 		return false, true
 	}
-	db, ok := platform.SqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SQLConnectRO(path, 5*time.Second)
 	if !ok {
-		pyx.PtQFail("trends.db this port cannot open")
+		pyx.Fail("trends.db this port cannot open")
 	}
 	defer db.Close()
 	row, err := db.QueryRow("SELECT 1 FROM savings_events WHERE event_type='resume_lean' "+
@@ -142,30 +142,30 @@ func upsLastTurnOf(e *platform.Env, sidSafe string) (upsLastTurn, bool) {
 			continue
 		}
 		if !quality.Utf8Valid(raw) || bytes.HasPrefix(raw, []byte("\xef\xbb\xbf")) || bytes.IndexByte(raw, 0) >= 0 {
-			pyx.PtQFail("transcript line json.loads(bytes) may decode differently")
+			pyx.Fail("transcript line json.loads(bytes) may decode differently")
 		}
-		v, err := pyx.JsonLoads(string(raw))
+		v, err := pyx.Loads(string(raw))
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("transcript JSON this port cannot judge")
+			pyx.Fail("transcript JSON this port cannot judge")
 		}
 		if err != nil {
 			continue
 		}
-		d, isObj := v.(pyx.JsonObj)
-		if !isObj || pyx.PtQGet(d, "type", nil) != "assistant" || pyx.PtQTruthy(pyx.PtQGet(d, "isSidechain", nil)) {
+		d, isObj := v.(pyx.Dict)
+		if !isObj || pyx.DictGetOr(d, "type", nil) != "assistant" || pyx.PtQTruthy(pyx.DictGetOr(d, "isSidechain", nil)) {
 			continue
 		}
-		var msg pyx.JsonObj
-		if m := pyx.PtQGet(d, "message", nil); pyx.PtQTruthy(m) {
-			o, isO := m.(pyx.JsonObj)
+		var msg pyx.Dict
+		if m := pyx.DictGetOr(d, "message", nil); pyx.PtQTruthy(m) {
+			o, isO := m.(pyx.Dict)
 			if !isO {
 				continue
 			}
 			msg = o
 		}
-		var usage pyx.JsonObj
-		if u := pyx.PtQGet(msg, "usage", nil); pyx.PtQTruthy(u) {
-			o, isO := u.(pyx.JsonObj)
+		var usage pyx.Dict
+		if u := pyx.DictGetOr(msg, "usage", nil); pyx.PtQTruthy(u) {
+			o, isO := u.(pyx.Dict)
 			if !isO {
 				continue
 			}
@@ -176,21 +176,21 @@ func upsLastTurnOf(e *platform.Env, sidSafe string) (upsLastTurn, bool) {
 			continue
 		}
 		turn := upsLastTurn{ctx: ctx}
-		if mv := pyx.PtQGet(msg, "model", nil); mv != nil {
+		if mv := pyx.DictGetOr(msg, "model", nil); mv != nil {
 			if _, isStr := mv.(string); !isStr {
-				pyx.PtQFail("message.model of an unusual type")
+				pyx.Fail("message.model of an unusual type")
 			}
 			turn.model = quality.PtQNormalizeModelName(mv)
 		}
-		if ts := pyx.PtQGet(d, "timestamp", nil); pyx.PtQTruthy(ts) {
+		if ts := pyx.DictGetOr(d, "timestamp", nil); pyx.PtQTruthy(ts) {
 			s, isStr := ts.(string)
 			if !isStr {
-				pyx.PtQFail("timestamp of an unusual type")
+				pyx.Fail("timestamp of an unusual type")
 			}
 			if len(s) >= 19 && pyx.PtQASCII(s[:19]) {
 				head := s[:19]
 				if pyx.ReMatch(upsTurnTimeRe(), head) == nil {
-					pyx.PtQFail("timestamp shape strptime may read differently")
+					pyx.Fail("timestamp shape strptime may read differently")
 				}
 				// Transcript timestamps are UTC; an impossible date is a ValueError (no age).
 				if at, err := time.Parse("2006-01-02T15:04:05", head); err == nil {
@@ -198,7 +198,7 @@ func upsLastTurnOf(e *platform.Env, sidSafe string) (upsLastTurn, bool) {
 					turn.haveAge = true
 				}
 			} else if !pyx.PtQASCII(s) {
-				pyx.PtQFail("timestamp with non-ASCII characters")
+				pyx.Fail("timestamp with non-ASCII characters")
 			}
 		}
 		return turn, true
@@ -209,14 +209,14 @@ func upsLastTurnOf(e *platform.Env, sidSafe string) (upsLastTurn, bool) {
 // upsCheckResumeCredit plans _log_resume_lean_savings(target, block, receiver):
 // nil when Python writes nothing, the row it books otherwise.
 func upsCheckResumeCredit(e *platform.Env, target, block, receiver string) *upsResumeBook {
-	sidSafe := pyx.PtSanitizeSessionID(target)
+	sidSafe := pyx.SanitizeSessionID(target)
 	if sidSafe == "" {
 		return nil
 	}
 	if credited, _ := upsResumeAlreadyCredited(e, sidSafe); credited {
 		return nil
 	}
-	leanTokens := pyx.PtEstimateTokens(block)
+	leanTokens := pyx.EstimateTokens(block)
 	turn, ok := upsLastTurnOf(e, sidSafe)
 	if !ok {
 		// Transcript unavailable: the checkpoint working set a resume would
@@ -248,18 +248,18 @@ func upsCheckResumeCredit(e *platform.Env, target, block, receiver string) *upsR
 // one that exists is read as SessionStore.get_active_read_tokens does.
 func upsStoreActiveReadTokens(e *platform.Env, sidSafe string) int64 {
 	if !store.PtSessionIDOK(sidSafe) {
-		pyx.PtQFail("session store id Python would replace")
+		pyx.Fail("session store id Python would replace")
 	}
 	path := filepath.Join(quality.SnapshotDir(e), "session-store", sidSafe+".db")
 	if _, err := os.Lstat(path); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			pyx.PtQFail("session store that cannot be inspected")
+			pyx.Fail("session store that cannot be inspected")
 		}
 		return 0
 	}
-	db, ok := platform.SqlConnectRO(path, time.Second)
+	db, ok := platform.SQLConnectRO(path, time.Second)
 	if !ok {
-		pyx.PtQFail("session store this port cannot open")
+		pyx.Fail("session store this port cannot open")
 	}
 	defer db.Close()
 	return checkpoint.SsActiveReadTokens(db)

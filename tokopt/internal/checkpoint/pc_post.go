@@ -48,7 +48,7 @@ const (
 
 // pcFollow is the decided nudge follow-through.
 type pcFollow struct {
-	result    pyx.JsonObj              // the result with the fire state consumed (what the cache gets)
+	result    pyx.Dict                 // the result with the fire state consumed (what the cache gets)
 	candidate bool                     // fill_delta > 5 and within the window (the credit still checks already_credited)
 	event     *quality.PtQPlannedEvent // the credit, planned (candidate only)
 
@@ -64,8 +64,8 @@ type PcPost struct {
 	Msgs      quality.PtQTickMessages
 	follow    *pcFollow
 
-	FinalResult pyx.JsonObj // what the checkpoints see as `result`
-	FinalWrite  pyx.JsonObj // the cache file's content when they run
+	FinalResult pyx.Dict // what the checkpoints see as `result`
+	FinalWrite  pyx.Dict // the cache file's content when they run
 }
 
 // PcPostNativeTo answers a PostCompact payload (true) or hands it off (false,
@@ -82,37 +82,37 @@ func PcPostNativeTo(in map[string]any, now time.Time, stdout, stderr io.Writer) 
 	return true
 }
 
-// pcPlanPost decides; nil means "hand off" (pyx.PtQFail panics are recovered by
+// pcPlanPost decides; nil means "hand off" (pyx.Fail panics are recovered by
 // pcNativeTo).
 func pcPlanPost(in map[string]any, now time.Time) *PcPost {
-	if !platform.PtLocalHost() {
-		platform.PtHandOff("not_local") // Cowork, cloud: another cache dir
+	if !platform.LocalHost() {
+		platform.HandOff("not_local") // Cowork, cloud: another cache dir
 		return nil
 	}
 	e, ok := quality.PtQualityEnvLive(now)
 	if !ok {
-		platform.PtHandOff("env")
+		platform.HandOff("env")
 		return nil
 	}
 	ev, exact := pyx.StrOrEmpty(in, "hook_event_name")
 	if !exact {
-		platform.PtHandOff("event")
+		platform.HandOff("event")
 		return nil
 	}
 	if pyx.StripSpace(ev) == "SessionStart" {
-		platform.PtHandOff("session_start") // _run_hook_emitting_json
+		platform.HandOff("session_start") // _run_hook_emitting_json
 		return nil
 	}
 	t := &PcPost{E: e}
 	if s, isStr := in["hook_event_name"].(string); isStr && s == "PostCompact" {
 		t.post = true
 	}
-	t.pulse = quality.PlanDaemonPulse(e, platform.PtPluginRoot)
-	UpsSelfHealNoop(e, platform.PtPluginRoot)
+	t.pulse = quality.PlanDaemonPulse(e, platform.PluginRoot)
+	UpsSelfHealNoop(e, platform.PluginRoot)
 
 	sj, isStr := in["transcript_path"].(string)
 	if !isStr && pyx.PyTruthy(in["transcript_path"]) {
-		pyx.PtQFail("transcript_path of an unusual type")
+		pyx.Fail("transcript_path of an unusual type")
 	}
 	if sj == "" {
 		sid, _ := PcCaptureText(in, "session_id")
@@ -124,7 +124,7 @@ func pcPlanPost(in map[string]any, now time.Time) *PcPost {
 	cachePath := quality.CachePathFor(e, sj)
 	if _, err := os.Stat(cachePath); err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			pyx.PtQFail("quality cache stat error")
+			pyx.Fail("quality cache stat error")
 		}
 		t.Bootstrap = true
 	}
@@ -146,32 +146,32 @@ func (t *PcPost) PlanFollow() {
 	}
 	t.FinalResult, t.FinalWrite = result, written
 
-	curN := pyx.PtQMustNum(pyx.PtQGet(result, "fill_pct", int64(0)))
+	curN := pyx.MustNum(pyx.DictGetOr(result, "fill_pct", int64(0)))
 	if !pyx.GT(curN, pyx.I(0)) {
 		return
 	}
 	// The try body: a corrupt cache value raises there and Python carries on
 	// without consuming anything; this port hands such a value off instead.
-	nf := pyx.PtQGet(result, "_nudge_fill_pct_at_fire", nil)
+	nf := pyx.DictGetOr(result, "_nudge_fill_pct_at_fire", nil)
 	if !pyx.PtQTruthy(nf) {
-		nf = pyx.PtQGet(p.Prev, "_nudge_fill_pct_at_fire", int64(0))
+		nf = pyx.DictGetOr(p.Prev, "_nudge_fill_pct_at_fire", int64(0))
 	}
 	if _, isBool := nf.(bool); isBool {
-		pyx.PtQFail("bool nudge fill")
+		pyx.Fail("bool nudge fill")
 	}
-	nfN := pyx.PtQMustNum(nf)
+	nfN := pyx.MustNum(nf)
 	if !pyx.GT(nfN, pyx.I(0)) {
 		return
 	}
-	cur := pyx.PtQGet(result, "fill_pct", nil)
+	cur := pyx.DictGetOr(result, "fill_pct", nil)
 	delta := pyx.SubN(nfN, curN)
-	fe := pyx.PtQGet(result, "_nudge_fire_epoch", nil)
+	fe := pyx.DictGetOr(result, "_nudge_fire_epoch", nil)
 	if !pyx.PtQTruthy(fe) {
-		fe = pyx.PtQGet(p.Prev, "_nudge_fire_epoch", int64(0))
+		fe = pyx.DictGetOr(p.Prev, "_nudge_fire_epoch", int64(0))
 	}
 	within := false
 	if pyx.PtQTruthy(fe) {
-		within = pyx.LE(pyx.SubN(pyx.Fl(quality.PtQEpoch(e.Now)), pyx.PtQMustNum(fe)), pyx.I(pcFollowWindowS))
+		within = pyx.LE(pyx.SubN(pyx.Fl(quality.PtQEpoch(e.Now)), pyx.MustNum(fe)), pyx.I(pcFollowWindowS))
 	}
 	// _checkpoint_restore_credited_recently opens trends.db through
 	// _init_trends_db; when that raises, its except (sqlite3.Error, OSError)
@@ -188,9 +188,9 @@ func (t *PcPost) PlanFollow() {
 		f.event = quality.PlanCompressionEvent(e, quality.PtQCompressionEvent{
 			Feature:        "quality_nudge",
 			OriginalText:   strings.Repeat(" ", int(max(0, recovered)*4)),
-			CompressedText: "nudge_followthrough:fill=" + pyx.PtQStr(nf) + "->" + pyx.PtQStr(cur),
+			CompressedText: "nudge_followthrough:fill=" + pyx.Str(nf) + "->" + pyx.Str(cur),
 			SessionID:      p.SessionID,
-			Detail: "estimated_recovery: fill " + pyx.PtQStr(nf) + "%->" + pyx.PtQStr(cur) + "% = " +
+			Detail: "estimated_recovery: fill " + pyx.Str(nf) + "%->" + pyx.Str(cur) + "% = " +
 				pyx.Itoa64(recovered) + " tokens on " + pyx.Itoa64(window) + " context",
 			Verified: true,
 			Tier:     "estimated",
@@ -202,7 +202,7 @@ func (t *PcPost) PlanFollow() {
 
 // execute runs the plan with the hook's 8 s budget (_install_hook_budget(8)).
 func (t *PcPost) execute(stdout, stderr io.Writer) {
-	redact.RdCustomReset() // one process = one run in Python
+	redact.CustomReset() // one process = one run in Python
 	r := &quality.PtRun{Stdout: stdout, Stderr: stderr}
 	dl := StartPtDeadline(pcPostBudgetS, stderr)
 	r.Dl = dl
@@ -281,12 +281,12 @@ func checkpointRestoreCreditedRecently(e *platform.Env, sessionID string) bool {
 	if !ok || !quality.PtQExists(path) {
 		return false
 	}
-	db, ok := platform.SqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SQLConnectRO(path, 5*time.Second)
 	if !ok {
 		return false
 	}
 	defer db.Close()
-	cutoff := pyx.PtPyNowISO(time.Now().Add(-pcFollowWindowS * time.Second))
+	cutoff := pyx.PyNowISO(time.Now().Add(-pcFollowWindowS * time.Second))
 	row, err := db.QueryRow("SELECT 1 FROM savings_events WHERE event_type='checkpoint_restore' "+
 		"AND session_id = ? AND timestamp >= ? AND tokens_saved > 0 LIMIT 1", sessionID, cutoff)
 	return err == nil && row != nil
@@ -294,7 +294,7 @@ func checkpointRestoreCreditedRecently(e *platform.Env, sessionID string) bool {
 
 // lock is _acquire_quality_lock for quality_cache: the 2 s bootstrap lease or
 // the short refresh lease, taken with reclaim_released for a PostCompact.
-func (t *PcPost) Lock(remaining func() float64, stderr io.Writer) *platform.PtLease {
+func (t *PcPost) Lock(remaining func() float64, stderr io.Writer) *platform.Lease {
 	e, p := t.E, t.Plan
 	name, timeout := "TOKEN_OPTIMIZER_QUALITY_LOCK_TIMEOUT", 0.15
 	if t.Bootstrap {
@@ -303,13 +303,13 @@ func (t *PcPost) Lock(remaining func() float64, stderr io.Writer) *platform.PtLe
 	if raw, set := e.Getenv(name); set && pyx.StripSpace(raw) != "" {
 		f, valid, sure := pyx.ParseFloatStr(pyx.StripSpace(raw))
 		if !sure || !valid {
-			pyx.PtQFail(name + " that float() refuses (Python warns on stderr)")
+			pyx.Fail(name + " that float() refuses (Python warns on stderr)")
 		}
 		timeout = f
 	}
 	l := platform.NewPtLeaseOS(p.LeasePath, max(0, timeout), true)
 	l.ReclaimReleased = t.post
-	l.Deadline = platform.PtLeaseDeadline(remaining)
+	l.Deadline = platform.LeaseDeadline(remaining)
 	if l.Acquire() {
 		return l
 	}

@@ -424,7 +424,7 @@ func ptBashGateFull(command, stdout, stderr string, exitCode *int64, exitNonZero
 	}
 	re := ptGateRegex()
 	if re == nil || pyx.HookTextUnsure(command) {
-		platform.PtHandOff("bash_unicode")
+		platform.HandOff("bash_unicode")
 		return "", "", false
 	}
 	if ptHasExplicitOutputLimit(re, command) {

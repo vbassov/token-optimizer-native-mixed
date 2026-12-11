@@ -13,8 +13,8 @@ import (
 )
 
 // snapshot is mod_action_booking._snapshot(facade, event, sid).
-func (c *DkModCtx) Snapshot(ev pyx.JsonObj, sid string) pyx.JsonObj {
-	tpv, has := pyx.JsonObjGet(ev, "transcript_path")
+func (c *DkModCtx) Snapshot(ev pyx.Dict, sid string) pyx.Dict {
+	tpv, has := pyx.DictGet(ev, "transcript_path")
 	if !has {
 		DkModRaise("KeyError")
 	}
@@ -23,11 +23,11 @@ func (c *DkModCtx) Snapshot(ev pyx.JsonObj, sid string) pyx.JsonObj {
 		DkModRaise("TypeError") // Path(non-str)
 	}
 	p := DkModTranscriptPath(tp)
-	sizeV, has := pyx.JsonObjGet(ev, "byte_size")
+	sizeV, has := pyx.DictGet(ev, "byte_size")
 	if !has {
 		DkModRaise("KeyError")
 	}
-	mtV, has := pyx.JsonObjGet(ev, "transcript_mtime")
+	mtV, has := pyx.DictGet(ev, "transcript_mtime")
 	if !has {
 		DkModRaise("KeyError")
 	}
@@ -52,7 +52,7 @@ func (c *DkModCtx) Snapshot(ev pyx.JsonObj, sid string) pyx.JsonObj {
 		DkModRaise("ValueError") // model unpriced
 	}
 	ttl := DkModTTL(usage)
-	if ttl == "unknown" && pyx.PtQTruthy(pyx.PtQGet(ev, "auto", nil)) {
+	if ttl == "unknown" && pyx.PtQTruthy(pyx.DictGetOr(ev, "auto", nil)) {
 		if measured, lastModel := c.kwStatusBarState(p.Str); measured != "" && DkModStrIs(model, lastModel) {
 			ttl = measured
 		}
@@ -61,14 +61,14 @@ func (c *DkModCtx) Snapshot(ev pyx.JsonObj, sid string) pyx.JsonObj {
 	if ep := quality.KeepwarmEpoch(c.E.Env, last); ep != nil {
 		lastTurn = *ep
 	}
-	return pyx.JsonObj{{K: "path", V: p.Str}, {K: "byte_size", V: sizeV}, {K: "mtime", V: mtime},
-		{K: "device", V: pyx.JsonRaw(dev.String())}, {K: "inode", V: pyx.JsonRaw(ino.String())}, {K: "model", V: model},
+	return pyx.Dict{{K: "path", V: p.Str}, {K: "byte_size", V: sizeV}, {K: "mtime", V: mtime},
+		{K: "device", V: pyx.JSONRaw(dev.String())}, {K: "inode", V: pyx.JSONRaw(ino.String())}, {K: "model", V: model},
 		{K: "ttl", V: ttl}, {K: "prefix", V: dkModPrefix(usage)}, {K: "last_turn", V: lastTurn}}
 }
 
 // DkModStillUsable is mod_action_booking._snapshot_still_usable(snapshot).
-func DkModStillUsable(snap pyx.JsonObj) bool {
-	pv, has := pyx.JsonObjGet(snap, "path")
+func DkModStillUsable(snap pyx.Dict) bool {
+	pv, has := pyx.DictGet(snap, "path")
 	if !has {
 		return false
 	}
@@ -85,12 +85,12 @@ func DkModStillUsable(snap pyx.JsonObj) bool {
 		return false
 	}
 	dev, ino := dkModFileID(p.Str)
-	dv, has1 := pyx.JsonObjGet(snap, "device")
-	iv, has2 := pyx.JsonObjGet(snap, "inode")
+	dv, has1 := pyx.DictGet(snap, "device")
+	iv, has2 := pyx.DictGet(snap, "inode")
 	if !has1 || !has2 || !DkModEq(dev, dv) || !DkModEq(ino, iv) {
 		return false
 	}
-	bv, has := pyx.JsonObjGet(snap, "byte_size")
+	bv, has := pyx.DictGet(snap, "byte_size")
 	if !has {
 		return false
 	}
@@ -105,7 +105,7 @@ func DkModStillUsable(snap pyx.JsonObj) bool {
 	if cmp > 0 {
 		return true
 	}
-	mv, has := pyx.JsonObjGet(snap, "mtime")
+	mv, has := pyx.DictGet(snap, "mtime")
 	if !has {
 		return false
 	}
@@ -117,14 +117,14 @@ func DkModStillUsable(snap pyx.JsonObj) bool {
 }
 
 // DkModSet is dict(d, key=value): an existing key keeps its place.
-func DkModSet(d pyx.JsonObj, k string, v any) pyx.JsonObj {
+func DkModSet(d pyx.Dict, k string, v any) pyx.Dict {
 	for i := range d {
 		if d[i].K == k {
 			d[i].V = v
 			return d
 		}
 	}
-	return append(d, pyx.JsonKV{K: k, V: v})
+	return append(d, pyx.DictItem{K: k, V: v})
 }
 
 // dkModSplat is [*v]: the items of a list, the characters of a str, the keys
@@ -147,7 +147,7 @@ func DkModItems(v any) ([]any, bool) {
 		for _, r := range x {
 			out = append(out, string(r))
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			out = append(out, kv.K)
 		}

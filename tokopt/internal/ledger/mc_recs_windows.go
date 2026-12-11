@@ -20,22 +20,22 @@ var mcRecsLabels = map[string]string{"compact_window": "Compact window", "subage
 var ErrRecsMalformed = errors.New("a malformed recommendations record or history entry")
 
 // McRecsBlock is _recs_block() (a local Claude host: never None).
-func McRecsBlock(x *keepwarm.McScEnv) pyx.JsonObj {
+func McRecsBlock(x *keepwarm.McScEnv) pyx.Dict {
 	if rec := SsRecsReadRecord(x.C); rec != nil {
 		or := func(k string, def any) any {
-			if v := pyx.PtQGet(rec, k, nil); pyx.PtQTruthy(v) {
+			if v := pyx.DictGetOr(rec, k, nil); pyx.PtQTruthy(v) {
 				return v
 			}
 			return def
 		}
-		return pyx.JsonObj{{K: "present", V: true}, {K: "schema", V: int64(1)},
-			{K: "measured_ts", V: pyx.PtQGet(rec, "measured_ts", nil)},
+		return pyx.Dict{{K: "present", V: true}, {K: "schema", V: int64(1)},
+			{K: "measured_ts", V: pyx.DictGetOr(rec, "measured_ts", nil)},
 			{K: "window_days", V: or("window_days", int64(McRecsWindowDays))},
-			{K: "complete", V: pyx.PtQTruthy(pyx.PtQGet(rec, "complete", nil))},
+			{K: "complete", V: pyx.PtQTruthy(pyx.DictGetOr(rec, "complete", nil))},
 			{K: "items", V: or("items", []any{})},
 			{K: "wins", V: or("wins", []any{})}}
 	}
-	return pyx.JsonObj{{K: "present", V: false}, {K: "schema", V: int64(1)}, {K: "measured_ts", V: nil},
+	return pyx.Dict{{K: "present", V: false}, {K: "schema", V: int64(1)}, {K: "measured_ts", V: nil},
 		{K: "window_days", V: int64(McRecsWindowDays)}, {K: "complete", V: false},
 		{K: "items", V: []any{}}, {K: "wins", V: []any{}}}
 }
@@ -43,32 +43,32 @@ func McRecsBlock(x *keepwarm.McScEnv) pyx.JsonObj {
 // McRecsItemLine is _recs_item_line(it): ok=false for None. A Python
 // exception is ErrRecsMalformed.
 func McRecsItemLine(itV any) (string, bool, error) {
-	it, isObj := itV.(pyx.JsonObj)
+	it, isObj := itV.(pyx.Dict)
 	if !isObj {
 		return "", false, ErrRecsMalformed // it.get: AttributeError
 	}
-	state, _ := pyx.PtQGet(it, "state", nil).(string)
+	state, _ := pyx.DictGetOr(it, "state", nil).(string)
 	if state == "not_applicable" {
 		return "", false, nil
 	}
-	idV := pyx.PtQGet(it, "id", nil)
+	idV := pyx.DictGetOr(it, "id", nil)
 	switch idV.(type) {
-	case []any, pyx.JsonObj:
+	case []any, pyx.Dict:
 		return "", false, ErrRecsMalformed // an unhashable dict key: TypeError
 	}
 	def := idV
 	if !pyx.PtQTruthy(def) {
 		def = "?"
 	}
-	label := pyx.PtQStr(def)
+	label := pyx.Str(def)
 	if s, isStr := idV.(string); isStr {
 		if l, has := mcRecsLabels[s]; has {
 			label = l
 		}
 	}
-	headV := pyx.PtQGet(it, "headline", nil)
+	headV := pyx.DictGetOr(it, "headline", nil)
 	if !pyx.PtQTruthy(headV) {
-		headV = pyx.PtQGet(it, "state", nil)
+		headV = pyx.DictGetOr(it, "state", nil)
 	}
 	if !pyx.PtQTruthy(headV) {
 		headV = "no data"
@@ -78,8 +78,8 @@ func McRecsItemLine(itV any) (string, bool, error) {
 		return "", false, ErrRecsMalformed // .rstrip: AttributeError
 	}
 	head = strings.TrimRight(head, ".")
-	if cmd := pyx.PtQGet(it, "command", nil); state == "recommend" && pyx.PtQTruthy(cmd) {
-		return label + ": " + head + ". Run: `" + pyx.PtQStr(cmd) + "`", true, nil
+	if cmd := pyx.DictGetOr(it, "command", nil); state == "recommend" && pyx.PtQTruthy(cmd) {
+		return label + ": " + head + ". Run: `" + pyx.Str(cmd) + "`", true, nil
 	}
 	return label + ": " + head + ".", true, nil
 }
@@ -87,13 +87,13 @@ func McRecsItemLine(itV any) (string, bool, error) {
 // McRecsCovers is _recs_covers(item_id): false where its `except Exception`
 // catches (an item that is not a dict).
 func McRecsCovers(x *keepwarm.McScEnv, id string) bool {
-	items, _ := pyx.PtQGet(McRecsBlock(x), "items", nil).([]any)
+	items, _ := pyx.DictGetOr(McRecsBlock(x), "items", nil).([]any)
 	for _, itV := range items {
-		it, isObj := itV.(pyx.JsonObj)
+		it, isObj := itV.(pyx.Dict)
 		if !isObj {
 			return false
 		}
-		if s, isStr := pyx.PtQGet(it, "id", nil).(string); isStr && s == id {
+		if s, isStr := pyx.DictGetOr(it, "id", nil).(string); isStr && s == id {
 			return true
 		}
 	}

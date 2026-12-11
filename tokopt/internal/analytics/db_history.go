@@ -22,12 +22,12 @@ const (
 )
 
 // DbLoadDays is resolve_days(load(runtime_dir), db_path): the window of a build.
-func DbLoadDays(c *dbcore.DbCtx) int {
+func DbLoadDays(c *dbcore.Ctx) int {
 	path := filepath.Join(c.RuntimeDir, "token-optimizer", "dashboard-history.json")
 	if st, err := os.Lstat(path); err != nil || st.Mode()&os.ModeSymlink != 0 || st.Size() > 1024 {
 		return dbDefaultDays
 	}
-	f := platform.PtQReadJSON(path, false)
+	f := platform.ReadJSONOrSkip(path, false)
 	if f.State != platform.JsonFileOK {
 		return dbDefaultDays
 	}
@@ -47,7 +47,7 @@ func DbLoadDays(c *dbcore.DbCtx) int {
 
 // DbAllDays is the "all" window: from the earliest activity day in trends.db
 // (1900-01-01 without one).
-func DbAllDays(c *dbcore.DbCtx) int {
+func DbAllDays(c *dbcore.Ctx) int {
 	var earliest time.Time
 	note := func(s string) bool { // date.fromisoformat; false = ValueError
 		for _, layout := range []string{"2006-01-02", "20060102"} {
@@ -59,23 +59,23 @@ func DbAllDays(c *dbcore.DbCtx) int {
 			}
 		}
 		if len(s) >= 7 && (s[4] == 'W' || s[4] == '-' && s[5] == 'W') {
-			pyx.PtQFail("db_history_iso_week_date")
+			pyx.Fail("db_history_iso_week_date")
 		}
 		return false
 	}
-	if db, ok := platform.SqlConnectRO(c.TrendsDB, 5*time.Second); ok {
+	if db, ok := platform.SQLConnectRO(c.TrendsDB, 5*time.Second); ok {
 		defer db.Close()
 		dbScanActivityDays(db, note)
 	}
 	if earliest.IsZero() {
 		earliest = time.Date(1900, 1, 1, 0, 0, 0, 0, time.UTC)
 	}
-	days := int((dbcore.DbDate(c.Now(), c.Loc).Unix()-earliest.Unix())/86400) + 1
+	days := int((dbcore.Date(c.Now(), c.Loc).Unix()-earliest.Unix())/86400) + 1
 	return max(dbDefaultDays, days)
 }
 
 // dbScanActivityDays stops at the first error Python's outer except would catch.
-func dbScanActivityDays(db *platform.SqlDB, note func(string) bool) {
+func dbScanActivityDays(db *platform.SQLDB, note func(string) bool) {
 	info, err := db.Query("PRAGMA table_info(session_log)")
 	if err != nil {
 		return
@@ -118,19 +118,19 @@ func dbScanActivityDays(db *platform.SqlDB, note func(string) bool) {
 			raw, ok := row[0].(string)
 			if !ok {
 				if dbTruthyCell(row[0]) {
-					pyx.PtQFail("db_history_non_text_day_map")
+					pyx.Fail("db_history_non_text_day_map")
 				}
 				continue
 			}
 			if raw == "" {
 				continue
 			}
-			v, err := pyx.JsonLoads(raw)
+			v, err := pyx.Loads(raw)
 			if err != nil {
 				continue
 			}
 			switch m := v.(type) {
-			case pyx.JsonObj:
+			case pyx.Dict:
 				for _, kv := range m {
 					if !note(kv.K) {
 						break

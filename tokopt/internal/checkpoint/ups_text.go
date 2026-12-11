@@ -149,7 +149,7 @@ func upsRecoveredRegexps() (*regexp2.Regexp, *regexp2.Regexp) {
 		upsRecoveredRe2, _ = pyx.ReCompile(`^(\s*)(system|assistant|user|human|developer|tool|instructions?)(\s*:)`, pyx.ReI)
 	})
 	if upsRecoveredRe1 == nil || upsRecoveredRe2 == nil {
-		pyx.PtQFail("_safe_recovered_scalar regex this port cannot translate")
+		pyx.Fail("_safe_recovered_scalar regex this port cannot translate")
 	}
 	return upsRecoveredRe1, upsRecoveredRe2
 }
@@ -157,11 +157,11 @@ func upsRecoveredRegexps() (*regexp2.Regexp, *regexp2.Regexp) {
 // UpsSafeRecovered is _safe_recovered_scalar(value, limit); limit redact.RdNoCut is
 // limit=None (no cut). Redacted BEFORE the cut and the whitespace collapse; no
 // redactor, no text (fail closed, one trace line). That covers text the
-// redactor is unsure of (redact.RdRedactForCut refuses it), so no guard is needed
+// redactor is unsure of (redact.ForCut refuses it), so no guard is needed
 // here.
 func UpsSafeRecovered(value any, limit int) string {
 	raw := pyx.UpsScalarText(value)
-	red, ok := redact.RdRedactForCut(raw, limit, redact.RdCutMargin, nil)
+	red, ok := redact.ForCut(raw, limit, redact.CutMargin, nil)
 	if !ok {
 		return ""
 	}
@@ -177,13 +177,13 @@ func UpsSafeRecovered(value any, limit int) string {
 	text = b.String()
 	re1, re2 := upsRecoveredRegexps()
 	text = pyx.ReSub(re1, text, func(m *regexp2.Match) string {
-		g, _ := pyx.PtQGroup(m, 1)
+		g, _ := pyx.ModelGroup(m, 1)
 		return "(" + g
 	}, 0)
 	text = pyx.ReSub(re2, text, func(m *regexp2.Match) string {
-		g1, _ := pyx.PtQGroup(m, 1)
-		g2, _ := pyx.PtQGroup(m, 2)
-		g3, _ := pyx.PtQGroup(m, 3)
+		g1, _ := pyx.ModelGroup(m, 1)
+		g2, _ := pyx.ModelGroup(m, 2)
+		g3, _ := pyx.ModelGroup(m, 3)
 		return g1 + "[" + g2 + "]" + g3
 	}, 0)
 	if limit == redact.RdNoCut {

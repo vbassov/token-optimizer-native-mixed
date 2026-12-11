@@ -36,9 +36,9 @@ func ptFileInfoByPath(p string) (windows.ByHandleFileInformation, bool) {
 	return info, true
 }
 
-// PtStatGeneration is "{st_dev}:{st_ino}:{st_size}:{st_mtime_ns}" of path p
+// StatGeneration is "{st_dev}:{st_ino}:{st_size}:{st_mtime_ns}" of path p
 // (st = its lstat) as CPython reports them on Windows (volume serial, file index).
-func PtStatGeneration(p string, st fs.FileInfo) string {
+func StatGeneration(p string, st fs.FileInfo) string {
 	tail := strconv.FormatInt(st.Size(), 10) + ":" + strconv.FormatInt(st.ModTime().UnixNano(), 10)
 	if info, ok := ptFileInfoByPath(p); ok {
 		ino := uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow)
@@ -47,8 +47,8 @@ func PtStatGeneration(p string, st fs.FileInfo) string {
 	return "0:0:" + tail
 }
 
-// PtNlink is lstat(p).st_nlink (1 when it cannot be read).
-func PtNlink(p string, _ fs.FileInfo) uint64 {
+// Nlink is lstat(p).st_nlink (1 when it cannot be read).
+func Nlink(p string, _ fs.FileInfo) uint64 {
 	if info, ok := ptFileInfoByPath(p); ok {
 		return uint64(info.NumberOfLinks)
 	}
@@ -79,5 +79,5 @@ func PgIsRealDir(p string) bool {
 	return err == nil && a&PgAttrReparse == 0 && a&PgAttrDirectory != 0
 }
 
-// PtOpenGuard: no fcntl (Windows), session_store_guard connects without a guard.
-func PtOpenGuard(string, time.Duration) (*os.File, error) { return nil, nil }
+// OpenGuard: no fcntl (Windows), session_store_guard connects without a guard.
+func OpenGuard(string, time.Duration) (*os.File, error) { return nil, nil }

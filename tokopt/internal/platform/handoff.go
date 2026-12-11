@@ -19,27 +19,27 @@ func PrrRecordHandOff(reason string, now time.Time) {
 
 const ptHandOffKeepDays = 30
 
-// PtWhy is the reason of the current call's hand-off ("" = none noted).
-var PtWhy string
+// Why is the reason of the current call's hand-off ("" = none noted).
+var Why string
 
-// PtHandOff notes a reason unless a more specific one is already set.
-func PtHandOff(reason string) {
-	if PtWhy == "" {
-		PtWhy = reason
+// HandOff notes a reason unless a more specific one is already set.
+func HandOff(reason string) {
+	if Why == "" {
+		Why = reason
 	}
 }
 
-// PtHandOffReason is the noted reason, or fallback.
-func PtHandOffReason(fallback string) string {
-	if PtWhy != "" {
-		return PtWhy
+// HandOffReason is the noted reason, or fallback.
+func HandOffReason(fallback string) string {
+	if Why != "" {
+		return Why
 	}
 	return fallback
 }
 
-// PtRecordHandOff appends one line for this hand-off through the one
+// RecordHandOff appends one line for this hand-off through the one
 // hand-off log writer, RgRecordHandOff (rg_handoff.go).
-func PtRecordHandOff(reason string, now time.Time) { RgRecordHandOff("posttool", reason, now) }
+func RecordHandOff(reason string, now time.Time) { RgRecordHandOff("posttool", reason, now) }
 
 // RgRecordHandOff appends one "HH:MM:SS reason" line to the day file of kind
 // (posttool, preread, prompt, guard, codemap, stop, sessionstart, flush, ...):

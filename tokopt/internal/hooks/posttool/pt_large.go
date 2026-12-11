@@ -226,7 +226,7 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 		strings.Contains(stdout, "[large_output_policy:") || ptLargeBinaryLike(stdout) {
 		return nil, true
 	}
-	re, eg := ptLargeRegex(), PtEmitGateRegex()
+	re, eg := ptLargeRegex(), EmitGateRegex()
 	if re == nil || eg == nil {
 		return nil, false
 	}
@@ -239,13 +239,13 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if preview == "" {
 		return nil, true
 	}
-	expand, ok := PtExpandCommand(key)
+	expand, ok := ExpandCommand(key)
 	if !ok {
 		return nil, false
 	}
-	withPointer := PtBuildArchivePointer(preview, pyx.RuneLen(stdout), expand)
-	before := pyx.PtEstimateTokens(cleaned)
-	saved := before - pyx.PtEstimateTokens(withPointer)
+	withPointer := BuildArchivePointer(preview, pyx.RuneLen(stdout), expand)
+	before := pyx.EstimateTokens(cleaned)
+	saved := before - pyx.EstimateTokens(withPointer)
 	if before <= 0 || saved < 500 || float64(saved)/float64(before) < 0.30 {
 		return nil, true
 	}
@@ -256,10 +256,10 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if !store.PtSessionIDOK(sid) {
 		return nil, true // no archive for a session id like this: leave the output alone
 	}
-	if _, ok := redact.RedactCredentials(stdout, false); !ok {
+	if _, ok := redact.Credentials(stdout, false); !ok {
 		return nil, false
 	}
-	red, ok := redact.RedactCredentials(command, false)
+	red, ok := redact.Credentials(command, false)
 	if !ok || !quality.PtCompressionLogSure() {
 		return nil, false
 	}
@@ -289,11 +289,11 @@ func ptShadowPlan(command, effective, stdout, stderr string, exitCode *int64, ex
 	if !ok {
 		return nil, false
 	}
-	orig, comp := pyx.PtEstimateTokens(cleaned), pyx.PtEstimateTokens(compressed)
+	orig, comp := pyx.EstimateTokens(cleaned), pyx.EstimateTokens(compressed)
 	if compressed == "" || compressed == cleaned || orig == 0 || 1.0-float64(comp)/float64(orig) < 0.10 {
 		return nil, true
 	}
-	red, ok := redact.RedactCredentials(command, false)
+	red, ok := redact.Credentials(command, false)
 	if !ok || !quality.PtCompressionLogSure() {
 		return nil, false
 	}

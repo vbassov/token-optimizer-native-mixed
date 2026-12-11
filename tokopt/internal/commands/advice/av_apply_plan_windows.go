@@ -20,13 +20,13 @@ func avCatchOnly(fn func(), names ...string) string {
 }
 
 // avPlanItems is plan['items'] as dicts.
-func avPlanItems(plan pyx.JsonObj) []pyx.JsonObj {
-	list, _ := pyx.PtQGet(plan, "items", nil).([]any)
-	out := make([]pyx.JsonObj, 0, len(list))
+func avPlanItems(plan pyx.Dict) []pyx.Dict {
+	list, _ := pyx.DictGetOr(plan, "items", nil).([]any)
+	out := make([]pyx.Dict, 0, len(list))
 	for _, v := range list {
-		o, ok := v.(pyx.JsonObj)
+		o, ok := v.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("plan item that is not a dict")
+			pyx.Fail("plan item that is not a dict")
 		}
 		out = append(out, o)
 	}

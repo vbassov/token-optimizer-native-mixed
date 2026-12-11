@@ -62,11 +62,11 @@ const (
 
 // prrDenyJSON is _emit_pretool_response("deny", reason, context).
 func prrDenyJSON(reason, context string) string {
-	out := pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "permissionDecision", V: "deny"}, {K: "permissionDecisionReason", V: reason}}
+	out := pyx.Dict{{K: "hookEventName", V: "PreToolUse"}, {K: "permissionDecision", V: "deny"}, {K: "permissionDecisionReason", V: reason}}
 	if context != "" {
-		out = append(out, pyx.JsonKV{K: "additionalContext", V: context})
+		out = append(out, pyx.DictItem{K: "additionalContext", V: context})
 	}
-	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: out}}, true, false)
+	return pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: out}}, true, false)
 }
 
 func prrNo(reason string) *checkpoint.PrrJob {
@@ -145,7 +145,7 @@ func prrMode() (string, bool) {
 	if !present {
 		return "soft_block", true
 	}
-	if !pyx.PtASCII(v) {
+	if !pyx.ASCII(v) {
 		return "", false
 	}
 	switch m := strings.ToLower(v); m {
@@ -162,7 +162,7 @@ func prrPressureCritical(in map[string]any) (critical, ok bool) {
 	sid := ""
 	if pyx.PyTruthy(v) {
 		s, isStr := v.(string)
-		if !isStr || !pyx.PtASCII(s) {
+		if !isStr || !pyx.ASCII(s) {
 			return false, false
 		}
 		sid = s
@@ -192,15 +192,15 @@ func prrPressureCritical(in map[string]any) (critical, ok bool) {
 	if !checkpoint.BytesValidUTF8(raw) {
 		return false, true // UnicodeDecodeError: normal
 	}
-	parsed, err := pyx.JsonLoads(string(raw))
+	parsed, err := pyx.Loads(string(raw))
 	if err == pyx.ErrPyJSONUnsure {
 		return false, false
 	}
-	obj, isObj := parsed.(pyx.JsonObj)
+	obj, isObj := parsed.(pyx.Dict)
 	if err != nil || !isObj {
 		return false, true
 	}
-	fv, _ := pyx.JsonObjGet(obj, "fill_pct")
+	fv, _ := pyx.DictGet(obj, "fill_pct")
 	if !pyx.TruthyAny(fv) {
 		return false, true // 0
 	}
@@ -264,14 +264,14 @@ func prrContextIgnored(filePath string) (hit, ok bool) {
 	}
 	name := codesum.PrrBaseName(filePath)
 	for _, pat := range patterns {
-		m1, ok1 := posttool.PtFnmatch(filePath, pat)
+		m1, ok1 := posttool.Fnmatch(filePath, pat)
 		if !ok1 {
 			return false, false
 		}
 		if m1 {
 			return true, true
 		}
-		m2, ok2 := posttool.PtFnmatch(name, pat)
+		m2, ok2 := posttool.Fnmatch(name, pat)
 		if !ok2 {
 			return false, false
 		}
@@ -310,14 +310,14 @@ func prrBinaryFinding(filePath, ext string, size int64) (msg string, tokens int6
 	if ext == ".pdf" {
 		suggestion = "Extract text first (`pdftotext`), read specific pages (pages: param), or summarize externally."
 	}
-	msg = "[Token Optimizer] " + redact.RdSafePath(codesum.PrrBaseName(filePath)) + " is a " + ext + " file (" +
+	msg = "[Token Optimizer] " + redact.SafePath(codesum.PrrBaseName(filePath)) + " is a " + ext + " file (" +
 		strconv.FormatFloat(sizeMB, 'f', 1, 64) + "MB, ~" + codemap.PrrThousands(est) + " estimated tokens). " + suggestion
 	return msg, est, true
 }
 
 func prrDecisionExtra(mode, language string, eligible bool, reasonCode string, offset, limit int64, replType any,
-	fileTokens, replTokens, netSaved int64, fp any, repeat int64, saveCtx bool, confidence *float64) pyx.JsonObj {
-	o := pyx.JsonObj{
+	fileTokens, replTokens, netSaved int64, fp any, repeat int64, saveCtx bool, confidence *float64) pyx.Dict {
+	o := pyx.Dict{
 		{K: "mode", V: mode}, {K: "actual_substitution", V: false}, {K: "eligible", V: eligible}, {K: "language", V: language},
 		{K: "reason_code", V: reasonCode}, {K: "offset", V: offset}, {K: "limit", V: limit}, {K: "replacement_type", V: replType},
 		{K: "file_tokens_est", V: fileTokens}, {K: "replacement_tokens_est", V: replTokens}, {K: "net_saved_tokens_est", V: netSaved},
@@ -325,7 +325,7 @@ func prrDecisionExtra(mode, language string, eligible bool, reasonCode string, o
 		{K: "save_hook_additional_context_enabled", V: saveCtx},
 	}
 	if confidence != nil {
-		o = append(o, pyx.JsonKV{K: "confidence", V: *confidence})
+		o = append(o, pyx.DictItem{K: "confidence", V: *confidence})
 	}
 	return o
 }
@@ -337,14 +337,14 @@ func prrNoTable(err error) bool { return err != nil && strings.Contains(err.Erro
 // prrReadView looks at the session store without creating or changing it.
 func prrReadView(path, filePath string) (*checkpoint.PrrView, bool) {
 	v := &checkpoint.PrrView{}
-	db, exists := platform.SqlConnectRO(path, 50*time.Millisecond)
+	db, exists := platform.SQLConnectRO(path, 50*time.Millisecond)
 	if !exists {
 		return v, !platform.IsFileFollow(path)
 	}
 	defer db.Close()
 	v.Exists = true
 	// claim_hint_follow credits an uncredited hint of THIS file served in the last 4 hours.
-	row, err := db.QueryRow("SELECT 1 FROM hint_serves WHERE credited = 0 AND served_at >= ? LIMIT 1", platform.PtNow()-4*60*60)
+	row, err := db.QueryRow("SELECT 1 FROM hint_serves WHERE credited = 0 AND served_at >= ? LIMIT 1", platform.Now()-4*60*60)
 	if err != nil && !prrNoTable(err) {
 		return nil, false
 	}
@@ -470,7 +470,7 @@ func prrEntryFromRow(row map[string]any) (*checkpoint.PrrEntry, bool) {
 	switch x := row["ranges_seen"].(type) {
 	case string:
 		if x != "" {
-			v, err := pyx.JsonLoads(x)
+			v, err := pyx.Loads(x)
 			if err == pyx.ErrPyJSONUnsure {
 				return nil, false
 			}
@@ -509,7 +509,7 @@ func rangesJSON(e *checkpoint.PrrEntry) string {
 	for _, r := range e.Ranges {
 		list = append(list, []any{r[0], r[1]})
 	}
-	return pyx.JsonDumps(list, true, false)
+	return pyx.Dumps(list, true, false)
 }
 
 // resetReplacement is _reset_replacement_state.
@@ -530,10 +530,10 @@ func prrHookContextSaved() bool {
 
 // prrPlan decides; nil means "hand off" (codemap.PrrWhy says why).
 func prrPlan(data []byte) *checkpoint.PrrJob {
-	if !platform.PtLocalHost() {
+	if !platform.LocalHost() {
 		return prrNo("not_local")
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		return prrNo("snap_dir")
 	}
@@ -548,7 +548,7 @@ func prrPlan(data []byte) *checkpoint.PrrJob {
 	if !ok {
 		return prrNo("mode")
 	}
-	in, ok := platform.PtParsePayload(data)
+	in, ok := platform.ParsePayload(data)
 	if !ok {
 		return prrNo("payload")
 	}
@@ -618,7 +618,7 @@ func prrPlan(data []byte) *checkpoint.PrrJob {
 	if !ok {
 		return prrNo("suffix")
 	}
-	language, ok := posttool.PtStructureLanguage(filePath)
+	language, ok := posttool.StructureLanguage(filePath)
 	if !ok {
 		return prrNo("suffix")
 	}
@@ -635,7 +635,7 @@ func prrPlan(data []byte) *checkpoint.PrrJob {
 		if st, err := os.Stat(filePath); err == nil {
 			tokens = codemap.PtTokensFromBytes(st.Size())
 		}
-		name := redact.RdSafePath(codesum.PrrBaseName(filePath))
+		name := redact.SafePath(codesum.PrrBaseName(filePath))
 		sv, ok := codemap.PrrPlanSavings("contextignore_block", tokens, sid, name)
 		if !ok {
 			return nil
@@ -663,7 +663,7 @@ func prrPlan(data []byte) *checkpoint.PrrJob {
 		}
 		job.DecName, job.DecReason = "allow", "binary_ingestion_warning"
 		job.Decision = prrDecisionExtra(mode, language, false, "binary_ingestion", offset, limit, nil, tokens, 0, 0, nil, 0, saveCtx, nil)
-		job.StdoutJSON = pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: msg}}}}, true, false)
+		job.StdoutJSON = pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{{K: "hookEventName", V: "PreToolUse"}, {K: "additionalContext", V: msg}}}}, true, false)
 		if !prrNeedRedaction(job) { // _emit_pretool_response loads the custom redaction state
 			return nil
 		}
@@ -695,8 +695,8 @@ func prrStoreID(in map[string]any) (string, bool) {
 
 func prrNeedRedaction(job *checkpoint.PrrJob) bool {
 	job.NeedStat = true
-	if !redact.PtRedactStatusSure() {
-		codemap.PrrHandOff(redact.PtRedactStatusWhy())
+	if !redact.StatusSure() {
+		codemap.PrrHandOff(redact.StatusWhy())
 		return false
 	}
 	return true
@@ -735,7 +735,7 @@ func prrPlanStore(job *checkpoint.PrrJob, in map[string]any, mode, language stri
 	if !ok {
 		return prrNo("flag")
 	}
-	now := platform.PtNow()
+	now := platform.Now()
 	st, err := os.Stat(filePath)
 	if err != nil {
 		return prrPlanGone(job, view, mode, language, saveCtx, filePath, offset, limit, toolUseID) // prr_gone.go
@@ -800,8 +800,8 @@ func prrPlanFirst(job *checkpoint.PrrJob, mode, language string, saveCtx bool, f
 		ReadCount: 1, LastAccess: now, LastToolUseID: toolUseID}
 	size := st.Size()
 	var deltaContent, cachedContent *string // delta_content and entry["cached_content"]
-	if delta && offset == 0 && limit == 0 && posttool.PtDeltaEligible(filePath) {
-		fc, fst, ok := posttool.PtTextRead(filePath)
+	if delta && offset == 0 && limit == 0 && posttool.DeltaEligible(filePath) {
+		fc, fst, ok := posttool.TextRead(filePath)
 		if !ok {
 			return prrNo("read")
 		}
@@ -809,13 +809,13 @@ func prrPlanFirst(job *checkpoint.PrrJob, mode, language string, saveCtx bool, f
 		size = fst.Size()
 		tokens = codemap.PtTokensFromBytes(fst.Size())
 		e.MtimeNS, e.SizeBytes, e.TokensEst = fst.ModTime().UnixNano(), fst.Size(), tokens
-		if len(fc) <= posttool.PtMaxContentCacheBytes {
+		if len(fc) <= posttool.MaxContentCacheBytes {
 			if !prrNeedRedaction(job) {
 				return nil
 			}
-			safe, ok := redact.RedactCredentials(fc, false)
+			safe, ok := redact.Credentials(fc, false)
 			if !ok {
-				return prrNo(redact.RdRefusalTag())
+				return prrNo(redact.RefusalTag())
 			}
 			cachedContent = &safe
 			e.ContentHash = analytics.PtSHA256Hex(safe)
@@ -869,7 +869,7 @@ func prrPlanFirst(job *checkpoint.PrrJob, mode, language string, saveCtx bool, f
 // cached row is one the redactor leaves as it is. A legacy raw row (written
 // before rows were redacted) or one the redactor cannot check is not.
 func prrOldRowClean(oldContent string) bool {
-	safe, ok := redact.RedactCredentials(oldContent, false)
+	safe, ok := redact.Credentials(oldContent, false)
 	return ok && safe == oldContent
 }
 
@@ -890,8 +890,8 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 		oldHash, oldContent = h, c
 	}
 	cacheAfter := false
-	if delta && whole && !mtimeMatch && oldHash != "" && oldContent != "" && posttool.PtDeltaEligible(filePath) {
-		fc, fst, ok := posttool.PtTextRead(filePath)
+	if delta && whole && !mtimeMatch && oldHash != "" && oldContent != "" && posttool.DeltaEligible(filePath) {
+		fc, fst, ok := posttool.TextRead(filePath)
 		if !ok {
 			return prrNo("read")
 		}
@@ -899,12 +899,12 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 		if !prrNeedRedaction(job) {
 			return nil
 		}
-		safe, ok := redact.RedactCredentials(fc, false)
+		safe, ok := redact.Credentials(fc, false)
 		if !ok {
-			return prrNo(redact.RdRefusalTag())
+			return prrNo(redact.RefusalTag())
 		}
 		if newHash := analytics.PtSHA256Hex(safe); newHash != oldHash {
-			if len(safe) <= posttool.PtMaxContentCacheBytes {
+			if len(safe) <= posttool.MaxContentCacheBytes {
 				job.CacheOp, job.CacheText, job.CacheHash = prrCacheAfter, safe, newHash
 			} else {
 				job.CacheOp = prrCacheClear
@@ -914,9 +914,9 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 			// legacy raw row (one the redactor would still change, or cannot
 			// check) is never diffed: the host does the full read.
 			if safe == fc && !strings.Contains(oldContent, "[CREDENTIAL REDACTED:") && prrOldRowClean(oldContent) {
-				name := redact.RdSafePath(codesum.PrrBaseName(filePath))
+				name := redact.SafePath(codesum.PrrBaseName(filePath))
 				if d := prrComputeDelta(oldContent, safe, name); d != nil {
-					oldTokens, deltaTokens := pyx.PtEstimateTokens(fc), pyx.PtEstimateTokens(d.text)
+					oldTokens, deltaTokens := pyx.EstimateTokens(fc), pyx.EstimateTokens(d.text)
 					// a diff no smaller than the file would cost more than a full re-read
 					if deltaTokens < oldTokens && len(d.text) < len(fc) {
 						return prrPlanDeltaServe(job, e, d, mode, language, saveCtx, filePath, offset, limit, cur, newHash, name, oldTokens, deltaTokens, now)
@@ -957,19 +957,19 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 	if !cacheAfter && delta && whole {
 		// the elif chain: a cached row that already carries the entry's hash needs nothing
 		match := view.Cached != nil && e.ContentHash != nil && view.Cached["content_hash"] == e.ContentHash
-		if !match && posttool.PtDeltaEligible(filePath) {
+		if !match && posttool.DeltaEligible(filePath) {
 			// current_stat is reassigned here, but the entry already holds the old one
-			fc, _, ok := posttool.PtTextRead(filePath)
+			fc, _, ok := posttool.TextRead(filePath)
 			if !ok {
 				return prrNo("read")
 			}
-			if len(fc) <= posttool.PtMaxContentCacheBytes {
+			if len(fc) <= posttool.MaxContentCacheBytes {
 				if !prrNeedRedaction(job) {
 					return nil
 				}
-				safe, ok := redact.RedactCredentials(fc, false)
+				safe, ok := redact.Credentials(fc, false)
 				if !ok {
-					return prrNo(redact.RdRefusalTag())
+					return prrNo(redact.RefusalTag())
 				}
 				job.CacheOp, job.CacheText, job.CacheHash = prrCacheReread, safe, analytics.PtSHA256Hex(safe)
 				e.ContentHash = job.CacheHash
@@ -981,7 +981,7 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 		if !quality.PtCompressionLogSure() {
 			return prrNo("redact")
 		}
-		name := redact.RdSafePath(codesum.PrrBaseName(filePath))
+		name := redact.SafePath(codesum.PrrBaseName(filePath))
 		debit := e.DeltaDebit
 		e.DeltaDebit = 0
 		sv, ok := codemap.PrrPlanSavings("delta_read_reread", debit, job.Sid, name+": full reread after delta")
@@ -1050,7 +1050,7 @@ func prrPlanRedundant(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode, lang
 		return prrNo("structure_support")
 	}
 	if supported {
-		content, _, ok := posttool.PtTextRead(filePath)
+		content, _, ok := posttool.TextRead(filePath)
 		if !ok {
 			return prrNo("read")
 		}
@@ -1071,7 +1071,7 @@ func prrPlanRedundant(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode, lang
 		}
 	}
 	structure(job.Fun, eligible, reason)
-	name := redact.RdSafePath(codesum.PrrBaseName(filePath)) // shown and logged redacted
+	name := redact.SafePath(codesum.PrrBaseName(filePath)) // shown and logged redacted
 	readReason := "redundant_read_" + strconv.FormatInt(e.ReadCount, 10)
 	// codemap_reread.try_outline can serve an outline for a declined summary.
 	if !eligible {
@@ -1079,7 +1079,7 @@ func prrPlanRedundant(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode, lang
 		if saveCtx {
 			maxContext = 1000
 		}
-		if served := codemap.CmTryOutline(filePath, e, offset, limit, tokens, reason, mode, st, maxContext); served != nil {
+		if served := codemap.TryOutline(filePath, e, offset, limit, tokens, reason, mode, st, maxContext); served != nil {
 			return prrPlanOutlineDeny(job, e, served, mode, language, saveCtx, offset, limit, tokens, readReason)
 		}
 	}
@@ -1128,12 +1128,12 @@ func prrPlanRedundant(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode, lang
 // prrPlanOutlineDeny is the served code-map outline: the full re-read is denied.
 func prrPlanOutlineDeny(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, served *checkpoint.CmServed, mode, language string, saveCtx bool, offset, limit, tokens int64,
 	readReason string) *checkpoint.PrrJob {
-	exit(job.Fun, codemap.CmServedType)
+	exit(job.Fun, codemap.ServedType)
 	job.Op = prrOpOutlineDeny
 	job.Entry = e
 	job.Outline = served
 	job.DecName, job.DecReason = "block", readReason
-	job.Decision = prrDecisionExtra(mode, language, true, codemap.CmServedType, offset, limit, codemap.CmServedType, tokens, served.OutlineTokens,
+	job.Decision = prrDecisionExtra(mode, language, true, codemap.ServedType, offset, limit, codemap.ServedType, tokens, served.OutlineTokens,
 		max(0, tokens-served.OutlineTokens), nil, 1, saveCtx, nil)
 	job.Decision = quality.JsonObjSet(job.Decision, "actual_substitution", true)
 	job.StdoutJSON = prrDenyJSON(served.Reason, served.Context)

@@ -4,7 +4,7 @@ package settings
 // (4755): self_heal, cleanup_period, hook_heal, stale_paths,
 // statusline_stable, statusline_dangling, malformed_hooks, quality_bar. Each
 // keeps its Python try/except: the stderr notice on the same condition, the
-// rest swallowed. A repair this port does not reproduce hands off (pyx.PtQFail).
+// rest swallowed. A repair this port does not reproduce hands off (pyx.Fail).
 
 import (
 	"encoding/json"
@@ -167,48 +167,48 @@ func SsEHQualityBar(c *SsCtx) {
 	if pyx.PtQTruthy(disabled) || !SsIsRegular(sp) {
 		return
 	}
-	f := platform.PtQReadJSON(sp, false)
+	f := platform.ReadJSONOrSkip(sp, false)
 	switch f.State {
-	case platform.JsonFileReadError, platform.JsonFileNotRegular, platform.JsonFileMissing:
+	case platform.JsonFileReadError, platform.JsonFileNotRegular, platform.JSONFileMissing:
 		fail(ssPyExc{"[Errno 13] Permission denied: '" + sp + "'"})
 		return
 	case platform.JsonFileBadUTF8, platform.JsonFileBadJSON:
 		return // settings = None: skipped silently
 	}
-	settings, isObj := f.V.(pyx.JsonObj)
+	settings, isObj := f.V.(pyx.Dict)
 	if !isObj {
 		return
 	}
-	hasStatusline := pyx.PtQTruthy(pyx.PtQGet(settings, "statusLine", nil))
+	hasStatusline := pyx.PtQTruthy(pyx.DictGetOr(settings, "statusLine", nil))
 	if isPlugin {
 		if !hasStatusline {
 			ssQBarEHPlugin(c, fail) // setup_quality_bar(quiet=True) + the "enabled" notice (ss_qbar.go)
 		}
 		return
 	}
-	slv := pyx.PtQGet(settings, "statusLine", nil)
+	slv := pyx.DictGetOr(settings, "statusLine", nil)
 	if !pyx.PtQTruthy(slv) {
-		slv = pyx.JsonObj{}
+		slv = pyx.Dict{}
 	}
-	sl, isObj := slv.(pyx.JsonObj)
+	sl, isObj := slv.(pyx.Dict)
 	if !isObj {
 		fail(ssNoAttr(slv, "get"))
 		return
 	}
-	cmd := pyx.PtQGet(sl, "command", "")
+	cmd := pyx.DictGetOr(sl, "command", "")
 	if !pyx.PtQTruthy(cmd) {
 		cmd = ""
 	}
 	ours := SsStatuslineCmdIsOurs(cmd)
-	hv := pyx.PtQGet(settings, "hooks", pyx.JsonObj{})
-	hooks, isObj := hv.(pyx.JsonObj)
+	hv := pyx.DictGetOr(settings, "hooks", pyx.Dict{})
+	hooks, isObj := hv.(pyx.Dict)
 	if !isObj {
 		fail(ssNoAttr(hv, "get"))
 		return
 	}
-	present, err := SsQualityCacheHookPresent(pyx.PtQGet(hooks, "UserPromptSubmit", []any{}))
+	present, err := SsQualityCacheHookPresent(pyx.DictGetOr(hooks, "UserPromptSubmit", []any{}))
 	if err != nil {
-		fail(ssPyExc{"'" + ssPyTypeName(pyx.PtQGet(hooks, "UserPromptSubmit", nil)) + "' object is not iterable"})
+		fail(ssPyExc{"'" + ssPyTypeName(pyx.DictGetOr(hooks, "UserPromptSubmit", nil)) + "' object is not iterable"})
 		return
 	}
 	if hasStatusline && !ours && present {

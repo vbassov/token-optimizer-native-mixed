@@ -119,10 +119,10 @@ func RunPullCheckpoint(args []string) int {
 	prompt, cwd, sid, help, errMsg := mcPullArgs(args)
 	switch {
 	case help:
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), keepwarm.McCmdText(platform.ExFindPluginRoot(), mcPullHelp))
+		_, _ = io.WriteString(platform.TextStdout(os.Stdout), keepwarm.McCmdText(platform.ExFindPluginRoot(), mcPullHelp))
 		return 0
 	case errMsg != "":
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), keepwarm.McCmdText(platform.ExFindPluginRoot(), mcPullUsage+"pull_checkpoint.py: error: ")+errMsg+"\n")
+		_, _ = io.WriteString(platform.TextStdout(os.Stderr), keepwarm.McCmdText(platform.ExFindPluginRoot(), mcPullUsage+"pull_checkpoint.py: error: ")+errMsg+"\n")
 		return 2
 	}
 	return McRun(func(e *platform.Env, out *strings.Builder) int {
@@ -145,7 +145,7 @@ func mcPullCheckpoint(e *platform.Env, prompt, cwd, sid string) string {
 func mcPullBest(e *platform.Env, prompt, cwd, sid string) string {
 	sidSafe := ""
 	if sid != "" {
-		if sidSafe = pyx.PtSanitizeSessionID(sid); sidSafe == "unknown" {
+		if sidSafe = pyx.SanitizeSessionID(sid); sidSafe == "unknown" {
 			sidSafe = ""
 		}
 	}
@@ -233,8 +233,8 @@ func mcPullBody(e *platform.Env, path string) string {
 }
 
 // mcPullList is `(sidecar.get(key) or [])`, which Python slices.
-func mcPullList(sidecar pyx.JsonObj, key string) []any {
-	v := pyx.PtQGet(sidecar, key, nil)
+func mcPullList(sidecar pyx.Dict, key string) []any {
+	v := pyx.DictGetOr(sidecar, key, nil)
 	if !pyx.PtQTruthy(v) {
 		return nil
 	}
@@ -246,7 +246,7 @@ func mcPullList(sidecar pyx.JsonObj, key string) []any {
 		return list
 	}
 	if !ok {
-		pyx.PtQFail("sidecar field that is not a list")
+		pyx.Fail("sidecar field that is not a list")
 	}
 	return list
 }
@@ -255,7 +255,7 @@ func mcPullList(sidecar pyx.JsonObj, key string) []any {
 func mcPullSummary(e *platform.Env, path string) string {
 	sidecar := quality.ReadCheckpointSidecar(e, path)
 	var bits []string
-	if task := checkpoint.UpsSafeRecovered(pyx.PtQGet(sidecar, "active_task", nil), 200); task != "" {
+	if task := checkpoint.UpsSafeRecovered(pyx.DictGetOr(sidecar, "active_task", nil), 200); task != "" {
 		bits = append(bits, "active_task: "+task)
 	}
 	decisions := mcPullList(sidecar, "decisions")
@@ -273,7 +273,7 @@ func mcPullSummary(e *platform.Env, path string) string {
 		}
 		s, isStr := pyx.StrScalar(p) // Path(str(p)).name
 		if !isStr {
-			pyx.PtQFail("modified file path that is a list or object")
+			pyx.Fail("modified file path that is a list or object")
 		}
 		if name := checkpoint.UpsSafeRecovered(quality.PtQPathName(s), 120); name != "" {
 			names = append(names, name)

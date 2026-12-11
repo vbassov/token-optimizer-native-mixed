@@ -18,13 +18,13 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// PtSnapshotCandidates is plugin_env.snapshot_dir_candidates().
-func PtSnapshotCandidates() ([]string, bool) {
+// SnapshotCandidates is plugin_env.snapshot_dir_candidates().
+func SnapshotCandidates() ([]string, bool) {
 	if ov := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
-		p, ok := platform.PtPathOverride(ov)
+		p, ok := platform.PathOverride(ov)
 		return []string{p}, ok
 	}
-	active, ok := platform.PtPluginDataDir()
+	active, ok := platform.PluginDataDir()
 	if !ok {
 		return nil, false
 	}
@@ -59,11 +59,11 @@ func PtSnapshotCandidates() ([]string, bool) {
 	return out, true
 }
 
-// PtArchiveSessionLease is the per-session lock of tool-archive/<sid>, kept in
+// ArchiveSessionLease is the per-session lock of tool-archive/<sid>, kept in
 // <root>/.locks (root is the tool-archive dir). It only guards writes and
 // removals of the session's archive: the OS lock <sid>.lease.lock comes
 // first, the lease file stays for 6.0.x binaries (legacy lease: drop after 6.1).
-func PtArchiveSessionLease(root, sid string, acquireTimeout float64, cohortThrottle bool) *platform.PtLease {
+func ArchiveSessionLease(root, sid string, acquireTimeout float64, cohortThrottle bool) *platform.Lease {
 	return platform.NewPtLeaseOS(filepath.Join(root, ".locks", sid+".lease"), acquireTimeout, cohortThrottle)
 }
 
@@ -94,7 +94,7 @@ func ptSweepLockCandidates(root string, now float64) {
 	}
 }
 
-func PtSessionActive(dir string, now float64) bool {
+func SessionActive(dir string, now float64) bool {
 	grace := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_ACTIVE_GRACE_SECONDS", 86_400)
 	marker := filepath.Join(dir, ".active")
 	st, err := os.Lstat(marker)
@@ -209,7 +209,7 @@ func ptPruneEntries(dir string, cutoff *float64, filesNeeded, bytesNeeded int64)
 		_ = os.Remove(manifest)
 		return
 	}
-	nl := PtTextNewline()
+	nl := TextNewline()
 	_ = platform.WriteStringAtomic(manifest, strings.Join(lines, nl)+nl, 0o600)
 }
 
@@ -220,12 +220,12 @@ type ptSessionUsage struct {
 	protected    bool
 }
 
-// PtCleanupOldArchives is cleanup_old_archives(skip_session_id=sid).
-func PtCleanupOldArchives(roots []string, skipSID string) {
+// CleanupOldArchives is cleanup_old_archives(skip_session_id=sid).
+func CleanupOldArchives(roots []string, skipSID string) {
 	maxAge := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)
 	maxFiles := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_FILES", 1000)
 	maxBytes := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_BYTES", 104_857_600)
-	now := platform.PtNow()
+	now := platform.Now()
 	cutoff := now - float64(maxAge)*3600 // float first: the product can pass int64
 	var sessions []ptSessionUsage
 	for _, root := range roots {
@@ -248,19 +248,19 @@ func PtCleanupOldArchives(roots []string, skipSID string) {
 			if err != nil || dst.Mode()&os.ModeSymlink != 0 || !dst.IsDir() {
 				continue
 			}
-			protected := name == skipSID || PtSessionActive(dir, now)
+			protected := name == skipSID || SessionActive(dir, now)
 			mtime := float64(dst.ModTime().UnixNano()) / 1e9
 			if protected {
-				l := PtArchiveSessionLease(root, name, 0, true)
+				l := ArchiveSessionLease(root, name, 0, true)
 				if l.Acquire() {
 					ptPruneEntries(dir, &cutoff, 0, 0)
 					l.Release()
 				}
 			} else if mtime < cutoff {
-				l := PtArchiveSessionLease(root, name, 0, true)
+				l := ArchiveSessionLease(root, name, 0, true)
 				if l.Acquire() {
 					gone := false
-					if !PtSessionActive(dir, platform.PtNow()) {
+					if !SessionActive(dir, platform.Now()) {
 						_ = os.RemoveAll(dir)
 						_, err := os.Lstat(dir)
 						gone = err != nil
@@ -288,7 +288,7 @@ func PtCleanupOldArchives(roots []string, skipSID string) {
 		if !overFiles && !overBytes {
 			break
 		}
-		l := PtArchiveSessionLease(s.root, filepath.Base(s.dir), 0, true)
+		l := ArchiveSessionLease(s.root, filepath.Base(s.dir), 0, true)
 		if !l.Acquire() {
 			continue
 		}
@@ -309,7 +309,7 @@ func PtCleanupOldArchives(roots []string, skipSID string) {
 			continue
 		}
 		gone := false
-		if !PtSessionActive(s.dir, platform.PtNow()) {
+		if !SessionActive(s.dir, platform.Now()) {
 			_ = os.RemoveAll(s.dir)
 			if _, err := os.Lstat(s.dir); err != nil {
 				totalFiles -= s.files
@@ -331,9 +331,9 @@ func ptRemoveSessionLockFile(root, sid string) {
 	_ = os.Remove(filepath.Join(root, ".locks", sid+".lease.lock"))
 }
 
-// PtArchiveRoots is _archive_roots().
-func PtArchiveRoots() ([]string, bool) {
-	cands, ok := PtSnapshotCandidates()
+// ArchiveRoots is _archive_roots().
+func ArchiveRoots() ([]string, bool) {
+	cands, ok := SnapshotCandidates()
 	if !ok {
 		return nil, false
 	}
@@ -341,7 +341,7 @@ func PtArchiveRoots() ([]string, bool) {
 	var roots []string
 	for _, c := range cands {
 		root := filepath.Join(c, "tool-archive")
-		k := platform.PtNormcase(platform.ResolveLoose(root))
+		k := platform.Normcase(platform.ResolveLoose(root))
 		if !seen[k] {
 			seen[k] = true
 			roots = append(roots, root)

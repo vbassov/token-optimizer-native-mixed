@@ -30,23 +30,23 @@ const colSchBackfillBatch = 500
 
 // ColSchemaParseSession is sessions._parse_session_jsonl (P2's colParseSession);
 // nil is Python's falsy result.
-var ColSchemaParseSession = func(e *ColEnv, path string) pyx.JsonObj {
+var ColSchemaParseSession = func(e *ColEnv, path string) pyx.Dict {
 	ColFail("schema_reported_backfill_parse_unwired")
 	return nil
 }
 
-func colSchMetaTable(db *platform.SqlDB) error {
+func colSchMetaTable(db *platform.SQLDB) error {
 	_, err := db.Exec("CREATE TABLE IF NOT EXISTS token_optimizer_meta (key TEXT PRIMARY KEY, value TEXT)")
 	return err
 }
 
 // colSchCursor reads the int cursor of a batched backfill (0 when absent).
-func colSchCursor(db *platform.SqlDB, key string) (int64, error) {
+func colSchCursor(db *platform.SQLDB, key string) (int64, error) {
 	row, err := db.QueryRow("SELECT value FROM token_optimizer_meta WHERE key = '" + key + "'")
 	if err != nil || row == nil {
 		return 0, err
 	}
-	n, ok := platform.SqlColInt(row[0])
+	n, ok := platform.SQLColInt(row[0])
 	if !ok {
 		ColFail("schema_backfill_cursor_not_int") // int(value) raises ValueError, uncaught in Python
 	}
@@ -54,7 +54,7 @@ func colSchCursor(db *platform.SqlDB, key string) (int64, error) {
 }
 
 // colSchFinishBackfill writes the done marker and drops the cursor.
-func colSchFinishBackfill(db *platform.SqlDB, done, cursor string) error {
+func colSchFinishBackfill(db *platform.SQLDB, done, cursor string) error {
 	if _, err := db.Exec("INSERT OR REPLACE INTO token_optimizer_meta (key, value) VALUES ('" + done + "', datetime('now'))"); err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func colSchFinishBackfill(db *platform.SqlDB, done, cursor string) error {
 
 // colBackfillIsSidechain is _backfill_is_sidechain(conn, batch_limit=500):
 // (rows updated, transcripts missing).
-func colBackfillIsSidechain(db *platform.SqlDB) (changed, missing int, err error) {
+func colBackfillIsSidechain(db *platform.SQLDB) (changed, missing int, err error) {
 	if err := colSchMetaTable(db); err != nil {
 		return 0, 0, err
 	}
@@ -220,15 +220,15 @@ func ColClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
 			return true
 		}
 		parsed++
-		rec, ok := v.(pyx.JsonObj)
+		rec, ok := v.(pyx.Dict)
 		if !ok {
 			ColFail("schema_sidechain_record_not_dict") // AttributeError, uncaught in Python
 		}
-		if b, ok := pyx.PtQGet(rec, "isSidechain", nil).(bool); ok && b {
+		if b, ok := pyx.DictGetOr(rec, "isSidechain", nil).(bool); ok && b {
 			result, reason, done = &yes, "isSidechain", true
 			return false
 		}
-		if t, _ := pyx.PtQGet(rec, "type", nil).(string); t == "user" && !firstUserSeen {
+		if t, _ := pyx.DictGetOr(rec, "type", nil).(string); t == "user" && !firstUserSeen {
 			prompt := colOsrcPromptText(rec)
 			if prompt != "" {
 				firstUserSeen = true
@@ -267,17 +267,17 @@ func colSchHugeInt(line string) bool {
 }
 
 // colOsrcPromptText is sessions._osrc_prompt_text(record).
-func colOsrcPromptText(rec pyx.JsonObj) string {
-	if t, _ := pyx.PtQGet(rec, "type", nil).(string); t != "user" {
+func colOsrcPromptText(rec pyx.Dict) string {
+	if t, _ := pyx.DictGetOr(rec, "type", nil).(string); t != "user" {
 		return ""
 	}
-	message := pyx.PtQGet(rec, "message", nil)
+	message := pyx.DictGetOr(rec, "message", nil)
 	if !pyx.PtQTruthy(message) {
-		message = pyx.JsonObj{}
+		message = pyx.Dict{}
 	}
 	content := message
-	if m, ok := message.(pyx.JsonObj); ok {
-		content = pyx.PtQGet(m, "content", nil)
+	if m, ok := message.(pyx.Dict); ok {
+		content = pyx.DictGetOr(m, "content", nil)
 	}
 	switch c := content.(type) {
 	case string:
@@ -286,9 +286,9 @@ func colOsrcPromptText(rec pyx.JsonObj) string {
 		parts := make([]string, len(c))
 		for i, block := range c {
 			switch b := block.(type) {
-			case pyx.JsonObj:
-				if t, _ := pyx.PtQGet(b, "type", nil).(string); t == "text" {
-					txt := pyx.PtQGet(b, "text", nil)
+			case pyx.Dict:
+				if t, _ := pyx.DictGetOr(b, "type", nil).(string); t == "text" {
+					txt := pyx.DictGetOr(b, "text", nil)
 					if !pyx.PtQTruthy(txt) {
 						continue
 					}
@@ -343,7 +343,7 @@ func colSchEachLine(r io.Reader, fn func(string) bool) error {
 }
 
 // colBackfillReportedTokenUsage is _backfill_reported_token_usage(conn, batch_limit=500).
-func colBackfillReportedTokenUsage(e *ColEnv, db *platform.SqlDB) (int, error) {
+func colBackfillReportedTokenUsage(e *ColEnv, db *platform.SQLDB) (int, error) {
 	if err := colSchMetaTable(db); err != nil {
 		return 0, err
 	}
@@ -377,14 +377,14 @@ func colBackfillReportedTokenUsage(e *ColEnv, db *platform.SqlDB) (int, error) {
 		if len(parsed) == 0 {
 			continue
 		}
-		var usage any = pyx.JsonObj{}
-		if v, ok := pyx.JsonObjGet(parsed, "reported_model_usage"); ok {
+		var usage any = pyx.Dict{}
+		if v, ok := pyx.DictGet(parsed, "reported_model_usage"); ok {
 			usage = v
 		}
 		updates = append(updates, []any{
-			colSchIntOrZero(pyx.PtQGet(parsed, "reported_input_tokens", int64(0))),
-			colSchIntOrZero(pyx.PtQGet(parsed, "reported_output_tokens", int64(0))),
-			pyx.JsonDumps(usage, true, false),
+			colSchIntOrZero(pyx.DictGetOr(parsed, "reported_input_tokens", int64(0))),
+			colSchIntOrZero(pyx.DictGetOr(parsed, "reported_output_tokens", int64(0))),
+			pyx.Dumps(usage, true, false),
 			r[0],
 		})
 	}

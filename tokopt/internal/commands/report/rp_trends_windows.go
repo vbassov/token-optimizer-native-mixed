@@ -50,7 +50,7 @@ func rpDaysJSON(o *rpOut, args []string) (days int64, asJSON bool, exit int) {
 				return 0, false, 1
 			}
 			if !n.IsInt64() || n.Int64() > 3_000_000 {
-				pyx.PtQFail("--days beyond the date range")
+				pyx.Fail("--days beyond the date range")
 			}
 			days = n.Int64()
 			i += 2
@@ -76,7 +76,7 @@ func rpDaysLoose(args []string, def int64) int64 {
 				continue
 			}
 			if !n.IsInt64() {
-				pyx.PtQFail("--days outside int64")
+				pyx.Fail("--days outside int64")
 			}
 			days = n.Int64()
 		}
@@ -99,12 +99,12 @@ func RunTrendsCmd(args []string) int {
 			o.P("Looked in: " + filepath.Join(c.ClaudeDir, "projects", "*", "*.jsonl"))
 			return 0
 		}
-		trends, ok := res.(pyx.JsonObj)
+		trends, ok := res.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("trends that are not a dict")
+			pyx.Fail("trends that are not a dict")
 		}
 		if asJSON {
-			o.P(quality.JsonDumpsIndent(settings.SsStructObjDel(append(pyx.JsonObj{}, trends...), "trajectory"), true))
+			o.P(quality.JsonDumpsIndent(settings.SsStructObjDel(append(pyx.Dict{}, trends...), "trajectory"), true))
 			return 0
 		}
 		rpTrendsText(o, trends, days)
@@ -128,8 +128,8 @@ func rpFmtTokens(v any) string {
 }
 
 // rpSortedByCountDesc is sorted(d.items(), key=lambda x: -x[1]) (stable).
-func rpSortedByCountDesc(d pyx.JsonObj) pyx.JsonObj {
-	items := append(pyx.JsonObj{}, d...)
+func rpSortedByCountDesc(d pyx.Dict) pyx.Dict {
+	items := append(pyx.Dict{}, d...)
 	sort.SliceStable(items, func(i, j int) bool { return pyx.GT(rpNum(items[i].V), rpNum(items[j].V)) })
 	return items
 }
@@ -138,7 +138,7 @@ func rpDots(name string, width int) string {
 	return strings.Repeat(".", max(2, width-pyx.RuneLen(name)))
 }
 
-func rpTrendsText(o *rpOut, t pyx.JsonObj, days int64) {
+func rpTrendsText(o *rpOut, t pyx.Dict, days int64) {
 	sessions := rpIdx(t, "session_count")
 	avgDur := rpIdx(t, "avg_duration_minutes")
 	avgIn := rpIdx(t, "avg_input_tokens")
@@ -180,7 +180,7 @@ func rpTrendsText(o *rpOut, t pyx.JsonObj, days int64) {
 		for _, n := range rpListAny(never) {
 			s, ok := n.(string)
 			if !ok {
-				pyx.PtQFail("skill name that is not a str")
+				pyx.Fail("skill name that is not a str")
 			}
 			names = append(names, s)
 		}
@@ -229,7 +229,7 @@ func rpTrendsText(o *rpOut, t pyx.JsonObj, days int64) {
 		}
 	}
 
-	traj := cmdmisc.RpGet(t, "trajectory", pyx.JsonObj{})
+	traj := cmdmisc.RpGet(t, "trajectory", pyx.Dict{})
 	if snaps := rpListAny(cmdmisc.RpGet(traj, "snapshots", []any{})); len(snaps) > 0 {
 		o.P("\nOVERHEAD TRAJECTORY (from saved snapshots)")
 		for _, s := range snaps {
@@ -237,7 +237,7 @@ func rpTrendsText(o *rpOut, t pyx.JsonObj, days int64) {
 			if v := rpIdx(s, "timestamp"); pyx.PtQTruthy(v) {
 				str, ok := v.(string)
 				if !ok {
-					pyx.PtQFail("snapshot timestamp that is not a str")
+					pyx.Fail("snapshot timestamp that is not a str")
 				}
 				ts = pyx.RuneHead(str, 10)
 			}
@@ -295,12 +295,12 @@ func rpCoverageLabel(feature string) string {
 	return feature
 }
 
-// RpCompressionCoverage is trends._get_compression_coverage(days).
-func RpCompressionCoverage(c *dbcore.DbCtx, days int64) pyx.JsonObj {
+// CompressionCoverage is trends._get_compression_coverage(days).
+func CompressionCoverage(c *dbcore.Ctx, days int64) pyx.Dict {
 	analytics.DbCountedInitDB(c)
 	db, err := c.DB()
 	if err != nil {
-		pyx.PtQFail("trends.db unreadable") // Python reports the exception text under "error"
+		pyx.Fail("trends.db unreadable") // Python reports the exception text under "error"
 	}
 	table := store.ColCountedTable(db, "compression_events")
 	cutoff := analytics.DbSvCoreCutoffISO(c, days)
@@ -311,17 +311,17 @@ func RpCompressionCoverage(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 		"FROM "+table+" WHERE timestamp >= ? "+
 		"GROUP BY feature, tier", cutoff)
 	if err != nil {
-		pyx.PtQFail("compression coverage query failed") // Python: {"error": str(exc)}
+		pyx.Fail("compression coverage query failed") // Python: {"error": str(exc)}
 	}
-	tiers := map[string][]pyx.JsonObj{}
+	tiers := map[string][]pyx.Dict{}
 	available := false
 	orZero := func(v any) pyx.Num {
 		if v == nil {
 			return pyx.I(0)
 		}
-		n, ok := pyx.PtQNumOf(v)
+		n, ok := pyx.NumOf(v)
 		if !ok {
-			pyx.PtQFail("coverage aggregate that is not a number")
+			pyx.Fail("coverage aggregate that is not a number")
 		}
 		if !n.Truthy() {
 			return pyx.I(0)
@@ -331,7 +331,7 @@ func RpCompressionCoverage(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 	for _, r := range rows {
 		feature, isStr := r[0].(string)
 		if !isStr {
-			pyx.PtQFail("compression feature that is not a str")
+			pyx.Fail("compression feature that is not a str")
 		}
 		if analytics.DbCoachNonSavingsFeatures[feature] {
 			continue
@@ -345,9 +345,9 @@ func RpCompressionCoverage(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 		realized := tier == "measured"
 		avg := pyx.Fl(0.0)
 		if r[5] != nil {
-			a, ok := pyx.PtQNumOf(r[5])
+			a, ok := pyx.NumOf(r[5])
 			if !ok {
-				pyx.PtQFail("avg ratio that is not a number")
+				pyx.Fail("avg ratio that is not a number")
 			}
 			if a.Truthy() {
 				avg = a
@@ -358,7 +358,7 @@ func RpCompressionCoverage(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 			kind = "realized"
 		}
 		den := pyx.MaxN(cnt, pyx.I(1))
-		tiers[tier] = append(tiers[tier], pyx.JsonObj{
+		tiers[tier] = append(tiers[tier], pyx.Dict{
 			{K: "feature", V: feature},
 			{K: "label", V: rpCoverageLabel(feature)},
 			{K: "events", V: cnt.Value()},
@@ -370,7 +370,7 @@ func RpCompressionCoverage(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 		})
 		available = true
 	}
-	tierObj := pyx.JsonObj{}
+	tierObj := pyx.Dict{}
 	for _, t := range rpCompressionTiers {
 		list := tiers[t]
 		sort.SliceStable(list, func(i, j int) bool {
@@ -380,9 +380,9 @@ func RpCompressionCoverage(c *dbcore.DbCtx, days int64) pyx.JsonObj {
 		for i, e := range list {
 			items[i] = e
 		}
-		tierObj = append(tierObj, pyx.JsonKV{K: t, V: items})
+		tierObj = append(tierObj, pyx.DictItem{K: t, V: items})
 	}
-	return pyx.JsonObj{{K: "period_days", V: days}, {K: "tiers", V: tierObj}, {K: "first_read_proxy", V: nil}, {K: "available", V: available}}
+	return pyx.Dict{{K: "period_days", V: days}, {K: "tiers", V: tierObj}, {K: "first_read_proxy", V: nil}, {K: "available", V: available}}
 }
 
 func RunCompressionStats(args []string) int {
@@ -390,15 +390,15 @@ func RunCompressionStats(args []string) int {
 		asJSON := settings.ContainsStr(args, "--json")
 		days := rpDaysLoose(args, 30)
 		if days < -3_000_000 || days > 3_000_000 {
-			pyx.PtQFail("--days beyond the date range")
+			pyx.Fail("--days beyond the date range")
 		}
 		c := rpDbCtx()
 		defer c.Close()
 		summary := analytics.DbSvCoreCompressionSummary(c, days, "")
-		coverage := RpCompressionCoverage(c, days)
+		coverage := CompressionCoverage(c, days)
 		trip := cmdmisc.RpCohortTripwireState(c.SnapshotDir)
 		if asJSON {
-			o.P(quality.JsonDumpsIndent(pyx.JsonObj{{K: "summary", V: summary}, {K: "coverage", V: coverage}, {K: "cohort_tripwire", V: trip}}, true))
+			o.P(quality.JsonDumpsIndent(pyx.Dict{{K: "summary", V: summary}, {K: "coverage", V: coverage}, {K: "cohort_tripwire", V: trip}}, true))
 			return 0
 		}
 		o.P("\n  Compression Stats (" + rpStr(days) + "d)")
@@ -418,7 +418,7 @@ func RunCompressionStats(args []string) int {
 		} else {
 			o.P("  No compression events yet. Enable v5 features to start tracking.")
 		}
-		tiers := cmdmisc.RpGet(coverage, "tiers", pyx.JsonObj{})
+		tiers := cmdmisc.RpGet(coverage, "tiers", pyx.Dict{})
 		for _, t := range rpCompressionTiers {
 			bucket := rpListAny(cmdmisc.RpGet(tiers, t, []any{}))
 			if len(bucket) == 0 {
@@ -467,9 +467,9 @@ func RunCacheReport(args []string) int {
 		}
 		c := rpDbCtx()
 		defer c.Close()
-		var report pyx.JsonObj
+		var report pyx.Dict
 		func() {
-			defer dbcore.DbGuard(dbcore.DbCacheGuard)
+			defer dbcore.Guard(dbcore.CacheGuard)
 			if verbose {
 				// --verbose: always fresh, never through the sidecar.
 				report = analytics.DbCacheTTLWasteDetail(c, days, true)
@@ -477,7 +477,7 @@ func RunCacheReport(args []string) int {
 				report = analytics.DbCacheTTLWasteCached(c, days, fresh)
 			}
 		}()
-		report = settings.SsStructObjDel(append(pyx.JsonObj{}, report...), "_cached_ts")
+		report = settings.SsStructObjDel(append(pyx.Dict{}, report...), "_cached_ts")
 		if asJSON {
 			o.P(quality.JsonDumpsIndent(report, true))
 			return 0
@@ -513,7 +513,7 @@ func RunCacheReport(args []string) int {
 				for _, p := range provs {
 					label, ok := rpIdx(p, "label").(string)
 					if !ok {
-						pyx.PtQFail("provider label that is not a str")
+						pyx.Fail("provider label that is not a str")
 					}
 					o.P("    " + rpF(pyx.RuneHead(label, 34), "34s") + " " + rpF(rpIdx(p, "cache_kind"), "18s") + " " +
 						rpF(rpIdx(p, "sessions"), "4d") + " " + rpF(rpIdx(p, "affected_sessions"), "4d") + "  " +
@@ -532,7 +532,7 @@ func RunCacheReport(args []string) int {
 					for _, d := range detail {
 						sess, ok := rpIdx(d, "session").(string)
 						if !ok {
-							pyx.PtQFail("session name that is not a str")
+							pyx.Fail("session name that is not a str")
 						}
 						o.P("    " + rpF(pyx.RuneHead(sess, 40), "40s") + " " + rpF(rpIdx(d, "gap_seconds"), ">8d") + " " +
 							rpF(rpIdx(d, "rewritten_tokens"), ">14,") + " $" + rpF(rpIdx(d, "est_cost_usd"), ">8.2f"))

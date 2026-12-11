@@ -1,9 +1,10 @@
 package testkit
 
-// sn_*_test.go: the safety-net tests. They pin what the code that deletes or
-// rewrites user data does today (characterisation, not a spec), so a refactor
-// that changes it shows up. Every test works in t.TempDir() with the home,
-// config dir and snapshot dir pointed there.
+// sandbox_windows.go: the helpers of the safety-net tests (sn_*_test.go in
+// each package). Those tests pin what the code that deletes or rewrites user
+// data does today (characterisation, not a spec), so a refactor that changes
+// it shows up. Every test works in t.TempDir() with the home, config dir and
+// snapshot dir pointed there (Isolate).
 
 import (
 	"encoding/binary"
@@ -18,10 +19,10 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// snIsolate points every location the commands resolve at a fresh temp tree
+// Isolate points every location the commands resolve at a fresh temp tree
 // and returns the fake home and its .claude dir. Each keep variable (the
-// caller passes &platform.PtPluginRoot) is restored when the test ends.
-func SnIsolate(t *testing.T, keep ...*string) (home, claudeDir string) {
+// caller passes &platform.PluginRoot) is restored when the test ends.
+func Isolate(t *testing.T, keep ...*string) (home, claudeDir string) {
 	t.Helper()
 	home = t.TempDir()
 	claudeDir = filepath.Join(home, ".claude")
@@ -47,9 +48,9 @@ func SnIsolate(t *testing.T, keep ...*string) (home, claudeDir string) {
 	return home, claudeDir
 }
 
-// snCapture runs fn with os.Stdout and os.Stderr redirected to temp files and
+// Capture runs fn with os.Stdout and os.Stderr redirected to temp files and
 // returns what was written.
-func SnCapture(t *testing.T, fn func()) (stdout, stderr string) {
+func Capture(t *testing.T, fn func()) (stdout, stderr string) {
 	t.Helper()
 	dir := t.TempDir()
 	fo, err := os.Create(filepath.Join(dir, "out.txt"))
@@ -73,8 +74,8 @@ func SnCapture(t *testing.T, fn func()) (stdout, stderr string) {
 	return string(ob), string(eb)
 }
 
-// snWrite writes a file (creating its directory).
-func SnWrite(t *testing.T, path, content string) {
+// WriteFile writes a file (creating its directory).
+func WriteFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -84,8 +85,8 @@ func SnWrite(t *testing.T, path, content string) {
 	}
 }
 
-// snRead returns the file as a string; "" plus ok=false when it is missing.
-func SnRead(t *testing.T, path string) (string, bool) {
+// ReadFile returns the file as a string; "" plus ok=false when it is missing.
+func ReadFile(t *testing.T, path string) (string, bool) {
 	t.Helper()
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -97,9 +98,9 @@ func SnRead(t *testing.T, path string) (string, bool) {
 	return string(b), true
 }
 
-// snLines splits text into lines, treating CRLF and LF alike, without the
+// Lines splits text into lines, treating CRLF and LF alike, without the
 // trailing empty element.
-func SnLines(s string) []string {
+func Lines(s string) []string {
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	s = strings.TrimSuffix(s, "\n")
 	if s == "" {
@@ -108,10 +109,10 @@ func SnLines(s string) []string {
 	return strings.Split(s, "\n")
 }
 
-// snLinkDir makes link point at target: a symlink when the account may create
+// LinkDir makes link point at target: a symlink when the account may create
 // one, else a junction (no privilege needed). The test is skipped when
 // neither works.
-func SnLinkDir(t *testing.T, link, target string) {
+func LinkDir(t *testing.T, link, target string) {
 	t.Helper()
 	if err := os.Symlink(target, link); err == nil {
 		return
@@ -121,8 +122,8 @@ func SnLinkDir(t *testing.T, link, target string) {
 	}
 }
 
-// pgTestJunction makes link a directory junction to target (no admin needed).
-func PgTestJunction(t *testing.T, link, target string) {
+// Junction makes link a directory junction to target (no admin needed).
+func Junction(t *testing.T, link, target string) {
 	t.Helper()
 	if err := os.Mkdir(link, 0o777); err != nil {
 		t.Fatal(err)
@@ -159,32 +160,32 @@ func PgTestJunction(t *testing.T, link, target string) {
 	}
 }
 
-// snParse decodes s as a JSON object or fails the test.
-func SnParse(t *testing.T, s string) pyx.JsonObj {
+// Parse decodes s as a JSON object or fails the test.
+func Parse(t *testing.T, s string) pyx.Dict {
 	t.Helper()
-	v, err := pyx.JsonLoads(s)
+	v, err := pyx.Loads(s)
 	if err != nil {
 		t.Fatalf("not JSON: %v\n%s", err, s)
 	}
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok {
 		t.Fatalf("not an object: %s", s)
 	}
 	return o
 }
 
-// mustRead returns the file as a string or fails the test when it is missing.
+// MustRead returns the file as a string or fails the test when it is missing.
 func MustRead(t *testing.T, p string) string {
 	t.Helper()
-	s, ok := SnRead(t, p)
+	s, ok := ReadFile(t, p)
 	if !ok {
 		t.Fatalf("%s is missing", p)
 	}
 	return s
 }
 
-// snGlob returns the files matching a pattern.
-func SnGlob(t *testing.T, pattern string) []string {
+// Glob returns the files matching a pattern.
+func Glob(t *testing.T, pattern string) []string {
 	t.Helper()
 	m, err := filepath.Glob(pattern)
 	if err != nil {

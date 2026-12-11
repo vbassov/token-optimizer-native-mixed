@@ -20,11 +20,11 @@ import (
 	"unicode/utf8"
 )
 
-const PtMaxDepth = 400 // json.loads recursion limit is ~1000 frames; stay well below
+const MaxDepth = 400 // json.loads recursion limit is ~1000 frames; stay well below
 
-// PtSurrogatesPaired: every \uD800-\uDBFF escape is followed by a
+// SurrogatesPaired: every \uD800-\uDBFF escape is followed by a
 // \uDC00-\uDFFF escape and every low one follows a high one.
-func PtSurrogatesPaired(b []byte) bool {
+func SurrogatesPaired(b []byte) bool {
 	hex4 := func(i int) (int, bool) {
 		if i+6 > len(b) || b[i] != '\\' || b[i+1] != 'u' {
 			return 0, false
@@ -69,7 +69,7 @@ func PtSurrogatesPaired(b []byte) bool {
 	return true
 }
 
-func PtDepth(b []byte) int {
+func Depth(b []byte) int {
 	depth, maxD, inStr := 0, 0, false
 	for i := 0; i < len(b); i++ {
 		c := b[i]
@@ -205,27 +205,27 @@ func StrOrEmpty(d map[string]any, key string) (string, bool) {
 	return StrScalar(v)
 }
 
-// JsonDumps is json.dumps(v, ensure_ascii=ensureASCII, sort_keys=sortKeys)
+// Dumps is json.dumps(v, ensure_ascii=ensureASCII, sort_keys=sortKeys)
 // with the default separators. Map keys come out sorted when sortKeys, else
-// in Go's map order (callers that need insertion order use JsonObj).
-func JsonDumps(v any, ensureASCII, sortKeys bool) string {
+// in Go's map order (callers that need insertion order use Dict).
+func Dumps(v any, ensureASCII, sortKeys bool) string {
 	var b strings.Builder
-	JsonDumpTo(&b, v, ensureASCII, sortKeys)
+	DumpTo(&b, v, ensureASCII, sortKeys)
 	return b.String()
 }
 
-// JsonObj is a dict with insertion order, for records the port builds itself.
-type JsonObj []JsonKV
+// Dict is a dict with insertion order, for records the port builds itself.
+type Dict []DictItem
 
-type JsonKV struct {
+type DictItem struct {
 	K string `json:"-"`
 	V any    `json:"-"`
 }
 
-// JsonRaw is a pre-encoded JSON fragment.
-type JsonRaw string
+// JSONRaw is a pre-encoded JSON fragment.
+type JSONRaw string
 
-func JsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
+func DumpTo(b *strings.Builder, v any, ea, sk bool) {
 	switch x := v.(type) {
 	case nil:
 		b.WriteString("null")
@@ -236,8 +236,8 @@ func JsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			b.WriteString("false")
 		}
 	case string:
-		JsonDumpStr(b, x, ea)
-	case JsonRaw:
+		DumpStr(b, x, ea)
+	case JSONRaw:
 		b.WriteString(string(x))
 	case int:
 		b.WriteString(strconv.Itoa(x))
@@ -257,7 +257,7 @@ func JsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			JsonDumpTo(b, e, ea, sk)
+			DumpTo(b, e, ea, sk)
 		}
 		b.WriteByte(']')
 	case []string:
@@ -266,7 +266,7 @@ func JsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			JsonDumpStr(b, e, ea)
+			DumpStr(b, e, ea)
 		}
 		b.WriteByte(']')
 	case map[string]any:
@@ -282,15 +282,15 @@ func JsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			JsonDumpStr(b, k, ea)
+			DumpStr(b, k, ea)
 			b.WriteString(": ")
-			JsonDumpTo(b, x[k], ea, sk)
+			DumpTo(b, x[k], ea, sk)
 		}
 		b.WriteByte('}')
-	case JsonObj:
+	case Dict:
 		kvs := x
 		if sk {
-			kvs = append(JsonObj(nil), x...)
+			kvs = append(Dict(nil), x...)
 			sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].K < kvs[j].K })
 		}
 		b.WriteByte('{')
@@ -298,9 +298,9 @@ func JsonDumpTo(b *strings.Builder, v any, ea, sk bool) {
 			if i > 0 {
 				b.WriteString(", ")
 			}
-			JsonDumpStr(b, kv.K, ea)
+			DumpStr(b, kv.K, ea)
 			b.WriteString(": ")
-			JsonDumpTo(b, kv.V, ea, sk)
+			DumpTo(b, kv.V, ea, sk)
 		}
 		b.WriteByte('}')
 	default:
@@ -323,8 +323,8 @@ func jsonDumpFloat(b *strings.Builder, f float64) {
 
 const HexDigits = "0123456789abcdef"
 
-// JsonDumpStr is json's string encoder (py_encode_basestring[_ascii]).
-func JsonDumpStr(b *strings.Builder, s string, ea bool) {
+// DumpStr is json's string encoder (py_encode_basestring[_ascii]).
+func DumpStr(b *strings.Builder, s string, ea bool) {
 	b.WriteByte('"')
 	for _, r := range s {
 		switch r {

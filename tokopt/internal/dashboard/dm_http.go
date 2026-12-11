@@ -50,8 +50,8 @@ type dmConfig struct {
 
 type dmJob struct{ id, state, progress string }
 
-func (j dmJob) obj() pyx.JsonObj {
-	return pyx.JsonObj{{K: "ok", V: true}, {K: "job_id", V: j.id}, {K: "state", V: j.state}, {K: "progress", V: j.progress}}
+func (j dmJob) obj() pyx.Dict {
+	return pyx.Dict{{K: "ok", V: true}, {K: "job_id", V: j.id}, {K: "state", V: j.state}, {K: "progress", V: j.progress}}
 }
 
 type dmServer struct {
@@ -244,7 +244,7 @@ func (s *dmServer) sendAllowedOrigin(h http.Header, r *http.Request) {
 
 // jsonResponse is _json_response(code, data).
 func (s *dmServer) jsonResponse(w http.ResponseWriter, r *http.Request, code int, data any) {
-	body := pyx.JsonDumps(data, true, false)
+	body := pyx.Dumps(data, true, false)
 	h := w.Header()
 	dmCommonHeaders(h)
 	h["Content-Type"] = []string{"application/json; charset=utf-8"}
@@ -299,7 +299,7 @@ func (s *dmServer) requireLocalhost(w http.ResponseWriter, r *http.Request) bool
 func (s *dmServer) requireLoopbackPeer(w http.ResponseWriter, r *http.Request) bool {
 	ok := !s.cfg.NetworkMode || dmIsLoopbackPeer(dmClientIP(r))
 	if !ok {
-		s.jsonResponse(w, r, 403, pyx.JsonObj{{K: "ok", V: false}, {K: "msg", V: "loopback-only"}})
+		s.jsonResponse(w, r, 403, pyx.Dict{{K: "ok", V: false}, {K: "msg", V: "loopback-only"}})
 	}
 	return ok
 }
@@ -325,7 +325,7 @@ func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if clean == "api/health" {
-		s.jsonResponse(w, r, 200, pyx.JsonObj{{K: "ok", V: true}, {K: "server", V: "token-optimizer-daemon"}, {K: "version", V: s.cfg.Version}})
+		s.jsonResponse(w, r, 200, pyx.Dict{{K: "ok", V: true}, {K: "server", V: "token-optimizer-daemon"}, {K: "version", V: s.cfg.Version}})
 		return
 	}
 	if clean == "api/token" {
@@ -341,7 +341,7 @@ func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
 			s.sendError(w, r, 403, "Forbidden")
 			return
 		}
-		s.jsonResponse(w, r, 200, pyx.JsonObj{{K: "token", V: s.readToken()}})
+		s.jsonResponse(w, r, 200, pyx.Dict{{K: "token", V: s.readToken()}})
 		return
 	}
 	if !s.requireLocalhost(w, r) {

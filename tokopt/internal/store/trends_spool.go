@@ -181,7 +181,7 @@ func (r *TrendsRow) colVal(c string) any {
 // trendsInsertRow inserts r (no commit). cols, when not nil, is the table's
 // columns: a column the table lacks is left out (a fail-open writer on a table
 // whose ALTER failed). The caller has ensured the table.
-func trendsInsertRow(db *platform.SqlDB, r *TrendsRow, cols map[string]bool) error {
+func trendsInsertRow(db *platform.SQLDB, r *TrendsRow, cols map[string]bool) error {
 	if !r.valid() {
 		return errTrendsUnknownTable
 	}
@@ -229,7 +229,7 @@ func trendsInsertRow(db *platform.SqlDB, r *TrendsRow, cols map[string]bool) err
 // TrendsWriteRows ensures each table and inserts rows in one transaction,
 // then commits. On an error the transaction is rolled back and the error
 // returned: platform.IsLockedOrBusy(err) means "queue them" (TrendsSpoolOnBusy).
-func TrendsWriteRows(db *platform.SqlDB, rows ...*TrendsRow) error {
+func TrendsWriteRows(db *platform.SQLDB, rows ...*TrendsRow) error {
 	colsOf := map[string]map[string]bool{}
 	for _, r := range rows {
 		if _, done := colsOf[r.Table]; done {
@@ -272,7 +272,7 @@ const TrendsHookBusy = 250 * time.Millisecond
 // queued.
 func TrendsWriteOrSpool(path string, rows ...*TrendsRow) bool {
 	snap := filepath.Dir(path)
-	db, err := platform.SqlConnect(path, TrendsHookBusy, false)
+	db, err := platform.SQLConnect(path, TrendsHookBusy, false)
 	if err != nil {
 		return TrendsSpoolOnBusy(snap, err, rows...)
 	}
@@ -328,7 +328,7 @@ func TrendsSpool(snap string, r *TrendsRow) bool {
 	}
 	// The temp keeps the <id>.<pid>.writing name the drain skips.
 	tmpName := func() string { return filepath.Join(dir, rec.ID+"."+strconv.Itoa(os.Getpid())+".writing") }
-	return platform.WriteFileAtomicVia(filepath.Join(dir, rec.ID+ext), tmpName, payload, 0o600, platform.PtSyncNone) == nil
+	return platform.WriteFileAtomicVia(filepath.Join(dir, rec.ID+ext), tmpName, payload, 0o600, platform.SyncNone) == nil
 }
 
 func trendsSpoolEncode(v any) (trendsSpoolVal, bool) {
@@ -449,7 +449,7 @@ func (x *trendsSpoolIndex) Queued(session string) bool {
 // TrendsSpoolDrain replays the queue into db (collect's connection, no
 // transaction open), within budget. It returns the number of rows written.
 // Errors end it quietly: what is left stays queued for the next collect.
-func TrendsSpoolDrain(db *platform.SqlDB, snap string, budget time.Duration) int {
+func TrendsSpoolDrain(db *platform.SQLDB, snap string, budget time.Duration) int {
 	if db.InTransaction() {
 		return 0
 	}
@@ -501,8 +501,8 @@ func TrendsSpoolDrain(db *platform.SqlDB, snap string, budget time.Duration) int
 
 // trendsSpoolApply writes one batch in one transaction. done lists the files
 // whose row is committed (or was before) and can go; ok=false stops the drain.
-func trendsSpoolApply(db *platform.SqlDB, paths []string, ensured map[string]map[string]bool, deadline time.Time) (written int, done []string, ok bool) {
-	now := pyx.PtPyNowISO(time.Now())
+func trendsSpoolApply(db *platform.SQLDB, paths []string, ensured map[string]map[string]bool, deadline time.Time) (written int, done []string, ok bool) {
+	now := pyx.PyNowISO(time.Now())
 	type item struct {
 		path string
 		id   string
@@ -587,7 +587,7 @@ func trendsSpoolApply(db *platform.SqlDB, paths []string, ensured map[string]map
 // trendsRowRefused says the row itself was refused (an integrity error, or a
 // row trendsInsertRow will not write): retrying it can never succeed.
 func trendsRowRefused(err error) bool {
-	var pe *platform.SqlError
+	var pe *platform.SQLError
 	if errors.As(err, &pe) {
 		return pe.Class == "IntegrityError"
 	}
@@ -596,7 +596,7 @@ func trendsRowRefused(err error) bool {
 
 // TrendsSpoolSweepReceipts deletes the receipts whose file is gone: they are
 // only needed while a committed row's file still exists.
-func TrendsSpoolSweepReceipts(db *platform.SqlDB, dir string) {
+func TrendsSpoolSweepReceipts(db *platform.SQLDB, dir string) {
 	rows, err := db.Query("SELECT id FROM trends_spool_receipts")
 	if err != nil || len(rows) == 0 {
 		return

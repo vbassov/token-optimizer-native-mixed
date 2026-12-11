@@ -18,7 +18,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-type DbCtx struct {
+type Ctx struct {
 	Home, ClaudeDir, SnapshotDir string
 	RuntimeDir                   string // measure.RUNTIME_DIR (Claude Code: the claude dir)
 	PluginData                   string // "" = None
@@ -36,16 +36,16 @@ type DbCtx struct {
 	Getenv   func(string) string
 	Warn     func(string) // print(..., file=sys.stderr)
 
-	reg       *DbRegistry
+	reg       *Registry
 	results   map[string]*dbResult
 	building  map[string]bool
 	depth     int            // nesting of run(), for TOKEN_OPTIMIZER_DASHBOARD_TIMING
 	MemoStore map[string]any `json:"-"`
-	db        *platform.SqlDB
+	db        *platform.SQLDB
 }
 
 // savDays is the days _dashboard_savings_data passes down (30 in the dashboard build).
-func (c *DbCtx) SavingsDays() int64 {
+func (c *Ctx) SavingsDays() int64 {
 	if c.SavDays > 0 {
 		return c.SavDays
 	}
@@ -53,12 +53,12 @@ func (c *DbCtx) SavingsDays() int64 {
 }
 
 type dbResult struct {
-	Out pyx.JsonObj `json:"-"`
-	Err error       `json:"-"`
+	Out pyx.Dict `json:"-"`
+	Err error    `json:"-"`
 }
 
-// DbNewCtx resolves the paths of this process the way measure.py does at import.
-func DbNewCtx(now func() time.Time) (*DbCtx, error) {
+// NewCtx resolves the paths of this process the way measure.py does at import.
+func NewCtx(now func() time.Time) (*Ctx, error) {
 	env, ok := quality.PtQualityEnvLive(now())
 	if !ok {
 		return nil, errors.New("db_ctx: remote host or unresolvable claude dir")
@@ -67,11 +67,11 @@ func DbNewCtx(now func() time.Time) (*DbCtx, error) {
 	if !ok {
 		return nil, errors.New("db_ctx: no home directory")
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		return nil, errors.New("db_ctx: snapshot dir")
 	}
-	pluginData, ok := platform.PtPluginDataDir()
+	pluginData, ok := platform.PluginDataDir()
 	if !ok {
 		return nil, errors.New("db_ctx: plugin data dir")
 	}
@@ -80,13 +80,13 @@ func DbNewCtx(now func() time.Time) (*DbCtx, error) {
 	// commands find it.
 	root := ""
 	if v := pyx.StripSpace(os.Getenv("CLAUDE_PLUGIN_ROOT")); v != "" {
-		if r, ok := platform.PtPathOverride(v); ok {
+		if r, ok := platform.PathOverride(v); ok {
 			root = r
 		}
 	} else {
 		root = platform.ExFindPluginRoot()
 	}
-	return &DbCtx{
+	return &Ctx{
 		Home:          home,
 		ClaudeDir:     env.ClaudeDir,
 		SnapshotDir:   snap,
@@ -103,7 +103,7 @@ func DbNewCtx(now func() time.Time) (*DbCtx, error) {
 	}, nil
 }
 
-func (c *DbCtx) Registry() *DbRegistry {
+func (c *Ctx) Registry() *Registry {
 	if c.reg == nil {
 		c.reg = dbUnits
 	}
@@ -111,12 +111,12 @@ func (c *DbCtx) Registry() *DbRegistry {
 }
 
 // DB is trends.db, read-only, opened once per build. The build never creates it.
-func (c *DbCtx) DB() (*platform.SqlDB, error) {
+func (c *Ctx) DB() (*platform.SQLDB, error) {
 	if c.db != nil {
 		return c.db, nil
 	}
 	// _SQLITE_BUSY_TIMEOUT of the Python readers is 5 s.
-	db, ok := platform.SqlConnectRO(c.TrendsDB, 5*time.Second)
+	db, ok := platform.SQLConnectRO(c.TrendsDB, 5*time.Second)
 	if !ok {
 		return nil, errors.New("trends.db is missing or unreadable")
 	}
@@ -124,24 +124,24 @@ func (c *DbCtx) DB() (*platform.SqlDB, error) {
 	return db, nil
 }
 
-func (c *DbCtx) Close() {
+func (c *Ctx) Close() {
 	c.db.Close()
 	c.db = nil
 }
 
 // Result is another unit's output (built once, copied on every read). A dependency
 // must be listed in the caller's Deps.
-func (c *DbCtx) Result(id string) (any, error) {
+func (c *Ctx) Result(id string) (any, error) {
 	r := c.Run(id)
 	if r.Err != nil {
 		return nil, r.Err
 	}
-	return DbCopy(r.Out), nil
+	return Copy(r.Out), nil
 }
 
-// run builds a unit once. A pyx.PtQFail (or any other panic) inside it becomes the
+// run builds a unit once. A pyx.Fail (or any other panic) inside it becomes the
 // unit's error: the caller then falls back to the Python build.
-func (c *DbCtx) Run(id string) *dbResult {
+func (c *Ctx) Run(id string) *dbResult {
 	if r, ok := c.results[id]; ok {
 		return r
 	}
@@ -170,7 +170,7 @@ func (c *DbCtx) Run(id string) *dbResult {
 		defer func() {
 			switch p := recover().(type) {
 			case nil:
-			case pyx.PtQUnsure:
+			case pyx.Unsure:
 				r.Err = fmt.Errorf("db_%s: %s", id, p.Why)
 			default:
 				r.Err = fmt.Errorf("db_%s: panic: %v", id, p)
@@ -189,10 +189,10 @@ func (c *DbCtx) Run(id string) *dbResult {
 	return r
 }
 
-func dbCheckOutput(u DbUnit, out pyx.JsonObj) error {
+func dbCheckOutput(u Unit, out pyx.Dict) error {
 	seen := map[string]bool{}
 	for _, kv := range out {
-		if !DbInList(u.Keys, kv.K) || seen[kv.K] {
+		if !InList(u.Keys, kv.K) || seen[kv.K] {
 			return fmt.Errorf("db_%s: unexpected or repeated output %q", u.ID, kv.K)
 		}
 		seen[kv.K] = true
@@ -206,7 +206,7 @@ func dbCheckOutput(u DbUnit, out pyx.JsonObj) error {
 }
 
 // Memo is savings.build_memo: one computation per build, a private copy per caller.
-func (c *DbCtx) Memo(key string, fn func() any) any {
+func (c *Ctx) Memo(key string, fn func() any) any {
 	v, ok := c.MemoStore[key]
 	if !ok {
 		v = fn()
@@ -215,14 +215,14 @@ func (c *DbCtx) Memo(key string, fn func() any) any {
 		}
 		c.MemoStore[key] = v
 	}
-	return DbCopy(v)
+	return Copy(v)
 }
 
 // Flag is _read_config_flag(key, default).
-func (c *DbCtx) Flag(key string, def any) any { return quality.ReadConfigFlag(c.Env, key, def) }
+func (c *Ctx) Flag(key string, def any) any { return quality.ReadConfigFlag(c.Env, key, def) }
 
 // DisplayPath is _display_path: the home directory prefix becomes "~".
-func (c *DbCtx) DisplayPath(p string) string {
+func (c *Ctx) DisplayPath(p string) string {
 	switch {
 	case p == c.Home:
 		return "~"
@@ -233,4 +233,4 @@ func (c *DbCtx) DisplayPath(p string) string {
 }
 
 // Expired reports that the hook budget is spent: stop without writing.
-func (c *DbCtx) Expired() bool { return !c.Deadline.IsZero() && !c.Now().Before(c.Deadline) }
+func (c *Ctx) Expired() bool { return !c.Deadline.IsZero() && !c.Now().Before(c.Deadline) }

@@ -57,7 +57,7 @@ func mcStrOf(v any) string {
 	}
 	s, ok := pyx.StrScalar(v)
 	if !ok {
-		pyx.PtQFail("payload value that is a list or object where a string is expected")
+		pyx.Fail("payload value that is a list or object where a string is expected")
 	}
 	return s
 }
@@ -68,14 +68,14 @@ func mcEnvelope(text, event string) string {
 	if pyx.StripSpace(text) == "" {
 		return ""
 	}
-	payload, ok := sessionstart.SsCollapse(text)
+	payload, ok := sessionstart.Collapse(text)
 	if !ok {
 		return ""
 	}
-	if hso, isObj := pyx.PtQGet(payload, "hookSpecificOutput", nil).(pyx.JsonObj); isObj && event != sessionstart.SsEvent {
+	if hso, isObj := pyx.DictGetOr(payload, "hookSpecificOutput", nil).(pyx.Dict); isObj && event != sessionstart.Event {
 		payload = quality.JsonObjSet(payload, "hookSpecificOutput", quality.JsonObjSet(settingspkg.SsObjCopy(hso), "hookEventName", event))
 	}
-	return pyx.JsonDumps(payload, true, false) + "\n"
+	return pyx.Dumps(payload, true, false) + "\n"
 }
 
 // ---- compact-restore and continue-last ---------------------------------------
@@ -96,7 +96,7 @@ func RunCompactRestoreCmd(args []string) int {
 		isCompact := pyx.PyTruthy(in["is_compact"]) || source == "compact" || settingspkg.ContainsStr(args, "--compact")
 		event := mcStrOf(in["hook_event_name"])
 		if event == "" {
-			event = sessionstart.SsEvent
+			event = sessionstart.Event
 		}
 		once := newOnly && settingspkg.ContainsStr(args, "--once-mark")
 		perSession := !once && newOnly && settingspkg.ContainsStr(args, "--once-per-session")
@@ -154,7 +154,7 @@ func mcAfterWrite(fn func() int) int { return platform.SkipOr(0, fn) }
 
 func mcFlushWarnings(c *settingspkg.SsCtx) {
 	if c.Err.Len() > 0 {
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
+		_, _ = io.WriteString(platform.TextStdout(os.Stderr), c.Err.String())
 		c.Err.Reset()
 	}
 }
@@ -203,17 +203,17 @@ func RunCheckpointTriggerCmd(args []string) (code int) {
 	if !exact {
 		return keepwarm.AvNoPort("a payload session_id that is not a string")
 	}
-	j, ok := hookmisc.PfPlan(pyx.JsonObj{{K: "session_id", V: sid}}, milestone, time.Now())
+	j, ok := hookmisc.PfPlan(pyx.Dict{{K: "session_id", V: sid}}, milestone, time.Now())
 	if !ok {
-		return keepwarm.AvNoPort(platform.PtHandOffReason("a checkpoint this port cannot plan"))
+		return keepwarm.AvNoPort(platform.HandOffReason("a checkpoint this port cannot plan"))
 	}
 	if j == nil {
 		return 0
 	}
 	defer func() { _ = recover() }() // past the plan nothing can be handed off
-	redact.RdCustomReset()
+	redact.CustomReset()
 	if path := j.Capture(); path != "" && !quiet {
-		_, _ = io.WriteString(platform.PtTextStdout(os.Stdout),
+		_, _ = io.WriteString(platform.TextStdout(os.Stdout),
 			"[Token Optimizer] Captured "+j.Trigger()+" checkpoint: "+path+"\n")
 	}
 	return 0
@@ -269,7 +269,7 @@ func mcRecentSubagents(c *settingspkg.SsCtx) bool {
 	if !quality.PtQExists(path) || !store.TrendsReadyOr(c.Env, "trends.db that _init_trends_db cannot ready natively", store.TrendsAnyErr) {
 		return false
 	}
-	db, ok := platform.SqlConnectRO(path, 3*time.Second)
+	db, ok := platform.SQLConnectRO(path, 3*time.Second)
 	if !ok {
 		return false
 	}
@@ -290,7 +290,7 @@ func mcRecentSubagents(c *settingspkg.SsCtx) bool {
 	if err != nil {
 		return false
 	}
-	complete, _ := pyx.JsonObjGet(cov, "complete")
+	complete, _ := pyx.DictGet(cov, "complete")
 	return complete != true
 }
 
@@ -302,14 +302,14 @@ func mcInstructions(c *settingspkg.SsCtx) string {
 	if m == nil {
 		ledger.McFail("the current directory does not resolve")
 	}
-	var comps pyx.JsonObj
+	var comps pyx.Dict
 	if settingspkg.SsStructCatch(func() { comps = m.Measure() }) {
 		ledger.McFail("measuring the setup failed")
 	}
 	parts := []string{mcInstrHead}
-	skills, _ := pyx.PtQGet(comps, "skills", nil).(pyx.JsonObj)
+	skills, _ := pyx.DictGetOr(comps, "skills", nil).(pyx.Dict)
 	many := false
-	switch n := pyx.PtQGet(skills, "count", nil).(type) {
+	switch n := pyx.DictGetOr(skills, "count", nil).(type) {
 	case int:
 		many = n > 5
 	case int64:
@@ -342,7 +342,7 @@ func RunCompactInstructions(args []string) int {
 		line := func(s string) { out.WriteString(s + "\n") }
 		switch {
 		case asJSON:
-			line(quality.JsonDumpsIndent(pyx.JsonObj{
+			line(quality.JsonDumpsIndent(pyx.Dict{
 				{K: "compact_instructions", V: text},
 				{K: "install_location", V: "Add to .claude/settings.json under 'compactInstructions' key, or append to project CLAUDE.md"},
 			}, true))
@@ -368,7 +368,7 @@ func RunCompactInstructions(args []string) int {
 
 // mcInstallSettings is what the install branch read from settings.json.
 type mcInstallSettings struct {
-	settings pyx.JsonObj
+	settings pyx.Dict
 	ok       bool
 	existing string // compactInstructions ("" also for a falsy non-str)
 }
@@ -382,13 +382,13 @@ func mcReadInstallSettings(c *settingspkg.SsCtx) mcInstallSettings {
 	if quality.PtQExists(path) {
 		st.settings, st.ok = settingspkg.SsSettingsReadForWrite(c)
 	} else {
-		c.Settings.Snapshot = &settingspkg.SsSettingsSnapshot{Path: settingspkg.SsResolveLoose(path), Base: pyx.JsonObj{}}
-		st.settings = pyx.JsonObj{}
+		c.Settings.Snapshot = &settingspkg.SsSettingsSnapshot{Path: settingspkg.SsResolveLoose(path), Base: pyx.Dict{}}
+		st.settings = pyx.Dict{}
 	}
 	if !st.ok {
 		return st
 	}
-	existingV := pyx.PtQGet(st.settings, "compactInstructions", "")
+	existingV := pyx.DictGetOr(st.settings, "compactInstructions", "")
 	existing, isStr := existingV.(string)
 	if !isStr && pyx.PyTruthy(existingV) {
 		ledger.McFail("compactInstructions in settings.json is not a string; fix or remove it first")

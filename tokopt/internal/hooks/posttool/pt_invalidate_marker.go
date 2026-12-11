@@ -78,22 +78,22 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 		}
 		return ptMarkerOutcome{}, false // json.loads(int/bytes): TypeError or a decode
 	}
-	v, err := pyx.JsonLoads(text)
+	v, err := pyx.Loads(text)
 	if err != nil {
 		if errors.Is(err, pyx.ErrPyJSONDecode) {
 			return ptMarkerOutcome{action: ptMarkerClear}, true
 		}
 		return ptMarkerOutcome{}, false
 	}
-	data, isDict := v.(pyx.JsonObj)
+	data, isDict := v.(pyx.Dict)
 	if !isDict {
 		return ptMarkerOutcome{}, true // data.get raises AttributeError: swallowed, nothing written
 	}
-	if res, _ := pyx.JsonObjGet(data, "resolved"); pyx.TruthyAny(res) {
+	if res, _ := pyx.DictGet(data, "resolved"); pyx.TruthyAny(res) {
 		return ptMarkerOutcome{}, true
 	}
 	lang := ""
-	if lv, _ := pyx.JsonObjGet(data, "lang"); pyx.TruthyAny(lv) {
+	if lv, _ := pyx.DictGet(data, "lang"); pyx.TruthyAny(lv) {
 		s, ok := lv.(string)
 		if !ok {
 			return ptMarkerOutcome{}, false
@@ -107,7 +107,7 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 		lang = l
 	}
 	pattern := lang
-	if bv, _ := pyx.JsonObjGet(data, "band"); pyx.TruthyAny(bv) {
+	if bv, _ := pyx.DictGet(data, "band"); pyx.TruthyAny(bv) {
 		s, ok := bv.(string)
 		if !ok {
 			return ptMarkerOutcome{}, false
@@ -116,10 +116,10 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 	}
 	// log_compression_event redacts the pattern; a refusal would turn the whole
 	// row into "unknown"/NULL columns, which the plan does not reproduce.
-	if _, ok := redact.RedactCredentials(pattern, false); !ok {
+	if _, ok := redact.Credentials(pattern, false); !ok {
 		return ptMarkerOutcome{}, false
 	}
-	out := make(pyx.JsonObj, len(data), len(data)+1)
+	out := make(pyx.Dict, len(data), len(data)+1)
 	copy(out, data)
 	resolved := false
 	for i := range out {
@@ -129,19 +129,19 @@ func ptPlanMarker(raw any, language func() (string, bool)) (ptMarkerOutcome, boo
 		}
 	}
 	if !resolved {
-		out = append(out, pyx.JsonKV{K: "resolved", V: int64(1)})
+		out = append(out, pyx.DictItem{K: "resolved", V: int64(1)})
 	}
-	return ptMarkerOutcome{action: ptMarkerResolve, pattern: pattern, newValue: pyx.JsonDumps(out, true, false)}, true
+	return ptMarkerOutcome{action: ptMarkerResolve, pattern: pattern, newValue: pyx.Dumps(out, true, false)}, true
 }
 
 // resolveMarkers runs the planned markers in Python's order.
-func (j *ptInvalidateJob) resolveMarkers(r *quality.PtRun, s *store.PtStore, db *platform.SqlDB) {
+func (j *ptInvalidateJob) resolveMarkers(r *quality.PtRun, s *store.PtStore, db *platform.SQLDB) {
 	for _, m := range j.markers {
 		v, _, err := s.GetMeta(m.key)
 		if err != nil {
 			continue // the whole resolve is inside try/except
 		}
-		out, ok := ptPlanMarker(v, func() (string, bool) { return PtStructureLanguage(j.filePath) })
+		out, ok := ptPlanMarker(v, func() (string, bool) { return StructureLanguage(j.filePath) })
 		if !ok {
 			continue // changed since the plan; nothing is written
 		}
@@ -149,7 +149,7 @@ func (j *ptInvalidateJob) resolveMarkers(r *quality.PtRun, s *store.PtStore, db 
 		case ptMarkerClear:
 			ptSetMeta(db, m.key, "")
 		case ptMarkerResolve:
-			PtLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{
+			LogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{
 				Feature: ptFirstReadEditFollowup, SessionID: j.sid, CommandPattern: out.pattern,
 				Tier: m.tier, Verified: m.tier == "measured", QualityPreserved: false, Detail: m.detail,
 			})
@@ -159,7 +159,7 @@ func (j *ptInvalidateJob) resolveMarkers(r *quality.PtRun, s *store.PtStore, db 
 }
 
 // ptSetMeta is SessionStore.set_meta: INSERT OR REPLACE (a new rowid) + commit.
-func ptSetMeta(db *platform.SqlDB, key, value string) {
+func ptSetMeta(db *platform.SQLDB, key, value string) {
 	if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", key, value); err != nil {
 		_ = db.Rollback()
 		return

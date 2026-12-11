@@ -86,8 +86,8 @@ func avChangePlanLines(report analytics.AvNextReportT) []*avChangeLine {
 		return nil
 	}
 	for _, it := range report.Items {
-		label, _ := pyx.PtQGet(it, "label", nil).(string)
-		kind, _ := pyx.PtQGet(it, "kind", nil).(string)
+		label, _ := pyx.DictGetOr(it, "label", nil).(string)
+		kind, _ := pyx.DictGetOr(it, "kind", nil).(string)
 		if label == "" || avChangeKindPool[kind] == "" {
 			return nil
 		}
@@ -104,7 +104,7 @@ func avChangePlanLines(report analytics.AvNextReportT) []*avChangeLine {
 	}
 	sum := 0.0
 	for _, it := range report.Items {
-		if v, ok := analytics.AvNumber(pyx.PtQGet(it, "net_usd_month", nil)); ok {
+		if v, ok := analytics.AvNumber(pyx.DictGetOr(it, "net_usd_month", nil)); ok {
 			sum += v
 		}
 	}
@@ -113,13 +113,13 @@ func avChangePlanLines(report analytics.AvNextReportT) []*avChangeLine {
 	}
 	var lines []*avChangeLine
 	for _, it := range report.Items {
-		v, priced := analytics.AvNumber(pyx.PtQGet(it, "net_usd_month", nil))
+		v, priced := analytics.AvNumber(pyx.DictGetOr(it, "net_usd_month", nil))
 		if priced && v <= 0 {
 			continue
 		}
-		kind := pyx.PtQGet(it, "kind", nil).(string)
-		lines = append(lines, &avChangeLine{id: pyx.PtQStr(pyx.PtQGet(it, "id", nil)), pool: avChangeKindPool[kind],
-			label: pyx.PtQGet(it, "label", nil).(string), usd: v, priced: priced, bound: "firm", how: "Run /token-optimizer:apply-safe."})
+		kind := pyx.DictGetOr(it, "kind", nil).(string)
+		lines = append(lines, &avChangeLine{id: pyx.Str(pyx.DictGetOr(it, "id", nil)), pool: avChangeKindPool[kind],
+			label: pyx.DictGetOr(it, "label", nil).(string), usd: v, priced: priced, bound: "firm", how: "Run /token-optimizer:apply-safe."})
 	}
 	return lines
 }
@@ -128,33 +128,33 @@ func avChangePlanLines(report analytics.AvNextReportT) []*avChangeLine {
 // record, when it is complete, covers 30 days and is at most a week old.
 func avChangeRecordLines(x *analytics.AvCtx, now float64, taken map[string]bool) []*avChangeLine {
 	rec := ledger.SsRecsReadRecord(x.C)
-	if rec == nil || !pyx.PtQTruthy(pyx.PtQGet(rec, "complete", nil)) || !avEqInt(pyx.PtQGet(rec, "window_days", nil), 30) {
+	if rec == nil || !pyx.PtQTruthy(pyx.DictGetOr(rec, "complete", nil)) || !avEqInt(pyx.DictGetOr(rec, "window_days", nil), 30) {
 		return nil
 	}
-	measured, _ := analytics.AvNumber(pyx.PtQGet(rec, "measured_ts", nil))
+	measured, _ := analytics.AvNumber(pyx.DictGetOr(rec, "measured_ts", nil))
 	if age := now - measured; !(0 <= age && age < avChangeRecordMaxDays*86400) {
 		return nil
 	}
-	items, _ := pyx.PtQGet(rec, "items", nil).([]any)
+	items, _ := pyx.DictGetOr(rec, "items", nil).([]any)
 	var lines []*avChangeLine
 	for _, v := range items {
-		it, ok := v.(pyx.JsonObj)
-		if !ok || pyx.PtQGet(it, "state", nil) != "recommend" {
+		it, ok := v.(pyx.Dict)
+		if !ok || pyx.DictGetOr(it, "state", nil) != "recommend" {
 			continue
 		}
-		numbers := analytics.AvDictOr(pyx.PtQGet(it, "numbers", nil))
-		id, _ := pyx.PtQGet(it, "id", nil).(string)
+		numbers := analytics.AvDictOr(pyx.DictGetOr(it, "numbers", nil))
+		id, _ := pyx.DictGetOr(it, "id", nil).(string)
 		var value float64
 		var priced bool
 		var label, pool string
 		switch {
 		case id == "compact_window" && !taken["window"]:
-			value, priced = analytics.AvNumber(pyx.PtQGet(numbers, "net_usd", nil))
+			value, priced = analytics.AvNumber(pyx.DictGetOr(numbers, "net_usd", nil))
 			label, pool = "Compact earlier", "window"
 		case id == "subagent_cache":
-			value, priced = analytics.AvNumber(pyx.PtQGet(numbers, "measure", nil))
+			value, priced = analytics.AvNumber(pyx.DictGetOr(numbers, "measure", nil))
 			dir := "on"
-			if pyx.PtQGet(it, "direction", nil) == "off" {
+			if pyx.DictGetOr(it, "direction", nil) == "off" {
 				// Turning it off is worth what it currently costs.
 				value, dir = -value, "off"
 			}
@@ -166,9 +166,9 @@ func avChangeRecordLines(x *analytics.AvCtx, now float64, taken map[string]bool)
 			continue
 		}
 		how := "See /token-optimizer:quick."
-		if cmd, _ := pyx.PtQGet(it, "command", nil).(string); cmd != "" {
+		if cmd, _ := pyx.DictGetOr(it, "command", nil).(string); cmd != "" {
 			how = "Run " + cmd
-		} else if t, _ := pyx.PtQGet(it, "tradeoff", nil).(string); t != "" {
+		} else if t, _ := pyx.DictGetOr(it, "tradeoff", nil).(string); t != "" {
 			how = t
 		}
 		lines = append(lines, &avChangeLine{id: id, pool: pool, label: label, usd: value, priced: true, bound: "firm", how: how})
@@ -225,9 +225,9 @@ func avChangePick(pools map[string]float64) (map[string]bool, float64) {
 func avChangeBuild(x *analytics.AvCtx, report analytics.AvNextReportT, hidden []any, now float64) avChanges {
 	why := map[string]string{}
 	for _, v := range hidden {
-		if h, ok := v.(pyx.JsonObj); ok {
-			id, _ := pyx.PtQGet(h, "id", nil).(string)
-			reason, _ := pyx.PtQGet(h, "why", nil).(string)
+		if h, ok := v.(pyx.Dict); ok {
+			id, _ := pyx.DictGetOr(h, "id", nil).(string)
+			reason, _ := pyx.DictGetOr(h, "why", nil).(string)
 			why[id] = reason
 		}
 	}
@@ -237,7 +237,7 @@ func avChangeBuild(x *analytics.AvCtx, report analytics.AvNextReportT, hidden []
 		lines = append(lines, plan...)
 	}
 	for _, c := range report.Cands {
-		id := pyx.PtQStr(c.Id)
+		id := pyx.Str(c.Id)
 		if r := why[id]; r == "declined" || r == "routing-off" || (id == "apply_safe" && plan != nil) {
 			continue
 		}
@@ -248,8 +248,8 @@ func avChangeBuild(x *analytics.AvCtx, report analytics.AvNextReportT, hidden []
 			value = 0
 		}
 		if priced || unpricedPlan {
-			lines = append(lines, &avChangeLine{id: id, pool: id, label: pyx.PtQStr(c.Label), usd: value,
-				priced: priced, bound: pyx.PtQStr(c.Bound), how: pyx.PtQStr(c.How)})
+			lines = append(lines, &avChangeLine{id: id, pool: id, label: pyx.Str(c.Label), usd: value,
+				priced: priced, bound: pyx.Str(c.Bound), how: pyx.Str(c.How)})
 		}
 	}
 	taken := map[string]bool{}
@@ -298,7 +298,7 @@ func avChangeBuild(x *analytics.AvCtx, report analytics.AvNextReportT, hidden []
 }
 
 // json is the `changes` value of `next --json`.
-func (c avChanges) json() pyx.JsonObj {
+func (c avChanges) json() pyx.Dict {
 	lines := []any{}
 	for _, l := range c.lines {
 		var usd any
@@ -309,10 +309,10 @@ func (c avChanges) json() pyx.JsonObj {
 		for _, n := range l.overlaps {
 			overlaps = append(overlaps, int64(n))
 		}
-		lines = append(lines, pyx.JsonObj{{K: "id", V: l.id}, {K: "pool", V: l.pool}, {K: "label", V: l.label}, {K: "usd_month", V: usd},
+		lines = append(lines, pyx.Dict{{K: "id", V: l.id}, {K: "pool", V: l.pool}, {K: "label", V: l.label}, {K: "usd_month", V: usd},
 			{K: "bound", V: l.bound}, {K: "how", V: l.how}, {K: "n", V: int64(l.n)}, {K: "in_total", V: l.inTotal}, {K: "overlaps", V: overlaps}})
 	}
-	return pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "as_of", V: c.asOf}, {K: "estimated", V: true}, {K: "window_days", V: int64(30)},
+	return pyx.Dict{{K: "schema", V: int64(1)}, {K: "as_of", V: c.asOf}, {K: "estimated", V: true}, {K: "window_days", V: int64(30)},
 		{K: "lines", V: lines}, {K: "total_usd_month", V: math.Round(c.total*100) / 100}, {K: "total_is_upper", V: c.isUpper}}
 }
 

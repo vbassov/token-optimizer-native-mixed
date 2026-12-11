@@ -45,7 +45,7 @@ func dmSweepDirSafe(dir, snap, base string) bool {
 	if strings.EqualFold(resolved, platform.ResolveLoose(snap)) {
 		return true
 	}
-	return sessionstart.SsDmn2RelTo(resolved, platform.ResolveLoose(base))
+	return sessionstart.Dmn2RelTo(resolved, platform.ResolveLoose(base))
 }
 
 // dmIdentityDirs is _daemon_identity_snapshot_dirs(this_install_only).
@@ -56,7 +56,7 @@ func dmIdentityDirs(c *settings.SsCtx, only bool) []string {
 	dirs := []string{c.Snap}
 	home, ok := platform.ClaudeHome()
 	if !ok {
-		pyx.PtQFail("claude home for the uninstall sweep")
+		pyx.Fail("claude home for the uninstall sweep")
 	}
 	base := filepath.Join(home, "plugins", "data")
 	entries, _ := os.ReadDir(base)
@@ -105,7 +105,7 @@ func dmDaemonFiles(dir string) []string {
 
 // dmTombstone is _write_uninstall_tombstone(dir).
 func dmTombstone(c *settings.SsCtx, dir string) {
-	path := filepath.Join(dir, sessionstart.SsDmnThrash)
+	path := filepath.Join(dir, sessionstart.DmnThrash)
 	err := os.MkdirAll(dir, 0o777)
 	if err == nil {
 		err = os.WriteFile(path, []byte("uninstalled"), 0o666) // _UNINSTALL_TOMBSTONE_MARKER
@@ -159,8 +159,8 @@ func DmUninstallDaemon(c *settings.SsCtx, only, dry bool) {
 	dmTombstone(c, c.Snap)          // first, so a racing respawn exits
 	var removed, failed []string
 	var per []dmSwept
-	sessionstart.SsDmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 10*time.Second)
-	if p := sessionstart.SsDmn2Schtasks([]string{"/Delete", "/TN", quality.PtQDaemonTaskName, "/F"}, 10*time.Second); p.Err == nil && !p.Missing && p.Rc == 0 {
+	sessionstart.Dmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 10*time.Second)
+	if p := sessionstart.Dmn2Schtasks([]string{"/Delete", "/TN", quality.PtQDaemonTaskName, "/F"}, 10*time.Second); p.Err == nil && !p.Missing && p.Rc == 0 {
 		removed = append(removed, "Scheduled Task: "+quality.PtQDaemonTaskName)
 		analytics.DbHealthTasksForget(c.Snap)
 		for _, dir := range dirs {

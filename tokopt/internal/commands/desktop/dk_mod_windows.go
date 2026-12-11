@@ -15,7 +15,7 @@ package desktop
 // port cannot be sure to match Python: bytes that are not UTF-8 or lone
 // surrogates inside an event string, very deep JSON, a trends.db the native
 // _init_trends_db cannot create or migrate, and the value shapes named at the
-// pyx.PtQFail calls. An auto warm-prepare runs
+// pyx.Fail calls. An auto warm-prepare runs
 // keepwarm_auto.decide (dk_kw_policy_windows.go). Python exceptions inside
 // record() are dbcore.DkModExc panics, caught where Python's `except Exception` is.
 
@@ -58,18 +58,18 @@ var dkModUsageKeys = [4]string{"input_tokens", "output_tokens", "cache_read_inpu
 
 // dkModCatch is `except Exception as exc: return {'ok': False, 'reason':
 // 'receipt-unavailable', 'exception_class': type(exc).__name__}` (deferred).
-func dkModCatch(res *pyx.JsonObj) {
+func dkModCatch(res *pyx.Dict) {
 	if r := recover(); r != nil {
 		x, ok := r.(dbcore.DkModExc)
 		if !ok {
 			panic(r)
 		}
-		*res = pyx.JsonObj{{K: "ok", V: false}, {K: "reason", V: "receipt-unavailable"}, {K: "exception_class", V: x.Class}}
+		*res = pyx.Dict{{K: "ok", V: false}, {K: "reason", V: "receipt-unavailable"}, {K: "exception_class", V: x.Class}}
 	}
 }
 
-func dkModFail(reason string) pyx.JsonObj {
-	return pyx.JsonObj{{K: "ok", V: false}, {K: "reason", V: reason}}
+func dkModFail(reason string) pyx.Dict {
+	return pyx.Dict{{K: "ok", V: false}, {K: "reason", V: reason}}
 }
 
 func RunModAction(args []string) (code int) {
@@ -92,8 +92,8 @@ func RunModAction(args []string) (code int) {
 	c := &keepwarm.DkModCtx{E: e, Snap: e.SnapDir}
 
 	var event any
-	var result pyx.JsonObj
-	var diag pyx.JsonObj // the diagnostic event's log line
+	var result pyx.Dict
+	var diag pyx.Dict // the diagnostic event's log line
 	tooLarge := len(raw) >= dkModStdinLimit
 	// Bytes that are not UTF-8 are one character each in Python (UTF-8 mode
 	// reads stdin with surrogateescape) and one U+FFFD each here, so the size
@@ -117,34 +117,34 @@ func RunModAction(args []string) (code int) {
 			result = dkModFail("invalid-receipt")
 		default:
 			event = v
-			if o, isD := v.(pyx.JsonObj); isD && keepwarm.DkModStrIs(pyx.PtQGet(o, "action", nil), "diagnostic") {
-				reason := pyx.PtQGet(o, "reason", "failed")
+			if o, isD := v.(pyx.Dict); isD && keepwarm.DkModStrIs(pyx.DictGetOr(o, "action", nil), "diagnostic") {
+				reason := pyx.DictGetOr(o, "reason", "failed")
 				switch reason.(type) {
-				case []any, pyx.JsonObj:
-					pyx.PtQFail("a diagnostic reason that is a list or dict (str() is its repr)")
+				case []any, pyx.Dict:
+					pyx.Fail("a diagnostic reason that is a list or dict (str() is its repr)")
 				}
-				diag = pyx.JsonObj{{K: "action", V: "fork"}, {K: "reason", V: keepwarm.DkModHead(pyx.PtQStr(reason), 200)}}
-				result = pyx.JsonObj{{K: "ok", V: true}}
+				diag = pyx.Dict{{K: "action", V: "fork"}, {K: "reason", V: keepwarm.DkModHead(pyx.Str(reason), 200)}}
+				result = pyx.Dict{{K: "ok", V: true}}
 			} else {
 				result = record(c, v)
 			}
 		}
 	}
-	okV := pyx.PtQGet(result, "ok", nil)
+	okV := pyx.DictGetOr(result, "ok", nil)
 	var b strings.Builder
-	codemap.CmDumpsCompact(&b, result)
+	codemap.DumpsCompact(&b, result)
 	b.WriteString("\n")
 	if diag != nil {
 		dkModCtxLog(c, diag)
 	}
-	if okV != true || keepwarm.DkModStrIs(pyx.PtQGet(result, "reason", nil), "receipt-unavailable") {
+	if okV != true || keepwarm.DkModStrIs(pyx.DictGetOr(result, "reason", nil), "receipt-unavailable") {
 		var action any
-		if o, isD := event.(pyx.JsonObj); isD {
-			action = pyx.PtQGet(o, "action", nil)
+		if o, isD := event.(pyx.Dict); isD {
+			action = pyx.DictGetOr(o, "action", nil)
 		}
-		dkModCtxLog(c, append(pyx.JsonObj{{K: "action", V: action}}, result...))
+		dkModCtxLog(c, append(pyx.Dict{{K: "action", V: action}}, result...))
 	}
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), b.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), b.String())
 	if okV == true {
 		return 0
 	}
@@ -153,15 +153,15 @@ func RunModAction(args []string) (code int) {
 
 // log is mod_action_diagnostics.log(SNAPSHOT_DIR, details): OSError is
 // swallowed; past MAX_BYTES the file restarts with this line.
-func dkModCtxLog(c *keepwarm.DkModCtx, details pyx.JsonObj) {
+func dkModCtxLog(c *keepwarm.DkModCtx, details pyx.Dict) {
 	if os.MkdirAll(c.Snap, 0o777) != nil {
 		return
 	}
 	var b strings.Builder
-	codemap.CmDumpsCompact(&b, append(pyx.JsonObj{{K: "timestamp", V: platform.PtNow()}}, details...))
+	codemap.DumpsCompact(&b, append(pyx.Dict{{K: "timestamp", V: platform.Now()}}, details...))
 	line := b.String()
 	path := filepath.Join(c.Snap, "mod-actions.log")
-	platform.PtRotateLog(path, platform.PtLogCapDiagnostic)
+	platform.RotateLog(path, platform.PtLogCapDiagnostic)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return
@@ -186,11 +186,11 @@ func dkModCtxLog(c *keepwarm.DkModCtx, details pyx.JsonObj) {
 }
 
 // record is mod_action_booking.record(facade, event).
-func record(c *keepwarm.DkModCtx, event any) (res pyx.JsonObj) {
-	o, isD := event.(pyx.JsonObj)
+func record(c *keepwarm.DkModCtx, event any) (res pyx.Dict) {
+	o, isD := event.(pyx.Dict)
 	var action any
 	if isD {
-		action = pyx.PtQGet(o, "action", nil)
+		action = pyx.DictGetOr(o, "action", nil)
 	}
 	if isD && keepwarm.DkModStrIs(action, "fresh") {
 		return fresh(c, o)
@@ -204,7 +204,7 @@ func record(c *keepwarm.DkModCtx, event any) (res pyx.JsonObj) {
 		return dkModFail("unsupported-action")
 	}
 	for _, k := range []string{"auto", "proof"} {
-		if v, has := pyx.JsonObjGet(o, k); has {
+		if v, has := pyx.DictGet(o, k); has {
 			if _, isB := v.(bool); !isB {
 				return dkModFail("invalid-auto-proof")
 			}
@@ -223,13 +223,13 @@ func record(c *keepwarm.DkModCtx, event any) (res pyx.JsonObj) {
 }
 
 // dkModIdentity is mod_action_booking._identity(event).
-func dkModIdentity(o pyx.JsonObj) (string, string, float64) {
-	sid, ok1 := dkModID(pyx.PtQGet(o, "session_id", nil))
-	ident, ok2 := dkModID(pyx.PtQGet(o, "action_id", nil))
+func dkModIdentity(o pyx.Dict) (string, string, float64) {
+	sid, ok1 := dkModID(pyx.DictGetOr(o, "session_id", nil))
+	ident, ok2 := dkModID(pyx.DictGetOr(o, "action_id", nil))
 	if !ok1 || !ok2 {
 		keepwarm.DkModRaise("ValueError")
 	}
-	tv, has := pyx.JsonObjGet(o, "timestamp")
+	tv, has := pyx.DictGet(o, "timestamp")
 	if !has {
 		keepwarm.DkModRaise("KeyError")
 	}
@@ -241,11 +241,11 @@ func dkModIdentity(o pyx.JsonObj) (string, string, float64) {
 }
 
 // dkModFlags is {key: event[key] for key in ('auto', 'proof') if key in event}.
-func dkModFlags(o pyx.JsonObj) pyx.JsonObj {
-	var out pyx.JsonObj
+func dkModFlags(o pyx.Dict) pyx.Dict {
+	var out pyx.Dict
 	for _, k := range []string{"auto", "proof"} {
-		if v, has := pyx.JsonObjGet(o, k); has {
-			out = append(out, pyx.JsonKV{K: k, V: v})
+		if v, has := pyx.DictGet(o, k); has {
+			out = append(out, pyx.DictItem{K: k, V: v})
 		}
 	}
 	return out
@@ -271,7 +271,7 @@ func ensureReady(c *keepwarm.DkModCtx) string {
 }
 
 // connect is _init_trends_db() on a database it leaves as is.
-func connect(c *keepwarm.DkModCtx) *platform.SqlDB {
+func connect(c *keepwarm.DkModCtx) *platform.SQLDB {
 	if class := ensureReady(c); class != "" {
 		keepwarm.DkModRaise(class)
 	}
@@ -282,13 +282,13 @@ func connect(c *keepwarm.DkModCtx) *platform.SqlDB {
 
 // ---- sqlite ------------------------------------------------------------------
 
-func dkModExec(db *platform.SqlDB, sql string, args ...any) int64 {
+func dkModExec(db *platform.SQLDB, sql string, args ...any) int64 {
 	n, err := db.Exec(sql, args...)
 	keepwarm.DkModDB(err)
 	return n
 }
 
-func dkModQuery(db *platform.SqlDB, sql string, args ...any) [][]any {
+func dkModQuery(db *platform.SQLDB, sql string, args ...any) [][]any {
 	rows, err := db.Query(sql, args...)
 	keepwarm.DkModDB(err)
 	return rows
@@ -296,7 +296,7 @@ func dkModQuery(db *platform.SqlDB, sql string, args ...any) [][]any {
 
 // dkModGuard is `except Exception: conn.rollback(); raise` plus
 // `finally: conn.close()` (deferred).
-func dkModGuard(db *platform.SqlDB) {
+func dkModGuard(db *platform.SQLDB) {
 	if r := recover(); r != nil {
 		_ = db.Rollback()
 		db.Close()
@@ -349,9 +349,9 @@ func dkModSplitStamp(t float64) (int64, int64) {
 // C runtime may refuse hand off.
 func dkModLocalISO(t float64) string {
 	if !(t > 3*86400 && t < 3e10) {
-		pyx.PtQFail("fromtimestamp outside the range this port reproduces")
+		pyx.Fail("fromtimestamp outside the range this port reproduces")
 	}
 	sec, us := dkModSplitStamp(t)
 	tz, set := os.LookupEnv("TZ")
-	return pyx.PtPyNowISO(time.Unix(platform.MtWall(sec, tz, set), us*1000).UTC())
+	return pyx.PyNowISO(time.Unix(platform.MtWall(sec, tz, set), us*1000).UTC())
 }

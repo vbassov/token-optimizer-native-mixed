@@ -21,7 +21,7 @@ var dashboardUnits = []string{
 // The binary registers every dashboard unit, and every model key has an owner,
 // so a full build never falls back with "not ported yet".
 func TestBinaryRegistersEveryDashboardUnit(t *testing.T) {
-	reg := (&dbcore.DbCtx{}).Registry()
+	reg := (&dbcore.Ctx{}).Registry()
 	if got := reg.Ids(); !slices.Equal(got, dashboardUnits) {
 		t.Errorf("registered units = %v\nwant %v", got, dashboardUnits)
 	}

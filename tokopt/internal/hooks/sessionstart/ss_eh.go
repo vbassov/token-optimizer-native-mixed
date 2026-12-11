@@ -11,7 +11,7 @@ package sessionstart
 // shared state (the cloud-VM "lean" profile) and the hand-off for a block that
 // is not registered. A block follows Python's block exactly: its stderr
 // notices go to c.Warn, its user-facing {"systemMessage": ...} lines to
-// c.Print(pyx.JsonDumps(...)), and anything it cannot reproduce calls pyx.PtQFail.
+// c.Print(pyx.Dumps(...)), and anything it cannot reproduce calls pyx.Fail.
 
 import (
 	"strings"
@@ -82,7 +82,7 @@ func ssEHRun(c *settings.SsCtx, key string) {
 	isolate(c, key, func(c *settings.SsCtx) {
 		fn, ok := settings.SsEHBlocks[key]
 		if !ok {
-			pyx.PtQFail("eh_unported_" + strings.ReplaceAll(key, "-", "_"))
+			pyx.Fail("eh_unported_" + strings.ReplaceAll(key, "-", "_"))
 		}
 		fn(c)
 	})

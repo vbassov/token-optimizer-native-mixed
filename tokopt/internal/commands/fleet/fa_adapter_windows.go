@@ -75,7 +75,7 @@ func faIterDir(dir string) ([]string, error) {
 	for _, d := range ents {
 		n := d.Name()
 		if strings.ContainsRune(n, utf8.RuneError) {
-			pyx.PtQFail("file name that is not valid UTF-16")
+			pyx.Fail("file name that is not valid UTF-16")
 		}
 		names = append(names, n)
 	}
@@ -86,7 +86,7 @@ func faIterDir(dir string) ([]string, error) {
 func faMustIterDir(dir string) []string {
 	names, err := faIterDir(dir)
 	if err != nil {
-		pyx.PtQFail("iterdir() raised: " + dir)
+		pyx.Fail("iterdir() raised: " + dir)
 	}
 	return names
 }
@@ -110,7 +110,7 @@ func faGlobSuffix(dir, suffix string) []string {
 }
 
 // faStemOf is Path(p).stem.
-func faStemOf(p string) string { return maint.MtStem(filepath.Base(p)) }
+func faStemOf(p string) string { return maint.Stem(filepath.Base(p)) }
 
 // faMtime is os.stat(p).st_mtime.
 func faMtime(st os.FileInfo) float64 {
@@ -199,7 +199,7 @@ func faSubagentFiles(path string) []string {
 
 // faCollectedDB is the connection _is_run_collected asks (read-only here);
 // nil db: no fleet.db or no fleet_runs table yet, so nothing is collected.
-type faCollectedDB struct{ db *platform.SqlDB }
+type faCollectedDB struct{ db *platform.SQLDB }
 
 func (c faCollectedDB) has(system, source, sid string) bool {
 	if c.db == nil {
@@ -208,7 +208,7 @@ func (c faCollectedDB) has(system, source, sid string) bool {
 	row, err := c.db.QueryRow("SELECT 1 FROM fleet_runs WHERE system = ? AND source_path = ? AND session_id = ?",
 		system, source, sid)
 	if err != nil {
-		pyx.PtQFail("fleet_runs lookup failed")
+		pyx.Fail("fleet_runs lookup failed")
 	}
 	return row != nil
 }
@@ -258,17 +258,17 @@ func faTokVal(v any) pyx.Num {
 	case bool:
 		return pyx.I(1)
 	case json.Number, float64:
-		n, _ := pyx.PtQNumOf(x)
+		n, _ := pyx.NumOf(x)
 		// NaN and infinities stay: max() may drop them; int() raises on them.
 		if n.IsF && !math.IsNaN(n.F) && !math.IsInf(n.F, 0) && (n.F > pyx.ExactInt || n.F < -pyx.ExactInt) {
-			pyx.PtQFail("usage count beyond 2**53")
+			pyx.Fail("usage count beyond 2**53")
 		}
 		if !n.IsF && (n.I > pyx.ExactInt || n.I < -pyx.ExactInt) {
-			pyx.PtQFail("usage count beyond 2**53")
+			pyx.Fail("usage count beyond 2**53")
 		}
 		return n
 	}
-	pyx.PtQFail("usage count that is not a number")
+	pyx.Fail("usage count that is not a number")
 	return pyx.Num{}
 }
 
@@ -331,19 +331,19 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 	// other exception ends the scan (exit 1).
 	sm := &pyx.SurMasker{}
 	toolKinds := map[string]bool{} // sorted(tools_used_set) compares str, numbers and None
-	_ = maint.MtEachLine(path, func(_ int, text string, _ bool) {
-		v, ok := maint.MtLoads(sm, text)
+	_ = maint.EachLine(path, func(_ int, text string, _ bool) {
+		v, ok := maint.Loads(sm, text)
 		if !ok {
 			return
 		}
-		rec, ok := v.(pyx.JsonObj)
+		rec, ok := v.(pyx.Dict)
 		if !ok {
-			ledger.McFail(maint.MtNoGet(v) + " (session-log line in _parse_session)")
+			ledger.McFail(maint.NoGet(v) + " (session-log line in _parse_session)")
 		}
-		if tv := pyx.PtQGet(rec, "timestamp", nil); pyx.PtQTruthy(tv) {
+		if tv := pyx.DictGetOr(rec, "timestamp", nil); pyx.PtQTruthy(tv) {
 			s, isStr := tv.(string)
 			if !isStr {
-				ledger.McFail("'" + maint.MtTypeName(tv) + "' object has no attribute 'replace' (parse_timestamp)")
+				ledger.McFail("'" + maint.TypeName(tv) + "' object has no attribute 'replace' (parse_timestamp)")
 			}
 			// A lone surrogate makes fromisoformat raise ValueError: None.
 			if !sm.Leaked(s) {
@@ -355,32 +355,32 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 				}
 			}
 		}
-		recType, _ := pyx.PtQGet(rec, "type", nil).(string)
+		recType, _ := pyx.DictGetOr(rec, "type", nil).(string)
 		if recType == "user" || recType == "assistant" {
 			msgCount++
 		}
 		if recType != "assistant" {
 			return
 		}
-		msg := pyx.JsonObj{}
-		if mv, present := pyx.JsonObjGet(rec, "message"); present {
-			m, ok := mv.(pyx.JsonObj)
+		msg := pyx.Dict{}
+		if mv, present := pyx.DictGet(rec, "message"); present {
+			m, ok := mv.(pyx.Dict)
 			if !ok {
-				ledger.McFail(maint.MtNoGet(mv) + " (assistant message in _parse_session)")
+				ledger.McFail(maint.NoGet(mv) + " (assistant message in _parse_session)")
 			}
 			msg = m
 		}
-		if content, ok := pyx.PtQGet(msg, "content", []any{}).([]any); ok {
+		if content, ok := pyx.DictGetOr(msg, "content", []any{}).([]any); ok {
 			for _, b := range content {
-				block, ok := b.(pyx.JsonObj)
+				block, ok := b.(pyx.Dict)
 				if !ok {
 					continue
 				}
-				if t, _ := pyx.PtQGet(block, "type", nil).(string); t != "tool_use" {
+				if t, _ := pyx.DictGetOr(block, "type", nil).(string); t != "tool_use" {
 					continue
 				}
 				// tools_used is never stored: only set.add and sorted() can raise.
-				switch name := pyx.PtQGet(block, "name", "").(type) {
+				switch name := pyx.DictGetOr(block, "name", "").(type) {
 				case string:
 					toolKinds["str"] = true
 				case nil:
@@ -388,59 +388,59 @@ func (e *faEnv) parseSession(path, projDir string, sub bool, parent string) *faR
 				case bool, json.Number, float64:
 					toolKinds["number"] = true
 				default:
-					ledger.McFail("unhashable type: '" + maint.MtTypeName(name) + "' (tools_used_set.add)")
+					ledger.McFail("unhashable type: '" + maint.TypeName(name) + "' (tools_used_set.add)")
 				}
 			}
 		}
-		uv, present := pyx.JsonObjGet(msg, "usage")
+		uv, present := pyx.DictGet(msg, "usage")
 		if !present || !pyx.PtQTruthy(uv) {
 			return
 		}
-		u, ok := uv.(pyx.JsonObj)
+		u, ok := uv.(pyx.Dict)
 		if !ok {
-			ledger.McFail(maint.MtNoGet(uv) + " (message usage in _parse_session)")
+			ledger.McFail(maint.NoGet(uv) + " (message usage in _parse_session)")
 		}
-		cc, ok := pyx.PtQGet(u, "cache_creation", nil).(pyx.JsonObj)
+		cc, ok := pyx.DictGetOr(u, "cache_creation", nil).(pyx.Dict)
 		if !ok {
-			cc = pyx.JsonObj{}
+			cc = pyx.Dict{}
 		}
 		pick := func(k string) any {
-			if v := pyx.PtQGet(cc, k, nil); pyx.PtQTruthy(v) {
+			if v := pyx.DictGetOr(cc, k, nil); pyx.PtQTruthy(v) {
 				return v
 			}
-			return pyx.PtQGet(u, k, nil)
+			return pyx.DictGetOr(u, k, nil)
 		}
 		c := &faUsage{
-			in:   faTokVal(pyx.PtQGet(u, "input_tokens", nil)),
-			out:  faTokVal(pyx.PtQGet(u, "output_tokens", nil)),
-			cr:   faTokVal(pyx.PtQGet(u, "cache_read_input_tokens", nil)),
+			in:   faTokVal(pyx.DictGetOr(u, "input_tokens", nil)),
+			out:  faTokVal(pyx.DictGetOr(u, "output_tokens", nil)),
+			cr:   faTokVal(pyx.DictGetOr(u, "cache_read_input_tokens", nil)),
 			cw1h: faTokVal(pick("ephemeral_1h_input_tokens")),
 			cw5m: faTokVal(pick("ephemeral_5m_input_tokens")),
 		}
-		if raw := pyx.PtQGet(u, "cache_creation_input_tokens", nil); pyx.PtQTruthy(raw) {
+		if raw := pyx.DictGetOr(u, "cache_creation_input_tokens", nil); pyx.PtQTruthy(raw) {
 			c.cw = faTokVal(raw)
 		} else {
 			c.cw = pyx.AddN(c.cw1h, c.cw5m)
 		}
 		c.model = "unknown"
-		if mv, present := pyx.JsonObjGet(msg, "model"); present {
+		if mv, present := pyx.DictGet(msg, "model"); present {
 			// str(model) once truthy; a lone surrogate would reach fleet.db.
 			c.model = ""
 			if pyx.PtQTruthy(mv) {
 				if sm.LeakedValue(mv) {
-					pyx.PtQFail("model with a lone surrogate (sqlite3 cannot encode it)")
+					pyx.Fail("model with a lone surrogate (sqlite3 cannot encode it)")
 				}
-				c.model = maint.MtPyStr(mv, sm)
+				c.model = maint.PyStr(mv, sm)
 			}
 		}
-		req := pyx.PtQGet(rec, "requestId", nil)
+		req := pyx.DictGetOr(rec, "requestId", nil)
 		if !pyx.PtQTruthy(req) {
-			req = pyx.PtQGet(msg, "id", nil)
+			req = pyx.DictGetOr(msg, "id", nil)
 		}
 		// str(req_id) is only compared, so a stand-in is harmless there.
 		key := ""
 		if pyx.PtQTruthy(req) {
-			key = maint.MtPyStr(req, sm)
+			key = maint.PyStr(req, sm)
 		}
 		if key == "" {
 			flush()
@@ -587,12 +587,12 @@ type faConfig struct {
 	claudeMD int64
 	memoryMD int64
 	mcp      []string
-	hooks    any // settings["hooks"]; pyx.JsonObj{} when absent
+	hooks    any // settings["hooks"]; pyx.Dict{} when absent
 }
 
 // faFileTokens is estimate_tokens_from_file(path).
 func faFileTokens(path string) int64 {
-	text, err := codemap.CmReadText(path)
+	text, err := codemap.ReadText(path)
 	if err != nil {
 		return 0
 	}
@@ -601,7 +601,7 @@ func faFileTokens(path string) int64 {
 
 // faSkillTokens is _estimate_skill_frontmatter_tokens(skill_md).
 func faSkillTokens(path string) int64 {
-	text, err := codemap.CmReadText(path)
+	text, err := codemap.ReadText(path)
 	if err != nil {
 		return 100
 	}
@@ -625,7 +625,7 @@ func faSkillTokens(path string) int64 {
 
 // parseConfig is ClaudeCodeAdapter.parse_config().
 func (e *faEnv) parseConfig() *faConfig {
-	c := &faConfig{hooks: pyx.JsonObj{}}
+	c := &faConfig{hooks: pyx.Dict{}}
 	skills := filepath.Join(e.claudeDir, "skills")
 	if settingspkg.SsStructExists(skills) {
 		for _, n := range faMustIterDir(skills) {
@@ -653,26 +653,26 @@ func (e *faEnv) parseConfig() *faConfig {
 	}
 	settings := filepath.Join(e.claudeDir, "settings.json")
 	if settingspkg.SsStructExists(settings) {
-		f := platform.PtQReadJSON(settings, false)
+		f := platform.ReadJSONOrSkip(settings, false)
 		switch f.State {
 		// The raises below are not caught: audit exits 1 (fleet.db set up).
 		case platform.JsonFileBadUTF8:
 			ledger.McFail("'utf-8' codec can't decode " + settings + " (UnicodeDecodeError in parse_config)")
 		case platform.JsonFileOK:
-			s, ok := f.V.(pyx.JsonObj)
+			s, ok := f.V.(pyx.Dict)
 			if !ok {
-				ledger.McFail(maint.MtNoGet(f.V) + " (settings.json in parse_config)")
+				ledger.McFail(maint.NoGet(f.V) + " (settings.json in parse_config)")
 			}
-			if mv, present := pyx.JsonObjGet(s, "mcpServers"); present {
-				m, ok := mv.(pyx.JsonObj)
+			if mv, present := pyx.DictGet(s, "mcpServers"); present {
+				m, ok := mv.(pyx.Dict)
 				if !ok {
-					ledger.McFail("'" + maint.MtTypeName(mv) + "' object has no attribute 'keys' (mcpServers in parse_config)")
+					ledger.McFail("'" + maint.TypeName(mv) + "' object has no attribute 'keys' (mcpServers in parse_config)")
 				}
 				for _, kv := range m {
 					c.mcp = append(c.mcp, kv.K)
 				}
 			}
-			if hv, present := pyx.JsonObjGet(s, "hooks"); present {
+			if hv, present := pyx.DictGet(s, "hooks"); present {
 				c.hooks = hv
 			}
 		}
@@ -691,27 +691,27 @@ func (e *faEnv) parseConfig() *faConfig {
 func (e *faEnv) withMeasureCLI(text string) string {
 	if e.hint == nil {
 		var h string
-		fleetRaw := filepath.Join(platform.PtPluginRoot, "skills", "fleet-auditor", "scripts", "fleet.py")
+		fleetRaw := filepath.Join(platform.PluginRoot, "skills", "fleet-auditor", "scripts", "fleet.py")
 		switch {
-		case platform.PtPluginRoot == "":
+		case platform.PluginRoot == "":
 			h = settingspkg.PtShellPath(settingspkg.RpBinPath(""))
 		default:
 			var skills string
 			if fleetPy, ok := platform.ResolveExisting(fleetRaw); ok {
 				skills = filepath.Dir(filepath.Dir(filepath.Dir(fleetPy)))
-			} else if s, ok := platform.ResolveExisting(filepath.Join(platform.PtPluginRoot, "skills")); ok && quality.RpGone(fleetRaw) {
+			} else if s, ok := platform.ResolveExisting(filepath.Join(platform.PluginRoot, "skills")); ok && quality.RpGone(fleetRaw) {
 				skills = s
-			} else if quality.RpGone(fleetRaw) && quality.RpGone(filepath.Join(platform.PtPluginRoot, "skills")) {
-				h = settingspkg.PtShellPath(settingspkg.RpBinPath(platform.PtPluginRoot))
+			} else if quality.RpGone(fleetRaw) && quality.RpGone(filepath.Join(platform.PluginRoot, "skills")) {
+				h = settingspkg.PtShellPath(settingspkg.RpBinPath(platform.PluginRoot))
 				break
 			} else {
-				pyx.PtQFail("fleet.py location unresolved")
+				pyx.Fail("fleet.py location unresolved")
 			}
 			script := filepath.Join(skills, "token-optimizer", "scripts", "measure.py")
 			if platform.IsFileFollow(script) {
 				h = "python " + settingspkg.PtShellPath(script)
 			} else if quality.RpGone(script) {
-				h = settingspkg.PtShellPath(settingspkg.RpBinPath(platform.PtPluginRoot))
+				h = settingspkg.PtShellPath(settingspkg.RpBinPath(platform.PluginRoot))
 			}
 		}
 		e.hint = &h

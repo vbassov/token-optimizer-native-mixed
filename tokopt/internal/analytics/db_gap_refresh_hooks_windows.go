@@ -6,7 +6,7 @@ package analytics
 // _dashboard_savings_data runs after counted_closes and cold_guard (the savings-closes unit,
 // dbSvCloseBuild, runs those two and then calls dbGapRfWriters). Each hook runs inside its own
 // `try: ... except Exception: pass`: a Python exception (dbGapRfExc here) ends that hook and
-// the next one still runs; a hand-off (pyx.PtQFail) goes on up and fails the unit.
+// the next one still runs; a hand-off (pyx.Fail) goes on up and fails the unit.
 //
 // Mirrors (skills/token-optimizer/scripts/_measure/):
 //
@@ -39,7 +39,7 @@ func dbGapRfRaise(name string) { panic(dbGapRfExc{name}) }
 
 // dbGapRfWriters runs keepwarm_auto's and next_actions' on_savings_refresh in that order, with
 // the summary as it stands after cold_guard's refresh.
-func dbGapRfWriters(c *dbcore.DbCtx, summary pyx.JsonObj) {
+func dbGapRfWriters(c *dbcore.Ctx, summary pyx.Dict) {
 	dbGapRfHook(func() { dbGapRfKeepwarm(c) })
 	dbGapRfHook(func() { dbGapRfNext(c, summary) })
 }
@@ -84,7 +84,7 @@ var (
 // dbGapRfAware is datetime.fromisoformat(v) where only an aware result is usable: ok=false for
 // the TypeError (not a str, or a naive value later subtracted from an aware now) and the
 // ValueError, which both callers catch alike. Other spellings CPython 3.11 accepts hand off.
-func dbGapRfAware(c *dbcore.DbCtx, v any) (time.Time, bool) {
+func dbGapRfAware(c *dbcore.Ctx, v any) (time.Time, bool) {
 	s, isStr := v.(string)
 	if !isStr {
 		return time.Time{}, false
@@ -95,11 +95,11 @@ func dbGapRfAware(c *dbcore.DbCtx, v any) (time.Time, bool) {
 			if st == quality.PtQISOInvalid {
 				return time.Time{}, false
 			}
-			pyx.PtQFail("db_gap_refresh_iso_unsure")
+			pyx.Fail("db_gap_refresh_iso_unsure")
 		}
 		t, err := time.Parse("2006-01-02T15:04:05.999999999Z07:00", strings.Replace(s, " ", "T", 1))
 		if err != nil {
-			pyx.PtQFail("db_gap_refresh_iso_parse")
+			pyx.Fail("db_gap_refresh_iso_parse")
 		}
 		return t, true
 	case dbGapRfNaiveRe().MatchString(s):
@@ -108,9 +108,9 @@ func dbGapRfAware(c *dbcore.DbCtx, v any) (time.Time, bool) {
 	if _, st := quality.IsoEpoch(c.Env, s, true); st == quality.PtQISOInvalid {
 		return time.Time{}, false
 	}
-	pyx.PtQFail("db_gap_refresh_iso_unsure")
+	pyx.Fail("db_gap_refresh_iso_unsure")
 	return time.Time{}, false
 }
 
 // DbGapRfISO is datetime.isoformat() of an aware UTC datetime.
-func DbGapRfISO(t time.Time) string { return dbcore.DbISOFormat(t, time.UTC) + "+00:00" }
+func DbGapRfISO(t time.Time) string { return dbcore.ISOFormat(t, time.UTC) + "+00:00" }

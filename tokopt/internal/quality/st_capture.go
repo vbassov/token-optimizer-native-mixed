@@ -20,7 +20,7 @@ func ptQResolveMissing(abs string) (string, bool) {
 	cur := abs
 	for {
 		if _, err := os.Lstat(cur); err == nil {
-			pyx.PtQFail("dangling symlink in a transcript path")
+			pyx.Fail("dangling symlink in a transcript path")
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {

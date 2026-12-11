@@ -92,7 +92,7 @@ func cmFindProjectRoot(start string) (string, error) {
 
 // cmIndexDir is index_dir(): <snapshot>/codemap.
 func cmIndexDir() (string, error) {
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		return "", errors.New("snapshot dir unavailable")
 	}

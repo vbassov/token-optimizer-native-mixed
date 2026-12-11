@@ -67,12 +67,12 @@ func avUTCNaiveUS(x *AvCtx, s string) (int64, bool) {
 	if _, st := quality.IsoEpoch(x.C.Env, s, false); st == quality.PtQISOInvalid {
 		return 0, false
 	}
-	pyx.PtQFail("timestamp shape this port does not judge")
+	pyx.Fail("timestamp shape this port does not judge")
 	return 0, false
 }
 
 type AvTurn struct {
-	T       pyx.JsonObj
+	T       pyx.Dict
 	Us      int64
 	Context int64
 	model   any
@@ -85,23 +85,23 @@ type AvSession struct {
 }
 
 // avParseTurns is facade.parse_session_turns(path) as dicts.
-func avParseTurns(x *AvCtx, path string) []pyx.JsonObj {
+func avParseTurns(x *AvCtx, path string) []pyx.Dict {
 	if !quality.PtQExists(path) {
 		return nil
 	}
 	v, ok := keepwarm.DmTurns(x.Sc.E, path)
 	if !ok {
-		pyx.PtQFail("parse_session_turns not answered natively")
+		pyx.Fail("parse_session_turns not answered natively")
 	}
 	list, ok := v.([]any)
 	if !ok {
-		pyx.PtQFail("parse_session_turns result that is not a list")
+		pyx.Fail("parse_session_turns result that is not a list")
 	}
-	out := make([]pyx.JsonObj, 0, len(list))
+	out := make([]pyx.Dict, 0, len(list))
 	for _, e := range list {
-		o, ok := e.(pyx.JsonObj)
+		o, ok := e.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("turn that is not a dict")
+			pyx.Fail("turn that is not a dict")
 		}
 		out = append(out, o)
 	}
@@ -127,11 +127,11 @@ func AvRecentSessions(x *AvCtx, days int) []AvSession {
 		}
 		path, ok := r[0].(string)
 		if !ok {
-			pyx.PtQFail("jsonl_path that is not a str")
+			pyx.Fail("jsonl_path that is not a str")
 		}
 		var turns []AvTurn
 		for _, t := range avParseTurns(x, path) {
-			ts, has := pyx.JsonObjGet(t, "timestamp")
+			ts, has := pyx.DictGet(t, "timestamp")
 			s, isStr := ts.(string)
 			if !has || !isStr {
 				continue // KeyError / AttributeError
@@ -140,10 +140,10 @@ func AvRecentSessions(x *AvCtx, days int) []AvSession {
 			if !ok || us < cutoff {
 				continue
 			}
-			if rid := pyx.PtQGet(t, "request_id", nil); pyx.PtQTruthy(rid) {
+			if rid := pyx.DictGetOr(t, "request_id", nil); pyx.PtQTruthy(rid) {
 				key, isStr := rid.(string)
 				if !isStr {
-					pyx.PtQFail("request_id that is not a str")
+					pyx.Fail("request_id that is not a str")
 				}
 				if seen[key] {
 					continue
@@ -152,9 +152,9 @@ func AvRecentSessions(x *AvCtx, days int) []AvSession {
 			}
 			var ctx int64
 			for _, k := range []string{"input_tokens", "cache_read", "cache_creation"} {
-				ctx += max(0, AvIntOr0(pyx.PtQGet(t, k, nil)))
+				ctx += max(0, AvIntOr0(pyx.DictGetOr(t, k, nil)))
 			}
-			turns = append(turns, AvTurn{T: t, Us: us, Context: ctx, model: pyx.PtQGet(t, "model", nil)})
+			turns = append(turns, AvTurn{T: t, Us: us, Context: ctx, model: pyx.DictGetOr(t, "model", nil)})
 		}
 		if len(turns) == 0 {
 			continue
@@ -172,7 +172,7 @@ func AvRecentSessions(x *AvCtx, days int) []AvSession {
 
 // avMedianCompactionCost is autocompact_advice._median_compaction_cost: has=false is None.
 func avMedianCompactionCost(x *AvCtx) (float64, bool) {
-	cutoff := dbcore.DbISOFormat(avLocalDaysAgo(time.Now(), 30), time.Local)
+	cutoff := dbcore.ISOFormat(avLocalDaysAgo(time.Now(), 30), time.Local)
 	db := avOpenTrendsRO(x, time.Second)
 	defer db.Close()
 	var costs []float64
@@ -191,13 +191,13 @@ func avMedianCompactionCost(x *AvCtx) (float64, bool) {
 }
 
 // AvRecommend is autocompact_advice.recommend(facade): nil is None.
-func AvRecommend(x *AvCtx) (advice pyx.JsonObj) {
+func AvRecommend(x *AvCtx) (advice pyx.Dict) {
 	if _, has := os.LookupEnv(AvEnvWindow); has {
-		return pyx.JsonObj{{K: "blocked", V: "env"}, {K: "text", V: "The environment override controls the compact window."}}
+		return pyx.Dict{{K: "blocked", V: "env"}, {K: "text", V: "The environment override controls the compact window."}}
 	}
 	pctText := "The existing percentage override changes the effective compact window."
 	if _, has := os.LookupEnv(AvEnvPct); has {
-		return pyx.JsonObj{{K: "blocked", V: "env"}, {K: "text", V: pctText}}
+		return pyx.Dict{{K: "blocked", V: "env"}, {K: "text", V: pctText}}
 	}
 	if AvCatch(func() { advice = avRecommendBody(x, pctText) }) != "" {
 		return nil
@@ -205,7 +205,7 @@ func AvRecommend(x *AvCtx) (advice pyx.JsonObj) {
 	return advice
 }
 
-func avRecommendBody(x *AvCtx, pctText string) pyx.JsonObj {
+func avRecommendBody(x *AvCtx, pctText string) pyx.Dict {
 	sessions := AvRecentSessions(x, 30)
 	counts := map[string]int{}
 	var order []string
@@ -216,7 +216,7 @@ func avRecommendBody(x *AvCtx, pctText string) pyx.JsonObj {
 			}
 			m, ok := t.model.(string)
 			if !ok {
-				pyx.PtQFail("model that is not a str")
+				pyx.Fail("model that is not a str")
 			}
 			if counts[m] == 0 {
 				order = append(order, m)
@@ -249,16 +249,16 @@ func avRecommendBody(x *AvCtx, pctText string) pyx.JsonObj {
 		}
 	}
 	settings := quality.ReadSettingsJSON(x.C.Env)
-	envV := pyx.PtQGet(settings, "env", nil)
+	envV := pyx.DictGetOr(settings, "env", nil)
 	if !pyx.PtQTruthy(envV) {
-		envV = pyx.JsonObj{}
+		envV = pyx.Dict{}
 	}
-	envO, ok := envV.(pyx.JsonObj)
+	envO, ok := envV.(pyx.Dict)
 	if !ok {
 		AvRaise("AttributeError")
 	}
-	if pyx.PtQGet(envO, AvEnvPct, nil) != nil {
-		return pyx.JsonObj{{K: "blocked", V: "env"}, {K: "text", V: pctText}}
+	if pyx.DictGetOr(envO, AvEnvPct, nil) != nil {
+		return pyx.Dict{{K: "blocked", V: "env"}, {K: "text", V: pctText}}
 	}
 	current := avSettingsOnlyWindow(model, settings)
 	if current <= AvRecommendedWindow {
@@ -342,24 +342,24 @@ func avRecommendBody(x *AvCtx, pctText string) pyx.JsonObj {
 	if net <= 0 {
 		return nil
 	}
-	msV := pyx.PtQGet(settings, "modelSettings", nil)
+	msV := pyx.DictGetOr(settings, "modelSettings", nil)
 	if !pyx.PtQTruthy(msV) {
-		msV = pyx.JsonObj{}
+		msV = pyx.Dict{}
 	}
-	ms, ok := msV.(pyx.JsonObj)
+	ms, ok := msV.(pyx.Dict)
 	if !ok {
 		AvRaise("AttributeError")
 	}
-	entryV := pyx.PtQGet(ms, model, nil)
+	entryV := pyx.DictGetOr(ms, model, nil)
 	if !pyx.PtQTruthy(entryV) {
-		entryV = pyx.JsonObj{}
+		entryV = pyx.Dict{}
 	}
-	entry, ok := entryV.(pyx.JsonObj)
+	entry, ok := entryV.(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("modelSettings entry that is not a dict")
+		pyx.Fail("modelSettings entry that is not a dict")
 	}
-	_, perModel := pyx.JsonObjGet(entry, "autoCompactWindow")
-	return pyx.JsonObj{{K: "model", V: model}, {K: "target", V: target}, {K: "current", V: current}, {K: "gross_usd_month", V: gross},
+	_, perModel := pyx.DictGet(entry, "autoCompactWindow")
+	return pyx.Dict{{K: "model", V: model}, {K: "target", V: target}, {K: "current", V: current}, {K: "gross_usd_month", V: gross},
 		{K: "own_cost_usd_month", V: own}, {K: "net_usd_month", V: net}, {K: "per_model", V: perModel}, {K: "text", V: avCompactText}}
 }
 
@@ -367,10 +367,10 @@ func avRecommendBody(x *AvCtx, pctText string) pyx.JsonObj {
 // settings=settings) as recommend calls it: for a 1M-context model, with neither
 // compact variable in the process environment, so the settings.json env block is
 // not read.
-func avSettingsOnlyWindow(model string, settings pyx.JsonObj) int64 {
+func avSettingsOnlyWindow(model string, settings pyx.Dict) int64 {
 	const modelWindow = 1_000_000
 	capped := func(n int64) int64 { return min(n, modelWindow) }
-	msAll, _ := pyx.JsonObjGet(settings, "modelSettings")
+	msAll, _ := pyx.DictGet(settings, "modelSettings")
 	msVal, _, found := quality.PtModelSettingsWindow(&model, msAll)
 	if parsed := quality.PtParseCompactWindowValue(msVal, found); parsed != nil {
 		return capped(quality.PtClampCompactWindow(parsed))
@@ -378,7 +378,7 @@ func avSettingsOnlyWindow(model string, settings pyx.JsonObj) int64 {
 	if s, ok := msVal.(string); found && ok && s == "auto" {
 		return capped(quality.PtQCompactWindow1MDefault)
 	}
-	topVal, hasTop := pyx.JsonObjGet(settings, "autoCompactWindow")
+	topVal, hasTop := pyx.DictGet(settings, "autoCompactWindow")
 	if parsed := quality.PtParseCompactWindowValue(topVal, hasTop); parsed != nil {
 		return capped(quality.PtClampCompactWindow(parsed))
 	}
@@ -386,15 +386,15 @@ func avSettingsOnlyWindow(model string, settings pyx.JsonObj) int64 {
 }
 
 // avCompactPlanItem is autocompact_advice.plan_item(facade, advice) for advice that is not blocked.
-func avCompactPlanItem(advice pyx.JsonObj) pyx.JsonObj {
+func avCompactPlanItem(advice pyx.Dict) pyx.Dict {
 	item := settingspkg.SsObjCopy(advice)
 	label := "Compact at 300K (recommended)"
-	if pyx.PtQTruthy(pyx.PtQGet(advice, "per_model", nil)) {
-		label += " for " + pyx.PtQStr(pyx.PtQGet(advice, "model", nil))
+	if pyx.PtQTruthy(pyx.DictGetOr(advice, "per_model", nil)) {
+		label += " for " + pyx.Str(pyx.DictGetOr(advice, "model", nil))
 	}
-	for _, kv := range []pyx.JsonKV{{K: "id", V: "autocompact_window"}, {K: "kind", V: "autocompact_window"}, {K: "label", V: label},
-		{K: "tokens_per_request", V: int64(0)}, {K: "basis", V: pyx.PtQGet(advice, "text", nil)}, {K: "default_selected", V: true},
-		{K: "undo", V: keepwarm.McCmdText(platform.PtPluginRoot, "measure.py apply-safe --undo <receipt_id>")}} {
+	for _, kv := range []pyx.DictItem{{K: "id", V: "autocompact_window"}, {K: "kind", V: "autocompact_window"}, {K: "label", V: label},
+		{K: "tokens_per_request", V: int64(0)}, {K: "basis", V: pyx.DictGetOr(advice, "text", nil)}, {K: "default_selected", V: true},
+		{K: "undo", V: keepwarm.McCmdText(platform.PluginRoot, "measure.py apply-safe --undo <receipt_id>")}} {
 		item = quality.JsonObjSet(item, kv.K, kv.V)
 	}
 	return item
@@ -425,7 +425,7 @@ func AvColdConfigured(x *AvCtx) string {
 }
 
 // avColdPlanItem is cold_guard.plan_item(facade).
-func avColdPlanItem(x *AvCtx) pyx.JsonObj {
+func avColdPlanItem(x *AvCtx) pyx.Dict {
 	var mode string
 	if v, ok := os.LookupEnv("TOKEN_OPTIMIZER_COLD_GUARD"); ok && AvIsColdMode(v) {
 		mode = v
@@ -436,15 +436,15 @@ func avColdPlanItem(x *AvCtx) pyx.JsonObj {
 		return nil
 	}
 	drops := DbSvCoreCacheDropSavings(x.Db, 30)
-	events := AvIntOr0(pyx.PtQGet(drops, "est_drops", nil))
+	events := AvIntOr0(pyx.DictGetOr(drops, "est_drops", nil))
 	dollars := 0.0
-	if v := pyx.PtQGet(drops, "cost_saved_usd", nil); pyx.PtQTruthy(v) {
+	if v := pyx.DictGetOr(drops, "cost_saved_usd", nil); pyx.PtQTruthy(v) {
 		dollars = AvFloatOf(v)
 	}
 	if events < 3 {
 		return nil
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "id", V: "cold_guard:ask"}, {K: "kind", V: "cold_guard"},
 		{K: "label", V: "Ask before re-reading a cold session over 300K"},
 		{K: "tokens_per_request", V: nil}, {K: "net_usd_month", V: nil}, {K: "own_cost_usd_month", V: 0.0},
@@ -487,10 +487,10 @@ func AvIsTrue(v any) bool { b, ok := v.(bool); return ok && b }
 func avKwModActive(x *AvCtx, now float64) bool {
 	cutoff := now - 30*avDay
 	for _, row := range keepwarm.DbCacheLedgerRows(x.Db) {
-		if pyx.PtQGet(row, "source", nil) != "claude-code-mod" {
+		if pyx.DictGetOr(row, "source", nil) != "claude-code-mod" {
 			continue
 		}
-		ts, has := pyx.JsonObjGet(row, "ts")
+		ts, has := pyx.DictGet(row, "ts")
 		if !has {
 			AvRaise("KeyError")
 		}
@@ -561,13 +561,13 @@ func avKwBucket(elapsed float64) float64 {
 // avKwPricedValue is keepwarm_auto._priced_value(facade, tokens, model).
 func avKwPricedValue(x *AvCtx, tokens int64, model string) (float64, float64) {
 	ping := keepwarm.DbCachePingCostEst(x.Db, tokens, model)
-	full := dbcore.DbPricingModelCost(x.Db, model, 1000, 0, tokens, 0, "", nil, nil, true)
+	full := dbcore.PricingModelCost(x.Db, model, 1000, 0, tokens, 0, "", nil, nil, true)
 	if full > ping {
 		ping = full
 	}
 	zero := int64(0)
-	write := dbcore.DbPricingModelCost(x.Db, model, 0, 0, 0, tokens, "", &tokens, &zero, true)
-	read := dbcore.DbPricingModelCost(x.Db, model, 0, 0, tokens, 0, "", nil, nil, true)
+	write := dbcore.PricingModelCost(x.Db, model, 0, 0, 0, tokens, "", &tokens, &zero, true)
+	read := dbcore.PricingModelCost(x.Db, model, 0, 0, tokens, 0, "", nil, nil, true)
 	return ping, write - read
 }
 
@@ -583,7 +583,7 @@ type avKwPause struct {
 
 // avKwCompare is Python's `a > b` for two numbers the turns hold.
 func avKwNum(v any) float64 {
-	n, ok := pyx.PtQNumOf(v)
+	n, ok := pyx.NumOf(v)
 	if !ok {
 		AvRaise("TypeError")
 	}
@@ -595,14 +595,14 @@ func avKwForecast(x *AvCtx, days int, now float64) (positive bool, net, spend fl
 	cutoff := now - float64(days)*avDay
 	var pauses []avKwPause
 	var sessions [][]float64
-	for _, f := range collect.ColFindAllJSONLDays(x.Sc.E, days) {
+	for _, f := range collect.FindAllJSONLDays(x.Sc.E, days) {
 		type entry struct {
 			ts float64
-			t  pyx.JsonObj
+			t  pyx.Dict
 		}
 		var ordered []entry
 		for _, t := range avParseTurns(x, f.Path) {
-			ts := quality.KeepwarmEpoch(x.C.Env, pyx.PtQGet(t, "timestamp", nil))
+			ts := quality.KeepwarmEpoch(x.C.Env, pyx.DictGetOr(t, "timestamp", nil))
 			if ts != nil && cutoff <= *ts && *ts <= now {
 				ordered = append(ordered, entry{*ts, t})
 			}
@@ -615,9 +615,9 @@ func avKwForecast(x *AvCtx, days int, now float64) (positive bool, net, spend fl
 		sessions = append(sessions, stamps)
 		ttl := ""
 		for i, e := range ordered {
-			if pyx.PtQTruthy(pyx.PtQGet(e.t, "cache_creation_1h", nil)) || pyx.PtQTruthy(pyx.PtQGet(e.t, "cache_creation_5m", nil)) {
+			if pyx.PtQTruthy(pyx.DictGetOr(e.t, "cache_creation_1h", nil)) || pyx.PtQTruthy(pyx.DictGetOr(e.t, "cache_creation_5m", nil)) {
 				ttl = "5m"
-				if avKwNum(pyx.PtQGet(e.t, "cache_creation_1h", int64(0))) > avKwNum(pyx.PtQGet(e.t, "cache_creation_5m", int64(0))) {
+				if avKwNum(pyx.DictGetOr(e.t, "cache_creation_1h", int64(0))) > avKwNum(pyx.DictGetOr(e.t, "cache_creation_5m", int64(0))) {
 					ttl = "1h"
 				}
 			}
@@ -626,15 +626,15 @@ func avKwForecast(x *AvCtx, days int, now float64) (positive bool, net, spend fl
 			if hasEnd {
 				end = ordered[i+1].ts
 			}
-			tokens := dbcore.DbPricingTurnPrefixCached(e.t)
+			tokens := dbcore.PricingTurnPrefixCached(e.t)
 			if ttl != "1h" || tokens < 100_000 {
 				continue
 			}
-			model, isStr := pyx.PtQGet(e.t, "model", nil).(string)
+			model, isStr := pyx.DictGetOr(e.t, "model", nil).(string)
 			if !isStr {
-				pyx.PtQFail("keep-warm turn model that is not a str")
+				pyx.Fail("keep-warm turn model that is not a str")
 			}
-			if !dbcore.DbPricingIsPriced(x.Db, model, "") {
+			if !dbcore.PricingIsPriced(x.Db, model, "") {
 				continue
 			}
 			for number, elapsed := range avKwBuckets[:2] {
@@ -708,21 +708,21 @@ func avKwForecast(x *AvCtx, days int, now float64) (positive bool, net, spend fl
 }
 
 // avKeepwarmPlanItem is keepwarm_auto.plan_item(facade).
-func avKeepwarmPlanItem(x *AvCtx) (item pyx.JsonObj) {
+func avKeepwarmPlanItem(x *AvCtx) (item pyx.Dict) {
 	if AvCatch(func() {
-		if AvIsTrue(x.C.ReadConfigFlag("keepwarm_auto", false)) || !avKwModActive(x, dbcore.DbEpoch(time.Now())) {
+		if AvIsTrue(x.C.ReadConfigFlag("keepwarm_auto", false)) || !avKwModActive(x, dbcore.Epoch(time.Now())) {
 			return
 		}
 		var positive bool
 		var net, spend float64
 		var credited, pings int
-		if AvCatch(func() { positive, net, spend, credited, pings = avKwForecast(x, 30, dbcore.DbEpoch(time.Now())) }) != "" {
+		if AvCatch(func() { positive, net, spend, credited, pings = avKwForecast(x, 30, dbcore.Epoch(time.Now())) }) != "" {
 			return // keepwarm_forecast never raises: an unavailable forecast is not positive
 		}
 		if !positive || net <= 0 {
 			return
 		}
-		item = pyx.JsonObj{
+		item = pyx.Dict{
 			{K: "id", V: "keepwarm_auto:on"}, {K: "kind", V: "keepwarm_auto"},
 			{K: "label", V: "Keep big sessions warm automatically (at most 2 per pause, 8 per day)"},
 			{K: "tokens_per_request", V: nil}, {K: "net_usd_month", V: net}, {K: "own_cost_usd_month", V: spend},

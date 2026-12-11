@@ -27,7 +27,7 @@ func ColTruthy(v any) bool {
 		return pyx.TruthyAny(x)
 	case pyx.Num:
 		return x.Truthy()
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return len(x) > 0
 	case []any:
 		return len(x) > 0
@@ -40,9 +40,9 @@ func ColTruthy(v any) bool {
 	return false
 }
 
-// ColDBErr is err as a *platform.SqlError (Python's sqlite3.Error), nil otherwise.
-func ColDBErr(err error) *platform.SqlError {
-	var pe *platform.SqlError
+// ColDBErr is err as a *platform.SQLError (Python's sqlite3.Error), nil otherwise.
+func ColDBErr(err error) *platform.SQLError {
+	var pe *platform.SQLError
 	if errors.As(err, &pe) {
 		return pe
 	}

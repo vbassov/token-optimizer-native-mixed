@@ -26,7 +26,7 @@ import (
 )
 
 func RunHealthSelfcheck(args []string) int {
-	w := platform.PtTextStdout(os.Stdout)
+	w := platform.TextStdout(os.Stdout)
 	line := func(s string) { _, _ = io.WriteString(w, s+"\n") }
 	line("\nSESSION HEALTH SELF-CHECK  (platform: Windows)")
 	line(strings.Repeat("=", 60))

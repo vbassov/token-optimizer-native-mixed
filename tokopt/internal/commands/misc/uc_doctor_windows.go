@@ -83,11 +83,11 @@ func ucDoctorRun(x *analytics.AvCtx, args []string) int {
 	d.qualityBar(settings)
 	d.trends()
 
-	switch arc := analytics.DbSmallArchiveCheck(x.Db); pyx.PtQGet(arc, "status", nil) {
+	switch arc := analytics.DbSmallArchiveCheck(x.Db); pyx.DictGetOr(arc, "status", nil) {
 	case "ok":
 		d.add(true, "Tool archive", "replacements confirmed in transcripts")
 	case "warning":
-		msg, _ := pyx.PtQGet(arc, "message", "replacements not applied").(string)
+		msg, _ := pyx.DictGetOr(arc, "message", "replacements not applied").(string)
 		d.add(false, "Tool archive", msg)
 	}
 	if st, err := os.Stat(x.Db.DashboardPath); err == nil {
@@ -117,12 +117,12 @@ func ucDoctorRun(x *analytics.AvCtx, args []string) int {
 	if settingspkg.ContainsStr(args, "--json") {
 		list := make([]any, len(d.checks))
 		for i, k := range d.checks {
-			list[i] = pyx.JsonObj{{K: "status", V: k.status}, {K: "name", V: k.name}, {K: "detail", V: k.detail}}
+			list[i] = pyx.Dict{{K: "status", V: k.status}, {K: "name", V: k.name}, {K: "detail", V: k.detail}}
 		}
-		result := pyx.JsonObj{{K: "score", V: int64(d.score)}, {K: "total", V: int64(d.total)}, {K: "checks", V: list},
+		result := pyx.Dict{{K: "score", V: int64(d.score)}, {K: "total", V: int64(d.total)}, {K: "checks", V: list},
 			{K: "subagent_cache", V: SubagentBlock(x)}}
 		if recs := ledger.McRecsBlock(x.Sc); recs != nil {
-			result = append(result, pyx.JsonKV{K: "usage_recommendations", V: recs})
+			result = append(result, pyx.DictItem{K: "usage_recommendations", V: recs})
 		}
 		c.Print(quality.JsonDumpsIndent(result, true))
 		return 0
@@ -147,7 +147,7 @@ func (d *ucDoctor) print() {
 	}
 	ucOptional(func() { d.subagentRow() })
 	ucOptional(func() {
-		items, _ := pyx.PtQGet(ledger.McRecsBlock(d.x.Sc), "items", nil).([]any)
+		items, _ := pyx.DictGetOr(ledger.McRecsBlock(d.x.Sc), "items", nil).([]any)
 		for _, it := range items {
 			line, ok, err := ledger.McRecsItemLine(it)
 			if err != nil {
@@ -178,32 +178,32 @@ func ucOptional(row func()) {
 func (d *ucDoctor) subagentRow() {
 	c := d.x.C
 	block := SubagentBlock(d.x)
-	str := func(o pyx.JsonObj, k string) string { s, _ := pyx.PtQGet(o, k, nil).(string); return s }
+	str := func(o pyx.Dict, k string) string { s, _ := pyx.DictGetOr(o, k, nil).(string); return s }
 	state := str(block, "state")
 	if state == "" {
 		state = "unknown"
 	}
-	payoff, _ := pyx.PtQGet(block, "payoff", nil).(pyx.JsonObj)
+	payoff, _ := pyx.DictGetOr(block, "payoff", nil).(pyx.Dict)
 	net := 0.0
-	if n, ok := pyx.PtQNumOf(pyx.PtQGet(payoff, "net_usd_est", nil)); ok {
+	if n, ok := pyx.NumOf(pyx.DictGetOr(payoff, "net_usd_est", nil)); ok {
 		net = n.F
 		if !n.IsF {
 			net = float64(n.I)
 		}
 	}
-	detail := "state: " + state + "; last " + pyx.PtQStr(pyx.PtQGet(payoff, "window_days", int64(30))) +
+	detail := "state: " + state + "; last " + pyx.Str(pyx.DictGetOr(payoff, "window_days", int64(30))) +
 		"d estimated net " + McRecsUSD(net, false)
 	if str(block, "billing_mode") == "subscription" {
 		detail += " API-equivalent"
 	}
 	detail += " (estimate)"
-	auto, _ := pyx.PtQGet(block, "auto_decision", nil).(pyx.JsonObj)
+	auto, _ := pyx.DictGetOr(block, "auto_decision", nil).(pyx.Dict)
 	reason := str(auto, "reason")
 	if reason != "" {
 		detail += "; verdict: " + reason
 	}
 	c.Print("        Subagent cache: " + detail)
-	rec, _ := pyx.PtQGet(block, "recommendation", nil).(pyx.JsonObj)
+	rec, _ := pyx.DictGetOr(block, "recommendation", nil).(pyx.Dict)
 	if line := str(rec, "line"); line != "" && line != reason && !ledger.McRecsCovers(d.x.Sc, "subagent_cache") {
 		c.Print("          advice: " + line)
 	}
@@ -234,9 +234,9 @@ func ucPluginCached(claudeDir string) bool {
 }
 
 // ucSessionEndInSettings is _is_hook_installed(settings, settings_only=True).
-func ucSessionEndInSettings(c *settingspkg.SsCtx, settings pyx.JsonObj) bool {
+func ucSessionEndInSettings(c *settingspkg.SsCtx, settings pyx.Dict) bool {
 	for _, hook := range mcOwnSessionEnd(c, settings) {
-		if cmd, ok := pyx.PtQGet(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
+		if cmd, ok := pyx.DictGetOr(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
 			return true
 		}
 	}
@@ -244,16 +244,16 @@ func ucSessionEndInSettings(c *settingspkg.SsCtx, settings pyx.JsonObj) bool {
 }
 
 // ucToolSearch is tool_search_diagnostic.diagnose_tool_search.
-func ucToolSearch(settings pyx.JsonObj) (ok bool, detail string, has bool) {
+func ucToolSearch(settings pyx.Dict) (ok bool, detail string, has bool) {
 	const doc = "https://code.claude.com/docs/en/agent-sdk/tool-search"
 	const caveat = "Only enable through a proxy after confirming tool_reference support; " +
 		"model, deployment and managed policy can still disable it. " + doc
-	env, _ := pyx.PtQGet(settings, "env", nil).(pyx.JsonObj)
+	env, _ := pyx.DictGetOr(settings, "env", nil).(pyx.Dict)
 	effective := func(key string) string {
 		if v, set := os.LookupEnv(key); set {
 			return pyx.StripSpace(v)
 		}
-		s, _ := pyx.PtQGet(env, key, "").(string)
+		s, _ := pyx.DictGetOr(env, key, "").(string)
 		return pyx.StripSpace(s)
 	}
 	base, mode := effective("ANTHROPIC_BASE_URL"), effective("ENABLE_TOOL_SEARCH")
@@ -289,7 +289,7 @@ func ucToolSearch(settings pyx.JsonObj) (ok bool, detail string, has bool) {
 	return false, "", false
 }
 
-func (d *ucDoctor) smartCompact(settings pyx.JsonObj) {
+func (d *ucDoctor) smartCompact(settings pyx.Dict) {
 	count := 0
 	var missing []string
 	for _, kv := range analytics.DbHooksSmartCompact(d.x.Db, settings) {
@@ -309,15 +309,15 @@ func (d *ucDoctor) smartCompact(settings pyx.JsonObj) {
 	}
 }
 
-func (d *ucDoctor) qualityBar(settings pyx.JsonObj) {
+func (d *ucDoctor) qualityBar(settings pyx.Dict) {
 	c := d.x.C
 	qb, err := settingspkg.SsQBarInstalled(c, settings)
 	if err != nil {
-		pyx.PtQFail("status line state")
+		pyx.Fail("status line state")
 	}
 	path := ""
-	line, _ := pyx.PtQGet(settings, "statusLine", nil).(pyx.JsonObj)
-	if cmd, _ := pyx.PtQGet(line, "command", nil).(string); cmd != "" {
+	line, _ := pyx.DictGetOr(settings, "statusLine", nil).(pyx.Dict)
+	if cmd, _ := pyx.DictGetOr(line, "command", nil).(string); cmd != "" {
 		if _, _, p, ok := settingspkg.SsStatuslineJSInCommand(cmd); ok {
 			path = p
 		}
@@ -369,7 +369,7 @@ func (d *ucDoctor) trends() {
 		d.add(false, "Trends DB", settingspkg.McHint(d.x.C, "not found (fix: python3 measure.py collect)"))
 		return
 	}
-	if db, ok := platform.SqlConnectRO(path, 5*time.Second); ok {
+	if db, ok := platform.SQLConnectRO(path, 5*time.Second); ok {
 		defer db.Close()
 		row, err := db.QueryRow("SELECT COUNT(*) FROM session_log")
 		if err == nil && len(row) == 1 {
@@ -383,15 +383,15 @@ func (d *ucDoctor) trends() {
 }
 
 // ucAutocompact is _autocompact_pct_override_explanation (read-only).
-func ucAutocompact(settings pyx.JsonObj) ucCheck {
+func ucAutocompact(settings pyx.Dict) ucCheck {
 	const key = "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"
 	value, source := "", "process env"
 	var raw any
 	if v, set := os.LookupEnv(key); set {
 		raw = v
 	} else {
-		env, _ := pyx.PtQGet(settings, "env", nil).(pyx.JsonObj)
-		v, has := pyx.JsonObjGet(env, key)
+		env, _ := pyx.DictGetOr(settings, "env", nil).(pyx.Dict)
+		v, has := pyx.DictGet(env, key)
 		if !has || v == nil {
 			return ucCheck{"OK", "Env vars", "no CLAUDE_AUTOCOMPACT_PCT_OVERRIDE override (not set; " +
 				"documented: sets the used %% of the compact window at which " + // literal %% as Python prints it
@@ -399,7 +399,7 @@ func ucAutocompact(settings pyx.JsonObj) ucCheck {
 		}
 		raw, source = v, "settings env"
 	}
-	value = pyx.PtQStr(raw)
+	value = pyx.Str(raw)
 	detail := key + "=" + value + " (" + source + ") is DOCUMENTED: " +
 		"auto-compaction runs when this percentage of the compact window is " +
 		"already USED, so a lower value compacts EARLIER; it cannot raise " +
@@ -434,9 +434,9 @@ func ucBrokenSymlinks(dir string) (broken []string) {
 }
 
 func (d *ucDoctor) pluginPaths() {
-	skills, _ := pyx.PtQGet(d.x.Components(), "plugin_skills", nil).(pyx.JsonObj)
-	dupes, _ := pyx.PtQGet(skills, "duplicate_skills", nil).(pyx.JsonObj)
-	suspicious, _ := pyx.PtQGet(skills, "suspicious_paths", nil).([]any)
+	skills, _ := pyx.DictGetOr(d.x.Components(), "plugin_skills", nil).(pyx.Dict)
+	dupes, _ := pyx.DictGetOr(skills, "duplicate_skills", nil).(pyx.Dict)
+	suspicious, _ := pyx.DictGetOr(skills, "suspicious_paths", nil).([]any)
 	switch {
 	case len(dupes) > 0:
 		extra := 0
@@ -452,8 +452,8 @@ func (d *ucDoctor) pluginPaths() {
 	case len(suspicious) > 0:
 		var reasons []string
 		for _, v := range suspicious {
-			o, _ := v.(pyx.JsonObj)
-			if r, _ := pyx.PtQGet(o, "reason", nil).(string); r != "" && !settingspkg.ContainsStr(reasons, r) {
+			o, _ := v.(pyx.Dict)
+			if r, _ := pyx.DictGetOr(o, "reason", nil).(string); r != "" && !settingspkg.ContainsStr(reasons, r) {
 				reasons = append(reasons, r)
 			}
 		}
@@ -471,26 +471,26 @@ func (d *ucDoctor) daemon() {
 			}
 		}()
 		c := d.x.C
-		if sessionstart.SsDmnMarkerPresent(c) {
-			reason, has := sessionstart.SsDmnInstallFailedReason(c)
+		if sessionstart.DmnMarkerPresent(c) {
+			reason, has := sessionstart.DmnInstallFailedReason(c)
 			if !has || reason == "" {
 				reason = "reason unknown"
 			}
 			return false, "self-heal disabled by a permanent install failure (" + reason + ") " +
 				"(fix: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon)"
 		}
-		if sessionstart.SsDmnSandboxed(c) {
+		if sessionstart.DmnSandboxed(c) {
 			return true, "not managed from this process (HOME or data dir redirected: sandbox)"
 		}
-		if sessionstart.SsDmnResurrectionBlocked(c) {
+		if sessionstart.DmnResurrectionBlocked(c) {
 			return true, "disabled by user (opt-out honored)"
 		}
-		if job := sessionstart.SsDmn2JobPointsElsewhere(c); job != "" {
+		if job := sessionstart.Dmn2JobPointsElsewhere(c); job != "" {
 			return false, "owned by another install: " + job + " (this install will not re-point it; run " +
 				"`setup-daemon --uninstall` from that install, or set TOKEN_OPTIMIZER_ALLOW_FOREIGN_HOME_SCHEDULER=1)"
 		}
 		if sessionstart.SsDmnVerifyPort() {
-			return true, "running at http://localhost:" + strconv.Itoa(sessionstart.SsDmn2Port) + "/token-optimizer"
+			return true, "running at http://localhost:" + strconv.Itoa(sessionstart.Dmn2Port) + "/token-optimizer"
 		}
 		if sessionstart.SsDmnServiceInstalled() {
 			return false, "installed but not serving (fix: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon)"
@@ -513,17 +513,17 @@ func (d *ucDoctor) healRows() {
 		if err != nil {
 			return
 		}
-		var restores []pyx.JsonObj
+		var restores []pyx.Dict
 		for _, line := range strings.Split(pyx.StripSpace(pyx.SsDmnUniversalNewlines(string(raw))), "\n") {
 			if pyx.StripSpace(line) == "" {
 				continue
 			}
-			v, err := pyx.JsonLoads(line)
-			entry, isObj := v.(pyx.JsonObj)
+			v, err := pyx.Loads(line)
+			entry, isObj := v.(pyx.Dict)
 			if err != nil || !isObj {
 				return
 			}
-			if pyx.PtQGet(entry, "action", nil) == "restore" {
+			if pyx.DictGetOr(entry, "action", nil) == "restore" {
 				restores = append(restores, entry)
 			}
 		}
@@ -532,9 +532,9 @@ func (d *ucDoctor) healRows() {
 			return
 		}
 		last := restores[len(restores)-1]
-		line, _ := pyx.PtQGet(last, "notice", nil).(string)
+		line, _ := pyx.DictGetOr(last, "notice", nil).(string)
 		if line == "" {
-			list, _ := pyx.PtQGet(last, "restored_keys", nil).([]any)
+			list, _ := pyx.DictGetOr(last, "restored_keys", nil).([]any)
 			var keys []string
 			for _, k := range list {
 				s, isStr := k.(string)
@@ -548,7 +548,7 @@ func (d *ucDoctor) healRows() {
 				return
 			}
 		}
-		at, _ := pyx.PtQGet(last, "timestamp", "?").(string)
+		at, _ := pyx.DictGetOr(last, "timestamp", "?").(string)
 		d.checks = append(d.checks, ucCheck{"OK", "Settings self-heal",
 			strconv.Itoa(len(restores)) + " restore(s). Last: " + line + " at " + at[:min(19, len(at))]})
 	})
@@ -572,10 +572,10 @@ func (d *ucDoctor) qualitySilence() {
 	settingsPath := filepath.Join(e.ClaudeDir, "settings.json")
 	var reasons []string
 	settings := quality.ReadSettingsJSON(e)
-	if pyx.PtQGet(settings, "disableAllHooks", nil) == true {
+	if pyx.DictGetOr(settings, "disableAllHooks", nil) == true {
 		reasons = append(reasons, "disableAllHooks is on in "+settingsPath)
 	}
-	plugins, _ := pyx.PtQGet(settings, "enabledPlugins", nil).(pyx.JsonObj)
+	plugins, _ := pyx.DictGetOr(settings, "enabledPlugins", nil).(pyx.Dict)
 	for _, kv := range plugins {
 		if kv.V == false && strings.HasPrefix(kv.K, "token-optimizer@") {
 			reasons = append(reasons, "the plugin is switched off in "+settingsPath)

@@ -16,7 +16,7 @@ package quality
 // right there, with the same code as a tick that was due at the start.
 //
 // The late plan cannot hand off any more (the earlier handlers have written).
-// When it is not sure (pyx.PtQUnsure, or any panic) the tick is dropped: the marker
+// When it is not sure (pyx.Unsure, or any panic) the tick is dropped: the marker
 // is untouched, so the next call finds it at least 120 s old, plans the tick
 // before anything is written and hands that call to Python as a due tick
 // always has. A dropped tick delays the quality refresh by one tool call.
@@ -44,7 +44,7 @@ var ptQLateNow = time.Now
 // not certainly idle (PtQualityIdle said no). why names the reason of kind Other.
 func ptQualityMarkerState(in map[string]any, now time.Time) (kind ptQMarkerKind, marker, why string) {
 	home, ok := platform.ClaudeHome()
-	if !ok || !platform.PtLocalHost() {
+	if !ok || !platform.LocalHost() {
 		return ptQMarkerOther, "", "host"
 	}
 	name, ok := ptQualityMarkerName(in)

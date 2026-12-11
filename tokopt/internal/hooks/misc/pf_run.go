@@ -62,7 +62,7 @@ func RunFanout(plan settings.HookPlan, _ []string) int {
 	if in == nil {
 		return codemap.RgSkip("fanout", "no_stdin", now)
 	}
-	platform.PtWhy = ""
+	platform.Why = ""
 	if !in.Eof {
 		return codemap.RgSkip("fanout", "stdin", now)
 	}
@@ -70,7 +70,7 @@ func RunFanout(plan settings.HookPlan, _ []string) int {
 		platform.HookTrace("fanout-native")
 		return 0
 	}
-	return codemap.RgSkip("fanout", platform.PtHandOffReason("plan"), now)
+	return codemap.RgSkip("fanout", platform.HandOffReason("plan"), now)
 }
 
 // pfPayload: Python reads 64 KiB of stdin, so a longer payload is cut, does
@@ -107,7 +107,7 @@ type pfJob struct {
 	e           *platform.Env
 	args        quality.PtQCaptureArgs
 	cachePath   string
-	result      pyx.JsonObj // the quality cache as read
+	result      pyx.Dict // the quality cache as read
 	captured    []string
 	history     []any
 	fill, score any // the values _record_checkpoint_metadata rounds
@@ -119,7 +119,7 @@ func (j *pfJob) Trigger() string { return "milestone-" + j.milestone }
 // is the hook's bytes, or the already decoded object of the command line.
 func PfPlan(payload any, milestone string, now time.Time) (j *pfJob, ok bool) {
 	if err := platform.CatchSkip(func() { j, ok = pfPlanRaw(payload, milestone, now) }); err != nil {
-		platform.PtHandOff("capture_" + quality.PtQWhyCode(platform.SkipWhy(err)))
+		platform.HandOff("capture_" + quality.PtQWhyCode(platform.SkipWhy(err)))
 		return nil, false
 	}
 	return j, ok
@@ -130,25 +130,25 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 	parsed := true
 	switch p := payload.(type) {
 	case []byte:
-		in, parsed = platform.PtParsePayload(p)
-	case pyx.JsonObj:
+		in, parsed = platform.ParsePayload(p)
+	case pyx.Dict:
 		in = map[string]any{}
 		for _, kv := range p {
 			in[kv.K] = kv.V
 		}
 	}
 	if !parsed {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return nil, false
 	}
 	hookSID, exact := PfSessionID(in)
 	if !exact {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return nil, false
 	}
 	e, live := quality.PtQualityEnvLive(now)
 	if !live {
-		platform.PtHandOff("capture_env")
+		platform.HandOff("capture_env")
 		return nil, false
 	}
 	file, found := pfPayloadTranscript(e, in, hookSID)
@@ -163,16 +163,16 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 	if sidSrc == "" {
 		sidSrc = stem
 	}
-	sid := pyx.PtSanitizeSessionID(sidSrc)
+	sid := pyx.SanitizeSessionID(sidSrc)
 	cachePath := quality.CachePathFor(e, file)
 	result := quality.PtQReadQualityCache(cachePath)
 	if quality.CooldownRemaining(e, result, now) > 0 {
 		return nil, true
 	}
-	capV := pyx.PtQGet(result, "milestones_captured", []any{})
+	capV := pyx.DictGetOr(result, "milestones_captured", []any{})
 	capList, isList := capV.([]any)
 	if !isList {
-		pyx.PtQFail("milestones_captured that is not a list")
+		pyx.Fail("milestones_captured that is not a list")
 	}
 	for _, c := range capList {
 		if s, isStr := c.(string); isStr && s == milestone {
@@ -181,26 +181,26 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 	}
 	onDisk := result
 	if len(result) == 0 { // no cache: checkpoint_trigger starts from {"score": None, "fill_pct": None}
-		result = pyx.JsonObj{{K: "score", V: nil}, {K: "fill_pct", V: nil}}
+		result = pyx.Dict{{K: "score", V: nil}, {K: "fill_pct", V: nil}}
 	}
 	captured := make([]string, 0, len(capList)+1)
 	for _, c := range capList {
 		s, isStr := c.(string)
 		if !isStr || !pyx.PtQASCII(s) { // sorted(set(...)) of mixed types raises; non-ASCII order is Python's code points
-			pyx.PtQFail("milestones_captured entry that is not an ASCII string")
+			pyx.Fail("milestones_captured entry that is not an ASCII string")
 		}
 		captured = append(captured, s)
 	}
-	history, isList := pyx.PtQGet(result, "milestone_history", []any{}).([]any)
+	history, isList := pyx.DictGetOr(result, "milestone_history", []any{}).([]any)
 	if !isList {
-		pyx.PtQFail("milestone_history that is not a list")
+		pyx.Fail("milestone_history that is not a list")
 	}
 	j = &pfJob{milestone: milestone, e: e, cachePath: cachePath, result: result, captured: captured, history: history,
-		fill: pyx.PtQGet(result, "fill_pct", nil), score: pyx.PtQGet(result, "score", nil)}
+		fill: pyx.DictGetOr(result, "fill_pct", nil), score: pyx.DictGetOr(result, "score", nil)}
 	// round(x, 1) of a non-number raises in _record_checkpoint_metadata, after the capture
 	for _, v := range []any{j.fill, j.score} {
 		if v != nil {
-			pyx.RoundN(pyx.PtQMustNum(v), 1)
+			pyx.RoundN(pyx.MustNum(v), 1)
 		}
 	}
 	j.args = quality.PtQCaptureArgs{Transcript: file, SessionID: sid, Trigger: j.Trigger(),
@@ -209,7 +209,7 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 		return nil, true // compact_capture returned None: nothing is recorded
 	}
 	var once sync.Once
-	e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
+	e.RedactStatus = func() { once.Do(func() { redact.WriteStatus(time.Now()) }) }
 	return j, true
 }
 
@@ -228,20 +228,20 @@ func PfSessionID(in map[string]any) (string, bool) {
 }
 
 // pfModelFill is _model_window_fill(result).
-func pfModelFill(result pyx.JsonObj) any {
-	if pyx.PtQTruthy(pyx.PtQGet(result, "compact_window_reduced", nil)) {
-		if v := pyx.PtQGet(result, "model_fill_pct", nil); v != nil {
-			if _, num := pyx.PtQNumOf(v); num {
+func pfModelFill(result pyx.Dict) any {
+	if pyx.PtQTruthy(pyx.DictGetOr(result, "compact_window_reduced", nil)) {
+		if v := pyx.DictGetOr(result, "model_fill_pct", nil); v != nil {
+			if _, num := pyx.NumOf(v); num {
 				return v
 			}
 		}
 	}
-	return pyx.PtQGet(result, "fill_pct", nil)
+	return pyx.DictGetOr(result, "fill_pct", nil)
 }
 
 // run is the hook entry's rest of checkpoint_trigger, under its budget.
 func (j *pfJob) run() {
-	redact.RdCustomReset()
+	redact.CustomReset()
 	if secs, on := pfBudgetSeconds(); on {
 		dl := checkpoint.StartPtDeadline(secs, io.Discard) // the entry budget is silent (message=b"")
 		defer checkpoint.Cancel(dl)
@@ -256,7 +256,7 @@ func (j *pfJob) Capture() string {
 	if cp == "" {
 		return ""
 	}
-	result := quality.PtQDeepCopy(j.result).(pyx.JsonObj)
+	result := quality.PtQDeepCopy(j.result).(pyx.Dict)
 	names := append(slices.Clone(j.captured), j.milestone)
 	slices.Sort(names)
 	names = slices.Compact(names)
@@ -265,7 +265,7 @@ func (j *pfJob) Capture() string {
 		list[i] = n
 	}
 	result = quality.JsonObjSet(result, "milestones_captured", list)
-	hist := append(slices.Clone(j.history), pyx.JsonObj{{K: "trigger", V: j.Trigger()}, {K: "timestamp", V: quality.PtQUTCISO(time.Now())}})
+	hist := append(slices.Clone(j.history), pyx.Dict{{K: "trigger", V: j.Trigger()}, {K: "timestamp", V: quality.PtQUTCISO(time.Now())}})
 	if len(hist) > 10 {
 		hist = hist[len(hist)-10:]
 	}
@@ -275,10 +275,10 @@ func (j *pfJob) Capture() string {
 	result = quality.JsonObjSet(result, "last_checkpoint_trigger", j.Trigger())
 	result = quality.JsonObjSet(result, "last_checkpoint_path", cp)
 	if j.fill != nil {
-		result = quality.JsonObjSet(result, "last_checkpoint_fill_pct", pyx.RoundN(pyx.PtQMustNum(j.fill), 1).Value())
+		result = quality.JsonObjSet(result, "last_checkpoint_fill_pct", pyx.RoundN(pyx.MustNum(j.fill), 1).Value())
 	}
 	if j.score != nil {
-		result = quality.JsonObjSet(result, "last_checkpoint_quality_score", pyx.RoundN(pyx.PtQMustNum(j.score), 1).Value())
+		result = quality.JsonObjSet(result, "last_checkpoint_quality_score", pyx.RoundN(pyx.MustNum(j.score), 1).Value())
 	}
 	quality.PtQWriteQualityCache(e.CacheDir, j.cachePath, quality.ThrottleMarkerFor(e, j.cachePath), result)
 	return cp
@@ -308,7 +308,7 @@ func pfBudgetSeconds() (float64, bool) {
 // found=false and the search runs as before.
 func pfPayloadTranscript(e *platform.Env, in map[string]any, hookSID string) (string, bool) {
 	tp, isStr := in["transcript_path"].(string)
-	safe := pyx.PtSanitizeSessionID(hookSID)
+	safe := pyx.SanitizeSessionID(hookSID)
 	if !isStr || tp == "" || hookSID == "" || safe == "unknown" || !filepath.IsAbs(tp) {
 		return "", false
 	}

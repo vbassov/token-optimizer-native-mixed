@@ -56,7 +56,7 @@ func (t *upsTick) bootMarker(in map[string]any) (marker string, done bool) {
 	case nil:
 	default:
 		if pyx.PyTruthy(v) {
-			pyx.PtQFail("session_id of an unusual type")
+			pyx.Fail("session_id of an unusual type")
 		}
 	}
 	return marker, marker != "" && quality.PtQExists(marker)
@@ -89,7 +89,7 @@ func (t *upsTick) planBootByIdentity(in map[string]any, sj, cachePath string) {
 
 // lockLease takes the lease of the --warn call: the 2 s bootstrap lease when
 // the cache is missing, the short refresh lease otherwise.
-func (t *upsTick) lockLease(remaining func() float64, stderr *strings.Builder) *platform.PtLease {
+func (t *upsTick) lockLease(remaining func() float64, stderr *strings.Builder) *platform.Lease {
 	if !t.bootstrap {
 		return t.plan.Lock(t.e, remaining, func(s string) { stderr.WriteString(s) })
 	}
@@ -132,8 +132,8 @@ func (t *upsTick) runBootRetry(r *quality.PtRun, stderr *strings.Builder) string
 	}
 	// `score is not None`: this run wrote the cache (its timestamp is in it).
 	if b.marker != "" && quality.PtQExists(p.CachePath) {
-		got := pyx.PtQGet(quality.PtQReadQualityCache(p.CachePath), "timestamp", nil)
-		if got != nil && got == pyx.PtQGet(p.Result, "timestamp", nil) {
+		got := pyx.DictGetOr(quality.PtQReadQualityCache(p.CachePath), "timestamp", nil)
+		if got != nil && got == pyx.DictGetOr(p.Result, "timestamp", nil) {
 			if os.MkdirAll(filepath.Dir(b.marker), 0o777) == nil {
 				_ = os.WriteFile(b.marker, []byte(`{"ts": `+pyx.Itoa64(time.Now().UnixMilli())+`}`), 0o666)
 			}

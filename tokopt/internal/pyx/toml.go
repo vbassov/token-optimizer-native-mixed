@@ -63,9 +63,9 @@ func (t *ptTomlTable) sub(path []string) (*ptTomlTable, error) {
 func ptTomlExport(v any) any {
 	switch x := v.(type) {
 	case *ptTomlTable:
-		o := JsonObj{}
+		o := Dict{}
 		for _, k := range x.keys {
-			o = append(o, JsonKV{k, ptTomlExport(x.vals[k])})
+			o = append(o, DictItem{k, ptTomlExport(x.vals[k])})
 		}
 		return o
 	case []any:
@@ -83,7 +83,7 @@ type ptTomlParser struct {
 	i int
 }
 
-func PtTomlLoad(data []byte) (JsonObj, error) {
+func TomlLoad(data []byte) (Dict, error) {
 	if !utf8.Valid(data) {
 		return nil, errToml
 	}
@@ -133,7 +133,7 @@ func PtTomlLoad(data []byte) (JsonObj, error) {
 			return nil, errToml
 		}
 	}
-	return ptTomlExport(root).(JsonObj), nil
+	return ptTomlExport(root).(Dict), nil
 }
 
 // skip passes blanks and comments, and newlines when nl is set.

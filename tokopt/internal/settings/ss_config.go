@@ -31,7 +31,7 @@ var SsHookProcess bool
 // 75 ms and keeps other hooks out for the reuse window. A command was asked for
 // by the user, so it waits and takes over a released lease: giving up would
 // drop the setting without a word.
-func ssConfigLease(path string) *platform.PtLease {
+func ssConfigLease(path string) *platform.Lease {
 	if SsHookProcess {
 		return platform.NewPtLeaseOS(path, ssConfigLockTimeout, true)
 	}
@@ -53,22 +53,22 @@ func (c *SsCtx) WriteConfigFlag(key string, value any) bool {
 	}
 	l := ssConfigLease(filepath.Join(dir, ".config.lease"))
 	if c.Dl != nil {
-		l.Deadline = platform.PtLeaseDeadline(c.Dl.Remaining)
+		l.Deadline = platform.LeaseDeadline(c.Dl.Remaining)
 	}
 	if !l.Acquire() {
 		return false
 	}
 	defer l.Release()
-	cfg := pyx.JsonObj{}
-	f := platform.PtQReadJSON(cfgPath, false)
+	cfg := pyx.Dict{}
+	f := platform.ReadJSONOrSkip(cfgPath, false)
 	if f.State == platform.JsonFileOK {
-		if o, ok := f.V.(pyx.JsonObj); ok {
+		if o, ok := f.V.(pyx.Dict); ok {
 			cfg = o
 		}
 	} else if f.State == platform.JsonFileBadUTF8 {
 		// UnicodeDecodeError is not caught there: it unwinds into the caller's except, which a silent return
 		// cannot reproduce (a caller that stamps after the write would stamp here and not in Python).
-		pyx.PtQFail("config_not_utf8")
+		pyx.Fail("config_not_utf8")
 	}
 	cfg = quality.JsonObjSet(cfg, key, value)
 	return platform.WriteStringAtomic(cfgPath, strings.ReplaceAll(quality.JsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600) == nil

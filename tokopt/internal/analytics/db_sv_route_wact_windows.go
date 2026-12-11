@@ -42,11 +42,11 @@ func dbSvRouteSettledBefore(paths []string, startUS int64) bool {
 }
 
 // dbSvRouteMergeUsage is weekly_activity._merge_model_usage(into, extra).
-func dbSvRouteMergeUsage(into pyx.JsonObj, extra any) pyx.JsonObj {
+func dbSvRouteMergeUsage(into pyx.Dict, extra any) pyx.Dict {
 	if !pyx.PtQTruthy(extra) {
 		return into
 	}
-	d, isDict := extra.(pyx.JsonObj)
+	d, isDict := extra.(pyx.Dict)
 	if !isDict {
 		dbSvRouteThrow("attribute")
 	}
@@ -61,7 +61,7 @@ func dbSvRouteMergeUsage(into pyx.JsonObj, extra any) pyx.JsonObj {
 		}
 		if value > 0 {
 			cur := 0.0
-			if v, has := pyx.JsonObjGet(into, kv.K); has {
+			if v, has := pyx.DictGet(into, kv.K); has {
 				cur = v.(float64)
 			}
 			into = quality.JsonObjSet(into, kv.K, float64(cur+value))
@@ -71,34 +71,34 @@ func dbSvRouteMergeUsage(into pyx.JsonObj, extra any) pyx.JsonObj {
 }
 
 // dbSvRouteMergeBreakdown is weekly_activity._merge_breakdown(into, extra).
-func dbSvRouteMergeBreakdown(into pyx.JsonObj, extra any) pyx.JsonObj {
+func dbSvRouteMergeBreakdown(into pyx.Dict, extra any) pyx.Dict {
 	if !pyx.PtQTruthy(extra) {
 		return into
 	}
-	d, isDict := extra.(pyx.JsonObj)
+	d, isDict := extra.(pyx.Dict)
 	if !isDict {
 		dbSvRouteThrow("attribute")
 	}
 	for _, kv := range d {
-		parts, isDict := kv.V.(pyx.JsonObj)
+		parts, isDict := kv.V.(pyx.Dict)
 		if !isDict {
 			continue
 		}
-		target := pyx.JsonObj{}
-		if v, has := pyx.JsonObjGet(into, kv.K); has {
-			target = v.(pyx.JsonObj)
+		target := pyx.Dict{}
+		if v, has := pyx.DictGet(into, kv.K); has {
+			target = v.(pyx.Dict)
 		}
 		for _, p := range parts {
 			_, isBool := p.V.(bool)
-			n, isNum := pyx.PtQNumOf(p.V)
-			cur, has := pyx.JsonObjGet(target, p.K)
+			n, isNum := pyx.NumOf(p.V)
+			cur, has := pyx.DictGet(target, p.K)
 			switch {
 			case isNum && !isBool:
 				base := pyx.I(0)
 				if has {
-					b, ok := pyx.PtQNumOf(cur)
+					b, ok := pyx.NumOf(cur)
 					if _, curBool := cur.(bool); !ok && !curBool {
-						pyx.PtQFail("db_sv_route_merge_breakdown_add") // <non-number> + number: TypeError
+						pyx.Fail("db_sv_route_merge_breakdown_add") // <non-number> + number: TypeError
 					}
 					base = b
 				}
@@ -109,7 +109,7 @@ func dbSvRouteMergeBreakdown(into pyx.JsonObj, extra any) pyx.JsonObj {
 					if has && pyx.PtQTruthy(cur) {
 						prev, isList := cur.([]any)
 						if !isList {
-							pyx.PtQFail("db_sv_route_merge_breakdown_list") // list(<non-list>)
+							pyx.Fail("db_sv_route_merge_breakdown_list") // list(<non-list>)
 						}
 						merged = append(merged, prev...)
 					}
@@ -141,7 +141,7 @@ func dbSvRouteWindowEnd(path, we string, endUS int64) string {
 }
 
 // dbSvRouteActivityPrice is weekly_activity.price(facade, conn, start, end, tier) (nil = None).
-func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteActWin) pyx.JsonObj {
+func dbSvRouteActivityPrice(c *dbcore.Ctx, db *platform.SQLDB, w *dbSvRouteActWin) pyx.Dict {
 	env := dbDetectColEnv(c)
 	type entry struct{ name, date, last, cost any }
 	var paths []entry
@@ -151,7 +151,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 		paths = append(paths, entry{r[0], r[1], r[2], r[3]})
 		known[platform.ResolveLoose(dbSvRouteStr(r[0], "db_sv_route_activity_path_type"))] = true
 	}
-	for _, f := range collect.ColFindAllJSONL(env) {
+	for _, f := range collect.FindAllJSONL(env) {
 		if real := platform.ResolveLoose(f.Path); !known[real] {
 			paths = append(paths, entry{f.Path, "", nil, nil})
 			known[real] = true
@@ -162,7 +162,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 	ws, we := dbCountedISOUTC(w.startUS), dbCountedISOUTC(w.endUS)
 	floatOf := func(v any) float64 {
 		if _, isBlob := v.([]byte); isBlob {
-			pyx.PtQFail("db_sv_route_activity_cost_blob")
+			pyx.Fail("db_sv_route_activity_cost_blob")
 		}
 		f, st := pyx.FloatAny(v)
 		switch st {
@@ -199,7 +199,7 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 			}
 			continue
 		}
-		children := collect.ColFindSubagentJSONL(name)
+		children := collect.FindSubagentJSONL(name)
 		if dbSvRouteSettledBefore(append([]string{name}, children...), w.startUS) {
 			continue
 		}
@@ -208,11 +208,11 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 			continue
 		}
 		if len(parsed) > 0 {
-			raw := collect.ColReqsOf(collect.ColGet(parsed, "request_usage"))
-			parsed = collect.ColParsedNetOfLedger(parsed, ledger)
+			raw := collect.ReqsOf(collect.ColGet(parsed, "request_usage"))
+			parsed = collect.ParsedNetOfLedger(parsed, ledger)
 			// A reply an earlier copy already billed leaves the message count too.
 			var replayed int64
-			for _, n := range collect.ColReplayedReplies(raw, collect.ColReqsOf(collect.ColGet(parsed, "request_usage"))) {
+			for _, n := range collect.ReplayedReplies(raw, collect.ReqsOf(collect.ColGet(parsed, "request_usage"))) {
 				replayed += n
 			}
 			if replayed > 0 {
@@ -221,15 +221,15 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 			}
 		}
 		if len(parsed) == 0 {
-			parsed = pyx.JsonObj{{K: "total_input_tokens", V: int64(0)}, {K: "total_output_tokens", V: int64(0)},
+			parsed = pyx.Dict{{K: "total_input_tokens", V: int64(0)}, {K: "total_output_tokens", V: int64(0)},
 				{K: "total_cache_create_1h", V: int64(0)}, {K: "total_cache_create_5m", V: int64(0)},
-				{K: "cache_hit_rate", V: int64(0)}, {K: "model_usage", V: pyx.JsonObj{}}, {K: "api_calls", V: int64(0)},
+				{K: "cache_hit_rate", V: int64(0)}, {K: "model_usage", V: pyx.Dict{}}, {K: "api_calls", V: int64(0)},
 				{K: "message_count", V: int64(0)}}
 		}
 		inp, out := dbSvRouteKeyNum(parsed, "total_input_tokens"), dbSvRouteKeyNum(parsed, "total_output_tokens")
 		cw1, cw5 := dbSvRouteKeyNum(parsed, "total_cache_create_1h"), dbSvRouteKeyNum(parsed, "total_cache_create_5m")
 		childRead := pyx.I(0)
-		apiCalls, has := pyx.JsonObjGet(parsed, "api_calls")
+		apiCalls, has := pyx.DictGet(parsed, "api_calls")
 		if !has {
 			dbSvRouteThrow("key")
 		}
@@ -239,14 +239,14 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 		if pyx.PtQTruthy(apiCalls) {
 			calls = dbSvRouteNum(apiCalls)
 		}
-		usage := dbSvRouteMergeUsage(pyx.JsonObj{}, collect.ColGet(parsed, "model_usage"))
-		breakdown := dbSvRouteMergeBreakdown(pyx.JsonObj{}, collect.ColGet(parsed, "model_usage_breakdown"))
+		usage := dbSvRouteMergeUsage(pyx.Dict{}, collect.ColGet(parsed, "model_usage"))
+		breakdown := dbSvRouteMergeBreakdown(pyx.Dict{}, collect.ColGet(parsed, "model_usage_breakdown"))
 		for _, child := range children {
 			cp := ledgerpkg.ColParseSessionWindow(env, child, ws, dbSvRouteWindowEnd(child, we, w.endUS))
 			if len(cp) == 0 {
 				continue
 			}
-			cp = collect.ColParsedNetOfLedger(cp, ledger)
+			cp = collect.ParsedNetOfLedger(cp, ledger)
 			inp = pyx.AddN(inp, dbSvRouteKeyNum(cp, "total_input_tokens"))
 			out = pyx.AddN(out, dbSvRouteKeyNum(cp, "total_output_tokens"))
 			cw1 = pyx.AddN(cw1, dbSvRouteKeyNum(cp, "total_cache_create_1h"))
@@ -266,11 +266,11 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 		} else {
 			costs = float64(costs + pyx.MaxN(pyx.Fl(0.0), pyx.Fl(floatOf(p.cost))).F)
 		}
-		mu, has := pyx.JsonObjGet(parsed, "model_usage")
+		mu, has := pyx.DictGet(parsed, "model_usage")
 		if !has {
 			dbSvRouteThrow("key")
 		}
-		msgs, has := pyx.JsonObjGet(parsed, "message_count")
+		msgs, has := pyx.DictGet(parsed, "message_count")
 		if !has {
 			dbSvRouteThrow("key")
 		}
@@ -280,8 +280,8 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 			hit = dbSvRouteDiv(read, inp).F
 		}
 		rows = append(rows, []any{inp.Value(), out.Value(), cw5.Value(), cw1.Value(), hit,
-			pyx.JsonDumps(mu, true, false), pyx.JsonDumps(usage, true, false),
-			calls.Value(), dbSvRouteNum(msgs).Value(), pyx.JsonDumps(breakdown, true, false)})
+			pyx.Dumps(mu, true, false), pyx.Dumps(usage, true, false),
+			calls.Value(), dbSvRouteNum(msgs).Value(), pyx.Dumps(breakdown, true, false)})
 	}
 	total := int64(len(rows)) + missing
 	var costShare any
@@ -291,9 +291,9 @@ func dbSvRouteActivityPrice(c *dbcore.DbCtx, db *platform.SqlDB, w *dbSvRouteAct
 	if total == 0 || float64(missing)/float64(total) > 0.05 || (costShare != nil && costShare.(float64) > 0.05) {
 		return nil
 	}
-	result := collect.ColTailPriceRows(c, rows, 0)
+	result := collect.TailPriceRows(c, rows, 0)
 	if result != nil {
-		result = quality.JsonObjSet(result, "coverage", pyx.JsonObj{{K: "priced_sessions", V: int64(len(rows))},
+		result = quality.JsonObjSet(result, "coverage", pyx.Dict{{K: "priced_sessions", V: int64(len(rows))},
 			{K: "total_sessions", V: total}, {K: "missing_recorded_cost_share", V: costShare}})
 	}
 	return result

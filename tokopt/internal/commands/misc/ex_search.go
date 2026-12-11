@@ -54,7 +54,7 @@ func exCol(v any) string {
 	case float64:
 		return pyx.FloatStr(x)
 	}
-	pyx.PtQFail("blob column")
+	pyx.Fail("blob column")
 	return ""
 }
 
@@ -69,7 +69,7 @@ func exColTruthy(v any) bool {
 	case float64:
 		return x != 0
 	}
-	pyx.PtQFail("blob column")
+	pyx.Fail("blob column")
 	return false
 }
 
@@ -80,7 +80,7 @@ func exColText(v any) string {
 	}
 	s, ok := v.(string)
 	if !ok {
-		pyx.PtQFail("column that is not text")
+		pyx.Fail("column that is not text")
 	}
 	return s
 }
@@ -97,10 +97,10 @@ func exCaptured(v any) string {
 	case float64:
 		f = x
 	default:
-		pyx.PtQFail("timestamp that is not a number")
+		pyx.Fail("timestamp that is not a number")
 	}
 	if !(f >= 0 && f < 1<<35) {
-		pyx.PtQFail("timestamp out of range")
+		pyx.Fail("timestamp out of range")
 	}
 	sec, frac := math.Modf(f)
 	us := math.RoundToEven(frac * 1e6)
@@ -109,14 +109,14 @@ func exCaptured(v any) string {
 
 // exRows is search_tool_outputs(query) on the session's store.
 func exRows(query, sid string) [][]any {
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		pyx.PtQFail("snapshot dir does not resolve")
+		pyx.Fail("snapshot dir does not resolve")
 	}
 	store := storepkg.NewPtStore(snap, sid)
 	db, err := store.Connect()
 	if err != nil {
-		pyx.PtQFail("session store does not open") // Python prints "Search failed: ..."
+		pyx.Fail("session store does not open") // Python prints "Search failed: ..."
 	}
 	defer store.Close()
 	if storepkg.PtFTS5Available != nil && *storepkg.PtFTS5Available {
@@ -125,14 +125,14 @@ func exRows(query, sid string) [][]any {
 			return rows
 		}
 		if !platform.IsOperational(err) {
-			pyx.PtQFail("search failed")
+			pyx.Fail("search failed")
 		}
 	}
 	pattern := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(query) + "%"
 	rows, err := db.Query(exSearchLike, pattern, pattern, pattern, pattern, pattern, pattern, pattern, exSearchLimit)
 	if err != nil {
 		if !platform.IsOperational(err) {
-			pyx.PtQFail("search failed")
+			pyx.Fail("search failed")
 		}
 		return nil
 	}
@@ -157,7 +157,7 @@ func exSearch(o *exOptions) *exResult {
 		sid = env
 	}
 	if !storepkg.PtSessionIDOK(sid) {
-		pyx.PtQFail("a random fallback store")
+		pyx.Fail("a random fallback store")
 	}
 	rows := exRows(query, sid)
 	if len(rows) == 0 {

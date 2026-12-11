@@ -33,7 +33,7 @@ func rcLedger(t *testing.T, pointer int64, verdict string) string {
 	if pointer < 0 {
 		return snap
 	}
-	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
+	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func rcLedger(t *testing.T, pointer int64, verdict string) string {
 	if verdict != "" {
 		v = verdict
 	}
-	if _, err := db.Exec(posttool.PtVerifySchema); err != nil {
+	if _, err := db.Exec(posttool.VerifySchema); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec("INSERT INTO archive_verifications VALUES (?,?,1,'mcp__x__list',16500,?,?,'2031-01-01T00:00:00',?,NULL)",
@@ -55,7 +55,7 @@ func rcLedger(t *testing.T, pointer int64, verdict string) string {
 	return snap
 }
 
-func rcTok(chars int) int64 { return int64(float64(chars) / posttool.PtCodeCharsPerTok) }
+func rcTok(chars int) int64 { return int64(float64(chars) / posttool.CodeCharsPerTok) }
 
 func TestRefetchCredit(t *testing.T) {
 	denial := rcTok(len(rcDenial))
@@ -82,16 +82,16 @@ func TestRefetchCredit(t *testing.T) {
 }
 
 func TestRefetchCreditRebuildsThePreviewWithoutARecord(t *testing.T) {
-	savedRoot := platform.PtPluginRoot
-	platform.PtPluginRoot = `C:\plugin`
-	t.Cleanup(func() { platform.PtPluginRoot = savedRoot })
+	savedRoot := platform.PluginRoot
+	platform.PluginRoot = `C:\plugin`
+	t.Cleanup(func() { platform.PluginRoot = savedRoot })
 	snap := rcLedger(t, -1, "")
 	response := strings.Repeat("x", 16500)
 	got := rgRefetchCredit(snap, rcSID, rcKey, response, rcFull, rcDenial)
-	if !posttool.PtMCPRegex() {
+	if !posttool.MCPRegex() {
 		t.Fatal("regexes")
 	}
-	body := pyx.RuneLen(posttool.PtStructuredPreview(response))
+	body := pyx.RuneLen(posttool.StructuredPreview(response))
 	lo, hi := rcTok(body)-rcTok(len(rcDenial))-1, rcTok(body+300)-rcTok(len(rcDenial))
 	if got < lo || got > hi || got >= rcFull {
 		t.Errorf("credit = %d, want the preview (%d..%d), well under %d", got, lo, hi, rcFull)

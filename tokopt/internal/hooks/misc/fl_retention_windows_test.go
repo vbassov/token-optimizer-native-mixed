@@ -43,7 +43,7 @@ func TestFlOrphanReclaimKeepsTheTargetOfARegisteredJunction(t *testing.T) {
 			}
 		}
 	}
-	testkit.PgTestJunction(t, filepath.Join(base, "token-optimizer-alpha"), target)
+	testkit.Junction(t, filepath.Join(base, "token-optimizer-alpha"), target)
 	registry := filepath.Join(claude, "plugins", "installed_plugins.json")
 	if err := os.WriteFile(registry, []byte(`{"plugins":{"token-optimizer@alpha":[]}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -78,7 +78,7 @@ func TestRetentionBeyondInt64SecondsDeletesNothing(t *testing.T) {
 	// Seconds past int64, then a value past int64 itself.
 	for _, hours := range []string{"9999999999999999", "99999999999999999999"} {
 		t.Setenv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", hours)
-		posttool.PtCleanupOldArchives([]string{root}, "")
+		posttool.CleanupOldArchives([]string{root}, "")
 		if _, err := os.Stat(archived); err != nil {
 			t.Fatalf("retention %s hours removed the archive: %v", hours, err)
 		}

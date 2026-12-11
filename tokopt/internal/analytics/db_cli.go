@@ -33,21 +33,21 @@ func RunDashboardBuild(args []string) int {
 	if err := fl.Parse(args); err != nil || fl.NArg() != 0 || *days < 0 {
 		return 2
 	}
-	now, err := dbcore.DbClock(os.Getenv)
+	now, err := dbcore.Clock(os.Getenv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard-build:", err)
 		return 2
 	}
-	var c *dbcore.DbCtx
+	var c *dbcore.Ctx
 	if err := DbRecover(func() (err error) {
-		c, err = dbcore.DbNewCtx(now)
+		c, err = dbcore.NewCtx(now)
 		return err
 	}); err != nil {
 		fmt.Fprintln(os.Stderr, "dashboard-build:", err)
 		return dbExitFallback
 	}
 	c.Days, c.Quiet, c.Force = *days, *quiet, *force
-	platform.PtPluginRoot = c.PluginRoot // the reused hook and collect ports read it (prices.json, plugin files)
+	platform.PluginRoot = c.PluginRoot // the reused hook and collect ports read it (prices.json, plugin files)
 	if *out != "" {
 		if err := dbDump(c, *out); err != nil {
 			fmt.Fprintln(os.Stderr, "dashboard-build:", err)
@@ -72,14 +72,14 @@ func RunDashboardBuild(args []string) int {
 
 // dbDump is the A/B mode (the Python-era harness hook_equivalence_dashboard.py,
 // in git history: `git show a4a4ad61^:native/tests/hook_equivalence_dashboard.py`).
-func dbDump(c *dbcore.DbCtx, dir string) error {
+func dbDump(c *dbcore.Ctx, dir string) error {
 	built, err := DbBuild(c, nil)
 	if err != nil {
 		return err
 	}
 	var data, report string
 	if err := DbRecover(func() error {
-		data = pyx.JsonDumps(built.Data, true, false)
+		data = pyx.Dumps(built.Data, true, false)
 		units, failed := map[string]any{}, map[string]any{}
 		for id, keys := range built.Units {
 			units[id] = keys
@@ -87,7 +87,7 @@ func dbDump(c *dbcore.DbCtx, dir string) error {
 		for id, why := range built.Failed {
 			failed[id] = why
 		}
-		report = pyx.JsonDumps(pyx.JsonObj{{K: "units", V: units}, {K: "failed", V: failed}}, true, true)
+		report = pyx.Dumps(pyx.Dict{{K: "units", V: units}, {K: "failed", V: failed}}, true, true)
 		return nil
 	}); err != nil {
 		return err

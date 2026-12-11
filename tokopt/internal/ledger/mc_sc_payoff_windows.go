@@ -43,8 +43,8 @@ const (
 )
 
 // mcScPayoffZero is _subagent_cache_payoff_zero(days).
-func mcScPayoffZero(days int64) pyx.JsonObj {
-	return pyx.JsonObj{
+func mcScPayoffZero(days int64) pyx.Dict {
+	return pyx.Dict{
 		{K: "window_days", V: days}, {K: "estimate", V: true},
 		{K: "subagent_requests", V: int64(0)},
 		{K: "subagent_5m_cache_writes", V: int64(0)}, {K: "write_tokens_5m", V: int64(0)},
@@ -79,7 +79,7 @@ type mcScGroupKey struct{ project, agent, model string }
 
 // mcScPayoff is subagent_cache_payoff(days, now, since_ts, time_budget,
 // max_files): budget < 0 is time_budget=None, maxFiles < 0 is max_files=None.
-func mcScPayoff(x *keepwarm.McScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res pyx.JsonObj) {
+func mcScPayoff(x *keepwarm.McScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) (res pyx.Dict) {
 	if _, raised := platform.CatchAs[dbcore.SsMiscAbort](func() { res = mcScPayoffScan(x, days, now, since, budget, maxFiles) }); raised {
 		return mcScPayoffZero(days) // except Exception: return zero
 	}
@@ -88,15 +88,15 @@ func mcScPayoff(x *keepwarm.McScEnv, days int64, now float64, since *float64, bu
 
 // mcScPayoffScan is subagent_cache_payoff's body; dbcore.SsMiscAbort is the
 // exception its caller turns into the zero payoff.
-func mcScPayoffScan(x *keepwarm.McScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) pyx.JsonObj {
+func mcScPayoffScan(x *keepwarm.McScEnv, days int64, now float64, since *float64, budget float64, maxFiles int) pyx.Dict {
 	zero := mcScPayoffZero(days)
 	var deadline time.Time
 	if budget >= 0 {
 		deadline = time.Now().Add(time.Duration(budget * float64(time.Second)))
 	}
 	outOfTime := func() bool { return !deadline.IsZero() && !time.Now().Before(deadline) }
-	partial := func(why string) pyx.JsonObj {
-		return append(quality.JsonObjSet(zero, "partial", true), pyx.JsonKV{K: "partial_reason", V: why})
+	partial := func(why string) pyx.Dict {
+		return append(quality.JsonObjSet(zero, "partial", true), pyx.DictItem{K: "partial_reason", V: why})
 	}
 
 	projectsBase := filepath.Join(x.E.ClaudeDir, "projects")
@@ -168,35 +168,35 @@ func mcScPayoffScan(x *keepwarm.McScEnv, days int64, now float64, since *float64
 			}
 		}
 		parsed := ColParseSession(x.E, jf)
-		if len(parsed) == 0 || !pyx.PtQTruthy(pyx.PtQGet(parsed, "is_sidechain", nil)) {
+		if len(parsed) == 0 || !pyx.PtQTruthy(pyx.DictGetOr(parsed, "is_sidechain", nil)) {
 			continue
 		}
 		var reqs []mcScReq
-		ru := pyx.PtQGet(parsed, "request_usage", nil)
+		ru := pyx.DictGetOr(parsed, "request_usage", nil)
 		if pyx.PtQTruthy(ru) {
-			ruObj, isObj := ru.(pyx.JsonObj)
+			ruObj, isObj := ru.(pyx.Dict)
 			if !isObj {
 				SsMiscAbortNow() // .values(): AttributeError
 			}
 			for _, kv := range ruObj {
-				u, isObj := kv.V.(pyx.JsonObj)
+				u, isObj := kv.V.(pyx.Dict)
 				if !isObj {
 					SsMiscAbortNow() // u.get: AttributeError
 				}
-				tsV := pyx.PtQGet(u, "ts", nil)
+				tsV := pyx.DictGetOr(u, "ts", nil)
 				tsS, isStr := tsV.(string)
-				if pyx.PtQTruthy(pyx.PtQGet(u, "advisor", nil)) || !pyx.PtQTruthy(tsV) || !isStr {
+				if pyx.PtQTruthy(pyx.DictGetOr(u, "advisor", nil)) || !pyx.PtQTruthy(tsV) || !isStr {
 					continue
 				}
 				ts, ok := mcScISOTimestamp(tsS)
 				if !ok {
 					continue
 				}
-				cc5 := SsPyIntOr(pyx.PtQGet(u, "cc_5m", nil), 0)
-				cc1 := SsPyIntOr(pyx.PtQGet(u, "cc_1h", nil), 0)
-				cr := SsPyIntOr(pyx.PtQGet(u, "cr", nil), 0)
-				cc := max(SsPyIntOr(pyx.PtQGet(u, "cc", nil), 0), cc5+cc1)
-				reqs = append(reqs, mcScReq{ts: ts, cc5: cc5, cc1: cc1, cr: cr, cc: cc, model: pyx.PtQGet(u, "model", nil)})
+				cc5 := SsPyIntOr(pyx.DictGetOr(u, "cc_5m", nil), 0)
+				cc1 := SsPyIntOr(pyx.DictGetOr(u, "cc_1h", nil), 0)
+				cr := SsPyIntOr(pyx.DictGetOr(u, "cr", nil), 0)
+				cc := max(SsPyIntOr(pyx.DictGetOr(u, "cc", nil), 0), cc5+cc1)
+				reqs = append(reqs, mcScReq{ts: ts, cc5: cc5, cc1: cc1, cr: cr, cc: cc, model: pyx.DictGetOr(u, "model", nil)})
 			}
 		}
 		if len(reqs) == 0 {
@@ -218,7 +218,7 @@ func mcScPayoffScan(x *keepwarm.McScEnv, days int64, now float64, since *float64
 		}
 		ms, isStr := model.(string)
 		if !isStr {
-			pyx.PtQFail("subagent model id that is not a str")
+			pyx.Fail("subagent model id that is not a str")
 		}
 		key := mcScGroupKey{cand.project, "", ms}
 		if recorded {
@@ -356,7 +356,7 @@ func mcScPayoffScan(x *keepwarm.McScEnv, days int64, now float64, since *float64
 			"those are grouped by project+model)"
 	}
 	round6 := func(f float64) float64 { return pyx.RoundN(pyx.Fl(f), 6).Float() }
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "window_days", V: days}, {K: "estimate", V: true},
 		{K: "subagent_requests", V: totalRequests},
 		{K: "subagent_5m_cache_writes", V: writes5m},
@@ -473,7 +473,7 @@ func McScAgentType(path string) string {
 		return "Auto-Compaction"
 	}
 	meta := ColCtdWithoutSuffix(path) + ".meta.json"
-	f := platform.PtQReadJSON(meta, false)
+	f := platform.ReadJSONOrSkip(meta, false)
 	switch f.State {
 	case platform.JsonFileOK:
 	case platform.JsonFileBadUTF8:
@@ -481,17 +481,17 @@ func McScAgentType(path string) string {
 	default:
 		return "unknown" // missing, JSONDecodeError or OSError
 	}
-	o, isObj := f.V.(pyx.JsonObj)
+	o, isObj := f.V.(pyx.Dict)
 	if !isObj {
 		SsMiscAbortNow() // meta.get: AttributeError
 	}
-	at := pyx.PtQGet(o, "agentType", "")
+	at := pyx.DictGetOr(o, "agentType", "")
 	if !pyx.PtQTruthy(at) {
 		return "unknown"
 	}
 	s, isStr := at.(string)
 	if !isStr {
-		pyx.PtQFail("agentType that is not a str")
+		pyx.Fail("agentType that is not a str")
 	}
 	return s
 }
@@ -501,7 +501,7 @@ func McScAgentType(path string) string {
 // McScScan is a scan that ran: the verdict record still to be written and the
 // lock token to free.
 type McScScan struct {
-	Rec   pyx.JsonObj
+	Rec   pyx.Dict
 	lock  string
 	token string
 }
@@ -529,10 +529,10 @@ func McScScanCompute(x *keepwarm.McScEnv, now float64, since *float64, token str
 		sinceV = *since
 	}
 	payoff := mcScPayoff(x, 30, now, since, mcScScanBudget, mcScScanMaxFiles)
-	rec := pyx.JsonObj{{K: "version", V: int64(1)}, {K: "ts", V: now}, {K: "complete", V: false},
+	rec := pyx.Dict{{K: "version", V: int64(1)}, {K: "ts", V: now}, {K: "complete", V: false},
 		{K: "since_ts", V: sinceV}, {K: "window_days", V: int64(30)}, {K: "payoff", V: nil}, {K: "reason", V: nil}}
-	if pyx.PtQTruthy(pyx.PtQGet(payoff, "partial", nil)) {
-		why := pyx.PtQGet(payoff, "partial_reason", nil)
+	if pyx.PtQTruthy(pyx.DictGetOr(payoff, "partial", nil)) {
+		why := pyx.DictGetOr(payoff, "partial_reason", nil)
 		if !pyx.PtQTruthy(why) {
 			why = "partial scan"
 		}

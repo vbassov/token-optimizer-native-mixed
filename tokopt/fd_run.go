@@ -10,7 +10,7 @@ package main
 //
 //   - a CLAUDE_CONFIG_DIR that needs `~` expansion, or whose path changes when
 //     resolved (platform.ClaudeConfigDir, paths.go);
-//   - JSON that Go's decoder and Python's differ on (BOM, NaN, ...): pyx.JsonLoads
+//   - JSON that Go's decoder and Python's differ on (BOM, NaN, ...): pyx.Loads
 //     is the Python rules, and every failure reads as run.py reads it;
 //   - the consent backfill that rewrites config.json (prompt.FdConsent);
 //   - a TOKEN_OPTIMIZER_RUNTIME other than "claude" (fdRuntimeWarn);
@@ -75,11 +75,11 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 		if !ok {
 			return "", false
 		}
-		o, isObj := v.(pyx.JsonObj)
+		o, isObj := v.(pyx.Dict)
 		if !isObj {
 			return "", false // .get on a non-dict raises
 		}
-		n, present := pyx.JsonObjGet(o, "name")
+		n, present := pyx.DictGet(o, "name")
 		if !present {
 			return "", true
 		}
@@ -108,19 +108,19 @@ func fdPluginDisabledByHost(pluginRoot string) bool {
 	if !ok {
 		return false
 	}
-	so, ok := sv.(pyx.JsonObj)
+	so, ok := sv.(pyx.Dict)
 	if !ok {
 		return false
 	}
-	epv, present := pyx.JsonObjGet(so, "enabledPlugins")
+	epv, present := pyx.DictGet(so, "enabledPlugins")
 	if !present {
 		return false
 	}
-	ep, ok := epv.(pyx.JsonObj)
+	ep, ok := epv.(pyx.Dict)
 	if !ok {
 		return false
 	}
-	v, present := pyx.JsonObjGet(ep, pn+"@"+mn)
+	v, present := pyx.DictGet(ep, pn+"@"+mn)
 	b, isBool := v.(bool)
 	return present && isBool && !b
 }
@@ -146,11 +146,11 @@ func fdCoworkStandDown(pluginRoot string) bool {
 	if !ok {
 		return false
 	}
-	po, ok := pv.(pyx.JsonObj)
+	po, ok := pv.(pyx.Dict)
 	if !ok {
 		return false
 	}
-	nv, _ := pyx.JsonObjGet(po, "name")
+	nv, _ := pyx.DictGet(po, "name")
 	name, isStr := nv.(string)
 	if !isStr || pyx.StripSpace(name) != "token-optimizer-cowork" {
 		return false
@@ -163,12 +163,12 @@ func fdCoworkStandDown(pluginRoot string) bool {
 	if !ok {
 		return false
 	}
-	so, ok := sv.(pyx.JsonObj)
+	so, ok := sv.(pyx.Dict)
 	if !ok {
 		return false
 	}
-	if ev, present := pyx.JsonObjGet(so, "enabledPlugins"); present {
-		if ep, isObj := ev.(pyx.JsonObj); isObj {
+	if ev, present := pyx.DictGet(so, "enabledPlugins"); present {
+		if ep, isObj := ev.(pyx.Dict); isObj {
 			for _, kv := range ep {
 				if b, isBool := kv.V.(bool); isBool && b && strings.SplitN(kv.K, "@", 2)[0] == "token-optimizer" {
 					return true
@@ -176,9 +176,9 @@ func fdCoworkStandDown(pluginRoot string) bool {
 			}
 		}
 	}
-	if hv, present := pyx.JsonObjGet(so, "hooks"); present && pyx.TruthyAny(hv) {
+	if hv, present := pyx.DictGet(so, "hooks"); present && pyx.TruthyAny(hv) {
 		// json.dumps(hooks).replace("\\\\", "/"): the marker survives Windows paths.
-		text := strings.ReplaceAll(pyx.JsonDumps(hv, true, false), `\\`, "/")
+		text := strings.ReplaceAll(pyx.Dumps(hv, true, false), `\\`, "/")
 		if strings.Contains(text, "skills/token-optimizer/scripts/") {
 			return true
 		}

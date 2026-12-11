@@ -20,7 +20,7 @@ import (
 // ptCredentialPatterns is credential_patterns.PATTERNS_ONLY (the built-ins,
 // compiled once by the redaction engine); nil when the engine is unavailable.
 func ptCredentialPatterns() []*regexp2.Regexp {
-	e, err := redact.RdEngineGet()
+	e, err := redact.EngineGet()
 	if err != nil {
 		return nil
 	}

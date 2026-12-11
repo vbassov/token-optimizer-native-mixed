@@ -31,7 +31,7 @@ import (
 
 const (
 	dbPricingUndatedKey         = "undated"     // measure.UNDATED_USAGE_KEY
-	DbPricingUsageParserVer     = 3             // measure._USAGE_PARSER_VERSION
+	PricingUsageParserVer       = 3             // measure._USAGE_PARSER_VERSION
 	dbPricingRepriceSkipType    = "resume_lean" // measure._REPRICE_SKIP_EVENT_TYPES
 	dbPricingRepriceRateDefault = "fresh_input" // _EVENT_RATE_CLASS.get(event_type, "fresh_input")
 )
@@ -42,27 +42,27 @@ var dbPricingEventRateClass = map[string]string{
 }
 
 // measure._ROUTING_BILLABLE_CLASSES
-var DbPricingBillableClasses = []string{"fresh_input", "cache_create_5m", "cache_create_1h", "output", "unsplit"}
+var PricingBillableClasses = []string{"fresh_input", "cache_create_5m", "cache_create_1h", "output", "unsplit"}
 
 // dbPricingCutoff is `str(since)[:10] if since else (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")`
 // (since "" = None).
-func dbPricingCutoff(c *DbCtx, days int, since string) string {
+func dbPricingCutoff(c *Ctx, days int, since string) string {
 	if since != "" {
 		return pyx.RuneHead(since, 10)
 	}
-	return DbDate(c.Now(), c.Loc).AddDate(0, 0, -days).Format("2006-01-02")
+	return Date(c.Now(), c.Loc).AddDate(0, 0, -days).Format("2006-01-02")
 }
 
-// DbPricingNullable is a "" = None string as a SQL parameter.
-func DbPricingNullable(s string) any {
+// PricingNullable is a "" = None string as a SQL parameter.
+func PricingNullable(s string) any {
 	if s == "" {
 		return nil
 	}
 	return s
 }
 
-// DbPricingColumns is {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}.
-func DbPricingColumns(db *platform.SqlDB, table string) (map[string]bool, error) {
+// PricingColumns is {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}.
+func PricingColumns(db *platform.SQLDB, table string) (map[string]bool, error) {
 	rows, err := db.Query("PRAGMA table_info(" + table + ")")
 	if err != nil {
 		return nil, err
@@ -76,16 +76,16 @@ func DbPricingColumns(db *platform.SqlDB, table string) (map[string]bool, error)
 	return cols, nil
 }
 
-// DbPricingSQLText is a TEXT cell; anything else (a number or blob where Python would
+// PricingSQLText is a TEXT cell; anything else (a number or blob where Python would
 // compare or slice a str) is handed off. ok=false for NULL.
-func DbPricingSQLText(v any, what string) (string, bool) {
+func PricingSQLText(v any, what string) (string, bool) {
 	switch x := v.(type) {
 	case nil:
 		return "", false
 	case string:
 		return x, true
 	}
-	pyx.PtQFail("db_pricing_" + what + "_not_text")
+	pyx.Fail("db_pricing_" + what + "_not_text")
 	return "", false
 }
 
@@ -97,24 +97,24 @@ type dbPricingMixTerm struct{ Share, Rate float64 }
 // dbPricingSessionMixClassTerms mirrors pricing._session_mix_class_terms(rate_class,
 // *model_usage_blobs) -> (terms, unpriced_share) | None (ok=false). blobs are SQL cells
 // (model_usage_json, all_model_usage_json); the first that parses to a non-empty dict wins.
-func dbPricingSessionMixClassTerms(c *DbCtx, rateClass string, blobs ...any) ([]dbPricingMixTerm, float64, bool) {
-	var raw pyx.JsonObj
+func dbPricingSessionMixClassTerms(c *Ctx, rateClass string, blobs ...any) ([]dbPricingMixTerm, float64, bool) {
+	var raw pyx.Dict
 	for _, blob := range blobs {
-		if !DbPricingSQLTruthy(blob) {
+		if !PricingSQLTruthy(blob) {
 			continue
 		}
 		s, ok := blob.(string)
 		if !ok {
 			if _, isBlob := blob.([]byte); isBlob {
-				pyx.PtQFail("db_pricing_model_usage_blob")
+				pyx.Fail("db_pricing_model_usage_blob")
 			}
 			continue // json.loads(int / float): TypeError, caught
 		}
-		v, err := pyx.JsonLoads(s)
+		v, err := pyx.Loads(s)
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("db_pricing_model_usage_json_unsure")
+			pyx.Fail("db_pricing_model_usage_json_unsure")
 		}
-		if d, isDict := v.(pyx.JsonObj); err == nil && isDict && len(d) > 0 {
+		if d, isDict := v.(pyx.Dict); err == nil && isDict && len(d) > 0 {
 			raw = d
 			break
 		}
@@ -145,7 +145,7 @@ func dbPricingSessionMixClassTerms(c *DbCtx, rateClass string, blobs ...any) ([]
 	var terms []dbPricingMixTerm
 	priced := 0.0
 	for _, k := range keys {
-		rates := DbPricingClassRates(c, k)
+		rates := PricingClassRates(c, k)
 		if r := rates[rateClass]; r != 0 {
 			terms = append(terms, dbPricingMixTerm{float64(weights[k] / total), r})
 			priced = float64(priced + weights[k])
@@ -156,25 +156,25 @@ func dbPricingSessionMixClassTerms(c *DbCtx, rateClass string, blobs ...any) ([]
 
 // ---- _session_model_reprice -----------------------------------------------------------------------
 
-// DbPricingRepriceDelta is one entry of the deltas dict: key event_type, or (day, event_type)
+// PricingRepriceDelta is one entry of the deltas dict: key event_type, or (day, event_type)
 // with by_day.
-type DbPricingRepriceDelta struct {
+type PricingRepriceDelta struct {
 	Day, EventType string
 	USD            float64
 }
 
-// DbPricingReprice is the (deltas, repriced_tokens, unmeasured_tokens) tuple of
+// PricingReprice is the (deltas, repriced_tokens, unmeasured_tokens) tuple of
 // _session_model_reprice plus unpriced_out["tokens"] (HasUnpriced: the key was set).
-type DbPricingReprice struct {
-	Deltas      []DbPricingRepriceDelta // dict insertion order
+type PricingReprice struct {
+	Deltas      []PricingRepriceDelta // dict insertion order
 	Repriced    int64
 	Unmeasured  int64
 	Unpriced    pyx.Num
 	HasUnpriced bool
 }
 
-// DbPricingReexpandType mirrors counted_cap.reexpand_type(alias) -> SQL expression.
-func DbPricingReexpandType(alias string) string {
+// PricingReexpandType mirrors counted_cap.reexpand_type(alias) -> SQL expression.
+func PricingReexpandType(alias string) string {
 	prefix := ""
 	if alias != "" {
 		prefix = alias + "."
@@ -196,7 +196,7 @@ func dbPricingRepriceSQL(table string, hasMU, hasAMU, byDay, scoped, hasModel bo
 		}
 		return no
 	}
-	return "SELECT " + pick(byDay, "substr(e.timestamp, 1, 10)", "NULL") + ", " + DbPricingReexpandType("e") +
+	return "SELECT " + pick(byDay, "substr(e.timestamp, 1, 10)", "NULL") + ", " + PricingReexpandType("e") +
 		", SUM(e.tokens_saved), SUM(e.cost_saved_usd), " + pick(hasMU, "s.model_usage_json", "NULL") + ", " +
 		pick(hasAMU, "s.all_model_usage_json", "NULL") + ", " + pick(hasModel, "e.model", "NULL") + " " +
 		"FROM " + table + " e " +
@@ -205,17 +205,17 @@ func dbPricingRepriceSQL(table string, hasMU, hasAMU, byDay, scoped, hasModel bo
 		"GROUP BY 1, 2, e.session_uuid, 7"
 }
 
-// DbPricingSessionModelReprice mirrors pricing._session_model_reprice(conn, cutoff,
+// PricingSessionModelReprice mirrors pricing._session_model_reprice(conn, cutoff,
 // session_uuid=None, by_day=None, unpriced_out=None) on the caller's connection
 // (sessionUUID nil = None; the unpriced_out dict is the result's Unpriced/HasUnpriced).
-func DbPricingSessionModelReprice(c *DbCtx, db *platform.SqlDB, cutoff string, sessionUUID *string, byDay bool) DbPricingReprice {
-	defer DbGuard(dbPricingGuard)
-	out := DbPricingReprice{Unpriced: pyx.I(0)}
-	seCols, err := DbPricingColumns(db, "savings_events")
+func PricingSessionModelReprice(c *Ctx, db *platform.SQLDB, cutoff string, sessionUUID *string, byDay bool) PricingReprice {
+	defer Guard(dbPricingGuard)
+	out := PricingReprice{Unpriced: pyx.I(0)}
+	seCols, err := PricingColumns(db, "savings_events")
 	if err != nil {
 		return out
 	}
-	slCols, err := DbPricingColumns(db, "session_log")
+	slCols, err := PricingColumns(db, "session_log")
 	if err != nil || !seCols["session_uuid"] || !slCols["session_uuid"] {
 		return out
 	}
@@ -237,7 +237,7 @@ func DbPricingSessionModelReprice(c *DbCtx, db *platform.SqlDB, cutoff string, s
 			return
 		}
 		index[k] = len(out.Deltas)
-		out.Deltas = append(out.Deltas, DbPricingRepriceDelta{day, eventType, float64(0.0 + v)})
+		out.Deltas = append(out.Deltas, PricingRepriceDelta{day, eventType, float64(0.0 + v)})
 	}
 	addUnpriced := func(n pyx.Num) {
 		out.Unpriced, out.HasUnpriced = pyx.AddN(out.Unpriced, n), true
@@ -246,25 +246,25 @@ func DbPricingSessionModelReprice(c *DbCtx, db *platform.SqlDB, cutoff string, s
 		if r[1] == dbPricingRepriceSkipType {
 			continue
 		}
-		tok, ok := DbPricingIntOrSkip(r[2])
+		tok, ok := PricingIntOrSkip(r[2])
 		if !ok || tok <= 0 {
 			continue
 		}
-		eventType, ok := DbPricingSQLText(r[1], "reprice_event_type")
+		eventType, ok := PricingSQLText(r[1], "reprice_event_type")
 		if !ok {
-			pyx.PtQFail("db_pricing_reprice_event_type_null") // a None dict key: not reproduced
+			pyx.Fail("db_pricing_reprice_event_type_null") // a None dict key: not reproduced
 		}
 		day := ""
 		if byDay {
-			if day, ok = DbPricingSQLText(r[0], "reprice_day"); !ok {
-				pyx.PtQFail("db_pricing_reprice_day_null")
+			if day, ok = PricingSQLText(r[0], "reprice_day"); !ok {
+				pyx.Fail("db_pricing_reprice_day_null")
 			}
 		}
 		cost := 0.0
-		if DbPricingSQLTruthy(r[3]) {
+		if PricingSQLTruthy(r[3]) {
 			f, st := pyx.FloatAny(r[3])
 			if st != pyx.FloatOK {
-				pyx.PtQFail("db_pricing_reprice_cost")
+				pyx.Fail("db_pricing_reprice_cost")
 			}
 			cost = f
 		}
@@ -303,12 +303,12 @@ func DbPricingSessionModelReprice(c *DbCtx, db *platform.SqlDB, cutoff string, s
 
 // ---- model mix -----------------------------------------------------------------------------------
 
-// DbPricingModelMixShares mirrors pricing._model_mix_shares(days=14, since=None, *, until=None) ->
+// PricingModelMixShares mirrors pricing._model_mix_shares(days=14, since=None, *, until=None) ->
 // {"shares": {model: share}, "total_tokens": int, "days": days[, "activity_coverage": {...}]}
 // (since / until "" = None).
-func DbPricingModelMixShares(c *DbCtx, days int, since, until string) pyx.JsonObj {
-	defer DbGuard(dbPricingGuard)
-	out := pyx.JsonObj{{K: "shares", V: pyx.JsonObj{}}, {K: "total_tokens", V: int64(0)}, {K: "days", V: int64(days)}}
+func PricingModelMixShares(c *Ctx, days int, since, until string) pyx.Dict {
+	defer Guard(dbPricingGuard)
+	out := pyx.Dict{{K: "shares", V: pyx.Dict{}}, {K: "total_tokens", V: int64(0)}, {K: "days", V: int64(days)}}
 	cutoff := dbPricingCutoff(c, days, since)
 	db, err := c.DB()
 	if err != nil {
@@ -318,9 +318,9 @@ func DbPricingModelMixShares(c *DbCtx, days int, since, until string) pyx.JsonOb
 	if err != nil {
 		return out
 	}
-	out = append(out, pyx.JsonKV{K: "activity_coverage", V: cov})
+	out = append(out, pyx.DictItem{K: "activity_coverage", V: cov})
 	rows, err := db.Query("SELECT model, COALESCE(SUM(total_tokens),0) FROM model_daily "+
-		"WHERE date >= ? AND (? IS NULL OR date < ?) GROUP BY model", cutoff, DbPricingNullable(until), DbPricingNullable(until))
+		"WHERE date >= ? AND (? IS NULL OR date < ?) GROUP BY model", cutoff, PricingNullable(until), PricingNullable(until))
 	if err != nil {
 		return out
 	}
@@ -328,52 +328,52 @@ func DbPricingModelMixShares(c *DbCtx, days int, since, until string) pyx.JsonOb
 	if !ok {
 		return out
 	}
-	DbPricingSetKey(&out, "shares", shares)
-	DbPricingSetKey(&out, "total_tokens", total)
+	PricingSetKey(&out, "shares", shares)
+	PricingSetKey(&out, "total_tokens", total)
 	return out
 }
 
 // dbPricingShares is the shared tail of _model_mix_shares / _earliest_model_mix over
 // (model, SUM(total_tokens)) rows: ok=false when the total is not positive.
-func dbPricingShares(rows [][]any) (pyx.JsonObj, int64, bool) {
+func dbPricingShares(rows [][]any) (pyx.Dict, int64, bool) {
 	total := pyx.I(0)
 	for _, r := range rows {
-		total = pyx.AddN(total, pyx.I(DbPricingPyInt(r[1])))
+		total = pyx.AddN(total, pyx.I(PricingPyInt(r[1])))
 	}
 	if total.I <= 0 {
 		return nil, 0, false
 	}
-	shares := pyx.JsonObj{}
+	shares := pyx.Dict{}
 	for _, r := range rows {
-		if !DbPricingSQLTruthy(r[0]) {
+		if !PricingSQLTruthy(r[0]) {
 			continue
 		}
-		m, _ := DbPricingSQLText(r[0], "model_daily_model")
-		DbPricingSetKey(&shares, m, pyx.DivN(pyx.I(DbPricingPyInt(r[1])), total).F)
+		m, _ := PricingSQLText(r[0], "model_daily_model")
+		PricingSetKey(&shares, m, pyx.DivN(pyx.I(PricingPyInt(r[1])), total).F)
 	}
 	return shares, total.I, true
 }
 
-// DbPricingEarliestModelMix mirrors pricing._earliest_model_mix(lookback_days=14) ->
+// PricingEarliestModelMix mirrors pricing._earliest_model_mix(lookback_days=14) ->
 // {"shares": {...}, "first_date": str} | None (ok=false).
-func DbPricingEarliestModelMix(c *DbCtx, lookbackDays int) (pyx.JsonObj, bool) {
-	defer DbGuard(dbPricingGuard)
+func PricingEarliestModelMix(c *Ctx, lookbackDays int) (pyx.Dict, bool) {
+	defer Guard(dbPricingGuard)
 	db, err := c.DB()
 	if err != nil {
 		return nil, false
 	}
 	row, err := db.QueryRow("SELECT MIN(date) FROM model_daily")
-	if err != nil || row == nil || !DbPricingSQLTruthy(row[0]) {
+	if err != nil || row == nil || !PricingSQLTruthy(row[0]) {
 		return nil, false
 	}
-	first, _ := DbPricingSQLText(row[0], "model_daily_date")
+	first, _ := PricingSQLText(row[0], "model_daily_date")
 	start, ok := dbPricingFromISODate(first)
 	if !ok {
 		return nil, false
 	}
 	end := start.AddDate(0, 0, lookbackDays)
 	if end.Year() > 9999 {
-		pyx.PtQFail("db_pricing_date_overflow")
+		pyx.Fail("db_pricing_date_overflow")
 	}
 	rows, err := db.Query("SELECT model, COALESCE(SUM(total_tokens),0) FROM model_daily "+
 		"WHERE date >= ? AND date <= ? GROUP BY model", first, end.Format("2006-01-02"))
@@ -384,7 +384,7 @@ func DbPricingEarliestModelMix(c *DbCtx, lookbackDays int) (pyx.JsonObj, bool) {
 	if !ok {
 		return nil, false
 	}
-	return pyx.JsonObj{{K: "shares", V: shares}, {K: "first_date", V: first}}, true
+	return pyx.Dict{{K: "shares", V: shares}, {K: "first_date", V: first}}, true
 }
 
 // dbPricingFromISODate is datetime.fromisoformat(s) for a model_daily date: ok=false for a
@@ -396,7 +396,7 @@ func dbPricingFromISODate(s string) (time.Time, bool) {
 		shaped = i == 4 || i == 7 || (s[i] >= '0' && s[i] <= '9')
 	}
 	if !shaped {
-		pyx.PtQFail("db_pricing_model_daily_date_shape")
+		pyx.Fail("db_pricing_model_daily_date_shape")
 	}
 	if !store.ColActivityDay(s) {
 		return time.Time{}, false // month / day out of range: ValueError
@@ -405,18 +405,18 @@ func dbPricingFromISODate(s string) (time.Time, bool) {
 	return t, err == nil
 }
 
-// DbPricingPretoolBaselineMix mirrors pricing._pretool_baseline_mix() -> {"opus": share,
+// PricingPretoolBaselineMix mirrors pricing._pretool_baseline_mix() -> {"opus": share,
 // "sonnet": rest} | None (ok=false): pretool_baseline.json of the snapshot dir, then
 // TOKEN_OPTIMIZER_BASELINE_OPUS_SHARE.
-func DbPricingPretoolBaselineMix(c *DbCtx) (pyx.JsonObj, bool) {
+func PricingPretoolBaselineMix(c *Ctx) (pyx.Dict, bool) {
 	share := 0.0
 	// A directory, an unreadable file, bad UTF-8 or bad JSON: caught, 0.0.
-	if f := platform.PtQReadJSON(filepath.Join(c.SnapshotDir, "pretool_baseline.json"), false); f.State == platform.JsonFileOK {
-		d, isDict := f.V.(pyx.JsonObj)
+	if f := platform.ReadJSONOrSkip(filepath.Join(c.SnapshotDir, "pretool_baseline.json"), false); f.State == platform.JsonFileOK {
+		d, isDict := f.V.(pyx.Dict)
 		if !isDict {
-			pyx.PtQFail("db_pricing_pretool_baseline_not_dict") // AttributeError escapes the except
+			pyx.Fail("db_pricing_pretool_baseline_not_dict") // AttributeError escapes the except
 		}
-		if v := pyx.PtQGet(d, "opus_share", 0.0); pyx.PtQTruthy(v) {
+		if v := pyx.DictGetOr(d, "opus_share", 0.0); pyx.PtQTruthy(v) {
 			if x, st := pyx.FloatAny(v); st == pyx.FloatOK {
 				share = x
 			}
@@ -428,20 +428,20 @@ func DbPricingPretoolBaselineMix(c *DbCtx) (pyx.JsonObj, bool) {
 	if !(share > 0 && share <= 1) {
 		return nil, false
 	}
-	return pyx.JsonObj{{K: "opus", V: share}, {K: "sonnet", V: pyx.RoundN(pyx.Fl(float64(1.0-share)), 4).F}}, true
+	return pyx.Dict{{K: "opus", V: share}, {K: "sonnet", V: pyx.RoundN(pyx.Fl(float64(1.0-share)), 4).F}}, true
 }
 
 // dbPricingBaselineOpusShare is measure._BASELINE_OPUS_SHARE =
 // _float_env("TOKEN_OPTIMIZER_BASELINE_OPUS_SHARE", 0.0) (its import-time stderr warning
 // for an invalid value is not repeated).
-func dbPricingBaselineOpusShare(c *DbCtx) float64 {
+func dbPricingBaselineOpusShare(c *Ctx) float64 {
 	raw := pyx.StripSpace(c.Getenv("TOKEN_OPTIMIZER_BASELINE_OPUS_SHARE"))
 	if raw == "" {
 		return 0.0
 	}
 	f, valid, sure := pyx.ParseFloatStr(raw)
 	if !sure {
-		pyx.PtQFail("db_pricing_baseline_share_unusual")
+		pyx.Fail("db_pricing_baseline_share_unusual")
 	}
 	if !valid {
 		return 0.0
@@ -451,17 +451,17 @@ func dbPricingBaselineOpusShare(c *DbCtx) float64 {
 
 // ---- output fraction ---------------------------------------------------------------------------
 
-// DbPricingSessionTokenVector mirrors savings._session_token_vector(row) -> (fresh_input,
+// PricingSessionTokenVector mirrors savings._session_token_vector(row) -> (fresh_input,
 // cache_write, cache_read, output) for (input_tokens, output_tokens, cache_create_5m,
 // cache_create_1h, cache_hit_rate) cells.
-func DbPricingSessionTokenVector(row []any) [4]float64 {
+func PricingSessionTokenVector(row []any) [4]float64 {
 	num := func(v any) pyx.Num {
-		if !DbPricingSQLTruthy(v) {
+		if !PricingSQLTruthy(v) {
 			return pyx.I(0)
 		}
-		n, ok := pyx.PtQNumOf(v)
+		n, ok := pyx.NumOf(v)
 		if !ok {
-			pyx.PtQFail("db_pricing_token_vector_not_number")
+			pyx.Fail("db_pricing_token_vector_not_number")
 		}
 		return n
 	}
@@ -483,10 +483,10 @@ func DbPricingSessionTokenVector(row []any) [4]float64 {
 
 // ---- routing usage --------------------------------------------------------------------------------
 
-// DbPricingBucketInt mirrors pricing._bucket_int(value) -> int: max(0, int(value or 0)), 0 on
+// PricingBucketInt mirrors pricing._bucket_int(value) -> int: max(0, int(value or 0)), 0 on
 // TypeError / ValueError.
-func DbPricingBucketInt(v any) int64 {
-	n, ok := DbPricingIntOrSkip(v)
+func PricingBucketInt(v any) int64 {
+	n, ok := PricingIntOrSkip(v)
 	if !ok {
 		return 0
 	}
@@ -494,24 +494,24 @@ func DbPricingBucketInt(v any) int64 {
 }
 
 // dbPricingAddInt is d[key] = d.get(key, 0) + n on an ordered dict of ints.
-func dbPricingAddInt(d *pyx.JsonObj, key string, n int64) {
+func dbPricingAddInt(d *pyx.Dict, key string, n int64) {
 	cur := int64(0)
-	if v, ok := pyx.JsonObjGet(*d, key); ok {
+	if v, ok := pyx.DictGet(*d, key); ok {
 		cur = v.(int64)
 	}
-	DbPricingSetKey(d, key, pyx.AddN(pyx.I(cur), pyx.I(n)).I)
+	PricingSetKey(d, key, pyx.AddN(pyx.I(cur), pyx.I(n)).I)
 }
 
-// DbPricingAddRoutingBuckets mirrors pricing._add_routing_buckets(dst, parts): one per-model
+// PricingAddRoutingBuckets mirrors pricing._add_routing_buckets(dst, parts): one per-model
 // usage bucket added into class totals (an unsplit cache write counts at the 5m rate).
-func DbPricingAddRoutingBuckets(dst *pyx.JsonObj, parts pyx.JsonObj) {
-	cc := DbPricingBucketInt(pyx.PtQGet(parts, "cache_create", nil))
-	h1 := DbPricingBucketInt(pyx.PtQGet(parts, "cache_create_1h", nil))
-	m5 := DbPricingBucketInt(pyx.PtQGet(parts, "cache_create_5m", nil))
+func PricingAddRoutingBuckets(dst *pyx.Dict, parts pyx.Dict) {
+	cc := PricingBucketInt(pyx.DictGetOr(parts, "cache_create", nil))
+	h1 := PricingBucketInt(pyx.DictGetOr(parts, "cache_create_1h", nil))
+	m5 := PricingBucketInt(pyx.DictGetOr(parts, "cache_create_5m", nil))
 	m5 = pyx.AddN(pyx.I(m5), pyx.MaxN(pyx.I(0), pyx.SubN(pyx.SubN(pyx.I(cc), pyx.I(h1)), pyx.I(m5)))).I
-	dbPricingAddInt(dst, "fresh_input", DbPricingBucketInt(pyx.PtQGet(parts, "fresh_input", nil)))
-	dbPricingAddInt(dst, "cache_read", DbPricingBucketInt(pyx.PtQGet(parts, "cache_read", nil)))
-	dbPricingAddInt(dst, "output", DbPricingBucketInt(pyx.PtQGet(parts, "output", nil)))
+	dbPricingAddInt(dst, "fresh_input", PricingBucketInt(pyx.DictGetOr(parts, "fresh_input", nil)))
+	dbPricingAddInt(dst, "cache_read", PricingBucketInt(pyx.DictGetOr(parts, "cache_read", nil)))
+	dbPricingAddInt(dst, "output", PricingBucketInt(pyx.DictGetOr(parts, "output", nil)))
 	dbPricingAddInt(dst, "cache_create_1h", h1)
 	dbPricingAddInt(dst, "cache_create_5m", m5)
 }
@@ -522,21 +522,21 @@ func dbPricingNormalizes(model string) bool {
 	return ok && n != ""
 }
 
-// DbPricingRoutingUsageByModel mirrors pricing._routing_usage_by_model(days=30, since=None, *,
+// PricingRoutingUsageByModel mirrors pricing._routing_usage_by_model(days=30, since=None, *,
 // until=None) -> {model_id: {class: tokens}} (since / until "" = None); {} on a database error.
-func DbPricingRoutingUsageByModel(c *DbCtx, days int, since, until string) pyx.JsonObj {
-	defer DbGuard(dbPricingGuard)
+func PricingRoutingUsageByModel(c *Ctx, days int, since, until string) pyx.Dict {
+	defer Guard(dbPricingGuard)
 	cutoff := dbPricingCutoff(c, days, since)
 	db, err := c.DB()
 	if err != nil {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	if store.ColEnsureActivityView(db) != nil {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	cols, err := DbPricingColumns(db, "session_log")
+	cols, err := PricingColumns(db, "session_log")
 	if err != nil {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	first, last := "NULL", "NULL"
 	if cols["first_activity_day"] {
@@ -548,33 +548,33 @@ func DbPricingRoutingUsageByModel(c *DbCtx, days int, since, until string) pyx.J
 	rows, err := db.Query("SELECT date,daily_usage_json,model_usage_breakdown_json,all_model_usage_json,model_usage_json," +
 		first + "," + last + " FROM session_log")
 	if err != nil {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	var order []string
-	out := map[string]*pyx.JsonObj{}
-	dst := func(model string) *pyx.JsonObj {
+	out := map[string]*pyx.Dict{}
+	dst := func(model string) *pyx.Dict {
 		if d, ok := out[model]; ok {
 			return d
 		}
-		d := &pyx.JsonObj{}
+		d := &pyx.Dict{}
 		out[model] = d
 		order = append(order, model)
 		return d
 	}
 	for _, r := range rows {
-		if du := DbPricingSafeJSONDict(r[1]); len(du) > 0 {
+		if du := PricingSafeJSONDict(r[1]); len(du) > 0 {
 			for _, kv := range du {
 				day := kv.K
 				if day == dbPricingUndatedKey {
 					day = ""
 				}
-				models, isDict := kv.V.(pyx.JsonObj)
+				models, isDict := kv.V.(pyx.Dict)
 				if !isDict || day < cutoff || (until != "" && day >= until) {
 					continue
 				}
 				for _, m := range models {
-					if parts, ok := m.V.(pyx.JsonObj); ok && dbPricingNormalizes(m.K) {
-						DbPricingAddRoutingBuckets(dst(m.K), parts)
+					if parts, ok := m.V.(pyx.Dict); ok && dbPricingNormalizes(m.K) {
+						PricingAddRoutingBuckets(dst(m.K), parts)
 					}
 				}
 			}
@@ -588,34 +588,34 @@ func DbPricingRoutingUsageByModel(c *DbCtx, days int, since, until string) pyx.J
 		if !hasLast || firstDay != lastDay || firstDay < cutoff || (until != "" && firstDay >= until) {
 			continue
 		}
-		totals := DbPricingSafeJSONDict(r[3])
+		totals := PricingSafeJSONDict(r[3])
 		if len(totals) == 0 {
-			totals = DbPricingSafeJSONDict(r[4])
+			totals = PricingSafeJSONDict(r[4])
 		}
-		mb := DbPricingSafeJSONDict(r[2])
+		mb := PricingSafeJSONDict(r[2])
 		for _, m := range mb {
-			parts, ok := m.V.(pyx.JsonObj)
+			parts, ok := m.V.(pyx.Dict)
 			if !ok || !dbPricingNormalizes(m.K) {
 				continue
 			}
 			d := dst(m.K)
 			before := dbPricingBillable(*d)
-			DbPricingAddRoutingBuckets(d, parts)
+			PricingAddRoutingBuckets(d, parts)
 			split := pyx.SubN(pyx.I(dbPricingBillable(*d)), pyx.I(before)).I
-			extra := pyx.SubN(pyx.I(DbPricingBucketInt(pyx.PtQGet(totals, m.K, nil))), pyx.I(split)).I
+			extra := pyx.SubN(pyx.I(PricingBucketInt(pyx.DictGetOr(totals, m.K, nil))), pyx.I(split)).I
 			if extra > 0 {
 				dbPricingAddInt(d, "unsplit", extra)
 			}
 		}
 		for _, t := range totals {
-			if _, inMB := pyx.JsonObjGet(mb, t.K); !inMB && dbPricingNormalizes(t.K) {
-				dbPricingAddInt(dst(t.K), "unsplit", DbPricingBucketInt(t.V))
+			if _, inMB := pyx.DictGet(mb, t.K); !inMB && dbPricingNormalizes(t.K) {
+				dbPricingAddInt(dst(t.K), "unsplit", PricingBucketInt(t.V))
 			}
 		}
 	}
-	res := make(pyx.JsonObj, 0, len(order))
+	res := make(pyx.Dict, 0, len(order))
 	for _, m := range order {
-		res = append(res, pyx.JsonKV{K: m, V: *out[m]})
+		res = append(res, pyx.DictItem{K: m, V: *out[m]})
 	}
 	return res
 }
@@ -623,41 +623,41 @@ func DbPricingRoutingUsageByModel(c *DbCtx, days int, since, until string) pyx.J
 // dbPricingSQLComparable is a cell Python compares with a str: ok=false when falsy
 // (`not first_day`); a non-str truthy value would raise TypeError there (handed off).
 func dbPricingSQLComparable(v any) (string, bool) {
-	if !DbPricingSQLTruthy(v) {
+	if !PricingSQLTruthy(v) {
 		return "", false
 	}
-	s, _ := DbPricingSQLText(v, "activity_day")
+	s, _ := PricingSQLText(v, "activity_day")
 	return s, true
 }
 
 // dbPricingBillable is sum(dst.get(k, 0) for k in _ROUTING_BILLABLE_CLASSES).
-func dbPricingBillable(d pyx.JsonObj) int64 {
+func dbPricingBillable(d pyx.Dict) int64 {
 	s := pyx.I(0)
-	for _, k := range DbPricingBillableClasses {
-		if v, ok := pyx.JsonObjGet(d, k); ok {
+	for _, k := range PricingBillableClasses {
+		if v, ok := pyx.DictGet(d, k); ok {
 			s = pyx.AddN(s, pyx.I(v.(int64)))
 		}
 	}
 	return s.I
 }
 
-// DbPricingSafeJSONDict mirrors sessions._safe_json_dict(raw) for a SQL cell.
-func DbPricingSafeJSONDict(raw any) pyx.JsonObj {
-	defer DbGuard(dbPricingGuard)
+// PricingSafeJSONDict mirrors sessions._safe_json_dict(raw) for a SQL cell.
+func PricingSafeJSONDict(raw any) pyx.Dict {
+	defer Guard(dbPricingGuard)
 	return store.ColSafeJSONDict(raw)
 }
 
-// DbPricingRoutingPendingSessions mirrors pricing._routing_pending_sessions(days=30, since=None,
+// PricingRoutingPendingSessions mirrors pricing._routing_pending_sessions(days=30, since=None,
 // *, until=None) -> int: window sessions whose transcript is on disk and whose usage collect
 // has still to (re)read; 0 on error.
-func DbPricingRoutingPendingSessions(c *DbCtx, days int, since, until string) int64 {
-	defer DbGuard(dbPricingGuard)
+func PricingRoutingPendingSessions(c *Ctx, days int, since, until string) int64 {
+	defer Guard(dbPricingGuard)
 	cutoff := dbPricingCutoff(c, days, since)
 	db, err := c.DB()
 	if err != nil {
 		return 0
 	}
-	cols, err := DbPricingColumns(db, "session_log")
+	cols, err := PricingColumns(db, "session_log")
 	if err != nil {
 		return 0
 	}
@@ -677,12 +677,12 @@ func DbPricingRoutingPendingSessions(c *DbCtx, days int, since, until string) in
 	if err != nil {
 		return 0
 	}
-	projects := platform.PtNormcase(dbPricingAbspath(filepath.Join(c.ClaudeDir, "projects"))) + string(os.PathSeparator)
+	projects := platform.Normcase(dbPricingAbspath(filepath.Join(c.ClaudeDir, "projects"))) + string(os.PathSeparator)
 	pending := int64(0)
 	for _, r := range rows {
-		path, _ := DbPricingSQLText(r[0], "jsonl_path")
-		if until != "" && DbPricingSQLTruthy(r[4]) {
-			if fd := DbPricingSQLStr(r[4]); pyx.RuneHead(fd, 10) >= until {
+		path, _ := PricingSQLText(r[0], "jsonl_path")
+		if until != "" && PricingSQLTruthy(r[4]) {
+			if fd := PricingSQLStr(r[4]); pyx.RuneHead(fd, 10) >= until {
 				continue
 			}
 		}
@@ -691,23 +691,23 @@ func DbPricingRoutingPendingSessions(c *DbCtx, days int, since, until string) in
 		if hasVersion {
 			old := r[2] == nil
 			if !old {
-				v, ok := DbPricingIntStrict(r[2])
+				v, ok := PricingIntStrict(r[2])
 				if !ok {
 					return 0 // int(version) ValueError / TypeError: caught, 0
 				}
-				old = v < DbPricingUsageParserVer
+				old = v < PricingUsageParserVer
 			}
-			stale = old && strings.HasPrefix(platform.PtNormcase(dbPricingAbspath(path)), projects)
+			stale = old && strings.HasPrefix(platform.Normcase(dbPricingAbspath(path)), projects)
 		}
 		if !dailyMissing && !stale {
 			continue
 		}
 		lastDay := ""
-		if DbPricingSQLTruthy(r[3]) {
-			lastDay = pyx.RuneHead(DbPricingSQLStr(r[3]), 10)
+		if PricingSQLTruthy(r[3]) {
+			lastDay = pyx.RuneHead(PricingSQLStr(r[3]), 10)
 		}
-		if lastDay == "" && DbPricingSQLTruthy(r[1]) {
-			if days := store.ColActivityDays(DbPricingSafeJSONDict(r[1])); len(days) > 0 {
+		if lastDay == "" && PricingSQLTruthy(r[1]) {
+			if days := store.ColActivityDays(PricingSafeJSONDict(r[1])); len(days) > 0 {
 				lastDay = days[len(days)-1]
 			}
 		}
@@ -721,22 +721,22 @@ func DbPricingRoutingPendingSessions(c *DbCtx, days int, since, until string) in
 	return pending
 }
 
-// DbPricingSQLStr is str(v) for a SQL cell (a blob is handed off).
-func DbPricingSQLStr(v any) string {
+// PricingSQLStr is str(v) for a SQL cell (a blob is handed off).
+func PricingSQLStr(v any) string {
 	if _, isBlob := v.([]byte); isBlob {
-		pyx.PtQFail("db_pricing_str_of_blob")
+		pyx.Fail("db_pricing_str_of_blob")
 	}
-	return pyx.PtQStr(v)
+	return pyx.Str(v)
 }
 
 // dbPricingAbspath is os.path.abspath(p) (a NUL raises ValueError there: handed off).
 func dbPricingAbspath(p string) string {
 	if strings.ContainsRune(p, 0) {
-		pyx.PtQFail("db_pricing_abspath_nul")
+		pyx.Fail("db_pricing_abspath_nul")
 	}
 	a, err := filepath.Abs(p)
 	if err != nil {
-		pyx.PtQFail("db_pricing_abspath")
+		pyx.Fail("db_pricing_abspath")
 	}
 	return a
 }

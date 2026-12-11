@@ -442,9 +442,9 @@ func (s *detcScan) price(model string, b analytics.DbCoachBuckets) (float64, boo
 	}
 	if b[4] != 0 || b[5] != 0 {
 		c1, c5 := b[4], b[5]
-		return dbcore.DbPricingModelCost(s.x.Db, model, b[0], b[1], b[2], b[3], s.tier, &c1, &c5, false), true
+		return dbcore.PricingModelCost(s.x.Db, model, b[0], b[1], b[2], b[3], s.tier, &c1, &c5, false), true
 	}
-	return dbcore.DbPricingModelCost(s.x.Db, model, b[0], b[1], b[2], b[3], s.tier, nil, nil, false), true
+	return dbcore.PricingModelCost(s.x.Db, model, b[0], b[1], b[2], b[3], s.tier, nil, nil, false), true
 }
 
 type detcStats struct {
@@ -486,8 +486,8 @@ func (s *detcScan) priceTurns(traces []*detcTrace, turns *detcSet) detcStats {
 		cost: pyx.RoundN(pyx.Fl(cost), 4).F, complete: unpriced == 0, turns: priced + unpriced}
 }
 
-func (st detcStats) obj() pyx.JsonObj {
-	return pyx.JsonObj{
+func (st detcStats) obj() pyx.Dict {
+	return pyx.Dict{
 		{K: "input_tokens", V: st.in},
 		{K: "cache_read_tokens", V: st.cr},
 		{K: "output_tokens", V: st.out},
@@ -509,7 +509,7 @@ func detcFinishExample(text string, red *detcRedactor) string {
 
 // analyse is analyse(traces, price, redact, deadline, split): the candidate
 // entries, the union totals and whether the sequence search ran out of time.
-func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, pyx.JsonObj, bool) {
+func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, pyx.Dict, bool) {
 	cands := detcCheckTurns(traces)
 	cands = append(cands, detcPolling(traces)...)
 	cands = append(cands, detcSubagents(traces)...)
@@ -541,12 +541,12 @@ func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, p
 	for _, e := range sc {
 		c, st := e.c, e.st
 		union.union(c.turns)
-		entry := pyx.JsonObj{
+		entry := pyx.Dict{
 			{K: "kind", V: c.kind},
 			{K: "example", V: detcFinishExample(c.example, s.red)},
 			{K: "times_seen", V: c.times},
 			{K: "sessions_seen", V: int64(len(c.sessions))},
-			{K: "tokens", V: pyx.JsonObj{{K: "input_tokens", V: st.in}, {K: "cache_read_tokens", V: st.cr}, {K: "output_tokens", V: st.out},
+			{K: "tokens", V: pyx.Dict{{K: "input_tokens", V: st.in}, {K: "cache_read_tokens", V: st.cr}, {K: "output_tokens", V: st.out},
 				{K: "total_tokens", V: st.total}}},
 			{K: "cost_usd", V: st.cost},
 			{K: "cost_complete", V: st.complete},
@@ -554,10 +554,10 @@ func (s *detcScan) analyse(traces []*detcTrace, totalDeadline float64) ([]any, p
 			{K: "basis", V: detcBasis},
 		}
 		if c.seqLen > 0 {
-			entry = append(entry, pyx.JsonKV{K: "sequence_length", V: int64(c.seqLen)})
+			entry = append(entry, pyx.DictItem{K: "sequence_length", V: int64(c.seqLen)})
 		}
 		if c.kind == "templated_subagent" {
-			entry = append(entry, pyx.JsonKV{K: "tokens_scope", V: detcTemplatedTokenNote})
+			entry = append(entry, pyx.DictItem{K: "tokens_scope", V: detcTemplatedTokenNote})
 		}
 		out = append(out, entry)
 	}

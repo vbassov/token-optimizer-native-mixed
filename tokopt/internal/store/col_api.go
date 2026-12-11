@@ -42,7 +42,7 @@ type ColEnv struct {
 
 	Out  io.Writer       // stdout (nothing is written when Quiet)
 	Warn func(string)    // stderr diagnostics
-	DB   *platform.SqlDB // the open trends.db connection once ColStepInit has run
+	DB   *platform.SQLDB // the open trends.db connection once ColStepInit has run
 	T0   time.Time       `json:"-"` // monotonic origin for time.monotonic()
 
 	// Test hooks: unit tests replace what would spawn or touch the real machine.
@@ -73,7 +73,7 @@ func (e *ColEnv) Warning(s string) {
 func ColCacheRoot(e *ColEnv) string { return transcript.CacheRoot(e.SnapDir) }
 
 // P1: _init_trends_db() -> the connection (WAL, schema, every migration done).
-var ColStepInit = func(e *ColEnv) *platform.SqlDB { ColFail("unported_init_trends_db"); return nil }
+var ColStepInit = func(e *ColEnv) *platform.SQLDB { ColFail("unported_init_trends_db"); return nil }
 
 // P3: _rebuild_aggregate_tables(conn) (no commit inside).
 var ColStepAggregates = func(e *ColEnv) { ColFail("unported_rebuild_aggregate_tables") }

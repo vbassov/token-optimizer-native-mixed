@@ -114,16 +114,16 @@ func ptGlobMatch(name, pat string) bool {
 	return match(0, 0)
 }
 
-// PtFnmatch is fnmatch.fnmatch (normcase on both sides); ok is always true.
-func PtFnmatch(name, pat string) (bool, bool) {
-	return ptGlobMatch(platform.PtNormcase(name), platform.PtNormcase(pat)), true
+// Fnmatch is fnmatch.fnmatch (normcase on both sides); ok is always true.
+func Fnmatch(name, pat string) (bool, bool) {
+	return ptGlobMatch(platform.Normcase(name), platform.Normcase(pat)), true
 }
 
 // ptMCPExempt is _is_archive_exempt; ok=false when the case mapping is
 // uncertain.
 func ptMCPExempt(tool string) (bool, bool) {
 	for _, p := range ptExemptPatterns() {
-		m, ok := PtFnmatch(tool, p)
+		m, ok := Fnmatch(tool, p)
 		if !ok {
 			return false, false
 		}
@@ -134,12 +134,12 @@ func ptMCPExempt(tool string) (bool, bool) {
 	return false, true
 }
 
-// PtLiveState is refetch_fingerprint.is_live_state_tool; ok is always true.
-func PtLiveState(tool string) (bool, bool) {
+// LiveState is refetch_fingerprint.is_live_state_tool; ok is always true.
+func LiveState(tool string) (bool, bool) {
 	name := pyx.Lower(tool)
 	user := ptLiveStateUserPatterns()
 	for _, p := range append(user, ptLiveStatePatterns...) {
-		m, ok := PtFnmatch(name, p)
+		m, ok := Fnmatch(name, p)
 		if !ok {
 			return false, false
 		}
@@ -150,9 +150,9 @@ func PtLiveState(tool string) (bool, bool) {
 	return false, true
 }
 
-// PtToolFingerprint is refetch_fingerprint.tool_fingerprint.
-func PtToolFingerprint(tool string, toolInput any) string {
-	args := pyx.JsonDumps(toolInput, false, true)
+// ToolFingerprint is refetch_fingerprint.tool_fingerprint.
+func ToolFingerprint(tool string, toolInput any) string {
+	args := pyx.Dumps(toolInput, false, true)
 	sum := sha256.Sum256([]byte(tool + "\x00" + args))
 	return hex.EncodeToString(sum[:])[:16]
 }
@@ -162,7 +162,7 @@ var (
 	ptMCPHeadingRe, ptMCPKeyRe *regexp2.Regexp
 )
 
-func PtMCPRegex() bool {
+func MCPRegex() bool {
 	ptMCPOnce.Do(func() {
 		ptMCPHeadingRe, _ = pyx.ReCompile(`^#{1,6}\s+\S`, 0)
 		ptMCPKeyRe, _ = pyx.ReCompile(`^"([^"\\]{1,80})"\s*:`, 0)
@@ -193,9 +193,9 @@ func ptBreaksCluster(rs []rune, end int) bool {
 	return false
 }
 
-// PtStructuredPreview is mcp_archive_tripwire.structured_preview(text,
+// StructuredPreview is mcp_archive_tripwire.structured_preview(text,
 // breaks_cluster=_breaks_cluster).
-func PtStructuredPreview(text string) string {
+func StructuredPreview(text string) string {
 	const limit = 3500
 	rs := []rune(text)
 	if len(rs) <= limit {
@@ -241,7 +241,7 @@ func PtStructuredPreview(text string) string {
 func ptDetectOutputType(text string) (string, bool) {
 	st := pyx.StripSpace(text)
 	if strings.HasPrefix(st, "{") || strings.HasPrefix(st, "[") {
-		_, err := pyx.JsonLoads(pyx.RuneHead(st, 100_000))
+		_, err := pyx.Loads(pyx.RuneHead(st, 100_000))
 		if err == nil {
 			return "json", true
 		}
@@ -304,7 +304,7 @@ type ptTripwireDemotion struct {
 
 // ptPlanTripwire is decide(): (demotion to insert or nil, demoted, ok).
 func ptPlanTripwire(snap, tool string, now float64) (*ptTripwireDemotion, bool, bool) {
-	db, exists := platform.SqlConnectRO(filepath.Join(snap, "trends.db"), 50*time.Millisecond)
+	db, exists := platform.SQLConnectRO(filepath.Join(snap, "trends.db"), 50*time.Millisecond)
 	if !exists {
 		if _, err := os.Lstat(filepath.Join(snap, "trends.db")); err == nil {
 			return nil, false, false
@@ -399,9 +399,9 @@ func ptPlanTripwire(snap, tool string, now float64) (*ptTripwireDemotion, bool, 
 	return nil, false, true
 }
 
-// PtTripwireExec runs decide's or record's writes: the tables, then stmt.
-func PtTripwireExec(snap, stmt string, args ...any) {
-	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
+// TripwireExec runs decide's or record's writes: the tables, then stmt.
+func TripwireExec(snap, stmt string, args ...any) {
+	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
 	if err != nil {
 		return
 	}
@@ -452,13 +452,13 @@ func ptPlanMCPPre(snap string, in map[string]any, tool, sid string) (*ptMCPJob, 
 	j := &ptMCPJob{exempt: exempt, tool: tool, sid: sid}
 	if !exempt {
 		j.decide = true
-		dem, demoted, ok := ptPlanTripwire(snap, tool, platform.PtNow())
+		dem, demoted, ok := ptPlanTripwire(snap, tool, platform.Now())
 		if !ok {
 			return nil, false
 		}
 		j.demotion = dem
 		j.blocked = demoted && os.Getenv("TOKEN_OPTIMIZER_MCP_ARCHIVE_TRIPWIRE") == "active"
-		live, ok := PtLiveState(tool)
+		live, ok := LiveState(tool)
 		if !ok {
 			return nil, false
 		}
@@ -467,7 +467,7 @@ func ptPlanMCPPre(snap string, in map[string]any, tool, sid string) (*ptMCPJob, 
 			if !present {
 				ti = map[string]any{}
 			}
-			j.argsHash = PtToolFingerprint(tool, ti)
+			j.argsHash = ToolFingerprint(tool, ti)
 		}
 	}
 	return j, true
@@ -479,23 +479,23 @@ func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, saf
 	if j.exempt {
 		return true
 	}
-	if !PtMCPRegex() {
+	if !MCPRegex() {
 		return false
 	}
 	outType, ok := ptDetectOutputType(safe)
 	if !ok {
 		return false
 	}
-	preview := PtStructuredPreview(safe)
+	preview := StructuredPreview(safe)
 	suffix := ""
 	if outType != "text" {
 		suffix = " (" + outType + ")"
 	}
-	expand, ok := PtExpandCommand(key)
+	expand, ok := ExpandCommand(key)
 	if !ok {
 		return false
 	}
-	live, ok := PtLiveState(j.tool)
+	live, ok := LiveState(j.tool)
 	if !ok {
 		return false
 	}
@@ -503,15 +503,15 @@ func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, saf
 	if live {
 		instr = "This is a snapshot of that moment; call the tool again for current state. To re-read this snapshot, run in Bash:\n    " + expand
 	}
-	if charCount > PtArchiveMaxSize {
+	if charCount > ArchiveMaxSize {
 		suffix += ", truncated to 5MB"
 	}
-	j.replacement = fmt.Sprintf("%s\n\n[Full result archived (%s chars%s) — saved to disk, not lost.\n%s\n]", preview, pyx.PtThousands(charCount), suffix, instr)
+	j.replacement = fmt.Sprintf("%s\n\n[Full result archived (%s chars%s) — saved to disk, not lost.\n%s\n]", preview, pyx.Thousands(charCount), suffix, instr)
 	rep := pyx.RuneLen(j.replacement)
-	j.tokensSaved = max(0, int64(float64(charCount)/PtCodeCharsPerTok)-int64(float64(rep)/PtCodeCharsPerTok))
-	j.detail = fmt.Sprintf("replaced %s (%s chars -> %s chars)", j.tool, pyx.PtThousands(charCount), pyx.PtThousands(rep))
+	j.tokensSaved = max(0, int64(float64(charCount)/CodeCharsPerTok)-int64(float64(rep)/CodeCharsPerTok))
+	j.detail = fmt.Sprintf("replaced %s (%s chars -> %s chars)", j.tool, pyx.Thousands(charCount), pyx.Thousands(rep))
 	if j.tokensSaved > 0 {
-		cost, ok := PtSavingsCostPerMtok()
+		cost, ok := SavingsCostPerMtok()
 		if !ok {
 			return false
 		}
@@ -524,7 +524,7 @@ func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, saf
 			j.transcript = s
 		}
 	}
-	verdicts, _, ok := PtPlanVerify(snap, j.sid)
+	verdicts, _, ok := PlanVerify(snap, j.sid)
 	if !ok {
 		return false
 	}
@@ -538,10 +538,10 @@ func (j *ptMCPJob) runDecide(r *quality.PtRun) bool {
 		return false
 	}
 	if d := j.demotion; d != nil {
-		PtTripwireExec(r.Snap, "INSERT OR IGNORE INTO mcp_archive_net_demotions VALUES (?,?,?,?,?,?)",
+		TripwireExec(r.Snap, "INSERT OR IGNORE INTO mcp_archive_net_demotions VALUES (?,?,?,?,?,?)",
 			j.tool, d.created, d.samples, d.archived, d.reexpanded, d.overhead)
 	} else {
-		PtTripwireExec(r.Snap, "")
+		TripwireExec(r.Snap, "")
 	}
 	return j.blocked
 }
@@ -553,13 +553,13 @@ func (j *ptMCPJob) run(r *quality.PtRun) string {
 		return ""
 	}
 	rep := pyx.RuneLen(j.replacement)
-	PtLogSavingsEvent(r.Snap, "tool_archive", j.tokensSaved, j.sid, j.detail, j.cost)
-	PtRunVerify(r.Snap, j.sid, j.verdicts)
+	LogSavingsEvent(r.Snap, "tool_archive", j.tokensSaved, j.sid, j.detail, j.cost)
+	RunVerify(r.Snap, j.sid, j.verdicts)
 	if j.tokensSaved > 0 {
 		ptRunVerifyRecord(r.Snap, j.sid, j.rawTUID, j.tool, j.origChars, rep, j.transcript, j.detail)
 	}
-	out := pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUse"}, {K: "updatedMCPToolOutput", V: j.replacement}}}}, true, false) + "\n"
-	PtTripwireExec(r.Snap, "INSERT OR IGNORE INTO mcp_archive_net_observations VALUES (?,?,?,?,?)",
-		j.tool, j.sid, j.key, platform.PtNow(), j.tokensSaved)
+	out := pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{{K: "hookEventName", V: "PostToolUse"}, {K: "updatedMCPToolOutput", V: j.replacement}}}}, true, false) + "\n"
+	TripwireExec(r.Snap, "INSERT OR IGNORE INTO mcp_archive_net_observations VALUES (?,?,?,?,?)",
+		j.tool, j.sid, j.key, platform.Now(), j.tokensSaved)
 	return out
 }

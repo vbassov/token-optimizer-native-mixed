@@ -4,11 +4,11 @@ package platform
 // connection gets the same open flags for its kind (read-write and created
 // when missing, or read-only, optionally a file: URI) and its busy timeout set
 // before the first statement. What differs per database is chosen by the
-// caller through SqlOpenOpts:
+// caller through SQLOpenOpts:
 //
 //   - wal: journal_mode=WAL, best effort (sqlTryWAL). Every database tokopt
 //     writes runs in WAL: trends.db, transcript-index.db, the session stores,
-//     the code-map index, the fleet database (all through SqlConnect) and the
+//     the code-map index, the fleet database (all through SQLConnect) and the
 //     cache databases. Many short hook processes, the dashboard build and the
 //     daemon use them at once; in WAL readers never wait for a writer.
 //     A wal connection whose database is in WAL also gets synchronous=NORMAL:
@@ -41,7 +41,7 @@ import (
 	"github.com/ncruces/go-sqlite3/ext/fts5"
 )
 
-type SqlOpenOpts struct {
+type SQLOpenOpts struct {
 	Busy       time.Duration // busy timeout (0: fail at once on a lock)
 	readOnly   bool          // SQLITE_OPEN_READONLY: no file is created, the journal mode is left alone
 	uri        bool          // path is a file: URI (?mode=ro, &immutable=1)
@@ -51,9 +51,9 @@ type SqlOpenOpts struct {
 	sizeLimit  bool          // journal_size_limit=64 MiB
 }
 
-// SqlOpen opens the database at path with o. A failing open or setting
+// SQLOpen opens the database at path with o. A failing open or setting
 // closes the connection and returns the error; only WAL is best effort.
-func SqlOpen(path string, o SqlOpenOpts) (*sqlite3.Conn, error) {
+func SQLOpen(path string, o SQLOpenOpts) (*sqlite3.Conn, error) {
 	flags := sqlite3.OPEN_READWRITE | sqlite3.OPEN_CREATE
 	if o.readOnly {
 		flags = sqlite3.OPEN_READONLY
@@ -103,7 +103,7 @@ func SqlOpen(path string, o SqlOpenOpts) (*sqlite3.Conn, error) {
 // concurrency. It reports whether the database is in WAL afterwards.
 func sqlTryWAL(c *sqlite3.Conn, path string) bool {
 	q := "PRAGMA journal_mode"
-	if SqlWALAllowed(path) {
+	if SQLWALAllowed(path) {
 		q += "=WAL"
 	}
 	stmt, _, err := c.Prepare(q)
@@ -114,10 +114,10 @@ func sqlTryWAL(c *sqlite3.Conn, path string) bool {
 	return stmt.Step() && strings.EqualFold(stmt.ColumnText(0), "wal")
 }
 
-// SqlWALAllowed: false for an in-memory database or a URI, and for a file on a
+// SQLWALAllowed: false for an in-memory database or a URI, and for a file on a
 // network drive, where WAL's shared memory does not work across machines. A
 // database already in WAL there stays in WAL (nothing switches it back).
-func SqlWALAllowed(path string) bool {
+func SQLWALAllowed(path string) bool {
 	if path == "" || path == ":memory:" || strings.HasPrefix(path, "file:") {
 		return false
 	}

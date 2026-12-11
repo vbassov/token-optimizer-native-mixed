@@ -25,7 +25,7 @@ const ptStoreReadDrainBudget = 200 * time.Millisecond
 // the hook keeps its time, and stops when a pass makes no progress (an event
 // that cannot be applied stays queued); whatever is left stays on disk for the
 // next drain. Errors are swallowed: the capture reads what is there.
-func drainForRead(s *store.PtStore, db *platform.SqlDB, budget time.Duration) {
+func drainForRead(s *store.PtStore, db *platform.SQLDB, budget time.Duration) {
 	dir := filepath.Join(s.StoreDir, s.Sid+".spool")
 	left := ptSpoolPending(dir)
 	if left == 0 {
@@ -64,7 +64,7 @@ func ptSpoolPending(dir string) int {
 
 // ColSpoolDrainStore is drain(store, conn, deadline=deadline): pt_store's
 // drain with the caller's absolute deadline instead of now+0.1 s.
-func ColSpoolDrainStore(s *store.PtStore, db *platform.SqlDB, deadline time.Time) error {
+func ColSpoolDrainStore(s *store.PtStore, db *platform.SQLDB, deadline time.Time) error {
 	if db.InTransaction() {
 		return nil
 	}

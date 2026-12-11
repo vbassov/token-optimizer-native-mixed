@@ -8,7 +8,7 @@ package analytics
 // are not JSON skipped), once for all five, or each detector on its own, or their native "detect"
 // projection: the records are the same in every case. Here one streaming pass feeds all five:
 // every physical line goes through detect.go's transcript.ProjectDetect (which keeps exactly the records and
-// fields the five read, raw), and the result is decoded with pyx.JsonLoads (json.loads' rules). A
+// fields the five read, raw), and the result is decoded with pyx.Loads (json.loads' rules). A
 // line Python would split at a lone "\r" is split the same way first; a line that is not valid
 // UTF-8 (errors="replace" is not reproduced) hands off.
 //
@@ -63,14 +63,14 @@ const (
 
 type dbDetectRun struct {
 	cached map[string][]any // detector name -> results served from the findings cache
-	key    pyx.JsonObj      // the cache key when this run may be stored (nil: never)
+	key    pyx.Dict         // the cache key when this run may be stored (nil: never)
 	path   string
 	size   int64
 	mtime  int64
 }
 
 // dbDetectCacheEnabled is detectors._cache_enabled().
-func dbDetectCacheEnabled(c *dbcore.DbCtx) bool {
+func dbDetectCacheEnabled(c *dbcore.Ctx) bool {
 	return c.Getenv("TOKEN_OPTIMIZER_NATIVE_INDEX") != "0" && c.Getenv("TOKEN_OPTIMIZER_DETECT_CACHE") != "0"
 }
 
@@ -99,31 +99,31 @@ func dbDetectCodeDigest() string {
 	return dbDetectDigest
 }
 
-func dbDetectFindingsDir(c *dbcore.DbCtx) string {
+func dbDetectFindingsDir(c *dbcore.Ctx) string {
 	return filepath.Join(transcript.CacheRoot(c.SnapshotDir), "detect", "findings")
 }
 
 // dbDetectEntryFile is detectors._entry_file(key).
-func dbDetectEntryFile(c *dbcore.DbCtx, normPath string) string {
+func dbDetectEntryFile(c *dbcore.Ctx, normPath string) string {
 	sum := sha1.Sum([]byte(normPath))
 	return filepath.Join(dbDetectFindingsDir(c), hex.EncodeToString(sum[:])[:24]+".json")
 }
 
 // dbDetectEntryKey is detectors._entry_key(path, st).
-func dbDetectEntryKey(path string, size, mtime int64, code string) pyx.JsonObj {
-	return pyx.JsonObj{{K: "v", V: int64(dbDetectCacheFormat)}, {K: "path", V: keepwarm.ColPathKey(path)}, {K: "size", V: size},
+func dbDetectEntryKey(path string, size, mtime int64, code string) pyx.Dict {
+	return pyx.Dict{{K: "v", V: int64(dbDetectCacheFormat)}, {K: "path", V: keepwarm.ColPathKey(path)}, {K: "size", V: size},
 		{K: "mtime_ns", V: mtime}, {K: "code", V: code}}
 }
 
 // dbDetectKeyEqual is `data.get("key") == key` for the exact JSON forms this port writes (any
 // other spelling is a miss, which only costs a recomputation).
-func dbDetectKeyEqual(got any, key pyx.JsonObj) bool {
-	g, ok := got.(pyx.JsonObj)
+func dbDetectKeyEqual(got any, key pyx.Dict) bool {
+	g, ok := got.(pyx.Dict)
 	if !ok || len(g) != len(key) {
 		return false
 	}
 	for _, kv := range key {
-		v, present := pyx.JsonObjGet(g, kv.K)
+		v, present := pyx.DictGet(g, kv.K)
 		if !present {
 			return false
 		}
@@ -143,25 +143,25 @@ func dbDetectKeyEqual(got any, key pyx.JsonObj) bool {
 }
 
 // dbDetectLookup is detectors._lookup(key): the five detectors' cached results, or nil.
-func dbDetectLookup(c *dbcore.DbCtx, key pyx.JsonObj) map[string][]any {
-	norm, _ := pyx.PtQGet(key, "path", "").(string)
+func dbDetectLookup(c *dbcore.Ctx, key pyx.Dict) map[string][]any {
+	norm, _ := pyx.DictGetOr(key, "path", "").(string)
 	data, err := os.ReadFile(dbDetectEntryFile(c, norm))
 	if err != nil || !utf8.Valid(data) {
 		return nil
 	}
-	v, err := pyx.JsonLoads(string(data))
-	d, ok := v.(pyx.JsonObj)
-	if err != nil || !ok || !dbDetectKeyEqual(pyx.PtQGet(d, "key", nil), key) {
+	v, err := pyx.Loads(string(data))
+	d, ok := v.(pyx.Dict)
+	if err != nil || !ok || !dbDetectKeyEqual(pyx.DictGetOr(d, "key", nil), key) {
 		return nil
 	}
-	results, ok := pyx.PtQGet(d, "results", nil).(pyx.JsonObj)
+	results, ok := pyx.DictGetOr(d, "results", nil).(pyx.Dict)
 	if !ok || len(results) != len(dbDetectTranscriptNames) {
 		return nil
 	}
 	out := map[string][]any{}
 	for _, kv := range results {
 		l, isList := kv.V.([]any)
-		if !isList || !dbcore.DbInList(dbDetectTranscriptNames, kv.K) {
+		if !isList || !dbcore.InList(dbDetectTranscriptNames, kv.K) {
 			return nil
 		}
 		out[kv.K] = l
@@ -186,7 +186,7 @@ func dbDetectPlain(v any) bool {
 			}
 		}
 		return true
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if !dbDetectPlain(kv.V) {
 				return false
@@ -209,35 +209,35 @@ func dbDetectDumpCompact(b *strings.Builder, v any) {
 			dbDetectDumpCompact(b, e)
 		}
 		b.WriteByte(']')
-	case pyx.JsonObj:
+	case pyx.Dict:
 		b.WriteByte('{')
 		for i, kv := range x {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			pyx.JsonDumpStr(b, kv.K, true)
+			pyx.DumpStr(b, kv.K, true)
 			b.WriteByte(':')
 			dbDetectDumpCompact(b, kv.V)
 		}
 		b.WriteByte('}')
 	default:
-		pyx.JsonDumpTo(b, v, true, false)
+		pyx.DumpTo(b, v, true, false)
 	}
 }
 
 // dbDetectStore is detectors._store(key, results).
-func dbDetectStore(c *dbcore.DbCtx, key pyx.JsonObj, fresh pyx.JsonObj) {
+func dbDetectStore(c *dbcore.Ctx, key pyx.Dict, fresh pyx.Dict) {
 	if !dbDetectPlain(fresh) {
 		return
 	}
-	norm, _ := pyx.PtQGet(key, "path", "").(string)
+	norm, _ := pyx.DictGetOr(key, "path", "").(string)
 	target := dbDetectEntryFile(c, norm)
 	dir := filepath.Dir(target)
 	if os.MkdirAll(dir, 0o777) != nil {
 		return
 	}
 	var b strings.Builder
-	dbDetectDumpCompact(&b, pyx.JsonObj{{K: "key", V: key}, {K: "results", V: fresh}})
+	dbDetectDumpCompact(&b, pyx.Dict{{K: "key", V: key}, {K: "results", V: fresh}})
 	if platform.WriteStringAtomic(target, b.String(), 0o600) != nil {
 		return
 	}
@@ -245,12 +245,12 @@ func dbDetectStore(c *dbcore.DbCtx, key pyx.JsonObj, fresh pyx.JsonObj) {
 }
 
 // dbDetectPrune is detectors._prune(folder) (once per build, as once per Python process).
-func dbDetectPrune(c *dbcore.DbCtx, dir string) {
+func dbDetectPrune(c *dbcore.Ctx, dir string) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
-	now := dbcore.DbEpoch(c.Now())
+	now := dbcore.Epoch(c.Now())
 	type aged struct {
 		age  float64
 		name string
@@ -284,9 +284,9 @@ func dbDetectPrune(c *dbcore.DbCtx, dir string) {
 
 // dbDetectBeginTranscript is detectors.begin_transcript_run(session_data): the cached results, or
 // the state needed to store fresh ones.
-func dbDetectBeginTranscript(c *dbcore.DbCtx, session pyx.JsonObj) *dbDetectRun {
+func dbDetectBeginTranscript(c *dbcore.Ctx, session pyx.Dict) *dbDetectRun {
 	run := &dbDetectRun{}
-	path, _ := pyx.PtQGet(session, "jsonl_path", "").(string)
+	path, _ := pyx.DictGetOr(session, "jsonl_path", "").(string)
 	if path == "" {
 		return run
 	}
@@ -309,17 +309,17 @@ func dbDetectBeginTranscript(c *dbcore.DbCtx, session pyx.JsonObj) *dbDetectRun 
 
 // dbDetectEndTranscript is detectors.end_transcript_run: store the fresh results when all five ran
 // to completion over one unchanged transcript.
-func dbDetectEndTranscript(c *dbcore.DbCtx, session pyx.JsonObj, run *dbDetectRun, pass *dbDetectPassResult) {
+func dbDetectEndTranscript(c *dbcore.Ctx, session pyx.Dict, run *dbDetectRun, pass *dbDetectPassResult) {
 	if run.key == nil || run.cached != nil || pass.readErr {
 		return
 	}
-	fresh := pyx.JsonObj{}
+	fresh := pyx.Dict{}
 	for _, name := range dbDetectTranscriptNames {
 		res, exc := pass.results(name)
 		if exc != "" {
 			return
 		}
-		fresh = append(fresh, pyx.JsonKV{K: name, V: res})
+		fresh = append(fresh, pyx.DictItem{K: name, V: res})
 	}
 	st, err := os.Stat(run.path)
 	if err != nil || st.Size() != run.size || st.ModTime().UnixNano() != run.mtime {
@@ -376,9 +376,9 @@ func (p *dbDetectPassResult) raise(i int, exc string) {
 }
 
 // dbDetectTranscriptPass reads session["jsonl_path"] once for the five detectors.
-func dbDetectTranscriptPass(c *dbcore.DbCtx, session pyx.JsonObj) *dbDetectPassResult {
+func dbDetectTranscriptPass(c *dbcore.Ctx, session pyx.Dict) *dbDetectPassResult {
 	p := &dbDetectPassResult{rcCount: map[dbDetectRetryKey]int64{}, wtWasted: pyx.I(0)}
-	path, _ := pyx.PtQGet(session, "jsonl_path", "").(string)
+	path, _ := pyx.DictGetOr(session, "jsonl_path", "").(string)
 	if path == "" {
 		return p // each detector returns [] without reading
 	}
@@ -408,7 +408,7 @@ func dbDetectTranscriptPass(c *dbcore.DbCtx, session pyx.JsonObj) *dbDetectPassR
 func (p *dbDetectPassResult) line(line []byte) {
 	if transcript.TextLineUnsafe(line) {
 		if !utf8.Valid(line) {
-			pyx.PtQFail("db_detect_transcript_not_utf8")
+			pyx.Fail("db_detect_transcript_not_utf8")
 		}
 		for _, l := range quality.PtQUniversalLines(line) {
 			p.decode(l)
@@ -422,9 +422,9 @@ func (p *dbDetectPassResult) line(line []byte) {
 }
 
 func (p *dbDetectPassResult) decode(b []byte) {
-	v, err := pyx.JsonLoads(string(b))
+	v, err := pyx.Loads(string(b))
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("db_detect_transcript_json_unsure")
+		pyx.Fail("db_detect_transcript_json_unsure")
 	}
 	if err != nil {
 		return // json.JSONDecodeError: skipped
@@ -433,14 +433,14 @@ func (p *dbDetectPassResult) decode(b []byte) {
 }
 
 func (p *dbDetectPassResult) record(v any) {
-	rec, ok := v.(pyx.JsonObj)
+	rec, ok := v.(pyx.Dict)
 	if !ok {
 		for i := range dbDetCount {
 			p.raise(i, "AttributeError: record has no attribute 'get'")
 		}
 		return
 	}
-	typ, _ := pyx.PtQGet(rec, "type", nil).(string)
+	typ, _ := pyx.DictGetOr(rec, "type", nil).(string)
 	switch typ {
 	case "tool_result":
 		p.toolResult(rec)
@@ -451,11 +451,11 @@ func (p *dbDetectPassResult) record(v any) {
 	}
 }
 
-func (p *dbDetectPassResult) toolResult(rec pyx.JsonObj) {
+func (p *dbDetectPassResult) toolResult(rec pyx.Dict) {
 	if !p.alive(dbDetRetry) && !p.alive(dbDetCascade) {
 		return
 	}
-	content := pyx.PtQGet(rec, "content", "")
+	content := pyx.DictGetOr(rec, "content", "")
 	text, isStr := content.(string)
 	if !isStr {
 		text = pyx.RuneHead(DbDetectRepr(content), 500)
@@ -465,7 +465,7 @@ func (p *dbDetectPassResult) toolResult(rec pyx.JsonObj) {
 		p.rcLastErr = true
 	}
 	if p.alive(dbDetCascade) {
-		if pyx.PtQTruthy(pyx.PtQGet(rec, "is_error", false)) || hasError {
+		if pyx.PtQTruthy(pyx.DictGetOr(rec, "is_error", false)) || hasError {
 			p.tcRun++
 		} else {
 			if p.tcRun >= 4 {
@@ -476,11 +476,11 @@ func (p *dbDetectPassResult) toolResult(rec pyx.JsonObj) {
 	}
 }
 
-func (p *dbDetectPassResult) assistant(rec pyx.JsonObj) {
+func (p *dbDetectPassResult) assistant(rec pyx.Dict) {
 	if !p.alive(dbDetRetry) && !p.alive(dbDetThinking) {
 		return
 	}
-	msg, ok := pyx.PtQGet(rec, "message", pyx.JsonObj{}).(pyx.JsonObj)
+	msg, ok := pyx.DictGetOr(rec, "message", pyx.Dict{}).(pyx.Dict)
 	if !ok {
 		p.raise(dbDetRetry, "AttributeError: message has no attribute 'get'")
 		p.raise(dbDetThinking, "AttributeError: message has no attribute 'get'")
@@ -495,29 +495,29 @@ func (p *dbDetectPassResult) assistant(rec pyx.JsonObj) {
 }
 
 // retryBlocks is retry_churn's tool_use loop over one assistant message.
-func (p *dbDetectPassResult) retryBlocks(msg pyx.JsonObj) {
-	content, ok := pyx.PtQGet(msg, "content", []any{}).([]any)
+func (p *dbDetectPassResult) retryBlocks(msg pyx.Dict) {
+	content, ok := pyx.DictGetOr(msg, "content", []any{}).([]any)
 	if !ok {
 		return
 	}
 	for _, b := range content {
-		blk, ok := b.(pyx.JsonObj)
-		if !ok || pyx.PtQGet(blk, "type", nil) != "tool_use" {
+		blk, ok := b.(pyx.Dict)
+		if !ok || pyx.DictGetOr(blk, "type", nil) != "tool_use" {
 			continue
 		}
-		name := pyx.PtQGet(blk, "name", "")
-		inpKey := pyx.RuneHead(dbDetectStr(pyx.PtQGet(blk, "input", pyx.JsonObj{})), 200)
+		name := pyx.DictGetOr(blk, "name", "")
+		inpKey := pyx.RuneHead(dbDetectStr(pyx.DictGetOr(blk, "input", pyx.Dict{})), 200)
 		key := dbDetectRetryKey{inp: inpKey}
 		switch x := name.(type) {
 		case string:
 			key.name = x
 		case nil:
 			key.none = true
-		case []any, pyx.JsonObj:
+		case []any, pyx.Dict:
 			p.raise(dbDetRetry, "TypeError: unhashable tool name")
 			return
 		default:
-			pyx.PtQFail("db_detect_retry_tool_name_type") // 1 == 1.0 == True as dict keys: not reproduced
+			pyx.Fail("db_detect_retry_tool_name_type") // 1 == 1.0 == True as dict keys: not reproduced
 		}
 		if _, seen := p.rcCount[key]; !seen {
 			p.rcKeys = append(p.rcKeys, key)
@@ -533,31 +533,31 @@ func (p *dbDetectPassResult) retryBlocks(msg pyx.JsonObj) {
 }
 
 // thinking is wasteful_thinking's step for one assistant message.
-func (p *dbDetectPassResult) thinking(msg pyx.JsonObj) {
-	usage := pyx.PtQGet(msg, "usage", pyx.JsonObj{})
+func (p *dbDetectPassResult) thinking(msg pyx.Dict) {
+	usage := pyx.DictGetOr(msg, "usage", pyx.Dict{})
 	if !pyx.PtQTruthy(usage) {
 		return
 	}
-	u, ok := usage.(pyx.JsonObj)
+	u, ok := usage.(pyx.Dict)
 	if !ok {
 		p.raise(dbDetThinking, "AttributeError: usage has no attribute 'get'")
 		return
 	}
-	thinking := pyx.PtQGet(u, "thinking_tokens", int64(0))
+	thinking := pyx.DictGetOr(u, "thinking_tokens", int64(0))
 	if !pyx.PtQTruthy(thinking) {
-		thinking = pyx.PtQGet(u, "internal_reasoning_tokens", int64(0))
+		thinking = pyx.DictGetOr(u, "internal_reasoning_tokens", int64(0))
 		if !pyx.PtQTruthy(thinking) {
 			thinking = int64(0)
 		}
 	}
-	output := pyx.PtQGet(u, "output_tokens", int64(0))
+	output := pyx.DictGetOr(u, "output_tokens", int64(0))
 	if dbDetectIsZero(thinking) || dbDetectIsZero(output) {
 		return
 	}
-	tn, ok1 := pyx.PtQNumOf(thinking)
-	on, ok2 := pyx.PtQNumOf(output)
+	tn, ok1 := pyx.NumOf(thinking)
+	on, ok2 := pyx.NumOf(output)
 	if !ok1 || !ok2 {
-		pyx.PtQFail("db_detect_thinking_tokens_not_number") // str/list arithmetic: not reproduced
+		pyx.Fail("db_detect_thinking_tokens_not_number") // str/list arithmetic: not reproduced
 	}
 	if pyx.LE(tn, pyx.MulN(pyx.I(4), on)) {
 		return
@@ -566,14 +566,14 @@ func (p *dbDetectPassResult) thinking(msg pyx.JsonObj) {
 	p.wtWasted = pyx.AddN(p.wtWasted, pyx.SubN(tn, on))
 }
 
-func (p *dbDetectPassResult) user(rec pyx.JsonObj) {
+func (p *dbDetectPassResult) user(rec pyx.Dict) {
 	if !p.alive(dbDetLooping) && !p.alive(dbDetDecomp) {
 		return
 	}
-	msg := pyx.PtQGet(rec, "message", pyx.JsonObj{})
+	msg := pyx.DictGetOr(rec, "message", pyx.Dict{})
 	content := msg
-	if m, ok := msg.(pyx.JsonObj); ok {
-		content = pyx.PtQGet(m, "content", nil)
+	if m, ok := msg.(pyx.Dict); ok {
+		content = pyx.DictGetOr(m, "content", nil)
 	}
 	if p.alive(dbDetLooping) {
 		p.looping(content)
@@ -592,11 +592,11 @@ func (p *dbDetectPassResult) looping(content any) {
 		}
 	case []any:
 		for _, b := range c {
-			blk, ok := b.(pyx.JsonObj)
-			if !ok || pyx.PtQGet(blk, "type", nil) != "text" {
+			blk, ok := b.(pyx.Dict)
+			if !ok || pyx.DictGetOr(blk, "type", nil) != "text" {
 				continue
 			}
-			switch t := pyx.PtQGet(blk, "text", "").(type) {
+			switch t := pyx.DictGetOr(blk, "text", "").(type) {
 			case string:
 				if pyx.RuneLen(t) > 10 {
 					p.lpMsgs = append(p.lpMsgs, pyx.RuneHead(t, 500))
@@ -607,7 +607,7 @@ func (p *dbDetectPassResult) looping(content any) {
 					p.lpMsgs = append(p.lpMsgs, false) // a list: .lower() raises later
 					return
 				}
-			case pyx.JsonObj:
+			case pyx.Dict:
 				if len(t) > 10 {
 					p.raise(dbDetLooping, "TypeError: dict slice")
 					return
@@ -632,7 +632,7 @@ func dbDetectImperative() *regexp2.Regexp {
 			`move|rename|replace|install|run|convert|merge|split|extract)\b`, pyx.ReI)
 	})
 	if dbDetectImperativeRe == nil {
-		pyx.PtQFail("db_detect_imperative_regex")
+		pyx.Fail("db_detect_imperative_regex")
 	}
 	return dbDetectImperativeRe
 }
@@ -645,9 +645,9 @@ func (p *dbDetectPassResult) decomposition(content any) {
 		text = c
 	case []any:
 		for _, b := range c {
-			blk, ok := b.(pyx.JsonObj)
-			if ok && pyx.PtQGet(blk, "type", nil) == "text" {
-				text = pyx.PtQGet(blk, "text", "")
+			blk, ok := b.(pyx.Dict)
+			if ok && pyx.DictGetOr(blk, "type", nil) == "text" {
+				text = pyx.DictGetOr(blk, "text", "")
 				break
 			}
 		}
@@ -664,7 +664,7 @@ func (p *dbDetectPassResult) decomposition(content any) {
 		return
 	}
 	if pyx.UnicodeRisky(s) {
-		pyx.PtQFail("db_detect_imperative_unicode") // \b follows the Unicode tables
+		pyx.Fail("db_detect_imperative_unicode") // \b follows the Unicode tables
 	}
 	verbs := map[string]bool{}
 	for _, m := range pyx.ReFindAll(dbDetectImperative(), s) {

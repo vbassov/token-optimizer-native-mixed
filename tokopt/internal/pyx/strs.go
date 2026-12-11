@@ -117,7 +117,7 @@ func PyTruthy(v any) bool {
 	return true
 }
 
-func PtASCII(s string) bool {
+func ASCII(s string) bool {
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
 			return false
@@ -126,9 +126,9 @@ func PtASCII(s string) bool {
 	return true
 }
 
-// PtASCIIDigits: the matched \d+ is plain ASCII (int() of other Unicode
+// ASCIIDigits: the matched \d+ is plain ASCII (int() of other Unicode
 // digits is not reproduced). nonZero reports int(s) != 0.
-func PtASCIIDigits(s string) (ok, nonZero bool) {
+func ASCIIDigits(s string) (ok, nonZero bool) {
 	for i := 0; i < len(s); i++ {
 		if s[i] < '0' || s[i] > '9' {
 			return false, false
@@ -137,8 +137,8 @@ func PtASCIIDigits(s string) (ok, nonZero bool) {
 	return s != "", strings.TrimLeft(s, "0") != ""
 }
 
-// PtEstimateTokens is token_estimate.estimate_tokens.
-func PtEstimateTokens(text string) int64 {
+// EstimateTokens is token_estimate.estimate_tokens.
+func EstimateTokens(text string) int64 {
 	if text == "" {
 		return 0
 	}
@@ -160,8 +160,8 @@ func PtEstimateTokens(text string) int64 {
 	return max(1, int64(math.Ceil(float64(n-cjk)/3.3))+int64(math.Ceil(float64(cjk)*1.0)))
 }
 
-// PtPyNowISO is datetime.now().isoformat() (local, naive).
-func PtPyNowISO(t time.Time) string {
+// PyNowISO is datetime.now().isoformat() (local, naive).
+func PyNowISO(t time.Time) string {
 	s := t.Format("2006-01-02T15:04:05")
 	if us := t.Nanosecond() / 1000; us != 0 {
 		s += "." + LeftPad6(us)
@@ -214,13 +214,13 @@ func SplitLines(s string) []string {
 	return out
 }
 
-// PtQPyLower is str.lower() (hook_text.go).
-func PtQPyLower(s string) string { return HookLower(s) }
+// PyLower is str.lower() (hook_text.go).
+func PyLower(s string) string { return HookLower(s) }
 
 func Itoa64(n int64) string { return strconv.FormatInt(n, 10) }
 
-// PtThousands is format(n, ",").
-func PtThousands(n int) string {
+// Thousands is format(n, ",").
+func Thousands(n int) string {
 	s := strconv.Itoa(n)
 	neg := strings.HasPrefix(s, "-")
 	s = strings.TrimPrefix(s, "-")

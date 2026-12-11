@@ -58,8 +58,8 @@ func (d *ptQCkDec) list(v any, what string) []any {
 	return l
 }
 
-func (d *ptQCkDec) obj(v any, what string) pyx.JsonObj {
-	o, ok := v.(pyx.JsonObj)
+func (d *ptQCkDec) obj(v any, what string) pyx.Dict {
+	o, ok := v.(pyx.Dict)
 	if !ok {
 		d.fail("checkpoint " + what + " that is not a dict")
 	}
@@ -75,7 +75,7 @@ func (d *ptQCkDec) flag(v any, what string) bool {
 }
 
 // ptQCkKeys: o holds keys in this order, plus at most extra keys after them.
-func ptQCkKeys(o pyx.JsonObj, keys []string, extra int) bool {
+func ptQCkKeys(o pyx.Dict, keys []string, extra int) bool {
 	if len(o) < len(keys) || len(o) > len(keys)+extra {
 		return false
 	}
@@ -91,12 +91,12 @@ func ptQCkKeys(o pyx.JsonObj, keys []string, extra int) bool {
 // and the offset to go on from, or false ("seek(0), return None"): parse from
 // the start.
 func (t *ptQTranscript) restore(cp any) (*ptQRec, int64, bool) {
-	c, ok := cp.(pyx.JsonObj)
+	c, ok := cp.(pyx.Dict)
 	if !ok {
 		return nil, 0, false // TypeError on checkpoint['offset']
 	}
 	d := &ptQCkDec{}
-	offV, ok := pyx.JsonObjGet(c, "offset")
+	offV, ok := pyx.DictGet(c, "offset")
 	if !ok {
 		return nil, 0, false // KeyError
 	}
@@ -105,7 +105,7 @@ func (t *ptQTranscript) restore(cp any) (*ptQRec, int64, bool) {
 		return nil, 0, false
 	}
 	for _, k := range []string{"device", "inode"} {
-		v, ok := pyx.JsonObjGet(c, k)
+		v, ok := pyx.DictGet(c, k)
 		if !ok {
 			return nil, 0, false
 		}
@@ -117,14 +117,14 @@ func (t *ptQTranscript) restore(cp any) (*ptQRec, int64, bool) {
 			return nil, 0, false // st_dev != checkpoint['device'] (a non-int is unequal too)
 		}
 	}
-	anchor, ok := pyx.JsonObjGet(c, "anchor")
+	anchor, ok := pyx.DictGet(c, "anchor")
 	if !ok {
 		return nil, 0, false
 	}
 	if s, isStr := anchor.(string); !isStr || s != t.anchor(offset) {
 		return nil, 0, false
 	}
-	recV, ok := pyx.JsonObjGet(c, "rec")
+	recV, ok := pyx.DictGet(c, "rec")
 	if !ok {
 		return nil, 0, false
 	}
@@ -143,10 +143,10 @@ type ptQCkValues struct {
 }
 
 // ptQCkValuesOf reads them; false: the checkpoint is not used.
-func ptQCkValuesOf(c pyx.JsonObj) (ptQCkValues, bool) {
+func ptQCkValuesOf(c pyx.Dict) (ptQCkValues, bool) {
 	d := &ptQCkDec{}
 	get := func(k string) any {
-		v, ok := pyx.JsonObjGet(c, k)
+		v, ok := pyx.DictGet(c, k)
 		if !ok {
 			d.fail("checkpoint without " + k)
 		}
@@ -168,7 +168,7 @@ var ptQRecKeys = []string{"pending", "completed", "seg", "seg_completed", "seg_i
 // rec rebuilds the tracker from its JSON snapshot, re-linking the calls that
 // appear in several collections (key (id, line), first wins).
 func (d *ptQCkDec) rec(v any) *ptQRec {
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok || !ptQCkKeys(o, ptQRecKeys, 0) {
 		d.fail("checkpoint rec of an unexpected shape")
 		return nil
@@ -220,7 +220,7 @@ func (d *ptQCkDec) rec(v any) *ptQRec {
 		r.open = d.open(o[10].V, link)
 	}
 	for _, n := range d.list(o[11].V, "notices") {
-		nd, ok := n.(pyx.JsonObj)
+		nd, ok := n.(pyx.Dict)
 		if !ok || !ptQCkKeys(nd, []string{"seg", "kind", "line"}, 0) {
 			d.fail("checkpoint notice of an unexpected shape")
 			continue
@@ -247,7 +247,7 @@ var ptQCallKeys = []string{"id", "line", "seg", "ts", "name", "sig", "edit_versi
 	"error", "shell_nonzero"}
 
 func (d *ptQCkDec) call(v any) *ptQCall {
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok || !ptQCkKeys(o, ptQCallKeys, 1) {
 		d.fail("checkpoint call of an unexpected shape")
 		return nil
@@ -276,7 +276,7 @@ var ptQOpenKeys = []string{"boundary_id", "ordinal", "line", "ts", "trigger", "p
 	"restore_transcript", "restore_line", "capture_notice", "window_data"}
 
 func (d *ptQCkDec) open(v any, link func(any) *ptQCall) *ptQOpen {
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok || !ptQCkKeys(o, ptQOpenKeys, 0) {
 		d.fail("checkpoint open boundary of an unexpected shape")
 		return nil

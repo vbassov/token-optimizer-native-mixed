@@ -21,23 +21,23 @@ import (
 
 // dbCoachHistory is the `if trends and trends.get("daily")` block: the history dict; it adds
 // its patterns to s.
-func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj {
-	history := pyx.JsonObj{}
+func dbCoachHistory(c *dbcore.Ctx, t pyx.Dict, s *dbCoachState) pyx.Dict {
+	history := pyx.Dict{}
 	daily := DbCoachList(DbCoachMust(t, "daily"), "daily")
-	qt := DbCoachList(pyx.PtQGet(t, "quality_trend", []any{}), "quality_trend")
+	qt := DbCoachList(pyx.DictGetOr(t, "quality_trend", []any{}), "quality_trend")
 
-	var recent, older []pyx.JsonObj
+	var recent, older []pyx.Dict
 	for i, dv := range daily {
-		d, ok := dv.(pyx.JsonObj)
+		d, ok := dv.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("db_coach_daily_not_dict")
+			pyx.Fail("db_coach_daily_not_dict")
 		}
-		for _, sv := range DbCoachList(pyx.PtQGet(d, "session_details", []any{}), "session_details") {
-			sd, ok := sv.(pyx.JsonObj)
+		for _, sv := range DbCoachList(pyx.DictGetOr(d, "session_details", []any{}), "session_details") {
+			sd, ok := sv.(pyx.Dict)
 			if !ok {
-				pyx.PtQFail("db_coach_session_detail_not_dict")
+				pyx.Fail("db_coach_session_detail_not_dict")
 			}
-			if pyx.PtQTruthy(pyx.PtQGet(sd, "continuation", nil)) {
+			if pyx.PtQTruthy(pyx.DictGetOr(sd, "continuation", nil)) {
 				continue
 			}
 			if i < 7 {
@@ -48,10 +48,10 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		}
 	}
 	// [s.get(key, 0) for s in sessions if s.get(key)]
-	truthyVals := func(sessions []pyx.JsonObj, key string) []pyx.Num {
+	truthyVals := func(sessions []pyx.Dict, key string) []pyx.Num {
 		var out []pyx.Num
 		for _, sd := range sessions {
-			if v := pyx.PtQGet(sd, key, nil); pyx.PtQTruthy(v) {
+			if v := pyx.DictGetOr(sd, key, nil); pyx.PtQTruthy(v) {
 				out = append(out, DbCoachNum(v, key))
 			}
 		}
@@ -63,17 +63,17 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		avgQ := func(items []any) pyx.Num {
 			vals := make([]pyx.Num, len(items))
 			for i, it := range items {
-				d, ok := it.(pyx.JsonObj)
+				d, ok := it.(pyx.Dict)
 				if !ok {
-					pyx.PtQFail("db_coach_quality_trend_not_dict")
+					pyx.Fail("db_coach_quality_trend_not_dict")
 				}
 				vals[i] = DbCoachNum(DbCoachMust(d, "avg_quality"), "avg_quality")
 			}
 			return DbCoachAvg(vals)
 		}
 		recentQ, priorQ := avgQ(qt[len(qt)-7:]), avgQ(qt[:len(qt)-7])
-		history = append(history, pyx.JsonKV{K: "quality_recent_avg", V: pyx.RoundN(recentQ, 1).Value()},
-			pyx.JsonKV{K: "quality_prior_avg", V: pyx.RoundN(priorQ, 1).Value()})
+		history = append(history, pyx.DictItem{K: "quality_recent_avg", V: pyx.RoundN(recentQ, 1).Value()},
+			pyx.DictItem{K: "quality_prior_avg", V: pyx.RoundN(priorQ, 1).Value()})
 		delta := pyx.SubN(priorQ, recentQ)
 		switch {
 		case pyx.GT(delta, pyx.I(10)):
@@ -95,8 +95,8 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		rd, od := truthyVals(recent, "duration_minutes"), truthyVals(older, "duration_minutes")
 		if len(rd) > 0 && len(od) > 0 {
 			rAvg, oAvg := DbCoachAvg(rd), DbCoachAvg(od)
-			history = append(history, pyx.JsonKV{K: "duration_recent_avg", V: pyx.RoundN(rAvg, 1).Value()},
-				pyx.JsonKV{K: "duration_prior_avg", V: pyx.RoundN(oAvg, 1).Value()})
+			history = append(history, pyx.DictItem{K: "duration_recent_avg", V: pyx.RoundN(rAvg, 1).Value()},
+				pyx.DictItem{K: "duration_prior_avg", V: pyx.RoundN(oAvg, 1).Value()})
 			if pyx.GT(rAvg, pyx.MulN(oAvg, pyx.Fl(1.5))) && pyx.GT(rAvg, pyx.I(60)) {
 				rt, ot := truthyVals(recent, "input_tokens"), truthyVals(older, "input_tokens")
 				grew := len(rt) > 0 && len(ot) > 0 && pyx.GT(DbCoachAvg(rt), pyx.MulN(DbCoachAvg(ot), pyx.Fl(1.25)))
@@ -122,7 +122,7 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 	// 3. Cache hit rate (model-switch aware).
 	var multi int64
 	for _, sd := range recent {
-		if pyx.GT(DbCoachNum(pyx.PtQGet(sd, "model_count", int64(1)), "model_count"), pyx.I(1)) {
+		if pyx.GT(DbCoachNum(pyx.DictGetOr(sd, "model_count", int64(1)), "model_count"), pyx.I(1)) {
 			multi++
 		}
 	}
@@ -130,13 +130,13 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 	if len(recent) > 0 {
 		multiPct = pyx.MulN(pyx.DivN(pyx.I(multi), pyx.I(int64(len(recent)))), pyx.I(100))
 	}
-	history = append(history, pyx.JsonKV{K: "multi_model_session_pct", V: pyx.RoundN(multiPct, 1).Value()})
+	history = append(history, pyx.DictItem{K: "multi_model_session_pct", V: pyx.RoundN(multiPct, 1).Value()})
 	if len(recent) > 0 && len(older) > 0 {
 		// [s.get("cache_hit_rate", 0) for s in sessions if s.get("cache_hit_rate") is not None]
-		hits := func(sessions []pyx.JsonObj) []pyx.Num {
+		hits := func(sessions []pyx.Dict) []pyx.Num {
 			var out []pyx.Num
 			for _, sd := range sessions {
-				if v := pyx.PtQGet(sd, "cache_hit_rate", nil); v != nil {
+				if v := pyx.DictGetOr(sd, "cache_hit_rate", nil); v != nil {
 					out = append(out, DbCoachNum(v, "cache_hit_rate"))
 				}
 			}
@@ -145,8 +145,8 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		rc, oc := hits(recent), hits(older)
 		if len(rc) > 0 && len(oc) > 0 {
 			rAvg, oAvg := DbCoachAvg(rc), DbCoachAvg(oc)
-			history = append(history, pyx.JsonKV{K: "cache_hit_recent_avg", V: pyx.RoundN(rAvg, 3).Value()},
-				pyx.JsonKV{K: "cache_hit_prior_avg", V: pyx.RoundN(oAvg, 3).Value()})
+			history = append(history, pyx.DictItem{K: "cache_hit_recent_avg", V: pyx.RoundN(rAvg, 3).Value()},
+				pyx.DictItem{K: "cache_hit_prior_avg", V: pyx.RoundN(oAvg, 3).Value()})
 			if pyx.GT(pyx.SubN(oAvg, rAvg), pyx.Fl(0.10)) && pyx.GT(oAvg, pyx.Fl(0.4)) {
 				if pyx.GT(multiPct, pyx.I(25)) {
 					s.addBad("Cache Hit Rate Dropping (Model Switches)", "low",
@@ -173,17 +173,17 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 	// 4. Grade distribution.
 	var grades []any
 	for _, sd := range recent {
-		if g := pyx.PtQGet(sd, "quality_grade", nil); pyx.PtQTruthy(g) {
+		if g := pyx.DictGetOr(sd, "quality_grade", nil); pyx.PtQTruthy(g) {
 			grades = append(grades, g)
 		}
 	}
 	if len(grades) >= 5 {
 		var low int64
-		dist := pyx.JsonObj{}
+		dist := pyx.Dict{}
 		for _, g := range grades {
 			gs, ok := g.(string)
 			if !ok {
-				pyx.PtQFail("db_coach_grade_not_str") // a non-str dict key
+				pyx.Fail("db_coach_grade_not_str") // a non-str dict key
 			}
 			if gs == "D" || gs == "F" {
 				low++
@@ -191,9 +191,9 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		}
 		dPct := pyx.MulN(pyx.DivN(pyx.I(low), pyx.I(int64(len(grades)))), pyx.I(100))
 		for _, g := range grades {
-			dist = collect.ColCountKey(dist, g.(string))
+			dist = collect.CountKey(dist, g.(string))
 		}
-		history = append(history, pyx.JsonKV{K: "grade_d_pct_recent", V: pyx.RoundN(dPct, 1).Value()}, pyx.JsonKV{K: "grade_distribution", V: dist})
+		history = append(history, pyx.DictItem{K: "grade_d_pct_recent", V: pyx.RoundN(dPct, 1).Value()}, pyx.DictItem{K: "grade_distribution", V: dist})
 		detail := DbCoachFixed(dPct, 0) + "% of recent sessions scored D or below"
 		switch {
 		case pyx.GT(dPct, pyx.I(50)):
@@ -211,14 +211,14 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 	}
 
 	// 5. Cost awareness.
-	if tc := pyx.PtQGet(t, "total_cost_usd", nil); pyx.PtQTruthy(tc) {
+	if tc := pyx.DictGetOr(t, "total_cost_usd", nil); pyx.PtQTruthy(tc) {
 		total := DbCoachNum(tc, "total_cost_usd")
-		period := pyx.PtQGet(t, "period_days", int64(30))
-		sessionsV := pyx.PtQGet(t, "session_count", int64(1))
+		period := pyx.DictGetOr(t, "period_days", int64(30))
+		sessionsV := pyx.DictGetOr(t, "session_count", int64(1))
 		perSession := pyx.DivN(total, pyx.MaxN(DbCoachNum(sessionsV, "session_count"), pyx.I(1)))
-		history = append(history, pyx.JsonKV{K: "total_cost_usd", V: pyx.RoundN(total, 2).Value()},
-			pyx.JsonKV{K: "cost_per_session_usd", V: pyx.RoundN(perSession, 4).Value()},
-			pyx.JsonKV{K: "sessions_in_period", V: sessionsV})
+		history = append(history, pyx.DictItem{K: "total_cost_usd", V: pyx.RoundN(total, 2).Value()},
+			pyx.DictItem{K: "cost_per_session_usd", V: pyx.RoundN(perSession, 4).Value()},
+			pyx.DictItem{K: "sessions_in_period", V: sessionsV})
 		if pyx.GT(perSession, pyx.Fl(2.0)) {
 			s.addBad("High Cost Per Session", "medium",
 				"Estimated API-equivalent cost: $"+DbCoachFixed(perSession, 2)+"/session ($"+DbCoachFixed(total, 2)+
@@ -233,7 +233,7 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 	type pair struct{ d, q pyx.Num }
 	var pairs []pair
 	for _, sd := range recent {
-		dv, qv := pyx.PtQGet(sd, "duration_minutes", nil), pyx.PtQGet(sd, "quality_score", nil)
+		dv, qv := pyx.DictGetOr(sd, "duration_minutes", nil), pyx.DictGetOr(sd, "quality_score", nil)
 		if pyx.PtQTruthy(dv) && pyx.PtQTruthy(qv) {
 			pairs = append(pairs, pair{DbCoachNum(dv, "duration_minutes"), DbCoachNum(qv, "quality_score")})
 		}
@@ -250,10 +250,10 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 		}
 		if len(short) > 0 && len(long) > 0 {
 			sAvg, lAvg := DbCoachAvg(short), DbCoachAvg(long)
-			history = append(history, pyx.JsonKV{K: "quality_short_sessions", V: pyx.RoundN(sAvg, 1).Value()},
-				pyx.JsonKV{K: "quality_long_sessions", V: pyx.RoundN(lAvg, 1).Value()})
+			history = append(history, pyx.DictItem{K: "quality_short_sessions", V: pyx.RoundN(sAvg, 1).Value()},
+				pyx.DictItem{K: "quality_long_sessions", V: pyx.RoundN(lAvg, 1).Value()})
 			if pyx.GT(pyx.SubN(sAvg, lAvg), pyx.I(15)) {
-				history = append(history, pyx.JsonKV{K: "optimal_session_hint",
+				history = append(history, pyx.DictItem{K: "optimal_session_hint",
 					V: "Sessions under 60 min score significantly higher. Consider breaking long tasks into focused sessions"})
 			}
 		}
@@ -261,8 +261,8 @@ func dbCoachHistory(c *dbcore.DbCtx, t pyx.JsonObj, s *dbCoachState) pyx.JsonObj
 
 	// 7. Compression effectiveness.
 	if available, measured, opportunity := dbCoachCompressionCoverage(c); available {
-		history = append(history, pyx.JsonKV{K: "compression_measured_saved", V: measured.Value()},
-			pyx.JsonKV{K: "compression_opportunity_tokens", V: opportunity.Value()})
+		history = append(history, pyx.DictItem{K: "compression_measured_saved", V: measured.Value()},
+			pyx.DictItem{K: "compression_opportunity_tokens", V: opportunity.Value()})
 		if pyx.GT(opportunity, pyx.MulN(measured, pyx.I(2))) && pyx.GT(opportunity, pyx.I(100_000)) {
 			s.addBad("Compression Opportunity Gap", "low",
 				DbCoachComma(opportunity)+" tokens of shadow-only savings vs "+DbCoachComma(measured)+
@@ -299,19 +299,19 @@ var DbCoachNonSavingsFeatures = map[string]bool{
 // dbCoachCompressionCoverage is what generate_coach_data reads of
 // _get_compression_coverage(days=30): "available" and the tokens_saved sums of the measured and
 // opportunity tiers (each tier sorted by events, descending, as the summed lists are).
-func dbCoachCompressionCoverage(c *dbcore.DbCtx) (available bool, measured, opportunity pyx.Num) {
+func dbCoachCompressionCoverage(c *dbcore.Ctx) (available bool, measured, opportunity pyx.Num) {
 	DbCountedInitDB(c) // conn = _init_trends_db()
 	db, err := c.DB()
 	if err != nil {
-		pyx.PtQFail("db_coach_trends_db_unreadable")
+		pyx.Fail("db_coach_trends_db_unreadable")
 	}
 	if !store.ColEnsureCountedViews(db) {
-		pyx.PtQFail("db_coach_counted_views_unavailable") // Python's own connection creates them
+		pyx.Fail("db_coach_counted_views_unavailable") // Python's own connection creates them
 	}
 	lt := c.Now().In(c.Loc)
 	wall := time.Date(lt.Year(), lt.Month(), lt.Day(), lt.Hour(), lt.Minute(), lt.Second(),
 		lt.Nanosecond()/1000*1000, time.UTC).AddDate(0, 0, -30)
-	cutoff := dbcore.DbISOFormat(wall, time.UTC) // (datetime.now() - timedelta(days=30)).isoformat()
+	cutoff := dbcore.ISOFormat(wall, time.UTC) // (datetime.now() - timedelta(days=30)).isoformat()
 	rows, err := db.Query("SELECT feature, tier, COUNT(*) as cnt, "+
 		"SUM(original_tokens) as orig, SUM(compressed_tokens) as comp, "+
 		"AVG(compression_ratio) as avg_ratio, "+
@@ -319,15 +319,15 @@ func dbCoachCompressionCoverage(c *dbcore.DbCtx) (available bool, measured, oppo
 		"FROM "+store.ColCountedSources["compression_events"][0]+" WHERE timestamp >= ? "+
 		"GROUP BY feature, tier", cutoff)
 	if err != nil {
-		pyx.PtQFail("db_coach_compression_coverage_query") // Python's connection would report it as "error"
+		pyx.Fail("db_coach_compression_coverage_query") // Python's connection would report it as "error"
 	}
 	orZero := func(v any) pyx.Num {
 		if v == nil {
 			return pyx.I(0)
 		}
-		n, ok := pyx.PtQNumOf(v)
+		n, ok := pyx.NumOf(v)
 		if !ok {
-			pyx.PtQFail("db_coach_coverage_not_number")
+			pyx.Fail("db_coach_coverage_not_number")
 		}
 		return n
 	}

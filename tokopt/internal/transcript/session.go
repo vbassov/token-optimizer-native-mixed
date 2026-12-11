@@ -35,7 +35,7 @@ func (o *ordInt) add(k string, d int64) {
 func (o *ordInt) encode() []byte {
 	out := make(pyx.Obj, len(o.keys))
 	for i, k := range o.keys {
-		out[i] = pyx.Kv{K: k, V: pyx.JsonInt(o.vals[k])}
+		out[i] = pyx.Kv{K: k, V: pyx.JSONInt(o.vals[k])}
 	}
 	return out.Encode()
 }
@@ -52,8 +52,8 @@ func (m *modelBuckets) addReq(b Buckets) {
 }
 
 func (m *modelBuckets) encode() []byte {
-	return pyx.Obj{{K: "fresh_input", V: pyx.JsonInt(m.fresh)}, {K: "cache_read", V: pyx.JsonInt(m.cr)}, {K: "cache_create", V: pyx.JsonInt(m.cc)},
-		{K: "cache_create_1h", V: pyx.JsonInt(m.cc1h)}, {K: "cache_create_5m", V: pyx.JsonInt(m.cc5m)}, {K: "output", V: pyx.JsonInt(m.out)}}.Encode()
+	return pyx.Obj{{K: "fresh_input", V: pyx.JSONInt(m.fresh)}, {K: "cache_read", V: pyx.JSONInt(m.cr)}, {K: "cache_create", V: pyx.JSONInt(m.cc)},
+		{K: "cache_create_1h", V: pyx.JSONInt(m.cc1h)}, {K: "cache_create_5m", V: pyx.JSONInt(m.cc5m)}, {K: "output", V: pyx.JSONInt(m.out)}}.Encode()
 }
 
 // ordBuckets is a str->modelBuckets dict with insertion order.
@@ -487,7 +487,7 @@ func ComputeSession(j *JobState, lines func(func(pyx.Val) bool), job ComputeJob)
 	}
 
 	if convRecords == 0 {
-		return pyx.JsonNull
+		return pyx.JSONNull
 	}
 
 	// _aggregate_request_usage + _daily_usage_from_merged
@@ -534,10 +534,10 @@ func ComputeSession(j *JobState, lines func(func(pyx.Val) bool), job ComputeJob)
 	}
 
 	// duration: max(0, delta / 60) keeps an int 0 unless positive
-	duration := pyx.JsonInt(0)
+	duration := pyx.JSONInt(0)
 	if firstTs != nil && lastTs != nil {
 		if d := float64(pyx.SecondsBetween(*lastTs, *firstTs) / 60); d > 0 {
-			duration = pyx.JsonFloat(d)
+			duration = pyx.JSONFloat(d)
 		}
 	}
 	fullInput := totIn + totCR + totCC
@@ -555,57 +555,57 @@ func ComputeSession(j *JobState, lines func(func(pyx.Val) bool), job ComputeJob)
 	for i, d := range dayKeys {
 		m := days[d]
 		dailyMetrics[i] = pyx.Kv{K: d, V: pyx.Obj{
-			{K: "message_count", V: pyx.JsonInt(m.messages)},
+			{K: "message_count", V: pyx.JSONInt(m.messages)},
 			{K: "skills", V: m.skills.encode()},
 			{K: "subagents", V: m.subagents.encode()},
 			{K: "tool_calls", V: m.tools.encode()},
-			{K: "duration_minutes", V: pyx.JsonFloat(m.durationMins)},
-			{K: "first", V: pyx.JsonFloat(m.first)},
-			{K: "last", V: pyx.JsonFloat(m.last)},
+			{K: "duration_minutes", V: pyx.JSONFloat(m.durationMins)},
+			{K: "first", V: pyx.JSONFloat(m.first)},
+			{K: "last", V: pyx.JSONFloat(m.last)},
 		}.Encode()}
 	}
 	requestUsage := make(pyx.Obj, len(reqKeys))
 	for i, k := range reqKeys {
 		u := reqs[k]
-		e := pyx.Obj{{K: "inp", V: pyx.JsonInt(u.b.Inp)}, {K: "out", V: pyx.JsonInt(u.b.Out)}, {K: "cr", V: pyx.JsonInt(u.b.Cr)},
-			{K: "cc", V: pyx.JsonInt(u.b.Cc)}, {K: "cc_1h", V: pyx.JsonInt(u.b.Cc1h)}, {K: "cc_5m", V: pyx.JsonInt(u.b.Cc5m)},
-			{K: "model", V: pyx.JsonStr(u.model)}, {K: "ts", V: u.ts.raw}}
+		e := pyx.Obj{{K: "inp", V: pyx.JSONInt(u.b.Inp)}, {K: "out", V: pyx.JSONInt(u.b.Out)}, {K: "cr", V: pyx.JSONInt(u.b.Cr)},
+			{K: "cc", V: pyx.JSONInt(u.b.Cc)}, {K: "cc_1h", V: pyx.JSONInt(u.b.Cc1h)}, {K: "cc_5m", V: pyx.JSONInt(u.b.Cc5m)},
+			{K: "model", V: pyx.JSONStr(u.model)}, {K: "ts", V: u.ts.raw}}
 		if u.advisor {
-			e = append(e, pyx.Kv{K: "advisor", V: pyx.JsonBool(true)})
+			e = append(e, pyx.Kv{K: "advisor", V: pyx.JSONBool(true)})
 		}
 		if u.day == "" {
-			e = append(e, pyx.Kv{K: "day", V: pyx.JsonNull})
+			e = append(e, pyx.Kv{K: "day", V: pyx.JSONNull})
 		} else {
-			e = append(e, pyx.Kv{K: "day", V: pyx.JsonStr(u.day)})
+			e = append(e, pyx.Kv{K: "day", V: pyx.JSONStr(u.day)})
 		}
 		requestUsage[i] = pyx.Kv{K: k, V: e.Encode()}
 	}
 	orNull := func(b []byte) []byte {
 		if b == nil {
-			return pyx.JsonNull
+			return pyx.JSONNull
 		}
 		return b
 	}
-	firstISO := pyx.JsonNull
+	firstISO := pyx.JSONNull
 	if firstTs != nil {
-		firstISO = pyx.JsonStr(firstTs.Isoformat())
+		firstISO = pyx.JSONStr(firstTs.Isoformat())
 	}
-	reason := pyx.JsonNull
+	reason := pyx.JSONNull
 	if sidechainReason != "" {
-		reason = pyx.JsonStr(sidechainReason)
+		reason = pyx.JSONStr(sidechainReason)
 	}
 	res := pyx.Obj{
 		{K: "version", V: orNull(version)},
 		{K: "slug", V: orNull(slug)},
-		{K: "topic", V: pyx.JsonNull}, // filled in by Python from __topic_candidates
+		{K: "topic", V: pyx.JSONNull}, // filled in by Python from __topic_candidates
 		{K: "duration_minutes", V: duration},
-		{K: "total_input_tokens", V: pyx.JsonInt(fullInput)},
-		{K: "total_output_tokens", V: pyx.JsonInt(totOut)},
-		{K: "total_cache_read", V: pyx.JsonInt(totCR)},
-		{K: "total_cache_create", V: pyx.JsonInt(totCC)},
-		{K: "total_cache_create_1h", V: pyx.JsonInt(totCC1h)},
-		{K: "total_cache_create_5m", V: pyx.JsonInt(totCC5m)},
-		{K: "cache_hit_rate", V: pyx.JsonFloat(hitRate)},
+		{K: "total_input_tokens", V: pyx.JSONInt(fullInput)},
+		{K: "total_output_tokens", V: pyx.JSONInt(totOut)},
+		{K: "total_cache_read", V: pyx.JSONInt(totCR)},
+		{K: "total_cache_create", V: pyx.JSONInt(totCC)},
+		{K: "total_cache_create_1h", V: pyx.JSONInt(totCC1h)},
+		{K: "total_cache_create_5m", V: pyx.JSONInt(totCC5m)},
+		{K: "cache_hit_rate", V: pyx.JSONFloat(hitRate)},
 		{K: "avg_call_gap_seconds", V: avg},
 		{K: "max_call_gap_seconds", V: mx},
 		{K: "p95_call_gap_seconds", V: p95},
@@ -614,19 +614,19 @@ func ComputeSession(j *JobState, lines func(func(pyx.Val) bool), job ComputeJob)
 		{K: "daily_usage", V: dailyUsage.Encode()},
 		{K: "daily_metrics", V: dailyMetrics.Encode()},
 		{K: "request_usage", V: requestUsage.Encode()},
-		{K: "reported_input_tokens", V: pyx.JsonInt(reportedIn)},
-		{K: "reported_output_tokens", V: pyx.JsonInt(reportedOut)},
+		{K: "reported_input_tokens", V: pyx.JSONInt(reportedIn)},
+		{K: "reported_output_tokens", V: pyx.JSONInt(reportedOut)},
 		{K: "reported_model_usage", V: reportedModel.encode()},
 		{K: "skills_used", V: skills.encode()},
 		{K: "subagents_used", V: subagents.encode()},
 		{K: "tool_calls", V: toolCalls.encode()},
-		{K: "message_count", V: pyx.JsonInt(messageCount)},
-		{K: "api_calls", V: pyx.JsonInt(apiCalls)},
+		{K: "message_count", V: pyx.JSONInt(messageCount)},
+		{K: "api_calls", V: pyx.JSONInt(apiCalls)},
 		{K: "first_ts", V: firstISO},
-		{K: "is_sidechain", V: pyx.JsonBool(isSidechain)},
+		{K: "is_sidechain", V: pyx.JSONBool(isSidechain)},
 		{K: "sidechain_reason", V: reason},
 		{K: "__topic_candidates", V: pyx.EncodeArr(candidates)},
-		{K: "__topic_more", V: pyx.JsonBool(moreCandidates)},
+		{K: "__topic_more", V: pyx.JSONBool(moreCandidates)},
 	}
 	// A stand-in outside the candidates (which carry the escapes again) is a
 	// lone surrogate in a name, id or version that Python carries on.
@@ -641,7 +641,7 @@ func ComputeSession(j *JobState, lines func(func(pyx.Val) bool), job ComputeJob)
 // gapStats is trends._compute_call_gap_stats.
 func gapStats(times []pyx.DT) (avg, mx, p95 []byte) {
 	if len(times) < 2 {
-		return pyx.JsonNull, pyx.JsonNull, pyx.JsonNull
+		return pyx.JSONNull, pyx.JSONNull, pyx.JSONNull
 	}
 	var gaps []float64
 	for i := 1; i < len(times); i++ {
@@ -650,7 +650,7 @@ func gapStats(times []pyx.DT) (avg, mx, p95 []byte) {
 		}
 	}
 	if len(gaps) == 0 {
-		return pyx.JsonNull, pyx.JsonNull, pyx.JsonNull
+		return pyx.JSONNull, pyx.JSONNull, pyx.JSONNull
 	}
 	sorted := append([]float64(nil), gaps...)
 	sort.Float64s(sorted)
@@ -663,5 +663,5 @@ func gapStats(times []pyx.DT) (avg, mx, p95 []byte) {
 			m = g
 		}
 	}
-	return pyx.JsonFloat(float64(pyx.Sum(gaps) / float64(len(gaps)))), pyx.JsonFloat(m), pyx.JsonFloat(sorted[idx])
+	return pyx.JSONFloat(float64(pyx.Sum(gaps) / float64(len(gaps)))), pyx.JSONFloat(m), pyx.JSONFloat(sorted[idx])
 }

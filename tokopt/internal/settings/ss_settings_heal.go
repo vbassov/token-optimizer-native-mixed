@@ -49,8 +49,8 @@ func ssReadText(p string) (string, error) {
 	if err != nil || st.IsDir() {
 		return "", errSsTextOS
 	}
-	if st.Size() > platform.JsonFileMax {
-		pyx.PtQFail("heal_file_too_large")
+	if st.Size() > platform.JSONFileMax {
+		pyx.Fail("heal_file_too_large")
 	}
 	b, err := os.ReadFile(p)
 	if err != nil {
@@ -65,12 +65,12 @@ func ssReadText(p string) (string, error) {
 
 // ssJSONLoads is json.loads: (value, ok); ok=false is a JSONDecodeError.
 func ssJSONLoads(s string) (any, bool) {
-	v, err := pyx.JsonLoads(s)
+	v, err := pyx.Loads(s)
 	if err != nil {
 		if errors.Is(err, pyx.ErrPyJSONDecode) {
 			return nil, false
 		}
-		pyx.PtQFail("json_this_port_cannot_judge")
+		pyx.Fail("json_this_port_cannot_judge")
 	}
 	return v, true
 }
@@ -105,12 +105,12 @@ func ssHealWriteSecure(p, content string) bool {
 
 // SsHealLog is _settings_heal_log(action, **fields): the 1000-line cap, then
 // one appended JSON line (ensure_ascii=False, text mode).
-func SsHealLog(c *SsCtx, action string, fields pyx.JsonObj) {
+func SsHealLog(c *SsCtx, action string, fields pyx.Dict) {
 	d := SsHealEnsureDir(c)
 	if d == "" {
 		return
 	}
-	entry := pyx.JsonObj{{K: "timestamp", V: pyx.PtPyNowISO(time.Now())}, {K: "action", V: action}}
+	entry := pyx.Dict{{K: "timestamp", V: pyx.PyNowISO(time.Now())}, {K: "action", V: action}}
 	entry = append(entry, fields...)
 	logPath := filepath.Join(d, "heal_log.jsonl")
 	if platform.IsFileFollow(logPath) {
@@ -129,7 +129,7 @@ func SsHealLog(c *SsCtx, action string, fields pyx.JsonObj) {
 	if err != nil {
 		return
 	}
-	_, _ = f.WriteString(pyx.JsonDumps(entry, false, false) + "\r\n")
+	_, _ = f.WriteString(pyx.Dumps(entry, false, false) + "\r\n")
 	_ = f.Close()
 }
 
@@ -143,10 +143,10 @@ func ssStrSet(v any) map[string]bool {
 			s, ok := e.(string)
 			if !ok {
 				switch e.(type) {
-				case []any, pyx.JsonObj:
+				case []any, pyx.Dict:
 					ssHealAbortNow() // unhashable: TypeError
 				}
-				pyx.PtQFail("heal_key_set_non_str")
+				pyx.Fail("heal_key_set_non_str")
 			}
 			out[s] = true
 		}
@@ -154,7 +154,7 @@ func ssStrSet(v any) map[string]bool {
 		for _, r := range x {
 			out[string(r)] = true
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			out[kv.K] = true
 		}
@@ -186,12 +186,12 @@ func ssHealReadRestoredKeys(c *SsCtx) map[string]bool {
 		if !ok {
 			return nil
 		}
-		entry, isObj := v.(pyx.JsonObj)
+		entry, isObj := v.(pyx.Dict)
 		if !isObj {
 			ssHealAbortNow() // .get on a non-dict
 		}
-		if a, ok := pyx.PtQGet(entry, "action", nil).(string); ok && a == "restore" {
-			return ssStrSet(pyx.PtQGet(entry, "restored_keys", []any{}))
+		if a, ok := pyx.DictGetOr(entry, "action", nil).(string); ok && a == "restore" {
+			return ssStrSet(pyx.DictGetOr(entry, "restored_keys", []any{}))
 		}
 	}
 	return nil
@@ -214,8 +214,8 @@ func ssHealReadTombstones(c *SsCtx) map[string]bool {
 	if !ok {
 		return map[string]bool{}
 	}
-	if d, isObj := v.(pyx.JsonObj); isObj {
-		return ssStrSet(pyx.PtQGet(d, "tombstoned_keys", []any{}))
+	if d, isObj := v.(pyx.Dict); isObj {
+		return ssStrSet(pyx.DictGetOr(d, "tombstoned_keys", []any{}))
 	}
 	return map[string]bool{}
 }
@@ -240,14 +240,14 @@ func ssHealWriteTombstone(c *SsCtx, key string) {
 		if !ok {
 			return
 		}
-		if o, isObj := v.(pyx.JsonObj); isObj {
-			existing = ssStrSet(pyx.PtQGet(o, "tombstoned_keys", []any{}))
+		if o, isObj := v.(pyx.Dict); isObj {
+			existing = ssStrSet(pyx.DictGetOr(o, "tombstoned_keys", []any{}))
 		}
 	}
 	existing[key] = true
-	ssHealWriteSecure(p, quality.JsonDumpsIndent(pyx.JsonObj{
+	ssHealWriteSecure(p, quality.JsonDumpsIndent(pyx.Dict{
 		{K: "tombstoned_keys", V: ssSortedList(existing)},
-		{K: "updated", V: pyx.PtPyNowISO(time.Now())},
+		{K: "updated", V: pyx.PyNowISO(time.Now())},
 	}, true)+"\n")
 }
 
@@ -308,12 +308,12 @@ func (s *SsScrubber) Flagged(text string) bool {
 		s.C.Env.RedactStatus()
 		s.ready = true
 	}
-	red, ok := redact.RedactCredentials(text, false)
+	red, ok := redact.Credentials(text, false)
 	if !ok {
 		// A broken pattern file: the built-in detectors only, as
 		// settings_backup does. Patterns or text this port cannot judge:
 		// withhold the value.
-		if _, why := redact.RdCustomCached(); why == redact.RdWhyCustomFailed && !pyx.UnicodeRisky(text) {
+		if _, why := redact.CustomCached(); why == redact.RdWhyCustomFailed && !pyx.UnicodeRisky(text) {
 			return ssBuiltinFlagged(text)
 		}
 		return true
@@ -321,12 +321,12 @@ func (s *SsScrubber) Flagged(text string) bool {
 	if red != text {
 		return true
 	}
-	return redact.RdMayContainCredentials(text) && ssScanForCredentials(text)
+	return redact.MayContainCredentials(text) && ssScanForCredentials(text)
 }
 
 // ssBuiltinFlagged searches text with the shipped detectors alone.
 func ssBuiltinFlagged(text string) bool {
-	e, err := redact.RdEngineGet()
+	e, err := redact.EngineGet()
 	if err != nil {
 		return true
 	}
@@ -341,15 +341,15 @@ func ssBuiltinFlagged(text string) bool {
 // ssScanForCredentials is bool(credential_patterns.scan_for_credentials(text)).
 func ssScanForCredentials(text string) bool {
 	// A detector that cannot run counts as a hit: the value is withheld.
-	e, err := redact.RdEngineGet()
+	e, err := redact.EngineGet()
 	if err != nil {
 		return true
 	}
-	custom, why := redact.RdCustomCached()
+	custom, why := redact.CustomCached()
 	if why != "" {
 		return true
 	}
-	ordered := append(append([]redact.RdPattern{}, custom.Patterns...), e.Pats...)
+	ordered := append(append([]redact.Pattern{}, custom.Patterns...), e.Pats...)
 	hit := func(seg string) bool {
 		for i := range ordered {
 			if pyx.ReSearch(ordered[i].Re, seg) != nil {
@@ -371,7 +371,7 @@ func ssScanForCredentials(text string) bool {
 				segments = append(segments, string(rs[last:m.Index]))
 			}
 			ph := m.String()
-			interior := ph[len(redact.RdPlaceholderOpen) : len(ph)-1]
+			interior := ph[len(redact.PlaceholderOpen) : len(ph)-1]
 			for i := range ordered {
 				if m2 := pyx.ReSearch(ordered[i].Re, interior); m2 != nil &&
 					!(ordered[i].Label == interior && m2.String() == interior) {
@@ -407,15 +407,15 @@ func (s *SsScrubber) tree(v any) (any, bool) {
 			return nil, true
 		}
 		return x, false
-	case pyx.JsonObj:
-		out := pyx.JsonObj{}
+	case pyx.Dict:
+		out := pyx.Dict{}
 		for _, kv := range x {
 			if s.Flagged(kv.K) || (s.secretName(kv.K) && ssIsStr(kv.V)) {
 				s.values++
 				continue
 			}
 			if kept, drop := s.tree(kv.V); !drop {
-				out = append(out, pyx.JsonKV{K: kv.K, V: kept})
+				out = append(out, pyx.DictItem{K: kv.K, V: kept})
 			}
 		}
 		return out, false
@@ -465,27 +465,27 @@ func (s *SsScrubber) args(args []any) []any {
 
 // mcp is _mcp.
 func (s *SsScrubber) mcp(v any) (any, bool) {
-	x, ok := v.(pyx.JsonObj)
+	x, ok := v.(pyx.Dict)
 	if !ok {
 		return s.tree(v)
 	}
-	out := pyx.JsonObj{}
+	out := pyx.Dict{}
 	for _, kv := range x {
-		cfg, isObj := kv.V.(pyx.JsonObj)
+		cfg, isObj := kv.V.(pyx.Dict)
 		if !isObj {
 			if kept, drop := s.tree(kv.V); !drop {
-				out = append(out, pyx.JsonKV{K: kv.K, V: kept})
+				out = append(out, pyx.DictItem{K: kv.K, V: kept})
 			}
 			continue
 		}
-		server := pyx.JsonObj{}
+		server := pyx.Dict{}
 		for _, f := range cfg {
 			if ssMCPDrop[f.K] {
 				s.values++
 				continue
 			}
 			if list, isList := f.V.([]any); f.K == "args" && isList {
-				server = append(server, pyx.JsonKV{K: f.K, V: s.args(list)})
+				server = append(server, pyx.DictItem{K: f.K, V: s.args(list)})
 				continue
 			}
 			var kept any
@@ -496,10 +496,10 @@ func (s *SsScrubber) mcp(v any) (any, bool) {
 			if drop {
 				s.values++ // a flagged string was counted by _tree too (Python quirk)
 			} else {
-				server = append(server, pyx.JsonKV{K: f.K, V: kept})
+				server = append(server, pyx.DictItem{K: f.K, V: kept})
 			}
 		}
-		out = append(out, pyx.JsonKV{K: kv.K, V: server})
+		out = append(out, pyx.DictItem{K: kv.K, V: server})
 	}
 	return out, false
 }
@@ -510,20 +510,20 @@ func (s *SsScrubber) hooks(v any) (any, bool) {
 	if drop {
 		return nil, true
 	}
-	d, ok := clean.(pyx.JsonObj)
+	d, ok := clean.(pyx.Dict)
 	if !ok {
 		return clean, false
 	}
-	out := pyx.JsonObj{}
+	out := pyx.Dict{}
 	for _, kv := range d {
 		groups, _ := kv.V.([]any)
 		var kept []any
 		for _, g := range groups {
-			grp, isObj := g.(pyx.JsonObj)
+			grp, isObj := g.(pyx.Dict)
 			var entries []any
 			isList := false
 			if isObj {
-				entries, isList = pyx.PtQGet(grp, "hooks", nil).([]any)
+				entries, isList = pyx.DictGetOr(grp, "hooks", nil).([]any)
 			}
 			if !isList {
 				kept = append(kept, g)
@@ -531,9 +531,9 @@ func (s *SsScrubber) hooks(v any) (any, bool) {
 			}
 			good := make([]any, 0, len(entries))
 			for _, e := range entries {
-				if eo, ok := e.(pyx.JsonObj); ok {
-					t, _ := pyx.PtQGet(eo, "type", nil).(string)
-					if t == "command" && !ssIsStr(pyx.PtQGet(eo, "command", nil)) {
+				if eo, ok := e.(pyx.Dict); ok {
+					t, _ := pyx.DictGetOr(eo, "type", nil).(string)
+					if t == "command" && !ssIsStr(pyx.DictGetOr(eo, "command", nil)) {
 						continue
 					}
 				}
@@ -544,17 +544,17 @@ func (s *SsScrubber) hooks(v any) (any, bool) {
 			}
 		}
 		if len(kept) > 0 {
-			out = append(out, pyx.JsonKV{K: kv.K, V: kept})
+			out = append(out, pyx.DictItem{K: kv.K, V: kept})
 		}
 	}
 	return out, false
 }
 
 // ssScrub is settings_backup.scrub(data): (clean, stats).
-func ssScrub(c *SsCtx, data any) (pyx.JsonObj, *SsScrubber) {
+func ssScrub(c *SsCtx, data any) (pyx.Dict, *SsScrubber) {
 	s := &SsScrubber{C: c}
-	clean := pyx.JsonObj{}
-	d, ok := data.(pyx.JsonObj)
+	clean := pyx.Dict{}
+	d, ok := data.(pyx.Dict)
 	if !ok {
 		return clean, s
 	}
@@ -574,8 +574,8 @@ func ssScrub(c *SsCtx, data any) (pyx.JsonObj, *SsScrubber) {
 		default:
 			kept, drop = s.tree(kv.V)
 			if kv.K == "statusLine" && !drop {
-				ko, isObj := kept.(pyx.JsonObj)
-				if !isObj || !ssIsStr(pyx.PtQGet(ko, "command", nil)) {
+				ko, isObj := kept.(pyx.Dict)
+				if !isObj || !ssIsStr(pyx.DictGetOr(ko, "command", nil)) {
 					drop = true
 				}
 			}
@@ -587,7 +587,7 @@ func ssScrub(c *SsCtx, data any) (pyx.JsonObj, *SsScrubber) {
 		if s.values > before {
 			s.partial = append(s.partial, kv.K)
 		}
-		clean = append(clean, pyx.JsonKV{K: kv.K, V: kept})
+		clean = append(clean, pyx.DictItem{K: kv.K, V: kept})
 	}
 	return clean, s
 }
@@ -596,7 +596,7 @@ func ssScrub(c *SsCtx, data any) (pyx.JsonObj, *SsScrubber) {
 func ssBackupDump(v any) string { return quality.JsonDumpsIndent(v, false) + "\n" }
 
 // ssBackupMeta is settings_backup._meta(clean, stats, timestamp).
-func ssBackupMeta(clean pyx.JsonObj, s *SsScrubber, timestamp any) pyx.JsonObj {
+func ssBackupMeta(clean pyx.Dict, s *SsScrubber, timestamp any) pyx.Dict {
 	keys := make([]string, len(clean))
 	for i, kv := range clean {
 		keys[i] = kv.K
@@ -607,9 +607,9 @@ func ssBackupMeta(clean pyx.JsonObj, s *SsScrubber, timestamp any) pyx.JsonObj {
 	partial := append([]string{}, s.partial...)
 	sort.Strings(partial)
 	if !pyx.PtQTruthy(timestamp) {
-		timestamp = pyx.PtPyNowISO(time.Now())
+		timestamp = pyx.PyNowISO(time.Now())
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "key_count", V: json.Number(pyx.Itoa(len(clean)))},
 		{K: "key_set", V: ssStrList(keys)},
 		{K: "withheld_keys", V: ssStrList(withheld)},
@@ -619,7 +619,7 @@ func ssBackupMeta(clean pyx.JsonObj, s *SsScrubber, timestamp any) pyx.JsonObj {
 }
 
 // ssHealReadHighwaterRaw is _settings_read_highwater (nil = None).
-func ssHealReadHighwaterRaw(c *SsCtx) pyx.JsonObj {
+func ssHealReadHighwaterRaw(c *SsCtx) pyx.Dict {
 	p := filepath.Join(SsHealDir(c), "highwater.json")
 	if !platform.IsFileFollow(p) {
 		return nil
@@ -635,12 +635,12 @@ func ssHealReadHighwaterRaw(c *SsCtx) pyx.JsonObj {
 	if !ok {
 		return nil
 	}
-	d, _ := v.(pyx.JsonObj)
+	d, _ := v.(pyx.Dict)
 	return d
 }
 
 // ssReadHighwater is settings_backup.read_highwater (nil = None).
-func ssReadHighwater(c *SsCtx) pyx.JsonObj {
+func ssReadHighwater(c *SsCtx) pyx.Dict {
 	raw := ssHealReadHighwaterRaw(c)
 	if raw == nil {
 		return nil
@@ -650,23 +650,23 @@ func ssReadHighwater(c *SsCtx) pyx.JsonObj {
 }
 
 // ssReadMeta is settings_backup.read_meta.
-func ssReadMeta(c *SsCtx) pyx.JsonObj {
+func ssReadMeta(c *SsCtx) pyx.Dict {
 	text, err := ssReadText(filepath.Join(SsHealDir(c), "highwater.meta.json"))
 	if err != nil {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	v, ok := ssJSONLoads(text)
 	if !ok {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	if d, isObj := v.(pyx.JsonObj); isObj {
+	if d, isObj := v.(pyx.Dict); isObj {
 		return d
 	}
-	return pyx.JsonObj{}
+	return pyx.Dict{}
 }
 
 // ssUpdateHighwater is settings_backup.update_highwater: true when written.
-func ssUpdateHighwater(c *SsCtx, data pyx.JsonObj) bool {
+func ssUpdateHighwater(c *SsCtx, data pyx.Dict) bool {
 	clean, stats := ssScrub(c, data)
 	if len(clean) == 0 {
 		return false
@@ -706,7 +706,7 @@ func ssScrubFile(c *SsCtx, p string) (int, *SsScrubber, bool) {
 	if !ok {
 		return 0, nil, false
 	}
-	data, isObj := v.(pyx.JsonObj)
+	data, isObj := v.(pyx.Dict)
 	if !isObj {
 		return 0, nil, false
 	}
@@ -772,7 +772,7 @@ func ssMigrateToSecretFree(c *SsCtx) {
 			if !ok {
 				return
 			}
-			var old any = pyx.JsonObj{}
+			var old any = pyx.Dict{}
 			if platform.IsFileFollow(meta) {
 				mt, err := ssReadText(meta)
 				if err != nil {
@@ -782,12 +782,12 @@ func ssMigrateToSecretFree(c *SsCtx) {
 					return
 				}
 			}
-			oo, isObj := old.(pyx.JsonObj)
-			clean, isClean := cv.(pyx.JsonObj)
+			oo, isObj := old.(pyx.Dict)
+			clean, isClean := cv.(pyx.Dict)
 			if !isObj || !isClean {
 				return // AttributeError / len() of a non-dict: caught there
 			}
-			ssHealWriteSecure(meta, ssBackupDump(ssBackupMeta(clean, highStats, pyx.PtQGet(oo, "timestamp", nil))))
+			ssHealWriteSecure(meta, ssBackupDump(ssBackupMeta(clean, highStats, pyx.DictGetOr(oo, "timestamp", nil))))
 		}()
 	}
 	if len(changed) > 0 {
@@ -798,7 +798,7 @@ func ssMigrateToSecretFree(c *SsCtx) {
 			total += n
 		}
 		sort.Strings(files)
-		SsHealLog(c, "migrate_secret_free", pyx.JsonObj{
+		SsHealLog(c, "migrate_secret_free", pyx.Dict{
 			{K: "files", V: ssStrList(files)},
 			{K: "items_dropped", V: json.Number(pyx.Itoa(total))},
 		})
@@ -813,7 +813,7 @@ var ssMachineWrittenKeys = map[string]bool{
 	"mcpServers": true, "_disabledMcpServers": true, "env": true, "enabledPlugins": true,
 }
 
-func ssHasUserKeys(d pyx.JsonObj) bool {
+func ssHasUserKeys(d pyx.Dict) bool {
 	for _, kv := range d {
 		if !ssMachineWrittenKeys[kv.K] {
 			return true
@@ -847,7 +847,7 @@ func ssMaybeSelfHealSettings(c *SsCtx) {
 		return
 	}
 	v, ok := SsReadSettingsChecked(c)
-	data, isObj := v.(pyx.JsonObj)
+	data, isObj := v.(pyx.Dict)
 	if !ok || !isObj {
 		return
 	}
@@ -860,14 +860,14 @@ func ssMaybeSelfHealSettings(c *SsCtx) {
 		}
 		if ssUpdateHighwater(c, data) {
 			kept := ssReadMeta(c)
-			SsHealLog(c, "snapshot", pyx.JsonObj{
-				{K: "key_count", V: pyx.PtQGet(kept, "key_count", nil)},
-				{K: "key_set", V: pyx.PtQGet(kept, "key_set", nil)},
-				{K: "withheld_keys", V: pyx.PtQGet(kept, "withheld_keys", nil)},
+			SsHealLog(c, "snapshot", pyx.Dict{
+				{K: "key_count", V: pyx.DictGetOr(kept, "key_count", nil)},
+				{K: "key_set", V: pyx.DictGetOr(kept, "key_set", nil)},
+				{K: "withheld_keys", V: pyx.DictGetOr(kept, "withheld_keys", nil)},
 			})
 		}
-		ssHealWriteSecure(filepath.Join(healDir, "last_healthy.json"), pyx.JsonDumps(pyx.JsonObj{
-			{K: "timestamp", V: pyx.PtPyNowISO(time.Now())},
+		ssHealWriteSecure(filepath.Join(healDir, "last_healthy.json"), pyx.Dumps(pyx.Dict{
+			{K: "timestamp", V: pyx.PyNowISO(time.Now())},
 			{K: "key_count", V: json.Number(pyx.Itoa(len(data)))},
 		}, true, false)+"\n")
 		return

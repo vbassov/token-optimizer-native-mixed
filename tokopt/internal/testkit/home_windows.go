@@ -32,11 +32,11 @@ func IsolateHome(t *testing.T, empty ...string) string {
 func SeedPatterns(t *testing.T, claude, patterns, verdicts string) string {
 	t.Helper()
 	dir := filepath.Join(claude, "token-optimizer")
-	SnWrite(t, filepath.Join(dir, "redact-patterns.json"), patterns)
+	WriteFile(t, filepath.Join(dir, "redact-patterns.json"), patterns)
 	sum := sha256.Sum256([]byte(patterns))
 	hash := hex.EncodeToString(sum[:])
 	if verdicts != "" {
-		SnWrite(t, filepath.Join(dir, "redact-probe-cache.json"),
+		WriteFile(t, filepath.Join(dir, "redact-probe-cache.json"),
 			`{"`+hash+`": {"verdicts": `+verdicts+`, "complete": true, "probed_at": "2026-01-01T00:00:00+00:00"}}`)
 	}
 	return hash

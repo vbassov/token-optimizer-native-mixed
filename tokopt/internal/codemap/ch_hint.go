@@ -76,22 +76,22 @@ func RunCodemap(plan settings.HookPlan, _ []string) int {
 	if in == nil {
 		return RgSkip("codemap", "no_stdin", now)
 	}
-	platform.PtWhy = ""
+	platform.Why = ""
 	if !in.Eof {
 		return RgSkip("codemap", "stdin", now)
 	}
-	if platform.RgSafe(func() bool { return chNativeTo(in.Buf, now, platform.PtTextStdout(os.Stdout)) }) {
+	if platform.RgSafe(func() bool { return chNativeTo(in.Buf, now, platform.TextStdout(os.Stdout)) }) {
 		platform.HookTrace("codemap-native")
 		return 0
 	}
-	return RgSkip("codemap", platform.PtHandOffReason("plan"), now)
+	return RgSkip("codemap", platform.HandOffReason("plan"), now)
 }
 
 // chNativeTo answers one payload; false = hand off (nothing was written).
 func chNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
-	in, ok := platform.PtParsePayload(data)
+	in, ok := platform.ParsePayload(data)
 	if !ok {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return false
 	}
 	text, run, ok := chPlan(in, now)
@@ -104,7 +104,7 @@ func chNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 	if text == "" {
 		return true
 	}
-	out := pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{
+	out := pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{
 		{K: "hookEventName", V: "SubagentStart"},
 		{K: "additionalContext", V: text},
 	}}}, true, false)
@@ -121,7 +121,7 @@ func chPlan(in map[string]any, now time.Time) (text string, run func() string, o
 	}
 	agentType, exact := pyx.StrOrEmpty(in, "agent_type")
 	if !exact {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return "", nil, false
 	}
 	if chSkipAgents[agentType] {
@@ -132,13 +132,13 @@ func chPlan(in map[string]any, now time.Time) (text string, run func() string, o
 
 // chSessionPlan is session_text(hook_input) (SessionStart shares it).
 func chSessionPlan(in map[string]any, now time.Time) (string, func() string, bool) {
-	if !platform.PtLocalHost() {
-		platform.PtHandOff("not_local")
+	if !platform.LocalHost() {
+		platform.HandOff("not_local")
 		return "", nil, false
 	}
 	enabled, ok := ChHintEnabled()
 	if !ok {
-		platform.PtHandOff("flags")
+		platform.HandOff("flags")
 		return "", nil, false
 	}
 	if !enabled {
@@ -146,7 +146,7 @@ func chSessionPlan(in map[string]any, now time.Time) (string, func() string, boo
 	}
 	cwd, exact := pyx.StrOrEmpty(in, "cwd")
 	if !exact {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return "", nil, false
 	}
 	root, found, ok := ChProjectRoot(cwd)
@@ -156,9 +156,9 @@ func chSessionPlan(in map[string]any, now time.Time) (string, func() string, boo
 	if !found {
 		return "", nil, true
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
-		platform.PtHandOff("snap_dir")
+		platform.HandOff("snap_dir")
 		return "", nil, false
 	}
 	sum := sha256.Sum256([]byte(root))
@@ -178,7 +178,7 @@ func chSessionPlan(in map[string]any, now time.Time) (string, func() string, boo
 	}
 	sid, exact := pyx.StrOrEmpty(in, "session_id")
 	if !exact {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return "", nil, false
 	}
 	if sid == "" {
@@ -186,7 +186,7 @@ func chSessionPlan(in map[string]any, now time.Time) (string, func() string, boo
 	}
 	agentID, exact := pyx.StrOrEmpty(in, "agent_id")
 	if !exact {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return "", nil, false
 	}
 	if agentID != "" {
@@ -225,7 +225,7 @@ func ChProjectRoot(cwd string) (string, bool, bool) {
 		return "", false, true
 	}
 	if strings.HasPrefix(cwd, "~") || !filepath.IsAbs(cwd) {
-		platform.PtHandOff("cwd")
+		platform.HandOff("cwd")
 		return "", false, false
 	}
 	st, err := os.Stat(cwd)
@@ -233,7 +233,7 @@ func ChProjectRoot(cwd string) (string, bool, bool) {
 		if os.IsNotExist(err) {
 			return "", false, true // not a directory
 		}
-		platform.PtHandOff("cwd")
+		platform.HandOff("cwd")
 		return "", false, false
 	}
 	if !st.IsDir() {
@@ -241,17 +241,17 @@ func ChProjectRoot(cwd string) (string, bool, bool) {
 	}
 	p, ok := platform.ResolveExisting(cwd)
 	if !ok {
-		platform.PtHandOff("cwd")
+		platform.HandOff("cwd")
 		return "", false, false
 	}
 	homeRaw, ok := platform.UserHome()
 	if !ok {
-		platform.PtHandOff("home")
+		platform.HandOff("home")
 		return "", false, false
 	}
 	home, ok := platform.ResolveExisting(homeRaw)
 	if !ok {
-		platform.PtHandOff("home")
+		platform.HandOff("home")
 		return "", false, false
 	}
 	if platform.SamePath(p, home) || filepath.Dir(p) == p {
@@ -275,7 +275,7 @@ func ChProjectRoot(cwd string) (string, bool, bool) {
 rooted:
 	has, sure := chHasCode(root)
 	if !sure {
-		platform.PtHandOff("probe")
+		platform.HandOff("probe")
 		return "", false, false
 	}
 	return root, has, true
@@ -367,18 +367,18 @@ func ChIndexComplete(db string) (complete, ok bool) {
 		if os.IsNotExist(err) {
 			return false, true
 		}
-		platform.PtHandOff("index_stat")
+		platform.HandOff("index_stat")
 		return false, false
 	}
-	conn, opened := platform.SqlConnectRO(db, time.Second)
+	conn, opened := platform.SQLConnectRO(db, time.Second)
 	if !opened {
-		platform.PtHandOff("index_open")
+		platform.HandOff("index_open")
 		return false, false
 	}
 	defer conn.Close()
 	row, err := conn.QueryRow("SELECT v FROM meta WHERE k='complete' AND (SELECT v FROM meta WHERE k='schema')=?", chSchema)
 	if err != nil {
-		platform.PtHandOff("index_query")
+		platform.HandOff("index_query")
 		return false, false
 	}
 	if row == nil {
@@ -406,18 +406,18 @@ func ChShlexQuote(s string) string {
 func ChHintText(db string) (string, bool) {
 	self, err := os.Executable()
 	if err != nil {
-		platform.PtHandOff("script_path")
+		platform.HandOff("script_path")
 		return "", false
 	}
-	conn, opened := platform.SqlConnectRO(db, time.Second)
+	conn, opened := platform.SQLConnectRO(db, time.Second)
 	if !opened {
-		platform.PtHandOff("index_open")
+		platform.HandOff("index_open")
 		return "", false
 	}
 	defer conn.Close()
 	row, err := conn.QueryRow("SELECT path FROM files ORDER BY path LIMIT 1")
 	if err != nil {
-		platform.PtHandOff("index_query")
+		platform.HandOff("index_query")
 		return "", false
 	}
 	if row == nil {
@@ -425,7 +425,7 @@ func ChHintText(db string) (string, bool) {
 	}
 	path, isStr := row[0].(string)
 	if !isStr {
-		platform.PtHandOff("index_row")
+		platform.HandOff("index_row")
 		return "", false
 	}
 	return "[Token Optimizer] Code map: inspect a file with `" + ChShlexQuote(self) + " codemap outline " +

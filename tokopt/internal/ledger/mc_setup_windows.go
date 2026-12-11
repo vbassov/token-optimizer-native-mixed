@@ -9,11 +9,11 @@ import (
 )
 
 // McSettingsForWrite is _read_settings_for_write(allow_missing=True).
-func McSettingsForWrite(c *settings.SsCtx) (pyx.JsonObj, bool) {
+func McSettingsForWrite(c *settings.SsCtx) (pyx.Dict, bool) {
 	path := settings.SsSettingsPath(c)
 	if quality.PtQExists(path) {
 		return settings.SsSettingsReadForWrite(c)
 	}
-	c.Settings.Snapshot = &settings.SsSettingsSnapshot{Path: settings.SsResolveLoose(path), Base: pyx.JsonObj{}}
-	return pyx.JsonObj{}, true
+	c.Settings.Snapshot = &settings.SsSettingsSnapshot{Path: settings.SsResolveLoose(path), Base: pyx.Dict{}}
+	return pyx.Dict{}, true
 }

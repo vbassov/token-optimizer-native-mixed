@@ -26,7 +26,7 @@ import (
 var ErrDbFallback = errors.New("dashboard: Python has to build")
 
 type DbBuilt struct {
-	Data   pyx.JsonObj
+	Data   pyx.Dict
 	Units  map[string][]string // unit id -> model paths it delivered
 	Failed map[string]string   // unit id -> reason
 }
@@ -40,7 +40,7 @@ var dbCallOrder = []string{
 }
 
 // BuildOrder lists the units by the earliest producer call they stand for.
-func BuildOrder(r *dbcore.DbRegistry) []string {
+func BuildOrder(r *dbcore.Registry) []string {
 	rank := func(id string) int {
 		best := len(dbCallOrder)
 		for _, key := range r.Units[id].Keys {
@@ -58,7 +58,7 @@ func BuildOrder(r *dbcore.DbRegistry) []string {
 
 // DbBuild runs the units (all of them, or `only` and their dependencies) and
 // assembles whatever succeeded.
-func DbBuild(c *dbcore.DbCtx, only []string) (*DbBuilt, error) {
+func DbBuild(c *dbcore.Ctx, only []string) (*DbBuilt, error) {
 	defer c.Close()
 	root := transcript.CacheRoot(c.SnapshotDir)
 	if ledger.DbBuildFileCache == nil {
@@ -112,30 +112,30 @@ func DbBuild(c *dbcore.DbCtx, only []string) (*DbBuilt, error) {
 			continue
 		}
 		for _, kv := range r.Out {
-			parts[kv.K] = dbcore.DbCopy(kv.V)
+			parts[kv.K] = dbcore.Copy(kv.V)
 		}
 		built.Units[id] = append([]string{}, c.Registry().Units[id].Keys...)
 	}
 	if err := DbRecover(func() (err error) {
-		built.Data, err = dbcore.DbAssemble(c, parts)
+		built.Data, err = dbcore.Assemble(c, parts)
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	for _, k := range dbcore.DbFoundationKeys {
+	for _, k := range dbcore.FoundationKeys {
 		if _, ok := dbcore.DbGet(built.Data, k); ok {
-			built.Units[dbcore.DbFoundationID] = append(built.Units[dbcore.DbFoundationID], k)
+			built.Units[dbcore.FoundationID] = append(built.Units[dbcore.FoundationID], k)
 		}
 	}
 	return built, nil
 }
 
-// DbRecover turns a pyx.PtQFail (or a crash) into an error.
+// DbRecover turns a pyx.Fail (or a crash) into an error.
 func DbRecover(fn func() error) (err error) {
 	defer func() {
 		switch p := recover().(type) {
 		case nil:
-		case pyx.PtQUnsure:
+		case pyx.Unsure:
 			err = fmt.Errorf("%w: %s", ErrDbFallback, p.Why)
 		default:
 			err = fmt.Errorf("%w: panic: %v", ErrDbFallback, p)
@@ -146,7 +146,7 @@ func DbRecover(fn func() error) (err error) {
 
 // dbGenerate returns the page path. ErrDbFallback (wrapped) asks for the Python
 // build; any other error means no page, as Python's None.
-func dbGenerate(c *dbcore.DbCtx) (string, error) {
+func dbGenerate(c *dbcore.Ctx) (string, error) {
 	if missing := c.Registry().Missing(); len(missing) > 0 {
 		return "", fmt.Errorf("%w: not ported yet: %s", ErrDbFallback, strings.Join(missing, ", "))
 	}
@@ -159,18 +159,18 @@ func dbGenerate(c *dbcore.DbCtx) (string, error) {
 }
 
 // DbResolveDays is `if days is None`.
-func DbResolveDays(c *dbcore.DbCtx) {
+func DbResolveDays(c *dbcore.Ctx) {
 	if c.Days == 0 {
 		c.Days = DbLoadDays(c)
 	}
 }
 
-func dbGeneratePage(c *dbcore.DbCtx) (string, error) {
+func dbGeneratePage(c *dbcore.Ctx) (string, error) {
 	DbResolveDays(c)
 	if DbThrottled(c) {
 		return c.DashboardPath, nil
 	}
-	version, err := dbcore.DbVersion(c)
+	version, err := dbcore.Version(c)
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrDbFallback, err)
 	}

@@ -159,7 +159,7 @@ func colCountedMediaCandidateStatement() string {
 
 // ColEnsureCountedViews is _ensure_counted_views(conn): true when the TEMP
 // views counted_savings_events / counted_compression_events are usable.
-func ColEnsureCountedViews(db *platform.SqlDB) bool {
+func ColEnsureCountedViews(db *platform.SQLDB) bool {
 	ok, err := colEnsureCountedViewsErr(db)
 	if err != nil {
 		if !colSchIsDBErr(err) {
@@ -172,9 +172,9 @@ func ColEnsureCountedViews(db *platform.SqlDB) bool {
 	return ok
 }
 
-func colEnsureCountedViewsErr(db *platform.SqlDB) (bool, error) {
+func colEnsureCountedViewsErr(db *platform.SQLDB) (bool, error) {
 	if err := db.C.CreateFunction("to_transcript_has_usage", 1, 0, colSQLHasUsage); err != nil {
-		return false, platform.SqlErr(err)
+		return false, platform.SQLErr(err)
 	}
 	rows, err := db.Query("SELECT name FROM sqlite_temp_master WHERE type='view'")
 	if err != nil {
@@ -198,7 +198,7 @@ func colEnsureCountedViewsErr(db *platform.SqlDB) (bool, error) {
 		return false, err
 	} else if ok {
 		if err := db.C.CreateFunction("archive_proof_current", 5, 0, colSQLProofCurrent); err != nil {
-			return false, platform.SqlErr(err)
+			return false, platform.SQLErr(err)
 		}
 		st[0] += " AND NOT EXISTS (SELECT 1 FROM main.archive_void_evidence_v2 v WHERE v.event_id=e.id AND archive_proof_current(v.path,v.size,v.mtime_ns,v.parent,v.fingerprint)=1)"
 	}
@@ -226,7 +226,7 @@ func colEnsureCountedViewsErr(db *platform.SqlDB) (bool, error) {
 }
 
 // ColCountedTable is _counted_table(conn, table).
-func ColCountedTable(db *platform.SqlDB, table string) string {
+func ColCountedTable(db *platform.SQLDB, table string) string {
 	if ColEnsureCountedViews(db) {
 		return ColCountedSources[table][0]
 	}
@@ -292,14 +292,14 @@ func colUsageInFile(path string) bool {
 		if !ok {
 			return true
 		}
-		msg, ok := pyx.PtQGet(obj, "message", nil).(pyx.JsonObj)
+		msg, ok := pyx.DictGetOr(obj, "message", nil).(pyx.Dict)
 		if !ok {
 			return true
 		}
-		if t, _ := pyx.PtQGet(obj, "type", nil).(string); t != "assistant" {
+		if t, _ := pyx.DictGetOr(obj, "type", nil).(string); t != "assistant" {
 			return true
 		}
-		usage, ok := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj)
+		usage, ok := pyx.DictGetOr(msg, "usage", nil).(pyx.Dict)
 		if !ok {
 			return true
 		}
@@ -317,10 +317,10 @@ func colUsageInFile(path string) bool {
 // colLoadsLoose is json.loads(line) for a dict, ok=false on ValueError or a
 // non-dict. When the faithful parser is unsure (lone surrogate escapes, deep
 // nesting) encoding/json decides; an int literal over 4300 digits is ValueError.
-func colLoadsLoose(line string) (pyx.JsonObj, bool) {
-	v, err := pyx.JsonLoads(line)
+func colLoadsLoose(line string) (pyx.Dict, bool) {
+	v, err := pyx.Loads(line)
 	if err == nil {
-		o, ok := v.(pyx.JsonObj)
+		o, ok := v.(pyx.Dict)
 		return o, ok
 	}
 	if err != pyx.ErrPyJSONUnsure || colSchHugeInt(line) {
@@ -335,14 +335,14 @@ func colLoadsLoose(line string) (pyx.JsonObj, bool) {
 	return colFromStd(raw), true
 }
 
-// colFromStd turns a decoded top-level object into a pyx.JsonObj (nested objects
-// become pyx.JsonObj too; key order does not matter for the usage test).
-func colFromStd(v any) pyx.JsonObj {
+// colFromStd turns a decoded top-level object into a pyx.Dict (nested objects
+// become pyx.Dict too; key order does not matter for the usage test).
+func colFromStd(v any) pyx.Dict {
 	m, ok := v.(map[string]any)
 	if !ok {
 		return nil
 	}
-	out := pyx.JsonObj{}
+	out := pyx.Dict{}
 	keys := make([]string, 0, len(m))
 	for k := range m {
 		keys = append(keys, k)
@@ -353,7 +353,7 @@ func colFromStd(v any) pyx.JsonObj {
 		if sub, ok := val.(map[string]any); ok {
 			val = colFromStd(sub)
 		}
-		out = append(out, pyx.JsonKV{K: k, V: val})
+		out = append(out, pyx.DictItem{K: k, V: val})
 	}
 	return out
 }

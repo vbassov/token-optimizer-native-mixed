@@ -83,10 +83,10 @@ func avStMtime(st os.FileInfo) float64 {
 }
 
 // avNextCachedSummary is _cached_summary(facade): (summary, as_of or nil).
-func avNextCachedSummary(x *analytics.AvCtx) (pyx.JsonObj, any) {
+func avNextCachedSummary(x *analytics.AvCtx) (pyx.Dict, any) {
 	type fresh struct {
 		stamp   float64
-		summary pyx.JsonObj
+		summary pyx.Dict
 	}
 	var found []fresh
 	now := avPyTime()
@@ -97,13 +97,13 @@ func avNextCachedSummary(x *analytics.AvCtx) (pyx.JsonObj, any) {
 				html := analytics.SsPyText(data)
 				const marker = "window.__TOKEN_DATA__ = "
 				if i := strings.Index(html, marker); i >= 0 {
-					p := &pyx.JsonParser{S: []rune(html[i+len(marker):])}
+					p := &pyx.JSONParser{S: []rune(html[i+len(marker):])}
 					v, err := p.Value()
 					if err == pyx.ErrPyJSONUnsure {
-						pyx.PtQFail("dashboard data this port does not judge")
+						pyx.Fail("dashboard data this port does not judge")
 					}
-					if d, ok := v.(pyx.JsonObj); err == nil && ok {
-						if s, ok := pyx.PtQGet(d, "savings", nil).(pyx.JsonObj); ok && avEqInt(pyx.PtQGet(s, "period_days", nil), 30) {
+					if d, ok := v.(pyx.Dict); err == nil && ok {
+						if s, ok := pyx.DictGetOr(d, "savings", nil).(pyx.Dict); ok && avEqInt(pyx.DictGetOr(s, "period_days", nil), 30) {
 							found = append(found, fresh{stamp, s})
 						}
 					}
@@ -121,7 +121,7 @@ func avNextCachedSummary(x *analytics.AvCtx) (pyx.JsonObj, any) {
 			continue
 		}
 		data := analytics.AvNextRead(path)
-		stampV, has := pyx.JsonObjGet(data, "computed_at")
+		stampV, has := pyx.DictGet(data, "computed_at")
 		skew := 0.0
 		if !has {
 			stampV, skew = avStMtime(st), avNextMtimeSkew
@@ -134,7 +134,7 @@ func avNextCachedSummary(x *analytics.AvCtx) (pyx.JsonObj, any) {
 			case quality.PtQISOInvalid:
 				continue
 			default:
-				pyx.PtQFail("summary stamp this port does not judge")
+				pyx.Fail("summary stamp this port does not judge")
 			}
 		}
 		stamp, state := pyx.FloatAny(stampV)
@@ -142,23 +142,23 @@ func avNextCachedSummary(x *analytics.AvCtx) (pyx.JsonObj, any) {
 			continue
 		}
 		age := now - stamp
-		sv, has := pyx.JsonObjGet(data, "savings")
+		sv, has := pyx.DictGet(data, "savings")
 		if !has {
 			sv = data
 		}
-		summary, isObj := sv.(pyx.JsonObj)
-		if !(-skew <= age && age < 86400) || !isObj || !avEqInt(pyx.PtQGet(summary, "period_days", nil), 30) {
+		summary, isObj := sv.(pyx.Dict)
+		if !(-skew <= age && age < 86400) || !isObj || !avEqInt(pyx.DictGetOr(summary, "period_days", nil), 30) {
 			continue
 		}
 		for _, k := range []string{"output_waste", "stale_reads_reclaimable", "model_routing"} {
-			if _, in := pyx.JsonObjGet(summary, k); in {
+			if _, in := pyx.DictGet(summary, k); in {
 				found = append(found, fresh{stamp, summary})
 				break
 			}
 		}
 	}
 	if len(found) == 0 {
-		return pyx.JsonObj{}, nil
+		return pyx.Dict{}, nil
 	}
 	best := found[0]
 	for _, f := range found[1:] {
@@ -171,25 +171,25 @@ func avNextCachedSummary(x *analytics.AvCtx) (pyx.JsonObj, any) {
 
 // avNextFileReport reads a complete next_report.json the way _result indexes it;
 // any shape Python would trip over hands off.
-func avNextFileReport(report pyx.JsonObj) analytics.AvNextReportT {
+func avNextFileReport(report pyx.Dict) analytics.AvNextReportT {
 	var r analytics.AvNextReportT
-	list, _ := pyx.PtQGet(report, "candidates", nil).([]any)
+	list, _ := pyx.DictGetOr(report, "candidates", nil).([]any)
 	for _, v := range list {
 		c, ok := v.([]any)
 		if !ok || len(c) != 6 {
-			pyx.PtQFail("next report candidate that does not unpack into six")
+			pyx.Fail("next report candidate that does not unpack into six")
 		}
 		r.Cands = append(r.Cands, analytics.AvNextCand{Id: c[0], Label: c[1], Value: c[2], Bound: c[3], Basis: c[4], How: c[5]})
 	}
-	ov, has := pyx.JsonObjGet(report, "overlap")
+	ov, has := pyx.DictGet(report, "overlap")
 	ol, isList := ov.([]any)
-	hp, has2 := pyx.JsonObjGet(report, "has_plan_items")
-	asOf, has3 := pyx.JsonObjGet(report, "as_of")
+	hp, has2 := pyx.DictGet(report, "has_plan_items")
+	asOf, has3 := pyx.DictGet(report, "as_of")
 	if !has || !isList || !has2 || !has3 {
-		pyx.PtQFail("next report without the keys _result reads")
+		pyx.Fail("next report without the keys _result reads")
 	}
 	r.Overlap, r.HasPlanItems, r.AsOf = ol, pyx.PtQTruthy(hp), asOf
-	r.Items = analytics.AvNextPlanItems(pyx.PtQGet(report, "items", nil))
+	r.Items = analytics.AvNextPlanItems(pyx.DictGetOr(report, "items", nil))
 	return r
 }
 
@@ -208,7 +208,7 @@ func avPidInt(v any) (int64, bool) {
 		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				pyx.PtQFail("pid outside int64")
+				pyx.Fail("pid outside int64")
 			}
 			return n, true
 		}
@@ -218,13 +218,13 @@ func avPidInt(v any) (int64, bool) {
 			return 0, false
 		}
 		if math.IsInf(x, 0) || math.Abs(x) >= 1<<62 {
-			pyx.PtQFail("int() of a float this port does not judge")
+			pyx.Fail("int() of a float this port does not judge")
 		}
 		return int64(x), true
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			pyx.PtQFail("int() of a str this port does not judge")
+			pyx.Fail("int() of a str this port does not judge")
 		}
 		return n, valid
 	}
@@ -291,10 +291,10 @@ func avNextStartRefresh(x *analytics.AvCtx) {
 	defer release()
 	marker := filepath.Join(dir, avNextPidMarker)
 	pending := analytics.AvNextRead(marker)
-	pidV := pyx.PtQGet(pending, "pid", nil)
-	spawnedAt, hasAt := analytics.AvNumber(pyx.PtQGet(pending, "spawned_at", nil))
+	pidV := pyx.DictGetOr(pending, "pid", nil)
+	spawnedAt, hasAt := analytics.AvNumber(pyx.DictGetOr(pending, "spawned_at", nil))
 	now := avPyTime()
-	start := pyx.PtQGet(pending, "start", nil)
+	start := pyx.DictGetOr(pending, "start", nil)
 	inHandoff := false
 	if hasAt && 0 <= now-spawnedAt && now-spawnedAt < avNextHandoffSeconds && pyx.PtQTruthy(pidV) && pyx.PtQTruthy(start) {
 		if pid, ok := avPidInt(pidV); ok && pid > 0 && !platform.PrrOwnerIsGone(pid) {
@@ -305,7 +305,7 @@ func avNextStartRefresh(x *analytics.AvCtx) {
 		return
 	}
 	if pid, childStart, ok := avSpawnDetachedPid(argv); ok {
-		_ = analytics.AvNextWrite(marker, pyx.JsonObj{{K: "pid", V: pid}, {K: "start", V: childStart}, {K: "spawned_at", V: now}})
+		_ = analytics.AvNextWrite(marker, pyx.Dict{{K: "pid", V: pid}, {K: "start", V: childStart}, {K: "spawned_at", V: now}})
 	}
 }
 
@@ -333,7 +333,7 @@ func avNextRefreshWorker(x *analytics.AvCtx) (code int) {
 	}
 	defer release()
 	marker := filepath.Join(x.C.Snap, avNextPidMarker)
-	if avEqInt(pyx.PtQGet(analytics.AvNextRead(marker), "pid", nil), int64(os.Getpid())) {
+	if avEqInt(pyx.DictGetOr(analytics.AvNextRead(marker), "pid", nil), int64(os.Getpid())) {
 		_ = os.Remove(marker)
 	}
 	return avNextRefresh(x)
@@ -344,23 +344,23 @@ func avNextRefresh(x *analytics.AvCtx) int {
 	summary := avNextMerged(x.Db)
 	var headline any
 	if analytics.AvCatch(func() { headline = analytics.DbSvCloseHeadline(x.Db, true) }) != "" || headline == nil {
-		since := pyx.PtQGet(summary, "since_install", nil)
+		since := pyx.DictGetOr(summary, "since_install", nil)
 		if !pyx.PtQTruthy(since) {
 			since = nil
 			analytics.AvCatch(func() { since = analytics.DbSvStorySinceInstall(x.Db, false) })
 		}
-		sinceObj, _ := since.(pyx.JsonObj)
-		allIn := analytics.AvDictOr(pyx.PtQGet(sinceObj, "all_in", nil))
-		if !pyx.PtQTruthy(pyx.PtQGet(allIn, "routing_pending", nil)) && !pyx.PtQTruthy(pyx.PtQGet(allIn, "remeasuring", nil)) {
+		sinceObj, _ := since.(pyx.Dict)
+		allIn := analytics.AvDictOr(pyx.DictGetOr(sinceObj, "all_in", nil))
+		if !pyx.PtQTruthy(pyx.DictGetOr(allIn, "routing_pending", nil)) && !pyx.PtQTruthy(pyx.DictGetOr(allIn, "remeasuring", nil)) {
 			// A merged summary has no action_savings, so no window figure.
-			analytics.AvCatch(func() { analytics.DbSvCloseRefresh(x.Db, sinceObj, pyx.PtQGet(allIn, "estimated_usd", nil), nil) })
+			analytics.AvCatch(func() { analytics.DbSvCloseRefresh(x.Db, sinceObj, pyx.DictGetOr(allIn, "estimated_usd", nil), nil) })
 		}
 	}
-	var plan pyx.JsonObj
+	var plan pyx.Dict
 	if analytics.AvCatch(func() { plan = analytics.AvBuildPlan(x) }) != "" || plan == nil {
 		return 1
 	}
-	pool, ok := analytics.DbGapRfPool(x.Db).(pyx.JsonObj)
+	pool, ok := analytics.DbGapRfPool(x.Db).(pyx.Dict)
 	if !ok {
 		return 1
 	}
@@ -369,7 +369,7 @@ func avNextRefresh(x *analytics.AvCtx) int {
 	for _, c := range report.Cands {
 		cands = append(cands, []any{c.Id, c.Label, c.Value, c.Bound, c.Basis, c.How})
 	}
-	if analytics.AvNextWrite(filepath.Join(x.C.Snap, avNextReport), pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "as_of", V: report.AsOf}, {K: "candidates", V: cands},
+	if analytics.AvNextWrite(filepath.Join(x.C.Snap, avNextReport), pyx.Dict{{K: "schema", V: int64(1)}, {K: "as_of", V: report.AsOf}, {K: "candidates", V: cands},
 		{K: "overlap", V: append([]any{}, report.Overlap...)}, {K: "has_plan_items", V: report.HasPlanItems}, {K: "items", V: analytics.AvItemsAny(report.Items)}}) != nil {
 		return 1
 	}
@@ -378,9 +378,9 @@ func avNextRefresh(x *analytics.AvCtx) int {
 
 // avNextMerged is _get_merged_savings(30), the parts the report and the counted
 // closes read.
-func avNextMerged(d *dbcore.DbCtx) pyx.JsonObj {
-	var s pyx.JsonObj
-	add := func(o pyx.JsonObj) {
+func avNextMerged(d *dbcore.Ctx) pyx.Dict {
+	var s pyx.Dict
+	add := func(o pyx.Dict) {
 		for _, kv := range o {
 			s = quality.JsonObjSet(s, kv.K, kv.V)
 		}
@@ -388,7 +388,7 @@ func avNextMerged(d *dbcore.DbCtx) pyx.JsonObj {
 	add(analytics.DbSvCoreMerged(d, 30, ""))
 	res, err := d.Result("savings-structural")
 	if err != nil {
-		pyx.PtQFail("savings_structural_unit_failed")
+		pyx.Fail("savings_structural_unit_failed")
 	}
 	listing, _ := dbcore.DbGet(res, "savings.skill_listing_budget")
 	s = quality.JsonObjSet(s, "skill_listing_budget", listing)
@@ -445,10 +445,10 @@ func avNext(x *analytics.AvCtx, args []string) int {
 	}
 	// _foreground_result
 	file := analytics.AvNextRead(filepath.Join(c.Snap, avNextReport))
-	_, candList := pyx.PtQGet(file, "candidates", nil).([]any)
+	_, candList := pyx.DictGetOr(file, "candidates", nil).([]any)
 	// Reports stored before their item list was kept are rebuilt like a missing one.
-	_, itemList := pyx.PtQGet(file, "items", nil).([]any)
-	complete := avEqInt(pyx.PtQGet(file, "schema", nil), 1) && candList && itemList
+	_, itemList := pyx.DictGetOr(file, "items", nil).([]any)
+	complete := avEqInt(pyx.DictGetOr(file, "schema", nil), 1) && candList && itemList
 	var report analytics.AvNextReportT
 	if complete {
 		report = avNextFileReport(file)
@@ -467,11 +467,11 @@ func avNext(x *analytics.AvCtx, args []string) int {
 				}
 			}
 		}
-		report = analytics.AvNextBuildReport(summary, stamp, plan, pyx.PtQGet(summary, "cache_drop", nil))
+		report = analytics.AvNextBuildReport(summary, stamp, plan, pyx.DictGetOr(summary, "cache_drop", nil))
 	}
 	result := analytics.AvNextResult(x, report, showAll)
-	result = append(result, pyx.JsonKV{K: "preparing", V: !complete})
-	hidden, _ := pyx.PtQGet(result, "hidden", nil).([]any)
+	result = append(result, pyx.DictItem{K: "preparing", V: !complete})
+	hidden, _ := pyx.DictGetOr(result, "hidden", nil).([]any)
 	var changes *avChanges
 	if analytics.AvCatch(func() { ch := avChangeBuild(x, report, hidden, avPyTime()); changes = &ch }) != "" {
 		changes = nil
@@ -480,9 +480,9 @@ func avNext(x *analytics.AvCtx, args []string) int {
 	if changes != nil {
 		changesJSON = changes.json()
 	}
-	result = append(result, pyx.JsonKV{K: "changes", V: changesJSON})
+	result = append(result, pyx.DictItem{K: "changes", V: changesJSON})
 	if pyx.PtQTruthy(report.AsOf) {
-		result = append(result, pyx.JsonKV{K: "cached", V: true})
+		result = append(result, pyx.DictItem{K: "cached", V: true})
 	}
 
 	// The output depends on nothing the refresh writes: render it first, so a
@@ -506,35 +506,35 @@ func avNext(x *analytics.AvCtx, args []string) int {
 
 // avNextText is the text branch of main; listed is the rendered itemized list,
 // which replaces the action list when it has lines.
-func avNextText(result pyx.JsonObj, asOf any, preparing bool, listed []string) []string {
+func avNextText(result pyx.Dict, asOf any, preparing bool, listed []string) []string {
 	var out []string
-	counted := pyx.PtQGet(result, "counted", nil)
-	display := pyx.JsonObj{}
+	counted := pyx.DictGetOr(result, "counted", nil)
+	display := pyx.Dict{}
 	if pyx.PtQTruthy(counted) {
-		co, ok := counted.(pyx.JsonObj)
+		co, ok := counted.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("counted headline that is not a dict")
+			pyx.Fail("counted headline that is not a dict")
 		}
-		if d := pyx.PtQGet(co, "display", nil); pyx.PtQTruthy(d) {
-			if display, ok = d.(pyx.JsonObj); !ok {
-				pyx.PtQFail("counted display that is not a dict")
+		if d := pyx.DictGetOr(co, "display", nil); pyx.PtQTruthy(d) {
+			if display, ok = d.(pyx.Dict); !ok {
+				pyx.Fail("counted display that is not a dict")
 			}
 		}
 	}
-	if short := pyx.PtQGet(display, "short", nil); pyx.PtQTruthy(short) {
-		out = append(out, pyx.PtQStr(short))
+	if short := pyx.DictGetOr(display, "short", nil); pyx.PtQTruthy(short) {
+		out = append(out, pyx.Str(short))
 	} else if preparing {
 		out = append(out, "Your saved total is being calculated.")
 	} else {
 		out = append(out, "Saved since install is unavailable.")
 	}
-	if pyx.PtQTruthy(pyx.PtQGet(result, "cached", nil)) {
-		out = append(out, "as of "+pyx.PtQStr(asOf))
+	if pyx.PtQTruthy(pyx.DictGetOr(result, "cached", nil)) {
+		out = append(out, "as of "+pyx.Str(asOf))
 	}
 	if preparing {
 		out = append(out, "The full list is being prepared. Run /token-optimizer:next again shortly.")
 	}
-	actions, _ := pyx.PtQGet(result, "actions", nil).([]any)
+	actions, _ := pyx.DictGetOr(result, "actions", nil).([]any)
 	if len(actions) == 0 && len(listed) == 0 && !preparing {
 		out = append(out, "Nothing to do right now. You are set.")
 	} else if len(listed) > 0 {
@@ -542,9 +542,9 @@ func avNextText(result pyx.JsonObj, asOf any, preparing bool, listed []string) [
 	} else if len(actions) > 0 {
 		out = append(out, "Do next. Worth per month on your own last 30 days, after each action's own costs:")
 		for n, v := range actions {
-			a := v.(pyx.JsonObj)
+			a := v.(pyx.Dict)
 			amount := "unpriced"
-			if value, ok := pyx.PtQGet(a, "net_usd_month", nil).(float64); ok {
+			if value, ok := pyx.DictGetOr(a, "net_usd_month", nil).(float64); ok {
 				if value < 10 && math.Mod(value, 1) != 0 {
 					amount = "$" + analytics.AvCommaFixed(value, 2) + "/mo"
 				} else {
@@ -552,17 +552,17 @@ func avNextText(result pyx.JsonObj, asOf any, preparing bool, listed []string) [
 				}
 			}
 			upTo := ""
-			if ledger.SsPyEq(pyx.PtQGet(a, "bound", nil), "upper") {
+			if ledger.SsPyEq(pyx.DictGetOr(a, "bound", nil), "upper") {
 				upTo = "up to "
 			}
-			out = append(out, "  "+strconv.Itoa(n+1)+". "+pyx.PtQStr(pyx.PtQGet(a, "label", nil))+"    "+upTo+amount+"  "+pyx.PtQStr(pyx.PtQGet(a, "how", nil)))
+			out = append(out, "  "+strconv.Itoa(n+1)+". "+pyx.Str(pyx.DictGetOr(a, "label", nil))+"    "+upTo+amount+"  "+pyx.Str(pyx.DictGetOr(a, "how", nil)))
 		}
 	}
-	hidden, _ := pyx.PtQGet(result, "hidden", nil).([]any)
+	hidden, _ := pyx.DictGetOr(result, "hidden", nil).([]any)
 	for _, v := range hidden {
-		h := v.(pyx.JsonObj)
-		if ledger.SsPyEq(pyx.PtQGet(h, "id", nil), "routing") && pyx.PtQGet(h, "why", nil) == "routing-off" {
-			out = append(out, keepwarm.McCmdText(platform.PtPluginRoot, "Hidden: model routing (you turned it off). Everything: measure.py next --all"))
+		h := v.(pyx.Dict)
+		if ledger.SsPyEq(pyx.DictGetOr(h, "id", nil), "routing") && pyx.DictGetOr(h, "why", nil) == "routing-off" {
+			out = append(out, keepwarm.McCmdText(platform.PluginRoot, "Hidden: model routing (you turned it off). Everything: measure.py next --all"))
 			break
 		}
 	}

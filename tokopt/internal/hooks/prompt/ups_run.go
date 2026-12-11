@@ -50,7 +50,7 @@ const (
 // upsRunnerTotal is the runner's shared HookDeadline (_RUNNER_TOTAL_BUDGET).
 var upsRunnerTotal = upsBudgetS
 
-func UpsEligible(scriptRel string, scriptArgs []string) bool {
+func Eligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == upsRunnerRel && len(scriptArgs) == 0
 }
 
@@ -63,12 +63,12 @@ func RunUserPrompt(plan settings.HookPlan) int {
 	in := platform.ReadHookInput(stdin, upsPayloadCap, platform.HookStdinSilence, platform.HookStdinTotal)
 	now := time.Now()
 	upsWhy = ""
-	if upsNativeTo(upsReadPayload(in), now, platform.PtTextStdout(os.Stdout), io.Discard) {
+	if upsNativeTo(upsReadPayload(in), now, platform.TextStdout(os.Stdout), io.Discard) {
 		platform.HookTrace("prompt-native")
 		return 0
 	}
 	upsRecordHandOff(upsHandOffReason("plan"), now)
-	redact.RdHandOffNotice(platform.PtTextStdout(os.Stdout))
+	redact.HandOffNotice(platform.TextStdout(os.Stdout))
 	return 0
 }
 
@@ -83,8 +83,8 @@ func upsReadPayload(in *platform.HookInput) []byte {
 		return in.Buf
 	}
 	if len(in.Buf) > upsPayloadCap {
-		v, err := pyx.JsonLoads(strings.ToValidUTF8(string(in.Buf[:upsPayloadCap]), "�"))
-		if _, isObj := v.(pyx.JsonObj); err == pyx.ErrPyJSONUnsure || err == nil && isObj {
+		v, err := pyx.Loads(strings.ToValidUTF8(string(in.Buf[:upsPayloadCap]), "�"))
+		if _, isObj := v.(pyx.Dict); err == pyx.ErrPyJSONUnsure || err == nil && isObj {
 			return in.Buf[:upsPayloadCap] // the payload parser decides (or hands off)
 		}
 	}
@@ -157,7 +157,7 @@ func upsNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) (done boo
 			done = false
 		}
 	}()
-	in, ok := platform.PtParsePayload(data)
+	in, ok := platform.ParsePayload(data)
 	if !ok {
 		upsHandOff("payload")
 		return false
@@ -187,7 +187,7 @@ func upsPlanRaw(in map[string]any, now time.Time) (plan *upsPlanned) {
 		upsHandOff("consent")
 		return nil
 	}
-	if !platform.PtLocalHost() {
+	if !platform.LocalHost() {
 		upsHandOff("not_local") // Cowork, cloud: other state dirs, the lean profile
 		return nil
 	}
@@ -205,7 +205,7 @@ func upsPlanRaw(in map[string]any, now time.Time) (plan *upsPlanned) {
 		upsHandOff("env")
 		return nil
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		upsHandOff("snap_dir")
 		return nil
@@ -230,7 +230,7 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	if p.snap == "" && p.cont == nil && p.tick == nil {
 		return // opted out: the runner returns 0 before anything runs
 	}
-	redact.RdCustomReset() // one process = one run in Python
+	redact.CustomReset() // one process = one run in Python
 	r := &quality.PtRun{Snap: p.snap, Stdout: stdout, Stderr: stderr}
 	// One answer (pt_answer.go): at the end, or by the deadline from the
 	// handlers that finished; bookings wait for the answer they are for.
@@ -241,15 +241,15 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	defer func() { checkpoint.PtHeld = nil }()
 	if p.cold != nil {
 		posttool.Start(answer)
-		posttool.PtAnswerFinish(answer, p.cold.run(r))
+		posttool.AnswerFinish(answer, p.cold.run(r))
 	}
 	if p.cont != nil {
 		posttool.Start(answer)
-		posttool.PtAnswerFinish(answer, p.cont.run(r))
+		posttool.AnswerFinish(answer, p.cont.run(r))
 	}
 	if p.steer != nil {
 		posttool.Start(answer)
-		posttool.PtAnswerFinish(answer, p.steer.run())
+		posttool.AnswerFinish(answer, p.steer.run())
 		if p.steer.diag != "" {
 			upsWriteDiagnostics(p.snap, "--- verbosity-steer ---\n"+p.steer.diag)
 		}
@@ -257,7 +257,7 @@ func (p *upsPlanned) execute(stdout, stderr io.Writer) {
 	if p.tick != nil {
 		var diag strings.Builder
 		posttool.Start(answer)
-		posttool.PtAnswerFinish(answer, p.tick.run(r, &diag))
+		posttool.AnswerFinish(answer, p.tick.run(r, &diag))
 		if diag.Len() > 0 {
 			upsWriteDiagnostics(p.snap, "--- quality-cache --warn ---\n"+diag.String())
 		}

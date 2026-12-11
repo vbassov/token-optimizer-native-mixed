@@ -16,14 +16,14 @@ import (
 
 // The profile folder, "~" and the Claude folder are in paths.go.
 
-// PtLocalHost: runtime_env.remote_host() is neither "cloud" nor "cowork".
+// LocalHost: runtime_env.remote_host() is neither "cloud" nor "cowork".
 // Only those two change what the hooks do (is_claude_code_cloud: the lean
 // profile and the project config layer; is_cowork: the per-session state
 // base); "" and "remote" (a bare CLAUDE_CODE_REMOTE) run the local code, and
-// differ only in the origin column (PtRunOrigin). Cloud and Cowork go to
+// differ only in the origin column (RunOrigin). Cloud and Cowork go to
 // Python. The UserPromptSubmit runner's harness guard reads the raw markers
 // itself (upsHarnessContext).
-func PtLocalHost() bool {
+func LocalHost() bool {
 	switch ptRemoteHost() {
 	case "cloud", "cowork":
 		return false
@@ -65,18 +65,18 @@ func ptRemoteHost() string {
 	return ""
 }
 
-// PtRunOrigin is runtime_env.run_origin(): the origin column of the trends
+// RunOrigin is runtime_env.run_origin(): the origin column of the trends
 // rows a hook writes.
-func PtRunOrigin() string {
+func RunOrigin() string {
 	if h := ptRemoteHost(); h != "" {
 		return h
 	}
 	return "local"
 }
 
-// PtPathOverride is Path(value).expanduser(). A relative value stays relative
+// PathOverride is Path(value).expanduser(). A relative value stays relative
 // (to the working directory), as in Python.
-func PtPathOverride(v string) (string, bool) {
+func PathOverride(v string) (string, bool) {
 	p, ok := ExpandUser(v)
 	if !ok {
 		return "", false
@@ -84,8 +84,8 @@ func PtPathOverride(v string) (string, bool) {
 	return filepath.Clean(p), true
 }
 
-// PtRegisteredPluginDataDirs is plugin_env._registered_plugin_data_dirs.
-func PtRegisteredPluginDataDirs(home string) ([]string, bool) {
+// RegisteredPluginDataDirs is plugin_env._registered_plugin_data_dirs.
+func RegisteredPluginDataDirs(home string) ([]string, bool) {
 	base := filepath.Join(home, "plugins", "data")
 	registry := filepath.Join(home, "plugins", "installed_plugins.json")
 	if !IsFileFollow(registry) {
@@ -130,8 +130,8 @@ func PtRegisteredPluginDataDirs(home string) ([]string, bool) {
 	return out, true
 }
 
-// PtPluginDataDir is plugin_env.resolve_plugin_data_dir() ("" = None).
-func PtPluginDataDir() (string, bool) {
+// PluginDataDir is plugin_env.resolve_plugin_data_dir() ("" = None).
+func PluginDataDir() (string, bool) {
 	home, ok := ClaudeHome()
 	if !ok {
 		return "", false
@@ -155,7 +155,7 @@ func PtPluginDataDir() (string, bool) {
 			return id, true
 		}
 	}
-	cands, ok := PtRegisteredPluginDataDirs(home)
+	cands, ok := RegisteredPluginDataDirs(home)
 	if !ok {
 		return "", false
 	}
@@ -177,12 +177,12 @@ func PtPluginDataDir() (string, bool) {
 	return cands[0], true
 }
 
-// PtSnapshotDir is plugin_env.resolve_snapshot_dir().
-func PtSnapshotDir() (string, bool) {
+// SnapshotDir is plugin_env.resolve_snapshot_dir().
+func SnapshotDir() (string, bool) {
 	if ov := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
-		return PtPathOverride(ov)
+		return PathOverride(ov)
 	}
-	pd, ok := PtPluginDataDir()
+	pd, ok := PluginDataDir()
 	if !ok {
 		return "", false
 	}
@@ -196,12 +196,12 @@ func PtSnapshotDir() (string, bool) {
 	return filepath.Join(home, "_backups", "token-optimizer"), true
 }
 
-// PtPluginRoot is the resolved plugin root this process runs from (prices.json,
+// PluginRoot is the resolved plugin root this process runs from (prices.json,
 // the plugin's scripts and binary live under it). It is set once at start:
 // main() sets exFindPluginRoot() for a command, the hook front door
 // (fd_front.go) sets the hook plan's root. Only a command that names its root
 // explicitly (--plugin-root, a dashboard context) replaces it afterwards.
-var PtPluginRoot string
+var PluginRoot string
 
-// PtNow is time.time().
-func PtNow() float64 { return float64(time.Now().UnixNano()) / 1e9 }
+// Now is time.time().
+func Now() float64 { return float64(time.Now().UnixNano()) / 1e9 }

@@ -85,7 +85,7 @@ func RunServe(args []string) int {
 
 func dmBuildConfig(snap string, port int, dashboard, tokenPath, hostPath, thrashPath, logDir, pluginRoot, version string) (dmConfig, error) {
 	if snap == "" {
-		d, ok := platform.PtSnapshotDir()
+		d, ok := platform.SnapshotDir()
 		if !ok && (dashboard == "" || tokenPath == "" || hostPath == "" || thrashPath == "" || logDir == "") {
 			return dmConfig{}, fmt.Errorf("cannot resolve the snapshot dir; pass --snapshot-dir")
 		}

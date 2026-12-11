@@ -36,7 +36,7 @@ func TestPgRemoveTreeNeverFollowsAJunction(t *testing.T) {
 	pgTestFile(t, keep)
 	root := filepath.Join(tmp, "root")
 	pgTestFile(t, filepath.Join(root, "a", "b", "file.txt"))
-	testkit.PgTestJunction(t, filepath.Join(root, "a", "j"), outside)
+	testkit.Junction(t, filepath.Join(root, "a", "j"), outside)
 	if !PgIsReparse(filepath.Join(root, "a", "j")) {
 		t.Fatal("the junction does not read as a reparse point")
 	}
@@ -57,7 +57,7 @@ func TestPgRemoveTreeRefusesALinkedRoot(t *testing.T) {
 	keep := filepath.Join(outside, "keep.txt")
 	pgTestFile(t, keep)
 	link := filepath.Join(tmp, "data")
-	testkit.PgTestJunction(t, link, outside)
+	testkit.Junction(t, link, outside)
 	if err := PgRemoveTree(link); err != PgRmtreeLink {
 		t.Fatalf("want the rmtree link refusal, got %v", err)
 	}
@@ -79,7 +79,7 @@ func TestPgInsideFailsClosed(t *testing.T) {
 	pgTestFile(t, filepath.Join(realDir, "x.txt"))
 	outside := filepath.Join(tmp, "outside")
 	pgTestFile(t, filepath.Join(outside, "token-optimizer", "y.txt"))
-	testkit.PgTestJunction(t, filepath.Join(root, "_backups"), outside)
+	testkit.Junction(t, filepath.Join(root, "_backups"), outside)
 
 	if !PgInside(realDir, root) {
 		t.Fatal("a real child is not inside its root")
@@ -104,7 +104,7 @@ func TestPgUnlinkRemovesLinksNotTargets(t *testing.T) {
 	keep := filepath.Join(outside, "keep.txt")
 	pgTestFile(t, keep)
 	link := filepath.Join(tmp, "daemon-token")
-	testkit.PgTestJunction(t, link, outside)
+	testkit.Junction(t, link, outside)
 	if removed, err := PgUnlink(link); !removed || err != nil {
 		t.Fatalf("pgUnlink(junction) = %v, %v", removed, err)
 	}
@@ -125,7 +125,7 @@ func TestPgDirSizeSkipsJunctions(t *testing.T) {
 	pgTestFile(t, filepath.Join(outside, "big.txt"))
 	root := filepath.Join(tmp, "root")
 	pgTestFile(t, filepath.Join(root, "small.txt"))
-	testkit.PgTestJunction(t, filepath.Join(root, "j"), outside)
+	testkit.Junction(t, filepath.Join(root, "j"), outside)
 	if got := PgDirSize(root); got != 4 {
 		t.Fatalf("pgDirSize = %d, want 4", got)
 	}
@@ -138,7 +138,7 @@ func TestPgArchiveSessionIDIsSanitized(t *testing.T) {
 		"abc-123_DEF/../": "abc-123_DEF",
 		"":                "unknown",
 	} {
-		if got := pyx.PtSanitizeSessionID(in); got != want {
+		if got := pyx.SanitizeSessionID(in); got != want {
 			t.Errorf("ptSanitizeSessionID(%q) = %q, want %q", in, got, want)
 		}
 	}

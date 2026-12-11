@@ -35,7 +35,7 @@ type ptPipeJob struct {
 
 // ptPipePlan plans hook_try_pipe_compress; ok=false hands off.
 func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero bool, sessionEnv string) (*ptPipeJob, bool) {
-	re, fre, eg, vis := ptGateRegex(), ptFindRegex(), PtEmitGateRegex(), PtVisRegex()
+	re, fre, eg, vis := ptGateRegex(), ptFindRegex(), EmitGateRegex(), VisRegex()
 	if re == nil || fre == nil || eg == nil || vis == nil {
 		return nil, false
 	}
@@ -75,8 +75,8 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	if compressed == "" || compressed == cleaned {
 		return j, true
 	}
-	orig := pyx.PtEstimateTokens(cleaned)
-	if orig <= 0 || 1.0-float64(pyx.PtEstimateTokens(compressed))/float64(orig) < 0.10 {
+	orig := pyx.EstimateTokens(cleaned)
+	if orig <= 0 || 1.0-float64(pyx.EstimateTokens(compressed))/float64(orig) < 0.10 {
 		return j, true
 	}
 	comp := ptGateOrNone(eg, cleaned, compressed, "pipe_compress", "Bash", command, exitCode, false)
@@ -93,21 +93,21 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	}
 	j.archive, j.sid = true, sid
 	j.key = analytics.PtSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
-	expand, ok := PtExpandCommand(j.key)
+	expand, ok := ExpandCommand(j.key)
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redact.RedactCredentials(stdout, false); !ok {
+	if _, ok := redact.Credentials(stdout, false); !ok {
 		return nil, false
 	}
-	wrapped := ptEnforceBaselineSafe(vis, PtBuildArchivePointer(comp, pyx.RuneLen(stdout), expand), stdout, true,
-		PtBuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
+	wrapped := ptEnforceBaselineSafe(vis, BuildArchivePointer(comp, pyx.RuneLen(stdout), expand), stdout, true,
+		BuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
 	j.candidate = ptGateOrNone(eg, stdout, wrapped, "pipe_compress", "Bash", command, exitCode, true)
 	if j.candidate == "" {
 		return j, true
 	}
 	j.cleaned = cleaned
-	red, ok := redact.RedactCredentials(command, false)
+	red, ok := redact.Credentials(command, false)
 	if !ok {
 		return nil, false
 	}
@@ -129,8 +129,8 @@ func (j *ptPipeJob) run(r *quality.PtRun, covSID string) string {
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	PtLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "pipe_compress", SessionID: covSID, CommandPattern: j.logCommand,
+	LogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "pipe_compress", SessionID: covSID, CommandPattern: j.logCommand,
 		Tier: "measured", Verified: true, QualityPreserved: true,
-		OriginalTokens: pyx.PtEstimateTokens(j.cleaned), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
+		OriginalTokens: pyx.EstimateTokens(j.cleaned), CompressedTokens: pyx.EstimateTokens(j.candidate)})
 	return j.candidate
 }

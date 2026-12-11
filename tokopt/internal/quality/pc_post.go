@@ -35,7 +35,7 @@ func recentCompactBoundary(e *platform.Env, path string) bool {
 		return false
 	}
 	mark := []byte("compact_boundary")
-	var row pyx.JsonObj
+	var row pyx.Dict
 	found := false
 	for i := bytes.LastIndex(tail, mark); i >= 0; {
 		start := bytes.LastIndexByte(tail[:i], '\n') + 1
@@ -52,7 +52,7 @@ func recentCompactBoundary(e *platform.Env, path string) bool {
 	if !found {
 		return false
 	}
-	ts := KeepwarmEpoch(e, pyx.PtQGet(row, "timestamp", nil))
+	ts := KeepwarmEpoch(e, pyx.DictGetOr(row, "timestamp", nil))
 	if ts == nil {
 		return false
 	}
@@ -61,20 +61,20 @@ func recentCompactBoundary(e *platform.Env, path string) bool {
 }
 
 // pcBoundaryRow is json.loads(line) being a system compact_boundary row.
-func pcBoundaryRow(line []byte) (pyx.JsonObj, bool) {
+func pcBoundaryRow(line []byte) (pyx.Dict, bool) {
 	line = bytes.TrimPrefix(line, []byte("\xef\xbb\xbf")) // json.loads(bytes) detects utf-8-sig
 	if !utf8.Valid(line) {
 		return nil, false // json.loads(bytes) raises UnicodeDecodeError: row = None
 	}
-	v, err := pyx.JsonLoads(string(line))
+	v, err := pyx.Loads(string(line))
 	if err != nil {
 		return nil, false
 	}
-	o, isObj := v.(pyx.JsonObj)
+	o, isObj := v.(pyx.Dict)
 	if !isObj {
 		return nil, false
 	}
-	if pyx.PtQGet(o, "type", nil) == "system" && pyx.PtQGet(o, "subtype", nil) == "compact_boundary" {
+	if pyx.DictGetOr(o, "type", nil) == "system" && pyx.DictGetOr(o, "subtype", nil) == "compact_boundary" {
 		return o, true
 	}
 	return nil, false

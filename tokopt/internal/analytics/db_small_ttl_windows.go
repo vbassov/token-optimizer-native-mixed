@@ -23,24 +23,24 @@ import (
 )
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{ID: "small-ttl", Keys: []string{"ttl_period_summary"}, Deps: []string{"snapshot"}, Build: dbSmallTTLBuild})
+	dbcore.Register(dbcore.Unit{ID: "small-ttl", Keys: []string{"ttl_period_summary"}, Deps: []string{"snapshot"}, Build: dbSmallTTLBuild})
 }
 
-func dbSmallTTLBuild(c *dbcore.DbCtx) (out pyx.JsonObj, err error) {
-	defer dbcore.DbGuard(dbcore.DbTrendsGuard)
+func dbSmallTTLBuild(c *dbcore.Ctx) (out pyx.Dict, err error) {
+	defer dbcore.Guard(dbcore.DbTrendsGuard)
 	var list []any
 	for _, period := range []int{7, 30} {
-		var summary pyx.JsonObj
+		var summary pyx.Dict
 		if dbTrendsTry(func() { summary = dbSmallTTLSummary(c, period) }) != "" {
 			summary = dbSmallTTLDict(strconv.Itoa(period)+"d: unavailable", period, 0, 0, 0)
 		}
 		list = append(list, summary)
 	}
-	return pyx.JsonObj{{K: "ttl_period_summary", V: list}}, nil
+	return pyx.Dict{{K: "ttl_period_summary", V: list}}, nil
 }
 
-func dbSmallTTLDict(label string, period int, mixed, five, hour int64) pyx.JsonObj {
-	return pyx.JsonObj{
+func dbSmallTTLDict(label string, period int, mixed, five, hour int64) pyx.Dict {
+	return pyx.Dict{
 		{K: "label", V: label},
 		{K: "period_days", V: int64(period)},
 		{K: "mixed_sessions", V: mixed},
@@ -50,20 +50,20 @@ func dbSmallTTLDict(label string, period int, mixed, five, hour int64) pyx.JsonO
 }
 
 // dbSmallTTLSummary is dashboard._build_ttl_period_summary(period_days).
-func dbSmallTTLSummary(c *dbcore.DbCtx, period int) pyx.JsonObj {
+func dbSmallTTLSummary(c *dbcore.Ctx, period int) pyx.Dict {
 	p := strconv.Itoa(period)
 	trends := dbTrendsBase(c, period)
 	if len(trends) == 0 {
 		return dbSmallTTLDict(p+"d: no cache-write data", period, 0, 0, 0)
 	}
 	var mixed, five, hour int64
-	daily, has := pyx.JsonObjGet(trends, "daily")
+	daily, has := pyx.DictGet(trends, "daily")
 	days, _ := daily.([]any)
 	if has && days == nil && daily != nil {
-		pyx.PtQFail("db_small_ttl_daily_not_list")
+		pyx.Fail("db_small_ttl_daily_not_list")
 	}
 	for _, day := range days {
-		details, _ := pyx.JsonObjGet(dbTrendsDict(day), "session_details")
+		details, _ := pyx.DictGet(dbTrendsDict(day), "session_details")
 		list, _ := details.([]any)
 		for _, s := range list {
 			session := dbTrendsDict(s)

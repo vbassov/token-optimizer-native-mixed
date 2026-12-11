@@ -37,25 +37,25 @@ func dbDetectStripANSI(s string) string {
 			`|\x1b[@-Z\\-_]`, 0)
 	})
 	if dbDetectANSIRe == nil {
-		pyx.PtQFail("db_detect_ansi_regex")
+		pyx.Fail("db_detect_ansi_regex")
 	}
 	return pyx.ReSub(dbDetectANSIRe, s, func(*regexp2.Match) string { return "" }, 0)
 }
 
 // dbDetectModelUsage is session_data.get("model_usage", {}) for the model detectors: ok=false when
 // it is falsy (the detector returns []); exc when .values() / sum() raise.
-func dbDetectModelUsage(session pyx.JsonObj) (mu pyx.JsonObj, vals []pyx.Num, ok bool, exc string) {
-	raw := pyx.PtQGet(session, "model_usage", pyx.JsonObj{})
+func dbDetectModelUsage(session pyx.Dict) (mu pyx.Dict, vals []pyx.Num, ok bool, exc string) {
+	raw := pyx.DictGetOr(session, "model_usage", pyx.Dict{})
 	if !pyx.PtQTruthy(raw) {
 		return nil, nil, false, ""
 	}
-	mu, isDict := raw.(pyx.JsonObj)
+	mu, isDict := raw.(pyx.Dict)
 	if !isDict {
 		return nil, nil, false, "AttributeError: model_usage has no attribute 'values'"
 	}
 	vals = make([]pyx.Num, len(mu))
 	for i, kv := range mu {
-		n, isNum := pyx.PtQNumOf(kv.V)
+		n, isNum := pyx.NumOf(kv.V)
 		if !isNum {
 			return nil, nil, false, "TypeError: unsupported operand type(s) for +"
 		}
@@ -74,8 +74,8 @@ func dbDetectNumIsZero(n pyx.Num) bool {
 // dbDetectToolCallTotals is sum(tool_calls.values()) and sum(tool_calls.get(t, 0) for t in names)
 // for the session's tool_calls dict (int counts; anything else hands off: the frozenset order of a
 // float sum is not reproduced).
-func dbDetectToolCallTotals(session pyx.JsonObj, names []string) (total, picked int64, exc string) {
-	tc, ok := pyx.PtQGet(session, "tool_calls", pyx.JsonObj{}).(pyx.JsonObj)
+func dbDetectToolCallTotals(session pyx.Dict, names []string) (total, picked int64, exc string) {
+	tc, ok := pyx.DictGetOr(session, "tool_calls", pyx.Dict{}).(pyx.Dict)
 	if !ok {
 		return 0, 0, "AttributeError: tool_calls has no attribute 'values'"
 	}
@@ -83,7 +83,7 @@ func dbDetectToolCallTotals(session pyx.JsonObj, names []string) (total, picked 
 		total = pyx.AddN(pyx.I(total), pyx.I(dbDetectStrictInt(kv.V, "tool_calls"))).I
 	}
 	for _, n := range names {
-		picked = pyx.AddN(pyx.I(picked), pyx.I(dbDetectStrictInt(pyx.PtQGet(tc, n, int64(0)), "tool_calls"))).I
+		picked = pyx.AddN(pyx.I(picked), pyx.I(dbDetectStrictInt(pyx.DictGetOr(tc, n, int64(0)), "tool_calls"))).I
 	}
 	return total, picked, ""
 }
@@ -101,7 +101,7 @@ func dbDetectAnyIn(k string, needles []string) bool {
 
 // dbDetectOverpowered mirrors detectors.overpowered.detect_overpowered(session_data) -> list[dict]:
 // a top-tier model (Fable/Opus) dominant on light output and simple tools.
-func dbDetectOverpowered(session pyx.JsonObj) ([]any, string) {
+func dbDetectOverpowered(session pyx.Dict) ([]any, string) {
 	mu, vals, ok, exc := dbDetectModelUsage(session)
 	if !ok {
 		return []any{}, exc
@@ -121,10 +121,10 @@ func dbDetectOverpowered(session pyx.JsonObj) ([]any, string) {
 	if topPct < 0.5 {
 		return []any{}, ""
 	}
-	totalOut, ok1 := pyx.PtQNumOf(pyx.PtQGet(session, "total_output_tokens", int64(0)))
-	apiCalls, ok2 := pyx.PtQNumOf(pyx.PtQGet(session, "api_calls", int64(1)))
+	totalOut, ok1 := pyx.NumOf(pyx.DictGetOr(session, "total_output_tokens", int64(0)))
+	apiCalls, ok2 := pyx.NumOf(pyx.DictGetOr(session, "api_calls", int64(1)))
 	if !ok1 || !ok2 {
-		pyx.PtQFail("db_detect_overpowered_session_numbers")
+		pyx.Fail("db_detect_overpowered_session_numbers")
 	}
 	avg := pyx.DivN(totalOut, pyx.MaxN(apiCalls, pyx.I(1))).F
 	totalTools, simple, exc := dbDetectToolCallTotals(session, []string{"Read", "Glob", "Grep", "Edit", "Write", "Bash"})
@@ -172,7 +172,7 @@ func dbDetectOverpowered(session pyx.JsonObj) ([]any, string) {
 
 // dbDetectWeakModel mirrors detectors.weak_model.detect_weak_model(session_data) -> list[dict]:
 // Haiku dominant on a large, tool-heavy session.
-func dbDetectWeakModel(session pyx.JsonObj) ([]any, string) {
+func dbDetectWeakModel(session pyx.Dict) ([]any, string) {
 	mu, vals, ok, exc := dbDetectModelUsage(session)
 	if !ok {
 		return []any{}, exc
@@ -191,9 +191,9 @@ func dbDetectWeakModel(session pyx.JsonObj) ([]any, string) {
 	if pct < 0.5 {
 		return []any{}, ""
 	}
-	totalIn, ok := pyx.PtQNumOf(pyx.PtQGet(session, "total_input_tokens", int64(0)))
+	totalIn, ok := pyx.NumOf(pyx.DictGetOr(session, "total_input_tokens", int64(0)))
 	if !ok {
-		pyx.PtQFail("db_detect_weak_model_input_not_number")
+		pyx.Fail("db_detect_weak_model_input_not_number")
 	}
 	tools, _, exc := dbDetectToolCallTotals(session, nil)
 	if exc != "" {
@@ -225,22 +225,22 @@ func dbDetectTurns(turns []any) []dbDetectTurn {
 	simpleTools := map[string]bool{"Read": true, "Glob": true, "Grep": true, "Edit": true, "Write": true}
 	out := make([]dbDetectTurn, len(turns))
 	for i, t := range turns {
-		td, ok := t.(pyx.JsonObj)
+		td, ok := t.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("db_detect_turn_not_dict")
+			pyx.Fail("db_detect_turn_not_dict")
 		}
 		var dt dbDetectTurn
-		tools := pyx.PtQGet(td, "tools_used", []any{})
+		tools := pyx.DictGetOr(td, "tools_used", []any{})
 		if pyx.PtQTruthy(tools) {
 			tl, ok := tools.([]any)
 			if !ok {
-				pyx.PtQFail("db_detect_tools_used_not_list")
+				pyx.Fail("db_detect_tools_used_not_list")
 			}
 			dt.simple = len(tl) <= 2
 			for _, x := range tl {
 				s, isStr := x.(string)
 				if !isStr {
-					pyx.PtQFail("db_detect_tool_name_not_str")
+					pyx.Fail("db_detect_tool_name_not_str")
 				}
 				if !simpleTools[s] {
 					dt.simple = false
@@ -248,12 +248,12 @@ func dbDetectTurns(turns []any) []dbDetectTurn {
 			}
 		}
 		if dt.simple { // only simple turns' token counts are read
-			dt.out = dbDetectStrictInt(pyx.PtQGet(td, "output_tokens", int64(0)), "turn_output_tokens")
-			dt.in = dbDetectStrictInt(pyx.PtQGet(td, "input_tokens", int64(1)), "turn_input_tokens")
+			dt.out = dbDetectStrictInt(pyx.DictGetOr(td, "output_tokens", int64(0)), "turn_output_tokens")
+			dt.in = dbDetectStrictInt(pyx.DictGetOr(td, "input_tokens", int64(1)), "turn_input_tokens")
 		}
-		at, ok := pyx.PtQGet(td, "assistant_text", "").(string)
+		at, ok := pyx.DictGetOr(td, "assistant_text", "").(string)
 		if !ok {
-			pyx.PtQFail("db_detect_assistant_text_not_str")
+			pyx.Fail("db_detect_assistant_text_not_str")
 		}
 		dt.assistant = at
 		out[i] = dt
@@ -264,16 +264,16 @@ func dbDetectTurns(turns []any) []dbDetectTurn {
 // dbDetectOutputWaste mirrors detectors.output_waste.detect_output_waste(session_data) ->
 // list[dict] over session_data["turns"] (parse_session_turns): high output/input ratio on simple
 // turns, verbose replies after simple operations, repeated explanations.
-func dbDetectOutputWaste(session pyx.JsonObj) ([]any, string) {
-	tv := pyx.PtQGet(session, "turns", []any{})
+func dbDetectOutputWaste(session pyx.Dict) ([]any, string) {
+	tv := pyx.DictGetOr(session, "turns", []any{})
 	tl, ok := tv.([]any)
 	if !ok {
-		pyx.PtQFail("db_detect_turns_not_list")
+		pyx.Fail("db_detect_turns_not_list")
 	}
 	if len(tl) < 5 {
 		return []any{}, ""
 	}
-	if dbDetectIsZero(pyx.PtQGet(session, "total_output_tokens", int64(0))) {
+	if dbDetectIsZero(pyx.DictGetOr(session, "total_output_tokens", int64(0))) {
 		return []any{}, ""
 	}
 	turns := dbDetectTurns(tl)
@@ -368,12 +368,12 @@ func dbDetectOutputWaste(session pyx.JsonObj) ([]any, string) {
 // list[dict]: the always-shown config finding unless claude_home()/settings.json sets
 // "respondToBashCommands": false. The settings are read once per build (_load_settings is an
 // lru_cache in Python).
-func dbDetectRespondToBash(c *dbcore.DbCtx) ([]any, string) {
+func dbDetectRespondToBash(c *dbcore.Ctx) ([]any, string) {
 	path := filepath.Join(c.ClaudeDir, "settings.json")
 	state := c.Memo("db_detect.respond_settings", func() any {
-		f := platform.PtQReadJSON(path, false)
+		f := platform.ReadJSONOrSkip(path, false)
 		switch f.State {
-		case platform.JsonFileMissing:
+		case platform.JSONFileMissing:
 			return "empty"
 		case platform.JsonFileNotRegular, platform.JsonFileReadError:
 			c.Warn("[token-optimizer] respond_to_bash: cannot read " + path)
@@ -381,8 +381,8 @@ func dbDetectRespondToBash(c *dbcore.DbCtx) ([]any, string) {
 		case platform.JsonFileBadUTF8, platform.JsonFileBadJSON:
 			return "empty"
 		}
-		if o, ok := f.V.(pyx.JsonObj); ok {
-			if v, present := pyx.JsonObjGet(o, "respondToBashCommands"); present && v == false {
+		if o, ok := f.V.(pyx.Dict); ok {
+			if v, present := pyx.DictGet(o, "respondToBashCommands"); present && v == false {
 				return "off"
 			}
 		}
@@ -391,7 +391,7 @@ func dbDetectRespondToBash(c *dbcore.DbCtx) ([]any, string) {
 	if state == "unknown" || state == "off" {
 		return []any{}, ""
 	}
-	return []any{pyx.JsonObj{
+	return []any{pyx.Dict{
 		{K: "name", V: "respond_to_bash_commands"},
 		{K: "confidence", V: 0.9},
 		{K: "always_show", V: true},

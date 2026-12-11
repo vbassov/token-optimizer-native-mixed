@@ -19,7 +19,7 @@ import (
 
 // rdExpandPath turns the stripped, unquoted setting into str(path).
 func rdExpandPath(raw string) (string, string) {
-	p, ok := RdNtExpandVars(raw)
+	p, ok := NtExpandVars(raw)
 	if !ok {
 		return "", RdWhyCustom
 	}
@@ -29,11 +29,11 @@ func rdExpandPath(raw string) (string, string) {
 	return rdWindowsPathStr(p)
 }
 
-// RdNtExpandVars is ntpath.expandvars for a str path: %VAR%, $VAR, ${VAR},
+// NtExpandVars is ntpath.expandvars for a str path: %VAR%, $VAR, ${VAR},
 // "%%" and "$$", nothing inside single quotes, unknown variables left as
 // written. ok=false when a variable name is one whose lookup this port does
 // not reproduce.
-func RdNtExpandVars(path string) (string, bool) {
+func NtExpandVars(path string) (string, bool) {
 	if !strings.ContainsAny(path, "$%") {
 		return path, true
 	}

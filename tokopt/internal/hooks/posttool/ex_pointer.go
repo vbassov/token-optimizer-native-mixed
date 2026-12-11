@@ -24,10 +24,10 @@ import (
 // exBinPath is <plugin root>/tokopt/bin/tokopt.exe as written for a pointer
 // (resolved like Path.resolve), "" when there is no plugin root or no file.
 func exBinPath() string {
-	if platform.PtPluginRoot == "" {
+	if platform.PluginRoot == "" {
 		return ""
 	}
-	real, ok := platform.ResolveExisting(platform.PluginExe(platform.PtPluginRoot))
+	real, ok := platform.ResolveExisting(platform.PluginExe(platform.PluginRoot))
 	if !ok {
 		return ""
 	}
@@ -40,10 +40,10 @@ func exBinPath() string {
 // ExPointerCommand is the pointer's command for key. ok=false when no plugin
 // root is known (the caller hands off).
 func ExPointerCommand(key string) (string, bool) {
-	if platform.PtPluginRoot == "" {
+	if platform.PluginRoot == "" {
 		return "", false
 	}
-	return settings.PtShellPath(settings.RpBinPath(platform.PtPluginRoot)) + " expand " + key, true
+	return settings.PtShellPath(settings.RpBinPath(platform.PluginRoot)) + " expand " + key, true
 }
 
 // exIsBinExpand is: does `command` run THIS installation's `tokopt expand`?
@@ -55,7 +55,7 @@ func exIsBinExpand(command string) (isExpand, sure bool) {
 	if !strings.Contains(command, "expand ") {
 		return false, true
 	}
-	tokens, err := pyx.PtShlexPunct(command)
+	tokens, err := pyx.ShlexPunct(command)
 	if err != nil {
 		return false, true
 	}
@@ -74,7 +74,7 @@ func exIsBinExpand(command string) (isExpand, sure bool) {
 	}
 	want := exBinPath()
 	if want == "" {
-		if platform.PtPluginRoot == "" {
+		if platform.PluginRoot == "" {
 			return false, false
 		}
 		return false, true // no installed binary: nothing it could be

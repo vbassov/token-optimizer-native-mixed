@@ -275,7 +275,7 @@ func ptIsDestructive(command string) bool {
 	if strings.ContainsAny(command, "\n\r`") || strings.Contains(command, "$(") || strings.Contains(command, "<(") {
 		return true
 	}
-	tokens, err := pyx.PtShlexLex(command, ptFilterPunct, false)
+	tokens, err := pyx.ShlexLex(command, ptFilterPunct, false)
 	if err != nil {
 		return true
 	}
@@ -328,7 +328,7 @@ func ptFiltersPath() string {
 	if home, ok := platform.ClaudeHome(); ok {
 		candidates = append(candidates, filepath.Join(home, "token-optimizer", "command-filters.toml"))
 	}
-	if pd, ok := platform.PtPluginDataDir(); ok && pd != "" {
+	if pd, ok := platform.PluginDataDir(); ok && pd != "" {
 		candidates = append(candidates, filepath.Join(pd, "config", "command-filters.toml"))
 	}
 	for _, p := range candidates {
@@ -365,26 +365,26 @@ func ptLoadFilters() ptFilterSet {
 		warn("unreadable; ignoring")
 		return set
 	}
-	doc, err := pyx.PtTomlLoad(data)
+	doc, err := pyx.TomlLoad(data)
 	if err != nil {
 		warn("malformed TOML; ignoring")
 		return set
 	}
-	fv, _ := pyx.JsonObjGet(doc, "filters")
-	filters, ok := fv.(pyx.JsonObj)
+	fv, _ := pyx.DictGet(doc, "filters")
+	filters, ok := fv.(pyx.Dict)
 	if !ok {
 		return set
 	}
-	av, _ := pyx.JsonObjGet(filters, "add")
-	if adds, ok := av.(pyx.JsonObj); ok {
+	av, _ := pyx.DictGet(filters, "add")
+	if adds, ok := av.(pyx.Dict); ok {
 		for _, kv := range adds {
-			spec, ok := kv.V.(pyx.JsonObj)
+			spec, ok := kv.V.(pyx.Dict)
 			if !ok {
 				warn("add entry '" + kv.K + "' is not a table; skipping")
 				continue
 			}
-			cv, _ := pyx.JsonObjGet(spec, "command")
-			hv, _ := pyx.JsonObjGet(spec, "handler")
+			cv, _ := pyx.DictGet(spec, "command")
+			hv, _ := pyx.DictGet(spec, "handler")
 			command, ok1 := cv.(string)
 			handler, ok2 := hv.(string)
 			if !ok1 || !ok2 {
@@ -398,9 +398,9 @@ func ptLoadFilters() ptFilterSet {
 			set.adds = append(set.adds, ptFilterAdd{pyx.StripSpace(command), handler})
 		}
 	}
-	ev, _ := pyx.JsonObjGet(filters, "exclude")
-	if exclude, ok := ev.(pyx.JsonObj); ok {
-		cv, _ := pyx.JsonObjGet(exclude, "commands")
+	ev, _ := pyx.DictGet(filters, "exclude")
+	if exclude, ok := ev.(pyx.Dict); ok {
+		cv, _ := pyx.DictGet(exclude, "commands")
 		list, _ := cv.([]any)
 		for _, item := range list {
 			if s, ok := item.(string); ok && pyx.StripSpace(s) != "" {
@@ -416,7 +416,7 @@ func ptLoadFilters() ptFilterSet {
 // excluded: (hit, sure).
 func (f ptFilterSet) excluded(command string) (bool, bool) {
 	for _, p := range f.excludes {
-		hit, ok := PtFnmatch(command, p)
+		hit, ok := Fnmatch(command, p)
 		if !ok {
 			return false, false
 		}
@@ -436,7 +436,7 @@ func (f ptFilterSet) add(command string) (string, bool) {
 		if a.command == command {
 			return a.handler, true
 		}
-		hit, ok := PtFnmatch(command, a.command)
+		hit, ok := Fnmatch(command, a.command)
 		if !ok {
 			return "", false
 		}

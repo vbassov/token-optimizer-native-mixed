@@ -17,7 +17,7 @@ func DmV5Interpret(v any, tv string) (bool, bool) {
 		switch x := v.(type) {
 		case string:
 			return strings.ToLower(pyx.StripSpace(x)) == tv, true
-		case []any, pyx.JsonObj:
+		case []any, pyx.Dict:
 			return false, true
 		}
 	}

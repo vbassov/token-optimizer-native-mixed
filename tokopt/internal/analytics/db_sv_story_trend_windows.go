@@ -85,8 +85,8 @@ func (m *dbSvStoryClassMap) bucket(k string) map[string]float64 {
 }
 
 // dbSvStoryAddParts is like_for_like.add_parts(classes, parts) (multiplier 1.0).
-func dbSvStoryAddParts(b map[string]float64, parts pyx.JsonObj) {
-	get := func(k string) float64 { return dbSvStoryLFLNum(pyx.PtQGet(parts, k, nil)) }
+func dbSvStoryAddParts(b map[string]float64, parts pyx.Dict) {
+	get := func(k string) float64 { return dbSvStoryLFLNum(pyx.DictGetOr(parts, k, nil)) }
 	cc, write1, write5 := get("cache_create"), get("cache_create_1h"), get("cache_create_5m")
 	write5 = float64(write5 + pyx.MaxN(pyx.Fl(0.0), pyx.Fl(float64(float64(cc-write1)-write5))).F)
 	b["fresh_input"] = float64(b["fresh_input"] + float64(float64(get("fresh_input")+get("input"))*1.0))
@@ -99,7 +99,7 @@ func dbSvStoryAddParts(b map[string]float64, parts pyx.JsonObj) {
 
 // dbSvStoryValue is like_for_like.value_model_classes(facade, classes): usd and coverage;
 // ok=false is None.
-func dbSvStoryValue(c *dbcore.DbCtx, m *dbSvStoryClassMap) (usd, coverage float64, ok bool) {
+func dbSvStoryValue(c *dbcore.Ctx, m *dbSvStoryClassMap) (usd, coverage float64, ok bool) {
 	priced, all := 0.0, 0.0
 	for _, key := range m.keys {
 		parts := m.vals[key]
@@ -112,7 +112,7 @@ func dbSvStoryValue(c *dbcore.DbCtx, m *dbSvStoryClassMap) (usd, coverage float6
 			continue
 		}
 		all = float64(all + volume)
-		rates := dbcore.DbPricingClassRates(c, dbcore.DbPricingRoutingReferenceModel(c, key))
+		rates := dbcore.PricingClassRates(c, dbcore.PricingRoutingReferenceModel(c, key))
 		if len(rates) == 0 {
 			continue
 		}
@@ -152,19 +152,19 @@ func dbSvStoryMessages(v any) (int64, bool) {
 		n, err := strconv.ParseInt(pyx.StripSpace(x), 10, 64)
 		if err != nil {
 			if strings.ContainsAny(x, "_+") {
-				pyx.PtQFail("db_sv_story_messages_str")
+				pyx.Fail("db_sv_story_messages_str")
 			}
 			return 0, false
 		}
 		return n, true
 	}
-	pyx.PtQFail("db_sv_story_messages_type") // int(bytes) parses digits
+	pyx.Fail("db_sv_story_messages_type") // int(bytes) parses digits
 	return 0, false
 }
 
 // dbSvStoryCostTrend mirrors cost_per_message_trend.query(conn) under the payload's
 // `except Exception: []`.
-func dbSvStoryCostTrend(c *dbcore.DbCtx) []any {
+func dbSvStoryCostTrend(c *dbcore.Ctx) []any {
 	db, err := c.DB()
 	if err != nil {
 		return []any{}
@@ -193,36 +193,36 @@ func dbSvStoryCostTrend(c *dbcore.DbCtx) []any {
 		switch x := raw.(type) {
 		case string:
 			if x != "" {
-				v, err := pyx.JsonLoads(x)
+				v, err := pyx.Loads(x)
 				if errors.Is(err, pyx.ErrPyJSONUnsure) {
-					pyx.PtQFail("db_sv_story_trend_json")
+					pyx.Fail("db_sv_story_trend_json")
 				}
 				if err != nil {
 					continue // ValueError
 				}
 				models = v
 			} else {
-				models = pyx.JsonObj{}
+				models = pyx.Dict{}
 			}
 		default:
-			if dbcore.DbPricingSQLTruthy(raw) {
+			if dbcore.PricingSQLTruthy(raw) {
 				models = raw
 			} else {
-				models = pyx.JsonObj{}
+				models = pyx.Dict{}
 			}
 		}
-		obj, isDict := models.(pyx.JsonObj)
-		if !dbcore.DbPricingSQLTruthy(day) || messages < 0 || !isDict {
+		obj, isDict := models.(pyx.Dict)
+		if !dbcore.PricingSQLTruthy(day) || messages < 0 || !isDict {
 			continue
 		}
 		dayStr, isStr := day.(string)
 		if !isStr {
-			pyx.PtQFail("db_sv_story_trend_day_type")
+			pyx.Fail("db_sv_story_trend_day_type")
 		}
 		classes := &dbSvStoryClassMap{}
 		for _, kv := range obj {
 			key := dbSvStoryModelKey(kv.K)
-			parts, isParts := kv.V.(pyx.JsonObj)
+			parts, isParts := kv.V.(pyx.Dict)
 			if key != "" && isParts {
 				dbSvStoryAddParts(classes.bucket(key), parts)
 			}
@@ -257,7 +257,7 @@ func dbSvStoryCostTrend(c *dbcore.DbCtx) []any {
 	base := values[0].value
 	for _, p := range values {
 		idx := pyx.RoundN(pyx.Fl(float64(float64(p.value/base)*100)), 1).F
-		out = append(out, pyx.JsonObj{{K: "month", V: p.month}, {K: "index", V: idx}, {K: "price_basis", V: "current_model_reference"}})
+		out = append(out, pyx.Dict{{K: "month", V: p.month}, {K: "index", V: idx}, {K: "price_basis", V: "current_model_reference"}})
 	}
 	return out
 }

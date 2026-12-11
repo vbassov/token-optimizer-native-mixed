@@ -220,7 +220,7 @@ func ptLooksLikeFailure(re *ptThrashRegexps, stdout, stderr string, exitCode *in
 	}
 	potential := false
 	for _, text := range []string{stderr, map[bool]string{true: stdout, false: ""}[redirected]} {
-		if text != "" && redact.RdContainsAny(text, ptFailureHints) {
+		if text != "" && redact.ContainsAny(text, ptFailureHints) {
 			potential = true
 			break
 		}
@@ -286,7 +286,7 @@ func ptThrashPlan(command, output, stderr string, exitCode *int64, exitNonZero b
 		return nil, false
 	}
 	normalized := ptNormalizeCommand(re, command)
-	safe, ok := redact.RedactCredentials(normalized, true)
+	safe, ok := redact.Credentials(normalized, true)
 	if !ok {
 		return nil, false
 	}
@@ -311,7 +311,7 @@ func colIntOr(v any) int64 {
 	if !storepkg.PtColTruthy(v) {
 		return 0
 	}
-	n, _ := platform.SqlColInt(v)
+	n, _ := platform.SQLColInt(v)
 	return n
 }
 
@@ -319,7 +319,7 @@ func colIntOrNone(v any) *int64 {
 	if v == nil {
 		return nil
 	}
-	n, _ := platform.SqlColInt(v)
+	n, _ := platform.SQLColInt(v)
 	return &n
 }
 
@@ -346,7 +346,7 @@ func (j *ptThrashJob) run(r *quality.PtRun) (nudge string) {
 		return ""
 	}
 	r.RedactStatus()
-	now := platform.PtNow()
+	now := platform.Now()
 	store := storepkg.NewPtStore(r.Snap, j.storeID)
 	activity := store
 	if j.storeID != j.sessionID {

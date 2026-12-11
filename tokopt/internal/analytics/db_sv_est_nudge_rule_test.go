@@ -13,23 +13,23 @@ import (
 )
 
 func TestNudgeAutoCompactIsNotUserAction(t *testing.T) {
-	row := func(meta pyx.JsonObj) pyx.JsonObj {
-		r := pyx.JsonObj{{K: "type", V: "system"}, {K: "subtype", V: "compact_boundary"}}
+	row := func(meta pyx.Dict) pyx.Dict {
+		r := pyx.Dict{{K: "type", V: "system"}, {K: "subtype", V: "compact_boundary"}}
 		if meta != nil {
-			r = append(r, pyx.JsonKV{K: "compactMetadata", V: meta})
+			r = append(r, pyx.DictItem{K: "compactMetadata", V: meta})
 		}
 		return r
 	}
-	if !dbSvEstNudgeAutoCompact(row(pyx.JsonObj{{K: "trigger", V: "auto"}})) {
+	if !dbSvEstNudgeAutoCompact(row(pyx.Dict{{K: "trigger", V: "auto"}})) {
 		t.Error("auto trigger must count as automatic")
 	}
 	if !dbSvEstNudgeAutoCompact(row(nil)) {
 		t.Error("a boundary without a trigger must count as automatic")
 	}
-	if dbSvEstNudgeAutoCompact(row(pyx.JsonObj{{K: "trigger", V: "manual"}})) {
+	if dbSvEstNudgeAutoCompact(row(pyx.Dict{{K: "trigger", V: "manual"}})) {
 		t.Error("manual /compact is the user acting")
 	}
-	if dbSvEstNudgeAutoCompact(pyx.JsonObj{{K: "type", V: "user"}}) {
+	if dbSvEstNudgeAutoCompact(pyx.Dict{{K: "type", V: "user"}}) {
 		t.Error("a user row is no boundary")
 	}
 }
@@ -46,7 +46,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 	if err := os.WriteFile(transcript, []byte(lines), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Invalid UTF-8 (rows() refuses it with pyx.PtQUnsure): treated as unreadable, not a failure.
+	// Invalid UTF-8 (rows() refuses it with pyx.Unsure): treated as unreadable, not a failure.
 	badBytes := filepath.Join(dir, "bad.jsonl")
 	bad := []byte(`{"type":"system","subtype":"compact_boundary","timestamp":"2026-12-01T10:00:00.000Z","compactMetadata":{"trigger":"auto"},"x":"` + "\xff\xfe" + `"}` + "\n")
 	if err := os.WriteFile(badBytes, bad, 0o600); err != nil {

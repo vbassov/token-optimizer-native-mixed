@@ -26,9 +26,9 @@ func (c *flCtx) status(key, result string) {
 // (st_status.go) so a concurrent Stop hook's key is not lost.
 func flWriteStatus(home, key, result string, now time.Time) {
 	path := filepath.Join(home, "token-optimizer", "hook-status.json")
-	entry := pyx.JsonObj{{K: "at", V: redact.RdPyISOUTC(now.Truncate(time.Second))}, {K: "result", V: result}}
-	stStatusUpdate(path, key, entry, func() (pyx.JsonObj, bool) {
+	entry := pyx.Dict{{K: "at", V: redact.PyISOUTC(now.Truncate(time.Second))}, {K: "result", V: result}}
+	stStatusUpdate(path, key, entry, func() (pyx.Dict, bool) {
 		flLog("status " + key + ": hook-status.json cannot be read, starting over")
-		return pyx.JsonObj{}, true
+		return pyx.Dict{}, true
 	})
 }

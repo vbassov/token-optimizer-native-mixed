@@ -17,7 +17,7 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-type AvApplyRun struct {
+type ApplyRun struct {
 	X     *analytics.AvCtx
 	Wrote bool // the first write happened: no hand-off from here on
 }
@@ -40,7 +40,7 @@ func avOSErrorText(err error) string {
 }
 
 // manageSkill is dashboard._manage_skill(action, name) with its printed lines.
-func (r *AvApplyRun) ManageSkill(action, name string) bool {
+func (r *ApplyRun) ManageSkill(action, name string) bool {
 	c := r.X.C
 	release, ok := DmSkillLock(c)
 	if !ok {
@@ -54,7 +54,7 @@ func (r *AvApplyRun) ManageSkill(action, name string) bool {
 		return false
 	}
 	if strings.ContainsRune(name, ':') {
-		pyx.PtQFail("skill name with a drive separator")
+		pyx.Fail("skill name with a drive separator")
 	}
 	skills := filepath.Join(c.Env.ClaudeDir, "skills")
 	backups := filepath.Join(c.Env.ClaudeDir, "_backups")

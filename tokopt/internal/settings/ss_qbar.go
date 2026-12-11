@@ -50,7 +50,7 @@ func ssQBarStrHas(v any, marker string) bool {
 				return true
 			}
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if strings.Contains(kv.K, marker) || ssQBarStrHas(kv.V, marker) {
 				return true
@@ -67,11 +67,11 @@ func ssQBarCloudKitOwnsHooks(c *SsCtx) bool {
 		return true
 	}
 	cur, _ := SsSettingsReadForWrite(c)
-	hv := pyx.PtQGet(cur, "hooks", nil)
+	hv := pyx.DictGetOr(cur, "hooks", nil)
 	if !pyx.PtQTruthy(hv) {
 		return false
 	}
-	hooks, isObj := hv.(pyx.JsonObj)
+	hooks, isObj := hv.(pyx.Dict)
 	if !isObj {
 		return false
 	}
@@ -81,22 +81,22 @@ func ssQBarCloudKitOwnsHooks(c *SsCtx) bool {
 			continue
 		}
 		for _, g := range groups {
-			grp, isObj := g.(pyx.JsonObj)
+			grp, isObj := g.(pyx.Dict)
 			if !isObj {
 				continue
 			}
-			hl := pyx.PtQGet(grp, "hooks", nil)
+			hl := pyx.DictGetOr(grp, "hooks", nil)
 			if !pyx.PtQTruthy(hl) {
 				continue
 			}
 			switch x := hl.(type) {
 			case []any:
 				for _, h := range x {
-					if ho, isObj := h.(pyx.JsonObj); isObj && ssQBarStrHas(pyx.PtQGet(ho, "command", ""), ssQBarCloudKitMarker) {
+					if ho, isObj := h.(pyx.Dict); isObj && ssQBarStrHas(pyx.DictGetOr(ho, "command", ""), ssQBarCloudKitMarker) {
 						return true
 					}
 				}
-			case pyx.JsonObj, string:
+			case pyx.Dict, string:
 				// keys / characters: never a dict
 			default:
 				return false // TypeError (not iterable), swallowed
@@ -115,7 +115,7 @@ func ssQBarIter(v any) ([]any, error) {
 	switch x := v.(type) {
 	case []any:
 		return x, nil
-	case pyx.JsonObj:
+	case pyx.Dict:
 		out := make([]any, len(x))
 		for i, kv := range x {
 			out[i] = kv.K
@@ -146,20 +146,20 @@ func ssQBarScanUPS(ups any) (bool, error) {
 	}
 	found := false
 	for _, g := range groups {
-		grp, isObj := g.(pyx.JsonObj)
+		grp, isObj := g.(pyx.Dict)
 		if !isObj {
 			return false, ssNoAttr(g, "get")
 		}
-		hooks, err := ssQBarIter(pyx.PtQGet(grp, "hooks", nil))
+		hooks, err := ssQBarIter(pyx.DictGetOr(grp, "hooks", nil))
 		if err != nil {
 			return false, err
 		}
 		for _, h := range hooks {
-			ho, isObj := h.(pyx.JsonObj)
+			ho, isObj := h.(pyx.Dict)
 			if !isObj {
 				return false, ssNoAttr(h, "get")
 			}
-			cmd := pyx.PtQGet(ho, "command", nil)
+			cmd := pyx.DictGetOr(ho, "command", nil)
 			if !pyx.PtQTruthy(cmd) {
 				cmd = ""
 			}
@@ -203,7 +203,7 @@ func ssQBarLexists(p string) bool {
 // "hooks"/"hooks.json")): literal parts only need to lexist.
 func SsQBarGlobPluginHooks(cache string) []string {
 	if strings.ContainsAny(cache, "*?[") {
-		pyx.PtQFail("qbar_glob_magic_in_claude_dir")
+		pyx.Fail("qbar_glob_magic_in_claude_dir")
 	}
 	var out []string
 	for _, m := range ssQBarListDirs(cache) {
@@ -227,26 +227,26 @@ func SsQBarGlobPluginHooks(cache string) []string {
 type SsQBarState struct{ Statusline, Hook bool }
 
 // SsQBarInstalled is _is_quality_bar_installed(settings).
-func SsQBarInstalled(c *SsCtx, settings pyx.JsonObj) (SsQBarState, error) {
+func SsQBarInstalled(c *SsCtx, settings pyx.Dict) (SsQBarState, error) {
 	var st SsQBarState
-	slv := pyx.PtQGet(settings, "statusLine", nil)
+	slv := pyx.DictGetOr(settings, "statusLine", nil)
 	if !pyx.PtQTruthy(slv) {
-		slv = pyx.JsonObj{}
+		slv = pyx.Dict{}
 	}
-	sl, isObj := slv.(pyx.JsonObj)
+	sl, isObj := slv.(pyx.Dict)
 	if !isObj {
 		return st, ssNoAttr(slv, "get")
 	}
-	st.Statusline = SsStatuslineCmdIsOurs(pyx.PtQGet(sl, "command", ""))
-	hv := pyx.PtQGet(settings, "hooks", nil)
+	st.Statusline = SsStatuslineCmdIsOurs(pyx.DictGetOr(sl, "command", ""))
+	hv := pyx.DictGetOr(settings, "hooks", nil)
 	if !pyx.PtQTruthy(hv) {
-		hv = pyx.JsonObj{}
+		hv = pyx.Dict{}
 	}
-	hooks, isObj := hv.(pyx.JsonObj)
+	hooks, isObj := hv.(pyx.Dict)
 	if !isObj {
 		return st, ssNoAttr(hv, "get")
 	}
-	found, err := ssQBarScanUPS(pyx.PtQGet(hooks, "UserPromptSubmit", nil))
+	found, err := ssQBarScanUPS(pyx.DictGetOr(hooks, "UserPromptSubmit", nil))
 	if err != nil {
 		return st, err
 	}
@@ -259,7 +259,7 @@ func SsQBarInstalled(c *SsCtx, settings pyx.JsonObj) (SsQBarState, error) {
 		return st, nil
 	}
 	for _, hj := range SsQBarGlobPluginHooks(cache) {
-		f := platform.PtQReadJSON(hj, false)
+		f := platform.ReadJSONOrSkip(hj, false)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
 			return st, errSsUnicodeDecode // not among the caught exceptions
@@ -267,16 +267,16 @@ func SsQBarInstalled(c *SsCtx, settings pyx.JsonObj) (SsQBarState, error) {
 		default:
 			continue // JSONDecodeError / OSError: caught
 		}
-		d, isObj := f.V.(pyx.JsonObj)
+		d, isObj := f.V.(pyx.Dict)
 		if !isObj {
 			return st, ssNoAttr(f.V, "get")
 		}
-		ph := pyx.PtQGet(d, "hooks", pyx.JsonObj{})
-		pho, isObj := ph.(pyx.JsonObj)
+		ph := pyx.DictGetOr(d, "hooks", pyx.Dict{})
+		pho, isObj := ph.(pyx.Dict)
 		if !isObj {
 			return st, ssNoAttr(ph, "get")
 		}
-		found, err := ssQBarScanUPS(pyx.PtQGet(pho, "UserPromptSubmit", nil))
+		found, err := ssQBarScanUPS(pyx.DictGetOr(pho, "UserPromptSubmit", nil))
 		if err != nil {
 			return st, err
 		}
@@ -310,7 +310,7 @@ func ssQBarShlexQuote(s string) string {
 // the write there), which then escapes setup_quality_bar too.
 func SsQBarClearDisabled(c *SsCtx) error {
 	c.WriteConfigFlag("quality_bar_disabled", false)
-	if platform.PtQReadJSON(quality.ConfigPath(c.Env), false).State == platform.JsonFileBadUTF8 {
+	if platform.ReadJSONOrSkip(quality.ConfigPath(c.Env), false).State == platform.JsonFileBadUTF8 {
 		return errSsUnicodeDecode
 	}
 	return nil
@@ -356,7 +356,7 @@ func ssQBarSetup(c *SsCtx, force bool) error {
 
 // ssQBarPlanned is what one setup_quality_bar install would write.
 type ssQBarPlanned struct {
-	Mine                pyx.JsonObj
+	Mine                pyx.Dict
 	installedSL, Warned bool // warned: a custom status line is kept
 	IsPlugin            bool
 }
@@ -364,7 +364,7 @@ type ssQBarPlanned struct {
 // SsQBarPlanInstall is the install branch of setup_quality_bar up to its write.
 // Only the statusLine is written: script installs, which also got a cache hook,
 // are dropped.
-func SsQBarPlanInstall(c *SsCtx, settings pyx.JsonObj, cur SsQBarState, force bool) (*ssQBarPlanned, error) {
+func SsQBarPlanInstall(c *SsCtx, settings pyx.Dict, cur SsQBarState, force bool) (*ssQBarPlanned, error) {
 	slPath := SsGetStatuslinePath(c)
 	isPlugin := SsIsRunningFromPluginCache(c)
 	if !isPlugin {
@@ -379,25 +379,25 @@ func SsQBarPlanInstall(c *SsCtx, settings pyx.JsonObj, cur SsQBarState, force bo
 	var installedSL, warned bool
 
 	if !cur.Statusline {
-		ev, has := pyx.JsonObjGet(settings, "statusLine") // settings.get("statusLine", {})
+		ev, has := pyx.DictGet(settings, "statusLine") // settings.get("statusLine", {})
 		set := force
 		if !force {
-			ex := pyx.JsonObj{}
+			ex := pyx.Dict{}
 			if has {
-				o, isObj := ev.(pyx.JsonObj)
+				o, isObj := ev.(pyx.Dict)
 				if !isObj {
 					return nil, ssNoAttr(ev, "get")
 				}
 				ex = o
 			}
-			if pyx.PtQTruthy(pyx.PtQGet(ex, "command", nil)) || pyx.PtQTruthy(pyx.PtQGet(ex, "url", nil)) {
+			if pyx.PtQTruthy(pyx.DictGetOr(ex, "command", nil)) || pyx.PtQTruthy(pyx.DictGetOr(ex, "url", nil)) {
 				warned = true // a custom status line: kept (the advisory is not printed when quiet)
 			} else {
 				set = true
 			}
 		}
 		if set {
-			mine = quality.JsonObjSet(mine, "statusLine", pyx.JsonObj{{K: "type", V: "command"}, {K: "command", V: ssQBarStatuslineCommand(slPath)}})
+			mine = quality.JsonObjSet(mine, "statusLine", pyx.Dict{{K: "type", V: "command"}, {K: "command", V: ssQBarStatuslineCommand(slPath)}})
 			installedSL = true
 		}
 	}
@@ -414,21 +414,21 @@ func ssQBarEHPlugin(c *SsCtx, fail func(error)) {
 		return
 	}
 	data, _ := SsReadSettingsChecked(c)
-	d, isObj := data.(pyx.JsonObj)
+	d, isObj := data.(pyx.Dict)
 	if !isObj {
 		fail(ssNoAttr(data, "get"))
 		return
 	}
-	slv := pyx.PtQGet(d, "statusLine", nil)
+	slv := pyx.DictGetOr(d, "statusLine", nil)
 	if !pyx.PtQTruthy(slv) {
-		slv = pyx.JsonObj{}
+		slv = pyx.Dict{}
 	}
-	sl, isObj := slv.(pyx.JsonObj)
+	sl, isObj := slv.(pyx.Dict)
 	if !isObj {
 		fail(ssNoAttr(slv, "get"))
 		return
 	}
-	cmd := pyx.PtQGet(sl, "command", "")
+	cmd := pyx.DictGetOr(sl, "command", "")
 	if !pyx.PtQTruthy(cmd) {
 		cmd = ""
 	}

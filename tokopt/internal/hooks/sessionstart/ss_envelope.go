@@ -17,13 +17,13 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-const SsEvent = "SessionStart"
+const Event = "SessionStart"
 
 // ssSanitize is _sanitize_hook_output_payload(obj, event): ok=false for None.
-func ssSanitize(obj pyx.JsonObj) (pyx.JsonObj, bool) {
-	out := pyx.JsonObj{}
+func ssSanitize(obj pyx.Dict) (pyx.Dict, bool) {
+	out := pyx.Dict{}
 	for _, key := range []string{"continue", "stopReason", "suppressOutput", "systemMessage"} {
-		v, has := pyx.JsonObjGet(obj, key)
+		v, has := pyx.DictGet(obj, key)
 		if !has {
 			continue
 		}
@@ -38,9 +38,9 @@ func ssSanitize(obj pyx.JsonObj) (pyx.JsonObj, bool) {
 			}
 		}
 	}
-	if hso, isObj := pyx.PtQGet(obj, "hookSpecificOutput", nil).(pyx.JsonObj); isObj {
-		clean := pyx.JsonObj{{K: "hookEventName", V: SsEvent}}
-		if ctx, isStr := pyx.PtQGet(hso, "additionalContext", nil).(string); isStr && pyx.StripSpace(ctx) != "" {
+	if hso, isObj := pyx.DictGetOr(obj, "hookSpecificOutput", nil).(pyx.Dict); isObj {
+		clean := pyx.Dict{{K: "hookEventName", V: Event}}
+		if ctx, isStr := pyx.DictGetOr(hso, "additionalContext", nil).(string); isStr && pyx.StripSpace(ctx) != "" {
 			clean = quality.JsonObjSet(clean, "additionalContext", ctx)
 		}
 		out = quality.JsonObjSet(out, "hookSpecificOutput", clean)
@@ -48,25 +48,25 @@ func ssSanitize(obj pyx.JsonObj) (pyx.JsonObj, bool) {
 	return out, len(out) > 0
 }
 
-// SsCollapse is _collapse_hook_stdout(text, "SessionStart"): ok=false for None
+// Collapse is _collapse_hook_stdout(text, "SessionStart"): ok=false for None
 // (nothing to print).
-func SsCollapse(text string) (pyx.JsonObj, bool) {
+func Collapse(text string) (pyx.Dict, bool) {
 	text = pyx.StripSpace(text)
 	if text == "" {
 		return nil, false
 	}
-	whole, err := pyx.JsonLoads(text)
+	whole, err := pyx.Loads(text)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("hook stdout JSON this port cannot judge")
+		pyx.Fail("hook stdout JSON this port cannot judge")
 	}
 	if err == nil {
-		if obj, isObj := whole.(pyx.JsonObj); isObj {
+		if obj, isObj := whole.(pyx.Dict); isObj {
 			return ssSanitize(obj)
 		}
 	}
 
 	var plain, systemMessages, contexts []string
-	carried := pyx.JsonObj{}
+	carried := pyx.Dict{}
 	flush := func() {
 		if t := pyx.StripSpace(strings.Join(plain, "\n")); t != "" {
 			contexts = append(contexts, t)
@@ -78,13 +78,13 @@ func SsCollapse(text string) (pyx.JsonObj, bool) {
 		if stripped == "" {
 			continue
 		}
-		var obj pyx.JsonObj
+		var obj pyx.Dict
 		if stripped[0] == '{' || stripped[0] == '[' {
-			v, err := pyx.JsonLoads(stripped)
+			v, err := pyx.Loads(stripped)
 			if err == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("hook stdout JSON this port cannot judge")
+				pyx.Fail("hook stdout JSON this port cannot judge")
 			}
-			if o, isObj := v.(pyx.JsonObj); err == nil && isObj {
+			if o, isObj := v.(pyx.Dict); err == nil && isObj {
 				obj = o
 			}
 		}
@@ -93,30 +93,30 @@ func SsCollapse(text string) (pyx.JsonObj, bool) {
 			continue
 		}
 		flush()
-		if msg, isStr := pyx.PtQGet(obj, "systemMessage", nil).(string); isStr && pyx.StripSpace(msg) != "" {
+		if msg, isStr := pyx.DictGetOr(obj, "systemMessage", nil).(string); isStr && pyx.StripSpace(msg) != "" {
 			systemMessages = append(systemMessages, pyx.StripSpace(msg))
 		}
-		if hso, isObj := pyx.PtQGet(obj, "hookSpecificOutput", nil).(pyx.JsonObj); isObj {
-			if ctx, isStr := pyx.PtQGet(hso, "additionalContext", nil).(string); isStr && pyx.StripSpace(ctx) != "" {
+		if hso, isObj := pyx.DictGetOr(obj, "hookSpecificOutput", nil).(pyx.Dict); isObj {
+			if ctx, isStr := pyx.DictGetOr(hso, "additionalContext", nil).(string); isStr && pyx.StripSpace(ctx) != "" {
 				contexts = append(contexts, pyx.StripSpace(ctx))
 			}
 		}
 		for _, key := range []string{"continue", "stopReason", "suppressOutput"} {
-			v, has := pyx.JsonObjGet(obj, key)
+			v, has := pyx.DictGet(obj, key)
 			if !has {
 				continue
 			}
-			if _, done := pyx.JsonObjGet(carried, key); done {
+			if _, done := pyx.DictGet(carried, key); done {
 				continue
 			}
 			switch key {
 			case "continue", "suppressOutput":
 				if b, isBool := v.(bool); isBool {
-					carried = append(carried, pyx.JsonKV{K: key, V: b})
+					carried = append(carried, pyx.DictItem{K: key, V: b})
 				}
 			default:
 				if s, isStr := v.(string); isStr {
-					carried = append(carried, pyx.JsonKV{K: key, V: s})
+					carried = append(carried, pyx.DictItem{K: key, V: s})
 				}
 			}
 		}
@@ -125,19 +125,19 @@ func SsCollapse(text string) (pyx.JsonObj, bool) {
 
 	payload := carried
 	if len(systemMessages) > 0 {
-		payload = append(payload, pyx.JsonKV{K: "systemMessage", V: strings.Join(systemMessages, "\n\n")})
+		payload = append(payload, pyx.DictItem{K: "systemMessage", V: strings.Join(systemMessages, "\n\n")})
 	}
 	if len(contexts) > 0 {
-		payload = append(payload, pyx.JsonKV{K: "hookSpecificOutput", V: pyx.JsonObj{
-			{K: "hookEventName", V: SsEvent},
+		payload = append(payload, pyx.DictItem{K: "hookSpecificOutput", V: pyx.Dict{
+			{K: "hookEventName", V: Event},
 			{K: "additionalContext", V: strings.Join(contexts, "\n\n")},
 		}})
 	}
 	if len(payload) == 0 {
 		return nil, false
 	}
-	if _, has := pyx.JsonObjGet(payload, "continue"); !has {
-		payload = append(payload, pyx.JsonKV{K: "continue", V: true})
+	if _, has := pyx.DictGet(payload, "continue"); !has {
+		payload = append(payload, pyx.DictItem{K: "continue", V: true})
 	}
 	return payload, true
 }
@@ -155,9 +155,9 @@ func ssEnvelope(parts []string) string {
 	if pyx.StripSpace(combined) == "" {
 		return ""
 	}
-	payload, ok := SsCollapse(combined)
+	payload, ok := Collapse(combined)
 	if !ok {
 		return ""
 	}
-	return pyx.JsonDumps(payload, true, false) + "\n"
+	return pyx.Dumps(payload, true, false) + "\n"
 }

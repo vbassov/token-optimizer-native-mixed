@@ -81,7 +81,7 @@ func trendsSessionModel(e *platform.Env) string {
 		store.TrendsSQLite|store.TrendsOSError) {
 		return ""
 	}
-	db, ok := platform.SqlConnectRO(path, 5*time.Second)
+	db, ok := platform.SQLConnectRO(path, 5*time.Second)
 	if !ok {
 		return ""
 	}
@@ -95,8 +95,8 @@ func trendsSessionModel(e *platform.Env) string {
 		return ""
 	}
 	raw, _ := row[0].(string)
-	doc, err := pyx.JsonLoads(raw)
-	usage, isObj := doc.(pyx.JsonObj)
+	doc, err := pyx.Loads(raw)
+	usage, isObj := doc.(pyx.Dict)
 	if err != nil || !isObj {
 		return ""
 	}
@@ -140,7 +140,7 @@ func trendsSessionModel(e *platform.Env) string {
 // would go on to the trends view.
 func ResolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool) {
 	if sessionID != "" {
-		sid := pyx.PtSanitizeSessionID(sessionID)
+		sid := pyx.SanitizeSessionID(sessionID)
 		matches, _ := filepath.Glob(filepath.Join(e.ClaudeDir, "projects", "*", sid+".jsonl"))
 		// sorted() of WindowsPath compares case-folded parts.
 		sort.Slice(matches, func(i, j int) bool {
@@ -188,15 +188,15 @@ func PtQDominantModel(path string) string {
 		if err != nil {
 			continue // not JSON, or a line this port cannot judge
 		}
-		d, ok := v.(pyx.JsonObj)
+		d, ok := v.(pyx.Dict)
 		if !ok {
 			continue
 		}
-		msg, ok := pyx.PtQGet(d, "message", nil).(pyx.JsonObj)
+		msg, ok := pyx.DictGetOr(d, "message", nil).(pyx.Dict)
 		if !ok {
 			continue
 		}
-		m := pyx.PtQGet(msg, "model", nil)
+		m := pyx.DictGetOr(msg, "model", nil)
 		if !pyx.PtQTruthy(m) {
 			continue
 		}
@@ -247,20 +247,20 @@ type PtQPlannedEvent struct {
 func PlanCompressionEvent(e *platform.Env, ev PtQCompressionEvent) *PtQPlannedEvent {
 	const refusedWhy = "the credential redactor cannot vouch for a compression event; the row is not stored"
 	if !PtCompressionLogSure() {
-		redact.RdTrace(refusedWhy)
+		redact.Trace(refusedWhy)
 		return nil
 	}
 	if !store.TrendsReadyOr(e, "trends.db that _init_trends_db would still migrate", store.TrendsAnyErr) {
 		return nil
 	}
-	orig, comp := pyx.PtEstimateTokens(ev.OriginalText), pyx.PtEstimateTokens(ev.CompressedText)
+	orig, comp := pyx.EstimateTokens(ev.OriginalText), pyx.EstimateTokens(ev.CompressedText)
 	var ratio any = 0.0
 	if orig > 0 {
 		ratio = pyx.RoundN(pyx.Fl(1.0-float64(comp)/float64(orig)), 4).Value()
 	}
 	refused := false
 	red := func(s string) string {
-		r, ok := redact.RedactCredentials(s, false)
+		r, ok := redact.Credentials(s, false)
 		refused = refused || !ok
 		return r
 	}
@@ -275,10 +275,10 @@ func PlanCompressionEvent(e *platform.Env, ev PtQCompressionEvent) *PtQPlannedEv
 		p.detail = red(ev.Detail)
 	}
 	if refused {
-		redact.RdTrace(refusedWhy)
+		redact.Trace(refusedWhy)
 		return nil
 	}
-	if u := pyx.PtExtractSessionUUID(sid); u != "" {
+	if u := pyx.ExtractSessionUUID(sid); u != "" {
 		p.sessionUUID = u
 	}
 	p.model = ResolveSessionModel(e, sid)
@@ -312,6 +312,6 @@ func PtQCompressionRow(p *PtQPlannedEvent, cmd any) *store.TrendsRow {
 	return &store.TrendsRow{Table: "compression_events",
 		Cols: []string{"timestamp", "session_id", "session_uuid", "feature", "command_pattern", "original_tokens",
 			"compressed_tokens", "compression_ratio", "quality_preserved", "verified", "detail", "model", "tier", "origin"},
-		Vals: []any{pyx.PtPyNowISO(time.Now()), p.sessionID, p.sessionUUID, p.feature, cmd, p.original, p.compressed, p.ratio,
-			int64(1), p.verified, p.detail, p.model, p.tier, platform.PtRunOrigin()}}
+		Vals: []any{pyx.PyNowISO(time.Now()), p.sessionID, p.sessionUUID, p.feature, cmd, p.original, p.compressed, p.ratio,
+			int64(1), p.verified, p.detail, p.model, p.tier, platform.RunOrigin()}}
 }

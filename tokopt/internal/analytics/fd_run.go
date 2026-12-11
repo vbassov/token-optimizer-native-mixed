@@ -13,7 +13,7 @@ import (
 // error (unreadable, over capBytes, invalid UTF-8, a BOM, bad JSON, nesting
 // too deep), which every caller below treats as run.py's except clause does.
 func FdLoadJSON(p string, capBytes int64) (any, bool) {
-	f := platform.ReadJSONFile(p, platform.JsonFileOpts{MaxBytes: capBytes})
+	f := platform.ReadJSONFile(p, platform.JSONFileOpts{MaxBytes: capBytes})
 	return f.V, f.State == platform.JsonFileOK
 }
 
@@ -38,13 +38,13 @@ func FdPluginDataIdentity(claudeHome string) string {
 	if !ok {
 		return ""
 	}
-	ro, ok := rv.(pyx.JsonObj)
+	ro, ok := rv.(pyx.Dict)
 	if !ok {
 		return ""
 	}
-	plugins := pyx.JsonObj{}
-	if pv, present := pyx.JsonObjGet(ro, "plugins"); present {
-		po, isObj := pv.(pyx.JsonObj)
+	plugins := pyx.Dict{}
+	if pv, present := pyx.DictGet(ro, "plugins"); present {
+		po, isObj := pv.(pyx.Dict)
 		if !isObj {
 			return ""
 		}

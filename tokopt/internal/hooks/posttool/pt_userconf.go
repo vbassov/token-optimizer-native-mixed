@@ -32,30 +32,30 @@ func ptSettingsEnvValue(name string) string {
 	if err != nil || !utf8.Valid(data) {
 		return ""
 	}
-	v, err := pyx.JsonLoads(string(data))
+	v, err := pyx.Loads(string(data))
 	if err != nil {
 		return ""
 	}
-	obj, ok := v.(pyx.JsonObj)
+	obj, ok := v.(pyx.Dict)
 	if !ok {
 		return ""
 	}
-	ev, _ := pyx.JsonObjGet(obj, "env")
-	env, ok := ev.(pyx.JsonObj)
+	ev, _ := pyx.DictGet(obj, "env")
+	env, ok := ev.(pyx.Dict)
 	if !ok {
 		return ""
 	}
-	nv, present := pyx.JsonObjGet(env, name)
+	nv, present := pyx.DictGet(env, name)
 	if !present || !pyx.TruthyAny(nv) {
 		return ""
 	}
 	switch s := nv.(type) {
 	case string:
 		return pyx.StripSpace(s)
-	case pyx.JsonObj, []any:
+	case pyx.Dict, []any:
 		return ""
 	}
-	return pyx.JsonDumps(nv, true, false) // str() of a number
+	return pyx.Dumps(nv, true, false) // str() of a number
 }
 
 // ptKnob is the stripped environment value, else the settings.json one.
@@ -137,11 +137,11 @@ func ptPlanMCPCap(in map[string]any, tool string, chars int) (*ptCapEvent, bool)
 		}
 		sid = s
 	}
-	cost, ok := PtSavingsCostPerMtok()
+	cost, ok := SavingsCostPerMtok()
 	if !ok {
 		return nil, false
 	}
 	return &ptCapEvent{sid: sid, tokens: saved, costPerMtok: cost, detail: fmt.Sprintf(
 		"estimated: %s result at cap (%s chars >= %s threshold, cap=%s tok, assumed saved ~%s tok [estimated])",
-		tool, pyx.PtThousands(chars), pyx.PtThousands(int(threshold)), pyx.PtThousands(int(capTokens)), pyx.PtThousands(int(saved)))}, true
+		tool, pyx.Thousands(chars), pyx.Thousands(int(threshold)), pyx.Thousands(int(capTokens)), pyx.Thousands(int(saved)))}, true
 }

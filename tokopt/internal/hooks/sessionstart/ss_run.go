@@ -18,7 +18,7 @@ package sessionstart
 //
 // Design: the steps are Go functions wired into ssSteps (one file each,
 // ss_<step>.go); a step that meets something it cannot reproduce exactly
-// panics pyx.PtQFail("why"). That step (or ensure-health block) is skipped, its
+// panics pyx.Fail("why"). That step (or ensure-health block) is skipped, its
 // stdout dropped, and the reason logged in sessionstart-handoffs-<day>.log and
 // the diagnostics log; the rest of the run goes on (isolate). Only what fails
 // before the first step abandons the run.
@@ -58,7 +58,7 @@ const (
 // ssRunnerTotal is the runner's shared HookDeadline; tests raise it.
 var ssRunnerTotal = ssBudgetS
 
-func SsEligible(scriptRel string, scriptArgs []string) bool {
+func Eligible(scriptRel string, scriptArgs []string) bool {
 	return scriptRel == ssScriptRel && len(scriptArgs) == 0
 }
 
@@ -69,26 +69,26 @@ func RunSessionStart(plan settings.HookPlan, _ []string) int {
 	if in == nil {
 		return codemap.RgSkip("sessionstart", "no_stdin", now)
 	}
-	platform.PtWhy = ""
+	platform.Why = ""
 	if !in.Eof {
 		return codemap.RgSkip("sessionstart", "stdin", now)
 	}
-	if ssNativeTo(in.Buf, plan, now, platform.PtTextStdout(os.Stdout), os.Stderr) {
+	if ssNativeTo(in.Buf, plan, now, platform.TextStdout(os.Stdout), os.Stderr) {
 		platform.HookTrace("sessionstart-native")
 		return 0
 	}
-	return codemap.RgSkip("sessionstart", platform.PtHandOffReason("plan"), now)
+	return codemap.RgSkip("sessionstart", platform.HandOffReason("plan"), now)
 }
 
 // ssNativeTo runs one payload; false = skip (nothing was printed).
 func ssNativeTo(data []byte, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer) bool {
-	in, ok := platform.PtParsePayload(data)
+	in, ok := platform.ParsePayload(data)
 	if !ok {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return false
 	}
 	var answer *settings.PtAnswer
-	var dl *platform.PtDeadline
+	var dl *platform.Deadline
 	if !platform.RgSafe(func() bool {
 		var done bool
 		answer, dl, done = ssRun(in, plan, now, stdout, stderr)
@@ -127,7 +127,7 @@ func isolate(c *settings.SsCtx, name string, fn settings.SsStep) {
 			return
 		}
 		why := fmt.Sprint(r)
-		if u, ok := r.(pyx.PtQUnsure); ok {
+		if u, ok := r.(pyx.Unsure); ok {
 			why = u.Why
 		}
 		c.Out.Reset()
@@ -137,7 +137,7 @@ func isolate(c *settings.SsCtx, name string, fn settings.SsStep) {
 		}
 		c.Warn("[Token Optimizer] skipped " + name + ": " + why + "\n")
 		platform.RgRecordHandOff("sessionstart", "skip_"+quality.PtQWhyCode(name)+":"+quality.PtQWhyCode(why), c.Now)
-		platform.PtWhy = ""
+		platform.Why = ""
 	}()
 	fn(c)
 }
@@ -149,7 +149,7 @@ func capture(c *settings.SsCtx, name string, fn settings.SsStep) {
 	c.Err.Reset()
 	posttool.Start(c.Answer)
 	isolate(c, name, fn)
-	posttool.PtAnswerFinish(c.Answer, c.Out.String())
+	posttool.AnswerFinish(c.Answer, c.Out.String())
 	if s := c.Err.String(); s != "" {
 		ssWriteDiagnostics(c.Snap, "--- "+name+" ---\n"+s)
 	}
@@ -158,7 +158,7 @@ func capture(c *settings.SsCtx, name string, fn settings.SsStep) {
 // ssRun is main(): the answer to print (ok=false: skip). stdout is for the
 // deadline's late answer only; the caller delivers the answer on time and
 // then cancels dl, which ssRun leaves armed when ok.
-func ssRun(in map[string]any, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer) (answer *settings.PtAnswer, dl *platform.PtDeadline, ok bool) {
+func ssRun(in map[string]any, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer) (answer *settings.PtAnswer, dl *platform.Deadline, ok bool) {
 	defer func() {
 		if !ok && dl != nil {
 			checkpoint.Cancel(dl) // a skip (or a panic) prints nothing: no late answer either
@@ -167,7 +167,7 @@ func ssRun(in map[string]any, plan settings.HookPlan, now time.Time, stdout, std
 	}()
 	defer func() { checkpoint.PtHeld = nil }()
 	if err := platform.CatchSkip(func() { answer, dl, ok = ssRunBody(in, plan, now, stdout, stderr, &dl) }); err != nil {
-		platform.PtHandOff(quality.PtQWhyCode(platform.SkipWhy(err)))
+		platform.HandOff(quality.PtQWhyCode(platform.SkipWhy(err)))
 		return nil, dl, false
 	}
 	return answer, dl, ok
@@ -175,33 +175,33 @@ func ssRun(in map[string]any, plan settings.HookPlan, now time.Time, stdout, std
 
 // ssRunBody is ssRun without the skip handling. It sets *dlOut as soon as the
 // deadline is armed, so a skip after that still cancels it.
-func ssRunBody(in map[string]any, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer, dlOut **platform.PtDeadline) (*settings.PtAnswer, *platform.PtDeadline, bool) {
+func ssRunBody(in map[string]any, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer, dlOut **platform.Deadline) (*settings.PtAnswer, *platform.Deadline, bool) {
 	if !ssEnabled() {
-		platform.PtHandOff("not_ready")
+		platform.HandOff("not_ready")
 		return nil, nil, false
 	}
 	allowed, sure := prompt.CheckConsent()
 	if !sure {
-		platform.PtHandOff("consent")
+		platform.HandOff("consent")
 		return nil, nil, false
 	}
-	if !platform.PtLocalHost() {
-		platform.PtHandOff("not_local") // Cowork, cloud: other homes and paths
+	if !platform.LocalHost() {
+		platform.HandOff("not_local") // Cowork, cloud: other homes and paths
 		return nil, nil, false
 	}
 	e, live := quality.PtQualityEnvLive(now)
 	if !live {
-		platform.PtHandOff("env")
+		platform.HandOff("env")
 		return nil, nil, false
 	}
-	snap, found := platform.PtSnapshotDir()
+	snap, found := platform.SnapshotDir()
 	if !found {
-		platform.PtHandOff("snap_dir")
+		platform.HandOff("snap_dir")
 		return nil, nil, false
 	}
 	c := &settings.SsCtx{In: in, Now: now, Plan: plan, Home: e.ClaudeDir, Snap: snap, Env: e, Stderr: stderr}
 	isCompact, isReset := checkpoint.IsCompactStart(c), isContextReset(c)
-	redact.RdCustomReset() // one process = one run in Python
+	redact.CustomReset() // one process = one run in Python
 
 	c.Answer = posttool.NewPtAnswer(ssEnvelope)
 	c.Dl = checkpoint.StartPtAnswerDeadline(posttool.HookBudgetAfterStart(ssRunnerTotal), stderr, c.Answer, stdout)
@@ -250,7 +250,7 @@ func ssRequire(name string, fn settings.SsStep) settings.SsStep {
 		return fn
 	}
 	return func(*settings.SsCtx) {
-		pyx.PtQFail("step_unported_" + strings.NewReplacer(" ", "_", "-", "_").Replace(name))
+		pyx.Fail("step_unported_" + strings.NewReplacer(" ", "_", "-", "_").Replace(name))
 	}
 }
 
@@ -281,7 +281,7 @@ func ssWriteDiagnostics(snap, text string) {
 		text += "\n"
 	}
 	// Rotated to .1 at the cap (pt_logrotate.go), no longer cut in place.
-	_ = platform.PtAppendLog(filepath.Join(snap, ssDiagName), []byte(quality.PtQCRLF(text)), 0o666, ssDiagCap)
+	_ = platform.AppendLog(filepath.Join(snap, ssDiagName), []byte(quality.PtQCRLF(text)), 0o666, ssDiagCap)
 }
 
 // ---- once-per-session markers -----------------------------------------------------------

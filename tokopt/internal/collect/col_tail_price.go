@@ -8,7 +8,7 @@ package collect
 //     rows_to_model_classes
 //   - savings._write_baseline_state
 // Prices go through the dashboard's pricing layer (db_pricing_core.go), which
-// wraps the collect price table; its hand-offs are pyx.PtQFail.
+// wraps the collect price table; its hand-offs are pyx.Fail.
 
 import (
 	"encoding/json"
@@ -32,23 +32,23 @@ import (
 
 // own_price_card.CLASSES and like_for_like._CLASSES.
 var (
-	ColOPCClasses = []string{"input", "output", "cache_read", "cache_write"}
+	OPCClasses    = []string{"input", "output", "cache_read", "cache_write"}
 	ColLFLClasses = []string{"fresh_input", "cache_read", "cache_create_5m", "cache_create_1h", "output", "unsplit"}
 )
 
 // colTailPriceCtx is the pricing context of this collect (the facade's
 // environment, the configured tier).
-func colTailPriceCtx(e *store.ColEnv) *dbcore.DbCtx {
-	return &dbcore.DbCtx{Home: e.Home, ClaudeDir: e.ClaudeDir, SnapshotDir: e.SnapDir, RuntimeDir: e.ClaudeDir,
+func colTailPriceCtx(e *store.ColEnv) *dbcore.Ctx {
+	return &dbcore.Ctx{Home: e.Home, ClaudeDir: e.ClaudeDir, SnapshotDir: e.SnapDir, RuntimeDir: e.ClaudeDir,
 		TrendsDB: e.TrendsPath, Env: e.Env, Now: time.Now, Loc: time.Local,
 		Getenv: func(k string) string { v, _ := e.LookupEnv(k); return v }, Warn: e.Warning}
 }
 
-// ColTailFlatRatesObj is measure._WEIGHT_POOL_FLAT_RATES as a dict.
-func ColTailFlatRatesObj() pyx.JsonObj {
-	o := make(pyx.JsonObj, 0, len(colTailFlatRates))
+// TailFlatRatesObj is measure._WEIGHT_POOL_FLAT_RATES as a dict.
+func TailFlatRatesObj() pyx.Dict {
+	o := make(pyx.Dict, 0, len(colTailFlatRates))
 	for _, r := range colTailFlatRates {
-		o = append(o, pyx.JsonKV{K: r.k, V: r.v})
+		o = append(o, pyx.DictItem{K: r.k, V: r.v})
 	}
 	return o
 }
@@ -68,12 +68,12 @@ func colLFLNum(v any) float64 {
 			return 0
 		}
 		store.ColFail("like_for_like_num_of_str") // float(<str>) is not reproduced
-	case pyx.JsonObj, []any:
+	case pyx.Dict, []any:
 		return 0 // {} / [] are falsy; a non-empty container raises TypeError
 	case map[string]any:
 		store.ColFail("like_for_like_num_of_map")
 	}
-	f, ok := ColTailNum(v, "like_for_like_num")
+	f, ok := TailNum(v, "like_for_like_num")
 	if !ok {
 		store.ColFail("like_for_like_num_type")
 	}
@@ -101,16 +101,16 @@ func colLFLModelKey(model string) string {
 	return strings.ToLower(s)
 }
 
-func colLFLEmpty() pyx.JsonObj {
-	o := make(pyx.JsonObj, len(ColLFLClasses))
+func colLFLEmpty() pyx.Dict {
+	o := make(pyx.Dict, len(ColLFLClasses))
 	for i, k := range ColLFLClasses {
-		o[i] = pyx.JsonKV{K: k, V: 0.0}
+		o[i] = pyx.DictItem{K: k, V: 0.0}
 	}
 	return o
 }
 
 // colLFLAdd is classes[key] += x for a dict this port built (float values).
-func colLFLAdd(o pyx.JsonObj, key string, x float64) {
+func colLFLAdd(o pyx.Dict, key string, x float64) {
 	for i := range o {
 		if o[i].K == key {
 			o[i].V = o[i].V.(float64) + x
@@ -121,7 +121,7 @@ func colLFLAdd(o pyx.JsonObj, key string, x float64) {
 }
 
 // colLFLAddParts is add_parts(classes, parts) (multiplier 1.0).
-func colLFLAddParts(classes pyx.JsonObj, parts pyx.JsonObj) {
+func colLFLAddParts(classes pyx.Dict, parts pyx.Dict) {
 	cc := colLFLNum(ColGet(parts, "cache_create"))
 	write1 := colLFLNum(ColGet(parts, "cache_create_1h"))
 	write5 := colLFLNum(ColGet(parts, "cache_create_5m"))
@@ -135,9 +135,9 @@ func colLFLAddParts(classes pyx.JsonObj, parts pyx.JsonObj) {
 }
 
 // colLFLTotal is total_tokens(classes) for one class bucket.
-func colLFLTotal(classes pyx.JsonObj) float64 {
+func colLFLTotal(classes pyx.Dict) float64 {
 	for _, kv := range classes {
-		if _, isDict := kv.V.(pyx.JsonObj); isDict {
+		if _, isDict := kv.V.(pyx.Dict); isDict {
 			store.ColFail("like_for_like_total_nested")
 		}
 	}
@@ -149,8 +149,8 @@ func colLFLTotal(classes pyx.JsonObj) float64 {
 }
 
 // colLFLMerge is merge_model_classes(into, extra, scale) -> into.
-func colLFLMerge(into pyx.JsonObj, extra any, scale float64) pyx.JsonObj {
-	ex, ok := extra.(pyx.JsonObj)
+func colLFLMerge(into pyx.Dict, extra any, scale float64) pyx.Dict {
+	ex, ok := extra.(pyx.Dict)
 	if !ok {
 		if _, isMap := extra.(map[string]any); isMap {
 			store.ColFail("like_for_like_merge_map")
@@ -158,13 +158,13 @@ func colLFLMerge(into pyx.JsonObj, extra any, scale float64) pyx.JsonObj {
 		return into
 	}
 	for _, kv := range ex {
-		parts, ok := kv.V.(pyx.JsonObj)
+		parts, ok := kv.V.(pyx.Dict)
 		if !ok {
 			continue
 		}
-		var target pyx.JsonObj
-		if v, has := pyx.JsonObjGet(into, kv.K); has {
-			t, isDict := v.(pyx.JsonObj)
+		var target pyx.Dict
+		if v, has := pyx.DictGet(into, kv.K); has {
+			t, isDict := v.(pyx.Dict)
 			if !isDict {
 				store.ColFail("like_for_like_merge_target") // target.get raises AttributeError
 			}
@@ -174,8 +174,8 @@ func colLFLMerge(into pyx.JsonObj, extra any, scale float64) pyx.JsonObj {
 		}
 		for _, key := range ColLFLClasses {
 			cur := 0.0
-			if v, has := pyx.JsonObjGet(target, key); has {
-				f, isNum := ColTailNum(v, "like_for_like_merge_number")
+			if v, has := pyx.DictGet(target, key); has {
+				f, isNum := TailNum(v, "like_for_like_merge_number")
 				if !isNum {
 					store.ColFail("like_for_like_merge_value") // None/str + float raises TypeError
 				}
@@ -188,14 +188,14 @@ func colLFLMerge(into pyx.JsonObj, extra any, scale float64) pyx.JsonObj {
 	return into
 }
 
-// ColLFLScale is scale_model_classes(classes, scale).
-func ColLFLScale(classes any, scale float64) pyx.JsonObj {
-	return colLFLMerge(pyx.JsonObj{}, classes, scale)
+// LFLScale is scale_model_classes(classes, scale).
+func LFLScale(classes any, scale float64) pyx.Dict {
+	return colLFLMerge(pyx.Dict{}, classes, scale)
 }
 
 // colLFLLoadsDict is `json.loads(raw) if raw else {}` with `except Exception: {}`:
 // the decoded dict, or nil for anything else.
-func colLFLLoadsDict(raw any) pyx.JsonObj {
+func colLFLLoadsDict(raw any) pyx.Dict {
 	if !store.ColTruthy(raw) {
 		return nil
 	}
@@ -206,7 +206,7 @@ func colLFLLoadsDict(raw any) pyx.JsonObj {
 		}
 		return nil // json.loads(<number>) raises TypeError
 	}
-	v, err := pyx.JsonLoads(s)
+	v, err := pyx.Loads(s)
 	if err != nil {
 		if errors.Is(err, pyx.ErrPyJSONUnsure) {
 			store.ColFail("like_for_like_json")
@@ -216,12 +216,12 @@ func colLFLLoadsDict(raw any) pyx.JsonObj {
 	if _, isMap := v.(map[string]any); isMap {
 		store.ColFail("like_for_like_json_map")
 	}
-	o, _ := v.(pyx.JsonObj)
+	o, _ := v.(pyx.Dict)
 	return o
 }
 
 // colLFLClassVector is _class_vector_from_row(facade, row).
-func colLFLClassVector(row []any) pyx.JsonObj {
+func colLFLClassVector(row []any) pyx.Dict {
 	fresh, write, read, output := colTailTokenVector(row[:5])
 	classes := colLFLEmpty()
 	classes = quality.JsonObjSet(classes, "fresh_input", fresh)
@@ -238,20 +238,20 @@ func colLFLClassVector(row []any) pyx.JsonObj {
 }
 
 // colLFLRowsToModelClasses is rows_to_model_classes(facade, rows).
-func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
-	out := pyx.JsonObj{}
+func colLFLRowsToModelClasses(rows [][]any) pyx.Dict {
+	out := pyx.Dict{}
 	for _, row := range rows {
 		detailed := false
 		if bd := colLFLLoadsDict(row[9]); len(bd) > 0 {
 			for _, kv := range bd {
 				key := colLFLModelKey(kv.K)
-				parts, isDict := kv.V.(pyx.JsonObj)
+				parts, isDict := kv.V.(pyx.Dict)
 				if key == "" || !isDict {
 					continue
 				}
-				prior, _ := ColGet(out, key).(pyx.JsonObj)
+				prior, _ := ColGet(out, key).(pyx.Dict)
 				before := colLFLTotal(prior)
-				target, has := ColGet(out, key).(pyx.JsonObj)
+				target, has := ColGet(out, key).(pyx.Dict)
 				if !has {
 					target = colLFLEmpty()
 					out = quality.JsonObjSet(out, key, target)
@@ -263,19 +263,19 @@ func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
 		if detailed {
 			continue
 		}
-		var weights pyx.JsonObj
+		var weights pyx.Dict
 		for _, idx := range []int{5, 6} {
 			raw := colLFLLoadsDict(row[idx])
 			if len(raw) == 0 {
 				continue
 			}
-			w := pyx.JsonObj{}
+			w := pyx.Dict{}
 			for _, kv := range raw {
 				if k := colLFLModelKey(kv.K); k != "" {
 					w = quality.JsonObjSet(w, k, colLFLNum(kv.V))
 				}
 			}
-			weights = pyx.JsonObj{}
+			weights = pyx.Dict{}
 			for _, kv := range w {
 				if kv.V.(float64) > 0 {
 					weights = append(weights, kv)
@@ -287,11 +287,11 @@ func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
 		}
 		vector := colLFLClassVector(row)
 		if len(weights) == 0 {
-			fallback := colLFLModelKey(dbcore.DbPricingDefaultModel())
+			fallback := colLFLModelKey(dbcore.PricingDefaultModel())
 			if fallback == "" {
 				fallback = "unknown"
 			}
-			weights = pyx.JsonObj{{K: fallback, V: 1.0}}
+			weights = pyx.Dict{{K: fallback, V: 1.0}}
 		}
 		items := make([]pyx.Num, len(weights))
 		for i, kv := range weights {
@@ -302,7 +302,7 @@ func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
 			total = 1.0
 		}
 		for _, kv := range weights {
-			target, has := ColGet(out, kv.K).(pyx.JsonObj)
+			target, has := ColGet(out, kv.K).(pyx.Dict)
 			if !has {
 				target = colLFLEmpty()
 				out = quality.JsonObjSet(out, kv.K, target)
@@ -318,16 +318,16 @@ func colLFLRowsToModelClasses(rows [][]any) pyx.JsonObj {
 
 // ---- own_price_card.price_rows --------------------------------------------------------
 
-// ColTailPriceRows is price_rows(facade, rows, tier, api_calls_unknown) with the
+// TailPriceRows is price_rows(facade, rows, tier, api_calls_unknown) with the
 // configured tier (nil = None for no rows).
-func ColTailPriceRows(c *dbcore.DbCtx, rows [][]any, apiCallsUnknown int64) pyx.JsonObj {
+func TailPriceRows(c *dbcore.Ctx, rows [][]any, apiCallsUnknown int64) pyx.Dict {
 	if len(rows) == 0 {
 		return nil
 	}
-	def := dbcore.DbPricingDefaultModel()
+	def := dbcore.PricingDefaultModel()
 	var usd, flat, tokens, unmessaged float64
 	var apiCalls, messages, billed int64
-	classes := pyx.JsonObj{{K: "input", V: 0.0}, {K: "output", V: 0.0}, {K: "cache_read", V: 0.0}, {K: "cache_write", V: 0.0}}
+	classes := pyx.Dict{{K: "input", V: 0.0}, {K: "output", V: 0.0}, {K: "cache_read", V: 0.0}, {K: "cache_write", V: 0.0}}
 	for _, r := range rows {
 		fi, cw, cr, out := colTailTokenVector(r[:5])
 		if fi+cw+cr+out <= 0 {
@@ -347,9 +347,9 @@ func ColTailPriceRows(c *dbcore.DbCtx, rows [][]any, apiCallsUnknown int64) pyx.
 		colLFLAdd(classes, "cache_read", cr)
 		colLFLAdd(classes, "cache_write", cw)
 		flat += (fi*5.0 + out*25.0 + cr*0.50 + cw*6.25) / 1_000_000
-		apiCalls += ColPyInt(r[7])
+		apiCalls += PyInt(r[7])
 		if store.ColTruthy(r[8]) {
-			messages += ColPyInt(r[8])
+			messages += PyInt(r[8])
 		}
 		usage := store.ColSafeJSONDict(r[5])
 		if len(usage) == 0 {
@@ -364,7 +364,7 @@ func ColTailPriceRows(c *dbcore.DbCtx, rows [][]any, apiCallsUnknown int64) pyx.
 		ifi, iout, icr, icw := pyx.TruncInt(fi), pyx.TruncInt(out), pyx.TruncInt(cr), pyx.TruncInt(cw)
 		var cost float64
 		if bd := store.ColSafeJSONDict(r[9]); len(bd) > 0 {
-			cost = dbcore.DbPricingCostFromBreakdown(c, bd, "", nil, nil)
+			cost = dbcore.PricingCostFromBreakdown(c, bd, "", nil, nil)
 		} else if grand > 0 {
 			cost = 0.0
 			for _, kv := range usage {
@@ -373,28 +373,28 @@ func ColTailPriceRows(c *dbcore.DbCtx, rows [][]any, apiCallsUnknown int64) pyx.
 					continue
 				}
 				model := def
-				if dbcore.DbPricingIsPriced(c, kv.K, "") {
+				if dbcore.PricingIsPriced(c, kv.K, "") {
 					model = kv.K
 				}
-				cost += share * dbcore.DbPricingModelCost(c, model, ifi, iout, icr, icw, "", nil, nil, false)
+				cost += share * dbcore.PricingModelCost(c, model, ifi, iout, icr, icw, "", nil, nil, false)
 			}
 		} else {
-			cost = dbcore.DbPricingModelCost(c, def, ifi, iout, icr, icw, "", nil, nil, false)
+			cost = dbcore.PricingModelCost(c, def, ifi, iout, icr, icw, "", nil, nil, false)
 		}
 		usd += cost
 	}
-	return pyx.JsonObj{{K: "sessions", V: billed}, {K: "usd", V: usd}, {K: "tokens", V: tokens}, {K: "flat_usd", V: flat},
+	return pyx.Dict{{K: "sessions", V: billed}, {K: "usd", V: usd}, {K: "tokens", V: tokens}, {K: "flat_usd", V: flat},
 		{K: "api_calls", V: apiCalls}, {K: "messages", V: messages}, {K: "classes", V: classes},
 		{K: "unmessaged_tokens", V: unmessaged},
 		{K: "model_classes", V: colLFLRowsToModelClasses(rows)}, {K: "api_calls_unknown", V: apiCallsUnknown}}
 }
 
-// ColMessagesComplete is own_price_card.messages_complete(arm): message counts
+// MessagesComplete is own_price_card.messages_complete(arm): message counts
 // can carry a before/after figure when every session has at least one and at
 // most 5% of the arm's tokens sit on days with none recorded.
-func ColMessagesComplete(arm pyx.JsonObj) bool {
+func MessagesComplete(arm pyx.Dict) bool {
 	num := func(k string) float64 {
-		f, _ := ColTailNum(ColGet(arm, k), "messages_complete_number")
+		f, _ := TailNum(ColGet(arm, k), "messages_complete_number")
 		return f
 	}
 	messages := num("messages")
@@ -409,15 +409,15 @@ func colTailPriceInt(v any) int64 {
 	if !store.ColTruthy(v) {
 		return 0
 	}
-	return ColPyInt(v)
+	return PyInt(v)
 }
 
 // ---- savings._write_baseline_state ------------------------------------------------------
 
-// ColTailWriteBaselineState is _write_baseline_state(path, data): json.dump(indent=2)
+// TailWriteBaselineState is _write_baseline_state(path, data): json.dump(indent=2)
 // through a text-mode file (newlines become CRLF), mkstemp in the same folder, then
 // os.replace. An error is the OSError the callers catch.
-func ColTailWriteBaselineState(path string, data pyx.JsonObj) error {
+func TailWriteBaselineState(path string, data pyx.Dict) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -432,8 +432,8 @@ func colTailNumAdd(a, b any, why string) any {
 	if aInt && bInt {
 		return ai + bi
 	}
-	af, ok1 := ColTailNum(a, why)
-	bf, ok2 := ColTailNum(b, why)
+	af, ok1 := TailNum(a, why)
+	bf, ok2 := TailNum(b, why)
 	if !ok1 || !ok2 {
 		store.ColFail(why) // TypeError: the step ends in "error"
 	}
@@ -449,7 +449,7 @@ func colTailIntOf(v any) (int64, bool) {
 		return int64(x), true
 	case json.Number:
 		if pyx.NumberIsInt(x) {
-			return ColPyInt(x), true
+			return PyInt(x), true
 		}
 	}
 	return 0, false

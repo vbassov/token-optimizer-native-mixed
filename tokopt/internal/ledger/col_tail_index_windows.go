@@ -49,14 +49,14 @@ func ColTSIncomplete(path string) bool {
 	if !ok {
 		return true
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		store.ColFail("transcript_index_snapshot_dir")
 	}
 	if os.MkdirAll(snap, 0o777) != nil {
 		return true
 	}
-	db, err := platform.SqlConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
+	db, err := platform.SQLConnect(filepath.Join(snap, "transcript-index.db"), 100*time.Millisecond, false)
 	if err != nil {
 		return true
 	}

@@ -39,7 +39,7 @@ func ssMisc2FromISO(s string) (time.Time, bool) {
 	m := ssMisc2ISODateRe().FindStringSubmatch(s)
 	if m == nil {
 		if ssMisc2ISOOtherRe().MatchString(s) {
-			pyx.PtQFail("date.fromisoformat of a compact or week date")
+			pyx.Fail("date.fromisoformat of a compact or week date")
 		}
 		return time.Time{}, false
 	}
@@ -70,8 +70,8 @@ func ssMisc2DashAllDays(c *settings.SsCtx) int64 {
 		}
 	}
 	if path, ok := c.Env.TrendsDB(); !ok {
-		pyx.PtQFail("trends.db path this port cannot resolve")
-	} else if db, ok := platform.SqlConnectRO(path, 5*time.Second); ok {
+		pyx.Fail("trends.db path this port cannot resolve")
+	} else if db, ok := platform.SQLConnectRO(path, 5*time.Second); ok {
 		func() {
 			defer db.Close()
 			defer platform.SwallowAs[ssMisc2Abort]()
@@ -98,7 +98,7 @@ func ssMisc2DashText(v string) string {
 }
 
 // ssMisc2DashScan is the body of resolve_days' `with sqlite3.connect(...)`.
-func ssMisc2DashScan(db *platform.SqlDB, see func(time.Time)) {
+func ssMisc2DashScan(db *platform.SQLDB, see func(time.Time)) {
 	stop := func() { panic(ssMisc2Abort{}) }
 	info, err := db.Query("PRAGMA table_info(session_log)")
 	if err != nil {
@@ -193,16 +193,16 @@ func ssMisc2DashDailyMap(raw any, see func(time.Time)) {
 	if text == "" {
 		text = "{}"
 	}
-	val, err := pyx.JsonLoads(text)
+	val, err := pyx.Loads(text)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("daily usage JSON this port cannot judge")
+		pyx.Fail("daily usage JSON this port cannot judge")
 	}
 	if err != nil {
 		return
 	}
 	var keys []any
 	switch x := val.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			keys = append(keys, kv.K)
 		}
@@ -231,7 +231,7 @@ func ssMisc2DashDailyMap(raw any, see func(time.Time)) {
 // DshSpawnSelfheal is _spawn_detached_dashboard_selfheal(days=days, force=True)
 // as the armed callback runs it: claim, then the detached unbounded child
 // (this binary), the launch marker naming the child.
-func DshSpawnSelfheal(c *dbcore.DbCtx, days int) {
+func DshSpawnSelfheal(c *dbcore.Ctx, days int) {
 	defer func() { _ = recover() }() // the callback's `except Exception: pass`
 	sc := &settings.SsCtx{In: map[string]any{}, Now: time.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
 		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}

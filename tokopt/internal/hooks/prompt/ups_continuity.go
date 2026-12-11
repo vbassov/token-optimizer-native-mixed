@@ -107,7 +107,7 @@ type upsContJob struct {
 type upsCand struct {
 	composite, score float64
 	cp               qualitypkg.PtQCheckpoint
-	sidecar          pyx.JsonObj
+	sidecar          pyx.Dict
 	sid              string
 	density          int
 }
@@ -121,7 +121,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 		prompt = v
 	default:
 		if pyx.PyTruthy(v) {
-			pyx.PtQFail("prompt of an unusual type")
+			pyx.Fail("prompt of an unusual type")
 		}
 	}
 	switch v := in["session_id"].(type) {
@@ -129,7 +129,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 		sid = v
 	default:
 		if pyx.PyTruthy(v) {
-			pyx.PtQFail("session_id of an unusual type")
+			pyx.Fail("session_id of an unusual type")
 		}
 	}
 	switch v := in["cwd"].(type) {
@@ -137,13 +137,13 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 		cwd = v
 	default:
 		if pyx.PyTruthy(v) {
-			pyx.PtQFail("cwd of an unusual type")
+			pyx.Fail("cwd of an unusual type")
 		}
 	}
 	if cwd == "" {
 		if tp, isStr := in["transcript_path"].(string); isStr && tp != "" {
 			if !posttool.IsAbsClean(tp) {
-				pyx.PtQFail("transcript_path whose parent pathlib may spell differently")
+				pyx.Fail("transcript_path whose parent pathlib may spell differently")
 			}
 			cwd = filepath.Dir(tp)
 		}
@@ -175,7 +175,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	}
 	sidSafe := ""
 	if sid != "" {
-		sidSafe = pyx.PtSanitizeSessionID(sid)
+		sidSafe = pyx.SanitizeSessionID(sid)
 	}
 	if cues := upsResumeCuesOf(text); cues.requested() && cwd != "" {
 		// Deliberate "continue prior work": the lean block of a same-project
@@ -199,7 +199,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	var cands []*upsCand
 	for _, id := range order {
 		cps := perSession[id]
-		if sidSafe != "" && pyx.PtSanitizeSessionID(id) == sidSafe {
+		if sidSafe != "" && pyx.SanitizeSessionID(id) == sidSafe {
 			continue
 		}
 		density := len(cps)
@@ -273,9 +273,9 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 		}
 		topic := ""
 		if top.sidecar != nil {
-			task := pyx.PtQGet(top.sidecar, "active_task", nil)
+			task := pyx.DictGetOr(top.sidecar, "active_task", nil)
 			if !pyx.PtQTruthy(task) {
-				task = pyx.PtQGet(top.sidecar, "topic", nil)
+				task = pyx.DictGetOr(top.sidecar, "topic", nil)
 			}
 			if pyx.PtQTruthy(task) {
 				if short := checkpoint.UpsSafeRecovered(task, 60); short != "" {
@@ -311,7 +311,7 @@ func upsSHA1Hex(s string) string {
 // upsCheckpointSessionID is _checkpoint_session_id(checkpoint) without a sidecar.
 func upsCheckpointSessionID(filename string) string {
 	if !pyx.PtQASCII(filename) {
-		pyx.PtQFail("checkpoint file name with non-ASCII characters")
+		pyx.Fail("checkpoint file name with non-ASCII characters")
 	}
 	if m := upsCPSessionRe().FindStringSubmatch(filename); m != nil {
 		return m[1]
@@ -334,9 +334,9 @@ func upsExternalMemory(e *platform.Env) bool {
 	}
 	marker := filepath.Join(e.ClaudeDir, "durable-memory.json")
 	if raw, set := e.Getenv("TO_EXTERNAL_MEMORY_MARKER"); set && pyx.StripSpace(raw) != "" {
-		p, ok := platform.PtPathOverride(pyx.StripSpace(raw))
+		p, ok := platform.PathOverride(pyx.StripSpace(raw))
 		if !ok {
-			pyx.PtQFail("TO_EXTERNAL_MEMORY_MARKER that pathlib may expand differently")
+			pyx.Fail("TO_EXTERNAL_MEMORY_MARKER that pathlib may expand differently")
 		}
 		marker = p
 	}
@@ -349,7 +349,7 @@ func upsExternalMemory(e *platform.Env) bool {
 // keeps a checkpoint only when the score reaches floor, and only then reads its
 // sidecar: when even the sidecar's cwd bonus could not lift the score to floor,
 // the sidecar is not read (nil) and the score is the same.
-func upsTopicScore(e *platform.Env, text string, cp qualitypkg.PtQCheckpoint, cwd string, floor float64) (float64, pyx.JsonObj) {
+func upsTopicScore(e *platform.Env, text string, cp qualitypkg.PtQCheckpoint, cwd string, floor float64) (float64, pyx.Dict) {
 	score := upsKeywordRelevance(e, text, cp.Path)
 	recent := e.Now.Sub(cp.Mtime).Seconds()/60 < upsHintRecencyMinutes
 	if cwd != "" {
@@ -367,21 +367,21 @@ func upsTopicScore(e *platform.Env, text string, cp qualitypkg.PtQCheckpoint, cw
 	sidecar := qualitypkg.ReadCheckpointSidecarSlim(e, cp.Path) // "quality" is read for the top candidate only (upsFullHint)
 	if cwd != "" && len(sidecar) > 0 {
 		var active []string
-		if v, has := pyx.JsonObjGet(sidecar, "modified_files"); has {
+		if v, has := pyx.DictGet(sidecar, "modified_files"); has {
 			list, isList := v.([]any)
 			if !isList {
-				pyx.PtQFail("modified_files that is not a list")
+				pyx.Fail("modified_files that is not a list")
 			}
 			for _, item := range list {
-				if o, isObj := item.(pyx.JsonObj); isObj {
-					active = append(active, pyx.UpsScalarText(pyx.PtQGet(o, "path", nil)))
+				if o, isObj := item.(pyx.Dict); isObj {
+					active = append(active, pyx.UpsScalarText(pyx.DictGetOr(o, "path", nil)))
 				}
 			}
 		}
-		if v, has := pyx.JsonObjGet(sidecar, "recent_reads"); has {
+		if v, has := pyx.DictGet(sidecar, "recent_reads"); has {
 			list, isList := v.([]any)
 			if !isList {
-				pyx.PtQFail("recent_reads that is not a list")
+				pyx.Fail("recent_reads that is not a list")
 			}
 			for _, p := range list {
 				if pyx.PtQTruthy(p) {
@@ -517,31 +517,31 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 	var quality, activeTask any
 	var decisions, modified []any
 	if sidecar != nil {
-		quality = pyx.PtQGet(qualitypkg.ReadCheckpointSidecar(e, path), "quality", nil) // the scorers' copy leaves it out
-		activeTask = pyx.PtQGet(sidecar, "active_task", nil)
-		if v, ok := pyx.PtQGet(sidecar, "decisions", []any{}).([]any); ok {
+		quality = pyx.DictGetOr(qualitypkg.ReadCheckpointSidecar(e, path), "quality", nil) // the scorers' copy leaves it out
+		activeTask = pyx.DictGetOr(sidecar, "active_task", nil)
+		if v, ok := pyx.DictGetOr(sidecar, "decisions", []any{}).([]any); ok {
 			decisions = v
-		} else if pyx.PtQTruthy(pyx.PtQGet(sidecar, "decisions", nil)) {
-			pyx.PtQFail("decisions that is not a list")
+		} else if pyx.PtQTruthy(pyx.DictGetOr(sidecar, "decisions", nil)) {
+			pyx.Fail("decisions that is not a list")
 		}
-		if v, ok := pyx.PtQGet(sidecar, "modified_files", []any{}).([]any); ok {
+		if v, ok := pyx.DictGetOr(sidecar, "modified_files", []any{}).([]any); ok {
 			modified = v
-		} else if pyx.PtQTruthy(pyx.PtQGet(sidecar, "modified_files", nil)) {
-			pyx.PtQFail("modified_files that is not a list")
+		} else if pyx.PtQTruthy(pyx.DictGetOr(sidecar, "modified_files", nil)) {
+			pyx.Fail("modified_files that is not a list")
 		}
 	}
-	var archives []pyx.JsonObj
+	var archives []pyx.Dict
 	if sidecar != nil {
-		if sid := pyx.PtQGet(sidecar, "session_id", nil); pyx.PtQTruthy(sid) {
+		if sid := pyx.DictGetOr(sidecar, "session_id", nil); pyx.PtQTruthy(sid) {
 			s, isStr := sid.(string)
 			if !isStr {
-				pyx.PtQFail("sidecar session_id that is not a str")
+				pyx.Fail("sidecar session_id that is not a str")
 			}
-			snap, ok := platform.PtSnapshotDir()
+			snap, ok := platform.SnapshotDir()
 			if !ok {
-				pyx.PtQFail("snapshot dir this port cannot resolve")
+				pyx.Fail("snapshot dir this port cannot resolve")
 			}
-			archives = upsManifestTail(filepath.Join(snap, "tool-archive", pyx.PtSanitizeSessionID(s), "manifest.jsonl"), 3)
+			archives = upsManifestTail(filepath.Join(snap, "tool-archive", pyx.SanitizeSessionID(s), "manifest.jsonl"), 3)
 		}
 	}
 
@@ -555,27 +555,27 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 		lines = append(lines, "- Prior active task: "+pyx.UpsRepr(checkpoint.UpsSafeRecovered(activeTask, 180)))
 	}
 	if pyx.PtQTruthy(quality) {
-		q, isObj := quality.(pyx.JsonObj)
+		q, isObj := quality.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("quality that is not a dict")
+			pyx.Fail("quality that is not a dict")
 		}
 		var fill any
-		var cfd any = pyx.JsonObj{}
-		if bd := pyx.PtQGet(q, "breakdown", pyx.JsonObj{}); true {
-			bdo, isObj := bd.(pyx.JsonObj)
+		var cfd any = pyx.Dict{}
+		if bd := pyx.DictGetOr(q, "breakdown", pyx.Dict{}); true {
+			bdo, isObj := bd.(pyx.Dict)
 			if !isObj {
-				pyx.PtQFail("breakdown that is not a dict")
+				pyx.Fail("breakdown that is not a dict")
 			}
-			c := pyx.PtQGet(bdo, "context_fill_degradation", pyx.JsonObj{})
-			co, isObj := c.(pyx.JsonObj)
+			c := pyx.DictGetOr(bdo, "context_fill_degradation", pyx.Dict{})
+			co, isObj := c.(pyx.Dict)
 			if !isObj {
-				pyx.PtQFail("context_fill_degradation that is not a dict")
+				pyx.Fail("context_fill_degradation that is not a dict")
 			}
 			cfd = co
-			fill = pyx.PtQGet(co, "fill_pct", nil)
+			fill = pyx.DictGetOr(co, "fill_pct", nil)
 		}
-		grade := pyx.UpsFmtAny(pyx.PtQGet(q, "grade", "?"))
-		score := pyx.UpsFmtAny(pyx.PtQGet(q, "score", "?"))
+		grade := pyx.UpsFmtAny(pyx.DictGetOr(q, "grade", "?"))
+		score := pyx.UpsFmtAny(pyx.DictGetOr(q, "score", "?"))
 		lines = append(lines, "- Prior context quality: "+grade+" ("+score+"/100), fill "+qualitypkg.PtQFormatContextFill(fill, cfd))
 	}
 
@@ -639,11 +639,11 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 	if len(modified) > 0 {
 		var keptPaths []string
 		for _, item := range modified {
-			o, isObj := item.(pyx.JsonObj)
+			o, isObj := item.(pyx.Dict)
 			if !isObj {
 				continue
 			}
-			p := pyx.UpsScalarText(pyx.PtQGet(o, "path", nil))
+			p := pyx.UpsScalarText(pyx.DictGetOr(o, "path", nil))
 			if p != "" && upsCrossProjectDrop(p, cwd) {
 				droppedFiles++
 				continue
@@ -681,13 +681,13 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 	if len(archives) > 0 {
 		var summary []string
 		for _, entry := range archives[max(0, len(archives)-3):] {
-			tool := checkpoint.UpsSafeRecovered(pyx.PtQGet(entry, "tool_name", "?"), 40)
-			ptr := pyx.PtQGet(entry, "path", nil)
+			tool := checkpoint.UpsSafeRecovered(pyx.DictGetOr(entry, "tool_name", "?"), 40)
+			ptr := pyx.DictGetOr(entry, "path", nil)
 			if !pyx.PtQTruthy(ptr) {
-				ptr = pyx.PtQGet(entry, "tool_use_id", nil)
+				ptr = pyx.DictGetOr(entry, "tool_use_id", nil)
 			}
 			pointer := checkpoint.UpsSafeRecovered(ptr, 180)
-			chars := pyx.UpsFmtAny(pyx.PtQGet(entry, "chars", "?"))
+			chars := pyx.UpsFmtAny(pyx.DictGetOr(entry, "chars", "?"))
 			summary = append(summary, tool+" ("+chars+" chars) -> "+pyx.UpsRepr(pointer))
 		}
 		if len(summary) > 0 {
@@ -705,10 +705,10 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 			if label == "" {
 				label = "session"
 			}
-			oSid := pyx.RuneHead(pyx.PtSanitizeSessionID(c.sid), 8)
+			oSid := pyx.RuneHead(pyx.SanitizeSessionID(c.sid), 8)
 			oTask := ""
-			if c.sidecar != nil && pyx.PtQTruthy(pyx.PtQGet(c.sidecar, "active_task", nil)) {
-				oTask = " — " + checkpoint.UpsSafeRecovered(pyx.PtQGet(c.sidecar, "active_task", nil), 80)
+			if c.sidecar != nil && pyx.PtQTruthy(pyx.DictGetOr(c.sidecar, "active_task", nil)) {
+				oTask = " — " + checkpoint.UpsSafeRecovered(pyx.DictGetOr(c.sidecar, "active_task", nil), 80)
 			}
 			lines = append(lines, "  * "+label+" ["+oSid+"] — rel "+strconv.FormatFloat(c.score, 'f', 2, 64)+", "+
 				strconv.Itoa(c.density)+" checkpoint(s)"+oTask+"\n    "+c.cp.Path)
@@ -720,9 +720,9 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 	lines = append(lines, "Use only if it matches the current request. If used, tell the user (mention topic/date).")
 	var serve *upsServe
 	if sidSafe != "" && len(hinted) > 0 {
-		snap, ok := platform.PtSnapshotDir()
+		snap, ok := platform.SnapshotDir()
 		if !ok {
-			pyx.PtQFail("snapshot dir this port cannot resolve")
+			pyx.Fail("snapshot dir this port cannot resolve")
 		}
 		serve = upsPlanServe(snap, sidSafe, hinted)
 	}
@@ -731,7 +731,7 @@ func upsFullHint(e *platform.Env, top *upsCand, ranked []*upsCand, text, cwd, si
 
 // upsManifestTail is _manifest_tail(path, limit): the last entries of the
 // archive manifest that are JSON objects.
-func upsManifestTail(path string, limit int) []pyx.JsonObj {
+func upsManifestTail(path string, limit int) []pyx.Dict {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil
@@ -742,22 +742,22 @@ func upsManifestTail(path string, limit int) []pyx.JsonObj {
 		return nil
 	}
 	if !qualitypkg.Utf8Valid(data) {
-		pyx.PtQFail("manifest that is not UTF-8")
+		pyx.Fail("manifest that is not UTF-8")
 	}
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
-	var entries []pyx.JsonObj
+	var entries []pyx.Dict
 	for _, line := range strings.SplitAfter(text, "\n") {
 		if line == "" {
 			continue
 		}
-		v, err := pyx.JsonLoads(line)
+		v, err := pyx.Loads(line)
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("manifest JSON this port cannot judge")
+			pyx.Fail("manifest JSON this port cannot judge")
 		}
 		if err != nil {
 			continue
 		}
-		if o, isObj := v.(pyx.JsonObj); isObj {
+		if o, isObj := v.(pyx.Dict); isObj {
 			entries = append(entries, o)
 			if len(entries) > limit {
 				entries = entries[1:]
@@ -783,11 +783,11 @@ func (j *upsContJob) run(r *qualitypkg.PtRun) string {
 	if hint == "" {
 		return ""
 	}
-	payload := pyx.JsonObj{
+	payload := pyx.Dict{
 		{K: "continue", V: true},
-		{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "UserPromptSubmit"}, {K: "additionalContext", V: hint}}},
+		{K: "hookSpecificOutput", V: pyx.Dict{{K: "hookEventName", V: "UserPromptSubmit"}, {K: "additionalContext", V: hint}}},
 	}
-	return pyx.JsonDumps(payload, true, false) + "\n"
+	return pyx.Dumps(payload, true, false) + "\n"
 }
 
 // upsClaimMarker is the O_EXCL half of continuity._ran_once_this_session:

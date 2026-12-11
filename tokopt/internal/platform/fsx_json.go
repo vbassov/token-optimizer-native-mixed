@@ -2,7 +2,7 @@ package platform
 
 // fsx_json.go: the one JSON file reader. Every reader of a JSON file
 // (settings, config, ledgers, price tables, plugin registries) takes the same
-// steps: stat, size cap, read, optional UTF-8 BOM, UTF-8 check, pyx.JsonLoads
+// steps: stat, size cap, read, optional UTF-8 BOM, UTF-8 check, pyx.Loads
 // (json.loads rules). What differs per caller is what it does with each
 // outcome, so ReadJSONFile reports the outcome and leaves that to the caller.
 
@@ -17,26 +17,26 @@ import (
 
 // The outcome of ReadJSONFile.
 const (
-	JsonFileMissing    = iota // stat fails (Path.exists() False)
+	JSONFileMissing    = iota // stat fails (Path.exists() False)
 	JsonFileNotRegular        // exists, not a regular file
 	JsonFileReadError         // open/read raised OSError (err holds it)
 	JsonFileBadUTF8           // UnicodeDecodeError (a ValueError)
 	JsonFileBadJSON           // json.JSONDecodeError (a ValueError), a BOM without stripBOM included
 	JsonFileOK
 	jsonFileTooBig // larger than maxBytes; nothing was read
-	JsonFileUnsure // pyx.JsonLoads cannot judge the text (pyx.ErrPyJSONUnsure)
+	JsonFileUnsure // pyx.Loads cannot judge the text (pyx.ErrPyJSONUnsure)
 )
 
 type jsonFile struct {
 	State int
-	V     any   // pyx.JsonLoads value when state == JsonFileOK
+	V     any   // pyx.Loads value when state == JsonFileOK
 	Err   error // the read error when state == JsonFileReadError
 }
 
-// JsonFileMax is the cap of the quality and settings readers (PtQReadJSON).
-const JsonFileMax = 8 << 20
+// JSONFileMax is the cap of the quality and settings readers (ReadJSONOrSkip).
+const JSONFileMax = 8 << 20
 
-type JsonFileOpts struct {
+type JSONFileOpts struct {
 	MaxBytes int64 // 0: no cap
 	stripBOM bool  // encoding="utf-8-sig": a leading BOM is dropped
 	shared   bool  // read through ReadFileShared (never blocks a writer's replace)
@@ -47,10 +47,10 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // ReadJSONFile reads and decodes the JSON file at path. Text mode's newline
 // translation is not applied: it cannot change what json.loads accepts (raw
 // CR/LF are whitespace or invalid control characters either way).
-func ReadJSONFile(path string, o JsonFileOpts) jsonFile {
+func ReadJSONFile(path string, o JSONFileOpts) jsonFile {
 	st, err := os.Stat(path)
 	if err != nil {
-		return jsonFile{State: JsonFileMissing}
+		return jsonFile{State: JSONFileMissing}
 	}
 	if !st.Mode().IsRegular() {
 		return jsonFile{State: JsonFileNotRegular}
@@ -79,7 +79,7 @@ func ReadJSONFile(path string, o JsonFileOpts) jsonFile {
 	if !utf8.Valid(data) {
 		return jsonFile{State: JsonFileBadUTF8}
 	}
-	v, err := pyx.JsonLoads(string(data))
+	v, err := pyx.Loads(string(data))
 	if err != nil {
 		if errors.Is(err, pyx.ErrPyJSONDecode) {
 			return jsonFile{State: JsonFileBadJSON}
@@ -89,12 +89,12 @@ func ReadJSONFile(path string, o JsonFileOpts) jsonFile {
 	return jsonFile{State: JsonFileOK, V: v}
 }
 
-// jsonPlain turns a pyx.JsonLoads value into the encoding/json shapes
+// jsonPlain turns a pyx.Loads value into the encoding/json shapes
 // (map[string]any for an object, the last of duplicate keys winning as in a
 // Python dict), for the readers written against those.
 func jsonPlain(v any) any {
 	switch x := v.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		m := make(map[string]any, len(x))
 		for _, kv := range x {
 			m[kv.K] = jsonPlain(kv.V)

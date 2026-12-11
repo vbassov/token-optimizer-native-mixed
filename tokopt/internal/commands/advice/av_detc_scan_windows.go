@@ -7,7 +7,7 @@ package advice
 // _human_user_text), lines read as transcript_stream._raw_lines does.
 //
 // Lone surrogate escapes: json.loads keeps "\udXXX" as a lone surrogate, which
-// a Go string cannot hold. A line pyx.JsonLoads refuses is parsed again with each
+// a Go string cannot hold. A line pyx.Loads refuses is parsed again with each
 // lone surrogate mapped to its own private-use character (U+F0000 + offset).
 // Every use this reader makes of such a string is then exact (identity,
 // length, truthiness, strip), except where the text itself reaches a key,
@@ -59,7 +59,7 @@ type detcCall struct {
 type detcTurn struct {
 	fresh, cr, cc, cc1h, cc5m, out int64
 	model                          string
-	usage                          pyx.JsonObj // kept only when it carries advisor iterations
+	usage                          pyx.Dict // kept only when it carries advisor iterations
 	reply                          int64
 	ut                             int
 }
@@ -106,13 +106,13 @@ const (
 )
 
 // detcHasAdvisorIterations is _has_advisor_iterations(usage).
-func detcHasAdvisorIterations(usage pyx.JsonObj) bool {
-	its, ok := pyx.PtQGet(usage, "iterations", nil).([]any)
+func detcHasAdvisorIterations(usage pyx.Dict) bool {
+	its, ok := pyx.DictGetOr(usage, "iterations", nil).([]any)
 	if !ok {
 		return false
 	}
 	for _, it := range its {
-		if d, ok := it.(pyx.JsonObj); ok && pyx.PtQGet(d, "type", nil) == "advisor_message" {
+		if d, ok := it.(pyx.Dict); ok && pyx.DictGetOr(d, "type", nil) == "advisor_message" {
 			return true
 		}
 	}
@@ -120,13 +120,13 @@ func detcHasAdvisorIterations(usage pyx.JsonObj) bool {
 }
 
 // detcHumanUserText is _human_user_text(rec).
-func detcHumanUserText(rec pyx.JsonObj) bool {
-	if pyx.PtQTruthy(pyx.PtQGet(rec, "isMeta", nil)) || pyx.PtQTruthy(pyx.PtQGet(rec, "isCompactSummary", nil)) {
+func detcHumanUserText(rec pyx.Dict) bool {
+	if pyx.PtQTruthy(pyx.DictGetOr(rec, "isMeta", nil)) || pyx.PtQTruthy(pyx.DictGetOr(rec, "isCompactSummary", nil)) {
 		return false
 	}
-	content := pyx.PtQGet(rec, "message", nil)
-	if m, ok := content.(pyx.JsonObj); ok {
-		content = pyx.PtQGet(m, "content", nil)
+	content := pyx.DictGetOr(rec, "message", nil)
+	if m, ok := content.(pyx.Dict); ok {
+		content = pyx.DictGetOr(m, "content", nil)
 	}
 	switch c := content.(type) {
 	case string:
@@ -135,12 +135,12 @@ func detcHumanUserText(rec pyx.JsonObj) bool {
 		hasText := false
 		for _, b := range c {
 			switch x := b.(type) {
-			case pyx.JsonObj:
-				t := pyx.PtQGet(x, "type", nil)
+			case pyx.Dict:
+				t := pyx.DictGetOr(x, "type", nil)
 				if t == "tool_result" {
 					return false
 				}
-				if t == "text" && pyx.StripSpace(detcStrOr(pyx.PtQGet(x, "text", nil))) != "" {
+				if t == "text" && pyx.StripSpace(detcStrOr(pyx.DictGetOr(x, "text", nil))) != "" {
 					hasText = true
 				}
 			case string:
@@ -228,7 +228,7 @@ func detcMaskSurrogates(s string) (out string, changed, ok bool) {
 // JSONDecodeError / ValueError (the line is skipped); masked reports that lone
 // surrogates were replaced by their stand-ins.
 func detcLoads(text string) (v any, ok, masked bool) {
-	v, err := pyx.JsonLoads(text)
+	v, err := pyx.Loads(text)
 	switch err {
 	case nil:
 		return v, true, false
@@ -238,14 +238,14 @@ func detcLoads(text string) (v any, ok, masked bool) {
 	}
 	t2, changed, okMask := detcMaskSurrogates(text)
 	if !okMask || !changed {
-		pyx.PtQFail("deterministic_candidates: transcript line json.loads cannot be reproduced")
+		pyx.Fail("deterministic_candidates: transcript line json.loads cannot be reproduced")
 	}
-	v, err = pyx.JsonLoads(t2)
+	v, err = pyx.Loads(t2)
 	switch err {
 	case nil:
 		return v, true, true
 	case pyx.ErrPyJSONUnsure:
-		pyx.PtQFail("deterministic_candidates: transcript line json.loads cannot be reproduced")
+		pyx.Fail("deterministic_candidates: transcript line json.loads cannot be reproduced")
 	}
 	return nil, false, false
 }
@@ -265,7 +265,7 @@ func detcTainted(v any) bool {
 				return true
 			}
 		}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if detcTainted(kv.K) || detcTainted(kv.V) {
 				return true
@@ -361,11 +361,11 @@ func (s *detcScan) extract(path string, deadline float64) (*detcTrace, int) {
 		if !ok {
 			return
 		}
-		rec, ok := v.(pyx.JsonObj)
-		if !ok || pyx.PtQGet(rec, "isSidechain", nil) == true {
+		rec, ok := v.(pyx.Dict)
+		if !ok || pyx.DictGetOr(rec, "isSidechain", nil) == true {
 			return
 		}
-		switch pyx.PtQGet(rec, "type", nil) {
+		switch pyx.DictGetOr(rec, "type", nil) {
 		case "assistant":
 			s.assistant(tr, rec, masked, turnByReq, callByID, local)
 		case "user":
@@ -388,13 +388,13 @@ func (s *detcScan) extract(path string, deadline float64) (*detcTrace, int) {
 }
 
 // assistant is extract_claude's rtype == "assistant" branch.
-func (s *detcScan) assistant(tr *detcTrace, rec pyx.JsonObj, masked bool, turnByReq map[string]int,
+func (s *detcScan) assistant(tr *detcTrace, rec pyx.Dict, masked bool, turnByReq map[string]int,
 	callByID map[string]*detcCall, local map[string]bool) {
-	msg, ok := pyx.PtQGet(rec, "message", nil).(pyx.JsonObj)
+	msg, ok := pyx.DictGetOr(rec, "message", nil).(pyx.Dict)
 	if !ok {
 		return
 	}
-	ridV := detcOr(pyx.PtQGet(rec, "requestId", nil), pyx.PtQGet(msg, "id", nil))
+	ridV := detcOr(pyx.DictGetOr(rec, "requestId", nil), pyx.DictGetOr(msg, "id", nil))
 	rid, ridStr := ridV.(string)
 	if ridStr && s.seen[rid] {
 		return
@@ -413,54 +413,54 @@ func (s *detcScan) assistant(tr *detcTrace, rec pyx.JsonObj, masked bool, turnBy
 		}
 	}
 	turn := tr.turns[tidx]
-	if usage, ok := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj); ok {
-		ccObj, ok := pyx.PtQGet(usage, "cache_creation", nil).(pyx.JsonObj)
+	if usage, ok := pyx.DictGetOr(msg, "usage", nil).(pyx.Dict); ok {
+		ccObj, ok := pyx.DictGetOr(usage, "cache_creation", nil).(pyx.Dict)
 		if !ok {
-			ccObj = pyx.JsonObj{}
+			ccObj = pyx.Dict{}
 		}
-		cc1 := pyx.PtQSafeInt(detcOr(pyx.PtQGet(ccObj, "ephemeral_1h_input_tokens", nil), pyx.PtQGet(usage, "ephemeral_1h_input_tokens", nil)))
-		cc5 := pyx.PtQSafeInt(detcOr(pyx.PtQGet(ccObj, "ephemeral_5m_input_tokens", nil), pyx.PtQGet(usage, "ephemeral_5m_input_tokens", nil)))
-		cc := pyx.PtQSafeInt(pyx.PtQGet(usage, "cache_creation_input_tokens", nil))
+		cc1 := pyx.PtQSafeInt(detcOr(pyx.DictGetOr(ccObj, "ephemeral_1h_input_tokens", nil), pyx.DictGetOr(usage, "ephemeral_1h_input_tokens", nil)))
+		cc5 := pyx.PtQSafeInt(detcOr(pyx.DictGetOr(ccObj, "ephemeral_5m_input_tokens", nil), pyx.DictGetOr(usage, "ephemeral_5m_input_tokens", nil)))
+		cc := pyx.PtQSafeInt(pyx.DictGetOr(usage, "cache_creation_input_tokens", nil))
 		if cc == 0 {
 			cc = cc1 + cc5
 		}
-		turn.fresh = max(turn.fresh, pyx.PtQSafeInt(pyx.PtQGet(usage, "input_tokens", nil)))
-		turn.out = max(turn.out, pyx.PtQSafeInt(pyx.PtQGet(usage, "output_tokens", nil)))
-		turn.cr = max(turn.cr, pyx.PtQSafeInt(pyx.PtQGet(usage, "cache_read_input_tokens", nil)))
+		turn.fresh = max(turn.fresh, pyx.PtQSafeInt(pyx.DictGetOr(usage, "input_tokens", nil)))
+		turn.out = max(turn.out, pyx.PtQSafeInt(pyx.DictGetOr(usage, "output_tokens", nil)))
+		turn.cr = max(turn.cr, pyx.PtQSafeInt(pyx.DictGetOr(usage, "cache_read_input_tokens", nil)))
 		turn.cc = max(turn.cc, cc)
 		turn.cc1h = max(turn.cc1h, cc1)
 		turn.cc5m = max(turn.cc5m, cc5)
 		if detcHasAdvisorIterations(usage) {
 			if masked && detcTainted(usage) {
-				pyx.PtQFail("deterministic_candidates: lone surrogate in advisor usage")
+				pyx.Fail("deterministic_candidates: lone surrogate in advisor usage")
 			}
 			turn.usage = usage
 		}
 	}
-	if model, ok := pyx.PtQGet(msg, "model", nil).(string); ok && model != "" && model != "<synthetic>" {
+	if model, ok := pyx.DictGetOr(msg, "model", nil).(string); ok && model != "" && model != "<synthetic>" {
 		if masked && detcTainted(model) {
-			pyx.PtQFail("deterministic_candidates: lone surrogate in a model name")
+			pyx.Fail("deterministic_candidates: lone surrogate in a model name")
 		}
 		turn.model = model
 	}
-	switch content := pyx.PtQGet(msg, "content", nil).(type) {
+	switch content := pyx.DictGetOr(msg, "content", nil).(type) {
 	case string:
 		turn.reply += int64(pyx.RuneLen(content))
 	case []any:
 		for _, b := range content {
-			block, ok := b.(pyx.JsonObj)
+			block, ok := b.(pyx.Dict)
 			if !ok {
 				continue
 			}
-			switch pyx.PtQGet(block, "type", nil) {
+			switch pyx.DictGetOr(block, "type", nil) {
 			case "text":
-				turn.reply += int64(pyx.RuneLen(detcStrOr(pyx.PtQGet(block, "text", nil))))
+				turn.reply += int64(pyx.RuneLen(detcStrOr(pyx.DictGetOr(block, "text", nil))))
 			case "tool_use":
-				name, isStr := pyx.PtQGet(block, "name", nil).(string)
+				name, isStr := pyx.DictGetOr(block, "name", nil).(string)
 				if !isStr || detcBookkeeping[name] {
 					continue
 				}
-				cid, cidStr := pyx.PtQGet(block, "id", nil).(string)
+				cid, cidStr := pyx.DictGetOr(block, "id", nil).(string)
 				if cidStr {
 					if _, dup := callByID[cid]; dup || s.seen[cid] {
 						continue
@@ -469,12 +469,12 @@ func (s *detcScan) assistant(tr *detcTrace, rec pyx.JsonObj, masked bool, turnBy
 				if len(tr.calls) >= detcMaxCallsPerSession {
 					continue
 				}
-				inp, ok := pyx.PtQGet(block, "input", nil).(pyx.JsonObj)
+				inp, ok := pyx.DictGetOr(block, "input", nil).(pyx.Dict)
 				if !ok {
-					inp = pyx.JsonObj{}
+					inp = pyx.Dict{}
 				}
 				if masked && (detcTainted(name) || detcTainted(inp)) {
-					pyx.PtQFail("deterministic_candidates: lone surrogate in a tool call")
+					pyx.Fail("deterministic_candidates: lone surrogate in a tool call")
 				}
 				bt := s.keys.build(name, inp)
 				call := &detcCall{key: bt.key, shape: bt.shape, kind: bt.kind, turn: tidx, ut: turn.ut,
@@ -490,24 +490,24 @@ func (s *detcScan) assistant(tr *detcTrace, rec pyx.JsonObj, masked bool, turnBy
 }
 
 // user is extract_claude's rtype == "user" branch.
-func (s *detcScan) user(tr *detcTrace, rec pyx.JsonObj, callByID map[string]*detcCall) {
-	if m, ok := pyx.PtQGet(rec, "message", nil).(pyx.JsonObj); ok {
-		if content, ok := pyx.PtQGet(m, "content", nil).([]any); ok {
+func (s *detcScan) user(tr *detcTrace, rec pyx.Dict, callByID map[string]*detcCall) {
+	if m, ok := pyx.DictGetOr(rec, "message", nil).(pyx.Dict); ok {
+		if content, ok := pyx.DictGetOr(m, "content", nil).([]any); ok {
 			for _, b := range content {
-				block, ok := b.(pyx.JsonObj)
-				if !ok || pyx.PtQGet(block, "type", nil) != "tool_result" {
+				block, ok := b.(pyx.Dict)
+				if !ok || pyx.DictGetOr(block, "type", nil) != "tool_result" {
 					continue
 				}
-				switch id := pyx.PtQGet(block, "tool_use_id", nil).(type) {
+				switch id := pyx.DictGetOr(block, "tool_use_id", nil).(type) {
 				case string:
 					if call := callByID[id]; call != nil {
 						call.ok = 1
-						if pyx.PtQTruthy(pyx.PtQGet(block, "is_error", nil)) {
+						if pyx.PtQTruthy(pyx.DictGetOr(block, "is_error", nil)) {
 							call.ok = -1
 						}
 					}
-				case []any, pyx.JsonObj:
-					pyx.PtQFail("deterministic_candidates: unhashable tool_use_id") // TypeError -> status "error"
+				case []any, pyx.Dict:
+					pyx.Fail("deterministic_candidates: unhashable tool_use_id") // TypeError -> status "error"
 				}
 			}
 		}

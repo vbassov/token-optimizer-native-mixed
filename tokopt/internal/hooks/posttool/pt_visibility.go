@@ -31,7 +31,7 @@ var (
 	ptVisRe   *ptVisRegexps
 )
 
-func PtVisRegex() *ptVisRegexps {
+func VisRegex() *ptVisRegexps {
 	ptVisOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
@@ -127,8 +127,8 @@ func ptIsStrictCriticalLine(re *ptVisRegexps, line string) bool {
 	return pyx.ReSearch(re.strictError, line) != nil || pyx.ReSearch(re.nonzeroExit, line) != nil || pyx.ReSearch(re.strictPanic, line) != nil
 }
 
-// PtIsErrorOrFailureLine is visibility_rule.is_error_or_failure_line.
-func PtIsErrorOrFailureLine(re *ptVisRegexps, line string, strictOnly, includeFrames bool) bool {
+// IsErrorOrFailureLine is visibility_rule.is_error_or_failure_line.
+func IsErrorOrFailureLine(re *ptVisRegexps, line string, strictOnly, includeFrames bool) bool {
 	if ptBlank(line) {
 		return false
 	}
@@ -209,8 +209,8 @@ type ptNumLine struct {
 	Line string
 }
 
-// PtFindMissingCritical is find_missing_critical_lines.
-func PtFindMissingCritical(re *ptVisRegexps, raw, compressed string, isSearch, strictOnly bool) []ptNumLine {
+// FindMissingCritical is find_missing_critical_lines.
+func FindMissingCritical(re *ptVisRegexps, raw, compressed string, isSearch, strictOnly bool) []ptNumLine {
 	if raw == "" {
 		return nil
 	}
@@ -226,7 +226,7 @@ func PtFindMissingCritical(re *ptVisRegexps, raw, compressed string, isSearch, s
 			if !hasStrict || !ptIsStrictCriticalLine(re, line) {
 				continue
 			}
-		} else if !PtIsErrorOrFailureLine(re, line, strictOnly, true) {
+		} else if !IsErrorOrFailureLine(re, line, strictOnly, true) {
 			continue
 		}
 		if set[line] || set[st] {
@@ -279,7 +279,7 @@ func ptCompressGenericExact(re *ptVisRegexps, text string, headN, tailN int) str
 	var kept []string
 	var omitted []int
 	for _, it := range middle {
-		if PtIsErrorOrFailureLine(re, it.rendered, false, true) || pyx.ReSearch(re.warnWord, it.rendered) != nil {
+		if IsErrorOrFailureLine(re, it.rendered, false, true) || pyx.ReSearch(re.warnWord, it.rendered) != nil {
 			kept = append(kept, it.rendered)
 		} else {
 			for n := it.start; n <= it.end; n++ {
@@ -332,7 +332,7 @@ func ptEnforceVisibility(re *ptVisRegexps, raw, compressed string, isSearch, ski
 		return compressed
 	}
 	result := compressed
-	if missing := PtFindMissingCritical(re, raw, result, isSearch, false); len(missing) > 0 {
+	if missing := FindMissingCritical(re, raw, result, isSearch, false); len(missing) > 0 {
 		var ls []string
 		for _, m := range missing {
 			ls = append(ls, m.Line)
@@ -394,10 +394,10 @@ func ptUnicodeSafeHead(text string, limit int) string {
 	return string(rs[:safe])
 }
 
-// PtBuildArchivePointer is archive_result.build_archive_pointer with the
+// BuildArchivePointer is archive_result.build_archive_pointer with the
 // expand command already rendered (refetch_fingerprint.expand_command).
-func PtBuildArchivePointer(preview string, originalChars int, expandCmd string) string {
-	return preview + "\n\n[Full result archived (" + pyx.PtThousands(originalChars) + " chars) — saved to disk, not lost.\n" +
+func BuildArchivePointer(preview string, originalChars int, expandCmd string) string {
+	return preview + "\n\n[Full result archived (" + pyx.Thousands(originalChars) + " chars) — saved to disk, not lost.\n" +
 		"Do NOT re-run the original tool to get this data — read the saved copy by running this in Bash:\n" +
 		"    " + expandCmd + "\n]"
 }
@@ -430,7 +430,7 @@ func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, poi
 			}
 			continue
 		}
-		if PtIsErrorOrFailureLine(re, ln, false, true) {
+		if IsErrorOrFailureLine(re, ln, false, true) {
 			crit = append(crit, ln)
 		}
 	}
@@ -518,7 +518,7 @@ func ptFindPriorityLines(re *ptVisRegexps, text string, errPats []*regexp2.Regex
 			}
 			hit = pyx.ReSearch(p, line) != nil
 		}
-		if hit || PtIsErrorOrFailureLine(re, line, false, true) {
+		if hit || IsErrorOrFailureLine(re, line, false, true) {
 			out[i] = true
 		}
 	}

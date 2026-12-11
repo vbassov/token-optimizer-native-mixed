@@ -32,7 +32,7 @@ import (
 func ucRun(fn func(c *settings.SsCtx) int) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(pyx.PtQUnsure); !is {
+			if _, is := r.(pyx.Unsure); !is {
 				panic(r)
 			}
 			code = keepwarm.DmExitHandoff
@@ -44,8 +44,8 @@ func ucRun(fn func(c *settings.SsCtx) int) (code int) {
 	}
 	c.Stderr = nil
 	code = fn(c)
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), c.Err.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stderr), c.Err.String())
 	return code
 }
 
@@ -80,7 +80,7 @@ func ucCohorts(c *settings.SsCtx, args []string) int {
 		c.Print("\n  First-read cohort tripwire")
 		c.Print("  " + strings.Repeat("=", 50))
 		c.Print("  No active first-read cohort data yet.") // the state carries no cohort rows
-		if demoted, _ := pyx.PtQGet(state, "demoted", nil).([]any); len(demoted) > 0 {
+		if demoted, _ := pyx.DictGetOr(state, "demoted", nil).([]any); len(demoted) > 0 {
 			names := make([]string, len(demoted))
 			for i, v := range demoted {
 				pair := v.([]any)
@@ -98,15 +98,15 @@ func ucCohorts(c *settings.SsCtx, args []string) int {
 func ucPromote(c *settings.SsCtx, cohorts []string) (cleared int64) {
 	d, corrupt, ok := quality.PtQTripwireSidecarRead(c.Snap)
 	if !ok {
-		pyx.PtQFail("tripwire sidecar this port cannot judge")
+		pyx.Fail("tripwire sidecar this port cannot judge")
 	}
 	if corrupt {
-		d = pyx.JsonObj{}
+		d = pyx.Dict{}
 	}
 	demoted := quality.PtQDemoted(d)
-	promoted, _ := pyx.PtQGet(d, "promoted_at", nil).(pyx.JsonObj)
-	promoted = append(pyx.JsonObj{}, promoted...)
-	now := platform.PtNow()
+	promoted, _ := pyx.DictGetOr(d, "promoted_at", nil).(pyx.Dict)
+	promoted = append(pyx.Dict{}, promoted...)
+	now := platform.Now()
 	for _, arg := range cohorts {
 		lang, band, found := strings.Cut(arg, ":")
 		if !found {
@@ -135,9 +135,9 @@ func ucPromote(c *settings.SsCtx, cohorts []string) (cleared int64) {
 
 func RunPricingTier(args []string) int {
 	return ucRun(func(c *settings.SsCtx) int {
-		tiers := dbcore.DbPricingTierLabels()
+		tiers := dbcore.PricingTierLabels()
 		if len(args) > 0 {
-			label, known := pyx.JsonObjGet(tiers, args[0])
+			label, known := pyx.DictGet(tiers, args[0])
 			if !known {
 				var keys []string
 				for _, kv := range tiers {
@@ -151,7 +151,7 @@ func RunPricingTier(args []string) int {
 			return 0
 		}
 		current := quality.PricingTier(c.Env) // _load_pricing_tier(): always a known tier
-		label, _ := pyx.JsonObjGet(tiers, current)
+		label, _ := pyx.DictGet(tiers, current)
 		c.Print("\n  Current pricing tier: " + label.(string))
 		c.Print("\n  Available tiers:")
 		for _, kv := range tiers {
@@ -181,7 +181,7 @@ func ucSetBaseline(c *settings.SsCtx, args []string) {
 		}
 		v, valid, sure := pyx.ParseFloatStr(args[i+1])
 		if !sure {
-			pyx.PtQFail("--opus value this port cannot judge")
+			pyx.Fail("--opus value this port cannot judge")
 		}
 		opus, has = v, valid
 	}
@@ -192,17 +192,17 @@ func ucSetBaseline(c *settings.SsCtx, args []string) {
 		if err != nil || !utf8.Valid(raw) {
 			return
 		}
-		v, err := pyx.JsonLoads(string(raw))
-		cur, isObj := v.(pyx.JsonObj)
+		v, err := pyx.Loads(string(raw))
+		cur, isObj := v.(pyx.Dict)
 		if err != nil || !isObj {
 			return
 		}
-		if share, st := pyx.FloatAny(pyx.PtQGet(cur, "opus_share", int64(0))); st == pyx.FloatOK {
+		if share, st := pyx.FloatAny(pyx.DictGetOr(cur, "opus_share", int64(0))); st == pyx.FloatOK {
 			c.Print("  Current baseline: " + analytics.DbDetectFixed(share*100, 0) + "% Opus")
 		}
 		return
 	}
-	body := pyx.JsonDumps(pyx.JsonObj{{K: "opus_share", V: pyx.RoundN(pyx.Fl(opus), 4).Value()}}, true, false) + "\r\n" // text-mode write
+	body := pyx.Dumps(pyx.Dict{{K: "opus_share", V: pyx.RoundN(pyx.Fl(opus), 4).Value()}}, true, false) + "\r\n" // text-mode write
 	err := os.MkdirAll(c.Snap, 0o777)
 	if err == nil {
 		err = os.WriteFile(path, []byte(body), 0o666)
@@ -240,7 +240,7 @@ func RunSkill(args []string) int {
 			return 1
 		}
 		// _manage_skill: the lock comes first, so a skipped run prints nothing.
-		run := &AvApplyRun{X: &analytics.AvCtx{C: c}}
+		run := &ApplyRun{X: &analytics.AvCtx{C: c}}
 		ok := false
 		if exc := analytics.AvCatch(func() { ok = run.ManageSkill(action, name) }); exc != "" {
 			c.Warn("[Token Optimizer] error: " + exc + "\n")
@@ -273,7 +273,7 @@ func RunMCPCommand(args []string) int {
 			c.Print("  settings.json not found, empty, or unreadable")
 			return 1
 		}
-		if _, has := pyx.JsonObjGet(analytics.DmServers(settings, from), name); !has {
+		if _, has := pyx.DictGet(analytics.DmServers(settings, from), name); !has {
 			word := "active"
 			if action == "enable" {
 				word = "disabled"

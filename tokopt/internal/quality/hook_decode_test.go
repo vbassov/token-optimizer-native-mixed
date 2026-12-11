@@ -42,7 +42,7 @@ func TestHookDecodeQuirks(t *testing.T) {
 	}
 
 	v, ok := ptQParseLine([]byte("{\"text\":\"a\xe9b\"}"))
-	if o, isObj := v.(pyx.JsonObj); !ok || !isObj || pyx.PtQGet(o, "text", nil) != "a�b" {
+	if o, isObj := v.(pyx.Dict); !ok || !isObj || pyx.DictGetOr(o, "text", nil) != "a�b" {
 		t.Errorf("ptQParseLine with a bad byte = %v, %v", v, ok)
 	}
 }

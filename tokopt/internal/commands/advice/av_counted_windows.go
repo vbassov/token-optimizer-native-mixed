@@ -31,8 +31,8 @@ func RunCountedTotal(args []string) int {
 			}
 			asJSON = true
 		}
-		db, ok := platform.SqlConnectRO(x.Db.TrendsDB, 100*time.Millisecond)
-		overall, changes := pyx.JsonObj{}, []any{}
+		db, ok := platform.SQLConnectRO(x.Db.TrendsDB, 100*time.Millisecond)
+		overall, changes := pyx.Dict{}, []any{}
 		if ok {
 			defer db.Close()
 		}
@@ -46,18 +46,18 @@ func RunCountedTotal(args []string) int {
 			return 0
 		}
 		money := func(v any) string {
-			n, isNum := pyx.PtQNumOf(v)
+			n, isNum := pyx.NumOf(v)
 			if !isNum {
-				pyx.PtQFail("counted_total_amount_type")
+				pyx.Fail("counted_total_amount_type")
 			}
-			return "$" + prompt.UpsCommas(strconv.FormatFloat(n.Float(), 'f', 2, 64))
+			return "$" + prompt.Commas(strconv.FormatFloat(n.Float(), 'f', 2, 64))
 		}
-		display, _ := analytics.DbSvStoryGet(data, "display").(pyx.JsonObj)
+		display, _ := analytics.DbSvStoryGet(data, "display").(pyx.Dict)
 		line, _ := analytics.DbSvStoryGet(display, "long").(string)
 		if line == "" {
 			since := "install"
-			if v := analytics.DbSvStoryGet(data, "since"); dbcore.DbPricingSQLTruthy(v) {
-				since = pyx.PtQStr(v)
+			if v := analytics.DbSvStoryGet(data, "since"); dbcore.PricingSQLTruthy(v) {
+				since = pyx.Str(v)
 			}
 			line = money(analytics.DbSvStoryGet(data, "usd")) + " counted since " + since
 		}
@@ -69,20 +69,20 @@ func RunCountedTotal(args []string) int {
 			x.C.Print("Last 30 days (moves as days roll off): " + money(v))
 		}
 		for _, change := range changes {
-			c, isObj := change.(pyx.JsonObj)
+			c, isObj := change.(pyx.Dict)
 			if !isObj {
 				continue
 			}
-			delta, isNum := pyx.PtQNumOf(analytics.DbSvStoryGet(c, "delta_usd"))
+			delta, isNum := pyx.NumOf(analytics.DbSvStoryGet(c, "delta_usd"))
 			if !isNum {
-				pyx.PtQFail("counted_total_delta_type")
+				pyx.Fail("counted_total_delta_type")
 			}
 			sign := "+"
 			if pyx.LT(delta, pyx.I(0)) {
 				sign = "-"
 			}
-			x.C.Print(pyx.PtQStr(analytics.DbSvStoryGet(c, "date")) + "  " + sign + money(pyx.AbsN(delta).Value()) +
-				"  " + pyx.PtQStr(analytics.DbSvStoryGet(c, "reason")))
+			x.C.Print(pyx.Str(analytics.DbSvStoryGet(c, "date")) + "  " + sign + money(pyx.AbsN(delta).Value()) +
+				"  " + pyx.Str(analytics.DbSvStoryGet(c, "reason")))
 		}
 		return 0
 	})

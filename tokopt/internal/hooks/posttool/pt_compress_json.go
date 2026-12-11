@@ -29,7 +29,7 @@ func ptCompressJSON(output string) (string, bool) {
 	if pyx.RuneLen(stripped) < 500 || !(strings.HasPrefix(stripped, "[") || strings.HasPrefix(stripped, "{")) {
 		return output, true
 	}
-	data, err := pyx.JsonLoads(headRunes(stripped, 500_000))
+	data, err := pyx.Loads(headRunes(stripped, 500_000))
 	if err == pyx.ErrPyJSONUnsure {
 		return "", false
 	}
@@ -38,9 +38,9 @@ func ptCompressJSON(output string) (string, bool) {
 	}
 	switch x := data.(type) {
 	case []any:
-		var rows []pyx.JsonObj
+		var rows []pyx.Dict
 		for _, r := range x {
-			if o, ok := r.(pyx.JsonObj); ok {
+			if o, ok := r.(pyx.Dict); ok {
 				rows = append(rows, o)
 			}
 		}
@@ -59,7 +59,7 @@ func ptCompressJSON(output string) (string, bool) {
 				cell := func(v any) string {
 					s, ok := v.(string)
 					if !ok {
-						s = pyx.JsonDumps(v, false, false)
+						s = pyx.Dumps(v, false, false)
 					}
 					s = strings.ReplaceAll(strings.ReplaceAll(s, "\n", " "), "\t", " ")
 					if pyx.RuneLen(s) > 100 {
@@ -70,7 +70,7 @@ func ptCompressJSON(output string) (string, bool) {
 				lines := []string{fmt.Sprintf("JSON array (%d items), columnar (schema-stripped, values preserved):", len(x)),
 					"cols: " + strings.Join(cols, ", ")}
 				for _, r := range x {
-					o, ok := r.(pyx.JsonObj)
+					o, ok := r.(pyx.Dict)
 					if !ok {
 						lines = append(lines, "- "+cell(r))
 						continue
@@ -99,7 +99,7 @@ func ptCompressJSON(output string) (string, bool) {
 			return fmt.Sprintf("JSON array (%d items), first:\n%s\n... (%d more items)", len(x), first, len(x)-1), true
 		}
 		return output, true
-	case pyx.JsonObj:
+	case pyx.Dict:
 		keys := make([]string, 0, min(50, len(x)))
 		for _, kv := range x[:min(50, len(x))] {
 			keys = append(keys, kv.K)
@@ -117,7 +117,7 @@ func ptCompressJSON(output string) (string, bool) {
 func ptCompressDockerOutput(output string) (string, bool) {
 	stripped := pyx.StripSpace(output)
 	if strings.HasPrefix(stripped, "[") || strings.HasPrefix(stripped, "{") {
-		data, err := pyx.JsonLoads(headRunes(stripped, 200_000))
+		data, err := pyx.Loads(headRunes(stripped, 200_000))
 		if err == pyx.ErrPyJSONUnsure {
 			return "", false
 		}
@@ -128,7 +128,7 @@ func ptCompressDockerOutput(output string) (string, bool) {
 					first := headRunes(quality.JsonDumpsIndent(x[0], true), 500)
 					return fmt.Sprintf("[%d items, first:\n%s\n...]", len(x), first), true
 				}
-			case pyx.JsonObj:
+			case pyx.Dict:
 				keys := make([]string, 0, min(10, len(x)))
 				for _, kv := range x[:min(10, len(x))] {
 					keys = append(keys, kv.K)

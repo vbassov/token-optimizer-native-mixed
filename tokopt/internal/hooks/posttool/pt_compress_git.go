@@ -232,7 +232,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 	if pyx.ReSearch(re.ambiguous, output) != nil {
 		return output
 	}
-	inputHashes := PtMatchStrs(re.allHashes, output, 1)
+	inputHashes := MatchStrs(re.allHashes, output, 1)
 	if len(inputHashes) < 5 || len(inputHashes) > 50000 {
 		return output
 	}
@@ -373,7 +373,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 		out = append(out, line)
 	}
 	bodyText := strings.Join(out, "\n")
-	outHashes := PtMatchStrs(re.outHash, bodyText, 1)
+	outHashes := MatchStrs(re.outHash, bodyText, 1)
 	if len(outHashes) != len(inputHashes) {
 		return output
 	}
@@ -401,7 +401,7 @@ func ptCompressGitLog(re *ptGitRegexps, output string) string {
 }
 
 func ptIsImportantLine(vis *ptVisRegexps, re *ptGitRegexps, ln string) bool {
-	return PtIsErrorOrFailureLine(vis, ln, false, true) || pyx.ReSearch(re.importantLine, ln) != nil || pyx.ReSearch(re.ghFailRow, ln) != nil
+	return IsErrorOrFailureLine(vis, ln, false, true) || pyx.ReSearch(re.importantLine, ln) != nil || pyx.ReSearch(re.ghFailRow, ln) != nil
 }
 
 func ptSplitStatDirBase(p string) (string, string) {
@@ -707,7 +707,7 @@ var ptNativeCompressPatterns = map[string]bool{"git_status": true, "git_log": tr
 // stderr) for the ported patterns; ok=false for any other pattern or text
 // this port cannot judge (the caller hands off).
 func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stderr string) (string, bool) {
-	vis, gre, eg, rre := PtVisRegex(), ptGitRegex(), PtEmitGateRegex(), ptRunnerRegex()
+	vis, gre, eg, rre := VisRegex(), ptGitRegex(), EmitGateRegex(), ptRunnerRegex()
 	if vis == nil || gre == nil || eg == nil || rre == nil || !ptCoreRegex() || !ptErrGateRegex() {
 		return "", false
 	}
@@ -860,8 +860,8 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 			return raw, true
 		}
 	}
-	orig := pyx.PtEstimateTokens(cleaned)
-	comp := pyx.PtEstimateTokens(compressed)
+	orig := pyx.EstimateTokens(cleaned)
+	comp := pyx.EstimateTokens(compressed)
 	if orig > 0 && 1.0-float64(comp)/float64(orig) < 0.10 {
 		return cleaned, true
 	}

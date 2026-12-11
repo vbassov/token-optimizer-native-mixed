@@ -16,19 +16,19 @@ func ptWarmRegexps(in map[string]any) {
 	tool, _ := in["tool_name"].(string)
 	var sets []func()
 	add := func(fs ...func()) { sets = append(sets, fs...) }
-	redaction := func() { _, _ = redact.RdEngineGet() }
+	redaction := func() { _, _ = redact.EngineGet() }
 	switch {
 	case strings.Contains(tool, "Bash"):
-		add(redaction, func() { ptThrashRegex() }, func() { ptExitRegex() }, func() { PtIntelRegex() })
+		add(redaction, func() { ptThrashRegex() }, func() { ptExitRegex() }, func() { IntelRegex() })
 		resp, _ := in["tool_response"].(map[string]any)
 		if out, _ := resp["stdout"].(string); len(out) >= 100 {
-			add(func() { ptGateRegex() }, func() { ptRewriteRegex() }, func() { ptErrGateRegex() }, func() { PtVisRegex() },
-				func() { ptCoreRegex() }, func() { ptGitRegex() }, func() { PtEmitGateRegex() }, func() { ptRunnerRegex() },
+			add(func() { ptGateRegex() }, func() { ptRewriteRegex() }, func() { ptErrGateRegex() }, func() { VisRegex() },
+				func() { ptCoreRegex() }, func() { ptGitRegex() }, func() { EmitGateRegex() }, func() { ptRunnerRegex() },
 				func() { ptSearchRegex() }, func() { ptFindRegex() }, func() { ptMiscRegex() }, func() { ptBuildRegex() },
 				func() { ptExtraRegex() })
 		}
 	case tool == "Grep" || tool == "Glob":
-		add(redaction, func() { PtIntelRegex() }, func() { PtVisRegex() }, func() { PtEmitGateRegex() }, func() { ptBuiltinRegex() })
+		add(redaction, func() { IntelRegex() }, func() { VisRegex() }, func() { EmitGateRegex() }, func() { ptBuiltinRegex() })
 	}
 	for _, f := range sets {
 		go f()

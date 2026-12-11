@@ -10,7 +10,7 @@ package store
 // same chain of IF NOT EXISTS DDL, PRAGMA reads, cheap SELECTs and empty
 // commits as Python's, and nothing takes the write lock that Python would not.
 // Each `try: ... except sqlite3.Error: _log_migration_error(...)` block is a
-// function returning the first *platform.SqlError; a Go bug or a hand-off still panics.
+// function returning the first *platform.SQLError; a Go bug or a hand-off still panics.
 
 import (
 	"errors"
@@ -189,9 +189,9 @@ const colLegacyCompressionEventsSQL = `
 const colPlatformPathSQL = `REPLACE(jsonl_path, '\', '/')`
 
 // colConnectTrends is trends._connect_trends_db(): sqlite3.connect (5 s busy
-// timeout, WAL where the drive allows it: platform.SqlConnect) plus the standard
+// timeout, WAL where the drive allows it: platform.SQLConnect) plus the standard
 // pragmas; Python lets every error propagate.
-func colConnectTrends(e *ColEnv) *platform.SqlDB {
+func colConnectTrends(e *ColEnv) *platform.SQLDB {
 	db, err := ColConnectTrendsErr(e.TrendsPath)
 	if err != nil {
 		ColDBFail(err)
@@ -199,8 +199,8 @@ func colConnectTrends(e *ColEnv) *platform.SqlDB {
 	return db
 }
 
-func ColConnectTrendsErr(path string) (*platform.SqlDB, error) {
-	db, err := platform.SqlConnect(path, 5*time.Second, false)
+func ColConnectTrendsErr(path string) (*platform.SQLDB, error) {
+	db, err := platform.SQLConnect(path, 5*time.Second, false)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +217,7 @@ func ColConnectTrendsErr(path string) (*platform.SqlDB, error) {
 	return db, nil
 }
 
-// colSchDBErr converts a recovered ColDBError / *platform.SqlError panic into the
+// colSchDBErr converts a recovered ColDBError / *platform.SQLError panic into the
 // error a Python `except sqlite3.Error` sees; anything else re-panics.
 func colSchCatch(err *error) {
 	r := recover()
@@ -229,7 +229,7 @@ func colSchCatch(err *error) {
 		return
 	}
 	if ex, ok := r.(error); ok {
-		var pe *platform.SqlError
+		var pe *platform.SQLError
 		if errors.As(ex, &pe) {
 			*err = ex
 			return
@@ -240,7 +240,7 @@ func colSchCatch(err *error) {
 
 // colSchAggregates runs _rebuild_aggregate_tables(conn) (P3's ColStepAggregates)
 // on conn; a database error it raises comes back as err.
-func colSchAggregates(e *ColEnv, db *platform.SqlDB) (err error) {
+func colSchAggregates(e *ColEnv, db *platform.SQLDB) (err error) {
 	e.DB = db
 	defer colSchCatch(&err)
 	ColStepAggregates(e)
@@ -249,7 +249,7 @@ func colSchAggregates(e *ColEnv, db *platform.SqlDB) (err error) {
 
 // ColInitTrendsDB is _init_trends_db(): the connection with the schema and
 // every migration in place. Installed as ColStepInit; leaves e.DB set to it.
-func ColInitTrendsDB(e *ColEnv) *platform.SqlDB {
+func ColInitTrendsDB(e *ColEnv) *platform.SQLDB {
 	if err := os.MkdirAll(e.SnapDir, 0o777); err != nil {
 		ColFail("schema_snapshot_dir_mkdir")
 	}
@@ -345,7 +345,7 @@ func ColInitTrendsDB(e *ColEnv) *platform.SqlDB {
 
 // colActivityDatingMigration is the try block of trends.py:1165-1173. Python
 // catches every Exception there; a hand-off still propagates.
-func colActivityDatingMigration(e *ColEnv, db *platform.SqlDB, preRows [][]any) (err error) {
+func colActivityDatingMigration(e *ColEnv, db *platform.SQLDB, preRows [][]any) (err error) {
 	defer colSchCatch(&err)
 	repaired, err := colRepairActivityDates(db)
 	if err != nil || !repaired {
@@ -367,12 +367,12 @@ func colActivityDatingMigration(e *ColEnv, db *platform.SqlDB, preRows [][]any) 
 }
 
 func colSchIsDBErr(err error) bool {
-	var pe *platform.SqlError
+	var pe *platform.SQLError
 	return errors.As(err, &pe)
 }
 
 // colMigrateSessionLogColumns is trends.py:773-860.
-func colMigrateSessionLogColumns(db *platform.SqlDB) error {
+func colMigrateSessionLogColumns(db *platform.SQLDB) error {
 	cols, err := ColTableColumns(db, "session_log")
 	if err != nil {
 		return err
@@ -416,7 +416,7 @@ const colClaimsDayIndexSQL = "CREATE INDEX IF NOT EXISTS idx_usage_request_claim
 // next collect re-parses their transcripts and writes the claims again; a
 // session whose transcript is gone keeps its session_log totals, and its old
 // claim rows had no figures to keep.
-func colMigrateClaims(db *platform.SqlDB) error {
+func colMigrateClaims(db *platform.SQLDB) error {
 	cols, err := ColTableColumns(db, "usage_request_claims")
 	if err != nil {
 		return err
@@ -444,7 +444,7 @@ func colMigrateClaims(db *platform.SqlDB) error {
 }
 
 // colMigrateOriginColumn is trends.py:877-884.
-func colMigrateOriginColumn(db *platform.SqlDB, table string) error {
+func colMigrateOriginColumn(db *platform.SQLDB, table string) error {
 	cols, err := ColTableColumns(db, table)
 	if err != nil {
 		return err
@@ -459,7 +459,7 @@ func colMigrateOriginColumn(db *platform.SqlDB, table string) error {
 }
 
 // colMigrateUnmeasuredQuality is trends.py:891-900 (#360).
-func colMigrateUnmeasuredQuality(e *ColEnv, db *platform.SqlDB) error {
+func colMigrateUnmeasuredQuality(e *ColEnv, db *platform.SQLDB) error {
 	row, err := db.QueryRow("SELECT 1 FROM schema_migrations WHERE name='unmeasured_quality_null_v1'")
 	if err != nil || row != nil {
 		return err
@@ -480,7 +480,7 @@ func colMigrateUnmeasuredQuality(e *ColEnv, db *platform.SqlDB) error {
 }
 
 // colBackfillSessionUUID is trends.py:903-924.
-func colBackfillSessionUUID(db *platform.SqlDB) error {
+func colBackfillSessionUUID(db *platform.SQLDB) error {
 	if err := db.Script("CREATE INDEX IF NOT EXISTS idx_session_log_uuid_date ON session_log (session_uuid, date DESC); CREATE INDEX IF NOT EXISTS idx_session_log_resume_activity ON session_log (COALESCE(NULLIF(last_activity_day,''),NULLIF(date,'')) DESC, COALESCE(collected_at,'') DESC, id DESC) WHERE session_uuid IS NOT NULL AND session_uuid != '';"); err != nil {
 		return err
 	}
@@ -498,7 +498,7 @@ func colBackfillSessionUUID(db *platform.SqlDB) error {
 			}
 			stem := platform.PathStem(jp)
 			if stem != "" && stem != "unknown" {
-				canonical := pyx.PtExtractSessionUUID(stem)
+				canonical := pyx.ExtractSessionUUID(stem)
 				if canonical == "" {
 					canonical = stem
 				}
@@ -530,7 +530,7 @@ func colClaudeProjectsLikePatterns(e *ColEnv) []string {
 
 // colBackfillPlatform is trends.py:951-985: a read decides whether the
 // UPDATEs (which take the write lock even when they match nothing) run.
-func colBackfillPlatform(e *ColEnv, db *platform.SqlDB) error {
+func colBackfillPlatform(e *ColEnv, db *platform.SQLDB) error {
 	patterns := []any{"%/.claude/projects/%"}
 	cfg := colClaudeProjectsLikePatterns(e)
 	cfgWhere := ""
@@ -575,7 +575,7 @@ func colBackfillPlatform(e *ColEnv, db *platform.SqlDB) error {
 }
 
 // colMigrateDailyStats is trends.py:987-999.
-func colMigrateDailyStats(db *platform.SqlDB) error {
+func colMigrateDailyStats(db *platform.SQLDB) error {
 	cols, err := ColTableColumns(db, "daily_stats")
 	if err != nil {
 		return err
@@ -593,7 +593,7 @@ func colMigrateDailyStats(db *platform.SqlDB) error {
 }
 
 // colMigrateSavingsEvents is trends.py:1003-1031.
-func colMigrateSavingsEvents(db *platform.SqlDB) error {
+func colMigrateSavingsEvents(db *platform.SQLDB) error {
 	cols, err := ColTableColumns(db, "savings_events")
 	if err != nil {
 		return err
@@ -613,7 +613,7 @@ func colMigrateSavingsEvents(db *platform.SqlDB) error {
 }
 
 // colBackfillSavingsUUID is trends.py:1035-1069.
-func colBackfillSavingsUUID(db *platform.SqlDB) error {
+func colBackfillSavingsUUID(db *platform.SQLDB) error {
 	rows, err := db.Query("SELECT id, session_id FROM savings_events WHERE session_uuid IS NULL AND session_id IS NOT NULL")
 	if err != nil {
 		return err
@@ -625,7 +625,7 @@ func colBackfillSavingsUUID(db *platform.SqlDB) error {
 			if !ok {
 				ColFail("schema_savings_session_id_not_text")
 			}
-			if c := pyx.PtExtractSessionUUID(sid); c != "" {
+			if c := pyx.ExtractSessionUUID(sid); c != "" {
 				uuidUpdates = append(uuidUpdates, []any{c, r[0]})
 				continue
 			}
@@ -652,7 +652,7 @@ func colBackfillSavingsUUID(db *platform.SqlDB) error {
 }
 
 // colMigrateCompressionEvents is trends.py:1097-1130.
-func colMigrateCompressionEvents(db *platform.SqlDB) error {
+func colMigrateCompressionEvents(db *platform.SQLDB) error {
 	cols, err := ColTableColumns(db, "compression_events")
 	if err != nil {
 		return err
@@ -674,7 +674,7 @@ func colMigrateCompressionEvents(db *platform.SqlDB) error {
 }
 
 // colBackfillCompressionUUID is trends.py:1132-1155.
-func colBackfillCompressionUUID(db *platform.SqlDB) error {
+func colBackfillCompressionUUID(db *platform.SQLDB) error {
 	rows, err := db.Query("SELECT id, session_id FROM compression_events WHERE session_uuid IS NULL AND session_id IS NOT NULL")
 	if err != nil {
 		return err
@@ -686,7 +686,7 @@ func colBackfillCompressionUUID(db *platform.SqlDB) error {
 			if !ok {
 				ColFail("schema_compression_session_id_not_text")
 			}
-			if c := pyx.PtExtractSessionUUID(sid); c != "" {
+			if c := pyx.ExtractSessionUUID(sid); c != "" {
 				updates = append(updates, []any{c, r[0]})
 			}
 		}

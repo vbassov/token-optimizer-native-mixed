@@ -234,7 +234,7 @@ func TestFlLeftoversStateFollowsQualityCacheRetention(t *testing.T) {
 func TestFlLeftoversTempNames(t *testing.T) {
 	for name, want := range map[string]bool{
 		"tmp1.json": true, "tmp4294967295.json": true, "hook-status.json.1.tmp": true,
-		filepath.Base(platform.PtAtomicTempName(`C:\x\quality-cache-` + flTestUUID + ".json")): true,
+		filepath.Base(platform.AtomicTempName(`C:\x\quality-cache-` + flTestUUID + ".json")): true,
 		"tmp.json": false, "tmp1.jsonx": false, "xtmp1.json": false, "tmp-1.json": false,
 		"hook-status.json..tmp": false, "hook-status.json.1.tmpx": false, "hook-status.json.1": false,
 		".hook-status.json.1.0a1b2c3.tmp": false, "hook-status.json.1.0a1b2c3d.tmp": false,
@@ -260,7 +260,7 @@ func TestFlLeftoversNeverFollowsLinks(t *testing.T) {
 
 	// The data folder itself is a junction: nothing is swept.
 	snapLink := filepath.Join(root, "data")
-	testkit.PgTestJunction(t, snapLink, outside)
+	testkit.Junction(t, snapLink, outside)
 	if n := flTestSweep(snapLink, "", time.Now()); n != 0 {
 		t.Errorf("a junctioned data folder: removed %d files", n)
 	}
@@ -270,7 +270,7 @@ func TestFlLeftoversNeverFollowsLinks(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfgLink := filepath.Join(root, "config")
-	testkit.PgTestJunction(t, cfgLink, outside)
+	testkit.Junction(t, cfgLink, outside)
 	if n := flTestSweep(snap, cfgLink, time.Now()); n != 0 {
 		t.Errorf("a junctioned config folder: removed %d files", n)
 	}
@@ -278,7 +278,7 @@ func TestFlLeftoversNeverFollowsLinks(t *testing.T) {
 
 	// Entries that are junctions or symlinks stay, and so do their targets.
 	snap2, cfg2 := flTestDirs(t)
-	testkit.PgTestJunction(t, filepath.Join(snap2, "dashboard-launcher.cmd"), outside)
+	testkit.Junction(t, filepath.Join(snap2, "dashboard-launcher.cmd"), outside)
 	links := []string{filepath.Join(snap2, "dashboard-launcher.cmd")}
 	if err := os.Symlink(target, filepath.Join(snap2, "dashboard-server.py")); err == nil {
 		links = append(links, filepath.Join(snap2, "dashboard-server.py"))

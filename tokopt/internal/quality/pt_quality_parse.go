@@ -15,8 +15,8 @@ package quality
 // "_quality_checkpoint" dict exactly as Python stores it in the quality cache.
 // Whatever Python would crash on (a TypeError the parser does not catch,
 // aborting the tick) or decode differently (invalid UTF-8 under
-// errors="replace", JSON pyx.JsonLoads cannot judge, non-str ids and paths)
-// panics with pyx.PtQUnsure: the whole tick goes to Python.
+// errors="replace", JSON pyx.Loads cannot judge, non-str ids and paths)
+// panics with pyx.Unsure: the whole tick goes to Python.
 
 import (
 	"bytes"
@@ -159,27 +159,27 @@ func ptQPyRepr(v any) string {
 			parts[i] = ptQPyRepr(e)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case pyx.JsonObj:
+	case pyx.Dict:
 		parts := make([]string, len(x))
 		for i, kv := range x {
 			parts[i] = pyx.ReprStr(kv.K) + ": " + ptQPyRepr(kv.V)
 		}
 		return "{" + strings.Join(parts, ", ") + "}"
 	}
-	pyx.PtQFail("repr of an unexpected type")
+	pyx.Fail("repr of an unexpected type")
 	return ""
 }
 
 // ptQGetStr is d.get(key, def) required to be a str (anything else makes
 // Python's str operations raise).
-func ptQGetStr(o pyx.JsonObj, key, def string) string {
-	v, ok := pyx.JsonObjGet(o, key)
+func ptQGetStr(o pyx.Dict, key, def string) string {
+	v, ok := pyx.DictGet(o, key)
 	if !ok {
 		return def
 	}
 	s, isStr := v.(string)
 	if !isStr {
-		pyx.PtQFail("non-str " + key)
+		pyx.Fail("non-str " + key)
 	}
 	return s
 }
@@ -191,10 +191,10 @@ func ptQLen(v any) int64 {
 		return int64(pyx.RuneLen(x))
 	case []any:
 		return int64(len(x))
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return int64(len(x))
 	}
-	pyx.PtQFail("len() of a non-sized value")
+	pyx.Fail("len() of a non-sized value")
 	return 0
 }
 
@@ -217,21 +217,21 @@ func ptQDumpsCompactSorted(v any) string {
 				walk(e)
 			}
 			b.WriteByte(']')
-		case pyx.JsonObj:
-			kvs := append(pyx.JsonObj(nil), x...)
+		case pyx.Dict:
+			kvs := append(pyx.Dict(nil), x...)
 			sort.SliceStable(kvs, func(i, j int) bool { return kvs[i].K < kvs[j].K })
 			b.WriteByte('{')
 			for i, kv := range kvs {
 				if i > 0 {
 					b.WriteByte(',')
 				}
-				pyx.JsonDumpStr(&b, kv.K, false)
+				pyx.DumpStr(&b, kv.K, false)
 				b.WriteByte(':')
 				walk(kv.V)
 			}
 			b.WriteByte('}')
 		default:
-			pyx.JsonDumpTo(&b, v, false, true)
+			pyx.DumpTo(&b, v, false, true)
 		}
 	}
 	walk(v)
@@ -241,25 +241,25 @@ func ptQDumpsCompactSorted(v any) string {
 // ---- usage (runtime.py) ----------------------------------------------------------------
 
 // ptQValidContextUsage is runtime._valid_context_usage.
-func ptQValidContextUsage(u pyx.JsonObj) bool {
+func ptQValidContextUsage(u pyx.Dict) bool {
 	var values []any
 	for _, k := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
-		if v, ok := pyx.JsonObjGet(u, k); ok {
+		if v, ok := pyx.DictGet(u, k); ok {
 			values = append(values, v)
 		}
 	}
-	if pyx.PtQSafeInt(pyx.PtQGet(u, "cache_creation_input_tokens", nil)) == 0 {
-		nestedV := pyx.PtQGet(u, "cache_creation", pyx.JsonObj{})
-		nested, ok := nestedV.(pyx.JsonObj)
+	if pyx.PtQSafeInt(pyx.DictGetOr(u, "cache_creation_input_tokens", nil)) == 0 {
+		nestedV := pyx.DictGetOr(u, "cache_creation", pyx.Dict{})
+		nested, ok := nestedV.(pyx.Dict)
 		if !ok {
 			return false
 		}
 		for _, k := range []string{"ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"} {
-			if v, ok := pyx.JsonObjGet(nested, k); ok {
+			if v, ok := pyx.DictGet(nested, k); ok {
 				values = append(values, v)
 			}
-			if _, ok := pyx.JsonObjGet(u, k); !pyx.PtQTruthy(pyx.PtQGet(nested, k, nil)) && ok {
-				values = append(values, pyx.PtQGet(u, k, nil))
+			if _, ok := pyx.DictGet(u, k); !pyx.PtQTruthy(pyx.DictGetOr(nested, k, nil)) && ok {
+				values = append(values, pyx.DictGetOr(u, k, nil))
 			}
 		}
 	}
@@ -267,7 +267,7 @@ func ptQValidContextUsage(u pyx.JsonObj) bool {
 		if s, ok := v.(string); ok {
 			f, valid, sure := pyx.ParseFloatStr(s)
 			if !sure {
-				pyx.PtQFail("float() of an unusual str")
+				pyx.Fail("float() of an unusual str")
 			}
 			if !valid {
 				return false
@@ -278,7 +278,7 @@ func ptQValidContextUsage(u pyx.JsonObj) bool {
 			continue
 		}
 		switch x := v.(type) {
-		case nil, []any, pyx.JsonObj:
+		case nil, []any, pyx.Dict:
 			return false
 		case json.Number:
 			if pyx.NumberIsInt(x) {
@@ -303,41 +303,41 @@ func ptQValidContextUsage(u pyx.JsonObj) bool {
 
 // PtQContextTokenCount is runtime._context_token_count.
 func PtQContextTokenCount(v any) int64 {
-	u, ok := v.(pyx.JsonObj)
+	u, ok := v.(pyx.Dict)
 	if !ok {
 		return 0
 	}
-	creation := pyx.PtQSafeInt(pyx.PtQGet(u, "cache_creation_input_tokens", nil))
+	creation := pyx.PtQSafeInt(pyx.DictGetOr(u, "cache_creation_input_tokens", nil))
 	if creation == 0 {
-		nested, ok := pyx.PtQGet(u, "cache_creation", nil).(pyx.JsonObj)
+		nested, ok := pyx.DictGetOr(u, "cache_creation", nil).(pyx.Dict)
 		if !ok {
-			nested = pyx.JsonObj{}
+			nested = pyx.Dict{}
 		}
 		for _, k := range []string{"ephemeral_1h_input_tokens", "ephemeral_5m_input_tokens"} {
-			x := pyx.PtQGet(nested, k, nil)
+			x := pyx.DictGetOr(nested, k, nil)
 			if !pyx.PtQTruthy(x) {
-				x = pyx.PtQGet(u, k, nil)
+				x = pyx.DictGetOr(u, k, nil)
 			}
 			creation = PtQAddInt(creation, pyx.PtQSafeInt(x))
 		}
 	}
-	return PtQAddInt(PtQAddInt(pyx.PtQSafeInt(pyx.PtQGet(u, "input_tokens", nil)), pyx.PtQSafeInt(pyx.PtQGet(u, "cache_read_input_tokens", nil))), creation)
+	return PtQAddInt(PtQAddInt(pyx.PtQSafeInt(pyx.DictGetOr(u, "input_tokens", nil)), pyx.PtQSafeInt(pyx.DictGetOr(u, "cache_read_input_tokens", nil))), creation)
 }
 
 func PtQAddInt(a, b int64) int64 {
 	s := a + b
 	if (b > 0 && s < a) || (b < 0 && s > a) {
-		pyx.PtQFail("int overflow")
+		pyx.Fail("int overflow")
 	}
 	return s
 }
 
 // PtQContextUsage is runtime._context_usage.
-func PtQContextUsage(u pyx.JsonObj) any {
-	if its, ok := pyx.PtQGet(u, "iterations", nil).([]any); ok {
+func PtQContextUsage(u pyx.Dict) any {
+	if its, ok := pyx.DictGetOr(u, "iterations", nil).([]any); ok {
 		for i := len(its) - 1; i >= 0; i-- {
-			it, ok := its[i].(pyx.JsonObj)
-			if !ok || pyx.PtQGet(it, "type", nil) != "message" {
+			it, ok := its[i].(pyx.Dict)
+			if !ok || pyx.DictGetOr(it, "type", nil) != "message" {
 				continue
 			}
 			if ptQValidContextUsage(it) && PtQContextTokenCount(it) > 0 {
@@ -352,11 +352,11 @@ func PtQContextUsage(u pyx.JsonObj) any {
 // ---- record text ---------------------------------------------------------------------
 
 // ptQExtractUserText is _extract_user_text.
-func ptQExtractUserText(rec pyx.JsonObj) string {
-	msg := pyx.PtQGet(rec, "message", pyx.JsonObj{})
+func ptQExtractUserText(rec pyx.Dict) string {
+	msg := pyx.DictGetOr(rec, "message", pyx.Dict{})
 	switch m := msg.(type) {
-	case pyx.JsonObj:
-		switch c := pyx.PtQGet(m, "content", "").(type) {
+	case pyx.Dict:
+		switch c := pyx.DictGetOr(m, "content", "").(type) {
 		case string:
 			return c
 		case []any:
@@ -373,7 +373,7 @@ func ptQExtractUserText(rec pyx.JsonObj) string {
 func ptQJoinBlockTexts(blocks []any) string {
 	parts := make([]string, len(blocks))
 	for i, b := range blocks {
-		if d, ok := b.(pyx.JsonObj); ok {
+		if d, ok := b.(pyx.Dict); ok {
 			parts[i] = ptQGetStr(d, "text", "")
 		} else {
 			parts[i] = PtQPyStr(b)
@@ -383,8 +383,8 @@ func ptQJoinBlockTexts(blocks []any) string {
 }
 
 // ptQToolResultText is _extract_tool_result_text.
-func ptQToolResultText(block pyx.JsonObj) string {
-	rc := pyx.PtQGet(block, "content", "")
+func ptQToolResultText(block pyx.Dict) string {
+	rc := pyx.DictGetOr(block, "content", "")
 	if l, ok := rc.([]any); ok {
 		return ptQJoinBlockTexts(l)
 	}
@@ -392,8 +392,8 @@ func ptQToolResultText(block pyx.JsonObj) string {
 }
 
 // ptQToolResultLooksFailed is _tool_result_looks_failed.
-func ptQToolResultLooksFailed(block pyx.JsonObj, text string) bool {
-	if v, _ := pyx.JsonObjGet(block, "is_error"); v == true {
+func ptQToolResultLooksFailed(block pyx.Dict, text string) bool {
+	if v, _ := pyx.DictGet(block, "is_error"); v == true {
 		return true
 	}
 	t := pyx.StripSpace(text)
@@ -420,10 +420,10 @@ func ptQHookPayloadText(node any, depth int) string {
 			parts[i] = ptQHookPayloadText(v, depth+1)
 		}
 		return strings.Join(parts, "\n")
-	case pyx.JsonObj:
+	case pyx.Dict:
 		var parts []string
 		for _, k := range ptQHookTextKeys {
-			if v, ok := pyx.JsonObjGet(x, k); ok {
+			if v, ok := pyx.DictGet(x, k); ok {
 				parts = append(parts, ptQHookPayloadText(v, depth+1))
 			}
 		}
@@ -455,15 +455,15 @@ type ptQCall struct {
 	testErrorEdited  bool // the key exists (always True when set)
 }
 
-func (c *ptQCall) py() pyx.JsonObj {
-	o := pyx.JsonObj{{K: "id", V: c.id}, {K: "line", V: c.line}, {K: "seg", V: c.seg}, {K: "ts", V: c.ts}, {K: "name", V: c.name},
+func (c *ptQCall) py() pyx.Dict {
+	o := pyx.Dict{{K: "id", V: c.id}, {K: "line", V: c.line}, {K: "seg", V: c.seg}, {K: "ts", V: c.ts}, {K: "name", V: c.name},
 		{K: "sig", V: c.sig}, {K: "edit_version", V: c.editVersion}, {K: "test_runner", V: c.testRunner},
 		{K: "read", V: c.read}, {K: "reread", V: c.reread}, {K: "reread_unchanged", V: c.rereadUnchanged},
 		{K: "repeat", V: c.repeat}, {K: "repeat_after_error", V: c.repeatAfterError}, {K: "expand", V: c.expand},
 		{K: "result_line", V: c.resultLine}, {K: "result_ts", V: c.resultTS},
 		{K: "error", V: c.errorN}, {K: "shell_nonzero", V: c.shellNonzero}}
 	if c.testErrorEdited {
-		o = append(o, pyx.JsonKV{K: "test_error_edited", V: true})
+		o = append(o, pyx.DictItem{K: "test_error_edited", V: true})
 	}
 	return o
 }
@@ -497,8 +497,8 @@ func ptQCallList(cs []*ptQCall) []any {
 	return out
 }
 
-func (b *ptQOpen) py() pyx.JsonObj {
-	return pyx.JsonObj{{K: "boundary_id", V: b.boundaryID}, {K: "ordinal", V: b.ordinal}, {K: "line", V: b.line}, {K: "ts", V: b.ts},
+func (b *ptQOpen) py() pyx.Dict {
+	return pyx.Dict{{K: "boundary_id", V: b.boundaryID}, {K: "ordinal", V: b.ordinal}, {K: "line", V: b.line}, {K: "ts", V: b.ts},
 		{K: "trigger", V: b.trigger}, {K: "pre_tokens", V: b.preTokens}, {K: "post_tokens", V: b.postTokens},
 		{K: "host_version", V: b.hostVersion}, {K: "model", V: b.model}, {K: "pre_seg", V: b.preSeg},
 		{K: "pre_seg_calls", V: b.preSegCalls}, {K: "pre_tail", V: ptQCallList(b.preTail)},
@@ -524,7 +524,7 @@ type ptQRec struct {
 	latestSig    *ptQOMap[*ptQCall]
 	readVersions *ptQOMap[int64]
 	versions     *ptQOMap[int64] // Counter
-	boundaries   []pyx.JsonObj
+	boundaries   []pyx.Dict
 	open         *ptQOpen
 	notices      []ptQNotice
 	hookseen     []string // set of tuples, in insertion order (Python's order is hash-random)
@@ -553,14 +553,14 @@ func (r *ptQRec) hookAdd(key []any) bool {
 }
 
 // py is json.loads(json.dumps(rec)) (the checkpoint snapshot).
-func (r *ptQRec) py() pyx.JsonObj {
-	pending := pyx.JsonObj{}
-	r.pending.each(func(k string, c *ptQCall) { pending = append(pending, pyx.JsonKV{K: k, V: c.py()}) })
-	latest := pyx.JsonObj{}
-	r.latestSig.each(func(k string, c *ptQCall) { latest = append(latest, pyx.JsonKV{K: k, V: c.py()}) })
-	ints := func(m *ptQOMap[int64]) pyx.JsonObj {
-		o := pyx.JsonObj{}
-		m.each(func(k string, v int64) { o = append(o, pyx.JsonKV{K: k, V: v}) })
+func (r *ptQRec) py() pyx.Dict {
+	pending := pyx.Dict{}
+	r.pending.each(func(k string, c *ptQCall) { pending = append(pending, pyx.DictItem{K: k, V: c.py()}) })
+	latest := pyx.Dict{}
+	r.latestSig.each(func(k string, c *ptQCall) { latest = append(latest, pyx.DictItem{K: k, V: c.py()}) })
+	ints := func(m *ptQOMap[int64]) pyx.Dict {
+		o := pyx.Dict{}
+		m.each(func(k string, v int64) { o = append(o, pyx.DictItem{K: k, V: v}) })
 		return o
 	}
 	sigs := make([]any, len(r.recentSigs))
@@ -577,13 +577,13 @@ func (r *ptQRec) py() pyx.JsonObj {
 	}
 	notices := make([]any, len(r.notices))
 	for i, n := range r.notices {
-		notices[i] = pyx.JsonObj{{K: "seg", V: n.seg}, {K: "kind", V: n.kind}, {K: "line", V: n.line}}
+		notices[i] = pyx.Dict{{K: "seg", V: n.seg}, {K: "kind", V: n.kind}, {K: "line", V: n.line}}
 	}
 	hs := make([]any, len(r.hookseen))
 	for i, k := range r.hookseen {
 		hs[i] = append([]any(nil), r.hookKeys[k]...)
 	}
-	return pyx.JsonObj{{K: "pending", V: pending}, {K: "completed", V: ptQCallList(r.completed)}, {K: "seg", V: r.seg},
+	return pyx.Dict{{K: "pending", V: pending}, {K: "completed", V: ptQCallList(r.completed)}, {K: "seg", V: r.seg},
 		{K: "seg_completed", V: r.segCompleted}, {K: "seg_issued", V: r.segIssued}, {K: "recent_sigs", V: sigs},
 		{K: "latest_sig", V: latest}, {K: "read_versions", V: ints(r.readVersions)}, {K: "versions", V: ints(r.versions)},
 		{K: "boundaries", V: bs}, {K: "open", V: open}, {K: "notices", V: notices}, {K: "hookseen", V: hs}}
@@ -592,10 +592,10 @@ func (r *ptQRec) py() pyx.JsonObj {
 // PtQDeepCopy copies the containers of a JSON value (a json round trip).
 func PtQDeepCopy(v any) any {
 	switch x := v.(type) {
-	case pyx.JsonObj:
-		out := make(pyx.JsonObj, len(x))
+	case pyx.Dict:
+		out := make(pyx.Dict, len(x))
 		for i, kv := range x {
-			out[i] = pyx.JsonKV{K: kv.K, V: PtQDeepCopy(kv.V)}
+			out[i] = pyx.DictItem{K: kv.K, V: PtQDeepCopy(kv.V)}
 		}
 		return out
 	case []any:
@@ -626,27 +626,27 @@ func ptQNormFilePath(fp, cwd string) string {
 }
 
 // trackToolUse is _rec_track_tool_use(rec, block, idx, ts, cwd).
-func (r *ptQRec) trackToolUse(block pyx.JsonObj, idx int64, ts any, cwd string) {
-	tidV := pyx.PtQGet(block, "id", nil)
+func (r *ptQRec) trackToolUse(block pyx.Dict, idx int64, ts any, cwd string) {
+	tidV := pyx.DictGetOr(block, "id", nil)
 	if !pyx.PtQTruthy(tidV) || int64(r.pending.n) >= ptQRecPendingMax {
 		return
 	}
 	tid, ok := tidV.(string)
 	if !ok {
-		pyx.PtQFail("non-str tool_use id")
+		pyx.Fail("non-str tool_use id")
 	}
-	nameV := pyx.PtQGet(block, "name", nil)
+	nameV := pyx.DictGetOr(block, "name", nil)
 	name := ""
 	if pyx.PtQTruthy(nameV) {
 		s, ok := nameV.(string)
 		if !ok {
-			pyx.PtQFail("non-str tool name")
+			pyx.Fail("non-str tool name")
 		}
 		name = s
 	}
-	inp, _ := pyx.PtQGet(block, "input", nil).(pyx.JsonObj)
+	inp, _ := pyx.DictGetOr(block, "input", nil).(pyx.Dict)
 	if inp == nil {
-		inp = pyx.JsonObj{}
+		inp = pyx.Dict{}
 	}
 	if r.sm.Leaked(name) || r.sm.LeakedValue(inp) {
 		panic(ptQRaised{"UnicodeEncodeError"}) // (name + json.dumps(inp, ensure_ascii=False)).encode()
@@ -663,14 +663,14 @@ func (r *ptQRec) trackToolUse(block pyx.JsonObj, idx int64, ts any, cwd string) 
 	}
 	fp := ""
 	if name == "Read" || name == "Edit" || name == "Write" || name == "MultiEdit" {
-		v, ok := pyx.JsonObjGet(inp, "file_path")
+		v, ok := pyx.DictGet(inp, "file_path")
 		if !ok {
-			v = pyx.PtQGet(inp, "path", "")
+			v = pyx.DictGetOr(inp, "path", "")
 		}
 		if pyx.PtQTruthy(v) {
 			s, isStr := v.(string)
 			if !isStr {
-				pyx.PtQFail("non-str file_path")
+				pyx.Fail("non-str file_path")
 			}
 			fp = s
 		}
@@ -701,10 +701,10 @@ func (r *ptQRec) trackToolUse(block pyx.JsonObj, idx int64, ts any, cwd string) 
 	r.versions.each(func(_ string, v int64) { editVersion += v })
 	cmd := ""
 	if name == "Bash" || name == "bash" || name == "exec_command" {
-		v := pyx.PtQGet(inp, "command", "")
+		v := pyx.DictGetOr(inp, "command", "")
 		s, ok := v.(string)
 		if !ok {
-			pyx.PtQFail("non-str command")
+			pyx.Fail("non-str command")
 		}
 		cmd = s
 	}
@@ -729,14 +729,14 @@ func (r *ptQRec) trackToolUse(block pyx.JsonObj, idx int64, ts any, cwd string) 
 }
 
 // trackToolResult is _rec_track_tool_result(rec, block, idx, ts).
-func (r *ptQRec) trackToolResult(block pyx.JsonObj, text string, idx int64, ts any) {
-	tidV := pyx.PtQGet(block, "tool_use_id", nil)
+func (r *ptQRec) trackToolResult(block pyx.Dict, text string, idx int64, ts any) {
+	tidV := pyx.DictGetOr(block, "tool_use_id", nil)
 	if !pyx.PtQTruthy(tidV) {
 		return
 	}
 	tid, ok := tidV.(string)
 	if !ok {
-		pyx.PtQFail("non-str tool_use_id")
+		pyx.Fail("non-str tool_use_id")
 	}
 	call, ok := r.pending.pop(tid)
 	if !ok || call.seg != r.seg {
@@ -745,7 +745,7 @@ func (r *ptQRec) trackToolResult(block pyx.JsonObj, text string, idx int64, ts a
 	call.resultLine = idx
 	call.resultTS = ts
 	call.errorN = 0
-	if pyx.PtQTruthy(pyx.PtQGet(block, "is_error", nil)) {
+	if pyx.PtQTruthy(pyx.DictGetOr(block, "is_error", nil)) {
 		call.errorN = 1
 	}
 	call.shellNonzero = 0
@@ -766,7 +766,7 @@ func (r *ptQRec) trackToolResult(block pyx.JsonObj, text string, idx int64, ts a
 }
 
 // windowMetrics is _recovery_window_metrics(calls, notices, seg, lo, hi).
-func (r *ptQRec) windowMetrics(calls []*ptQCall, seg, lo, hi int64) pyx.JsonObj {
+func (r *ptQRec) windowMetrics(calls []*ptQCall, seg, lo, hi int64) pyx.Dict {
 	var loops, errs, testErr, shell, repeats, rae, reads, rereads, unch, exp int64
 	for _, n := range r.notices {
 		if n.kind == "loop" && n.seg == seg && lo <= n.line && n.line <= hi {
@@ -790,7 +790,7 @@ func (r *ptQRec) windowMetrics(calls []*ptQCall, seg, lo, hi int64) pyx.JsonObj 
 	if len(calls) > 0 {
 		first, last = calls[0].line, calls[len(calls)-1].line
 	}
-	return pyx.JsonObj{{K: "calls", V: int64(len(calls))}, {K: "errors", V: errs}, {K: "test_errors_with_edits", V: testErr},
+	return pyx.Dict{{K: "calls", V: int64(len(calls))}, {K: "errors", V: errs}, {K: "test_errors_with_edits", V: testErr},
 		{K: "shell_nonzero", V: shell}, {K: "repeats", V: repeats}, {K: "repeat_after_error", V: rae}, {K: "reads", V: reads},
 		{K: "rereads", V: rereads}, {K: "rereads_unchanged", V: unch}, {K: "expansions", V: exp}, {K: "loop_notices", V: loops},
 		{K: "first_line", V: first}, {K: "last_line", V: last}}
@@ -798,7 +798,7 @@ func (r *ptQRec) windowMetrics(calls []*ptQCall, seg, lo, hi int64) pyx.JsonObj 
 
 // finalize is _finalize_compaction_boundary(boundary, notices): the dict
 // with pre_tail/post_calls popped and the window keys added.
-func finalizeBoundary(e *platform.Env, r *ptQRec, b *ptQOpen) pyx.JsonObj {
+func finalizeBoundary(e *platform.Env, r *ptQRec, b *ptQOpen) pyx.Dict {
 	m := min(int64(ptQRecWindowCalls), b.preSegCalls, b.postSegCalls)
 	o := b.py()
 	var pre, post, endEpoch any
@@ -808,14 +808,14 @@ func finalizeBoundary(e *platform.Env, r *ptQRec, b *ptQOpen) pyx.JsonObj {
 			pc = pc[int64(len(pc))-m:]
 		}
 		if m < 0 {
-			pyx.PtQFail("negative matched window")
+			pyx.Fail("negative matched window")
 		}
 		qc := b.postCalls
 		if int64(len(qc)) > m {
 			qc = qc[:m]
 		}
 		if len(pc) == 0 || len(qc) == 0 {
-			pyx.PtQFail("an empty matched window") // IndexError / max() of an empty sequence
+			pyx.Fail("an empty matched window") // IndexError / max() of an empty sequence
 		}
 		pre = r.windowMetrics(pc, b.preSeg, pc[0].line, b.line-1)
 		var postHi int64
@@ -839,19 +839,19 @@ func finalizeBoundary(e *platform.Env, r *ptQRec, b *ptQOpen) pyx.JsonObj {
 			endEpoch = *best
 		}
 	}
-	var out pyx.JsonObj
+	var out pyx.Dict
 	for _, kv := range o {
 		if kv.K != "pre_tail" && kv.K != "post_calls" {
 			out = append(out, kv)
 		}
 	}
-	out = append(out, pyx.JsonKV{K: "matched_calls", V: m}, pyx.JsonKV{K: "eligible", V: m >= ptQRecMinMatched},
-		pyx.JsonKV{K: "pre", V: pre}, pyx.JsonKV{K: "post", V: post}, pyx.JsonKV{K: "end_epoch", V: endEpoch})
+	out = append(out, pyx.DictItem{K: "matched_calls", V: m}, pyx.DictItem{K: "eligible", V: m >= ptQRecMinMatched},
+		pyx.DictItem{K: "pre", V: pre}, pyx.DictItem{K: "post", V: post}, pyx.DictItem{K: "end_epoch", V: endEpoch})
 	var tsEpoch any
 	if ep := KeepwarmEpoch(e, b.ts); ep != nil {
 		tsEpoch = *ep
 	}
-	return append(out, pyx.JsonKV{K: "ts_epoch", V: tsEpoch})
+	return append(out, pyx.DictItem{K: "ts_epoch", V: tsEpoch})
 }
 
 // KeepwarmEpoch is cache_policy._keepwarm_iso_to_epoch(ts) (nil: None).
@@ -859,7 +859,7 @@ func KeepwarmEpoch(e *platform.Env, ts any) *float64 {
 	switch ts.(type) {
 	case nil:
 		return nil
-	case bool, []any, pyx.JsonObj:
+	case bool, []any, pyx.Dict:
 		return nil // "True"/"False", or a repr starting with [ or {: never ISO
 	}
 	s := PtQPyStr(ts)
@@ -873,7 +873,7 @@ func KeepwarmEpoch(e *platform.Env, ts any) *float64 {
 	if !strings.ContainsAny(s, "0123456789") {
 		return nil // fromisoformat needs digits
 	}
-	pyx.PtQFail("timestamp shape this port does not judge")
+	pyx.Fail("timestamp shape this port does not judge")
 	return nil
 }
 
@@ -897,8 +897,8 @@ func (t *ptQTranscript) anchor(offset int64) string {
 }
 
 // save is quality_checkpoint.save(f, offset, rec, **values).
-func (t *ptQTranscript) save(offset int64, r *ptQRec, idx, compactions, toolCalls int64, model, firstTS, lastTS any, cwd string) pyx.JsonObj {
-	return pyx.JsonObj{{K: "idx", V: idx}, {K: "compactions", V: compactions}, {K: "tool_calls", V: toolCalls}, {K: "model", V: model},
+func (t *ptQTranscript) save(offset int64, r *ptQRec, idx, compactions, toolCalls int64, model, firstTS, lastTS any, cwd string) pyx.Dict {
+	return pyx.Dict{{K: "idx", V: idx}, {K: "compactions", V: compactions}, {K: "tool_calls", V: toolCalls}, {K: "model", V: model},
 		{K: "first_ts", V: firstTS}, {K: "last_ts", V: lastTS}, {K: "cwd", V: cwd}, {K: "offset", V: offset},
 		{K: "device", V: json.Number(t.dev.String())}, {K: "inode", V: json.Number(t.ino.String())},
 		{K: "anchor", V: t.anchor(offset)}, {K: "rec", V: r.py()}}
@@ -928,7 +928,7 @@ func ptQInt64(v any) int64 {
 			}
 		}
 	}
-	pyx.PtQFail("checkpoint value that is not an int")
+	pyx.Fail("checkpoint value that is not an int")
 	return 0
 }
 
@@ -1008,7 +1008,7 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 
 	if pyx.PtQTruthy(checkpoint) {
 		if r, off, ok := t.restore(checkpoint); ok {
-			if v, ok := ptQCkValuesOf(checkpoint.(pyx.JsonObj)); ok { // otherwise: parse from the start
+			if v, ok := ptQCkValuesOf(checkpoint.(pyx.Dict)); ok { // otherwise: parse from the start
 				rec = r
 				idx, compactions, toolCalls = v.idx, v.compactions, v.toolCalls
 				currentModel, firstTS, lastTS, cwd = v.model, v.firstTS, v.lastTS, v.cwd
@@ -1043,28 +1043,28 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 		if sm != nil {
 			v, err = sm.Loads(line)
 		} else {
-			v, err = pyx.JsonLoads(line)
+			v, err = pyx.Loads(line)
 		}
 		if err != nil {
 			if err == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("transcript JSON this port cannot judge")
+				pyx.Fail("transcript JSON this port cannot judge")
 			}
 			continue
 		}
-		record, isDict := v.(pyx.JsonObj)
+		record, isDict := v.(pyx.Dict)
 		if !isDict {
 			continue
 		}
-		recType := pyx.PtQGet(record, "type", nil)
-		ts := pyx.PtQGet(record, "timestamp", "")
-		isSide := pyx.PtQTruthy(pyx.PtQGet(record, "isSidechain", nil))
+		recType := pyx.DictGetOr(record, "type", nil)
+		ts := pyx.DictGetOr(record, "timestamp", "")
+		isSide := pyx.PtQTruthy(pyx.DictGetOr(record, "isSidechain", nil))
 		if recType == "tool_result" && !isSide {
 			safePause = false
 		}
 		if pyx.PtQTruthy(ts) {
 			s, isStr := ts.(string)
 			if !isStr {
-				pyx.PtQFail("non-str timestamp")
+				pyx.Fail("non-str timestamp")
 			}
 			if firstTS == nil || s < firstTS.(string) {
 				firstTS = s
@@ -1074,13 +1074,13 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 			}
 		}
 		if !isSide && cwd == "" {
-			if s, ok := pyx.PtQGet(record, "cwd", nil).(string); ok && s != "" {
+			if s, ok := pyx.DictGetOr(record, "cwd", nil).(string); ok && s != "" {
 				cwd = s
 			}
 		}
 
-		_, hasMD := pyx.JsonObjGet(record, "compactMetadata")
-		isCompact := recType == "system" && (pyx.PtQGet(record, "subtype", nil) == "compact_boundary" || hasMD)
+		_, hasMD := pyx.DictGet(record, "compactMetadata")
+		isCompact := recType == "system" && (pyx.DictGetOr(record, "subtype", nil) == "compact_boundary" || hasMD)
 		if isCompact && !isSide {
 			windowOffset = lineStart
 			saved = t.save(lineStart, rec, idx, compactions, toolCalls, currentModel, firstTS, lastTS, cwd)
@@ -1092,9 +1092,9 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 					rec.boundaries = rec.boundaries[len(rec.boundaries)-ptQRecEventsKept:]
 				}
 			}
-			md, _ := pyx.PtQGet(record, "compactMetadata", nil).(pyx.JsonObj)
+			md, _ := pyx.DictGetOr(record, "compactMetadata", nil).(pyx.Dict)
 			if md == nil {
-				md = pyx.JsonObj{}
+				md = pyx.Dict{}
 			}
 			preSeg := rec.seg
 			var preTail []*ptQCall
@@ -1103,14 +1103,14 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 					preTail = append(preTail, c)
 				}
 			}
-			bid := pyx.PtQGet(record, "uuid", nil)
+			bid := pyx.DictGetOr(record, "uuid", nil)
 			boundaryID := "line-" + strconv.FormatInt(idx, 10)
 			if pyx.PtQTruthy(bid) {
-				boundaryID = pyx.PtQStr(bid)
+				boundaryID = pyx.Str(bid)
 			}
 			rec.open = &ptQOpen{boundaryID: boundaryID, ordinal: compactions, line: idx, ts: ts,
-				trigger: pyx.PtQGet(md, "trigger", nil), preTokens: pyx.PtQGet(md, "preTokens", nil),
-				postTokens: pyx.PtQGet(md, "postTokens", nil), hostVersion: pyx.PtQGet(record, "version", nil),
+				trigger: pyx.DictGetOr(md, "trigger", nil), preTokens: pyx.DictGetOr(md, "preTokens", nil),
+				postTokens: pyx.DictGetOr(md, "postTokens", nil), hostVersion: pyx.DictGetOr(record, "version", nil),
 				model: currentModel, preSeg: preSeg, preSegCalls: rec.segCompleted, preTail: preTail,
 				windowData: true}
 			rec.seg++
@@ -1118,9 +1118,9 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 			rec.segIssued = 0
 			resetLists()
 			contextTokens = nil
-			switch pt := pyx.PtQGet(md, "postTokens", nil).(type) {
+			switch pt := pyx.DictGetOr(md, "postTokens", nil).(type) {
 			case bool, json.Number, float64:
-				n, _ := pyx.PtQNumOf(pt)
+				n, _ := pyx.NumOf(pt)
 				contextTokens = &n
 			}
 			idx++
@@ -1149,7 +1149,7 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 		}
 
 		if recType == "system" {
-			msg := PtQPyStr(pyx.PtQGet(record, "message", ""))
+			msg := PtQPyStr(pyx.DictGetOr(record, "message", ""))
 			if strings.Contains(msg, "system-reminder") {
 				if sm.Leaked(msg) {
 					panic(ptQRaised{"UnicodeEncodeError"}) // msg_content.encode()
@@ -1163,38 +1163,38 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 		if recType == "user" {
 			text := ptQExtractUserText(record)
 			if !isSide {
-				safePause = pyx.StripSpace(text) != "" && !pyx.PtQTruthy(pyx.PtQGet(record, "isMeta", nil))
+				safePause = pyx.StripSpace(text) != "" && !pyx.PtQTruthy(pyx.DictGetOr(record, "isMeta", nil))
 			}
 			qd.Messages = append(qd.Messages, ptQMessage{idx, "user", int64(pyx.RuneLen(text)), ptQWordCount(text) > 10})
 		}
 
 		if recType == "assistant" {
-			msg, _ := pyx.PtQGet(record, "message", pyx.JsonObj{}).(pyx.JsonObj)
+			msg, _ := pyx.DictGetOr(record, "message", pyx.Dict{}).(pyx.Dict)
 			if msg == nil {
-				msg = pyx.JsonObj{}
+				msg = pyx.Dict{}
 			}
 			if !isSide {
-				sr := pyx.PtQGet(msg, "stop_reason", nil)
+				sr := pyx.DictGetOr(msg, "stop_reason", nil)
 				safePause = sr == "end_turn" || sr == "stop_sequence"
 			}
 			var textLen int64
 			substantive := false
-			if usage, ok := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj); ok {
+			if usage, ok := pyx.DictGetOr(msg, "usage", nil).(pyx.Dict); ok {
 				if tok := PtQContextTokenCount(PtQContextUsage(usage)); tok > 0 {
 					n := pyx.I(tok)
 					contextTokens = &n
 				}
 			}
-			if m, ok := pyx.PtQGet(msg, "model", nil).(string); ok && m != "" {
+			if m, ok := pyx.DictGetOr(msg, "model", nil).(string); ok && m != "" {
 				currentModel = m
 			}
-			if content, ok := pyx.PtQGet(msg, "content", []any{}).([]any); ok {
+			if content, ok := pyx.DictGetOr(msg, "content", []any{}).([]any); ok {
 				for _, bv := range content {
-					block, ok := bv.(pyx.JsonObj)
+					block, ok := bv.(pyx.Dict)
 					if !ok {
 						continue
 					}
-					switch pyx.PtQGet(block, "type", nil) {
+					switch pyx.DictGetOr(block, "type", nil) {
 					case "text":
 						txt := ptQGetStr(block, "text", "")
 						textLen += int64(pyx.RuneLen(txt))
@@ -1207,11 +1207,11 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 					case "tool_use":
 						substantive = true
 						toolCalls++
-						toolName := pyx.PtQGet(block, "name", "")
-						if tid := pyx.PtQGet(block, "id", ""); pyx.PtQTruthy(tid) {
+						toolName := pyx.DictGetOr(block, "name", "")
+						if tid := pyx.DictGetOr(block, "id", ""); pyx.PtQTruthy(tid) {
 							s, ok := tid.(string)
 							if !ok {
-								pyx.PtQFail("non-str tool_use id")
+								pyx.Fail("non-str tool_use id")
 							}
 							toolNameByID[s] = toolName
 						}
@@ -1220,20 +1220,20 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 						}
 						switch toolName {
 						case "Read", "Edit", "Write", "Task", "Agent":
-							inp, ok := pyx.PtQGet(block, "input", pyx.JsonObj{}).(pyx.JsonObj)
+							inp, ok := pyx.DictGetOr(block, "input", pyx.Dict{}).(pyx.Dict)
 							if !ok {
-								pyx.PtQFail("tool input that is not a dict")
+								pyx.Fail("tool input that is not a dict")
 							}
 							switch toolName {
 							case "Task", "Agent":
 								qd.AgentDispatches = append(qd.AgentDispatches,
-									ptQDispatch{idx, ptQLen(pyx.PtQGet(inp, "prompt", "")), 0})
+									ptQDispatch{idx, ptQLen(pyx.DictGetOr(inp, "prompt", "")), 0})
 							default:
-								p := pyx.PtQGet(inp, "file_path", "")
+								p := pyx.DictGetOr(inp, "file_path", "")
 								if pyx.PtQTruthy(p) {
 									s, ok := p.(string)
 									if !ok {
-										pyx.PtQFail("non-str file_path")
+										pyx.Fail("non-str file_path")
 									}
 									op := ptQFileOp{idx, s, ts}
 									if toolName == "Read" {
@@ -1250,27 +1250,27 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 			qd.Messages = append(qd.Messages, ptQMessage{idx, "assistant", textLen, substantive})
 		}
 
-		msgV, hasMsg := pyx.JsonObjGet(record, "message")
+		msgV, hasMsg := pyx.DictGet(record, "message")
 		if !hasMsg {
-			msgV = pyx.JsonObj{}
+			msgV = pyx.Dict{}
 		}
 		isToolResults := recType == "tool_result"
 		if !isToolResults && recType == "user" {
-			if m, ok := msgV.(pyx.JsonObj); ok {
-				_, isList := pyx.PtQGet(m, "content", []any{}).([]any)
+			if m, ok := msgV.(pyx.Dict); ok {
+				_, isList := pyx.DictGetOr(m, "content", []any{}).([]any)
 				isToolResults = isList
 			}
 		}
 		if isToolResults {
-			if m, ok := msgV.(pyx.JsonObj); ok {
-				if content, ok := pyx.PtQGet(m, "content", []any{}).([]any); ok {
+			if m, ok := msgV.(pyx.Dict); ok {
+				if content, ok := pyx.DictGetOr(m, "content", []any{}).([]any); ok {
 					for _, bv := range content {
-						block, ok := bv.(pyx.JsonObj)
-						if !ok || pyx.PtQGet(block, "type", nil) != "tool_result" {
+						block, ok := bv.(pyx.Dict)
+						if !ok || pyx.DictGetOr(block, "type", nil) != "tool_result" {
 							continue
 						}
 						text := ptQToolResultText(block)
-						toolID := pyx.PtQGet(block, "tool_use_id", "")
+						toolID := pyx.DictGetOr(block, "tool_use_id", "")
 						size := int64(pyx.RuneLen(text))
 						qd.ToolResults = append(qd.ToolResults, ptQToolResult{idx, toolID, size})
 						if !isSide {
@@ -1282,10 +1282,10 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 							if n, ok := toolNameByID[id]; ok {
 								toolName = n
 							}
-						case []any, pyx.JsonObj:
-							pyx.PtQFail("unhashable tool_use_id")
+						case []any, pyx.Dict:
+							pyx.Fail("unhashable tool_use_id")
 						}
-						qd.ToolResultMeta = append(qd.ToolResultMeta, pyx.JsonObj{{K: "index", V: idx}, {K: "tool_id", V: toolID},
+						qd.ToolResultMeta = append(qd.ToolResultMeta, pyx.Dict{{K: "index", V: idx}, {K: "tool_id", V: toolID},
 							{K: "tool_name", V: toolName}, {K: "size", V: size}, {K: "is_failure", V: ptQToolResultLooksFailed(block, text)}})
 						if n := len(qd.AgentDispatches); n > 0 && qd.AgentDispatches[n-1].ResultSize == 0 {
 							qd.AgentDispatches[n-1].ResultSize = size
@@ -1319,7 +1319,7 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 	}
 	qd.CompactionEvents = rec.boundaries
 	if sm.LeakedValue(firstTS) || sm.LeakedValue(lastTS) || sm.LeakedValue(currentModel) {
-		pyx.PtQFail("lone surrogate in a timestamp or model") // ordered and parsed as text
+		pyx.Fail("lone surrogate in a timestamp or model") // ordered and parsed as text
 	}
 	if s, ok := firstTS.(string); ok && s != "" {
 		qd.FirstTS = KeepwarmEpoch(e, s)

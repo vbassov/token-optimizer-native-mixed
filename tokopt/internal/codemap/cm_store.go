@@ -54,7 +54,7 @@ var errCmCapped = errors.New("capped sweep")
 // cmIndex is CodeIndex.
 type cmIndex struct {
 	root     string
-	db       *platform.SqlDB
+	db       *platform.SQLDB
 	dbPath   string
 	complete bool
 	capped   bool
@@ -62,8 +62,8 @@ type cmIndex struct {
 	stale    bool
 }
 
-// CmReadText is Path.read_text(encoding="utf-8", errors="replace"): universal newlines.
-func CmReadText(path string) (string, error) {
+// ReadText is Path.read_text(encoding="utf-8", errors="replace"): universal newlines.
+func ReadText(path string) (string, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
@@ -76,8 +76,8 @@ func CmReadText(path string) (string, error) {
 	return s, nil
 }
 
-func CmDBClass(err error) string {
-	var pe *platform.SqlError
+func DBClass(err error) string {
+	var pe *platform.SQLError
 	if errors.As(err, &pe) {
 		return pe.Class
 	}
@@ -141,7 +141,7 @@ func cmOpen(root string, dbPath string) (*cmIndex, error) {
 		if err == nil {
 			return idx, nil
 		}
-		class := CmDBClass(err)
+		class := DBClass(err)
 		if attempt == 1 && class == "DatabaseError" {
 			cmDiscardIndexFile(dbPath) // a corrupt index is only a cache: rebuild it once
 			continue
@@ -152,7 +152,7 @@ func cmOpen(root string, dbPath string) (*cmIndex, error) {
 }
 
 func cmOpenOnce(root, dbPath string) (*cmIndex, error) {
-	db, err := platform.SqlConnect(dbPath, 3*time.Second, false)
+	db, err := platform.SQLConnect(dbPath, 3*time.Second, false)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +300,7 @@ func (x *cmIndex) indexFile(path string, st os.FileInfo) (bool, error) {
 	if st.Size() > limit {
 		facts = &cmFacts{parseOK: false}
 	} else {
-		src, err := CmReadText(path)
+		src, err := ReadText(path)
 		if err != nil {
 			_ = x.drop(rel)
 			return false, nil
@@ -721,9 +721,9 @@ func (x *cmIndex) relOf(path string) (string, bool) {
 
 // ---- open_synced ----
 
-// CmFileURI is the SQLite URI of a Windows path. Not "file:///C:/...": the
+// FileURI is the SQLite URI of a Windows path. Not "file:///C:/...": the
 // ncruces VFS hands "/C:/..." to Windows, which refuses it.
-func CmFileURI(p string, extra string) string {
+func FileURI(p string, extra string) string {
 	s := strings.NewReplacer("%", "%25", "?", "%3f", "#", "%23").Replace(filepath.ToSlash(p))
 	if strings.HasPrefix(s, "//") { // UNC: an empty authority, then the path
 		s = "//" + s
@@ -760,14 +760,14 @@ func cmOpenReadOnly(root, dbPath string, writeErr error) (*cmIndex, error) {
 			return readErr
 		}
 		cause := writeErr
-		if CmDBClass(readErr) != "" {
+		if DBClass(readErr) != "" {
 			cause = readErr
 		}
 		return &cmError{msg: "query failed at open/sync (SQLite " + cmSQLiteName(cause) + "; data dir " + dataDir + ")", cause: cause}
 	}
 	abs := platform.ResolveLoose(dbPath)
-	open := func(extra string) (*platform.SqlDB, error) {
-		return platform.SqlConnectURI(CmFileURI(abs, extra), 3*time.Second)
+	open := func(extra string) (*platform.SQLDB, error) {
+		return platform.SQLConnectURI(FileURI(abs, extra), 3*time.Second)
 	}
 	immutable := false
 	db, err := open("?mode=ro")

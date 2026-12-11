@@ -19,7 +19,7 @@ import (
 func TestColTopicWithheldWhenCustomRedactionFails(t *testing.T) {
 	home := rdHome(t)
 	rdSeed(t, filepath.Join(home, ".claude"), `{"patterns": [`, "")
-	t.Cleanup(redact.RdCustomReset)
+	t.Cleanup(redact.CustomReset)
 	ledger.ColRedactProblemOnce = sync.Once{}
 	var warn strings.Builder
 	e := &store.ColEnv{Warn: func(s string) { warn.WriteString(s) }}

@@ -70,7 +70,7 @@ type dbGapLeanTurn struct {
 
 // DbGapLeanPrompt is _prompt_tokens(m, usage).
 func DbGapLeanPrompt(u any) int64 {
-	d, ok := u.(pyx.JsonObj)
+	d, ok := u.(pyx.Dict)
 	if !ok {
 		return 0
 	}
@@ -81,7 +81,7 @@ func DbGapLeanPrompt(u any) int64 {
 func dbGapLeanStamp(us int64) string {
 	t := time.UnixMicro(us).UTC()
 	if t.Year() < 1000 {
-		pyx.PtQFail("db_gap_lean_year_before_1000")
+		pyx.Fail("db_gap_lean_year_before_1000")
 	}
 	return t.Format("2006-01-02T15:04:05")
 }
@@ -92,7 +92,7 @@ func dbGapLeanReceiverOf(detail string) string {
 	if m == nil {
 		return ""
 	}
-	s, _ := pyx.PtQGroup(m, 1)
+	s, _ := pyx.ModelGroup(m, 1)
 	return s
 }
 
@@ -105,7 +105,7 @@ func (g *DbGapLean) userHistory(ev int64, ok bool) []dbGapLeanComp {
 	if ok {
 		fu := ev - (dbGapLeanWindowDays+1)*dbGapLeanDayUS
 		if time.UnixMicro(fu).UTC().Year() < 1000 {
-			pyx.PtQFail("db_gap_lean_history_floor_year")
+			pyx.Fail("db_gap_lean_history_floor_year")
 		}
 		sec := keepwarm.ColFloorDiv(fu, 1_000_000)
 		if utc, ok2 := ledger.ColCtdLocalToUTC(sec); ok2 {
@@ -236,13 +236,13 @@ func dbGapLeanScanCompactions(path string) ([]dbGapLeanComp, bool) {
 		if !ok {
 			continue
 		}
-		rec, isDict := v.(pyx.JsonObj)
+		rec, isDict := v.(pyx.Dict)
 		if !isDict || store.ColTruthy(collect.ColGet(rec, "isSidechain")) || !ledger.ColCtdJSONEqStr(collect.ColGet(rec, "type"), "system") ||
 			!ledger.ColCtdJSONEqStr(collect.ColGet(rec, "subtype"), "compact_boundary") {
 			continue
 		}
 		var value any
-		if meta, isDict := collect.ColGet(rec, "compactMetadata").(pyx.JsonObj); isDict {
+		if meta, isDict := collect.ColGet(rec, "compactMetadata").(pyx.Dict); isDict {
 			value = collect.ColGet(meta, "preTokens")
 		}
 		var size int64
@@ -252,7 +252,7 @@ func dbGapLeanScanCompactions(path string) ([]dbGapLeanComp, bool) {
 			if pyx.NumberIsInt(x) {
 				n, err := strconv.ParseInt(string(x), 10, 64)
 				if err != nil {
-					pyx.PtQFail("db_gap_lean_pretokens_beyond_int64")
+					pyx.Fail("db_gap_lean_pretokens_beyond_int64")
 				}
 				if n <= 0 {
 					continue
@@ -266,7 +266,7 @@ func dbGapLeanScanCompactions(path string) ([]dbGapLeanComp, bool) {
 				if math.IsInf(f, 1) {
 					inf = true
 				} else if f >= 9e18 {
-					pyx.PtQFail("db_gap_lean_pretokens_beyond_int64")
+					pyx.Fail("db_gap_lean_pretokens_beyond_int64")
 				} else {
 					size = int64(f)
 				}
@@ -284,9 +284,9 @@ func dbGapLeanScanCompactions(path string) ([]dbGapLeanComp, bool) {
 		if store.ColTruthy(stampV) {
 			s, isStr := stampV.(string)
 			if !isStr {
-				pyx.PtQFail("db_gap_lean_compaction_stamp_type")
+				pyx.Fail("db_gap_lean_compaction_stamp_type")
 			}
-			stamp = collect.ColTailRunePrefix(s, 19)
+			stamp = collect.TailRunePrefix(s, 19)
 		}
 		if utf8.RuneCountInString(stamp) != 19 {
 			continue
@@ -348,22 +348,22 @@ func (g *DbGapLean) scanWindow(path string) dbGapLeanScanned {
 			if !bytes.Contains(lb, []byte("assistant")) && !bytes.Contains(lb, []byte(`\u`)) {
 				continue
 			}
-			v, err := pyx.JsonLoads(pyx.CmDecodeUTF8Replace(lb))
+			v, err := pyx.Loads(pyx.CmDecodeUTF8Replace(lb))
 			if err == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("db_gap_lean_json_unsure")
+				pyx.Fail("db_gap_lean_json_unsure")
 			}
 			if err != nil {
 				continue
 			}
-			rec, isDict := v.(pyx.JsonObj)
+			rec, isDict := v.(pyx.Dict)
 			if !isDict || store.ColTruthy(collect.ColGet(rec, "isSidechain")) || !ledger.ColCtdJSONEqStr(collect.ColGet(rec, "type"), "assistant") {
 				continue
 			}
-			msg, isDict := collect.ColGet(rec, "message").(pyx.JsonObj)
+			msg, isDict := collect.ColGet(rec, "message").(pyx.Dict)
 			if !isDict {
 				continue
 			}
-			usage, isDict := collect.ColGet(msg, "usage").(pyx.JsonObj)
+			usage, isDict := collect.ColGet(msg, "usage").(pyx.Dict)
 			if !isDict {
 				continue
 			}
@@ -389,7 +389,7 @@ func (g *DbGapLean) Resolve(model any, largest int64, key string) int64 {
 	if store.ColTruthy(model) {
 		s, isStr := model.(string)
 		if !isStr {
-			pyx.PtQFail("db_gap_lean_model_type") // str() of a non-str model
+			pyx.Fail("db_gap_lean_model_type") // str() of a non-str model
 		}
 		mp = &s
 	}
@@ -434,19 +434,19 @@ func (g *DbGapLean) Walk(path string, floor, avoided, threshold int64, noCap boo
 		if !bytes.Contains(lb, []byte(`"assistant"`)) && !bytes.Contains(lb, []byte("compact_boundary")) {
 			continue
 		}
-		v, err := pyx.JsonLoads(pyx.CmDecodeUTF8Replace(lb))
+		v, err := pyx.Loads(pyx.CmDecodeUTF8Replace(lb))
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("db_gap_lean_json_unsure")
+			pyx.Fail("db_gap_lean_json_unsure")
 		}
 		if err != nil {
 			continue
 		}
-		rec, isDict := v.(pyx.JsonObj)
+		rec, isDict := v.(pyx.Dict)
 		if !isDict {
 			continue
 		}
 		rtype := collect.ColGet(rec, "type")
-		dt, dtOK := collect.ColFVStrptime(collect.ColGet(rec, "timestamp"))
+		dt, dtOK := collect.FVStrptime(collect.ColGet(rec, "timestamp"))
 		if ledger.ColCtdJSONEqStr(rtype, "system") && ledger.ColCtdJSONEqStr(collect.ColGet(rec, "subtype"), "compact_boundary") {
 			if dtOK && dt >= floor {
 				stopped = "compaction"
@@ -457,11 +457,11 @@ func (g *DbGapLean) Walk(path string, floor, avoided, threshold int64, noCap boo
 		if !ledger.ColCtdJSONEqStr(rtype, "assistant") || store.ColTruthy(collect.ColGet(rec, "isSidechain")) || !dtOK || dt < floor {
 			continue
 		}
-		msg, isDict := dbGapLeanOrDict(collect.ColGet(rec, "message")).(pyx.JsonObj)
+		msg, isDict := dbGapLeanOrDict(collect.ColGet(rec, "message")).(pyx.Dict)
 		if !isDict {
 			continue
 		}
-		usage, isDict := collect.ColGet(msg, "usage").(pyx.JsonObj)
+		usage, isDict := collect.ColGet(msg, "usage").(pyx.Dict)
 		if !isDict || len(usage) == 0 {
 			continue
 		}
@@ -520,7 +520,7 @@ func dbGapLeanJSONStr(v any) string {
 		if pyx.NumberIsInt(n) {
 			return pyx.IntRepr(n)
 		}
-		pyx.PtQFail("db_gap_lean_str_of_float")
+		pyx.Fail("db_gap_lean_str_of_float")
 	}
 	return dbGapLeanStr(v)
 }
@@ -574,7 +574,7 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 		if obj == nil {
 			continue
 		}
-		stamp, stOK := collect.ColFVStrptime(collect.ColGet(obj, "timestamp"))
+		stamp, stOK := collect.FVStrptime(collect.ColGet(obj, "timestamp"))
 		if !ledger.ColCtdJSONEqStr(collect.ColGet(obj, "type"), "assistant") || store.ColTruthy(collect.ColGet(obj, "isSidechain")) {
 			continue
 		}
@@ -591,7 +591,7 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 			latestStamp, latestModel, latestPrompt, haveLatest = stamp, collect.ColGet(msg, "model"), DbGapLeanPrompt(usage), true
 		}
 	}
-	marker := collect.ColLRMark + collect.ColTailRunePrefix(target, 8)
+	marker := collect.LRMark + collect.TailRunePrefix(target, 8)
 	newRaw, err := os.ReadFile(newPath)
 	if err != nil {
 		return none
@@ -606,7 +606,7 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 		if obj == nil {
 			continue
 		}
-		stamp, stOK := collect.ColFVStrptime(collect.ColGet(obj, "timestamp"))
+		stamp, stOK := collect.FVStrptime(collect.ColGet(obj, "timestamp"))
 		att := dbGapLeanOrDict(collect.ColGet(obj, "attachment"))
 		if !ledger.ColCtdJSONEqStr(collect.ColGet(obj, "type"), "attachment") {
 			continue
@@ -618,7 +618,7 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 		if d := stamp - ev; d > 180_000_000 || d < -180_000_000 {
 			continue
 		}
-		if dbGapLeanFollowed(pyx.JsonDumps(attD, true, false), marker) {
+		if dbGapLeanFollowed(pyx.Dumps(attD, true, false), marker) {
 			delivered = true
 			break
 		}
@@ -670,7 +670,7 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 	var oldCard map[string]float64
 	if s, isStr := latestModel.(string); isStr && s != "" {
 		p := latestPrompt
-		oldCard = dbcore.DbPricingExactCard(g.C, s, "", &p)
+		oldCard = dbcore.PricingExactCard(g.C, s, "", &p)
 	}
 	rate, hasRate := oldCard[key]
 	if key == "" || len(oldCard) == 0 || !hasRate {
@@ -683,7 +683,7 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 			return none
 		}
 		p := t.Ctx
-		card := dbcore.DbPricingExactCard(g.C, s, "", &p)
+		card := dbcore.PricingExactCard(g.C, s, "", &p)
 		cr, has := card["cache_read"]
 		if len(card) == 0 || !has {
 			return none
@@ -710,7 +710,7 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 	}
 	carry := pyx.Sum(tokenParts)
 	if math.IsInf(carry, 0) || math.IsNaN(carry) || math.Abs(carry) >= 9e18 {
-		pyx.PtQFail("db_gap_lean_carry_tokens_range")
+		pyx.Fail("db_gap_lean_carry_tokens_range")
 	}
 	return dbGapLeanScore{
 		eligible:    true,

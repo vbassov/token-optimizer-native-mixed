@@ -50,24 +50,24 @@ func FlReclaimOrphans() {
 	if days > 100_000 {
 		return
 	}
-	cutoff := platform.PtNow() - float64(days)*86400
+	cutoff := platform.Now() - float64(days)*86400
 	home, ok := platform.ClaudeHome()
 	if !ok {
 		return
 	}
 	base := filepath.Join(home, "plugins", "data")
-	registered, ok := platform.PtRegisteredPluginDataDirs(home)
+	registered, ok := platform.RegisteredPluginDataDirs(home)
 	if !ok || len(registered) == 0 {
 		return
 	}
-	active, ok := platform.PtPluginDataDir()
+	active, ok := platform.PluginDataDir()
 	if !ok {
 		return
 	}
 	// protected is re-read on every call: a reinstall can register a name again.
 	protected := func(path string) bool {
-		reg, ok1 := platform.PtRegisteredPluginDataDirs(home)
-		act, ok2 := platform.PtPluginDataDir()
+		reg, ok1 := platform.RegisteredPluginDataDirs(home)
+		act, ok2 := platform.PluginDataDir()
 		if !ok1 || !ok2 {
 			return true
 		}
@@ -154,7 +154,7 @@ func flAnnounceReclaim(msg, active string) {
 	if store.MkdirLeafMode(dir, 0o700) != nil {
 		return
 	}
-	_ = platform.PtAppendLog(filepath.Join(dir, "orphan-reclamation.log"),
+	_ = platform.AppendLog(filepath.Join(dir, "orphan-reclamation.log"),
 		[]byte(fmt.Sprintf("%d %s\r\n", time.Now().Unix(), msg)), 0o600, platform.PtLogCapDiagnostic)
 }
 
@@ -197,7 +197,7 @@ func (c *flCtx) trends() {
 // flPruneTrends deletes source rows older than the cutoff; daily closes and
 // corrections stay. Any failure leaves the transaction uncommitted.
 func flPruneTrends(path, iso string) {
-	db, err := platform.SqlConnect(path, 5*time.Second, false)
+	db, err := platform.SQLConnect(path, 5*time.Second, false)
 	if err != nil {
 		return
 	}

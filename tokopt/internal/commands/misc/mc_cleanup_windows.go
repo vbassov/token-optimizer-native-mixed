@@ -43,7 +43,7 @@ func mcFindBlock(path, section string) (fresh string, found bool) {
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		pyx.PtQFail("instruction file that does not read")
+		pyx.Fail("instruction file that does not read")
 	}
 	re := regexp.MustCompile(`(?s)\n?<!-- TOKEN_OPTIMIZER:` + section + ` -->.*?<!-- /TOKEN_OPTIMIZER:` + section + ` -->\n?`)
 	text := analytics.SsPyText(data)
@@ -52,7 +52,7 @@ func mcFindBlock(path, section string) (fresh string, found bool) {
 		return "", false
 	}
 	if !utf8.Valid(data) {
-		pyx.PtQFail("instruction file that is not UTF-8")
+		pyx.Fail("instruction file that is not UTF-8")
 	}
 	return mcBlankRuns().ReplaceAllString(text[:m[0]]+text[m[1]:], "\n\n"), true
 }
@@ -64,7 +64,7 @@ func McRemoveBlock(path, section string) bool {
 		return false
 	}
 	if platform.WriteStringAtomic(path, quality.PtQCRLF(fresh), 0o666) != nil {
-		pyx.PtQFail("instruction file that does not write")
+		pyx.Fail("instruction file that does not write")
 	}
 	return true
 }
@@ -72,7 +72,7 @@ func McRemoveBlock(path, section string) bool {
 // mcInstructionFiles is _managed_instruction_candidates().
 func mcInstructionFiles(c *settings.SsCtx) []string {
 	if c.Env.Cwd == "" {
-		pyx.PtQFail("current directory unknown")
+		pyx.Fail("current directory unknown")
 	}
 	return []string{filepath.Join(c.Env.Cwd, "CLAUDE.md"), filepath.Join(c.Env.Cwd, ".claude", "CLAUDE.md"),
 		filepath.Join(c.Env.ClaudeDir, "CLAUDE.md")}
@@ -109,12 +109,12 @@ func RunInjectRouting(args []string) int {
 	}
 	return mcWithContext(func(c *settings.SsCtx, out *strings.Builder) int {
 		McRemoveBlocks(c, out, "MODEL_ROUTING") // Python swallows a failure and records the removal
-		injected, hasI := analytics.SsReadMarker(c.Snap, sessionstart.SsRoutingInjected)
-		_, hasR := analytics.SsReadMarker(c.Snap, sessionstart.SsRoutingRemoved)
+		injected, hasI := analytics.SsReadMarker(c.Snap, sessionstart.RoutingInjected)
+		_, hasR := analytics.SsReadMarker(c.Snap, sessionstart.RoutingRemoved)
 		if hasI && !hasR {
-			sessionstart.SsRoutingAppendInterval(c.Snap, pyx.JsonObj{{K: "removed_at", V: sessionstart.SsRoutingToday()}}, &injected, nil)
+			sessionstart.RoutingAppendInterval(c.Snap, pyx.Dict{{K: "removed_at", V: sessionstart.RoutingToday()}}, &injected, nil)
 		}
-		sessionstart.SsWriteMarker(c.Snap, sessionstart.SsRoutingRemoved, sessionstart.SsRoutingToday())
+		sessionstart.WriteMarker(c.Snap, sessionstart.RoutingRemoved, sessionstart.RoutingToday())
 		out.WriteString("  Routing guidance uninstalled.\n")
 		return 0
 	})
@@ -139,17 +139,17 @@ func RunSetupCoachInjection(args []string) int {
 // McInstallPaths is the installPath strings of installed_plugins.json for the
 // plugins enabled accepts; nil when the file is missing or not JSON.
 func McInstallPaths(registry string, enabled func(key string) bool) []string {
-	f := platform.PtQReadJSON(registry, false)
+	f := platform.ReadJSONOrSkip(registry, false)
 	if f.State == platform.JsonFileBadUTF8 {
-		pyx.PtQFail("installed_plugins.json that does not decode")
+		pyx.Fail("installed_plugins.json that does not decode")
 	}
 	if f.State != platform.JsonFileOK {
 		return nil
 	}
-	data, isObj := f.V.(pyx.JsonObj)
-	plugins, isPlugins := pyx.PtQGet(data, "plugins", pyx.JsonObj{}).(pyx.JsonObj)
+	data, isObj := f.V.(pyx.Dict)
+	plugins, isPlugins := pyx.DictGetOr(data, "plugins", pyx.Dict{}).(pyx.Dict)
 	if !isObj || !isPlugins {
-		pyx.PtQFail("installed_plugins.json of an unusual shape")
+		pyx.Fail("installed_plugins.json of an unusual shape")
 	}
 	var out []string
 	for _, kv := range plugins {
@@ -158,17 +158,17 @@ func McInstallPaths(registry string, enabled func(key string) bool) []string {
 			continue
 		}
 		for _, i := range installs {
-			inst, isObj := i.(pyx.JsonObj)
+			inst, isObj := i.(pyx.Dict)
 			if !isObj {
-				pyx.PtQFail("plugin install that is not a dict")
+				pyx.Fail("plugin install that is not a dict")
 			}
-			raw := pyx.PtQGet(inst, "installPath", "")
+			raw := pyx.DictGetOr(inst, "installPath", "")
 			if !pyx.PtQTruthy(raw) {
 				continue
 			}
 			s, isStr := raw.(string)
 			if !isStr {
-				pyx.PtQFail("installPath that is not a string")
+				pyx.Fail("installPath that is not a string")
 			}
 			out = append(out, s)
 		}
@@ -180,7 +180,7 @@ func McInstallPaths(registry string, enabled func(key string) bool) []string {
 func McSubdirs(dir string) []string {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		pyx.PtQFail("directory that does not list")
+		pyx.Fail("directory that does not list")
 	}
 	var out []string
 	for _, e := range entries {
@@ -255,22 +255,22 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 	}
 
 	// enabledPlugins limits the overlap check to active plugins.
-	var enabled pyx.JsonObj
+	var enabled pyx.Dict
 	haveEnabled := false
 	if settings.SsIsRegular(settings.SsSettingsPath(c)) {
-		f := platform.PtQReadJSON(settings.SsSettingsPath(c), false)
+		f := platform.ReadJSONOrSkip(settings.SsSettingsPath(c), false)
 		switch f.State {
 		case platform.JsonFileBadUTF8:
-			pyx.PtQFail("settings.json that does not decode")
+			pyx.Fail("settings.json that does not decode")
 		case platform.JsonFileOK:
-			settings, isObj := f.V.(pyx.JsonObj)
+			settings, isObj := f.V.(pyx.Dict)
 			if !isObj {
-				pyx.PtQFail("settings.json that is not an object")
+				pyx.Fail("settings.json that is not an object")
 			}
-			if v := pyx.PtQGet(settings, "enabledPlugins", nil); v != nil {
-				o, isObj := v.(pyx.JsonObj)
+			if v := pyx.DictGetOr(settings, "enabledPlugins", nil); v != nil {
+				o, isObj := v.(pyx.Dict)
 				if !isObj {
-					pyx.PtQFail("enabledPlugins that is not an object")
+					pyx.Fail("enabledPlugins that is not an object")
 				}
 				enabled, haveEnabled = o, true
 			}
@@ -278,7 +278,7 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 	}
 	names := map[string]bool{}
 	for _, p := range McInstallPaths(registry, func(key string) bool {
-		return !haveEnabled || pyx.PtQTruthy(pyx.PtQGet(enabled, key, false))
+		return !haveEnabled || pyx.PtQTruthy(pyx.DictGetOr(enabled, key, false))
 	}) {
 		skills := filepath.Join(p, "skills")
 		if !quality.PtQExists(p) || !platform.IsDirFollow(skills) {
@@ -305,7 +305,7 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 			}
 			entries, err := os.ReadDir(item)
 			if err != nil {
-				pyx.PtQFail("skill directory that does not list")
+				pyx.Fail("skill directory that does not list")
 			}
 			var extra []string
 			for _, e := range entries {
@@ -402,7 +402,7 @@ func RunKeepwarmScheduler(args []string) (code int) {
 	if len(args) > 0 {
 		sub = args[0]
 	}
-	say := func(s string) { _, _ = io.WriteString(platform.PtTextStdout(os.Stdout), s+"\n") }
+	say := func(s string) { _, _ = io.WriteString(platform.TextStdout(os.Stdout), s+"\n") }
 	if sub != "install" && sub != "uninstall" && sub != "status" {
 		say("[Token Optimizer] usage: keepwarm-scheduler install|uninstall|status")
 		return 1
@@ -442,7 +442,7 @@ func RunKeepwarmScheduler(args []string) (code int) {
 		if !ok {
 			return keepwarm.AvNoPort("no plugin root or snapshot directory found")
 		}
-		if sessionstart.SsDmnSandboxed(c) {
+		if sessionstart.DmnSandboxed(c) {
 			say("[Token Optimizer] " + DmSchedulerRefusal)
 			return 1
 		}
@@ -464,41 +464,41 @@ func RunKeepwarmScheduler(args []string) (code int) {
 	hasMarker := mcKwReadDict(marker) != nil
 	hasPlist := quality.PtQExists(plist)
 	reason := gate()
-	status := pyx.JsonObj{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: McKwLabel},
+	status := pyx.Dict{{K: "installed", V: hasPlist && hasMarker}, {K: "plist_path", V: plist}, {K: "label", V: McKwLabel},
 		{K: "plist_exists", V: hasPlist}, {K: "marker_exists", V: hasMarker},
 		{K: "last_tick_ok", V: McKwLastTickOK(e.SnapDir)}, {K: "last_tick_age", V: McKwLastTickAge(e.SnapDir)},
 		{K: "consent", V: kw.KwConsent()}, {K: "billing_mode", V: kw.KwBillingMode()}, {K: "gate_allowed", V: reason == ""}}
 	if reason != "" {
-		status = append(status, pyx.JsonKV{K: "reason", V: reason})
+		status = append(status, pyx.DictItem{K: "reason", V: reason})
 	}
-	say(pyx.JsonDumps(status, true, false))
+	say(pyx.Dumps(status, true, false))
 	return 0
 }
 
 // mcKwStamp is _keepwarm_read_tick_stamp() (nil: None): an OSError, text
 // that is not UTF-8 and JSON that raises ValueError (a huge int included)
 // are None; very deep JSON (RecursionError) hands off.
-func mcKwStamp(snap string) pyx.JsonObj {
+func mcKwStamp(snap string) pyx.Dict {
 	return mcKwReadDict(filepath.Join(snap, ".keepwarm-tick-stamp.json"))
 }
 
 // mcKwReadDict is json.loads(path.read_text(encoding="utf-8")) when it is a
 // dict, with (OSError, JSONDecodeError, ValueError) read as None (nil).
-func mcKwReadDict(path string) pyx.JsonObj {
+func mcKwReadDict(path string) pyx.Dict {
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
 		return nil
 	}
 	v, jerr := quality.ColTSLoads(keepwarm.DkModUniversal(string(data)))
 	if jerr == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail(filepath.Base(path) + " nested deeper than this port reads")
+		pyx.Fail(filepath.Base(path) + " nested deeper than this port reads")
 	}
-	o, isObj := v.(pyx.JsonObj)
+	o, isObj := v.(pyx.Dict)
 	if jerr != nil || !isObj {
 		return nil
 	}
 	if o == nil {
-		o = pyx.JsonObj{} // {} is a stamp (not None)
+		o = pyx.Dict{} // {} is a stamp (not None)
 	}
 	return o
 }
@@ -507,7 +507,7 @@ func mcKwReadDict(path string) pyx.JsonObj {
 func McKwLastTickOK(snap string) any {
 	if stamp := mcKwStamp(snap); stamp != nil {
 		// int(stamp.get("errors", 0) or 0) == 0; TypeError / ValueError: True
-		v := pyx.PtQGet(stamp, "errors", int64(0))
+		v := pyx.DictGetOr(stamp, "errors", int64(0))
 		if !pyx.PtQTruthy(v) {
 			return true // 0 or 0.0 or "" ... (int(0) == 0)
 		}
@@ -523,7 +523,7 @@ func McKwLastTickOK(snap string) any {
 			case math.IsNaN(f):
 				return true // ValueError
 			case math.IsInf(f, 0):
-				pyx.PtQFail("a tick stamp errors of infinity (int() raises OverflowError)")
+				pyx.Fail("a tick stamp errors of infinity (int() raises OverflowError)")
 			}
 			return math.Abs(f) < 1
 		case float64:
@@ -531,14 +531,14 @@ func McKwLastTickOK(snap string) any {
 			case math.IsNaN(x):
 				return true
 			case math.IsInf(x, 0):
-				pyx.PtQFail("a tick stamp errors of infinity (int() raises OverflowError)")
+				pyx.Fail("a tick stamp errors of infinity (int() raises OverflowError)")
 			}
 			return math.Abs(x) < 1
 		case string:
 			n, valid, sure := pyx.IntStr(x)
 			switch {
 			case !sure && !pyx.PtQASCII(pyx.StripSpace(x)):
-				pyx.PtQFail("a tick stamp errors str with non-ASCII characters (int() reads Unicode digits)")
+				pyx.Fail("a tick stamp errors str with non-ASCII characters (int() reads Unicode digits)")
 			case !valid:
 				return true // ValueError
 			case !sure:
@@ -566,7 +566,7 @@ func McKwLastTickAge(snap string) any {
 	if len(stamp) == 0 {
 		return nil
 	}
-	v := pyx.PtQGet(stamp, "ts", int64(0))
+	v := pyx.DictGetOr(stamp, "ts", int64(0))
 	ts := 0.0
 	if pyx.PtQTruthy(v) {
 		f, state := pyx.FloatAny(v)

@@ -32,15 +32,15 @@ var ptQFeatures = map[string]ptQFeature{
 // ConfigPath is measure.CONFIG_PATH.
 func ConfigPath(e *platform.Env) string {
 	if ov := pyx.StripSpace(store.EnvOr(e, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
-		p, ok := platform.PtPathOverride(ov)
+		p, ok := platform.PathOverride(ov)
 		if !ok {
-			pyx.PtQFail("snapshot override pathlib may resolve differently")
+			pyx.Fail("snapshot override pathlib may resolve differently")
 		}
 		return filepath.Join(p, "config", "config.json")
 	}
 	pd, ok := ptPluginDataDirMemo()
 	if !ok {
-		pyx.PtQFail("plugin data dir this port cannot resolve")
+		pyx.Fail("plugin data dir this port cannot resolve")
 	}
 	if pd != "" {
 		return filepath.Join(pd, "config", "config.json")
@@ -48,7 +48,7 @@ func ConfigPath(e *platform.Env) string {
 	return filepath.Join(e.ClaudeDir, "token-optimizer", "config.json")
 }
 
-// ptPluginDataDirMemo is platform.PtPluginDataDir for callers that ask many times a
+// ptPluginDataDirMemo is platform.PluginDataDir for callers that ask many times a
 // second (the dashboard prices every session and turn through PricingTier).
 // Resolving the directory costs a dozen file-system calls (symlink walks,
 // registry read). The answer is kept while the inputs it is computed from
@@ -80,7 +80,7 @@ func ptPluginDataDirMemo() (string, bool) {
 		return dir, ok
 	}
 	m.Unlock()
-	dir, ok := platform.PtPluginDataDir()
+	dir, ok := platform.PluginDataDir()
 	m.Lock()
 	m.key, m.at, m.dir, m.ok, m.have = key, time.Now(), dir, ok, true
 	m.Unlock()
@@ -88,23 +88,23 @@ func ptPluginDataDirMemo() (string, bool) {
 }
 
 // readConfig is config_cache.read(CONFIG_PATH): the dict, or {}.
-func readConfig(e *platform.Env) pyx.JsonObj {
-	f := platform.PtQReadJSON(ConfigPath(e), false)
+func readConfig(e *platform.Env) pyx.Dict {
+	f := platform.ReadJSONOrSkip(ConfigPath(e), false)
 	if f.State != platform.JsonFileOK {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	if o, ok := f.V.(pyx.JsonObj); ok {
+	if o, ok := f.V.(pyx.Dict); ok {
 		return o
 	}
-	return pyx.JsonObj{}
+	return pyx.Dict{}
 }
 
 // ReadConfigFlag is _read_config_flag(key, def) on a local host.
 func ReadConfigFlag(e *platform.Env, key string, def any) any {
 	if key == "pricing_tier" {
-		pyx.PtQFail("pricing_tier comes through the config_cache tier snapshot")
+		pyx.Fail("pricing_tier comes through the config_cache tier snapshot")
 	}
-	if v, ok := pyx.JsonObjGet(readConfig(e), key); ok {
+	if v, ok := pyx.DictGet(readConfig(e), key); ok {
 		return v
 	}
 	return def
@@ -118,15 +118,15 @@ func PtQInterpretFlag(v any) (bool, bool) {
 		return x, true
 	case nil:
 		return false, false // str(None) = "None": unrecognized
-	case []any, pyx.JsonObj:
+	case []any, pyx.Dict:
 		return false, false // a repr is never a flag word
 	}
-	if n, isNum := pyx.PtQNumOf(v); isNum {
+	if n, isNum := pyx.NumOf(v); isNum {
 		return n.Truthy(), true
 	}
 	s, ok := v.(string)
 	if !ok {
-		pyx.PtQFail("flag value of an unexpected type")
+		pyx.Fail("flag value of an unexpected type")
 	}
 	switch strings.ToLower(pyx.StripSpace(s)) {
 	case "1", "true", "yes", "on":
@@ -142,7 +142,7 @@ func PtQInterpretFlag(v any) (bool, bool) {
 func featureEnabled(e *platform.Env, name string) bool {
 	f, ok := ptQFeatures[name]
 	if !ok {
-		pyx.PtQFail("v5 feature not ported: " + name)
+		pyx.Fail("v5 feature not ported: " + name)
 	}
 	if v, set := ResolveFeatureEnv(e, f.envVar); set {
 		if r, decisive := PtQInterpretFlag(v); decisive {

@@ -57,8 +57,8 @@ func McScIs1h(v any) bool {
 	return ok && s == "1h"
 }
 
-// mcScNone is a dict or None (a nil pyx.JsonObj would dump as {}).
-func mcScNone(o pyx.JsonObj) any {
+// mcScNone is a dict or None (a nil pyx.Dict would dump as {}).
+func mcScNone(o pyx.Dict) any {
 	if o == nil {
 		return nil
 	}
@@ -86,8 +86,8 @@ func McScCmd(c *settings.SsCtx, action string) string {
 }
 
 // mcScResult is {"state", "changed", "reason", "notice": None}.
-func mcScResult(state string, changed bool, reason any) pyx.JsonObj {
-	return pyx.JsonObj{{K: "state", V: state}, {K: "changed", V: changed}, {K: "reason", V: reason}, {K: "notice", V: nil}}
+func mcScResult(state string, changed bool, reason any) pyx.Dict {
+	return pyx.Dict{{K: "state", V: state}, {K: "changed", V: changed}, {K: "reason", V: reason}, {K: "notice", V: nil}}
 }
 
 // mcScRefusal is _settings_write_refusal_reason(). An OSError refusal names
@@ -100,25 +100,25 @@ func mcScRefusal(c *settings.SsCtx) string {
 }
 
 // mcScReadVerdict is _subagent_cache_read_verdict() (nil: None).
-func mcScReadVerdict(x *keepwarm.McScEnv) pyx.JsonObj {
+func mcScReadVerdict(x *keepwarm.McScEnv) pyx.Dict {
 	if x.HaveVerdict {
 		return x.Verdict
 	}
-	f := platform.PtQReadJSON(filepath.Join(x.E.SnapDir, SsSCVerdictName), false)
+	f := platform.ReadJSONOrSkip(filepath.Join(x.E.SnapDir, SsSCVerdictName), false)
 	if f.State != platform.JsonFileOK {
 		return nil
 	}
-	o, _ := f.V.(pyx.JsonObj)
+	o, _ := f.V.(pyx.Dict)
 	return o
 }
 
 // McScVerdictFor is _subagent_cache_verdict_for(now, since_ts) (since nil: None).
-func McScVerdictFor(x *keepwarm.McScEnv, now float64, since *float64) (string, pyx.JsonObj) {
+func McScVerdictFor(x *keepwarm.McScEnv, now float64, since *float64) (string, pyx.Dict) {
 	rec := mcScReadVerdict(x)
 	if rec == nil {
 		return "missing", nil
 	}
-	have, _ := pyx.JsonObjGet(rec, "since_ts")
+	have, _ := pyx.DictGet(rec, "since_ts")
 	same := false
 	switch {
 	case have == nil && since == nil:
@@ -130,7 +130,7 @@ func McScVerdictFor(x *keepwarm.McScEnv, now float64, since *float64) (string, p
 		}
 		same = math.Abs(h-*since) < 1e-6
 	}
-	ts, _ := pyx.JsonObjGet(rec, "ts")
+	ts, _ := pyx.DictGet(rec, "ts")
 	tf, st := pyx.FloatAny(ts)
 	if st != pyx.FloatOK {
 		return "missing", nil
@@ -161,12 +161,12 @@ func mcScHolder(x *keepwarm.McScEnv) (path string, unreadable, found bool) {
 		filepath.Join(c.Env.Cwd, ".claude", "settings.json"),
 		filepath.Join(c.Env.Cwd, ".claude", "settings.local.json"),
 	} {
-		f := platform.PtQReadJSON(src, true)
+		f := platform.ReadJSONOrSkip(src, true)
 		switch f.State {
-		case platform.JsonFileMissing:
+		case platform.JSONFileMissing:
 			continue
 		case platform.JsonFileOK:
-			if o, isObj := f.V.(pyx.JsonObj); isObj && settings.SsObjHas(o, SsSCKey) {
+			if o, isObj := f.V.(pyx.Dict); isObj && settings.SsObjHas(o, SsSCKey) {
 				return src, false, true
 			}
 			continue
@@ -177,8 +177,8 @@ func mcScHolder(x *keepwarm.McScEnv) (path string, unreadable, found bool) {
 }
 
 // mcScUndo is _subagent_cache_undo(data, now, why, user_initiated).
-func mcScUndo(x *keepwarm.McScEnv, data pyx.JsonObj, now float64, why string, user bool) pyx.JsonObj {
-	v, has := pyx.JsonObjGet(data, SsSCKey)
+func mcScUndo(x *keepwarm.McScEnv, data pyx.Dict, now float64, why string, user bool) pyx.Dict {
+	v, has := pyx.DictGet(data, SsSCKey)
 	if !has {
 		return mcScResult(why, false, "key already absent")
 	}
@@ -188,13 +188,13 @@ func mcScUndo(x *keepwarm.McScEnv, data pyx.JsonObj, now float64, why string, us
 	if !settings.SsMisc2WriteRemovingAs(x.C, settings.SsObjDel(data, SsSCKey), SsSCKey, user) {
 		return mcScResult("write-refused", false, mcScRefusal(x.C))
 	}
-	SsSCWriteMarker(x.C, pyx.JsonObj{{K: "state", V: why}, {K: "ts", V: now}, {K: "set_by", V: "token-optimizer"}})
+	SsSCWriteMarker(x.C, pyx.Dict{{K: "state", V: why}, {K: "ts", V: now}, {K: "set_by", V: "token-optimizer"}})
 	return mcScResult(why, true, nil)
 }
 
 // mcScEnable is subagent_cache_enable(now, automatic=False): the explicit
 // command, which may clear any marker state and create settings.json.
-func mcScEnable(x *keepwarm.McScEnv, now float64) pyx.JsonObj {
+func mcScEnable(x *keepwarm.McScEnv, now float64) pyx.Dict {
 	c := x.C
 	if mcScOptOut(c) {
 		marker := SsSCReadMarker(c)
@@ -210,8 +210,8 @@ func mcScEnable(x *keepwarm.McScEnv, now float64) pyx.JsonObj {
 		if !ok {
 			return mcScResult("unknown-settings", false, "settings.json unreadable or missing")
 		}
-		if v, _ := pyx.JsonObjGet(data, SsSCKey); McScIs1h(v) {
-			return append(mcScResult("set", false, nil), pyx.JsonKV{K: "current", V: "1h"})
+		if v, _ := pyx.DictGet(data, SsSCKey); McScIs1h(v) {
+			return append(mcScResult("set", false, nil), pyx.DictItem{K: "current", V: "1h"})
 		}
 		// an explicit enable falls through to the normal set path
 	}
@@ -231,9 +231,9 @@ func mcScEnable(x *keepwarm.McScEnv, now float64) pyx.JsonObj {
 		return mcScResult("unknown-settings", false, "settings.json unreadable or missing")
 	}
 	missing := !quality.PtQExists(settings.SsSettingsPath(c))
-	if v, has := pyx.JsonObjGet(data, SsSCKey); has {
-		SsSCWriteMarker(c, pyx.JsonObj{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
-		return append(mcScResult("user-set", false, "the user already set the key"), pyx.JsonKV{K: "current", V: v})
+	if v, has := pyx.DictGet(data, SsSCKey); has {
+		SsSCWriteMarker(c, pyx.Dict{{K: "state", V: "user-set"}, {K: "ts", V: now}, {K: "set_by", V: "user"}})
+		return append(mcScResult("user-set", false, "the user already set the key"), pyx.DictItem{K: "current", V: v})
 	}
 	ver, known := SsMisc2ClaudeVersion(c)
 	if !known {
@@ -245,19 +245,19 @@ func mcScEnable(x *keepwarm.McScEnv, now float64) pyx.JsonObj {
 	if !settings.SsWriteSettingsUser(c, quality.JsonObjSet(settings.SsObjCopy(data), SsSCKey, "1h")) {
 		return mcScResult("write-refused", false, mcScRefusal(c))
 	}
-	SsSCWriteMarker(c, pyx.JsonObj{
+	SsSCWriteMarker(c, pyx.Dict{
 		{K: "state", V: "set"},
 		{K: "set_ts", V: now},
-		{K: "previous", V: pyx.JsonObj{{K: "present", V: false}}},
+		{K: "previous", V: pyx.Dict{{K: "present", V: false}}},
 		{K: "set_by", V: "token-optimizer"},
-		{K: "auto_decision", V: pyx.JsonObj{{K: "decision", V: "manual"},
+		{K: "auto_decision", V: pyx.Dict{{K: "decision", V: "manual"},
 			{K: "reason", V: "enabled by the subagent-cache enable command"}, {K: "ts", V: now}}},
 	})
 	what := "Token Optimizer set the subagent cache to 1 hour (was 5 minutes)."
 	if missing {
 		what += " Created settings.json -- it did not exist."
 	}
-	return pyx.JsonObj{{K: "state", V: "set"}, {K: "changed", V: true}, {K: "reason", V: nil},
+	return pyx.Dict{{K: "state", V: "set"}, {K: "changed", V: true}, {K: "reason", V: nil},
 		{K: "notice", V: what + " Undo: " + McScCmd(c, "disable")}, {K: "created_settings", V: missing}}
 }
 
@@ -266,7 +266,7 @@ func mcScSemver(v [3]int64) string {
 }
 
 // McScDisable is subagent_cache_disable(now).
-func McScDisable(x *keepwarm.McScEnv, now float64) pyx.JsonObj {
+func McScDisable(x *keepwarm.McScEnv, now float64) pyx.Dict {
 	marker := SsSCReadMarker(x.C)
 	if len(marker) == 0 || SsSCState(marker) != "set" {
 		return mcScResult("nothing-to-undo", false, "no marker says Token Optimizer set this key")
@@ -307,20 +307,20 @@ func mcScPyInt(f float64) (int64, error) {
 	case math.IsInf(f, 0):
 		return 0, mcScExc{"OverflowError"}
 	case math.Abs(f) >= 9.2e18:
-		pyx.PtQFail("int() beyond int64")
+		pyx.Fail("int() beyond int64")
 	}
 	return pyx.TruncInt(f), nil
 }
 
 // McScStatus is subagent_cache_status(days=30, now, use_cache). The error is
 // the mcScExc that escapes it.
-func McScStatus(x *keepwarm.McScEnv, now float64, useCache bool) (pyx.JsonObj, error) {
+func McScStatus(x *keepwarm.McScEnv, now float64, useCache bool) (pyx.Dict, error) {
 	c := x.C
 	marker := SsSCReadMarker(c)
 	var current any
 	if v, _ := settings.SsReadSettingsChecked(c); v != nil {
-		if o, isObj := v.(pyx.JsonObj); isObj {
-			current, _ = pyx.JsonObjGet(o, SsSCKey)
+		if o, isObj := v.(pyx.Dict); isObj {
+			current, _ = pyx.DictGet(o, SsSCKey)
 		}
 	}
 	mstate := SsSCState(marker)
@@ -351,14 +351,14 @@ func McScStatus(x *keepwarm.McScEnv, now float64, useCache bool) (pyx.JsonObj, e
 				"by hand"
 		}
 	}
-	var payoff pyx.JsonObj
+	var payoff pyx.Dict
 	var source string
 	haveJudge := false
 	ageSet, age := false, int64(0)
 	if useCache {
 		var want *float64
 		if state == "set" {
-			if v, _ := pyx.JsonObjGet(marker, "set_ts"); v != nil {
+			if v, _ := pyx.DictGet(marker, "set_ts"); v != nil {
 				f, err := mcScPyFloatExc(v)
 				if err != nil {
 					return nil, err
@@ -367,10 +367,10 @@ func McScStatus(x *keepwarm.McScEnv, now float64, useCache bool) (pyx.JsonObj, e
 			}
 		}
 		_, rec := McScVerdictFor(x, now, want)
-		p, isObj := pyx.PtQGet(rec, "payoff", nil).(pyx.JsonObj)
-		if rec != nil && pyx.PtQTruthy(pyx.PtQGet(rec, "complete", nil)) && isObj {
+		p, isObj := pyx.DictGetOr(rec, "payoff", nil).(pyx.Dict)
+		if rec != nil && pyx.PtQTruthy(pyx.DictGetOr(rec, "complete", nil)) && isObj {
 			payoff, source, haveJudge = p, "cached", true
-			ts, err := mcScPyFloatExc(pyx.PtQGet(rec, "ts", nil))
+			ts, err := mcScPyFloatExc(pyx.DictGetOr(rec, "ts", nil))
 			if err != nil {
 				return nil, err
 			}
@@ -388,7 +388,7 @@ func McScStatus(x *keepwarm.McScEnv, now float64, useCache bool) (pyx.JsonObj, e
 	billing := x.Dk.KwBillingMode()
 	var postDays *int64
 	if state == "set" && source == "cached" {
-		if v, _ := pyx.JsonObjGet(marker, "set_ts"); pyx.PtQTruthy(v) {
+		if v, _ := pyx.DictGet(marker, "set_ts"); pyx.PtQTruthy(v) {
 			if f, st := pyx.FloatAny(v); st == pyx.FloatOK && !math.IsNaN((now-f)/86400) {
 				n, err := mcScPyInt((now - f) / 86400)
 				if err != nil {
@@ -399,7 +399,7 @@ func McScStatus(x *keepwarm.McScEnv, now float64, useCache bool) (pyx.JsonObj, e
 			}
 		}
 	}
-	var judgeWith pyx.JsonObj
+	var judgeWith pyx.Dict
 	if haveJudge {
 		judgeWith = payoff
 	}
@@ -408,13 +408,13 @@ func McScStatus(x *keepwarm.McScEnv, now float64, useCache bool) (pyx.JsonObj, e
 		whoV = who
 	}
 	if who == "token-optimizer" {
-		setTS, _ = pyx.JsonObjGet(marker, "set_ts")
+		setTS, _ = pyx.DictGet(marker, "set_ts")
 	}
-	var recPayoff pyx.JsonObj
+	var recPayoff pyx.Dict
 	if source == "live" || source == "cached" {
 		recPayoff = payoff
 	}
-	out := pyx.JsonObj{
+	out := pyx.Dict{
 		{K: "state", V: state},
 		{K: "set_by", V: whoV},
 		{K: "billing_mode", V: billing},
@@ -428,43 +428,43 @@ func McScStatus(x *keepwarm.McScEnv, now float64, useCache bool) (pyx.JsonObj, e
 		{K: "estimate", V: true},
 	}
 	if ageSet {
-		out = append(out, pyx.JsonKV{K: "payoff_age_seconds", V: age})
+		out = append(out, pyx.DictItem{K: "payoff_age_seconds", V: age})
 	}
 	return out, nil
 }
 
 // mcScStatusDecision is _subagent_cache_status_decision(state, marker,
 // payoff, force_on, source) (judgeWith nil: payoff None).
-func mcScStatusDecision(state string, marker, judgeWith pyx.JsonObj, forceOn bool, source string) pyx.JsonObj {
+func mcScStatusDecision(state string, marker, judgeWith pyx.Dict, forceOn bool, source string) pyx.Dict {
 	var stored any
 	if marker != nil {
-		stored, _ = pyx.JsonObjGet(marker, "auto_decision")
+		stored, _ = pyx.DictGet(marker, "auto_decision")
 	}
 	switch state {
 	case "opted-out":
-		return pyx.JsonObj{{K: "decision", V: "opted-out"}, {K: "reason", V: SsSCEnv + " is set to off"}}
+		return pyx.Dict{{K: "decision", V: "opted-out"}, {K: "reason", V: SsSCEnv + " is set to off"}}
 	case "set", "user-set", "user-declined", "auto-reverted", "removed":
-		if s, isObj := stored.(pyx.JsonObj); state == "set" && isObj {
+		if s, isObj := stored.(pyx.Dict); state == "set" && isObj {
 			return settings.SsObjCopy(s)
 		}
-		return pyx.JsonObj{{K: "decision", V: state}, {K: "reason", V: mcScStateReasons[state]}}
+		return pyx.Dict{{K: "decision", V: state}, {K: "reason", V: mcScStateReasons[state]}}
 	}
 	if forceOn {
-		return pyx.JsonObj{{K: "decision", V: "forced-on"}, {K: "reason", V: SsSCEnv + "=1 (always on)"}}
+		return pyx.Dict{{K: "decision", V: "forced-on"}, {K: "reason", V: SsSCEnv + "=1 (always on)"}}
 	}
 	if judgeWith != nil {
-		return append(settings.SsObjCopy(McScJudgeStrict(judgeWith)), pyx.JsonKV{K: "source", V: source})
+		return append(settings.SsObjCopy(McScJudgeStrict(judgeWith)), pyx.DictItem{K: "source", V: source})
 	}
-	if s, isObj := stored.(pyx.JsonObj); isObj {
+	if s, isObj := stored.(pyx.Dict); isObj {
 		return settings.SsObjCopy(s)
 	}
-	return pyx.JsonObj{{K: "decision", V: "pending"},
+	return pyx.Dict{{K: "decision", V: "pending"},
 		{K: "reason", V: "no payoff scan yet; one runs in the background at the next session start"}}
 }
 
 // McScJudgeStrict is _subagent_cache_judge_payoff(payoff) where its exception
 // escapes (a traceback in Python): a clear error here.
-func McScJudgeStrict(payoff pyx.JsonObj) (res pyx.JsonObj) {
+func McScJudgeStrict(payoff pyx.Dict) (res pyx.Dict) {
 	if _, raised := platform.CatchAs[dbcore.SsMiscAbort](func() { res = SsSCJudge(payoff) }); raised {
 		McFail("judging the subagent cache payoff failed on a malformed verdict value")
 	}
@@ -473,7 +473,7 @@ func McScJudgeStrict(payoff pyx.JsonObj) (res pyx.JsonObj) {
 
 // mcScRecommendation is _subagent_cache_recommendation(state, current,
 // payoff, billing, post_enable_days) (nil: None; payoff nil: None).
-func mcScRecommendation(x *keepwarm.McScEnv, state string, current any, payoff pyx.JsonObj, billing string, postDays *int64) (res pyx.JsonObj) {
+func mcScRecommendation(x *keepwarm.McScEnv, state string, current any, payoff pyx.Dict, billing string, postDays *int64) (res pyx.Dict) {
 	defer platform.SwallowAs[dbcore.SsMiscAbort]() // except Exception: return None
 	switch state {
 	case "platform-gap", "opted-out", "env-override", "external-setting", "unknown-settings":
@@ -489,55 +489,55 @@ func mcScRecommendation(x *keepwarm.McScEnv, state string, current any, payoff p
 	}
 	days := int64(30)
 	if payoff != nil {
-		days = SsPyIntOr(pyx.PtQGet(payoff, "window_days", nil), 30)
+		days = SsPyIntOr(pyx.DictGetOr(payoff, "window_days", nil), 30)
 	}
 	window := "the last " + pyx.Itoa64(days) + " days"
 	if postDays != nil {
 		window = "the " + pyx.Itoa64(*postDays) + " days since it was set"
 	}
 	if payoff == nil {
-		return pyx.JsonObj{{K: "action", V: "none"},
+		return pyx.Dict{{K: "action", V: "none"},
 			{K: "line", V: "no payoff verdict yet; the background scan writes it at the next session start"}}
 	}
 	decision := SsSCJudge(payoff)
-	dd, _ := pyx.PtQGet(decision, "decision", nil).(string)
-	dr, _ := pyx.PtQGet(decision, "reason", nil).(string)
-	net := SsPyFloatOr(pyx.PtQGet(payoff, "net_usd_est", nil))
+	dd, _ := pyx.DictGetOr(decision, "decision", nil).(string)
+	dr, _ := pyx.DictGetOr(decision, "reason", nil).(string)
+	net := SsPyFloatOr(pyx.DictGetOr(payoff, "net_usd_est", nil))
 	if McScIs1h(current) {
 		if dd == "not-enough-data" {
-			return pyx.JsonObj{{K: "action", V: "none"}, {K: "line", V: dr}}
+			return pyx.Dict{{K: "action", V: "none"}, {K: "line", V: dr}}
 		}
 		if net < 0 {
 			if state != "set" {
-				return pyx.JsonObj{{K: "action", V: "disable"}, {K: "manual", V: true},
+				return pyx.Dict{{K: "action", V: "disable"}, {K: "manual", V: true},
 					{K: "line", V: "is costing about $" + SsFmt2(math.Abs(net)) + " net (" + est + ") over " + window +
 						"; remove " + SsSCKey + " from settings.json by hand"}}
 			}
-			return pyx.JsonObj{{K: "action", V: "disable"},
+			return pyx.Dict{{K: "action", V: "disable"},
 				{K: "line", V: "is costing about $" + SsFmt2(math.Abs(net)) + " net (" + est + ") over " + window +
 					"; turn off: `" + cmd + " disable`"}}
 		}
 		if dd == "recommend" {
-			return pyx.JsonObj{{K: "action", V: "keep"},
+			return pyx.Dict{{K: "action", V: "keep"},
 				{K: "line", V: "is paying: +$" + SsFmt2(net) + " net (" + est + ") over " + window + "; nothing to do"}}
 		}
-		saved := SsPyFloatOr(pyx.PtQGet(payoff, "savings_usd_est", nil))
-		premium := SsPyFloatOr(pyx.PtQGet(payoff, "extra_write_cost_usd_est", nil))
-		return pyx.JsonObj{{K: "action", V: "none"},
+		saved := SsPyFloatOr(pyx.DictGetOr(payoff, "savings_usd_est", nil))
+		premium := SsPyFloatOr(pyx.DictGetOr(payoff, "extra_write_cost_usd_est", nil))
+		return pyx.Dict{{K: "action", V: "none"},
 			{K: "line", V: "about break-even over " + window + ": saved $" + SsFmt2(saved) +
 				" vs premium $" + SsFmt2(premium) + " (" + est + "); nothing to do"}}
 	}
 	if dd == "recommend" {
-		return pyx.JsonObj{{K: "action", V: "enable"},
+		return pyx.Dict{{K: "action", V: "enable"},
 			{K: "line", V: "would have saved about $" + SsFmt2(net) + " net (" + est + ") over " + window +
 				"; turn on: `" + cmd + " enable`"}}
 	}
-	return pyx.JsonObj{{K: "action", V: "none"}, {K: "line", V: dr}}
+	return pyx.Dict{{K: "action", V: "none"}, {K: "line", V: dr}}
 }
 
 // mcScPayoffLines is _subagent_cache_payoff_lines(p, billing_mode).
-func mcScPayoffLines(p pyx.JsonObj, billing any) string {
-	get := func(k string) any { return pyx.PtQGet(p, k, nil) }
+func mcScPayoffLines(p pyx.Dict, billing any) string {
+	get := func(k string) any { return pyx.DictGetOr(p, k, nil) }
 	within := SsPyIntOr(get("within_agent_tokens"), 0)
 	across := SsPyIntOr(get("across_spawn_tokens"), 0)
 	realized := SsPyIntOr(get("realized_read_tokens"), 0)
@@ -545,7 +545,7 @@ func mcScPayoffLines(p pyx.JsonObj, billing any) string {
 	net := SsPyFloatOr(get("net_usd_est"))
 	saved := SsPyFloatOr(get("savings_usd_est"))
 	extra := SsPyFloatOr(get("extra_write_cost_usd_est"))
-	days := pyx.PtQGet(p, "window_days", int64(30))
+	days := pyx.DictGetOr(p, "window_days", int64(30))
 	tokens := DbDetectComma(within+across+realized) + " tokens a 1h cache reads instead of rewriting " +
 		"(within one agent " + DbDetectComma(within) + ", across spawns " + DbDetectComma(across) + ", " +
 		"already realized " + DbDetectComma(realized) + ") against the 1h write premium on " +
@@ -557,10 +557,10 @@ func mcScPayoffLines(p pyx.JsonObj, billing any) string {
 	money := "net " + sign + "$" + SsFmt2(math.Abs(net)) + " (saved $" + SsFmt2(saved) + " - premium $" + SsFmt2(extra) + ")"
 	var first string
 	if b, _ := billing.(string); b == "subscription" {
-		first = "  last " + pyx.PtQStr(days) + "d: " + tokens + "; " + money + " API-equivalent, " +
+		first = "  last " + pyx.Str(days) + "d: " + tokens + "; " + money + " API-equivalent, " +
 			"your plan is not billed per token. ESTIMATE from your own transcripts."
 	} else {
-		first = "  last " + pyx.PtQStr(days) + "d: " + money + "; " + tokens + ". " +
+		first = "  last " + pyx.Str(days) + "d: " + money + "; " + tokens + ". " +
 			"ESTIMATE from your own transcripts."
 	}
 	grouping := get("grouping")
@@ -569,7 +569,7 @@ func mcScPayoffLines(p pyx.JsonObj, billing any) string {
 	}
 	second := "  assumes: a 5-60 min gap means the 5m cache missed and a 1h one hits; " +
 		"shared prefix = smallest first request of a group, grouped by " +
-		pyx.PtQStr(grouping) + "; " +
+		pyx.Str(grouping) + "; " +
 		DbDetectComma(SsPyIntOr(get("subagent_requests"), 0)) + " subagent requests " +
 		"(the recommendation needs " + strconv.Itoa(SsSCMinRequests) + ")."
 	return first + "\n" + second
@@ -603,7 +603,7 @@ func mcScCLI(x *keepwarm.McScEnv, rest []string) int {
 			if i+1 < len(argv) {
 				f, valid, sure := pyx.ParseFloatStr(argv[i+1])
 				if !sure {
-					pyx.PtQFail("float() of an unusual --since value")
+					pyx.Fail("float() of an unusual --since value")
 				}
 				if valid {
 					since = &f
@@ -619,11 +619,11 @@ func mcScCLI(x *keepwarm.McScEnv, rest []string) int {
 			return 0
 		}
 		s.Commit(x)
-		if pyx.PtQTruthy(pyx.PtQGet(s.Rec, "complete", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(s.Rec, "complete", nil)) {
 			x.Line("[Token Optimizer] subagent cache scan: verdict saved")
 		} else {
 			x.Line("[Token Optimizer] subagent cache scan: incomplete (" +
-				pyx.PtQStr(pyx.PtQGet(s.Rec, "reason", nil)) + "); no verdict")
+				pyx.Str(pyx.DictGetOr(s.Rec, "reason", nil)) + "); no verdict")
 		}
 		return 0
 	case "enable":
@@ -631,15 +631,15 @@ func mcScCLI(x *keepwarm.McScEnv, rest []string) int {
 		billing := x.Dk.KwBillingMode()
 		r := mcScEnable(x, McScNow())
 		if asJSON {
-			x.Line(quality.JsonDumpsIndent(append(settings.SsObjCopy(r), pyx.JsonKV{K: "payoff", V: p}), true))
+			x.Line(quality.JsonDumpsIndent(append(settings.SsObjCopy(r), pyx.DictItem{K: "payoff", V: p}), true))
 			return 0
 		}
 		x.Line(mcScPayoffLines(p, billing))
-		if n := pyx.PtQGet(r, "notice", nil); pyx.PtQTruthy(n) {
-			x.Line("[Token Optimizer] " + pyx.PtQStr(n))
+		if n := pyx.DictGetOr(r, "notice", nil); pyx.PtQTruthy(n) {
+			x.Line("[Token Optimizer] " + pyx.Str(n))
 		} else {
-			x.Line("[Token Optimizer] subagent cache: " + pyx.PtQStr(pyx.PtQGet(r, "state", nil)) +
-				mcScIf(pyx.PtQTruthy(pyx.PtQGet(r, "changed", nil)), " (settings.json changed)") + mcScWhy(r))
+			x.Line("[Token Optimizer] subagent cache: " + pyx.Str(pyx.DictGetOr(r, "state", nil)) +
+				mcScIf(pyx.PtQTruthy(pyx.DictGetOr(r, "changed", nil)), " (settings.json changed)") + mcScWhy(r))
 		}
 		return 0
 	case "disable":
@@ -648,12 +648,12 @@ func mcScCLI(x *keepwarm.McScEnv, rest []string) int {
 			x.Line(quality.JsonDumpsIndent(r, true))
 			return 0
 		}
-		state := pyx.PtQGet(r, "state", nil)
+		state := pyx.DictGetOr(r, "state", nil)
 		if !pyx.PtQTruthy(state) {
 			state = "unknown"
 		}
-		x.Line("[Token Optimizer] subagent cache: " + pyx.PtQStr(state) +
-			mcScIf(pyx.PtQTruthy(pyx.PtQGet(r, "changed", nil)), " (key removed)") + mcScWhy(r))
+		x.Line("[Token Optimizer] subagent cache: " + pyx.Str(state) +
+			mcScIf(pyx.PtQTruthy(pyx.DictGetOr(r, "changed", nil)), " (key removed)") + mcScWhy(r))
 		return 0
 	}
 	r, err := McScStatus(x, McScNow(), false)
@@ -664,39 +664,39 @@ func mcScCLI(x *keepwarm.McScEnv, rest []string) int {
 		x.Line(quality.JsonDumpsIndent(r, true))
 		return 0
 	}
-	p, _ := pyx.PtQGet(r, "payoff", nil).(pyx.JsonObj)
+	p, _ := pyx.DictGetOr(r, "payoff", nil).(pyx.Dict)
 	if p == nil {
-		p = pyx.JsonObj{}
+		p = pyx.Dict{}
 	}
-	head := "[Token Optimizer] subagent cache: " + pyx.PtQStr(pyx.PtQGet(r, "state", nil))
-	if by := pyx.PtQGet(r, "set_by", nil); pyx.PtQTruthy(by) {
-		head += " (set by " + pyx.PtQStr(by) + ")"
+	head := "[Token Optimizer] subagent cache: " + pyx.Str(pyx.DictGetOr(r, "state", nil))
+	if by := pyx.DictGetOr(r, "set_by", nil); pyx.PtQTruthy(by) {
+		head += " (set by " + pyx.Str(by) + ")"
 	}
 	x.Line(head)
-	if why := pyx.PtQGet(r, "reason", nil); pyx.PtQTruthy(why) {
-		x.Line("  why: " + pyx.PtQStr(why))
+	if why := pyx.DictGetOr(r, "reason", nil); pyx.PtQTruthy(why) {
+		x.Line("  why: " + pyx.Str(why))
 	}
-	ad, _ := pyx.PtQGet(r, "auto_decision", nil).(pyx.JsonObj)
+	ad, _ := pyx.DictGetOr(r, "auto_decision", nil).(pyx.Dict)
 	if len(ad) > 0 {
-		v := pyx.PtQGet(ad, "reason", nil)
+		v := pyx.DictGetOr(ad, "reason", nil)
 		if !pyx.PtQTruthy(v) {
-			v = pyx.PtQGet(ad, "decision", nil)
+			v = pyx.DictGetOr(ad, "decision", nil)
 		}
-		x.Line("  verdict: " + pyx.PtQStr(v))
+		x.Line("  verdict: " + pyx.Str(v))
 	}
-	rec, _ := pyx.PtQGet(r, "recommendation", nil).(pyx.JsonObj)
-	if ln := pyx.PtQGet(rec, "line", nil); pyx.PtQTruthy(ln) {
-		adReason := pyx.PtQGet(ad, "reason", nil)
+	rec, _ := pyx.DictGetOr(r, "recommendation", nil).(pyx.Dict)
+	if ln := pyx.DictGetOr(rec, "line", nil); pyx.PtQTruthy(ln) {
+		adReason := pyx.DictGetOr(ad, "reason", nil)
 		lnS, _ := ln.(string)
 		arS, isStr := adReason.(string)
 		if !(isStr && arS == lnS) && !McRecsCovers(x, "subagent_cache") {
-			x.Line("  advice: " + pyx.PtQStr(ln))
+			x.Line("  advice: " + pyx.Str(ln))
 		}
 	}
-	if h := pyx.PtQGet(r, "hint", nil); pyx.PtQTruthy(h) {
-		x.Line("  note: " + pyx.PtQStr(h))
+	if h := pyx.DictGetOr(r, "hint", nil); pyx.PtQTruthy(h) {
+		x.Line("  note: " + pyx.Str(h))
 	}
-	x.Line(mcScPayoffLines(p, pyx.PtQGet(r, "billing_mode", nil)))
+	x.Line(mcScPayoffLines(p, pyx.DictGetOr(r, "billing_mode", nil)))
 	mcScStatusRecsLines(x)
 	return 0
 }
@@ -705,12 +705,12 @@ func mcScCLI(x *keepwarm.McScEnv, rest []string) int {
 // its own try: a raise stops it after the lines already printed.
 func mcScStatusRecsLines(x *keepwarm.McScEnv) {
 	blk := McRecsBlock(x)
-	items, _ := pyx.PtQGet(blk, "items", nil).([]any)
-	if !pyx.PtQTruthy(pyx.PtQGet(blk, "items", nil)) {
+	items, _ := pyx.DictGetOr(blk, "items", nil).([]any)
+	if !pyx.PtQTruthy(pyx.DictGetOr(blk, "items", nil)) {
 		return
 	}
 	if items == nil {
-		pyx.PtQFail("record items that are not a list")
+		pyx.Fail("record items that are not a list")
 	}
 	x.Line("  usage recommendations (daily record):")
 	for _, it := range items {
@@ -732,9 +732,9 @@ func mcScIf(cond bool, s string) string {
 }
 
 // mcScWhy is f": {r['reason']}" if r.get("reason") else "".
-func mcScWhy(r pyx.JsonObj) string {
-	if v := pyx.PtQGet(r, "reason", nil); pyx.PtQTruthy(v) {
-		return ": " + pyx.PtQStr(v)
+func mcScWhy(r pyx.Dict) string {
+	if v := pyx.DictGetOr(r, "reason", nil); pyx.PtQTruthy(v) {
+		return ": " + pyx.Str(v)
 	}
 	return ""
 }

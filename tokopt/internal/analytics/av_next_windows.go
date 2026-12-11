@@ -21,28 +21,28 @@ import (
 const AvNextPlanName = "next_apply_plan.json"
 
 // AvNextRead is next_actions._read(path): a dict, or {} on any read or parse error.
-func AvNextRead(path string) pyx.JsonObj {
+func AvNextRead(path string) pyx.Dict {
 	data, err := os.ReadFile(path)
 	if err != nil || !utf8.Valid(data) {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	v, err := pyx.JsonLoads(SsPyText(data))
+	v, err := pyx.Loads(SsPyText(data))
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("next file JSON this port does not judge")
+		pyx.Fail("next file JSON this port does not judge")
 	}
-	if o, ok := v.(pyx.JsonObj); err == nil && ok {
+	if o, ok := v.(pyx.Dict); err == nil && ok {
 		return o
 	}
-	return pyx.JsonObj{}
+	return pyx.Dict{}
 }
 
 // AvNextWrite is next_actions._write(path, value): mkstemp beside it, json.dump, os.replace.
-func AvNextWrite(path string, value pyx.JsonObj) error {
+func AvNextWrite(path string, value pyx.Dict) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return err
 	}
-	return platform.WriteStringAtomic(path, pyx.JsonDumps(value, true, false), 0o600)
+	return platform.WriteStringAtomic(path, pyx.Dumps(value, true, false), 0o600)
 }
 
 // AvNumber is next_actions._number(value): a finite float, or ok=false for None.
@@ -76,9 +76,9 @@ func avPad2(n int) string {
 }
 
 // AvNextCachedPlan is _cached_plan(path, now): (plan, stamp.isoformat()) or (nil, nil).
-func AvNextCachedPlan(x *AvCtx, path string, now time.Time) (pyx.JsonObj, any) {
+func AvNextCachedPlan(x *AvCtx, path string, now time.Time) (pyx.Dict, any) {
 	cached := AvNextRead(path)
-	v, has := pyx.JsonObjGet(cached, "computed_at")
+	v, has := pyx.DictGet(cached, "computed_at")
 	s, isStr := v.(string)
 	if !has || !isStr {
 		return nil, nil // KeyError / TypeError
@@ -88,7 +88,7 @@ func AvNextCachedPlan(x *AvCtx, path string, now time.Time) (pyx.JsonObj, any) {
 	case AvISOAwareRe().MatchString(s):
 		t, ok := AvParseAware(s)
 		if !ok {
-			pyx.PtQFail("plan stamp this port does not judge")
+			pyx.Fail("plan stamp this port does not judge")
 		}
 		stamp = t
 	case AvISONaiveRe().MatchString(s):
@@ -97,19 +97,19 @@ func AvNextCachedPlan(x *AvCtx, path string, now time.Time) (pyx.JsonObj, any) {
 		if _, st := quality.IsoEpoch(x.C.Env, s, false); st == quality.PtQISOInvalid {
 			return nil, nil
 		}
-		pyx.PtQFail("plan stamp this port does not judge")
+		pyx.Fail("plan stamp this port does not judge")
 	}
 	age := now.UnixMicro() - stamp.UnixMicro()
 	if !(0 <= age && age < 3600*1_000_000) {
 		return nil, nil
 	}
-	pv, has := pyx.JsonObjGet(cached, "plan")
-	plan, isObj := pv.(pyx.JsonObj)
+	pv, has := pyx.DictGet(cached, "plan")
+	plan, isObj := pv.(pyx.Dict)
 	if !has || !isObj {
 		return nil, nil
 	}
 	// A plan without its item list is an older record: its total cannot be split by overlap.
-	if _, isList := pyx.PtQGet(plan, "items", nil).([]any); !isList {
+	if _, isList := pyx.DictGetOr(plan, "items", nil).([]any); !isList {
 		return nil, nil
 	}
 	return plan, avISOAware(stamp)
@@ -122,20 +122,20 @@ type AvNextReportT struct {
 	Cands        []AvNextCand
 	Overlap      []any
 	HasPlanItems bool
-	Items        []pyx.JsonObj // the safe plan's items, for the itemized list
+	Items        []pyx.Dict // the safe plan's items, for the itemized list
 }
 
 // AvNextPlanItems is the plan's item list without the items a malformed kind
 // would break; the rest of the plan still shows.
-func AvNextPlanItems(v any) []pyx.JsonObj {
+func AvNextPlanItems(v any) []pyx.Dict {
 	list, _ := v.([]any)
-	var items []pyx.JsonObj
+	var items []pyx.Dict
 	for _, e := range list {
-		it, ok := e.(pyx.JsonObj)
+		it, ok := e.(pyx.Dict)
 		if !ok {
 			continue
 		}
-		if kind := pyx.PtQGet(it, "kind", nil); kind != nil {
+		if kind := pyx.DictGetOr(it, "kind", nil); kind != nil {
 			if _, isStr := kind.(string); !isStr {
 				continue
 			}
@@ -145,58 +145,58 @@ func AvNextPlanItems(v any) []pyx.JsonObj {
 	return items
 }
 
-func AvDictOr(v any) pyx.JsonObj {
-	if o, ok := v.(pyx.JsonObj); ok {
+func AvDictOr(v any) pyx.Dict {
+	if o, ok := v.(pyx.Dict); ok {
 		return o
 	}
-	return pyx.JsonObj{}
+	return pyx.Dict{}
 }
 
 // AvNextBuildReport is _report(summary, as_of, plan, pool).
-func AvNextBuildReport(summary pyx.JsonObj, asOf any, plan pyx.JsonObj, poolV any) AvNextReportT {
+func AvNextBuildReport(summary pyx.Dict, asOf any, plan pyx.Dict, poolV any) AvNextReportT {
 	if plan == nil {
-		plan = pyx.JsonObj{}
+		plan = pyx.Dict{}
 	}
-	items := AvNextPlanItems(pyx.PtQGet(plan, "items", nil))
+	items := AvNextPlanItems(pyx.DictGetOr(plan, "items", nil))
 	kinds := map[string]bool{}
 	for _, it := range items {
-		kind, _ := pyx.PtQGet(it, "kind", nil).(string)
+		kind, _ := pyx.DictGetOr(it, "kind", nil).(string)
 		if kind == "" {
-			kind = strings.SplitN(pyx.PtQStr(pyx.PtQGet(it, "id", "")), ":", 2)[0]
+			kind = strings.SplitN(pyx.Str(pyx.DictGetOr(it, "id", "")), ":", 2)[0]
 		}
 		kinds[kind] = true
 	}
 	pool := AvDictOr(poolV)
-	listing := pyx.JsonObj{}
-	if l := pyx.PtQGet(summary, "skill_listing_budget", nil); pyx.PtQTruthy(l) {
+	listing := pyx.Dict{}
+	if l := pyx.DictGetOr(summary, "skill_listing_budget", nil); pyx.PtQTruthy(l) {
 		listing = AvDictOr(l)
 	}
-	part := func(key string) pyx.JsonObj { return AvDictOr(pyx.PtQGet(summary, key, nil)) }
+	part := func(key string) pyx.Dict { return AvDictOr(pyx.DictGetOr(summary, key, nil)) }
 	count := len(items)
 	noun := "changes"
 	if count == 1 {
 		noun = "change"
 	}
 	var listingCost any
-	if pyx.PtQTruthy(pyx.PtQGet(listing, "available", nil)) {
-		listingCost = pyx.PtQGet(listing, "cost_usd", nil)
+	if pyx.PtQTruthy(pyx.DictGetOr(listing, "available", nil)) {
+		listingCost = pyx.DictGetOr(listing, "cost_usd", nil)
 	}
-	coldValue, has := pyx.JsonObjGet(pool, "cost_saved_usd")
+	coldValue, has := pyx.DictGet(pool, "cost_saved_usd")
 	if !has {
-		coldValue = pyx.PtQGet(pool, "cost_usd", nil)
+		coldValue = pyx.DictGetOr(pool, "cost_usd", nil)
 	}
 	cands := []AvNextCand{
-		{"apply_safe", "Apply safe savings (" + strconv.Itoa(count) + " " + noun + ", one approval)", pyx.PtQGet(plan, "total_net_usd_month", nil), "firm",
+		{"apply_safe", "Apply safe savings (" + strconv.Itoa(count) + " " + noun + ", one approval)", pyx.DictGetOr(plan, "total_net_usd_month", nil), "firm",
 			"Based on your last 30 days, after each change’s own costs.", "Run /token-optimizer:apply-safe."},
 		{"skill_list", "Trim the skill list", listingCost, "firm", "Based on skill list growth and your calls in the last 30 days.",
 			"Review the skill list in the dashboard and choose what to archive."},
 		{"cold_fresh", "Start fresh on cold big sessions", coldValue, "upper", "Based on cold sessions in your last 30 days.",
 			"Start fresh when you return after an hour: /clear, then your message"},
-		{"writes", "Use targeted edits", pyx.PtQGet(part("output_waste"), "cost_saved_usd", nil), "upper",
+		{"writes", "Use targeted edits", pyx.DictGetOr(part("output_waste"), "cost_saved_usd", nil), "upper",
 			"Based on full-file writes in your last 30 days.", "Use targeted edits instead of rewriting whole files."},
-		{"stale_reads", "Avoid stale re-reads", pyx.PtQGet(part("stale_reads_reclaimable"), "cost_usd", nil), "upper",
+		{"stale_reads", "Avoid stale re-reads", pyx.DictGetOr(part("stale_reads_reclaimable"), "cost_usd", nil), "upper",
 			"Based on stale re-reads in your last 30 days.", "Avoid re-reading unchanged files or use .contextignore."},
-		{"routing", "Review model routing", pyx.PtQGet(part("model_routing"), "potential_cost_usd", nil), "upper",
+		{"routing", "Review model routing", pyx.DictGetOr(part("model_routing"), "potential_cost_usd", nil), "upper",
 			"Based on your model usage in the last 30 days.", "Open the routing section of the dashboard."},
 	}
 	var overlap []any
@@ -210,14 +210,14 @@ func AvNextBuildReport(summary pyx.JsonObj, asOf any, plan pyx.JsonObj, poolV an
 }
 
 // AvNextResult is _result(facade, report, show_all).
-func AvNextResult(x *AvCtx, report AvNextReportT, showAll bool) pyx.JsonObj {
+func AvNextResult(x *AvCtx, report AvNextReportT, showAll bool) pyx.Dict {
 	var counted any
 	AvCatch(func() { counted = DbSvCloseHeadline(x.Db, true) })
 	declined := AvNextRead(filepath.Join(x.C.Snap, "next_declined.json"))
 	_, disabled := SsReadMarker(x.C.Snap, "routing_removed_at")
 	disabled = disabled || SsRoutingEnvDisabled()
 	type action struct {
-		o     pyx.JsonObj
+		o     pyx.Dict
 		firm  bool
 		value float64
 	}
@@ -229,9 +229,9 @@ func AvNextResult(x *AvCtx, report AvNextReportT, showAll bool) pyx.JsonObj {
 		var inDeclined bool
 		switch id := c.Id.(type) {
 		case string:
-			_, inDeclined = pyx.JsonObjGet(declined, id)
-		case []any, pyx.JsonObj:
-			pyx.PtQFail("next candidate id that is not hashable")
+			_, inDeclined = pyx.DictGet(declined, id)
+		case []any, pyx.Dict:
+			pyx.Fail("next candidate id that is not hashable")
 		}
 		inOverlap := false
 		for _, o := range report.Overlap {
@@ -251,7 +251,7 @@ func AvNextResult(x *AvCtx, report AvNextReportT, showAll bool) pyx.JsonObj {
 			reason = "not-positive"
 		}
 		if reason != "" {
-			hidden = append(hidden, pyx.JsonObj{{K: "id", V: c.Id}, {K: "why", V: reason}})
+			hidden = append(hidden, pyx.Dict{{K: "id", V: c.Id}, {K: "why", V: reason}})
 			continue
 		}
 		var net any
@@ -260,7 +260,7 @@ func AvNextResult(x *AvCtx, report AvNextReportT, showAll bool) pyx.JsonObj {
 			net, value = number, number
 		}
 		actions = append(actions, action{
-			o:    pyx.JsonObj{{K: "id", V: c.Id}, {K: "label", V: c.Label}, {K: "net_usd_month", V: net}, {K: "bound", V: c.Bound}, {K: "basis", V: c.Basis}, {K: "how", V: c.How}},
+			o:    pyx.Dict{{K: "id", V: c.Id}, {K: "label", V: c.Label}, {K: "net_usd_month", V: net}, {K: "bound", V: c.Bound}, {K: "basis", V: c.Basis}, {K: "how", V: c.How}},
 			firm: ledger.SsPyEq(c.Bound, "firm"), value: value,
 		})
 	}
@@ -277,5 +277,5 @@ func AvNextResult(x *AvCtx, report AvNextReportT, showAll bool) pyx.JsonObj {
 	for _, a := range actions {
 		shown = append(shown, a.o)
 	}
-	return pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "as_of", V: report.AsOf}, {K: "counted", V: counted}, {K: "actions", V: shown}, {K: "hidden", V: hidden}}
+	return pyx.Dict{{K: "schema", V: int64(1)}, {K: "as_of", V: report.AsOf}, {K: "counted", V: counted}, {K: "actions", V: shown}, {K: "hidden", V: hidden}}
 }

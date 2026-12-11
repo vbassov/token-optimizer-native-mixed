@@ -21,7 +21,7 @@ func ssStructIsDay(day string) bool {
 }
 
 // SsStructActivityCoverage is session_activity.activity_coverage(conn).
-func SsStructActivityCoverage(db *platform.SqlDB) (pyx.JsonObj, error) {
+func SsStructActivityCoverage(db *platform.SQLDB) (pyx.Dict, error) {
 	info, err := db.Query("PRAGMA table_info(session_log)")
 	if err != nil {
 		return nil, err
@@ -33,7 +33,7 @@ func SsStructActivityCoverage(db *platform.SqlDB) (pyx.JsonObj, error) {
 		}
 	}
 	if !cols["daily_usage_json"] {
-		return pyx.JsonObj{{K: "complete", V: false}, {K: "undated_sessions", V: int64(0)}}, nil
+		return pyx.Dict{{K: "complete", V: false}, {K: "undated_sessions", V: int64(0)}}, nil
 	}
 	parent := "NULL"
 	if cols["parent_daily_usage_json"] {
@@ -45,19 +45,19 @@ func SsStructActivityCoverage(db *platform.SqlDB) (pyx.JsonObj, error) {
 	}
 	var incomplete int64
 	for _, r := range rows {
-		var usage pyx.JsonObj
+		var usage pyx.Dict
 		isDict := false
 		switch raw := r[0].(type) {
 		case string:
-			v, err := pyx.JsonLoads(raw)
+			v, err := pyx.Loads(raw)
 			if err == pyx.ErrPyJSONUnsure {
-				pyx.PtQFail("daily_usage_json this port cannot judge")
+				pyx.Fail("daily_usage_json this port cannot judge")
 			}
 			if err == nil {
-				usage, isDict = v.(pyx.JsonObj)
+				usage, isDict = v.(pyx.Dict)
 			}
 		case []byte:
-			pyx.PtQFail("daily_usage_json stored as a blob")
+			pyx.Fail("daily_usage_json stored as a blob")
 		}
 		if !isDict || (len(usage) == 0 && r[1] == nil) {
 			incomplete++
@@ -65,7 +65,7 @@ func SsStructActivityCoverage(db *platform.SqlDB) (pyx.JsonObj, error) {
 		}
 		days := 0
 		for _, kv := range usage {
-			if _, ok := kv.V.(pyx.JsonObj); ok && ssStructIsDay(kv.K) {
+			if _, ok := kv.V.(pyx.Dict); ok && ssStructIsDay(kv.K) {
 				days++
 			}
 		}
@@ -73,5 +73,5 @@ func SsStructActivityCoverage(db *platform.SqlDB) (pyx.JsonObj, error) {
 			incomplete++
 		}
 	}
-	return pyx.JsonObj{{K: "complete", V: incomplete == 0}, {K: "undated_sessions", V: incomplete}}, nil
+	return pyx.Dict{{K: "complete", V: incomplete == 0}, {K: "undated_sessions", V: incomplete}}, nil
 }

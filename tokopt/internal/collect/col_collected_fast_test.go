@@ -15,7 +15,7 @@ import (
 func TestCollectedSnapshotMatchesLiveLookup(t *testing.T) {
 	e := fxEnv(t)
 	fxInit(t, e)
-	db, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
+	db, err := platform.SQLConnect(e.TrendsPath, 5*time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,14 +60,14 @@ func TestCollectedSnapshotMatchesLiveLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows := ColLoadCollectedRows(db)
+	rows := LoadCollectedRows(db)
 	if rows == nil {
 		t.Fatal("snapshot not read")
 	}
 	want := map[string]bool{fresh: true, changed: false, alias: true, unknown: false, withSub: false, nullStamp: false, gone: false}
 	for p, w := range want {
-		live := ColIsFileCollected(e, db, p)
-		fast := ColIsFileCollectedFast(e, db, rows, p)
+		live := IsFileCollected(e, db, p)
+		fast := IsFileCollectedFast(e, db, rows, p)
 		if live != w || fast != live {
 			t.Errorf("%s: live=%v fast=%v, want %v", filepath.Base(p), live, fast, w)
 		}

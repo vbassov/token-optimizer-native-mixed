@@ -16,8 +16,8 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 )
 
-// SsV5WelcomeText is the text _show_v5_welcome prints.
-func SsV5WelcomeText(c *settings.SsCtx) string {
+// V5WelcomeText is the text _show_v5_welcome prints.
+func V5WelcomeText(c *settings.SsCtx) string {
 	rule := "  " + strings.Repeat("=", 68)
 	lines := []string{"", rule, "  Token Optimizer v5: Active Compression", rule, "",
 		"  Hi! Token Optimizer just got smarter. It can now actively reduce",

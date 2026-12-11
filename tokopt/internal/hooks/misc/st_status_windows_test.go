@@ -39,7 +39,7 @@ func TestStStatusUpdateKeepsConcurrentKeys(t *testing.T) {
 		t.Fatalf("unjudgeable result %q", raw)
 	}
 	for i := range n {
-		if _, ok := pyx.JsonObjGet(data, "k"+strconv.Itoa(i)); !ok {
+		if _, ok := pyx.DictGet(data, "k"+strconv.Itoa(i)); !ok {
 			t.Errorf("key k%d lost: %s", i, raw)
 		}
 	}
@@ -52,7 +52,7 @@ func TestStStatusUpdateFailsOpen(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o777); err != nil {
 		t.Fatal(err)
 	}
-	l, busy := platform.PtOSLockTake(path+".lock", 0)
+	l, busy := platform.OSLockTake(path+".lock", 0)
 	if l == nil || busy {
 		t.Fatal("lock not taken")
 	}
@@ -64,7 +64,7 @@ func TestStStatusUpdateFailsOpen(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(path)
 	data, _ := stStatusParse(raw, nil)
-	if _, ok := pyx.JsonObjGet(data, "stop_flush"); !ok {
+	if _, ok := pyx.DictGet(data, "stop_flush"); !ok {
 		t.Fatalf("not written under a held lock: %q", raw)
 	}
 }

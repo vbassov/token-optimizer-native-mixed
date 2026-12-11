@@ -74,22 +74,22 @@ func RunStop(plan settings.HookPlan, _ []string) int {
 	if in == nil {
 		return codemap.RgSkip("stop", "no_stdin", now)
 	}
-	platform.PtWhy = ""
+	platform.Why = ""
 	if !in.Eof {
 		return codemap.RgSkip("stop", "stdin", now)
 	}
-	if stNativeTo(in.Buf, plan, now, platform.PtTextStdout(os.Stdout), os.Stderr) {
+	if stNativeTo(in.Buf, plan, now, platform.TextStdout(os.Stdout), os.Stderr) {
 		platform.HookTrace("stop-native")
 		return 0
 	}
-	return codemap.RgSkip("stop", platform.PtHandOffReason("plan"), now)
+	return codemap.RgSkip("stop", platform.HandOffReason("plan"), now)
 }
 
 // stNativeTo runs one payload; false = skip (nothing was written).
 func stNativeTo(data []byte, plan settings.HookPlan, now time.Time, stdout, stderr io.Writer) bool {
-	in, ok := platform.PtParsePayload(data)
+	in, ok := platform.ParsePayload(data)
 	if !ok {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return false
 	}
 	var j *stJob
@@ -109,7 +109,7 @@ type stJob struct {
 	snap       string
 	statusPath string
 	statusText string         // the new hook-status.json (LF newlines) as planned
-	statusEnt  pyx.JsonObj    // its "stop_payload" entry, merged again under the lock
+	statusEnt  pyx.Dict       // its "stop_payload" entry, merged again under the lock
 	markSID    string         // SessionEnd: the session to mark ended ("" = none)
 	capture    func()         // Stop: the checkpoint (nil = nothing to capture)
 	quality    *stQualityBoot // Stop: the first-turn quality bootstrap (nil = none due)
@@ -121,30 +121,30 @@ type stJob struct {
 // stIsSessionEnd is _is_session_end: str(...).strip().lower() == "sessionend".
 func stIsSessionEnd(ev string) bool {
 	ev = pyx.StripSpace(ev)
-	if !pyx.PtASCII(ev) {
+	if !pyx.ASCII(ev) {
 		return false // no non-ASCII character lower-cases into ASCII letters of "sessionend"
 	}
 	return strings.ToLower(ev) == "sessionend"
 }
 
 func stPlanJob(in map[string]any, plan settings.HookPlan, now time.Time) (*stJob, bool) {
-	if !platform.PtLocalHost() {
-		platform.PtHandOff("not_local")
+	if !platform.LocalHost() {
+		platform.HandOff("not_local")
 		return nil, false
 	}
 	evRaw, exact := pyx.StrOrEmpty(in, "hook_event_name")
 	if !exact {
-		platform.PtHandOff("payload")
+		platform.HandOff("payload")
 		return nil, false
 	}
 	j := &stJob{end: stIsSessionEnd(evRaw)}
 	home, ok := platform.ClaudeHome()
 	if !ok {
-		platform.PtHandOff("claude_home")
+		platform.HandOff("claude_home")
 		return nil, false
 	}
-	if j.snap, ok = platform.PtSnapshotDir(); !ok {
-		platform.PtHandOff("snap_dir")
+	if j.snap, ok = platform.SnapshotDir(); !ok {
+		platform.HandOff("snap_dir")
 		return nil, false
 	}
 	if j.statusPath, j.statusText, j.statusEnt, ok = stPlanStatus(home, in, now); !ok {
@@ -154,7 +154,7 @@ func stPlanJob(in map[string]any, plan settings.HookPlan, now time.Time) (*stJob
 	if j.end {
 		sid, exact := pyx.StrOrEmpty(in, "session_id")
 		if !exact {
-			platform.PtHandOff("payload")
+			platform.HandOff("payload")
 			return nil, false
 		}
 		j.markSID = sid
@@ -163,7 +163,7 @@ func stPlanJob(in map[string]any, plan settings.HookPlan, now time.Time) (*stJob
 		transcript, ok1 := checkpoint.PcCaptureText(in, "transcript_path")
 		sid, ok2 := checkpoint.PcCaptureText(in, "session_id")
 		if !ok1 || !ok2 {
-			platform.PtHandOff("stop_identity") // a truthy non-str
+			platform.HandOff("stop_identity") // a truthy non-str
 			return nil, false
 		}
 		var ok bool
@@ -188,7 +188,7 @@ func stPlanJob(in map[string]any, plan settings.HookPlan, now time.Time) (*stJob
 
 // stPlanStatus is _record_hook_status("stop_payload", ...): the new content of
 // hook-status.json and its entry. ok=false hands off.
-func stPlanStatus(home string, in map[string]any, now time.Time) (string, string, pyx.JsonObj, bool) {
+func stPlanStatus(home string, in map[string]any, now time.Time) (string, string, pyx.Dict, bool) {
 	path := filepath.Join(home, "token-optimizer", "hook-status.json")
 	has := func(key string) string {
 		if s, ok := in[key].(string); ok && s != "" {
@@ -199,20 +199,20 @@ func stPlanStatus(home string, in map[string]any, now time.Time) (string, string
 	result := "stdin fields: " + strconv.Itoa(len(in)) + "; session_id=" + has("session_id") + "; transcript_path=" + has("transcript_path")
 	data, unsure := stStatusParse(platform.ReadFileShared(path))
 	if unsure {
-		platform.PtHandOff("status_json")
+		platform.HandOff("status_json")
 		return "", "", nil, false
 	}
-	entry := pyx.JsonObj{{K: "at", V: redact.RdPyISOUTC(now.Truncate(time.Second))}, {K: "result", V: result}}
+	entry := pyx.Dict{{K: "at", V: redact.PyISOUTC(now.Truncate(time.Second))}, {K: "result", V: result}}
 	data = quality.JsonObjSet(data, "stop_payload", entry)
 	return path, quality.JsonDumpsIndent(data, true), entry, true
 }
 
 // run is main() after the plan: Python's order, with the runner deadline.
 func (j *stJob) run(stdout, stderr io.Writer) {
-	redact.RdCustomReset()
+	redact.CustomReset()
 	// Merged again under the lock so a concurrent writer's key survives; a file
 	// that turned unjudgeable since the plan gets the planned content.
-	stStatusUpdate(j.statusPath, "stop_payload", j.statusEnt, func() (pyx.JsonObj, bool) {
+	stStatusUpdate(j.statusPath, "stop_payload", j.statusEnt, func() (pyx.Dict, bool) {
 		stWriteStatus(j.statusPath, j.statusText)
 		return nil, false
 	})
@@ -262,7 +262,7 @@ func stPlanQualityBoot(transcript, sid string, now time.Time) (b *stQualityBoot)
 	}
 	defer func() {
 		if r := recover(); r != nil {
-			if u, is := r.(pyx.PtQUnsure); is {
+			if u, is := r.(pyx.Unsure); is {
 				platform.RgRecordHandOff("stop", "skip_quality:"+quality.PtQWhyCode(u.Why), now)
 			}
 			b = nil
@@ -292,7 +292,7 @@ func stPlanQualityBoot(transcript, sid string, now time.Time) (b *stQualityBoot)
 func (b *stQualityBoot) run(r *quality.PtRun) {
 	defer func() {
 		if rec := recover(); rec != nil {
-			if u, is := rec.(pyx.PtQUnsure); is {
+			if u, is := rec.(pyx.Unsure); is {
 				platform.RgRecordHandOff("stop", "skip_quality:"+quality.PtQWhyCode(u.Why), time.Now())
 			}
 		}
@@ -303,8 +303,8 @@ func (b *stQualityBoot) run(r *quality.PtRun) {
 	f.Run(r, &out, r.Stderr)
 	// `score is not None`: this run wrote the cache (its timestamp is in it).
 	if b.marker != "" && f.Plan != nil && quality.PtQExists(b.cachePath) {
-		got := pyx.PtQGet(quality.PtQReadQualityCache(b.cachePath), "timestamp", nil)
-		if got != nil && got == pyx.PtQGet(f.Plan.Result, "timestamp", nil) {
+		got := pyx.DictGetOr(quality.PtQReadQualityCache(b.cachePath), "timestamp", nil)
+		if got != nil && got == pyx.DictGetOr(f.Plan.Result, "timestamp", nil) {
 			if os.MkdirAll(filepath.Dir(b.marker), 0o777) == nil {
 				_ = os.WriteFile(b.marker, []byte(`{"ts": `+pyx.Itoa64(time.Now().UnixMilli())+`}`), 0o666)
 			}

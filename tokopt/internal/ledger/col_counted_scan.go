@@ -248,7 +248,7 @@ func colCtdParent(p string) string {
 
 // ColCtdStoredCommand is counted_subagents._stored_command(command).
 func ColCtdStoredCommand(cmd string) string {
-	red, ok := redact.RedactCredentials(cmd, false)
+	red, ok := redact.Credentials(cmd, false)
 	if !ok {
 		store.ColFail("counted_redact_command")
 	}
@@ -365,7 +365,7 @@ func ColCtdInClause(n int) string {
 }
 
 // colCtdEventInfo is counted_subagents.event_info(conn, keys).
-func colCtdEventInfo(db *platform.SqlDB, keys []string) (map[string]colCtdInfo, error) {
+func colCtdEventInfo(db *platform.SQLDB, keys []string) (map[string]colCtdInfo, error) {
 	out := map[string]colCtdInfo{}
 	var se, ce []any
 	for _, k := range keys {
@@ -479,7 +479,7 @@ func colCtdTidKey(r colCtdResult) string {
 }
 
 // ColCtdNewScope is SessionScope(facade, conn, path, events).
-func ColCtdNewScope(db *platform.SqlDB, path string, events []ColCtdEvTS) *ColCtdScope {
+func ColCtdNewScope(db *platform.SQLDB, path string, events []ColCtdEvTS) *ColCtdScope {
 	s := &ColCtdScope{files: colCtdSubagentFiles(path), location: map[string]int{}, required: map[string]bool{},
 		Unresolved: map[string]bool{}, walks: map[int]*colCtdData{}}
 	if len(events) == 0 {
@@ -769,7 +769,7 @@ func colCtdGlobLevel(dirs []string, match func(string) bool, wantDir bool) []str
 func colCtdAny(string) bool { return true }
 
 // colCtdGroupEvents is counted_orphans.group_events(facade, conn, events, resolve).
-func colCtdGroupEvents(e *store.ColEnv, db *platform.SqlDB, events []ColCtdEvent, resolve bool) (*colCtdGroups, map[string]string) {
+func colCtdGroupEvents(e *store.ColEnv, db *platform.SQLDB, events []ColCtdEvent, resolve bool) (*colCtdGroups, map[string]string) {
 	groups := &colCtdGroups{index: map[string]*colCtdGroup{}}
 	direct := map[string]string{}
 	if !resolve {

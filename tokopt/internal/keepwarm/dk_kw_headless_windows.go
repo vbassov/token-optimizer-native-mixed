@@ -10,7 +10,7 @@ package keepwarm
 // _keepwarm_cwd_is_contained / _keepwarm_valid_arg.
 //
 // The headless path spends real money: it runs `claude --resume <sid>
-// --fork-session -p ...` once. Every hand-off (pyx.PtQFail) is settled before the
+// --fork-session -p ...` once. Every hand-off (pyx.Fail) is settled before the
 // latch is published; after that, a value this port cannot judge takes the
 // conservative branch (the session counts as changed, a proven ping is not
 // re-armed, an unreadable ping result counts as unproved).
@@ -58,8 +58,8 @@ var (
 	dkKwRateRe = pyx.LazyPy(`\b(?:rate[ _-]limit(?:ed|[ _-]error)?|(?:http|api error:?)\s+429|too many requests)\b`, pyx.ReI)
 )
 
-func dkKwFail(reason string) pyx.JsonObj {
-	return pyx.JsonObj{{K: "fired", V: false}, {K: "reason", V: reason}}
+func dkKwFail(reason string) pyx.Dict {
+	return pyx.Dict{{K: "fired", V: false}, {K: "reason", V: reason}}
 }
 
 // dkKwOSFamily: the class is an OSError (or a subclass).
@@ -102,16 +102,16 @@ func dkKwSafe[T any](f func() T, def T) T {
 func (c *DkModCtx) kwHeadlessMain(args []string) string {
 	raw, err := io.ReadAll(io.LimitReader(os.Stdin, 4*dkKwStdinChars+4))
 	if err != nil {
-		pyx.PtQFail("stdin read error")
+		pyx.Fail("stdin read error")
 	}
 	if !utf8.Valid(raw) {
-		pyx.PtQFail("stdin bytes that are not UTF-8") // decoded with surrogateescape: not reproduced
+		pyx.Fail("stdin bytes that are not UTF-8") // decoded with surrogateescape: not reproduced
 	}
 	text := DkModHead(DkModUniversal(string(raw)), dkKwStdinChars)
-	return pyx.JsonDumps(c.kwHeadless(text, args), true, false) + "\n"
+	return pyx.Dumps(c.kwHeadless(text, args), true, false) + "\n"
 }
 
-func (c *DkModCtx) kwHeadless(text string, args []string) (res pyx.JsonObj) {
+func (c *DkModCtx) kwHeadless(text string, args []string) (res pyx.Dict) {
 	if dkModTryIf(func() { res = c.kwHeadlessRun(text, args) }, DkKwCaught) != "" {
 		return dkKwFail("snapshot-unavailable")
 	}
@@ -119,18 +119,18 @@ func (c *DkModCtx) kwHeadless(text string, args []string) (res pyx.JsonObj) {
 }
 
 // kwHeadlessRun is desktop_headless_main's try block.
-func (c *DkModCtx) kwHeadlessRun(text string, args []string) pyx.JsonObj {
-	ev, jerr := pyx.JsonLoads(text)
+func (c *DkModCtx) kwHeadlessRun(text string, args []string) pyx.Dict {
+	ev, jerr := pyx.Loads(text)
 	if jerr == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("stdin JSON this port cannot judge")
+		pyx.Fail("stdin JSON this port cannot judge")
 	}
 	if jerr != nil {
 		DkModRaise("JSONDecodeError")
 	}
 	v := dkKwParseArgs(args)
 	sid := v.session
-	now := platform.PtNow()
-	event, isD := ev.(pyx.JsonObj)
+	now := platform.Now()
+	event, isD := ev.(pyx.Dict)
 	if !isD {
 		DkModRaise("TypeError") // event['transcript_path'] on a non-dict
 	}
@@ -143,10 +143,10 @@ func (c *DkModCtx) kwHeadlessRun(text string, args []string) pyx.JsonObj {
 		// network path, whose parents never include the local projects dir:
 		// ValueError either way (a symlink loop's RuntimeError hands off).
 		if _, err := MtMRFinalPath(strings.ReplaceAll(tp, "/", `\`)); errors.Is(err, syscall.Errno(1921)) {
-			pyx.PtQFail("resolve() of a UNC path in a symlink loop")
+			pyx.Fail("resolve() of a UNC path in a symlink loop")
 		}
 		if projects := dkKwResolveStrict(filepath.Join(c.E.ClaudeDir, "projects")); strings.HasPrefix(projects, `\\`) {
-			pyx.PtQFail("projects directory on a network path")
+			pyx.Fail("projects directory on a network path")
 		}
 		DkModRaise("ValueError") // unexpected transcript path
 	}
@@ -156,23 +156,23 @@ func (c *DkModCtx) kwHeadlessRun(text string, args []string) pyx.JsonObj {
 	if !strings.HasPrefix(lp, lproj) || len(lp) <= len(lproj) {
 		DkModRaise("ValueError") // unexpected transcript path
 	}
-	snap := c.Snapshot(DkModSet(append(pyx.JsonObj(nil), event...), "auto", true), sid)
-	if !DkModStrIs(pyx.PtQGet(snap, "model", nil), v.model) || !pyx.PtQTruthy(pyx.PtQGet(snap, "last_turn", nil)) {
+	snap := c.Snapshot(DkModSet(append(pyx.Dict(nil), event...), "auto", true), sid)
+	if !DkModStrIs(pyx.DictGetOr(snap, "model", nil), v.model) || !pyx.PtQTruthy(pyx.DictGetOr(snap, "last_turn", nil)) {
 		DkModRaise("ValueError") // stale model or transcript
 	}
 	size, mtime := DkKwGet(snap, "byte_size"), DkKwGet(snap, "mtime")
-	var record pyx.JsonObj
+	var record pyx.Dict
 	arms := c.LoadArms()
 	for i := len(arms) - 1; i >= 0; i-- {
 		r := arms[i]
-		if DkModEq(pyx.PtQGet(r, "session_id", nil), sid) && DkModEq(pyx.PtQGet(r, "byte_size", nil), size) &&
-			DkModEq(pyx.PtQGet(r, "transcript_mtime", nil), mtime) {
+		if DkModEq(pyx.DictGetOr(r, "session_id", nil), sid) && DkModEq(pyx.DictGetOr(r, "byte_size", nil), size) &&
+			DkModEq(pyx.DictGetOr(r, "transcript_mtime", nil), mtime) {
 			record = r
 			break
 		}
 	}
 	if record == nil {
-		record = pyx.JsonObj{{K: "session_id", V: sid}, {K: "ts", V: now}, {K: "owner", V: nil}, {K: "byte_size", V: size}, {K: "transcript_mtime", V: mtime},
+		record = pyx.Dict{{K: "session_id", V: sid}, {K: "ts", V: now}, {K: "owner", V: nil}, {K: "byte_size", V: size}, {K: "transcript_mtime", V: mtime},
 			{K: "transcript_path", V: DkKwGet(snap, "path")}, {K: "prefix_proxy", V: DkKwGet(snap, "prefix")},
 			{K: "model", V: DkKwGet(snap, "model")}, {K: "ttl_kind", V: DkKwGet(snap, "ttl")}, {K: "last_turn_ts", V: DkKwGet(snap, "last_turn")}}
 	}
@@ -214,19 +214,19 @@ func dkKwResolveStrict(p string) string {
 	}
 	q := strings.ReplaceAll(p, "/", `\`)
 	if strings.HasPrefix(q, `\\`) {
-		pyx.PtQFail("resolve() of a UNC or device path")
+		pyx.Fail("resolve() of a UNC or device path")
 	}
 	if !filepath.IsAbs(q) {
 		cwd, err := os.Getwd()
 		if err != nil || len(cwd) < 3 || cwd[1] != ':' || cwd[2] != '\\' {
-			pyx.PtQFail("resolve() of a relative path without a local cwd")
+			pyx.Fail("resolve() of a relative path without a local cwd")
 		}
 		switch {
 		case strings.HasPrefix(q, `\`):
 			q = cwd[:2] + q
 		case len(q) >= 2 && q[1] == ':':
 			if !strings.EqualFold(q[:2], cwd[:2]) {
-				pyx.PtQFail("resolve() relative to another drive's cwd")
+				pyx.Fail("resolve() relative to another drive's cwd")
 			}
 			q = q[:2] + `\` + cwd[3:] + `\` + q[2:] // ntpath.join keeps the argument's drive
 		default:
@@ -239,7 +239,7 @@ func dkKwResolveStrict(p string) string {
 	}
 	r, ok := platform.ResolveExisting(q)
 	if !ok {
-		pyx.PtQFail("resolve() this port cannot reproduce")
+		pyx.Fail("resolve() this port cannot reproduce")
 	}
 	return r
 }
@@ -254,7 +254,7 @@ func dkKwValidArg(v any) bool {
 
 // kwFireHeadless is fire_headless(facade, record, now=..., live=live,
 // meters=(five, week)).
-func (c *DkModCtx) kwFireHeadless(record pyx.JsonObj, live func() bool, five, week any) pyx.JsonObj {
+func (c *DkModCtx) kwFireHeadless(record pyx.Dict, live func() bool, five, week any) pyx.Dict {
 	sidV, modelV := DkKwGet(record, "session_id"), DkKwGet(record, "model")
 	ctxV := DkKwGet(record, "prefix_proxy")
 	if !dkKwValidArg(sidV) || !dkKwValidArg(modelV) {
@@ -271,10 +271,10 @@ func (c *DkModCtx) kwFireHeadless(record pyx.JsonObj, live func() bool, five, we
 		now      float64
 		actionID string
 		fallback float64
-		common   pyx.JsonObj
+		common   pyx.Dict
 		command  []string
 	)
-	if res := func() pyx.JsonObj {
+	if res := func() pyx.Dict {
 		w := c.WriterLock()
 		defer w.Close()
 		if !w.Ok {
@@ -283,14 +283,14 @@ func (c *DkModCtx) kwFireHeadless(record pyx.JsonObj, live func() bool, five, we
 			}
 			return dkKwFail("ledger-locked")
 		}
-		now = platform.PtNow()
+		now = platform.Now()
 		rows, reason := c.ReadLedgerStrict()
 		if reason != "" {
 			return dkKwFail(reason)
 		}
 		d := c.KwHeadlessDecision(record, now, five, week, rows)
-		if !DkModStrIs(pyx.PtQGet(d, "action", nil), "ping") {
-			return dkKwFail(pyx.PtQGet(d, "reason", "").(string))
+		if !DkModStrIs(pyx.DictGetOr(d, "action", nil), "ping") {
+			return dkKwFail(pyx.DictGetOr(d, "reason", "").(string))
 		}
 		if DkModPendingAttempt(rows, sid, now) {
 			return dkKwFail("attempt-in-progress")
@@ -298,21 +298,21 @@ func (c *DkModCtx) kwFireHeadless(record pyx.JsonObj, live func() bool, five, we
 		if !live() {
 			return dkKwFail("session-changed")
 		}
-		actionID = "headless-" + platform.PtTokenHex(16)
+		actionID = "headless-" + platform.TokenHex(16)
 		pauseKey := DkModPauseKey(sid, DkKwGet(record, "ts"))
 		ctx, isInt := DkModPyInt(ctxV)
 		if !isInt {
-			pyx.PtQFail("a ping context that is not an int")
+			pyx.Fail("a ping context that is not an int")
 		}
 		fallback = c.Cost(model, 1000, 0, 0, ctx, ctx, 0)
 		if fallback <= 0 {
 			return dkKwFail("unpriced")
 		}
-		common = pyx.JsonObj{{K: "source", V: "keepwarm-headless"}, {K: "action", V: "warm"}, {K: "auto", V: true}, {K: "session_id", V: sid},
+		common = pyx.Dict{{K: "source", V: "keepwarm-headless"}, {K: "action", V: "warm"}, {K: "auto", V: true}, {K: "session_id", V: sid},
 			{K: "action_id", V: actionID}, {K: "attempt_key", V: actionID}, {K: "pause_key", V: pauseKey}, {K: "model", V: model},
 			{K: "prefix_proxy", V: ctxV}}
 		budget := dkKwPingBudget
-		if p := float64(2 * pyx.PtQGet(d, "ping_cost_usd", 0.0).(float64)); p > budget {
+		if p := float64(2 * pyx.DictGetOr(d, "ping_cost_usd", 0.0).(float64)); p > budget {
 			budget = p
 		}
 		command = []string{binary, "--resume", sid, "--fork-session", "-p", dkKwPingPrompt,
@@ -344,19 +344,19 @@ func (c *DkModCtx) kwFireHeadless(record pyx.JsonObj, live func() bool, five, we
 				break
 			}
 		}
-		if recorded && pyx.PtQGet(outcome, "proof", nil) == true {
+		if recorded && pyx.DictGetOr(outcome, "proof", nil) == true {
 			_ = platform.CatchSkip(func() { c.kwTrackProvenPing(record, now) })
 		}
 	}()
 	if !recorded {
 		outcome = DkModSet(outcome, "reason", "ledger-locked")
 	}
-	return append(pyx.JsonObj{{K: "fired", V: true}}, outcome...)
+	return append(pyx.Dict{{K: "fired", V: true}}, outcome...)
 }
 
 // kwReserve appends the firing row under the held writer lock, then cancels
 // it when the preference or the session changed (fire_headless's try block).
-func (c *DkModCtx) kwReserve(w *dkModWriter, latch string, common pyx.JsonObj, now, fallback float64, live func() bool) (res pyx.JsonObj) {
+func (c *DkModCtx) kwReserve(w *dkModWriter, latch string, common pyx.Dict, now, fallback float64, live func() bool) (res pyx.Dict) {
 	if dkModTryIf(func() { res = c.kwReserveRows(w, latch, common, now, fallback, live) }, dkKwOSFamily) != "" {
 		// except OSError: drop the latch (it may be gone already), no spend
 		if err := os.Remove(latch); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -368,8 +368,8 @@ func (c *DkModCtx) kwReserve(w *dkModWriter, latch string, common pyx.JsonObj, n
 }
 
 // kwReserveRows is kwReserve's try block.
-func (c *DkModCtx) kwReserveRows(w *dkModWriter, latch string, common pyx.JsonObj, now, fallback float64, live func() bool) pyx.JsonObj {
-	row := append(append(pyx.JsonObj(nil), common...), pyx.JsonKV{K: "status", V: "firing"}, pyx.JsonKV{K: "ts", V: now}, pyx.JsonKV{K: "est_cost_usd", V: fallback})
+func (c *DkModCtx) kwReserveRows(w *dkModWriter, latch string, common pyx.Dict, now, fallback float64, live func() bool) pyx.Dict {
+	row := append(append(pyx.Dict(nil), common...), pyx.DictItem{K: "status", V: "firing"}, pyx.DictItem{K: "ts", V: now}, pyx.DictItem{K: "est_cost_usd", V: fallback})
 	DkModAppend(c.LedgerPath(), row)
 	w.VerifySpend()
 	reason := "session-changed"
@@ -377,7 +377,7 @@ func (c *DkModCtx) kwReserveRows(w *dkModWriter, latch string, common pyx.JsonOb
 		reason = dkKwSafeStr(c.kwPreferenceDisabled, "settings-disabled")
 	}
 	if reason != "" {
-		DkModAppend(c.LedgerPath(), append(append(pyx.JsonObj(nil), common...), pyx.JsonKV{K: "status", V: "cancelled"}, pyx.JsonKV{K: "ts", V: now}))
+		DkModAppend(c.LedgerPath(), append(append(pyx.Dict(nil), common...), pyx.DictItem{K: "status", V: "cancelled"}, pyx.DictItem{K: "ts", V: now}))
 		if err := os.Remove(latch); err != nil {
 			DkModRaiseOS(err, true)
 		}
@@ -387,7 +387,7 @@ func (c *DkModCtx) kwReserveRows(w *dkModWriter, latch string, common pyx.JsonOb
 }
 
 // kwRecord is one pass of the recording loop: false when the lock is not held.
-func (c *DkModCtx) kwRecord(common, outcome pyx.JsonObj, now float64) bool {
+func (c *DkModCtx) kwRecord(common, outcome pyx.Dict, now float64) bool {
 	var w *dkModWriter
 	if !dkKwSafeBool(func() bool { w = c.WriterLock(); return true }, false) {
 		return false
@@ -396,16 +396,16 @@ func (c *DkModCtx) kwRecord(common, outcome pyx.JsonObj, now float64) bool {
 	if !w.Ok {
 		return false
 	}
-	row := append(append(pyx.JsonObj(nil), common...), outcome...)
-	DkModAppend(c.LedgerPath(), append(row, pyx.JsonKV{K: "ts", V: max(now, platform.PtNow())}))
+	row := append(append(pyx.Dict(nil), common...), outcome...)
+	DkModAppend(c.LedgerPath(), append(row, pyx.DictItem{K: "ts", V: max(now, platform.Now())}))
 	return true
 }
 
 // kwSettleLatch is fire_headless's finally: a proven, timed-out or
 // rate-limited ping clears the pending latch, anything else marks it failed.
-func (c *DkModCtx) kwSettleLatch(latch, actionID string, outcome pyx.JsonObj) {
-	reason, _ := pyx.PtQGet(outcome, "reason", "").(string)
-	if pyx.PtQGet(outcome, "proof", nil) == true || reason == "timeout" || reason == "rate-limited" {
+func (c *DkModCtx) kwSettleLatch(latch, actionID string, outcome pyx.Dict) {
+	reason, _ := pyx.DictGetOr(outcome, "reason", "").(string)
+	if pyx.DictGetOr(outcome, "proof", nil) == true || reason == "timeout" || reason == "rate-limited" {
 		if err := os.Remove(latch); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			DkModRaiseOS(err, true)
 		}
@@ -422,14 +422,14 @@ func (c *DkModCtx) kwSettleLatch(latch, actionID string, outcome pyx.JsonObj) {
 }
 
 // kwHeadlessDecision is _headless_decision(facade, record, now, env, meters, rows).
-func (c *DkModCtx) KwHeadlessDecision(record pyx.JsonObj, now float64, five, week any, rows []pyx.JsonObj) pyx.JsonObj {
+func (c *DkModCtx) KwHeadlessDecision(record pyx.Dict, now float64, five, week any, rows []pyx.Dict) pyx.Dict {
 	last := DkKwGet(record, "last_turn_ts")
 	sinceTurn := now - dkKwArith(last)
 	sid := DkKwGet(record, "session_id")
 	found, best := false, 0.0
 	for _, r := range rows {
-		if !DkModEq(pyx.PtQGet(r, "session_id", nil), sid) || !DkModStrIs(pyx.PtQGet(r, "action", nil), "warm") ||
-			!DkModStrIs(pyx.PtQGet(r, "status", nil), "ok") || pyx.PtQGet(r, "proof", nil) == false {
+		if !DkModEq(pyx.DictGetOr(r, "session_id", nil), sid) || !DkModStrIs(pyx.DictGetOr(r, "action", nil), "warm") ||
+			!DkModStrIs(pyx.DictGetOr(r, "status", nil), "ok") || pyx.DictGetOr(r, "proof", nil) == false {
 			continue
 		}
 		ts := DkModFloat(DkKwGet(r, "ts"))
@@ -446,10 +446,10 @@ func (c *DkModCtx) KwHeadlessDecision(record pyx.JsonObj, now float64, five, wee
 	}
 	sinceCache := now - lastPing
 	if sinceCache < float64(dkKwBuckets[0]) {
-		return pyx.JsonObj{{K: "action", V: "stop"}, {K: "reason", V: "not-due"}}
+		return pyx.Dict{{K: "action", V: "stop"}, {K: "reason", V: "not-due"}}
 	}
 	if sinceCache >= DkKwLifetime-15 {
-		return pyx.JsonObj{{K: "action", V: "stop"}, {K: "reason", V: "cache-expired"}}
+		return pyx.Dict{{K: "action", V: "stop"}, {K: "reason", V: "cache-expired"}}
 	}
 	ctx := DkKwGet(record, "prefix_proxy")
 	model := DkKwGet(record, "model")
@@ -470,7 +470,7 @@ func (c *DkModCtx) kwResolveClaudeBin() string {
 	}
 	home, ok := platform.UserHome()
 	if !ok {
-		pyx.PtQFail("Path.home() this port does not resolve")
+		pyx.Fail("Path.home() this port does not resolve")
 	}
 	cands := []string{filepath.Join(home, ".claude", "local", "claude"), `\opt\homebrew\bin\claude`,
 		`\usr\local\bin\claude`, filepath.Join(home, ".local", "bin", "claude")}
@@ -496,7 +496,7 @@ func (c *DkModCtx) kwResolveClaudeBin() string {
 func (c *DkModCtx) kwExtractCwd(tpV any) string {
 	tp, ok := tpV.(string)
 	if !ok {
-		pyx.PtQFail("transcript_path of an unusual type")
+		pyx.Fail("transcript_path of an unusual type")
 	}
 	data, err := os.ReadFile(tp)
 	if err != nil {
@@ -510,15 +510,15 @@ func (c *DkModCtx) kwExtractCwd(tpV any) string {
 		if line == "" {
 			continue
 		}
-		v, jerr := pyx.JsonLoads(line)
+		v, jerr := pyx.Loads(line)
 		if jerr == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("transcript JSON this port cannot judge")
+			pyx.Fail("transcript JSON this port cannot judge")
 		}
-		rec, isD := v.(pyx.JsonObj)
+		rec, isD := v.(pyx.Dict)
 		if jerr != nil || !isD {
 			continue
 		}
-		cwd, isS := pyx.PtQGet(rec, "cwd", nil).(string)
+		cwd, isS := pyx.DictGetOr(rec, "cwd", nil).(string)
 		if !isS || pyx.StripSpace(cwd) == "" {
 			continue
 		}
@@ -544,7 +544,7 @@ func (c *DkModCtx) kwCwdContained(resolved string) bool {
 	rp := platform.ResolveLoose(resolved)
 	home, ok := platform.UserHome()
 	if !ok {
-		pyx.PtQFail("Path.home() this port does not resolve")
+		pyx.Fail("Path.home() this port does not resolve")
 	}
 	roots := []string{platform.ResolveLoose(home)}
 	if v, _ := c.Env("TMPDIR"); v != "" {
@@ -750,13 +750,13 @@ func dkKwBigInt(v any) (*big.Int, bool) {
 
 // dkKwProofOK is keepwarm_auto.proof_ok(usage, context_tokens), exact for any int.
 func dkKwProofOK(usage, ctxV any) bool {
-	u, isD := usage.(pyx.JsonObj)
+	u, isD := usage.(pyx.Dict)
 	ctx, okC := dkKwBigInt(ctxV)
 	if !isD || !okC || ctx.Sign() <= 0 {
 		return false
 	}
-	read, okR := dkKwBigInt(pyx.PtQGet(u, "cache_read_input_tokens", nil))
-	write, okW := dkKwBigInt(pyx.PtQGet(u, "cache_creation_input_tokens", nil))
+	read, okR := dkKwBigInt(pyx.DictGetOr(u, "cache_read_input_tokens", nil))
+	write, okW := dkKwBigInt(pyx.DictGetOr(u, "cache_creation_input_tokens", nil))
 	if !okR || !okW || write.Sign() < 0 {
 		return false
 	}
@@ -765,8 +765,8 @@ func dkKwProofOK(usage, ctxV any) bool {
 }
 
 // kwRunPing is _run_ping(facade, None, command, cwd, env, context, fallback_cost).
-func (c *DkModCtx) kwRunPing(command []string, cwd string, env []string, ctxV any, fallback float64) pyx.JsonObj {
-	row := pyx.JsonObj{{K: "status", V: "error"}, {K: "reason", V: "unproved-cache-read"}, {K: "proof", V: false}, {K: "cost_usd", V: fallback}}
+func (c *DkModCtx) kwRunPing(command []string, cwd string, env []string, ctxV any, fallback float64) pyx.Dict {
+	row := pyx.Dict{{K: "status", V: "error"}, {K: "reason", V: "unproved-cache-read"}, {K: "proof", V: false}, {K: "cost_usd", V: fallback}}
 	res, err := c.dkKwExec(command, cwd, env, dkKwPingTimeout*time.Second)
 	if err == ErrSsMisc2Timeout {
 		return DkModSet(DkModSet(row, "status", "timeout"), "reason", "timeout")
@@ -774,13 +774,13 @@ func (c *DkModCtx) kwRunPing(command []string, cwd string, env []string, ctxV an
 	if err != nil {
 		return row // OSError: the row stays as it is
 	}
-	data := pyx.JsonObj{}
-	if v, jerr := pyx.JsonLoads(dkKwDecodeReplace(res.Stdout)); jerr == nil {
-		if o, isD := v.(pyx.JsonObj); isD {
+	data := pyx.Dict{}
+	if v, jerr := pyx.Loads(dkKwDecodeReplace(res.Stdout)); jerr == nil {
+		if o, isD := v.(pyx.Dict); isD {
 			data = o
 		}
 	} // pyx.ErrPyJSONUnsure reads as {} too: an unproved ping (fail closed)
-	switch x := pyx.PtQGet(data, "total_cost_usd", nil).(type) {
+	switch x := pyx.DictGetOr(data, "total_cost_usd", nil).(type) {
 	case float64:
 		if DkModFinite64(x) && x > 0 {
 			row = DkModSet(row, "cost_usd", x)
@@ -801,27 +801,27 @@ func (c *DkModCtx) kwRunPing(command []string, cwd string, env []string, ctxV an
 			}
 		}
 	}
-	usage := pyx.PtQGet(data, "usage", nil)
-	isErr := pyx.PtQGet(data, "is_error", nil) == true
+	usage := pyx.DictGetOr(data, "usage", nil)
+	isErr := pyx.DictGetOr(data, "is_error", nil) == true
 	proof := res.Rc == 0 && !isErr && dkKwProofOK(usage, ctxV)
 	row = DkModSet(row, "proof", proof)
 	if proof {
-		u := usage.(pyx.JsonObj)
+		u := usage.(pyx.Dict)
 		row = DkModSet(DkModSet(row, "status", "ok"), "reason", "proved")
-		return append(row, pyx.JsonKV{K: "cache_read", V: pyx.PtQGet(u, "cache_read_input_tokens", nil)},
-			pyx.JsonKV{K: "cache_write", V: pyx.PtQGet(u, "cache_creation_input_tokens", nil)})
+		return append(row, pyx.DictItem{K: "cache_read", V: pyx.DictGetOr(u, "cache_read_input_tokens", nil)},
+			pyx.DictItem{K: "cache_write", V: pyx.DictGetOr(u, "cache_creation_input_tokens", nil)})
 	}
 	if res.Rc == 0 && !isErr {
 		return row
 	}
-	if u, isD := usage.(pyx.JsonObj); isD {
+	if u, isD := usage.(pyx.Dict); isD {
 		for _, k := range []string{"cache_read_input_tokens", "cache_creation_input_tokens"} {
-			if n, isInt := dkKwBigInt(pyx.PtQGet(u, k, nil)); isInt && n.Sign() > 0 {
+			if n, isInt := dkKwBigInt(pyx.DictGetOr(u, k, nil)); isInt && n.Sign() > 0 {
 				return row // the cache was used: not a rate limit
 			}
 		}
 	}
-	fields := []any{pyx.PtQGet(data, "errors", nil), pyx.PtQGet(data, "result", nil), pyx.PtQGet(data, "error", nil),
+	fields := []any{pyx.DictGetOr(data, "errors", nil), pyx.DictGetOr(data, "result", nil), pyx.DictGetOr(data, "error", nil),
 		dkKwDecodeReplace(res.Stderr)}
 	for _, f := range fields {
 		if pyx.ReSearch(dkKwRateRe(), DkModHead(dkKwPyStr(f), 4096)) != nil {
@@ -867,7 +867,7 @@ func dkKwRepr(v any) string {
 			parts[i] = dkKwRepr(e)
 		}
 		return "[" + strings.Join(parts, ", ") + "]"
-	case pyx.JsonObj:
+	case pyx.Dict:
 		parts := make([]string, len(x))
 		for i, kv := range x {
 			parts[i] = dkKwReprStr(kv.K) + ": " + dkKwRepr(kv.V)
@@ -915,7 +915,7 @@ func dkKwReprStr(s string) string {
 // ---- after a proven ping ------------------------------------------------------------
 
 // kwTrackProvenPing is _track_proven_ping(facade, record, now).
-func (c *DkModCtx) kwTrackProvenPing(record pyx.JsonObj, now float64) {
+func (c *DkModCtx) kwTrackProvenPing(record pyx.Dict, now float64) {
 	f := c.StateLock()
 	if f == nil {
 		return
@@ -931,23 +931,23 @@ func (c *DkModCtx) kwTrackProvenPing(record pyx.JsonObj, now float64) {
 		}
 	}
 	var fired []any
-	if pf := pyx.PtQGet(found, "pings_fired", nil); pyx.PtQTruthy(pf) {
+	if pf := pyx.DictGetOr(found, "pings_fired", nil); pyx.PtQTruthy(pf) {
 		fired = dkModSplat(pf)
 	}
-	row := DkModSet(append(pyx.JsonObj(nil), found...), "auto_warm", true)
+	row := DkModSet(append(pyx.Dict(nil), found...), "auto_warm", true)
 	DkModAppend(c.SidecarPath(), DkModSet(row, "pings_fired", append(fired, now)))
 }
 
 // dkKwSamePause is keepwarm_safety.same_pause(existing, record).
-func dkKwSamePause(existing, record pyx.JsonObj) (same bool) {
-	et, hasE := pyx.JsonObjGet(existing, "terminal_turn")
-	rt, hasR := pyx.JsonObjGet(record, "terminal_turn")
+func dkKwSamePause(existing, record pyx.Dict) (same bool) {
+	et, hasE := pyx.DictGet(existing, "terminal_turn")
+	rt, hasR := pyx.DictGet(record, "terminal_turn")
 	if hasE && hasR {
 		return DkModEq(et, rt)
 	}
 	// except (KeyError, TypeError, ValueError): False
 	dkModTryOnly(func() {
-		a := DkModFloat(DkModOr(pyx.PtQGet(existing, "transcript_mtime", nil), int64(0)))
+		a := DkModFloat(DkModOr(pyx.DictGetOr(existing, "transcript_mtime", nil), int64(0)))
 		if !(math.Abs(a-dkKwArith(DkKwGet(record, "transcript_mtime"))) < 0.001) {
 			return
 		}
@@ -988,7 +988,7 @@ func (c *DkModCtx) kwEndedSince(sid string, armedAt any) bool {
 		}
 		stamp, valid, sure := pyx.ParseFloatStr(DkModUniversal(string(data)))
 		if !sure {
-			pyx.PtQFail("an end marker float() this port does not judge")
+			pyx.Fail("an end marker float() this port does not judge")
 		}
 		if !valid || !DkModFinite64(stamp) {
 			return true
@@ -1021,42 +1021,42 @@ func (c *DkModCtx) kwStatusBarState(path string) (lifetime, model string) {
 			return
 		}
 		if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF || bytes.IndexByte(raw[:min(4, len(raw))], 0) >= 0 {
-			pyx.PtQFail("json.loads(bytes) encoding detection")
+			pyx.Fail("json.loads(bytes) encoding detection")
 		}
 		if !utf8.Valid(raw) {
 			for i := 0; i+1 < len(raw); i++ {
 				if raw[i] == 0xED && raw[i+1] >= 0xA0 && raw[i+1] <= 0xBF {
-					pyx.PtQFail("a surrogate that surrogatepass would decode")
+					pyx.Fail("a surrogate that surrogatepass would decode")
 				}
 			}
 			return // UnicodeDecodeError
 		}
-		v, jerr := pyx.JsonLoads(string(raw))
+		v, jerr := pyx.Loads(string(raw))
 		if jerr == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("transcript JSON this port cannot judge")
+			pyx.Fail("transcript JSON this port cannot judge")
 		}
-		rec, isD := v.(pyx.JsonObj)
-		if jerr != nil || !isD || !DkModStrIs(pyx.PtQGet(rec, "type", nil), "assistant") {
+		rec, isD := v.(pyx.Dict)
+		if jerr != nil || !isD || !DkModStrIs(pyx.DictGetOr(rec, "type", nil), "assistant") {
 			return
 		}
-		if pyx.PtQGet(rec, "isSidechain", nil) == true || pyx.PtQTruthy(pyx.PtQGet(rec, "agentId", nil)) {
+		if pyx.DictGetOr(rec, "isSidechain", nil) == true || pyx.PtQTruthy(pyx.DictGetOr(rec, "agentId", nil)) {
 			return
 		}
-		msg, isD := pyx.PtQGet(rec, "message", nil).(pyx.JsonObj)
-		if !isD || DkModStrIs(pyx.PtQGet(msg, "model", nil), "<synthetic>") {
+		msg, isD := pyx.DictGetOr(rec, "message", nil).(pyx.Dict)
+		if !isD || DkModStrIs(pyx.DictGetOr(msg, "model", nil), "<synthetic>") {
 			return
 		}
 		if model == "" {
-			if m, isS := pyx.PtQGet(msg, "model", nil).(string); isS && m != "" {
+			if m, isS := pyx.DictGetOr(msg, "model", nil).(string); isS && m != "" {
 				model = m
 			}
 		}
-		u, isD := pyx.PtQGet(msg, "usage", nil).(pyx.JsonObj)
+		u, isD := pyx.DictGetOr(msg, "usage", nil).(pyx.Dict)
 		if !isD || len(u) == 0 {
 			return
 		}
 		if lastTS == nil {
-			lastTS = quality.KeepwarmEpoch(c.E.Env, pyx.PtQGet(rec, "timestamp", nil))
+			lastTS = quality.KeepwarmEpoch(c.E.Env, pyx.DictGetOr(rec, "timestamp", nil))
 		}
 		if lifetime == "" {
 			kind := "unknown" // except (TypeError, ValueError, OverflowError)

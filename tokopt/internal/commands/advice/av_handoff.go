@@ -20,9 +20,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// AvExit ends a command. Exit 75 comes with one line on stderr; the caller
+// Exit ends a command. Exit 75 comes with one line on stderr; the caller
 // still decides what to do with the code.
-func AvExit(command string, code int) {
+func Exit(command string, code int) {
 	if code == keepwarm.DmExitHandoff && command != "hook" {
 		why := pyx.AvWhy
 		if why == "" {
@@ -34,9 +34,9 @@ func AvExit(command string, code int) {
 	os.Exit(code)
 }
 
-// AvGlobalArgs takes --context-size N out of argv, wherever it stands, as
+// GlobalArgs takes --context-size N out of argv, wherever it stands, as
 // cli.main does for every measure.py command. The other scripts keep theirs.
-func AvGlobalArgs(argv []string) []string {
+func GlobalArgs(argv []string) []string {
 	out := argv[:1:1]
 	var size int64
 	for i := 1; i < len(argv); i++ {
@@ -49,9 +49,9 @@ func AvGlobalArgs(argv []string) []string {
 		switch {
 		case !sure:
 			pyx.AvWhy = "a --context-size value int() may read differently"
-			AvExit("--context-size", keepwarm.DmExitHandoff)
+			Exit("--context-size", keepwarm.DmExitHandoff)
 		case !valid:
-			_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), "[Error] Invalid --context-size value: "+argv[i]+"\n")
+			_, _ = io.WriteString(platform.TextStdout(os.Stdout), "[Error] Invalid --context-size value: "+argv[i]+"\n")
 			os.Exit(1)
 		}
 		size = v

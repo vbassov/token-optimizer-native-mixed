@@ -26,7 +26,7 @@ func (t ptTextWriter) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func PtTextStdout(w io.Writer) io.Writer { return ptTextWriter{w} }
+func TextStdout(w io.Writer) io.Writer { return ptTextWriter{w} }
 
 // HookTrace is a test hook (tokopt/rehearsal.ps1): it records
 // which path was taken.
@@ -93,7 +93,7 @@ func ReadHookInput(f *os.File, capBytes int, silence, total time.Duration) *Hook
 func RgSafe(attempt func() bool) (ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			PtHandOff("panic")
+			HandOff("panic")
 			ok = false
 		}
 	}()
@@ -130,17 +130,17 @@ func ParseHookPayload(data []byte) (map[string]json.RawMessage, bool) {
 	return m, true
 }
 
-// PtParsePayload decodes a hook payload read to EOF (hook_io semantics:
+// ParsePayload decodes a hook payload read to EOF (hook_io semantics:
 // empty -> {}, non-object -> {} with a stderr line, which this port leaves to
 // Python).
-func PtParsePayload(data []byte) (map[string]any, bool) {
+func ParsePayload(data []byte) (map[string]any, bool) {
 	if len(bytes.TrimSpace(data)) == 0 {
 		return map[string]any{}, len(data) == 0
 	}
 	if _, ok := ParseHookPayload(data); !ok {
 		return nil, false
 	}
-	if !pyx.PtSurrogatesPaired(data) || pyx.PtDepth(data) > pyx.PtMaxDepth {
+	if !pyx.SurrogatesPaired(data) || pyx.Depth(data) > pyx.MaxDepth {
 		return nil, false
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -152,14 +152,14 @@ func PtParsePayload(data []byte) (map[string]any, bool) {
 	return m, true
 }
 
-// PtDeadline is the runner's HookDeadline: at expiry the process writes the
+// Deadline is the runner's HookDeadline: at expiry the process writes the
 // notice, gives the late answer (startPtAnswerDeadline) and exits 0.
-type PtDeadline struct {
+type Deadline struct {
 	Start time.Time
 	Total float64
 	Timer *time.Timer
 }
 
-func (d *PtDeadline) Remaining() float64 {
+func (d *Deadline) Remaining() float64 {
 	return min(d.Total, max(0, d.Total-time.Since(d.Start).Seconds()))
 }

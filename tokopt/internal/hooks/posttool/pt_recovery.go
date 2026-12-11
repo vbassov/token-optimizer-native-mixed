@@ -13,8 +13,8 @@ import (
 var ptExpandValueFlags = map[string]bool{"--session": true, "--lines": true, "--start": true, "--chars": true,
 	"--match": true, "--context": true, "--skip": true}
 
-// PtExpandWord is re.fullmatch(r'[a-zA-Z0-9_-]+', s).
-func PtExpandWord(s string) bool {
+// ExpandWord is re.fullmatch(r'[a-zA-Z0-9_-]+', s).
+func ExpandWord(s string) bool {
 	if s == "" {
 		return false
 	}
@@ -34,7 +34,7 @@ func ptExpandTailOK(tokens []string) bool {
 		return false
 	}
 	key := strings.TrimSuffix(tokens[0], "]")
-	if strings.HasPrefix(key, "-") || !PtExpandWord(key) {
+	if strings.HasPrefix(key, "-") || !ExpandWord(key) {
 		return false
 	}
 	rest := append([]string(nil), tokens[1:]...)
@@ -48,7 +48,7 @@ func ptExpandTailOK(tokens []string) bool {
 		}
 		value := rest[i+1]
 		if flag == "--session" {
-			if !PtExpandWord(value) {
+			if !ExpandWord(value) {
 				return false
 			}
 		} else if strings.ContainsAny(value, "$`") {

@@ -88,7 +88,7 @@ func ptHoldoutStored(snap, sid, decided string, share float64) (string, bool) {
 	if store.MkdirLeafMode(snap, 0o700) != nil {
 		return "", false
 	}
-	db, err := platform.SqlConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
+	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), 50*time.Millisecond, false)
 	if err != nil {
 		return "", false
 	}
@@ -116,7 +116,7 @@ func ptHoldoutStored(snap, sid, decided string, share float64) (string, bool) {
 		ptHoldoutSweep(snap, db)
 		return arm, true
 	}
-	assigned := pyx.PtPyNowISO(time.Now())
+	assigned := pyx.PyNowISO(time.Now())
 	if pending, found := ptHoldoutClaim(snap, sid, decided, share); found {
 		decided, share, assigned = pending.arm, pending.share, pending.assignedAt
 	}
@@ -144,17 +144,17 @@ func ptHoldoutRead(snap, sid string) (ptHoldoutPick, bool) {
 	if err != nil {
 		return none, false
 	}
-	v, err := pyx.JsonLoads(string(data))
+	v, err := pyx.Loads(string(data))
 	if err != nil {
 		return none, false
 	}
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok {
 		return none, false
 	}
-	av, _ := pyx.JsonObjGet(o, "arm")
-	sv, _ := pyx.JsonObjGet(o, "share")
-	tv, hasAt := pyx.JsonObjGet(o, "assigned_at")
+	av, _ := pyx.DictGet(o, "arm")
+	sv, _ := pyx.DictGet(o, "share")
+	tv, hasAt := pyx.DictGet(o, "assigned_at")
 	arm, _ := av.(string)
 	share, err := strconv.ParseFloat(fmt.Sprint(sv), 64)
 	at, isStr := tv.(string)
@@ -182,12 +182,12 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 	if found, ok := ptHoldoutRead(snap, sid); ok {
 		return found, true
 	}
-	pick := ptHoldoutPick{arm, share, pyx.PtPyNowISO(time.Now())}
+	pick := ptHoldoutPick{arm, share, pyx.PyNowISO(time.Now())}
 	// The temp keeps the .candidate-<pid>-<hex>.tmp name ptHoldoutSweep knows.
 	tmpName := func() string {
 		return filepath.Join(root, ".candidate-"+strconv.Itoa(os.Getpid())+"-"+store.PtUUID4Hex()+".tmp")
 	}
-	body := pyx.JsonDumps(pyx.JsonObj{{K: "arm", V: arm}, {K: "share", V: share}, {K: "assigned_at", V: pick.assignedAt}}, true, false)
+	body := pyx.Dumps(pyx.Dict{{K: "arm", V: arm}, {K: "share", V: share}, {K: "assigned_at", V: pick.assignedAt}}, true, false)
 	if platform.WriteFileAtomicVia(filepath.Join(root, sid+".json"), tmpName, []byte(body), 0o600, platform.PtSyncStrict) != nil {
 		return ptHoldoutPick{}, false
 	}
@@ -195,7 +195,7 @@ func ptHoldoutClaim(snap, sid, arm string, share float64) (ptHoldoutPick, bool) 
 }
 
 // ptHoldoutSweep reclaims aged candidates already committed to the ledger.
-func ptHoldoutSweep(snap string, db *platform.SqlDB) {
+func ptHoldoutSweep(snap string, db *platform.SQLDB) {
 	root := filepath.Join(snap, ".holdout-pending")
 	if st, err := os.Stat(root); err != nil || !st.IsDir() {
 		return
@@ -312,7 +312,7 @@ func ptHoldoutShadow(command, stdout string, isError bool, sessionEnv string) (*
 	if packed == "" || packed == cleaned || before == 0 || 1.0-float64(after)/float64(before) < 0.10 {
 		return nil, true
 	}
-	red, ok := redact.RedactCredentials(command, false)
+	red, ok := redact.Credentials(command, false)
 	if !ok || !quality.PtCompressionLogSure() {
 		return nil, false
 	}

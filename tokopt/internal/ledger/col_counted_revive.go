@@ -29,7 +29,7 @@ type colRevSession struct {
 	path any    // jsonl_path as stored
 }
 
-func colCtdReconcile(e *store.ColEnv, db *platform.SqlDB) {
+func colCtdReconcile(e *store.ColEnv, db *platform.SQLDB) {
 	path := filepath.Join(e.SnapDir, "diagnostics", "first_read_pending.jsonl")
 	if !ColIsFile(path) {
 		return
@@ -38,16 +38,16 @@ func colCtdReconcile(e *store.ColEnv, db *platform.SqlDB) {
 	if err != nil || !utf8.Valid(raw) {
 		return // OSError / UnicodeDecodeError: `except Exception` -> 0
 	}
-	var pending []pyx.JsonObj
+	var pending []pyx.Dict
 	for _, line := range strings.SplitAfter(quality.ColUniversalNewlines(string(raw)), "\n") {
 		if line == "" {
 			continue
 		}
-		v, err := pyx.JsonLoads(line)
+		v, err := pyx.Loads(line)
 		if errors.Is(err, pyx.ErrPyJSONUnsure) {
 			store.ColFail("counted_first_read_pending_json")
 		}
-		if o, ok := v.(pyx.JsonObj); ok && err == nil {
+		if o, ok := v.(pyx.Dict); ok && err == nil {
 			pending = append(pending, o)
 		}
 	}
@@ -92,7 +92,7 @@ func colCtdReconcile(e *store.ColEnv, db *platform.SqlDB) {
 		switch x := k.(type) {
 		case string:
 			matches = sessions[x]
-		case pyx.JsonObj, []any:
+		case pyx.Dict, []any:
 			return // unhashable key: TypeError -> 0
 		}
 		if !store.ColTruthy(ident) {
@@ -123,7 +123,7 @@ const (
 )
 
 // colRevConfirm is the per-row body of reconcile (lines 101-127).
-func colRevConfirm(db *platform.SqlDB, row pyx.JsonObj, ident string, m colRevSession) int {
+func colRevConfirm(db *platform.SQLDB, row pyx.Dict, ident string, m colRevSession) int {
 	transcript, ok := m.path.(string)
 	if !ok {
 		store.ColFail("counted_first_read_path_type")
@@ -228,7 +228,7 @@ func colRevConfirm(db *platform.SqlDB, row pyx.JsonObj, ident string, m colRevSe
 	return colRevWritten
 }
 
-func colRevKey(o pyx.JsonObj, k string) (any, bool) {
+func colRevKey(o pyx.Dict, k string) (any, bool) {
 	for _, kv := range o {
 		if kv.K == k {
 			return kv.V, true
@@ -240,7 +240,7 @@ func colRevKey(o pyx.JsonObj, k string) (any, bool) {
 // ColRevHashable: a json.loads value usable as a set member / dict key.
 func ColRevHashable(v any) bool {
 	switch v.(type) {
-	case pyx.JsonObj, []any:
+	case pyx.Dict, []any:
 		return false
 	}
 	return true
@@ -259,7 +259,7 @@ func colRevHashEq(v any, token string) bool {
 // container's repr holds the needle exactly when one of its strings does.
 func colRevContains(v any, needle string) bool {
 	switch x := v.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if strings.Contains(kv.K, needle) || colRevContains(kv.V, needle) {
 				return true
@@ -286,9 +286,9 @@ func colRevStrOrEmpty(v any) any {
 }
 
 // colRevBlocks is first_read_outcomes._blocks(row).
-func colRevBlocks(row pyx.JsonObj) []any {
-	msg := ColOr(ColCtdGet(row, "message"), pyx.JsonObj{})
-	m, ok := msg.(pyx.JsonObj)
+func colRevBlocks(row pyx.Dict) []any {
+	msg := ColOr(ColCtdGet(row, "message"), pyx.Dict{})
+	m, ok := msg.(pyx.Dict)
 	if !ok {
 		return nil
 	}
@@ -298,11 +298,11 @@ func colRevBlocks(row pyx.JsonObj) []any {
 
 // ColRevDict is `(row.get(k) or {})` used with .get: ok=false is the
 // AttributeError of a truthy non-dict.
-func ColRevDict(v any) (pyx.JsonObj, bool) {
+func ColRevDict(v any) (pyx.Dict, bool) {
 	if !store.ColTruthy(v) {
-		return pyx.JsonObj{}, true
+		return pyx.Dict{}, true
 	}
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	return o, ok
 }
 
@@ -317,7 +317,7 @@ func ColRevLines(raw []byte) [][]byte {
 // colRevInspect is inspect(read_transcript(path), exposure)["confirmed"]
 // (window 10). status: colRevNext for an OSError / TypeError (the row is
 // skipped), colRevAbort for an AttributeError (reconcile returns).
-func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status int) {
+func colRevInspect(path string, exposure pyx.Dict) (confirmed bool, status int) {
 	const window = 10
 	tokenV := ColCtdGet(exposure, "tool_use_id")
 	arm, _ := ColCtdGet(exposure, "arm").(string)
@@ -356,7 +356,7 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 		if errors.Is(jerr, pyx.ErrPyJSONUnsure) {
 			store.ColFail("counted_first_read_transcript_json")
 		}
-		row, ok := v.(pyx.JsonObj)
+		row, ok := v.(pyx.Dict)
 		if jerr != nil || !ok {
 			continue
 		}
@@ -365,7 +365,7 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 		exposureTurn := false
 		if !started {
 			for _, b := range blocks {
-				bo, ok := b.(pyx.JsonObj)
+				bo, ok := b.(pyx.Dict)
 				if ok && ColCtdJSONEqStr(ColCtdGet(bo, "type"), "tool_use") && ColCtdJSONEqStr(ColCtdGet(bo, "name"), "Read") &&
 					store.ColTruthy(ColCtdGet(bo, "id")) && hashEq(ColCtdGet(bo, "id")) {
 					started = true
@@ -422,7 +422,7 @@ func colRevInspect(path string, exposure pyx.JsonObj) (confirmed bool, status in
 			}
 		}
 		for _, b := range blocks {
-			bo, ok := b.(pyx.JsonObj)
+			bo, ok := b.(pyx.Dict)
 			if !ok {
 				continue
 			}

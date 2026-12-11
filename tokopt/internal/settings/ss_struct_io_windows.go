@@ -11,7 +11,7 @@ package settings
 //
 // A Python exception that a caller's `except Exception` swallows is modelled
 // as a panic(dbcore.SsStructRaise{}) recovered by SsStructCatch; whatever this port
-// cannot reproduce exactly is pyx.PtQFail (the hook goes to Python).
+// cannot reproduce exactly is pyx.Fail (the hook goes to Python).
 
 import (
 	"encoding/json"
@@ -33,7 +33,7 @@ import (
 func SsStructRaiseNow(what string) { panic(dbcore.SsStructRaise{What: what}) }
 
 // SsStructCatch runs fn; raised reports an dbcore.SsStructRaise (other panics,
-// pyx.PtQFail included, go on up).
+// pyx.Fail included, go on up).
 func SsStructCatch(fn func()) (raised bool) {
 	_, raised = platform.CatchAs[dbcore.SsStructRaise](fn)
 	return raised
@@ -159,7 +159,7 @@ func ssStructReadStrictHead(p string, n int) (string, bool) {
 	if utf8.RuneCountInString(head) > n {
 		return pyx.RuneHead(head, n), true
 	}
-	pyx.PtQFail("strict read past an invalid UTF-8 chunk")
+	pyx.Fail("strict read past an invalid UTF-8 chunk")
 	return "", false
 }
 
@@ -384,7 +384,7 @@ func SsStructNtJoin(a string, parts ...string) string {
 	out := a
 	for _, b := range parts {
 		if strings.HasPrefix(b, `\`) || strings.HasPrefix(b, "/") || filepath.VolumeName(b) != "" {
-			pyx.PtQFail("os.path.join with an absolute part")
+			pyx.Fail("os.path.join with an absolute part")
 		}
 		if out == "" || strings.HasSuffix(out, `\`) || strings.HasSuffix(out, "/") || (len(out) == 2 && out[1] == ':') {
 			out += b
@@ -428,7 +428,7 @@ type ssStructJSON struct {
 }
 
 func ssStructLoadJSON(path string) ssStructJSON {
-	f := platform.ReadJSONFile(path, platform.JsonFileOpts{})
+	f := platform.ReadJSONFile(path, platform.JSONFileOpts{})
 	out := ssStructJSON{state: f.State, v: f.V}
 	switch f.State {
 	case platform.JsonFileReadError:
@@ -441,7 +441,7 @@ func ssStructLoadJSON(path string) ssStructJSON {
 	case platform.JsonFileBadJSON:
 		out.exc = "JSONDecodeError"
 	case platform.JsonFileUnsure:
-		pyx.PtQFail("JSON this port cannot judge")
+		pyx.Fail("JSON this port cannot judge")
 	}
 	return out
 }
@@ -462,9 +462,9 @@ func SsStructReadJSONL(path string) []any {
 		if line == "" {
 			continue
 		}
-		v, err := pyx.JsonLoads(line)
+		v, err := pyx.Loads(line)
 		if err == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("structural ledger line this port cannot judge")
+			pyx.Fail("structural ledger line this port cannot judge")
 		}
 		if err != nil {
 			continue
@@ -478,17 +478,17 @@ func SsStructReadJSONL(path string) []any {
 
 // SsStructGet is d.get(k) of a row that must be a dict (AttributeError raises).
 func SsStructGet(row any, k string) any {
-	d, ok := row.(pyx.JsonObj)
+	d, ok := row.(pyx.Dict)
 	if !ok {
 		SsStructRaiseNow("AttributeError")
 	}
-	v, _ := pyx.JsonObjGet(d, k)
+	v, _ := pyx.DictGet(d, k)
 	return v
 }
 
 // SsStructItem is d[k] (KeyError raises).
-func SsStructItem(d pyx.JsonObj, k string) any {
-	v, ok := pyx.JsonObjGet(d, k)
+func SsStructItem(d pyx.Dict, k string) any {
+	v, ok := pyx.DictGet(d, k)
 	if !ok {
 		SsStructRaiseNow("KeyError")
 	}
@@ -516,7 +516,7 @@ func SsStructInt(v any) int64 {
 		if pyx.NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				pyx.PtQFail("int outside int64")
+				pyx.Fail("int outside int64")
 			}
 			return n
 		}
@@ -524,7 +524,7 @@ func SsStructInt(v any) int64 {
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			pyx.PtQFail("int() of a str this port cannot judge")
+			pyx.Fail("int() of a str this port cannot judge")
 		}
 		if !valid {
 			SsStructRaiseNow("ValueError")
@@ -569,16 +569,16 @@ func SsStructKey(v any) string {
 			return "n" + pyx.IntRepr(x)
 		}
 		return ssStructFloatKey(pyx.FloatOf(x))
-	case []any, pyx.JsonObj:
+	case []any, pyx.Dict:
 		SsStructRaiseNow("TypeError: unhashable")
 	}
-	pyx.PtQFail("hash of an unexpected type")
+	pyx.Fail("hash of an unexpected type")
 	return ""
 }
 
 func ssStructFloatKey(f float64) string {
 	if math.IsNaN(f) {
-		pyx.PtQFail("NaN as a key")
+		pyx.Fail("NaN as a key")
 	}
 	if math.IsInf(f, 0) {
 		return "f" + pyx.FloatStr(f)

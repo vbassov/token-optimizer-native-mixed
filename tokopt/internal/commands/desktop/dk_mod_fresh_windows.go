@@ -67,7 +67,7 @@ func globSession(c *keepwarm.DkModCtx, sid string) []string {
 		for _, f := range files {
 			if dkModGlobName(f.Name(), want) {
 				if strings.ContainsRune(f.Name(), utf8.RuneError) {
-					pyx.PtQFail("session file name with U+FFFD (maybe a lone surrogate)")
+					pyx.Fail("session file name with U+FFFD (maybe a lone surrogate)")
 				}
 				out = append(out, filepath.Join(dir, f.Name()))
 			}
@@ -113,28 +113,28 @@ func dkModColInt(v any) int64 {
 	case string:
 		return keepwarm.DkModIntOf(x)
 	}
-	pyx.PtQFail("api_calls of an unusual type")
+	pyx.Fail("api_calls of an unusual type")
 	return 0
 }
 
 // fresh is mod_fresh_booking.record(facade, event).
-func fresh(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
+func fresh(c *keepwarm.DkModCtx, ev pyx.Dict) (res pyx.Dict) {
 	defer dkModCatch(&res)
-	sid, ok1 := dkModID(pyx.PtQGet(ev, "session_id", nil))
-	ident, ok2 := dkModID(pyx.PtQGet(ev, "action_id", nil))
+	sid, ok1 := dkModID(pyx.DictGetOr(ev, "session_id", nil))
+	ident, ok2 := dkModID(pyx.DictGetOr(ev, "action_id", nil))
 	if !ok1 || !ok2 {
 		return dkModFail("invalid-identity")
 	}
-	uuid := pyx.PtExtractSessionUUID(sid)
+	uuid := pyx.ExtractSessionUUID(sid)
 	if uuid == "" {
 		return dkModFail("session-unjoinable")
 	}
-	tv, has := pyx.JsonObjGet(ev, "timestamp")
+	tv, has := pyx.DictGet(ev, "timestamp")
 	if !has {
 		keepwarm.DkModRaise("KeyError")
 	}
 	stamp := keepwarm.DkModFloat(tv)
-	tokV, hV := pyx.PtQGet(ev, "before_tokens", nil), pyx.PtQGet(ev, "handoff_tokens_estimate", nil)
+	tokV, hV := pyx.DictGetOr(ev, "before_tokens", nil), pyx.DictGetOr(ev, "handoff_tokens_estimate", nil)
 	var tok, hand int64
 	badTok, badHand := false, false
 	if tokV != nil {
@@ -154,7 +154,7 @@ func fresh(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 		tokens = &t
 	}
 
-	hint := pyx.PtQGet(ev, "transcript_path", nil)
+	hint := pyx.DictGetOr(ev, "transcript_path", nil)
 	pathStr, havePath := "", false
 	if pyx.PtQTruthy(hint) {
 		s, isS := hint.(string)
@@ -175,11 +175,11 @@ func fresh(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 			case err == nil:
 				usable = st.Mode().IsRegular() && st.Size() <= dkModMaxTranscript
 			case !os.IsNotExist(err):
-				pyx.PtQFail("is_file() of a path stat refuses") // 3.12 raises, 3.13 says False
+				pyx.Fail("is_file() of a path stat refuses") // 3.12 raises, 3.13 says False
 			}
 		}
 	}
-	var usage pyx.JsonObj
+	var usage pyx.Dict
 	var model any
 	var turns []ledger.ColCtdTurn
 	if usable {
@@ -189,7 +189,7 @@ func fresh(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 		turns = ledger.ColCtdWalk(p.Str, false).Turns
 	}
 	if stamp >= 253402300800 {
-		pyx.PtQFail("fromtimestamp(utc) beyond year 9999")
+		pyx.Fail("fromtimestamp(utc) beyond year 9999")
 	}
 	sec, us := dkModSplitStamp(stamp)
 	cutoff := time.Unix(sec, us*1000).UTC()
@@ -208,7 +208,7 @@ func fresh(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	if pyx.PtQTruthy(model) && tokens != nil && *tokens != 0 {
 		ms, isS := model.(string)
 		if !isS {
-			pyx.PtQFail("model id of an unusual type")
+			pyx.Fail("model id of an unusual type")
 		}
 		t := c.AllPrices().Tier(c.TierName())
 		card = dbcore.UpsExactCard(ms, dbcore.UpsPriceTables{Models: t.Models, Lc: t.Lc}, tokens)
@@ -216,7 +216,7 @@ func fresh(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 	switch model.(type) {
 	case nil, string:
 	default:
-		pyx.PtQFail("a model value bound as a SQL parameter")
+		pyx.Fail("a model value bound as a SQL parameter")
 	}
 	stampISO := dkModLocalISO(stamp)
 	start := cutoff.Add(-90 * 24 * time.Hour).Format("2006-01-02")
@@ -235,7 +235,7 @@ func fresh(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 				all = false
 			}
 		}
-		return pyx.JsonObj{{K: "ok", V: all}, {K: "duplicate", V: true}}
+		return pyx.Dict{{K: "ok", V: all}, {K: "duplicate", V: true}}
 	}
 	var calls []int64
 	if prior != nil && *prior != 0 {
@@ -284,5 +284,5 @@ func fresh(c *keepwarm.DkModCtx, ev pyx.JsonObj) (res pyx.JsonObj) {
 		keepwarm.DkModRaise("ValueError")
 	}
 	keepwarm.DkModDB(db.Commit())
-	return pyx.JsonObj{{K: "ok", V: true}, {K: "duplicate", V: false}, {K: "estimated_usd", V: estimate}, {K: "estimated_turns", V: estTurns}}
+	return pyx.Dict{{K: "ok", V: true}, {K: "duplicate", V: false}, {K: "estimated_usd", V: estimate}, {K: "estimated_turns", V: estTurns}}
 }

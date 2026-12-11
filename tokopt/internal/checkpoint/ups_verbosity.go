@@ -13,5 +13,5 @@ func PtSavingsRow(eventType string, tokens int64, cost float64, sid string, uuid
 	return &store.TrendsRow{Table: "savings_events",
 		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "session_uuid",
 			"detail", "model", "unjoinable", "origin"},
-		Vals: []any{pyx.PtPyNowISO(time.Now()), eventType, tokens, cost, sid, uuid, detail, model, unjoinable, origin}}
+		Vals: []any{pyx.PyNowISO(time.Now()), eventType, tokens, cost, sid, uuid, detail, model, unjoinable, origin}}
 }

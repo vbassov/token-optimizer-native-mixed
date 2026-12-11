@@ -52,10 +52,10 @@ type colFVCall struct {
 
 // colTBFixtureVoid is compression_fixture_void.collect(conn, _counted_event_utc,
 // CLAUDE_DIR / "projects", deadline_seconds) (-1 = None).
-func colTBFixtureVoid(e *store.ColEnv, db *platform.SqlDB, deadline float64) pyx.JsonObj {
+func colTBFixtureVoid(e *store.ColEnv, db *platform.SQLDB, deadline float64) pyx.Dict {
 	started := ledger.Monotonic(e)
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS compression_fixture_verdicts (event_id INTEGER PRIMARY KEY, verdict TEXT NOT NULL)")
-	cand := ColTBQuery(db, "SELECT c.id, c.timestamp, c.command_pattern FROM compression_events c "+
+	cand := TBQuery(db, "SELECT c.id, c.timestamp, c.command_pattern FROM compression_events c "+
 		"WHERE c.feature GLOB 'bash_compress*' AND COALESCE(c.session_id,'')='' AND COALESCE(c.session_uuid,'')='' "+
 		"AND c.model='unknown' AND COALESCE(c.command_pattern,'')!='' AND c.original_tokens > c.compressed_tokens "+
 		"AND NOT EXISTS (SELECT 1 FROM compression_fixture_verdicts v WHERE v.event_id=c.id) ORDER BY c.timestamp")
@@ -73,8 +73,8 @@ func colTBFixtureVoid(e *store.ColEnv, db *platform.SqlDB, deadline float64) pyx
 	}
 	counts := map[string]int{}
 	pending := 0
-	out := func() pyx.JsonObj {
-		return pyx.JsonObj{{K: "candidates", V: len(rows)}, {K: "fixture", V: counts["fixture"]}, {K: "located", V: counts["located"]},
+	out := func() pyx.Dict {
+		return pyx.Dict{{K: "candidates", V: len(rows)}, {K: "fixture", V: counts["fixture"]}, {K: "located", V: counts["located"]},
 			{K: "uncovered", V: counts["uncovered"]}, {K: "pending", V: pending}}
 	}
 	projects := filepath.Join(e.ClaudeDir, "projects")
@@ -201,13 +201,13 @@ func colFVMtimeUS(st os.FileInfo) int64 {
 var colFVStrptimeRX = pyx.LazyRe(`^([0-9]{4})-(1[0-2]|0[1-9]|[1-9])-(3[01]|[12][0-9]|0[1-9]|[1-9]| [1-9])[Tt]` +
 	`(2[0-3]|[0-1][0-9]|[0-9]):([0-5][0-9]|[0-9]):(6[0-1]|[0-5][0-9]|[0-9])$`)
 
-// ColFVStrptime parses str(stamp)[:19]; ok=false is the ValueError / TypeError.
-func ColFVStrptime(stamp any) (int64, bool) {
+// FVStrptime parses str(stamp)[:19]; ok=false is the ValueError / TypeError.
+func FVStrptime(stamp any) (int64, bool) {
 	s, isStr := stamp.(string)
 	if !isStr {
 		return 0, false // str() of None / a number / a container is never such a date
 	}
-	s = ColTailRunePrefix(s, 19)
+	s = TailRunePrefix(s, 19)
 	for i := 0; i < len(s); i++ {
 		if s[i] >= 0x80 {
 			store.ColFail("fixture_void_first_ts_unicode") // \d matches Unicode digits
@@ -274,10 +274,10 @@ func colFVFirstTS(path string) (int64, bool) {
 			}
 		} else {
 			var stamp any
-			if o, ok := v.(pyx.JsonObj); ok {
+			if o, ok := v.(pyx.Dict); ok {
 				stamp = ColGet(o, "timestamp")
 			}
-			if us, ok := ColFVStrptime(stamp); ok {
+			if us, ok := FVStrptime(stamp); ok {
 				return us, true
 			}
 		}
@@ -373,13 +373,13 @@ type colFVProof struct {
 }
 
 type colFVCheckpoint struct {
-	db         *platform.SqlDB
+	db         *platform.SQLDB
 	generation string
 	proofs     []colFVProof
 	digests    map[string]string
 }
 
-func colFVNewCheckpoint(db *platform.SqlDB, commands map[string]bool) *colFVCheckpoint {
+func colFVNewCheckpoint(db *platform.SQLDB, commands map[string]bool) *colFVCheckpoint {
 	keys := make([]string, 0, len(commands))
 	for k := range commands {
 		keys = append(keys, k)
@@ -391,7 +391,7 @@ func colFVNewCheckpoint(db *platform.SqlDB, commands map[string]bool) *colFVChec
 	}
 	colTBExec(db, "CREATE TABLE IF NOT EXISTS compression_fixture_scan_progress "+
 		"(path TEXT PRIMARY KEY, size INTEGER, mtime_ns INTEGER, sidechain INTEGER, generation TEXT, calls TEXT)")
-	return &colFVCheckpoint{db: db, generation: ledger.ColCtdSHA(pyx.JsonDumps(list, true, false)), digests: map[string]string{}}
+	return &colFVCheckpoint{db: db, generation: ledger.ColCtdSHA(pyx.Dumps(list, true, false)), digests: map[string]string{}}
 }
 
 // colFVDigest is _digest(path, size): ok=false is its OSError.
@@ -431,14 +431,14 @@ func (c *colFVCheckpoint) calls(f colFVFile, before os.FileInfo, commands map[st
 		side = 1
 	}
 	gen := c.generation + ":" + c.digests[f.path]
-	row := ColTBQuery(c.db, "SELECT calls FROM compression_fixture_scan_progress WHERE path=? AND size=? AND mtime_ns=? AND sidechain=? AND generation=?",
+	row := TBQuery(c.db, "SELECT calls FROM compression_fixture_scan_progress WHERE path=? AND size=? AND mtime_ns=? AND sidechain=? AND generation=?",
 		f.path, size, mtime, side, gen)
 	if len(row) > 0 {
 		text, isStr := row[0][0].(string)
 		if !isStr {
 			store.ColFail("fixture_scan_calls_type")
 		}
-		v, err := pyx.JsonLoads(text)
+		v, err := pyx.Loads(text)
 		if err != nil {
 			if errorsIsUnsureJSON(err) {
 				store.ColFail("fixture_scan_calls_json")
@@ -487,7 +487,7 @@ func (c *colFVCheckpoint) calls(f colFVFile, before os.FileInfo, commands map[st
 		payload[i] = []any{x.cmd, ledger.ColCtdISO(x.us)}
 	}
 	colTBExec(c.db, "INSERT OR REPLACE INTO compression_fixture_scan_progress VALUES (?,?,?,?,?,?)",
-		f.path, size, mtime, side, gen, pyx.JsonDumps(payload, true, false))
+		f.path, size, mtime, side, gen, pyx.Dumps(payload, true, false))
 	colTBCommit(c.db)
 	return found, true
 }

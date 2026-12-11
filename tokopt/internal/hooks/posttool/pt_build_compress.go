@@ -132,7 +132,7 @@ func ptGateOrNone(re *ptEmitRe, original, compressed, feature, tool, command str
 	if compressed == "" || compressed == original {
 		return ""
 	}
-	if ok, _ := PtClassifyOutput(re, original, compressed, feature, tool, command, exitCode, requireExpand); ok {
+	if ok, _ := ClassifyOutput(re, original, compressed, feature, tool, command, exitCode, requireExpand); ok {
 		return compressed
 	}
 	return ""
@@ -307,7 +307,7 @@ func ptCollapseTracebackFrames(br *ptBuildRegexps, lines []string) []string {
 // ptBuildCompress is build_output_compress.compress(command, output) ("" =
 // None); ok=false when this port is not sure.
 func ptBuildCompress(command, output string) (string, bool) {
-	br, vis, gre, eg := ptBuildRegex(), PtVisRegex(), ptGitRegex(), PtEmitGateRegex()
+	br, vis, gre, eg := ptBuildRegex(), VisRegex(), ptGitRegex(), EmitGateRegex()
 	creds := ptCredentialPatterns()
 	if br == nil || vis == nil || gre == nil || eg == nil || creds == nil {
 		return "", false
@@ -319,7 +319,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 	if len(lines) < 25 {
 		return "", true
 	}
-	isCred := func(ln string) bool { return redact.RdMayContainCredentials(ln) && ptSearchAny(creds, ln) }
+	isCred := func(ln string) bool { return redact.MayContainCredentials(ln) && ptSearchAny(creds, ln) }
 	structured, ok := ptCompressBuildCommand(br, vis, gre, eg, command, output)
 	if !ok {
 		return "", false
@@ -351,7 +351,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 		if cred {
 			preserved = append(preserved, line)
 		}
-		if ptSearchAny(br.errPats, line) || PtIsErrorOrFailureLine(vis, line, false, false) {
+		if ptSearchAny(br.errPats, line) || IsErrorOrFailureLine(vis, line, false, false) {
 			if !errSeen[line] {
 				errSeen[line] = true
 				errs = append(errs, line)
@@ -560,7 +560,7 @@ type ptBuildJob struct {
 // ptBuildPlan plans _try_build_output_compress(command, stdout); ok=false
 // hands off.
 func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
-	vis, eg := PtVisRegex(), PtEmitGateRegex()
+	vis, eg := VisRegex(), EmitGateRegex()
 	if vis == nil || eg == nil || !ptErrGateRegex() {
 		return nil, false
 	}
@@ -581,7 +581,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	} else if !kept {
 		return j, true
 	}
-	if orig := pyx.PtEstimateTokens(cleaned); orig > 0 && 1.0-float64(pyx.PtEstimateTokens(compressed))/float64(orig) < 0.10 {
+	if orig := pyx.EstimateTokens(cleaned); orig > 0 && 1.0-float64(pyx.EstimateTokens(compressed))/float64(orig) < 0.10 {
 		return j, true
 	}
 	sid := sessionEnv
@@ -593,15 +593,15 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	}
 	j.archive, j.sid = true, sid
 	j.key = analytics.PtSHA256Hex(sessionEnv + "|" + command + "|" + stdout)[:16]
-	expand, ok := PtExpandCommand(j.key)
+	expand, ok := ExpandCommand(j.key)
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redact.RedactCredentials(stdout, false); !ok {
+	if _, ok := redact.Credentials(stdout, false); !ok {
 		return nil, false
 	}
-	withPointer := PtBuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
-	pointerOnly := PtBuildArchivePointer("", pyx.RuneLen(stdout), expand)
+	withPointer := BuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
+	pointerOnly := BuildArchivePointer("", pyx.RuneLen(stdout), expand)
 	cand := ptEnforceBaselineSafe(vis, withPointer, stdout, true, pointerOnly, false, 2206)
 	feat := ptFeatureForCommand(command, cleaned)
 	if feat == "" {
@@ -612,7 +612,7 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if j.candidate == "" {
 		return j, true
 	}
-	red, ok := redact.RedactCredentials(command, false)
+	red, ok := redact.Credentials(command, false)
 	if !ok {
 		return nil, false
 	}
@@ -635,8 +635,8 @@ func (j *ptBuildJob) run(r *quality.PtRun, covSID string) string {
 	if !ptArchiveOriginal(r.Snap, j.sid, j.key, j.stdout) || j.candidate == "" {
 		return ""
 	}
-	PtLogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: j.feature, SessionID: covSID, CommandPattern: j.logCommand,
+	LogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: j.feature, SessionID: covSID, CommandPattern: j.logCommand,
 		Tier: "measured", Verified: true, QualityPreserved: true,
-		OriginalTokens: pyx.PtEstimateTokens(j.cleaned), CompressedTokens: pyx.PtEstimateTokens(j.candidate)})
+		OriginalTokens: pyx.EstimateTokens(j.cleaned), CompressedTokens: pyx.EstimateTokens(j.candidate)})
 	return j.candidate
 }

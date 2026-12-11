@@ -155,7 +155,7 @@ func TestStorePruneRefusesALinkedStoreFolder(t *testing.T) {
 	old := time.Now().Add(-72 * time.Hour)
 	spFile(t, filepath.Join(target, "gone.db"), spSQLite, old)
 	link := filepath.Join(root, "session-store")
-	testkit.PgTestJunction(t, link, target)
+	testkit.Junction(t, link, target)
 
 	now := time.Now()
 	if n := PtPruneOldStores(link, "", now, now.Add(-48*time.Hour), now.Add(time.Minute)); n != 0 {
@@ -172,7 +172,7 @@ func TestStorePruneRefusesALinkedStoreFolder(t *testing.T) {
 func spStaleWAL(t *testing.T, dir, name string, mtime time.Time) {
 	t.Helper()
 	src := filepath.Join(t.TempDir(), "src.db")
-	c, err := platform.SqlOpen(src, platform.SqlOpenOpts{Busy: time.Second})
+	c, err := platform.SQLOpen(src, platform.SQLOpenOpts{Busy: time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}

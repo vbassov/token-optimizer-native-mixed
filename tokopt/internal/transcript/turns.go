@@ -56,34 +56,34 @@ func (t *turn) opt64(k string) int64 {
 
 func (t *turn) encode() []byte {
 	o := pyx.Obj{
-		{K: "turn_index", V: pyx.JsonInt(t.index)},
-		{K: "role", V: pyx.JsonStr("assistant")},
-		{K: "input_tokens", V: pyx.JsonInt(t.inp)},
-		{K: "output_tokens", V: pyx.JsonInt(t.out)},
-		{K: "cache_read", V: pyx.JsonInt(t.cr)},
-		{K: "cache_creation", V: pyx.JsonInt(t.cc)},
-		{K: "cache_creation_1h", V: pyx.JsonInt(t.cc1h)},
-		{K: "cache_creation_5m", V: pyx.JsonInt(t.cc5m)},
-		{K: "model", V: pyx.JsonStr(t.model)},
+		{K: "turn_index", V: pyx.JSONInt(t.index)},
+		{K: "role", V: pyx.JSONStr("assistant")},
+		{K: "input_tokens", V: pyx.JSONInt(t.inp)},
+		{K: "output_tokens", V: pyx.JSONInt(t.out)},
+		{K: "cache_read", V: pyx.JSONInt(t.cr)},
+		{K: "cache_creation", V: pyx.JSONInt(t.cc)},
+		{K: "cache_creation_1h", V: pyx.JSONInt(t.cc1h)},
+		{K: "cache_creation_5m", V: pyx.JSONInt(t.cc5m)},
+		{K: "model", V: pyx.JSONStr(t.model)},
 		{K: "timestamp", V: t.ts},
 	}
 	if t.gap == nil {
-		o = append(o, pyx.Kv{K: "gap_since_prev_seconds", V: pyx.JsonNull})
+		o = append(o, pyx.Kv{K: "gap_since_prev_seconds", V: pyx.JSONNull})
 	} else {
-		o = append(o, pyx.Kv{K: "gap_since_prev_seconds", V: pyx.JsonInt(*t.gap)})
+		o = append(o, pyx.Kv{K: "gap_since_prev_seconds", V: pyx.JSONInt(*t.gap)})
 	}
 	tools := make([][]byte, len(t.tools))
 	for i, n := range t.tools {
-		tools[i] = pyx.JsonStr(n)
+		tools[i] = pyx.JSONStr(n)
 	}
-	o = append(o, pyx.Kv{K: "tools_used", V: pyx.EncodeArr(tools)}, pyx.Kv{K: "cost_usd", V: pyx.JsonFloat(t.cost)})
+	o = append(o, pyx.Kv{K: "tools_used", V: pyx.EncodeArr(tools)}, pyx.Kv{K: "cost_usd", V: pyx.JSONFloat(t.cost)})
 	if t.reqKey == "" {
-		o = append(o, pyx.Kv{K: "request_id", V: pyx.JsonNull})
+		o = append(o, pyx.Kv{K: "request_id", V: pyx.JSONNull})
 	} else {
-		o = append(o, pyx.Kv{K: "request_id", V: pyx.JsonStr(t.reqKey)})
+		o = append(o, pyx.Kv{K: "request_id", V: pyx.JSONStr(t.reqKey)})
 	}
 	for _, k := range t.opt {
-		o = append(o, pyx.Kv{K: k, V: pyx.JsonInt(t.opt64(k))})
+		o = append(o, pyx.Kv{K: k, V: pyx.JSONInt(t.opt64(k))})
 	}
 	return o.Encode()
 }

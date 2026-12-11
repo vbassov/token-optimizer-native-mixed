@@ -11,12 +11,12 @@ import (
 )
 
 // RpCohortTripwireState is trends._cohort_tripwire_state().
-func RpCohortTripwireState(snapDir string) pyx.JsonObj {
+func RpCohortTripwireState(snapDir string) pyx.Dict {
 	path := filepath.Join(snapDir, "cohort_tripwire.json")
 	var demoted []any
-	f := platform.PtQReadJSON(path, false)
+	f := platform.ReadJSONOrSkip(path, false)
 	if f.State == platform.JsonFileOK {
-		if d, ok := f.V.(pyx.JsonObj); ok && rpValidTripwire(d) {
+		if d, ok := f.V.(pyx.Dict); ok && rpValidTripwire(d) {
 			seen := map[[2]string]bool{}
 			var pairs [][2]string
 			for _, p := range RpGet(d, "demoted", []any{}).([]any) {
@@ -38,16 +38,16 @@ func RpCohortTripwireState(snapDir string) pyx.JsonObj {
 			}
 		}
 	} else if f.State == platform.JsonFileNotRegular {
-		pyx.PtQFail("tripwire sidecar that is not a regular file")
+		pyx.Fail("tripwire sidecar that is not a regular file")
 	}
 	if demoted == nil {
 		demoted = []any{}
 	}
-	return pyx.JsonObj{{K: "cohorts", V: []any{}}, {K: "demoted", V: demoted}}
+	return pyx.Dict{{K: "cohorts", V: []any{}}, {K: "demoted", V: demoted}}
 }
 
 // rpValidTripwire is trends._valid_tripwire_payload(data) for a dict.
-func rpValidTripwire(d pyx.JsonObj) bool {
+func rpValidTripwire(d pyx.Dict) bool {
 	dem, ok := RpGet(d, "demoted", []any{}).([]any)
 	if !ok {
 		return false
@@ -63,10 +63,10 @@ func rpValidTripwire(d pyx.JsonObj) bool {
 			}
 		}
 	}
-	if _, ok := RpGet(d, "edit_rates", pyx.JsonObj{}).(pyx.JsonObj); !ok {
+	if _, ok := RpGet(d, "edit_rates", pyx.Dict{}).(pyx.Dict); !ok {
 		return false
 	}
-	if _, ok := RpGet(d, "promoted_at", pyx.JsonObj{}).(pyx.JsonObj); !ok {
+	if _, ok := RpGet(d, "promoted_at", pyx.Dict{}).(pyx.Dict); !ok {
 		return false
 	}
 	return true

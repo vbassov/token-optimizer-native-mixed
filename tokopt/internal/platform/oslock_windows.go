@@ -25,11 +25,11 @@ type ptOSLock struct{ h windows.Handle }
 
 var errPtOSLockNotRegular = errors.New("lock file is not a regular file")
 
-// PtOSLockTake locks path (created when missing), polling every 4-12 ms until
+// OSLockTake locks path (created when missing), polling every 4-12 ms until
 // wait has passed; wait <= 0 tries once. busy reports another holder still
 // there at the end; a nil lock with busy false means the lock file cannot be
 // used (not a regular file, cannot be opened or locked).
-func PtOSLockTake(path string, wait time.Duration) (l *ptOSLock, busy bool) {
+func OSLockTake(path string, wait time.Duration) (l *ptOSLock, busy bool) {
 	stop := time.Now().Add(wait)
 	var h windows.Handle
 	for {

@@ -80,15 +80,15 @@ func ssDashSelectedDays(c *settings.SsCtx) int64 {
 	if err != nil || st.Size() > 1024 {
 		return ssDashHistoryDays
 	}
-	f := platform.PtQReadJSON(path, false)
+	f := platform.ReadJSONOrSkip(path, false)
 	if f.State != platform.JsonFileOK {
 		return ssDashHistoryDays
 	}
-	o, ok := f.V.(pyx.JsonObj)
+	o, ok := f.V.(pyx.Dict)
 	if !ok {
 		return ssDashHistoryDays // .get: AttributeError, caught
 	}
-	v, _ := pyx.JsonObjGet(o, "days")
+	v, _ := pyx.DictGet(o, "days")
 	switch x := v.(type) {
 	case string:
 		if x == "all" {

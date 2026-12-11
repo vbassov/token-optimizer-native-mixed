@@ -34,8 +34,8 @@ func ssMisc2ProbeClaudeVersion(c *settings.SsCtx) ([3]int64, bool) {
 			raw = pyx.StripSpace(out)
 		}
 	}
-	if !pyx.PtASCII(raw) {
-		pyx.PtQFail("claude --version output with non-ASCII text") // \d and int() take Unicode digits
+	if !pyx.ASCII(raw) {
+		pyx.Fail("claude --version output with non-ASCII text") // \d and int() take Unicode digits
 	}
 	m := ssMisc2SemverRe().FindString(raw)
 	if m == "" {
@@ -45,7 +45,7 @@ func ssMisc2ProbeClaudeVersion(c *settings.SsCtx) ([3]int64, bool) {
 	for i, part := range strings.SplitN(m, ".", 3) {
 		n, err := strconv.ParseInt(part, 10, 64)
 		if err != nil {
-			pyx.PtQFail("claude version part outside int64")
+			pyx.Fail("claude version part outside int64")
 		}
 		v[i] = n
 	}

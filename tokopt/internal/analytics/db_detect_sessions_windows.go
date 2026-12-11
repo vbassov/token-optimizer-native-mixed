@@ -27,14 +27,14 @@ import (
 
 // dbDetectSessionsResult is what the block leaves for the rest of generate_coach_data.
 type dbDetectSessionsResult struct {
-	Triaged       []pyx.JsonObj // triage(list(best_by_name.values()))
-	TotalMessages pyx.Num       // total_messages_scanned
-	RecentFiles   []string      // recent_files paths ([:10], newest first): recent_files[0][0] feeds the overpowered enrichment
+	Triaged       []pyx.Dict // triage(list(best_by_name.values()))
+	TotalMessages pyx.Num    // total_messages_scanned
+	RecentFiles   []string   // recent_files paths ([:10], newest first): recent_files[0][0] feeds the overpowered enrichment
 }
 
 // dbDetectColEnv is the collect environment the reused parsers run in (one per build, so the
 // compute context is built once): this build's environment, clock and snapshot dir.
-func dbDetectColEnv(c *dbcore.DbCtx) *store.ColEnv {
+func dbDetectColEnv(c *dbcore.Ctx) *store.ColEnv {
 	return c.Memo("db_detect.colenv", func() any {
 		env := *c.Env
 		env.Lookup = func(k string) (string, bool) {
@@ -56,10 +56,10 @@ func dbDetectColEnv(c *dbcore.DbCtx) *store.ColEnv {
 // the Claude runtime: components is measure_components()'s dict (the snapshot unit's
 // "components"). It returns the triaged findings (each a run_all_detectors dict), the number of
 // messages scanned and the transcripts it read.
-func dbDetectRecentSessions(c *dbcore.DbCtx, components any) (res dbDetectSessionsResult) {
-	defer dbcore.DbGuard(dbcore.DbDetectGuard)
+func dbDetectRecentSessions(c *dbcore.Ctx, components any) (res dbDetectSessionsResult) {
+	defer dbcore.Guard(dbcore.DbDetectGuard)
 	e := dbDetectColEnv(c)
-	files := collect.ColFindAllJSONLDays(e, 7)
+	files := collect.FindAllJSONLDays(e, 7)
 	if len(files) > 10 {
 		files = files[:10]
 	}
@@ -68,15 +68,15 @@ func dbDetectRecentSessions(c *dbcore.DbCtx, components any) (res dbDetectSessio
 	}
 	md := dbDetectClaudeMDContent(c, components)
 	res.TotalMessages = pyx.I(0)
-	var all []pyx.JsonObj
+	var all []pyx.Dict
 	for _, path := range res.RecentFiles {
 		parsed := ledger.ColParseSession(e, path)
 		if parsed == nil {
 			continue
 		}
-		tin, ok := pyx.PtQNumOf(pyx.PtQGet(parsed, "total_input_tokens", int64(0)))
+		tin, ok := pyx.NumOf(pyx.DictGetOr(parsed, "total_input_tokens", int64(0)))
 		if !ok {
-			pyx.PtQFail("db_detect_total_input_not_number")
+			pyx.Fail("db_detect_total_input_not_number")
 		}
 		if !pyx.GT(tin, pyx.I(0)) {
 			continue
@@ -85,15 +85,15 @@ func dbDetectRecentSessions(c *dbcore.DbCtx, components any) (res dbDetectSessio
 		parsed = quality.JsonObjSet(parsed, "claude_md_content", md)
 		turns, ok := keepwarm.ColTurns(e, path)
 		if !ok {
-			pyx.PtQFail("db_detect_turns_unavailable") // Python parses the transcript itself
+			pyx.Fail("db_detect_turns_unavailable") // Python parses the transcript itself
 		}
 		if turns == nil {
 			turns = []any{}
 		}
 		parsed = quality.JsonObjSet(parsed, "turns", turns)
-		mc, ok := pyx.PtQNumOf(pyx.PtQGet(parsed, "message_count", int64(0)))
+		mc, ok := pyx.NumOf(pyx.DictGetOr(parsed, "message_count", int64(0)))
 		if !ok {
-			pyx.PtQFail("db_detect_message_count_not_number")
+			pyx.Fail("db_detect_message_count_not_number")
 		}
 		res.TotalMessages = pyx.AddN(res.TotalMessages, mc)
 		all = append(all, dbDetectRunAll(c, parsed)...)
@@ -105,9 +105,9 @@ func dbDetectRecentSessions(c *dbcore.DbCtx, components any) (res dbDetectSessio
 // dbDetectClaudeMDContent is the CLAUDE.md text generate_coach_data hands cache_instability
 // (audit.py:4256-4273): the first existing component with content, else the first readable
 // CLAUDE.md of CLAUDE_DIR, home and cwd; at most 50,000 characters.
-func dbDetectClaudeMDContent(c *dbcore.DbCtx, components any) string {
+func dbDetectClaudeMDContent(c *dbcore.Ctx, components any) string {
 	if components == nil {
-		pyx.PtQFail("db_detect_no_components")
+		pyx.Fail("db_detect_no_components")
 	}
 	content := ""
 	for _, key := range []string{"claude_md_global", "claude_md_home", "claude_md_project", "claude_md_dotclaude"} {
@@ -115,15 +115,15 @@ func dbDetectClaudeMDContent(c *dbcore.DbCtx, components any) string {
 		if !present {
 			continue
 		}
-		if _, isDict := comp.(pyx.JsonObj); !isDict {
-			pyx.PtQFail("db_detect_md_component_not_dict")
+		if _, isDict := comp.(pyx.Dict); !isDict {
+			pyx.Fail("db_detect_md_component_not_dict")
 		}
 		ex, _ := dbcore.DbGet(comp, "exists")
 		ct, _ := dbcore.DbGet(comp, "content")
 		if pyx.PtQTruthy(ex) && pyx.PtQTruthy(ct) {
 			s, ok := ct.(string)
 			if !ok {
-				pyx.PtQFail("db_detect_md_content_not_str")
+				pyx.Fail("db_detect_md_content_not_str")
 			}
 			content = s
 			break
@@ -132,7 +132,7 @@ func dbDetectClaudeMDContent(c *dbcore.DbCtx, components any) string {
 	if content == "" {
 		cwd := c.Env.Cwd
 		if cwd == "" {
-			pyx.PtQFail("db_detect_no_cwd") // Path.cwd() raises out of the coach
+			pyx.Fail("db_detect_no_cwd") // Path.cwd() raises out of the coach
 		}
 		for _, p := range []string{filepath.Join(c.ClaudeDir, "CLAUDE.md"), filepath.Join(c.Home, "CLAUDE.md"), filepath.Join(cwd, "CLAUDE.md")} {
 			if _, err := os.Stat(p); err != nil {

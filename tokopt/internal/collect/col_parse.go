@@ -31,13 +31,13 @@ import (
 var colBucketFields = []string{"inp", "out", "cr", "cc", "cc_1h", "cc_5m"}
 
 // colEmptyModelBuckets is _empty_model_buckets().
-func colEmptyModelBuckets() pyx.JsonObj {
-	return pyx.JsonObj{{K: "fresh_input", V: int64(0)}, {K: "cache_read", V: int64(0)}, {K: "cache_create", V: int64(0)},
+func colEmptyModelBuckets() pyx.Dict {
+	return pyx.Dict{{K: "fresh_input", V: int64(0)}, {K: "cache_read", V: int64(0)}, {K: "cache_create", V: int64(0)},
 		{K: "cache_create_1h", V: int64(0)}, {K: "cache_create_5m", V: int64(0)}, {K: "output", V: int64(0)}}
 }
 
-// ColPyInt is int(v or 0) for a decoded or Go-built number.
-func ColPyInt(v any) int64 {
+// PyInt is int(v or 0) for a decoded or Go-built number.
+func PyInt(v any) int64 {
 	switch x := v.(type) {
 	case nil:
 		return 0
@@ -63,19 +63,19 @@ func ColPyInt(v any) int64 {
 			}
 			return n
 		}
-		return ColPyInt(pyx.FloatOf(x))
+		return PyInt(pyx.FloatOf(x))
 	}
 	store.ColFail("usage_int_of_type")
 	return 0
 }
 
 // colNetRequestIsEmpty is _net_request_is_empty(u).
-func colNetRequestIsEmpty(u pyx.JsonObj) bool {
-	if pyx.PtQTruthy(pyx.PtQGet(u, "n", int64(1))) {
+func colNetRequestIsEmpty(u pyx.Dict) bool {
+	if pyx.PtQTruthy(pyx.DictGetOr(u, "n", int64(1))) {
 		return false
 	}
 	for _, f := range colBucketFields {
-		if ColPyInt(pyx.PtQGet(u, f, nil)) != 0 {
+		if PyInt(pyx.DictGetOr(u, f, nil)) != 0 {
 			return false
 		}
 	}
@@ -83,33 +83,33 @@ func colNetRequestIsEmpty(u pyx.JsonObj) bool {
 }
 
 // colAddBuckets adds a request's usage to a model bucket (ordered dict).
-func colAddBuckets(b pyx.JsonObj, inp, cr, cc, cc1h, cc5m, out int64) {
+func colAddBuckets(b pyx.Dict, inp, cr, cc, cc1h, cc5m, out int64) {
 	for i, d := range []int64{inp, cr, cc, cc1h, cc5m, out} {
 		b[i].V = b[i].V.(int64) + d
 	}
 }
 
 // colGetOrAdd is d.setdefault(k, make()).
-func colGetOrAdd(d *pyx.JsonObj, k string, mk func() any) any {
+func colGetOrAdd(d *pyx.Dict, k string, mk func() any) any {
 	for _, kv := range *d {
 		if kv.K == k {
 			return kv.V
 		}
 	}
 	v := mk()
-	*d = append(*d, pyx.JsonKV{K: k, V: v})
+	*d = append(*d, pyx.DictItem{K: k, V: v})
 	return v
 }
 
-// colPyObjRef is a pyx.JsonObj that can grow in place inside another pyx.JsonObj.
-type colPyObjRef struct{ o pyx.JsonObj }
+// colPyObjRef is a pyx.Dict that can grow in place inside another pyx.Dict.
+type colPyObjRef struct{ o pyx.Dict }
 
 // colDailyUsageFromMerged is _daily_usage_from_merged(merged).
-func colDailyUsageFromMerged(merged pyx.JsonObj) pyx.JsonObj {
-	combined := pyx.JsonObj{}
+func colDailyUsageFromMerged(merged pyx.Dict) pyx.Dict {
+	combined := pyx.Dict{}
 	refs := map[string]*colPyObjRef{}
 	for _, kv := range merged {
-		u, ok := kv.V.(pyx.JsonObj)
+		u, ok := kv.V.(pyx.Dict)
 		if !ok {
 			store.ColFail("request_usage_not_dict")
 		}
@@ -117,7 +117,7 @@ func colDailyUsageFromMerged(merged pyx.JsonObj) pyx.JsonObj {
 			continue
 		}
 		day := "undated" // UNDATED_USAGE_KEY
-		if dv := pyx.PtQGet(u, "day", nil); pyx.PtQTruthy(dv) {
+		if dv := pyx.DictGetOr(u, "day", nil); pyx.PtQTruthy(dv) {
 			s, isStr := dv.(string)
 			if !isStr {
 				store.ColFail("request_day_not_str")
@@ -125,7 +125,7 @@ func colDailyUsageFromMerged(merged pyx.JsonObj) pyx.JsonObj {
 			day = s
 		}
 		model := "unknown"
-		if mv := pyx.PtQGet(u, "model", nil); pyx.PtQTruthy(mv) {
+		if mv := pyx.DictGetOr(u, "model", nil); pyx.PtQTruthy(mv) {
 			s, isStr := mv.(string)
 			if !isStr {
 				store.ColFail("request_model_not_str")
@@ -136,11 +136,11 @@ func colDailyUsageFromMerged(merged pyx.JsonObj) pyx.JsonObj {
 		if !ok {
 			ref = &colPyObjRef{}
 			refs[day] = ref
-			combined = append(combined, pyx.JsonKV{K: day, V: nil})
+			combined = append(combined, pyx.DictItem{K: day, V: nil})
 		}
-		b := colGetOrAdd(&ref.o, model, func() any { return colEmptyModelBuckets() }).(pyx.JsonObj)
-		colAddBuckets(b, ColPyInt(pyx.PtQGet(u, "inp", nil)), ColPyInt(pyx.PtQGet(u, "cr", nil)), ColPyInt(pyx.PtQGet(u, "cc", nil)),
-			ColPyInt(pyx.PtQGet(u, "cc_1h", nil)), ColPyInt(pyx.PtQGet(u, "cc_5m", nil)), ColPyInt(pyx.PtQGet(u, "out", nil)))
+		b := colGetOrAdd(&ref.o, model, func() any { return colEmptyModelBuckets() }).(pyx.Dict)
+		colAddBuckets(b, PyInt(pyx.DictGetOr(u, "inp", nil)), PyInt(pyx.DictGetOr(u, "cr", nil)), PyInt(pyx.DictGetOr(u, "cc", nil)),
+			PyInt(pyx.DictGetOr(u, "cc_1h", nil)), PyInt(pyx.DictGetOr(u, "cc_5m", nil)), PyInt(pyx.DictGetOr(u, "out", nil)))
 	}
 	for i := range combined {
 		combined[i].V = refs[combined[i].K].o

@@ -34,16 +34,16 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ColFindAllJSONL is _find_all_jsonl_files(None): every transcript, newest first.
-func ColFindAllJSONL(e *store.ColEnv) []ColFile { return ColFindJSONLSince(e, math.Inf(-1)) }
+// FindAllJSONL is _find_all_jsonl_files(None): every transcript, newest first.
+func FindAllJSONL(e *store.ColEnv) []ColFile { return FindJSONLSince(e, math.Inf(-1)) }
 
-// ColFindAllJSONLDays is _find_all_jsonl_files(days).
-func ColFindAllJSONLDays(e *store.ColEnv, days int) []ColFile {
+// FindAllJSONLDays is _find_all_jsonl_files(days).
+func FindAllJSONLDays(e *store.ColEnv, days int) []ColFile {
 	now := float64(e.Now.UnixNano()) / 1e9
-	return ColFindJSONLSince(e, now-float64(days)*86400)
+	return FindJSONLSince(e, now-float64(days)*86400)
 }
 
-func ColFindJSONLSince(e *store.ColEnv, cutoff float64) []ColFile {
+func FindJSONLSince(e *store.ColEnv, cutoff float64) []ColFile {
 	base := filepath.Join(e.ClaudeDir, "projects")
 	if _, err := os.Stat(base); err != nil {
 		return nil
@@ -116,8 +116,8 @@ func colSubagentGlob(subDir string) []string {
 	return out
 }
 
-// ColFindSubagentJSONL is _find_subagent_jsonl_files(path).
-func ColFindSubagentJSONL(path string) []string {
+// FindSubagentJSONL is _find_subagent_jsonl_files(path).
+func FindSubagentJSONL(path string) []string {
 	return colSubagentGlob(filepath.Join(filepath.Dir(path), platform.PathStem(path), "subagents"))
 }
 
@@ -126,7 +126,7 @@ func colCanonicalSessionUUID(path string) string {
 	if path == "" {
 		return ""
 	}
-	return pyx.PtExtractSessionUUID(platform.PathStem(path))
+	return pyx.ExtractSessionUUID(platform.PathStem(path))
 }
 
 // colSessionDirIdx is measure._SESSION_DIR_INDEX (one entry, 60 s).
@@ -199,7 +199,7 @@ func colSessionCopyFiles(e *store.ColEnv, path string) []string {
 
 // colSessionSubagentFiles is _session_subagent_files(path).
 func colSessionSubagentFiles(e *store.ColEnv, path string) []string {
-	files := ColFindSubagentJSONL(path)
+	files := FindSubagentJSONL(path)
 	seen := map[string]bool{}
 	for _, f := range files {
 		seen[filepath.Base(f)] = true
@@ -225,8 +225,8 @@ func colSessionSubagentFiles(e *store.ColEnv, path string) []string {
 
 var colUsersPrefixRe = pyx.LazyRe(`^-Users-[^-]+-?`)
 
-// ColCleanProjectName is _clean_project_name(raw).
-func ColCleanProjectName(raw string) string {
+// CleanProjectName is _clean_project_name(raw).
+func CleanProjectName(raw string) string {
 	if raw == "" {
 		return "unknown"
 	}
@@ -251,9 +251,9 @@ func ColCleanProjectName(raw string) string {
 
 // ---- _extract_skills_and_agents_from_subagent ---------------------------------
 
-// ColEachRawLine is transcript_stream._raw_lines: lines split on "\n" only,
+// EachRawLine is transcript_stream._raw_lines: lines split on "\n" only,
 // a line longer than LINE_BYTES (newline included) skipped.
-func ColEachRawLine(r io.Reader, yield func(line []byte)) error {
+func EachRawLine(r io.Reader, yield func(line []byte)) error {
 	br := bufio.NewReaderSize(r, 1<<20)
 	for {
 		line, err := br.ReadSlice('\n')
@@ -277,21 +277,21 @@ func ColEachRawLine(r io.Reader, yield func(line []byte)) error {
 	}
 }
 
-// ColCountKey is d[k] = d.get(k, 0) + 1 on an ordered dict.
-func ColCountKey(o pyx.JsonObj, k string) pyx.JsonObj {
+// CountKey is d[k] = d.get(k, 0) + 1 on an ordered dict.
+func CountKey(o pyx.Dict, k string) pyx.Dict {
 	for i := range o {
 		if o[i].K == k {
 			o[i].V = o[i].V.(int64) + 1
 			return o
 		}
 	}
-	return append(o, pyx.JsonKV{K: k, V: int64(1)})
+	return append(o, pyx.DictItem{K: k, V: int64(1)})
 }
 
 // colExtractSkillsAndAgentsFromSubagent is
 // _extract_skills_and_agents_from_subagent(path): {skill: n}, {agent type: n}.
-func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills, agents pyx.JsonObj) {
-	skills, agents = pyx.JsonObj{}, pyx.JsonObj{}
+func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills, agents pyx.Dict) {
+	skills, agents = pyx.Dict{}, pyx.Dict{}
 	st, err := os.Stat(path)
 	if err != nil {
 		return // open_transcript's stat raises OSError: caught
@@ -307,7 +307,7 @@ func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills
 	}
 	defer f.Close()
 	var sm pyx.SurMasker // a stand-in that becomes a skill or agent key hands off
-	ColEachRawLine(f, func(line []byte) {
+	EachRawLine(f, func(line []byte) {
 		// Only an assistant record with a tool_use block counts. Without a \u
 		// escape both words can only be spelled literally.
 		if !bytes.Contains(line, []byte(`\u`)) &&
@@ -325,47 +325,47 @@ func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills
 		if err == pyx.ErrPyJSONUnsure {
 			store.ColFail("subagent_json_unsure")
 		}
-		rec, ok := v.(pyx.JsonObj)
-		if err != nil || !ok || pyx.PtQGet(rec, "type", nil) != "assistant" {
+		rec, ok := v.(pyx.Dict)
+		if err != nil || !ok || pyx.DictGetOr(rec, "type", nil) != "assistant" {
 			return
 		}
-		msg, ok := pyx.PtQGet(rec, "message", pyx.JsonObj{}).(pyx.JsonObj)
+		msg, ok := pyx.DictGetOr(rec, "message", pyx.Dict{}).(pyx.Dict)
 		if !ok {
 			return
 		}
-		content, ok := pyx.PtQGet(msg, "content", []any{}).([]any)
+		content, ok := pyx.DictGetOr(msg, "content", []any{}).([]any)
 		if !ok {
 			return
 		}
 		for _, b := range content {
-			block, ok := b.(pyx.JsonObj)
-			if !ok || pyx.PtQGet(block, "type", nil) != "tool_use" {
+			block, ok := b.(pyx.Dict)
+			if !ok || pyx.DictGetOr(block, "type", nil) != "tool_use" {
 				continue
 			}
-			name := pyx.PtQGet(block, "name", "")
-			inp, ok := pyx.PtQGet(block, "input", pyx.JsonObj{}).(pyx.JsonObj)
+			name := pyx.DictGetOr(block, "name", "")
+			inp, ok := pyx.DictGetOr(block, "input", pyx.Dict{}).(pyx.Dict)
 			if !ok {
-				inp = pyx.JsonObj{}
+				inp = pyx.Dict{}
 			}
 			switch {
 			case name == "Skill":
-				k, isStr := pyx.PtQGet(inp, "skill", "unknown").(string)
+				k, isStr := pyx.DictGetOr(inp, "skill", "unknown").(string)
 				if !isStr {
 					store.ColFail("subagent_skill_not_str") // a non-str dict key (or a TypeError)
 				}
 				if sm.Leaked(k) {
 					store.ColFail("subagent_lone_surrogate")
 				}
-				skills = ColCountKey(skills, k)
+				skills = CountKey(skills, k)
 			case name == "Task" || name == "Agent":
-				k, isStr := pyx.PtQGet(inp, "subagent_type", "unknown").(string)
+				k, isStr := pyx.DictGetOr(inp, "subagent_type", "unknown").(string)
 				if !isStr {
 					store.ColFail("subagent_agent_type_not_str")
 				}
 				if sm.Leaked(k) {
 					store.ColFail("subagent_lone_surrogate")
 				}
-				agents = ColCountKey(agents, k)
+				agents = CountKey(agents, k)
 			}
 		}
 	})

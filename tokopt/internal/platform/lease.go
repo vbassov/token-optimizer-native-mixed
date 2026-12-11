@@ -27,7 +27,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-type PtLease struct {
+type Lease struct {
 	Path           string
 	AcquireTimeout float64
 	cohortThrottle bool
@@ -59,38 +59,38 @@ type PtLease struct {
 // window) the lease file half is kept only so 6.0.x binaries, which know
 // nothing else, still exclude and are excluded (legacy lease: drop after
 // 6.1); a cohort-throttled lease (reuse window) keeps it for the throttle.
-func NewPtLeaseOS(path string, acquireTimeout float64, cohortThrottle bool) *PtLease {
+func NewPtLeaseOS(path string, acquireTimeout float64, cohortThrottle bool) *Lease {
 	l := NewPtLease(path, acquireTimeout, cohortThrottle)
 	l.osLock = true
 	return l
 }
 
-// PtLeaseDeadline is current_deadline(): the runner deadline while it has
+// LeaseDeadline is current_deadline(): the runner deadline while it has
 // time left, else None (nil).
-func PtLeaseDeadline(remaining func() float64) func() float64 {
+func LeaseDeadline(remaining func() float64) func() float64 {
 	if remaining == nil || remaining() <= 0 {
 		return nil
 	}
 	return remaining
 }
 
-func PtTokenHex(n int) string {
+func TokenHex(n int) string {
 	b := make([]byte, n)
 	_, _ = rand.Read(b)
 	return hex.EncodeToString(b)
 }
 
-func NewPtLease(path string, acquireTimeout float64, cohortThrottle bool) *PtLease {
-	nonce := PtTokenHex(16)
-	return &PtLease{Path: path, AcquireTimeout: acquireTimeout, cohortThrottle: cohortThrottle, Nonce: nonce,
+func NewPtLease(path string, acquireTimeout float64, cohortThrottle bool) *Lease {
+	nonce := TokenHex(16)
+	return &Lease{Path: path, AcquireTimeout: acquireTimeout, cohortThrottle: cohortThrottle, Nonce: nonce,
 		Owner: filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+".candidate-"+nonce)}
 }
 
-func (l *PtLease) metadata() []byte {
-	now := PtNow()
+func (l *Lease) metadata() []byte {
+	now := Now()
 	expires := now + 10.0
 	if l.Deadline != nil {
-		expires = PtNow() + l.Deadline()
+		expires = Now() + l.Deadline()
 	}
 	reuse := now
 	if l.AcquireTimeout > 0 && l.cohortThrottle {
@@ -102,7 +102,7 @@ func (l *PtLease) metadata() []byte {
 }
 
 // tryCreate: 1 created, 0 exists, -1 storage error (True / False / None).
-func (l *PtLease) TryCreate() int {
+func (l *Lease) TryCreate() int {
 	f, err := os.OpenFile(l.Owner, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
@@ -168,7 +168,7 @@ func ptNoHardLink(err error) bool {
 // createDirect is LeaseLock._create_direct: an exclusive create of the lease
 // itself. A reader that meets the file half-written treats it as malformed and
 // leaves it alone for a grace. 1 created, 0 exists, -1 storage error.
-func (l *PtLease) createDirect(meta []byte) int {
+func (l *Lease) createDirect(meta []byte) int {
 	f, err := os.OpenFile(l.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
@@ -192,7 +192,7 @@ func (l *PtLease) createDirect(meta []byte) int {
 // A read that fails is retried once (on Windows an antivirus scan can hold a
 // just-written file for a moment); still unreadable, the lease stays and
 // expires.
-func (l *PtLease) releaseDirect() {
+func (l *Lease) releaseDirect() {
 	defer func() {
 		l.Acquired = false
 		l.direct = false
@@ -232,8 +232,8 @@ func ptReadLeaseFile(name string) ([]byte, error) {
 }
 
 // staleName is a unique name beside the lease that only its maker uses.
-func (l *PtLease) staleName() string {
-	return filepath.Join(filepath.Dir(l.Path), "."+filepath.Base(l.Path)+".stale-"+PtTokenHex(8))
+func (l *Lease) staleName() string {
+	return filepath.Join(filepath.Dir(l.Path), "."+filepath.Base(l.Path)+".stale-"+TokenHex(8))
 }
 
 // removeDirectIf is the conditional delete of a lease without hard links: the
@@ -244,7 +244,7 @@ func (l *PtLease) staleName() string {
 // the same bytes, never over a newer lease) and the lease counts as held. A
 // moved file that cannot be read or put back is left under its stale name,
 // never deleted.
-func (l *PtLease) removeDirectIf(validate func(name string) bool) bool {
+func (l *Lease) removeDirectIf(validate func(name string) bool) bool {
 	victim := l.staleName()
 	if err := ptRetrySharing(func() error { return os.Rename(l.Path, victim) }); err != nil {
 		return false
@@ -291,7 +291,7 @@ func ptFloatOf(v any) (float64, bool) {
 }
 
 // readOwner is _read_owner (nil = unparseable or invalid).
-func (l *PtLease) ReadOwner() *ptLeaseOwner {
+func (l *Lease) ReadOwner() *ptLeaseOwner {
 	raw, err := os.ReadFile(l.Path)
 	if err != nil {
 		return nil
@@ -301,7 +301,7 @@ func (l *PtLease) ReadOwner() *ptLeaseOwner {
 
 // ptParseLeaseOwner is the parse and checks of _read_owner (nil = invalid).
 func ptParseLeaseOwner(raw []byte) *ptLeaseOwner {
-	m, ok := PtParsePayload(raw)
+	m, ok := ParsePayload(raw)
 	if !ok || len(raw) == 0 {
 		return nil
 	}
@@ -350,13 +350,13 @@ func ptParseLeaseOwner(raw []byte) *ptLeaseOwner {
 // reclaimPath is _reclaim_path. Without hard links (where a direct lease
 // lives) the claim link cannot be made; the lease is then removed only through
 // removeDirectIf, which checks the moved file with validate.
-func (l *PtLease) ReclaimPath(generation string, validate func(claim string) bool) bool {
+func (l *Lease) ReclaimPath(generation string, validate func(claim string) bool) bool {
 	return l.reclaimPathOr(generation, validate, validate)
 }
 
 // reclaimPathOr is reclaimPath with its own check for a lease without hard
 // links (validateDirect reads the file moved aside).
-func (l *PtLease) reclaimPathOr(generation string, validate, validateDirect func(name string) bool) bool {
+func (l *Lease) reclaimPathOr(generation string, validate, validateDirect func(name string) bool) bool {
 	sum := sha256.Sum256([]byte(generation))
 	claim := filepath.Join(filepath.Dir(l.Path), "."+filepath.Base(l.Path)+".reclaim-"+hex.EncodeToString(sum[:])[:32])
 	if err := ptLeaseLink(l.Path, claim); err != nil {
@@ -371,7 +371,7 @@ func (l *PtLease) reclaimPathOr(generation string, validate, validateDirect func
 	if err1 != nil || err2 != nil || !os.SameFile(cur, claimed) || !validate(claim) {
 		return false
 	}
-	victim := filepath.Join(filepath.Dir(l.Path), "."+filepath.Base(l.Path)+".stale-"+PtTokenHex(8))
+	victim := filepath.Join(filepath.Dir(l.Path), "."+filepath.Base(l.Path)+".stale-"+TokenHex(8))
 	if err := ptRetrySharing(func() error { return os.Rename(l.Path, victim) }); err != nil {
 		return false
 	}
@@ -409,14 +409,14 @@ func ptPermissionError(err error) bool {
 	return errors.As(err, &en) && (en == 32 || en == 33)
 }
 
-func (l *PtLease) reclaimIfExpired() bool {
+func (l *Lease) reclaimIfExpired() bool {
 	owner := l.ReadOwner()
 	if owner == nil {
 		before, err := os.Lstat(l.Path)
 		if err != nil {
 			return false
 		}
-		if PtNow() <= float64(before.ModTime().UnixNano())/1e9+0.25 {
+		if Now() <= float64(before.ModTime().UnixNano())/1e9+0.25 {
 			return false
 		}
 		raw, err := os.ReadFile(l.Path)
@@ -427,7 +427,7 @@ func (l *PtLease) reclaimIfExpired() bool {
 		if err != nil || !os.SameFile(before, after) || int64(len(raw)) != before.Size() || !after.ModTime().Equal(before.ModTime()) {
 			return false
 		}
-		gen := "malformed:" + PtStatGeneration(l.Path, before)
+		gen := "malformed:" + StatGeneration(l.Path, before)
 		return l.ReclaimPath(gen, func(claim string) bool {
 			st, err := os.Lstat(claim)
 			if err != nil || st.Size() != before.Size() || !st.ModTime().Equal(before.ModTime()) {
@@ -437,7 +437,7 @@ func (l *PtLease) reclaimIfExpired() bool {
 			return err == nil && bytes.Equal(b, raw)
 		})
 	}
-	now := PtNow()
+	now := Now()
 	if owner.Created > now+0.25 {
 		return false
 	}
@@ -457,7 +457,7 @@ func (l *PtLease) reclaimIfExpired() bool {
 		if err != nil {
 			return false
 		}
-		m, ok := PtParsePayload(raw)
+		m, ok := ParsePayload(raw)
 		if !ok {
 			return false
 		}
@@ -477,7 +477,7 @@ func (l *PtLease) reclaimIfExpired() bool {
 }
 
 // acquire is LeaseLock.acquire.
-func (l *PtLease) Acquire() bool {
+func (l *Lease) Acquire() bool {
 	if err := os.MkdirAll(filepath.Dir(l.Path), 0o777); err != nil {
 		return false
 	}
@@ -491,7 +491,7 @@ func (l *PtLease) Acquire() bool {
 		// order. Busy past the wait: given up before the lease file is touched.
 		// An unusable lock file (nil, not busy) leaves the lease alone in
 		// charge, which still excludes every holder as it did in 6.0.
-		lk, busy := PtOSLockTake(l.Path+".lock", time.Until(stop))
+		lk, busy := OSLockTake(l.Path+".lock", time.Until(stop))
 		if busy {
 			return false
 		}
@@ -508,7 +508,7 @@ func (l *PtLease) Acquire() bool {
 }
 
 // acquireLease is the lease-file half of acquire, waiting until stop.
-func (l *PtLease) acquireLease(stop time.Time) bool {
+func (l *Lease) acquireLease(stop time.Time) bool {
 	for {
 		switch l.TryCreate() {
 		case 1:
@@ -532,7 +532,7 @@ func (l *PtLease) acquireLease(stop time.Time) bool {
 
 // release is LeaseLock.release; an osLock lease frees its OS lock after the
 // lease file.
-func (l *PtLease) Release() {
+func (l *Lease) Release() {
 	defer func() {
 		l.Held.Release()
 		l.Held = nil

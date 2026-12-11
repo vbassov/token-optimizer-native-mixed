@@ -10,7 +10,7 @@ package analytics
 //
 // Python wraps the whole collection in `except Exception: return None`: an
 // OSError the port can name (stat, listing) becomes None here too; anything
-// the quality port cannot judge (pyx.PtQFail) still hands the build off.
+// the quality port cannot judge (pyx.Fail) still hands the build off.
 
 import (
 	"os"
@@ -26,15 +26,15 @@ import (
 )
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{ID: "quality", Keys: []string{"quality"}, Build: dbQualityBuild})
+	dbcore.Register(dbcore.Unit{ID: "quality", Keys: []string{"quality"}, Build: dbQualityBuild})
 }
 
-func dbQualityBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
-	return pyx.JsonObj{{K: "quality", V: dbQualityCollect(c)}}, nil
+func dbQualityBuild(c *dbcore.Ctx) (pyx.Dict, error) {
+	return pyx.Dict{{K: "quality", V: dbQualityCollect(c)}}, nil
 }
 
 // dbQualityCollect is _collect_quality_for_dashboard(): the result dict, or nil (None).
-func dbQualityCollect(c *dbcore.DbCtx) any {
+func dbQualityCollect(c *dbcore.Ctx) any {
 	path, ok := dbQualityNewestTranscript(c)
 	if !ok {
 		return nil
@@ -46,7 +46,7 @@ func dbQualityCollect(c *dbcore.DbCtx) any {
 	result := quality.ComputeQualityScoreRaw(c.Env, qd, "")
 	result = quality.JsonObjSet(result, "total_messages", int64(len(qd.Messages)))
 	result = quality.JsonObjSet(result, "decisions_found", int64(len(qd.Decisions)))
-	// detect_runtime() is always "claude"; dbcore.DbNewCtx refuses the remote hosts
+	// detect_runtime() is always "claude"; dbcore.NewCtx refuses the remote hosts
 	// runtime_name_for_humans() would label differently.
 	result = quality.JsonObjSet(result, "runtime", "claude")
 	result = quality.JsonObjSet(result, "runtime_label", "Claude Code")
@@ -58,7 +58,7 @@ func dbQualityCollect(c *dbcore.DbCtx) any {
 // dbQualityNewestTranscript is _find_current_session_jsonl(): the
 // globally newest CLAUDE_DIR/projects/*/*.jsonl by st_mtime. ok=false is
 // None, or an OSError the caller's `except Exception` turns into None.
-func dbQualityNewestTranscript(c *dbcore.DbCtx) (string, bool) {
+func dbQualityNewestTranscript(c *dbcore.Ctx) (string, bool) {
 	base := filepath.Join(c.ClaudeDir, "projects")
 	if !quality.PtQExists(base) {
 		return "", false

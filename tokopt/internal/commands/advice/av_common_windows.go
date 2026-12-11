@@ -13,19 +13,19 @@ import (
 // and the item ids the record covers.
 func recommendations(x *analytics.AvCtx) (lines []string, covered map[string]bool) {
 	covered = map[string]bool{}
-	items, _ := pyx.PtQGet(ledger.McRecsBlock(x.Sc), "items", nil).([]any)
+	items, _ := pyx.DictGetOr(ledger.McRecsBlock(x.Sc), "items", nil).([]any)
 	for _, v := range items {
-		it, ok := v.(pyx.JsonObj)
+		it, ok := v.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("usage recommendation item that is not a dict")
+			pyx.Fail("usage recommendation item that is not a dict")
 		}
-		if id, ok := pyx.PtQGet(it, "id", nil).(string); ok {
+		if id, ok := pyx.DictGetOr(it, "id", nil).(string); ok {
 			covered[id] = true
 		}
-		if s, ok := pyx.PtQGet(it, "state", nil).(string); ok && s == "recommend" {
+		if s, ok := pyx.DictGetOr(it, "state", nil).(string); ok && s == "recommend" {
 			line, ok, err := ledger.McRecsItemLine(it)
 			if err != nil {
-				pyx.PtQFail("usage recommendation item that does not word")
+				pyx.Fail("usage recommendation item that does not word")
 			}
 			if ok {
 				lines = append(lines, line)
@@ -38,13 +38,13 @@ func recommendations(x *analytics.AvCtx) (lines []string, covered map[string]boo
 // subagentAdvice is the advice line of an actionable subagent-cache verdict
 // ("" when there is none).
 func subagentAdvice(x *analytics.AvCtx) string {
-	rec, _ := pyx.PtQGet(cmdmisc.SubagentBlock(x), "recommendation", nil).(pyx.JsonObj)
-	if a, _ := pyx.PtQGet(rec, "action", nil).(string); a != "enable" && a != "disable" {
+	rec, _ := pyx.DictGetOr(cmdmisc.SubagentBlock(x), "recommendation", nil).(pyx.Dict)
+	if a, _ := pyx.DictGetOr(rec, "action", nil).(string); a != "enable" && a != "disable" {
 		return ""
 	}
-	line, has := pyx.JsonObjGet(rec, "line")
+	line, has := pyx.DictGet(rec, "line")
 	if !has {
 		return "" // _scr['line']: KeyError, swallowed
 	}
-	return pyx.PtQStr(line)
+	return pyx.Str(line)
 }

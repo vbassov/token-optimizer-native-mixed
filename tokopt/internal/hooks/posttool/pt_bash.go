@@ -76,10 +76,10 @@ func ptTokensOf(text string) int64 {
 		return 0
 	}
 	n := pyx.RuneLen(text)
-	if n <= 16384 || pyx.PtASCII(text) {
-		return pyx.PtEstimateTokens(text)
+	if n <= 16384 || pyx.ASCII(text) {
+		return pyx.EstimateTokens(text)
 	}
-	return int64(float64(pyx.PtEstimateTokens(pyx.RuneHead(text, 16384))*int64(n)) / 16384)
+	return int64(float64(pyx.EstimateTokens(pyx.RuneHead(text, 16384))*int64(n)) / 16384)
 }
 
 // ptCoverage is coverage_funnel.record(gate, reason, "", tokens_of(text), 0,
@@ -119,9 +119,9 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 	now := time.Now()
 	row := &store.TrendsRow{Table: "bash_coverage",
 		Cols: []string{"timestamp", "session_uuid", "gate", "reason", "pattern", "tokens", "removed_tokens"},
-		Vals: []any{pyx.PtPyNowISO(now), sess, gate, reason, pat, ptTokensOf(text), max(0, removed)}}
+		Vals: []any{pyx.PyNowISO(now), sess, gate, reason, pat, ptTokensOf(text), max(0, removed)}}
 	dbPath := filepath.Join(snap, "trends.db")
-	db, err := platform.SqlConnect(dbPath, 50*time.Millisecond, false)
+	db, err := platform.SQLConnect(dbPath, 50*time.Millisecond, false)
 	if err != nil {
 		store.TrendsSpoolOnBusy(snap, err, row)
 		return
@@ -139,7 +139,7 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 		return
 	}
 	if rand.IntN(200) == 0 {
-		cutoff := pyx.PtPyNowISO(now.AddDate(0, 0, -120))
+		cutoff := pyx.PyNowISO(now.AddDate(0, 0, -120))
 		if _, err := db.Exec("DELETE FROM bash_coverage WHERE timestamp < ?", cutoff); err == nil {
 			_ = db.Commit()
 		}
@@ -220,7 +220,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		}
 		if m != nil {
 			digits, _, _, _ := pyx.PyreGroup(m, 1)
-			ok, nz := pyx.PtASCIIDigits(digits)
+			ok, nz := pyx.ASCIIDigits(digits)
 			if !ok {
 				return nil, false
 			}
@@ -254,7 +254,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 					if pyNumberIsIntStr(s) {
 						neg := strings.HasPrefix(s, "-")
 						digits := strings.TrimPrefix(s, "-")
-						ok, nz := pyx.PtASCIIDigits(digits)
+						ok, nz := pyx.ASCIIDigits(digits)
 						if !ok || len(digits) > 18 {
 							return nil, false
 						}
@@ -304,7 +304,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	if holdout {
 		ev, ok := ptHoldoutShadow(command, stdout, exitCode != nil && exitNonZero, sessionEnv)
 		if !ok {
-			platform.PtHandOff("bash_holdout")
+			platform.HandOff("bash_holdout")
 			return nil, false
 		}
 		control = ev
@@ -342,7 +342,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 				}
 				cj, ok := ptCompressPlan(command, compressCommand, stdout, stderr, exitCode, exitNonZero, sessionEnv)
 				if !ok {
-					platform.PtHandOff("bash_compress")
+					platform.HandOff("bash_compress")
 					return nil, false // text or a pattern this port cannot judge
 				}
 				comp = cj
@@ -363,7 +363,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 				}
 				gate = "not_read_only"
 			default:
-				platform.PtHandOff("bash_gate")
+				platform.HandOff("bash_gate")
 				return nil, false // an unported gate
 			}
 		}
@@ -377,7 +377,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		noUpdated: noUpdated, covGate: covGate, covReason: covReason, comp: comp, build: build, pipe: pipe, cat: cat,
 		holdout: holdout, control: control}
 	if !ptBashExtras(job, command, exitCode, exitNonZero) {
-		platform.PtHandOff("bash_compress")
+		platform.HandOff("bash_compress")
 		return nil, false
 	}
 	return job, true
@@ -450,7 +450,7 @@ func (j *ptBashJob) run(r *quality.PtRun) string {
 	nudge := j.thrash.run(r)
 	if j.holdout && ptHoldoutIsControl(r.Snap, j.covSID) {
 		if j.control != nil {
-			PtLogCompressionEvent(r.Snap, *j.control)
+			LogCompressionEvent(r.Snap, *j.control)
 		}
 		return ""
 	}
@@ -459,7 +459,7 @@ func (j *ptBashJob) run(r *quality.PtRun) string {
 	if j.noUpdated {
 		if nudge != "" {
 			r.RedactStatus()
-			return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUse"}, {K: "additionalContext", V: nudge}}}}, true, false) + "\n"
+			return pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{{K: "hookEventName", V: "PostToolUse"}, {K: "additionalContext", V: nudge}}}}, true, false) + "\n"
 		}
 		r.RedactStatus()
 		return ""
@@ -493,15 +493,15 @@ func (j *ptBashJob) run(r *quality.PtRun) string {
 	}
 	ptCoverage(r.Snap, j.covGate, j.covReason, j.stdout, j.covSID)
 	if j.shadow != nil {
-		PtLogCompressionEvent(r.Snap, *j.shadow)
+		LogCompressionEvent(r.Snap, *j.shadow)
 	}
 	if nudge == "" {
 		return ""
 	}
 	r.RedactStatus()
-	return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{
+	return pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{
 		{K: "hookEventName", V: "PostToolUse"},
-		{K: "updatedToolOutput", V: pyx.JsonObj{{K: "stdout", V: j.stdout}, {K: "stderr", V: j.stderr}, {K: "interrupted", V: false}, {K: "isImage", V: false}}},
+		{K: "updatedToolOutput", V: pyx.Dict{{K: "stdout", V: j.stdout}, {K: "stderr", V: j.stderr}, {K: "interrupted", V: false}, {K: "isImage", V: false}}},
 		{K: "additionalContext", V: nudge},
 	}}}, true, false) + "\n"
 }
@@ -557,7 +557,7 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 		envSID = sid
 	}
 	digits, _, _, _ := pyx.PyreGroup(m, 1)
-	ok, nz := pyx.PtASCIIDigits(digits)
+	ok, nz := pyx.ASCIIDigits(digits)
 	if !ok {
 		return nil
 	}
@@ -568,8 +568,8 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 	}
 	var snap string
 	if job != nil {
-		s, ok := platform.PtSnapshotDir()
-		if !ok || !redact.PtRedactStatusSure() {
+		s, ok := platform.SnapshotDir()
+		if !ok || !redact.StatusSure() {
 			return nil
 		}
 		snap = s
@@ -579,6 +579,6 @@ func ptPlanFailure(in map[string]any) *ptPlanned {
 		if nudge == "" {
 			return ""
 		}
-		return pyx.JsonDumps(pyx.JsonObj{{K: "hookSpecificOutput", V: pyx.JsonObj{{K: "hookEventName", V: "PostToolUseFailure"}, {K: "additionalContext", V: nudge}}}}, true, false) + "\n"
+		return pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{{K: "hookEventName", V: "PostToolUseFailure"}, {K: "additionalContext", V: nudge}}}}, true, false) + "\n"
 	}}}}
 }

@@ -18,9 +18,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// ColTailStr is str(v) for the scalar values a JSON transcript holds;
+// TailStr is str(v) for the scalar values a JSON transcript holds;
 // containers hand off (their repr is not reproduced here).
-func ColTailStr(v any, why string) string {
+func TailStr(v any, why string) string {
 	s, ok := pyx.StrScalar(v)
 	if !ok {
 		store.ColFail(why)
@@ -51,8 +51,8 @@ func colTailNaiveToUTC(wallUS int64) int64 {
 	return u*1_000_000 + frac
 }
 
-// ColTailLocalNaive is transcript_backfill.local_naive(ts_utc): "" is None.
-func ColTailLocalNaive(ts any) string {
+// TailLocalNaive is transcript_backfill.local_naive(ts_utc): "" is None.
+func TailLocalNaive(ts any) string {
 	if ts == nil {
 		return "" // str(None) does not parse
 	}
@@ -92,8 +92,8 @@ func colTailSubUS(a string, b any) (int64, bool) {
 	return da.WallUS - db.WallUS, true
 }
 
-// ColTailRunePrefix is s[:n] on code points.
-func ColTailRunePrefix(s string, n int) string {
+// TailRunePrefix is s[:n] on code points.
+func TailRunePrefix(s string, n int) string {
 	for i := range s {
 		if n == 0 {
 			return s[:i]
@@ -123,16 +123,16 @@ func colTailThousands(n int64) string {
 	return b.String()
 }
 
-// ColTailTokensFromBytes is token_estimate.estimate_tokens_from_bytes(n).
-func ColTailTokensFromBytes(n int64) int64 {
+// TailTokensFromBytes is token_estimate.estimate_tokens_from_bytes(n).
+func TailTokensFromBytes(n int64) int64 {
 	if n <= 0 {
 		return 0
 	}
 	return max(1, int64(math.Ceil(float64(n)/3.3)))
 }
 
-// ColTailDumpsCompact is json.dumps(v, separators=(",", ":")).
-func ColTailDumpsCompact(v any) string {
+// TailDumpsCompact is json.dumps(v, separators=(",", ":")).
+func TailDumpsCompact(v any) string {
 	var b strings.Builder
 	colTailDumpCompact(&b, v)
 	return b.String()
@@ -149,31 +149,31 @@ func colTailDumpCompact(b *strings.Builder, v any) {
 			colTailDumpCompact(b, el)
 		}
 		b.WriteByte(']')
-	case pyx.JsonObj:
+	case pyx.Dict:
 		b.WriteByte('{')
 		for i, kv := range x {
 			if i > 0 {
 				b.WriteByte(',')
 			}
-			pyx.JsonDumpStr(b, kv.K, true)
+			pyx.DumpStr(b, kv.K, true)
 			b.WriteByte(':')
 			colTailDumpCompact(b, kv.V)
 		}
 		b.WriteByte('}')
 	default:
-		pyx.JsonDumpTo(b, v, true, false)
+		pyx.DumpTo(b, v, true, false)
 	}
 }
 
-// ColTailObjSet is d[k] = v on an insertion-ordered dict.
-func ColTailObjSet(o pyx.JsonObj, k string, v any) pyx.JsonObj {
+// TailObjSet is d[k] = v on an insertion-ordered dict.
+func TailObjSet(o pyx.Dict, k string, v any) pyx.Dict {
 	for i := range o {
 		if o[i].K == k {
 			o[i].V = v
 			return o
 		}
 	}
-	return append(o, pyx.JsonKV{K: k, V: v})
+	return append(o, pyx.DictItem{K: k, V: v})
 }
 
 // colTailIntEnv is measure._int_env(key, default).

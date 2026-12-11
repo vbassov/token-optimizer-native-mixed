@@ -63,7 +63,7 @@ const (
 // ---- items ---------------------------------------------------------------------------
 
 // mcRecsWith is dict(base, **kw) where kw may replace base keys in place.
-func mcRecsWith(base pyx.JsonObj, kw ...pyx.JsonKV) pyx.JsonObj {
+func mcRecsWith(base pyx.Dict, kw ...pyx.DictItem) pyx.Dict {
 	out := settings.SsObjCopy(base)
 	for _, kv := range kw {
 		out = quality.JsonObjSet(out, kv.K, kv.V)
@@ -72,13 +72,13 @@ func mcRecsWith(base pyx.JsonObj, kw ...pyx.JsonKV) pyx.JsonObj {
 }
 
 // mcRecsCompactItem is _recs_compact_item(now).
-func mcRecsCompactItem(x *keepwarm.McScEnv) pyx.JsonObj {
-	base := pyx.JsonObj{{K: "id", V: "compact_window"}, {K: "direction", V: "smaller"}, {K: "command", V: ""},
+func mcRecsCompactItem(x *keepwarm.McScEnv) pyx.Dict {
+	base := pyx.Dict{{K: "id", V: "compact_window"}, {K: "direction", V: "smaller"}, {K: "command", V: ""},
 		{K: "tradeoff", V: "Compaction can drop early instructions."}}
 	rep := mcCompactAdviceDL(x.E, ledger.McRecsWindowDays,
 		time.Now().Add(time.Duration(mcRecsCompactBudget*float64(time.Second))))
 	obj := rep.Obj
-	days := max(1, ledger.SsPyIntOr(pyx.PtQGet(obj, "days", nil), ledger.McRecsWindowDays))
+	days := max(1, ledger.SsPyIntOr(pyx.DictGetOr(obj, "days", nil), ledger.McRecsWindowDays))
 	sessions := rep.replayed
 	totalCR := rep.totalCacheRead
 	var current any = rep.defaultTokens
@@ -86,60 +86,60 @@ func mcRecsCompactItem(x *keepwarm.McScEnv) pyx.JsonObj {
 	if sessions != 0 {
 		measure = pyx.RoundN(pyx.Fl(float64(totalCR)/float64(sessions)), 1).Float()
 	}
-	truncated := pyx.PtQTruthy(pyx.PtQGet(obj, "truncated", nil))
-	windows, _ := pyx.PtQGet(obj, "windows", nil).([]any)
-	numbers := pyx.JsonObj{{K: "setting", V: current}, {K: "recommended", V: current}, {K: "measure", V: measure},
+	truncated := pyx.PtQTruthy(pyx.DictGetOr(obj, "truncated", nil))
+	windows, _ := pyx.DictGetOr(obj, "windows", nil).([]any)
+	numbers := pyx.Dict{{K: "setting", V: current}, {K: "recommended", V: current}, {K: "measure", V: measure},
 		{K: "sessions", V: sessions}, {K: "cache_read_tokens", V: totalCR}, {K: "window_days", V: days}}
-	item := func(kw ...pyx.JsonKV) pyx.JsonObj {
-		return mcRecsWith(append(settings.SsObjCopy(base), pyx.JsonKV{K: "numbers", V: numbers}, pyx.JsonKV{K: "partial", V: truncated}), kw...)
+	item := func(kw ...pyx.DictItem) pyx.Dict {
+		return mcRecsWith(append(settings.SsObjCopy(base), pyx.DictItem{K: "numbers", V: numbers}, pyx.DictItem{K: "partial", V: truncated}), kw...)
 	}
-	if pyx.PtQTruthy(pyx.PtQGet(obj, "too_thin", nil)) || len(windows) == 0 {
-		return item(pyx.JsonKV{K: "state", V: "not_enough_data"}, pyx.JsonKV{K: "enough_data", V: false},
-			pyx.JsonKV{K: "headline", V: "not enough session history to judge yet"},
-			pyx.JsonKV{K: "reason", V: pyx.Itoa64(sessions) + " sessions replayed, need at least " +
+	if pyx.PtQTruthy(pyx.DictGetOr(obj, "too_thin", nil)) || len(windows) == 0 {
+		return item(pyx.DictItem{K: "state", V: "not_enough_data"}, pyx.DictItem{K: "enough_data", V: false},
+			pyx.DictItem{K: "headline", V: "not enough session history to judge yet"},
+			pyx.DictItem{K: "reason", V: pyx.Itoa64(sessions) + " sessions replayed, need at least " +
 				strconv.Itoa(mcRecsAdviceMinSess) + " and one compaction"})
 	}
 	if truncated {
-		return item(pyx.JsonKV{K: "state", V: "not_enough_data"}, pyx.JsonKV{K: "enough_data", V: false},
-			pyx.JsonKV{K: "headline", V: "the last measurement did not finish"},
-			pyx.JsonKV{K: "reason", V: "the replay ran out of time before the whole window was read; it is retried tomorrow"})
+		return item(pyx.DictItem{K: "state", V: "not_enough_data"}, pyx.DictItem{K: "enough_data", V: false},
+			pyx.DictItem{K: "headline", V: "the last measurement did not finish"},
+			pyx.DictItem{K: "reason", V: "the replay ran out of time before the whole window was read; it is retried tomorrow"})
 	}
 	type cand struct {
-		w      pyx.JsonObj
+		w      pyx.Dict
 		perDay float64
 		net    float64
 		window int64
 	}
 	var eligible []cand
 	for _, wV := range windows {
-		w, isObj := wV.(pyx.JsonObj)
+		w, isObj := wV.(pyx.Dict)
 		if !isObj {
-			pyx.PtQFail("compact_advice window that is not a dict")
+			pyx.Fail("compact_advice window that is not a dict")
 		}
-		if pyx.PtQTruthy(pyx.PtQGet(w, "reference", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(w, "reference", nil)) {
 			continue
 		}
-		net := ledger.SsPyFloatOr(pyx.PtQGet(w, "net_usd_unrounded", nil))
+		net := ledger.SsPyFloatOr(pyx.DictGetOr(w, "net_usd_unrounded", nil))
 		if net <= 0 {
 			continue
 		}
-		perDay := float64(ledger.SsPyIntOr(pyx.PtQGet(w, "extra_compactions", nil), 0)) / float64(days)
+		perDay := float64(ledger.SsPyIntOr(pyx.DictGetOr(w, "extra_compactions", nil), 0)) / float64(days)
 		if perDay > mcRecsMaxExtraPerDay {
 			continue
 		}
-		if ledger.SsPyFloatOr(pyx.PtQGet(w, "avoided_share_pct", nil)) < mcRecsMinSharePct {
+		if ledger.SsPyFloatOr(pyx.DictGetOr(w, "avoided_share_pct", nil)) < mcRecsMinSharePct {
 			continue
 		}
-		win, isInt := pyx.PtQGet(w, "window", nil).(int64)
+		win, isInt := pyx.DictGetOr(w, "window", nil).(int64)
 		if !isInt {
-			pyx.PtQFail("compact_advice window size that is not an int")
+			pyx.Fail("compact_advice window size that is not an int")
 		}
 		eligible = append(eligible, cand{w, perDay, net, win})
 	}
 	if len(eligible) == 0 {
-		return item(pyx.JsonKV{K: "state", V: "keep"}, pyx.JsonKV{K: "enough_data", V: true},
-			pyx.JsonKV{K: "headline", V: "your current setting fits your usage"},
-			pyx.JsonKV{K: "reason", V: "no candidate cleared the bar: positive priced net, <=5 extra compactions a day, >=10% of cache reads avoided"})
+		return item(pyx.DictItem{K: "state", V: "keep"}, pyx.DictItem{K: "enough_data", V: true},
+			pyx.DictItem{K: "headline", V: "your current setting fits your usage"},
+			pyx.DictItem{K: "reason", V: "no candidate cleared the bar: positive priced net, <=5 extra compactions a day, >=10% of cache reads avoided"})
 	}
 	sort.SliceStable(eligible, func(i, j int) bool {
 		a, b := eligible[i], eligible[j]
@@ -152,11 +152,11 @@ func mcRecsCompactItem(x *keepwarm.McScEnv) pyx.JsonObj {
 		return -a.window < -b.window
 	})
 	best := eligible[0]
-	share := pyx.PtQGet(best.w, "avoided_share_pct", nil)
-	netUSD := pyx.PtQGet(best.w, "net_usd", nil)
+	share := pyx.DictGetOr(best.w, "avoided_share_pct", nil)
+	netUSD := pyx.DictGetOr(best.w, "net_usd", nil)
 	numbers = quality.JsonObjSet(numbers, "recommended", best.window)
-	numbers = append(numbers, pyx.JsonKV{K: "avoided_share_pct", V: share}, pyx.JsonKV{K: "net_usd", V: netUSD},
-		pyx.JsonKV{K: "extra_compactions_per_day", V: pyx.RoundN(pyx.Fl(best.perDay), 2).Float()})
+	numbers = append(numbers, pyx.DictItem{K: "avoided_share_pct", V: share}, pyx.DictItem{K: "net_usd", V: netUSD},
+		pyx.DictItem{K: "extra_compactions_per_day", V: pyx.RoundN(pyx.Fl(best.perDay), 2).Float()})
 	curK := "your current window"
 	if pyx.PtQTruthy(current) {
 		curK = pyx.Itoa64(ledger.McScFloorDiv(rep.defaultTokens, 1000)) + "K"
@@ -164,21 +164,21 @@ func mcRecsCompactItem(x *keepwarm.McScEnv) pyx.JsonObj {
 	shareF, st := pyx.FloatAny(share)
 	netF, st2 := pyx.FloatAny(netUSD)
 	if st != pyx.FloatOK || st2 != pyx.FloatOK {
-		pyx.PtQFail("compact_advice numbers that are not floats")
+		pyx.Fail("compact_advice numbers that are not floats")
 	}
 	headline := "compacting at " + pyx.Itoa64(ledger.McScFloorDiv(best.window, 1000)) + "K instead of " + curK +
 		" would have avoided about " + strconv.FormatFloat(shareF, 'f', 0, 64) + "% of cache-read tokens (" +
 		mcAdviceUSD(netF) + " net, ~" + strconv.FormatFloat(best.perDay, 'f', 1, 64) +
 		" extra compactions a day; estimate, last " + pyx.Itoa64(days) + " days)"
-	return item(pyx.JsonKV{K: "state", V: "recommend"}, pyx.JsonKV{K: "enough_data", V: true},
-		pyx.JsonKV{K: "command", V: "/autocompact " + pyx.Itoa64(best.window)},
-		pyx.JsonKV{K: "headline", V: headline},
-		pyx.JsonKV{K: "reason", V: "best priced net among candidates inside the caps"})
+	return item(pyx.DictItem{K: "state", V: "recommend"}, pyx.DictItem{K: "enough_data", V: true},
+		pyx.DictItem{K: "command", V: "/autocompact " + pyx.Itoa64(best.window)},
+		pyx.DictItem{K: "headline", V: headline},
+		pyx.DictItem{K: "reason", V: "best priced net among candidates inside the caps"})
 }
 
 // mcRecsStatus is subagent_cache_status(now, use_cache=True): the class name
 // of the exception that escapes it, "" when it returned.
-func mcRecsStatus(x *keepwarm.McScEnv, now float64) (pyx.JsonObj, string) {
+func mcRecsStatus(x *keepwarm.McScEnv, now float64) (pyx.Dict, string) {
 	st, err := ledger.McScStatus(x, now, true)
 	if err != nil {
 		return nil, err.Error()
@@ -188,22 +188,22 @@ func mcRecsStatus(x *keepwarm.McScEnv, now float64) (pyx.JsonObj, string) {
 
 // mcRecsSubagentItem is _recs_subagent_item(now). A scan it runs is left in
 // *scan (its verdict not yet written; x judges as if it were).
-func mcRecsSubagentItem(x *keepwarm.McScEnv, now float64, scan **ledger.McScScan) pyx.JsonObj {
+func mcRecsSubagentItem(x *keepwarm.McScEnv, now float64, scan **ledger.McScScan) pyx.Dict {
 	c := x.C
-	base := pyx.JsonObj{{K: "id", V: "subagent_cache"}, {K: "direction", V: ""}, {K: "command", V: ""}, {K: "tradeoff", V: ""}}
+	base := pyx.Dict{{K: "id", V: "subagent_cache"}, {K: "direction", V: ""}, {K: "command", V: ""}, {K: "tradeoff", V: ""}}
 	marker := ledger.SsSCReadMarker(c)
 	var current any
 	if v, _ := settings.SsReadSettingsChecked(c); v != nil {
-		if o, isObj := v.(pyx.JsonObj); isObj {
-			current, _ = pyx.JsonObjGet(o, ledger.SsSCKey)
+		if o, isObj := v.(pyx.Dict); isObj {
+			current, _ = pyx.DictGet(o, ledger.SsSCKey)
 		}
 	}
 	var since *float64
 	if ledger.SsSCState(marker) == "set" && ledger.McScIs1h(current) {
-		v, has := pyx.JsonObjGet(marker, "set_ts")
+		v, has := pyx.DictGet(marker, "set_ts")
 		if !has { // marker["set_ts"]: KeyError, caught by _recs_refresh_locked
-			return pyx.JsonObj{{K: "id", V: "unknown"}, {K: "state", V: "not_enough_data"}, {K: "headline", V: ""},
-				{K: "numbers", V: pyx.JsonObj{}}, {K: "command", V: ""}, {K: "direction", V: ""}, {K: "enough_data", V: false},
+			return pyx.Dict{{K: "id", V: "unknown"}, {K: "state", V: "not_enough_data"}, {K: "headline", V: ""},
+				{K: "numbers", V: pyx.Dict{}}, {K: "command", V: ""}, {K: "direction", V: ""}, {K: "enough_data", V: false},
 				{K: "reason", V: "builder failed: KeyError"}}
 		}
 		if f, st := pyx.FloatAny(v); st == pyx.FloatOK {
@@ -217,106 +217,106 @@ func mcRecsSubagentItem(x *keepwarm.McScEnv, now float64, scan **ledger.McScScan
 		if s := ledger.McScScanCompute(x, now, since, ""); s != nil {
 			*scan = s
 			x.Verdict, x.HaveVerdict = s.Rec, true
-			partial = !pyx.PtQTruthy(pyx.PtQGet(s.Rec, "complete", nil))
+			partial = !pyx.PtQTruthy(pyx.DictGetOr(s.Rec, "complete", nil))
 		}
-	} else if !pyx.PtQTruthy(pyx.PtQGet(vrec, "complete", nil)) {
+	} else if !pyx.PtQTruthy(pyx.DictGetOr(vrec, "complete", nil)) {
 		partial = true
 	}
 	st, exc := mcRecsStatus(x, now)
 	if exc != "" {
-		return mcRecsWith(base, pyx.JsonKV{K: "state", V: "not_enough_data"}, pyx.JsonKV{K: "enough_data", V: false},
-			pyx.JsonKV{K: "headline", V: "the cache payoff could not be read"}, pyx.JsonKV{K: "numbers", V: pyx.JsonObj{}},
-			pyx.JsonKV{K: "partial", V: true}, pyx.JsonKV{K: "reason", V: "status unavailable: " + exc})
+		return mcRecsWith(base, pyx.DictItem{K: "state", V: "not_enough_data"}, pyx.DictItem{K: "enough_data", V: false},
+			pyx.DictItem{K: "headline", V: "the cache payoff could not be read"}, pyx.DictItem{K: "numbers", V: pyx.Dict{}},
+			pyx.DictItem{K: "partial", V: true}, pyx.DictItem{K: "reason", V: "status unavailable: " + exc})
 	}
-	var payoff pyx.JsonObj
-	switch pyx.PtQGet(st, "payoff_source", nil) {
+	var payoff pyx.Dict
+	switch pyx.DictGetOr(st, "payoff_source", nil) {
 	case "live", "cached":
-		payoff, _ = pyx.PtQGet(st, "payoff", nil).(pyx.JsonObj)
+		payoff, _ = pyx.DictGetOr(st, "payoff", nil).(pyx.Dict)
 	}
-	recV, _ := pyx.PtQGet(st, "recommendation", nil).(pyx.JsonObj)
-	action, _ := pyx.PtQGet(recV, "action", nil).(string)
+	recV, _ := pyx.DictGetOr(st, "recommendation", nil).(pyx.Dict)
+	action, _ := pyx.DictGetOr(recV, "action", nil).(string)
 	line := ""
-	if l := pyx.PtQGet(recV, "line", nil); pyx.PtQTruthy(l) {
+	if l := pyx.DictGetOr(recV, "line", nil); pyx.PtQTruthy(l) {
 		s, isStr := l.(string)
 		if !isStr {
-			pyx.PtQFail("recommendation line that is not a str")
+			pyx.Fail("recommendation line that is not a str")
 		}
 		line = s
 	}
-	cli := "python3 " + codemap.ChShlexQuote(sessionstart.SsDmnMeasurePy(c))
+	cli := "python3 " + codemap.ChShlexQuote(sessionstart.DmnMeasurePy(c))
 	if dbcore.RpScriptGone(c.Plan.Root, "measure.py") {
 		cli = codemap.ChShlexQuote(settings.RpBinPath(c.Plan.Root))
 	}
-	numbers := pyx.JsonObj{{K: "setting", V: current}, {K: "recommended", V: nil}, {K: "measure", V: nil}}
+	numbers := pyx.Dict{{K: "setting", V: current}, {K: "recommended", V: nil}, {K: "measure", V: nil}}
 	if payoff != nil {
-		numbers = quality.JsonObjSet(numbers, "measure", pyx.PtQGet(payoff, "net_usd_est", nil))
-		numbers = append(numbers, pyx.JsonKV{K: "subagent_requests", V: pyx.PtQGet(payoff, "subagent_requests", nil)},
-			pyx.JsonKV{K: "savings_usd_est", V: pyx.PtQGet(payoff, "savings_usd_est", nil)},
-			pyx.JsonKV{K: "premium_usd_est", V: pyx.PtQGet(payoff, "extra_write_cost_usd_est", nil)})
+		numbers = quality.JsonObjSet(numbers, "measure", pyx.DictGetOr(payoff, "net_usd_est", nil))
+		numbers = append(numbers, pyx.DictItem{K: "subagent_requests", V: pyx.DictGetOr(payoff, "subagent_requests", nil)},
+			pyx.DictItem{K: "savings_usd_est", V: pyx.DictGetOr(payoff, "savings_usd_est", nil)},
+			pyx.DictItem{K: "premium_usd_est", V: pyx.DictGetOr(payoff, "extra_write_cost_usd_est", nil)})
 	}
-	item := func(recommended any, kw ...pyx.JsonKV) pyx.JsonObj {
+	item := func(recommended any, kw ...pyx.DictItem) pyx.Dict {
 		nums := quality.JsonObjSet(settings.SsObjCopy(numbers), "recommended", recommended)
-		return mcRecsWith(append(settings.SsObjCopy(base), pyx.JsonKV{K: "numbers", V: nums}, pyx.JsonKV{K: "partial", V: partial}), kw...)
+		return mcRecsWith(append(settings.SsObjCopy(base), pyx.DictItem{K: "numbers", V: nums}, pyx.DictItem{K: "partial", V: partial}), kw...)
 	}
 	if payoff == nil {
 		reason := line
 		if reason == "" {
 			reason = "the payoff scan has not finished yet"
 		}
-		return item(nil, pyx.JsonKV{K: "state", V: "not_enough_data"}, pyx.JsonKV{K: "enough_data", V: false},
-			pyx.JsonKV{K: "headline", V: "not enough data yet"}, pyx.JsonKV{K: "reason", V: reason})
+		return item(nil, pyx.DictItem{K: "state", V: "not_enough_data"}, pyx.DictItem{K: "enough_data", V: false},
+			pyx.DictItem{K: "headline", V: "not enough data yet"}, pyx.DictItem{K: "reason", V: reason})
 	}
 	decision := ledger.McScJudgeStrict(payoff)
-	dReason := pyx.PtQGet(decision, "reason", nil)
-	if s, _ := pyx.PtQGet(decision, "decision", nil).(string); s == "not-enough-data" {
-		return item(nil, pyx.JsonKV{K: "state", V: "not_enough_data"}, pyx.JsonKV{K: "enough_data", V: false},
-			pyx.JsonKV{K: "headline", V: "not enough subagent history to judge yet"}, pyx.JsonKV{K: "reason", V: dReason})
+	dReason := pyx.DictGetOr(decision, "reason", nil)
+	if s, _ := pyx.DictGetOr(decision, "decision", nil).(string); s == "not-enough-data" {
+		return item(nil, pyx.DictItem{K: "state", V: "not_enough_data"}, pyx.DictItem{K: "enough_data", V: false},
+			pyx.DictItem{K: "headline", V: "not enough subagent history to judge yet"}, pyx.DictItem{K: "reason", V: dReason})
 	}
 	head := func(sep string) string {
 		h, _, _ := strings.Cut(line, sep)
 		return posttool.StripSpaceRight(h)
 	}
 	if action == "enable" {
-		return item("1h", pyx.JsonKV{K: "state", V: "recommend"}, pyx.JsonKV{K: "enough_data", V: true},
-			pyx.JsonKV{K: "direction", V: "on"}, pyx.JsonKV{K: "command", V: cli + " subagent-cache enable"},
-			pyx.JsonKV{K: "headline", V: head("; turn on:")}, pyx.JsonKV{K: "reason", V: dReason})
+		return item("1h", pyx.DictItem{K: "state", V: "recommend"}, pyx.DictItem{K: "enough_data", V: true},
+			pyx.DictItem{K: "direction", V: "on"}, pyx.DictItem{K: "command", V: cli + " subagent-cache enable"},
+			pyx.DictItem{K: "headline", V: head("; turn on:")}, pyx.DictItem{K: "reason", V: dReason})
 	}
-	if action == "disable" && pyx.PtQTruthy(pyx.PtQGet(recV, "manual", nil)) {
-		return item("off", pyx.JsonKV{K: "state", V: "recommend"}, pyx.JsonKV{K: "enough_data", V: true},
-			pyx.JsonKV{K: "direction", V: "off"}, pyx.JsonKV{K: "command", V: ""},
-			pyx.JsonKV{K: "headline", V: head("; remove ")},
-			pyx.JsonKV{K: "tradeoff", V: "Token Optimizer did not set this key, so it cannot remove it: delete " +
+	if action == "disable" && pyx.PtQTruthy(pyx.DictGetOr(recV, "manual", nil)) {
+		return item("off", pyx.DictItem{K: "state", V: "recommend"}, pyx.DictItem{K: "enough_data", V: true},
+			pyx.DictItem{K: "direction", V: "off"}, pyx.DictItem{K: "command", V: ""},
+			pyx.DictItem{K: "headline", V: head("; remove ")},
+			pyx.DictItem{K: "tradeoff", V: "Token Optimizer did not set this key, so it cannot remove it: delete " +
 				ledger.SsSCKey + " from settings.json by hand."},
-			pyx.JsonKV{K: "reason", V: dReason})
+			pyx.DictItem{K: "reason", V: dReason})
 	}
 	if action == "disable" {
-		return item("off", pyx.JsonKV{K: "state", V: "recommend"}, pyx.JsonKV{K: "enough_data", V: true},
-			pyx.JsonKV{K: "direction", V: "off"}, pyx.JsonKV{K: "command", V: cli + " subagent-cache disable"},
-			pyx.JsonKV{K: "headline", V: head("; turn off:")}, pyx.JsonKV{K: "reason", V: dReason})
+		return item("off", pyx.DictItem{K: "state", V: "recommend"}, pyx.DictItem{K: "enough_data", V: true},
+			pyx.DictItem{K: "direction", V: "off"}, pyx.DictItem{K: "command", V: cli + " subagent-cache disable"},
+			pyx.DictItem{K: "headline", V: head("; turn off:")}, pyx.DictItem{K: "reason", V: dReason})
 	}
 	recommended := "off"
 	if ledger.McScIs1h(current) {
 		recommended = "1h"
 	}
 	if recV == nil {
-		stateName := pyx.PtQGet(st, "state", nil)
+		stateName := pyx.DictGetOr(st, "state", nil)
 		if !pyx.PtQTruthy(stateName) {
 			stateName = ""
 		}
-		reason := pyx.PtQGet(st, "reason", nil)
+		reason := pyx.DictGetOr(st, "reason", nil)
 		switch stateName {
 		case "opted-out", "env-override", "external-setting":
 			if !pyx.PtQTruthy(reason) {
 				reason = stateName
 			}
-			return item(recommended, pyx.JsonKV{K: "state", V: "not_applicable"}, pyx.JsonKV{K: "enough_data", V: true},
-				pyx.JsonKV{K: "headline", V: ""}, pyx.JsonKV{K: "reason", V: reason})
+			return item(recommended, pyx.DictItem{K: "state", V: "not_applicable"}, pyx.DictItem{K: "enough_data", V: true},
+				pyx.DictItem{K: "headline", V: ""}, pyx.DictItem{K: "reason", V: reason})
 		}
 		if !pyx.PtQTruthy(reason) {
 			reason = "user-set"
 		}
-		return item(recommended, pyx.JsonKV{K: "state", V: "keep"}, pyx.JsonKV{K: "enough_data", V: true},
-			pyx.JsonKV{K: "headline", V: "you set the key yourself; left alone"}, pyx.JsonKV{K: "reason", V: reason})
+		return item(recommended, pyx.DictItem{K: "state", V: "keep"}, pyx.DictItem{K: "enough_data", V: true},
+			pyx.DictItem{K: "headline", V: "you set the key yourself; left alone"}, pyx.DictItem{K: "reason", V: reason})
 	}
 	headline := head("; nothing to do")
 	if headline == "" {
@@ -325,8 +325,8 @@ func mcRecsSubagentItem(x *keepwarm.McScEnv, now float64, scan **ledger.McScScan
 	if rest, ok := strings.CutPrefix(headline, "would not pay: "); ok {
 		headline = "a 1 hour cache would not pay on your usage (" + rest + ")"
 	}
-	return item(recommended, pyx.JsonKV{K: "state", V: "keep"}, pyx.JsonKV{K: "enough_data", V: true},
-		pyx.JsonKV{K: "headline", V: headline}, pyx.JsonKV{K: "reason", V: dReason})
+	return item(recommended, pyx.DictItem{K: "state", V: "keep"}, pyx.DictItem{K: "enough_data", V: true},
+		pyx.DictItem{K: "headline", V: headline}, pyx.DictItem{K: "reason", V: dReason})
 }
 
 // ---- history -------------------------------------------------------------------------
@@ -338,7 +338,7 @@ func mcRecsSubagentItem(x *keepwarm.McScEnv, now float64, scan **ledger.McScScan
 func mcRecsParseHistory(lines []string) []any {
 	out := []any{}
 	for _, l := range lines {
-		v, err := pyx.JsonLoads(l)
+		v, err := pyx.Loads(l)
 		if err != nil {
 			return []any{}
 		}
@@ -376,9 +376,9 @@ type mcRecsHistPlan struct {
 	after   []any    // the history the wins read
 }
 
-func mcRecsPlanHistory(x *keepwarm.McScEnv, entry pyx.JsonObj) mcRecsHistPlan {
+func mcRecsPlanHistory(x *keepwarm.McScEnv, entry pyx.Dict) mcRecsHistPlan {
 	var b strings.Builder
-	codemap.CmDumpsCompact(&b, entry)
+	codemap.DumpsCompact(&b, entry)
 	plan := mcRecsHistPlan{line: b.String()}
 	data, err := os.ReadFile(filepath.Join(x.E.SnapDir, mcRecsHistoryName))
 	var existing []string
@@ -566,18 +566,18 @@ func mcRecsKLabel(v any) string {
 	case string:
 		n, valid, sure := pyx.IntStr(x)
 		if !sure {
-			pyx.PtQFail("int() of an unusual str")
+			pyx.Fail("int() of an unusual str")
 		}
 		if !valid {
 			return x
 		}
 		return k(n)
-	case []any, pyx.JsonObj:
-		pyx.PtQFail("str() of a container") // TypeError, then its repr
+	case []any, pyx.Dict:
+		pyx.Fail("str() of a container") // TypeError, then its repr
 	}
-	n, ok := pyx.PtQNumOf(v)
+	n, ok := pyx.NumOf(v)
 	if !ok {
-		pyx.PtQFail("int() of an unexpected type")
+		pyx.Fail("int() of an unexpected type")
 	}
 	if !n.IsF {
 		return k(n.I)
@@ -587,50 +587,50 @@ func mcRecsKLabel(v any) string {
 	case math.IsNaN(f):
 		return "nan" // ValueError: str(nan)
 	case math.IsInf(f, 0) || math.Abs(f) >= 9.2e18:
-		pyx.PtQFail("int() of a float beyond int64") // OverflowError escapes
+		pyx.Fail("int() of a float beyond int64") // OverflowError escapes
 	}
 	return k(pyx.TruncInt(f))
 }
 
 // mcRecsWins is _recs_wins(items, now) over the history lines. A Python
 // exception is ledger.ErrRecsMalformed.
-func mcRecsWins(items []pyx.JsonObj, lines []any, now float64) ([]any, error) {
+func mcRecsWins(items []pyx.Dict, lines []any, now float64) ([]any, error) {
 	wins := []any{}
 	for _, it := range items {
-		iid, _ := pyx.PtQGet(it, "id", nil).(string)
-		nums, _ := pyx.PtQGet(it, "numbers", nil).(pyx.JsonObj)
-		var pending pyx.JsonObj
+		iid, _ := pyx.DictGetOr(it, "id", nil).(string)
+		nums, _ := pyx.DictGetOr(it, "numbers", nil).(pyx.Dict)
+		var pending pyx.Dict
 		var adopted *float64
 		for _, lnV := range lines {
-			ln, isObj := lnV.(pyx.JsonObj)
+			ln, isObj := lnV.(pyx.Dict)
 			if !isObj {
 				return nil, ledger.ErrRecsMalformed // ln.get: AttributeError
 			}
-			var entries pyx.JsonObj
-			if v := pyx.PtQGet(ln, "items", nil); pyx.PtQTruthy(v) {
-				o, isObj := v.(pyx.JsonObj)
+			var entries pyx.Dict
+			if v := pyx.DictGetOr(ln, "items", nil); pyx.PtQTruthy(v) {
+				o, isObj := v.(pyx.Dict)
 				if !isObj {
 					return nil, ledger.ErrRecsMalformed
 				}
 				entries = o
 			}
-			ent, isObj := pyx.PtQGet(entries, iid, nil).(pyx.JsonObj)
+			ent, isObj := pyx.DictGetOr(entries, iid, nil).(pyx.Dict)
 			if !isObj {
 				continue
 			}
-			ts, st := pyx.FloatAny(pyx.PtQGet(ln, "ts", nil))
+			ts, st := pyx.FloatAny(pyx.DictGetOr(ln, "ts", nil))
 			if st != pyx.FloatOK {
 				continue
 			}
 			if pending == nil {
-				state, _ := pyx.PtQGet(ent, "state", nil).(string)
-				rec := pyx.PtQGet(ent, "recommended", nil)
-				if state == "recommend" && rec != nil && !mcRecsSettingMatches(iid, pyx.PtQGet(ent, "setting", nil), rec) {
+				state, _ := pyx.DictGetOr(ent, "state", nil).(string)
+				rec := pyx.DictGetOr(ent, "recommended", nil)
+				if state == "recommend" && rec != nil && !mcRecsSettingMatches(iid, pyx.DictGetOr(ent, "setting", nil), rec) {
 					pending = ent
 				}
 				continue
 			}
-			if adopted == nil && mcRecsSettingMatches(iid, pyx.PtQGet(ent, "setting", nil), pyx.PtQGet(pending, "recommended", nil)) {
+			if adopted == nil && mcRecsSettingMatches(iid, pyx.DictGetOr(ent, "setting", nil), pyx.DictGetOr(pending, "recommended", nil)) {
 				t := ts
 				adopted = &t
 			}
@@ -641,23 +641,23 @@ func mcRecsWins(items []pyx.JsonObj, lines []any, now float64) ([]any, error) {
 		if now-*adopted < mcRecsWinMinDays*86400 {
 			continue
 		}
-		recommended := pyx.PtQGet(pending, "recommended", nil)
-		if !mcRecsSettingMatches(iid, pyx.PtQGet(nums, "setting", nil), recommended) {
+		recommended := pyx.DictGetOr(pending, "recommended", nil)
+		if !mcRecsSettingMatches(iid, pyx.DictGetOr(nums, "setting", nil), recommended) {
 			continue
 		}
-		if !pyx.PtQTruthy(pyx.PtQGet(it, "enough_data", nil)) {
+		if !pyx.PtQTruthy(pyx.DictGetOr(it, "enough_data", nil)) {
 			continue
 		}
-		before, st := pyx.FloatAny(pyx.PtQGet(pending, "measure", nil))
+		before, st := pyx.FloatAny(pyx.DictGetOr(pending, "measure", nil))
 		if st != pyx.FloatOK {
 			continue
 		}
-		after, st := pyx.FloatAny(pyx.PtQGet(nums, "measure", nil))
+		after, st := pyx.FloatAny(pyx.DictGetOr(nums, "measure", nil))
 		if st != pyx.FloatOK {
 			continue
 		}
 		improved := mcRecsImproved(iid, recommended, before, after)
-		wins = append(wins, pyx.JsonObj{{K: "id", V: iid}, {K: "since_ts", V: *adopted}, {K: "before", V: before},
+		wins = append(wins, pyx.Dict{{K: "id", V: iid}, {K: "since_ts", V: *adopted}, {K: "before", V: before},
 			{K: "after", V: after}, {K: "improved", V: improved},
 			{K: "line", V: mcRecsWinLine(iid, recommended, before, after, improved, *adopted)}})
 	}
@@ -668,7 +668,7 @@ func mcRecsWins(items []pyx.JsonObj, lines []any, now float64) ([]any, error) {
 
 // mcRecsRefresh is usage_recommendations_refresh(token=env or None): the
 // record, or nil when another refresh holds the lock.
-func mcRecsRefresh(x *keepwarm.McScEnv) pyx.JsonObj {
+func mcRecsRefresh(x *keepwarm.McScEnv) pyx.Dict {
 	c := x.C
 	now := ledger.McScNow()
 	lock := filepath.Join(x.E.SnapDir, analytics.SsRecsLockName)
@@ -712,26 +712,26 @@ func mcRecsRefresh(x *keepwarm.McScEnv) pyx.JsonObj {
 	}()
 
 	// Measure: nothing is written before this block ends.
-	var items []pyx.JsonObj
+	var items []pyx.Dict
 	partial := false
-	for _, build := range []func() pyx.JsonObj{
-		func() pyx.JsonObj { return mcRecsCompactItem(x) },
-		func() pyx.JsonObj { return mcRecsSubagentItem(x, now, &scan) },
+	for _, build := range []func() pyx.Dict{
+		func() pyx.Dict { return mcRecsCompactItem(x) },
+		func() pyx.Dict { return mcRecsSubagentItem(x, now, &scan) },
 	} {
 		it := build()
-		partial = partial || pyx.PtQTruthy(pyx.PtQGet(it, "partial", nil))
+		partial = partial || pyx.PtQTruthy(pyx.DictGetOr(it, "partial", nil))
 		items = append(items, settings.SsObjDel(it, "partial"))
 	}
-	hist := pyx.JsonObj{}
+	hist := pyx.Dict{}
 	for _, it := range items {
-		nums, _ := pyx.PtQGet(it, "numbers", nil).(pyx.JsonObj)
-		id, _ := pyx.PtQGet(it, "id", nil).(string)
-		hist = quality.JsonObjSet(hist, id, pyx.JsonObj{{K: "state", V: pyx.PtQGet(it, "state", nil)},
-			{K: "setting", V: pyx.PtQGet(nums, "setting", nil)},
-			{K: "recommended", V: pyx.PtQGet(nums, "recommended", nil)},
-			{K: "measure", V: pyx.PtQGet(nums, "measure", nil)}})
+		nums, _ := pyx.DictGetOr(it, "numbers", nil).(pyx.Dict)
+		id, _ := pyx.DictGetOr(it, "id", nil).(string)
+		hist = quality.JsonObjSet(hist, id, pyx.Dict{{K: "state", V: pyx.DictGetOr(it, "state", nil)},
+			{K: "setting", V: pyx.DictGetOr(nums, "setting", nil)},
+			{K: "recommended", V: pyx.DictGetOr(nums, "recommended", nil)},
+			{K: "measure", V: pyx.DictGetOr(nums, "measure", nil)}})
 	}
-	plan := mcRecsPlanHistory(x, pyx.JsonObj{{K: "ts", V: now}, {K: "items", V: hist}})
+	plan := mcRecsPlanHistory(x, pyx.Dict{{K: "ts", V: now}, {K: "items", V: hist}})
 	wins, err := mcRecsWins(items, plan.after, now)
 	if err != nil {
 		ledger.McFail(err.Error()) // no try: a traceback
@@ -741,7 +741,7 @@ func mcRecsRefresh(x *keepwarm.McScEnv) pyx.JsonObj {
 	writing = true
 	recordPath := filepath.Join(x.E.SnapDir, ledger.SsRecsRecordName)
 	if ledger.SsRecsReadRecord(c) == nil {
-		ledger.SsMiscWriteJSONAtomic(recordPath, pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "measured_ts", V: now},
+		ledger.SsMiscWriteJSONAtomic(recordPath, pyx.Dict{{K: "schema", V: int64(1)}, {K: "measured_ts", V: now},
 			{K: "window_days", V: int64(ledger.McRecsWindowDays)}, {K: "complete", V: false}, {K: "provisional", V: true},
 			{K: "items", V: []any{}}, {K: "wins", V: []any{}}}, ".usage_recs.")
 	}
@@ -760,7 +760,7 @@ func mcRecsRefresh(x *keepwarm.McScEnv) pyx.JsonObj {
 	for i, it := range items {
 		itemsAny[i] = it
 	}
-	rec := pyx.JsonObj{{K: "schema", V: int64(1)}, {K: "measured_ts", V: now}, {K: "window_days", V: int64(ledger.McRecsWindowDays)},
+	rec := pyx.Dict{{K: "schema", V: int64(1)}, {K: "measured_ts", V: now}, {K: "window_days", V: int64(ledger.McRecsWindowDays)},
 		{K: "complete", V: !partial}, {K: "items", V: itemsAny}, {K: "wins", V: wins}}
 	ledger.SsMiscWriteJSONAtomic(recordPath, rec, ".usage_recs.")
 	ledger.SsMiscLockRelease(lock, token)
@@ -796,7 +796,7 @@ func mcRecsCLI(x *keepwarm.McScEnv, rest []string) int {
 		switch {
 		case rec == nil:
 			x.Line("[Token Optimizer] usage recommendations: skipped (another refresh is running)")
-		case pyx.PtQTruthy(pyx.PtQGet(rec, "complete", nil)):
+		case pyx.PtQTruthy(pyx.DictGetOr(rec, "complete", nil)):
 			x.Line("[Token Optimizer] usage recommendations: measured")
 		default:
 			x.Line("[Token Optimizer] usage recommendations: incomplete; it retries tomorrow")
@@ -810,9 +810,9 @@ func mcRecsCLI(x *keepwarm.McScEnv, rest []string) int {
 	}
 	x.Line("\n[Token Optimizer] usage recommendations (measured daily; estimates only)")
 	printed := false
-	items, isList := pyx.PtQGet(blk, "items", nil).([]any)
+	items, isList := pyx.DictGetOr(blk, "items", nil).([]any)
 	if !isList {
-		pyx.PtQFail("record items that are not a list")
+		pyx.Fail("record items that are not a list")
 	}
 	for _, it := range items {
 		ln, ok, err := ledger.McRecsItemLine(it)
@@ -824,17 +824,17 @@ func mcRecsCLI(x *keepwarm.McScEnv, rest []string) int {
 			printed = true
 		}
 	}
-	wins, isList := pyx.PtQGet(blk, "wins", nil).([]any)
+	wins, isList := pyx.DictGetOr(blk, "wins", nil).([]any)
 	if !isList {
-		pyx.PtQFail("record wins that are not a list")
+		pyx.Fail("record wins that are not a list")
 	}
 	for _, wV := range wins {
-		w, isObj := wV.(pyx.JsonObj)
+		w, isObj := wV.(pyx.Dict)
 		if !isObj {
 			ledger.McFail(ledger.ErrRecsMalformed.Error()) // w.get: AttributeError
 		}
-		if l := pyx.PtQGet(w, "line", nil); pyx.PtQTruthy(l) {
-			x.Line("  " + pyx.PtQStr(l))
+		if l := pyx.DictGetOr(w, "line", nil); pyx.PtQTruthy(l) {
+			x.Line("  " + pyx.Str(l))
 			printed = true
 		}
 	}
@@ -846,9 +846,9 @@ func mcRecsCLI(x *keepwarm.McScEnv, rest []string) int {
 }
 
 // mcScNoneObj is `rec or {}`.
-func mcScNoneObj(o pyx.JsonObj) pyx.JsonObj {
+func mcScNoneObj(o pyx.Dict) pyx.Dict {
 	if len(o) == 0 {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
 	return o
 }

@@ -12,7 +12,7 @@ import (
 )
 
 // rdPatternByLabel is the built-in pattern with that label.
-func rdPatternByLabel(t *testing.T, e *RdEngine, label string) *RdPattern {
+func rdPatternByLabel(t *testing.T, e *Engine, label string) *Pattern {
 	t.Helper()
 	for i := range e.Pats {
 		if e.Pats[i].Label == label {
@@ -28,8 +28,8 @@ func rdPatternByLabel(t *testing.T, e *RdEngine, label string) *RdPattern {
 // pattern run by a plain backtracking search, origins included.
 func TestRedactLineSearchSameMatches(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
-	e, err := RdEngineGet()
+	t.Cleanup(CustomReset)
+	e, err := EngineGet()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,8 +58,8 @@ func TestRedactLineSearchSameMatches(t *testing.T) {
 				b.WriteString(toks[r.Intn(len(toks))])
 			}
 			rs := []rune(b.String())
-			want, wantOrg, err1 := e.SubWithPlaceholder(&old, rs, RdIota(len(rs)))
-			got, gotOrg, err2 := e.SubWithPlaceholder(p, rs, RdIota(len(rs)))
+			want, wantOrg, err1 := e.SubWithPlaceholder(&old, rs, Iota(len(rs)))
+			got, gotOrg, err2 := e.SubWithPlaceholder(p, rs, Iota(len(rs)))
 			if err1 != nil || err2 != nil {
 				t.Fatalf("%s: errors %v %v", label, err1, err2)
 			}
@@ -78,7 +78,7 @@ func TestRedactLineSearchSameMatches(t *testing.T) {
 // long finish well inside the budget, redacted.
 func TestRedactCraftedLongLinesFast(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	const n = 200_000
 	var nonce strings.Builder
 	nonce.WriteString("[CREDENTIAL REDACTED: Bearer token] ")
@@ -98,7 +98,7 @@ func TestRedactCraftedLongLinesFast(t *testing.T) {
 	for name, in := range cases {
 		for _, cmd := range []bool{false, true} {
 			st := time.Now()
-			out, why := RedactCredentialsWhy(in, cmd)
+			out, why := CredentialsWhy(in, cmd)
 			took := time.Since(st)
 			if took > 5*time.Second {
 				t.Errorf("%s cmd=%v: %v", name, cmd, took)
@@ -110,7 +110,7 @@ func TestRedactCraftedLongLinesFast(t *testing.T) {
 	}
 	// The flags are still found on such a line.
 	in := strings.Repeat("mysql x ", 1000) + "mysql -u r -pHunter2pw " + strings.Repeat("sshpass x ", 1000) + "sshpass -p Sekret9 ssh h"
-	out, why := RedactCredentialsWhy(in, false)
+	out, why := CredentialsWhy(in, false)
 	if why != "" || strings.Contains(out, "Hunter2pw") || strings.Contains(out, "Sekret9") {
 		t.Errorf("flags on a long line: why=%q leaked=%v", why, strings.Contains(out, "Hunter2pw") || strings.Contains(out, "Sekret9"))
 	}
@@ -119,29 +119,29 @@ func TestRedactCraftedLongLinesFast(t *testing.T) {
 // TestRedactTimeoutRefuses: a spent budget refuses, stores nothing and says so.
 func TestRedactTimeoutRefuses(t *testing.T) {
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
-	base, per := RdBudgetBase, RdBudgetPerMB
-	t.Cleanup(func() { RdBudgetBase, RdBudgetPerMB = base, per })
-	RdBudgetBase, RdBudgetPerMB = time.Millisecond, 0
+	t.Cleanup(CustomReset)
+	base, per := BudgetBase, RdBudgetPerMB
+	t.Cleanup(func() { BudgetBase, RdBudgetPerMB = base, per })
+	BudgetBase, RdBudgetPerMB = time.Millisecond, 0
 	in := strings.Repeat("prose with token=abc123XYZ and Bearer abcdefghijklmnop1234 here\n", 30_000)
 	for _, s := range []string{in, "Ꟍ" + in} {
 		st := time.Now()
-		out, why := RedactCredentialsWhy(s, true)
+		out, why := CredentialsWhy(s, true)
 		if why != RdRefuseTimeout || out != "" {
 			t.Fatalf("why=%q out=%d bytes, want a timeout refusal", why, len(out))
 		}
 		if took := time.Since(st); took > 5*time.Second {
 			t.Errorf("refusal took %v", took)
 		}
-		if got, ok := RedactCredentials(s, false); ok || got != "" {
+		if got, ok := Credentials(s, false); ok || got != "" {
 			t.Errorf("redactCredentials ok=%v out=%d bytes", ok, len(got))
 		}
-		if tag := RdRefusalTag(); tag != "redact:"+RdRefuseTimeout {
+		if tag := RefusalTag(); tag != "redact:"+RdRefuseTimeout {
 			t.Errorf("tag %q", tag)
 		}
 	}
-	RdBudgetBase = base
-	if out, ok := RedactCredentials("password=hunter2PW", false); !ok || strings.Contains(out, "hunter2PW") {
+	BudgetBase = base
+	if out, ok := Credentials("password=hunter2PW", false); !ok || strings.Contains(out, "hunter2PW") {
 		t.Errorf("restored budget: ok=%v out=%q", ok, out)
 	}
 }
@@ -156,8 +156,8 @@ func TestPyreMatchTimeoutHidesSubject(t *testing.T) {
 	if !errors.Is(err, pyx.ErrPyreTimeout) || strings.Contains(err.Error(), "SUBJECTMARK") {
 		t.Fatalf("err = %v", err)
 	}
-	if RdRefuseWhy(err) != RdRefuseTimeout || RdRefuseWhy(ErrRdTimeout) != RdRefuseTimeout {
-		t.Errorf("why = %q", RdRefuseWhy(err))
+	if RefuseWhy(err) != RdRefuseTimeout || RefuseWhy(ErrTimeout) != RdRefuseTimeout {
+		t.Errorf("why = %q", RefuseWhy(err))
 	}
 	if v := pyx.PyreVariant(re, pyx.PyreVarAnchored); v == nil || v.MatchTimeout != re.MatchTimeout {
 		t.Errorf("variant does not inherit the timeout")
@@ -186,7 +186,7 @@ func TestRdSentinelNonceLowestAbsent(t *testing.T) {
 		"00000000000000000000000000000000000002",
 	}
 	for _, s := range fixed {
-		if got, want := RdSentinelNonce(s), walk(s); got != want {
+		if got, want := SentinelNonce(s), walk(s); got != want {
 			t.Errorf("%q: got %s want %s", s, got, want)
 		}
 	}
@@ -205,15 +205,15 @@ func TestRdSentinelNonceLowestAbsent(t *testing.T) {
 				b.WriteString([]string{" ", "x", "é", "F"}[r.Intn(4)])
 			}
 		}
-		if got, want := RdSentinelNonce(b.String()), walk(b.String()); got != want {
+		if got, want := SentinelNonce(b.String()), walk(b.String()); got != want {
 			t.Fatalf("%q: got %s want %s", b.String(), got, want)
 		}
 	}
 	// Redaction with placeholders around the low values keeps them intact.
 	in := "[CREDENTIAL REDACTED: x] 0000000000000000 0000000000000001 [CREDENTIAL REDACTED: y] 0000000000000002"
 	rdIsolateHome(t)
-	t.Cleanup(RdCustomReset)
-	if out, ok := RedactCredentials(in, false); !ok || out != in {
+	t.Cleanup(CustomReset)
+	if out, ok := Credentials(in, false); !ok || out != in {
 		t.Errorf("got %q ok=%v", out, ok)
 	}
 }

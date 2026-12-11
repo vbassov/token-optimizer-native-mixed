@@ -45,7 +45,7 @@ func fdLogFailure(msg string) {
 	if os.MkdirAll(dir, 0o700) != nil {
 		return
 	}
-	_ = platform.PtAppendLog(filepath.Join(dir, "front-door-errors.log"),
+	_ = platform.AppendLog(filepath.Join(dir, "front-door-errors.log"),
 		[]byte(time.Now().Format("2006-01-02T15:04:05")+" "+msg+"\n"), 0o600, 128*1024)
 }
 
@@ -116,13 +116,13 @@ func fdRunHook(args []string) (code int) {
 	if plan.Kind == planExit {
 		return 0
 	}
-	platform.PtPluginRoot = plan.Root // the one plugin root of this hook process
+	platform.PluginRoot = plan.Root // the one plugin root of this hook process
 	switch {
 	case posttool.PostToolEligible(scriptRel, scriptArgs):
 		posttool.RunPostTool(plan) // posttool.go
-	case preread.PrrEligible(scriptRel, scriptArgs):
+	case preread.Eligible(scriptRel, scriptArgs):
 		preread.RunPreRead(plan) // prr_hook.go: PreToolUse:Read
-	case prompt.UpsEligible(scriptRel, scriptArgs):
+	case prompt.Eligible(scriptRel, scriptArgs):
 		prompt.RunUserPrompt(plan) // ups_run.go: UserPromptSubmit
 	default:
 		if run := report.NativeHookFor(scriptRel, scriptArgs); run != nil {

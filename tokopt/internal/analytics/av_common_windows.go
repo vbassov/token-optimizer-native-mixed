@@ -11,12 +11,12 @@ import (
 
 type AvCtx struct {
 	C  *settings.SsCtx   // paths, environment, buffered output
-	Db *dbcore.DbCtx     // the dashboard ports
+	Db *dbcore.Ctx       // the dashboard ports
 	Sc *keepwarm.McScEnv // subagent cache and usage recommendations
 }
 
 // components is measure_components().
-func (x *AvCtx) Components() (comps pyx.JsonObj) {
+func (x *AvCtx) Components() (comps pyx.Dict) {
 	if settings.SsStructCatch(func() {
 		m := settings.NewSSStructM(x.C)
 		if m == nil {
@@ -24,7 +24,7 @@ func (x *AvCtx) Components() (comps pyx.JsonObj) {
 		}
 		comps = m.Measure()
 	}) {
-		pyx.PtQFail("measure_components raised")
+		pyx.Fail("measure_components raised")
 	}
 	return comps
 }

@@ -26,9 +26,9 @@ var (
 	ptIntelRe   *ptIntelRegexps
 )
 
-// PtIntelRegex compiles context_intel's and activity_tracker's patterns;
+// IntelRegex compiles context_intel's and activity_tracker's patterns;
 // nil when the Python re layer refuses one (the port then hands off).
-func PtIntelRegex() *ptIntelRegexps {
+func IntelRegex() *ptIntelRegexps {
 	ptIntelOnce.Do(func() {
 		var firstErr error
 		c := func(p string, fl int) *regexp2.Regexp {
@@ -68,8 +68,8 @@ func PtIntelRegex() *ptIntelRegexps {
 	return ptIntelRe
 }
 
-// PtMatchStrs is re.findall for a pattern with at most one group.
-func PtMatchStrs(re *regexp2.Regexp, s string, group int) []string {
+// MatchStrs is re.findall for a pattern with at most one group.
+func MatchStrs(re *regexp2.Regexp, s string, group int) []string {
 	var out []string
 	for _, m := range pyx.ReFindAll(re, s) {
 		if group == 0 {
@@ -88,7 +88,7 @@ var ptSensitiveSegments = []string{"/.ssh/", "/.aws/", "/.gnupg/", "/etc/", "/ru
 func ptExtractPaths(re *ptIntelRegexps, text string) []string {
 	seen := map[string]bool{}
 	var paths []string
-	for _, m := range PtMatchStrs(re.path, pyx.RuneHead(text, 50_000), 1) {
+	for _, m := range MatchStrs(re.path, pyx.RuneHead(text, 50_000), 1) {
 		if seen[m] || strings.HasPrefix(m, "/dev/") || strings.HasPrefix(m, "/proc/") {
 			continue
 		}
@@ -118,7 +118,7 @@ func ptSanitizeSignal(re *ptIntelRegexps, line, prefix string) string {
 		typ = m.String()
 	}
 	pathStr := ""
-	if ps := PtMatchStrs(re.path, line, 1); len(ps) > 0 {
+	if ps := MatchStrs(re.path, line, 1); len(ps) > 0 {
 		pathStr = " in " + ps[0]
 	}
 	return prefix + ": " + typ + pathStr
@@ -128,7 +128,7 @@ func ptExtractSignals(re *ptIntelRegexps, text string) []string {
 	var signals []string
 	seen := map[string]bool{}
 	head := pyx.RuneHead(text, 50_000)
-	for _, e := range PtMatchStrs(re.errLine, head, 0) {
+	for _, e := range MatchStrs(re.errLine, head, 0) {
 		s := ptSanitizeSignal(re, e, "ERR")
 		if !seen[s] {
 			seen[s] = true
@@ -138,7 +138,7 @@ func ptExtractSignals(re *ptIntelRegexps, text string) []string {
 			}
 		}
 	}
-	for _, w := range PtMatchStrs(re.warnLine, head, 0) {
+	for _, w := range MatchStrs(re.warnLine, head, 0) {
 		s := ptSanitizeSignal(re, w, "WARN")
 		if !seen[s] {
 			seen[s] = true
@@ -156,15 +156,15 @@ const (
 	ptDecisionRedactWindow = 6000 // context_intel._DECISION_REDACT_WINDOW
 )
 
-// PtSummarize is _summarize_output.
-func PtSummarize(re *ptIntelRegexps, toolName, output string) string {
+// Summarize is _summarize_output.
+func Summarize(re *ptIntelRegexps, toolName, output string) string {
 	tn := pyx.RuneHead(pyx.ReSub(re.safeTool, toolName, func(*regexp2.Match) string { return "" }, 0), 64)
 	lines := pyx.SplitLines(output)
 	parts := []string{fmt.Sprintf("%s: %d lines, %d chars", tn, len(lines), pyx.RuneLen(output))}
 	// Redact before extracting: the path pattern cuts long paths, and a cut key
 	// matches no pattern. The window runs past the 50,000-char sample for the
 	// same reason. No redactor: the counts only.
-	safe, ok := redact.RdRedactForCut(output, 50_000+ptIntelRedactMargin, redact.RdCutMargin, nil)
+	safe, ok := redact.ForCut(output, 50_000+ptIntelRedactMargin, redact.CutMargin, nil)
 	if !ok {
 		return strings.Join(parts, "\n")
 	}
@@ -246,7 +246,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 	if !isStr || !store.PtSessionIDOK(sid) {
 		return nil, false // TypeError or a random fallback store
 	}
-	re := PtIntelRegex()
+	re := IntelRegex()
 	if re == nil {
 		return nil, false
 	}
@@ -303,7 +303,7 @@ func ptIntelPlan(in map[string]any) (*ptIntelJob, bool) {
 		}
 		job.toolUseID = tuid
 		job.considerIntel = true
-		job.summary = PtSummarize(re, tool, resp)
+		job.summary = Summarize(re, tool, resp)
 		job.redacts = true // _summarize_output redacts its sample
 		job.outputChars = pyx.RuneLen(resp)
 	}
@@ -327,9 +327,9 @@ func ptExtractDecisions(re *ptIntelRegexps, text string) (decisions []string, re
 	// path_privacy.redact_for_cut(text, _DECISION_REDACT_WINDOW, strict=True):
 	// redacted before the width cuts below. It reads up to ~18,000 characters
 	// (the whole text with custom patterns), past the plan's Unicode check.
-	red, ok := redact.RdRedactForCutStrict(text, ptDecisionRedactWindow, redact.RdCutMargin, nil)
+	red, ok := redact.ForCutStrict(text, ptDecisionRedactWindow, redact.CutMargin, nil)
 	if !ok {
-		return nil, redact.PtRedactStatusSure()
+		return nil, redact.StatusSure()
 	}
 	sample = pyx.RuneHead(red, 5000)
 	if pyx.HookTextUnsure(sample) {
@@ -362,12 +362,12 @@ func (j *ptIntelJob) run(r *quality.PtRun) {
 	if j.hasError {
 		has = 1
 	}
-	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "activity"}, {K: "tool_name", V: j.tool}, {K: "bucket", V: j.bucket}, {K: "has_error", V: has}, {K: "timestamp", V: platform.PtNow()}})
+	_ = s.Enqueue(pyx.Dict{{K: "kind", V: "activity"}, {K: "tool_name", V: j.tool}, {K: "bucket", V: j.bucket}, {K: "has_error", V: has}, {K: "timestamp", V: platform.Now()}})
 	if j.redacts {
 		r.RedactStatus()
 	}
 	if len(j.decisions) > 0 {
-		_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "decisions"}, {K: "decisions", V: j.decisions}})
+		_ = s.Enqueue(pyx.Dict{{K: "kind", V: "decisions"}, {K: "decisions", V: j.decisions}})
 	}
 	if !j.considerIntel {
 		return
@@ -375,7 +375,7 @@ func (j *ptIntelJob) run(r *quality.PtRun) {
 	// _check_cooldown: any failure counts as "not cooling down".
 	allowed := true
 	if db, err := s.Connect(); err == nil {
-		if row, err := db.QueryRow("SELECT COUNT(*) FROM context_intel_events WHERE timestamp > ?", platform.PtNow()-300); err == nil && row != nil {
+		if row, err := db.QueryRow("SELECT COUNT(*) FROM context_intel_events WHERE timestamp > ?", platform.Now()-300); err == nil && row != nil {
 			if n, ok := row[0].(int64); ok {
 				allowed = n < 3
 			}
@@ -384,6 +384,6 @@ func (j *ptIntelJob) run(r *quality.PtRun) {
 	if !allowed {
 		return
 	}
-	_ = s.Enqueue(pyx.JsonObj{{K: "kind", V: "intel"}, {K: "tool_name", V: j.fullTool}, {K: "tool_use_id", V: j.toolUseID},
-		{K: "summary", V: j.summary}, {K: "output_chars", V: j.outputChars}, {K: "timestamp", V: platform.PtNow()}})
+	_ = s.Enqueue(pyx.Dict{{K: "kind", V: "intel"}, {K: "tool_name", V: j.fullTool}, {K: "tool_use_id", V: j.toolUseID},
+		{K: "summary", V: j.summary}, {K: "output_chars", V: j.outputChars}, {K: "timestamp", V: platform.Now()}})
 }

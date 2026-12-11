@@ -46,12 +46,12 @@ func SsSourceWord(v any) string {
 			return ""
 		}
 		s = pyx.StripSpace(s)
-		if !pyx.PtASCII(s) {
-			pyx.PtQFail("non-ASCII source")
+		if !pyx.ASCII(s) {
+			pyx.Fail("non-ASCII source")
 		}
 		return strings.ToLower(s)
 	}
-	pyx.PtQFail("source of an unusual type")
+	pyx.Fail("source of an unusual type")
 	return ""
 }
 
@@ -81,7 +81,7 @@ func MarkRan(c *settings.SsCtx, tag string, sid any) {
 	case string:
 		s = v
 	default:
-		pyx.PtQFail("session_id of an unusual type")
+		pyx.Fail("session_id of an unusual type")
 	}
 	p, ok := quality.OnceMarker(c.Env, tag, s)
 	if !ok {

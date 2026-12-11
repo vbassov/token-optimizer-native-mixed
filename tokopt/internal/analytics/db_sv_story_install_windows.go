@@ -24,7 +24,7 @@ package analytics
 //
 // _savings_since_install catches every exception (None); the all_in block catches its
 // own (all_in None). A raise these lines reproduce follows that path; a hand-off of the
-// reused code (pyx.PtQFail) stays a hand-off.
+// reused code (pyx.Fail) stays a hand-off.
 
 import (
 	"errors"
@@ -45,23 +45,23 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-func dbSvStoryRaise(what string) { panic(dbcore.DbSvStoryExc{What: what}) }
+func dbSvStoryRaise(what string) { panic(dbcore.SvStoryExc{What: what}) }
 
-// dbSvStoryCatch runs fn; caught=true when it raised a dbcore.DbSvStoryExc.
+// dbSvStoryCatch runs fn; caught=true when it raised a dbcore.SvStoryExc.
 func dbSvStoryCatch(fn func()) (caught bool) {
-	_, caught = platform.CatchAs[dbcore.DbSvStoryExc](fn)
+	_, caught = platform.CatchAs[dbcore.SvStoryExc](fn)
 	return caught
 }
 
 // dbSvStoryOrDict is `v or {}` for a value .get is called on (AttributeError raised).
-func dbSvStoryOrDict(v any) pyx.JsonObj {
+func dbSvStoryOrDict(v any) pyx.Dict {
 	if _, isBlob := v.([]byte); isBlob {
 		dbSvStoryRaise("attribute")
 	}
 	if !pyx.PtQTruthy(v) {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	d, ok := v.(pyx.JsonObj)
+	d, ok := v.(pyx.Dict)
 	if !ok {
 		dbSvStoryRaise("attribute")
 	}
@@ -71,7 +71,7 @@ func dbSvStoryOrDict(v any) pyx.JsonObj {
 // dbSvStoryFloatExc is float(v or 0) with TypeError / ValueError raised.
 func dbSvStoryFloatExc(v any) float64 {
 	if _, isBlob := v.([]byte); isBlob {
-		pyx.PtQFail("db_sv_story_float_of_blob")
+		pyx.Fail("db_sv_story_float_of_blob")
 	}
 	if !pyx.PtQTruthy(v) {
 		return 0.0
@@ -85,7 +85,7 @@ func dbSvStoryFloatExc(v any) float64 {
 
 // dbSvStoryIntExc is int(v or 0) with TypeError / ValueError raised.
 func dbSvStoryIntExc(v any) int64 {
-	n, ok := dbcore.DbPricingIntOrSkip(v)
+	n, ok := dbcore.PricingIntOrSkip(v)
 	if !ok {
 		dbSvStoryRaise("int")
 	}
@@ -94,10 +94,10 @@ func dbSvStoryIntExc(v any) int64 {
 
 // dbSvStoryInstallDays is (datetime.now() - datetime.fromisoformat(d)).days + 1, clamped to
 // [1, 3650].
-func dbSvStoryInstallDays(c *dbcore.DbCtx, d string) int64 {
-	day, ok := collect.ColBfDay(d)
+func dbSvStoryInstallDays(c *dbcore.Ctx, d string) int64 {
+	day, ok := collect.BfDay(d)
 	if !ok || DbSvRouteISO(day) != d {
-		pyx.PtQFail("db_sv_story_install_date") // install_evidence returns a canonical date
+		pyx.Fail("db_sv_story_install_date") // install_evidence returns a canonical date
 	}
 	days := DbSvRouteDaysBetween(day, DbSmallNaive(c)) + 1
 	return max(1, min(days, 3650))
@@ -105,7 +105,7 @@ func dbSvStoryInstallDays(c *dbcore.DbCtx, d string) int64 {
 
 // DbSvStorySinceInstall mirrors savings._savings_since_install(); nil is None. fresh: the
 // cold-guard estimate is taken again (the markers were resolved since the merged view ran).
-func DbSvStorySinceInstall(c *dbcore.DbCtx, fresh bool) (out any) {
+func DbSvStorySinceInstall(c *dbcore.Ctx, fresh bool) (out any) {
 	d, _ := DbSvRouteInstallEvidence(c)
 	if d == "" {
 		return nil
@@ -116,19 +116,19 @@ func DbSvStorySinceInstall(c *dbcore.DbCtx, fresh bool) (out any) {
 	return out
 }
 
-func dbSvStorySinceInstallTry(c *dbcore.DbCtx, d string, fresh bool) pyx.JsonObj {
+func dbSvStorySinceInstallTry(c *dbcore.Ctx, d string, fresh bool) pyx.Dict {
 	days := dbSvStoryInstallDays(c, d)
 	full := dbSvStoryInstallFull(c, days, d, fresh)
 	// The merged view also scans the window's cache rebuilds: since_install does
 	// not read the figure, but the scan leaves the window in cache_health.json.
 	DbSvCoreCacheDropSavings(c, days)
-	var effect any = pyx.JsonObj{}
-	if _, raised := platform.CatchAs[dbcore.DbEffectRaise](func() { effect = dbEffectSummary(c, int(days)) }); raised {
-		effect = pyx.JsonObj{} // except Exception: {}
+	var effect any = pyx.Dict{}
+	if _, raised := platform.CatchAs[dbcore.EffectRaise](func() { effect = dbEffectSummary(c, int(days)) }); raised {
+		effect = pyx.Dict{} // except Exception: {}
 	}
 	full = quality.JsonObjSet(full, "session_effect", effect)
 
-	measured := float64(dbSvStoryFloatExc(pyx.PtQGet(full, "total_cost_usd", int64(0))) - dbSvStoryVerbosityLogged(full).Float())
+	measured := float64(dbSvStoryFloatExc(pyx.DictGetOr(full, "total_cost_usd", int64(0))) - dbSvStoryVerbosityLogged(full).Float())
 	routing := dbSvStoryOrDict(DbSvStoryGet(full, "model_routing"))
 	source := dbSvStoryBaselineKind(routing)
 	stated := source != nil
@@ -140,7 +140,7 @@ func dbSvStorySinceInstallTry(c *dbcore.DbCtx, d string, fresh bool) pyx.JsonObj
 	for _, k := range []string{"behavioral_estimate", "uncaptured_runtime", "contamination_exit", "handover_rerun",
 		"resume_lean_verified", "keepwarm_estimated", "autocompact_window_estimated", "nudge_followed",
 		"cold_guard_estimated"} {
-		parts = append(parts, pyx.Fl(dbSvStoryFloatExc(pyx.PtQGet(dbSvStoryOrDict(DbSvStoryGet(full, k)), "cost_saved_usd", int64(0)))))
+		parts = append(parts, pyx.Fl(dbSvStoryFloatExc(pyx.DictGetOr(dbSvStoryOrDict(DbSvStoryGet(full, k)), "cost_saved_usd", int64(0)))))
 	}
 	estimated := pyx.SumN(parts...).Float()
 	estimated = float64(estimated + dbSvEstModFreshAdditive(DbSvStoryGet(full, "mod_fresh_estimated"), DbSvStoryGet(full, "handover_rerun")))
@@ -152,7 +152,7 @@ func dbSvStorySinceInstallTry(c *dbcore.DbCtx, d string, fresh bool) pyx.JsonObj
 	}
 	structEst := dbSvStoryOrDict(DbSvStoryGet(dbSvStoryOrDict(DbSvStoryGet(full, "structural_detail")), "estimated"))
 	overhead := dbSvStoryOrDict(DbSvStoryGet(dbSvStoryOrDict(DbSvStoryGet(full, "session_effect")), "overhead"))
-	more := float64(dbSvStoryFloatExc(pyx.PtQGet(avoided, "cost_saved_usd", int64(0))) + dbSvStoryFloatExc(DbSvStoryGet(structEst, "cost_saved_usd")))
+	more := float64(dbSvStoryFloatExc(pyx.DictGetOr(avoided, "cost_saved_usd", int64(0))) + dbSvStoryFloatExc(DbSvStoryGet(structEst, "cost_saved_usd")))
 	more = float64(more - pyx.MaxN(pyx.Fl(0.0), pyx.Fl(dbSvStoryFloatExc(DbSvStoryGet(overhead, "expand_usd")))).F)
 	estimated = float64(estimated + more)
 
@@ -165,15 +165,15 @@ func dbSvStorySinceInstallTry(c *dbcore.DbCtx, d string, fresh bool) pyx.JsonObj
 		excluded = quality.JsonObjSet(excluded, "routing", nil)
 	}
 	total := pyx.RoundN(pyx.Fl(float64(measured+estimated)), 2).F
-	if a, ok := allIn.(pyx.JsonObj); ok {
+	if a, ok := allIn.(pyx.Dict); ok {
 		total = DbSvStoryGet(a, "total_usd").(float64)
 	}
-	out := pyx.JsonObj{
+	out := pyx.Dict{
 		{K: "install_date", V: d},
 		{K: "days", V: days},
 	}
 	out = append(out, dbSvStoryInstallSpend(c, d)...)
-	return append(out, pyx.JsonObj{
+	return append(out, pyx.Dict{
 		{K: "excluded_usd", V: excluded},
 		{K: "measured_usd", V: pyx.RoundN(pyx.Fl(measured), 2).F},
 		{K: "estimated_usd", V: pyx.RoundN(pyx.Fl(estimated), 2).F},
@@ -192,7 +192,7 @@ const dbSvStoryInstallSpendBasis = "reference card"
 // sidechain rows). The weekly limit card divides the since-install saving by it. Any
 // failure, no install date, or no usable value (volume, or price coverage under the usual
 // minimum) gives no keys, so the card hides itself. Never panics.
-func dbSvStoryInstallSpend(c *dbcore.DbCtx, d string) (out pyx.JsonObj) {
+func dbSvStoryInstallSpend(c *dbcore.Ctx, d string) (out pyx.Dict) {
 	if d == "" {
 		return nil
 	}
@@ -218,29 +218,29 @@ func dbSvStoryInstallSpend(c *dbcore.DbCtx, d string) (out pyx.JsonObj) {
 	if !(usd > 0) || math.IsInf(usd, 0) {
 		return nil
 	}
-	return pyx.JsonObj{{K: "spend_usd", V: pyx.RoundN(pyx.Fl(usd), 2).F}, {K: "spend_basis", V: dbSvStoryInstallSpendBasis}}
+	return pyx.Dict{{K: "spend_usd", V: pyx.RoundN(pyx.Fl(usd), 2).F}, {K: "spend_basis", V: dbSvStoryInstallSpendBasis}}
 }
 
 // dbSvStoryAllIn is the all_in block of _savings_since_install.
-func dbSvStoryAllIn(c *dbcore.DbCtx, full, routing pyx.JsonObj, source any, statedRouting float64, days int64, d string) pyx.JsonObj {
+func dbSvStoryAllIn(c *dbcore.Ctx, full, routing pyx.Dict, source any, statedRouting float64, days int64, d string) pyx.Dict {
 	counted := DbCountedSummary(c, days, true)
 	components := DbSvStoryAction(full, counted)
-	display := DbSvStoryGet(components, "display").(pyx.JsonObj)
-	parts := dbcore.DbCopy(DbSvStoryGet(display, "components_usd")).(pyx.JsonObj)
+	display := DbSvStoryGet(components, "display").(pyx.Dict)
+	parts := dbcore.Copy(DbSvStoryGet(display, "components_usd")).(pyx.Dict)
 	parts = quality.JsonObjSet(parts, "routing_estimated", pyx.RoundN(pyx.Fl(statedRouting), 2).F)
 	var period any
 	if statedRouting > 0 {
 		period = dbSvStoryStrongestTry(c, routing, statedRouting, d)
 	}
 	var estimates []pyx.Num
-	for _, kv := range DbSvStoryGet(display, "estimates_usd").(pyx.JsonObj) {
+	for _, kv := range DbSvStoryGet(display, "estimates_usd").(pyx.Dict) {
 		estimates = append(estimates, pyx.Fl(kv.V.(float64)))
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "total_usd", V: pyx.RoundN(pyx.Fl(float64(DbSvStoryGet(display, "total_usd").(float64)+statedRouting)), 2).F},
 		{K: "components_usd", V: parts}, {K: "routing_majority_period", V: period},
 		{K: "estimated_usd", V: pyx.RoundN(pyx.SumN(estimates...), 2).Value()},
-		{K: "routing_usd", V: pyx.RoundN(pyx.Fl(dbSvStoryFloatExc(pyx.PtQGet(components, "routing_usd", int64(0)))), 2).F},
+		{K: "routing_usd", V: pyx.RoundN(pyx.Fl(dbSvStoryFloatExc(pyx.DictGetOr(components, "routing_usd", int64(0)))), 2).F},
 		{K: "routing_baseline_opus_share", V: DbSvStoryGet(routing, "baseline_opus_share")}, {K: "routing_baseline_source", V: source},
 		{K: "routing_baseline_basis", V: DbSvStoryGet(routing, "baseline_source")},
 		{K: "routing_baseline_provenance", V: DbSvStoryGet(routing, "baseline_provenance")},
@@ -256,13 +256,13 @@ func dbSvStoryAllIn(c *dbcore.DbCtx, full, routing pyx.JsonObj, source any, stat
 }
 
 // dbSvStoryBaselineKind mirrors savings_story.routing_baseline_kind(routing, runtime): nil is None.
-func dbSvStoryBaselineKind(routing pyx.JsonObj) any {
+func dbSvStoryBaselineKind(routing pyx.Dict) any {
 	if ev := DbSvStoryGet(routing, "evidence"); ev == "pending" || ev == "unavailable" {
 		return nil
 	}
 	v := DbSvStoryGet(routing, "baseline_opus_share")
 	if _, isBlob := v.([]byte); isBlob {
-		pyx.PtQFail("db_sv_story_float_of_blob")
+		pyx.Fail("db_sv_story_float_of_blob")
 	}
 	share := 0.0
 	if pyx.PtQTruthy(v) {
@@ -286,7 +286,7 @@ func dbSvStoryBaselineKind(routing pyx.JsonObj) any {
 }
 
 // dbSvStoryExcluded mirrors savings_story.excluded_since_install(summary).
-func dbSvStoryExcluded(full pyx.JsonObj) pyx.JsonObj {
+func dbSvStoryExcluded(full pyx.Dict) pyx.Dict {
 	routingRow := dbSvStoryOrDict(DbSvStoryGet(full, "model_routing"))
 	leanRow := dbSvStoryOrDict(DbSvStoryGet(full, "resume_lean_estimated"))
 	estimate := dbSvStoryOrDict(DbSvStoryGet(full, "verbosity_steer"))
@@ -309,13 +309,13 @@ func dbSvStoryExcluded(full pyx.JsonObj) pyx.JsonObj {
 	if len(estimate) > 0 || hasVerbosity {
 		verbosity = float64(dbSvStoryVerbosityLogged(full).Float() + dbSvStoryFloatExc(DbSvStoryGet(estimate, "cost_saved_usd")))
 	}
-	return pyx.JsonObj{{K: "routing", V: routing}, {K: "lean_resumes", V: lean}, {K: "verbosity", V: verbosity}}
+	return pyx.Dict{{K: "routing", V: routing}, {K: "lean_resumes", V: lean}, {K: "verbosity", V: verbosity}}
 }
 
 // dbSvStoryFloatStrict is float(v) (None included) with TypeError / ValueError raised.
 func dbSvStoryFloatStrict(v any) float64 {
 	if _, isBlob := v.([]byte); isBlob {
-		pyx.PtQFail("db_sv_story_float_of_blob")
+		pyx.Fail("db_sv_story_float_of_blob")
 	}
 	f, st := pyx.FloatAny(v)
 	if st != pyx.FloatOK {
@@ -328,13 +328,13 @@ func dbSvStoryFloatStrict(v any) float64 {
 
 // dbSvStoryInstallFull is the part of _get_merged_savings(days) under since_install_summary
 // (since = the install date) that since_install reads.
-func dbSvStoryInstallFull(c *dbcore.DbCtx, days int64, since string, fresh bool) pyx.JsonObj {
+func dbSvStoryInstallFull(c *dbcore.Ctx, days int64, since string, fresh bool) pyx.Dict {
 	sum := dbSvCoreSavingsSummary(c, days, since)
 	comp := DbSvCoreCompressionSummary(c, days, since)
-	byCat, _ := pyx.PtQGet(sum.Out, "by_category", pyx.JsonObj{}).(pyx.JsonObj)
-	byCat = dbcore.DbCopy(byCat).(pyx.JsonObj)
-	totalCost := dbSvCoreFloatOr0(pyx.PtQGet(sum.Out, "total_cost_usd", nil))
-	byFeature, _ := pyx.PtQGet(comp, "by_feature", pyx.JsonObj{}).(pyx.JsonObj)
+	byCat, _ := pyx.DictGetOr(sum.Out, "by_category", pyx.Dict{}).(pyx.Dict)
+	byCat = dbcore.Copy(byCat).(pyx.Dict)
+	totalCost := dbSvCoreFloatOr0(pyx.DictGetOr(sum.Out, "total_cost_usd", nil))
+	byFeature, _ := pyx.DictGetOr(comp, "by_feature", pyx.Dict{}).(pyx.Dict)
 	_, addCost, _ := dbSvCoreMergeV5(&byCat, byFeature)
 	totalCost = float64(totalCost + addCost)
 
@@ -342,18 +342,18 @@ func dbSvStoryInstallFull(c *dbcore.DbCtx, days int64, since string, fresh bool)
 	if days == c.SavingsDays() {
 		res, err := c.Result("savings-structural")
 		if err != nil {
-			pyx.PtQFail("db_sv_story_structural_unit_failed")
+			pyx.Fail("db_sv_story_structural_unit_failed")
 		}
 		structural, _ = dbcore.DbGet(res, "savings.structural_detail")
 	} else {
 		structural = dbSvStructCompute(c, int(days))
 	}
-	sTok := dbcore.DbPricingPyInt(dbSvCoreDictGet(structural, "tokens_saved", nil))
+	sTok := dbcore.PricingPyInt(dbSvCoreDictGet(structural, "tokens_saved", nil))
 	sCost := dbSvCoreFloatOr0(dbSvCoreDictGet(structural, "cost_saved_usd", nil))
 	baseline := dbSvCoreDictGet(structural, "baseline_source", nil)
 	if sTok > 0 || pyx.PtQTruthy(baseline) {
-		byCat = quality.JsonObjSet(byCat, "structural_savings", pyx.JsonObj{
-			{K: "events", V: dbcore.DbPricingPyInt(dbSvCoreDictGet(structural, "events", nil))},
+		byCat = quality.JsonObjSet(byCat, "structural_savings", pyx.Dict{
+			{K: "events", V: dbcore.PricingPyInt(dbSvCoreDictGet(structural, "events", nil))},
 			{K: "tokens_saved", V: sTok}, {K: "cost_saved_usd", V: sCost},
 		})
 		totalCost = float64(totalCost + sCost)
@@ -362,20 +362,20 @@ func dbSvStoryInstallFull(c *dbcore.DbCtx, days int64, since string, fresh bool)
 
 	est := DbSvEstMerged(c, days, since)
 	if fresh {
-		handover, _ := pyx.JsonObjGet(est, "handover_rerun")
-		modFresh, _ := pyx.JsonObjGet(est, "mod_fresh_estimated")
-		h, _ := handover.(pyx.JsonObj)
+		handover, _ := pyx.DictGet(est, "handover_rerun")
+		modFresh, _ := pyx.DictGet(est, "mod_fresh_estimated")
+		h, _ := handover.(pyx.Dict)
 		est = quality.JsonObjSet(est, "cold_guard_estimated", dbSvEstColdGuard(c, days, since, h, modFresh))
 	}
 	routing := dbSvRouteRecipe(c, days, since)
-	routing = append(routing, pyx.JsonKV{K: "baseline_provenance", V: dbSvRouteProvenance(c, routing)})
+	routing = append(routing, pyx.DictItem{K: "baseline_provenance", V: dbSvRouteProvenance(c, routing)})
 
-	full := pyx.JsonObj{
+	full := pyx.Dict{
 		{K: "resume_lean_verified", V: verified},
 		{K: "total_cost_usd", V: pyx.RoundN(pyx.Fl(totalCost), 4).F},
 		{K: "by_category", V: byCat},
 		{K: "period_days", V: days},
-		{K: "repriced_to_session_mix", V: pyx.PtQTruthy(pyx.PtQGet(sum.Out, "repriced_to_session_mix", nil))},
+		{K: "repriced_to_session_mix", V: pyx.PtQTruthy(pyx.DictGetOr(sum.Out, "repriced_to_session_mix", nil))},
 		{K: "structural_detail", V: structural},
 		{K: "model_routing", V: routing},
 	}
@@ -388,7 +388,7 @@ var dbSvStoryFamilies = []string{"opus", "sonnet", "sonnet_legacy", "haiku"}
 
 // dbSvStoryStrongestTry is the routing_period call of the all_in block under its
 // `except Exception: pass` (None).
-func dbSvStoryStrongestTry(c *dbcore.DbCtx, routing pyx.JsonObj, expected float64, d string) (out any) {
+func dbSvStoryStrongestTry(c *dbcore.Ctx, routing pyx.Dict, expected float64, d string) (out any) {
 	if dbSvStoryCatch(func() {
 		db, err := c.DB()
 		if err != nil {
@@ -405,7 +405,7 @@ func dbSvStoryStrongestTry(c *dbcore.DbCtx, routing pyx.JsonObj, expected float6
 
 // dbSvStoryStrongest mirrors routing_period.strongest(conn, facade, expected, start_date,
 // shares={"opus": opus, "sonnet": sonnet}); nil is None.
-func dbSvStoryStrongest(c *dbcore.DbCtx, db *platform.SqlDB, expected float64, start string, opus, sonnet float64) any {
+func dbSvStoryStrongest(c *dbcore.Ctx, db *platform.SQLDB, expected float64, start string, opus, sonnet float64) any {
 	type share struct {
 		fam string
 		w   float64
@@ -425,7 +425,7 @@ func dbSvStoryStrongest(c *dbcore.DbCtx, db *platform.SqlDB, expected float64, s
 	}
 	rates := map[string]map[string]float64{}
 	for _, fam := range dbSvStoryFamilies {
-		r := dbcore.DbPricingClassRates(c, dbcore.DbPricingRoutingReferenceModel(c, fam))
+		r := dbcore.PricingClassRates(c, dbcore.PricingRoutingReferenceModel(c, fam))
 		if r == nil {
 			return nil
 		}
@@ -441,14 +441,14 @@ func dbSvStoryStrongest(c *dbcore.DbCtx, db *platform.SqlDB, expected float64, s
 	months := map[string]float64{}
 	var order []string
 	for _, r := range rows {
-		var daily any = pyx.JsonObj{}
+		var daily any = pyx.Dict{}
 		switch x := r[0].(type) {
 		case nil:
 		case string:
 			if x != "" {
-				v, err := pyx.JsonLoads(x)
+				v, err := pyx.Loads(x)
 				if errors.Is(err, pyx.ErrPyJSONUnsure) {
-					pyx.PtQFail("db_sv_story_period_json")
+					pyx.Fail("db_sv_story_period_json")
 				}
 				if err != nil {
 					continue
@@ -457,30 +457,30 @@ func dbSvStoryStrongest(c *dbcore.DbCtx, db *platform.SqlDB, expected float64, s
 			}
 		case []byte:
 			if len(x) > 0 {
-				pyx.PtQFail("db_sv_story_period_json_bytes") // json.loads decodes bytes
+				pyx.Fail("db_sv_story_period_json_bytes") // json.loads decodes bytes
 			}
 		default:
-			if dbcore.DbPricingSQLTruthy(x) {
+			if dbcore.PricingSQLTruthy(x) {
 				continue // json.loads(<number>): TypeError
 			}
 		}
-		days, isDict := daily.(pyx.JsonObj)
+		days, isDict := daily.(pyx.Dict)
 		if !isDict {
 			continue
 		}
 		for _, dkv := range days {
-			models, isModels := dkv.V.(pyx.JsonObj)
+			models, isModels := dkv.V.(pyx.Dict)
 			if pyx.RuneLen(dkv.K) != 10 || (start != "" && dkv.K < start) || !isModels {
 				continue
 			}
 			for _, mkv := range models {
 				family, _ := prices.ColNormalizeModelName(mkv.K)
-				parts, isParts := mkv.V.(pyx.JsonObj)
-				if !dbcore.DbInList(dbSvStoryFamilies, family) || !isParts || dbcore.DbPricingClassRates(c, mkv.K) == nil {
+				parts, isParts := mkv.V.(pyx.Dict)
+				if !dbcore.InList(dbSvStoryFamilies, family) || !isParts || dbcore.PricingClassRates(c, mkv.K) == nil {
 					continue
 				}
-				tokens := pyx.JsonObj{}
-				dbcore.DbPricingAddRoutingBuckets(&tokens, parts)
+				tokens := pyx.Dict{}
+				dbcore.PricingAddRoutingBuckets(&tokens, parts)
 				var terms []pyx.Num
 				for _, k := range dbSvRouteRoutingClasses {
 					var mix []pyx.Num
@@ -488,7 +488,7 @@ func dbSvStoryStrongest(c *dbcore.DbCtx, db *platform.SqlDB, expected float64, s
 						mix = append(mix, pyx.Fl(float64(s.w*rates[s.fam][k])))
 					}
 					delta := pyx.SubN(pyx.SumN(mix...), pyx.Fl(rates[family][k]))
-					n, _ := pyx.PtQGet(tokens, k, int64(0)).(int64)
+					n, _ := pyx.DictGetOr(tokens, k, int64(0)).(int64)
 					terms = append(terms, pyx.MulN(pyx.I(n), delta))
 				}
 				month := pyx.RuneHead(dkv.K, 7)
@@ -532,7 +532,7 @@ func dbSvStoryStrongest(c *dbcore.DbCtx, db *platform.SqlDB, expected float64, s
 		sumSpan := pyx.SumN(pyx.Fl(months[span[0]]), pyx.Fl(months[span[1]]), pyx.Fl(months[span[2]]), pyx.Fl(months[span[3]])).Float()
 		ch := choice{sumSpan, span[0], span[3]}
 		if math.IsNaN(sumSpan) {
-			pyx.PtQFail("db_sv_story_period_nan")
+			pyx.Fail("db_sv_story_period_nan")
 		}
 		// max(choices): the largest amount, then the later start / end.
 		if best == nil || ch.amount > best.amount || (ch.amount == best.amount &&
@@ -544,7 +544,7 @@ func dbSvStoryStrongest(c *dbcore.DbCtx, db *platform.SqlDB, expected float64, s
 		return nil
 	}
 	if best.amount > float64(total*.5) {
-		return pyx.JsonObj{{K: "start", V: best.start}, {K: "end", V: best.end}}
+		return pyx.Dict{{K: "start", V: best.start}, {K: "end", V: best.end}}
 	}
 	return nil
 }
@@ -553,12 +553,12 @@ func dbSvStoryStrongest(c *dbcore.DbCtx, db *platform.SqlDB, expected float64, s
 // plain "YYYY-MM" hands off: int() accepts signs, spaces and other digits).
 func dbSvStoryMonthSerial(x string) int64 {
 	if len(x) != 7 || x[4] != '-' {
-		pyx.PtQFail("db_sv_story_period_month")
+		pyx.Fail("db_sv_story_period_month")
 	}
 	y, err1 := strconv.Atoi(x[:4])
 	m, err2 := strconv.Atoi(x[5:])
 	if err1 != nil || err2 != nil || !pyx.PtQASCII(x) || strings.ContainsAny(x[:4]+x[5:], "+-") {
-		pyx.PtQFail("db_sv_story_period_month")
+		pyx.Fail("db_sv_story_period_month")
 	}
 	return int64(y)*12 + int64(m)
 }

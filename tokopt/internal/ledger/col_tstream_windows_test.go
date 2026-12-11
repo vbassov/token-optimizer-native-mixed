@@ -60,7 +60,7 @@ func TestTranscriptIndexReadWhileLocked(t *testing.T) {
 		_, _ = f.WriteString(line(i))
 	}
 	_ = f.Close()
-	holder, err := platform.SqlConnect(filepath.Join(snap, "transcript-index.db"), time.Second, false)
+	holder, err := platform.SQLConnect(filepath.Join(snap, "transcript-index.db"), time.Second, false)
 	if err != nil {
 		t.Fatal(err)
 	}

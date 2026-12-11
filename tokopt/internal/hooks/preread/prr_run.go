@@ -48,7 +48,7 @@ func prrBudget() float64 {
 // prrNative answers a PreToolUse:Read payload in Go when the plan allows it;
 // false = hand off (nothing was written).
 func prrNative(data []byte, now time.Time) bool {
-	return prrNativeTo(data, now, platform.PtTextStdout(os.Stdout), platform.PtTextStdout(os.Stderr))
+	return prrNativeTo(data, now, platform.TextStdout(os.Stdout), platform.TextStdout(os.Stderr))
 }
 
 // prrNativeTo is prrNative writing to the given streams (stdout and stderr
@@ -68,7 +68,7 @@ func prrNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
 }
 
 func prrJobRun(j *checkpoint.PrrJob, stdout, stderr io.Writer) {
-	redact.RdCustomReset() // one process = one run in Python: the custom pattern state loads per run
+	redact.CustomReset() // one process = one run in Python: the custom pattern state loads per run
 	if budget := prrBudget(); budget > 0 {
 		timer := time.AfterFunc(time.Duration(budget*float64(time.Second)), func() { prrDeadlineExit() })
 		defer timer.Stop()
@@ -87,7 +87,7 @@ func prrJobRun(j *checkpoint.PrrJob, stdout, stderr io.Writer) {
 		if j.DecName != "" {
 			prrLogDecision(j.Snap, j.DecName, j.FilePath, j.DecReason, j.SessionID, j.Decision)
 			if j.NeedStat {
-				redact.WriteRedactStatus(time.Now())
+				redact.WriteStatus(time.Now())
 			}
 			_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 		}
@@ -96,7 +96,7 @@ func prrJobRun(j *checkpoint.PrrJob, stdout, stderr io.Writer) {
 		prrLogDecision(j.Snap, j.DecName, j.FilePath, j.DecReason, j.SessionID, j.Decision)
 		codemap.Write(j.Savings, j.Snap)
 		if j.NeedStat {
-			redact.WriteRedactStatus(time.Now())
+			redact.WriteStatus(time.Now())
 		}
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 		finish(j.Fun, j.Snap)
@@ -121,7 +121,7 @@ func runStore(j *checkpoint.PrrJob, stdout io.Writer) {
 		return
 	}
 	if j.NeedStat {
-		redact.WriteRedactStatus(time.Now())
+		redact.WriteStatus(time.Now())
 	}
 	prrHintClaimRun(j.Hint, j.Snap, db) // claim_hint_follow and its savings row, before the compaction scan
 	// Python's order: the cursor first, then the reset (the rowid order of session_meta shows it).
@@ -196,7 +196,7 @@ func runStore(j *checkpoint.PrrJob, stdout io.Writer) {
 		}
 		if j.DebitEv != nil {
 			codemap.Write(j.DebitSav, j.Snap)
-			posttool.PtLogCompressionEvent(j.Snap, *j.DebitEv)
+			posttool.LogCompressionEvent(j.Snap, *j.DebitEv)
 		}
 		prrUpsertEntry(db, j.FilePath, j.Entry, j.Epoch)
 	case prrOpNonblocking:
@@ -219,17 +219,17 @@ func runStore(j *checkpoint.PrrJob, stdout io.Writer) {
 		codemap.Write(j.Savings, j.Snap)
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 	case prrOpOutlineDeny:
-		codemap.CmLogOutlineServed(j.Snap, j.FilePath, j.Entry.TokensEst, j.Outline.OutlineTokens, j.Sid)
+		codemap.LogOutlineServed(j.Snap, j.FilePath, j.Entry.TokensEst, j.Outline.OutlineTokens, j.Sid)
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 	case prrOpDelta:
 		codemap.Write(j.Savings, j.Snap)
-		posttool.PtLogCompressionEvent(j.Snap, *j.Comp)
+		posttool.LogCompressionEvent(j.Snap, *j.Comp)
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 	}
 }
 
 // prrUpsertCached is SessionStore.upsert_cached_content.
-func prrUpsertCached(s *store.PtStore, db *platform.SqlDB, path, content, hash string) {
+func prrUpsertCached(s *store.PtStore, db *platform.SQLDB, path, content, hash string) {
 	if s.OverSizeCap() {
 		return
 	}
@@ -239,7 +239,7 @@ func prrUpsertCached(s *store.PtStore, db *platform.SqlDB, path, content, hash s
                  content=excluded.content,
                  content_hash=excluded.content_hash,
                  cached_at=excluded.cached_at
-            `, path, content, hash, platform.PtNow()); err != nil {
+            `, path, content, hash, platform.Now()); err != nil {
 		_ = db.Rollback()
 		return
 	}
@@ -247,7 +247,7 @@ func prrUpsertCached(s *store.PtStore, db *platform.SqlDB, path, content, hash s
 }
 
 // prrDeleteCached is SessionStore.delete_cached_content.
-func prrDeleteCached(db *platform.SqlDB, path string) {
+func prrDeleteCached(db *platform.SQLDB, path string) {
 	if _, err := db.Exec("DELETE FROM cached_content WHERE file_path = ?", path); err != nil {
 		_ = db.Rollback()
 		return
@@ -258,7 +258,7 @@ func prrDeleteCached(db *platform.SqlDB, path string) {
 // prrUpsertEntry is SessionStore.upsert_file_entry(path, entry,
 // expected_reset_epoch=epoch): one IMMEDIATE transaction that drops the write
 // when a reset landed since the epoch was read.
-func prrUpsertEntry(db *platform.SqlDB, path string, e *checkpoint.PrrEntry, epoch int64) {
+func prrUpsertEntry(db *platform.SQLDB, path string, e *checkpoint.PrrEntry, epoch int64) {
 	if err := db.Begin("BEGIN IMMEDIATE"); err != nil {
 		_ = db.Rollback()
 		return
@@ -270,7 +270,7 @@ func prrUpsertEntry(db *platform.SqlDB, path string, e *checkpoint.PrrEntry, epo
 	}
 	var current int64
 	if cur != nil && cur[0] != nil {
-		n, ok := platform.SqlColInt(cur[0])
+		n, ok := platform.SQLColInt(cur[0])
 		if s, isStr := cur[0].(string); isStr {
 			n, ok = platform.PyParseIntStr(s)
 		}
@@ -284,7 +284,7 @@ func prrUpsertEntry(db *platform.SqlDB, path string, e *checkpoint.PrrEntry, epo
 		_ = db.Rollback()
 		return
 	}
-	if _, err := db.Exec(posttool.PtFileReadsUpsertSQL, path, e.MtimeNS, e.SizeBytes, rangesJSON(e), e.TokensEst, e.ReadCount,
+	if _, err := db.Exec(posttool.FileReadsUpsertSQL, path, e.MtimeNS, e.SizeBytes, rangesJSON(e), e.TokensEst, e.ReadCount,
 		e.ContentHash, e.LastAccess, e.Fingerprint, e.ReplType, e.Repeat, e.StructReason, e.StructConf, e.LastToolUseID, e.DeltaDebit); err != nil {
 		_ = db.Rollback()
 		return

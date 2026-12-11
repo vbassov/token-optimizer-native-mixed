@@ -42,14 +42,14 @@ func ptQClip(s string, limit int) string {
 }
 
 func ptQNorm(s string) string {
-	return strings.Join(strings.FieldsFunc(pyx.PtQPyLower(s), pyx.IsPySpace), " ")
+	return strings.Join(strings.FieldsFunc(pyx.PyLower(s), pyx.IsPySpace), " ")
 }
 
-func ptQSrc(kind string, id any) pyx.JsonObj {
+func ptQSrc(kind string, id any) pyx.Dict {
 	if id == nil {
-		return pyx.JsonObj{{K: "kind", V: kind}, {K: "id", V: nil}}
+		return pyx.Dict{{K: "kind", V: kind}, {K: "id", V: nil}}
 	}
-	return pyx.JsonObj{{K: "kind", V: kind}, {K: "id", V: PtQPyStr(id)}}
+	return pyx.Dict{{K: "kind", V: kind}, {K: "id", V: PtQPyStr(id)}}
 }
 
 func ptQSentences(text string) []string {
@@ -110,7 +110,7 @@ type ptQChanged struct{ path, op string }
 // ptQBuildTaskState is build_task_state(...) with archive_pointers=() (the
 // caller sets them afterwards).
 func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCall, results []ptQToolResultObs,
-	todos []ptQTodo, changed []ptQChanged, objective pyx.JsonObj) pyx.JsonObj {
+	todos []ptQTodo, changed []ptQChanged, objective pyx.Dict) pyx.Dict {
 	var users []ptQTextSrc
 	for _, u := range userTexts {
 		if t := pyx.StripSpace(u.text); t != "" {
@@ -133,13 +133,13 @@ func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCa
 	var tds []todo
 	for _, t := range todos {
 		if c := ptQClip(t.content, 160); c != "" {
-			tds = append(tds, todo{c, pyx.PtQPyLower(pyx.StripSpace(PtQPyStr(PtQOr(t.status, ""))))})
+			tds = append(tds, todo{c, pyx.PyLower(pyx.StripSpace(PtQPyStr(PtQOr(t.status, ""))))})
 		}
 	}
 
 	objText := ""
 	if objective != nil {
-		if s, _ := pyx.PtQGet(objective, "text", nil).(string); s != "" {
+		if s, _ := pyx.DictGetOr(objective, "text", nil).(string); s != "" {
 			objText = s
 		}
 	}
@@ -147,14 +147,14 @@ func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCa
 	var objSource any
 	switch {
 	case objText != "":
-		src := pyx.PtQGet(objective, "source", nil)
+		src := pyx.DictGetOr(objective, "source", nil)
 		if !pyx.PtQTruthy(src) {
 			src = ptQSrc("user_message", nil)
 		}
 		objSource = src
-		objectiveObj = pyx.JsonObj{{K: "text", V: ptQClip(objText, 1500)}, {K: "source", V: src}}
+		objectiveObj = pyx.Dict{{K: "text", V: ptQClip(objText, 1500)}, {K: "source", V: src}}
 	case len(users) > 0:
-		objectiveObj = pyx.JsonObj{{K: "text", V: ptQClip(users[0].text, 1500)}, {K: "source", V: ptQSrc("user_message", users[0].sid)}}
+		objectiveObj = pyx.Dict{{K: "text", V: ptQClip(users[0].text, 1500)}, {K: "source", V: ptQSrc("user_message", users[0].sid)}}
 	}
 
 	type cinput struct {
@@ -192,7 +192,7 @@ outer:
 				continue
 			}
 			seenC[key] = true
-			constraints = append(constraints, pyx.JsonObj{{K: "text", V: clip}, {K: "source", V: in.source}})
+			constraints = append(constraints, pyx.Dict{{K: "text", V: clip}, {K: "source", V: in.source}})
 			if len(constraints) >= 8 {
 				break outer
 			}
@@ -208,7 +208,7 @@ outer:
 		if st == "" {
 			st = "unknown"
 		}
-		requirements = append(requirements, pyx.JsonObj{{K: "text", V: t.text}, {K: "status", V: st}, {K: "source", V: ptQSrc("todo_snapshot", nil)}})
+		requirements = append(requirements, pyx.Dict{{K: "text", V: t.text}, {K: "status", V: st}, {K: "source", V: ptQSrc("todo_snapshot", nil)}})
 	}
 
 	// results_by_id (exit_code is never set by the extractor: only the
@@ -264,7 +264,7 @@ outer:
 	}
 	checksOut := []any{}
 	for _, c := range checks {
-		checksOut = append(checksOut, pyx.JsonObj{{K: "tool", V: c.tool}, {K: "target", V: c.target}, {K: "outcome", V: c.outcome},
+		checksOut = append(checksOut, pyx.Dict{{K: "tool", V: c.tool}, {K: "target", V: c.target}, {K: "outcome", V: c.outcome},
 			{K: "explicit_success", V: c.explicit}, {K: "source_id", V: c.id}, {K: "source", V: ptQSrc("tool_result", c.id)}})
 	}
 
@@ -284,7 +284,7 @@ outer:
 			continue
 		}
 		seenF[key] = true
-		facts = append(facts, pyx.JsonObj{{K: "text", V: text}, {K: "source", V: ptQSrc("tool_result", c.id)}})
+		facts = append(facts, pyx.Dict{{K: "text", V: text}, {K: "source", V: ptQSrc("tool_result", c.id)}})
 		if len(facts) >= 8 {
 			break
 		}
@@ -306,7 +306,7 @@ outer:
 			continue
 		}
 		seenD[key] = true
-		dead = append(dead, pyx.JsonObj{{K: "text", V: text}, {K: "tool", V: c.tool}, {K: "target", V: c.target}, {K: "source", V: ptQSrc("tool_result", c.id)}})
+		dead = append(dead, pyx.Dict{{K: "text", V: text}, {K: "tool", V: c.tool}, {K: "target", V: c.target}, {K: "source", V: ptQSrc("tool_result", c.id)}})
 		if len(dead) >= 8 {
 			break
 		}
@@ -326,7 +326,7 @@ assume:
 				continue
 			}
 			seenA[key] = true
-			assumptions = append(assumptions, pyx.JsonObj{{K: "text", V: clip}, {K: "source", V: ptQSrc("assistant_message", a.sid)}})
+			assumptions = append(assumptions, pyx.Dict{{K: "text", V: clip}, {K: "source", V: ptQSrc("assistant_message", a.sid)}})
 			if len(assumptions) >= 8 {
 				break assume
 			}
@@ -346,7 +346,7 @@ assume:
 		if op == "" {
 			op = "modified"
 		}
-		changedOut = append(changedOut, pyx.JsonObj{{K: "path", V: p}, {K: "op", V: op}, {K: "source", V: ptQSrc("tool_use", nil)}})
+		changedOut = append(changedOut, pyx.Dict{{K: "path", V: p}, {K: "op", V: op}, {K: "source", V: ptQSrc("tool_use", nil)}})
 	}
 
 	var next any
@@ -355,11 +355,11 @@ assume:
 		{"pending": true, "todo": true, "open": true},
 	} {
 		for _, r := range requirements {
-			ro := r.(pyx.JsonObj)
-			st, _ := pyx.PtQGet(ro, "status", "").(string)
-			if wanted[pyx.PtQPyLower(st)] {
-				next = pyx.JsonObj{{K: "text", V: ptQClip(pyx.PtQGet(ro, "text", "").(string), 300)}, {K: "basis", V: "requirements"},
-					{K: "source", V: pyx.PtQGet(ro, "source", nil)}}
+			ro := r.(pyx.Dict)
+			st, _ := pyx.DictGetOr(ro, "status", "").(string)
+			if wanted[pyx.PyLower(st)] {
+				next = pyx.Dict{{K: "text", V: ptQClip(pyx.DictGetOr(ro, "text", "").(string), 300)}, {K: "basis", V: "requirements"},
+					{K: "source", V: pyx.DictGetOr(ro, "source", nil)}}
 				break
 			}
 		}
@@ -369,7 +369,7 @@ assume:
 	}
 	if next == nil && len(assistants) > 0 {
 		last := assistants[len(assistants)-1]
-		next = pyx.JsonObj{{K: "text", V: ptQClip(last.text, 300)}, {K: "basis", V: "assistant_statement"},
+		next = pyx.Dict{{K: "text", V: ptQClip(last.text, 300)}, {K: "basis", V: "assistant_statement"},
 			{K: "source", V: ptQSrc("assistant_message", last.sid)}}
 	}
 
@@ -383,7 +383,7 @@ assume:
 			}
 		}
 		if all {
-			done = pyx.JsonObj{{K: "text", V: "all " + pyx.Itoa64(int64(len(tds))) + " tracked requirements marked completed"},
+			done = pyx.Dict{{K: "text", V: "all " + pyx.Itoa64(int64(len(tds))) + " tracked requirements marked completed"},
 				{K: "basis", V: "todo_snapshot"}, {K: "source", V: ptQSrc("todo_snapshot", nil)}}
 		}
 	}
@@ -407,7 +407,7 @@ assume:
 	if len(assumptions) == 0 {
 		unknown = append(unknown, "assumptions")
 	}
-	return pyx.JsonObj{{K: "version", V: int64(2)}, {K: "objective", V: objectiveObj}, {K: "user_constraints", V: constraints},
+	return pyx.Dict{{K: "version", V: int64(2)}, {K: "objective", V: objectiveObj}, {K: "user_constraints", V: constraints},
 		{K: "requirements", V: requirements}, {K: "verified_facts", V: facts}, {K: "assumptions", V: assumptions},
 		{K: "changed_files", V: changedOut}, {K: "checks", V: checksOut}, {K: "dead_ends", V: dead}, {K: "next_action", V: next},
 		{K: "done_condition", V: done}, {K: "archive_pointers", V: []any{}}, {K: "unknown_fields", V: unknown}}

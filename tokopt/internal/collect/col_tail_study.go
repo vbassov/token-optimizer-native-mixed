@@ -25,7 +25,7 @@ func init() {
 
 const (
 	colTailStudyMaxAgeUS = 20 * 3600 * 1_000_000 // STUDY_MAX_AGE_HOURS
-	ColTailStudyStaleUS  = 7 * 86400 * 1_000_000 // STUDY_STALE_DAYS
+	TailStudyStaleUS     = 7 * 86400 * 1_000_000 // STUDY_STALE_DAYS
 )
 
 func colTailStudy(e *store.ColEnv) {
@@ -41,7 +41,7 @@ func colTailStudy(e *store.ColEnv) {
 	defer platform.SwallowAs[colStudyAbort]()
 	study := colVSStudy(e, e.DB, now-30*86400*1_000_000, now, tables, deadline,
 		filepath.Join(e.SnapDir, "verbosity-walk-cache"))
-	study = append(study, pyx.JsonKV{K: "version", V: int64(1)}, pyx.JsonKV{K: "computed_at_utc", V: ledger.ColCtdISO(now)}, pyx.JsonKV{K: "days", V: int64(30)})
+	study = append(study, pyx.DictItem{K: "version", V: int64(1)}, pyx.DictItem{K: "computed_at_utc", V: ledger.ColCtdISO(now)}, pyx.DictItem{K: "days", V: int64(30)})
 	path := filepath.Join(e.SnapDir, "verbosity-study.json")
 	text := strings.ReplaceAll(colVSDumpsIndent1(study), "\n", "\r\n") // write_text: text mode
 	_ = platform.WriteStringAtomic(path, text, 0o666)
@@ -49,15 +49,15 @@ func colTailStudy(e *store.ColEnv) {
 
 // colTailLoadStudy is load_study(): the computed_at_utc of a usable study.
 func colTailLoadStudy(e *store.ColEnv, now int64) (int64, bool) {
-	v, ok := ColTailReadJSON(filepath.Join(e.SnapDir, "verbosity-study.json"), "output_reread_study_json")
+	v, ok := TailReadJSON(filepath.Join(e.SnapDir, "verbosity-study.json"), "output_reread_study_json")
 	if !ok {
 		return 0, false
 	}
-	data, isDict := v.(pyx.JsonObj)
+	data, isDict := v.(pyx.Dict)
 	if !isDict || !ledger.ColCtdJSONEqInt(ColGet(data, "version"), 1) {
 		return 0, false
 	}
-	cv, has := pyx.JsonObjGet(data, "computed_at_utc")
+	cv, has := pyx.DictGet(data, "computed_at_utc")
 	if !has {
 		return 0, false // KeyError
 	}
@@ -69,7 +69,7 @@ func colTailLoadStudy(e *store.ColEnv, now int64) (int64, bool) {
 	if !ok || d.Aware {
 		return 0, false // ValueError, or naive minus aware TypeError
 	}
-	if now-d.WallUS > ColTailStudyStaleUS {
+	if now-d.WallUS > TailStudyStaleUS {
 		return 0, false
 	}
 	return d.WallUS, true

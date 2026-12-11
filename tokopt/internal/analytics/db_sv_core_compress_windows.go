@@ -24,10 +24,10 @@ import (
 )
 
 // DbSvCoreCompressionSummary is trends._get_compression_summary(days, since), memoized per build.
-func DbSvCoreCompressionSummary(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
-	defer dbcore.DbGuard(dbcore.DbSvCoreGuard)
+func DbSvCoreCompressionSummary(c *dbcore.Ctx, days int64, since string) pyx.Dict {
+	defer dbcore.Guard(dbcore.DbSvCoreGuard)
 	key := "db_sv_core.compression:" + strconv.FormatInt(days, 10) + ":" + since
-	return c.Memo(key, func() any { return dbSvCoreCompressionCompute(c, days, since) }).(pyx.JsonObj)
+	return c.Memo(key, func() any { return dbSvCoreCompressionCompute(c, days, since) }).(pyx.Dict)
 }
 
 // dbSvCoreTerm is one (share, input_rate) term of a session's model mix.
@@ -39,8 +39,8 @@ type dbSvCoreFeat struct {
 	cost, credit, debit       pyx.Num
 }
 
-func dbSvCoreCompressionCompute(c *dbcore.DbCtx, days int64, since string) pyx.JsonObj {
-	zero := pyx.JsonObj{{K: "total_events", V: int64(0)}, {K: "total_tokens_saved", V: int64(0)}, {K: "by_feature", V: pyx.JsonObj{}}, {K: "period_days", V: days}}
+func dbSvCoreCompressionCompute(c *dbcore.Ctx, days int64, since string) pyx.Dict {
+	zero := pyx.Dict{{K: "total_events", V: int64(0)}, {K: "total_tokens_saved", V: int64(0)}, {K: "by_feature", V: pyx.Dict{}}, {K: "period_days", V: days}}
 	db := dbSvCoreDB(c)
 	cutoff := since
 	if cutoff == "" {
@@ -81,9 +81,9 @@ func dbSvCoreCompressionCompute(c *dbcore.DbCtx, days int64, since string) pyx.J
 	var order []string
 	var totOrig, totComp, totEvents int64
 	for _, r := range rows {
-		feature, ok := dbcore.DbPricingSQLText(r[0], "compression_feature")
+		feature, ok := dbcore.PricingSQLText(r[0], "compression_feature")
 		if !ok {
-			pyx.PtQFail("db_sv_core_compression_feature_null")
+			pyx.Fail("db_sv_core_compression_feature_null")
 		}
 		cnt := dbSvCoreSQLIntOr0(r[1])
 		orig := dbSvCoreSQLIntOr0(r[2])
@@ -120,7 +120,7 @@ func dbSvCoreCompressionCompute(c *dbcore.DbCtx, days int64, since string) pyx.J
 					avg = 0.0 // `avg_ratio or 0.0`
 				}
 			default:
-				pyx.PtQFail("db_sv_core_compression_avg_type")
+				pyx.Fail("db_sv_core_compression_avg_type")
 			}
 			byFeature[feature] = &dbSvCoreFeat{
 				events: cnt, orig: orig, comp: comp, saved: saved, avg: avg,
@@ -136,7 +136,7 @@ func dbSvCoreCompressionCompute(c *dbcore.DbCtx, days int64, since string) pyx.J
 	}
 
 	overall := pyx.RoundN(pyx.SubN(pyx.Fl(1.0), pyx.DivN(pyx.I(totComp), pyx.I(max(totOrig, 1)))), 4).F
-	out := pyx.JsonObj{}
+	out := pyx.Dict{}
 	var unpriced, credits, debits int64
 	for _, f := range order {
 		e := byFeature[f]
@@ -145,7 +145,7 @@ func dbSvCoreCompressionCompute(c *dbcore.DbCtx, days int64, since string) pyx.J
 		unpriced = pyx.AddN(pyx.I(unpriced), pyx.I(up)).I
 		credits = pyx.AddN(pyx.I(credits), pyx.I(cr)).I
 		debits = pyx.AddN(pyx.I(debits), pyx.I(dr)).I
-		out = append(out, pyx.JsonKV{K: f, V: pyx.JsonObj{
+		out = append(out, pyx.DictItem{K: f, V: pyx.Dict{
 			{K: "events", V: e.events}, {K: "original_tokens", V: e.orig}, {K: "compressed_tokens", V: e.comp},
 			{K: "avg_ratio", V: e.avg}, {K: "tokens_saved", V: e.saved}, {K: "cost_saved_usd", V: e.cost.Value()},
 			{K: "unpriced_credit_tokens", V: cr}, {K: "unpriced_debit_tokens", V: dr},
@@ -153,7 +153,7 @@ func dbSvCoreCompressionCompute(c *dbcore.DbCtx, days int64, since string) pyx.J
 			{K: "unpriced_tokens", V: up},
 		}})
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "total_events", V: totEvents},
 		{K: "total_original_tokens", V: totOrig},
 		{K: "total_compressed_tokens", V: totComp},
@@ -175,31 +175,31 @@ func dbSvCoreSQLIntOr0(v any) int64 {
 	case int64:
 		return x
 	}
-	pyx.PtQFail("db_sv_core_compression_tokens_not_int")
+	pyx.Fail("db_sv_core_compression_tokens_not_int")
 	return 0
 }
 
 // dbSvCoreKnownModel mirrors trends._compression_known_model(model): a priced model id
 // whose generation (when it names one) has its own card in the configured tier.
-func dbSvCoreKnownModel(c *dbcore.DbCtx, model any) bool {
+func dbSvCoreKnownModel(c *dbcore.Ctx, model any) bool {
 	m, isStr := model.(string)
-	if !isStr || !dbcore.DbPricingIsPriced(c, m, "") {
+	if !isStr || !dbcore.PricingIsPriced(c, m, "") {
 		return false
 	}
 	low := prices.ColPyLower(m)
 	var family, major, minor string
 	var hasMinor bool
 	if g := pyx.ReSearch(prices.ColLegacyIDRe(), low); g != nil {
-		major, _ = pyx.PtQGroup(g, 1)
-		minor, hasMinor = pyx.PtQGroup(g, 2)
-		family, _ = pyx.PtQGroup(g, 3)
+		major, _ = pyx.ModelGroup(g, 1)
+		minor, hasMinor = pyx.ModelGroup(g, 2)
+		family, _ = pyx.ModelGroup(g, 3)
 		if major == "3" && family == "sonnet" && (!hasMinor || minor == "5" || minor == "7") {
 			return true
 		}
 	} else if g := pyx.ReSearch(prices.ColGenerationRe(), low); g != nil {
-		family, _ = pyx.PtQGroup(g, 1)
-		major, _ = pyx.PtQGroup(g, 2)
-		minor, hasMinor = pyx.PtQGroup(g, 3)
+		family, _ = pyx.ModelGroup(g, 1)
+		major, _ = pyx.ModelGroup(g, 2)
+		minor, hasMinor = pyx.ModelGroup(g, 3)
 	} else {
 		return true
 	}
@@ -210,18 +210,18 @@ func dbSvCoreKnownModel(c *dbcore.DbCtx, model any) bool {
 	if hasMinor && minor != "" {
 		key += "_" + minor
 	}
-	_, ok := dbcore.DbPricingTierData(c, "").Models[key]
+	_, ok := dbcore.PricingTierData(c, "").Models[key]
 	return ok
 }
 
 // dbSvCoreInputRate is _get_model_cost(model, 1, 0) * 1_000_000.
-func dbSvCoreInputRate(c *dbcore.DbCtx, model string) float64 {
-	return float64(dbcore.DbPricingModelCost(c, model, 1, 0, 0, 0, "", nil, nil, false) * 1_000_000)
+func dbSvCoreInputRate(c *dbcore.Ctx, model string) float64 {
+	return float64(dbcore.PricingModelCost(c, model, 1, 0, 0, 0, "", nil, nil, false) * 1_000_000)
 }
 
 // dbSvCoreRateCoverage mirrors trends._compression_rate_coverage: the known input price and
 // the priced share of the row's tokens.
-func dbSvCoreRateCoverage(c *dbcore.DbCtx, model, sessionUUID any, rates map[string][]dbSvCoreTerm) (pyx.Num, pyx.Num) {
+func dbSvCoreRateCoverage(c *dbcore.Ctx, model, sessionUUID any, rates map[string][]dbSvCoreTerm) (pyx.Num, pyx.Num) {
 	if dbSvCoreKnownModel(c, model) {
 		return pyx.Fl(dbSvCoreInputRate(c, model.(string))), pyx.Fl(1.0)
 	}
@@ -240,17 +240,17 @@ func dbSvCoreRateCoverage(c *dbcore.DbCtx, model, sessionUUID any, rates map[str
 
 // dbSvCoreSessionRates mirrors trends._compression_session_rates(conn, session_uuids): each
 // session's known input rates, weighted by its own model mix ({} on a sqlite3 error).
-func dbSvCoreSessionRates(c *dbcore.DbCtx, db *platform.SqlDB, uuids []any) map[string][]dbSvCoreTerm {
+func dbSvCoreSessionRates(c *dbcore.Ctx, db *platform.SQLDB, uuids []any) map[string][]dbSvCoreTerm {
 	out := map[string][]dbSvCoreTerm{}
 	seen := map[string]bool{}
 	var ids []string
 	for _, u := range uuids {
-		if !dbcore.DbPricingSQLTruthy(u) {
+		if !dbcore.PricingSQLTruthy(u) {
 			continue
 		}
 		s, isStr := u.(string)
 		if !isStr {
-			pyx.PtQFail("db_sv_core_compression_session_uuid_type")
+			pyx.Fail("db_sv_core_compression_session_uuid_type")
 		}
 		if !seen[s] {
 			seen[s] = true
@@ -264,7 +264,7 @@ func dbSvCoreSessionRates(c *dbcore.DbCtx, db *platform.SqlDB, uuids []any) map[
 	// not change the result.
 	sort.Strings(ids)
 	if dbSvCoreTry(func() {
-		cols, err := dbcore.DbPricingColumns(db, "session_log")
+		cols, err := dbcore.PricingColumns(db, "session_log")
 		if err != nil {
 			dbSvCoreThrow("sqlite3.Error")
 		}
@@ -297,7 +297,7 @@ func dbSvCoreSessionRates(c *dbcore.DbCtx, db *platform.SqlDB, uuids []any) map[
 				}
 				uuid, isStr := r[0].(string)
 				if !isStr {
-					pyx.PtQFail("db_sv_core_session_log_uuid_type")
+					pyx.Fail("db_sv_core_session_log_uuid_type")
 				}
 				out[uuid] = terms
 			}
@@ -310,41 +310,41 @@ func dbSvCoreSessionRates(c *dbcore.DbCtx, db *platform.SqlDB, uuids []any) map[
 
 // dbSvCoreMixInputTerms mirrors trends._compression_mix_input_terms(*blobs): the first blob
 // with a positive total weight gives the known models' (share, input rate) terms.
-func dbSvCoreMixInputTerms(c *dbcore.DbCtx, blobs ...any) []dbSvCoreTerm {
+func dbSvCoreMixInputTerms(c *dbcore.Ctx, blobs ...any) []dbSvCoreTerm {
 	type weighted struct {
 		name   string
 		weight float64
 	}
 	for _, blob := range blobs {
-		if !dbcore.DbPricingSQLTruthy(blob) {
+		if !dbcore.PricingSQLTruthy(blob) {
 			continue
 		}
 		s, isStr := blob.(string)
 		if !isStr {
 			if _, isBlob := blob.([]byte); isBlob {
-				pyx.PtQFail("db_sv_core_mix_json_blob")
+				pyx.Fail("db_sv_core_mix_json_blob")
 			}
 			continue // json.loads(int / float): TypeError
 		}
-		v, err := pyx.JsonLoads(s)
+		v, err := pyx.Loads(s)
 		if err != nil {
 			if errors.Is(err, pyx.ErrPyJSONDecode) {
 				continue
 			}
-			pyx.PtQFail("db_sv_core_mix_json_unsure")
+			pyx.Fail("db_sv_core_mix_json_unsure")
 		}
-		values, isObj := v.(pyx.JsonObj)
+		values, isObj := v.(pyx.Dict)
 		if !isObj || len(values) == 0 {
 			continue
 		}
 		var weights []weighted
 		for _, kv := range values {
 			value := kv.V
-			if d, isDict := value.(pyx.JsonObj); isDict {
+			if d, isDict := value.(pyx.Dict); isDict {
 				parts := make([]pyx.Num, 0, 3)
 				bad := false
 				for _, field := range []string{"fresh_input", "cache_create", "output"} {
-					fv, _ := pyx.JsonObjGet(d, field)
+					fv, _ := pyx.DictGet(d, field)
 					if !pyx.PtQTruthy(fv) {
 						parts = append(parts, pyx.Fl(0.0))
 						continue
@@ -391,32 +391,32 @@ func dbSvCoreMixInputTerms(c *dbcore.DbCtx, blobs ...any) []dbSvCoreTerm {
 // ---- _merge_v5_compression -----------------------------------------------------------------
 
 // dbSvCoreNetDeltaReread mirrors limit_units.net_delta_reread_compression(by_feature).
-func dbSvCoreNetDeltaReread(byFeature pyx.JsonObj) pyx.JsonObj {
-	out := dbcore.DbCopy(byFeature).(pyx.JsonObj)
-	v, has := pyx.JsonObjGet(out, "delta_read_reread")
+func dbSvCoreNetDeltaReread(byFeature pyx.Dict) pyx.Dict {
+	out := dbcore.Copy(byFeature).(pyx.Dict)
+	v, has := pyx.DictGet(out, "delta_read_reread")
 	if has {
 		out = dbSvCoreDel(out, "delta_read_reread")
 	}
 	if !has || !pyx.PtQTruthy(v) {
 		return out
 	}
-	tv, ok := pyx.JsonObjGet(out, "delta_read")
+	tv, ok := pyx.DictGet(out, "delta_read")
 	if !ok {
-		tv = pyx.JsonObj{{K: "events", V: int64(0)}, {K: "original_tokens", V: int64(0)}, {K: "compressed_tokens", V: int64(0)},
+		tv = pyx.Dict{{K: "events", V: int64(0)}, {K: "original_tokens", V: int64(0)}, {K: "compressed_tokens", V: int64(0)},
 			{K: "tokens_saved", V: int64(0)}, {K: "cost_saved_usd", V: 0.0}}
-		out = append(out, pyx.JsonKV{K: "delta_read", V: tv})
+		out = append(out, pyx.DictItem{K: "delta_read", V: tv})
 	}
-	target, isObj := tv.(pyx.JsonObj)
+	target, isObj := tv.(pyx.Dict)
 	if !isObj {
-		pyx.PtQFail("db_sv_core_entry_not_a_dict")
+		pyx.Fail("db_sv_core_entry_not_a_dict")
 	}
 	for _, k := range []string{"original_tokens", "compressed_tokens", "tokens_saved",
 		"unpriced_credit_tokens", "unpriced_debit_tokens", "unpriced_tokens"} {
-		a := dbcore.DbPricingPyInt(pyx.PtQGet(target, k, int64(0)))
-		b := dbcore.DbPricingPyInt(dbSvCoreDictGet(v, k, int64(0)))
+		a := dbcore.PricingPyInt(pyx.DictGetOr(target, k, int64(0)))
+		b := dbcore.PricingPyInt(dbSvCoreDictGet(v, k, int64(0)))
 		target = quality.JsonObjSet(target, k, pyx.AddN(pyx.I(a), pyx.I(b)).I)
 	}
-	tc := dbSvCoreFloatOr0(pyx.PtQGet(target, "cost_saved_usd", 0.0))
+	tc := dbSvCoreFloatOr0(pyx.DictGetOr(target, "cost_saved_usd", 0.0))
 	dc := dbSvCoreFloatOr0(dbSvCoreDictGet(v, "cost_saved_usd", 0.0))
 	target = quality.JsonObjSet(target, "cost_saved_usd", pyx.RoundN(pyx.Fl(float64(tc+dc)), 6).F)
 	return quality.JsonObjSet(out, "delta_read", target)
@@ -424,51 +424,51 @@ func dbSvCoreNetDeltaReread(byFeature pyx.JsonObj) pyx.JsonObj {
 
 // dbSvCoreMergeV5 mirrors savings._merge_v5_compression(by_category, by_feature, _): the known
 // v5 features savings_events does not own join by_category; returns what they add.
-func dbSvCoreMergeV5(byCat *pyx.JsonObj, byFeature pyx.JsonObj) (int64, float64, int64) {
+func dbSvCoreMergeV5(byCat *pyx.Dict, byFeature pyx.Dict) (int64, float64, int64) {
 	var addTok, addEvents int64
 	addCost := 0.0
 	for _, kv := range dbSvCoreNetDeltaReread(byFeature) {
 		if !DbSvCoreV5[kv.K] {
 			continue
 		}
-		if _, owned := pyx.JsonObjGet(*byCat, kv.K); owned {
+		if _, owned := pyx.DictGet(*byCat, kv.K); owned {
 			continue
 		}
-		tok := dbcore.DbPricingPyInt(dbSvCoreDictGet(kv.V, "tokens_saved", int64(0)))
-		events := dbcore.DbPricingPyInt(dbSvCoreDictGet(kv.V, "events", int64(0)))
+		tok := dbcore.PricingPyInt(dbSvCoreDictGet(kv.V, "tokens_saved", int64(0)))
+		events := dbcore.PricingPyInt(dbSvCoreDictGet(kv.V, "events", int64(0)))
 		if tok <= 0 && events <= 0 {
 			continue
 		}
-		fdata := kv.V.(pyx.JsonObj)
-		cv, _ := pyx.JsonObjGet(fdata, "cost_saved_usd")
+		fdata := kv.V.(pyx.Dict)
+		cv, _ := pyx.DictGet(fdata, "cost_saved_usd")
 		cost := 0.0
 		if cv != nil {
 			f, st := pyx.FloatAny(cv)
 			if st != pyx.FloatOK {
-				pyx.PtQFail("db_sv_core_compression_cost_type")
+				pyx.Fail("db_sv_core_compression_cost_type")
 			}
 			cost = pyx.RoundN(pyx.Fl(f), 4).F
 		}
 		unpricedDefault := cv == nil
-		credit, ok := pyx.JsonObjGet(fdata, "unpriced_credit_tokens")
+		credit, ok := pyx.DictGet(fdata, "unpriced_credit_tokens")
 		if !ok {
 			credit = int64(0)
 			if unpricedDefault {
 				credit = max(0, tok)
 			}
 		}
-		debit, ok := pyx.JsonObjGet(fdata, "unpriced_debit_tokens")
+		debit, ok := pyx.DictGet(fdata, "unpriced_debit_tokens")
 		if !ok {
 			debit = int64(0)
 			if unpricedDefault {
 				debit = max(0, -tok)
 			}
 		}
-		unpriced, ok := pyx.JsonObjGet(fdata, "unpriced_tokens")
+		unpriced, ok := pyx.DictGet(fdata, "unpriced_tokens")
 		if !ok {
-			unpriced = pyx.AddN(pyx.PtQMustNum(credit), pyx.PtQMustNum(debit)).Value()
+			unpriced = pyx.AddN(pyx.MustNum(credit), pyx.MustNum(debit)).Value()
 		}
-		*byCat = append(*byCat, pyx.JsonKV{K: kv.K, V: pyx.JsonObj{
+		*byCat = append(*byCat, pyx.DictItem{K: kv.K, V: pyx.Dict{
 			{K: "events", V: events}, {K: "tokens_saved", V: tok}, {K: "cost_saved_usd", V: cost},
 			{K: "unpriced_tokens", V: unpriced}, {K: "unpriced_credit_tokens", V: credit}, {K: "unpriced_debit_tokens", V: debit},
 		}})
@@ -480,16 +480,16 @@ func dbSvCoreMergeV5(byCat *pyx.JsonObj, byFeature pyx.JsonObj) (int64, float64,
 }
 
 // dbSvCoreLoggedOneshotPricing mirrors savings._logged_oneshot_pricing(by_category).
-func dbSvCoreLoggedOneshotPricing(byCat pyx.JsonObj) pyx.JsonObj {
+func dbSvCoreLoggedOneshotPricing(byCat pyx.Dict) pyx.Dict {
 	var events, tokens int64
 	for _, kv := range byCat {
 		removes := (dbSvCoreCountedSE[kv.K] && kv.K != "tool_archive_reexpand") ||
 			(DbSvCoreV5[kv.K] && !dbSvCoreCountedCEExcluded[kv.K])
-		saved := dbcore.DbPricingPyInt(dbSvCoreDictGet(kv.V, "tokens_saved", int64(0)))
+		saved := dbcore.PricingPyInt(dbSvCoreDictGet(kv.V, "tokens_saved", int64(0)))
 		if removes && saved > 0 {
-			events = pyx.AddN(pyx.I(events), pyx.I(dbcore.DbPricingPyInt(dbSvCoreDictGet(kv.V, "events", int64(0))))).I
+			events = pyx.AddN(pyx.I(events), pyx.I(dbcore.PricingPyInt(dbSvCoreDictGet(kv.V, "events", int64(0))))).I
 			tokens = pyx.AddN(pyx.I(tokens), pyx.I(saved)).I
 		}
 	}
-	return pyx.JsonObj{{K: "basis", V: "input_rate_minimum"}, {K: "removal_events", V: events}, {K: "removal_tokens", V: tokens}}
+	return pyx.Dict{{K: "basis", V: "input_rate_minimum"}, {K: "removal_events", V: events}, {K: "removal_tokens", V: tokens}}
 }

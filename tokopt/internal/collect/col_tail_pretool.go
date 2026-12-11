@@ -25,18 +25,18 @@ import (
 // own_price_card._ZERO keys.
 var colOPCZero = []string{"sessions", "usd", "tokens", "flat_usd", "api_calls", "messages", "unmessaged_tokens"}
 
-// ColMessagesBasis is own_price_card.MESSAGES_BASIS: how a baseline counts
+// MessagesBasis is own_price_card.MESSAGES_BASIS: how a baseline counts
 // messages. 3: billed days only, undated multiday sessions missing. A baseline
 // frozen under an older basis is re-counted from the ledger while it still
 // holds the window (dbSvRouteLendMessages).
-const ColMessagesBasis = 3
+const MessagesBasis = 3
 
 // colTailBlank is own_price_card._blank() with the current messages_basis.
-func colTailBlank() pyx.JsonObj {
-	return pyx.JsonObj{{K: "sessions", V: int64(0)}, {K: "usd", V: 0.0}, {K: "tokens", V: 0.0}, {K: "flat_usd", V: 0.0},
+func colTailBlank() pyx.Dict {
+	return pyx.Dict{{K: "sessions", V: int64(0)}, {K: "usd", V: 0.0}, {K: "tokens", V: 0.0}, {K: "flat_usd", V: 0.0},
 		{K: "api_calls", V: int64(0)}, {K: "messages", V: int64(0)}, {K: "unmessaged_tokens", V: 0.0},
-		{K: "classes", V: pyx.JsonObj{{K: "input", V: 0.0}, {K: "output", V: 0.0}, {K: "cache_read", V: 0.0}, {K: "cache_write", V: 0.0}}},
-		{K: "model_classes", V: pyx.JsonObj{}}, {K: "messages_basis", V: int64(ColMessagesBasis)}}
+		{K: "classes", V: pyx.Dict{{K: "input", V: 0.0}, {K: "output", V: 0.0}, {K: "cache_read", V: 0.0}, {K: "cache_write", V: 0.0}}},
+		{K: "model_classes", V: pyx.Dict{}}, {K: "messages_basis", V: int64(MessagesBasis)}}
 }
 
 // colTailLedger is the in-memory claims ledger of a walk (progress["requests"]),
@@ -50,12 +50,12 @@ type colTailLedger struct {
 // colTailLedgerOf is a stored ledger: {base key: _empty_share() layout}.
 func colTailLedgerOf(v any) *colTailLedger {
 	l := &colTailLedger{known: map[string]bool{}, m: map[string]*ColShare{}}
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok {
 		store.ColFail("pretool_ledger_type")
 	}
 	for _, kv := range o {
-		entry, ok := kv.V.(pyx.JsonObj)
+		entry, ok := kv.V.(pyx.Dict)
 		if !ok || len(entry) != len(colShareFields)+1 {
 			store.ColFail("pretool_ledger_entry")
 		}
@@ -83,7 +83,7 @@ func colTailLedgerOf(v any) *colTailLedger {
 
 // netAndRecord is sessions._net_and_record(requests, ledger)[0].
 func (l *colTailLedger) netAndRecord(requests *colReqs) *colReqs {
-	net, _ := ColNetAndRecord(requests, l.m)
+	net, _ := NetAndRecord(requests, l.m)
 	for _, k := range net.keys {
 		if b, ok := colRequestBaseKey(k); ok && !l.known[b] {
 			l.known[b] = true
@@ -93,26 +93,26 @@ func (l *colTailLedger) netAndRecord(requests *colReqs) *colReqs {
 	return net
 }
 
-func (l *colTailLedger) obj() pyx.JsonObj {
-	out := make(pyx.JsonObj, 0, len(l.keys))
+func (l *colTailLedger) obj() pyx.Dict {
+	out := make(pyx.Dict, 0, len(l.keys))
 	for _, k := range l.keys {
 		sh := l.m[k]
-		entry := make(pyx.JsonObj, 0, len(colShareFields)+1)
+		entry := make(pyx.Dict, 0, len(colShareFields)+1)
 		for j, name := range colShareFields {
-			entry = append(entry, pyx.JsonKV{K: name, V: sh.f[j]})
+			entry = append(entry, pyx.DictItem{K: name, V: sh.f[j]})
 		}
-		out = append(out, pyx.JsonKV{K: k, V: append(entry, pyx.JsonKV{K: "n", V: sh.n})})
+		out = append(out, pyx.DictItem{K: k, V: append(entry, pyx.DictItem{K: "n", V: sh.n})})
 	}
 	return out
 }
 
 // colTailPretoolRow is savings._pretool_session_row(filepath, start, end, ledger) (nil = None).
 func colTailPretoolRow(e *store.ColEnv, fp, start, end string, ledger *colTailLedger) []any {
-	parsed := ColParse(e, fp)
+	parsed := Parse(e, fp)
 	if !store.ColTruthy(parsed) {
 		return nil
 	}
-	merged := ColSessionMergedRequests(e, fp, parsed, ColDepSessionSubagentFiles(e, fp))
+	merged := SessionMergedRequests(e, fp, parsed, ColDepSessionSubagentFiles(e, fp))
 	if merged == nil {
 		return nil
 	}
@@ -133,7 +133,7 @@ func colTailPretoolRow(e *store.ColEnv, fp, start, end string, ledger *colTailLe
 	}
 	// daily_metrics hold the parent's messages only, so only the parent's own
 	// replayed replies leave them; a replayed delegated request is not a message.
-	own := ColReqsOf(ColGet(parsed, "request_usage"))
+	own := ReqsOf(ColGet(parsed, "request_usage"))
 	raw := newColReqs()
 	for _, k := range window.keys {
 		if own == nil {
@@ -163,7 +163,7 @@ func colTailPretoolRow(e *store.ColEnv, fp, start, end string, ledger *colTailLe
 
 // colTailWalk is own_price_card._walk(facade, progress, start, end, budget, tier):
 // the updated progress and whether every transcript is done.
-func colTailWalk(e *store.ColEnv, c *dbcore.DbCtx, progress pyx.JsonObj, start, end string, budget float64) (pyx.JsonObj, bool) {
+func colTailWalk(e *store.ColEnv, c *dbcore.Ctx, progress pyx.Dict, start, end string, budget float64) (pyx.Dict, bool) {
 	all := ColDepFindAllJSONL(e)
 	files := make([]string, len(all))
 	for i, f := range all {
@@ -184,19 +184,19 @@ func colTailWalk(e *store.ColEnv, c *dbcore.DbCtx, progress pyx.JsonObj, start, 
 			seen[s] = true
 		}
 	}
-	mv, has := pyx.JsonObjGet(progress, "metrics")
-	metrics, isDict := mv.(pyx.JsonObj)
+	mv, has := pyx.DictGet(progress, "metrics")
+	metrics, isDict := mv.(pyx.Dict)
 	if !has || !isDict {
 		store.ColFail("pretool_progress_metrics")
 	}
-	if _, has := pyx.JsonObjGet(metrics, "classes"); !has {
-		metrics = append(metrics, pyx.JsonKV{K: "classes", V: pyx.JsonObj{{K: "input", V: 0.0}, {K: "output", V: 0.0}, {K: "cache_read", V: 0.0}, {K: "cache_write", V: 0.0}}})
+	if _, has := pyx.DictGet(metrics, "classes"); !has {
+		metrics = append(metrics, pyx.DictItem{K: "classes", V: pyx.Dict{{K: "input", V: 0.0}, {K: "output", V: 0.0}, {K: "cache_read", V: 0.0}, {K: "cache_write", V: 0.0}}})
 	}
-	if _, has := pyx.JsonObjGet(metrics, "model_classes"); !has {
-		metrics = append(metrics, pyx.JsonKV{K: "model_classes", V: pyx.JsonObj{}})
+	if _, has := pyx.DictGet(metrics, "model_classes"); !has {
+		metrics = append(metrics, pyx.DictItem{K: "model_classes", V: pyx.Dict{}})
 	}
 	deadline := ledgerpkg.Monotonic(e) + budget
-	cursor := ColPyInt(ColGet(progress, "cursor"))
+	cursor := PyInt(ColGet(progress, "cursor"))
 	if cursor < 0 {
 		store.ColFail("pretool_cursor_negative")
 	}
@@ -213,17 +213,17 @@ func colTailWalk(e *store.ColEnv, c *dbcore.DbCtx, progress pyx.JsonObj, start, 
 		}
 		seen[uuid] = true
 		if ledger == nil {
-			if v, has := pyx.JsonObjGet(progress, "requests"); has {
+			if v, has := pyx.DictGet(progress, "requests"); has {
 				ledger = colTailLedgerOf(v)
 			} else {
-				ledger = colTailLedgerOf(pyx.JsonObj{})
+				ledger = colTailLedgerOf(pyx.Dict{})
 			}
 		}
 		row := colTailPretoolRow(e, fp, start, end, ledger)
 		if row == nil {
 			continue
 		}
-		priced := ColTailPriceRows(c, [][]any{row}, 0)
+		priced := TailPriceRows(c, [][]any{row}, 0)
 		for _, k := range colOPCZero {
 			// (metrics.get(key) or 0) + (priced.get(key) or 0): a walk resumed from
 			// before unmessaged_tokens existed starts that key at zero.
@@ -236,20 +236,20 @@ func colTailWalk(e *store.ColEnv, c *dbcore.DbCtx, progress pyx.JsonObj, start, 
 			}
 			metrics = quality.JsonObjSet(metrics, k, colTailNumAdd(cur, add, "pretool_metrics_add"))
 		}
-		classes, ok := ColGet(metrics, "classes").(pyx.JsonObj)
+		classes, ok := ColGet(metrics, "classes").(pyx.Dict)
 		if !ok {
 			store.ColFail("pretool_metrics_classes")
 		}
-		add := ColGet(priced, "classes").(pyx.JsonObj)
-		for _, k := range ColOPCClasses {
-			cur, has := pyx.JsonObjGet(classes, k)
+		add := ColGet(priced, "classes").(pyx.Dict)
+		for _, k := range OPCClasses {
+			cur, has := pyx.DictGet(classes, k)
 			if !has {
 				store.ColFail("pretool_metrics_classes_key")
 			}
 			classes = quality.JsonObjSet(classes, k, colTailNumAdd(cur, ColGet(add, k), "pretool_classes_add"))
 		}
 		metrics = quality.JsonObjSet(metrics, "classes", classes)
-		into, ok := ColGet(metrics, "model_classes").(pyx.JsonObj)
+		into, ok := ColGet(metrics, "model_classes").(pyx.Dict)
 		if !ok {
 			store.ColFail("pretool_metrics_model_classes")
 		}
@@ -274,10 +274,10 @@ func colTailWalk(e *store.ColEnv, c *dbcore.DbCtx, progress pyx.JsonObj, start, 
 }
 
 // colTailUsable is own_price_card._usable(facade, metrics).
-func colTailUsable(e *store.ColEnv, m pyx.JsonObj) bool {
+func colTailUsable(e *store.ColEnv, m pyx.Dict) bool {
 	num := func(k string) float64 {
-		v, has := pyx.JsonObjGet(m, k)
-		f, ok := ColTailNum(v, "pretool_usable_number")
+		v, has := pyx.DictGet(m, k)
+		f, ok := TailNum(v, "pretool_usable_number")
 		if !has || !ok {
 			store.ColFail("pretool_usable")
 		}
@@ -288,24 +288,24 @@ func colTailUsable(e *store.ColEnv, m pyx.JsonObj) bool {
 }
 
 // colTailFillClasses is own_price_card._fill_classes(facade, state, budget, tier).
-func colTailFillClasses(e *store.ColEnv, c *dbcore.DbCtx, state pyx.JsonObj, budget float64) pyx.JsonObj {
+func colTailFillClasses(e *store.ColEnv, c *dbcore.Ctx, state pyx.Dict, budget float64) pyx.Dict {
 	w, isList := ColGet(state, "window").([]any)
 	if !isList || len(w) != 2 {
 		return quality.JsonObjSet(state, "classes_status", "unavailable")
 	}
-	fill, isDict := ColGet(state, "class_fill").(pyx.JsonObj)
-	var fm pyx.JsonObj
+	fill, isDict := ColGet(state, "class_fill").(pyx.Dict)
+	var fm pyx.Dict
 	fmDict := false
 	if isDict {
-		fm, fmDict = ColGet(fill, "metrics").(pyx.JsonObj)
+		fm, fmDict = ColGet(fill, "metrics").(pyx.Dict)
 	}
 	if isDict && fmDict {
-		if _, has := pyx.JsonObjGet(fm, "model_classes"); !has {
+		if _, has := pyx.DictGet(fm, "model_classes"); !has {
 			isDict = false // a fill started before per-model evidence cannot be resumed
 		}
 	}
 	if !isDict || !fmDict {
-		fill = pyx.JsonObj{{K: "cursor", V: int64(0)}, {K: "seen", V: []any{}}, {K: "metrics", V: colTailBlank()}}
+		fill = pyx.Dict{{K: "cursor", V: int64(0)}, {K: "seen", V: []any{}}, {K: "metrics", V: colTailBlank()}}
 	}
 	start, ok1 := w[0].(string)
 	end, ok2 := w[1].(string)
@@ -316,40 +316,40 @@ func colTailFillClasses(e *store.ColEnv, c *dbcore.DbCtx, state pyx.JsonObj, bud
 	if !done {
 		return quality.JsonObjSet(state, "class_fill", fill)
 	}
-	kept := make(pyx.JsonObj, 0, len(state))
+	kept := make(pyx.Dict, 0, len(state))
 	for _, kv := range state {
 		if kv.K != "class_fill" {
 			kept = append(kept, kv)
 		}
 	}
 	state = kept
-	sm, ok := ColGet(state, "metrics").(pyx.JsonObj)
+	sm, ok := ColGet(state, "metrics").(pyx.Dict)
 	if !ok {
 		store.ColFail("pretool_fill_state_metrics")
 	}
-	fm = ColGet(fill, "metrics").(pyx.JsonObj)
-	old, ok1 := ColTailNum(ColGet(sm, "flat_usd"), "pretool_fill_flat")
-	nw, ok2 := ColTailNum(ColGet(fm, "flat_usd"), "pretool_fill_flat")
+	fm = ColGet(fill, "metrics").(pyx.Dict)
+	old, ok1 := TailNum(ColGet(sm, "flat_usd"), "pretool_fill_flat")
+	nw, ok2 := TailNum(ColGet(fm, "flat_usd"), "pretool_fill_flat")
 	if !ok1 || !ok2 {
 		store.ColFail("pretool_fill_flat_type")
 	}
 	if old > 0 && nw > 0 && math.Abs(nw-old) <= 0.02*old {
 		scale := old / nw
-		fc, ok := ColGet(fm, "classes").(pyx.JsonObj)
+		fc, ok := ColGet(fm, "classes").(pyx.Dict)
 		if !ok {
 			store.ColFail("pretool_fill_classes")
 		}
-		classes := make(pyx.JsonObj, 0, len(ColOPCClasses))
-		for _, k := range ColOPCClasses {
-			v, has := pyx.JsonObjGet(fc, k)
-			f, isNum := ColTailNum(v, "pretool_fill_class_number")
+		classes := make(pyx.Dict, 0, len(OPCClasses))
+		for _, k := range OPCClasses {
+			v, has := pyx.DictGet(fc, k)
+			f, isNum := TailNum(v, "pretool_fill_class_number")
 			if !has || !isNum {
 				store.ColFail("pretool_fill_class")
 			}
-			classes = append(classes, pyx.JsonKV{K: k, V: f * scale})
+			classes = append(classes, pyx.DictItem{K: k, V: f * scale})
 		}
 		sm = quality.JsonObjSet(sm, "classes", classes)
-		sm = quality.JsonObjSet(sm, "model_classes", ColLFLScale(ColGet(fm, "model_classes"), scale))
+		sm = quality.JsonObjSet(sm, "model_classes", LFLScale(ColGet(fm, "model_classes"), scale))
 		state = quality.JsonObjSet(state, "metrics", sm)
 		return quality.JsonObjSet(state, "classes_filled_at", colTailNowISO())
 	}
@@ -360,25 +360,25 @@ func colTailFillClasses(e *store.ColEnv, c *dbcore.DbCtx, state pyx.JsonObj, bud
 // "error" outcomes (no write) are the read failures; any other exception of
 // the Python step is a hand-off.
 func colTailPretoolAnchor(e *store.ColEnv) {
-	path := filepath.Join(e.SnapDir, ColTailPretoolFile)
-	state := pyx.JsonObj{}
+	path := filepath.Join(e.SnapDir, TailPretoolFile)
+	state := pyx.Dict{}
 	if _, err := os.Stat(path); err == nil {
-		v, ok := ColTailReadJSON(path, "pretool_anchor_json")
+		v, ok := TailReadJSON(path, "pretool_anchor_json")
 		if !ok {
 			return // except Exception: "error"
 		}
-		if o, isDict := v.(pyx.JsonObj); isDict && ledgerpkg.ColCtdJSONEqInt(ColGet(o, "activity_basis"), 1) {
+		if o, isDict := v.(pyx.Dict); isDict && ledgerpkg.ColCtdJSONEqInt(ColGet(o, "activity_basis"), 1) {
 			state = o
 		}
 	}
-	start, end, hasWindow := ColTailPretoolWindow(e)
+	start, end, hasWindow := TailPretoolWindow(e)
 	if hasWindow && !colTailWindowEq(ColGet(state, "window"), start, end) {
-		state = pyx.JsonObj{}
+		state = pyx.Dict{}
 	}
 	if ledgerpkg.ColCtdJSONEqStr(ColGet(state, "status"), "building") {
-		if m, isDict := ColGet(state, "metrics").(pyx.JsonObj); isDict {
-			if _, has := pyx.JsonObjGet(m, "model_classes"); !has {
-				state = pyx.JsonObj{}
+		if m, isDict := ColGet(state, "metrics").(pyx.Dict); isDict {
+			if _, has := pyx.DictGet(m, "model_classes"); !has {
+				state = pyx.Dict{}
 			}
 		}
 	}
@@ -393,35 +393,35 @@ func colTailPretoolAnchor(e *store.ColEnv) {
 	if ledgerpkg.ColCtdJSONEqStr(ColGet(state, "status"), "pinned") {
 		metrics := ColGet(state, "metrics")
 		if !store.ColTruthy(metrics) {
-			metrics = pyx.JsonObj{}
+			metrics = pyx.Dict{}
 		}
-		if colTailClassesOf(metrics) && store.ColTruthy(ColGet(metrics.(pyx.JsonObj), "model_classes")) {
+		if colTailClassesOf(metrics) && store.ColTruthy(ColGet(metrics.(pyx.Dict), "model_classes")) {
 			return
 		}
 		if ledgerpkg.ColCtdJSONEqStr(ColGet(state, "classes_status"), "unavailable") {
 			return
 		}
-		_ = ColTailWriteBaselineState(path, colTailFillClasses(e, c, state, budget)) // OSError: "error"
+		_ = TailWriteBaselineState(path, colTailFillClasses(e, c, state, budget)) // OSError: "error"
 		return
 	}
 	if !hasWindow {
 		return // "no_baseline"
 	}
-	if !colTailWindowEq(ColGet(state, "window"), start, end) || !ColTailFlatRatesEq(ColGet(state, "rates")) {
-		state = pyx.JsonObj{{K: "status", V: "building"}, {K: "window", V: []any{start, end}}, {K: "rates", V: ColTailFlatRatesObj()},
+	if !colTailWindowEq(ColGet(state, "window"), start, end) || !TailFlatRatesEq(ColGet(state, "rates")) {
+		state = pyx.Dict{{K: "status", V: "building"}, {K: "window", V: []any{start, end}}, {K: "rates", V: TailFlatRatesObj()},
 			{K: "activity_basis", V: int64(1)}, {K: "cursor", V: int64(0)}, {K: "seen", V: []any{}}, {K: "metrics", V: colTailBlank()}}
 	}
 	state, done := colTailWalk(e, c, state, start, end, budget)
 	if done {
-		m := ColGet(state, "metrics").(pyx.JsonObj)
+		m := ColGet(state, "metrics").(pyx.Dict)
 		status := "unavailable"
 		if colTailUsable(e, m) {
 			status = "pinned"
 		}
-		state = pyx.JsonObj{{K: "status", V: status}, {K: "window", V: []any{start, end}}, {K: "rates", V: ColTailFlatRatesObj()},
+		state = pyx.Dict{{K: "status", V: status}, {K: "window", V: []any{start, end}}, {K: "rates", V: TailFlatRatesObj()},
 			{K: "activity_basis", V: int64(1)}, {K: "metrics", V: m},
 			{K: "label", V: "your earliest tracked month (" + start + " to " + end + ")"},
 			{K: "pinned_at", V: colTailNowISO()}}
 	}
-	_ = ColTailWriteBaselineState(path, state)
+	_ = TailWriteBaselineState(path, state)
 }

@@ -45,14 +45,14 @@ func RunV5(args []string) (code int) {
 	c := &settings.SsCtx{Env: e, Home: e.ClaudeDir, Plan: settings.HookPlan{Root: platform.ExFindPluginRoot()}}
 	defer func() {
 		if r := recover(); r != nil {
-			if _, is := r.(pyx.PtQUnsure); !is {
+			if _, is := r.(pyx.Unsure); !is {
 				panic(r)
 			}
 			code = keepwarm.DmExitHandoff
 		}
 	}()
 	code = dmV5Run(c, args)
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), c.Out.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), c.Out.String())
 	return code
 }
 
@@ -67,7 +67,7 @@ func dmV5Run(c *settings.SsCtx, args []string) int {
 	case "enable", "disable":
 		return dmV5Toggle(c, args)
 	case "welcome":
-		c.Print(strings.TrimSuffix(sessionstart.SsV5WelcomeText(c), "\n"))
+		c.Print(strings.TrimSuffix(sessionstart.V5WelcomeText(c), "\n"))
 		if c.ReadConfigFlag("enterprise_consent_shown", nil) != false { // a `consent --reset` holds until --grant
 			c.WriteConfigFlag("enterprise_consent_shown", true)
 		}
@@ -90,8 +90,8 @@ func dmV5PrintStatus(c *settings.SsCtx, asJSON bool) {
 	c.Print("\n  Token Optimizer v5: Active Compression Features")
 	c.Print("  " + strings.Repeat("=", 60))
 	for _, kv := range status {
-		info := kv.V.(pyx.JsonObj)
-		get := func(k string) any { v, _ := pyx.JsonObjGet(info, k); return v }
+		info := kv.V.(pyx.Dict)
+		get := func(k string) any { v, _ := pyx.DictGet(info, k); return v }
 		mark, rec, src := "[off]", " ", ""
 		if get("enabled") == true {
 			mark = "[ON] "
@@ -196,7 +196,7 @@ func dmV5Toggle(c *settings.SsCtx, args []string) int {
 	}
 	if feat == nil { // keepwarm is paused: it cannot be set
 		if asJSON {
-			c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "ok", V: false}}, true, false))
+			c.Print(pyx.Dumps(pyx.Dict{{K: "ok", V: false}}, true, false))
 		} else {
 			c.Print("[Error] Failed to update " + name)
 		}
@@ -205,11 +205,11 @@ func dmV5Toggle(c *settings.SsCtx, args []string) int {
 	enabled := sub == "enable"
 	c.WriteConfigFlag(feat.ConfigKey, enabled)
 	if asJSON {
-		features := pyx.JsonObj{}
+		features := pyx.Dict{}
 		for _, f := range analytics.SsV5Features {
-			features = append(features, pyx.JsonKV{K: f.Name, V: pyx.JsonObj{{K: "enabled", V: analytics.DmV5Enabled(c, f)}}})
+			features = append(features, pyx.DictItem{K: f.Name, V: pyx.Dict{{K: "enabled", V: analytics.DmV5Enabled(c, f)}}})
 		}
-		c.Print(pyx.JsonDumps(pyx.JsonObj{{K: "ok", V: true}, {K: "v5_features", V: features}}, true, false))
+		c.Print(pyx.Dumps(pyx.Dict{{K: "ok", V: true}, {K: "v5_features", V: features}}, true, false))
 		return 0
 	}
 	state := "DISABLED"

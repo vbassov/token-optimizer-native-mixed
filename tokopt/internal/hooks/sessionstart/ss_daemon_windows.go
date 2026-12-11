@@ -43,7 +43,7 @@ import (
 
 const ssDmnInstallFailed = ".daemon-install-failed" // DAEMON_INSTALL_FAILED_BREADCRUMB
 
-const SsDmnThrash = ".daemon-thrash" // DAEMON_THRASH_BREADCRUMB
+const DmnThrash = ".daemon-thrash" // DAEMON_THRASH_BREADCRUMB
 
 const ssDmnDefaultVersion = "0.0.0" // _read_plugin_version's default as measure.py binds it
 
@@ -53,9 +53,9 @@ const ssDmnTaskQueryTimeout = 10 * time.Second // _windows_task_action_info's ti
 
 // Seams: tests replace them.
 var (
-	// SsDmnSandboxed is _daemon_snapshot_sandboxed(): the snapshot override
+	// DmnSandboxed is _daemon_snapshot_sandboxed(): the snapshot override
 	// or a redirected home (both frozen at measure import).
-	SsDmnSandboxed = func(c *settings.SsCtx) bool {
+	DmnSandboxed = func(c *settings.SsCtx) bool {
 		return pyx.StripSpace(store.EnvOr(c.Env, "TOKEN_OPTIMIZER_SNAPSHOT_DIR")) != "" || quality.HomeRedirected(c.Env)
 	}
 	SsDmnServiceInstalled = quality.PtQServiceInstalled // _daemon_service_installed("Windows")
@@ -73,21 +73,21 @@ func ssDmnThrottleS(c *settings.SsCtx) float64 {
 	return float64(quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_DAEMON_ENSURE_THROTTLE", ssDmnEnsureThrottle))
 }
 
-// SsDmnMeasurePy is str(MEASURE_PY_PATH) (Path(measure.__file__).resolve());
+// DmnMeasurePy is str(MEASURE_PY_PATH) (Path(measure.__file__).resolve());
 // once measure.py is gone, the same place (settings.RpPluginScript).
-func SsDmnMeasurePy(c *settings.SsCtx) string {
+func DmnMeasurePy(c *settings.SsCtx) string {
 	p, _, ok := settings.RpPluginScript(c.Plan.Root, "measure.py")
 	if !ok {
-		pyx.PtQFail("measure.py path")
+		pyx.Fail("measure.py path")
 	}
 	return p
 }
 
-// SsDmnVersion is TOKEN_OPTIMIZER_VERSION (_read_plugin_version("0.0.0")):
+// DmnVersion is TOKEN_OPTIMIZER_VERSION (_read_plugin_version("0.0.0")):
 // <plugin root>/.claude-plugin/plugin.json "version", stripped, when the
 // resolved measure.py sits at <root>/skills/token-optimizer/scripts/measure.py.
-func SsDmnVersion(c *settings.SsCtx) string {
-	here := SsDmnMeasurePy(c)
+func DmnVersion(c *settings.SsCtx) string {
+	here := DmnMeasurePy(c)
 	dir := here
 	for _, want := range []string{"measure.py", "scripts", "token-optimizer", "skills"} {
 		if filepath.Base(dir) != want {
@@ -95,15 +95,15 @@ func SsDmnVersion(c *settings.SsCtx) string {
 		}
 		dir = filepath.Dir(dir)
 	}
-	f := platform.PtQReadJSON(filepath.Join(dir, ".claude-plugin", "plugin.json"), false)
+	f := platform.ReadJSONOrSkip(filepath.Join(dir, ".claude-plugin", "plugin.json"), false)
 	if f.State != platform.JsonFileOK {
 		return ssDmnDefaultVersion // not a file / OSError / ValueError
 	}
-	obj, ok := f.V.(pyx.JsonObj)
+	obj, ok := f.V.(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("plugin.json is not an object") // .get raises AttributeError at measure import
+		pyx.Fail("plugin.json is not an object") // .get raises AttributeError at measure import
 	}
-	if v, has := pyx.JsonObjGet(obj, "version"); has {
+	if v, has := pyx.DictGet(obj, "version"); has {
 		if s, isStr := v.(string); isStr && pyx.StripSpace(s) != "" {
 			return pyx.StripSpace(s)
 		}
@@ -113,16 +113,16 @@ func SsDmnVersion(c *settings.SsCtx) string {
 
 func ssDmnMarkerPath(c *settings.SsCtx) string { return filepath.Join(c.Snap, ssDmnInstallFailed) }
 
-// SsDmnMarkerPresent is _daemon_install_failed_marker_present(): only a
+// DmnMarkerPresent is _daemon_install_failed_marker_present(): only a
 // definitive "not found" reads as absent ('unknown' counts as present).
-func SsDmnMarkerPresent(c *settings.SsCtx) bool {
+func DmnMarkerPresent(c *settings.SsCtx) bool {
 	_, err := os.Stat(ssDmnMarkerPath(c))
 	return err == nil || !os.IsNotExist(err)
 }
 
-// SsDmnInstallFailedReason is _daemon_install_failed_reason(): the first
+// DmnInstallFailedReason is _daemon_install_failed_reason(): the first
 // line of the marker, ok=false for None.
-func SsDmnInstallFailedReason(c *settings.SsCtx) (string, bool) {
+func DmnInstallFailedReason(c *settings.SsCtx) (string, bool) {
 	data, err := os.ReadFile(ssDmnMarkerPath(c))
 	if err != nil {
 		return "", false
@@ -135,10 +135,10 @@ func SsDmnInstallFailedReason(c *settings.SsCtx) (string, bool) {
 	return lines[0], true
 }
 
-// SsDmnClearMarker is _clear_daemon_install_failed_marker(): unlink (never a
+// DmnClearMarker is _clear_daemon_install_failed_marker(): unlink (never a
 // directory, never clearing a read-only attribute, like os.unlink), then a
 // read-back; a marker that stayed earns the stderr warning.
-func SsDmnClearMarker(c *settings.SsCtx) {
+func DmnClearMarker(c *settings.SsCtx) {
 	p := ssDmnMarkerPath(c)
 	name, err := windows.UTF16PtrFromString(p)
 	if err == nil {
@@ -147,7 +147,7 @@ func SsDmnClearMarker(c *settings.SsCtx) {
 	if err != nil && os.IsNotExist(err) {
 		return
 	}
-	if !SsDmnMarkerPresent(c) {
+	if !DmnMarkerPresent(c) {
 		return
 	}
 	c.Warn("[Token Optimizer] Warning: could not remove " + p + " -- daemon self-heal stays " +
@@ -155,18 +155,18 @@ func SsDmnClearMarker(c *settings.SsCtx) {
 		"re-run: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon).\n")
 }
 
-// SsDmnResurrectionBlocked is _daemon_resurrection_blocked() is not None.
-func SsDmnResurrectionBlocked(c *settings.SsCtx) bool {
-	if SsDmnSandboxed(c) {
+// DmnResurrectionBlocked is _daemon_resurrection_blocked() is not None.
+func DmnResurrectionBlocked(c *settings.SsCtx) bool {
+	if DmnSandboxed(c) {
 		return true
 	}
-	if _, err := os.Stat(filepath.Join(c.Snap, SsDmnThrash)); err == nil {
+	if _, err := os.Stat(filepath.Join(c.Snap, DmnThrash)); err == nil {
 		return true // tombstoned
 	}
 	if pyx.PtQTruthy(c.ReadConfigFlag("daemon_disabled", false)) {
 		return true
 	}
-	return SsDmnMarkerPresent(c)
+	return DmnMarkerPresent(c)
 }
 
 // ssDmnThrottled is `time.time() - float(flag or 0) < throttle`, False where

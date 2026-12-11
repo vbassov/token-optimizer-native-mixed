@@ -89,7 +89,7 @@ func mtNewestTranscript(claudeDir string) string {
 func mtResolveJSONL(e *platform.Env, arg string) (string, string) {
 	if arg != "" && !strings.HasPrefix(arg, "--") {
 		p := cmdmisc.MtPathStr(arg)
-		if settings.SsStructExists(p) && mtSuffix(MtPathName(p)) == ".jsonl" {
+		if settings.SsStructExists(p) && mtSuffix(PathName(p)) == ".jsonl" {
 			return p, ""
 		}
 		if found := DmFindSession(e.ClaudeDir, arg); found != "" {
@@ -108,13 +108,13 @@ func mtResolveJSONL(e *platform.Env, arg string) (string, string) {
 // errText is str(e) when opening or reading raised (an error whose Python
 // text this port does not know hands off).
 func mtScanJSONL(path string, fn func(idx int, text string)) (errText string) {
-	err := MtEachLine(path, func(idx int, text string, _ bool) { fn(idx, text) })
+	err := EachLine(path, func(idx int, text string, _ bool) { fn(idx, text) })
 	if err == nil {
 		return ""
 	}
 	s, ok := mtOSErrorText(err, path)
 	if !ok {
-		pyx.PtQFail("transcript read raised an error this port does not word")
+		pyx.Fail("transcript read raised an error this port does not word")
 	}
 	return s
 }
@@ -122,13 +122,13 @@ func mtScanJSONL(path string, fn func(idx int, text string)) (errText string) {
 // mtIntLimitErr is the ValueError json.loads raises for an int over 4300 digits.
 const mtIntLimitErr = "Exceeds the limit (4300 digits) for integer string conversion"
 
-// MtLoads is json.loads(line) for one transcript line: ok=false for a
+// Loads is json.loads(line) for one transcript line: ok=false for a
 // JSONDecodeError. A lone surrogate escape reads as its stand-in (m). An int
 // over 4300 digits raises ValueError, which no except clause here catches:
 // Python crashes, the port ends with that error (exit 1). JSON nested deeper
 // than the parser follows, or a file whose stand-ins would be ambiguous,
 // hands off.
-func MtLoads(m *pyx.SurMasker, line string) (any, bool) {
+func Loads(m *pyx.SurMasker, line string) (any, bool) {
 	v, err := m.Loads(line)
 	if err != pyx.ErrPyJSONUnsure {
 		return v, err == nil
@@ -136,22 +136,22 @@ func MtLoads(m *pyx.SurMasker, line string) (any, bool) {
 	if mtIntTooLong(line) {
 		ledger.McFail(mtIntLimitErr + " (json.loads raised ValueError)")
 	}
-	pyx.PtQFail("transcript line this port cannot judge (deep nesting, or lone surrogates next to U+F0000-U+F07FF characters)")
+	pyx.Fail("transcript line this port cannot judge (deep nesting, or lone surrogates next to U+F0000-U+F07FF characters)")
 	return nil, false
 }
 
 // mtIntTooLong: parsing line stops at an int over 4300 digits (the parser's
 // wtf8 mode turns exactly that into a decode error, and reads lone surrogates).
 func mtIntTooLong(line string) bool {
-	p := &pyx.JsonParser{S: []rune(line), Wtf8: true}
+	p := &pyx.JSONParser{S: []rune(line), Wtf8: true}
 	p.Ws()
 	_, err := p.Value()
 	return err == pyx.ErrPyJSONDecode
 }
 
-// MtNoGet is the AttributeError of v.get(...) on a value that is not a dict.
-func MtNoGet(v any) string {
-	return "'" + MtTypeName(v) + "' object has no attribute 'get'"
+// NoGet is the AttributeError of v.get(...) on a value that is not a dict.
+func NoGet(v any) string {
+	return "'" + TypeName(v) + "' object has no attribute 'get'"
 }
 
 // mtLen is len(v) for a str, list or dict (TypeError otherwise).
@@ -161,10 +161,10 @@ func mtLen(v any) int64 {
 		return int64(pyx.RuneLen(x))
 	case []any:
 		return int64(len(x))
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return int64(len(x))
 	}
-	ledger.McFail("object of type '" + MtTypeName(v) + "' has no len()")
+	ledger.McFail("object of type '" + TypeName(v) + "' has no len()")
 	return 0
 }
 
@@ -176,7 +176,7 @@ func mtHashText(s string, m *pyx.SurMasker) string {
 		for _, r := range s {
 			if r >= pyx.SurMaskLo && r <= pyx.SurMaskHi {
 				ledger.McFail("'utf-8' codec can't encode character '\\u" + pyx.HexN(int(0xD800+r-pyx.SurMaskLo), 4) +
-					"' in position " + MtItoa(int64(pos)) + ": surrogates not allowed")
+					"' in position " + Itoa(int64(pos)) + ": surrogates not allowed")
 			}
 			pos++
 		}
@@ -186,13 +186,13 @@ func mtHashText(s string, m *pyx.SurMasker) string {
 
 // mtRecType is record.get("type", ""), with a falsy value read as "" (both
 // compare unequal to every type name and classify as "unknown").
-func mtRecType(rec pyx.JsonObj) string {
-	v := pyx.PtQGet(rec, "type", "")
+func mtRecType(rec pyx.Dict) string {
+	v := pyx.DictGetOr(rec, "type", "")
 	if s, ok := v.(string); ok {
 		return s
 	}
 	if pyx.PtQTruthy(v) {
-		pyx.PtQFail("record type that is not a str")
+		pyx.Fail("record type that is not a str")
 	}
 	return ""
 }
@@ -207,34 +207,34 @@ func mtIsStr(v any, s string) bool {
 func mtJoinTexts(items []any, m *pyx.SurMasker) string {
 	parts := make([]string, len(items))
 	for i, b := range items {
-		if bo, ok := b.(pyx.JsonObj); ok {
-			v := pyx.PtQGet(bo, "text", "")
+		if bo, ok := b.(pyx.Dict); ok {
+			v := pyx.DictGetOr(bo, "text", "")
 			t, isStr := v.(string)
 			if !isStr {
-				ledger.McFail("sequence item " + MtItoa(int64(i)) + ": expected str instance, " + MtTypeName(v) + " found")
+				ledger.McFail("sequence item " + Itoa(int64(i)) + ": expected str instance, " + TypeName(v) + " found")
 			}
 			parts[i] = t
 			continue
 		}
-		parts[i] = MtPyStr(b, m)
+		parts[i] = PyStr(b, m)
 	}
 	return strings.Join(parts, " ")
 }
 
 // mtToolResultText is _extract_tool_result_text(block).
-func mtToolResultText(block pyx.JsonObj, m *pyx.SurMasker) string {
-	rc := pyx.PtQGet(block, "content", "")
+func mtToolResultText(block pyx.Dict, m *pyx.SurMasker) string {
+	rc := pyx.DictGetOr(block, "content", "")
 	if list, ok := rc.([]any); ok {
 		return mtJoinTexts(list, m)
 	}
-	return MtPyStr(rc, m)
+	return PyStr(rc, m)
 }
 
 // mtUserText is _extract_user_text(record).
-func mtUserText(rec pyx.JsonObj, m *pyx.SurMasker) string {
-	switch msg := pyx.PtQGet(rec, "message", pyx.JsonObj{}).(type) {
-	case pyx.JsonObj:
-		switch c := pyx.PtQGet(msg, "content", "").(type) {
+func mtUserText(rec pyx.Dict, m *pyx.SurMasker) string {
+	switch msg := pyx.DictGetOr(rec, "message", pyx.Dict{}).(type) {
+	case pyx.Dict:
+		switch c := pyx.DictGetOr(msg, "content", "").(type) {
 		case string:
 			return c
 		case []any:
@@ -248,21 +248,21 @@ func mtUserText(rec pyx.JsonObj, m *pyx.SurMasker) string {
 
 // mtMsgContent is record["message"]["content"] when message is a dict and
 // content a list.
-func mtMsgContent(rec pyx.JsonObj) []any {
-	msg, ok := pyx.PtQGet(rec, "message", pyx.JsonObj{}).(pyx.JsonObj)
+func mtMsgContent(rec pyx.Dict) []any {
+	msg, ok := pyx.DictGetOr(rec, "message", pyx.Dict{}).(pyx.Dict)
 	if !ok {
 		return nil
 	}
-	c, _ := pyx.PtQGet(msg, "content", []any{}).([]any)
+	c, _ := pyx.DictGetOr(msg, "content", []any{}).([]any)
 	return c
 }
 
 // mtClassify is _classify_record(record).
-func mtClassify(rec pyx.JsonObj, t string, m *pyx.SurMasker) string {
+func mtClassify(rec pyx.Dict, t string, m *pyx.SurMasker) string {
 	switch t {
 	case "system":
-		msg := MtPyStr(pyx.PtQGet(rec, "message", ""), m)
-		if _, has := pyx.JsonObjGet(rec, "compactMetadata"); has || mtIsStr(pyx.PtQGet(rec, "subtype", nil), "compact_boundary") {
+		msg := PyStr(pyx.DictGetOr(rec, "message", ""), m)
+		if _, has := pyx.DictGet(rec, "compactMetadata"); has || mtIsStr(pyx.DictGetOr(rec, "subtype", nil), "compact_boundary") {
 			return "compact_boundary"
 		}
 		if strings.Contains(msg, "system-reminder") {
@@ -271,7 +271,7 @@ func mtClassify(rec pyx.JsonObj, t string, m *pyx.SurMasker) string {
 		return "system"
 	case "user":
 		for _, b := range mtMsgContent(rec) {
-			if bo, ok := b.(pyx.JsonObj); ok && mtIsStr(pyx.PtQGet(bo, "type", nil), "tool_result") {
+			if bo, ok := b.(pyx.Dict); ok && mtIsStr(pyx.DictGetOr(bo, "type", nil), "tool_result") {
 				return "tool_result"
 			}
 		}
@@ -285,37 +285,37 @@ func mtClassify(rec pyx.JsonObj, t string, m *pyx.SurMasker) string {
 }
 
 // mtRecordSize is _jsonl_record_text_size(record).
-func mtRecordSize(rec pyx.JsonObj, t string, m *pyx.SurMasker) int64 {
+func mtRecordSize(rec pyx.Dict, t string, m *pyx.SurMasker) int64 {
 	var total int64
 	switch t {
 	case "user":
 		total += int64(pyx.RuneLen(mtUserText(rec, m)))
 	case "assistant":
-		mv := pyx.PtQGet(rec, "message", pyx.JsonObj{})
-		msg, ok := mv.(pyx.JsonObj)
+		mv := pyx.DictGetOr(rec, "message", pyx.Dict{})
+		msg, ok := mv.(pyx.Dict)
 		if !ok {
-			ledger.McFail(MtNoGet(mv))
+			ledger.McFail(NoGet(mv))
 		}
-		if content, ok := pyx.PtQGet(msg, "content", []any{}).([]any); ok {
+		if content, ok := pyx.DictGetOr(msg, "content", []any{}).([]any); ok {
 			for _, b := range content {
-				bo, ok := b.(pyx.JsonObj)
+				bo, ok := b.(pyx.Dict)
 				if !ok {
 					continue
 				}
 				switch {
-				case mtIsStr(pyx.PtQGet(bo, "type", nil), "text"):
-					total += mtLen(pyx.PtQGet(bo, "text", ""))
-				case mtIsStr(pyx.PtQGet(bo, "type", nil), "tool_use"):
-					total += int64(pyx.RuneLen(mtUnmaskDumped(pyx.JsonDumps(pyx.PtQGet(bo, "input", pyx.JsonObj{}), true, false), m)))
+				case mtIsStr(pyx.DictGetOr(bo, "type", nil), "text"):
+					total += mtLen(pyx.DictGetOr(bo, "text", ""))
+				case mtIsStr(pyx.DictGetOr(bo, "type", nil), "tool_use"):
+					total += int64(pyx.RuneLen(mtUnmaskDumped(pyx.Dumps(pyx.DictGetOr(bo, "input", pyx.Dict{}), true, false), m)))
 				}
 			}
 		}
 	case "system":
-		total += int64(pyx.RuneLen(MtPyStr(pyx.PtQGet(rec, "message", ""), m)))
+		total += int64(pyx.RuneLen(PyStr(pyx.DictGetOr(rec, "message", ""), m)))
 	}
 	if t != "user" {
 		for _, b := range mtMsgContent(rec) {
-			if bo, ok := b.(pyx.JsonObj); ok && mtIsStr(pyx.PtQGet(bo, "type", nil), "tool_result") {
+			if bo, ok := b.(pyx.Dict); ok && mtIsStr(pyx.DictGetOr(bo, "type", nil), "tool_result") {
 				total += int64(pyx.RuneLen(mtToolResultText(bo, m)))
 			}
 		}
@@ -353,7 +353,7 @@ func RunJsonlInspect(args []string) int {
 		path, msg := mtResolveJSONL(e, target)
 		if msg != "" {
 			if asJSON {
-				line(pyx.JsonDumps(pyx.JsonObj{{K: "error", V: msg}}, true, false))
+				line(pyx.Dumps(pyx.Dict{{K: "error", V: msg}}, true, false))
 			} else {
 				line("[Error] " + msg)
 			}
@@ -364,17 +364,17 @@ func RunJsonlInspect(args []string) int {
 			ledger.McFail("stat of " + path + " failed: " + mtErrText(err)) // filepath.stat() raises
 		}
 		size := st.Size()
-		counts := pyx.JsonObj{}
+		counts := pyx.Dict{}
 		var total, compactions, toolChars, msgChars, remChars int64
 		var hashes []string
 		var largest []mtLargest // the heap: at most 10, the smallest (chars, idx) replaced
 		m := &pyx.SurMasker{}
 		readErr := mtScanJSONL(path, func(idx int, text string) {
-			v, ok := MtLoads(m, text)
+			v, ok := Loads(m, text)
 			if !ok {
 				return
 			}
-			rec, isObj := v.(pyx.JsonObj)
+			rec, isObj := v.(pyx.Dict)
 			if !isObj {
 				return
 			}
@@ -382,9 +382,9 @@ func RunJsonlInspect(args []string) int {
 			t := mtRecType(rec)
 			cat := mtClassify(rec, t, m)
 			if m.Leaked(cat) {
-				pyx.PtQFail("record type holding a lone surrogate (printed)")
+				pyx.Fail("record type holding a lone surrogate (printed)")
 			}
-			counts = MtInc(counts, cat, 1)
+			counts = Inc(counts, cat, 1)
 			if cat == "compact_boundary" {
 				compactions++
 			}
@@ -394,7 +394,7 @@ func RunJsonlInspect(args []string) int {
 				toolChars += chars
 			case "system_reminder":
 				remChars += chars
-				hashes = append(hashes, mtHashText(MtPyStr(pyx.PtQGet(rec, "message", ""), m), m))
+				hashes = append(hashes, mtHashText(PyStr(pyx.DictGetOr(rec, "message", ""), m), m))
 			case "user", "assistant", "system":
 				msgChars += chars
 			}
@@ -415,7 +415,7 @@ func RunJsonlInspect(args []string) int {
 		})
 		if readErr != "" {
 			if asJSON {
-				line(pyx.JsonDumps(pyx.JsonObj{{K: "error", V: readErr}}, true, false))
+				line(pyx.Dumps(pyx.Dict{{K: "error", V: readErr}}, true, false))
 			} else {
 				line("[Error] Cannot read file: " + readErr)
 			}
@@ -431,17 +431,17 @@ func RunJsonlInspect(args []string) int {
 			}
 			seen[h] = true
 		}
-		dist := pyx.JsonObj{
+		dist := pyx.Dict{
 			{K: "tool_results", V: mtTokens(toolChars)},
 			{K: "messages", V: mtTokens(msgChars)},
 			{K: "system_reminders", V: mtTokens(remChars)},
 		}
 		top := []any{}
 		for _, r := range largest {
-			top = append(top, pyx.JsonObj{{K: "index", V: r.idx}, {K: "chars", V: r.chars}, {K: "type", V: r.cat}, {K: "est_tokens", V: mtTokens(r.chars)}})
+			top = append(top, pyx.Dict{{K: "index", V: r.idx}, {K: "chars", V: r.chars}, {K: "type", V: r.cat}, {K: "est_tokens", V: mtTokens(r.chars)}})
 		}
 		if asJSON {
-			line(quality.JsonDumpsIndent(pyx.JsonObj{
+			line(quality.JsonDumpsIndent(pyx.Dict{
 				{K: "file", V: path},
 				{K: "file_size_bytes", V: size},
 				{K: "total_records", V: total},
@@ -457,15 +457,15 @@ func RunJsonlInspect(args []string) int {
 		line("\n  JSONL Session Inspector")
 		line("  " + strings.Repeat("=", 50))
 		line("  File: " + path)
-		line("  Size: " + MtComma(size) + " bytes (" + mtF1(float64(size)/1024) + " KB)")
-		line("  Records: " + MtComma(total))
-		line("  Estimated tokens: " + MtComma(estTokens))
+		line("  Size: " + Comma(size) + " bytes (" + mtF1(float64(size)/1024) + " KB)")
+		line("  Records: " + Comma(total))
+		line("  Estimated tokens: " + Comma(estTokens))
 		line("")
 		line("  Record counts by type:")
-		byCount := append(pyx.JsonObj(nil), counts...)
+		byCount := append(pyx.Dict(nil), counts...)
 		sort.SliceStable(byCount, func(i, j int) bool { return byCount[i].V.(int64) > byCount[j].V.(int64) })
 		for _, kv := range byCount {
-			line("    " + cmdmisc.McPadRight(kv.K, 25) + " " + MtPadL(MtComma(kv.V.(int64)), 6))
+			line("    " + cmdmisc.McPadRight(kv.K, 25) + " " + PadL(Comma(kv.V.(int64)), 6))
 		}
 		line("")
 		line("  Token distribution:")
@@ -475,24 +475,24 @@ func RunJsonlInspect(args []string) int {
 			if estTokens > 0 {
 				pct = float64(tokens) / float64(estTokens) * 100
 			}
-			line("    " + cmdmisc.McPadRight(kv.K, 25) + " " + MtPadL(MtComma(tokens), 8) + " tokens (" + MtPadL(mtF1(pct), 5) +
+			line("    " + cmdmisc.McPadRight(kv.K, 25) + " " + PadL(Comma(tokens), 8) + " tokens (" + PadL(mtF1(pct), 5) +
 				"%)  " + strings.Repeat("#", int(pct/2)))
 		}
 		line("")
 		if compactions > 0 {
-			line("  Compaction markers: " + MtItoa(compactions))
+			line("  Compaction markers: " + Itoa(compactions))
 		}
 		if dups > 0 {
-			line("  Duplicate system reminders: " + MtItoa(dups) + " (waste)")
+			line("  Duplicate system reminders: " + Itoa(dups) + " (waste)")
 		}
 		line("")
 		if len(largest) > 0 {
 			line("  Top 10 largest records:")
-			line("    " + MtPadL("Index", 8) + "  " + MtPadL("Type", 20) + "  " + MtPadL("Chars", 10) + "  " + MtPadL("~Tokens", 8))
+			line("    " + PadL("Index", 8) + "  " + PadL("Type", 20) + "  " + PadL("Chars", 10) + "  " + PadL("~Tokens", 8))
 			line("    " + strings.Repeat("-", 8) + "  " + strings.Repeat("-", 20) + "  " + strings.Repeat("-", 10) + "  " + strings.Repeat("-", 8))
 			for _, r := range largest {
-				line("    " + MtPadL(MtComma(r.idx), 8) + "  " + MtPadL(r.cat, 20) + "  " + MtPadL(MtComma(r.chars), 10) + "  " +
-					MtPadL(MtComma(mtTokens(r.chars)), 8))
+				line("    " + PadL(Comma(r.idx), 8) + "  " + PadL(r.cat, 20) + "  " + PadL(Comma(r.chars), 10) + "  " +
+					PadL(Comma(mtTokens(r.chars)), 8))
 			}
 		}
 		line("")
@@ -512,18 +512,18 @@ type mtTrimmable struct {
 // mtTrimBlocks walks the tool_result blocks of one record over the threshold
 // (the loop body both passes of jsonl_trim share). fn gets the content list,
 // the block's index in it, the block and its text length.
-func mtTrimBlocks(rec pyx.JsonObj, threshold int64, m *pyx.SurMasker, fn func(content []any, i int, block pyx.JsonObj, n int64)) {
-	msg, ok := pyx.PtQGet(rec, "message", pyx.JsonObj{}).(pyx.JsonObj)
+func mtTrimBlocks(rec pyx.Dict, threshold int64, m *pyx.SurMasker, fn func(content []any, i int, block pyx.Dict, n int64)) {
+	msg, ok := pyx.DictGetOr(rec, "message", pyx.Dict{}).(pyx.Dict)
 	if !ok {
 		return
 	}
-	content, ok := pyx.PtQGet(msg, "content", []any{}).([]any)
+	content, ok := pyx.DictGetOr(msg, "content", []any{}).([]any)
 	if !ok {
 		return
 	}
 	for i, b := range content {
-		bo, ok := b.(pyx.JsonObj)
-		if !ok || !mtIsStr(pyx.PtQGet(bo, "type", nil), "tool_result") {
+		bo, ok := b.(pyx.Dict)
+		if !ok || !mtIsStr(pyx.DictGetOr(bo, "type", nil), "tool_result") {
 			continue
 		}
 		if n := int64(pyx.RuneLen(mtToolResultText(bo, m))); n > threshold {
@@ -536,15 +536,15 @@ func mtTrimBlocks(rec pyx.JsonObj, threshold int64, m *pyx.SurMasker, fn func(co
 // str: Python has printed the lines before it, then `len(t[1])`,
 // `t[1][:20]` or the ">20s" format raises.
 func mtTrimRowFail(out *strings.Builder, id any) {
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stdout), out.String())
+	_, _ = io.WriteString(platform.TextStdout(os.Stdout), out.String())
 	out.Reset()
 	switch id.(type) {
 	case []any:
 		ledger.McFail("unsupported format string passed to list.__format__")
-	case pyx.JsonObj:
+	case pyx.Dict:
 		ledger.McFail("unsupported format string passed to dict.__format__")
 	}
-	ledger.McFail("object of type '" + MtTypeName(id) + "' has no len()")
+	ledger.McFail("object of type '" + TypeName(id) + "' has no len()")
 }
 
 func RunJsonlTrim(args []string) int {
@@ -558,7 +558,7 @@ func RunJsonlTrim(args []string) int {
 			case a == "--threshold" && i+1 < len(args):
 				n, valid, sure := pyx.IntStr(args[i+1])
 				if !sure {
-					pyx.PtQFail("--threshold this port does not parse")
+					pyx.Fail("--threshold this port does not parse")
 				}
 				if !valid {
 					line("[Error] Invalid --threshold value: " + args[i+1])
@@ -579,16 +579,16 @@ func RunJsonlTrim(args []string) int {
 		var trimmable []mtTrimmable
 		m := &pyx.SurMasker{}
 		readErr := mtScanJSONL(path, func(idx int, text string) {
-			v, ok := MtLoads(m, text)
+			v, ok := Loads(m, text)
 			if !ok {
 				return
 			}
-			rec, isObj := v.(pyx.JsonObj)
+			rec, isObj := v.(pyx.Dict)
 			if !isObj {
-				ledger.McFail(MtNoGet(v))
+				ledger.McFail(NoGet(v))
 			}
-			mtTrimBlocks(rec, threshold, m, func(_ []any, _ int, bo pyx.JsonObj, n int64) {
-				trimmable = append(trimmable, mtTrimmable{int64(idx), pyx.PtQGet(bo, "tool_use_id", "unknown"), n, mtTokens(n)})
+			mtTrimBlocks(rec, threshold, m, func(_ []any, _ int, bo pyx.Dict, n int64) {
+				trimmable = append(trimmable, mtTrimmable{int64(idx), pyx.DictGetOr(bo, "tool_use_id", "unknown"), n, mtTokens(n)})
 			})
 		})
 		if readErr != "" {
@@ -596,7 +596,7 @@ func RunJsonlTrim(args []string) int {
 			return 0
 		}
 		if len(trimmable) == 0 {
-			line("[Token Optimizer] No tool results exceed " + MtItoa(threshold) + " chars. Nothing to trim.")
+			line("[Token Optimizer] No tool results exceed " + Itoa(threshold) + " chars. Nothing to trim.")
 			return 0
 		}
 		var totalChars int64
@@ -609,7 +609,7 @@ func RunJsonlTrim(args []string) int {
 		top = top[:min(5, len(top))]
 		for _, t := range top {
 			if s, ok := t.id.(string); ok && m.Leaked(s) {
-				pyx.PtQFail("tool_use_id holding a lone surrogate (printed)")
+				pyx.Fail("tool_use_id holding a lone surrogate (printed)")
 			}
 		}
 		var backup string
@@ -624,21 +624,21 @@ func RunJsonlTrim(args []string) int {
 		line("\n  JSONL Trim " + mode)
 		line("  " + strings.Repeat("=", 50))
 		line("  File: " + path)
-		line("  Threshold: " + MtComma(threshold) + " chars (~" + MtComma(mtTokens(threshold)) + " tokens)")
-		line("  Trimmable tool results: " + MtItoa(int64(len(trimmable))))
-		line("  Total chars to trim: " + MtComma(totalChars))
-		line("  Estimated token savings: " + MtComma(totalTokens))
+		line("  Threshold: " + Comma(threshold) + " chars (~" + Comma(mtTokens(threshold)) + " tokens)")
+		line("  Trimmable tool results: " + Itoa(int64(len(trimmable))))
+		line("  Total chars to trim: " + Comma(totalChars))
+		line("  Estimated token savings: " + Comma(totalTokens))
 		line("")
 		line("  Top trimmable records:")
-		line("    " + MtPadL("Line", 8) + "  " + MtPadL("Tool ID", 20) + "  " + MtPadL("Chars", 10) + "  " + MtPadL("~Tokens", 8))
+		line("    " + PadL("Line", 8) + "  " + PadL("Tool ID", 20) + "  " + PadL("Chars", 10) + "  " + PadL("~Tokens", 8))
 		line("    " + strings.Repeat("-", 8) + "  " + strings.Repeat("-", 20) + "  " + strings.Repeat("-", 10) + "  " + strings.Repeat("-", 8))
 		for _, t := range top {
 			id, ok := t.id.(string)
 			if !ok {
 				mtTrimRowFail(out, t.id)
 			}
-			line("    " + MtPadL(MtComma(t.idx), 8) + "  " + MtPadL(pyx.RuneHead(id, 20), 20) + "  " +
-				MtPadL(MtComma(t.chars), 10) + "  " + MtPadL(MtComma(t.tok), 8))
+			line("    " + PadL(Comma(t.idx), 8) + "  " + PadL(pyx.RuneHead(id, 20), 20) + "  " +
+				PadL(Comma(t.chars), 10) + "  " + PadL(Comma(t.tok), 8))
 		}
 		line("")
 		if !apply {
@@ -668,9 +668,9 @@ func RunJsonlTrim(args []string) int {
 			line("  Original file is unchanged (backup at " + backup + ")")
 			return 0
 		}
-		line("  Trimmed " + MtItoa(trimmed) + " tool results.")
+		line("  Trimmed " + Itoa(trimmed) + " tool results.")
 		line("  Sidecar saved: " + sidecar)
-		line("  Estimated tokens recovered: " + MtComma(totalTokens))
+		line("  Estimated tokens recovered: " + Comma(totalTokens))
 		line("")
 		return 0
 	})
@@ -678,7 +678,7 @@ func RunJsonlTrim(args []string) int {
 
 // mtTrimRewrite is the try block of jsonl_trim's apply: the second pass over a
 // fresh read of the file, the sidecar, then os.replace (the sidecar first, so a
-// failure on either never leaves a rewritten transcript behind). A pyx.PtQFail or an
+// failure on either never leaves a rewritten transcript behind). A pyx.Fail or an
 // error Python raises here is an exception `except Exception` catches.
 func mtTrimRewrite(path string, tmp *mtTemp, trimLines map[int64]bool, threshold int64, sidecar string) (trimmed int64, err error) {
 	var broke keepwarm.McBroken
@@ -701,7 +701,7 @@ func mtTrimRewriteRun(path string, tmp *mtTemp, trimLines map[int64]bool, thresh
 	var entries []string
 	var werr error
 	m := &pyx.SurMasker{}
-	rerr := MtEachLine(path, func(idx int, text string, hasNL bool) {
+	rerr := EachLine(path, func(idx int, text string, hasNL bool) {
 		if werr != nil {
 			return
 		}
@@ -713,36 +713,36 @@ func mtTrimRewriteRun(path string, tmp *mtTemp, trimLines map[int64]bool, thresh
 			werr = tmp.text(text + nl)
 			return
 		}
-		v, parsed := MtLoads(m, text) // a ValueError or a hand-off panics: an exception here
+		v, parsed := Loads(m, text) // a ValueError or a hand-off panics: an exception here
 		if !parsed {
 			werr = tmp.text(text + nl) // JSONDecodeError: the line as read
 			return
 		}
-		rec, isObj := v.(pyx.JsonObj)
+		rec, isObj := v.(pyx.Dict)
 		if !isObj {
-			werr = mtErr(MtNoGet(v))
+			werr = mtErr(NoGet(v))
 			return
 		}
-		msg, isDict := pyx.PtQGet(rec, "message", pyx.JsonObj{}).(pyx.JsonObj)
+		msg, isDict := pyx.DictGetOr(rec, "message", pyx.Dict{}).(pyx.Dict)
 		if isDict {
-			_, isDict = pyx.PtQGet(msg, "content", []any{}).([]any)
+			_, isDict = pyx.DictGetOr(msg, "content", []any{}).([]any)
 		}
 		if !isDict {
 			// message not a dict, or content not a list: the line as read.
 			werr = tmp.text(text + nl)
 			return
 		}
-		mtTrimBlocks(rec, threshold, m, func(content []any, i int, bo pyx.JsonObj, n int64) {
-			entries = append(entries, mtUnmaskDumped(pyx.JsonDumps(pyx.JsonObj{
+		mtTrimBlocks(rec, threshold, m, func(content []any, i int, bo pyx.Dict, n int64) {
+			entries = append(entries, mtUnmaskDumped(pyx.Dumps(pyx.Dict{
 				{K: "record_index", V: int64(idx)},
-				{K: "tool_use_id", V: pyx.PtQGet(bo, "tool_use_id", "unknown")},
+				{K: "tool_use_id", V: pyx.DictGetOr(bo, "tool_use_id", "unknown")},
 				{K: "original_chars", V: n},
-				{K: "original_content", V: pyx.PtQGet(bo, "content", "")},
+				{K: "original_content", V: pyx.DictGetOr(bo, "content", "")},
 			}, true, false), m)+"\n")
-			content[i] = quality.JsonObjSet(bo, "content", "[trimmed - "+MtItoa(n)+" chars, "+MtItoa(mtTokens(n))+" tokens]")
+			content[i] = quality.JsonObjSet(bo, "content", "[trimmed - "+Itoa(n)+" chars, "+Itoa(mtTokens(n))+" tokens]")
 			trimmed++
 		})
-		werr = tmp.text(mtUnmaskDumped(pyx.JsonDumps(rec, true, false), m) + "\n")
+		werr = tmp.text(mtUnmaskDumped(pyx.Dumps(rec, true, false), m) + "\n")
 	})
 	if werr != nil {
 		return 0, werr
@@ -782,8 +782,8 @@ func (e mtError) Error() string { return string(e) }
 
 func mtErr(s string) error { return mtError(s) }
 
-// MtTypeName is type(v).__name__ for a JSON value.
-func MtTypeName(v any) string {
+// TypeName is type(v).__name__ for a JSON value.
+func TypeName(v any) string {
 	switch v.(type) {
 	case nil:
 		return "NoneType"
@@ -793,7 +793,7 @@ func MtTypeName(v any) string {
 		return "str"
 	case []any:
 		return "list"
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return "dict"
 	case json.Number:
 		if pyx.NumberIsInt(v.(json.Number)) {
@@ -804,7 +804,7 @@ func MtTypeName(v any) string {
 }
 
 func mtStderr(s string) {
-	_, _ = platform.PtTextStdout(os.Stderr).Write([]byte(s))
+	_, _ = platform.TextStdout(os.Stderr).Write([]byte(s))
 }
 
 // ---- jsonl-dedup ----------------------------------------------------------------------
@@ -829,18 +829,18 @@ func RunJsonlDedup(args []string) int {
 		var dups []mtDup
 		m := &pyx.SurMasker{}
 		readErr := mtScanJSONL(path, func(idx int, text string) {
-			v, ok := MtLoads(m, text)
+			v, ok := Loads(m, text)
 			if !ok {
 				return
 			}
-			rec, isObj := v.(pyx.JsonObj)
+			rec, isObj := v.(pyx.Dict)
 			if !isObj {
-				ledger.McFail(MtNoGet(v))
+				ledger.McFail(NoGet(v))
 			}
-			if !mtIsStr(pyx.PtQGet(rec, "type", ""), "system") {
+			if !mtIsStr(pyx.DictGetOr(rec, "type", ""), "system") {
 				return
 			}
-			content := MtPyStr(pyx.PtQGet(rec, "message", ""), m)
+			content := PyStr(pyx.DictGetOr(rec, "message", ""), m)
 			if !strings.Contains(content, "system-reminder") {
 				return
 			}
@@ -872,9 +872,9 @@ func RunJsonlDedup(args []string) int {
 		line("\n  JSONL Dedup " + mode)
 		line("  " + strings.Repeat("=", 50))
 		line("  File: " + path)
-		line("  Unique system reminders: " + MtItoa(int64(len(seen))))
-		line("  Duplicate injections: " + MtItoa(int64(len(dups))))
-		line("  Estimated waste: " + MtComma(wasteChars) + " chars (~" + MtComma(wasteTokens) + " tokens)")
+		line("  Unique system reminders: " + Itoa(int64(len(seen))))
+		line("  Duplicate injections: " + Itoa(int64(len(dups))))
+		line("  Estimated waste: " + Comma(wasteChars) + " chars (~" + Comma(wasteTokens) + " tokens)")
 		line("")
 		if len(dups) == 0 {
 			line("  No duplicate system reminders found. File is clean.")
@@ -901,8 +901,8 @@ func RunJsonlDedup(args []string) int {
 		sort.SliceStable(groups, func(i, j int) bool { return groups[i].waste > groups[j].waste })
 		line("  Duplicate groups:")
 		for _, g := range groups {
-			line("    Hash " + g.hash + ": first at line " + MtItoa(seen[g.hash]) + ", " + MtItoa(g.n) +
-				" duplicate(s), ~" + MtComma(mtTokens(g.waste)) + " wasted tokens")
+			line("    Hash " + g.hash + ": first at line " + Itoa(seen[g.hash]) + ", " + Itoa(g.n) +
+				" duplicate(s), ~" + Comma(mtTokens(g.waste)) + " wasted tokens")
 		}
 		line("")
 		if !apply {
@@ -930,8 +930,8 @@ func RunJsonlDedup(args []string) int {
 			line("  Original file is unchanged (backup at " + backup + ")")
 			return 0
 		}
-		line("  Removed " + MtItoa(removed) + " duplicate system reminders.")
-		line("  Estimated tokens recovered: " + MtComma(wasteTokens))
+		line("  Removed " + Itoa(removed) + " duplicate system reminders.")
+		line("  Estimated tokens recovered: " + Comma(wasteTokens))
 		line("")
 		return 0
 	})
@@ -942,7 +942,7 @@ func RunJsonlDedup(args []string) int {
 func mtDedupRewrite(path string, tmp *mtTemp, drop map[int64]bool) (int64, error) {
 	var removed int64
 	var werr error
-	rerr := MtEachLine(path, func(idx int, text string, hasNL bool) {
+	rerr := EachLine(path, func(idx int, text string, hasNL bool) {
 		if werr != nil {
 			return
 		}

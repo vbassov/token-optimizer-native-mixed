@@ -17,7 +17,7 @@ package pyx
 // Whatever this port cannot reproduce exactly (an int that overflows int64 or
 // is too large to convert to float exactly, a division by zero that raises in
 // Python, a ** whose true value lies too close to a rounding midpoint, a str
-// that int()/float() might read differently) panics with PtQUnsure; the
+// that int()/float() might read differently) panics with Unsure; the
 // scorer's entry point recovers it as ok=false and the caller hands the tick
 // to Python.
 
@@ -32,12 +32,12 @@ import (
 	"unicode/utf8"
 )
 
-// PtQUnsure is the panic value of a hand-off inside the quality scorer.
-type PtQUnsure struct{ Why string }
+// Unsure is the panic value of a hand-off inside the quality scorer.
+type Unsure struct{ Why string }
 
-func PtQFail(why string) {
+func Fail(why string) {
 	AvWhy = why
-	panic(PtQUnsure{why})
+	panic(Unsure{why})
 }
 
 // Num is a Python int (isF false) or float.
@@ -59,12 +59,12 @@ func (n Num) Float() float64 {
 		return n.F
 	}
 	if n.I > ExactInt || n.I < -ExactInt {
-		PtQFail("int beyond 2**53")
+		Fail("int beyond 2**53")
 	}
 	return float64(n.I)
 }
 
-// value is the number for JsonDumps (int64 or float64).
+// value is the number for Dumps (int64 or float64).
 func (n Num) Value() any {
 	if n.IsF {
 		return n.F
@@ -92,7 +92,7 @@ func AddN(a, b Num) Num {
 	if !a.IsF && !b.IsF {
 		s := a.I + b.I
 		if (b.I > 0 && s < a.I) || (b.I < 0 && s > a.I) {
-			PtQFail("int overflow")
+			Fail("int overflow")
 		}
 		return I(s)
 	}
@@ -103,7 +103,7 @@ func SubN(a, b Num) Num {
 	if !a.IsF && !b.IsF {
 		s := a.I - b.I
 		if (b.I < 0 && s < a.I) || (b.I > 0 && s > a.I) {
-			PtQFail("int overflow")
+			Fail("int overflow")
 		}
 		return I(s)
 	}
@@ -117,7 +117,7 @@ func MulN(a, b Num) Num {
 		}
 		p := a.I * b.I
 		if p/b.I != a.I || (a.I == -1 && b.I == math.MinInt64) || (b.I == -1 && a.I == math.MinInt64) {
-			PtQFail("int overflow")
+			Fail("int overflow")
 		}
 		return I(p)
 	}
@@ -128,7 +128,7 @@ func MulN(a, b Num) Num {
 func DivN(a, b Num) Num {
 	bf := b.Float()
 	if bf == 0 {
-		PtQFail("ZeroDivisionError")
+		Fail("ZeroDivisionError")
 	}
 	return Fl(float64(a.Float() / bf))
 }
@@ -138,7 +138,7 @@ func AbsN(a Num) Num {
 		return Fl(math.Abs(a.F))
 	}
 	if a.I == math.MinInt64 {
-		PtQFail("int overflow")
+		Fail("int overflow")
 	}
 	if a.I < 0 {
 		return I(-a.I)
@@ -189,11 +189,11 @@ func RoundN(a Num, nd int) Num {
 		return a
 	}
 	if math.IsInf(a.F, 0) || math.IsNaN(a.F) {
-		PtQFail("round of a non-finite float")
+		Fail("round of a non-finite float")
 	}
 	v, err := strconv.ParseFloat(strconv.FormatFloat(a.F, 'f', nd, 64), 64)
 	if err != nil {
-		PtQFail("round")
+		Fail("round")
 	}
 	return Fl(v)
 }
@@ -205,7 +205,7 @@ func Round0(a Num) int64 {
 	}
 	r := math.RoundToEven(a.F)
 	if math.IsNaN(r) || r >= 9.2e18 || r <= -9.2e18 {
-		PtQFail("round of a float outside int64")
+		Fail("round of a float outside int64")
 	}
 	return int64(r)
 }
@@ -214,7 +214,7 @@ func Round0(a Num) int64 {
 func TruncInt(f float64) int64 {
 	t := math.Trunc(f)
 	if math.IsNaN(t) || t >= 9.2e18 || t <= -9.2e18 {
-		PtQFail("int() of a float outside int64")
+		Fail("int() of a float outside int64")
 	}
 	return int64(t)
 }
@@ -311,7 +311,7 @@ func FormatG(f float64) string {
 // characters CPython 3.12 knows; invalid UTF-8 is refused.
 func ReprStr(s string) string {
 	if !utf8.ValidString(s) {
-		PtQFail("repr of text that is not UTF-8")
+		Fail("repr of text that is not UTF-8")
 	}
 	q := byte('\'')
 	if strings.IndexByte(s, '\'') >= 0 && strings.IndexByte(s, '"') < 0 {
@@ -432,12 +432,12 @@ const (
 	FloatValueError
 )
 
-// FloatAny is float(v) for a decoded JSON value (JsonLoads types plus
+// FloatAny is float(v) for a decoded JSON value (Loads types plus
 // Go ints): its value, or which exception Python raises. An OverflowError
 // (an int too large for a float) or a str this port cannot judge panics.
 func FloatAny(v any) (float64, int) {
 	switch x := v.(type) {
-	case nil, []any, JsonObj, map[string]any:
+	case nil, []any, Dict, map[string]any:
 		return 0, FloatTypeError
 	case bool:
 		if x {
@@ -454,7 +454,7 @@ func FloatAny(v any) (float64, int) {
 		if NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				PtQFail("float() of a huge int")
+				Fail("float() of a huge int")
 			}
 			return I(n).Float(), FloatOK
 		}
@@ -462,21 +462,21 @@ func FloatAny(v any) (float64, int) {
 	case string:
 		f, valid, sure := ParseFloatStr(x)
 		if !sure {
-			PtQFail("float() of an unusual str")
+			Fail("float() of an unusual str")
 		}
 		if !valid {
 			return 0, FloatValueError
 		}
 		return f, FloatOK
 	}
-	PtQFail("float() of an unexpected type")
+	Fail("float() of an unexpected type")
 	return 0, 0
 }
 
-// PtQNumOf is v as a Python number when isinstance(v, (int, float)) holds
+// NumOf is v as a Python number when isinstance(v, (int, float)) holds
 // (bool counts as the int 0/1); ok=false for any other type. Ints outside
 // int64 panic (their arithmetic is not reproduced).
-func PtQNumOf(v any) (Num, bool) {
+func NumOf(v any) (Num, bool) {
 	switch x := v.(type) {
 	case bool:
 		if x {
@@ -495,7 +495,7 @@ func PtQNumOf(v any) (Num, bool) {
 		if NumberIsInt(x) {
 			n, err := strconv.ParseInt(string(x), 10, 64)
 			if err != nil {
-				PtQFail("int outside int64")
+				Fail("int outside int64")
 			}
 			return I(n), true
 		}
@@ -504,12 +504,12 @@ func PtQNumOf(v any) (Num, bool) {
 	return Num{}, false
 }
 
-// PtQMustNum is PtQNumOf for a value Python does arithmetic on: anything that
+// MustNum is NumOf for a value Python does arithmetic on: anything that
 // is not a number would raise (TypeError) and crash the scorer.
-func PtQMustNum(v any) Num {
-	n, ok := PtQNumOf(v)
+func MustNum(v any) Num {
+	n, ok := NumOf(v)
 	if !ok {
-		PtQFail("arithmetic on a non-number")
+		Fail("arithmetic on a non-number")
 	}
 	return n
 }
@@ -537,17 +537,17 @@ func PtQTruthy(v any) bool {
 		return len(x) > 0
 	case []string:
 		return len(x) > 0
-	case JsonObj:
+	case Dict:
 		return len(x) > 0
 	case map[string]any:
 		return len(x) > 0
 	}
-	PtQFail("truth value of an unexpected type")
+	Fail("truth value of an unexpected type")
 	return false
 }
 
-// PtQStr is str(v) for a scalar (containers panic: their repr is not ported).
-func PtQStr(v any) string {
+// Str is str(v) for a scalar (containers panic: their repr is not ported).
+func Str(v any) string {
 	switch x := v.(type) {
 	case float64:
 		return FloatStr(x)
@@ -560,31 +560,31 @@ func PtQStr(v any) string {
 	}
 	s, ok := StrScalar(v)
 	if !ok {
-		PtQFail("str() of a container")
+		Fail("str() of a container")
 	}
 	return s
 }
 
 // ---- pow ------------------------------------------------------------------------
 
-// PtPyPow is x ** y for floats, x > 0, as CPython computes it (the C library
+// PyPow is x ** y for floats, x > 0, as CPython computes it (the C library
 // pow, not Go's math.Pow, which differs in the last bit for most inputs): the
 // correctly rounded value. When the true value lies within ptPowMargin ulp of
 // a rounding midpoint the C library may pick the other neighbour, so that
 // case is refused.
-func PtPyPow(x, y float64) float64 {
+func PyPow(x, y float64) float64 {
 	switch {
 	case y == 0 || x == 1:
 		return 1
 	case !(x > 0) || math.IsInf(x, 0) || math.IsNaN(y) || math.IsInf(y, 0):
-		PtQFail("pow outside the supported domain")
+		Fail("pow outside the supported domain")
 	}
 	if y == 1 {
 		return x
 	}
 	f, margin := ptPowCR(x, y)
 	if margin < ptPowMargin {
-		PtQFail("pow too close to a rounding midpoint")
+		Fail("pow too close to a rounding midpoint")
 	}
 	return f
 }
@@ -606,7 +606,7 @@ func ptPowCR(x, y float64) (float64, float64) {
 	res := ptBigExp(z)
 	f, _ := res.Float64()
 	if f == 0 || math.IsInf(f, 0) || f < 0x1p-1022 || f > 0x1p1000 {
-		PtQFail("pow result out of the normal range")
+		Fail("pow result out of the normal range")
 	}
 	nb := math.Nextafter(f, math.Inf(-1))
 	if res.Cmp(ptBF(f)) > 0 {
@@ -674,7 +674,7 @@ func ptBigLog(x float64) *big.Float {
 func ptBigExp(z *big.Float) *big.Float {
 	qf, _ := new(big.Float).SetPrec(ptPowPrec).Quo(z, ptBigLn2()).Float64()
 	if math.Abs(qf) > 1<<20 {
-		PtQFail("exp argument out of range")
+		Fail("exp argument out of range")
 	}
 	k := math.Round(qf)
 	r := new(big.Float).SetPrec(ptPowPrec).Mul(ptBigLn2(), ptBF(k))
@@ -697,5 +697,5 @@ func ptBigExp(z *big.Float) *big.Float {
 	return sum.SetMantExp(sum, int(k))
 }
 
-// AvWhy is the reason of the latest hand-off (PtQFail, colFail, avNoPort).
+// AvWhy is the reason of the latest hand-off (Fail, colFail, avNoPort).
 var AvWhy string

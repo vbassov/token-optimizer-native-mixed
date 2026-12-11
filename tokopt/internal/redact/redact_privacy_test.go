@@ -31,23 +31,23 @@ func ppClean(t *testing.T, what, text string) {
 func TestSafePathHidesCredentials(t *testing.T) {
 	rdIsolateHome(t)
 	for _, p := range ppPaths {
-		got := RdSafePath(p)
+		got := SafePath(p)
 		ppClean(t, "safe_path", got)
-		if got == RdPathWithheld {
+		if got == PathWithheld {
 			t.Errorf("safe_path(%q) withheld; want a redacted copy", p)
 		}
 	}
-	if got := RdSafePath(ppNormal); got != ppNormal {
+	if got := SafePath(ppNormal); got != ppNormal {
 		t.Errorf("a normal path changed: %q", got)
 	}
-	shown := RdShownList(ppPaths)
+	shown := ShownList(ppPaths)
 	if len(shown) != len(ppPaths) {
 		t.Fatalf("shown_list kept %d of %d", len(shown), len(ppPaths))
 	}
 	for _, s := range shown {
 		ppClean(t, "shown_list", s)
 	}
-	if got := RdShownList(nil); got == nil || len(got) != 0 {
+	if got := ShownList(nil); got == nil || len(got) != 0 {
 		t.Errorf("shown_list(nil) = %#v, want an empty list", got)
 	}
 }
@@ -55,15 +55,15 @@ func TestSafePathHidesCredentials(t *testing.T) {
 func TestSafePathWithoutARedactorIsWithheld(t *testing.T) {
 	rdIsolateHome(t)
 	// A relative custom pattern path is a failed load: the redactor refuses.
-	t.Setenv(RdCustomEnv, "relative-patterns.json")
-	if _, ok := RdRedacted("/a/b.py"); ok {
+	t.Setenv(CustomEnv, "relative-patterns.json")
+	if _, ok := Redacted("/a/b.py"); ok {
 		t.Fatal("redacted() succeeded with a failed custom pattern load")
 	}
-	if got := RdSafePath("/a/b.py"); got != RdPathWithheld {
-		t.Errorf("safe_path = %q, want %q", got, RdPathWithheld)
+	if got := SafePath("/a/b.py"); got != PathWithheld {
+		t.Errorf("safe_path = %q, want %q", got, PathWithheld)
 	}
-	if got := RdSafePath(ppPaths[1]); got != RdPathWithheld {
-		t.Errorf("safe_path = %q, want %q", got, RdPathWithheld)
+	if got := SafePath(ppPaths[1]); got != PathWithheld {
+		t.Errorf("safe_path = %q, want %q", got, PathWithheld)
 	}
 }
 
@@ -73,21 +73,21 @@ func TestSafePathWithoutARedactorIsWithheld(t *testing.T) {
 func TestReadHintNeverOffersAHiddenPath(t *testing.T) {
 	rdIsolateHome(t)
 	for _, p := range []string{`C:\x\` + ppAWS + `\app.log`, `C:\x\` + ppGH + ".log"} {
-		hint := RdReadHint(p, 400)
+		hint := ReadHint(p, 400)
 		ppClean(t, "read_hint", hint)
 		if strings.Contains(hint, "file_path=") || !strings.Contains(hint, "call Read on this file with offset=400, limit=200") {
 			t.Errorf("hidden path hint: %q", hint)
 		}
 	}
-	if got := RdShownPlace(`C:\x\` + ppGH + ".map"); got != "this file" {
+	if got := ShownPlace(`C:\x\` + ppGH + ".map"); got != "this file" {
 		t.Errorf("shown_place of a hidden name = %q", got)
 	}
-	if got := RdShownPlace(`C:\x\app.js.map`); got != "app.js.map" {
+	if got := ShownPlace(`C:\x\app.js.map`); got != "app.js.map" {
 		t.Errorf("shown_place = %q", got)
 	}
 	arg := regexp.MustCompile(`file_path=("(?:[^"\\]|\\.)*")`)
 	for _, name := range []string{`say "hi".txt`, `C:\Users\dev\notes.txt`, "two\nlines.txt", `back\"quote.txt`} {
-		hint := RdReadHint(name, 400)
+		hint := ReadHint(name, 400)
 		args := arg.FindAllStringSubmatch(hint, -1)
 		if len(args) != 2 || !strings.Contains(hint, "offset=400, limit=200") || strings.Count(hint, "\n") != 1 {
 			t.Errorf("hint for %q: %q", name, hint)

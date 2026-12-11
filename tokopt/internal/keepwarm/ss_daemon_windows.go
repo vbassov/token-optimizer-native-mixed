@@ -19,8 +19,8 @@ func SsDmnRemoteLean(c *settings.SsCtx) bool {
 	case "0", "false", "no", "off":
 		return false
 	}
-	if !platform.PtLocalHost() {
-		pyx.PtQFail("remote host for the lean profile")
+	if !platform.LocalHost() {
+		pyx.Fail("remote host for the lean profile")
 	}
 	return false
 }

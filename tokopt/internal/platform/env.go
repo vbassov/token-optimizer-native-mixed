@@ -22,38 +22,38 @@ type Env struct {
 	Cwd       string                      `json:"-"` // Path.cwd() ("" when it raises)
 	Now       time.Time                   `json:"-"` // time.time()
 
-	CtxWin    *PtQCtxWindow `json:"-"` // detect_context_window's module cache
-	CtxWinSrc string        `json:"-"`
+	CtxWin    *CtxWindow `json:"-"` // detect_context_window's module cache
+	CtxWinSrc string     `json:"-"`
 
 	RedactStatus    func() `json:"-"` // the first redaction of the process writes redact-patterns-status.json (nil: nothing to do)
 	SkipRedactGuard bool   `json:"-"` // tests: do not look at the real custom-redaction files
 }
 
-type PtQCtxWindow struct {
+type CtxWindow struct {
 	Size int64 `json:"-"`
 }
 
-// env is os.environ.get(key). Windows hands Go UTF-16 with lone surrogates
+// Getenv is os.environ.get(key). Windows hands Go UTF-16 with lone surrogates
 // as U+FFFD where Python keeps the surrogate: such a value is refused.
 func (e *Env) Getenv(key string) (string, bool) {
 	v, ok := e.Lookup(key)
 	if ok && strings.ContainsRune(v, utf8.RuneError) {
-		pyx.PtQFail("environment value with U+FFFD")
+		pyx.Fail("environment value with U+FFFD")
 	}
 	return v, ok
 }
 
-// PtQReadJSON is open(path, encoding="utf-8" or "utf-8-sig") + json.load
+// ReadJSONOrSkip is open(path, encoding="utf-8" or "utf-8-sig") + json.load
 // (ReadJSONFile, fsx_json.go, through a shared-delete handle that never
-// blocks a writer's replace); a file over JsonFileMax or JSON this port
+// blocks a writer's replace); a file over JSONFileMax or JSON this port
 // cannot judge is skipped.
-func PtQReadJSON(path string, sig bool) jsonFile {
-	f := ReadJSONFile(path, JsonFileOpts{MaxBytes: JsonFileMax, stripBOM: sig, shared: true})
+func ReadJSONOrSkip(path string, sig bool) jsonFile {
+	f := ReadJSONFile(path, JSONFileOpts{MaxBytes: JSONFileMax, stripBOM: sig, shared: true})
 	switch f.State {
 	case jsonFileTooBig:
-		pyx.PtQFail("JSON file too large")
+		pyx.Fail("JSON file too large")
 	case JsonFileUnsure:
-		pyx.PtQFail("JSON this port cannot judge")
+		pyx.Fail("JSON this port cannot judge")
 	}
 	return f
 }

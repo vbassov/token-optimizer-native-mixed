@@ -11,7 +11,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
 
-// SkipError is a pyx.PtQFail caught at a unit's boundary; why is its reason.
+// SkipError is a pyx.Fail caught at a unit's boundary; why is its reason.
 type SkipError struct{ Why string }
 
 func (e SkipError) Error() string { return e.Why }
@@ -24,9 +24,9 @@ func SkipWhy(err error) string {
 	return ""
 }
 
-// CatchSkip runs fn and returns its pyx.PtQFail as a SkipError.
+// CatchSkip runs fn and returns its pyx.Fail as a SkipError.
 func CatchSkip(fn func()) error {
-	if u, caught := CatchAs[pyx.PtQUnsure](fn); caught {
+	if u, caught := CatchAs[pyx.Unsure](fn); caught {
 		return SkipError{u.Why}
 	}
 	return nil

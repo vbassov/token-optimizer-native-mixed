@@ -30,7 +30,7 @@ const (
 // file (the normalized path or the raw one). anyRow is the caller's cheap
 // "is any row uncredited and fresh" probe: without one, nothing is looked up
 // and no path is normalized. ok=false hands the read off.
-func prrHintMatch(db *platform.SqlDB, filePath string, anyRow bool) (hit bool, keys []string, ok bool) {
+func prrHintMatch(db *platform.SQLDB, filePath string, anyRow bool) (hit bool, keys []string, ok bool) {
 	if !anyRow {
 		return false, nil, true
 	}
@@ -40,7 +40,7 @@ func prrHintMatch(db *platform.SqlDB, filePath string, anyRow bool) (hit bool, k
 	}
 	keys = []string{norm, filePath}
 	row, err := db.QueryRow("SELECT 1 FROM hint_serves WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ? LIMIT 1",
-		norm, filePath, platform.PtNow()-prrHintFollowMaxAge)
+		norm, filePath, platform.Now()-prrHintFollowMaxAge)
 	if err != nil && !prrNoTable(err) {
 		return false, nil, false
 	}
@@ -49,7 +49,7 @@ func prrHintMatch(db *platform.SqlDB, filePath string, anyRow bool) (hit bool, k
 
 // prrPlanHint plans the savings row of a matched claim; false = hand off.
 func prrPlanHint(job *checkpoint.PrrJob, view *checkpoint.PrrView, filePath string) bool {
-	sv, ok := codemap.PrrPlanSavings("hint_followed", prrHintFollowAvoidedTk, job.Sid, "hint->read: "+redact.RdSafePath(codesum.PrrBaseName(filePath)))
+	sv, ok := codemap.PrrPlanSavings("hint_followed", prrHintFollowAvoidedTk, job.Sid, "hint->read: "+redact.SafePath(codesum.PrrBaseName(filePath)))
 	if !ok {
 		return false
 	}
@@ -59,11 +59,11 @@ func prrPlanHint(job *checkpoint.PrrJob, view *checkpoint.PrrView, filePath stri
 
 // run is claim_hint_follow plus the savings row; every failure is swallowed
 // (the caller wraps it in try/except Exception: pass).
-func prrHintClaimRun(h *checkpoint.PrrHintClaim, snap string, db *platform.SqlDB) {
+func prrHintClaimRun(h *checkpoint.PrrHintClaim, snap string, db *platform.SQLDB) {
 	if h == nil {
 		return
 	}
-	fresh := platform.PtNow() - prrHintFollowMaxAge
+	fresh := platform.Now() - prrHintFollowMaxAge
 	row, err := db.QueryRow("SELECT 1 FROM hint_serves WHERE file_path IN (?, ?) AND credited = 0 AND served_at >= ? LIMIT 1",
 		h.Keys[0], h.Keys[1], fresh)
 	if err != nil || row == nil {

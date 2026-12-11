@@ -33,7 +33,7 @@ func TestRdRedosLintMatchesPython(t *testing.T) {
 		{`abc|`, false}, {`(`, false}, {`)a(b+)+`, true},
 	}
 	for _, c := range cases {
-		if got := RdRedosLint(c.src); got != c.reject {
+		if got := RedosLint(c.src); got != c.reject {
 			t.Errorf("rdRedosLint(%q) = %v, Python rejects = %v", c.src, got, c.reject)
 		}
 	}
@@ -55,7 +55,7 @@ func rdWriteFile(t *testing.T, path, content string) {
 func rdSeedPatterns(t *testing.T, claude, patterns, verdicts string) string {
 	t.Helper()
 	hash := testkit.SeedPatterns(t, claude, patterns, verdicts)
-	RdCustomReset()
+	CustomReset()
 	return hash
 }
 
@@ -64,10 +64,10 @@ func rdSeedPatterns(t *testing.T, claude, patterns, verdicts string) string {
 func TestRdHandOffNotice(t *testing.T) {
 	home := rdIsolateHome(t)
 	claude := filepath.Join(home, ".claude")
-	t.Cleanup(RdCustomReset)
+	t.Cleanup(CustomReset)
 	say := func() string {
 		var b strings.Builder
-		RdHandOffNotice(&b)
+		HandOffNotice(&b)
 		return b.String()
 	}
 
@@ -100,10 +100,10 @@ func TestRdCustomLoadAndRedact(t *testing.T) {
 		`{"regex": "secret-[a-z]{6,}", "ignore_case": true}]}`
 
 	// No cached probe verdicts yet: the probe runs in process (planning
-	// writes nothing), and redact.WriteRedactStatus caches the verdicts in Python's
+	// writes nothing), and WriteStatus caches the verdicts in Python's
 	// format before the status file.
 	hash := rdSeedPatterns(t, claude, patterns, "")
-	st, why := RdCustomLoad()
+	st, why := CustomLoad()
 	if why != "" || len(st.Patterns) != 3 || len(st.Probed) != 3 {
 		t.Fatalf("no probe cache: why=%q st=%+v", why, st)
 	}
@@ -111,14 +111,14 @@ func TestRdCustomLoadAndRedact(t *testing.T) {
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
 		t.Fatalf("loading must not write the probe cache: %v", err)
 	}
-	if CustomRedactionInPlay() || !PtRedactStatusSure() {
+	if CustomInPlay() || !StatusSure() {
 		t.Error("no probe cache: want native (!customRedactionInPlay, ptRedactStatusSure)")
 	}
 	var warn strings.Builder
-	RdWarnOut = &warn
-	t.Cleanup(func() { RdWarnOut = os.Stderr })
+	WarnOut = &warn
+	t.Cleanup(func() { WarnOut = os.Stderr })
 	probedAt := time.Date(2026, 11, 29, 10, 20, 30, 0, time.UTC)
-	if !WriteRedactStatus(probedAt) {
+	if !WriteStatus(probedAt) {
 		t.Fatal("writeRedactStatus = false")
 	}
 	cache, err := os.ReadFile(cachePath)
@@ -133,12 +133,12 @@ func TestRdCustomLoadAndRedact(t *testing.T) {
 	if warn.Len() != 0 {
 		t.Errorf("clean load printed %q", warn.String())
 	}
-	if st, why := RdCustomLoad(); why != "" || st.Probed != nil || len(st.Patterns) != 3 {
+	if st, why := CustomLoad(); why != "" || st.Probed != nil || len(st.Patterns) != 3 {
 		t.Errorf("after caching: why=%q st=%+v, want the cached verdicts used", why, st)
 	}
 
 	hash = rdSeedPatterns(t, claude, patterns, `{"1": null, "2": null, "5": null}`)
-	st, why = RdCustomLoad()
+	st, why = CustomLoad()
 	if why != "" {
 		t.Fatalf("with probe cache: why = %q", why)
 	}
@@ -156,13 +156,13 @@ func TestRdCustomLoadAndRedact(t *testing.T) {
 	if !st.Patterns[1].Keep || st.Patterns[0].Keep {
 		t.Error("keep group detection")
 	}
-	if CustomRedactionInPlay() || !PtRedactStatusSure() {
+	if CustomInPlay() || !StatusSure() {
 		t.Error("loaded natively: want !customRedactionInPlay and ptRedactStatusSure")
 	}
 
 	redact := func(in string) string {
 		t.Helper()
-		out, ok := RedactCredentials(in, false)
+		out, ok := Credentials(in, false)
 		if !ok {
 			t.Fatalf("redactCredentials(%q): ok=false", in)
 		}
@@ -184,7 +184,7 @@ func TestRdCustomLoadAndRedact(t *testing.T) {
 
 	// The status file: path under the Claude home, the file's hash, the counts.
 	now := time.Date(2026, 11, 29, 10, 20, 30, 0, time.UTC)
-	if !WriteRedactStatus(now) {
+	if !WriteStatus(now) {
 		t.Fatal("writeRedactStatus = false")
 	}
 	got, err := os.ReadFile(filepath.Join(claude, "token-optimizer", "redact-patterns-status.json"))
@@ -213,7 +213,7 @@ func TestRdCustomRejections(t *testing.T) {
 		"single characters": {`"[a-z]"`, "matches single characters; too broad to be a credential shape"},
 		"most of a paragraph": {`"[a-z ]+"`,
 			"matches most of an ordinary paragraph; too broad to be a credential shape"},
-		"redos lint":    {`"(x+x+)+y"`, "unsafe regex \u2014 " + RdLintNested},
+		"redos lint":    {`"(x+x+)+y"`, "unsafe regex \u2014 " + LintNested},
 		"invalid regex": {`"(unclosed"`, "invalid regex (missing ), unterminated subpattern)"},
 		// pyre refuses the empty-body repeat; the lint rejects it either way.
 		"pyre refuses, lint rejects": {`"(a|)+b"`, "unsafe regex \u2014 " + RdLintAlternation},
@@ -223,7 +223,7 @@ func TestRdCustomRejections(t *testing.T) {
 		"a number":                   {`5`, `must be a string or an object with a "regex" key`},
 	} {
 		rdSeedPatterns(t, claude, `{"patterns": [`+c.entry+`, "MYCO-[0-9]{8}"]}`, `{}`)
-		st, why := RdCustomLoad()
+		st, why := CustomLoad()
 		if why != "" {
 			t.Errorf("%s: why = %q, want a native rejection", name, why)
 			continue
@@ -233,8 +233,8 @@ func TestRdCustomRejections(t *testing.T) {
 		}
 	}
 	rdSeedPatterns(t, claude, `{"patterns": ["caf\u00e9-[0-9]{6}"]}`, `{}`)
-	RdCustomReset()
-	if out, ok := RedactCredentials("id caf\u00e9-123456 end", false); !ok || strings.Contains(out, "123456") {
+	CustomReset()
+	if out, ok := Credentials("id caf\u00e9-123456 end", false); !ok || strings.Contains(out, "123456") {
 		t.Errorf("non-ASCII regex: %q %v", out, ok)
 	}
 	for name, c := range map[string]struct{ entry, text string }{
@@ -243,8 +243,8 @@ func TestRdCustomRejections(t *testing.T) {
 		"(?x) two branch": {`"(?x) ZZ- [0-9]{6} | QQ- [0-9]{6}"`, "id QQ-123456 end"},
 	} {
 		rdSeedPatterns(t, claude, `{"patterns": [`+c.entry+`]}`, `{}`)
-		RdCustomReset()
-		if out, ok := RedactCredentials(c.text, false); !ok || strings.Contains(out, "12345") {
+		CustomReset()
+		if out, ok := Credentials(c.text, false); !ok || strings.Contains(out, "12345") {
 			t.Errorf("%s: %q %v", name, out, ok)
 		}
 	}
@@ -253,7 +253,7 @@ func TestRdCustomRejections(t *testing.T) {
 		"unpaired surrogate": `{"regex": "ABC-[0-9]{5}", "label": "a\ud800"}`,
 	} {
 		rdSeedPatterns(t, claude, `{"patterns": [`+entry+`]}`, `{}`)
-		if _, why := RdCustomLoad(); why != RdWhyCustom {
+		if _, why := CustomLoad(); why != RdWhyCustom {
 			t.Errorf("%s: why = %q, want %q", name, why, RdWhyCustom)
 		}
 	}
@@ -265,31 +265,31 @@ func TestRdCustomRejections(t *testing.T) {
 		"not UTF-8":         "{\"patterns\": [\"\xff\"]}",
 	} {
 		rdSeedPatterns(t, claude, body, `{}`)
-		if _, why := RdCustomLoad(); why != RdWhyCustomFailed {
+		if _, why := CustomLoad(); why != RdWhyCustomFailed {
 			t.Errorf("%s: why = %q, want %q", name, why, RdWhyCustomFailed)
 		}
-		if !CustomRedactionInPlay() || PtRedactStatusSure() || WriteRedactStatus(time.Now()) {
+		if !CustomInPlay() || StatusSure() || WriteStatus(time.Now()) {
 			t.Errorf("%s: a failed load must keep redaction off the native path", name)
 		}
-		if _, ok := RedactCredentials("MYCO-12345678", false); ok {
+		if _, ok := Credentials("MYCO-12345678", false); ok {
 			t.Errorf("%s: redactCredentials returned text for a failed load", name)
 		}
 	}
 	// 201 entries: the first 200 are used, with an error line.
 	rdSeedPatterns(t, claude, `{"patterns": [`+strings.TrimSuffix(strings.Repeat(`"ABC-[0-9]{5}",`, 201), ",")+`]}`, `{}`)
-	if st, why := RdCustomLoad(); why != "" || len(st.Patterns) != 1 || st.Duplicates != 199 ||
+	if st, why := CustomLoad(); why != "" || len(st.Patterns) != 1 || st.Duplicates != 199 ||
 		len(st.Errors) != 1 || st.Errors[0] != "201 patterns listed; only the first 200 are used" {
 		t.Errorf("201 entries: why=%q st=%+v", why, st)
 	}
 	// A cached probe verdict that rejects the pattern.
 	rdSeedPatterns(t, claude, `{"patterns": ["ABC-[0-9]{5}", "MYCO-[0-9]{8}"]}`, `{"1": "safety probe timed out"}`)
-	if st, why := RdCustomLoad(); why != "" || st.Rejected != 1 || len(st.Patterns) != 1 ||
+	if st, why := CustomLoad(); why != "" || st.Rejected != 1 || len(st.Patterns) != 1 ||
 		st.Errors[0] != "entry 1: safety probe timed out" {
 		t.Errorf("probe rejection: why=%q st=%+v", why, st)
 	}
 	// A BOM and a duplicate-only file need no probe.
 	rdSeedPatterns(t, claude, "\ufeff"+`{"patterns": ["AKIA[0-9A-Z]{16}"]}`, "")
-	if st, why := RdCustomLoad(); why != "" || len(st.Patterns) != 0 || st.Duplicates != 1 {
+	if st, why := CustomLoad(); why != "" || len(st.Patterns) != 0 || st.Duplicates != 1 {
 		t.Errorf("BOM + built-in duplicate: why=%q st=%+v", why, st)
 	}
 
@@ -300,10 +300,10 @@ func TestRdCustomRejections(t *testing.T) {
 		t.Fatal(err)
 	}
 	var warn strings.Builder
-	RdWarnOut = &warn
-	t.Cleanup(func() { RdWarnOut = os.Stderr })
+	WarnOut = &warn
+	t.Cleanup(func() { WarnOut = os.Stderr })
 	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
-	if !WriteRedactStatus(now) {
+	if !WriteStatus(now) {
 		t.Fatal("writeRedactStatus = false")
 	}
 	dir := filepath.Join(claude, "token-optimizer")
@@ -340,12 +340,12 @@ func TestRdSafetyProbeBounded(t *testing.T) {
 	claude := filepath.Join(home, ".claude")
 	rdSeedPatterns(t, claude, `{"patterns": ["MYCO-[0-9]{8}", "\\w*\\w*\\w*\\w*\\w*\\w*Q", "ZED-[0-9]{6}"]}`, "")
 	start := time.Now()
-	st, why := RdCustomLoad()
+	st, why := CustomLoad()
 	elapsed := time.Since(start)
 	if why != "" {
 		t.Fatalf("why = %q", why)
 	}
-	if elapsed > RdProbePassBudget*RdProbeMaxPasses+2*time.Second {
+	if elapsed > ProbePassBudget*RdProbeMaxPasses+2*time.Second {
 		t.Errorf("probe took %v, beyond its budget", elapsed)
 	}
 	if st.Rejected != 1 || len(st.Patterns) != 2 || st.Errors[0] != "entry 2: "+RdProbeTimedOut {
@@ -353,7 +353,7 @@ func TestRdSafetyProbeBounded(t *testing.T) {
 	}
 	// The verdicts are kept for the process: loading again does not re-probe.
 	start = time.Now()
-	if _, why := RdCustomLoad(); why != "" || time.Since(start) > time.Second {
+	if _, why := CustomLoad(); why != "" || time.Since(start) > time.Second {
 		t.Errorf("second load: why=%q took %v", why, time.Since(start))
 	}
 }
@@ -382,12 +382,12 @@ func TestRdNtExpandVars(t *testing.T) {
 		`C:\x\$RDX.json`:   `C:\x\val.json`,
 		`C:\x\%RDX%x%RDX%`: `C:\x\valxval`,
 	} {
-		got, ok := RdNtExpandVars(in)
+		got, ok := NtExpandVars(in)
 		if !ok || got != want {
 			t.Errorf("expandvars(%q) = %q, %v; want %q", in, got, ok, want)
 		}
 	}
-	if _, ok := RdNtExpandVars(`%=C:%\x`); ok {
+	if _, ok := NtExpandVars(`%=C:%\x`); ok {
 		t.Error(`"=" names are not followed`)
 	}
 }
@@ -404,16 +404,16 @@ func TestRdCustomPathResolution(t *testing.T) {
 	explicit := filepath.Join(dir, "mine.json")
 	rdWriteFile(t, explicit, `{"patterns": ["AKIA[0-9A-Z]{16}"]}`)
 
-	t.Setenv(RdCustomEnv, "  "+explicit+"  ")
-	if st, why := RdCustomLoad(); why != "" || st.Source != explicit || st.Duplicates != 1 {
+	t.Setenv(CustomEnv, "  "+explicit+"  ")
+	if st, why := CustomLoad(); why != "" || st.Source != explicit || st.Duplicates != 1 {
 		t.Fatalf("env var: why=%q st=%+v", why, st)
 	}
-	t.Setenv(RdCustomEnv, `"`+explicit+`"`)
-	if st, why := RdCustomLoad(); why != "" || st.Source != explicit {
+	t.Setenv(CustomEnv, `"`+explicit+`"`)
+	if st, why := CustomLoad(); why != "" || st.Source != explicit {
 		t.Fatalf("quoted env var: why=%q st=%+v", why, st)
 	}
-	t.Setenv(RdCustomEnv, `""`)
-	if st, why := RdCustomLoad(); why != "" || st.Source != filepath.Join(claude, "token-optimizer", "redact-patterns.json") {
+	t.Setenv(CustomEnv, `""`)
+	if st, why := CustomLoad(); why != "" || st.Source != filepath.Join(claude, "token-optimizer", "redact-patterns.json") {
 		t.Fatalf("empty quoted env var is the default: why=%q st=%+v", why, st)
 	}
 	// ~ and environment variables are expanded as ntpath does; pathlib's
@@ -422,8 +422,8 @@ func TestRdCustomPathResolution(t *testing.T) {
 	t.Setenv("USERPROFILE", dir)
 	for _, spelled := range []string{`%RD_PATTERNS_DIR%\mine.json`, `${RD_PATTERNS_DIR}/mine.json`,
 		`$RD_PATTERNS_DIR\.\mine.json`, `~\mine.json`, `~/mine.json`, strings.ReplaceAll(explicit, `\`, `/`)} {
-		t.Setenv(RdCustomEnv, spelled)
-		if st, why := RdCustomLoad(); why != "" || st.Source != explicit {
+		t.Setenv(CustomEnv, spelled)
+		if st, why := CustomLoad(); why != "" || st.Source != explicit {
 			t.Errorf("env %q: why=%q st=%+v, want source %q", spelled, why, st, explicit)
 		}
 	}
@@ -441,30 +441,30 @@ func TestRdCustomPathResolution(t *testing.T) {
 		`C:\a\b.json.`:     RdWhyCustom, // trailing dot
 		`%=C:%\x`:          RdWhyCustom,
 	} {
-		t.Setenv(RdCustomEnv, bad)
-		if _, why := RdCustomLoad(); why != wantWhy {
+		t.Setenv(CustomEnv, bad)
+		if _, why := CustomLoad(); why != wantWhy {
 			t.Errorf("env %q: why = %q, want %q", bad, why, wantWhy)
 		}
 	}
 
-	t.Setenv(RdCustomEnv, "")
-	settings, _ := json.Marshal(map[string]any{"env": map[string]any{RdCustomEnv: explicit}})
+	t.Setenv(CustomEnv, "")
+	settings, _ := json.Marshal(map[string]any{"env": map[string]any{CustomEnv: explicit}})
 	rdWriteFile(t, filepath.Join(claude, "settings.json"), string(settings))
-	if st, why := RdCustomLoad(); why != "" || st.Source != explicit {
+	if st, why := CustomLoad(); why != "" || st.Source != explicit {
 		t.Fatalf("settings env block: why=%q st=%+v", why, st)
 	}
 	for body, wantWhy := range map[string]string{
-		`{"env": {"` + RdCustomEnv + `": 5}}`:         RdWhyCustom, // str(5): not followed
-		`{"env": {"` + RdCustomEnv + `": null}}`:      "",
-		`{"env": {"` + RdCustomEnv + `": ""}}`:        "",
-		`{"env": []}`:                                 "",
-		`[]`:                                          "",
-		`not json`:                                    "",
-		"\ufeff" + `{"env": {"X": "1"}}`:              "",          // json.load rejects the BOM: no value
-		`{"env": {"` + RdCustomEnv + `": "a\ud800"}}`: RdWhyCustom, // lone surrogate: not followed
+		`{"env": {"` + CustomEnv + `": 5}}`:         RdWhyCustom, // str(5): not followed
+		`{"env": {"` + CustomEnv + `": null}}`:      "",
+		`{"env": {"` + CustomEnv + `": ""}}`:        "",
+		`{"env": []}`:                               "",
+		`[]`:                                        "",
+		`not json`:                                  "",
+		"\ufeff" + `{"env": {"X": "1"}}`:            "",          // json.load rejects the BOM: no value
+		`{"env": {"` + CustomEnv + `": "a\ud800"}}`: RdWhyCustom, // lone surrogate: not followed
 	} {
 		rdWriteFile(t, filepath.Join(claude, "settings.json"), body)
-		if st, why := RdCustomLoad(); why != wantWhy || (why == "" && st.Source != filepath.Join(claude, "token-optimizer", "redact-patterns.json")) {
+		if st, why := CustomLoad(); why != wantWhy || (why == "" && st.Source != filepath.Join(claude, "token-optimizer", "redact-patterns.json")) {
 			t.Errorf("settings %q: why=%q st=%+v, want why %q", body, why, st, wantWhy)
 		}
 	}
@@ -477,41 +477,41 @@ func TestRdClaudeConfigDir(t *testing.T) {
 	home := rdIsolateHome(t)
 	cfg := platform.ResolveLoose(t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
-	if got, why := RdClaudeHome(); why != "" || got != cfg {
+	if got, why := ClaudeHome(); why != "" || got != cfg {
 		t.Errorf("plain directory: home=%q why=%q", got, why)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", strings.ToLower(cfg))
-	if got, why := RdClaudeHome(); why != "" || got != cfg {
+	if got, why := ClaudeHome(); why != "" || got != cfg {
 		t.Errorf("differently cased spelling: home=%q why=%q, want %q", got, why, cfg)
 	}
 	if err := os.Mkdir(filepath.Join(home, "cfg"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("CLAUDE_CONFIG_DIR", `~\cfg`)
-	if got, why := RdClaudeHome(); why != "" || got != filepath.Join(platform.ResolveLoose(home), "cfg") {
+	if got, why := ClaudeHome(); why != "" || got != filepath.Join(platform.ResolveLoose(home), "cfg") {
 		t.Errorf(`"~\cfg": home=%q why=%q`, got, why)
 	}
 	for _, bad := range []string{filepath.Join(cfg, "missing"), "relative", "~\\x", "  "} {
 		t.Setenv("CLAUDE_CONFIG_DIR", bad)
-		_, why := RdClaudeHome()
+		_, why := ClaudeHome()
 		if bad == "  " {
 			if why != "" {
 				t.Errorf("blank CLAUDE_CONFIG_DIR is unset: why=%q", why)
 			}
 			continue
 		}
-		if why != RdWhyHome {
-			t.Errorf("CLAUDE_CONFIG_DIR %q: why = %q, want %q", bad, why, RdWhyHome)
+		if why != WhyHome {
+			t.Errorf("CLAUDE_CONFIG_DIR %q: why = %q, want %q", bad, why, WhyHome)
 		}
 	}
 	// Patterns and the status file live under the configured directory.
 	t.Setenv("CLAUDE_CONFIG_DIR", cfg)
 	rdSeedPatterns(t, cfg, `{"patterns": ["ABC-[0-9]{5}"]}`, `{"1": null}`)
-	st, why := RdCustomLoad()
+	st, why := CustomLoad()
 	if why != "" || len(st.Patterns) != 1 || st.Dir != filepath.Join(cfg, "token-optimizer") {
 		t.Fatalf("patterns under CLAUDE_CONFIG_DIR: why=%q st=%+v", why, st)
 	}
-	if out, ok := RedactCredentials("see ABC-12345", false); !ok || out != "see [CREDENTIAL REDACTED: custom pattern]" {
+	if out, ok := Credentials("see ABC-12345", false); !ok || out != "see [CREDENTIAL REDACTED: custom pattern]" {
 		t.Errorf("redact = %q %v", out, ok)
 	}
 }

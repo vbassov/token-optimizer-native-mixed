@@ -46,7 +46,7 @@ func PtV5Flag(flag, env string, def bool) (bool, bool) {
 		return false, false
 	}
 	paths := []string{filepath.Join(home, "token-optimizer", "config.json")}
-	pd, ok := platform.PtPluginDataDir()
+	pd, ok := platform.PluginDataDir()
 	if !ok {
 		return false, false
 	}

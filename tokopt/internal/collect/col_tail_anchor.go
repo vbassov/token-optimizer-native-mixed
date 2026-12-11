@@ -32,7 +32,7 @@ func init() {
 }
 
 const (
-	ColTailPretoolFile  = "workload_anchor_pretool.json"
+	TailPretoolFile     = "workload_anchor_pretool.json"
 	colTailBaselineVer  = 5 // measure._BASELINE_VERSION
 	colTailUsageParserV = 3 // measure._USAGE_PARSER_VERSION
 )
@@ -43,19 +43,19 @@ var colTailFlatRates = [4]struct {
 	v float64
 }{{"input", 5.0}, {"output", 25.0}, {"cache_read", 0.50}, {"cache_write", 6.25}}
 
-// ColTailReadJSON is json.loads(path.read_text(encoding="utf-8")): ok=false
+// TailReadJSON is json.loads(path.read_text(encoding="utf-8")): ok=false
 // is the OSError / ValueError (missing, unreadable, bad UTF-8, bad JSON).
-func ColTailReadJSON(path string, why string) (any, bool) {
-	f := platform.ReadJSONFile(path, platform.JsonFileOpts{})
+func TailReadJSON(path string, why string) (any, bool) {
+	f := platform.ReadJSONFile(path, platform.JSONFileOpts{})
 	if f.State == platform.JsonFileUnsure {
 		store.ColFail(why)
 	}
 	return f.V, f.State == platform.JsonFileOK
 }
 
-// ColTailNum is a JSON value Python sees as int or float (bool included):
+// TailNum is a JSON value Python sees as int or float (bool included):
 // its float value. ok=false for any other type.
-func ColTailNum(v any, why string) (float64, bool) {
+func TailNum(v any, why string) (float64, bool) {
 	switch x := v.(type) {
 	case bool:
 		if x {
@@ -77,18 +77,18 @@ func ColTailNum(v any, why string) (float64, bool) {
 	return 0, false
 }
 
-// ColTailFlatRatesEq is `v == _WEIGHT_POOL_FLAT_RATES`.
-func ColTailFlatRatesEq(v any) bool {
-	o, ok := v.(pyx.JsonObj)
+// TailFlatRatesEq is `v == _WEIGHT_POOL_FLAT_RATES`.
+func TailFlatRatesEq(v any) bool {
+	o, ok := v.(pyx.Dict)
 	if !ok || len(o) != len(colTailFlatRates) {
 		return false
 	}
 	for _, r := range colTailFlatRates {
-		x, has := pyx.JsonObjGet(o, r.k)
+		x, has := pyx.DictGet(o, r.k)
 		if !has {
 			return false
 		}
-		f, isNum := ColTailNum(x, "flat_rates_number")
+		f, isNum := TailNum(x, "flat_rates_number")
 		if !isNum || f != r.v {
 			return false
 		}
@@ -118,20 +118,20 @@ func colTailStrptimeYMD(s string) bool {
 	return time.Date(y, time.Month(mo), d, 0, 0, 0, 0, time.UTC).Day() == d
 }
 
-// ColTailPretoolWindow is savings._pretool_window(): ok=false is None.
-func ColTailPretoolWindow(e *store.ColEnv) (start, end string, ok bool) {
-	v, read := ColTailReadJSON(filepath.Join(e.SnapDir, "baseline_state.json"), "pretool_window_json")
+// TailPretoolWindow is savings._pretool_window(): ok=false is None.
+func TailPretoolWindow(e *store.ColEnv) (start, end string, ok bool) {
+	v, read := TailReadJSON(filepath.Join(e.SnapDir, "baseline_state.json"), "pretool_window_json")
 	if !read {
 		return "", "", false
 	}
-	data, isDict := v.(pyx.JsonObj)
+	data, isDict := v.(pyx.Dict)
 	if !isDict {
 		return "", "", false // AttributeError, caught
 	}
 	wv := ColGet(data, "window")
-	w := pyx.JsonObj{}
+	w := pyx.Dict{}
 	if store.ColTruthy(wv) {
-		o, isDict := wv.(pyx.JsonObj)
+		o, isDict := wv.(pyx.Dict)
 		if !isDict {
 			return "", "", false
 		}
@@ -146,7 +146,7 @@ func ColTailPretoolWindow(e *store.ColEnv) (start, end string, ok bool) {
 		if !scalar {
 			return "", false // str(<list/dict>) never parses as a date
 		}
-		return ColTailRunePrefix(s, 10), true
+		return TailRunePrefix(s, 10), true
 	}
 	s, ok1 := part("start")
 	t, ok2 := part("end")
@@ -156,12 +156,12 @@ func ColTailPretoolWindow(e *store.ColEnv) (start, end string, ok bool) {
 	return s, t, true
 }
 
-// ColTailMetricsUsable is the six-key finite, non-negative check plus
+// TailMetricsUsable is the six-key finite, non-negative check plus
 // sessions >= MIN, api_calls > 0, flat_usd > 0.
-func ColTailMetricsUsable(e *store.ColEnv, m pyx.JsonObj) bool {
+func TailMetricsUsable(e *store.ColEnv, m pyx.Dict) bool {
 	vals := map[string]float64{}
 	for _, k := range []string{"sessions", "usd", "tokens", "flat_usd", "api_calls", "messages"} {
-		f, ok := ColTailNum(ColGet(m, k), "pinned_anchor_number")
+		f, ok := TailNum(ColGet(m, k), "pinned_anchor_number")
 		if !ok || f != f || f > 1.7976931348623157e308 || f < -1.7976931348623157e308 || f < 0 {
 			return false
 		}
@@ -171,22 +171,22 @@ func ColTailMetricsUsable(e *store.ColEnv, m pyx.JsonObj) bool {
 	return vals["sessions"] >= float64(minSessions) && vals["api_calls"] > 0 && vals["flat_usd"] > 0
 }
 
-// ColTailPinnedAnchor is `bool(savings._pinned_workload_anchor())`.
-func ColTailPinnedAnchor(e *store.ColEnv) bool {
-	v, ok := ColTailReadJSON(filepath.Join(e.SnapDir, ColTailPretoolFile), "pinned_anchor_json")
+// TailPinnedAnchor is `bool(savings._pinned_workload_anchor())`.
+func TailPinnedAnchor(e *store.ColEnv) bool {
+	v, ok := TailReadJSON(filepath.Join(e.SnapDir, TailPretoolFile), "pinned_anchor_json")
 	if !ok {
 		return false
 	}
-	data, isDict := v.(pyx.JsonObj)
+	data, isDict := v.(pyx.Dict)
 	if !isDict {
 		return false // AttributeError, caught
 	}
-	m, isDict := ColGet(data, "metrics").(pyx.JsonObj)
+	m, isDict := ColGet(data, "metrics").(pyx.Dict)
 	if !ledger.ColCtdJSONEqStr(ColGet(data, "status"), "pinned") || !ledger.ColCtdJSONEqInt(ColGet(data, "activity_basis"), 1) ||
-		!isDict || !ColTailFlatRatesEq(ColGet(data, "rates")) {
+		!isDict || !TailFlatRatesEq(ColGet(data, "rates")) {
 		return false
 	}
-	if start, end, has := ColTailPretoolWindow(e); has {
+	if start, end, has := TailPretoolWindow(e); has {
 		label := ""
 		if lv := ColGet(data, "label"); store.ColTruthy(lv) {
 			s, scalar := pyx.StrScalar(lv)
@@ -199,7 +199,7 @@ func ColTailPinnedAnchor(e *store.ColEnv) bool {
 			return false
 		}
 	}
-	return ColTailMetricsUsable(e, m)
+	return TailMetricsUsable(e, m)
 }
 
 // colTailWorkloadAnchor is the write decision of _session_weight_pool_savings.
@@ -216,22 +216,22 @@ func colTailWorkloadAnchor(e *store.ColEnv) {
 	var months []string
 	for _, r := range rows {
 		if store.ColTruthy(r[0]) {
-			months = append(months, ColTailStr(r[0], "weight_pool_month_type"))
+			months = append(months, TailStr(r[0], "weight_pool_month_type"))
 		}
 	}
-	if ColTailPinnedAnchor(e) {
+	if TailPinnedAnchor(e) {
 		return // the pinned pre-install anchor is used; nothing is written
 	}
 	// install_baseline.workload_anchor / has_install_anchor: a version-5
 	// baseline_state.json either pins the anchor or ends the call; neither writes.
-	if v, ok := ColTailReadJSON(filepath.Join(e.SnapDir, "baseline_state.json"), "weight_pool_baseline_json"); ok {
-		state, isDict := v.(pyx.JsonObj)
+	if v, ok := TailReadJSON(filepath.Join(e.SnapDir, "baseline_state.json"), "weight_pool_baseline_json"); ok {
+		state, isDict := v.(pyx.Dict)
 		if !isDict {
 			store.ColFail("weight_pool_baseline_state_type") // state.get raises AttributeError out of collect
 		}
 		if ledger.ColCtdJSONEqInt(ColGet(state, "version"), colTailBaselineVer) {
 			if w := ColGet(state, "window"); store.ColTruthy(w) {
-				if _, isDict := w.(pyx.JsonObj); !isDict {
+				if _, isDict := w.(pyx.Dict); !isDict {
 					store.ColFail("weight_pool_baseline_window_type")
 				}
 			}
@@ -246,7 +246,7 @@ func colTailWorkloadAnchor(e *store.ColEnv) {
 		"AND COALESCE(is_sidechain, 0) = 0"); err != nil {
 		return
 	} else if len(r) > 0 && store.ColTruthy(r[0][0]) {
-		firstDay = ColTailRunePrefix(ColTailStr(r[0][0], "weight_pool_first_day_type"), 10)
+		firstDay = TailRunePrefix(TailStr(r[0][0], "weight_pool_first_day_type"), 10)
 	}
 	thisMonth := ledger.ColCtdISO(colTailLocalWall(time.Now().UnixMicro()))[:7]
 	anchor := ""
@@ -254,7 +254,7 @@ func colTailWorkloadAnchor(e *store.ColEnv) {
 		if ym == thisMonth {
 			continue
 		}
-		if firstDay != "" && ym == ColTailRunePrefix(firstDay, 7) && !strings.HasSuffix(firstDay, "-01") {
+		if firstDay != "" && ym == TailRunePrefix(firstDay, 7) && !strings.HasSuffix(firstDay, "-01") {
 			continue
 		}
 		anchor = ym
@@ -277,14 +277,14 @@ func colTailWorkloadAnchor(e *store.ColEnv) {
 	apiCalls, _ := colTailIntOf(ColGet(before, "api_calls"))
 	if sessions >= colTailIntEnv(e, "TOKEN_OPTIMIZER_WEIGHT_MIN_ANCHOR_SESSIONS", 100) && apiCalls > 0 &&
 		ColGet(before, "flat_usd").(float64) > 0 {
-		_ = ColTailWriteBaselineState(path, pyx.JsonObj{{K: "month", V: anchor}, {K: "metrics", V: before},
-			{K: "rates", V: ColTailFlatRatesObj()}, {K: "activity_basis", V: int64(1)}, {K: "captured_at", V: colTailNowISO()}}) // OSError: (None, month)
+		_ = TailWriteBaselineState(path, pyx.Dict{{K: "month", V: anchor}, {K: "metrics", V: before},
+			{K: "rates", V: TailFlatRatesObj()}, {K: "activity_basis", V: int64(1)}, {K: "captured_at", V: colTailNowISO()}}) // OSError: (None, month)
 	}
 }
 
 // colTailPriceParentWindow is savings._price_parent_window(conn, "AND date LIKE ?",
 // (like,), tier, include_sidechains=True); ok=false is a sqlite3.Error.
-func colTailPriceParentWindow(e *store.ColEnv, db *platform.SqlDB, like string) (pyx.JsonObj, bool) {
+func colTailPriceParentWindow(e *store.ColEnv, db *platform.SQLDB, like string) (pyx.Dict, bool) {
 	if store.ColEnsureActivityView(db) != nil {
 		return nil, false
 	}
@@ -310,7 +310,7 @@ func colTailPriceParentWindow(e *store.ColEnv, db *platform.SqlDB, like string) 
 	if !ok {
 		return nil, false
 	}
-	result := ColTailPriceRows(colTailPriceCtx(e), rows, ColPyInt(unknown))
+	result := TailPriceRows(colTailPriceCtx(e), rows, PyInt(unknown))
 	if result == nil {
 		return nil, true
 	}
@@ -357,24 +357,24 @@ func colTailTokenVector(r []any) (fi, cw, cr, out float64) {
 
 // colTailClassesOf is `bool(own_price_card.classes_of(metrics))`.
 func colTailClassesOf(metrics any) bool {
-	m, ok := metrics.(pyx.JsonObj)
+	m, ok := metrics.(pyx.Dict)
 	if !ok {
 		return false // AttributeError, caught
 	}
-	classes, ok := ColGet(m, "classes").(pyx.JsonObj)
+	classes, ok := ColGet(m, "classes").(pyx.Dict)
 	if !ok {
 		return false
 	}
 	sum := 0.0
 	for _, k := range []string{"input", "output", "cache_read", "cache_write"} {
-		v, has := pyx.JsonObjGet(classes, k)
+		v, has := pyx.DictGet(classes, k)
 		if !has {
 			return false // KeyError
 		}
 		if _, isStr := v.(string); isStr {
 			store.ColFail("pretool_classes_str") // float(<str>) is not reproduced
 		}
-		f, isNum := ColTailNum(v, "pretool_classes_number")
+		f, isNum := TailNum(v, "pretool_classes_number")
 		if !isNum {
 			return false // TypeError
 		}

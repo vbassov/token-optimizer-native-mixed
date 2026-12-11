@@ -62,7 +62,7 @@ func TestConcurrentCollectsCountAForkedRequestOnce(t *testing.T) {
 		// the original and commits.
 		if calls == 2 && !ran {
 			ran = true
-			dbA, err := platform.SqlConnect(e.TrendsPath, 5*time.Second, false)
+			dbA, err := platform.SQLConnect(e.TrendsPath, 5*time.Second, false)
 			if err != nil {
 				otherErr = err
 				return nil

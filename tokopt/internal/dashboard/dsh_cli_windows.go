@@ -82,7 +82,7 @@ func RunDashboard(args []string) int {
 func (r *dshRun) main() (code int, why string) {
 	defer func() {
 		if p := recover(); p != nil {
-			u, ok := p.(pyx.PtQUnsure)
+			u, ok := p.(pyx.Unsure)
 			if !ok {
 				panic(p)
 			}
@@ -166,14 +166,14 @@ func dshParse(args []string) (o dshOpts, code int, why string) {
 }
 
 // dshContext is the build context of this process; why != "" hands off.
-func dshContext() (*dbcore.DbCtx, string) {
-	now, err := dbcore.DbClock(os.Getenv)
+func dshContext() (*dbcore.Ctx, string) {
+	now, err := dbcore.Clock(os.Getenv)
 	if err != nil {
 		return nil, "dashboard clock: " + err.Error()
 	}
-	var c *dbcore.DbCtx
+	var c *dbcore.Ctx
 	if err := analytics.DbRecover(func() (err error) {
-		c, err = dbcore.DbNewCtx(now)
+		c, err = dbcore.NewCtx(now)
 		return err
 	}); err != nil {
 		return nil, err.Error()
@@ -181,7 +181,7 @@ func dshContext() (*dbcore.DbCtx, string) {
 	if c.PluginRoot == "" {
 		return nil, "plugin root unknown"
 	}
-	platform.PtPluginRoot = c.PluginRoot // the reused hook and collect ports read it
+	platform.PluginRoot = c.PluginRoot // the reused hook and collect ports read it
 	return c, ""
 }
 
@@ -244,14 +244,14 @@ func (r *dshRun) standalone(o dshOpts) (int, string) {
 func dshOpen(path string) {
 	if analytics.DbTurnsDaemonRunning() {
 		url := "http://localhost:" + strconv.Itoa(quality.PtQDaemonPort) + "/token-optimizer"
-		if fleet.FaStartFile(url) == nil {
+		if fleet.StartFile(url) == nil {
 			analytics.DshPrint("  Opened: " + url)
 		} else {
 			analytics.DshPrint("\n  Could not auto-open browser. Open manually:\n  " + url)
 		}
 		return
 	}
-	if fleet.FaStartFile(path) != nil {
+	if fleet.StartFile(path) != nil {
 		analytics.DshPrint("\n  Could not auto-open browser. Open manually:")
 		analytics.DshPrint("  " + platform.FaAsURI(path))
 	}
@@ -264,7 +264,7 @@ func dshSaveHistory(runtimeDir string, choice any) {
 		v = json.Number(strconv.FormatInt(n, 10))
 	}
 	path := filepath.Join(runtimeDir, "token-optimizer", "dashboard-history.json")
-	analytics.DbReplaceFile(path, ".history-*", pyx.JsonDumps(pyx.JsonObj{{K: "days", V: v}}, true, false))
+	analytics.DbReplaceFile(path, ".history-*", pyx.Dumps(pyx.Dict{{K: "days", V: v}}, true, false))
 }
 
 // dshUnderHook is _running_under_hook() (sys.argv is this process's argv).
@@ -290,7 +290,7 @@ func dshHookBudget() float64 {
 	if raw := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_HOOK_BUDGET")); raw != "" {
 		f, valid, sure := pyx.ParseFloatStr(raw)
 		if !sure {
-			pyx.PtQFail("dsh_hook_budget_float")
+			pyx.Fail("dsh_hook_budget_float")
 		}
 		if valid {
 			v = f
@@ -307,7 +307,7 @@ func dshNoteHookBounded(args []string, budget float64) {
 	if settings.ContainsStr(args, "--quiet") || settings.ContainsStr(args, "-q") {
 		return
 	}
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), "[Token Optimizer] dashboard: stdin is not a terminal, so this run "+
+	_, _ = io.WriteString(platform.TextStdout(os.Stderr), "[Token Optimizer] dashboard: stdin is not a terminal, so this run "+
 		"is treated as a hook and the rebuild is capped at a "+strconv.FormatFloat(budget, 'g', 6, 64)+
 		"s budget; it may be killed before it finishes or opens. Pass --user to force an interactive run.\n")
 }
@@ -355,7 +355,7 @@ func (w *dshWatch) fire() {
 		case <-time.After(time.Second):
 		}
 	}
-	_, _ = io.WriteString(platform.PtTextStdout(os.Stderr), checkpoint.PtDeadlineNotice)
+	_, _ = io.WriteString(platform.TextStdout(os.Stderr), checkpoint.PtDeadlineNotice)
 	os.Exit(0)
 }
 
@@ -382,7 +382,7 @@ const dshCachedMaxSeconds = "1800"
 // dshOpenCached is `dashboard --cached`, the desktop button: it never makes the caller wait
 // for a build. A saved page opens at once and a detached child rebuilds it (reload to see
 // the new one); with no saved page the child builds and opens it when done.
-func dshOpenCached(c *dbcore.DbCtx, days int) int {
+func dshOpenCached(c *dbcore.Ctx, days int) int {
 	st, err := os.Stat(c.DashboardPath)
 	saved := err == nil && st.Mode().IsRegular() && st.Size() >= analytics.DbMinValidBytes
 	started, running := dshSpawnRebuild(c, days, !saved)
@@ -426,7 +426,7 @@ func dshAge(d time.Duration) string {
 // dshSpawnRebuild starts the detached rebuild of a click. A person asked for it, so a
 // backoff left by a slow hook-started rebuild does not stop it. running: another rebuild
 // already holds the claim. open: the child opens the page when it is done.
-func dshSpawnRebuild(c *dbcore.DbCtx, days int, open bool) (started, running bool) {
+func dshSpawnRebuild(c *dbcore.Ctx, days int, open bool) (started, running bool) {
 	defer func() {
 		if recover() != nil {
 			started = false
@@ -505,7 +505,7 @@ func (r *dshRun) releaseLock() {
 func dshSelfhealMaxSeconds() float64 {
 	f, valid, sure := pyx.ParseFloatStr(os.Getenv("TOKEN_OPTIMIZER_SELFHEAL_MAX_SECONDS"))
 	if !sure {
-		pyx.PtQFail("dsh_selfheal_max_seconds_float")
+		pyx.Fail("dsh_selfheal_max_seconds_float")
 	}
 	if valid && f > 0 {
 		return f

@@ -144,10 +144,10 @@ func TestDshSessionTurnsRefusesAJunctionOutOfProjects(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	testkit.PgTestJunction(t, filepath.Join(projects, "link"), outside)
+	testkit.Junction(t, filepath.Join(projects, "link"), outside)
 
 	s := &dshServer{claudeDir: claude, tokenPath: token, port: 8080}
-	body := pyx.JsonDumps(pyx.JsonObj{{K: "jsonl_path", V: filepath.Join(projects, "link", "secret.jsonl")}}, true, false)
+	body := pyx.Dumps(pyx.Dict{{K: "jsonl_path", V: filepath.Join(projects, "link", "secret.jsonl")}}, true, false)
 	r := httptest.NewRequest(http.MethodPost, "/api/session-turns", strings.NewReader(body))
 	r.RemoteAddr, r.Host = "127.0.0.1:50000", "localhost:8080"
 	r.Header.Set("Origin", "http://localhost:8080")
@@ -164,7 +164,7 @@ func TestDshSessionTurnsRefusesAJunctionOutOfProjects(t *testing.T) {
 	}
 	// A relocated projects directory (itself a junction) stays usable.
 	moved := filepath.Join(dir, "moved")
-	testkit.PgTestJunction(t, moved, projects)
+	testkit.Junction(t, moved, projects)
 	if !dshOpensUnder(filepath.Join(moved, "own", "a.jsonl"), moved) {
 		t.Error("a transcript under a junctioned projects directory was refused")
 	}

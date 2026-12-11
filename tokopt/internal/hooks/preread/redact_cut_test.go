@@ -159,9 +159,9 @@ func TestCutRedactorNeverGetsAnUnboundedText(t *testing.T) {
 	var sizes []int
 	record := func(s string) (string, bool) {
 		sizes = append(sizes, len(s))
-		return redact.RdRedacted(s)
+		return redact.Redacted(s)
 	}
-	if _, ok := redact.RdRedactForCut(strings.Repeat("w ", 500000), 4000, rcEdge, record); !ok {
+	if _, ok := redact.ForCut(strings.Repeat("w ", 500000), 4000, rcEdge, record); !ok {
 		t.Fatal("redact_for_cut failed on clean text")
 	}
 	if len(sizes) == 0 {
@@ -177,17 +177,17 @@ func TestCutRedactorNeverGetsAnUnboundedText(t *testing.T) {
 func TestCutFailureLeavesOneTraceWithoutTheText(t *testing.T) {
 	rdHome(t)
 	var warn bytes.Buffer
-	redact.RdWarnOut = &warn
-	t.Cleanup(func() { redact.RdWarnOut = os.Stderr })
-	redact.RdTraced.Range(func(k, _ any) bool { redact.RdTraced.Delete(k); return true })
-	t.Cleanup(func() { redact.RdTraced.Range(func(k, _ any) bool { redact.RdTraced.Delete(k); return true }) })
+	redact.WarnOut = &warn
+	t.Cleanup(func() { redact.WarnOut = os.Stderr })
+	redact.Traced.Range(func(k, _ any) bool { redact.Traced.Delete(k); return true })
+	t.Cleanup(func() { redact.Traced.Range(func(k, _ any) bool { redact.Traced.Delete(k); return true }) })
 	refuse := func(string) (string, bool) { return "", false }
 	for i := 0; i < 2; i++ {
-		if out, ok := redact.RdRedactForCut("private words", 100, rcEdge, refuse); ok || out != "" {
+		if out, ok := redact.ForCut("private words", 100, rcEdge, refuse); ok || out != "" {
 			t.Fatalf("a refusing redactor gave %q, %v", out, ok)
 		}
 	}
-	if _, ok := redact.RdRedactForCutStrict("private words", 100, rcEdge, refuse); ok {
+	if _, ok := redact.ForCutStrict("private words", 100, rcEdge, refuse); ok {
 		t.Fatal("strict: a refusing redactor succeeded")
 	}
 	got := warn.String()
@@ -195,7 +195,7 @@ func TestCutFailureLeavesOneTraceWithoutTheText(t *testing.T) {
 		t.Errorf("trace = %q, want one line without the text", got)
 	}
 	// The callers withhold the whole text.
-	t.Setenv(redact.RdCustomEnv, "relative-patterns.json")
+	t.Setenv(redact.CustomEnv, "relative-patterns.json")
 	if out := checkpoint.SsNeutralize("private words", 100); out != "" {
 		t.Errorf("body without a redactor = %q", out)
 	}
@@ -207,7 +207,7 @@ func TestCutFailureLeavesOneTraceWithoutTheText(t *testing.T) {
 func TestCutOneLongLineKeepsTextAfterARedaction(t *testing.T) {
 	rdHome(t)
 	line := "start " + rcToken + " " + strings.Repeat("edited parser; ", 4000)
-	out, ok := redact.RdRedactForCut(line, 4000, rcEdge, nil)
+	out, ok := redact.ForCut(line, 4000, rcEdge, nil)
 	if !ok {
 		t.Fatal("redact_for_cut failed")
 	}
@@ -272,47 +272,47 @@ func TestCutTextSitesKeepCleanText(t *testing.T) {
 	if !ok || s == nil || !strings.Contains(s.Text, strings.TrimSpace(long[:100])) {
 		t.Errorf("markdown heading was changed")
 	}
-	if got := redact.RdCutText("short", 10, "..."); got != "short" {
+	if got := redact.CutText("short", 10, "..."); got != "short" {
 		t.Errorf("cut_text of a text that fits = %q", got)
 	}
-	if got := redact.RdCutText(long, 20, "..."); got != long[:20]+"..." {
+	if got := redact.CutText(long, 20, "..."); got != long[:20]+"..." {
 		t.Errorf("cut_text = %q", got)
 	}
 }
 
 func TestCutIntelSummary(t *testing.T) {
 	rdHome(t)
-	re := posttool.PtIntelRegex()
+	re := posttool.IntelRegex()
 	if re == nil {
 		t.Fatal("intel regexes did not compile")
 	}
 	// The margin is not a guarantee: many hidden secrets shrink the kept text.
 	text := strings.Repeat(rcBig+" ", 2) + strings.Repeat("w", 56_000-2*len(rcBig)-22) + " /srv/" + rcToken + "/a.py"
-	rcAbsent(t, "summary margins", posttool.PtSummarize(re, "Bash", text), rcPart)
+	rcAbsent(t, "summary margins", posttool.Summarize(re, "Bash", text), rcPart)
 
 	filler := strings.Repeat("ok line about the build\n", 400)
 	for _, p := range cutPaths {
 		for _, line := range []string{"see %s\n", "TypeError: failed in %s\n", "WARN old file %s\n"} {
-			cutClean(t, "intel summary", posttool.PtSummarize(re, "Bash", strings.Replace(line, "%s", p, 1)+filler))
+			cutClean(t, "intel summary", posttool.Summarize(re, "Bash", strings.Replace(line, "%s", p, 1)+filler))
 		}
 	}
 	for _, pad := range []int{60, 90, 105, 115} {
-		out := posttool.PtSummarize(re, "Bash", "see /"+strings.Repeat("d", pad)+"/"+cutGH+"/x.py\n"+filler)
+		out := posttool.Summarize(re, "Bash", "see /"+strings.Repeat("d", pad)+"/"+cutGH+"/x.py\n"+filler)
 		if strings.Contains(out, "ghp_") {
 			t.Errorf("pad %d: a cut key was left as a prefix: %q", pad, out)
 		}
 	}
 	plain := "see " + cutNormal + "\nTypeError: failed in " + cutNormal + "\n" + filler
 	want := "Bash: 402 lines, " + pyx.Itoa(len(plain)) + " chars\nFiles: " + cutNormal + "\nERR: TypeError in " + cutNormal
-	if got := posttool.PtSummarize(re, "Bash", plain); got != want {
+	if got := posttool.Summarize(re, "Bash", plain); got != want {
 		t.Errorf("normal summary\n got %q\nwant %q", got, want)
 	}
 
 	var warn bytes.Buffer
-	redact.RdWarnOut = &warn
-	t.Cleanup(func() { redact.RdWarnOut = os.Stderr })
-	t.Setenv(redact.RdCustomEnv, "relative-patterns.json")
-	out := posttool.PtSummarize(re, "Bash", plain)
+	redact.WarnOut = &warn
+	t.Cleanup(func() { redact.WarnOut = os.Stderr })
+	t.Setenv(redact.CustomEnv, "relative-patterns.json")
+	out := posttool.Summarize(re, "Bash", plain)
 	if strings.Contains(out, cutNormal) || !strings.HasPrefix(out, "Bash: 402 lines") {
 		t.Errorf("no redactor: %q, want the counts only", out)
 	}

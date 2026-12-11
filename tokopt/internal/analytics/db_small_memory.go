@@ -5,7 +5,7 @@ package analytics
 // (_measure/dashboard.py, the mr_data block) with audit._mr_parse_memory_index,
 // audit._mr_scan_topic_files and measure._MR_MEMORY_LINE_LIMIT /
 // _MR_LINK_RE. It reads components["memory_md"] of the snapshot unit.
-// target is returned raw: dbcore.DbSanitize applies _display_path.
+// target is returned raw: dbcore.Sanitize applies _display_path.
 
 import (
 	"os"
@@ -32,7 +32,7 @@ var dbMRLinkRe = sync.OnceValues(func() (*regexp2.Regexp, error) {
 })
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{
+	dbcore.Register(dbcore.Unit{
 		ID:    "small-memory",
 		Keys:  []string{"memory_review"},
 		Deps:  []string{"snapshot"},
@@ -40,14 +40,14 @@ func init() {
 	})
 }
 
-func dbSmallMemoryBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
+func dbSmallMemoryBuild(c *dbcore.Ctx) (pyx.Dict, error) {
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
 	}
 	snapshot, _ := dbcore.DbGet(res, "snapshot")
 	components, _ := dbcore.DbGet(snapshot, "components")
-	return pyx.JsonObj{{K: "memory_review", V: dbSmallMemoryReview(components)}}, nil
+	return pyx.Dict{{K: "memory_review", V: dbSmallMemoryReview(components)}}, nil
 }
 
 // dbMRAbort is an exception the block's `except Exception: pass` swallows
@@ -63,19 +63,19 @@ func dbSmallMemoryReview(components any) (out any) {
 }
 
 func dbSmallMemoryReviewRaw(components any) (out any) {
-	comps, ok := components.(pyx.JsonObj)
+	comps, ok := components.(pyx.Dict)
 	if !ok {
 		panic(dbMRAbort{}) // components.get on a non-dict
 	}
-	mem := pyx.PtQGet(comps, "memory_md", pyx.JsonObj{})
-	memObj, ok := mem.(pyx.JsonObj)
+	mem := pyx.DictGetOr(comps, "memory_md", pyx.Dict{})
+	memObj, ok := mem.(pyx.Dict)
 	if !ok {
 		panic(dbMRAbort{})
 	}
-	if !dbcore.DbTruthy(pyx.PtQGet(memObj, "exists", nil)) || !dbcore.DbTruthy(pyx.PtQGet(memObj, "path", nil)) {
+	if !dbcore.Truthy(pyx.DictGetOr(memObj, "exists", nil)) || !dbcore.Truthy(pyx.DictGetOr(memObj, "path", nil)) {
 		return nil
 	}
-	raw, isStr := pyx.PtQGet(memObj, "path", nil).(string)
+	raw, isStr := pyx.DictGetOr(memObj, "path", nil).(string)
 	if !isStr {
 		panic(dbMRAbort{}) // Path(non-str): TypeError
 	}
@@ -111,15 +111,15 @@ func dbSmallMemoryReviewRaw(components any) (out any) {
 	if broken > 0 {
 		medium++
 	}
-	return pyx.JsonObj{
+	return pyx.Dict{
 		{K: "target", V: memPath},
 		{K: "total_lines", V: totalLines},
 		{K: "entry_count", V: entries},
 		{K: "topic_files_count", V: int64(len(files))},
 		{K: "linked_files_count", V: linkedFiles},
 		{K: "findings", V: []any{}},
-		{K: "severity_counts", V: pyx.JsonObj{{K: "high", V: int64(0)}, {K: "medium", V: medium}, {K: "low", V: orphans}}},
-		{K: "savings", V: pyx.JsonObj{{K: "total_tokens", V: over * 15}, {K: "by_category", V: pyx.JsonObj{}}}},
+		{K: "severity_counts", V: pyx.Dict{{K: "high", V: int64(0)}, {K: "medium", V: medium}, {K: "low", V: orphans}}},
+		{K: "savings", V: pyx.Dict{{K: "total_tokens", V: over * 15}, {K: "by_category", V: pyx.Dict{}}}},
 		{K: "truncated", V: totalLines > dbMRLineLimit},
 		{K: "truncated_lines", V: over},
 	}
@@ -133,7 +133,7 @@ func dbMRPathStr(p string) string {
 	rest := s[len(vol):]
 	if strings.HasPrefix(vol, `\\`) || strings.Contains(rest, `\\`) || strings.Contains(rest+`\`, `\.\`) ||
 		(len(rest) > 1 && strings.HasSuffix(rest, `\`)) || (vol != "" && !strings.HasPrefix(rest, `\`)) {
-		pyx.PtQFail("db_small_memory_path_spelling")
+		pyx.Fail("db_small_memory_path_spelling")
 	}
 	return s
 }
@@ -142,7 +142,7 @@ func dbMRPathStr(p string) string {
 // drive, with "/" and "\" as separators, empty and "." parts dropped.
 func DbMRPathName(t string) string {
 	if strings.HasPrefix(t, "//") || strings.HasPrefix(t, `\\`) || strings.HasPrefix(t, `/\`) || strings.HasPrefix(t, `\/`) {
-		pyx.PtQFail("db_small_memory_unc_link") // UNC drive parsing
+		pyx.Fail("db_small_memory_unc_link") // UNC drive parsing
 	}
 	s := strings.ReplaceAll(t, "/", `\`)
 	s = s[len(filepath.VolumeName(s)):]
@@ -184,11 +184,11 @@ func dbMRParseIndex(path string) (totalLines, entries int64, targets []string) {
 		default:
 			re, err := dbMRLinkRe()
 			if err != nil {
-				pyx.PtQFail("db_small_memory_regex")
+				pyx.Fail("db_small_memory_regex")
 			}
 			ms, err := pyx.PyreFindAllRunes(re, []rune(stripped))
 			if err != nil {
-				pyx.PtQFail("db_small_memory_regex")
+				pyx.Fail("db_small_memory_regex")
 			}
 			for _, m := range ms {
 				targets = append(targets, m.GroupByNumber(2).String())

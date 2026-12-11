@@ -111,7 +111,7 @@ func dmUniversalNewlines(s string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
-// dmTruthy is bool(v) of a json.loads value as pyx.JsonLoads builds it.
+// dmTruthy is bool(v) of a json.loads value as pyx.Loads builds it.
 func dmTruthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
@@ -122,7 +122,7 @@ func dmTruthy(v any) bool {
 		return x != ""
 	case []any:
 		return len(x) > 0
-	case pyx.JsonObj:
+	case pyx.Dict:
 		return len(x) > 0
 	case map[string]any:
 		return len(x) > 0
@@ -134,10 +134,10 @@ func dmTruthy(v any) bool {
 	return true
 }
 
-// dmObjGet is dict.get for a decoded JSON object (pyx.JsonObj or map).
+// dmObjGet is dict.get for a decoded JSON object (pyx.Dict or map).
 func dmObjGet(v any, key string) (any, bool) {
 	switch x := v.(type) {
-	case pyx.JsonObj:
+	case pyx.Dict:
 		for _, kv := range x {
 			if kv.K == key {
 				return kv.V, true
@@ -152,7 +152,7 @@ func dmObjGet(v any, key string) (any, bool) {
 
 func dmIsObj(v any) bool {
 	switch v.(type) {
-	case pyx.JsonObj, map[string]any:
+	case pyx.Dict, map[string]any:
 		return true
 	}
 	return false
@@ -162,7 +162,7 @@ func dmIsObj(v any) bool {
 // port cannot judge (Python's RecursionError, which nothing in the daemon
 // catches) is reported as unsure, and the caller drops the connection.
 func dmLoads(s string) (v any, ok, unsure bool) {
-	v, err := pyx.JsonLoads(s)
+	v, err := pyx.Loads(s)
 	if err != nil {
 		return nil, false, errors.Is(err, pyx.ErrPyJSONUnsure)
 	}

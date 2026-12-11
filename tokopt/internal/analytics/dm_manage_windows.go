@@ -34,14 +34,14 @@ func DmArchivePrefix(name string) bool { // SKILL_ARCHIVE_DIR_PREFIXES
 }
 
 // DmServers is settings.get(key, {}) for a value the code then edits.
-func DmServers(settings pyx.JsonObj, key string) pyx.JsonObj {
-	v, has := pyx.JsonObjGet(settings, key)
+func DmServers(settings pyx.Dict, key string) pyx.Dict {
+	v, has := pyx.DictGet(settings, key)
 	if !has {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	o, ok := v.(pyx.JsonObj)
+	o, ok := v.(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("MCP server map that is not an object")
+		pyx.Fail("MCP server map that is not an object")
 	}
 	return o
 }
@@ -73,13 +73,13 @@ func dmShlexQuote(s string) string {
 	return s
 }
 
-func dmObj(o pyx.JsonObj, key string) pyx.JsonObj {
-	v, _ := pyx.JsonObjGet(o, key)
-	child, _ := v.(pyx.JsonObj)
+func dmObj(o pyx.Dict, key string) pyx.Dict {
+	v, _ := pyx.DictGet(o, key)
+	child, _ := v.(pyx.Dict)
 	return child
 }
 
-func dmSortedKeys(o pyx.JsonObj) []string {
+func dmSortedKeys(o pyx.Dict) []string {
 	keys := make([]string, 0, len(o))
 	for _, kv := range o {
 		keys = append(keys, kv.K)
@@ -89,23 +89,23 @@ func dmSortedKeys(o pyx.JsonObj) []string {
 }
 
 // dmServerCfg is one server entry; a non-object is Python's AttributeError.
-func dmServerCfg(servers pyx.JsonObj, name string) pyx.JsonObj {
-	v, _ := pyx.JsonObjGet(servers, name)
-	o, ok := v.(pyx.JsonObj)
+func dmServerCfg(servers pyx.Dict, name string) pyx.Dict {
+	v, _ := pyx.DictGet(servers, name)
+	o, ok := v.(pyx.Dict)
 	if !ok {
 		settingspkg.SsStructRaiseNow("AttributeError: get")
 	}
 	return o
 }
 
-func dmGetOr(o pyx.JsonObj, key string, def any) any {
-	if v, has := pyx.JsonObjGet(o, key); has {
+func dmGetOr(o pyx.Dict, key string, def any) any {
+	if v, has := pyx.DictGet(o, key); has {
 		return v
 	}
 	return def
 }
 
-func DmManageData(c *settingspkg.SsCtx) pyx.JsonObj {
+func DmManageData(c *settingspkg.SsCtx) pyx.Dict {
 	m := settingspkg.NewSSStructM(c)
 	if m == nil {
 		settingspkg.SsStructRaiseNow("OSError: cwd")
@@ -125,7 +125,7 @@ func DmManageData(c *settingspkg.SsCtx) pyx.JsonObj {
 	detail := dmObj(comps, "skills_detail")
 	for _, n := range sorted {
 		d := dmObj(detail, n)
-		activeSkills = append(activeSkills, pyx.JsonObj{
+		activeSkills = append(activeSkills, pyx.Dict{
 			{K: "name", V: n},
 			{K: "skill_name", V: dmGetOr(d, "skill_name", n)},
 			{K: "tokens", V: dmGetOr(d, "frontmatter_tokens", int64(100))},
@@ -135,7 +135,7 @@ func DmManageData(c *settingspkg.SsCtx) pyx.JsonObj {
 	}
 
 	settingsV, _ := settingspkg.SsReadSettingsChecked(c)
-	settings, ok := settingsV.(pyx.JsonObj)
+	settings, ok := settingsV.(pyx.Dict)
 	if !ok {
 		settingspkg.SsStructRaiseNow("AttributeError: get")
 	}
@@ -148,14 +148,14 @@ func DmManageData(c *settingspkg.SsCtx) pyx.JsonObj {
 		switch t := dmGetOr(cfg, "tools", []any{}).(type) {
 		case []any:
 			tools = len(t)
-		case pyx.JsonObj:
+		case pyx.Dict:
 			tools = len(t)
 		case string:
 			tools = utf8.RuneCountInString(t)
 		default:
 			settingspkg.SsStructRaiseNow("TypeError: len")
 		}
-		activeMCPs = append(activeMCPs, pyx.JsonObj{
+		activeMCPs = append(activeMCPs, pyx.Dict{
 			{K: "name", V: n}, {K: "source", V: "local"}, {K: "tool_count", V: int64(tools)},
 			{K: "command", V: dmGetOr(cfg, "command", "")},
 			{K: "disable_cmd", V: cmd + "mcp disable " + dmShlexQuote(n)},
@@ -163,12 +163,12 @@ func DmManageData(c *settingspkg.SsCtx) pyx.JsonObj {
 	}
 	disabledMCPs := []any{}
 	for _, n := range dmSortedKeys(disabled) {
-		disabledMCPs = append(disabledMCPs, pyx.JsonObj{{K: "name", V: n}, {K: "source", V: "local"}, {K: "enable_cmd", V: cmd + "mcp enable " + dmShlexQuote(n)}})
+		disabledMCPs = append(disabledMCPs, pyx.Dict{{K: "name", V: n}, {K: "source", V: "local"}, {K: "enable_cmd", V: cmd + "mcp enable " + dmShlexQuote(n)}})
 	}
 
-	return pyx.JsonObj{
-		{K: "skills", V: pyx.JsonObj{{K: "active", V: activeSkills}, {K: "archived", V: dmArchivedSkills(c, cmd)}}},
-		{K: "mcp_servers", V: pyx.JsonObj{{K: "active", V: activeMCPs}, {K: "disabled", V: disabledMCPs}, {K: "cloud", V: dmCloudMCPs(servers, disabled)}}},
+	return pyx.Dict{
+		{K: "skills", V: pyx.Dict{{K: "active", V: activeSkills}, {K: "archived", V: dmArchivedSkills(c, cmd)}}},
+		{K: "mcp_servers", V: pyx.Dict{{K: "active", V: activeMCPs}, {K: "disabled", V: disabledMCPs}, {K: "cloud", V: dmCloudMCPs(servers, disabled)}}},
 		{K: "v5_features", V: DmV5Status(c)},
 	}
 }
@@ -210,7 +210,7 @@ func dmArchivedSkills(c *settingspkg.SsCtx, cmd string) []any {
 				}
 				desc = dmArchivedDesc(pyx.RuneHead(pyx.SsDmnUniversalNewlines(string(data)), 2000))
 			}
-			out = append(out, pyx.JsonObj{
+			out = append(out, pyx.Dict{
 				{K: "name", V: name}, {K: "archived_date", V: date}, {K: "archive_dir", V: dirs[i]},
 				{K: "description", V: desc}, {K: "symlink", V: link},
 				{K: "restore_cmd", V: cmd + "skill restore " + dmShlexQuote(name)},
@@ -238,7 +238,7 @@ func dmArchivedDesc(content string) string {
 
 // dmCloudMCPs lists Claude Desktop's servers that settings.json does not have
 // (the macOS path, as Python reads it on every OS).
-func dmCloudMCPs(servers, disabled pyx.JsonObj) []any {
+func dmCloudMCPs(servers, disabled pyx.Dict) []any {
 	out := []any{}
 	home, ok := platform.UserHome()
 	if !ok {
@@ -251,11 +251,11 @@ func dmCloudMCPs(servers, disabled pyx.JsonObj) []any {
 	if !utf8.Valid(data) {
 		settingspkg.SsStructRaiseNow("UnicodeDecodeError")
 	}
-	doc, err := pyx.JsonLoads(string(data))
+	doc, err := pyx.Loads(string(data))
 	if err != nil {
 		return out
 	}
-	root, ok := doc.(pyx.JsonObj)
+	root, ok := doc.(pyx.Dict)
 	if !ok {
 		settingspkg.SsStructRaiseNow("AttributeError: get")
 	}
@@ -265,7 +265,7 @@ func dmCloudMCPs(servers, disabled pyx.JsonObj) []any {
 			continue
 		}
 		cfg := dmServerCfg(cloud, n)
-		out = append(out, pyx.JsonObj{{K: "name", V: n}, {K: "source", V: "cloud"}, {K: "command", V: dmGetOr(cfg, "command", "")}})
+		out = append(out, pyx.Dict{{K: "name", V: n}, {K: "source", V: "cloud"}, {K: "command", V: dmGetOr(cfg, "command", "")}})
 	}
 	return out
 }
@@ -299,8 +299,8 @@ var DmV5Extra = map[string]dmV5More{
 }
 
 // DmV5Status is _get_v5_feature_status() (keep-warm is not listed on Windows).
-func DmV5Status(c *settingspkg.SsCtx) pyx.JsonObj {
-	out := pyx.JsonObj{}
+func DmV5Status(c *settingspkg.SsCtx) pyx.Dict {
+	out := pyx.Dict{}
 	for _, f := range SsV5Features {
 		more := DmV5Extra[f.Name]
 		source, recommended := "default", f.Recommended
@@ -309,7 +309,7 @@ func DmV5Status(c *settingspkg.SsCtx) pyx.JsonObj {
 		} else if c.ReadConfigFlag(f.ConfigKey, nil) != nil {
 			source = "config"
 		}
-		out = append(out, pyx.JsonKV{K: f.Name, V: pyx.JsonObj{
+		out = append(out, pyx.DictItem{K: f.Name, V: pyx.Dict{
 			{K: "label", V: f.Label}, {K: "what", V: f.What}, {K: "value", V: more.value}, {K: "impact_pct", V: more.impact},
 			{K: "how", V: more.How}, {K: "risk", V: f.Risk}, {K: "risk_level", V: more.level}, {K: "recommended", V: recommended},
 			{K: "enabled", V: DmV5Enabled(c, f)}, {K: "source", V: source}, {K: "env_var", V: f.EnvVar}, {K: "config_key", V: f.ConfigKey},

@@ -33,19 +33,19 @@ import (
 )
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{ID: "snapshot", Keys: []string{"snapshot"}, Build: dbSnapBuild})
+	dbcore.Register(dbcore.Unit{ID: "snapshot", Keys: []string{"snapshot"}, Build: dbSnapBuild})
 }
 
-func dbSnapBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
+func dbSnapBuild(c *dbcore.Ctx) (pyx.Dict, error) {
 	if c.PluginRoot == "" {
-		pyx.PtQFail("db_snap_plugin_root_unknown") // _is_plugin_installed resolves measure.__file__
+		pyx.Fail("db_snap_plugin_root_unknown") // _is_plugin_installed resolves measure.__file__
 	}
 	sc := &settings.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
 		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
 	defer func() { dbSnapForwardWarnings(c, sc) }()
 
 	var (
-		comps     pyx.JsonObj
+		comps     pyx.Dict
 		baselines []any
 	)
 	if settings.SsStructCatch(func() {
@@ -56,12 +56,12 @@ func dbSnapBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 		comps = m.Measure()
 		baselines = settings.SsStructSessionBaselines(m, 5)
 	}) {
-		pyx.PtQFail("db_snap_measure_raised")
+		pyx.Fail("db_snap_measure_raised")
 	}
 	totals := settings.SsStructTotals(comps)
 	calibration := settings.SsStructCalibration(totals, baselines)
 	window, source := quality.DetectContextWindow(c.Env)
-	return pyx.JsonObj{{K: "snapshot", V: pyx.JsonObj{
+	return pyx.Dict{{K: "snapshot", V: pyx.Dict{
 		{K: "components", V: comps},
 		{K: "totals", V: totals},
 		{K: "session_baselines", V: baselines},
@@ -73,7 +73,7 @@ func dbSnapBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
 
 // dbSnapForwardWarnings hands what the measurement wrote to sys.stderr (the
 // find_projects_dir mtime-guess warning) to the build's stderr.
-func dbSnapForwardWarnings(c *dbcore.DbCtx, sc *settings.SsCtx) {
+func dbSnapForwardWarnings(c *dbcore.Ctx, sc *settings.SsCtx) {
 	if c.Warn == nil {
 		return
 	}

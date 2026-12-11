@@ -12,7 +12,7 @@ package report
 //	refresh_if_allowed(explicit=True)          rpSvAutocompactRefresh (first call of the process:
 //	                                           the 60-second throttle never holds)
 //	refresh_bookings                           rpAcPlan (reads) + rpAcWrite (trends.db)
-//	_applications / apply_safe._receipts       rpAcApplications / advice.AvReceipts
+//	_applications / apply_safe._receipts       rpAcApplications / advice.Receipts
 //	_recent_sessions(include_paths=True)       analytics.AvRecentSessions (the apply-safe port)
 //	_utc_naive, datetime.fromisoformat         rpAcISO
 //	_automatic_boundaries                      rpAcAutoBoundaries
@@ -112,7 +112,7 @@ type rpAcStep struct {
 
 // rpSvAutocompactRefresh is autocompact_advice.refresh_if_allowed(facade, explicit=True):
 // refresh_bookings with every exception swallowed.
-func rpSvAutocompactRefresh(c *dbcore.DbCtx) {
+func rpSvAutocompactRefresh(c *dbcore.Ctx) {
 	x := analytics.DbGapRfAvCtx(c)
 	var steps []rpAcStep
 	run := false
@@ -127,7 +127,7 @@ func rpSvAutocompactRefresh(c *dbcore.DbCtx) {
 
 // rpAcPlan is refresh_bookings up to its writes: run=false where it returns or raises
 // before _init_trends_db.
-func rpAcPlan(c *dbcore.DbCtx, x *analytics.AvCtx) (steps []rpAcStep, run bool) {
+func rpAcPlan(c *dbcore.Ctx, x *analytics.AvCtx) (steps []rpAcStep, run bool) {
 	apps := rpAcApplications(x)
 	if len(apps) == 0 {
 		return nil, false
@@ -144,7 +144,7 @@ func rpAcPlan(c *dbcore.DbCtx, x *analytics.AvCtx) (steps []rpAcStep, run bool) 
 	}
 	days = max(30, days+1)
 	if days > rpAcMaxDays {
-		pyx.PtQFail("autocompact_window_applied_too_long_ago")
+		pyx.Fail("autocompact_window_applied_too_long_ago")
 	}
 	sessions := analytics.AvRecentSessions(x, int(days))
 	// From here on Python has run _init_trends_db and created autocompact_receipts: an
@@ -158,7 +158,7 @@ func rpAcPlan(c *dbcore.DbCtx, x *analytics.AvCtx) (steps []rpAcStep, run bool) 
 func rpAcPlanSessions(x *analytics.AvCtx, apps []rpAcApp, sessions []analytics.AvSession, steps *[]rpAcStep) {
 	for _, s := range sessions {
 		sid := quality.PtQStemOf(s.Path)
-		uuid := pyx.PtExtractSessionUUID(sid) // (None, True) and (None, False) both skip
+		uuid := pyx.ExtractSessionUUID(sid) // (None, True) and (None, False) both skip
 		if uuid == "" {
 			continue
 		}
@@ -201,7 +201,7 @@ func rpAcPlanSessions(x *analytics.AvCtx, apps []rpAcApp, sessions []analytics.A
 				continue
 			}
 			prior := earlier[len(earlier)-1]
-			if pyx.PtQTruthy(app.model) && !settingspkg.SsPyEqual(pyx.PtQGet(prior.T, "model", nil), app.model) {
+			if pyx.PtQTruthy(app.model) && !settingspkg.SsPyEqual(pyx.DictGetOr(prior.T, "model", nil), app.model) {
 				continue
 			}
 			after := ev.after
@@ -227,15 +227,15 @@ func rpAcPlanSessions(x *analytics.AvCtx, apps []rpAcApp, sessions []analytics.A
 			stamp := time.UnixMicro(ev.stamp).UTC()
 			boundaryID := ev.id
 			if boundaryID == "" {
-				sum := sha256.Sum256([]byte(sid + dbcore.DbISOFormat(stamp, time.UTC) + strconv.FormatInt(ev.before, 10)))
+				sum := sha256.Sum256([]byte(sid + dbcore.ISOFormat(stamp, time.UTC) + strconv.FormatInt(ev.before, 10)))
 				boundaryID = hex.EncodeToString(sum[:])
 			}
 			step := rpAcStep{sid: sid, uuid: uuid, rawID: ev.id, boundaryID: boundaryID,
-				stamp: dbcore.DbISOFormat(stamp, x.Db.Loc), model: analytics.DbSvEstSQLArg(pyx.PtQGet(prior.T, "model", nil))}
+				stamp: dbcore.ISOFormat(stamp, x.Db.Loc), model: analytics.DbSvEstSQLArg(pyx.DictGetOr(prior.T, "model", nil))}
 			est, raised := rpAcEstimate(x, ev, after, app.window, app.previous, prior, later, med2)
 			step.est, step.raised = est, raised
 			if est != nil {
-				step.detail = pyx.JsonDumps(pyx.JsonObj{
+				step.detail = pyx.Dumps(pyx.Dict{
 					{K: "basis", V: "pessimistic estimate"}, {K: "compaction_id", V: boundaryID},
 					{K: "net_limit_units", V: est.units}, {K: "own_cost_usd", V: est.own},
 					{K: "continuation_turns", V: est.turns}, {K: "receipt_id", V: app.receiptID},
@@ -256,28 +256,28 @@ func rpAcApplications(x *analytics.AvCtx) []rpAcApp {
 	if _, has := os.LookupEnv(analytics.AvEnvPct); has {
 		return nil
 	}
-	if raw, err := os.ReadFile(advice.AvReceiptsPath(x)); err == nil && !utf8.Valid(raw) {
+	if raw, err := os.ReadFile(advice.ReceiptsPath(x)); err == nil && !utf8.Valid(raw) {
 		analytics.AvRaise("UnicodeDecodeError") // read_text(encoding='utf-8')
 	}
-	rows := advice.AvReceipts(x)
+	rows := advice.Receipts(x)
 	if !rpAcAnyApplied(rows) {
 		return nil // [] or an exception: nothing is booked either way (settings.json unread)
 	}
 	settings := quality.ReadSettingsJSON(x.C.Env)
-	if pyx.PtQGet(rpAcOrDict(pyx.PtQGet(settings, "env", nil)), analytics.AvEnvPct, nil) != nil {
+	if pyx.DictGetOr(rpAcOrDict(pyx.DictGetOr(settings, "env", nil)), analytics.AvEnvPct, nil) != nil {
 		return nil
 	}
 	var apps []rpAcApp
 	for _, receipt := range rows {
-		if st, _ := pyx.JsonObjGet(receipt, "status"); st != "complete" {
+		if st, _ := pyx.DictGet(receipt, "status"); st != "complete" {
 			continue
 		}
-		for _, it := range rpAcIter(pyx.PtQGet(receipt, "items", []any{})) {
-			item, isObj := it.(pyx.JsonObj)
+		for _, it := range rpAcIter(pyx.DictGetOr(receipt, "items", []any{})) {
+			item, isObj := it.(pyx.Dict)
 			if !isObj {
 				analytics.AvRaise("AttributeError")
 			}
-			if k, _ := pyx.JsonObjGet(item, "kind"); k != "autocompact_window" || !pyx.PtQTruthy(pyx.PtQGet(item, "ok", nil)) {
+			if k, _ := pyx.DictGet(item, "kind"); k != "autocompact_window" || !pyx.PtQTruthy(pyx.DictGetOr(item, "ok", nil)) {
 				continue
 			}
 			var app rpAcApp
@@ -298,16 +298,16 @@ func rpAcApplications(x *analytics.AvCtx) []rpAcApp {
 }
 
 // rpAcAnyApplied reports a complete receipt with an ok autocompact_window item (in a list).
-func rpAcAnyApplied(rows []pyx.JsonObj) bool {
+func rpAcAnyApplied(rows []pyx.Dict) bool {
 	for _, r := range rows {
-		if st, _ := pyx.JsonObjGet(r, "status"); st != "complete" {
+		if st, _ := pyx.DictGet(r, "status"); st != "complete" {
 			continue
 		}
-		items, _ := pyx.JsonObjGet(r, "items")
+		items, _ := pyx.DictGet(r, "items")
 		list, _ := items.([]any)
 		for _, it := range list {
-			if item, isObj := it.(pyx.JsonObj); isObj {
-				if k, _ := pyx.JsonObjGet(item, "kind"); k == "autocompact_window" && pyx.PtQTruthy(pyx.PtQGet(item, "ok", nil)) {
+			if item, isObj := it.(pyx.Dict); isObj {
+				if k, _ := pyx.DictGet(item, "kind"); k == "autocompact_window" && pyx.PtQTruthy(pyx.DictGetOr(item, "ok", nil)) {
 					return true
 				}
 			}
@@ -317,51 +317,51 @@ func rpAcAnyApplied(rows []pyx.JsonObj) bool {
 }
 
 // rpAcApplication is the body of _applications' per-item try: keep=false is its `continue`.
-func rpAcApplication(x *analytics.AvCtx, settings pyx.JsonObj, rows []pyx.JsonObj, receipt, item pyx.JsonObj) (rpAcApp, bool) {
-	startV := pyx.PtQGet(item, "applied_at", nil)
+func rpAcApplication(x *analytics.AvCtx, settings pyx.Dict, rows []pyx.Dict, receipt, item pyx.Dict) (rpAcApp, bool) {
+	startV := pyx.DictGetOr(item, "applied_at", nil)
 	if !pyx.PtQTruthy(startV) {
 		startV = rpAcKey(receipt, "ts")
 	}
 	app := rpAcApp{start: rpAcLocalISO(x, startV)}
 	app.window = analytics.AvIntOf(rpAcKey(item, "after"))
 	app.previous = analytics.AvIntOf(rpAcKey(item, "previous_window"))
-	setting := rpAcOrDict(pyx.PtQGet(item, "setting", nil))
-	settingModel := pyx.PtQGet(setting, "model", nil)
-	app.model = pyx.PtQGet(item, "main_model", nil)
+	setting := rpAcOrDict(pyx.DictGetOr(item, "setting", nil))
+	settingModel := pyx.DictGetOr(setting, "model", nil)
+	app.model = pyx.DictGetOr(item, "main_model", nil)
 	var current any
 	if pyx.PtQTruthy(settingModel) {
-		models := rpAcOrDict(pyx.PtQGet(settings, "modelSettings", nil))
+		models := rpAcOrDict(pyx.DictGetOr(settings, "modelSettings", nil))
 		var entry any
 		switch m := settingModel.(type) {
 		case string:
-			entry = pyx.PtQGet(models, m, nil)
-		case []any, pyx.JsonObj:
+			entry = pyx.DictGetOr(models, m, nil)
+		case []any, pyx.Dict:
 			analytics.AvRaise("TypeError") // unhashable key
 		default:
 			// a number or bool never equals a JSON object key (always a str)
 		}
-		current = pyx.PtQGet(rpAcOrDict(entry), "autoCompactWindow", nil)
+		current = pyx.DictGetOr(rpAcOrDict(entry), "autoCompactWindow", nil)
 	} else {
-		current = pyx.PtQGet(settings, "autoCompactWindow", nil)
+		current = pyx.DictGetOr(settings, "autoCompactWindow", nil)
 	}
-	rid := pyx.PtQGet(receipt, "receipt_id", nil)
+	rid := pyx.DictGetOr(receipt, "receipt_id", nil)
 	var itemID any
 	haveID := false
 	for _, r := range rows {
-		if !settingspkg.SsPyEqual(pyx.PtQGet(r, "undo_of", nil), rid) {
+		if !settingspkg.SsPyEqual(pyx.DictGetOr(r, "undo_of", nil), rid) {
 			continue
 		}
 		undone := false
-		for _, it := range rpAcIter(pyx.PtQGet(r, "items", []any{})) {
-			i, isObj := it.(pyx.JsonObj)
+		for _, it := range rpAcIter(pyx.DictGetOr(r, "items", []any{})) {
+			i, isObj := it.(pyx.Dict)
 			if !isObj {
 				analytics.AvRaise("AttributeError")
 			}
-			id := pyx.PtQGet(i, "id", nil)
+			id := pyx.DictGetOr(i, "id", nil)
 			if !haveID {
 				itemID, haveID = rpAcKey(item, "id"), true
 			}
-			if settingspkg.SsPyEqual(id, itemID) && pyx.PtQTruthy(pyx.PtQGet(i, "ok", nil)) {
+			if settingspkg.SsPyEqual(id, itemID) && pyx.PtQTruthy(pyx.DictGetOr(i, "ok", nil)) {
 				undone = true
 				break
 			}
@@ -382,8 +382,8 @@ func rpAcApplication(x *analytics.AvCtx, settings pyx.JsonObj, rows []pyx.JsonOb
 }
 
 // rpAcKey is d[k] (KeyError when missing).
-func rpAcKey(d pyx.JsonObj, k string) any {
-	v, has := pyx.JsonObjGet(d, k)
+func rpAcKey(d pyx.Dict, k string) any {
+	v, has := pyx.DictGet(d, k)
 	if !has {
 		analytics.AvRaise("KeyError")
 	}
@@ -391,11 +391,11 @@ func rpAcKey(d pyx.JsonObj, k string) any {
 }
 
 // rpAcOrDict is (v or {}) for a value .get is called on (AttributeError otherwise).
-func rpAcOrDict(v any) pyx.JsonObj {
+func rpAcOrDict(v any) pyx.Dict {
 	if !pyx.PtQTruthy(v) {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	o, isObj := v.(pyx.JsonObj)
+	o, isObj := v.(pyx.Dict)
 	if !isObj {
 		analytics.AvRaise("AttributeError")
 	}
@@ -413,7 +413,7 @@ func rpAcIter(v any) []any {
 			return nil
 		}
 		return []any{x[:1]}
-	case pyx.JsonObj:
+	case pyx.Dict:
 		if len(x) == 0 {
 			return nil
 		}
@@ -441,7 +441,7 @@ func rpAcISO(x *analytics.AvCtx, s string, loc *time.Location) int64 {
 		analytics.AvRaise("ValueError")
 	case quality.PtQISOOK:
 	default:
-		pyx.PtQFail("autocompact timestamp this port does not judge")
+		pyx.Fail("autocompact timestamp this port does not judge")
 	}
 	if analytics.AvISOAwareRe().MatchString(s) {
 		if t, ok := analytics.AvParseAware(s); ok {
@@ -452,7 +452,7 @@ func rpAcISO(x *analytics.AvCtx, s string, loc *time.Location) int64 {
 			return t.UnixMicro()
 		}
 	}
-	pyx.PtQFail("autocompact timestamp this port does not parse")
+	pyx.Fail("autocompact timestamp this port does not parse")
 	return 0
 }
 
@@ -464,7 +464,7 @@ func rpAcAutoBoundaries(x *analytics.AvCtx, path string) ([]rpAcBoundary, bool) 
 		return nil, false
 	}
 	var f io.ReadCloser
-	each := collect.ColEachRawLine
+	each := collect.EachRawLine
 	if st.Size() > transcript.LargeBytes {
 		// open_transcript reads it through the transcript index: every indexed record.
 		f, err = quality.ColTSOpenIndexed(path)
@@ -503,23 +503,23 @@ func rpAcAutoBoundaries(x *analytics.AvCtx, path string) ([]rpAcBoundary, bool) 
 
 // rpAcBoundaryOf is one line of _automatic_boundaries' loop (keep=false: `continue`).
 func rpAcBoundaryOf(x *analytics.AvCtx, line string) (rpAcBoundary, bool) {
-	v, err := pyx.JsonLoads(line)
+	v, err := pyx.Loads(line)
 	if err == pyx.ErrPyJSONUnsure {
-		pyx.PtQFail("autocompact_boundary_json")
+		pyx.Fail("autocompact_boundary_json")
 	}
 	if err != nil {
 		analytics.AvRaise("ValueError")
 	}
-	row, isObj := v.(pyx.JsonObj)
+	row, isObj := v.(pyx.Dict)
 	if !isObj {
 		analytics.AvRaise("AttributeError")
 	}
-	if pyx.PtQGet(row, "type", nil) != "system" || pyx.PtQGet(row, "subtype", nil) != "compact_boundary" ||
-		pyx.PtQTruthy(pyx.PtQGet(row, "isSidechain", nil)) {
+	if pyx.DictGetOr(row, "type", nil) != "system" || pyx.DictGetOr(row, "subtype", nil) != "compact_boundary" ||
+		pyx.PtQTruthy(pyx.DictGetOr(row, "isSidechain", nil)) {
 		return rpAcBoundary{}, false
 	}
-	meta := rpAcOrDict(pyx.PtQGet(row, "compactMetadata", nil))
-	if pyx.PtQGet(meta, "trigger", nil) != "auto" {
+	meta := rpAcOrDict(pyx.DictGetOr(row, "compactMetadata", nil))
+	if pyx.DictGetOr(meta, "trigger", nil) != "auto" {
 		return rpAcBoundary{}, false
 	}
 	// _utc_naive(row['timestamp']): str(value), 'Z' -> '+00:00'; a naive value stays as is.
@@ -527,20 +527,20 @@ func rpAcBoundaryOf(x *analytics.AvCtx, line string) (rpAcBoundary, bool) {
 	switch ts := rpAcKey(row, "timestamp").(type) {
 	case string:
 		s = ts
-	case nil, bool, []any, pyx.JsonObj:
+	case nil, bool, []any, pyx.Dict:
 		analytics.AvRaise("ValueError") // "None", "True", a repr
 	default:
-		pyx.PtQFail("autocompact_boundary_numeric_timestamp") // str() of a number may parse
+		pyx.Fail("autocompact_boundary_numeric_timestamp") // str() of a number may parse
 	}
 	b := rpAcBoundary{stamp: rpAcISO(x, strings.ReplaceAll(s, "Z", "+00:00"), time.UTC)}
 	b.before = analytics.AvIntOf(rpAcKey(meta, "preTokens"))
-	if post := pyx.PtQGet(meta, "postTokens", nil); post != nil {
+	if post := pyx.DictGetOr(meta, "postTokens", nil); post != nil {
 		b.after, b.hasAfter = analytics.AvIntOf(post), true
 	}
-	if u := pyx.PtQGet(row, "uuid", nil); pyx.PtQTruthy(u) {
+	if u := pyx.DictGetOr(row, "uuid", nil); pyx.PtQTruthy(u) {
 		str, ok := pyx.StrScalar(u)
 		if !ok {
-			pyx.PtQFail("autocompact_boundary_uuid_container")
+			pyx.Fail("autocompact_boundary_uuid_container")
 		}
 		b.id = str
 	}
@@ -559,7 +559,7 @@ func rpAcEstimate(x *analytics.AvCtx, ev rpAcBoundary, after, window, previous i
 		diff = -diff
 	}
 	if diff >= rpAcMaxExact || window >= rpAcMaxExact || before >= rpAcMaxExact {
-		pyx.PtQFail("autocompact_tokens_beyond_float")
+		pyx.Fail("autocompact_tokens_beyond_float")
 	}
 	if float64(diff) > float64(float64(window)*.1) {
 		return nil, false
@@ -589,7 +589,7 @@ func rpAcEstimateBody(x *analytics.AvCtx, stamp, before, after int64, prior anal
 		return nil
 	}
 	lifetime := 300.0
-	if analytics.AvIntOr0(pyx.PtQGet(prior.T, "cache_creation_1h", nil)) != 0 {
+	if analytics.AvIntOr0(pyx.DictGetOr(prior.T, "cache_creation_1h", nil)) != 0 {
 		lifetime = 3600
 	}
 	gap := float64(stamp-prior.Us) / 1e6 // timedelta.total_seconds()
@@ -606,7 +606,7 @@ func rpAcEstimateBody(x *analytics.AvCtx, stamp, before, after int64, prior anal
 		rate = rpAcRate(card, "cache_read")
 	}
 	var nextWrite float64
-	if analytics.AvIntOr0(pyx.PtQGet(turns[0].T, "cache_creation_1h", nil)) != 0 {
+	if analytics.AvIntOr0(pyx.DictGetOr(turns[0].T, "cache_creation_1h", nil)) != 0 {
 		nextIn := rpAcRate(next, "input")
 		if nextWrite, has = next["cache_write_1h"]; !has {
 			nextWrite = float64(nextIn * 2)
@@ -628,7 +628,7 @@ func rpAcEstimateBody(x *analytics.AvCtx, stamp, before, after int64, prior anal
 	units := float64(float64(-(requestCost+outputCost))*1000000)/cardIn - float64(rebuildCost*1000000)/nextIn
 	var tokens int64
 	for _, t := range turns {
-		actual := min(before-after, max(0, analytics.AvIntOr0(pyx.PtQGet(t.T, "cache_read", nil))))
+		actual := min(before-after, max(0, analytics.AvIntOr0(pyx.DictGetOr(t.T, "cache_read", nil))))
 		full := t.Context
 		if full == 0 {
 			full = before // int(turn.get('context') or before)
@@ -662,7 +662,7 @@ func rpAcRate(card map[string]float64, key string) float64 {
 // rpAcWrite is refresh_bookings from its CREATE TABLE on, on the _init_trends_db connection.
 // A database error, a failed verification or an exception the planner recorded stops it
 // (refresh_if_allowed swallows them); closing the connection rolls back an open transaction.
-func rpAcWrite(c *dbcore.DbCtx, steps []rpAcStep) {
+func rpAcWrite(c *dbcore.Ctx, steps []rpAcStep) {
 	conn, err := store.ColConnectTrendsErr(c.TrendsDB)
 	if err != nil {
 		return
@@ -679,7 +679,7 @@ func rpAcWrite(c *dbcore.DbCtx, steps []rpAcStep) {
 }
 
 // rpAcStepRun is one boundary from the overlap check on: false stops the refresh.
-func rpAcStepRun(conn *platform.SqlDB, st *rpAcStep) bool {
+func rpAcStepRun(conn *platform.SQLDB, st *rpAcStep) bool {
 	overlap, ok := rpAcManualOverlap(conn, st.sid, st.uuid, st.rawID)
 	if !ok {
 		return false
@@ -730,7 +730,7 @@ func rpAcStepRun(conn *platform.SqlDB, st *rpAcStep) bool {
 }
 
 // rpAcBook is the BEGIN IMMEDIATE try block: false is a raise (the caller rolls back).
-func rpAcBook(conn *platform.SqlDB, st *rpAcStep) bool {
+func rpAcBook(conn *platform.SQLDB, st *rpAcStep) bool {
 	e := st.est
 	old, err := conn.QueryRow(rpAcReceiptSQL, st.uuid, st.boundaryID)
 	if err != nil {
@@ -772,14 +772,14 @@ func rpAcBook(conn *platform.SqlDB, st *rpAcStep) bool {
 
 // rpAcManualOverlap is _manual_overlap(conn, sid, session_uuid, boundary_id): ok=false where
 // it raises (a database error, or re.search on a truthy detail that is not a str).
-func rpAcManualOverlap(conn *platform.SqlDB, sid, uuid, boundaryID string) (overlap, ok bool) {
+func rpAcManualOverlap(conn *platform.SQLDB, sid, uuid, boundaryID string) (overlap, ok bool) {
 	rows, err := conn.Query(rpAcOverlapSQL, sid, uuid, sid, uuid)
 	if err != nil {
 		return false, false
 	}
 	for _, r := range rows {
 		detail := ""
-		if dbcore.DbPricingSQLTruthy(r[0]) {
+		if dbcore.PricingSQLTruthy(r[0]) {
 			s, isStr := r[0].(string)
 			if !isStr {
 				return false, false // TypeError

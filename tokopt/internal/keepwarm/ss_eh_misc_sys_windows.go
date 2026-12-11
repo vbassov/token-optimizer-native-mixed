@@ -97,7 +97,7 @@ func SsWinOwnerIsGone(pid int64) bool {
 		return false
 	}
 	if pid > 0xFFFFFFFF {
-		pyx.PtQFail("owner pid wider than a DWORD") // ctypes' masking vs ArgumentError: not pinned
+		pyx.Fail("owner pid wider than a DWORD") // ctypes' masking vs ArgumentError: not pinned
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {

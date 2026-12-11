@@ -27,7 +27,7 @@ const (
 )
 
 // DbWritePaths is {DASHBOARD_PATH, legacy_dashboard}, DASHBOARD_PATH first.
-func DbWritePaths(c *dbcore.DbCtx) []string {
+func DbWritePaths(c *dbcore.Ctx) []string {
 	legacy := filepath.Join(c.RuntimeDir, "_backups", "token-optimizer", "dashboard.html")
 	if strings.EqualFold(filepath.Clean(legacy), filepath.Clean(c.DashboardPath)) {
 		return []string{c.DashboardPath}
@@ -51,7 +51,7 @@ func DbReplaceFile(path, pattern, content string) bool {
 
 // DbWriteDashboard writes the page and then the sidecars; ok=false when no
 // path could be written.
-func DbWriteDashboard(c *dbcore.DbCtx, html, version string) (string, bool) {
+func DbWriteDashboard(c *dbcore.Ctx, html, version string) (string, bool) {
 	text := strings.ReplaceAll(html, "\n", "\r\n")
 	paths := DbWritePaths(c)
 	wrote := false
@@ -63,7 +63,7 @@ func DbWriteDashboard(c *dbcore.DbCtx, html, version string) (string, bool) {
 	if !wrote {
 		return "", false
 	}
-	meta := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: version}, {K: "shape", V: DbShapeMarker}}, true, false)
+	meta := pyx.Dumps(pyx.Dict{{K: "version", V: version}, {K: "shape", V: DbShapeMarker}}, true, false)
 	for _, p := range paths {
 		if _, err := os.Stat(p); err == nil {
 			DbReplaceFile(DbMetaPath(p), ".dashmeta-*.tmp", meta)
@@ -103,7 +103,7 @@ func DbOnDiskIsNewer(html, version string) bool {
 	if err != nil || st.Size() < DbMinValidBytes {
 		return false
 	}
-	f := platform.PtQReadJSON(DbMetaPath(html), false)
+	f := platform.ReadJSONOrSkip(DbMetaPath(html), false)
 	if f.State != platform.JsonFileOK {
 		return false
 	}
@@ -113,7 +113,7 @@ func DbOnDiskIsNewer(html, version string) bool {
 }
 
 // DbThrottled: a quiet, unforced build skips a page younger than 60 s.
-func DbThrottled(c *dbcore.DbCtx) bool {
+func DbThrottled(c *dbcore.Ctx) bool {
 	if !c.Quiet || c.Force {
 		return false
 	}

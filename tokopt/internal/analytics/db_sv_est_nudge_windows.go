@@ -56,12 +56,12 @@ const (
 
 // dbSvEstNudgeAutoCompact reports whether row is a compact boundary the user did not ask
 // for. A boundary without a trigger counts as automatic: it cannot show the user acted.
-func dbSvEstNudgeAutoCompact(row pyx.JsonObj) bool {
-	if pyx.PtQGet(row, "type", nil) != "system" || pyx.PtQGet(row, "subtype", nil) != "compact_boundary" {
+func dbSvEstNudgeAutoCompact(row pyx.Dict) bool {
+	if pyx.DictGetOr(row, "type", nil) != "system" || pyx.DictGetOr(row, "subtype", nil) != "compact_boundary" {
 		return false
 	}
-	meta, _ := pyx.PtQGet(row, "compactMetadata", nil).(pyx.JsonObj)
-	return meta == nil || pyx.PtQGet(meta, "trigger", nil) != "manual"
+	meta, _ := pyx.DictGetOr(row, "compactMetadata", nil).(pyx.Dict)
+	return meta == nil || pyx.DictGetOr(meta, "trigger", nil) != "manual"
 }
 
 // dbSvEstNudgeAbort is an exception that reaches resolve's outer `except Exception`.
@@ -71,7 +71,7 @@ func dbSvEstNudgeRaise(class string) { panic(dbSvEstNudgeAbort{class}) }
 
 // dbSvEstNudge carries one resolve run.
 type dbSvEstNudge struct {
-	c   *dbcore.DbCtx
+	c   *dbcore.Ctx
 	now float64
 }
 
@@ -88,24 +88,24 @@ type dbSvEstNudgeEvent struct {
 }
 
 type dbSvEstNudged struct {
-	rows []pyx.JsonObj
+	rows []pyx.Dict
 	end  float64
 }
 
 type dbSvEstNudgeOutcome struct {
 	status   string
 	action   any
-	requests []pyx.JsonObj
+	requests []pyx.Dict
 }
 
 // dbSvEstNudgeResolve mirrors nudge_followthrough.resolve(facade, conn).
-func dbSvEstNudgeResolve(c *dbcore.DbCtx) {
+func dbSvEstNudgeResolve(c *dbcore.Ctx) {
 	conn, err := store.ColConnectTrendsErr(c.TrendsDB)
 	if err != nil {
-		pyx.PtQFail("db_sv_est_nudge_conn") // the summary's own connection is open in Python
+		pyx.Fail("db_sv_est_nudge_conn") // the summary's own connection is open in Python
 	}
 	defer conn.Close()
-	n := &dbSvEstNudge{c: c, now: dbcore.DbEpoch(c.Now())}
+	n := &dbSvEstNudge{c: c, now: dbcore.Epoch(c.Now())}
 	if a, aborted := platform.CatchAs[dbSvEstNudgeAbort](func() { n.run(conn) }); aborted {
 		_ = conn.Rollback()
 		n.diag(a.class)
@@ -120,13 +120,13 @@ func dbSvEstNudgeCheck(err error) {
 }
 
 func dbSvEstNudgeClass(err error) string {
-	if cls := codemap.CmDBClass(err); cls != "" {
+	if cls := codemap.DBClass(err); cls != "" {
 		return cls
 	}
 	return platform.SsMisc2PyErrName(err)
 }
 
-func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
+func (n *dbSvEstNudge) run(conn *platform.SQLDB) {
 	_, err := conn.Exec(store.TrendsNudgeEventsSQL)
 	dbSvEstNudgeCheck(err)
 	dbSvEstNudgeCheck(conn.Commit())
@@ -135,7 +135,7 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 	dbSvEstNudgeCheck(err)
 	var events []*dbSvEstNudgeEvent
 	for _, r := range res {
-		if !dbcore.DbPricingSQLTruthy(r[4]) {
+		if !dbcore.PricingSQLTruthy(r[4]) {
 			continue
 		}
 		ep, ok := n.epoch(r[2])
@@ -144,11 +144,11 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 		}
 		path, isStr := r[4].(string)
 		if !isStr {
-			pyx.PtQFail("db_sv_est_nudge_path_type") // Path(non-str): TypeError
+			pyx.Fail("db_sv_est_nudge_path_type") // Path(non-str): TypeError
 		}
 		id, isInt := r[0].(int64)
 		if !isInt {
-			pyx.PtQFail("db_sv_est_nudge_id_type")
+			pyx.Fail("db_sv_est_nudge_id_type")
 		}
 		p := keepwarm.DkModPathOf(path).Str
 		parent := filepath.Dir(p)
@@ -208,7 +208,7 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 		}
 		indexes[pr.key] = starts
 	}
-	successors := map[string][]pyx.JsonObj{}
+	successors := map[string][]pyx.Dict{}
 	prepared := map[int64]dbSvEstNudgeOutcome{}
 	claimedSessions := map[string]bool{}
 	sort.SliceStable(events, func(i, j int) bool { // key=(epoch or 0, id), reverse=True
@@ -226,7 +226,7 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 		out := n.classify(nd.rows, e.ts, nil)
 		if out.status == "pending" {
 			next := n.nextSession(e.pathKey, e.tsEpoch, nd.end, indexes[e.parentKy])
-			var nextRows []pyx.JsonObj
+			var nextRows []pyx.Dict
 			if next != "" && n.now-nd.end >= 1800 { // _session_ended
 				if _, cached := successors[next]; !cached {
 					rows, err := n.successorRows(next)
@@ -271,16 +271,16 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 		if pyx.PtQTruthy(out.action) {
 			claimed[key] = true
 		}
-		if out.status == "followed" && len(out.requests) > 0 && dbcore.DbPricingSQLTruthy(e.before) && !duplicate {
+		if out.status == "followed" && len(out.requests) > 0 && dbcore.PricingSQLTruthy(e.before) && !duplicate {
 			after := dbSvEstNudgeContext(out.requests[0])
-			before, ok := dbcore.DbPricingIntStrict(e.before)
+			before, ok := dbcore.PricingIntStrict(e.before)
 			if !ok {
 				dbSvEstNudgeRaise("ValueError") // int() of a str that is no int, or of NaN
 			}
 			delta := max(0, before-after)
 			for _, m := range out.requests {
-				if n.priced(pyx.PtQGet(m, "model", nil)) {
-					cost += dbcore.DbPricingModelCost(n.c, pyx.PtQGet(m, "model", nil).(string), 0, 0, delta, 0, "", nil, nil, false)
+				if n.priced(pyx.DictGetOr(m, "model", nil)) {
+					cost += dbcore.PricingModelCost(n.c, pyx.DictGetOr(m, "model", nil).(string), 0, 0, delta, 0, "", nil, nil, false)
 					tokens += delta
 				}
 			}
@@ -314,7 +314,7 @@ func (n *dbSvEstNudge) run(conn *platform.SqlDB) {
 // revalidate checks once, under the current rule, every credit booked under an older one:
 // a credit whose action was an automatic compaction is deleted and its nudge marked
 // ignored. A credit whose transcript cannot be read is kept (nothing proves it wrong).
-func (n *dbSvEstNudge) revalidate(conn *platform.SqlDB) {
+func (n *dbSvEstNudge) revalidate(conn *platform.SQLDB) {
 	cols, err := conn.Query("SELECT name FROM pragma_table_info('nudge_events')")
 	dbSvEstNudgeCheck(err)
 	hasRule := false
@@ -342,7 +342,7 @@ func (n *dbSvEstNudge) revalidate(conn *platform.SqlDB) {
 		stamps := map[string]bool{}
 		if rows, err := n.revalidateRows(path); err == nil {
 			for _, row := range rows {
-				if ts, ok := pyx.PtQGet(row, "timestamp", nil).(string); ok && dbSvEstNudgeAutoCompact(row) {
+				if ts, ok := pyx.DictGetOr(row, "timestamp", nil).(string); ok && dbSvEstNudgeAutoCompact(row) {
 					stamps[ts] = true
 				}
 			}
@@ -368,7 +368,7 @@ func (n *dbSvEstNudge) revalidate(conn *platform.SqlDB) {
 // revalidateRows is rows(path) for revalidate: a transcript the port cannot read exactly
 // (invalid UTF-8, an unsure JSON line) counts as unreadable, so its credit is kept and its
 // rule stamped, instead of failing the savings summary on every build.
-func (n *dbSvEstNudge) revalidateRows(path string) (rows []pyx.JsonObj, err error) {
+func (n *dbSvEstNudge) revalidateRows(path string) (rows []pyx.Dict, err error) {
 	why := pyx.AvWhy
 	if platform.CatchSkip(func() { rows, err = n.rows(path) }) != nil {
 		pyx.AvWhy = why
@@ -382,7 +382,7 @@ var errDbSvEstNudgeUnsure = errors.New("transcript not readable exactly")
 // DbSvEstSQLArg is a decoded JSON value as sqlite3 binds it (a JSON number is an int or float).
 func DbSvEstSQLArg(v any) any {
 	if x, isNum := v.(json.Number); isNum {
-		n, _ := pyx.PtQNumOf(x)
+		n, _ := pyx.NumOf(x)
 		return n.Value()
 	}
 	return v
@@ -395,14 +395,14 @@ func (n *dbSvEstNudge) priced(model any) bool {
 	}
 	s, isStr := model.(string)
 	if !isStr {
-		pyx.PtQFail("db_sv_est_nudge_model_type")
+		pyx.Fail("db_sv_est_nudge_model_type")
 	}
-	return dbcore.DbPricingIsPriced(n.c, s, "")
+	return dbcore.PricingIsPriced(n.c, s, "")
 }
 
 // oldCredit runs the "existing compaction credits take precedence" check: "credited" when a
 // credit lies within 120 s of the action, skip=true with the exception class when it raises.
-func (n *dbSvEstNudge) oldCredit(conn *platform.SqlDB, sid, action any) (string, bool) {
+func (n *dbSvEstNudge) oldCredit(conn *platform.SQLDB, sid, action any) (string, bool) {
 	var actionEp *float64 // _epoch(action) or 0, evaluated only when a row is compared
 	arg := DbSvEstSQLArg(sid)
 	for _, q := range []string{
@@ -438,7 +438,7 @@ func (n *dbSvEstNudge) oldCredit(conn *platform.SqlDB, sid, action any) (string,
 // epoch is nudge_followthrough._epoch(value): ok=false for None.
 func (n *dbSvEstNudge) epoch(v any) (float64, bool) {
 	switch x := v.(type) {
-	case nil, bool, []any, pyx.JsonObj:
+	case nil, bool, []any, pyx.Dict:
 		return 0, false // "None" / "True" / a repr: ValueError
 	case string:
 		ep, st := quality.IsoEpoch(n.c.Env, strings.ReplaceAll(x, "Z", "+00:00"), false)
@@ -448,9 +448,9 @@ func (n *dbSvEstNudge) epoch(v any) (float64, bool) {
 		case quality.PtQISOInvalid:
 			return 0, false
 		}
-		pyx.PtQFail("db_sv_est_nudge_timestamp_unsure")
+		pyx.Fail("db_sv_est_nudge_timestamp_unsure")
 	}
-	pyx.PtQFail("db_sv_est_nudge_timestamp_type") // str() of a number may parse as a basic-format date
+	pyx.Fail("db_sv_est_nudge_timestamp_type") // str() of a number may parse as a basic-format date
 	return 0, false
 }
 
@@ -458,7 +458,7 @@ func (n *dbSvEstNudge) epoch(v any) (float64, bool) {
 // rounded half-even, as _PyTime_ObjectToTimeval does).
 func DbSvEstFromTimestampISO(ep float64, loc *time.Location) string {
 	if ep != ep || math.IsInf(ep, 0) || math.Abs(ep) > 1e14 {
-		pyx.PtQFail("db_sv_est_nudge_fromtimestamp_range")
+		pyx.Fail("db_sv_est_nudge_fromtimestamp_range")
 	}
 	intpart, frac := math.Modf(ep)
 	us := math.RoundToEven(frac * 1e6)
@@ -469,27 +469,27 @@ func DbSvEstFromTimestampISO(ep float64, loc *time.Location) string {
 		us += 1e6
 		intpart--
 	}
-	return dbcore.DbISOFormat(time.Unix(int64(intpart), int64(us)*1000), loc)
+	return dbcore.ISOFormat(time.Unix(int64(intpart), int64(us)*1000), loc)
 }
 
 // ---- transcripts ---------------------------------------------------------------------------
 
 // rows is nudge_followthrough._rows(path): dict rows whose isSidechain is falsy.
-func (n *dbSvEstNudge) rows(path string) ([]pyx.JsonObj, error) {
+func (n *dbSvEstNudge) rows(path string) ([]pyx.Dict, error) {
 	raw, err := os.ReadFile(keepwarm.DkModPathOf(path).Str)
 	if err != nil {
 		return nil, err
 	}
 	if !utf8.Valid(raw) {
-		pyx.PtQFail("db_sv_est_nudge_transcript_bytes") // errors='replace' would rewrite them
+		pyx.Fail("db_sv_est_nudge_transcript_bytes") // errors='replace' would rewrite them
 	}
-	var out []pyx.JsonObj
+	var out []pyx.Dict
 	for _, line := range keepwarm.DkModTextLines(string(raw)) {
-		v, jerr := pyx.JsonLoads(line)
+		v, jerr := pyx.Loads(line)
 		if jerr == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("db_sv_est_nudge_transcript_json")
+			pyx.Fail("db_sv_est_nudge_transcript_json")
 		}
-		if row, isObj := v.(pyx.JsonObj); jerr == nil && isObj && !pyx.PtQTruthy(pyx.PtQGet(row, "isSidechain", nil)) {
+		if row, isObj := v.(pyx.Dict); jerr == nil && isObj && !pyx.PtQTruthy(pyx.DictGetOr(row, "isSidechain", nil)) {
 			out = append(out, row)
 		}
 	}
@@ -498,16 +498,16 @@ func (n *dbSvEstNudge) rows(path string) ([]pyx.JsonObj, error) {
 
 // nudgedRows is _nudged_rows(path, stamp): the rows from the nudge on plus the newest row,
 // and the session's last timestamp (nil for None).
-func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) ([]pyx.JsonObj, *float64, error) {
+func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) ([]pyx.Dict, *float64, error) {
 	rows, err := n.rows(path)
 	if err != nil {
 		return nil, nil, err
 	}
-	var kept []pyx.JsonObj
+	var kept []pyx.Dict
 	var end *float64
-	var newest pyx.JsonObj
+	var newest pyx.Dict
 	for _, row := range rows {
-		ts, ok := n.epoch(pyx.PtQGet(row, "timestamp", nil))
+		ts, ok := n.epoch(pyx.DictGetOr(row, "timestamp", nil))
 		if !ok {
 			continue
 		}
@@ -520,7 +520,7 @@ func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) ([]pyx.JsonObj, *f
 		}
 	}
 	if newest != nil {
-		ts, ok := n.epoch(pyx.PtQGet(newest, "timestamp", nil))
+		ts, ok := n.epoch(pyx.DictGetOr(newest, "timestamp", nil))
 		if !ok {
 			ts = 0
 		}
@@ -532,7 +532,7 @@ func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) ([]pyx.JsonObj, *f
 }
 
 // successorRows is _successor_rows(path).
-func (n *dbSvEstNudge) successorRows(path string) ([]pyx.JsonObj, error) {
+func (n *dbSvEstNudge) successorRows(path string) ([]pyx.Dict, error) {
 	rows, err := n.rows(path)
 	if err != nil {
 		return nil, err
@@ -540,7 +540,7 @@ func (n *dbSvEstNudge) successorRows(path string) ([]pyx.JsonObj, error) {
 	r := &dbSvEstNudgeReq{seen: map[string]bool{}}
 	for i, row := range rows {
 		r.add(row)
-		if pyx.PtQGet(row, "type", nil) == "assistant" && len(r.out) >= dbSvEstNudgeMaxRequests {
+		if pyx.DictGetOr(row, "type", nil) == "assistant" && len(r.out) >= dbSvEstNudgeMaxRequests {
 			return rows[:i+1], nil
 		}
 	}
@@ -603,7 +603,7 @@ func (n *dbSvEstNudge) start(path string) (*float64, error) {
 		return nil, err
 	}
 	for _, row := range rows {
-		if ts, ok := n.epoch(pyx.PtQGet(row, "timestamp", nil)); ok {
+		if ts, ok := n.epoch(pyx.DictGetOr(row, "timestamp", nil)); ok {
 			return &ts, nil
 		}
 	}
@@ -631,25 +631,25 @@ func (n *dbSvEstNudge) nextSession(current string, stamp, end float64, starts ma
 // ---- classify --------------------------------------------------------------------------------
 
 // dbSvEstNudgeContext is _context(message).
-func dbSvEstNudgeContext(message pyx.JsonObj) int64 {
-	u := pyx.PtQGet(message, "usage", nil)
+func dbSvEstNudgeContext(message pyx.Dict) int64 {
+	u := pyx.DictGetOr(message, "usage", nil)
 	if !pyx.PtQTruthy(u) {
 		return 0
 	}
-	usage, isObj := u.(pyx.JsonObj)
+	usage, isObj := u.(pyx.Dict)
 	if !isObj {
 		return 0 // .get: AttributeError
 	}
 	var sum int64
 	for _, k := range []string{"input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"} {
-		v := pyx.PtQGet(usage, k, nil)
+		v := pyx.DictGetOr(usage, k, nil)
 		if !pyx.PtQTruthy(v) {
 			continue
 		}
-		if num, isNum := pyx.PtQNumOf(v); isNum && num.IsF && (num.F != num.F || math.IsInf(num.F, 0)) {
+		if num, isNum := pyx.NumOf(v); isNum && num.IsF && (num.F != num.F || math.IsInf(num.F, 0)) {
 			return 0 // ValueError / OverflowError
 		}
-		i, ok := dbcore.DbPricingIntStrict(v)
+		i, ok := dbcore.PricingIntStrict(v)
 		if !ok {
 			return 0
 		}
@@ -659,31 +659,31 @@ func dbSvEstNudgeContext(message pyx.JsonObj) int64 {
 }
 
 // dbSvEstNudgeIdent is _ident(row, message): ok=false for _MISSING (unhashable).
-func dbSvEstNudgeIdent(row, message pyx.JsonObj) (string, bool) {
-	v := pyx.PtQGet(message, "id", nil)
+func dbSvEstNudgeIdent(row, message pyx.Dict) (string, bool) {
+	v := pyx.DictGetOr(message, "id", nil)
 	if !pyx.PtQTruthy(v) {
-		v = pyx.PtQGet(row, "uuid", nil)
+		v = pyx.DictGetOr(row, "uuid", nil)
 	}
 	switch v.(type) {
-	case []any, pyx.JsonObj:
+	case []any, pyx.Dict:
 		return "", false
 	}
 	return keepwarm.DbCacheHashKey(v), true
 }
 
-func dbSvEstNudgeMessage(row pyx.JsonObj) (pyx.JsonObj, bool) {
-	m, ok := pyx.PtQGet(row, "message", nil).(pyx.JsonObj)
+func dbSvEstNudgeMessage(row pyx.Dict) (pyx.Dict, bool) {
+	m, ok := pyx.DictGetOr(row, "message", nil).(pyx.Dict)
 	return m, ok
 }
 
 // dbSvEstNudgeReq is _requests(rows) built one row at a time.
 type dbSvEstNudgeReq struct {
 	seen map[string]bool
-	out  []pyx.JsonObj
+	out  []pyx.Dict
 }
 
-func (r *dbSvEstNudgeReq) add(row pyx.JsonObj) {
-	if len(r.out) >= dbSvEstNudgeMaxRequests || pyx.PtQGet(row, "type", nil) != "assistant" {
+func (r *dbSvEstNudgeReq) add(row pyx.Dict) {
+	if len(r.out) >= dbSvEstNudgeMaxRequests || pyx.DictGetOr(row, "type", nil) != "assistant" {
 		return
 	}
 	message, ok := dbSvEstNudgeMessage(row)
@@ -701,7 +701,7 @@ func (r *dbSvEstNudgeReq) add(row pyx.JsonObj) {
 }
 
 // classify is nudge_followthrough.classify(rows, emitted, new_rows).
-func (n *dbSvEstNudge) classify(rows []pyx.JsonObj, emitted any, newRows []pyx.JsonObj) dbSvEstNudgeOutcome {
+func (n *dbSvEstNudge) classify(rows []pyx.Dict, emitted any, newRows []pyx.Dict) dbSvEstNudgeOutcome {
 	stamp, ok := n.epoch(emitted)
 	if !ok {
 		return dbSvEstNudgeOutcome{status: "pending"}
@@ -709,27 +709,27 @@ func (n *dbSvEstNudge) classify(rows []pyx.JsonObj, emitted any, newRows []pyx.J
 	replies := 0
 	var action any
 	haveAction := false
-	var following []pyx.JsonObj
+	var following []pyx.Dict
 	seen := map[string]bool{}
 	for _, row := range rows {
-		ts, ok := n.epoch(pyx.PtQGet(row, "timestamp", nil))
+		ts, ok := n.epoch(pyx.DictGetOr(row, "timestamp", nil))
 		if !ok || ts < stamp {
 			continue
 		}
-		typ := pyx.PtQGet(row, "type", nil)
-		boundary := typ == "system" && pyx.PtQGet(row, "subtype", nil) == "compact_boundary"
+		typ := pyx.DictGetOr(row, "type", nil)
+		boundary := typ == "system" && pyx.DictGetOr(row, "subtype", nil) == "compact_boundary"
 		if !haveAction {
 			if boundary {
 				if dbSvEstNudgeAutoCompact(row) {
 					return dbSvEstNudgeOutcome{status: "ignored"} // Claude Code compacted on its own
 				}
-				action, haveAction = pyx.PtQGet(row, "timestamp", nil), true
+				action, haveAction = pyx.DictGetOr(row, "timestamp", nil), true
 				continue
 			}
 			message, hasMsg := dbSvEstNudgeMessage(row)
 			if typ == "user" && hasMsg {
-				if s, isStr := pyx.PtQGet(message, "content", nil).(string); isStr && pyx.StripSpace(s) == "/clear" {
-					action, haveAction = pyx.PtQGet(row, "timestamp", nil), true
+				if s, isStr := pyx.DictGetOr(message, "content", nil).(string); isStr && pyx.StripSpace(s) == "/clear" {
+					action, haveAction = pyx.DictGetOr(row, "timestamp", nil), true
 					continue
 				}
 			}
@@ -774,7 +774,7 @@ func (n *dbSvEstNudge) classify(rows []pyx.JsonObj, emitted any, newRows []pyx.J
 	if len(newRows) > 0 {
 		end := 0.0 // max((_epoch(ts) or 0 for r in rows), default=0)
 		for i, r := range rows {
-			ts, ok := n.epoch(pyx.PtQGet(r, "timestamp", nil))
+			ts, ok := n.epoch(pyx.DictGetOr(r, "timestamp", nil))
 			if !ok {
 				ts = 0
 			}
@@ -784,7 +784,7 @@ func (n *dbSvEstNudge) classify(rows []pyx.JsonObj, emitted any, newRows []pyx.J
 		}
 		start := math.Inf(1)
 		for _, r := range newRows {
-			ts, ok := n.epoch(pyx.PtQGet(r, "timestamp", nil))
+			ts, ok := n.epoch(pyx.DictGetOr(r, "timestamp", nil))
 			if !ok || ts == 0 {
 				ts = math.Inf(1)
 			}
@@ -799,7 +799,7 @@ func (n *dbSvEstNudge) classify(rows []pyx.JsonObj, emitted any, newRows []pyx.J
 		for _, r := range newRows {
 			req.add(r)
 		}
-		return dbSvEstNudgeOutcome{"followed", pyx.PtQGet(newRows[0], "timestamp", nil), req.out}
+		return dbSvEstNudgeOutcome{"followed", pyx.DictGetOr(newRows[0], "timestamp", nil), req.out}
 	}
 	return dbSvEstNudgeOutcome{status: "pending"}
 }

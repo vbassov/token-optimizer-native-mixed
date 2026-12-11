@@ -87,7 +87,7 @@ var ptTierCache struct {
 }
 
 func pricingTierFromConfig(e *platform.Env) string {
-	if v, ok := pyx.PtQGet(readConfig(e), "pricing_tier", nil).(string); ok {
+	if v, ok := pyx.DictGetOr(readConfig(e), "pricing_tier", nil).(string); ok {
 		switch v {
 		case "anthropic", "vertex-global", "vertex-regional", "bedrock":
 			return v
@@ -133,11 +133,11 @@ func freshSavingsEstimate(e *platform.Env, fill, window any) int64 {
 		w = x
 	case float64:
 		if math.IsNaN(x) || math.IsInf(x, 0) {
-			pyx.PtQFail("model_context_window not finite")
+			pyx.Fail("model_context_window not finite")
 		}
 		w = int64(x)
 	default:
-		pyx.PtQFail("model_context_window of an unusual type")
+		pyx.Fail("model_context_window of an unusual type")
 	}
 	if w <= 0 {
 		w, _ = DetectContextWindow(e)
@@ -146,7 +146,7 @@ func freshSavingsEstimate(e *platform.Env, fill, window any) int64 {
 	if pyx.PtQTruthy(fill) {
 		f, st := pyx.FloatAny(fill)
 		if st != pyx.FloatOK {
-			pyx.PtQFail("fill_pct is not a number")
+			pyx.Fail("fill_pct is not a number")
 		}
 		pct = f
 	}
@@ -166,7 +166,7 @@ func checkpointRestoreRecoveryTokens(e *platform.Env, sid string, floor int64) i
 	if !ok {
 		return floor
 	}
-	db, ok := platform.SqlConnectRO(filepath.Join(filepath.Dir(trends), "session-store", sid+".db"), time.Second)
+	db, ok := platform.SQLConnectRO(filepath.Join(filepath.Dir(trends), "session-store", sid+".db"), time.Second)
 	if !ok {
 		return floor
 	}
@@ -198,7 +198,7 @@ func freshTurnEconomics(e *platform.Env, saved int64, sid string) (perTurn float
 }
 
 // freshNudgeMessage is the systemMessage text of _maybe_fresh_session_nudge.
-func freshNudgeMessage(e *platform.Env, result pyx.JsonObj, score any, saved int64, sid string) string {
+func freshNudgeMessage(e *platform.Env, result pyx.Dict, score any, saved int64, sid string) string {
 	savedStr := "~" + strconv.FormatInt(saved, 10)
 	if saved >= 1000 {
 		savedStr = "~" + strconv.FormatInt(saved/1000, 10) + "K"
@@ -222,25 +222,25 @@ func freshNudgeMessage(e *platform.Env, result pyx.JsonObj, score any, saved int
 	}
 	// _model_window_fill: the share of the model window when a reduced compact
 	// window is in play, else fill_pct; fill_pct itself when that is no number.
-	shown := pyx.PtQGet(result, "fill_pct", nil)
-	if mf := pyx.PtQGet(result, "model_fill_pct", nil); pyx.PtQTruthy(pyx.PtQGet(result, "compact_window_reduced", nil)) && ptQIsNumber(mf) {
+	shown := pyx.DictGetOr(result, "fill_pct", nil)
+	if mf := pyx.DictGetOr(result, "model_fill_pct", nil); pyx.PtQTruthy(pyx.DictGetOr(result, "compact_window_reduced", nil)) && ptQIsNumber(mf) {
 		shown = mf
 	}
 	if !ptQIsNumber(shown) {
-		shown = pyx.PtQGet(result, "fill_pct", int64(0))
+		shown = pyx.DictGetOr(result, "fill_pct", int64(0))
 		if !ptQIsNumber(shown) {
-			pyx.PtQFail("fill_pct is not a number")
+			pyx.Fail("fill_pct is not a number")
 		}
 	}
 	f, st := pyx.FloatAny(shown)
 	if st != pyx.FloatOK || math.IsNaN(f) || math.IsInf(f, 0) {
-		pyx.PtQFail("fill share not finite")
+		pyx.Fail("fill share not finite")
 	}
 	whole := int64(f)
 	if n, isInt := shown.(int64); isInt {
 		whole = n
 	}
-	return "[Token Optimizer] " + strconv.FormatInt(whole, 10) + "% full, quality " + pyx.PtQStr(score) + ". " +
+	return "[Token Optimizer] " + strconv.FormatInt(whole, 10) + "% full, quality " + pyx.Str(score) + ". " +
 		"Fresh session reclaims " + savedStr + cost + ". " +
 		"Say \"continue this\"."
 }
@@ -252,7 +252,7 @@ func ptQIsNumber(v any) bool {
 	case int64, int, float64, json.Number:
 		return true
 	case bool:
-		pyx.PtQFail("a bool where a number is expected")
+		pyx.Fail("a bool where a number is expected")
 	}
 	return false
 }

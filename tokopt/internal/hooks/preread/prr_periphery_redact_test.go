@@ -58,7 +58,7 @@ func TestPeripheryShortCredentialInRelatedHeaderIsRedacted(t *testing.T) {
 func TestPeripheryFileIsSkippedWhenRedactionFails(t *testing.T) {
 	rdHome(t)
 	p := ppxWrite(t, t.TempDir(), "settings.py", `GITHUB_TOKEN = "`+ppxToken+`"`+"\nDEBUG = True\n")
-	t.Setenv(redact.RdCustomEnv, "relative-patterns.json") // a failed custom pattern load: no redactor
+	t.Setenv(redact.CustomEnv, "relative-patterns.json") // a failed custom pattern load: no redactor
 	block, shown, ok := prrPeripheryBlock([]string{p})
 	if !ok || block != "" || len(shown) != 0 {
 		t.Errorf("block %q, shown %q, ok %v; want nothing", block, shown, ok)

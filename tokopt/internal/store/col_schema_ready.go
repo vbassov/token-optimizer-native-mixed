@@ -24,7 +24,7 @@ func TrendsReady(e *platform.Env) bool {
 
 // trendsRaise is the exception _init_trends_db raises in Python too when the
 // native init could not complete. TrendsUnsure: the port cannot tell (a value
-// pyx.JsonLoads is unsure of, a transcript.ComputeSession fall-back, a path it cannot
+// pyx.Loads is unsure of, a transcript.ComputeSession fall-back, a path it cannot
 // resolve, a bug), so the caller hands off.
 type trendsRaise uint8
 
@@ -61,7 +61,7 @@ func TrendsReadyClass(e *platform.Env, why string, catches trendsRaise) (bool, s
 		return true, ""
 	}
 	if raised == TrendsUnsure || raised&catches == 0 || class == "" {
-		pyx.PtQFail(why)
+		pyx.Fail(why)
 	}
 	return false, class
 }
@@ -76,7 +76,7 @@ func TrendsReadyOr(e *platform.Env, why string, catches trendsRaise) bool {
 		return true
 	}
 	if raised == TrendsUnsure || raised&catches == 0 {
-		pyx.PtQFail(why)
+		pyx.Fail(why)
 	}
 	return false
 }
@@ -98,7 +98,7 @@ var colSchUncaught = map[string]struct {
 // colSchRaised classifies a database error: a sqlite3.Error subclass, or
 // unsure (MemoryError, or an error the wrapper did not classify).
 func colSchRaised(err error) (trendsRaise, string) {
-	var pe *platform.SqlError
+	var pe *platform.SQLError
 	if errors.As(err, &pe) && pe.Class != "MemoryError" {
 		return TrendsSQLite, pe.Class
 	}

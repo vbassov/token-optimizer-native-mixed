@@ -43,10 +43,10 @@ func TestBeforeAfterAgreementRule(t *testing.T) {
 	}
 
 	// The payload reader applies the same rule: no cross-check is no verdict.
-	if rpSvCrosscheck(pyx.JsonObj{{K: "transformation_usd", V: 100.0}, {K: "crosscheck", V: nil}}) {
+	if rpSvCrosscheck(pyx.Dict{{K: "transformation_usd", V: 100.0}, {K: "crosscheck", V: nil}}) {
 		t.Error("payload without a cross-check was taken as agreement")
 	}
-	if !rpSvCrosscheck(pyx.JsonObj{{K: "transformation_usd", V: 100.0}, {K: "crosscheck", V: pyx.JsonObj{{K: "transformation_usd", V: 95.0}}}}) {
+	if !rpSvCrosscheck(pyx.Dict{{K: "transformation_usd", V: 100.0}, {K: "crosscheck", V: pyx.Dict{{K: "transformation_usd", V: 95.0}}}}) {
 		t.Error("agreeing payload rejected")
 	}
 }
@@ -54,11 +54,11 @@ func TestBeforeAfterAgreementRule(t *testing.T) {
 // Message counts can lead only when every session has one and at most 5% of the
 // tokens sit on days with none.
 func TestMessagesComplete(t *testing.T) {
-	arm := func(messages, sessions int64, unmessaged float64) pyx.JsonObj {
-		return pyx.JsonObj{{K: "messages", V: messages}, {K: "sessions", V: sessions}, {K: "tokens", V: 1000.0}, {K: "unmessaged_tokens", V: unmessaged}}
+	arm := func(messages, sessions int64, unmessaged float64) pyx.Dict {
+		return pyx.Dict{{K: "messages", V: messages}, {K: "sessions", V: sessions}, {K: "tokens", V: 1000.0}, {K: "unmessaged_tokens", V: unmessaged}}
 	}
 	for _, c := range []struct {
-		arm  pyx.JsonObj
+		arm  pyx.Dict
 		want bool
 	}{
 		{arm(10, 10, 50), true},
@@ -66,7 +66,7 @@ func TestMessagesComplete(t *testing.T) {
 		{arm(9, 10, 0), false},
 		{arm(0, 0, 0), false},
 	} {
-		if got := collect.ColMessagesComplete(c.arm); got != c.want {
+		if got := collect.MessagesComplete(c.arm); got != c.want {
 			t.Errorf("%v: %v, want %v", c.arm, got, c.want)
 		}
 	}

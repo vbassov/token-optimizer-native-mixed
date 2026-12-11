@@ -43,7 +43,7 @@ func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 	}
 
 	// The archive hook found trends.db locked by collect and queued its row.
-	stamp := ColTailLocalNaive("2026-12-10T10:00:01Z")
+	stamp := TailLocalNaive("2026-12-10T10:00:01Z")
 	hook := &store.TrendsRow{Table: "savings_events",
 		Cols: []string{"timestamp", "event_type", "tokens_saved", "cost_saved_usd", "session_id", "detail", "origin"},
 		Vals: []any{stamp, "tool_archive", int64(29000), 0.087, fxUUID1, "replaced Read (120,000 chars -> 39 chars)", "local"}}
@@ -53,8 +53,8 @@ func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 
 	pass := func(stage string) {
 		t.Helper()
-		var st ColTBRunStats
-		stats := ColTBRun(e, db, ledger.ColCtdEraStart, -1, -1, &st)
+		var st TBRunStats
+		stats := TBRun(e, db, ledger.ColCtdEraStart, -1, -1, &st)
 		if v := ColGet(stats, "error"); v != nil {
 			t.Fatalf("%s: backfill error %v", stage, v)
 		}
@@ -69,7 +69,7 @@ func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 	if n := fxInt(t, db, "SELECT COUNT(*) FROM savings_events WHERE event_type = 'tool_archive'"); n != 1 {
 		t.Errorf("the archive is counted %d times, want once", n)
 	}
-	if n := fxInt(t, db, "SELECT COUNT(*) FROM savings_events WHERE origin = '"+ColTBOrigin+"'"); n != 0 {
+	if n := fxInt(t, db, "SELECT COUNT(*) FROM savings_events WHERE origin = '"+TBOrigin+"'"); n != 0 {
 		t.Errorf("%d backfill rows stand in for the queued hook row", n)
 	}
 
@@ -87,7 +87,7 @@ func TestBackfillWaitsForAQueuedHookRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	pass("backfill with nothing queued")
-	if n := fxInt(t, db, "SELECT COUNT(*) FROM savings_events WHERE origin = '"+ColTBOrigin+"'"); n != 1 {
+	if n := fxInt(t, db, "SELECT COUNT(*) FROM savings_events WHERE origin = '"+TBOrigin+"'"); n != 1 {
 		t.Errorf("backfill wrote %d rows for a lost hook row, want 1", n)
 	}
 }

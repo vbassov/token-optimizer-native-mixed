@@ -26,15 +26,15 @@ func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
 	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
 	root := filepath.Join(c.Env.ClaudeDir, "token-optimizer")
 	rootSlash := strings.ReplaceAll(root, `\`, "/")
-	testkit.SnWrite(t, filepath.Join(root, "hooks", "hooks.json"),
+	testkit.WriteFile(t, filepath.Join(root, "hooks", "hooks.json"),
 		`{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "`+tmpl+`"}]}]}}`)
 
 	// a previous root: replaced by the current one
-	testkit.SnWrite(t, settings, settingsWith(line("C:/old/plugin")))
+	testkit.WriteFile(t, settings, settingsWith(line("C:/old/plugin")))
 	if res := SsHSetSetupAllHooks(c); res.Failed || res.Added != 1 {
 		t.Fatalf("previous root: got %+v, want one replacement", res)
 	}
-	got, _ := testkit.SnRead(t, settings)
+	got, _ := testkit.ReadFile(t, settings)
 	if strings.Contains(got, "C:/old/plugin") || !strings.Contains(got, jsonQuoteInner(line(rootSlash))) {
 		t.Fatalf("verb line not re-pointed:\n%s", got)
 	}
@@ -47,16 +47,16 @@ func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
 	if res := SsHSetSetupAllHooks(c); res.Failed || res.Added != 0 {
 		t.Fatalf("current root: got %+v, want no change", res)
 	}
-	if after, _ := testkit.SnRead(t, settings); after != before {
+	if after, _ := testkit.ReadFile(t, settings); after != before {
 		t.Fatalf("settings.json rewritten for a current line:\n%s", after)
 	}
 
 	// the current root, the binary's 6.0.x folder: re-pointed
-	testkit.SnWrite(t, settings, settingsWith(lineIn(rootSlash, platform.LegacyExeRel)))
+	testkit.WriteFile(t, settings, settingsWith(lineIn(rootSlash, platform.LegacyExeRel)))
 	if res := SsHSetSetupAllHooks(c); res.Failed || res.Added != 1 {
 		t.Fatalf("former folder: got %+v, want one replacement", res)
 	}
-	got, _ = testkit.SnRead(t, settings)
+	got, _ = testkit.ReadFile(t, settings)
 	if strings.Contains(got, platform.LegacyBinDirRel) || !strings.Contains(got, jsonQuoteInner(line(rootSlash))) {
 		t.Fatalf("former folder not re-pointed:\n%s", got)
 	}

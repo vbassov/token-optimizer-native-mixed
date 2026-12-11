@@ -33,7 +33,7 @@ package analytics
 // writes the file).
 //
 // Exceptions: anything that would escape generate_coach_data (and make the key None) hands
-// off with pyx.PtQFail("db_coach_..."); the try blocks of the Python are kept where the Go code
+// off with pyx.Fail("db_coach_..."); the try blocks of the Python are kept where the Go code
 // can tell the exception apart (the subscription audits, the trends re-collect).
 
 import (
@@ -49,39 +49,39 @@ import (
 )
 
 func init() {
-	dbcore.DbRegister(dbcore.DbUnit{ID: "coach", Keys: []string{"coach"}, Deps: []string{"snapshot", "trends"}, Build: dbCoachBuild})
+	dbcore.Register(dbcore.Unit{ID: "coach", Keys: []string{"coach"}, Deps: []string{"snapshot", "trends"}, Build: dbCoachBuild})
 }
 
-func dbCoachBuild(c *dbcore.DbCtx) (pyx.JsonObj, error) {
-	defer dbcore.DbGuard(dbcore.DbCoachGuard)
+func dbCoachBuild(c *dbcore.Ctx) (pyx.Dict, error) {
+	defer dbcore.Guard(dbcore.DbCoachGuard)
 	res, err := c.Result("snapshot")
 	if err != nil {
 		return nil, err
 	}
-	sp, _ := res.(pyx.JsonObj)
+	sp, _ := res.(pyx.Dict)
 	snap := dmObj(sp, "snapshot")
 	comps := dmObj(snap, "components")
 	totals := dmObj(snap, "totals")
-	cwRaw := pyx.PtQGet(snap, "context_window", nil)
+	cwRaw := pyx.DictGetOr(snap, "context_window", nil)
 	if comps == nil || totals == nil {
-		pyx.PtQFail("db_coach_snapshot_shape")
+		pyx.Fail("db_coach_snapshot_shape")
 	}
 	tres, err := c.Result("trends")
 	if err != nil {
 		return nil, err
 	}
-	tp, _ := tres.(pyx.JsonObj)
-	trends, _ := pyx.JsonObjGet(tp, "trends")
+	tp, _ := tres.(pyx.Dict)
+	trends, _ := pyx.DictGet(tp, "trends")
 	if trends == nil {
 		trends = DbCoachRecollectTrends(c)
 	}
-	return pyx.JsonObj{{K: "coach", V: DbCoachGenerate(c, comps, totals, cwRaw, trends)}}, nil
+	return pyx.Dict{{K: "coach", V: DbCoachGenerate(c, comps, totals, cwRaw, trends)}}, nil
 }
 
 // DbCoachRecollectTrends is generate_coach_data's `if trends is None: try: trends =
 // _collect_trends_data(days=30) except Exception: pass`.
-func DbCoachRecollectTrends(c *dbcore.DbCtx) (trends any) {
-	defer dbcore.DbGuard(dbcore.DbTrendsGuard)
+func DbCoachRecollectTrends(c *dbcore.Ctx) (trends any) {
+	defer dbcore.Guard(dbcore.DbTrendsGuard)
 	if dbTrendsTry(func() { trends = DbTrendsCollectData(c, 30) }) != "" {
 		trends = nil
 	}
@@ -91,14 +91,14 @@ func DbCoachRecollectTrends(c *dbcore.DbCtx) (trends any) {
 // ---- value helpers (a type Python would trip over hands off) ------------------------------
 
 // DbCoachDict is o.get(key, {}) used as a dict.
-func DbCoachDict(o pyx.JsonObj, key string) pyx.JsonObj {
-	v, has := pyx.JsonObjGet(o, key)
+func DbCoachDict(o pyx.Dict, key string) pyx.Dict {
+	v, has := pyx.DictGet(o, key)
 	if !has {
-		return pyx.JsonObj{}
+		return pyx.Dict{}
 	}
-	d, ok := v.(pyx.JsonObj)
+	d, ok := v.(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("db_coach_not_dict_" + key)
+		pyx.Fail("db_coach_not_dict_" + key)
 	}
 	return d
 }
@@ -106,25 +106,25 @@ func DbCoachDict(o pyx.JsonObj, key string) pyx.JsonObj {
 // DbCoachNum is a value Python does arithmetic on, compares or formats as a number.
 func DbCoachNum(v any, what string) pyx.Num {
 	if _, isBool := v.(bool); isBool {
-		pyx.PtQFail("db_coach_bool_" + what) // str(True) / f"{True:,}" differ from a number's
+		pyx.Fail("db_coach_bool_" + what) // str(True) / f"{True:,}" differ from a number's
 	}
-	n, ok := pyx.PtQNumOf(v)
+	n, ok := pyx.NumOf(v)
 	if !ok {
-		pyx.PtQFail("db_coach_not_number_" + what)
+		pyx.Fail("db_coach_not_number_" + what)
 	}
 	return n
 }
 
 // DbCoachGetNum is o.get(key, 0) as a number.
-func DbCoachGetNum(o pyx.JsonObj, key string) pyx.Num {
-	return DbCoachNum(pyx.PtQGet(o, key, int64(0)), key)
+func DbCoachGetNum(o pyx.Dict, key string) pyx.Num {
+	return DbCoachNum(pyx.DictGetOr(o, key, int64(0)), key)
 }
 
 // DbCoachMust is o[key] (KeyError hands off).
-func DbCoachMust(o pyx.JsonObj, key string) any {
-	v, has := pyx.JsonObjGet(o, key)
+func DbCoachMust(o pyx.Dict, key string) any {
+	v, has := pyx.DictGet(o, key)
 	if !has {
-		pyx.PtQFail("db_coach_key_error_" + key)
+		pyx.Fail("db_coach_key_error_" + key)
 	}
 	return v
 }
@@ -133,7 +133,7 @@ func DbCoachMust(o pyx.JsonObj, key string) any {
 func DbCoachList(v any, what string) []any {
 	l, ok := v.([]any)
 	if !ok {
-		pyx.PtQFail("db_coach_not_list_" + what)
+		pyx.Fail("db_coach_not_list_" + what)
 	}
 	return l
 }
@@ -141,7 +141,7 @@ func DbCoachList(v any, what string) []any {
 // DbCoachComma is f"{n:,}" (an int; a float's grouping is not reproduced).
 func DbCoachComma(n pyx.Num) string {
 	if n.IsF {
-		pyx.PtQFail("db_coach_comma_of_float")
+		pyx.Fail("db_coach_comma_of_float")
 	}
 	return ledger.DbDetectComma(n.I)
 }
@@ -165,7 +165,7 @@ func DbCoachAvg(values []pyx.Num) pyx.Num {
 // dbCoachTitle is str.title(). Letters newer than CPython's tables hand off.
 func dbCoachTitle(s string) string {
 	if pyx.UnicodeRisky(s) {
-		pyx.PtQFail("db_coach_title_newer_unicode")
+		pyx.Fail("db_coach_title_newer_unicode")
 	}
 	return pyx.Title(s)
 }
@@ -175,9 +175,9 @@ func dbCoachDominant(v any) string {
 	if !pyx.PtQTruthy(v) {
 		return "unknown"
 	}
-	mu, ok := v.(pyx.JsonObj)
+	mu, ok := v.(pyx.Dict)
 	if !ok {
-		pyx.PtQFail("db_coach_model_usage_not_dict")
+		pyx.Fail("db_coach_model_usage_not_dict")
 	}
 	best := ""
 	var bn pyx.Num
@@ -194,19 +194,19 @@ func dbCoachDominant(v any) string {
 
 // dbCoachState is the pattern lists and the score generate_coach_data builds up.
 type dbCoachState struct {
-	good, bad []pyx.JsonObj
+	good, bad []pyx.Dict
 	questions []string
 	score     int64
 }
 
 func (s *dbCoachState) addBad(name, severity, detail, fix, savings string) {
-	s.bad = append(s.bad, pyx.JsonObj{{K: "name", V: name}, {K: "severity", V: severity}, {K: "detail", V: detail}, {K: "fix", V: fix}, {K: "savings", V: savings}})
+	s.bad = append(s.bad, pyx.Dict{{K: "name", V: name}, {K: "severity", V: severity}, {K: "detail", V: detail}, {K: "fix", V: fix}, {K: "savings", V: savings}})
 }
 
 func (s *dbCoachState) addGood(name, detail string, earned bool) {
-	p := pyx.JsonObj{{K: "name", V: name}, {K: "detail", V: detail}}
+	p := pyx.Dict{{K: "name", V: name}, {K: "detail", V: detail}}
 	if earned {
-		p = append(p, pyx.JsonKV{K: "earned", V: true})
+		p = append(p, pyx.DictItem{K: "earned", V: true})
 	}
 	s.good = append(s.good, p)
 }
@@ -216,15 +216,15 @@ var dbCoachCompactionNames = map[string]bool{
 	"CLAUDE.md Could Be Leaner": true, "Oversized MEMORY.md": true,
 }
 
-func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends any) pyx.JsonObj {
+func DbCoachGenerate(c *dbcore.Ctx, comps, totals pyx.Dict, cwRaw, trends any) pyx.Dict {
 	cw := DbCoachNum(cwRaw, "context_window")
 	s := &dbCoachState{score: 75}
 	hasTrends := pyx.PtQTruthy(trends)
-	var t pyx.JsonObj
+	var t pyx.Dict
 	if hasTrends {
-		d, ok := trends.(pyx.JsonObj)
+		d, ok := trends.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("db_coach_trends_not_dict")
+			pyx.Fail("db_coach_trends_not_dict")
 		}
 		t = d
 	}
@@ -236,15 +236,15 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 	skillPct := dbCoachPct(skillTokens, cw)
 	var never []any
 	if hasTrends {
-		never = DbCoachList(pyx.PtQGet(DbCoachDict(t, "skills"), "never_used", []any{}), "never_used")
+		never = DbCoachList(pyx.DictGetOr(DbCoachDict(t, "skills"), "never_used", []any{}), "never_used")
 	}
 	active := map[string]bool{}
-	for _, n := range DbCoachList(pyx.PtQGet(skills, "names", []any{}), "skill_names") {
+	for _, n := range DbCoachList(pyx.DictGetOr(skills, "names", []any{}), "skill_names") {
 		switch x := n.(type) {
 		case string:
 			active[x] = true
-		case []any, pyx.JsonObj:
-			pyx.PtQFail("db_coach_skill_name_unhashable")
+		case []any, pyx.Dict:
+			pyx.Fail("db_coach_skill_name_unhashable")
 		}
 	}
 	unusedSet := map[string]bool{}
@@ -252,7 +252,7 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 	for _, n := range never {
 		name, ok := n.(string)
 		if !ok {
-			pyx.PtQFail("db_coach_never_used_not_str")
+			pyx.Fail("db_coach_never_used_not_str")
 		}
 		if active[name] && !DbPlanIsOwnToolSkill(name) && !unusedSet[name] {
 			unusedSet[name] = true
@@ -293,11 +293,11 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 		if !strings.HasPrefix(kv.K, "claude_md") {
 			continue
 		}
-		d, ok := kv.V.(pyx.JsonObj)
+		d, ok := kv.V.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("db_coach_claude_md_not_dict")
+			pyx.Fail("db_coach_claude_md_not_dict")
 		}
-		if pyx.PtQTruthy(pyx.PtQGet(d, "exists", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(d, "exists", nil)) {
 			claudeTokens = pyx.AddN(claudeTokens, DbCoachGetNum(d, "tokens"))
 			claudeLines = pyx.AddN(claudeLines, DbCoachGetNum(d, "lines"))
 		}
@@ -360,7 +360,7 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 	}
 
 	// File exclusion rules.
-	if !pyx.PtQTruthy(pyx.PtQGet(DbCoachDict(comps, "file_exclusion"), "has_rules", nil)) {
+	if !pyx.PtQTruthy(pyx.DictGetOr(DbCoachDict(comps, "file_exclusion"), "has_rules", nil)) {
 		s.addBad("Missing file exclusion rules", "medium", "No permissions.deny rules found",
 			"Add Read() deny patterns to .claude/settings.json", "500-2,000 tokens (excludes files from context)")
 		s.score -= 8
@@ -371,7 +371,7 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 	rulesCount := DbCoachGetNum(rules, "count")
 	alwaysLoaded := DbCoachGetNum(rules, "always_loaded")
 	if pyx.GT(alwaysLoaded, pyx.I(5)) {
-		alwaysTokens := DbCoachNum(pyx.PtQGet(rules, "always_loaded_tokens", pyx.PtQGet(rules, "tokens", int64(0))), "always_loaded_tokens")
+		alwaysTokens := DbCoachNum(pyx.DictGetOr(rules, "always_loaded_tokens", pyx.DictGetOr(rules, "tokens", int64(0))), "always_loaded_tokens")
 		s.addBad("Unscoped Rules", "medium", alwaysLoaded.Str()+" of "+rulesCount.Str()+" rules lack paths: scoping",
 			"Add paths: frontmatter to scope rules to specific directories",
 			"~"+DbCoachComma(alwaysTokens)+" tokens recoverable by scoping always-loaded rules")
@@ -392,7 +392,7 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 
 	// Hooks.
 	hooks := DbCoachDict(comps, "hooks")
-	if pyx.PtQTruthy(pyx.PtQGet(hooks, "configured", nil)) && dbCoachContains(pyx.PtQGet(hooks, "names", []any{}), "SessionEnd") {
+	if pyx.PtQTruthy(pyx.DictGetOr(hooks, "configured", nil)) && dbCoachContains(pyx.DictGetOr(hooks, "names", []any{}), "SessionEnd") {
 		s.addGood("SessionEnd Hook Installed", "Usage tracking active", true)
 		s.score += 5
 	} else {
@@ -403,15 +403,15 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 
 	// Model mix.
 	opusFired := false
-	defaultModel := pyx.PtQGet(DbCoachDict(comps, "settings_local"), "defaultModel", nil)
+	defaultModel := pyx.DictGetOr(DbCoachDict(comps, "settings_local"), "defaultModel", nil)
 	if hasTrends {
-		mixV := pyx.PtQGet(t, "model_mix", pyx.JsonObj{})
-		var mix pyx.JsonObj
+		mixV := pyx.DictGetOr(t, "model_mix", pyx.Dict{})
+		var mix pyx.Dict
 		total := pyx.I(0)
 		if pyx.PtQTruthy(mixV) {
-			d, ok := mixV.(pyx.JsonObj)
+			d, ok := mixV.(pyx.Dict)
 			if !ok {
-				pyx.PtQFail("db_coach_model_mix_not_dict")
+				pyx.Fail("db_coach_model_mix_not_dict")
 			}
 			mix = d
 			vals := make([]pyx.Num, len(mix))
@@ -439,16 +439,16 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 
 	// Verbose skill descriptions.
 	quality := DbCoachDict(comps, "skill_frontmatter_quality")
-	var truncated, verboseOnly []pyx.JsonObj
-	for _, it := range DbCoachList(pyx.PtQGet(quality, "verbose_skills", []any{}), "verbose_skills") {
-		sk, ok := it.(pyx.JsonObj)
+	var truncated, verboseOnly []pyx.Dict
+	for _, it := range DbCoachList(pyx.DictGetOr(quality, "verbose_skills", []any{}), "verbose_skills") {
+		sk, ok := it.(pyx.Dict)
 		if !ok {
-			pyx.PtQFail("db_coach_verbose_skill_not_dict")
+			pyx.Fail("db_coach_verbose_skill_not_dict")
 		}
-		if DbPlanIsOwnToolSkill(pyx.PtQGet(sk, "name", nil)) || !pyx.GT(DbCoachGetNum(sk, "description_chars"), pyx.I(200)) {
+		if DbPlanIsOwnToolSkill(pyx.DictGetOr(sk, "name", nil)) || !pyx.GT(DbCoachGetNum(sk, "description_chars"), pyx.I(200)) {
 			continue
 		}
-		if pyx.PtQTruthy(pyx.PtQGet(sk, "truncated", nil)) {
+		if pyx.PtQTruthy(pyx.DictGetOr(sk, "truncated", nil)) {
 			truncated = append(truncated, sk)
 		} else {
 			verboseOnly = append(verboseOnly, sk)
@@ -486,7 +486,7 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 	// WebSearch routing.
 	if hasTrends {
 		for _, f := range dbDetectWebsearchRouting(trends) {
-			conf := DbCoachNum(pyx.PtQGet(f, "confidence", int64(0)), "confidence")
+			conf := DbCoachNum(pyx.DictGetOr(f, "confidence", int64(0)), "confidence")
 			if !pyx.GE(conf, pyx.Fl(0.5)) {
 				continue
 			}
@@ -494,7 +494,7 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 			if pyx.GE(DbCoachNum(DbCoachMust(f, "confidence"), "confidence"), pyx.Fl(0.7)) {
 				sev = "medium"
 			}
-			s.bad = append(s.bad, pyx.JsonObj{{K: "name", V: "Web Search Overhead"}, {K: "severity", V: sev},
+			s.bad = append(s.bad, pyx.Dict{{K: "name", V: "Web Search Overhead"}, {K: "severity", V: sev},
 				{K: "detail", V: DbCoachMust(f, "evidence")}, {K: "fix", V: DbCoachMust(f, "suggestion")},
 				{K: "savings", V: "~" + DbCoachComma(DbCoachNum(DbCoachMust(f, "savings_tokens"), "savings_tokens")) + " tokens across sessions"}})
 			s.score -= 5
@@ -505,13 +505,13 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 	dbCoachDetectorPatterns(c, comps, opusFired, s)
 
 	// Historical trend analysis.
-	history := pyx.JsonObj{}
-	if hasTrends && pyx.PtQTruthy(pyx.PtQGet(t, "daily", nil)) {
+	history := pyx.Dict{}
+	if hasTrends && pyx.PtQTruthy(pyx.DictGetOr(t, "daily", nil)) {
 		history = dbCoachHistory(c, t, s)
 	}
 
 	s.score = max(0, min(100, s.score))
-	for _, p := range append(append([]pyx.JsonObj{}, s.bad...), s.good...) {
+	for _, p := range append(append([]pyx.Dict{}, s.bad...), s.good...) {
 		for i := range p {
 			switch p[i].K {
 			case "name", "detail", "fix", "savings":
@@ -533,9 +533,9 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 		ceiling = pyx.I(w.Tokens)
 	}
 	usable := pyx.SubN(ceiling, est)
-	scope := pyx.PtQGet(mem, "scope", "file")
+	scope := pyx.DictGetOr(mem, "scope", "file")
 	scopeStr, scopeIsStr := scope.(string)
-	snapshot := pyx.JsonObj{
+	snapshot := pyx.Dict{
 		{K: "total_overhead", V: DbCoachMust(totals, "estimated_total")},
 		{K: "controllable", V: DbCoachMust(totals, "controllable_tokens")},
 		{K: "fixed", V: DbCoachMust(totals, "fixed_tokens")},
@@ -559,7 +559,7 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 
 	compaction := pyx.GT(claudeTokens, pyx.I(5000))
 	for _, p := range s.bad {
-		if n, ok := pyx.PtQGet(p, "name", nil).(string); ok && dbCoachCompactionNames[n] {
+		if n, ok := pyx.DictGetOr(p, "name", nil).(string); ok && dbCoachCompactionNames[n] {
 			compaction = true
 		}
 	}
@@ -570,7 +570,7 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 	// Usage recommendations (the record only; a stale one starts the detached refresh).
 	recs := dbCoachUsageRecommendations(c)
 
-	result := pyx.JsonObj{
+	result := pyx.Dict{
 		{K: "snapshot", V: snapshot},
 		{K: "patterns_good", V: dbCoachAnyList(s.good)},
 		{K: "patterns_bad", V: dbCoachAnyList(s.bad)},
@@ -580,20 +580,20 @@ func DbCoachGenerate(c *dbcore.DbCtx, comps, totals pyx.JsonObj, cwRaw, trends a
 		{K: "history", V: history},
 	}
 	if compaction {
-		result = append(result, pyx.JsonKV{K: "compaction_guide", V: pyx.JsonObj{
+		result = append(result, pyx.DictItem{K: "compaction_guide", V: pyx.Dict{
 			{K: "compact_after", V: []any{"Research/exploration phase", "Debugging session", "Failed approach",
 				"Completing a milestone (commit/merge)"}},
 			{K: "avoid_during", V: []any{"Mid-implementation", "Mid-debugging", "Multi-step operations"}},
 		}})
 	}
 	if costs.subagent != nil {
-		result = append(result, pyx.JsonKV{K: "subagent_costs", V: costs.subagent})
+		result = append(result, pyx.DictItem{K: "subagent_costs", V: costs.subagent})
 	}
 	if len(costs.prompts) > 0 {
-		result = append(result, pyx.JsonKV{K: "costly_prompts", V: dbCoachAnyList(costs.prompts[:min(5, len(costs.prompts))])})
+		result = append(result, pyx.DictItem{K: "costly_prompts", V: dbCoachAnyList(costs.prompts[:min(5, len(costs.prompts))])})
 	}
 	if recs != nil {
-		result = append(result, pyx.JsonKV{K: "usage_recommendations", V: recs})
+		result = append(result, pyx.DictItem{K: "usage_recommendations", V: recs})
 	}
 	return result
 }
@@ -610,25 +610,25 @@ func dbCoachContains(v any, needle string) bool {
 		return false
 	case string:
 		return strings.Contains(x, needle)
-	case pyx.JsonObj:
-		_, has := pyx.JsonObjGet(x, needle)
+	case pyx.Dict:
+		_, has := pyx.DictGet(x, needle)
 		return has
 	}
-	pyx.PtQFail("db_coach_in_unsupported_type")
+	pyx.Fail("db_coach_in_unsupported_type")
 	return false
 }
 
 // DbCoachMeasureCLI is _measure_cli() (what _hint puts in place of "python3 measure.py").
-func DbCoachMeasureCLI(c *dbcore.DbCtx) string {
+func DbCoachMeasureCLI(c *dbcore.Ctx) string {
 	if c.PluginRoot == "" {
-		pyx.PtQFail("db_coach_plugin_root_unknown") // _measure_cli resolves measure.__file__
+		pyx.Fail("db_coach_plugin_root_unknown") // _measure_cli resolves measure.__file__
 	}
 	sc := &settings.SsCtx{In: map[string]any{}, Now: c.Now(), Plan: settings.HookPlan{Root: c.PluginRoot},
 		Home: c.ClaudeDir, Snap: c.SnapshotDir, Env: c.Env}
 	return settings.SsMeasureCLI(sc)
 }
 
-func dbCoachAnyList(l []pyx.JsonObj) []any {
+func dbCoachAnyList(l []pyx.Dict) []any {
 	out := make([]any, len(l))
 	for i, p := range l {
 		out[i] = p
@@ -646,12 +646,12 @@ func dbCoachStrList(l []string) []any {
 
 // ---- session-level detectors (audit.py:4250-4344) ----------------------------------------
 
-func dbCoachDetectorPatterns(c *dbcore.DbCtx, comps pyx.JsonObj, opusFired bool, s *dbCoachState) {
+func dbCoachDetectorPatterns(c *dbcore.Ctx, comps pyx.Dict, opusFired bool, s *dbCoachState) {
 	res := dbDetectRecentSessions(c, comps)
 	for _, f := range res.Triaged {
-		always := pyx.PtQTruthy(pyx.PtQGet(f, "always_show", nil))
+		always := pyx.PtQTruthy(pyx.DictGetOr(f, "always_show", nil))
 		if !always && pyx.GT(res.TotalMessages, pyx.I(50)) {
-			occ := DbCoachNum(pyx.PtQGet(f, "occurrence_count", int64(1)), "occurrence_count")
+			occ := DbCoachNum(pyx.DictGetOr(f, "occurrence_count", int64(1)), "occurrence_count")
 			if pyx.LT(pyx.MulN(pyx.DivN(occ, res.TotalMessages), pyx.I(100)), pyx.I(5)) {
 				continue
 			}
@@ -666,7 +666,7 @@ func dbCoachDetectorPatterns(c *dbcore.DbCtx, comps pyx.JsonObj, opusFired bool,
 		if overpowered && len(res.RecentFiles) > 0 {
 			latest := ledger.ColParseSession(dbDetectColEnv(c), res.RecentFiles[0])
 			if pyx.PtQTruthy(latest) {
-				sim := dbcore.DbPricingSimulateSwitch(c, latest, "sonnet")
+				sim := dbcore.PricingSimulateSwitch(c, latest, "sonnet")
 				if usd := DbCoachNum(DbCoachMust(sim, "savings_usd"), "savings_usd"); pyx.GT(usd, pyx.I(0)) {
 					detail += ". If Sonnet: ~$" + DbCoachFixed(usd, 2) + " saved (" +
 						DbCoachFixed(DbCoachNum(DbCoachMust(sim, "savings_pct"), "savings_pct"), 0) + "%)"
@@ -674,15 +674,15 @@ func dbCoachDetectorPatterns(c *dbcore.DbCtx, comps pyx.JsonObj, opusFired bool,
 			}
 		}
 		sev := "low"
-		if pyx.GE(DbCoachNum(pyx.PtQGet(f, "confidence", int64(0)), "confidence"), pyx.Fl(0.7)) {
+		if pyx.GE(DbCoachNum(pyx.DictGetOr(f, "confidence", int64(0)), "confidence"), pyx.Fl(0.7)) {
 			sev = "medium"
 		}
 		savings := "Config fix"
 		if !always {
-			savings = "~" + DbCoachComma(DbCoachNum(pyx.PtQGet(f, "savings_tokens", int64(0)), "savings_tokens")) + " tokens"
+			savings = "~" + DbCoachComma(DbCoachNum(pyx.DictGetOr(f, "savings_tokens", int64(0)), "savings_tokens")) + " tokens"
 		}
 		if !nameIsStr {
-			pyx.PtQFail("db_coach_finding_name_not_str") // .replace on a non-str
+			pyx.Fail("db_coach_finding_name_not_str") // .replace on a non-str
 		}
 		s.addBad(ledger.ColStripANSI(dbCoachTitle(strings.ReplaceAll(name, "_", " "))), sev, detail,
 			ledger.ColStripANSI(dbDetectStr(DbCoachMust(f, "suggestion"))), savings)

@@ -19,7 +19,7 @@ func PfCurrentTranscript(e *platform.Env, hookSID string) (string, bool) {
 		if os.IsNotExist(err) {
 			return "", false
 		}
-		pyx.PtQFail("projects directory that cannot be listed")
+		pyx.Fail("projects directory that cannot be listed")
 	}
 	var dirs []string
 	for _, en := range entries {
@@ -27,7 +27,7 @@ func PfCurrentTranscript(e *platform.Env, hookSID string) (string, bool) {
 			dirs = append(dirs, en.Name())
 		}
 	}
-	if safe := pyx.PtSanitizeSessionID(hookSID); hookSID != "" && safe != "unknown" {
+	if safe := pyx.SanitizeSessionID(hookSID); hookSID != "" && safe != "unknown" {
 		var hit string
 		var hitAt time.Time
 		for _, d := range dirs {
@@ -46,7 +46,7 @@ func PfCurrentTranscript(e *platform.Env, hookSID string) (string, bool) {
 	for _, d := range dirs {
 		files, err := os.ReadDir(filepath.Join(projects, d))
 		if err != nil {
-			pyx.PtQFail("project directory that cannot be listed")
+			pyx.Fail("project directory that cannot be listed")
 		}
 		for _, f := range files {
 			name := f.Name()
@@ -56,7 +56,7 @@ func PfCurrentTranscript(e *platform.Env, hookSID string) (string, bool) {
 			p := filepath.Join(projects, d, name)
 			st, err := os.Stat(p)
 			if err != nil {
-				pyx.PtQFail("transcript that cannot be stat'ed")
+				pyx.Fail("transcript that cannot be stat'ed")
 			}
 			at := float64(st.ModTime().Unix()) + float64(st.ModTime().Nanosecond())*1e-9
 			if best == "" || at > bestAt {

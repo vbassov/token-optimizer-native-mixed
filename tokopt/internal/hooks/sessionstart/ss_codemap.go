@@ -56,12 +56,12 @@ func ssCodemapHint(c *settings.SsCtx) {
 // ssCodemapSessionText is codemap_hint.session_text(hook_input). Whatever the
 // ch_hint helpers refuse hands off with their reason.
 func ssCodemapSessionText(c *settings.SsCtx) string {
-	saved := platform.PtWhy
-	platform.PtWhy = ""
-	defer func() { platform.PtWhy = saved }()
+	saved := platform.Why
+	platform.Why = ""
+	defer func() { platform.Why = saved }()
 	fail := func(reason string) {
-		platform.PtHandOff(reason)
-		pyx.PtQFail("codemap_" + platform.PtHandOffReason("plan"))
+		platform.HandOff(reason)
+		pyx.Fail("codemap_" + platform.HandOffReason("plan"))
 	}
 
 	enabled, ok := codemap.ChHintEnabled()
@@ -82,7 +82,7 @@ func ssCodemapSessionText(c *settings.SsCtx) string {
 	if !found {
 		return ""
 	}
-	snap, ok := platform.PtSnapshotDir()
+	snap, ok := platform.SnapshotDir()
 	if !ok {
 		fail("snap_dir")
 	}
@@ -160,7 +160,7 @@ func ssCodemapWarm(c *settings.SsCtx, root, db string) bool {
 	// codemap.py, as the SubagentStart hook starts it (cmWarmIndex).
 	self, err := os.Executable()
 	if err != nil {
-		pyx.PtQFail("codemap_self_path")
+		pyx.Fail("codemap_self_path")
 	}
 	// Under `go test` the executable is the test binary: starting it would run
 	// the whole suite again in the background.
@@ -190,7 +190,7 @@ func ssCodemapCompleteAny(db string) (complete, ok bool) {
 	if _, err := os.Stat(db); err != nil {
 		return false, os.IsNotExist(err)
 	}
-	conn, opened := platform.SqlConnectRO(db, time.Second)
+	conn, opened := platform.SQLConnectRO(db, time.Second)
 	if !opened {
 		return false, false
 	}

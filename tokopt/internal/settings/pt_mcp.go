@@ -19,5 +19,5 @@ func PtPyFromTimestampISO(t float64) string {
 		sec--
 		us += 1e6
 	}
-	return pyx.PtPyNowISO(time.Unix(int64(sec), int64(us)*1000))
+	return pyx.PyNowISO(time.Unix(int64(sec), int64(us)*1000))
 }

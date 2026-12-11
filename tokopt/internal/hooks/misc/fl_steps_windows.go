@@ -56,7 +56,7 @@ func (c *flCtx) collect() {
 		}
 		if deep {
 			e := flEnv()
-			days = quality.IntEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_DAYS", collect.ColInitialBackfillDays)
+			days = quality.IntEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_DAYS", collect.InitialBackfillDays)
 			maxAttempts = quality.IntEnv(e, "TOKEN_OPTIMIZER_INITIAL_BACKFILL_MAX_ATTEMPTS", collect.ColInitialBackfillMax)
 			attempts = flReadAttempts(attemptsPath)
 		}
@@ -258,7 +258,7 @@ func (c *flCtx) checkpoint() {
 	var capture func() string
 	if !flSure("checkpoint", func() {
 		e := flEnv()
-		cacheOf := func(file string) pyx.JsonObj {
+		cacheOf := func(file string) pyx.Dict {
 			if quality.PtQExists(file) {
 				return quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 			}
@@ -278,12 +278,12 @@ func (c *flCtx) checkpoint() {
 		}
 		quality.CompactCapture(e, args, true)
 		var once sync.Once
-		e.RedactStatus = func() { once.Do(func() { redact.WriteRedactStatus(time.Now()) }) }
+		e.RedactStatus = func() { once.Do(func() { redact.WriteStatus(time.Now()) }) }
 		capture = func() string { return quality.CompactCapture(e, args, false) }
 	}) {
 		return
 	}
-	redact.RdCustomReset()
+	redact.CustomReset()
 	path := ""
 	if flSwallow(func() { path = capture() }) {
 		return // compact_capture raised: no status line
@@ -317,14 +317,14 @@ func (c *flCtx) archives() {
 	var roots []string
 	if !flSure("archives", func() {
 		var ok bool
-		if roots, ok = posttool.PtArchiveRoots(); !ok {
-			pyx.PtQFail("archive roots")
+		if roots, ok = posttool.ArchiveRoots(); !ok {
+			pyx.Fail("archive roots")
 		}
 		flArchivesSure(roots)
 	}) {
 		return
 	}
-	flSwallow(func() { posttool.PtCleanupOldArchives(roots, "") })
+	flSwallow(func() { posttool.CleanupOldArchives(roots, "") })
 }
 
 // flStorePruneBudget bounds the session-store prune of one flush.
@@ -345,7 +345,7 @@ func (c *flCtx) stores() {
 	})
 }
 
-// flArchivesSure fails (pyx.PtQFail) where posttool.PtCleanupOldArchives could delete
+// flArchivesSure fails (pyx.Fail) where posttool.CleanupOldArchives could delete
 // something cleanup_old_archives keeps: a non-ASCII knob (int() reads other
 // digits), a session directory that is a junction or another reparse point
 // (Python's is_symlink() says no and rmtree refuses it), a name whose lease
@@ -357,17 +357,17 @@ func flArchivesSure(roots []string) {
 	for _, k := range []string{"TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_FILES",
 		"TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_BYTES", "TOKEN_OPTIMIZER_ARCHIVE_ACTIVE_GRACE_SECONDS"} {
 		if v, ok := os.LookupEnv(k); ok && (!pyx.PtQASCII(v) || strings.ContainsRune(v, utf8.RuneError)) {
-			pyx.PtQFail("non-ASCII " + k)
+			pyx.Fail("non-ASCII " + k)
 		}
 	}
-	now := platform.PtNow()
+	now := platform.Now()
 	for _, root := range roots {
 		st, err := os.Lstat(root)
 		if err != nil || st.Mode()&os.ModeSymlink != 0 {
 			continue
 		}
 		if st.Mode()&os.ModeIrregular != 0 {
-			pyx.PtQFail("archive root that is a reparse point")
+			pyx.Fail("archive root that is a reparse point")
 		}
 		entries, err := settings.PtReadDirUnsorted(root)
 		if err != nil {
@@ -384,18 +384,18 @@ func flArchivesSure(roots []string) {
 				continue
 			}
 			if dst.Mode()&os.ModeIrregular != 0 {
-				pyx.PtQFail("archive session directory that is a reparse point")
+				pyx.Fail("archive session directory that is a reparse point")
 			}
 			if dst.Mode()&os.ModeSymlink != 0 || !dst.IsDir() {
 				continue
 			}
-			if pyx.PtSanitizeSessionID(name) != name {
-				pyx.PtQFail("archive session directory whose lease name Python sanitizes")
+			if pyx.SanitizeSessionID(name) != name {
+				pyx.Fail("archive session directory whose lease name Python sanitizes")
 			}
 			if _, err := os.Lstat(filepath.Join(dir, ".active")); err != nil && !os.IsNotExist(err) {
-				pyx.PtQFail("archive .active marker that cannot be stat'ed")
+				pyx.Fail("archive .active marker that cannot be stat'ed")
 			}
-			if posttool.PtSessionActive(dir, now) {
+			if posttool.SessionActive(dir, now) {
 				flArchiveDirSure(dir)
 			}
 		}
@@ -412,7 +412,7 @@ func flArchiveDirSure(dir string) {
 	for _, en := range entries {
 		n := en.Name()
 		if strings.HasSuffix(strings.ToLower(n), ".json") && !strings.HasSuffix(n, ".json") {
-			pyx.PtQFail("archive entry whose .json suffix differs in case")
+			pyx.Fail("archive entry whose .json suffix differs in case")
 		}
 	}
 	manifest := filepath.Join(dir, "manifest.jsonl")
@@ -422,27 +422,27 @@ func flArchiveDirSure(dir string) {
 	}
 	raw, err := os.ReadFile(manifest)
 	if err != nil {
-		pyx.PtQFail("archive manifest that cannot be read")
+		pyx.Fail("archive manifest that cannot be read")
 	}
 	if !utf8.Valid(raw) {
-		pyx.PtQFail("archive manifest that is not UTF-8")
+		pyx.Fail("archive manifest that is not UTF-8")
 	}
 	for _, line := range pyx.SplitLines(flUniversalNewlines(string(raw))) {
-		pv, perr := pyx.JsonLoads(line)
+		pv, perr := pyx.Loads(line)
 		if perr == pyx.ErrPyJSONUnsure {
-			pyx.PtQFail("archive manifest line this port cannot judge")
+			pyx.Fail("archive manifest line this port cannot judge")
 		}
 		var rec map[string]any // what ptPruneEntries reads
 		gerr := json.Unmarshal([]byte(line), &rec)
 		if (perr == nil) != (gerr == nil) {
-			pyx.PtQFail("archive manifest line read differently")
+			pyx.Fail("archive manifest line read differently")
 		}
 		if perr != nil {
 			continue
 		}
-		obj, isObj := pv.(pyx.JsonObj)
+		obj, isObj := pv.(pyx.Dict)
 		if !isObj || rec == nil {
-			pyx.PtQFail("archive manifest line that is not an object") // record.get raises AttributeError
+			pyx.Fail("archive manifest line that is not an object") // record.get raises AttributeError
 		}
 		pyID, pyIsStr := "", false
 		for _, kv := range obj { // a repeated key: the last one wins in json.loads
@@ -452,7 +452,7 @@ func flArchiveDirSure(dir string) {
 		}
 		goID, goIsStr := rec["tool_use_id"].(string)
 		if pyIsStr != goIsStr || pyID != goID {
-			pyx.PtQFail("archive manifest tool_use_id read differently")
+			pyx.Fail("archive manifest tool_use_id read differently")
 		}
 	}
 }

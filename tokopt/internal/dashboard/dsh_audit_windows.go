@@ -64,7 +64,7 @@ func (r *dshRun) coordPath(o dshOpts) (int, string) {
 
 // dshCoordGenerate is generate_dashboard(coord): the page path, or an exit
 // code, or the reason to hand off (nothing printed or written then).
-func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
+func dshCoordGenerate(c *dbcore.Ctx, coord string) (string, int, string) {
 	if _, err := os.Stat(coord); err != nil {
 		usage := "Usage: " + analytics.DbCoachMeasureCLI(c) + " dashboard --coord-path /tmp/token-optimizer-XXXXXXXXXX"
 		analytics.DshPrint("Error: coord-path does not exist: " + coord)
@@ -99,7 +99,7 @@ func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
 	}
 	analytics.DshPrint("  Dashboard written to: " + outPath)
 
-	meta := pyx.JsonDumps(pyx.JsonObj{{K: "version", V: version}, {K: "shape", V: analytics.DbShapeMarker}}, true, false)
+	meta := pyx.Dumps(pyx.Dict{{K: "version", V: version}, {K: "shape", V: analytics.DbShapeMarker}}, true, false)
 	wrote, skippedAll := false, true
 	for _, mirror := range analytics.DbWritePaths(c) {
 		if analytics.DbOnDiskIsNewer(mirror, version) {
@@ -118,14 +118,14 @@ func dshCoordGenerate(c *dbcore.DbCtx, coord string) (string, int, string) {
 }
 
 // dshCoordPage builds the page and the progress lines Python prints on the way.
-func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []string, err error) {
+func dshCoordPage(c *dbcore.Ctx, coord string) (html, version string, lines []string, err error) {
 	defer c.Close()
-	version, err = dbcore.DbVersion(c)
+	version, err = dbcore.Version(c)
 	if err != nil {
 		return "", "", nil, analytics.DshFallback(err)
 	}
 	built, err := analytics.DbBuild(c, dshUnitsFor(c, func(k string) bool {
-		return dbcore.DbInList(dshCoordKeys, k) || strings.HasPrefix(k, "savings.")
+		return dbcore.InList(dshCoordKeys, k) || strings.HasPrefix(k, "savings.")
 	}))
 	if err != nil {
 		return "", "", nil, analytics.DshFallback(err)
@@ -136,20 +136,20 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 	need := func(k string) any {
 		v, ok := dbcore.DbGet(built.Data, k)
 		if !ok {
-			pyx.PtQFail("dsh_coord_missing_" + k)
+			pyx.Fail("dsh_coord_missing_" + k)
 		}
 		return v
 	}
 
-	audit, found := pyx.JsonObj{}, 0
+	audit, found := pyx.Dict{}, 0
 	for _, f := range dshAuditFiles {
 		if text, ok := dshReadText(filepath.Join(coord, "audit", f[1])); ok {
-			audit = append(audit, pyx.JsonKV{K: f[0], V: text})
+			audit = append(audit, pyx.DictItem{K: f[0], V: text})
 			if text != "" {
 				found++
 			}
 		} else {
-			audit = append(audit, pyx.JsonKV{K: f[0], V: nil})
+			audit = append(audit, pyx.DictItem{K: f[0], V: nil})
 		}
 	}
 	lines = []string{"  Measuring current token overhead...", fmt.Sprintf("  Loaded %d/%d audit files", found, len(dshAuditFiles))}
@@ -160,25 +160,25 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 	lines = append(lines, "  Collecting usage trends...", "  Checking session health...",
 		"  Generating coach data...", "  Analyzing context quality...", "  Collecting savings data...")
 
-	sv, _ := need("savings").(pyx.JsonObj)
+	sv, _ := need("savings").(pyx.Dict)
 	if sv == nil {
-		pyx.PtQFail("dsh_coord_savings_shape")
+		pyx.Fail("dsh_coord_savings_shape")
 	}
 	lean := dshLeanCarry(c)
-	savings, placed := pyx.JsonObj{}, false
+	savings, placed := pyx.Dict{}, false
 	for _, kv := range sv {
 		if kv.K == "billing_mode" { // include_billing_mode is the standalone build's
 			continue
 		}
 		if kv.K == "capacity_gain" && !placed {
-			savings, placed = append(savings, pyx.JsonKV{K: "lean_resume_carry", V: lean}), true
+			savings, placed = append(savings, pyx.DictItem{K: "lean_resume_carry", V: lean}), true
 		}
 		savings = append(savings, kv)
 	}
 	if !placed {
-		savings = append(savings, pyx.JsonKV{K: "lean_resume_carry", V: lean})
+		savings = append(savings, pyx.DictItem{K: "lean_resume_carry", V: lean})
 	}
-	coverage := dshSet(report.RpCompressionCoverage(c, 30), "cohort_tripwire", cmdmisc.RpCohortTripwireState(c.SnapshotDir))
+	coverage := dshSet(report.CompressionCoverage(c, 30), "cohort_tripwire", cmdmisc.RpCohortTripwireState(c.SnapshotDir))
 
 	var planV any
 	autoPlan := false
@@ -194,16 +194,16 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 		}
 	}
 
-	data := pyx.JsonObj{
+	data := pyx.Dict{
 		{K: "runway", V: need("runway")}, {K: "snapshot", V: need("snapshot")}, {K: "audit", V: audit}, {K: "plan", V: planV},
 		{K: "trends", V: need("trends")}, {K: "health", V: need("health")}, {K: "coach", V: need("coach")},
 		{K: "quality", V: need("quality")}, {K: "manage", V: need("manage")}, {K: "hooks", V: need("hooks")},
 		{K: "savings", V: savings}, {K: "compression_coverage", V: coverage}, {K: "cache_health", V: need("cache_health")},
 		{K: "feature_health", V: need("feature_health")}, {K: "coverage_funnel", V: need("coverage_funnel")},
-		{K: "holdout", V: need("holdout")}, {K: "auto_plan", V: autoPlan}, {K: "generated_at", V: dbcore.DbISOFormat(c.Now(), c.Loc)},
+		{K: "holdout", V: need("holdout")}, {K: "auto_plan", V: autoPlan}, {K: "generated_at", V: dbcore.ISOFormat(c.Now(), c.Loc)},
 		{K: "version", V: version}, {K: "runtime", V: "claude"}, {K: "runtime_label", V: "Claude Code"},
 	}
-	dbcore.DbSanitize(c, data) // the unit values are already sanitized: a no-op kept for the contract
+	dbcore.Sanitize(c, data) // the unit values are already sanitized: a no-op kept for the contract
 	html, err = analytics.DbRender(analytics.DbAssets(), data)
 	if err != nil {
 		return "", "", nil, analytics.DshFallback(err)
@@ -212,7 +212,7 @@ func dshCoordPage(c *dbcore.DbCtx, coord string) (html, version string, lines []
 }
 
 // dshUnitsFor lists, in build order, the units delivering a key keep accepts.
-func dshUnitsFor(c *dbcore.DbCtx, keep func(string) bool) []string {
+func dshUnitsFor(c *dbcore.Ctx, keep func(string) bool) []string {
 	reg := c.Registry()
 	var ids []string
 	for _, id := range analytics.BuildOrder(reg) {
@@ -237,14 +237,14 @@ func dshReadText(p string) (string, bool) {
 }
 
 // dshSet is o[k] = v on a dict.
-func dshSet(o pyx.JsonObj, k string, v any) pyx.JsonObj {
+func dshSet(o pyx.Dict, k string, v any) pyx.Dict {
 	for i := range o {
 		if o[i].K == k {
 			o[i].V = v
 			return o
 		}
 	}
-	return append(o, pyx.JsonKV{K: k, V: v})
+	return append(o, pyx.DictItem{K: k, V: v})
 }
 
 // dshPathlib is str(PureWindowsPath(p)): "/" becomes "\", empty and "."
@@ -272,12 +272,12 @@ func dshPathlib(p string) string {
 
 // dshLeanCarry is lean_resume_carry.summary(days=30); the events are scored in
 // dsh_lean_carry_windows.go.
-func dshLeanCarry(c *dbcore.DbCtx) pyx.JsonObj {
-	out := pyx.JsonObj{
+func dshLeanCarry(c *dbcore.Ctx) pyx.Dict {
+	out := pyx.Dict{
 		{K: "available", V: false}, {K: "evidence", V: "shadow"}, {K: "included_in_totals", V: false}, {K: "days", V: 30},
 		{K: "events", V: 0}, {K: "events_with_transcript", V: 0}, {K: "events_priced", V: 0}, {K: "missing_transcript", V: 0},
 		{K: "no_post_event_turns", V: 0}, {K: "carry_tokens", V: 0}, {K: "carry_cost_usd", V: 0.0},
-		{K: "threshold_source_counts", V: pyx.JsonObj{{K: "observed_auto", V: 0}, {K: "fallback", V: 0}}},
+		{K: "threshold_source_counts", V: pyx.Dict{{K: "observed_auto", V: 0}, {K: "fallback", V: 0}}},
 		{K: "method", V: "avoided context x real parent API turns to first compact_boundary, capped when context " +
 			"growth exceeds the avoided size or counterfactual context reaches the session's auto-compaction " +
 			"threshold; priced per turn at that turn's exact cache-read card"},
