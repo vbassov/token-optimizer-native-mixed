@@ -57,8 +57,9 @@ jobs:
     env:
       CLAUDE_CLI_VERSION: '2.1.296'
       DISABLE_AUTOUPDATER: '1'
-      CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude-config
     steps:
+      # job-level env cannot read the runner context: set it from a step
+      - run: echo "CLAUDE_CONFIG_DIR=$RUNNER_TEMP/claude-config" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
