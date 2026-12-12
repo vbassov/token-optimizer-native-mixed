@@ -51,6 +51,9 @@ func (c *SsCtx) WriteConfigFlag(key string, value any) bool {
 	if err := os.MkdirAll(dir, 0o777); err != nil {
 		return false
 	}
+	if ssConfigUnchanged(cfgPath, key, value) {
+		return true
+	}
 	l := ssConfigLease(filepath.Join(dir, ".config.lease"))
 	if c.Dl != nil {
 		l.Deadline = platform.LeaseDeadline(c.Dl.Remaining)
@@ -70,10 +73,29 @@ func (c *SsCtx) WriteConfigFlag(key string, value any) bool {
 		// cannot reproduce (a caller that stamps after the write would stamp here and not in Python).
 		pyx.Fail("config_not_utf8")
 	}
-	cfg = quality.JsonObjSet(cfg, key, value)
-	body := strings.ReplaceAll(quality.JsonDumpsIndent(cfg, true), "\n", "\r\n") + "\r\n"
+	body := ssConfigText(quality.JsonObjSet(cfg, key, value))
 	if f.State == platform.JsonFileOK && string(f.Raw) == body {
 		return true // the file already holds these bytes: the flag is there
 	}
 	return platform.WriteStringAtomic(cfgPath, body, 0o600) == nil
+}
+
+// ssConfigText is config.json as _write_config_flag writes it.
+func ssConfigText(cfg pyx.Dict) string {
+	return strings.ReplaceAll(quality.JsonDumpsIndent(cfg, true), "\n", "\r\n") + "\r\n"
+}
+
+// ssConfigUnchanged is the compare-before-write above done before the lease:
+// when config.json already holds, byte for byte, what writing key=value would
+// leave there, the lease (~18 ms a prompt for quality_bar_disabled=false) is
+// not taken either. Any other state takes the lease and re-reads under it; a
+// file the reader refuses (too big, unsure) hands off here exactly as it would
+// under the lease.
+func ssConfigUnchanged(cfgPath, key string, value any) bool {
+	f := platform.ReadJSONOrSkip(cfgPath, false)
+	if f.State != platform.JsonFileOK {
+		return false
+	}
+	cfg, ok := f.V.(pyx.Dict)
+	return ok && ssConfigText(quality.JsonObjSet(cfg, key, value)) == string(f.Raw)
 }

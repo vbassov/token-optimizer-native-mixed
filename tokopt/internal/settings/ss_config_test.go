@@ -7,10 +7,13 @@ import (
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
 )
 
 // TestWriteConfigFlagSkipsSameBytes: a flag that leaves config.json byte for
-// byte as it is does not rewrite it; any change is written.
+// byte as it is does not rewrite it (whether the check runs before the lease
+// or under it); any change is written, and so is the same value in another
+// layout (rewritten in the canonical one).
 func TestWriteConfigFlagSkipsSameBytes(t *testing.T) {
 	c, _, snap := snSettingsCtx(t)
 	c.Env.Lookup = func(k string) (string, bool) {
@@ -50,5 +53,9 @@ func TestWriteConfigFlagSkipsSameBytes(t *testing.T) {
 	}
 	if !c.WriteConfigFlag("b", "x") || !strings.Contains(read(), `"a": 2`) || !strings.Contains(read(), `"b": "x"`) {
 		t.Errorf("new key not merged: %q", read())
+	}
+	testkit.WriteFile(t, cfg, `{"a": 2, "b": "x"}`)
+	if want := "{\r\n  \"a\": 2,\r\n  \"b\": \"x\"\r\n}\r\n"; !c.WriteConfigFlag("b", "x") || read() != want {
+		t.Errorf("same value in another layout not rewritten: %q", read())
 	}
 }
