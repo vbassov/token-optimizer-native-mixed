@@ -63,8 +63,10 @@ func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
 }
 
 // An exec-form hooks.json line ("command" plus "args") is copied into
-// settings.json as the shell line it spells, root resolved and no "args" left
-// with a placeholder in it; the next heal finds it present.
+// settings.json as the shell-form wrapper (it ends in `exit 0`: a crash of the
+// binary cannot block), root resolved and no "args" left with a placeholder
+// in it; the next heal finds it present. A bare line an earlier build copied
+// is replaced by the wrapper.
 func TestSsHSetCopiesExecFormAsLine(t *testing.T) {
 	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
 	root := filepath.Join(c.Env.ClaudeDir, "token-optimizer")
@@ -72,18 +74,26 @@ func TestSsHSetCopiesExecFormAsLine(t *testing.T) {
 	testkit.WriteFile(t, filepath.Join(root, "hooks", "hooks.json"),
 		`{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/`+
 			platform.PluginExeRel+`", "args": ["hook", "--root", "${CLAUDE_PLUGIN_ROOT}", "user-prompt-submit"], "timeout": 20}]}]}}`)
-	testkit.WriteFile(t, settings, `{"hooks": {}}`)
-	if res := SsHSetSetupAllHooks(c); res.Failed || res.Added != 1 {
-		t.Fatalf("got %+v, want one hook added", res)
-	}
-	got, _ := testkit.ReadFile(t, settings)
-	want := `"` + rootSlash + `/` + platform.PluginExeRel + `" hook --root "` + rootSlash + `" user-prompt-submit`
-	if !strings.Contains(got, jsonQuoteInner(want)) || strings.Contains(got, `"args"`) || strings.Contains(got, "${") ||
-		!strings.Contains(got, `"timeout"`) {
-		t.Fatalf("exec-form line not copied as a resolved shell line:\n%s", got)
-	}
-	if res := SsHSetSetupAllHooks(c); res.Failed || res.Added != 0 {
-		t.Fatalf("second heal: got %+v, want no change", res)
+	want := `D="` + rootSlash + `"; [ -r "$D/hooks/tokopt-launch.sh" ] || { D="$(ls -d "${D%[!0-9A-Za-z._+-]*}"/*/ 2>/dev/null` +
+		` | grep -E "/[0-9]+[.][0-9]+[.][0-9]+/$" | sort -V | tail -n1)"; D="${D%/}"; }; X="$D/` + platform.PluginExeRel +
+		`"; if [ -x "$X" ]; then "$X" hook --root "$D" user-prompt-submit; elif [ -r "$D/hooks/tokopt-launch.sh" ];` +
+		` then bash "$D/hooks/tokopt-launch.sh" "$D"; fi; exit 0`
+	bare := `"` + rootSlash + `/` + platform.PluginExeRel + `" hook --root "` + rootSlash + `" user-prompt-submit`
+	for _, start := range []string{`{"hooks": {}}`,
+		`{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": ` + jsonQuote(bare) + `}]}]}}`} {
+		testkit.WriteFile(t, settings, start)
+		if res := SsHSetSetupAllHooks(c); res.Failed || res.Added != 1 {
+			t.Fatalf("got %+v, want one hook added or replaced", res)
+		}
+		got, _ := testkit.ReadFile(t, settings)
+		if !strings.Contains(got, jsonQuoteInner(want)) || strings.Contains(got, `"args"`) ||
+			strings.Contains(got, "${CLAUDE_PLUGIN_ROOT}") || !strings.Contains(got, `"timeout"`) ||
+			strings.Count(got, "user-prompt-submit") != 1 {
+			t.Fatalf("exec-form line not copied as the resolved wrapper:\n%s", got)
+		}
+		if res := SsHSetSetupAllHooks(c); res.Failed || res.Added != 0 {
+			t.Fatalf("second heal: got %+v, want no change", res)
+		}
 	}
 }
 

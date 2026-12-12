@@ -98,6 +98,10 @@ func TestHookTargetsReadAsTheirScripts(t *testing.T) {
 			if a, b := settings.SsHookCommandIdentity(e.cmd), settings.SsHookCommandIdentity(shell); a != b {
 				t.Errorf("exec identity %q != shell-form identity %q", a, b)
 			}
+			// A script install copies it as that shell-form wrapper (exit 0).
+			if got := pyx.DictGetOr(settings.SsHSetScriptEntry(e.raw), "command", nil); got != shell {
+				t.Errorf("%s: script-install line %v, want %s", e.event, got, shell)
+			}
 		}
 		switch e.event {
 		case "SessionStart", "Stop", "SessionEnd":

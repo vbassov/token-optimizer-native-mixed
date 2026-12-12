@@ -47,6 +47,33 @@ var SsHSetStdinIsTTY = func() bool {
 	return st.Mode()&os.ModeCharDevice != 0
 }
 
+// ssHSetExecPrefix is how platform.HookExecLine spells the start of an
+// exec-form hooks.json entry that runs our binary as `hook --root <root>`.
+const ssHSetExecPrefix = `"${CLAUDE_PLUGIN_ROOT}/` + platform.PluginExeRel + `" hook --root "${CLAUDE_PLUGIN_ROOT}" `
+
+// SsHSetScriptEntry is the hooks.json entry h as setup_all_hooks copies it
+// into settings.json, root not yet resolved. A shell-form entry is h itself.
+// An exec-form entry ("command" plus "args") becomes one shell line without
+// "args", so settings.json keeps the one form every pass over it reads and no
+// placeholder is left in "args". For our `hook --root <root> <rest>` entries
+// that line is the shell-form wrapper the other hooks use (every hook up to
+// 6.1.0, byte for byte): it ends in `exit 0`, so a Go runtime fatal error
+// (exit 2) cannot block a PreToolUse or UserPromptSubmit, and it keeps the
+// bootstrap and the newest-sibling fallback when the root is gone. Any other
+// exec-form entry is copied as its HookExecLine.
+func SsHSetScriptEntry(h pyx.Dict) pyx.Dict {
+	line, ok := platform.HookExecLine(h)
+	if !ok {
+		return h
+	}
+	if rest, found := strings.CutPrefix(line, ssHSetExecPrefix); found && rest != "" {
+		line = `D="${CLAUDE_PLUGIN_ROOT}"; [ -r "$D/hooks/tokopt-launch.sh" ] || { ` + ssCurrentResolver +
+			`; D="${D%/}"; }; X="$D/` + platform.PluginExeRel + `"; if [ -x "$X" ]; then "$X" hook --root "$D" ` + rest +
+			`; elif [ -r "$D/hooks/tokopt-launch.sh" ]; then bash "$D/hooks/tokopt-launch.sh" "$D"; fi; exit 0`
+	}
+	return quality.JsonObjSet(SsObjDel(h, "args"), "command", line)
+}
+
 // ssHSetCloudKitMarker is measure._CLOUD_KIT_RUNNER_MARKER.
 const ssHSetCloudKitMarker = "/token-optimizer-cloud-run.sh"
 
@@ -508,12 +535,7 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 				if !isObj {
 					ssHSetRaiseNow()
 				}
-				// An exec-form template ("command" plus "args") is copied as the
-				// shell line it spells: settings.json keeps the one form every
-				// pass over it reads, and its root is resolved like a line's.
-				if line, ok := platform.HookExecLine(ho); ok {
-					ho = quality.JsonObjSet(SsObjDel(ho, "args"), "command", line)
-				}
+				ho = SsHSetScriptEntry(ho)
 				tv := pyx.DictGetOr(ho, "command", "")
 				resolved := tv
 				if pyx.PtQTruthy(tv) {

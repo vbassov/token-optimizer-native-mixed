@@ -572,8 +572,9 @@ func SsHHealRenamed(ctxs []SsHHealCtx) []SsHHealCtx {
 		x.Cmd = strings.ReplaceAll(x.Cmd, "/"+platform.LegacyExeRel, "/"+platform.PluginExeRel)
 		add(x)
 		add(SsHHealCtx{x.Event, x.Matcher, x.Typ, x.typNone, platform.HookCmdVerb(x.Cmd)})
-		// The exec-form hooks.json line of the same hook, as setup_all_hooks
-		// copies it into settings.json (platform.HookExecLine, ss_hset.go).
+		// The exec-form hooks.json line of the same hook as the recognisers
+		// read it (platform.HookExecLine). setup_all_hooks copies such an
+		// entry as the wrapper itself (SsHSetScriptEntry), already above.
 		if direct, ok := ssHHealDirectLine(x.Cmd); ok {
 			add(SsHHealCtx{x.Event, x.Matcher, x.Typ, x.typNone, direct})
 			add(SsHHealCtx{x.Event, x.Matcher, x.Typ, x.typNone, platform.HookCmdVerb(direct)})

@@ -272,6 +272,31 @@ func main() {
 		fmt.Println(transcript.FormatVersion)
 		return
 	}
+	if len(os.Args) == 1 && bareRunIsHook(os.Getenv, os.Stdin) {
+		return // exit 0, nothing printed
+	}
 	fmt.Fprintln(os.Stderr, "usage: tokopt <command> [args]   (tokopt version prints the cache format)")
 	os.Exit(2)
+}
+
+// bareRunIsHook reports whether a run with no arguments is a hook. A Claude
+// Code older than v2.1.139 ignores "args" and runs an exec-form hooks.json
+// entry as the bare binary; exit 2 there is a blocking answer (every Read,
+// MCP call and prompt refused), so such a run exits 0 and does nothing. A hook
+// has CLAUDE_PLUGIN_ROOT (plugin hooks) or CLAUDE_PROJECT_DIR set and its
+// JSON on stdin (a pipe, or a file); a person at a console has neither and
+// still gets the usage text with exit 2. A stdin that cannot be probed (a
+// GUI-subsystem start with no handles) is not a hook's.
+func bareRunIsHook(getenv func(string) string, stdin *os.File) bool {
+	if getenv("CLAUDE_PLUGIN_ROOT") != "" || getenv("CLAUDE_PROJECT_DIR") != "" {
+		return true
+	}
+	if stdin == nil {
+		return false
+	}
+	st, err := stdin.Stat()
+	if err != nil {
+		return false
+	}
+	return st.Mode()&os.ModeNamedPipe != 0 || st.Mode().IsRegular()
 }

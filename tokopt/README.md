@@ -42,7 +42,11 @@ synchronous PreCompact hooks (an exit code 2 there would continue the turn or
 block compaction, and only the shell's `exit 0` masks a crash of the binary).
 Code that recognises hook lines reads an exec-form entry as the line it spells
 (`platform.HookExecLine`); the script install copies it into `settings.json`
-as that line.
+as the shell-form wrapper (`settings.SsHSetScriptEntry`), `exit 0` included.
+A Claude Code older than v2.1.139 ignores `"args"` and runs the bare binary:
+`tokopt` with no arguments exits 0 silently when it looks like a hook
+(`CLAUDE_PLUGIN_ROOT` or `CLAUDE_PROJECT_DIR` set, or stdin a pipe or file), so
+those hooks do nothing instead of blocking.
 
 Hooks are fail-open: they exit 0, and on input `tokopt` cannot handle they do
 nothing and log the reason under `~/.cache/token-optimizer/native-hook/`

@@ -131,7 +131,8 @@ func TestHwFossilIsRemovedNotRewritten(t *testing.T) {
 
 // Every command hooks.json ships must be provably ours without the Python
 // module, or the healer would leave copies of it in settings.json. An
-// exec-form line counts as the shell line setup_all_hooks copies.
+// exec-form line counts both as the line it spells and as the wrapper
+// setup_all_hooks copies (settings.SsHSetScriptEntry).
 func TestHwShippedContextsCoverHooksJSON(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(testkit.RepoDir(t), "hooks", "hooks.json"))
 	if err != nil {
@@ -155,8 +156,11 @@ func TestHwShippedContextsCoverHooksJSON(t *testing.T) {
 			for _, h := range pyx.DictGetOr(g.(pyx.Dict), "hooks", nil).([]any) {
 				typ, _ := pyx.DictGetOr(h.(pyx.Dict), "type", "").(string)
 				cmd := platform.HookCommand(h.(pyx.Dict), "").(string)
-				if !have[settingspkg.SsHHealCtx{Event: ev.K, Matcher: matcher, Typ: typ, Cmd: cmd}] {
-					t.Errorf("%s %q not shipped: %s", ev.K, matcher, cmd)
+				script := pyx.DictGetOr(settingspkg.SsHSetScriptEntry(h.(pyx.Dict)), "command", "").(string)
+				for _, c := range []string{cmd, script} {
+					if !have[settingspkg.SsHHealCtx{Event: ev.K, Matcher: matcher, Typ: typ, Cmd: c}] {
+						t.Errorf("%s %q not shipped: %s", ev.K, matcher, c)
+					}
 				}
 			}
 		}

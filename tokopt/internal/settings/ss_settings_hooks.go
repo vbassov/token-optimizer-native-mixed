@@ -839,8 +839,12 @@ func ssLiveHookCommands(hj string) []string {
 				if !ok {
 					continue
 				}
-				// an exec-form line as setup_all_hooks copies it (ss_hset.go)
-				if s, ok := platform.HookCommand(ho, nil).(string); ok && s != "" {
+				// an exec-form entry as setup_all_hooks copies it (ss_hset.go),
+				// and as the bare line it spells
+				if s, ok := pyx.DictGetOr(SsHSetScriptEntry(ho), "command", nil).(string); ok && s != "" {
+					out = append(out, s)
+				}
+				if s, ok := platform.HookExecLine(ho); ok && s != "" {
 					out = append(out, s)
 				}
 			}
