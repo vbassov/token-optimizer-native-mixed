@@ -123,13 +123,11 @@ type rdCandidate struct {
 	labelUnsure bool // the label is one this port cannot place exactly (matters only if loaded)
 }
 
-// rdCustomDetail says which entry made the last CustomLoad refuse.
-var rdCustomDetail string
-
 // CustomProblem is the clear error for callers that must keep a write
 // withheld: blocked=true when the custom patterns cannot be applied.
 func CustomProblem() (msg string, blocked bool) {
-	_, why := CustomLoad()
+	var rdCustomDetail string // which entry made the load refuse
+	_, why := customLoad(&rdCustomDetail)
 	if why == "" {
 		return "", false
 	}
@@ -160,8 +158,14 @@ func (st *rdCustomState) fail(msg string) (*rdCustomState, string) {
 // otherwise one of the rdWhy* names and the caller must not redact natively
 // (for RdWhyCustomFailed st holds the failure for the status file).
 // It writes nothing (the safety probe, when it has to run, runs in memory).
+// Safe to call from several goroutines at once.
 func CustomLoad() (st *rdCustomState, why string) {
-	rdCustomDetail = ""
+	var detail string
+	return customLoad(&detail)
+}
+
+// customLoad is CustomLoad; *rdCustomDetail says which entry made it refuse.
+func customLoad(rdCustomDetail *string) (st *rdCustomState, why string) {
 	home, why := ClaudeHome()
 	if why != "" {
 		return nil, why
@@ -178,7 +182,7 @@ func CustomLoad() (st *rdCustomState, why string) {
 		return nil, why
 	}
 	st = &rdCustomState{Dir: dir, Source: path}
-	rdCustomDetail = path
+	*rdCustomDetail = path
 	fi, err := os.Stat(path)
 	switch {
 	case err == nil && fi.Mode().IsRegular():
@@ -238,7 +242,7 @@ func CustomLoad() (st *rdCustomState, why string) {
 		r := rdCompileEntry(entry)
 		switch {
 		case r.unsure:
-			rdCustomDetail = where + " of " + path
+			*rdCustomDetail = where + " of " + path
 			return nil, RdWhyCustom
 		case r.reject != "":
 			st.reject(where + ": " + r.reject)
@@ -269,7 +273,7 @@ func CustomLoad() (st *rdCustomState, why string) {
 			continue
 		}
 		if c.labelUnsure {
-			rdCustomDetail = "label of entry " + strconv.Itoa(c.index) + " of " + path
+			*rdCustomDetail = "label of entry " + strconv.Itoa(c.index) + " of " + path
 			return nil, RdWhyCustom
 		}
 		st.Patterns = append(st.Patterns, c.pat)

@@ -1,0 +1,65 @@
+package collect
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
+)
+
+const fxPrefetchLines = `{"type":"user","timestamp":"2026-12-08T10:00:00Z","sessionId":"s","message":{"role":"user","content":"Implement the following plan:\n# Ship it"}}
+{"type":"assistant","timestamp":"2026-12-08T10:00:05Z","requestId":"r1","message":{"id":"m1","model":"claude-opus-4-5","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":300,"cache_creation_input_tokens":40},"content":[{"type":"tool_use","name":"Read","input":{}}]}}
+{"type":"assistant","timestamp":"2026-12-08T10:03:05Z","requestId":"r2","message":{"id":"m2","model":"claude-opus-4-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
+`
+
+// A session parse warmed on other goroutines while the caller asks for it
+// gives the caller what a serial parse gives, and the stale-waste count the
+// loop takes from the prefetch is the one it would compute.
+func TestPrefetchedParseMatchesSerial(t *testing.T) {
+	e := fxEnv(t)
+	t.Cleanup(transcript.CloseComputeCache) // before the temp folder goes
+	dir := filepath.Join(e.Home, ".claude", "projects", "p")
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	serialPath := filepath.Join(dir, fxUUID1+".jsonl")
+	warmPath := filepath.Join(dir, fxUUID2+".jsonl")
+	for _, p := range []string{serialPath, warmPath} {
+		if err := os.WriteFile(p, []byte(fxPrefetchLines), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := pyx.Dumps(ledger.ColParseSession(e, serialPath), true, false)
+	if want == "null" {
+		t.Fatal("the fixture parses to nothing")
+	}
+	var wg sync.WaitGroup
+	got := make([]string, 8)
+	for i := range got {
+		wg.Add(2)
+		go func() { defer wg.Done(); ledger.ColPrefetchSession(e, warmPath) }()
+		go func() { defer wg.Done(); got[i] = pyx.Dumps(ledger.ColParseSession(e, warmPath), true, false) }()
+	}
+	wg.Wait()
+	for i, g := range got {
+		if g != want {
+			t.Fatalf("call %d: %s\nwant %s", i, g, want)
+		}
+	}
+
+	serial := colSessionStaleWasteTokens(e, serialPath)
+	if en := colStaleClaim(warmPath); en != nil {
+		colStalePrefetch(e, warmPath, en)
+	}
+	if w, ok := colStalePrefetched(warmPath); !ok || w != serial {
+		t.Fatalf("prefetched stale waste = %d, %v; serial %d", w, ok, serial)
+	}
+	if strings.Contains(want, warmPath) {
+		t.Fatal("the result names its path: the comparison would not hold")
+	}
+}

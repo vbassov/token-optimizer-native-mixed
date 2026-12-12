@@ -40,6 +40,9 @@ type ColFile struct {
 	size    int64 // st_size: breaks mtime ties in the newest-first order
 }
 
+// Size is the st_size the listing saw.
+func (f ColFile) Size() int64 { return f.size }
+
 // colBudgets is one entry of measure._COLLECT_DRAIN_BUDGETS (its commit_batch
 // is gone: the per-file loop commits after every transcript).
 type colBudgets struct {

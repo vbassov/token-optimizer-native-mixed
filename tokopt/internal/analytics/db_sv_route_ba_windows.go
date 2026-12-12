@@ -441,6 +441,7 @@ func dbSvRouteSubagentPoolTry(c *dbcore.Ctx, key string, share pyx.Num, days int
 	type cand struct {
 		mtime float64
 		path  string
+		size  int64
 	}
 	var cands []cand
 	for _, ent := range entries {
@@ -454,7 +455,7 @@ func dbSvRouteSubagentPoolTry(c *dbcore.Ctx, key string, share pyx.Num, days int
 				continue
 			}
 			if m := keepwarm.ColStatMtime(st); m >= cutoff {
-				cands = append(cands, cand{m, jf})
+				cands = append(cands, cand{m, jf, st.Size()})
 			}
 		}
 	}
@@ -466,7 +467,24 @@ func dbSvRouteSubagentPoolTry(c *dbcore.Ctx, key string, share pyx.Num, days int
 	var slots dbSvRouteSlots
 	nSide := int64(0)
 	ledger := map[string]*collect.ColShare{}
-	for _, cd := range cands {
+	// The parses run ahead on a few goroutines (ledger/col_prefetch.go).
+	var pre *ledgerpkg.ColPrefetch
+	if ledgerpkg.ColPrefetchOK(env) {
+		pre = ledgerpkg.StartColPrefetch(len(cands), ledgerpkg.ColPrefetchWorkers(),
+			func(i int) int64 { return cands[i].size },
+			func(i int) {
+				path := cands[i].path
+				if filepath.Base(filepath.Dir(path)) != "subagents" {
+					if v, _ := store.ColClassifyJSONLIsSidechain(path, 200); v == nil || !*v {
+						return
+					}
+				}
+				ledgerpkg.ColPrefetchSession(env, path)
+			})
+	}
+	defer pre.Stop()
+	for i, cd := range cands {
+		pre.Reached(i)
 		if filepath.Base(filepath.Dir(cd.path)) != "subagents" {
 			if v, _ := store.ColClassifyJSONLIsSidechain(cd.path, 200); v == nil || !*v {
 				continue

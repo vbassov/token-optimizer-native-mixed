@@ -28,6 +28,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
 
 // AvExc is a Python exception this port raises on purpose; the lane wrappers
@@ -321,7 +322,10 @@ func avLiveUsage(x *AvCtx, cutoff string) (used, tools map[string]bool, ok bool)
 		return nil, nil, false
 	}
 	used, tools = map[string]bool{}, map[string]bool{}
-	for _, f := range files {
+	pre := avPrefetchSessions(e, files)
+	defer pre.Stop()
+	for i, f := range files {
+		pre.Reached(i)
 		for _, t := range append([]string{f.Path}, collect.FindSubagentJSONL(f.Path)...) {
 			parsed := ledger.ColParseSession(e, t)
 			if parsed == nil {
@@ -361,6 +365,22 @@ func avLiveUsage(x *AvCtx, cutoff string) (used, tools map[string]bool, ok bool)
 		}
 	}
 	return used, tools, true
+}
+
+// avPrefetchSessions warms ColParseSession of each file and its subagents
+// ahead of avLiveUsage's loop (ledger/col_prefetch.go). nil: no prefetch.
+func avPrefetchSessions(e *store.ColEnv, files []collect.ColFile) *ledger.ColPrefetch {
+	if !ledger.ColPrefetchOK(e) {
+		return nil
+	}
+	return ledger.StartColPrefetch(len(files), ledger.ColPrefetchWorkers(),
+		func(i int) int64 { return files[i].Size() },
+		func(i int) {
+			ledger.ColPrefetchSession(e, files[i].Path)
+			for _, s := range collect.FindSubagentJSONL(files[i].Path) {
+				ledger.ColPrefetchSession(e, s)
+			}
+		})
 }
 
 // avOldEnough is apply_safe._old_enough(path).

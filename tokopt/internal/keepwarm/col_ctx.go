@@ -14,6 +14,7 @@ package keepwarm
 // model strings transcript.ComputeSession asks for, and transcript.ComputeCtx.prepare re-run.
 
 import (
+	"sync"
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
@@ -26,17 +27,31 @@ import (
 )
 
 // colCtxState is the process's context and what it was built from.
+//
+// Several goroutines compute transcripts at once (the prefetch of
+// ledger.ColPrefetch), so the state is shared under mu: a context handed out
+// is never changed again; adding cards makes a new one (WithModels).
 type colCtxState struct {
 	e      *store.ColEnv
-	ctx    *transcript.ComputeCtx
 	Tier   string
+	mu     sync.Mutex
+	ctx    *transcript.ComputeCtx
 	cards  prices.ColPrices // PRICING_TIERS, loaded on the first card
 	loaded bool
 }
 
-var colCtxCur *colCtxState
+var (
+	colCtxMu  sync.Mutex
+	colCtxCur *colCtxState
+)
 
 func (s *colCtxState) Prices() prices.ColPrices {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pricesLocked()
+}
+
+func (s *colCtxState) pricesLocked() prices.ColPrices {
 	if !s.loaded {
 		s.cards = prices.ColLoadPrices(s.e)
 		s.loaded = true
@@ -46,6 +61,8 @@ func (s *colCtxState) Prices() prices.ColPrices {
 
 // ColCtxFor is the context state of e (built on first use).
 func ColCtxFor(e *store.ColEnv) *colCtxState {
+	colCtxMu.Lock()
+	defer colCtxMu.Unlock()
 	if colCtxCur != nil && colCtxCur.e == e {
 		return colCtxCur
 	}
@@ -64,16 +81,9 @@ func ColCtxFor(e *store.ColEnv) *colCtxState {
 // the cards it already has).
 func ColBuildComputeCtx(e *store.ColEnv, models []string) *transcript.ComputeCtx {
 	s := ColCtxFor(e)
-	added := false
-	for _, m := range models {
-		if _, ok := s.ctx.Models[m]; !ok {
-			s.ctx.Models[m] = s.Prices().Card(m, s.Tier)
-			added = true
-		}
-	}
-	if added {
-		s.ctx.Prepare()
-	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ctx = s.ctx.WithModels(models, func(m string) *transcript.PriceCard { return s.pricesLocked().Card(m, s.Tier) })
 	return s.ctx
 }
 

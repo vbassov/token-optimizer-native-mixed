@@ -47,6 +47,34 @@ type ComputeCtx struct {
 	keyBase   map[string][]byte // kind -> context parts in its cache key
 }
 
+// WithModels is a copy of c with cards added for the models it lacks (card
+// gives each one), prepared; c itself is left as it is, so a job still
+// running on c reads a context nobody changes. c when nothing is missing.
+func (c *ComputeCtx) WithModels(models []string, card func(model string) *PriceCard) *ComputeCtx {
+	var nc *ComputeCtx
+	for _, m := range models {
+		if nc == nil {
+			if _, ok := c.Models[m]; ok {
+				continue
+			}
+			cp := *c // the skills and the time-zone table are never changed once built
+			cp.Models = make(map[string]*PriceCard, len(c.Models)+len(models))
+			for k, v := range c.Models {
+				cp.Models[k] = v
+			}
+			nc = &cp
+		}
+		if _, ok := nc.Models[m]; !ok {
+			nc.Models[m] = card(m)
+		}
+	}
+	if nc == nil {
+		return c
+	}
+	nc.Prepare()
+	return nc
+}
+
 func (c *ComputeCtx) offsetAt(sec int64) (int64, bool) {
 	if len(c.TZ) == 0 || sec < c.TZ[0][0] || sec >= c.TZMax {
 		return 0, false

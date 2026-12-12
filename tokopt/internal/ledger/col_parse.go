@@ -40,8 +40,15 @@ type colParseKey struct {
 	size, mtime  int64
 }
 
-// colParseMemo is _parse_session_jsonl_cache (per process).
-var colParseMemo = map[colParseKey]pyx.Dict{}
+// colParseMemo is _parse_session_jsonl_cache (per process). Prefetch
+// goroutines (col_prefetch.go) fill it too, so it is used under colParseMu;
+// colParseFlight holds the keys being computed, each with a channel closed
+// when its computation ends (whether or not it stored a result).
+var (
+	colParseMu     sync.Mutex
+	colParseMemo   = map[colParseKey]pyx.Dict{}
+	colParseFlight = map[colParseKey]chan struct{}{}
+)
 
 // ColParseSession is _parse_session_jsonl(path) (no window). nil is Python's
 // None. The result is the caller's own copy.
@@ -52,16 +59,55 @@ func ColParseSession(e *store.ColEnv, path string) pyx.Dict {
 // ColParseSessionWindow is _parse_session_jsonl(path, window_start, window_end)
 // with the bounds as their isoformat() ("" = None), as native_compute passes them.
 func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.Dict {
+	return colParseSessionWindow(e, path, ws, we, false)
+}
+
+// colParseSessionWindow is ColParseSessionWindow; prefetch=true is a warm-up
+// (col_prefetch.go): it computes only what the memo would keep, never waits
+// for a computation already running, and returns nil.
+func colParseSessionWindow(e *store.ColEnv, path, ws, we string, prefetch bool) pyx.Dict {
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // opening raises OSError / PermissionError: None
 	}
 	if st.Size() > transcript.LargeBytes {
+		if prefetch {
+			return nil // read through the transcript index, which it may write: never memoized
+		}
 		return colParseLarge(e, path, ws, we)
 	}
 	mk := colParseKey{path, ws, we, st.Size(), st.ModTime().UnixNano()}
-	if v, ok := colParseMemo[mk]; ok {
-		return ColDeepCopy(v).(pyx.Dict)
+	for {
+		colParseMu.Lock()
+		if v, ok := colParseMemo[mk]; ok {
+			colParseMu.Unlock()
+			if prefetch {
+				return nil
+			}
+			return ColDeepCopy(v).(pyx.Dict)
+		}
+		done, running := colParseFlight[mk]
+		if !running {
+			colParseFlight[mk] = make(chan struct{})
+			colParseMu.Unlock()
+			break
+		}
+		colParseMu.Unlock()
+		if prefetch {
+			return nil
+		}
+		// Another goroutine computes it: its result lands in the memo, or (it
+		// failed) this call computes it as it always did.
+		<-done
+	}
+	defer func() {
+		colParseMu.Lock()
+		close(colParseFlight[mk])
+		delete(colParseFlight, mk)
+		colParseMu.Unlock()
+	}()
+	if prefetch && e.CacheRoot == "" {
+		return nil // a snapshot parse: not memoized
 	}
 	key := keepwarm.ColPathKey(path)
 	job := transcript.ComputeJob{Kind: "session", Src: key, Reason: ColSidechainPathReason(path), Ws: ws, We: we}
@@ -99,6 +145,9 @@ func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.Dict {
 		default:
 			// The file changed under the projection (a live transcript): parse again.
 			if h.Reason == "projection" || h.Reason == "stat" {
+				if prefetch {
+					return nil // a live transcript: left to the caller, when it gets there
+				}
 				if _, err := os.Stat(path); err != nil {
 					return nil
 				}
@@ -126,11 +175,13 @@ func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.Dict {
 		}
 		out = colApplyTopic(e, o, &sm, func() (string, bool) { return colTopicFromProjection(e, key, size, mtime) })
 	}
+	colParseMu.Lock()
 	if len(colParseMemo) >= 4096 { // measure._PARSE_CACHE_MAX-like bound
 		clear(colParseMemo)
 	}
 	colParseMemo[colParseKey{path, ws, we, size, mtime}] = out
-	if out == nil {
+	colParseMu.Unlock()
+	if out == nil || prefetch {
 		return nil
 	}
 	return ColDeepCopy(out).(pyx.Dict)

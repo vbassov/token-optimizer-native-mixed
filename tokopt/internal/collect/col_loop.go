@@ -272,6 +272,9 @@ func ScoreSessionQuality(e *store.ColEnv, parsed pyx.Dict) (any, any) {
 
 // colSessionStaleWasteTokens is _session_stale_waste_tokens(path).
 func colSessionStaleWasteTokens(e *store.ColEnv, path string) int64 {
+	if waste, ok := colStalePrefetched(path); ok {
+		return waste // computed ahead from the same file state (col_prefetch.go)
+	}
 	qd, reason, raised, ok := quality.ParseJSONLForQualityLenient(e.Env, path)
 	if !ok {
 		store.ColFail("stale_waste_quality_parse_unsure")
@@ -443,8 +446,11 @@ func ColCore(e *store.ColEnv) colLoopOut {
 	// the rest (each file's writes are idempotent).
 	colCommitFile(db)
 	collected := LoadCollectedRows(db) // two queries instead of two per transcript
+	pre := colStartLoopPrefetch(e, files, collected, stale)
+	defer pre.stop()
 	newCount := int64(0)
-	for _, f := range files {
+	for i, f := range files {
+		pre.reached(i)
 		path := f.Path
 		if IsFileCollectedFast(e, db, collected, path) && !stale[path] {
 			continue
@@ -467,6 +473,7 @@ func ColCore(e *store.ColEnv) colLoopOut {
 		}
 		newCount++
 	}
+	pre.stop()
 	out.NewCount = int(newCount)
 	return out
 }
