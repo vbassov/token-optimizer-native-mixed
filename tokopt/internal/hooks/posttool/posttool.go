@@ -70,15 +70,19 @@ func RunPostTool(plan settings.HookPlan) int {
 		return 0
 	}
 	in := platform.ReadHookInput(stdin, postToolAnswerCap, platform.HookStdinSilence, platform.HookStdinTotal)
-	if in.Eof && postToolNoOp(in.Buf, time.Now()) {
-		platform.HookTrace("posttool")
-		return 0
+	var members map[string]json.RawMessage // the payload as the no-op check parsed it
+	if in.Eof {
+		var noop bool
+		if noop, members = postToolNoOp(in.Buf, time.Now()); noop {
+			platform.HookTrace("posttool")
+			return 0
+		}
 	}
 	now := time.Now()
 	switch {
 	case !in.Eof:
 		platform.RecordHandOff("stdin", now) // too large, or no EOF in time
-	case ptNative(in.Buf, now):
+	case ptNative(in.Buf, members, now):
 		platform.HookTrace("posttool-native")
 		return 0
 	default:
@@ -93,36 +97,38 @@ func RunPostTool(plan settings.HookPlan) int {
 // ---- the decision ----------------------------------------------------------------
 
 // postToolNoOp reports whether posttooluse_runner.main, given stdin data,
-// certainly exits 0 having printed and written nothing. false = not sure.
-func postToolNoOp(data []byte, now time.Time) bool {
+// certainly exits 0 having printed and written nothing. false = not sure;
+// members is then the payload ParseHookPayload accepted (nil: not parsed or
+// not accepted), for ptNative to reuse.
+func postToolNoOp(data []byte, now time.Time) (noop bool, members map[string]json.RawMessage) {
 	// hook_fastpath never skips with the coverage funnel on.
 	if os.Getenv("TOKEN_OPTIMIZER_COVERAGE_FUNNEL") != "" {
-		return false
+		return false, nil
 	}
 	in, ok := platform.ParseHookPayload(data)
 	if !ok {
-		return false
+		return false, nil
 	}
 	if raw, present := in["hook_event_name"]; present {
 		s, isStr, ok := jsonString(raw)
 		if !ok {
-			return false
+			return false, in
 		}
 		if isStr && s == "PostToolUseFailure" {
-			return postToolFailureNoOp(in)
+			return postToolFailureNoOp(in), in
 		}
 	}
 	tool, exact := pyStrOr(in, "tool_name")
 	if !exact {
-		return false
+		return false, in
 	}
 	for _, name := range postToolHandlerNames {
 		if strings.Contains(tool, name) {
-			return false
+			return false, in
 		}
 	}
 	sid, exact := pyStrOr(in, "session_id")
-	return exact && qualityTickIdle(sid, now)
+	return exact && qualityTickIdle(sid, now), in
 }
 
 // postToolFailureNoOp: _handle_post_tool_use_failure returns before the

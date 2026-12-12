@@ -9,6 +9,7 @@ package posttool
 // caller hands the untouched stdin bytes to the Python runner.
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -370,15 +371,20 @@ func ptEmit(w, stderr io.Writer, parts []string) {
 
 // ptNative answers a PostToolUse / PostToolUseFailure payload in Go when the
 // plan allows it; false = hand off (nothing was written).
-func ptNative(data []byte, now time.Time) bool {
-	return ptNativeTo(data, now, platform.TextStdout(os.Stdout), os.Stderr)
+// members is the payload as the no-op check parsed it (nil: parse it here).
+func ptNative(data []byte, members map[string]json.RawMessage, now time.Time) bool {
+	return ptNativeFrom(data, members, now, platform.TextStdout(os.Stdout), os.Stderr)
 }
 
 // ptNativeTo is ptNative writing to the given streams (stdout before the
 // text-mode newline translation); the golden fixture test calls it in-process.
 func ptNativeTo(data []byte, now time.Time, stdout, stderr io.Writer) bool {
+	return ptNativeFrom(data, nil, now, stdout, stderr)
+}
+
+func ptNativeFrom(data []byte, members map[string]json.RawMessage, now time.Time, stdout, stderr io.Writer) bool {
 	platform.Why = ""
-	in, ok := platform.ParsePayload(data)
+	in, ok := platform.ParsePayloadFrom(data, members)
 	if !ok {
 		platform.HandOff("payload")
 		return false

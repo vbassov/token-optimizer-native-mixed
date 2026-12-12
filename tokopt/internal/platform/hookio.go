@@ -152,6 +152,31 @@ func ParsePayload(data []byte) (map[string]any, bool) {
 	return m, true
 }
 
+// ParsePayloadFrom is ParsePayload(data) for a payload ParseHookPayload has
+// already accepted as members (nil: not parsed yet, ParsePayload runs). It
+// decodes each member's bytes instead of the whole document again, so a large
+// payload is scanned once more instead of twice; the result is the same map
+// (the last of duplicate keys wins either way).
+func ParsePayloadFrom(data []byte, members map[string]json.RawMessage) (map[string]any, bool) {
+	if members == nil || len(bytes.TrimSpace(data)) == 0 {
+		return ParsePayload(data)
+	}
+	if !pyx.SurrogatesPaired(data) || pyx.Depth(data) > pyx.MaxDepth {
+		return nil, false
+	}
+	m := make(map[string]any, len(members))
+	for k, raw := range members {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.UseNumber()
+		var v any
+		if dec.Decode(&v) != nil {
+			return ParsePayload(data) // not expected: the members were valid JSON
+		}
+		m[k] = v
+	}
+	return m, true
+}
+
 // Deadline is the runner's HookDeadline: at expiry the process writes the
 // notice, gives the late answer (startPtAnswerDeadline) and exits 0.
 type Deadline struct {
