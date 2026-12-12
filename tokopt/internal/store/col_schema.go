@@ -206,9 +206,12 @@ func ColConnectTrendsErr(path string) (*platform.SQLDB, error) {
 	}
 	// synchronous=NORMAL: collect commits after every transcript, and in WAL
 	// mode NORMAL cannot corrupt the file; a power loss can only drop the last
-	// commits, which the next collect writes again.
+	// commits, which the next collect writes again. wal_autocheckpoint=1000
+	// (SQLite's default, as colTotalSessions): at 100 collect checkpointed,
+	// an fsync of the database, every few transcripts; journal_size_limit
+	// still cuts the WAL back after each checkpoint.
 	for _, p := range []string{"PRAGMA busy_timeout=5000",
-		"PRAGMA wal_autocheckpoint=100", "PRAGMA journal_size_limit=67108864", "PRAGMA synchronous=NORMAL"} {
+		"PRAGMA wal_autocheckpoint=1000", "PRAGMA journal_size_limit=67108864", "PRAGMA synchronous=NORMAL"} {
 		if _, err := db.Exec(p); err != nil {
 			db.Close()
 			return nil, err
