@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -93,6 +94,19 @@ func ptQParseMemoPut(path string, t *ptQTranscript, sig string, qd *PtQualityDat
 		es = slices.Delete(es, 0, len(es)-ptQParseMemoKeep)
 	}
 	ptQParseMemo.entries = es
+}
+
+// ptQParseMemoOff turns the memo off for the rest of the process.
+var ptQParseMemoOff atomic.Bool
+
+// DisableParseMemo turns the parse memo off and drops what it holds. The
+// long-running processes (the `serve` daemon, `dashboard --serve`) call it
+// first: there a build parses the newest transcript and the memo would keep
+// up to two copies of up to 96 MB each for the life of the process. Hooks and
+// one-shot commands keep the memo.
+func DisableParseMemo() {
+	ptQParseMemoOff.Store(true)
+	ptQParseMemoReset()
 }
 
 // ptQParseMemoReset drops every entry (tests).

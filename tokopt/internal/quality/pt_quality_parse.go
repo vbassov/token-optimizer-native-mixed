@@ -1085,7 +1085,8 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 	}
 	// A full parse (no checkpoint, strict decoding) is memoized per process
 	// (pt_quality_parse_memo.go); a checkpointed parse is incremental anyway.
-	if sm == nil && !pyx.PtQTruthy(checkpoint) {
+	// Long-running processes turn the memo off (DisableParseMemo).
+	if sm == nil && !ptQParseMemoOff.Load() && !pyx.PtQTruthy(checkpoint) {
 		if sig, ok := ptQParseEnvSig(e); ok {
 			if qd, reason, hit := ptQParseMemoGet(path, t, sig); hit {
 				return qd, reason

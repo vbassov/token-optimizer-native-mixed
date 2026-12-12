@@ -26,6 +26,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 )
 
 const (
@@ -51,6 +52,7 @@ func RunServe(args []string) int {
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	quality.DisableParseMemo() // a long-running process: no transcript parse is kept
 	cfg, err := dmBuildConfig(*snap, *port, *dashboard, *tokenPath, *hostPath, *thrashPath, *logDir, *pluginRoot, *version)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "[Token Optimizer] serve:", err)

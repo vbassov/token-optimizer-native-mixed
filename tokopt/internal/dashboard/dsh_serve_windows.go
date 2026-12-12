@@ -78,6 +78,7 @@ type dshServer struct {
 
 // dshServe serves file until Ctrl+C.
 func dshServe(c *dbcore.Ctx, file string, port int64, host string) int {
+	quality.DisableParseMemo() // a long-running process: no transcript parse is kept
 	real := dmRealpath(file)
 	s := &dshServer{dir: filepath.Dir(real), name: filepath.Base(real),
 		tokenPath: filepath.Join(c.SnapshotDir, sessionstart.SsDmn2TokenName), claudeDir: c.ClaudeDir}
