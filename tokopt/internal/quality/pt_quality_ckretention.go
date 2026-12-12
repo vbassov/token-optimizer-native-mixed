@@ -93,15 +93,21 @@ func ListCheckpoints(e *platform.Env) []PtQCheckpoint {
 	}
 	names := make([]string, 0, len(entries))
 	plain := make(map[string]bool, len(entries))
-	sizes := make(map[string]int64, len(entries))
+	infos := make(map[string]os.FileInfo, len(entries))
 	for _, en := range entries {
 		names = append(names, en.Name())
 		plain[en.Name()] = en.Type().IsRegular()
 		if en.Type().IsRegular() {
 			if info, err := en.Info(); err == nil { // the listing's own data on Windows: no syscall
-				sizes[en.Name()] = info.Size()
+				infos[en.Name()] = info
 			}
 		}
+	}
+	size := func(name string) int64 {
+		if info := infos[name]; info != nil {
+			return info.Size()
+		}
+		return 0
 	}
 	sort.Slice(names, func(i, j int) bool { return strings.ToLower(names[i]) < strings.ToLower(names[j]) })
 	var out []PtQCheckpoint
@@ -112,10 +118,17 @@ func ListCheckpoints(e *platform.Env) []PtQCheckpoint {
 		path := filepath.Join(dir, name)
 		var st os.FileInfo
 		if plain[name] {
-			// The listing already says it is a plain file, not a link: one
-			// stat instead of SafeCheckpointFile's lstat + stat and the third.
-			s, err := os.Stat(path)
-			if err != nil || !s.Mode().IsRegular() {
+			// The listing already says it is a plain file, not a link: its own
+			// size and mtime, instead of SafeCheckpointFile's lstat + stat and
+			// a third stat (one stat if the listing's info is missing).
+			s := infos[name]
+			if s == nil {
+				var err error
+				if s, err = os.Stat(path); err != nil {
+					continue
+				}
+			}
+			if !s.Mode().IsRegular() {
 				continue
 			}
 			st = s
@@ -137,8 +150,7 @@ func ListCheckpoints(e *platform.Env) []PtQCheckpoint {
 				trigger = g
 			}
 		}
-		size := st.Size() + sizes[name[:len(name)-3]+".json"]
-		out = append(out, PtQCheckpoint{path, name, LocalNaive(e, st.ModTime()), trigger, st.ModTime(), size})
+		out = append(out, PtQCheckpoint{path, name, LocalNaive(e, st.ModTime()), trigger, st.ModTime(), st.Size() + size(name[:len(name)-3]+".json")})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Created.After(out[j].Created) })
 	return out

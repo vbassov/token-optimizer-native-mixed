@@ -402,6 +402,7 @@ func ptQPreviousTaskState(dir, sessionID string) pyx.Dict {
 	type cand struct {
 		path  string
 		mtime int64
+		size  int64
 		isDir bool
 	}
 	var paths []cand
@@ -413,19 +414,17 @@ func ptQPreviousTaskState(dir, sessionID string) pyx.Dict {
 		if !strings.HasPrefix(low, prefix) || !strings.HasSuffix(low, ".json") || len(low) < len(prefix)+len(".json") {
 			continue
 		}
-		info, err := os.Stat(filepath.Join(dir, name))
+		// One look per sidecar (Python stats it for the sort and again for the
+		// size): a plain file's from the listing, a link's through os.Stat.
+		info, err := ptQEntryStat(e, filepath.Join(dir, name))
 		if err != nil {
 			return pyx.Dict{}
 		}
-		paths = append(paths, cand{filepath.Join(dir, name), info.ModTime().UnixNano(), info.IsDir()})
+		paths = append(paths, cand{filepath.Join(dir, name), info.ModTime().UnixNano(), info.Size(), info.IsDir()})
 	}
 	sort.SliceStable(paths, func(i, j int) bool { return paths[i].mtime > paths[j].mtime })
 	for _, c := range paths {
-		info, err := os.Stat(c.path)
-		if err != nil {
-			return pyx.Dict{}
-		}
-		if info.Size() > 512*1024 {
+		if c.size > 512*1024 {
 			continue
 		}
 		if c.isDir {
