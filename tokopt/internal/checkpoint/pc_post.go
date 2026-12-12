@@ -215,7 +215,7 @@ func (t *PcPost) Run(r *quality.PtRun, stdout, stderr io.Writer) {
 	e.RedactStatus = r.RedactStatus
 	remaining := r.Dl.Remaining
 	if t.pulse != nil {
-		quality.RunDaemonPulse(e, t.pulse, remaining)
+		defer quality.StartDaemonPulse(e, t.pulse, remaining)() // probes beside the tick; done before the hook answers
 	}
 	if p == nil {
 		return
