@@ -515,7 +515,13 @@ type dbSvStructClaim struct {
 // The rows come in the day index's order (day, then the primary key), the order the
 // unordered query always got: value_trims adds their floats in it.
 func dbSvStructLoadRequests(db *platform.SQLDB, start, end string) []dbSvStructClaim {
-	out := []dbSvStructClaim{}
+	// The rows go into fixed chunks, then into one slice of the exact size:
+	// appending to one slice reallocates it about 1.25x at a time, which
+	// allocated about five times the final size (a month is ~45k claims).
+	const chunk = 1024
+	var chunks [][]dbSvStructClaim
+	cur := []dbSvStructClaim{} // non-nil: an empty load is not a failed one
+	n := 0
 	fail := "" // the first row's hand-off, raised once the query has succeeded
 	err := db.QueryEach("SELECT owner_hash, day, model, calls, cr, cc, cc_1h, cc_5m, inp FROM usage_request_claims "+
 		"WHERE day >= ? AND day <= ? ORDER BY day, request_hash, owner_hash", func(r []any) {
@@ -533,7 +539,12 @@ func dbSvStructLoadRequests(db *platform.SQLDB, start, end string) []dbSvStructC
 			fail = "db_sv_struct_owner_hash_type"
 			return
 		}
-		out = append(out, dbSvStructClaim{owner, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]})
+		if len(cur) == chunk {
+			chunks = append(chunks, cur)
+			cur = make([]dbSvStructClaim, 0, chunk)
+		}
+		cur = append(cur, dbSvStructClaim{owner, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]})
+		n++
 	}, start, end)
 	if err != nil {
 		return nil
@@ -541,7 +552,14 @@ func dbSvStructLoadRequests(db *platform.SQLDB, start, end string) []dbSvStructC
 	if fail != "" {
 		pyx.Fail(fail)
 	}
-	return out
+	if len(chunks) == 0 {
+		return cur
+	}
+	out := make([]dbSvStructClaim, 0, n)
+	for _, c := range chunks {
+		out = append(out, c...)
+	}
+	return append(out, cur...)
 }
 
 // dbSvStructClaimsIn is the part of claims (one load over a range covering
