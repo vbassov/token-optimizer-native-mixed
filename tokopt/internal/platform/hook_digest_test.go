@@ -256,3 +256,34 @@ func TestSourceDigestCoversBuild(t *testing.T) {
 		t.Fatalf("go list found %d packages and %d embedded files; expected some of both", pkgs, embeds)
 	}
 }
+
+// The cache fingerprint takes size and mtime from the walk's DirEntry.Info;
+// they must be what os.Stat reports, or a changed file could keep a stale digest.
+func TestSourceDigestWalkInfoMatchesStat(t *testing.T) {
+	root := testkit.ModuleDir(t)
+	inputs, ok := sourceDigestWalk(root, true)
+	if !ok {
+		t.Fatal("sourceDigestWalk failed")
+	}
+	withInfo := 0
+	for _, in := range inputs {
+		if in.info == nil {
+			if in.rel != "go.mod" && in.rel != "go.sum" {
+				t.Errorf("%s has no walk info", in.rel)
+			}
+			continue
+		}
+		withInfo++
+		st, err := os.Stat(filepath.Join(root, filepath.FromSlash(in.rel)))
+		if err != nil {
+			t.Fatalf("stat %s: %v", in.rel, err)
+		}
+		if st.Size() != in.info.Size() || !st.ModTime().Equal(in.info.ModTime()) {
+			t.Errorf("%s: walk says %d bytes at %v, os.Stat %d bytes at %v",
+				in.rel, in.info.Size(), in.info.ModTime(), st.Size(), st.ModTime())
+		}
+	}
+	if withInfo == 0 {
+		t.Fatal("no input carried walk info")
+	}
+}

@@ -92,21 +92,34 @@ func hookCacheable(st os.FileInfo) bool {
 }
 
 // CachedSourceDigest is SourceDigest(dir) through the cache: the fingerprint
-// is every hashed file's name, size and modification time.
+// is every hashed file's name, size and modification time. The walk's
+// DirEntry.Info supplies them (it lists regular files only, so this is what
+// os.Stat would say); only go.mod and go.sum, added outside the walk, are
+// stat'ed.
 func CachedSourceDigest(dir string) (string, bool) {
-	names, ok := sourceDigestInputs(dir)
+	inputs, ok := sourceDigestWalk(dir, true)
 	if !ok {
 		return "", false
 	}
 	h := sha256.New()
 	cacheable := true
-	for _, n := range names {
-		st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(n)))
-		if err != nil {
-			return SourceDigest(dir)
+	buf := make([]byte, 0, 128)
+	for _, in := range inputs {
+		st := in.info
+		if st == nil {
+			var err error
+			if st, err = os.Stat(filepath.Join(dir, filepath.FromSlash(in.rel))); err != nil {
+				return SourceDigest(dir)
+			}
 		}
 		cacheable = cacheable && hookCacheable(st)
-		h.Write([]byte(n + "\x00" + strconv.FormatInt(st.Size(), 10) + "\x00" + strconv.FormatInt(st.ModTime().UnixNano(), 10) + "\x00"))
+		buf = append(buf[:0], in.rel...)
+		buf = append(buf, 0)
+		buf = strconv.AppendInt(buf, st.Size(), 10)
+		buf = append(buf, 0)
+		buf = strconv.AppendInt(buf, st.ModTime().UnixNano(), 10)
+		buf = append(buf, 0)
+		h.Write(buf)
 	}
 	fp := hex.EncodeToString(h.Sum(nil))
 	key, _ := filepath.Abs(dir)

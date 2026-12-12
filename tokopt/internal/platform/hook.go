@@ -196,7 +196,39 @@ func PathStem(p string) string {
 // tokopt/source-digest.sh; native.yml fails when the two disagree, and
 // TestSourceDigestCoversBuild checks the set against `go list`.
 func sourceDigestInputs(dir string) ([]string, bool) {
-	var code, assets []string
+	inputs, ok := sourceDigestWalk(dir, false)
+	if !ok {
+		return nil, false
+	}
+	names := make([]string, len(inputs))
+	for i, in := range inputs {
+		names[i] = in.rel
+	}
+	return names, true
+}
+
+// sourceInput is one file sourceDigestInputs lists. info is the walk's
+// DirEntry.Info (on Windows it comes from the directory listing, no extra
+// syscall); it is nil when not asked for, when Info failed, and for go.mod and
+// go.sum, which are added outside the walk.
+type sourceInput struct {
+	rel  string
+	info fs.FileInfo
+}
+
+// sourceDigestWalk is sourceDigestInputs with each file's DirEntry.Info when
+// withInfo is set (CachedSourceDigest's fingerprint).
+func sourceDigestWalk(dir string, withInfo bool) ([]sourceInput, bool) {
+	var code, assets []sourceInput
+	entry := func(rel string, d fs.DirEntry) sourceInput {
+		in := sourceInput{rel: rel}
+		if withInfo {
+			if info, err := d.Info(); err == nil {
+				in.info = info
+			}
+		}
+		return in
+	}
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -235,19 +267,22 @@ func sourceDigestInputs(dir string) ([]string, bool) {
 		switch {
 		case inAssets:
 			if !sourceDigestJunk(name) {
-				assets = append(assets, rel)
+				assets = append(assets, entry(rel, d))
 			}
 		case strings.HasSuffix(name, ".go"):
-			code = append(code, rel)
+			code = append(code, entry(rel, d))
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, false
 	}
-	code = append(code, "go.mod", "go.sum")
-	sort.Strings(code)
-	sort.Strings(assets)
+	code = append(code, sourceInput{rel: "go.mod"}, sourceInput{rel: "go.sum"})
+	byRel := func(s []sourceInput) func(i, j int) bool {
+		return func(i, j int) bool { return s[i].rel < s[j].rel }
+	}
+	sort.Slice(code, byRel(code))
+	sort.Slice(assets, byRel(assets))
 	return append(code, assets...), true
 }
 
