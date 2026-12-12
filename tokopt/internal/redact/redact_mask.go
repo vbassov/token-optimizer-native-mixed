@@ -245,6 +245,25 @@ func CredentialsWhy(text string, command bool) (string, string) {
 	if err != nil {
 		return "", rdRefuseEngine
 	}
+	st, stWhy := CustomCached()
+	if stWhy == "" {
+		if out, ok := rdMemoGet(text, command, st); ok {
+			return out, ""
+		}
+	}
+	out, why := credentialsWhy(e, text, command)
+	if why == "" && stWhy == "" {
+		// Stored only when the custom state the pass ran under is still the
+		// one looked up (a reload in between would change the key).
+		if st2, why2 := CustomCached(); why2 == "" && st2 == st {
+			rdMemoPut(text, command, st, out)
+		}
+	}
+	return out, why
+}
+
+func credentialsWhy(e *Engine, text string, command bool) (string, string) {
+	var err error
 	e = e.budgeted(len(text))
 	var out string
 	if !HasNewer(text) {

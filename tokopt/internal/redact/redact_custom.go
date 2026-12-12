@@ -854,6 +854,7 @@ func CustomReset() {
 	rdCustomMemo.mu.Lock()
 	rdCustomMemo.set = false
 	rdCustomMemo.mu.Unlock()
+	rdMemoReset()
 }
 
 // rdStatusMaxErrors is the errors[:20] cut of _persist_custom_status.
