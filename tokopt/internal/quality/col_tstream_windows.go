@@ -189,6 +189,10 @@ func ColTSRecordsPass(key string) (db *platform.SQLDB, indexed, source int64, er
 	}
 	identity := colTSVersion + ":" + dev + ":" + ino
 	size, mtime := st.Size(), st.ModTime().UnixNano()
+	if colTSFullyIndexed(db, f, key, identity, size, mtime) {
+		keep = true // the read transaction stays open: the cursor reads that snapshot
+		return db, size, size, nil
+	}
 	if err := db.Begin("BEGIN IMMEDIATE"); err != nil {
 		if !platform.IsLockedOrBusy(err) {
 			return nil, 0, 0, err
@@ -333,6 +337,31 @@ func ColTSRecordsPass(key string) (db *platform.SQLDB, indexed, source int64, er
 	}
 	keep = true
 	return db, offset, size, nil
+}
+
+// colTSFullyIndexed looks, in a deferred read transaction, for the case where
+// a pass would add nothing: the files row resumes at the end of the file and
+// already holds this size and mtime (so the pass would run no loop iteration
+// and rewrite the same row: same identity spelling, offset, size, mtime,
+// anchor and skipped). Then it returns true with that read transaction still
+// open, and the caller serves the records without taking the write lock or
+// committing. Any other answer, an error included, rolls the read back and the
+// caller runs the pass as before, which reads the row again under BEGIN
+// IMMEDIATE.
+func colTSFullyIndexed(db *platform.SQLDB, f *os.File, key, identity string, size, mtime int64) bool {
+	if db.Begin("BEGIN") != nil {
+		return false
+	}
+	offset, _, _, restart, err := colTSResumePoint(db, f, key, identity, size, mtime)
+	if err == nil && !restart && offset == size {
+		row, err := db.QueryRow("SELECT 1 FROM files WHERE path=? AND typeof(size)='integer' AND size=? "+
+			"AND typeof(mtime)='integer' AND mtime=?", key, size, mtime)
+		if err == nil && row != nil {
+			return true
+		}
+	}
+	_ = db.Rollback()
+	return false
 }
 
 // colTSResumePoint reads key's files row (inside the caller's transaction)

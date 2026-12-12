@@ -97,4 +97,37 @@ func TestTranscriptIndexReadWhileLocked(t *testing.T) {
 	if ColTSIncomplete(path) {
 		t.Error("fully indexed file reads as incomplete")
 	}
+
+	// A pass over the fully indexed, unchanged file (no process memo) serves
+	// the same records and commits nothing: data_version, which moves when
+	// another connection commits, stays put.
+	t.Setenv("TOKEN_OPTIMIZER_NATIVE_INDEX", "0")
+	version := func() int64 {
+		t.Helper()
+		row, err := holder.QueryRow("PRAGMA data_version")
+		if err != nil || row == nil {
+			t.Fatal(err)
+		}
+		return row[0].(int64)
+	}
+	before := version()
+	if n, err := lines(); err != nil || n != 8 {
+		t.Errorf("fully indexed: %d lines, %v; want 8", n, err)
+	}
+	if after := version(); after != before {
+		t.Errorf("a pass with nothing to add committed (data_version %d -> %d)", before, after)
+	}
+	// One more record: the pass takes the write lock and indexes it.
+	f, err = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = f.WriteString(line(8))
+	_ = f.Close()
+	if n, err := lines(); err != nil || n != 9 {
+		t.Errorf("grown again: %d lines, %v; want 9", n, err)
+	}
+	if after := version(); after == before {
+		t.Error("the pass over the grown file committed nothing")
+	}
 }
