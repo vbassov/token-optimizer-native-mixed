@@ -29,11 +29,18 @@ type PtQGitPrefetch struct {
 // NewPtQGitPrefetch is an unstarted prefetch.
 func NewPtQGitPrefetch() *PtQGitPrefetch { return &PtQGitPrefetch{done: make(chan struct{})} }
 
-// start runs the query in the background once (later calls do nothing).
+// start runs the query in the background once (later calls do nothing). A
+// panic in the query leaves branch and sha nil (no git state) instead of
+// killing the hook from a goroutine nothing recovers.
 func (g *PtQGitPrefetch) start(cwd string) {
 	g.once.Do(func() {
 		go func() {
 			defer close(g.done)
+			defer func() {
+				if recover() != nil {
+					g.branch, g.sha = nil, nil
+				}
+			}()
 			g.branch, g.sha = ptQGitState(cwd)
 		}()
 	})
