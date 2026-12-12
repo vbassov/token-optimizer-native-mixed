@@ -999,8 +999,46 @@ func rdReportLoad(st *rdCustomState, now time.Time) {
 // rdPersistStatus is _persist_custom_status (best effort).
 func rdPersistStatus(st *rdCustomState, now time.Time) {
 	body := strings.ReplaceAll(rdStatusBody(st, now), "\n", "\r\n")
+	path := filepath.Join(st.Dir, rdStatusFile)
+	if rdStatusCurrent(path, body) {
+		return
+	}
 	if err := os.MkdirAll(st.Dir, 0o777); err != nil {
 		return
 	}
-	_ = platform.WriteStringAtomic(filepath.Join(st.Dir, rdStatusFile), body, 0o666)
+	_ = platform.WriteStringAtomic(path, body, 0o666)
+}
+
+// rdStatusFresh: a status file that says the same as body, apart from its
+// updated_at, and was written less than this long ago is left as it is. Every
+// hook process wrote it (an atomic write per process); nothing in the plugin
+// reads it, it is there for a person checking the custom pattern state, and
+// any change of that state (source, hash, counts, errors) is still written at
+// once. updated_at then lags the latest load by under a minute.
+const rdStatusFresh = 60 * time.Second
+
+// rdStatusCurrent: path is a regular file written within rdStatusFresh whose
+// content equals body up to the updated_at value.
+func rdStatusCurrent(path, body string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() > int64(len(body))+64 {
+		return false
+	}
+	if age := time.Since(fi.ModTime()); age < 0 || age >= rdStatusFresh {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	const key = `"updated_at": "`
+	old := string(raw)
+	i, j := strings.LastIndex(old, key), strings.LastIndex(body, key)
+	if i < 0 || j < 0 || old[:i] != body[:j] {
+		return false
+	}
+	// The rest of the old file must be only the value and the closing brace.
+	tail := old[i+len(key):]
+	k := strings.IndexByte(tail, '"')
+	return k >= 0 && tail[k:] == "\"\r\n}" && !strings.ContainsAny(tail[:k], "\r\n\\")
 }
