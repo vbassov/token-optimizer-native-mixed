@@ -15,7 +15,6 @@ package store
 
 import (
 	"errors"
-	"strconv"
 	"strings"
 	"time"
 
@@ -70,23 +69,44 @@ func ColSchExecManyRaw(db *platform.SQLDB, sql string, rows [][]any) (int64, err
 // many inside a savepoint. ok=false is Python's None (still locked when the
 // budget ran out); err is an exception Python raises (a non-lock sqlite error).
 func ColSessionWriteErr(db *platform.SQLDB, sql string, args []any, many [][]any, budget time.Duration) (n int64, ok bool, err error) {
+	return colSessionWrite(db, sql, args, many, budget, false)
+}
+
+// ColSessionWriteCached is ColSessionWrite for one statement (no many) whose
+// prepared statement stays cached on db (platform.SQLDB.ExecCached): for the
+// per-transcript session_log upsert, a fixed SQL text per option set.
+func ColSessionWriteCached(db *platform.SQLDB, sql string, args []any) (rowsAffected int64, ok bool) {
+	n, ok, err := colSessionWrite(db, sql, args, nil, ColSessionWriteBudget, true)
+	if err != nil {
+		ColDBFail(err)
+	}
+	return n, ok
+}
+
+// colSessionWrite is session_write. The busy timeout is read once (PRAGMA
+// busy_timeout: the connection's current value, which a caller may have set
+// with a PRAGMA) and set and restored with Conn.BusyTimeout, which is the
+// same sqlite3_busy_timeout call the PRAGMA makes, without compiling it.
+func colSessionWrite(db *platform.SQLDB, sql string, args []any, many [][]any, budget time.Duration, cached bool) (n int64, ok bool, err error) {
 	row, err := db.QueryRow("PRAGMA busy_timeout")
 	if err != nil {
 		return 0, false, err
 	}
 	previous, _ := platform.SQLColInt(row[0])
 	deadline := time.Now().Add(budget)
-	if _, err := db.Exec("PRAGMA busy_timeout=50"); err != nil {
+	if err := platform.SQLErr(db.C.BusyTimeout(50 * time.Millisecond)); err != nil {
 		return 0, false, err
 	}
 	defer func() {
-		if _, rerr := db.Exec("PRAGMA busy_timeout=" + strconv.FormatInt(previous, 10)); rerr != nil && err == nil {
+		if rerr := platform.SQLErr(db.C.BusyTimeout(time.Duration(previous) * time.Millisecond)); rerr != nil && err == nil {
 			n, ok, err = 0, false, rerr
 		}
 	}()
 	for attempt := 0; attempt < 6; attempt++ {
 		var werr error
-		if many == nil {
+		if many == nil && cached {
+			n, werr = db.ExecCached(sql, args...)
+		} else if many == nil {
 			n, werr = db.Exec(sql, args...)
 		} else {
 			n, werr = colSessionWriteMany(db, sql, many)

@@ -71,6 +71,16 @@ func colMust(err error) {
 // colSW is upgrade_drain_control.session_write(conn, sql, params[, many]):
 // ok=false is None; err is a sqlite3.Error it raised.
 func colSW(db *platform.SQLDB, sql string, args []any, many [][]any) (rows int64, ok bool, err error) {
+	return colSWVia(db, sql, args, many, false)
+}
+
+// colSWCached is colSW for one statement whose prepared statement stays
+// cached on db (store.ColSessionWriteCached).
+func colSWCached(db *platform.SQLDB, sql string, args []any) (rows int64, ok bool, err error) {
+	return colSWVia(db, sql, args, nil, true)
+}
+
+func colSWVia(db *platform.SQLDB, sql string, args []any, many [][]any, cached bool) (rows int64, ok bool, err error) {
 	if err, caught := store.CatchSQL(func() {
 		if args != nil {
 			args = BindAll(args)
@@ -78,7 +88,11 @@ func colSW(db *platform.SQLDB, sql string, args []any, many [][]any) (rows int64
 		for i := range many {
 			many[i] = BindAll(many[i])
 		}
-		rows, ok = colDepSessionWrite(db, sql, args, many)
+		if cached {
+			rows, ok = store.ColSessionWriteCached(db, sql, args)
+		} else {
+			rows, ok = colDepSessionWrite(db, sql, args, many)
+		}
 	}); caught {
 		return 0, false, err
 	}

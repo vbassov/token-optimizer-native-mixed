@@ -790,8 +790,10 @@ func colIngest(e *store.ColEnv, db *platform.SQLDB, f ColFile, out *colLoopOut, 
 		ledger.ColDumps(dailyUsage),
 	}
 	args = append(args, oVal...)
+	// One SQL text per option set (at most 8): its statement stays prepared
+	// on the connection instead of compiling the upsert for every file.
 	sql := colSessionLogInsert + oCol + colSessionLogValues + oMark + colSessionLogUpdate + oUpd + colSessionLogWhere
-	n, ok, err := colSW(db, sql, args, nil)
+	n, ok, err := colSWCached(db, sql, args)
 	if err != nil {
 		store.ColDBFail(err)
 	}

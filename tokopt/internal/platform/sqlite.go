@@ -85,6 +85,9 @@ func SQLErr(err error) error {
 // SQLDB is one sqlite3.Connection.
 type SQLDB struct {
 	C *sqlite3.Conn `json:"-"`
+
+	// stmts are ExecCached's prepared statements, closed by Close.
+	stmts map[string]*sqlite3.Stmt
 }
 
 // SQLConnect is sqlite3.connect(path, timeout=timeout): no URI parsing, busy
@@ -124,6 +127,11 @@ func SQLConnectURI(uri string, timeout time.Duration) (*SQLDB, error) {
 
 func (d *SQLDB) Close() {
 	if d != nil && d.C != nil {
+		// An unfinalized statement would keep the connection open.
+		for _, st := range d.stmts {
+			_ = st.Close()
+		}
+		d.stmts = nil
 		d.C.Close()
 		d.C = nil
 	}
@@ -209,6 +217,46 @@ func (d *SQLDB) Exec(sql string, args ...any) (int64, error) {
 		return 0, SQLErr(err)
 	}
 	defer st.Close()
+	if err := BindAll(st, args); err != nil {
+		return 0, &SQLError{Class: "ProgrammingError", Msg: err.Error(), Err: err}
+	}
+	for st.Step() {
+	}
+	if err := st.Err(); err != nil {
+		return 0, SQLErr(err)
+	}
+	if IsDML(sql) {
+		return d.C.Changes(), nil
+	}
+	return -1, nil
+}
+
+// ExecCached is Exec with the prepared statement kept for the life of the
+// connection (Close finalizes it): for a statement a loop runs once per item
+// with a fixed SQL text. The statement is reset and its bindings cleared after
+// every run, so it holds no lock between runs; SQLite re-prepares it by itself
+// after a schema change. Only for a bounded set of SQL texts.
+func (d *SQLDB) ExecCached(sql string, args ...any) (int64, error) {
+	if IsDML(sql) && !d.InTransaction() {
+		if err := d.C.Exec("BEGIN "); err != nil {
+			return 0, SQLErr(err)
+		}
+	}
+	st := d.stmts[sql]
+	if st == nil {
+		var err error
+		if st, _, err = d.C.Prepare(sql); err != nil {
+			return 0, SQLErr(err)
+		}
+		if d.stmts == nil {
+			d.stmts = map[string]*sqlite3.Stmt{}
+		}
+		d.stmts[sql] = st
+	}
+	defer func() {
+		_ = st.Reset()
+		_ = st.ClearBindings()
+	}()
 	if err := BindAll(st, args); err != nil {
 		return 0, &SQLError{Class: "ProgrammingError", Msg: err.Error(), Err: err}
 	}
