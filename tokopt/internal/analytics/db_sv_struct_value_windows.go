@@ -512,26 +512,52 @@ type dbSvStructClaim struct {
 }
 
 // dbSvStructLoadRequests is structural_value.load_requests(conn, start, end) ([] on any error).
+// The rows come in the day index's order (day, then the primary key), the order the
+// unordered query always got: value_trims adds their floats in it.
 func dbSvStructLoadRequests(db *platform.SQLDB, start, end string) []dbSvStructClaim {
-	rows, err := db.Query("SELECT owner_hash, day, model, calls, cr, cc, cc_1h, cc_5m, inp FROM usage_request_claims "+
-		"WHERE day >= ? AND day <= ?", start, end)
-	if err != nil {
-		return nil
-	}
-	out := make([]dbSvStructClaim, 0, len(rows))
-	for _, r := range rows {
+	out := []dbSvStructClaim{}
+	fail := "" // the first row's hand-off, raised once the query has succeeded
+	err := db.QueryEach("SELECT owner_hash, day, model, calls, cr, cc, cc_1h, cc_5m, inp FROM usage_request_claims "+
+		"WHERE day >= ? AND day <= ? ORDER BY day, request_hash, owner_hash", func(r []any) {
+		if fail != "" {
+			return
+		}
 		for _, v := range r {
 			if _, blob := v.([]byte); blob {
-				pyx.Fail("db_sv_struct_blob_value")
+				fail = "db_sv_struct_blob_value"
+				return
 			}
 		}
 		owner, ok := r[0].(int64)
 		if !ok {
-			pyx.Fail("db_sv_struct_owner_hash_type")
+			fail = "db_sv_struct_owner_hash_type"
+			return
 		}
 		out = append(out, dbSvStructClaim{owner, r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8]})
+	}, start, end)
+	if err != nil {
+		return nil
+	}
+	if fail != "" {
+		pyx.Fail(fail)
 	}
 	return out
+}
+
+// dbSvStructClaimsIn is the part of claims (one load over a range covering
+// [start, end]) that load_requests(conn, start, end) returns, in its order: the
+// load is sorted by day, so it is one run of it, shared, not copied.
+func dbSvStructClaimsIn(claims []dbSvStructClaim, start, end string) []dbSvStructClaim {
+	if claims == nil {
+		return nil
+	}
+	day := func(i int) string { d, _ := claims[i].day.(string); return d } // in the loaded range: TEXT
+	lo := sort.Search(len(claims), func(i int) bool { return day(i) >= start })
+	hi := sort.Search(len(claims), func(i int) bool { return day(i) > end })
+	if hi < lo {
+		hi = lo
+	}
+	return claims[lo:hi:hi]
 }
 
 // dbSvStructAcc is one trim's accumulator of value_trims.
@@ -561,10 +587,9 @@ func (v *dbSvStructValued) trim(t pyx.Dict) pyx.Dict {
 }
 
 // dbSvStructValueTrims is structural_value.value_trims(conn, trims, start, end, card_fn, home,
-// projected, sessions).
-func dbSvStructValueTrims(c *dbcore.Ctx, db *platform.SQLDB, trims []pyx.Dict, start, end string, cards *dbSvStructCards,
+// projected, sessions); rows is load_requests(conn, start, end).
+func dbSvStructValueTrims(c *dbcore.Ctx, rows []dbSvStructClaim, trims []pyx.Dict, cards *dbSvStructCards,
 	projected bool, sessions map[int64]dbSvStructSess) *dbSvStructValued {
-	rows := dbSvStructLoadRequests(db, start, end)
 	res := &dbSvStructValued{per: map[string]*dbSvStructAcc{}}
 	for _, t := range trims {
 		k := settings.SsStructKey(settings.SsStructItem(t, "id"))

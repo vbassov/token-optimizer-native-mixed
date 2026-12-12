@@ -455,9 +455,12 @@ func dbSvStructComputeBody(c *dbcore.Ctx, days int) pyx.Dict {
 		return append(zero, pyx.DictItem{K: "budget_observed", V: budget}, pyx.DictItem{K: "connector_observed", V: connector})
 	}
 	sessions := dbSvStructLoadSessions(c, canon)
-	real := dbSvStructValueTrims(c, db, trims, start, end, cards, false, sessions)
+	// One load covers both windows (the projection's lies inside a window of 30
+	// days or more), each cut from it in load_requests' order.
 	pstart, pend := dbSvStructWindow(c, dbSvStructProjectionDays)
-	proj := dbSvStructValueTrims(c, db, trims, pstart, pend, cards, true, sessions)
+	claims := dbSvStructLoadRequests(db, min(start, pstart), max(end, pend))
+	real := dbSvStructValueTrims(c, dbSvStructClaimsIn(claims, start, end), trims, cards, false, sessions)
+	proj := dbSvStructValueTrims(c, dbSvStructClaimsIn(claims, pstart, pend), trims, cards, true, sessions)
 	cover := dbSvStructCoverage(db, start)
 
 	var rows []pyx.Dict
@@ -740,8 +743,8 @@ func dbSvStructListingBudgetBody(c *dbcore.Ctx) pyx.Dict {
 		t := pyx.Dict{{K: "id", V: "synthetic"}, {K: "component", V: "synthetic"}, {K: "item", V: "*"}, {K: "scope", V: "global"},
 			{K: "tokens", V: g}, {K: "ts_epoch", V: 0.0}, {K: "closed_at", V: nil}}
 		start, endDay := dbSvStructWindow(c, int(c.SavingsDays()))
-		res := dbSvStructValueTrims(c, db, []pyx.Dict{t}, start, endDay, dbSvStructNewCards(c), true,
-			dbSvStructLoadSessions(c, dbSvStructCanonical(db)))
+		cards, sessions := dbSvStructNewCards(c), dbSvStructLoadSessions(c, dbSvStructCanonical(db))
+		res := dbSvStructValueTrims(c, dbSvStructLoadRequests(db, start, endDay), []pyx.Dict{t}, cards, true, sessions)
 		dbSvStructCoverage(db, start)
 		a := res.trim(t)
 		calls = settings.SsStructObjVal(a, "requests").(int64)

@@ -274,43 +274,68 @@ func (d *SQLDB) ExecCached(sql string, args ...any) (int64, error) {
 // query is execute(sql, args).fetchall(); values are nil, int64, float64,
 // string or []byte.
 func (d *SQLDB) Query(sql string, args ...any) ([][]any, error) {
+	var rows [][]any
+	err := d.query(sql, args, func(st *sqlite3.Stmt) {
+		row := make([]any, st.ColumnCount())
+		sqlRow(st, row)
+		rows = append(rows, row)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return rows, nil
+}
+
+// QueryEach is Query handing the rows to fn one at a time, in one slice it
+// reuses: fn keeps the values, never the slice. For large results nobody
+// needs all at once.
+func (d *SQLDB) QueryEach(sql string, fn func(row []any), args ...any) error {
+	var row []any
+	return d.query(sql, args, func(st *sqlite3.Stmt) {
+		if n := st.ColumnCount(); len(row) != n {
+			row = make([]any, n)
+		}
+		sqlRow(st, row)
+		fn(row)
+	})
+}
+
+func (d *SQLDB) query(sql string, args []any, each func(st *sqlite3.Stmt)) error {
 	if IsDML(sql) && !d.InTransaction() {
 		if err := d.C.Exec("BEGIN "); err != nil {
-			return nil, SQLErr(err)
+			return SQLErr(err)
 		}
 	}
 	st, _, err := d.C.Prepare(sql)
 	if err != nil {
-		return nil, SQLErr(err)
+		return SQLErr(err)
 	}
 	defer st.Close()
 	if err := BindAll(st, args); err != nil {
-		return nil, &SQLError{Class: "ProgrammingError", Msg: err.Error(), Err: err}
+		return &SQLError{Class: "ProgrammingError", Msg: err.Error(), Err: err}
 	}
-	var rows [][]any
 	for st.Step() {
-		n := st.ColumnCount()
-		row := make([]any, n)
-		for i := 0; i < n; i++ {
-			switch st.ColumnType(i) {
-			case sqlite3.INTEGER:
-				row[i] = st.ColumnInt64(i)
-			case sqlite3.FLOAT:
-				row[i] = st.ColumnFloat(i)
-			case sqlite3.TEXT:
-				row[i] = st.ColumnText(i)
-			case sqlite3.BLOB:
-				row[i] = st.ColumnBlob(i, nil)
-			default:
-				row[i] = nil
-			}
+		each(st)
+	}
+	return SQLErr(st.Err())
+}
+
+// sqlRow reads the current row of st into row (one value per column).
+func sqlRow(st *sqlite3.Stmt, row []any) {
+	for i := range row {
+		switch st.ColumnType(i) {
+		case sqlite3.INTEGER:
+			row[i] = st.ColumnInt64(i)
+		case sqlite3.FLOAT:
+			row[i] = st.ColumnFloat(i)
+		case sqlite3.TEXT:
+			row[i] = st.ColumnText(i)
+		case sqlite3.BLOB:
+			row[i] = st.ColumnBlob(i, nil)
+		default:
+			row[i] = nil
 		}
-		rows = append(rows, row)
 	}
-	if err := st.Err(); err != nil {
-		return nil, SQLErr(err)
-	}
-	return rows, nil
 }
 
 // queryRowMap is dict(execute(...).fetchone()) with sqlite3.Row: nil when
