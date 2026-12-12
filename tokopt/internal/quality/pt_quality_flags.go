@@ -7,11 +7,8 @@ package quality
 // runs on local hosts only, where it is always None.
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -38,7 +35,7 @@ func ConfigPath(e *platform.Env) string {
 		}
 		return filepath.Join(p, "config", "config.json")
 	}
-	pd, ok := ptPluginDataDirMemo()
+	pd, ok := platform.PluginDataDir() // memoized there: the dashboard asks per session and turn
 	if !ok {
 		pyx.Fail("plugin data dir this port cannot resolve")
 	}
@@ -46,45 +43,6 @@ func ConfigPath(e *platform.Env) string {
 		return filepath.Join(pd, "config", "config.json")
 	}
 	return filepath.Join(e.ClaudeDir, "token-optimizer", "config.json")
-}
-
-// ptPluginDataDirMemo is platform.PluginDataDir for callers that ask many times a
-// second (the dashboard prices every session and turn through PricingTier).
-// Resolving the directory costs a dozen file-system calls (symlink walks,
-// registry read). The answer is kept while the inputs it is computed from
-// (the environment) are unchanged, for at most ptPluginDataMemoTTL, so a
-// plugin update seen by a long-running process (dashboard server, daemon) is
-// still picked up.
-const ptPluginDataMemoTTL = 5 * time.Second
-
-var ptPluginDataMemo struct {
-	sync.Mutex
-	key  string
-	at   time.Time
-	dir  string
-	ok   bool
-	have bool
-}
-
-func ptPluginDataDirMemo() (string, bool) {
-	key := strings.Join([]string{
-		os.Getenv("TOKEN_OPTIMIZER_PLUGIN_DATA"), os.Getenv("CLAUDE_PLUGIN_DATA"),
-		os.Getenv("CLAUDE_CONFIG_DIR"), os.Getenv("USERPROFILE"), os.Getenv("HOMEDRIVE") + os.Getenv("HOMEPATH"),
-		os.Getenv("USERNAME"),
-	}, "\x00")
-	m := &ptPluginDataMemo
-	m.Lock()
-	if m.have && m.key == key && time.Since(m.at) < ptPluginDataMemoTTL {
-		dir, ok := m.dir, m.ok
-		m.Unlock()
-		return dir, ok
-	}
-	m.Unlock()
-	dir, ok := platform.PluginDataDir()
-	m.Lock()
-	m.key, m.at, m.dir, m.ok, m.have = key, time.Now(), dir, ok, true
-	m.Unlock()
-	return dir, ok
 }
 
 // readConfig is config_cache.read(CONFIG_PATH): the dict, or {}.

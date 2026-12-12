@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -130,8 +131,68 @@ func RegisteredPluginDataDirs(home string) ([]string, bool) {
 	return out, true
 }
 
-// PluginDataDir is plugin_env.resolve_plugin_data_dir() ("" = None).
+// dirMemoTTL bounds how long PluginDataDir and SnapshotDir keep an answer.
+// A hook process asks 3-10 times and each answer costs a dozen file-system
+// calls (symlink walks, the installed_plugins.json read); a long-running
+// process (dashboard server, daemon) still sees a plugin update or a new data
+// folder within a few seconds.
+const dirMemoTTL = 5 * time.Second
+
+// dirMemo keeps the last PluginDataDir and SnapshotDir answers with the
+// inputs they were computed from (dirMemoKey) and when.
+var dirMemo struct {
+	sync.Mutex
+	key            string
+	pdAt, snapAt   time.Time
+	pd, snap       string
+	pdOK, snapOK   bool
+	havePD, haveSn bool
+}
+
+// dirMemoKey is every process input PluginDataDir and SnapshotDir read
+// besides the file system: the environment variables (set or unset, since
+// USERPROFILE set but empty differs from unset) and the working directory a
+// relative override resolves against.
+func dirMemoKey() string {
+	var b strings.Builder
+	for _, k := range [...]string{
+		"TOKEN_OPTIMIZER_PLUGIN_DATA", "CLAUDE_PLUGIN_DATA", "TOKEN_OPTIMIZER_SNAPSHOT_DIR",
+		"CLAUDE_CONFIG_DIR", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "USERNAME",
+	} {
+		if v, ok := os.LookupEnv(k); ok {
+			b.WriteByte('=')
+			b.WriteString(v)
+		}
+		b.WriteByte(0)
+	}
+	wd, _ := os.Getwd()
+	b.WriteString(wd)
+	return b.String()
+}
+
+// PluginDataDir is plugin_env.resolve_plugin_data_dir() ("" = None),
+// memoized per process for dirMemoTTL while its inputs are unchanged.
 func PluginDataDir() (string, bool) {
+	key := dirMemoKey()
+	m := &dirMemo
+	m.Lock()
+	if m.havePD && m.key == key && time.Since(m.pdAt) < dirMemoTTL {
+		dir, ok := m.pd, m.pdOK
+		m.Unlock()
+		return dir, ok
+	}
+	m.Unlock()
+	dir, ok := pluginDataDirUncached()
+	m.Lock()
+	if m.key != key {
+		m.key, m.haveSn = key, false
+	}
+	m.pd, m.pdOK, m.pdAt, m.havePD = dir, ok, time.Now(), true
+	m.Unlock()
+	return dir, ok
+}
+
+func pluginDataDirUncached() (string, bool) {
 	home, ok := ClaudeHome()
 	if !ok {
 		return "", false
@@ -177,8 +238,29 @@ func PluginDataDir() (string, bool) {
 	return cands[0], true
 }
 
-// SnapshotDir is plugin_env.resolve_snapshot_dir().
+// SnapshotDir is plugin_env.resolve_snapshot_dir(), memoized like
+// PluginDataDir.
 func SnapshotDir() (string, bool) {
+	key := dirMemoKey()
+	m := &dirMemo
+	m.Lock()
+	if m.haveSn && m.key == key && time.Since(m.snapAt) < dirMemoTTL {
+		dir, ok := m.snap, m.snapOK
+		m.Unlock()
+		return dir, ok
+	}
+	m.Unlock()
+	dir, ok := snapshotDirUncached()
+	m.Lock()
+	if m.key != key {
+		m.key, m.havePD = key, false
+	}
+	m.snap, m.snapOK, m.snapAt, m.haveSn = dir, ok, time.Now(), true
+	m.Unlock()
+	return dir, ok
+}
+
+func snapshotDirUncached() (string, bool) {
 	if ov := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
 		return PathOverride(ov)
 	}
