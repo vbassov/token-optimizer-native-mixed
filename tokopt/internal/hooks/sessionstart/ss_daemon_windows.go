@@ -296,11 +296,14 @@ func ssDmnTaskXMLNow() (string, bool) {
 	return ssDmnTaskXML()
 }
 
-// ssDmnInstalledNow is SsDmnServiceInstalled(), answered by the prefetched
-// query while it holds.
+// ssDmnInstalledNow is SsDmnServiceInstalled(). Only a prefetched "installed"
+// is reused: the prefetch starts right after daemon_revive_first spawned a
+// daemon-revive child that may be installing the task at that moment, so a
+// prefetched "not installed" is likely stale and the plain query runs afresh
+// (a stale "no" would make daemon_ensure reinstall needlessly).
 func ssDmnInstalledNow() bool {
-	if ans, has := ssDmnTaskPrefetched(); has {
-		return ans.ok && ans.fast
+	if ans, has := ssDmnTaskPrefetched(); has && ans.ok && ans.fast {
+		return true
 	}
 	return SsDmnServiceInstalled()
 }

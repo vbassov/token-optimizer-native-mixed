@@ -22,6 +22,8 @@ import (
 // The prefetched task query answers both the action and "installed" with one
 // scheduler run; a schtasks write of this process disarms it, so the next
 // question queries afresh. Without a prefetch every question runs its own.
+// Only a prefetched "installed" is reused: a prefetched "not installed" may
+// predate the daemon-revive child's install, so the plain query runs afresh.
 func TestSsDmnTaskPrefetch(t *testing.T) {
 	oldXML, oldInst, oldRun := ssDmnTaskXML, SsDmnServiceInstalled, Dmn2Schtasks
 	t.Cleanup(func() {
@@ -29,22 +31,26 @@ func TestSsDmnTaskPrefetch(t *testing.T) {
 		ssDmnTaskForget()
 	})
 	queries, plain := 0, 0
+	plainAns := false // what the plain /Query answers
 	ssDmnTaskXML = func() (string, bool) {
 		queries++
 		return "<Command>C:\\x\\tokopt.exe</Command>", true
 	}
-	SsDmnServiceInstalled = func() bool { plain++; return false }
+	SsDmnServiceInstalled = func() bool { plain++; return plainAns }
 	Dmn2Schtasks = func([]string, time.Duration) ssDmn2Proc { return ssDmn2Proc{} }
 
 	ssDmnTaskForget()
 	if cmd, has, _ := ssDmnTaskAction(); !has || cmd != `C:\x\tokopt.exe` || queries != 1 {
 		t.Fatalf("unarmed: action %q %v after %d queries", cmd, has, queries)
 	}
-	if ssDmnInstalledNow() || plain != 1 {
+	plainAns = true
+	if !ssDmnInstalledNow() || plain != 1 {
 		t.Fatalf("unarmed: installed must come from the plain query (%d)", plain)
 	}
 
-	queries, plain = 0, 0
+	// Armed and the prefetch says installed: the plain query (which would
+	// answer "no" here) is never made.
+	queries, plain, plainAns = 0, 0, false
 	ssDmnTaskPrefetch()
 	ssDmnTaskPrefetch() // once
 	for range 3 {
@@ -69,11 +75,18 @@ func TestSsDmnTaskPrefetch(t *testing.T) {
 		t.Fatalf("after a write: installed must query afresh (%d)", plain)
 	}
 
-	// A failed query reads as not installed, as the plain query would.
+	// Armed and the prefetch says NOT installed (a failed query): the plain
+	// query runs afresh and its answer wins, both ways.
 	ssDmnTaskXML = func() (string, bool) { return "", false }
+	ssDmnTaskForget()
 	ssDmnTaskPrefetch()
-	if ssDmnInstalledNow() {
-		t.Fatal("a failed query reads as installed")
+	plain, plainAns = 0, true
+	if !ssDmnInstalledNow() || plain != 1 {
+		t.Fatalf("prefetched 'no': installed must come from a fresh plain query (%d)", plain)
+	}
+	plainAns = false
+	if ssDmnInstalledNow() || plain != 2 {
+		t.Fatalf("prefetched 'no', plain 'no': not installed (%d plain queries)", plain)
 	}
 }
 
