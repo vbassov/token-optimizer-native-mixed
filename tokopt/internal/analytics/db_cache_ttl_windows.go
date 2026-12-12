@@ -23,6 +23,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -79,6 +80,23 @@ func dbCacheFindFiles(e *store.ColEnv, days int64) (files []string) {
 		return nil
 	}
 	return files
+}
+
+// dbCachePrefetchTurns computes the turns of the next files ahead of the
+// summary loop (ledger/col_prefetch.go); they land in the compute cache,
+// where dbCacheSummarize's ColTurns reads them. nil: no prefetch.
+func dbCachePrefetchTurns(e *store.ColEnv, files []string) *ledger.ColPrefetch {
+	if !ledger.ColPrefetchOK(e) {
+		return nil
+	}
+	return ledger.StartColPrefetch(len(files), ledger.ColPrefetchWorkers(),
+		func(i int) int64 {
+			if st, err := os.Stat(files[i]); err == nil {
+				return st.Size()
+			}
+			return 0
+		},
+		func(i int) { keepwarm.ColPrefetchTurns(e, files[i]) })
 }
 
 // dbCacheFileSummary mirrors ttl_file_memo.summary for the claude runtime (candidate floor 300).
@@ -260,7 +278,10 @@ func DbCacheTTLWasteDetail(c *dbcore.Ctx, days int64, collect bool) pyx.Dict {
 	rebuildTTL := map[string]any{}
 	rebuildEvents := map[string][]*dbCacheEv{}
 	var rebuildOrder []string
-	for _, fp := range files {
+	pre := dbCachePrefetchTurns(e, files)
+	defer pre.Stop()
+	for i, fp := range files {
+		pre.Reached(i)
 		facts := dbCacheFileSummary(c, e, fp)
 		if facts == nil {
 			continue

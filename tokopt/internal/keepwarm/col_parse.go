@@ -74,6 +74,34 @@ func ColTurns(e *store.ColEnv, path string) (any, bool) {
 	return nil, false
 }
 
+// ColPrefetchTurns computes what ColTurns(e, path) would, ahead of it, on
+// another goroutine (ledger.ColPrefetch): an "ok" result lands in the compute
+// cache, where ColTurns finds it. A large, live or failing transcript is left
+// to ColTurns: no snapshot, no hand-off, nothing returned.
+func ColPrefetchTurns(e *store.ColEnv, path string) {
+	if e.CacheRoot == "" {
+		return
+	}
+	transcript.ColComputeCacheOnce.Do(func() { transcript.InitComputeCache(e.CacheRoot) })
+	if st, err := os.Stat(path); err != nil || st.Size() > transcript.LargeBytes {
+		return
+	}
+	job := transcript.ComputeJob{Kind: "turns", Src: ColPathKey(path)}
+	var p fastjson.Parser
+	for range ColModelRoundsMax {
+		line := transcript.ComputeOne(ColBuildComputeCtx(e, nil), job, &p)
+		head, _, _ := bytes.Cut(line, []byte{'\t'})
+		var h struct {
+			Status string   `json:"status"`
+			Models []string `json:"models"`
+		}
+		if json.Unmarshal(head, &h) != nil || h.Status != "need_models" {
+			return
+		}
+		ColBuildComputeCtx(e, h.Models)
+	}
+}
+
 // colTurnsSnapshot is colParseSnapshot for the "turns" kind: the first size
 // bytes the stat saw, projected with transcript.ProjectTurns into a temporary file. A
 // file that cannot be stat'ed or opened has no turns (parse_session_turns
