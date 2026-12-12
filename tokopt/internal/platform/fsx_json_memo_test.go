@@ -55,8 +55,9 @@ func TestReadJSONMemoCopies(t *testing.T) {
 		}
 		inner := d[0].V.(pyx.Dict)
 		inner[0].V.([]any)[0] = "changed"
+		inner[0].K = "renamed"
 		d[1].V = "changed"
-		_ = append(d, pyx.DictItem{K: "new", V: true})
+		d[1].K = "renamed"
 	}
 	jsonMemo.mu.Lock()
 	n := len(jsonMemo.m)
@@ -78,8 +79,13 @@ func TestReadJSONMemoFresh(t *testing.T) {
 		t.Fatal(v)
 	}
 
-	// This process's atomic write.
+	// This process's atomic write. The new file gets the old, settled mtime
+	// back (and has the same size), so the stat alone would still answer
+	// {"k": 1}: only the write dropping its entry makes the read see {"k": 2}.
 	if err := WriteStringAtomic(p, `{"k": 2}`, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(p, old, old); err != nil {
 		t.Fatal(err)
 	}
 	if v := jsonMemoRead(t, p); pyx.Dumps(v, false, false) != `{"k": 2}` {
