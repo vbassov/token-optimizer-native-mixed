@@ -23,6 +23,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"math/big"
 	"os"
 	"path/filepath"
@@ -1134,6 +1135,15 @@ func parseTranscriptForQuality(e *platform.Env, t *ptQTranscript, checkpoint any
 	if pos == 0 && sm == nil && !ptQParseMemoOff.Load() && bytes.IndexByte(t.data, '\r') < 0 {
 		dm = &ptQDominantCounter{}
 	}
+	// The lines of the last 8 MiB go to the line memo (pt_quality_linememo.go)
+	// for the checkpoint readers: where strict decoding answers, the lenient
+	// decode answers the same (lone surrogates only change a line strict
+	// decoding cannot judge, which hands the parse off). The memo gets its
+	// own copy: the parse's values end up in its result.
+	memoFrom := int64(math.MaxInt64)
+	if sm == nil && !ptQParseMemoOff.Load() {
+		memoFrom = int64(len(t.data)) - ptQDirWindowBytes
+	}
 
 	rec.sm = sm
 	resetLists := func() {
@@ -1168,7 +1178,13 @@ func parseTranscriptForQuality(e *platform.Env, t *ptQTranscript, checkpoint any
 			if err == pyx.ErrPyJSONUnsure {
 				pyx.Fail("transcript JSON this port cannot judge")
 			}
+			if lineStart >= memoFrom {
+				ptQLineMemoPut(strings.TrimSuffix(line, "\n"), ptQLineDecoded{})
+			}
 			continue
+		}
+		if lineStart >= memoFrom {
+			ptQLineMemoPut(strings.TrimSuffix(line, "\n"), ptQLineDecoded{ptQCopyJSON(v), true})
 		}
 		if dm != nil {
 			dm.addRecord(v)

@@ -82,7 +82,9 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.Dict {
 		if int64(len(line)) > ptQTelemetryLine {
 			continue // overlong, and it ends with a newline
 		}
-		v, isJSON := ptQLineRecord(line) // ValueError / UnicodeError: the line is skipped
+		// ValueError / UnicodeError: the line is skipped. The value may be
+		// shared (line memo): what the state keeps is copied.
+		v, isJSON := ptQLineRecord(line, false)
 		if !isJSON {
 			continue // not JSON, or a line this port cannot judge
 		}
@@ -156,8 +158,8 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.Dict {
 				if !pyx.PtQTruthy(desc) {
 					desc = ""
 				}
-				pending = JsonObjSet(pending, id, pyx.Dict{{K: "model", V: pyx.DictGetOr(inp, "model", "")},
-					{K: "description", V: pyx.RuneHead(PtQPyStr(desc), 20)}, {K: "start_time", V: timestamp}, {K: "status", V: "running"}})
+				pending = JsonObjSet(pending, id, pyx.Dict{{K: "model", V: ptQCopyJSON(pyx.DictGetOr(inp, "model", ""))},
+					{K: "description", V: pyx.RuneHead(PtQPyStr(desc), 20)}, {K: "start_time", V: ptQCopyJSON(timestamp)}, {K: "status", V: "running"}})
 			}
 			if btype == "tool_result" {
 				switch id := pyx.DictGetOr(block, "tool_use_id", nil).(type) {

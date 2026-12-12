@@ -221,9 +221,9 @@ func ptQDominantOf(data []byte) string {
 }
 
 // ptQDominantMayCount: the line can decode to a record with a "model" key.
-// JSON spells that key as the literal "model" token, or with an escape of
-// one of its letters (l-o, d, e: all start \u006); no
-// other escape gives an ASCII letter.
+// JSON spells that key as the literal "model" token, or with a \u escape of
+// one of its letters (code points 0x64, 0x65, 0x6C, 0x6D, 0x6F: every such
+// escape starts \u006); no other escape gives an ASCII letter.
 func ptQDominantMayCount(line string) bool {
 	return strings.Contains(line, `"model"`) || strings.Contains(line, `\u006`)
 }
@@ -237,13 +237,19 @@ type ptQDominantCounter struct {
 
 // addLine counts one line as json.loads reads it (lone surrogates as
 // stand-ins); a line that is not JSON, or one this port cannot judge, counts
-// nothing.
+// nothing. Plain JSON is read for message.model alone (pyx.JSONFastStrAt
+// answers what the decoded value holds there); anything else is decoded,
+// through the line memo the tail readers fill.
 func (c *ptQDominantCounter) addLine(line string) {
-	v, err := (&pyx.SurMasker{}).Loads(line)
-	if err != nil {
+	if m, found, decided := pyx.JSONFastStrAt(line, "message", "model"); decided {
+		if found {
+			c.addModel(m)
+		}
 		return
 	}
-	c.addRecord(v)
+	if v, ok := ptQLenientLoads(line, false); ok {
+		c.addRecord(v)
+	}
 }
 
 // addRecord counts one decoded line.
@@ -256,13 +262,17 @@ func (c *ptQDominantCounter) addRecord(v any) {
 	if !ok {
 		return
 	}
-	m := pyx.DictGetOr(msg, "model", nil)
-	if !pyx.PtQTruthy(m) {
-		return
-	}
-	s, isStr := m.(string)
+	s, isStr := pyx.DictGetOr(msg, "model", nil).(string)
 	if !isStr {
 		return // _normalize_model_name(non-str) is None
+	}
+	c.addModel(s)
+}
+
+// addModel counts one message.model str.
+func (c *ptQDominantCounter) addModel(s string) {
+	if s == "" {
+		return // falsy
 	}
 	if c.counts == nil {
 		c.counts, c.norm = map[string]int{}, map[string]string{}

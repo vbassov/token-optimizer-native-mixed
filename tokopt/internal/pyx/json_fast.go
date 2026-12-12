@@ -44,6 +44,15 @@ func jsonLoadsFast(s string) (any, bool) {
 	return JSONFromFast(v, 0)
 }
 
+// jsonStrStop marks the bytes JSONFastSafe looks at inside a string.
+var jsonStrStop = func() (t [256]bool) {
+	for c := range 0x20 {
+		t[c] = true
+	}
+	t['"'], t['\\'] = true, true
+	return t
+}()
+
 // JSONFastSafe scans the text once for what the fast path leaves to the exact parser.
 func JSONFastSafe(s string) bool {
 	if !utf8.ValidString(s) {
@@ -60,6 +69,14 @@ func JSONFastSafe(s string) bool {
 				return false
 			}
 			continue
+		}
+		// Inside a string only '"', '\\' and control characters matter:
+		// skip the run of other bytes.
+		for !jsonStrStop[c] {
+			if i++; i == len(s) {
+				return true
+			}
+			c = s[i]
 		}
 		switch {
 		case c == '"':
@@ -152,9 +169,85 @@ func JSONFromFast(v *fastjson.Value, depth int) (any, bool) {
 	return nil, false
 }
 
+// jsonFastValid is whether JSONFromFast(v, depth) converts v, without
+// building the values: it fails exactly where JSONFromFast does.
+func jsonFastValid(v *fastjson.Value, depth int, num []byte) bool {
+	switch v.Type() {
+	case fastjson.TypeNull, fastjson.TypeTrue, fastjson.TypeFalse, fastjson.TypeString:
+		return true
+	case fastjson.TypeNumber:
+		return jsonStrictNumber(v.MarshalTo(num[:0]))
+	case fastjson.TypeArray:
+		if depth+1 > JSONMaxDepth {
+			return false
+		}
+		arr, _ := v.Array()
+		for _, it := range arr {
+			if !jsonFastValid(it, depth+1, num) {
+				return false
+			}
+		}
+		return true
+	case fastjson.TypeObject:
+		if depth+1 > JSONMaxDepth {
+			return false
+		}
+		o, _ := v.Object()
+		ok := true
+		o.Visit(func(_ []byte, item *fastjson.Value) {
+			ok = ok && jsonFastValid(item, depth+1, num)
+		})
+		return ok
+	}
+	return false
+}
+
+// JSONFastStrAt answers, for a text Loads reads through its fast path, what
+// Loads(s) holds at the path of object keys: the str there (found), or
+// found=false when a step is no object, a key is missing or the value is no
+// str. A duplicate key's last value counts, as in the Dict Loads returns.
+// decided=false: Loads reads s some other way (or fails); ask Loads.
+func JSONFastStrAt(s string, keys ...string) (str string, found, decided bool) {
+	if s == "" || !JSONFastSafe(s) {
+		return "", false, false
+	}
+	p := JSONFastParsers.Get().(*fastjson.Parser)
+	defer JSONFastParsers.Put(p)
+	root, err := p.Parse(s)
+	if err != nil {
+		return "", false, false
+	}
+	var num [64]byte
+	if !jsonFastValid(root, 0, num[:]) {
+		return "", false, false
+	}
+	v := root
+	for _, k := range keys {
+		if v.Type() != fastjson.TypeObject {
+			return "", false, true
+		}
+		o, _ := v.Object()
+		var last *fastjson.Value
+		o.Visit(func(key []byte, item *fastjson.Value) {
+			if string(key) == k {
+				last = item
+			}
+		})
+		if last == nil {
+			return "", false, true
+		}
+		v = last
+	}
+	if v.Type() != fastjson.TypeString {
+		return "", false, true
+	}
+	b, _ := v.StringBytes()
+	return string(b), true, true
+}
+
 // jsonStrictNumber: s is -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?, and an
 // integer has at most 4300 digits (int() refuses more).
-func jsonStrictNumber(s string) bool {
+func jsonStrictNumber[T ~string | ~[]byte](s T) bool {
 	i, n := 0, len(s)
 	if i < n && s[i] == '-' {
 		i++

@@ -108,6 +108,7 @@ func DisableParseMemo() {
 	ptQParseMemoOff.Store(true)
 	ptQParseMemoReset()
 	ptQDominantMemoReset()
+	ptQLineMemoReset()
 }
 
 // ptQParseMemoReset drops every entry (tests).

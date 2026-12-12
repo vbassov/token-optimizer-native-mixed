@@ -15,6 +15,7 @@ package quality
 
 import (
 	"bufio"
+	"bytes"
 	"io"
 	"os"
 	"strings"
@@ -40,6 +41,19 @@ var (
 // one keeps its terminator (normalised to "\n").
 func PtQUniversalLines(b []byte) [][]byte {
 	var out [][]byte
+	if bytes.IndexByte(b, '\r') < 0 {
+		// Only "\n" ends a line: the lines are pieces of b (capped, so an
+		// append to one never reaches the next).
+		for len(b) > 0 {
+			n := bytes.IndexByte(b, '\n') + 1
+			if n == 0 {
+				n = len(b)
+			}
+			out = append(out, b[:n:n])
+			b = b[n:]
+		}
+		return out
+	}
 	var cur []byte
 	for i := 0; i < len(b); i++ {
 		c := b[i]
@@ -68,9 +82,13 @@ func PtQUniversalLines(b []byte) [][]byte {
 // ptQParseLine is json.loads(line) for a str line: ok=false for a
 // JSONDecodeError, or a line the JSON port cannot judge (skipped). Lone
 // surrogate escapes read as stand-ins. The file is read with errors="replace".
+// The value may be shared through the line memo (pt_quality_linememo.go):
+// read it, copy what you keep.
 func ptQParseLine(line []byte) (any, bool) {
-	v, err := (&pyx.SurMasker{}).Loads(pyx.CmDecodeUTF8Replace(line))
-	return v, err == nil
+	if utf8.Valid(line) {
+		return ptQLenientLoadsBytes(line, true)
+	}
+	return ptQLenientLoads(pyx.CmDecodeUTF8Replace(line), true)
 }
 
 // ptQLineChars is len(line) of a line read with errors="replace".
@@ -279,7 +297,7 @@ func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, fo
 		if m, ok := pyx.DictGetOr(rec, "message", nil).(pyx.Dict); ok {
 			mid = pyx.DictGetOr(m, "id", nil)
 		}
-		return t, PtQOr(pyx.DictGetOr(rec, "uuid", nil), mid), true
+		return t, ptQCopyJSON(PtQOr(pyx.DictGetOr(rec, "uuid", nil), mid)), true // rec may be shared (line memo)
 	}
 }
 
@@ -352,7 +370,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 			text := redact(taskUserText(e, record))
 			if pyx.StripSpace(text) != "" {
 				lastUser = pyx.StripSpace(text)
-				userTexts = append(userTexts, ptQTextSrc{lastUser, pyx.DictGetOr(record, "uuid", nil)})
+				userTexts = append(userTexts, ptQTextSrc{lastUser, ptQCopyJSON(pyx.DictGetOr(record, "uuid", nil))})
 				if len(userTexts) > 80 {
 					userTexts = userTexts[1:]
 				}
@@ -487,7 +505,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 								agentType = "unknown"
 							}
 							desc := pyx.RuneHead(redact(ptQNeedStr(pyx.DictGetOr(in, "description", ""), "agent description")), 100)
-							agentState = append(agentState, []any{agentType, desc})
+							agentState = append(agentState, []any{ptQCopyJSON(agentType), desc})
 						}
 						if toolName == "TodoWrite" {
 							if tl, isList := pyx.DictGetOr(in, "todos", []any{}).([]any); isList {
@@ -499,7 +517,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 										continue
 									}
 									c := pyx.RuneHead(redact(ptQNeedStr(pyx.DictGetOr(td, "content", ""), "todo content")), 120)
-									st := pyx.DictGetOr(td, "status", "")
+									st := ptQCopyJSON(pyx.DictGetOr(td, "status", ""))
 									todos = append(todos, []any{c, st})
 									todoList = append(todoList, ptQTodo{c, st})
 								}
@@ -511,7 +529,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 
 			if pyx.StripSpace(assistantText) != "" {
 				lastAssistant = pyx.StripSpace(assistantText)
-				assistTexts = append(assistTexts, ptQTextSrc{lastAssistant, pyx.DictGetOr(record, "uuid", nil)})
+				assistTexts = append(assistTexts, ptQTextSrc{lastAssistant, ptQCopyJSON(pyx.DictGetOr(record, "uuid", nil))})
 				if len(assistTexts) > 60 {
 					assistTexts = assistTexts[1:]
 				}

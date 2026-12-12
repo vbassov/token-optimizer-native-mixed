@@ -30,7 +30,7 @@ func TestHookDecodeQuirks(t *testing.T) {
 
 	for _, line := range []string{"\xef\xbb\xbf{\"a\":1}\n", "{\"a\":\"caf\xe9\"}\n"} {
 		var ok bool
-		if err := platform.CatchSkip(func() { _, ok = ptQLineRecord([]byte(line)) }); err != nil {
+		if err := platform.CatchSkip(func() { _, ok = ptQLineRecord([]byte(line), false) }); err != nil {
 			t.Fatalf("ptQLineRecord(%q) skipped: %v", line, err)
 		}
 		if want := line[0] == 0xEF; ok != want { // the BOM line parses; the bad byte is a UnicodeDecodeError

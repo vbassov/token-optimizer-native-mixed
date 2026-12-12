@@ -62,6 +62,7 @@ func TestDominantModelMatchesLegacy(t *testing.T) {
 	ptQDominantMemoReset()
 	ptQParseMemoReset()
 	t.Cleanup(func() { ptQDominantMemoReset(); ptQParseMemoReset() })
+	const bs = `\` // escapes below are spelled bs + "u...", as in the file
 	a := func(model string) string {
 		return `{"type":"assistant","timestamp":"2026-12-08T10:00:02Z","message":{"model":"` + model + `","content":[{"type":"text","text":"ok"}]}}`
 	}
@@ -74,8 +75,8 @@ func TestDominantModelMatchesLegacy(t *testing.T) {
 		"other":     a("gpt-x"),
 		"nonstr":    `{"type":"assistant","message":{"model":123}}`,
 		"empty":     a(""),
-		"escaped":   `{"type":"assistant","message":{"model":"claude-haiku-4-5"}}`,
-		"escaped2":  `{"type":"assistant","message":{"model":"claude-haiku-4-5"}}`,
+		"escaped":   `{"type":"assistant","message":{"mod` + bs + `u0065l":"claude-haiku-4-5"}}`,
+		"escaped2":  `{"type":"assistant","message":{"` + bs + `u006Dodel":"claude-haiku-4-5"}}`,
 		"dupkey":    `{"type":"assistant","message":{"model":"claude-opus-4"},"message":{"model":"claude-haiku-4"}}`,
 		"badutf8":   `{"type":"assistant","message":{"model":"claude-haiku-4","content":"x` + "\xff\xfe" + `y"}}`,
 		"user":      `{"type":"user","timestamp":"2026-12-08T10:00:00Z","message":{"role":"user","content":"say \"model\" twice"}}`,

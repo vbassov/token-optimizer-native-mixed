@@ -217,8 +217,10 @@ func ptQRedactIngest(text string) (string, bool) {
 // skips (ValueError / UnicodeDecodeError). json.loads(bytes) reads a UTF-8
 // BOM as utf-8-sig; a line it would read as UTF-16/32 (a NUL in the first two
 // bytes, or a UTF-16 BOM) cannot be JSON once the UTF-8 file was cut at a
-// newline byte, so it is skipped.
-func ptQLineRecord(line []byte) (any, bool) {
+// newline byte, so it is skipped. The value may be shared through the line
+// memo (pt_quality_linememo.go): read it, copy what you keep; store says
+// whether a miss is stored.
+func ptQLineRecord(line []byte, store bool) (any, bool) {
 	line = bytes.TrimPrefix(line, []byte{0xEF, 0xBB, 0xBF})
 	if len(line) >= 2 && (line[0] == 0 || line[1] == 0) ||
 		bytes.HasPrefix(line, []byte{0xFF, 0xFE}) || bytes.HasPrefix(line, []byte{0xFE, 0xFF}) {
@@ -234,8 +236,7 @@ func ptQLineRecord(line []byte) (any, bool) {
 		}
 		return nil, false
 	}
-	v, err := (&pyx.SurMasker{}).Loads(string(line)) // a line it cannot judge is skipped
-	return v, err == nil
+	return ptQLenientLoadsBytes(line, store) // a line it cannot judge is skipped
 }
 
 // ptQReverseLines is checkpoint_direction._reverse_lines: complete JSONL
@@ -329,7 +330,7 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 		if len(line) > ptQMaxJSONLChars || !bytes.Contains(line, []byte(`"user"`)) {
 			return true
 		}
-		v, ok := ptQLineRecord(line)
+		v, ok := ptQLineRecord(line, true)
 		if !ok {
 			return true
 		}
@@ -347,7 +348,7 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 			return false
 		}
 		text := pyx.StripSpace(red)
-		ident := pyx.DictGetOr(rec, "uuid", nil)
+		ident := ptQCopyJSON(pyx.DictGetOr(rec, "uuid", nil)) // rec may be shared (line memo)
 		if len(recent) < 3 && pyx.ReFullmatch(ptQDirPingRe(), text) == nil && ptQWordCount(text) >= 2 {
 			recent = append(recent, pyx.Dict{{K: "text", V: pyx.RuneHead(text, 400)}, {K: "source", V: pyx.Dict{{K: "kind", V: "user_message"}, {K: "id", V: ident}}}})
 		}
