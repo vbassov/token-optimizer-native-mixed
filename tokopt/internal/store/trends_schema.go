@@ -128,12 +128,20 @@ var TrendsTables = map[string]trendsTable{
 	// The code-map ledger: one script creates all its tables. codemap_failures'
 	// late stage and code columns are the commands' concern (codemap.cmLedger).
 	"codemap_events": {TrendsCodemapSchemaSQL, nil},
-	"codemap_reads":  {TrendsCodemapSchemaSQL, nil},
+	"codemap_reads":  {TrendsCodemapSchemaSQL + trendsCodemapReadsIndexSQL, nil},
 }
+
+// trendsCodemapReadsIndexSQL serves the NOT EXISTS that makes a codemap_reads
+// row idempotent (trendsSpoolV3Tables) and resolve_pending's lookup by
+// event_id. Ours, not codemap_ledger's: older binaries ignore it.
+const trendsCodemapReadsIndexSQL = "CREATE INDEX IF NOT EXISTS codemap_reads_event ON codemap_reads(event_id, path);\n"
 
 // trendsSpoolV3Tables are tables a drain of 6.1.0 or older does not know: their
 // queued rows carry the .pending3 name it skips (it would remove them as
-// foreign).
+// foreign). A row of one is idempotent: it is written only when no row has
+// all its values (TrendsRow.uniqueCols), so a replay after a lost receipt
+// writes nothing and runs no Then. Two real rows never share every value: each
+// carries its own float ts_epoch.
 var trendsSpoolV3Tables = map[string]bool{"codemap_events": true, "codemap_reads": true}
 
 var errTrendsUnknownTable = errors.New("trends: not a hook-written table")

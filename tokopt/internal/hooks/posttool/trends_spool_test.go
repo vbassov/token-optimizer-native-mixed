@@ -427,25 +427,90 @@ func TestSpoolCodemapReads(t *testing.T) {
 	if err := holder.Rollback(); err != nil {
 		t.Fatal(err)
 	}
+	dir := store.TrendsSpoolDir(snap)
+	saved := map[string][]byte{}
+	for _, name := range got {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved[name] = data
+	}
 	if n := store.TrendsSpoolDrain(db, snap, time.Minute); n != 2 {
 		t.Errorf("drain wrote %d rows, want 2", n)
 	}
 	store.TrendsSpoolDrain(db, snap, time.Minute)
-	if n := spInt(t, db, "SELECT COUNT(*) FROM codemap_reads WHERE event_id = 7"); n != 3 {
-		t.Errorf("codemap_reads has %d rows, want 3", n)
+	check := func(stage string) {
+		t.Helper()
+		if n := spInt(t, db, "SELECT COUNT(*) FROM codemap_reads WHERE event_id = 7"); n != 3 {
+			t.Errorf("%s: codemap_reads has %d rows, want 3", stage, n)
+		}
+		if n := spInt(t, db, "SELECT reads_after FROM codemap_events WHERE id = 7"); n != 3 {
+			t.Errorf("%s: reads_after = %d, want 3", stage, n)
+		}
+		if n := spInt(t, db, "SELECT COUNT(*) FROM codemap_events WHERE kind = 'reread_outline' AND status = 'served'"); n != 1 {
+			t.Errorf("%s: %d outline rows, want 1", stage, n)
+		}
+		if got := spoolPending(t, snap); len(got) != 0 {
+			t.Errorf("%s: %d files left in the queue", stage, len(got))
+		}
+		for _, table := range []string{"trends_spool_receipts", "trends_spool_receipts_v3"} {
+			if n := spInt(t, db, "SELECT COUNT(*) FROM "+table); n != 0 {
+				t.Errorf("%s: %d receipts left in %s after the .pending3 files are gone", stage, n, table)
+			}
+		}
 	}
-	if n := spInt(t, db, "SELECT reads_after FROM codemap_events WHERE id = 7"); n != 3 {
-		t.Errorf("reads_after = %d, want 3", n)
+	check("drained")
+
+	// The drain committed but could not remove the files (an antivirus held
+	// them): the rows are in, the receipts and the files stay.
+	restore := func() {
+		t.Helper()
+		for name, data := range saved {
+			if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if n := spInt(t, db, "SELECT COUNT(*) FROM codemap_events WHERE kind = 'reread_outline' AND status = 'served'"); n != 1 {
-		t.Errorf("%d outline rows, want 1", n)
+	restore()
+	for name := range saved {
+		id, _ := store.TrendsSpoolID(name)
+		if _, err := db.Exec("INSERT INTO trends_spool_receipts_v3 (id) VALUES (?)", id); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got := spoolPending(t, snap); len(got) != 0 {
-		t.Errorf("%d files left in the queue", len(got))
+	if err := db.Commit(); err != nil {
+		t.Fatal(err)
 	}
-	if n := spInt(t, db, "SELECT COUNT(*) FROM trends_spool_receipts"); n != 0 {
-		t.Errorf("%d receipts left after the .pending3 files are gone", n)
+	// A 6.1.0 collect sweeps its receipt table: it deletes every receipt whose
+	// .pending or .pending2 file is gone, and knows no .pending3.
+	ids, err := db.Query("SELECT id FROM trends_spool_receipts")
+	if err != nil {
+		t.Fatal(err)
 	}
+	for _, r := range ids {
+		id := r[0].(string)
+		_, e1 := os.Lstat(filepath.Join(dir, id+".pending"))
+		_, e2 := os.Lstat(filepath.Join(dir, id+".pending2"))
+		if os.IsNotExist(e1) && os.IsNotExist(e2) {
+			if _, err := db.Exec("DELETE FROM trends_spool_receipts WHERE id = ?", id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := db.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if n := spInt(t, db, "SELECT COUNT(*) FROM trends_spool_receipts_v3"); n != 2 {
+		t.Errorf("%d .pending3 receipts survived a 6.1.0 sweep, want 2", n)
+	}
+	store.TrendsSpoolDrain(db, snap, time.Minute)
+	check("receipts kept")
+
+	// The receipts lost anyway: the replayed rows are idempotent.
+	restore()
+	store.TrendsSpoolDrain(db, snap, time.Minute)
+	check("receipts lost")
 }
 
 // A queued record is replayed only into the tables hooks write, with plain

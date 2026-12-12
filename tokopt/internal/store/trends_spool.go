@@ -10,7 +10,8 @@ package store
 // and the row is written only when the receipt is new; the file is removed
 // after the commit, the receipt once the file is gone. A crash between the
 // commit and the removal leaves a receipt that makes the next drain skip the
-// row and remove the file.
+// row and remove the file. A .pending3 row keeps its receipt in its own table
+// (trendsReceiptsV3) and is idempotent besides (trendsSpoolV3Tables).
 //
 // The queue is the same pattern as the session-store spool (pt_store.go):
 // a uuid-named file written as <id>.<pid>.writing and renamed to <id>.pending.
@@ -56,6 +57,27 @@ const (
 
 // trendsSpoolExts are the queued-row names, oldest first.
 var trendsSpoolExts = []string{trendsSpoolExt, trendsSpoolGuardedExt, trendsSpoolV3Ext}
+
+// The receipt tables. A 6.1.0 sweep, still run by sessions that started before
+// an update, deletes a trends_spool_receipts row whose .pending / .pending2
+// file is gone; it knows no .pending3, so it would delete the receipt of a
+// committed .pending3 row whose file stayed (os.Remove refused by an
+// antivirus, a process killed before it), and the next drain would replay it.
+// .pending3 receipts live in a table no 6.1.0 binary reads.
+const (
+	trendsReceipts   = "trends_spool_receipts"
+	trendsReceiptsV3 = "trends_spool_receipts_v3"
+)
+
+var trendsReceiptTables = []string{trendsReceipts, trendsReceiptsV3}
+
+// trendsReceiptTable is the receipt table of a queued file's name.
+func trendsReceiptTable(name string) string {
+	if strings.HasSuffix(name, trendsSpoolV3Ext) {
+		return trendsReceiptsV3
+	}
+	return trendsReceipts
+}
 
 // TrendsSpoolID is the record id of a queued file's name; ok=false for a
 // name that is not a queued row.
@@ -215,6 +237,16 @@ func (r *TrendsRow) valid() bool {
 	return true
 }
 
+// uniqueCols are the columns whose values no existing row may share for r to
+// be written: r.Unique, or every column of a row of trendsSpoolV3Tables (those
+// are idempotent, so a replayed .pending3 file is harmless).
+func (r *TrendsRow) uniqueCols() []string {
+	if len(r.Unique) == 0 && trendsSpoolV3Tables[r.Table] {
+		return r.Cols
+	}
+	return r.Unique
+}
+
 // trendsColVal is the row's value for column c.
 func (r *TrendsRow) colVal(c string) any {
 	for i, name := range r.Cols {
@@ -247,11 +279,12 @@ func trendsInsertRow(db *platform.SQLDB, r *TrendsRow, cols map[string]bool) err
 		verb = "INSERT OR IGNORE INTO "
 	}
 	sql := verb + r.Table + " (" + strings.Join(names, ", ") + ") "
-	if len(r.Unique) == 0 && r.Guard == "" {
+	unique := r.uniqueCols()
+	if len(unique) == 0 && r.Guard == "" {
 		sql += "VALUES (" + strings.Join(marks, ", ") + ")"
 	} else {
 		var conds []string
-		for _, u := range r.Unique {
+		for _, u := range unique {
 			for i, c := range r.Cols {
 				if c == u {
 					conds = append(conds, u+" IS ?")
@@ -553,8 +586,10 @@ func TrendsSpoolDrain(db *platform.SQLDB, snap string, budget time.Duration) int
 		TrendsSpoolSweepReceipts(db, dir)
 		return 0
 	}
-	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS trends_spool_receipts (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
-		return 0
+	for _, table := range trendsReceiptTables {
+		if _, err := db.Exec("CREATE TABLE IF NOT EXISTS " + table + " (id TEXT PRIMARY KEY, applied_at TEXT)"); err != nil {
+			return 0
+		}
 	}
 	ensured := map[string]map[string]bool{}
 	written := 0
@@ -617,7 +652,8 @@ func trendsSpoolApply(db *platform.SQLDB, paths []string, ensured map[string]map
 		if !platform.IsFileFollow(it.path) {
 			continue
 		}
-		added, err := db.Exec("INSERT OR IGNORE INTO trends_spool_receipts (id, applied_at) VALUES (?, ?)", it.id, now)
+		receipts := trendsReceiptTable(it.path)
+		added, err := db.Exec("INSERT OR IGNORE INTO "+receipts+" (id, applied_at) VALUES (?, ?)", it.id, now)
 		if err != nil {
 			_ = db.Rollback()
 			return 0, nil, false
@@ -640,7 +676,7 @@ func trendsSpoolApply(db *platform.SQLDB, paths []string, ensured map[string]map
 			default:
 				// Any other failure keeps the file for the next drain; without
 				// its receipt that drain writes it.
-				if _, err := db.Exec("DELETE FROM trends_spool_receipts WHERE id = ?", it.id); err != nil {
+				if _, err := db.Exec("DELETE FROM "+receipts+" WHERE id = ?", it.id); err != nil {
 					_ = db.Rollback()
 					return 0, nil, false
 				}
@@ -671,7 +707,14 @@ func trendsRowRefused(err error) bool {
 // TrendsSpoolSweepReceipts deletes the receipts whose file is gone: they are
 // only needed while a committed row's file still exists.
 func TrendsSpoolSweepReceipts(db *platform.SQLDB, dir string) {
-	rows, err := db.Query("SELECT id FROM trends_spool_receipts")
+	for _, table := range trendsReceiptTables {
+		trendsSpoolSweep(db, dir, table)
+	}
+}
+
+// trendsSpoolSweep sweeps one receipt table (a missing one has nothing to sweep).
+func trendsSpoolSweep(db *platform.SQLDB, dir, table string) {
+	rows, err := db.Query("SELECT id FROM " + table)
 	if err != nil || len(rows) == 0 {
 		return
 	}
@@ -695,7 +738,7 @@ func TrendsSpoolSweepReceipts(db *platform.SQLDB, dir string) {
 	if len(gone) == 0 {
 		return
 	}
-	if _, err := ColSchExecManyRaw(db, "DELETE FROM trends_spool_receipts WHERE id = ?", gone); err != nil {
+	if _, err := ColSchExecManyRaw(db, "DELETE FROM "+table+" WHERE id = ?", gone); err != nil {
 		_ = db.Rollback()
 		return
 	}
