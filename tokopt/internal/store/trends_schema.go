@@ -80,6 +80,35 @@ const trendsSetupBudgetSQL = "CREATE TABLE IF NOT EXISTS setup_budget_observatio
 	" transcript_path TEXT NOT NULL, budget INTEGER, observed_at TEXT NOT NULL\n" +
 	")"
 
+// TrendsCodemapSchemaSQL is codemap_ledger._SCHEMA, byte for byte
+// (sqlite_master keeps its text): the code-map ledger tables. The Read hook
+// writes codemap_reads and codemap_events rows; the codemap commands use it
+// too (codemap.PrrCodemapSchema).
+const TrendsCodemapSchemaSQL = `
+CREATE TABLE IF NOT EXISTS codemap_failures (
+    id INTEGER PRIMARY KEY, ts_epoch REAL NOT NULL, stage TEXT, code TEXT
+);
+CREATE TABLE IF NOT EXISTS codemap_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp TEXT NOT NULL,
+    ts_epoch REAL NOT NULL,
+    session_id TEXT,
+    kind TEXT NOT NULL,
+    command TEXT,
+    root_hash TEXT,
+    answer_tokens INTEGER DEFAULT 0,
+    covered TEXT,
+    status TEXT,
+    reads_after INTEGER DEFAULT 0,
+    avoided_tokens INTEGER DEFAULT 0,
+    resolved_ts REAL
+);
+CREATE TABLE IF NOT EXISTS codemap_reads (
+    event_id INTEGER, path TEXT, ts_epoch REAL
+);
+CREATE INDEX IF NOT EXISTS codemap_events_status ON codemap_events(status, ts_epoch);
+`
+
 // trendsTable is one hook-written table: its DDL and the columns added after
 // it first shipped (name, declared type), in the order they were added.
 type trendsTable struct {
@@ -96,7 +125,16 @@ var TrendsTables = map[string]trendsTable{
 	"nudge_events":              {TrendsNudgeEventsSQL, nil},
 	"bash_coverage":             {trendsBashCoverageSQL, nil},
 	"setup_budget_observations": {trendsSetupBudgetSQL, nil},
+	// The code-map ledger: one script creates all its tables. codemap_failures'
+	// late stage and code columns are the commands' concern (codemap.cmLedger).
+	"codemap_events": {TrendsCodemapSchemaSQL, nil},
+	"codemap_reads":  {TrendsCodemapSchemaSQL, nil},
 }
+
+// trendsSpoolV3Tables are tables a drain of 6.1.0 or older does not know: their
+// queued rows carry the .pending3 name it skips (it would remove them as
+// foreign).
+var trendsSpoolV3Tables = map[string]bool{"codemap_events": true, "codemap_reads": true}
 
 var errTrendsUnknownTable = errors.New("trends: not a hook-written table")
 

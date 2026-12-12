@@ -377,16 +377,17 @@ func cmResolvePending(snap string) {
 }
 
 // LogOutlineServed is log_outline_served(file_path, file_tokens, outline_tokens, session_id).
+// Only the Read hook calls it: unlike cmLedger's 3 s busy wait, which its 0.75 s
+// deadline would cut off, the row waits store.TrendsHookBusy and is queued for
+// collect while trends.db stays locked.
 func LogOutlineServed(snap, filePath string, fileTokens, outlineTokens int64, sessionID string) {
 	net := max(0, fileTokens-outlineTokens)
-	if db, err := cmLedger(snap); err == nil {
-		if _, err := db.Exec("INSERT INTO codemap_events (timestamp, ts_epoch, session_id, kind, command, answer_tokens, "+
-			"covered, status, avoided_tokens) VALUES (?,?,?,?,?,?,?,?,?)",
-			pyx.PyNowISO(time.Now()), platform.Now(), sessionID, "reread_outline", "outline",
-			outlineTokens, pyx.Dumps([]any{[]any{filePath, fileTokens}}, true, false), "served", net); err == nil {
-			_ = db.Commit()
-		}
-		db.Close()
+	if store.MkdirLeafMode(snap, 0o777) == nil {
+		store.TrendsWriteOrSpool(filepath.Join(snap, "trends.db"), &store.TrendsRow{Table: "codemap_events",
+			Cols: []string{"timestamp", "ts_epoch", "session_id", "kind", "command", "answer_tokens", "covered",
+				"status", "avoided_tokens"},
+			Vals: []any{pyx.PyNowISO(time.Now()), platform.Now(), sessionID, "reread_outline", "outline",
+				outlineTokens, pyx.Dumps([]any{[]any{filePath, fileTokens}}, true, false), "served", net}})
 	}
 	if net > 0 {
 		cmBookSavings(snap, "codemap_outline", net, sessionID, redact.SafePath(codesum.PrrBaseName(filePath))+":codemap_outline")

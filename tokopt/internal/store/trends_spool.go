@@ -48,12 +48,19 @@ const (
 	// place for a newer drain.
 	trendsSpoolExt        = ".pending"
 	trendsSpoolGuardedExt = ".pending2"
+	// <id>.pending3 is a row a 6.1.0 drain cannot replay (a Then follow-up, a
+	// table of trendsSpoolV3Tables): that drain reads .pending2 too and would
+	// remove it as foreign, so it gets a name no older drain reads.
+	trendsSpoolV3Ext = ".pending3"
 )
+
+// trendsSpoolExts are the queued-row names, oldest first.
+var trendsSpoolExts = []string{trendsSpoolExt, trendsSpoolGuardedExt, trendsSpoolV3Ext}
 
 // TrendsSpoolID is the record id of a queued file's name; ok=false for a
 // name that is not a queued row.
 func TrendsSpoolID(name string) (id string, ok bool) {
-	for _, ext := range []string{trendsSpoolExt, trendsSpoolGuardedExt} {
+	for _, ext := range trendsSpoolExts {
 		if id, ok := strings.CutSuffix(name, ext); ok && id != "" {
 			return id, true
 		}
@@ -86,6 +93,34 @@ type TrendsRow struct {
 	// Guard names a trendsGuards condition: the row is written only when no
 	// row matches it (a NOT EXISTS that Unique cannot spell).
 	Guard string
+	// Then names a trendsThens statement run after the row is inserted, in
+	// the same savepoint: both land or neither does.
+	Then string
+}
+
+// trendsThen is a follow-up statement for a row of table. Its SQL is code,
+// never read from a spool file; args name the row's columns that bind the "?".
+type trendsThen struct {
+	table, sql string
+	args       []string
+}
+
+var trendsThens = map[string]trendsThen{
+	// codemap_ledger.note_read: each codemap_reads row counts on its lookup event.
+	"codemap_reads_after": {"codemap_reads", "UPDATE codemap_events SET reads_after=reads_after+1 WHERE id=?",
+		[]string{"event_id"}},
+}
+
+// spoolExt is the name a queued r gets: the oldest one every drain that reads
+// it can replay it under.
+func (r *TrendsRow) spoolExt() string {
+	switch {
+	case r.Then != "" || trendsSpoolV3Tables[r.Table]:
+		return trendsSpoolV3Ext
+	case r.Guard != "":
+		return trendsSpoolGuardedExt
+	}
+	return trendsSpoolExt
 }
 
 // trendsGuard is a NOT EXISTS condition on table. Its SQL is code, never read
@@ -111,6 +146,7 @@ type trendsSpoolRec struct {
 	Unique   []string         `json:"unique,omitempty"`
 	OrIgnore bool             `json:"or_ignore,omitempty"`
 	Guard    string           `json:"guard,omitempty"`
+	Then     string           `json:"then,omitempty"`
 }
 
 // trendsSpoolVal keeps a value's SQLite type: "n" NULL, "i" integer, "f" real,
@@ -160,6 +196,17 @@ func (r *TrendsRow) valid() bool {
 			return false
 		}
 		for _, c := range g.args {
+			if !seen[c] {
+				return false
+			}
+		}
+	}
+	if r.Then != "" {
+		th, ok := trendsThens[r.Then]
+		if !ok || th.table != r.Table {
+			return false
+		}
+		for _, c := range th.args {
 			if !seen[c] {
 				return false
 			}
@@ -222,8 +269,37 @@ func trendsInsertRow(db *platform.SQLDB, r *TrendsRow, cols map[string]bool) err
 		sql += "SELECT " + strings.Join(marks, ", ") + " WHERE NOT EXISTS (SELECT 1 FROM " + r.Table +
 			" WHERE " + strings.Join(conds, " AND ") + ")"
 	}
-	_, err := db.Exec(sql, args...)
-	return err
+	if r.Then == "" {
+		_, err := db.Exec(sql, args...)
+		return err
+	}
+	// The row and its follow-up: a savepoint inside the caller's transaction
+	// (opened here when none is), so a failure undoes both and the caller
+	// judges the error as for a plain row.
+	if !db.InTransaction() {
+		if err := db.Begin("BEGIN"); err != nil {
+			return err
+		}
+	}
+	if err := db.Begin("SAVEPOINT trends_row"); err != nil {
+		return err
+	}
+	n, err := db.Exec(sql, args...)
+	if err == nil && n > 0 {
+		th := trendsThens[r.Then] // valid() checked it
+		targs := make([]any, len(th.args))
+		for i, c := range th.args {
+			targs[i] = r.colVal(c)
+		}
+		_, err = db.Exec(th.sql, targs...)
+	}
+	if err != nil {
+		// Gone already when the error ended the whole transaction.
+		_ = db.Begin("ROLLBACK TO trends_row")
+		_ = db.Begin("RELEASE trends_row")
+		return err
+	}
+	return db.Begin("RELEASE trends_row")
 }
 
 // TrendsWriteRows ensures each table and inserts rows in one transaction,
@@ -303,7 +379,7 @@ func TrendsSpool(snap string, r *TrendsRow) bool {
 		return false
 	}
 	rec := trendsSpoolRec{ID: PtUUID4Hex(), Table: r.Table, Cols: r.Cols, Unique: r.Unique, OrIgnore: r.OrIgnore,
-		Guard: r.Guard}
+		Guard: r.Guard, Then: r.Then}
 	for _, v := range r.Vals {
 		sv, ok := trendsSpoolEncode(v)
 		if !ok {
@@ -322,10 +398,7 @@ func TrendsSpool(snap string, r *TrendsRow) bool {
 	if trendsSpoolPending(dir) >= trendsSpoolMax {
 		return false
 	}
-	ext := trendsSpoolExt
-	if r.Guard != "" {
-		ext = trendsSpoolGuardedExt
-	}
+	ext := r.spoolExt()
 	// The temp keeps the <id>.<pid>.writing name the drain skips.
 	tmpName := func() string { return filepath.Join(dir, rec.ID+"."+strconv.Itoa(os.Getpid())+".writing") }
 	return platform.WriteFileAtomicVia(filepath.Join(dir, rec.ID+ext), tmpName, payload, 0o600, platform.SyncNone) == nil
@@ -379,7 +452,8 @@ func trendsSpoolRead(path string) (rec trendsSpoolRec, row *TrendsRow, ok bool, 
 	if json.Unmarshal(data, &rec) != nil || !named || rec.ID != id {
 		return rec, nil, false, nil
 	}
-	row = &TrendsRow{Table: rec.Table, Cols: rec.Cols, Unique: rec.Unique, OrIgnore: rec.OrIgnore, Guard: rec.Guard}
+	row = &TrendsRow{Table: rec.Table, Cols: rec.Cols, Unique: rec.Unique, OrIgnore: rec.OrIgnore, Guard: rec.Guard,
+		Then: rec.Then}
 	for _, v := range rec.Vals {
 		x, ok := trendsSpoolDecode(v)
 		if !ok {
@@ -607,9 +681,14 @@ func TrendsSpoolSweepReceipts(db *platform.SQLDB, dir string) {
 		if !ok {
 			continue
 		}
-		_, err1 := os.Lstat(filepath.Join(dir, id+trendsSpoolExt))
-		_, err2 := os.Lstat(filepath.Join(dir, id+trendsSpoolGuardedExt))
-		if errors.Is(err1, fs.ErrNotExist) && errors.Is(err2, fs.ErrNotExist) {
+		exists := false
+		for _, ext := range trendsSpoolExts {
+			if _, err := os.Lstat(filepath.Join(dir, id+ext)); !errors.Is(err, fs.ErrNotExist) {
+				exists = true
+				break
+			}
+		}
+		if !exists {
 			gone = append(gone, []any{id})
 		}
 	}

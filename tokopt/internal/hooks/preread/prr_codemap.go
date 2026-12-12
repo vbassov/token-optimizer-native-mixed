@@ -11,7 +11,8 @@ package preread
 //
 // A pending file whose window closed is deleted by the next Read of anything.
 // Everything is best-effort: any error is swallowed (codemap_reread.note_read
-// wraps the call in try/except Exception).
+// wraps the call in try/except Exception). A locked trends.db queues the rows
+// in the trends spool (store.TrendsWriteOrSpool) instead of waiting it out.
 
 import (
 	"encoding/json"
@@ -21,10 +22,8 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -142,49 +141,20 @@ func prrCodemapNoteRun(n *checkpoint.PrrCodemapNote, snap string) {
 		_ = os.Remove(n.Pending)
 		return
 	}
+	if len(n.Ids) == 0 {
+		return
+	}
 	if err := store.MkdirLeafMode(snap, 0o777); err != nil {
 		return
 	}
-	db, err := platform.SQLConnect(filepath.Join(snap, "trends.db"), 3*time.Second, false)
-	if err != nil {
-		return
-	}
-	defer db.Close()
-	if _, err := db.Exec("PRAGMA busy_timeout=3000"); err != nil {
-		return
-	}
-	if err := db.Script(codemap.PrrCodemapSchema); err != nil {
-		return
-	}
-	rows, err := db.Query("PRAGMA table_info(codemap_failures)")
-	if err != nil {
-		return
-	}
-	cols := map[string]bool{}
-	for _, r := range rows {
-		if name, ok := r[1].(string); ok {
-			cols[name] = true
-		}
-	}
-	for _, c := range []string{"stage", "code"} {
-		if !cols[c] {
-			if _, err := db.Exec("ALTER TABLE codemap_failures ADD COLUMN " + c + " TEXT"); err != nil {
-				return
-			}
-		}
-	}
+	// The hook's 0.75 s deadline would kill a long busy wait: wait
+	// TrendsHookBusy and queue the rows for collect while trends.db stays
+	// locked. Each row bumps its event's reads_after in the same savepoint.
 	now := platform.Now()
+	rows := make([]*store.TrendsRow, 0, len(n.Ids))
 	for _, id := range n.Ids {
-		if _, err := db.Exec("INSERT INTO codemap_reads VALUES (?,?,?)", id, n.Path, now); err != nil {
-			_ = db.Rollback()
-			return
-		}
-		if _, err := db.Exec("UPDATE codemap_events SET reads_after=reads_after+1 WHERE id=?", id); err != nil {
-			_ = db.Rollback()
-			return
-		}
+		rows = append(rows, &store.TrendsRow{Table: "codemap_reads", Cols: []string{"event_id", "path", "ts_epoch"},
+			Vals: []any{id, n.Path, now}, Then: "codemap_reads_after"})
 	}
-	if err := db.Commit(); err != nil {
-		_ = db.Rollback()
-	}
+	store.TrendsWriteOrSpool(filepath.Join(snap, "trends.db"), rows...)
 }

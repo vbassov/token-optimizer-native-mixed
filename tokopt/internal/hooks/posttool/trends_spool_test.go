@@ -373,6 +373,81 @@ func TestSpoolResumeLeanGuard(t *testing.T) {
 	}
 }
 
+// The Read hook's code-map rows: a codemap_reads row bumps its event's
+// reads_after in the same savepoint, written directly or drained, and a queued
+// one carries the .pending3 name a 6.1.0 drain does not read.
+func TestSpoolCodemapReads(t *testing.T) {
+	snap := t.TempDir()
+	db := spoolDB(t, snap)
+	path := filepath.Join(snap, "trends.db")
+	if _, err := db.Exec("INSERT INTO codemap_events (id, timestamp, ts_epoch, kind) VALUES (7, 't', 1, 'lookup')"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	read := func(p string) *store.TrendsRow {
+		return &store.TrendsRow{Table: "codemap_reads", Cols: []string{"event_id", "path", "ts_epoch"},
+			Vals: []any{int64(7), p, 2.5}, Then: "codemap_reads_after"}
+	}
+	if !store.TrendsWriteOrSpool(path, read("a.go"), read("b.go")) {
+		t.Fatal("unlocked write failed")
+	}
+
+	holder, err := platform.SQLConnect(path, time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer holder.Close()
+	if err := holder.Begin("BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	spWithin(t, "codemap reads", store.TrendsHookBusy, func() {
+		if !store.TrendsWriteOrSpool(path, read("c.go")) {
+			t.Error("locked write was neither written nor queued")
+		}
+	})
+	spWithin(t, "codemap.LogOutlineServed", store.TrendsHookBusy, func() {
+		codemap.LogOutlineServed(snap, "d.go", 100, 100, spUUID1)
+	})
+	bad := read("x.go")
+	bad.Then = "no_such_then"
+	if store.TrendsSpool(snap, bad) {
+		t.Error("a row with an unknown follow-up was queued")
+	}
+	got := spoolPending(t, snap)
+	if len(got) != 2 {
+		t.Fatalf("queued %d rows, want 2: %v", len(got), got)
+	}
+	for _, name := range got {
+		if !strings.HasSuffix(name, ".pending3") {
+			t.Errorf("code-map row queued as %s, readable by a drain that does not know it", name)
+		}
+	}
+	if err := holder.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if n := store.TrendsSpoolDrain(db, snap, time.Minute); n != 2 {
+		t.Errorf("drain wrote %d rows, want 2", n)
+	}
+	store.TrendsSpoolDrain(db, snap, time.Minute)
+	if n := spInt(t, db, "SELECT COUNT(*) FROM codemap_reads WHERE event_id = 7"); n != 3 {
+		t.Errorf("codemap_reads has %d rows, want 3", n)
+	}
+	if n := spInt(t, db, "SELECT reads_after FROM codemap_events WHERE id = 7"); n != 3 {
+		t.Errorf("reads_after = %d, want 3", n)
+	}
+	if n := spInt(t, db, "SELECT COUNT(*) FROM codemap_events WHERE kind = 'reread_outline' AND status = 'served'"); n != 1 {
+		t.Errorf("%d outline rows, want 1", n)
+	}
+	if got := spoolPending(t, snap); len(got) != 0 {
+		t.Errorf("%d files left in the queue", len(got))
+	}
+	if n := spInt(t, db, "SELECT COUNT(*) FROM trends_spool_receipts"); n != 0 {
+		t.Errorf("%d receipts left after the .pending3 files are gone", n)
+	}
+}
+
 // A queued record is replayed only into the tables hooks write, with plain
 // column names: a damaged or foreign file is removed, not executed.
 func TestSpoolDrainRefusesForeignRecords(t *testing.T) {
