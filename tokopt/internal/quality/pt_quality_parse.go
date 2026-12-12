@@ -401,10 +401,14 @@ func ptQToolResultLooksFailed(block pyx.Dict, text string) bool {
 	if t == "" {
 		return false
 	}
+	head := pyx.RuneHead(t, 2000)
+	if !ptQFailureLiteralFound(head) {
+		return false // the failure search cannot match: False either way
+	}
 	if ptQSuccessCountFound(t) && pyx.ReSearch(ptQToolNonzeroFailRe(), t) == nil {
 		return false
 	}
-	return pyx.ReSearch(ptQToolFailureRe(), pyx.RuneHead(t, 2000)) != nil
+	return pyx.ReSearch(ptQToolFailureRe(), head) != nil
 }
 
 // ptQSuccessCountFound is re.search(ptQToolSuccessCountRe, t) is not None,
@@ -435,6 +439,59 @@ func ptQSuccessCountFound(t string) bool {
 			bi += n
 		}
 		ri++
+	}
+	return false
+}
+
+// ptQFailureLiterals: every alternative of ptQToolFailureRe holds one of
+// these as consecutive literal characters, so a match needs one of them in
+// the subject under the pattern's case-insensitive matching.
+var ptQFailureLiterals = []string{"traceback", "exception", "failed", "failure", "fatal:", "error:",
+	"permission denied", "no such file or directory", "command not found", "exit code", "exit status",
+	"exited with code", "returned non-zero", "returncode", "timed out", "syntaxerror", "typeerror",
+	"valueerror", "assertionerror", "npm err!"}
+
+var ptQFailureLiteralBytes = func() [][]byte {
+	out := make([][]byte, len(ptQFailureLiterals))
+	for i, s := range ptQFailureLiterals {
+		out[i] = []byte(s)
+	}
+	return out
+}()
+
+// ptQFailureFold maps a rune to the literal character the translated pattern
+// lets it match under re.I (pyx.pyreCaseSet: ASCII case pairs plus U+0130 and
+// U+0131 ~ i, U+017F ~ s, U+212A ~ k), or to 0, which is in no literal.
+// TestPtQFailureFoldMatchesEngine checks it against the engine for every rune.
+func ptQFailureFold(r rune) byte {
+	switch {
+	case r >= 'a' && r <= 'z', r == ' ', r == ':', r == '!', r == '-':
+		return byte(r)
+	case r >= 'A' && r <= 'Z':
+		return byte(r + ('a' - 'A'))
+	case r == 0x130, r == 0x131:
+		return 'i'
+	case r == 0x17F:
+		return 's'
+	case r == 0x212A:
+		return 'k'
+	}
+	return 0
+}
+
+// ptQFailureLiteralFound is false only when ptQToolFailureRe cannot match
+// head (at most 2000 runes): none of ptQFailureLiterals occurs in it once
+// every rune is folded to the character it matches.
+func ptQFailureLiteralFound(head string) bool {
+	var buf [2048]byte
+	folded := buf[:0]
+	for _, r := range head { // an invalid byte is U+FFFD, as in []rune(head)
+		folded = append(folded, ptQFailureFold(r))
+	}
+	for _, lit := range ptQFailureLiteralBytes {
+		if bytes.Contains(folded, lit) {
+			return true
+		}
 	}
 	return false
 }
