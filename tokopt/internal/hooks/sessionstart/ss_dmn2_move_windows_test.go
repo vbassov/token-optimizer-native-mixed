@@ -19,6 +19,64 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
 
+// The prefetched task query answers both the action and "installed" with one
+// scheduler run; a schtasks write of this process disarms it, so the next
+// question queries afresh. Without a prefetch every question runs its own.
+func TestSsDmnTaskPrefetch(t *testing.T) {
+	oldXML, oldInst, oldRun := ssDmnTaskXML, SsDmnServiceInstalled, Dmn2Schtasks
+	t.Cleanup(func() {
+		ssDmnTaskXML, SsDmnServiceInstalled, Dmn2Schtasks = oldXML, oldInst, oldRun
+		ssDmnTaskForget()
+	})
+	queries, plain := 0, 0
+	ssDmnTaskXML = func() (string, bool) {
+		queries++
+		return "<Command>C:\\x\\tokopt.exe</Command>", true
+	}
+	SsDmnServiceInstalled = func() bool { plain++; return false }
+	Dmn2Schtasks = func([]string, time.Duration) ssDmn2Proc { return ssDmn2Proc{} }
+
+	ssDmnTaskForget()
+	if cmd, has, _ := ssDmnTaskAction(); !has || cmd != `C:\x\tokopt.exe` || queries != 1 {
+		t.Fatalf("unarmed: action %q %v after %d queries", cmd, has, queries)
+	}
+	if ssDmnInstalledNow() || plain != 1 {
+		t.Fatalf("unarmed: installed must come from the plain query (%d)", plain)
+	}
+
+	queries, plain = 0, 0
+	ssDmnTaskPrefetch()
+	ssDmnTaskPrefetch() // once
+	for range 3 {
+		if _, has, _ := ssDmnTaskAction(); !has {
+			t.Fatal("prefetched action lost")
+		}
+		if !ssDmnInstalledNow() {
+			t.Fatal("prefetched query exited 0: installed")
+		}
+	}
+	if queries != 1 || plain != 0 {
+		t.Fatalf("armed: %d XML queries and %d plain ones, want 1 and 0", queries, plain)
+	}
+
+	ssDmn2Sch([]string{"/End"}, 0)
+	ssDmnTaskAction()
+	if queries != 2 {
+		t.Fatalf("after a write: %d queries, want a fresh one", queries)
+	}
+	ssDmnInstalledNow()
+	if plain != 1 {
+		t.Fatalf("after a write: installed must query afresh (%d)", plain)
+	}
+
+	// A failed query reads as not installed, as the plain query would.
+	ssDmnTaskXML = func() (string, bool) { return "", false }
+	ssDmnTaskPrefetch()
+	if ssDmnInstalledNow() {
+		t.Fatal("a failed query reads as installed")
+	}
+}
+
 // An installed Python task is re-registered to tokopt.exe, without writing a
 // Python script and without adding hook output; once the task points at the
 // binary, nothing runs. A task that starts this version's binary from its

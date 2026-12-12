@@ -35,6 +35,7 @@ import (
 
 func init() {
 	settings.SsEHRegister("daemon_revive_first", ssEHDaemonReviveFirst)
+	settings.SsEHRegister("daemon_prefetch", ssEHDaemonPrefetch)
 	settings.SsEHRegister("lean", func(c *settings.SsCtx) { c.Lean = keepwarm.SsDmnRemoteLean(c) })
 	settings.SsEHRegister("daemon_update", ssEHDaemonUpdate)
 	settings.SsEHRegister("daemon_ensure", ssEHDaemonEnsure)
@@ -61,6 +62,26 @@ func ssEHDaemonReviveFirst(c *settings.SsCtx) {
 	if !ssDmnSpawn(argv, env, "") {
 		analytics.StLogSpawnFailure(c.Snap, "SessionStart daemon-revive spawn failed")
 	}
+}
+
+// ssEHDaemonPrefetch has no Python twin: it starts the one scheduler query
+// that daemon_update, daemon_ensure and console_flash read (ssDmnTaskQuery),
+// so it runs beside the blocks before them. It writes and prints nothing, and
+// it starts nothing when those blocks would not ask: sandboxed, remote-lean,
+// opted out or install-failed. A gate it cannot judge just leaves the blocks
+// to query for themselves (and meet the same gate there).
+func ssEHDaemonPrefetch(c *settings.SsCtx) {
+	why := pyx.AvWhy
+	defer func() {
+		if recover() != nil {
+			pyx.AvWhy = why
+		}
+	}()
+	if DmnSandboxed(c) || keepwarm.SsDmnRemoteLean(c) ||
+		pyx.PtQTruthy(c.ReadConfigFlag("daemon_disabled", false)) || DmnMarkerPresent(c) {
+		return
+	}
+	ssDmnTaskPrefetch()
 }
 
 // ssEHDaemonUpdate is the daemon auto-update: an installed task that does not
@@ -98,8 +119,11 @@ func ssEHDaemonEnsure(c *settings.SsCtx) {
 				"Retry: " + ledger.SsDmnMeasureCLI(c) + " setup-daemon"}}, true, false))
 		return // noop-install-failed
 	}
-	installed := SsDmnServiceInstalled()
-	alive := SsDmnVerifyPort()
+	// Both are read-only probes: the port is probed while the task query
+	// (prefetched by daemon_prefetch) finishes.
+	aliveWait := platform.Async(SsDmnVerifyPort)
+	installed := ssDmnInstalledNow()
+	alive := aliveWait()
 	if installed && alive {
 		return // noop-healthy
 	}

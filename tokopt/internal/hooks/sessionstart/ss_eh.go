@@ -70,6 +70,7 @@ func init() {
 			return
 		}
 		ssEHRun(c, "daemon_revive_first")
+		ssEHRun(c, "daemon_prefetch") // no Python twin: starts the scheduler query early
 		for _, key := range ssEHOrder {
 			ssEHRun(c, key)
 		}

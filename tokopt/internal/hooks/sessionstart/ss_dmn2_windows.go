@@ -151,6 +151,13 @@ func ssDmn2Run(name string, args []string, timeout time.Duration) (stdout []byte
 	return out.Bytes(), p
 }
 
+// ssDmn2Sch is Dmn2Schtasks for a write (/End, /Create, /Run): the task query
+// prefetched before it no longer holds.
+func ssDmn2Sch(args []string, timeout time.Duration) ssDmn2Proc {
+	ssDmnTaskForget()
+	return Dmn2Schtasks(args, timeout)
+}
+
 func ssDmn2RunSchtasks(args []string, timeout time.Duration) ssDmn2Proc {
 	_, p := ssDmn2Run("schtasks", args, timeout)
 	return p
@@ -413,7 +420,7 @@ func ssDmn2CachedTaskXML() (string, bool) {
 	if ssDmn2JobCache.set && time.Since(ssDmn2JobCache.at) < ssDmn2JobPathsTTL {
 		return ssDmn2JobCache.xml, ssDmn2JobCache.ok
 	}
-	x, ok := ssDmnTaskXML()
+	x, ok := ssDmnTaskXMLNow()
 	ssDmn2JobCache.set, ssDmn2JobCache.at, ssDmn2JobCache.xml, ssDmn2JobCache.ok = true, time.Now(), x, ok
 	return x, ok
 }
@@ -629,12 +636,12 @@ func Dmn2Install(c *settings.SsCtx, host string) (ok bool, exc error) {
 			"[Error] schtasks.exe not found on this system.",
 			"  The dashboard daemon needs the Windows Task Scheduler CLI.")
 	}
-	if p := Dmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 0); p.Missing {
+	if p := ssDmn2Sch([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 0); p.Missing {
 		return missing()
 	} else if p.Err != nil {
 		return false, p.Err
 	}
-	create := Dmn2Schtasks([]string{"/Create", "/XML", xmlPath, "/TN", quality.PtQDaemonTaskName, "/F"}, 0)
+	create := ssDmn2Sch([]string{"/Create", "/XML", xmlPath, "/TN", quality.PtQDaemonTaskName, "/F"}, 0)
 	if create.Missing {
 		return missing()
 	} else if create.Err != nil {
@@ -652,7 +659,7 @@ func Dmn2Install(c *settings.SsCtx, host string) (ok bool, exc error) {
 			`    schtasks /Create /XML "`+xmlPath+`" /TN `+quality.PtQDaemonTaskName+` /F`)
 	}
 	analytics.DbHealthTasksForget(c.Snap)
-	if p := Dmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 0); p.Err != nil {
+	if p := ssDmn2Sch([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 0); p.Err != nil {
 		return false, p.Err // not inside the FileNotFoundError guard: it raises
 	}
 	ssDmn2Sleep(time.Second)
@@ -711,7 +718,7 @@ func ssDmn2MoveTask(c *settings.SsCtx) {
 	}
 	c.WriteConfigFlag(stamp, SsDmnNow().Unix())
 	// The installer refuses a bound port, so the running daemon stops first.
-	Dmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
+	ssDmn2Sch([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 	ssDmn2Sleep(2 * time.Second)
 	said := c.Out.String()
 	ok, err := Dmn2Install(c, Dmn2EffectiveHost(c))
@@ -719,7 +726,7 @@ func ssDmn2MoveTask(c *settings.SsCtx) {
 	c.Out.Reset()
 	c.Out.WriteString(said)
 	if !ok || err != nil {
-		Dmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
+		ssDmn2Sch([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 		return
 	}
 	c.WriteConfigFlag(stamp, int64(0)) // the throttle holds back failures only
@@ -748,7 +755,7 @@ func ssDmn2HealTaskAction(c *settings.SsCtx, stopFirst, throttle bool) bool {
 		c.WriteConfigFlag("last_daemon_flash_heal_attempt", SsDmnNow().Unix())
 	}
 	if stopFirst {
-		if p := Dmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second); p.Err == nil {
+		if p := ssDmn2Sch([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second); p.Err == nil {
 			ssDmn2Sleep(2 * time.Second) // let the daemon release DAEMON_PORT
 		}
 	}
@@ -756,7 +763,7 @@ func ssDmn2HealTaskAction(c *settings.SsCtx, stopFirst, throttle bool) bool {
 	if !ok && stopFirst {
 		// Restore the stopped daemon only when firing the task cannot flash.
 		if cur, has, _ := ssDmnTaskAction(); has && !ssDmnIsConsoleFlasher(cur) && !ssDmnIsDeadPath(cur) {
-			Dmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
+			ssDmn2Sch([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 		}
 	}
 	return ok
@@ -853,12 +860,12 @@ func ssDmn2Restart(c *settings.SsCtx) string {
 	}
 	// _reclaim_posix_daemon_port(): `lsof` is not a Windows program, so the
 	// FileNotFoundError return is the whole reap here.
-	if p := Dmn2Schtasks([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second); p.Err != nil {
+	if p := ssDmn2Sch([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second); p.Err != nil {
 		return "restart-failed"
 	}
 	ssDmn2Sleep(2 * time.Second)
 	ssDmn2HealTaskAction(c, false, false)
-	run := Dmn2Schtasks([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
+	run := ssDmn2Sch([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 	if run.Err != nil {
 		return "restart-failed"
 	}

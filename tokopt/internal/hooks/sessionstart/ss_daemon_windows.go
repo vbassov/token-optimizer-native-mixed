@@ -25,6 +25,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -203,6 +204,107 @@ func ssDmnQueryTaskXML() (string, bool) {
 	return pyx.SsDmnUniversalNewlines(ssDmnDecodeConsole(out.Bytes())), true
 }
 
+// ssDmnInstalledTimeout is _daemon_service_installed's timeout (5 s).
+const ssDmnInstalledTimeout = 5 * time.Second
+
+// ssDmnTaskQuery is SessionStart's one `schtasks /Query /TN ... /XML ONE`,
+// started early in the background (ssDmnTaskPrefetch). It also answers
+// _daemon_service_installed: the plain /Query and the /XML ONE query exit
+// alike (0 for a task this user can read; 1 for a missing task or one it may
+// not read, checked on 160+ tasks), so "installed" is "the XML query exited
+// 0 within the plain query's 5 s timeout".
+type ssDmnTaskQuery struct {
+	at     time.Time
+	wait   func() ssDmnTaskAnswer
+	once   sync.Once
+	ans    ssDmnTaskAnswer
+	failed bool // wait panicked
+}
+
+type ssDmnTaskAnswer struct {
+	xml  string
+	ok   bool
+	fast bool // finished within ssDmnInstalledTimeout
+}
+
+// ssDmnTaskMemo holds the prefetched query. Only SessionStart arms it; every
+// other caller queries the scheduler afresh, as before. A schtasks write of
+// this process (ssDmn2Sch) disarms it, and so does age (ssDmn2JobPathsTTL).
+var ssDmnTaskMemo struct {
+	mu sync.Mutex
+	q  *ssDmnTaskQuery
+}
+
+// ssDmnTaskPrefetch starts the task query in the background (once).
+func ssDmnTaskPrefetch() {
+	ssDmnTaskMemo.mu.Lock()
+	defer ssDmnTaskMemo.mu.Unlock()
+	if ssDmnTaskMemo.q != nil {
+		return
+	}
+	query := ssDmnTaskXML
+	ssDmnTaskMemo.q = &ssDmnTaskQuery{at: time.Now(), wait: platform.Async(func() ssDmnTaskAnswer {
+		start := time.Now()
+		xml, ok := query()
+		return ssDmnTaskAnswer{xml: xml, ok: ok, fast: time.Since(start) < ssDmnInstalledTimeout}
+	})}
+}
+
+// ssDmnTaskForget disarms the prefetched query: what it saw is stale.
+func ssDmnTaskForget() {
+	ssDmnTaskMemo.mu.Lock()
+	ssDmnTaskMemo.q = nil
+	ssDmnTaskMemo.mu.Unlock()
+}
+
+// ssDmnTaskPrefetched waits for the prefetched query; has=false when none is
+// armed (or it is too old), and the caller queries afresh.
+func ssDmnTaskPrefetched() (ans ssDmnTaskAnswer, has bool) {
+	ssDmnTaskMemo.mu.Lock()
+	q := ssDmnTaskMemo.q
+	if q != nil && time.Since(q.at) >= ssDmn2JobPathsTTL {
+		ssDmnTaskMemo.q, q = nil, nil
+	}
+	ssDmnTaskMemo.mu.Unlock()
+	if q == nil {
+		return ssDmnTaskAnswer{}, false
+	}
+	q.once.Do(func() {
+		defer func() {
+			if p := recover(); p != nil {
+				// The query panicked: this caller fails as a synchronous run
+				// would, and the next one queries afresh.
+				q.failed = true
+				ssDmnTaskForget()
+				panic(p)
+			}
+		}()
+		q.ans = q.wait()
+	})
+	if q.failed {
+		return ssDmnTaskAnswer{}, false
+	}
+	return q.ans, true
+}
+
+// ssDmnTaskXMLNow is the task query: the prefetched one while it holds, else
+// a fresh run.
+func ssDmnTaskXMLNow() (string, bool) {
+	if ans, has := ssDmnTaskPrefetched(); has {
+		return ans.xml, ans.ok
+	}
+	return ssDmnTaskXML()
+}
+
+// ssDmnInstalledNow is SsDmnServiceInstalled(), answered by the prefetched
+// query while it holds.
+func ssDmnInstalledNow() bool {
+	if ans, has := ssDmnTaskPrefetched(); has {
+		return ans.ok && ans.fast
+	}
+	return SsDmnServiceInstalled()
+}
+
 // ssDmnDecodeConsole reads schtasks output: UTF-16 LE (with or without a BOM),
 // UTF-8, or the console (OEM) code page. Python decodes with the ANSI code
 // page, which garbles a non-ASCII user name and makes its own task look dead;
@@ -245,7 +347,7 @@ var (
 // ssDmnTaskAction is _windows_task_action_info()'s (command, enabled):
 // has=false for (None, None); enabled is -1 (None), 0 (False) or 1 (True).
 func ssDmnTaskAction() (command string, has bool, enabled int) {
-	raw, ok := ssDmnTaskXML()
+	raw, ok := ssDmnTaskXMLNow()
 	if !ok {
 		return "", false, -1
 	}
