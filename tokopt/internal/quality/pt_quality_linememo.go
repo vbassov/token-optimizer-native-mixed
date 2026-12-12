@@ -28,8 +28,8 @@ import (
 // value, and copies (ptQCopyJSON) what it puts into its own result. Only the
 // tail readers store (store=true); the whole-file readers (the dominant
 // model, the status telemetry) only look up, so the memo holds the end of
-// the transcript. It stops storing past ptQLineMemoBudget bytes of line
-// text, and DisableParseMemo turns it off.
+// the transcript. It stops storing past ptQLineMemoBudget bytes (line text
+// plus an estimate of the decoded value), and DisableParseMemo turns it off.
 
 const ptQLineMemoBudget = 24 << 20
 
@@ -95,7 +95,10 @@ func ptQLineMemoPut(key string, d ptQLineDecoded) {
 	}
 	ptQLineMemo.mu.Lock()
 	defer ptQLineMemo.mu.Unlock()
-	if ptQLineMemo.size+len(key) > ptQLineMemoBudget {
+	// The decoded value holds about as much text again as the line (keys and
+	// strings copied out): charge both, so the budget bounds the whole memo.
+	cost := 2 * len(key)
+	if ptQLineMemo.size+cost > ptQLineMemoBudget {
 		return
 	}
 	if ptQLineMemo.m == nil {
@@ -103,7 +106,7 @@ func ptQLineMemoPut(key string, d ptQLineDecoded) {
 	}
 	if _, dup := ptQLineMemo.m[key]; !dup {
 		ptQLineMemo.m[key] = d
-		ptQLineMemo.size += len(key)
+		ptQLineMemo.size += cost
 	}
 }
 

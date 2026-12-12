@@ -43,12 +43,19 @@ func (e *Env) Getenv(key string) (string, bool) {
 	return v, ok
 }
 
+// ReadJSONQuiet is ReadJSONOrSkip without the hand-off: a file over
+// JSONFileMax or JSON this port cannot judge comes back in State, for a
+// caller that only peeks and lets the real read decide.
+func ReadJSONQuiet(path string, sig bool) jsonFile {
+	return ReadJSONFile(path, JSONFileOpts{MaxBytes: JSONFileMax, stripBOM: sig, shared: true})
+}
+
 // ReadJSONOrSkip is open(path, encoding="utf-8" or "utf-8-sig") + json.load
 // (ReadJSONFile, fsx_json.go, through a shared-delete handle that never
 // blocks a writer's replace); a file over JSONFileMax or JSON this port
 // cannot judge is skipped.
 func ReadJSONOrSkip(path string, sig bool) jsonFile {
-	f := ReadJSONFile(path, JSONFileOpts{MaxBytes: JSONFileMax, stripBOM: sig, shared: true})
+	f := ReadJSONQuiet(path, sig)
 	switch f.State {
 	case jsonFileTooBig:
 		pyx.Fail("JSON file too large")

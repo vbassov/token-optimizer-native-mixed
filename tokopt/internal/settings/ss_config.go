@@ -88,11 +88,11 @@ func ssConfigText(cfg pyx.Dict) string {
 // ssConfigUnchanged is the compare-before-write above done before the lease:
 // when config.json already holds, byte for byte, what writing key=value would
 // leave there, the lease (~18 ms a prompt for quality_bar_disabled=false) is
-// not taken either. Any other state takes the lease and re-reads under it; a
-// file the reader refuses (too big, unsure) hands off here exactly as it would
-// under the lease.
+// not taken either. Any other state takes the lease and re-reads under it,
+// so a file the reader refuses (too big, unsure) hands off only there, as
+// before: with the lease busy the call still returns false without a hand-off.
 func ssConfigUnchanged(cfgPath, key string, value any) bool {
-	f := platform.ReadJSONOrSkip(cfgPath, false)
+	f := platform.ReadJSONQuiet(cfgPath, false)
 	if f.State != platform.JsonFileOK {
 		return false
 	}
