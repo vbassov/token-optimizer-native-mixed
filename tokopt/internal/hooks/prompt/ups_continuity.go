@@ -197,6 +197,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	}
 	scan := int(max(1, qualitypkg.IntEnv(e, "TOKEN_OPTIMIZER_CONTINUITY_PER_SESSION_SCAN", 3)))
 	var cands []*upsCand
+	terms := newUpsPromptTerms(text) // the prompt is tokenized once for every candidate
 	for _, id := range order {
 		cps := perSession[id]
 		if sidSafe != "" && pyx.SanitizeSessionID(id) == sidSafe {
@@ -208,7 +209,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 			if sidSafe != "" && sidSafe == qualitypkg.PtQCheckpointSession(cp.Filename) {
 				continue
 			}
-			score, sidecar := upsTopicScore(e, text, cp, cwd, teaserFloor)
+			score, sidecar := upsTopicScore(e, terms, cp, cwd, teaserFloor)
 			if score >= teaserFloor {
 				if cwd != "" && !checkpoint.UpsInProject(sidecar, cwd) {
 					continue
@@ -349,8 +350,8 @@ func upsExternalMemory(e *platform.Env) bool {
 // keeps a checkpoint only when the score reaches floor, and only then reads its
 // sidecar: when even the sidecar's cwd bonus could not lift the score to floor,
 // the sidecar is not read (nil) and the score is the same.
-func upsTopicScore(e *platform.Env, text string, cp qualitypkg.PtQCheckpoint, cwd string, floor float64) (float64, pyx.Dict) {
-	score := upsKeywordRelevance(e, text, cp.Path)
+func upsTopicScore(e *platform.Env, terms *upsPromptTerms, cp qualitypkg.PtQCheckpoint, cwd string, floor float64) (float64, pyx.Dict) {
+	score := upsKeywordRelevance(e, terms, cp.Path)
 	recent := e.Now.Sub(cp.Mtime).Seconds()/60 < upsHintRecencyMinutes
 	if cwd != "" {
 		best := score + 0.12
@@ -405,10 +406,56 @@ func upsTopicScore(e *platform.Env, text string, cp qualitypkg.PtQCheckpoint, cw
 	return math.Min(score, 1.0), sidecar
 }
 
+// upsPromptTerms is the prompt's half of keyword_relevance_score, the same for
+// every checkpoint: worked out on the first candidate scored and kept for the
+// rest (lazily, so a prompt that reaches no candidate is never tokenized).
+type upsPromptTerms struct {
+	text   string
+	done   bool
+	tokens map[string]bool // the prompt words matched against a checkpoint
+	fixed  bool            // the score does not depend on the checkpoint
+	score  float64         // that score (fixed only)
+}
+
+func newUpsPromptTerms(text string) *upsPromptTerms { return &upsPromptTerms{text: text} }
+
+func (p *upsPromptTerms) get() *upsPromptTerms {
+	if !p.done {
+		p.tokens, p.score, p.fixed = upsPromptTokens(p.text)
+		p.done = true
+	}
+	return p
+}
+
 // upsKeywordRelevance is keyword_relevance_score(text, checkpoint_path).
-func upsKeywordRelevance(e *platform.Env, text, path string) float64 {
+func upsKeywordRelevance(_ *platform.Env, terms *upsPromptTerms, path string) float64 {
+	t := terms.get()
+	if t.fixed {
+		return t.score
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0.0
+	}
+	cpTokens := checkpoint.UpsTopicTokens(pyx.CmDecodeUTF8Replace(data), nil) // errors="replace"
+	if len(cpTokens) == 0 {
+		return 0.0
+	}
+	hits := 0
+	for w := range t.tokens {
+		if cpTokens[w] {
+			hits++
+		}
+	}
+	return float64(hits) / float64(len(t.tokens))
+}
+
+// upsPromptTokens is the prompt's part of keyword_relevance_score: the words
+// to match, or fixed=true with the score when no checkpoint is read (a bare
+// continuation cue scores 1.0, a prompt without topic words 0.0).
+func upsPromptTokens(text string) (textTokens map[string]bool, score float64, fixed bool) {
 	lower := checkpoint.UpsLower(text)
-	textTokens := map[string]bool{}
+	textTokens = map[string]bool{}
 	for w := range checkpoint.UpsTopicTokens(text, nil) {
 		if !upsPromptFunctionWords[w] {
 			textTokens[w] = true
@@ -437,28 +484,14 @@ func upsKeywordRelevance(e *platform.Env, text, path string) float64 {
 			}
 		}
 		if len(residual) == 0 {
-			return 1.0
+			return nil, 1.0, true
 		}
 		textTokens = residual
 	}
 	if len(textTokens) == 0 {
-		return 0.0
+		return nil, 0.0, true
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return 0.0
-	}
-	cpTokens := checkpoint.UpsTopicTokens(pyx.CmDecodeUTF8Replace(data), nil) // errors="replace"
-	if len(cpTokens) == 0 {
-		return 0.0
-	}
-	hits := 0
-	for w := range textTokens {
-		if cpTokens[w] {
-			hits++
-		}
-	}
-	return float64(hits) / float64(len(textTokens))
+	return textTokens, 0, false
 }
 
 // ---- project filters ----------------------------------------------------------------------
