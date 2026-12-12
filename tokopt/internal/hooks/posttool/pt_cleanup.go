@@ -331,6 +331,43 @@ func ptRemoveSessionLockFile(root, sid string) {
 	_ = os.Remove(filepath.Join(root, ".locks", sid+".lease.lock"))
 }
 
+// archiveRootsOK reports whether ArchiveRoots would succeed, without the
+// walk of every plugin data folder (a stat at most): the archive plan refuses
+// where ArchiveRoots fails, but only the retention pass, once a minute, needs
+// the roots themselves. It follows SnapshotCandidates' failures one by one.
+func archiveRootsOK() bool {
+	if ov := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")); ov != "" {
+		_, ok := platform.PathOverride(ov)
+		return ok
+	}
+	if _, ok := platform.PluginDataDir(); !ok {
+		return false
+	}
+	home, ok := platform.ClaudeHome()
+	if !ok {
+		return false
+	}
+	base := filepath.Join(home, "plugins", "data")
+	if !platform.IsDirFollow(base) {
+		return true
+	}
+	return ptGlobPatternErr(filepath.Join(base, "token-optimizer-*")) == nil
+}
+
+// ptGlobPatternErr is the error filepath.Glob gives for pattern, without
+// reading a directory where it can: Glob checks the whole pattern with Match
+// first and reads directories only after it; it can fail later only when the
+// directory part itself has meta characters (on Windows "*?[": "\" is a
+// separator), and then Glob is run.
+func ptGlobPatternErr(pattern string) error {
+	if dir, _ := filepath.Split(pattern); strings.ContainsAny(dir, "*?[") {
+		_, err := filepath.Glob(pattern)
+		return err
+	}
+	_, err := filepath.Match(pattern, "")
+	return err
+}
+
 // ArchiveRoots is _archive_roots().
 func ArchiveRoots() ([]string, bool) {
 	cands, ok := SnapshotCandidates()

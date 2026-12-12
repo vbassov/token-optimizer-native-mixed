@@ -170,7 +170,6 @@ type ArchiveJob struct {
 	agentOrig      int64 // >0: log the agent-result opportunity
 	agentWould     int64
 	cleanupEvery   int64
-	roots          []string
 	builtin        *ptBuiltinJob // Grep/Glob: maybe_emit_builtin_replacement (pt_builtin.go)
 	mcp            *ptMCPJob     // MCP tools: tripwire and updatedMCPToolOutput (pt_mcp.go)
 	mcpCap         *ptCapEvent   // the mcp_cap savings row (pt_userconf.go)
@@ -215,10 +214,11 @@ func ArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*Archi
 	if !ok {
 		return nil, false
 	}
-	// The retention pass (run by cleanupIfDue when due) walks every archive root.
+	// The retention pass (run by cleanupIfDue when due) walks every archive
+	// root; they are listed there, but the plan still refuses where they
+	// cannot be.
 	interval := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_CLEANUP_INTERVAL_SECONDS", 60)
-	roots, ok := ArchiveRoots()
-	if !ok {
+	if !archiveRootsOK() {
 		return nil, false
 	}
 	archiveDir := filepath.Join(snap, "tool-archive", sid)
@@ -274,7 +274,7 @@ func ArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*Archi
 		text = safe
 	}
 	job := &ArchiveJob{sid: sid, tool: tool, key: key, meta: meta, SafeResponse: safe, charCount: charCount,
-		tokenEst: tokenEst, cleanupEvery: interval, roots: roots, mcp: mcp, truncated: truncated}
+		tokenEst: tokenEst, cleanupEvery: interval, mcp: mcp, truncated: truncated}
 	if mcp != nil && !mcp.planReplace(snap, in, key, tuid, safe, origChars) {
 		return nil, false
 	}
@@ -505,15 +505,22 @@ func (j *ArchiveJob) run(r *quality.PtRun) string {
 func (j *ArchiveJob) cleanupIfDue(r *quality.PtRun) {
 	// A critical section only (zero wait, so no reuse window): the OS lock
 	// first, the lease file for 6.0.x binaries (legacy lease: drop after 6.1).
-	// The once-per-interval throttle is the .archive-cleanup.last stamp.
+	// The once-per-interval throttle is the .archive-cleanup.last stamp: read
+	// before the lease (most calls stop there) and again under it.
+	marker := filepath.Join(r.Snap, ".archive-cleanup.last")
+	if !j.cleanupDue(marker) {
+		return
+	}
 	lock := platform.NewPtLeaseOS(filepath.Join(r.Snap, ".archive-cleanup.lease"), 0, true)
 	if !lock.Acquire() {
 		return
 	}
 	defer lock.Release()
-	marker := filepath.Join(r.Snap, ".archive-cleanup.last")
-	if st, err := os.Stat(marker); err == nil && j.cleanupEvery > 0 &&
-		platform.Now()-float64(st.ModTime().UnixNano())/1e9 < float64(j.cleanupEvery) {
+	if !j.cleanupDue(marker) {
+		return
+	}
+	roots, ok := ArchiveRoots() // only now: the plan checked they can be listed
+	if !ok {
 		return
 	}
 	if err := store.MkdirLeafMode(filepath.Dir(marker), 0o700); err != nil {
@@ -522,7 +529,14 @@ func (j *ArchiveJob) cleanupIfDue(r *quality.PtRun) {
 	if err := Touch(marker); err != nil {
 		return
 	}
-	CleanupOldArchives(j.roots, j.sid)
+	CleanupOldArchives(roots, j.sid)
+}
+
+// cleanupDue: the retention stamp is missing or older than the interval.
+func (j *ArchiveJob) cleanupDue(marker string) bool {
+	st, err := os.Stat(marker)
+	return err != nil || j.cleanupEvery <= 0 ||
+		platform.Now()-float64(st.ModTime().UnixNano())/1e9 >= float64(j.cleanupEvery)
 }
 
 // ---- compression_log -----------------------------------------------------------
