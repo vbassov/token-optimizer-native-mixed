@@ -140,14 +140,7 @@ func (l *Lanes) close() {
 // rename retries briefly: a process that just exited, an indexer or an
 // antivirus scan can hold a handle for a moment.
 func rename(from, to string) error {
-	var err error
-	for i := 0; i < 40; i++ {
-		if err = os.Rename(from, to); err == nil {
-			return nil
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return err
+	return retry(func() error { return os.Rename(from, to) })
 }
 
 // mirror makes dst an exact copy of src, like robocopy /MIR: files whose size
@@ -174,7 +167,7 @@ func mirror(src, dst string) error {
 		if ti, err := os.Stat(target); err == nil && !ti.IsDir() && ti.Size() == si.Size() && ti.ModTime().Equal(si.ModTime()) {
 			return nil
 		}
-		return copyFile(p, target, si)
+		return retry(func() error { return copyFile(p, target, si) })
 	})
 	if err != nil {
 		return err
@@ -195,11 +188,24 @@ func mirror(src, dst string) error {
 	})
 	for _, p := range extra {
 		os.Chmod(p, 0o666)
-		if err := os.RemoveAll(p); err != nil {
+		if err := retry(func() error { return os.RemoveAll(p) }); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// retry runs f until it succeeds, for about 2 s: a SQLite -shm file stays
+// mapped for a moment after the process that mapped it was stopped.
+func retry(f func() error) error {
+	var err error
+	for i := 0; i < 40; i++ {
+		if err = f(); err == nil {
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return err
 }
 
 func copyFile(src, dst string, si fs.FileInfo) error {
