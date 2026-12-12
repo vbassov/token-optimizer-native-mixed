@@ -291,6 +291,14 @@ func CountKey(o pyx.Dict, k string) pyx.Dict {
 // colExtractSkillsAndAgentsFromSubagent is
 // _extract_skills_and_agents_from_subagent(path): {skill: n}, {agent type: n}.
 func colExtractSkillsAndAgentsFromSubagent(e *store.ColEnv, path string) (skills, agents pyx.Dict) {
+	if s, a, ok := colSkillsPrefetched(path); ok { // read ahead by collect's loop (col_prefetch.go)
+		return s, a
+	}
+	return colExtractSkillsAndAgentsRead(e, path)
+}
+
+// colExtractSkillsAndAgentsRead reads what colExtractSkillsAndAgentsFromSubagent returns.
+func colExtractSkillsAndAgentsRead(e *store.ColEnv, path string) (skills, agents pyx.Dict) {
 	skills, agents = pyx.Dict{}, pyx.Dict{}
 	st, err := os.Stat(path)
 	if err != nil {

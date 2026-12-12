@@ -13,7 +13,7 @@ import (
 )
 
 const fxPrefetchLines = `{"type":"user","timestamp":"2026-12-08T10:00:00Z","sessionId":"s","message":{"role":"user","content":"Implement the following plan:\n# Ship it"}}
-{"type":"assistant","timestamp":"2026-12-08T10:00:05Z","requestId":"r1","message":{"id":"m1","model":"claude-opus-4-5","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":300,"cache_creation_input_tokens":40},"content":[{"type":"tool_use","name":"Read","input":{}}]}}
+{"type":"assistant","timestamp":"2026-12-08T10:00:05Z","requestId":"r1","message":{"id":"m1","model":"claude-opus-4-5","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":300,"cache_creation_input_tokens":40},"content":[{"type":"tool_use","name":"Read","input":{}},{"type":"tool_use","name":"Skill","input":{"skill":"pdf"}}]}}
 {"type":"assistant","timestamp":"2026-12-08T10:03:05Z","requestId":"r2","message":{"id":"m2","model":"claude-opus-4-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":3,"cache_creation_input_tokens":4}}}
 `
 
@@ -61,6 +61,24 @@ func TestPrefetchedParseMatchesSerial(t *testing.T) {
 	}
 	if strings.Contains(want, warmPath) {
 		t.Fatal("the result names its path: the comparison would not hold")
+	}
+
+	// The skills and agents read ahead are the ones read in place.
+	sk, ag := colExtractSkillsAndAgentsRead(e, serialPath)
+	colSkillsMemo.mu.Lock()
+	colSkillsMemo.m = map[string]*colSkillsEntry{}
+	colSkillsMemo.mu.Unlock()
+	t.Cleanup(colDropPrefetched)
+	colSkillsPrefetch(e, warmPath)
+	if _, _, ok := colSkillsPrefetched(serialPath); ok {
+		t.Fatal("a file never prefetched was served")
+	}
+	s2, a2, ok := colSkillsPrefetched(warmPath)
+	if !ok || pyx.Dumps(s2, true, false) != pyx.Dumps(sk, true, false) || pyx.Dumps(a2, true, false) != pyx.Dumps(ag, true, false) {
+		t.Fatalf("prefetched skills %v %v (%v), read %v %v", s2, a2, ok, sk, ag)
+	}
+	if len(sk) == 0 {
+		t.Fatal("the fixture names no skill: the comparison would not hold")
 	}
 
 	// ColParseSession hands out its own copy: changing it leaves the shared

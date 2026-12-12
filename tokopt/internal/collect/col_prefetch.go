@@ -14,8 +14,10 @@ import (
 	"sync"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 )
 
 // colStaleEntry is one prefetched stale-waste count: done closes when the
@@ -90,6 +92,69 @@ func colStalePrefetched(path string) (int64, bool) {
 	return en.waste, true
 }
 
+// colSkillsEntry is one prefetched colExtractSkillsAndAgentsFromSubagent
+// result, handed to the first caller that asks for it.
+type colSkillsEntry struct {
+	done           chan struct{}
+	size, mtime    int64
+	skills, agents pyx.Dict
+	ok             bool
+}
+
+var colSkillsMemo struct {
+	mu sync.Mutex
+	m  map[string]*colSkillsEntry // nil: no prefetch running
+}
+
+// colSkillsPrefetch reads the skills and agents of the subagent transcript
+// path ahead of the loop; kept only when the file kept one size and mtime
+// throughout and the read raised nothing.
+func colSkillsPrefetch(e *store.ColEnv, path string) {
+	en := &colSkillsEntry{done: make(chan struct{})}
+	colSkillsMemo.mu.Lock()
+	_, dup := colSkillsMemo.m[path]
+	if colSkillsMemo.m == nil || dup {
+		colSkillsMemo.mu.Unlock()
+		return
+	}
+	colSkillsMemo.m[path] = en
+	colSkillsMemo.mu.Unlock()
+	defer close(en.done)
+	defer func() { _ = recover() }() // a hand-off: left to the loop
+	before, err := os.Stat(path)
+	if err != nil || before.Size() > transcript.LargeBytes {
+		return // a large one goes through the transcript index: left to the loop
+	}
+	skills, agents := colExtractSkillsAndAgentsRead(e, path)
+	after, err := os.Stat(path)
+	if err != nil || after.Size() != before.Size() || !after.ModTime().Equal(before.ModTime()) {
+		return
+	}
+	en.size, en.mtime, en.skills, en.agents, en.ok = before.Size(), before.ModTime().UnixNano(), skills, agents, true
+}
+
+// colSkillsPrefetched is the prefetched result for path when the file still
+// has the size and mtime it was read at (waiting for one still running). The
+// caller owns it.
+func colSkillsPrefetched(path string) (skills, agents pyx.Dict, ok bool) {
+	colSkillsMemo.mu.Lock()
+	en := colSkillsMemo.m[path]
+	delete(colSkillsMemo.m, path)
+	colSkillsMemo.mu.Unlock()
+	if en == nil {
+		return nil, nil, false
+	}
+	<-en.done
+	if !en.ok {
+		return nil, nil, false
+	}
+	st, err := os.Stat(path)
+	if err != nil || st.Size() != en.size || st.ModTime().UnixNano() != en.mtime {
+		return nil, nil, false
+	}
+	return en.skills, en.agents, true
+}
+
 // colLoopPrefetch maps the loop's file indices to the prefetch's items.
 type colLoopPrefetch struct {
 	p       *ledger.ColPrefetch
@@ -118,6 +183,9 @@ func colStartLoopPrefetch(e *store.ColEnv, files []ColFile, rows *colCollectedRo
 	if !ok {
 		return nil
 	}
+	colSkillsMemo.mu.Lock()
+	colSkillsMemo.m = map[string]*colSkillsEntry{}
+	colSkillsMemo.mu.Unlock()
 	lp := &colLoopPrefetch{upTo: make([]int, len(files))}
 	var items []int
 	for i, f := range files {
@@ -136,6 +204,7 @@ func colStartLoopPrefetch(e *store.ColEnv, files []ColFile, rows *colCollectedRo
 				ledger.ColPrefetchSession(e, path)
 				for _, s := range FindSubagentJSONL(path) {
 					ledger.ColPrefetchSession(e, s)
+					colSkillsPrefetch(e, s)
 				}
 			}()
 			if en != nil {
@@ -143,9 +212,20 @@ func colStartLoopPrefetch(e *store.ColEnv, files []ColFile, rows *colCollectedRo
 			}
 		})
 	if lp.p == nil {
+		colDropPrefetched()
 		return nil
 	}
 	return lp
+}
+
+// colDropPrefetched forgets what the prefetch left unread.
+func colDropPrefetched() {
+	colStaleMemo.mu.Lock()
+	colStaleMemo.m = nil
+	colStaleMemo.mu.Unlock()
+	colSkillsMemo.mu.Lock()
+	colSkillsMemo.m = nil
+	colSkillsMemo.mu.Unlock()
 }
 
 // colLikelyNew guesses whether the loop will parse f.
@@ -180,7 +260,5 @@ func (lp *colLoopPrefetch) stop() {
 	}
 	lp.stopped = true
 	lp.p.Stop()
-	colStaleMemo.mu.Lock()
-	colStaleMemo.m = nil
-	colStaleMemo.mu.Unlock()
+	colDropPrefetched()
 }
