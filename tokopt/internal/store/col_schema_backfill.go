@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -179,7 +180,7 @@ func ColSchSuffix(name string) string {
 // ColClassifyJSONLIsSidechain is _classify_jsonl_is_sidechain(path, max_lines):
 // verdict nil is Python's None (the transcript could not be read).
 func ColClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
-	yes, no := true, false
+	yes := true
 	if r := colSchSidechainPathReason(path); r != "" {
 		return &yes, r
 	}
@@ -191,16 +192,61 @@ func ColClassifyJSONLIsSidechain(path string, maxLines int) (*bool, string) {
 		return nil, ""
 	}
 	defer f.Close()
-	if st, err := f.Stat(); err != nil || st.IsDir() {
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
 		return nil, ""
 	}
+	key := colSideKey{path, maxLines, st.Size(), st.ModTime().UnixNano()}
+	colSideMu.Lock()
+	hit, ok := colSideMemo[key]
+	colSideMu.Unlock()
+	if ok {
+		return hit.verdict, hit.reason
+	}
+	verdict, reason := colClassifySidechainRead(f, maxLines)
+	// Kept only when the file did not change while it was read, so a later
+	// call with this size and mtime reads what this one read.
+	if after, err := f.Stat(); err == nil && after.Size() == key.size && after.ModTime().UnixNano() == key.mtime {
+		colSideMu.Lock()
+		if len(colSideMemo) >= 8192 {
+			clear(colSideMemo)
+		}
+		colSideMemo[key] = colSideVerdict{verdict, reason}
+		colSideMu.Unlock()
+	}
+	return verdict, reason
+}
+
+// colSideKey is the file state a sidechain verdict was read from: the
+// subagent pool and the payoff scan classify each parent transcript on every
+// dashboard build, the prefetch once more.
+type colSideKey struct {
+	path        string
+	maxLines    int
+	size, mtime int64
+}
+
+type colSideVerdict struct {
+	verdict *bool // shared: never written through
+	reason  string
+}
+
+var (
+	colSideMu   sync.Mutex
+	colSideMemo = map[colSideKey]colSideVerdict{}
+)
+
+// colClassifySidechainRead is the read of ColClassifyJSONLIsSidechain (a
+// ColFail panics out of it, memoizing nothing).
+func colClassifySidechainRead(f *os.File, maxLines int) (*bool, string) {
+	yes, no := true, false
 	parsed := 0
 	firstUserSeen := false
 	var sm pyx.SurMasker
 	result := (*bool)(nil)
 	reason := ""
 	done := false
-	err = colSchEachLine(f, func(line string) bool {
+	err := colSchEachLine(f, func(line string) bool {
 		if parsed >= maxLines {
 			return false
 		}
