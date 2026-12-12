@@ -204,13 +204,22 @@ func (x *cmIndex) drop(rel string) error {
 		return err
 	}
 	fid := row[0]
-	for _, t := range []string{"defs", "imports", "refs"} {
-		if _, err := x.db.Exec("DELETE FROM "+t+" WHERE fid=?", fid); err != nil {
+	for _, q := range cmDropSQL {
+		if _, err := x.db.ExecCached(q, fid); err != nil {
 			return err
 		}
 	}
-	_, err = x.db.Exec("DELETE FROM files WHERE fid=?", fid)
-	return err
+	return nil
+}
+
+// cmDropSQL are drop's DELETEs, in order. They and store's INSERTs run per
+// file (up to 10^5-10^6 rows in a full build): SQLDB.ExecCached prepares each
+// once per connection and rebinds it, instead of compiling it per row.
+var cmDropSQL = [...]string{
+	"DELETE FROM defs WHERE fid=?",
+	"DELETE FROM imports WHERE fid=?",
+	"DELETE FROM refs WHERE fid=?",
+	"DELETE FROM files WHERE fid=?",
 }
 
 // store is CodeIndex._store.
@@ -222,17 +231,15 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 	if f.parseOK {
 		parseOK = 1
 	}
-	if _, err := x.db.Exec("INSERT INTO files (path, mtime_ns, size, lang, tokens, lines, parse_ok) VALUES (?,?,?,?,?,?,?)",
+	if _, err := x.db.ExecCached("INSERT INTO files (path, mtime_ns, size, lang, tokens, lines, parse_ok) VALUES (?,?,?,?,?,?,?)",
 		rel, mtimeNS, size, codesum.SmLanguage(rel), PtTokensFromBytes(size), int64(f.lines), int64(parseOK)); err != nil {
 		return err
 	}
-	row, err := x.db.QueryRow("SELECT last_insert_rowid()")
-	if err != nil || row == nil {
-		return err
-	}
-	fid := row[0]
+	// The rowid of that INSERT on this connection: what SELECT
+	// last_insert_rowid() returned, without compiling it.
+	fid := x.db.C.LastInsertRowID()
 	for _, d := range f.defs {
-		if _, err := x.db.Exec("INSERT INTO defs VALUES (?,?,?,?,?,?,?)", d.name, d.qual, d.kind, fid, int64(d.line), int64(d.end),
+		if _, err := x.db.ExecCached("INSERT INTO defs VALUES (?,?,?,?,?,?,?)", d.name, d.qual, d.kind, fid, int64(d.line), int64(d.end),
 			codesum.PrrRuneHead(d.sig, 240)); err != nil {
 			return err
 		}
@@ -242,7 +249,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 		if im.hasTgt {
 			target = im.target
 		}
-		if _, err := x.db.Exec("INSERT INTO imports VALUES (?,?,?)", fid, codesum.PrrRuneHead(im.module, 200), target); err != nil {
+		if _, err := x.db.ExecCached("INSERT INTO imports VALUES (?,?,?)", fid, codesum.PrrRuneHead(im.module, 200), target); err != nil {
 			return err
 		}
 	}
@@ -266,7 +273,7 @@ func (x *cmIndex) store(rel string, mtimeNS, size int64, f *cmFacts) error {
 		}
 	}
 	for _, g := range order {
-		if _, err := x.db.Exec("INSERT INTO refs VALUES (?,?,?,?,?)", fid, int64(g.line), g.caller, g.callee, int64(g.n)); err != nil {
+		if _, err := x.db.ExecCached("INSERT INTO refs VALUES (?,?,?,?,?)", fid, int64(g.line), g.caller, g.callee, int64(g.n)); err != nil {
 			return err
 		}
 	}
