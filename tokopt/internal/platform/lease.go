@@ -121,7 +121,9 @@ func (l *Lease) TryCreate() int {
 		f.Close()
 		return -1
 	}
-	_ = f.Sync()
+	if !l.osLockHeld() {
+		_ = f.Sync()
+	}
 	if err := f.Close(); err != nil {
 		return -1
 	}
@@ -562,7 +564,17 @@ func (l *Lease) Release() {
 		return
 	}
 	defer f.Close()
-	if _, err := f.WriteAt([]byte("1"), int64(off+len(marker)-1)); err == nil {
+	if _, err := f.WriteAt([]byte("1"), int64(off+len(marker)-1)); err == nil && !l.osLockHeld() {
 		_ = f.Sync()
 	}
 }
+
+// osLockHeld: this lease holds its OS lock, which is what excludes 6.1+
+// holders; the lease file then needs no FlushFileBuffers. Sync only matters
+// after a power cut or OS crash (other processes read the same cache), and
+// then a lease whose bytes never reached the disk reads as malformed (empty
+// or zeros) and is reclaimed by reclaimIfExpired once its mtime is 0.25 s old,
+// and a lost "released" flip leaves a lease that expired long before the
+// machine came back. A lease without the OS lock (NewPtLease, or an unusable
+// lock file) keeps the Sync: there the lease file is the whole lock.
+func (l *Lease) osLockHeld() bool { return l.osLock && l.Held != nil }
