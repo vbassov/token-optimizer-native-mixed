@@ -459,9 +459,15 @@ func (s *PtStore) enqueueInner(data pyx.Dict) error {
 	pending := filepath.Join(dir, id+".pending")
 	rec := append(append(pyx.Dict(nil), data...), pyx.DictItem{K: "id", V: id})
 	payload := pyx.Dumps(rec, false, false)
-	// The temp keeps the <id>.<pid>.writing name the drain skips.
+	// The temp keeps the <id>.<pid>.writing name the drain skips. No fsync:
+	// the drain below applies the record at once; the rename alone keeps a
+	// killed process from leaving a partial .pending (the bytes are in the OS
+	// cache). Only a power cut or OS crash can leave a .pending whose bytes
+	// never reached the disk: it fails to decode, the drain skips it and the
+	// store prune removes it, so that one record is lost; the drained commit
+	// (synchronous=NORMAL) could lose it the same way.
 	tmpName := func() string { return filepath.Join(dir, id+"."+strconv.Itoa(os.Getpid())+".writing") }
-	if err := platform.WriteFileAtomicVia(pending, tmpName, []byte(payload), 0o600, platform.PtSyncStrict); err != nil {
+	if err := platform.WriteFileAtomicVia(pending, tmpName, []byte(payload), 0o600, platform.SyncNone); err != nil {
 		return err
 	}
 	// drain reads this file back; it gets the bytes just written instead
