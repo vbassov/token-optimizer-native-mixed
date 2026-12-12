@@ -383,7 +383,8 @@ func colCachedProjection(key string, size, mtime int64) (io.Reader, bool) {
 
 // colTopicFromReader is colTopicFromProjection over an open projection.
 func colTopicFromReader(e *store.ColEnv, f io.Reader) (string, bool) {
-	r := bufio.NewReaderSize(f, 1<<20)
+	// The topic is in the first user lines; ReadBytes joins a longer line.
+	r := bufio.NewReaderSize(f, 64<<10)
 	var sm pyx.SurMasker
 	for {
 		line, err := r.ReadBytes('\n')

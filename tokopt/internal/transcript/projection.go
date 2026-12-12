@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"io"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	gojson "github.com/goccy/go-json"
@@ -364,17 +365,33 @@ func ProjectSession(line []byte) ([]byte, bool) {
 	return o.Encode(), true
 }
 
+// projectReaders holds the 4 MiB readers of projectReader: a cold collect or
+// dashboard build projects over a thousand transcripts.
+var projectReaders = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 4<<20) }}
+
 // projectReader is the p projection of the first size bytes of f.
 func projectReader(p profile, f io.Reader, size int64) ([]byte, error) {
-	w := bytes.NewBuffer(make([]byte, 0, min(size/2+4096, 16<<20)))
-	r := bufio.NewReaderSize(io.LimitReader(f, size), 4<<20)
+	// A projection is a few percent of its transcript (2.5 to 5.5% over the
+	// bench transcripts, at most 21% for one over 1 MiB): reserve size/16 and
+	// let the buffer grow past it.
+	w := bytes.NewBuffer(make([]byte, 0, min(size/16+4096, 4<<20)))
+	r := projectReaders.Get().(*bufio.Reader)
+	r.Reset(io.LimitReader(f, size))
+	defer func() {
+		r.Reset(nil)
+		projectReaders.Put(r)
+	}()
 	var acc []byte
 	total := 0 // physical line length in bytes, newline included
 	for {
 		chunk, rerr := r.ReadSlice('\n')
 		total += len(chunk)
-		if !p.binaryReader || total <= LineBytes {
-			acc = append(acc, chunk...)
+		line := chunk // the whole line when it fits the reader's buffer
+		if len(acc) > 0 || rerr == bufio.ErrBufferFull {
+			if !p.binaryReader || total <= LineBytes {
+				acc = append(acc, chunk...)
+			}
+			line = acc
 		}
 		if rerr == bufio.ErrBufferFull {
 			continue
@@ -383,7 +400,7 @@ func projectReader(p profile, f io.Reader, size int64) ([]byte, error) {
 			return nil, rerr
 		}
 		if total > 0 && (!p.binaryReader || total <= LineBytes) {
-			if out, keep := p.project(acc); keep {
+			if out, keep := p.project(line); keep {
 				w.Write(out)
 				w.WriteByte('\n')
 			}

@@ -148,7 +148,7 @@ func ColSnapshotProject(path string, size int64, project func([]byte) ([]byte, b
 		}
 	}()
 	w := bufio.NewWriterSize(tmp, 1<<20)
-	r := bufio.NewReaderSize(io.LimitReader(f, size), 4<<20)
+	r := bufio.NewReaderSize(io.LimitReader(f, size), 1<<20) // longer lines are joined in acc
 	var acc []byte
 	total := 0 // physical line length in bytes, newline included
 	for {

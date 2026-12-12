@@ -417,7 +417,7 @@ func ComputeOne(ctx *ComputeCtx, j ComputeJob, p *fastjson.Parser) (line []byte)
 	if err != nil || changed {
 		return Header(j, "fallback", pyx.Obj{{K: "reason", V: pyx.JSONStr("projection")}})
 	}
-	f := bytes.NewReader(data)
+	f := MemProjection(data)
 
 	js := &JobState{Ctx: ctx, Missing: map[string]bool{}}
 	var result []byte
@@ -519,6 +519,34 @@ func projectionRawLines(f io.Reader, p *fastjson.Parser, sm *pyx.SurMasker) func
 // its decoded value.
 func scanProjection(f io.Reader, p *fastjson.Parser, skipNotJSON bool, sm *pyx.SurMasker) func(yield func([]byte, pyx.Val) bool) {
 	return func(yield func([]byte, pyx.Val) bool) {
+		// one yields b with its value; false stops the scan.
+		one := func(b []byte) bool {
+			if len(b) == 0 || (skipNotJSON && SurelyNotJSON(b)) {
+				return true
+			}
+			b = pyx.CheckLine(sm, b)
+			v, perr := p.ParseBytes(b)
+			if perr != nil || v.Type() != fastjson.TypeObject {
+				pyx.Fb("unparsed projection line")
+			}
+			return yield(b, v)
+		}
+		if m, ok := f.(*memProjection); ok {
+			// Already in memory: the lines are sliced out of it, not copied
+			// through a 1 MiB reader.
+			for data := m.data; len(data) > 0; {
+				b := data
+				if i := bytes.IndexByte(data, '\n'); i >= 0 {
+					b, data = data[:i+1], data[i+1:]
+				} else {
+					data = nil
+				}
+				if !one(b) {
+					return
+				}
+			}
+			return
+		}
 		r := bufio.NewReaderSize(f, 1<<20)
 		for {
 			b, err := r.ReadSlice('\n')
@@ -530,15 +558,8 @@ func scanProjection(f io.Reader, p *fastjson.Parser, skipNotJSON bool, sm *pyx.S
 				}
 				b = big
 			}
-			if len(b) > 0 && !(skipNotJSON && SurelyNotJSON(b)) {
-				b = pyx.CheckLine(sm, b)
-				v, perr := p.ParseBytes(b)
-				if perr != nil || v.Type() != fastjson.TypeObject {
-					pyx.Fb("unparsed projection line")
-				}
-				if !yield(b, v) {
-					return
-				}
+			if !one(b) {
+				return
 			}
 			if err != nil {
 				return
@@ -546,3 +567,14 @@ func scanProjection(f io.Reader, p *fastjson.Parser, skipNotJSON bool, sm *pyx.S
 		}
 	}
 }
+
+// memProjection is a projection held in memory, read by scanProjection
+// without a reader of its own. Its lines are yielded as slices of data:
+// nothing may write to them.
+type memProjection struct {
+	*bytes.Reader
+	data []byte
+}
+
+// MemProjection reads data as a projection.
+func MemProjection(data []byte) io.Reader { return &memProjection{bytes.NewReader(data), data} }
