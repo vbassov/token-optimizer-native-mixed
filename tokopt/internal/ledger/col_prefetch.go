@@ -153,5 +153,5 @@ func ColPrefetchOK(e *store.ColEnv) bool {
 // memo the caller reads. A transcript the memo would not keep (over
 // LARGE_BYTES, changing, no cache folder) is left to the caller.
 func ColPrefetchSession(e *store.ColEnv, path string) {
-	colParseSessionWindow(e, path, "", "", true)
+	colParseSessionWindow(e, path, "", "", colParsePrefetch)
 }

@@ -62,4 +62,15 @@ func TestPrefetchedParseMatchesSerial(t *testing.T) {
 	if strings.Contains(want, warmPath) {
 		t.Fatal("the result names its path: the comparison would not hold")
 	}
+
+	// ColParseSession hands out its own copy: changing it leaves the shared
+	// value (what Parse and the read-only callers get) as parsed.
+	own := ledger.ColParseSession(e, serialPath)
+	own[0].V = "changed"
+	if d, ok := own[len(own)-1].V.(pyx.Dict); ok && len(d) > 0 {
+		d[0].V = "changed"
+	}
+	if got := pyx.Dumps(Parse(e, serialPath), true, false); got != want {
+		t.Fatalf("the shared parse changed with a caller's copy: %s", got)
+	}
 }

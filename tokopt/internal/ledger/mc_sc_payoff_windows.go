@@ -167,7 +167,7 @@ func mcScPayoffScan(x *keepwarm.McScEnv, days int64, now float64, since *float64
 				continue
 			}
 		}
-		parsed := ColParseSession(x.E, jf)
+		parsed := ColParseSessionShared(x.E, jf) // read only
 		if len(parsed) == 0 || !pyx.PtQTruthy(pyx.DictGetOr(parsed, "is_sidechain", nil)) {
 			continue
 		}

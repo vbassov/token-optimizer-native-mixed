@@ -59,13 +59,29 @@ func ColParseSession(e *store.ColEnv, path string) pyx.Dict {
 // ColParseSessionWindow is _parse_session_jsonl(path, window_start, window_end)
 // with the bounds as their isoformat() ("" = None), as native_compute passes them.
 func ColParseSessionWindow(e *store.ColEnv, path, ws, we string) pyx.Dict {
-	return colParseSessionWindow(e, path, ws, we, false)
+	return colParseSessionWindow(e, path, ws, we, colParseOwn)
 }
 
-// colParseSessionWindow is ColParseSessionWindow; prefetch=true is a warm-up
-// (col_prefetch.go): it computes only what the memo would keep, never waits
-// for a computation already running, and returns nil.
-func colParseSessionWindow(e *store.ColEnv, path, ws, we string, prefetch bool) pyx.Dict {
+// ColParseSessionShared is ColParseSession without the copy: the memoized
+// result itself, shared with every later caller. The caller must change
+// nothing in it (copy what it modifies, as ColDeepCopy does).
+func ColParseSessionShared(e *store.ColEnv, path string) pyx.Dict {
+	return colParseSessionWindow(e, path, "", "", colParseShared)
+}
+
+// colParseMode is what colParseSessionWindow returns.
+type colParseMode int
+
+const (
+	colParseOwn      colParseMode = iota // the caller's own copy
+	colParseShared                       // the memoized value itself (read only)
+	colParsePrefetch                     // nothing: a warm-up (col_prefetch.go)
+)
+
+// colParseSessionWindow is ColParseSessionWindow. A prefetch computes only
+// what the memo would keep and never waits for a computation already running.
+func colParseSessionWindow(e *store.ColEnv, path, ws, we string, mode colParseMode) pyx.Dict {
+	prefetch := mode == colParsePrefetch
 	st, err := os.Stat(path)
 	if err != nil || st.IsDir() {
 		return nil // opening raises OSError / PermissionError: None
@@ -81,8 +97,11 @@ func colParseSessionWindow(e *store.ColEnv, path, ws, we string, prefetch bool) 
 		colParseMu.Lock()
 		if v, ok := colParseMemo[mk]; ok {
 			colParseMu.Unlock()
-			if prefetch {
+			switch mode {
+			case colParsePrefetch:
 				return nil
+			case colParseShared:
+				return v
 			}
 			return ColDeepCopy(v).(pyx.Dict)
 		}
@@ -183,6 +202,9 @@ func colParseSessionWindow(e *store.ColEnv, path, ws, we string, prefetch bool) 
 	colParseMu.Unlock()
 	if out == nil || prefetch {
 		return nil
+	}
+	if mode == colParseShared {
+		return out
 	}
 	return ColDeepCopy(out).(pyx.Dict)
 }

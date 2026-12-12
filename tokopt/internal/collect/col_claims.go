@@ -472,7 +472,8 @@ func MergeDailyUsage(into pyx.Dict, other any) pyx.Dict {
 	return into
 }
 
-// Parse is _parse_session_jsonl(path) as a dict (nil = None).
+// Parse is _parse_session_jsonl(path) as a dict (nil = None), shared with
+// the parse memo: read it, never change it (copy first, as colIngest does).
 func Parse(e *store.ColEnv, path string) pyx.Dict { return DepParseSession(e, path) }
 
 // SessionMergedRequests is _session_merged_requests(filepath, parsed,

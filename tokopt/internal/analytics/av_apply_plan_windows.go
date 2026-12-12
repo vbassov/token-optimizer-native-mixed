@@ -327,7 +327,7 @@ func avLiveUsage(x *AvCtx, cutoff string) (used, tools map[string]bool, ok bool)
 	for i, f := range files {
 		pre.Reached(i)
 		for _, t := range append([]string{f.Path}, collect.FindSubagentJSONL(f.Path)...) {
-			parsed := ledger.ColParseSession(e, t)
+			parsed := ledger.ColParseSessionShared(e, t) // read only
 			if parsed == nil {
 				return nil, nil, false
 			}

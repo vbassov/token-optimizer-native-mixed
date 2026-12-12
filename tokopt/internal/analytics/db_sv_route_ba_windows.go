@@ -490,7 +490,7 @@ func dbSvRouteSubagentPoolTry(c *dbcore.Ctx, key string, share pyx.Num, days int
 				continue
 			}
 		}
-		parsed := ledgerpkg.ColParseSession(env, cd.path)
+		parsed := ledgerpkg.ColParseSessionShared(env, cd.path) // read only: ParsedNetOfLedger copies what it changes
 		if len(parsed) == 0 || !pyx.PtQTruthy(pyx.DictGetOr(parsed, "is_sidechain", nil)) {
 			continue
 		}

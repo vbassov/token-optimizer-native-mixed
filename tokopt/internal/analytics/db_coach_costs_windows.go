@@ -276,7 +276,7 @@ func dbCoachCosts(c *dbcore.Ctx, s *dbCoachState) dbCoachCostResult {
 	var allSub, allPrompts []pyx.Dict
 	totalSession, totalSub := pyx.I(0), pyx.I(0)
 	for _, f := range files {
-		parsed := ledger.ColParseSession(e, f.Path)
+		parsed := ledger.ColParseSessionShared(e, f.Path) // read only
 		if !dbCoachParsedUsable(parsed) {
 			continue
 		}
@@ -347,7 +347,7 @@ func dbCoachSubagentCosts(c *dbcore.Ctx, e *store.ColEnv, path, tier string) []p
 	var order []string
 	byType := map[string]*entry{}
 	for _, sf := range collect.FindSubagentJSONL(path) {
-		parsed := ledger.ColParseSession(e, sf)
+		parsed := ledger.ColParseSessionShared(e, sf) // read only
 		if !dbCoachParsedUsable(parsed) {
 			continue
 		}

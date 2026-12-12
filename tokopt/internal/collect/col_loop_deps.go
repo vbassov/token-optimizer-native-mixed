@@ -21,8 +21,9 @@ var (
 	// P1 runtime_env.run_origin().
 	colDepRunOrigin = store.ColRunOrigin
 
-	// P2 _parse_session_jsonl(path) (memoized: never mutate the result; nil = None).
-	DepParseSession              = ledger.ColParseSession
+	// P2 _parse_session_jsonl(path) (nil = None). The memoized value itself,
+	// shared: never mutate the result (colIngest deep-copies what it rolls up).
+	DepParseSession              = ledger.ColParseSessionShared
 	ColDepFindAllJSONL           = FindAllJSONL                          // P2 _find_all_jsonl_files(None)
 	ColDepSessionSubagentFiles   = colSessionSubagentFiles               // P2 _session_subagent_files
 	ColDepSessionCopyFiles       = colSessionCopyFiles                   // P2 _session_copy_files
