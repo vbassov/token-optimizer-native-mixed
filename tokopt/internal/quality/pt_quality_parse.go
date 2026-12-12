@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -400,10 +401,42 @@ func ptQToolResultLooksFailed(block pyx.Dict, text string) bool {
 	if t == "" {
 		return false
 	}
-	if pyx.ReSearch(ptQToolSuccessCountRe(), t) != nil && pyx.ReSearch(ptQToolNonzeroFailRe(), t) == nil {
+	if ptQSuccessCountFound(t) && pyx.ReSearch(ptQToolNonzeroFailRe(), t) == nil {
 		return false
 	}
 	return pyx.ReSearch(ptQToolFailureRe(), pyx.RuneHead(t, 2000)) != nil
+}
+
+// ptQSuccessCountFound is re.search(ptQToolSuccessCountRe, t) is not None,
+// tried only where a match can start. Every alternative starts with "0 " or
+// "no " under re.I, and the translated pattern lets only n/N, o/O, "0" and " "
+// match those characters (pyx.pyreCaseSet), so an anchored match at each such
+// start finds a match exactly when the search does. The lookbehind of the
+// leading \b sees the whole subject, since the match runs on all of it.
+func ptQSuccessCountFound(t string) bool {
+	var rs []rune // []rune(t), built at the first candidate
+	ri := 0       // rune index of t[bi], as []rune(t) and regexp2 count
+	for bi := 0; bi < len(t); {
+		c := t[bi]
+		if c < utf8.RuneSelf {
+			if (c == '0' && bi+1 < len(t) && t[bi+1] == ' ') ||
+				((c == 'n' || c == 'N') && bi+2 < len(t) && (t[bi+1] == 'o' || t[bi+1] == 'O') && t[bi+2] == ' ') {
+				if rs == nil {
+					rs = []rune(t)
+				}
+				if m, _ := pyx.PyreMatchAt(ptQToolSuccessCountRe(), rs, ri); m != nil {
+					return true
+				}
+			}
+			bi++
+		} else {
+			// an invalid byte is one rune (U+FFFD) here and in []rune(t)
+			_, n := utf8.DecodeRuneInString(t[bi:])
+			bi += n
+		}
+		ri++
+	}
+	return false
 }
 
 // ptQHookPayloadText is _hook_payload_text(node, depth).
