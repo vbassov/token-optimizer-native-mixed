@@ -181,7 +181,8 @@ func PathStem(p string) string {
 // sourceDigestInputs lists the files a release binary is built from, as paths
 // relative to dir (the module root) with "/" separators, in two sorted groups:
 //
-//   - code: every *.go file at any depth, plus go.mod and go.sum;
+//   - code: every *.go file at any depth, plus go.mod and go.sum, and the
+//     PGO profile default.pgo at the root when there is one;
 //   - assets: every file under a directory named dbassets, which
 //     //go:embed dbassets embeds.
 //
@@ -269,7 +270,7 @@ func sourceDigestWalk(dir string, withInfo bool) ([]sourceInput, bool) {
 			if !sourceDigestJunk(name) {
 				assets = append(assets, entry(rel, d))
 			}
-		case strings.HasSuffix(name, ".go"):
+		case strings.HasSuffix(name, ".go"), rel == sourceDigestPGO:
 			code = append(code, entry(rel, d))
 		}
 		return nil
@@ -285,6 +286,11 @@ func sourceDigestWalk(dir string, withInfo bool) ([]sourceInput, bool) {
 	sort.Slice(assets, byRel(assets))
 	return append(code, assets...), true
 }
+
+// sourceDigestPGO is the profile `go build` (-pgo=auto, the default) reads
+// from the main package's directory, the module root: it changes the code the
+// compiler emits, so it is a source. Hashed as is (it is binary).
+const sourceDigestPGO = "default.pgo"
 
 // sourceDigestUnderAssets reports a path (relative, "/"-separated) that lies
 // inside a directory named dbassets.
@@ -306,7 +312,8 @@ func sourceDigestJunk(name string) bool {
 
 // SourceDigest is native_index.source_digest(): SHA-256 over the files
 // sourceDigestInputs lists, each as its name, NUL, content, NUL. Line endings
-// are normalized (CRLF to LF) except in .woff2 fonts, which are hashed as is.
+// are normalized (CRLF to LF) except in .woff2 fonts and default.pgo, which
+// are hashed as is.
 func SourceDigest(dir string) (string, bool) {
 	names, ok := sourceDigestInputs(dir)
 	if !ok {
@@ -319,7 +326,7 @@ func SourceDigest(dir string) (string, bool) {
 			return "", false
 		}
 		h.Write([]byte(n + "\x00"))
-		if strings.HasSuffix(n, ".woff2") {
+		if strings.HasSuffix(n, ".woff2") || n == sourceDigestPGO {
 			h.Write(data)
 		} else {
 			h.Write(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))

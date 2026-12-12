@@ -31,7 +31,8 @@ func digestTreeFiles() map[string]string {
 		"a.go":                       "package main\n",
 		"b.go":                       "package main\r\n// crlf\r\n",
 		"go.mod":                     "module x\n",
-		"go.sum":                     "x v1 h1:y\n", // the script assumes Go sources end in a newline
+		"go.sum":                     "x v1 h1:y\n",             // the script assumes Go sources end in a newline
+		"default.pgo":                "\x1f\x8b\x00\r\n\x00pgo", // binary, hashed as is
 		"dbassets/dashboard.html":    "<html>\r\n<b>a\rb</b>\r\n</html>",
 		"dbassets/a-b.js":            "var a = 1;\n",
 		"dbassets/a/b.js":            "var b = 2;\n",
@@ -79,6 +80,7 @@ func digestJunkFiles() map[string]string {
 		"dist/tokopt.exe":             "MZ\n",
 		"internal/x/notes.txt":        "notes\n",
 		"internal/x/assets/style.css": "x\n",
+		"internal/x/default.pgo":      "x\n", // go build reads only the main package's
 	}
 }
 
@@ -92,7 +94,7 @@ func TestSourceDigestCoversDashboardAssets(t *testing.T) {
 		t.Fatal("sourceDigest failed")
 	}
 	for _, name := range []string{"dbassets/dashboard.html", "dbassets/fonts/f.woff2", "dbassets/a/b.js",
-		"a.go", "go.sum", "internal/x/c.go", "internal/x/c_test.go", "internal/y/dbassets/z.js", "internal/y/dbassets/b/w.js"} {
+		"a.go", "go.sum", "default.pgo", "internal/x/c.go", "internal/x/c_test.go", "internal/y/dbassets/z.js", "internal/y/dbassets/b/w.js"} {
 		writeDigestTree(t, dir, map[string]string{name: "changed\n"})
 		got, ok := SourceDigest(dir)
 		if !ok || got == base {

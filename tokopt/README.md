@@ -83,13 +83,15 @@ Nothing is installed unless its SHA-256 equals the committed one.
 The lock also holds a digest of the Go sources (`tokopt source-digest <dir>`;
 `tokopt/source-digest.sh [<dir>]` computes the same):
 
-- every `*.go` file at any depth below `tokopt/`, plus `go.mod` and `go.sum`;
+- every `*.go` file at any depth below `tokopt/`, plus `go.mod` and `go.sum`,
+  and `default.pgo` (the PGO profile `go build` reads from `tokopt/`) when
+  there is one;
 - every file under a folder named `dbassets` (what `//go:embed dbassets`
   takes), without `desktop.ini`, `Thumbs.db` and `*~` backups;
 - skipped at any depth: names starting with `.` or `_` (the go tool and
   go:embed ignore them); outside `dbassets` also `testdata` folders and folders
   with their own `go.mod` (`pricerefresh`);
-- line endings normalized except in `.woff2` fonts.
+- line endings normalized except in `.woff2` fonts and `default.pgo`.
 
 `TestSourceDigestCoversBuild` checks that every file `go list` reports as
 compiled or embedded is in that set. The binary is installed with the digest as

@@ -3,7 +3,8 @@
 # sourceDigestInputs and SourceDigest), of the module dir given as $1 (default:
 # the directory of this script, tokopt/). SHA-256 over two groups, each sorted
 # by path in byte order:
-#   code    every *.go at any depth, plus go.mod and go.sum;
+#   code    every *.go at any depth, plus go.mod and go.sum, and default.pgo
+#           (the PGO profile go build reads) when the root has one, hashed as is;
 #   assets  every file under a directory named dbassets (what //go:embed
 #           dbassets embeds), minus OS and editor junk (desktop.ini, Thumbs.db
 #           in any case, *~).
@@ -25,6 +26,7 @@ code_files() {
     -type d \( -name testdata -o -name dbassets -o -exec test -e '{}/go.mod' \; \) -prune -o \
     -type f -name '*.go' -printf '%P\n'
   printf '%s\n' go.mod go.sum
+  if [ -f default.pgo ]; then printf '%s\n' default.pgo; fi
 }
 
 asset_files() {
@@ -39,9 +41,13 @@ asset_files() {
 
 {
   code_files | sort | while IFS= read -r f; do
-    mapfile -t lines < "$f"
     printf '%s\0' "$f"
-    printf '%s\n' "${lines[@]%$'\r'}"
+    if [ "$f" = default.pgo ]; then
+      cat "$f"
+    else
+      mapfile -t lines < "$f"
+      printf '%s\n' "${lines[@]%$'\r'}"
+    fi
     printf '\0'
   done
   asset_files | sort | while IFS= read -r f; do
