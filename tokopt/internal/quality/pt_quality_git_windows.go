@@ -54,10 +54,19 @@ func (g *PtQGitPrefetch) wait(cwd string) (branch, sha *string) {
 }
 
 // ptQGitState is continuity._capture_git_state(cwd): (branch, short sha) or
-// nils. Python first reads .git itself (native_index.git_head) and spawns git
-// only when it cannot be sure; both give what `git rev-parse HEAD
-// --abbrev-ref HEAD` prints, so this always asks git (2 s timeout).
+// nils, what `git rev-parse HEAD --abbrev-ref HEAD` prints. The common
+// shapes (a checkout or linked worktree on a local drive, HEAD on a branch or
+// detached, refs in files) are read from the repository files
+// (ptQGitFiles); anything else asks git (2 s timeout).
 func ptQGitState(cwd string) (branch, sha *string) {
+	if b, s, ok := ptQGitFiles(cwd); ok {
+		return b, s
+	}
+	return ptQGitExec(cwd)
+}
+
+// ptQGitExec spawns git: the reference behaviour ptQGitFiles reproduces.
+func ptQGitExec(cwd string) (branch, sha *string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", "rev-parse", "HEAD", "--abbrev-ref", "HEAD")
