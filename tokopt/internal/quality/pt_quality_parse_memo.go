@@ -107,6 +107,7 @@ var ptQParseMemoOff atomic.Bool
 func DisableParseMemo() {
 	ptQParseMemoOff.Store(true)
 	ptQParseMemoReset()
+	ptQDominantMemoReset()
 }
 
 // ptQParseMemoReset drops every entry (tests).

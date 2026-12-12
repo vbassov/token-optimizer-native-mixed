@@ -1125,6 +1125,16 @@ func parseTranscriptForQuality(e *platform.Env, t *ptQTranscript, checkpoint any
 		}
 	}
 
+	// A full strict parse decodes every line PtQDominantModel reads, the same
+	// way (pt_quality_dominant.go): it counts the models on the way, as long
+	// as the file has no "\r" (universal newlines would split lines the parse
+	// keeps whole) and no line is skipped as overlong. A line strict decoding
+	// cannot judge hands the parse off, so none is counted differently.
+	var dm *ptQDominantCounter
+	if pos == 0 && sm == nil && !ptQParseMemoOff.Load() && bytes.IndexByte(t.data, '\r') < 0 {
+		dm = &ptQDominantCounter{}
+	}
+
 	rec.sm = sm
 	resetLists := func() {
 		qd.Reads, qd.Writes, qd.ToolResults, qd.ToolResultMeta = nil, nil, nil, nil
@@ -1143,6 +1153,7 @@ func parseTranscriptForQuality(e *platform.Env, t *ptQTranscript, checkpoint any
 		pos = end
 		raw := data[lineStart:end]
 		if int64(len(raw)) > ptQLineBytes {
+			dm = nil
 			continue // readline(max + 1) overflow: the rest of the line is skipped
 		}
 		line := pyx.CmDecodeUTF8Replace(raw) // errors="replace"
@@ -1158,6 +1169,9 @@ func parseTranscriptForQuality(e *platform.Env, t *ptQTranscript, checkpoint any
 				pyx.Fail("transcript JSON this port cannot judge")
 			}
 			continue
+		}
+		if dm != nil {
+			dm.addRecord(v)
 		}
 		record, isDict := v.(pyx.Dict)
 		if !isDict {
@@ -1403,6 +1417,9 @@ func parseTranscriptForQuality(e *platform.Env, t *ptQTranscript, checkpoint any
 			}
 		}
 		idx++
+	}
+	if dm != nil {
+		ptQDominantMemoPut(t.data, dm.best())
 	}
 	if pos-windowOffset > ptQLargeBytes {
 		return nil, "too_large"

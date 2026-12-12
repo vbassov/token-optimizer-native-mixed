@@ -15,6 +15,7 @@ package quality
 // the INSERT is the whole effect. Anything else hands the tick to Python.
 
 import (
+	"bytes"
 	"math"
 	"os"
 	"path/filepath"
@@ -170,51 +171,120 @@ func ResolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool)
 }
 
 // PtQDominantModel is tier 1: the most frequent normalized message.model of
-// the transcript (first seen wins ties), "" when none or unreadable.
+// the transcript (first seen wins ties), "" when none or unreadable. The
+// answer is a function of the file's bytes alone and is memoized per process
+// (pt_quality_dominant.go).
 func PtQDominantModel(path string) string {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return ""
 	}
-	// Read as text with errors="replace" in universal-newline mode.
-	text := strings.ReplaceAll(strings.ReplaceAll(pyx.CmDecodeUTF8Replace(data), "\r\n", "\n"), "\r", "\n")
-	counts := map[string]int{}
-	var order []string
-	for line := range strings.SplitSeq(text, "\n") {
-		if line == "" {
-			continue
-		}
-		v, err := (&pyx.SurMasker{}).Loads(line)
-		if err != nil {
-			continue // not JSON, or a line this port cannot judge
-		}
-		d, ok := v.(pyx.Dict)
-		if !ok {
-			continue
-		}
-		msg, ok := pyx.DictGetOr(d, "message", nil).(pyx.Dict)
-		if !ok {
-			continue
-		}
-		m := pyx.DictGetOr(msg, "model", nil)
-		if !pyx.PtQTruthy(m) {
-			continue
-		}
-		if _, isStr := m.(string); !isStr {
-			continue // _normalize_model_name(non-str) is None
-		}
-		n := PtQNormalizeModelName(m)
-		if n == "" {
-			continue
-		}
-		if counts[n] == 0 {
-			order = append(order, n)
-		}
-		counts[n]++
+	if m, hit := ptQDominantMemoGet(data); hit {
+		return m
 	}
+	m := ptQDominantOf(data)
+	ptQDominantMemoPut(data, m)
+	return m
+}
+
+// ptQDominantOf is the dominant model of a transcript's bytes, read as text
+// with errors="replace" in universal-newline mode.
+func ptQDominantOf(data []byte) string {
+	var dm ptQDominantCounter
+	if bytes.IndexByte(data, '\r') >= 0 {
+		text := strings.ReplaceAll(strings.ReplaceAll(pyx.CmDecodeUTF8Replace(data), "\r\n", "\n"), "\r", "\n")
+		for line := range strings.SplitSeq(text, "\n") {
+			if line != "" && ptQDominantMayCount(line) {
+				dm.addLine(line)
+			}
+		}
+		return dm.best()
+	}
+	model, esc := []byte(`"model"`), []byte(`\u006`)
+	// No "\r": the universal-newline lines are the "\n"-separated pieces, and
+	// errors="replace" decodes each piece as it decodes the whole text (a
+	// "\n" byte never belongs to a multi-byte sequence).
+	for len(data) > 0 {
+		raw := data
+		if nl := bytes.IndexByte(data, '\n'); nl >= 0 {
+			raw, data = data[:nl], data[nl+1:]
+		} else {
+			data = nil
+		}
+		// errors="replace" keeps every ASCII byte: the raw bytes answer
+		// ptQDominantMayCount for the decoded text.
+		if len(raw) > 0 && (bytes.Contains(raw, model) || bytes.Contains(raw, esc)) {
+			dm.addLine(pyx.CmDecodeUTF8Replace(raw))
+		}
+	}
+	return dm.best()
+}
+
+// ptQDominantMayCount: the line can decode to a record with a "model" key.
+// JSON spells that key as the literal "model" token, or with an escape of
+// one of its letters (l-o, d, e: all start \u006); no
+// other escape gives an ASCII letter.
+func ptQDominantMayCount(line string) bool {
+	return strings.Contains(line, `"model"`) || strings.Contains(line, `\u006`)
+}
+
+// ptQDominantCounter counts normalized message.model values in line order.
+type ptQDominantCounter struct {
+	counts map[string]int
+	norm   map[string]string
+	order  []string
+}
+
+// addLine counts one line as json.loads reads it (lone surrogates as
+// stand-ins); a line that is not JSON, or one this port cannot judge, counts
+// nothing.
+func (c *ptQDominantCounter) addLine(line string) {
+	v, err := (&pyx.SurMasker{}).Loads(line)
+	if err != nil {
+		return
+	}
+	c.addRecord(v)
+}
+
+// addRecord counts one decoded line.
+func (c *ptQDominantCounter) addRecord(v any) {
+	d, ok := v.(pyx.Dict)
+	if !ok {
+		return
+	}
+	msg, ok := pyx.DictGetOr(d, "message", nil).(pyx.Dict)
+	if !ok {
+		return
+	}
+	m := pyx.DictGetOr(msg, "model", nil)
+	if !pyx.PtQTruthy(m) {
+		return
+	}
+	s, isStr := m.(string)
+	if !isStr {
+		return // _normalize_model_name(non-str) is None
+	}
+	if c.counts == nil {
+		c.counts, c.norm = map[string]int{}, map[string]string{}
+	}
+	n, seen := c.norm[s] // a pure function of the name: once per distinct name
+	if !seen {
+		n = PtQNormalizeModelName(s)
+		c.norm[s] = n
+	}
+	if n == "" {
+		return
+	}
+	if c.counts[n] == 0 {
+		c.order = append(c.order, n)
+	}
+	c.counts[n]++
+}
+
+func (c *ptQDominantCounter) best() string {
 	best := ""
-	for _, n := range order {
-		if best == "" || counts[n] > counts[best] {
+	for _, n := range c.order {
+		if best == "" || c.counts[n] > c.counts[best] {
 			best = n
 		}
 	}
