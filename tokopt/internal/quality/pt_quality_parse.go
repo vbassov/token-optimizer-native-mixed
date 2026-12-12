@@ -1083,6 +1083,23 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 	if !ok {
 		return nil, "unreadable"
 	}
+	// A full parse (no checkpoint, strict decoding) is memoized per process
+	// (pt_quality_parse_memo.go); a checkpointed parse is incremental anyway.
+	if sm == nil && !pyx.PtQTruthy(checkpoint) {
+		if sig, ok := ptQParseEnvSig(e); ok {
+			if qd, reason, hit := ptQParseMemoGet(path, t, sig); hit {
+				return qd, reason
+			}
+			qd, reason := parseTranscriptForQuality(e, t, nil, nil)
+			ptQParseMemoPut(path, t, sig, qd, reason)
+			return qd, reason
+		}
+	}
+	return parseTranscriptForQuality(e, t, checkpoint, sm)
+}
+
+// parseTranscriptForQuality is the parse of the transcript t has read.
+func parseTranscriptForQuality(e *platform.Env, t *ptQTranscript, checkpoint any, sm *pyx.SurMasker) (*PtQualityData, string) {
 	qd := &PtQualityData{}
 	var contextTokens *pyx.Num
 	var currentModel any // None or str
