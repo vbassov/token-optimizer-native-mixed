@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -48,7 +49,21 @@ var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
 // ReadJSONFile reads and decodes the JSON file at path. Text mode's newline
 // translation is not applied: it cannot change what json.loads accepts (raw
 // CR/LF are whitespace or invalid control characters either way).
+//
+// Decoded files are kept per process (jsonMemo): V is a fresh deep copy on
+// every call, so a caller may change it; Raw is shared and must not be
+// changed.
 func ReadJSONFile(path string, o JSONFileOpts) jsonFile {
+	f := readJSONFile(path, o)
+	if f.State == JsonFileOK {
+		f.V = jsonDeepCopy(f.V)
+	}
+	return f
+}
+
+// readJSONFile is ReadJSONFile with V shared with the memo: the caller must
+// not change it.
+func readJSONFile(path string, o JSONFileOpts) jsonFile {
 	st, err := os.Stat(path)
 	if err != nil {
 		return jsonFile{State: JSONFileMissing}
@@ -58,6 +73,10 @@ func ReadJSONFile(path string, o JSONFileOpts) jsonFile {
 	}
 	if o.MaxBytes > 0 && st.Size() > o.MaxBytes {
 		return jsonFile{State: jsonFileTooBig}
+	}
+	key := jsonMemoKey(path, o.stripBOM)
+	if f, ok := jsonMemoStat(key, st); ok {
+		return f
 	}
 	var data []byte
 	if o.shared {
@@ -71,9 +90,20 @@ func ReadJSONFile(path string, o JSONFileOpts) jsonFile {
 	if o.MaxBytes > 0 && int64(len(data)) > o.MaxBytes {
 		return jsonFile{State: jsonFileTooBig} // grew between the stat and the read
 	}
+	readAt := time.Now()
+	if f, ok := jsonMemoBytes(key, st, data, readAt); ok {
+		return f
+	}
+	f := decodeJSONFile(data, o.stripBOM)
+	jsonMemoPut(key, st, data, readAt, f)
+	return f
+}
+
+// decodeJSONFile is the decode half of ReadJSONFile: data is the whole file.
+func decodeJSONFile(data []byte, stripBOM bool) jsonFile {
 	raw := data
 	if bytes.HasPrefix(data, utf8BOM) {
-		if !o.stripBOM {
+		if !stripBOM {
 			return jsonFile{State: JsonFileBadJSON} // json.loads: "Unexpected UTF-8 BOM"
 		}
 		data = data[len(utf8BOM):]

@@ -143,6 +143,7 @@ var ErrReplaceTargetChanged = errors.New("replace target changed")
 // ErrReplaceTargetChanged, so a retry never lands stale content on top of a
 // concurrent write. A nil check always passes.
 func ReplaceFileIf(src, dst string, check func() bool) error {
+	defer jsonMemoForget(dst) // ReadJSONFile's memo of the target is stale
 	stop := time.Now().Add(AtomicReplaceWait)
 	for {
 		if check != nil && !check() {

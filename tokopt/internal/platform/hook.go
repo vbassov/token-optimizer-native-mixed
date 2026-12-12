@@ -61,11 +61,11 @@ func IsRelativeTo(child, base string) bool {
 // in encoding/json shapes; ok=false for anything else (missing, over
 // maxBytes, invalid UTF-8, a BOM, bad JSON, not an object).
 func LoadJSONObject(p string, maxBytes int64) (map[string]any, bool) {
-	f := ReadJSONFile(p, JSONFileOpts{MaxBytes: maxBytes})
+	f := readJSONFile(p, JSONFileOpts{MaxBytes: maxBytes})
 	if f.State != JsonFileOK {
 		return nil, false
 	}
-	m, ok := jsonPlain(f.V).(map[string]any)
+	m, ok := jsonPlain(f.V).(map[string]any) // new containers: the memo's value is not shared
 	return m, ok
 }
 
