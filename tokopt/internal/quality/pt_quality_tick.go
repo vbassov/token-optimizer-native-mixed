@@ -123,7 +123,7 @@ func (t *PtQTickRun) Run(r *PtRun) string {
 	e.RedactStatus = r.RedactStatus
 	remaining := r.Dl.Remaining
 	if t.pulse != nil {
-		defer StartDaemonPulse(e, t.pulse, remaining)() // probes beside the tick; done before the hook answers
+		RunDaemonPulse(e, t.pulse, remaining)
 	}
 	out := ""
 	if t.plan != nil {

@@ -79,10 +79,8 @@ func ssQualityForce(c *settings.SsCtx) {
 
 	// measure._daemon_midsession_pulse() (its exceptions are swallowed; what
 	// the plan cannot judge hands off).
-	// The probes run beside the rest of this step; finish is done before it
-	// returns (quality.StartDaemonPulse).
 	if pulse := quality.PlanDaemonPulse(e, c.Plan.Root); pulse != nil {
-		defer quality.StartDaemonPulse(e, pulse, remaining)()
+		quality.RunDaemonPulse(e, pulse, remaining)
 	}
 	ssQSelfHeal(c)
 

@@ -267,7 +267,7 @@ func (t *upsTick) runWarn(r *quality.PtRun, stderr *strings.Builder) string {
 	e.RedactStatus = r.RedactStatus
 	remaining := r.Dl.Remaining
 	if t.pulse != nil {
-		defer quality.StartDaemonPulse(e, t.pulse, remaining)() // probes beside the tick; done before the hook answers
+		quality.RunDaemonPulse(e, t.pulse, remaining)
 	}
 	t.upsRunSelfHeal(r.Snap)
 	if t.plan == nil {

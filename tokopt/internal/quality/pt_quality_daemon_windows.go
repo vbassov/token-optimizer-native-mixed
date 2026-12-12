@@ -14,9 +14,8 @@ package quality
 //
 // PlanDaemonPulse is read-only and settles every early return (sandbox,
 // tombstone, opt-out, install-failed marker, the 60 s probe throttle).
-// StartDaemonPulse does the rest: stamp the probe time, probe the port, check
-// the scheduled task (both in the background), and its finish stamps the
-// revive time and spawns the reviver.
+// RunDaemonPulse does the rest: stamp the probe time, probe the port, check
+// the scheduled task, stamp the revive time and spawn the reviver.
 
 import (
 	"bytes"
@@ -212,40 +211,14 @@ func PtQServiceInstalled() bool {
 	}
 }
 
-// ptQPulseProbe is what the pulse learns from outside: the port answered,
-// else whether the scheduled task exists.
-type ptQPulseProbe struct {
-	alive, installed bool
-}
-
-// StartDaemonPulse is the probe-due part of the pulse, in two halves. Now:
-// stamp the probe time, then start the probes (port, then the scheduled task
-// when the port is dead: up to 2 s + 5 s) in the background; they read and
-// write nothing of ours. finish waits for them and does the rest: the revive
-// throttle, its stamp and the reviver spawn. The caller does its own work in
-// between and calls finish before the hook answers, so every write still
-// happens, and the hook takes the longer of the two instead of their sum.
-// What moves is when the revive stamp and the spawn happen: after the
-// caller's work instead of before it. Neither touches what that work writes
-// (the stamp is its own key, written under the config lease).
-func StartDaemonPulse(e *platform.Env, p *PtQPulse, remaining func() float64) (finish func()) {
+// RunDaemonPulse is the probe-due part of the pulse.
+func RunDaemonPulse(e *platform.Env, p *PtQPulse, remaining func() float64) {
 	now := time.Now()
 	writeConfigFlag(e, "last_daemon_midsession_probe", now.Unix(), remaining)
-	probe := platform.Async(func() ptQPulseProbe {
-		if PtQVerifyDaemonPort() {
-			return ptQPulseProbe{alive: true}
-		}
-		return ptQPulseProbe{installed: PtQServiceInstalled()}
-	})
-	return func() { runDaemonPulseTail(e, p, remaining, now, probe()) }
-}
-
-// runDaemonPulseTail is the pulse after its probes.
-func runDaemonPulseTail(e *platform.Env, p *PtQPulse, remaining func() float64, now time.Time, probe ptQPulseProbe) {
-	if probe.alive {
+	if PtQVerifyDaemonPort() {
 		return
 	}
-	if probe.installed {
+	if PtQServiceInstalled() {
 		if last, ok := PtQFloatOrZero(ReadConfigFlag(e, "last_daemon_midsession_revive", int64(0))); ok &&
 			float64(now.UnixNano())/1e9-last < float64(p.reviveSeconds) {
 			return // revive-throttled
