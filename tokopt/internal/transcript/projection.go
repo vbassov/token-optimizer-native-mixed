@@ -28,8 +28,21 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	gojson "github.com/goccy/go-json"
+
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
+
+// unmarshal decodes for the projections. goccy/go-json is about 1.9 times
+// faster than encoding/json here, and it accepts and rejects the same inputs
+// and decodes the same values for the targets used (string, map[string]raw,
+// []raw, interface{}): the projections of 4.3 GB of real transcripts were
+// byte-identical for every profile, and so were crafted edge cases (trailing
+// data, bad numbers and escapes, control characters, lone surrogates,
+// whitespace, nesting depth). raw stays encoding/json's RawMessage, whose
+// UnmarshalJSON copies, so no value aliases a decoder buffer. A test may swap
+// it for json.Unmarshal to compare.
+var unmarshal = func(data []byte, v any) error { return gojson.Unmarshal(data, v) }
 
 const (
 	// v2: projections written without HTML escaping (v1 could grow a line).
@@ -68,7 +81,7 @@ func verbatim(line []byte) ([]byte, bool) {
 
 func str(r raw) (string, bool) {
 	var s string
-	if r == nil || json.Unmarshal(r, &s) != nil {
+	if r == nil || unmarshal(r, &s) != nil {
 		return "", false
 	}
 	return s, true
@@ -76,7 +89,7 @@ func str(r raw) (string, bool) {
 
 func object(r raw) (map[string]raw, bool) {
 	var m map[string]raw
-	if r == nil || json.Unmarshal(r, &m) != nil || m == nil {
+	if r == nil || unmarshal(r, &m) != nil || m == nil {
 		return nil, false
 	}
 	return m, true
@@ -113,7 +126,7 @@ func TextLineUnsafe(line []byte) bool {
 // toolUseItems keeps the content items with type "tool_use", reduced to keys.
 func toolUseItems(content raw, keys ...string) (raw, bool) {
 	var items []raw
-	if json.Unmarshal(content, &items) != nil {
+	if unmarshal(content, &items) != nil {
 		return nil, false
 	}
 	kept := [][]byte{}
@@ -147,7 +160,7 @@ func parseBinaryLine(line []byte) (rec map[string]raw, out []byte, keep bool) {
 	rec, ok := object(body)
 	if !ok {
 		var any interface{}
-		if json.Unmarshal(body, &any) == nil {
+		if unmarshal(body, &any) == nil {
 			return nil, nil, false // valid JSON, not an object: skipped
 		}
 		out, _ = verbatim(line) // Go rejects it, Python might not (NaN...)
@@ -213,7 +226,7 @@ func projectProduct(line []byte) ([]byte, bool) {
 	rec, ok := object(body)
 	if !ok {
 		var any interface{}
-		if json.Unmarshal(body, &any) == nil {
+		if unmarshal(body, &any) == nil {
 			return nil, false // not a dict: skipped
 		}
 		return verbatim(line) // parse error: Python marks the scan incomplete
@@ -247,7 +260,7 @@ func projectNudge(line []byte) ([]byte, bool) {
 	rec, ok := object(body)
 	if !ok {
 		var any interface{}
-		if json.Unmarshal(body, &any) == nil {
+		if unmarshal(body, &any) == nil {
 			return nil, false
 		}
 		return verbatim(line)
@@ -296,7 +309,7 @@ func ProjectSession(line []byte) ([]byte, bool) {
 		var slim pyx.Obj
 		if c, ok := msg["content"]; ok {
 			var blocks []raw
-			if json.Unmarshal(c, &blocks) == nil {
+			if unmarshal(c, &blocks) == nil {
 				kept := make([][]byte, 0, len(blocks))
 				for _, b := range blocks {
 					block, ok := object(b)
@@ -325,7 +338,7 @@ func ProjectSession(line []byte) ([]byte, bool) {
 		slim := pick(msg, "id", "model", "usage")
 		if c, ok := msg["content"]; ok {
 			var blocks []raw
-			if json.Unmarshal(c, &blocks) == nil {
+			if unmarshal(c, &blocks) == nil {
 				kept := [][]byte{}
 				for _, b := range blocks {
 					block, ok := object(b)

@@ -2,7 +2,6 @@ package transcript
 
 import (
 	"bytes"
-	"encoding/json"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -125,7 +124,7 @@ func isArray(r raw) bool {
 // to type and text, in order); any other value is returned as it is.
 func userTextBlocks(c raw) raw {
 	var blocks []raw
-	if !isArray(c) || json.Unmarshal(c, &blocks) != nil {
+	if !isArray(c) || unmarshal(c, &blocks) != nil {
 		return c
 	}
 	kept := [][]byte{}
