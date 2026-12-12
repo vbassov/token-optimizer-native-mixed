@@ -26,7 +26,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 const (
@@ -95,22 +95,22 @@ func ptFindHeredocs(re *ptThrashRegexps, command string) []ptHeredoc {
 	closing := map[string][]cl{}
 	for _, m := range pyx.ReFindAll(re.closing, command) {
 		delim, _, _, _ := pyx.PyreGroup(m, 1)
-		after := m.Index + m.Length
+		after := m.RuneIndex + m.RuneLength
 		end := after
 		if after < len(rs) && rs[after] == '\n' {
 			end = after + 1
 		}
-		closing[delim] = append(closing[delim], cl{m.Index, end})
+		closing[delim] = append(closing[delim], cl{m.RuneIndex, end})
 	}
 	var out []ptHeredoc
 	consumed := 0
 	for _, m := range openers {
-		if m.Index < consumed {
+		if m.RuneIndex < consumed {
 			continue
 		}
 		delim, _, _, _ := pyx.PyreGroup(m, 1)
 		lineEnd := -1
-		for i := m.Index + m.Length; i < len(rs); i++ {
+		for i := m.RuneIndex + m.RuneLength; i < len(rs); i++ {
 			if rs[i] == '\n' {
 				lineEnd = i
 				break
@@ -128,7 +128,7 @@ func ptFindHeredocs(re *ptThrashRegexps, command string) []ptHeredoc {
 			continue
 		}
 		c := cands[idx]
-		out = append(out, ptHeredoc{m.Index, c.matchEnd, string(rs[m.Index:lineEnd]), string(rs[lineEnd+1 : c.closePos])})
+		out = append(out, ptHeredoc{m.RuneIndex, c.matchEnd, string(rs[m.RuneIndex:lineEnd]), string(rs[lineEnd+1 : c.closePos])})
 		consumed = c.matchEnd
 	}
 	return out

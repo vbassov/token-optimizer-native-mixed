@@ -121,7 +121,7 @@ func ptQEngineAccepts(t *testing.T, c byte, all []rune) []rune {
 	var got []rune
 	m, err := re.FindRunesMatch(all)
 	for ; m != nil && err == nil; m, err = re.FindNextMatch(m) {
-		got = append(got, all[m.Index])
+		got = append(got, all[m.RuneIndex])
 	}
 	if err != nil {
 		t.Fatal(err)

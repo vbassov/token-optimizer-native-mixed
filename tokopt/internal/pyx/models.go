@@ -6,7 +6,7 @@ package pyx
 import (
 	"strings"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 // PtQLower is str.lower().

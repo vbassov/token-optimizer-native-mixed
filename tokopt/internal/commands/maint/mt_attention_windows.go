@@ -62,7 +62,7 @@ func mtParseSections(path string) []*mtSection {
 		return []*mtSection{{title: PathName(path), content: text, chars: int64(len(rs)), lines: pyx.SplitLines(text)}}
 	}
 	var out []*mtSection
-	if first := ms[0].Index; first > 0 {
+	if first := ms[0].RuneIndex; first > 0 {
 		pre := string(rs[:first])
 		if pyx.StripSpace(pre) != "" {
 			out = append(out, &mtSection{title: "(preamble)", content: pre, chars: int64(first), lines: pyx.SplitLines(pre)})
@@ -71,13 +71,13 @@ func mtParseSections(path string) []*mtSection {
 	for i, m := range ms {
 		end := len(rs)
 		if i+1 < len(ms) {
-			end = ms[i+1].Index
+			end = ms[i+1].RuneIndex
 		}
-		content := string(rs[m.Index:end])
+		content := string(rs[m.RuneIndex:end])
 		out = append(out, &mtSection{
 			title:   pyx.StripSpace(m.GroupByNumber(2).String()),
 			content: content,
-			chars:   int64(end - m.Index),
+			chars:   int64(end - m.RuneIndex),
 			lines:   pyx.SplitLines(content),
 		})
 	}

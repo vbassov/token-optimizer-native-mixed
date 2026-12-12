@@ -8,7 +8,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"

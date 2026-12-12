@@ -360,8 +360,8 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 				continue
 			}
 			start := 0
-			if cue.Index+cue.Length > 300 {
-				start = max(0, cue.Index-60)
+			if cue.RuneIndex+cue.RuneLength > 300 {
+				start = max(0, cue.RuneIndex-60)
 			}
 			prefix := ""
 			if start != 0 {

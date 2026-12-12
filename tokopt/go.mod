@@ -4,6 +4,7 @@ go 1.27
 
 require (
 	github.com/dlclark/regexp2 v1.12.0
+	github.com/dlclark/regexp2/v2 v2.14.0
 	github.com/goccy/go-json v0.12.0
 	github.com/klauspost/compress v1.20.5
 	github.com/ncruces/go-sqlite3 v0.38.1

@@ -12,7 +12,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 type ptMiscRegexps struct {

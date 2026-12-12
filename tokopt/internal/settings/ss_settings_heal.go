@@ -367,8 +367,8 @@ func ssScanForCredentials(text string) bool {
 		last := 0
 		var segments []string
 		for _, m := range ms {
-			if m.Index > last {
-				segments = append(segments, string(rs[last:m.Index]))
+			if m.RuneIndex > last {
+				segments = append(segments, string(rs[last:m.RuneIndex]))
 			}
 			ph := m.String()
 			interior := ph[len(redact.PlaceholderOpen) : len(ph)-1]
@@ -378,7 +378,7 @@ func ssScanForCredentials(text string) bool {
 					return true
 				}
 			}
-			last = m.Index + m.Length
+			last = m.RuneIndex + m.RuneLength
 		}
 		if last < len(rs) {
 			segments = append(segments, string(rs[last:]))

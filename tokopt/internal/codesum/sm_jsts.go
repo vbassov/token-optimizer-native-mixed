@@ -15,7 +15,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 var smJSMethodSkip = map[string]bool{"if": true, "for": true, "while": true, "switch": true, "catch": true, "constructor": true}

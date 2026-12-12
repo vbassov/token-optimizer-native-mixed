@@ -15,8 +15,8 @@ package pyx
 //   - \Z is .NET \z (.NET \Z also matches before a final newline). "$" without
 //     re.M is (?=\n?\z), with re.M (?=\n|\z); "^" is \A or (?<![^\n]);
 //     "." is [^\n] (or any character under re.S).
-//   - re.IGNORECASE never reaches regexp2 (whose folding is .NET's invariant
-//     ToLower). Each cased literal / class member is expanded into the exact
+//   - re.IGNORECASE never reaches regexp2 (whose folding is not CPython's:
+//     .NET's invariant ToLower in v1, Go's simple folding in v2). Each cased literal / class member is expanded into the exact
 //     set CPython matches: c matches p when lower(c) == lower(p), plus
 //     CPython's case-fix table for ASCII (i ~ I ~ U+0130 ~ U+0131,
 //     s ~ S ~ U+017F, k ~ K ~ U+212A). Patterns that contain U+0131 or U+017F
@@ -36,10 +36,10 @@ package pyx
 //     group with itself), the inline (?a) / (?L) flags, \N{...}, and
 //     captures or backreferences inside a lookbehind.
 //
-// Match offsets (Match.Index / Length, Group.Index / Length) are rune (code
-// point) indices into the subject, exactly like Python str indices (Go strings
-// cannot hold lone surrogates, so the two always agree). RuneSlice cuts a
-// string by such indices.
+// Match offsets (Match.RuneIndex / RuneLength, Group.RuneIndex / RuneLength)
+// are rune (code point) indices into the subject, exactly like Python str
+// indices (Go strings cannot hold lone surrogates, so the two always agree).
+// RuneSlice cuts a string by such indices.
 //
 // No match timeout is set by default (Python has none). A caller may set
 // MatchTimeout on a compiled pattern before its first use (credential
@@ -63,7 +63,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"golang.org/x/text/unicode/rangetable"
@@ -99,7 +99,7 @@ func ReCompile(pattern string, flags int) (*regexp2.Regexp, error) {
 	if err != nil {
 		return nil, err
 	}
-	re, err := regexp2.Compile(src, regexp2.None)
+	re, err := Re2Compile(src)
 	if err != nil {
 		return nil, fmt.Errorf("pyre: regexp2 rejected the translation of %q: %w", pattern, err)
 	}
@@ -107,6 +107,15 @@ func ReCompile(pattern string, flags int) (*regexp2.Regexp, error) {
 		return nil, err
 	}
 	return re, nil
+}
+
+// Re2Compile compiles an already translated pattern the way every tokopt
+// regex is compiled: no options, and no cap on the backtracking stack.
+// regexp2 v2 caps it at 100000 slots by default and fails the match past
+// that; v1 (and Python) have no cap, so a deep but legitimate match must not
+// turn into an error (which callers read as a timeout).
+func Re2Compile(src string) (*regexp2.Regexp, error) {
+	return regexp2.Compile(src, regexp2.None, regexp2.OptionMaxBacktrackingStackSize(-1))
 }
 
 // MustPy is ReCompile that panics, for package-level variables.
@@ -203,7 +212,7 @@ func PyreVariant(re *regexp2.Regexp, k int) *regexp2.Regexp {
 		case pyreVarFull:
 			src = `\G(?:` + src + `)\z`
 		}
-		if v, err := regexp2.Compile(src, regexp2.None); err == nil {
+		if v, err := Re2Compile(src); err == nil {
 			v.MatchTimeout = re.MatchTimeout
 			pv.re[k] = v
 		}
@@ -276,8 +285,8 @@ func PyreFindAllRunes(re *regexp2.Regexp, rs []rune) ([]*regexp2.Match, error) {
 			break
 		}
 		out = append(out, m)
-		end := m.Index + m.Length
-		adv = m.Length == 0
+		end := m.RuneIndex + m.RuneLength
+		adv = m.RuneLength == 0
 		pos = end
 	}
 	return out, nil
@@ -308,12 +317,12 @@ func PyreSubRunes(re *regexp2.Regexp, rs []rune, repl func(m *regexp2.Match) str
 		if out == nil {
 			out = make([]rune, 0, len(rs)+64)
 		}
-		out = append(out, rs[last:m.Index]...)
+		out = append(out, rs[last:m.RuneIndex]...)
 		for _, r := range repl(m) {
 			out = append(out, r)
 		}
-		last = m.Index + m.Length
-		adv = m.Length == 0
+		last = m.RuneIndex + m.RuneLength
+		adv = m.RuneLength == 0
 		pos = last
 		n++
 	}
@@ -346,7 +355,7 @@ func ReSplit(re *regexp2.Regexp, s string) []string {
 		if err != nil || m == nil {
 			break
 		}
-		out = append(out, string(rs[last:m.Index]))
+		out = append(out, string(rs[last:m.RuneIndex]))
 		for g := 1; g <= ngroups; g++ {
 			gr := m.GroupByNumber(g)
 			if gr == nil || len(gr.Captures) == 0 {
@@ -355,8 +364,8 @@ func ReSplit(re *regexp2.Regexp, s string) []string {
 				out = append(out, gr.String())
 			}
 		}
-		end := m.Index + m.Length
-		adv = m.Length == 0
+		end := m.RuneIndex + m.RuneLength
+		adv = m.RuneLength == 0
 		last, pos = end, end
 	}
 	return append(out, string(rs[last:]))
@@ -368,7 +377,7 @@ func PyreGroup(m *regexp2.Match, n int) (s string, start, end int, ok bool) {
 	if g == nil || len(g.Captures) == 0 {
 		return "", -1, -1, false
 	}
-	return g.String(), g.Index, g.Index + g.Length, true
+	return g.String(), g.RuneIndex, g.RuneIndex + g.RuneLength, true
 }
 
 // ---- Unicode risk checks ----------------------------------------------------------

@@ -14,7 +14,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 // ptCredentialPatterns is credential_patterns.PATTERNS_ONLY (the built-ins,

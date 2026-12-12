@@ -25,7 +25,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"

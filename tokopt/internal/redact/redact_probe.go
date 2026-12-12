@@ -14,6 +14,12 @@ package redact
 // whole probe is bounded by about 3 x 2 s. The shared compiled pattern that
 // redaction uses never carries a timeout.
 //
+// The probe keeps regexp2 v1 while matching runs on v2. v2's optimizer
+// removes some catastrophic backtracking outright: \w*\w*\w*\w*\w*\w*Q, which
+// CPython and v1 reject as timed out, runs in microseconds on v2 and would be
+// accepted, changing which custom patterns redact. v1 has no such rewrite, so
+// its verdicts stay those of a plain backtracking engine like CPython's.
+//
 // The verdicts are a measurement, as in Python: a pattern near the budget may
 // pass on one machine and time out on a slower one. They are kept per file
 // hash for the rest of the process (planning loads the state several times)
@@ -33,7 +39,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	regexp2v1 "github.com/dlclark/regexp2"
 )
 
 const (
@@ -230,7 +236,7 @@ func rdProbeCandidates(cands []rdCandidate) ([]rdVerdict, error) {
 // probe string) on a private copy of the translated regex, stopped at the
 // pass deadline. timedOut: the pass budget ran out while it was in flight.
 func rdProbeOne(src string, deadline time.Time) (timedOut bool, err error) {
-	re, err := regexp2.Compile(src, regexp2.None)
+	re, err := regexp2v1.Compile(src, regexp2v1.None) // v1 on purpose: see the file comment
 	if err != nil {
 		return false, err
 	}

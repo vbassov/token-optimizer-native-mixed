@@ -14,7 +14,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 type ptEmitRe struct {
@@ -115,7 +115,7 @@ func ptIsSearchContext(re *ptEmitRe, feature, tool, command, comp string) bool {
 	if tool == "Bash" && command != "" {
 		s := pyx.StripSpace(command)
 		if m := pyx.ReMatch(re.cdPrefix, s); m != nil {
-			s = pyx.RuneSliceFrom(s, m.Index+m.Length)
+			s = pyx.RuneSliceFrom(s, m.RuneIndex+m.RuneLength)
 		}
 		words := strings.FieldsFunc(s, pyx.IsPySpace)
 		if len(words) > 0 && (ptSearchCmds[words[0]] || (words[0] == "git" && len(words) > 1 && ptIn(words[1], "grep", "ls-files"))) {

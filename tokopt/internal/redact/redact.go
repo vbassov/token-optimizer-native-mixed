@@ -42,7 +42,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 type Pattern struct {
@@ -335,7 +335,7 @@ type rdPiece struct {
 func rdLit(s string) rdPiece  { return rdPiece{lit: s, a: -1} }
 func rdSpan(a, b int) rdPiece { return rdPiece{a: a, b: b} }
 
-func rdWhole(m *regexp2.Match) rdPiece { return rdSpan(m.Index, m.Index+m.Length) }
+func rdWhole(m *regexp2.Match) rdPiece { return rdSpan(m.RuneIndex, m.RuneIndex+m.RuneLength) }
 
 // rdGrp is m.group(n) as a copy of the subject ("" when it did not take part).
 func rdGrp(m *regexp2.Match, n int) rdPiece {
@@ -402,9 +402,9 @@ func (e *Engine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []run
 			}
 			k++
 		}
-		w := c.Index + c.Length
+		w := c.RuneIndex + c.RuneLength
 		if k == kinds || w < lo[k] || w > hi[k] {
-			m, err := pyx.PyreMatchAt(re, rs, c.Index)
+			m, err := pyx.PyreMatchAt(re, rs, c.RuneIndex)
 			if err != nil || m != nil {
 				return m, err
 			}
@@ -416,7 +416,7 @@ func (e *Engine) lineSearch(re, skip *regexp2.Regexp, memo *rdLineMemo, rs []run
 				lo[k], hi[k] = w, nl
 			}
 		}
-		at = c.Index + 1
+		at = c.RuneIndex + 1
 	}
 	return nil, nil
 }
@@ -444,9 +444,9 @@ func (e *Engine) sub(re, skip *regexp2.Regexp, rs []rune, org []int32, repl func
 				oo = make([]int32, 0, len(rs)+64)
 			}
 		}
-		out = append(out, rs[last:m.Index]...)
+		out = append(out, rs[last:m.RuneIndex]...)
 		if org != nil {
-			oo = append(oo, org[last:m.Index]...)
+			oo = append(oo, org[last:m.RuneIndex]...)
 		}
 		for _, p := range repl(m) {
 			if p.a < 0 {
@@ -463,8 +463,8 @@ func (e *Engine) sub(re, skip *regexp2.Regexp, rs []rune, org []int32, repl func
 				oo = append(oo, org[p.a:p.b]...)
 			}
 		}
-		last = m.Index + m.Length
-		adv = m.Length == 0
+		last = m.RuneIndex + m.RuneLength
+		adv = m.RuneLength == 0
 		pos = last
 	}
 	if out == nil {
@@ -588,17 +588,17 @@ func (e *Engine) redactCustomT(rs []rune, org []int32, pats []Pattern) ([]rune, 
 		}
 		last := 0
 		for _, m := range ms {
-			seg, so, err := e.SubWithPlaceholder(p, rs[last:m.Index], rdSlice(org, last, m.Index))
+			seg, so, err := e.SubWithPlaceholder(p, rs[last:m.RuneIndex], rdSlice(org, last, m.RuneIndex))
 			if err != nil {
 				return nil, nil, err
 			}
 			out = append(out, seg...)
-			out = append(out, rs[m.Index:m.Index+m.Length]...)
+			out = append(out, rs[m.RuneIndex:m.RuneIndex+m.RuneLength]...)
 			if org != nil {
 				oo = append(oo, so...)
-				oo = append(oo, org[m.Index:m.Index+m.Length]...)
+				oo = append(oo, org[m.RuneIndex:m.RuneIndex+m.RuneLength]...)
 			}
-			last = m.Index + m.Length
+			last = m.RuneIndex + m.RuneLength
 		}
 		seg, so, err := e.SubWithPlaceholder(p, rs[last:], rdSlice(org, last, len(rs)))
 		if err != nil {
@@ -650,7 +650,7 @@ func (e *Engine) RedactT(text string, command, track bool) (string, []int32, err
 		sentinel = "\x00\x01REDACTED" + SentinelNonce(text) + "\x00\x01"
 		src, srcOrg := cur.runes(), cur.org
 		rs, org, err := e.sub(e.Placeholder, nil, src, srcOrg, func(m *regexp2.Match) []rdPiece {
-			a, b := m.Index, m.Index+m.Length
+			a, b := m.RuneIndex, m.RuneIndex+m.RuneLength
 			ph, pho, err := e.cleanInteriorT(src[a:b], rdSlice(srcOrg, a, b), custom.Patterns)
 			if err != nil && ferr == nil {
 				ferr = err
@@ -777,7 +777,7 @@ func (e *Engine) cleanInteriorT(ph []rune, pho []int32, custom []Pattern) ([]run
 	for _, p := range ordered {
 		label := p.Label
 		out, oo, err := e.sub(p.Re, p.Skip, interior, io, func(m *regexp2.Match) []rdPiece {
-			if m.Length == 0 {
+			if m.RuneLength == 0 {
 				return []rdPiece{rdWhole(m)}
 			}
 			return []rdPiece{rdLit(label)}
@@ -802,14 +802,14 @@ func (e *Engine) SubWithPlaceholder(p *Pattern, rs []rune, org []int32) ([]rune,
 	placeholder := PlaceholderOpen + p.Label + "]"
 	if !p.Keep {
 		return e.sub(p.Re, p.Skip, rs, org, func(m *regexp2.Match) []rdPiece {
-			if m.Length == 0 {
+			if m.RuneLength == 0 {
 				return []rdPiece{rdWhole(m)}
 			}
 			return []rdPiece{rdLit(placeholder)}
 		})
 	}
 	return e.sub(p.Re, p.Skip, rs, org, func(m *regexp2.Match) []rdPiece {
-		ms, me := m.Index, m.Index+m.Length
+		ms, me := m.RuneIndex, m.RuneIndex+m.RuneLength
 		g := m.GroupByName("keep")
 		if g == nil || len(g.Captures) == 0 {
 			if ms == me {
@@ -817,7 +817,7 @@ func (e *Engine) SubWithPlaceholder(p *Pattern, rs []rune, org []int32) ([]rune,
 			}
 			return []rdPiece{rdLit(placeholder)}
 		}
-		ks, ke := g.Index, g.Index+g.Length
+		ks, ke := g.RuneIndex, g.RuneIndex+g.RuneLength
 		if ks == ms && ke == me {
 			return []rdPiece{rdWhole(m)}
 		}
@@ -1006,7 +1006,7 @@ func (e *Engine) assignments(text []rune, org []int32) ([]rune, []int32, error) 
 				oo = append(oo, -1)
 			}
 		}
-		copied = m.Index + m.Length
+		copied = m.RuneIndex + m.RuneLength
 		pos = copied
 	}
 	if out == nil {

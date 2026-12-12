@@ -27,7 +27,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 const (
@@ -275,7 +275,7 @@ func detcBlankLiterals(text string, maxChars int) string {
 	text = pyx.ReSub(re.envSecret, text, func(m *regexp2.Match) string { return detcGroup(m, 1) + "=<secret>" }, 0)
 	text = detcScrubSecrets(text)
 	text = pyx.ReSub(re.quoted, text, func(m *regexp2.Match) string {
-		if m.Length > 80 {
+		if m.RuneLength > 80 {
 			return "<str:long>"
 		}
 		return "<str>"
@@ -295,8 +295,8 @@ func detcBlankLiterals(text string, maxChars int) string {
 // detcNormalise is normalise_command(text, max_chars=maxChars) for a str.
 func detcNormalise(text string, maxChars int) string {
 	text = pyx.RuneHead(text, maxChars*4)
-	if m := pyx.ReSearch(detcRe().heredoc, text); m != nil && m.Index > 0 {
-		text = pyx.RuneSlice(text, 0, m.Index)
+	if m := pyx.ReSearch(detcRe().heredoc, text); m != nil && m.RuneIndex > 0 {
+		text = pyx.RuneSlice(text, 0, m.RuneIndex)
 	}
 	return detcBlankLiterals(text, maxChars)
 }
@@ -393,7 +393,7 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 		if family == "" {
 			continue
 		}
-		pos := m.Index + m.Length
+		pos := m.RuneIndex + m.RuneLength
 		for {
 			w := detcMatchAt(re.word, rs, pos)
 			if w == nil {
@@ -403,7 +403,7 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 			if !strings.HasPrefix(flag, "-") || flag == "-" || flag == "--" {
 				break
 			}
-			pos = w.Index + w.Length
+			pos = w.RuneIndex + w.RuneLength
 			if detcInlineFlag(family, flag) {
 				if b := detcMatchAt(re.word, rs, pos); b != nil {
 					g, bs, be, _ := pyx.PyreGroup(b, 1)
@@ -423,10 +423,10 @@ func detcSplitInline(text string) (head, body string, ok bool) {
 	if h == nil {
 		return "", "", false
 	}
-	if detcLauncherOfSegment(detcLastSplit(re.segSplit, string(rs[:h.Index]))) == "" {
+	if detcLauncherOfSegment(detcLastSplit(re.segSplit, string(rs[:h.RuneIndex]))) == "" {
 		return "", "", false
 	}
-	hend := h.Index + h.Length
+	hend := h.RuneIndex + h.RuneLength
 	if h.String() == "<<<" {
 		b := detcMatchAt(re.word, rs, hend)
 		if b == nil {

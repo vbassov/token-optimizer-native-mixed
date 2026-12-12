@@ -66,7 +66,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 const (
@@ -520,7 +520,7 @@ func rdCompileCustom(regex string, ic bool) (*regexp2.Regexp, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	re, err := regexp2.Compile(src, regexp2.None)
+	re, err := pyx.Re2Compile(src)
 	if err != nil {
 		return nil, 0, fmt.Errorf("pyre: regexp2 rejected the translation of %q: %w", regex, err)
 	}
@@ -563,9 +563,9 @@ func rdBroadness(re *regexp2.Regexp) (string, bool) {
 	}
 	covered, limit := 0, float64(len(sample))*0.5
 	for _, m := range ms {
-		width := m.Length
+		width := m.RuneLength
 		if g := m.GroupByName("keep"); g != nil && len(g.Captures) > 0 {
-			width -= g.Length
+			width -= g.RuneLength
 		}
 		if width <= 1 {
 			return "matches single characters; too broad to be a credential shape", true

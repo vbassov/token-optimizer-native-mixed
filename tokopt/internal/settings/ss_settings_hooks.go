@@ -27,7 +27,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 // ---- hook identity --------------------------------------------------------------
@@ -577,13 +577,13 @@ func ssMigrateStatuslineToStable(c *SsCtx) (bool, error) {
 		return false, nil
 	}
 	rs := []rune(cmd)
-	old := string(rs[m.Index : m.Index+m.Length])
+	old := string(rs[m.RuneIndex : m.RuneIndex+m.RuneLength])
 	if old == stable {
 		return false, nil
 	}
 	var newCmd string
 	if strings.Contains(cmd, `\`) {
-		newCmd = string(rs[:m.Index]) + stable + string(rs[m.Index+m.Length:])
+		newCmd = string(rs[:m.RuneIndex]) + stable + string(rs[m.RuneIndex+m.RuneLength:])
 	} else {
 		newCmd = strings.ReplaceAll(cmd, old, stable)
 	}

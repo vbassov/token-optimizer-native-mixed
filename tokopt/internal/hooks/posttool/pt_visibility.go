@@ -18,7 +18,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 type ptVisRegexps struct {
@@ -323,7 +323,7 @@ func ptHiddenNos(rawLines []string, shown string) []int {
 // ptReplaceMatch replaces the rune span of m in s.
 func ptReplaceMatch(s string, m *regexp2.Match, repl string) string {
 	rs := []rune(s)
-	return string(rs[:m.Index]) + repl + string(rs[m.Index+m.Length:])
+	return string(rs[:m.RuneIndex]) + repl + string(rs[m.RuneIndex+m.RuneLength:])
 }
 
 // ptEnforceVisibility is enforce_visibility_and_exact_hidden.

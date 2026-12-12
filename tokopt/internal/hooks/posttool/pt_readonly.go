@@ -15,7 +15,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 var ptReadOnlySingle = map[string]bool{}
@@ -423,14 +423,14 @@ func ptRewriteRegex() bool {
 func ptRewriteEffective(stmt string) string {
 	text := pyx.StripSpace(stmt)
 	if m := pyx.ReMatch(ptLeadAssignRe, text); m != nil {
-		text = pyx.RuneSliceFrom(text, m.Index+m.Length)
+		text = pyx.RuneSliceFrom(text, m.RuneIndex+m.RuneLength)
 	}
 	if strings.HasPrefix(text, "git") && pyx.ReMatch(ptGitCStartRe, text) != nil {
 		m := pyx.ReMatch(ptGitCRe, text)
 		if m == nil {
 			return ""
 		}
-		text = "git" + pyx.RuneSliceFrom(text, m.Index+m.Length)
+		text = "git" + pyx.RuneSliceFrom(text, m.RuneIndex+m.RuneLength)
 	}
 	return pyx.StripSpace(text)
 }

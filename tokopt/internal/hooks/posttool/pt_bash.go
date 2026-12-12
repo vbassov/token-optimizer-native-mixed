@@ -28,7 +28,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dlclark/regexp2/v2"
 )
 
 const ptMainAgentSentinel = "__main_agent__"
@@ -224,7 +224,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 				return nil, false
 			}
 			exitCode, exitNonZero = ptParseExit(digits), nz
-			stdout = pyx.RuneSliceFrom(r, m.Index+m.Length)
+			stdout = pyx.RuneSliceFrom(r, m.RuneIndex+m.RuneLength)
 		} else {
 			stdout = r
 		}
