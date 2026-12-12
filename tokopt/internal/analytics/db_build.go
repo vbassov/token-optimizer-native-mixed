@@ -91,6 +91,9 @@ func DbBuild(c *dbcore.Ctx, only []string) (*DbBuilt, error) {
 			fmt.Fprintf(os.Stderr, "timing compute-cache-maintain %.2fs\n", time.Since(start).Seconds())
 		}
 	}()
+	// The build's stores share short transactions (committed before the
+	// maintenance above runs).
+	defer transcript.ComputeCacheBatch()()
 	if p := os.Getenv("TOKEN_OPTIMIZER_DASHBOARD_CPUPROFILE"); p != "" {
 		if f, err := os.Create(p); err == nil && pprof.StartCPUProfile(f) == nil {
 			defer func() { pprof.StopCPUProfile(); f.Close() }()

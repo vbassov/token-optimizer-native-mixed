@@ -7,9 +7,10 @@ package transcript
 // costs about 2 ms, as much as recomputing many results. It is its own file,
 // not dashboard-cache.db, because the dashboard build holds one write
 // transaction on that one for the whole build, and hooks store results here
-// while a build runs. Every store is its own short transaction; a writer waits
-// at most computeCacheBusy for another one, and any SQLite error is a miss
-// (lookup) or a skipped store.
+// while a build runs. Every store is its own short transaction (the dashboard
+// build batches its stores into transactions of at most computeBatchWindow);
+// a writer waits at most computeCacheBusy for another one, and any SQLite
+// error is a miss (lookup) or a skipped store.
 //
 // Layout 2 (user_version 2):
 //   - data is zstd-compressed (projections are JSON lines, 5-10x smaller);
@@ -38,6 +39,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -109,6 +111,77 @@ type computeStore struct {
 	mu   sync.Mutex // one connection: calls from several goroutines take turns
 	c    *sqlite3.Conn
 	tabs map[string]*computeTable
+	// The open batch transaction (ComputeCacheBatch): its stored bytes and the
+	// timer that commits it.
+	inTx    bool
+	txBytes int64
+	txTimer *time.Timer
+}
+
+// Batched stores (the dashboard build only, ComputeCacheBatch): the stores
+// share one write transaction, committed computeBatchWindow after it began
+// (other writers, hooks among them, wait at most about that long for the
+// lock), once computeBatchBytes are stored in it (the dirty pages are bounded:
+// SQLite spills them to the WAL, nothing waits in Go memory), and before any
+// other transaction, the maintenance or the close. One commit per row made a
+// cold build commit thousands of times. A process that dies with a batch open
+// loses those rows only: they are rebuilt at the next miss.
+const (
+	computeBatchWindow = 100 * time.Millisecond
+	computeBatchBytes  = 8 << 20
+)
+
+var computeBatching atomic.Bool
+
+// ComputeCacheBatch batches the stores of this process until the returned
+// stop runs; stop commits what is pending.
+func ComputeCacheBatch() (stop func()) {
+	computeBatching.Store(true)
+	return func() {
+		computeBatching.Store(false)
+		if s := ComputeDB; s != nil {
+			s.mu.Lock()
+			s.commitLocked()
+			s.mu.Unlock()
+		}
+	}
+}
+
+// commitLocked commits the open batch, if any (s.mu held). A failed commit
+// rolls back: those rows are only cache.
+func (s *computeStore) commitLocked() {
+	if !s.inTx {
+		return
+	}
+	s.inTx, s.txBytes = false, 0
+	if s.txTimer != nil {
+		s.txTimer.Stop()
+		s.txTimer = nil
+	}
+	if s.c == nil {
+		return
+	}
+	if s.c.Exec("COMMIT") != nil {
+		_ = s.c.Exec("ROLLBACK")
+	}
+}
+
+// beginLocked opens a batch transaction when batching is on and none is open
+// (s.mu held). False: the store runs on its own, as without batching.
+func (s *computeStore) beginLocked() bool {
+	if s.inTx {
+		return true
+	}
+	if !computeBatching.Load() || s.c.Exec("BEGIN IMMEDIATE") != nil {
+		return false
+	}
+	s.inTx, s.txBytes = true, 0
+	s.txTimer = time.AfterFunc(computeBatchWindow, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.commitLocked()
+	})
+	return true
 }
 
 type computeTable struct {
@@ -220,6 +293,7 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 	if s.c == nil {
 		return 0
 	}
+	s.commitLocked()
 	// A row stored since the old file was put aside is newer: it stays.
 	put, _, err := s.c.Prepare("INSERT OR IGNORE INTO projections" +
 		" (key, kind, ver, path, size, mtime, used, bytes, deps, data) VALUES (?,?,?,?,?,?,?,?,?,?)")
@@ -437,6 +511,7 @@ func (s *computeStore) close() {
 	if s == nil || s.c == nil {
 		return
 	}
+	s.commitLocked()
 	for _, t := range s.tabs {
 		for _, st := range []*sqlite3.Stmt{t.get, t.put, t.touch} {
 			if st != nil {
@@ -517,6 +592,7 @@ func (s *computeStore) store(t string, row computeRow, size, mtime int64, deps, 
 	if s.c == nil {
 		return
 	}
+	batched := s.beginLocked()
 	st := s.tabs[t].put
 	if st.BindText(1, row.key) == nil && st.BindText(2, row.kind) == nil && st.BindInt64(3, int64(row.ver)) == nil &&
 		st.BindText(4, row.path) == nil && st.BindInt64(5, size) == nil && st.BindInt64(6, mtime) == nil &&
@@ -525,6 +601,11 @@ func (s *computeStore) store(t string, row computeRow, size, mtime int64, deps, 
 		_ = st.Exec()
 	}
 	_ = st.Reset()
+	if batched {
+		if s.txBytes += stored; s.txBytes >= computeBatchBytes {
+			s.commitLocked()
+		}
+	}
 }
 
 // ---- maintenance -------------------------------------------------------------------
@@ -562,6 +643,7 @@ func (s *computeStore) maintain(now time.Time, maxBytes int64) (st computeMainta
 	if s.c == nil {
 		return
 	}
+	s.commitLocked()
 	n := now.Unix()
 	if last, ok := platform.CacheDBInt(s.c, "SELECT v FROM meta WHERE k='paths'"); ok && (last > n || n-last >= int64(computePathsEvery/time.Second)) {
 		st.missing = s.dropMissing(n)

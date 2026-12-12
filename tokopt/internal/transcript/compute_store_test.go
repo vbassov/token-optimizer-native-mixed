@@ -346,6 +346,105 @@ func TestComputeStoreDropMissing(t *testing.T) {
 	}
 }
 
+// Batched stores (the dashboard build) reach the file through the timer, the
+// byte cap, the maintenance, stop and close: another connection then sees
+// every row once, and its writer gets the lock without the batch ending
+// first. Without batching each store commits on its own.
+func TestComputeStoreBatch(t *testing.T) {
+	root := t.TempDir()
+	s := computeTestStore(t, root)
+	other := platform.CacheDBOpen(filepath.Join(root, ComputeCacheName), 2*time.Second)
+	if other == nil {
+		t.Fatal("second connection")
+	}
+	defer func() { _ = other.Close() }()
+	seen := func() int64 {
+		v, ok := platform.CacheDBInt(other, "SELECT COUNT(*) FROM results")
+		if !ok {
+			t.Fatal("count from the other connection")
+		}
+		return v
+	}
+	open := func() bool { s.mu.Lock(); defer s.mu.Unlock(); return s.inTx }
+	src := filepath.Join(root, "x.jsonl") // exists: the maintenance keeps its rows
+	if err := os.WriteFile(src, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	put := func(key string, data []byte) {
+		s.store("results", computeRow{key: key, kind: "session", ver: ScanVerSession, path: src}, 1, 1, nil, data)
+	}
+	stop := ComputeCacheBatch()
+	defer func() {
+		if stop != nil {
+			stop()
+		}
+	}()
+	saved := ComputeDB
+	ComputeDB = s // stop commits the process's store
+	defer func() { ComputeDB = saved }()
+
+	put("timer", []byte("{}"))
+	if !open() || seen() != 0 {
+		t.Fatalf("first store: batch open %v, %d rows visible", open(), seen())
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for seen() != 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if seen() != 1 || open() {
+		t.Fatalf("timer: %d rows visible, batch open %v", seen(), open())
+	}
+
+	big := make([]byte, computeBatchBytes) // incompressible: over the cap alone
+	x := uint32(7)
+	for i := range big {
+		x ^= x << 13
+		x ^= x >> 17
+		x ^= x << 5
+		big[i] = byte(x)
+	}
+	put("cap", big)
+	if open() || seen() != 2 {
+		t.Fatalf("byte cap: batch open %v, %d rows visible", open(), seen())
+	}
+
+	put("maintain", []byte("{}"))
+	if st := s.maintain(time.Now(), 1<<40); open() || seen() != 3 || st.evicted != 0 {
+		t.Fatalf("maintain: batch open %v, %d rows visible, %+v", open(), seen(), st)
+	}
+
+	put("writer", []byte("{}"))
+	if err := other.Exec("BEGIN IMMEDIATE; INSERT INTO meta VALUES ('w', 1); COMMIT"); err != nil {
+		t.Fatalf("a writer waiting on the batch: %v", err)
+	}
+	if seen() != 4 {
+		t.Fatalf("writer: %d rows visible", seen())
+	}
+
+	put("stop", []byte("{}"))
+	stop()
+	stop = nil
+	if open() || seen() != 5 {
+		t.Fatalf("stop: batch open %v, %d rows visible", open(), seen())
+	}
+	put("plain", []byte("{}"))
+	if open() || seen() != 6 {
+		t.Fatalf("no batching: batch open %v, %d rows visible", open(), seen())
+	}
+
+	stop = ComputeCacheBatch()
+	put("close", []byte("{}"))
+	s.mu.Lock()
+	s.close()
+	s.mu.Unlock()
+	if seen() != 7 {
+		t.Fatalf("close: %d rows visible", seen())
+	}
+	if n, _ := platform.CacheDBInt(other, "SELECT COUNT(DISTINCT key) FROM results"); n != 7 {
+		t.Fatalf("%d distinct keys of 7 rows", n)
+	}
+}
+
 // Free pages are given back to the disk once they are a large share of it.
 func TestComputeStoreVacuum(t *testing.T) {
 	root := t.TempDir()
