@@ -818,6 +818,10 @@ func dbEffectEvidence(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, paths 
 		}
 		pending = append(pending, pend{p, size, mtime})
 	}
+	// Scan first, write after: an INSERT opens the write transaction, and
+	// holding it across transcript scans (up to the whole budget) made hook
+	// writers time out and spool or drop their rows.
+	var rows [][]any
 	for _, pd := range pending {
 		if ledger.Monotonic(e) > deadline {
 			break
@@ -829,15 +833,19 @@ func dbEffectEvidence(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, paths 
 		days := scan.daysObj()
 		out[pd.path] = &dbEffectEv{scan.markers, scan.injections, scan.restore, days}
 		if writable && !ledger.ColTSNeedsResume(pd.path) {
-			_, err := db.Exec("INSERT OR REPLACE INTO to_session_evidence VALUES (?,?,?,?,?,?,?,?,?)",
-				pd.path, pd.size, pd.mtime, int64(dbEffectScannerVersion), scan.markers, scan.injections,
-				scan.restore, pyx.Dumps(days, true, false), DbSmallNaive(c).Format("2006-01-02T15:04:05"))
-			if err != nil {
-				if store.ColDBErr(err) == nil {
-					pyx.Fail("db_effect_cache_insert")
-				}
-				writable = false
+			rows = append(rows, []any{pd.path, pd.size, pd.mtime, int64(dbEffectScannerVersion), scan.markers,
+				scan.injections, scan.restore, pyx.Dumps(days, true, false),
+				DbSmallNaive(c).Format("2006-01-02T15:04:05")})
+		}
+	}
+	for _, row := range rows {
+		_, err := db.Exec("INSERT OR REPLACE INTO to_session_evidence VALUES (?,?,?,?,?,?,?,?,?)", row...)
+		if err != nil {
+			if store.ColDBErr(err) == nil {
+				pyx.Fail("db_effect_cache_insert")
 			}
+			writable = false
+			break
 		}
 	}
 	if writable {
