@@ -668,8 +668,17 @@ func dbTrendsProject(v any) string {
 }
 
 // dbTrendsQualityFields are the four quality keys of a session detail (the per-session quality
-// cache of the current score version, else unmeasured).
+// cache of the current score version, else unmeasured). A session has a detail per day and the
+// trends query runs three times per build: each cache file is read once per build (the build
+// itself never writes one), and only the four keys are kept.
 func dbTrendsQualityFields(c *dbcore.Ctx, jsonlPath any) pyx.Dict {
+	if p, ok := jsonlPath.(string); ok && p != "" {
+		return c.Memo("db_trends.quality_fields:"+p, func() any { return dbTrendsQualityFieldsRead(c, jsonlPath) }).(pyx.Dict)
+	}
+	return dbTrendsQualityFieldsRead(c, jsonlPath)
+}
+
+func dbTrendsQualityFieldsRead(c *dbcore.Ctx, jsonlPath any) pyx.Dict {
 	qc := pyx.Dict{}
 	name := ""
 	switch p := jsonlPath.(type) {
