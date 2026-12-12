@@ -416,10 +416,12 @@ func checkpointsLatestKept(e *platform.Env, cps, prune []PtQCheckpoint) map[stri
 	return keep
 }
 
-// CleanupQualityCache is _cleanup_quality_cache().
+// CleanupQualityCache is _cleanup_quality_cache(). A dry run only reads the
+// setting (where an unreadable value hands off or warns): the rest removes
+// files or nothing.
 func CleanupQualityCache(e *platform.Env, dry bool) {
 	days := IntEnv(e, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7)
-	if days <= 0 {
+	if days <= 0 || dry {
 		return
 	}
 	entries, err := os.ReadDir(e.CacheDir)
@@ -442,21 +444,34 @@ func CleanupQualityCache(e *platform.Env, dry bool) {
 			continue
 		}
 		path := filepath.Join(e.CacheDir, en.Name())
-		st, err := os.Stat(path)
+		st, err := ptQEntryStat(en, path)
 		if err != nil {
 			continue
 		}
-		if float64(st.ModTime().UnixNano())/1e9 < cutoff && !dry {
+		if float64(st.ModTime().UnixNano())/1e9 < cutoff {
 			_ = os.Remove(path)
 		}
 	}
 }
 
-// RotateCheckpointEvents is _rotate_checkpoint_events().
+// ptQEntryStat is os.Stat(path) for a directory entry: a plain file's info
+// comes from the listing (no syscall on Windows); a link or other reparse
+// point is followed by os.Stat, as before.
+func ptQEntryStat(en os.DirEntry, path string) (os.FileInfo, error) {
+	if en.Type().IsRegular() {
+		if info, err := en.Info(); err == nil {
+			return info, nil
+		}
+	}
+	return os.Stat(path)
+}
+
+// RotateCheckpointEvents is _rotate_checkpoint_events(). A dry run only reads
+// the setting (see CleanupQualityCache): rotating writes or does nothing.
 func RotateCheckpointEvents(e *platform.Env, dry bool) {
 	limit := IntEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)
-	if limit <= 0 {
-		return // no limit: Python's lines[-0:] keeps every line
+	if limit <= 0 || dry {
+		return // limit <= 0 is no limit: Python's lines[-0:] keeps every line
 	}
 	file := CheckpointEventLog(e)
 	st, err := os.Stat(file)
@@ -470,9 +485,6 @@ func RotateCheckpointEvents(e *platform.Env, dry bool) {
 	text := strings.ReplaceAll(strings.ReplaceAll(string(data), "\r\n", "\n"), "\r", "\n")
 	lines := pyx.SplitLines(text)
 	if int64(len(lines)) <= limit {
-		return
-	}
-	if dry {
 		return
 	}
 	keep := lines[int64(len(lines))-limit:]
