@@ -187,7 +187,9 @@ func PluginDataDir() (string, bool) {
 	if m.key != key {
 		m.key, m.haveSn = key, false
 	}
-	m.pd, m.pdOK, m.pdAt, m.havePD = dir, ok, time.Now(), true
+	// A failure (e.g. installed_plugins.json caught mid-replace) is not
+	// kept: the next call retries.
+	m.pd, m.pdOK, m.pdAt, m.havePD = dir, ok, time.Now(), ok
 	m.Unlock()
 	return dir, ok
 }
@@ -255,7 +257,14 @@ func SnapshotDir() (string, bool) {
 	if m.key != key {
 		m.key, m.havePD = key, false
 	}
-	m.snap, m.snapOK, m.snapAt, m.haveSn = dir, ok, time.Now(), true
+	// Built from a memoized PluginDataDir answer, the result is only as
+	// fresh as that answer: age it from there so the TTL bounds the total
+	// staleness. Failures are not kept.
+	at := time.Now()
+	if pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")) == "" && m.havePD && m.key == key && m.pdAt.Before(at) {
+		at = m.pdAt
+	}
+	m.snap, m.snapOK, m.snapAt, m.haveSn = dir, ok, at, ok
 	m.Unlock()
 	return dir, ok
 }
