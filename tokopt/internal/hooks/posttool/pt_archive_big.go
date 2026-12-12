@@ -620,10 +620,10 @@ func ptWriteCompressionEvent(snap string, ev checkpoint.PtCompressionEvent) {
 		return
 	}
 	defer db.Close()
-	for _, st := range []string{"PRAGMA busy_timeout=50", "PRAGMA synchronous=NORMAL"} {
-		if _, err := db.Exec(st); err != nil {
-			return
-		}
+	// busy_timeout=50: SQLConnect set it. synchronous=NORMAL stays explicit:
+	// SQLConnect sets it only on a database in WAL.
+	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
+		return
 	}
 	// A locked trends.db queues the row for collect (trends_spool.go).
 	if err := store.TrendsWriteRows(db, row); err != nil {

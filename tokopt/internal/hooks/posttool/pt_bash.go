@@ -127,9 +127,8 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 		return
 	}
 	defer db.Close()
-	if _, err := db.Exec("PRAGMA busy_timeout=50"); err != nil {
-		return
-	}
+	// busy_timeout=50: SQLConnect set it. synchronous=NORMAL stays explicit:
+	// SQLConnect sets it only on a database in WAL.
 	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return
 	}

@@ -209,8 +209,9 @@ func ColConnectTrendsErr(path string) (*platform.SQLDB, error) {
 	// commits, which the next collect writes again. wal_autocheckpoint=1000
 	// (SQLite's default, as colTotalSessions): at 100 collect checkpointed,
 	// an fsync of the database, every few transcripts; journal_size_limit
-	// still cuts the WAL back after each checkpoint.
-	for _, p := range []string{"PRAGMA busy_timeout=5000",
+	// still cuts the WAL back after each checkpoint. The 5 s busy timeout is
+	// SQLConnect's.
+	for _, p := range []string{
 		"PRAGMA wal_autocheckpoint=1000", "PRAGMA journal_size_limit=67108864", "PRAGMA synchronous=NORMAL"} {
 		if _, err := db.Exec(p); err != nil {
 			db.Close()

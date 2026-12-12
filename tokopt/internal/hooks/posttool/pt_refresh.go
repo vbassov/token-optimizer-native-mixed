@@ -101,12 +101,7 @@ func RefreshPlan(filePath string) (*ptRefreshJob, bool) {
 // run is the refresh after get_file_entry returned a row; epoch is what
 // snapshot_reset_epoch returned (nil = "unavailable").
 func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SQLDB, filePath string, row map[string]any, epoch *int64) {
-	purge := func() {
-		_, _ = db.Exec("DELETE FROM file_reads WHERE file_path = ?", filePath)
-		_ = db.Commit()
-		_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
-		_ = db.Commit()
-	}
+	purge := func() { ptPurgeFileRows(db, filePath) }
 	st, err := os.Stat(filePath)
 	if err != nil {
 		purge()
@@ -116,7 +111,8 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SQLDB, filePath string
 	var newFC, newHash string
 	haveNew := false
 	if j.delta {
-		cached, err := db.QueryRow("SELECT * FROM cached_content WHERE file_path = ?", filePath)
+		// Only whether a row exists is used: no need to load its content.
+		cached, err := db.QueryRow("SELECT 1 FROM cached_content WHERE file_path = ?", filePath)
 		if err != nil {
 			purge()
 			return

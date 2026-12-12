@@ -92,10 +92,7 @@ func ptHoldoutStored(snap, sid, decided string, share float64) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	defer db.Close()
-	if _, err := db.Exec("PRAGMA busy_timeout=50"); err != nil {
-		return "", false
-	}
+	defer db.Close() // busy timeout 50 ms: SQLConnect
 	if err := db.Script(ptHoldoutSchema); err != nil {
 		return "", false
 	}

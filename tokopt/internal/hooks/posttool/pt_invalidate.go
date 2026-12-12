@@ -133,6 +133,16 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 	return job, true
 }
 
+// ptPurgeFileRows drops a file's file_reads and cached_content rows (the
+// SessionStore purge of invalidate and refresh) in one transaction: one commit
+// instead of two, and never one row without the other. A failing DELETE is
+// ignored as before; the other still runs.
+func ptPurgeFileRows(db *platform.SQLDB, filePath string) {
+	_, _ = db.Exec("DELETE FROM file_reads WHERE file_path = ?", filePath)
+	_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
+	_ = db.Commit()
+}
+
 func (j *ptInvalidateJob) run(r *quality.PtRun) {
 	if j == nil {
 		return
@@ -159,12 +169,7 @@ func (j *ptInvalidateJob) run(r *quality.PtRun) {
 		return
 	}
 	j.resolveMarkers(r, s, db)
-	purge := func() {
-		_, _ = db.Exec("DELETE FROM file_reads WHERE file_path = ?", j.filePath)
-		_ = db.Commit()
-		_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", j.filePath)
-		_ = db.Commit()
-	}
+	purge := func() { ptPurgeFileRows(db, j.filePath) }
 	row, err := db.QueryRowMap("SELECT * FROM file_reads WHERE file_path = ?", j.filePath)
 	if err != nil {
 		purge()

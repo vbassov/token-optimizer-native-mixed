@@ -160,9 +160,7 @@ func cmOpenOnce(root, dbPath string) (*cmIndex, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec("PRAGMA busy_timeout=3000"); err != nil {
-		return fail(err)
-	}
+	// busy timeout 3000 ms: SQLConnect.
 	if _, err := db.Exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT)"); err != nil {
 		return fail(err)
 	}

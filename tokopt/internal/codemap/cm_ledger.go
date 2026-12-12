@@ -60,9 +60,7 @@ func cmLedger(snap string) (*platform.SQLDB, error) {
 		db.Close()
 		return nil, err
 	}
-	if _, err := db.Exec("PRAGMA busy_timeout=3000"); err != nil {
-		return fail(err)
-	}
+	// busy timeout 3000 ms: SQLConnect.
 	if err := db.Script(PrrCodemapSchema); err != nil {
 		return fail(err)
 	}

@@ -708,9 +708,8 @@ func ptWriteSavingsEvent(snap, eventType string, tokens int64, sid, detail strin
 		}
 	}
 	chmod(dbPath)
-	if _, err := db.Exec("PRAGMA busy_timeout=50"); err != nil {
-		return
-	}
+	// busy_timeout=50: SQLConnect set it. synchronous=NORMAL stays explicit:
+	// SQLConnect sets it only on a database in WAL.
 	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
 		return
 	}
@@ -1106,10 +1105,7 @@ func RunVerify(snap, sid string, verdicts []ptVerdict) {
 	if err != nil {
 		return
 	}
-	defer db.Close()
-	if _, err := db.Exec("PRAGMA busy_timeout=500"); err != nil {
-		return
-	}
+	defer db.Close() // busy timeout 500 ms: SQLConnect
 	if _, err := db.Exec(VerifySchema); err != nil || len(verdicts) == 0 {
 		return
 	}
@@ -1137,10 +1133,7 @@ func ptWriteVerifyRecord(snap, sid, tuid, tool string, orig, rep int, transcript
 	if err != nil {
 		return
 	}
-	defer db.Close()
-	if _, err := db.Exec("PRAGMA busy_timeout=500"); err != nil {
-		return
-	}
+	defer db.Close() // busy timeout 500 ms: SQLConnect
 	if _, err := db.Exec(VerifySchema); err != nil {
 		return
 	}
