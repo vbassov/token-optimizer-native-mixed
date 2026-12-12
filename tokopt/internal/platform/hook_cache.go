@@ -91,11 +91,29 @@ func hookCacheable(st os.FileInfo) bool {
 	return time.Since(st.ModTime()) > 2*time.Second
 }
 
+// hookListingTrusted is how old a file's listed modification time must be
+// for CachedSourceDigest to take its size and time from the directory listing.
+// NTFS refreshes a directory entry's copy of them lazily (when a writing handle
+// closes; for a hard link's other names, when opened through them), so a file
+// still being written can list stale values. Files written in the last ten
+// minutes are the ones that may still be in flux (an install, extract or
+// checkout writing the tree, a writer that reopens a file, an antivirus-slowed
+// copy): they are os.Stat'ed, which reads the file's own record. Older ones
+// are the ~780 untouched files of a settled tree, whose os.Stat cost ~40 ms per
+// hook; the extra cost lands only in the ten minutes after files change. A
+// time in the future (clock skew) counts as recent. Not covered: a file
+// untouched for longer, open for writing right now, lists its old values
+// until the handle closes (measured); the fingerprint then changes and the
+// digest is recomputed, so that staleness ends with the write.
+const hookListingTrusted = 10 * time.Minute
+
 // CachedSourceDigest is SourceDigest(dir) through the cache: the fingerprint
 // is every hashed file's name, size and modification time. The walk's
 // DirEntry.Info supplies them (it lists regular files only, so this is what
-// os.Stat would say); only go.mod and go.sum, added outside the walk, are
-// stat'ed.
+// os.Stat would say once the listing is current); go.mod and go.sum, added
+// outside the walk, and files listed as modified in the last
+// hookListingTrusted are os.Stat'ed. For an unchanged file both give the same
+// values, so the fingerprint bytes do not depend on which one was used.
 func CachedSourceDigest(dir string) (string, bool) {
 	inputs, ok := sourceDigestWalk(dir, true)
 	if !ok {
@@ -104,9 +122,10 @@ func CachedSourceDigest(dir string) (string, bool) {
 	h := sha256.New()
 	cacheable := true
 	buf := make([]byte, 0, 128)
+	now := time.Now()
 	for _, in := range inputs {
 		st := in.info
-		if st == nil {
+		if st == nil || now.Sub(st.ModTime()) < hookListingTrusted {
 			var err error
 			if st, err = os.Stat(filepath.Join(dir, filepath.FromSlash(in.rel))); err != nil {
 				return SourceDigest(dir)
