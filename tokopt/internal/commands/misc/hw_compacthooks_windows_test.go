@@ -130,19 +130,15 @@ func TestHwFossilIsRemovedNotRewritten(t *testing.T) {
 }
 
 // Every command hooks.json ships must be provably ours without the Python
-// module, or the healer would leave copies of it in settings.json.
+// module, or the healer would leave copies of it in settings.json. An
+// exec-form line counts as the shell line setup_all_hooks copies.
 func TestHwShippedContextsCoverHooksJSON(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(testkit.RepoDir(t), "hooks", "hooks.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var doc struct {
-		Hooks map[string][]struct {
-			Matcher string
-			Hooks   []struct{ Type, Command string }
-		}
-	}
-	if err := json.Unmarshal(data, &doc); err != nil {
+	v, err := pyx.Loads(string(data))
+	if err != nil {
 		t.Fatal(err)
 	}
 	parsed, ok := settingspkg.SsHHealParseContexts(settingspkg.RpShippedHookContextsSrc, "SHIPPED_HOOK_CONTEXTS")
@@ -153,11 +149,14 @@ func TestHwShippedContextsCoverHooksJSON(t *testing.T) {
 	for _, x := range settingspkg.SsHHealRenamed(parsed) {
 		have[x] = true
 	}
-	for event, groups := range doc.Hooks {
-		for _, g := range groups {
-			for _, h := range g.Hooks {
-				if !have[settingspkg.SsHHealCtx{Event: event, Matcher: g.Matcher, Typ: h.Type, Cmd: h.Command}] {
-					t.Errorf("%s %q not shipped: %s", event, g.Matcher, h.Command)
+	for _, ev := range pyx.DictGetOr(v.(pyx.Dict), "hooks", nil).(pyx.Dict) {
+		for _, g := range ev.V.([]any) {
+			matcher, _ := pyx.DictGetOr(g.(pyx.Dict), "matcher", "").(string)
+			for _, h := range pyx.DictGetOr(g.(pyx.Dict), "hooks", nil).([]any) {
+				typ, _ := pyx.DictGetOr(h.(pyx.Dict), "type", "").(string)
+				cmd := platform.HookCommand(h.(pyx.Dict), "").(string)
+				if !have[settingspkg.SsHHealCtx{Event: ev.K, Matcher: matcher, Typ: typ, Cmd: cmd}] {
+					t.Errorf("%s %q not shipped: %s", ev.K, matcher, cmd)
 				}
 			}
 		}

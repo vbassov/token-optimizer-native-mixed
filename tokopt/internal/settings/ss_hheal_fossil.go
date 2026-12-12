@@ -419,7 +419,7 @@ func ssHHealProvidesStopFlush(c *SsCtx) bool {
 		}
 		entries, _ := pyx.DictGetOr(grp, "hooks", nil).([]any)
 		for _, h := range entries {
-			if ho, ok := h.(pyx.Dict); ok && ssHHealIsFlush(pyx.DictGetOr(ho, "command", "")) {
+			if ho, ok := h.(pyx.Dict); ok && ssHHealIsFlush(platform.HookCommand(ho, "")) {
 				return true
 			}
 		}

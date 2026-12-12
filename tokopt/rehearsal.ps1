@@ -483,6 +483,7 @@ function New-Case([hashtable]$Set) {
         Name = ''; Kind = 'cmd'; Args = @(); Stdin = ''; Exit = @(0); Writes = @(); Says = ''
         Env = @{}; Script = ''; Timeout = 180; Budget = 0; Setup = $null; Teardown = $null; Fixed = ''
         Trace = ''  # for a hook: the front door's expected answer, when not the normal one
+        Program = ''; ArgList = @()  # for an exec-form hook: run directly, no shell
     }
     foreach ($key in $Set.Keys) { $case[$key] = $Set[$key] }
     $case
@@ -498,12 +499,25 @@ function Get-HookLines([string]$Plugin) {
     foreach ($property in $json.hooks.PSObject.Properties) {
         foreach ($group in $property.Value) {
             foreach ($hook in $group.hooks) {
-                $target = if ($hook.command -match 'hook --root "\$D" (?<t>[^;]+);') { $Matches.t.Trim() } else { $hook.command }
-                [pscustomobject]@{ Event = $property.Name; Target = $target; Command = $hook.command
+                # Exec form ("args" present): Claude Code starts "command" directly,
+                # each element one argument; `hook --root <root>` precedes the target.
+                $argList = if ($hook.PSObject.Properties['args']) { @($hook.args) } else { $null }
+                $target = if ($null -ne $argList) { @($argList | Select-Object -Skip 3) -join ' ' } elseif ($hook.command -match 'hook --root "\$D" (?<t>[^;]+);') { $Matches.t.Trim() } else { $hook.command }
+                [pscustomobject]@{ Event = $property.Name; Target = $target; Command = $hook.command; ArgList = $argList
                     Timeout = [int]$hook.timeout; Used = $false }
             }
         }
     }
+}
+
+#   How a case runs a hooks.json line: an exec-form line starts its program with
+#   its arguments (placeholders filled in at run time); a shell-form line runs as
+#   a bash script, as Claude Code runs it through Git Bash.
+function Get-HookRun($Sandbox, $Line, [string]$Name) {
+    if ($null -ne $Line.ArgList) { return @{ Program = $Line.Command; ArgList = @($Line.ArgList) } }
+    $script = Join-Path $Sandbox.Work $Name
+    Write-Text $script ($Line.Command + "`n")
+    @{ Script = $script }
 }
 
 function Get-HookCases($Sandbox, [object[]]$Lines) {
@@ -580,10 +594,8 @@ function Get-HookCases($Sandbox, [object[]]$Lines) {
         $line = $found[0]
         $line.Used = $true
         $counter++
-        $script = Join-Path $Sandbox.Work "hook$counter.sh"
-        Write-Text $script ($line.Command + "`n")
         New-Case (@{ Name = "hook: $event_ [$($line.Target -replace '^.*/', '')] $label"; Kind = 'hook'
-                Script = $script; Stdin = $payload; Budget = $line.Timeout; Timeout = $line.Timeout + 30 } + $extra)
+                Stdin = $payload; Budget = $line.Timeout; Timeout = $line.Timeout + 30 } + (Get-HookRun $Sandbox $line "hook$counter.sh") + $extra)
     }
     foreach ($line in $Lines | Where-Object { -not $_.Used }) {
         New-Case @{ Name = "hook: $($line.Event) [$($line.Target)]"; Kind = 'static'; Fixed = 'no rehearsal payload for this hooks.json line' }
@@ -636,12 +648,11 @@ function Get-ReleaseCopyCases($Sandbox, [object[]]$Lines) {
         return
     }
     $line = $found[0]
-    $script = Join-Path $Sandbox.Work 'release-copy.sh'
-    Write-Text $script ($line.Command + "`n")
+    $run = Get-HookRun $Sandbox $line 'release-copy.sh'
     $sid = $ProjectSessions.one
     $payload = ConvertTo-Line @{ session_id = $sid; transcript_path = (Join-Path $Sandbox.Transcripts "$sid.jsonl"); cwd = $Sandbox.Project
         hook_event_name = 'CwdChanged'; old_cwd = $Sandbox.Project; new_cwd = $Sandbox.Project }
-    $common = @{ Kind = 'hook'; Script = $script; Stdin = $payload; Budget = $line.Timeout; Timeout = $line.Timeout + 30 }
+    $common = @{ Kind = 'hook'; Stdin = $payload; Budget = $line.Timeout; Timeout = $line.Timeout + 30 } + $run
     # Matching: the usual hook checks (never 'stale', no bootstrap started).
     New-Case (@{ Name = 'release copy: marker matches the sources'
             Setup = { param($sandbox) Set-ReleaseMarker $sandbox }
@@ -882,7 +893,16 @@ function Invoke-Case($Sandbox, $Case) {
     $run = switch ($Case.Kind) {
         'serve' { Invoke-Serve $Sandbox $Case $environment }
         'cmd' { Invoke-Proc $Sandbox.Exe $Case.Args $Case.Stdin $environment $Sandbox.Project $Case.Timeout }
-        default { Invoke-Proc $Sandbox.Bash @($Case.Script.Replace('\', '/')) $Case.Stdin $environment $Sandbox.Project $Case.Timeout }
+        default {
+            if ($Case.Program) {
+                # Claude Code fills the placeholders in as plain strings, no shell.
+                $root = $environment['CLAUDE_PLUGIN_ROOT']
+                $argList = @($Case.ArgList | ForEach-Object { ([string]$_).Replace('${CLAUDE_PLUGIN_ROOT}', $root) })
+                Invoke-Proc $Case.Program.Replace('${CLAUDE_PLUGIN_ROOT}', $root) $argList $Case.Stdin $environment $Sandbox.Project $Case.Timeout
+            } else {
+                Invoke-Proc $Sandbox.Bash @($Case.Script.Replace('\', '/')) $Case.Stdin $environment $Sandbox.Project $Case.Timeout
+            }
+        }
     }
     $leftover = Wait-Detached $Sandbox
     $after = Get-State $Sandbox

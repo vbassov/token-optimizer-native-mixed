@@ -321,7 +321,7 @@ func ssCleanupDuplicatePluginHooks(c *SsCtx) (int, error) {
 				if !isObj {
 					continue
 				}
-				if id := ssIdentityOf(pyx.DictGetOr(ho, "command", "")); id != "" {
+				if id := ssIdentityOf(platform.HookCommand(ho, "")); id != "" {
 					ids[ssDupKey(ev.K, matcher, id)] = true
 				}
 			}
@@ -839,7 +839,8 @@ func ssLiveHookCommands(hj string) []string {
 				if !ok {
 					continue
 				}
-				if s, ok := pyx.DictGetOr(ho, "command", nil).(string); ok && s != "" {
+				// an exec-form line as setup_all_hooks copies it (ss_hset.go)
+				if s, ok := platform.HookCommand(ho, nil).(string); ok && s != "" {
 					out = append(out, s)
 				}
 			}

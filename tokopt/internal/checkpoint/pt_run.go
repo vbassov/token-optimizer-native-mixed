@@ -24,7 +24,12 @@ func StartPtAnswerDeadline(total float64, stderr io.Writer, a *settings.PtAnswer
 	d.Timer = time.AfterFunc(time.Duration(total*float64(time.Second)), func() {
 		_, _ = io.WriteString(stderr, PtDeadlineNotice)
 		if a != nil {
-			Late(a, stdout)
+			// On the timer goroutine, off every recover of the runner: a panic
+			// would exit 2, which an exec-form hook hands to Claude Code.
+			func() {
+				defer func() { _ = recover() }()
+				Late(a, stdout)
+			}()
 		}
 		PtDeadlineExit()
 	})

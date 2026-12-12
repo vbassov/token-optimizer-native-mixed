@@ -62,6 +62,10 @@ func dbTrendsCommands(c *dbcore.Ctx) map[string]bool {
 			if s, ok := settings.SsStructObjVal(x, "command").(string); ok {
 				out[s] = true
 			}
+			// An exec-form line may be logged as its command and args together.
+			if line, ok := platform.HookExecLine(x); ok {
+				out[line] = true
+			}
 			for _, kv := range x {
 				pending = append(pending, kv.V)
 			}

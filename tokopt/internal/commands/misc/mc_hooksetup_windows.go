@@ -133,7 +133,7 @@ func mcHookInstalledRaise(c *settingspkg.SsCtx, settings any) (bool, string) {
 		}
 		found := false
 		mcHookEntries(pyx.DictGetOr(hooks, "SessionEnd", nil), func(_, hook pyx.Dict) {
-			if cmd, ok := pyx.DictGetOr(hook, "command", "").(string); ok && mcSessionEndCommand(cmd) {
+			if cmd, ok := platform.HookCommand(hook, "").(string); ok && mcSessionEndCommand(cmd) {
 				found = true
 			}
 		})
@@ -334,7 +334,7 @@ func mcCompactStatus(c *settingspkg.SsCtx, settings pyx.Dict) []bool {
 				if !isObj {
 					pyx.Fail("hook entry that is not a dict")
 				}
-				cmd, ok := pyx.DictGetOr(hook, "command", "").(string)
+				cmd, ok := platform.HookCommand(hook, "").(string)
 				if !ok {
 					continue
 				}

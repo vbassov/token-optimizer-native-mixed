@@ -7,7 +7,8 @@ This document describes Token Optimizer's hook system for security reviewers and
 ```
 Host platform tool call
   -> Hook event (PreToolUse, PostToolUse, SessionStart, etc.)
-    -> one shell line in hooks.json (finds tokopt/bin/tokopt.exe)
+    -> hooks.json starts tokopt/bin/tokopt.exe directly (exec form),
+       or through one shell line (SessionStart, Stop, synchronous PreCompact)
       -> tokopt hook --root <plugin> <handler>
         -> Consent check (fail-open, reads config.json)
           -> Handler inside the same binary
@@ -15,9 +16,9 @@ Host platform tool call
 ```
 
 **Key properties:**
-- Every hook line ends with `exit 0` (never blocks a tool call, even on errors)
+- The binary exits 0 whatever happens in a handler; the shell-form lines also end with `exit 0`, so a crash there can never continue a turn (Stop) or block compaction (PreCompact)
 - Each hook has its own `timeout` in `hooks/hooks.json`
-- Without the binary, a hook only starts `hooks/tokopt-launch.sh` (the background download) and exits
+- Without the binary, a shell-form hook only starts `hooks/tokopt-launch.sh` (the background download) and exits; an exec-form hook fails with a non-blocking notice and the tool call goes ahead
 - The handler argument in `hooks.json` is a dispatch key that still carries the old script file name; nothing runs that file
 
 ## Hook Inventory

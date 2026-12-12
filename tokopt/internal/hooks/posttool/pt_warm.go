@@ -31,6 +31,13 @@ func ptWarmRegexps(in map[string]any) {
 		add(redaction, func() { IntelRegex() }, func() { VisRegex() }, func() { EmitGateRegex() }, func() { ptBuiltinRegex() })
 	}
 	for _, f := range sets {
-		go f()
+		// A panic off the main goroutine would end the process with exit code
+		// 2, which hooks.json's exec form passes to Claude Code unmasked. The
+		// set's sync.Once counts as done; the plan's own call then fails on
+		// the main goroutine, whose recover keeps the hook at exit 0.
+		go func() {
+			defer func() { _ = recover() }()
+			f()
+		}()
 	}
 }

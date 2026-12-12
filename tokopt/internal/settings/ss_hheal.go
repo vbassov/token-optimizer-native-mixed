@@ -572,8 +572,34 @@ func SsHHealRenamed(ctxs []SsHHealCtx) []SsHHealCtx {
 		x.Cmd = strings.ReplaceAll(x.Cmd, "/"+platform.LegacyExeRel, "/"+platform.PluginExeRel)
 		add(x)
 		add(SsHHealCtx{x.Event, x.Matcher, x.Typ, x.typNone, platform.HookCmdVerb(x.Cmd)})
+		// The exec-form hooks.json line of the same hook, as setup_all_hooks
+		// copies it into settings.json (platform.HookExecLine, ss_hset.go).
+		if direct, ok := ssHHealDirectLine(x.Cmd); ok {
+			add(SsHHealCtx{x.Event, x.Matcher, x.Typ, x.typNone, direct})
+			add(SsHHealCtx{x.Event, x.Matcher, x.Typ, x.typNone, platform.HookCmdVerb(direct)})
+		}
 	}
 	return ctxs
+}
+
+// ssHHealDirectLine is the exec-form line of a front-door wrapper line that
+// runs the binary from its current folder: `"$X" hook --root "$D" <target>;`
+// becomes `"${CLAUDE_PLUGIN_ROOT}/<PluginExeRel>" hook --root
+// "${CLAUDE_PLUGIN_ROOT}" <target>`.
+func ssHHealDirectLine(cmd string) (string, bool) {
+	const door = `"$X" hook --root "$D" `
+	if !strings.Contains(cmd, `X="$D/`+platform.PluginExeRel+`"`) {
+		return "", false
+	}
+	_, rest, found := strings.Cut(cmd, door)
+	if !found {
+		return "", false
+	}
+	target, _, found := strings.Cut(rest, ";")
+	if !found || target == "" {
+		return "", false
+	}
+	return `"${CLAUDE_PLUGIN_ROOT}/` + platform.PluginExeRel + `" hook --root "${CLAUDE_PLUGIN_ROOT}" ` + target, true
 }
 
 // SsHHealParseContexts reads `NAME = frozenset((` (tuple, ...) `))` where each

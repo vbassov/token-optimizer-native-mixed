@@ -55,6 +55,57 @@ func HookCmdLegacy(cmd string) string {
 	})
 }
 
+// HookExecLine is the command line an exec-form hook entry spells: "command"
+// (a str) and its "args" (a list of strs) joined as a shell line would quote
+// them, so `"<root>/tokopt/bin/tokopt.exe" hook --root "<root>" <verb>` reads
+// the same whether hooks.json runs it through a shell or directly. ok=false
+// for a shell-form entry (no "args") or an odd shape. The line is for the code
+// that recognises hook lines; it is never run.
+func HookExecLine(h pyx.Dict) (string, bool) {
+	av, has := pyx.DictGet(h, "args")
+	if !has {
+		return "", false
+	}
+	cmd, ok := pyx.DictGetOr(h, "command", nil).(string)
+	args, isList := av.([]any)
+	if !ok || !isList {
+		return "", false
+	}
+	var b strings.Builder
+	b.WriteString(hookShellWord(cmd))
+	for _, a := range args {
+		s, ok := a.(string)
+		if !ok {
+			return "", false
+		}
+		b.WriteByte(' ')
+		b.WriteString(hookShellWord(s))
+	}
+	return b.String(), true
+}
+
+// HookCommand is pyx.DictGetOr(h, "command", def) for the code that recognises
+// hook lines: an exec-form entry reads as its HookExecLine.
+func HookCommand(h pyx.Dict, def any) any {
+	if line, ok := HookExecLine(h); ok {
+		return line
+	}
+	return pyx.DictGetOr(h, "command", def)
+}
+
+// hookShellWord is s as one shell word: bare when it holds only characters no
+// shell treats specially, else in double quotes.
+func hookShellWord(s string) string {
+	if s != "" && strings.Trim(s, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_./:=+,@%-") == "" {
+		return s
+	}
+	s = strings.ReplaceAll(s, `"`, `\"`)
+	if strings.HasSuffix(s, `\`) {
+		s += `\`
+	}
+	return `"` + s + `"`
+}
+
 // HookCmdVerb is the inverse of HookCmdLegacy: cmd with a script-path target
 // spelled as its verb (the hooks.json line of this release).
 func HookCmdVerb(cmd string) string {

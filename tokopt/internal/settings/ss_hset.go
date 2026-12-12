@@ -508,6 +508,12 @@ func ssHSetSetupAllHooksRaw(c *SsCtx) (res ssHSetResult) {
 				if !isObj {
 					ssHSetRaiseNow()
 				}
+				// An exec-form template ("command" plus "args") is copied as the
+				// shell line it spells: settings.json keeps the one form every
+				// pass over it reads, and its root is resolved like a line's.
+				if line, ok := platform.HookExecLine(ho); ok {
+					ho = quality.JsonObjSet(SsObjDel(ho, "args"), "command", line)
+				}
 				tv := pyx.DictGetOr(ho, "command", "")
 				resolved := tv
 				if pyx.PtQTruthy(tv) {

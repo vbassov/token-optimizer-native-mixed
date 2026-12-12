@@ -62,6 +62,31 @@ func TestSsHSetReplacesVerbLineOfPreviousRoot(t *testing.T) {
 	}
 }
 
+// An exec-form hooks.json line ("command" plus "args") is copied into
+// settings.json as the shell line it spells, root resolved and no "args" left
+// with a placeholder in it; the next heal finds it present.
+func TestSsHSetCopiesExecFormAsLine(t *testing.T) {
+	c, settings := ssTestCtx(t, filepath.Join(t.TempDir(), "plugin"))
+	root := filepath.Join(c.Env.ClaudeDir, "token-optimizer")
+	rootSlash := strings.ReplaceAll(root, `\`, "/")
+	testkit.WriteFile(t, filepath.Join(root, "hooks", "hooks.json"),
+		`{"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/`+
+			platform.PluginExeRel+`", "args": ["hook", "--root", "${CLAUDE_PLUGIN_ROOT}", "user-prompt-submit"], "timeout": 20}]}]}}`)
+	testkit.WriteFile(t, settings, `{"hooks": {}}`)
+	if res := SsHSetSetupAllHooks(c); res.Failed || res.Added != 1 {
+		t.Fatalf("got %+v, want one hook added", res)
+	}
+	got, _ := testkit.ReadFile(t, settings)
+	want := `"` + rootSlash + `/` + platform.PluginExeRel + `" hook --root "` + rootSlash + `" user-prompt-submit`
+	if !strings.Contains(got, jsonQuoteInner(want)) || strings.Contains(got, `"args"`) || strings.Contains(got, "${") ||
+		!strings.Contains(got, `"timeout"`) {
+		t.Fatalf("exec-form line not copied as a resolved shell line:\n%s", got)
+	}
+	if res := SsHSetSetupAllHooks(c); res.Failed || res.Added != 0 {
+		t.Fatalf("second heal: got %+v, want no change", res)
+	}
+}
+
 // jsonQuote is s as a JSON string literal.
 func jsonQuote(s string) string {
 	return `"` + jsonQuoteInner(s) + `"`

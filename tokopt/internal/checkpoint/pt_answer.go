@@ -111,7 +111,15 @@ func PtWithin(d time.Duration, f func() bool) bool {
 		return false
 	}
 	res := make(chan bool, 1)
-	go func() { res <- f() }()
+	go func() {
+		// A panic here would exit 2 (a blocking answer to an exec-form hook): false.
+		defer func() {
+			if recover() != nil {
+				res <- false
+			}
+		}()
+		res <- f()
+	}()
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {

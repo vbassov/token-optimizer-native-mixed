@@ -28,11 +28,21 @@ owns.
 ## Hooks
 
 Each command in `hooks/hooks.json` runs `tokopt/bin/tokopt.exe hook --root
-<plugin root> <target> [args]` from Git Bash. The target is a verb
+<plugin root> <target> [args]`. The target is a verb
 (`session-start`, `post-tool-use`, `measure`, ...); `internal/platform/hk_targets.go` maps it to
 the path of the upstream script it replaced, which stays the internal key. That
 path is still accepted as a target, so a hook line an older release copied
 into `settings.json` keeps working unchanged.
+
+Most hooks are exec form (`"command"` is the binary, `"args"` its arguments):
+Claude Code starts `tokopt.exe` directly, without Git Bash, which halves a
+hook's start-up time. Three kinds stay shell form, a Git Bash line ending in
+`exit 0`: SessionStart (it bootstraps a missing binary), Stop and the
+synchronous PreCompact hooks (an exit code 2 there would continue the turn or
+block compaction, and only the shell's `exit 0` masks a crash of the binary).
+Code that recognises hook lines reads an exec-form entry as the line it spells
+(`platform.HookExecLine`); the script install copies it into `settings.json`
+as that line.
 
 Hooks are fail-open: they exit 0, and on input `tokopt` cannot handle they do
 nothing and log the reason under `~/.cache/token-optimizer/native-hook/`
@@ -43,14 +53,14 @@ When the binary is missing or out of date:
 
 | Situation | What the hook does |
 |---|---|
-| The host names a removed plugin version | uses the newest sibling version folder |
-| No `tokopt/bin/tokopt.exe` | `hooks/tokopt-launch.sh` starts the bootstrap in the background and exits 0; the hook does no work this time |
+| The host names a removed plugin version | a shell-form hook uses the newest sibling version folder; an exec-form one fails with a non-blocking notice (Claude Code keeps a version in use) |
+| No `tokopt/bin/tokopt.exe` | a shell-form hook runs `hooks/tokopt-launch.sh`, which starts the bootstrap in the background, waits up to 6 s for the binary and exits 0; an exec-form hook fails with a non-blocking notice and does no work |
 | Installed from other Go sources (`.digest` differs) | `tokopt` starts the bootstrap the same way and exits 0 without doing the hook's work |
-| Download fails, wrong hash, no network, no PowerShell, `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` | nothing is installed; every hook keeps exiting 0 and does nothing until a later attempt succeeds |
+| Download fails, wrong hash, no network, no PowerShell, `TOKEN_OPTIMIZER_NATIVE_DOWNLOAD=0` | nothing is installed; every hook keeps doing nothing until a later attempt succeeds |
 | Neither binary nor launcher | exits 0 |
 
-So until the first download succeeds (normally seconds after a fresh install)
-the hooks are inactive.
+So until the first download succeeds (normally seconds after a fresh install,
+usually inside the first SessionStart) the hooks are inactive.
 
 ## Distribution
 

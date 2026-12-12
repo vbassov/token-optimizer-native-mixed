@@ -159,7 +159,7 @@ func ssQBarScanUPS(ups any) (bool, error) {
 			if !isObj {
 				return false, ssNoAttr(h, "get")
 			}
-			cmd := pyx.DictGetOr(ho, "command", nil)
+			cmd := platform.HookCommand(ho, nil) // a plugin hooks.json line may be exec form
 			if !pyx.PtQTruthy(cmd) {
 				cmd = ""
 			}

@@ -257,7 +257,7 @@ func dbHooksSessionEndInstalled(c *dbcore.Ctx, sc *settingspkg.SsCtx, settings a
 				if !isObj {
 					continue
 				}
-				if cmd, ok := pyx.DictGetOr(hook, "command", "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
+				if cmd, ok := platform.HookCommand(hook, "").(string); ok && dbHooksIsSessionEndCmd(cmd) {
 					return true
 				}
 			}
@@ -329,7 +329,7 @@ func DbHooksSmartCompact(c *dbcore.Ctx, settings any) pyx.Dict {
 				if !isObj {
 					pyx.Fail("db_hooks_hook_not_dict")
 				}
-				cmd, isStr := pyx.DictGetOr(hook, "command", "").(string)
+				cmd, isStr := platform.HookCommand(hook, "").(string)
 				if !isStr {
 					continue
 				}

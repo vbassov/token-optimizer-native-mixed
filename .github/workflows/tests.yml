@@ -16,21 +16,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A fresh install has no tokopt/bin/tokopt.exe yet: a hook command must still
-  # exit 0 (degrade, never block).
+  # A fresh install has no tokopt/bin/tokopt.exe yet: every shell-form hook
+  # command (SessionStart, Stop, the blocking PreCompact ones; no "args") must
+  # still exit 0 (degrade, never block). The exec-form ones start the binary
+  # directly; Claude Code shows a non-blocking notice while it is missing.
   no-binary-hook-safety:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
-      - name: A hook command exits 0 with no binary
+      - name: Every shell-form hook command exits 0 with no binary
         shell: bash
         env:
           TOKEN_OPTIMIZER_NATIVE_DOWNLOAD: '0'
         run: |
           test ! -e tokopt/bin/tokopt.exe
-          command=$(jq -r '.hooks.PreToolUse[0].hooks[0].command' hooks/hooks.json | tr -d '\r')
-          test -n "$command"
-          CLAUDE_PLUGIN_ROOT="$(cygpath -m "$PWD")" bash -c "$command" </dev/null
+          list="$RUNNER_TEMP/shell-hooks.txt"
+          jq -r '.hooks[][].hooks[] | select(has("args") | not) | .command' hooks/hooks.json | tr -d '\r' > "$list"
+          test -s "$list"
+          while IFS= read -r command; do
+            CLAUDE_PLUGIN_ROOT="$(cygpath -m "$PWD")" bash -c "$command" </dev/null
+          done < "$list"
 
   desktop-mod-pure:
     runs-on: ubuntu-latest
