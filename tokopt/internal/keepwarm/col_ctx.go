@@ -33,11 +33,29 @@ import (
 // is never changed again; adding cards makes a new one (WithModels).
 type colCtxState struct {
 	e      *store.ColEnv
+	key    colCtxKey
 	Tier   string
 	mu     sync.Mutex
 	ctx    *transcript.ComputeCtx
 	cards  prices.ColPrices // PRICING_TIERS, loaded on the first card
 	loaded bool
+}
+
+// colCtxKey is what the context is built from: the environment (lookup,
+// claude dir, cwd, clock) every input reads. Copies of a ColEnv share it, so
+// they share the context and the cards it has learned; keying on the ColEnv
+// pointer rebuilt it for each copy and sent sessions back for need_models runs.
+type colCtxKey struct {
+	env            *platform.Env
+	claudeDir, cwd string
+	now            time.Time
+}
+
+func colCtxKeyOf(e *store.ColEnv) colCtxKey {
+	if e.Env == nil {
+		return colCtxKey{}
+	}
+	return colCtxKey{e.Env, e.ClaudeDir, e.Cwd, e.Now}
 }
 
 var (
@@ -63,11 +81,12 @@ func (s *colCtxState) pricesLocked() prices.ColPrices {
 func ColCtxFor(e *store.ColEnv) *colCtxState {
 	colCtxMu.Lock()
 	defer colCtxMu.Unlock()
-	if colCtxCur != nil && colCtxCur.e == e {
+	key := colCtxKeyOf(e)
+	if colCtxCur != nil && (colCtxCur.e == e || (key.env != nil && colCtxCur.key == key)) {
 		return colCtxCur
 	}
 	wall := platform.ColTZWall(e.LookupEnv("TZ")) // a TZ the C runtime reads itself
-	s := &colCtxState{e: e, Tier: quality.PricingTier(e.Env)}
+	s := &colCtxState{e: e, key: key, Tier: quality.PricingTier(e.Env)}
 	ctx := &transcript.ComputeCtx{V: 1, Models: map[string]*transcript.PriceCard{}}
 	ctx.Skills.OK, ctx.Skills.Names, ctx.Skills.NameToDir = quality.ColScanSkills(e)
 	ctx.TZ, ctx.TZMax = colTZTable(wall, e.Now)
