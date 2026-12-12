@@ -26,8 +26,8 @@ package analytics
 //
 // Writes what Python writes: _init_trends_db's create/migrate, the TEMP counted views and
 // the to_session_evidence scan cache (table created if missing, one row per newly scanned
-// transcript). The scan runs serially: evidence_parallel only takes over from the measure.py
-// CLI entry point with 256+ unscanned transcripts and returns the same scans.
+// transcript). The scans run on a few workers and are taken in the serial loop's order
+// (dbEffectScanOrdered): evidence_parallel returns the same scans.
 //
 // A Python exception that escapes compute is attach's {"available": False, "reason":
 // <class>}: dbcore.EffectRaise carries the class there.
@@ -41,6 +41,8 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/collect"
@@ -822,13 +824,14 @@ func dbEffectEvidence(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, paths 
 	// holding it across transcript scans (up to the whole budget) made hook
 	// writers time out and spool or drop their rows.
 	var rows [][]any
-	for _, pd := range pending {
-		if ledger.Monotonic(e) > deadline {
-			break
-		}
-		scan := dbEffectScan(pd.path)
+	scanPaths := make([]string, len(pending))
+	for i, pd := range pending {
+		scanPaths[i] = pd.path
+	}
+	dbEffectScanOrdered(e, scanPaths, deadline, func(i int, scan *dbEffectScanOut) {
+		pd := pending[i]
 		if scan == nil {
-			continue
+			return
 		}
 		days := scan.daysObj()
 		out[pd.path] = &dbEffectEv{scan.markers, scan.injections, scan.restore, days}
@@ -837,7 +840,7 @@ func dbEffectEvidence(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, paths 
 				scan.injections, scan.restore, pyx.Dumps(days, true, false),
 				DbSmallNaive(c).Format("2006-01-02T15:04:05")})
 		}
-	}
+	})
 	for _, row := range rows {
 		_, err := db.Exec("INSERT OR REPLACE INTO to_session_evidence VALUES (?,?,?,?,?,?,?,?,?)", row...)
 		if err != nil {
@@ -930,12 +933,122 @@ func (s *dbEffectScanOut) daysObj() pyx.Dict {
 	return out
 }
 
+// dbEffectScanJob is one transcript of dbEffectScanOrdered.
+type dbEffectScanJob struct {
+	scan  *dbEffectScanOut
+	large bool // over LARGE_BYTES: scanned by the caller (the transcript index is not shared)
+	late  bool // the budget ran out before its scan started
+	exc   any  // what its scan panicked with
+	done  chan struct{}
+}
+
+// dbEffectScanOrdered scans paths as the serial loop of _evidence did, each
+// scan starting only while the budget lasts, and hands each result to each in
+// the order of paths, on the calling goroutine. Transcripts up to LARGE_BYTES
+// are scanned by dbScanWorkers workers, at most twice that many ahead of the
+// one being handed over; larger ones (read through the transcript index) and
+// any panic are dealt with on the calling goroutine, in order, so the
+// outcome is the serial loop's. Only how far the budget reaches differs.
+func dbEffectScanOrdered(e *store.ColEnv, paths []string, deadline float64, each func(i int, scan *dbEffectScanOut)) {
+	n := len(paths)
+	if n == 0 {
+		return
+	}
+	workers := dbScanWorkers()
+	jobs := make([]dbEffectScanJob, n)
+	for i := range jobs {
+		jobs[i].done = make(chan struct{})
+	}
+	ahead := make(chan struct{}, 2*workers) // a token per started job not yet handed over
+	quit := make(chan struct{})
+	var next atomic.Int64
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case ahead <- struct{}{}:
+				case <-quit:
+					return
+				}
+				i := int(next.Add(1)) - 1
+				select {
+				case <-quit:
+					i = n
+				default:
+				}
+				if i >= n {
+					<-ahead
+					return
+				}
+				j := &jobs[i]
+				func() {
+					defer func() {
+						if p := recover(); p != nil {
+							j.exc = p
+						}
+						close(j.done)
+					}()
+					if ledger.Monotonic(e) > deadline {
+						j.late = true
+						return
+					}
+					j.scan, j.large = dbEffectScanSized(paths[i], false)
+				}()
+			}
+		}()
+	}
+	defer func() {
+		close(quit)
+		wg.Wait()
+	}()
+	for i := range jobs {
+		j := &jobs[i]
+		<-j.done
+		<-ahead
+		if j.exc != nil {
+			if u, ok := j.exc.(pyx.Unsure); ok {
+				pyx.AvWhy = u.Why
+			}
+			panic(j.exc)
+		}
+		if j.late {
+			return
+		}
+		scan := j.scan
+		if j.large {
+			if ledger.Monotonic(e) > deadline {
+				return
+			}
+			scan = dbEffectScan(paths[i])
+		}
+		j.scan = nil
+		each(i, scan)
+	}
+}
+
 // dbEffectScan mirrors scan_transcript(path): nil when the transcript cannot be opened.
 func dbEffectScan(path string) *dbEffectScanOut {
+	out, _ := dbEffectScanSized(path, true)
+	return out
+}
+
+// dbEffectScanSized is dbEffectScan; with large false a transcript over
+// LARGE_BYTES is left alone (large=true, nil scan).
+func dbEffectScanSized(path string, large bool) (*dbEffectScanOut, bool) {
 	st, err := os.Stat(path)
 	if err != nil {
-		return nil
+		return nil, false
 	}
+	if st.Size() > transcript.LargeBytes && !large {
+		return nil, true
+	}
+	return dbEffectScanStat(path, st), false
+}
+
+func dbEffectScanStat(path string, st os.FileInfo) *dbEffectScanOut {
 	out := &dbEffectScanOut{days: map[string]*[4]int64{}}
 	var active, unseen, activeExp, unseenExp int64
 	seen := map[string]bool{}
