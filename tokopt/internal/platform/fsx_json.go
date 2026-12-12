@@ -29,8 +29,9 @@ const (
 
 type jsonFile struct {
 	State int
-	V     any   // pyx.Loads value when state == JsonFileOK
-	Err   error // the read error when state == JsonFileReadError
+	V     any    // pyx.Loads value when state == JsonFileOK
+	Raw   []byte // the file's bytes as read (a BOM included) when state == JsonFileOK
+	Err   error  // the read error when state == JsonFileReadError
 }
 
 // JSONFileMax is the cap of the quality and settings readers (ReadJSONOrSkip).
@@ -70,6 +71,7 @@ func ReadJSONFile(path string, o JSONFileOpts) jsonFile {
 	if o.MaxBytes > 0 && int64(len(data)) > o.MaxBytes {
 		return jsonFile{State: jsonFileTooBig} // grew between the stat and the read
 	}
+	raw := data
 	if bytes.HasPrefix(data, utf8BOM) {
 		if !o.stripBOM {
 			return jsonFile{State: JsonFileBadJSON} // json.loads: "Unexpected UTF-8 BOM"
@@ -86,7 +88,7 @@ func ReadJSONFile(path string, o JSONFileOpts) jsonFile {
 		}
 		return jsonFile{State: JsonFileUnsure}
 	}
-	return jsonFile{State: JsonFileOK, V: v}
+	return jsonFile{State: JsonFileOK, V: v, Raw: raw}
 }
 
 // jsonPlain turns a pyx.Loads value into the encoding/json shapes

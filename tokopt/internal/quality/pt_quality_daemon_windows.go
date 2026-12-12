@@ -154,7 +154,11 @@ func writeConfigFlag(e *platform.Env, key string, value int64, remaining func() 
 		return // UnicodeDecodeError is not caught there: the write is abandoned
 	}
 	cfg = JsonObjSet(cfg, key, value)
-	_ = platform.WriteStringAtomic(cfgPath, strings.ReplaceAll(JsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600)
+	body := strings.ReplaceAll(JsonDumpsIndent(cfg, true), "\n", "\r\n") + "\r\n"
+	if f.State == platform.JsonFileOK && string(f.Raw) == body {
+		return // the file already holds these bytes
+	}
+	_ = platform.WriteStringAtomic(cfgPath, body, 0o600)
 }
 
 // PtQVerifyDaemonPort is _verify_daemon_port(timeout_seconds=1, retries=1,

@@ -39,7 +39,12 @@ type PtQCaptureArgs struct {
 	// resolveMissing: a transcript path that does not exist yet resolves like Path.resolve()
 	// and takes the placeholder checkpoint (Stop, st_capture.go) instead of handing off.
 	ResolveMissing bool
-	inferred       string // transcript == "": the transcript InferredCaptureArgs found ("" = none)
+	// Confined: what ConfineTranscriptPathOpt(Transcript, ResolveMissing) gave the
+	// plan just before its dry run ("" = not known). Only the dry run uses it
+	// (it follows at once); the live run confines the path again, so a link
+	// swapped in between plan and run is still refused.
+	Confined string
+	inferred string // transcript == "": the transcript InferredCaptureArgs found ("" = none)
 }
 
 // InferredCaptureArgs is compact_capture without a transcript path: the
@@ -237,9 +242,13 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 
 	filePath := a.inferred // an inferred transcript is not confined
 	if a.Transcript != "" {
-		var ok bool
-		if filePath, ok = ConfineTranscriptPathOpt(e, a.Transcript, a.ResolveMissing); !ok {
-			return ""
+		if dry && a.Confined != "" {
+			filePath = a.Confined
+		} else {
+			var ok bool
+			if filePath, ok = ConfineTranscriptPathOpt(e, a.Transcript, a.ResolveMissing); !ok {
+				return ""
+			}
 		}
 	}
 	triggerSuffix := ""

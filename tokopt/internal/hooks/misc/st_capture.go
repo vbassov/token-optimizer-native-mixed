@@ -60,7 +60,8 @@ func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok boo
 		if quality.PtQExists(file) {
 			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
-		args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: "stop", Cache: cache, ParseCold: true, ResolveMissing: true}
+		args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: "stop", Cache: cache, ParseCold: true, ResolveMissing: true,
+			Confined: file}
 	}
 	quality.CompactCapture(e, args, true)
 	var once sync.Once

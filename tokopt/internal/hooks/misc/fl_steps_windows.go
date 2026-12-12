@@ -272,7 +272,7 @@ func (c *flCtx) checkpoint() {
 				return
 			}
 			args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cacheOf(file),
-				ParseCold: true, ResolveMissing: true}
+				ParseCold: true, ResolveMissing: true, Confined: file}
 		} else {
 			args = quality.InferredCaptureArgs(e, sid, trigger)
 		}

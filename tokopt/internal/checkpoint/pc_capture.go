@@ -101,7 +101,8 @@ func pcPlanCapture(in map[string]any, trigger string, now time.Time) *PcCaptureJ
 		if quality.PtQExists(file) {
 			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
-		j.Args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache, ParseCold: true, ResolveMissing: true}
+		j.Args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache, ParseCold: true, ResolveMissing: true,
+			Confined: file}
 	}
 	if quality.CompactCapture(e, j.Args, true) == "" {
 		j.NoticeGuard()

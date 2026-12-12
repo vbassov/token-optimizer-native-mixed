@@ -201,7 +201,7 @@ func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *checkpoi
 			cache = quality.PtQReadQualityCache(quality.CachePathFor(e, file))
 		}
 		j.Args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache,
-			ParseCold: true, ResolveMissing: true}
+			ParseCold: true, ResolveMissing: true, Confined: file}
 	}
 	if quality.CompactCapture(e, j.Args, true) == "" {
 		j.NoticeGuard()

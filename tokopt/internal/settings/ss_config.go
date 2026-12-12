@@ -71,5 +71,9 @@ func (c *SsCtx) WriteConfigFlag(key string, value any) bool {
 		pyx.Fail("config_not_utf8")
 	}
 	cfg = quality.JsonObjSet(cfg, key, value)
-	return platform.WriteStringAtomic(cfgPath, strings.ReplaceAll(quality.JsonDumpsIndent(cfg, true), "\n", "\r\n")+"\r\n", 0o600) == nil
+	body := strings.ReplaceAll(quality.JsonDumpsIndent(cfg, true), "\n", "\r\n") + "\r\n"
+	if f.State == platform.JsonFileOK && string(f.Raw) == body {
+		return true // the file already holds these bytes: the flag is there
+	}
+	return platform.WriteStringAtomic(cfgPath, body, 0o600) == nil
 }
