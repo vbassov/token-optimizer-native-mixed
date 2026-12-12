@@ -63,6 +63,7 @@ func stPlanCaptureRaw(transcript, sid string, now time.Time) (run func(), ok boo
 		args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: "stop", Cache: cache, ParseCold: true, ResolveMissing: true,
 			Confined: file}
 	}
+	args.Git = quality.NewPtQGitPrefetch() // git runs from the end of the dry run on
 	quality.CompactCapture(e, args, true)
 	var once sync.Once
 	e.RedactStatus = func() { once.Do(func() { redact.WriteStatus(time.Now()) }) }

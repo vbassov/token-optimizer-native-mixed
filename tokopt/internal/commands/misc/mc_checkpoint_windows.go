@@ -203,6 +203,7 @@ func mcPlanCapture(e *platform.Env, in map[string]any, trigger string) *checkpoi
 		j.Args = quality.PtQCaptureArgs{Transcript: transcript, SessionID: sid, Trigger: trigger, Cache: cache,
 			ParseCold: true, ResolveMissing: true, Confined: file}
 	}
+	j.Args.Git = quality.NewPtQGitPrefetch() // git runs from the end of the dry run on
 	if quality.CompactCapture(e, j.Args, true) == "" {
 		j.NoticeGuard()
 	}

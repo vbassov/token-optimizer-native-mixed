@@ -276,6 +276,7 @@ func (c *flCtx) checkpoint() {
 		} else {
 			args = quality.InferredCaptureArgs(e, sid, trigger)
 		}
+		args.Git = quality.NewPtQGitPrefetch() // git runs from the end of the dry run on
 		quality.CompactCapture(e, args, true)
 		var once sync.Once
 		e.RedactStatus = func() { once.Do(func() { redact.WriteStatus(time.Now()) }) }

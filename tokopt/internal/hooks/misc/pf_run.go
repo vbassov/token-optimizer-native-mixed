@@ -204,7 +204,8 @@ func pfPlanRaw(payload any, milestone string, now time.Time) (j *pfJob, ok bool)
 		}
 	}
 	j.args = quality.PtQCaptureArgs{Transcript: file, SessionID: sid, Trigger: j.Trigger(),
-		FillPct: pfModelFill(result), QualityScore: j.score, Cache: onDisk, ParseCold: true}
+		FillPct: pfModelFill(result), QualityScore: j.score, Cache: onDisk, ParseCold: true,
+		Git: quality.NewPtQGitPrefetch()} // git runs from the end of the dry run on
 	if quality.CompactCapture(e, j.args, true) == "" {
 		return nil, true // compact_capture returned None: nothing is recorded
 	}

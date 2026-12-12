@@ -44,6 +44,10 @@ type PtQCaptureArgs struct {
 	// (it follows at once); the live run confines the path again, so a link
 	// swapped in between plan and run is still refused.
 	Confined string
+	// Git: the same prefetch in the dry and the live run starts the git query
+	// when the dry run finishes (pt_quality_git_windows.go). nil = the live run
+	// asks git when it gets there.
+	Git      *PtQGitPrefetch
 	inferred string // transcript == "": the transcript InferredCaptureArgs found ("" = none)
 }
 
@@ -369,7 +373,11 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 
 	var gitBranch, gitSHA *string
 	if !dry {
-		gitBranch, gitSHA = ptQGitState(a.cwd)
+		if a.Git != nil {
+			gitBranch, gitSHA = a.Git.wait(a.cwd)
+		} else {
+			gitBranch, gitSHA = ptQGitState(a.cwd)
+		}
 	}
 	gitLine := ""
 	if gitBranch != nil || gitSHA != nil {
@@ -475,6 +483,9 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 		cleanupCheckpoints(e, true)
 		CleanupQualityCache(e, true)
 		RotateCheckpointEvents(e, true)
+		if a.Git != nil {
+			a.Git.start(a.cwd) // the live run will ask git at the same point
+		}
 		return cpPath
 	}
 	if !writeCheckpointAtomic(e, cpPath, content) {
