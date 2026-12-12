@@ -2,6 +2,8 @@ package quality
 
 import (
 	"bytes"
+	"io"
+	"os"
 	"slices"
 	"sync"
 )
@@ -62,6 +64,62 @@ func ptQDominantMemoPut(data []byte, model string) {
 		es = slices.Delete(es, 0, len(es)-ptQDominantMemoKeep)
 	}
 	ptQDominantMemo.entries = es
+}
+
+// ptQDominantMemoMatchFile is ptQDominantMemoGet(os.ReadFile(path)) without
+// reading the file into a new buffer: a hook resolves the model several times
+// and each hit used to allocate and fill a copy of the whole transcript. The
+// file is compared in chunks against the entries of its size, and must end
+// where they end. A miss (or any error) leaves it to the caller's full read.
+func ptQDominantMemoMatchFile(path string) (string, bool) {
+	if ptQParseMemoOff.Load() {
+		return "", false
+	}
+	ptQDominantMemo.mu.Lock()
+	cands := slices.Clone(ptQDominantMemo.entries)
+	ptQDominantMemo.mu.Unlock()
+	if len(cands) == 0 {
+		return "", false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return "", false
+	}
+	cands = slices.DeleteFunc(cands, func(m ptQDominantEntry) bool { return int64(len(m.data)) != st.Size() })
+	if len(cands) == 0 {
+		return "", false
+	}
+	buf := make([]byte, 1<<20)
+	var off int
+	for {
+		n, err := f.Read(buf)
+		if n > 0 {
+			cands = slices.DeleteFunc(cands, func(m ptQDominantEntry) bool {
+				return off+n > len(m.data) || !bytes.Equal(m.data[off:off+n], buf[:n])
+			})
+			if len(cands) == 0 {
+				return "", false
+			}
+			off += n
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", false
+		}
+	}
+	for _, m := range cands {
+		if len(m.data) == off {
+			return m.model, true
+		}
+	}
+	return "", false
 }
 
 // ptQDominantMemoReset drops every entry.

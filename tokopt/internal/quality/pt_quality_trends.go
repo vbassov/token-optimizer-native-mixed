@@ -175,6 +175,9 @@ func ResolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool)
 // answer is a function of the file's bytes alone and is memoized per process
 // (pt_quality_dominant.go).
 func PtQDominantModel(path string) string {
+	if m, hit := ptQDominantMemoMatchFile(path); hit {
+		return m
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return ""

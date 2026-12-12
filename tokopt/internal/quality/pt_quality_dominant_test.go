@@ -156,4 +156,24 @@ func TestDominantModelMatchesLegacy(t *testing.T) {
 	if got := PtQDominantModel(path); got != "opus" {
 		t.Fatalf("changed file: %q", got)
 	}
+	// A hit is compared in chunks: same size other bytes, a longer file and a
+	// shorter one are all counted again; the same bytes are a hit.
+	big := strings.Repeat(a("claude-opus-4")+"\n", 40000) // over one chunk
+	for _, c := range []struct{ body, want string }{
+		{big, "opus"},
+		{strings.Replace(big, "opus", "haik", 30000), "claude-haik-4"}, // same size, other bytes
+		{big + a("claude-haiku-4") + "\n", "opus"},
+		{big[:len(big)/2], "opus"},
+		{big, "opus"},
+	} {
+		if err := os.WriteFile(path, []byte(c.body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := PtQDominantModel(path); got != c.want {
+			t.Fatalf("len %d: %q, want %q", len(c.body), got, c.want)
+		}
+	}
+	if m, hit := ptQDominantMemoMatchFile(path); !hit || m != "opus" {
+		t.Fatalf("same bytes: %q %v", m, hit)
+	}
 }
