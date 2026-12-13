@@ -89,8 +89,20 @@ func ColEnsureActivityView(db *platform.SQLDB) error {
 			return nil
 		}
 		db.Activity = platform.SQLActivity{}
-		if _, err := db.Exec("DROP TABLE IF EXISTS temp.session_activity"); err != nil {
+		// What is there may be the table copy or a view: DROP TABLE refuses a
+		// view, so each is dropped by its own kind.
+		row, err := db.QueryRow("SELECT type FROM sqlite_temp_master WHERE name='session_activity' AND type IN ('table', 'view')")
+		if err != nil {
 			return err
+		}
+		if row != nil {
+			stmt := "DROP TABLE temp.session_activity"
+			if t, _ := row[0].(string); t == "view" {
+				stmt = "DROP VIEW temp.session_activity"
+			}
+			if _, err := db.Exec(stmt); err != nil {
+				return err
+			}
 		}
 	}
 	row, err := db.QueryRow("SELECT 1 FROM sqlite_temp_master WHERE type='view' AND name='session_activity'")
