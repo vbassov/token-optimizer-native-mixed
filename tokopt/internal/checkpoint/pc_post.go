@@ -140,11 +140,7 @@ func pcPlanPost(in map[string]any, now time.Time) *PcPost {
 func (t *PcPost) PlanFollow() {
 	e, p := t.E, t.Plan
 	result := t.Msgs.Result
-	written := p.Result
-	if t.Msgs.SecondWrite {
-		written = t.Msgs.Result
-	}
-	t.FinalResult, t.FinalWrite = result, written
+	t.FinalResult, t.FinalWrite = result, t.Msgs.Written(p)
 
 	curN := pyx.MustNum(pyx.DictGetOr(result, "fill_pct", int64(0)))
 	if !pyx.GT(curN, pyx.I(0)) {
@@ -230,7 +226,13 @@ func (t *PcPost) Run(r *quality.PtRun, stdout, stderr io.Writer) {
 	if t.Bootstrap && quality.PtQExists(p.CachePath) && len(quality.PtQReadQualityCache(p.CachePath)) > 0 {
 		return
 	}
-	if !quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, p.Result) {
+	// One write, of the tick's final state: the result plus the messages'
+	// bookkeeping (Msgs.Result), with the follow-through's nudge keys consumed
+	// (follow.result), which earlier took up to three writes of the whole
+	// cache. Markers, events, nudge rows, the prints and the credit event
+	// still run after it, as before; the credit event ran after a successful
+	// consume write, which this write now is.
+	if !quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.FinalWrite) {
 		return
 	}
 	for _, m := range t.Msgs.Markers {
@@ -242,9 +244,6 @@ func (t *PcPost) Run(r *quality.PtRun, stdout, stderr io.Writer) {
 	for _, ev := range t.Msgs.Events {
 		quality.RunCompressionEvent(e, ev)
 	}
-	if t.Msgs.SecondWrite {
-		quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.Msgs.Result)
-	}
 	quality.RecordNudges(e, p.SessionID, t.Msgs.Nudges)
 	if t.Msgs.Stderr != "" {
 		_, _ = io.WriteString(stderr, t.Msgs.Stderr)
@@ -254,7 +253,7 @@ func (t *PcPost) Run(r *quality.PtRun, stdout, stderr io.Writer) {
 	quality.TickCheckpoints(e, p, t.FinalResult, t.FinalWrite, false)
 }
 
-// runFollow consumes the nudge fire state and credits the recovery.
+// runFollow credits the recovery (the tick's write consumed the nudge fire state).
 func (t *PcPost) runFollow(r *quality.PtRun) {
 	f := t.follow
 	if f == nil {
@@ -265,8 +264,7 @@ func (t *PcPost) runFollow(r *quality.PtRun) {
 	if f.candidate && !f.initRaised {
 		credited = checkpointRestoreCreditedRecently(e, p.SessionID)
 	}
-	consumed := quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, f.result)
-	if f.candidate && !credited && consumed {
+	if f.candidate && !credited { // consumed: the tick's write held f.result
 		r.RedactStatus()
 		quality.RunCompressionEvent(e, f.event)
 	}

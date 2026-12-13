@@ -44,6 +44,16 @@ type PtQTickMessages struct {
 	Nudges      []PtQNudgeRow      // nudge_events rows (record_emitted)
 }
 
+// Written is the cache file's content after the tick: Result when its
+// bookkeeping is kept (SecondWrite), else the plan's result. The tick writes
+// it once (Python wrote p.Result, then Result over it).
+func (m *PtQTickMessages) Written(p *PtQCachePlan) pyx.Dict {
+	if m.SecondWrite {
+		return m.Result
+	}
+	return p.Result
+}
+
 // PtQAbsTokens is _absolute_context_tokens's {"tokens", "window", "source"} (nil = None).
 type PtQAbsTokens struct {
 	Tokens int64
@@ -330,11 +340,8 @@ func PlanTickMessages(e *platform.Env, p *PtQCachePlan) PtQTickMessages {
 		out.Stdout = pyx.Dumps(pyx.Dict{{K: "systemMessage", V: strings.Join(emitted, "\n\n")}}, true, false) + "\n"
 	}
 	// _write_quality_cache(second write) only happens with messages: without
-	// it the file still holds the first write's result.
-	written := p.Result
-	if out.SecondWrite {
-		written = result
-	}
+	// it the file holds the plan's result.
+	written := out.Written(p)
 	TickCheckpoints(e, p, result, written, true)
 	out.checkpoints = func() { TickCheckpoints(e, p, result, written, false) }
 	return out

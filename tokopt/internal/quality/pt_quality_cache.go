@@ -459,13 +459,18 @@ func PtQWriteQualityCache(cacheDir, cachePath, markerPath string, result pyx.Dic
 	return true
 }
 
-// ptQTouch is Path.touch() (errors ignored, as the caller does).
+// ptQTouch is Path.touch() (errors ignored, as the caller does), in its
+// order: the times of an existing marker are set in place (one open); only a
+// missing one is created first.
 func ptQTouch(p string) {
+	now := time.Now()
+	if os.Chtimes(p, now, now) == nil {
+		return
+	}
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE, 0o666)
 	if err != nil {
 		return
 	}
 	_ = f.Close()
-	now := time.Now()
 	_ = os.Chtimes(p, now, now)
 }

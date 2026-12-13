@@ -132,12 +132,11 @@ type ssQForce struct {
 	seen      []byte // the cache file the plan was made from
 
 	// The follow-through block (force and fill_pct > 0).
-	ftRun    bool                     // the fire-state is popped and the cache written ("consume")
-	ftResult pyx.Dict                 // result after the pops
-	ftEvent  *quality.PtQPlannedEvent // the quality_nudge credit (nil: none)
+	ftRun   bool                     // the fire-state is popped ("consume"): finalWrite holds the result after the pops
+	ftEvent *quality.PtQPlannedEvent // the quality_nudge credit (nil: none)
 
 	finalResult pyx.Dict // what the checkpoints see as `result`
-	finalWrite  pyx.Dict // the cache file's content when they run
+	finalWrite  pyx.Dict // the tick's one write: the cache file's content when they run
 }
 
 // ssPlanQualityForce plans quality_cache(force=True) for transcript sj; nil
@@ -189,11 +188,7 @@ func ssQFloatEnv(e *platform.Env, key string, def float64) float64 {
 func (t *ssQForce) planFollowthrough() {
 	e, p := t.e, t.plan
 	res := quality.PtQDeepCopy(t.msgs.Result).(pyx.Dict)
-	written := p.Result
-	if t.msgs.SecondWrite {
-		written = t.msgs.Result
-	}
-	t.finalResult, t.finalWrite = res, written
+	t.finalResult, t.finalWrite = res, t.msgs.Written(p)
 
 	// Outside the try: a non-number fill_pct raises out of quality_cache.
 	fill := pyx.MustNum(pyx.DictGetOr(res, "fill_pct", int64(0)))
@@ -227,8 +222,8 @@ func (t *ssQForce) planFollowthrough() {
 
 	res = quality.PtQPyObjDel(res, "_nudge_fill_pct_at_fire")
 	res = quality.PtQPyObjDel(res, "_nudge_fire_epoch")
-	t.ftRun, t.ftResult = true, res
-	t.finalResult, t.finalWrite = res, res // the consume write is assumed to work here
+	t.ftRun = true
+	t.finalResult, t.finalWrite = res, res
 	if !shouldCredit {
 		return
 	}
@@ -365,7 +360,13 @@ func (t *ssQForce) run(c *settings.SsCtx, remaining func() float64) bool {
 			}
 		}
 	}
-	if !quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, p.Result) {
+	// One write, of the tick's final state: the result plus the messages'
+	// bookkeeping (msgs.Result), with the follow-through's nudge keys consumed
+	// (ftRun), which earlier took up to three writes of the whole cache.
+	// Markers, events, nudge rows, the prints and the credit event still run
+	// after it, as before; the credit event ran after a successful consume
+	// write, which this write now is.
+	if !quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.finalWrite) {
 		return false
 	}
 	for _, m := range t.msgs.Markers {
@@ -377,27 +378,14 @@ func (t *ssQForce) run(c *settings.SsCtx, remaining func() float64) bool {
 	for _, ev := range t.msgs.Events {
 		quality.RunCompressionEvent(e, ev)
 	}
-	if t.msgs.SecondWrite {
-		quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.msgs.Result)
-	}
 	quality.RecordNudges(e, p.SessionID, t.msgs.Nudges)
 	c.Warn(t.msgs.Stderr)
 	c.Out.WriteString(t.msgs.Stdout)
-
-	finalResult, finalWrite := t.finalResult, t.finalWrite
-	if t.ftRun {
-		if !quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.ftResult) {
-			// The file still holds the previous write.
-			finalWrite = p.Result
-			if t.msgs.SecondWrite {
-				finalWrite = t.msgs.Result
-			}
-		} else if t.ftEvent != nil {
-			e.RedactStatus()
-			quality.RunCompressionEvent(e, t.ftEvent)
-		}
+	if t.ftRun && t.ftEvent != nil {
+		e.RedactStatus()
+		quality.RunCompressionEvent(e, t.ftEvent)
 	}
 	// Progressive and quality/milestone checkpoints, before the lease is released.
-	quality.TickCheckpoints(e, p, finalResult, finalWrite, false)
+	quality.TickCheckpoints(e, p, t.finalResult, t.finalWrite, false)
 	return true
 }

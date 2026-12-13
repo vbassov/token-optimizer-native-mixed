@@ -142,7 +142,11 @@ func (t *PtQTickRun) runQualityCache(r *PtRun, remaining func() float64) string 
 		return ""
 	}
 	defer lease.Release()
-	if !PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, p.Result) {
+	// One write, of the tick's final state: with messages, the result plus
+	// their bookkeeping (msgs.Result), which earlier was a second write of the
+	// whole cache (each ~30 ms and 7 MB of garbage for a 900 KB cache).
+	// Markers, events, nudge rows and the print still run after it.
+	if !PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.msgs.Written(p)) {
 		return ""
 	}
 	for _, m := range t.msgs.Markers {
@@ -153,9 +157,6 @@ func (t *PtQTickRun) runQualityCache(r *PtRun, remaining func() float64) string 
 	}
 	for _, ev := range t.msgs.Events {
 		RunCompressionEvent(e, ev)
-	}
-	if t.msgs.SecondWrite {
-		PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.msgs.Result)
 	}
 	RecordNudges(e, p.SessionID, t.msgs.Nudges)
 	if t.msgs.Stderr != "" {

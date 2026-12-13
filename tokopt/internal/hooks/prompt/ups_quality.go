@@ -153,11 +153,7 @@ func (t *upsTick) upsRunSelfHeal(snap string) {
 func (t *upsTick) planWarn() {
 	e, p := t.e, t.plan
 	res := quality.PtQDeepCopy(t.msgs.Result).(pyx.Dict)
-	written := p.Result
-	if t.msgs.SecondWrite {
-		written = t.msgs.Result
-	}
-	t.finalResult, t.finalWrite = t.msgs.Result, written
+	t.finalResult, t.finalWrite = t.msgs.Result, t.msgs.Written(p)
 	if pyx.DictGetOr(res, "measured", nil) != true {
 		return
 	}
@@ -282,7 +278,12 @@ func (t *upsTick) runWarn(r *quality.PtRun, stderr *strings.Builder) string {
 	if t.bootstrap && t.cacheWrittenByOther() {
 		return "" // double-checked locking: another process bootstrapped it while this one waited
 	}
-	if !quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, p.Result) {
+	// One write, of the tick's final state: the result plus the messages'
+	// bookkeeping (msgs.Result) and the warning's counters (warnResult), which
+	// earlier took up to three writes of the whole cache (each ~30 ms and 7 MB
+	// of garbage for a 900 KB cache). Markers, events, nudge rows and the
+	// prints still run after it, as before.
+	if !quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.finalWrite) {
 		return ""
 	}
 	for _, m := range t.msgs.Markers {
@@ -294,9 +295,6 @@ func (t *upsTick) runWarn(r *quality.PtRun, stderr *strings.Builder) string {
 	for _, ev := range t.msgs.Events {
 		quality.RunCompressionEvent(e, ev)
 	}
-	if t.msgs.SecondWrite {
-		quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.msgs.Result)
-	}
 	quality.RecordNudges(e, p.SessionID, t.msgs.Nudges)
 	stderr.WriteString(t.msgs.Stderr)
 	out := t.msgs.Stdout
@@ -304,7 +302,6 @@ func (t *upsTick) runWarn(r *quality.PtRun, stderr *strings.Builder) string {
 		stderr.WriteString(t.warnStderr)
 		out += t.warnStdout
 		quality.RecordNudges(e, p.SessionID, t.warnRows)
-		quality.PtQWriteQualityCache(e.CacheDir, p.CachePath, p.MarkerPath, t.warnResult)
 	}
 	// Progressive and milestone checkpoints, after the prints, before the
 	// lease is released.
