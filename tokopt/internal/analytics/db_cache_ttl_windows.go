@@ -84,26 +84,47 @@ func dbCacheFindFiles(e *store.ColEnv, days int64) (files []string) {
 
 // dbCachePrefetchTurns computes the turns of the next files ahead of the
 // summary loop (ledger/col_prefetch.go); they land in the compute cache,
-// where dbCacheSummarize's ColTurns reads them. nil: no prefetch.
-func dbCachePrefetchTurns(e *store.ColEnv, files []string) *ledger.ColPrefetch {
+// where dbCacheSummarize's ColTurns reads them. A file whose summary this
+// build already holds (an earlier call) is skipped: the loop does not compute
+// it. nil: no prefetch.
+func dbCachePrefetchTurns(c *dbcore.Ctx, e *store.ColEnv, files []string) *ledger.ColPrefetch {
 	if !ledger.ColPrefetchOK(e) {
 		return nil
 	}
+	// The loop adds to the memo while the warm-ups run: they read a copy.
+	var known map[string]bool
+	if facts := dbCacheStateOf(c).facts; len(facts) > 0 {
+		known = make(map[string]bool, len(facts))
+		for k := range facts {
+			known[k] = true
+		}
+	}
 	return ledger.StartColPrefetch(len(files), ledger.ColPrefetchWorkers(),
 		func(i int, step ledger.ColPrefetchStep) {
-			if step(ledger.ColPrefetchFileSize(files[i])) {
-				keepwarm.ColPrefetchTurns(e, files[i])
+			key, size, ok := dbCacheFactsKey(files[i])
+			if !ok || known[key] || !step(size) {
+				return
 			}
+			keepwarm.ColPrefetchTurns(e, files[i])
 		})
+}
+
+// dbCacheFactsKey is the memo key of path's summary: its path, mtime and size
+// (ok=false when it cannot be stat'ed).
+func dbCacheFactsKey(path string) (key string, size int64, ok bool) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return "", 0, false
+	}
+	return path + "\x00" + strconv.FormatInt(fi.ModTime().UnixNano(), 10) + "\x00" + strconv.FormatInt(fi.Size(), 10), fi.Size(), true
 }
 
 // dbCacheFileSummary mirrors ttl_file_memo.summary for the claude runtime (candidate floor 300).
 func dbCacheFileSummary(c *dbcore.Ctx, e *store.ColEnv, path string) *dbCacheFacts {
 	st := dbCacheStateOf(c)
-	key := ""
-	if fi, err := os.Stat(path); err == nil {
-		key = path + "\x00" + strconv.FormatInt(fi.ModTime().UnixNano(), 10) + "\x00" + strconv.FormatInt(fi.Size(), 10)
-		if f, ok := st.facts[key]; ok {
+	key, _, ok := dbCacheFactsKey(path)
+	if ok {
+		if f, hit := st.facts[key]; hit {
 			return f
 		}
 	}
@@ -276,7 +297,7 @@ func DbCacheTTLWasteDetail(c *dbcore.Ctx, days int64, collect bool) pyx.Dict {
 	rebuildTTL := map[string]any{}
 	rebuildEvents := map[string][]*dbCacheEv{}
 	var rebuildOrder []string
-	pre := dbCachePrefetchTurns(e, files)
+	pre := dbCachePrefetchTurns(c, e, files)
 	defer pre.Stop()
 	for i, fp := range files {
 		pre.Reached(i)

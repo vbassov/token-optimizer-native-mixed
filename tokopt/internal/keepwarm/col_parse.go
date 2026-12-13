@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/valyala/fastjson"
@@ -41,6 +42,12 @@ func ColTurns(e *store.ColEnv, path string) (any, bool) {
 	transcript.ColComputeCacheOnce.Do(func() { transcript.InitComputeCache(e.CacheRoot) })
 	if st, err := os.Stat(path); err == nil && st.Size() > transcript.LargeBytes {
 		return dmTurnsLarge(e, path)
+	}
+	colTurnsFlight.mu.Lock()
+	done := colTurnsFlight.m[path]
+	colTurnsFlight.mu.Unlock()
+	if done != nil {
+		<-done // a warm-up computes them: its "ok" result is in the compute cache
 	}
 	var p fastjson.Parser
 	changed := 0
@@ -77,7 +84,8 @@ func ColTurns(e *store.ColEnv, path string) (any, bool) {
 // ColPrefetchTurns computes what ColTurns(e, path) would, ahead of it, on
 // another goroutine (ledger.ColPrefetch): an "ok" result lands in the compute
 // cache, where ColTurns finds it. A large, live or failing transcript is left
-// to ColTurns: no snapshot, no hand-off, nothing returned.
+// to ColTurns: no snapshot, no hand-off, nothing returned. A ColTurns of the
+// same path meanwhile waits for it rather than computing the turns twice.
 func ColPrefetchTurns(e *store.ColEnv, path string) {
 	if e.CacheRoot == "" {
 		return
@@ -86,6 +94,23 @@ func ColPrefetchTurns(e *store.ColEnv, path string) {
 	if st, err := os.Stat(path); err != nil || st.Size() > transcript.LargeBytes {
 		return
 	}
+	colTurnsFlight.mu.Lock()
+	if _, dup := colTurnsFlight.m[path]; dup {
+		colTurnsFlight.mu.Unlock()
+		return
+	}
+	if colTurnsFlight.m == nil {
+		colTurnsFlight.m = map[string]chan struct{}{}
+	}
+	done := make(chan struct{})
+	colTurnsFlight.m[path] = done
+	colTurnsFlight.mu.Unlock()
+	defer func() {
+		colTurnsFlight.mu.Lock()
+		delete(colTurnsFlight.m, path)
+		colTurnsFlight.mu.Unlock()
+		close(done)
+	}()
 	job := transcript.ComputeJob{Kind: "turns", Src: ColPathKey(path)}
 	var p fastjson.Parser
 	for range ColModelRoundsMax {
@@ -100,6 +125,13 @@ func ColPrefetchTurns(e *store.ColEnv, path string) {
 		}
 		ColBuildComputeCtx(e, h.Models)
 	}
+}
+
+// colTurnsFlight holds the paths a ColPrefetchTurns is computing, each with
+// a channel closed when it ends.
+var colTurnsFlight struct {
+	mu sync.Mutex
+	m  map[string]chan struct{}
 }
 
 // colTurnsSnapshot is colParseSnapshot for the "turns" kind: the first size
