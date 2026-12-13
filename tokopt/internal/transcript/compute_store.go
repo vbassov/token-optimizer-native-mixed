@@ -161,7 +161,10 @@ func ComputeCacheBatch() (stop func()) {
 }
 
 // commitLocked commits the open batch, if any (s.mu held). A failed commit
-// rolls back: those rows are only cache.
+// rolls back: those rows are only cache. When even that leaves the connection
+// in the transaction, every later store would join it unseen while it keeps
+// the write lock: the connection is closed instead (which rolls it back) and
+// the process goes on without the cache.
 func (s *computeStore) commitLocked() {
 	if !s.inTx {
 		return
@@ -174,10 +177,22 @@ func (s *computeStore) commitLocked() {
 	if s.c == nil {
 		return
 	}
-	if s.c.Exec("COMMIT") != nil {
-		_ = s.c.Exec("ROLLBACK")
+	if s.c.Exec("COMMIT") != nil && !s.rollback() {
+		s.close()
 	}
 	s.txEnd = time.Now()
+}
+
+// rollback ends the connection's transaction, if it is in one. A ROLLBACK can
+// fail too, so it is tried twice; false: the transaction is still open.
+func (s *computeStore) rollback() bool {
+	for range 2 {
+		if s.c.GetAutocommit() {
+			return true
+		}
+		_ = s.c.Exec("ROLLBACK")
+	}
+	return s.c.GetAutocommit()
 }
 
 // beginLocked opens a batch transaction when batching is on, none is open and
@@ -310,10 +325,9 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 	defer func() { _ = src.Close() }()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.c == nil {
+	if s.commitLocked(); s.c == nil {
 		return 0
 	}
-	s.commitLocked()
 	// A row stored since the old file was put aside is newer: it stays.
 	put, _, err := s.c.Prepare("INSERT OR IGNORE INTO projections" +
 		" (key, kind, ver, path, size, mtime, used, bytes, deps, data) VALUES (?,?,?,?,?,?,?,?,?,?)")
@@ -342,7 +356,7 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 			put.BindInt64(7, src.ColumnInt64(3)) != nil || put.BindInt64(8, stored) != nil ||
 			put.BindBlob(9, []byte{}) != nil || put.BindBlob(10, z) != nil || put.Exec() != nil {
 			_ = put.Reset()
-			_ = s.c.Exec("ROLLBACK")
+			s.rollback()
 			return 0
 		}
 		_ = put.Reset()
@@ -350,7 +364,7 @@ func (s *computeStore) migrateOld(old string) (moved int) {
 		moved++
 	}
 	if s.c.Exec("COMMIT") != nil {
-		_ = s.c.Exec("ROLLBACK")
+		s.rollback()
 		return 0
 	}
 	return moved
@@ -411,7 +425,7 @@ func (s *computeStore) schema() computeLayout {
 	ddl += "CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v INTEGER NOT NULL);" +
 		"PRAGMA user_version=" + pyx.Itoa64(computeSchema) + ";COMMIT"
 	if err := s.c.Exec(ddl); err != nil {
-		_ = s.c.Exec("ROLLBACK")
+		s.rollback()
 		return computeLayoutOther
 	}
 	return computeLayoutOK
@@ -523,7 +537,7 @@ func (s *computeStore) prune(now time.Time) {
 	}
 	err := s.c.Exec(sql + "INSERT OR REPLACE INTO meta VALUES ('pruned', " + pyx.Itoa64(n) + ")")
 	if err != nil || s.c.Exec("COMMIT") != nil {
-		_ = s.c.Exec("ROLLBACK")
+		s.rollback()
 	}
 }
 
@@ -531,7 +545,9 @@ func (s *computeStore) close() {
 	if s == nil || s.c == nil {
 		return
 	}
-	s.commitLocked()
+	if s.commitLocked(); s.c == nil {
+		return // a failed commit closed it
+	}
 	for _, t := range s.tabs {
 		for _, st := range []*sqlite3.Stmt{t.get, t.put, t.touch} {
 			if st != nil {
@@ -664,10 +680,9 @@ type computeMaintainStats struct {
 func (s *computeStore) maintain(now time.Time, maxBytes int64) (st computeMaintainStats) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.c == nil {
+	if s.commitLocked(); s.c == nil {
 		return
 	}
-	s.commitLocked()
 	n := now.Unix()
 	if last, ok := platform.CacheDBInt(s.c, "SELECT v FROM meta WHERE k='paths'"); ok && (last > n || n-last >= int64(computePathsEvery/time.Second)) {
 		st.missing = s.dropMissing(n)
@@ -719,7 +734,7 @@ func (s *computeStore) dropMissing(n int64) int {
 		ok = s.c.Exec("INSERT OR REPLACE INTO meta VALUES ('paths', "+pyx.Itoa64(n)+")") == nil
 	}
 	if !ok || s.c.Exec("COMMIT") != nil {
-		_ = s.c.Exec("ROLLBACK")
+		s.rollback()
 		return 0
 	}
 	return len(missing)
@@ -730,12 +745,12 @@ func (s *computeStore) dropMissing(n int64) int {
 func (s *computeStore) stageMissing(paths []string) bool {
 	if s.c.Exec("CREATE TEMP TABLE IF NOT EXISTS compute_missing (path TEXT PRIMARY KEY);"+
 		"BEGIN;DELETE FROM temp.compute_missing") != nil {
-		_ = s.c.Exec("ROLLBACK")
+		s.rollback()
 		return false
 	}
 	ins, _, err := s.c.Prepare("INSERT OR IGNORE INTO temp.compute_missing VALUES (?)")
 	if err != nil {
-		_ = s.c.Exec("ROLLBACK")
+		s.rollback()
 		return false
 	}
 	defer func() { _ = ins.Close() }()
@@ -746,12 +761,12 @@ func (s *computeStore) stageMissing(paths []string) bool {
 		}
 		_ = ins.Reset()
 		if err != nil {
-			_ = s.c.Exec("ROLLBACK")
+			s.rollback()
 			return false
 		}
 	}
 	if s.c.Exec("COMMIT") != nil {
-		_ = s.c.Exec("ROLLBACK")
+		s.rollback()
 		return false
 	}
 	return true
@@ -791,7 +806,7 @@ func (s *computeStore) evict(maxBytes int64) int {
 	for _, t := range computeTables {
 		d, _, err := s.c.Prepare("DELETE FROM " + t + " WHERE key = ?")
 		if err != nil {
-			_ = s.c.Exec("ROLLBACK")
+			s.rollback()
 			return 0
 		}
 		dels[t] = d
@@ -804,12 +819,12 @@ func (s *computeStore) evict(maxBytes int64) int {
 		}
 		_ = d.Reset()
 		if err != nil {
-			_ = s.c.Exec("ROLLBACK")
+			s.rollback()
 			return 0
 		}
 	}
 	if s.c.Exec("COMMIT") != nil {
-		_ = s.c.Exec("ROLLBACK")
+		s.rollback()
 		return 0
 	}
 	return len(victims)
