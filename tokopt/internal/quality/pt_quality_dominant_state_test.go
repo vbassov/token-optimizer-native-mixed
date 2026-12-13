@@ -189,27 +189,42 @@ func TestDominantStateSeesAReplacedFile(t *testing.T) {
 	}
 }
 
-// Pruning removes only "<32 hex>.json" states older than the keep age.
+// Pruning removes only "<32 hex>.json" states older than the keep age, and
+// the temp files of state writes older than a day.
 func TestDominantStatePrune(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
 	old := now.Add(-ptQDomKeepAge - time.Hour)
+	twoDays := now.Add(-48 * time.Hour)
+	recent := strings.Repeat("b", 32) + ".json"
+	freshTemp := "." + strings.Repeat("e", 32) + ".json.4242.0123abcd.tmp"
 	files := map[string]bool{ // name -> removed
 		strings.Repeat("a", 32) + ".json": true,
-		strings.Repeat("b", 32) + ".json": false, // recent
+		recent:                            false,
 		"notes.json":                      false,
 		strings.Repeat("z", 32) + ".json": false, // not hex
 		strings.Repeat("c", 32) + ".txt":  false,
+		"." + strings.Repeat("d", 32) + ".json.4242.0123abcd.tmp": true, // an orphan temp
+		freshTemp:                       false, // a write in progress
+		".notes.json.4242.0123abcd.tmp": false, // not a state's temp
+		"." + strings.Repeat("d", 32) + ".json.4242.0123abcd.tmpx": false,
 	}
 	for name, removed := range files {
 		p := filepath.Join(dir, name)
 		if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if removed || name != strings.Repeat("b", 32)+".json" {
-			if err := os.Chtimes(p, old, old); err != nil {
-				t.Fatal(err)
-			}
+		at := old
+		switch {
+		case name == recent:
+			continue
+		case name == freshTemp:
+			at = now.Add(-time.Hour)
+		case strings.HasPrefix(name, ".") && removed:
+			at = twoDays
+		}
+		if err := os.Chtimes(p, at, at); err != nil {
+			t.Fatal(err)
 		}
 	}
 	ptQDomPrune(dir, now)

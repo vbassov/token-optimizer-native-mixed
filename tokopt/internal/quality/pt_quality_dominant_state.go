@@ -35,7 +35,7 @@ import (
 // bytes read is the one ptQDominantOf gives for them.
 
 const (
-	ptQDomStateVersion = 2 // 2: raw names (1 held normalized ones)
+	ptQDomStateVersion = 2                   // 2: raw names (1 held normalized ones)
 	ptQDomEdge         = 4096                // bytes behind each digest
 	ptQDomStateMax     = 1 << 20             // a larger state file is not read
 	ptQDomKeepAge      = 30 * 24 * time.Hour // states untouched this long are removed
@@ -286,8 +286,9 @@ func ptQDomSave(dir, statePath, transcript, id string, newOff int64, head, ancho
 }
 
 // ptQDomPrune removes, at most once a day, the state files of transcripts
-// no hook has counted for ptQDomKeepAge. Only "<hex>.json" files directly in
-// dir are candidates.
+// no hook has counted for ptQDomKeepAge, and the temp files of state writes
+// (".<hex>.json.<pid>.<hex>.tmp", platform.AtomicTempName) a killed process
+// left over a day ago. Only such files directly in dir are candidates.
 func ptQDomPrune(dir string, now time.Time) {
 	marker := filepath.Join(dir, ptQDomPruneMarker)
 	if fi, err := os.Stat(marker); err == nil && now.Sub(fi.ModTime()) < ptQDomPruneEvery {
@@ -303,15 +304,39 @@ func ptQDomPrune(dir string, now time.Time) {
 	}
 	for _, e := range entries {
 		name := e.Name()
-		stem, isJSON := strings.CutSuffix(name, ".json")
-		if !isJSON || len(stem) != 32 || !e.Type().IsRegular() {
+		if !e.Type().IsRegular() {
 			continue
 		}
-		if _, err := hex.DecodeString(stem); err != nil {
+		keep := ptQDomKeepAge
+		if ptQDomIsStateTemp(name) {
+			keep = ptQDomTempAge
+		} else if !ptQDomIsStateName(name) {
 			continue
 		}
-		if fi, err := e.Info(); err == nil && now.Sub(fi.ModTime()) > ptQDomKeepAge {
+		if fi, err := e.Info(); err == nil && now.Sub(fi.ModTime()) > keep {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}
+}
+
+// ptQDomTempAge is the age past which a state write's temp file is an orphan.
+const ptQDomTempAge = 24 * time.Hour
+
+// ptQDomIsStateName: name is "<32 hex>.json", a state file.
+func ptQDomIsStateName(name string) bool {
+	stem, isJSON := strings.CutSuffix(name, ".json")
+	if !isJSON || len(stem) != 32 {
+		return false
+	}
+	_, err := hex.DecodeString(stem)
+	return err == nil
+}
+
+// ptQDomIsStateTemp: name is the temp file of a state write,
+// "." + state name + ".<pid>.<8 hex>.tmp".
+func ptQDomIsStateTemp(name string) bool {
+	if !platform.IsAtomicTempName(name) || len(name) < 1+32+len(".json.") {
+		return false
+	}
+	return ptQDomIsStateName(name[1:1+32+len(".json")]) && name[1+32+len(".json")] == '.'
 }
