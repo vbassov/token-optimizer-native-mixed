@@ -274,7 +274,7 @@ func (s *PtStore) initSchema() error {
 	if err := db.Script(ptSchemaSQL); err != nil {
 		return err
 	}
-	prior, hasPrior := s.readSchemaVersion()
+	prior, hasPrior, raw := s.readSchemaVersion()
 	s.ensureColumns("tool_outputs", [][2]string{{"source_file_path", "TEXT"}, {"language", "TEXT"},
 		{"archived_from", "TEXT"}, {"output_text", "TEXT"}, {"truncated", "INTEGER"}, {"index_truncated", "INTEGER"}})
 	s.ensureColumns("file_reads", [][2]string{{"last_tool_use_id", "TEXT DEFAULT ''"},
@@ -286,6 +286,15 @@ func (s *PtStore) initSchema() error {
 	if err := s.ensureFTS(prior, hasPrior); err != nil {
 		return err
 	}
+	// The version row already reads "2": rewriting it would change no value,
+	// only move the row to a new rowid (INSERT OR REPLACE deletes and
+	// re-inserts), which no reader sees (session_meta is only read by key).
+	// Skipped, every open of a current store saves a write transaction and its
+	// WAL commit (about 4 ms of the 5 ms initSchema took). Any other value or
+	// type is rewritten as before.
+	if raw == "2" {
+		return db.Commit()
+	}
 	if _, err := db.Exec("INSERT OR REPLACE INTO session_meta (key, value) VALUES (?, ?)", "_schema_version", "2"); err != nil {
 		return err
 	}
@@ -293,25 +302,25 @@ func (s *PtStore) initSchema() error {
 }
 
 // readSchemaVersion is _read_schema_version: (version, true) or (0, false)
-// for None.
-func (s *PtStore) readSchemaVersion() (int64, bool) {
+// for None; raw is the stored value (nil when there is no row).
+func (s *PtStore) readSchemaVersion() (version int64, ok bool, raw any) {
 	row, err := s.db.QueryRow("SELECT value FROM session_meta WHERE key = '_schema_version'")
 	if err != nil || row == nil {
-		return 0, false
+		return 0, false, nil
 	}
 	switch v := row[0].(type) {
 	case int64:
-		return v, true
+		return v, true, v
 	case string:
 		if n, ok := platform.PyParseIntStr(v); ok {
-			return n, true
+			return n, true, v
 		}
 	case float64:
 		if n, ok := platform.SQLColInt(v); ok {
-			return n, true
+			return n, true, v
 		}
 	}
-	return 0, false
+	return 0, false, row[0]
 }
 
 // ensureColumns is the PRAGMA table_info + ALTER TABLE ADD COLUMN migration
