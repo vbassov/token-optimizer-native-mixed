@@ -46,10 +46,17 @@ var trendsCurrentMemo struct {
 
 // trendsStateKey identifies the committed state of the database at path:
 // path, size and change counter of the database file, size and header of its
-// WAL. Every commit changes one of them: in rollback mode it bumps the change
-// counter; in WAL mode it appends frames (the size grows) or, after a
-// checkpoint reset the WAL, writes frames under new salts in the WAL header.
-// ok=false when the files cannot be read.
+// WAL, size and wal-index header of its -shm. Every commit changes one of
+// them. In rollback mode it bumps the change counter. In WAL mode it rewrites
+// the wal-index header: iChange counts every commit, and mxFrame and the
+// running frame checksum move with it. The WAL's size and header alone miss
+// commits: after a checkpoint RESTART only the first commit rewrites the WAL
+// header, later ones write frames inside the old file. ncruces/go-sqlite3 (as
+// C SQLite) keeps the wal-index in the -shm file mapped into memory; a cached
+// read of that file sees the mapped pages. A recovery that rebuilds the
+// wal-index restarts iChange, but the WAL salts and checksums then differ.
+// ok=false when the files cannot be read or the header's two copies differ (a
+// commit is writing them).
 func trendsStateKey(path string) (string, bool) {
 	head, size, ok := trendsFileHead(path, 100)
 	if !ok || len(head) < 28 {
@@ -62,9 +69,27 @@ func trendsStateKey(path string) (string, bool) {
 		}
 		walHead, walSize = nil, -1
 	}
+	// The wal-index header: two 48-byte copies at the start of the -shm. A
+	// writer fills the second, then the first; equal copies are one state.
+	shmHead, shmSize, shmOK := trendsFileHead(path+"-shm", 2*trendsShmHdr)
+	if !shmOK {
+		if _, err := os.Lstat(path + "-shm"); !os.IsNotExist(err) {
+			return "", false
+		}
+		shmHead, shmSize = nil, -1
+	} else if len(shmHead) == 2*trendsShmHdr {
+		if string(shmHead[:trendsShmHdr]) != string(shmHead[trendsShmHdr:]) {
+			return "", false
+		}
+		shmHead = shmHead[:trendsShmHdr]
+	}
 	return path + "\x00" + strconv.FormatInt(size, 10) + "\x00" + string(head[24:28]) + "\x00" +
-		strconv.FormatInt(walSize, 10) + "\x00" + string(walHead), true
+		strconv.FormatInt(walSize, 10) + "\x00" + string(walHead) + "\x00" +
+		strconv.FormatInt(shmSize, 10) + "\x00" + string(shmHead), true
 }
+
+// trendsShmHdr is the size of one copy of the wal-index header (WalIndexHdr).
+const trendsShmHdr = 48
 
 // trendsFileHead reads the first n bytes and the size of a file.
 func trendsFileHead(path string, n int) ([]byte, int64, bool) {
