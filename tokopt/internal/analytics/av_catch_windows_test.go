@@ -43,9 +43,9 @@ func TestAvCatchCatchesEmulatedExceptions(t *testing.T) {
 
 // A hand-off is not an exception: it goes on up through AvCatch.
 func TestAvCatchLetsHandOffsThrough(t *testing.T) {
-	saved := pyx.AvWhy
+	saved := pyx.Why()
 	defer func() {
-		pyx.AvWhy = saved
+		pyx.SetWhy(saved)
 		if _, ok := recover().(pyx.Unsure); !ok {
 			t.Fatal("pyx.Fail did not reach the caller")
 		}

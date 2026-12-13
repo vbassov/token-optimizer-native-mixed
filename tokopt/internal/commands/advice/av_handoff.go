@@ -24,7 +24,7 @@ import (
 // still decides what to do with the code.
 func Exit(command string, code int) {
 	if code == keepwarm.DmExitHandoff && command != "hook" {
-		why := pyx.AvWhy
+		why := pyx.Why()
 		if why == "" {
 			why = "input or state this version does not support"
 		}
@@ -48,7 +48,7 @@ func GlobalArgs(argv []string) []string {
 		v, valid, sure := pyx.IntStr(argv[i])
 		switch {
 		case !sure:
-			pyx.AvWhy = "a --context-size value int() may read differently"
+			pyx.SetWhy("a --context-size value int() may read differently")
 			Exit("--context-size", keepwarm.DmExitHandoff)
 		case !valid:
 			_, _ = io.WriteString(platform.TextStdout(os.Stdout), "[Error] Invalid --context-size value: "+argv[i]+"\n")

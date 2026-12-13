@@ -410,7 +410,7 @@ func TestSnKwTickDisabledSpendsNothing(t *testing.T) {
 	var code int
 	testkit.Capture(t, func() { code = McKwTickMain(x, []string{"--quiet"}) })
 	if code != 0 {
-		t.Fatalf("tick exit %d (why: %s)", code, pyx.AvWhy)
+		t.Fatalf("tick exit %d (why: %s)", code, pyx.Why())
 	}
 	if _, ok := testkit.ReadFile(t, k.dk.LedgerPath()); ok {
 		t.Error("a ledger row was written with the gate closed")

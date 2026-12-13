@@ -93,7 +93,7 @@ func pgHomeDisplay(p string) string {
 }
 
 // pgPurgeDiscover is the plan, ok=false where this port cannot judge a part
-// of it (the reason in pyx.AvWhy).
+// of it (the reason in pyx.Why).
 func pgPurgeDiscover(c *settings.SsCtx, force bool) (*pgPurgePlan, bool) {
 	plan, err := platform.SkipValue(func() *pgPurgePlan { return pgPurgeFind(c, force) })
 	return plan, err == nil

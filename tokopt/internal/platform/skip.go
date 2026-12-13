@@ -89,11 +89,11 @@ func SkipValue[T any](fn func() T) (v T, err error) {
 
 // SkipOr is fn's result, or def where fn skipped: the port's
 // `try: ... except Exception: return def` around a case this port cannot
-// judge. The skip is fully absorbed (its reason is not left in pyx.AvWhy).
+// judge. The skip is fully absorbed (its reason is not left in pyx.Why).
 func SkipOr[T any](def T, fn func() T) T {
 	v, err := SkipValue(fn)
 	if err != nil {
-		pyx.AvWhy = ""
+		pyx.SetWhy("")
 		return def
 	}
 	return v

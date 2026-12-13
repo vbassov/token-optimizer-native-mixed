@@ -17,7 +17,7 @@ import (
 // nowhere else to say it.
 func McLogged(command string, code int) int {
 	if code == keepwarm.DmExitHandoff {
-		platform.RgRecordHandOff("selfjob", command+": "+pyx.AvWhy, time.Now())
+		platform.RgRecordHandOff("selfjob", command+": "+pyx.Why(), time.Now())
 	}
 	return code
 }

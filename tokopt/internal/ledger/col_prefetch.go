@@ -13,7 +13,8 @@ package ledger
 //     and anything not memoized (a file that changed, a failure, an item not
 //     warmed yet) it computes itself as before;
 //   - a warm-up that panics (a hand-off, a fallback) is dropped: the caller
-//     meets the same condition itself, at its own point;
+//     meets the same condition itself, at its own point. Warm-ups run under
+//     pyx.Quiet, so the hand-off reason (pyx.Why) is the caller's alone;
 //   - an item the caller is about to compute or has passed is not started.
 //
 // Memory: at most `workers` items run at once, never more than `ahead` items
@@ -24,6 +25,7 @@ import (
 	"runtime"
 	"sync"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 )
@@ -128,7 +130,7 @@ func (p *ColPrefetch) work() {
 		p.mu.Unlock()
 		func() {
 			defer func() { _ = recover() }() // dropped: the caller meets it itself
-			p.warm(i)
+			pyx.Quiet(func() { p.warm(i) })  // and sets its reason then, not this goroutine
 		}()
 		p.mu.Lock()
 		p.held -= w

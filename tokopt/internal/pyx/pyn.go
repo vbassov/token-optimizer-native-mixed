@@ -25,9 +25,12 @@ import (
 	"encoding/json"
 	"math"
 	"math/big"
+	"reflect"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 )
@@ -36,7 +39,7 @@ import (
 type Unsure struct{ Why string }
 
 func Fail(why string) {
-	AvWhy = why
+	SetWhy(why)
 	panic(Unsure{why})
 }
 
@@ -697,5 +700,71 @@ func ptBigExp(z *big.Float) *big.Float {
 	return sum.SetMantExp(sum, int(k))
 }
 
-// AvWhy is the reason of the latest hand-off (Fail, colFail, avNoPort).
-var AvWhy string
+// avWhy is the reason of the latest hand-off (Fail, ColFail, AvNoPort): Why
+// reads it, SetWhy sets it. Atomic: the dashboard daemon and the parallel
+// scans run goroutines that may set or read it at once.
+var avWhy atomic.Pointer[string]
+
+// Why is the reason of the latest hand-off ("" when none).
+func Why() string {
+	if p := avWhy.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// SetWhy makes why the reason of the latest hand-off, except inside Quiet on
+// the calling goroutine.
+func SetWhy(why string) {
+	if whyQuiet.Load() > 0 && inQuiet() {
+		return
+	}
+	avWhy.Store(&why)
+}
+
+// whyQuiet counts the Quiet calls running: while it is 0 SetWhy looks no
+// further.
+var whyQuiet atomic.Int64
+
+// Quiet runs fn with its hand-off reasons kept local to it: a Fail or ColFail
+// inside fn (on this goroutine) panics as before but leaves the process-wide
+// reason alone; the reason travels in the panic value. Worker goroutines run
+// their work under Quiet (a warm-up whose failure is dropped, a scan whose
+// panic the caller raises again), so a reason is set only by the goroutine
+// that recovers the panic and acts on it, where the serial code would have.
+func Quiet(fn func()) {
+	whyQuiet.Add(1)
+	defer whyQuiet.Add(-1)
+	quietFrame(fn)
+}
+
+// quietFrame marks the stack of a Quiet call: inQuiet looks for its frame.
+//
+//go:noinline
+func quietFrame(fn func()) { fn() }
+
+var quietName = runtime.FuncForPC(reflect.ValueOf(quietFrame).Pointer()).Name()
+
+// inQuiet says whether the calling goroutine runs inside Quiet (a frame of
+// quietFrame on its stack). Only a hand-off asks, so walking the stack is
+// cheap enough.
+func inQuiet() bool {
+	var pcs [64]uintptr
+	for skip := 2; ; {
+		n := runtime.Callers(skip, pcs[:])
+		frames := runtime.CallersFrames(pcs[:n])
+		for {
+			f, more := frames.Next()
+			if f.Function == quietName {
+				return true
+			}
+			if !more {
+				break
+			}
+		}
+		if n < len(pcs) {
+			return false
+		}
+		skip += n
+	}
+}

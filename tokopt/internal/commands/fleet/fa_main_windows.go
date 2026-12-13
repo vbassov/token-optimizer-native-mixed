@@ -147,7 +147,7 @@ func RunFleet(args []string) int {
 		return &faResult{stdout: "  Unknown command: " + args[0] + keepwarm.McCmdText(platform.PluginRoot, "\n  Run 'fleet.py --help' for usage.\n"), code: 1}
 	})
 	if !ok {
-		why := pyx.AvWhy // pyx.Fail / store.ColFail named the case
+		why := pyx.Why() // pyx.Fail / store.ColFail named the case
 		if why == "" {
 			why = "fleet case this port does not reproduce"
 		}

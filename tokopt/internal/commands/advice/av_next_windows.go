@@ -315,7 +315,7 @@ func avNextStartRefresh(x *analytics.AvCtx) {
 func avNextRefreshWorker(x *analytics.AvCtx) (code int) {
 	defer func() {
 		if r := recover(); r != nil {
-			why := pyx.AvWhy
+			why := pyx.Why()
 			if why == "" {
 				why = fmt.Sprint("internal error: ", r)
 			}

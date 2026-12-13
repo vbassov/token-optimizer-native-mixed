@@ -10,6 +10,6 @@ const AvWhyRemoteHost = "not supported on a cloud or Cowork host"
 
 // AvNoPort is the exit code of a case this binary does not handle.
 func AvNoPort(why string) int {
-	pyx.AvWhy = why
+	pyx.SetWhy(why)
 	return DmExitHandoff
 }

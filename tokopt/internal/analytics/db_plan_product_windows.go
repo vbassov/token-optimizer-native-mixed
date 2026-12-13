@@ -18,6 +18,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	gojson "github.com/goccy/go-json"
 	"github.com/valyala/fastjson"
@@ -115,7 +116,7 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 							panics[i] = r
 						}
 					}()
-					out[i], buf = dbPlanProductExtract(paths[i], &p, buf)
+					pyx.Quiet(func() { out[i], buf = dbPlanProductExtract(paths[i], &p, buf) })
 				}()
 			}
 		}()
@@ -127,7 +128,7 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 	wg.Wait()
 	for _, r := range panics {
 		if r != nil {
-			panic(r)
+			dbScanRaise(r)
 		}
 	}
 
@@ -145,6 +146,19 @@ func dbPlanProductExtractAll(cacheRoot string, paths []string) []dbPlanProductX 
 
 // dbScanWorkers is how many transcripts a dashboard scan reads at once.
 func dbScanWorkers() int { return max(1, min(4, runtime.GOMAXPROCS(0))) }
+
+// dbScanRaise raises again, on the scan's own goroutine, what a worker's scan
+// panicked with. The worker ran under pyx.Quiet, so a hand-off's reason is set
+// here, as the serial loop's pyx.Fail or store.ColFail would have set it.
+func dbScanRaise(p any) {
+	switch h := p.(type) {
+	case pyx.Unsure:
+		pyx.SetWhy(h.Why)
+	case store.ColHandoff:
+		pyx.SetWhy(h.Why)
+	}
+	panic(p)
+}
 
 // dbPlanProductExtract reads one transcript.
 func dbPlanProductExtract(path string, p *fastjson.Parser, buf []byte) (dbPlanProductX, []byte) {

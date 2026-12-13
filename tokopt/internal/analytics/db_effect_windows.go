@@ -995,7 +995,9 @@ func dbEffectScanOrdered(e *store.ColEnv, paths []string, deadline float64, each
 						j.late = true
 						return
 					}
-					j.scan, j.large = dbEffectScanSized(paths[i], false)
+					// Its hand-off reason travels in the panic: the loop below
+					// sets it, in path order.
+					pyx.Quiet(func() { j.scan, j.large = dbEffectScanSized(paths[i], false) })
 				}()
 			}
 		}()
@@ -1009,10 +1011,7 @@ func dbEffectScanOrdered(e *store.ColEnv, paths []string, deadline float64, each
 		<-j.done
 		<-ahead
 		if j.exc != nil {
-			if u, ok := j.exc.(pyx.Unsure); ok {
-				pyx.AvWhy = u.Why
-			}
-			panic(j.exc)
+			dbScanRaise(j.exc)
 		}
 		if j.late {
 			return

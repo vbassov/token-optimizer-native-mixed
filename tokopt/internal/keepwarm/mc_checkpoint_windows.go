@@ -31,8 +31,8 @@ func McPanicWhy(r any) string {
 	case error:
 		return "an internal error (" + v.Error() + ")"
 	}
-	if pyx.AvWhy != "" {
-		return pyx.AvWhy
+	if why := pyx.Why(); why != "" {
+		return why
 	}
 	return "an internal error"
 }

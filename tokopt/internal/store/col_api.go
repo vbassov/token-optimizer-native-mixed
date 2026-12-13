@@ -14,7 +14,7 @@ type ColHandoff struct{ Why string }
 
 // ColFail abandons the native run; Python's `measure.py collect` takes over.
 func ColFail(why string) {
-	pyx.AvWhy = why
+	pyx.SetWhy(why)
 	panic(ColHandoff{why})
 }
 

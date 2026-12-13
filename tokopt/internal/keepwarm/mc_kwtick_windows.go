@@ -104,11 +104,11 @@ func RunKeepwarmTick(args []string) int {
 
 // mcKwtRun runs fn: exc is the class of the Python exception it raised,
 // unsure is true for any other panic (a value this port cannot judge, or a
-// fault of the port itself); its reason is left in pyx.AvWhy for a hand-off.
+// fault of the port itself); its reason is left in pyx.Why for a hand-off.
 func mcKwtRun(fn func()) (exc string, unsure bool) {
 	defer func() {
 		if r := recover(); r != nil {
-			pyx.AvWhy = McPanicWhy(r)
+			pyx.SetWhy(McPanicWhy(r))
 			unsure = true
 		}
 	}()
@@ -136,9 +136,9 @@ func McKwTickMain(x *McScEnv, rest []string) (code int) {
 	var reason string
 	exc, unsure := mcKwtRun(func() { allowed, reason = k.gate() })
 	if unsure {
-		return AvNoPort(pyx.AvWhy)
+		return AvNoPort(pyx.Why())
 	}
-	pyx.AvWhy = "" // later unsure steps do not hand off
+	pyx.SetWhy("") // later unsure steps do not hand off
 
 	// From here on something has been written: never 75.
 	defer func() {
@@ -201,7 +201,7 @@ func (k *McKwt) dry() int {
 	var allowed bool
 	var reason string
 	if exc, unsure := mcKwtRun(func() { allowed, reason = k.gate() }); unsure {
-		return AvNoPort(pyx.AvWhy)
+		return AvNoPort(pyx.Why())
 	} else if exc != "" {
 		return 0
 	}
@@ -210,7 +210,7 @@ func (k *McKwt) dry() int {
 	if allowed {
 		exc, unsure := mcKwtRun(func() { k.loop(s, now, true) })
 		if unsure {
-			return AvNoPort(pyx.AvWhy)
+			return AvNoPort(pyx.Why())
 		}
 		if exc != "" {
 			return 0 // latest_terminal_arms raised: keepwarm_tick raises, the CLI exits 0

@@ -196,10 +196,11 @@ func dbSvStoryInstallSpend(c *dbcore.Ctx, d string) (out pyx.Dict) {
 	if d == "" {
 		return nil
 	}
-	why := pyx.AvWhy
+	why := pyx.Why()
 	defer func() {
 		if r := recover(); r != nil {
-			out, pyx.AvWhy = nil, why // except Exception: {}
+			out = nil // except Exception: {}
+			pyx.SetWhy(why)
 		}
 	}()
 	db, err := c.DB()

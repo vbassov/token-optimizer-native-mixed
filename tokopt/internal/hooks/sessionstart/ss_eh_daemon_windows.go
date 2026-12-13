@@ -71,10 +71,10 @@ func ssEHDaemonReviveFirst(c *settings.SsCtx) {
 // opted out or install-failed. A gate it cannot judge just leaves the blocks
 // to query for themselves (and meet the same gate there).
 func ssEHDaemonPrefetch(c *settings.SsCtx) {
-	why := pyx.AvWhy
+	why := pyx.Why()
 	defer func() {
 		if recover() != nil {
-			pyx.AvWhy = why
+			pyx.SetWhy(why)
 		}
 	}()
 	if DmnSandboxed(c) || keepwarm.SsDmnRemoteLean(c) ||

@@ -369,9 +369,9 @@ func (n *dbSvEstNudge) revalidate(conn *platform.SQLDB) {
 // (invalid UTF-8, an unsure JSON line) counts as unreadable, so its credit is kept and its
 // rule stamped, instead of failing the savings summary on every build.
 func (n *dbSvEstNudge) revalidateRows(path string) (rows []pyx.Dict, err error) {
-	why := pyx.AvWhy
+	why := pyx.Why()
 	if platform.CatchSkip(func() { rows, err = n.rows(path) }) != nil {
-		pyx.AvWhy = why
+		pyx.SetWhy(why)
 		return nil, errDbSvEstNudgeUnsure
 	}
 	return rows, err
