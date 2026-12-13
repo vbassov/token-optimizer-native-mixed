@@ -192,15 +192,23 @@ func prrPressureCritical(in map[string]any) (critical, ok bool) {
 	if !checkpoint.BytesValidUTF8(raw) {
 		return false, true // UnicodeDecodeError: normal
 	}
-	parsed, err := pyx.Loads(string(raw))
-	if err == pyx.ErrPyJSONUnsure {
-		return false, false
+	// The cache can be close to 1 MB and only fill_pct is read: when Loads
+	// would take its fast path, only that value is built (the same value
+	// Loads holds there; a root that is no object reads as a missing key,
+	// which ends the same way). Anything else goes through Loads as before.
+	text := string(raw)
+	fv, _, decided := pyx.JSONFastValueAt(text, "fill_pct")
+	if !decided {
+		parsed, err := pyx.Loads(text)
+		if err == pyx.ErrPyJSONUnsure {
+			return false, false
+		}
+		obj, isObj := parsed.(pyx.Dict)
+		if err != nil || !isObj {
+			return false, true
+		}
+		fv, _ = pyx.DictGet(obj, "fill_pct")
 	}
-	obj, isObj := parsed.(pyx.Dict)
-	if err != nil || !isObj {
-		return false, true
-	}
-	fv, _ := pyx.DictGet(obj, "fill_pct")
 	if !pyx.TruthyAny(fv) {
 		return false, true // 0
 	}

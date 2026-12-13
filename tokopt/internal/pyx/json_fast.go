@@ -208,23 +208,55 @@ func jsonFastValid(v *fastjson.Value, depth int, num []byte) bool {
 // str. A duplicate key's last value counts, as in the Dict Loads returns.
 // decided=false: Loads reads s some other way (or fails); ask Loads.
 func JSONFastStrAt(s string, keys ...string) (str string, found, decided bool) {
+	decided = jsonFastAt(s, keys, func(v *fastjson.Value) {
+		if v != nil && v.Type() == fastjson.TypeString {
+			b, _ := v.StringBytes()
+			str, found = string(b), true
+		}
+	})
+	return str, found, decided
+}
+
+// JSONFastValueAt is JSONFastStrAt for a value of any type: what Loads(s)
+// holds at the path of object keys (found), or found=false when a step is no
+// object or a key is missing. Only that value is built, not the whole
+// document. decided=false: Loads reads s some other way (or fails); ask Loads.
+func JSONFastValueAt(s string, keys ...string) (val any, found, decided bool) {
+	decided = jsonFastAt(s, keys, func(v *fastjson.Value) {
+		if v != nil {
+			// jsonFastValid passed on the whole document: the conversion succeeds.
+			val, found = JSONFromFast(v, len(keys))
+		}
+	})
+	if decided && !found {
+		val = nil
+	}
+	return val, found, decided
+}
+
+// jsonFastAt parses s as Loads' fast path does and hands use the value at the
+// path of object keys (a duplicate key's last value), or nil when a step is no
+// object or a key is missing. False: Loads would not take its fast path (use
+// is not called).
+func jsonFastAt(s string, keys []string, use func(*fastjson.Value)) bool {
 	if s == "" || !JSONFastSafe(s) {
-		return "", false, false
+		return false
 	}
 	p := JSONFastParsers.Get().(*fastjson.Parser)
 	defer JSONFastParsers.Put(p)
 	root, err := p.Parse(s)
 	if err != nil {
-		return "", false, false
+		return false
 	}
 	var num [64]byte
 	if !jsonFastValid(root, 0, num[:]) {
-		return "", false, false
+		return false
 	}
 	v := root
 	for _, k := range keys {
 		if v.Type() != fastjson.TypeObject {
-			return "", false, true
+			use(nil)
+			return true
 		}
 		o, _ := v.Object()
 		var last *fastjson.Value
@@ -234,15 +266,13 @@ func JSONFastStrAt(s string, keys ...string) (str string, found, decided bool) {
 			}
 		})
 		if last == nil {
-			return "", false, true
+			use(nil)
+			return true
 		}
 		v = last
 	}
-	if v.Type() != fastjson.TypeString {
-		return "", false, true
-	}
-	b, _ := v.StringBytes()
-	return string(b), true, true
+	use(v)
+	return true
 }
 
 // jsonStrictNumber: s is -?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?, and an
