@@ -692,7 +692,10 @@ func mcRecsRefresh(x *keepwarm.McScEnv) pyx.Dict {
 		}
 		token, owned = t, true
 	}
-	defer ledger.SsMiscLockHeartbeat(lock, token)()
+	// The heartbeat stops before each release: it never refreshes a lock
+	// file another job created after the release.
+	stopHeartbeat := ledger.SsMiscLockHeartbeat(lock, token)
+	defer stopHeartbeat()
 	var scan *ledger.McScScan
 	writing := false
 	defer func() {
@@ -704,6 +707,7 @@ func mcRecsRefresh(x *keepwarm.McScEnv) pyx.Dict {
 				if owned {
 					func() {
 						defer func() { _ = recover() }()
+						stopHeartbeat()
 						ledger.SsMiscLockRelease(lock, token)
 					}()
 				}
@@ -764,6 +768,7 @@ func mcRecsRefresh(x *keepwarm.McScEnv) pyx.Dict {
 	rec := pyx.Dict{{K: "schema", V: int64(1)}, {K: "measured_ts", V: now}, {K: "window_days", V: int64(ledger.McRecsWindowDays)},
 		{K: "complete", V: !partial}, {K: "items", V: itemsAny}, {K: "wins", V: wins}}
 	ledger.SsMiscWriteJSONAtomic(recordPath, rec, ".usage_recs.")
+	stopHeartbeat()
 	ledger.SsMiscLockRelease(lock, token)
 	return rec
 }

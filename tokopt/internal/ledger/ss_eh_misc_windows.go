@@ -99,14 +99,16 @@ var ssMiscHeartbeatMax = 30 * time.Minute
 // still holds token, for at most ssMiscHeartbeatMax. A job slowed down (it
 // runs at below-normal priority) is then not taken for a dead one and started
 // a second time; a job that died or hung stops refreshing, and its lock goes
-// stale as before. The returned stop ends the refreshes.
+// stale as before. The returned stop ends the refreshes and returns once none
+// runs any more, so a release after it is never followed by a refresh.
 func SsMiscLockHeartbeat(lock, token string) (stop func()) {
 	if token == "" {
 		return func() {}
 	}
-	done := make(chan struct{})
+	done, exited := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	go func() {
+		defer close(exited)
 		t := time.NewTicker(ssMiscHeartbeatEvery)
 		defer t.Stop()
 		limit := time.NewTimer(ssMiscHeartbeatMax)
@@ -127,7 +129,10 @@ func SsMiscLockHeartbeat(lock, token string) (stop func()) {
 			}
 		}
 	}()
-	return func() { once.Do(func() { close(done) }) }
+	return func() {
+		once.Do(func() { close(done) })
+		<-exited
+	}
 }
 
 // SsMiscLockRelease deletes the lock only while it still holds token. A
