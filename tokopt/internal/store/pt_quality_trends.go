@@ -1,8 +1,11 @@
 package store
 
 import (
+	"io"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -33,13 +36,98 @@ var ptQTrendsColumns = map[string][]string{
 	"daily_stats":          {"session_count", "total_input", "total_output", "total_duration", "avg_cache_hit", "avg_quality_score", "worst_grade"},
 }
 
+// trendsCurrentMemo is the database state trendsCurrent last found current
+// in this process. A hook asks several times per event; while no commit
+// touched the database since, the answer stands.
+var trendsCurrentMemo struct {
+	mu  sync.Mutex
+	key string
+}
+
+// trendsStateKey identifies the committed state of the database at path:
+// path, size and change counter of the database file, size and header of its
+// WAL. Every commit changes one of them: in rollback mode it bumps the change
+// counter; in WAL mode it appends frames (the size grows) or, after a
+// checkpoint reset the WAL, writes frames under new salts in the WAL header.
+// ok=false when the files cannot be read.
+func trendsStateKey(path string) (string, bool) {
+	head, size, ok := trendsFileHead(path, 100)
+	if !ok || len(head) < 28 {
+		return "", false
+	}
+	walHead, walSize, walOK := trendsFileHead(path+"-wal", 32)
+	if !walOK {
+		if _, err := os.Lstat(path + "-wal"); !os.IsNotExist(err) {
+			return "", false
+		}
+		walHead, walSize = nil, -1
+	}
+	return path + "\x00" + strconv.FormatInt(size, 10) + "\x00" + string(head[24:28]) + "\x00" +
+		strconv.FormatInt(walSize, 10) + "\x00" + string(walHead), true
+}
+
+// trendsFileHead reads the first n bytes and the size of a file.
+func trendsFileHead(path string, n int) ([]byte, int64, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, false
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, 0, false
+	}
+	buf := make([]byte, n)
+	got, err := io.ReadFull(f, buf)
+	if err != nil && err != io.ErrUnexpectedEOF && err != io.EOF {
+		return nil, 0, false
+	}
+	return buf[:got], st.Size(), true
+}
+
 // trendsCurrent: _init_trends_db would change nothing on this database.
 // Callers use TrendsReady (col_schema_ready.go), which migrates when it would.
+// A true answer is kept for the database state it was found on (trendsStateKey).
 func trendsCurrent(e *platform.Env) bool {
 	path, ok := e.TrendsDB()
 	if !ok {
 		return false
 	}
+	if strings.TrimSpace(EnvOr(e, "CLAUDE_CONFIG_DIR")) != "" {
+		return false // _claude_projects_like_patterns of a relocated config: not ported
+	}
+	key, keyed := trendsStateKey(path)
+	if keyed {
+		trendsCurrentMemo.mu.Lock()
+		hit := trendsCurrentMemo.key == key
+		trendsCurrentMemo.mu.Unlock()
+		if hit {
+			return true
+		}
+	}
+	if !trendsCurrentCheck(path) {
+		return false
+	}
+	// Kept only when the state did not change during the check.
+	if keyed {
+		if after, ok := trendsStateKey(path); ok && after == key {
+			trendsCurrentMemo.mu.Lock()
+			trendsCurrentMemo.key = key
+			trendsCurrentMemo.mu.Unlock()
+		}
+	}
+	return true
+}
+
+// trendsCurrentReset forgets the memo (tests).
+func trendsCurrentReset() {
+	trendsCurrentMemo.mu.Lock()
+	trendsCurrentMemo.key = ""
+	trendsCurrentMemo.mu.Unlock()
+}
+
+// trendsCurrentCheck is trendsCurrent's look at the database itself.
+func trendsCurrentCheck(path string) bool {
 	if _, err := os.Stat(path); err != nil {
 		return false // _init_trends_db would create everything
 	}
@@ -125,9 +213,6 @@ func trendsCurrent(e *platform.Env) bool {
 		if cur, _ := r[0].(string); r[0] == nil || cur != want {
 			return false
 		}
-	}
-	if strings.TrimSpace(EnvOr(e, "CLAUDE_CONFIG_DIR")) != "" {
-		return false // _claude_projects_like_patterns of a relocated config: not ported
 	}
 	if row, err := db.QueryRow("SELECT 1 FROM session_log WHERE platform IS NULL AND (REPLACE(jsonl_path, '\\', '/') LIKE ?) LIMIT 1",
 		"%/.claude/projects/%"); err != nil || row != nil {
