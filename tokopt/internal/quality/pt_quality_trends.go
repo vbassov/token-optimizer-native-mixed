@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -141,18 +142,8 @@ func trendsSessionModel(e *platform.Env) string {
 // would go on to the trends view.
 func ResolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool) {
 	if sessionID != "" {
-		sid := pyx.SanitizeSessionID(sessionID)
-		matches, _ := filepath.Glob(filepath.Join(e.ClaudeDir, "projects", "*", sid+".jsonl"))
-		// sorted() of WindowsPath compares case-folded parts.
-		sort.Slice(matches, func(i, j int) bool {
-			a, b := strings.ToLower(matches[i]), strings.ToLower(matches[j])
-			if a != b {
-				return a < b
-			}
-			return matches[i] < matches[j]
-		})
-		if len(matches) > 0 {
-			if model := PtQDominantModel(matches[0]); model != "" {
+		if first, ok := SessionTranscript(e.ClaudeDir, pyx.SanitizeSessionID(sessionID)); ok {
+			if model := PtQDominantModel(first); model != "" {
 				return model, true
 			}
 		}
@@ -170,11 +161,62 @@ func ResolveSessionModelTier12(e *platform.Env, sessionID string) (string, bool)
 	return "", false
 }
 
+// SessionTranscript is sorted((claude_dir / "projects").glob(f"*/{sid}.jsonl"))[0]
+// (WindowsPath order compares case-folded parts); ok=false when there is
+// none. A hook resolves the model several times, and the glob stats every
+// project folder (10-30 ms): a match found is kept for a minute (a hook
+// process lives far less; a long-running one globs again), while it exists.
+func SessionTranscript(claudeDir, sid string) (string, bool) {
+	key := claudeDir + "\x00" + sid
+	sessionTranscriptMemo.mu.Lock()
+	hit, found := sessionTranscriptMemo.m[key]
+	sessionTranscriptMemo.mu.Unlock()
+	if found && time.Since(hit.at) < sessionTranscriptKeep {
+		if _, err := os.Lstat(hit.path); err == nil {
+			return hit.path, true
+		}
+	}
+	matches, _ := filepath.Glob(filepath.Join(claudeDir, "projects", "*", sid+".jsonl"))
+	if len(matches) == 0 {
+		return "", false
+	}
+	sort.Slice(matches, func(i, j int) bool {
+		a, b := strings.ToLower(matches[i]), strings.ToLower(matches[j])
+		if a != b {
+			return a < b
+		}
+		return matches[i] < matches[j]
+	})
+	sessionTranscriptMemo.mu.Lock()
+	if sessionTranscriptMemo.m == nil {
+		sessionTranscriptMemo.m = map[string]sessionTranscriptHit{}
+	}
+	sessionTranscriptMemo.m[key] = sessionTranscriptHit{matches[0], time.Now()}
+	sessionTranscriptMemo.mu.Unlock()
+	return matches[0], true
+}
+
+const sessionTranscriptKeep = time.Minute
+
+type sessionTranscriptHit struct {
+	path string
+	at   time.Time
+}
+
+var sessionTranscriptMemo struct {
+	mu sync.Mutex
+	m  map[string]sessionTranscriptHit
+}
+
 // PtQDominantModel is tier 1: the most frequent normalized message.model of
 // the transcript (first seen wins ties), "" when none or unreadable. The
-// answer is a function of the file's bytes alone and is memoized per process
-// (pt_quality_dominant.go).
+// answer is a function of the file's bytes alone: it is counted from the
+// state file of the last count (pt_quality_dominant_state.go), else memoized
+// per process (pt_quality_dominant.go).
 func PtQDominantModel(path string) string {
+	if m, ok := ptQDominantIncremental(path); ok {
+		return m
+	}
 	if m, hit := ptQDominantMemoMatchFile(path); hit {
 		return m
 	}
@@ -203,7 +245,6 @@ func ptQDominantOf(data []byte) string {
 		}
 		return dm.best()
 	}
-	model, esc := []byte(`"model"`), []byte(`\u006`)
 	// No "\r": the universal-newline lines are the "\n"-separated pieces, and
 	// errors="replace" decodes each piece as it decodes the whole text (a
 	// "\n" byte never belongs to a multi-byte sequence).
@@ -214,13 +255,20 @@ func ptQDominantOf(data []byte) string {
 		} else {
 			data = nil
 		}
-		// errors="replace" keeps every ASCII byte: the raw bytes answer
-		// ptQDominantMayCount for the decoded text.
-		if len(raw) > 0 && (bytes.Contains(raw, model) || bytes.Contains(raw, esc)) {
-			dm.addLine(pyx.CmDecodeUTF8Replace(raw))
-		}
+		dm.addRaw(raw)
 	}
 	return dm.best()
+}
+
+var ptQDominantKey, ptQDominantEsc = []byte(`"model"`), []byte(`\u006`)
+
+// addRaw counts one "\n"-separated piece of a transcript without "\r".
+// errors="replace" keeps every ASCII byte: the raw bytes answer
+// ptQDominantMayCount for the decoded text.
+func (c *ptQDominantCounter) addRaw(raw []byte) {
+	if len(raw) > 0 && (bytes.Contains(raw, ptQDominantKey) || bytes.Contains(raw, ptQDominantEsc)) {
+		c.addLine(pyx.CmDecodeUTF8Replace(raw))
+	}
 }
 
 // ptQDominantMayCount: the line can decode to a record with a "model" key.

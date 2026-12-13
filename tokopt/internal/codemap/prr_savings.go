@@ -14,7 +14,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -40,16 +39,8 @@ func prrSessionModel(sessionID string) (string, bool) {
 	}
 	if sessionID != "" {
 		sid := pyx.SanitizeSessionID(sessionID)
-		matches, _ := filepath.Glob(filepath.Join(home, "projects", "*", sid+".jsonl"))
-		sort.Slice(matches, func(i, j int) bool {
-			a, b := strings.ToLower(matches[i]), strings.ToLower(matches[j])
-			if a != b {
-				return a < b
-			}
-			return matches[i] < matches[j]
-		})
-		if len(matches) > 0 {
-			model, ok := PrrTry(func() string { return quality.PtQDominantModel(matches[0]) })
+		if first, found := quality.SessionTranscript(home, sid); found {
+			model, ok := PrrTry(func() string { return quality.PtQDominantModel(first) })
 			if !ok {
 				return "", false
 			}
