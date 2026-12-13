@@ -57,3 +57,43 @@ func TestLockHeartbeatRefreshesOnlyItsOwnLock(t *testing.T) {
 		t.Fatal("refreshed a lock another job holds")
 	}
 }
+
+// A job that runs past ssMiscHeartbeatMax is taken for hung: its lock is no
+// longer refreshed, so it goes stale and SessionStart starts the job again.
+func TestLockHeartbeatStopsAfterItsLimit(t *testing.T) {
+	savedEvery, savedMax := ssMiscHeartbeatEvery, ssMiscHeartbeatMax
+	ssMiscHeartbeatEvery, ssMiscHeartbeatMax = 10*time.Millisecond, 150*time.Millisecond
+	t.Cleanup(func() { ssMiscHeartbeatEvery, ssMiscHeartbeatMax = savedEvery, savedMax })
+	lock := filepath.Join(t.TempDir(), "job.lock")
+	old := time.Now().Add(-time.Hour)
+	if err := os.WriteFile(lock, []byte("mine"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(lock, old, old); err != nil {
+		t.Fatal(err)
+	}
+	stop := SsMiscLockHeartbeat(lock, "mine") // never stopped before the check: the job hangs
+	defer stop()
+	refreshed := func() bool {
+		fi, err := os.Stat(lock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fi.ModTime().After(old.Add(time.Minute))
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for !refreshed() {
+		if time.Now().After(deadline) {
+			t.Fatal("the held lock was not refreshed")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond) // past the limit
+	if err := os.Chtimes(lock, old, old); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(100 * time.Millisecond) // ten refresh periods
+	if refreshed() {
+		t.Fatal("the lock of a hung job was still refreshed past the limit")
+	}
+}

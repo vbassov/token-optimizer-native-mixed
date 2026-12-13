@@ -89,12 +89,17 @@ func SsMiscLockAcquire(lock string, stale, now float64) (string, bool) {
 // well inside the 300 s after which SessionStart takes the lock as stale.
 var ssMiscHeartbeatEvery = 60 * time.Second
 
+// ssMiscHeartbeatMax is how long a job's lock is kept fresh at most. A job
+// still running after it is taken for hung: its lock goes stale 300 s later
+// and SessionStart starts the job again.
+var ssMiscHeartbeatMax = 30 * time.Minute
+
 // SsMiscLockHeartbeat keeps the lock fresh while the job that holds token
 // runs: every ssMiscHeartbeatEvery its mtime is set to now, as long as it
-// still holds token. A job slowed down (it runs at below-normal priority) is
-// then never taken for a dead one and started a second time; a job that died
-// stops refreshing, and its lock goes stale as before. The returned stop ends
-// the refreshes.
+// still holds token, for at most ssMiscHeartbeatMax. A job slowed down (it
+// runs at below-normal priority) is then not taken for a dead one and started
+// a second time; a job that died or hung stops refreshing, and its lock goes
+// stale as before. The returned stop ends the refreshes.
 func SsMiscLockHeartbeat(lock, token string) (stop func()) {
 	if token == "" {
 		return func() {}
@@ -104,10 +109,14 @@ func SsMiscLockHeartbeat(lock, token string) (stop func()) {
 	go func() {
 		t := time.NewTicker(ssMiscHeartbeatEvery)
 		defer t.Stop()
+		limit := time.NewTimer(ssMiscHeartbeatMax)
+		defer limit.Stop()
 		for {
 			select {
 			case <-done:
 				return
+			case <-limit.C:
+				return // hung: let the lock go stale
 			case <-t.C:
 				data, err := os.ReadFile(lock)
 				if err != nil || pyx.StripSpace(strings.ReplaceAll(string(data), "\r\n", "\n")) != token {
