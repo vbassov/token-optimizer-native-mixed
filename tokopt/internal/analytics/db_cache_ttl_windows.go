@@ -90,13 +90,11 @@ func dbCachePrefetchTurns(e *store.ColEnv, files []string) *ledger.ColPrefetch {
 		return nil
 	}
 	return ledger.StartColPrefetch(len(files), ledger.ColPrefetchWorkers(),
-		func(i int) int64 {
-			if st, err := os.Stat(files[i]); err == nil {
-				return st.Size()
+		func(i int, step ledger.ColPrefetchStep) {
+			if step(ledger.ColPrefetchFileSize(files[i])) {
+				keepwarm.ColPrefetchTurns(e, files[i])
 			}
-			return 0
-		},
-		func(i int) { keepwarm.ColPrefetchTurns(e, files[i]) })
+		})
 }
 
 // dbCacheFileSummary mirrors ttl_file_memo.summary for the claude runtime (candidate floor 300).

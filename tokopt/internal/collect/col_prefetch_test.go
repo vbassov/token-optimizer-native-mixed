@@ -54,7 +54,7 @@ func TestPrefetchedParseMatchesSerial(t *testing.T) {
 
 	serial := colSessionStaleWasteTokens(e, serialPath)
 	if en := colStaleClaim(warmPath); en != nil {
-		colStalePrefetch(e, warmPath, en)
+		colStalePrefetch(e, warmPath, en, func(int64) bool { return true })
 	}
 	if w, ok := colStalePrefetched(warmPath); !ok || w != serial {
 		t.Fatalf("prefetched stale waste = %d, %v; serial %d", w, ok, serial)

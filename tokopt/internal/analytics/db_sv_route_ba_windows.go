@@ -471,15 +471,16 @@ func dbSvRouteSubagentPoolTry(c *dbcore.Ctx, key string, share pyx.Num, days int
 	var pre *ledgerpkg.ColPrefetch
 	if ledgerpkg.ColPrefetchOK(env) {
 		pre = ledgerpkg.StartColPrefetch(len(cands), ledgerpkg.ColPrefetchWorkers(),
-			func(i int) int64 { return cands[i].size },
-			func(i int) {
+			func(i int, step ledgerpkg.ColPrefetchStep) {
 				path := cands[i].path
 				if filepath.Base(filepath.Dir(path)) != "subagents" {
 					if v, _ := store.ColClassifyJSONLIsSidechain(path, 200); v == nil || !*v {
 						return
 					}
 				}
-				ledgerpkg.ColPrefetchSession(env, path)
+				if step(cands[i].size) {
+					ledgerpkg.ColPrefetchSession(env, path)
+				}
 			})
 	}
 	defer pre.Stop()

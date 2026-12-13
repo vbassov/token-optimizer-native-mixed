@@ -18,10 +18,14 @@ package ledger
 //   - an item the caller is about to compute or has passed is not started.
 //
 // Memory: at most `workers` items run at once, never more than `ahead` items
-// past the caller, and the items running hold at most budget bytes of
-// transcript between them (an item over the budget runs alone).
+// past the caller, and the warm-ups hold at most budget bytes of transcript
+// between them (a file over the budget is read alone). A warm-up reads its
+// files one after another (a transcript, its subagents, another parse of the
+// transcript): before each one it trades what it held for that file's size
+// (ColPrefetchStep), and it ends there when the prefetch is stopping.
 
 import (
+	"os"
 	"runtime"
 	"sync"
 
@@ -55,19 +59,25 @@ type ColPrefetch struct {
 	held    int64 // bytes of the items running
 	budget  int64
 	stopped bool
-	weight  func(i int) int64
-	warm    func(i int)
+	warm    func(i int, step ColPrefetchStep)
 	wg      sync.WaitGroup
 }
 
-// StartColPrefetch starts workers goroutines running warm(i) for each item
-// (weight(i): the transcript bytes it reads). nil when there is nothing to
-// do; every method accepts a nil *ColPrefetch.
-func StartColPrefetch(n, workers int, weight func(int) int64, warm func(int)) *ColPrefetch {
+// ColPrefetchStep is what a warm-up calls before each file it reads, with the
+// file's size: that size replaces what the warm-up held against the budget
+// (waiting while the other warm-ups hold too much for it). False: stop here
+// (the prefetch is stopping, or the caller reached the item before its first
+// file started); the warm-up then reads nothing more.
+type ColPrefetchStep func(bytes int64) bool
+
+// StartColPrefetch starts workers goroutines running warm(i, step) for each
+// item. nil when there is nothing to do; every method accepts a nil
+// *ColPrefetch.
+func StartColPrefetch(n, workers int, warm func(i int, step ColPrefetchStep)) *ColPrefetch {
 	if n <= 0 || workers <= 0 {
 		return nil
 	}
-	p := &ColPrefetch{n: n, reached: -1, ahead: ColPrefetchAhead, budget: ColPrefetchBudget, weight: weight, warm: warm}
+	p := &ColPrefetch{n: n, reached: -1, ahead: ColPrefetchAhead, budget: ColPrefetchBudget, warm: warm}
 	p.cond = sync.NewCond(&p.mu)
 	for range min(workers, n) {
 		p.wg.Add(1)
@@ -104,6 +114,31 @@ func (p *ColPrefetch) Stop() {
 
 func (p *ColPrefetch) work() {
 	defer p.wg.Done()
+	var (
+		item    int
+		started bool  // the item read a file already
+		held    int64 // what this worker holds of p.held
+	)
+	// step trades held for the next file's bytes. It never waits while it holds
+	// anything, so two warm-ups cannot wait on each other.
+	step := func(bytes int64) bool {
+		w := max(0, min(bytes, p.budget))
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.held -= held
+		held = 0
+		p.cond.Broadcast()
+		for !p.stopped && p.held > 0 && p.held+w > p.budget {
+			p.cond.Wait()
+		}
+		if p.stopped || (!started && item <= p.reached) {
+			return false
+		}
+		started = true
+		p.held += w
+		held = w
+		return true
+	}
 	for {
 		p.mu.Lock()
 		for !p.stopped && p.next < p.n && p.next > p.reached+p.ahead {
@@ -116,24 +151,16 @@ func (p *ColPrefetch) work() {
 			p.mu.Unlock()
 			return
 		}
-		i := p.next
+		item, started = p.next, false
 		p.next++
-		w := max(0, min(p.weight(i), p.budget))
-		for !p.stopped && p.held > 0 && p.held+w > p.budget {
-			p.cond.Wait()
-		}
-		if p.stopped || i <= p.reached {
-			p.mu.Unlock()
-			continue
-		}
-		p.held += w
 		p.mu.Unlock()
 		func() {
-			defer func() { _ = recover() }() // dropped: the caller meets it itself
-			pyx.Quiet(func() { p.warm(i) })  // and sets its reason then, not this goroutine
+			defer func() { _ = recover() }()         // dropped: the caller meets it itself
+			pyx.Quiet(func() { p.warm(item, step) }) // and sets its reason then, not this goroutine
 		}()
 		p.mu.Lock()
-		p.held -= w
+		p.held -= held
+		held = 0
 		p.cond.Broadcast()
 		p.mu.Unlock()
 	}
@@ -153,7 +180,17 @@ func ColPrefetchOK(e *store.ColEnv) bool {
 
 // ColPrefetchSession warms ColParseSession(e, path): its result lands in the
 // memo the caller reads. A transcript the memo would not keep (over
-// LARGE_BYTES, changing, no cache folder) is left to the caller.
-func ColPrefetchSession(e *store.ColEnv, path string) {
-	colParseSessionWindow(e, path, "", "", colParsePrefetch)
+// LARGE_BYTES, changing, no cache folder) is left to the caller. True: the
+// memo holds a non-empty parse of it.
+func ColPrefetchSession(e *store.ColEnv, path string) bool {
+	return len(colParseSessionWindow(e, path, "", "", colParsePrefetch)) > 0
+}
+
+// ColPrefetchFileSize is the size of the file at path for a ColPrefetchStep
+// (0 when it cannot be read: the read that follows fails fast).
+func ColPrefetchFileSize(path string) int64 {
+	if st, err := os.Stat(path); err == nil {
+		return st.Size()
+	}
+	return 0
 }

@@ -75,7 +75,7 @@ type colParseMode int
 const (
 	colParseOwn      colParseMode = iota // the caller's own copy
 	colParseShared                       // the memoized value itself (read only)
-	colParsePrefetch                     // nothing: a warm-up (col_prefetch.go)
+	colParsePrefetch                     // a warm-up (col_prefetch.go): the memoized value (read only), or nil
 )
 
 // colParseSessionWindow is ColParseSessionWindow. A prefetch computes only
@@ -97,10 +97,7 @@ func colParseSessionWindow(e *store.ColEnv, path, ws, we string, mode colParseMo
 		colParseMu.Lock()
 		if v, ok := colParseMemo[mk]; ok {
 			colParseMu.Unlock()
-			switch mode {
-			case colParsePrefetch:
-				return nil
-			case colParseShared:
+			if mode != colParseOwn {
 				return v
 			}
 			return ColDeepCopy(v).(pyx.Dict)
@@ -200,10 +197,7 @@ func colParseSessionWindow(e *store.ColEnv, path, ws, we string, mode colParseMo
 	}
 	colParseMemo[colParseKey{path, ws, we, size, mtime}] = out
 	colParseMu.Unlock()
-	if out == nil || prefetch {
-		return nil
-	}
-	if mode == colParseShared {
+	if out == nil || mode != colParseOwn {
 		return out
 	}
 	return ColDeepCopy(out).(pyx.Dict)

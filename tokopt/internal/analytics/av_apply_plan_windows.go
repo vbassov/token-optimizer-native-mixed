@@ -374,10 +374,15 @@ func avPrefetchSessions(e *store.ColEnv, files []collect.ColFile) *ledger.ColPre
 		return nil
 	}
 	return ledger.StartColPrefetch(len(files), ledger.ColPrefetchWorkers(),
-		func(i int) int64 { return files[i].Size() },
-		func(i int) {
+		func(i int, step ledger.ColPrefetchStep) {
+			if !step(files[i].Size()) {
+				return
+			}
 			ledger.ColPrefetchSession(e, files[i].Path)
 			for _, s := range collect.FindSubagentJSONL(files[i].Path) {
+				if !step(ledger.ColPrefetchFileSize(s)) {
+					return
+				}
 				ledger.ColPrefetchSession(e, s)
 			}
 		})

@@ -52,11 +52,13 @@ func colStaleClaim(path string) *colStaleEntry {
 }
 
 // colStalePrefetch computes colSessionStaleWasteTokens(e, path) into en,
-// keeping it only when the file kept one size and mtime throughout.
-func colStalePrefetch(e *store.ColEnv, path string, en *colStaleEntry) {
+// keeping it only when the file kept one size and mtime throughout. A
+// transcript over LARGE_BYTES is left to the loop, and so is one when step
+// refuses (the prefetch is stopping).
+func colStalePrefetch(e *store.ColEnv, path string, en *colStaleEntry, step ledger.ColPrefetchStep) {
 	defer close(en.done)
 	before, err := os.Stat(path)
-	if err != nil {
+	if err != nil || before.Size() > transcript.LargeBytes || !step(before.Size()) {
 		return
 	}
 	qd, reason, raised, ok := quality.ParseJSONLForQualityLenient(e.Env, path)
@@ -195,21 +197,34 @@ func colStartLoopPrefetch(e *store.ColEnv, files []ColFile, rows *colCollectedRo
 		lp.upTo[i] = len(items)
 	}
 	lp.p = ledger.StartColPrefetch(len(items), ledger.ColPrefetchWorkers(),
-		func(k int) int64 { return files[items[k]].size },
-		func(k int) {
-			path := files[items[k]].Path
-			en := colStaleClaim(path) // claimed first: the loop waits for it rather than parse twice
+		func(k int, step ledger.ColPrefetchStep) {
+			f := files[items[k]]
+			en := colStaleClaim(f.Path) // claimed first: the loop waits for it rather than parse twice
+			parsed := false
 			func() {
-				defer func() { _ = recover() }() // left to the loop; the count still runs
-				ledger.ColPrefetchSession(e, path)
-				for _, s := range FindSubagentJSONL(path) {
+				defer func() { _ = recover() }() // left to the loop
+				if !step(f.size) {
+					return
+				}
+				parsed = ledger.ColPrefetchSession(e, f.Path)
+				for _, s := range FindSubagentJSONL(f.Path) {
+					if !step(ledger.ColPrefetchFileSize(s)) {
+						return
+					}
 					ledger.ColPrefetchSession(e, s)
 					colSkillsPrefetch(e, s)
 				}
 			}()
-			if en != nil {
-				colStalePrefetch(e, path, en)
+			if en == nil {
+				return
 			}
+			if !parsed {
+				// The loop counts stale waste only for a transcript that parses
+				// to something; a failed or empty parse is left to it.
+				close(en.done)
+				return
+			}
+			colStalePrefetch(e, f.Path, en, step)
 		})
 	if lp.p == nil {
 		colDropPrefetched()
