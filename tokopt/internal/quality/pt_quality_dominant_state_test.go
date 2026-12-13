@@ -116,6 +116,47 @@ func testDominantStateMatchesFullRead(t *testing.T) {
 	check("broken state")
 }
 
+// The state keeps the names as the lines spell them, summed per normalized
+// name only for the answer; a version-1 state (normalized names) is not read.
+func TestDominantStateKeepsRawNames(t *testing.T) {
+	dir := ptQDomTestDir(t)
+	a := func(model string) string {
+		return `{"type":"assistant","message":{"model":"` + model + `"}}` + "\n"
+	}
+	path := filepath.Join(t.TempDir(), "s.jsonl")
+	body := a("claude-sonnet-5") + a("claude-opus-4-5") + a("claude-opus-4-6") + a("claude-sonnet-5")
+	check := func(what string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want := ptQDominantOf([]byte(body))
+		if got, ok := ptQDominantIncremental(path); !ok || got != want {
+			t.Fatalf("%s: incremental %q (ok=%v), full read %q", what, got, ok, want)
+		}
+	}
+	check("tie of summed opus names and sonnet") // sonnet, seen first
+	st, _, ok := ptQDomLoad(ptQDomStatePath(dir, path), path)
+	if !ok || strings.Join(st.Order, ",") != "claude-sonnet-5,claude-opus-4-5,claude-opus-4-6" || st.Counts["claude-opus-4-6"] != 1 {
+		t.Fatalf("state holds %v %v, want the raw names", st.Order, st.Counts)
+	}
+	body += a("claude-opus-4-7")
+	check("append a third opus name") // opus 3, sonnet 2
+	if got := ptQDominantOf([]byte(body)); got != "opus" {
+		t.Fatalf("full read %q, want opus", got)
+	}
+	// A version-1 state that describes the bytes: not used.
+	end := int64(len(body))
+	data := []byte(body)
+	old := `{"v":1,"path":` + strconv.Quote(path) + `,"off":` + strconv.FormatInt(end, 10) +
+		`,"head":"` + ptQDomDigest(data[:min(end, ptQDomEdge)]) + `","anchor":"` + ptQDomDigest(data[max(0, end-ptQDomEdge):end]) +
+		`","order":["haiku"],"counts":{"haiku":100}}`
+	if err := os.WriteFile(ptQDomStatePath(dir, path), []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	check("version-1 state")
+}
+
 // Pruning removes only "<32 hex>.json" states older than the keep age.
 func TestDominantStatePrune(t *testing.T) {
 	dir := t.TempDir()

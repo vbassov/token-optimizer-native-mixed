@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 )
@@ -23,7 +24,9 @@ import (
 // the counts of the complete lines up to an offset are kept in a small state
 // file per transcript (<hook state dir>/dominant-model/), and the next process
 // reads only what was appended since. The state holds the offset, the counts
-// (in first-seen order: the first seen wins a tie) and two SHA-256 digests of
+// of message.model as the lines spell it (in first-seen order: the first seen
+// wins a tie; normalized when the answer is read, so a change to
+// PtQNormalizeModelName never meets an old count) and two SHA-256 digests of
 // the file as it was counted: of its first 4 KiB and of the 4 KiB before the
 // offset. When the file is shorter than the offset or either digest differs,
 // the file is counted again from its start. A file with a "\r" byte goes to
@@ -31,7 +34,7 @@ import (
 // bytes read is the one ptQDominantOf gives for them.
 
 const (
-	ptQDomStateVersion = 1
+	ptQDomStateVersion = 2 // 2: raw names (1 held normalized ones)
 	ptQDomEdge         = 4096                // bytes behind each digest
 	ptQDomStateMax     = 1 << 20             // a larger state file is not read
 	ptQDomKeepAge      = 30 * 24 * time.Hour // states untouched this long are removed
@@ -101,10 +104,10 @@ func ptQDomLoad(statePath, transcript string) (ptQDomState, ptQDominantCounter, 
 			return st, dm, false
 		}
 	}
-	dm.counts, dm.norm = map[string]int{}, map[string]string{}
+	dm.counts = map[string]int{}
 	for _, n := range st.Order {
-		if dm.counts[n] != 0 {
-			return st, dm, false // a name twice
+		if n == "" || dm.counts[n] != 0 {
+			return st, dm, false // an empty name, or one twice
 		}
 		dm.counts[n] = st.Counts[n]
 		dm.order = append(dm.order, n)
@@ -243,14 +246,11 @@ func ptQDomEdges(head, anchor, a, b []byte) ([]byte, []byte) {
 
 // clone is a copy the caller may count into.
 func (c *ptQDominantCounter) clone() ptQDominantCounter {
-	out := ptQDominantCounter{order: append([]string(nil), c.order...)}
+	out := ptQDominantCounter{order: append([]string(nil), c.order...), norm: c.norm}
 	if c.counts != nil {
-		out.counts, out.norm = make(map[string]int, len(c.counts)), make(map[string]string, len(c.norm))
+		out.counts = make(map[string]int, len(c.counts))
 		for k, v := range c.counts {
 			out.counts[k] = v
-		}
-		for k, v := range c.norm {
-			out.norm[k] = v
 		}
 	}
 	return out
@@ -264,6 +264,11 @@ func ptQDomSave(dir, statePath, transcript string, newOff int64, head, anchor []
 		Anchor: ptQDomDigest(anchor), Order: dm.order, Counts: dm.counts}
 	if st.Order == nil {
 		st.Order, st.Counts = []string{}, map[string]int{}
+	}
+	for _, n := range st.Order {
+		if !utf8.ValidString(n) {
+			return // JSON would store U+FFFD for it: another name
+		}
 	}
 	data, err := json.Marshal(st)
 	if err != nil || os.MkdirAll(dir, 0o777) != nil {

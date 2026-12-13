@@ -279,11 +279,14 @@ func ptQDominantMayCount(line string) bool {
 	return strings.Contains(line, `"model"`) || strings.Contains(line, `\u006`)
 }
 
-// ptQDominantCounter counts normalized message.model values in line order.
+// ptQDominantCounter counts message.model values as the lines spell them, in
+// first-seen order; best normalizes them. The counts are kept raw so a
+// count saved across processes (pt_quality_dominant_state.go) never depends
+// on PtQNormalizeModelName as it was when it was saved.
 type ptQDominantCounter struct {
-	counts map[string]int
-	norm   map[string]string
-	order  []string
+	counts map[string]int    // raw name -> lines
+	order  []string          // raw names, first seen first
+	norm   map[string]string // raw name -> normalized, filled by best
 }
 
 // addLine counts one line as json.loads reads it (lone surrogates as
@@ -326,26 +329,43 @@ func (c *ptQDominantCounter) addModel(s string) {
 		return // falsy
 	}
 	if c.counts == nil {
-		c.counts, c.norm = map[string]int{}, map[string]string{}
+		c.counts = map[string]int{}
 	}
-	n, seen := c.norm[s] // a pure function of the name: once per distinct name
-	if !seen {
-		n = PtQNormalizeModelName(s)
-		c.norm[s] = n
+	if c.counts[s] == 0 {
+		c.order = append(c.order, s)
 	}
-	if n == "" {
-		return
-	}
-	if c.counts[n] == 0 {
-		c.order = append(c.order, n)
-	}
-	c.counts[n]++
+	c.counts[s]++
 }
 
+// best is the most frequent normalized name, the first seen on a tie: the
+// raw counts summed per normalized name, in the order the normalized names
+// were first seen (that of the first raw name giving each).
 func (c *ptQDominantCounter) best() string {
+	if len(c.order) == 0 {
+		return ""
+	}
+	if c.norm == nil {
+		c.norm = make(map[string]string, len(c.order))
+	}
+	totals := make(map[string]int, len(c.order))
+	var order []string
+	for _, raw := range c.order {
+		n, seen := c.norm[raw] // a pure function of the name: once per distinct name
+		if !seen {
+			n = PtQNormalizeModelName(raw)
+			c.norm[raw] = n
+		}
+		if n == "" {
+			continue
+		}
+		if totals[n] == 0 {
+			order = append(order, n)
+		}
+		totals[n] += c.counts[raw]
+	}
 	best := ""
-	for _, n := range c.order {
-		if best == "" || c.counts[n] > c.counts[best] {
+	for _, n := range order {
+		if best == "" || totals[n] > totals[best] {
 			best = n
 		}
 	}
