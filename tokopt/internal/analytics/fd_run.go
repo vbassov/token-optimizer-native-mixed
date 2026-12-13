@@ -12,8 +12,9 @@ import (
 // FdLoadJSON is json.loads(path.read_text(encoding="utf-8")): ok=false for any
 // error (unreadable, over capBytes, invalid UTF-8, a BOM, bad JSON, nesting
 // too deep), which every caller below treats as run.py's except clause does.
+// The value is shared with the per-process JSON memo: callers only read it.
 func FdLoadJSON(p string, capBytes int64) (any, bool) {
-	f := platform.ReadJSONFile(p, platform.JSONFileOpts{MaxBytes: capBytes})
+	f := platform.ReadJSONFileRO(p, platform.JSONFileOpts{MaxBytes: capBytes})
 	return f.V, f.State == platform.JsonFileOK
 }
 

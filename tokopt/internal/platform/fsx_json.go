@@ -61,6 +61,11 @@ func ReadJSONFile(path string, o JSONFileOpts) jsonFile {
 	return f
 }
 
+// ReadJSONFileRO is ReadJSONFile for a caller that only reads V: V is the
+// memo's own value, without the deep copy (which grows with the file; a
+// settings.json may be megabytes). The caller must not change it.
+func ReadJSONFileRO(path string, o JSONFileOpts) jsonFile { return readJSONFile(path, o) }
+
 // readJSONFile is ReadJSONFile with V shared with the memo: the caller must
 // not change it.
 func readJSONFile(path string, o JSONFileOpts) jsonFile {

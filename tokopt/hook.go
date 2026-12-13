@@ -107,7 +107,7 @@ func planHook(root, scriptRel string, scriptArgs []string) settings.HookPlan {
 	env := os.Environ()
 	st := platform.PathStem(scriptPath)
 	if st == "stop_runner" || (len(scriptArgs) > 0 && scriptArgs[0] == "session-end-flush") {
-		env = platform.SetEnv(env, "TOKEN_OPTIMIZER_HOOK_PARENT_PID", strconv.Itoa(os.Getppid()))
+		env = platform.SetEnv(env, "TOKEN_OPTIMIZER_HOOK_PARENT_PID", strconv.Itoa(platform.ParentPID()))
 		// run.py drops an inherited start stamp; it sets one only on POSIX.
 		env = platform.UnsetEnv(env, "TOKEN_OPTIMIZER_HOOK_PARENT_START")
 	}
