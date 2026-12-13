@@ -1,5 +1,23 @@
 # Changelog
 
+## [6.2.0] - 2026-12-13
+
+### Faster
+
+Measured on one real history against 6.1.0, same machine, the two versions run alternately:
+
+- **Hooks:** a prompt 303 → 158 ms, ending a turn 575 → 355 ms, session start 1.5 → 0.85 s, a file read 152 → 133 ms, a Bash result 211 → 186 ms, compaction capture 3.6 → 0.9 s and restore 1.6 → 0.8 s.
+- **The first hook of a session**, which used to read the whole transcript several times: ending a turn 6.6 → 1.6 s, session start 4.5 → 1.9 s, a prompt 2.6 → 1.2 s. The session's model is now counted from where the previous hook stopped, not from the start of the transcript.
+- **First dashboard build** about twice as fast, with about 10% less peak memory. Later builds are about as fast as before.
+- **Collection** finishes 30–45% sooner because transcripts are read on a few threads. It uses about 10% more CPU and up to about 100 MB more peak memory while it runs.
+- The binary is built with profile-guided optimization from profiles of the hooks, collection and the dashboard build.
+
+### More reliable
+
+- **A setting written to `config.json` is no longer lost** when another hook is writing the same file at that moment.
+- The recommendations refresh and the subagent cache scan that a session start launches run at low priority, so they take less CPU from your work. A job that runs longer than 5 minutes is no longer started a second time; one that hangs is released after 35 minutes.
+- The quality cache is written once per update instead of up to three times.
+
 ## [6.1.0] - 2026-12-11
 
 ### Before you update
