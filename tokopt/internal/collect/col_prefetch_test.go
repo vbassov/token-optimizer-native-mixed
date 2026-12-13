@@ -6,9 +6,12 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/transcript"
 )
 
@@ -90,5 +93,54 @@ func TestPrefetchedParseMatchesSerial(t *testing.T) {
 	}
 	if got := pyx.Dumps(Parse(e, serialPath), true, false); got != want {
 		t.Fatalf("the shared parse changed with a caller's copy: %s", got)
+	}
+}
+
+// The loop's ingest and the dashboard's netting read the shared parse
+// (ColParseSessionShared) and change nothing in it.
+func TestSharedParseUnchangedByIngestAndNetting(t *testing.T) {
+	e := fxEnv(t)
+	fxInit(t, e)
+	t.Cleanup(transcript.CloseComputeCache)
+	dir := filepath.Join(e.Home, ".claude", "projects", "p")
+	if err := os.MkdirAll(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, fxUUID1+".jsonl")
+	if err := os.WriteFile(path, []byte(fxPrefetchLines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	shared := ledger.ColParseSessionShared(e, path)
+	want := pyx.Dumps(shared, true, false)
+	if len(shared) == 0 {
+		t.Fatal("the fixture parses to nothing")
+	}
+
+	db, err := platform.SQLConnect(e.TrendsPath, 5*time.Second, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	e.DB = db
+	defer func() { e.DB = nil }()
+	cols, err := store.ColTableColumns(db, "session_log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opt := colLogCols{cols["origin"], cols["usage_parser_version"], cols["messages_version"]}
+	lv := &colLive{m: colLiveUsageOwners(db), dv: colDataVersion(db)}
+	var out colLoopOut
+	if !colIngest(e, db, ColFile{Path: path, Mtime: 1, Project: "p"}, &out, lv, false, opt) {
+		t.Fatalf("the transcript was not counted: %+v", out)
+	}
+	colCommitFile(db)
+
+	shares := map[string]*ColShare{}
+	ParsedNetOfLedger(shared, shares) // records its requests
+	if net := ParsedNetOfLedger(shared, shares); pyx.Dumps(net, true, false) == want {
+		t.Fatal("the second netting changed nothing: the test would not hold")
+	}
+	if got := pyx.Dumps(ledger.ColParseSessionShared(e, path), true, false); got != want {
+		t.Fatalf("the shared parse changed:\n%s\nwant %s", got, want)
 	}
 }
