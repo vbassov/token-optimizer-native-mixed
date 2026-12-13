@@ -28,8 +28,9 @@ import (
 // wins a tie; normalized when the answer is read, so a change to
 // PtQNormalizeModelName never meets an old count) and two SHA-256 digests of
 // the file as it was counted: of its first 4 KiB and of the 4 KiB before the
-// offset. When the file is shorter than the offset or either digest differs,
-// the file is counted again from its start. A file with a "\r" byte goes to
+// offset, and the file's identity (volume serial and file index). When the
+// file is another one (an atomic rewrite), is shorter than the offset or
+// either digest differs, the file is counted again from its start. A file with a "\r" byte goes to
 // the full read (its lines follow universal-newline rules). The answer for the
 // bytes read is the one ptQDominantOf gives for them.
 
@@ -45,6 +46,7 @@ const (
 type ptQDomState struct {
 	V      int            `json:"v"`
 	Path   string         `json:"path"`
+	ID     string         `json:"id"` // ptQDomFileID of the file counted
 	Off    int64          `json:"off"`
 	Head   string         `json:"head"`
 	Anchor string         `json:"anchor"`
@@ -145,13 +147,18 @@ func ptQDominantIncremental(path string) (string, bool) {
 		return "", false
 	}
 	size := fi.Size()
+	id, ok := ptQDomFileID(f)
+	if !ok {
+		return "", false
+	}
 	statePath := ptQDomStatePath(dir, path)
 
-	// What the state covers, re-read and checked: the bytes of both digests.
+	// What the state covers, re-read and checked: the same file, and the
+	// bytes of both digests.
 	var off int64
 	var head, anchor []byte
 	st, dm, loaded := ptQDomLoad(statePath, path)
-	if loaded && st.Off <= size {
+	if loaded && st.ID == id && st.Off <= size {
 		h, okH := ptQDomReadAt(f, 0, min(st.Off, ptQDomEdge))
 		a0 := max(0, st.Off-ptQDomEdge)
 		a, okA := ptQDomReadAt(f, a0, st.Off-a0)
@@ -200,7 +207,7 @@ func ptQDominantIncremental(path string) (string, bool) {
 		partial = append(partial[:0], chunk[lastNL+1:]...)
 	}
 	if newOff > off {
-		ptQDomSave(dir, statePath, path, newOff, head, anchor, &dm)
+		ptQDomSave(dir, statePath, path, id, newOff, head, anchor, &dm)
 	}
 	if len(partial) == 0 {
 		return dm.best(), true
@@ -259,8 +266,8 @@ func (c *ptQDominantCounter) clone() ptQDominantCounter {
 // ptQDomSave writes the state after counting the complete lines up to newOff:
 // head is the file's bytes [0, min(newOff, 4 KiB)), anchor the up to 4 KiB
 // before newOff.
-func ptQDomSave(dir, statePath, transcript string, newOff int64, head, anchor []byte, dm *ptQDominantCounter) {
-	st := ptQDomState{V: ptQDomStateVersion, Path: transcript, Off: newOff, Head: ptQDomDigest(head),
+func ptQDomSave(dir, statePath, transcript, id string, newOff int64, head, anchor []byte, dm *ptQDominantCounter) {
+	st := ptQDomState{V: ptQDomStateVersion, Path: transcript, ID: id, Off: newOff, Head: ptQDomDigest(head),
 		Anchor: ptQDomDigest(anchor), Order: dm.order, Counts: dm.counts}
 	if st.Order == nil {
 		st.Order, st.Counts = []string{}, map[string]int{}

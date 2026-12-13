@@ -157,6 +157,38 @@ func TestDominantStateKeepsRawNames(t *testing.T) {
 	check("version-1 state")
 }
 
+// A transcript replaced by a rename, with its edges unchanged and other
+// bytes in the middle, is counted again: the state names the file it counted.
+func TestDominantStateSeesAReplacedFile(t *testing.T) {
+	ptQDomTestDir(t)
+	a := func(model string) string {
+		return `{"type":"assistant","message":{"model":"` + model + `"}}` + "\n"
+	}
+	pad := strings.Repeat(`{"type":"user","message":{"role":"user","content":"hi"}}`+"\n", 100) // past 4 KiB
+	tmpDir := t.TempDir()
+	path := filepath.Join(tmpDir, "s.jsonl")
+	mid := strings.Repeat(a("claude-sonnet-4-5"), 5)
+	if err := os.WriteFile(path, []byte(pad+a("claude-opus-4-5")+mid+pad), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := ptQDominantIncremental(path); !ok || got != "sonnet_legacy" {
+		t.Fatalf("first count %q (ok=%v)", got, ok)
+	}
+	// Same size, same edges, another middle; written beside and renamed over.
+	repl := pad + a("claude-opus-4-5") + strings.ReplaceAll(mid, "claude-sonnet-4-5", "claude-haiku-4-55") + pad
+	tmp := filepath.Join(tmpDir, "s.jsonl.new")
+	if err := os.WriteFile(tmp, []byte(repl), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+	want := ptQDominantOf([]byte(repl))
+	if got, ok := ptQDominantIncremental(path); !ok || got != want || want != "haiku" {
+		t.Fatalf("after the replace: incremental %q (ok=%v), full read %q", got, ok, want)
+	}
+}
+
 // Pruning removes only "<32 hex>.json" states older than the keep age.
 func TestDominantStatePrune(t *testing.T) {
 	dir := t.TempDir()
