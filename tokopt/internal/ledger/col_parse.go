@@ -496,6 +496,22 @@ func ColExtractTopic(e *store.ColEnv, text string) (string, bool) {
 // reason goes to stderr once (redact.CustomProblem), and a failed load is recorded
 // in the status file as Python does.
 func colRedact(e *store.ColEnv, text string) (string, bool) {
+	if !colRedactFirst(e) {
+		return "", false
+	}
+	out, ok := redact.Credentials(text, false)
+	if !ok {
+		return "", false // text redaction cannot judge is withheld
+	}
+	return out, true
+}
+
+// colRedactFirst runs the side effects of the process's first redaction (the
+// status file, its stderr lines, a warning), once, and says whether text may
+// be redacted natively. ColPrefetchOK runs it on the caller's goroutine before
+// any warm-up can, so those lines keep their place and no warm-up writes
+// redact.WarnOut while a caller has it redirected.
+func colRedactFirst(e *store.ColEnv) bool {
 	if redact.CustomInPlay() || !redact.StatusSure() {
 		ColRedactProblemOnce.Do(func() {
 			redact.WriteStatus(time.Now())
@@ -503,14 +519,10 @@ func colRedact(e *store.ColEnv, text string) (string, bool) {
 				e.Warning(msg + "\n")
 			}
 		})
-		return "", false
+		return false
 	}
 	ColRedactStatusOnce.Do(func() { redact.WriteStatus(time.Now()) })
-	out, ok := redact.Credentials(text, false)
-	if !ok {
-		return "", false // text redaction cannot judge is withheld
-	}
-	return out, true
+	return true
 }
 
 // colCommandTaskText is quality_archive._command_task_text(text).

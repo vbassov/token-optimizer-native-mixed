@@ -169,13 +169,18 @@ func (p *ColPrefetch) work() {
 // ColPrefetchOK says whether transcript computations may be warmed on other
 // goroutines for e: the custom redaction setup loads exactly (otherwise the
 // topic step writes a status file and a warning once, which must stay where
-// the caller's own run puts them).
+// the caller's own run puts them). When it may, the side effects of the
+// process's first redaction (the status file, its stderr lines) run here, on
+// the caller's goroutine, before any warm-up's topic step could run them.
 func ColPrefetchOK(e *store.ColEnv) bool {
 	if e == nil || e.Env == nil || ColPrefetchWorkers() == 0 {
 		return false
 	}
-	_, why := redact.CustomLoad()
-	return why == ""
+	if _, why := redact.CustomLoad(); why != "" {
+		return false
+	}
+	colRedactFirst(e)
+	return true
 }
 
 // ColPrefetchSession warms ColParseSession(e, path): its result lands in the
