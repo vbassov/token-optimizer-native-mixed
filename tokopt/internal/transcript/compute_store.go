@@ -8,7 +8,8 @@ package transcript
 // not dashboard-cache.db, because the dashboard build holds one write
 // transaction on that one for the whole build, and hooks store results here
 // while a build runs. Every store is its own short transaction (the dashboard
-// build batches its stores into transactions of at most computeBatchWindow);
+// build batches its stores into transactions of at most computeBatchWindow,
+// with a gap after each for other writers);
 // a writer waits at most computeCacheBusy for another one, and any SQLite
 // error is a miss (lookup) or a skipped store.
 //
@@ -112,22 +113,34 @@ type computeStore struct {
 	c    *sqlite3.Conn
 	tabs map[string]*computeTable
 	// The open batch transaction (ComputeCacheBatch): its stored bytes and the
-	// timer that commits it.
+	// timer that commits it; txEnd is when the last one ended (or failed to
+	// begin), for the gap.
 	inTx    bool
 	txBytes int64
 	txTimer *time.Timer
+	txEnd   time.Time
 }
 
 // Batched stores (the dashboard build only, ComputeCacheBatch): the stores
-// share one write transaction, committed computeBatchWindow after it began
-// (other writers, hooks among them, wait at most about that long for the
-// lock), once computeBatchBytes are stored in it (the dirty pages are bounded:
-// SQLite spills them to the WAL, nothing waits in Go memory), and before any
-// other transaction, the maintenance or the close. One commit per row made a
-// cold build commit thousands of times. A process that dies with a batch open
-// loses those rows only: they are rebuilt at the next miss.
+// share one write transaction, committed computeBatchWindow after it began,
+// once computeBatchBytes are stored in it (the dirty pages are bounded: SQLite
+// spills them to the WAL, nothing waits in Go memory), and before any other
+// transaction, the maintenance or the close. One commit per row made a cold
+// build commit thousands of times. A process that dies with a batch open loses
+// those rows only: they are rebuilt at the next miss.
+//
+// The batch holds the write lock for its whole window, and a build stores
+// without pause, so after each batch no new one opens for computeBatchGap:
+// stores in the gap commit on their own, each a short transaction. Another
+// writer (a hook, another build) waits on the lock with SQLite's busy handler,
+// which retries about every millisecond, so it gets in during the gap; it may
+// wait up to one window for that, about 100 ms of its computeCacheBusy. When
+// BEGIN IMMEDIATE itself fails (another writer held the lock for all of
+// computeCacheBusy), the store is dropped rather than waiting as long again in
+// autocommit with the connection's mutex held, and a gap starts.
 const (
 	computeBatchWindow = 100 * time.Millisecond
+	computeBatchGap    = 25 * time.Millisecond
 	computeBatchBytes  = 8 << 20
 )
 
@@ -164,16 +177,23 @@ func (s *computeStore) commitLocked() {
 	if s.c.Exec("COMMIT") != nil {
 		_ = s.c.Exec("ROLLBACK")
 	}
+	s.txEnd = time.Now()
 }
 
-// beginLocked opens a batch transaction when batching is on and none is open
-// (s.mu held). False: the store runs on its own, as without batching.
-func (s *computeStore) beginLocked() bool {
+// beginLocked opens a batch transaction when batching is on, none is open and
+// the gap after the last one is over (s.mu held). batched: the store joins the
+// batch; skip: BEGIN IMMEDIATE failed, the store is dropped. Neither: the store
+// runs on its own, as without batching.
+func (s *computeStore) beginLocked() (batched, skip bool) {
 	if s.inTx {
-		return true
+		return true, false
 	}
-	if !computeBatching.Load() || s.c.Exec("BEGIN IMMEDIATE") != nil {
-		return false
+	if !computeBatching.Load() || time.Since(s.txEnd) < computeBatchGap {
+		return false, false
+	}
+	if s.c.Exec("BEGIN IMMEDIATE") != nil {
+		s.txEnd = time.Now()
+		return false, true
 	}
 	s.inTx, s.txBytes = true, 0
 	s.txTimer = time.AfterFunc(computeBatchWindow, func() {
@@ -181,7 +201,7 @@ func (s *computeStore) beginLocked() bool {
 		defer s.mu.Unlock()
 		s.commitLocked()
 	})
-	return true
+	return true, false
 }
 
 type computeTable struct {
@@ -572,7 +592,8 @@ func (s *computeStore) lookupRaw(t, key string, size, mtime int64) (z, deps []by
 }
 
 // store keeps deps and data as the entry of row in table t (its own
-// transaction; skipped when another writer holds the database too long).
+// transaction or the open batch; skipped when another writer holds the
+// database too long).
 func (s *computeStore) store(t string, row computeRow, size, mtime int64, deps, data []byte) {
 	if s == nil {
 		return
@@ -592,7 +613,10 @@ func (s *computeStore) store(t string, row computeRow, size, mtime int64, deps, 
 	if s.c == nil {
 		return
 	}
-	batched := s.beginLocked()
+	batched, skip := s.beginLocked()
+	if skip {
+		return
+	}
 	st := s.tabs[t].put
 	if st.BindText(1, row.key) == nil && st.BindText(2, row.kind) == nil && st.BindInt64(3, int64(row.ver)) == nil &&
 		st.BindText(4, row.path) == nil && st.BindInt64(5, size) == nil && st.BindInt64(6, mtime) == nil &&

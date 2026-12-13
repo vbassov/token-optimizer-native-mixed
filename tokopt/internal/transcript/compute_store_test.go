@@ -349,7 +349,10 @@ func TestComputeStoreDropMissing(t *testing.T) {
 // Batched stores (the dashboard build) reach the file through the timer, the
 // byte cap, the maintenance, stop and close: another connection then sees
 // every row once, and its writer gets the lock without the batch ending
-// first. Without batching each store commits on its own.
+// first. Right after a batch no new one opens (the gap): a store commits on
+// its own. When another writer holds the lock past the busy timeout, the store
+// is dropped, not retried in autocommit. Without batching each store commits
+// on its own.
 func TestComputeStoreBatch(t *testing.T) {
 	root := t.TempDir()
 	s := computeTestStore(t, root)
@@ -408,40 +411,76 @@ func TestComputeStoreBatch(t *testing.T) {
 		t.Fatalf("byte cap: batch open %v, %d rows visible", open(), seen())
 	}
 
+	put("gap", []byte("{}")) // right after the commit
+	if open() || seen() != 3 {
+		t.Fatalf("gap: batch open %v, %d rows visible", open(), seen())
+	}
+	gap := func() { time.Sleep(computeBatchGap + 5*time.Millisecond) }
+
+	gap()
 	put("maintain", []byte("{}"))
-	if st := s.maintain(time.Now(), 1<<40); open() || seen() != 3 || st.evicted != 0 {
+	if !open() {
+		t.Fatal("no batch after the gap")
+	}
+	if st := s.maintain(time.Now(), 1<<40); open() || seen() != 4 || st.evicted != 0 {
 		t.Fatalf("maintain: batch open %v, %d rows visible, %+v", open(), seen(), st)
 	}
 
+	gap()
 	put("writer", []byte("{}"))
 	if err := other.Exec("BEGIN IMMEDIATE; INSERT INTO meta VALUES ('w', 1); COMMIT"); err != nil {
 		t.Fatalf("a writer waiting on the batch: %v", err)
 	}
-	if seen() != 4 {
+	if seen() != 5 {
 		t.Fatalf("writer: %d rows visible", seen())
 	}
 
+	// Another writer holds the lock past the busy timeout, then lets go while
+	// an autocommit retry would still be waiting: the row must not be there.
+	gap()
+	if err := other.Exec("BEGIN IMMEDIATE; INSERT INTO meta VALUES ('b', 1)"); err != nil {
+		t.Fatal(err)
+	}
+	released := make(chan error, 1)
+	go func() {
+		time.Sleep(computeCacheBusy + 150*time.Millisecond)
+		released <- other.Exec("COMMIT")
+	}()
+	put("busy", []byte("{}"))
+	busyOpen := open()
+	if err := <-released; err != nil {
+		t.Fatal(err)
+	}
+	if busyOpen || seen() != 5 {
+		t.Fatalf("BEGIN failed: batch open %v, %d rows visible (want the store dropped)", busyOpen, seen())
+	}
+
+	gap()
 	put("stop", []byte("{}"))
 	stop()
 	stop = nil
-	if open() || seen() != 5 {
+	if open() || seen() != 6 {
 		t.Fatalf("stop: batch open %v, %d rows visible", open(), seen())
 	}
 	put("plain", []byte("{}"))
-	if open() || seen() != 6 {
+	if open() || seen() != 7 {
 		t.Fatalf("no batching: batch open %v, %d rows visible", open(), seen())
 	}
 
 	stop = ComputeCacheBatch()
+	gap()
 	put("close", []byte("{}"))
+	if !open() {
+		t.Fatal("no batch before close")
+	}
 	s.mu.Lock()
 	s.close()
 	s.mu.Unlock()
-	if seen() != 7 {
+	if seen() != 8 {
 		t.Fatalf("close: %d rows visible", seen())
 	}
-	if n, _ := platform.CacheDBInt(other, "SELECT COUNT(DISTINCT key) FROM results"); n != 7 {
-		t.Fatalf("%d distinct keys of 7 rows", n)
+	if n, _ := platform.CacheDBInt(other, "SELECT COUNT(DISTINCT key) FROM results"); n != 8 {
+		t.Fatalf("%d distinct keys of 8 rows", n)
 	}
 }
 
