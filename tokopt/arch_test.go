@@ -52,7 +52,9 @@ func archPackages(t *testing.T) (module string, pkgs []archPkg) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("no go tool")
 	}
-	out, err := exec.Command("go", "list", "-json=ImportPath,Imports,Deps", "./...").Output()
+	// -pgo=off: with default.pgo, go list names main's dependencies
+	// "pkg [module]" (a PGO build variant); the graph itself is the same.
+	out, err := exec.Command("go", "list", "-pgo=off", "-json=ImportPath,Imports,Deps", "./...").Output()
 	if err != nil {
 		t.Fatalf("go list: %v", err)
 	}
