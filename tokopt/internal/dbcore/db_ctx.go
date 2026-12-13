@@ -120,6 +120,9 @@ func (c *Ctx) DB() (*platform.SQLDB, error) {
 	if !ok {
 		return nil, errors.New("trends.db is missing or unreadable")
 	}
+	// A read-only connection: session_activity is read from one table copy
+	// (store.ColEnsureActivityView).
+	db.Activity.Materialize = true
 	c.db = db
 	return db, nil
 }

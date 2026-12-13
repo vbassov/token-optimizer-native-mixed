@@ -74,7 +74,25 @@ func ColEnsureActivitySchema(db *platform.SQLDB) error {
 
 // ColEnsureActivityView is ensure_activity_view(conn): the connection-local
 // session_activity projection.
+//
+// A connection with db.Activity.Materialize set (the dashboard build's) gets
+// a TEMP table of the view's rows instead: every query of the view expands
+// json_each over all of session_log, and the build runs dozens. The table is
+// filled in the view's own row order and has no index, so a query scans it in
+// the order the view gave. It is rebuilt here when this connection wrote rows
+// (total_changes) or another one committed (data_version) since; an owner
+// opts in only where no write runs between this call and its queries. When
+// the copy cannot be made, the connection goes back to the view.
 func ColEnsureActivityView(db *platform.SQLDB) error {
+	if db.Activity.Materialize {
+		if colEnsureActivityTable(db) == nil {
+			return nil
+		}
+		db.Activity = platform.SQLActivity{}
+		if _, err := db.Exec("DROP TABLE IF EXISTS temp.session_activity"); err != nil {
+			return err
+		}
+	}
 	row, err := db.QueryRow("SELECT 1 FROM sqlite_temp_master WHERE type='view' AND name='session_activity'")
 	if err != nil {
 		return err
@@ -89,6 +107,57 @@ func ColEnsureActivityView(db *platform.SQLDB) error {
 	return colExecView(db, colActivityViewSQL(columns))
 }
 
+// colActivitySource is the view a materialized session_activity is copied from.
+const colActivitySource = "session_activity_src"
+
+// colEnsureActivityTable makes temp.session_activity a current table copy of
+// the view (ColEnsureActivityView).
+func colEnsureActivityTable(db *platform.SQLDB) error {
+	a := &db.Activity
+	row, err := db.QueryRow("PRAGMA data_version")
+	if err != nil {
+		return err
+	}
+	if row == nil {
+		return errors.New("PRAGMA data_version: no row")
+	}
+	version, ok := row[0].(int64)
+	if !ok {
+		return errors.New("PRAGMA data_version: not an integer")
+	}
+	if a.Built && version == a.DataVersion && db.TotalChanges() == a.Changes {
+		return nil
+	}
+	if a.Built {
+		if _, err := db.Exec("DROP TABLE temp.session_activity"); err != nil {
+			return err
+		}
+		a.Built = false
+	} else {
+		src, err := db.QueryRow("SELECT 1 FROM sqlite_temp_master WHERE type='view' AND name='" + colActivitySource + "'")
+		if err != nil {
+			return err
+		}
+		if src == nil {
+			columns, err := ColTableColumns(db, "session_log")
+			if err != nil {
+				return err
+			}
+			if err := colExecView(db, colActivityViewSQLNamed(columns, colActivitySource)); err != nil {
+				return err
+			}
+		}
+		if _, err := db.Exec("DROP VIEW IF EXISTS temp.session_activity"); err != nil {
+			return err
+		}
+	}
+	if _, err := db.Exec("CREATE TEMP TABLE session_activity AS SELECT * FROM temp." + colActivitySource); err != nil {
+		return err
+	}
+	*a = platform.SQLActivity{Materialize: true, Built: true, DataVersion: version, Changes: db.TotalChanges()}
+	return nil
+}
+
 func colExecView(db *platform.SQLDB, sql string) error {
 	_, err := db.Exec(sql)
 	return err
@@ -97,6 +166,11 @@ func colExecView(db *platform.SQLDB, sql string) error {
 // colActivityViewSQL builds the CREATE TEMP VIEW statement of
 // ensure_activity_view for a session_log with these columns.
 func colActivityViewSQL(columns map[string]bool) string {
+	return colActivityViewSQLNamed(columns, "session_activity")
+}
+
+// colActivityViewSQLNamed is colActivityViewSQL for a view of another name.
+func colActivityViewSQLNamed(columns map[string]bool, name string) string {
 	source := func(name, def string) string {
 		if columns[name] {
 			return "s." + name
@@ -170,7 +244,7 @@ func colActivityViewSQL(columns map[string]bool) string {
 	metrics := metricsCol
 	dayOK := "length(d.key)=10 AND d.key GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]' " +
 		"AND date(d.key)=d.key AND d.type='object'"
-	return "CREATE TEMP VIEW session_activity AS\n" +
+	return "CREATE TEMP VIEW " + name + " AS\n" +
 		"        SELECT " + proj(exprs) + "\n" +
 		"        FROM main.session_log s, json_each(CASE WHEN json_valid(" + usage + ")\n" +
 		"             THEN " + usage + " ELSE '{}' END) d\n" +

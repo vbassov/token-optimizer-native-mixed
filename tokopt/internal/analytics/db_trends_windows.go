@@ -168,6 +168,9 @@ func dbTrendsFromDB(c *dbcore.Ctx, days int) pyx.Dict {
 	var res pyx.Dict
 	switch cls := dbTrendsTry(func() {
 		dbTrendsUpkeep(c, &e, db, days)
+		// The query writes nothing: its session_activity reads share one table
+		// copy (store.ColEnsureActivityView).
+		db.Activity.Materialize = true
 		res = dbTrendsQuery(c, db, days)
 	}); cls {
 	case "":

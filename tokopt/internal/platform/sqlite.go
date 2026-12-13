@@ -88,7 +88,24 @@ type SQLDB struct {
 
 	// stmts are ExecCached's prepared statements, closed by Close.
 	stmts map[string]*sqlite3.Stmt
+
+	// Activity is this connection's session_activity state (see
+	// store.ColEnsureActivityView).
+	Activity SQLActivity
 }
+
+// SQLActivity: a connection that sets Materialize reads session_activity from
+// a TEMP table copy of the view, rebuilt when the database changed since.
+type SQLActivity struct {
+	Materialize bool  // the owner opts in
+	Built       bool  // temp.session_activity is the table copy
+	DataVersion int64 // PRAGMA data_version when it was built
+	Changes     int64 // total_changes() when it was built
+}
+
+// TotalChanges is sqlite3_total_changes(): rows this connection inserted,
+// updated or deleted since it opened.
+func (d *SQLDB) TotalChanges() int64 { return d.C.TotalChanges() }
 
 // SQLConnect is sqlite3.connect(path, timeout=timeout): no URI parsing, busy
 // handler with the given timeout. withFTS registers the fts5 module (Python's
