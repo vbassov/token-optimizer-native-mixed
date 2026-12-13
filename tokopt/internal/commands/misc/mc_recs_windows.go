@@ -692,6 +692,7 @@ func mcRecsRefresh(x *keepwarm.McScEnv) pyx.Dict {
 		}
 		token, owned = t, true
 	}
+	defer ledger.SsMiscLockHeartbeat(lock, token)()
 	var scan *ledger.McScScan
 	writing := false
 	defer func() {

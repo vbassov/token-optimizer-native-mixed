@@ -524,6 +524,7 @@ func McScScanCompute(x *keepwarm.McScEnv, now float64, since *float64, token str
 			}
 		}()
 	}
+	defer SsMiscLockHeartbeat(lock, token)()
 	var sinceV any
 	if since != nil {
 		sinceV = *since

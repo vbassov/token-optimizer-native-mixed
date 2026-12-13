@@ -25,7 +25,22 @@ import (
 // | CREATE_NO_WINDOW, retried once without the breakaway flag. false when
 // neither start worked (the caller logs the failure like _log_spawn_failure).
 func StSpawnDetached(argv, env []string, cwd string) bool {
-	flags := uint32(quality.PtQDetachedProcess | quality.PtQNewProcessGroup | quality.PtQBreakawayFromJob | quality.PtQCreateNoWindow)
+	return stSpawnDetachedFlags(argv, env, cwd, 0)
+}
+
+// stBelowNormalPriority is BELOW_NORMAL_PRIORITY_CLASS.
+const stBelowNormalPriority = 0x00004000
+
+// StSpawnDetachedBackground is StSpawnDetached for a long background job (the
+// recommendations refresh, the subagent-cache scan): the process runs at
+// below-normal priority, so the sessions and hooks running beside it keep the
+// CPU first.
+func StSpawnDetachedBackground(argv, env []string, cwd string) bool {
+	return stSpawnDetachedFlags(argv, env, cwd, stBelowNormalPriority)
+}
+
+func stSpawnDetachedFlags(argv, env []string, cwd string, extra uint32) bool {
+	flags := uint32(quality.PtQDetachedProcess|quality.PtQNewProcessGroup|quality.PtQBreakawayFromJob|quality.PtQCreateNoWindow) | extra
 	spawn := func(fl uint32) error {
 		cmd := exec.Command(argv[0], argv[1:]...)
 		cmd.Env = env

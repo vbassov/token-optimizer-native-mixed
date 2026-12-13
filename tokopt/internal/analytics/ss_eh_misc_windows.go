@@ -9,7 +9,9 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 )
 
-var SsMiscSpawn = StSpawnDetached // spawn_utils.spawn_detached (stdio DEVNULL)
+// SsMiscSpawn starts the recommendations refresh and the subagent-cache scan
+// (spawn_utils.spawn_detached, stdio DEVNULL), at below-normal priority.
+var SsMiscSpawn = StSpawnDetachedBackground
 
 // SsMiscGuard runs fn with dbcore.SsMiscAbort turned into a silent return.
 func SsMiscGuard(fn func()) { platform.CatchAs[dbcore.SsMiscAbort](fn) }

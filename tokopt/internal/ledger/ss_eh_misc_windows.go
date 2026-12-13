@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -81,6 +83,42 @@ func SsMiscLockAcquire(lock string, stale, now float64) (string, bool) {
 		return token, true
 	}
 	return "", false
+}
+
+// ssMiscHeartbeatEvery is how often a running job refreshes its lock's mtime:
+// well inside the 300 s after which SessionStart takes the lock as stale.
+var ssMiscHeartbeatEvery = 60 * time.Second
+
+// SsMiscLockHeartbeat keeps the lock fresh while the job that holds token
+// runs: every ssMiscHeartbeatEvery its mtime is set to now, as long as it
+// still holds token. A job slowed down (it runs at below-normal priority) is
+// then never taken for a dead one and started a second time; a job that died
+// stops refreshing, and its lock goes stale as before. The returned stop ends
+// the refreshes.
+func SsMiscLockHeartbeat(lock, token string) (stop func()) {
+	if token == "" {
+		return func() {}
+	}
+	done := make(chan struct{})
+	var once sync.Once
+	go func() {
+		t := time.NewTicker(ssMiscHeartbeatEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				data, err := os.ReadFile(lock)
+				if err != nil || pyx.StripSpace(strings.ReplaceAll(string(data), "\r\n", "\n")) != token {
+					return // released or taken over: not ours to refresh
+				}
+				now := time.Now()
+				_ = os.Chtimes(lock, now, now)
+			}
+		}
+	}()
+	return func() { once.Do(func() { close(done) }) }
 }
 
 // SsMiscLockRelease deletes the lock only while it still holds token. A
