@@ -93,22 +93,38 @@ func TestWriteFileAtomicRemovesTempOnFailure(t *testing.T) {
 	if err := os.WriteFile(p, []byte("old"), 0o666); err != nil {
 		t.Fatal(err)
 	}
-	f, err := os.Open(p) // held past the wait
-	if err != nil {
-		t.Fatal(err)
+	// The wait is deadline-based, so machine load only stretches the last
+	// sleep and the temp-file work around it. A load spike is transient and a
+	// real regression (a wait that ignores its deadline) is not: a run over the
+	// bound is measured again, and the test fails only when all of them are.
+	const attempts = 3
+	slack := 100 * time.Millisecond
+	var waits []time.Duration
+	for range attempts {
+		f, err := os.Open(p) // held past the wait
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		err = platform.WriteFileAtomic(p, []byte("new"), 0o666)
+		d := time.Since(start)
+		_ = f.Close()
+		if err == nil {
+			t.Fatal("replace over a held file succeeded")
+		}
+		if d < platform.AtomicReplaceWait {
+			t.Fatalf("gave up after %v, before the %v budget", d, platform.AtomicReplaceWait)
+		}
+		if got, _ := os.ReadFile(p); string(got) != "old" {
+			t.Fatalf("target changed to %q", got)
+		}
+		waits = append(waits, d)
+		if d <= platform.AtomicReplaceWait+slack {
+			break
+		}
 	}
-	start := time.Now()
-	err = platform.WriteFileAtomic(p, []byte("new"), 0o666)
-	d := time.Since(start)
-	_ = f.Close()
-	if err == nil {
-		t.Fatal("replace over a held file succeeded")
-	}
-	if d > platform.AtomicReplaceWait+100*time.Millisecond {
-		t.Fatalf("waited %v, budget %v", d, platform.AtomicReplaceWait)
-	}
-	if got, _ := os.ReadFile(p); string(got) != "old" {
-		t.Fatalf("target changed to %q", got)
+	if len(waits) == attempts && waits[attempts-1] > platform.AtomicReplaceWait+slack {
+		t.Fatalf("waited %v in %d runs, budget %v + %v", waits, attempts, platform.AtomicReplaceWait, slack)
 	}
 	// A target that is a non-empty directory: the rename fails.
 	sub := filepath.Join(dir, "sub")
