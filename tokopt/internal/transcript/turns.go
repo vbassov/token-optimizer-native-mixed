@@ -17,6 +17,7 @@ type turn struct {
 	tools                              []string
 	cost                               float64
 	reqKey                             string // "" = None
+	msgID                              string // the API message id (message.id), "" = None
 	ctxCache, resumeRead, resumeCreate int64
 	opt                                []string // optional keys in insertion order
 }
@@ -81,6 +82,12 @@ func (t *turn) encode() []byte {
 		o = append(o, pyx.Kv{K: "request_id", V: pyx.JSONNull})
 	} else {
 		o = append(o, pyx.Kv{K: "request_id", V: pyx.JSONStr(t.reqKey)})
+	}
+	// message_id: what the desktop app's rows name a reply by (the transcript's message.id).
+	if t.msgID == "" {
+		o = append(o, pyx.Kv{K: "message_id", V: pyx.JSONNull})
+	} else {
+		o = append(o, pyx.Kv{K: "message_id", V: pyx.JSONStr(t.msgID)})
 	}
 	for _, k := range t.opt {
 		o = append(o, pyx.Kv{K: k, V: pyx.JSONInt(t.opt64(k))})
@@ -159,6 +166,9 @@ func ComputeTurns(j *JobState, lines func(func(pyx.Val) bool)) []byte {
 
 		t := &turn{index: turnIndex, inp: inp, out: out, cr: cr, cc: cc, cc1h: cc1h, cc5m: cc5m,
 			model: model, gap: gap, tools: tools, cost: pyx.Round6(cost), reqKey: reqKey}
+		if v := pyx.Get(msg, "id"); pyx.Truthy(v) {
+			t.msgID = pyx.StrKey(v)
+		}
 		if it := executorUsage(usage, true); it != nil {
 			t.setOpt("ctx_cache", contextTokenCount(it)-pyx.SafeInt(pyx.Get(it, "input_tokens")))
 		}

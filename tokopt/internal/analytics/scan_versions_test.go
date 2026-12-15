@@ -30,7 +30,7 @@ var scanGolden = map[string]struct {
 }{
 	// Literal numbers, never the constants: the test compares the two.
 	"session":              {1, "fa956ebb5b2bbe9a2e313218"},
-	"turns":                {1, "222c147bf0d1db8868d384b4"},
+	"turns":                {2, "9bf7b7bdba5eeaee580e4ec3"},
 	"product":              {1, "2947d31296f33fa429d33d66"},
 	"counted":              {1, "ae07b47838ee90d525cf9a07"},
 	"gap-lean-compactions": {1, "f1eacfb70ab6940c1d94ef95"},

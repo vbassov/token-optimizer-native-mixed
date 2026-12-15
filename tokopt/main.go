@@ -80,6 +80,8 @@ func main() {
 			os.Exit(codemap.CmMain(os.Args[2:], platform.TextStdout(os.Stdout), platform.TextStdout(os.Stderr)))
 		case "expand": // recover an archived tool result (ex_run.go)
 			done(cmdmisc.RunExpand(os.Args[2:]))
+		case "tool-original": // open a compressed result's archived original (mc_toolorig_windows.go)
+			done(cmdmisc.RunToolOriginal(os.Args[2:]))
 		case "serve": // the dashboard daemon (dm_serve.go)
 			done(dashboard.RunServe(os.Args[2:]))
 		case "collect": // sessions.collect_sessions (col_main.go)

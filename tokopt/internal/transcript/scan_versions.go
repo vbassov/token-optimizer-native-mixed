@@ -14,7 +14,7 @@ package transcript
 
 const (
 	ScanVerSession = 1 // ComputeSession: compute kind "session" (_parse_session_jsonl)
-	ScanVerTurns   = 1 // ComputeTurns: compute kind "turns"
+	ScanVerTurns   = 2 // ComputeTurns: compute kind "turns" (2: message_id)
 	ScanVerProduct = 1 // computeProduct: compute kind "product"
 	ScanVerCounted = 1 // ComputeCounted: compute kind "counted" and the dashboard's counted / counted-sidechain entries
 	ScanVerGapLean = 1 // dbGapLeanScanCompactions: the dashboard's gap-lean-compactions entries
