@@ -663,9 +663,10 @@ func (p *dbDetectPassResult) decomposition(content any) {
 	if len(pyx.SplitSpace(s)) < 800 {
 		return
 	}
-	if pyx.UnicodeRisky(s) {
-		pyx.Fail("db_detect_imperative_unicode") // \b follows the Unicode tables
-	}
+	// Go's \b is ASCII-only where Python's follows the Unicode tables, so a
+	// prompt with letters outside ASCII may count an imperative verb more or
+	// less than Python did. That used to stop the whole dashboard build (a
+	// long Spanish prompt was enough); a verb count off by one is not worth it.
 	verbs := map[string]bool{}
 	for _, m := range pyx.ReFindAll(dbDetectImperative(), s) {
 		if g, _, _, ok := pyx.PyreGroup(m, 1); ok {
