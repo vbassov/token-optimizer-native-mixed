@@ -86,7 +86,7 @@ const frameAtom = atom({ plugin: 'token-optimizer', key: 'frame' } as const, 0)
 let enabled = true
 let animate = true
 /** Hover cards on the marks (TOKEN_OPTIMIZER_STATUS_BAR_CARDS=0 turns them off, #367) and the savings chip (TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS=0 hides it, #370). */
-let hoverCards = true, savingsChip = true
+let hoverCards = true, savingsChip = true, turnCost = true
 let active = false
 /** Whether the TOKEN_OPTIMIZER_STATUS_BAR switches have been read in this environment. */
 let switchesRead = false
@@ -1122,6 +1122,7 @@ async function readSwitches($: EngineInterface): Promise<void> {
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_ANIMATE'), undefined))) animate = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_CARDS'), undefined))) hoverCards = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS'), undefined))) savingsChip = false
+  if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_TURN_COST'), undefined))) turnCost = false
   sizeEnvDefault = envSize(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_SIZE'), undefined))
   timeOpts = timeOptions(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_TIME_FORMAT'), undefined))
 }
@@ -1144,7 +1145,7 @@ async function applySwitches($: EngineInterface): Promise<void> {
 
 export const register: Register = on => {
   enabled = animate = true
-  hoverCards = savingsChip = true
+  hoverCards = savingsChip = turnCost = true
   // The store is re-read (the durable choice survives); the env default stays as read.
   sizeClicked = null
   sizeRead = false
@@ -1405,6 +1406,7 @@ export const register: Register = on => {
       startedAtMs: s?.startedAtMs ?? null,
       toolCallsSeen: s?.toolCallsSeen ?? 0,
       compactionsSeen: s?.compactionsSeen ?? 0,
+      showTurnCost: turnCost,
     }
     // Light pictures: the marks and icons follow the app's dark mode themselves (DARK_STYLE);
     // Clawd keeps his light palette, which reads on both.

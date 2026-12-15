@@ -67,6 +67,8 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.Dict {
 	totalInput := pyx.MustNum(ptQMust(state, "total_input"))
 	cacheRead := pyx.MustNum(ptQMust(state, "cache_read"))
 	started := ptQMust(state, "started")
+	calls := ptQCallRingOf(pyx.DictGetOr(state, "_calls", nil))
+	postCompact := ptQNumOrZero(pyx.DictGetOr(state, "post_compact_ctx", nil))
 
 	data := t.data
 	pos := offset
@@ -131,6 +133,10 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.Dict {
 				}
 				totalInput = pyx.AddN(totalInput, pyx.AddN(pyx.AddN(n("input_tokens"), n("cache_read_input_tokens")), n("cache_creation_input_tokens")))
 				cacheRead = pyx.AddN(cacheRead, n("cache_read_input_tokens"))
+				calls, postCompact = ptQCallRingAdd(e, calls, postCompact, message, timestamp,
+					ptQNumOrZero(n("input_tokens").Value())+ptQNumOrZero(n("cache_read_input_tokens").Value())+
+						ptQNumOrZero(n("cache_creation_input_tokens").Value()),
+					ptQNumOrZero(n("output_tokens").Value()))
 			}
 		}
 		content, _ := pyx.DictGetOr(message, "content", []any{}).([]any)
@@ -197,6 +203,8 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.Dict {
 	state = JsonObjSet(state, "_pending", pending)
 	state = JsonObjSet(state, "_completed", compl)
 	state = JsonObjSet(state, "agents", agents)
+	state = JsonObjSet(state, "_calls", calls.value())
+	state = JsonObjSet(state, "post_compact_ctx", postCompact)
 	state = JsonObjSet(state, "offset", pos)
 	state = JsonObjSet(state, "device", json.Number(t.dev.String()))
 	state = JsonObjSet(state, "inode", json.Number(t.ino.String()))

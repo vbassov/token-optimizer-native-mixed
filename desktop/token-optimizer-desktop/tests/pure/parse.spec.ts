@@ -42,6 +42,7 @@ test('quality: resource health wins over the legacy score, with its own grade', 
     recoveryStatus: null,
     checkpointEpoch: 1_790_985_684,
     sessionStartEpoch: 1_790_879_584,
+    turnRates: null,
     fillPct: q!.fillPct, // whatever the fixture's fill_pct holds, checked on its own below
   })
 })

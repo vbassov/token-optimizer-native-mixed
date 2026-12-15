@@ -6,6 +6,7 @@ import { ago, clock, duration, minutes, gradeOf, relative, renewal, tokens, type
 import { KEEP_WARM_MARGIN_MS } from './clock.ts'
 import { LIMIT_WARN, QUALITY_FLOOR, loseRun, type Action, type Run, type Sentence, type Tone } from './ladder.ts'
 import type { BandSize } from './size.ts'
+import { compactSavingUsd, ctxLabel, nextCallUsd, usdLabel } from './turncost.ts'
 
 const KEEP_WARM_MARGIN_S = KEEP_WARM_MARGIN_MS / 1000
 
@@ -301,6 +302,22 @@ function savingsBlock(s: Snapshot): SavingsBlock {
 /** Longer branch names are cut so the unfolded row stays on one line. */
 const BRANCH_MAX = 20
 
+/**
+ * "ctx 650k ≈ $0.13/call", and "· compact now saves ≈ $1.2" when compacting is
+ * cheaper over the next minutes at this session's rhythm. Needs the live
+ * context and the rates; a cache of unknown state is priced as warm.
+ */
+export function turnCostFact(s: Snapshot): Fact | null {
+  const r = s.quality?.turnRates
+  const ctx = s.contextTokens
+  if (s.showTurnCost === false || !r || ctx == null || ctx <= 0) return null
+  const warm = s.cache.state !== 'cold'
+  const runs = [plain('ctx '), strong(ctxLabel(ctx)), plain(' ≈ '), strong(usdLabel(nextCallUsd(ctx, warm, s.cache.lifetime, r))), plain('/call')]
+  const saving = compactSavingUsd(ctx, s.now / 1000, r)
+  if (saving !== null) runs.push(plain(' · compact now saves ≈ '), strong(usdLabel(saving)))
+  return { icon: 'gauge', runs }
+}
+
 export function row(s: Snapshot, _opts: FormatOptions = {}): Row {
   const q = s.quality
   const facts: Fact[] = []
@@ -313,6 +330,8 @@ export function row(s: Snapshot, _opts: FormatOptions = {}): Row {
   if (q?.toolCalls != null || (s.toolCallsSeen ?? 0) > 0) facts.push({ icon: 'tool', runs: [strong(String(tools)), plain(tools === 1 ? ' tool' : ' tools')] })
   const compacted = Math.max(q?.compactions ?? 0, s.compactionsSeen ?? 0)
   if (compacted > 0) facts.push({ icon: 'compact', runs: [strong(`${compacted}×`), plain(' compacted')] })
+  const cost = turnCostFact(s)
+  if (cost) facts.push(cost)
   facts.push({
     icon: 'bookmark',
     runs: (s.checkpointEpoch ?? q?.checkpointEpoch) != null

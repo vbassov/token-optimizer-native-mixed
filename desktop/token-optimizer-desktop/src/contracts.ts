@@ -1,6 +1,8 @@
 // Shapes shared by the pure modules. Nothing here imports from 'claude-code':
 // register.tsx maps the engine's events and values onto these.
 
+import type { TurnRates } from './turncost.ts'
+
 /** Clawd's 14 moments, one pose each. */
 export type Pose =
   | 'wake'
@@ -53,6 +55,8 @@ export type Quality = {
   sessionStartEpoch: number | null
   /** Token Optimizer's own context fill, %; known right after a compact, before the next reply. */
   fillPct?: number | null
+  /** The model's rates and the recent call rhythm (`turn_cost`); null when unknown. */
+  turnRates?: TurnRates | null
 }
 
 /** What `tokopt status-bar` returns, reduced to what the band shows. */
@@ -112,4 +116,6 @@ export type Snapshot = {
   checkpointEpoch?: number | null
   /** An earlier session's checkpoint on this work, when this session has none of its own (epoch seconds). */
   earlierCheckpoint?: { epoch: number; about: string | null } | null
+  /** The row's cost-per-call fact; TOKEN_OPTIMIZER_STATUS_TURN_COST=0 turns it off. */
+  showTurnCost?: boolean
 }

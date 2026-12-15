@@ -556,6 +556,69 @@ function _cacheSegment(pc, settings, nowMs, slim, clock) {
   return `${color}cache ${text}\x1b[0m`;
 }
 
+// ---- Cost of the next call ----
+// The arithmetic of desktop/token-optimizer-desktop/src/turncost.ts (the band's
+// copy, with its tests): keep the two in step. Rates and the recent call rhythm
+// come from the quality cache's turn_cost (written by the hooks from their
+// incremental transcript reads); the context size and the prompt-cache state
+// come from this render's own input. Nothing here reads a transcript.
+// TOKEN_OPTIMIZER_STATUS_TURN_COST=0 (or off/false/no) turns it off.
+const TURN_HORIZON_MIN = 15;
+function _turnRates(tc) {
+  if (!tc || typeof tc !== 'object' || !tc.per_mtok || typeof tc.per_mtok !== 'object') return null;
+  const p = tc.per_mtok;
+  const pos = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+  const r = {
+    input: pos(p.input), cacheRead: pos(p.cache_read), cacheWrite5m: pos(p.cache_write_5m),
+    cacheWrite1h: pos(p.cache_write_1h), output: pos(p.output),
+  };
+  if (Object.values(r).some(v => v === null)) return null;
+  const nn = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+  r.callsPerMin = nn(tc.calls_per_min);
+  r.lastCallTs = nn(tc.last_call_ts);
+  r.avgOutput = nn(tc.avg_output);
+  r.postCompactCtx = nn(tc.post_compact_ctx);
+  return r;
+}
+function _nextCallUsd(ctx, warm, lifetimeS, r) {
+  const inRate = warm ? r.cacheRead : lifetimeS >= 3600 ? r.cacheWrite1h : r.cacheWrite5m;
+  return (ctx * inRate + r.avgOutput * r.output) / 1e6;
+}
+function _compactSavingUsd(ctx, nowS, r) {
+  if (ctx < 150000 || r.callsPerMin <= 0 || r.lastCallTs <= 0 || nowS - r.lastCallTs > 600) return null;
+  const calls = r.callsPerMin * TURN_HORIZON_MIN;
+  if (calls < 2) return null;
+  const post = r.postCompactCtx > 0 ? r.postCompactCtx : Math.max(30000, Math.round(ctx * 0.1));
+  if (post >= ctx) return null;
+  const summary = Math.min(20000, post);
+  const carryOn = (calls * ctx * r.cacheRead) / 1e6;
+  const compact = (ctx * r.cacheRead + summary * r.output + post * r.cacheWrite5m + calls * post * r.cacheRead) / 1e6;
+  return compact < carryOn * 0.8 ? carryOn - compact : null;
+}
+function _ctxLabel(t) {
+  return t >= 1e6 ? `${(t / 1e6).toFixed(t >= 1e7 ? 0 : 1)}M` : `${Math.round(t / 1000)}k`;
+}
+function _usdLabel(u) {
+  return u < 1 ? `$${u.toFixed(2)}` : u < 10 ? `$${u.toFixed(1)}` : `$${Math.round(u)}`;
+}
+// { call: "ctx 650k ≈ $0.33/call", compact: "compact now saves ≈ $1.2" | null }, or null.
+function _turnCost(q, ctx, pc, nowMs) {
+  if (_switchedOff('TOKEN_OPTIMIZER_STATUS_TURN_COST')) return null;
+  const r = _turnRates(q && q.turn_cost);
+  if (!r || !(ctx > 0)) return null;
+  // The prompt cache: cold once it has expired; anything unknown is priced warm.
+  let warm = true, lifetime = 3600;
+  if (pc && typeof pc === 'object') {
+    if (Object.prototype.hasOwnProperty.call(CACHE_TTL_S, pc.ttl)) lifetime = CACHE_TTL_S[pc.ttl];
+    if (pc.warm === false || (typeof pc.expires_at === 'number' && pc.expires_at > 0 && pc.expires_at <= nowMs / 1000)) warm = false;
+  }
+  const saving = _compactSavingUsd(ctx, nowMs / 1000, r);
+  return {
+    call: `ctx ${_ctxLabel(ctx)} ≈ ${_usdLabel(_nextCallUsd(ctx, warm, lifetime, r))}/call`,
+    compact: saving === null ? null : `compact now saves ≈ ${_usdLabel(saving)}`,
+  };
+}
+
 // The transcript_hash the hooks store in a quality cache (Go ptQTranscriptHash):
 // separators as "/", ASCII letters lower-cased, SHA-256, first 32 hex digits.
 function _transcriptHash(p) {
@@ -826,6 +889,10 @@ process.stdin.on('end', () => {
       qScore = `${SEP}${DIM}Quality --${RESET}`;
     }
 
+    // Cost of the next call (row 1) and the compaction advice (row 2).
+    let turn = null;
+    try { turn = _turnCost(q, liveTokens, data.prompt_cache, Date.now()); } catch (e) {}
+
     const dirname = path.basename(dir);
     // Row 1 as BARE segments (no baked-in SEP) so a narrow terminal can reflow them
     // across physical rows instead of the host clipping the overflow. The effort/
@@ -838,6 +905,7 @@ process.stdin.on('end', () => {
       `${DIM}${dirname}${RESET}`,
       _stripLeadSep(branch),
       _stripLeadSep(ctx),
+      turn ? `${DIM}${turn.call}${RESET}` : '',
       _stripLeadSep(qScore),
     ].filter(Boolean);
 
@@ -913,6 +981,8 @@ process.stdin.on('end', () => {
         row2Parts.push(`\x1b[33mTools:${q.tool_calls}${RESET}`);
       }
     }
+
+    if (turn && turn.compact) row2Parts.push(`\x1b[33m${turn.compact}${RESET}`);
 
     // Compactions only when there were any: "Compacts:0" announced nothing.
     if (q) {

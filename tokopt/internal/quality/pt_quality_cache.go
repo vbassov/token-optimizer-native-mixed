@@ -396,7 +396,16 @@ func PlanQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 	set("_status_telemetry", tel)
 	set("session_start_ts", pyx.DictGetOr(tel, "started", nil))
 	set("active_agents", pyx.DictGetOr(tel, "agents", []any{}))
-	total := pyx.MustNum(pyx.DictGetOr(tel, "total_input", int64(0)))
+	model := ""
+	if qd.Model != nil {
+		model = *qd.Model
+	}
+	if tc := ptQTurnCost(e, model, tel); tc != nil {
+		set("turn_cost", tc)
+	} else {
+		set("turn_cost", nil)
+	}
+	total :=pyx.MustNum(pyx.DictGetOr(tel, "total_input", int64(0)))
 	if total.Truthy() {
 		set("cache_hit_rate", pyx.RoundN(pyx.DivN(pyx.MustNum(pyx.DictGetOr(tel, "cache_read", int64(0))), total), 3).Value())
 	} else {

@@ -2,6 +2,7 @@
 // Pure and forgiving: a half-written or foreign file reads as nothing
 // rather than throwing, so one bad read never blanks the band.
 import type { Limit, Quality, Savings, SavingsHeadline } from './contracts.ts'
+import type { TurnRates } from './turncost.ts'
 
 /** How fresh `tokopt status-bar`'s savings are. */
 export type SavingsState = 'fresh' | 'stale' | 'loading' | 'unavailable'
@@ -196,6 +197,37 @@ export function parseQualityCache(json: unknown, nowEpoch: number): Quality | nu
       const f = num(cache.fill_pct)
       return f !== null && f >= 0 && f <= 100 ? f : null
     })(),
+    turnRates: parseTurnRates(cache.turn_cost),
+  }
+}
+
+/** The quality cache's `turn_cost`: null unless every rate is a positive number. */
+export function parseTurnRates(value: unknown): TurnRates | null {
+  const tc = toRecord(value)
+  const per = tc ? toRecord(tc.per_mtok) : null
+  if (!tc || !per) {
+    return null
+  }
+  const rate = (v: unknown) => {
+    const n = num(v)
+    return n !== null && n > 0 ? n : null
+  }
+  const input = rate(per.input), cacheRead = rate(per.cache_read), cacheWrite5m = rate(per.cache_write_5m)
+  const cacheWrite1h = rate(per.cache_write_1h), output = rate(per.output)
+  if (input === null || cacheRead === null || cacheWrite5m === null || cacheWrite1h === null || output === null) {
+    return null
+  }
+  const nonNeg = (v: unknown) => Math.max(0, num(v) ?? 0)
+  return {
+    input,
+    cacheRead,
+    cacheWrite5m,
+    cacheWrite1h,
+    output,
+    callsPerMin: nonNeg(tc.calls_per_min),
+    lastCallTs: nonNeg(tc.last_call_ts),
+    avgOutput: nonNeg(tc.avg_output),
+    postCompactCtx: nonNeg(tc.post_compact_ctx),
   }
 }
 
