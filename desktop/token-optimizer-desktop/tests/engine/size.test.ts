@@ -22,12 +22,17 @@ test('the – button slims the band to one line; + brings the full band back', a
   await w.clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  expect((await exactly(ui, 'Token Optimizer')).length).toBeGreaterThan(0)
+  // Both sizes are one line when calm; Clawd is 24 x 19 in each.
+  expect(await ui.find({ type: 'Text', text: 'Token Optimizer' })).toBeUndefined()
   expect((await ui.find({ key: 'size' }))?.props.label).toBe('–')
+  const big = await clawd(ui)
+  expect(big?.props.width).toBe(24)
+  expect(big?.props.height).toBe(19)
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('Dashboard ↗')
 
   await ui.press({ key: 'size' })
 
-  // One line: no title, the row folded, its arrow still there. Clawd at 24 x 19.
+  // Slim: nowrap, the row folded, its arrow still there, the link just an arrow.
   expect(await ui.find({ type: 'Text', text: 'Token Optimizer' })).toBeUndefined()
   expect((await ui.find({ key: 'details' }))?.props.label).toBe('▾')
   expect(await ui.find({ key: 'row' })).toBeUndefined()
@@ -46,15 +51,14 @@ test('the – button slims the band to one line; + brings the full band back', a
   // Calm: no action and no sentence, but the gauges row still ends with its link.
   expect(await ui.find({ key: 'action' })).toBeUndefined()
   expect(await ui.find({ type: 'Text', text: 'All clear.' })).toBeUndefined()
-  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('Dashboard ↗')
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('↗')
   expect(w.store['status-bar-size']).toBe('slim')
 
   await ui.press({ key: 'size' })
 
-  expect((await exactly(ui, 'Token Optimizer')).length).toBeGreaterThan(0)
   expect(await ui.find({ key: 'details' })).toBeDefined()
-  const big = await clawd(ui)
-  expect(big?.props.width).toBe(72)
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('Dashboard ↗')
+  expect((await clawd(ui))?.props.width).toBe(24)
   expect(w.store['status-bar-size']).toBe('full')
 })
 
@@ -97,7 +101,7 @@ test('an env value that is not slim draws the full band', async ($, on) => {
   await w.clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ key: 'size' }))?.props.label).toBe('–')
-  expect((await exactly(ui, 'Token Optimizer')).length).toBeGreaterThan(0)
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('Dashboard ↗')
 })
 
 test('a stored click beats the env default', async ($, on) => {
@@ -106,7 +110,7 @@ test('a stored click beats the env default', async ($, on) => {
   await w.clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   expect((await ui.find({ key: 'size' }))?.props.label).toBe('–')
-  expect((await exactly(ui, 'Token Optimizer')).length).toBeGreaterThan(0)
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('Dashboard ↗')
 })
 
 test('a press under an env default writes the other size, which wins next run', async ($, on) => {
@@ -155,7 +159,7 @@ test('the unfolded row opens under the slim line and follows the user across siz
   expect((await ui.find({ key: 'size' }))?.props.label).toBe('+')
 })
 
-test('a sentence with a button shows its icon and that button on the slim line, nothing else', async ($, on) => {
+test('a sentence with a button shows only its icon on the slim line: the button lives in the quality card', async ($, on) => {
   const w = stub(on)
   const key = Object.keys(w.files).find(k => k.includes('quality-cache-sess-1'))!
   w.files[key] = [1, JSON.stringify({ ...JSON.parse(w.files[key]![1]), resource_health: 60 })]
@@ -163,9 +167,25 @@ test('a sentence with a button shows its icon and that button on the slim line, 
   await w.clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
   await ui.press({ key: 'size' })
-  expect((await ui.find({ key: 'action' }))?.props.label).toBe('Clean up')
-  // The sentence itself stays off the line: the button says it.
+  expect(await ui.find({ key: 'action' })).toBeUndefined()
+  expect((await ui.findAll({ type: 'Button' })).some(b => b.props.variant === 'primary')).toBe(false)
+  expect((await ui.find({ key: 'card-quality-clean' }))?.props.label).toBe('Clean up')
+  // The sentence itself stays off the line; its icon names it.
   expect(await ui.find({ type: 'Text', text: /Quality slipped/ })).toBeUndefined()
+  expect((await ui.findAll({ type: 'Svg' })).some(s => s.props.alt === 'Quality slipped to D.' || /^Quality slipped/.test(String(s.props.alt)))).toBe(true)
+})
+
+test('a warning sentence in the full band stands above the one line; slim keeps one row (RF4)', async ($, on) => {
+  const w = stub(on)
+  const key = Object.keys(w.files).find(k => k.includes('quality-cache-sess-1'))!
+  w.files[key] = [1, JSON.stringify({ ...JSON.parse(w.files[key]![1]), resource_health: 60 })]
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: /Quality slipped/ })).toBeDefined()
+  expect(await ui.find({ key: 'sentence' })).toBeDefined()
+  await ui.press({ key: 'size' })
+  expect(await ui.find({ key: 'sentence' })).toBeUndefined()
 })
 
 test('a bad sentence with no button shows its icon and text on the slim line', async ($, on) => {

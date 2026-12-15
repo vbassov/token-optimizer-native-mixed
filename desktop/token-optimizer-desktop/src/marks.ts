@@ -27,6 +27,8 @@ export type Mark = {
   badge?: string
   /** Alt text naming the state. */
   alt: string
+  /** What follows the label, "≈ $0.33/call" after the context mark's word. */
+  suffix?: string
 }
 
 /** A hover card: title, then "What it means:" (`means`) and "What to do:" (`todo`), then action buttons. */
@@ -112,6 +114,17 @@ function limitMark(id: 'fiveHour' | 'week', limit: Limit, now: number, opts: For
   }
 }
 
+/**
+ * What the next call costs at the live context, or null when it cannot be priced (no
+ * rates, no context, or the cost switched off). A cache of unknown state is priced as warm.
+ */
+function nextCallUsdOf(s: Snapshot): number | null {
+  const r = s.quality?.turnRates
+  const ctx = s.contextTokens
+  if (s.showTurnCost === false || !r || ctx == null || ctx <= 0) return null
+  return nextCallUsd(ctx, s.cache.state !== 'cold', s.cache.lifetime, r)
+}
+
 /** The marks under the sentence, in order. Limit marks are omitted when the limit is null. */
 export function marks(s: Snapshot, opts: FormatOptions = {}): Mark[] {
   const q = s.quality
@@ -128,9 +141,19 @@ export function marks(s: Snapshot, opts: FormatOptions = {}): Mark[] {
     : { id: 'quality', icon: 'check', value: '--', badge: '--', label: 'quality', tone: 'none', alt: 'Quality not measured yet' }
 
   const p = s.contextPercent
+  const price = nextCallUsdOf(s)
   const context: Mark =
     p != null
-      ? { id: 'context', icon: 'gauge', value: `${Math.round(p)}%`, label: 'context', tone: fillTone(p), ringPercent: clamp(p), alt: `Context ${Math.round(p)}% full` }
+      ? {
+          id: 'context',
+          icon: 'gauge',
+          value: `${Math.round(p)}%`,
+          label: 'context',
+          tone: fillTone(p),
+          ringPercent: clamp(p),
+          alt: `Context ${Math.round(p)}% full`,
+          ...(price !== null ? { suffix: `≈ ${usdLabel(price)}/call` } : {}),
+        }
       : { id: 'context', icon: 'gauge', value: '--', label: 'context', tone: 'none', ringPercent: 0, alt: 'Context fill not reported yet' }
 
   const out = [quality, context, cacheMark(s.cache)]
@@ -246,14 +269,15 @@ export function cards(s: Snapshot, opts: FormatOptions = {}): Card[] {
 }
 
 /**
- * Sentence plus savings text that must fit beside "Token Optimizer" on the
- * title row; past this the text drops to `display.short`.
+ * Sentence plus savings text that must fit together on a row; past this the text
+ * drops to `display.short`. A calm band draws no sentence, so only a busy line,
+ * an outcome note or a waiting hand-off ever takes room from it.
  */
 const SAVINGS_FIT_CELLS = 100
 
 /**
- * The savings text on the title row. It only joins a calm line: a good tone
- * with no action button always wins. The figure is the one the dashboard and
+ * The savings text at the right end of the band. It never sits beside a warning
+ * or a button: only a good tone with no action. The figure is the one the dashboard and
  * the status line lead with, the since-install `counted_headline`; installs
  * without it fall back to the 30-day `savings_headline`, and with neither
  * (nothing worth a number) there is no text at all. A press opens the
@@ -266,7 +290,11 @@ export function savingsText(s: Snapshot, say: Sentence, size: BandSize): string 
   const sentenceCells = say.runs.reduce((n, r) => n + r.text.length, 0)
   const long = display.long !== '' && sentenceCells + display.long.length <= SAVINGS_FIT_CELLS ? display.long : ''
   const text = size === 'full' ? long || display.short || display.long : display.short || display.long
-  return text === '' ? null : text
+  if (text === '') return null
+  // Before the first daily close the since-install figure is counted-only, a smaller number
+  // on a different basis: "Counted", so it is never read as the dashboard's "Saved"
+  // (statusline.js does the same).
+  return s.countedHeadline !== null && / counted since /.test(s.countedHeadline.long) && text.startsWith('Saved ') ? `Counted ${text.slice('Saved '.length)}` : text
 }
 
 function savingsBlock(s: Snapshot): SavingsBlock {
@@ -309,11 +337,11 @@ const BRANCH_MAX = 20
  * context and the rates; a cache of unknown state is priced as warm.
  */
 export function turnCostFact(s: Snapshot): Fact | null {
+  const price = nextCallUsdOf(s)
   const r = s.quality?.turnRates
   const ctx = s.contextTokens
-  if (s.showTurnCost === false || !r || ctx == null || ctx <= 0) return null
-  const warm = s.cache.state !== 'cold'
-  const runs = [plain('ctx '), strong(ctxLabel(ctx)), plain(' ≈ '), strong(usdLabel(nextCallUsd(ctx, warm, s.cache.lifetime, r))), plain('/call')]
+  if (price === null || !r || ctx == null) return null
+  const runs = [plain('ctx '), strong(ctxLabel(ctx)), plain(' ≈ '), strong(usdLabel(price)), plain('/call')]
   const saving = compactSavingUsd(ctx, s.now / 1000, r)
   if (saving !== null) runs.push(plain(' · compact now saves ≈ '), strong(usdLabel(saving)))
   return { icon: 'gauge', runs }

@@ -44,7 +44,8 @@ for (const size of ['full', 'slim'] as const) {
     const { ui } = await mounted($, on, {}, size)
     const link = await ui.find({ key: 'dashboard' })
     expect(link).toBeDefined()
-    expect(link?.props.label).toBe('Dashboard ↗')
+    // The slim line never wraps, so its link is just the arrow.
+    expect(link?.props.label).toBe(size === 'slim' ? '↗' : 'Dashboard ↗')
     // A link, not a fourth button: drawn without chrome, no variant, no dimmed or new colour.
     expect(link?.props.plain).toBe(true)
     expect(link?.props.variant).toBeUndefined()
@@ -219,15 +220,18 @@ test('the link is text like the rest of the row: nothing grey, nothing italic, n
   expect(svgs.some(a => /dashboard/i.test(a))).toBe(false)
 })
 
-test('the savings pill shows the headline on a calm line, long in full and short in slim, and opens the dashboard', async ($, on) => {
+test('the savings text shows the headline on a calm line, long in full and short in slim, in quiet green, and opens the dashboard', async ($, on) => {
   const { w, ui } = await mounted($, on, { status: calmStatus(HEADLINE) })
   const pill = await ui.find({ key: 'savings-pill' })
-  expect(pill?.props.label).toBe(`${HEADLINE.display.long} ↗`)
-  // A link like Dashboard ↗: plain, no chrome of its own.
+  expect(pill?.props.label).toBe(HEADLINE.display.long)
+  // A link like Dashboard ↗: plain, no chrome of its own, and green text rather than an outlined chip.
   expect(pill?.props.plain).toBe(true)
+  const words = (await ui.findAll({ type: 'Text', text: HEADLINE.display.long })).find(t => t.text === HEADLINE.display.long)
+  expect(words?.props.color).toBe('#2f9e55')
+  expect((await ui.findAll({ type: 'Box' })).some(b => b.props.borderColor === '#2f9e55')).toBe(false)
 
   await ui.press({ key: 'size' })
-  expect((await ui.find({ key: 'savings-pill' }))?.props.label).toBe(`${HEADLINE.display.short} ↗`)
+  expect((await ui.find({ key: 'savings-pill' }))?.props.label).toBe(HEADLINE.display.short)
 
   await ui.press({ key: 'savings-pill' })
   await w.clock.settle()
@@ -259,7 +263,7 @@ test('no pill when the headline has no display text', async ($, on) => {
   expect(await ui.find({ key: 'savings-pill' })).toBeUndefined()
 })
 
-test('no pill while the sentence asks for something: the sentence and its button win', async ($, on) => {
+test('no savings text while the sentence asks for something: the sentence wins', async ($, on) => {
   const w = stub(on, { status: calmStatus(HEADLINE) })
   sag(w)
   await $.session.start(START)

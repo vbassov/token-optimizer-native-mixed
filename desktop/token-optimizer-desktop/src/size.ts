@@ -14,7 +14,7 @@ export function storedSize(value: unknown): BandSize | null {
   return value === 'slim' || value === 'full' ? value : null
 }
 
-/** The slim line's right end: the sentence's button, its text when it warns, or nothing. */
+/** The slim line's right end: an icon for a sentence that asks for something (its button lives on a mark's card), its text when it warns, or nothing. */
 export type SlimSide =
   | { kind: 'action'; icon: IconName; tone: Tone; action: Action }
   | { kind: 'warn'; icon: IconName; tone: Tone; runs: Run[] }

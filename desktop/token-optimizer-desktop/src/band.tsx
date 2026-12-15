@@ -4,7 +4,7 @@ import { LIGHT, type Palette } from './clawd.ts'
 import type { Snapshot } from './contracts.ts'
 import { savingsRetryNote, type FormatOptions } from './format.ts'
 import { ICON_ALT, iconSvg, type IconName } from './icons.ts'
-import { QUALITY_FLOOR, sentence, type ActionId, type Run } from './ladder.ts'
+import { QUALITY_FLOOR, isCalm, sentence, type ActionId, type Run, type Sentence } from './ladder.ts'
 import { cards, marks, row, savingsText, type Card, type Mark, type MarkTone } from './marks.ts'
 import { slimSide } from './size.ts'
 
@@ -77,7 +77,7 @@ export type Model = {
   sheetOpen: boolean
   /** The marks' hover cards; off, the marks are plain (the engine has no hover delay, so this is the only way to quiet them). */
   hoverCards?: boolean
-  /** The green savings chip on the title row; TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS=0 hides it. */
+  /** The green savings text at the right end of the band; TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS=0 hides it. */
   showSavingsChip?: boolean
   savingsReason: string | null
   keepwarmNote: string | null
@@ -92,47 +92,75 @@ export type Model = {
 export type ClawdLayer = { key: string; source: string; alt: string }
 export type Handlers = { act: (id: ActionId) => void; dashboard: () => void; details: () => void; size: () => void }
 
-/** The green savings chip right after the sentence: the shared headline's own words, a press opens the dashboard like `Dashboard ↗` does. */
-function savingsChip(D: Desktop, text: string, t: Tones, on: Handlers) {
+/** The savings as quiet green text, the shared headline's own words; a press opens the dashboard like `Dashboard ↗` does. */
+function savingsLink(D: Desktop, text: string, t: Tones, on: Handlers) {
   const { Box, Button, Text } = D
   return (
-    <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={1} paddingX={1} borderStyle="round" borderColor={t.good}>
-      {icon(D, 'saved', t.good)}
-      {/* In a narrow window the words wrap inside the outline instead of running off the edge (#356). */}
-      <Button key="savings-pill" plain label={`${text} ↗`} onPress={() => on.dashboard()}>
-        <Text wrap="wrap">{`${text} ↗`}</Text>
+    // Shrinkable, so in a narrow window the words wrap instead of running off the edge (#356).
+    <Box flexShrink={1}>
+      <Button key="savings-pill" plain label={text} onPress={() => on.dashboard()}>
+        <Text wrap="wrap" color={t.good}>{text}</Text>
       </Button>
     </Box>
   )
 }
 
-/** The five marks with their hover cards: one line while it fits; in a narrow window whole marks move to a second line, a mark never breaks (#356). A second-line mark's card opens over the first line while pointed at. `Dashboard ↗` caps the row; `status` is the slim band's dashboard progress, which has no sentence line to carry it. */
-function markRow(D: Desktop, markList: Mark[], cardList: Card[], t: Tones, on: Handlers, status: string | null = null) {
+/** The sentence row, drawn above the band only when something needs attention (see `isCalm`). */
+function sentenceRow(D: Desktop, say: Sentence, t: Tones) {
+  const { Box, Text } = D
+  return (
+    <Box key="sentence" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1}>
+      <Text bold>Token Optimizer</Text>
+      {icon(D, say.icon, toneColor(say.tone, t))}
+      <Text wrap="wrap">{runsOf(D, say.runs, t)}</Text>
+    </Box>
+  )
+}
+
+type Kid = ReturnType<typeof sentenceRow> | ''
+
+type Line = {
+  /** Clawd and the buttons beside him. */
+  lead: Kid
+  markList: Mark[]
+  cardList: Card[]
+  /** The savings text, right of the marks. */
+  savings: string | null
+  /** What stands in front of the savings and the dashboard link at the far right (the slim band's sentence stand-in, its progress). */
+  tail: Kid[]
+  /** The slim band: one line that never wraps, no price after the context word, the link is just its arrow. */
+  slim: boolean
+}
+
+/**
+ * The band's one line: Clawd, the marks with their hover cards, then the savings text and the dashboard
+ * link pushed to the right edge. Every item is a whole one: in a narrow window the line breaks between
+ * items, never inside a mark (#356), and the slim band never breaks at all. A mark's card opens over the
+ * line above it while pointed at.
+ */
+function bandLine(D: Desktop, l: Line, t: Tones, on: Handlers) {
   const { Box, Text, Svg, Button } = D
   return (
-    <Box flexDirection="row" flexWrap="wrap" columnGap={3} rowGap={1}>
-      {markList.map((mark, i) => (
+    <Box key="line" flexDirection="row" flexWrap={l.slim ? 'nowrap' : 'wrap'} alignItems="center" columnGap={l.slim ? 2 : 3} rowGap={1}>
+      {l.lead}
+      {l.markList.map((mark, i) => (
         <Box key={`mark-${mark.id}`} position="relative" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
           <Svg source={markSvg(mark, t)} alt={mark.alt} width={20} height={20} />
           <Text bold>{mark.value}</Text>
           {/* Always labelled: without the word, nobody knows which number is which. */}
           <Text>{mark.label}</Text>
+          {mark.suffix && !l.slim ? <Text>{`· ${mark.suffix}`}</Text> : ''}
           {(() => {
             // Matched by id, not position: a missing limit never shifts a card under the wrong mark.
-            const card = cardList.find(c => c.id === mark.id)
+            const card = l.cardList.find(c => c.id === mark.id)
             return card ? cardBox(D, card, i, t, on) : ''
           })()}
         </Box>
       ))}
-      <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-        {status !== null ? (
-          <Box key="dashboard-status">
-            <Text>{status}</Text>
-          </Box>
-        ) : (
-          ''
-        )}
-        <Button key="dashboard" plain label="Dashboard ↗" onPress={() => on.dashboard()} />
+      <Box key="end" flexDirection="row" alignItems="center" columnGap={2} flexGrow={1} flexShrink={l.slim ? 0 : 1} justifyContent="flex-end">
+        {l.tail}
+        {l.savings !== null ? savingsLink(D, l.savings, t, on) : ''}
+        <Button key="dashboard" plain label={l.slim ? '↗' : 'Dashboard ↗'} onPress={() => on.dashboard()} />
       </Box>
     </Box>
   )
@@ -180,17 +208,16 @@ function cardBox(D: Desktop, card: Card, index: number, t: Tones, on: Handlers) 
 function detailRow(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOptions) {
   const { Box, Text, Button } = D
   const { snap, tones: t } = m
-  const say = sentence(snap, timeOpts)
   const cardList = cards(snap, timeOpts)
   const detail = row(snap)
   // A card action joins the row only when the moment calls for it (quality sagging, the cache
-  // about to drop) and the sentence's own button is not already offering it.
+  // about to drop). The band itself holds no button, so nothing is offered twice.
   const q = snap.quality
   const sagging = q !== null && (q.score < QUALITY_FLOOR || q.recoveryStatus === 'needs_attention')
   const rowActions = [
     ...(sagging ? cardList.find(c => c.id === 'quality')?.actions ?? [] : []),
     ...(m.canWarm && snap.cache.state === 'warning' ? [{ id: 'warm' as const, label: 'Keep warm' }] : []),
-  ].filter(a => a.id !== say.action?.id && !(a.id === 'clean' && say.action?.id === 'clean-first'))
+  ]
 
   const savingsNote =
     detail.savings.state === 'unavailable' || (snap.savingsLoading && !snap.savings) ? (
@@ -224,106 +251,95 @@ function detailRow(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOptions) 
   )
 }
 
+/** Clawd (24 x 19, both sizes) with the arrow that opens the unfolded row and the size toggle beside him. */
+function leadBox(D: Desktop, m: Model, on: Handlers, slim: boolean) {
+  const { Box, Button, Svg } = D
+  return (
+    <Box key="lead" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
+      {/* Box sizes count text cells on desktop, so the bottom picture sizes the stack and the new one sits over it.
+          Only a Button can be pressed, and its label is text, so the arrow beside him opens the row. */}
+      {/* No hover on this Box: the desktop rebuilds a hover box's pictures on every redraw (Clawd blanked once a second). */}
+      <Box position="relative">
+        {m.clawd.map((c, i) => (
+          <Box key={c.key} {...(i === 0 ? {} : { position: 'absolute' as const, top: 0, left: 0 })}>
+            {/* Not isInteractive: the desktop reloads an interactive picture on every redraw (a blank frame); a plain one keeps its animation. */}
+            <Svg source={c.source} alt={c.alt} width={24} height={19} />
+          </Box>
+        ))}
+      </Box>
+      <Box flexDirection="row" columnGap={1}>
+        {/* A native button, not a bare glyph: its frame says "press me". */}
+        <Button key="details" label={m.sheetOpen ? '▴' : '▾'} onPress={() => on.details()} />
+        <Button key="size" label={slim ? '+' : '–'} onPress={() => on.size()} />
+      </Box>
+    </Box>
+  )
+}
+
+/**
+ * The full band: one line (Clawd, ▾, –, the marks, savings, Dashboard ↗), with the sentence row
+ * above it only when something needs attention. No button of its own: every action lives in
+ * the hover card of its mark (and the unfolded row when the moment calls for it).
+ */
 export function drawBand(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOptions) {
-  const { Box, Text, Button, Svg } = D
+  const { Box } = D
   const { snap, tones: t } = m
   const say = sentence(snap, timeOpts)
-  const markList = marks(snap, timeOpts)
-  const cardList = m.hoverCards === false ? [] : cards(snap, timeOpts)
-  const pill = m.showSavingsChip === false ? null : savingsText(snap, say, 'full')
-  // The artifact's layout: Clawd and his arrow beside the sentence and the marks; the
-  // unfolded row under all of it, from Clawd's left edge.
   return (
     // Keyed: the whole band is one hover zone (the desktop reveals within a keyed Box,
     // not across separate hover groups), so a pointer anywhere on it reveals a mark's card.
     <Box key="band" flexDirection="column" paddingX={1} rowGap={1}>
-      <Box flexDirection="row" alignItems="center" columnGap={2}>
-        <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-          {/* Box sizes count text cells on desktop, so the bottom picture sizes the stack and the new one sits over it.
-              Only a Button can be pressed, and its label is text, so the arrow beside him opens the row. */}
-          {/* No hover on this Box: the desktop rebuilds a hover box's pictures on every redraw (Clawd blanked once a second). */}
-          <Box position="relative">
-            {m.clawd.map((c, i) => (
-              <Box key={c.key} {...(i === 0 ? {} : { position: 'absolute' as const, top: 0, left: 0 })}>
-                {/* Not isInteractive: the desktop reloads an interactive picture on every redraw (a blank frame); a plain one keeps its animation. */}
-                <Svg source={c.source} alt={c.alt} width={72} height={57} />
-              </Box>
-            ))}
-          </Box>
-          <Box flexDirection="row" columnGap={1}>
-            {/* A native button, not a bare glyph: its frame says "press me". */}
-            <Button
-              key="details"
-              label={m.sheetOpen ? '▴' : '▾'}
-              onPress={() => on.details()}
-            />
-            {/* One line instead of the band: vertical space is at a premium. */}
-            <Button key="size" label="–" onPress={() => on.size()} />
-          </Box>
-        </Box>
-        <Box flexDirection="column" flexGrow={1} flexShrink={1} rowGap={1}>
-          <Box flexDirection="row" alignItems="center" justifyContent="space-between" columnGap={2}>
-            <Box flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={1} rowGap={1} flexShrink={1}>
-              <Text bold>Token Optimizer</Text>
-              {icon(D, say.icon, toneColor(say.tone, t))}
-              <Text wrap="wrap">{runsOf(D, say.runs, t)}</Text>
-              {pill !== null ? savingsChip(D, pill, t, on) : ''}
-            </Box>
-            {say.action ? <Button key="action" variant="primary" label={say.action.label} onPress={() => on.act(say.action!.id)} /> : ''}
-          </Box>
-          {/* One line while it fits; narrow, whole marks wrap (see markRow). */}
-          {markRow(D, markList, cardList, t, on)}
-        </Box>
-      </Box>
+      {isCalm(say, snap) ? '' : sentenceRow(D, say, t)}
+      {bandLine(
+        D,
+        {
+          lead: leadBox(D, m, on, false),
+          markList: marks(snap, timeOpts),
+          cardList: m.hoverCards === false ? [] : cards(snap, timeOpts),
+          savings: m.showSavingsChip === false ? null : savingsText(snap, say, 'full'),
+          tail: [],
+          slim: false,
+        },
+        t,
+        on,
+      )}
       {m.sheetOpen ? detailRow(D, m, on, timeOpts) : ''}
     </Box>
   )
 }
 
-/** The slim band: one line, plus the unfolded row when open. Tiny Clawd, the arrow and + buttons, the five marks, and what the sentence earns on the right. */
+/** The slim band: truly one line, plus the unfolded row when open. What the sentence has to say stands at the right: an icon (the marks' cards hold the buttons), or its words when it has no button. */
 export function drawSlim(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOptions) {
-  const { Box, Text, Button, Svg } = D
+  const { Box, Text } = D
   const { snap, tones: t } = m
   const say = sentence(snap, timeOpts)
   const side = slimSide(say)
-  const pill = side.kind === 'none' && m.showSavingsChip !== false ? savingsText(snap, say, 'slim') : null
+  const savings = side.kind === 'none' && m.showSavingsChip !== false ? savingsText(snap, say, 'slim') : null
+  const status = snap.busy === 'warming' ? 'Keeping the cache warm.' : dashboardStatus(snap.busy, snap.note)
+  const tail: Kid[] = [
+    side.kind === 'action' ? (
+      <Box key="slim-sentence" flexShrink={0}>{icon(D, side.icon, toneColor(side.tone, t), say.runs.map(r => r.text).join(''))}</Box>
+    ) : side.kind === 'warn' ? (
+      <Box key="slim-sentence" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
+        {icon(D, side.icon, toneColor(side.tone, t))}
+        <Text>{runsOf(D, side.runs, t)}</Text>
+      </Box>
+    ) : (
+      ''
+    ),
+    status !== null ? (
+      <Box key="dashboard-status">
+        <Text>{status}</Text>
+      </Box>
+    ) : (
+      ''
+    ),
+  ]
   return (
     // Keyed like the full band: the same one hover zone for the marks' cards.
     <Box key="band" flexDirection="column" paddingX={1} rowGap={1}>
-    <Box flexDirection="row" flexWrap="nowrap" alignItems="center" columnGap={2}>
-      {/* The same layered pictures as the full band (same poses and fades), just small. */}
-      <Box position="relative" flexShrink={0}>
-        {m.clawd.map((c, i) => (
-          <Box key={c.key} {...(i === 0 ? {} : { position: 'absolute' as const, top: 0, left: 0 })}>
-            <Svg source={c.source} alt={c.alt} width={24} height={19} />
-          </Box>
-        ))}
-      </Box>
-      <Box flexDirection="row" columnGap={1} flexShrink={0}>
-        {/* The same arrow as the full band: the unfolded row is where the detail lives. */}
-        <Button key="details" label={m.sheetOpen ? '▴' : '▾'} onPress={() => on.details()} />
-        <Button key="size" label="+" onPress={() => on.size()} />
-      </Box>
-      <Box flexGrow={1} flexShrink={1}>
-        {markRow(D, marks(snap, timeOpts), m.hoverCards === false ? [] : cards(snap, timeOpts), t, on, (snap.busy === 'warming' ? 'Keeping the cache warm.' : dashboardStatus(snap.busy, snap.note)))}
-      </Box>
-      {side.kind === 'action' ? (
-        <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-          {icon(D, side.icon, toneColor(side.tone, t))}
-          <Button key="action" variant="primary" label={side.action.label} onPress={() => on.act(side.action!.id)} />
-        </Box>
-      ) : side.kind === 'warn' ? (
-        <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-          {icon(D, side.icon, toneColor(side.tone, t))}
-          <Text>{runsOf(D, side.runs, t)}</Text>
-        </Box>
-      ) : pill !== null ? (
-        savingsChip(D, pill, t, on)
-      ) : (
-        ''
-      )}
-    </Box>
-    {m.sheetOpen ? detailRow(D, m, on, timeOpts) : ''}
+      {bandLine(D, { lead: leadBox(D, m, on, true), markList: marks(snap, timeOpts), cardList: m.hoverCards === false ? [] : cards(snap, timeOpts), savings, tail, slim: true }, t, on)}
+      {m.sheetOpen ? detailRow(D, m, on, timeOpts) : ''}
     </Box>
   )
 }

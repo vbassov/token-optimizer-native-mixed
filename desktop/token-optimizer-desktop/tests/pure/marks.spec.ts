@@ -6,6 +6,7 @@ import { sentence } from '../../src/ladder.ts'
 import { iconSvg, ICONS } from '../../src/icons.ts'
 import { snap, withQuality, TZ } from './fixtures.ts'
 import type { CacheView, SavingsHeadline, SavingsHeadlineDisplay } from '../../src/contracts.ts'
+import type { TurnRates } from '../../src/turncost.ts'
 
 const means = (c: Card) => c.means.map((r) => r.text).join('')
 const todo = (c: Card) => c.todo.map((r) => r.text).join('')
@@ -31,6 +32,32 @@ test('five marks for a healthy subscriber, each with an icon and alt text', () =
   assert.equal(five!.label, '5 hours')
   assert.match(five!.alt, /renews today at 3:20 PM/)
   assert.equal(week!.label, 'week')
+})
+
+const RATES: TurnRates = { input: 3, cacheRead: 0.9, cacheWrite5m: 3.75, cacheWrite1h: 6, output: 15, callsPerMin: 0, lastCallTs: 0, avgOutput: 1800, postCompactCtx: 0 }
+const withRates = (over: Parameters<typeof snap>[0] = {}) => {
+  const base = snap()
+  return snap({ quality: { ...base.quality!, turnRates: RATES }, ...over })
+}
+const contextMark = (s: ReturnType<typeof snap>) => marks(s, TZ).find((m) => m.id === 'context')!
+
+test('the context mark carries the next call\'s price as its suffix when the rates and the context are known', () => {
+  assert.equal(contextMark(withRates()).suffix, '≈ $0.33/call')
+  // A cold cache writes the context instead of reading it.
+  assert.equal(contextMark(withRates({ cache: { state: 'cold', secondsLeft: 0, lifetime: 3600, measured: true, tokensAtStake: 340_000 } })).suffix, '≈ $2.1/call')
+  // The label itself is untouched.
+  assert.equal(contextMark(withRates()).label, 'context')
+})
+
+test('no suffix without rates, without a context size, or when the cost is switched off', () => {
+  assert.equal(contextMark(snap()).suffix, undefined)
+  assert.equal(contextMark(withRates({ contextTokens: null })).suffix, undefined)
+  assert.equal(contextMark(withRates({ contextTokens: 0 })).suffix, undefined)
+  assert.equal(contextMark(withRates({ showTurnCost: false })).suffix, undefined)
+  assert.equal(contextMark(withRates({ showTurnCost: true })).suffix, '≈ $0.33/call')
+  assert.equal(contextMark(withRates({ quality: null })).suffix, undefined)
+  // Only the context mark has one.
+  for (const m of marks(withRates(), TZ)) if (m.id !== 'context') assert.equal(m.suffix, undefined, m.id)
 })
 
 test('quality missing: the mark shows "--"', () => {
@@ -247,6 +274,24 @@ test('savingsText: a sentence plus long text that would not fit drops to short',
   assert.equal(savingsText(s, sentence(s, TZ), 'full'), HEADLINE.display!.short)
   const counted = snap({ savingsHeadline: HEADLINE, countedHeadline: COUNTED, note })
   assert.equal(savingsText(counted, sentence(counted, TZ), 'full'), COUNTED.short)
+})
+
+test('savingsText: a counted-only figure (before the first daily close) reads "Counted", never "Saved", like the status line', () => {
+  const counted: SavingsHeadlineDisplay = { kind: 'since', short: 'Saved $12 since install', long: '$12 counted since Nov 25, 2026', url: null }
+  const s = snap({ countedHeadline: counted })
+  const say = sentence(s, TZ)
+  assert.equal(savingsText(s, say, 'slim'), 'Counted $12 since install')
+  assert.equal(savingsText(s, say, 'full'), '$12 counted since Nov 25, 2026')
+  // A long that does not fit falls to the short, and the short is relabelled too.
+  const note = `Cleaned up. ${'detail '.repeat(14)}`.trim()
+  const crowded = snap({ countedHeadline: counted, note })
+  assert.equal(savingsText(crowded, sentence(crowded, TZ), 'full'), 'Counted $12 since install')
+  // The all-in since-install figure keeps its "Saved".
+  const all = snap({ countedHeadline: COUNTED })
+  assert.equal(savingsText(all, sentence(all, TZ), 'slim'), 'Saved $79 since install')
+  // A 30-day headline is never relabelled, whatever its words.
+  const thirty = snap({ savingsHeadline: { ...HEADLINE, display: { ...HEADLINE.display!, long: 'x counted since y' } } })
+  assert.equal(savingsText(thirty, sentence(thirty, TZ), 'slim'), HEADLINE.display!.short)
 })
 
 test('savingsText: no display, or a sentence that asks for something means no text', () => {

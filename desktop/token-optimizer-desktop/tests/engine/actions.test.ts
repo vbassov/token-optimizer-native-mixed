@@ -101,18 +101,17 @@ test('a compaction that hangs past the timeout no longer says "Cleaning up."', a
   expect(await has(ui, 'Cleaning up.')).toBe(false)
 })
 
-test('Keep warm 10 s before the deadline is refused', async ($, on) => {
+test('Keep warm 10 s before the deadline is not offered: the cache card has no button for it', async ($, on) => {
   const w = stub(on)
   w.status = { ...w.status, requestAgoS: 3590 }
   await $.session.start(START)
   await w.clock.settle() // the status read runs just after the start
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  expect((await ui.find({ key: 'action' }))?.props.label).toBe('Keep warm')
-  await ui.press({ key: 'action' })
-  await w.clock.settle()
+  // The band holds no button, and the card offers Keep warm only while a press can still run.
+  expect(await ui.find({ key: 'action' })).toBeUndefined()
+  expect(await ui.find({ key: 'card-cache-warm' })).toBeUndefined()
   expect(w.forks).toBe(0)
-  expect(w.toasts.length).toBe(1)
 })
 
 test('Keep warm 200 s before the deadline forks once, however often it is pressed while warming', async ($, on) => {
@@ -122,7 +121,7 @@ test('Keep warm 200 s before the deadline forks once, however often it is presse
   await w.clock.settle() // the status read runs just after the start
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-cache-warm' })
   await w.clock.settle()
   expect(w.forks).toBe(1)
   expect(await has(ui, 'Keeping the cache warm.')).toBe(true)
@@ -145,7 +144,7 @@ test('a warm-up that reads almost nothing finds the cache lapsed: cold, and the 
   await w.clock.settle() // the status read runs just after the start
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-cache-warm' })
   await w.clock.settle()
   expect(w.forks).toBe(1)
   expect(w.toasts.at(-1)).toMatch(/620k tokens at full price/)
@@ -159,13 +158,17 @@ test('Start fresh arms on the first press; after 5 s the next press arms again w
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
 
   await ui.press({ key: 'card-quality-fresh' })
-  expect((await ui.find({ key: 'action' }))?.props.label).toBe('Click again to clear')
-  await w.clock.advance(5001)
+  // The quality card asks for the second click, and the sentence above says what it will do.
+  expect((await ui.find({ key: 'card-quality-fresh' }))?.props.label).toBe('Click again to clear')
+  expect(await has(ui, 'Start fresh clears this conversation')).toBe(true)
   expect(await ui.find({ key: 'action' })).toBeUndefined()
+  await w.clock.advance(5001)
+  expect((await ui.find({ key: 'card-quality-fresh' }))?.props.label).toBe('Start fresh')
+  expect(await has(ui, 'Start fresh clears this conversation')).toBe(false)
 
   await ui.press({ key: 'card-quality-fresh' })
   await w.clock.settle()
-  expect((await ui.find({ key: 'action' }))?.props.label).toBe('Click again to clear')
+  expect((await ui.find({ key: 'card-quality-fresh' }))?.props.label).toBe('Click again to clear')
   expect(w.runs.some(r => r.argv.includes('compact-capture'))).toBe(false)
   expect(w.commands).toEqual([])
 })
@@ -179,7 +182,7 @@ test('Start fresh confirmed: capture, clear, then the held text joins the first 
   ourClearEnds($, w, 'sess-1', 'sess-2')
 
   await ui.press({ key: 'card-quality-fresh' })
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-quality-fresh' })
   await w.clock.settle()
   expect(await has(ui, 'Saving checkpoint.')).toBe(true)
   // Presses while it runs are ignored.
@@ -222,7 +225,7 @@ test('a failed capture, a stub checkpoint, or an empty resume queues no clear', 
     Object.assign(w, patch)
     w.toasts = []
     await ui.press({ key: 'card-quality-fresh' })
-    await ui.press({ key: 'action' })
+    await ui.press({ key: 'card-quality-fresh' })
     await w.clock.settle()
     expect(w.commands).toEqual([])
     expect(w.toasts.length).toBe(1)
@@ -251,7 +254,7 @@ const cacheAlt = async (ui: Mount) => (await ui.findAll({ type: 'Svg' })).map(s 
 const turnEnd = (reason: 'answer' | 'error') => ({ turnId: 't1', answer: '', durationMs: 1000, isAborted: false, reason }) as never
 const confirmFresh = async (ui: Mount) => {
   await ui.press({ key: 'card-quality-fresh' })
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-quality-fresh' })
 }
 
 test('a /clear typed while Start fresh saves its checkpoint queues no second clear', async ($, on) => {
@@ -307,7 +310,7 @@ test('a /clear disarms Start fresh: one press in the new session arms again, nev
   await ui.press({ key: 'card-quality-fresh' })
   await w.clock.settle()
   expect(w.runs.some(r => r.argv.includes('compact-capture'))).toBe(false)
-  expect((await ui.find({ key: 'action' }))?.props.label).toBe('Click again to clear')
+  expect((await ui.find({ key: 'card-quality-fresh' }))?.props.label).toBe('Click again to clear')
 })
 
 for (const [why, held] of [
@@ -370,7 +373,7 @@ test('a Keep warm that lands after a clear leaves the new session\'s clock alone
   await $.session.start(START)
   await w.clock.settle() // the status read runs just after the start
   const ui = await mountBand($)
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-cache-warm' })
   await w.clock.settle()
   expect(w.forks).toBe(1)
 
@@ -391,14 +394,14 @@ test('a Keep warm fork that never answers gives up after 120 s and can be presse
   await $.session.start(START)
   await w.clock.settle() // the status read runs just after the start
   const ui = await mountBand($)
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-cache-warm' })
   await w.clock.settle()
   expect(await has(ui, 'Keeping the cache warm.')).toBe(true)
 
   await w.clock.advance(120_000)
   expect(await has(ui, 'Keeping the cache warm.')).toBe(false)
   expect(w.toasts).toEqual(['Keep warm did not run: the request failed.'])
-  expect((await ui.find({ key: 'action' }))?.props.label).toBe('Keep warm')
+  expect((await ui.find({ key: 'card-cache-warm' }))?.props.label).toBe('Keep warm')
 })
 
 test('a hand-off the band cannot hold stops Start fresh before the clear', async ($, on) => {
@@ -454,7 +457,7 @@ test('Keep warm with no recorded context size names the session\'s own size when
   await $.session.start(START)
   await w.clock.settle() // the status read runs just after the start
   const ui = await mountBand($)
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-cache-warm' })
   await w.clock.settle()
   expect(w.forks).toBe(1)
   expect(w.toasts.at(-1)).toMatch(/620k tokens at full price/)
@@ -671,7 +674,7 @@ test('a resume with no session.start shows no old clock and offers no Keep warm,
   await $.session.start(START)
   await w.clock.settle() // the status read runs just after the start
   const ui = await mountBand($)
-  expect((await ui.find({ key: 'action' }))?.props.label).toBe('Keep warm')
+  expect((await ui.find({ key: 'card-cache-warm' }))?.props.label).toBe('Keep warm')
   // The person resumes an older session: the id changes, no session.start fires.
   w.sessionId = 'sess-old'
   w.status = { ...w.status, requestAgoS: 2 * 3600 }
@@ -689,7 +692,7 @@ test('a warm-up left marked running by a reload is cleared, and Keep warm can ru
   await w.clock.settle() // the status read runs just after the start
   const ui = await mountBand($)
   expect(await has(ui, 'Keeping the cache warm.')).toBe(false)
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-cache-warm' })
   await w.clock.settle()
   expect(w.forks).toBe(1)
 })
@@ -800,7 +803,7 @@ test('two quick presses start one engine call', async ($, on) => {
   await w.clock.settle() // the status read runs just after the start
   const ui = await mountBand($)
   await ui.press({ key: 'card-quality-fresh' })
-  await Promise.all([ui.press({ key: 'action' }), ui.press({ key: 'card-quality-clean' })])
+  await Promise.all([ui.press({ key: 'card-quality-fresh' }), ui.press({ key: 'card-quality-clean' })])
   await w.clock.settle()
   expect(w.compacts + w.commands.length).toBe(1)
   // Two Clean up presses at once while nothing else runs: still one.
@@ -961,7 +964,7 @@ test('answered manual warm-up sends one priced-usage receipt', async ($, on) => 
   await $.classic.SessionStart({ source: 'startup', session_id: 'sess-1', transcript_path: transcript } as never)
   await w.clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-cache-warm' })
   await w.clock.settle()
   const receipts = w.runs.filter(r => r.argv.includes('mod-action') && JSON.parse(r.stdin!).action === 'warm')
   expect(receipts.length).toBe(1)
@@ -980,7 +983,7 @@ test('manual warm-up refuses to fork if its cost cannot be reserved', async ($, 
   await $.session.start(START)
   await w.clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  await ui.press({ key: 'action' })
+  await ui.press({ key: 'card-cache-warm' })
   await w.clock.settle()
   expect(w.forks).toBe(0)
   expect(w.toasts).toContain('Keep warm did not run: its cost could not be reserved.')

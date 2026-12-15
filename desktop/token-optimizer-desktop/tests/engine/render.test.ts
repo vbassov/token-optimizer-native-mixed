@@ -2,7 +2,7 @@
 // the unfolding row on desktop; nothing on the terminal or when switched off.
 import { expect } from 'claude-code/testing'
 
-import { BAND, START, quality, stub, type World, test } from './world.ts'
+import { BAND, HEADLINE, START, quality, stub, type World, test } from './world.ts'
 
 /** Sags the session's quality below the floor, so the row's clean-up buttons are called for. */
 function sag(w: World): void {
@@ -21,15 +21,35 @@ async function exactly(ui: Finder, text: string) {
 
 async function passesOn(mounting: Promise<unknown>): Promise<boolean> {
   try {
-    const ui = await mounting as { findAll: (q: { type: string; text: string }) => Promise<unknown[]> }
+    const ui = await mounting as { find: (q: { key: string }) => Promise<unknown> }
     // Newer engines return an empty surface for a pass-on instead of rejecting.
-    return (await ui.findAll({ type: 'Text', text: 'Token Optimizer' })).length === 0
+    return (await ui.find({ key: 'band' })) === undefined
   } catch {
     return true
   }
 }
 
-test('desktop draws Clawd, "Token Optimizer", the sentence and five marks', async ($, on) => {
+// The tree under a found element: nested descriptions are `{ type, props?, children }`, the key inside the props.
+type El = { type?: string; key?: string; props?: Record<string, unknown>; children?: unknown[] }
+const propsOf = (n: El | undefined): Record<string, unknown> => n?.props ?? {}
+const keyOf = (n: El): string => String(n.key ?? propsOf(n).key ?? '')
+/** The string children of `n`, joined. */
+const textOf = (n: El): string => (n.children ?? []).filter((c): c is string => typeof c === 'string').join('')
+const isEl = (c: unknown): c is El => c !== null && typeof c === 'object' && 'type' in c
+/** The element children of `n`: a conditional's empty string is not one. */
+const kids = (n: El): El[] => (n.children ?? []).filter(isEl)
+/** Every element under (and including) `root`, depth first. */
+const walkAll = (root: unknown): El[] => (isEl(root) ? [root, ...(root.children ?? []).flatMap(c => walkAll(c))] : [])
+const GREEN = '#2f9e55' // band.tsx tonesFor good
+
+/** A quality cache with the model's rates, so the context mark can price the next call. */
+function withRates(w: World): void {
+  const key = Object.keys(w.files).find(k => k.includes('quality-cache-sess-1'))!
+  const q = JSON.parse(w.files[key]![1])
+  w.files[key] = [1, JSON.stringify({ ...q, turn_cost: { per_mtok: { input: 3, cache_read: 0.9, cache_write_5m: 3.75, cache_write_1h: 6, output: 15 }, calls_per_min: 0, last_call_ts: 0, avg_output: 2000, post_compact_ctx: 0 } })]
+}
+
+test('desktop draws Clawd and five marks; a calm band says nothing else', async ($, on) => {
   const w = stub(on)
   await $.session.start(START)
   await w.clock.settle() // the status read runs just after the start
@@ -37,8 +57,10 @@ test('desktop draws Clawd, "Token Optimizer", the sentence and five marks', asyn
 
   const svgs = await ui.findAll({ type: 'Svg' })
   expect(svgs.some(s => String(s.props.alt).startsWith('Clawd: ') && s.props.isInteractive !== true)).toBe(true)
-  expect((await exactly(ui, 'Token Optimizer')).length).toBeGreaterThan(0)
-  expect((await exactly(ui, 'All clear.')).length).toBeGreaterThan(0)
+  // Nothing to say: no title, no "All clear.", no sentence row.
+  expect(await ui.find({ type: 'Text', text: 'Token Optimizer' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'All clear.' })).toBeUndefined()
+  expect(await ui.find({ key: 'sentence' })).toBeUndefined()
 
   for (const id of ['quality', 'context', 'cache', 'fiveHour', 'week']) {
     expect(await ui.find({ key: `mark-${id}` }), id).toBeDefined()
@@ -110,7 +132,9 @@ test('a cold cache draws the token count bold red, and Keep warm nowhere', async
   const lose = (await exactly(ui, '620k tokens'))[0]
   expect(lose?.props.bold).toBe(true)
   expect(lose?.props.color).toBe(RED)
-  expect((await ui.find({ key: 'action' }))?.props.label).toBe('Clean up first')
+  // The band holds no button of its own: Clean up first lives in the cache card.
+  expect(await ui.find({ key: 'action' })).toBeUndefined()
+  expect((await ui.find({ key: 'card-cache-clean-first' }))?.props.label).toBe('Clean up first')
   const labels = (await ui.findAll({ type: 'Button' })).map(b => b.props.label)
   expect(labels.includes('Keep warm')).toBe(false)
   expect((await exactly(ui, 'cold')).length).toBeGreaterThan(0)
@@ -165,18 +189,18 @@ test('the unfolded row carries every card action that can run now, with no point
   expect(await ui.find({ key: 'row-fresh' })).toBeUndefined()
   await ui.press({ key: 'details' })
 
-  // Never twice: what the sentence's button offers stays off the row.
-  const offered = (await ui.find({ key: 'action' }))?.props.label
-  if (offered !== 'Clean up' && offered !== 'Clean up first') expect((await ui.find({ key: 'row-clean' }))?.props.label).toBe('Clean up')
-  else expect(await ui.find({ key: 'row-clean' })).toBeUndefined()
+  // The band holds no button of its own, so the row offers every one the moment calls for.
+  expect(await ui.find({ key: 'action' })).toBeUndefined()
+  expect((await ui.find({ key: 'row-clean' }))?.props.label).toBe('Clean up')
   expect((await ui.find({ key: 'row-fresh' }))?.props.label).toBe('Start fresh')
-  if (offered !== 'Keep warm') expect((await ui.find({ key: 'row-warm' }))?.props.label).toBe('Keep warm')
+  expect((await ui.find({ key: 'row-warm' }))?.props.label).toBe('Keep warm')
 
   await ui.press({ key: 'row-fresh' })
-  // Armed, the confirm sits beside the sentence that says what it does (and leaves the row).
-  expect((await ui.find({ key: 'action' }))?.props.label).toBe('Click again to clear')
-  expect(await ui.find({ key: 'row-fresh' })).toBeUndefined()
-  await ui.press({ key: 'action' })
+  // Armed, the sentence above says what the next click does, and the same buttons ask for it.
+  expect(await ui.find({ type: 'Text', text: /Start fresh clears this conversation/ })).toBeDefined()
+  expect((await ui.find({ key: 'row-fresh' }))?.props.label).toBe('Click again to clear')
+  expect((await ui.find({ key: 'card-quality-fresh' }))?.props.label).toBe('Click again to clear')
+  await ui.press({ key: 'row-fresh' })
   await w.clock.settle()
   expect(w.runs.some(r => r.argv.includes('compact-capture'))).toBe(true)
 })
@@ -384,6 +408,126 @@ test('a delayed initial session read does not publish after another session star
   expect(w.written.session!.length).toBeGreaterThan(0)
   expect((w.written.session!.at(-1) as { sessionId: string }).sessionId).toBe('sess-2')
   expect(w.written.session!.every(s => (s as { sessionId: string }).sessionId === 'sess-2')).toBe(true)
+})
+
+const NARROW = { ...BAND, props: { ...BAND.props, bodyColumns: 50 }, surface: 'desktop' } as const
+
+test('the full band, calm: one row, no sentence, no primary button, savings as green text, Dashboard last', async ($, on) => {
+  const w = stub(on)
+  w.status = { ...w.status, savings_headline: HEADLINE }
+  await $.session.start(START)
+  await w.clock.settle() // the status read runs just after the start
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  // One row under the band: no sentence row above it.
+  const band = (await ui.find({ key: 'band' })) as unknown as El
+  expect(kids(band).map(keyOf)).toEqual(['line'])
+  expect(await ui.find({ key: 'sentence' })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'Token Optimizer' })).toBeUndefined()
+
+  // The band's own action button is gone.
+  const buttons = await ui.findAll({ type: 'Button' })
+  expect(buttons.some(b => b.props.variant === 'primary')).toBe(false)
+  expect(await ui.find({ key: 'action' })).toBeUndefined()
+
+  // Clawd, small.
+  const clawd = (await ui.findAll({ type: 'Svg' })).find(s => String(s.props.alt).startsWith('Clawd: '))
+  expect(clawd?.props.width).toBe(24)
+  expect(clawd?.props.height).toBe(19)
+
+  // Savings: quiet green text, not a bordered box.
+  const saved = (await exactly(ui, HEADLINE.display.long))[0]
+  expect(saved?.props.color).toBe(GREEN)
+  const boxes = await ui.findAll({ type: 'Box' })
+  expect(boxes.some(b => b.props.borderColor === GREEN)).toBe(false)
+  const line = walkAll(band).find(n => keyOf(n) === 'line')!
+  // (The hover cards are outlined, but hidden until pointed at.)
+  expect(walkAll(line).some(n => propsOf(n).borderStyle === 'round' && propsOf(n).display !== 'none')).toBe(false)
+
+  // Dashboard ↗ ends the row.
+  expect(buttons.at(-1)?.props.label).toBe('Dashboard ↗')
+  expect(buttons.at(-1)?.props.key).toBe('dashboard')
+})
+
+test('the context mark prices the next call after its word', async ($, on) => {
+  const w = stub(on)
+  withRates(w)
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect((await exactly(ui, '· ≈ $0.59/call')).length).toBe(1)
+  // Only inside the context mark.
+  const context = walkAll(await ui.find({ key: 'mark-context' }))
+  expect(context.some(n => n.type === 'Text' && textOf(n) === '· ≈ $0.59/call')).toBe(true)
+  const cache = walkAll(await ui.find({ key: 'mark-cache' }))
+  expect(cache.some(n => textOf(n).includes('/call'))).toBe(false)
+})
+
+test('a cache about to drop puts the sentence above the marks, and still no primary button', async ($, on) => {
+  const w = stub(on)
+  w.status = { ...w.status, requestAgoS: 3600 - 120 } // two minutes of cache left
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+
+  const band = (await ui.find({ key: 'band' })) as unknown as El
+  expect(kids(band).map(keyOf)).toEqual(['sentence', 'line'])
+  expect((await exactly(ui, 'Token Optimizer')).length).toBe(1)
+  expect(await ui.find({ type: 'Text', text: /^Cache drops in/ })).toBeDefined()
+
+  // The action is in the cache card, not on the band.
+  expect((await ui.findAll({ type: 'Button' })).some(b => b.props.variant === 'primary')).toBe(false)
+  expect(await ui.find({ key: 'action' })).toBeUndefined()
+  expect((await ui.find({ key: 'card-cache-warm' }))?.props.label).toBe('Keep warm')
+})
+
+test('savings follow the sentence away: none beside a warning', async ($, on) => {
+  const w = stub(on)
+  w.status = { ...w.status, savings_headline: HEADLINE, requestAgoS: 3600 - 120 }
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
+  expect(await ui.find({ key: 'savings-pill' })).toBeUndefined()
+})
+
+test('a narrow window: the slim band is one row, and its dashboard link is just the arrow (RF4)', async ($, on) => {
+  const w = stub(on)
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(NARROW)
+  await ui.press({ key: 'size' })
+
+  const band = (await ui.find({ key: 'band' })) as unknown as El
+  expect(kids(band).map(keyOf)).toEqual(['line'])
+  const line = walkAll(band).find(n => keyOf(n) === 'line')!
+  expect(propsOf(line).flexWrap).toBe('nowrap')
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('↗')
+})
+
+test('a narrow window: the full band wraps whole marks, none cut (RF4)', async ($, on) => {
+  const w = stub(on)
+  withRates(w)
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(NARROW)
+
+  const band = (await ui.find({ key: 'band' })) as unknown as El
+  const line = walkAll(band).find(n => keyOf(n) === 'line')!
+  expect(propsOf(line).flexWrap).toBe('wrap')
+  for (const id of ['quality', 'context', 'cache', 'fiveHour', 'week']) {
+    const mark = walkAll(band).find(n => keyOf(n) === `mark-${id}`)!
+    // Never shrunk, so the line breaks between marks, not inside one.
+    expect(propsOf(mark).flexShrink, id).toBe(0)
+    // Whole: the picture, the figure and the word are all inside it.
+    const inside = walkAll(mark)
+    expect(inside.some(n => n.type === 'Svg'), id).toBe(true)
+    expect(inside.filter(n => n.type === 'Text').length, id).toBeGreaterThanOrEqual(2)
+  }
+  // The price rides inside the context mark, so it wraps with it.
+  const context = walkAll(walkAll(band).find(n => keyOf(n) === 'mark-context'))
+  expect(context.some(n => n.type === 'Text' && textOf(n) === '· ≈ $0.59/call')).toBe(true)
+  // Dashboard ↗ is its own whole item at the end.
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('Dashboard ↗')
 })
 
 test('a narrow window wraps whole marks onto a second line, never a word inside a mark (#356)', async ($, on) => {

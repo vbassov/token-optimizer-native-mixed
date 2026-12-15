@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { sentence, moodOf, type Sentence } from '../../src/ladder.ts'
+import { sentence, isCalm, moodOf, type Sentence } from '../../src/ladder.ts'
 import { snap, withQuality, TZ } from './fixtures.ts'
 
 const text = (s: Sentence) => s.runs.map((r) => r.text).join('')
@@ -47,13 +47,19 @@ test('a limit at 100%: limit reached with its renewal, ahead of a 5-hour at 95%'
 
 test('compacted 3 times with clean recovery: All clear — count carries no weight', () => {
   const s = sentence(withQuality(snap(), { compactions: 3, recoveryStatus: 'no_concerning_signal_observed' }), TZ)
-  assert.equal(text(s), 'Compacts:3 (observing).')
+  assert.equal(text(s), 'All clear.')
   assert.equal(s.action, null)
+})
+
+test('a compaction is no longer a sentence: "Compacts:N (observing)." is gone', () => {
+  const s = sentence(withQuality(snap(), { compactions: 1 }), TZ)
+  assert.equal(text(s), 'All clear.')
+  assert.equal(isCalm(s, withQuality(snap(), { compactions: 1 })), true)
 })
 
 test('shadow recovery flags stay neutral', () => {
   const s = sentence(withQuality(snap(), { compactions: 3, recoveryStatus: 'needs_attention' }), TZ)
-  assert.equal(text(s), 'Compacts:3 (observing).')
+  assert.equal(text(s), 'All clear.')
   assert.equal(s.tone, 'good')
   assert.equal(s.action, null)
 })
@@ -61,8 +67,32 @@ test('shadow recovery flags stay neutral', () => {
 test('unmeasurable or absent recovery status stays neutral', () => {
   for (const rs of ['unmeasurable', 'observing', 'needs_attention', null] as const) {
     const s = sentence(withQuality(snap(), { compactions: 5, recoveryStatus: rs }), TZ)
-    assert.equal(text(s), 'Compacts:5 (observing).', `recoveryStatus=${rs}`)
+    assert.equal(text(s), 'All clear.', `recoveryStatus=${rs}`)
   }
+})
+
+test('isCalm: a good tone with no action, busy work, note or hand-off is calm; each of those alone is not', () => {
+  const calm = (over: Parameters<typeof snap>[0] = {}) => {
+    const s = snap(over)
+    return isCalm(sentence(s, TZ), s)
+  }
+  assert.equal(calm(), true)
+  assert.equal(calm({ working: true, cache: warnCache }), true, 'a cache rule holds still while a turn runs')
+  // Tone: a limit, a slipped quality, a cache about to drop, a cold cache.
+  assert.equal(calm({ fiveHour: { percentUsed: 95, resetsAt: null } }), false)
+  assert.equal(calm({ cache: warnCache }), false)
+  assert.equal(calm({ cache: coldCache }), false)
+  // Action: Start fresh armed asks for its second click.
+  assert.equal(calm({ freshArmed: true }), false)
+  assert.equal(calm({ busy: 'clean' }), false)
+  assert.equal(calm({ busy: 'dashboard' }), false)
+  assert.equal(calm({ note: 'Cleaned up. 120k tokens freed.' }), false)
+  assert.equal(calm({ handoffPending: true }), false)
+  const slipped = withQuality(snap(), { score: 50 })
+  assert.equal(isCalm(sentence(slipped, TZ), slipped), false)
+  // The two arguments are independent: the sentence's own tone and action count even when the snapshot is quiet.
+  assert.equal(isCalm({ ...sentence(snap(), TZ), tone: 'caution' }, snap()), false)
+  assert.equal(isCalm({ ...sentence(snap(), TZ), action: { id: 'clean', label: 'Clean up' } }, snap()), false)
 })
 
 test('score 72 (grade B): no quality sentence; score 61: Quality slipped to C with Clean up', () => {
@@ -119,7 +149,7 @@ test('quality missing: the quality rule is skipped', () => {
 
 test('API user with no rate limits: no limit rules, the next rule fires', () => {
   const s = sentence(withQuality(snap({ fiveHour: null, week: null }), { compactions: 4, recoveryStatus: 'needs_attention' }), TZ)
-  assert.equal(text(s), 'Compacts:4 (observing).')
+  assert.equal(text(s), 'All clear.')
 })
 
 test('quality beats a cold cache and shadow recovery flags', () => {

@@ -88,8 +88,16 @@ export function sentence(s: Snapshot, opts: FormatOptions = {}): Sentence {
     }
   }
 
-  const observing = q && q.compactions > 0 ? `Compacts:${q.compactions} (observing).` : 'All clear.'
-  return say('check', 'good', [plain(s.note ?? observing)])
+  // "All clear." is never drawn (the band hides a calm sentence); a compaction count is not worth a sentence.
+  return say('check', 'good', [plain(s.note ?? 'All clear.')])
+}
+
+/**
+ * Nothing to say: a good tone with no button, no work under way, no outcome note and
+ * no waiting hand-off. The band draws the sentence row only when this is false.
+ */
+export function isCalm(say: Sentence, s: Snapshot): boolean {
+  return say.tone === 'good' && say.action === null && s.busy === null && s.note === null && !s.handoffPending
 }
 
 /** How healthy the session looks, for Clawd's face. */
