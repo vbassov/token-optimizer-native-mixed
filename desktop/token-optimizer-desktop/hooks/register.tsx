@@ -52,6 +52,7 @@ import { canKeepWarm, initialClock, reduceClock, view, type ClockEvent, type Clo
 import { LIGHT, clawdSvg } from '../src/clawd.ts'
 import type { CacheView, Quality, Snapshot, ToolNote } from '../src/contracts.ts'
 import { bigReadLine, groupLine, noteLine, outputTokens, parseToolNotes, snapshotDirs, toolNotesFileName } from '../src/toolnotes.ts'
+import { archiveKeyOk, menuPlan, placedReply, placedRowId, turnCostFor, type MenuItem } from '../src/menu.ts'
 import { drawBand, drawSlim, tonesFor, type Model, type Handlers, type ClawdLayer } from '../src/band.tsx'
 import { allowsHeadlessFallback, decideArgs, liveMeters, parseDecision, parseHeadlessResult, proofOk, shouldAsk,
   HEADLESS_STOP, HEADLESS_TIMEOUT_MS, PROOF_STOP } from '../src/autowarm.ts'
@@ -87,6 +88,8 @@ const frameAtom = atom({ plugin: 'token-optimizer', key: 'frame' } as const, 0)
 const toolNotesAtom = atom({ plugin: 'token-optimizer', key: 'toolNotes' } as const, 0)
 /** Read by the Agent tool row's drawing: a bump (every 5 s while an agent runs) redraws it with the agent's cost so far. */
 const agentsAtom = atom({ plugin: 'token-optimizer', key: 'agents' } as const, 0)
+/** The lines of each row placed in the chat by "Cost of this reply" (by placed id): read by the Placed drawing. */
+const placedAtom = atom({ plugin: 'token-optimizer', key: 'placed' } as const, {})
 
 // ---- module state: plain variables, rebuilt from the atoms after a reload ----
 
@@ -99,6 +102,8 @@ let toolNotes = true
 /** Cost on subagent rows (TOKEN_OPTIMIZER_STATUS_AGENT_COST=0 turns it off) and the cost that flags one (TOKEN_OPTIMIZER_STATUS_AGENT_WARN_USD). */
 let agentCost = true
 let agentWarnUsd = AGENT_WARN_USD
+/** Token Optimizer's rows in the right-click menu (TOKEN_OPTIMIZER_STATUS_MENU=0 turns them off). */
+let statusMenu = true
 let active = false
 /** Whether the TOKEN_OPTIMIZER_STATUS_BAR switches have been read in this environment. */
 let switchesRead = false
@@ -1148,6 +1153,7 @@ async function loadSwitches($: EngineInterface): Promise<void> {
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_TURN_COST'), undefined))) turnCost = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_TOOL_NOTES'), undefined))) toolNotes = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_AGENT_COST'), undefined))) agentCost = false
+  if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_MENU'), undefined))) statusMenu = false
   agentWarnUsd = warnCeiling(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_AGENT_WARN_USD'), undefined))
   sizeEnvDefault = envSize(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_SIZE'), undefined))
   timeOpts = timeOptions(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_TIME_FORMAT'), undefined))
@@ -1400,12 +1406,104 @@ async function toolGroupLine($: EngineInterface, calls: readonly { tool_use_id?:
   return groupLine(found, calls.length)
 }
 
+// ---- right-click menu ----
+
+/** `tokopt conversation` reads the whole transcript: give a long one time. */
+const CONVERSATION_TIMEOUT_MS = 30_000
+const ORIGINAL_TIMEOUT_MS = 10_000
+/** How many placed cost rows the atom keeps (the oldest go first). */
+const PLACED_MAX = 20
+/** One "Cost of this reply" at a time. */
+let replyCostBusy = false
+
+/** The rows to add to the menu just opened: the plan over the live session's own notes and rates. */
+async function menuItems($: EngineInterface, props: Parameters<typeof menuPlan>[0]): Promise<MenuItem[]> {
+  const sid = cleanId(await attempt(() => $.session.id(), ''))
+  if (sid === '') return []
+  const row = props.row
+  const toolId = row !== undefined && row.component === 'ToolUse' && typeof row.requestId === 'string' ? row.requestId : ''
+  // Only this session's file is ever read, so another session's note never offers a row.
+  const note = toolId === '' ? undefined : (await loadNotes($, sid)).get(toolId)
+  const stored = await attempt(() => read($, sessionAtom), null)
+  const rates = stored !== null && stored.sessionId === sid ? (stored.quality as Quality | null)?.turnRates : null
+  return menuPlan(props, note, rates?.cacheRead ?? 0)
+}
+
+/** `tokopt <args>` for the live session; null when it cannot run at all. */
+async function runTokopt($: EngineInterface, args: readonly string[], timeoutMs: number): Promise<{ exitCode: number; stdout: string } | null> {
+  const io = dataIo($)
+  const root = await attempt(async () => findTokenOptimizerRoot(io, await readHome(io)), null)
+  return root ? attempt(() => runMeasure(io, root, args, { timeoutMs }), null) : null
+}
+
+/** Parsed JSON, or undefined for text that is not (a byte-order mark is ignored). */
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text.replace(/^﻿/, ''))
+  } catch {
+    return undefined
+  }
+}
+
+/** "Cost of this reply": priced from `tokopt conversation`, run now (never on render), and placed in the chat. */
+async function pressReplyCost($: EngineInterface, messageId: string): Promise<void> {
+  if (replyCostBusy) {
+    toast($, 'Still pricing the last reply.')
+    return
+  }
+  replyCostBusy = true
+  try {
+    const gen = sessionGen
+    const sid = cleanId(await attempt(() => $.session.id(), ''))
+    const result = sid === '' ? null : await runTokopt($, ['conversation', sid, '--json'], CONVERSATION_TIMEOUT_MS)
+    // A clear or a resume meanwhile: this reply is not in the session now.
+    if (gen !== sessionGen) return
+    const cost = result !== null && result.exitCode === 0 ? turnCostFor(parseJson(result.stdout), messageId) : null
+    if (cost === null) {
+      toast($, 'Cost not available for this reply.')
+      return
+    }
+    const lines = placedReply(cost)
+    const id = placedRowId(messageId)
+    await update($, placedAtom, cur => {
+      const next: Record<string, readonly string[]> = { ...(cur ?? {}) }
+      delete next[id]
+      next[id] = lines
+      for (const old of Object.keys(next).slice(0, Math.max(0, Object.keys(next).length - PLACED_MAX))) delete next[old]
+      return next
+    })
+    const placed = await $.ui.place({ id })
+    // Nothing draws a placed row here: say it in a toast instead.
+    if (!placed.isPlaced) toast($, lines[0] ?? 'Cost not available for this reply.')
+  } finally {
+    replyCostBusy = false
+  }
+}
+
+/** "View original output": tokopt writes the archived original to a temp file and opens it. */
+async function pressOriginal($: EngineInterface, archiveKey: string): Promise<void> {
+  const sid = cleanId(await attempt(() => $.session.id(), ''))
+  const result = sid === '' || !archiveKeyOk(archiveKey) ? null : await runTokopt($, ['tool-original', archiveKey, '--session', sid], ORIGINAL_TIMEOUT_MS)
+  if (result === null || result.exitCode !== 0) toast($, 'The original output is no longer available.')
+}
+
+async function pressMenuItem($: EngineInterface, item: MenuItem): Promise<void> {
+  try {
+    if (item.kind === 'reply-cost') await pressReplyCost($, item.messageId)
+    else if (item.kind === 'original') await pressOriginal($, item.archiveKey)
+    else toast($, item.dim)
+  } catch {
+    toast($, 'That did not work. Try again in a moment.')
+  }
+}
+
 // ---- hooks ----
 
 export const register: Register = on => {
   enabled = animate = true
-  hoverCards = savingsChip = turnCost = toolNotes = agentCost = true
+  hoverCards = savingsChip = turnCost = toolNotes = agentCost = statusMenu = true
   agentWarnUsd = AGENT_WARN_USD
+  replyCostBusy = false
   agentByTool.clear()
   agentRefreshQueued = false
   notesCache = null
@@ -1681,6 +1779,42 @@ export const register: Register = on => {
         <D.Box key="tool-group-note" paddingLeft={2}>
           <D.Text dimColor>{text}</D.Text>
         </D.Box>
+      </D.Box>
+    )
+  })
+
+  // The right-click menu: Token Optimizer's rows beside the engine's. Nothing runs here but a
+  // lookup; what a row does runs when it is pressed.
+  on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => {
+    if (e.surface !== 'desktop') return next(e)
+    await attempt(() => applySwitches($), undefined)
+    if (!statusMenu) return next(e)
+    const items = await attempt(() => menuItems($, e.props), [] as MenuItem[])
+    if (items.length === 0) return next(e)
+    const D = $.ui.resolve(e)
+    return (
+      <D.Box flexDirection="column">
+        {items.map(item => (
+          <D.Button key={item.key} label={item.label} onPress={() => void pressMenuItem($, item)}>
+            {item.dim !== null ? <D.Text dimColor>{item.dim}</D.Text> : null}
+          </D.Button>
+        ))}
+      </D.Box>
+    )
+  })
+
+  // A cost row placed in the chat by "Cost of this reply": its lines are in the placed atom.
+  on('ui.render', { component: 'Placed' }, async ($, e, next) => {
+    if (e.props.plugin !== $.plugin.name || typeof e.props.id !== 'string' || !e.props.id.startsWith('reply-')) return next(e)
+    const placed = await attempt(() => read($, placedAtom), null)
+    const lines = placed?.[e.props.id]
+    if (!lines || lines.length === 0) return next(e)
+    const D = $.ui.resolve(e)
+    return (
+      <D.Box flexDirection="column" paddingLeft={2}>
+        {lines.map((line, i) => (
+          <D.Text key={`reply-line-${i}`} dimColor={i > 0}>{line}</D.Text>
+        ))}
       </D.Box>
     )
   })

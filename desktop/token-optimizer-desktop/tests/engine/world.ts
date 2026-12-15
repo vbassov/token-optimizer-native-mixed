@@ -153,6 +153,12 @@ export type World = {
   handoffWriteFails: number
   /** What `$.store` holds at the start. */
   store: Record<string, unknown>
+  /** What `tokopt conversation --json` prints (the per-call turns); null: it exits 1. */
+  conversation: string | null
+  /** Whether `tokopt tool-original` finds the archive (exit 0) or not (exit 1). */
+  toolOriginal: 'ok' | 'missing'
+  /** The ids `$.ui.place` was asked for. */
+  placed: string[]
   /** The live session's project. */
   cwd: string
   /** Runs inside a compaction, before it resolves (Token Optimizer's PostCompact landing mid-way). */
@@ -216,7 +222,7 @@ const CHECKPOINT = '/home/me/.claude/token-optimizer/checkpoints/sess-1-start-fr
 const ok = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
 
 /** A desktop session with Token Optimizer installed, a quality cache, a warm measured cache. */
-export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toasts' | 'compacts' | 'forks' | 'commands'>> = {}): World {
+export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toasts' | 'compacts' | 'forks' | 'commands' | 'placed'>> = {}): World {
   const w: World = {
     sessionId: 'sess-1',
     files: {
@@ -247,6 +253,9 @@ export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toas
     handoffWriteFails: 0,
     written: {},
     store: {},
+    conversation: null,
+    toolOriginal: 'ok',
+    placed: [],
     cwd: '/work/project',
     startedAt: NOW_MS - 3_600_000,
     uiWriteHangs: 0,
@@ -407,7 +416,13 @@ export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toas
     }
     if (argv.includes('mod-action')) return w.modActionFail ? ok('{"ok":false}\n', 1) : ok('{"ok":true}\n')
     if (argv.includes('resume-lean')) return ok(w.lean ? `${w.lean}\n` : '', w.lean ? 0 : 1)
+    if (argv.includes('conversation')) return w.conversation === null ? ok('', 1) : ok(w.conversation)
+    if (argv.includes('tool-original')) return ok('', w.toolOriginal === 'ok' ? 0 : 1)
     return ok('', 1)
+  })
+  on('ui.place', (_, e) => {
+    w.placed.push(e.id)
+    return { value: { isPlaced: true as const, requestId: `placed-${e.id}` } }
   })
   on('ui.toast', (_, e) => {
     w.toasts.push(e.text)

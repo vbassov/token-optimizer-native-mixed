@@ -50,7 +50,7 @@ export function parseToolNotes(text: string): Map<string, ToolNote> {
 }
 
 /** 850, 12.4k, 45k, 1.5M. */
-function figure(n: number): string {
+export function figure(n: number): string {
   const trim = (s: string) => s.replace(/\.0$/, '')
   if (n < 1000) return String(Math.round(n))
   if (n < 999_950) return `${trim((n / 1000).toFixed(1))}k`

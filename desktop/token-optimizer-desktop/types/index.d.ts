@@ -182,6 +182,8 @@ declare module 'claude-code' {
       toolNotes: number
       /** Bumped every few seconds while a subagent runs, so its Agent tool row redraws with the cost so far. */
       agents: number
+      /** The lines of each cost row "Cost of this reply" placed in the chat, by placed id. */
+      placed: Readonly<Record<string, readonly string[]>>
     }
   }
 }
