@@ -717,9 +717,11 @@ func ssDmn2MoveTask(c *settings.SsCtx) {
 		return
 	}
 	c.WriteConfigFlag(stamp, SsDmnNow().Unix())
-	// The installer refuses a bound port, so the running daemon stops first.
+	// The installer refuses a bound port, so the running daemon stops first;
+	// an older daemon of this plugin the task did not start survives /End.
 	ssDmn2Sch([]string{"/End", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 	ssDmn2Sleep(2 * time.Second)
+	ssDmn2EndStaleListener(c, version)
 	said := c.Out.String()
 	ok, err := Dmn2Install(c, Dmn2EffectiveHost(c))
 	// The installer's "installed" text must not reach the SessionStart output.

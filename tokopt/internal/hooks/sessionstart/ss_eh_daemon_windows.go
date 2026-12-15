@@ -85,12 +85,14 @@ func ssEHDaemonPrefetch(c *settings.SsCtx) {
 }
 
 // ssEHDaemonUpdate is the daemon auto-update: an installed task that does not
-// start this plugin version's binary is moved to it.
+// start this plugin version's binary is moved to it, and a daemon of an older
+// version of this plugin that still serves is replaced.
 func ssEHDaemonUpdate(c *settings.SsCtx) {
 	if DmnSandboxed(c) || c.Lean {
 		return
 	}
 	ssDmn2MoveTask(c)
+	ssDmn2ReplaceStale(c)
 }
 
 // ssEHDaemonEnsure is _ensure_dashboard_daemon() and run_ensure_health's

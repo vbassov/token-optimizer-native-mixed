@@ -115,12 +115,13 @@ func TestSsDmn2MoveTask(t *testing.T) {
 
 	oldSandbox, oldXML := DmnSandboxed, ssDmnTaskXML
 	oldRun, oldNet, oldVerify := Dmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull
-	oldSleep, oldToken := ssDmn2Sleep, ssDmn2NewToken
+	oldSleep, oldToken, oldHealth := ssDmn2Sleep, ssDmn2NewToken, ssDmn2Health
 	t.Cleanup(func() {
 		DmnSandboxed, ssDmnTaskXML = oldSandbox, oldXML
 		Dmn2Schtasks, ssDmn2Netstat, ssDmn2VerifyPortFull = oldRun, oldNet, oldVerify
-		ssDmn2Sleep, ssDmn2NewToken = oldSleep, oldToken
+		ssDmn2Sleep, ssDmn2NewToken, ssDmn2Health = oldSleep, oldToken, oldHealth
 	})
+	ssDmn2Health = func() (string, bool) { return "", false } // never the real daemon
 
 	command := filepath.Join(dir, "pythonw.exe")
 	var calls []string
