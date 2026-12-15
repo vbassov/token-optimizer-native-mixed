@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Desktop app
+
+- **A one-line band.** The sentence above the marks shows only when something needs attention; a calm session shows none. The savings text leads with what Token Optimizer saved you since install, the figure the dashboard shows. The slim size stays on one line at narrow widths and keeps its arrow, and the dashboard link is on the folded line (`↗` in slim).
+- **Notes under tool rows.** A dim line says what Token Optimizer did to that call: a Read trimmed to its outline, a re-read it did not repeat, compressed Bash output (with the original kept), or a large Read that entered context and what each later call costs because of it. A folded group gets one summary line. `TOKEN_OPTIMIZER_STATUS_TOOL_NOTES=0` turns them off.
+- **Cost on subagent rows.** A subagent's row in Background tasks and its Agent tool row show its model and what it has cost so far, with a warning when it passes $10 or costs more than the main session. `TOKEN_OPTIMIZER_STATUS_AGENT_COST=0` turns it off; `TOKEN_OPTIMIZER_STATUS_AGENT_WARN_USD=<number>` changes the $10.
+- **Right-click rows.** `Cost of this reply` (calls, cache read, dollars; no dollar figure when a call has no known price), `What Token Optimizer did here` and `View original output` on a tool row that has a note, and `Count tokens` on a selection or code block. `TOKEN_OPTIMIZER_STATUS_MENU=0` turns them off.
+- The context mark shows what the next call costs (`≈ $0.33/call`); `TOKEN_OPTIMIZER_STATUS_TURN_COST=0` hides it, together with the details row and status line figure.
+
+### Added
+
+- `tokopt tool-original <archive key>` writes an archived original tool output to a temporary file and opens it.
+- `tokopt conversation --json` turns carry `message_id`.
+- The dashboard shows the cost per subagent and an always-visible card for the whole logged history.
+- The terminal status line shows the live cost of the next call and says when compacting now would cost less.
+
+### More reliable
+
+- A long non-ASCII prompt no longer stops the dashboard build; a large transcript is read whole so identical collects agree; a daemon of an older version that keeps serving is replaced.
+- Tool notes survive a compaction.
+
 ## [6.2.0] - 2026-12-13
 
 ### Faster
