@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [6.3.0] - 2026-12-15
 
 ### Desktop app
 
@@ -21,6 +21,7 @@
 
 - A long non-ASCII prompt no longer stops the dashboard build; a large transcript is read whole so identical collects agree; a daemon of an older version that keeps serving is replaced.
 - Tool notes survive a compaction.
+- `tokopt status-bar` prints the since-install savings headline, so the desktop band shows the same figure as the status line and the dashboard.
 
 ## [6.2.0] - 2026-12-13
 
