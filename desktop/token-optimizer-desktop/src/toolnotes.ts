@@ -15,6 +15,9 @@ export const BIG_READ_TOKENS = 20_000
 
 const KINDS: readonly string[] = ['skeleton', 'reread', 'delta', 'bash_compress']
 
+/** Result blocks whose strings are encoded bytes, not text. */
+const NON_TEXT: readonly string[] = ['image', 'pdf', 'document']
+
 const isRecord = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 
 /**
@@ -94,6 +97,8 @@ export function bigReadLine(tokens: number, perMtokCacheRead: number): string | 
 /**
  * Tokens a tool result carries, as a quarter of its text: a Read's file
  * content when it has one, else every string in the result (a few levels deep).
+ * Only text counts: the base64 of an image or PDF Read (`file.base64`, an
+ * `image` / `pdf` / `document` block) is no text, so such a result adds nothing.
  */
 export function outputTokens(output: unknown): number {
   if (isRecord(output) && isRecord(output.file) && typeof output.file.content === 'string') return Math.round(output.file.content.length / 4)
@@ -103,7 +108,10 @@ export function outputTokens(output: unknown): number {
     if (++seen > 200) return
     if (typeof v === 'string') chars += v.length
     else if (depth < 4 && Array.isArray(v)) for (const item of v) walk(item, depth + 1)
-    else if (depth < 4 && isRecord(v)) for (const item of Object.values(v)) walk(item, depth + 1)
+    else if (depth < 4 && isRecord(v)) {
+      if (typeof v.type === 'string' && NON_TEXT.includes(v.type)) return
+      for (const [key, item] of Object.entries(v)) if (key !== 'base64' && key !== 'type') walk(item, depth + 1)
+    }
   }
   walk(output, 0)
   return Math.round(chars / 4)

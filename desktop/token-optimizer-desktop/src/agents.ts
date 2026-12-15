@@ -29,7 +29,8 @@ export function agentLine(a: AgentCost, mainUsd: number | null, ceilingUsd: numb
   let warn: string | null = null
   if (usd > ceilingUsd) warn = `over $${ceilingUsd}`
   else if (mainUsd !== null && Number.isFinite(mainUsd) && mainUsd > 0 && usd > mainUsd) warn = 'already costs more than the main session'
-  return { model: a.model, cost: `$${usd.toFixed(2)}`, warn }
+  // Under half a cent `toFixed(2)` would say "$0.00": a priced agent is never shown as free.
+  return { model: a.model, cost: usd < 0.005 ? 'under $0.01' : `$${usd.toFixed(2)}`, warn }
 }
 
 /**

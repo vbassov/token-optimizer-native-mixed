@@ -1192,6 +1192,8 @@ const NOTES_MISS_MS = 50
 /** A finished row still without a note is looked for again this long after, and redrawn when its note has come. */
 const NOTES_LATE_MS = 800
 let notesRecheckQueued = false
+/** The late look (NOTES_LATE_MS) has been made since the last search a row's draw started: no second one until then. */
+let notesLateLooked = false
 
 /** The session's notes file: the first snapshot folder that holds one, or null. */
 async function findNotesFile($: EngineInterface, sid: string): Promise<string | null> {
@@ -1238,14 +1240,19 @@ async function readNotes($: EngineInterface, sid: string, held: NotesCache | nul
 }
 
 /** The live session's notes by tool_use_id, as of a moment ago. Empty when there is no file. */
-async function loadNotes($: EngineInterface, sid: string, missed = false): Promise<Map<string, ToolNote>> {
+async function loadNotes($: EngineInterface, sid: string, missed = false, late = false): Promise<Map<string, ToolNote>> {
   const now = await attempt(() => $.clock.now(), Date.now())
   const held = notesCache !== null && notesCache.sid === sid ? notesCache : null
-  // `missed`: a finished row found no note, so the wait is the short one.
-  const wait = missed ? NOTES_MISS_MS : held?.path != null ? NOTES_RECHECK_MS : NOTES_FIND_MS
+  // No file known: the search (registry read, env reads, a stat per folder) is the dear part, so it is
+  // never more often than NOTES_FIND_MS, except for the one late look queueNotesRecheck asks for.
+  // `missed`: a finished row found no note in a file we have, so the wait is the short one.
+  const lateLook = late && held?.path == null && !notesLateLooked
+  const wait = lateLook ? 0 : held?.path == null ? NOTES_FIND_MS : missed ? NOTES_MISS_MS : NOTES_RECHECK_MS
   if (held !== null && now - held.checkedAt < wait) return held.notes
   // The rows of one frame share one look.
   if (notesLoading !== null && notesLoading.sid === sid) return notesLoading.work
+  // One late look per search that came from a row's draw.
+  notesLateLooked = lateLook || (late && notesLateLooked)
   const work = readNotes($, sid, held, now).finally(() => {
     if (notesLoading?.work === work) notesLoading = null
   })
@@ -1264,7 +1271,7 @@ function queueNotesRecheck($: EngineInterface, sid: string): void {
   try {
     $.clock.after(NOTES_LATE_MS, () => {
       notesRecheckQueued = false
-      void attempt(() => loadNotes($, sid, true), undefined)
+      void attempt(() => loadNotes($, sid, true, true), undefined)
     })
   } catch {
     notesRecheckQueued = false

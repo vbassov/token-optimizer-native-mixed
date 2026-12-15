@@ -19,6 +19,13 @@ test('agentLine: a cheap agent shows its cost and no warning', () => {
   assert.deepEqual(agentLine(agent({ usd: 0.41 }), 300, 10), { model: 'opus', cost: '$0.41', warn: null })
 })
 
+test('agentLine: under half a cent says "under $0.01", never $0.00', () => {
+  for (const usd of [0.0004, 0.0049]) {
+    assert.deepEqual(agentLine(agent({ usd }), 300, 10), { model: 'opus', cost: 'under $0.01', warn: null })
+  }
+  assert.equal(agentLine(agent({ usd: 0.005 }), 300, 10).cost, '$0.01')
+})
+
 test('agentLine: the ceiling itself is not over it; an unknown main cost compares nothing', () => {
   assert.equal(agentLine(agent({ usd: 10 }), 300, 10).warn, null)
   assert.equal(agentLine(agent({ usd: 50 }), null, 100).warn, null)

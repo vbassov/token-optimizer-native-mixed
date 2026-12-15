@@ -95,6 +95,16 @@ test('outputTokens: a quarter of the text the result carries', () => {
   assert.equal(outputTokens(42), 0)
 })
 
+test('outputTokens: the base64 of an image or PDF Read is not text, so no big-Read warning', () => {
+  const b64 = 'A'.repeat(1_200_000)
+  assert.equal(outputTokens({ type: 'image', file: { base64: b64, type: 'image/png', originalSize: 900_000 } }), 0)
+  assert.equal(outputTokens({ type: 'pdf', file: { base64: b64, originalSize: 900_000 } }), 0)
+  assert.equal(outputTokens([{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: b64 } }]), 0)
+  // The text beside a picture still counts.
+  assert.equal(outputTokens([{ type: 'text', text: 'x'.repeat(40) }, { type: 'image', source: { type: 'base64', data: b64 } }]), 10)
+  assert.equal(bigReadLine(outputTokens({ type: 'image', file: { base64: b64 } }), 0.3), null)
+})
+
 test('toolNotesFileName keeps what Token Optimizer keeps of the session id', () => {
   assert.equal(toolNotesFileName('9f1c-AB_12'), '9f1c-AB_12.jsonl')
   assert.equal(toolNotesFileName('../..\\evil/id'), 'evilid.jsonl')

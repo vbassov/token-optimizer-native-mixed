@@ -741,6 +741,40 @@ test('a row that never draws again is redrawn when its note arrives after its la
   expect((await exactly(group, '✂ Token Optimizer: 1 of 2 trimmed · 4k tokens kept out')).length).toBe(1)
 })
 
+test('with no notes file, a burst of finished-row redraws does not search for it again (RF-final 3)', async ($, on) => {
+  const w = stub(on)
+  engineRow(on, 'ToolUse')
+  // Count how often the engine is asked about the notes file (each search stats it in every snapshot folder it may be in).
+  let asked = 0
+  w.files = new Proxy(w.files, {
+    get(target, key) {
+      if (typeof key === 'string' && key.endsWith('/tool-notes/sess-1.jsonl')) asked += 1
+      return target[key as string]
+    },
+  })
+  await $.session.start(START)
+  await w.clock.settle()
+  asked = 0
+  await $.ui.mount(toolRow('toolu_b', { tool: 'Bash' }))
+  const oneSearch = asked
+  expect(oneSearch).toBeGreaterThan(0)
+  // The same finished row draws again every 60 ms for a while (inside NOTES_FIND_MS, before the late look at 800 ms).
+  for (let i = 0; i < 10; i++) {
+    await w.clock.advance(60)
+    await $.ui.mount(toolRow('toolu_b', { tool: 'Bash' }))
+  }
+  expect(asked).toBe(oneSearch)
+  // The one late look still comes, and then no more until NOTES_FIND_MS has passed.
+  await w.clock.advance(1_000)
+  await w.clock.settle()
+  expect(asked).toBe(oneSearch * 2)
+  for (let i = 0; i < 10; i++) {
+    await w.clock.advance(60)
+    await $.ui.mount(toolRow('toolu_b', { tool: 'Bash' }))
+  }
+  expect(asked).toBe(oneSearch * 2)
+})
+
 test('a Read of 20k tokens or more with no note draws a warning with what each later call costs', async ($, on) => {
   const w = stub(on)
   withRates(w)
