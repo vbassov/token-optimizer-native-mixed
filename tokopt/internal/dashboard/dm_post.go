@@ -28,8 +28,13 @@ var (
 )
 
 const (
+	// The collect child ends itself after 20 s when it has no terminal (the hook
+	// path), so this only bounds a stuck start-up (a held lock).
 	dmRegenStepTimeout = 45 * time.Second
 	dmDashboardTimeout = 180 * time.Second
+	// The full-history build reads the whole history: 70 s with warm caches
+	// and over 200 s with cold ones on ~1.3k transcripts (4.8 GB).
+	dmDashboardAllTimeout = 600 * time.Second
 )
 
 // doPost: the same layered defence in both modes: a loopback peer (network
@@ -331,11 +336,15 @@ func (s *dmServer) postRegenerate(w http.ResponseWriter, r *http.Request, clean 
 	jobID := hex.EncodeToString(raw[:])
 	s.mu.Lock()
 	if s.regenInflight {
+		what, since := s.regenWhat, s.regenSince
 		s.mu.Unlock()
+		s.logRegenBusy(what, since)
 		s.jsonResponse(w, r, 409, pyx.Dict{{K: "ok", V: false}, {K: "msg", V: "A regeneration is already running."}})
 		return
 	}
 	s.regenInflight = true
+	s.regenSince = s.clock()
+	s.regenWhat = "manual regen"
 	s.job = &dmJob{id: jobID, state: "running", progress: "Collecting usage data."}
 	s.mu.Unlock()
 	go s.runRegen(daysArg)
@@ -346,9 +355,13 @@ func (s *dmServer) postRegenerate(w http.ResponseWriter, r *http.Request, clean 
 func (s *dmServer) runRegen(days string) {
 	defer func() {
 		s.mu.Lock()
-		s.regenInflight = false
+		s.regenInflight, s.regenWhat = false, ""
 		s.mu.Unlock()
 	}()
+	window := "default window"
+	if days != "" {
+		window = "days=" + days
+	}
 	fail := func(why string) {
 		s.logRegen("MANUAL regen failed: " + why)
 		s.mu.Lock()
@@ -365,10 +378,14 @@ func (s *dmServer) runRegen(days string) {
 				args = append(args, "--days", days)
 			}
 			timeout = dmDashboardTimeout
+			if days == "all" {
+				timeout = dmDashboardAllTimeout
+			}
 			progress = "Updating the dashboard."
 		}
 		s.mu.Lock()
 		s.job.progress = progress
+		s.regenWhat = "manual regen (" + step + " step, " + window + ")"
 		s.mu.Unlock()
 		res := s.runChild(dmInteractiveEnv(), timeout, step, args...)
 		if res.TimedOut || res.StartErr != nil {

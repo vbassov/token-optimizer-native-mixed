@@ -7267,6 +7267,29 @@ document.addEventListener('DOMContentLoaded', function() {
     return poll();
   }
 
+  // POST /api/regenerate. A 409 means another update is already running, most
+  // often the daemon's own background refresh of an old page (it shares the
+  // guard with a manual update and can take minutes on a big history). That is
+  // not a failure: say so, wait, and ask again, for at most REGEN_BUSY_WAIT_MS
+  // (the daemon clears a stuck background refresh after 300 s).
+  var REGEN_BUSY_WAIT_MS = 6 * 60 * 1000;
+  function postRegenWhenFree(body, message) {
+    var started = Date.now();
+    var delay = 1000;
+    function once() {
+      return window.__TOKEN_API_POST('/api/regenerate', body).then(function(r) {
+        if (r.status !== 409) return r.json().catch(function() { return { ok: false, msg: 'bad response' }; });
+        if (Date.now() - started > REGEN_BUSY_WAIT_MS) return { ok: false, msg: 'busy' };
+        if (message) message.textContent = 'Waiting for an update in progress…';
+        return new Promise(function(resolve) { setTimeout(resolve, delay); }).then(function() {
+          delay = Math.min(delay + 1000, 5000);
+          return once();
+        });
+      });
+    }
+    return once();
+  }
+
   window.__TOKEN_LOAD_HISTORY = function(choice, message) {
     if (choice === 'all') { try { localStorage.setItem('to-daily-range', 'all'); } catch (e) {} }
     if (!window.__TOKEN_API_LIVE) {
@@ -7275,7 +7298,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
     message.textContent = 'Loading history…';
     function attempt(retried) {
-      window.__TOKEN_API_POST('/api/regenerate', {days: choice}).then(function(r) { return r.json(); })
+      postRegenWhenFree({days: choice}, message)
         .then(function(result) {
           return waitForRegen(result, message);
         }).then(function() {
@@ -7312,8 +7335,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // logged (daemon-regen.log stayed empty for weeks). Lazy-fetch here closes
     // that gap; the 403->refetch->retry below closes the stale-token gap.
     function postRegen() {
-      return window.__TOKEN_API_POST('/api/regenerate', {})
-        .then(function(r) { return r.json().catch(function() { return { ok: false, msg: 'bad response' }; }); });
+      return postRegenWhenFree({}, msg);
     }
     function fail(e) {
       btn.disabled = false; btn.textContent = was;
