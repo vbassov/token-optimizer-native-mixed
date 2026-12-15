@@ -8,8 +8,10 @@ package quality
 // call, conversation records only, a few bulky fields dropped), then yields
 // the records indexed so far, each re-encoded as
 // json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n".
-// A long session is therefore counted over several collects, as the index
-// catches up. colTSOpenIndexed reproduces that pass and that line stream
+// In Python a long session was therefore counted over several collects, as
+// the index caught up; `tokopt collect` now runs passes until the file is
+// indexed (ColTSCatchUp), other readers keep one pass per open.
+// colTSOpenIndexed reproduces that pass and that line stream
 // (rows are streamed, not held in memory), so the readers that take a
 // transcript reader run unchanged over it.
 //
@@ -142,6 +144,9 @@ func ColTSOpenIndexed(path string) (io.ReadCloser, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ColTSCatchUp {
+		db, indexed, source = colTSCatchUp(key, db, indexed, source)
+	}
 	if memo {
 		after, err := os.Stat(path)
 		if err == nil && indexed == source && source == stamp[0] &&
@@ -156,6 +161,42 @@ func ColTSOpenIndexed(path string) (io.ReadCloser, error) {
 		return nil, err
 	}
 	return r, nil
+}
+
+// ColTSCatchUp makes ColTSOpenIndexed run index passes until the file is fully
+// indexed instead of serving what one pass reached. `tokopt collect` (and its
+// upgrade drain) set it: one pass stops at PASS_SECONDS of wall clock, so
+// how much of a large transcript a collect counted depended on how busy the
+// machine was, and a session that saw only a prefix of its requests left the
+// rest to be claimed by a fork or resume of it (usage_request_claims is first
+// come, first served), so two identical collects could bill a shared request
+// to different sessions. Every pass still commits on its own, so a collect
+// that is stopped keeps what it indexed. Hooks and the dashboard keep the one
+// time-bounded pass per open.
+var ColTSCatchUp bool
+
+// colTSCatchUpMaxPasses bounds the catch-up loop of a file that keeps growing
+// or keeps a pass from advancing; each pass covers up to PASS_BYTES.
+const colTSCatchUpMaxPasses = 4096
+
+// colTSCatchUp runs further records passes over key after the one that
+// returned (db, indexed, source) until a pass reports the whole file indexed.
+// It stops early, serving the last pass that succeeded, when a pass fails or
+// advances nothing (another process holds the index).
+func colTSCatchUp(key string, db *platform.SQLDB, indexed, source int64) (*platform.SQLDB, int64, int64) {
+	for i := 0; indexed < source && i < colTSCatchUpMaxPasses; i++ {
+		next, nIndexed, nSource, err := ColTSRecordsPass(key)
+		if err != nil {
+			break
+		}
+		db.Close()
+		progressed := nIndexed > indexed || nSource != source
+		db, indexed, source = next, nIndexed, nSource
+		if !progressed {
+			break
+		}
+	}
+	return db, indexed, source
 }
 
 // ColTSRecordsPass is the indexing half of records(path): it returns the open

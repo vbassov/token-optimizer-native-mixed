@@ -327,6 +327,13 @@ func colRetainedRequests(db *platform.SQLDB, ownerID string, keys []string) *col
 }
 
 // colClaimRequests is _claim_requests(conn, owner_id, net_requests).
+//
+// Who pays a request that copies, forks or resumes of a session share: the
+// owner collect ingests first; later owners are netted against its claim
+// (colNetOfCounted). The loop goes newest first with fixed tie-breaks
+// (FindJSONLSince) and reads a large transcript whole (quality.ColTSCatchUp),
+// so the same transcripts and the same starting rows always give the same
+// owner. Across collects it stays with whoever claimed it first.
 func colClaimRequests(db *platform.SQLDB, ownerID string, net *colReqs) {
 	me := StableHash63(ownerID)
 	var order []int64

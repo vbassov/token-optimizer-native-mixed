@@ -14,6 +14,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 )
 
 // RunColUpgradeDrain is the entry of `tokopt upgrade-drain`: exit 0 when the
@@ -33,6 +34,7 @@ func RunColUpgradeDrain(args []string) int {
 		return 1
 	}
 	e.Quiet = quiet
+	quality.ColTSCatchUp = true // as in RunCollect
 	logf := func(m string) { colLogHandoff(e, "upgrade-drain: "+m) }
 	if colDispatchRun(logf, func() { colRunUpgradeDrain(e, 0) }) {
 		return 0
