@@ -311,6 +311,7 @@ export async function gather(
   const kept = {
     savings: base?.savings ?? null,
     savingsHeadline: base?.savingsHeadline ?? null,
+    countedHeadline: base?.countedHeadline ?? null,
     savingsState: base?.savingsState ?? ('unavailable' as const),
     savingsAgeSeconds: base?.savingsAgeSeconds ?? null,
     savingsComputedAt: base?.savingsComputedAt ?? null,
@@ -328,17 +329,19 @@ export async function gather(
   const seen = { toolCallsSeen: base?.toolCallsSeen ?? 0, compactionsSeen: base?.compactionsSeen ?? 0 }
 
   const facts = notFound
-    ? { ...kept, savings: null, savingsHeadline: null, savingsState: 'unavailable' as const, savingsReason: NOT_FOUND, checkpointEpoch: null }
+    ? { ...kept, savings: null, savingsHeadline: null, countedHeadline: null, savingsState: 'unavailable' as const, savingsReason: NOT_FOUND, checkpointEpoch: null }
     : status === 'outdated'
-      ? { ...kept, savings: null, savingsHeadline: null, savingsState: 'unavailable' as const, savingsReason: OUTDATED }
+      ? { ...kept, savings: null, savingsHeadline: null, countedHeadline: null, savingsState: 'unavailable' as const, savingsReason: OUTDATED }
     : status === 'nobinary'
-      ? { ...kept, savings: null, savingsHeadline: null, savingsState: 'unavailable' as const, savingsReason: NO_BINARY }
+      ? { ...kept, savings: null, savingsHeadline: null, countedHeadline: null, savingsState: 'unavailable' as const, savingsReason: NO_BINARY }
     : status
       ? {
           // While savings load, the last known figures stay on show.
           savings: status.savings ?? kept.savings,
           // The pill's figure follows savings: last-known only while a refresh loads.
           savingsHeadline: status.savingsHeadline ?? (!status.savings ? kept.savingsHeadline : null),
+          // Same rule: the since-install figure is last-known only while a refresh loads.
+          countedHeadline: status.countedHeadline ?? (!status.savings ? kept.countedHeadline : null),
           savingsState: !status.savings && kept.savings && status.savingsState === 'unavailable' ? 'stale' as const : status.savingsState,
           savingsAgeSeconds: status.savingsAgeSeconds ?? kept.savingsAgeSeconds,
           savingsComputedAt: status.savingsComputedAt ?? kept.savingsComputedAt,
@@ -423,6 +426,7 @@ export function mergeStored(
       ? {
           savings: current.savings,
           savingsHeadline: current.savingsHeadline ?? null,
+          countedHeadline: current.countedHeadline ?? null,
           savingsState: current.savingsState,
           savingsAgeSeconds: current.savingsAgeSeconds ?? null,
           savingsComputedAt: current.savingsComputedAt ?? null,

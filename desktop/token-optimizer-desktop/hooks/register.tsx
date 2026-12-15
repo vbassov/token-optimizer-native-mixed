@@ -1396,6 +1396,7 @@ export const register: Register = on => {
       branch: s?.branch ?? null,
       savings: s?.savings ?? null,
       savingsHeadline: s?.savingsHeadline ?? null,
+      countedHeadline: s?.countedHeadline ?? null,
       savingsLoading: s?.savingsState === 'loading',
       busy: busyNow(ui, now) ?? (shownClock.warming ? 'warming' : null),
       note: noteNow(ui, now),

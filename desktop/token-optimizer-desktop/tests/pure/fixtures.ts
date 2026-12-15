@@ -28,6 +28,7 @@ export function snap(over: Partial<Snapshot> = {}): Snapshot {
     branch: 'feat/billing-tests',
     savings: { sessionTokens: 640_000, last30Tokens: 48_000_000, daily: Array.from({ length: 30 }, (_, i) => (i + 1) * 1000) },
     savingsHeadline: null,
+    countedHeadline: null,
     savingsLoading: false,
     busy: null,
     note: null,

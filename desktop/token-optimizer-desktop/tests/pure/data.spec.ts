@@ -286,6 +286,25 @@ test('the savings headline lands with the status answer and follows savings whil
   assert.equal(older.savingsHeadline, null)
 })
 
+test('the since-install headline lands with the status answer, follows savings while loading, and clears without it', async () => {
+  const w = withTokenOptimizer(world())
+  const io = fakeIo(w)
+  const counted = { display: { kind: 'since', short: 'Saved $79 since install', long: '$79 saved since Nov 25, 2026', url: null } }
+  const withCounted = { ...io, run: async (argv: string[], init: Parameters<typeof io.run>[1]) => (argv.includes('status-bar') ? { exitCode: 0, stdout: JSON.stringify({ ...JSON.parse(STATUS), counted_headline: counted }) } : io.run(argv, init)) }
+  const first = await gather(withCounted, null, { savings: true })
+  assert.equal(first.countedHeadline?.kind, 'since')
+  assert.equal(first.countedHeadline?.short, 'Saved $79 since install')
+
+  w.status = 'loading'
+  const loading = await gather(io, first, { savings: true })
+  assert.deepEqual(loading.countedHeadline, first.countedHeadline)
+
+  // An answer without the field (an older Token Optimizer) clears it, like savings.
+  w.status = 'ok'
+  const older = await gather(io, first, { savings: true })
+  assert.equal(older.countedHeadline, null)
+})
+
 test('while savings load the last known figures stay, marked loading', async () => {
   const w = withTokenOptimizer(world())
   const io = fakeIo(w)

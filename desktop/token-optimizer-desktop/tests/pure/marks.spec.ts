@@ -1,11 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { marks, cards, row, savingsPill, type Card } from '../../src/marks.ts'
+import { marks, cards, row, savingsText, type Card } from '../../src/marks.ts'
 import { sentence } from '../../src/ladder.ts'
 import { iconSvg, ICONS } from '../../src/icons.ts'
 import { snap, withQuality, TZ } from './fixtures.ts'
-import type { CacheView, SavingsHeadline } from '../../src/contracts.ts'
+import type { CacheView, SavingsHeadline, SavingsHeadlineDisplay } from '../../src/contracts.ts'
 
 const means = (c: Card) => c.means.map((r) => r.text).join('')
 const todo = (c: Card) => c.todo.map((r) => r.text).join('')
@@ -208,28 +208,52 @@ const HEADLINE: SavingsHeadline = {
   },
 }
 
-test('savingsPill: the calm line gets the headline, long in full and short in slim', () => {
+const COUNTED: SavingsHeadlineDisplay = {
+  kind: 'since',
+  short: 'Saved $79 since install',
+  long: '$79 saved since Nov 25, 2026',
+  url: 'http://localhost:24842/token-optimizer#savings',
+}
+
+test('savingsText: the calm line gets the headline, long in full and short in slim', () => {
   const s = snap({ savingsHeadline: HEADLINE })
   const say = sentence(s, TZ)
   assert.equal(say.tone, 'good')
   assert.equal(say.action, null)
-  assert.deepEqual(savingsPill(s, say, 'full'), { text: HEADLINE.display!.long, url: HEADLINE.display!.url })
-  assert.deepEqual(savingsPill(s, say, 'slim'), { text: HEADLINE.display!.short, url: HEADLINE.display!.url })
+  assert.equal(savingsText(s, say, 'full'), HEADLINE.display!.long)
+  assert.equal(savingsText(s, say, 'slim'), HEADLINE.display!.short)
 })
 
-test('savingsPill: a sentence plus long text that would not fit drops to short', () => {
-  const s = snap({ savingsHeadline: HEADLINE, note: `Compacts:2 (observing). ${'detail '.repeat(12)}`.trim() })
+test('savingsText: the since-install headline the dashboard leads with wins over the 30-day one', () => {
+  const s = snap({ savingsHeadline: HEADLINE, countedHeadline: COUNTED })
   const say = sentence(s, TZ)
-  const pill = savingsPill(s, say, 'full')
-  assert.equal(pill?.text, HEADLINE.display!.short)
+  assert.equal(savingsText(s, say, 'full'), COUNTED.long)
+  assert.equal(savingsText(s, say, 'slim'), COUNTED.short)
+  // With nothing else the since-install headline stands alone.
+  const alone = snap({ countedHeadline: COUNTED })
+  assert.equal(savingsText(alone, sentence(alone, TZ), 'slim'), COUNTED.short)
 })
 
-test('savingsPill: no headline, no display, or a sentence that asks for something means no pill', () => {
-  assert.equal(savingsPill(snap(), sentence(snap(), TZ), 'full'), null) // installs that predate savings_headline
+test('savingsText: without a counted headline it falls back to the 30-day display, and to nothing without either', () => {
+  const s = snap({ savingsHeadline: HEADLINE, countedHeadline: null })
+  assert.equal(savingsText(s, sentence(s, TZ), 'slim'), HEADLINE.display!.short)
+  assert.equal(savingsText(snap(), sentence(snap(), TZ), 'full'), null)
+  assert.equal(savingsText(snap({ countedHeadline: null }), sentence(snap(), TZ), 'slim'), null)
+})
+
+test('savingsText: a sentence plus long text that would not fit drops to short', () => {
+  const note = `Compacts:2 (observing). ${'detail '.repeat(12)}`.trim()
+  const s = snap({ savingsHeadline: HEADLINE, note })
+  assert.equal(savingsText(s, sentence(s, TZ), 'full'), HEADLINE.display!.short)
+  const counted = snap({ savingsHeadline: HEADLINE, countedHeadline: COUNTED, note })
+  assert.equal(savingsText(counted, sentence(counted, TZ), 'full'), COUNTED.short)
+})
+
+test('savingsText: no display, or a sentence that asks for something means no text', () => {
   const noDisplay = snap({ savingsHeadline: { ...HEADLINE, display: null } })
-  assert.equal(savingsPill(noDisplay, sentence(noDisplay, TZ), 'full'), null)
-  const urgent = snap({ savingsHeadline: HEADLINE, fiveHour: { percentUsed: 95, resetsAt: '2026-10-03T19:20:00Z' } })
-  assert.equal(savingsPill(urgent, sentence(urgent, TZ), 'full'), null)
-  const armed = snap({ savingsHeadline: HEADLINE, freshArmed: true })
-  assert.equal(savingsPill(armed, sentence(armed, TZ), 'full'), null)
+  assert.equal(savingsText(noDisplay, sentence(noDisplay, TZ), 'full'), null)
+  const urgent = snap({ savingsHeadline: HEADLINE, countedHeadline: COUNTED, fiveHour: { percentUsed: 95, resetsAt: '2026-10-03T19:20:00Z' } })
+  assert.equal(savingsText(urgent, sentence(urgent, TZ), 'full'), null)
+  const armed = snap({ savingsHeadline: HEADLINE, countedHeadline: COUNTED, freshArmed: true })
+  assert.equal(savingsText(armed, sentence(armed, TZ), 'full'), null)
 })

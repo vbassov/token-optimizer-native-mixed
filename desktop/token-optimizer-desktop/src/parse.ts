@@ -1,7 +1,7 @@
 // Token Optimizer's files and the engine's usage, read into the band's shapes.
 // Pure and forgiving: a half-written or foreign file reads as nothing
 // rather than throwing, so one bad read never blanks the band.
-import type { Limit, Quality, Savings, SavingsHeadline } from './contracts.ts'
+import type { Limit, Quality, Savings, SavingsHeadline, SavingsHeadlineDisplay } from './contracts.ts'
 import type { TurnRates } from './turncost.ts'
 
 /** How fresh `tokopt status-bar`'s savings are. */
@@ -15,6 +15,8 @@ export type StatusBar = {
   savings: Savings | null
   /** The shared savings headline; null on installs that predate it. */
   savingsHeadline: SavingsHeadline | null
+  /** The since-install headline (`counted_headline.display`) the dashboard leads with; null on installs without it. */
+  countedHeadline: SavingsHeadlineDisplay | null
   savingsState: SavingsState
   savingsAgeSeconds: number | null
   savingsComputedAt: number | null
@@ -252,7 +254,22 @@ function parseSavings(value: unknown): Savings | null {
   }
 }
 
-const HEADLINE_KINDS = ['week', '30d', 'tokens'] as const
+const HEADLINE_KINDS = ['week', '30d', 'tokens', 'since'] as const
+
+/** A headline's `display`: null when it is not an object or has neither text. */
+function parseDisplay(value: unknown): SavingsHeadlineDisplay | null {
+  const display = toRecord(value)
+
+  if (!display) {
+    return null
+  }
+
+  const short = text(display.short) ?? ''
+  const long = text(display.long) ?? ''
+  const kind = HEADLINE_KINDS.find(k => k === display.kind) ?? null
+
+  return short !== '' || long !== '' ? { kind, short, long, url: text(display.url) } : null
+}
 
 /**
  * `savings_headline` from `tokopt status-bar`: absent or malformed reads
@@ -266,17 +283,21 @@ export function parseSavingsHeadline(value: unknown): SavingsHeadline | null {
     return null
   }
 
-  const display = toRecord(headline.display)
-  const short = display ? text(display.short) ?? '' : ''
-  const long = display ? text(display.long) ?? '' : ''
-  const kind = HEADLINE_KINDS.find(k => k === display?.kind) ?? null
-
   return {
     usd30d: num(headline.usd_30d),
     usdWeek: num(headline.usd_week),
     tokens30d: count(headline.tokens_30d),
-    display: display && (short !== '' || long !== '') ? { kind, short, long, url: text(display.url) } : null,
+    display: parseDisplay(headline.display),
   }
+}
+
+/**
+ * `counted_headline` from `tokopt status-bar`, reduced to its `display`: the
+ * since-install figure the dashboard and the status line lead with. Absent,
+ * malformed or text-less reads as null, and the band falls back to the 30-day one.
+ */
+export function parseCountedHeadline(value: unknown): SavingsHeadlineDisplay | null {
+  return parseDisplay(toRecord(value)?.display)
 }
 
 const STATES: readonly SavingsState[] = ['fresh', 'stale', 'loading', 'unavailable']
@@ -297,6 +318,8 @@ export function parseStatusBar(json: unknown, nowEpoch: number = Date.now() / 10
   return {
     savings: parseSavings(out.savings),
     savingsHeadline: parseSavingsHeadline(toRecord(out.savings)?.savings_headline ?? out.savings_headline),
+    // Top level first, like tokopt writes it; the nested copy is the report's shape.
+    countedHeadline: parseCountedHeadline(out.counted_headline ?? toRecord(out.savings)?.counted_headline),
     savingsState: state,
     savingsAgeSeconds: num(out.savings_age_s),
     savingsComputedAt: num(toRecord(out.savings)?.computed_at),

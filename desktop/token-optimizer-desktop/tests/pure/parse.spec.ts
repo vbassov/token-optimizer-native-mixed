@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 
 import {
+  parseCountedHeadline,
   parseQualityCache,
   parseStatusBar,
   parseUsage,
@@ -203,6 +204,46 @@ test('status bar: a malformed savings_headline keeps what parses and drops what 
   const bare = parseStatusBar({ ...STATUS, savings_headline: { usd_30d: 5, display: { kind: 'week' } } })
   assert.equal(bare?.savingsHeadline?.display, null)
   assert.equal(bare?.savingsHeadline?.usd30d, 5)
+})
+
+const COUNTED = {
+  display: { kind: 'since', short: 'Saved $79 since install', long: '$79 saved since Nov 25, 2026', url: null },
+  usd: 79,
+  since: '2026-11-25',
+}
+
+test('parseCountedHeadline: the since-install display comes through; nothing or junk reads as null', () => {
+  assert.deepEqual(parseCountedHeadline(COUNTED), {
+    kind: 'since',
+    short: 'Saved $79 since install',
+    long: '$79 saved since Nov 25, 2026',
+    url: null,
+  })
+  assert.deepEqual(parseCountedHeadline({ display: { kind: 'since', short: ' Saved $9 ', long: '', url: 'http://localhost:24842/token-optimizer#savings' } }), {
+    kind: 'since',
+    short: 'Saved $9',
+    long: '',
+    url: 'http://localhost:24842/token-optimizer#savings',
+  })
+  assert.equal(parseCountedHeadline(null), null)
+  assert.equal(parseCountedHeadline(undefined), null)
+  assert.equal(parseCountedHeadline('yes'), null)
+  assert.equal(parseCountedHeadline({ display: 3 }), null)
+  assert.equal(parseCountedHeadline({ display: null }), null)
+  assert.equal(parseCountedHeadline({ display: { kind: 'since' } }), null) // no text at all is no display
+})
+
+test('status bar: counted_headline is read from the top level first, then from inside savings', () => {
+  const top = parseStatusBar({ ...STATUS, counted_headline: COUNTED })
+  assert.equal(top?.countedHeadline?.kind, 'since')
+  assert.equal(top?.countedHeadline?.short, 'Saved $79 since install')
+  const nested = { display: { kind: 'since', short: 'Saved $5 since install', long: '', url: null } }
+  assert.equal(parseStatusBar({ ...STATUS, savings: { ...STATUS.savings, counted_headline: nested } })?.countedHeadline?.short, 'Saved $5 since install')
+  assert.equal(parseStatusBar({ ...STATUS, counted_headline: COUNTED, savings: { ...STATUS.savings, counted_headline: nested } })?.countedHeadline?.short, 'Saved $79 since install')
+  // Older installs and a null cache value (no data yet) have none.
+  assert.equal(parseStatusBar(STATUS)?.countedHeadline, null)
+  assert.equal(parseStatusBar({ ...STATUS, counted_headline: null })?.countedHeadline, null)
+  assert.equal(parseStatusBar({ ...STATUS, counted_headline: { display: 3 } })?.countedHeadline, null)
 })
 
 test('status bar: loading has no savings, keeps the reason, and the transcript facts still land', () => {

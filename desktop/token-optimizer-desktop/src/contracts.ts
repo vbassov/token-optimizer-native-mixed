@@ -67,9 +67,12 @@ export type Savings = {
   daily: number[]
 }
 
-/** `savings_headline.display` from `tokopt status-bar`: the one savings line every surface shares. */
+/**
+ * A savings display from `tokopt status-bar`, the one line every surface shares:
+ * `savings_headline.display` (30-day) or `counted_headline.display` (`since`: since install).
+ */
 export type SavingsHeadlineDisplay = {
-  kind: 'week' | '30d' | 'tokens' | null
+  kind: 'week' | '30d' | 'tokens' | 'since' | null
   short: string
   long: string
   url: string | null
@@ -99,6 +102,8 @@ export type Snapshot = {
   branch: string | null
   savings: Savings | null
   savingsHeadline: SavingsHeadline | null
+  /** `counted_headline.display`: the since-install figure the dashboard leads with; null on installs without it. */
+  countedHeadline: SavingsHeadlineDisplay | null
   savingsLoading: boolean
   busy: 'clean' | 'fresh-capture' | 'fresh-clear' | 'dashboard' | 'warming' | null
   /** One-line outcome shown in place of "All clear." for a few seconds. */

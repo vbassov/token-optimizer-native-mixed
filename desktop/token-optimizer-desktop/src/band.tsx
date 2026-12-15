@@ -5,7 +5,7 @@ import type { Snapshot } from './contracts.ts'
 import { savingsRetryNote, type FormatOptions } from './format.ts'
 import { ICON_ALT, iconSvg, type IconName } from './icons.ts'
 import { QUALITY_FLOOR, sentence, type ActionId, type Run } from './ladder.ts'
-import { cards, marks, row, savingsPill, type Card, type Mark, type MarkTone, type SavingsPill } from './marks.ts'
+import { cards, marks, row, savingsText, type Card, type Mark, type MarkTone } from './marks.ts'
 import { slimSide } from './size.ts'
 
 export type Desktop = Elements['desktop']
@@ -93,14 +93,14 @@ export type ClawdLayer = { key: string; source: string; alt: string }
 export type Handlers = { act: (id: ActionId) => void; dashboard: () => void; details: () => void; size: () => void }
 
 /** The green savings chip right after the sentence: the shared headline's own words, a press opens the dashboard like `Dashboard ↗` does. */
-function savingsChip(D: Desktop, pill: SavingsPill, t: Tones, on: Handlers) {
+function savingsChip(D: Desktop, text: string, t: Tones, on: Handlers) {
   const { Box, Button, Text } = D
   return (
     <Box flexDirection="row" alignItems="center" columnGap={1} flexShrink={1} paddingX={1} borderStyle="round" borderColor={t.good}>
       {icon(D, 'saved', t.good)}
       {/* In a narrow window the words wrap inside the outline instead of running off the edge (#356). */}
-      <Button key="savings-pill" plain label={`${pill.text} ↗`} onPress={() => on.dashboard()}>
-        <Text wrap="wrap">{`${pill.text} ↗`}</Text>
+      <Button key="savings-pill" plain label={`${text} ↗`} onPress={() => on.dashboard()}>
+        <Text wrap="wrap">{`${text} ↗`}</Text>
       </Button>
     </Box>
   )
@@ -230,7 +230,7 @@ export function drawBand(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOpt
   const say = sentence(snap, timeOpts)
   const markList = marks(snap, timeOpts)
   const cardList = m.hoverCards === false ? [] : cards(snap, timeOpts)
-  const pill = m.showSavingsChip === false ? null : savingsPill(snap, say, 'full')
+  const pill = m.showSavingsChip === false ? null : savingsText(snap, say, 'full')
   // The artifact's layout: Clawd and his arrow beside the sentence and the marks; the
   // unfolded row under all of it, from Clawd's left edge.
   return (
@@ -286,7 +286,7 @@ export function drawSlim(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOpt
   const { snap, tones: t } = m
   const say = sentence(snap, timeOpts)
   const side = slimSide(say)
-  const pill = side.kind === 'none' && m.showSavingsChip !== false ? savingsPill(snap, say, 'slim') : null
+  const pill = side.kind === 'none' && m.showSavingsChip !== false ? savingsText(snap, say, 'slim') : null
   return (
     // Keyed like the full band: the same one hover zone for the marks' cards.
     <Box key="band" flexDirection="column" paddingX={1} rowGap={1}>

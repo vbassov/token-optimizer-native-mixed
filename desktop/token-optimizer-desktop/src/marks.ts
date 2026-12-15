@@ -245,27 +245,28 @@ export function cards(s: Snapshot, opts: FormatOptions = {}): Card[] {
   return out
 }
 
-export type SavingsPill = { text: string; url: string | null }
-
 /**
  * Sentence plus savings text that must fit beside "Token Optimizer" on the
- * title row; past this the pill drops to `display.short`.
+ * title row; past this the text drops to `display.short`.
  */
-const PILL_FIT_CELLS = 100
+const SAVINGS_FIT_CELLS = 100
 
 /**
- * The green savings chip on the title row. It only joins a calm line: a good
- * tone with no action button always wins, and without `savings_headline`
- * (older installs, nothing worth a number) there is no pill at all.
+ * The savings text on the title row. It only joins a calm line: a good tone
+ * with no action button always wins. The figure is the one the dashboard and
+ * the status line lead with, the since-install `counted_headline`; installs
+ * without it fall back to the 30-day `savings_headline`, and with neither
+ * (nothing worth a number) there is no text at all. A press opens the
+ * dashboard, so the display's own url is not needed here.
  */
-export function savingsPill(s: Snapshot, say: Sentence, size: BandSize): SavingsPill | null {
+export function savingsText(s: Snapshot, say: Sentence, size: BandSize): string | null {
   if (say.tone !== 'good' || say.action !== null) return null
-  const display = s.savingsHeadline?.display
+  const display = s.countedHeadline ?? s.savingsHeadline?.display
   if (!display) return null
   const sentenceCells = say.runs.reduce((n, r) => n + r.text.length, 0)
-  const long = display.long !== '' && sentenceCells + display.long.length <= PILL_FIT_CELLS ? display.long : ''
+  const long = display.long !== '' && sentenceCells + display.long.length <= SAVINGS_FIT_CELLS ? display.long : ''
   const text = size === 'full' ? long || display.short || display.long : display.short || display.long
-  return text === '' ? null : { text, url: display.url }
+  return text === '' ? null : text
 }
 
 function savingsBlock(s: Snapshot): SavingsBlock {

@@ -37,13 +37,16 @@ export type TokenOptimizerDesktopSavingsHeadline = {
   usd30d: number | null
   usdWeek: number | null
   tokens30d: number | null
-  display: {
-    kind: 'week' | '30d' | 'tokens' | null
-    short: string
-    long: string
-    url: string | null
-  } | null
+  display: TokenOptimizerDesktopSavingsDisplay | null
 } | null
+
+/** One savings line from `tokopt status-bar`: `savings_headline.display`, or `counted_headline.display` (`since`). */
+export type TokenOptimizerDesktopSavingsDisplay = {
+  kind: 'week' | '30d' | 'tokens' | 'since' | null
+  short: string
+  long: string
+  url: string | null
+}
 
 export type TokenOptimizerDesktopSession = {
   sessionId: string
@@ -65,6 +68,8 @@ export type TokenOptimizerDesktopSession = {
   savings: TokenOptimizerDesktopSavings | null
   /** The shared savings headline; kept like savings, null on installs that predate it. */
   savingsHeadline?: TokenOptimizerDesktopSavingsHeadline
+  /** The since-install headline the dashboard leads with (`counted_headline.display`); kept like savingsHeadline. */
+  countedHeadline?: TokenOptimizerDesktopSavingsDisplay | null
   savingsState: 'fresh' | 'stale' | 'loading' | 'unavailable'
   savingsAgeSeconds?: number | null
   savingsComputedAt?: number | null
