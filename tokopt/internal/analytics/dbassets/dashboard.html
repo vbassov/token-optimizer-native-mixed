@@ -3606,7 +3606,7 @@ var DB = (function() {
     var life = t.lifetime;
     if (life && life.sessions > 0) {
       var lifeUsd = Number(life.cost_usd) || 0;
-      var lifeMoney = lifeUsd >= 1000 ? '$' + Math.round(lifeUsd).toLocaleString() : '$' + lifeUsd.toFixed(2);
+      var lifeMoney = lifeUsd >= 1000 ? '$' + Math.round(lifeUsd).toLocaleString('en-US') : '$' + lifeUsd.toFixed(2);
       var lifeSince = life.first_day;
       try { if (typeof TO_TIME !== 'undefined') lifeSince = TO_TIME.date(life.first_day + 'T00:00:00', true); } catch (e) {}
       var lifeIn = (life.fresh_input || 0) + (life.cache_write || 0) + (life.cache_read || 0);
@@ -5481,6 +5481,32 @@ var DB = (function() {
         });
       }
       html += '</div>';
+    }
+
+    // One row per subagent: what each background agent of a batch cost.
+    var agents = (sc && sc.agents) || [];
+    if (agents.length > 0) {
+      var usdOf = function(v) { v = Number(v) || 0; return v >= 100 ? '$' + v.toFixed(0) : '$' + v.toFixed(2); };
+      html += '<div class="card wide"><div class="card-header"><span>Cost per Subagent</span><span class="label">' +
+        fn(sc.agents_count || agents.length) + ' agents · ' + usdOf(sc.agents_total_usd) + ' · recent sessions, last 7 days</span></div>' +
+        '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:13px">' +
+        '<thead><tr style="color:var(--c-text-dim);text-align:left">' +
+        '<th style="padding:6px var(--s-3)">Agent</th><th style="padding:6px">Type</th><th style="padding:6px">Model</th>' +
+        '<th style="padding:6px;text-align:right">Calls</th><th style="padding:6px;text-align:right">Tokens</th>' +
+        '<th style="padding:6px;text-align:right">Cost</th><th style="padding:6px var(--s-3)">Session</th></tr></thead><tbody>';
+      agents.forEach(function(a) {
+        var parent = (a.parent_session || '').slice(0, 8);
+        html += '<tr style="border-top:1px solid var(--c-border)">' +
+          '<td style="padding:6px var(--s-3);color:var(--c-text-main)">' + esc(a.description || '') + '</td>' +
+          '<td style="padding:6px;color:var(--c-text-dim)">' + esc(a.agent_type || '') + '</td>' +
+          '<td style="padding:6px;color:var(--c-text-dim)">' + esc(a.model || '') + '</td>' +
+          '<td style="padding:6px;text-align:right;font-family:var(--font-mono)">' + fn(a.calls || 0) + '</td>' +
+          '<td style="padding:6px;text-align:right;font-family:var(--font-mono)">' + fn(a.tokens || 0) + '</td>' +
+          '<td style="padding:6px;text-align:right;font-family:var(--font-mono);color:var(--c-accent-cyan)">' + usdOf(a.cost_usd) + '</td>' +
+          '<td style="padding:6px var(--s-3);color:var(--c-text-dim)" title="' + esc(a.parent_session || '') + '">' + esc(a.parent_topic || parent) + (a.parent_topic ? ' <span style="opacity:.7">(' + esc(parent) + ')</span>' : '') + '</td></tr>';
+      });
+      html += '</tbody></table></div>' +
+        '<div style="font-size:11px;color:var(--c-text-dim);padding:6px var(--s-3)">Each agent priced per model and token class, cache writes included; the Subagent Spend total above prices each transcript at its main model.</div></div>';
     }
 
     // Costly prompts

@@ -273,7 +273,7 @@ func dbCoachCosts(c *dbcore.Ctx, s *dbCoachState) dbCoachCostResult {
 		files = files[:5]
 	}
 	tier := dbcore.PricingTier(c)
-	var allSub, allPrompts []pyx.Dict
+	var allSub, allPrompts, allAgents []pyx.Dict
 	totalSession, totalSub := pyx.I(0), pyx.I(0)
 	for _, f := range files {
 		parsed := ledger.ColParseSessionShared(e, f.Path) // read only
@@ -283,6 +283,7 @@ func dbCoachCosts(c *dbcore.Ctx, s *dbCoachState) dbCoachCostResult {
 		_, _, _, cost := dbCoachSessionCost(c, parsed, tier)
 		totalSession = pyx.AddN(totalSession, pyx.Fl(cost))
 		sub := dbCoachSubagentCosts(c, e, f.Path, tier)
+		allAgents = append(allAgents, dbCoachAgentRows(c, e, f.Path, parsed, tier)...)
 		costs := make([]pyx.Num, len(sub))
 		for i, r := range sub {
 			costs[i] = DbCoachNum(pyx.DictGetOr(r, "cost_usd", nil), "cost_usd")
@@ -302,6 +303,18 @@ func dbCoachCosts(c *dbcore.Ctx, s *dbCoachState) dbCoachCostResult {
 			{K: "total_usd", V: pyx.RoundN(totalSub, 2).Value()},
 			{K: "pct_of_spend", V: pct.Value()},
 			{K: "top_subagents", V: dbCoachAnyList(allSub[:min(5, len(allSub))])},
+		}
+		if len(allAgents) > 0 {
+			dbCoachSortByCost(allAgents)
+			var agentsUSD float64
+			for _, a := range allAgents {
+				f, _ := pyx.DictGetOr(a, "cost_usd", 0.0).(float64)
+				agentsUSD += f
+			}
+			out.subagent = append(out.subagent,
+				pyx.DictItem{K: "agents", V: dbCoachAnyList(allAgents[:min(dbCoachAgentRowsMax, len(allAgents))])},
+				pyx.DictItem{K: "agents_count", V: int64(len(allAgents))},
+				pyx.DictItem{K: "agents_total_usd", V: pyx.RoundN(pyx.Fl(agentsUSD), 2).Value()})
 		}
 		if pyx.GT(pct, pyx.I(30)) {
 			s.addBad("Heavy Subagent Spend", "medium",
