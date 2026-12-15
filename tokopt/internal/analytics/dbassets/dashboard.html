@@ -3601,6 +3601,25 @@ var DB = (function() {
     // The six grey sub-lines under the cache number are cut (section 5):
     // session-mix and TTL debug output. The number and its label stand alone.
     var tokenBreakdownNote = 'raw fresh:' + fn(t.total_fresh_input || 0) + ' · cache-write:' + fn(t.total_cache_create || 0) + ' · out:' + fn(t.total_output_tokens || 0);
+    // The whole logged history, whatever window is shown: trends.db keeps a
+    // session's per-day usage after its transcript is rotated away.
+    var life = t.lifetime;
+    if (life && life.sessions > 0) {
+      var lifeUsd = Number(life.cost_usd) || 0;
+      var lifeMoney = lifeUsd >= 1000 ? '$' + Math.round(lifeUsd).toLocaleString() : '$' + lifeUsd.toFixed(2);
+      var lifeSince = life.first_day;
+      try { if (typeof TO_TIME !== 'undefined') lifeSince = TO_TIME.date(life.first_day + 'T00:00:00', true); } catch (e) {}
+      var lifeIn = (life.fresh_input || 0) + (life.cache_write || 0) + (life.cache_read || 0);
+      html += '<div class="stat-row" style="grid-template-columns:repeat(3,1fr);margin-bottom:var(--s-3)">' +
+        '<div class="stat-card"><div class="stat-card-value">' + lifeMoney + '</div><div class="stat-card-label">Spent, all logged history (since ' + esc(lifeSince) + ')</div>' +
+        '<div style="font-size:11px;color:var(--c-text-dim);margin-top:4px">' + fn(life.sessions) + ' sessions · ' + fn(life.total_tokens || 0) + ' tokens</div>' +
+        (life.cost_unpriced_tokens > 0 ? '<div style="font-size:10px;color:var(--c-text-dim);margin-top:2px">' + fn(life.cost_unpriced_tokens) + ' tokens of unknown models are not priced</div>' : '') + '</div>' +
+        '<div class="stat-card"><div class="stat-card-value">' + fn(lifeIn) + '</div><div class="stat-card-label">Input tokens, all logged history</div>' +
+        '<div style="font-size:11px;color:var(--c-text-dim);margin-top:4px">fresh ' + fn(life.fresh_input || 0) + ' · cache write ' + fn(life.cache_write || 0) + ' · cache read ' + fn(life.cache_read || 0) + '</div></div>' +
+        '<div class="stat-card"><div class="stat-card-value">' + fn(life.output || 0) + '</div><div class="stat-card-label">Output tokens, all logged history</div>' +
+        '<div style="font-size:11px;color:var(--c-text-dim);margin-top:4px">' + (life.undated_sessions > 0 ? fn(life.undated_sessions) + ' older sessions without per-day usage are not counted' : 'subagents included, each request once') + '</div></div>' +
+        '</div>';
+    }
     html += '<div class="stat-row" style="grid-template-columns:repeat(3,1fr);margin-bottom:var(--s-3)">' +
       '<div class="stat-card"><div class="stat-card-value">' + t.session_count + '</div><div class="stat-card-label">All logged sessions (' + t.period_days + 'd)</div><div style="font-size:11px;color:var(--c-text-dim);margin-top:4px">' + (pop.main_work_sessions || 0) + ' main-work · ' + (pop.delegated_sessions || 0) + ' delegated/subagent</div></div>' +
       '<div class="stat-card"><div class="stat-card-value">' + fn(t.total_tokens || 0) + '</div><div class="stat-card-label">' + tokenLabel + ', all logged (' + t.period_days + 'd)</div><div style="font-size:11px;color:var(--c-text-dim);margin-top:4px">' + tokenNote + '</div><div style="font-size:10px;color:var(--c-text-dim);margin-top:2px">' + tokenBreakdownNote + '</div></div>' +

@@ -561,6 +561,7 @@ func dbTrendsQuery(c *dbcore.Ctx, db *platform.SQLDB, days int) pyx.Dict {
 		{K: "pricing_tier_label", V: DbSmallPricingTierLabel(tier)},
 		{K: "source", V: "sqlite"},
 		{K: "population_metrics", V: population},
+		{K: "lifetime", V: dbTrendsLifetime(c, db, tier)},
 	}
 }
 
