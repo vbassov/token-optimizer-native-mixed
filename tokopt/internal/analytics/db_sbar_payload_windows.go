@@ -731,6 +731,7 @@ func DbSbarPayload(c *dbcore.Ctx, session string, transcript *string, sync, noSa
 		{K: "savings_age_s", V: nil},
 		{K: "savings_refresh_failed", V: false},
 		{K: "savings_reason", V: nil},
+		{K: "counted_headline", V: nil}, // the since-install headline the desktop band reads
 		{K: "refresh_started", V: false},
 		{K: "last_request_epoch", V: nil},
 		{K: "cache_lifetime", V: nil},
@@ -827,6 +828,7 @@ func dbSbarSavingsBlock(c *dbcore.Ctx, sid string, out pyx.Dict, sync bool) pyx.
 	stamp, _ := dbSBStamp(cached)
 	age := max(0.0, float64(dbcore.Epoch(c.Now())-stamp))
 	savings := dbSbarForSession(c, sid, pyx.DictGetOr(cached, "savings", nil))
+	out = quality.JsonObjSet(out, "counted_headline", pyx.DictGetOr(cached, "counted_headline", nil))
 	out = quality.JsonObjSet(out, "savings", savings)
 	var reason any
 	if savings == nil {
@@ -899,7 +901,10 @@ func dbSbarSync(c *dbcore.Ctx, sid string, out pyx.Dict) pyx.Dict {
 	if savings == nil {
 		collect.BfLogSpawnFailure(c.SnapshotDir, "status-bar savings refresh failed: "+reason)
 	}
-	_ = dbStatusBarWriteCache(c, dbSbarAny(savings), reason, dbSbarStatusExtras(c))
+	extras := dbSbarStatusExtras(c)
+	_ = dbStatusBarWriteCache(c, dbSbarAny(savings), reason, extras)
+	// The same headline the cache got, on every return path below.
+	out = quality.JsonObjSet(out, "counted_headline", pyx.DictGetOr(extras, "counted_headline", nil))
 	var cached pyx.Dict
 	have := false
 	if savings == nil {
@@ -940,6 +945,9 @@ func dbSbarFailedPayload(c *dbcore.Ctx, sid string, out pyx.Dict) pyx.Dict {
 		dbSbarTry(func() {
 			if cached, ok := dbStatusBarReadCache(c); ok {
 				savings = dbSbarForSession(c, sid, pyx.DictGetOr(cached, "savings", nil))
+				if pyx.DictGetOr(out, "counted_headline", nil) == nil {
+					out = quality.JsonObjSet(out, "counted_headline", pyx.DictGetOr(cached, "counted_headline", nil))
+				}
 			}
 		})
 	}
