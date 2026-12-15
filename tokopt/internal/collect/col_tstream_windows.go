@@ -8,8 +8,9 @@ package collect
 // call, conversation records only, a few bulky fields dropped), then yields
 // the records indexed so far, each re-encoded as
 // json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n".
-// A long session is therefore counted over several collects, as the index
-// catches up. quality.ColTSOpenIndexed reproduces that pass and that line stream
+// Python counted a long session over several collects, as the index caught
+// up; `tokopt collect` runs passes until the file is indexed
+// (quality.ColTSCatchUp). quality.ColTSOpenIndexed reproduces that pass and that line stream
 // (rows are streamed, not held in memory), so the readers that take a
 // transcript reader run unchanged over it.
 //

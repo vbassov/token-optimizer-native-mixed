@@ -60,6 +60,15 @@ const (
 
 // colDrainBudgets: measure._COLLECT_DRAIN_BUDGETS. Key "" is Python's None
 // (the hook path), "inline" a user-run collect, "full" the upgrade drain.
+//
+// The wall-clock budgets here (and the hook path's 20 s exit in RunCollect)
+// are on purpose: a collect must not hold the machine or the trends.db write
+// lock for long. They are the part of collect that is not deterministic: a
+// run that hits one stops after a machine-dependent number of transcripts or
+// tail rows (counted_reread, transcript backfill, verbosity and evidence
+// scans), and the next collect goes on from there. Two identical runs that
+// finish within their budgets write the same rows. The "full" drain has no
+// parse deadline, which is the mode to compare runs in.
 var colDrainBudgets = map[string]colBudgets{
 	"":       {true, 0, 10.0, colCountedMaxSessionsPerPass, colCountedPassDeadline},
 	"inline": {false, 15.0, 15.0, 1_000_000_000, 30.0},

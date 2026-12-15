@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
@@ -102,6 +103,7 @@ func RunCollect(args []string) int {
 		}
 	}
 	e.Drain = colDrainMode(args, e)
+	quality.ColTSCatchUp = true // a large transcript is counted whole, not up to one timed index pass
 	if p := os.Getenv("TOKEN_OPTIMIZER_COLLECT_CPUPROFILE"); p != "" {
 		if f, err := os.Create(p); err == nil && pprof.StartCPUProfile(f) == nil {
 			defer func() { pprof.StopCPUProfile(); f.Close() }()
