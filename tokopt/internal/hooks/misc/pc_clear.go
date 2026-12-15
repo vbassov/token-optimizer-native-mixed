@@ -23,7 +23,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -95,7 +94,6 @@ func (j *PcClearJob) run() {
 	if j.Sid == "all" {
 		if platform.IsDirFollow(cacheDir) {
 			pcClearAll(cacheDir)
-			quality.RemoveAllToolNotes(j.Snap)
 			store.PtCleanupOldStores(j.Snap, "", time.Now().Add(pcStorePruneBudget))
 		}
 		return
@@ -115,7 +113,8 @@ func (j *PcClearJob) run() {
 		return
 	}
 	_ = os.Remove(filepath.Join(decisions, safe+".jsonl"))
-	quality.RemoveToolNotes(j.Snap, j.Sid) // the desktop tool notes follow the decisions log
+	// The desktop tool notes (<snap>/tool-notes) stay: the rows they describe are
+	// still on screen after a compaction or a cwd change.
 }
 
 // pcStorePruneBudget bounds the session-store prune inside a hook.
