@@ -180,6 +180,8 @@ declare module 'claude-code' {
       frame: number
       /** Bumped when a notes file brings notes for rows that may already be drawn, so they redraw. */
       toolNotes: number
+      /** Bumped every few seconds while a subagent runs, so its Agent tool row redraws with the cost so far. */
+      agents: number
     }
   }
 }

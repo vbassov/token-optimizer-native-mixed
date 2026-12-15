@@ -4,7 +4,7 @@ import { expect } from 'claude-code/testing'
 
 import type { On } from 'claude-code'
 
-import { BAND, HEADLINE, HOME, START, quality, stub, type World, test } from './world.ts'
+import { BAND, HEADLINE, HOME, NOW_MS, START, quality, stub, type World, test } from './world.ts'
 
 /** Sags the session's quality below the floor, so the row's clean-up buttons are called for. */
 function sag(w: World): void {
@@ -767,6 +767,133 @@ test('a tool group draws its count line and, under it, how many of its calls wer
   // No trimmed call in the group, or the rows unfolded (each draws its own note): unchanged.
   expect(((await (await $.ui.mount(toolGroup([call('toolu_2')]))).drawn()) as Tree).type).toBe('engine')
   expect(((await (await $.ui.mount(toolGroup([call('toolu_1'), call('toolu_3')], { isExpanded: true }))).drawn()) as Tree).type).toBe('engine')
+})
+
+// ---- cost on subagent rows ----
+
+const CAUTION = '#c98a1b' // band.tsx tonesFor caution
+
+/** An agent as `$.agent.list()` and the AgentRow's props carry it. */
+const agentInfo = (id: string, usd: number | undefined, over: Record<string, unknown> = {}) => ({
+  id, description: 'look around', type: 'Explore', status: 'running', kind: 'local_agent', taskStatus: 'running',
+  label: 'Searching the repo', startTime: NOW_MS, cwd: '/work/project', model: 'claude-opus-5-5', tokenCount: 0, tokenSamples: [], hasRow: true,
+  ...(usd === undefined ? {} : { cost: { usd } }), ...over,
+})
+
+const agentRow = (info: ReturnType<typeof agentInfo>) =>
+  ({ plugin: 'token-optimizer', component: 'AgentRow', surface: 'desktop', props: { ...info, rowIds: [info.id], isHidden: false } }) as never
+
+/** The engine's own AgentRow beneath the mod, and the session's agents as `$.agent.list()` answers them (a live list: change it, the next ask sees it). */
+function engineAgents(on: On, list: () => unknown[]): void {
+  on('ui.render', { component: 'AgentRow' }, async () => ({ type: 'engine', ref: 0 }) as never)
+  on('agent.list', () => ({ value: list() as never }))
+}
+
+test('an agent row with a cost draws the engine row, its model and the cost; a runaway one in caution colour', async ($, on) => {
+  const w = stub(on, { sessionCost: 300 })
+  const info = agentInfo('ag-1', 24.86)
+  engineAgents(on, () => [info])
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(agentRow(info))
+  const root = (await ui.drawn()) as Tree
+  expect(root.children?.[0]?.type).toBe('engine')
+  const cost = await ui.find({ type: 'Text', text: /\$24\.86/ })
+  expect(cost).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /opus/ }))?.props.color).toBe(CAUTION)
+  const warn = await ui.find({ type: 'Text', text: /over \$10/ })
+  expect(warn?.props.color).toBe(CAUTION)
+})
+
+test('a cheap agent row shows its model dim and its cost, with no warning', async ($, on) => {
+  const w = stub(on, { sessionCost: 300 })
+  const info = agentInfo('ag-1', 0.41, { model: 'claude-haiku-5-5' })
+  engineAgents(on, () => [info])
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(agentRow(info))
+  expect((await ui.find({ type: 'Text', text: /haiku/ }))?.props.dimColor).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /\$0\.41/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /over|more than/ })).toBeUndefined()
+})
+
+test('an agent dearer than the main session (the total less its agents) says so', async ($, on) => {
+  // The session total holds the agents': 281 less the one agent's 161 leaves the main loop 120.
+  const w = stub(on, { sessionCost: 281, env: { TOKEN_OPTIMIZER_STATUS_AGENT_WARN_USD: '500' } })
+  const info = agentInfo('ag-1', 161)
+  engineAgents(on, () => [info])
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(agentRow(info))
+  expect(await ui.find({ type: 'Text', text: /\$161\.00/ })).toBeDefined()
+  expect((await ui.find({ type: 'Text', text: /already costs more than the main session/ }))?.props.color).toBe(CAUTION)
+})
+
+test('an agent row with no cost yet draws the engine row alone, never $0.00 (RF3)', async ($, on) => {
+  const w = stub(on)
+  engineAgents(on, () => [])
+  await $.session.start(START)
+  await w.clock.settle()
+  expect(((await (await $.ui.mount(agentRow(agentInfo('ag-1', undefined)))).drawn()) as Tree).type).toBe('engine')
+  expect(((await (await $.ui.mount(agentRow(agentInfo('ag-2', 0)))).drawn()) as Tree).type).toBe('engine')
+  const priced = agentInfo('ag-3', 5, { cost: { usd: 5, hasUnknownPrice: true } })
+  expect(((await (await $.ui.mount(agentRow(priced))).drawn()) as Tree).type).toBe('engine')
+})
+
+test('TOKEN_OPTIMIZER_STATUS_AGENT_COST=0 draws the agent rows and Agent tool rows as they were', async ($, on) => {
+  const w = stub(on, { env: { TOKEN_OPTIMIZER_STATUS_AGENT_COST: '0' } })
+  const info = agentInfo('ag-1', 24.86)
+  engineAgents(on, () => [info])
+  engineRow(on, 'ToolUse')
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'ag-1' }) as never)
+  await $.session.start(START)
+  await w.clock.settle()
+  await $.agent.spawn({ tool_use_id: 'toolu_ag', prompt: 'look', description: 'look around' } as never)
+  expect(((await (await $.ui.mount(agentRow(info))).drawn()) as Tree).type).toBe('engine')
+  expect(((await (await $.ui.mount(toolRow('toolu_ag', { tool: 'Agent', isRunning: true }))).drawn()) as Tree).type).toBe('engine')
+})
+
+test('the Agent tool row of a spawned agent shows its model and cost, and follows the cost while it runs', async ($, on) => {
+  const w = stub(on, { sessionCost: 300 })
+  let usd = 0
+  const list = () => [agentInfo('ag-1', usd === 0 ? undefined : usd)]
+  engineAgents(on, list)
+  engineRow(on, 'ToolUse')
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'ag-1' }) as never)
+  await $.session.start(START)
+  await w.clock.settle()
+  await $.agent.spawn({ tool_use_id: 'toolu_ag', prompt: 'look', description: 'look around' } as never)
+  // Before its first priced request: no figure.
+  const ui = await $.ui.mount(toolRow('toolu_ag', { tool: 'Agent', isRunning: true }))
+  expect(((await ui.drawn()) as Tree).type).toBe('engine')
+  usd = 0.41
+  await w.clock.advance(6_000)
+  await w.clock.settle()
+  expect(await ui.find({ type: 'Text', text: 'opus · $0.41' })).toBeDefined()
+  usd = 24.86
+  await w.clock.advance(6_000)
+  await w.clock.settle()
+  const line = await ui.find({ type: 'Text', text: 'opus · $24.86 · over $10' })
+  expect(line?.props.color).toBe(CAUTION)
+  // Still running: the line stays and a row the agent never spawned from draws nothing.
+  expect(((await (await $.ui.mount(toolRow('toolu_other', { tool: 'Agent', isRunning: true }))).drawn()) as Tree).type).toBe('engine')
+})
+
+test('a finished Agent tool row keeps its cost line and stops being redrawn', async ($, on) => {
+  const w = stub(on, { sessionCost: 300 })
+  engineAgents(on, () => [agentInfo('ag-1', 0.41, { taskStatus: 'completed', status: 'idle' })])
+  engineRow(on, 'ToolUse')
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'ag-1' }) as never)
+  await $.session.start(START)
+  await w.clock.settle()
+  await $.agent.spawn({ tool_use_id: 'toolu_ag', prompt: 'look', description: 'look around' } as never)
+  const ui = await $.ui.mount(toolRow('toolu_ag', { tool: 'Agent', isRunning: false }))
+  expect((await exactly(ui, 'opus · $0.41')).length).toBe(1)
+  const before = w.written.toolNotes?.length ?? 0
+  await w.clock.advance(30_000)
+  await w.clock.settle()
+  // No refresh timer is kept running for a row that is done.
+  expect(w.written.toolNotes?.length ?? 0).toBe(before)
 })
 
 test('a narrow window wraps whole marks onto a second line, never a word inside a mark (#356)', async ($, on) => {

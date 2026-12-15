@@ -47,6 +47,7 @@ import {
   type HandoffPort,
   type UiState,
 } from '../src/actions.ts'
+import { AGENT_WARN_USD, agentLine, mainCost, shortModel, warnCeiling, type AgentCost, type AgentWords } from '../src/agents.ts'
 import { canKeepWarm, initialClock, reduceClock, view, type ClockEvent, type ClockState } from '../src/clock.ts'
 import { LIGHT, clawdSvg } from '../src/clawd.ts'
 import type { CacheView, Quality, Snapshot, ToolNote } from '../src/contracts.ts'
@@ -84,6 +85,8 @@ const uiAtom = atom({ plugin: 'token-optimizer', key: 'ui' } as const, null)
 const frameAtom = atom({ plugin: 'token-optimizer', key: 'frame' } as const, 0)
 /** Read by the tool row and group drawings: a bump redraws rows drawn before their note was written. */
 const toolNotesAtom = atom({ plugin: 'token-optimizer', key: 'toolNotes' } as const, 0)
+/** Read by the Agent tool row's drawing: a bump (every 5 s while an agent runs) redraws it with the agent's cost so far. */
+const agentsAtom = atom({ plugin: 'token-optimizer', key: 'agents' } as const, 0)
 
 // ---- module state: plain variables, rebuilt from the atoms after a reload ----
 
@@ -93,6 +96,9 @@ let animate = true
 let hoverCards = true, savingsChip = true, turnCost = true
 /** Notes under tool rows and groups (TOKEN_OPTIMIZER_STATUS_TOOL_NOTES=0 turns them off). */
 let toolNotes = true
+/** Cost on subagent rows (TOKEN_OPTIMIZER_STATUS_AGENT_COST=0 turns it off) and the cost that flags one (TOKEN_OPTIMIZER_STATUS_AGENT_WARN_USD). */
+let agentCost = true
+let agentWarnUsd = AGENT_WARN_USD
 let active = false
 /** Whether the TOKEN_OPTIMIZER_STATUS_BAR switches have been read in this environment. */
 let switchesRead = false
@@ -1141,6 +1147,8 @@ async function loadSwitches($: EngineInterface): Promise<void> {
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS'), undefined))) savingsChip = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_TURN_COST'), undefined))) turnCost = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_TOOL_NOTES'), undefined))) toolNotes = false
+  if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_AGENT_COST'), undefined))) agentCost = false
+  agentWarnUsd = warnCeiling(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_AGENT_WARN_USD'), undefined))
   sizeEnvDefault = envSize(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_SIZE'), undefined))
   timeOpts = timeOptions(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_TIME_FORMAT'), undefined))
 }
@@ -1260,29 +1268,118 @@ function queueNotesRecheck($: EngineInterface, sid: string): void {
 /** What a tool row's props carry that the notes use. */
 type ToolRowProps = { tool_use_id: string; tool: string; isRunning?: boolean; output?: unknown }
 
+/** One line under a tool row: dim, or in the caution colour when it warns. */
+type ToolLine = { text: string; warn: boolean }
+
 /**
  * The lines to draw under one tool row: what Token Optimizer did to the call,
- * else a warning for a Read that put a lot into context. Each kind of row has
- * its branch here; the hook only draws what this returns.
+ * else a warning for a Read that put a lot into context; under an Agent row,
+ * what its subagent costs. Each kind of row has its branch here; the hook only
+ * draws what this returns.
  */
-async function toolRowLines($: EngineInterface, p: ToolRowProps): Promise<string[]> {
+async function toolRowLines($: EngineInterface, p: ToolRowProps): Promise<ToolLine[]> {
   const sid = cleanId(await attempt(() => $.session.id(), ''))
   if (sid === '' || typeof p.tool_use_id !== 'string' || p.tool_use_id === '') return []
+  if (p.tool === 'Agent') {
+    const line = agentCost ? await agentToolLine($, p) : null
+    return line === null ? [] : [line]
+  }
+  if (!toolNotes) return []
   let note = (await loadNotes($, sid)).get(p.tool_use_id)
   if (!note && !p.isRunning) {
     // Finished with no note: it may have been written since the last look, or just after this draw.
     note = (await loadNotes($, sid, true)).get(p.tool_use_id)
     if (!note) queueNotesRecheck($, sid)
   }
-  if (note) return [noteLine(note)]
+  if (note) return [{ text: noteLine(note), warn: false }]
   if (p.tool === 'Read' && !p.isRunning) {
     // The rate of the live session's figures only: another session's never prices this one.
     const stored = await attempt(() => read($, sessionAtom), null)
     const rates = stored !== null && stored.sessionId === sid ? (stored.quality as Quality | null)?.turnRates : null
     const big = bigReadLine(outputTokens(p.output), rates?.cacheRead ?? 0)
-    if (big !== null) return [big]
+    if (big !== null) return [{ text: big, warn: false }]
   }
   return []
+}
+
+// ---- cost on subagent rows ----
+
+/** The part of an agent (`$.agent.list()` entry, AgentRow props) the cost words use. */
+type AgentLike = { id: string; model?: string; taskStatus?: string; cost?: { usd: number; hasUnknownPrice?: true } }
+
+/** Agent tool row -> its subagent, from `agent.spawn` (the Agent row's tool_use_id, the spawn's agentId). Bounded. */
+const agentByTool = new Map<string, string>()
+const AGENT_MAP_MAX = 500
+
+function rememberAgent(toolUseId: unknown, agentId: unknown): void {
+  if (typeof toolUseId !== 'string' || toolUseId === '' || typeof agentId !== 'string' || agentId === '') return
+  agentByTool.delete(toolUseId)
+  agentByTool.set(toolUseId, agentId)
+  if (agentByTool.size > AGENT_MAP_MAX) {
+    const oldest = agentByTool.keys().next().value
+    if (oldest !== undefined) agentByTool.delete(oldest)
+  }
+}
+
+/** How often a running agent's Agent tool row redraws with its cost so far. */
+const AGENT_REFRESH_MS = 5_000
+let agentRefreshQueued = false
+
+/**
+ * An agent still running: its Agent tool row (which the engine does not redraw
+ * as the cost grows) is asked to draw again in a few seconds. One timer at a
+ * time, set only by a draw that saw a running agent, so it ends with the agent.
+ */
+function queueAgentRefresh($: EngineInterface): void {
+  if (agentRefreshQueued) return
+  agentRefreshQueued = true
+  try {
+    $.clock.after(AGENT_REFRESH_MS, () => {
+      agentRefreshQueued = false
+      void attempt(() => update($, agentsAtom, n => (n ?? 0) + 1), undefined)
+    })
+  } catch {
+    agentRefreshQueued = false
+  }
+}
+
+const costOf = (a: AgentLike): AgentCost => ({
+  model: shortModel(a.model),
+  usd: typeof a.cost?.usd === 'number' ? a.cost.usd : null,
+  unknownPrice: a.cost?.hasUnknownPrice === true,
+})
+
+/** The words for one agent: the session's own cost is its total less every agent's. */
+async function agentWords($: EngineInterface, a: AgentLike, all: readonly AgentLike[]): Promise<AgentWords> {
+  const usage = await attempt(() => $.session.usage(), null)
+  return agentLine(costOf(a), mainCost(usage?.cost?.usd, all.map(x => x.cost?.usd)), agentWarnUsd)
+}
+
+/** The line under an Agent tool row: model, cost so far and a warning; null while there is no figure. */
+async function agentToolLine($: EngineInterface, p: ToolRowProps): Promise<ToolLine | null> {
+  const agentId = agentByTool.get(p.tool_use_id)
+  // Not spawned yet (the row can draw before the spawn answers): look again while it runs.
+  if (agentId === undefined) {
+    if (p.isRunning) queueAgentRefresh($)
+    return null
+  }
+  const list: AgentLike[] = await attempt(() => $.agent.list(), [] as AgentLike[])
+  const info = list.find(a => a.id === agentId)
+  if (!info) return null
+  // A background agent outlives its tool row: keep following it until it stops.
+  if (p.isRunning || info.taskStatus === 'running') queueAgentRefresh($)
+  const words = await agentWords($, info, list)
+  if (words.cost === null) return null
+  return { text: [words.model, words.cost, words.warn].filter((w): w is string => w !== null).join(' · '), warn: words.warn !== null }
+}
+
+/** The AgentRow's words: its own cost (the row's props) against the session's. Null when there is no figure to show. */
+async function agentRowWords($: EngineInterface, row: AgentLike): Promise<AgentWords | null> {
+  if (costOf(row).usd === null) return null
+  const list: AgentLike[] = await attempt(() => $.agent.list(), [] as AgentLike[])
+  // The row's own figure is the freshest; the rest of the list prices the main session.
+  const words = await agentWords($, row, [row, ...list.filter(a => a.id !== row.id)])
+  return words.cost === null ? null : words
 }
 
 /** The line under a folded tool group: how many of its calls Token Optimizer trimmed. */
@@ -1307,7 +1404,10 @@ async function toolGroupLine($: EngineInterface, calls: readonly { tool_use_id?:
 
 export const register: Register = on => {
   enabled = animate = true
-  hoverCards = savingsChip = turnCost = toolNotes = true
+  hoverCards = savingsChip = turnCost = toolNotes = agentCost = true
+  agentWarnUsd = AGENT_WARN_USD
+  agentByTool.clear()
+  agentRefreshQueued = false
   notesCache = null
   notesLoading = null
   notesRecheckQueued = false
@@ -1449,6 +1549,8 @@ export const register: Register = on => {
 
   on('agent.spawn', async ($, e, next) => {
     const result = await next(e)
+    // The Agent tool row's id -> the agent, for the cost under that row (kept whether or not the band is on).
+    rememberAgent(e.tool_use_id, result.agentId)
     if (active && result.agentId) await feedPose($, { type: 'agent-spawn', agentId: result.agentId, background: e.background })
     return result
   })
@@ -1514,21 +1616,50 @@ export const register: Register = on => {
     if (e.surface !== 'desktop') return next(e)
     // The switch is read here too: a transcript can draw before the band does.
     await attempt(() => applySwitches($), undefined)
-    if (!toolNotes) return next(e)
-    // Read so a note that arrives after the row drew redraws it (readNotes bumps this).
-    await attempt(() => read($, toolNotesAtom), 0)
+    // An Agent row carries the subagent's cost (its own switch); every other row, the notes.
+    const forAgent = e.props.tool === 'Agent'
+    if (forAgent ? !agentCost : !toolNotes) return next(e)
+    // Read so a note that arrives after the row drew redraws it (readNotes bumps this),
+    // and an Agent row follows its agent's cost (queueAgentRefresh bumps that).
+    if (forAgent) await attempt(() => read($, agentsAtom), 0)
+    else await attempt(() => read($, toolNotesAtom), 0)
     const row = await next(e)
-    const lines =await attempt(() => toolRowLines($, e.props), [] as string[])
+    const lines = await attempt(() => toolRowLines($, e.props), [] as ToolLine[])
     if (lines.length === 0) return row
     const D = $.ui.resolve(e)
+    const caution = tonesFor(LIGHT).caution
     return (
       <D.Box flexDirection="column">
         {row}
-        {lines.map(text => (
+        {lines.map(line => (
           <D.Box key="tool-note" paddingLeft={2}>
-            <D.Text dimColor>{text}</D.Text>
+            {line.warn ? <D.Text color={caution}>{line.text}</D.Text> : <D.Text dimColor>{line.text}</D.Text>}
           </D.Box>
         ))}
+      </D.Box>
+    )
+  })
+
+  // A subagent's row in the Background tasks list: the engine's row, then its model and what it has cost so far.
+  // Nothing is drawn while there is no figure (before its first priced request).
+  on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
+    if (e.surface !== 'desktop') return next(e)
+    await attempt(() => applySwitches($), undefined)
+    if (!agentCost) return next(e)
+    const words = await attempt(() => agentRowWords($, e.props), null)
+    if (words === null || words.cost === null) return next(e)
+    const row = await next(e)
+    const D = $.ui.resolve(e)
+    const caution = tonesFor(LIGHT).caution
+    const warn = words.warn !== null
+    return (
+      <D.Box>
+        {row}
+        {words.model !== null ? (
+          warn ? <D.Text key="agent-model" color={caution}>{` · ${words.model}`}</D.Text> : <D.Text key="agent-model" dimColor>{` · ${words.model}`}</D.Text>
+        ) : null}
+        <D.Text key="agent-cost">{` · ${words.cost}`}</D.Text>
+        {words.warn !== null ? <D.Text key="agent-warn" color={caution}>{` · ${words.warn}`}</D.Text> : null}
       </D.Box>
     )
   })
