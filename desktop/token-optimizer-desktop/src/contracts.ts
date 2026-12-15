@@ -86,6 +86,20 @@ export type SavingsHeadline = {
   display: SavingsHeadlineDisplay | null
 }
 
+/** What Token Optimizer did to one tool call, from `<snapshot>/tool-notes/<session>.jsonl` (src/toolnotes.ts). */
+export type ToolNoteKind = 'skeleton' | 'reread' | 'delta' | 'bash_compress'
+
+export type ToolNote = {
+  toolUseId: string
+  kind: ToolNoteKind
+  /** Tokens kept out of context; 0 when unknown. */
+  tokens: number
+  /** Archive key for `tokopt expand`; '' when none. */
+  original: string
+  /** Epoch seconds. */
+  ts: number
+}
+
 /** Everything the view model needs for one frame. */
 export type Snapshot = {
   now: number

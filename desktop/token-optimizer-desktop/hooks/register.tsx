@@ -49,7 +49,8 @@ import {
 } from '../src/actions.ts'
 import { canKeepWarm, initialClock, reduceClock, view, type ClockEvent, type ClockState } from '../src/clock.ts'
 import { LIGHT, clawdSvg } from '../src/clawd.ts'
-import type { CacheView, Snapshot } from '../src/contracts.ts'
+import type { CacheView, Quality, Snapshot, ToolNote } from '../src/contracts.ts'
+import { bigReadLine, groupLine, noteLine, outputTokens, parseToolNotes, snapshotDirs, toolNotesFileName } from '../src/toolnotes.ts'
 import { drawBand, drawSlim, tonesFor, type Model, type Handlers, type ClawdLayer } from '../src/band.tsx'
 import { allowsHeadlessFallback, decideArgs, liveMeters, parseDecision, parseHeadlessResult, proofOk, shouldAsk,
   HEADLESS_STOP, HEADLESS_TIMEOUT_MS, PROOF_STOP } from '../src/autowarm.ts'
@@ -63,6 +64,7 @@ import {
   STATUS_TIMEOUT_MS,
   TICK_IDLE_MS,
   TICK_WARNING_MS,
+  claudeDir,
   cleanId,
   findTokenOptimizerRoot,
   gather,
@@ -87,9 +89,13 @@ let enabled = true
 let animate = true
 /** Hover cards on the marks (TOKEN_OPTIMIZER_STATUS_BAR_CARDS=0 turns them off, #367) and the savings chip (TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS=0 hides it, #370). */
 let hoverCards = true, savingsChip = true, turnCost = true
+/** Notes under tool rows and groups (TOKEN_OPTIMIZER_STATUS_TOOL_NOTES=0 turns them off). */
+let toolNotes = true
 let active = false
 /** Whether the TOKEN_OPTIMIZER_STATUS_BAR switches have been read in this environment. */
 let switchesRead = false
+/** The read of the switches, for a caller that arrives while it is still going. */
+let switchesDone: Promise<void> | null = null
 let timers: { cancel: () => void }[] = []
 let statusTimer: { cancel: () => void } | null = null
 let poseLive: PoseState | null = null
@@ -1116,13 +1122,23 @@ async function endTurn($: EngineInterface, reason: Extract<PoseEvent, { type: 't
 
 /** Reads the TOKEN_OPTIMIZER_STATUS_BAR switches once per environment. */
 async function readSwitches($: EngineInterface): Promise<void> {
-  if (switchesRead) return
+  if (switchesRead) {
+    // Read already, or being read by another caller: its answer is the one to use.
+    await switchesDone
+    return
+  }
   switchesRead = true
+  switchesDone = loadSwitches($)
+  await switchesDone
+}
+
+async function loadSwitches($: EngineInterface): Promise<void> {
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR'), undefined))) enabled = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_ANIMATE'), undefined))) animate = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_CARDS'), undefined))) hoverCards = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS'), undefined))) savingsChip = false
   if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_TURN_COST'), undefined))) turnCost = false
+  if (switchedOff(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_TOOL_NOTES'), undefined))) toolNotes = false
   sizeEnvDefault = envSize(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_SIZE'), undefined))
   timeOpts = timeOptions(await attempt(() => $.env.get('TOKEN_OPTIMIZER_STATUS_BAR_TIME_FORMAT'), undefined))
 }
@@ -1141,11 +1157,108 @@ async function applySwitches($: EngineInterface): Promise<void> {
   statusTimer = null
 }
 
+// ---- notes under tool rows ----
+
+/** The notes of one session as last read, with the file's stamp they were read at. */
+type NotesCache = { sid: string; path: string | null; checkedAt: number; mtimeMs: number; size: number; notes: Map<string, ToolNote> }
+let notesCache: NotesCache | null = null
+let notesLoading: { sid: string; work: Promise<Map<string, ToolNote>> } | null = null
+/** A file looked at this recently is not stat'd again: every row of a frame asks. */
+const NOTES_RECHECK_MS = 300
+/** Without a notes file yet, look for one this often. */
+const NOTES_FIND_MS = 3_000
+
+/** The session's notes file: the first snapshot folder that holds one, or null. */
+async function findNotesFile($: EngineInterface, sid: string): Promise<string | null> {
+  const io = dataIo($)
+  const claude = await claudeDir(io, await readHome(io))
+  const registry = claude ? await attempt(() => io.read(`${claude}/plugins/installed_plugins.json`), '') : ''
+  const snapshotEnv = await attempt(() => $.env.get('TOKEN_OPTIMIZER_SNAPSHOT_DIR'), undefined)
+  const pluginDataEnv = await attempt(() => $.env.get('TOKEN_OPTIMIZER_PLUGIN_DATA'), undefined)
+  for (const dir of snapshotDirs({ claudeDir: claude, registry, snapshotEnv, pluginDataEnv })) {
+    const path = `${dir}/tool-notes/${toolNotesFileName(sid)}`
+    if (await attempt(() => $.fs.stat(path), null)) return path
+  }
+  return null
+}
+
+/** One look at the notes file (only a changed file is read again). Notes already seen are kept when the file is cleared or rotated. */
+async function readNotes($: EngineInterface, sid: string, held: NotesCache | null, now: number): Promise<Map<string, ToolNote>> {
+  const io = dataIo($)
+  const seen = held !== null && held.sid === sid ? held : null
+  const path = seen?.path ?? (await findNotesFile($, sid))
+  let next: NotesCache = { sid, path, checkedAt: now, mtimeMs: seen?.mtimeMs ?? -1, size: seen?.size ?? -1, notes: seen?.notes ?? new Map() }
+  if (path !== null) {
+    const stat = await attempt(() => $.fs.stat(path), null)
+    if (!stat) {
+      // Gone (a compaction clears it): what was read stays, and the file is looked for again later.
+      next = { ...next, path: null }
+    } else if (stat.mtimeMs !== next.mtimeMs || stat.size !== next.size) {
+      const text = await attempt(() => io.read(path), '')
+      next = { ...next, mtimeMs: stat.mtimeMs, size: stat.size, notes: new Map([...next.notes, ...parseToolNotes(text)]) }
+    }
+  }
+  notesCache = next
+  return next.notes
+}
+
+/** The live session's notes by tool_use_id, as of a moment ago. Empty when there is no file. */
+async function loadNotes($: EngineInterface, sid: string): Promise<Map<string, ToolNote>> {
+  const now = await attempt(() => $.clock.now(), Date.now())
+  const held = notesCache !== null && notesCache.sid === sid ? notesCache : null
+  if (held !== null && now - held.checkedAt < (held.path !== null ? NOTES_RECHECK_MS : NOTES_FIND_MS)) return held.notes
+  // The rows of one frame share one look.
+  if (notesLoading !== null && notesLoading.sid === sid) return notesLoading.work
+  const work = readNotes($, sid, held, now).finally(() => {
+    if (notesLoading?.work === work) notesLoading = null
+  })
+  notesLoading = { sid, work }
+  return work
+}
+
+/** What a tool row's props carry that the notes use. */
+type ToolRowProps = { tool_use_id: string; tool: string; isRunning?: boolean; output?: unknown }
+
+/**
+ * The lines to draw under one tool row: what Token Optimizer did to the call,
+ * else a warning for a Read that put a lot into context. Each kind of row has
+ * its branch here; the hook only draws what this returns.
+ */
+async function toolRowLines($: EngineInterface, p: ToolRowProps): Promise<string[]> {
+  const sid = cleanId(await attempt(() => $.session.id(), ''))
+  if (sid === '' || typeof p.tool_use_id !== 'string' || p.tool_use_id === '') return []
+  const note = (await loadNotes($, sid)).get(p.tool_use_id)
+  if (note) return [noteLine(note)]
+  if (p.tool === 'Read' && !p.isRunning) {
+    // The rate of the live session's figures only: another session's never prices this one.
+    const stored = await attempt(() => read($, sessionAtom), null)
+    const rates = stored !== null && stored.sessionId === sid ? (stored.quality as Quality | null)?.turnRates : null
+    const big = bigReadLine(outputTokens(p.output), rates?.cacheRead ?? 0)
+    if (big !== null) return [big]
+  }
+  return []
+}
+
+/** The line under a folded tool group: how many of its calls Token Optimizer trimmed. */
+async function toolGroupLine($: EngineInterface, calls: readonly { tool_use_id?: string }[]): Promise<string | null> {
+  const sid = cleanId(await attempt(() => $.session.id(), ''))
+  if (sid === '') return null
+  const notes = await loadNotes($, sid)
+  const found: ToolNote[] = []
+  for (const c of calls) {
+    const n = typeof c.tool_use_id === 'string' ? notes.get(c.tool_use_id) : undefined
+    if (n) found.push(n)
+  }
+  return groupLine(found, calls.length)
+}
+
 // ---- hooks ----
 
 export const register: Register = on => {
   enabled = animate = true
-  hoverCards = savingsChip = turnCost = true
+  hoverCards = savingsChip = turnCost = toolNotes = true
+  notesCache = null
+  notesLoading = null
   // The store is re-read (the durable choice survives); the env default stays as read.
   sizeClicked = null
   sizeRead = false
@@ -1342,6 +1455,48 @@ export const register: Register = on => {
     } finally {
       if (active) await endTurn($, e.reason, e.agentId)
     }
+  })
+
+  // A tool row keeps the engine's drawing; a dim line under it says what Token Optimizer did.
+  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
+    if (e.surface !== 'desktop') return next(e)
+    // The switch is read here too: a transcript can draw before the band does.
+    await attempt(() => applySwitches($), undefined)
+    if (!toolNotes) return next(e)
+    const row = await next(e)
+    const lines = await attempt(() => toolRowLines($, e.props), [] as string[])
+    if (lines.length === 0) return row
+    const D = $.ui.resolve(e)
+    return (
+      <D.Box flexDirection="column">
+        {row}
+        {lines.map(text => (
+          <D.Box key="tool-note" paddingLeft={2}>
+            <D.Text dimColor>{text}</D.Text>
+          </D.Box>
+        ))}
+      </D.Box>
+    )
+  })
+
+  // A folded group of calls keeps its count line; one more says how many were trimmed.
+  // An unfolded group draws each call as its own row, with that row's note.
+  on('ui.render', { component: 'ToolGroup' }, async ($, e, next) => {
+    if (e.surface !== 'desktop') return next(e)
+    await attempt(() => applySwitches($), undefined)
+    if (!toolNotes || e.props.isExpanded) return next(e)
+    const row = await next(e)
+    const text = await attempt(() => toolGroupLine($, e.props.calls), null)
+    if (text === null) return row
+    const D = $.ui.resolve(e)
+    return (
+      <D.Box flexDirection="column">
+        {row}
+        <D.Box key="tool-group-note" paddingLeft={2}>
+          <D.Text dimColor>{text}</D.Text>
+        </D.Box>
+      </D.Box>
+    )
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {

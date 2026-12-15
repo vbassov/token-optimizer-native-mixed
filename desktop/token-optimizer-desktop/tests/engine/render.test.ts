@@ -2,7 +2,9 @@
 // the unfolding row on desktop; nothing on the terminal or when switched off.
 import { expect } from 'claude-code/testing'
 
-import { BAND, HEADLINE, START, quality, stub, type World, test } from './world.ts'
+import type { On } from 'claude-code'
+
+import { BAND, HEADLINE, HOME, START, quality, stub, type World, test } from './world.ts'
 
 /** Sags the session's quality below the floor, so the row's clean-up buttons are called for. */
 function sag(w: World): void {
@@ -597,6 +599,141 @@ test('a narrow window: the full band wraps whole marks, none cut (RF4)', async (
   expect(context.some(n => n.type === 'Text' && textOf(n) === '· ≈ $0.59/call')).toBe(true)
   // Dashboard ↗ is its own whole item at the end.
   expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('Dashboard ↗')
+})
+
+// ---- notes under tool rows and tool groups ----
+
+/** Token Optimizer's data folder for the world's one installed marketplace (stub's registry). */
+const SNAP = `${HOME}/.claude/plugins/data/token-optimizer-alexgreensh-token-optimizer/data`
+const notesPath = (sid = 'sess-1') => `${SNAP}/tool-notes/${sid}.jsonl`
+const noteLine = (id: string, kind: string, tokens: number, original = '') => JSON.stringify({ tool_use_id: id, kind, tokens, original, ts: 1765800000.5 })
+
+/** The engine's own row under the mod's hook, as in a session: its reference, nothing of ours. */
+function engineRow(on: On, component: 'ToolUse' | 'ToolGroup'): void {
+  if (component === 'ToolUse') on('ui.render', { component: 'ToolUse' }, async () => ({ type: 'engine', ref: 0 }) as never)
+  else on('ui.render', { component: 'ToolGroup' }, async () => ({ type: 'engine', ref: 0 }) as never)
+}
+
+const toolRow = (id: string, over: Record<string, unknown> = {}) =>
+  ({
+    plugin: 'token-optimizer',
+    component: 'ToolUse',
+    surface: 'desktop',
+    props: { tool_use_id: id, tool: 'Read', input: { file_path: '/work/project/a.ts' }, isRunning: false, isErrored: false, isInterrupted: false, ...over },
+  }) as const
+
+type GroupCall = { tool_use_id: string; tool: string; input: unknown; isRunning: boolean; isErrored: boolean; isInterrupted: boolean }
+
+const toolGroup = (calls: GroupCall[], over: { isExpanded?: boolean } = {}) =>
+  ({
+    plugin: 'token-optimizer',
+    component: 'ToolGroup',
+    surface: 'desktop',
+    props: { calls, isActive: false, isExpanded: over.isExpanded ?? false },
+  }) as const
+
+const call = (id: string): GroupCall => ({ tool_use_id: id, tool: 'Read', input: {}, isRunning: false, isErrored: false, isInterrupted: false })
+
+type Tree = { type: string; props?: Record<string, unknown>; children?: Tree[] }
+
+test('a tool row with a note draws the engine row and the note under it', async ($, on) => {
+  const w = stub(on)
+  engineRow(on, 'ToolUse')
+  w.files[notesPath()] = [1, [noteLine('toolu_other', 'reread', 100), noteLine('toolu_1', 'skeleton', 12_400)].join('\n') + '\n']
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(toolRow('toolu_1'))
+  expect((await exactly(ui, '✂ structure only · 12.4k tokens kept out')).length).toBe(1)
+  const root = (await ui.drawn()) as Tree
+  expect(root.type).toBe('Box')
+  // The row stays, first; the note follows it, dim.
+  expect(root.children?.[0]?.type).toBe('engine')
+  const text = (await ui.find({ type: 'Text', text: '✂ structure only · 12.4k tokens kept out' }))!
+  expect(text.props.dimColor).toBe(true)
+})
+
+test('a Token Optimizer-denied Read (errored) reads fine: its note shows the same', async ($, on) => {
+  const w = stub(on)
+  engineRow(on, 'ToolUse')
+  w.files[notesPath()] = [1, noteLine('toolu_1', 'reread', 6_100) + '\n']
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(toolRow('toolu_1', { isErrored: true, output: 'Already read, unchanged.' }))
+  expect((await exactly(ui, '↺ already read, unchanged · 6.1k tokens saved')).length).toBe(1)
+})
+
+test("another session's notes never show: a row whose id is not in this session's file draws unchanged (RF1)", async ($, on) => {
+  const w = stub(on)
+  engineRow(on, 'ToolUse')
+  w.files[notesPath('sess-2')] = [1, noteLine('toolu_1', 'skeleton', 12_400) + '\n']
+  w.files[notesPath()] = [1, noteLine('toolu_mine', 'skeleton', 900) + '\n']
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(toolRow('toolu_1'))
+  expect(((await ui.drawn()) as Tree).type).toBe('engine')
+  expect(await ui.find({ type: 'Text', text: /tokens kept out/ })).toBeUndefined()
+})
+
+test('no notes file at all: the row draws unchanged (RF5)', async ($, on) => {
+  const w = stub(on)
+  engineRow(on, 'ToolUse')
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(toolRow('toolu_1'))
+  expect(((await ui.drawn()) as Tree).type).toBe('engine')
+})
+
+test('TOKEN_OPTIMIZER_STATUS_TOOL_NOTES=0 draws the rows as they were', async ($, on) => {
+  const w = stub(on, { env: { TOKEN_OPTIMIZER_STATUS_TOOL_NOTES: '0' } })
+  engineRow(on, 'ToolUse')
+  engineRow(on, 'ToolGroup')
+  w.files[notesPath()] = [1, noteLine('toolu_1', 'skeleton', 12_400) + '\n']
+  await $.session.start(START)
+  await w.clock.settle()
+  expect(((await (await $.ui.mount(toolRow('toolu_1'))).drawn()) as Tree).type).toBe('engine')
+  expect(((await (await $.ui.mount(toolGroup([call('toolu_1')]))).drawn()) as Tree).type).toBe('engine')
+})
+
+test('a note written after the first look shows once the file changes', async ($, on) => {
+  const w = stub(on)
+  engineRow(on, 'ToolUse')
+  w.files[notesPath()] = [1, noteLine('toolu_a', 'skeleton', 1_000) + '\n']
+  await $.session.start(START)
+  await w.clock.settle()
+  expect(((await (await $.ui.mount(toolRow('toolu_b'))).drawn()) as Tree).type).toBe('engine')
+  w.files[notesPath()] = [2, noteLine('toolu_a', 'skeleton', 1_000) + '\n' + noteLine('toolu_b', 'bash_compress', 45_000, 'k1') + '\n']
+  await w.clock.advance(1_000)
+  await w.clock.settle()
+  const ui = await $.ui.mount(toolRow('toolu_b', { tool: 'Bash' }))
+  expect((await exactly(ui, '⇣ output compressed · 45k tokens kept out · original kept')).length).toBe(1)
+})
+
+test('a Read of 20k tokens or more with no note draws a warning with what each later call costs', async ($, on) => {
+  const w = stub(on)
+  withRates(w)
+  engineRow(on, 'ToolUse')
+  await $.session.start(START)
+  await w.clock.settle()
+  const output = { type: 'text', file: { filePath: '/work/project/big.json', content: 'x'.repeat(100_000), numLines: 900 } }
+  const ui = await $.ui.mount(toolRow('toolu_big', { output }))
+  expect((await exactly(ui, '⚠ 25k tokens entered context · each later call ≈ $0.02 more')).length).toBe(1)
+  // A small Read, and a Read still running, draw nothing extra.
+  expect(((await (await $.ui.mount(toolRow('toolu_small', { output: { file: { content: 'x'.repeat(4_000) } } }))).drawn()) as Tree).type).toBe('engine')
+  expect(((await (await $.ui.mount(toolRow('toolu_run', { output, isRunning: true }))).drawn()) as Tree).type).toBe('engine')
+})
+
+test('a tool group draws its count line and, under it, how many of its calls were trimmed', async ($, on) => {
+  const w = stub(on)
+  engineRow(on, 'ToolGroup')
+  w.files[notesPath()] = [1, [noteLine('toolu_1', 'skeleton', 12_000), noteLine('toolu_3', 'reread', 6_500)].join('\n') + '\n']
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(toolGroup([call('toolu_1'), call('toolu_2'), call('toolu_3')]))
+  expect((await exactly(ui, '✂ Token Optimizer: 2 of 3 trimmed · 18.5k tokens kept out')).length).toBe(1)
+  expect(((await ui.drawn()) as Tree).children?.[0]?.type).toBe('engine')
+  // No trimmed call in the group, or the rows unfolded (each draws its own note): unchanged.
+  expect(((await (await $.ui.mount(toolGroup([call('toolu_2')]))).drawn()) as Tree).type).toBe('engine')
+  expect(((await (await $.ui.mount(toolGroup([call('toolu_1'), call('toolu_3')], { isExpanded: true }))).drawn()) as Tree).type).toBe('engine')
 })
 
 test('a narrow window wraps whole marks onto a second line, never a word inside a mark (#356)', async ($, on) => {
