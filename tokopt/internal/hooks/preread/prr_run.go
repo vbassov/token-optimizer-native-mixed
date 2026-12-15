@@ -15,6 +15,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
@@ -215,17 +216,37 @@ func runStore(j *checkpoint.PrrJob, stdout io.Writer) {
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
 		j.Fun.OutputEmitted = true
 		j.Fun.EventWritten = codemap.Write(j.Savings, j.Snap)
+		prrToolNote(j, quality.ToolNoteSkeleton)
 	case prrOpBlock:
 		codemap.Write(j.Savings, j.Snap)
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
+		prrToolNote(j, quality.ToolNoteReread)
 	case prrOpOutlineDeny:
 		codemap.LogOutlineServed(j.Snap, j.FilePath, j.Entry.TokensEst, j.Outline.OutlineTokens, j.Sid)
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
+		prrToolNote(j, quality.ToolNoteSkeleton)
 	case prrOpDelta:
 		codemap.Write(j.Savings, j.Snap)
 		posttool.LogCompressionEvent(j.Snap, *j.Comp)
 		_, _ = io.WriteString(stdout, j.StdoutJSON+"\n")
+		prrToolNote(j, quality.ToolNoteDelta)
 	}
+}
+
+// prrToolNote records what this Read did for the desktop notes
+// (<snap>/tool-notes/<session>.jsonl). The file is keyed by the hook input's
+// session_id (j.ParentSID, the main session even for a subagent's Read: the
+// agent id is only in j.SessionID, the store key), because the desktop shows
+// the notes under the transcript of that session.
+func prrToolNote(j *checkpoint.PrrJob, kind string) {
+	if j.ToolUseID == "" || j.ParentSID == "" {
+		return
+	}
+	var tokens int64
+	if j.Savings != nil {
+		tokens = j.Savings.Tokens
+	}
+	quality.AppendToolNote(j.Snap, j.ParentSID, quality.ToolNote{ToolUseID: j.ToolUseID, Kind: kind, Tokens: tokens})
 }
 
 // prrUpsertCached is SessionStore.upsert_cached_content.

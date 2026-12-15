@@ -257,6 +257,17 @@ func ssEHPrune(c *settings.SsCtx) {
 			}
 		}
 	}
+	// The desktop tool notes (<snap>/tool-notes/<session>.jsonl and a rotated .1) age out the same way.
+	notes := filepath.Join(c.Snap, "tool-notes")
+	if platform.IsDirFollow(notes) {
+		for _, ext := range []string{".jsonl", ".jsonl.1"} {
+			for _, f := range MiscGlob(notes, "", ext) {
+				if st, err := os.Stat(f); err == nil && hookmisc.SsMiscMtime(st) < cutoff {
+					ssMiscRemoveFile(f)
+				}
+			}
+		}
+	}
 }
 
 // ssMiscStableSortDesc is sorted(..., key=mtime, reverse=True) (stable).

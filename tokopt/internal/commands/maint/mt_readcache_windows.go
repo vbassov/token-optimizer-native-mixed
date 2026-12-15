@@ -151,6 +151,7 @@ func RunReadCacheClear(args []string) int {
 			if dp := filepath.Join(decisions, safe+".jsonl"); settings.SsStructExists(dp) {
 				_ = mtUnlink(dp)
 			}
+			quality.RemoveToolNotes(snap, sid) // the desktop tool notes follow the decisions log
 			if !quiet {
 				_, _ = io.WriteString(stderr, "[Read Cache] Cleared cache for session "+sid+"\n")
 			}
@@ -182,6 +183,7 @@ func RunReadCacheClear(args []string) int {
 					_ = mtUnlink(p)
 				}
 			}
+			quality.RemoveAllToolNotes(snap)
 			deleted := store.PtCleanupOldStores(snap, "", time.Now().Add(mtStorePruneBudget))
 			if !quiet {
 				extra := ""

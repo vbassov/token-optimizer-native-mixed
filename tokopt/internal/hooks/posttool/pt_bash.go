@@ -344,6 +344,11 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 					platform.HandOff("bash_compress")
 					return nil, false // text or a pattern this port cannot judge
 				}
+				// The desktop note: keyed by the hook input's tool_use_id and session_id.
+				if cj != nil {
+					cj.toolUseID, _ = in["tool_use_id"].(string)
+					cj.hookSID = sid
+				}
 				comp = cj
 			case "build", "pipe", "pipe+build":
 				if strings.HasPrefix(gate, "pipe") {

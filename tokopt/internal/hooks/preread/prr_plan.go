@@ -587,7 +587,7 @@ func prrPlan(data []byte) *checkpoint.PrrJob {
 	if !ok1 || !ok2 || !ok3 {
 		return prrNo("payload")
 	}
-	job := &checkpoint.PrrJob{Snap: snap, Fun: newPrrFunnel(sessionStr, agentStr, toolUseStr, mode), ParentSID: sessionStr}
+	job := &checkpoint.PrrJob{Snap: snap, Fun: newPrrFunnel(sessionStr, agentStr, toolUseStr, mode), ParentSID: sessionStr, ToolUseID: toolUseStr}
 
 	var ti map[string]any
 	if tiV, present := in["tool_input"]; !present {

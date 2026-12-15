@@ -41,6 +41,8 @@ type ptCompressJob struct {
 	feature     string
 	logCommand  string // redact_credentials(command)[:100]
 	removedToks int64
+	toolUseID   string // the hook input's tool_use_id, for the desktop note ("" = none)
+	hookSID     string // the hook input's session_id: the notes file is keyed by it
 }
 
 // ptCompressPlan plans the read-only compression path for stdout of 100+
@@ -199,8 +201,20 @@ func (j *ptCompressJob) run(r *quality.PtRun, stdout, stderr, nudge, covSID stri
 	LogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: j.feature, SessionID: covSID, CommandPattern: j.logCommand,
 		Tier: "measured", Verified: true, QualityPreserved: true,
 		OriginalTokens: pyx.EstimateTokens(j.cleaned), CompressedTokens: pyx.EstimateTokens(j.candidate)})
+	j.logToolNote(r.Snap)
 	ptCoverageFull(r.Snap, "compressed", "read_only", j.pattern, stdout, j.removedToks, covSID)
 	return ptUpdatedToolOutput(j.candidate, stderr, nudge)
+}
+
+// logToolNote records the compression for the desktop note under the Bash row
+// (<snap>/tool-notes/<session>.jsonl). Original is the archive key `tokopt
+// expand` takes.
+func (j *ptCompressJob) logToolNote(snap string) {
+	if j.toolUseID == "" || j.hookSID == "" {
+		return
+	}
+	quality.AppendToolNote(snap, j.hookSID, quality.ToolNote{ToolUseID: j.toolUseID, Kind: quality.ToolNoteBashCompress,
+		Tokens: max(0, pyx.EstimateTokens(j.cleaned)-pyx.EstimateTokens(j.candidate)), Original: j.key})
 }
 
 // ptUpdatedToolOutput is _emit_updated_tool_output (no redaction warning:
