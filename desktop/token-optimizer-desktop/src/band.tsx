@@ -6,7 +6,7 @@ import { savingsRetryNote, type FormatOptions } from './format.ts'
 import { ICON_ALT, iconSvg, type IconName } from './icons.ts'
 import { QUALITY_FLOOR, isCalm, sentence, type ActionId, type Run, type Sentence } from './ladder.ts'
 import { cards, marks, row, savingsText, type Card, type Mark, type MarkTone } from './marks.ts'
-import { slimSide } from './size.ts'
+import { slimFit, slimSide } from './size.ts'
 
 export type Desktop = Elements['desktop']
 type Tones = { good: string; caution: string; bad: string; cold: string; ink: string; track: string; card: string; line: string }
@@ -87,6 +87,8 @@ export type Model = {
   canWarm: boolean
   /** Clawd's pictures, bottom first: the previous pose stays beneath a new one while it fades in. */
   clawd: ClawdLayer[]
+  /** The band's `bodyColumns`: what the slim line fits is decided from it. Unknown means no limit. */
+  columns?: number
 }
 
 export type ClawdLayer = { key: string; source: string; alt: string }
@@ -130,6 +132,10 @@ type Line = {
   tail: Kid[]
   /** The slim band: one line that never wraps, no price after the context word, the link is just its arrow. */
   slim: boolean
+  /** The word after each mark's figure; the slim band drops them first when the line is too wide. */
+  labels: boolean
+  /** The marks do not fit even stripped: they shrink and clip inside their own container, never the lead or the link. */
+  clip: boolean
 }
 
 /**
@@ -140,23 +146,31 @@ type Line = {
  */
 function bandLine(D: Desktop, l: Line, t: Tones, on: Handlers) {
   const { Box, Text, Svg, Button } = D
+  const markBoxes = l.markList.map((mark, i) => (
+    <Box key={`mark-${mark.id}`} position="relative" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
+      <Svg source={markSvg(mark, t)} alt={mark.alt} width={20} height={20} />
+      <Text bold>{mark.value}</Text>
+      {/* Labelled, so nobody has to guess which number is which; only a slim line too narrow for the words drops them (the picture's alt names the mark). */}
+      {l.labels ? <Text>{mark.label}</Text> : ''}
+      {mark.suffix && !l.slim ? <Text>{`· ${mark.suffix}`}</Text> : ''}
+      {(() => {
+        // Matched by id, not position: a missing limit never shifts a card under the wrong mark.
+        const card = l.cardList.find(c => c.id === mark.id)
+        return card ? cardBox(D, card, i, t, on) : ''
+      })()}
+    </Box>
+  ))
   return (
     <Box key="line" flexDirection="row" flexWrap={l.slim ? 'nowrap' : 'wrap'} alignItems="center" columnGap={l.slim ? 2 : 3} rowGap={1}>
       {l.lead}
-      {l.markList.map((mark, i) => (
-        <Box key={`mark-${mark.id}`} position="relative" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-          <Svg source={markSvg(mark, t)} alt={mark.alt} width={20} height={20} />
-          <Text bold>{mark.value}</Text>
-          {/* Always labelled: without the word, nobody knows which number is which. */}
-          <Text>{mark.label}</Text>
-          {mark.suffix && !l.slim ? <Text>{`· ${mark.suffix}`}</Text> : ''}
-          {(() => {
-            // Matched by id, not position: a missing limit never shifts a card under the wrong mark.
-            const card = l.cardList.find(c => c.id === mark.id)
-            return card ? cardBox(D, card, i, t, on) : ''
-          })()}
+      {l.clip ? (
+        // Last resort of a very narrow slim line: the marks give way (and clip, hover cards with them), the lead and the link do not.
+        <Box key="marks" flexDirection="row" alignItems="center" columnGap={2} flexShrink={1} overflow="hidden">
+          {markBoxes}
         </Box>
-      ))}
+      ) : (
+        markBoxes
+      )}
       <Box key="end" flexDirection="row" alignItems="center" columnGap={2} flexGrow={1} flexShrink={l.slim ? 0 : 1} justifyContent="flex-end">
         {l.tail}
         {l.savings !== null ? savingsLink(D, l.savings, t, on) : ''}
@@ -299,6 +313,8 @@ export function drawBand(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOpt
           savings: m.showSavingsChip === false ? null : savingsText(snap, say, 'full'),
           tail: [],
           slim: false,
+          labels: true,
+          clip: false,
         },
         t,
         on,
@@ -314,11 +330,23 @@ export function drawSlim(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOpt
   const { snap, tones: t } = m
   const say = sentence(snap, timeOpts)
   const side = slimSide(say)
-  const savings = side.kind === 'none' && m.showSavingsChip !== false ? savingsText(snap, say, 'slim') : null
+  const wantSavings = side.kind === 'none' && m.showSavingsChip !== false ? savingsText(snap, say, 'slim') : null
   const status = snap.busy === 'warming' ? 'Keeping the cache warm.' : dashboardStatus(snap.busy, snap.note)
+  const markList = marks(snap, timeOpts)
+  const words = say.runs.map(r => r.text).join('')
+  // One line at any width (RF4): what does not fit goes, the link and the lead never.
+  const fit = slimFit({
+    columns: m.columns,
+    marks: markList,
+    savings: wantSavings,
+    sentence: side.kind === 'warn' ? words : null,
+    sentenceIcon: side.kind === 'action',
+    status,
+  })
+  const savings = fit.savings ? wantSavings : null
   const tail: Kid[] = [
-    side.kind === 'action' ? (
-      <Box key="slim-sentence" flexShrink={0}>{icon(D, side.icon, toneColor(side.tone, t), say.runs.map(r => r.text).join(''))}</Box>
+    side.kind === 'action' || (side.kind === 'warn' && !fit.sentence) ? (
+      <Box key="slim-sentence" flexShrink={0}>{icon(D, side.icon, toneColor(side.tone, t), words)}</Box>
     ) : side.kind === 'warn' ? (
       <Box key="slim-sentence" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
         {icon(D, side.icon, toneColor(side.tone, t))}
@@ -328,7 +356,7 @@ export function drawSlim(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOpt
       ''
     ),
     status !== null ? (
-      <Box key="dashboard-status">
+      <Box key="dashboard-status" flexShrink={0}>
         <Text>{status}</Text>
       </Box>
     ) : (
@@ -338,7 +366,7 @@ export function drawSlim(D: Desktop, m: Model, on: Handlers, timeOpts: FormatOpt
   return (
     // Keyed like the full band: the same one hover zone for the marks' cards.
     <Box key="band" flexDirection="column" paddingX={1} rowGap={1}>
-      {bandLine(D, { lead: leadBox(D, m, on, true), markList: marks(snap, timeOpts), cardList: m.hoverCards === false ? [] : cards(snap, timeOpts), savings, tail, slim: true }, t, on)}
+      {bandLine(D, { lead: leadBox(D, m, on, true), markList, cardList: m.hoverCards === false ? [] : cards(snap, timeOpts), savings, tail, slim: true, labels: fit.labels, clip: fit.clip }, t, on)}
       {m.sheetOpen ? detailRow(D, m, on, timeOpts) : ''}
     </Box>
   )

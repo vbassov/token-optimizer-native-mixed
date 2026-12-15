@@ -504,6 +504,75 @@ test('a narrow window: the slim band is one row, and its dashboard link is just 
   expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('↗')
 })
 
+const WORDS = ['quality', 'context', 'cache', '5 hours', 'week']
+const at = (columns: number) => ({ ...BAND, props: { ...BAND.props, bodyColumns: columns }, surface: 'desktop' }) as const
+
+test('slim at 50 columns: one line that keeps ↗ and the lead; the words and the savings are gone, the marks clip (RF4)', async ($, on) => {
+  const w = stub(on)
+  w.status = { ...w.status, savings_headline: HEADLINE }
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(at(50))
+  await ui.press({ key: 'size' })
+
+  // What is drawn, not just its props: no mark word, no savings, the link still there.
+  for (const word of WORDS) expect((await exactly(ui, word)).length, word).toBe(0)
+  expect(await ui.find({ key: 'savings-pill' })).toBeUndefined()
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('↗')
+  // Each mark keeps its picture and figure.
+  for (const id of ['quality', 'context', 'cache', 'fiveHour', 'week']) expect(await ui.find({ key: `mark-${id}` }), id).toBeDefined()
+  expect((await exactly(ui, '62%')).length).toBeGreaterThan(0)
+
+  // Only the marks can give way: they sit in a shrinking, clipping box; the lead and the link never shrink.
+  const band = (await ui.find({ key: 'band' })) as unknown as El
+  const nodes = walkAll(band)
+  const line = nodes.find(n => keyOf(n) === 'line')!
+  expect(propsOf(line).flexWrap).toBe('nowrap')
+  const holder = nodes.find(n => keyOf(n) === 'marks')!
+  expect(propsOf(holder).flexShrink).toBe(1)
+  expect(propsOf(holder).overflow).toBe('hidden')
+  expect(propsOf(nodes.find(n => keyOf(n) === 'lead')).flexShrink).toBe(0)
+  expect(propsOf(nodes.find(n => keyOf(n) === 'end')).flexShrink).toBe(0)
+  // The line's direct children: the lead, the marks' holder, the end group.
+  expect(kids(line).map(keyOf)).toEqual(['lead', 'marks', 'end'])
+})
+
+test('slim at 100 columns with savings: the mark words go first, the savings stay', async ($, on) => {
+  const w = stub(on)
+  w.status = { ...w.status, savings_headline: HEADLINE }
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(at(100))
+  await ui.press({ key: 'size' })
+  for (const word of WORDS) expect((await exactly(ui, word)).length, word).toBe(0)
+  expect((await ui.find({ key: 'savings-pill' }))?.props.label).toBe(HEADLINE.display.short)
+  expect(await ui.find({ key: 'marks' })).toBeUndefined()
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('↗')
+})
+
+test('slim at 120 columns, calm: every mark keeps its word and nothing clips', async ($, on) => {
+  const w = stub(on)
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(at(120))
+  await ui.press({ key: 'size' })
+  for (const word of WORDS) expect((await exactly(ui, word)).length, word).toBeGreaterThan(0)
+  expect(await ui.find({ key: 'marks' })).toBeUndefined()
+})
+
+test('slim at 50 columns with a warning: only its icon stays beside the link', async ($, on) => {
+  const w = stub(on, { fiveHourUsed: 95 })
+  await $.session.start(START)
+  await w.clock.settle()
+  const ui = await $.ui.mount(at(50))
+  await ui.press({ key: 'size' })
+  // (The hover card says "used;", the sentence "used. Renews".)
+  expect(await ui.find({ type: 'Text', text: /5-hour limit 95% used\. / })).toBeUndefined()
+  // The icon's alt text is the sentence, so nothing is lost to a screen reader.
+  expect((await ui.findAll({ type: 'Svg' })).some(s => String(s.props.alt).startsWith('5-hour limit 95% used. '))).toBe(true)
+  expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('↗')
+})
+
 test('a narrow window: the full band wraps whole marks, none cut (RF4)', async ($, on) => {
   const w = stub(on)
   withRates(w)

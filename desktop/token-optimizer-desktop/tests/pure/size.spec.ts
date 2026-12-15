@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 
-import { envSize, storedSize, slimSide } from '../../src/size.ts'
+import { envSize, storedSize, slimSide, slimFit, type SlimFitInput } from '../../src/size.ts'
 import { sentence } from '../../src/ladder.ts'
 import { snap, withQuality, TZ } from './fixtures.ts'
 
@@ -75,6 +75,45 @@ test('a warning sentence with no button shows its text too', () => {
   const side = slimSide(say)
   assert.equal(side.kind, 'warn')
   assert.match(side.kind === 'warn' ? text(side) : '', /Cache drops in 2:00/)
+})
+
+const MARKS = [
+  { value: '88', label: 'quality' },
+  { value: '62%', label: 'context' },
+  { value: '60m', label: 'cache' },
+  { value: '40%', label: '5 hours' },
+  { value: '20%', label: 'week' },
+]
+const fit = (over: Partial<SlimFitInput>) => slimFit({ columns: 120, marks: MARKS, savings: null, sentence: null, sentenceIcon: false, status: null, ...over })
+const SAVED = 'Saved $237/30d · 602.7M kept out'
+
+test('slimFit: an unknown or ample width keeps everything', () => {
+  assert.deepEqual(fit({ columns: undefined, savings: SAVED }), { labels: true, savings: true, sentence: true, clip: false })
+  assert.deepEqual(fit({ columns: 400, savings: SAVED }), { labels: true, savings: true, sentence: true, clip: false })
+  assert.deepEqual(fit({}), { labels: true, savings: true, sentence: true, clip: false })
+})
+
+test('slimFit: too wide for the words and the savings, the words go first and the savings stay', () => {
+  assert.deepEqual(fit({ columns: 100, savings: SAVED }), { labels: false, savings: true, sentence: true, clip: false })
+})
+
+test('slimFit: then the savings go, then a warning\'s words, and only then do the marks clip', () => {
+  const warn = 'Weekly limit 95% used. Renews Thursday, Oct 8 at 9:00 AM.'
+  assert.deepEqual(fit({ columns: 70, savings: SAVED }), { labels: false, savings: false, sentence: true, clip: false })
+  assert.deepEqual(fit({ columns: 130, sentence: warn, savings: null }), { labels: false, savings: true, sentence: true, clip: false })
+  assert.deepEqual(fit({ columns: 70, sentence: warn }), { labels: false, savings: false, sentence: false, clip: false })
+  assert.deepEqual(fit({ columns: 50, savings: SAVED, sentence: warn }), { labels: false, savings: false, sentence: false, clip: true })
+  assert.deepEqual(fit({ columns: 50 }), { labels: false, savings: false, sentence: false, clip: true })
+})
+
+test('slimFit: each step only happens when the one before did not fit, and the result never grows with the width', () => {
+  let last = { labels: false, savings: false, sentence: false, clip: true }
+  const score = (f: typeof last) => Number(f.labels) + Number(f.savings) + Number(f.sentence) + Number(!f.clip)
+  for (let columns = 30; columns <= 200; columns++) {
+    const f = fit({ columns, savings: SAVED, sentence: 'x'.repeat(40), status: 'Opening the dashboard.' })
+    assert.ok(score(f) >= score(last), `width ${columns} keeps at least what ${columns - 1} kept`)
+    last = f
+  }
 })
 
 test('a cold sentence that somehow lost its button is still not calm', () => {

@@ -1434,6 +1434,7 @@ export const register: Register = on => {
       savingsRefreshFailed: s?.savingsRefreshFailed ?? false,
       canWarm: canKeepWarm({ ...shownClock, working }, now),
       clawd,
+      columns: typeof e.props.bodyColumns === 'number' ? e.props.bodyColumns : undefined,
     }
     const handlers: Handlers = {
       act: id => void act($, id),
