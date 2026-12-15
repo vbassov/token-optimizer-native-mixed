@@ -708,6 +708,39 @@ test('a note written after the first look shows once the file changes', async ($
   expect((await exactly(ui, '⇣ output compressed · 45k tokens kept out · original kept')).length).toBe(1)
 })
 
+test('a note written within 300 ms of the row first drawing still shows when the finished row draws again', async ($, on) => {
+  const w = stub(on)
+  engineRow(on, 'ToolUse')
+  w.files[notesPath()] = [1, noteLine('toolu_a', 'skeleton', 1_000) + '\n']
+  await $.session.start(START)
+  await w.clock.settle()
+  // First look: the row is there, its note is not yet.
+  expect(((await (await $.ui.mount(toolRow('toolu_b'))).drawn()) as Tree).type).toBe('engine')
+  // The hook writes it a moment later; the finished row draws again well inside the 300 ms cache.
+  w.files[notesPath()] = [2, noteLine('toolu_a', 'skeleton', 1_000) + '\n' + noteLine('toolu_b', 'reread', 6_100) + '\n']
+  await w.clock.advance(100)
+  const ui = await $.ui.mount(toolRow('toolu_b'))
+  expect((await exactly(ui, '↺ already read, unchanged · 6.1k tokens saved')).length).toBe(1)
+})
+
+test('a row that never draws again is redrawn when its note arrives after its last draw', async ($, on) => {
+  const w = stub(on)
+  engineRow(on, 'ToolUse')
+  engineRow(on, 'ToolGroup')
+  await $.session.start(START)
+  await w.clock.settle()
+  const row = await $.ui.mount(toolRow('toolu_b', { tool: 'Bash' }))
+  const group = await $.ui.mount(toolGroup([call('toolu_g1'), call('toolu_g2')]))
+  expect(((await row.drawn()) as Tree).type).toBe('engine')
+  expect(((await group.drawn()) as Tree).type).toBe('engine')
+  // The file appears after both drew, and nothing draws them again by itself.
+  w.files[notesPath()] = [1, [noteLine('toolu_b', 'bash_compress', 45_000, 'k1'), noteLine('toolu_g1', 'skeleton', 4_000)].join('\n') + '\n']
+  await w.clock.advance(2_000)
+  await w.clock.settle()
+  expect((await exactly(row, '⇣ output compressed · 45k tokens kept out · original kept')).length).toBe(1)
+  expect((await exactly(group, '✂ Token Optimizer: 1 of 2 trimmed · 4k tokens kept out')).length).toBe(1)
+})
+
 test('a Read of 20k tokens or more with no note draws a warning with what each later call costs', async ($, on) => {
   const w = stub(on)
   withRates(w)

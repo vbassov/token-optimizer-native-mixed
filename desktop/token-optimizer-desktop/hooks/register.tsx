@@ -82,6 +82,8 @@ const poseAtom = atom({ plugin: 'token-optimizer', key: 'pose' } as const, null)
 const engineCallAtom = atom({ plugin: 'token-optimizer', key: 'engineCall' } as const, null)
 const uiAtom = atom({ plugin: 'token-optimizer', key: 'ui' } as const, null)
 const frameAtom = atom({ plugin: 'token-optimizer', key: 'frame' } as const, 0)
+/** Read by the tool row and group drawings: a bump redraws rows drawn before their note was written. */
+const toolNotesAtom = atom({ plugin: 'token-optimizer', key: 'toolNotes' } as const, 0)
 
 // ---- module state: plain variables, rebuilt from the atoms after a reload ----
 
@@ -1167,6 +1169,15 @@ let notesLoading: { sid: string; work: Promise<Map<string, ToolNote>> } | null =
 const NOTES_RECHECK_MS = 300
 /** Without a notes file yet, look for one this often. */
 const NOTES_FIND_MS = 3_000
+/**
+ * A finished row with no note yet looks again at once (the hook that writes the
+ * note can land a few hundred ms after the row first drew), but not more often
+ * than this, so the rows of one frame still share one look.
+ */
+const NOTES_MISS_MS = 50
+/** A finished row still without a note is looked for again this long after, and redrawn when its note has come. */
+const NOTES_LATE_MS = 800
+let notesRecheckQueued = false
 
 /** The session's notes file: the first snapshot folder that holds one, or null. */
 async function findNotesFile($: EngineInterface, sid: string): Promise<string | null> {
@@ -1195,7 +1206,17 @@ async function readNotes($: EngineInterface, sid: string, held: NotesCache | nul
       next = { ...next, path: null }
     } else if (stat.mtimeMs !== next.mtimeMs || stat.size !== next.size) {
       const text = await attempt(() => io.read(path), '')
-      next = { ...next, mtimeMs: stat.mtimeMs, size: stat.size, notes: new Map([...next.notes, ...parseToolNotes(text)]) }
+      const parsed = parseToolNotes(text)
+      const arrived = seen !== null && [...parsed.keys()].some(id => !next.notes.has(id))
+      next = { ...next, mtimeMs: stat.mtimeMs, size: stat.size, notes: new Map([...next.notes, ...parsed]) }
+      // Rows drawn before their note was written would never redraw: tell them (off this render).
+      if (arrived) {
+        try {
+          $.clock.after(0, () => void attempt(() => update($, toolNotesAtom, n => (n ?? 0) + 1), undefined))
+        } catch {
+          // No clock: the next draw of a row finds the note.
+        }
+      }
     }
   }
   notesCache = next
@@ -1203,10 +1224,12 @@ async function readNotes($: EngineInterface, sid: string, held: NotesCache | nul
 }
 
 /** The live session's notes by tool_use_id, as of a moment ago. Empty when there is no file. */
-async function loadNotes($: EngineInterface, sid: string): Promise<Map<string, ToolNote>> {
+async function loadNotes($: EngineInterface, sid: string, missed = false): Promise<Map<string, ToolNote>> {
   const now = await attempt(() => $.clock.now(), Date.now())
   const held = notesCache !== null && notesCache.sid === sid ? notesCache : null
-  if (held !== null && now - held.checkedAt < (held.path !== null ? NOTES_RECHECK_MS : NOTES_FIND_MS)) return held.notes
+  // `missed`: a finished row found no note, so the wait is the short one.
+  const wait = missed ? NOTES_MISS_MS : held?.path != null ? NOTES_RECHECK_MS : NOTES_FIND_MS
+  if (held !== null && now - held.checkedAt < wait) return held.notes
   // The rows of one frame share one look.
   if (notesLoading !== null && notesLoading.sid === sid) return notesLoading.work
   const work = readNotes($, sid, held, now).finally(() => {
@@ -1214,6 +1237,24 @@ async function loadNotes($: EngineInterface, sid: string): Promise<Map<string, T
   })
   notesLoading = { sid, work }
   return work
+}
+
+/**
+ * A finished row or group has no note yet: look once more a moment later, and
+ * redraw the rows if one has come (readNotes bumps the atom they read). One
+ * look at a time, however many rows ask.
+ */
+function queueNotesRecheck($: EngineInterface, sid: string): void {
+  if (notesRecheckQueued) return
+  notesRecheckQueued = true
+  try {
+    $.clock.after(NOTES_LATE_MS, () => {
+      notesRecheckQueued = false
+      void attempt(() => loadNotes($, sid, true), undefined)
+    })
+  } catch {
+    notesRecheckQueued = false
+  }
 }
 
 /** What a tool row's props carry that the notes use. */
@@ -1227,7 +1268,12 @@ type ToolRowProps = { tool_use_id: string; tool: string; isRunning?: boolean; ou
 async function toolRowLines($: EngineInterface, p: ToolRowProps): Promise<string[]> {
   const sid = cleanId(await attempt(() => $.session.id(), ''))
   if (sid === '' || typeof p.tool_use_id !== 'string' || p.tool_use_id === '') return []
-  const note = (await loadNotes($, sid)).get(p.tool_use_id)
+  let note = (await loadNotes($, sid)).get(p.tool_use_id)
+  if (!note && !p.isRunning) {
+    // Finished with no note: it may have been written since the last look, or just after this draw.
+    note = (await loadNotes($, sid, true)).get(p.tool_use_id)
+    if (!note) queueNotesRecheck($, sid)
+  }
   if (note) return [noteLine(note)]
   if (p.tool === 'Read' && !p.isRunning) {
     // The rate of the live session's figures only: another session's never prices this one.
@@ -1240,10 +1286,15 @@ async function toolRowLines($: EngineInterface, p: ToolRowProps): Promise<string
 }
 
 /** The line under a folded tool group: how many of its calls Token Optimizer trimmed. */
-async function toolGroupLine($: EngineInterface, calls: readonly { tool_use_id?: string }[]): Promise<string | null> {
+async function toolGroupLine($: EngineInterface, calls: readonly { tool_use_id?: string; isRunning?: boolean }[]): Promise<string | null> {
   const sid = cleanId(await attempt(() => $.session.id(), ''))
   if (sid === '') return null
-  const notes = await loadNotes($, sid)
+  let notes = await loadNotes($, sid)
+  // A finished call with no note yet, as for a row: look again now and once more shortly.
+  if (calls.some(c => !c.isRunning && typeof c.tool_use_id === 'string' && !notes.has(c.tool_use_id))) {
+    notes = await loadNotes($, sid, true)
+    if (calls.some(c => !c.isRunning && typeof c.tool_use_id === 'string' && !notes.has(c.tool_use_id))) queueNotesRecheck($, sid)
+  }
   const found: ToolNote[] = []
   for (const c of calls) {
     const n = typeof c.tool_use_id === 'string' ? notes.get(c.tool_use_id) : undefined
@@ -1259,6 +1310,7 @@ export const register: Register = on => {
   hoverCards = savingsChip = turnCost = toolNotes = true
   notesCache = null
   notesLoading = null
+  notesRecheckQueued = false
   // The store is re-read (the durable choice survives); the env default stays as read.
   sizeClicked = null
   sizeRead = false
@@ -1463,8 +1515,10 @@ export const register: Register = on => {
     // The switch is read here too: a transcript can draw before the band does.
     await attempt(() => applySwitches($), undefined)
     if (!toolNotes) return next(e)
+    // Read so a note that arrives after the row drew redraws it (readNotes bumps this).
+    await attempt(() => read($, toolNotesAtom), 0)
     const row = await next(e)
-    const lines = await attempt(() => toolRowLines($, e.props), [] as string[])
+    const lines =await attempt(() => toolRowLines($, e.props), [] as string[])
     if (lines.length === 0) return row
     const D = $.ui.resolve(e)
     return (
@@ -1485,6 +1539,7 @@ export const register: Register = on => {
     if (e.surface !== 'desktop') return next(e)
     await attempt(() => applySwitches($), undefined)
     if (!toolNotes || e.props.isExpanded) return next(e)
+    await attempt(() => read($, toolNotesAtom), 0)
     const row = await next(e)
     const text = await attempt(() => toolGroupLine($, e.props.calls), null)
     if (text === null) return row

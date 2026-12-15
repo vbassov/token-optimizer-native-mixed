@@ -178,6 +178,8 @@ declare module 'claude-code' {
       engineCall: TokenOptimizerDesktopEngineCall
       /** Bumped by the clock tick when the visible clock changes. */
       frame: number
+      /** Bumped when a notes file brings notes for rows that may already be drawn, so they redraw. */
+      toolNotes: number
     }
   }
 }
