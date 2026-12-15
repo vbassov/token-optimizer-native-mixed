@@ -18,7 +18,8 @@ export type TurnCost = {
   /** Tokens processed fresh: plain input plus cache writes. */
   fresh: number
   output: number
-  usd: number
+  /** Null when any call of the reply has no known cost: an unknown cost is never shown as a small one. */
+  usd: number | null
   /** Cache-read tokens as a share of every input token (0 to 1). */
   rereadShare: number
 }
@@ -58,13 +59,18 @@ export function turnCostFor(turns: unknown, messageId: string): TurnCost | null 
   let cacheRead = 0
   let fresh = 0
   let output = 0
-  let usd = 0
+  let usd: number | null = 0
   for (const t of turns.slice(start, end + 1)) {
     if (!isRecord(t)) continue
+    const tokens = count(t.cache_read) + count(t.input_tokens) + count(t.cache_creation) + count(t.output_tokens)
     cacheRead += count(t.cache_read)
     fresh += count(t.input_tokens) + count(t.cache_creation)
     output += count(t.output_tokens)
-    usd += count(t.cost_usd)
+    // A priced call has a figure above zero. Missing, malformed, or zero beside real tokens
+    // (a model with no price) is unknown, and one unknown call makes the whole reply unknown.
+    const c = t.cost_usd
+    const known = typeof c === 'number' && Number.isFinite(c) && c >= 0 && (c > 0 || tokens === 0)
+    usd = known && usd !== null ? usd + c : null
   }
   const model = (turns[at] as Record<string, unknown>).model
   const input = cacheRead + fresh
@@ -91,7 +97,7 @@ const callsWord = (n: number): string => `${n} ${n === 1 ? 'call' : 'calls'}`
 export function replyRowLabel(t: TurnCost): { label: string; dim: string } {
   const parts = [callsWord(t.calls)]
   if (t.cacheRead > 0) parts.push(`${figure(t.cacheRead)} cache read`)
-  parts.push(replyUsd(t.usd))
+  if (t.usd !== null) parts.push(replyUsd(t.usd))
   return { label: 'Cost of this reply', dim: parts.join(' · ') }
 }
 
@@ -99,7 +105,7 @@ export function replyRowLabel(t: TurnCost): { label: string; dim: string } {
 export function placedReply(t: TurnCost): string[] {
   const model = shortModel(t.model ?? undefined)
   const lines = [
-    `Cost of this reply: ${replyUsd(t.usd)} · ${callsWord(t.calls)}${model !== null ? ` · ${model}` : ''}`,
+    `Cost of this reply: ${[t.usd !== null ? replyUsd(t.usd) : null, callsWord(t.calls), model].filter(p => p !== null).join(' · ')}`,
     `${figure(t.cacheRead)} read from cache · ${figure(t.fresh)} new input · ${figure(t.output)} output`,
   ]
   if (t.rereadShare >= 0.5) {

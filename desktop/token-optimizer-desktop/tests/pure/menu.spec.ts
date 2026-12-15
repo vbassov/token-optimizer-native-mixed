@@ -33,7 +33,7 @@ test('turnCostFor: a reply is the run of calls that ends at the first call with 
     assert.equal(t.fresh, 200 + 5000 + 100 + 3000 + 100 + 2000)
     assert.equal(t.output, 2700)
     assert.equal(t.model, 'claude-sonnet-4-5')
-    assert.ok(Math.abs(t.usd - 1.02) < 1e-9)
+    assert.ok(t.usd !== null && Math.abs(t.usd - 1.02) < 1e-9)
     assert.ok(t.rereadShare > 0.99)
   }
 })
@@ -53,9 +53,29 @@ test('turnCostFor: an unknown id, a null id, and input that is not turns give nu
   assert.equal(turnCostFor(turns, 'msg_nope'), null)
   assert.equal(turnCostFor(turns, ''), null)
   for (const bad of [null, undefined, 'x', 42, {}, { turns: [] }, [], [null, 3, 'x']]) assert.equal(turnCostFor(bad, A1), null)
-  // A turn with no usable numbers still prices as zeros, never NaN.
+  // A turn with no usable numbers still counts as zeros, never NaN; its cost is unknown, not zero.
   const t = turnCostFor([{ message_id: A1, tools_used: [] }], A1)!
-  assert.deepEqual(t, { calls: 1, model: null, cacheRead: 0, fresh: 0, output: 0, usd: 0, rereadShare: 0 })
+  assert.deepEqual(t, { calls: 1, model: null, cacheRead: 0, fresh: 0, output: 0, usd: null, rereadShare: 0 })
+})
+
+test('turnCostFor: a call with an unknown cost makes the whole reply cost unknown, never zero (RF3)', () => {
+  const call = (id: string, tools: string[], over: Record<string, unknown> = {}) =>
+    ({ message_id: id, tools_used: tools, cache_read: 1000, input_tokens: 10, output_tokens: 20, cost_usd: 0.5, ...over })
+  // Missing, null, text, non-finite and negative figures are all unknown.
+  for (const bad of [undefined, null, '0.5', Number.NaN, Number.POSITIVE_INFINITY, -1]) {
+    const rows = [call('m1', ['Read']), call('m2', [], { cost_usd: bad })]
+    assert.equal(turnCostFor(rows, 'm2')!.usd, null, String(bad))
+  }
+  // Zero with tokens behind it is a model with no price, not a free call.
+  assert.equal(turnCostFor([call('m1', ['Read'], { cost_usd: 0 }), call('m2', [])], 'm2')!.usd, null)
+  assert.equal(turnCostFor([call('m1', [], { cost_usd: 0 })], 'm1')!.usd, null)
+  // Every call priced: the sum, and a call with nothing to price is a true zero.
+  assert.equal(turnCostFor([call('m1', ['Read']), call('m2', [])], 'm2')!.usd, 1)
+  assert.equal(turnCostFor([call('m1', [], { cost_usd: 0, cache_read: 0, input_tokens: 0, output_tokens: 0 })], 'm1')!.usd, 0)
+  // The rest of the reply is still counted.
+  const t = turnCostFor([call('m1', ['Read'], { cost_usd: undefined }), call('m2', [])], 'm2')!
+  assert.equal(t.calls, 2)
+  assert.equal(t.cacheRead, 2000)
 })
 
 test('turnCostFor: an unreadable neighbour ends the run instead of joining it', () => {
@@ -86,6 +106,9 @@ test('replyRowLabel: calls, cache read and dollars', () => {
   assert.equal(replyRowLabel({ ...t, calls: 1 }).dim, '1 call · 1.9M cache read · $1.02')
   assert.equal(replyRowLabel({ ...t, cacheRead: 0 }).dim, '3 calls · $1.02')
   assert.equal(replyRowLabel({ ...t, usd: 0.004 }).dim, '3 calls · 1.9M cache read · under $0.01')
+  // An unknown cost shows no dollar figure at all (RF3).
+  assert.equal(replyRowLabel({ ...t, usd: null }).dim, '3 calls · 1.9M cache read')
+  assert.equal(replyRowLabel({ ...t, usd: 0 }).dim, '3 calls · 1.9M cache read · under $0.01')
 })
 
 test('placedReply: the re-read share line shows only from one half up', () => {
@@ -97,6 +120,8 @@ test('placedReply: the re-read share line shows only from one half up', () => {
   assert.match(lines[2]!, /^↺ 99% of the input was re-read from cache/)
   const low = placedReply({ ...t, rereadShare: 0.49 })
   assert.equal(low.length, 2)
+  assert.equal(placedReply({ ...t, usd: null })[0], 'Cost of this reply: 3 calls · sonnet')
+  assert.equal(placedReply({ ...t, usd: null, model: null })[0], 'Cost of this reply: 3 calls')
   assert.equal(placedReply({ ...t, rereadShare: 0.5 }).length, 3)
   assert.match(placedReply({ ...t, rereadShare: 0.5 })[2]!, /^↺ 50% of the input/)
 })

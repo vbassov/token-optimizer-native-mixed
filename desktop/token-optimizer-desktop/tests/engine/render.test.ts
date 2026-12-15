@@ -875,6 +875,8 @@ test('the Agent tool row of a spawned agent shows its model and cost, and follow
   await w.clock.settle()
   const line = await ui.find({ type: 'Text', text: 'opus · $24.86 · over $10' })
   expect(line?.props.color).toBe(CAUTION)
+  // The timer is what bumps the `agents` atom, once per refresh (the finished-row test relies on that).
+  expect(w.written.agents?.length ?? 0).toBeGreaterThanOrEqual(2)
   // Still running: the line stays and a row the agent never spawned from draws nothing.
   expect(((await (await $.ui.mount(toolRow('toolu_other', { tool: 'Agent', isRunning: true }))).drawn()) as Tree).type).toBe('engine')
 })
@@ -889,11 +891,11 @@ test('a finished Agent tool row keeps its cost line and stops being redrawn', as
   await $.agent.spawn({ tool_use_id: 'toolu_ag', prompt: 'look', description: 'look around' } as never)
   const ui = await $.ui.mount(toolRow('toolu_ag', { tool: 'Agent', isRunning: false }))
   expect((await exactly(ui, 'opus · $0.41')).length).toBe(1)
-  const before = w.written.toolNotes?.length ?? 0
+  // The refresh timer bumps the `agents` atom; a row that is done must leave it alone.
+  const before = w.written.agents?.length ?? 0
   await w.clock.advance(30_000)
   await w.clock.settle()
-  // No refresh timer is kept running for a row that is done.
-  expect(w.written.toolNotes?.length ?? 0).toBe(before)
+  expect(w.written.agents?.length ?? 0).toBe(before)
 })
 
 test('a narrow window wraps whole marks onto a second line, never a word inside a mark (#356)', async ($, on) => {
