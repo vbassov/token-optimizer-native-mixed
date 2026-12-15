@@ -5,6 +5,7 @@ package dashboard
 // refresh (_maybe_refresh_dashboard + _reap_bg_regen) and the log cap.
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -107,6 +108,7 @@ func (s *dmServer) maybeRefreshDashboard() {
 	}
 	s.lastRegen = now
 	s.regenInflight = true
+	s.regenWhat, s.regenSince = "background refresh of an old page (dashboard --quiet)", now
 	s.mu.Unlock()
 
 	spawned := false
@@ -117,7 +119,7 @@ func (s *dmServer) maybeRefreshDashboard() {
 		}
 		if !spawned {
 			s.mu.Lock()
-			s.regenInflight = false
+			s.regenInflight, s.regenWhat = false, ""
 			s.mu.Unlock()
 		}
 	}()
@@ -143,6 +145,27 @@ func (s *dmServer) reapBGRegen(wait func(time.Duration) bool) {
 		s.logRegen("background regen reaper: child did not exit within 300s; clearing guard")
 	}
 	s.mu.Lock()
-	s.regenInflight = false
+	s.regenInflight, s.regenWhat = false, ""
 	s.mu.Unlock()
+}
+
+// dmBusyLogMinGap: the page retries a refused regeneration every few seconds;
+// one log line per this many seconds is enough to see it happened.
+const dmBusyLogMinGap = 30.0
+
+// logRegenBusy records that a regeneration request got 409 and what holds the
+// guard (the page then waits and asks again, so the line is throttled).
+func (s *dmServer) logRegenBusy(what string, since float64) {
+	now := s.clock()
+	s.mu.Lock()
+	if now-s.busyLogLast < dmBusyLogMinGap {
+		s.mu.Unlock()
+		return
+	}
+	s.busyLogLast = now
+	s.mu.Unlock()
+	if what == "" {
+		what = "unknown job"
+	}
+	s.logRegen(fmt.Sprintf("regen request refused (409, busy): %s, running for %ds", what, int(now-since)))
 }

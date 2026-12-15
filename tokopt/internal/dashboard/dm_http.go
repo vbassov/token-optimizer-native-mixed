@@ -62,7 +62,10 @@ type dmServer struct {
 	mu            sync.Mutex // _STATE_LOCK
 	lastRegen     float64
 	regenInflight bool
-	job           *dmJob // nil is _regen_job == {}
+	regenWhat     string  // what holds the guard (for the busy log line); "" when free
+	regenSince    float64 // when it took the guard
+	busyLogLast   float64 // last "refused: busy" log line (throttle)
+	job           *dmJob  // nil is _regen_job == {}
 	rejectLast    map[string]float64
 	regenLog      string
 }
