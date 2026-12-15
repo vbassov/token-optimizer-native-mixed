@@ -405,7 +405,7 @@ func PlanQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 	} else {
 		set("turn_cost", nil)
 	}
-	total :=pyx.MustNum(pyx.DictGetOr(tel, "total_input", int64(0)))
+	total := pyx.MustNum(pyx.DictGetOr(tel, "total_input", int64(0)))
 	if total.Truthy() {
 		set("cache_hit_rate", pyx.RoundN(pyx.DivN(pyx.MustNum(pyx.DictGetOr(tel, "cache_read", int64(0))), total), 3).Value())
 	} else {
