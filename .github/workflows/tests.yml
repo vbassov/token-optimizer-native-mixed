@@ -52,15 +52,12 @@ jobs:
       - run: npm test --prefix desktop/token-optimizer-desktop
 
   # The engine tests (tests/engine) import the claude CLI's own test kit, so they
-  # only run under `claude plugin test`. Pinned to a CLI the README names as
-  # verified: the newest builds changed what the band's buttons do under test
-  # (64 of 153 fail on 2.1.331). Advisory (continue-on-error) until this job has
-  # been seen green on a runner once; then drop that line and it gates.
+  # only run under `claude plugin test`. Use a CLI that supports ui.place.
+  # The old 2.1.296 pin rejected the module before any test could run.
   desktop-mod-engine:
     runs-on: ubuntu-latest
-    continue-on-error: true
     env:
-      CLAUDE_CLI_VERSION: '2.1.296'
+      CLAUDE_CLI_VERSION: '2.1.346'
       DISABLE_AUTOUPDATER: '1'
     steps:
       # job-level env cannot read the runner context: set it from a step
