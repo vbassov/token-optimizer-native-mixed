@@ -2,7 +2,6 @@ package dashboard
 
 import (
 	"fmt"
-	"io/fs"
 	"net"
 	"net/http/httptest"
 	"os"
@@ -724,7 +723,7 @@ func TestDmWorkerCap(t *testing.T) {
 // a route the server knows, and the token header it sends must be the one the
 // server checks.
 func TestDmDashboardJSContract(t *testing.T) {
-	data, err := fs.ReadFile(analytics.DbAssets(), analytics.DbTemplateName)
+	data, err := analytics.DbRender(analytics.DbAssets(), nil)
 	if err != nil {
 		t.Fatalf("embedded dashboard template: %v", err)
 	}
@@ -747,10 +746,13 @@ func TestDmDashboardJSContract(t *testing.T) {
 				t.Errorf("GET %s = %d", p, r.Status)
 			}
 		case "/api/savings":
-			// served only by `dashboard --serve`; the Python daemon answers 403
-			// too and the page keeps its rendered numbers (daemon-spec.md)
-			if r := e.do("GET", p, nil, ""); r.Status != 403 {
-				t.Errorf("GET %s = %d, want the daemon's 403", p, r.Status)
+			e.writeDashboard(js, time.Now())
+			e.child("dashboard --quiet", dmFakeChild{})
+			if r := e.do("GET", p, nil, ""); r.Status != 200 || !strings.Contains(r.Body, `"savings"`) {
+				t.Errorf("GET %s = %d, missing summary", p, r.Status)
+			}
+			for _, headers := range []map[string]string{{"Host": "evil.example"}, {"Origin": "https://evil.example"}} {
+				dmWantStatus(t, e.do("GET", p, headers, ""), 403)
 			}
 		default:
 			// an authenticated POST must get past the router: nothing but the

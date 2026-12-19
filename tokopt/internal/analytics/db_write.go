@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dashui"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -21,7 +22,7 @@ import (
 )
 
 const (
-	DbShapeMarker   = "estimated_volume_transformation_usd"
+	DbShapeMarker   = dashui.Shape
 	DbMinValidBytes = 4096
 	dbThrottleAge   = 60 * time.Second
 )

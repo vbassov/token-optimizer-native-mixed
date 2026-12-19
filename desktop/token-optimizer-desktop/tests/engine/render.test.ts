@@ -66,7 +66,17 @@ test('desktop draws Clawd and five marks; a calm band says nothing else', async 
 
   for (const id of ['quality', 'context', 'cache', 'fiveHour', 'week']) {
     expect(await ui.find({ key: `mark-${id}` }), id).toBeDefined()
+    const nodes = walkAll(await ui.find({ key: `mark-${id}` }))
+    const image = propsOf(nodes.find(n => n.type === 'Svg' && Number(propsOf(n).width) > 16))
+    const quota = id === 'fiveHour' || id === 'week'
+    expect(image.width, id).toBe(id === 'quality' ? 42 : quota ? 88 : 96)
+    if (id === 'quality') expect(String(image.source)).toContain('stroke-dasharray="66 100"')
+    else expect(String(image.source).split('class="tf"').length - 1).toBe(quota ? 1 : 16)
   }
+  const limits = await ui.find({ key: 'limits' })
+  expect(limits?.props.flexDirection).toBe('column')
+  expect(walkAll(limits).map(keyOf).filter(k => String(k).startsWith('mark-'))).toEqual(['mark-fiveHour', 'mark-week'])
+  expect(await ui.find({ key: 'next-call' })).toBeUndefined()
   expect((await exactly(ui, '62%')).length).toBeGreaterThan(0)
   expect((await exactly(ui, '88')).length).toBeGreaterThan(0)
   expect((await exactly(ui, '60m')).length).toBeGreaterThan(0)
@@ -451,18 +461,17 @@ test('the full band, calm: one row, no sentence, no primary button, savings as g
   expect(buttons.at(-1)?.props.key).toBe('dashboard')
 })
 
-test('the context mark prices the next call after its word', async ($, on) => {
+test('Panel gives the next call a separate estimate and slim hides it', async ($, on) => {
   const w = stub(on)
   withRates(w)
   await $.session.start(START)
   await w.clock.settle()
   const ui = await $.ui.mount({ ...BAND, surface: 'desktop' })
-  expect((await exactly(ui, '· ≈ $0.59/call')).length).toBe(1)
-  // Only inside the context mark.
-  const context = walkAll(await ui.find({ key: 'mark-context' }))
-  expect(context.some(n => n.type === 'Text' && textOf(n) === '· ≈ $0.59/call')).toBe(true)
-  const cache = walkAll(await ui.find({ key: 'mark-cache' }))
-  expect(cache.some(n => textOf(n).includes('/call'))).toBe(false)
+  const cost = walkAll(await ui.find({ key: 'next-call' }))
+  expect(cost.filter(n => n.type === 'Text').map(n => textOf(n))).toEqual(['Next call', '≈ $0.59'])
+  await ui.press({ key: 'size' })
+  expect(await ui.find({ key: 'next-call' })).toBeUndefined()
+  expect(await ui.find({ key: 'limits' })).toBeUndefined()
 })
 
 test('a cache about to drop puts the sentence above the marks, and still no primary button', async ($, on) => {
@@ -594,9 +603,8 @@ test('a narrow window: the full band wraps whole marks, none cut (RF4)', async (
     expect(inside.some(n => n.type === 'Svg'), id).toBe(true)
     expect(inside.filter(n => n.type === 'Text').length, id).toBeGreaterThanOrEqual(2)
   }
-  // The price rides inside the context mark, so it wraps with it.
-  const context = walkAll(walkAll(band).find(n => keyOf(n) === 'mark-context'))
-  expect(context.some(n => n.type === 'Text' && textOf(n) === '· ≈ $0.59/call')).toBe(true)
+  // The price and the two quota rows each wrap as a unit.
+  for (const key of ['next-call', 'limits']) expect((await ui.find({ key }))?.props.flexShrink).toBe(0)
   // Dashboard ↗ is its own whole item at the end.
   expect((await ui.find({ key: 'dashboard' }))?.props.label).toBe('Dashboard ↗')
 })

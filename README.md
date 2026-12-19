@@ -261,11 +261,13 @@ An em dash means the capability was not verified from first-party material in th
 
 ## The Dashboard
 
-![Token Optimizer Dashboard](https://github.com/vbassov/token-optimizer-native-mixed/raw/b55978a887df1df4979e37acb3675adfee447aec/skills/token-optimizer/assets/dashboard-demo.gif)
+Go and templ generate Estudio as a self-contained page. **Hoy** shows savings, spending, session quality and quota readings. **Gasto** opens the daily ledger, sessions and individual calls. **Qué arreglar** ranks improvements and prepares a prompt for the selected items. **Ajustes y salud** shows compression, skills, MCP servers and hooks.
 
 One HTML page, auto-regenerates after every session via the SessionEnd hook, no manual trigger needed. The bookmarkable URL `http://localhost:24842/token-optimizer` is opt-in: it only works after you run `tokopt setup-daemon` to start the local server. Until then, open the file path that `tokopt dashboard --user` prints on the `  Dashboard: ` line.
 
-Per-turn token breakdowns, cost across four pricing tiers, cache analysis with TTL mix and hit rate, quality scores overlaid on every session, subagent cost breakdown, savings tracker with metered and estimated tiers kept apart. Zero setup after install. [Full dashboard docs →](https://alexgreensh.github.io/token-optimizer/features/dashboard/)
+Use the local server to refresh, request more history, fetch uncached turns or change settings. A standalone file shows the captured data with read-only settings. A dash indicates a missing measurement. The cache percentage is a hit rate over the analysis period. The desktop countdown belongs to the active session.
+
+Bookmark `#today`, `#spend`, `#fix` or `#settings`. Existing `#savings` links open Hoy.
 
 ## What It Saves
 
@@ -315,7 +317,7 @@ Under the hood, **PreToolUse hooks** intercept every Read call before it enters 
 | Activity Mode | Adapts compaction to your session phase | Prevents decision loss |
 | Decision Extraction | Preserves decisions across compactions | Prevents decision drift |
 
-Toggle from the dashboard Manage tab, CLI (`tokopt v5 enable|disable <feature>`), or env vars. The `v5` verb is a legacy command name that controls current features.
+Toggle from the dashboard’s **Ajustes y salud** section, CLI (`tokopt v5 enable|disable <feature>`), or env vars. The `v5` verb is a legacy command name that controls current features.
 
 [Read how each feature works →](https://alexgreensh.github.io/token-optimizer/features/active-compression/)
 
@@ -342,7 +344,7 @@ As of v5.12, the target file is always served in full on the first read; savings
 
 This applies to **code only**. Markdown and other prose are **not** skeletoned on first read (as of v5.11.27): a headings-only outline drops load-bearing prose, so docs always come back complete. A runtime tripwire auto-demotes a code cohort back to measure-only if its live edit-rate climbs.
 
-Disable serving (keep measurement): `TOKEN_OPTIMIZER_FIRST_READ_ACTIVE=0`. Disable entirely: `TOKEN_OPTIMIZER_FIRST_READ_SHADOW=0`. Both are also visible and toggleable via `tokopt v5 status` and the dashboard Manage tab.
+Disable serving (keep measurement): `TOKEN_OPTIMIZER_FIRST_READ_ACTIVE=0`. Disable entirely: `TOKEN_OPTIMIZER_FIRST_READ_SHADOW=0`. Both are also visible and toggleable via `tokopt v5 status` and the dashboard’s **Ajustes y salud** section.
 
 ### Bash Output Compression
 

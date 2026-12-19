@@ -99,7 +99,7 @@ func Assemble(c *Ctx, parts map[string]any) (pyx.Dict, error) {
 	}
 	snapshot, haveSnapshot := parts["snapshot"]
 	coach, haveCoach := parts["coach"]
-	if haveSnapshot && haveCoach {
+	if !c.PageOnly && haveSnapshot && haveCoach {
 		literals["claude_md_health"] = dbClaudeMDHealth(snapshot, coach)
 	}
 	data := pyx.Dict{}

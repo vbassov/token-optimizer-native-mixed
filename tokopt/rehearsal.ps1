@@ -614,14 +614,13 @@ function Set-ReleaseMarker($Sandbox) {
     Write-Text "$($Sandbox.Exe).digest" "$digest`n"
 }
 
-# The shipped file a case changes: 'go' is tokopt\main.go, 'asset' a file of
-# the first dbassets folder below tokopt\.
+# Exercise the embedded dashboard script. The analytics assets contain fonts only.
 function Get-ReleaseFile($Sandbox, [string]$Kind) {
     $sources = Join-Path $Sandbox.Plugin 'tokopt'
     if ($Kind -eq 'go') { return Join-Path $sources 'main.go' }
-    $assets = Get-ChildItem -LiteralPath $sources -Recurse -Directory -Filter 'dbassets' | Select-Object -First 1
-    if (-not $assets) { throw "no dbassets folder below $sources" }
-    (Get-ChildItem -LiteralPath $assets.FullName -File -Filter '*.js' | Select-Object -First 1).FullName
+    $scriptPath = Join-Path $sources 'internal/dashui/dbassets/dash.js'
+    if (-not (Test-Path -LiteralPath $scriptPath -PathType Leaf)) { throw "missing dashboard script $scriptPath" }
+    return $scriptPath
 }
 
 function Edit-ReleaseFile($Sandbox, [string]$Kind) {

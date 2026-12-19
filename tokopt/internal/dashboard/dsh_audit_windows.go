@@ -19,8 +19,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/report"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 
@@ -36,7 +34,7 @@ var dshAuditFiles = [][2]string{
 // dshCoordKeys are the model keys generate_dashboard computes like the
 // standalone build does (plus every savings.* fragment).
 var dshCoordKeys = []string{"runway", "snapshot", "plan", "trends", "health", "coach", "quality", "manage",
-	"hooks", "cache_health", "feature_health", "coverage_funnel", "holdout"}
+	"hooks", "cache_health", "feature_health", "archive_replacement_check", "session_turns"}
 
 func (r *dshRun) coordPath(o dshOpts) (int, string) {
 	c, why := dshContext()
@@ -124,6 +122,7 @@ func dshCoordPage(c *dbcore.Ctx, coord string) (html, version string, lines []st
 	if err != nil {
 		return "", "", nil, analytics.DshFallback(err)
 	}
+	c.PageOnly = true
 	built, err := analytics.DbBuild(c, dshUnitsFor(c, func(k string) bool {
 		return dbcore.InList(dshCoordKeys, k) || strings.HasPrefix(k, "savings.")
 	}))
@@ -178,7 +177,6 @@ func dshCoordPage(c *dbcore.Ctx, coord string) (html, version string, lines []st
 	if !placed {
 		savings = append(savings, pyx.DictItem{K: "lean_resume_carry", V: lean})
 	}
-	coverage := dshSet(report.CompressionCoverage(c, 30), "cohort_tripwire", cmdmisc.RpCohortTripwireState(c.SnapshotDir))
 
 	var planV any
 	autoPlan := false
@@ -198,9 +196,9 @@ func dshCoordPage(c *dbcore.Ctx, coord string) (html, version string, lines []st
 		{K: "runway", V: need("runway")}, {K: "snapshot", V: need("snapshot")}, {K: "audit", V: audit}, {K: "plan", V: planV},
 		{K: "trends", V: need("trends")}, {K: "health", V: need("health")}, {K: "coach", V: need("coach")},
 		{K: "quality", V: need("quality")}, {K: "manage", V: need("manage")}, {K: "hooks", V: need("hooks")},
-		{K: "savings", V: savings}, {K: "compression_coverage", V: coverage}, {K: "cache_health", V: need("cache_health")},
-		{K: "feature_health", V: need("feature_health")}, {K: "coverage_funnel", V: need("coverage_funnel")},
-		{K: "holdout", V: need("holdout")}, {K: "auto_plan", V: autoPlan}, {K: "generated_at", V: dbcore.ISOFormat(c.Now(), c.Loc)},
+		{K: "savings", V: savings}, {K: "cache_health", V: need("cache_health")},
+		{K: "feature_health", V: need("feature_health")}, {K: "archive_replacement_check", V: need("archive_replacement_check")},
+		{K: "session_turns", V: need("session_turns")}, {K: "auto_plan", V: autoPlan}, {K: "generated_at", V: dbcore.ISOFormat(c.Now(), c.Loc)},
 		{K: "version", V: version}, {K: "runtime", V: "claude"}, {K: "runtime_label", V: "Claude Code"},
 	}
 	dbcore.Sanitize(c, data) // the unit values are already sanitized: a no-op kept for the contract

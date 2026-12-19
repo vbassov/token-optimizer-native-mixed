@@ -33,7 +33,7 @@ const ring = (p: number, color: string, track: string, cold: boolean): string =>
  * colour-scheme query; the drawn colours are the light ones, the fallback.
  * Classes: k = ink stroke, kf = ink fill, t = track stroke, tf = track fill.
  */
-const DARK_STYLE = '<style>@media (prefers-color-scheme: dark){.k{stroke:#f3f1ea}.kf{fill:#f3f1ea}.t{stroke:#4b4a46}.tf{fill:#4b4a46}}</style>'
+const DARK_STYLE = '<style>@media (prefers-color-scheme: dark){.k{stroke:#f3f1ea}.kf{fill:#f3f1ea}.t{stroke:#4b4a46}.tf{fill:#4b4a46}.jade{color:#6acfb0}.blue{color:#9ebffe}.bad{color:#ff987e}.caution{color:#f3b76b}}</style>'
 
 function themed(svg: string, rootClass?: string): string {
   const open = svg.indexOf('>') + 1
@@ -43,14 +43,34 @@ function themed(svg: string, rootClass?: string): string {
 
 const esc = (v: string): string => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 
-/** A mark's ring or grade badge, as the artifact draws it: the colour lives here, the text stays ink. */
+// Keep each meter identifiable when slimFit drops its label. The clock counts
+// down, while the two quota rings fill as usage rises.
+function meter(mark: Mark, color: string, t: Tones): string {
+  const p = mark.ringPercent ?? 0
+  if (mark.id === 'context') {
+    return [0, 1, 2, 3].map(i => {
+      const y = 15 - i * 4
+      const width = Math.min(1, Math.max(0, p / 25 - i)) * 16
+      return `<rect class="tf" x="2" y="${y}" width="16" height="3" rx="1" fill="${t.track}"/>` +
+        (width ? `<rect x="2" y="${y}" width="${width.toFixed(2)}" height="3" rx="1" fill="${color}"/>` : '')
+    }).join('')
+  }
+  const face = ring(p, color, t.track, mark.tone === 'cold')
+  if (mark.id === 'cache') {
+    const hands = mark.tone === 'cold' ? 'M7 7l6 6m0-6-6 6' : 'M10 6.5V10l2.5 1.5'
+    return face + `<path class="k" d="${hands}" stroke="${t.ink}" stroke-width="1.5" stroke-linecap="round" fill="none"/>`
+  }
+  return face + `<text class="kf" x="10" y="13" text-anchor="middle" font-family="sans-serif" font-size="8" font-weight="700" fill="${t.ink}">${mark.id === 'fiveHour' ? '5h' : 'W'}</text>`
+}
+
 function markSvg(mark: Mark, t: Tones): string {
-  const color = toneColor(mark.tone, t)
+  const normal = { quality: '#147758', context: '#128579', cache: '#128579', fiveHour: '#718098', week: '#718098' }
+  const color = mark.tone === 'good' ? normal[mark.id] : toneColor(mark.tone, t)
   const right =
     mark.badge !== undefined
       ? `<rect x="1" y="1" width="18" height="18" rx="5"${mark.tone === 'none' ? ' class="tf"' : ''} fill="${mark.tone === 'none' ? t.track : color}"/>` +
         `<text x="10" y="14" text-anchor="middle" font-family="system-ui, sans-serif" font-size="11.5" font-weight="700" fill="${t.card}">${esc(mark.badge)}</text>`
-      : ring(mark.ringPercent ?? 0, color, t.track, mark.tone === 'cold')
+      : meter(mark, color, t)
   return themed(`<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" role="img" aria-label="${esc(mark.alt)}"><title>${esc(mark.alt)}</title>${right}</svg>`)
 }
 
@@ -138,6 +158,73 @@ type Line = {
   clip: boolean
 }
 
+/** The full panel uses a 270-degree dial, segmented session meters and continuous quota bars. */
+function panelGraphic(mark: Mark, t: Tones, width: number, height: number): string {
+  const limit = mark.id === 'fiveHour' || mark.id === 'week'
+  const tone = mark.tone === 'good' ? (limit ? 'blue' : 'jade') : mark.tone
+  const color = tone === 'blue' ? '#46669d' : tone === 'jade' ? '#14795f' : toneColor(tone, t)
+  const wrap = (body: string) => themed(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" color="${color}"><title>${esc(mark.alt)}</title>${body}</svg>`,
+    tone,
+  )
+  if (mark.id === 'quality') {
+    const score = Math.min(100, Math.max(0, Number(mark.value) || 0))
+    const arc = '<circle cx="21" cy="21" r="17" pathLength="100" fill="none" stroke-width="4" stroke-linecap="round" transform="rotate(135 21 21)"'
+    return wrap(
+      `${arc} class="t" stroke="${t.track}" stroke-dasharray="75 100"/>` +
+      (score ? `${arc} stroke="currentColor" stroke-dasharray="${score * 0.75} 100"/>` : '') +
+      `<text x="21" y="27" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="700" fill="currentColor">${esc(mark.badge ?? '--')}</text>`,
+    )
+  }
+  const fraction = (mark.ringPercent ?? 0) / 100
+  const count = limit ? 1 : 16
+  const step = width / count
+  const bar = limit ? step : step - 2
+  let body = ''
+  for (let i = 0; i < count; i++) {
+    const filled = Math.max(0, Math.min(1, fraction * count - i))
+    const rect = `<rect x="${i * step}" y="0" height="${height}" rx="${limit ? 2 : 1}"`
+    body += `${rect} class="tf" width="${bar}" fill="${t.track}"/>`
+    if (filled) body += `${rect} width="${(filled * bar).toFixed(2)}" fill="currentColor"/>`
+  }
+  return wrap(body)
+}
+
+function panelReading(D: Desktop, mark: Mark, t: Tones) {
+  const { Box, Text, Svg } = D
+  const picture = (width: number, height: number) => (
+    <Svg source={panelGraphic(mark, t, width, height)} alt={mark.alt} width={width} height={height} />
+  )
+  const value = <Text bold>{mark.value}</Text>
+  if (mark.id === 'quality') {
+    return (
+      <Box flexDirection="row" alignItems="center" columnGap={1}>
+        {picture(42, 42)}
+        <Box flexDirection="column"><Text>{mark.label}</Text>{value}</Box>
+      </Box>
+    )
+  }
+  if (mark.id === 'fiveHour' || mark.id === 'week') {
+    return (
+      <Box flexDirection="row" alignItems="center" columnGap={1}>
+        <Box width={7}><Text>{mark.label}</Text></Box>
+        {picture(88, 5)}
+        <Box width={4} alignItems="flex-end" flexDirection="column">{value}</Box>
+      </Box>
+    )
+  }
+  return (
+    <Box flexDirection="column">
+      <Box flexDirection="row" columnGap={1} alignItems="center">
+        {icon(D, mark.id === 'context' ? 'layers' : mark.tone === 'cold' ? 'cold' : 'clock', t.ink)}
+        <Text>{mark.label}</Text>
+        {value}
+      </Box>
+      {picture(96, 7)}
+    </Box>
+  )
+}
+
 /**
  * The band's one line: Clawd, the marks with their hover cards, then the savings text and the dashboard
  * link pushed to the right edge. Every item is a whole one: in a narrow window the line breaks between
@@ -146,20 +233,36 @@ type Line = {
  */
 function bandLine(D: Desktop, l: Line, t: Tones, on: Handlers) {
   const { Box, Text, Svg, Button } = D
-  const markBoxes = l.markList.map((mark, i) => (
-    <Box key={`mark-${mark.id}`} position="relative" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
-      <Svg source={markSvg(mark, t)} alt={mark.alt} width={20} height={20} />
-      <Text bold>{mark.value}</Text>
-      {/* Labelled, so nobody has to guess which number is which; only a slim line too narrow for the words drops them (the picture's alt names the mark). */}
-      {l.labels ? <Text>{mark.label}</Text> : ''}
-      {mark.suffix && !l.slim ? <Text>{`· ${mark.suffix}`}</Text> : ''}
-      {(() => {
-        // Matched by id, not position: a missing limit never shifts a card under the wrong mark.
-        const card = l.cardList.find(c => c.id === mark.id)
-        return card ? cardBox(D, card, i, t, on) : ''
-      })()}
-    </Box>
-  ))
+  const markBoxes: Kid[] = []
+  const limits: Kid[] = []
+  for (const mark of l.markList) {
+    const limit = mark.id === 'fiveHour' || mark.id === 'week'
+    const card = l.cardList.find(c => c.id === mark.id)
+    const singleRow = l.slim || limit
+    const target = limit && !l.slim ? limits : markBoxes
+    target.push(
+      <Box key={`mark-${mark.id}`} position="relative" flexDirection="row" alignItems="center" columnGap={1} flexShrink={0}>
+        {l.slim ? (
+          <Box flexDirection="row" columnGap={1} alignItems="center">
+            <Svg source={markSvg(mark, t)} alt={mark.alt} width={20} height={20} />
+            {l.labels ? <Text>{mark.label}</Text> : ''}
+            <Text bold>{mark.value}</Text>
+          </Box>
+        ) : panelReading(D, mark, t)}
+        {card ? cardBox(D, card, t, on, singleRow) : ''}
+      </Box>,
+    )
+  }
+  const price = l.markList.find(m => m.id === 'context')?.nextCall
+  if (!l.slim && price) {
+    markBoxes.push(
+      <Box key="next-call" flexDirection="column" flexShrink={0}>
+        <Text>Next call</Text>
+        <Text bold>{price}</Text>
+      </Box>,
+    )
+  }
+  if (limits.length) markBoxes.push(<Box key="limits" flexDirection="column" flexShrink={0}>{limits}</Box>)
   return (
     <Box key="line" flexDirection="row" flexWrap={l.slim ? 'nowrap' : 'wrap'} alignItems="center" columnGap={l.slim ? 2 : 3} rowGap={1}>
       {l.lead}
@@ -171,7 +274,7 @@ function bandLine(D: Desktop, l: Line, t: Tones, on: Handlers) {
       ) : (
         markBoxes
       )}
-      <Box key="end" flexDirection="row" alignItems="center" columnGap={2} flexGrow={1} flexShrink={l.slim ? 0 : 1} justifyContent="flex-end">
+      <Box key="end" flexDirection={l.slim ? 'row' : 'column'} alignItems={l.slim ? 'center' : 'flex-end'} columnGap={2} flexGrow={1} flexShrink={l.slim ? 0 : 1} justifyContent="flex-end">
         {l.tail}
         {l.savings !== null ? savingsLink(D, l.savings, t, on) : ''}
         <Button key="dashboard" plain label={l.slim ? '↗' : 'Dashboard ↗'} onPress={() => on.dashboard()} />
@@ -180,13 +283,13 @@ function bandLine(D: Desktop, l: Line, t: Tones, on: Handlers) {
   )
 }
 
-function cardBox(D: Desktop, card: Card, index: number, t: Tones, on: Handlers) {
+function cardBox(D: Desktop, card: Card, t: Tones, on: Handlers, singleRow: boolean) {
   const { Box, Text, Button } = D
-  const side = index < 2 ? { left: 0 } : { right: 0 }
+  const side = card.id === 'quality' || card.id === 'context' ? { left: 0 } : { right: 0 }
   return (
     <Box
       position="absolute"
-      bottom={1}
+      bottom={singleRow ? 1 : 2}
       {...side}
       display="none"
       hover={{ display: 'flex' }}

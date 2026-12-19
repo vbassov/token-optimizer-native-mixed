@@ -79,6 +79,7 @@ func dshGeneratePage(c *dbcore.Ctx, arm func()) (string, error) {
 		}
 		return c.DashboardPath, nil
 	}
+	c.PageOnly = true
 	built, err := DbBuild(c, nil)
 	if err != nil {
 		return "", DshFallback(err)

@@ -8,7 +8,7 @@
 import type { On } from 'claude-code'
 import { expect, mock } from 'claude-code/testing'
 
-import { test } from './world.ts'
+import { posix, test } from './world.ts'
 
 const HOME = '/home/me'
 const NOW_MS = Date.parse('2026-10-03T10:00:00Z')
@@ -38,7 +38,7 @@ type Stored = {
 const quality = (score: number, compactions: number) =>
   JSON.stringify({ resource_health: score, resource_health_grade: 'B', compactions, tool_calls: 12, last_checkpoint_epoch: NOW_MS / 1000 - 600 })
 
-const STATUS = JSON.stringify({
+const STATUS = {
   schema: 1,
   savings: { unit: 'tokens', session_tokens: 41_000, total_30d_tokens: 2_400_000, daily: [{ date: '2026-10-03', tokens: 900, usd: 0.01 }] },
   savings_state: 'fresh',
@@ -46,9 +46,10 @@ const STATUS = JSON.stringify({
   last_request_epoch: NOW_MS / 1000 - 30,
   cache_lifetime: '1h',
   last_checkpoint_epoch: NOW_MS / 1000 - 120,
-})
+}
 
 type World = {
+  statusQuality?: string
   sessionId: string
   autoCompactWindow?: string
   context?: { window: number; tokens: number; percent: number }
@@ -106,14 +107,14 @@ function stub(on: On, w: World) {
     },
   }))
   on('fs.list', (_, e) => {
-    if (e.path !== `${HOME}/.claude/plugins/data`) {
+    if (posix(e.path ?? '') !== `${HOME}/.claude/plugins/data`) {
       throw missing(e.path ?? '')
     }
 
     return { value: w.dataDirs.map(name => ({ name, kind: 'dir' as const, size: 0, mtimeMs: 0, isLink: false })) }
   })
   on('fs.stat', (_, e) => {
-    const file = w.files[e.path]
+    const file = w.files[posix(e.path)]
 
     if (!file) {
       throw missing(e.path)
@@ -122,7 +123,7 @@ function stub(on: On, w: World) {
     return { value: { kind: 'file' as const, size: file[1].length, mtimeMs: file[0], isLink: false } }
   })
   on('fs.read', (_, e) => {
-    const file = w.files[e.path]
+    const file = w.files[posix(e.path)]
 
     if (!file) {
       throw missing(e.path)
@@ -141,7 +142,8 @@ function stub(on: On, w: World) {
       throw new Error('process.run: timed out')
     }
 
-    return ok(STATUS)
+    // The binary resolves the freshest cache and returns its contents in the status payload.
+    return ok(JSON.stringify({ ...STATUS, quality: w.statusQuality ? JSON.parse(w.statusQuality) : null }))
   })
   // The session's named values, held in memory as the host would.
   on('state.get', (_, e) => {
@@ -161,10 +163,11 @@ function stub(on: On, w: World) {
 
 const START = { cwd: '/work/project', surface: 'desktop', isInteractive: true } as const
 
-test('the newer quality cache wins across the two storage directories', async ($, on) => {
-  const w = world({ dataDirs: ['token-optimizer-alexgreensh-token-optimizer', 'unrelated-plugin'] })
+test('the band uses the quality returned by status even with stale local data', async ($, on) => {
+  const w = withTokenOptimizer(world({ dataDirs: ['token-optimizer-alexgreensh-token-optimizer', 'unrelated-plugin'] }))
   w.files[`${LEGACY_DIR}/quality-cache-sess-1.json`] = [2000, quality(40, 0)]
   w.files[`${DATA_DIR}/quality-cache-sess-1.json`] = [5000, quality(81, 3)]
+  w.statusQuality = quality(81, 3)
   const clock = stub(on, w)
 
   await $.session.start(START)
@@ -174,7 +177,7 @@ test('the newer quality cache wins across the two storage directories', async ($
 })
 
 test('a clear re-keys the atom: the new session starts with nothing of the old one', async ($, on) => {
-  const w = withTokenOptimizer(world())
+  const w = withTokenOptimizer(world({ statusQuality: quality(77, 2) }))
   w.files[`${LEGACY_DIR}/quality-cache-sess-1.json`] = [1, quality(77, 2)]
   const clock = stub(on, w)
 

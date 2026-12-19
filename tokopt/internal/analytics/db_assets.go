@@ -1,6 +1,6 @@
 package analytics
 
-// db_assets.go: the page template, its renderer modules and fonts, embedded.
+// db_assets.go: local dashboard fonts, embedded.
 // The source digest (platform.SourceDigest in hook.go, tokopt/source-digest.sh) covers
 // dbassets/**, so an asset-only change gives a new release binary.
 
@@ -9,7 +9,7 @@ import (
 	"io/fs"
 )
 
-//go:embed dbassets
+//go:embed dbassets/fonts
 var dbAssetsFS embed.FS
 
 func DbAssets() fs.FS {

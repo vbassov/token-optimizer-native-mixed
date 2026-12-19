@@ -385,6 +385,7 @@ func dbTrendsQuery(c *dbcore.Ctx, db *platform.SQLDB, days int) pyx.Dict {
 				{K: "jsonl_path", V: jsonlPath},
 				{K: "topic", V: dbTrendsRaw(sr[17])},
 				{K: "project", V: dbTrendsProject(sr[18])},
+				{K: "model_costs", V: sl.byModel},
 				{K: "cost_usd", V: pyx.RoundN(pyx.Fl(sl.Cost), 4).Value()},
 				{K: "session_cost_usd", V: pyx.RoundN(priced.total, 4).Value()},
 				{K: "day_input_tokens", V: sl.in},
@@ -866,6 +867,7 @@ func dbTrendsSpentBasis(c *dbcore.Ctx, db *platform.SQLDB, days int) pyx.Dict {
 
 // DbTrendsSlice is one [date, cost, priced, unpriced, input, output] of _price_session_row.
 type DbTrendsSlice struct {
+	byModel                   pyx.Dict
 	Date                      string
 	Cost                      float64
 	Priced, Unpriced, in, out int64
@@ -994,6 +996,11 @@ func dbTrendsPriceRow(c *dbcore.Ctx, sr []any, tier string) dbTrendsPriced {
 		sl := DbTrendsSlice{Date: day, Cost: dbcore.PricingCostFromBreakdown(c, dayMB, tier, nil, nil)}
 		sl.Priced, sl.Unpriced = DbTrendsPriceBuckets(c, dayMB, tier)
 		for _, kv := range dayMB {
+			cost := sl.Cost
+			if len(dayMB) > 1 {
+				cost = dbcore.PricingCostFromBreakdown(c, pyx.Dict{kv}, tier, nil, nil)
+			}
+			sl.byModel = append(sl.byModel, pyx.DictItem{K: kv.K, V: cost})
 			p, ok := kv.V.(pyx.Dict)
 			if !ok {
 				continue

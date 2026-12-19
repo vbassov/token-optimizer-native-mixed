@@ -2,6 +2,7 @@
 // the drawing layer's Svg element. Pure.
 
 export const ICONS = {
+  layers: '<path d="M1 5l7-3 7 3-7 3zM1 8l7 3 7-3M1 11l7 3 7-3"/>',
   branch: '<circle cx="4" cy="3.5" r="1.6"></circle><circle cx="4" cy="12.5" r="1.6"></circle><circle cx="12" cy="5" r="1.6"></circle><path d="M4 5.1v5.8M12 6.6c0 2.6-4 2.2-6.6 4.2"></path>',
   clock: '<circle cx="8" cy="8" r="5.8"></circle><path d="M8 4.8V8l2.2 1.4"></path>',
   tool: '<path d="M10.2 2.2a3.2 3.2 0 0 0-3 4.3L2.6 11a1.4 1.4 0 0 0 2 2l4.6-4.6a3.2 3.2 0 0 0 4.2-3.7l-1.9 1.9-1.6-.4-.4-1.6 1.9-1.9a3.2 3.2 0 0 0-1.2-.5z"></path>',
@@ -20,6 +21,7 @@ export type IconName = keyof typeof ICONS
 
 /** Default alt text naming each icon, used when the caller passes none. */
 export const ICON_ALT: Record<IconName, string> = {
+  layers: 'Context layers',
   branch: 'Branch',
   clock: 'Clock',
   tool: 'Tool calls',

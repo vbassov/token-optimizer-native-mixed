@@ -25,6 +25,26 @@ hooks and commands, the dashboard daemon). `arch_test.go` lists the order
 and fails on an import that goes up it; each package's `doc.go` says what it
 owns.
 
+## Dashboard development
+
+Estudio (A1) is the only dashboard. `internal/dashui` converts analytics results into typed views. The templ components emit the four sections, SVG charts and loaded windows with one shared session ledger. Fonts, styles and interactions are embedded.
+
+Run `just dashboard` or `go generate ./internal/dashui` here after changing the template. Include `dashboard_templ.go` with the source. Regular builds use that file directly. Run `go test ./internal/dashui ./internal/analytics ./internal/dashboard` to check rendering and the API contract.
+
+### Dashboard action coverage
+
+| Inventory | Estudio |
+| --- | --- |
+| A1–A3 | Refresh, load history and inspect calls. Wait on busy jobs and poll their status. |
+| A4–A6 | Toggle features, archive or restore skills, enable or disable settings-managed MCP servers. Environment overrides and other MCP sources are read-only. |
+| A7–A8 | Health and token checks, savings on focus and every minute. The daemon reads the latest completed summary during background refresh. The interactive server computes a fresh response. |
+| A9–A13 | Focus a ranked fix, edit and copy the prompt with notes, review stale sessions and copy coach or hook commands. |
+| A16, A18, A19 | Copy diagnostics, retain the theme and jump to a day. |
+
+The redesign retires the duplicate bulk archive command (A14), coach shortcut (A15), bulk command bar (A17) and unimplemented pricing selector (A20). Fixes below $0.01 or, without a dollar estimate, below 100 tokens are hidden. Unquantified plan items remain available.
+
+A JSON trailer carries the savings summary used by `tokopt next` and the daemon. It excludes the session ledger. Older snapshots remain readable by `next` until regeneration.
+
 ## Hooks
 
 Each command in `hooks/hooks.json` runs `tokopt/bin/tokopt.exe hook --root

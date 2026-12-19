@@ -109,6 +109,9 @@ func DbBuild(c *dbcore.Ctx, only []string) (*DbBuilt, error) {
 	built := &DbBuilt{Units: map[string][]string{}, Failed: map[string]string{}}
 	parts := map[string]any{}
 	for _, id := range ids {
+		if c.PageOnly && (id == "small-memory" || id == "small-ttl") {
+			continue
+		}
 		r := c.Run(id)
 		if r.Err != nil {
 			built.Failed[id] = r.Err.Error()
@@ -183,6 +186,7 @@ func dbGeneratePage(c *dbcore.Ctx) (string, error) {
 		}
 		return c.DashboardPath, nil
 	}
+	c.PageOnly = true
 	built, err := DbBuild(c, nil)
 	if err != nil {
 		return "", err

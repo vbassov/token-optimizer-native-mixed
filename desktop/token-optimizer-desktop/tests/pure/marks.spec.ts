@@ -41,23 +41,23 @@ const withRates = (over: Parameters<typeof snap>[0] = {}) => {
 }
 const contextMark = (s: ReturnType<typeof snap>) => marks(s, TZ).find((m) => m.id === 'context')!
 
-test('the context mark carries the next call\'s price as its suffix when the rates and the context are known', () => {
-  assert.equal(contextMark(withRates()).suffix, '≈ $0.33/call')
+test('the context mark carries the next call\'s price when the rates and the context are known', () => {
+  assert.equal(contextMark(withRates()).nextCall, '≈ $0.33')
   // A cold cache writes the context instead of reading it.
-  assert.equal(contextMark(withRates({ cache: { state: 'cold', secondsLeft: 0, lifetime: 3600, measured: true, tokensAtStake: 340_000 } })).suffix, '≈ $2.1/call')
+  assert.equal(contextMark(withRates({ cache: { state: 'cold', secondsLeft: 0, lifetime: 3600, measured: true, tokensAtStake: 340_000 } })).nextCall, '≈ $2.1')
   // The label itself is untouched.
   assert.equal(contextMark(withRates()).label, 'context')
 })
 
-test('no suffix without rates, without a context size, or when the cost is switched off', () => {
-  assert.equal(contextMark(snap()).suffix, undefined)
-  assert.equal(contextMark(withRates({ contextTokens: null })).suffix, undefined)
-  assert.equal(contextMark(withRates({ contextTokens: 0 })).suffix, undefined)
-  assert.equal(contextMark(withRates({ showTurnCost: false })).suffix, undefined)
-  assert.equal(contextMark(withRates({ showTurnCost: true })).suffix, '≈ $0.33/call')
-  assert.equal(contextMark(withRates({ quality: null })).suffix, undefined)
+test('no price without rates, without a context size, or when the cost is switched off', () => {
+  assert.equal(contextMark(snap()).nextCall, undefined)
+  assert.equal(contextMark(withRates({ contextTokens: null })).nextCall, undefined)
+  assert.equal(contextMark(withRates({ contextTokens: 0 })).nextCall, undefined)
+  assert.equal(contextMark(withRates({ showTurnCost: false })).nextCall, undefined)
+  assert.equal(contextMark(withRates({ showTurnCost: true })).nextCall, '≈ $0.33')
+  assert.equal(contextMark(withRates({ quality: null })).nextCall, undefined)
   // Only the context mark has one.
-  for (const m of marks(withRates(), TZ)) if (m.id !== 'context') assert.equal(m.suffix, undefined, m.id)
+  for (const m of marks(withRates(), TZ)) if (m.id !== 'context') assert.equal(m.nextCall, undefined, m.id)
 })
 
 test('quality missing: the mark shows "--"', () => {

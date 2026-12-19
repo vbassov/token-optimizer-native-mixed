@@ -344,8 +344,6 @@ export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toas
   on('config.list', async () => {
     return { value: [{ key: 'theme', label: 'Theme', kind: 'choice', value: w.theme, provider: { plugin: 'engine', tier: 'core' } }] as never }
   })
-  // The test engine hands a Windows host its paths as C:\home\me\..., while the world's files are keyed in POSIX form.
-  const posix = (path: string) => path.replace(/\\/g, '/').replace(/^[A-Za-z]:(?=\/)/, '')
   on('fs.stat', (_, e) => {
     const file = w.files[posix(e.path)]
     if (!file) throw missing(e.path)
@@ -477,3 +475,6 @@ export function stub(on: On, patch: Partial<Omit<World, 'clock' | 'runs' | 'toas
 
   return w
 }
+
+// Windows engine paths include a drive and backslashes. Fixtures use POSIX keys.
+export const posix = (path: string) => path.replace(/\\/g, '/').replace(/^[A-Za-z]:(?=\/)/, '')

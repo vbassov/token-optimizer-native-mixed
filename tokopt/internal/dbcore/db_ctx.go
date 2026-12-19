@@ -19,6 +19,7 @@ import (
 )
 
 type Ctx struct {
+	PageOnly                     bool // Skip legacy report-only work when rendering HTML.
 	Home, ClaudeDir, SnapshotDir string
 	RuntimeDir                   string // measure.RUNTIME_DIR (Claude Code: the claude dir)
 	PluginData                   string // "" = None

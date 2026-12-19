@@ -1,0 +1,308 @@
+package dashui
+
+import "fmt"
+
+templ icon(key string) {
+	<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d={ icons[key] }></path></svg>
+}
+
+templ spark(points, label string) {
+	if points!="" {
+		<svg class="spark" viewBox="0 0 100 30"><title>{ label }</title><polyline points={ points } fill="none" stroke="currentColor" stroke-width="2"></polyline></svg>
+	}
+}
+
+templ gauge(m meter) {
+	<div class="gauge" data-meter={ m.Key }>
+		<div class="pair"><span class="label">{ m.Label }</span><b>{ m.Value }</b></div>
+		<svg class="track" width="100%" height="7"><title>{ m.Label+" · "+m.Value }</title><rect height="7" width={ m.Width + "%" } rx="3"></rect></svg>
+	</div>
+}
+
+templ items(a []item) {
+	if len(a)==0 {
+		<p class="smallprint">Sin registros disponibles.</p>
+	}
+	for _,r:=range a {
+		<div class="line">
+			<div class="grow"><strong>{ r.Title }</strong><small>{ r.Detail }</small></div><b class="amount">{ r.Value }</b>
+			if r.Command!="" {
+				<button class="outline" data-copy={ r.Command }>Ver comando</button>
+			}
+		</div>
+	}
+}
+
+templ plot(w window) {
+	<svg class="histogram" viewBox="0 0 1000 160" preserveAspectRatio="none">
+		<title>{ "Gasto diario · "+w.Cost }</title>
+		for _,c:=range w.Columns {
+			<a href="#spend" data-jump={ c.Key } aria-label={ c.Label }>
+				<title>{ c.Label }</title>
+				<rect x={ c.X } y={ c.Y } width={ c.Width } height={ c.Height } rx="3"></rect>
+			</a>
+		}
+	</svg>
+	<div class="row"><small>{ w.First }</small><small>{ w.Last }</small></div>
+}
+
+templ chart(p page, home bool) {
+	<div class="card">
+		<div class="row">
+			<h2>Gasto diario</h2>
+			<div class="segmented">
+				for _,id:=range []string{"7","14","30","90","180","all"} {
+					if !home||id=="7"||id=="14"||id=="30" {
+						<button data-period={ id }>
+							if id=="all" {
+								Todo
+							} else {
+								{ id+" d" }
+							}
+						</button>
+					}
+				}
+			</div>
+		</div>
+		for _,w:=range p.Windows {
+			if !home||w.ID=="7"||w.ID=="14"||w.ID=="30"||len(p.Windows)==1 {
+				<div data-window={ w.ID } data-first={ w.First } hidden>
+					<div class="row"><div class="big">{ w.Cost }</div><span class="green">{ w.Hint }</span></div>
+					@plot(w)
+					if !home {
+						<details open>
+							<summary>Coste por modelo</summary>
+							if len(w.Models)>0 {
+								<svg class="shares" width="100%" height="12">
+									for _,m:=range w.Models {
+										<rect x={ m.Offset } width={ m.Width + "%" } height="12"><title>{ m.Label+" · "+m.Value }</title></rect>
+									}
+								</svg>
+							}
+							for _,m:=range w.Models {
+								@gauge(m)
+							}
+						</details>
+					}
+				</div>
+			}
+		}
+		if home {
+			<a class="link" href="#spend">Ver el desglose →</a>
+		}
+	</div>
+}
+
+templ today(p page) {
+	<div class="kpis">
+		for _,s:=range p.Stats {
+			<div class="stat"><span class="label">@icon(s.Command)<span>{ s.Title }</span></span><div class="number" data-stat={ s.Command }>{ s.Value }</div><small>{ s.Detail }</small></div>
+		}
+	</div>
+	<section class="panel" aria-label="Indicadores">
+		<div class="inline quality">
+			<svg class="dial" viewBox="0 0 60 52"><title>{ "Calidad "+p.Grade }</title><g fill="none" stroke-width="5" stroke-linecap="round" transform="rotate(135 30 28)"><circle cx="30" cy="28" r="23" pathLength="100" stroke="var(--soft)" stroke-dasharray="75 100"></circle><circle cx="30" cy="28" r="23" pathLength="100" stroke={ p.Color } stroke-dasharray={ p.Arc }></circle></g><text x="30" y="35" text-anchor="middle" font-size="21" fill={ p.Color }>{ p.Grade }</text></svg>
+			<div><span class="label">Calidad</span><span class="big">{ p.Score }</span><small>/ 100</small></div>
+		</div>
+		@gauge(p.Meters[0])
+		@gauge(p.Meters[1])
+		<div class="quota">
+			for _,m:=range p.Meters[2:] {
+				<div class="pair" data-meter={ m.Key }><span>{ m.Label }</span><svg class="track" width="100%" height="7"><title>{ m.Value }</title><rect height="7" width={ m.Width + "%" } rx="3"></rect></svg><b>{ m.Value }</b></div>
+			}
+		</div>
+	</section>
+	<div class="grid">
+		<div class="stack">
+			@chart(p, true)
+			<div class="card">
+				<div class="row">
+					<h2>Sesiones abiertas</h2>
+					if p.Stale {
+						<button class="outline" data-copy="tokopt kill-stale --hours 24 --dry-run">Revisar inactivas</button>
+					}
+				</div>
+				<div class="sessions">@items(p.Running)</div>
+			</div>
+		</div>
+		<div class="stack">
+			<div class="card">
+				<div class="row"><h2>Prioridades</h2><a class="link" href="#fix">Ver todas →</a></div>
+				if len(p.Fixes)==0 {
+					<p>Sin ajustes pendientes.</p>
+				}
+				for _,r:=range p.Fixes[:min(3,len(p.Fixes))] {
+					<a class="line" href="#fix"><span class="avatar warm">@icon("fix")</span><span class="grow">{ r.Title }</span><b class="green">{ r.Value }</b></a>
+				}
+			</div>
+			<div class="card">
+				<div class="row"><h2>Última sesión</h2>@spark(p.QualityTrend, "Calidad diaria")</div>
+				<strong>{ p.Drag }</strong>
+				<p>{ p.Waste }</p>
+				<details>
+					<summary>Seis señales de calidad</summary>
+					for _,m:=range p.Signals {
+						@gauge(m)
+					}
+				</details>
+			</div>
+			<div class="card"><strong id="weekly" data-gain={ p.Gain }>{ p.Weekly }</strong><details><summary>Cómo se estima la cuota</summary><p>Se supone que la cuota varía en proporción al coste de API. Las horas indican capacidad equivalente en una semana de 168 horas.</p></details></div>
+		</div>
+	</div>
+}
+
+templ spend(p page) {
+	<div class="row"><p>{ "Historial completo · "+p.Lifetime }</p><button id="load" class="outline" disabled>Cargar todo el historial</button></div>
+	@chart(p, false)
+	<div class="card">
+		<div class="row"><h2>Historial diario</h2><input aria-label="Ir a la fecha" type="date" id="jump" max={ p.Date }/></div>
+		<div class="ledger">
+			<div class="day"><small>Fecha</small><small>Sesiones</small><small>Gasto</small></div>
+			for _,d:=range p.Days {
+				<details data-day={ d.Key }>
+					<summary class="day"><span>{ d.Label }</span><span>{ d.Count }</span><b>{ d.Cost }</b></summary>
+					if len(d.Sessions)==0 {
+						<small>Sin sesiones registradas.</small>
+					}
+					for _,s:=range d.Sessions {
+						<details class="session">
+							<summary>{ s.Topic+" · "+s.Cost }</summary>
+							<p>{ s.Meta }</p>
+							if len(s.Turns)>0 {
+								@items(s.Turns)
+							} else if s.Path!="" {
+								<button data-turns={ s.Path } class="outline" disabled>Cargar llamadas</button>
+							} else {
+								<small>Sin llamadas disponibles.</small>
+							}
+						</details>
+					}
+				</details>
+			}
+		</div>
+		for _,w:=range p.Windows {
+			<div data-total={ w.ID } class="day"><strong>Total</strong><strong>{ w.Count }</strong><strong>{ w.Cost }</strong></div>
+		}
+	</div>
+	<div class="grid equal">
+		<div class="card"><div class="row"><h2>Subagentes</h2><span class="badge">{ p.AgentShare }</span></div>@items(p.Agents)</div>
+		<div class="card"><h2>Prompts más caros</h2>@items(p.Prompts)</div>
+	</div>
+	<div class="card">
+		<div class="row"><h2>Tokens evitados</h2><span class="big green">{ p.TokenTotal }</span></div>
+		<details><summary>Cómo se calcula</summary><p>Se mide cuánto contexto se retiró antes de enviarlo.</p><p>Se suma la salida que el modelo evitó generar.</p><p>Se añaden las recargas de contexto evitadas.</p>@items(p.Ledger)</details>
+	</div>
+}
+
+templ fixes(p page) {
+	<div class="grid">
+		<div class="card">
+			<div class="row"><h2>Oportunidades</h2><button id="prompt" class="primary" disabled>Preparar prompt</button></div>
+			if len(p.Fixes)==0 {
+				<p>Sin ajustes pendientes.</p>
+			}
+			for _,r:=range p.Fixes {
+				<div class="line">
+					<input type="checkbox" aria-label={ r.Title } data-fix={ join(r.Title, r.Detail, r.Command) }/>
+					<div class="grow"><strong>{ r.Title }</strong><small>{ r.Detail }</small></div><b class="green">{ r.Value }</b>
+					<button class="outline" data-copy={ or(r.Command, join(r.Title, r.Detail)) } aria-label="Copiar recomendación">@icon("copy")</button>
+				</div>
+			}
+		</div>
+		<div class="stack">
+			<div class="card">
+				<h2>Coste de arranque</h2>
+				for _,m:=range p.Overhead {
+					@gauge(m)
+				}
+				<details><summary>{ "Antes del primer mensaje · "+or(p.Context,"—") }</summary>@spark(p.Trend, "Mediana mensual de tokens")</details>
+			</div>
+			<div class="card"><div class="row"><h2>Skills sin uso</h2><a href="#settings" class="link">Gestionar →</a></div>@items(p.Unused)</div>
+		</div>
+	</div>
+}
+
+templ controls(a []control) {
+	for _,r:=range a {
+		<div class="line" data-kind={ r.Kind }>
+			<div class="grow">
+				<strong>{ r.Label }</strong>
+				<small>
+					if r.Kind!="feature" {
+						{ r.Kind+" · " }
+					}
+					{ r.Hint }
+				</small>
+				if r.Description!="" {
+					<details><summary>Detalles</summary><p>{ r.Description }</p></details>
+				}
+			</div>
+			if r.Locked {
+				<small>Solo lectura</small>
+			} else {
+				<button class="switch" role="switch" aria-label={ r.Label } aria-checked={ fmt.Sprint(r.Enabled) } data-name={ r.Name } disabled></button>
+			}
+		</div>
+	}
+}
+
+templ settings(p page) {
+	<p id="restart" class="callout" hidden>Reinicia Claude Code para aplicar los cambios.</p>
+	for _,warning:=range p.Warnings {
+		<p class="callout">{ warning }</p>
+	}
+	<p>{ p.Coverage }</p>
+	<div class="grid equal">
+		<div class="stack">
+			<div class="card"><h2>Compresión</h2>@controls(p.Controls)</div>
+			<div class="card"><h2>Hooks</h2>@items(p.Hooks)</div>
+		</div>
+		<div class="card"><div class="row"><h2>Skills y MCP</h2><select id="filter" aria-label="Filtrar recursos"><option value="">Todo</option><option value="Skill">Skills</option><option>MCP</option></select></div>@controls(p.Resources)</div>
+	</div>
+}
+
+templ dashboard(p page) {
+	<!DOCTYPE html>
+	<html lang="es">
+		<head>
+			<meta charset="utf-8"/>
+			<meta name="viewport" content="width=device-width,initial-scale=1"/>
+			<title>Token Optimizer · Estudio</title>
+			@templ.Raw("<style>" + p.Fonts + css + "</style>")
+		</head>
+		<body>
+			<div class="shell">
+				<aside>
+					<div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#d97757"></rect><path d="M8 21v-7m5 9V9m6 14V12m5 6v-8" stroke="#fff7ef" stroke-width="3" stroke-linecap="round"></path></svg>Token Optimizer</div>
+					<nav aria-label="Secciones">
+						for _,t:=range p.Tabs {
+							<a href={ "#" + t.ID } data-tab={ t.ID } data-hint={ t.Hint }>@icon(t.Icon)<span>{ t.Label }</span></a>
+						}
+					</nav>
+					<div class="asidefoot"><small id="connection">Vista local</small><small>{ "Claude Code · "+p.Version }</small></div>
+				</aside>
+				<main>
+					<div class="head">
+						<div><h1 id="title">Hoy</h1><p id="subtitle">{ p.Tabs[0].Hint }</p></div>
+						<div class="tools"><small>{ join(p.Generated,p.Version) }</small><button class="outline" id="refresh" disabled>@icon("refresh") Actualizar</button><button class="outline" aria-label="Cambiar tema" id="theme">@icon("moon")</button></div>
+					</div>
+					<p id="progress" role="status"></p>
+					<div id="error" class="callout" role="alert" hidden><p></p><button data-copy={ "Token Optimizer " + p.Version + " · " + p.Generated }>Copiar diagnóstico</button><a class="link" href="https://github.com/vbassov/token-optimizer-native-mixed/issues" target="_blank" rel="noopener noreferrer">Informar de un problema ↗</a></div>
+					<section id="today" class="stack">@today(p)</section>
+					<section id="spend" class="stack" hidden>@spend(p)</section>
+					<section id="fix" class="stack" hidden>@fixes(p)</section>
+					<section id="settings" class="stack" hidden>@settings(p)</section>
+					<footer>Token Optimizer · Basado en el proyecto de Alex Greenshpun</footer>
+				</main>
+			</div>
+			<dialog id="modal">
+				<div class="head"><h2>Vista previa</h2><button id="close" aria-label="Cerrar">@icon("close")</button></div>
+				<textarea aria-label="Texto para copiar" rows="8"></textarea><label id="notes">Notas adicionales<textarea rows="3"></textarea></label>
+				<div class="row"><span id="message" role="status"></span><button class="primary" id="copy">Copiar</button></div>
+			</dialog>
+			<div id="toast" role="status"></div>
+			@templ.Raw(SummaryMarker + p.Summary + "</script>")
+			@templ.Raw("<script>" + script + "</script>")
+		</body>
+	</html>
+}

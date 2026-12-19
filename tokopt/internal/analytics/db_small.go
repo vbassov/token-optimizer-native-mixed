@@ -39,12 +39,16 @@ func init() {
 }
 
 func dbSmallBuild(c *dbcore.Ctx) (pyx.Dict, error) {
+	var coverage, holdout any
+	if !c.PageOnly {
+		coverage, holdout = dbSmallCoverage(c), dbSmallHoldout(c)
+	}
 	tier := DbSmallPricingTier(c)
 	return pyx.Dict{
 		{K: "archive_replacement_check", V: DbSmallArchiveCheck(c)},
 		{K: "feature_health", V: dbSmallFeatureHealth(c)},
-		{K: "coverage_funnel", V: dbSmallCoverage(c)},
-		{K: "holdout", V: dbSmallHoldout(c)},
+		{K: "coverage_funnel", V: coverage},
+		{K: "holdout", V: holdout},
 		{K: "pricing_tier", V: tier},
 		{K: "pricing_tier_label", V: DbSmallPricingTierLabel(tier)},
 	}, nil

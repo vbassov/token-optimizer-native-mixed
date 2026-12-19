@@ -42,6 +42,8 @@ jobs:
         with:
           go-version-file: tokopt/go.mod
           cache-dependency-path: tokopt/go.sum
+      - name: Check generated dashboard
+        run: go generate ./internal/dashui && git diff --exit-code -- internal/dashui/dashboard_templ.go
       - name: gofmt
         run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
       - name: vet

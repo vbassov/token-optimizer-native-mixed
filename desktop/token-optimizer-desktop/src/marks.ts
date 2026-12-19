@@ -27,8 +27,8 @@ export type Mark = {
   badge?: string
   /** Alt text naming the state. */
   alt: string
-  /** What follows the label, "≈ $0.33/call" after the context mark's word. */
-  suffix?: string
+  /** The full panel gives the estimated cost its own column when rates are known. */
+  nextCall?: string
 }
 
 /** A hover card: title, then "What it means:" (`means`) and "What to do:" (`todo`), then action buttons. */
@@ -152,7 +152,7 @@ export function marks(s: Snapshot, opts: FormatOptions = {}): Mark[] {
           tone: fillTone(p),
           ringPercent: clamp(p),
           alt: `Context ${Math.round(p)}% full`,
-          ...(price !== null ? { suffix: `≈ ${usdLabel(price)}/call` } : {}),
+          ...(price !== null ? { nextCall: `≈ ${usdLabel(price)}` } : {}),
         }
       : { id: 'context', icon: 'gauge', value: '--', label: 'context', tone: 'none', ringPercent: 0, alt: 'Context fill not reported yet' }
 

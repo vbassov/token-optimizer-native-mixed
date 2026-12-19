@@ -23,7 +23,7 @@ var layers = []string{
 	// L4 features
 	"settings", "checkpoint", "codemap", "keepwarm", "ledger",
 	// L5 collect and the dashboard build
-	"collect", "analytics",
+	"collect", "dashui", "analytics",
 	// L6 hooks
 	"hooks/posttool", "hooks/preread", "hooks/misc", "hooks/prompt", "hooks/sessionstart",
 	// L6 commands

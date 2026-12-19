@@ -495,6 +495,9 @@ func dbCoachCostlyPrompts(c *dbcore.Ctx, e *store.ColEnv, path, tier string, top
 					pyx.DictItem{K: "cache_create", V: cc},
 					pyx.DictItem{K: "cost_usd", V: pyx.RoundN(pyx.Fl(cost), 4).Value()},
 					pyx.DictItem{K: "model", V: norm})
+				if c.PageOnly {
+					pending = append(pending, pyx.DictItem{K: "session_key", V: dbTrendsSessionKey(path)})
+				}
 				prompts = append(prompts, pending)
 			}
 			pending = nil

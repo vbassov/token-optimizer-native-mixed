@@ -47,7 +47,9 @@ func dbManageBuild(c *dbcore.Ctx) (pyx.Dict, error) {
 	var manage, rec pyx.Dict
 	if settingspkg.SsStructCatch(func() {
 		manage = dbManageData(sc, comps)
-		rec = dbManageV5Recommendation(DmV5Status(sc))
+		if !c.PageOnly {
+			rec = dbManageV5Recommendation(DmV5Status(sc))
+		}
 	}) {
 		pyx.Fail("db_manage_raised")
 	}

@@ -3,6 +3,7 @@ module github.com/vbassov/token-optimizer-native-mixed/tokopt
 go 1.27
 
 require (
+	github.com/a-h/templ v0.3.1118
 	github.com/dlclark/regexp2 v1.12.0
 	github.com/dlclark/regexp2/v2 v2.14.0
 	github.com/goccy/go-json v0.12.0

@@ -20,10 +20,10 @@ import (
 	"strings"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	cmdmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/commands/misc"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dashui"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -92,21 +92,12 @@ func avNextCachedSummary(x *analytics.AvCtx) (pyx.Dict, any) {
 	now := avPyTime()
 	if st, err := os.Stat(x.Db.DashboardPath); err == nil {
 		stamp := avStMtime(st)
-		if st.Size() <= avNextMaxSummaryBytes && -avNextMtimeSkew <= now-stamp && now-stamp < 86400 {
-			if data, err := os.ReadFile(x.Db.DashboardPath); err == nil && utf8.Valid(data) {
-				html := analytics.SsPyText(data)
-				const marker = "window.__TOKEN_DATA__ = "
-				if i := strings.Index(html, marker); i >= 0 {
-					p := &pyx.JSONParser{S: []rune(html[i+len(marker):])}
-					v, err := p.Value()
-					if err == pyx.ErrPyJSONUnsure {
-						pyx.Fail("dashboard data this port does not judge")
-					}
-					if d, ok := v.(pyx.Dict); err == nil && ok {
-						if s, ok := pyx.DictGetOr(d, "savings", nil).(pyx.Dict); ok && avEqInt(pyx.DictGetOr(s, "period_days", nil), 30) {
-							found = append(found, fresh{stamp, s})
-						}
-					}
+		if -avNextMtimeSkew <= now-stamp && now-stamp < 86400 {
+			if file, err := os.Open(x.Db.DashboardPath); err == nil {
+				d := dashui.ReadSummary(file, st.Size(), true)
+				file.Close()
+				if s, ok := pyx.DictGetOr(d, "savings", nil).(pyx.Dict); ok && avEqInt(pyx.DictGetOr(s, "period_days", nil), 30) {
+					found = append(found, fresh{stamp, s})
 				}
 			}
 		}

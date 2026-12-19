@@ -23,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dashui"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 )
@@ -331,7 +332,7 @@ func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
 		s.jsonResponse(w, r, 200, pyx.Dict{{K: "ok", V: true}, {K: "server", V: "token-optimizer-daemon"}, {K: "version", V: s.cfg.Version}})
 		return
 	}
-	if clean == "api/token" {
+	if clean == "api/token" || clean == "api/savings" {
 		// A loopback peer (network mode), then a localhost Host and no Origin
 		// or a localhost one, in both modes: a loopback client alone proves
 		// nothing, since a local browser or proxy connects from loopback for
@@ -342,6 +343,25 @@ func (s *dmServer) serveOrRedirect(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 		if (origin != "" && !dmIsLocalhostOrigin(origin)) || !dmIsLocalhostHost(r.Host) {
 			s.sendError(w, r, 403, "Forbidden")
+			return
+		}
+		if clean == "api/savings" {
+			// Reuse the daemon's guarded background refresh. The analytics
+			// builder owns process globals and must not run in HTTP workers.
+			if r.Method == http.MethodGet {
+				s.maybeRefreshDashboard()
+			}
+			file, err := platform.OpenFileShared(s.cfg.Dashboard)
+			if err == nil {
+				defer file.Close()
+				if st, err := file.Stat(); err == nil && st.Mode().IsRegular() {
+					if data := dashui.ReadSummary(file, st.Size(), false); data != nil {
+						s.jsonResponse(w, r, 200, data)
+						return
+					}
+				}
+			}
+			s.jsonResponse(w, r, 503, pyx.Dict{{K: "ok", V: false}})
 			return
 		}
 		s.jsonResponse(w, r, 200, pyx.Dict{{K: "token", V: s.readToken()}})

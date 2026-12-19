@@ -118,6 +118,9 @@ func DbTrendsCollectData(c *dbcore.Ctx, days int) any {
 	if res := dbTrendsFromDB(c, days); res != nil {
 		fcc := dbTrendsFirstCallContext(c)
 		res = quality.JsonObjSet(res, "first_call_context", fcc)
+		if c.PageOnly {
+			return res
+		}
 		res = quality.JsonObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
 		var steps pyx.Dict
 		if dbTrendsTry(func() { steps = dbTrendsSetupSteps(c) }) == "" {
@@ -128,6 +131,9 @@ func DbTrendsCollectData(c *dbcore.Ctx, days int) any {
 		return res
 	}
 	if res := dbTrendsFromJSONL(c, days); res != nil {
+		if c.PageOnly {
+			return res
+		}
 		return quality.JsonObjSet(res, "git_commits", dbTrendsGitCommits(c, days))
 	}
 	return nil

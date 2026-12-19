@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Desktop app
+
+- Panel is the default full-size band. A quality dial, context and cache meters, and stacked five-hour and weekly limits keep each reading together as the window narrows. The compact view and hover actions remain available.
+
+### Dashboard
+
+- Estudio replaces the classic dashboard. **Hoy** brings together savings, estimated spend, quota, quality and running sessions. **Gasto** breaks down costs by day, model, session and call.
+- **Qué arreglar** ranks opportunities and lets you combine selected fixes into an editable prompt. **Ajustes y salud** groups compression settings, skills, MCP servers, hooks and tracking warnings. Servers outside settings.json show their origin and are read-only.
+- Go and templ render the sections, charts and loaded time ranges in one standalone HTML file. The local server can fetch additional history and calls, regenerate the page and apply settings.
+- The daemon now serves the latest completed savings summary while a refresh runs. The dashboard also recognizes plain checklist items in optimization plans.
+
 ## [6.3.0] - 2026-12-15
 
 ### Desktop app

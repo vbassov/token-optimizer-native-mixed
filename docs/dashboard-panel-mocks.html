@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Optimizer · Estudio de dashboard</title>
+<style>
+*{box-sizing:border-box}
+body{--bg:#f7f6f1;--paper:#fffefa;--rail:#efeee7;--ink:#2c2b26;--dim:#706e64;--edge:#e2e0d7;--brick:#ae4e30;--clay:#d97757;--wash:#faece4;--jade:#18745e;--mint:#e2f2e9;--blue:#456692;--soft:#ebeae2;--radius:16px;--pad:22px;--gap:18px;margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+body.dark{color-scheme:dark;--bg:#20211e;--rail:#262722;--paper:#2b2c28;--ink:#f6f3ea;--dim:#bdbbb2;--edge:#44453d;--brick:#ffa486;--wash:#49352c;--jade:#78d7b4;--mint:#213f35;--blue:#91b3e4;--soft:#41423b}
+button,input,select,textarea{font:inherit;color:inherit}
+button,select,summary,input[type=checkbox]{cursor:pointer}
+button,select{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:none;border:1px solid transparent;border-radius:8px;padding:8px 12px;line-height:1.3}
+button:hover,summary:hover{color:var(--brick);background:var(--wash)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,summary:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+button svg,nav svg,.label svg,.badge svg,.avatar svg,.inline svg{width:17px;height:17px;flex:none}
+a{text-decoration:none;color:inherit}
+h1,h2,h3,p{margin:0}
+h1,h2,.brand,.number,.big{font-family:Georgia,serif;font-weight:400}
+h1{font-size:42px;line-height:1.08;letter-spacing:-1.6px}
+h2{font-size:22px;line-height:1.25;letter-spacing:-.55px}
+h3{font-size:14px;font-weight:600}
+p,.dim,small,.label{color:var(--dim)}
+small,.tiny{font-size:12px}
+b,strong{font-weight:650}
+hr{border:0;border-top:1px solid var(--edge);margin:18px 0}
+.row,.inline,.label,.badge,.brand,.tools,.chooser,.top,.head,.pair,.tabs{display:flex;align-items:center;gap:10px}
+.row,.head,.pair,.top{justify-content:space-between}
+.row,.head,.pair,.tools,.chooser,.tabs{flex-wrap:wrap}
+.inline{gap:7px}
+.stack{display:grid;align-content:start;gap:var(--gap);min-width:0}
+.grow{flex:1;min-width:0}
+.green{color:var(--jade)}
+.orange{color:var(--brick)}
+.blue{color:var(--blue)}
+.vtag,.eyebrow{font:600 11px/1.35 Consolas,monospace;text-transform:uppercase;letter-spacing:1.35px}
+.eyebrow{color:var(--brick)}
+.chooser{padding:8px 3%;background:#242520;color:#eae8de;justify-content:center;gap:22px}
+.chooser .vtag{color:#e3ab94}
+.chooser .tabs{gap:3px}
+.chooser button{font-size:13px;color:#deded4;padding:6px 14px}
+.chooser button:hover{background:#393a34}
+.chooser button[aria-pressed=true]{background:#fbefe7;color:#7b331f;font-weight:600}
+.chooser small{color:#c9c7bc}
+.shell{display:grid;grid-template-columns:218px minmax(0,1fr);min-height:calc(100vh - 48px)}
+aside{background:var(--rail);border-right:1px solid var(--edge);padding:30px 15px 22px;display:flex;flex-direction:column;gap:32px}
+.brand{font-size:19px;letter-spacing:-.65px;gap:9px;white-space:nowrap;padding:0 5px}
+.brand>svg{width:31px;height:31px}
+nav{display:grid;gap:6px}
+nav a{display:flex;align-items:center;gap:11px;border-radius:9px;color:var(--dim);padding:12px;font-weight:500}
+nav a:hover{color:var(--ink);background:var(--soft)}
+nav a[aria-current]{background:var(--paper);color:var(--brick);box-shadow:0 1px 3px #3723120c;font-weight:650}
+nav a small{margin-left:auto;color:var(--brick);padding:1px 7px;background:var(--wash);border-radius:7px}
+.asidefoot{margin-top:auto;display:grid;gap:10px;padding:12px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--jade);display:inline-block}
+main{width:100%;max-width:1390px;margin:0 auto;padding:30px clamp(20px,3vw,48px) 24px;min-width:0}
+.head{margin:0 0 24px;gap:14px}
+.head p{margin-top:6px}
+.outline,select{background:var(--paper);border-color:var(--edge);font-size:13px}
+.primary{background:var(--ink);color:var(--bg);font-weight:600}
+.primary:hover{background:var(--brick);color:var(--paper)}
+.link{padding:4px 0;color:var(--brick);font-weight:600;font-size:13px}
+.card,.stat,.panel{border:1px solid var(--edge);border-radius:var(--radius);padding:var(--pad);background:var(--paper);min-width:0}
+.card>.row:first-child{margin-bottom:16px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.stat{position:relative;display:flex;flex-direction:column;align-items:start;gap:6px;padding:18px;overflow:hidden}
+.label{font-size:13px;gap:7px;font-weight:500}
+.number{font-size:clamp(27px,2.45vw,39px);letter-spacing:-1.35px;line-height:1.2}
+.stat:first-child{background:var(--mint);border-color:transparent}
+.stat:first-child .label,.stat:first-child .number{color:var(--jade)}
+.stat small{margin-top:auto}
+.spark{width:104px;height:38px}
+.stat .spark{width:64px;height:28px;position:absolute;right:13px;top:43%}
+.stat .figure{display:flex;align-items:center;gap:12px}
+.smallprint{font-size:12px;line-height:1.55}
+.grid{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(270px,1fr);gap:var(--gap);align-items:start}
+.equal{grid-template-columns:repeat(2,minmax(0,1fr))}
+.panel{display:flex;align-items:center;gap:20px;justify-content:space-between;padding:17px 22px}
+.panel>div:not(:first-child){flex:1;min-width:0}
+.panel .dial{width:63px;height:54px}
+.panel .quality{gap:9px}
+.panel .quota{flex:1.55!important;border-left:1px solid var(--edge);padding-left:20px}
+.panel .label{margin-bottom:4px}
+.panel .big{font-size:22px;letter-spacing:-.65px;line-height:1.15}
+.track,.segments{height:7px;border-radius:8px;background:var(--soft);display:block;overflow:hidden}
+.track i,.segments i{display:block;height:100%;background:var(--tone,var(--jade));width:var(--pct);border-radius:inherit}
+.segments{mask:repeating-linear-gradient(90deg,black 0 calc(6.25% - 2px),transparent calc(6.25% - 2px) 6.25%);border-radius:1px;height:8px;margin-top:10px}
+.segments i{border-radius:0}
+.quota .pair{display:grid;grid-template-columns:52px 1fr 36px;font-size:12px;gap:7px}
+.quota .pair+.pair{margin-top:7px}
+.quota b{text-align:right}
+.badge{display:inline-flex;font-size:12px;border-radius:20px;padding:4px 9px;background:var(--mint);color:var(--jade);gap:6px;white-space:nowrap}
+.badge.warn{background:var(--wash);color:var(--brick)}
+.badge.quiet{background:var(--rail);color:var(--dim)}
+.line{display:flex;align-items:center;gap:12px;padding:13px 0;border-top:1px solid var(--edge)}
+.line:first-child{border-top:none;padding-top:0}
+.line:last-child{padding-bottom:0}
+.line small{display:block;margin-top:2px}
+.avatar{width:35px;height:35px;border-radius:10px;background:var(--rail);display:grid;place-items:center;color:var(--dim);flex:none}
+.avatar.warm{background:var(--wash);color:var(--brick)}
+.line button{padding:7px}
+.line .amount{font-weight:650;white-space:nowrap}
+details{border-top:1px solid var(--edge);padding:11px 0 0;margin-top:13px}
+summary{font-weight:500;font-size:13px}
+details p,details .detail{margin:8px 0;font-size:13px;line-height:1.6}
+.segmented{display:flex;flex-wrap:wrap;border:1px solid var(--edge);border-radius:9px;padding:3px;background:var(--rail);gap:2px}
+.segmented button{padding:5px 10px;font-size:12px;color:var(--dim)}
+.segmented [aria-pressed=true]{background:var(--paper);color:var(--ink);box-shadow:0 1px 4px #0001}
+.chart{position:relative;margin:16px 0 4px;padding-left:42px}
+.plot{height:180px;position:relative;display:flex;align-items:flex-end;gap:clamp(3px,.6vw,11px);border-bottom:1px solid var(--edge)}
+.plot button{height:100%;flex:1;min-width:0;border:0;position:relative;padding:0;align-items:flex-end;border-radius:4px;z-index:1}
+.plot button i{width:100%;max-width:42px;background:var(--clay);border-radius:5px 5px 0 0;display:block}
+.plot button:last-child i{background:repeating-linear-gradient(135deg,var(--clay) 0 3px,var(--wash) 3px 6px)}
+.plot button:hover i,.plot button:focus-visible i{background:var(--brick)}
+.plot button:is(:hover,:focus-visible):after{content:attr(aria-label);position:absolute;bottom:95%;background:var(--ink);color:var(--paper);padding:8px;border-radius:6px;white-space:nowrap;font-size:12px}
+.plot button:is(:hover,:focus-visible){z-index:2}
+.plot button:first-of-type:after{left:-18px}
+.plot button:last-child:after{right:0}
+.axis{position:absolute;width:100%;border-top:1px dashed var(--edge);left:0;pointer-events:none}
+.axis small{position:absolute;right:calc(100% + 9px);top:-9px}
+.xaxis{margin-top:8px;display:flex;justify-content:space-between}
+.dense button i{border-radius:0}
+.dense button:hover{z-index:4}
+.dense button:hover i{min-width:4px}
+.graph{position:absolute;inset:0;width:100%;height:100%}
+.legend{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--dim)}
+.legend i{width:9px;height:9px;background:var(--clay);border-radius:3px}
+.big{font-size:31px;letter-spacing:-.8px}
+.callout{background:var(--wash);border-radius:12px;padding:15px 17px;font-size:13px}
+.callout p{margin-top:5px;color:var(--ink)}
+.donut{height:116px;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;flex:none}
+.donut>div{display:grid;place-content:center;text-align:center;background:var(--paper);height:76%;aspect-ratio:1;border-radius:50%}
+.donut b{font-size:20px}
+.swatch{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px}
+.legendrow{display:flex;justify-content:space-between;gap:10px;margin:7px 0;font-size:13px}
+.breakdown{display:flex;align-items:center;justify-content:space-around;gap:20px;flex-wrap:wrap}
+.breakdown .grow{min-width:125px}
+.daily{max-height:398px;overflow:auto;padding-right:6px}
+.daily button{display:grid;width:100%;grid-template-columns:1fr 1fr 1fr 18px;text-align:left;padding:10px;border-radius:0;border-top:1px solid var(--edge);font-size:13px}
+.daily b{text-align:right}
+input[type=checkbox]{accent-color:var(--jade);width:17px;height:17px;flex:none}
+.switch{padding:0!important;width:35px;height:21px;background:var(--edge);border-radius:20px;display:flex;justify-content:flex-start;flex:none}
+.switch:before{content:"";display:block;margin:2px;background:white;border-radius:50%;width:15px;height:15px;box-shadow:0 1px 3px #0002}
+.switch[aria-checked=true]{background:var(--jade);justify-content:flex-end}
+.switch:hover{outline:2px solid var(--dim)}
+textarea{width:100%;background:var(--bg);border:1px solid var(--edge);padding:13px;border-radius:10px;resize:vertical}
+footer{padding:22px 0 8px;font-size:12px;color:var(--dim)}
+dialog{width:min(550px,94vw);max-height:85vh;padding:24px;color:var(--ink);background:var(--paper);border:1px solid var(--edge);border-radius:20px;box-shadow:0 20px 80px #0002}
+dialog::backdrop{background:#24251f70}
+dialog .head{margin-bottom:16px}
+#toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);padding:12px 16px;background:var(--ink);color:var(--bg);border-radius:10px;z-index:10}
+#toast:empty{display:none}
+.editorial .shell{display:block}
+.editorial aside{flex-direction:row;align-items:center;justify-content:space-between;gap:15px;padding:16px 4%;background:var(--bg);border:0;border-bottom:1px solid var(--edge)}
+.editorial .asidefoot{margin:0;padding:0}
+.editorial .asidefoot small{display:none}
+.editorial nav{display:flex;gap:15px}
+.editorial nav a[aria-current]{box-shadow:none;background:var(--wash)}
+.editorial main{max-width:1240px}
+.editorial h1{font-size:50px}
+.editorial .card{background:none;border:0;border-top:1px solid var(--edge);border-radius:0;padding:20px 0}
+.editorial .grid{gap:36px}
+.editorial .kpis{border-block:1px solid var(--edge);padding:15px 0;gap:0}
+.editorial .stat{background:none;border:0;border-left:1px solid var(--edge);border-radius:0;padding:8px 20px}
+.editorial .stat:first-child{border:0;padding-left:0}
+.editorial .number{font-size:36px}
+.editorial .kpis.side{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:20px}
+.editorial .side .stat{padding:4px 10px}
+.editorial .side .stat:nth-child(odd){border:0;padding-left:0}
+.editorial .side .number{font-size:28px}
+.editorial .side .label svg{display:none}
+.editorial .panel{background:var(--paper)}
+.editorial .donut>div{background:var(--bg)}
+.editorial .stat .spark{display:none}
+.editorial .plot{height:210px}
+.editorial .plot button i{opacity:0}
+.editorial .plot button:hover i{opacity:.13}
+.console{--radius:10px;--gap:12px;--pad:16px;font-size:13px}
+.console .shell{grid-template-columns:74px minmax(0,1fr)}
+.console aside{padding:20px 10px;align-items:center;background:#302f29}
+.console nav a{color:#dedcd2;justify-content:center}
+.console nav a:hover,.console nav a[aria-current]{color:#ffb79e;background:#524038}
+.console nav a svg{width:21px;height:21px}
+.console nav span,.console nav small,.console .brand span,.console .asidefoot{display:none}
+.console h1{font-size:32px}
+.console h2{font:650 16px "Segoe UI",sans-serif;letter-spacing:-.3px}
+.console .stat{padding:14px}
+.console .number{font:600 26px "Segoe UI",sans-serif}
+.console .plot{height:138px}
+.console .line{padding:9px 0}
+.console .head{margin-bottom:16px}
+.console .panel{padding:10px 16px}
+.console .grid{grid-template-columns:1.35fr 1fr}
+.console .panel .dial{width:49px}
+.console main{max-width:1550px;padding:20px 26px}
+.console .daily{max-height:525px}
+@media(max-width:1210px){.stat .spark{display:none}.panel{gap:13px;padding:15px}.panel .quota{padding-left:12px}.stat{padding:14px}.editorial nav{gap:3px}.editorial .asidefoot{display:none}.number{font-size:28px}.shell{grid-template-columns:198px minmax(0,1fr)}.brand{font-size:17px}.grid{grid-template-columns:1.5fr 1fr}}
+@media(max-width:1060px){body{--pad:16px;--gap:14px}.shell,.console .shell{display:block}aside,.editorial aside,.console aside{flex-direction:row;align-items:center;justify-content:space-between;padding:12px 20px;gap:12px}.asidefoot{display:none}nav,.editorial nav{display:flex;gap:3px}nav a{padding:10px}.console .brand span,.console nav span{display:inline}.console .brand{color:white}.panel .dial{width:47px}.editorial .number{font-size:30px}.editorial .stat{padding:8px 14px}}
+@media(max-width:830px){.grid,.console .grid{grid-template-columns:minmax(0,1fr)}.kpis{grid-template-columns:1fr 1fr}.panel{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}.panel .quota{grid-column:span 2}.chooser{gap:7px}.chooser .vtag,.chooser small{display:none}.editorial .stat:nth-child(odd){border-left:0;padding-left:0}.editorial .kpis{row-gap:15px}aside,.editorial aside,.console aside{flex-direction:column;align-items:stretch}.console .brand,.brand{justify-content:center}nav,.editorial nav{justify-content:center}.console nav a svg,nav a svg{width:16px;height:16px}.head{margin-bottom:16px}.editorial .grid{gap:8px}.panel .label{font-size:12px}}
+@media(max-width:590px){body{--gap:12px;--pad:14px}.chooser button{font-size:12px;padding:6px 9px}main,.console main{padding:18px 12px}.head,.tools{gap:7px}.tools .dim{display:none}h1,.editorial h1{font-size:34px}.card h2{font-size:19px}.kpis{gap:8px}.stat{padding:12px}.stat .label svg,.panel .label svg,nav small,.panel .dial{display:none}.stat .label{font-size:12px}.number,.editorial .number,.console .number{font-size:25px}.panel .big{font-size:18px}.panel{padding:12px;gap:14px 9px}.panel .quota{padding:0;border:0}.quota .pair{grid-template-columns:44px 1fr 30px}.panel .label{gap:0}.panel .quality{gap:0}aside,.editorial aside,.console aside{padding:12px 3px 6px}nav a{font-size:11px;white-space:nowrap;flex-direction:column;gap:4px;padding:7px 5px}.line{gap:8px}.avatar{display:none}.line .amount{font-size:12px}.row{gap:8px}.segmented button{padding:5px 7px}.plot{height:150px}.chart{padding-left:34px}.axis small{font-size:10px}.editorial .stat{padding:8px}.line h3,.line b{overflow-wrap:anywhere}.line small{font-size:11px}.badge{font-size:11px}.head p{font-size:13px}}
+</style>
+<div id="root"></div>
+<dialog id="modal"></dialog><div id="toast" role="status"></div>
+<script>
+const $=s=>document.querySelector(s)
+const paths={
+ home:'M3 10l9-7 9 7v10h-6v-7H9v7H3Z',
+ spend:'M4 20V9m8 11V4m8 16v-7',
+ fix:'M14 6a5 5 0 0 0-6 6L3 17a3 3 0 0 0 4 4l6-6a6 6 0 0 0 7-7l-4 4-4-4 4-4Z',
+ settings:'M4 7h4m4 0h8M4 17h8m4 0h4M8 4h4v6H8zM12 14h4v6h-4z',
+ moon:'M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z',
+ sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+ refresh:'M20 4v6h-6M4 20v-6h6M20 10A8 8 0 0 0 5 7M4 14a8 8 0 0 0 15 3',
+ arrow:'M4 12h16m-6-6 6 6-6 6',next:'M9 5l7 7-7 7',close:'M6 6l12 12M18 6 6 18',
+ clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l4 2',
+ layers:'M3 6l9-4 9 4-9 4zM3 11l9 4 9-4M3 16l9 4 9-4',
+ save:'M3 7l6 6 4-4 8 8m-6 0h6v-6',cash:'M12 3v18M17 7c0-4-10-4-10 1s10 3 10 8c0 4-10 4-10 1',
+ folder:'M3 6h7l2 2h9v12H3Z',copy:'M9 9h11v12H9ZM15 6V3H4v12h2',
+ check:'M4 12l5 5L20 6',pulse:'M2 12h5l3-8 4 16 3-8h5',bolt:'M14 2 4 14h7l-1 8 10-12h-7Z',
+ calendar:'M3 5h18v16H3zM7 3v4m10-4v4M3 10h18',terminal:'M4 5l7 7-7 7m10 0h6',
+ info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.3'
+}
+const icon=k=>`<svg aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="${paths[k]}"/></svg>`
+const logo='<svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#d97757"/><path d="M8 21v-7m5 9V9m6 14V12m5 6v-8" stroke="#fff7ef" stroke-width="3" stroke-linecap="round"/></svg>'
+const pages=['Hoy','Gasto','Qué arreglar','Ajustes y salud'],keys=['home','spend','fix','settings']
+const editions=['Estudio','Editorial','Consola']
+const fmt=n=>'$'+n.toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2})
+const round=n=>Math.round(n*100)/100
+const params=new URLSearchParams(location.search)
+let edition=[0,1,2].includes(+params.get('v'))?+params.get('v'):0
+let page=Math.max(0,keys.indexOf(location.hash.slice(1)||params.get('page')))
+let dark=params.has('dark'),period=30,days=14,time='15:42',filter='Todo',timer
+const expenses=[30.30,42.80,24.50,56.90,34.20,28.90,17.40,41.20,48.60,26.80,39.10,18.50,31.40,21.70]
+const data=Array.from({length:210},(_,i)=>({i,cost:expenses[i]??round(12+(i*43%47)+Math.sin(i)*7),sessions:i===0?2:2+i%4,date:new Date(Date.UTC(2026,11,19-i)).toLocaleDateString('es-ES',{day:'numeric',month:'short',timeZone:'UTC'})}))
+const sum=(n,key='cost')=>round(data.slice(0,n).reduce((a,d)=>a+d[key],0))
+const group=(n,parts)=>{const a=parts.map(f=>round(n*f));a[a.length-1]=round(n-a.slice(0,-1).reduce((v,k)=>v+k,0));return a}
+const spend=n=>sum(n)
+const saved=n=>round(spend(n)*.12)
+const btn=(action,text,cls='outline',desc='')=>`<button class="${cls}" data-act="${action}" ${desc?'aria-label="'+desc+'" title="'+desc+'"':''}>${text}</button>`
+const link=(i,label)=>btn('page:'+i,label+' '+icon('arrow'),'link')
+const fold=(title,content)=>`<details><summary>${title}</summary><div class="detail">${content}</div></details>`
+const card=(name,content,extra='')=>`<section class="card"><div class="row"><h2>${name}</h2>${extra}</div>${content}</section>`
+const badge=(text,cls='')=>`<span class="badge ${cls}">${text}</span>`
+const bar=(p,tone='jade',seg=false)=>`<span aria-hidden="true" class="${seg?'segments':'track'}" style="--pct:${p}%;--tone:var(--${tone})"><i></i></span>`
+const line=(symbol,title,sub,end)=>`<div class="line">${symbol?'<span class="avatar">'+icon(symbol)+'</span>':''}<div class="grow"><h3>${title}</h3><small>${sub}</small></div>${end}</div>`
+const tabs=(arr,key,current,labels=arr)=>`<div class="segmented">${arr.map((v,i)=>`<button data-act="${key}:${v}" aria-pressed="${v===current}">${labels[i]}</button>`).join('')}</div>`
+function spark(values,color){
+ const pts=values.map((n,i)=>[i*60/(values.length-1),25-(n-Math.min(...values))*20/(Math.max(...values)-Math.min(...values)||1)].join(',')).join(' ')
+ return `<svg class="spark" viewBox="-1 0 62 28" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="var(--${color})" stroke-width="2" stroke-linejoin="round"/></svg>`
+}
+const stat=(k,l,v,n,s='')=>`<div class="stat"><div class="label">${icon(k)}${l}</div><div class="figure"><span class="number">${v}</span>${s}</div><small>${n}</small></div>`
+const grid=(l,r,equal=false)=>`<div class="grid ${equal?'equal':''}"><div class="stack">${l}</div><div class="stack">${r}</div></div>`
+const panel=()=>`<section class="panel" aria-label="Última sesión">
+<div class="inline quality"><svg class="dial" viewBox="0 0 60 52" role="img" aria-label="Calidad A"><g fill="none" stroke-width="5" stroke-linecap="round" transform="rotate(135 30 28)"><circle cx="30" cy="28" r="23" pathLength="100" stroke="var(--soft)" stroke-dasharray="75 100"/><circle cx="30" cy="28" r="23" pathLength="100" stroke="var(--jade)" stroke-dasharray="66 100"/></g><text x="30" y="35" text-anchor="middle" font-size="21" font-weight="650" fill="var(--jade)">A</text></svg><div><div class="label">Calidad</div><b class="big">88</b><small> / 100</small></div></div>
+${[['layers','Contexto','42%',42],['clock','Caché','24 min',40]].map(([k,l,v,p])=>`<div><div class="pair"><span class="label">${icon(k)}${l}</span><b>${v}</b></div>${bar(p,'jade',true)}</div>`).join('')}
+<div><span class="label">Próx. llamada</span><span class="big">≈ $0.28</span></div>
+<div class="quota">${[['5 horas',31],['Semana',57]].map(([k,p])=>`<div class="pair"><span class="dim">${k}</span>${bar(p,'blue')}<b>${p}%</b></div>`).join('')}</div></section>`
+function chart(n){
+ const rows=data.slice(0,n).reverse(), step=Math.ceil(Math.max(...rows.map(r=>r.cost))/30)*10
+ const pts=rows.map(({cost},i)=>[(i+.5)*600/n,180-180*cost/(step*3)])
+ const dense=n>30
+ return `<div class="chart"><div class="plot ${dense?'dense':''}" style="gap:${dense?'0px':n>14?'4px':''}">${[1,2,3].map(i=>`<div class="axis" style="bottom:${i*100/3}%"><small>$${i*step}</small></div>`).join('')}
+ ${edition===1?`<svg class="graph" viewBox="0 0 600 180" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="fade" x2="0" y2="1"><stop stop-color="var(--clay)" stop-opacity=".33"/><stop offset="1" stop-color="var(--clay)" stop-opacity=".02"/></linearGradient></defs><polygon points="${pts[0][0]},180 ${pts.join(' ')} ${pts.at(-1)[0]},180" fill="url(#fade)"/><polyline points="${pts.join(' ')}" fill="none" stroke="var(--clay)" stroke-width="3" stroke-linejoin="round"/></svg>`:''}
+ ${rows.map(d=>`<button data-act="day:${d.i}" aria-label="${d.date} · ${fmt(d.cost)}"><i style="height:${d.cost*100/(step*3)}%"></i></button>`).join('')}</div>
+ <div class="xaxis">${[0,.33,.66,1].map(f=>'<small>'+rows[Math.round(f*(n-1))].date+'</small>').join('')}</div></div>`
+}
+function spendingChart(n,home){
+ return card('Gasto diario',`<div class="row"><div class="big">${fmt(spend(n))}</div><span class="legend"><i></i> ${n} días · USD</span></div><br>${chart(n)}<div class="row"><small>Media diaria de ${fmt(spend(n)/n)}</small>${home?link(1,'Ver gasto'):'<small>Pulsa un día para ver sesiones</small>'}</div>`,home?tabs([7,14,30],'days',days,['7 días','14 días','30 días']):'')
+}
+const fixes=[
+ ['Usar Sonnet para búsquedas simples','Enruta las búsquedas de archivos y símbolos a Sonnet cuando no requieran razonamiento complejo.',24.80,'12 consultas en Opus'],
+ ['Evitar reconstrucciones de caché','Agrupa las tareas relacionadas dentro de la misma ventana de caché.',12.40,'8 reinicios de caché'],
+ ['Ajustar el umbral de compactación','Compara la ventana de compactación actual con una de 160k tokens.',8.20,'3 sesiones largas'],
+ ['Editar solo las líneas afectadas','Usa ediciones puntuales en lugar de reescribir archivos completos.',4.30,'17 escrituras completas'],
+ ['Reutilizar lecturas recientes','Comprueba si el archivo cambió antes de leerlo de nuevo.',2.80,'9 lecturas repetidas']
+]
+const chosen=new Set([0,1])
+const fixSum=()=>round([...chosen].reduce((a,i)=>a+fixes[i][2],0))
+const sessions=[['token-optimizer','Revisar el panel de consumo','Opus','14:18','4216'],['api-gateway','Reducir latencia del proxy','Sonnet','13:02','7032']]
+function today(){
+ const stats=`<div class="kpis">${stat('save','Ahorro acumulado','$496.20',fmt(saved(30))+' en 30 días',spark([1,2,2,4,5,5,7,8,11,12],'jade'))}
+ ${stat('cash','Gasto de hoy',fmt(spend(1)),'Ayer '+fmt(data[1].cost)+' · 2 sesiones',spark(expenses.slice(0,7).reverse(),'clay'))}
+ ${stat('calendar','Últimos 7 días',fmt(spend(7)),sum(7,'sessions')+' sesiones')}
+ ${stat('bolt','Cuota estimada','+12%','≈ 20 h extra por semana')}</div>`
+ const live=card('Sesiones abiertas',sessions.map(([repo,task,model],i)=>line('folder',repo,task+' · '+model,badge(i?'Inactiva · 9 min':'En curso',i?'quiet':'')+btn('session:'+i,icon('next'),'','Ver '+repo))).join(''),badge('2 sesiones','quiet'))
+ const priorities=card('Qué arreglar',fixes.slice(0,3).map(([title,,,note],i)=>line('',title,note,'<b class="green">'+fmt(fixes[i][2])+'</b>')).join('')+'<hr><div class="row"><small>Ahorro mensual estimado</small>'+link(2,'Ver las 5 mejoras')+'</div>')
+ const health=card('Calidad de la sesión',`<div class="row"><b class="big green">88 <small>/ 100</small></b>${spark([75,72,80,81,76,86,88],'jade')}</div><p>Las lecturas repetidas son el mayor lastre. Podrías evitar 18.4k tokens.</p>`+fold('Ver las seis señales',meters(['Contexto','Caché','Lecturas','Herramientas','Compresión','Reintentos'],[92,94,68,89,95,90])))
+ const math=fold('Cómo se calculan el ahorro y la cuota','Ahorro estimado desde la instalación, a precios de API. El coste evitado equivale al 12% del gasto semanal. Si la cuota escala en la misma proporción, 168 h × 12% ≈ 20 h extra. Esta semana usaste el 57% y sin optimización se estima un 64%.')
+ const main=spendingChart(days,true)
+ if(edition===1)return panel()+grid(main+live,stats.replace('class="kpis"','class="kpis side"')+priorities+health)+math
+ if(edition===2)return panel()+stats+grid(live+main,health+priorities)+math
+ return stats+panel()+grid(main+live,priorities+health)+math
+}
+function meters(labels,values,unit='%'){
+ return labels.map((l,i)=>`<div class="pair" style="margin:11px 0"><span style="width:105px">${l}</span><div class="grow">${bar(values[i]/(unit==='%'?1:Math.max(...values)/100),'jade',true)}</div><b>${values[i]}${unit}</b></div>`).join('')
+}
+function spendPage(){
+ const n=period,total=spend(n),count=sum(n,'sessions'),agent=round(total*.18)
+ const stats=`<div class="kpis">${stat('save','Ahorro estimado',fmt(saved(n)),'De '+fmt(total+saved(n))+' sin optimizar')}${stat('cash','Gasto estimado',fmt(total),count+' sesiones')}${stat('layers','Uso de caché','86%','Aciertos en tokens de entrada')}${stat('bolt','Subagentes',fmt(agent),'18% del gasto total')}</div>`
+ const controls=`<div class="row">${tabs([7,14,30,90,180,210],'period',n,['7 días','14 días','30 días','90 días','180 días','Todo'])}<small>${data[n-1].date} — 19 dic · ${n} días</small></div>`
+ const history=card('Detalle diario',`<div class="daily">${data.slice(0,n).map(d=>btn('day:'+d.i,`<span>${d.date}</span><span class="dim">${d.sessions} sesiones</span><b>${fmt(d.cost)}</b>${icon('next')}`,'')).join('')}</div><hr><div class="row"><b>Total · ${count} sesiones</b><b>${fmt(total)}</b></div>`,btn('period:210','Historial completo','link'))
+ const models=card('Gasto por modelo',`<div class="breakdown"><div class="donut" style="background:conic-gradient(var(--clay) 62%,var(--blue) 62% 91%,var(--jade) 91%)"><div><b>62%</b><small>Opus</small></div></div><div class="grow">${['Opus','Sonnet','Haiku'].map((l,i)=>`<div class="legendrow"><span><i class="swatch" style="background:var(--${['clay','blue','jade'][i]})"></i>${l} · ${[62,29,9][i]}%</span><b>${fmt(group(total,[.62,.29,.09])[i])}</b></div>`).join('')}</div></div>`+fold('Cómo se calcula','Coste de cada modelo dividido por el total. Incluye las lecturas y escrituras de caché y las llamadas de los subagentes una sola vez.'))
+ const agents=card('Subagentes',['Explore','Plan','Revisión'].map((name,i)=>line('terminal',name,['Búsqueda de código','Planificación','Control de cambios'][i],'<b>'+fmt(group(agent,[.54,.31,.15])[i])+'</b>')).join(''),badge('18% del gasto','quiet'))
+ const top=data.slice(0,n).map(d=>({i:d.i,price:calls(d.i,0)[0]})).sort((a,b)=>b.price-a.price).slice(0,3)
+ const examples=card('Consultas más caras',top.map(({i,price})=>line('',i===0?sessions[0][1]:topics[i%3],data[i].date+' · Sesión 1',btn('day:'+i,fmt(price)+icon('next'),'link'))).join(''))
+ const ledger=card('Tokens evitados',`<div class="big green">${(saved(n)/3).toFixed(1)} M</div>`+fold('Ver cálculo y desglose','Estimación del texto que se evitó enviar. Se comparan las lecturas originales con su versión optimizada. Se excluyen las compactaciones automáticas.'+meters(['Lecturas','Terminal','Contexto'],[54,31,15]))+fold('Todo el historial',fmt(sum(210))+' · '+sum(210,'sessions')+' sesiones en 210 días · 86% de aciertos de caché.'))
+ const graph=spendingChart(n,false)
+ if(edition===1)return controls+graph+stats+grid(history+examples,models+agents+ledger,true)
+ if(edition===2)return controls+stats+grid(history+examples,graph+models+agents+ledger)
+ return controls+stats+grid(graph+history,models+agents+examples+ledger)
+}
+const topics=['Optimizar lectura de logs','Comparar consultas SQL','Revisar cambios de caché']
+const costs=i=>group(data[i].cost,Array(data[i].sessions).fill(1/data[i].sessions))
+const calls=(i,j)=>group(costs(i)[j],[.5,.3,.2])
+function dayDetail(i,which){
+ const d=data[i]
+ show(d.date+' · '+fmt(d.cost),costs(i).map((v,j)=>`<details ${which===j?'open':''}><summary>${i===0?sessions[j][1]:topics[(i+j)%3]} · ${fmt(v)}</summary>
+ <p>${i===0?sessions[j][2]+' · PID '+sessions[j][4]+' · Inicio '+sessions[j][3]:['Opus','Sonnet','Haiku'][j%3]} · ${i===0?[84,160][j]:30+j*8} min · Caché ${86-j}% · Calidad ${88-j}/100</p>
+ ${calls(i,j).map((a,k)=>line('',(k+1)+' · '+['Análisis','Cambios','Verificación'][k],'Coste de la llamada','<b>'+fmt(a)+'</b>')).join('')}</details>`).join(''))
+}
+function fixPage(){
+ const list=card('Mejoras por impacto',fixes.map(([name,desc,amount,note],i)=>`<label class="line"><input type="checkbox" data-fix="${i}" ${chosen.has(i)?'checked':''}><span class="grow"><b>${name}</b><small>${note} · ${desc}</small></span><b class="green">${fmt(amount)}</b></label>`).join(''),badge('USD / mes','quiet'))
+ const estimate=card('Tu selección',`<div class="big green">${fmt(fixSum())}<small> / mes</small></div><p>${chosen.size} de 5 mejoras · Ahorro potencial</p><br>${bar(fixSum()/52.5*100,'jade',true)}<br><button class="primary" data-act="prompt" ${chosen.size?'':'disabled'}>${icon('copy')} Preparar prompt</button>`+fold('Cómo se calcula','Suma de oportunidades detectadas en los últimos 30 días. Algunas pueden solaparse. El resultado real puede ser inferior.'))
+ const startup=card('Antes del primer mensaje','<div class="row"><span class="big">18.6k <small>tokens</small></span>'+spark([25,24,24,20,21,19,18.6],'jade')+'</div>'+meters(['Instrucciones','Skills','MCP'],[9.2,5.8,3.6],'k')+fold('Evolución de la carga inicial','Hace siete días se cargaban 25k tokens. Hoy empiezas con 6.4k menos.'))
+ const unused=card('Skills sin usar',line('folder','legacy-ui','Sin uso en 30 días','<b>1.2k tokens</b>')+line('folder','release-notes','Sin uso en 30 días','<b>840 tokens</b>')+'<hr>'+link(3,'Revisar en ajustes'))
+ return edition===1?grid(estimate,startup,true)+list+unused:edition===2?grid(list+estimate,unused+startup):grid(list+startup,estimate+unused)
+}
+const switches=[
+ ['Avisos de calidad','Avisa cuando baja la calidad del contexto.'],
+ ['Tamaño de contexto','Anticipa cuándo conviene compactar.'],
+ ['Detección de bucles','Señala operaciones repetitivas.'],
+ ['Lecturas incrementales','Devuelve los cambios desde la última lectura.'],
+ ['Mapa de estructura','Mide la estructura de archivos grandes.'],
+ ['Compresión de Bash','Reduce la salida repetitiva de terminal.'],
+ ['Medición de primera lectura','Calcula el ahorro de una vista resumida.'],
+ ['Primera lectura resumida','Ofrece un esquema antes del archivo completo.'],
+ ['frontend-design','Skill · Hoy'],['legacy-ui','Skill · Sin uso en 30 días'],['release-notes','Skill · Sin uso en 30 días'],
+ ['context7','MCP · settings.json'],['git','MCP · .mcp.json del proyecto'],['docs','MCP · Plugin'],['local-tools','MCP · ~/.claude.json']
+]
+const initial=switches.map((_,i)=>i!==7)
+let flags=initial.slice()
+function settingsPage(){
+ const pending=flags.some((v,i)=>v!==initial[i])
+ const toggle=i=>line('',switches[i][0],switches[i][1],i>=12?badge('Solo lectura','quiet'):`<button role="switch" aria-label="${switches[i][0]}" aria-checked="${flags[i]}" class="switch" data-act="toggle:${i}"></button>`)
+ const features=card('Optimización y compresión',switches.slice(0,8).map((_,i)=>toggle(i)).join(''),badge(flags.slice(0,8).filter(Boolean).length+' de 8 activas'))
+ const plugins=card('Skills y servidores MCP',tabs(['Todo','Skills','MCP'],'filter',filter)+'<br>'+switches.map((_,i)=>i>=8&&(filter==='Todo'||(i<11?'Skills':'MCP')===filter)?toggle(i):'').join('')+fold('Qué se puede cambiar','Solo se pueden editar los servidores de settings.json. Las demás fuentes se muestran como referencia.'))
+ const health=card('Salud del plugin',line('pulse','Seguimiento completo','Todas las sesiones de la muestra',badge('100%'))+line('check','Captura de sesiones','Hook activo',btn('command:0',icon('copy'),'outline','Ver comando'))+line('check','Compactación inteligente','Hook activo',btn('command:1',icon('copy'),'outline','Ver comando')),badge('En orden'))
+ const notice=`<div class="callout row"><span>${pending?'Cambios simulados. En Claude haría falta reiniciar para aplicarlos.':'Los cambios de esta demo se pierden al recargar. Tu configuración real está intacta.'}</span>${btn('reset','Restablecer','link')}</div>`
+ return notice+(edition===1?health+grid(plugins,features,true):edition===2?grid(plugins+health,features,true):grid(features,health+plugins,true))
+}
+function draw(){
+ document.body.className=['studio','editorial','console'][edition]+(dark?' dark':'')
+ const title=edition===1?['Tu día en Claude','En qué gastas','Dónde ahorrar','Tu entorno'][page]:pages[page]
+ const sub=['Sábado, 19 de diciembre · 2 sesiones abiertas','Costes estimados a precios de API, en USD.','Prioriza los cambios con mayor ahorro estimado.','Configuración local y cobertura del seguimiento.'][page]
+ const badgeNav=badge('<i class="dot"></i> Todo en orden')
+ const toolbar=`<div class="tools"><small class="dim">Actualizado ${time}</small>${btn('refresh',icon('refresh')+' Actualizar')}${btn('theme',icon(dark?'sun':'moon'),'outline',dark?'Modo claro':'Modo oscuro')}</div>`
+ const nav=pages.map((p,i)=>`<a href="#${keys[i]}" aria-label="${p}" title="${p}" ${i===page?'aria-current="page"':''}>${icon(keys[i])}<span>${p}</span>${i===2?'<small>5</small>':''}</a>`).join('')
+ const choose=editions.map((v,i)=>`<button data-act="edition:${i}" aria-pressed="${i===edition}">A${i+1} · ${v}</button>`).join('')
+ $('#root').innerHTML=`<div class="chooser"><span class="vtag">Claude cálido</span><div class="tabs">${choose}</div><small>Datos simulados</small></div>
+ <div class="shell"><aside><div class="brand">${logo}<span>Token Optimizer</span></div><nav>${nav}</nav><div class="asidefoot">${badgeNav}<small>Claude Code · v6.3.0</small></div></aside>
+ <main><div class="head"><div><h1>${title}</h1><p>${sub}</p></div>${toolbar}</div>
+ <div class="stack">${[today,spendPage,fixPage,settingsPage][page]()}</div>
+ <footer class="row"><span>Token Optimizer · Basado en el proyecto de Alex Greenshpun</span><span>Prototipo local · Datos de ejemplo</span></footer></main></div>`
+}
+function show(title,content){
+ $('#modal').innerHTML=`<div class="head"><h2>${title}</h2>${btn('close',icon('close'),'outline','Cerrar')}</div>${content}`
+ $('#modal').showModal()
+}
+function toast(msg){
+ clearTimeout(timer)
+ $('#toast').textContent=msg
+ timer=setTimeout(()=>$('#toast').textContent='',2600)
+}
+function preview(title,content,rows){
+ show(title,`<textarea readonly rows="${rows}" aria-label="${title}">${content}</textarea><div class="row"><small id="message">Solo texto. No se ejecutará nada.</small>${btn('copy',icon('copy')+' Copiar','primary')}</div>`)
+}
+window.addEventListener('hashchange',()=>{
+ page=Math.max(0,keys.indexOf(location.hash.slice(1)))
+ draw()
+ window.scrollTo(0,0)
+})
+document.addEventListener('change',e=>{
+ const id=e.target.dataset.fix
+ if(id===undefined)return
+ if(e.target.checked)chosen.add(+id)
+ else chosen.delete(+id)
+ draw()
+ document.querySelector('[data-fix="'+id+'"]').focus({preventScroll:true})
+})
+document.addEventListener('click',async e=>{
+ const button=e.target.closest('[data-act]')
+ if(!button)return
+ const token=button.dataset.act
+ const [act,arg]=token.split(':'),i=Number(arg)
+ switch(act){
+  case 'page': location.hash=keys[i];return
+  case 'edition': edition=i;break
+  case 'theme':dark=!dark;break
+  case 'refresh': time=new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'});toast('Vista actualizada con los datos de ejemplo.');break
+  case 'days':days=i;break
+  case 'period':period=i;break
+  case 'day':dayDetail(i,0);return
+  case 'session':dayDetail(0,i);return
+  case 'prompt':preview('Prompt de optimización','Revisa estas oportunidades en mi proyecto. Verifica los datos y explícame el impacto antes de cambiar archivos o configuración.\n\n'+[...chosen].map(k=>'• '+fixes[k][1]).join('\n'),9);return
+  case 'command':preview('Comando de instalación',i?'tokopt setup-smart-compact':'tokopt setup-hook',2);return
+  case 'close':$('#modal').close();return
+  case 'copy':try{await navigator.clipboard.writeText($('textarea').value);$('#message').textContent='Copiado'}catch{$('textarea').select();$('#message').textContent='Pulsa Ctrl+C para copiar.'}return
+  case 'filter':filter=arg;break
+  case 'toggle':flags[i]=!flags[i];if(i===7&&flags[i])flags[6]=true;if(i===6&&!flags[i])flags[7]=false;break
+  case 'reset':flags=initial.slice();filter='Todo';break
+ }
+ draw()
+ document.querySelector('[data-act="'+token+'"]')?.focus({preventScroll:true})
+})
+draw()
+</script>
+</html>

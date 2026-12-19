@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dashui"
 	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
@@ -16,7 +17,7 @@ import (
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 )
 
-const ssDashShape = "estimated_volume_transformation_usd" // _DASHBOARD_SHAPE_MARKER
+const ssDashShape = dashui.Shape // _DASHBOARD_SHAPE_MARKER
 
 // ssEHDashboardStale regenerates (in a detached child) a dashboard HTML that
 // a different build wrote.

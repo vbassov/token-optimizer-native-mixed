@@ -1,0 +1,3 @@
+# Rebuild the committed Go renderer with the version pinned in view.go.
+dashboard:
+    go generate ./internal/dashui
