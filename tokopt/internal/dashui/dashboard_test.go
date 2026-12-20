@@ -15,7 +15,7 @@ func snapshot(t *testing.T, raw string) obj {
 	}
 	return d.(obj)
 }
-func TestEstudioParity(t *testing.T) {
+func TestStudioParity(t *testing.T) {
 	d := snapshot(t, `{
 "generated_at":"2026-12-19T12:45:00",
 "trends":{"period_days":180,"cost_coverage_pct":92,"daily":[
@@ -49,7 +49,7 @@ func TestEstudioParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"Hoy", "Gasto", "Qué arreglar", "Ajustes y salud", "Ahorro acumulado", "56%", "data-turns=\"local.jsonl\"", "Grep", "42 s", "Último uso 2026-12-19", "tokopt setup-hook --uninstall", "tokopt compact", "data-name=\"local\"", "<title>", "<polyline", "data-period=\"180\"", "id=\"jump\"", "id=\"notes\"", "tokopt kill-stale", "/api/skill/archive", "/api/skill/restore", "/api/mcp/disable", "/api/mcp/enable", "/api/v5/toggle", "/api/session-turns", "/api/regenerate/status", "/api/savings", "/api/health", "/api/token", "X-TO-Token", "to-theme", "token-optimizer-native-mixed/issues"} {
+	for _, want := range []string{`lang="en"`, "Today", "Spend", "What to fix", "Settings &amp; Health", "Dec 19, 2026", "Copy diagnostics", "Refresh", "Load full history", "Press Ctrl+C to copy.", "Total saved", "56%", "data-turns=\"local.jsonl\"", "Grep", "42 s", "Last used 2026-12-19", "tokopt setup-hook --uninstall", "tokopt compact", "data-name=\"local\"", "<title>", "<polyline", "data-period=\"180\"", "id=\"jump\"", "id=\"notes\"", "tokopt kill-stale", "/api/skill/archive", "/api/skill/restore", "/api/mcp/disable", "/api/mcp/enable", "/api/v5/toggle", "/api/session-turns", "/api/regenerate/status", "/api/savings", "/api/health", "/api/token", "X-TO-Token", "to-theme", "token-optimizer-native-mixed/issues"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("missing %q", want)
 		}

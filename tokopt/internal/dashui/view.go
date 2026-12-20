@@ -128,7 +128,7 @@ func join(a ...string) string {
 }
 func clamp(x float64) float64 { return min(100, max(0, zero(x))) }
 func date(t time.Time) string {
-	return fmt.Sprintf("%d %s", t.Day(), strings.Fields("ene feb mar abr may jun jul ago sep oct nov dic")[t.Month()-1])
+	return t.Format("Jan 2")
 }
 
 type item struct{ Title, Detail, Value, Command string }
@@ -171,10 +171,10 @@ func build(d obj) page {
 	if spent := num(s, "since_install.spend_usd"); spent > 0 && !math.IsNaN(saved) {
 		gain = 100 * saved / spent
 	}
-	hours, extra := "Sin estimación", "—"
+	hours, extra := "No estimate available", "—"
 	if !math.IsNaN(gain) {
 		p.Gain = fmt.Sprintf("%.6f", gain)
-		hours = "≈ " + f(168*gain/100) + " h extra por semana"
+		hours = "≈ " + f(168*gain/100) + " extra hours per week"
 		extra = "+" + pct(gain)
 	}
 	cost := func(i int) float64 {
@@ -188,10 +188,10 @@ func build(d obj) page {
 		week = total(p.Days[:7])
 	}
 	p.Stats = []item{
-		{"Ahorro acumulado", money(num(s, "savings_headline.usd_30d")) + " en 30 días", money(saved), "save"},
-		{"Gasto del día", "Ayer " + money(cost(1)), money(cost(0)), "cash"},
-		{"Últimos 7 días", "Media diaria " + money(week/7), money(week), "calendar"},
-		{"Cuota estimada", hours, extra, "bolt"},
+		{"Total saved", money(num(s, "savings_headline.usd_30d")) + " in the last 30 days", money(saved), "save"},
+		{"Spent today", "Yesterday " + money(cost(1)), money(cost(0)), "cash"},
+		{"Last 7 days", "Daily average " + money(week/7), money(week), "calendar"},
+		{"Estimated quota gain", hours, extra, "bolt"},
 	}
 	score := num(q, "resource_health", "score")
 	p.Grade = str(q, "resource_health_grade", "grade")
@@ -208,14 +208,14 @@ func build(d obj) page {
 	} else if score < 80 {
 		p.Color = "var(--clay)"
 	}
-	p.Drag = or(str(q, "top_drag.label"), "Sin fricción registrada")
-	p.Waste = qty(num(q, "breakdown.total_estimated_waste_tokens")) + " tokens de desperdicio estimado"
-	p.Meters = []meter{bar("Contexto", num(q, "breakdown.context_fill_degradation.fill_pct", "model_fill_pct"), "context"), bar("Aciertos de caché", 100*num(d, "cache_health.overall_cache_hit_rate"), "cache")}
+	p.Drag = or(str(q, "top_drag.label"), "No issues detected")
+	p.Waste = qty(num(q, "breakdown.total_estimated_waste_tokens")) + " tokens wasted (estimated)"
+	p.Meters = []meter{bar("Context", num(q, "breakdown.context_fill_degradation.fill_pct", "model_fill_pct"), "context"), bar("Cache hit rate", 100*num(d, "cache_health.overall_cache_hit_rate"), "cache")}
 	wins := rows(d, "runway.windows")
 	if len(wins) == 0 {
 		wins = rows(d, "runway.last_known_windows")
 		if len(wins) > 0 {
-			p.Weekly = "Última lectura disponible. "
+			p.Weekly = "Last known reading. "
 		}
 	}
 	for i, k := range []string{"five_hour", "seven_day"} {
@@ -225,13 +225,13 @@ func build(d obj) page {
 				used = num(w, "used_pct")
 			}
 		}
-		p.Meters = append(p.Meters, bar([]string{"5 horas", "Semana"}[i], used, k))
+		p.Meters = append(p.Meters, bar([]string{"5 hours", "Weekly"}[i], used, k))
 		if i == 1 && used >= 0 && gain >= 0 {
-			p.Weekly += "Semana " + pct(used) + " usada · sin optimización ≈ " + pct(used*(1+gain/100))
+			p.Weekly += "This week · " + pct(used) + " used · without Token Optimizer ≈ " + pct(used*(1+gain/100))
 		}
 	}
 	for i, k := range strings.Fields("context_fill_degradation stale_reads bloated_results duplicates decision_density agent_efficiency") {
-		p.Signals = append(p.Signals, bar([]string{"Contexto", "Relecturas", "Resultados extensos", "Duplicados", "Decisiones", "Agentes"}[i], num(q, "signals."+k+".score", "signals."+k), ""))
+		p.Signals = append(p.Signals, bar([]string{"Context", "Repeated reads", "Large results", "Duplicates", "Decision density", "Agent efficiency"}[i], num(q, "signals."+k+".score", "signals."+k), ""))
 	}
 	for _, r := range rows(d, "health.running_sessions") {
 		cmd := ""
@@ -242,13 +242,13 @@ func build(d obj) page {
 				cmd = fmt.Sprintf("Stop-Process -Id %d -Confirm", pid)
 			}
 		}
-		p.Running = append(p.Running, item{"PID " + str(r, "pid"), join(str(r, "started"), str(r, "elapsed_human"), "Inactividad "+or(str(r, "idle_human"), "—")), join(str(r, "activity.status"), strings.Trim(flags, "[]")), cmd})
+		p.Running = append(p.Running, item{"PID " + str(r, "pid"), join(str(r, "started"), str(r, "elapsed_human"), "Idle "+or(str(r, "idle_human"), "—")), join(str(r, "activity.status"), strings.Trim(flags, "[]")), cmd})
 	}
-	count := strconv.Itoa(len(p.Running)) + " sesiones abiertas"
+	count := strconv.Itoa(len(p.Running)) + " open sessions"
 	if len(p.Running) == 1 {
-		count = "1 sesión abierta"
+		count = "1 open session"
 	}
-	p.Tabs = []tab{{"today", "home", "Hoy", date(anchor) + " · " + count}, {"spend", "spend", "Gasto", "Importes estimados a precios de API. Se excluyen los tokens sin precio."}, {"fix", "fix", "Qué arreglar", "Prioriza los cambios con mayor ahorro estimado."}, {"settings", "settings", "Ajustes y salud", "Configuración local y cobertura del seguimiento."}}
+	p.Tabs = []tab{{"today", "home", "Today", date(anchor) + " · " + count}, {"spend", "spend", "Spend", "Estimates use API rates and exclude unpriced tokens."}, {"fix", "fix", "What to fix", "Start with the changes that could save the most."}, {"settings", "settings", "Settings & Health", "Local settings and tracking coverage."}}
 	p.actions(d)
 	return p
 }

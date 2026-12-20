@@ -27,13 +27,13 @@ owns.
 
 ## Dashboard development
 
-Estudio (A1) is the only dashboard. `internal/dashui` converts analytics results into typed views. The templ components emit the four sections, SVG charts and loaded windows with one shared session ledger. Fonts, styles and interactions are embedded.
+Studio (A1) is the only dashboard. `internal/dashui` converts analytics results into typed views. The templ components emit the four sections, SVG charts and loaded windows with one shared session ledger. Fonts, styles and interactions are embedded.
 
 Run `just dashboard` or `go generate ./internal/dashui` here after changing the template. Include `dashboard_templ.go` with the source. Regular builds use that file directly. Run `go test ./internal/dashui ./internal/analytics ./internal/dashboard` to check rendering and the API contract.
 
 ### Dashboard action coverage
 
-| Inventory | Estudio |
+| Inventory | Studio |
 | --- | --- |
 | A1–A3 | Refresh, load history and inspect calls. Wait on busy jobs and poll their status. |
 | A4–A6 | Toggle features, archive or restore skills, enable or disable settings-managed MCP servers. Environment overrides and other MCP sources are read-only. |

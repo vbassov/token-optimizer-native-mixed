@@ -57,7 +57,7 @@ func turns(d obj, key string) (out []item) {
 		for _, t := range list(r, "tools_used") {
 			tools = append(tools, fmt.Sprint(t))
 		}
-		out = append(out, item{join("#"+str(r, "turn_index"), str(r, "model"), strings.Join(tools, ", ")), join("Entrada "+qty(num(r, "input_tokens")), "salida "+qty(num(r, "output_tokens")), "caché leída "+qty(num(r, "cache_read")), "creada "+qty(num(r, "cache_creation")), "pausa "+f(num(r, "gap_since_prev_seconds", "gap_seconds"))+" s"), money(num(r, "cost_usd")), ""})
+		out = append(out, item{join("#"+str(r, "turn_index"), str(r, "model"), strings.Join(tools, ", ")), join("Input "+qty(num(r, "input_tokens")), "output "+qty(num(r, "output_tokens")), "cache read "+qty(num(r, "cache_read")), "cache write "+qty(num(r, "cache_creation")), "gap "+f(num(r, "gap_since_prev_seconds", "gap_seconds"))+" s"), money(num(r, "cost_usd")), ""})
 	}
 	return
 }
@@ -85,7 +85,7 @@ func (p *page) history(d obj, anchor time.Time) {
 		if r == nil && len(byDate) > 0 {
 			cost = 0
 		}
-		a := day{Key: key, Label: date(dt) + " " + dt.Format("2006"), Amount: cost, Count: or(str(r, "sessions"), "0"), Cost: money(cost), Models: map[string]float64{}}
+		a := day{Key: key, Label: dt.Format("Jan 2, 2006"), Amount: cost, Count: or(str(r, "sessions"), "0"), Cost: money(cost), Models: map[string]float64{}}
 		if v := num(r, "avg_quality_score"); v >= 0 && i < 30 {
 			scores = append([]float64{v}, scores...)
 		}
@@ -95,7 +95,7 @@ func (p *page) history(d obj, anchor time.Time) {
 			if get(x, "quality_measured") == false {
 				q = "—"
 			}
-			s := session{Topic: or(str(x, "topic", "slug", "project", "session_key"), "Sesión"), Cost: money(num(x, "cost_usd")), Path: str(x, "jsonl_path"), Meta: join(str(x, "model"), f(num(x, "duration_minutes"))+" min", "Caché "+pct(100*num(x, "cache_hit_rate")), "Calidad "+q)}
+			s := session{Topic: or(str(x, "topic", "slug", "project", "session_key"), "Session"), Cost: money(num(x, "cost_usd")), Path: str(x, "jsonl_path"), Meta: join(str(x, "model"), f(num(x, "duration_minutes"))+" min", "Cache hit rate "+pct(100*num(x, "cache_hit_rate")), "Quality "+q)}
 			if !used[sid] {
 				s.Turns = turns(d, sid)
 				used[sid] = len(s.Turns) > 0
@@ -109,9 +109,9 @@ func (p *page) history(d obj, anchor time.Time) {
 			} else {
 				name := str(x, "model")
 				if num(x, "model_count") > 1 {
-					name = "Varios modelos"
+					name = "Multiple models"
 				}
-				a.Models[or(name, "Sin modelo")] += zero(num(x, "cost_usd"))
+				a.Models[or(name, "Unknown model")] += zero(num(x, "cost_usd"))
 			}
 		}
 		p.Days = append(p.Days, a)
@@ -130,11 +130,11 @@ func (p *page) history(d obj, anchor time.Time) {
 		sum := total(days)
 		w := window{ID: id, Label: id + " d", First: days[size-1].Key, Last: days[0].Key, Cost: money(sum)}
 		if id == "all" {
-			w.Label = "Todo"
+			w.Label = "All"
 		}
 		if size == 30 {
 			if saved := num(d, "savings.savings_headline.usd_30d"); saved >= 0 {
-				w.Hint = "Ahorrados " + money(saved) + " de " + money(sum+saved)
+				w.Hint = "Saved " + money(saved) + " of " + money(sum+saved)
 			}
 		}
 		models := map[string]float64{}
@@ -183,18 +183,18 @@ func (p *page) history(d obj, anchor time.Time) {
 	if den > 0 {
 		rate = 100 * hit / den
 	}
-	p.Lifetime = join(money(num(t, "lifetime.cost_usd")), f(num(t, "lifetime.sessions"))+" sesiones", pct(rate)+" de aciertos de caché")
+	p.Lifetime = join(money(num(t, "lifetime.cost_usd")), f(num(t, "lifetime.sessions"))+" sessions", pct(rate)+" cache hit rate")
 	if share := num(d, "coach.subagent_costs.pct_of_spend"); share >= 0 {
-		p.AgentShare = pct(share) + " del gasto reciente"
+		p.AgentShare = pct(share) + " of recent spend"
 	} else if sum := num(t, "total_cost_usd"); sum > 0 {
-		p.AgentShare = pct(100*num(d, "coach.subagent_costs.agents_total_usd")/sum) + " del gasto"
+		p.AgentShare = pct(100*num(d, "coach.subagent_costs.agents_total_usd")/sum) + " of spend"
 	}
 	agents := rows(d, "coach.subagent_costs.agents")
 	if len(agents) == 0 {
 		agents = rows(d, "coach.subagent_costs.top_subagents")
 	}
 	for _, r := range agents {
-		p.Agents = append(p.Agents, item{str(r, "description", "name"), join(str(r, "model"), str(r, "calls", "count")+" llamadas"), money(num(r, "cost_usd")), ""})
+		p.Agents = append(p.Agents, item{str(r, "description", "name"), join(str(r, "model"), str(r, "calls", "count")+" calls"), money(num(r, "cost_usd")), ""})
 	}
 	for _, r := range rows(d, "coach.costly_prompts") {
 		p.Prompts = append(p.Prompts, item{str(r, "text", "topic"), join(str(r, "session_key", "session_id", "session"), str(r, "timestamp"), str(r, "model")), money(num(r, "cost_usd")), ""})
@@ -202,7 +202,7 @@ func (p *page) history(d obj, anchor time.Time) {
 	tokens := sub(d, "savings.token_headline")
 	p.TokenTotal = qty(num(tokens, "total_tokens"))
 	for i, k := range strings.Fields("context_removed_tokens output_not_generated_tokens reload_avoided_tokens") {
-		p.Ledger = append(p.Ledger, item{[]string{"Contexto retirado", "Salida evitada", "Recargas evitadas"}[i], "", qty(num(tokens, k)), ""})
+		p.Ledger = append(p.Ledger, item{[]string{"Context removed", "Output avoided", "Reloads avoided"}[i], "", qty(num(tokens, k)), ""})
 	}
 	var trend []float64
 	for _, r := range rows(t, "first_call_context.months") {

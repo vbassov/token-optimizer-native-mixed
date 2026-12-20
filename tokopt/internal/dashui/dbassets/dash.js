@@ -70,7 +70,7 @@ for (const section of [$('#today'),$('#spend')]) {
 }
 function jump(date) {
   const day = all('[data-day]').find(el=>el.dataset.day===date)
-  if (!day) return toast('La fecha queda fuera del historial cargado.')
+  if (!day) return toast('That date is outside the loaded history.')
   if (day.hidden) windowFor($('#spend'),'all')
   day.open = true
   if (location.hash!=='#spend') location.hash='spend'
@@ -89,34 +89,34 @@ function preview(text, notes=false) {
 }
 const chosen = ()=>all('[data-fix]:checked')
 for (const box of all('[data-fix]')) box.onchange=()=>$('#prompt').disabled=!chosen().length
-$('#prompt').onclick=()=>preview('Revisa estas oportunidades. Verifica los datos y explica el impacto antes de cambiar archivos o configuración.\n\n'+chosen().map(el=>'• '+el.dataset.fix).join('\n'),true)
+$('#prompt').onclick=()=>preview('Review these opportunities. Verify the data and explain the impact before changing any files or settings.\n\n'+chosen().map(el=>'• '+el.dataset.fix).join('\n'),true)
 $('#copy').onclick=async()=>{
   const field=$('#modal textarea')
   field.value=[field.value,$('#notes textarea').value].filter(Boolean).join('\n\n')
   $('#notes textarea').value=''
-  try { await navigator.clipboard.writeText(field.value); $('#message').textContent='Copiado' }
-  catch { field.select(); $('#message').textContent='Pulsa Ctrl+C para copiar.' }
+  try { await navigator.clipboard.writeText(field.value); $('#message').textContent='Copied' }
+  catch { field.select(); $('#message').textContent='Press Ctrl+C to copy.' }
 }
 
 async function request(path,body,retry=true) {
   if (body && !token) {
     token=(await request('/api/token')).token
-    if (!token) throw Error('No se pudo validar la conexión local.')
+    if (!token) throw Error('Could not verify the local connection.')
   }
   const res=await fetch(path,body?{method:'POST',headers:{'Content-Type':'application/json','X-TO-Token':token},body:JSON.stringify(body)}:{cache:'no-store'})
   if (body && retry && res.status===403) { token=null; return request(path,body,false) }
   if (!res.ok) throw Object.assign(Error(path+' · HTTP '+res.status),{status:res.status})
   const result=await res.json()
-  if (result.ok===false) throw Error('Operación rechazada · '+path)
+  if (result.ok===false) throw Error('Request rejected · '+path)
   return result
 }
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))
 async function regenerate(id) {
-  if (!live) return toast('Abre el servidor local para ampliar el historial.')
+  if (!live) return toast('Open the local server to load more history.')
   if (pending) return
   pending=true
   $('#error').hidden=true
-  progress.textContent='Actualizando…'
+  progress.textContent='Refreshing…'
   const end=Date.now()+360000
   try {
     let job
@@ -124,7 +124,7 @@ async function regenerate(id) {
       try { job=await request('/api/regenerate',id?{days:id==='all'?id:Number(id)}:{}) }
       catch(e) {
         if(e.status!==409 || Date.now()>=end) throw e
-        progress.textContent='Esperando a que termine otra actualización…'
+        progress.textContent='Waiting for the current refresh to finish…'
         await sleep(2000)
       }
     }
@@ -132,8 +132,8 @@ async function regenerate(id) {
       await sleep(1000)
       const state=await request('/api/regenerate/status',{job_id:job.job_id})
       if(state.state==='done') break
-      if(state.state!=='running') throw Error('La actualización no se completó.')
-      progress.textContent=state.progress||'Actualizando…'
+      if(state.state!=='running') throw Error('The refresh did not finish.')
+      progress.textContent=state.progress||'Refreshing…'
     }
     if(id) {
       try { sessionStorage.setItem('studio-period',id) } catch {}
@@ -153,7 +153,7 @@ async function toggle(button) {
   try {
     if(kind==='feature') {
       const result=await request('/api/v5/toggle',{name,enabled})
-      if(typeof result.v5_features?.[name]?.enabled!=='boolean') throw Error('Cambio sin confirmar.')
+      if(typeof result.v5_features?.[name]?.enabled!=='boolean') throw Error('Change unconfirmed.')
       for(const b of all('[data-kind="feature"] button')) {
         const value=result.v5_features[b.dataset.name]?.enabled
         if(typeof value==='boolean') b.setAttribute('aria-checked',String(value))
@@ -163,11 +163,11 @@ async function toggle(button) {
       const path=skill?(enabled?'/api/skill/restore':'/api/skill/archive'):(enabled?'/api/mcp/enable':'/api/mcp/disable')
       const {manage}=await request(path,{name})
       const group=skill?manage?.skills:manage?.mcp_servers
-      if(!group?.[enabled?'active':skill?'archived':'disabled']?.some(row=>row.name===name)) throw Error('Cambio sin confirmar. Actualiza la página.')
+      if(!group?.[enabled?'active':skill?'archived':'disabled']?.some(row=>row.name===name)) throw Error('Change unconfirmed. Refresh the page.')
       button.setAttribute('aria-checked',String(enabled))
     }
     $('#restart').hidden=false
-    toast('Cambio guardado. Reinicia Claude Code.')
+    toast('Change saved. Restart Claude Code.')
   } finally { pending=false }
 }
 async function turns(button) {
@@ -176,10 +176,10 @@ async function turns(button) {
     const data=await request('/api/session-turns',{jsonl_path:button.dataset.turns})
     const pre=document.createElement('pre')
     pre.textContent=data.turns.map(t=>[
-      '#'+t.turn_index,t.model,'Entrada '+t.input_tokens,'Salida '+t.output_tokens,
-      'Caché leída '+t.cache_read,'Creada '+t.cache_creation,'Pausa '+(t.gap_since_prev_seconds??t.gap_seconds??'—')+' s',
+      '#'+t.turn_index,t.model,'Input '+t.input_tokens,'Output '+t.output_tokens,
+      'Cache read '+t.cache_read,'Cache write '+t.cache_creation,'Gap '+(t.gap_since_prev_seconds??t.gap_seconds??'—')+' s',
       (t.tools_used||[]).join(', '),'$'+t.cost_usd
-    ].join(' · ')).join('\n') || 'Sin llamadas.'
+    ].join(' · ')).join('\n') || 'No calls.'
     button.replaceWith(pre)
   } finally { button.disabled=false }
 }
@@ -202,12 +202,12 @@ async function update() {
     const {savings:s,runway,cache_health:cache}=await request('/api/savings')
     const saved=s?.overall_headline?.usd??s?.counted_headline?.usd??s?.since_install?.total_usd
     if(Number.isFinite(saved)) $('[data-stat=save]').textContent='$'+saved.toFixed(2)
-    if(Number.isFinite(s?.savings_headline?.usd_30d)) $('[data-stat=save] + small').textContent='$'+s.savings_headline.usd_30d.toFixed(2)+' en 30 días'
+    if(Number.isFinite(s?.savings_headline?.usd_30d)) $('[data-stat=save] + small').textContent='$'+s.savings_headline.usd_30d.toFixed(2)+' in the last 30 days'
     const gain=Number.isFinite(saved) && s?.since_install?.spend_usd>0 ? 100*saved/s.since_install.spend_usd : s?.capacity_gain?.pct
     if(Number.isFinite(gain)) {
       $('#weekly').dataset.gain=gain
       $('[data-stat=bolt]').textContent='+'+Math.round(gain)+'%'
-      $('[data-stat=bolt] + small').textContent='≈ '+Math.round(1.68*gain)+' h extra por semana'
+      $('[data-stat=bolt] + small').textContent='≈ '+Math.round(1.68*gain)+' extra hours per week'
     }
     for(const el of all('[data-meter]')) {
       const k=el.dataset.meter
@@ -218,19 +218,19 @@ async function update() {
       $('rect',el).setAttribute('width',Math.max(0,Math.min(x,100))+'%')
       if(k==='seven_day') {
         const gain=$('#weekly').dataset.gain
-        $('#weekly').textContent='Semana '+Math.round(x)+'% usada'+(gain?' · sin optimización ≈ '+Math.round(x*(1+Number(gain)/100))+'%':'')
+        $('#weekly').textContent='This week · '+Math.round(x)+'% used'+(gain?' · without Token Optimizer ≈ '+Math.round(x*(1+Number(gain)/100))+'%':'')
       }
     }
-  } catch { $('#connection').textContent='Sin actualizar · última captura' }
+  } catch { $('#connection').textContent='Refresh failed · showing last snapshot' }
   finally { refreshing=false }
 }
 if(/^https?:$/.test(location.protocol)) request('/api/health').then(data=>{
   if (!data.ok) return
   live=true
-  $('#connection').textContent='Servidor local conectado'
+  $('#connection').textContent='Connected to local server'
   for(const button of all('#refresh,#load,[data-name],[data-turns]')) button.disabled=false
   addEventListener('focus',update)
   setInterval(update,60000)
   update()
-}).catch(()=>toast('Servidor sin conexión. Vista de solo lectura.'))
+}).catch(()=>toast('Server offline. This snapshot is read-only.'))
 })()

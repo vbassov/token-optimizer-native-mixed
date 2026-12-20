@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The dashboard now uses English throughout, including chart labels, prompts, dates and status messages.
+
 ## [6.4.0] - 2026-12-19
 
 ### Desktop app

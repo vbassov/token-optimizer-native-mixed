@@ -26,7 +26,7 @@ func (p *page) add(title, detail, command string, cost, tokens float64) {
 	if title == "" || cost < 0 || cost > 0 && cost < .01 || cost == 0 && tokens > 0 && tokens < 100 {
 		return
 	}
-	value := "Por evaluar"
+	value := "Unpriced"
 	if cost > 0 {
 		value = money(cost)
 	} else if tokens > 0 {
@@ -37,16 +37,16 @@ func (p *page) add(title, detail, command string, cost, tokens float64) {
 func (p *page) actions(d obj) {
 	s := sub(d, "savings")
 	if x := num(s, "model_routing.potential_cost_usd"); x > 0 {
-		p.add("Revisar la elección de modelo", "Evalúa tareas compatibles con "+or(str(s, "model_routing.target_model"), "un modelo más ligero"), "", x, 0)
+		p.add("Review model selection", "Check which tasks could use "+or(str(s, "model_routing.target_model"), "a smaller model"), "", x, 0)
 	}
 	if x := num(s, "stale_reads_reclaimable.tokens"); x > 0 {
-		p.add("Reutilizar lecturas recientes", "Comprueba los cambios antes de volver a leer archivos.", "", num(s, "stale_reads_reclaimable.cost_usd"), x)
+		p.add("Reuse recent file reads", "Check for changes before reading files again.", "", num(s, "stale_reads_reclaimable.cost_usd"), x)
 	}
 	if x := num(d, "cache_health.avoidable_behavioral_usd"); x > 0 {
-		p.add("Revisar reconstrucciones de caché", "Agrupa las tareas relacionadas.", "", x, 0)
+		p.add("Review cache rebuilds", "Group related tasks together.", "", x, 0)
 	}
 	if x := num(s, "output_waste.avoidable_writes"); x > 0 {
-		p.add("Evitar escrituras completas", "Usa ediciones puntuales en "+f(x)+" escrituras.", "", num(s, "output_waste.cost_saved_usd"), num(s, "output_waste.tokens_saved"))
+		p.add("Avoid rewriting entire files", "Use targeted edits for "+f(x)+" writes.", "", num(s, "output_waste.cost_saved_usd"), num(s, "output_waste.tokens_saved"))
 	}
 	for _, r := range rows(d, "coach.usage_recommendations.items") {
 		if get(r, "enough_data") != false && str(r, "direction") != "keep" {
@@ -105,7 +105,7 @@ func (p *page) actions(d obj) {
 				alias := str(r, "skill_name", "name")
 				skills[name] = qty(num(r, "tokens"))
 				skills[alias] = skills[name]
-				c.Hint = join(skills[name]+" tokens", "Último uso "+or(max(last[name], last[alias]), "sin registrar"))
+				c.Hint = join(skills[name]+" tokens", "Last used "+or(max(last[name], last[alias]), "unknown"))
 				c.Description = str(r, "description")
 			} else {
 				seen[name] = true
@@ -136,28 +136,28 @@ func (p *page) actions(d obj) {
 		if len(r) == 0 {
 			continue
 		}
-		status, cmd := "Instalar", str(r, "install_cmd")
+		status, cmd := "Install", str(r, "install_cmd")
 		if get(r, "installed") == true {
-			status, cmd = "Desinstalar", str(r, "uninstall_cmd")
+			status, cmd = "Uninstall", str(r, "uninstall_cmd")
 		} else if get(r, "partial") == true {
-			status = "Completar instalación"
+			status = "Finish setup"
 		}
 		p.Hooks = append(p.Hooks, item{or(str(r, "label"), kv.K), str(r, "description", "detail"), status, cmd})
 	}
 	if str(d, "archive_replacement_check.status") == "warning" {
-		p.Warnings = append(p.Warnings, or(str(d, "archive_replacement_check.message"), "Archivo de herramientas sin aplicar"))
+		p.Warnings = append(p.Warnings, or(str(d, "archive_replacement_check.message"), "Tool archive not applied"))
 	}
 	for _, r := range rows(d, "feature_health.features") {
 		if get(r, "warning") == true {
-			p.Warnings = append(p.Warnings, join(str(r, "label", "feature"), or(str(r, "message"), "Sin actividad reciente")))
+			p.Warnings = append(p.Warnings, join(str(r, "label", "feature"), or(str(r, "message"), "No recent activity")))
 		}
 	}
 	if x := num(s, "hook_skips.total", "hook_skips.count", "hook_skips"); x > 0 {
-		p.Warnings = append(p.Warnings, "Hooks fuera de tiempo · "+f(x))
+		p.Warnings = append(p.Warnings, "Hook timeouts · "+f(x))
 	}
 	coverage := num(d, "trends.cost_coverage_pct")
-	p.Coverage = "Cobertura de precios " + pct(coverage)
+	p.Coverage = "Pricing coverage " + pct(coverage)
 	if coverage < 100 {
-		p.Warnings = append(p.Warnings, "Hay tokens sin precio. El gasto puede estar infravalorado.")
+		p.Warnings = append(p.Warnings, "Some tokens have no price. Actual spend may be higher.")
 	}
 }
