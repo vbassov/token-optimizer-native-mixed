@@ -264,17 +264,23 @@ function bandLine(D: Desktop, l: Line, t: Tones, on: Handlers) {
   }
   if (limits.length) markBoxes.push(<Box key="limits" flexDirection="column" flexShrink={0}>{limits}</Box>)
   return (
-    <Box key="line" flexDirection="row" flexWrap={l.slim ? 'nowrap' : 'wrap'} alignItems="center" columnGap={l.slim ? 2 : 3} rowGap={1}>
+    <Box key="line" flexDirection="row" flexWrap="nowrap" alignItems="center" columnGap={l.slim ? 2 : 3} rowGap={1}>
       {l.lead}
       {l.clip ? (
         // Last resort of a very narrow slim line: the marks give way (and clip, hover cards with them), the lead and the link do not.
         <Box key="marks" flexDirection="row" alignItems="center" columnGap={2} flexShrink={1} overflow="hidden">
           {markBoxes}
         </Box>
-      ) : (
+      ) : l.slim ? (
         markBoxes
+      ) : (
+        // The full panel wraps its readings among themselves, whole ones only (#356), so the savings and
+        // the dashboard link keep their place at the right of the first row instead of dropping below.
+        <Box key="marks" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={3} rowGap={1} flexShrink={1} minWidth={0}>
+          {markBoxes}
+        </Box>
       )}
-      <Box key="end" flexDirection={l.slim ? 'row' : 'column'} alignItems={l.slim ? 'center' : 'flex-end'} columnGap={2} flexGrow={1} flexShrink={l.slim ? 0 : 1} justifyContent="flex-end">
+      <Box key="end" flexDirection={l.slim ? 'row' : 'column'} alignItems={l.slim ? 'center' : 'flex-end'} columnGap={2} flexGrow={1} flexShrink={0} justifyContent="flex-end">
         {l.tail}
         {l.savings !== null ? savingsLink(D, l.savings, t, on) : ''}
         <Button key="dashboard" plain label={l.slim ? '↗' : 'Dashboard ↗'} onPress={() => on.dashboard()} />

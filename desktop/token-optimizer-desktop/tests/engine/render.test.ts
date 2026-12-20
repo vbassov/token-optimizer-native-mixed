@@ -448,7 +448,7 @@ test('the full band, calm: one row, no sentence, no primary button, savings as g
   expect(clawd?.props.height).toBe(19)
 
   // Savings: quiet green text, not a bordered box.
-  const saved = (await exactly(ui, HEADLINE.display.long))[0]
+  const saved = (await exactly(ui, HEADLINE.display.short))[0]
   expect(saved?.props.color).toBe(GREEN)
   const boxes = await ui.findAll({ type: 'Box' })
   expect(boxes.some(b => b.props.borderColor === GREEN)).toBe(false)
@@ -593,7 +593,13 @@ test('a narrow window: the full band wraps whole marks, none cut (RF4)', async (
 
   const band = (await ui.find({ key: 'band' })) as unknown as El
   const line = walkAll(band).find(n => keyOf(n) === 'line')!
-  expect(propsOf(line).flexWrap).toBe('wrap')
+  // The readings wrap among themselves; the line itself keeps the savings and the link on the first row.
+  expect(propsOf(line).flexWrap).toBe('nowrap')
+  const readings = kids(line).find(n => keyOf(n) === 'marks')!
+  expect(propsOf(readings).flexWrap).toBe('wrap')
+  expect(propsOf(readings).flexShrink).toBe(1)
+  const end = kids(line).find(n => keyOf(n) === 'end')!
+  expect(propsOf(end).flexShrink).toBe(0)
   for (const id of ['quality', 'context', 'cache', 'fiveHour', 'week']) {
     const mark = walkAll(band).find(n => keyOf(n) === `mark-${id}`)!
     // Never shrunk, so the line breaks between marks, not inside one.
@@ -949,6 +955,6 @@ test('a narrow window wraps whole marks onto a second line, never a word inside 
   const marks = boxes.filter(b => String(b.key ?? b.props.key ?? '').startsWith('mark-'))
   expect(marks.length).toBe(5)
   for (const m of marks) expect(m.props.flexShrink).toBe(0)
-  const row = boxes.find(b => b.props.columnGap === 3 && b.props.flexWrap !== undefined)
+  const row = boxes.find(b => String(b.key ?? b.props.key ?? '') === 'marks')
   expect(row?.props.flexWrap).toBe('wrap')
 })

@@ -289,7 +289,9 @@ export function savingsText(s: Snapshot, say: Sentence, size: BandSize): string 
   if (!display) return null
   const sentenceCells = say.runs.reduce((n, r) => n + r.text.length, 0)
   const long = display.long !== '' && sentenceCells + display.long.length <= SAVINGS_FIT_CELLS ? display.long : ''
-  const text = size === 'full' ? long || display.short || display.long : display.short || display.long
+  // The full panel keeps the short words too: beside the readings the long date form pushed the link
+  // to a second row. The long form stays for a wide line with a sentence ('full' with room to spare).
+  const text = size === 'full' && display.short === '' ? long || display.long : display.short || display.long
   if (text === '') return null
   // Before the first daily close the since-install figure is counted-only, a smaller number
   // on a different basis: "Counted", so it is never read as the dashboard's "Saved"

@@ -242,19 +242,22 @@ const COUNTED: SavingsHeadlineDisplay = {
   url: 'http://localhost:24842/token-optimizer#savings',
 }
 
-test('savingsText: the calm line gets the headline, long in full and short in slim', () => {
+test('savingsText: the calm line gets the headline, short in both sizes so the link keeps its row', () => {
   const s = snap({ savingsHeadline: HEADLINE })
   const say = sentence(s, TZ)
   assert.equal(say.tone, 'good')
   assert.equal(say.action, null)
-  assert.equal(savingsText(s, say, 'full'), HEADLINE.display!.long)
+  assert.equal(savingsText(s, say, 'full'), HEADLINE.display!.short)
+  // Only a headline with no short words falls back to the long ones.
+  const noShort = snap({ savingsHeadline: { ...HEADLINE, display: { ...HEADLINE.display!, short: '' } } })
+  assert.equal(savingsText(noShort, sentence(noShort, TZ), 'full'), HEADLINE.display!.long)
   assert.equal(savingsText(s, say, 'slim'), HEADLINE.display!.short)
 })
 
 test('savingsText: the since-install headline the dashboard leads with wins over the 30-day one', () => {
   const s = snap({ savingsHeadline: HEADLINE, countedHeadline: COUNTED })
   const say = sentence(s, TZ)
-  assert.equal(savingsText(s, say, 'full'), COUNTED.long)
+  assert.equal(savingsText(s, say, 'full'), COUNTED.short)
   assert.equal(savingsText(s, say, 'slim'), COUNTED.short)
   // With nothing else the since-install headline stands alone.
   const alone = snap({ countedHeadline: COUNTED })
@@ -281,8 +284,8 @@ test('savingsText: a counted-only figure (before the first daily close) reads "C
   const s = snap({ countedHeadline: counted })
   const say = sentence(s, TZ)
   assert.equal(savingsText(s, say, 'slim'), 'Counted $12 since install')
-  assert.equal(savingsText(s, say, 'full'), '$12 counted since Nov 25, 2026')
-  // A long that does not fit falls to the short, and the short is relabelled too.
+  assert.equal(savingsText(s, say, 'full'), 'Counted $12 since install')
+  // A crowded line keeps the short, relabelled too.
   const note = `Cleaned up. ${'detail '.repeat(14)}`.trim()
   const crowded = snap({ countedHeadline: counted, note })
   assert.equal(savingsText(crowded, sentence(crowded, TZ), 'full'), 'Counted $12 since install')

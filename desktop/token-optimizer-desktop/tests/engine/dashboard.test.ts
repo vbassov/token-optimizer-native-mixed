@@ -220,13 +220,13 @@ test('the link is text like the rest of the row: nothing grey, nothing italic, n
   expect(svgs.some(a => /dashboard/i.test(a))).toBe(false)
 })
 
-test('the savings text shows the headline on a calm line, long in full and short in slim, in quiet green, and opens the dashboard', async ($, on) => {
+test('the savings text shows the short headline on a calm line in both sizes, in quiet green, and opens the dashboard', async ($, on) => {
   const { w, ui } = await mounted($, on, { status: calmStatus(HEADLINE) })
   const pill = await ui.find({ key: 'savings-pill' })
-  expect(pill?.props.label).toBe(HEADLINE.display.long)
+  expect(pill?.props.label).toBe(HEADLINE.display.short)
   // A link like Dashboard ↗: plain, no chrome of its own, and green text rather than an outlined chip.
   expect(pill?.props.plain).toBe(true)
-  const words = (await ui.findAll({ type: 'Text', text: HEADLINE.display.long })).find(t => t.text === HEADLINE.display.long)
+  const words = (await ui.findAll({ type: 'Text', text: HEADLINE.display.short })).find(t => t.text === HEADLINE.display.short)
   expect(words?.props.color).toBe('#2f9e55')
   expect((await ui.findAll({ type: 'Box' })).some(b => b.props.borderColor === '#2f9e55')).toBe(false)
 
