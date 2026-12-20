@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## [6.4.1] - 2026-12-19
 
 - The dashboard now uses English throughout, including chart labels, prompts, dates and status messages.
 
