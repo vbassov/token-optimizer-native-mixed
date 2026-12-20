@@ -1,5 +1,9 @@
 # Changelog
 
+## [6.4.2] - 2026-12-20
+
+- The Panel keeps the savings and the Dashboard link at the right of its first row instead of dropping them to a row of their own, and shows the savings in their short form ("Saved $79 since install"). In a narrow window the readings wrap among themselves.
+
 ## [6.4.1] - 2026-12-19
 
 - The dashboard now uses English throughout, including chart labels, prompts, dates and status messages.
