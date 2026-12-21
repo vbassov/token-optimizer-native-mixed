@@ -32,19 +32,14 @@ func UpsClaudePriceKey(model string, models map[string]map[string]float64) strin
 	if model == "" {
 		return ""
 	}
+	has := func(k string) bool { _, ok := models[k]; return ok }
 	lower := pyx.PtQLower(model)
 	if m := pyx.ReSearch(upsLegacyIDRe(), lower); m != nil {
 		major, _ := pyx.ModelGroup(m, 1)
 		minor, _ := pyx.ModelGroup(m, 2)
 		family, _ := pyx.ModelGroup(m, 3)
-		keys := []string{family + "_" + major}
-		if minor != "" {
-			keys = []string{family + "_" + major + "_" + minor, family + "_" + major}
-		}
-		for _, k := range keys {
-			if _, has := models[k]; has {
-				return k
-			}
+		if k, ok := prices.GenerationKey(has, family, major, minor, "_"); ok {
+			return k
 		}
 		return quality.PtQNormalizeModelName(model)
 	}
@@ -52,30 +47,14 @@ func UpsClaudePriceKey(model string, models map[string]map[string]float64) strin
 		family, _ := pyx.ModelGroup(m, 1)
 		major, _ := pyx.ModelGroup(m, 2)
 		minor, _ := pyx.ModelGroup(m, 3)
-		families := []string{family}
-		if family == "mythos" {
-			families = []string{"mythos", "fable"}
+		if k, ok := prices.GenerationKey(has, family, major, minor, "_"); ok {
+			return k
 		}
-		for _, fam := range families {
-			keys := []string{fam + "_" + major}
-			if minor != "" {
-				keys = []string{fam + "_" + major + "_" + minor, fam + "_" + major}
-			}
-			for _, k := range keys {
-				if _, has := models[k]; has {
-					return k
-				}
-			}
-		}
-		if family == "mythos" {
-			if _, has := models["fable"]; has {
-				return "fable"
-			}
-		}
-	} else if strings.Contains(lower, "mythos") {
-		if _, has := models["fable"]; has {
+		if family == "mythos" && has("fable") {
 			return "fable"
 		}
+	} else if strings.Contains(lower, "mythos") && has("fable") {
+		return "fable"
 	}
 	return quality.PtQNormalizeModelName(model)
 }

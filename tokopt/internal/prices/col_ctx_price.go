@@ -20,6 +20,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -308,7 +309,35 @@ func ColNormalizeModelName(id string) (string, bool) {
 	return id, true
 }
 
-// ColClaudePriceKey is _claude_price_key(model, claude_models); ok=false is None.
+// GenerationKey picks the card of a model generation: its own card, else the
+// newest known earlier release of the same major version, else the bare major
+// card. A point release usually keeps the price of the one before it (Opus 5.6
+// costs what 5.5 does, not what 5 does), so this is the best estimate until the
+// price table names the new model. A Mythos model without a card uses the Fable
+// one of its release. sep joins the key parts ("_", or "-" for the fleet cards).
+func GenerationKey(has func(string) bool, family, major, minor, sep string) (string, bool) {
+	bases := []string{family + sep + major}
+	if family == "mythos" {
+		bases = append(bases, "fable"+sep+major)
+	}
+	n, _ := strconv.Atoi(minor) // the id patterns allow two digits at most
+	for ; n > 0; n-- {
+		for _, base := range bases {
+			if k := base + sep + strconv.Itoa(n); has(k) {
+				return k, true
+			}
+		}
+	}
+	for _, base := range bases {
+		if has(base) {
+			return base, true
+		}
+	}
+	return "", false
+}
+
+// ColClaudePriceKey is _claude_price_key(model, claude_models), with
+// GenerationKey for a release the cards do not name yet; ok=false is None.
 func ColClaudePriceKey(model string, cards map[string]ColCard) (string, bool) {
 	if model == "" {
 		return "", false
@@ -317,37 +346,19 @@ func ColClaudePriceKey(model string, cards map[string]ColCard) (string, bool) {
 	lower := ColPyLower(model)
 	if m := pyx.ReSearch(ColLegacyIDRe(), lower); m != nil {
 		major, _ := pyx.ModelGroup(m, 1)
-		minor, hasMinor := pyx.ModelGroup(m, 2)
+		minor, _ := pyx.ModelGroup(m, 2)
 		family, _ := pyx.ModelGroup(m, 3)
-		keys := []string{family + "_" + major}
-		if hasMinor && minor != "" {
-			keys = []string{family + "_" + major + "_" + minor, family + "_" + major}
-		}
-		for _, k := range keys {
-			if has(k) {
-				return k, true
-			}
+		if k, ok := GenerationKey(has, family, major, minor, "_"); ok {
+			return k, true
 		}
 		return ColNormalizeModelName(model)
 	}
 	if m := pyx.ReSearch(ColGenerationRe(), lower); m != nil {
 		family, _ := pyx.ModelGroup(m, 1)
 		major, _ := pyx.ModelGroup(m, 2)
-		minor, hasMinor := pyx.ModelGroup(m, 3)
-		families := []string{family}
-		if family == "mythos" {
-			families = []string{"mythos", "fable"}
-		}
-		for _, fam := range families {
-			keys := []string{fam + "_" + major}
-			if hasMinor && minor != "" {
-				keys = []string{fam + "_" + major + "_" + minor, fam + "_" + major}
-			}
-			for _, k := range keys {
-				if has(k) {
-					return k, true
-				}
-			}
+		minor, _ := pyx.ModelGroup(m, 3)
+		if k, ok := GenerationKey(has, family, major, minor, "_"); ok {
+			return k, true
 		}
 		if family == "mythos" && has("fable") {
 			return "fable", true

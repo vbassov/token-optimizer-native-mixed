@@ -8,11 +8,16 @@
 // entries of the LiteLLM community feed, which fill in when the page cannot be
 // read.
 //
-// Safety valve: a price that moves by more than 2x, or a model that disappears,
-// is not shipped automatically (exit 3: a human reviews it).
+// A model the sources stop listing keeps its last card: old transcripts still
+// need it.
 //
-// Exit codes: 0 unchanged, 10 changed (safe to ship), 3 needs human review,
-// 1 error (nothing written), 2 bad arguments.
+// Exit codes: 0 unchanged; 11 only new models, each on Anthropic's own page (CI
+// may release it); 10 other small changes and 3 a rate moved beyond 2x or was
+// removed (both go to a human, 3 with a warning); 1 error (nothing written);
+// 2 bad arguments.
+//
+// "pricerefresh release" is the other half (release.go): it bumps the plugin's
+// patch version for a refresh that exited 11.
 //
 // Run it from the repository root, or pass --prices.
 package main
@@ -24,6 +29,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"os"
@@ -44,6 +50,7 @@ const (
 	schema           = 1
 	maxRate          = 1000.0 // $/MTok; anything above is a parse error, not a price
 	guardRatio       = 2.0    // a move beyond 2x either way needs a human
+	minModels        = 3      // fewer means the sources could not be read (two retired cards are built in)
 	longContextInput = 100_000
 	longContextKeys  = "_above_100k_tokens" // LiteLLM field suffix
 )
@@ -416,25 +423,34 @@ func officialCards(markdown string, longContext bool) *table {
 		if m == nil {
 			continue
 		}
-		var prices []float64
-		cells := strings.Split(m[4], "|")
-		for _, cell := range cells {
-			if found := dollarRe.FindStringSubmatch(cell); found != nil {
-				p, _ := strconv.ParseFloat(found[1], 64)
-				prices = append(prices, p)
-			}
-		}
-		if len(cells) != 5 || len(prices) != 5 {
+		c := rowCard(m[4])
+		if c == nil {
 			continue // fast-mode, batch and other side tables have another shape
 		}
 		key := cardKey(strings.ToLower(m[1]), m[2], m[3])
 		if _, seen := out.cards[key]; seen {
 			continue // first table wins
 		}
-		out.put(key, card{{"input", flt(prices[0])}, {"cache_write", flt(prices[1])}, {"cache_write_1h", flt(prices[2])},
-			{"cache_read", flt(prices[3])}, {"output", flt(prices[4])}})
+		out.put(key, c)
 	}
 	return out
+}
+
+// rowCard reads the five price cells of a model row, nil for any other shape.
+func rowCard(rest string) card {
+	var prices []float64
+	cells := strings.Split(rest, "|")
+	for _, cell := range cells {
+		if found := dollarRe.FindStringSubmatch(cell); found != nil {
+			p, _ := strconv.ParseFloat(found[1], 64)
+			prices = append(prices, p)
+		}
+	}
+	if len(cells) != 5 || len(prices) != 5 {
+		return nil
+	}
+	return card{{"input", flt(prices[0])}, {"cache_write", flt(prices[1])}, {"cache_write_1h", flt(prices[2])},
+		{"cache_read", flt(prices[3])}, {"output", flt(prices[4])}}
 }
 
 // ---- build, validate, guard ----------------------------------------------------
@@ -499,7 +515,7 @@ func dropBadCards(d document) []string {
 				}
 			}
 			if bad != nil {
-				dropped = append(dropped, fmt.Sprintf("dropped %s.%s: out-of-range %s", s.name, key, strings.Join(bad, ", ")))
+				dropped = append(dropped, droppedPrefix(s.name, key)+" out-of-range "+strings.Join(bad, ", "))
 				s.t.delete(key)
 			}
 		}
@@ -507,10 +523,108 @@ func dropBadCards(d document) []string {
 	return dropped
 }
 
+func droppedPrefix(section, key string) string {
+	return fmt.Sprintf("dropped %s.%s:", section, key)
+}
+
+// keepRetired carries over the shipped cards of models no source lists any more.
+// A card dropped for an absurd rate, or a long-context card whose model is still
+// listed, is not a retirement: those stay missing, and guard reports them.
+func keepRetired(old, updated document, notes []string) []string {
+	retired := map[string]bool{}
+	for _, key := range old.anthropic.keys {
+		_, listed := updated.anthropic.cards[key]
+		if !listed && !slices.ContainsFunc(notes, func(n string) bool {
+			return strings.HasPrefix(n, droppedPrefix("anthropic", key))
+		}) {
+			retired[key] = true
+			updated.anthropic.put(key, slices.Clone(old.anthropic.cards[key]))
+		}
+	}
+	for _, key := range old.longContext.keys {
+		if _, listed := updated.longContext.cards[key]; !listed && retired[key] {
+			updated.longContext.put(key, slices.Clone(old.longContext.cards[key]))
+		}
+	}
+	for _, s := range updated.sections() {
+		slices.Sort(s.t.keys)
+	}
+	return slices.Sorted(maps.Keys(retired))
+}
+
+// releasable are the card keys tokopt looks up: "opus_5_0" would tie with
+// "opus_5", and it does not know other families.
+var releasable = regexp.MustCompile(`^(fable|mythos|opus|sonnet|haiku)_[1-9]\d?(_[1-9]\d?)?$`)
+
+// plainlyPriced reports whether the page states one full price for a model: every
+// five-price row agrees with its card, every rate is above zero, and a price by
+// prompt length has the one threshold tokopt knows, with both halves read.
+func plainlyPriced(officialMD, key string, c, longContext card) bool {
+	for _, t := range []card{c, longContext} {
+		for _, f := range t {
+			if f.v.f <= 0 {
+				return false
+			}
+		}
+	}
+	for line := range strings.Lines(officialMD) {
+		m := rowRe.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil || cardKey(strings.ToLower(m[1]), m[2], m[3]) != key {
+			continue
+		}
+		want := c
+		if strings.Contains(line, "(for prompts") {
+			if longContext == nil || !strings.Contains(line, "100,000 tokens)") {
+				return false
+			}
+			if strings.Contains(line, "(for prompts over") {
+				want = longContext
+			}
+		}
+		if row := rowCard(m[4]); row != nil && !row.equal(want) {
+			return false
+		}
+	}
+	return true
+}
+
+// addedModels is the new models when the update adds cards and changes nothing
+// else, nil otherwise. Every added card must equal the one on Anthropic's page:
+// the community feed alone never ships without a human.
+func addedModels(old, updated document, officialMD string) []string {
+	var added []string
+	newSections, official := updated.sections(), []*table{officialCards(officialMD, false), officialCards(officialMD, true)}
+	for i, s := range old.sections() {
+		n := newSections[i].t
+		for _, key := range s.t.keys {
+			if c, ok := n.cards[key]; !ok || !c.equal(s.t.cards[key]) {
+				return nil
+			}
+		}
+		for _, key := range n.keys {
+			if _, had := s.t.cards[key]; had {
+				continue
+			}
+			c, ok := official[i].cards[key]
+			_, hadModel := old.anthropic.cards[key]
+			if !ok || !c.equal(n.cards[key]) || hadModel {
+				return nil // hadModel: a long-context price for a model that had none
+			}
+			if i == 0 {
+				if !releasable.MatchString(key) || !plainlyPriced(officialMD, key, c, official[1].cards[key]) {
+					return nil
+				}
+				added = append(added, key)
+			}
+		}
+	}
+	return added
+}
+
 func validate(d document) []string {
 	var errs []string
-	if len(d.anthropic.keys) < 3 {
-		errs = append(errs, "section anthropic has fewer than 3 models; refusing to ship a gutted table")
+	if len(d.anthropic.keys) < minModels {
+		errs = append(errs, fmt.Sprintf("section anthropic has fewer than %d models; refusing to ship a gutted table", minModels))
 	}
 	for _, s := range d.sections() {
 		for _, key := range s.t.keys {
@@ -675,8 +789,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	doc, notes := build(feed, string(official))
-	if errs := validate(doc); errs != nil {
-		return fail("generated table failed validation; nothing written:\n  - %s", strings.Join(errs, "\n  - "))
+	if len(doc.anthropic.keys) < minModels { // before keepRetired fills the gaps from the old table
+		return fail("the sources list fewer than %d models; nothing written", minModels)
 	}
 
 	// The table is committed: a missing file means a wrong directory, and
@@ -689,7 +803,12 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail("could not read the current price table: %v", err)
 	}
+	retired := keepRetired(old, doc, notes)
+	if errs := validate(doc); errs != nil {
+		return fail("generated table failed validation; nothing written:\n  - %s", strings.Join(errs, "\n  - "))
+	}
 	changes, alarms := diffLines(old, doc), guard(old, doc)
+	added := addedModels(old, doc, string(official))
 
 	summary := []string{"# Model price refresh", ""}
 	if notes == nil {
@@ -697,6 +816,9 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	for _, n := range notes {
 		summary = append(summary, "- "+n)
+	}
+	if len(retired) > 0 {
+		summary = append(summary, "- no source lists these any more, last card kept: "+strings.Join(retired, ", "))
 	}
 	summary = append(summary, "", fmt.Sprintf("## %d change(s)", len(changes)), "")
 	for _, c := range changes {
@@ -725,10 +847,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 			return fail("could not write the price table: %v", err)
 		}
 	}
-	if alarms != nil {
+	switch {
+	case alarms != nil:
 		return 3
+	case added != nil:
+		return 11
 	}
 	return 10
 }
 
-func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "release" {
+		os.Exit(runRelease(os.Args[2:], os.Stdout, os.Stderr))
+	}
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}

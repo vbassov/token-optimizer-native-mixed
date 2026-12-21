@@ -215,7 +215,7 @@ func TestShippedTableIsValid(t *testing.T) {
 }
 
 // TestShippedTableMatchesGoLiterals: tokopt prices from its built-in literals
-// when the table cannot be read, so the two must agree.
+// when the table cannot be read, so the two must agree on the models both name.
 func TestShippedTableMatchesGoLiterals(t *testing.T) {
 	d, _, _ := shipped(t)
 	file, err := parser.ParseFile(token.NewFileSet(), goLiterals, nil, 0)
@@ -277,11 +277,12 @@ func TestShippedTableMatchesGoLiterals(t *testing.T) {
 				compare(name, literal(kv.Value), tab, key)
 			}
 		}
-		slices.Sort(keys)
-		want := slices.Clone(tab.keys)
-		slices.Sort(want)
-		if !slices.Equal(keys, want) {
-			t.Errorf("%s has cards %v, prices.json has %v", name, keys, want)
+		// The table may name newer models: without it, tokopt prices those as the
+		// release before (prices.GenerationKey). It never loses one.
+		for _, key := range keys {
+			if _, ok := tab.cards[key]; !ok {
+				t.Errorf("%s has %s, prices.json does not", name, key)
+			}
 		}
 	}
 	intro, ok := vars["colSonnetIntroRates"]

@@ -2,9 +2,12 @@ name: Refresh model prices
 
 # Once a day, rebuild skills/token-optimizer/pricing/prices.json (Claude models
 # only) from Anthropic's pricing page, with the LiteLLM feed's Anthropic entries
-# as the fallback. When prices changed,
-# run the tests and open (or update) one review PR. Nothing is released
-# automatically. The plugin only reads the bundled file: no runtime network.
+# as the fallback. The plugin only reads the bundled file: no runtime network.
+#
+# - Only new models, all on Anthropic's page: commit to main as a patch release,
+#   when the price check passes and main holds nothing unreleased.
+# - Any other change (a price moved or went away, a model only LiteLLM names):
+#   open (or update) one review PR.
 on:
   schedule:
     - cron: "23 6 * * *"
@@ -25,6 +28,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0 # "Decide" looks up the last release commit
       - uses: actions/setup-go@v7
         with:
           go-version-file: tokopt/pricerefresh/go.mod
@@ -37,10 +43,11 @@ jobs:
           go test -C tokopt/pricerefresh -run '^TestRefresh' ./...
           go build -C tokopt/pricerefresh -o "$RUNNER_TEMP/pricerefresh" .
 
-      # Run the built binary: `go run` would turn exit 10 and 3 into 1.
+      # Run the built binary: `go run` would turn exit 11, 10 and 3 into 1.
       - name: Rebuild the price table
         id: refresh
         run: |
+          cp skills/token-optimizer/pricing/prices.json "$RUNNER_TEMP/prices-before.json"
           set +e
           "$RUNNER_TEMP/pricerefresh" --summary "$RUNNER_TEMP/prices-summary.md"
           code=$?
@@ -48,21 +55,66 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           case "$code" in
             0)  echo "No price changes." ;;
+            11) echo "Only new models." ;;
             10|3) echo "Prices changed." ;;
             *)  echo "::error::pricerefresh failed ($code); nothing written."; exit "$code" ;;
           esac
 
-      # The new table: valid, and equal to the literals tokopt falls back to. A
-      # failure still opens the PR, which says so. The Python suite runs on the
-      # review branch through tests.yml (dispatched below).
+      # The new table: valid, and in agreement with the literals tokopt falls back
+      # to. A failure still opens the PR, which says so.
       - name: Check the new price table
         id: tests
         if: steps.refresh.outputs.code != '0'
         continue-on-error: true
         run: go test -C tokopt/pricerefresh -run '^TestShipped' ./...
 
+      # A version bump ships everything on main, so code pushed but not released
+      # yet (the binary pin may still be missing) sends the prices to a PR instead.
+      - name: Decide
+        id: decide
+        if: steps.refresh.outputs.code == '11' && steps.tests.outcome == 'success'
+        run: |
+          set -euo pipefail
+          released=$(git log -1 --format=%H -G'"version":' -- .claude-plugin/plugin.json)
+          if ! git diff --quiet "$released" HEAD; then
+            echo "main holds unreleased changes: opening a PR instead."
+          elif version=$("$RUNNER_TEMP/pricerefresh" release --before "$RUNNER_TEMP/prices-before.json"); then
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The version could not be bumped: opening a PR instead."
+          fi
+
+      # The push is not forced: if main moved meanwhile, the job fails and the
+      # next run tries again.
+      - name: Release the new models
+        if: steps.decide.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.decide.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add skills/token-optimizer/pricing/prices.json .claude-plugin/plugin.json .claude-plugin/marketplace.json CHANGELOG.md
+          git commit -m "release: $VERSION"
+          git push origin HEAD:main
+          cat "$RUNNER_TEMP/prices-summary.md" >> "$GITHUB_STEP_SUMMARY"
+          # Pushes made with GITHUB_TOKEN start no workflows, except a dispatch.
+          gh workflow run tests.yml --ref main
+
+      - name: Close a review PR with nothing left to review
+        if: steps.refresh.outputs.code == '0' || steps.decide.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          number=$(gh pr list --head prices/refresh-review --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr close "$number" --delete-branch --comment "main already has these prices."
+          fi
+
       - name: Open a review PR
-        if: steps.refresh.outputs.code != '0'
+        if: steps.refresh.outputs.code != '0' && steps.decide.outputs.publish != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -71,7 +123,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git switch -C "$BRANCH"
-          git add -A
+          git add skills/token-optimizer/pricing/prices.json
           git commit -m "chore(prices): refresh model prices"
           git push --force origin "$BRANCH"
           {

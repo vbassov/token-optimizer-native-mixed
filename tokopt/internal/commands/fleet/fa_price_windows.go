@@ -392,20 +392,16 @@ func faGenGroups(m string) (legacy bool, family, major, minor string, found bool
 	return false, "", "", "", false
 }
 
-func faGenKey(family, major, minor string) []string {
-	if minor != "" {
-		return []string{family + "-" + major + "-" + minor, family + "-" + major}
-	}
-	return []string{family + "-" + major}
-}
-
 // faClaudeGenerationKey is _claude_generation_key(id): "" is None.
 func faClaudeGenerationKey(id string) string {
 	_, family, major, minor, found := faGenGroups(faLower(id))
 	if !found {
 		return ""
 	}
-	return faGenKey(family, major, minor)[0]
+	if minor != "" {
+		return family + "-" + major + "-" + minor
+	}
+	return family + "-" + major
 }
 
 // faOverrideKey is _override_key(id).
@@ -421,30 +417,20 @@ func faOverrideKey(id string) string {
 
 // pricingKey is _pricing_key(id).
 func (p *faPricing) pricingKey(id string) string {
+	has := func(k string) bool { _, ok := p.cards[k]; return ok }
 	legacy, family, major, minor, found := faGenGroups(faLower(id))
 	if found && legacy {
-		keys := faGenKey(family, major, minor)
-		if family == "sonnet" {
-			keys = append(keys, "sonnet-legacy")
+		if k, ok := prices.GenerationKey(has, family, major, minor, "-"); ok {
+			return k
 		}
-		for _, k := range keys {
-			if _, ok := p.cards[k]; ok {
-				return k
-			}
+		if family == "sonnet" && has("sonnet-legacy") {
+			return "sonnet-legacy"
 		}
 		return faNormOr(id)
 	}
 	if found {
-		fams := []string{family}
-		if family == "mythos" {
-			fams = []string{family, "fable"}
-		}
-		for _, fam := range fams {
-			for _, k := range faGenKey(fam, major, minor) {
-				if _, ok := p.cards[k]; ok {
-					return k
-				}
-			}
+		if k, ok := prices.GenerationKey(has, family, major, minor, "-"); ok {
+			return k
 		}
 		if family == "mythos" {
 			return "fable"
