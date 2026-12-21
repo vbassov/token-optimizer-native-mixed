@@ -1,5 +1,11 @@
 # Changelog
 
+## [6.4.3] - 2026-12-21
+
+- Prices for new Claude models: Opus 5.6, Sonnet 5.6, Mythos 5.2. Opus 5.6 and Sonnet 5.6 were priced as Opus 5 and Sonnet 5, which overstated their cost (cache reads 2.5x and 2x) and the savings in dollars.
+- A model release the price table does not name yet is priced like the newest earlier one of its generation until its own price arrives.
+- New models now ship on their own: the daily price check releases them when nothing else changed. A price that moves still waits for a review, and retired models keep their last price.
+
 ## [6.4.2] - 2026-12-20
 
 - The Panel keeps the savings and the Dashboard link at the right of its first row instead of dropping them to a row of their own, and shows the savings in their short form ("Saved $79 since install"). In a narrow window the readings wrap among themselves.
