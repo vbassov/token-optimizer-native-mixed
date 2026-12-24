@@ -383,6 +383,12 @@ Long grep and rg results show up to three matches per file for the first 20 file
 
 Disable: `TOKEN_OPTIMIZER_BASH_COMPRESS=0` (search compression is part of bash compression; it has no separate switch)
 
+### Rarely Used Tools On Demand
+
+Claude Code sends the full description of its built-in tools with every request. The ones you hardly ever call over 30 days wait behind ToolSearch instead: Claude still sees their names and loads one when it needs it. Only new conversations are affected, and MCP tools and everyday ones (Bash, Read, Edit, Write, Skill) never move. Needs Anthropic's mods feature. The rules are in the [mod's README](desktop/token-optimizer-desktop/README.md#settings).
+
+Disable: `TOKEN_OPTIMIZER_TOOL_LOADING=0`
+
 ### Lean-Output Nudges
 
 At 25–74% fill, a lean-output nudge also requires session efficiency below 75. At 75–89% fill, the stronger nudge uses fill alone. At 90% or above, no nudge is injected. Savings are estimated from later output when available, not measured against an observable counterfactual. The nudge is cache-safe: it does not modify the existing prefix.

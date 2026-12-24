@@ -126,6 +126,9 @@ func ssEHDaemonEnsure(c *settings.SsCtx) {
 	aliveWait := platform.Async(SsDmnVerifyPort)
 	installed := ssDmnInstalledNow()
 	alive := aliveWait()
+	if alive {
+		ssDmn2ForgetSilent(c)
+	}
 	if installed && alive {
 		return // noop-healthy
 	}

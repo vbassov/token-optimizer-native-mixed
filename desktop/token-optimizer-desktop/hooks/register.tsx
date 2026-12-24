@@ -51,7 +51,7 @@ import { AGENT_WARN_USD, agentLine, mainCost, shortModel, warnCeiling, type Agen
 import { canKeepWarm, initialClock, reduceClock, view, type ClockEvent, type ClockState } from '../src/clock.ts'
 import { LIGHT, clawdSvg } from '../src/clawd.ts'
 import type { CacheView, Quality, Snapshot, ToolNote } from '../src/contracts.ts'
-import { bigReadLine, groupLine, noteLine, outputTokens, parseToolNotes, snapshotDirs, toolNotesFileName } from '../src/toolnotes.ts'
+import { bigReadLine, groupLine, noteLine, outputTokens, parseToolNotes, toolNotesFileName } from '../src/toolnotes.ts'
 import { archiveKeyOk, menuPlan, placedReply, placedRowId, turnCostFor, type MenuItem } from '../src/menu.ts'
 import { drawBand, drawSlim, tonesFor, type Model, type Handlers, type ClawdLayer } from '../src/band.tsx'
 import { allowsHeadlessFallback, decideArgs, liveMeters, parseDecision, parseHeadlessResult, proofOk, shouldAsk,
@@ -59,6 +59,7 @@ import { allowsHeadlessFallback, decideArgs, liveMeters, parseDecision, parseHea
 import { moodOf, type ActionId } from '../src/ladder.ts'
 import { envSize, storedSize, type BandSize } from '../src/size.ts'
 import { switchedOff, timeOptions } from '../src/switches.ts'
+import { resetToolLoading, startToolLoading } from './tool-loading.ts'
 import { DEBOUNCE_MS, initialPose, reducePose, type PoseEvent, type PoseState } from '../src/pose.ts'
 import {
   QUALITY_REFRESH_MS,
@@ -66,8 +67,8 @@ import {
   STATUS_TIMEOUT_MS,
   TICK_IDLE_MS,
   TICK_WARNING_MS,
-  claudeDir,
   cleanId,
+  dataDirs,
   findTokenOptimizerRoot,
   gather,
   mergeStored,
@@ -190,6 +191,8 @@ function dataIo($: EngineInterface): DataIo {
     envHome: () => $.env.get('HOME'),
     envUserProfile: () => $.env.get('USERPROFILE'),
     envConfigDir: () => $.env.get('CLAUDE_CONFIG_DIR'),
+    envSnapshotDir: () => $.env.get('TOKEN_OPTIMIZER_SNAPSHOT_DIR'),
+    envPluginData: () => $.env.get('TOKEN_OPTIMIZER_PLUGIN_DATA'),
     envAutoCompactWindow: () => $.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW'),
     usage: () => $.session.usage(),
     stat: path => $.fs.stat(path),
@@ -1197,12 +1200,7 @@ let notesLateLooked = false
 
 /** The session's notes file: the first snapshot folder that holds one, or null. */
 async function findNotesFile($: EngineInterface, sid: string): Promise<string | null> {
-  const io = dataIo($)
-  const claude = await claudeDir(io, await readHome(io))
-  const registry = claude ? await attempt(() => io.read(`${claude}/plugins/installed_plugins.json`), '') : ''
-  const snapshotEnv = await attempt(() => $.env.get('TOKEN_OPTIMIZER_SNAPSHOT_DIR'), undefined)
-  const pluginDataEnv = await attempt(() => $.env.get('TOKEN_OPTIMIZER_PLUGIN_DATA'), undefined)
-  for (const dir of snapshotDirs({ claudeDir: claude, registry, snapshotEnv, pluginDataEnv })) {
+  for (const dir of await dataDirs(dataIo($))) {
     const path = `${dir}/tool-notes/${toolNotesFileName(sid)}`
     if (await attempt(() => $.fs.stat(path), null)) return path
   }
@@ -1519,10 +1517,13 @@ export const register: Register = on => {
   // The store is re-read (the durable choice survives); the env default stays as read.
   sizeClicked = null
   sizeRead = false
+  resetToolLoading()
 
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     active = enabled && e.isInteractive && e.surface !== 'terminal' && e.surface !== 'vscode'
+    // Every surface sends the tool list, so this does not depend on the band.
+    startToolLoading($, on)
     if (active) await start($)
     return result
   })

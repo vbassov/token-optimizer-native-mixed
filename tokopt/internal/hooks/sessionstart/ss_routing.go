@@ -18,6 +18,10 @@ package sessionstart
 // nothing (the failure-marker unlink is skipped when the file is absent).
 
 import (
+	"bytes"
+	"errors"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,8 +81,14 @@ type ssRoutingPlan struct {
 	hasInjected bool   // routing_injected_at was set
 	action      string // "inserted" | "replaced" | "unchanged" ("" with failure)
 	failure     string // type(exc).__name__ written to routing_injection_failure
-	content     string // the new file text (LF newlines; written in text mode)
-	fresh       bool   // the target did not exist: plain write_text, not _write_atomic
+	content     string // the new file text (LF newlines; written with eol)
+	fresh       bool   // the target did not exist: created exclusively
+
+	block  string      // the block to have in the file
+	writer string      // this plugin's version ("" unknown)
+	seen   os.FileInfo // the target as planned from (nil: fresh)
+	data   []byte      // and its bytes
+	eol    string      // the target's dominant line ending
 
 	auditMarker bool // _maybe_offer_audit writes the marker (once)
 	auditNotice bool // ... and appends the offer
@@ -120,8 +130,68 @@ func (p *ssRoutingPlan) planInject(c *settings.SsCtx) {
 	if !has {
 		injected = RoutingToday()
 	}
-	block := ssRoutingOpen + "\n" + dbcore.SsRoutingText(c.Plan.Root) + "\n<!-- updated " + injected + "T00:00 -->\n" + ssRoutingClose
+	p.writer = RoutingWriter(c.Plan.Root)
+	block := ssRoutingOpen + "\n" + dbcore.SsRoutingText(c.Plan.Root) + "\n" + RoutingWriterLine(p.writer) +
+		"<!-- updated " + injected + "T00:00 -->\n" + ssRoutingClose
 	p.planBlock(block)
+}
+
+// The managed block names the plugin version that wrote it, on a line inside
+// the markers (every release finds and removes the block by the markers alone).
+// A block with a newer writer is not rewritten by an older version.
+var (
+	ssRoutingWriterRe  = pyx.LazyRe(`(?m)^<!-- writer (\S+) -->\n`)
+	ssRoutingVersionRe = pyx.LazyRe(`^[0-9A-Za-z.+-]{1,64}$`)
+)
+
+// RoutingWriter is the version of the plugin at root, "" when unknown.
+func RoutingWriter(root string) string {
+	f := platform.ReadJSONQuiet(filepath.Join(root, ".claude-plugin", "plugin.json"), false)
+	obj, ok := f.V.(pyx.Dict)
+	if f.State != platform.JsonFileOK || !ok {
+		return ""
+	}
+	v, _ := pyx.DictGet(obj, "version")
+	s, _ := v.(string)
+	s = pyx.StripSpace(s)
+	if !ssRoutingVersionRe().MatchString(s) {
+		return ""
+	}
+	return s
+}
+
+// RoutingWriterLine is the writer line of a block ("" for an unknown version).
+func RoutingWriterLine(version string) string {
+	if version == "" {
+		return ""
+	}
+	return "<!-- writer " + version + " -->\n"
+}
+
+// RoutingKeepWriter returns the version that wrote old when this version
+// (mine) must leave that block alone: a newer one, or any one that cannot be
+// ordered against an unknown mine. "" means it may be rewritten.
+func RoutingKeepWriter(old, mine string) string {
+	m := ssRoutingWriterRe().FindStringSubmatch(old)
+	if m == nil {
+		return ""
+	}
+	if mine == "" {
+		return m[1]
+	}
+	theirs, ok := ssParseSemver(m[1])
+	ours, okOurs := ssParseSemver(mine)
+	if ok && okOurs && ssSemverGreater(theirs, ours) {
+		return m[1]
+	}
+	return ""
+}
+
+// ssRoutingSameBody: the two blocks differ at most in who wrote them. Such a
+// block is left as it is, so two versions with the same text never take turns.
+func ssRoutingSameBody(a, b string) bool {
+	re := ssRoutingWriterRe()
+	return re.ReplaceAllString(a, "") == re.ReplaceAllString(b, "")
 }
 
 // planBlock is injection.inject_managed_block(target, "MODEL_ROUTING", body,
@@ -129,6 +199,8 @@ func (p *ssRoutingPlan) planInject(c *settings.SsCtx) {
 // name are recorded the same way (UnicodeDecodeError, or the OSError class
 // from platform.SsMisc2PyErrName); only a home dir that is not a directory hands off.
 func (p *ssRoutingPlan) planBlock(block string) {
+	p.block, p.action, p.failure, p.content = block, "", "", ""
+	p.fresh, p.seen, p.data, p.eol = false, nil, nil, "\r\n"
 	if dir := filepath.Dir(p.target); !platform.IsDirFollow(dir) {
 		if _, err := os.Stat(dir); err == nil || !os.IsNotExist(err) {
 			pyx.Fail("routing_target_dir") // mkdir(exist_ok=True) raises FileExistsError / OSError
@@ -150,7 +222,7 @@ func (p *ssRoutingPlan) planBlock(block string) {
 		p.failure = "PermissionError" // open() of a directory on Windows
 		return
 	}
-	data, err := os.ReadFile(p.target)
+	seen, data, err := ssRoutingRead(p.target)
 	if err != nil {
 		p.failure = platform.SsMisc2PyErrName(err) // a locked CLAUDE.md: PermissionError
 		return
@@ -159,13 +231,14 @@ func (p *ssRoutingPlan) planBlock(block string) {
 		p.failure = "UnicodeDecodeError"
 		return
 	}
-	original := analytics.SsPyText(data)
+	p.seen, p.data, p.eol = seen, data, ssRoutingEOL(data)
+	original := analytics.SsPyText(data) // a BOM stays in the text, so it is kept
 	if i := strings.Index(original, ssRoutingOpen); i >= 0 {
 		rest := original[i+len(ssRoutingOpen):]
 		if j := strings.Index(rest, ssRoutingClose); j >= 0 {
 			end := i + len(ssRoutingOpen) + j + len(ssRoutingClose)
 			// old_block.strip() == block.strip(): both start with "<" and end with ">".
-			if original[i:end] == block {
+			if old := original[i:end]; ssRoutingSameBody(old, block) || RoutingKeepWriter(old, p.writer) != "" {
 				p.action = "unchanged"
 				return
 			}
@@ -176,6 +249,72 @@ func (p *ssRoutingPlan) planBlock(block string) {
 	}
 	p.action = "inserted"
 	p.content = strings.TrimRight(original, "\n") + "\n\n" + block + "\n"
+}
+
+// ssRoutingRead reads path and the identity of the file the bytes came from
+// (from the open handle: os.Stat on Windows looks the file id up only later,
+// which would be the replacement's).
+func ssRoutingRead(path string) (os.FileInfo, []byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, nil, err
+	}
+	return st, data, nil
+}
+
+// ssRoutingEOL is the line ending most lines of data have; CRLF on a tie and
+// for a file without any.
+func ssRoutingEOL(data []byte) string {
+	crlf := bytes.Count(data, []byte("\r\n"))
+	if bytes.Count(data, []byte("\n"))-crlf > crlf {
+		return "\n"
+	}
+	return "\r\n"
+}
+
+// ssRoutingBeforeWrite is a test seam between a plan and its write.
+var ssRoutingBeforeWrite = func() {}
+
+// write puts p.content in the target while the target is still what p was
+// planned from, else platform.ErrReplaceTargetChanged.
+func (p *ssRoutingPlan) write() error {
+	ssRoutingBeforeWrite()
+	text := []byte(strings.ReplaceAll(p.content, "\n", p.eol))
+	if p.fresh {
+		f, err := os.OpenFile(p.target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o666)
+		if errors.Is(err, fs.ErrExist) {
+			return platform.ErrReplaceTargetChanged
+		}
+		if err != nil {
+			return err
+		}
+		_, werr := f.Write(text)
+		if cerr := f.Close(); werr == nil {
+			werr = cerr
+		}
+		return werr
+	}
+	tmp := platform.AtomicTempName(p.target)
+	err := os.WriteFile(tmp, text, 0o666)
+	if err == nil {
+		err = platform.ReplaceFileIf(tmp, p.target, func() bool {
+			st, data, err := ssRoutingRead(p.target)
+			return err == nil && os.SameFile(st, p.seen) && bytes.Equal(data, p.data)
+		})
+	}
+	if err != nil {
+		_ = os.Remove(tmp)
+	}
+	return err
 }
 
 // commit performs the writes and returns the notices, in session_start order.
@@ -197,19 +336,26 @@ func (p *ssRoutingPlan) commit(c *settings.SsCtx) []string {
 func (p *ssRoutingPlan) commitInject(notices []string) []string {
 	if p.failure == "" && p.action != "unchanged" {
 		// An OSError anywhere here is recorded by name in the failure marker
-		// (_inject_once's `except Exception`); _write_atomic leaves its temp file,
-		// platform.WriteFileAtomic does not.
+		// (_inject_once's `except Exception`).
 		if err := os.MkdirAll(filepath.Dir(p.target), 0o777); err != nil {
 			p.failure = platform.SsMisc2PyErrName(err)
-		} else if p.fresh {
-			if err := os.WriteFile(p.target, []byte(quality.PtQCRLF(p.content)), 0o666); err != nil {
+		}
+		// Another program may save the file between the plan and the write:
+		// plan once more from what it saved, and after a second change leave
+		// it to the next session, with no failure marker.
+		for attempt := 0; p.failure == "" && p.action != "unchanged"; attempt++ {
+			err := p.write()
+			if errors.Is(err, platform.ErrReplaceTargetChanged) {
+				if attempt > 0 {
+					return notices
+				}
+				p.planBlock(p.block)
+				continue
+			}
+			if err != nil {
 				p.failure = platform.SsMisc2PyErrName(err)
 			}
-		} else {
-			// _write_atomic: a temp sibling then os.replace.
-			if err := platform.WriteStringAtomic(p.target, quality.PtQCRLF(p.content), 0o666); err != nil {
-				p.failure = platform.SsMisc2PyErrName(err)
-			}
+			break
 		}
 	}
 	if p.failure != "" {

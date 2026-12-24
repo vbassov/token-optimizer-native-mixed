@@ -83,7 +83,7 @@ func (c *flCtx) defaultSteps() []flStep {
 		{"collect", c.collect}, {"dashboard", c.dashboard}, {"checkpoint", c.checkpoint},
 		{"quality-cache", c.qualityCache}, {"archives", c.archives}, {"stores", c.stores},
 		{"orphans", c.orphans}, {"leftovers", c.leftovers}, {"events", c.events}, {"trends", c.trends},
-		{"transcript-index", c.transcriptIndex},
+		{"transcript-index", c.transcriptIndex}, {"tool-loading", c.toolLoading},
 	}
 }
 

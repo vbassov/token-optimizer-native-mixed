@@ -39,6 +39,8 @@ The `–` button beside the arrow shrinks the band to a slim line (no sentence r
 
 The context mark measures against your own compact window when you set one: `CLAUDE_CODE_AUTO_COMPACT_WINDOW`, `/autocompact`, or the `autoCompactWindow` setting, within Claude Code's 100K-1M bounds and never above the model's window. A window given only with `--autocompact` for one launch is not visible to it.
 
+Built-in tools you hardly use wait behind Claude Code's ToolSearch instead of being sent in full with every request. When a session ends, Token Optimizer counts your last 30 days: a tool moves when at most 5% of 20 or more sessions called it, or none of 10 or more, and comes back above 10%. Claude still sees its name and loads it when needed. This runs in the terminal too. It applies to new conversations only: a resumed one keeps the tools it began with, so its prompt cache is not rewritten. MCP tools and the everyday tools never move. The savings figure does not count it. `TOKEN_OPTIMIZER_TOOL_LOADING=0` turns it off.
+
 ## Full docs
 
 See the [Token Optimizer README](../../README.md#desktop-status-bar) and the docs site page "Claude desktop app".

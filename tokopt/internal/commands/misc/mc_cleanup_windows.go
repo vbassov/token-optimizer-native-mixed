@@ -276,7 +276,7 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 			}
 		}
 	}
-	names := map[string]bool{}
+	names := map[string][]string{} // skill folder name -> the plugins' copies
 	for _, p := range McInstallPaths(registry, func(key string) bool {
 		return !haveEnabled || pyx.PtQTruthy(pyx.DictGetOr(enabled, key, false))
 	}) {
@@ -286,7 +286,7 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 		}
 		for _, item := range McSubdirs(skills) {
 			if quality.PtQExists(filepath.Join(item, "SKILL.md")) {
-				names[filepath.Base(item)] = true
+				names[filepath.Base(item)] = append(names[filepath.Base(item)], item)
 			}
 		}
 	}
@@ -296,29 +296,14 @@ func mcPluginCleanup(c *settings.SsCtx, line func(string), dry bool) {
 	if quality.PtQExists(skillsDir) && len(names) > 0 {
 		for _, item := range McSubdirs(skillsDir) {
 			name := filepath.Base(item)
-			if !quality.PtQExists(filepath.Join(item, "SKILL.md")) || !names[name] {
+			if !quality.PtQExists(filepath.Join(item, "SKILL.md")) || len(names[name]) == 0 {
 				continue
 			}
-			if st, err := os.Lstat(item); err == nil && st.Mode()&os.ModeSymlink != 0 {
+			if dup, why := analytics.AvSkillDuplicate(item, names[name]); dup {
 				overlaps = append(overlaps, item)
-				continue
+			} else {
+				line("  [skip] " + name + ": " + why + ", keeping it")
 			}
-			entries, err := os.ReadDir(item)
-			if err != nil {
-				pyx.Fail("skill directory that does not list")
-			}
-			var extra []string
-			for _, e := range entries {
-				if n := e.Name(); n != "SKILL.md" && !strings.HasPrefix(n, ".") {
-					extra = append(extra, n)
-				}
-			}
-			if len(extra) == 0 {
-				overlaps = append(overlaps, item)
-				continue
-			}
-			sort.Slice(extra, func(i, j int) bool { return strings.ToUpper(extra[i]) < strings.ToUpper(extra[j]) })
-			line("  [skip] " + name + ": local copy has extra files (" + strings.Join(extra[:min(3, len(extra))], ", ") + "), keeping it")
 		}
 	}
 

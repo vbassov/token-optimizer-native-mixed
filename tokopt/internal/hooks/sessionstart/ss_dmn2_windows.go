@@ -848,14 +848,31 @@ func ssDmn2ServedVersion(c *settings.SsCtx) (string, bool) {
 	return "", false
 }
 
-// ssDmn2Restart is _restart_dashboard_daemon("Windows").
+// ssDmn2Restart is _restart_dashboard_daemon("Windows"). A live daemon is not
+// ended: one serving a newer version is healthy ("noop-healthy"), and one of
+// this plugin that holds the port without answering is taken for slow
+// ("noop-slow") until it has been silent for ssDmn2HungAfter. A dead daemon,
+// an older one and another program's are restarted as before.
 func ssDmn2Restart(c *settings.SsCtx) string {
 	if DmnSandboxed(c) {
 		return "noop-sandbox"
 	}
 	version := DmnVersion(c)
-	if served, ok := ssDmn2ServedVersion(c); ok && served == version {
-		return "restarted" // a sibling session already fixed it
+	served, ok := ssDmn2ServedVersion(c)
+	var hung uint32
+	if ok {
+		ssDmn2ForgetSilent(c)
+		if served == version {
+			return "restarted" // a sibling session already fixed it
+		}
+		if ssDmn2Newer(served, version) {
+			return "noop-healthy" // another session's update: not ours to undo
+		}
+	} else if pid, long := ssDmn2SilentListener(c, version); pid != 0 {
+		if !long {
+			return "noop-slow"
+		}
+		hung = pid
 	}
 	if Dmn2SchedulerRefused(c) {
 		return "noop-sandbox"
@@ -866,13 +883,20 @@ func ssDmn2Restart(c *settings.SsCtx) string {
 		return "restart-failed"
 	}
 	ssDmn2Sleep(2 * time.Second)
+	// A daemon the task did not start survives /End and keeps the port.
+	if hung != 0 {
+		ssDmn2EndHungListener(c, hung)
+		ssDmn2ForgetSilent(c)
+	} else {
+		ssDmn2EndStaleListener(c, version)
+	}
 	ssDmn2HealTaskAction(c, false, false)
 	run := ssDmn2Sch([]string{"/Run", "/TN", quality.PtQDaemonTaskName}, 5*time.Second)
 	if run.Err != nil {
 		return "restart-failed"
 	}
-	served, ok := ssDmn2ServedVersion(c)
-	if ok && served != version {
+	served, ok = ssDmn2ServedVersion(c)
+	if ok && served != version && !ssDmn2Newer(served, version) {
 		return "restart-stale"
 	}
 	if run.Rc != 0 && !ok && !SsDmnVerifyPort() {
@@ -942,6 +966,9 @@ func Dmn2EnsureDashboardDaemon(c *settings.SsCtx, force bool) string {
 	}
 	installed := SsDmnServiceInstalled()
 	alive := SsDmnVerifyPort()
+	if alive {
+		ssDmn2ForgetSilent(c)
+	}
 	if installed && alive {
 		return "noop-healthy"
 	}

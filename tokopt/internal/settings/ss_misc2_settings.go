@@ -100,29 +100,10 @@ func ssMisc2Merge(c *SsCtx, snap *SsSettingsSnapshot, mine pyx.Dict, allowed []s
 	if SsPyEqual(fresh, base) {
 		return nil
 	}
-	merged := SsObjCopy(fresh)
-	for _, kv := range mine {
-		if bv, in := pyx.DictGet(base, kv.K); in && SsPyEqual(bv, kv.V) {
-			continue
-		}
-		baseEnv, ok1 := pyx.DictGetOr(base, "env", nil).(pyx.Dict)
-		freshEnv, ok2 := pyx.DictGetOr(fresh, "env", nil).(pyx.Dict)
-		val, ok3 := kv.V.(pyx.Dict)
-		if kv.K == "env" && ok3 && ok1 && ok2 {
-			env := SsObjCopy(freshEnv)
-			for _, ev := range val {
-				if bv, in := pyx.DictGet(baseEnv, ev.K); !in || !SsPyEqual(bv, ev.V) {
-					env = quality.JsonObjSet(env, ev.K, ev.V)
-				}
-			}
-			merged = quality.JsonObjSet(merged, "env", env)
-		} else {
-			merged = quality.JsonObjSet(merged, kv.K, kv.V)
-		}
-	}
+	merged := ssMergeMine(base, fresh, mine)
 	for _, k := range allowed {
 		if !SsObjHas(mine, k) {
-			merged = SsObjDel(merged, k)
+			merged = ssMergeRemoved(merged, base, k)
 		}
 	}
 	return merged
@@ -207,16 +188,10 @@ func SsMisc2WriteRemovingSet(c *SsCtx, data pyx.Dict, allowed []string, user boo
 	if !ok {
 		return refuse()
 	}
-	merged := SsObjCopy(fresh)
-	for _, kv := range data {
-		if bv, in := pyx.DictGet(snap.Base, kv.K); in && SsPyEqual(bv, kv.V) {
-			continue
-		}
-		merged = quality.JsonObjSet(merged, kv.K, kv.V)
-	}
+	merged := ssMergeMine(snap.Base, fresh, data)
 	for _, k := range allowed {
 		if !SsObjHas(data, k) {
-			merged = SsObjDel(merged, k)
+			merged = ssMergeRemoved(merged, snap.Base, k)
 		}
 	}
 	if ssMisc2WriteLockedSet(c, merged, allowed, &identity) {

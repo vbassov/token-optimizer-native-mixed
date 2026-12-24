@@ -489,27 +489,72 @@ func ssMergeConcurrentSettings(c *SsCtx, snap *SsSettingsSnapshot, mine pyx.Dict
 	if SsPyEqual(fresh, base) {
 		return nil
 	}
+	return ssMergeMine(base, fresh, mine)
+}
+
+// ssMergedMaps are the top-level maps merged entry by entry: two writers
+// adding or editing different entries both keep theirs. _disabledMcpServers is
+// where a server leaving mcpServers goes, so it is one of them.
+var ssMergedMaps = []string{"env", "mcpServers", "_disabledMcpServers"}
+
+// ssMergeEntry reads o[key] as a map to merge (absent: empty); ok=false: it
+// is something else.
+func ssMergeEntry(o pyx.Dict, key string) (pyx.Dict, bool) {
+	v, has := pyx.DictGet(o, key)
+	if !has {
+		return pyx.Dict{}, true
+	}
+	d, ok := v.(pyx.Dict)
+	return d, ok
+}
+
+// ssMergeMine applies what mine changed against base on top of fresh: the
+// changed top-level values, and in ssMergedMaps only the entries added,
+// changed or deleted.
+func ssMergeMine(base, fresh, mine pyx.Dict) pyx.Dict {
 	merged := SsObjCopy(fresh)
 	for _, kv := range mine {
 		if bv, in := pyx.DictGet(base, kv.K); in && SsPyEqual(bv, kv.V) {
 			continue
 		}
-		baseEnv, ok1 := pyx.DictGetOr(base, "env", nil).(pyx.Dict)
-		freshEnv, ok2 := pyx.DictGetOr(fresh, "env", nil).(pyx.Dict)
-		val, ok3 := kv.V.(pyx.Dict)
-		if kv.K == "env" && ok3 && ok1 && ok2 {
-			env := SsObjCopy(freshEnv)
-			for _, ev := range val {
-				if bv, in := pyx.DictGet(baseEnv, ev.K); !in || !SsPyEqual(bv, ev.V) {
-					env = quality.JsonObjSet(env, ev.K, ev.V)
-				}
-			}
-			merged = quality.JsonObjSet(merged, "env", env)
-		} else {
+		val, ok := kv.V.(pyx.Dict)
+		was, okB := ssMergeEntry(base, kv.K)
+		now, okF := ssMergeEntry(fresh, kv.K)
+		if !ContainsStr(ssMergedMaps, kv.K) || !ok || !okB || !okF {
 			merged = quality.JsonObjSet(merged, kv.K, kv.V)
+			continue
 		}
+		out := SsObjCopy(now)
+		for _, ev := range val {
+			if bv, in := pyx.DictGet(was, ev.K); !in || !SsPyEqual(bv, ev.V) {
+				out = quality.JsonObjSet(out, ev.K, ev.V)
+			}
+		}
+		for _, ev := range was {
+			if !SsObjHas(val, ev.K) {
+				out = SsObjDel(out, ev.K)
+			}
+		}
+		merged = quality.JsonObjSet(merged, kv.K, out)
 	}
 	return merged
+}
+
+// ssMergeRemoved drops the licensed key mine removed; of a merged map, only
+// the entries base had, so one another writer added survives.
+func ssMergeRemoved(merged, base pyx.Dict, key string) pyx.Dict {
+	was, okB := ssMergeEntry(base, key)
+	now, okN := ssMergeEntry(merged, key)
+	if ContainsStr(ssMergedMaps, key) && okB && okN {
+		left := SsObjCopy(now)
+		for _, ev := range was {
+			left = SsObjDel(left, ev.K)
+		}
+		if len(left) > 0 {
+			return quality.JsonObjSet(merged, key, left)
+		}
+	}
+	return SsObjDel(merged, key)
 }
 
 // SsWriteSettingsAtomic is _write_settings_atomic(data) (no licensed removals,
@@ -595,13 +640,7 @@ func ssWriteSettingsAs(c *SsCtx, data pyx.Dict, user bool) bool {
 	if !ok {
 		return refuse()
 	}
-	merged := SsObjCopy(fresh)
-	for _, kv := range data {
-		if bv, in := pyx.DictGet(snap.Base, kv.K); in && SsPyEqual(bv, kv.V) {
-			continue
-		}
-		merged = quality.JsonObjSet(merged, kv.K, kv.V)
-	}
+	merged := ssMergeMine(snap.Base, fresh, data)
 	if SsWriteSettingsLocked(c, merged, false, &identity) {
 		return true
 	}

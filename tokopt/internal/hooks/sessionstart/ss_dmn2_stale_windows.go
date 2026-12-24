@@ -19,7 +19,9 @@ package sessionstart
 // handle that terminates it (so a reused PID cannot be hit): its image is
 // tokopt.exe, it is not this version's binary, it sits in
 // <plugin cache>\<version>\<dir>\bin\ next to this version's folder, and
-// that version is older than this one.
+// that version is older than this one. The one exception is a hung daemon
+// (ssDmn2SilentListener): tokopt.exe of any version of this plugin that has
+// held the port without answering for ssDmn2HungAfter.
 
 import (
 	"path/filepath"
@@ -79,21 +81,90 @@ func ssDmn2ListenerPID() uint32 {
 // ssDmn2StaleOwnImage: image is this plugin's binary from an older version
 // folder (see the top of the file).
 func ssDmn2StaleOwnImage(c *settings.SsCtx, image, version string) bool {
-	if image == "" || !strings.EqualFold(filepath.Base(image), "tokopt.exe") {
+	folder, ok := ssDmn2SiblingImage(c, image)
+	if !ok {
 		return false
+	}
+	have, ok := ssParseSemver(folder)
+	mine, okMine := ssParseSemver(version)
+	return ok && okMine && ssSemverGreater(mine, have)
+}
+
+// ssDmn2SiblingImage: image is tokopt.exe of another version folder next to
+// this plugin's, whose name it returns.
+func ssDmn2SiblingImage(c *settings.SsCtx, image string) (string, bool) {
+	if image == "" || !strings.EqualFold(filepath.Base(image), "tokopt.exe") {
+		return "", false
 	}
 	want, _ := ssDmn2GoServeAction(c)
 	if platform.SamePath(image, want) {
-		return false
+		return "", false
 	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(image)))
 	if !strings.EqualFold(filepath.Base(filepath.Dir(image)), "bin") ||
 		!platform.SamePath(filepath.Dir(root), filepath.Dir(c.Plan.Root)) {
-		return false
+		return "", false
 	}
-	have, ok := ssParseSemver(filepath.Base(root))
-	mine, okMine := ssParseSemver(version)
-	return ok && okMine && ssSemverGreater(mine, have)
+	return filepath.Base(root), true
+}
+
+// ssDmn2OwnImage: image is this plugin's binary, of any version.
+func ssDmn2OwnImage(c *settings.SsCtx, image string) bool {
+	if want, _ := ssDmn2GoServeAction(c); image != "" && platform.SamePath(image, want) {
+		return true
+	}
+	folder, ok := ssDmn2SiblingImage(c, image)
+	if ok {
+		_, ok = ssParseSemver(folder)
+	}
+	return ok
+}
+
+// ssDmn2Newer: served is a later version than mine.
+func ssDmn2Newer(served, mine string) bool {
+	have, ok := ssParseSemver(served)
+	ours, okOurs := ssParseSemver(mine)
+	return ok && okOurs && ssSemverGreater(have, ours)
+}
+
+// ssDmn2SilentStamp is "<pid> <unix seconds>": since when our daemon has held
+// the port without answering; "" after it answered.
+const ssDmn2SilentStamp = "daemon_unresponsive_since"
+
+// ssDmn2HungAfter is how long a silent daemon of ours counts as slow. Every
+// SessionStart looks again (daemon-revive), so a hung one ends at the first
+// session this long after it was first seen.
+const ssDmn2HungAfter = 10 * 60 // seconds
+
+// ssDmn2SilentListener is the PID of a daemon of this plugin, not an older
+// one, that holds the port without answering (0: no such daemon), and whether
+// the same process has been silent for ssDmn2HungAfter. The first sight is
+// recorded.
+func ssDmn2SilentListener(c *settings.SsCtx, version string) (pid uint32, hung bool) {
+	pid = ssDmn2ListenerPID()
+	if pid == 0 || int(pid) == ssDmn2Getpid() {
+		return 0, false
+	}
+	image := ssDmn2ImageOf(pid)
+	if !ssDmn2OwnImage(c, image) || ssDmn2StaleOwnImage(c, image, version) {
+		return 0, false
+	}
+	now := SsDmnNow().Unix()
+	stamp, _ := c.ReadConfigFlag(ssDmn2SilentStamp, "").(string)
+	who, when, _ := strings.Cut(stamp, " ")
+	since, err := strconv.ParseInt(when, 10, 64)
+	if who != strconv.FormatUint(uint64(pid), 10) || err != nil || since > now {
+		c.WriteConfigFlag(ssDmn2SilentStamp, strconv.FormatUint(uint64(pid), 10)+" "+strconv.FormatInt(now, 10))
+		return pid, false
+	}
+	return pid, now-since >= ssDmn2HungAfter
+}
+
+// ssDmn2ForgetSilent clears the silent stamp once the daemon answered.
+func ssDmn2ForgetSilent(c *settings.SsCtx) {
+	if s, _ := c.ReadConfigFlag(ssDmn2SilentStamp, "").(string); s != "" {
+		c.WriteConfigFlag(ssDmn2SilentStamp, "")
+	}
 }
 
 // ssDmn2EndStaleListener terminates the process still bound to the daemon
@@ -104,7 +175,20 @@ func ssDmn2EndStaleListener(c *settings.SsCtx, version string) bool {
 	if pid == 0 || int(pid) == ssDmn2Getpid() {
 		return false
 	}
-	if !ssDmn2KillIf(pid, func(image string) bool { return ssDmn2StaleOwnImage(c, image, version) }) {
+	return ssDmn2EndListener(pid, func(image string) bool { return ssDmn2StaleOwnImage(c, image, version) })
+}
+
+// ssDmn2EndHungListener terminates hung, a daemon of this plugin, if it still
+// holds the port.
+func ssDmn2EndHungListener(c *settings.SsCtx, hung uint32) bool {
+	if ssDmn2ListenerPID() != hung {
+		return false
+	}
+	return ssDmn2EndListener(hung, func(image string) bool { return ssDmn2OwnImage(c, image) })
+}
+
+func ssDmn2EndListener(pid uint32, ours func(image string) bool) bool {
+	if !ssDmn2KillIf(pid, ours) {
 		return false
 	}
 	for range 15 {

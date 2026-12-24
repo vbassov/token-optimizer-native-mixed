@@ -44,6 +44,13 @@ func AvInject(command string, args []string) int {
 		dry := settings.ContainsStr(rest, "--dry-run") && command != "setup-coach-injection"
 		action, diff := AvInjectBlock(target, section, block, dry)
 		path := MtPathStr(target)
+		if action == "kept" {
+			x.C.Print("\n  KEPT " + section + " block in " + path + ": Token Optimizer " + diff + ", newer than this one, wrote it.")
+			if !dry {
+				sessionstart.RoutingRecordInjection(x.C.Snap)
+			}
+			return 0
+		}
 		if dry {
 			x.C.Print("\n  [DRY RUN] Would " + action + " " + section + " block in " + path)
 			x.C.Print("\n" + diff + "\n")
@@ -81,9 +88,16 @@ func avInstructionTarget(c *settings.SsCtx, args []string) string {
 }
 
 // AvInjectBlock is inject_managed_block(path, section, content, dry_run).
+// A MODEL_ROUTING block written by a newer plugin version is left alone:
+// action "kept", diff that version.
 func AvInjectBlock(path, section, content string, dry bool) (action, diff string) {
 	open, close := "<!-- TOKEN_OPTIMIZER:"+section+" -->", "<!-- /TOKEN_OPTIMIZER:"+section+" -->"
-	block := open + "\n" + content + "\n<!-- updated " + time.Now().Format("2006-01-02T15:04") + " -->\n" + close
+	writer := ""
+	if section == "MODEL_ROUTING" {
+		writer = sessionstart.RoutingWriter(platform.PluginRoot)
+	}
+	block := open + "\n" + content + "\n" + sessionstart.RoutingWriterLine(writer) +
+		"<!-- updated " + time.Now().Format("2006-01-02T15:04") + " -->\n" + close
 	if !quality.PtQExists(path) {
 		if !dry && os.WriteFile(path, []byte(quality.PtQCRLF(block+"\n")), 0o666) != nil {
 			pyx.Fail("instruction file that does not write")
@@ -101,6 +115,11 @@ func AvInjectBlock(path, section, content string, dry bool) (action, diff string
 		old := original[m[0]:m[1]]
 		if pyx.StripSpace(old) == pyx.StripSpace(block) {
 			return "unchanged", ""
+		}
+		if section == "MODEL_ROUTING" {
+			if theirs := sessionstart.RoutingKeepWriter(old, writer); theirs != "" {
+				return "kept", theirs
+			}
 		}
 		fresh = original[:m[0]] + block + original[m[1]:]
 		action, diff = "replaced", "--- "+old+"\n+++ "+block

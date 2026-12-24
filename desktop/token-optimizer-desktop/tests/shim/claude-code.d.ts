@@ -22,6 +22,7 @@ declare module 'claude-code' {
       options: any,
       handler: ($: EngineInterface, e: any, next: (e: any) => Promise<{ type?: string } | null>) => any,
     ): void
+    (event: 'prompt.attachment', options: any, handler: ($: EngineInterface, e: any, next: (e: any) => any) => any): void
     (event: string, handler: ($: EngineInterface, e: any, next: (e: any) => any) => any): void
   }
   export type Register = (on: On) => void

@@ -12,6 +12,7 @@
 // events and the cadence below.
 import type { TokenOptimizerDesktopSession } from '../types/index.d.ts'
 import type { Limit, Quality } from '../src/contracts.ts'
+import { snapshotDirs } from '../src/toolnotes.ts'
 import {
   parseStatusBar,
   parseUsage,
@@ -65,6 +66,9 @@ export type DataIo = {
   envHome: () => Promise<string | undefined>
   /** `$.env.get('CLAUDE_CONFIG_DIR')`: a relocated Claude folder, as Token Optimizer honours it */
   envConfigDir?: () => Promise<string | undefined>
+  /** `$.env.get('TOKEN_OPTIMIZER_SNAPSHOT_DIR')` and `$.env.get('TOKEN_OPTIMIZER_PLUGIN_DATA')`: a relocated data folder */
+  envSnapshotDir?: () => Promise<string | undefined>
+  envPluginData?: () => Promise<string | undefined>
   /** `$.env.get('CLAUDE_CODE_AUTO_COMPACT_WINDOW')`: the raw auto-compaction window override */
   envAutoCompactWindow?: () => Promise<string | undefined>
   /** `$.env.get('USERPROFILE')`, the Windows home */
@@ -104,12 +108,21 @@ export function shouldReset(stored: TokenOptimizerDesktopSession | null, liveSes
 }
 
 /** The user's home, as the engine's process sees it. */
-export async function readHome(io: DataIo): Promise<string> {
+export async function readHome(io: Pick<DataIo, 'envHome' | 'envUserProfile'>): Promise<string> {
   return (await attempt(() => io.envHome(), undefined)) || (await attempt(() => io.envUserProfile(), undefined)) || ''
 }
 
+/** Where Token Optimizer's snapshot folder may be, most certain first. */
+export async function dataDirs(io: Pick<DataIo, 'envHome' | 'envUserProfile' | 'envConfigDir' | 'envSnapshotDir' | 'envPluginData' | 'read'>): Promise<string[]> {
+  const claude = await claudeDir(io, await readHome(io))
+  const registry = claude ? await attempt(() => io.read(`${claude}/plugins/installed_plugins.json`), '') : ''
+  const snapshotEnv = await attempt(async () => io.envSnapshotDir?.(), undefined)
+  const pluginDataEnv = await attempt(async () => io.envPluginData?.(), undefined)
+  return snapshotDirs({ claudeDir: claude, registry, snapshotEnv, pluginDataEnv })
+}
+
 /** The Claude folder: CLAUDE_CONFIG_DIR when set (as Token Optimizer's claude_home()), else ~/.claude. */
-export async function claudeDir(io: DataIo, home: string): Promise<string> {
+export async function claudeDir(io: Pick<DataIo, 'envConfigDir'>, home: string): Promise<string> {
   const set = io.envConfigDir ? await attempt(() => io.envConfigDir!(), undefined) : undefined
   const dir = set ? set.trim().replace(/[\\/]+$/, '') : ''
   // Absolute only, as Token Optimizer requires: a relative one would point the band elsewhere.

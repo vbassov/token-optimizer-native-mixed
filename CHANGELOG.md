@@ -1,5 +1,18 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **Rarely used tools on demand.** Built-in tools you hardly ever called in the last 30 days wait behind Claude Code's ToolSearch instead of being sent in full with every request. New conversations only; MCP tools and the everyday ones never move. `TOKEN_OPTIMIZER_TOOL_LOADING=0` turns it off.
+
+### Fixed
+
+- A dashboard daemon that serves a newer version is left running, and a slow one is ended only after it has stayed silent for 10 minutes.
+- Skills and MCP servers are offered as unused only when local history reaches back 30 days, and a skill only when none of your instructions, commands, agents, hooks or other skills names it. A skill counts as a duplicate only when its content equals the plugin's copy, and a skill edited after the plan was shown is not archived.
+- The model-routing block no longer overwrites a CLAUDE.md that changed while it was being written, keeps the file's line endings, and is not rewritten by an older version of the plugin.
+- Two programs saving `settings.json` at once keep each other's MCP servers and environment variables.
+
 ## [6.4.3] - 2026-12-21
 
 - Prices for new Claude models: Opus 5.6, Sonnet 5.6, Mythos 5.2. Opus 5.6 and Sonnet 5.6 were priced as Opus 5 and Sonnet 5, which overstated their cost (cache reads 2.5x and 2x) and the savings in dollars.

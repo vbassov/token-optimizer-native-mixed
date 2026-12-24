@@ -440,6 +440,7 @@ func AvBuildPlan(x *AvCtx) pyx.Dict {
 		}
 	}
 	metrics := avQuery(db, "SELECT daily_metrics_json FROM session_log WHERE COALESCE(last_activity_day,date) >= ?", cutoff)
+	covered := avHistoryCovers(db, cutoff)
 	db.Close()
 	tools := map[string]bool{}
 	toolsKnown := len(metrics) > 0
@@ -522,16 +523,7 @@ func AvBuildPlan(x *AvCtx) pyx.Dict {
 			}
 		}
 	}
-	pluginNames := map[string]bool{}
-	pnames, _ := pyx.DictGetOr(DbCoachDict(comps, "plugin_skills"), "names", nil).([]any)
-	for _, n := range pnames {
-		s, ok := n.(string)
-		if !ok {
-			pyx.Fail("plugin skill name that is not a str")
-		}
-		parts := strings.SplitN(s, ":", 2)
-		pluginNames[parts[len(parts)-1]] = true
-	}
+	pluginDirs := avPluginSkillDirs(x)
 	details := DbCoachDict(comps, "skills_detail")
 	var inventory []avInvRow
 	if listingEligible {
@@ -550,27 +542,46 @@ func AvBuildPlan(x *AvCtx) pyx.Dict {
 			if tokens <= 0 {
 				continue
 			}
-			dup := false
-			if pluginNames[name] {
-				if platform.DmIsLink(p) {
-					dup = true
-				} else {
-					entries, err := os.ReadDir(p)
-					if err != nil {
-						pyx.Fail("skill directory that does not list")
-					}
-					dup = true
-					for _, e := range entries {
-						if e.Name() != "SKILL.md" && !strings.HasPrefix(e.Name(), ".") {
-							dup = false
-							break
-						}
-					}
-				}
-			}
+			dup, _ := AvSkillDuplicate(p, pluginDirs[name])
 			inventory = append(inventory, avInvRow{name, "skill", tokens, dup})
 		}
 	}
+
+	// "Unused" needs 30 days of history and no file that names the skill; a
+	// duplicate needs neither, its plugin copy stays.
+	var notes []string
+	if !covered {
+		notes = append(notes, "Unused skills and MCP servers are not offered: local history does not reach back 30 days yet.")
+		toolsKnown = false
+	}
+	want := map[string][]string{}
+	for _, row := range inventory {
+		if row.duplicate || !covered {
+			continue
+		}
+		names := []string{strings.ToLower(row.name)}
+		for _, kv := range aliases {
+			if dir, _ := kv.V.(string); dir == row.name && kv.K != row.name {
+				names = append(names, strings.ToLower(kv.K))
+			}
+		}
+		want[row.name] = names
+	}
+	referenced, unchecked := map[string]bool{}, ""
+	if len(want) > 0 {
+		referenced, unchecked = avSkillReferences(x, want)
+		if unchecked != "" {
+			notes = append(notes, "Unused skills are not offered: "+unchecked+" could not be checked for references to them.")
+		}
+	}
+	kept := inventory[:0]
+	for _, row := range inventory {
+		if row.duplicate || covered && unchecked == "" && !referenced[row.name] {
+			kept = append(kept, row)
+		}
+	}
+	inventory = kept
+
 	if toolsKnown && avOldEnough(settings.SsSettingsPath(x.C), now) {
 		rows := map[string]int64{}
 		for _, u := range product.unused {
@@ -633,12 +644,25 @@ func AvBuildPlan(x *AvCtx) pyx.Dict {
 			if kind == "unused_mcp" {
 				label = "Disable unused server "
 			}
-			items = append(items, pyx.Dict{
+			why := "0 uses in 30 days; "
+			if kind == "duplicate_skill" {
+				why = "same content as the plugin's copy; "
+			}
+			item := pyx.Dict{
 				{K: "id", V: kind + ":" + row.name}, {K: "kind", V: kind}, {K: "label", V: label + row.name},
 				{K: "tokens_per_request", V: tokens}, {K: "net_usd_month", V: net}, {K: "own_cost_usd_month", V: 0.0},
-				{K: "basis", V: "0 uses in 30 days; " + pyx.Itoa64(tokens) + " tokens on " + pyx.Itoa64(act.totalRequests) + " requests"},
+				{K: "basis", V: why + pyx.Itoa64(tokens) + " tokens on " + pyx.Itoa64(act.totalRequests) + " requests"},
 				{K: "undo", V: keepwarm.McCmdText(x.C.Plan.Root, "measure.py apply-safe --undo <receipt_id>")}, {K: "default_selected", V: true},
-			})
+			}
+			if row.kind == "skill" {
+				digest, ok := AvSkillDigest(filepath.Join(x.C.Env.ClaudeDir, "skills", row.name))
+				if !ok {
+					notes = append(notes, "Skill "+row.name+" is not offered: its files could not all be read.")
+					continue
+				}
+				item = append(item, pyx.DictItem{K: "content", V: digest})
+			}
+			items = append(items, item)
 		}
 	}
 	order := map[string]int{"duplicate_skill": 0, "unused_skill": 1, "unused_mcp": 2}
@@ -666,7 +690,12 @@ func AvBuildPlan(x *AvCtx) pyx.Dict {
 	plan := pyx.Dict{{K: "schema", V: int64(1)}, {K: "generated_at", V: dbcore.ISOFormat(now, time.Local)}, {K: "window_days", V: int64(30)},
 		{K: "items", V: AvItemsAny(items)}}
 	if advice != nil && pyx.PtQTruthy(pyx.DictGetOr(advice, "blocked", nil)) {
-		plan = append(plan, pyx.DictItem{K: "advice", V: pyx.DictGetOr(advice, "text", nil)})
+		if s, ok := pyx.DictGetOr(advice, "text", nil).(string); ok && s != "" {
+			notes = append([]string{s}, notes...)
+		}
+	}
+	if len(notes) > 0 {
+		plan = append(plan, pyx.DictItem{K: "advice", V: strings.Join(notes, " ")})
 	}
 	plan = append(plan, pyx.DictItem{K: "total_net_usd_month", V: AvTotalNet(items)}, pyx.DictItem{K: "token", V: AvPlanToken(items)})
 	return plan
@@ -730,6 +759,10 @@ func AvPlanToken(items []pyx.Dict) string {
 				r = pyx.RoundN(pyx.Fl(AvFloatOf(v)), 2).F
 			}
 			e = append(e, pyx.DictItem{K: k, V: r})
+		}
+		// a skill item is bound to the content shown
+		if v := pyx.DictGetOr(it, "content", nil); v != nil {
+			e = append(e, pyx.DictItem{K: "content", V: v})
 		}
 		entries = append(entries, e)
 	}

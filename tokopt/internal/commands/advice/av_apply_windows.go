@@ -542,10 +542,10 @@ func apply(r *cmdmisc.ApplyRun, selectedIDs []string, token string) pyx.Dict {
 	dupResults := map[string]bool{}
 	if len(duplicates) > 0 {
 		try(r, func() {
-			names := map[string]bool{}
+			names := map[string]string{} // skill -> the content that was offered
 			for _, it := range duplicates {
 				AppendReceipt(r, pyx.Dict{{K: "receipt_id", V: receiptID}, {K: "status", V: "intent"}, {K: "item", V: intent(r, it)}})
-				names[avItemName(pyx.DictGetOr(it, "id", nil).(string))] = true
+				names[avItemName(pyx.DictGetOr(it, "id", nil).(string))], _ = pyx.DictGetOr(it, "content", nil).(string)
 			}
 			for _, n := range cleanupDuplicates(r, names, token, selectedIDs) {
 				dupResults[n] = true
@@ -580,6 +580,10 @@ func apply(r *cmdmisc.ApplyRun, selectedIDs []string, token string) pyx.Dict {
 				set(pyx.DictItem{K: "ok", V: dupResults[name]}, pyx.DictItem{K: "undo_action", V: "restore"}, pyx.DictItem{K: "before", V: name}, pyx.DictItem{K: "after", V: name})
 			case "unused_skill":
 				set(pyx.DictItem{K: "undo_action", V: "restore"}, pyx.DictItem{K: "before", V: name}, pyx.DictItem{K: "after", V: name})
+				if !skillUnchanged(x, name, pyx.DictGetOr(item, "content", nil)) {
+					set(pyx.DictItem{K: "ok", V: false}, pyx.DictItem{K: "error", V: "skill-changed"})
+					return
+				}
 				set(pyx.DictItem{K: "ok", V: r.ManageSkill("archive", name)})
 			case "unused_mcp":
 				ok := ManageMCP(r, "disable", name)
@@ -697,9 +701,16 @@ func recordTrim(r *cmdmisc.ApplyRun, path string, trim pyx.Dict) bool {
 	return true
 }
 
+// skillUnchanged: the skill folder still holds what the plan offered.
+func skillUnchanged(x *analytics.AvCtx, name string, planned any) bool {
+	digest, ok := analytics.AvSkillDigest(filepath.Join(x.C.Env.ClaudeDir, "skills", name))
+	return ok && planned == digest
+}
+
 // cleanupDuplicates is dashboard.plugin_cleanup(dry_run=False, quiet=True,
 // selected_items=names, plan_token=token, selected_ids=ids): the archived names.
-func cleanupDuplicates(r *cmdmisc.ApplyRun, names map[string]bool, token string, selectedIDs []string) []string {
+// names maps each skill to the content the plan offered.
+func cleanupDuplicates(r *cmdmisc.ApplyRun, names map[string]string, token string, selectedIDs []string) []string {
 	x := r.X
 	want := map[string]bool{}
 	for _, id := range selectedIDs {
@@ -739,7 +750,7 @@ func cleanupDuplicates(r *cmdmisc.ApplyRun, names map[string]bool, token string,
 			}
 		}
 	}
-	plugin := map[string]bool{}
+	plugin := map[string][]string{}
 	for _, p := range cmdmisc.McInstallPaths(registry, func(key string) bool {
 		return !haveEnabled || pyx.PtQTruthy(pyx.DictGetOr(enabled, key, false))
 	}) {
@@ -749,7 +760,7 @@ func cleanupDuplicates(r *cmdmisc.ApplyRun, names map[string]bool, token string,
 		}
 		for _, item := range cmdmisc.McSubdirs(skills) {
 			if quality.PtQExists(filepath.Join(item, "SKILL.md")) {
-				plugin[filepath.Base(item)] = true
+				plugin[filepath.Base(item)] = append(plugin[filepath.Base(item)], item)
 			}
 		}
 	}
@@ -758,24 +769,10 @@ func cleanupDuplicates(r *cmdmisc.ApplyRun, names map[string]bool, token string,
 	if quality.PtQExists(skillsDir) && len(plugin) > 0 {
 		for _, item := range cmdmisc.McSubdirs(skillsDir) {
 			name := filepath.Base(item)
-			if !quality.PtQExists(filepath.Join(item, "SKILL.md")) || !plugin[name] {
+			if !quality.PtQExists(filepath.Join(item, "SKILL.md")) {
 				continue
 			}
-			if platform.DmIsLink(item) {
-				overlaps = append(overlaps, item)
-				continue
-			}
-			entries, err := os.ReadDir(item)
-			if err != nil {
-				analytics.AvRaise("OSError")
-			}
-			extra := false
-			for _, e := range entries {
-				if e.Name() != "SKILL.md" && !strings.HasPrefix(e.Name(), ".") {
-					extra = true
-				}
-			}
-			if !extra {
+			if dup, _ := analytics.AvSkillDuplicate(item, plugin[name]); dup {
 				overlaps = append(overlaps, item)
 			}
 		}
@@ -784,7 +781,7 @@ func cleanupDuplicates(r *cmdmisc.ApplyRun, names map[string]bool, token string,
 	archive := filepath.Join(c.Env.ClaudeDir, "_backups", "skills-deduped-"+quality.LocalNaive(c.Env, time.Now()).Format("20060102"))
 	for _, item := range overlaps {
 		name := filepath.Base(item)
-		if !names[name] {
+		if planned, ok := names[name]; !ok || !skillUnchanged(x, name, planned) {
 			continue
 		}
 		r.Wrote = true
