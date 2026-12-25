@@ -116,16 +116,34 @@ func UpsSidecarPaths(sidecar pyx.Dict, strictList bool) []string {
 	return paths
 }
 
-// UpsInProject is _checkpoint_in_project(sidecar, cwd).
+// UpsInProject reports whether a checkpoint belongs to the project at cwd. Its
+// recorded launch directory decides: the same one belongs, and one inside the
+// other does when the session touched a file under cwd. A checkpoint without
+// that record belongs where its edits are, or its reads when it edited nothing:
+// reading a file of another project is not work on it.
 func UpsInProject(sidecar pyx.Dict, cwd string) bool {
 	if cwd == "" || sidecar == nil {
 		return false
 	}
 	roots := UpsCwdRoots(cwd)
-	if len(roots) == 0 {
-		return false
+	paths := UpsSidecarPaths(sidecar, false)
+	if own, _ := pyx.DictGetOr(sidecar, "project_cwd", nil).(string); own != "" {
+		nested := false
+		for _, o := range UpsCwdRoots(own) {
+			for _, r := range roots {
+				if o == r {
+					return true
+				}
+				nested = nested || strings.HasPrefix(o, r+"/") || strings.HasPrefix(r, o+"/")
+			}
+		}
+		if !nested {
+			return false
+		}
+	} else if edited, _ := pyx.DictGetOr(sidecar, "modified_files", nil).([]any); len(edited) > 0 {
+		paths = UpsSidecarPaths(pyx.Dict{{K: "modified_files", V: edited}}, false)
 	}
-	for _, p := range UpsSidecarPaths(sidecar, false) {
+	for _, p := range paths {
 		np := UpsNormPath(p)
 		for _, r := range roots {
 			if np == r || strings.HasPrefix(np, r+"/") {

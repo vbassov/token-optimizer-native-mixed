@@ -4,7 +4,8 @@ package cmdmisc
 
 // mc_restore_windows.go: cli.py "compact-restore", "continue-last",
 // "checkpoint-trigger" and "compact-instructions" run by hand. The engines are
-// the hook ports: checkpoint.SsCompactRestore, checkpoint.SsNewSessionPointer and hookmisc.PfPlan.
+// the hook ports: checkpoint.SsCompactRestore, checkpoint.SsFlagResumable, checkpoint.SsProjectPointer
+// and hookmisc.PfPlan.
 
 import (
 	"io"
@@ -139,7 +140,7 @@ func mcRestoreText(c *settingspkg.SsCtx, out *strings.Builder, newOnly, isCompac
 	text := ""
 	switch {
 	case newOnly:
-		text = checkpoint.SsNewSessionPointer(c, sid)
+		checkpoint.SsFlagResumable(c, sid)
 	case isCompact:
 		text = checkpoint.SsCompactRestore(c, sid)
 	}
@@ -161,7 +162,7 @@ func mcFlushWarnings(c *settingspkg.SsCtx) {
 
 func RunContinueLast([]string) int {
 	return mcWithContext(func(c *settingspkg.SsCtx, out *strings.Builder) int {
-		out.WriteString(checkpoint.SsNewSessionPointer(c, ""))
+		out.WriteString(checkpoint.SsProjectPointer(c))
 		mcFlushWarnings(c)
 		return 0
 	})

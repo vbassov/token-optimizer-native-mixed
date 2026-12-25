@@ -5,8 +5,8 @@ package checkpoint
 //	_sub_compact_restore_compact      measure.compact_restore(sid, is_compact=True)   ss_compact_restore.go
 //	_sub_clear_compacted              _clear_resume_dedup_markers + read_cache
 //	                                  .handle_clear_compacted(payload, quiet=True)     ss_compact_clear.go
-//	_sub_compact_restore_new_session  the once-mark, then compact_restore(sid,
-//	                                  new_session_only=True) on a plain startup      ss_compact_pointer.go
+//	_sub_compact_restore_new_session  the once-mark, then the resumable flag
+//	                                  on a plain startup                             ss_compact_pointer.go
 //
 // compact_restore prints into a redirect_stdout buffer the runner appends to
 // the envelope parts; an exception inside it loses that buffer and lands in

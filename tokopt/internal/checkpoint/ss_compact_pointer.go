@@ -1,19 +1,12 @@
 package checkpoint
 
-// ss_compact_pointer.go: _sub_compact_restore_new_session, i.e. the
-// once-per-session mark, then measure.compact_restore(session_id,
-// new_session_only=True) (continuity.py 1796-1917) on a plain startup: the
-// statusline resumable flag and the billed cross-session pointer. Mirrored:
+// ss_compact_pointer.go: what a new session is told about earlier ones, and
+// the relevance scorer of `pull-checkpoint`.
 //
-//	_checkpoint_work_paths            ssWorkPaths
-//	_opening_context_text             ssOpeningContext
-//	checkpoint_relevance_score        SsScorer.score (+ _checkpoint_sidecar_doc_tokens,
-//	                                  _checkpoint_path_tf, _path_topic_words,
-//	                                  _sanitize_sidecar_text, _resume_intent)
-//	_write_resumable_flag / _clear_resumable_flag  ssWriteFlag / ssClearFlag
-//	_checkpoint_descriptor            SsDescriptor (type gates, then UpsDescriptor)
-//
-// The pointer text is decided before the flag is written.
+// A new session prints no pointer: its first prompt decides whether earlier
+// work is wanted. The start only writes the resumable flag the status line
+// shows, and only for a checkpoint of the same project (UpsInProject).
+// `continue-last` is the request made by hand and names that checkpoint.
 
 import (
 	"errors"
@@ -37,8 +30,7 @@ import (
 )
 
 // The env-tunable relevance knobs at their defaults (variables: pull-checkpoint
-// and the compact-restore pointer read the environment's values into them,
-// McPullKnobs in mc_pull_windows.go).
+// reads the environment's values into them, McPullKnobs in mc_pull_windows.go).
 var (
 	SsRelevanceThreshold  = 0.25 // measure.CHECKPOINT_RELEVANCE_THRESHOLD
 	ssRelevanceIDFCap     = 3.0  // _RELEVANCE_IDF_CAP
@@ -65,13 +57,14 @@ var ssScaffoldWords = UpsSet("retainer", "deliverables", "deliverable", "clients
 	"utils", "util", "dist", "temp", "tmp", "cache")
 
 var (
-	ssSidecarTagRe       = pyx.LazyRe(`<[A-Za-z/][^<>]*>`)
-	ssSidecarSentinels   = []string{"task-notification", "system:", "scheduled task", "[token optimizer]"}
-	ssPointerFilenameRe  = pyx.LazyPy(`^([0-9a-fA-F-]{8,36})-\d{8}-\d{6}-`, 0)
-	ssOpeningGenericBase = []string{"Users", "home", ".claude", "projects", "src", "tests", "test", "scripts",
-		"memory", "assets", "skills", "commands", "docs", "node_modules", "dist", "lib"}
+	ssSidecarTagRe      = pyx.LazyRe(`<[A-Za-z/][^<>]*>`)
+	ssSidecarSentinels  = []string{"task-notification", "system:", "scheduled task", "[token optimizer]"}
+	ssPointerFilenameRe = pyx.LazyPy(`^([0-9a-fA-F-]{8,36})-\d{8}-\d{6}-`, 0)
 )
 
+// ssNewSessionStep runs on a plain startup. Nobody asked for earlier work yet,
+// so it prints nothing: it only tells the status line whether this project has
+// a checkpoint to resume.
 func ssNewSessionStep(c *settings.SsCtx) {
 	sidV := c.In["session_id"]
 	MarkRan(c, "compact-restore-new-session", sidV)
@@ -86,115 +79,58 @@ func ssNewSessionStep(c *settings.SsCtx) {
 	if !restoreBudget(c) {
 		return
 	}
-	c.Out.WriteString(SsNewSessionPointer(c, SsSIDArg(sidV)))
+	SsFlagResumable(c, SsSIDArg(sidV))
 }
 
-// SsNewSessionPointer is compact_restore(sid, new_session_only=True): the
-// text it prints (its stderr warning goes to c.Warn).
-func SsNewSessionPointer(c *settings.SsCtx, sid string) string {
-	e := c.Env
-	cps := SsCheckpoints(e)
-	if len(cps) == 0 {
-		return ""
-	}
-	sidSafe := ""
+// SsFlagResumable writes the session's resumable flag, or clears it when the
+// project has no recent checkpoint of another session.
+func SsFlagResumable(c *settings.SsCtx, sid string) {
+	e, sidSafe := c.Env, ""
 	if sid != "" {
 		sidSafe = pyx.SanitizeSessionID(sid)
 	}
-	if e.Cwd == "" {
-		pyx.Fail("current directory unknown (Path.cwd() raises)")
-	}
-	cur := e.Cwd
-	now := quality.LocalNaive(e, e.Now)
-	var cands []quality.PtQCheckpoint
-	for _, cp := range cps {
-		if sidSafe != "" && sidSafe == quality.PtQCheckpointSession(cp.Filename) {
-			continue
-		}
-		if now.Sub(cp.Created) > ssPointerMaxAge {
-			continue
-		}
-		cands = append(cands, cp)
-	}
-	if len(cands) == 0 {
+	if cp, ok := ssProjectCheckpoint(e, sidSafe); ok {
+		ssWriteFlag(e, sidSafe, cp.Path, true)
+	} else {
 		ssClearFlag(e, sidSafe)
+	}
+}
+
+// SsProjectPointer is the `continue-last` answer: the line that names the
+// project's newest checkpoint ("" when the last 24 hours have none).
+func SsProjectPointer(c *settings.SsCtx) string {
+	cp, ok := ssProjectCheckpoint(c.Env, "")
+	if !ok {
 		return ""
 	}
-	home, ok := platform.UserHome()
-	if !ok {
-		pyx.Fail("home dir this port cannot resolve")
+	label, about := "", ""
+	if m := pyx.ReMatch(ssPointerFilenameRe(), cp.Filename); m != nil {
+		g, _ := pyx.ModelGroup(m, 1)
+		label = " (" + pyx.RuneHead(g, 8) + ")"
 	}
-	chosen := -1
-	if cur != home {
-		prefix := cur + string(os.PathSeparator)
-	outer:
-		for i, cp := range cands {
-			for _, p := range ssWorkPaths(e, cp.Path) {
-				if strings.HasPrefix(p, prefix) {
-					chosen = i
-					break outer
-				}
-			}
-		}
+	if desc := SsDescriptor(c.Env, cp.Path); desc != "" {
+		about = " (prior work on " + desc + ")"
 	}
-	best, bestScore := -1, 0.0
-	if chosen < 0 {
-		// The knobs measure.py reads at import (_float_env / _int_env, then
-		// _clamp), with the warning an invalid value prints (mc_pull_windows.go).
-		McPullKnobs(e)
-		opening := ssOpeningContext(cur)
-		sc := &SsScorer{E: e, Pool: cands, Docs: map[string]map[string]bool{}}
-		for i, cp := range cands {
-			if s := sc.Score(opening, cp, cur); s > bestScore {
-				best, bestScore = i, s
-			}
-		}
-	}
-	target := 0
-	relevant := false
-	switch {
-	case chosen >= 0:
-		target, relevant = chosen, true
-	case best >= 0:
-		target, relevant = best, bestScore >= SsRelevanceThreshold
-	}
+	return "[Token Optimizer] Cross-session checkpoint" + label + about + ": " + cp.Path +
+		". Not your session's work, load only if resuming that session.\n"
+}
 
-	latest := -1
-	if chosen >= 0 {
-		latest = chosen
-	} else if best >= 0 && bestScore >= SsRelevanceThreshold {
-		latest = best
+// ssProjectCheckpoint is the newest checkpoint of the current directory's
+// project that another session (not own) saved in the last 24 hours.
+func ssProjectCheckpoint(e *platform.Env, own string) (quality.PtQCheckpoint, bool) {
+	if e.Cwd == "" {
+		return quality.PtQCheckpoint{}, false
 	}
-	text, warn := "", ""
-	if latest >= 0 {
-		cp := cands[latest]
-		about := ""
-		if desc := SsDescriptor(e, cp.Path); desc != "" {
-			about = " (prior work on " + desc + ")"
+	now := quality.LocalNaive(e, e.Now)
+	for _, cp := range SsCheckpoints(e) { // newest first
+		if own != "" && own == quality.PtQCheckpointSession(cp.Filename) || now.Sub(cp.Created) > ssPointerMaxAge {
+			continue
 		}
-		short := ""
-		if m := pyx.ReMatch(ssPointerFilenameRe(), cp.Filename); m != nil {
-			g, _ := pyx.ModelGroup(m, 1)
-			short = pyx.RuneHead(g, 8)
-		}
-		switch {
-		case short != "" && (sidSafe == "" || !strings.HasPrefix(sidSafe, short)):
-			text = "[Token Optimizer] Cross-session checkpoint (" + short + ")" + about + ": " + cp.Path +
-				". Not your session's work, load only if resuming that session.\n"
-		case short == "":
-			warn = "[Token Optimizer] WARNING: checkpoint filename " + pyx.UpsRepr(cp.Filename) + " did not match the expected " +
-				"<uuid>-<date>-<time> format; cross-session label cannot name the source session.\n"
-			text = "[Token Optimizer] Cross-session checkpoint" + about + ": " + cp.Path +
-				". Not your session's work, load only if resuming that session.\n"
-		default:
-			text = "[Token Optimizer] Checkpoint available" + about + ": " + cp.Path + ". Load if relevant.\n"
+		if UpsInProject(quality.ReadCheckpointSidecarSlim(e, cp.Path), e.Cwd) {
+			return cp, true
 		}
 	}
-	ssWriteFlag(e, sidSafe, cands[target].Path, relevant)
-	if warn != "" {
-		c.Warn(warn)
-	}
-	return text
+	return quality.PtQCheckpoint{}, false
 }
 
 // ---- sidecar paths ----------------------------------------------------------------------
@@ -205,31 +141,6 @@ func SsPathOf(item any) any {
 		return pyx.DictGetOr(o, "path", nil)
 	}
 	return item
-}
-
-// ssWorkPaths is _checkpoint_work_paths(path) as the cwd-prefix test reads it:
-// only str entries can start with "<cwd>\" (str() of a number, bool or
-// container cannot), so the others are left out. A field Python cannot
-// iterate raises inside the try: [].
-func ssWorkPaths(e *platform.Env, path string) []string {
-	sc := quality.ReadCheckpointSidecarSlim(e, path)
-	mods, ok1 := ssIter(pyx.DictGetOr(sc, "modified_files", nil))
-	reads, ok2 := ssIter(pyx.DictGetOr(sc, "recent_reads", nil))
-	if !ok1 || !ok2 {
-		return nil
-	}
-	var out []string
-	for _, mf := range mods {
-		if s, isStr := SsPathOf(mf).(string); isStr && s != "" {
-			out = append(out, s)
-		}
-	}
-	for _, p := range reads {
-		if s, isStr := p.(string); isStr && s != "" {
-			out = append(out, s)
-		}
-	}
-	return out
 }
 
 // SsDescriptor is _checkpoint_descriptor(path): the shapes where Python's
@@ -275,27 +186,6 @@ func SsDescriptor(e *platform.Env, path string) string {
 		}
 	}
 	return UpsDescriptor(e, path)
-}
-
-// ---- opening context -----------------------------------------------------------------------
-
-// ssOpeningContext is _opening_context_text(Path.cwd()).
-func ssOpeningContext(cwd string) string {
-	name := quality.PtQPathName(cwd)
-	if name == "" {
-		return ""
-	}
-	home, ok := platform.UserHome()
-	if !ok {
-		pyx.Fail("home dir this port cannot resolve")
-	}
-	generic := UpsSet(ssOpeningGenericBase...)
-	generic[quality.PtQPathName(home)] = true
-	generic[strings.TrimLeft(settings.UpsEncodeProjectDir(settings.SsStructUnvirtualize(cwd)), "-")] = true
-	if generic[name] || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "-") {
-		return ""
-	}
-	return strings.NewReplacer("-", " ", "_", " ").Replace(name)
 }
 
 // ---- the relevance scorer ---------------------------------------------------------------------

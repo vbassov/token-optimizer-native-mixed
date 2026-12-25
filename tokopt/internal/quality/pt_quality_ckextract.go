@@ -242,18 +242,20 @@ func ptQToolCallTarget(inp any) string {
 }
 
 // firstTaskUserMessage is continuity._first_task_user_message: the first
-// user task text and its source id (id nil when missing).
-func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, found bool) {
+// user task text, its source id (nil when missing) and the directory the host
+// recorded with it, which is where the session was launched (a later record
+// follows the shell's cd).
+func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, cwd string, found bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", nil, false
+		return "", nil, "", false
 	}
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 1<<16)
 	total := 0
 	for idx := 0; ; idx++ {
 		if idx >= 400 || total > 8*1024*1024 {
-			return "", nil, false
+			return "", nil, "", false
 		}
 		var line []byte
 		for {
@@ -277,7 +279,7 @@ func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, fo
 			}
 		}
 		if len(line) == 0 {
-			return "", nil, false
+			return "", nil, "", false
 		}
 		n := ptQLineChars(line)
 		total += n
@@ -300,7 +302,8 @@ func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, fo
 		if m, ok := pyx.DictGetOr(rec, "message", nil).(pyx.Dict); ok {
 			mid = pyx.DictGetOr(m, "id", nil)
 		}
-		return t, ptQCopyJSON(PtQOr(pyx.DictGetOr(rec, "uuid", nil), mid)), true // rec may be shared (line memo)
+		cwd, _ = pyx.DictGetOr(rec, "cwd", nil).(string)
+		return t, ptQCopyJSON(PtQOr(pyx.DictGetOr(rec, "uuid", nil), mid)), cwd, true // rec may be shared (line memo)
 	}
 }
 
@@ -551,7 +554,8 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 	}
 
 	var objective pyx.Dict
-	if objText, objID, found := firstTaskUserMessage(e, path); found {
+	objText, objID, launchCwd, found := firstTaskUserMessage(e, path)
+	if found {
 		objective = pyx.Dict{{K: "text", V: redact(objText)}, {K: "source", V: pyx.Dict{{K: "kind", V: "user_message"}, {K: "id", V: objID}}}}
 	}
 	direction, constraints, dirOK := directionScan(e, path)
@@ -587,6 +591,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		{K: "error_context", V: tail(errorContext, 5)},
 		{K: "todos", V: todos},
 		{K: "active_plan", V: activePlan},
+		{K: "project_cwd", V: launchCwd},
 		{K: "current_step", V: pyx.Dict{{K: "last_user", V: pyx.RuneHead(lastUser, 4000)}, {K: "last_assistant", V: pyx.RuneHead(lastAssistant, 500)}}},
 		{K: "task_state", V: taskState},
 	}, true
