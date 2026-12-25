@@ -28,8 +28,11 @@ func statusTelemetry(e *platform.Env, path string, previous any) (pyx.Dict, bool
 func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.Dict {
 	state := pyx.Dict{{K: "offset", V: int64(0)}, {K: "total_input", V: int64(0)}, {K: "cache_read", V: int64(0)},
 		{K: "started", V: nil}, {K: "_pending", V: pyx.Dict{}}, {K: "_completed", V: []any{}}}
-	t, ok := ptQReadTranscript(path)
+	t, ok := ptQReadTranscript(e, path)
 	if !ok {
+		if prev, isDict := previous.(pyx.Dict); isDict && e.ScanStopped() {
+			return prev
+		}
 		state = append(state, pyx.DictItem{K: "agents", V: []any{}}, pyx.DictItem{K: "read_from", V: int64(0)})
 		return state
 	}
@@ -72,7 +75,7 @@ func statusTelemetryRaw(e *platform.Env, path string, previous any) pyx.Dict {
 
 	data := t.data
 	pos := offset
-	for pos < int64(len(data)) {
+	for pos < int64(len(data)) && !e.ScanStopped() { // a stopped scan goes on from here next time
 		lineStart := pos
 		nl := bytes.IndexByte(data[pos:], '\n')
 		if nl < 0 {

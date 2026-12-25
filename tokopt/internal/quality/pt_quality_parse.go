@@ -23,10 +23,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"math"
 	"math/big"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1037,7 +1039,13 @@ func parseJSONLForQuality(e *platform.Env, path string, checkpoint any) (qd *PtQ
 	return qd, reason, true
 }
 
-func ptQReadTranscript(path string) (*ptQTranscript, bool) {
+// ptQScanStopped is the reason of a parse that Env.ScanUntil ended: there is no
+// result, and nothing may be written for it.
+const ptQScanStopped = "stopped"
+
+// ptQReadTranscript reads the whole file. ok=false: unreadable, or
+// Env.ScanUntil passed on the way.
+func ptQReadTranscript(e *platform.Env, path string) (*ptQTranscript, bool) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, false
@@ -1047,11 +1055,22 @@ func ptQReadTranscript(path string) (*ptQTranscript, bool) {
 	if !ok {
 		return nil, false
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, false
+	const chunk = 8 << 20
+	data := make([]byte, 0, size+1)
+	for {
+		if e.ScanStopped() {
+			return nil, false
+		}
+		data = slices.Grow(data, 1)
+		n, err := f.Read(data[len(data):min(cap(data), len(data)+chunk)])
+		data = data[:len(data)+n]
+		if err == io.EOF {
+			return &ptQTranscript{data: data, dev: dev, ino: ino, size: size}, true
+		}
+		if err != nil {
+			return nil, false
+		}
 	}
-	return &ptQTranscript{data: data, dev: dev, ino: ino, size: size}, true
 }
 
 // ParseJSONLForQualityLenient is the parse of quality_archive.
@@ -1080,8 +1099,11 @@ func ParseJSONLForQualityRaw(e *platform.Env, path string, checkpoint any) (*PtQ
 // parseJSONLForQualityWith is the parser; sm != nil reads lone surrogate
 // escapes (the lenient parse), nil hands them off as before.
 func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *pyx.SurMasker) (*PtQualityData, string) {
-	t, ok := ptQReadTranscript(path)
+	t, ok := ptQReadTranscript(e, path)
 	if !ok {
+		if e.ScanStopped() {
+			return nil, ptQScanStopped
+		}
 		return nil, "unreadable"
 	}
 	// A full parse (no checkpoint, strict decoding) is memoized per process
@@ -1093,7 +1115,9 @@ func parseJSONLForQualityWith(e *platform.Env, path string, checkpoint any, sm *
 				return qd, reason
 			}
 			qd, reason := parseTranscriptForQuality(e, t, nil, nil)
-			ptQParseMemoPut(path, t, sig, qd, reason)
+			if reason != ptQScanStopped {
+				ptQParseMemoPut(path, t, sig, qd, reason)
+			}
 			return qd, reason
 		}
 	}
@@ -1126,6 +1150,13 @@ func parseTranscriptForQuality(e *platform.Env, t *ptQTranscript, checkpoint any
 		}
 	}
 
+	// What follows the last compaction is too much to score: known before the
+	// scan when the last ptQLargeBytes hold no compaction record.
+	if tail := int64(len(t.data)) - ptQLargeBytes; tail > pos && sm == nil &&
+		!bytes.Contains(t.data[tail:], []byte("compact_boundary")) && !bytes.Contains(t.data[tail:], []byte("compactMetadata")) {
+		return nil, "too_large"
+	}
+
 	// A full strict parse decodes every line PtQDominantModel reads, the same
 	// way (pt_quality_dominant.go): it counts the models on the way, as long
 	// as the file has no "\r" (universal newlines would split lines the parse
@@ -1154,6 +1185,9 @@ func parseTranscriptForQuality(e *platform.Env, t *ptQTranscript, checkpoint any
 
 	data := t.data
 	for pos < int64(len(data)) {
+		if e.ScanStopped() {
+			return nil, ptQScanStopped
+		}
 		lineStart := pos
 		nl := bytes.IndexByte(data[pos:], '\n')
 		end := int64(len(data))

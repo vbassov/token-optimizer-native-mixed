@@ -37,7 +37,13 @@ import (
 
 const (
 	upsWarnThreshold = 70
-	upsDiagCap       = 256 * 1024
+
+	// The prompt waits for this hook, so a scan of the transcript ends after
+	// upsScanMax, and a refresh that would read more than upsScanBytes does not
+	// start. The cache keeps its last score then; the other hooks refresh it.
+	upsScanMax   = 3 * time.Second
+	upsScanBytes = 32 << 20
+	upsDiagCap   = 256 * 1024
 )
 
 type upsTick struct {
@@ -59,12 +65,19 @@ type upsTick struct {
 	retry     *upsBoot // the runner's recovery run, if the cache is still missing afterwards
 }
 
+// upsBoundScan limits the scans that run until the returned function is called.
+func upsBoundScan(e *platform.Env) (done func()) {
+	e.ScanUntil = time.Now().Add(upsScanMax)
+	return func() { e.ScanUntil = time.Time{} }
+}
+
 // upsPlanTick plans the subcommand; it hands off (pyx.Fail) wherever the
 // native tick is not certain.
 // steerCache is the quality cache the verbosity steer rewrites just before
 // this call ("" = none): its fresh mtime throttles the tick.
 func upsPlanTick(e *platform.Env, in map[string]any, steerCache string) *upsTick {
 	t := &upsTick{e: e}
+	defer upsBoundScan(e)()
 	t.pulse = quality.PlanDaemonPulse(e, platform.PluginRoot)
 	t.selfHeal = checkpoint.UpsSelfHealNoop(e, platform.PluginRoot)
 
@@ -124,8 +137,15 @@ func upsPlanTick(e *platform.Env, in map[string]any, steerCache string) *upsTick
 		if age < quality.PtQThrottleSeconds && unchanged {
 			return t // throttled: quality_cache returns None
 		}
+		limit := quality.IntEnv(e, "TOKEN_OPTIMIZER_UPS_SCAN_MAX_BYTES", upsScanBytes) // 0: no limit
+		if limit > 0 && tst.Size() > limit && quality.UnreadBytes(cachePath, tst.Size()) > limit {
+			return t
+		}
 	}
 	t.plan = quality.PlanQualityCacheBody(e, sj, cachePath)
+	if t.plan == nil {
+		return t
+	}
 	t.msgs = quality.PlanTickMessages(e, t.plan)
 	t.planWarn()
 	if t.bootstrap && !byID { // by identity the recovery check reads the global cache (planned above)

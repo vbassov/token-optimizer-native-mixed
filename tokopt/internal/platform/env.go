@@ -25,12 +25,21 @@ type Env struct {
 	CtxWin    *CtxWindow `json:"-"` // detect_context_window's module cache
 	CtxWinSrc string     `json:"-"`
 
-	RedactStatus    func() `json:"-"` // the first redaction of the process writes redact-patterns-status.json (nil: nothing to do)
-	SkipRedactGuard bool   `json:"-"` // tests: do not look at the real custom-redaction files
+	RedactStatus func() `json:"-"` // the first redaction of the process writes redact-patterns-status.json (nil: nothing to do)
+	// ScanUntil ends a transcript scan of the quality score that is still running
+	// at that time (zero: no limit). Only a hook the user waits for sets it.
+	ScanUntil time.Time `json:"-"`
+
+	SkipRedactGuard bool `json:"-"` // tests: do not look at the real custom-redaction files
 }
 
 type CtxWindow struct {
 	Size int64 `json:"-"`
+}
+
+// ScanStopped reports that the time of a bounded transcript scan is over.
+func (e *Env) ScanStopped() bool {
+	return !e.ScanUntil.IsZero() && time.Now().After(e.ScanUntil)
 }
 
 // Getenv is os.environ.get(key). Windows hands Go UTF-16 with lone surrogates
