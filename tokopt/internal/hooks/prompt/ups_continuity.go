@@ -56,11 +56,6 @@ func upsFloatEnv(e *platform.Env, key string, def float64) float64 {
 	return f
 }
 
-var upsHarnessTaskPrefixes = []string{
-	"<local-command-caveat>", "<local-command-stdout>", "<local-command-stderr>", "<task-notification>",
-	"[SYSTEM NOTIFICATION", "[Request interrupted by user", "Your response above was cut off mid-stream",
-}
-
 var upsPromptFunctionWords = checkpoint.UpsSet(
 	"this", "that", "these", "those", "them", "they", "their", "theirs", "there",
 	"then", "than", "what", "when", "where", "which", "while", "whom", "whose",
@@ -161,10 +156,8 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	if text == "" {
 		return nil
 	}
-	for _, p := range upsHarnessTaskPrefixes {
-		if strings.HasPrefix(text, p) {
-			return nil
-		}
+	if qualitypkg.NotFromUser(text) {
+		return nil
 	}
 	transcript, _ := in["transcript_path"].(string)
 	cues := upsAskedCues(e, text, transcript)

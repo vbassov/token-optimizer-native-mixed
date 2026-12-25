@@ -6,14 +6,14 @@
 
 - **The savings total is lower, and nearer the truth.** It subtracts what the plugin's own notes cost and shows a net loss as a loss. Two estimates that proved no saving no longer count, a session stored twice counts once, a lean resume no longer counts its first request twice, outputs that Claude Code stores itself (over 30,000 characters) earn nothing, and a shortened CLAUDE.md earns only in sessions inside its folder.
 - **The band and the status line count against 400K** on current 1M models when no window is set: Claude Code compacts there since 2.1.334 (#396). `400k` and `1M` in `CLAUDE_CODE_AUTO_COMPACT_WINDOW` are read as Claude Code reads them.
-- **Earlier sessions appear only when you ask for them**, in Spanish too. New sessions no longer open with a checkpoint pointer, and no hook offers another project's checkpoint.
-- The note after a compaction is about a quarter of its former size: your last request, the rules you stated, open tasks, changed files, failed attempts and where the full checkpoint is.
+- **Earlier sessions appear only when you ask for them** ("continue yesterday's work", "continúa lo de ayer"). "Continue" means the current session once it has work, and a message from an agent never counts as your request. New sessions no longer open with a checkpoint pointer, and no hook offers another project's checkpoint.
+- The note after a compaction is about a quarter of its former size: your last request, the rules found in your messages, open tasks, changed files, the latest failed attempts and where the full checkpoint is. In long sessions it keeps the tasks and edits from the start.
 - Saved tool results are kept 7 days instead of 24 hours.
 
 ### Fixed
 
-- `collect --rebuild` and upgrades from old databases keep the sessions whose transcript no longer exists or cannot be read.
-- Keep-warm sends a paid request in the background only after you turn it on. No answer used to count as a yes.
+- `collect --rebuild` and upgrades from old databases keep the sessions whose transcript no longer exists or cannot be read, and a file another program holds open no longer lowers a session's totals.
+- Keep-warm sends a paid request in the background only after you turn it on (`tokopt keepwarm-decide set on`). No answer used to count as a yes, and `keepwarm-disable` left the warm-ups inside a session on.
 - The costliest prompts are redacted before they are stored or shown.
 - A damaged `config.json` is never overwritten, and commands say when a setting was not saved.
 - Hooks no longer skip a message when Claude Code leaves their input open.

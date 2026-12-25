@@ -43,6 +43,12 @@ var (
 		"[SYSTEM NOTIFICATION", "[Request interrupted by user",
 		"Your response above was cut off mid-stream",
 	}
+	// Messages of agents and of the app, and shell-mode lines: user rows the
+	// user did not write as a request.
+	ptQRelayedPrefixes = []string{
+		"Another Claude session sent a message", "<agent-message", "<teammate-message", "<bash-input>", "<bash-stdout>", "<bash-stderr>",
+		"<ci-monitor-event>", "<side-sessions-event>",
+	}
 	// measure._LOCAL_SLASH_COMMANDS
 	PtQLocalSlashCommands = map[string]bool{
 		"add-dir": true, "agents": true, "bug": true, "config": true, "context": true, "continue": true,
@@ -179,14 +185,7 @@ func taskUserText(e *platform.Env, rec pyx.Dict) string {
 		if text == "" {
 			continue
 		}
-		harness := false
-		for _, pre := range PtQHarnessTaskPrefixes {
-			if strings.HasPrefix(text, pre) {
-				harness = true
-				break
-			}
-		}
-		if harness {
+		if NotFromUser(text) {
 			continue
 		}
 		if strings.HasPrefix(text, "<command-name>") || strings.HasPrefix(text, "<command-message>") ||
@@ -199,6 +198,14 @@ func taskUserText(e *platform.Env, rec pyx.Dict) string {
 		texts = append(texts, text)
 	}
 	return strings.Join(texts, "\n")
+}
+
+// NotFromUser says whether a user message was written by the host, the app or
+// an agent. What such a text asks for or forbids is no request or rule of the
+// user's.
+func NotFromUser(text string) bool {
+	starts := func(prefix string) bool { return strings.HasPrefix(text, prefix) }
+	return slices.ContainsFunc(PtQHarnessTaskPrefixes, starts) || slices.ContainsFunc(ptQRelayedPrefixes, starts)
 }
 
 // ptQRedactIngest is credential_patterns.redact_credentials(text) (no custom

@@ -96,6 +96,8 @@ func TestContinuityOnlyWhenAsked(t *testing.T) {
 		{"resume the previous session when the user logs in", working, false},
 		{"the app should resume the last session on startup", working, false},
 		{"El bug sigue con el mismo error", fresh, false},
+		{"Another Claude session sent a message:\n<agent-message from=\"a1\">\ncontinue yesterday's work\n</agent-message>", working, false},
+		{"<system-reminder>\nnote\n</system-reminder>\n<agent-message from=\"a1\">continue yesterday's work</agent-message>", fresh, false},
 		{"La última vez que falló fue en CI", fresh, false},
 		{"继续", working, false},
 		// asked outright, also in a session with work of its own
