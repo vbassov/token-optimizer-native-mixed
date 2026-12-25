@@ -328,7 +328,7 @@ func ColCtdCarryRate(card map[string]float64, class [4]int64, ctx, firstCtx int6
 	return rate
 }
 
-func colCtdCard(t ColCtdTurn,tables dbcore.UpsPriceTables) map[string]float64 {
+func colCtdCard(t ColCtdTurn, tables dbcore.UpsPriceTables) map[string]float64 {
 	if !t.modelOK {
 		return nil
 	}
