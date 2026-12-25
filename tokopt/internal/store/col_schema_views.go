@@ -144,7 +144,8 @@ func colCountedViewStatements() [2]string {
 		"CREATE TEMP VIEW IF NOT EXISTS counted_compression_events AS " +
 			"SELECT c.* FROM main.compression_events c " +
 			"WHERE NOT " + colFixtureSessionSQL("c.session_id") + " AND NOT " + colFixtureSessionSQL("c.session_uuid") + " AND " + colExcludedSessionSQL("c") +
-			" AND NOT (c.original_tokens > c.compressed_tokens AND COALESCE(c.session_id, '') != '' AND " + ceTwin + ")",
+			" AND NOT (c.original_tokens > c.compressed_tokens AND COALESCE(c.session_id, '') != '' AND " + ceTwin + ")" +
+			" AND NOT COALESCE(" + colHostStoredSQL("c") + ", 0)",
 	}
 }
 
@@ -157,7 +158,19 @@ func colCountedMediaCandidateStatement() string {
 		"AND NOT (e.tokens_saved > 0 AND COALESCE(e.session_id, '') != '' AND " + colSETwinSQL() + ")"
 }
 
-// colCopiedBookingSQL is structural_dedupe.copied_booking_filter(alias, table): a booking
+// colHostStoredSQL matches a shortened Bash output that Claude Code had already stored.
+// Past 30,000 characters it keeps the output in a file, hands the hook the first 30,000 and
+// shows the model its own 2 KB preview whatever the hook returns, so nothing was saved. The
+// row holds the size in tokens (3.3 characters each): 29,900 to 30,000 characters, the slack
+// being terminal codes the hook strips. A row rebuilt from the transcript is proof that the
+// short text was delivered.
+func colHostStoredSQL(alias string) string {
+	return "(" + alias + ".original_tokens BETWEEN 9061 AND 9091 AND (" + alias + ".feature GLOB 'bash_*' OR " + alias + ".feature GLOB 'cmd_*' OR " +
+		alias + ".feature IN ('pipe_compress', 'build_output_compress', 'large_output_policy')) " +
+		"AND COALESCE(" + alias + ".detail, '') NOT GLOB 'rebuilt from transcript marker*')"
+}
+
+// colCopiedBookingSQL isstructural_dedupe.copied_booking_filter(alias, table): a booking
 // rebuilt from a transcript counts once per tool call. A copied transcript (a session
 // resumed or restored under a new id) holds the same calls under its own session id, and
 // the backfill keys its rows "<session id>:<tool call id>". The copy with the most requests

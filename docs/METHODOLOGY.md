@@ -99,6 +99,9 @@ carried — is an estimate, and lives in section 3.4, never here.
   - copied sessions: when two transcripts hold the same tool call (a session resumed or
     restored under a new id), a saving rebuilt from them counts once, on the copy with
     the most requests
+  - Bash outputs Claude Code stored itself: past 30,000 characters it shows its own
+    preview whatever a hook returns, and hands the hook exactly 30,000. A shortened
+    output of 29,900 to 30,000 characters is not credited
 - Re-expanding an archived result reverses its credit (`tool_archive_reexpand`).
   Coverage is a growing union per archived item: a bounded `expand` window debits
   only characters no earlier re-expansion of that item already covered (the detail
