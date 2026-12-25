@@ -257,6 +257,12 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	if !ok {
 		return nil, false, false
 	}
+	if proves && !pyx.PyTruthy(in["agent_id"]) {
+		// A /rewind may have taken that read out of the conversation.
+		last, _ := entry["last_tool_use_id"].(string)
+		rewound, known := checkpoint.Rewound(transcript, last)
+		proves = known && !rewound
+	}
 	if !proves {
 		readCount := int64(0)
 		if entry != nil {

@@ -739,6 +739,18 @@ func prrPlanStore(job *checkpoint.PrrJob, in map[string]any, mode, language stri
 			checkpoint.PrrPlanReset(job, view, in)
 		}
 	}
+	// A /rewind takes earlier reads out of the conversation. The rows dropped
+	// with it are recognised by the last read of this file; a subagent has its
+	// own transcript and cannot be rewound.
+	if last, _ := view.Entry["last_tool_use_id"].(string); last != "" && last != toolUseID &&
+		transcript != "" && !pyx.PyTruthy(in["agent_id"]) {
+		switch rewound, known := checkpoint.Rewound(transcript, last); {
+		case rewound:
+			checkpoint.PrrPlanReset(job, view, in)
+		case !known:
+			view.Entry = nil // nothing proves the model still has it: a first read
+		}
+	}
 	job.Epoch = view.Epoch
 
 	delta, ok := codemap.PtV5Flag("v5_delta_mode", "TOKEN_OPTIMIZER_READ_CACHE_DELTA", true)
