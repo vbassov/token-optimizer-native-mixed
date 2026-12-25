@@ -1,6 +1,6 @@
 # Keep-Warm consent
 
-Keep-Warm pings the prompt cache before it expires so a paused session resumes warm. It pays off only for API-billed Claude Code sessions, it is off by default, and it refuses on subscription auth. Ask once.
+Keep-Warm pings the prompt cache before it expires so a paused session resumes warm. Each ping is a small paid request, so it is off until the user says yes.
 
 ## 1. Check whether to ask
 
@@ -8,41 +8,23 @@ Keep-Warm pings the prompt cache before it expires so a paused session resumes w
 "$X" keepwarm-consent-status   # JSON: {billing_mode, consent, should_ask}
 ```
 
-`should_ask` false: say nothing. True (API-billed, not yet asked): continue.
+`should_ask` false: say nothing. This version always answers false, so bring Keep-Warm up only when the user asks about it.
 
-## 2. Compute the user's own projection
+## 2. Explain it
 
-```bash
-"$X" keepwarm-backfill --json --no-fence   # read modes."probe-only".net_usd
-```
+When a session pauses past its cache window and resumes, the whole prefix is written again at up to 2x input. Keep-Warm pings just before expiry (about 0.1x of the prefix, at most 2 pings per pause), and a tripwire switches it off if the pings stop paying for themselves. Never supply a saving of your own: `keepwarm-decide status` shows the measured net once pings have fired.
 
-## 3. Pitch
-
-When a session pauses past its cache window and resumes, the whole prefix is written again at up to 2x input. Keep-Warm pings just before expiry (about 0.1x of the prefix, at most 2 pings per pause), and a tripwire switches it off if the pings stop paying for themselves.
-
-- `net_usd` positive: add "a replay of your own last 30 days nets about $<net_usd> per 30 days at the conservative probe-only setting".
-- Backfill failed, returned nothing, or `net_usd <= 0`: leave the dollar sentence out and say the saving depends on their own pause-and-resume pattern, and the dashboard shows it once pings have fired. Never supply a number of your own.
-
-## 4. Record the answer, yes or no first
-
-Recording the answer before anything else means an interrupted run never leaves an "asked" marker with no answer.
+## 3. Record the answer
 
 ```bash
-"$X" keepwarm-enable     # yes: records consent and installs the scheduler (macOS)
-"$X" keepwarm-disable    # no
+"$X" keepwarm-decide set on    # yes
+"$X" keepwarm-disable          # no: turns every automatic ping off
 ```
 
-Both are final, so the user is not asked again. Only when the user neither accepts nor declines:
+Tell the user when a command reports that the setting was not saved.
+
+## 4. Confirm
 
 ```bash
-"$X" keepwarm-consent-asked   # marks the question as shown
+"$X" keepwarm-decide status
 ```
-
-## 5. Confirm it is armed (after a yes)
-
-```bash
-"$X" keepwarm-scheduler status   # installed and loaded state (macOS)
-"$X" keepwarm-tick --dry-run     # what the next tick would decide
-```
-
-On Linux and Windows the scheduler is not shipped yet: Keep-Warm runs watchdog-only until the user wires `keepwarm-tick` to their own cron or timer. Tell them that plainly.

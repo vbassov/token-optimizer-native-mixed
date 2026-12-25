@@ -328,14 +328,16 @@ disable accumulation (thrash_guard) — sanitize-then-verify, never sanitize-the
 Modes (`READ_CACHE_MODES`): `shadow -> warn -> soft_block (default) -> block`, from
 `TOKEN_OPTIMIZER_READ_CACHE` / `config.json read_cache_enabled`.
 
-**Per-file entry states:** `unread -> read(file_reads row) -> (edited: invalidated | compaction: cleared)`
+**Per-file entry states:** `unread -> attempted (row, no lines) -> seen (lines delivered) -> (edited | compaction or /rewind: cleared)`
 
 | Event | Effect |
 |---|---|
-| PreToolUse:Read, no entry | allow; record entry with `tool_use_id` |
+| PreToolUse:Read, no entry | allow; note the attempt with its `tool_use_id`, no lines |
+| PostToolUse:Read | compare the delivered text with the file and record the lines it covers |
 | same `tool_use_id` again (double-fired hook) | allow (F1b idempotency: double registration must not deny the user's first actual read) |
-| entry present, unchanged, eligible code file | soft_block: deny + inject structure map |
-| `record_file_edit` / PostToolUse invalidate | entry removed; next read is fresh |
+| whole file seen, unchanged, whole read of an eligible code file | soft_block: deny + inject structure map |
+| PostToolUse:Edit | lines cleared; the new text stays a baseline for a diff only when the file was seen whole and the edit explains every change |
+| the last read or edit is not in the conversation any more (`/rewind`) | machine #8 reset; not found at all: next read is fresh |
 | compaction scan positive | machine #8 reset |
 
 ---
@@ -401,12 +403,11 @@ never-pings).
 | From | Event | Guard | To |
 |---|---|---|---|
 | unasked | pitch shown (`keepwarm-consent-asked`) | - | asked |
-| unasked/asked | `keepwarm-enable` | billing == api | enabled (+ scheduler install; install failure never rolls back consent) |
-| any | `keepwarm-enable`, subscription billing | not limits-lab | unchanged; honest refusal, nothing written |
-| any | `keepwarm-enable --limits-lab` (dogfood-only, CLI-only) | explicit double opt-in | enabled + `keepwarm_limits_lab` flag |
-| any | `keepwarm-disable` | - | declined (terminal for prompts; explicit re-enable always possible) |
+| any | `keepwarm-enable` | - | unchanged: it says the feature is paused, exits 1 and stores nothing |
+| any | `keepwarm-disable` | config.json can be written | declined, and `keepwarm_auto` off; exit 1 and a message when it was not saved |
 
-The pitch is shown exactly once (`should_ask` only when api + unasked). `_keepwarm_set_consent`
+The yes is `keepwarm_auto` (`keepwarm-decide set on`), off by default. An `enabled` stored by an
+older version still counts for headless warm-ups. `should_ask` is always false. `_keepwarm_set_consent`
 rejects unknown values so a typo can never read back as `unasked` and re-trigger the ask.
 
 **Pre-ping gate (`keepwarm_gate`) order:** ping-process marker (anti-recursion, first
@@ -427,7 +428,6 @@ Rolling 7d realized/spend ratio, two-strike sticky demotion ladder
 | ratio <= 1.0, first strike (>= 24h since last strike) | sustain -> probe-only |
 | second strike, full window (>= MIN_PINGS) | probe-only -> off |
 | no breach | unchanged (sticky; never auto-promotes) |
-| `keepwarm-enable` (re-)run | sole sanctioned walk-up: strikes zeroed, mode sustain |
 
 Health side-signal: fraction of pings on never-resumed sessions; `error`/`timeout` pings
 count as neither waste nor signal (they spent ~$0 and warmed nothing) — they are an infra

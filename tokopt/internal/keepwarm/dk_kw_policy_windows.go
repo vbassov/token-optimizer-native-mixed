@@ -542,7 +542,8 @@ func (c *DkModCtx) KwConsent() string {
 
 // kwPreferenceDisabled is why the user's settings do not allow a headless
 // warm-up, "" when they do. It is a paid request nobody clicked, so it needs an
-// explicit yes: keepwarm_auto on, or keepwarm-enable. No answer is a no.
+// explicit yes: keepwarm_auto on, or a yes stored by an older version. No
+// answer is a no.
 func (c *DkModCtx) kwPreferenceDisabled() string {
 	if v, _ := c.Env("TOKEN_OPTIMIZER_KEEPWARM_PING"); v != "" {
 		return "ping-process"

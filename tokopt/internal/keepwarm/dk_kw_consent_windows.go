@@ -7,7 +7,7 @@ package keepwarm
 // keepwarm_consent_status / keepwarm_mark_asked):
 //
 //	keepwarm-enable          the release safety pause message, exit 1
-//	keepwarm-disable         v5_keepwarm = false, exit 0
+//	keepwarm-disable         v5_keepwarm and keepwarm_auto = false, exit 0; 1 when not saved
 //	keepwarm-consent-status  {"billing_mode", "consent", "should_ask": false}
 //	keepwarm-consent-asked   unasked -> asked; the state unless --quiet
 //
@@ -44,9 +44,14 @@ func RunKeepwarmConsent(cmd string, args []string) (code int) {
 		c := &DkModCtx{E: e, Snap: e.SnapDir}
 		switch cmd {
 		case "keepwarm-disable":
-			(&settings.SsCtx{Env: e.Env}).WriteConfigFlag("v5_keepwarm", false)
-			out = "[Token Optimizer] Keep-warm disabled. No pings will fire and you won't be asked again. " +
-				"Re-run keepwarm-enable any time to opt back in.\n"
+			// v5_keepwarm stops the headless warm-ups, keepwarm_auto the ones in the session.
+			sc := &settings.SsCtx{Env: e.Env}
+			declined := sc.WriteConfigFlag("v5_keepwarm", false)
+			if !sc.WriteConfigFlag("keepwarm_auto", false) || !declined {
+				out, code = "[Error] Keep-warm was not turned off: "+settings.ConfigNotWritten+"\n", 1
+				break
+			}
+			out = "[Token Optimizer] Keep-warm disabled. No pings will fire and you won't be asked again.\n"
 		case "keepwarm-consent-status":
 			mode := c.KwBillingMode()
 			out = pyx.Dumps(pyx.Dict{{K: "billing_mode", V: mode}, {K: "consent", V: c.KwConsent()}, {K: "should_ask", V: false}}, true, false) + "\n"

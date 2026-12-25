@@ -249,7 +249,7 @@ These ten rows are the ones where Token Optimizer is the only 🟢 in the row: w
 | Zero telemetry | 🟢 Nothing leaves the machine | 🟡 `HEADROOM_TELEMETRY` opt-in, off by default | 🟡 Opt-in | 🔴 Collects commands invoked, command arguments, exit codes, duration, CI attributes, IP | 🟡 Varies | 🟢 |
 | Multi-platform | 🔴 Claude Code only (CLI, VS Code, Desktop), on Windows | 🟢 Multiple agents | 🟢 15 integrations | 🟡 Several agents | 🟢 17 integrations | 🔴 Claude Code only |
 | Per-task model and effort advice | 🟢 `route` sizes the task before you spend | — | — | — | — | — |
-| Keep-Warm (cache TTL refresh) | 🟡 Automatic pings paused; manual desktop refresh available | 🔴 | 🔴 | — | 🔴 | 🔴 |
+| Keep-Warm (cache TTL refresh) | 🟡 Automatic pings off by default; manual desktop refresh available | 🔴 | 🔴 | — | 🔴 | 🔴 |
 | End-to-end task-outcome benchmark | 🟡 Controlled A/B on 7 real tasks (output tokens) + measured real-session with/without savings; pass-rate study not yet run | — | — | 🟢 Vendor reports Terminal-Bench 2.0 with the same pass rate and ~12% lower cost | — | N/A |
 | Checksum-verified install | 🟢 Binary SHA-256 checked against the hash committed in the repo | — | — | 🔴 Installer verifies neither a checksum nor a signature | — | N/A |
 
@@ -671,15 +671,16 @@ Every insight is grounded in your actual numbers. "Your short sessions score 68 
 
 ### Keep-Warm
 
-The opt-in scheduler models cache refreshes for API-billed sessions. Automatic production pings are paused. The manual desktop button remains available separately.
+Automatic warm-ups are off until you turn them on, because each one is a small paid request. With no answer saved, none is sent.
 
 ```bash
-tokopt keepwarm-enable          # opt in (API billing only)
+tokopt keepwarm-decide set on     # opt in
+tokopt keepwarm-decide status     # state, recent pings and their net
 tokopt keepwarm-report            # net savings, spend, tripwire state
 tokopt keepwarm-disable           # opt out any time
 ```
 
-Prefer a button? The [desktop status bar](#desktop-status-bar) has a manual **Keep warm** refresh. It is a separate one-click action, never automatic, and does not use the API-billed daemon above.
+Prefer a button? The [desktop status bar](#desktop-status-bar) has a manual **Keep warm** refresh. It is a separate one-click action and works whether or not the automatic warm-ups are on.
 
 ### Subagent prompt cache
 
