@@ -116,7 +116,9 @@ func TestSnKwKillSwitchesAndGates(t *testing.T) {
 		latch  string
 		want   string
 	}{
-		{"defaults allow headless", nil, "", "", ""},
+		{"no answer is a no", nil, "", "", "settings-disabled"},
+		{"asked and not answered", nil, `{"keepwarm_consent": "asked"}`, "", "settings-disabled"},
+		{"auto setting on", nil, `{"keepwarm_auto": true}`, "", ""},
 		{"ping process marker", map[string]string{"TOKEN_OPTIMIZER_KEEPWARM_PING": "1"}, "", "", "ping-process"},
 		{"master switch 0", map[string]string{"TOKEN_OPTIMIZER_KEEPWARM": "0"}, "", "", "kill-switch"},
 		{"master switch off", map[string]string{"TOKEN_OPTIMIZER_KEEPWARM": " OFF "}, "", "", "kill-switch"},
@@ -130,8 +132,8 @@ func TestSnKwKillSwitchesAndGates(t *testing.T) {
 		{"consent declined by v5 flag", nil, `{"v5_keepwarm": false}`, "", "consent-declined"},
 		{"consent declined by word", nil, `{"keepwarm_consent": "declined"}`, "", "consent-declined"},
 		{"consent enabled", nil, `{"v5_keepwarm": true}`, "", ""},
-		{"proof failed latch", nil, "", "failed headless-abc", "headless-proof"},
-		{"fresh pending latch", nil, "", "pending headless-abc 1234", "headless-busy"},
+		{"proof failed latch", nil, `{"keepwarm_auto": true}`, "failed headless-abc", "headless-proof"},
+		{"fresh pending latch", nil, `{"keepwarm_auto": true}`, "pending headless-abc 1234", "headless-busy"},
 		{"switch beats consent", map[string]string{"TOKEN_OPTIMIZER_KEEPWARM": "0"}, `{"v5_keepwarm": true, "keepwarm_auto": true}`, "", "kill-switch"},
 	}
 	for _, tc := range cases {

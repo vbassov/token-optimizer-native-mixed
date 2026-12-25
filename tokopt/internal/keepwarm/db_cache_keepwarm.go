@@ -184,7 +184,7 @@ func dbCacheConsent(c *dbcore.Ctx) string {
 	return "unasked"
 }
 
-// DbCacheHeadlessDisabled is keepwarm_safety.headless_disabled(facade) ("" = None).
+// DbCacheHeadlessDisabled is DkModCtx.KwHeadlessDisabled for a dashboard context.
 func DbCacheHeadlessDisabled(c *dbcore.Ctx) string {
 	if c.Getenv("TOKEN_OPTIMIZER_KEEPWARM_PING") != "" {
 		return "ping-process"
@@ -195,8 +195,14 @@ func DbCacheHeadlessDisabled(c *dbcore.Ctx) string {
 	if dbCacheOffWord(c.Getenv("TOKEN_OPTIMIZER_KEEPWARM_HEADLESS")) || c.Flag("keepwarm_auto", nil) == false {
 		return "settings-disabled"
 	}
-	if dbCacheConsent(c) == "declined" {
+	switch dbCacheConsent(c) {
+	case "declined":
 		return "consent-declined"
+	case "enabled":
+	default:
+		if c.Flag("keepwarm_auto", nil) != true {
+			return "settings-disabled"
+		}
 	}
 	return dbCacheLatchReason(c)
 }

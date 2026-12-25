@@ -540,7 +540,9 @@ func (c *DkModCtx) KwConsent() string {
 	return "unasked"
 }
 
-// kwPreferenceDisabled is keepwarm_safety._headless_preference_disabled(facade, os.environ).
+// kwPreferenceDisabled is why the user's settings do not allow a headless
+// warm-up, "" when they do. It is a paid request nobody clicked, so it needs an
+// explicit yes: keepwarm_auto on, or keepwarm-enable. No answer is a no.
 func (c *DkModCtx) kwPreferenceDisabled() string {
 	if v, _ := c.Env("TOKEN_OPTIMIZER_KEEPWARM_PING"); v != "" {
 		return "ping-process"
@@ -555,8 +557,14 @@ func (c *DkModCtx) kwPreferenceDisabled() string {
 	if dkKwOff(strings.ToLower(pyx.StripSpace(hl))) || quality.ReadConfigFlag(c.E.Env, "keepwarm_auto", nil) == false {
 		return "settings-disabled"
 	}
-	if c.KwConsent() == "declined" {
+	switch c.KwConsent() {
+	case "declined":
 		return "consent-declined"
+	case "enabled":
+		return ""
+	}
+	if quality.ReadConfigFlag(c.E.Env, "keepwarm_auto", nil) != true {
+		return "settings-disabled"
 	}
 	return ""
 }

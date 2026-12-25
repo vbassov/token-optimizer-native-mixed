@@ -519,9 +519,10 @@ stays out of the counted total. See `test_cold_guard.py`.
 
 Open desktop sessions can use an in-session fork after you enable it with
 `tokopt keepwarm-decide set on` or approve it in the savings plan. This
-setting defaults off. Headless warm-ups default on for live terminal sessions
-and for desktop sessions using the headless fallback. The timer runs against
-the open session's paused transcript and forks without saving the fork.
+setting defaults off. Headless warm-ups are off too until you turn on that
+setting or run `tokopt keepwarm-enable`: with no answer saved, no paid request
+is made. The timer runs against the open session's paused transcript and forks
+without saving the fork.
 `TOKEN_OPTIMIZER_KEEPWARM_HEADLESS=off` disables headless warm-ups.
 `TOKEN_OPTIMIZER_KEEPWARM=off` disables both automatic paths. Headless also
 honors an existing keep-warm opt-out.
