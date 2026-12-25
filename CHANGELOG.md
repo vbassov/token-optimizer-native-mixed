@@ -1,5 +1,29 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The savings total is lower, and nearer the truth.** It subtracts what the plugin's own notes cost and shows a net loss as a loss. Two estimates that proved no saving no longer count, a session stored twice counts once, a lean resume no longer counts its first request twice, outputs that Claude Code stores itself (over 30,000 characters) earn nothing, and a shortened CLAUDE.md earns only in sessions inside its folder.
+- **The band and the status line count against 400K** on current 1M models when no window is set: Claude Code compacts there since 2.1.334 (#396). `400k` and `1M` in `CLAUDE_CODE_AUTO_COMPACT_WINDOW` are read as Claude Code reads them.
+- **Earlier sessions appear only when you ask for them**, in Spanish too. New sessions no longer open with a checkpoint pointer, and no hook offers another project's checkpoint.
+- The note after a compaction is about a quarter of its former size: your last request, the rules you stated, open tasks, changed files, failed attempts and where the full checkpoint is.
+- Saved tool results are kept 7 days instead of 24 hours.
+
+### Fixed
+
+- `collect --rebuild` and upgrades from old databases keep the sessions whose transcript no longer exists or cannot be read.
+- Keep-warm sends a paid request in the background only after you turn it on. No answer used to count as a yes.
+- The costliest prompts are redacted before they are stored or shown.
+- A damaged `config.json` is never overwritten, and commands say when a setting was not saved.
+- Hooks no longer skip a message when Claude Code leaves their input open.
+- Reading a file again after a failed or denied read, or after a `/rewind`, is no longer blocked, and asking for some lines of a file always returns those lines.
+- Repeated MCP calls are never denied, and notes on shortened results no longer tell Claude not to repeat a call.
+- Diffs are always shown whole. Unknown commands keep every distinct line, builds keep all errors and their result, searches keep every match when grouping by file is enough, and MCP results with structured data are left alone.
+- The checkpoint lists every edited file, also those read first, MultiEdit and notebooks.
+- A very long transcript no longer holds up your prompt (#378).
+- `cleanupPeriodDays` is set once: change or remove it and it stays that way.
+
 ## [6.5.0] - 2026-12-24
 
 ### Added
