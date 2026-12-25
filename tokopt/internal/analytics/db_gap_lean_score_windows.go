@@ -62,10 +62,21 @@ type dbGapLeanScanned struct {
 	ok      bool
 }
 
-// dbGapLeanTurn is one (dt, model, ctx) of _walk.
+// dbGapLeanTurn is one (dt, model, ctx, cache class) of _walk.
 type dbGapLeanTurn struct {
 	Model any
 	Ctx   int64
+	class [4]int64 // tokens written, their 1h share, their 5m share, tokens read
+}
+
+// dbGapLeanClass is _cache_class(usage).
+func dbGapLeanClass(u pyx.Dict) [4]int64 {
+	number := func(d pyx.Dict, key string) int64 { return max(0, pyx.PtQSafeInt(collect.ColGet(d, key))) }
+	written, hour := number(u, "cache_creation_input_tokens"), int64(0)
+	if split, isDict := collect.ColGet(u, "cache_creation").(pyx.Dict); isDict {
+		hour = min(written, number(split, "ephemeral_1h_input_tokens"))
+	}
+	return [4]int64{written, hour, written - hour, number(u, "cache_read_input_tokens")}
 }
 
 // DbGapLeanPrompt is _prompt_tokens(m, usage).
@@ -494,7 +505,7 @@ func (g *DbGapLean) Walk(path string, floor, avoided, threshold int64, noCap boo
 					if !store.ColTruthy(model) {
 						model = turns[i].Model
 					}
-					turns[i] = dbGapLeanTurn{model, ctx}
+					turns[i] = dbGapLeanTurn{model, ctx, dbGapLeanClass(usage)}
 				}
 				continue
 			}
@@ -509,7 +520,7 @@ func (g *DbGapLean) Walk(path string, floor, avoided, threshold int64, noCap boo
 			stopped = "growth_cap"
 			break
 		}
-		turns = append(turns, dbGapLeanTurn{model, ctx})
+		turns = append(turns, dbGapLeanTurn{model, ctx, dbGapLeanClass(usage)})
 		if hasRid {
 			seen[rid] = len(turns) - 1
 		}
@@ -683,7 +694,7 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 	if key == "" || len(oldCard) == 0 || !hasRate {
 		return none
 	}
-	reads := make([]float64, 0, len(turns))
+	rates := make([]float64, 0, len(turns))
 	for _, t := range turns {
 		s, isStr := t.Model.(string)
 		if !isStr || s == "" {
@@ -691,11 +702,10 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 		}
 		p := t.Ctx
 		card := dbcore.PricingExactCard(g.C, s, "", &p)
-		cr, has := card["cache_read"]
-		if len(card) == 0 || !has {
+		if _, has := card["cache_read"]; !has {
 			return none
 		}
-		reads = append(reads, cr)
+		rates = append(rates, ledger.ColCtdCarryRate(card, t.class, t.Ctx, turns[0].Ctx))
 	}
 	for _, pair := range [][2]any{{oldPath, oldSt}, {newPath, newSt}} {
 		was := pair[1].(os.FileInfo)
@@ -704,16 +714,21 @@ func (g *DbGapLean) score(row DbGapLeanRow, comps []dbGapLeanComp) (none dbGapLe
 			return none
 		}
 	}
+	// The first request is the avoided reload, which oneshot already holds: the carry starts
+	// with the second.
 	tokenParts := make([]float64, len(turns))
 	costParts := make([]float64, len(turns))
 	for i, t := range turns {
+		if i == 0 {
+			continue
+		}
 		w := 1.0
 		if sv.usable() {
 			w = sv.weight(t.Ctx)
 		}
 		aw := float64(float64(avoided) * w)
 		tokenParts[i] = aw
-		costParts[i] = float64(aw*reads[i]) / 1e6
+		costParts[i] = float64(aw*rates[i]) / 1e6
 	}
 	carry := pyx.Sum(tokenParts)
 	if math.IsInf(carry, 0) || math.IsNaN(carry) || math.Abs(carry) >= 9e18 {

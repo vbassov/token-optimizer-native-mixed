@@ -317,7 +317,18 @@ func colCtdRereadRate(card map[string]float64, t ColCtdTurn, tokens int64, first
 	return r, true, true
 }
 
-func colCtdCard(t ColCtdTurn, tables dbcore.UpsPriceTables) map[string]float64 {
+// ColCtdCarryRate is lean_resume_carry._carry_rate: the $/MTok that context avoided since
+// a request of firstCtx tokens would have cost in a later request with this cache class
+// (written, 1h share, 5m share, read) and ctx tokens. A cache read, or a write where that
+// request wrote the conversation again (a pause over the cache lifetime, a model switch).
+// card has a cache_read rate.
+func ColCtdCarryRate(card map[string]float64, class [4]int64, ctx, firstCtx int64) float64 {
+	rate, _, _ := colCtdRereadRate(card, ColCtdTurn{prompt: ctx, HasPrompt: true, Cc: class},
+		max(1, firstCtx-class[3]), ColCtdTurn{prompt: firstCtx, HasPrompt: true})
+	return rate
+}
+
+func colCtdCard(t ColCtdTurn,tables dbcore.UpsPriceTables) map[string]float64 {
 	if !t.modelOK {
 		return nil
 	}
