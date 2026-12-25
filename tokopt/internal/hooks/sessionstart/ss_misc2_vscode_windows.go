@@ -71,7 +71,9 @@ func ssMisc2VSCodeDue(c *settings.SsCtx) {
 	if cli == "" {
 		return
 	}
-	c.WriteConfigFlag("vscode_ext_last_check", analytics.SsMiscNowS())
+	if !c.WriteConfigFlag("vscode_ext_last_check", analytics.SsMiscNowS()) {
+		return // with no throttle every session would start the VS Code CLI
+	}
 	exe, found := keepwarm.SsMisc2CreateProcessPath(c, cli)
 	if !found {
 		return // FileNotFoundError (an OSError)

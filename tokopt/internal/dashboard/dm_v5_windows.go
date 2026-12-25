@@ -194,16 +194,18 @@ func dmV5Toggle(c *settings.SsCtx, args []string) int {
 		c.Print("  Available: " + dmV5Names())
 		return 1
 	}
-	if feat == nil { // keepwarm is paused: it cannot be set
+	enabled, why := sub == "enable", ""
+	if feat != nil { // keepwarm is paused: it cannot be set
+		why = ": " + settings.ConfigNotWritten
+	}
+	if feat == nil || !c.WriteConfigFlag(feat.ConfigKey, enabled) {
 		if asJSON {
 			c.Print(pyx.Dumps(pyx.Dict{{K: "ok", V: false}}, true, false))
 		} else {
-			c.Print("[Error] Failed to update " + name)
+			c.Print("[Error] Failed to update " + name + why)
 		}
 		return 1
 	}
-	enabled := sub == "enable"
-	c.WriteConfigFlag(feat.ConfigKey, enabled)
 	if asJSON {
 		features := pyx.Dict{}
 		for _, f := range analytics.SsV5Features {

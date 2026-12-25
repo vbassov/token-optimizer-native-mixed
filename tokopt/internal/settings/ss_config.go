@@ -19,6 +19,9 @@ import (
 // tick's ptQConfigLockTimeout, which lives in a Windows-only file).
 const ssConfigLockTimeout = 0.075
 
+// ConfigNotWritten is why a command could not store its setting.
+const ConfigNotWritten = "config.json is busy, damaged or not writable."
+
 // quality.ReadConfigFlag is _read_config_flag(key, default) on a local host.
 func (c *SsCtx) ReadConfigFlag(key string, def any) any {
 	return quality.ReadConfigFlag(c.Env, key, def)
@@ -42,9 +45,10 @@ func ssConfigLease(path string) *platform.Lease {
 
 // writeConfigFlag is _write_config_flag(key, value): merge one flag into
 // config.json under the config lease, via a temp file and os.replace
-// (text-mode newlines: CRLF on Windows). Non-fatal on I/O errors; the result
+// (text-mode newlines: CRLF on Windows). A config.json that exists but cannot
+// be read as an object is left as it is. Non-fatal on I/O errors; the result
 // says whether the flag reached config.json, for the callers that must not
-// report a dropped write as done.
+// report a dropped write as done (ConfigNotWritten is what they say).
 func (c *SsCtx) WriteConfigFlag(key string, value any) bool {
 	cfgPath := quality.ConfigPath(c.Env)
 	dir := filepath.Dir(cfgPath)
@@ -62,19 +66,12 @@ func (c *SsCtx) WriteConfigFlag(key string, value any) bool {
 		return false
 	}
 	defer l.Release()
-	cfg := pyx.Dict{}
-	f := platform.ReadJSONOrSkip(cfgPath, false)
-	if f.State == platform.JsonFileOK {
-		if o, ok := f.V.(pyx.Dict); ok {
-			cfg = o
-		}
-	} else if f.State == platform.JsonFileBadUTF8 {
-		// UnicodeDecodeError is not caught there: it unwinds into the caller's except, which a silent return
-		// cannot reproduce (a caller that stamps after the write would stamp here and not in Python).
-		pyx.Fail("config_not_utf8")
+	cfg, raw, ok := quality.ConfigForWrite(cfgPath)
+	if !ok {
+		return false
 	}
 	body := ssConfigText(quality.JsonObjSet(cfg, key, value))
-	if f.State == platform.JsonFileOK && string(f.Raw) == body {
+	if raw != nil && string(raw) == body {
 		return true // the file already holds these bytes: the flag is there
 	}
 	return platform.WriteStringAtomic(cfgPath, body, 0o600) == nil
@@ -89,8 +86,7 @@ func ssConfigText(cfg pyx.Dict) string {
 // when config.json already holds, byte for byte, what writing key=value would
 // leave there, the lease (~18 ms a prompt for quality_bar_disabled=false) is
 // not taken either. Any other state takes the lease and re-reads under it,
-// so a file the reader refuses (too big, unsure) hands off only there, as
-// before: with the lease busy the call still returns false without a hand-off.
+// so a file the reader refuses is judged only there.
 func ssConfigUnchanged(cfgPath, key string, value any) bool {
 	f := platform.ReadJSONQuiet(cfgPath, false)
 	if f.State != platform.JsonFileOK {

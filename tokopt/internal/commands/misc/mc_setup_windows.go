@@ -232,9 +232,14 @@ func mcQualityBarRemove(c *settingspkg.SsCtx, line func(string), settings pyx.Di
 		c.Warn("[Error] settings.json write was refused; Quality Bar was not removed.\n")
 		return
 	}
-	mcPastWrite(func() { c.WriteConfigFlag("quality_bar_disabled", true) })
+	saved := false
+	mcPastWrite(func() { saved = c.WriteConfigFlag("quality_bar_disabled", true) })
 	line("[Token Optimizer] Quality bar removed. " + n + " component(s) removed.")
-	line("  Opt-out is sticky: SessionStart will not auto-restore.")
+	if saved {
+		line("  Opt-out is sticky: SessionStart will not auto-restore.")
+	} else {
+		line("  The opt-out was not saved, so SessionStart may restore the bar: " + settingspkg.ConfigNotWritten)
+	}
 	line(hint)
 }
 

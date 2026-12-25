@@ -131,34 +131,29 @@ func PlanDaemonPulse(e *platform.Env, pluginRoot string) *PtQPulse {
 		reviveSeconds: IntEnv(e, "TOKEN_OPTIMIZER_DAEMON_PULSE_REVIVE", 300)}
 }
 
-// writeConfigFlag is _write_config_flag(key, value) (int values here).
-func writeConfigFlag(e *platform.Env, key string, value int64, remaining func() float64) {
+// writeConfigFlag is _write_config_flag(key, value) (int values here); the
+// result says whether the flag is in config.json.
+func writeConfigFlag(e *platform.Env, key string, value int64, remaining func() float64) bool {
 	cfgPath := ConfigPath(e)
 	dir := filepath.Dir(cfgPath)
 	if err := os.MkdirAll(dir, 0o777); err != nil {
-		return
+		return false
 	}
 	l := platform.NewPtLeaseOS(filepath.Join(dir, ".config.lease"), ptQConfigLockTimeout, true)
 	l.Deadline = platform.LeaseDeadline(remaining)
 	if !l.Acquire() {
-		return
+		return false
 	}
 	defer l.Release()
-	cfg := pyx.Dict{}
-	f := platform.ReadJSONOrSkip(cfgPath, false)
-	if f.State == platform.JsonFileOK {
-		if o, ok := f.V.(pyx.Dict); ok {
-			cfg = o
-		}
-	} else if f.State == platform.JsonFileBadUTF8 {
-		return // UnicodeDecodeError is not caught there: the write is abandoned
+	cfg, raw, ok := ConfigForWrite(cfgPath)
+	if !ok {
+		return false
 	}
-	cfg = JsonObjSet(cfg, key, value)
-	body := strings.ReplaceAll(JsonDumpsIndent(cfg, true), "\n", "\r\n") + "\r\n"
-	if f.State == platform.JsonFileOK && string(f.Raw) == body {
-		return // the file already holds these bytes
+	body := strings.ReplaceAll(JsonDumpsIndent(JsonObjSet(cfg, key, value), true), "\n", "\r\n") + "\r\n"
+	if raw != nil && string(raw) == body {
+		return true // the file already holds these bytes
 	}
-	_ = platform.WriteStringAtomic(cfgPath, body, 0o600)
+	return platform.WriteStringAtomic(cfgPath, body, 0o600) == nil
 }
 
 // PtQVerifyDaemonPort is _verify_daemon_port(timeout_seconds=1, retries=1,
@@ -211,11 +206,11 @@ func PtQServiceInstalled() bool {
 	}
 }
 
-// RunDaemonPulse is the probe-due part of the pulse.
+// RunDaemonPulse is the probe-due part of the pulse. A stamp that cannot be
+// stored ends it: with no throttle every tick would probe and spawn.
 func RunDaemonPulse(e *platform.Env, p *PtQPulse, remaining func() float64) {
 	now := time.Now()
-	writeConfigFlag(e, "last_daemon_midsession_probe", now.Unix(), remaining)
-	if PtQVerifyDaemonPort() {
+	if !writeConfigFlag(e, "last_daemon_midsession_probe", now.Unix(), remaining) || PtQVerifyDaemonPort() {
 		return
 	}
 	if PtQServiceInstalled() {
@@ -224,7 +219,9 @@ func RunDaemonPulse(e *platform.Env, p *PtQPulse, remaining func() float64) {
 			return // revive-throttled
 		}
 	}
-	writeConfigFlag(e, "last_daemon_midsession_revive", now.Unix(), remaining)
+	if !writeConfigFlag(e, "last_daemon_midsession_revive", now.Unix(), remaining) {
+		return
+	}
 	root := p.measurePy // <root>/skills/token-optimizer/scripts/measure.py
 	for i := 0; i < 4; i++ {
 		root = filepath.Dir(root)

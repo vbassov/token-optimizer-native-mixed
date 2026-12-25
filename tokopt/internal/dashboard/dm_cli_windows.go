@@ -82,7 +82,10 @@ func dmSetupDaemon(c *settings.SsCtx, args []string) int {
 	if uninstall {
 		cmdmisc.DmUninstallDaemon(c, only, dry)
 		if !dry {
-			c.WriteConfigFlag("daemon_disabled", true)
+			if !c.WriteConfigFlag("daemon_disabled", true) {
+				c.Print("[Error] The opt-out was not saved, so a later session may install the daemon again: " + settings.ConfigNotWritten)
+				return 1
+			}
 		} else {
 			c.Print("  [Token Optimizer] (dry run: sticky opt-out NOT written -- " +
 				"the daemon will be reinstalled at next SessionStart. Run " +

@@ -3,12 +3,68 @@ package settings
 import (
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
 )
+
+// A config.json that exists but does not hold a readable object keeps its
+// bytes; a missing or empty one is created.
+func TestWriteConfigFlagNeverReplacesADamagedConfig(t *testing.T) {
+	c, _, snap := snSettingsCtx(t)
+	c.Env.Lookup = func(k string) (string, bool) {
+		if k == "TOKEN_OPTIMIZER_SNAPSHOT_DIR" {
+			return snap, true
+		}
+		return "", false
+	}
+	cfg := quality.ConfigPath(c.Env)
+	for name, text := range map[string]string{
+		"cut off":       `{"daemon_disabled": true, "pricing_tier": "ven`,
+		"trailing text": `{"daemon_disabled": true}}`,
+		"not an object": `["daemon_disabled"]`,
+		"not UTF-8":     "{\"a\": \"\xff\"}",
+		"BOM":           "\ufeff{\"daemon_disabled\": true}",
+	} {
+		testkit.WriteFile(t, cfg, text)
+		if c.WriteConfigFlag("quality_bar_disabled", false) {
+			t.Errorf("%s: reported as written", name)
+		}
+		if b, err := os.ReadFile(cfg); err != nil || string(b) != text {
+			t.Errorf("%s: config.json is now %q (%v)", name, b, err)
+		}
+	}
+
+	// Held by another process: it cannot be read now.
+	text := `{"daemon_disabled": true}`
+	testkit.WriteFile(t, cfg, text)
+	p, err := syscall.UTF16PtrFromString(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := syscall.CreateFile(p, syscall.GENERIC_READ, syscall.FILE_SHARE_DELETE, nil, syscall.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrote := c.WriteConfigFlag("quality_bar_disabled", false)
+	_ = syscall.CloseHandle(h)
+	if b, err := os.ReadFile(cfg); wrote || err != nil || string(b) != text {
+		t.Errorf("held file: written=%v, config.json is now %q (%v)", wrote, b, err)
+	}
+
+	for name, prepare := range map[string]func(){
+		"empty":   func() { testkit.WriteFile(t, cfg, "\r\n") },
+		"missing": func() { _ = os.Remove(cfg) },
+	} {
+		prepare()
+		if !c.WriteConfigFlag("a", int64(1)) {
+			t.Errorf("%s: not written", name)
+		}
+	}
+}
 
 // TestWriteConfigFlagSkipsSameBytes: a flag that leaves config.json byte for
 // byte as it is does not rewrite it (whether the check runs before the lease
