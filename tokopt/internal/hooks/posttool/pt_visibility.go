@@ -354,7 +354,7 @@ func ptUnicodeSafeHead(text string, limit int) string {
 // expand command already rendered (refetch_fingerprint.expand_command).
 func BuildArchivePointer(preview string, originalChars int, expandCmd string) string {
 	return preview + "\n\n[Full result archived (" + pyx.Thousands(originalChars) + " chars) — saved to disk, not lost.\n" +
-		"Do NOT re-run the original tool to get this data — read the saved copy by running this in Bash:\n" +
+		"Running the command again gives fresh output. To read this one in full, run in Bash:\n" +
 		"    " + expandCmd + "\n]"
 }
 

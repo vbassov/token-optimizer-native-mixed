@@ -631,7 +631,8 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redact.Credentials(stdout, false); !ok {
+	safe, ok := redact.Credentials(stdout, false)
+	if !ok {
 		return nil, false
 	}
 	withPointer := BuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
@@ -643,7 +644,8 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	}
 	j.feature = feat
 	j.candidate = ptGateOrNone(eg, stdout, cand, feat, "Bash", command, nil, true)
-	if j.candidate == "" {
+	if j.candidate == "" || ptHidesRedacted(stdout, safe, j.candidate) {
+		j.candidate = ""
 		return j, true
 	}
 	red, ok := redact.Credentials(command, false)

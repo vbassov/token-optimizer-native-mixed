@@ -3,11 +3,12 @@ package posttool
 // pt_compress_search.go: bash_compress slice 5d-1, the search and generic
 // paths of bash_compress.compress(): "search_results" (_compress_search_results
 // with bash_search_results.render_search_results), unmatched commands
-// (_compress_generic via visibility_rule.compress_generic_exact) and the
+// (ptFoldRuns, pt_visibility.go) and the
 // stack-trace detection that runs before it (_compress_stack_trace).
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -305,6 +306,45 @@ func ptRenderSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, files []ptSea
 		"shown for the first %d files. Other match content omitted.]", total, len(files), maxPer, maxFiles)
 	return strings.Join(append([]string{head}, result...), "\n"), true
 }
+
+var ptMatchLineRe = regexp.MustCompile(`^((?:[A-Za-z]:)?[^:]+):([0-9]+):(.*)$`)
+
+// ptGroupMatches writes `path:line:body` results with each path once, above its
+// matches. Order and text stay as they were, and a line of any other shape is
+// kept where it is, so nothing is lost. "" when that saves too little.
+func ptGroupMatches(label, text string) string {
+	if strings.ContainsAny(text, "\r\x00") {
+		return ""
+	}
+	var out []string
+	files := map[string]bool{}
+	matches, current := 0, ""
+	for _, ln := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		m := ptMatchLineRe.FindStringSubmatch(ln)
+		if m == nil || strings.Trim(m[1], "0123456789 \t-/.T") == "" { // no path, or a date and time
+			out, current = append(out, ln), ""
+			continue
+		}
+		if m[1] != current {
+			current = m[1]
+			files[current] = true
+			out = append(out, current+":")
+		}
+		matches++
+		out = append(out, "  "+m[2]+":"+m[3])
+	}
+	if matches < 15 {
+		return ""
+	}
+	grouped := fmt.Sprintf("[%s: %d matches in %d files, grouped by file; every match is shown in full]\n", label, matches, len(files)) +
+		strings.Join(out, "\n")
+	if !ptPassesSavings(pyx.RuneLen(text), pyx.RuneLen(grouped), 0.15) {
+		return ""
+	}
+	return grouped
+}
+
+const ptSearchLabel = "Search results"
 
 // ptCompressSearchResults is bash_compress._compress_search_results.
 func ptCompressSearchResults(re *ptSearchRegexps, vis *ptVisRegexps, output, command string) (string, bool) {

@@ -792,6 +792,12 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 	case "sqlite3":
 		compressed = ptCompressSqlite3(cleaned)
 	case "search_results":
+		// Past ccVisibleChars the host shows a stub, so only the short form helps.
+		if pyx.RuneLen(cleaned) <= ccVisibleChars {
+			if grouped := ptGroupMatches(ptSearchLabel, cleaned); grouped != "" {
+				return grouped, true
+			}
+		}
 		c, ok := ptCompressSearchResults(sre, vis, cleaned, command)
 		if !ok {
 			return "", false

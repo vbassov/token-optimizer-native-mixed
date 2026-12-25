@@ -379,7 +379,7 @@ Custom additions are checked when loaded and again when matched. The guard rejec
 
 ### Search Result Compression
 
-Long grep and rg results show up to three matches per file for the first 20 files, with omissions identified. If no verified archive is available, search output stays whole.
+Long grep and rg results are grouped by file: each path is written once, with every match in full and in the original order. When that is not enough to shorten the result, or it is over the 30,000 characters Claude Code shows, it lists every file with up to three matches each for the first 20 files and says what was left out. Results of Claude's own Grep tool are grouped the same way; there, the fallback only trims matching lines over 160 characters. The original is saved first, and search output stays whole when the saved copy cannot be read back.
 
 Disable: `TOKEN_OPTIMIZER_BASH_COMPRESS=0` (search compression is part of bash compression; it has no separate switch)
 

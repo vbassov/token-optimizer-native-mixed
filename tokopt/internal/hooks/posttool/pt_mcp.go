@@ -222,8 +222,8 @@ func StructuredPreview(text string) string {
 	if outline != "" {
 		prefix = "\n\n[Outline]\n" + outline
 	}
-	sep := "\n\n[... middle omitted ...]\n\n"
-	remaining := max(0, limit-pyx.RuneLen(prefix)-pyx.RuneLen(sep))
+	const sep = "\n\n[... middle omitted: characters %d-%d of %d ...]\n\n"
+	remaining := max(0, limit-pyx.RuneLen(prefix)-80)
 	head := remaining * 2 / 3
 	tail := remaining - head
 	tailStart := len(rs) - tail
@@ -233,7 +233,7 @@ func StructuredPreview(text string) string {
 	for tailStart < len(rs) && ptBreaksCluster(rs, tailStart) {
 		tailStart++
 	}
-	return string(rs[:head]) + prefix + sep + string(rs[tailStart:])
+	return string(rs[:head]) + prefix + fmt.Sprintf(sep, head+1, tailStart, len(rs)) + string(rs[tailStart:])
 }
 
 // ptDetectOutputType is archive_result._detect_output_type; ok=false when
@@ -473,8 +473,10 @@ func ptPlanMCPPre(snap string, in map[string]any, tool, sid string) (*ptMCPJob, 
 	return j, true
 }
 
-// ptPlanMCPReplace plans the replacement after the archive (entry present).
-func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, safe string, charCount int) bool {
+// planReplace plans the replacement after the archive (entry present). The
+// preview is of the original text; safe is its archived copy.
+func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, text, safe string) bool {
+	charCount := pyx.RuneLen(text)
 	j.key, j.rawTUID, j.origChars = key, rawTUID, charCount
 	if j.exempt {
 		return true
@@ -482,11 +484,14 @@ func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, saf
 	if !MCPRegex() {
 		return false
 	}
-	outType, ok := ptDetectOutputType(safe)
+	outType, ok := ptDetectOutputType(text)
 	if !ok {
 		return false
 	}
-	preview := StructuredPreview(safe)
+	preview := StructuredPreview(text)
+	if ptHidesRedacted(text, safe, preview) {
+		return true // no replacement
+	}
 	suffix := ""
 	if outType != "text" {
 		suffix = " (" + outType + ")"
@@ -499,12 +504,9 @@ func (j *ptMCPJob) planReplace(snap string, in map[string]any, key, rawTUID, saf
 	if !ok {
 		return false
 	}
-	instr := "Do NOT call " + j.tool + " again to get this data — read the saved copy by running this in Bash:\n    " + expand
+	instr := "Calling " + j.tool + " again returns fresh data. To read this result in full, run in Bash:\n    " + expand
 	if live {
 		instr = "This is a snapshot of that moment; call the tool again for current state. To re-read this snapshot, run in Bash:\n    " + expand
-	}
-	if charCount > ArchiveMaxSize {
-		suffix += ", truncated to 5MB"
 	}
 	j.replacement = fmt.Sprintf("%s\n\n[Full result archived (%s chars%s) — saved to disk, not lost.\n%s\n]", preview, pyx.Thousands(charCount), suffix, instr)
 	rep := pyx.RuneLen(j.replacement)
