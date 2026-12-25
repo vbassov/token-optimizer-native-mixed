@@ -75,6 +75,7 @@ type ptRefreshJob struct {
 	delta bool
 	tool  string         // the edit, to tell it from what a formatter did after it
 	input map[string]any // its tool_input
+	id    string         // its tool_use_id: a rewind that drops the edit drops this baseline
 }
 
 // RefreshPlan: the parts of the refresh that must be certain up front.
@@ -151,6 +152,10 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SQLDB, filePath string
 				_ = db.Commit()
 			}
 		}
+	}
+	lastID := row["last_tool_use_id"]
+	if j.id != "" {
+		lastID = j.id
 	}
 	now := platform.Now()
 	if haveNew {
@@ -237,7 +242,7 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SQLDB, filePath string
                  last_tool_use_id=excluded.last_tool_use_id,
                  delta_debit_tokens=excluded.delta_debit_tokens
             `, filePath, st.ModTime().UnixNano(), st.Size(), "[]", codemap.PtTokensFromBytes(st.Size()), readCount,
-		contentHash, now, "", replType, int64(0), "", 0.0, row["last_tool_use_id"], int64(0)); err != nil {
+		contentHash, now, "", replType, int64(0), "", 0.0, lastID, int64(0)); err != nil {
 		_ = db.Rollback()
 		purge()
 		return

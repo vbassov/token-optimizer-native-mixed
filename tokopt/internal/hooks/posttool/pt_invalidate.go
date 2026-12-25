@@ -101,6 +101,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 				return nil, false
 			}
 			rj.tool, rj.input = tool, ti
+			rj.id, _ = in["tool_use_id"].(string)
 			job.refresh = rj
 		}
 		// A first-read marker is resolved natively (pt_invalidate_marker.go) when

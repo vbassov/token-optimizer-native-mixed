@@ -2,9 +2,9 @@ package checkpoint
 
 // prr_rewind.go: does the model still hold a tool result, or did a /rewind drop
 // the turn it was in? The transcript only grows, so the dropped rows stay in the
-// file: a prompt typed after a rewind hangs off a row older than the result,
-// while in a straight conversation every later prompt hangs off the result or
-// something after it.
+// file: the first row after a rewind (a prompt, or the record of a local command
+// such as /model) hangs off a row older than the result, while in a straight
+// conversation every later one hangs off the result or something after it.
 
 import (
 	"bytes"
@@ -67,20 +67,23 @@ func Rewound(transcript, toolUseID string) (rewound, known bool) {
 		// A quote inside a prompt's own text is escaped, so these match only keys
 		// and values of the row itself.
 		if bytes.Contains(line, []byte(`"tool_result"`)) ||
-			!bytes.Contains(line, []byte(`"type":"user"`)) && !bytes.Contains(line, []byte(`"type": "user"`)) {
+			!bytes.Contains(line, []byte(`"type":"user"`)) && !bytes.Contains(line, []byte(`"type": "user"`)) &&
+				!bytes.Contains(line, []byte(`"type":"system"`)) && !bytes.Contains(line, []byte(`"type": "system"`)) {
 			continue
 		}
 		var row struct {
 			Type             string  `json:"type"`
 			ParentUUID       *string `json:"parentUuid"`
 			IsSidechain      bool    `json:"isSidechain"`
-			IsMeta           bool    `json:"isMeta"`
 			IsCompactSummary bool    `json:"isCompactSummary"`
 		}
-		if json.Unmarshal(line, &row) != nil || row.Type != "user" || row.IsSidechain || row.IsMeta || row.IsCompactSummary {
+		if json.Unmarshal(line, &row) != nil || row.Type != "user" && row.Type != "system" || row.IsSidechain || row.IsCompactSummary {
 			continue
 		}
 		if row.ParentUUID == nil {
+			if row.Type == "system" {
+				continue // a compaction boundary; the reset it triggers is prr_compact.go's
+			}
 			return true, true // back to the very first prompt
 		}
 		if held == nil {
