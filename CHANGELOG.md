@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [6.6.0] - 2026-12-24
 
 ### Changed
 
@@ -12,7 +12,7 @@
 
 ### Fixed
 
-- `collect --rebuild` and upgrades from old databases keep the sessions whose transcript no longer exists or cannot be read, and a file another program holds open no longer lowers a session's totals.
+- `collect --rebuild` and upgrades from old databases keep the sessions whose transcript no longer exists or cannot be read, and a file another program has locked no longer lowers a session's totals or stops the rest from being collected.
 - Keep-warm sends a paid request in the background only after you turn it on (`tokopt keepwarm-decide set on`). No answer used to count as a yes, and `keepwarm-disable` left the warm-ups inside a session on.
 - The costliest prompts are redacted before they are stored or shown.
 - A damaged `config.json` is never overwritten, and commands say when a setting was not saved.
