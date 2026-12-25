@@ -12,13 +12,18 @@ package hookmisc
 //
 // and, on a deny, writes one savings_events row (event_type
 // tool_archive_refetch_block) for the preview the denial displaced, net of the
-// denial (rgRefetchCredit), and nothing when that is zero. The decision is a
-// pure read: the session's
-// archive manifest (<snap>/tool-archive/<sid>/manifest.jsonl, newest entries
-// first) is searched for an earlier call with the same tool name and
-// args_hash (refetch_fingerprint.tool_fingerprint), younger than the window
-// (300 s, TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS) and than the
-// session's last context reset, whose archive file is still renderable.
+// denial (rgRefetchCredit), and nothing when that is zero.
+//
+// A repeated call goes through and returns fresh data. Only a proven loop is
+// denied: the third identical call, when the two before it returned the same
+// bytes. The decision is a pure read of the session's archive manifest
+// (<snap>/tool-archive/<sid>/manifest.jsonl, newest entries first): two
+// earlier calls with the same tool name and args_hash
+// (refetch_fingerprint.tool_fingerprint), both younger than the window (120 s;
+// TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS shortens it, 0 turns the guard
+// off) and than the session's last context reset, both whole and still
+// renderable. A call that returned anything else in this session reads live
+// data and is never denied.
 //
 // What this port does not judge it skips, allowing the call without output
 // (reason in guard-handoffs-<day>.log): a payload that is not a plain JSON
@@ -53,7 +58,7 @@ const (
 	rgManifestLines = 5000      // _MANIFEST_MAX_LINES
 	rgEntryMax      = 8 * 1024 * 1024
 	rgManifestMax   = 256 << 20 // beyond this the manifest read goes to Python
-	rgDefaultWindow = 300       // REFETCH_GUARD_WINDOW_SECONDS
+	rgMaxWindow     = 120       // REFETCH_GUARD_WINDOW_SECONDS
 	rgNeutral       = `{"hookSpecificOutput": {"hookEventName": "PreToolUse"}}`
 )
 
@@ -89,10 +94,8 @@ func rgNativeTo(data []byte, now time.Time, stdout io.Writer) bool {
 		_, _ = io.WriteString(stdout, rgNeutral+"\n")
 		return true
 	}
-	reason := "Token Optimizer: this exact " + d.tool + " call already ran and its full result is " +
-		"archived on disk (id " + d.id + ") — re-fetching would re-inflate context with data " +
-		"you already have. Do NOT call " + d.tool + " again. Read the saved result by running this " +
-		"in Bash:\n    " + d.expand
+	reason := "Token Optimizer: the last two identical " + d.tool + " calls returned identical results. " +
+		"Read the saved result by running this in Bash:\n    " + d.expand
 	out := pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{
 		{K: "hookEventName", V: "PreToolUse"},
 		{K: "permissionDecision", V: "deny"},
@@ -127,7 +130,7 @@ var rgCreditBudget = 3 * time.Second
 // rgDecision is the guard's verdict for one payload.
 type rgDecision struct {
 	deny   bool
-	id     string
+	id     string // the newest archived result of the call
 	tokens int64  // the archived size (manifest tokens_est)
 	sid    string // the payload's session_id (savings_events.session_id)
 	tool   string
@@ -180,9 +183,9 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 	if live || posttool.IsRecoveryTool(tool) {
 		return allow, true
 	}
-	var toolInput any = map[string]any{}
-	if v, present := in["tool_input"]; present {
-		toolInput = v
+	toolInput, isObj := in["tool_input"].(map[string]any)
+	if !isObj {
+		return allow, true // with no arguments given, two calls cannot be shown to be the same
 	}
 	if rgHugeInt(data) {
 		platform.HandOff("payload")
@@ -245,6 +248,7 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		return nil, false
 	}
 	nowS := float64(now.UnixNano()) / 1e9
+	d := &rgDecision{sid: sid, tool: tool, snap: snap}
 	for i := len(entries) - 1; i >= 0; i-- {
 		entry, isObj := entries[i].(pyx.Dict)
 		if !isObj {
@@ -256,14 +260,18 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if eh, _ := pyx.DictGet(entry, "args_hash"); eh != fp {
 			continue
 		}
-		tsv, _ := pyx.DictGet(entry, "timestamp")
-		within, tsStatus := rgWithinWindow(tsv, nowS, resetAt, window)
-		if tsStatus == rgUnsure {
-			platform.HandOff("timestamp")
-			return nil, false
-		}
-		if !within {
-			return allow, true // the newest match is too old: so is every older one
+		// Two calls inside the window make a loop; the older ones only show
+		// whether the answer ever changed.
+		if !d.deny {
+			tsv, _ := pyx.DictGet(entry, "timestamp")
+			within, tsStatus := rgWithinWindow(tsv, nowS, resetAt, window)
+			if tsStatus == rgUnsure {
+				platform.HandOff("timestamp")
+				return nil, false
+			}
+			if !within {
+				return allow, true // too old: so is every older one
+			}
 		}
 		idv, _ := pyx.DictGet(entry, "tool_use_id")
 		if !rgTruthy(idv) {
@@ -278,7 +286,17 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		if !ok {
 			return nil, false
 		}
-		if !renderable {
+		if !renderable || id == d.id {
+			continue
+		}
+		if cut, _ := pyx.DictGet(entry, "truncated"); rgTruthy(cut) {
+			return allow, true // only the start was saved: the rest may differ
+		}
+		if d.id != "" {
+			if response != d.response {
+				return allow, true // the same call answers differently: live data
+			}
+			d.deny = true
 			continue
 		}
 		tokensv, _ := pyx.DictGet(entry, "tokens_est")
@@ -290,20 +308,22 @@ func rgDecide(data []byte, now time.Time) (*rgDecision, bool) {
 		case rgReadRaises:
 			return allow, true // int(...) raised: caught by the lookup's except
 		}
-		d := &rgDecision{deny: true, id: id, tokens: tokens, sid: sid, tool: tool, snap: snap, response: response}
-		if tokens > 0 {
-			if d.cost, ok = posttool.SavingsCostPerMtok(); !ok {
-				platform.HandOff("cost")
-				return nil, false
-			}
-		}
-		if d.expand, ok = posttool.ExpandCommand(id); !ok {
-			platform.HandOff("expand_path")
+		d.id, d.tokens, d.response = id, tokens, response
+	}
+	if !d.deny {
+		return allow, true
+	}
+	if d.tokens > 0 {
+		if d.cost, ok = posttool.SavingsCostPerMtok(); !ok {
+			platform.HandOff("cost")
 			return nil, false
 		}
-		return d, true
 	}
-	return allow, true
+	if d.expand, ok = posttool.ExpandCommand(d.id); !ok {
+		platform.HandOff("expand_path")
+		return nil, false
+	}
+	return d, true
 }
 
 // rgTruthyStr is `value or ""` for a hook field that must be a str: exact is
@@ -459,11 +479,11 @@ func rgContextResetAt(archiveDir string) (float64, bool) {
 	return 0, true // float() raises ValueError
 }
 
-// rgWindowSeconds is _guard_window_seconds.
+// rgWindowSeconds is _guard_window_seconds: the variable can only shorten it.
 func rgWindowSeconds() (float64, bool) {
 	raw := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS"))
 	if raw == "" {
-		return rgDefaultWindow, true
+		return rgMaxWindow, true
 	}
 	n, ok := platform.PyParseIntStr(raw)
 	if !ok {
@@ -475,9 +495,9 @@ func rgWindowSeconds() (float64, bool) {
 				return 0, false
 			}
 		}
-		return rgDefaultWindow, true
+		return rgMaxWindow, true
 	}
-	return float64(max(0, n)), true
+	return float64(min(rgMaxWindow, max(0, n))), true
 }
 
 const (

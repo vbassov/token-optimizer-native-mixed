@@ -27,7 +27,7 @@ Host platform tool call
 |-------|---------|---------|-----------|-------------|
 | **PreToolUse[Read]** | read cache | Detect redundant file reads, serve structure maps | Session store SQLite, target file | Session store (file entry, cached content) |
 | **PreToolUse[Agent\|Task]** | `checkpoint-trigger --milestone pre-fanout` | Checkpoint before sub-agent fan-out | Session transcript | Checkpoint markdown file |
-| **PreToolUse[mcp__.*]** | refetch guard | Deny an exact duplicate MCP call after a large result was archived, and hand back the `expand` command | Session archive manifest (session store) | None |
+| **PreToolUse[mcp__.*]** | refetch guard | Let repeated MCP calls through; deny only the third identical call within 120 s when the two before it returned the same archived result, and hand back the `expand` command | Session archive manifest (session store) | None |
 | **PreCompact** (x3) | `dynamic-compact-instructions` | Generate context-aware compaction instructions | Session transcript, trends.db | Compact instructions (stdout) |
 | | `compact-capture --trigger auto` | Capture checkpoint before compaction | Session transcript | Checkpoint markdown + events JSONL |
 | | read cache `--clear` | Clear read cache (context is about to compact) | None | Session store (cleared) |
