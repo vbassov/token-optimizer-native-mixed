@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -229,8 +230,10 @@ func ptQToolCallTarget(inp any) string {
 	if !ok {
 		return ""
 	}
-	if p := PtQOr(PtQOr(pyx.DictGetOr(d, "file_path", nil), pyx.DictGetOr(d, "path", nil)), ""); pyx.PtQTruthy(p) {
-		return pyx.Str(p)
+	for _, key := range []string{"file_path", "notebook_path", "path"} {
+		if p := pyx.DictGetOr(d, key, nil); pyx.PtQTruthy(p) {
+			return pyx.Str(p)
+		}
 	}
 	if c := PtQOr(PtQOr(pyx.DictGetOr(d, "command", nil), pyx.DictGetOr(d, "cmd", nil)), ""); pyx.PtQTruthy(c) {
 		return pyx.Str(c)
@@ -313,6 +316,31 @@ func ptQNeedStr(v any, what string) string {
 	return s
 }
 
+// noteFile records one touch of a file, newest last. An edit outranks every
+// read of the same file, before or after it: the file is then in active only.
+func noteFile(active, reads []any, path string, edit bool) (activeOut, readsOut []any) {
+	if path == "" {
+		return active, reads
+	}
+	key := func(p string) string { return strings.ToLower(strings.ReplaceAll(p, `\`, "/")) }
+	want := key(path)
+	inActive := slices.IndexFunc(active, func(f any) bool { return key(f.([]any)[0].(string)) == want })
+	inReads := slices.IndexFunc(reads, func(r any) bool { return key(r.(string)) == want })
+	switch {
+	case edit:
+		if inActive >= 0 {
+			active = slices.Delete(active, inActive, inActive+1)
+		}
+		if inReads >= 0 {
+			reads = slices.Delete(reads, inReads, inReads+1)
+		}
+		active = append(active, []any{path, "modified", ""})
+	case inActive < 0 && inReads < 0:
+		reads = append(reads, path)
+	}
+	return active, reads
+}
+
 // ptQExtractSessionState is continuity._extract_session_state(path) with the
 // default tail of 500 records. ok=false is Python's None.
 func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool) {
@@ -346,9 +374,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		assistTexts   []ptQTextSrc
 		toolCalls     []ptQToolCall
 		toolResults   []ptQToolResultObs
-		seenFiles     = map[string]bool{}
 		recentErrors  []string
-		fileCount     int64
 	)
 	hasStr := func(l []any, s string) bool {
 		for _, v := range l {
@@ -453,46 +479,22 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 								toolCalls = toolCalls[1:]
 							}
 						}
-						isFileTool := toolName == "Edit" || toolName == "Write" || toolName == "Read"
 						isAgentTool := toolName == "Task" || toolName == "Agent"
-						if (isFileTool && fileCount < maxFiles) || isAgentTool || toolName == "TodoWrite" {
+						if isAgentTool || toolName == "TodoWrite" {
 							if _, isDict := inp.(pyx.Dict); !isDict {
 								pyx.Fail("tool_use input that is not a dict (AttributeError in Python)")
 							}
 						}
 						in, _ := inp.(pyx.Dict)
-						if isFileTool && fileCount < maxFiles {
-							pathV := pyx.DictGetOr(in, "file_path", "")
-							if pyx.PtQTruthy(pathV) {
-								pth := ptQNeedStr(pathV, "tool file_path (unhashable or non-str)")
-								if !seenFiles[pth] {
-									seenFiles[pth] = true
-									action := "modified"
-									if toolName == "Read" {
-										action = "read"
-									}
-									lineRange := ""
-									if off := pyx.DictGetOr(in, "offset", nil); pyx.PtQTruthy(off) {
-										lineRange = "line " + pyx.Str(off)
-										if lim := pyx.DictGetOr(in, "limit", nil); pyx.PtQTruthy(lim) {
-											offN, okO := pyx.NumOf(off)
-											limN, okL := pyx.NumOf(lim)
-											if !okO || !okL {
-												pyx.Fail("offset + limit of non-numbers")
-											}
-											lineRange += "-" + pyx.AddN(offN, limN).Str()
-										}
-									}
-									if action == "modified" {
-										activeFiles = append(activeFiles, []any{pth, action, lineRange})
-										fileCount++
-									} else {
-										recentReads = append(recentReads, pth)
-									}
-									if strings.Contains(pth, "/docs/plans/") && strings.HasSuffix(pth, ".md") {
-										activePlan = pth
-									}
-								}
+						switch toolName {
+						case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit":
+							pth, _ := pyx.DictGetOr(in, "file_path", nil).(string)
+							if pth == "" {
+								pth, _ = pyx.DictGetOr(in, "notebook_path", nil).(string)
+							}
+							activeFiles, recentReads = noteFile(activeFiles, recentReads, pth, toolName != "Read")
+							if strings.Contains(pth, "/docs/plans/") && strings.HasSuffix(pth, ".md") {
+								activePlan = pth
 							}
 						}
 						if isAgentTool {
@@ -556,11 +558,8 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 	refused = refused || !dirOK
 
 	var changed []ptQChanged
-	for _, f := range activeFiles {
-		fl := f.([]any)
-		if fl[1] == "modified" {
-			changed = append(changed, ptQChanged{fl[0].(string), "modified"})
-		}
+	for _, f := range activeFiles[pyx.SliceTailStart(len(activeFiles), ptQMaxChanged):] {
+		changed = append(changed, ptQChanged{f.([]any)[0].(string), "modified"})
 	}
 	taskState := ptQBuildTaskState(userTexts, assistTexts, toolCalls, toolResults, todoList, changed, objective)
 	taskState = JsonObjSet(taskState, "current_direction", ptQListOrEmpty(direction))

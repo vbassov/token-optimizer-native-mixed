@@ -107,6 +107,8 @@ type ptQTodo struct {
 
 type ptQChanged struct{ path, op string }
 
+const ptQMaxChanged = 20 // changed_files of one task state
+
 // ptQBuildTaskState is build_task_state(...) with archive_pointers=() (the
 // caller sets them afterwards).
 func ptQBuildTaskState(userTexts, assistantTexts []ptQTextSrc, calls []ptQToolCall, results []ptQToolResultObs,
@@ -335,7 +337,7 @@ assume:
 
 	changedOut := []any{}
 	for i, c := range changed {
-		if i >= 20 {
+		if i >= ptQMaxChanged {
 			break
 		}
 		p := ptQClip(c.path, 400)
