@@ -210,7 +210,7 @@ var dbSmallGates = [][2]string{
 	{"under_10pct", "Compressor found under 10% to remove"},
 	{"already_compressed", "Already compressed"},
 	{"compressed", "Compressed"},
-	{"error_or_short", "Error words, failed command, or under 100 chars"},
+	{"error_or_short", "Error words, failed command, under 100 chars, or stored by Claude Code"},
 }
 
 func dbSmallUnavailable(why string) pyx.Dict {

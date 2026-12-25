@@ -151,20 +151,23 @@ func ptCoverageFull(snap, gate, reason, pattern, text string, removed int64, ses
 type ptBashJob struct {
 	active    bool // false: _run returns before the thrash guard
 	thrash    *ptThrashJob
-	noUpdated bool // TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT
-	stdout    string
-	stderr    string
-	covSID    string
-	covGate   string // the coverage row: gate and reason
-	covReason string
-	comp      *ptCompressJob // the read-only compression path (pt_bash_compress.go)
-	build     *ptBuildJob    // the build output path (pt_build_compress.go)
-	pipe      *ptPipeJob     // safe pipelines (pt_pipe_compress.go), tried before build
-	cat       *ptCatJob      // bare `cat <file>` re-reads (pt_cat.go)
-	holdout   bool           // TOKEN_OPTIMIZER_HOLDOUT is on (pt_holdout.go)
-	control   *checkpoint.PtCompressionEvent
-	large     *ptBuildJob                    // large_output_policy (pt_large.go)
-	shadow    *checkpoint.PtCompressionEvent // post_run_classify shadow mode
+	noUpdated bool // the output is never replaced: TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT, or hostStored
+	// hostStored: past 30,000 characters Claude Code keeps the output in a file
+	// and shows its own short preview, whatever a hook returns.
+	hostStored bool
+	stdout     string
+	stderr     string
+	covSID     string
+	covGate    string // the coverage row: gate and reason
+	covReason  string
+	comp       *ptCompressJob // the read-only compression path (pt_bash_compress.go)
+	build      *ptBuildJob    // the build output path (pt_build_compress.go)
+	pipe       *ptPipeJob     // safe pipelines (pt_pipe_compress.go), tried before build
+	cat        *ptCatJob      // bare `cat <file>` re-reads (pt_cat.go)
+	holdout    bool           // TOKEN_OPTIMIZER_HOLDOUT is on (pt_holdout.go)
+	control    *checkpoint.PtCompressionEvent
+	large      *ptBuildJob                    // large_output_policy (pt_large.go)
+	shadow     *checkpoint.PtCompressionEvent // post_run_classify shadow mode
 }
 
 func (j *ptBashJob) needsSnap() bool { return j != nil && j.active }
@@ -207,7 +210,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	}
 	var stdout, stderr string
 	var exitCode *int64
-	exitNonZero := false
+	exitNonZero, hostStored := false, false
 	switch r := resp.(type) {
 	case string:
 		if pyx.HookTextUnsure(pyx.RuneHead(r, 64)) {
@@ -235,6 +238,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		if pyx.PyTruthy(r["interrupted"]) || pyx.PyTruthy(r["isImage"]) {
 			return nil, true
 		}
+		hostStored = pyx.PyTruthy(r["persistedOutputPath"])
 		var ok bool
 		if stdout, ok = ptStrOr(r, "stdout"); !ok {
 			return nil, false
@@ -298,7 +302,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 	}
 	// Whether the session is in the control arm is only known at run time (it
 	// is stored on first sight), so both outcomes are planned.
-	holdout := ptHoldoutShare() > 0
+	holdout := ptHoldoutShare() > 0 && !hostStored // nothing to compare on a stored output
 	var control *checkpoint.PtCompressionEvent
 	if holdout {
 		ev, ok := ptHoldoutShadow(command, stdout, exitCode != nil && exitNonZero, sessionEnv)
@@ -308,8 +312,11 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		}
 		control = ev
 	}
-	noUpdated := pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT")) != ""
+	noUpdated := hostStored || pyx.StripSpace(os.Getenv("TOKEN_OPTIMIZER_NO_UPDATED_TOOL_OUTPUT")) != ""
 	covGate, covReason := "error_or_short", "short"
+	if hostStored {
+		covReason = "host_preview"
+	}
 	var comp *ptCompressJob
 	var build *ptBuildJob
 	var pipe *ptPipeJob
@@ -381,7 +388,7 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 		return nil, false
 	}
 	job := &ptBashJob{active: true, thrash: thrash, stdout: stdout, stderr: stderr, covSID: sessionEnv,
-		noUpdated: noUpdated, covGate: covGate, covReason: covReason, comp: comp, build: build, pipe: pipe, cat: cat,
+		noUpdated: noUpdated, hostStored: hostStored, covGate: covGate, covReason: covReason, comp: comp, build: build, pipe: pipe, cat: cat,
 		holdout: holdout, control: control}
 	if !ptBashExtras(job, command, exitCode, exitNonZero) {
 		platform.HandOff("bash_compress")
@@ -464,6 +471,9 @@ func (j *ptBashJob) run(r *quality.PtRun) string {
 	// pop_redaction_warning(): loads the custom pattern state (no warning
 	// without a custom file, which the plan rules out).
 	if j.noUpdated {
+		if j.hostStored {
+			ptCoverage(r.Snap, j.covGate, j.covReason, j.stdout, j.covSID)
+		}
 		if nudge != "" {
 			r.RedactStatus()
 			return pyx.Dumps(pyx.Dict{{K: "hookSpecificOutput", V: pyx.Dict{{K: "hookEventName", V: "PostToolUse"}, {K: "additionalContext", V: nudge}}}}, true, false) + "\n"
