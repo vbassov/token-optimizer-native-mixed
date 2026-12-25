@@ -328,6 +328,9 @@ func ptBashPlan(in map[string]any) (*ptBashJob, bool) {
 				gate, reason, ok = ptBashGateRest(command, stdout, stderr, exitCode, exitNonZero)
 			}
 		}
+		if cat == nil && ptReviewDiff(command, stdout) {
+			gate, reason, ok = "not_read_only", "deliberate_read", true // whole, on every path
+		}
 		if !ok {
 			switch gate {
 			case "compress", "compress-eff":
