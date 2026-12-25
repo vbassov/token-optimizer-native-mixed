@@ -786,11 +786,13 @@ func DbSbarPayload(c *dbcore.Ctx, session string, transcript *string, sync, noSa
 			mp = &model
 		}
 		w := quality.ResolveCompactWindow(c.Env, mp)
-		var tokens any
+		var tokens, tuned any
 		if w.UserOverride {
 			tokens = w.Tokens
+		} else if n := quality.TunedCompactWindow(c.Env, model, path, w); n > 0 {
+			tuned = n
 		}
-		out = quality.JsonObjSet(out, "compactWindow", pyx.Dict{{K: "tokens", V: tokens}, {K: "source", V: w.Source}})
+		out = quality.JsonObjSet(out, "compactWindow", pyx.Dict{{K: "tokens", V: tokens}, {K: "source", V: w.Source}, {K: "tuned", V: tuned}})
 	})
 	dbSbarTry(func() { out = quality.JsonObjSet(out, "last_checkpoint_epoch", dbSbarCheckpointEpoch(c, sid)) })
 	dbSbarTry(func() { out = quality.JsonObjSet(out, "earlier_checkpoint", dbSbarEarlierCheckpoint(c, sid)) })

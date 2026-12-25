@@ -502,9 +502,8 @@ func promotePlain46Window(e *platform.Env, model *string, window int64, contextT
 // ---- compact window ----------------------------------------------------------------------
 
 const (
-	ptQCompactWindowMin       = 100_000
-	ptQCompactWindowMax       = 1_000_000
-	PtQCompactWindow1MDefault = 967_000
+	ptQCompactWindowMin = 100_000
+	ptQCompactWindowMax = 1_000_000
 )
 
 var (
@@ -711,17 +710,33 @@ func ResolveCompactWindow(e *platform.Env, model *string) ptQCompactWindow {
 	} else {
 		modelWindow, _ = DetectContextWindow(e)
 	}
+	pct := 0.0
+	if m := pyx.ReMatch(ptQHostFloatPrefixRe(), pyx.StripSpace(rawPct)); hasPct && m != nil {
+		v, err := strconv.ParseFloat(m.String(), 64)
+		if err != nil {
+			if ne, ok := err.(*strconv.NumError); !ok || ne.Err != strconv.ErrRange {
+				pyx.Fail("float() of a matched percentage")
+			}
+		}
+		if !math.IsInf(v, 0) && !math.IsNaN(v) && v >= 1 && v < 100 {
+			pct = v
+		}
+	}
 	defaultTokens := modelWindow
 	defaultSource := "default (model window " + strconv.FormatInt(modelWindow, 10) + ")"
 	if modelWindow >= 1_000_000 {
-		defaultTokens = PtQCompactWindow1MDefault
-		defaultSource = "default (~967K for 1M-native models)"
+		name := ""
+		if model != nil {
+			name = *model
+		}
+		defaultTokens = CompactWindowDefault(e, name, pct != 0)
+		defaultSource = "default (~" + strconv.FormatInt(defaultTokens/1000, 10) + "K for 1M-native models)"
 	}
 
 	var tokens int64
 	source := ""
 	override := false
-	if parsed := PtParseCompactWindowValue(rawEnv, hasEnv); parsed != nil {
+	if parsed := parseCompactWindowEnv(e, rawEnv, hasEnv); parsed != nil {
 		tokens = PtClampCompactWindow(parsed)
 		source = "env CLAUDE_CODE_AUTO_COMPACT_WINDOW=" + rawEnv
 		ts := strconv.FormatInt(tokens, 10)
@@ -770,20 +785,10 @@ func ResolveCompactWindow(e *platform.Env, model *string) ptQCompactWindow {
 		source += "; capped at model window " + strconv.FormatInt(modelWindow, 10)
 	}
 
-	if hasPct {
-		if m := pyx.ReMatch(ptQHostFloatPrefixRe(), pyx.StripSpace(rawPct)); m != nil {
-			pct, err := strconv.ParseFloat(m.String(), 64)
-			if err != nil {
-				if ne, ok := err.(*strconv.NumError); !ok || ne.Err != strconv.ErrRange {
-					pyx.Fail("float() of a matched percentage")
-				}
-			}
-			if !math.IsInf(pct, 0) && !math.IsNaN(pct) && pct >= 1 && pct < 100 {
-				tokens = pyx.TruncInt(float64(float64(pyx.I(tokens).Float()*pct) / 100))
-				source += " x CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=" + pyx.FormatG(pct) + "%"
-				override = true
-			}
-		}
+	if pct != 0 {
+		tokens = pyx.TruncInt(float64(float64(pyx.I(tokens).Float()*pct) / 100))
+		source += " x CLAUDE_AUTOCOMPACT_PCT_OVERRIDE=" + pyx.FormatG(pct) + "%"
+		override = true
 	}
 	return ptQCompactWindow{Tokens: tokens, Source: source, UserOverride: override, ModelWindow: modelWindow}
 }

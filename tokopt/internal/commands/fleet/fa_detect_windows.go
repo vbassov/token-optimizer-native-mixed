@@ -476,7 +476,7 @@ func (e *faEnv) faSessionHistoryBloat(runs []*faRun, system string) []*faFinding
 	f.confidence = 0.6
 	f.description = faItoa(len(long)) + " long sessions without apparent compaction (30+ messages, 500K+ input tokens)"
 	f.tokens = pyx.TruncInt(faMonthly(pyx.I(savings), days))
-	f.recommendation = "Compact earlier than the auto-compact line (about 967K tokens on 1M models unless you set /autocompact): run /compact when the conversation is long or changes topic. " +
+	f.recommendation = "Compact earlier than the auto-compact line (about 367K tokens on 1M models unless you set /autocompact): run /compact when the conversation is long or changes topic. " +
 		"Set up Smart Compaction for automatic protection."
 	f.fix = fix
 	f.evidence = pyx.Dict{{K: "long_session_count", V: int64(len(long))}, {K: "total_input_tokens", V: bloat}}

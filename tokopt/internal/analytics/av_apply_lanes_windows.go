@@ -31,7 +31,7 @@ import (
 )
 
 const (
-	AvRecommendedWindow = 300000
+	AvRecommendedWindow = 400000 // Claude Code's own default since 2.1.334: only a larger window gets the offer
 	avSummaryTokens     = 20000
 	avCompactText       = "Compacting earlier keeps less history in context. Token Optimizer saves a checkpoint before each compaction."
 	AvEnvWindow         = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
@@ -260,7 +260,7 @@ func avRecommendBody(x *AvCtx, pctText string) pyx.Dict {
 	if pyx.DictGetOr(envO, AvEnvPct, nil) != nil {
 		return pyx.Dict{{K: "blocked", V: "env"}, {K: "text", V: pctText}}
 	}
-	current := avSettingsOnlyWindow(model, settings)
+	current := avSettingsOnlyWindow(x.C.Env, model, settings)
 	if current <= AvRecommendedWindow {
 		return nil
 	}
@@ -270,7 +270,7 @@ func avRecommendBody(x *AvCtx, pctText string) pyx.Dict {
 		for _, t := range s.Turns[1:] {
 			peak = max(peak, t.Context)
 		}
-		if peak >= 300000 {
+		if peak >= AvRecommendedWindow {
 			peaks++
 		}
 	}
@@ -367,28 +367,29 @@ func avRecommendBody(x *AvCtx, pctText string) pyx.Dict {
 // settings=settings) as recommend calls it: for a 1M-context model, with neither
 // compact variable in the process environment, so the settings.json env block is
 // not read.
-func avSettingsOnlyWindow(model string, settings pyx.Dict) int64 {
+func avSettingsOnlyWindow(e *platform.Env, model string, settings pyx.Dict) int64 {
 	const modelWindow = 1_000_000
 	capped := func(n int64) int64 { return min(n, modelWindow) }
+	byDefault := quality.CompactWindowDefault(e, model, false)
 	msAll, _ := pyx.DictGet(settings, "modelSettings")
 	msVal, _, found := quality.PtModelSettingsWindow(&model, msAll)
 	if parsed := quality.PtParseCompactWindowValue(msVal, found); parsed != nil {
 		return capped(quality.PtClampCompactWindow(parsed))
 	}
 	if s, ok := msVal.(string); found && ok && s == "auto" {
-		return capped(quality.PtQCompactWindow1MDefault)
+		return byDefault
 	}
 	topVal, hasTop := pyx.DictGet(settings, "autoCompactWindow")
 	if parsed := quality.PtParseCompactWindowValue(topVal, hasTop); parsed != nil {
 		return capped(quality.PtClampCompactWindow(parsed))
 	}
-	return capped(quality.PtQCompactWindow1MDefault)
+	return byDefault
 }
 
 // avCompactPlanItem is autocompact_advice.plan_item(facade, advice) for advice that is not blocked.
 func avCompactPlanItem(advice pyx.Dict) pyx.Dict {
 	item := settingspkg.SsObjCopy(advice)
-	label := "Compact at 300K (recommended)"
+	label := "Compact at 400K (recommended)"
 	if pyx.PtQTruthy(pyx.DictGetOr(advice, "per_model", nil)) {
 		label += " for " + pyx.Str(pyx.DictGetOr(advice, "model", nil))
 	}

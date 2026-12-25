@@ -576,6 +576,27 @@ test('a compact window from settings or /autocompact, resolved by the status com
   assert.equal(cleared.contextModelWindow, null)
 })
 
+test("Claude Code's own 400K window counts when nothing is set, until the status command drops it", async () => {
+  const io = fakeIo(withTokenOptimizer(world()))
+  io.usage = async () => ({ context: { tokens: 320_000, window: 1_000_000, percent: 32 } })
+  const run = io.run
+  let tuned: number | null = 400_000
+  io.run = async (argv, init) => {
+    const out = await run(argv, init)
+    return argv.includes('status-bar') ? { ...out, stdout: JSON.stringify({ ...JSON.parse(out.stdout), compactWindow: { tokens: null, source: 'default', tuned } }) } : out
+  }
+  const first = await gather(io, null, { savings: true })
+  assert.equal(first.contextPercent, 80)
+  assert.equal(first.contextModelWindow, 1_000_000)
+  const kept = await gather(io, first)
+  assert.equal(kept.contextPercent, 80)
+  io.usage = async () => ({ context: { tokens: 450_000, window: 1_000_000, percent: 45 } })
+  assert.equal((await gather(io, kept)).contextPercent, 45)
+  io.usage = async () => ({ context: { tokens: 320_000, window: 1_000_000, percent: 32 } })
+  tuned = null
+  assert.equal((await gather(io, kept, { savings: true })).contextPercent, 32)
+})
+
 test('an older Token Optimizer that reports no compact window changes nothing', async () => {
   const io = fakeIo(withTokenOptimizer(world()))
   io.usage = async () => ({ context: { tokens: 200_000, window: 1_000_000, percent: 20 } })

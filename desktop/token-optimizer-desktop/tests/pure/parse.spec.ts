@@ -450,7 +450,7 @@ test('usage: ceiling leaves start time and rate limits untouched', () => {
 
 test('usage: env normalization follows the host: decimal prefix, 100K-1M bounds, invalid ignored', () => {
   const usage = { context: { window: 2_000_000, tokens: 50_000, percent: 2.5 } }
-  for (const [raw, expected] of [['50000', 100_000], ['500k', 100_000], ['480k', 100_000],
+  for (const [raw, expected] of [['50000', 100_000], ['500k', 500_000], ['0.48M', 480_000], ['4k', 100_000],
     ['+480000', 480_000], ['480000.5', 480_000],
     ['480000junk', 480_000], ['1e5', 100_000], ['2000000', 1_000_000],
     ['9007199254740993', 1_000_000], ['9'.repeat(400), 1_000_000]] as const) {

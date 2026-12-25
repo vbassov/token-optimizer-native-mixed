@@ -325,6 +325,14 @@ func rpAcApplication(x *analytics.AvCtx, settings pyx.Dict, rows []pyx.Dict, rec
 	app := rpAcApp{start: rpAcLocalISO(x, startV)}
 	app.window = analytics.AvIntOf(rpAcKey(item, "after"))
 	app.previous = analytics.AvIntOf(rpAcKey(item, "previous_window"))
+	// A receipt from before Claude Code 2.1.334 names its old default. Today it
+	// compacts at the new one by itself, so a window at or above that saves nothing.
+	if app.previous == quality.PtQCompactWindow1MFull {
+		app.previous = quality.PtQCompactWindow1MDefault
+		if app.window >= app.previous {
+			return app, false
+		}
+	}
 	setting := rpAcOrDict(pyx.DictGetOr(item, "setting", nil))
 	settingModel := pyx.DictGetOr(setting, "model", nil)
 	app.model = pyx.DictGetOr(item, "main_model", nil)

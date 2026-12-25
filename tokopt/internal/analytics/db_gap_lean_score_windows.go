@@ -383,7 +383,10 @@ func (g *DbGapLean) scanWindow(path string) dbGapLeanScanned {
 func (g *DbGapLean) Resolve(model any, largest int64, key string) int64 {
 	fallback := int64(167000)
 	if largest > 200000 {
-		fallback = 967000
+		fallback = quality.PtQCompactWindow1MDefault
+	}
+	if largest > quality.PtQCompactWindow1MDefault {
+		fallback = quality.PtQCompactWindow1MFull
 	}
 	var mp *string
 	if store.ColTruthy(model) {
@@ -405,6 +408,10 @@ func (g *DbGapLean) Resolve(model any, largest int64, key string) int64 {
 		if !out.UserOverride {
 			tokens = quality.PtQCompactWindow1MDefault
 		}
+	}
+	if !out.UserOverride && window >= 1_000_000 && largest > tokens {
+		// It grew past the default: a larger /autocompact then, or a Claude Code before 2.1.334.
+		tokens = quality.PtQCompactWindow1MFull
 	}
 	v := tokens
 	if key == "model_window" {
