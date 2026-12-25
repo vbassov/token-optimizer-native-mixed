@@ -27,7 +27,7 @@ import (
 //
 //	lean            _lean = _remote_lean_profile()                    (sets c.lean)
 //	self_heal       _maybe_self_heal_settings()
-//	cleanup_period  cleanupPeriodDays=99999 when unset                 (not lean)
+//	cleanup_period  cleanupPeriodDays=99999 when unset, once           (not lean)
 //	subagent_cache  _subagent_cache_session_start_lines()
 //	recs_fresh      _recs_ensure_fresh()
 //	baseline        _auto_capture_pristine_baseline()

@@ -34,19 +34,29 @@ func ssEHSelfHeal(c *SsCtx) {
 	platform.CatchAs[SsHealAbort](func() { ssMaybeSelfHealSettings(c) })
 }
 
-// ssEHCleanupPeriod: cleanupPeriodDays=99999 when unset (not lean).
+// ssCleanupPeriodSet in config.json says that cleanupPeriodDays was in
+// settings.json at some session start, whoever put it there.
+const ssCleanupPeriodSet = "cleanup_period_set"
+
+// ssEHCleanupPeriod sets cleanupPeriodDays=99999 once (not lean). From then on
+// the key is the user's: removed or changed, it stays so. The flag is stored
+// before the setting, so a flag that cannot be stored never lets it come back.
 func ssEHCleanupPeriod(c *SsCtx) {
 	if c.Lean {
 		return
 	}
 	data, ok := SsSettingsReadForWrite(c)
-	if !ok || len(data) == 0 || SsObjHas(data, "cleanupPeriodDays") {
+	if !ok || len(data) == 0 || pyx.PtQTruthy(c.ReadConfigFlag(ssCleanupPeriodSet, false)) {
+		return
+	}
+	if !c.WriteConfigFlag(ssCleanupPeriodSet, true) || SsObjHas(data, "cleanupPeriodDays") {
 		return
 	}
 	nd := quality.JsonObjSet(SsObjCopy(data), "cleanupPeriodDays", json.Number("99999"))
 	if SsWriteSettingsAtomic(c, nd) {
 		c.Warn("  [Token Optimizer] Set cleanupPeriodDays=99999 (preserves transcripts for trends)\n")
 	} else {
+		c.WriteConfigFlag(ssCleanupPeriodSet, false) // not set yet: the next session tries again
 		c.Warn("  [Token Optimizer] cleanupPeriodDays was not changed (settings.json locked or refused).\n")
 	}
 }
