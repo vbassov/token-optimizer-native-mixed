@@ -41,13 +41,26 @@ const HookStdinSilence = 500 * time.Millisecond
 
 const HookStdinTotal = 5 * time.Second
 
+// hookStdinQuiet is the pause after which a stream that did not end is checked
+// for a complete message, so a host that keeps stdin open costs this and not
+// the whole silence.
+const hookStdinQuiet = 5 * time.Millisecond
+
 // HookInput is what was read of stdin.
 type HookInput struct {
 	Buf []byte
-	Eof bool // buf is the whole stream
+	Eof bool // Buf is the whole message: the stream ended, or one complete JSON object arrived
 }
 
-// ReadHookInput reads f until EOF, more than capBytes, silence or total.
+// wholeJSONObject says whether b is one complete JSON object. A cut-off
+// message never is: its braces are not closed.
+func wholeJSONObject(b []byte) bool {
+	t := bytes.Trim(b, " \t\r\n")
+	return len(t) > 1 && t[0] == '{' && t[len(t)-1] == '}' && json.Valid(t)
+}
+
+// ReadHookInput reads f until EOF, a complete JSON object followed by a short
+// pause, more than capBytes, silence or total.
 func ReadHookInput(f *os.File, capBytes int, silence, total time.Duration) *HookInput {
 	ch := make(chan []byte, 8)
 	var readErr error
@@ -69,6 +82,8 @@ func ReadHookInput(f *os.File, capBytes int, silence, total time.Duration) *Hook
 	deadline := time.Now().Add(total)
 	timer := time.NewTimer(silence)
 	defer timer.Stop()
+	var quietEnd time.Time // when the silence after the last bytes is over
+	checked := true        // the bytes read so far were checked for a whole object
 	for {
 		select {
 		case c, ok := <-ch:
@@ -81,9 +96,18 @@ func ReadHookInput(f *os.File, capBytes int, silence, total time.Duration) *Hook
 			if len(in.Buf) > capBytes || wait <= 0 {
 				return in
 			}
-			timer.Reset(min(wait, silence)) // Go 1.23+ timers: no stale tick
+			wait = min(wait, silence)
+			quietEnd, checked = time.Now().Add(wait), false
+			timer.Reset(min(wait, hookStdinQuiet)) // Go 1.23+ timers: no stale tick
 		case <-timer.C:
-			return in
+			if checked {
+				return in
+			}
+			if in.Eof = wholeJSONObject(in.Buf); in.Eof {
+				return in
+			}
+			checked = true
+			timer.Reset(max(0, time.Until(quietEnd)))
 		}
 	}
 }
