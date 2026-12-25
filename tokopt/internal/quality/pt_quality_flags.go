@@ -7,6 +7,8 @@ package quality
 // runs on local hosts only, where it is always None.
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -55,6 +57,26 @@ func readConfig(e *platform.Env) pyx.Dict {
 		return o
 	}
 	return pyx.Dict{}
+}
+
+// ConfigForWrite is the object a flag is merged into and the bytes it was read
+// from (nil: no file yet). A missing or empty config.json gives an empty
+// object. ok is false for a file that exists but cannot be read or holds
+// anything but a JSON object: writing would replace the user's settings.
+func ConfigForWrite(path string) (cfg pyx.Dict, raw []byte, ok bool) {
+	f := platform.ReadJSONQuiet(path, false)
+	switch f.State {
+	case platform.JsonFileOK:
+		cfg, ok = f.V.(pyx.Dict)
+		return cfg, f.Raw, ok
+	case platform.JSONFileMissing:
+		_, err := os.Lstat(path) // the read counts any failed stat as missing
+		return pyx.Dict{}, nil, os.IsNotExist(err)
+	case platform.JsonFileBadJSON:
+		data, err := platform.ReadFileShared(path)
+		return pyx.Dict{}, nil, err == nil && len(bytes.TrimSpace(data)) == 0
+	}
+	return nil, nil, false
 }
 
 // ReadConfigFlag is _read_config_flag(key, def) on a local host.

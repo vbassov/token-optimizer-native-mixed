@@ -27,7 +27,7 @@ Host platform tool call
 |-------|---------|---------|-----------|-------------|
 | **PreToolUse[Read]** | read cache | Detect redundant file reads, serve structure maps | Session store SQLite, target file | Session store (file entry, cached content) |
 | **PreToolUse[Agent\|Task]** | `checkpoint-trigger --milestone pre-fanout` | Checkpoint before sub-agent fan-out | Session transcript | Checkpoint markdown file |
-| **PreToolUse[mcp__.*]** | refetch guard | Deny an exact duplicate MCP call after a large result was archived, and hand back the `expand` command | Session archive manifest (session store) | None |
+| **PreToolUse[mcp__.*]** | refetch guard | Let repeated MCP calls through; deny only the third identical call within 120 s when the two before it returned the same archived result, and hand back the `expand` command | Session archive manifest (session store) | None |
 | **PreCompact** (x3) | `dynamic-compact-instructions` | Generate context-aware compaction instructions | Session transcript, trends.db | Compact instructions (stdout) |
 | | `compact-capture --trigger auto` | Capture checkpoint before compaction | Session transcript | Checkpoint markdown + events JSONL |
 | | read cache `--clear` | Clear read cache (context is about to compact) | None | Session store (cleared) |
@@ -76,7 +76,7 @@ The consent check runs in `tokopt hook` before any handler:
 
 `ensure-health` (SessionStart) writes to the host platform's `settings.json`:
 
-- `cleanupPeriodDays: 99999` (preserves transcripts for trend analysis)
+- `cleanupPeriodDays: 99999` (preserves transcripts for trend analysis; written once, and if you remove or change it, it stays that way)
 - `subagentPromptCacheTtl: "1h"` (Claude Code 2.1.243+ only; advise-only by default -- the verdict is a recommendation in `subagent-cache status`/doctor/quick/coach, never a write; only `TOKEN_OPTIMIZER_SUBAGENT_CACHE_1H=1` opts in to the automatic write + its 14-day payoff tripwire, `=0` never; skipped when the user, an env var, or a managed/project/local settings file already answers; the session-start hook only reads a cached verdict, and a detached background scan produces it; `tokopt subagent-cache enable` applies the recommendation, `disable` undoes what Token Optimizer set, finally)
 
 These are the only modifications to host platform configuration. All other writes go to Token Optimizer's own data directories.

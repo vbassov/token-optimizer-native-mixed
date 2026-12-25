@@ -703,8 +703,7 @@ func dshV5NativeRaw(name string, feat *analytics.SsV5Feature, enabled bool) (cod
 	}
 	done := false
 	if feat != nil { // keep-warm is paused: _set_v5_feature refuses it
-		c.WriteConfigFlag(feat.ConfigKey, enabled)
-		done = true
+		done = c.WriteConfigFlag(feat.ConfigKey, enabled)
 	}
 	code = 500
 	if done {

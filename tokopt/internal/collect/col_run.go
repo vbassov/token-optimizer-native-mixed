@@ -72,7 +72,6 @@ func colCollectSessions(e *store.ColEnv) int {
 		closeDB()
 		return 0
 	}
-	rebuild := e.Rebuild || out.Rebuild
 	drain := e.Drain
 
 	// Each step commits what it wrote before the next one starts, so the write
@@ -110,7 +109,7 @@ func colCollectSessions(e *store.ColEnv) int {
 		store.ColDBFail(err)
 	}
 	colSwallow(func() {
-		colStepDrainEnd(e, out.ParseTruncated, dailyTruncated, countedPending, rebuild)
+		colStepDrainEnd(e, out.ParseTruncated, dailyTruncated, countedPending, e.Rebuild)
 	})
 	if _, err := db.Exec("PRAGMA user_version = 3"); err != nil {
 		store.ColDBFail(err)

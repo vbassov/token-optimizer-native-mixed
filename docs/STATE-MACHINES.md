@@ -326,16 +326,18 @@ Modes (`READ_CACHE_MODES`): `shadow -> warn -> soft_block (default) -> block`, f
 
 ## 11. Re-fetch guard (`refetch_guard.py`)
 
-Self-healing loop-breaker for archived MCP results. Decides on the session's archive
-manifest, newest-first.
+A repeated MCP call goes through and returns fresh data. Only a proven loop is denied:
+the third identical call, when the two before it returned the same bytes. Decides on the
+session's archive manifest, newest-first.
 
 | Condition | Decision |
 |---|---|
-| no match for (tool, args fingerprint) | allow (neutral output) |
-| newest match outside window (`REFETCH_GUARD_WINDOW_SECONDS` or before `context_reset_at`) | allow — an old identical call is a deliberate re-check, not a loop; every older entry is older still, scan stops |
-| match within window, entry file renderable | deny + hand back the exact `expand` command; savings logged once |
-| match within window, entry not renderable | keep scanning older entries |
-| any error | allow (fail open; the guard can only ever *add* a deny for a proven exact duplicate) |
+| no arguments in the payload, or fewer than two matches for (tool, args fingerprint) | allow (neutral output) |
+| one of the two newest matches outside window (120 s, shortened by `TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS`, or before `context_reset_at`) | allow — a spaced identical call is a deliberate re-check, not a loop |
+| two newest matches within window, same bytes | deny + hand back the exact `expand` command; savings logged once |
+| any archived match of the session with other bytes, or cut at the archive limit | allow — the call reads live data, or sameness is not proven |
+| entry not renderable | keep scanning older entries |
+| any error | allow (fail open; the guard can only ever *add* a deny for a proven loop) |
 
 ---
 

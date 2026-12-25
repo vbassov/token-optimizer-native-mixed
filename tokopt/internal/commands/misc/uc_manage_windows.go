@@ -146,7 +146,10 @@ func RunPricingTier(args []string) int {
 				c.Print("[Error] Unknown tier '" + args[0] + "'. Available: " + strings.Join(keys, ", "))
 				return 1
 			}
-			c.WriteConfigFlag("pricing_tier", args[0])
+			if !c.WriteConfigFlag("pricing_tier", args[0]) {
+				c.Print("[Error] Pricing tier was not saved: " + settings.ConfigNotWritten)
+				return 1
+			}
 			c.Print("[Token Optimizer] Pricing tier set to: " + label.(string))
 			return 0
 		}

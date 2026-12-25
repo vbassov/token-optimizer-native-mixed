@@ -70,6 +70,6 @@ func RunConsent(args []string) int {
 }
 
 func consentWriteFailed(what string) int {
-	_, _ = io.WriteString(platform.TextStdout(os.Stderr), what+": config.json is busy or not writable. Run it again.\n")
+	_, _ = io.WriteString(platform.TextStdout(os.Stderr), what+": "+settings.ConfigNotWritten+"\n")
 	return 1
 }
