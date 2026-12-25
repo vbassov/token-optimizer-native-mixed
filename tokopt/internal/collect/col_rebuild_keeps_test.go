@@ -171,6 +171,38 @@ func TestRebuildKeepsSessionsItCannotReadAgain(t *testing.T) {
 	}
 }
 
+// An upgrade reads the same sessions again as stale rows, without --rebuild.
+func TestUpgradeKeepsSessionsItCannotReadAgain(t *testing.T) {
+	e, _ := rkSessions(t)
+	e.Rebuild = false
+	e.DB = fxOpen(t, e)
+	if _, err := e.DB.Exec("PRAGMA user_version = 2"); err != nil {
+		t.Fatal(err)
+	}
+	ColCore(e)
+	if err := e.DB.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if n := rkInput(t, e.DB, rkRead); n != 1000 {
+		t.Errorf("readable session: input %d, want 1000 from its transcript", n)
+	}
+	for name, uuid := range map[string]string{"gone": rkGone, "locked": rkLocked, "locked subagent": rkSub} {
+		if n := rkInput(t, e.DB, uuid); n != 7 {
+			t.Errorf("%s: input %d, want the stored 7", name, n)
+		}
+	}
+	stale := colStaleUsageRowPaths(e.DB)
+	for name, uuid := range map[string]string{"locked": rkLocked, "locked subagent": rkSub} {
+		found := false
+		for path := range stale {
+			found = found || filepath.Base(path) == uuid+".jsonl"
+		}
+		if !found {
+			t.Errorf("%s: not left for the next run", name)
+		}
+	}
+}
+
 func TestInterruptedRebuildLosesNothing(t *testing.T) {
 	e, files := rkSessions(t)
 	saved := DepParseSession

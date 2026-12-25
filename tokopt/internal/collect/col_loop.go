@@ -540,6 +540,13 @@ func colReadableWhole(path string, subs, copies []string) bool {
 	return true
 }
 
+// colHasRow says whether the transcript already has a session row (true when it
+// cannot tell).
+func colHasRow(db *platform.SQLDB, path string) bool {
+	row, err := db.QueryRow("SELECT 1 FROM session_log WHERE jsonl_path = ? LIMIT 1", path)
+	return err != nil || row != nil
+}
+
 // colLogCols says which optional session_log columns this database has.
 type colLogCols struct{ origin, usageVersion, messagesVersion bool }
 
@@ -550,7 +557,9 @@ func colIngest(e *store.ColEnv, db *platform.SQLDB, f ColFile, out *colLoopOut, 
 	started := pyx.PyNowISO(time.Now())
 	raw := Parse(e, path)
 	if !store.ColTruthy(raw) {
-		colStampUsageParserVersion(db, path)
+		if colReadable(path) {
+			colStampUsageParserVersion(db, path)
+		}
 		return false
 	}
 	// Rollups must not mutate the parser cache.
@@ -559,8 +568,8 @@ func colIngest(e *store.ColEnv, db *platform.SQLDB, f ColFile, out *colLoopOut, 
 
 	subs := ColDepSessionSubagentFiles(e, path)
 	copies := ColDepSessionCopyFiles(e, path)
-	if rebuild && !colReadableWhole(path, subs, copies) {
-		return false // the readable part would replace the whole session
+	if (rebuild || colHasRow(db, path)) && !colReadableWhole(path, subs, copies) {
+		return false // the readable part would replace the whole session; the next run tries again
 	}
 	metrics := SessionDailyMetrics(e, parsed, subs)
 	for _, s := range subs {
