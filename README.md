@@ -532,7 +532,7 @@ Captures session state at multiple thresholds: 20%, 35%, 50%, 65%, 80% context f
 ### The note after a compaction
 
 - your last request
-- the rules you stated ("never push without asking")
+- rules found in your messages ("never push without asking"), in English, Spanish or Portuguese; quoted and pasted text is skipped
 - open tasks (from TaskCreate, TaskUpdate and TodoWrite)
 - the files changed, latest last
 - up to three failed commands that no later run solved
