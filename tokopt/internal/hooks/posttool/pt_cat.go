@@ -214,6 +214,18 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 		j.resetSID = sessionEnv
 		return j, true, true
 	}
+	// Only output that is the file, whole and short enough for the host to show
+	// uncut, proves (or repeats) a full read.
+	if pyx.RuneLen(stdout) > ccVisibleChars || st.Size() > readSeenMaxBytes {
+		return j, true, true
+	}
+	text, _, ok := TextRead(fp)
+	if !ok {
+		return j, true, true
+	}
+	if got, ok := deliveredRange(text, stdout, 1); !ok || got != ([2]int64{}) {
+		return j, true, true
+	}
 	real, ok := platform.ResolveExisting(fp)
 	if !ok {
 		return nil, false, false

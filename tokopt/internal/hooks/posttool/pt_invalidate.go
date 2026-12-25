@@ -100,6 +100,7 @@ func ptInvalidatePlan(in map[string]any, snap string) (*ptInvalidateJob, bool) {
 				platform.HandOff("edit_refresh")
 				return nil, false
 			}
+			rj.tool, rj.input = tool, ti
 			job.refresh = rj
 		}
 		// A first-read marker is resolved natively (pt_invalidate_marker.go) when

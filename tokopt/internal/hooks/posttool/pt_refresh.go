@@ -73,6 +73,8 @@ func TextRead(p string) (string, os.FileInfo, bool) {
 // ptRefreshJob is the refresh of one existing file_reads row.
 type ptRefreshJob struct {
 	delta bool
+	tool  string         // the edit, to tell it from what a formatter did after it
+	input map[string]any // its tool_input
 }
 
 // RefreshPlan: the parts of the refresh that must be certain up front.
@@ -110,9 +112,9 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SQLDB, filePath string
 	contentHash := row["content_hash"]
 	var newFC, newHash string
 	haveNew := false
+	replType := ""
 	if j.delta {
-		// Only whether a row exists is used: no need to load its content.
-		cached, err := db.QueryRow("SELECT 1 FROM cached_content WHERE file_path = ?", filePath)
+		cached, err := db.QueryRow("SELECT content FROM cached_content WHERE file_path = ?", filePath)
 		if err != nil {
 			purge()
 			return
@@ -127,11 +129,17 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SQLDB, filePath string
 					}
 				} else {
 					st = fst
-					if len(fc) <= MaxContentCacheBytes {
+					// The new content stays a baseline only when the model knows all of
+					// it: it held the old one and its edit accounts for every change.
+					before, _ := cached[0].(string)
+					known := (seenWhole(row["ranges_seen"]) || row["last_replacement_type"] == any(ReplEditRefresh)) &&
+						len(fc) <= MaxContentCacheBytes && editExplains(j.tool, j.input, before, fc)
+					if known {
 						if safe, ok := redact.Credentials(fc, false); ok {
 							newFC, newHash, haveNew = safe, analytics.PtSHA256Hex(safe), true
 						}
-					} else {
+					}
+					if !haveNew {
 						contentHash = nil
 						_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
 						_ = db.Commit()
@@ -172,6 +180,8 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SQLDB, filePath string
 			contentHash = nil
 			_, _ = db.Exec("DELETE FROM cached_content WHERE file_path = ?", filePath)
 			_ = db.Commit()
+		} else {
+			replType = ReplEditRefresh
 		}
 	}
 	readCount, ok := platform.SQLColInt(row["read_count"])
@@ -227,7 +237,7 @@ func (j *ptRefreshJob) run(s *store.PtStore, db *platform.SQLDB, filePath string
                  last_tool_use_id=excluded.last_tool_use_id,
                  delta_debit_tokens=excluded.delta_debit_tokens
             `, filePath, st.ModTime().UnixNano(), st.Size(), "[]", codemap.PtTokensFromBytes(st.Size()), readCount,
-		contentHash, now, "", "", int64(0), "", 0.0, row["last_tool_use_id"], int64(0)); err != nil {
+		contentHash, now, "", replType, int64(0), "", 0.0, row["last_tool_use_id"], int64(0)); err != nil {
 		_ = db.Rollback()
 		purge()
 		return

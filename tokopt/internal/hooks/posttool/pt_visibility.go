@@ -402,11 +402,15 @@ func BuildArchivePointer(preview string, originalChars int, expandCmd string) st
 		"    " + expandCmd + "\n]"
 }
 
+// ccVisibleChars is the longest Bash output Claude Code shows whole; a longer
+// one is replaced by a short stub.
+const ccVisibleChars = 30_000
+
 // ptEnforceBaselineSafe is enforce_baseline_safe(text, raw, archive_key)
 // with Claude Code's 30,000 / 2,200 character thresholds; pointer is
 // build_archive_pointer("", len(raw), key) ("" when there is no key).
 func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, pointer string, isSearch bool, stub int) string {
-	const threshold = 30_000 // bash_compress passes CC_PERSISTED_OUTPUT_STUB_CHARS (2206) as stub
+	const threshold = ccVisibleChars // bash_compress passes CC_PERSISTED_OUTPUT_STUB_CHARS (2206) as stub
 	rawLen, textLen := pyx.RuneLen(raw), pyx.RuneLen(text)
 	capChars := stub
 	if rawLen <= threshold {
