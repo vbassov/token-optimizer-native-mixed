@@ -338,8 +338,8 @@ func ssPathTF(e *platform.Env, path string) map[string]int {
 
 // ssResumeIntent is _resume_intent(text).
 func ssResumeIntent(text string) bool {
-	intent, pt, _ := UpsResumeRegexps()
-	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
+	intent, romance, _ := UpsResumeRegexps()
+	// No case guard: the patterns' only non-ASCII letters (ú ã á ó é í) have plain
 	// two-way case pairs.
 	if pyx.HookTextUnsure(text) {
 		pyx.Fail("opening text that is not UTF-8")
@@ -349,7 +349,7 @@ func ssResumeIntent(text string) bool {
 			return true
 		}
 	}
-	return pyx.ReSearch(intent, text) != nil || pyx.ReSearch(pt, text) != nil
+	return pyx.ReSearch(intent, text) != nil || pyx.ReSearch(romance, text) != nil
 }
 
 // ssPySum is sum() of floats as CPython 3.12+ computes it (Neumaier

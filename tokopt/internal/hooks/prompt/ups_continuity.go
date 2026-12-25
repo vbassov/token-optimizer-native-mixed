@@ -1,16 +1,14 @@
 package prompt
 
 // ups_continuity.go: `prompt-continuity --quiet` of the UserPromptSubmit
-// runner (continuity.py _continuity_prompt_hint): the topic-matched hint
-// about a prior session, built from the checkpoints in
-// <claude home>/token-optimizer/checkpoints.
+// runner: what a prompt is told about an earlier session of this project, from
+// the checkpoints in <claude home>/token-optimizer/checkpoints.
 //
-// Native: the lightweight hint (the one-line teaser and the RECOVERED block
-// with its other-sessions list). A prompt that asks to resume prior work (a
-// resume cue or a session id in the text) is the "lean reconstruction" path
-// (build_lean_resume_context, the trends DB, savings rows) and hands off.
-// Any exception inside Python's hint turns into "no hint"; this port hands
-// off wherever a data shape would raise there.
+// A prompt that asks for earlier work (upsAskedCues in ups_resume.go) gets the
+// lean block of that session, built in ups_resume.go. Any other prompt gets
+// nothing, unless TOKEN_OPTIMIZER_PRIOR_SESSION_HINTS=1 turns on the hints
+// about sessions on the same topic (the one-line teaser and the RECOVERED
+// block with its other-sessions list).
 
 import (
 	"crypto/sha1"
@@ -25,7 +23,6 @@ import (
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/checkpoint"
 
@@ -140,13 +137,13 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 			pyx.Fail("cwd of an unusual type")
 		}
 	}
+	// The project is where the session was launched; the payload's cwd follows
+	// the shell's cd.
+	if dir, _ := e.Getenv("CLAUDE_PROJECT_DIR"); filepath.IsAbs(dir) {
+		cwd = dir
+	}
 	if cwd == "" {
-		if tp, isStr := in["transcript_path"].(string); isStr && tp != "" {
-			if !posttool.IsAbsClean(tp) {
-				pyx.Fail("transcript_path whose parent pathlib may spell differently")
-			}
-			cwd = filepath.Dir(tp)
-		}
+		return nil // no project to compare a checkpoint with
 	}
 
 	text := pyx.StripSpace(prompt)
@@ -169,6 +166,11 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 			return nil
 		}
 	}
+	transcript, _ := in["transcript_path"].(string)
+	cues := upsAskedCues(e, text, transcript)
+	if !cues.requested() && !upsHintsOn(e) {
+		return nil
+	}
 	checkpoints := upsRecentCheckpoints(e)
 	if len(checkpoints) == 0 {
 		return nil
@@ -177,9 +179,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	if sid != "" {
 		sidSafe = pyx.SanitizeSessionID(sid)
 	}
-	if cues := upsResumeCuesOf(text); cues.requested() && cwd != "" {
-		// Deliberate "continue prior work": the lean block of a same-project
-		// session, or nothing (never the un-gated lightweight hint).
+	if cues.requested() {
 		return upsPlanResume(e, text, sid, sidSafe, cwd, checkpoints, cues)
 	}
 	teaserFloor := upsFloatEnv(e, "TOKEN_OPTIMIZER_RELEVANCE_THRESHOLD", upsRelevanceTeaser)
@@ -211,7 +211,7 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 			}
 			score, sidecar := upsTopicScore(e, terms, cp, cwd, teaserFloor)
 			if score >= teaserFloor {
-				if cwd != "" && !checkpoint.UpsInProject(sidecar, cwd) {
+				if !checkpoint.UpsInProject(sidecar, cwd) {
 					continue
 				}
 				cands = append(cands, &upsCand{composite: score * weight, score: score, cp: cp, sidecar: sidecar, sid: id, density: density})
@@ -289,6 +289,16 @@ func upsPlanContinuity(e *platform.Env, in map[string]any) *upsContJob {
 	}
 	job.hint, job.serve = upsFullHint(e, top, ranked, text, cwd, sidSafe)
 	return job
+}
+
+// upsHintsOn: hints nobody asked for are off unless the user turns them on.
+func upsHintsOn(e *platform.Env) bool {
+	raw, _ := e.Getenv("TOKEN_OPTIMIZER_PRIOR_SESSION_HINTS")
+	switch strings.ToLower(pyx.StripSpace(raw)) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 // upsRecentCheckpoints is list_checkpoints(max_age_minutes=10080).
@@ -412,16 +422,14 @@ func upsTopicScore(e *platform.Env, terms *upsPromptTerms, cp qualitypkg.PtQChec
 type upsPromptTerms struct {
 	text   string
 	done   bool
-	tokens map[string]bool // the prompt words matched against a checkpoint
-	fixed  bool            // the score does not depend on the checkpoint
-	score  float64         // that score (fixed only)
+	tokens map[string]bool // the prompt words matched against a checkpoint (none: no score)
 }
 
 func newUpsPromptTerms(text string) *upsPromptTerms { return &upsPromptTerms{text: text} }
 
 func (p *upsPromptTerms) get() *upsPromptTerms {
 	if !p.done {
-		p.tokens, p.score, p.fixed = upsPromptTokens(p.text)
+		p.tokens = upsPromptTokens(p.text)
 		p.done = true
 	}
 	return p
@@ -430,8 +438,8 @@ func (p *upsPromptTerms) get() *upsPromptTerms {
 // upsKeywordRelevance is keyword_relevance_score(text, checkpoint_path).
 func upsKeywordRelevance(_ *platform.Env, terms *upsPromptTerms, path string) float64 {
 	t := terms.get()
-	if t.fixed {
-		return t.score
+	if len(t.tokens) == 0 {
+		return 0.0
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -450,12 +458,11 @@ func upsKeywordRelevance(_ *platform.Env, terms *upsPromptTerms, path string) fl
 	return float64(hits) / float64(len(t.tokens))
 }
 
-// upsPromptTokens is the prompt's part of keyword_relevance_score: the words
-// to match, or fixed=true with the score when no checkpoint is read (a bare
-// continuation cue scores 1.0, a prompt without topic words 0.0).
-func upsPromptTokens(text string) (textTokens map[string]bool, score float64, fixed bool) {
+// upsPromptTokens is the prompt's topic words. A bare "continue" has none, so
+// it matches no checkpoint.
+func upsPromptTokens(text string) map[string]bool {
 	lower := checkpoint.UpsLower(text)
-	textTokens = map[string]bool{}
+	textTokens := map[string]bool{}
 	for w := range checkpoint.UpsTopicTokens(text, nil) {
 		if !upsPromptFunctionWords[w] {
 			textTokens[w] = true
@@ -483,15 +490,9 @@ func upsPromptTokens(text string) (textTokens map[string]bool, score float64, fi
 				residual[w] = true
 			}
 		}
-		if len(residual) == 0 {
-			return nil, 1.0, true
-		}
-		textTokens = residual
+		return residual
 	}
-	if len(textTokens) == 0 {
-		return nil, 0.0, true
-	}
-	return textTokens, 0, false
+	return textTokens
 }
 
 // ---- project filters ----------------------------------------------------------------------
