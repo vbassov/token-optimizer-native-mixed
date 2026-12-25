@@ -253,7 +253,9 @@ func build(d obj) page {
 	return p
 }
 
-const Shape = "estudio-templ-v1"
+// Shape names what a page on disk holds: SessionStart rebuilds a page of another
+// shape. v2: the costliest prompts are redacted before they are cut.
+const Shape = "estudio-templ-v2"
 
 // SummaryMarker is consumed by tokopt next, independently of the UI.
 const SummaryMarker = `<script type="application/json" id="tokopt-summary">`
