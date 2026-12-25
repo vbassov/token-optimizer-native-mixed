@@ -26,17 +26,6 @@
             "timeout": 20
           }
         ]
-      },
-      {
-        "matcher": "mcp__.*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "${CLAUDE_PLUGIN_ROOT}/tokopt/bin/tokopt.exe",
-            "args": ["hook", "--root", "${CLAUDE_PLUGIN_ROOT}", "refetch-guard", "--quiet"],
-            "timeout": 10
-          }
-        ]
       }
     ],
     "PreCompact": [

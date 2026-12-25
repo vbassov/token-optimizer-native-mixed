@@ -119,7 +119,8 @@ func TestHookTargetsReadAsTheirScripts(t *testing.T) {
 		}
 	}
 	for verb := range platform.HookTargets {
-		if !seen[verb] {
+		// refetch-guard is retired: only older hook lines still name it.
+		if !seen[verb] && verb != "refetch-guard" {
 			t.Errorf("verb %q is not used by hooks.json", verb)
 		}
 	}

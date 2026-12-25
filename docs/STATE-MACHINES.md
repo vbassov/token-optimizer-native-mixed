@@ -33,10 +33,10 @@ Inventoried in full (states, invariants, transitions below):
 | 5 | Session-end flush | `_measure/lifecycle.py` | `.session-end-flush.lock/`, `.last-session-end-refresh`, `.initial-backfill-*` |
 | 6 | Dashboard regeneration | `_measure/lifecycle.py`, `_measure/dashboard.py` | `dashboard.hook.backoff`, heal-pid marker, build flock |
 | 7 | Checkpoint capture/restore | `_measure/continuity.py`, `checkpoint_state.py` | `checkpoints/<sid>-<ts>[-trigger].md(.json)`, `resumable-<sid>.json`, `once-<tag>-<sid>.json` |
-| 8 | Context-reset coordination | `session_store.py`, `read_cache.py`, `refetch_guard.py` | session DB + `.context-reset-<sid>` marker |
+| 8 | Context-reset coordination | `session_store.py`, `read_cache.py` | session DB + `.context-reset-<sid>` marker |
 | 9 | Session store | `session_store.py` | per-session SQLite (WAL) |
 | 10 | Read cache | `read_cache.py` | `file_reads`, `cached_content`, mode config |
-| 11 | Re-fetch guard | `refetch_guard.py`, `refetch_fingerprint.py` | archive manifest + reset marker |
+| 11 | Re-fetch guard (retired) | none | none |
 | 12 | Thrash guard | `thrash_guard.py` | `command_run_streaks` rows |
 | 13 | Quality-cache throttle | `quality_cache_gate.py`, `_measure/quality_archive.py` | throttle marker, `.qlease`, sweep markers |
 | 14 | Keep-warm consent | `_measure/cache_policy.py` | `config.json` flag |
@@ -275,17 +275,15 @@ coordinated mechanisms:
    `hint_serves`, `shadow_fr:*`/`active_fr:*` meta). The tool-output archive, activity
    log, compaction cursor and decision notes survive — they describe the session, not
    the context window.
-2. `mark_context_reset(session_id)`: a plain timestamp file read by the re-fetch guard
-   on every MCP call, so archived results from before the reset stop counting as data
-   the model still holds.
+2. `mark_context_reset(session_id)`: a plain timestamp file, so archived results from
+   before the reset stop counting as data the model still holds.
 
 Trigger points: the read cache's proactive compaction scan (transcript marker), and the
 explicit `--clear-compacted` path (5s busy-timeout, loud on failure). Subagents
 (`agent_id` present) clear only their own read ledger.
 
-**Invariant** I8.1: after a reset, the first read of a file is judged a first read, and
-the re-fetch guard's duplicate window restarts. I8.2: a failed reset is loud, never a
-silent exit-0.
+**Invariant** I8.1: after a reset, the first read of a file is judged a first read.
+I8.2: a failed reset is loud, never a silent exit-0.
 
 ---
 
@@ -324,20 +322,11 @@ Modes (`READ_CACHE_MODES`): `shadow -> warn -> soft_block (default) -> block`, f
 
 ---
 
-## 11. Re-fetch guard (`refetch_guard.py`)
+## 11. Re-fetch guard (retired)
 
-A repeated MCP call goes through and returns fresh data. Only a proven loop is denied:
-the third identical call, when the two before it returned the same bytes. Decides on the
-session's archive manifest, newest-first.
-
-| Condition | Decision |
-|---|---|
-| no arguments in the payload, or fewer than two matches for (tool, args fingerprint) | allow (neutral output) |
-| one of the two newest matches outside window (120 s, shortened by `TOKEN_OPTIMIZER_REFETCH_GUARD_WINDOW_SECONDS`, or before `context_reset_at`) | allow — a spaced identical call is a deliberate re-check, not a loop |
-| two newest matches within window, same bytes | deny + hand back the exact `expand` command; savings logged once |
-| any archived match of the session with other bytes, or cut at the archive limit | allow — the call reads live data, or sameness is not proven |
-| entry not renderable | keep scanning older entries |
-| any error | allow (fail open; the guard can only ever *add* a deny for a proven loop) |
+No MCP call is denied. A hook that runs before the call cannot know its answer: a status
+poll was blocked on the call that would have said "done". The `refetch-guard` verb stays
+for sessions and script installs that still name it, and allows every call.
 
 ---
 

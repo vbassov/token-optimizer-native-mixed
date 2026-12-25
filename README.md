@@ -451,9 +451,9 @@ Every compression event, every saving, every quality measurement is a row you ca
 
 ## Progressive Disclosure
 
-Large tool results (>4KB) are archived to disk and replaced with a short preview plus a retrieval pointer. The full output survives compaction. When the model needs it, it pulls the original via `expand`, with no command re-run and no lost output. Calling an MCP tool again returns fresh data; only the third identical call within 120 seconds is denied, and only when the two before it returned exactly the same result.
+Large tool results (>4KB) are archived to disk and replaced with a short preview plus a retrieval pointer. The full output survives compaction. When the model needs it, it pulls the original via `expand`, with no command re-run and no lost output. Calling an MCP tool again always returns fresh data; no repeated call is denied.
 
-Recovery is not compressed a second time. The optimizer's own `tokopt expand <id>` command (including `--session <id>`) and known original-recovery tools pass through without a new archive, dedup replacement or re-fetch denial. Ordinary memory search and document retrieval keep their existing behavior.
+Recovery is not compressed a second time. The optimizer's own `tokopt expand <id>` command (including `--session <id>`) and known original-recovery tools pass through without a new archive or dedup replacement. Ordinary memory search and document retrieval keep their existing behavior.
 
 This isn't just storage. The system tracks how many results were archived vs re-expanded, so you can see the net tokens that stayed collapsed. Re-expansions are netted out of the savings total, so you only count what actually stayed compressed.
 
