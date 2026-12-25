@@ -157,6 +157,18 @@ func colCountedMediaCandidateStatement() string {
 		"AND NOT (e.tokens_saved > 0 AND COALESCE(e.session_id, '') != '' AND " + colSETwinSQL() + ")"
 }
 
+// colCopiedBookingSQL is structural_dedupe.copied_booking_filter(alias, table): a booking
+// rebuilt from a transcript counts once per tool call. A copied transcript (a session
+// resumed or restored under a new id) holds the same calls under its own session id, and
+// the backfill keys its rows "<session id>:<tool call id>". The copy with the most requests
+// counts, then the oldest row; the others stay stored. The list is read once per statement.
+func colCopiedBookingSQL(alias, table string) string {
+	return "(" + alias + ".backfill_key IS NULL OR " + alias + ".id NOT IN (SELECT id FROM (SELECT b.id AS id, ROW_NUMBER() OVER (" +
+		"PARTITION BY substr(b.backfill_key, instr(b.backfill_key, ':') + 1) ORDER BY COALESCE(" +
+		"(SELECT MAX(s.api_calls) FROM main.session_log s WHERE s.session_uuid = b.session_uuid), 0) DESC, b.id) AS place " +
+		"FROM main." + table + " b WHERE b.backfill_key IS NOT NULL AND b.origin = 'transcript_backfill') WHERE place > 1))"
+}
+
 // ColEnsureCountedViews is _ensure_counted_views(conn): true when the TEMP
 // views counted_savings_events / counted_compression_events are usable.
 func ColEnsureCountedViews(db *platform.SQLDB) bool {
@@ -211,6 +223,15 @@ func colEnsureCountedViewsErr(db *platform.SQLDB) (bool, error) {
 		return false, err
 	} else if ok {
 		st[1] += " AND NOT EXISTS (SELECT 1 FROM main.compression_fixture_verdicts v WHERE v.event_id=c.id AND v.verdict='fixture')"
+	}
+	for i, t := range [2][2]string{{"e", "savings_events"}, {"c", "compression_events"}} {
+		cols, err := db.Query("SELECT COUNT(*) FROM pragma_table_info('" + t[1] + "') WHERE name IN ('backfill_key', 'origin')")
+		if err != nil {
+			return false, err
+		}
+		if cols[0][0] == int64(2) {
+			st[i] += " AND " + colCopiedBookingSQL(t[0], t[1])
+		}
 	}
 	for _, s := range st {
 		if _, err := db.Exec(s); err != nil {

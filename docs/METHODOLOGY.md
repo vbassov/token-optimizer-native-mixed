@@ -96,6 +96,9 @@ carried — is an estimate, and lives in section 3.4, never here.
   - twin rows: the same row twice within 3 seconds (`_COUNTED_TWIN_WINDOW_SECONDS`)
   - re-expansions of media archives (R8), matched by tool name or, for older rows, by
     session, time and size (`_media_reexpand_pair_sql`)
+  - copied sessions: when two transcripts hold the same tool call (a session resumed or
+    restored under a new id), a saving rebuilt from them counts once, on the copy with
+    the most requests
 - Re-expanding an archived result reverses its credit (`tool_archive_reexpand`).
   Coverage is a growing union per archived item: a bounded `expand` window debits
   only characters no earlier re-expansion of that item already covered (the detail
