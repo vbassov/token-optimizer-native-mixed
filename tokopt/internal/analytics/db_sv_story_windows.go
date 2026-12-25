@@ -257,7 +257,7 @@ func DbSvStoryTokenHeadline(s pyx.Dict) pyx.Dict {
 // dbSvStoryEstimateKeys are the fixed estimate lines of _action_savings_components, in order;
 // the zero ones are never read.
 var dbSvStoryEstimateKeys = []string{
-	"behavioral_estimate", "uncaptured_runtime", "contamination_exit", "handover_rerun",
+	"behavioral_estimate", "contamination_exit", "handover_rerun",
 	"resume_lean_estimated", "resume_lean_verified", "checkpoint_restore_estimated", "verbosity_steer",
 	"verbosity_output_estimated", "structural_estimated", "keepwarm_estimated", "autocompact_window_estimated",
 }
@@ -308,12 +308,7 @@ func DbSvStoryAction(s pyx.Dict, rereadV any) pyx.Dict {
 	overhead := dbSvStoryDict(DbSvStoryGet(dbSvStoryDict(DbSvStoryGet(s, "session_effect")), "overhead"))
 	set("mod_fresh_estimated", dbSvEstModFreshAdditive(DbSvStoryGet(s, "mod_fresh_estimated"), DbSvStoryGet(s, "handover_rerun")))
 	set("expand_overhead", -pyx.MaxN(pyx.Fl(0.0), pyx.Fl(dbSvStoryFloat(DbSvStoryGet(overhead, "expand_usd")))).F)
-	hints := dbSvStoryDict(DbSvStoryGet(s, "hint_followed"))
-	avoided := "retrieval_serve"
-	if dbSvStoryInt(DbSvStoryGet(hints, "events")) > 0 {
-		avoided = "hint_followed"
-	}
-	set(avoided, dbSvStoryFloat(pyx.DictGetOr(dbSvStoryDict(DbSvStoryGet(s, avoided)), "cost_saved_usd", int64(0))))
+	set("hint_followed", dbSvStoryFloat(pyx.DictGetOr(dbSvStoryDict(DbSvStoryGet(s, "hint_followed")), "cost_saved_usd", int64(0))))
 
 	logged := pyx.SubN(pyx.Fl(dbSvStoryFloat(pyx.DictGetOr(s, "total_cost_usd", int64(0)))), dbSvStoryVerbosityLogged(s)).F
 	routingData := dbSvStoryDict(DbSvStoryGet(s, "model_routing"))
@@ -367,7 +362,6 @@ func DbSvStoryAction(s pyx.Dict, rereadV any) pyx.Dict {
 		{K: "reread_pricing_note", V: pyx.DictGetOr(reread, "reread_pricing_note", "")},
 		{K: "estimates_usd", V: estObj},
 		{K: "estimated_usd", V: estimated},
-		{K: "avoided_search_source", V: avoided},
 		{K: "net_total_usd", V: net},
 		{K: "total_usd", V: total},
 		{K: "total_clamped", V: net < 0},

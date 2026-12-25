@@ -105,7 +105,7 @@ func rpSvSummary(c *dbcore.Ctx, days int64) pyx.Dict {
 			s = append(s, pyx.DictItem{K: k, V: v})
 		}
 	}
-	if len(s) != 44 || len(parts) != 44 { // the keys of _merged_savings_uncached
+	if len(s) != 42 || len(parts) != 42 { // the keys of _merged_savings_uncached
 		pyx.Fail("savings_merged_keys")
 	}
 	// cold_guard.on_savings_refresh: the held prompts resolved, the estimate taken again.

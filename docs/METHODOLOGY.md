@@ -166,7 +166,6 @@ Each key below is one line in the report. All are priced at the window's input-r
 | `autocompact_window_estimated` | Earlier auto-compact, net and signed. Credits removed context on later reads, capped by the user's median continuation and 10 turns, and subtracts a pessimistic estimate of the compaction request, summary output and rebuild. Only automatic boundaries attributable to an approved earlier window qualify. |
 | `mod_fresh_estimated` | Start-fresh actions taken from the Claude Code mod. The dropped old context (less the handoff) is priced at the cache-read rate for a continuation estimated from your own earlier sessions (cohort median, capped at 10 turns, needs a cohort of 5). Counted as 0 when `handover_rerun` is already positive, so the two overlapping counterfactuals are never stacked. |
 | `expand_overhead` | Estimated expansion-command and reread overhead, subtracted from action savings. |
-| `uncaptured_runtime` | Compression inside sub-agent runs that is never logged as an event |
 | `behavioral_estimate` | One more loop span avoided per caught loop |
 | `mcp_cap_estimated` | Unsupported flat cap estimate, excluded from totals. |
 | `handover_rerun` | Re-work avoided by a continuity handover, from your own session cohorts |
@@ -174,10 +173,12 @@ Each key below is one line in the report. All are priced at the window's input-r
 | `verbosity_steer` | Output shortened by a concise-output nudge, before an observed measurement exists |
 | `verbosity_output_estimated` | Nudged replies against matched replies in sessions TO ran in but never nudged (same position, reply count, running mean, context size), plus the later rereads of that difference until compaction. Signed; credits only a positive net, else $0 with the per-nudge figure and its 95% interval shown. Recomputed at most daily by a user-run or detached collect, never on the hook path. The booked `verbosity_steer_measured` rows are kept for reference and never credited |
 | `nudge_followed` | Estimated savings from observed follow-through on a context nudge, based on the subsequent reduction in context and priced requests. |
-| `hint_followed` | Searches avoided by a followed context hint. The hint->read pair is observed; the avoided-search size is a fixed estimate (used once any hint fires) |
-| `retrieval_serve` | Cohort estimate for avoided searches, used only before any hint fires |
+| `hint_followed` | Searches avoided by a followed context hint. The hint->read pair is observed; the avoided-search size is a fixed estimate |
 
-`hint_followed` and `retrieval_serve` are never both counted.
+Two things are not estimated anywhere: an average share per started subagent (savings
+inside subagents are booked like any other, so a share would count them twice) and fewer
+reads in sessions that got a restore or an archived result, set against other sessions
+(that is no proof of a saving).
 
 Overlap note: `handover_rerun` (B7) estimates re-work avoided *beyond* a
 continuity handover's restored context — stale re-reads of material the

@@ -3,8 +3,8 @@
 package analytics
 
 // db_sv_est_windows.go: the estimated-tier lines of the savings payload (unit
-// "savings-estimators"): uncaptured_runtime, behavioral_estimate, contamination_exit,
-// handover_rerun, retrieval_serve, cold_guard_estimated and the estimator keys of the
+// "savings-estimators"): behavioral_estimate, contamination_exit,
+// handover_rerun, cold_guard_estimated and the estimator keys of the
 // savings summary (one_time_setup, keepwarm_estimated, autocompact_window_estimated,
 // mod_fresh_estimated, mod_compaction_actions, hint_followed, nudge_followed, verbosity_steer,
 // resume_lean_estimated, checkpoint_restore_estimated, verbosity_output_estimated), as
@@ -23,10 +23,9 @@ package analytics
 //	  cache_policy.keepwarm_detect_realized                               db_gap_keepwarm_windows.go
 //	_measure/mod_fresh_booking.summary / additive, mod_compaction_booking.summary
 //	                                                                      below
-//	_measure/savings._estimate_uncaptured_runtime / _estimate_behavioral_savings /
-//	  _estimate_contamination_exit_savings / _estimate_handover_rerun_savings /
-//	  _estimate_retrieval_serve_savings, measure._LOOP_*_SQL / _NUDGE_*_SQL /
-//	  _CHECKPOINT_RESTORED_SQL / _RETRIEVAL_SERVED_SQL and their env knobs
+//	_measure/savings._estimate_behavioral_savings /
+//	  _estimate_contamination_exit_savings / _estimate_handover_rerun_savings,
+//	  measure._LOOP_*_SQL / _NUDGE_*_SQL / _CHECKPOINT_RESTORED_SQL and their env knobs
 //	                                                                      db_sv_est_cohort_windows.go
 //	_measure/cold_guard.estimate / _markers / _blocks / _net_estimate / _price_card / _rate /
 //	  _overlapping_credits, continuity._resume_lean_already_credited     db_sv_est_cold_windows.go
@@ -64,8 +63,7 @@ import (
 
 // dbSvEstKeys are the keys of _merged_savings_uncached this unit owns, in its order.
 var dbSvEstKeys = []string{
-	"uncaptured_runtime", "behavioral_estimate", "contamination_exit", "handover_rerun",
-	"retrieval_serve", "one_time_setup", "keepwarm_estimated", "autocompact_window_estimated",
+	"behavioral_estimate", "contamination_exit", "handover_rerun", "one_time_setup", "keepwarm_estimated", "autocompact_window_estimated",
 	"mod_fresh_estimated", "mod_compaction_actions", "cold_guard_estimated", "hint_followed",
 	"nudge_followed", "verbosity_steer", "resume_lean_estimated", "checkpoint_restore_estimated",
 	"verbosity_output_estimated",
@@ -110,23 +108,17 @@ func DbSvEstMerged(c *dbcore.Ctx, days int64, since string) pyx.Dict {
 }
 
 func dbSvEstMergedCompute(c *dbcore.Ctx, days int64, since string) pyx.Dict {
-	sum := dbSvCoreSavingsSummary(c, days, since)
 	parts := dbSvEstSummaryParts(c, days, since)
-	comp := DbSvCoreCompressionSummary(c, days, since)
 	part := func(k string) any { v, _ := pyx.DictGet(parts, k); return v }
 
-	uncaptured := dbSvEstUncaptured(c, days, comp, sum.Out)
 	behavioral := dbSvEstBehavioral(c, days)
 	contamination := dbSvEstContamination(c, days)
 	handover := dbSvEstHandover(c, days)
-	retrieval := dbSvEstRetrieval(c, days)
 	cold := dbSvEstColdGuard(c, days, since, handover, part("mod_fresh_estimated"))
 	return pyx.Dict{
-		{K: "uncaptured_runtime", V: uncaptured},
 		{K: "behavioral_estimate", V: behavioral},
 		{K: "contamination_exit", V: contamination},
 		{K: "handover_rerun", V: handover},
-		{K: "retrieval_serve", V: retrieval},
 		{K: "one_time_setup", V: part("one_time_setup")},
 		{K: "keepwarm_estimated", V: part("keepwarm_estimated")},
 		{K: "autocompact_window_estimated", V: part("autocompact_window_estimated")},

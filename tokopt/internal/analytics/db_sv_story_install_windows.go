@@ -137,7 +137,7 @@ func dbSvStorySinceInstallTry(c *dbcore.Ctx, d string, fresh bool) pyx.Dict {
 		statedRouting = pyx.MaxN(pyx.Fl(0.0), pyx.Fl(dbSvStoryFloatExc(DbSvStoryGet(routing, "realized_cost_usd")))).F
 	}
 	var parts []pyx.Num
-	for _, k := range []string{"behavioral_estimate", "uncaptured_runtime", "contamination_exit", "handover_rerun",
+	for _, k := range []string{"behavioral_estimate", "contamination_exit", "handover_rerun",
 		"resume_lean_verified", "keepwarm_estimated", "autocompact_window_estimated", "nudge_followed",
 		"cold_guard_estimated"} {
 		parts = append(parts, pyx.Fl(dbSvStoryFloatExc(pyx.DictGetOr(dbSvStoryOrDict(DbSvStoryGet(full, k)), "cost_saved_usd", int64(0)))))
@@ -145,14 +145,9 @@ func dbSvStorySinceInstallTry(c *dbcore.Ctx, d string, fresh bool) pyx.Dict {
 	estimated := pyx.SumN(parts...).Float()
 	estimated = float64(estimated + dbSvEstModFreshAdditive(DbSvStoryGet(full, "mod_fresh_estimated"), DbSvStoryGet(full, "handover_rerun")))
 	hf := dbSvStoryOrDict(DbSvStoryGet(full, "hint_followed"))
-	rs := dbSvStoryOrDict(DbSvStoryGet(full, "retrieval_serve"))
-	avoided := rs
-	if dbSvStoryIntExc(DbSvStoryGet(hf, "events")) > 0 {
-		avoided = hf
-	}
 	structEst := dbSvStoryOrDict(DbSvStoryGet(dbSvStoryOrDict(DbSvStoryGet(full, "structural_detail")), "estimated"))
 	overhead := dbSvStoryOrDict(DbSvStoryGet(dbSvStoryOrDict(DbSvStoryGet(full, "session_effect")), "overhead"))
-	more := float64(dbSvStoryFloatExc(pyx.DictGetOr(avoided, "cost_saved_usd", int64(0))) + dbSvStoryFloatExc(DbSvStoryGet(structEst, "cost_saved_usd")))
+	more := float64(dbSvStoryFloatExc(pyx.DictGetOr(hf, "cost_saved_usd", int64(0))) + dbSvStoryFloatExc(DbSvStoryGet(structEst, "cost_saved_usd")))
 	more = float64(more - pyx.MaxN(pyx.Fl(0.0), pyx.Fl(dbSvStoryFloatExc(DbSvStoryGet(overhead, "expand_usd")))).F)
 	estimated = float64(estimated + more)
 

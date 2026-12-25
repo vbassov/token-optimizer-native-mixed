@@ -305,11 +305,6 @@ func rpSvText(c *dbcore.Ctx, s pyx.Dict, days int64, trip string) string {
 	}
 
 	// Estimated tier.
-	unc := rpDict(g(s, "uncaptured_runtime"))
-	if rpFloat(pyx.DictGetOr(unc, "cost_saved_usd", 0.0)) > 0 {
-		P("  + est. uncaptured runtime: ~$" + money(rpSvCentsAt(estCents, "uncaptured_runtime")) + per +
-			" (sub-agent compression, " + rpN(pyx.DictGetOr(unc, "subagent_dispatches", int64(0)), "dispatch", "dispatches") + ") [estimated]")
-	}
 	beh := rpDict(g(s, "behavioral_estimate"))
 	if rpFloat(pyx.DictGetOr(beh, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. behavioral (loops prevented): ~$" + money(rpSvCentsAt(estCents, "behavioral_estimate")) + per +
@@ -334,17 +329,9 @@ func rpSvText(c *dbcore.Ctx, s pyx.Dict, days int64, trip string) string {
 			" (" + rpF(pyx.DictGetOr(hr, "restored_sessions", int64(0)), ",") + " restored vs " + rpF(pyx.DictGetOr(hr, "baseline_sessions", int64(0)), ",") +
 			" baseline, confidence: " + rpStr(pyx.DictGetOr(hr, "confidence", "?")) + ") [estimated]")
 	}
-	avoidedSource, ok := rpIdx(act, "avoided_search_source").(string)
-	if !ok {
-		pyx.Fail("savings avoided_search_source that is not a str")
-	}
-	avoided := rpDict(g(s, avoidedSource))
-	if f64(rpIdx(rpSvObj(rpIdx(act, "estimates_usd")), avoidedSource)) > 0 {
-		detail, label := rpN(pyx.DictGetOr(avoided, "served_sessions", int64(0)), "served session"), "retrieval"
-		if avoidedSource == "hint_followed" {
-			detail, label = rpN(pyx.DictGetOr(avoided, "events", int64(0)), "hint used", "hints used"), "hints"
-		}
-		P("  + est. avoided search (" + label + "): ~$" + money(rpSvCentsAt(estCents, avoidedSource)) + per + " (" + detail + ") [estimated]")
+	if f64(rpIdx(rpSvObj(rpIdx(act, "estimates_usd")), "hint_followed")) > 0 {
+		P("  + est. avoided search (hints): ~$" + money(rpSvCentsAt(estCents, "hint_followed")) + per + " (" +
+			rpN(pyx.DictGetOr(rpDict(g(s, "hint_followed")), "events", int64(0)), "hint used", "hints used") + ") [estimated]")
 	}
 	// cold_guard.print_estimate(summary, cents, format_cents, period)
 	cold := rpDict(g(s, "cold_guard_estimated"))
