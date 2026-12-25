@@ -47,7 +47,9 @@ func (l *ckTasks) call(tool any, in pyx.Dict, callID string, redact func(string)
 		if subject == "" {
 			subject = text(in, "description")
 		}
-		if subject != "" {
+		// A last line that had no end yet is read twice.
+		known := callID != "" && slices.ContainsFunc(l.tasks, func(t ckTask) bool { return t.call == callID })
+		if subject != "" && !known {
 			l.tasks = append(l.tasks, ckTask{call: callID, ptQTodo: ptQTodo{subject, "pending"}})
 		}
 	case "TaskUpdate":
@@ -88,6 +90,8 @@ func (l *ckTasks) result(callID string, isError bool, text string) {
 		l.tasks = slices.Delete(l.tasks, i, i+1)
 	} else if m := ckTaskCreatedRe().FindStringSubmatch(text); m != nil {
 		l.tasks[i].id = m[1]
+		// A list the host started over gives the number to another task.
+		l.tasks = slices.DeleteFunc(l.tasks, func(t ckTask) bool { return t.id == m[1] && t.call != callID })
 	}
 }
 

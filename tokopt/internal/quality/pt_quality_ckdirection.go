@@ -389,10 +389,9 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 	return rev(recent), ptQMergeConstraints(rev(cons), nil), true
 }
 
-// ptQPreviousTaskState is checkpoint_direction.previous_state(directory, sid):
-// the task_state of the newest bounded sidecar of this session, or an empty
-// dict.
-func ptQPreviousTaskState(dir, sessionID string) pyx.Dict {
+// previousSidecar is the newest sidecar of this session that has a task_state
+// and is at most 512 KB, or an empty dict.
+func previousSidecar(dir, sessionID string) pyx.Dict {
 	if sessionID == "" || sessionID == "unknown" {
 		return pyx.Dict{}
 	}
@@ -447,8 +446,8 @@ func ptQPreviousTaskState(dir, sessionID string) pyx.Dict {
 			return pyx.Dict{} // AttributeError on .get
 		}
 		if sid, ok := pyx.DictGetOr(d, "session_id", nil).(string); ok && sid == sessionID {
-			if ts, ok := pyx.DictGetOr(d, "task_state", nil).(pyx.Dict); ok {
-				return ts
+			if _, ok := pyx.DictGetOr(d, "task_state", nil).(pyx.Dict); ok {
+				return d
 			}
 		}
 	}
