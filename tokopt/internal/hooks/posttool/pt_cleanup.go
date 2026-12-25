@@ -220,9 +220,14 @@ type ptSessionUsage struct {
 	protected    bool
 }
 
+// ArchiveRetentionHours is how long an archived result is kept by default: a
+// pointer in a conversation resumed days later still works. The file and byte
+// caps below bound what a week can add up to.
+const ArchiveRetentionHours = 7 * 24
+
 // CleanupOldArchives is cleanup_old_archives(skip_session_id=sid).
 func CleanupOldArchives(roots []string, skipSID string) {
-	maxAge := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)
+	maxAge := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", ArchiveRetentionHours)
 	maxFiles := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_FILES", 1000)
 	maxBytes := ptIntEnv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_MAX_BYTES", 104_857_600)
 	now := platform.Now()

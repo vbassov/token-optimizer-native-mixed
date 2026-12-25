@@ -16,12 +16,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
 	hookmisc "github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/misc"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
@@ -34,20 +36,21 @@ import (
 )
 
 // pgArchiveRetentionHours is _ARCHIVE_RETENTION_HOURS
-// (_int_env("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)); warn is the
+// (_int_env("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 168)); warn is the
 // stderr line _int_env prints for an invalid value.
 func pgArchiveRetentionHours() (hours int64, warn string) {
 	const key = "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS"
 	raw := pyx.StripSpace(os.Getenv(key))
 	if raw == "" {
-		return 24, ""
+		return posttool.ArchiveRetentionHours, ""
 	}
 	v, valid, sure := pyx.IntStr(raw)
 	if !sure {
 		pyx.Fail("retention hours this port cannot parse")
 	}
 	if !valid {
-		return 24, "[Token Optimizer] Warning: invalid " + key + "=" + pyx.ReprStr(raw) + ", using default 24\n"
+		return posttool.ArchiveRetentionHours, "[Token Optimizer] Warning: invalid " + key + "=" + pyx.ReprStr(raw) +
+			", using default " + strconv.Itoa(posttool.ArchiveRetentionHours) + "\n"
 	}
 	return v, ""
 }

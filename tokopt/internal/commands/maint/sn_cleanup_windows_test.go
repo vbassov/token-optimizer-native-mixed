@@ -47,8 +47,8 @@ func TestSnArchiveCleanupRetention(t *testing.T) {
 	snFakePluginRoot(t)
 	snap := os.Getenv("TOKEN_OPTIMIZER_SNAPSHOT_DIR")
 	root := filepath.Join(snap, "tool-archive")
-	old := snArchiveSession(t, root, "old-session", "{\"chars\": 10}\n{\"chars\": 20}\n", 48*time.Hour)
-	fresh := snArchiveSession(t, root, "fresh-session", "{\"chars\": 5}\n", time.Hour)
+	old := snArchiveSession(t, root, "old-session", "{\"chars\": 10}\n{\"chars\": 20}\n", 8*24*time.Hour)
+	fresh := snArchiveSession(t, root, "fresh-session", "{\"chars\": 5}\n", 6*24*time.Hour)
 	stray := filepath.Join(root, "stray-file.txt")
 	testkit.WriteFile(t, stray, "not a session")
 	snAge(t, stray, 400*time.Hour)
@@ -67,12 +67,12 @@ func TestSnArchiveCleanupRetention(t *testing.T) {
 	if !snExists(stray) {
 		t.Error("a plain file in the archive root was deleted")
 	}
-	if !strings.Contains(out, "Cleaned 2 archived results (30 chars) older than 24h.") {
+	if !strings.Contains(out, "Cleaned 2 archived results (30 chars) older than 168h.") {
 		t.Errorf("output: %q", out)
 	}
 
 	// a longer retention keeps everything
-	old = snArchiveSession(t, root, "old-session", "{\"chars\": 1}\n", 48*time.Hour)
+	old = snArchiveSession(t, root, "old-session", "{\"chars\": 1}\n", 8*24*time.Hour)
 	t.Setenv("TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", "1000")
 	out, _ = testkit.Capture(t, func() { code = cmdmisc.RunArchiveCleanup(nil) })
 	if !snExists(old) || !strings.Contains(out, "No stale archives to clean (all < 1000h old).") {
