@@ -113,9 +113,9 @@ func rpSvSummary(c *dbcore.Ctx, days int64) pyx.Dict {
 	// _counted_cumulative_summary(days) (its except branch is inside analytics.DbCountedSummary).
 	counted := analytics.DbCountedSummary(c, days, true)
 	s = append(s, pyx.DictItem{K: "counted_period", V: counted}, pyx.DictItem{K: "reread_avoided", V: counted})
-	// _headline.attach(summary, days)
-	s = append(s, pyx.DictItem{K: "token_headline", V: analytics.DbSvStoryTokenHeadline(s)})
+	// _headline.attach(summary, days); the token headline takes the effect's own-notes cost off
 	s = append(s, pyx.DictItem{K: "session_effect", V: analytics.DbEffectAttach(c, int(days))})
+	s = append(s, pyx.DictItem{K: "token_headline", V: analytics.DbSvStoryTokenHeadline(s)})
 	s = analytics.DbCountedApplyOneshotPricing(s, counted)
 	s = append(s, pyx.DictItem{K: "action_savings", V: analytics.DbSvStoryAction(s, counted)})
 	s = append(s, pyx.DictItem{K: "counted_headline", V: analytics.DbSvCloseHeadline(c, false)})
@@ -213,6 +213,14 @@ func rpSvMoney(c int64) string {
 		frac = "0" + frac
 	}
 	return sign + strconv.FormatInt(a/100, 10) + "." + frac
+}
+
+// rpSvDollars is whole cents as dollars, the sign before the currency: "$3.20", "-$3.20".
+func rpSvDollars(c int64) string {
+	if c < 0 {
+		return "-$" + rpSvMoney(-c)
+	}
+	return "$" + rpSvMoney(c)
 }
 
 // rpSvSignedUSD is savings._signed_usd(value).
@@ -380,20 +388,29 @@ func rpSvEffectLines(effect any) []string {
 	return lines
 }
 
+// rpSvAbout is an approximate token count: "~1,200", "-~1,200" below zero.
+func rpSvAbout(v any) string {
+	if n := rpSvInt(v); n < 0 {
+		return "-~" + rpF(-n, ",")
+	}
+	return "~" + rpF(v, ",")
+}
+
 // rpSvCLIHeadline is headline.cli_headline(h, days, effect).
 func rpSvCLIHeadline(hv any, days int64, effect any) string {
 	h := rpSvObj(hv)
 	cached := "re-reads unavailable"
 	if pyx.PtQTruthy(rpIdx(h, "reread_available")) {
-		cached = "~" + rpF(rpIdx(h, "reread_tokens"), ",") + " re-reads avoided"
+		cached = rpSvAbout(rpIdx(h, "reread_tokens")) + " re-reads avoided"
 	}
 	ctx, has := pyx.DictGet(h, "context_removed_tokens")
 	if !has {
 		ctx = rpIdx(h, "removed_tokens")
 	}
-	text := "  ~" + rpF(rpIdx(h, "total_tokens"), ",") + " tokens kept out of context (" + rpStr(days) + " days) · ~" +
-		rpF(ctx, ",") + " context removed · ~" + rpF(pyx.DictGetOr(h, "output_not_generated_tokens", int64(0)), ",") +
-		" output not generated · ~" + rpF(pyx.DictGetOr(h, "reload_avoided_tokens", int64(0)), ",") + " reload avoided · " + cached
+	text := "  " + rpSvAbout(rpIdx(h, "total_tokens")) + " tokens kept out of context (" + rpStr(days) + " days) · " +
+		rpSvAbout(ctx) + " context removed · " + rpSvAbout(pyx.DictGetOr(h, "output_not_generated_tokens", int64(0))) +
+		" output not generated · " + rpSvAbout(pyx.DictGetOr(h, "reload_avoided_tokens", int64(0))) + " reload avoided · " + cached +
+		" (net of Token Optimizer's own notes)"
 	if pyx.PtQTruthy(effect) {
 		for _, line := range rpSvEffectLines(effect) {
 			text += "\n" + line

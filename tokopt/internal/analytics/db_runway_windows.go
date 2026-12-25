@@ -589,6 +589,11 @@ func (o *dbRunwayOverage) compute(since string) *dbRunwayWeek {
 		cold := dbSvStoryFloatExc(dbRunwayGet(dbSvStoryOrDict(dbRunwayGet(wm, "cold_guard_estimated")), "cost_saved_usd"))
 		estAdd = float64(pyx.MaxN(pyx.Fl(0.0), pyx.Fl(lean)).F + cold)
 	})
+	// What the plugin's own notes cost that week comes off.
+	platform.CatchAs[dbcore.EffectRaise](func() {
+		overhead := dbSvStoryDict(DbSvStoryGet(dbEffectSummary(c, 7, since), "overhead"))
+		mergedCtx = float64(mergedCtx - max(0, dbSvStoryFloat(DbSvStoryGet(overhead, "usd"))))
+	})
 	counted := false
 	dbRunwayCatch(func() {
 		db := dbSvCoreDB(c)

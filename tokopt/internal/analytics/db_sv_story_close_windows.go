@@ -76,7 +76,20 @@ const (
 	dbSvCloseHeldKey     = "counted_held_since"
 	dbSvCloseEvidenceKey = "overall_close_evidence"
 	dbSvCloseRecount     = "A recount could not reproduce the earlier figure for this day."
+
+	// dbSvCloseNetTag ends the pricing_version of an overall balance that is net of the
+	// plugin's own notes. A balance stored without it is not shown: the next refresh
+	// restates it once.
+	dbSvCloseNetTag   = "/net"
+	dbSvCloseRestated = "The total now subtracts what Token Optimizer's own notes cost and leaves out " +
+		"two estimates that proved no saving."
 )
+
+// dbSvCloseIsNet reports whether a stored overall balance already has the notes taken off.
+func dbSvCloseIsNet(version any) bool {
+	s, _ := version.(string)
+	return strings.HasSuffix(s, dbSvCloseNetTag)
+}
 
 func dbSvCloseBuild(c *dbcore.Ctx) (out pyx.Dict, err error) {
 	defer dbcore.Guard(dbcore.DbSvStoryGuard)
@@ -96,7 +109,7 @@ func dbSvCloseBuild(c *dbcore.Ctx) (out pyx.Dict, err error) {
 	allIn := dbSvStoryOrDictSafe(DbSvStoryGet(sinceObj, "all_in"))
 	var windowUSD any // counted_closes: only a 30-day summary closes the window figure
 	if c.SavingsDays() == 30 {
-		windowUSD = DbSvStoryGet(action, "total_usd")
+		windowUSD = DbSvStoryPeriodUSD(s, action)
 	}
 	DbSvCloseRefresh(c, sinceObj, DbSvStoryGet(allIn, "estimated_usd"), windowUSD)
 	counted := DbSvCloseHeadline(c, false)
@@ -445,7 +458,7 @@ func dbSvCloseDecrease(previous, current pyx.Num, oldVersion any, version string
 	}
 	if !dbSvCloseEq(oldVersion, version) && !pending {
 		return nil, []string{"repricing", "Prices were updated (version " + dbSvCloseStr(oldVersion) +
-			" to " + version + "). Earlier days were re-priced."}
+			" to " + dbSvCloseStr(version) + "). Earlier days were re-priced."}
 	}
 	first := heldSince
 	if !dbcore.PricingSQLTruthy(heldSince) {
@@ -463,7 +476,7 @@ func dbSvCloseStr(v any) string {
 	case nil:
 		return "None"
 	case string:
-		return x
+		return strings.TrimSuffix(x, dbSvCloseNetTag)
 	case int64:
 		return strconv.FormatInt(x, 10)
 	case float64:
@@ -633,10 +646,15 @@ func dbSvCloseDel(d pyx.Dict, key string) pyx.Dict {
 }
 
 // dbSvCloseOverall mirrors _refresh_overall(facade, conn, since_install, monthly, now,
-// version, pending, missing).
+// version, pending, missing). The balance can be negative. While the cost of the plugin's
+// own notes could not be read nothing is closed: the ratchet would keep the gross figure.
 func dbSvCloseOverall(c *dbcore.Ctx, db *platform.SQLDB, since pyx.Dict, estimate, rolling any, nowUS int64,
 	version string, pending bool, missing []string) {
+	version += dbSvCloseNetTag
 	allIn := dbSvStoryOrDictSafe(DbSvStoryGet(since, "all_in"))
+	if DbSvStoryGet(allIn, "own_notes_usd") == nil {
+		return
+	}
 	total := DbSvStoryGet(allIn, "total_usd")
 	installDate := DbSvStoryGet(since, "install_date")
 	if total == nil || !pyx.PtQTruthy(installDate) {
@@ -666,14 +684,20 @@ func dbSvCloseOverall(c *dbcore.Ctx, db *platform.SQLDB, since pyx.Dict, estimat
 	stamp := dbCountedISOUTC(nowUS)
 	var day any = DbSvRouteISO(today)
 	var heldSince any
-	pending = pending || pyx.PtQTruthy(DbSvStoryGet(allIn, "remeasuring")) || pyx.PtQTruthy(DbSvStoryGet(allIn, "routing_pending"))
+	routingPending := pyx.PtQTruthy(DbSvStoryGet(allIn, "routing_pending"))
+	pending = pending || pyx.PtQTruthy(DbSvStoryGet(allIn, "remeasuring")) || routingPending
+	restate := prior != nil && !dbSvCloseIsNet(prior[3])
+	if restate && routingPending {
+		return // routing is missing from the total: restating now would drop it
+	}
 	var savedVersion any = version
 	cur := pyx.Fl(current)
 	prevEvidence := cur
 	if prior != nil {
 		prevEvidence = dbSvCloseNum(prior[1])
 	}
-	debit, missingSources := dbSvCloseEvidence(c, db, sinceDay, float64(nowUS)/1e6, current, prevEvidence)
+	debit, missingSources := dbSvCloseEvidence(c, db, sinceDay, float64(nowUS)/1e6, current, prevEvidence,
+		DbSvStoryGet(allIn, "own_notes_usd"))
 	var sinceOut any = sinceDay
 	if prior != nil {
 		oldDay, previous, oldSince, oldVersion, first, oldEstimate, oldRolling :=
@@ -699,7 +723,7 @@ func dbSvCloseOverall(c *dbcore.Ctx, db *platform.SQLDB, since pyx.Dict, estimat
 			sinceStr = oldSinceStr
 		}
 		sinceOut = sinceStr
-		if debit != 0 {
+		if debit != 0 && !restate {
 			after := pyx.RoundN(pyx.SubN(previous, pyx.Fl(debit)), 2)
 			dbSvCloseCorrection(db, "overall", dayStr, stamp, previous.Value(), after.Value(),
 				[]string{"net_debit", "New recorded costs reduced since-install savings."})
@@ -711,10 +735,19 @@ func dbSvCloseOverall(c *dbcore.Ctx, db *platform.SQLDB, since pyx.Dict, estimat
 				anyMissing = true
 			}
 		}
-		if missingSources || anyMissing {
+		switch {
+		case restate:
+			if pyx.LT(cur, pyx.SubN(previous, pyx.Fl(0.005))) {
+				dbSvCloseCorrection(db, "overall", dayStr, stamp, previous.Value(), cur.Value(),
+					[]string{"net_of_notes", dbSvCloseRestated})
+			}
+		case !routingPending && pyx.LT(cur, pyx.I(0)) && pyx.LT(cur, pyx.SubN(previous, pyx.Fl(0.005))):
+			dbSvCloseCorrection(db, "overall", dayStr, stamp, previous.Value(), cur.Value(),
+				[]string{"net_debit", "Recorded costs exceeded since-install savings."})
+		case missingSources || anyMissing:
 			cur = pyx.MaxN(previous, cur)
 			savedVersion = oldVersion
-		} else {
+		default:
 			var correction []string
 			heldSince, correction = dbSvCloseDecrease(previous, cur, oldVersion, version, pending, first, today,
 				"A recount could not reproduce the earlier since-install savings total.")
@@ -750,13 +783,14 @@ func dbSvCloseBind(v any) any {
 }
 
 // dbSvCloseEvidence mirrors _overall_evidence(facade, conn, since, now, current, previous):
-// the debit and whether a source seen before is gone.
-func dbSvCloseEvidence(c *dbcore.Ctx, db *platform.SQLDB, since string, now, current float64, previous pyx.Num) (float64, bool) {
+// the debit and whether a source seen before is gone. notes is what the plugin's own notes
+// cost since install.
+func dbSvCloseEvidence(c *dbcore.Ctx, db *platform.SQLDB, since string, now, current float64, previous pyx.Num, notes any) (float64, bool) {
 	prior := pyx.Dict{}
 	if rows := dbSvCloseQuery(db, "SELECT value FROM token_optimizer_meta WHERE key = ?", dbSvCloseEvidenceKey); len(rows) > 0 {
 		prior = dbSvCloseDecodeHeld(rows[0][0])
 	}
-	costs := dbSvCloseRecordedCosts(c, db, since, now)
+	costs := append(dbSvCloseRecordedCosts(c, db, since, now), pyx.DictItem{K: "notes", V: notes})
 	debit := 0.0
 	if dbSvCloseEq(pyx.DictGetOr(prior, "since", nil), since) {
 		costsPrior, has := pyx.DictGet(prior, "costs")
@@ -829,12 +863,13 @@ func dbSvCloseEvidence(c *dbcore.Ctx, db *platform.SQLDB, since string, now, cur
 	return debit, gone
 }
 
-// dbSvCloseRecordedCosts mirrors _recorded_costs(facade, conn, since, now).
+// dbSvCloseRecordedCosts mirrors _recorded_costs(facade, conn, since, now). One session's
+// auto-compact rows can be above and below zero: only a loss of the whole line is a cost.
 func dbSvCloseRecordedCosts(c *dbcore.Ctx, db *platform.SQLDB, since string, now float64) pyx.Dict {
 	table := store.ColCountedTable(db, "savings_events")
-	rows := dbSvCloseQuery(db, `SELECT COALESCE(-SUM(cost_saved_usd), 0)
+	rows := dbSvCloseQuery(db, `SELECT MAX(0, COALESCE(-SUM(cost_saved_usd), 0))
         FROM `+table+` WHERE event_type = 'autocompact_window_estimated'
-        AND timestamp >= ? AND cost_saved_usd < 0`, since)
+        AND timestamp >= ?`, since)
 	compaction := rows[0][0]
 	start := dbcore.KeepwarmEpoch(c, since)
 	if start == nil {
@@ -1013,10 +1048,12 @@ func dbSvCloseCatch(fn func()) (caught bool) {
 	return caught
 }
 
-// DbSvCloseTotalOverall mirrors counted_closes.total_overall(conn): nil is None.
+// DbSvCloseTotalOverall mirrors counted_closes.total_overall(conn): nil is None, also for a
+// balance the plugin's own notes were not taken off yet.
 func DbSvCloseTotalOverall(db *platform.SQLDB) pyx.Dict {
 	rows, err := db.Query(`
-            SELECT usd, since, held_since, estimated_usd, last_30d_usd, applied_at, from_usd, to_usd, reason_text
+            SELECT usd, since, held_since, estimated_usd, last_30d_usd, applied_at, from_usd, to_usd, reason_text,
+                   pricing_version
             FROM (SELECT * FROM overall_day_close ORDER BY day DESC LIMIT 1)
             LEFT JOIN (SELECT applied_at, from_usd, to_usd, reason_text
                        FROM overall_corrections ORDER BY applied_at DESC, id DESC LIMIT 1) ON 1 = 1`)
@@ -1026,7 +1063,7 @@ func DbSvCloseTotalOverall(db *platform.SQLDB) pyx.Dict {
 		}
 		return nil
 	}
-	if len(rows) == 0 {
+	if len(rows) == 0 || !dbSvCloseIsNet(rows[0][9]) {
 		return nil
 	}
 	r := rows[0]
@@ -1049,10 +1086,9 @@ func dbSvCloseHeadlineDate(v any) time.Time {
 	return t
 }
 
-// dbSvCloseMoney is counted_headline._money(value).
+// dbSvCloseMoney is counted_headline._money(value): whole dollars, a negative amount as "-$3".
 func dbSvCloseMoney(v any) string {
 	var r *big.Rat
-	neg := false
 	switch x := v.(type) {
 	case int64:
 		r = new(big.Rat).SetInt64(x)
@@ -1065,15 +1101,10 @@ func dbSvCloseMoney(v any) string {
 		if !ok {
 			pyx.Fail("db_sv_story_decimal_repr")
 		}
-		neg = math.Signbit(x)
 	default:
 		pyx.Fail("db_sv_story_close_money_type")
 	}
-	n := DbSvStoryHalfUp(r)
-	s := n.String()
-	if n.Sign() == 0 && neg {
-		s = "-0" // Decimal keeps the sign of a negative amount rounded to zero
-	}
+	s := DbSvStoryHalfUp(r).String()
 	digits := strings.TrimPrefix(s, "-")
 	var b strings.Builder
 	for i, ch := range digits {
@@ -1083,12 +1114,13 @@ func dbSvCloseMoney(v any) string {
 		b.WriteRune(ch)
 	}
 	if strings.HasPrefix(s, "-") {
-		return "$-" + b.String()
+		return "-$" + b.String()
 	}
 	return "$" + b.String()
 }
 
-// DbSvCloseHeadlineOf mirrors counted_headline._headline(balance, url, overall=).
+// DbSvCloseHeadlineOf mirrors counted_headline._headline(balance, url, overall=). A net loss
+// reads as a cost.
 func DbSvCloseHeadlineOf(c *dbcore.Ctx, balance pyx.Dict, overall bool) pyx.Dict {
 	usdV, tokensV, since := DbSvStoryGet(balance, "usd"), DbSvStoryGet(balance, "tokens"), DbSvStoryGet(balance, "since")
 	var day *time.Time
@@ -1109,12 +1141,12 @@ func DbSvCloseHeadlineOf(c *dbcore.Ctx, balance pyx.Dict, overall bool) pyx.Dict
 		pyx.Fail("db_sv_story_close_usd_type")
 	}
 	var display any
-	if pyx.GE(usd, pyx.I(1)) || overall {
-		amount := ""
+	if pyx.GE(pyx.AbsN(usd), pyx.I(1)) || overall {
+		amount, loss := "", pyx.LE(usd, pyx.Fl(-0.5))
 		if pyx.LT(pyx.I(0), usd) && pyx.LT(usd, pyx.I(1)) {
 			amount = "under $1"
 		} else {
-			amount = dbSvCloseMoney(usd.Value())
+			amount = dbSvCloseMoney(pyx.AbsN(usd).Value())
 		}
 		shortSince, longSince := "install", "install"
 		if day != nil {
@@ -1126,11 +1158,16 @@ func DbSvCloseHeadlineOf(c *dbcore.Ctx, balance pyx.Dict, overall bool) pyx.Dict
 			}
 			longSince = day.Format("Jan") + " " + strconv.Itoa(day.Day()) + ", " + strconv.Itoa(day.Year())
 		}
-		verb := "counted"
-		if overall {
+		lead, verb := "Saved ", "counted"
+		switch {
+		case loss && overall:
+			lead, verb = "Net cost ", "net cost"
+		case loss:
+			lead, verb = "Net cost ", "net cost counted"
+		case overall:
 			verb = "saved"
 		}
-		display = pyx.Dict{{K: "kind", V: "since"}, {K: "short", V: "Saved " + amount + " since " + shortSince},
+		display = pyx.Dict{{K: "kind", V: "since"}, {K: "short", V: lead + amount + " since " + shortSince},
 			{K: "long", V: amount + " " + verb + " since " + longSince}, {K: "url", V: dbSvStoryDashboardURL}}
 	} else {
 		tokens, isInt := tokensV.(int64)

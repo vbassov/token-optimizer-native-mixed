@@ -123,7 +123,7 @@ func dbSvStorySinceInstallTry(c *dbcore.Ctx, d string, fresh bool) pyx.Dict {
 	// not read the figure, but the scan leaves the window in cache_health.json.
 	DbSvCoreCacheDropSavings(c, days)
 	var effect any = pyx.Dict{}
-	if _, raised := platform.CatchAs[dbcore.EffectRaise](func() { effect = dbEffectSummary(c, int(days)) }); raised {
+	if _, raised := platform.CatchAs[dbcore.EffectRaise](func() { effect = dbEffectSummary(c, int(days), "") }); raised {
 		effect = pyx.Dict{} // except Exception: {}
 	}
 	full = quality.JsonObjSet(full, "session_effect", effect)
@@ -146,10 +146,9 @@ func dbSvStorySinceInstallTry(c *dbcore.Ctx, d string, fresh bool) pyx.Dict {
 	estimated = float64(estimated + dbSvEstModFreshAdditive(DbSvStoryGet(full, "mod_fresh_estimated"), DbSvStoryGet(full, "handover_rerun")))
 	hf := dbSvStoryOrDict(DbSvStoryGet(full, "hint_followed"))
 	structEst := dbSvStoryOrDict(DbSvStoryGet(dbSvStoryOrDict(DbSvStoryGet(full, "structural_detail")), "estimated"))
-	overhead := dbSvStoryOrDict(DbSvStoryGet(dbSvStoryOrDict(DbSvStoryGet(full, "session_effect")), "overhead"))
+	expand, notes := dbEffectNotesUSD(dbEffectOverheadOf(full))
 	more := float64(dbSvStoryFloatExc(pyx.DictGetOr(hf, "cost_saved_usd", int64(0))) + dbSvStoryFloatExc(DbSvStoryGet(structEst, "cost_saved_usd")))
-	more = float64(more - pyx.MaxN(pyx.Fl(0.0), pyx.Fl(dbSvStoryFloatExc(DbSvStoryGet(overhead, "expand_usd")))).F)
-	estimated = float64(estimated + more)
+	estimated = float64(estimated + float64(more-expand-notes))
 
 	var allIn any
 	if dbSvStoryCatch(func() { allIn = dbSvStoryAllIn(c, full, routing, source, statedRouting, days, d) }) {
@@ -232,8 +231,14 @@ func dbSvStoryAllIn(c *dbcore.Ctx, full, routing pyx.Dict, source any, statedRou
 	for _, kv := range DbSvStoryGet(display, "estimates_usd").(pyx.Dict) {
 		estimates = append(estimates, pyx.Fl(kv.V.(float64)))
 	}
+	var ownNotes any // already taken off the total; nil: their cost could not be read
+	if overhead := dbEffectOverheadOf(full); len(overhead) > 0 {
+		expand, notes := dbEffectNotesUSD(overhead)
+		ownNotes = pyx.RoundN(pyx.Fl(float64(expand+notes)), 4).F
+	}
 	return pyx.Dict{
 		{K: "total_usd", V: pyx.RoundN(pyx.Fl(float64(DbSvStoryGet(display, "total_usd").(float64)+statedRouting)), 2).F},
+		{K: "own_notes_usd", V: ownNotes},
 		{K: "components_usd", V: parts}, {K: "routing_majority_period", V: period},
 		{K: "estimated_usd", V: pyx.RoundN(pyx.SumN(estimates...), 2).Value()},
 		{K: "routing_usd", V: pyx.RoundN(pyx.Fl(dbSvStoryFloatExc(pyx.DictGetOr(components, "routing_usd", int64(0)))), 2).F},

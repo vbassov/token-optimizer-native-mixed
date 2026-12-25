@@ -3,8 +3,7 @@ package analytics
 // db_statusbar.go: the status-bar cache files under <snapshot dir>/status-bar:
 // global.json (+ pending copies), session-<key>.session and the refresh lock.
 // No savings math here: unit statusbar-compute passes it in.
-// Mirrors _measure/status_bar_refresh.py (write_cache, read_cache, seed_legacy,
-// for_session), _measure/status_bar_lock.py and the _status_bar_* path helpers
+// Mirrors _measure/status_bar_refresh.py (write_cache, read_cache, for_session), _measure/status_bar_lock.py and the _status_bar_* path helpers
 // of _measure/dashboard.py.
 
 import (
@@ -31,7 +30,8 @@ import (
 )
 
 const (
-	dbSBSchema       = 1
+	dbSBSchema       = 1 // of the status-bar payload
+	dbSBCacheSchema  = 2 // of the savings cache: 2 = totals net of the plugin's own notes
 	dbSBRetention    = 30 * 24 * time.Hour
 	dbSBOrphanAge    = 24 * time.Hour
 	dbSBSessionReuse = 300 * time.Second
@@ -132,7 +132,8 @@ func dbSBStamp(data any) (float64, bool) {
 }
 
 // dbStatusBarReadCache is read_cache: the newest of global.json and the pending
-// copies, else the newest legacy per-session cache.
+// copies. A cache of another schema holds totals counted another way: it does not
+// exist, so the next status bar starts a refresh.
 func dbStatusBarReadCache(c *dbcore.Ctx) (pyx.Dict, bool) {
 	type candidate struct {
 		data            pyx.Dict
@@ -147,8 +148,9 @@ func dbStatusBarReadCache(c *dbcore.Ctx) (pyx.Dict, bool) {
 		if !ok || !isObj {
 			continue
 		}
+		schema, _ := dbcore.DbGet(data, "schema")
 		stamp, ok := dbSBStamp(data)
-		if !ok {
+		if n, isNum := pyx.NumOf(schema); !ok || !isNum || n.Float() != dbSBCacheSchema {
 			continue
 		}
 		cand := &candidate{data: data, stamp: stamp}
@@ -167,43 +169,10 @@ func dbStatusBarReadCache(c *dbcore.Ctx) (pyx.Dict, bool) {
 			best = cand
 		}
 	}
-	if best != nil {
-		return best.data, true
-	}
-	return dbSBSeedLegacy(c)
-}
-
-func dbSBSeedLegacy(c *dbcore.Ctx) (pyx.Dict, bool) {
-	var data pyx.Dict
-	var newest float64
-	for _, p := range dbSBList(dbSBDir(c), "", ".json") {
-		name := filepath.Base(p)
-		if name == "global.json" || strings.HasPrefix(name, "compactions-") {
-			continue
-		}
-		v, ok := dbSBLoad(p)
-		d, isObj := v.(pyx.Dict)
-		if !ok || !isObj {
-			continue
-		}
-		savings, _ := dbcore.DbGet(d, "savings")
-		stamp, hasStamp := dbSBStamp(d)
-		if _, isDict := savings.(pyx.Dict); !isDict || !hasStamp {
-			continue
-		}
-		if data == nil || stamp > newest {
-			data, newest = d, stamp
-		}
-	}
-	if data == nil {
+	if best == nil {
 		return nil, false
 	}
-	data = quality.JsonObjSet(data, "stale", true)
-	data = quality.JsonObjSet(data, "last_attempt", 0)
-	data = quality.JsonObjSet(data, "failures", 0)
-	data = quality.JsonObjSet(data, "refresh_failed", false)
-	_ = dbSBAtomicWrite(dbSBCachePath(c), data)
-	return data, true
+	return best.data, true
 }
 
 // dbSBFreshStamp keeps computed_at strictly increasing inside the 1 s tie window.
@@ -265,7 +234,7 @@ func dbStatusBarWriteCache(c *dbcore.Ctx, savings any, reason string, extras pyx
 		lastAttempt = dbcore.Epoch(c.Now())
 	}
 	data := pyx.Dict{
-		{K: "schema", V: dbSBSchema}, {K: "computed_at", V: computed}, {K: "savings", V: savings}, {K: "reason", V: friendly},
+		{K: "schema", V: dbSBCacheSchema}, {K: "computed_at", V: computed}, {K: "savings", V: savings}, {K: "reason", V: friendly},
 		{K: "stale", V: stale}, {K: "last_attempt", V: lastAttempt}, {K: "failures", V: failures},
 		{K: "refresh_failed", V: failed && failures >= 2 && !noSavings},
 	}

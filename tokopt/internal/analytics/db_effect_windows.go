@@ -37,8 +37,10 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"maps"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -65,7 +67,7 @@ func init() {
 }
 
 const (
-	dbEffectScannerVersion = 4
+	dbEffectScannerVersion = 5
 	dbEffectDefaultBudget  = 20.0 // DEFAULT_SCAN_BUDGET_S
 )
 
@@ -102,22 +104,39 @@ func dbEffectQuery(db *platform.SQLDB, q string, args ...any) [][]any {
 // DbEffectAttach is the session_effect half of headline.attach: summary(days), or
 // {"available": False, "reason": type(err).__name__} for an exception.
 func DbEffectAttach(c *dbcore.Ctx, days int) (res pyx.Dict) {
-	if x, raised := platform.CatchAs[dbcore.EffectRaise](func() { res = dbEffectSummary(c, days) }); raised {
+	if x, raised := platform.CatchAs[dbcore.EffectRaise](func() { res = dbEffectSummary(c, days, "") }); raised {
 		return pyx.Dict{{K: "available", V: false}, {K: "reason", V: x.Class}}
 	}
 	return res
 }
 
+// dbEffectOverheadOf is the overhead block of a savings summary's session_effect: what the
+// plugin's own notes cost in that window (empty when the effect is not available).
+func dbEffectOverheadOf(s pyx.Dict) pyx.Dict {
+	return dbSvStoryDict(DbSvStoryGet(dbSvStoryDict(DbSvStoryGet(s, "session_effect")), "overhead"))
+}
+
+// dbEffectNotesUSD splits the price of the plugin's own notes, both never negative: the
+// expand commands, and everything else a hook put into the context.
+func dbEffectNotesUSD(overhead pyx.Dict) (expand, notes float64) {
+	expand = max(0, dbSvStoryFloat(DbSvStoryGet(overhead, "expand_usd")))
+	return expand, max(0, float64(dbSvStoryFloat(DbSvStoryGet(overhead, "usd"))-expand))
+}
+
 // ---- summary ----------------------------------------------------------------------------
 
-// dbEffectSummary mirrors session_effect.summary(days): the window ending now (naive local).
-func dbEffectSummary(c *dbcore.Ctx, days int) pyx.Dict {
+// dbEffectSummary mirrors session_effect.summary(days, since): the window ending now (naive
+// local), days long or from since (a naive local ISO stamp) on.
+func dbEffectSummary(c *dbcore.Ctx, days int, since string) pyx.Dict {
 	if !settings.SsStructExists(c.TrendsDB) {
 		return pyx.Dict{{K: "available", V: false}, {K: "reason", V: "counted ledger is Claude Code only"}}
 	}
 	nowUS := DbSmallNaive(c).UnixMicro()
 	n := int64(max(1, days))
 	start, end := ledger.ColCtdISO(nowUS-n*86_400_000_000), ledger.ColCtdISO(nowUS)
+	if len(since) >= 10 {
+		start = since
+	}
 	budget := dbEffectDefaultBudget
 	if s := c.Getenv("TOKEN_OPTIMIZER_EFFECT_SCAN_BUDGET_S"); s != "" {
 		f, valid, sure := pyx.ParseFloatStr(s)
@@ -350,6 +369,7 @@ func dbEffectCompute(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, startTS
 		side = "COALESCE(is_sidechain,0)"
 	}
 	sessions := map[string]*dbEffectSession{}
+	models := map[string]bool{} // the models the window's parent sessions ran on
 	var order []string
 	for _, r := range dbEffectQuery(db, "SELECT session_uuid, jsonl_path, input_tokens, "+parent+", "+daily+", "+side+" FROM session_log") {
 		if !dbcore.PricingSQLTruthy(r[0]) {
@@ -366,7 +386,7 @@ func dbEffectCompute(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, startTS
 		if dbcore.PricingSQLTruthy(r[5]) {
 			continue
 		}
-		tokens, usd := dbEffectDayTraffic(c, dbEffectUsage(r[3], r[4]), startDay, endDay)
+		tokens, usd := dbEffectDayTraffic(c, dbEffectUsage(r[3], r[4]), startDay, endDay, models)
 		cur.traffic += tokens
 		cur.usd += usd
 		cur.side = false
@@ -526,6 +546,17 @@ func dbEffectCompute(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, startTS
 	if rateRR > 0 {
 		rrRate = rateRRUSD / float64(rateRR)
 	}
+	// A ledger with no priced removals prices the notes at the window's own models:
+	// they cost the same whether anything was saved or not.
+	if ohInjTok > 0 && (oneRate <= 0 || rrRate <= 0) {
+		input, read := dbEffectModelRates(c, models)
+		if oneRate <= 0 {
+			oneRate = input
+		}
+		if rrRate <= 0 {
+			rrRate = read
+		}
+	}
 	ohUSD := float64(ohInjTok)*oneRate + float64(ohRR)*rrRate
 	fleetOHUSD := float64(fOH)*oneRate + float64(fOHRR)*rrRate
 	fleetOH := fOH + fOHRR
@@ -613,10 +644,26 @@ func dbEffectCompute(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, startTS
 			{K: "expand_usd", V: pyx.RoundN(pyx.Fl(float64(ohExp)*oneRate+float64(ohExpRR)*rrRate), 6).Float()},
 			{K: "restore_tokens_not_netted", V: ohRestore},
 			{K: "sessions_scanned", V: ohScanned}, {K: "tier", V: "estimated"},
-			{K: "basis", V: "hook additionalContext starting with \"[Token Optimizer\", priced at the counted " +
-				"ledger's own average one-shot and reread rates"},
+			{K: "basis", V: "hook text starting with \"[Token Optimizer\" that the model read, priced at the counted " +
+				"ledger's own average one-shot and reread rates (at the window's models without one)"},
 		}},
 	}
+}
+
+// dbEffectModelRates is the mean input and cache-read price per token of the priced models.
+func dbEffectModelRates(c *dbcore.Ctx, models map[string]bool) (input, read float64) {
+	n := 0
+	for _, m := range slices.Sorted(maps.Keys(models)) {
+		if r := dbcore.PricingClassRates(c, m); r != nil {
+			input += r["fresh_input"]
+			read += r["cache_read"]
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, 0
+	}
+	return input / float64(n) / 1e6, read / float64(n) / 1e6
 }
 
 // dbEffectColumns is {row[1] for row in PRAGMA table_info(table)}.
@@ -681,8 +728,8 @@ func dbEffectUsage(own, merged any) any {
 }
 
 // dbEffectDayTraffic is _day_traffic(usage, start_day, end_day, price): parent tokens and
-// dollars on the window's days.
-func dbEffectDayTraffic(c *dbcore.Ctx, usage any, startDay, endDay string) (int64, float64) {
+// dollars on the window's days. The models of those days are added to seen.
+func dbEffectDayTraffic(c *dbcore.Ctx, usage any, startDay, endDay string, seen map[string]bool) (int64, float64) {
 	u, ok := usage.(pyx.Dict)
 	if !ok {
 		return 0, 0.0
@@ -699,6 +746,7 @@ func dbEffectDayTraffic(c *dbcore.Ctx, usage any, startDay, endDay string) (int6
 			if !ok {
 				continue
 			}
+			seen[m.K] = true
 			for _, k := range []string{"fresh_input", "cache_create", "cache_read", "output"} {
 				tokens += max(0, dbEffectInt(pyx.DictGetOr(bucket, k, nil)))
 			}
@@ -774,7 +822,9 @@ type dbEffectEv struct {
 }
 
 // dbEffectEvidence mirrors _evidence(conn, paths, budget_s): cached rows per (size, mtime,
-// scanner version), new or changed transcripts scanned until the budget runs out.
+// scanner version), new or changed transcripts scanned until the budget runs out. A changed
+// transcript the budget did not reach, and a deleted one, keep their last stored scan: notes
+// that were paid for stay paid for.
 func dbEffectEvidence(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, paths []string, budget float64) map[string]*dbEffectEv {
 	cached := map[string][]any{}
 	_, err := db.Exec("CREATE TABLE IF NOT EXISTS to_session_evidence (" +
@@ -806,17 +856,21 @@ func dbEffectEvidence(c *dbcore.Ctx, e *store.ColEnv, db *platform.SQLDB, paths 
 	var pending []pend
 	deadline := ledger.Monotonic(e) + budget
 	for _, p := range paths {
+		row, known := cached[p]
+		if known {
+			var days any
+			if days, known = dbEffectCachedDays(row[6]); known {
+				out[p] = &dbEffectEv{row[3], row[4], row[5], days}
+			}
+		}
 		st, err := os.Stat(p)
 		if err != nil {
 			continue
 		}
 		size, mtime := st.Size(), keepwarm.ColStatMtime(st)
-		if row, ok := cached[p]; ok && dbEffectEqInt(row[0], size) && dbEffectEqFloat(row[1], mtime) &&
+		if known && dbEffectEqInt(row[0], size) && dbEffectEqFloat(row[1], mtime) &&
 			dbEffectEqInt(row[2], dbEffectScannerVersion) && !ledger.ColTSNeedsResume(p) {
-			if days, ok := dbEffectCachedDays(row[6]); ok {
-				out[p] = &dbEffectEv{row[3], row[4], row[5], days}
-				continue
-			}
+			continue
 		}
 		pending = append(pending, pend{p, size, mtime})
 	}
@@ -905,8 +959,11 @@ var (
 		`+[A-Za-z0-9_-]+` + dbEffectUWS + `+)?expand` + dbEffectUWS + `+[A-Za-z0-9_-]+(?:` + dbEffectUWS + `|\z)`)
 )
 
-var dbEffectRestorePrefixes = []string{"[Token Optimizer] Post-compact recovery",
-	"[Token Optimizer] Cross-session checkpoint", "[Token Optimizer] Cold-resume lean"}
+// dbEffectRestorePrefix starts the one note whose own credit already pays for it.
+const dbEffectRestorePrefix = "[Token Optimizer] Cold-resume lean"
+
+// dbEffectPlainEvents are the hook events whose plain printed text the model reads.
+var dbEffectPlainEvents = map[string]bool{"SessionStart": true, "UserPromptSubmit": true}
 
 type dbEffectScanOut struct {
 	markers, injections, restore int64
@@ -1122,21 +1179,16 @@ func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[st
 		case bytes.Contains(line, []byte(`"compact_boundary"`)):
 			active, unseen, activeExp, unseenExp = 0, 0, 0, 0
 		case bytes.Contains(line, marker) && bytes.Contains(line, []byte(`"attachment"`)):
-			text, ok := dbEffectInjection(line)
+			text, read, ok := dbEffectInjection(line)
 			if !ok {
 				break
 			}
 			out.markers++
-			if !bytes.Contains(line, []byte(`"hook_additional_context"`)) {
+			if !read {
 				break // shown to the user, not sent to the model
 			}
 			tokens := collect.TailTokensFromBytes(int64(len(text)))
-			lead := pyx.StripSpaceLeft(text)
-			restore := false
-			for _, p := range dbEffectRestorePrefixes {
-				restore = restore || strings.HasPrefix(lead, p)
-			}
-			if restore {
+			if strings.HasPrefix(pyx.StripSpaceLeft(text), dbEffectRestorePrefix) {
 				out.restore += tokens
 				break
 			}
@@ -1172,22 +1224,32 @@ func dbEffectScanLine(line []byte, out *dbEffectScanOut, seen, expandSeen map[st
 }
 
 // dbEffectInjection is _injection_text(json.loads(line).get('attachment')): TO's own
-// injected text; ok=false for None (or the ValueError / AttributeError the scan swallows).
-func dbEffectInjection(line []byte) (string, bool) {
+// injected text and whether the model reads it; ok=false for None (or the ValueError /
+// AttributeError the scan swallows).
+func dbEffectInjection(line []byte) (text string, read, ok bool) {
 	v, ok := dbEffectLoads(line)
 	if !ok {
-		return "", false
+		return "", false, false
 	}
 	obj, ok := v.(pyx.Dict)
 	if !ok {
-		return "", false
+		return "", false, false
 	}
 	att, ok := pyx.DictGetOr(obj, "attachment", nil).(pyx.Dict)
 	if !ok {
-		return "", false
+		return "", false, false
 	}
-	if t := pyx.DictGetOr(att, "type", nil); !dbEffectIsStr(t, "hook_additional_context") && !dbEffectIsStr(t, "hook_system_message") {
-		return "", false
+	switch t, _ := pyx.DictGetOr(att, "type", nil).(string); t {
+	case "hook_additional_context":
+		read = true
+	case "hook_success":
+		event, _ := pyx.DictGetOr(att, "hookEvent", nil).(string)
+		if read = dbEffectPlainEvents[event]; !read {
+			return "", false, false
+		}
+	case "hook_system_message":
+	default:
+		return "", false, false
 	}
 	content := pyx.DictGetOr(att, "content", nil)
 	parts, isList := content.([]any)
@@ -1201,9 +1263,9 @@ func dbEffectInjection(line []byte) (string, bool) {
 		}
 	}
 	if len(hits) == 0 {
-		return "", false
+		return "", false, false
 	}
-	return strings.Join(hits, "\n"), true
+	return strings.Join(hits, "\n"), read, true
 }
 
 // dbEffectExpand is the scan's `... expand <id>` branch: each new Bash tool_use whose

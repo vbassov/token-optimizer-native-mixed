@@ -100,7 +100,10 @@ func money(x float64) string {
 	if x > 0 && x < 0.01 {
 		return "<$0.01"
 	}
-	return fmt.Sprintf("$%.2f", x)
+	if x <= -0.005 {
+		return fmt.Sprintf("-$%.2f", -x)
+	}
+	return fmt.Sprintf("$%.2f", math.Abs(x))
 }
 func qty(x float64) string {
 	if x >= 1e6 {
@@ -166,7 +169,7 @@ func build(d obj) page {
 	p.Generated = strings.ReplaceAll(strings.Split(p.Generated, ".")[0], "T", " ")
 	p.history(d, anchor)
 	s, q := sub(d, "savings"), sub(d, "quality")
-	saved := num(s, "overall_headline.usd", "counted_headline.usd", "since_install.total_usd")
+	saved := num(s, "overall_headline.usd", "since_install.total_usd", "counted_headline.usd")
 	gain := num(s, "capacity_gain.pct")
 	if spent := num(s, "since_install.spend_usd"); spent > 0 && !math.IsNaN(saved) {
 		gain = 100 * saved / spent
@@ -176,6 +179,10 @@ func build(d obj) page {
 		p.Gain = fmt.Sprintf("%.6f", gain)
 		hours = "≈ " + f(168*gain/100) + " extra hours per week"
 		extra = "+" + pct(gain)
+		if gain < 0 { // a net loss: the plugin cost more than it saved
+			hours = "≈ " + f(-168*gain/100) + " fewer hours per week"
+			extra = "-" + pct(-gain)
+		}
 	}
 	cost := func(i int) float64 {
 		if i >= len(p.Days) {
@@ -226,7 +233,7 @@ func build(d obj) page {
 			}
 		}
 		p.Meters = append(p.Meters, bar([]string{"5 hours", "Weekly"}[i], used, k))
-		if i == 1 && used >= 0 && gain >= 0 {
+		if i == 1 && used >= 0 && !math.IsNaN(gain) {
 			p.Weekly += "This week · " + pct(used) + " used · without Token Optimizer ≈ " + pct(used*(1+gain/100))
 		}
 	}

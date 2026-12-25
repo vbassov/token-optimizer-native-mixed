@@ -50,7 +50,11 @@ func RunCountedTotal(args []string) int {
 			if !isNum {
 				pyx.Fail("counted_total_amount_type")
 			}
-			return "$" + prompt.Commas(strconv.FormatFloat(n.Float(), 'f', 2, 64))
+			sign, f := "", n.Float()
+			if f < 0 {
+				sign, f = "-", -f
+			}
+			return sign + "$" + prompt.Commas(strconv.FormatFloat(f, 'f', 2, 64))
 		}
 		display, _ := analytics.DbSvStoryGet(data, "display").(pyx.Dict)
 		line, _ := analytics.DbSvStoryGet(display, "long").(string)

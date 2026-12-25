@@ -126,8 +126,8 @@ func (s avPilotSplitT) parts() pyx.Dict {
 		{K: "routing_usd", V: s.value(s.route)}}
 }
 
-// avPilotSplit is _floor_saved(_split_amounts(measured, estimated, routing)):
-// cent-rounded parts whose sum is the rounded exact total.
+// avPilotSplit is _split_amounts(measured, estimated, routing): cent-rounded parts whose
+// sum is the rounded exact total, below zero for a net loss.
 func avPilotSplit(measured, estimated, routing float64) avPilotSplitT {
 	var exact [3]*big.Rat
 	sum := new(big.Rat)
@@ -165,12 +165,8 @@ func avPilotSplit(measured, estimated, routing float64) avPilotSplitT {
 	for _, i := range order[:max(0, min(left, 3))] {
 		cents[i]++
 	}
-	out := avPilotSplitT{ok: true, saved: float64(target) / 100, measured: float64(cents[0]) / 100,
+	return avPilotSplitT{ok: true, saved: float64(target) / 100, measured: float64(cents[0]) / 100,
 		estimated: float64(cents[1]) / 100, route: float64(cents[2]) / 100}
-	if out.saved < 0 {
-		out.saved = 0
-	}
-	return out
 }
 
 // avPilotSum is sum(_num(v) for v in d.values()).
@@ -254,12 +250,7 @@ func avPilotWindow(data pyx.Dict) avPilotSplitT {
 	if !ok {
 		return avPilotSplitT{}
 	}
-	routing := avPilotDict(pyx.DictGetOr(data, "model_routing", nil))
-	credit := 0.0
-	if !avPilotBlocked(routing) {
-		credit = avPilotNum(pyx.DictGetOr(routing, "realized_cost_usd", nil))
-	}
-	return avPilotSplit(measured, estimated, credit)
+	return avPilotSplit(measured, estimated, analytics.DbSvStoryRoutingUSD(data))
 }
 
 // avPilotSinceInstall is _since_install(data).
@@ -400,15 +391,16 @@ func avPilotTidyText(v any) string {
 
 // avPilotWeeklyLimit is _weekly_limit(data): the dashboard weekly-limit card's figure
 // (weekly_limit_card.js) from the same savings payload, nil for None. Saved is the hero's
-// stored since-install balance (overall_headline.usd) when positive, else
-// since_install.total_usd; spend is since_install.spend_usd.
+// stored since-install balance (overall_headline.usd), else since_install.total_usd; spend
+// is since_install.spend_usd. A net loss has no card.
 func avPilotWeeklyLimit(data pyx.Dict) any {
 	since := avPilotDict(pyx.DictGetOr(data, "since_install", nil))
 	headline := avPilotDict(pyx.DictGetOr(data, "overall_headline", nil))
-	saved := avPilotFiniteNum(pyx.DictGetOr(headline, "usd", nil))
-	if saved <= 0 {
-		saved = avPilotFiniteNum(pyx.DictGetOr(since, "total_usd", nil))
+	stored := pyx.DictGetOr(headline, "usd", nil)
+	if stored == nil {
+		stored = pyx.DictGetOr(since, "total_usd", nil)
 	}
+	saved := avPilotFiniteNum(stored)
 	spend := avPilotFiniteNum(pyx.DictGetOr(since, "spend_usd", nil))
 	if !(saved > 0 && spend > 0) {
 		return nil
@@ -626,7 +618,11 @@ func avPilotRender(report pyx.Dict) []string {
 		if v == nil {
 			return "", false
 		}
-		return "$" + analytics.AvCommaFixed(avPilotNum(v), 2), true
+		f := avPilotNum(v)
+		if f < 0 {
+			return "-$" + analytics.AvCommaFixed(-f, 2), true
+		}
+		return "$" + analytics.AvCommaFixed(f, 2), true
 	}
 	signed := func(v any) string {
 		n, _ := v.(int64)

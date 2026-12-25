@@ -17,7 +17,7 @@ is a wish.
 
 | # | Rule | Enforced by |
 |---|---|---|
-| R1 | **One action headline.** The monthly total is logged actions, write-class premium, repeat reads and eligible estimates. Routing is separate. | `test_action_savings_components.py` |
+| R1 | **One action headline.** The monthly total is logged actions, write-class premium, repeat reads and eligible estimates, minus what Token Optimizer's own notes cost. Routing is separate. | `test_action_savings_components.py` |
 | R2 | **Parts add up to the total, to the cent.** Round once (largest remainder), never each part on its own. | `test_savings_display_cents.py` |
 | R3 | **What-ifs stay outside.** "Could save" items, cache drops and the routing what-if are never in the headline. | `test_action_savings_components.py`, `test_opportunity_routing_split.py` |
 | R4 | **Since install separates evidence.** Show measured and estimated action savings separately, with stated-baseline routing in its own estimated band. | `test_since_install_all_in.py` |
@@ -57,7 +57,15 @@ is a wish.
 Built by `_action_savings_components` for a window of N days (30 by default). Shown in
 the CLI and dashboard under `Last 30 days` for the default window. The dashboard
 shows its period routing estimate in the fold and includes it in the displayed
-period amount. The legacy status headline uses the action total.
+period amount, and so do the status bar, `tokopt pilot-report` and the last line of
+`tokopt savings` when there is a routing saving: the same period shows one figure
+everywhere.
+
+**Token Optimizer's own cost comes off the total, once.** Text its hooks add to your
+context costs tokens when it is sent and again each time it is re-read, until the next
+compaction. The whole of it is subtracted (`expand_overhead` and `injected_context` in
+section 3.4), in dollars and in the token headline. The total has no floor: when the
+notes cost more than was saved, it shows as a net cost, not as $0.
 
 ### 3.1 Logged actions (measured)
 
@@ -166,6 +174,7 @@ Each key below is one line in the report. All are priced at the window's input-r
 | `autocompact_window_estimated` | Earlier auto-compact, net and signed. Credits removed context on later reads, capped by the user's median continuation and 10 turns, and subtracts a pessimistic estimate of the compaction request, summary output and rebuild. Only automatic boundaries attributable to an approved earlier window qualify. |
 | `mod_fresh_estimated` | Start-fresh actions taken from the Claude Code mod. The dropped old context (less the handoff) is priced at the cache-read rate for a continuation estimated from your own earlier sessions (cohort median, capped at 10 turns, needs a cohort of 5). Counted as 0 when `handover_rerun` is already positive, so the two overlapping counterfactuals are never stacked. |
 | `expand_overhead` | Estimated expansion-command and reread overhead, subtracted from action savings. |
+| `injected_context` | What Token Optimizer's other notes cost: every text a hook put into the context that starts with `[Token Optimizer` and that the model read (`additionalContext`, and the plain text of SessionStart and UserPromptSubmit hooks), plus its rereads until the next compaction. Priced at the counted ledger's average one-shot and reread rates, or at the window's models when the ledger has none. Always zero or negative. The cold-resume lean note is left out: `resume_lean_verified` already pays for it. Notes inside subagent transcripts are not scanned, so the cost is understated there |
 | `behavioral_estimate` | One more loop span avoided per caught loop |
 | `mcp_cap_estimated` | Unsupported flat cap estimate, excluded from totals. |
 | `handover_rerun` | Re-work avoided by a continuity handover, from your own session cohorts |
@@ -222,6 +231,12 @@ depend on the mix across the whole window, so each close is a cumulative balance
 The headline reads the latest one. Rises apply on refresh. Lower readings are
 held during a recheck and can replace the stored balance through a named
 correction. Plan-window figures still use their own reset boundaries.
+
+The balance is net of Token Optimizer's own notes. New note costs lower it at the next
+refresh, without the hold, and it can go below zero: then it reads "Net cost $X since
+install". While the notes could not be read, nothing is recorded. A balance stored before
+the notes were subtracted is not shown; the first refresh restates it once and records a
+correction that says why.
 
 **Weekly limit card.** The dashboard turns that same since-install total into how much longer a
 weekly limit lasts. Extra work that fits in the same limit = saved since install ÷ what the same
@@ -490,6 +505,8 @@ correction when first booked. Each decrease records the previous value, the
 revised value and the reason. The headline shows the most recent correction
 for 14 days, and `tokopt counted-total` lists counted corrections for 90
 days. The subtotal and the all-in balance have separate correction histories.
+This subtotal counts removals only; Token Optimizer's own notes come off the all-in
+balance (section 4), not off it.
 
 ### 11.2 Apply safe savings and compact-window advice (lane B)
 The plan uses recent use, age and the user's request mix; changes require an explicit approval and have an undo receipt. A compact-window recommendation requires a 1M window, enough long sessions and positive net savings after compaction costs. An environment override blocks the recommendation.

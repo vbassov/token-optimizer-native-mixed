@@ -135,6 +135,8 @@ func (p *page) history(d obj, anchor time.Time) {
 		if size == 30 {
 			if saved := num(d, "savings.savings_headline.usd_30d"); saved >= 0 {
 				w.Hint = "Saved " + money(saved) + " of " + money(sum+saved)
+			} else if saved < 0 {
+				w.Hint = "Net cost " + money(-saved)
 			}
 		}
 		models := map[string]float64{}

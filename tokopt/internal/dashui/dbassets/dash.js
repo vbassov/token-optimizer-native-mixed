@@ -200,14 +200,15 @@ async function update() {
   refreshing=true
   try {
     const {savings:s,runway,cache_health:cache}=await request('/api/savings')
-    const saved=s?.overall_headline?.usd??s?.counted_headline?.usd??s?.since_install?.total_usd
-    if(Number.isFinite(saved)) $('[data-stat=save]').textContent='$'+saved.toFixed(2)
-    if(Number.isFinite(s?.savings_headline?.usd_30d)) $('[data-stat=save] + small').textContent='$'+s.savings_headline.usd_30d.toFixed(2)+' in the last 30 days'
+    const usd=x=>(x<=-.005?'-$':'$')+Math.abs(x).toFixed(2)
+    const saved=s?.overall_headline?.usd??s?.since_install?.total_usd??s?.counted_headline?.usd
+    if(Number.isFinite(saved)) $('[data-stat=save]').textContent=usd(saved)
+    if(Number.isFinite(s?.savings_headline?.usd_30d)) $('[data-stat=save] + small').textContent=usd(s.savings_headline.usd_30d)+' in the last 30 days'
     const gain=Number.isFinite(saved) && s?.since_install?.spend_usd>0 ? 100*saved/s.since_install.spend_usd : s?.capacity_gain?.pct
     if(Number.isFinite(gain)) {
       $('#weekly').dataset.gain=gain
-      $('[data-stat=bolt]').textContent='+'+Math.round(gain)+'%'
-      $('[data-stat=bolt] + small').textContent='≈ '+Math.round(1.68*gain)+' extra hours per week'
+      $('[data-stat=bolt]').textContent=(gain<0?'-':'+')+Math.round(Math.abs(gain))+'%'
+      $('[data-stat=bolt] + small').textContent='≈ '+Math.round(1.68*Math.abs(gain))+(gain<0?' fewer':' extra')+' hours per week'
     }
     for(const el of all('[data-meter]')) {
       const k=el.dataset.meter

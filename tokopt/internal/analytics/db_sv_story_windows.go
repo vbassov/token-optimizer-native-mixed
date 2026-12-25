@@ -191,7 +191,8 @@ func dbSvStoryVerbosityLogged(s pyx.Dict) pyx.Num {
 
 // ---- headline.token_headline ---------------------------------------------------------------
 
-// DbSvStoryTokenHeadline mirrors headline.token_headline(summary).
+// DbSvStoryTokenHeadline mirrors headline.token_headline(summary). The plugin's own notes
+// (session_effect.overhead) are taken off, so the counts can be negative.
 func DbSvStoryTokenHeadline(s pyx.Dict) pyx.Dict {
 	var verbosity int64
 	for _, kv := range dbSvStoryDict(DbSvStoryGet(s, "by_category")) {
@@ -201,7 +202,9 @@ func DbSvStoryTokenHeadline(s pyx.Dict) pyx.Dict {
 		}
 		verbosity = pyx.AddN(pyx.I(verbosity), pyx.I(max(0, dbSvStoryNumber(DbSvStoryGet(row, "tokens_saved"))))).I
 	}
-	removed := max(0, pyx.SubN(pyx.I(dbSvStoryNumber(DbSvStoryGet(s, "total_tokens"))), pyx.I(verbosity)).I)
+	overhead := dbEffectOverheadOf(s)
+	removed := pyx.SubN(pyx.I(dbSvStoryNumber(DbSvStoryGet(s, "total_tokens"))), pyx.I(verbosity)).I
+	removed = pyx.SubN(pyx.I(removed), pyx.I(dbSvStoryNumber(DbSvStoryGet(overhead, "injected_tokens")))).I
 	parts := map[string]int64{}
 	for _, name := range []string{"hint_followed", "resume_lean_verified"} {
 		pool := DbSvStoryGet(s, name)
@@ -216,7 +219,6 @@ func DbSvStoryTokenHeadline(s pyx.Dict) pyx.Dict {
 			removed = pyx.AddN(pyx.I(removed), pyx.I(parts[name])).I
 		}
 	}
-	output := int64(0)
 	reload := parts["resume_lean_verified"]
 	counted := dbSvStoryDict(DbSvStoryGet(s, "counted_period"))
 	available := pyx.PtQTruthy(DbSvStoryGet(counted, "available"))
@@ -224,6 +226,7 @@ func DbSvStoryTokenHeadline(s pyx.Dict) pyx.Dict {
 	if available {
 		reread = dbSvStoryNumber(DbSvStoryGet(counted, "reread_tokens"))
 	}
+	reread = pyx.SubN(pyx.I(reread), pyx.I(dbSvStoryNumber(DbSvStoryGet(overhead, "reread_tokens")))).I
 	ifAvail := func(k string) any {
 		if available {
 			return DbSvStoryGet(counted, k)
@@ -236,10 +239,10 @@ func DbSvStoryTokenHeadline(s pyx.Dict) pyx.Dict {
 	}
 	return pyx.Dict{
 		{K: "removed_tokens", V: removed}, {K: "reread_tokens", V: reread},
-		{K: "context_removed_tokens", V: max(0, removed-output-reload)},
-		{K: "output_not_generated_tokens", V: min(output, removed)},
-		{K: "reload_avoided_tokens", V: min(reload, max(0, removed-output))},
-		{K: "total_tokens", V: max(0, pyx.AddN(pyx.I(removed), pyx.I(reread)).I)}, {K: "reread_available", V: available},
+		{K: "context_removed_tokens", V: removed - reload},
+		{K: "output_not_generated_tokens", V: int64(0)},
+		{K: "reload_avoided_tokens", V: reload},
+		{K: "total_tokens", V: pyx.AddN(pyx.I(removed), pyx.I(reread)).I}, {K: "reread_available", V: available},
 		{K: "removed_priced_tokens", V: priced},
 		{K: "removed_usd", V: ifAvail("oneshot_usd")},
 		{K: "reread_usd", V: ifAvail("reread_usd")},
@@ -267,7 +270,9 @@ var dbSvStoryZeroEstimates = map[string]bool{
 	"checkpoint_restore_estimated": true,
 }
 
-// DbSvStoryAction mirrors savings._action_savings_components(summary, reread).
+// DbSvStoryAction mirrors savings._action_savings_components(summary, reread). The total is
+// signed: what the plugin's own notes cost comes off it whole, once (expand_overhead plus
+// injected_context), and a net loss stays a loss.
 func DbSvStoryAction(s pyx.Dict, rereadV any) pyx.Dict {
 	type est struct {
 		k string
@@ -305,9 +310,10 @@ func DbSvStoryAction(s pyx.Dict, rereadV any) pyx.Dict {
 			set(key, dbSvStoryFloat(DbSvStoryGet(d, "cost_saved_usd")))
 		}
 	}
-	overhead := dbSvStoryDict(DbSvStoryGet(dbSvStoryDict(DbSvStoryGet(s, "session_effect")), "overhead"))
+	expand, notes := dbEffectNotesUSD(dbEffectOverheadOf(s))
 	set("mod_fresh_estimated", dbSvEstModFreshAdditive(DbSvStoryGet(s, "mod_fresh_estimated"), DbSvStoryGet(s, "handover_rerun")))
-	set("expand_overhead", -pyx.MaxN(pyx.Fl(0.0), pyx.Fl(dbSvStoryFloat(DbSvStoryGet(overhead, "expand_usd")))).F)
+	set("expand_overhead", 0-expand)
+	set("injected_context", 0-notes)
 	set("hint_followed", dbSvStoryFloat(pyx.DictGetOr(dbSvStoryDict(DbSvStoryGet(s, "hint_followed")), "cost_saved_usd", int64(0))))
 
 	logged := pyx.SubN(pyx.Fl(dbSvStoryFloat(pyx.DictGetOr(s, "total_cost_usd", int64(0)))), dbSvStoryVerbosityLogged(s)).F
@@ -343,10 +349,6 @@ func DbSvStoryAction(s pyx.Dict, rereadV any) pyx.Dict {
 	if premium != 0 {
 		premiumEvents = dbSvStoryInt(pyx.DictGetOr(reread, "oneshot_class_events", int64(0)))
 	}
-	total := 0.0
-	if net > 0.0 {
-		total = net
-	}
 	return pyx.Dict{
 		{K: "logged_usd", V: logged},
 		{K: "class_premium_usd", V: premium},
@@ -363,16 +365,15 @@ func DbSvStoryAction(s pyx.Dict, rereadV any) pyx.Dict {
 		{K: "estimates_usd", V: estObj},
 		{K: "estimated_usd", V: estimated},
 		{K: "net_total_usd", V: net},
-		{K: "total_usd", V: total},
-		{K: "total_clamped", V: net < 0},
-		{K: "display", V: DbSvStoryDisplay(logged, 0.0, 0.0, repeat, estObj, net < 0, premium)},
+		{K: "total_usd", V: net},
+		{K: "display", V: DbSvStoryDisplay(logged, 0.0, 0.0, repeat, estObj, premium)},
 	}
 }
 
 // DbSvStoryDisplay mirrors _action_savings_display(logged, routing_measured,
-// routing_estimated, repeat_reads, estimates, total_clamped, class_premium).
+// routing_estimated, repeat_reads, estimates, class_premium).
 func DbSvStoryDisplay(logged, routingMeasured, routingEstimated, repeat float64, estimates pyx.Dict,
-	clamped bool, premium float64) pyx.Dict {
+	premium float64) pyx.Dict {
 	names := []string{"logged", "class_premium", "routing_measured", "routing_estimated", "reread"}
 	values := []float64{logged, premium, routingMeasured, routingEstimated, repeat} // class_premium or 0.0
 	for _, kv := range estimates {
@@ -380,9 +381,6 @@ func DbSvStoryDisplay(logged, routingMeasured, routingEstimated, repeat float64,
 		values = append(values, kv.V.(float64))
 	}
 	parts, total := dbSvStoryAllocateCents(values)
-	if clamped {
-		total = 0
-	}
 	var comps, compsUSD, ests, estsUSD pyx.Dict
 	comps, compsUSD, ests, estsUSD = pyx.Dict{}, pyx.Dict{}, pyx.Dict{}, pyx.Dict{}
 	for i, name := range names {
@@ -491,9 +489,6 @@ func dbSvStoryUSD(v any) (float64, bool) {
 	return f, true
 }
 
-// dbSvStoryCount is savings_headline._count(v).
-func dbSvStoryCount(v any) int64 { return max(0, dbSvStoryNumber(v)) }
-
 // dbSvStoryGrouped is "{:,.0f}" / "{:,.1f}"-style text: the fixed-point digits with comma
 // thousands separators (Python's float formatting rounds half to even on the exact value,
 // as strconv does).
@@ -533,10 +528,16 @@ func dbSvStoryTokenText(n int64) string {
 	return dbSvStoryGrouped(v, 0)
 }
 
-// dbSvStoryHeadlineDisplay mirrors savings_headline._display(usd_30d, None, tokens_30d, url).
+// dbSvStoryHeadlineDisplay mirrors savings_headline._display(usd_30d, None, tokens_30d, url),
+// except that a net loss of a dollar or more reads as the loss it is.
 func dbSvStoryHeadlineDisplay(usd float64, tokens int64, url string) any {
 	var kind, short, long string
 	switch {
+	case usd <= -1:
+		kind = "30d"
+		amount := "$" + dbSvStoryGrouped(-usd, 0)
+		short = "Net cost " + amount + " in the last 30 days"
+		long = amount + " net cost in the last 30 days"
 	case usd >= 60.0:
 		kind = "30d"
 		amount := "$" + dbSvStoryGrouped(usd, 0)
@@ -557,6 +558,25 @@ func dbSvStoryHeadlineDisplay(usd float64, tokens int64, url string) any {
 	return pyx.Dict{{K: "kind", V: kind}, {K: "short", V: short}, {K: "long", V: long}, {K: "url", V: url}}
 }
 
+// DbSvStoryRoutingUSD is the model-routing saving a period total adds to the action total:
+// never negative (a dearer model is the user's choice), and 0 while routing is pending or
+// unavailable.
+func DbSvStoryRoutingUSD(s pyx.Dict) float64 {
+	routing, _ := DbSvStoryGet(s, "model_routing").(pyx.Dict)
+	if ev := DbSvStoryGet(routing, "evidence"); ev == "pending" || ev == "unavailable" {
+		return 0
+	}
+	usd, _ := dbSvStoryUSD(DbSvStoryGet(routing, "realized_cost_usd"))
+	return max(0, usd)
+}
+
+// DbSvStoryPeriodUSD is the one total of a period every surface shows: the signed action
+// total plus the routing saving.
+func DbSvStoryPeriodUSD(s, action pyx.Dict) float64 {
+	usd, _ := dbSvStoryUSD(DbSvStoryGet(action, "total_usd"))
+	return float64(usd + DbSvStoryRoutingUSD(s))
+}
+
 // dbSvStoryHeadline mirrors savings_headline.build(summary) on the dashboard payload (it has
 // no runway key yet).
 func dbSvStoryHeadline(s pyx.Dict) pyx.Dict {
@@ -568,25 +588,8 @@ func dbSvStoryHeadline(s pyx.Dict) pyx.Dict {
 	if !isDict {
 		headline = pyx.Dict{}
 	}
-	realized, has := 0.0, false
-	if routing, isDict := DbSvStoryGet(s, "model_routing").(pyx.Dict); isDict {
-		realized, has = dbSvStoryUSD(DbSvStoryGet(routing, "realized_cost_usd"))
-	}
-	if !has {
-		realized, has = dbSvStoryUSD(DbSvStoryGet(action, "routing_usd"))
-	}
-	usd, ok := dbSvStoryUSD(DbSvStoryGet(action, "total_usd"))
-	if !ok || usd == 0 {
-		usd = 0.0
-	}
-	if has && realized > 0 {
-		base := usd
-		if net, ok := dbSvStoryUSD(DbSvStoryGet(action, "net_total_usd")); ok {
-			base = net
-		}
-		usd = pyx.MaxN(pyx.Fl(0.0), pyx.Fl(float64(base+realized))).F
-	}
-	tokens := dbSvStoryCount(DbSvStoryGet(headline, "total_tokens"))
+	usd := DbSvStoryPeriodUSD(s, action)
+	tokens := dbSvStoryNumber(DbSvStoryGet(headline, "total_tokens"))
 	return pyx.Dict{
 		{K: "label", V: "last 30 days"},
 		{K: "usd_30d", V: usd},
