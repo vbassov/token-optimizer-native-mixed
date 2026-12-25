@@ -117,6 +117,14 @@ func TestInProject(t *testing.T) {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
+	home, _ := testkit.Isolate(t)
+	under := pyx.Dict{{K: "project_cwd", V: filepath.Join(home, "app")}, {K: "modified_files", V: mod(filepath.Join(home, "app", "a.go"))}}
+	if UpsInProject(under, home) || UpsInProject(under, filepath.VolumeName(home)+`\`) {
+		t.Error("a project under the home folder counts as the home folder's")
+	}
+	if !UpsInProject(pyx.Dict{{K: "project_cwd", V: home}}, home) {
+		t.Error("a session launched in the home folder is not its own project's")
+	}
 }
 
 func ckResult(id, text string, failed bool) [2]any {

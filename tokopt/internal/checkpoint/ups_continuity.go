@@ -132,7 +132,8 @@ func UpsSidecarPaths(sidecar pyx.Dict, strictList bool) []string {
 // recorded launch directory decides: the same one belongs, and one inside the
 // other does when the session touched a file under cwd. A checkpoint without
 // that record belongs where its edits are, or its reads when it edited nothing:
-// reading a file of another project is not work on it.
+// reading a file of another project is not work on it. The home folder and
+// what is above it hold every project, so there only the launch directory counts.
 func UpsInProject(sidecar pyx.Dict, cwd string) bool {
 	if cwd == "" || sidecar == nil {
 		return false
@@ -154,6 +155,13 @@ func UpsInProject(sidecar pyx.Dict, cwd string) bool {
 		}
 	} else if edited, _ := pyx.DictGetOr(sidecar, "modified_files", nil).([]any); len(edited) > 0 {
 		paths = UpsSidecarPaths(pyx.Dict{{K: "modified_files", V: edited}}, false)
+	}
+	if home, ok := platform.UserHome(); ok {
+		for _, r := range roots {
+			if strings.HasPrefix(UpsNormPath(home)+"/", r+"/") {
+				return false
+			}
+		}
 	}
 	for _, p := range paths {
 		np := UpsNormPath(p)
