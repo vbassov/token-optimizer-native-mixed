@@ -59,7 +59,7 @@ func V5WelcomeText(c *settings.SsCtx) string {
 		"  - Session metrics and trends (trends.db)",
 		"  - Checkpoint snapshots with truncated conversation context",
 		"  - Quality score cache",
-		"  - Tool output archives (auto-deleted after 24h)",
+		"  - Tool output archives (auto-deleted after 7 days)",
 		"  - Per-session file read cache (kept until read-cache-clear removes it)",
 		"",
 		"No telemetry. Network use: installs and updates download the plugin and its tokopt binary from GitHub;",

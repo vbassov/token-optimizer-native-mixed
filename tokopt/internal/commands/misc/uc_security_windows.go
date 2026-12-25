@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/analytics"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/posttool"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/hooks/sessionstart"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
@@ -178,7 +179,7 @@ func ucSecurityReport(c *settings.SsCtx, asJSON bool) {
 		{K: "checkpoint_days", V: quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_DAYS", 7)},
 		{K: "checkpoint_max", V: quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_CHECKPOINT_RETENTION_MAX", 400)},
 		{K: "quality_cache_days", V: unlimited(quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_QUALITY_CACHE_RETENTION_DAYS", 7), "unlimited")},
-		{K: "archive_hours", V: quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", 24)},
+		{K: "archive_hours", V: quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_ARCHIVE_RETENTION_HOURS", posttool.ArchiveRetentionHours)},
 		{K: "trends_days", V: unlimited(quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_TRENDS_RETENTION_DAYS", 0), "unlimited")},
 		{K: "session_store_hours", V: store.PtStoreRetentionHours()},
 		{K: "checkpoint_event_max", V: quality.IntEnv(c.Env, "TOKEN_OPTIMIZER_CHECKPOINT_EVENT_MAX", 1000)},

@@ -9,6 +9,7 @@ package posttool
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -90,7 +91,7 @@ func ptBuildRegex() *ptBuildRegexps {
 			`^\s*Preparing metadata?\s+.*`, `^\s*Downloading.*\.whl`, `^\s*\[=*>\s*\]\s*\d+%`, `^\s*\[=\s*\]\s*\d+%`,
 			`^\s*\d+%\|.*\|`, `^\s*=>\s*`, `^\s*\.+\s*$`, `^\s*collecting\s*\.\.\.\s*$`, `^\s*running\s+\d+.*`,
 			`PASSED\s*$`, `SKIPPED\s*$`, `XFAIL\s*$`, `XPASS\s*$`, `^\s+Compiling\s+\S+\s+v\S+`, "^\\s+Running\\s+`?unittests`?",
-			"^\\s+Running\\s+`?target", `^#\d+\s+`, `^#[\d.]+\s+`, `^\s*⸨\s*⸩\s*`, `^\s*=== (?:RUN|PAUSE|CONT)\s+`,
+			"^\\s+Running\\s+`?target", `^\s*⸨\s*⸩\s*`, `^\s*=== (?:RUN|PAUSE|CONT)\s+`,
 			`^\s*--- (?:PASS|SKIP):\s+`, `^test .+? \.\.\. (?:ok|ignored)\s*$`, `^\s*(?:✔|ok \d+ -)\s+`} {
 			r.progressPats = append(r.progressPats, c(p, pyx.ReI))
 		}
@@ -117,6 +118,23 @@ func ptBuildRegex() *ptBuildRegexps {
 	})
 	return ptBuildRe
 }
+
+var (
+	// BuildKit numbers its steps "#12 ...". So do plenty of scripts, so such a
+	// line is progress only in the output of a container build.
+	ptBuildKitLineRe  = regexp.MustCompile(`^#[\d.]+\s+`)
+	ptBuildKitProofRe = regexp.MustCompile(`(?m)^#\d+ (?:\[internal\] |building with |DONE \d+\.\d+s$|sha256:[0-9a-f]{12})`)
+	ptContainerCmdRe  = regexp.MustCompile(`(?:^|[\s;&|/])(?:docker|docker-compose|podman|nerdctl|buildctl|buildx)\s`)
+
+	// ptBuildStepRe matches one line per compiled file, linked target or
+	// installed package: a long run of these says nothing row by row. Every other
+	// distinct line of a build is output someone may need.
+	ptBuildStepRe = regexp.MustCompile(`^\s*(?:\[\s*\d+(?:/\d+|%)\]\s+)?(?:` +
+		`(?:Compiling|Building|Linking|Generating|Installing|Unpacking|Fetching|Scanning|Built target)\s\S` +
+		`|(?:CC|CXX|LD|AR|AS|GEN|HOSTCC|HOSTLD|INSTALL|RANLIB)\s+(?:\[M\]\s+)?[\w./-]+$` +
+		`|(?:\S*/)?(?:gcc|g\+\+|cc|c\+\+|clang|clang\+\+|ld|ar|ranlib|rustc|javac|nvcc)\s+-?\S` +
+		`|> Task :\S)`)
+)
 
 func ptSearchAny(pats []*regexp2.Regexp, s string) bool {
 	for _, p := range pats {
@@ -345,6 +363,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 	var kept, errs, sums, preserved []string
 	errSeen, sumSeen := map[string]bool{}, map[string]bool{}
 	noise, nFirst, nLast := 0, 0, 0
+	container := ptContainerCmdRe.MatchString(command) || ptBuildKitProofRe.MatchString(output)
 	for i, line := range lines {
 		idx := i + 1
 		cred := isCred(line)
@@ -357,7 +376,7 @@ func ptBuildCompress(command, output string) (string, bool) {
 				errs = append(errs, line)
 			}
 		}
-		if !cred && ptSearchAny(br.progressPats, line) {
+		if !cred && (ptSearchAny(br.progressPats, line) || container && ptBuildKitLineRe.MatchString(line)) {
 			if noise == 0 {
 				nFirst = idx
 			}
@@ -405,14 +424,25 @@ func ptBuildCompress(command, output string) (string, bool) {
 	const headN, tailN = 20, 20
 	marker := -1
 	var parts []string
+	steps := map[string]bool{}
 	if len(collapsed) <= headN+tailN {
 		parts = append(parts, collapsed...)
 	} else {
 		middle := collapsed[headN : len(collapsed)-tailN]
 		parts = append(parts, collapsed[:headN]...)
-		if len(middle) > 50 {
+		for _, ln := range middle {
+			if ptBuildStepRe.MatchString(ln) {
+				steps[pyx.StripSpace(ln)] = true
+			}
+		}
+		if len(steps) > 50 {
 			marker = len(parts)
 			parts = append(parts, "")
+			for _, ln := range middle {
+				if !steps[pyx.StripSpace(ln)] {
+					parts = append(parts, ln)
+				}
+			}
 		} else {
 			parts = append(parts, middle...)
 		}
@@ -439,15 +469,15 @@ func ptBuildCompress(command, output string) (string, bool) {
 		}
 		var hidden []int
 		for i, raw := range lines {
-			if st := pyx.StripSpace(raw); st != "" && !visible[st] {
+			if st := pyx.StripSpace(raw); steps[st] && !visible[st] {
 				hidden = append(hidden, i+1)
 			}
 		}
-		cnt, lo, hi := len(collapsed)-headN-tailN, headN+1, len(lines)-tailN
 		if len(hidden) > 0 {
-			cnt, lo, hi = len(hidden), hidden[0], hidden[len(hidden)-1]
+			parts[marker] = fmt.Sprintf("... [%d more lines (lines %d-%d), build steps left out] ...", len(hidden), hidden[0], hidden[len(hidden)-1])
+		} else {
+			parts = append(parts[:marker], parts[marker+1:]...)
 		}
-		parts[marker] = fmt.Sprintf("... [%d more lines (lines %d-%d), repetition collapsed] ...", cnt, lo, hi)
 	}
 	if noise > 0 {
 		parts = append([]string{fmt.Sprintf("[build output: %d progress lines collapsed (lines %d-%d)]", noise, nFirst, nLast)}, parts...)
@@ -512,9 +542,6 @@ func ptCompressBuildPattern(output string) (string, bool) {
 		}
 		if ptContainsAny(low, "error", "warning", "failed", "fatal") {
 			errs = append(errs, st)
-			if len(errs) > 80 {
-				break
-			}
 		} else if ptContainsAny(low, ptBuildSummaryKW...) {
 			sums = append(sums, st)
 		}
@@ -525,14 +552,21 @@ func ptCompressBuildPattern(output string) (string, bool) {
 	var parts []string
 	if len(errs) > 0 {
 		parts = append(parts, fmt.Sprintf("%d error/warning lines:", len(errs)))
-		parts = append(parts, errs[:min(40, len(errs))]...)
-		if len(errs) > 40 {
-			parts = append(parts, fmt.Sprintf("... (%d more errors/warnings)", len(errs)-40))
-		}
+		parts = append(parts, errs...)
 	}
 	if len(sums) > 0 {
 		parts = append(parts, "")
 		parts = append(parts, sums[max(0, len(sums)-5):]...)
+	}
+	// The end of a build is its result, whatever its wording.
+	have := map[string]bool{}
+	for _, p := range parts {
+		have[p] = true
+	}
+	for _, ln := range lines[len(lines)-5:] {
+		if st := pyx.StripSpace(ln); st != "" && !have[st] {
+			parts = append(parts, st)
+		}
 	}
 	return strings.Join(parts, "\n"), true
 }
@@ -597,7 +631,8 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redact.Credentials(stdout, false); !ok {
+	safe, ok := redact.Credentials(stdout, false)
+	if !ok {
 		return nil, false
 	}
 	withPointer := BuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
@@ -609,7 +644,8 @@ func ptBuildPlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	}
 	j.feature = feat
 	j.candidate = ptGateOrNone(eg, stdout, cand, feat, "Bash", command, nil, true)
-	if j.candidate == "" {
+	if j.candidate == "" || ptHidesRedacted(stdout, safe, j.candidate) {
+		j.candidate = ""
 		return j, true
 	}
 	red, ok := redact.Credentials(command, false)

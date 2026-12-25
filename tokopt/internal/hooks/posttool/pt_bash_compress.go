@@ -81,7 +81,10 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 	}
 	j.feature = feat
 	vis, eg := VisRegex(), EmitGateRegex()
-	compressed = ptEnforceVisibility(vis, cleaned, compressed, isSearch, ptIn(feat, "cmd_git_diff_stat", "cmd_git_ls"))
+	grouped := isSearch && compressed == ptGroupMatches(ptSearchLabel, cleaned) // nothing is hidden
+	if !grouped {
+		compressed = ptEnforceVisibility(vis, cleaned, compressed, isSearch, ptIn(feat, "cmd_git_diff_stat", "cmd_git_ls"))
+	}
 	sid := sessionEnv
 	if sid == "" {
 		sid = "unknown"
@@ -96,16 +99,17 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redact.Credentials(stdout, false); !ok {
+	safe, ok := redact.Credentials(stdout, false)
+	if !ok {
 		return nil, false
 	}
 	withPointer := BuildArchivePointer(compressed, pyx.RuneLen(stdout), expand)
 	pointerOnly := BuildArchivePointer("", pyx.RuneLen(stdout), expand)
 	cand := ptEnforceBaselineSafe(vis, withPointer, stdout, true, pointerOnly, false, 2206)
-	if cand != stdout {
+	if cand != stdout && !grouped {
 		cand = ptGateOrRaw(eg, stdout, cand, feat, "Bash", command, exitCode, true)
 	}
-	if cand == stdout {
+	if cand == stdout || !grouped && ptHidesRedacted(stdout, safe, cand) {
 		return j, true // under_10pct after the gates
 	}
 	j.candidate = cand
@@ -122,7 +126,7 @@ func ptCompressPlan(command, compressCommand, stdout, stderr string, exitCode *i
 }
 
 // ptArchiveOriginal is archive_result.archive_original(content, sid, key,
-// "Bash") followed by archive_entry_exists.
+// "Bash"); true only when the entry reads back.
 func ptArchiveOriginal(snap, sid, key, content string) bool {
 	safe, ok := redact.Credentials(content, false)
 	if !ok {
@@ -174,8 +178,7 @@ func ptArchiveOriginal(snap, sid, key, content string) bool {
 	if !written {
 		return false
 	}
-	st, err := os.Lstat(filepath.Join(dir, key+".json"))
-	return err == nil && st.Mode().IsRegular()
+	return ptArchiveReadsBack(filepath.Join(dir, key+".json"), safe)
 }
 
 // run performs the tail; it returns the stdout envelope ("" = none) and the

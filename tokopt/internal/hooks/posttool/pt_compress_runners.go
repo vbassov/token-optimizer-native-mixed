@@ -467,8 +467,8 @@ var ptPytestSummaryKW = []string{"passed", "passing", "failed", "failing", "erro
 // ptCompressPytest is bash_compress._compress_pytest.
 func ptCompressPytest(re *ptRunnerRegexps, output, command string) string {
 	lines := pyx.SplitLines(pyx.StripSpace(output))
-	if len(lines) == 0 || len(lines) < 15 {
-		return output
+	if len(lines) == 0 || len(lines) < 15 || ptContainsAny(command, "--durations", "--cov", "coverage") {
+		return output // too short, or a report was asked for
 	}
 	if s := ptCompressForCommand(re, output, command); s != "" {
 		return s
@@ -524,11 +524,7 @@ func ptCompressPytest(re *ptRunnerRegexps, output, command string) string {
 		}
 	}
 	if len(failures) > 0 {
-		text := strings.Join(failures[:min(30, len(failures))], "\n")
-		if len(failures) > 30 {
-			text += fmt.Sprintf("\n... (%d more failure lines)", len(failures)-30)
-		}
-		return summary + "\n\n" + text
+		return summary + "\n\n" + strings.Join(failures, "\n")
 	}
 	if summary != "" {
 		return summary
@@ -552,7 +548,7 @@ func ptCompressJest(output string) string {
 	}
 	result := strings.Join(summary, "\n")
 	if len(failures) > 0 {
-		result += "\n\nFailures:\n" + strings.Join(failures[:min(20, len(failures))], "\n")
+		result += "\n\nFailures:\n" + strings.Join(failures, "\n")
 	}
 	if pyx.StripSpace(result) == "" {
 		return output

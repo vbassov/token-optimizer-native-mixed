@@ -256,8 +256,12 @@ func ptLargePlan(command, stdout, sessionEnv string) (*ptBuildJob, bool) {
 	if !store.PtSessionIDOK(sid) {
 		return nil, true // no archive for a session id like this: leave the output alone
 	}
-	if _, ok := redact.Credentials(stdout, false); !ok {
+	safe, ok := redact.Credentials(stdout, false)
+	if !ok {
 		return nil, false
+	}
+	if ptHidesRedacted(stdout, safe, withPointer) {
+		return nil, true
 	}
 	red, ok := redact.Credentials(command, false)
 	if !ok || !quality.PtCompressionLogSure() {

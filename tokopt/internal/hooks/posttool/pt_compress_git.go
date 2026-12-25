@@ -6,6 +6,7 @@ package posttool
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -537,39 +538,19 @@ func ptSortStrings(s []string) {
 	}
 }
 
-// ptCompressGitDiff is _compress_git_diff.
-func ptCompressGitDiff(vis *ptVisRegexps, re *ptGitRegexps, output string) string {
-	if stat := ptCompressGitDiffStat(vis, re, output); stat != "" {
-		return stat
+var (
+	ptPatchRe   = regexp.MustCompile(`(?m)^(?:diff --(?:git|cc|combined) |@@+ -\d+|--- [^\n]+\n\+\+\+ )`)
+	ptDiffCmdRe = regexp.MustCompile(`(?:^|[\s;&|(/])(?:diff|diff3|interdiff|range-diff)(?:\s|$)`)
+)
+
+// ptReviewDiff reports whether output is a diff someone asked to read: every
+// line of it matters, so no compressor touches it. Only the file table of
+// --stat has a shorter form (ptCompressGitDiffStat).
+func ptReviewDiff(command, output string) bool {
+	if ptDiffCmdRe.MatchString(command) && !strings.Contains(command, "--stat") {
+		return true
 	}
-	lines := pyx.SplitLines(pyx.StripSpace(output))
-	if len(lines) <= 50 {
-		return output
-	}
-	add, del := 0, 0
-	var changed []string
-	for _, ln := range lines {
-		if strings.HasPrefix(ln, "+") && !strings.HasPrefix(ln, "+++") {
-			add++
-		}
-		if strings.HasPrefix(ln, "-") && !strings.HasPrefix(ln, "---") {
-			del++
-		}
-		if strings.HasPrefix(ln, "diff --git ") {
-			changed = append(changed, ln)
-		}
-	}
-	res := append([]string(nil), lines[:30]...)
-	res = append(res, fmt.Sprintf("\n... (%d more lines, lines 31-%d, +%d/-%d total)", len(lines)-30, len(lines), add, del))
-	if len(changed) > 0 {
-		var names []string
-		for _, c := range changed {
-			parts := strings.Split(c, " b/")
-			names = append(names, parts[len(parts)-1])
-		}
-		res = append(res, fmt.Sprintf("All %d changed files: ", len(names))+strings.Join(names, ", "))
-	}
-	return strings.Join(res, "\n")
+	return ptPatchRe.MatchString(strings.ReplaceAll(ptStripANSI(output), "\r\n", "\n"))
 }
 
 // ptCompressGitLs is command_compress_extra.compress_git_ls ("" = None).
@@ -719,7 +700,7 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 	if ptLooksLikeFailureBC(exitCode, exitNonZero, stderr) {
 		return raw, true
 	}
-	if raw == "" || pyx.RuneLen(raw) < 100 {
+	if raw == "" || pyx.RuneLen(raw) < 100 || ptReviewDiff(command, raw) {
 		return raw, true
 	}
 	cleaned := ptStripANSI(raw)
@@ -755,7 +736,11 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 		if pyx.RuneLen(cleaned) < 2000 {
 			return cleaned, true
 		}
-		compressed = ptCompressGenericExact(vis, cleaned, 20, 20)
+		// Nothing is known about this output: any distinct line may be the one
+		// that was asked for.
+		if compressed = ptFoldRuns(vis, cleaned); compressed == "" {
+			return cleaned, true
+		}
 	case "stack_trace":
 		compressed = ptCompressStackTrace(sre, cleaned)
 	case "find":
@@ -807,6 +792,12 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 	case "sqlite3":
 		compressed = ptCompressSqlite3(cleaned)
 	case "search_results":
+		// Past ccVisibleChars the host shows a stub, so only the short form helps.
+		if pyx.RuneLen(cleaned) <= ccVisibleChars {
+			if grouped := ptGroupMatches(ptSearchLabel, cleaned); grouped != "" {
+				return grouped, true
+			}
+		}
 		c, ok := ptCompressSearchResults(sre, vis, cleaned, command)
 		if !ok {
 			return "", false
@@ -819,7 +810,10 @@ func ptCompressBash(command, raw string, exitCode *int64, exitNonZero bool, stde
 	case "git_log_basic":
 		compressed = cleaned
 	case "git_diff":
-		compressed = ptCompressGitDiff(vis, gre, cleaned)
+		compressed = cleaned
+		if stat := ptCompressGitDiffStat(vis, gre, cleaned); stat != "" {
+			compressed = stat
+		}
 	case "pytest":
 		compressed = ptCompressPytest(rre, cleaned, command)
 	case "jest":

@@ -722,8 +722,10 @@ func prrPlanStore(job *checkpoint.PrrJob, in map[string]any, mode, language stri
 		return nil
 	}
 	// Compaction scan and the reset a boundary triggers (prr_compact.go).
+	transcript := ""
 	if tv := in["transcript_path"]; pyx.PyTruthy(tv) {
-		transcript, isStr := tv.(string)
+		var isStr bool
+		transcript, isStr = tv.(string)
 		if !isStr {
 			return prrNo("transcript")
 		}
@@ -735,6 +737,18 @@ func prrPlanStore(job *checkpoint.PrrJob, in map[string]any, mode, language stri
 		job.PrevCursor, job.HadCursor = view.Cursor, view.HaveCursor
 		if found {
 			checkpoint.PrrPlanReset(job, view, in)
+		}
+	}
+	// A /rewind takes earlier reads out of the conversation. The rows dropped
+	// with it are recognised by the last read of this file; a subagent has its
+	// own transcript and cannot be rewound.
+	if last, _ := view.Entry["last_tool_use_id"].(string); last != "" && last != toolUseID &&
+		transcript != "" && !pyx.PyTruthy(in["agent_id"]) {
+		switch rewound, known := checkpoint.Rewound(transcript, last); {
+		case rewound:
+			checkpoint.PrrPlanReset(job, view, in)
+		case !known:
+			view.Entry = nil // nothing proves the model still has it: a first read
 		}
 	}
 	job.Epoch = view.Epoch
@@ -769,33 +783,32 @@ func prrPlanStore(job *checkpoint.PrrJob, in map[string]any, mode, language stri
 
 	mtimeMatch := e.MtimeNS == st.ModTime().UnixNano()
 	sizeMatch := e.SizeBytes == st.Size()
-	ranges := e.Ranges
-	if len(ranges) == 0 {
-		ranges = [][2]int64{{0, 0}}
-	}
-	covered := false
-	for _, r := range ranges {
-		if r[0] == 0 && r[1] == 0 {
-			covered = true
-			break
-		}
-		if offset >= r[0] {
-			if r[1] == 0 {
-				covered = true
-				break
-			}
-			if limit > 0 && offset+limit <= r[0]+r[1] {
-				covered = true
-				break
-			}
-		}
-	}
+	covered := rangesCover(e.Ranges, offset, limit)
 	job.Fun.Mtime, job.Fun.Size, job.Fun.Covered = prrBoolp(mtimeMatch), prrBoolp(sizeMatch), prrBoolp(covered)
-	postDelta := mtimeMatch && sizeMatch && e.ReplType == "delta_served"
+	postDelta := mtimeMatch && sizeMatch && e.ReplType == posttool.ReplDeltaServed
 	if !(mtimeMatch && sizeMatch && covered) || postDelta {
-		return prrPlanChanged(job, view, e, mode, language, saveCtx, filePath, offset, limit, delta, st, ranges, mtimeMatch, sizeMatch, postDelta, now)
+		return prrPlanChanged(job, view, e, mode, language, saveCtx, filePath, offset, limit, delta, st, mtimeMatch, sizeMatch, postDelta, now)
 	}
 	return prrPlanRedundant(job, e, mode, language, saveCtx, filePath, offset, limit, st, now)
+}
+
+// rangesCover reports whether the line ranges the model was shown (recorded by
+// posttool from the delivered results) hold the requested one. No range on
+// record means nothing is known to have been shown.
+func rangesCover(ranges [][2]int64, offset, limit int64) bool {
+	start := max(offset, 1)
+	for _, r := range ranges {
+		if r == ([2]int64{}) {
+			return true
+		}
+		if start < max(r[0], 1) {
+			continue
+		}
+		if r[1] == 0 || limit > 0 && start+limit <= max(r[0], 1)+r[1] {
+			return true
+		}
+	}
+	return false
 }
 
 // prrPlanFirst is the entry-is-None branch of _handle_read_impl.
@@ -804,7 +817,8 @@ func prrPlanFirst(job *checkpoint.PrrJob, mode, language string, saveCtx bool, f
 	exit(job.Fun, "first_read")
 	job.Op = prrOpFirst
 	tokens := codemap.PtTokensFromBytes(st.Size())
-	e := &checkpoint.PrrEntry{MtimeNS: st.ModTime().UnixNano(), SizeBytes: st.Size(), Ranges: [][2]int64{{offset, limit}}, TokensEst: tokens,
+	// No range yet: posttool records it when the result is delivered.
+	e := &checkpoint.PrrEntry{MtimeNS: st.ModTime().UnixNano(), SizeBytes: st.Size(), TokensEst: tokens,
 		ReadCount: 1, LastAccess: now, LastToolUseID: toolUseID}
 	size := st.Size()
 	var deltaContent, cachedContent *string // delta_content and entry["cached_content"]
@@ -883,11 +897,16 @@ func prrOldRowClean(oldContent string) bool {
 
 // prrPlanChanged is the metadata_or_range branch.
 func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpoint.PrrEntry, mode, language string, saveCtx bool, filePath string, offset, limit int64,
-	delta bool, st os.FileInfo, ranges [][2]int64, mtimeMatch, sizeMatch, postDelta bool, now float64) *checkpoint.PrrJob {
+	delta bool, st os.FileInfo, mtimeMatch, sizeMatch, postDelta bool, now float64) *checkpoint.PrrJob {
 	exit(job.Fun, "metadata_or_range")
 	job.Op = prrOpChanged
 	cur := st
 	whole := offset == 0 && limit == 0
+	// Only content the model holds in full can anchor a diff: a delivered whole
+	// read, or its own edit of one.
+	// (The cached text is that content only while the row carries its hash.)
+	anchored := (rangesCover(e.Ranges, 0, 0) || e.ReplType == posttool.ReplEditRefresh) &&
+		view.Cached != nil && view.Cached["content_hash"] == e.ContentHash
 	oldHash, oldContent := "", ""
 	if delta && view.Cached != nil {
 		h, hok := view.Cached["content_hash"].(string)
@@ -921,7 +940,7 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 			// A redacted snapshot cannot safely describe a raw file change, and a
 			// legacy raw row (one the redactor would still change, or cannot
 			// check) is never diffed: the host does the full read.
-			if safe == fc && !strings.Contains(oldContent, "[CREDENTIAL REDACTED:") && prrOldRowClean(oldContent) {
+			if anchored && safe == fc && !strings.Contains(oldContent, "[CREDENTIAL REDACTED:") && prrOldRowClean(oldContent) {
 				name := redact.SafePath(codesum.PrrBaseName(filePath))
 				if d := prrComputeDelta(oldContent, safe, name); d != nil {
 					oldTokens, deltaTokens := pyx.EstimateTokens(fc), pyx.EstimateTokens(d.text)
@@ -942,22 +961,13 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 		reason = "post_delta_reread"
 	}
 	e.MtimeNS, e.SizeBytes = cur.ModTime().UnixNano(), cur.Size()
-	if fileChanged {
-		e.Ranges = [][2]int64{{offset, limit}}
-	} else {
-		have := false
-		for _, r := range ranges {
-			if r[0] == offset && r[1] == limit {
-				have = true
-			}
-		}
-		if !have {
-			ranges = append(append([][2]int64(nil), ranges...), [2]int64{offset, limit})
-		}
-		if len(ranges) > 20 {
-			ranges = ranges[len(ranges)-20:]
-		}
-		e.Ranges = ranges
+	// This read adds its own range once it is delivered (posttool). A full read
+	// the host still owes after a diff stays owed until then.
+	if fileChanged || whole {
+		e.Ranges = nil
+	}
+	if fileChanged && !cacheAfter {
+		e.ContentHash = nil // the cached text is of an older version
 	}
 	e.TokensEst = codemap.PtTokensFromBytes(cur.Size())
 	e.ReadCount++
@@ -1000,7 +1010,13 @@ func prrPlanChanged(job *checkpoint.PrrJob, view *checkpoint.PrrView, e *checkpo
 		job.DebitEv = &checkpoint.PtCompressionEvent{Feature: "delta_read_reread", SessionID: job.Sid, CommandPattern: "Read:" + name, Tier: "measured",
 			Verified: true, QualityPreserved: true, Detail: "full reread after delta", CompressedTokens: debit}
 	}
+	// A slice neither pays the owed full read nor takes the model's own edit away.
+	keep := ""
+	if !whole && !fileChanged && (e.ReplType == posttool.ReplDeltaServed || e.ReplType == posttool.ReplEditRefresh) {
+		keep = e.ReplType
+	}
 	resetReplacement(e)
+	e.ReplType = keep
 	job.Entry = e
 	job.DecName, job.DecReason = "allow", reason
 	job.Decision = prrDecisionExtra(mode, language, false, reason, offset, limit, nil, e.TokensEst, 0, 0, nil, 0, saveCtx, nil)
@@ -1022,7 +1038,7 @@ func prrPlanDeltaServe(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, d *prrDel
 	e.ReadCount++
 	e.LastAccess = now
 	resetReplacement(e)
-	e.ReplType = "delta_served"
+	e.ReplType = posttool.ReplDeltaServed
 	detail := "+" + strconv.Itoa(d.added) + "/-" + strconv.Itoa(d.removed)
 	sv, ok := codemap.PrrPlanSavings("delta_read", net, job.Sid, name+":"+detail)
 	if !ok {
@@ -1053,11 +1069,17 @@ func prrPlanRedundant(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode, lang
 	var summary *codesum.PrrSummary
 	reason := "unsupported_language"
 	eligible := false
+	// A summary of the whole file never answers a request for some of its lines:
+	// the denials below point at a ranged Read as the way to the full text.
+	whole := offset == 0 && limit == 0
+	if !whole {
+		reason = "partial_range_not_supported"
+	}
 	supported, ok := codesum.PrrStructureSupported(filePath)
 	if !ok {
 		return prrNo("structure_support")
 	}
-	if supported {
+	if supported && whole {
 		content, _, ok := posttool.TextRead(filePath)
 		if !ok {
 			return prrNo("read")
@@ -1098,7 +1120,7 @@ func prrPlanRedundant(job *checkpoint.PrrJob, e *checkpoint.PrrEntry, mode, lang
 		conf, replType, fp, replTokens = summary.Confidence, summary.ReplacementType, summary.Fingerprint, summary.Tokens
 	}
 	switch {
-	case mode == "shadow" || mode == "warn" || (mode == "soft_block" && !eligible):
+	case mode == "shadow" || mode == "warn" || !whole || (mode == "soft_block" && !eligible):
 		exit(job.Fun, "nonblocking")
 		job.Op = prrOpNonblocking
 		decision := "allow"

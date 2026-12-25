@@ -480,6 +480,7 @@ func exArchived(o *exOptions) *exResult {
 			return r.fail(true, "[Error] No archive directory found. No results have been archived yet.")
 		}
 		r.eprint("[Error] Tool result not found: " + id)
+		r.eprint("  If its saved copy was cleaned up, run the original call again.")
 		if session == "" {
 			r.eprint("  Tip: Use 'expand --list' to see all archived results.")
 		}

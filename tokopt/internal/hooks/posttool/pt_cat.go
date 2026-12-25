@@ -214,6 +214,18 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 		j.resetSID = sessionEnv
 		return j, true, true
 	}
+	// Only output that is the file, whole and short enough for the host to show
+	// uncut, proves (or repeats) a full read.
+	if pyx.RuneLen(stdout) > ccVisibleChars || st.Size() > readSeenMaxBytes {
+		return j, true, true
+	}
+	text, _, ok := TextRead(fp)
+	if !ok {
+		return j, true, true
+	}
+	if got, ok := deliveredRange(text, stdout, 1); !ok || got != ([2]int64{}) {
+		return j, true, true
+	}
 	real, ok := platform.ResolveExisting(fp)
 	if !ok {
 		return nil, false, false
@@ -244,6 +256,12 @@ func ptCatPlan(in map[string]any, command, stdout, stderr string, exitCode *int6
 	proves, ok := ptCatEntryProves(entry, st, tuid, now)
 	if !ok {
 		return nil, false, false
+	}
+	if proves && !pyx.PyTruthy(in["agent_id"]) {
+		// A /rewind may have taken that read out of the conversation.
+		last, _ := entry["last_tool_use_id"].(string)
+		rewound, known := checkpoint.Rewound(transcript, last)
+		proves = known && !rewound
 	}
 	if !proves {
 		readCount := int64(0)

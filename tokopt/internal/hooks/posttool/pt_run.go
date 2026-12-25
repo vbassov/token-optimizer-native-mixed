@@ -113,6 +113,8 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	var inval *ptInvalidateJob
 	var bash *ptBashJob
 	var archive *ArchiveJob
+	seen := ptReadSeenPlan(in)
+	needSnap = seen != nil
 
 	if has("Bash") {
 		job, ok := ptBashPlan(in)
@@ -183,6 +185,9 @@ func ptPlanPostTool(in map[string]any, now time.Time) *ptPlanned {
 	if needStatus && !redact.StatusSure() {
 		platform.HandOff(redact.StatusWhy())
 		return nil
+	}
+	if seen != nil {
+		p.handlers = append(p.handlers, ptHandler{"read_cache --delivered", ptEntryBudgetFor(ptEntryBudget), func(r *quality.PtRun) string { seen.run(r); return "" }})
 	}
 	if has("Bash") {
 		p.handlers = append(p.handlers, ptHandler{"bash_compress_hook", ptEntryBudgetFor(ptEntryBudget), bash.run})

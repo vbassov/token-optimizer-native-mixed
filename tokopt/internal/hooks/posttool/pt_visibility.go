@@ -2,7 +2,7 @@ package posttool
 
 // pt_visibility.go: bash_compress slice 4b-1, the shared safety layers:
 // visibility_rule (is_error_or_failure_line, find_missing_critical_lines,
-// compress_generic_exact, enforce_visibility_and_exact_hidden,
+// fold_runs, enforce_visibility_and_exact_hidden,
 // enforce_baseline_safe), preserved_reinject, bash_compress._unicode_safe_head
 // and archive_result.build_archive_pointer. Callers have checked the texts
 // with pyx.UnicodeRisky (the patterns use Unicode \b, \w, \s and
@@ -23,7 +23,7 @@ import (
 
 type ptVisRegexps struct {
 	exceptionName, nonzeroExit, strictError, generalError, benignZero, nonErrorFailure, strictPanic *regexp2.Regexp
-	fastStrict, genericOmit, diffMore, anyDeclaredHide, warnWord, warningLine, pyFrame              *regexp2.Regexp
+	fastStrict, genericOmit, diffMore, anyDeclaredHide, warningLine, pyFrame                        *regexp2.Regexp
 }
 
 var (
@@ -107,7 +107,6 @@ func VisRegex() *ptVisRegexps {
 				`\[large_output_policy:\s*\d+\s+of\s+\d+\s+lines\s+hidden|`+
 				`plus\s+\d+\s+more\s+files\s+with\s+matches`+
 				`)`, 0),
-			warnWord:    c(`(?i)\bwarn(?:ing)?s?\b`, 0),
 			warningLine: c(`(?i)\bwarn(?:ing)?s?\b|\b[A-Za-z]+Warning\b`, 0),
 		}
 		if firstErr == nil {
@@ -239,73 +238,30 @@ func FindMissingCritical(re *ptVisRegexps, raw, compressed string, isSearch, str
 	return missing
 }
 
-// ptCompressGenericExact is compress_generic_exact(text, head_n, tail_n).
-func ptCompressGenericExact(re *ptVisRegexps, text string, headN, tailN int) string {
-	lines := pyx.SplitLines(text)
-	type item struct {
-		rendered   string
-		start, end int
-	}
-	var col []item
-	runVal, runSet, runStart, runCount := "", false, 1, 0
-	flush := func(end int) {
-		if !runSet {
-			return
-		}
-		r := runVal
-		if runCount > 1 {
-			r = fmt.Sprintf("%s  (x%d)", runVal, runCount)
-		}
-		col = append(col, item{r, runStart, end})
-	}
-	for i, ln := range lines {
-		idx := i + 1
-		if runSet && ln == runVal {
-			runCount++
-			continue
-		}
-		flush(idx - 1)
-		runVal, runSet, runStart, runCount = ln, true, idx, 1
-	}
-	flush(len(lines))
-	if len(col) <= headN+tailN {
-		out := make([]string, len(col))
-		for i, it := range col {
-			out[i] = it.rendered
-		}
-		return strings.Join(out, "\n")
-	}
-	head, tail, middle := col[:headN], col[len(col)-tailN:], col[headN:len(col)-tailN]
-	var kept []string
-	var omitted []int
-	for _, it := range middle {
-		if IsErrorOrFailureLine(re, it.rendered, false, true) || pyx.ReSearch(re.warnWord, it.rendered) != nil {
-			kept = append(kept, it.rendered)
-		} else {
-			for n := it.start; n <= it.end; n++ {
-				omitted = append(omitted, n)
-			}
-		}
+// ptFoldRuns shows one copy of a line repeated more than three times in a row,
+// with the exact count; every distinct line stays. "" when that saves under 10%.
+func ptFoldRuns(re *ptVisRegexps, text string) string {
+	if strings.Contains(text, "\r") || strings.Contains(text, "[repeat previous line ") {
+		return ""
 	}
 	var out []string
-	for _, it := range head {
-		out = append(out, it.rendered)
-	}
-	if len(omitted) > 0 {
-		ranges := ptFormatLineRanges(omitted)
-		if len(kept) > 0 {
-			out = append(out, fmt.Sprintf("... %d lines omitted (%s; kept %d error/warning lines) ...", len(omitted), ranges, len(kept)))
-			out = append(out, kept...)
-		} else {
-			out = append(out, fmt.Sprintf("... %d lines omitted (%s) ...", len(omitted), ranges))
+	lines := strings.Split(text, "\n")
+	for i := 0; i < len(lines); {
+		run := 1
+		for i+run < len(lines) && lines[i+run] == lines[i] {
+			run++
 		}
-	} else if len(kept) > 0 {
-		out = append(out, kept...)
+		if run > 3 && !IsErrorOrFailureLine(re, lines[i], false, true) {
+			out = append(out, lines[i], fmt.Sprintf("[repeat previous line %d more times]", run-1))
+		} else {
+			out = append(out, lines[i:i+run]...)
+		}
+		i += run
 	}
-	for _, it := range tail {
-		out = append(out, it.rendered)
+	if folded := strings.Join(out, "\n"); float64(len(folded)) < float64(len(text))*0.90 {
+		return folded
 	}
-	return strings.Join(out, "\n")
+	return ""
 }
 
 func ptHiddenNos(rawLines []string, shown string) []int {
@@ -398,15 +354,19 @@ func ptUnicodeSafeHead(text string, limit int) string {
 // expand command already rendered (refetch_fingerprint.expand_command).
 func BuildArchivePointer(preview string, originalChars int, expandCmd string) string {
 	return preview + "\n\n[Full result archived (" + pyx.Thousands(originalChars) + " chars) — saved to disk, not lost.\n" +
-		"Do NOT re-run the original tool to get this data — read the saved copy by running this in Bash:\n" +
+		"Running the command again gives fresh output. To read this one in full, run in Bash:\n" +
 		"    " + expandCmd + "\n]"
 }
+
+// ccVisibleChars is the longest Bash output Claude Code shows whole; a longer
+// one is replaced by a short stub.
+const ccVisibleChars = 30_000
 
 // ptEnforceBaselineSafe is enforce_baseline_safe(text, raw, archive_key)
 // with Claude Code's 30,000 / 2,200 character thresholds; pointer is
 // build_archive_pointer("", len(raw), key) ("" when there is no key).
 func ptEnforceBaselineSafe(re *ptVisRegexps, text, raw string, haveKey bool, pointer string, isSearch bool, stub int) string {
-	const threshold = 30_000 // bash_compress passes CC_PERSISTED_OUTPUT_STUB_CHARS (2206) as stub
+	const threshold = ccVisibleChars // bash_compress passes CC_PERSISTED_OUTPUT_STUB_CHARS (2206) as stub
 	rawLen, textLen := pyx.RuneLen(raw), pyx.RuneLen(text)
 	capChars := stub
 	if rawLen <= threshold {
@@ -577,7 +537,7 @@ func ptReinject(compressed, cleaned string, preserved, priority map[int]bool, su
 		return compressed
 	}
 	if skipped > 0 {
-		appended = append(appended, fmt.Sprintf("... %d more credential-bearing lines archived in full original (retrieve via expand key) ...", skipped))
+		appended = append(appended, fmt.Sprintf("... %d more distinctive lines are only in the archived original ...", skipped))
 	}
 	return compressed + "\n" + strings.Join(appended, "\n")
 }

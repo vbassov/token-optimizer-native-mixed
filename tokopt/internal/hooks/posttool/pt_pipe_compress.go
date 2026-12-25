@@ -97,13 +97,15 @@ func ptPipePlan(command, stdout, stderr string, exitCode *int64, exitNonZero boo
 	if !ok {
 		return nil, false
 	}
-	if _, ok := redact.Credentials(stdout, false); !ok {
+	safe, ok := redact.Credentials(stdout, false)
+	if !ok {
 		return nil, false
 	}
 	wrapped := ptEnforceBaselineSafe(vis, BuildArchivePointer(comp, pyx.RuneLen(stdout), expand), stdout, true,
 		BuildArchivePointer("", pyx.RuneLen(stdout), expand), false, 2206)
 	j.candidate = ptGateOrNone(eg, stdout, wrapped, "pipe_compress", "Bash", command, exitCode, true)
-	if j.candidate == "" {
+	if j.candidate == "" || ptHidesRedacted(stdout, safe, j.candidate) {
+		j.candidate = ""
 		return j, true
 	}
 	j.cleaned = cleaned

@@ -176,9 +176,19 @@ func ptIsDigitStr(s string) (bool, bool) {
 	return ascii, true
 }
 
-// ptCompressGrepContent is compress_grep_content ("" = None; ok=false: not sure).
+const ptGrepLabel = "Grep results"
+
+// ptCompressGrepContent is compress_grep_content ("" = None; ok=false: not
+// sure): every match in full where grouping by file is enough, else long match
+// lines trimmed.
 func ptCompressGrepContent(b *ptBuiltinRegexps, vis *ptVisRegexps, text string, numFiles int, numMatches *int) (string, bool) {
-	if pyx.RuneLen(text) < 4096 || numFiles <= 1 {
+	if pyx.RuneLen(text) < 4096 {
+		return "", true
+	}
+	if grouped := ptGroupMatches(ptGrepLabel, text); grouped != "" {
+		return grouped, true
+	}
+	if numFiles <= 1 {
 		return "", true
 	}
 	lines := pyx.SplitLines(text)
@@ -428,22 +438,26 @@ func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer s
 	if b == nil || vis == nil || eg == nil {
 		return nil, 0, 0, false, false
 	}
-	redact := func(s string) (string, bool) { return redact.Credentials(s, false) }
-	names := func(v any) ([]string, []string, bool) {
-		list, _ := v.([]any)
-		var orig, safe []string
-		for _, f := range list {
-			s, ok := f.(string)
-			if !ok {
-				return nil, nil, false // str() of a non-str
+	// A result the redaction changes has no complete copy on disk: it stays as
+	// it is (altered). Everything built below is from the original text.
+	altered := func(s string) (bool, bool) {
+		safe, ok := redact.Credentials(s, false)
+		return safe != s, ok
+	}
+	names := func(v any) (list []string, changed, ok bool) {
+		items, _ := v.([]any)
+		for _, f := range items {
+			s, isStr := f.(string)
+			if !isStr {
+				return nil, false, false // str() of a non-str
 			}
-			r, ok := redact(s)
+			c, ok := altered(s)
 			if !ok {
-				return nil, nil, false
+				return nil, false, false
 			}
-			orig, safe = append(orig, s), append(safe, r)
+			list, changed = append(list, s), changed || c
 		}
-		return orig, safe, true
+		return list, changed, true
 	}
 	replace := func(k string, v any) pyx.Dict {
 		out := append(pyx.Dict(nil), raw...)
@@ -455,7 +469,7 @@ func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer s
 		}
 		return append(out, pyx.DictItem{K: k, V: v})
 	}
-	listResult := func(orig, safe, summary []string, feature, gateTool string) (pyx.Dict, int, int, bool, bool) {
+	listResult := func(orig, summary []string, feature, gateTool string) (pyx.Dict, int, int, bool, bool) {
 		newNames := append(append([]string(nil), summary...), pyx.StripSpace(footer))
 		origChars, repChars := 0, 0
 		for _, f := range orig {
@@ -467,7 +481,7 @@ func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer s
 		if !ptPassesSavings(origChars, repChars, 0.25) {
 			return nil, 0, 0, false, true
 		}
-		if ptGateOrNone(eg, strings.Join(safe, "\n"), strings.Join(newNames, "\n"), feature, gateTool, "", nil, true) == "" {
+		if ptGateOrNone(eg, strings.Join(orig, "\n"), strings.Join(newNames, "\n"), feature, gateTool, "", nil, true) == "" {
 			return nil, 0, 0, false, true
 		}
 		items := make([]any, len(newNames))
@@ -500,15 +514,16 @@ func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer s
 		}
 		contentV, _ := pyx.DictGet(raw, "content")
 		if content, isStr := contentV.(string); isStr && pyx.RuneLen(content) >= 4096 {
-			safeContent, ok := redact(content)
-			if !ok {
+			if changed, ok := altered(content); !ok {
 				return nil, 0, 0, false, false
+			} else if changed {
+				return nil, 0, 0, false, true
 			}
 			var comp string
 			var sure bool
 			minRatio := 0.15
 			if m, _ := mode.(string); m == "count" {
-				comp, sure = ptCompressGrepCount(b, safeContent)
+				comp, sure = ptCompressGrepCount(b, content)
 				minRatio = 0.25
 			} else {
 				var nm *int
@@ -519,7 +534,7 @@ func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer s
 					}
 					nm = &n
 				}
-				comp, sure = ptCompressGrepContent(b, vis, safeContent, numFiles, nm)
+				comp, sure = ptCompressGrepContent(b, vis, content, numFiles, nm)
 			}
 			if !sure {
 				return nil, 0, 0, false, false
@@ -532,7 +547,8 @@ func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer s
 			if !ptPassesSavings(origChars, repChars, minRatio) {
 				return nil, 0, 0, false, true
 			}
-			if ptGateOrNone(eg, safeContent, newContent, "builtin_grep", "Grep", "", nil, true) == "" {
+			if comp != ptGroupMatches(ptGrepLabel, content) &&
+				ptGateOrNone(eg, content, newContent, "builtin_grep", "Grep", "", nil, true) == "" {
 				return nil, 0, 0, false, true
 			}
 			return replace("content", newContent), origChars, repChars, true, true
@@ -540,9 +556,9 @@ func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer s
 		if len(fl) == 0 {
 			return nil, 0, 0, false, true
 		}
-		orig, safe, ok := names(fl)
-		if !ok {
-			return nil, 0, 0, false, false
+		orig, changed, ok := names(fl)
+		if !ok || changed {
+			return nil, 0, 0, false, ok
 		}
 		tf, _ := pyx.DictGet(raw, "totalFiles")
 		var total *int
@@ -555,11 +571,11 @@ func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer s
 		} else {
 			total = &numFiles
 		}
-		summary := ptCompressGlobPaths(safe, total, false, "Grep files")
+		summary := ptCompressGlobPaths(orig, total, false, "Grep files")
 		if summary == nil {
 			return nil, 0, 0, false, true
 		}
-		return listResult(orig, safe, summary, "builtin_grep", "Grep")
+		return listResult(orig, summary, "builtin_grep", "Grep")
 	case "Glob":
 		filenames, _ := pyx.DictGet(raw, "filenames")
 		nf, _ := pyx.DictGet(raw, "numFiles")
@@ -572,20 +588,20 @@ func ptBuildBuiltinOutput(tool string, raw pyx.Dict, ti map[string]any, footer s
 		if !isList || !ptIsPyInt(nf) || !trBool || !(durNum || durBool) {
 			return nil, 0, 0, false, true
 		}
-		orig, safe, ok := names(fl)
-		if !ok {
-			return nil, 0, 0, false, false
+		orig, changed, ok := names(fl)
+		if !ok || changed {
+			return nil, 0, 0, false, ok
 		}
 		tmV, _ := pyx.DictGet(raw, "totalMatches")
 		total, ok := ptBuiltinTotal(tmV)
 		if !ok {
 			return nil, 0, 0, false, false
 		}
-		summary := ptCompressGlobPaths(safe, total, tr.(bool), "Glob")
+		summary := ptCompressGlobPaths(orig, total, tr.(bool), "Glob")
 		if summary == nil {
 			return nil, 0, 0, false, true
 		}
-		return listResult(orig, safe, summary, "builtin_glob", "Glob")
+		return listResult(orig, summary, "builtin_glob", "Glob")
 	}
 	return nil, 0, 0, false, true
 }
@@ -1064,10 +1080,10 @@ func ptPlanBuiltin(snap string, in map[string]any, tool, key, rawTUID, sid strin
 	if !ok {
 		return nil, false
 	}
-	size := pyx.Thousands(charCount) + " chars"
 	if charCount > ArchiveMaxSize {
-		size += ", truncated to 5MB"
+		return j, true // the archive holds only a part of it
 	}
+	size := pyx.Thousands(charCount) + " chars"
 	footer := fmt.Sprintf("\n\n[Full result archived (%s) — saved to disk, not lost.\nTo view the full archived result, run in Bash:\n    %s\n]",
 		size, expand)
 	updated, origChars, repChars, built, sure := ptBuildBuiltinOutput(tool, raw, ti, footer)

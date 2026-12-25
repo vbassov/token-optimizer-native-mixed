@@ -275,7 +275,9 @@ func ArchiveBigPlan(in map[string]any, tool, text string, now time.Time) (*Archi
 	}
 	job := &ArchiveJob{sid: sid, tool: tool, key: key, meta: meta, SafeResponse: safe, charCount: charCount,
 		tokenEst: tokenEst, cleanupEvery: interval, mcp: mcp, truncated: truncated}
-	if mcp != nil && !mcp.planReplace(snap, in, key, tuid, safe, origChars) {
+	// Only a lone text that is archived whole can be replaced by a string.
+	if whole, single := ptMCPSingleText(in); mcp != nil && single && whole == text && !truncated &&
+		!mcp.planReplace(snap, in, key, tuid, text, safe) {
 		return nil, false
 	}
 	if tool == "Agent" || tool == "Task" {
@@ -471,9 +473,8 @@ func (j *ArchiveJob) run(r *quality.PtRun) string {
 		return ""
 	}
 	j.cleanupIfDue(r)
-	// archive_entry_exists after the retention pass.
-	est, err := os.Lstat(filepath.Join(archiveDir, j.key+".json"))
-	entryExists := err == nil && est.Mode().IsRegular()
+	// Checked after the retention pass, and only where a pointer may follow.
+	entryReads := (j.mcp != nil || j.builtin != nil) && ptArchiveReadsBack(filepath.Join(archiveDir, j.key+".json"), j.SafeResponse)
 	if j.agentOrig > 0 {
 		LogCompressionEvent(r.Snap, checkpoint.PtCompressionEvent{Feature: "agent_result_skeleton", SessionID: j.sid,
 			CommandPattern: "agent", Tier: "opportunity", Detail: "would-be head+tail; harm_proxy=39.1%",
@@ -492,7 +493,7 @@ func (j *ArchiveJob) run(r *quality.PtRun) string {
 		}}})
 		s.Close()
 	}
-	if !entryExists {
+	if !entryReads {
 		return ""
 	}
 	if j.mcp != nil {
