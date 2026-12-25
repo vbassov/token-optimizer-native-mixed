@@ -8,6 +8,7 @@ package collect
 // (423). store.ColStepAggregates (= _rebuild_aggregate_tables) is installed here too.
 
 import (
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -519,21 +520,23 @@ func colCommitFile(db *platform.SQLDB) {
 	}
 }
 
-// colReadable says whether path can be opened for reading now.
+// colReadable says whether path can be read now: a file another program locked
+// may still open.
 func colReadable(path string) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
 	}
-	_ = f.Close()
-	return true
+	defer f.Close()
+	_, err = f.Read(make([]byte, 1))
+	return err == nil || err == io.EOF
 }
 
-// colReadableWhole says whether every file of a session can be read to its
-// end: the transcript, its subagents' and its copies'.
-func colReadableWhole(path string, subs, copies []string) bool {
+// colIndexedWhole says whether every file of a session was read to its end:
+// the transcript, its subagents' and its copies'.
+func colIndexedWhole(path string, subs, copies []string) bool {
 	for _, p := range slices.Concat([]string{path}, subs, copies) {
-		if !colReadable(p) || ledger.ColTSNeedsResume(p) {
+		if ledger.ColTSNeedsResume(p) {
 			return false
 		}
 	}
@@ -555,21 +558,24 @@ type colLogCols struct{ origin, usageVersion, messagesVersion bool }
 func colIngest(e *store.ColEnv, db *platform.SQLDB, f ColFile, out *colLoopOut, lv *colLive, rebuild bool, opt colLogCols) bool {
 	path := f.Path
 	started := pyx.PyNowISO(time.Now())
+	subs := ColDepSessionSubagentFiles(e, path)
+	copies := ColDepSessionCopyFiles(e, path)
+	for _, p := range slices.Concat([]string{path}, subs, copies) {
+		if _, err := os.Stat(p); err == nil && !colReadable(p) {
+			return false // the readable part is not the session; the next run tries again
+		}
+	}
 	raw := Parse(e, path)
 	if !store.ColTruthy(raw) {
-		if colReadable(path) {
-			colStampUsageParserVersion(db, path)
-		}
+		colStampUsageParserVersion(db, path)
 		return false
 	}
 	// Rollups must not mutate the parser cache.
 	parsed := ledger.ColDeepCopy(raw).(pyx.Dict)
 	owner := colUsageOwnerID(path)
 
-	subs := ColDepSessionSubagentFiles(e, path)
-	copies := ColDepSessionCopyFiles(e, path)
-	if (rebuild || colHasRow(db, path)) && !colReadableWhole(path, subs, copies) {
-		return false // the readable part would replace the whole session; the next run tries again
+	if (rebuild || colHasRow(db, path)) && !colIndexedWhole(path, subs, copies) {
+		return false // the indexed part would replace the whole session
 	}
 	metrics := SessionDailyMetrics(e, parsed, subs)
 	for _, s := range subs {

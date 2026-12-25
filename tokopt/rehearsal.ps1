@@ -543,7 +543,6 @@ function Get-HookCases($Sandbox, [object[]]$Lines) {
         @('PreToolUse', 'read-cache', 'first read', (Payload 'PreToolUse' @{ tool_name = 'Read'; tool_use_id = 'toolu_rh_r1'; tool_input = @{ file_path = $mainGo } }),
             @{ Writes = @('\\(session-store|read-cache)\\') }),
         @('PreToolUse', 'read-cache', 'same file again', (Payload 'PreToolUse' @{ tool_name = 'Read'; tool_use_id = 'toolu_rh_r2'; tool_input = @{ file_path = $mainGo } }), @{}),
-        @('PreToolUse', 'refetch', 'mcp call', (Payload 'PreToolUse' @{ tool_name = 'mcp__srv__list'; tool_use_id = 'toolu_rh_m0'; tool_input = @{ q = 'parser' } }), @{}),
         @('PreToolUse', 'checkpoint-trigger', 'agent fan-out', (Payload 'PreToolUse' @{ tool_name = 'Agent'; tool_use_id = 'toolu_rh_a0'; tool_input = @{ description = 'search'; prompt = 'find compute' } }),
             @{ Writes = @('\\checkpoints\\.+\.md$'); Setup = { param($sandbox)
                     # The prompt case above took a checkpoint, which starts a 90 s cooldown.

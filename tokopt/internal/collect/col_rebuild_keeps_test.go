@@ -8,13 +8,13 @@ package collect
 import (
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/platform"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/testkit"
 )
 
 var rkEvents = []string{"savings_events", "compression_events", "counted_reread"}
@@ -120,8 +120,6 @@ func rkSessions(t *testing.T) (*store.ColEnv, []ColFile) {
 	if err := os.WriteFile(sub, []byte(claimsRaceTranscript(rkSub)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	rkHold(t, filepath.Join(dir, rkLocked+".jsonl"))
-	rkHold(t, sub)
 
 	saved := ColDepFindAllJSONL
 	ColDepFindAllJSONL = func(*store.ColEnv) []ColFile { return files }
@@ -129,18 +127,12 @@ func rkSessions(t *testing.T) (*store.ColEnv, []ColFile) {
 	return e, files
 }
 
-// rkHold opens path sharing it with nobody until the test ends.
-func rkHold(t *testing.T, path string) {
+// rkHold locks the transcript of rkLocked and the subagent file of rkSub.
+func rkHold(t *testing.T, files []ColFile) {
 	t.Helper()
-	p, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := syscall.CreateFile(p, syscall.GENERIC_READ, 0, nil, syscall.OPEN_EXISTING, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = syscall.CloseHandle(h) })
+	dir := filepath.Dir(files[0].Path)
+	testkit.Hold(t, filepath.Join(dir, rkLocked+".jsonl"))
+	testkit.Hold(t, filepath.Join(dir, rkSub, "subagents", "agent-a1.jsonl"))
 }
 
 func rkInput(t *testing.T, db *platform.SQLDB, uuid string) int64 {
@@ -149,7 +141,8 @@ func rkInput(t *testing.T, db *platform.SQLDB, uuid string) int64 {
 }
 
 func TestRebuildKeepsSessionsItCannotReadAgain(t *testing.T) {
-	e, _ := rkSessions(t)
+	e, files := rkSessions(t)
+	rkHold(t, files)
 	e.DB = fxOpen(t, e)
 	ColCore(e)
 	if err := e.DB.Commit(); err != nil {
@@ -173,7 +166,8 @@ func TestRebuildKeepsSessionsItCannotReadAgain(t *testing.T) {
 
 // An upgrade reads the same sessions again as stale rows, without --rebuild.
 func TestUpgradeKeepsSessionsItCannotReadAgain(t *testing.T) {
-	e, _ := rkSessions(t)
+	e, files := rkSessions(t)
+	rkHold(t, files)
 	e.Rebuild = false
 	e.DB = fxOpen(t, e)
 	if _, err := e.DB.Exec("PRAGMA user_version = 2"); err != nil {

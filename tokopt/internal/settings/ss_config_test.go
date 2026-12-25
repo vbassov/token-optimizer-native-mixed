@@ -3,7 +3,6 @@ package settings
 import (
 	"os"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -41,16 +40,9 @@ func TestWriteConfigFlagNeverReplacesADamagedConfig(t *testing.T) {
 	// Held by another process: it cannot be read now.
 	text := `{"daemon_disabled": true}`
 	testkit.WriteFile(t, cfg, text)
-	p, err := syscall.UTF16PtrFromString(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	h, err := syscall.CreateFile(p, syscall.GENERIC_READ, syscall.FILE_SHARE_DELETE, nil, syscall.OPEN_EXISTING, 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	release := testkit.Hold(t, cfg)
 	wrote := c.WriteConfigFlag("quality_bar_disabled", false)
-	_ = syscall.CloseHandle(h)
+	release()
 	if b, err := os.ReadFile(cfg); wrote || err != nil || string(b) != text {
 		t.Errorf("held file: written=%v, config.json is now %q (%v)", wrote, b, err)
 	}
