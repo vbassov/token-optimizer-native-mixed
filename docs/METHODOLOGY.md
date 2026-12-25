@@ -453,10 +453,9 @@ Recovery evidence remains provisional and its public panel remains observational
   dead ends, with no open-work reference. Files edited in the session store are
   protected even after the latest checkpoint; unknown dependencies retain the
   conservative repeated-read fallback.
-- Checkpoint restore content budgets total **6,300 characters**: **800** for the pinned
-  Next Action (or labelled last assistant statement), **4,000** for the body and
-  **1,500** for provenance-tagged earlier facts, plus truncation markers and fences.
-  The estimated `checkpoint_restore` credit is sized from the working set, not from
+- The note after a compaction holds the last request (**400** characters), up to **8**
+  open tasks, **10** changed files and **3** failed attempts (**160** characters each)
+  and the checkpoint's path. The estimated `checkpoint_restore` credit is sized from the working set, not from
   this payload length. This task-state path serves Claude Code and Cowork.
 - The latest redacted user message is capped at **4,000 characters** in the
   active-task field. Constraint extraction still scans
