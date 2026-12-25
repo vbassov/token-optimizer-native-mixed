@@ -219,11 +219,9 @@ func dbSvRouteMergedCompute(c *dbcore.Ctx, days int64, since string) pyx.Dict {
 	routing := dbSvRouteRecipe(c, days, since)
 	routing = append(routing, pyx.DictItem{K: "baseline_provenance", V: dbSvRouteProvenance(c, routing)})
 	pools := pyx.Dict{
-		{K: "uncaptured_runtime", V: part("uncaptured_runtime")},
 		{K: "behavioral_loops", V: part("behavioral_estimate")},
 		{K: "hint_followed", V: or(part("hint_followed"))},
 		{K: "handover_rerun", V: part("handover_rerun")},
-		{K: "retrieval_serve", V: part("retrieval_serve")},
 		{K: "resume_lean", V: or(part("resume_lean_estimated"))},
 		{K: "checkpoint_restore", V: or(part("checkpoint_restore_estimated"))},
 	}

@@ -341,45 +341,32 @@ function _statusBarDirs() {
   return dirs;
 }
 
-// Python twin of sanitize_session_id + _status_bar_key: strip unsafe chars,
-// "unknown" under 6, and long ids are shortened with a sha256 suffix.
-function _statusBarSessionKey(sessionId) {
-  let sid = sessionId === null || sessionId === undefined ? '' : String(sessionId);
-  sid = sid.replace(/[^a-zA-Z0-9_-]/g, '');
-  if (sid.length < 6) sid = 'unknown';
-  if (sid.length <= 100) return sid;
-  const hash = crypto.createHash('sha256').update(sid, 'utf8').digest('hex').slice(0, 16);
-  return sid.slice(0, 64) + '-' + hash;
-}
-
 // Cache files that can hold the headline in one status-bar dir. measure.py
 // writes the shared 30-day figure to global.json (or global-pending-*.json when
-// global.json is locked). The per-session <key>.json is the pre-upgrade layout,
-// read only so the number shows before the first refresh after an upgrade.
-function _statusBarCacheFiles(dir, key) {
+// global.json is locked).
+function _statusBarCacheFiles(dir) {
   const files = [path.join(dir, 'global.json')];
   try {
     for (const name of fs.readdirSync(dir)) {
       if (name.startsWith('global-pending-') && name.endsWith('.json')) files.push(path.join(dir, name));
     }
   } catch (e) {}
-  if (key && key !== 'unknown' && key !== 'global') files.push(path.join(dir, key + '.json'));
   return files;
 }
 
 // The freshest status-bar cache's savings_headline.display, or null.
 // Freshness is decided on computed_at across all candidate files BEFORE
 // reading display, so a newer "below threshold" cache correctly hides an
-// older number that no longer applies.
-function _statusBarFreshestCache(sessionId) {
+// older number that no longer applies. A cache below schema 2 is skipped: its
+// totals do not subtract what Token Optimizer's own notes cost.
+function _statusBarFreshestCache() {
   try {
-    const key = _statusBarSessionKey(sessionId);
     let best = null, bestTs = -1;
     for (const dir of _statusBarDirs()) {
-      for (const file of _statusBarCacheFiles(dir, key)) try {
+      for (const file of _statusBarCacheFiles(dir)) try {
         const raw = fs.readFileSync(file, 'utf8');
         const data = JSON.parse(raw);
-        if (!data || typeof data !== 'object') continue;
+        if (!data || typeof data !== 'object' || !(Number(data.schema) >= 2)) continue;
         const ts = Number(data.computed_at);
         const tsOrMtime = Number.isFinite(ts) ? ts : fs.statSync(file).mtimeMs / 1000;
         if (tsOrMtime <= bestTs) continue;
@@ -393,9 +380,9 @@ function _statusBarFreshestCache(sessionId) {
   }
 }
 
-function _statusBarHeadlineDisplay(sessionId, cache) {
+function _statusBarHeadlineDisplay(cache) {
   try {
-    const best = cache || _statusBarFreshestCache(sessionId);
+    const best = cache || _statusBarFreshestCache();
     const headline = (best && best.counted_headline && best.counted_headline.display != null)
       ? best.counted_headline : best && best.savings && best.savings.savings_headline;
     const display = headline && headline.display;
@@ -931,16 +918,17 @@ process.stdin.on('end', () => {
     // cache (never a Python spawn) and is omitted entirely when the shared
     // headline's display is null.
     const row2Parts = [];
-    const statusCache = _statusBarFreshestCache(sessionId);
-    const savingsDisplay = _statusBarHeadlineDisplay(sessionId, statusCache);
+    const statusCache = _statusBarFreshestCache();
+    const savingsDisplay = _statusBarHeadlineDisplay(statusCache);
     let savingsSeg = null;
     if (savingsDisplay && !_switchedOff('TOKEN_OPTIMIZER_STATUS_BAR_SAVINGS')) {
       const label = `${savingsDisplay.short} ↗`;
       const url = typeof savingsDisplay.url === 'string' && savingsDisplay.url
         ? savingsDisplay.url : null;
+      const tone = label.startsWith('Net cost ') ? '\x1b[33m' : '\x1b[32m'; // a loss is not green
       savingsSeg = (url && _supportsOsc8())
-        ? `\x1b[32m\x1b]8;;${url}\x07${label}\x1b]8;;\x07${RESET}`
-        : `\x1b[32m${label}${RESET}`;
+        ? `${tone}\x1b]8;;${url}\x07${label}\x1b]8;;\x07${RESET}`
+        : `${tone}${label}${RESET}`;
       row2Parts.push(savingsSeg);
     }
     const nextShort = statusCache && statusCache.next_action && statusCache.next_action.short;

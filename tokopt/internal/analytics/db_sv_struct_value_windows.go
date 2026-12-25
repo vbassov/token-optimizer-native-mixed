@@ -458,7 +458,7 @@ func dbSvStructLocalSessions(c *dbcore.Ctx, canon *dbSvStructCanon) []dbSvStruct
 }
 
 // dbSvStructScopeMatches is structural_value.scope_matches(scope, project, home).
-func dbSvStructScopeMatches(scope, project string) bool {
+func dbSvStructScopeMatches(c *dbcore.Ctx, scope, project string) bool {
 	switch {
 	case scope == "global":
 		return true
@@ -466,9 +466,98 @@ func dbSvStructScopeMatches(scope, project string) bool {
 		return project == scope[len("project:"):]
 	case strings.HasPrefix(scope, "tree:"):
 		key := scope[len("tree:"):]
-		return project == key || strings.HasPrefix(project, key+"-")
+		return project == key || (strings.HasPrefix(project, key+"-") && dbSvStructRunsBelow(c, key, project))
 	}
 	return false
+}
+
+// dbSvStructRunsBelow is trim_truth.runs_below(key, project, home) is True: every real folder
+// the project key can stand for lies inside the folder key names. `C:\shop\old` and
+// `C:\shop-old` share the key "C--shop-old", so the name alone does not tell. False when no
+// folder is known.
+func dbSvStructRunsBelow(c *dbcore.Ctx, key, project string) bool {
+	folders := c.Memo("db_sv_struct.folders\x00"+project, func() any { return dbSvStructProjectFolders(c, project) }).([]string)
+	for _, f := range folders {
+		paths := []string{f}
+		if real, err := filepath.EvalSymlinks(f); err == nil {
+			paths = append(paths, real)
+		}
+		below := false
+		for _, dir := range paths {
+			for !below {
+				below = strings.EqualFold(settings.UpsEncodeProjectDir(dir), key)
+				parent := filepath.Dir(dir)
+				if parent == dir {
+					break
+				}
+				dir = parent
+			}
+		}
+		if !below {
+			return false
+		}
+	}
+	return len(folders) > 0
+}
+
+// dbSvStructProjectFolders is trim_truth.project_folders(project, home): the folders Claude
+// Code lists under this key in ~/.claude.json, else the ones its transcripts name.
+func dbSvStructProjectFolders(c *dbcore.Ctx, project string) []string {
+	var found []string
+	add := func(dir string) {
+		if dir != "" && strings.EqualFold(settings.UpsEncodeProjectDir(dir), project) {
+			found = append(found, filepath.Clean(dir))
+		}
+	}
+	if raw, err := os.ReadFile(filepath.Join(c.Home, ".claude.json")); err == nil {
+		var doc struct {
+			Projects map[string]json.RawMessage `json:"projects"`
+		}
+		if json.Unmarshal(raw, &doc) == nil {
+			for dir := range doc.Projects {
+				add(dir)
+			}
+		}
+	}
+	if len(found) > 0 {
+		return found
+	}
+	dir := filepath.Join(c.ClaudeDir, "projects", project)
+	entries, _ := os.ReadDir(dir)
+	read := 0
+	for _, en := range entries {
+		if strings.HasSuffix(strings.ToLower(en.Name()), ".jsonl") && read < 20 {
+			read++
+			add(dbSvStructFirstCwd(filepath.Join(dir, en.Name())))
+		}
+	}
+	return found
+}
+
+// dbSvStructFirstCwd is trim_truth._first_cwd(transcript): the folder a transcript names in
+// its first 40 lines ("" = none).
+func dbSvStructFirstCwd(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	r := bufio.NewReader(f)
+	for range 40 {
+		line, err := r.ReadBytes('\n')
+		if bytes.Contains(line, []byte(`"cwd"`)) {
+			var rec struct {
+				Cwd string `json:"cwd"`
+			}
+			if json.Unmarshal(line, &rec) == nil && rec.Cwd != "" {
+				return rec.Cwd
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+	return ""
 }
 
 // ---- pricing ---------------------------------------------------------------------------------
@@ -680,7 +769,7 @@ func dbSvStructValueTrims(c *dbcore.Ctx, rows []dbSvStructClaim, trims []pyx.Dic
 			key := scope + "\x00" + sess.project
 			m, has := scopeCache[key]
 			if !has {
-				m = dbSvStructScopeMatches(scope, sess.project)
+				m = dbSvStructScopeMatches(c, scope, sess.project)
 				scopeCache[key] = m
 			}
 			if !m {

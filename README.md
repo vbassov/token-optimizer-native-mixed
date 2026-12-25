@@ -274,7 +274,9 @@ Bookmark `#today`, `#spend`, `#fix` or `#settings`. Existing `#savings` links op
 > The figures in this section are the original author's snapshot, measured with the
 > original's rules. This edition counts more conservatively (see "What changed"
 > above), so the same history shows lower, measured figures here, and the
-> before/after headline stays hidden until it can be confirmed.
+> before/after headline stays hidden until it can be confirmed. The totals here also
+> subtract what Token Optimizer's own notes cost in your context, so a period can show
+> a net cost instead of a saving ([how it is measured](docs/METHODOLOGY.md)).
 
 **About $597.72 in all-in API-rate-equivalent value, a priced subtotal for the 30-day snapshot ending 2026-11-01.** The components keep their evidence labels:
 

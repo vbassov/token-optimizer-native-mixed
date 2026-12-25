@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -28,6 +29,7 @@ import (
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/dbcore"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
+	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/redact"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/prices"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -267,6 +269,7 @@ func dbCoachParsedUsable(parsed pyx.Dict) bool {
 // dbCoachCosts is audit.py:4641-4698: the five newest transcripts of the last 7 days, their
 // cost, their subagents' cost and their costliest prompts.
 func dbCoachCosts(c *dbcore.Ctx, s *dbCoachState) dbCoachCostResult {
+	dbCoachDropPromptStore(c)
 	e := dbDetectColEnv(c)
 	files := collect.FindAllJSONLDays(e, 7)
 	if len(files) > 5 {
@@ -466,7 +469,8 @@ func dbCoachCostlyPrompts(c *dbcore.Ctx, e *store.ColEnv, path, tier string, top
 				}
 			}
 			if t := ledger.ColTaskUserText(e, rec); t != "" && pyx.RuneLen(t) > 5 {
-				pending = pyx.Dict{{K: "text", V: pyx.RuneHead(t, 300)}, {K: "timestamp", V: pyx.DictGetOr(rec, "timestamp", nil)}}
+				// The whole text for now: the kept prompts are redacted and cut below.
+				pending = pyx.Dict{{K: "text", V: t}, {K: "timestamp", V: pyx.DictGetOr(rec, "timestamp", nil)}}
 			}
 		case typ == "assistant" && pending != nil:
 			msg, isObj := pyx.DictGetOr(rec, "message", pyx.Dict{}).(pyx.Dict)
@@ -507,7 +511,35 @@ func dbCoachCostlyPrompts(c *dbcore.Ctx, e *store.ColEnv, path, tier string, top
 	if len(prompts) > topN {
 		prompts = prompts[:topN]
 	}
+	for i, p := range prompts {
+		text, _ := pyx.DictGetOr(p, "text", "").(string)
+		prompts[i] = quality.JsonObjSet(p, "text", dbCoachPromptExcerpt(text))
+	}
 	return prompts
+}
+
+const (
+	dbCoachPromptMax      = 300
+	dbCoachPromptWithheld = "[prompt text not kept]"
+)
+
+// dbCoachPromptExcerpt is what the page, `coach` and `coach --json` get of a typed prompt:
+// redacted before the cut (a secret split by the cut matches no pattern), and nothing of it
+// when the redactor refuses.
+func dbCoachPromptExcerpt(text string) string {
+	safe, ok := redact.ForCut(text, dbCoachPromptMax, redact.CutMargin, nil)
+	if !ok {
+		return dbCoachPromptWithheld
+	}
+	return pyx.RuneHead(safe, dbCoachPromptMax)
+}
+
+// dbCoachDropPromptStore deletes coach_costly_prompts.json, where the Python build kept the
+// excerpts as typed. Nothing reads it.
+func dbCoachDropPromptStore(c *dbcore.Ctx) {
+	if c.SnapshotDir != "" {
+		_ = os.Remove(filepath.Join(c.SnapshotDir, "coach_costly_prompts.json"))
+	}
 }
 
 // DbCoachBuckets is runtime._usage_buckets(usage): inp, out, cr, cc, cc_1h, cc_5m.

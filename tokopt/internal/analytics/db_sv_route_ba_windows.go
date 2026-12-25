@@ -703,11 +703,9 @@ func dbSvRouteWith(base pyx.Dict, kvs ...pyx.DictItem) pyx.Dict {
 
 // dbSvRoutePoolLabels is pool_labels (iteration order).
 var dbSvRoutePoolLabels = []struct{ key, label string }{
-	{"uncaptured_runtime", "Compressed subagent context (estimated)"},
 	{"behavioral_loops", "Prevented loop continuations (estimated)"},
 	{"hint_followed", "Followed context hints (estimated)"},
 	{"handover_rerun", "Continuity handovers (estimated)"},
-	{"retrieval_serve", "Direct context retrieval (estimated)"},
 	{"checkpoint_restore", "Checkpoint restores (estimated)"},
 	{"codemap_lookup", "Code map lookups (estimated)"},
 }

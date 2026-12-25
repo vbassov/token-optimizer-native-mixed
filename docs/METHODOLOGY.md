@@ -17,7 +17,7 @@ is a wish.
 
 | # | Rule | Enforced by |
 |---|---|---|
-| R1 | **One action headline.** The monthly total is logged actions, write-class premium, repeat reads and eligible estimates. Routing is separate. | `test_action_savings_components.py` |
+| R1 | **One action headline.** The monthly total is logged actions, write-class premium, repeat reads and eligible estimates, minus what Token Optimizer's own notes cost. Routing is separate. | `test_action_savings_components.py` |
 | R2 | **Parts add up to the total, to the cent.** Round once (largest remainder), never each part on its own. | `test_savings_display_cents.py` |
 | R3 | **What-ifs stay outside.** "Could save" items, cache drops and the routing what-if are never in the headline. | `test_action_savings_components.py`, `test_opportunity_routing_split.py` |
 | R4 | **Since install separates evidence.** Show measured and estimated action savings separately, with stated-baseline routing in its own estimated band. | `test_since_install_all_in.py` |
@@ -57,7 +57,15 @@ is a wish.
 Built by `_action_savings_components` for a window of N days (30 by default). Shown in
 the CLI and dashboard under `Last 30 days` for the default window. The dashboard
 shows its period routing estimate in the fold and includes it in the displayed
-period amount. The legacy status headline uses the action total.
+period amount, and so do the status bar, `tokopt pilot-report` and the last line of
+`tokopt savings` when there is a routing saving: the same period shows one figure
+everywhere.
+
+**Token Optimizer's own cost comes off the total, once.** Text its hooks add to your
+context costs tokens when it is sent and again each time it is re-read, until the next
+compaction. The whole of it is subtracted (`expand_overhead` and `injected_context` in
+section 3.4), in dollars and in the token headline. The total has no floor: when the
+notes cost more than was saved, it shows as a net cost, not as $0.
 
 ### 3.1 Logged actions (measured)
 
@@ -88,6 +96,12 @@ carried — is an estimate, and lives in section 3.4, never here.
   - twin rows: the same row twice within 3 seconds (`_COUNTED_TWIN_WINDOW_SECONDS`)
   - re-expansions of media archives (R8), matched by tool name or, for older rows, by
     session, time and size (`_media_reexpand_pair_sql`)
+  - copied sessions: when two transcripts hold the same tool call (a session resumed or
+    restored under a new id), a saving rebuilt from them counts once, on the copy with
+    the most requests
+  - Bash outputs Claude Code stored itself: past 30,000 characters it shows its own
+    preview whatever a hook returns, and hands the hook exactly 30,000. A shortened
+    output of 29,900 to 30,000 characters is not credited
 - Re-expanding an archived result reverses its credit (`tool_archive_reexpand`).
   Coverage is a growing union per archived item: a bounded `expand` window debits
   only characters no earlier re-expansion of that item already covered (the detail
@@ -158,15 +172,15 @@ Each key below is one line in the report. All are priced at the window's input-r
 | Key | What it estimates |
 |---|---|
 | `resume_lean_estimated` | Unverified historical proxy, excluded from totals. |
-| `resume_lean_verified` | Receiver-verified reload and carry estimate, capped at the old session's compaction window and the receiver's next compaction. |
+| `resume_lean_verified` | Receiver-verified reload and carry estimate, capped at the old session's compaction window and the receiver's next compaction. The new session's first request is the avoided reload; the carry starts with the second, at the cache-read rate, or at the write rate where that request wrote the conversation again. |
 | `checkpoint_restore_estimated` | Unverified restore estimate, excluded from totals. |
-| `structural_estimated` | Realized setup cleanup estimated from dated archives or owner-attested trims, priced at each eligible call's cache-read rate. |
+| `structural_estimated` | Realized setup cleanup estimated from dated archives or owner-attested trims, priced at each eligible call's cache-read rate. A change to a folder's CLAUDE.md earns only in sessions that ran inside that folder: a folder whose name starts the same (`~/shop`, `~/shop-old`) does not count, nor does one whose real path is unknown. |
 | `keepwarm_estimated` | Keep-warm, net and signed. The cache-rewrite cost avoided by verified warm resumes, minus the full cost of every warm-up ping (pings that never led to a return, and manual warm-ups booked from the Claude Code mod, included). A paused session is credited once however many warm-ups it received. Can be negative, and is then subtracted. |
 | `cold_guard_estimated` | Cold-session guard. For an observed fresh start, the old context's cache-write premium less the new session's first-request cache writes, priced on each session's exact model card. Signed, with overlapping lean-resume credits excluded. |
 | `autocompact_window_estimated` | Earlier auto-compact, net and signed. Credits removed context on later reads, capped by the user's median continuation and 10 turns, and subtracts a pessimistic estimate of the compaction request, summary output and rebuild. Only automatic boundaries attributable to an approved earlier window qualify. |
 | `mod_fresh_estimated` | Start-fresh actions taken from the Claude Code mod. The dropped old context (less the handoff) is priced at the cache-read rate for a continuation estimated from your own earlier sessions (cohort median, capped at 10 turns, needs a cohort of 5). Counted as 0 when `handover_rerun` is already positive, so the two overlapping counterfactuals are never stacked. |
 | `expand_overhead` | Estimated expansion-command and reread overhead, subtracted from action savings. |
-| `uncaptured_runtime` | Compression inside sub-agent runs that is never logged as an event |
+| `injected_context` | What Token Optimizer's other notes cost: every text a hook put into the context that starts with `[Token Optimizer` and that the model read (`additionalContext`, and the plain text of SessionStart and UserPromptSubmit hooks), plus its rereads until the next compaction. Priced at the counted ledger's average one-shot and reread rates, or at the window's models when the ledger has none. Always zero or negative. The cold-resume lean note is left out: `resume_lean_verified` already pays for it. Notes inside subagent transcripts are not scanned, so the cost is understated there |
 | `behavioral_estimate` | One more loop span avoided per caught loop |
 | `mcp_cap_estimated` | Unsupported flat cap estimate, excluded from totals. |
 | `handover_rerun` | Re-work avoided by a continuity handover, from your own session cohorts |
@@ -174,10 +188,12 @@ Each key below is one line in the report. All are priced at the window's input-r
 | `verbosity_steer` | Output shortened by a concise-output nudge, before an observed measurement exists |
 | `verbosity_output_estimated` | Nudged replies against matched replies in sessions TO ran in but never nudged (same position, reply count, running mean, context size), plus the later rereads of that difference until compaction. Signed; credits only a positive net, else $0 with the per-nudge figure and its 95% interval shown. Recomputed at most daily by a user-run or detached collect, never on the hook path. The booked `verbosity_steer_measured` rows are kept for reference and never credited |
 | `nudge_followed` | Estimated savings from observed follow-through on a context nudge, based on the subsequent reduction in context and priced requests. |
-| `hint_followed` | Searches avoided by a followed context hint. The hint->read pair is observed; the avoided-search size is a fixed estimate (used once any hint fires) |
-| `retrieval_serve` | Cohort estimate for avoided searches, used only before any hint fires |
+| `hint_followed` | Searches avoided by a followed context hint. The hint->read pair is observed; the avoided-search size is a fixed estimate |
 
-`hint_followed` and `retrieval_serve` are never both counted.
+Two things are not estimated anywhere: an average share per started subagent (savings
+inside subagents are booked like any other, so a share would count them twice) and fewer
+reads in sessions that got a restore or an archived result, set against other sessions
+(that is no proof of a saving).
 
 Overlap note: `handover_rerun` (B7) estimates re-work avoided *beyond* a
 continuity handover's restored context — stale re-reads of material the
@@ -221,6 +237,12 @@ depend on the mix across the whole window, so each close is a cumulative balance
 The headline reads the latest one. Rises apply on refresh. Lower readings are
 held during a recheck and can replace the stored balance through a named
 correction. Plan-window figures still use their own reset boundaries.
+
+The balance is net of Token Optimizer's own notes. New note costs lower it at the next
+refresh, without the hold, and it can go below zero: then it reads "Net cost $X since
+install". While the notes could not be read, nothing is recorded. A balance stored before
+the notes were subtracted is not shown; the first refresh restates it once and records a
+correction that says why.
 
 **Weekly limit card.** The dashboard turns that same since-install total into how much longer a
 weekly limit lasts. Extra work that fits in the same limit = saved since install ÷ what the same
@@ -489,6 +511,8 @@ correction when first booked. Each decrease records the previous value, the
 revised value and the reason. The headline shows the most recent correction
 for 14 days, and `tokopt counted-total` lists counted corrections for 90
 days. The subtotal and the all-in balance have separate correction histories.
+This subtotal counts removals only; Token Optimizer's own notes come off the all-in
+balance (section 4), not off it.
 
 ### 11.2 Apply safe savings and compact-window advice (lane B)
 The plan uses recent use, age and the user's request mix; changes require an explicit approval and have an undo receipt. A compact-window recommendation requires a 1M window, enough long sessions and positive net savings after compaction costs. An environment override blocks the recommendation.

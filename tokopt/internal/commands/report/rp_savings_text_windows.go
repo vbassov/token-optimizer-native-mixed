@@ -86,12 +86,8 @@ func rpSvText(c *dbcore.Ctx, s pyx.Dict, days int64, trip string) string {
 	for _, kv := range rpSvObj(rpIdx(act, "estimates_usd")) {
 		estMo = append(estMo, pyx.DictItem{K: kv.K, V: mo(f64(kv.V))})
 	}
-	clamped, ok := rpIdx(act, "total_clamped").(bool)
-	if !ok {
-		pyx.Fail("savings total_clamped that is not a bool")
-	}
 	shown := analytics.DbSvStoryDisplay(mo(f64(rpIdx(act, "logged_usd"))), 0.0, 0.0, mo(f64(rpIdx(act, "reread_usd"))), estMo,
-		clamped, mo(f64(pyx.DictGetOr(act, "class_premium_usd", 0.0))))
+		mo(f64(pyx.DictGetOr(act, "class_premium_usd", 0.0))))
 	cents := rpSvObj(rpIdx(shown, "components_cents"))
 	estCents := rpSvObj(rpIdx(shown, "estimates_cents"))
 	money := rpSvMoney
@@ -150,7 +146,7 @@ func rpSvText(c *dbcore.Ctx, s pyx.Dict, days int64, trip string) string {
 		}
 	}
 	var tableTotal any = pyx.DictGetOr(s, "total_cost_usd", 0.0)
-	if mo(1.0) == 1.0 && !clamped {
+	if mo(1.0) == 1.0 {
 		tableTotal = float64(rpSvCentsAt(cents, "logged")) / 100
 	}
 	amounts := make([]any, len(rows))
@@ -289,9 +285,9 @@ func rpSvText(c *dbcore.Ctx, s pyx.Dict, days int64, trip string) string {
 	if n := rpInt(pyx.DictGetOr(routing, "unsplit_tokens", int64(0))); n > 0 {
 		P("  i  " + rpF(n, ",") + " tokens without a token-class split are left out of model routing")
 	}
-	allIn := money(rpSvCentsAt(shown, "total_cents"))
+	allInCents := rpSvCentsAt(shown, "total_cents")
 	if rrUSD != 0 {
-		P("  + repeat reads avoided: ~$" + money(rpSvCentsAt(cents, "reread")) + per + " (" +
+		P("  + repeat reads avoided: ~" + rpSvDollars(rpSvCentsAt(cents, "reread")) + per + " (" +
 			rpF(rpInt(pyx.DictGetOr(rr, "reread_tokens", int64(0))), ",") + " tokens of removed context not re-read before the next compaction) [modeled]")
 	} else if !pyx.PtQTruthy(rpIdx(act, "reread_available")) {
 		P("  i  repeat reads avoided: unavailable (counted ledger unavailable)")
@@ -305,11 +301,6 @@ func rpSvText(c *dbcore.Ctx, s pyx.Dict, days int64, trip string) string {
 	}
 
 	// Estimated tier.
-	unc := rpDict(g(s, "uncaptured_runtime"))
-	if rpFloat(pyx.DictGetOr(unc, "cost_saved_usd", 0.0)) > 0 {
-		P("  + est. uncaptured runtime: ~$" + money(rpSvCentsAt(estCents, "uncaptured_runtime")) + per +
-			" (sub-agent compression, " + rpN(pyx.DictGetOr(unc, "subagent_dispatches", int64(0)), "dispatch", "dispatches") + ") [estimated]")
-	}
 	beh := rpDict(g(s, "behavioral_estimate"))
 	if rpFloat(pyx.DictGetOr(beh, "cost_saved_usd", 0.0)) > 0 {
 		P("  + est. behavioral (loops prevented): ~$" + money(rpSvCentsAt(estCents, "behavioral_estimate")) + per +
@@ -334,27 +325,16 @@ func rpSvText(c *dbcore.Ctx, s pyx.Dict, days int64, trip string) string {
 			" (" + rpF(pyx.DictGetOr(hr, "restored_sessions", int64(0)), ",") + " restored vs " + rpF(pyx.DictGetOr(hr, "baseline_sessions", int64(0)), ",") +
 			" baseline, confidence: " + rpStr(pyx.DictGetOr(hr, "confidence", "?")) + ") [estimated]")
 	}
-	avoidedSource, ok := rpIdx(act, "avoided_search_source").(string)
-	if !ok {
-		pyx.Fail("savings avoided_search_source that is not a str")
-	}
-	avoided := rpDict(g(s, avoidedSource))
-	if f64(rpIdx(rpSvObj(rpIdx(act, "estimates_usd")), avoidedSource)) > 0 {
-		detail, label := rpN(pyx.DictGetOr(avoided, "served_sessions", int64(0)), "served session"), "retrieval"
-		if avoidedSource == "hint_followed" {
-			detail, label = rpN(pyx.DictGetOr(avoided, "events", int64(0)), "hint used", "hints used"), "hints"
-		}
-		P("  + est. avoided search (" + label + "): ~$" + money(rpSvCentsAt(estCents, avoidedSource)) + per + " (" + detail + ") [estimated]")
+	if f64(rpIdx(rpSvObj(rpIdx(act, "estimates_usd")), "hint_followed")) > 0 {
+		P("  + est. avoided search (hints): ~$" + money(rpSvCentsAt(estCents, "hint_followed")) + per + " (" +
+			rpN(pyx.DictGetOr(rpDict(g(s, "hint_followed")), "events", int64(0)), "hint used", "hints used") + ") [estimated]")
 	}
 	// cold_guard.print_estimate(summary, cents, format_cents, period)
 	cold := rpDict(g(s, "cold_guard_estimated"))
 	if pyx.PtQTruthy(g(cold, "events")) {
 		amount := int64(0)
-		if v, has := pyx.DictGet(estCents, "cold_guard_estimated"); has {
-			amount, ok = v.(int64)
-			if !ok {
-				pyx.Fail("savings cold-guard cents that are not an int")
-			}
+		if _, has := pyx.DictGet(estCents, "cold_guard_estimated"); has {
+			amount = rpSvCentsAt(estCents, "cold_guard_estimated")
 		}
 		sign, abs := "", amount
 		if amount < 0 {
@@ -369,24 +349,31 @@ func rpSvText(c *dbcore.Ctx, s pyx.Dict, days int64, trip string) string {
 	// autocompact_advice.print_savings_line(summary, cents, period, money)
 	if pyx.PtQTruthy(g(rpDict(g(s, "autocompact_window_estimated")), "events")) {
 		amount := int64(0)
-		if v, has := pyx.DictGet(estCents, "autocompact_window_estimated"); has {
-			amount, ok = v.(int64)
-			if !ok {
-				pyx.Fail("savings auto-compact cents that are not an int")
-			}
+		if _, has := pyx.DictGet(estCents, "autocompact_window_estimated"); has {
+			amount = rpSvCentsAt(estCents, "autocompact_window_estimated")
 		}
 		P("  + est. " + analytics.DbSvEstAutocompactLabel + ": ~$" + money(amount) + per + " [estimated]")
 	}
-	P("  = ALL IN: ~$" + allIn + per + " (measured + modeled + estimated)")
+	// The plugin's own cost: the expand commands and every note a hook put into the context.
+	ownCents := int64(0)
+	for _, k := range []string{"expand_overhead", "injected_context"} {
+		if _, has := pyx.DictGet(estCents, k); has {
+			ownCents += rpSvCentsAt(estCents, k)
+		}
+	}
+	if ownCents != 0 {
+		P("  - Token Optimizer's own notes: " + rpSvDollars(ownCents) + per + " (text its hooks added to your context, and re-reading it) [estimated]")
+	}
+	P("  = ALL IN: ~" + rpSvDollars(allInCents) + per + " (measured + modeled + estimated, minus its own cost)")
+	if routed := analytics.DbSvStoryRoutingUSD(s); routed > 0 {
+		sum, _ := rpSvAllocate([]any{mo(analytics.DbSvStoryPeriodUSD(s, act))}, nil, false)
+		P("  = With model routing: ~" + rpSvDollars(sum[0]) + per + " (the total the status bar and the dashboard show)")
+	}
 	if routingPending != 0 {
 		P("  i  ALL IN leaves out model routing; the assumption stays separate.")
 	}
 	if v, has := pyx.DictGet(act, "reread_pricing_complete"); has && v == false {
 		P("  i  ALL IN is a priced subtotal; unpriced repeat-read credits and debits are not included.")
-	}
-	if clamped {
-		P("  i  signed adjustments give a net total of ~$" + rpF(moN(rpNum(rpIdx(act, "net_total_usd"))).Value(), ".2f") + per +
-			"; the headline has a $0 floor")
 	}
 	oneTime := rpDict(g(s, "one_time_setup"))
 	if rpInt(pyx.DictGetOr(oneTime, "tokens_saved", int64(0))) > 0 {

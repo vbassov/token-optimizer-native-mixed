@@ -419,6 +419,7 @@ func dbSbarMerged(c *dbcore.Ctx) pyx.Dict {
 	for _, kv := range DbSvRouteMerged(c, dbSbarDays, "") {
 		parts[kv.K] = kv.V
 	}
+	parts["session_effect"] = DbEffectAttach(c, dbSbarDays) // the cost of the plugin's own notes
 	var s pyx.Dict
 	for _, k := range dbcore.SavingsKeys {
 		if v, ok := parts[k]; ok {
@@ -530,14 +531,17 @@ func dbSbarStoryTokenTotal(s pyx.Dict) int64 {
 		removed = pyx.SubN(pyx.I(dbSvStoryNumber(DbSvStoryGet(h, "removed_tokens"))),
 			pyx.I(dbSvStoryNumber(DbSvStoryGet(h, "reload_avoided_tokens")))).I
 	}
-	var total int64
-	if float64(dbSvStoryFloat(DbSvStoryGet(a, "logged_usd"))-mu) != 0 {
-		total = max(0, pyx.SubN(pyx.I(removed), pyx.I(mt)).I)
+	// Unpriced rows add no saving, but the plugin's own notes, already inside both counts,
+	// still come off.
+	total := pyx.SubN(pyx.I(removed), pyx.I(mt)).I
+	if float64(dbSvStoryFloat(DbSvStoryGet(a, "logged_usd"))-mu) == 0 {
+		total = min(0, total)
 	}
-	if ra := DbSvStoryGet(a, "reread_available"); ra != false && DbSvStoryGet(a, "reread_usd") != nil &&
-		dbSvStoryFloat(DbSvStoryGet(a, "reread_usd")) != 0 {
-		total = pyx.AddN(pyx.I(total), pyx.I(dbSvStoryNumber(DbSvStoryGet(h, "reread_tokens")))).I
+	reread := dbSvStoryNumber(DbSvStoryGet(h, "reread_tokens"))
+	if ra := DbSvStoryGet(a, "reread_available"); ra == false || dbSvStoryFloat(DbSvStoryGet(a, "reread_usd")) == 0 {
+		reread = min(0, reread)
 	}
+	total = pyx.AddN(pyx.I(total), pyx.I(reread)).I
 	if ledger && mu > 0 {
 		total = pyx.AddN(pyx.I(total), pyx.I(mt)).I
 	}
