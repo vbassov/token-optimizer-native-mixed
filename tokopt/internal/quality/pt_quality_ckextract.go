@@ -368,8 +368,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		openQuestions []any
 		agentState    []any // [type, desc]
 		errorContext  []any // [err, fix]
-		todos         []any // [content, status]
-		todoList      []ptQTodo
+		tasks         ckTasks
 		activePlan    any
 		lastUser      string
 		lastAssistant string
@@ -412,11 +411,13 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 							continue
 						}
 						id := pyx.Str(PtQOr(pyx.DictGetOr(blk, "tool_use_id", nil), ""))
-						toolResults = append(toolResults, ptQToolResultObs{
+						obs := ptQToolResultObs{
 							toolUseID: id,
 							isError:   pyx.PtQTruthy(pyx.DictGetOr(blk, "is_error", nil)),
 							text:      ptQResultExcerpt(redact(ptQToolResultTextOf(pyx.DictGetOr(blk, "content", nil)))),
-						})
+						}
+						tasks.result(id, obs.isError, obs.text)
+						toolResults = append(toolResults, obs)
 						if len(toolResults) > 200 {
 							toolResults = toolResults[1:]
 						}
@@ -512,22 +513,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 							desc := pyx.RuneHead(redact(ptQNeedStr(pyx.DictGetOr(in, "description", ""), "agent description")), 100)
 							agentState = append(agentState, []any{ptQCopyJSON(agentType), desc})
 						}
-						if toolName == "TodoWrite" {
-							if tl, isList := pyx.DictGetOr(in, "todos", []any{}).([]any); isList {
-								todos = []any{}
-								todoList = nil
-								for _, t := range tl {
-									td, isTD := t.(pyx.Dict)
-									if !isTD {
-										continue
-									}
-									c := pyx.RuneHead(redact(ptQNeedStr(pyx.DictGetOr(td, "content", ""), "todo content")), 120)
-									st := ptQCopyJSON(pyx.DictGetOr(td, "status", ""))
-									todos = append(todos, []any{c, st})
-									todoList = append(todoList, ptQTodo{c, st})
-								}
-							}
-						}
+						tasks.call(toolName, in, pyx.Str(PtQOr(pyx.DictGetOr(block, "id", nil), "")), redact)
 					}
 				}
 			}
@@ -565,7 +551,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 	for _, f := range activeFiles[pyx.SliceTailStart(len(activeFiles), ptQMaxChanged):] {
 		changed = append(changed, ptQChanged{f.([]any)[0].(string), "modified"})
 	}
-	taskState := ptQBuildTaskState(userTexts, assistTexts, toolCalls, toolResults, todoList, changed, objective)
+	taskState := ptQBuildTaskState(userTexts, assistTexts, toolCalls, toolResults, tasks.items(), changed, objective)
 	taskState = JsonObjSet(taskState, "current_direction", ptQListOrEmpty(direction))
 	taskState = JsonObjSet(taskState, "user_constraints", ptQListOrEmpty(constraints))
 
@@ -576,8 +562,9 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		}
 		return out
 	}
-	if todos == nil {
-		todos = []any{}
+	todos := []any{} // [content, status]
+	for _, t := range tasks.items() {
+		todos = append(todos, []any{t.content, t.status})
 	}
 	if refused {
 		return nil, false // the redactor refused a text: nothing is stored (fail closed)

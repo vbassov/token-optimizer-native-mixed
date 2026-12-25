@@ -6,6 +6,7 @@ package quality
 // input is already redacted.
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/pyx"
@@ -201,8 +202,17 @@ outer:
 		}
 	}
 
+	// Open tasks first: the cap drops finished ones before them.
 	requirements := []any{}
-	for i, t := range tds {
+	var ordered []todo
+	for _, done := range []bool{false, true} {
+		for _, t := range tds {
+			if TaskDone(t.status) == done {
+				ordered = append(ordered, t)
+			}
+		}
+	}
+	for i, t := range ordered {
 		if i >= 20 {
 			break
 		}
@@ -377,14 +387,7 @@ assume:
 
 	var done any
 	if len(tds) > 0 {
-		all := true
-		for _, t := range tds {
-			if t.status != "completed" && t.status != "done" && t.status != "complete" {
-				all = false
-				break
-			}
-		}
-		if all {
+		if !slices.ContainsFunc(tds, func(t todo) bool { return !TaskDone(t.status) }) {
 			done = pyx.Dict{{K: "text", V: "all " + pyx.Itoa64(int64(len(tds))) + " tracked requirements marked completed"},
 				{K: "basis", V: "todo_snapshot"}, {K: "source", V: ptQSrc("todo_snapshot", nil)}}
 		}
