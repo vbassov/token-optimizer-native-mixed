@@ -20,6 +20,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/store"
@@ -344,9 +345,11 @@ func noteFile(active, reads []any, path string, edit bool) (activeOut, readsOut 
 	return active, reads
 }
 
-// ptQExtractSessionState is continuity._extract_session_state(path) with the
-// default tail of 500 records. ok=false is Python's None.
-func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool) {
+// extractSessionState reads what a checkpoint saves: the last 500 records, plus
+// the tasks and the edited files of the whole session. prev is the sidecar of
+// the session's checkpoint before this one (nil for none). ok=false: nothing to
+// save.
+func extractSessionState(e *platform.Env, path string, prev pyx.Dict) (state pyx.Dict, ok bool) {
 	const tailLines = 500
 	maxFiles := IntEnv(e, "TOKEN_OPTIMIZER_CHECKPOINT_FILES", 10)
 	refused := false
@@ -361,8 +364,11 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		return nil, false
 	}
 
+	history := ckHistoryOf(prev)
+	whole := history.scan(path, redact, time.Now().Add(ckHistoryMax))
+
 	var (
-		activeFiles   []any // [path, action, range]
+		activeFiles   = slices.Clone(history.files) // [path, action, range]
 		recentReads   []any
 		decisions     []any
 		openQuestions []any
@@ -539,6 +545,10 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		}
 	}
 
+	if whole {
+		tasks = history.tasks
+	}
+
 	var objective pyx.Dict
 	objText, objID, launchCwd, found := firstTaskUserMessage(e, path)
 	if found {
@@ -581,6 +591,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		{K: "project_cwd", V: launchCwd},
 		{K: "current_step", V: pyx.Dict{{K: "last_user", V: pyx.RuneHead(lastUser, 4000)}, {K: "last_assistant", V: pyx.RuneHead(lastAssistant, 500)}}},
 		{K: "task_state", V: taskState},
+		{K: "history", V: history.value()},
 	}, true
 }
 

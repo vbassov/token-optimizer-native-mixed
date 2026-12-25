@@ -476,6 +476,7 @@ Recovery evidence remains provisional and its public panel remains observational
   protected even after the latest checkpoint; unknown dependencies retain the
   conservative repeated-read fallback.
 - The note after a compaction holds the last request (**400** characters), up to **8**
+  rules found in the user's messages (**300** characters each, a cut is marked), up to **8**
   open tasks, **10** changed files and **3** failed attempts (**160** characters each)
   and the checkpoint's path. The estimated `checkpoint_restore` credit is sized from the working set, not from
   this payload length. This task-state path serves Claude Code and Cowork.

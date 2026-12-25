@@ -304,7 +304,7 @@ outer:
 
 	dead := []any{}
 	seenD := map[string]bool{}
-	for _, c := range checks {
+	for _, c := range slices.Backward(checks) {
 		if c.outcome != "failed" {
 			continue
 		}
@@ -319,10 +319,11 @@ outer:
 		}
 		seenD[key] = true
 		dead = append(dead, pyx.Dict{{K: "text", V: text}, {K: "tool", V: c.tool}, {K: "target", V: c.target}, {K: "source", V: ptQSrc("tool_result", c.id)}})
-		if len(dead) >= 8 {
+		if len(dead) >= 8 { // the latest ones
 			break
 		}
 	}
+	slices.Reverse(dead)
 
 	assumptions := []any{}
 	seenA := map[string]bool{}

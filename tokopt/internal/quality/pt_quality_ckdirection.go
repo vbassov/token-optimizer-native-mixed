@@ -32,7 +32,6 @@ const (
 )
 
 var (
-	ptQDirRuleRe = pyx.LazyPy(`(?:\b(?:never|always|must|don['’]t|do not|only|cap)\b|^no\s+(?!no\b)\w+)`, pyx.ReI)
 	ptQDirPingRe = pyx.LazyPy(`^(?:ok(?:ay)?|yes|yep|no|nope|thanks|thank you|continue|proceed|go on|remove|`+
 		`status(?:\s+(?:plz|please))?|/\S+)[.!?\s]*$`, pyx.ReI)
 	PtQSlashCommandRe = pyx.LazyPy(`<command-name>\s*/?\s*([A-Za-z0-9:_+.-]+)\s*</command-name>`, 0)
@@ -271,7 +270,8 @@ func ptQReverseLines(path string, fn func(line []byte) bool) bool {
 	return true
 }
 
-// ptQMergeConstraints is checkpoint_direction.merge_constraints(recent, cached).
+// ptQMergeConstraints is the newest 8 rules of recent and cached, oldest first.
+// A saved line that is no rule takes no place.
 func ptQMergeConstraints(recent, cached any) []any {
 	asList := func(v any) []any {
 		if !pyx.PtQTruthy(v) {
@@ -298,7 +298,7 @@ func ptQMergeConstraints(recent, cached any) []any {
 			continue
 		}
 		text, ok := pyx.DictGetOr(item, "text", nil).(string)
-		if !ok {
+		if !ok || !IsRule(text) {
 			continue
 		}
 		key := strings.Join(strings.FieldsFunc(pyx.PyLower(text), pyx.IsPySpace), " ")
@@ -352,22 +352,27 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 		if len(recent) < 3 && pyx.ReFullmatch(ptQDirPingRe(), text) == nil && ptQWordCount(text) >= 2 {
 			recent = append(recent, pyx.Dict{{K: "text", V: pyx.RuneHead(text, 400)}, {K: "source", V: pyx.Dict{{K: "kind", V: "user_message"}, {K: "id", V: ident}}}})
 		}
-		sents := ptQSentences(text)
+		own, held := OwnWords(text)
+		sents := ptQSentences(own)
 		for i := len(sents) - 1; i >= 0; i-- {
-			sentence := sents[i]
-			cue := pyx.ReSearch(ptQDirRuleRe(), sentence)
-			if cue == nil || strings.HasSuffix(strings.TrimRightFunc(sentence, pyx.IsPySpace), "?") {
+			from, to, isRule := ckRuleCue(sents[i])
+			if !isRule || strings.HasSuffix(sents[i], "?") {
+				continue
+			}
+			shift := pyx.RuneLen(heldBack(pyx.RuneHead(sents[i], from), held)) - from
+			sentence := heldBack(sents[i], held)
+			if !IsRule(sentence) { // pasted
 				continue
 			}
 			start := 0
-			if cue.RuneIndex+cue.RuneLength > 300 {
-				start = max(0, cue.RuneIndex-60)
+			if to+shift > RuleMax {
+				start = max(0, from+shift-60)
 			}
 			prefix := ""
 			if start != 0 {
 				prefix = "… "
 			}
-			excerpt := ptQClip(prefix+pyx.RuneSliceFrom(sentence, start), 300)
+			excerpt := CutMarked(strings.Join(strings.Fields(prefix+pyx.RuneSliceFrom(sentence, start)), " "), RuleMax)
 			key := ptQNorm(excerpt)
 			if !seen[key] && len(cons) < 8 {
 				seen[key] = true
@@ -389,10 +394,9 @@ func directionScan(e *platform.Env, path string) (direction []any, constraints [
 	return rev(recent), ptQMergeConstraints(rev(cons), nil), true
 }
 
-// ptQPreviousTaskState is checkpoint_direction.previous_state(directory, sid):
-// the task_state of the newest bounded sidecar of this session, or an empty
-// dict.
-func ptQPreviousTaskState(dir, sessionID string) pyx.Dict {
+// previousSidecar is the newest sidecar of this session that has a task_state
+// and is at most 512 KB, or an empty dict.
+func previousSidecar(dir, sessionID string) pyx.Dict {
 	if sessionID == "" || sessionID == "unknown" {
 		return pyx.Dict{}
 	}
@@ -447,8 +451,8 @@ func ptQPreviousTaskState(dir, sessionID string) pyx.Dict {
 			return pyx.Dict{} // AttributeError on .get
 		}
 		if sid, ok := pyx.DictGetOr(d, "session_id", nil).(string); ok && sid == sessionID {
-			if ts, ok := pyx.DictGetOr(d, "task_state", nil).(pyx.Dict); ok {
-				return ts
+			if _, ok := pyx.DictGetOr(d, "task_state", nil).(pyx.Dict); ok {
+				return d
 			}
 		}
 	}

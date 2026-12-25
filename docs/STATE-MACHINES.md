@@ -243,20 +243,23 @@ fallback `auto`); filename stamp is local time with offset; selection and age us
 **Restore selection:** `_order_checkpoints_for_restore` sorts by recency and keeps only
 checkpoints with a restorable body (`## ` sections or a parseable non-empty sidecar) —
 placeholders never outrank real state. The note after a compaction (`ssRestoreNote`) is
-built from the newest one of this session alone: last request, the user's rules, open tasks,
-changed files, failed attempts, and the path of the checkpoint for the rest.
+built from the newest one of this session alone: last request, rules found in the
+user's messages, open tasks, changed files, failed attempts, and the path of the checkpoint
+for the rest. Tasks and changed files cover the whole session: the sidecar's `history` keeps
+the task list and the transcript offset it reaches, and the next checkpoint reads on from
+there. The other fields come from the last 500 records.
 
 **Another session's checkpoint** is offered only on request (`upsAskedCues`):
 
 | Prompt | Session has its own work | Result |
 |---|---|---|
 | names a session id | any | that session, or nothing |
-| names an earlier session or day ("last session", "where we left off yesterday") | any | best match of the project |
+| asks to go on with, or about, an earlier session or day ("continue yesterday's work", "what did we do in the last session?") | any | best match of the project |
 | "continue the X work" | no | best match of the project |
 | "continue the X work" | yes (a tool call, a compaction, more than two prompts) | nothing |
 | only "continue" | not even a reply yet | newest of the project |
 | only "continue" | a reply or more | nothing |
-| anything else | any | nothing (`TOKEN_OPTIMIZER_PRIOR_SESSION_HINTS=1`: topic hints) |
+| anything else, also a program's sessions ("delete the previous session when the user logs in") | any | nothing (`TOKEN_OPTIMIZER_PRIOR_SESSION_HINTS=1`: topic hints) |
 
 A checkpoint belongs to the project it was launched in (`project_cwd` in the sidecar).
 Without that record its edited files decide, or its reads when nothing was edited.

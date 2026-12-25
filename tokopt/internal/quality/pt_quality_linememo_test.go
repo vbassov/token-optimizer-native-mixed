@@ -27,7 +27,7 @@ func TestLineMemoSharedValuesStayPrivate(t *testing.T) {
 	}
 	e := ptQMemoEnv(t, nil)
 	run := func() (string, string, string) {
-		state, ok := extractSessionState(e, path)
+		state, ok := extractSessionState(e, path, nil)
 		if !ok {
 			t.Fatal("extractSessionState: not ok")
 		}
@@ -61,7 +61,7 @@ func TestLineMemoSharedValuesStayPrivate(t *testing.T) {
 			}
 		}
 	}
-	state, _ := extractSessionState(e, path)
+	state, _ := extractSessionState(e, path, nil)
 	dir, cons, _ := directionScan(e, path)
 	tel := statusTelemetryRaw(e, path, nil)
 	scribble(state)

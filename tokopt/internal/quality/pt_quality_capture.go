@@ -297,15 +297,16 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 	if !dry && e.RedactStatus != nil {
 		e.RedactStatus()
 	}
-	state, ok := extractSessionState(e, filePath)
-	if !ok || len(state) == 0 {
-		return ""
-	}
 	sidSrc := a.SessionID
 	if sidSrc == "" {
 		sidSrc = PtQStemOf(filePath)
 	}
-	prevTask := ptQPreviousTaskState(dir, pyx.SanitizeSessionID(sidSrc))
+	prev := previousSidecar(dir, pyx.SanitizeSessionID(sidSrc))
+	state, ok := extractSessionState(e, filePath, prev)
+	if !ok || len(state) == 0 {
+		return ""
+	}
+	prevTask, _ := pyx.DictGetOr(prev, "task_state", nil).(pyx.Dict)
 	task, _ := PtQOr(pyx.DictGetOr(state, "task_state", nil), pyx.Dict{}).(pyx.Dict)
 	task = JsonObjSet(task, "user_constraints", ptQListOrEmpty(ptQMergeConstraints(
 		pyx.DictGetOr(task, "user_constraints", nil), pyx.DictGetOr(prevTask, "user_constraints", nil))))
@@ -479,6 +480,9 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 	}
 	if launch := pyx.DictGetOr(state, "project_cwd", nil); pyx.PtQTruthy(launch) {
 		sidecar = append(sidecar, pyx.DictItem{K: "project_cwd", V: launch})
+	}
+	if history := pyx.DictGetOr(state, "history", nil); history != nil {
+		sidecar = append(sidecar, pyx.DictItem{K: "history", V: history})
 	}
 	sidecarJSON := JsonDumpsIndent(sidecar, true)
 

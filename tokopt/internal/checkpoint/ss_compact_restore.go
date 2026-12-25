@@ -3,9 +3,9 @@ package checkpoint
 // ss_compact_restore.go: what a session is told after a compaction.
 //
 // The host keeps its own summary and the last messages, so the note holds only
-// what those may have lost: the last request, the rules the user stated, open
-// work, changed files and failed attempts, then where the full checkpoint is. The text is redacted and
-// marked as data. The checkpoint_restore savings row is booked with it; a
+// what those may have lost: the last request, the rules found in the user's
+// messages, open work, changed files and failed attempts, then where the full
+// checkpoint is. The text is redacted and marked as data. The checkpoint_restore savings row is booked with it; a
 // trends.db that cannot take the row costs the row, not the note.
 
 import (
@@ -128,19 +128,6 @@ const (
 // text that was not there.
 var ssNoteLookups = UpsSet("Read", "Grep", "Glob", "LS", "WebFetch", "WebSearch")
 
-// The constraint finder also picks up pasted chat, compiler output and tags, and
-// opinions ("I don't think so"). In doubt a line stays a rule.
-var (
-	ssNotePastedRe = pyx.LazyRe(`(?i)^(?:\[\d+:\d\d|(?:them|me|speaker \d+):|https?://\S+$|\S+:\d+:\d+:|\S+ \| |` +
-		`[-*\x{2022}]?\s*\w[\w ]* \(\d{4}-\d\d-\d\d \d\d:\d\d\):|</?(?:bash|task|tool|pasted|agent|system|local)[-_])`)
-	ssNoteOpinionRe = pyx.LazyRe(`(?i)\b(?:i|we)\s+(?:really\s+)?(?:don['\x{2019}]t|do\s+not)\s+(?:think|know|see|believe|understand|remember)\b`)
-)
-
-// ssNoteRule says whether a stored constraint reads as a rule of the user's.
-func ssNoteRule(text string) bool {
-	return !ssNotePastedRe().MatchString(text) && !ssNoteOpinionRe().MatchString(text)
-}
-
 // ssRestoreNote is the note of one checkpoint. Every recovered text goes
 // through UpsSafeRecovered: one line, redacted, no marker or role line of ours;
 // what the redactor refuses is left out.
@@ -176,12 +163,14 @@ func ssRestoreNote(e *platform.Env, cp quality.PtQCheckpoint) string {
 	// A rule that was obeyed leaves no trace, so a summary drops it easily.
 	var rules []string
 	for _, r := range list(task, "user_constraints") {
-		if text := get(r, "text", ssNoteItemMax); text != "" && ssNoteRule(text) && !strings.Contains(request, text) {
+		// Redaction can lengthen a text, so the cut comes after it.
+		text := quality.CutMarked(get(r, "text", 2*quality.RuleMax), quality.RuleMax)
+		if quality.IsRule(text) && !strings.Contains(request, text) {
 			rules = append(rules, "- "+text)
 		}
 	}
 	if len(rules) > 0 {
-		lines = append(lines, "Rules the user stated:")
+		lines = append(lines, "Rules found in the user's messages:")
 		lines = append(lines, rules...) // the checkpoint holds at most 8
 	}
 
