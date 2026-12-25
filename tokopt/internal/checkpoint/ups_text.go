@@ -134,7 +134,8 @@ var UpsResumeTopicStopwords = UpsSet("session", "sessions", "work", "working", "
 	"check", "discussed", "talked", "about", "where", "left", "back", "again",
 	"what", "that", "this", "with", "from", "into", "please", "yesterday",
 	"sesión", "sesion", "conversación", "conversacion", "trabajo", "última", "ultima", "anterior", "pasada",
-	"previa", "ayer", "anoche", "favor", "sobre", "ahora", "quiero", "vamos")
+	"previa", "ayer", "anoche", "favor", "sobre", "ahora", "quiero", "vamos",
+	"sessão", "conversa", "trabalho", "ontem")
 
 var (
 	upsRecoveredOnce sync.Once

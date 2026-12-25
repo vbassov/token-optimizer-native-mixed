@@ -61,7 +61,7 @@ func upsResumeKnobs(e *platform.Env) (topicBar, recencyMin float64) {
 // upsCues is what the prompt asks for.
 type upsCues struct {
 	intent    bool   // _resume_intent(text)
-	other     bool   // the text names an earlier session, or a day before today
+	other     bool   // the text asks for another session's work
 	namedID   string // _extract_session_id_from_prompt(text), "" = None
 	confident bool   // the id follows the word "session" (group 1)
 }
@@ -70,22 +70,14 @@ func (c upsCues) requested() bool { return c.intent || c.namedID != "" }
 
 // upsResumeCuesOf is `_resume_intent(text)` and `_extract_session_id_from_prompt(text)`.
 func upsResumeCuesOf(text string) upsCues {
-	intent, romance, sessionRe := checkpoint.UpsResumeRegexps()
 	// No case guard: the patterns' only non-ASCII letters (ú ã á ó é í) have plain
 	// two-way case pairs.
 	if pyx.HookTextUnsure(text) {
 		pyx.Fail("prompt text that is not UTF-8")
 	}
 	var c upsCues
-	for _, cue := range []string{"继续", "이어서", "계속", "続ける"} {
-		if strings.Contains(text, cue) {
-			c.intent = true
-		}
-	}
-	if pyx.ReSearch(intent, text) != nil || pyx.ReSearch(romance, text) != nil {
-		c.intent = true
-	}
-	c.other = pyx.ReSearch(upsOtherSessionRe(), text) != nil || c.intent && pyx.ReSearch(upsEarlierDayRe(), text) != nil
+	c.intent, c.other = checkpoint.UpsResumeAsk(text)
+	_, _, sessionRe := checkpoint.UpsResumeRegexps()
 	if m := pyx.ReSearch(sessionRe, text); m != nil {
 		g1, _ := pyx.ModelGroup(m, 1)
 		g2, _ := pyx.ModelGroup(m, 2)
@@ -100,10 +92,6 @@ func upsResumeCuesOf(text string) upsCues {
 }
 
 var (
-	upsOtherSessionRe = pyx.LazyPy(`(?<!\w)(?:`+checkpoint.UpsOtherSessionSrc+`|last time we|yesterday we|`+
-		`[úu]ltima (?:sess[ãa]o|sesi[óo]n)|(?:sess[ãa]o|sesi[óo]n|conversaci[óo]n) (?:anterior|pasada|previa)|`+
-		`da [úu]ltima vez|la [úu]ltima vez que (?:hablamos|trabajamos|estuvimos|(?:lo )?dejamos)|ontem a gente)(?!\w)`, pyx.ReI)
-	upsEarlierDayRe = pyx.LazyPy(`(?<!\w)(?:yesterday|last (?:night|week)|ayer|anoche|semana pas(?:ada|sada)|ontem)(?!\w)`, pyx.ReI)
 	// A prompt that is only a cue: "continue", "ok, sigue por favor".
 	upsBareCueRe = pyx.LazyPy(`^\W*(?:(?:please|ok|okay|now|yes|por favor|vale|dale|bueno|s[íi])\W+)*`+
 		`(?:continue|resume|carry on|keep going|go on|contin[úu]a|continuar|continuemos|continuamos|sigue|seguimos|sigamos|prosigue|`+
@@ -112,7 +100,7 @@ var (
 )
 
 // upsAskedCues is the cues of a prompt that asks for another session's work.
-// A session id or the words "last session" always do. "Continue" and the like
+// A session id does, and so does what UpsResumeAsk says. "Continue" and the like
 // mean this session once it has work of its own; alone, with nothing else in
 // the prompt, they do as soon as the assistant has answered anything here.
 func upsAskedCues(e *platform.Env, text, transcript string) upsCues {

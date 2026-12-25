@@ -22,28 +22,26 @@ var upsRomanceResumeRe *regexp2.Regexp
 
 var upsSessionIDRe2 *regexp2.Regexp
 
-// UpsOtherSessionSrc names an earlier session outright. "The last session
-// token" is about a program, not about earlier work.
-const UpsOtherSessionSrc = `(?:last|previous|prior|earlier) session(?![\s-]+(?:tokens?|cookies?|ids?|keys?|data|stor(?:e|age)|state|time|expir|logs?)\b)`
-
 const upsUUIDSrc = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 
 // UpsResumeRegexps compiles the resume-cue regexes once (a translation
-// failure hands off).
+// failure hands off). They hold the cues that may mean this session's work or
+// another's; UpsResumeAsk has the ones that name another session.
 func UpsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 	upsRegexOnce.Do(func() {
 		upsResumeIntentRe, _ = pyx.ReCompile(
 			`(?:continue\s+[\\/~.])|`+
-				`\b(`+UpsOtherSessionSrc+`|last time|`+
+				`\b(last time|`+
 				`where we left off|pick(?:ing)? up where|`+
 				`continue (?:working|where|on|our|the|with|that|this|from)|`+
 				`carry on (?:with|where)|what we (?:discussed|talked about|were (?:doing|working))|`+
 				`resume (?:our|that|this|work|the (?:work|session|project|task|conversation|thread|discussion))|`+
 				`recap (?:of )?(?:our|the|last)|`+
-				`yesterday we|earlier we|we were working on)\b`, pyx.ReI)
+				upsYesterdayWeSrc+`|earlier we|we were working on)\b`, pyx.ReI)
 		upsRomanceResumeRe, _ = pyx.ReCompile(
-			`(?<!\w)(?:`+
-				`[úu]ltima sess[ãa]o|sess[ãa]o anterior|da [úu]ltima vez|`+
+			// only as a request: "el error sigue con el mismo mensaje" is none
+			upsLeadSrc+`(?:contin[úu]a|continuar|continuemos|sigue|sigamos|seguir|seguimos)`+upsGoesWrongSrc+` (?:con|desde|donde|trabajando)(?!\w)|`+
+				`(?<!\w)(?:`+
 				`onde paramos|onde parei|`+
 				`continu(?:a|ar) (?:`+
 				`(?:o|a|com(?: (?:o|a))?|de(?: (?:o|a))?|d[oa]) `+
@@ -54,16 +52,15 @@ func UpsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 				`(?:o|a) (?:sess[ãa]o|conversa|tarefa|trabalho|projeto|discuss[ãa]o)|`+
 				`aquilo|de onde(?: (?:paramos|parei))?)|retomando|`+
 				`o que est[áa]vamos fazendo|no que est[áa]vamos trabalhando|`+
-				`ontem a gente|a gente estava (?:`+
+				upsOntemSrc+`|`+upsLastTimeSrc+`|a gente estava (?:`+
 				`trabalhando|fazendo|vendo|mexendo|no meio d[oa]|`+
 				`n[oa] (?:sess[ãa]o|conversa|tarefa|trabalho|projeto|discuss[ãa]o))|`+
-				`[úu]ltima sesi[óo]n|(?:sesi[óo]n|conversaci[óo]n) (?:anterior|pasada|previa)|la (?:[úu]ltima vez|vez pasada)|`+
+				`la vez pasada|`+
 				`d[óo]nde (?:l[oa] )?(?:nos )?(?:dejamos|dej[ée]|dejaste|quedamos|qued[ée]|[íi]bamos|est[áa]bamos)|`+
 				`en (?:qu[ée]|lo que) (?:nos )?(?:quedamos|est[áa]bamos|[íi]bamos)|`+
-				`(?:contin[úu]a|continuar|continuemos|sigue|sigamos|seguir|seguimos) (?:con|desde|donde|trabajando)|`+
 				`retom(?:a|ar|emos|amos) (?:el|la|lo|los|las|con|desde|donde|es[eoa]|est[eoa]|nuestr[oa])|`+
 				`qu[ée] est[áa]bamos (?:haciendo|viendo|trabajando)|lo que (?:discutimos|hablamos|est[áa]bamos)|`+
-				`ayer (?:est[áa]bamos|dejamos|hicimos|hablamos|trabajamos|empezamos|vimos|quedamos)`+
+				upsAyerSrc+
 				`)(?!\w)`, pyx.ReI)
 		upsSessionIDRe2, _ = pyx.ReCompile(
 			`\bsession(?:[\s_-]*id)?[\s:#]+(`+upsUUIDSrc+`|[0-9a-f]{8,40})\b|\b(`+upsUUIDSrc+`)\b`, pyx.ReI)
