@@ -741,12 +741,12 @@ func dbSvCloseOverall(c *dbcore.Ctx, db *platform.SQLDB, since pyx.Dict, estimat
 				dbSvCloseCorrection(db, "overall", dayStr, stamp, previous.Value(), cur.Value(),
 					[]string{"net_of_notes", dbSvCloseRestated})
 			}
-		case !routingPending && pyx.LT(cur, pyx.I(0)) && pyx.LT(cur, pyx.SubN(previous, pyx.Fl(0.005))):
-			dbSvCloseCorrection(db, "overall", dayStr, stamp, previous.Value(), cur.Value(),
-				[]string{"net_debit", "Recorded costs exceeded since-install savings."})
 		case missingSources || anyMissing:
 			cur = pyx.MaxN(previous, cur)
 			savedVersion = oldVersion
+		case !pending && pyx.LT(cur, pyx.I(0)) && pyx.LT(cur, pyx.SubN(previous, pyx.Fl(0.005))):
+			dbSvCloseCorrection(db, "overall", dayStr, stamp, previous.Value(), cur.Value(),
+				[]string{"net_debit", "Recorded costs exceeded since-install savings."})
 		default:
 			var correction []string
 			heldSince, correction = dbSvCloseDecrease(previous, cur, oldVersion, version, pending, first, today,
