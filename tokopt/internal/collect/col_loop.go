@@ -2,14 +2,14 @@ package collect
 
 // col_loop.go: the per-file ingest of collect_sessions, i.e. colStepCore.
 // Port of skills/token-optimizer/scripts/_measure/sessions.py:2230-2621 (the
-// pre-loop migrations, the rebuild wipe, the dedupe and the file loop with its
-// budgets) and _is_file_collected (1242), plus what the loop calls elsewhere:
+// pre-loop migrations, the dedupe and the file loop with its budgets) and _is_file_collected (1242), plus what the loop calls elsewhere:
 // sessions.score_session_quality (1134) -> quality_continuity.session_quality,
 // quality_archive._session_stale_waste_tokens (882), runtime_env.detect_runtime
 // (423). store.ColStepAggregates (= _rebuild_aggregate_tables) is installed here too.
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -373,29 +373,14 @@ func colAbort(db *platform.SQLDB, out *colLoopOut) {
 	out.ParseTruncated = true
 }
 
-// colRederivedTables are the tables besides session_log that a re-parse of
-// the transcripts fills again. Hook-recorded savings (savings_events,
-// compression_events, counted_reread) are not among them: no transcript can
-// bring them back (upstream 98e1b125, R14).
-var colRederivedTables = []string{"session_log_aliases", "usage_request_claims", "daily_stats", "model_daily",
-	"skill_daily", "subagent_daily"}
-
-// colRebuildWipe clears what `collect --rebuild` re-derives from transcripts.
-func colRebuildWipe(db *platform.SQLDB) {
-	// Mark the version first so a killed process does not trigger it again.
-	_, err := db.Exec("PRAGMA user_version = 3")
-	colMust(err)
-	_, err = colSLExec(db, "DELETE FROM session_log", []any{}, nil)
-	colMust(err)
-	for _, t := range colRederivedTables {
-		_, err := db.Exec("DELETE FROM " + t)
-		colMust(err)
-	}
-	colMust(db.Commit())
-}
-
-// ColCore is sessions.py:2232-2621: migrations, rebuild wipe, dedupe and the
-// per-file loop. Leaves the transaction open for the steps that follow.
+// ColCore is the version upgrade, the dedupe and the per-file loop. Leaves the
+// transaction open for the steps that follow.
+//
+// A rebuild (collect --rebuild) parses every transcript again, collected or
+// not, and replaces each session's row in that session's own transaction.
+// Nothing is deleted first: a session whose transcript is gone or cannot be
+// read keeps its row and its claims, a rebuild stopped half way leaves the
+// rest as it was, and rows other processes write meanwhile are not touched.
 func ColCore(e *store.ColEnv) colLoopOut {
 	db := e.DB
 	var out colLoopOut
@@ -404,21 +389,10 @@ func ColCore(e *store.ColEnv) colLoopOut {
 	opt := colLogCols{cols["origin"], cols["usage_parser_version"], cols["messages_version"]}
 
 	rebuild := e.Rebuild
-	if colUserVersionBelow(db, 2) {
-		colMigrateModelDaily(e, db) // prints the --rebuild hint when not quiet
-	}
-	if colUserVersionBelow(db, 3) {
-		colMigrateStreamingDedup(e, db)
-		rebuild, out.Rebuild = true, true
-	}
-	// A rebuild re-derives what the transcripts hold, so with no transcript it
-	// changes nothing (upstream R14).
+	colUpgradeHistory(e, db)
 	files := ColDepFindAllJSONL(e)
-	if rebuild && len(files) > 0 {
-		if !e.Quiet {
-			ledger.ColEnvPrint(e, "[Token Optimizer] Rebuilding trends DB (re-parsing all sessions)...")
-		}
-		colRebuildWipe(db)
+	if rebuild && len(files) > 0 && !e.Quiet {
+		ledger.ColEnvPrint(e, "[Token Optimizer] Rebuilding trends DB (re-parsing all sessions)...")
 	}
 	if len(files) == 0 {
 		colStampUnsharedMessages(e, db) // needs no transcript
@@ -445,14 +419,17 @@ func ColCore(e *store.ColEnv) colLoopOut {
 	// killed collect keeps the files it committed; the next run goes on with
 	// the rest (each file's writes are idempotent).
 	colCommitFile(db)
-	collected := LoadCollectedRows(db) // two queries instead of two per transcript
+	collected := &colCollectedRows{} // a rebuild takes no transcript as collected
+	if !rebuild {
+		collected = LoadCollectedRows(db) // two queries instead of two per transcript
+	}
 	pre := colStartLoopPrefetch(e, files, collected, stale)
 	defer pre.stop()
 	newCount := int64(0)
 	for i, f := range files {
 		pre.reached(i)
 		path := f.Path
-		if IsFileCollectedFast(e, db, collected, path) && !stale[path] {
+		if !rebuild && IsFileCollectedFast(e, db, collected, path) && !stale[path] {
 			continue
 		}
 		if budgets.CountCapped && maxPerRun != 0 && !rebuild && newCount >= maxPerRun {
@@ -542,6 +519,27 @@ func colCommitFile(db *platform.SQLDB) {
 	}
 }
 
+// colReadable says whether path can be opened for reading now.
+func colReadable(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	_ = f.Close()
+	return true
+}
+
+// colReadableWhole says whether every file of a session can be read to its
+// end: the transcript, its subagents' and its copies'.
+func colReadableWhole(path string, subs, copies []string) bool {
+	for _, p := range slices.Concat([]string{path}, subs, copies) {
+		if !colReadable(p) || ledger.ColTSNeedsResume(p) {
+			return false
+		}
+	}
+	return true
+}
+
 // colLogCols says which optional session_log columns this database has.
 type colLogCols struct{ origin, usageVersion, messagesVersion bool }
 
@@ -560,6 +558,10 @@ func colIngest(e *store.ColEnv, db *platform.SQLDB, f ColFile, out *colLoopOut, 
 	owner := colUsageOwnerID(path)
 
 	subs := ColDepSessionSubagentFiles(e, path)
+	copies := ColDepSessionCopyFiles(e, path)
+	if rebuild && !colReadableWhole(path, subs, copies) {
+		return false // the readable part would replace the whole session
+	}
 	metrics := SessionDailyMetrics(e, parsed, subs)
 	for _, s := range subs {
 		sk, ag := colDepExtractSkillsAndAgents(e, s)
@@ -595,7 +597,7 @@ func colIngest(e *store.ColEnv, db *platform.SQLDB, f ColFile, out *colLoopOut, 
 	}
 
 	merged := SessionMergedRequests(e, path, parsed, subs)
-	hasCopies := len(ColDepSessionCopyFiles(e, path)) > 0
+	hasCopies := len(copies) > 0
 	var dailyUsage pyx.Dict
 	if merged == nil {
 		dailyUsage = SessionDailyUsage(e, path, parsed, subs, true, nil, nil)
@@ -698,7 +700,7 @@ func colIngest(e *store.ColEnv, db *platform.SQLDB, f ColFile, out *colLoopOut, 
 	var other [][]any
 	if uuid != "" {
 		var err error
-		other, err = db.Query("SELECT id, message_count, input_tokens, output_tokens FROM session_log "+
+		other, err = db.Query("SELECT id, message_count, input_tokens, output_tokens, jsonl_path FROM session_log "+
 			"WHERE session_uuid = ? AND jsonl_path != ?", uuid, path)
 		colMust(err)
 		row, err := db.QueryRow("SELECT 1 FROM session_log WHERE session_uuid = ? AND origin = 'cloud' LIMIT 1", uuid)
@@ -718,14 +720,20 @@ func colIngest(e *store.ColEnv, db *platform.SQLDB, f ColFile, out *colLoopOut, 
 			_, err := db.Exec("INSERT OR REPLACE INTO session_log_aliases (jsonl_path, session_uuid, collected_at) "+
 				"VALUES (?, ?, ?)", path, uuid, started)
 			colMust(err)
-			_, ok, err := colSW(db, "UPDATE session_log SET daily_usage_json = NULL WHERE session_uuid = ? AND jsonl_path != ?",
-				[]any{uuid, path}, nil)
-			if err != nil {
-				store.ColDBFail(err)
-			}
-			if !ok {
-				colAbort(db, out)
-				return false
+			// The daily backfill reads a stored copy's days again, now with this
+			// one. A copy whose transcript cannot be read keeps the days it has.
+			for _, o := range other {
+				if p, isStr := o[4].(string); !isStr || !colReadable(p) || !store.ColTruthy(Parse(e, p)) {
+					continue
+				}
+				_, ok, err := colSW(db, "UPDATE session_log SET daily_usage_json = NULL WHERE id = ?", []any{o[0]}, nil)
+				if err != nil {
+					store.ColDBFail(err)
+				}
+				if !ok {
+					colAbort(db, out)
+					return false
+				}
 			}
 			colStampUsageParserVersion(db, path)
 			return false

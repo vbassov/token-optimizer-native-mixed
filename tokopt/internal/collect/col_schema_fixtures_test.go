@@ -460,11 +460,11 @@ func TestTrendsFixtureV2Init(t *testing.T) {
 	}
 }
 
-// The v2 -> v3 recount (colMigrateStreamingDedup, reached from collect.ColCore)
-// clears the session tables, keeps the hook-recorded savings and removes
-// their exact duplicates (the lowest id stays, with its counted row); a
-// second collect changes nothing.
-func TestTrendsFixtureV2RecountKeepsSavings(t *testing.T) {
+// The v2 -> v3 upgrade (colUpgradeHistory, reached from collect.ColCore) keeps
+// the sessions, marked for a new read of their transcripts, and the
+// hook-recorded savings, and removes the savings' exact duplicates (the lowest
+// id stays, with its counted row); a second collect changes nothing.
+func TestTrendsFixtureV2UpgradeKeepsHistory(t *testing.T) {
 	e := fxEnv(t)
 	fxBuild(t, e, fxV548Schema, 2, fxV548Seed...)
 	fxInit(t, e)
@@ -501,7 +501,10 @@ func TestTrendsFixtureV2RecountKeepsSavings(t *testing.T) {
 		e.DB = nil
 		stage := fmt.Sprintf("collect %d", run)
 		fxWantCounts(t, stage, fxCounts(t, db, append([]string{"session_log"}, fxHookTables...)...),
-			map[string]int64{"session_log": 0, "savings_events": 3, "compression_events": 2, "counted_reread": 1})
+			map[string]int64{"session_log": 2, "savings_events": 3, "compression_events": 2, "counted_reread": 1})
+		if n := len(colStaleUsageRowPaths(db)); n != 2 {
+			t.Errorf("%s: %d sessions marked for a new read, want 2", stage, n)
+		}
 		if n := fxInt(t, db, "SELECT SUM(tokens_saved) FROM savings_events"); n != 10700 {
 			t.Errorf("%s: savings tokens = %d, want 10700", stage, n)
 		}

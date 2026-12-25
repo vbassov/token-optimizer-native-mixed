@@ -97,7 +97,6 @@ func budgets(e *store.ColEnv) colBudgets {
 type colLoopOut struct {
 	NewCount       int
 	ParseTruncated bool
-	Rebuild        bool // the streaming-dedup migration turns it on
 	NoFiles        bool // _find_all_jsonl_files(None) was empty: collect_sessions returned 0
 }
 

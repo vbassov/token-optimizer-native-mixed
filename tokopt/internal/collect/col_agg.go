@@ -4,7 +4,6 @@ package collect
 // Port of skills/token-optimizer/scripts/_measure/sessions.py:
 // _safe_json_dict (1276), _rebuild_aggregate_tables (1285),
 // _needs_model_daily_rebuild (1374), _needs_streaming_dedup_rebuild (1384),
-// _migrate_model_daily (1397), _migrate_streaming_dedup (1419),
 // _session_rank (1910), _dedupe_session_rows (2007).
 
 import (
@@ -13,7 +12,6 @@ import (
 	"strings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/ledger"
-	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/settings"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/quality"
 
@@ -100,18 +98,31 @@ func colUserVersionBelow(db *platform.SQLDB, v int64) bool {
 	return n < v
 }
 
-// colMigrateModelDaily is _migrate_model_daily(conn, quiet). The non-quiet
-// message prints _hint(...) (a resolved command line, not ported): the caller
-// hands off before anything is written in that case.
-func colMigrateModelDaily(e *store.ColEnv, db *platform.SQLDB) {
+// colUpgradeHistory brings a database of an older version (user_version < 3,
+// before 5.4.9) to the current one. Its session rows and claims stay: they
+// carry no usage_parser_version, so the loop reads each one again whose
+// transcript is still there (colStaleUsageRowPaths) and the others keep their
+// numbers.
+//
+// Version 2 can hold exact duplicates of hook-recorded savings (equal in every
+// column but the id): one row per event stays, the lowest id
+// (colDedupeExactRows). counted_reread is keyed by event_key and cannot hold an
+// exact duplicate; its rows for a removed event go with it. The duplicates and
+// the version change in one transaction.
+func colUpgradeHistory(e *store.ColEnv, db *platform.SQLDB) {
+	if !colUserVersionBelow(db, 3) {
+		return
+	}
+	v2 := !colUserVersionBelow(db, 2)
 	err := func() error {
+		if v2 {
+			for _, t := range []struct{ table, key string }{{"savings_events", "se:"}, {"compression_events", "ce:"}} {
+				if err := colDedupeExactRows(db, t.table, t.key); err != nil {
+					return err
+				}
+			}
+		}
 		if _, err := db.Exec("PRAGMA user_version = 3"); err != nil {
-			return err
-		}
-		if err := db.Commit(); err != nil {
-			return err
-		}
-		if _, err := db.Exec("DELETE FROM model_daily"); err != nil {
 			return err
 		}
 		return db.Commit()
@@ -121,83 +132,13 @@ func colMigrateModelDaily(e *store.ColEnv, db *platform.SQLDB) {
 		if pe == nil {
 			panic(err)
 		}
-		e.Warning("  [Token Optimizer] model_daily migration failed: " + pe.Msg + "\n")
+		_ = db.Rollback()
+		e.Warning("  [Token Optimizer] migration failed: " + pe.Msg + "\n")
 		return
 	}
-	if !e.Quiet {
-		ledger.ColEnvPrint(e, "[Token Optimizer] Migrated model_daily for corrected model attribution.")
-		ledger.ColEnvPrint(e, "  New sessions will have correct model mix. For full historical accuracy:")
-		ledger.ColEnvPrint(e, colMeasureHint("  python3 measure.py collect --rebuild"))
-	}
-}
-
-// colMeasureHint is dashboard._hint(text) on Windows for a bare
-// `python3 measure.py <subcommand>` hint: the prefix becomes _measure_cli(),
-// `python "<resolved measure.py>"` (the tokopt binary once measure.py is gone).
-// When measure.py cannot be located (no plugin root) or resolved the way
-// Python resolves measure.__file__, the hint names this binary, which runs the
-// same subcommand.
-func colMeasureHint(text string) string {
-	cli, ok := "", false
-	if platform.PluginRoot != "" {
-		cli, ok = settings.RpMeasureCLI(platform.PluginRoot)
-	}
-	if !ok {
-		cli = settings.PtShellPath(settings.RpBinPath(platform.PluginRoot))
-	}
-	return strings.ReplaceAll(text, "python3 measure.py", cli)
-}
-
-// colMigrateStreamingDedup is _migrate_streaming_dedup(conn, quiet): the
-// one-time recount of a pre-5.4.9 database (user_version < 3).
-//
-// It clears what the transcripts re-derive (colRederivedTables) and keeps the
-// hook-recorded savings: savings_events, compression_events, counted_reread.
-// Python also deleted those (aa4567d1, "orphaned references inflate
-// savings"); upstream R14 (98e1b125) dropped that for the rebuild but not
-// here. The 5.4.9 streaming bug (cac1ddd8) was in transcript parsing: it kept
-// the first streamed chunk of a request's output instead of the last, and left
-// subagent output out of session_log. The event tables are kept, but their
-// exact duplicates (equal in every column but the id) go: one row per event
-// stays, the lowest id (colDedupeExactRows). counted_reread is keyed by
-// event_key and cannot hold an exact duplicate; its rows for a removed event
-// go with it.
-func colMigrateStreamingDedup(e *store.ColEnv, db *platform.SQLDB) {
-	err := func() error {
-		if _, err := db.Exec("PRAGMA user_version = 3"); err != nil {
-			return err
-		}
-		if err := db.Commit(); err != nil {
-			return err
-		}
-		if _, err := colSLExec(db, "DELETE FROM session_log", []any{}, nil); err != nil {
-			return err
-		}
-		for _, t := range colRederivedTables {
-			if _, err := db.Exec("DELETE FROM " + t); err != nil {
-				return err
-			}
-		}
-		for _, t := range []struct{ table, key string }{{"savings_events", "se:"}, {"compression_events", "ce:"}} {
-			if err := colDedupeExactRows(db, t.table, t.key); err != nil {
-				return err
-			}
-		}
-		if err := db.Commit(); err != nil {
-			return err
-		}
-		if !e.Quiet {
-			ledger.ColEnvPrint(e, "[Token Optimizer] Migrated to v5.4.9 streaming-aware token counting.")
-			ledger.ColEnvPrint(e, "  Old session data cleared; recorded savings kept, duplicates removed. Your next session will rebuild automatically.")
-		}
-		return nil
-	}()
-	if err != nil {
-		pe := store.ColDBErr(err)
-		if pe == nil {
-			panic(err)
-		}
-		e.Warning("  [Token Optimizer] migration failed: " + pe.Msg + "\n")
+	if v2 && !e.Quiet {
+		ledger.ColEnvPrint(e, "[Token Optimizer] Migrated to v5.4.9 streaming-aware token counting.")
+		ledger.ColEnvPrint(e, "  Stored sessions are read again from their transcripts; recorded savings kept, duplicates removed.")
 	}
 }
 

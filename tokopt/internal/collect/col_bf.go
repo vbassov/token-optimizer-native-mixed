@@ -228,6 +228,9 @@ func BackfillDailyUsage(e *store.ColEnv, days int, budgetSeconds float64) int {
 		if s := colBfCanonicalUUID(path); s != "" {
 			uuid = s
 		}
+		if ev == nil && !colReadable(path) {
+			continue // like a missing one: stays NULL until it can be read
+		}
 		if ev == nil {
 			u.append([]any{"{}", uuid, nil, nil, "", nil, nil, nil, path})
 			continue
