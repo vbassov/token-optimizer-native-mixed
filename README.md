@@ -532,10 +532,11 @@ Captures session state at multiple thresholds: 20%, 35%, 50%, 65%, 80% context f
 ### The note after a compaction
 
 - your last request
+- the rules you stated ("never push without asking")
 - open tasks (from TaskCreate, TaskUpdate and TodoWrite)
 - the files changed, latest last
 - up to three failed commands that no later run solved
-- the path of the full checkpoint, with decisions, checks, rules and earlier requests
+- the path of the full checkpoint, with decisions, checks and earlier requests
 
 The text is redacted and marked as recovered data, not instructions. No LLM call.
 

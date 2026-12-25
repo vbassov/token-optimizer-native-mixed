@@ -243,8 +243,8 @@ fallback `auto`); filename stamp is local time with offset; selection and age us
 **Restore selection:** `_order_checkpoints_for_restore` sorts by recency and keeps only
 checkpoints with a restorable body (`## ` sections or a parseable non-empty sidecar) —
 placeholders never outrank real state. The note after a compaction (`ssRestoreNote`) is
-built from the newest one of this session alone: last request, open tasks, changed files,
-failed attempts, and the path of the checkpoint for the rest.
+built from the newest one of this session alone: last request, the user's rules, open tasks,
+changed files, failed attempts, and the path of the checkpoint for the rest.
 
 **Another session's checkpoint** is offered only on request (`upsAskedCues`):
 
