@@ -19,7 +19,7 @@ func TestQualityCheckpointRestoreFallsBack(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	tr, ok := ptQReadTranscript(path)
+	tr, ok := ptQReadTranscript(ptQMemoEnv(t, nil), path)
 	if !ok {
 		t.Fatal("read")
 	}

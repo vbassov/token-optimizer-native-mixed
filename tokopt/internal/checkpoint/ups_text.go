@@ -132,7 +132,9 @@ func UpsSet(words ...string) map[string]bool {
 var UpsResumeTopicStopwords = UpsSet("session", "sessions", "work", "working", "worked", "continue", "resume",
 	"last", "time", "previous", "prior", "earlier", "thing", "things", "stuff",
 	"check", "discussed", "talked", "about", "where", "left", "back", "again",
-	"what", "that", "this", "with", "from", "into", "please", "yesterday")
+	"what", "that", "this", "with", "from", "into", "please", "yesterday",
+	"sesión", "sesion", "conversación", "conversacion", "trabajo", "última", "ultima", "anterior", "pasada",
+	"previa", "ayer", "anoche", "favor", "sobre", "ahora", "quiero", "vamos")
 
 var (
 	upsRecoveredOnce sync.Once

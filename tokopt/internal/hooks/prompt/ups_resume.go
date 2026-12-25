@@ -3,7 +3,8 @@ package prompt
 // ups_resume.go: the "continue prior work" path of the UserPromptSubmit
 // continuity hint (continuity._continuity_prompt_hint's resume branch):
 //
-//   - the cues (_resume_intent, _extract_session_id_from_prompt),
+//   - the cues, and whether they ask for another session or for this one
+//     (upsAskedCues),
 //   - _continuity_resume_block: the session id named in the prompt, else the
 //     best same-project checkpoint (named topic, or the freshest one within
 //     the recency cap),
@@ -15,6 +16,7 @@ package prompt
 // ups_resume_credit.go.
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -59,6 +61,7 @@ func upsResumeKnobs(e *platform.Env) (topicBar, recencyMin float64) {
 // upsCues is what the prompt asks for.
 type upsCues struct {
 	intent    bool   // _resume_intent(text)
+	other     bool   // the text names an earlier session, or a day before today
 	namedID   string // _extract_session_id_from_prompt(text), "" = None
 	confident bool   // the id follows the word "session" (group 1)
 }
@@ -67,8 +70,8 @@ func (c upsCues) requested() bool { return c.intent || c.namedID != "" }
 
 // upsResumeCuesOf is `_resume_intent(text)` and `_extract_session_id_from_prompt(text)`.
 func upsResumeCuesOf(text string) upsCues {
-	intent, pt, sessionRe := checkpoint.UpsResumeRegexps()
-	// No case guard: the patterns' only non-ASCII letters (ú ã á) have plain
+	intent, romance, sessionRe := checkpoint.UpsResumeRegexps()
+	// No case guard: the patterns' only non-ASCII letters (ú ã á ó é í) have plain
 	// two-way case pairs.
 	if pyx.HookTextUnsure(text) {
 		pyx.Fail("prompt text that is not UTF-8")
@@ -79,9 +82,10 @@ func upsResumeCuesOf(text string) upsCues {
 			c.intent = true
 		}
 	}
-	if pyx.ReSearch(intent, text) != nil || pyx.ReSearch(pt, text) != nil {
+	if pyx.ReSearch(intent, text) != nil || pyx.ReSearch(romance, text) != nil {
 		c.intent = true
 	}
+	c.other = pyx.ReSearch(upsOtherSessionRe(), text) != nil || c.intent && pyx.ReSearch(upsEarlierDayRe(), text) != nil
 	if m := pyx.ReSearch(sessionRe, text); m != nil {
 		g1, _ := pyx.ModelGroup(m, 1)
 		g2, _ := pyx.ModelGroup(m, 2)
@@ -93,6 +97,82 @@ func upsResumeCuesOf(text string) upsCues {
 		c.confident = g1 != ""
 	}
 	return c
+}
+
+var (
+	upsOtherSessionRe = pyx.LazyPy(`(?<!\w)(?:`+checkpoint.UpsOtherSessionSrc+`|last time we|yesterday we|`+
+		`[úu]ltima (?:sess[ãa]o|sesi[óo]n)|(?:sess[ãa]o|sesi[óo]n|conversaci[óo]n) (?:anterior|pasada|previa)|`+
+		`da [úu]ltima vez|la [úu]ltima vez que (?:hablamos|trabajamos|estuvimos|(?:lo )?dejamos)|ontem a gente)(?!\w)`, pyx.ReI)
+	upsEarlierDayRe = pyx.LazyPy(`(?<!\w)(?:yesterday|last (?:night|week)|ayer|anoche|semana pas(?:ada|sada)|ontem)(?!\w)`, pyx.ReI)
+	// A prompt that is only a cue: "continue", "ok, sigue por favor".
+	upsBareCueRe = pyx.LazyPy(`^\W*(?:(?:please|ok|okay|now|yes|por favor|vale|dale|bueno|s[íi])\W+)*`+
+		`(?:continue|resume|carry on|keep going|go on|contin[úu]a|continuar|continuemos|continuamos|sigue|seguimos|sigamos|prosigue|`+
+		`retoma|retomar|retomemos|继续|이어서|계속|続ける)`+
+		`(?:\W+(?:please|now|por favor|ahora))*\W*$`, pyx.ReI)
+)
+
+// upsAskedCues is the cues of a prompt that asks for another session's work.
+// A session id or the words "last session" always do. "Continue" and the like
+// mean this session once it has work of its own; alone, with nothing else in
+// the prompt, they do as soon as the assistant has answered anything here.
+func upsAskedCues(e *platform.Env, text, transcript string) upsCues {
+	c := upsResumeCuesOf(text)
+	if c.other {
+		c.intent = true
+		return c
+	}
+	bare := pyx.ReSearch(upsBareCueRe(), text) != nil
+	if !c.intent && !bare {
+		return c
+	}
+	replied, worked, known := upsOwnWork(e, transcript)
+	if bare {
+		c.intent = known && !replied && !worked
+	} else {
+		c.intent = !worked
+	}
+	return c
+}
+
+const upsOwnWorkMax = 1 << 20 // a transcript past this size holds work without a look
+
+// upsOwnWork reads the session's transcript: whether the assistant replied
+// yet, and whether there is work to continue here (a tool call, a compaction
+// or more than two prompts). known is false when it cannot be read; a
+// transcript that does not exist yet is an empty one.
+func upsOwnWork(e *platform.Env, transcript string) (replied, worked, known bool) {
+	if transcript == "" {
+		return false, false, false
+	}
+	path, ok := ConfineTranscript(e, transcript)
+	if !ok {
+		return false, false, false
+	}
+	st, err := os.Stat(path)
+	if err != nil {
+		return false, false, os.IsNotExist(err)
+	}
+	if st.Size() > upsOwnWorkMax {
+		return true, true, true
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, false, false
+	}
+	prompts := 0
+	for line := range bytes.Lines(data) {
+		// A quoted copy inside a message has escaped quotes and does not match.
+		has := func(s string) bool { return bytes.Contains(line, []byte(s)) }
+		switch {
+		case has(`"tool_use"`), has(`"tool_result"`), has(`"compact_boundary"`), has(`"isCompactSummary":true`):
+			return true, true, true
+		case has(`"type":"assistant"`):
+			replied = true
+		case has(`"type":"user"`) && !has(`"isMeta":true`) && !has("<command-name>") && !has("<local-command-"):
+			prompts++
+		}
+	}
+	return replied, prompts > 2, true
 }
 
 // ---- the resume plan ----------------------------------------------------------------------
@@ -136,6 +216,7 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 		return "", ""
 	}
 	if cues.namedID != "" {
+		exists := false
 		footer := "conditional"
 		if cues.confident {
 			footer = "confident"
@@ -148,6 +229,7 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 			if !strings.HasPrefix(checkpoint.UpsLower(fn), cues.namedID) {
 				continue
 			}
+			exists = true
 			if !checkpoint.UpsInProject(quality.ReadCheckpointSidecarSlim(e, cp.Path), cwd) {
 				continue
 			}
@@ -159,7 +241,8 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 				return block, cpSid
 			}
 		}
-		if !cues.intent {
+		// The session asked for is never replaced by another one.
+		if exists || cues.confident || !cues.intent {
 			return "", ""
 		}
 	}
@@ -207,7 +290,7 @@ func upsResumeBlockOf(e *platform.Env, text, sidSafe, cwd string, cps []quality.
 			}
 		}
 		ageMin := quality.LocalNaive(e, e.Now).Sub(chosen.cp.Created).Seconds() / 60
-		if ageMin > recencyMin {
+		if ageMin > recencyMin && !cues.other {
 			return "", ""
 		}
 	}
@@ -241,10 +324,10 @@ func upsFilenameSession(filename string) string {
 // upsResumeTopicScore is _resume_topic_score(text, checkpoint_path): the
 // precision of the prompt's residual topic words (resume cues removed).
 func upsResumeTopicScore(e *platform.Env, text, path string) float64 {
-	intent, pt, _ := checkpoint.UpsResumeRegexps()
+	intent, romance, _ := checkpoint.UpsResumeRegexps()
 	blank := func(*regexp2.Match) string { return " " }
 	residual := pyx.ReSub(intent, checkpoint.UpsLower(text), blank, 0)
-	residual = pyx.ReSub(pt, residual, blank, 0)
+	residual = pyx.ReSub(romance, residual, blank, 0)
 	topic := checkpoint.UpsTopicTokens(residual, checkpoint.UpsResumeTopicStopwords)
 	if len(topic) == 0 {
 		return 0.0

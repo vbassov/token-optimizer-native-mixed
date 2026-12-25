@@ -9,7 +9,10 @@ work, check what we discussed last session"), the continuity hook reconstructs a
   vague ("where we left off") → most-recent same-project session.
 - **Token-free**: reconstruction reads checkpoints + `session_log` only (no LLM,
   no subprocess). The only cost is the fresh session's normal first turn.
-- **Same-project = files touched** (path-prefix vs cwd), never a cross-project leak.
+- **Only when asked**: a session id or "last session" always counts. "Continue ..."
+  counts only while the current session has no work of its own.
+- **Same-project = the launch directory** the checkpoint recorded, else the files it
+  edited; never a cross-project leak.
 - **Savings** are credited as a realized `resume_lean` event (avoided cold-resume
   cache-rewrite minus the lean block), idempotent per target session, shown in the
   Savings view. Realized tier, same as `checkpoint_restore`.

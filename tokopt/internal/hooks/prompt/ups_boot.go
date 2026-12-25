@@ -115,7 +115,8 @@ func (t *upsTick) runBootRetry(r *quality.PtRun, stderr *strings.Builder) string
 	case b.sj != "":
 		func() {
 			defer func() { _ = recover() }() // past the plan nothing can be handed off
-			t.e.Now = time.Now()             // the second call stamps its own timestamp
+			defer upsBoundScan(t.e)()
+			t.e.Now = time.Now() // the second call stamps its own timestamp
 			run = hookmisc.PlanForced(t.e, b.sj, quality.CachePathFor(t.e, b.sj))
 		}()
 	case t.plan == nil || quality.PtQExists(t.plan.CachePath):

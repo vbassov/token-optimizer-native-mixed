@@ -274,7 +274,8 @@ func planQualityCacheRaw(e *platform.Env, transcriptPath any) (*PtQCachePlan, bo
 // the call through (the transcript sj exists and cachePath is its cache file):
 // the result it would write. The PostToolUse tick gates on the cache's age
 // alone (planQualityCacheRaw); UserPromptSubmit gates on age OR a newer
-// transcript and calls this directly.
+// transcript and calls this directly. nil: Env.ScanUntil ended the scan, and
+// nothing is written.
 func PlanQualityCacheBody(e *platform.Env, sj, cachePath string) *PtQCachePlan {
 	return PlanQualityCacheBodyOpts(e, sj, cachePath, false)
 }
@@ -290,6 +291,9 @@ func PlanQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 		checkpoint = cp
 	}
 	qd, reason := ParseJSONLForQualityRaw(e, sj, checkpoint)
+	if reason == ptQScanStopped {
+		return nil
+	}
 	var parsedCompactions int64
 	if qd == nil {
 		count, ok1 := ptQIntOrZero(pyx.DictGetOr(prev, "compactions", int64(0)))
@@ -414,6 +418,16 @@ func PlanQualityCacheBodyOpts(e *platform.Env, sj, cachePath string, postCompact
 	return &PtQCachePlan{CachePath: cachePath, MarkerPath: ThrottleMarkerFor(e, cachePath),
 		LeasePath: strings.TrimSuffix(cachePath, filepath.Ext(cachePath)) + ".qlease", Filepath: sj,
 		SessionID: sessionID, Prev: prev, Qd: qd, Result: result}
+}
+
+// UnreadBytes is how much of a transcript of this size a refresh of its cache
+// scans: what follows the last compaction the cache knows of.
+func UnreadBytes(cachePath string, size int64) int64 {
+	cp, _ := pyx.DictGetOr(PtQReadQualityCache(cachePath), "_quality_checkpoint", nil).(pyx.Dict)
+	if n, isInt := ptQBigOf(pyx.DictGetOr(cp, "offset", nil)); isInt && n.IsInt64() && n.Sign() > 0 && n.Int64() <= size {
+		return size - n.Int64()
+	}
+	return size
 }
 
 // PtQPyObjDel is d.pop(key, None).

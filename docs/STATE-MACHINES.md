@@ -242,13 +242,29 @@ fallback `auto`); filename stamp is local time with offset; selection and age us
 
 **Restore selection:** `_order_checkpoints_for_restore` sorts by recency and keeps only
 checkpoints with a restorable body (`## ` sections or a parseable non-empty sidecar) —
-placeholders never outrank real state. `_checkpoint_restore_recovery_tokens` floors the
-token estimate; older checkpoints merge in via `_merge_earlier_checkpoint_context`.
+placeholders never outrank real state. The note after a compaction (`ssRestoreNote`) is
+built from the newest one of this session alone: last request, open tasks, changed files,
+failed attempts, and the path of the checkpoint for the rest.
+
+**Another session's checkpoint** is offered only on request (`upsAskedCues`):
+
+| Prompt | Session has its own work | Result |
+|---|---|---|
+| names a session id | any | that session, or nothing |
+| names an earlier session or day ("last session", "where we left off yesterday") | any | best match of the project |
+| "continue the X work" | no | best match of the project |
+| "continue the X work" | yes (a tool call, a compaction, more than two prompts) | nothing |
+| only "continue" | not even a reply yet | newest of the project |
+| only "continue" | a reply or more | nothing |
+| anything else | any | nothing (`TOKEN_OPTIMIZER_PRIOR_SESSION_HINTS=1`: topic hints) |
+
+A checkpoint belongs to the project it was launched in (`project_cwd` in the sidecar).
+Without that record its edited files decide, or its reads when nothing was edited.
 
 **Auxiliary per-session flags (quality-cache dir):**
 
-* `resumable-<sid>.json`: a relevance-cleared checkpoint exists; UI nicety, never a
-  correctness gate.
+* `resumable-<sid>.json`: the project has a checkpoint of another session from the last
+  24 h; UI nicety, never a correctness gate. Session start writes it and prints nothing.
 * `once-<tag>-<sid>.json`: run-once-per-session guard for SessionStart-equivalent
   features. Unusable/unknown sid -> `None` -> caller fails *open* and runs unguarded
   (a collision would fail *closed* and silently skip a session's work; the sanitizer's
@@ -262,6 +278,8 @@ token estimate; older checkpoints merge in via `_merge_earlier_checkpoint_contex
   stamp + trigger suffix; atomic write).
 * I7.3 `_trusted_transcript` (internal callers only) is the only bypass of hook-path
   confinement.
+* I7.4 No text of another session, and no pointer to one, enters the context unasked, and
+  a session of another project never does through a hook.
 
 ---
 
@@ -365,6 +383,8 @@ answers the common case with one `stat()` and no measure.py import.
 | throttle marker fresh (< throttle window) | exit 0, nothing computed |
 | marker stale | fall through to the full quality-cache computation |
 | marker missing | **not due** (OSError -> False): a cache miss never parses a transcript; UserPromptSubmit creates the first cache and marker |
+| UserPromptSubmit, over 32 MiB unread | no refresh; the last score stays |
+| UserPromptSubmit, scan over 3 s | the scan ends and nothing is written; only the usage counters keep their progress, when the score was done |
 | force flag | always due |
 
 Long-lived artifacts (`.qlease` tombstones etc.) are reclaimed by machine #3 under the

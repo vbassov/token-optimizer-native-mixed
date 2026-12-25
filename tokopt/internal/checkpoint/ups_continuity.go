@@ -17,9 +17,14 @@ var upsRegexOnce sync.Once
 
 var upsResumeIntentRe *regexp2.Regexp
 
-var upsPTResumeRe *regexp2.Regexp
+// upsRomanceResumeRe is the Portuguese and Spanish cues.
+var upsRomanceResumeRe *regexp2.Regexp
 
 var upsSessionIDRe2 *regexp2.Regexp
+
+// UpsOtherSessionSrc names an earlier session outright. "The last session
+// token" is about a program, not about earlier work.
+const UpsOtherSessionSrc = `(?:last|previous|prior|earlier) session(?![\s-]+(?:tokens?|cookies?|ids?|keys?|data|stor(?:e|age)|state|time|expir|logs?)\b)`
 
 const upsUUIDSrc = `[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`
 
@@ -29,14 +34,14 @@ func UpsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 	upsRegexOnce.Do(func() {
 		upsResumeIntentRe, _ = pyx.ReCompile(
 			`(?:continue\s+[\\/~.])|`+
-				`\b(last session|previous session|prior session|earlier session|last time|`+
+				`\b(`+UpsOtherSessionSrc+`|last time|`+
 				`where we left off|pick(?:ing)? up where|`+
 				`continue (?:working|where|on|our|the|with|that|this|from)|`+
 				`carry on (?:with|where)|what we (?:discussed|talked about|were (?:doing|working))|`+
 				`resume (?:our|that|this|work|the (?:work|session|project|task|conversation|thread|discussion))|`+
 				`recap (?:of )?(?:our|the|last)|`+
 				`yesterday we|earlier we|we were working on)\b`, pyx.ReI)
-		upsPTResumeRe, _ = pyx.ReCompile(
+		upsRomanceResumeRe, _ = pyx.ReCompile(
 			`(?<!\w)(?:`+
 				`[úu]ltima sess[ãa]o|sess[ãa]o anterior|da [úu]ltima vez|`+
 				`onde paramos|onde parei|`+
@@ -51,15 +56,22 @@ func UpsResumeRegexps() (*regexp2.Regexp, *regexp2.Regexp, *regexp2.Regexp) {
 				`o que est[áa]vamos fazendo|no que est[áa]vamos trabalhando|`+
 				`ontem a gente|a gente estava (?:`+
 				`trabalhando|fazendo|vendo|mexendo|no meio d[oa]|`+
-				`n[oa] (?:sess[ãa]o|conversa|tarefa|trabalho|projeto|discuss[ãa]o))`+
+				`n[oa] (?:sess[ãa]o|conversa|tarefa|trabalho|projeto|discuss[ãa]o))|`+
+				`[úu]ltima sesi[óo]n|(?:sesi[óo]n|conversaci[óo]n) (?:anterior|pasada|previa)|la (?:[úu]ltima vez|vez pasada)|`+
+				`d[óo]nde (?:l[oa] )?(?:nos )?(?:dejamos|dej[ée]|dejaste|quedamos|qued[ée]|[íi]bamos|est[áa]bamos)|`+
+				`en (?:qu[ée]|lo que) (?:nos )?(?:quedamos|est[áa]bamos|[íi]bamos)|`+
+				`(?:contin[úu]a|continuar|continuemos|sigue|sigamos|seguir|seguimos) (?:con|desde|donde|trabajando)|`+
+				`retom(?:a|ar|emos|amos) (?:el|la|lo|los|las|con|desde|donde|es[eoa]|est[eoa]|nuestr[oa])|`+
+				`qu[ée] est[áa]bamos (?:haciendo|viendo|trabajando)|lo que (?:discutimos|hablamos|est[áa]bamos)|`+
+				`ayer (?:est[áa]bamos|dejamos|hicimos|hablamos|trabajamos|empezamos|vimos|quedamos)`+
 				`)(?!\w)`, pyx.ReI)
 		upsSessionIDRe2, _ = pyx.ReCompile(
 			`\bsession(?:[\s_-]*id)?[\s:#]+(`+upsUUIDSrc+`|[0-9a-f]{8,40})\b|\b(`+upsUUIDSrc+`)\b`, pyx.ReI)
 	})
-	if upsResumeIntentRe == nil || upsPTResumeRe == nil || upsSessionIDRe2 == nil {
+	if upsResumeIntentRe == nil || upsRomanceResumeRe == nil || upsSessionIDRe2 == nil {
 		pyx.Fail("resume-cue regex this port cannot translate")
 	}
-	return upsResumeIntentRe, upsPTResumeRe, upsSessionIDRe2
+	return upsResumeIntentRe, upsRomanceResumeRe, upsSessionIDRe2
 }
 
 // UpsNormPath is _norm(p): forward slashes, no trailing slash, casefolded on Windows.
@@ -116,16 +128,42 @@ func UpsSidecarPaths(sidecar pyx.Dict, strictList bool) []string {
 	return paths
 }
 
-// UpsInProject is _checkpoint_in_project(sidecar, cwd).
+// UpsInProject reports whether a checkpoint belongs to the project at cwd. Its
+// recorded launch directory decides: the same one belongs, and one inside the
+// other does when the session touched a file under cwd. A checkpoint without
+// that record belongs where its edits are, or its reads when it edited nothing:
+// reading a file of another project is not work on it. The home folder and
+// what is above it hold every project, so there only the launch directory counts.
 func UpsInProject(sidecar pyx.Dict, cwd string) bool {
 	if cwd == "" || sidecar == nil {
 		return false
 	}
 	roots := UpsCwdRoots(cwd)
-	if len(roots) == 0 {
-		return false
+	paths := UpsSidecarPaths(sidecar, false)
+	if own, _ := pyx.DictGetOr(sidecar, "project_cwd", nil).(string); own != "" {
+		nested := false
+		for _, o := range UpsCwdRoots(own) {
+			for _, r := range roots {
+				if o == r {
+					return true
+				}
+				nested = nested || strings.HasPrefix(o, r+"/") || strings.HasPrefix(r, o+"/")
+			}
+		}
+		if !nested {
+			return false
+		}
+	} else if edited, _ := pyx.DictGetOr(sidecar, "modified_files", nil).([]any); len(edited) > 0 {
+		paths = UpsSidecarPaths(pyx.Dict{{K: "modified_files", V: edited}}, false)
 	}
-	for _, p := range UpsSidecarPaths(sidecar, false) {
+	if home, ok := platform.UserHome(); ok {
+		for _, r := range roots {
+			if strings.HasPrefix(UpsNormPath(home)+"/", r+"/") {
+				return false
+			}
+		}
+	}
+	for _, p := range paths {
 		np := UpsNormPath(p)
 		for _, r := range roots {
 			if np == r || strings.HasPrefix(np, r+"/") {

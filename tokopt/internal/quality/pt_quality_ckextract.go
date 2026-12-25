@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -229,8 +230,10 @@ func ptQToolCallTarget(inp any) string {
 	if !ok {
 		return ""
 	}
-	if p := PtQOr(PtQOr(pyx.DictGetOr(d, "file_path", nil), pyx.DictGetOr(d, "path", nil)), ""); pyx.PtQTruthy(p) {
-		return pyx.Str(p)
+	for _, key := range []string{"file_path", "notebook_path", "path"} {
+		if p := pyx.DictGetOr(d, key, nil); pyx.PtQTruthy(p) {
+			return pyx.Str(p)
+		}
 	}
 	if c := PtQOr(PtQOr(pyx.DictGetOr(d, "command", nil), pyx.DictGetOr(d, "cmd", nil)), ""); pyx.PtQTruthy(c) {
 		return pyx.Str(c)
@@ -239,18 +242,20 @@ func ptQToolCallTarget(inp any) string {
 }
 
 // firstTaskUserMessage is continuity._first_task_user_message: the first
-// user task text and its source id (id nil when missing).
-func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, found bool) {
+// user task text, its source id (nil when missing) and the directory the host
+// recorded with it, which is where the session was launched (a later record
+// follows the shell's cd).
+func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, cwd string, found bool) {
 	f, err := os.Open(path)
 	if err != nil {
-		return "", nil, false
+		return "", nil, "", false
 	}
 	defer f.Close()
 	r := bufio.NewReaderSize(f, 1<<16)
 	total := 0
 	for idx := 0; ; idx++ {
 		if idx >= 400 || total > 8*1024*1024 {
-			return "", nil, false
+			return "", nil, "", false
 		}
 		var line []byte
 		for {
@@ -274,7 +279,7 @@ func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, fo
 			}
 		}
 		if len(line) == 0 {
-			return "", nil, false
+			return "", nil, "", false
 		}
 		n := ptQLineChars(line)
 		total += n
@@ -297,7 +302,8 @@ func firstTaskUserMessage(e *platform.Env, path string) (text string, id any, fo
 		if m, ok := pyx.DictGetOr(rec, "message", nil).(pyx.Dict); ok {
 			mid = pyx.DictGetOr(m, "id", nil)
 		}
-		return t, ptQCopyJSON(PtQOr(pyx.DictGetOr(rec, "uuid", nil), mid)), true // rec may be shared (line memo)
+		cwd, _ = pyx.DictGetOr(rec, "cwd", nil).(string)
+		return t, ptQCopyJSON(PtQOr(pyx.DictGetOr(rec, "uuid", nil), mid)), cwd, true // rec may be shared (line memo)
 	}
 }
 
@@ -311,6 +317,31 @@ func ptQNeedStr(v any, what string) string {
 		pyx.Fail("non-str " + what)
 	}
 	return s
+}
+
+// noteFile records one touch of a file, newest last. An edit outranks every
+// read of the same file, before or after it: the file is then in active only.
+func noteFile(active, reads []any, path string, edit bool) (activeOut, readsOut []any) {
+	if path == "" {
+		return active, reads
+	}
+	key := func(p string) string { return strings.ToLower(strings.ReplaceAll(p, `\`, "/")) }
+	want := key(path)
+	inActive := slices.IndexFunc(active, func(f any) bool { return key(f.([]any)[0].(string)) == want })
+	inReads := slices.IndexFunc(reads, func(r any) bool { return key(r.(string)) == want })
+	switch {
+	case edit:
+		if inActive >= 0 {
+			active = slices.Delete(active, inActive, inActive+1)
+		}
+		if inReads >= 0 {
+			reads = slices.Delete(reads, inReads, inReads+1)
+		}
+		active = append(active, []any{path, "modified", ""})
+	case inActive < 0 && inReads < 0:
+		reads = append(reads, path)
+	}
+	return active, reads
 }
 
 // ptQExtractSessionState is continuity._extract_session_state(path) with the
@@ -337,8 +368,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		openQuestions []any
 		agentState    []any // [type, desc]
 		errorContext  []any // [err, fix]
-		todos         []any // [content, status]
-		todoList      []ptQTodo
+		tasks         ckTasks
 		activePlan    any
 		lastUser      string
 		lastAssistant string
@@ -346,9 +376,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		assistTexts   []ptQTextSrc
 		toolCalls     []ptQToolCall
 		toolResults   []ptQToolResultObs
-		seenFiles     = map[string]bool{}
 		recentErrors  []string
-		fileCount     int64
 	)
 	hasStr := func(l []any, s string) bool {
 		for _, v := range l {
@@ -383,11 +411,13 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 							continue
 						}
 						id := pyx.Str(PtQOr(pyx.DictGetOr(blk, "tool_use_id", nil), ""))
-						toolResults = append(toolResults, ptQToolResultObs{
+						obs := ptQToolResultObs{
 							toolUseID: id,
 							isError:   pyx.PtQTruthy(pyx.DictGetOr(blk, "is_error", nil)),
 							text:      ptQResultExcerpt(redact(ptQToolResultTextOf(pyx.DictGetOr(blk, "content", nil)))),
-						})
+						}
+						tasks.result(id, obs.isError, obs.text)
+						toolResults = append(toolResults, obs)
 						if len(toolResults) > 200 {
 							toolResults = toolResults[1:]
 						}
@@ -453,46 +483,22 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 								toolCalls = toolCalls[1:]
 							}
 						}
-						isFileTool := toolName == "Edit" || toolName == "Write" || toolName == "Read"
 						isAgentTool := toolName == "Task" || toolName == "Agent"
-						if (isFileTool && fileCount < maxFiles) || isAgentTool || toolName == "TodoWrite" {
+						if isAgentTool || toolName == "TodoWrite" {
 							if _, isDict := inp.(pyx.Dict); !isDict {
 								pyx.Fail("tool_use input that is not a dict (AttributeError in Python)")
 							}
 						}
 						in, _ := inp.(pyx.Dict)
-						if isFileTool && fileCount < maxFiles {
-							pathV := pyx.DictGetOr(in, "file_path", "")
-							if pyx.PtQTruthy(pathV) {
-								pth := ptQNeedStr(pathV, "tool file_path (unhashable or non-str)")
-								if !seenFiles[pth] {
-									seenFiles[pth] = true
-									action := "modified"
-									if toolName == "Read" {
-										action = "read"
-									}
-									lineRange := ""
-									if off := pyx.DictGetOr(in, "offset", nil); pyx.PtQTruthy(off) {
-										lineRange = "line " + pyx.Str(off)
-										if lim := pyx.DictGetOr(in, "limit", nil); pyx.PtQTruthy(lim) {
-											offN, okO := pyx.NumOf(off)
-											limN, okL := pyx.NumOf(lim)
-											if !okO || !okL {
-												pyx.Fail("offset + limit of non-numbers")
-											}
-											lineRange += "-" + pyx.AddN(offN, limN).Str()
-										}
-									}
-									if action == "modified" {
-										activeFiles = append(activeFiles, []any{pth, action, lineRange})
-										fileCount++
-									} else {
-										recentReads = append(recentReads, pth)
-									}
-									if strings.Contains(pth, "/docs/plans/") && strings.HasSuffix(pth, ".md") {
-										activePlan = pth
-									}
-								}
+						switch toolName {
+						case "Read", "Edit", "Write", "MultiEdit", "NotebookEdit":
+							pth, _ := pyx.DictGetOr(in, "file_path", nil).(string)
+							if pth == "" {
+								pth, _ = pyx.DictGetOr(in, "notebook_path", nil).(string)
+							}
+							activeFiles, recentReads = noteFile(activeFiles, recentReads, pth, toolName != "Read")
+							if strings.Contains(pth, "/docs/plans/") && strings.HasSuffix(pth, ".md") {
+								activePlan = pth
 							}
 						}
 						if isAgentTool {
@@ -507,22 +513,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 							desc := pyx.RuneHead(redact(ptQNeedStr(pyx.DictGetOr(in, "description", ""), "agent description")), 100)
 							agentState = append(agentState, []any{ptQCopyJSON(agentType), desc})
 						}
-						if toolName == "TodoWrite" {
-							if tl, isList := pyx.DictGetOr(in, "todos", []any{}).([]any); isList {
-								todos = []any{}
-								todoList = nil
-								for _, t := range tl {
-									td, isTD := t.(pyx.Dict)
-									if !isTD {
-										continue
-									}
-									c := pyx.RuneHead(redact(ptQNeedStr(pyx.DictGetOr(td, "content", ""), "todo content")), 120)
-									st := ptQCopyJSON(pyx.DictGetOr(td, "status", ""))
-									todos = append(todos, []any{c, st})
-									todoList = append(todoList, ptQTodo{c, st})
-								}
-							}
-						}
+						tasks.call(toolName, in, pyx.Str(PtQOr(pyx.DictGetOr(block, "id", nil), "")), redact)
 					}
 				}
 			}
@@ -549,20 +540,18 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 	}
 
 	var objective pyx.Dict
-	if objText, objID, found := firstTaskUserMessage(e, path); found {
+	objText, objID, launchCwd, found := firstTaskUserMessage(e, path)
+	if found {
 		objective = pyx.Dict{{K: "text", V: redact(objText)}, {K: "source", V: pyx.Dict{{K: "kind", V: "user_message"}, {K: "id", V: objID}}}}
 	}
 	direction, constraints, dirOK := directionScan(e, path)
 	refused = refused || !dirOK
 
 	var changed []ptQChanged
-	for _, f := range activeFiles {
-		fl := f.([]any)
-		if fl[1] == "modified" {
-			changed = append(changed, ptQChanged{fl[0].(string), "modified"})
-		}
+	for _, f := range activeFiles[pyx.SliceTailStart(len(activeFiles), ptQMaxChanged):] {
+		changed = append(changed, ptQChanged{f.([]any)[0].(string), "modified"})
 	}
-	taskState := ptQBuildTaskState(userTexts, assistTexts, toolCalls, toolResults, todoList, changed, objective)
+	taskState := ptQBuildTaskState(userTexts, assistTexts, toolCalls, toolResults, tasks.items(), changed, objective)
 	taskState = JsonObjSet(taskState, "current_direction", ptQListOrEmpty(direction))
 	taskState = JsonObjSet(taskState, "user_constraints", ptQListOrEmpty(constraints))
 
@@ -573,8 +562,9 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		}
 		return out
 	}
-	if todos == nil {
-		todos = []any{}
+	todos := []any{} // [content, status]
+	for _, t := range tasks.items() {
+		todos = append(todos, []any{t.content, t.status})
 	}
 	if refused {
 		return nil, false // the redactor refused a text: nothing is stored (fail closed)
@@ -588,6 +578,7 @@ func extractSessionState(e *platform.Env, path string) (state pyx.Dict, ok bool)
 		{K: "error_context", V: tail(errorContext, 5)},
 		{K: "todos", V: todos},
 		{K: "active_plan", V: activePlan},
+		{K: "project_cwd", V: launchCwd},
 		{K: "current_step", V: pyx.Dict{{K: "last_user", V: pyx.RuneHead(lastUser, 4000)}, {K: "last_assistant", V: pyx.RuneHead(lastAssistant, 500)}}},
 		{K: "task_state", V: taskState},
 	}, true

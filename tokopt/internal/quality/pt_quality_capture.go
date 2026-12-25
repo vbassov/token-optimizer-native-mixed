@@ -477,6 +477,9 @@ func CompactCapture(e *platform.Env, a PtQCaptureArgs, dry bool) string {
 		{K: "continuation", V: continuation},
 		{K: "task_state", V: pyx.DictGetOr(state, "task_state", nil)},
 	}
+	if launch := pyx.DictGetOr(state, "project_cwd", nil); pyx.PtQTruthy(launch) {
+		sidecar = append(sidecar, pyx.DictItem{K: "project_cwd", V: launch})
+	}
 	sidecarJSON := JsonDumpsIndent(sidecar, true)
 
 	if dry {

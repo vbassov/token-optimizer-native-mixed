@@ -81,12 +81,12 @@ Token Optimizer cuts the tokens your AI coding assistant wastes, keeps your work
 **Runs automatically, every session, you do nothing:**
 
 - 🔄 **Smart Compaction**: checkpoints before auto-compact, restores after
-- 🗄️ **Session Continuity**: cross-session hints, cold-resume, checkpoint scoring
+- 🗄️ **Session Continuity**: earlier work on request, cold-resume, checkpoint scoring
 - 📦 **Active Compression**: 9 features, all on by default (delta diffs, skeletons, bash/search compression, lean-output nudges, quality nudges, loop detection, activity mode, decision extraction)
 - 📊 **Quality Scoring**: 7 signals, real-time, letter grades S–F
 - 🗃️ **Session Database**: SQLite, 15 tables, full audit trail, zero network
 - 🔍 **Progressive Disclosure**: large outputs archived, expand on demand
-- 🧠 **Context Intel Digest**: post-compaction re-orientation without re-reads
+- 🧠 **Short note after compaction**: the last request, open work, changed files and failed attempts
 - 🔀 **Model Routing Nudges**: steers to the right tier for the task
 
 **When you ask for it:**
@@ -224,7 +224,7 @@ These ten rows are the ones where Token Optimizer is the only 🟢 in the row: w
 
 |  | Token Optimizer | Headroom | RTK | Boost | context-mode | `/context` |
 |---|---|---|---|---|---|---|
-| Session continuity | 🟢 Progressive checkpoints before compaction + restore after, cross-session hints, cold-resume, tool-output digest | 🔴 | 🔴 | — | 🟡 Session guide only | 🔴 |
+| Session continuity | 🟢 Progressive checkpoints before compaction + a short note after, earlier work on request, cold-resume | 🔴 | 🔴 | — | 🟡 Session guide only | 🔴 |
 | Structural waste audit | 🟢 Deep per-component (CLAUDE.md, skills, MCP, memory) | 🔴 | 🔴 | 🔴 | 🔴 | 🟡 Summary only |
 | CLAUDE.md and MEMORY.md health | 🟢 8 auditors + attention-curve scoring | 🔴 | 🔴 | 🔴 | 🔴 | 🔴 |
 | Model routing and behavioral coaching | 🟢 12 detectors, subagent cost breakdown, anti-patterns | 🔴 | 🔴 | — | 🔴 | 🟡 Basic suggestions |
@@ -415,7 +415,9 @@ Disable: `TOKEN_OPTIMIZER_LOOP_DETECTION=0`
 
 ### UserPromptSubmit Hook
 
-Every prompt fires the `UserPromptSubmit` hook, which runs the per-turn work in one `tokopt` process: prompt-continuity hint, verbosity steer and quality-cache warn tick.
+Every prompt fires the `UserPromptSubmit` hook, which runs the per-turn work in one `tokopt` process: earlier work when the prompt asks for it, verbosity steer and quality-cache warn tick.
+
+The prompt waits for this hook, so its transcript scan ends after 3 seconds, and a refresh with more than 32 MiB to read does not start. The last score stays until another hook refreshes it. Change the size with `TOKEN_OPTIMIZER_UPS_SCAN_MAX_BYTES` (`0`: no limit).
 
 Disable the entire `UserPromptSubmit` path: `TOKEN_OPTIMIZER_HOOKS_USERPROMPTSUBMIT=0`. The other hook events (PreToolUse, PostToolUse, SessionStart, Stop, etc.) are unaffected.
 
@@ -489,11 +491,11 @@ Default is empty — nothing is exempt unless you opt a tool in.
 
 Compression matters, but the most important thing Token Optimizer does is keep your work alive across sessions and compactions, automatically.
 
-When you end a session, Token Optimizer checkpoints your state to SQLite: active task, key decisions, modified files, git branch, recent reads. When you start a new session, it scores all recent checkpoints against your prompt and surfaces the most relevant one as a hint. You resume with context, not from zero.
+When you end a session, Token Optimizer checkpoints your state to SQLite: active task, key decisions, modified files, git branch, recent reads. Ask a new session to go on with earlier work and it gets the matching checkpoint of the same project. You resume with context, not from zero.
 
 **What happens automatically:**
 
-- **Cross-session hints**: relevance-scored checkpoints surface when you start a new session. The hint includes the prior session's task, decisions, files, and branch. All fenced as RECOVERED DATA, never instructions.
+- **Earlier work, only when you ask**: "continue where we left off yesterday", "retoma la sesión anterior" or a session id brings back that session's task, decisions, files and branch, fenced as RECOVERED DATA, never instructions. English, Spanish, Portuguese, Chinese, Japanese and Korean are understood. A bare "continue" means the session you are in once it has work of its own. Only sessions of the same project count, and a new session says nothing by itself: the status line shows `⤸ resumable` when there is something to resume. `TOKEN_OPTIMIZER_PRIOR_SESSION_HINTS=1` also offers sessions on the same topic to prompts that did not ask.
 - **Cold-resume-lean**: reopen a stale session without paying the full transcript cost. Token Optimizer reconstructs a lean context from its checkpoint. No LLM call, no full-transcript cold-resume. Token-free reconstruction from SQLite.
 - **Hint-follow estimate**: when a continuity hint surfaces file paths and the model subsequently reads one, Token Optimizer estimates an avoided exploratory search. The hint->read pair is observed; the avoided-search size is a fixed estimate, reported in the estimated tier, not the measured total.
 
@@ -508,7 +510,7 @@ Compression savings only stick if your session survives compaction. Session cont
 
 Auto-compact rewrites the conversation into a summary. How much useful detail survives depends on the compaction and the restore, not on a fixed percentage: the paired-window event study in `research/arxiv-2611.05306/` measured real sessions and found compaction count alone does not predict recovery quality. What Token Optimizer measures instead is what happens *after* each boundary: whether the restore was delivered, whether tool errors spike, whether the session re-reads unchanged files, repeats failed actions, or falls into loops. This release logs that evidence for calibration and shows a neutral `observing` status on every surface. Missing evidence stays unknown, and compaction count carries no quality penalty.
 
-Token Optimizer checkpoints your session before compaction and restores what the summary dropped, automatically, via hooks. It also injects a **context intel digest**: heuristic summaries of large tool outputs the model already processed (file paths touched, errors seen, line counts). After compaction, the model knows what it saw without re-reading everything.
+Token Optimizer checkpoints your session before compaction and adds a **short note** after it, automatically, via hooks. The host's own summary covers most of the session, so the note holds only what a summary may lose, usually in 100 to 400 tokens. The full checkpoint stays on disk and the note names its path.
 
 **Activity mode detection** classifies your session in real time (code, debug, review, infra, general) using the last 10 tool calls. The mode feeds into compaction guidance so PRESERVE/DROP priorities adapt to what you're doing right now, not a generic heuristic.
 
@@ -525,11 +527,17 @@ Compression savings only stick if your session survives compaction. Saving token
 
 ### Progressive Checkpoints
 
-Captures session state at multiple thresholds: 20%, 35%, 50%, 65%, 80% context fill, plus quality drops below 80, 70, 50, and 40. Also snapshots before agent fan-out and after large edit batches. On restore, picks the richest eligible checkpoint.
+Captures session state at multiple thresholds: 20%, 35%, 50%, 65%, 80% context fill, plus quality drops below 80, 70, 50, and 40. Also snapshots before agent fan-out and after large edit batches. After a compaction, the note comes from the session's newest checkpoint with real content.
 
-### Context Intel Digest
+### The note after a compaction
 
-After compaction, Token Optimizer injects a digest of the session's largest tool outputs: file paths touched, errors detected, line counts. Generated heuristically in <30ms, no LLM call. The model re-orients without re-reading everything.
+- your last request
+- open tasks (from TaskCreate, TaskUpdate and TodoWrite)
+- the files changed, latest last
+- up to three failed commands that no later run solved
+- the path of the full checkpoint, with decisions, checks, rules and earlier requests
+
+The text is redacted and marked as recovered data, not instructions. No LLM call.
 
 ```bash
 tokopt setup-smart-compact    # checkpoint + restore hooks
