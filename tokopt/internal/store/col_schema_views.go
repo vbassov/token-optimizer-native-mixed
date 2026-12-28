@@ -230,7 +230,9 @@ func colEnsureCountedViewsErr(db *platform.SQLDB) (bool, error) {
 	if ok, err := tableExists("archive_verifications"); err != nil {
 		return false, err
 	} else if ok {
-		st[0] += " AND NOT EXISTS (SELECT 1 FROM main.archive_verifications w WHERE w.event_id=e.id AND w.verdict='full')"
+		// The table is not indexed by event_id: NOT IN reads it once per statement, where a
+		// correlated NOT EXISTS read it once per event (seconds per query).
+		st[0] += " AND e.id NOT IN (SELECT w.event_id FROM main.archive_verifications w WHERE w.verdict='full' AND w.event_id IS NOT NULL)"
 	}
 	if ok, err := tableExists("compression_fixture_verdicts"); err != nil {
 		return false, err

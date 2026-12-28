@@ -8,20 +8,26 @@ package analytics
 // a followed nudge books a nudge_followed savings row. Called by savings-core's summary
 // (dbSvCoreSummaryCompute) in place of its hand-off.
 //
-// Mirrors (skills/token-optimizer/scripts/_measure/nudge_followthrough.py): resolve, _schema,
-// _diagnostic, _epoch, _rows (the "nudge" projection is a faithful subset of the transcript,
-// so the transcript itself is read), _context, _message, _ident, _requests, classify, _start,
-// _project_index, _nudged_rows, _successor_rows, _next_session, _session_ended (the facade has
-// no _session_process_alive: no probe), with pricing._is_priced_model / _get_model_cost.
+// Ported from _measure/nudge_followthrough.py and since changed for large transcripts (they
+// reach hundreds of MB, and the status bar's child has 90 s):
+//   - A transcript is read line by line and only the fields classify looks at are kept.
+//   - Each transcript's nudges are classified and committed before the next one is read, so a
+//     run that is cut short keeps what it did. "One credit per action" and "one nudge per new
+//     session" are therefore checked against the table, not against the run's memory.
+//   - A nudge is looked at once per dbSvEstNudgeRecheck. The mark is written before the
+//     transcript is read: one that never finishes in time cannot starve the others.
+//   - A nudge nobody acted on is closed as ignored after dbSvEstNudgeGiveUp, also when its
+//     transcript is gone.
 //
-// Python's resolve uses the summary's own connection; this port opens a writable one, commits
-// on it, and closes it before the summary reads through its read-only connection.
-// Hand-offs: transcripts with bytes errors='replace' would rewrite, timestamps this port cannot
-// parse with certainty, a non-str transcript_path, and a non-str truthy model id.
+// This opens a writable connection, commits on it, and closes it before the summary reads
+// through its read-only connection. A line or timestamp that cannot be read is skipped.
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
+	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -29,6 +35,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/valyala/fastjson"
 
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/codemap"
 	"github.com/vbassov/token-optimizer-native-mixed/tokopt/internal/keepwarm"
@@ -52,6 +60,10 @@ import (
 const (
 	dbSvEstNudgeMaxRequests = 20
 	dbSvEstNudgeRule        = 2
+
+	dbSvEstNudgeEnded   = 1800.0  // seconds without a row: the session is over
+	dbSvEstNudgeRecheck = 600.0   // seconds between two looks at a pending nudge
+	dbSvEstNudgeGiveUp  = 86400.0 // seconds without activity after which a nudge is ignored
 )
 
 // dbSvEstNudgeAutoCompact reports whether row is a compact boundary the user did not ask
@@ -64,7 +76,7 @@ func dbSvEstNudgeAutoCompact(row pyx.Dict) bool {
 	return meta == nil || pyx.DictGetOr(meta, "trigger", nil) != "manual"
 }
 
-// dbSvEstNudgeAbort is an exception that reaches resolve's outer `except Exception`.
+// dbSvEstNudgeAbort is a failed database call: it ends the run (what is committed stays).
 type dbSvEstNudgeAbort struct{ class string }
 
 func dbSvEstNudgeRaise(class string) { panic(dbSvEstNudgeAbort{class}) }
@@ -76,26 +88,26 @@ type dbSvEstNudge struct {
 }
 
 type dbSvEstNudgeEvent struct {
-	id       int64
-	sid      any
-	ts       any
-	before   any
-	path     string
-	tsEpoch  float64
-	pathKey  string // normcase(str(Path(path)))
-	parent   string // str(Path(path).parent)
-	parentKy string
+	id      int64
+	sid     any
+	ts      any
+	before  any
+	tsEpoch float64
 }
 
-type dbSvEstNudged struct {
-	rows []pyx.Dict
-	end  float64
+// dbSvEstNudgeFile is one transcript with its pending nudges, the newest first.
+type dbSvEstNudgeFile struct {
+	path   string // as opened
+	events []*dbSvEstNudgeEvent
 }
+
+func (f *dbSvEstNudgeFile) firstStamp() float64 { return f.events[len(f.events)-1].tsEpoch }
 
 type dbSvEstNudgeOutcome struct {
 	status   string
 	action   any
 	requests []pyx.Dict
+	viaNext  bool // followed by opening a new session
 }
 
 // dbSvEstNudgeResolve mirrors nudge_followthrough.resolve(facade, conn).
@@ -130,132 +142,153 @@ func (n *dbSvEstNudge) run(conn *platform.SQLDB) {
 	_, err := conn.Exec(store.TrendsNudgeEventsSQL)
 	dbSvEstNudgeCheck(err)
 	dbSvEstNudgeCheck(conn.Commit())
+	n.addColumns(conn)
 	n.revalidate(conn)
-	res, err := conn.Query("SELECT id,session_uuid,ts,context_tokens,transcript_path,savings_event_id FROM nudge_events WHERE status='pending' AND savings_event_id IS NULL")
-	dbSvEstNudgeCheck(err)
-	var events []*dbSvEstNudgeEvent
-	for _, r := range res {
-		if !dbcore.PricingSQLTruthy(r[4]) {
-			continue
-		}
-		ep, ok := n.epoch(r[2])
-		if !ok {
-			continue
-		}
-		path, isStr := r[4].(string)
-		if !isStr {
-			pyx.Fail("db_sv_est_nudge_path_type") // Path(non-str): TypeError
-		}
-		id, isInt := r[0].(int64)
-		if !isInt {
-			pyx.Fail("db_sv_est_nudge_id_type")
-		}
-		p := keepwarm.DkModPathOf(path).Str
-		parent := filepath.Dir(p)
-		events = append(events, &dbSvEstNudgeEvent{id: id, sid: r[1], ts: r[2], before: r[3], path: path,
-			tsEpoch: ep, pathKey: strings.ToLower(p), parent: parent, parentKy: strings.ToLower(parent)})
-	}
-	if len(events) == 0 {
-		return
-	}
-	// first_stamp, in first-seen path order.
-	var paths []string
-	first := map[string]float64{}
-	for _, e := range events {
-		v, seen := first[e.path]
-		if !seen {
-			paths = append(paths, e.path)
-			v = math.Inf(1)
-		}
-		if e.tsEpoch < v { // min(first_stamp.get(path, inf), _epoch(ts))
-			v = e.tsEpoch
-		}
-		first[e.path] = v
-	}
-	nudged := map[string]dbSvEstNudged{}
-	for _, p := range paths {
-		rows, end, err := n.nudgedRows(p, first[p])
-		if err != nil {
-			n.diag(dbSvEstNudgeClass(err))
-			continue
-		}
-		if end != nil {
-			nudged[p] = dbSvEstNudged{rows, *end}
-		}
-	}
-	type project struct{ dir, key string }
-	var projects []project
-	seenProject := map[string]bool{}
-	for _, p := range paths {
-		pp := keepwarm.DkModPathOf(p).Str
-		dir := filepath.Dir(pp)
-		if k := strings.ToLower(dir); !seenProject[k] {
-			seenProject[k] = true
-			projects = append(projects, project{dir, k})
+	files := n.pending(conn)
+	since := map[string]float64{} // project directory -> its earliest pending nudge
+	for _, f := range files {
+		dir := strings.ToLower(filepath.Dir(f.path))
+		if v, seen := since[dir]; !seen || f.firstStamp() < v {
+			since[dir] = f.firstStamp()
 		}
 	}
 	indexes := map[string]map[string]dbSvEstNudgeStart{}
-	for _, pr := range projects {
-		since := math.Inf(1)
-		for p, v := range nudged {
-			if strings.ToLower(filepath.Dir(keepwarm.DkModPathOf(p).Str)) == pr.key && v.end < since {
-				since = v.end
+	starts := func(dir string) map[string]dbSvEstNudgeStart {
+		key := strings.ToLower(dir)
+		if _, done := indexes[key]; !done {
+			index, failures := n.projectIndex(dir, since[key]-300)
+			for _, class := range failures {
+				n.diag(class)
 			}
+			indexes[key] = index
 		}
-		starts, failures := n.projectIndex(pr.dir, since-300)
-		for _, f := range failures {
-			n.diag(f)
-		}
-		indexes[pr.key] = starts
+		return indexes[key]
 	}
-	successors := map[string][]pyx.Dict{}
-	prepared := map[int64]dbSvEstNudgeOutcome{}
-	claimedSessions := map[string]bool{}
-	sort.SliceStable(events, func(i, j int) bool { // key=(epoch or 0, id), reverse=True
-		a, b := events[i], events[j]
+	for _, f := range files {
+		n.mark(conn, f)
+		var out []dbSvEstNudgeOutcome
+		why := pyx.Why()
+		if platform.CatchSkip(func() {
+			if out, err = n.outcomes(f, starts); err == nil {
+				n.book(conn, f, out)
+			}
+		}) != nil {
+			pyx.SetWhy(why)
+			_ = conn.Rollback() // this transcript's rows only
+			err = errDbSvEstNudgeUnsure
+		}
+		if err != nil {
+			n.diag(dbSvEstNudgeClass(err))
+		}
+	}
+}
+
+// addColumns adds the fork's own columns: rule (the rule a row was decided under) and checked
+// (epoch of the last look at a pending row).
+func (n *dbSvEstNudge) addColumns(conn *platform.SQLDB) {
+	cols, err := conn.Query("SELECT name FROM pragma_table_info('nudge_events')")
+	dbSvEstNudgeCheck(err)
+	has := map[any]bool{}
+	for _, c := range cols {
+		has[c[0]] = true
+	}
+	for _, c := range [][2]string{{"rule", "INTEGER"}, {"checked", "REAL"}} {
+		if !has[c[0]] {
+			_, err = conn.Exec("ALTER TABLE nudge_events ADD COLUMN " + c[0] + " " + c[1])
+			dbSvEstNudgeCheck(err)
+			dbSvEstNudgeCheck(conn.Commit())
+		}
+	}
+}
+
+// pending returns the transcripts whose pending nudges are due for a look, the one with the
+// newest nudge first.
+func (n *dbSvEstNudge) pending(conn *platform.SQLDB) []*dbSvEstNudgeFile {
+	// A mark in the future (the clock was set back) does not count.
+	res, err := conn.Query("SELECT id,session_uuid,ts,context_tokens,transcript_path FROM nudge_events WHERE status='pending' AND savings_event_id IS NULL AND (checked IS NULL OR checked <= ? OR checked > ?)",
+		n.now-dbSvEstNudgeRecheck, n.now)
+	dbSvEstNudgeCheck(err)
+	var files []*dbSvEstNudgeFile
+	byPath := map[string]*dbSvEstNudgeFile{}
+	for _, r := range res {
+		id, isInt := r[0].(int64)
+		path, isStr := r[4].(string)
+		ep, ok := n.epoch(r[2])
+		if !isInt || !isStr || path == "" || !ok {
+			continue
+		}
+		path = keepwarm.DkModPathOf(path).Str
+		f := byPath[strings.ToLower(path)]
+		if f == nil {
+			f = &dbSvEstNudgeFile{path: path}
+			byPath[strings.ToLower(path)] = f
+			files = append(files, f)
+		}
+		f.events = append(f.events, &dbSvEstNudgeEvent{id: id, sid: r[1], ts: r[2], before: r[3], tsEpoch: ep})
+	}
+	newer := func(a, b *dbSvEstNudgeEvent) bool {
 		if a.tsEpoch != b.tsEpoch {
 			return a.tsEpoch > b.tsEpoch
 		}
 		return a.id > b.id
-	})
-	for _, e := range events {
-		nd, has := nudged[e.path]
-		if !has {
-			continue
-		}
-		out := n.classify(nd.rows, e.ts, nil)
-		if out.status == "pending" {
-			next := n.nextSession(e.pathKey, e.tsEpoch, nd.end, indexes[e.parentKy])
-			var nextRows []pyx.Dict
-			if next != "" && n.now-nd.end >= 1800 { // _session_ended
-				if _, cached := successors[next]; !cached {
-					rows, err := n.successorRows(next)
-					if err != nil {
-						n.diag(dbSvEstNudgeClass(err))
-						rows = nil
-					}
-					successors[next] = rows
-				}
-				nextRows = successors[next]
-			}
-			if len(nextRows) > 0 {
-				out = n.classify(nd.rows, e.ts, nextRows)
-				if out.status == "followed" {
-					if claimedSessions[next] {
-						out = dbSvEstNudgeOutcome{status: "ignored"}
-					} else {
-						claimedSessions[next] = true
-					}
-				}
-			}
-		}
-		prepared[e.id] = out
 	}
+	for _, f := range files {
+		sort.Slice(f.events, func(i, j int) bool { return newer(f.events[i], f.events[j]) })
+	}
+	sort.Slice(files, func(i, j int) bool { return newer(files[i].events[0], files[j].events[0]) })
+	return files
+}
+
+func (n *dbSvEstNudge) mark(conn *platform.SQLDB, f *dbSvEstNudgeFile) {
 	dbSvEstNudgeCheck(conn.Begin("BEGIN IMMEDIATE"))
-	claimed := map[string]bool{}
-	for _, e := range events {
-		out, has := prepared[e.id]
-		if !has {
+	for _, e := range f.events {
+		_, err := conn.Exec("UPDATE nudge_events SET checked=? WHERE id=? AND status='pending'", n.now, e.id)
+		dbSvEstNudgeCheck(err)
+	}
+	dbSvEstNudgeCheck(conn.Commit())
+}
+
+// outcomes classifies the nudges of f, one outcome per event. starts gives the sessions of a
+// project directory; it is called only when a nudge needs the next session.
+func (n *dbSvEstNudge) outcomes(f *dbSvEstNudgeFile, starts func(dir string) map[string]dbSvEstNudgeStart) ([]dbSvEstNudgeOutcome, error) {
+	rows, end, err := n.nudgedRows(f.path, f.firstStamp())
+	gone := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !gone {
+		return nil, err
+	}
+	out := make([]dbSvEstNudgeOutcome, len(f.events))
+	for i, e := range f.events {
+		o := dbSvEstNudgeOutcome{status: "pending"}
+		last := e.tsEpoch // the session's last sign of life
+		if !gone {
+			o = n.classify(rows, e.ts, nil)
+		}
+		if end != nil {
+			last = max(last, *end)
+			if o.status == "pending" && n.now-*end >= dbSvEstNudgeEnded {
+				if next := n.nextSession(strings.ToLower(f.path), e.tsEpoch, *end, starts(filepath.Dir(f.path))); next != "" {
+					if nextRows, err := n.successorRows(next); err != nil {
+						n.diag(dbSvEstNudgeClass(err))
+					} else if len(nextRows) > 0 {
+						o = n.classify(rows, e.ts, nextRows)
+					}
+				}
+			}
+		}
+		if o.status == "pending" && n.now-last >= dbSvEstNudgeGiveUp {
+			o.status = "ignored"
+		}
+		out[i] = o
+	}
+	return out, nil
+}
+
+// book writes the outcomes of one transcript in one transaction.
+func (n *dbSvEstNudge) book(conn *platform.SQLDB, f *dbSvEstNudgeFile, outcomes []dbSvEstNudgeOutcome) {
+	dbSvEstNudgeCheck(conn.Begin("BEGIN IMMEDIATE"))
+	for i, e := range f.events {
+		out := outcomes[i]
+		if out.status == "pending" {
 			continue
 		}
 		cur, err := conn.QueryRow("SELECT status,savings_event_id FROM nudge_events WHERE id=?", e.id)
@@ -263,71 +296,62 @@ func (n *dbSvEstNudge) run(conn *platform.SQLDB) {
 		if cur == nil || cur[0] != "pending" || cur[1] != nil {
 			continue
 		}
-		var eventID any = cur[1]
-		cost := 0.0
-		var tokens int64
-		key := keepwarm.DbCacheTupleKey(e.sid, out.action)
-		duplicate := claimed[key]
-		if pyx.PtQTruthy(out.action) {
-			claimed[key] = true
-		}
-		if out.status == "followed" && len(out.requests) > 0 && dbcore.PricingSQLTruthy(e.before) && !duplicate {
-			after := dbSvEstNudgeContext(out.requests[0])
-			before, ok := dbcore.PricingIntStrict(e.before)
-			if !ok {
-				dbSvEstNudgeRaise("ValueError") // int() of a str that is no int, or of NaN
+		action := DbSvEstSQLArg(out.action)
+		var eventID any
+		if out.status == "followed" {
+			// A new session answers one nudge, and an action is credited once.
+			taken := "SELECT 1 FROM nudge_events WHERE status='followed' AND action_ts=?"
+			args := []any{action}
+			if !out.viaNext {
+				taken, args = taken+" AND session_uuid=?", append(args, DbSvEstSQLArg(e.sid))
 			}
-			delta := max(0, before-after)
-			for _, m := range out.requests {
-				if n.priced(pyx.DictGetOr(m, "model", nil)) {
-					cost += dbcore.PricingModelCost(n.c, pyx.DictGetOr(m, "model", nil).(string), 0, 0, delta, 0, "", nil, nil, false)
-					tokens += delta
-				}
-			}
-			if cls, skip := n.oldCredit(conn, e.sid, out.action); skip {
-				n.diag(cls)
-				continue
-			} else if cls == "credited" {
-				cost, tokens = 0, 0
-			}
-		}
-		if cost > 0 {
-			ep, ok := n.epoch(out.action)
-			if !ok {
-				dbSvEstNudgeRaise("TypeError") // datetime.fromtimestamp(None)
-			}
-			_, err := conn.Exec("INSERT INTO savings_events(timestamp,event_type,tokens_saved,cost_saved_usd,session_id,session_uuid,detail,model,unjoinable) VALUES(?,?,?,?,?,?,?,?,?)",
-				DbSvEstFromTimestampISO(ep, n.c.Loc), "nudge_followed", tokens, cost, DbSvEstSQLArg(e.sid),
-				DbSvEstSQLArg(e.sid), "nudge_id="+pyx.I(e.id).Str(), nil, int64(0))
+			row, err := conn.QueryRow(taken+" LIMIT 1", args...)
 			dbSvEstNudgeCheck(err)
-			row, err := conn.QueryRow("SELECT last_insert_rowid()")
-			dbSvEstNudgeCheck(err)
-			eventID = row[0]
+			if row == nil {
+				eventID = n.credit(conn, e, out)
+			} else if out.viaNext {
+				out.status, action = "ignored", nil
+			}
 		}
 		_, err = conn.Exec("UPDATE nudge_events SET status=?,action_ts=?,savings_event_id=?,rule=? WHERE id=?",
-			out.status, DbSvEstSQLArg(out.action), eventID, int64(dbSvEstNudgeRule), e.id)
+			out.status, action, eventID, int64(dbSvEstNudgeRule), e.id)
 		dbSvEstNudgeCheck(err)
 	}
 	dbSvEstNudgeCheck(conn.Commit())
+}
+
+// credit books the savings row of a followed nudge and returns its id, nil when the nudge
+// saved nothing or an older compaction credit covers the action.
+func (n *dbSvEstNudge) credit(conn *platform.SQLDB, e *dbSvEstNudgeEvent, out dbSvEstNudgeOutcome) any {
+	ep, ok := n.epoch(out.action)
+	before, isInt := dbcore.PricingIntStrict(e.before)
+	if !ok || !isInt || len(out.requests) == 0 {
+		return nil
+	}
+	delta := max(0, before-dbSvEstNudgeContext(out.requests[0]))
+	cost, tokens := 0.0, int64(0)
+	for _, m := range out.requests {
+		if model, isStr := pyx.DictGetOr(m, "model", nil).(string); isStr && model != "" && dbcore.PricingIsPriced(n.c, model, "") {
+			cost += dbcore.PricingModelCost(n.c, model, 0, 0, delta, 0, "", nil, nil, false)
+			tokens += delta
+		}
+	}
+	if cost <= 0 || n.oldCredit(conn, e.sid, ep) {
+		return nil
+	}
+	_, err := conn.Exec("INSERT INTO savings_events(timestamp,event_type,tokens_saved,cost_saved_usd,session_id,session_uuid,detail,model,unjoinable) VALUES(?,?,?,?,?,?,?,?,?)",
+		DbSvEstFromTimestampISO(ep, n.c.Loc), "nudge_followed", tokens, cost, DbSvEstSQLArg(e.sid),
+		DbSvEstSQLArg(e.sid), "nudge_id="+pyx.I(e.id).Str(), nil, int64(0))
+	dbSvEstNudgeCheck(err)
+	row, err := conn.QueryRow("SELECT last_insert_rowid()")
+	dbSvEstNudgeCheck(err)
+	return row[0]
 }
 
 // revalidate checks once, under the current rule, every credit booked under an older one:
 // a credit whose action was an automatic compaction is deleted and its nudge marked
 // ignored. A credit whose transcript cannot be read is kept (nothing proves it wrong).
 func (n *dbSvEstNudge) revalidate(conn *platform.SQLDB) {
-	cols, err := conn.Query("SELECT name FROM pragma_table_info('nudge_events')")
-	dbSvEstNudgeCheck(err)
-	hasRule := false
-	for _, c := range cols {
-		if c[0] == "rule" {
-			hasRule = true
-		}
-	}
-	if !hasRule {
-		_, err = conn.Exec("ALTER TABLE nudge_events ADD COLUMN rule INTEGER")
-		dbSvEstNudgeCheck(err)
-		dbSvEstNudgeCheck(conn.Commit())
-	}
 	res, err := conn.Query("SELECT id,transcript_path,action_ts,savings_event_id FROM nudge_events WHERE status='followed' AND savings_event_id IS NOT NULL AND (rule IS NULL OR rule < ?)", int64(dbSvEstNudgeRule))
 	dbSvEstNudgeCheck(err)
 	if len(res) == 0 {
@@ -340,12 +364,14 @@ func (n *dbSvEstNudge) revalidate(conn *platform.SQLDB) {
 			continue
 		}
 		stamps := map[string]bool{}
-		if rows, err := n.revalidateRows(path); err == nil {
-			for _, row := range rows {
-				if ts, ok := pyx.DictGetOr(row, "timestamp", nil).(string); ok && dbSvEstNudgeAutoCompact(row) {
-					stamps[ts] = true
-				}
+		err := dbSvEstNudgeScan(keepwarm.DkModPathOf(path).Str, func(row pyx.Dict) bool {
+			if ts, ok := pyx.DictGetOr(row, "timestamp", nil).(string); ok && dbSvEstNudgeAutoCompact(row) {
+				stamps[ts] = true
 			}
+			return true
+		})
+		if err != nil {
+			stamps = map[string]bool{}
 		}
 		auto[path] = stamps
 	}
@@ -365,19 +391,7 @@ func (n *dbSvEstNudge) revalidate(conn *platform.SQLDB) {
 	dbSvEstNudgeCheck(conn.Commit())
 }
 
-// revalidateRows is rows(path) for revalidate: a transcript the port cannot read exactly
-// (invalid UTF-8, an unsure JSON line) counts as unreadable, so its credit is kept and its
-// rule stamped, instead of failing the savings summary on every build.
-func (n *dbSvEstNudge) revalidateRows(path string) (rows []pyx.Dict, err error) {
-	why := pyx.Why()
-	if platform.CatchSkip(func() { rows, err = n.rows(path) }) != nil {
-		pyx.SetWhy(why)
-		return nil, errDbSvEstNudgeUnsure
-	}
-	return rows, err
-}
-
-var errDbSvEstNudgeUnsure = errors.New("transcript not readable exactly")
+var errDbSvEstNudgeUnsure = errors.New("a value this port cannot price or read")
 
 // DbSvEstSQLArg is a decoded JSON value as sqlite3 binds it (a JSON number is an int or float).
 func DbSvEstSQLArg(v any) any {
@@ -388,70 +402,35 @@ func DbSvEstSQLArg(v any) any {
 	return v
 }
 
-// priced is facade._is_priced_model(model).
-func (n *dbSvEstNudge) priced(model any) bool {
-	if !pyx.PtQTruthy(model) {
-		return false
-	}
-	s, isStr := model.(string)
-	if !isStr {
-		pyx.Fail("db_sv_est_nudge_model_type")
-	}
-	return dbcore.PricingIsPriced(n.c, s, "")
-}
-
-// oldCredit runs the "existing compaction credits take precedence" check: "credited" when a
-// credit lies within 120 s of the action, skip=true with the exception class when it raises.
-func (n *dbSvEstNudge) oldCredit(conn *platform.SQLDB, sid, action any) (string, bool) {
-	var actionEp *float64 // _epoch(action) or 0, evaluated only when a row is compared
+// oldCredit reports whether an existing compaction credit of the session lies within 120 s of
+// the action: that credit takes precedence.
+func (n *dbSvEstNudge) oldCredit(conn *platform.SQLDB, sid any, action float64) bool {
 	arg := DbSvEstSQLArg(sid)
 	for _, q := range []string{
 		"SELECT timestamp FROM compression_events WHERE (session_uuid=? OR session_id=?) AND (feature LIKE '%compact%' OR feature IN ('quality_nudge','mod_clean','mod_clean_first')) AND verified=1",
 		"SELECT timestamp FROM savings_events WHERE (session_uuid=? OR session_id=?) AND (event_type LIKE '%compact%' OR event_type IN ('quality_nudge','mod_clean','mod_clean_first')) AND event_type != 'mod_compaction_cost'",
 	} {
 		rows, err := conn.Query(q, arg, arg)
-		if err != nil {
-			return dbSvEstNudgeClass(err), true
-		}
+		dbSvEstNudgeCheck(err)
 		for _, r := range rows {
-			t, ok := n.epoch(r[0])
-			if !ok {
-				t = 0
-			}
-			if actionEp == nil {
-				a, ok := n.epoch(action)
-				if !ok {
-					a = 0
-				}
-				actionEp = &a
-			}
-			if math.Abs(float64(t-*actionEp)) <= 120 {
-				return "credited", false
+			if t, ok := n.epoch(r[0]); ok && math.Abs(t-action) <= 120 {
+				return true
 			}
 		}
 	}
-	return "", false
+	return false
 }
 
 // ---- time ----------------------------------------------------------------------------------
 
-// epoch is nudge_followthrough._epoch(value): ok=false for None.
+// epoch reads an ISO timestamp; ok=false for anything else.
 func (n *dbSvEstNudge) epoch(v any) (float64, bool) {
-	switch x := v.(type) {
-	case nil, bool, []any, pyx.Dict:
-		return 0, false // "None" / "True" / a repr: ValueError
-	case string:
-		ep, st := quality.IsoEpoch(n.c.Env, strings.ReplaceAll(x, "Z", "+00:00"), false)
-		switch st {
-		case quality.PtQISOOK:
-			return ep, true
-		case quality.PtQISOInvalid:
-			return 0, false
-		}
-		pyx.Fail("db_sv_est_nudge_timestamp_unsure")
+	s, isStr := v.(string)
+	if !isStr {
+		return 0, false
 	}
-	pyx.Fail("db_sv_est_nudge_timestamp_type") // str() of a number may parse as a basic-format date
-	return 0, false
+	ep, st := quality.IsoEpoch(n.c.Env, strings.ReplaceAll(s, "Z", "+00:00"), false)
+	return ep, st == quality.PtQISOOK
 }
 
 // DbSvEstFromTimestampISO is datetime.fromtimestamp(ep).isoformat() in loc (microseconds
@@ -474,77 +453,120 @@ func DbSvEstFromTimestampISO(ep float64, loc *time.Location) string {
 
 // ---- transcripts ---------------------------------------------------------------------------
 
-// rows is nudge_followthrough._rows(path): dict rows whose isSidechain is falsy.
-func (n *dbSvEstNudge) rows(path string) ([]pyx.Dict, error) {
-	raw, err := os.ReadFile(keepwarm.DkModPathOf(path).Str)
+// dbSvEstNudgeScan reads the transcript at path line by line and calls yield with each main
+// session row reduced to the fields used here, until yield returns false. A line that is not
+// a JSON object in valid UTF-8 is skipped.
+func dbSvEstNudgeScan(path string, yield func(row pyx.Dict) bool) error {
+	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !utf8.Valid(raw) {
-		pyx.Fail("db_sv_est_nudge_transcript_bytes") // errors='replace' would rewrite them
-	}
-	var out []pyx.Dict
-	for _, line := range keepwarm.DkModTextLines(string(raw)) {
-		v, jerr := pyx.Loads(line)
-		if jerr == pyx.ErrPyJSONUnsure {
-			pyx.Fail("db_sv_est_nudge_transcript_json")
+	defer f.Close()
+	r := bufio.NewReaderSize(f, 1<<16)
+	var p fastjson.Parser
+	var long []byte
+	for {
+		line, err := r.ReadSlice('\n')
+		if err == bufio.ErrBufferFull {
+			long = append(long[:0], line...)
+			for err == bufio.ErrBufferFull {
+				line, err = r.ReadSlice('\n')
+				long = append(long, line...)
+			}
+			line = long
 		}
-		if row, isObj := v.(pyx.Dict); jerr == nil && isObj && !pyx.PtQTruthy(pyx.DictGetOr(row, "isSidechain", nil)) {
-			out = append(out, row)
+		if err != nil && err != io.EOF {
+			return err
+		}
+		if utf8.Valid(line) {
+			if v, perr := p.ParseBytes(line); perr == nil && v.Type() == fastjson.TypeObject {
+				if row, main := dbSvEstNudgeRow(v); main && !yield(row) {
+					return nil
+				}
+			}
+		}
+		if err == io.EOF {
+			return nil
 		}
 	}
-	return out, nil
 }
 
-// nudgedRows is _nudged_rows(path, stamp): the rows from the nudge on plus the newest row,
-// and the session's last timestamp (nil for None).
-func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) ([]pyx.Dict, *float64, error) {
-	rows, err := n.rows(path)
-	if err != nil {
-		return nil, nil, err
+// dbSvEstNudgeRow copies the fields classify, the requests and the time filters look at out
+// of the parser; main=false for a sidechain row.
+func dbSvEstNudgeRow(v *fastjson.Value) (row pyx.Dict, main bool) {
+	pick := func(from *fastjson.Value, keys ...string) pyx.Dict {
+		var d pyx.Dict
+		for _, k := range keys {
+			if item := from.Get(k); item != nil {
+				if val, ok := pyx.JSONFromFast(item, 0); ok {
+					d = append(d, pyx.DictItem{K: k, V: val})
+				}
+			}
+		}
+		return d
 	}
-	var kept []pyx.Dict
-	var end *float64
+	if pyx.PtQTruthy(pyx.DictGetOr(pick(v, "isSidechain"), "isSidechain", nil)) {
+		return nil, false
+	}
+	row = pick(v, "type", "subtype", "timestamp", "uuid")
+	if meta := v.Get("compactMetadata"); meta != nil && meta.Type() == fastjson.TypeObject {
+		row = append(row, pyx.DictItem{K: "compactMetadata", V: pick(meta, "trigger")})
+	}
+	if m := v.Get("message"); m != nil && m.Type() == fastjson.TypeObject {
+		message := pick(m, "id", "model")
+		if u := m.Get("usage"); u != nil && u.Type() == fastjson.TypeObject {
+			message = append(message, pyx.DictItem{K: "usage",
+				V: pick(u, "input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")})
+		}
+		if c := m.Get("content"); c != nil && c.Type() == fastjson.TypeString && pyx.StripSpace(string(c.GetStringBytes())) == "/clear" {
+			message = append(message, pyx.DictItem{K: "content", V: "/clear"})
+		}
+		row = append(row, pyx.DictItem{K: "message", V: message})
+	}
+	return row, true
+}
+
+// nudgedRows returns the rows from stamp on plus the newest row, and the session's last
+// timestamp (nil when no row has one).
+func (n *dbSvEstNudge) nudgedRows(path string, stamp float64) (kept []pyx.Dict, end *float64, err error) {
 	var newest pyx.Dict
-	for _, row := range rows {
+	err = dbSvEstNudgeScan(path, func(row pyx.Dict) bool {
 		ts, ok := n.epoch(pyx.DictGetOr(row, "timestamp", nil))
 		if !ok {
-			continue
+			return true
 		}
 		if end == nil || ts > *end {
-			v := ts
-			end, newest = &v, row
+			end, newest = &ts, row
 		}
 		if ts >= stamp {
 			kept = append(kept, row)
 		}
+		return true
+	})
+	if err != nil {
+		return nil, nil, err
 	}
-	if newest != nil {
-		ts, ok := n.epoch(pyx.DictGetOr(newest, "timestamp", nil))
-		if !ok {
-			ts = 0
-		}
-		if ts < stamp {
-			kept = append(kept, newest)
-		}
+	if end != nil && *end < stamp {
+		kept = append(kept, newest)
 	}
 	return kept, end, nil
 }
 
-// successorRows is _successor_rows(path).
+// successorRows returns the rows of a new session up to its last credited request. Rows
+// without a readable timestamp (the header lines Claude Code writes first) are left out: the
+// first row dates the action.
 func (n *dbSvEstNudge) successorRows(path string) ([]pyx.Dict, error) {
-	rows, err := n.rows(path)
-	if err != nil {
-		return nil, err
-	}
+	var rows []pyx.Dict
 	r := &dbSvEstNudgeReq{seen: map[string]bool{}}
-	for i, row := range rows {
-		r.add(row)
-		if pyx.DictGetOr(row, "type", nil) == "assistant" && len(r.out) >= dbSvEstNudgeMaxRequests {
-			return rows[:i+1], nil
+	err := dbSvEstNudgeScan(path, func(row pyx.Dict) bool {
+		if _, ok := n.epoch(pyx.DictGetOr(row, "timestamp", nil)); !ok {
+			return true
 		}
-	}
-	return rows, nil
+		rows = append(rows, row)
+		r.add(row)
+		return len(r.out) < dbSvEstNudgeMaxRequests
+	})
+	return rows, err
 }
 
 // dbSvEstNudgeStart is one entry of _project_index's starts: str(path) and its first stamp.
@@ -596,18 +618,15 @@ func (n *dbSvEstNudge) projectIndex(dir string, since float64) (map[string]dbSvE
 	return starts, failures
 }
 
-// start is _start(path): the first stamp of a dict, non-sidechain row.
-func (n *dbSvEstNudge) start(path string) (*float64, error) {
-	rows, err := n.rows(path)
-	if err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
+// start is the first timestamp of a main session row; it reads no further.
+func (n *dbSvEstNudge) start(path string) (first *float64, err error) {
+	err = dbSvEstNudgeScan(path, func(row pyx.Dict) bool {
 		if ts, ok := n.epoch(pyx.DictGetOr(row, "timestamp", nil)); ok {
-			return &ts, nil
+			first = &ts
 		}
-	}
-	return nil, nil
+		return first == nil
+	})
+	return first, err
 }
 
 // nextSession is _next_session(path, stamp, end, starts): "" for None.
@@ -769,7 +788,7 @@ func (n *dbSvEstNudge) classify(rows []pyx.Dict, emitted any, newRows []pyx.Dict
 	// `if action is not None`: a row's timestamp may itself be None only when it failed to
 	// parse, which the row filter above excludes.
 	if haveAction {
-		return dbSvEstNudgeOutcome{"followed", action, following}
+		return dbSvEstNudgeOutcome{status: "followed", action: action, requests: following}
 	}
 	if len(newRows) > 0 {
 		end := 0.0 // max((_epoch(ts) or 0 for r in rows), default=0)
@@ -799,7 +818,7 @@ func (n *dbSvEstNudge) classify(rows []pyx.Dict, emitted any, newRows []pyx.Dict
 		for _, r := range newRows {
 			req.add(r)
 		}
-		return dbSvEstNudgeOutcome{"followed", pyx.DictGetOr(newRows[0], "timestamp", nil), req.out}
+		return dbSvEstNudgeOutcome{status: "followed", action: pyx.DictGetOr(newRows[0], "timestamp", nil), requests: req.out, viaNext: true}
 	}
 	return dbSvEstNudgeOutcome{status: "pending"}
 }

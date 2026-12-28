@@ -80,6 +80,7 @@ func TestNudgeRevalidateDeletesOnlyAutoCompactCredits(t *testing.T) {
 		}
 	}
 	n := &dbSvEstNudge{}
+	n.addColumns(conn)
 	n.revalidate(conn)
 	n.revalidate(conn) // second run changes nothing
 
