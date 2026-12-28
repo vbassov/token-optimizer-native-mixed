@@ -1,5 +1,12 @@
 # Changelog
 
+## [6.6.1] - 2026-12-28
+
+- The savings refresh behind the status bar no longer takes several GB of memory. It held whole transcripts at once to check whether you followed a context nudge; it now reads them line by line.
+- Followed nudges are counted again. When you answered a nudge by opening a new session, an error undid every result of that check, so it started over minutes later. Results are now saved after each transcript.
+- A nudge nobody acted on is closed after a day without activity, also when its transcript was deleted.
+- The savings figures are computed faster: a slow query ran again for every saved event.
+
 ## [6.6.0] - 2026-12-24
 
 ### Changed
